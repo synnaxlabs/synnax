@@ -12,7 +12,6 @@ from synnax.modbus.client import Client
 from synnax.modbus.types import (
     MAKE,
     MODEL,
-    Device,
     ReadTask,
     WriteTask,
 )
@@ -48,7 +47,6 @@ __all__ = [
     "Client",
     "CoilReadChannel",
     "CoilWriteChannel",
-    "Device",
     "DiscreteInputReadChannel",
     "HoldingRegisterBitReadChannel",
     "HoldingRegisterBitWriteChannel",

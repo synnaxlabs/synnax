@@ -14,6 +14,7 @@ import { aetherTest } from "@/aether/testutil";
 import { telemTest } from "@/telem/aether/testutil";
 import { buildStack } from "@/testutil/internal";
 import { canvas } from "@/vis/canvas/aether";
+import { diagram } from "@/vis/diagram/aether";
 import { value } from "@/vis/value/aether";
 
 const WIDTH = 240;
@@ -23,7 +24,7 @@ const TEXT = "-12.5";
 
 interface Mounted {
   surface: OffscreenCanvas;
-  value: value.Value;
+  diagram: diagram.Diagram;
   unmount: () => void;
 }
 
@@ -34,10 +35,13 @@ afterEach(() => {
   mounted.length = 0;
 });
 
-// Mounts a value on a canvas of WIDTH by HEIGHT CSS pixels at a device pixel ratio.
-// The value draws its text on the upper 2D canvas as it mounts.
-const mount = (dpr: number, b: box.Box): Mounted => {
-  const stack = buildStack({ registry: { ...canvas.REGISTRY, ...value.REGISTRY } });
+// Mounts a value in a diagram on a canvas of WIDTH by HEIGHT CSS pixels at a device
+// pixel ratio. The diagram draws the value through its viewport scale, which zooms by
+// zoom and then pans by pan.
+const mount = (dpr: number, b: box.Box, zoom = 1, pan: xy.XY = xy.ZERO): Mounted => {
+  const stack = buildStack({
+    registry: { ...canvas.REGISTRY, ...diagram.REGISTRY, ...value.REGISTRY },
+  });
   const canvasPath = [...stack.basePath, "canvas"];
   const surface = new OffscreenCanvas(0, 0);
   stack.driver.update(canvasPath, canvas.Canvas.TYPE, {
@@ -49,15 +53,21 @@ const mount = (dpr: number, b: box.Box): Mounted => {
     dpr,
     os: "macOS",
   });
-  const valuePath = [...canvasPath, "value"];
-  stack.driver.update(valuePath, value.Value.TYPE, {
+  const diagramPath = [...canvasPath, "diagram"];
+  stack.driver.update(diagramPath, diagram.Diagram.TYPE, {
+    position: pan,
+    zoom,
+    region: box.construct(0, 0, WIDTH, HEIGHT),
+    visible: true,
+  });
+  stack.driver.update([...diagramPath, "value"], value.Value.TYPE, {
     box: b,
     level: "h2",
     telem: telemTest.stringSourceSpec(telemTest.source(TEXT)),
   });
   const m: Mounted = {
     surface,
-    value: stack.driver.find<value.Value>(valuePath),
+    diagram: stack.driver.find<diagram.Diagram>(diagramPath),
     unmount: () => stack.driver.delete([aetherTest.ROOT_KEY]),
   };
   mounted.push(m);
@@ -128,9 +138,9 @@ describe("Value", () => {
   CASES.forEach(({ zoom, pan, whole }) => {
     it(`should draw at zoom ${zoom} what a ${zoom}x denser canvas draws`, () => {
       const viewport = scale.XY.magnify(xy.construct(zoom)).translate(pan);
-      const zoomed = mount(1, BOX);
+      const zoomed = mount(1, BOX, zoom, pan);
       clear(zoomed.surface);
-      zoomed.value.render({ viewportScale: viewport });
+      zoomed.diagram.render();
       // A value at zoom z on a canvas of one pixel per CSS pixel lands on the same
       // device pixels as a value at zoom 1 on a canvas of z pixels per CSS pixel,
       // moved by the pan over z.
@@ -138,6 +148,8 @@ describe("Value", () => {
         zoom,
         box.translate(BOX, xy.scale(viewport.pos(xy.ZERO), 1 / zoom)),
       );
+      clear(golden.surface);
+      golden.diagram.render();
       const actual = pixels(zoomed.surface, WIDTH, HEIGHT);
       const expected = pixels(golden.surface, WIDTH, HEIGHT);
       expect(inked(expected)).toBeGreaterThan(100);

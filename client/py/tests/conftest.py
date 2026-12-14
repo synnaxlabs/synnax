@@ -88,7 +88,7 @@ def counted_client() -> tuple[sy.Synnax, RetrieveCounter]:
 
 def _connect(proxy: Proxy, **kwargs: Any) -> sy.Synnax:
     return sy.Synnax(
-        host="localhost",
+        host=proxy.host,
         port=proxy.port,
         username=USERNAME,
         password=PASSWORD,
@@ -203,9 +203,7 @@ def pytest_collection_modifyitems(
         if CORE_FIXTURES.intersection(getattr(item, "fixturenames", ())):
             item.add_marker(pytest.mark.core)
     if config.getoption("--run-multi-node"):
-        # If the flag is provided, no filtering is needed
         return
-    # Else, skip tests marked as `multi-node`
     skip_multi_node = pytest.mark.skip(reason="Need --run-multi-node option to run")
     for item in items:
         if "multi_node" in item.keywords:

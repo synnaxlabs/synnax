@@ -46,7 +46,7 @@ describe("createTestClient", () => {
         async (ctx, next) => {
           if (failures === 0 && ctx.target.endsWith("/channel/retrieve")) {
             failures++;
-            throw new Unreachable();
+            throw new Unreachable({ delivered: false });
           }
           return await next(ctx);
         },
@@ -90,11 +90,11 @@ describe("holdRequests", () => {
     });
     await client.connect();
     sent.length = 0;
-    const { release } = holdRequests(client, "/channel/retrieve");
+    const { release, sent: held } = holdRequests(client, "/channel/retrieve");
     const retrieving = client.channels.retrieve(["no-such-channel"]);
     const reachedCore = () =>
       sent.some((target) => target.endsWith("/channel/retrieve"));
-    await sleep.sleep(TimeSpan.milliseconds(50));
+    await expect.poll(held).toBe(1);
     expect(reachedCore()).toBe(false);
     release();
     await expect(retrieving).resolves.toEqual([]);

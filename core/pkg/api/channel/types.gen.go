@@ -13,6 +13,7 @@ package channel
 
 import (
 	"strconv"
+	"uuid"
 
 	servicechannel "github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
@@ -76,6 +77,12 @@ type Channel struct {
 	Path *string `json:"path,omitzero" msgpack:"path,omitempty"`
 	// Description is free text that says what the channel holds.
 	Description string `json:"description" msgpack:"description"`
+	// Calculated is true if a calculation writes the channel, whether or not the caller
+	// can retrieve the calculation.
+	Calculated bool `json:"calculated" msgpack:"calculated"`
+	// Calculation is the key of the calculation that writes the channel. It is set only
+	// when the caller can retrieve the calculation.
+	Calculation *uuid.UUID `json:"calculation,omitzero" msgpack:"calculation,omitempty"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

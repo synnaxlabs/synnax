@@ -154,6 +154,7 @@ var _ = Describe("Compile keys breaker 2", Ordered, ContinueOnFailure, func() {
 			MatchTasks:       arcTaskSvc.MatchArcs,
 			Status:           statusSvc,
 			ImEx:             imex.NewService(),
+			Calculation:      calculationSvc,
 			TaskSyncDebounce: 5 * telem.Millisecond,
 			Compile: func(
 				ctx context.Context,

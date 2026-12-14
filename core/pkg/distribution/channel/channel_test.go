@@ -230,4 +230,23 @@ var _ = Describe("Channel", func() {
 			},
 		)
 	})
+	Describe("StampedIndexes", func() {
+		It("Should map each data channel with an index to its index", func() {
+			Expect(channel.StampedIndexes([]cesium.Channel{
+				{Key: 1, IsIndex: true, Index: 1},
+				{Key: 2, Index: 1},
+				{Key: 3, Index: 1},
+				{Key: 4, Index: 5},
+			})).To(Equal(map[cesium.ChannelKey]cesium.ChannelKey{2: 1, 3: 1, 4: 5}))
+		})
+		It(
+			"Should leave out an index channel and a data channel with no index",
+			func() {
+				Expect(channel.StampedIndexes([]cesium.Channel{
+					{Key: 1, IsIndex: true, Index: 1},
+					{Key: 2},
+				})).To(BeEmpty())
+			},
+		)
+	})
 })

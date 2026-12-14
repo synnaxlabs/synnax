@@ -35,7 +35,6 @@ struct Input {
     explicit Input(const ::synnax::modbus::BaseReadChannel &cfg):
         address(cfg.address), synnax_key(cfg.channel) {}
 
-    /// @brief Binds remote channel information
     void bind_remote_info(const synnax::channel::Channel &remote_ch) {
         this->ch = remote_ch;
     }

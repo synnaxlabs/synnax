@@ -9,8 +9,10 @@
 
 import { actions, rack, resource, tcp } from "@synnaxlabs/client";
 import { Flux } from "@synnaxlabs/pluto";
-import { deep, primitive, type record, uuid, verbs } from "@synnaxlabs/x";
+import { deep, net, primitive, type record, uuid, verbs } from "@synnaxlabs/x";
 import * as z from "zod";
+
+import { Address } from "@/platform/address";
 
 const RESOURCE_NAME = "TCP server";
 
@@ -83,6 +85,7 @@ const PICKED = { rack: true, name: true, address: true } as const;
 export const formSchema = tcp.server.serverZ.pick(PICKED).extend({
   rack: rack.keyZ.refine((v) => v !== 0, "Driver is required"),
   key: tcp.server.keyZ.or(z.literal("")),
+  address: net.endpointZ.extend({ port: Address.portZ }),
   status: tcp.server.statusZ.optional(),
 });
 

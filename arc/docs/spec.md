@@ -33,8 +33,8 @@ FloatType ::= 'f32' | 'f64'
 ### Boolean semantics
 
 Comparisons and logical operators return `bool`. Logical operators (`and`/`or`/`not`)
-take `bool` only. No implicit `bool`/numeric conversion; `if` and `=>` also accept
-numerics (non-zero is true) and strings (non-empty is true).
+take `bool` or `series bool` only. No implicit `bool`/numeric conversion; `if` and `=>`
+also accept numerics (non-zero is true) and strings (non-empty is true).
 
 ```arc
 ready := true
@@ -72,9 +72,14 @@ mask := data > 2.0 // [false, false, true] (series bool)
 **Rules**:
 
 - An index or slice bound must be an integer type
+- A slice bound can be left out: `data[:2]` starts at 0, `data[1:]` runs to the end, and
+  `data[:]` copies the whole series
 - `data[-1]` is the last element. Out-of-bounds access = runtime error
 - Binary ops require equal-length series
 - Comparisons return `series bool` elementwise
+- `and` and `or` apply elementwise to `series bool` operands. A `bool` operand on either
+  side applies to each element. When any operand is a series, every operand runs: there
+  is no short-circuit
 - Empty `[]` without a type takes its element type from its first typed write or use.
   `y[0] = n` with `n i32` gives `series i32`, `y = [true]` gives `series bool`, and
   `not y` gives `series bool`. Number literals and arithmetic keep the element numeric:
@@ -275,8 +280,13 @@ LogicalOp ::= 'and' | 'or'
 4. `+`, `-` (left-associative)
 5. `<`, `>`, `<=`, `>=`
 6. `==`, `!=`
-7. `and` (short-circuit)
-8. `or` (short-circuit)
+7. `and` (short-circuit on `bool` operands; with a `series bool` operand, every operand
+   runs)
+8. `or` (short-circuit on `bool` operands; with a `series bool` operand, every operand
+   runs)
+
+Comparisons do not chain. `1.0 < x < 3.0` and `a == 1 == 5` fail to compile: join each
+comparison with `and`, as in `1.0 < x and x < 3.0`.
 
 Examples:
 
@@ -613,9 +623,9 @@ InlineBody ::= 'inline' (StageDeclaration | SequenceDeclaration
                          | FunctionInvocation | Identifier)
 ```
 
-An output routing entry's case body must be a full flow statement (at least two nodes)
-or an inline stage or sequence. The routed output only decides that the entry runs; it
-feeds no value into it.
+An output routing entry's case body is a sink, a full flow statement, or an inline stage
+or sequence. The routed output feeds a sink or a func at the head of a flow, and starts
+a stage, sequence, or `next` only on a true value. Otherwise it only runs the entry.
 
 ### Simple pipelines
 
@@ -629,8 +639,8 @@ Branch on named outputs; the output that fires runs its entry:
 
 ```arc
 sensor -> demux() -> {
-    high: true => alarm,
-    low: true => all_clear
+    high: alarm,
+    low: all_clear
 }
 ```
 
@@ -648,13 +658,13 @@ pressure > 100 or emergency -> shutdown() // logical (emergency is a chan bool)
 
 ### Selecting on a boolean
 
-`select()` runs the `true` or `false` entry for each `bool` trigger. No value flows into
-the entry; each case body is a full flow statement.
+`select()` runs the `true` or `false` entry for each `bool` trigger. Each output is `u8`
+and emits `1`.
 
 ```arc
 pressure > 500.0 -> select() -> {
-    true: true => alarm,
-    false: true => all_clear
+    true: alarm,
+    false: all_clear
 }
 ```
 

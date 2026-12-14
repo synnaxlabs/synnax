@@ -14,7 +14,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { UDP } from "@/feature/udp";
-import { createRack, createTypedSocket } from "@/feature/udp/testutil";
+import { createRack, createSocket } from "@/feature/udp/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 
 const client = createTestClient();
@@ -23,7 +23,7 @@ describe("UDP socket queries", async () => {
   const rack = await createRack(client);
 
   it("should retrieve the socket with its status", async () => {
-    const socket = await createTypedSocket(client, rack.key);
+    const socket = await createSocket(client, rack.key);
     const wrapper = await createAsyncSynnaxWrapper({ client });
     const { result } = renderHook(() => UDP.Socket.useRetrieve({ key: socket.key }), {
       wrapper,
@@ -36,7 +36,7 @@ describe("UDP socket queries", async () => {
   });
 
   it("should delete the socket", async () => {
-    const socket = await createTypedSocket(client, rack.key);
+    const socket = await createSocket(client, rack.key);
     const wrapper = await createAsyncSynnaxWrapper({ client });
     const { result } = renderHook(() => UDP.Socket.useDelete(), { wrapper });
     await act(async () => {
@@ -48,7 +48,7 @@ describe("UDP socket queries", async () => {
   });
 
   it("should rename the socket", async () => {
-    const socket = await createTypedSocket(client, rack.key);
+    const socket = await createSocket(client, rack.key);
     const wrapper = await createAsyncSynnaxWrapper({ client });
     const { result } = renderHook(() => UDP.Socket.useRename(), { wrapper });
     const name = uniqueName("renamed");

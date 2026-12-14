@@ -13,6 +13,7 @@ package versions
 
 import (
 	"context"
+	"encoding/json/v2"
 
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/sift/versions/v0"
@@ -37,16 +38,17 @@ func decodeScanConfig(
 	ctx context.Context,
 	version imex.Version,
 	data msgpack.EncodedJSON,
+	opts ...json.Options,
 ) (ScanConfig, error) {
 	switch version {
 	case v0.Version:
-		t0, err := imex.DecodeBlob[v0.ScanConfig](data, "sift.ScanConfig", version)
+		t0, err := imex.DecodeBlob[v0.ScanConfig](data, "sift.ScanConfig", version, opts...)
 		if err != nil {
 			return ScanConfig{}, err
 		}
 		return t0, nil
 	case v1.Version:
-		return imex.DecodeBlob[ScanConfig](data, "sift.ScanConfig", version)
+		return imex.DecodeBlob[ScanConfig](data, "sift.ScanConfig", version, opts...)
 	}
 	return ScanConfig{}, imex.NewErrUnsupportedVersion("sift.ScanConfig", version, Latest)
 }
@@ -63,10 +65,11 @@ func decodeStreamConfig(
 	ctx context.Context,
 	version imex.Version,
 	data msgpack.EncodedJSON,
+	opts ...json.Options,
 ) (StreamConfig, error) {
 	switch version {
 	case v0.Version:
-		t0, err := imex.DecodeBlob[v0.StreamConfig](data, "sift.StreamConfig", version)
+		t0, err := imex.DecodeBlob[v0.StreamConfig](data, "sift.StreamConfig", version, opts...)
 		if err != nil {
 			return StreamConfig{}, err
 		}
@@ -76,7 +79,7 @@ func decodeStreamConfig(
 		}
 		return t1, nil
 	case v1.Version:
-		return imex.DecodeBlob[StreamConfig](data, "sift.StreamConfig", version)
+		return imex.DecodeBlob[StreamConfig](data, "sift.StreamConfig", version, opts...)
 	}
 	return StreamConfig{}, imex.NewErrUnsupportedVersion("sift.StreamConfig", version, Latest)
 }

@@ -19,11 +19,12 @@ import (
 	"fmt"
 	"log"
 	"net"
+	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
-	"github.com/gofiber/fiber/v3"
 	"github.com/synnaxlabs/freighter"
 	fhttp "github.com/synnaxlabs/freighter/http"
 	"github.com/synnaxlabs/x/errors"
@@ -67,15 +68,13 @@ func run(ctx context.Context, addr string) error {
 	router.NewUnaryServer[message, message]("/echo").BindHandler(
 		func(_ context.Context, m message) (message, error) { return m, nil },
 	)
-	app := fiber.New()
-	router.BindTo(app)
+	srv := &http.Server{Handler: router, ReadHeaderTimeout: 5 * time.Second}
 	lis, err := net.Listen("tcp", addr)
 	if err != nil {
 		return err
 	}
 	go func() {
-		err := app.Listener(lis, fiber.ListenConfig{DisableStartupMessage: true})
-		if err != nil {
+		if err := srv.Serve(lis); !errors.Is(err, http.ErrServerClosed) {
 			log.Fatal(err)
 		}
 	}()
@@ -83,5 +82,9 @@ func run(ctx context.Context, addr string) error {
 		return err
 	}
 	<-ctx.Done()
-	return app.Shutdown()
+	shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	err = srv.Shutdown(shutdown)
+	router.Stop()
+	return err
 }

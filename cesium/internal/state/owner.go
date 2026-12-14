@@ -167,6 +167,8 @@ type State struct {
 	entry         log.Entry
 	// parked holds the requests that wait for a durable Reserve.
 	parked []request
+	// stampWaits holds the waits for durable stamps of a clock.
+	stampWaits []*stampWaitRequest
 	// grown holds the views that the records of the commit in check leave.
 	grown []grown
 	// deletes holds each delete whose entry is in the log.
@@ -445,6 +447,9 @@ func (r *durableRequest) run(s *State) {
 	}
 	if len(s.parked) > 0 {
 		s.unpark()
+	}
+	if len(s.stampWaits) > 0 {
+		s.checkStampWaits()
 	}
 	s.storeKeysIfChanged()
 }

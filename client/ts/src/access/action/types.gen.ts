@@ -12,5 +12,8 @@
 import * as z from "zod";
 
 export const ACTIONS = ["create", "delete", "retrieve", "update"] as const;
-export const actionZ = z.enum(ACTIONS);
+const actionZSchema = z.enum(ACTIONS);
+type ActionZSchema = typeof actionZSchema;
+export interface ActionZ extends ActionZSchema {}
+export const actionZ: ActionZ = actionZSchema;
 export type Action = z.infer<typeof actionZ>;

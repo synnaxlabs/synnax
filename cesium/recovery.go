@@ -163,7 +163,8 @@ func (r *recovery) logEmpty(generation uint64) (bool, error) {
 
 // identity returns the identity of the database whose heads and logs r lists, and the
 // name of the file it read it from: the newest head that passes its checks, else the
-// newest log whose header passes. It returns 0 and no name when none passes.
+// newest log whose header passes. A file of a format that only a newer version reads
+// does not pass. It returns 0 and no name when none passes.
 func (r *recovery) identity() (uint64, string, error) {
 	for _, g := range slices.Backward(r.heads) {
 		h, _, err := checkpoint.Read(r.fs, g)
@@ -171,6 +172,7 @@ func (r *recovery) identity() (uint64, string, error) {
 			return h.DB, checkpoint.Name(g), nil
 		}
 		if !errors.Is(err, checkpoint.ErrIncomplete) &&
+			!errors.Is(err, checkpoint.ErrUnknown) &&
 			!errors.Is(err, place.ErrCorrupt) {
 			return 0, "", err
 		}
@@ -629,12 +631,18 @@ func (r *recovery) frameAcross(
 	return 0, log.Frame{}, false, nil
 }
 
-// rewrite writes again, with the same bytes, what recovery read and builds on: the last
-// valid frame, both header copies of the newest log, and the header sector of the head
-// in use. A failed sync before the stop may have left them only in the page cache.
+// rewrite makes what recovery read and builds on durable again. It syncs the root, and
+// writes again, with the same bytes, the last valid frame, both header copies of the
+// newest log, and the header sector of the head in use. A failed sync before the stop
+// may have left them only in the page cache.
 func (r *recovery) rewrite() error {
 	if r.fresh {
 		return nil
+	}
+	// A removed next log can come back while its removal is not durable. Its header
+	// links to the last valid frame, so recovery would refuse a live log that went on.
+	if err := r.fs.SyncDir(""); err != nil {
+		return err
 	}
 	f, err := r.fs.Open(log.Name(r.gen), os.O_RDWR)
 	if err != nil {
@@ -728,13 +736,11 @@ func (r *recovery) nextWhole() (bool, error) {
 	return info.Size() == r.logSize, nil
 }
 
-// next makes the whole next log live: its entry in the root, synced, then both header
-// copies, synced. It returns the crc field of the copy at 0.
+// next makes the whole next log live: it writes and syncs both header copies, and
+// returns the crc field of the copy at 0. The entry of the file in the root must be
+// durable.
 func (r *recovery) next() (uint32, error) {
 	gen := r.gen + 1
-	if err := r.fs.SyncDir(""); err != nil {
-		return 0, err
-	}
 	h := log.Header{
 		DB:         r.db,
 		Generation: gen,

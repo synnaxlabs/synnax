@@ -9,13 +9,17 @@
 
 #pragma once
 
+#include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 
-#include "client/cpp/udp/json.gen.h"
-#include "client/cpp/udp/types.gen.h"
+#include "client/cpp/synnax.h"
+#include "client/cpp/udp/socket/types.gen.h"
 #include "x/cpp/errors/errors.h"
+#include "x/cpp/json/json.h"
+#include "x/cpp/net/types.gen.h"
 #include "x/cpp/telem/telem.h"
 
 #include "driver/bus/device.h"
@@ -38,18 +42,39 @@ const std::string WRITE_TASK_TYPE = INTEGRATION_NAME + "_write";
 /// device.
 const x::telem::TimeSpan RESOLVE_TIMEOUT = 2 * x::telem::SECOND;
 
-/// @brief Device is a UDP device that tasks run on.
-using Device = bus::Device<synnax::udp::Properties>;
+/// @brief Properties is the address that a UDP socket binds and sends to.
+struct Properties {
+    /// @brief local_address is the local address to bind. Empty binds all interfaces.
+    std::string local_address;
+    /// @brief local_port is the local port to bind. 0 lets the operating system pick
+    /// one.
+    std::uint16_t local_port = 0;
+    /// @brief remote is where the socket sends datagrams. Absent when it only
+    /// receives.
+    std::optional<x::net::Endpoint> remote;
 
-/// @brief Devices shares the socket of each UDP device among the tasks on the device.
-using Devices = bus::Devices<synnax::udp::Properties>;
+    /// @brief returns the properties of socket.
+    static Properties from(const synnax::udp::socket::Socket &socket);
+
+    [[nodiscard]] x::json::json to_json() const;
+};
+
+/// @brief Device is a UDP socket that tasks run on.
+using Device = bus::Device<Properties>;
+
+/// @brief Devices shares each UDP socket among the tasks on it.
+using Devices = bus::Devices<Properties>;
 
 /// @brief binds the socket of props and resolves its remote host.
 /// @returns transport::UNREACHABLE_ERROR when the remote host does not resolve or no
 /// interface holds the local address, and transport::CONFIG_ERROR when props are
 /// invalid or another socket holds the local port.
 std::pair<std::unique_ptr<transport::Transport>, x::errors::Error>
-open(const synnax::udp::Properties &props);
+open(const Properties &props);
+
+/// @brief reads the UDP socket with key through client.
+std::pair<Device, x::errors::Error>
+retrieve(const synnax::Synnax &client, const std::string &key);
 
 /// @brief creates the factory of the tasks that read and send ICD messages on UDP
 /// sockets. The tasks on one device share its socket. A write task, or a read task with

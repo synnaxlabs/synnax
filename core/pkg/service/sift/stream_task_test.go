@@ -774,6 +774,23 @@ var _ = Describe("Stream task", func() {
 			},
 		)
 
+		It("Should clear the warning of a rejected run once its range is deleted",
+			func(ctx SpecContext) {
+				server.RejectRuns(grpcstatus.Error(codes.InvalidArgument, "bad name"))
+				start(ctx, streamConfig(l.Key))
+				rng := endedRange(ctx, l.Key)
+				Eventually(taskStatus).WithArguments(ctx, t).
+					Should(HaveField("Message", "Failed to set Sift run"))
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return rangerSvc.NewWriter(tx).Delete(ctx, rng.Key)
+				})).To(Succeed())
+				Eventually(taskStatus).WithArguments(ctx, t).Should(SatisfyAll(
+					HaveField("Variant", status.VariantSuccess),
+					HaveField("Message", "Started task"),
+				))
+			},
+		)
+
 		It("Should not make a run of a range without a task label",
 			func(ctx SpecContext) {
 				start(ctx, streamConfig(l.Key))
@@ -938,6 +955,24 @@ var _ = Describe("Stream task", func() {
 			HaveField("Message", "Failed to run task"),
 			HaveField("Description", ContainSubstring("Sift rejected the API key")),
 		))
+	})
+
+	It("Should refuse to start when the environment has no API key", func(
+		ctx SpecContext,
+	) {
+		dev = createEnvironment(ctx, sift.Properties{URI: server.Address()})
+		Expect(dev.APIKey).To(BeNil())
+		t.Config = toJSON(streamConfig())
+		msg := "Sift environment " + dev.Name + " has no API key. Set an API key " +
+			"on the environment, then try again."
+		Expect(f.ConfigureTask(ctx, t, driver.NoCommand)).Error().
+			To(MatchError(msg))
+		Expect(taskStatus(ctx, t)).To(SatisfyAll(
+			HaveField("Variant", status.VariantError),
+			HaveField("Message", "Failed to start task"),
+			HaveField("Description", msg),
+		))
+		Expect(server.Points("stand", ch.Name)).To(BeEmpty())
 	})
 
 	It("Should fail to auto-start when the environment is on another rack", func(

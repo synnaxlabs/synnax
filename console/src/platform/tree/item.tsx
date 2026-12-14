@@ -57,6 +57,8 @@ export interface CanDrop {
 
 export interface Dropped {
   id: resource.ID;
+  /** The name of the item, as the tree shows it. */
+  name: string;
   /** The tree ancestors of the item, nearest first, ending with the tree root. */
   ancestors: resource.ID[];
 }
@@ -64,6 +66,8 @@ export interface Dropped {
 export interface DropProps {
   client: Synnax;
   destination: Resource;
+  /** The tree ancestors of the destination that the tree shows, nearest first. */
+  ancestors: Resource[];
   items: Dropped[];
 }
 
@@ -108,6 +112,8 @@ export interface Item extends FC<ItemProps> {
   children?: Children;
   canDrop: CanDrop;
   drop?: Drop;
+  /** Returns the handler that moves dropped items into a node of this type. */
+  useDrop: () => Drop | undefined;
   haulItems: HaulItems;
   haulPreview: HaulPreview;
   ContextMenu?: ContextMenu;
@@ -178,6 +184,8 @@ export interface CreateItemParams {
   canDrop?: CanDrop;
   /** Moves dropped items into a node of this type. Required when canDrop can pass. */
   drop?: Drop;
+  /** Returns the drop handler, for a drop that needs a hook, such as a dialog. */
+  useDrop?: () => Drop;
   haulItems?: HaulItems;
   /** The name of the resource type, which the default drag preview shows. */
   typeName?: string;
@@ -198,6 +206,7 @@ export const createItem = ({
   folder = false,
   canDrop = () => false,
   drop,
+  useDrop,
   haulItems = () => [],
   typeName,
   haulPreview,
@@ -248,6 +257,7 @@ export const createItem = ({
   item.children = children;
   item.canDrop = canDrop;
   item.drop = drop;
+  item.useDrop = useDrop ?? (() => drop);
   item.haulItems = haulItems;
   item.haulPreview = haulPreview ?? defaultHaulPreview;
   item.ContextMenu = ContextMenu;

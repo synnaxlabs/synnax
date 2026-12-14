@@ -54,6 +54,7 @@ inline ReadEntry ReadEntry::parse(x::json::Parser parser) {
             "messages",
             std::vector<::synnax::icd::ReadMessage>{}
         ),
+        .start_request = parser.field<std::vector<std::uint8_t>>("start_request", {}),
         .poll = parser.field<std::optional<Poll>>("poll"),
     };
 }
@@ -64,6 +65,7 @@ inline x::json::json ReadEntry::to_json() const {
     j["disabled"] = this->disabled;
     j["icd"] = this->icd.to_json();
     j["messages"] = x::json::to_array(this->messages);
+    j["start_request"] = x::json::to_json(this->start_request);
     if (this->poll.has_value()) j["poll"] = this->poll->to_json();
     return j;
 }

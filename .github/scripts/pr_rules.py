@@ -150,7 +150,7 @@ def read_base_changes(repo: str, number: int) -> list[str]:
     return gh(
         "api",
         "--paginate",
-        f"repos/{repo}/issues/{number}/timeline",
+        f"repos/{repo}/issues/{number}/timeline?per_page=100",
         "--jq",
         '.[] | select(.event == "base_ref_changed") | .created_at',
     ).split()
@@ -171,7 +171,7 @@ def main() -> None:
     files = gh(
         "api",
         "--paginate",
-        f"repos/{repo}/pulls/{number}/files",
+        f"repos/{repo}/pulls/{number}/files?per_page=100",
         "--jq",
         ".[].filename",
     ).splitlines()

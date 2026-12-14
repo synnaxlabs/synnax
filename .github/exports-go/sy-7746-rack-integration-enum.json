@@ -1,0 +1,8 @@
+[
+  {
+    "module": "x/go",
+    "package": "github.com/synnaxlabs/x/pb",
+    "name": "KnownEnums",
+    "caller": "sy-7746-rack-integration-enum"
+  }
+]

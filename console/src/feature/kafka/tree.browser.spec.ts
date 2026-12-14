@@ -32,6 +32,17 @@ const client = createTestClient();
 describe("Kafka cluster tree context menu", async () => {
   const rack = await createRack(client);
 
+  const renderClusterMenu = async (clusters: kafka.cluster.Cluster[]) => {
+    const { ContextMenu } = Kafka.TREE_ITEMS.kafka_cluster;
+    assertDefined(ContextMenu);
+    return await renderTreeContextMenu(ContextMenu, {
+      client,
+      resources: clusters.map((c) =>
+        createResource(kafka.cluster.resourceID(c.key), c.name),
+      ),
+    });
+  };
+
   it("should open the connect form from Edit connection", async () => {
     const cluster = await createTypedCluster(client, rack.key);
     await renderLiveTree({
@@ -61,26 +72,14 @@ describe("Kafka cluster tree context menu", async () => {
       await createTypedCluster(client, rack.key),
       await createTypedCluster(client, rack.key),
     ];
-    const { ContextMenu } = Kafka.TREE_ITEMS.kafka_cluster;
-    assertDefined(ContextMenu);
-    await renderTreeContextMenu(ContextMenu, {
-      client,
-      resources: clusters.map((r) =>
-        createResource(kafka.cluster.resourceID(r.key), r.name),
-      ),
-    });
+    await renderClusterMenu(clusters);
     await screen.findByText("Delete");
     expect(screen.queryByText("Edit connection")).toBeNull();
   });
 
   it("should offer to create a read task and a write task for one cluster", async () => {
     const cluster = await createTypedCluster(client, rack.key);
-    const { ContextMenu } = Kafka.TREE_ITEMS.kafka_cluster;
-    assertDefined(ContextMenu);
-    await renderTreeContextMenu(ContextMenu, {
-      client,
-      resources: [createResource(kafka.cluster.resourceID(cluster.key), cluster.name)],
-    });
+    await renderClusterMenu([cluster]);
     expect(await screen.findByText("Create read task")).toBeTruthy();
     expect(screen.getByText("Create write task")).toBeTruthy();
   });
@@ -90,26 +89,14 @@ describe("Kafka cluster tree context menu", async () => {
       await createTypedCluster(client, rack.key),
       await createTypedCluster(client, rack.key),
     ];
-    const { ContextMenu } = Kafka.TREE_ITEMS.kafka_cluster;
-    assertDefined(ContextMenu);
-    await renderTreeContextMenu(ContextMenu, {
-      client,
-      resources: clusters.map((r) =>
-        createResource(kafka.cluster.resourceID(r.key), r.name),
-      ),
-    });
+    await renderClusterMenu(clusters);
     await screen.findByText("Delete");
     expect(screen.queryByText("Create read task")).toBeNull();
   });
 
   it("should create read and write task drafts bound to the cluster", async () => {
     const cluster = await createTypedCluster(client, rack.key);
-    const { ContextMenu } = Kafka.TREE_ITEMS.kafka_cluster;
-    assertDefined(ContextMenu);
-    const { store } = await renderTreeContextMenu(ContextMenu, {
-      client,
-      resources: [createResource(kafka.cluster.resourceID(cluster.key), cluster.name)],
-    });
+    const { store } = await renderClusterMenu([cluster]);
     const proj = await client.projects.create({ name: uniqueName("proj") });
     store.dispatch(Session.Project.select(proj.key));
     fireEvent.click(await screen.findByText("Create read task"));

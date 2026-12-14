@@ -22,7 +22,6 @@ import type { Policy } from "@/access/policy/types.gen";
 import { actions } from "@/actions";
 import { resource } from "@/resource";
 
-// The fields that path actions edit, checked for shape only. The Core validates them.
 const documentZ = z.object({
   name: z.string(),
   objects: resource.idZ.array(),

@@ -76,7 +76,6 @@ class _TestConductor:
         :param shard: The part of the loaded suite to run. None runs all of it.
         """
 
-        # Generate or validate name
         if name is None:
             random_id = "".join(
                 random.choices(string.ascii_lowercase + string.digits, k=6)
@@ -93,13 +92,11 @@ class _TestConductor:
         self._server_log_path = server_log_path
         self._server_log_start_offset = server_log.current_offset(server_log_path)
 
-        # Use provided connection or create default
         if synnax_connection is None:
             self.synnax_connection = SynnaxConnection()
         else:
             self.synnax_connection = synnax_connection
 
-        # Initialize client
         try:
             self.client = self.synnax_connection.create_client()
         except Exception as e:
@@ -113,7 +110,6 @@ class _TestConductor:
             ],
         )
 
-        # Initialize range
         self.range: sy.Range | None = None
         try:
             self.range = self.client.ranges.create(
@@ -651,7 +647,6 @@ def main() -> None:
         conductor.shutdown()
         raise
     finally:
-        # Update conductor range end time
         if conductor.range is not None:
             try:
                 conductor.client.ranges.set_end(conductor.range.key, sy.Timestamp.now())

@@ -103,8 +103,3 @@ sequence fill {
 
 start_cmd == 1 => fill
 ```
-
-On a Driver, a known bug affects two or more `set_authority` calls that run in the same
-cycle when one of them has no `channel`. The Driver sends a bad authority change, and
-the automation stops writing. On a Driver, give every call a `channel`, or run only one
-call in each cycle. The Core is not affected.

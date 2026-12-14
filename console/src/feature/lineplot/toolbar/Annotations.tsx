@@ -208,6 +208,7 @@ const Details = ({ ruleKey }: DetailsProps): ReactElement | null => {
         <Input.Item label="Line width">
           <Input.Numeric
             bounds={LINE_WIDTH_BOUNDS}
+            integer
             onChange={handleChangeLineWidth}
             value={rule.lineWidth}
           />
@@ -215,6 +216,7 @@ const Details = ({ ruleKey }: DetailsProps): ReactElement | null => {
         <Input.Item label="Line dash">
           <Input.Numeric
             bounds={LINE_DASH_BOUNDS}
+            integer
             onChange={handleChangeLineDash}
             value={rule.lineDash}
           />

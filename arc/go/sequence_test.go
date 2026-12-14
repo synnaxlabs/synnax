@@ -7548,9 +7548,7 @@ var _ = Describe("Sequence", func() {
 					advance(h, ctx, telem.Millisecond)
 				}
 				out, _ := h.Flush()
-				for _, s := range out.Get(202).Series {
-					got = append(got, s.Unmarshal[uint8]()...)
-				}
+				got = append(got, readAll[uint8](out, 202)...)
 			}
 			feed(5)
 			feed(5)
@@ -7582,9 +7580,7 @@ var _ = Describe("Sequence", func() {
 					advance(h, ctx, telem.Millisecond)
 				}
 				out, _ := h.Flush()
-				for _, s := range out.Get(202).Series {
-					got = append(got, s.Unmarshal[string]()...)
-				}
+				got = append(got, readAll[string](out, 202)...)
 			}
 			feed(5)
 			feed(5)
@@ -8074,9 +8070,7 @@ var _ = Describe("Sequence", func() {
 				var got []uint8
 				drain := func() {
 					out, _ := h.Flush()
-					for _, s := range out.Get(101).Series {
-						got = append(got, s.Unmarshal[uint8]()...)
-					}
+					got = append(got, readAll[uint8](out, 101)...)
 				}
 				step := func(val uint8) {
 					h.Ingest(200, telem.NewSeriesV(val))
@@ -8220,9 +8214,7 @@ var _ = Describe("Sequence", func() {
 				var got []uint8
 				drain := func() {
 					out, _ := h.Flush()
-					for _, s := range out.Get(101).Series {
-						got = append(got, s.Unmarshal[uint8]()...)
-					}
+					got = append(got, readAll[uint8](out, 101)...)
 				}
 				trigger(h, ctx, 100)
 				h.Ingest(200, telem.NewSeriesV[uint8](5))
@@ -8355,9 +8347,7 @@ var _ = Describe("Sequence", func() {
 			var got []uint8
 			drain := func() {
 				out, _ := h.Flush()
-				for _, s := range out.Get(101).Series {
-					got = append(got, s.Unmarshal[uint8]()...)
-				}
+				got = append(got, readAll[uint8](out, 101)...)
 			}
 			// Increments fire once per scope entry; reads fire only on unconsumed
 			// values.
@@ -8399,9 +8389,7 @@ var _ = Describe("Sequence", func() {
 			var got []uint8
 			drain := func() {
 				out, _ := h.Flush()
-				for _, s := range out.Get(101).Series {
-					got = append(got, s.Unmarshal[uint8]()...)
-				}
+				got = append(got, readAll[uint8](out, 101)...)
 			}
 			trigger(h, ctx, 100)
 			drain()

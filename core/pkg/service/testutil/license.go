@@ -30,7 +30,7 @@ type Signer struct {
 
 // NewSigner generates a fresh signing key.
 func NewSigner() Signer {
-	priv := lo.Must(mldsa.GenerateKey(mldsa.MLDSA44()))
+	priv := lo.Must(mldsa.GenerateKey(mldsa.MLDSA87()))
 	return Signer{private: priv, Anchors: license.Anchors{keyID: priv.PublicKey()}}
 }
 

@@ -36,7 +36,6 @@ def _rack_records(client: sy.Synnax) -> list[_RackRecords]:
     """Returns the client of each type of record that stops the delete of its rack. A
     master deletes its slaves and a chassis its NI devices, so each comes first."""
     return [
-        client.devices,
         client.ethercat.masters,
         client.ethercat.slaves,
         client.http.servers,
@@ -63,13 +62,14 @@ class HardwareCase(TestCase):
     def __init__(self, **kwargs: Unpack[Config]) -> None:
         super().__init__(**kwargs)
         self._test_rack_keys: list[int] = []
-        self._test_device_keys: list[str] = []
         self._test_ni_device_keys: list[sy.ni.device.Key] = []
         self._test_opcua_server_keys: list[sy.opcua.server.Key] = []
         self._test_modbus_server_keys: list[sy.modbus.server.Key] = []
+        self._test_can_bus_keys: list[sy.can.bus.Key] = []
         self._test_http_server_keys: list[sy.http.server.Key] = []
         self._test_serial_port_keys: list[sy.serial.port.Key] = []
         self._test_tcp_server_keys: list[sy.tcp.server.Key] = []
+        self._test_udp_socket_keys: list[sy.udp.socket.Key] = []
         self._test_task_keys: list[sy.task.Key] = []
         self._test_icd_keys: list[sy.icd.Key] = []
 
@@ -86,12 +86,6 @@ class HardwareCase(TestCase):
         self._test_rack_keys.append(rack.key)
         return rack
 
-    def create_test_devices(self, devices: list[sy.Device]) -> list[sy.Device]:
-        """Create devices that teardown deletes."""
-        created: list[sy.Device] = self.client.devices.create(devices)
-        self.track_test_devices(created)
-        return created
-
     def create_test_ni_devices(
         self, devices: list[sy.ni.device.Device]
     ) -> list[sy.ni.device.Device]:
@@ -107,10 +101,6 @@ class HardwareCase(TestCase):
         )
         self.track_test_icds([ic])
         return ic
-
-    def track_test_devices(self, devices: list[sy.Device]) -> None:
-        """Mark existing devices for deletion in teardown."""
-        self._test_device_keys.extend(d.key for d in devices)
 
     def track_test_opcua_servers(self, keys: list[sy.opcua.server.Key]) -> None:
         """Mark existing OPC UA servers for deletion in teardown."""
@@ -136,6 +126,10 @@ class HardwareCase(TestCase):
             self.client.modbus.servers.delete(self._test_modbus_server_keys)
             self._test_modbus_server_keys = []
 
+    def track_test_can_buses(self, keys: list[sy.can.bus.Key]) -> None:
+        """Mark existing CAN buses for deletion in teardown."""
+        self._test_can_bus_keys.extend(keys)
+
     def track_test_http_servers(self, keys: list[sy.http.server.Key]) -> None:
         """Mark existing HTTP servers for deletion in teardown."""
         self._test_http_server_keys.extend(keys)
@@ -147,6 +141,10 @@ class HardwareCase(TestCase):
     def track_test_tcp_servers(self, keys: list[sy.tcp.server.Key]) -> None:
         """Mark existing TCP servers for deletion in teardown."""
         self._test_tcp_server_keys.extend(keys)
+
+    def track_test_udp_sockets(self, keys: list[sy.udp.socket.Key]) -> None:
+        """Mark existing UDP sockets for deletion in teardown."""
+        self._test_udp_socket_keys.extend(keys)
 
     def track_test_racks(self, racks: list[sy.Rack]) -> None:
         """Mark existing racks for deletion in teardown."""
@@ -185,7 +183,7 @@ class HardwareCase(TestCase):
 
     def teardown(self) -> None:
         """Run the chained teardown, then delete tracked tasks, ICDs, devices, OPC UA,
-        Modbus, HTTP, and TCP servers, serial ports, and racks.
+        Modbus, HTTP, and TCP servers, serial ports, CAN buses, UDP sockets, and racks.
 
         The deletions are server-side, so they run after the chain to stay out of
         Console traces captured by earlier teardowns.
@@ -205,14 +203,15 @@ class HardwareCase(TestCase):
                 if self._test_icd_keys:
                     self.client.icds.delete(self._test_icd_keys)
             with self._try_to("delete test devices"):
-                if self._test_device_keys:
-                    self.client.devices.delete(self._test_device_keys)
                 if self._test_ni_device_keys:
                     self.client.ni.devices.delete(self._test_ni_device_keys)
             with self._try_to("delete test OPC UA servers"):
                 self._delete_test_opcua_servers()
             with self._try_to("delete test Modbus servers"):
                 self._delete_test_modbus_servers()
+            with self._try_to("delete test CAN buses"):
+                if self._test_can_bus_keys:
+                    self.client.can.buses.delete(self._test_can_bus_keys)
             self.delete_test_http_servers([])
             with self._try_to("delete test serial ports"):
                 if self._test_serial_port_keys:
@@ -220,6 +219,9 @@ class HardwareCase(TestCase):
             with self._try_to("delete test TCP servers"):
                 if self._test_tcp_server_keys:
                     self.client.tcp.servers.delete(self._test_tcp_server_keys)
+            with self._try_to("delete test UDP sockets"):
+                if self._test_udp_socket_keys:
+                    self.client.udp.sockets.delete(self._test_udp_socket_keys)
             with self._try_to("delete test racks"):
                 if self._test_rack_keys:
                     self.delete_racks(self._test_rack_keys)

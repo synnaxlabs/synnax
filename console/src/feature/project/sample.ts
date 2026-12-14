@@ -79,7 +79,7 @@ const createChannels = async (client: Synnax): Promise<Channels> => {
 // Handle offsets below the tops of the valve and vent symbols, measured in the Console.
 // A pipe between handles at different heights draws a small jog.
 const VALVE_HANDLE_Y = 19.296875;
-const VENT_HANDLE_Y = 14.78125;
+const VENT_HANDLE_Y = 25.5;
 
 const VENT_VLV_POSITION = { x: 477, y: -35 };
 

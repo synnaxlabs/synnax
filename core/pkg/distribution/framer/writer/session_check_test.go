@@ -47,26 +47,10 @@ var _ = Describe("Session sync and errors", func() {
 		StartRun(db.Run)
 		Expect(db.CreateChannel(
 			ctx,
-			cesium.Channel{
-				Key:      uint32(idxA),
-				IsIndex:  true,
-				DataType: telem.TimestampT,
-			},
-			cesium.Channel{
-				Key:      uint32(dataA),
-				Index:    uint32(idxA),
-				DataType: telem.Int64T,
-			},
-			cesium.Channel{
-				Key:      uint32(idxB),
-				IsIndex:  true,
-				DataType: telem.TimestampT,
-			},
-			cesium.Channel{
-				Key:      uint32(dataB),
-				Index:    uint32(idxB),
-				DataType: telem.Int64T,
-			},
+			indexChannel(idxA),
+			dataChannel(dataA, idxA),
+			indexChannel(idxB),
+			dataChannel(dataB, idxB),
 		)).To(Succeed())
 		svc = MustSucceed(writer.NewService(writer.ServiceConfig{
 			TS:           db,
@@ -163,11 +147,11 @@ var _ = Describe("Session sync and errors", func() {
 			}
 			requests.Inlet() <- writer.Request{Command: writer.CommandCommit}
 			var res writer.Response
-			Eventually(responses.Outlet()).Should(Receive(&res))
+			Eventually(ctx, responses.Outlet()).Should(Receive(&res))
 			Expect(res.Command).To(Equal(writer.CommandWrite))
 			Expect(res.Err).To(MatchError(validate.ErrValidation))
 			// The commit answers next, so no later write sent the error again.
-			Eventually(responses.Outlet()).Should(Receive(&res))
+			Eventually(ctx, responses.Outlet()).Should(Receive(&res))
 			Expect(res.Command).To(Equal(writer.CommandCommit))
 			Expect(res.Err).To(MatchError(validate.ErrValidation))
 			requests.Close()
