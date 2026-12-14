@@ -38,9 +38,9 @@ import { createAsyncSynnaxWrapper } from "@/testutil";
 const client = createTestClient();
 const other = createTestClient();
 
-/** STORED is how long a spec waits for a create or an edit to reach the Core and come
- * back on a stream. The field holds an edit for 200 ms before it sends it, and in a busy
- * CI the round trip outlasts the default second. */
+/** STORED is how long a spec waits for a create or an edit to reach the Core and
+ * come back on a stream. The field holds an edit for 200 ms before it sends it, and in
+ * a busy CI the round trip outlasts the default second. */
 const STORED = { timeout: 5000 };
 
 const schema = z.object({ fill: color.refZ.optional() });
