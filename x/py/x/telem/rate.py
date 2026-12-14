@@ -83,7 +83,7 @@ class Rate(float):
 
     @override
     def __str__(self) -> str:
-        if self < 1:
+        if 0 < self < 1:
             return f"{self.period} per cycle"
         return f"{round(self, 2)} Hz"
 
