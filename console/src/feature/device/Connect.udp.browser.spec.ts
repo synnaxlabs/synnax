@@ -30,7 +30,7 @@ describe("Device.useConnectModal for UDP", () => {
     fireEvent.change(await screen.findByPlaceholderText("Device name"), {
       target: { value: uniqueName("udp") },
     });
-    commitFieldInput(screen.getByDisplayValue<HTMLInputElement>("0"), "5032");
+    commitFieldInput(screen.getAllByLabelText<HTMLInputElement>(/^Port/)[0], "5032");
     pressSubmit();
     await waitFor(async () => {
       const sockets = await client.udp.sockets.retrieve({

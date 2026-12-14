@@ -48,7 +48,7 @@ func (l standardFileLoader) Load(importPath string) (string, string, error) {
 	return string(content), importPath, nil
 }
 
-// RepoRoot returns the absolute path to the git repository root.
+// RepoRoot implements FileLoader.
 func (l standardFileLoader) RepoRoot() string { return l.repoRoot }
 
 // Versioned implements FileLoader.

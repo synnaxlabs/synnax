@@ -15,7 +15,8 @@
 # starts a seat for it, on a shared login with usage left for Claude. When no Claude
 # login or Codex seat has usage left, or the run was already tried three times, this
 # workflow fails instead, and posts to Slack when the relay cancelled the run. Release
-# runs are left to a person.
+# runs are left to a person. When it runs no job again, it runs the job that held the
+# run's report again, so the report posts.
 
 name: Agent - Requeue
 run-name: Requeue run ${{ inputs.run }}
@@ -108,6 +109,7 @@ jobs:
           echo "drained=$drained" >> "$GITHUB_OUTPUT"
           # Sedosaur runs only on Claude seats.
           agent=$(grep -oP 'Run \(\K[a-z]+(?=\)$)' <<< "$name" || echo claude)
+          # last_attempt.sh holds the same cap.
           if [ "$ATTEMPT" -ge 3 ]; then
             stop "$name failed in $ATTEMPT attempts."
           fi
@@ -185,9 +187,11 @@ jobs:
             fi
             gh api -X POST --silent "$review/dispatches" \
               -f ref=main -f "inputs[pr]=$pr" -f "inputs[repeat]=$repeat"
+            echo "rerun=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           gh api -X POST "repos/$GITHUB_REPOSITORY/actions/jobs/$found/rerun" --silent
+          echo "rerun=true" >> "$GITHUB_OUTPUT"
 
       # GitHub sends no email for a cancelled run, and none for this run, which the
       # relay started.
@@ -227,3 +231,18 @@ jobs:
           jq --null-input --arg text "$text" '{text: $text}' |
             curl --fail --silent --show-error \
               --header "Content-Type: application/json" --data @- "$SLACK_WEBHOOK_URL"
+
+      # The report job of the run holds its report while a job can run again. When
+      # nothing runs again, the report job runs again alone, and then posts.
+      - name: Run the job that held the report again
+        if: always() && steps.requeue.outputs.rerun != 'true'
+        run: |
+          hold="Hold the report for a later attempt"
+          job=$(gh api --paginate \
+            "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/jobs?filter=latest" \
+            --jq ".jobs[] | select(any(.steps[]; .name == \"$hold\"
+              and .conclusion == \"success\")) | .id")
+          job=${job%%$'\n'*}
+          if [ -n "$job" ]; then
+            gh api -X POST "repos/$GITHUB_REPOSITORY/actions/jobs/$job/rerun" --silent
+          fi

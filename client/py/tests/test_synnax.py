@@ -9,7 +9,6 @@
 
 import json
 import os
-import platform
 import subprocess
 import sys
 import threading
@@ -17,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import trustme
 
 import freighter
 import synnax as sy
@@ -77,17 +77,9 @@ class TestSubClients:
         assert result.stdout.strip() == "[]"
 
 
-# trustme needs cryptography, which has no Windows ARM wheel.
-_WINDOWS_ARM = sys.platform == "win32" and platform.machine() == "ARM64"
-
-
 @pytest.fixture
 def ca_cert(tmp_path: Path) -> Path:
     """Writes a CA certificate and returns its path."""
-    if _WINDOWS_ARM:
-        pytest.skip("trustme does not install on Windows ARM")
-    import trustme
-
     path = tmp_path / "ca.crt"
     trustme.CA().cert_pem.write_to_path(str(path))
     return path
@@ -102,17 +94,6 @@ class TestTLS:
     def clear_env(self, monkeypatch: pytest.MonkeyPatch) -> None:
         for name in [n for n in os.environ if n.startswith("SYNNAX_")]:
             monkeypatch.delenv(name)
-
-    @pytest.fixture
-    def ca_cert(self, tmp_path: Path) -> Path:
-        """Writes a CA certificate and returns its path."""
-        # trustme does not install on Windows ARM, so only the specs that use it
-        # import it.
-        import trustme
-
-        path = tmp_path / "ca.crt"
-        trustme.CA().cert_pem.write_to_path(str(path))
-        return path
 
     def _fix(self, core: tuple[str, int], **kwargs: Any) -> str:
         with pytest.raises(sy.NoTLS) as e:

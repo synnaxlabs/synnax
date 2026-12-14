@@ -15,7 +15,6 @@ import (
 	"slices"
 
 	"github.com/synnaxlabs/alamos"
-	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/domain"
 	"github.com/synnaxlabs/cesium/internal/index"
 	"github.com/synnaxlabs/cesium/internal/segment"
@@ -170,12 +169,7 @@ func (v *logView) addClocks() bool {
 			x.idx = index.Domain{
 				Instrumentation: v.ins,
 				DB:              &x.src,
-				Channel: channel.Channel{
-					Key:      clock,
-					IsIndex:  true,
-					Index:    clock,
-					DataType: telem.TimestampT,
-				},
+				Channel:         clockChannel(clock),
 			}
 			v.extra = append(v.extra, x)
 			if v.loaded {
@@ -185,6 +179,12 @@ func (v *logView) addClocks() bool {
 		}
 	}
 	return added
+}
+
+// clockChannel returns the index channel of clock. It builds the channel from the key,
+// since a data channel stays readable after Open skips its index or a Delete takes it.
+func clockChannel(clock ChannelKey) Channel {
+	return Channel{Key: clock, IsIndex: true, Index: clock, DataType: telem.TimestampT}
 }
 
 // holds reports whether clock is the home clock of v or a clock of extra.
