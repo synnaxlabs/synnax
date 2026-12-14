@@ -7,4 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-export * as device from "@/device/external";
+//go:build !race
+
+package log_test
+
+const raceEnabled = false

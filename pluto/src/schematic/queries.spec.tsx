@@ -14,8 +14,16 @@ import {
   spyOnSend,
   waitForStreamLive,
 } from "@synnaxlabs/client/testutil";
+import { Form } from "@synnaxlabs/lyra/form";
 import { color, deep, uuid } from "@synnaxlabs/x";
-import { act, render, renderHook, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  renderHook,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import type { FC, PropsWithChildren, ReactElement } from "react";
 import {
   afterEach,
@@ -1277,6 +1285,123 @@ describe("schematic queries", () => {
           "Schematic element ghost not found",
         ),
       );
+    });
+
+    describe("on a tank's nozzles", () => {
+      const NOZZLES: Record<string, schematic.Nozzle> = {
+        n: { edge: "left", at: 0.3, blind: true },
+        p: { edge: "right", at: 0.5, blind: false },
+      };
+
+      /** createNozzled creates a tank whose nozzle p holds a pipe and whose blind
+       * nozzle n holds none. */
+      const createNozzled = async (): Promise<schematic.Schematic> =>
+        await client.schematics.create({
+          project: proj.key,
+          name: "nozzles",
+          nodes: [
+            {
+              key: "n1",
+              position: { x: 0, y: 0 },
+              config: { variant: "tank", nozzles: NOZZLES },
+            },
+            { key: "n2", position: { x: 300, y: 0 }, config: { variant: "tank" } },
+          ],
+          edges: [
+            {
+              key: "e1",
+              source: { node: "n1", param: "p" },
+              target: { node: "n2", param: "7" },
+              config: { variant: "pipe" },
+            },
+          ],
+        });
+
+      const storedNozzles = async (
+        key: schematic.Key,
+      ): Promise<Record<string, schematic.Nozzle>> => {
+        const config = await fetchStoredConfig(key, "n1");
+        if (config.variant !== "tank") throw new Error("expected a tank");
+        return config.nozzles;
+      };
+
+      /** Properties shows the tank's form, as the Console's properties panel does. */
+      const Properties = ({ schematicKey }: { schematicKey: string }): ReactElement => {
+        const { form } = Schematic.useConfigForm({ key: schematicKey, elKey: "n1" });
+        const { Form: TankForm } = Schematic.ELEMENT_REGISTRY.tank;
+        return (
+          <Form.Form<typeof Schematic.elementConfigZ> {...form}>
+            <TankForm schematicKey={schematicKey} />
+          </Form.Form>
+        );
+      };
+
+      it("should take away a nozzle that holds no pipe once Properties turns its blind off, in one undo step", async () => {
+        const schem = await createNozzled();
+        const utils = await renderSuspendable(
+          <Properties schematicKey={schem.key} />,
+          Wrapper,
+        );
+        // The nozzles list by side: n on the left, then p on the right.
+        const [blindN, blindP] = await within(utils.container).findAllByRole(
+          "checkbox",
+        );
+        expect(blindP).toBeDefined();
+        fireEvent.click(blindN);
+        await waitFor(async () =>
+          expect(await storedNozzles(schem.key)).toEqual({ p: NOZZLES.p }),
+        );
+        await act(async () => {
+          expect(await client.schematics.undo(schem.key)).toBe(true);
+        });
+        await waitFor(async () =>
+          expect(await storedNozzles(schem.key)).toEqual(NOZZLES),
+        );
+      });
+
+      it("should set only the nozzle that Properties edits", async () => {
+        const schem = await createNozzled();
+        const utils = await renderSuspendable(
+          <Properties schematicKey={schem.key} />,
+          Wrapper,
+        );
+        const send = spyOnSend(client);
+        const [, blindP] = await within(utils.container).findAllByRole("checkbox");
+        fireEvent.click(blindP);
+        await waitFor(async () =>
+          expect((await storedNozzles(schem.key)).p).toEqual({
+            ...NOZZLES.p,
+            blind: true,
+          }),
+        );
+        const [, req] =
+          send.mock.calls.find(([target]) => target === "/schematic/dispatch") ?? [];
+        expect(req).toMatchObject({
+          actions: [
+            { type: "set", set: { path: ["nodes", "n1", "config", "nozzles", "p"] } },
+          ],
+        });
+      });
+
+      it("should send only its own action for a Properties edit that takes nothing away", async () => {
+        const schem = await createNozzled();
+        const { result } = await renderForm(schem.key);
+        const send = spyOnSend(client);
+        const nozzles = { ...NOZZLES, p: { ...NOZZLES.p, ends: "welded" as const } };
+        act(() => result.current.form.set(path.nozzles, nozzles));
+        await act(async () => expect(await result.current.flush()).toBe(true));
+        const [, req] =
+          send.mock.calls.find(([target]) => target === "/schematic/dispatch") ?? [];
+        expect(req).toMatchObject({
+          actions: [
+            { type: "set", set: { path: ["nodes", "n1", "config", "nozzles"] } },
+          ],
+        });
+        const fresh = createTestClient();
+        const stored = await fresh.schematics.retrieve({ key: schem.key });
+        expect(stored.edges.map(({ key }) => key)).toEqual(["e1"]);
+        expect(await storedNozzles(schem.key)).toEqual(nozzles);
+      });
     });
 
     it("should edit the new element when the element key changes", async () => {

@@ -21,8 +21,10 @@ const FACE = 2.5;
 const SEAM = 2.5;
 /** HALF is half the length of a flange pair, from its seam to an outer face. */
 const HALF = FACE + SEAM / 2;
+/** FLANGE is the length of a flange pair along its pipe: two rings and their seam. */
+export const FLANGE = 2 * FACE + SEAM;
 /** OUT is how far a flange ring stands out of the pipe's walls. */
-const OUT = 3;
+export const OUT = 3;
 /** TUBE is the width of the pipe a part draws for when no pipe holds it. */
 const TUBE = 10;
 

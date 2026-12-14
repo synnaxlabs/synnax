@@ -678,6 +678,16 @@ func CollectionKind(ref TypeRef, table *Table) (kind string, ok bool) {
 	return collection.Name, ok
 }
 
+// ArrayElement returns the element type of the array that ref ultimately resolves to,
+// as Collection resolves it. ok is false when ref is not an array.
+func ArrayElement(ref TypeRef, table *Table) (TypeRef, bool) {
+	collection, ok := Collection(ref, table)
+	if !ok || collection.Name != "Array" || len(collection.TypeArgs) == 0 {
+		return TypeRef{}, false
+	}
+	return collection.TypeArgs[0], true
+}
+
 // ArraySize returns the size of the fixed-size array that ref ultimately resolves to,
 // as Collection resolves it. ok is false when ref is not a fixed-size array.
 func ArraySize(ref TypeRef, table *Table) (size int64, ok bool) {
