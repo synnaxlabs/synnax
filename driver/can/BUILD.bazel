@@ -121,7 +121,6 @@ cc_library(
     ],
     visibility = ["//visibility:public"],
     deps = [
-        "//client/cpp/rack",
         ":frame",
         "//client/cpp/bus",
         "//client/cpp/can",
@@ -129,6 +128,7 @@ cc_library(
         "//client/cpp/channel",
         "//client/cpp/framer",
         "//client/cpp/icd",
+        "//client/cpp/rack",
         "//client/cpp/task",
         "//driver/bus:device",
         "//driver/bus:factory",

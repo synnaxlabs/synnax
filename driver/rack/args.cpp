@@ -11,24 +11,9 @@
 #include <string>
 #include <vector>
 
-#include "client/cpp/rack/types.gen.h"
-
 #include "driver/rack/rack.h"
 
 namespace driver::rack {
-namespace {
-/// @brief reports each value of the flag that names no integration.
-void check_integrations(
-    x::args::Parser &args,
-    const std::string &flag,
-    const std::vector<std::string> &values
-) {
-    for (const auto &v: values)
-        if (!::synnax::rack::INTEGRATION_VALUES.contains(v))
-            args.field_err(flag, "\"" + v + "\" is not an integration");
-}
-}
-
 x::errors::Error Config::load_args(x::args::Parser &args) {
     this->connection.override(args);
     this->timing.override(args);

@@ -57,7 +57,6 @@ cc_library(
     visibility = ["//visibility:public"],
     deps = [
         "//client/cpp/auth",
-        "//client/cpp/rack",
         "//client/cpp/connection",
         "//client/cpp/errors",
         "//driver/arc",

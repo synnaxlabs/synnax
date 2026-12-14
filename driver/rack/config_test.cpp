@@ -645,6 +645,20 @@ TEST_F(RackConfigTest, LoadArcConfigFromFile) {
     ASSERT_EQ(cfg.arc.calculation_reload_delay, 500 * x::telem::MILLISECOND);
 }
 
+/// @brief it should fail on an integration in the config file that this build does not
+/// run.
+TEST_F(RackConfigTest, RejectUnknownIntegrationInConfigFile) {
+    const std::string config_path = DIR + "/integrations-config.json";
+    std::ofstream config_file(config_path);
+    config_file << R"({"integrations": ["http", "nope"]})";
+    config_file.close();
+    x::defer::defer cleanup([&] { std::remove(config_path.c_str()); });
+    auto config_args = core_args({"--config", config_path});
+    const auto err = Config::load(config_args, brk).second;
+    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+    EXPECT_NE(err.data().find("\"nope\" is not an integration"), std::string::npos);
+}
+
 /// @brief it should load task manager configuration from config file.
 TEST_F(RackConfigTest, LoadManagerConfigFromFile) {
     const std::string config_path = DIR + "/manager-config.json";
