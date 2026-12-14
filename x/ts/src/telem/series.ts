@@ -20,7 +20,9 @@ import { bounds } from "@/spatial";
 import { strings } from "@/strings";
 import { type CrudeDataType, DataType } from "@/telem/dataType";
 import {
+  type GLBuffer,
   type GLBufferController,
+  type GLBufferSource,
   type GLBufferUsage,
   glBufferUsageZ,
 } from "@/telem/gl";
@@ -32,7 +34,7 @@ import { uuid } from "@/uuid";
 
 interface GL {
   control: GLBufferController | null;
-  buffer: WebGLBuffer | null;
+  buffer: GLBuffer | null;
   /** The generation of the controller's context that made the buffer. */
   generation: number;
   prevBuffer: number;
@@ -1054,7 +1056,7 @@ export class Series<T extends TelemValue = TelemValue> {
 
   // Returns samples [start, end) as glDataType. Only a series of another data type
   // allocates.
-  private glSlice(start: number, end: number): AllowSharedBufferSource {
+  private glSlice(start: number, end: number): GLBufferSource {
     const data = this.glData;
     if (this.dataType.usesBigInt || this.dataType.equals(this.glDataType))
       return data.subarray(start, end);
@@ -1148,7 +1150,7 @@ export class Series<T extends TelemValue = TelemValue> {
    * {@method updateGLBuffer}.
    * @throws if the series has not been buffered to the GPU.
    */
-  get glBuffer(): WebGLBuffer {
+  get glBuffer(): GLBuffer {
     if (this.gl.buffer == null) throw new Error("gl buffer not initialized");
     if (!(this.gl.prevBuffer === this.writePos)) console.warn("buffer not updated");
     return this.gl.buffer;

@@ -14,9 +14,10 @@
 #
 # Type-checks the declaration files of each entry point of @synnaxlabs/<package>,
 # installed in <directory> by pack_ts.sh, as a strict consumer with skipLibCheck off
-# sees them. It checks with the bundler and nodenext module resolutions, each with the
-# oldest supported TypeScript and with the repo's TypeScript. With --window, it only
-# fails if that oldest TypeScript is more than two years old.
+# sees them. It checks a browser consumer with the bundler and nodenext module
+# resolutions, and a Node.js consumer without the DOM lib, each with the oldest supported
+# TypeScript and with the repo's TypeScript. With --window, it only fails if that oldest
+# TypeScript is more than two years old.
 
 set -euo pipefail
 
@@ -55,7 +56,7 @@ console.log(Object.entries(peers).map(([name, range]) => name + "@" + range).joi
 if [ ${#peers[@]} -gt 0 ]; then
     pnpm --dir "$work" add --reporter=silent "${peers[@]}"
 fi
-pnpm --dir "$work" add --reporter=silent "typescript@$oldest"
+pnpm --dir "$work" add --reporter=silent "typescript@$oldest" @types/node
 
 # Wildcard exports such as ./dist/* name files, not entry points.
 node -e '
@@ -66,8 +67,16 @@ Object.keys(require(manifest).exports)
     console.log("export * as e" + i + " from " + JSON.stringify(name + key.slice(1))),
   );
 ' "$manifest" "@synnaxlabs/$package" > "$work/index.ts"
-for resolution in bundler nodenext; do
+for consumer in "bundler browser" "nodenext browser" "nodenext node"; do
+    read -r resolution runtime <<< "$consumer"
     module=$([ "$resolution" = bundler ] && echo esnext || echo nodenext)
+    if [ "$runtime" = browser ]; then
+        lib='"ES2024", "DOM"'
+        types=''
+    else
+        lib='"ES2024"'
+        types='"node"'
+    fi
     cat > "$work/tsconfig.json" << EOF
 {
   "compilerOptions": {
@@ -75,16 +84,18 @@ for resolution in bundler nodenext; do
     "skipLibCheck": false,
     "noEmit": true,
     "target": "ES2024",
-    "lib": ["ES2024", "DOM"],
+    "lib": [$lib],
+    "types": [$types],
     "module": "$module",
     "moduleResolution": "$resolution"
   },
   "files": ["index.ts"]
 }
 EOF
-    echo "Checking @synnaxlabs/$package, $resolution, TypeScript $oldest"
+    label="@synnaxlabs/$package, $resolution, $runtime"
+    echo "Checking $label, TypeScript $oldest"
     "$work/node_modules/.bin/tsc" --project "$work/tsconfig.json"
-    echo "Checking @synnaxlabs/$package, $resolution, the repo's TypeScript"
+    echo "Checking $label, the repo's TypeScript"
     pnpm --dir "$repo" --filter "@synnaxlabs/$package" exec tsc \
         --project "$work/tsconfig.json"
 done

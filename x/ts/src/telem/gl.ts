@@ -9,23 +9,24 @@
 
 import * as z from "zod";
 
+// GLBuffer and GLBufferSource copy the shapes of the DOM WebGLBuffer and
+// AllowSharedBufferSource, so the declarations compile without the DOM lib.
+
+/** A WebGL buffer. */
+export type GLBuffer = {};
+
+/** The data that a WebGL buffer takes. */
+export type GLBufferSource = ArrayBufferLike | ArrayBufferView<ArrayBufferLike>;
+
 /** The WebGL context that a series buffers its data in, and its generation. */
 export interface GLBufferController {
   readonly gl: {
-    createBuffer: () => WebGLBuffer | null;
-    bufferData: ((
-      target: number,
-      data: AllowSharedBufferSource,
-      usage: number,
-    ) => void) &
+    createBuffer: () => GLBuffer | null;
+    bufferData: ((target: number, data: GLBufferSource, usage: number) => void) &
       ((target: number, size: number, usage: number) => void);
-    bufferSubData: (
-      target: number,
-      offset: number,
-      data: AllowSharedBufferSource,
-    ) => void;
-    bindBuffer: (target: number, buffer: WebGLBuffer | null) => void;
-    deleteBuffer: (buffer: WebGLBuffer | null) => void;
+    bufferSubData: (target: number, offset: number, data: GLBufferSource) => void;
+    bindBuffer: (target: number, buffer: GLBuffer | null) => void;
+    deleteBuffer: (buffer: GLBuffer | null) => void;
     ARRAY_BUFFER: number;
     STATIC_DRAW: number;
     DYNAMIC_DRAW: number;
