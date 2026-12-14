@@ -397,27 +397,34 @@ describe("channel/search pane", () => {
     await waitFor(async () => expect(await channelsOf(doc.key)).toContain(ch.key));
   });
 
-  it("should log a string channel when the user cannot edit the focused log", async () => {
+  it("should open a new log for a string channel when the focused log is read-only", async () => {
     const [, ch] = await newIndexedPair(client, DataType.STRING);
     const doc = await client.logs.create({
       project: await createPanelProject(client),
       name: uniqueName("log"),
     });
+    const EDITED = [panel.TYPE_RESOURCE_ID, project.TYPE_RESOURCE_ID];
     const viewer = await createTestClientWithGrants(client, {
-      retrieve: [
-        channelClient.TYPE_RESOURCE_ID,
-        log.TYPE_RESOURCE_ID,
-        panel.TYPE_RESOURCE_ID,
-        project.TYPE_RESOURCE_ID,
-      ],
+      retrieve: [channelClient.TYPE_RESOURCE_ID, log.TYPE_RESOURCE_ID, ...EDITED],
+      create: [log.TYPE_RESOURCE_ID, ...EDITED],
+      update: EDITED,
     });
     const store = await renderChannelPane(ch, viewer);
     await act(async () => {
       await focusResource(client, store, log.resourceID(doc.key));
     });
-    expect(await screen.findByText("Data")).toBeTruthy();
-    expect(screen.getByText("Log")).toBeTruthy();
-    expect(screen.queryByText("Add to log")).toBeNull();
+    fireEvent.click(await screen.findByText("Log"));
+    const tab = await resolveFocusedTab(
+      store,
+      client,
+      (t) =>
+        t.variant === "resource" &&
+        t.resource.type === "log" &&
+        t.resource.key !== doc.key,
+    );
+    if (tab.variant !== "resource") throw new Error("expected a resource tab");
+    expect(await channelsOf(tab.resource.key)).toContain(ch.key);
+    expect(await channelsOf(doc.key)).toEqual([]);
   });
 
   it("should not rename a built-in channel", async () => {
