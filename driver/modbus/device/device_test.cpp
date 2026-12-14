@@ -382,6 +382,7 @@ TEST_P(ClassifyTest, Classifies) {
     ASSERT_OCCURRED_AS(err, expected);
     EXPECT_EQ(err.data(), modbus_strerror(errnum));
     EXPECT_EQ(err.matches(UNREACHABLE), expected.matches(UNREACHABLE));
+    EXPECT_EQ(err.matches(REFUSED), expected.matches(REFUSED));
 }
 
 INSTANTIATE_TEST_SUITE_P(
@@ -394,11 +395,11 @@ INSTANTIATE_TEST_SUITE_P(
         ClassifyCase{EMBMDATA, CRITICAL_ERROR},
         ClassifyCase{EINVAL, CRITICAL_ERROR},
         ClassifyCase{ENOMEM, CRITICAL_ERROR},
-        ClassifyCase{EMBXSFAIL, TEMPORARY_ERROR},
-        ClassifyCase{EMBXACK, TEMPORARY_ERROR},
+        ClassifyCase{EMBXSFAIL, REFUSED},
+        ClassifyCase{EMBXACK, REFUSED},
         ClassifyCase{EMBXSBUSY, TEMPORARY_ERROR},
-        ClassifyCase{EMBXNACK, TEMPORARY_ERROR},
-        ClassifyCase{EMBXMEMPAR, TEMPORARY_ERROR},
+        ClassifyCase{EMBXNACK, REFUSED},
+        ClassifyCase{EMBXMEMPAR, REFUSED},
         ClassifyCase{EMBXGPATH, TEMPORARY_ERROR},
         ClassifyCase{EMBXGTAR, TEMPORARY_ERROR},
         ClassifyCase{EMBBADCRC, TEMPORARY_ERROR},
@@ -1037,6 +1038,56 @@ TEST(DeviceTest, KeepsTryingALoneUnit) {
     slave.set_silent(6, false);
     ASSERT_NIL(dev->write_registers(0, 1, &reg));
     EXPECT_EQ(slave.unit_requests(6), DEMOTE_AFTER + 2);
+    slave.stop();
+}
+
+/// @brief it should close the connection after a write times out, so that the request
+/// cannot arrive later, and keep it open after a read times out.
+TEST(DeviceTest, ClosesConnectionAfterTimedOutWrite) {
+    testutil::SlaveConfig slave_config;
+    slave_config.port = 1794;
+    testutil::Slave slave(slave_config);
+    ASSERT_NIL(slave.start());
+    Manager manager;
+    auto cfg = unit(1794, 6);
+    cfg.timeout = TOGGLED_TIMEOUT;
+    cfg.retries = 0;
+    auto dev = ASSERT_NIL_P(manager.acquire(cfg));
+    uint16_t reg = 1;
+
+    slave.set_silent(6, true);
+    ASSERT_OCCURRED_AS(dev->read_registers(HoldingRegister, 0, 1, &reg), UNREACHABLE);
+    ASSERT_OCCURRED_AS(dev->write_registers(0, 1, &reg), UNREACHABLE);
+    EXPECT_EQ(slave.connections(), 1);
+    slave.set_silent(6, false);
+    ASSERT_NIL(dev->write_registers(0, 1, &reg));
+    EXPECT_EQ(slave.connections(), 2);
+    slave.stop();
+}
+
+/// @brief it should not send a write again once MAX_WRITE_DELAY passes, although its
+/// retries are not used up, so that a command never goes out long after it came.
+TEST(DeviceTest, StopsSendingALateWrite) {
+    testutil::SlaveConfig slave_config;
+    slave_config.port = 1795;
+    testutil::Slave slave(slave_config);
+    ASSERT_NIL(slave.start());
+    Manager manager;
+    auto cfg = unit(1795, 6);
+    cfg.timeout = x::telem::MILLISECOND * 900;
+    cfg.retries = 10;
+    auto dev = ASSERT_NIL_P(manager.acquire(cfg));
+    const uint16_t reg = 1;
+
+    slave.set_silent(6, true);
+    const auto start = std::chrono::steady_clock::now();
+    const auto err = dev->write_registers(0, 1, &reg);
+    const auto took = std::chrono::steady_clock::now() - start;
+    ASSERT_OCCURRED_AS(err, UNREACHABLE);
+    EXPECT_EQ(err.data(), modbus_strerror(ETIMEDOUT));
+    EXPECT_LT(took, (MAX_WRITE_DELAY + cfg.timeout * 2).chrono());
+    EXPECT_GE(slave.unit_requests(6), 2);
+    EXPECT_LE(slave.unit_requests(6), 4);
     slave.stop();
 }
 

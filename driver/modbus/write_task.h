@@ -32,10 +32,12 @@ public:
     virtual ~Writer() = default;
 
     /// @brief writes the commands of a write to the device. Addresses with no command
-    /// are left untouched.
+    /// are left untouched. A request that the unit refuses does not stop the others.
     /// @param dev the device to write to.
     /// @param commands the commands of the write. They may hold only some of the
     /// writer's channels, and channels of other writers, which are ignored.
+    /// @returns the error that stopped the write, or else device::REFUSED with a
+    /// sentence for each request that the unit refused.
     virtual x::errors::Error write(
         const std::shared_ptr<device::Device> &dev,
         const common::Sink::Commands &commands
@@ -44,6 +46,15 @@ public:
     /// @returns the output of each channel the writer is responsible for.
     [[nodiscard]] virtual std::vector<common::Sink::Output> outputs() const = 0;
 };
+
+/// @brief adds err to refused when the unit refused a request.
+/// @returns whether err stops the write.
+inline bool stops(const x::errors::Error &err, x::errors::Error &refused) {
+    if (!err.matches(device::REFUSED)) return static_cast<bool>(err);
+    const auto before = refused ? refused.data() + " " : "";
+    refused = {device::REFUSED, before + common::error_sentence(err)};
+    return false;
+}
 
 /// @brief base class for all writer types.
 template<typename Channel>
@@ -113,6 +124,7 @@ public:
         const common::Sink::Commands &commands
     ) override {
         const auto cmds = this->commanded(commands);
+        x::errors::Error refused;
         for (const auto &b: block::plan(cmds, this->limit, 0)) {
             std::vector<uint8_t> bits(b.count);
             for (std::size_t i = b.first; i < b.last; i++) {
@@ -120,9 +132,9 @@ public:
                 bits[cmds[i].address - b.start] = x::telem::cast<double>(value) != 0;
             }
             if (auto err = dev->write_bits(b.start, b.count, bits.data()))
-                return wrap(err, "coils", b, cmds);
+                if (err = wrap(err, "coils", b, cmds); stops(err, refused)) return err;
         }
-        return x::errors::NIL;
+        return refused;
     }
 };
 
@@ -143,6 +155,7 @@ public:
         const common::Sink::Commands &commands
     ) override {
         const auto cmds = this->commanded(commands);
+        x::errors::Error refused;
         for (const auto &b: block::plan(cmds, this->limit, 0)) {
             std::vector<uint16_t> registers(b.count);
             for (std::size_t i = b.first; i < b.last; i++) {
@@ -157,9 +170,10 @@ public:
                     return err;
             }
             if (auto err = dev->write_registers(b.start, b.count, registers.data()))
-                return wrap(err, "holding registers", b, cmds);
+                if (err = wrap(err, "holding registers", b, cmds); stops(err, refused))
+                    return err;
         }
-        return x::errors::NIL;
+        return refused;
     }
 };
 
@@ -175,6 +189,7 @@ public:
         const common::Sink::Commands &commands
     ) override {
         const auto cmds = this->commanded(commands);
+        x::errors::Error refused;
         for (std::size_t first = 0, last = 0; first < cmds.size(); first = last) {
             const auto address = cmds[first].address;
             std::uint16_t and_mask = 0xFFFF;
@@ -186,10 +201,12 @@ public:
                 if (x::telem::cast<double>(command(commands, cmds[last])) != 0)
                     or_mask |= bit;
             }
-            if (auto err = dev->mask_write_register(address, and_mask, or_mask))
-                return wrap(err, "holding registers", {address, 1, first, last}, cmds);
+            if (auto err = dev->mask_write_register(address, and_mask, or_mask)) {
+                err = wrap(err, "holding registers", {address, 1, first, last}, cmds);
+                if (stops(err, refused)) return err;
+            }
         }
-        return x::errors::NIL;
+        return refused;
     }
 };
 
@@ -401,10 +418,20 @@ public:
         return x::errors::NIL;
     }
 
+    /// @brief writes the commands in frame. A command that the unit refuses shows as a
+    /// warning and does not wait for a retry, so it never holds back the others.
     x::errors::Error write(x::telem::Frame &frame) override {
         const auto &commands = this->convert(frame);
+        x::errors::Error refused;
         for (const auto &writer: this->config.writers)
-            if (auto err = writer->write(this->dev, commands)) return err;
+            if (auto err = writer->write(this->dev, commands); stops(err, refused))
+                return err;
+        if (refused)
+            this->warn(
+                {.message = "Failed to write commands",
+                 .description = refused.data() +
+                                " Check the device, then send the command again."}
+            );
         return x::errors::NIL;
     }
 };

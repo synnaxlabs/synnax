@@ -294,6 +294,40 @@ TEST(RegisterWriter, IllegalAddressNamesChannel) {
     slave.stop();
 }
 
+/// @brief it should write the other registers when the unit refuses one, and name the
+/// refused one.
+TEST(RegisterWriter, RefusedRegisterKeepsOthers) {
+    testutil::SlaveConfig cfg;
+    cfg.port = 1796;
+    testutil::Slave slave(cfg);
+    ASSERT_NIL(slave.start());
+    device::ConnectionConfig conn{"127.0.0.1", 1796};
+    conn.retries = 0;
+    auto dev = ASSERT_NIL_P(device::Manager().acquire(conn));
+    RegisterWriter writer(
+        {holding(1, 0, x::telem::UINT16_T, "speed"),
+         holding(2, 5, x::telem::UINT16_T, "valve")}
+    );
+
+    x::telem::Frame fr(2);
+    fr.emplace(1, x::telem::Series(static_cast<uint16_t>(1)));
+    fr.emplace(2, x::telem::Series(static_cast<uint16_t>(2)));
+    slave.answer_next(
+        MODBUS_TCP_SLAVE,
+        {MODBUS_TCP_SLAVE,
+         MODBUS_FC_WRITE_MULTIPLE_REGISTERS | 0x80,
+         MODBUS_EXCEPTION_SLAVE_OR_SERVER_FAILURE}
+    );
+    const auto err = write_frame(writer, dev, fr);
+    ASSERT_OCCURRED_AS(err, device::REFUSED);
+    EXPECT_EQ(
+        err.data(),
+        "speed (holding registers 0): Slave device or server failure."
+    );
+    EXPECT_EQ(slave.get_holding_register(5), 2);
+    slave.stop();
+}
+
 /// @brief it should find the channel whose addresses overlap a new one.
 TEST(FindOverlap, MultiRegisterChannels) {
     const std::vector chs{
