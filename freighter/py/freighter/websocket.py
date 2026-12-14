@@ -120,7 +120,6 @@ def _new_res_msg_t(res_t: type[RS]) -> type[Message[RS]]:
             by_alias: bool | None = None,
             by_name: bool | None = None,
         ) -> Self:
-            # Ensure the payload is validated as the correct type
             obj["payload"] = res_t.model_validate(
                 obj["payload"],
                 strict=strict,
@@ -199,17 +198,9 @@ class AsyncWebsocketStream(AsyncStream[RQ, RS]):
     @override
     async def send(self, payload: RQ) -> None:
         """Implements the AsyncStream protocol."""
-        # If the server closed with an error, we raise freighter.EOF to the caller, and
-        # expect them to discover the close error by calling receive().
-        if self._server_closed is not None:
-            raise EOF()
-
-        if self._send_closed:
-            raise StreamClosed
-
-        msg = Message[RQ](type="data", payload=payload, error=None)
-        encoded = self._encoder.encode(msg)
-
+        encoded = _encode_send(
+            self._encoder, self._server_closed, self._send_closed, payload
+        )
         try:
             await self._internal.send(encoded)
         except ConnectionClosedOK as e:
@@ -219,17 +210,8 @@ class AsyncWebsocketStream(AsyncStream[RQ, RS]):
         """Waits for the server to ack the open. Closes the connection on failure."""
         try:
             msg = await self._next()
-            decoded_msg = self._encoder.decode(msg, Message)
-            if decoded_msg.type == "open":
-                _drop_ping_timeout(self._internal, self._liveness)
-                return
-            exc = self._registry.decode(decoded_msg.error)
-            if exc is not None:
-                raise exc
-            raise RuntimeError(
-                f"expected 'open' ack from server, got message type "
-                f"{decoded_msg.type!r}"
-            )
+            _check_open_ack(self._registry, self._encoder.decode(msg, Message))
+            _drop_ping_timeout(self._internal, self._liveness)
         except BaseException:
             await self._internal.close()
             raise
@@ -321,6 +303,34 @@ async def _recv_within(ws: AsyncClientConnection, wait: float | None) -> Data:
         return await ws.recv()
 
 
+def _encode_send(
+    encoder: Codec, server_closed: Exception | None, send_closed: bool, payload: RQ
+) -> bytes:
+    """Encodes payload as a data message.
+
+    :raises EOF: If the server closed the stream. The caller finds the close error with
+        receive.
+    :raises StreamClosed: If the stream closed its send side.
+    """
+    if server_closed is not None:
+        raise EOF()
+    if send_closed:
+        raise StreamClosed
+    return encoder.encode(Message[RQ](type="data", payload=payload, error=None))
+
+
+def _check_open_ack(registry: Registry, msg: Message[Any]) -> None:
+    """Raises the error of msg, or a RuntimeError, when msg is not an open ack."""
+    if msg.type == "open":
+        return
+    exc = registry.decode(msg.error)
+    if exc is not None:
+        raise exc
+    raise RuntimeError(
+        f"expected 'open' ack from server, got message type {msg.type!r}"
+    )
+
+
 def _drop_ping_timeout(
     ws: AsyncClientConnection | SyncClientProtocol, liveness: Liveness
 ) -> None:
@@ -395,32 +405,17 @@ class SyncWebsocketStream(Stream[RQ, RS]):
         """Waits for the server to ack the open. Closes the connection on failure."""
         try:
             msg = self._next(None)
-            decoded_msg = self._encoder.decode(msg, self._res_msg_t)
-            if decoded_msg.type == "open":
-                _drop_ping_timeout(self._internal, self._liveness)
-                return
-            exc = self._registry.decode(decoded_msg.error)
-            if exc is not None:
-                raise exc
-            raise RuntimeError(
-                f"expected 'open' ack from server, got message type "
-                f"{decoded_msg.type!r}"
-            )
+            _check_open_ack(self._registry, self._encoder.decode(msg, self._res_msg_t))
+            _drop_ping_timeout(self._internal, self._liveness)
         except BaseException:
             self._connection.close()
             raise
 
     @override
     def send(self, payload: RQ) -> None:
-        if self._server_closed is not None:
-            raise EOF()
-
-        if self._send_closed:
-            raise StreamClosed
-
-        msg = Message[RQ](type="data", payload=payload, error=None)
-        encoded = self._encoder.encode(msg)
-
+        encoded = _encode_send(
+            self._encoder, self._server_closed, self._send_closed, payload
+        )
         try:
             self._internal.send(encoded)
         except ConnectionClosedOK as e:

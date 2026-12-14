@@ -1,0 +1,93 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+# Starts an agent on the `flake` issues of one test file to find the cause of the
+# failures and fix it. Report - CI failures dispatches this for up to three test files
+# a sweep. The gate starts at most one agent per issue in 24 hours, none while an open
+# pull request names the issue, and none after an agent ended with no pull request
+# until a maintainer comments. .github/scripts/flake_agent.py tells how.
+
+name: Agent - Flake
+run-name: Flake issue ${{ inputs.issue }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      issue:
+        description: "The flake issue number"
+        type: number
+        required: true
+
+permissions: {}
+
+jobs:
+  gate:
+    name: Gate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: read
+    # The gate of each run reads the marker that the gate before it commented.
+    concurrency:
+      group: agent-flake-${{ inputs.issue }}
+      cancel-in-progress: false
+    outputs:
+      run: ${{ steps.gate.outputs.run }}
+      prompt: ${{ steps.gate.outputs.prompt }}
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github
+
+      - name: Gate the issue
+        id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AGENT_LOGINS: ${{ vars.AGENT_LOGINS }}
+          ISSUE: ${{ inputs.issue }}
+          RUN_URL:
+            ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{
+            github.run_id }}
+        run: |
+          python3 .github/scripts/flake_agent.py gate "$ISSUE" --run-url "$RUN_URL" \
+            --output "$GITHUB_OUTPUT"
+
+  agent:
+    name: Agent
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
+    permissions:
+      contents: read
+    # The agent pushes, opens its PR, and comments as its GitHub App.
+    uses: ./.github/workflows/agent.yaml
+    with:
+      prompt: ${{ needs.gate.outputs.prompt }}
+      agent: ${{ vars.AGENT_DEFAULT || 'claude' }}
+      output: report
+      setup: .github/agents/setup.sh
+      timeout-minutes: 120
+    secrets:
+      CLAUDE_CODE_APP_PRIVATE_KEY: ${{ secrets.CLAUDE_CODE_APP_PRIVATE_KEY }}
+      CODEX_APP_PRIVATE_KEY: ${{ secrets.CODEX_APP_PRIVATE_KEY }}
+      SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+      BLOB_READ_WRITE_TOKEN: ${{ secrets.BLOB_READ_WRITE_TOKEN }}
+
+  relay-failure:
+    name: Relay the failure
+    needs: [gate, agent]
+    if: always() && contains(needs.*.result, 'failure')
+    permissions:
+      actions: write
+    uses: ./.github/workflows/relay.failure.yaml
+    with:
+      requeue: true

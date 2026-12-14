@@ -21,7 +21,12 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import { Color } from "@/color";
 import { LinePlot } from "@/lineplot";
-import { createAsyncSynnaxWrapper, renderHookSuspended } from "@/testutil";
+import {
+  createAsyncSynnaxWrapper,
+  expectMultiple,
+  expectMultipleRename,
+  renderHookSuspended,
+} from "@/testutil";
 
 const client = createTestClient();
 
@@ -120,32 +125,16 @@ describe("lineplot queries", () => {
 
     it("should retrieve the line plots with the keys", async () => {
       const [a, b] = await Promise.all([createPlot(), createPlot()]);
-      const { result } = await renderHookSuspended(
-        () => LinePlot.useMultiple({ keys: [a.key, b.key] }),
-        { wrapper },
-      );
-      await waitFor(() =>
-        expect(result.current?.map(({ key }) => key).sort()).toEqual(
-          [a.key, b.key].sort(),
-        ),
-      );
+      await expectMultiple(LinePlot.useMultiple, [a.key, b.key], wrapper);
     });
 
     it("should update when one of the line plots is renamed", async () => {
       const [a, b] = await Promise.all([createPlot(), createPlot()]);
-      const { result } = await renderHookSuspended(
-        () => LinePlot.useMultiple({ keys: [a.key, b.key] }),
-        { wrapper },
-      );
-      await waitFor(() => expect(result.current).toHaveLength(2));
-      const name = `renamed_${a.key}`;
-      await act(async () => {
-        await client.lineplots.rename(a.key, name);
-      });
-      await waitFor(() =>
-        expect(result.current).toContainEqual(
-          expect.objectContaining({ key: a.key, name }),
-        ),
+      await expectMultipleRename(
+        LinePlot.useMultiple,
+        [a.key, b.key],
+        async (key, name) => await client.lineplots.rename(key, name),
+        wrapper,
       );
     });
   });
@@ -428,19 +417,23 @@ describe("lineplot queries", () => {
       }));
       await waitFor(() => expect(result.current.retrieve?.axes.x1).toBeDefined());
       const original = result.current.retrieve.axes.x1;
-      for (const upper of [20, 30, 40])
-        await act(async () => {
-          await result.current.dispatch.dispatchAsync({
-            key: created.key,
-            actions: [
-              lineplotClient.setAxisBounds({
-                key: original.key,
-                bounds: { lower: 0, upper },
-                manualBounds: { lower: true, upper: true },
-              }),
-            ],
-          });
-        });
+      // Sent at once: a wait for each round trip can outlast the coalesce window.
+      await act(async () => {
+        await Promise.all(
+          [20, 30, 40].map((upper) =>
+            result.current.dispatch.dispatchAsync({
+              key: created.key,
+              actions: [
+                lineplotClient.setAxisBounds({
+                  key: original.key,
+                  bounds: { lower: 0, upper },
+                  manualBounds: { lower: true, upper: true },
+                }),
+              ],
+            }),
+          ),
+        );
+      });
       await waitFor(() =>
         expect(result.current.retrieve?.axes.x1.bounds?.upper).toEqual(40),
       );

@@ -9,7 +9,7 @@
  * included in the file licenses/APL.txt.
  */
 
-/* ITEM_HEIGHT in Select.tsx matches the height. */
+/* ITEM_HEIGHT in Device.createTypedList matches the height. */
 .console-http-server-select__item {
     gap: 1.5rem;
     height: 8rem;

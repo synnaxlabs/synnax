@@ -29,8 +29,6 @@ const desugarType = (type: string): [string, string] => {
 
 /**
  * Sugars an action, embedding the window label in the type.
- *
- * @returns - The sugared action.
  */
 export const sugar = <A extends BaseAction = UnknownAction>(
   action: A,

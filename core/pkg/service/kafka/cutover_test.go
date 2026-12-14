@@ -56,7 +56,7 @@ var _ = Describe("DeviceMigration", func() {
 			Properties: props,
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return deviceSvc.NewWriter(tx).Create(ctx, &dev)
+			return gorp.WrapWriter[device.Key, device.Device](tx).Set(ctx, dev)
 		})).To(Succeed())
 		return dev
 	}
@@ -111,6 +111,14 @@ var _ = Describe("DeviceMigration", func() {
 		}))
 		Expect(c.Transport.Variant).To(Equal(kcluster.PlaintextTransport{}))
 		Expect(c.Auth.Variant).To(Equal(kcluster.NoneAuth{}))
+	})
+
+	It("Should move a bracketed IPv6 broker with no port", func(ctx SpecContext) {
+		c := move(ctx, map[string]any{"brokers": []any{"[::1]", "[2001:db8::10]"}})
+		Expect(c.Brokers).To(Equal([]net.Address{
+			{Host: "::1"},
+			{Host: "2001:db8::10"},
+		}))
 	})
 
 	It("Should trust the system roots over TLS", func(ctx SpecContext) {
@@ -200,16 +208,13 @@ var _ = Describe("DeviceMigration", func() {
 		Expect(got.Message).To(Equal("Connected"))
 	})
 
-	DescribeTable("Should quarantine a device that cannot move",
+	DescribeTable("Should drop a device that cannot move",
 		func(ctx SpecContext, props map[string]any) {
 			secrets := MustSucceed(secretSvc.NewRetrieve().Count(ctx, db))
 			certs := MustSucceed(certSvc.NewRetrieve().Count(ctx, db))
 			dev := create(ctx, "kafka", props)
 			run(ctx)
 			Expect(retrieve(ctx, dev)).Error().To(MatchError(query.ErrNotFound))
-			b, closer := MustSucceed2(db.Get([]byte("sy_device_quarantine/" + dev.Key)))
-			DeferClose(closer)
-			Expect(string(b)).To(ContainSubstring(dev.Key))
 			Expect(deviceSvc.NewRetrieve().
 				Where(device.MatchKeys(dev.Key)).
 				Exists(ctx, db)).To(BeFalse())
@@ -254,7 +259,7 @@ var _ = Describe("DeviceMigration", func() {
 		Expect(secretSvc.NewRetrieve().Count(ctx, db)).To(Equal(secrets))
 	})
 
-	It("Should move a device out of its group", func(ctx SpecContext) {
+	It("Should keep the group of a device", func(ctx SpecContext) {
 		g := group.Group{Name: "Brokers", Parent: new(rackKey.ResourceID())}
 		dev := device.Device{
 			Key:        uuid.New().String(),
@@ -270,10 +275,10 @@ var _ = Describe("DeviceMigration", func() {
 				return err
 			}
 			dev.Group = &g.Key
-			return deviceSvc.NewWriter(tx).Create(ctx, &dev)
+			return gorp.WrapWriter[device.Key, device.Device](tx).Set(ctx, dev)
 		})).To(Succeed())
 		run(ctx)
-		Expect(MustSucceed(retrieve(ctx, dev)).Brokers).To(HaveLen(1))
+		Expect(MustSucceed(retrieve(ctx, dev)).Group).To(Equal(&g.Key))
 	})
 
 	It("Should leave a device of another make alone", func(ctx SpecContext) {

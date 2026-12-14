@@ -19,7 +19,6 @@ cc_library(
     deps = [
         "//client/cpp/bus",
         "//client/cpp/channel",
-        "//client/cpp/device",
         "//client/cpp/serial/port",
         "//client/cpp/task",
         "//x/cpp/json",

@@ -17,16 +17,21 @@ import (
 	"github.com/synnaxlabs/oracle/resolution"
 )
 
+// resourceDomains returns the domains of a type with the resource type name.
+func resourceDomains(name string) map[string]resolution.Domain {
+	return map[string]resolution.Domain{
+		"resource": {Expressions: []resolution.Expression{{
+			Name:   "type",
+			Values: []resolution.ExpressionValue{{StringValue: name}},
+		}}},
+	}
+}
+
 var _ = Describe("Extract", func() {
 	It("should return nil for empty key fields", func() {
 		types := []resolution.Type{{
-			Form: resolution.StructForm{},
-			Domains: map[string]resolution.Domain{
-				"resource": {Expressions: []resolution.Expression{{
-					Name:   "type",
-					Values: []resolution.ExpressionValue{{StringValue: "user"}},
-				}}},
-			},
+			Form:    resolution.StructForm{},
+			Domains: resourceDomains("user"),
 		}}
 		Expect(resource.Extract(types, nil, nil, nil)).To(BeNil())
 	})
@@ -53,14 +58,9 @@ var _ = Describe("Extract", func() {
 
 	It("should extract resource data", func() {
 		types := []resolution.Type{{
-			Name: "User",
-			Form: resolution.StructForm{},
-			Domains: map[string]resolution.Domain{
-				"resource": {Expressions: []resolution.Expression{{
-					Name:   "type",
-					Values: []resolution.ExpressionValue{{StringValue: "user"}},
-				}}},
-			},
+			Name:    "User",
+			Form:    resolution.StructForm{},
+			Domains: resourceDomains("user"),
 		}}
 		keyFields := []key.Field{{Name: "key", Primitive: "uuid"}}
 		result := resource.Extract(types, keyFields, nil, nil)
@@ -88,12 +88,7 @@ var _ = Describe("Extract", func() {
 			Form: resolution.UnionForm{
 				Extends: []resolution.TypeRef{{Name: "view.Base"}},
 			},
-			Domains: map[string]resolution.Domain{
-				"resource": {Expressions: []resolution.Expression{{
-					Name:   "type",
-					Values: []resolution.ExpressionValue{{StringValue: "view"}},
-				}}},
-			},
+			Domains: resourceDomains("view"),
 		}}
 		result := resource.Extract(types, nil, nil, table)
 		Expect(result).NotTo(BeNil())
@@ -128,12 +123,7 @@ var _ = Describe("Extract", func() {
 			Form: resolution.UnionForm{
 				Extends: []resolution.TypeRef{{Name: "view.Base"}},
 			},
-			Domains: map[string]resolution.Domain{
-				"resource": {Expressions: []resolution.Expression{{
-					Name:   "type",
-					Values: []resolution.ExpressionValue{{StringValue: "view"}},
-				}}},
-			},
+			Domains: resourceDomains("view"),
 		}}
 		result := resource.Extract(types, nil, nil, table)
 		Expect(result).NotTo(BeNil())
@@ -165,12 +155,7 @@ var _ = Describe("Extract", func() {
 					TypeArgs: []resolution.TypeRef{{Name: "uuid"}},
 				}},
 			},
-			Domains: map[string]resolution.Domain{
-				"resource": {Expressions: []resolution.Expression{{
-					Name:   "type",
-					Values: []resolution.ExpressionValue{{StringValue: "view"}},
-				}}},
-			},
+			Domains: resourceDomains("view"),
 		}}
 		result := resource.Extract(types, nil, nil, table)
 		Expect(result).NotTo(BeNil())
@@ -180,14 +165,9 @@ var _ = Describe("Extract", func() {
 
 	It("should skip types when skip function returns true", func() {
 		types := []resolution.Type{{
-			Name: "Skipped",
-			Form: resolution.StructForm{},
-			Domains: map[string]resolution.Domain{
-				"resource": {Expressions: []resolution.Expression{{
-					Name:   "type",
-					Values: []resolution.ExpressionValue{{StringValue: "user"}},
-				}}},
-			},
+			Name:    "Skipped",
+			Form:    resolution.StructForm{},
+			Domains: resourceDomains("user"),
 		}}
 		keyFields := []key.Field{{Name: "key", Primitive: "uuid"}}
 		skip := func(t resolution.Type) bool { return t.Name == "Skipped" }
@@ -202,14 +182,9 @@ var _ = Describe("Extract", func() {
 				Domains: map[string]resolution.Domain{},
 			},
 			{
-				Name: "Second",
-				Form: resolution.StructForm{},
-				Domains: map[string]resolution.Domain{
-					"resource": {Expressions: []resolution.Expression{{
-						Name:   "type",
-						Values: []resolution.ExpressionValue{{StringValue: "task"}},
-					}}},
-				},
+				Name:    "Second",
+				Form:    resolution.StructForm{},
+				Domains: resourceDomains("task"),
 			},
 		}
 		keyFields := []key.Field{{Name: "key", Primitive: "uint32"}}

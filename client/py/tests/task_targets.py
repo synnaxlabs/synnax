@@ -29,7 +29,6 @@ class TaskTargets:
         self._client = client
         self.rack = client.racks.create(name=random_name()).key
         self._channels: dict[sy.channel.Key, sy.channel.Key] = {}
-        self._devices: dict[sy.device.Key, sy.device.Key] = {}
         self._slaves: dict[UUID, UUID] = {}
         self._ports: dict[UUID, UUID] = {}
         self._master: UUID | None = None
@@ -41,6 +40,17 @@ class TaskTargets:
                 rack=self.rack,
                 name=random_name(),
                 address=net.Endpoint(host="10.0.0.2", port=502),
+            )
+        ).key
+
+    def websocket_server(self) -> UUID:
+        """Creates a WebSocket server on rack and returns its key, which attach
+        keeps."""
+        return self._client.websocket.servers.create(
+            sy.websocket.server.Server(
+                rack=self.rack,
+                name=random_name(),
+                address=net.Address(host="feed.example.com"),
             )
         ).key
 
@@ -61,8 +71,6 @@ class TaskTargets:
                 continue
             elif name in CHANNEL_FIELDS and isinstance(value, int):
                 setattr(config, name, self._channel(value))
-            elif name == "device" and isinstance(value, str):
-                setattr(config, name, self._device(value))
             elif (
                 name == "device"
                 and isinstance(value, UUID)
@@ -84,20 +92,6 @@ class TaskTargets:
                 name=random_name(), virtual=True, data_type=sy.DataType.FLOAT32
             ).key
         return self._channels[key]
-
-    def _device(self, key: sy.device.Key) -> sy.device.Key:
-        if key not in self._devices:
-            self._devices[key] = self._client.devices.create(
-                sy.Device(
-                    key=f"{key}-{random_name()}",
-                    name=key,
-                    rack=self.rack,
-                    location="test",
-                    make="test",
-                    model="test",
-                )
-            ).key
-        return self._devices[key]
 
     def _port(self, key: UUID) -> UUID:
         """Returns a new serial port for key."""

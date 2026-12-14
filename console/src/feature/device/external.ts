@@ -18,16 +18,12 @@ import { Serial } from "@/feature/serial";
 import { Sift } from "@/feature/sift";
 import { TCP } from "@/feature/tcp";
 import { UDP } from "@/feature/udp";
-import { FLAGS } from "@/flags";
+import { WebSocket } from "@/feature/websocket";
 import type { Command } from "@/platform/command";
 
 export * from "@/feature/device/Connect";
 export { INTEGRATIONS } from "@/feature/device/integrations";
-export * from "@/feature/device/link";
-export * from "@/feature/device/notifications";
 export * from "@/feature/device/Toolbar";
-export * from "@/feature/device/tree";
-export * from "@/feature/device/useListenForChanges";
 export * from "@/platform/device/external";
 
 export const COMMANDS: Command.Command[] = [
@@ -41,6 +37,7 @@ export const COMMANDS: Command.Command[] = [
   Sift.Environment.CONNECT_COMMAND,
   ...Serial.Port.COMMANDS,
   ...TCP.Server.COMMANDS,
-  ...(FLAGS.typedUDPSockets ? UDP.Socket.COMMANDS : UDP.Device.COMMANDS),
-  ...CAN.Device.COMMANDS,
+  ...UDP.Socket.COMMANDS,
+  ...WebSocket.Server.COMMANDS,
+  ...CAN.Bus.COMMANDS,
 ];

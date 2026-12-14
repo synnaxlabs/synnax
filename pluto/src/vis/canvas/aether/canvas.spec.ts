@@ -14,6 +14,7 @@ import * as z from "zod";
 import { aether } from "@/aether/aether";
 import { aetherTest } from "@/aether/testutil";
 import { canvas } from "@/vis/canvas/aether";
+import { render } from "@/vis/render";
 
 const readerStateZ = z.object({});
 
@@ -21,10 +22,10 @@ const readerStateZ = z.object({});
 class Reader extends aether.Leaf<typeof readerStateZ> {
   static readonly TYPE = "test.PointerReader";
   override schema = readerStateZ;
-  pointer: canvas.PointerContext | null = null;
+  pointer: render.PointerContext | null = null;
 
   override afterUpdate(ctx: aether.Context): void {
-    this.pointer = canvas.PointerContext.use(ctx);
+    this.pointer = render.PointerContext.use(ctx);
   }
 }
 

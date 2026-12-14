@@ -50,12 +50,25 @@ def require_named_params[**P, R](
     """
 
     def decorator(f: Callable[P, R]) -> Callable[P, R]:
+        sig = inspect.signature(f)
+
+        def binds(*args: Any, **kwargs: Any) -> bool:
+            try:
+                sig.bind(*args, **kwargs)
+            except TypeError:
+                return False
+            return True
+
         @functools.wraps(f)
         def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
             try:
                 return f(*args, **kwargs)
             except TypeError as e:
-                if "positional argument" in str(e) and "were given" in str(e):
+                if (
+                    "positional argument" in str(e)
+                    and "were given" in str(e)
+                    and not binds(*args, **kwargs)
+                ):
                     func_name = f.__qualname__
                     if example_params:
                         param_name, param_value = example_params

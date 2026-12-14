@@ -46,7 +46,7 @@ pip install synnax pyserial
 
   <Fragment slot="typescript">
 
-Node.js 22.20, 24.5, or later. The scripts use top-level await, so make an ES module
+Node.js 22.20, 24.5, 26, or later. The scripts use top-level await, so make an ES module
 project:
 
 ```bash
@@ -481,5 +481,10 @@ on when the Arduino reports the new state:
   id="client/resources/build-device-driver/console-setup"
   label="A schematic switch shows the state that the Arduino reports"
 />
+
+To reject a command, keep writing the current state to `arduino_state`. The last command
+and the state then disagree, so the next click asks which command to send. The schematic
+knows the last command only while it stays open: after a reload, a click sends the
+command opposite to the state.
 
 To plot `arduino_value`, add it to a line plot, as in the first section.

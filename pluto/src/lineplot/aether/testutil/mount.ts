@@ -62,7 +62,6 @@ export const mount = ({
     driver.update(path, lineplot.LinePlot.TYPE, {
       container,
       viewport: next,
-      grid: {},
     });
   setViewport(viewport);
   const xAxis = [...path, "x1"];

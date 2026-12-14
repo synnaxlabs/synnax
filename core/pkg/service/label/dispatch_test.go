@@ -155,6 +155,7 @@ var _ = Describe("Dispatch", func() {
 				Key:         l.Key,
 				DispatchKey: "dk-create",
 				Seq:         frames[0].Seq,
+				ID:          frames[0].ID,
 				Actions: []label.Action{
 					label.NewCreateAction(label.CreatePayload{Label: l}),
 				},

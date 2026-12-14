@@ -108,7 +108,6 @@ cc_library(
         ":store",
         "//client/cpp:synnax",
         "//client/cpp/channel",
-        "//client/cpp/device",
         "//client/cpp/ethercat",
         "//client/cpp/ethercat/slave",
         "//client/cpp/status",

@@ -25,6 +25,7 @@ import { Serial } from "@/feature/serial";
 import { Sift } from "@/feature/sift";
 import { TCP } from "@/feature/tcp";
 import { UDP } from "@/feature/udp";
+import { WebSocket } from "@/feature/websocket";
 import type { Task } from "@/platform/task";
 
 export const INTEGRATIONS: Task.Integration[] = [
@@ -41,6 +42,7 @@ export const INTEGRATIONS: Task.Integration[] = [
   Serial.Task.INTEGRATION,
   TCP.Task.INTEGRATION,
   UDP.Task.INTEGRATION,
+  WebSocket.Task.INTEGRATION,
   CAN.Task.INTEGRATION,
 ];
 

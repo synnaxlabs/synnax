@@ -85,6 +85,42 @@ type (
 	}
 )
 
+var _ bind.Returns = CreateResponse{}
+
+// Returned implements bind.Returns.
+func (r CreateResponse) Returned() []resource.ID {
+	return lo.Map(r.Ports, func(e port.Port, _ int) resource.ID {
+		return port.ResourceID(e.Key)
+	})
+}
+
+// Replay reads back the serial ports of a create that carried an idempotency key.
+func (s *Service) Replay() bind.Replay[CreateResponse, port.Key] {
+	return bind.Replay[CreateResponse, port.Key]{
+		Index: s.cfg.Port.Idempotency(),
+		Keys: func(res CreateResponse) []port.Key {
+			return lo.Map(res.Ports, func(e port.Port, _ int) port.Key { return e.Key })
+		},
+		Retrieve: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			rec gorp.IdempotencyRecord[port.Key],
+		) (CreateResponse, error) {
+			var res CreateResponse
+			if err := s.cfg.Port.NewRetrieve().
+				Where(port.MatchKeys(rec.Keys...)).
+				Entries(&res.Ports).
+				Exec(ctx, tx); err != nil {
+				return CreateResponse{}, err
+			}
+			for i := range res.Ports {
+				res.Ports[i].Status = nil
+			}
+			return res, nil
+		},
+	}
+}
+
 // Create stores the given ports.
 func (s *Service) Create(
 	ctx context.Context,

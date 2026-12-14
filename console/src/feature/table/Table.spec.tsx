@@ -19,7 +19,7 @@ import { installMissingGPU } from "@/testutil";
 
 const { Content } = Table.TABS[table.TYPE_RESOURCE_ID.type];
 
-preloadTab();
+await preloadTab();
 
 describe("Table tab content", () => {
   describe("when the canvas has no GPU", () => {

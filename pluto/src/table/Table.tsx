@@ -53,8 +53,6 @@ import { Canvas } from "@/vis/canvas";
 
 const NAV_KEYS = new Set(["Tab", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"]);
 
-// The base sizes come from the schema, which declares the default size of a row and a
-// column.
 const BASE_ROW_SIZE = table.rowZ.parse({}).size;
 const BASE_COL_SIZE = table.columnZ.parse({}).size;
 const NONE_HIDDEN: string[] = [];
@@ -111,36 +109,36 @@ export interface TableProps
   extends
     Omit<ComponentPropsWithRef<"div">, "onCopy" | "onPaste" | "onContextMenu">,
     Pick<z.infer<typeof aetherTable.Table.stateZ>, "visible"> {
-  // selected is the set of cell keys currently selected. The component
-  // never owns selection state itself; it only reflects this prop visually
-  // and emits onSelectionChange in response to user gestures.
+  // selected is the set of cell keys currently selected. The component never owns
+  // selection state itself; it only reflects this prop visually and emits
+  // onSelectionChange in response to user gestures.
   selected?: string[];
-  // onSelectionChange fires when a user interaction would alter the
-  // selection. The component computes the next array (including
-  // shift-click region geometry) and hands it to the consumer to store.
+  // onSelectionChange fires when a user interaction would alter the selection. The
+  // component computes the next array (including shift-click region geometry) and hands
+  // it to the consumer to store.
   onSelectionChange?: (next: string[]) => void;
-  // editable gates whether cell content edits, resize gestures, select
-  // gestures, structural mutations (add/remove row/col, paste, clear), and
-  // the in-menu structural items fire.
+  // editable gates whether cell content edits, resize gestures, select gestures,
+  // structural mutations (add/remove row/col, paste, clear), and the in-menu structural
+  // items fire.
   editable?: boolean;
-  // onEditableChange, when defined, surfaces a "Enable/Disable editing"
-  // item in the context menu. The callback receives the toggled value.
+  // onEditableChange, when defined, surfaces a "Enable/Disable editing" item in the
+  // context menu. The callback receives the toggled value.
   onEditableChange?: (editable: boolean) => void;
-  // showIndicators controls whether the row and column indicator strips
-  // render. Defaults to true. Consumers typically force this to true while
-  // editable is true so structural controls remain reachable, and let it
-  // follow a persistent preference otherwise.
+  // showIndicators controls whether the row and column indicator strips render.
+  // Defaults to true. Consumers typically force this to true while editable is true so
+  // structural controls remain reachable, and let it follow a persistent preference
+  // otherwise.
   showIndicators?: boolean;
-  // onShowIndicatorsChange, when defined, surfaces a Show / Hide indicators
-  // item in the context menu while editable is false. The callback receives
-  // the next visibility value.
+  // onShowIndicatorsChange, when defined, surfaces a Show / Hide indicators item in the
+  // context menu while editable is false. The callback receives the next visibility
+  // value.
   onShowIndicatorsChange?: (next: boolean) => void;
   /** Centers the table in its container. No effect on an axis it overflows. */
   centered?: boolean;
   /** When defined, surfaces a Center / Align item in the context menu. */
   onCenteredChange?: (next: boolean) => void;
-  // extraMenuItems is appended to the default context menu items so
-  // consumers can add app-specific entries (e.g. "Reload Console").
+  // extraMenuItems is appended to the default context menu items so consumers can add
+  // app-specific entries (e.g. "Reload Console").
   extraMenuItems?: ReactNode;
 }
 

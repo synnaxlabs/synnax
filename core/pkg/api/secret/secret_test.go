@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
 	apisecret "github.com/synnaxlabs/synnax/pkg/api/secret"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
@@ -24,7 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	certtestutil "github.com/synnaxlabs/synnax/pkg/service/certificate/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	opcua "github.com/synnaxlabs/synnax/pkg/service/opcua/server"
 	"github.com/synnaxlabs/synnax/pkg/service/pagerduty"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -147,6 +148,45 @@ var _ = Describe("ServiceConfig", func() {
 
 var _ = Describe("Service", func() {
 	Describe("Create", func() {
+		It("Should replay a secret create that carries an idempotency key", func(
+			ctx SpecContext,
+		) {
+			u := createUser(ctx)
+			allow(ctx, u.ResourceID(), all, secretType)
+			idemKey := uuid.New().String()
+			req := apisecret.CreateRequest{Secrets: []apisecret.Input{{
+				Source: secret.SourceStored,
+				Name:   "Keyed",
+				Value:  "a",
+			}}}
+			res := MustSucceed(create(KeyedCtx(AuthedCtx(ctx, u), idemKey), req))
+			again := MustSucceed(create(KeyedCtx(AuthedCtx(ctx, u), idemKey), req))
+			Expect(again.Secrets).To(HaveLen(1))
+			Expect(again.Secrets[0].GorpKey()).To(Equal(res.Secrets[0].GorpKey()))
+			Expect(
+				create(KeyedCtx(AuthedCtx(ctx, u), idemKey), apisecret.CreateRequest{}),
+			).Error().
+				To(MatchError(idempotency.ErrMismatch))
+		})
+
+		It("Should fail a replay of a secret that no longer exists", func(
+			ctx SpecContext,
+		) {
+			u := createUser(ctx)
+			allow(ctx, u.ResourceID(), all, secretType)
+			keyed := KeyedCtx(AuthedCtx(ctx, u), uuid.New().String())
+			req := apisecret.CreateRequest{Secrets: []apisecret.Input{{
+				Source: secret.SourceStored,
+				Name:   "Deleted",
+				Value:  "a",
+			}}}
+			res := MustSucceed(create(keyed, req))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Secret.NewWriter(tx).Delete(ctx, res.Secrets[0].GorpKey())
+			})).To(Succeed())
+			Expect(create(keyed, req)).Error().To(MatchError(query.ErrNotFound))
+		})
+
 		It("Should refuse a secret whose key exists", func(ctx SpecContext) {
 			u := createUser(ctx)
 			allow(ctx, u.ResourceID(), all, secretType)
@@ -938,19 +978,26 @@ var _ = Describe("Service", func() {
 			It("Should return the private key of a certificate a device uses",
 				func(ctx SpecContext) {
 					rk := svc.Rack.EmbeddedKey
-					dev := device.Device{
-						Key:      uuid.New().String(),
-						Rack:     rk,
-						Location: "opc.tcp://plc:4840",
-						Make:     "opc",
-						Model:    "OPC UA",
-						Name:     "PLC",
-						Properties: msgpack.EncodedJSON{"connection": map[string]any{
-							"client_certificate": cert.Base().Key.String(),
-						}},
+					var ch opcua.SecuredChannel
+					ch.SetDefaults()
+					ch.Policy = opcua.SecurityPolicyBasic256Sha256
+					ch.ClientCertificate = new(cert.Base().Key)
+					ch.ServerTrust = opcua.Trust{Variant: opcua.FirstUseTrust{}}
+					var conn opcua.Connection
+					conn.SetDefaults()
+					conn.Endpoint = "opc.tcp://plc:4840"
+					conn.Auth = opcua.Auth{Variant: opcua.AnonymousAuth{}}
+					conn.Security = opcua.Security{
+						Variant: opcua.SignSecurity{SecuredChannel: ch},
+					}
+					srv := opcua.Server{
+						Key:        uuid.New(),
+						Rack:       rk,
+						Name:       "PLC",
+						Connection: conn,
 					}
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.Device.NewWriter(tx).Create(ctx, &dev)
+						return svc.OPCUA.Servers.NewWriter(tx).Create(ctx, &srv)
 					})).To(Succeed())
 					res := MustSucceed(resolve(
 						SubjectCtx(ctx, rk.ResourceID()),

@@ -10,8 +10,8 @@
 """Runs the Google Benchmark binaries of two builds and fails on a regression.
 
     python3 compare_cpp_bench.py <base dir> <head dir> [--rounds N] [--budget PERCENT]
-        [--tail-budget PERCENT] [--min-time TIME] [--repetitions N] [--identical]
-        [--advisory]
+        [--tail-budget PERCENT] [--floor NS] [--min-time TIME] [--repetitions N]
+        [--identical] [--advisory]
 
 Each directory holds the benchmark binaries of one build, at the same relative paths. A
 binary with the same content in both builds does not run, as the change cannot affect
@@ -22,12 +22,16 @@ speed of a case depends on the cases that ran before it. A latency case also rep
 p50_ns, p99_ns and p100_ns counters of x::bench::Latency, and each counter takes the
 same median, so P100 is the median of the maxima of the repetitions. A case regresses
 when the median time or P50 of head is more than budget percent over the median of base,
-or its P99 or P100 is more than tail budget percent over, and every head value of that
-metric is over every base value. A binary with a regressed case then runs the same
-number of rounds again, and each of its cases is judged on all of its rounds. A binary
-that exits non-zero or reports a case error stops running for that build. The script
-prints a Markdown table and appends it to $GITHUB_STEP_SUMMARY when set. It exits 1 on a
-regression, unless advisory, or on a head failure. A base failure is a warning.
+or its P99 or P100 is more than tail budget percent over, the growth is more than floor
+nanoseconds, and every head value of that metric is over every base value. A change of
+code in a dependency moves the hot code of a binary, and that alone can make a case of
+under a microsecond about 20 ns slower in every round. More rounds do not remove that
+change, so the floor keeps it from failing the job. A binary with a regressed case then
+runs the same number of rounds again, and each of its cases is judged on all of its
+rounds. A binary that exits non-zero or reports a case error stops running for that
+build. The script prints a Markdown table and appends it to $GITHUB_STEP_SUMMARY when
+set. It exits 1 on a regression, unless advisory, or on a head failure. A base failure
+is a warning.
 """
 
 import argparse
@@ -196,20 +200,21 @@ def change(case: Case) -> float:
     return (statistics.median(case.head) - base) / base * 100
 
 
-def slower(case: Case, budget: float) -> bool:
-    """Returns True when head is slower than base past the budget in percent, and
-    every head value is over every base value."""
+def slower(case: Case, budget: float, floor: float) -> bool:
+    """Returns True when head is slower than base past the budget in percent and past
+    floor nanoseconds, and every head value is over every base value."""
     if not case.base or not case.head:
         return False
-    return change(case) > budget and min(case.head) > max(case.base)
+    growth = statistics.median(case.head) - statistics.median(case.base)
+    return change(case) > budget and growth > floor and min(case.head) > max(case.base)
 
 
-def regressed(case: Case, budget: float, tail_budget: float) -> list[str]:
+def regressed(case: Case, budget: float, tail_budget: float, floor: float) -> list[str]:
     """Returns the metrics of case that regressed: the time and P50 against budget, and
-    P99 and P100 against tail_budget."""
-    found = ["time"] if slower(case, budget) else []
+    P99 and P100 against tail_budget, each past floor nanoseconds."""
+    found = ["time"] if slower(case, budget, floor) else []
     for metric, tail in sorted(case.tails.items(), key=lambda m: TAILS.index(m[0])):
-        if slower(tail, budget if metric == "p50" else tail_budget):
+        if slower(tail, budget if metric == "p50" else tail_budget, floor):
             found.append(metric)
     return found
 
@@ -219,13 +224,14 @@ def regressions(
     failures: dict[Key, str],
     budget: float,
     tail_budget: float,
+    floor: float,
 ) -> list[Key]:
     """Returns the regressed cases of the binaries that did not fail."""
     failed = {binary for _, binary in failures}
     return sorted(
         k
         for k, c in cases.items()
-        if k[0] not in failed and regressed(c, budget, tail_budget)
+        if k[0] not in failed and regressed(c, budget, tail_budget, floor)
     )
 
 
@@ -239,12 +245,16 @@ def confirm(
     repetitions: int,
     budget: float,
     tail_budget: float,
+    floor: float,
 ) -> None:
     """Runs each binary with a regressed case for rounds more rounds, and adds the times
     to cases. A binary that fails in these rounds keeps its first verdict: a head
     failure goes to failures, and a base failure prints a warning."""
     suspects = sorted(
-        {binary for binary, _ in regressions(cases, failures, budget, tail_budget)}
+        {
+            binary
+            for binary, _ in regressions(cases, failures, budget, tail_budget, floor)
+        }
     )
     if not suspects:
         return
@@ -287,6 +297,7 @@ def table(
     unchanged: list[str],
     budget: float,
     tail_budget: float,
+    floor: float,
 ) -> str:
     """Returns a Markdown report that compares each case, regressions first, then the
     unchanged binaries, then lists the failed binaries."""
@@ -305,7 +316,7 @@ def table(
             status, rank = "new", 2
         elif not case.head:
             status, rank = "removed", 2
-        elif metrics := regressed(case, budget, tail_budget):
+        elif metrics := regressed(case, budget, tail_budget, floor):
             status, rank = f"regressed: {', '.join(metrics)}", 0
         else:
             status, rank = "ok", 1
@@ -318,8 +329,8 @@ def table(
     return "\n".join(
         [
             f"Budget: {budget:g}% on the time and P50, {tail_budget:g}% on P99 and "
-            "P100. Times are medians of real time per iteration. P100 is the median of "
-            "the maxima of the repetitions.",
+            f"P100, and {floor:g} ns on each. Times are medians of real time per "
+            "iteration. P100 is the median of the maxima of the repetitions.",
             "",
             "| Binary | Case | Base | Head | Change | P50 | P99 | P100 | Status |",
             "| --- | --- | --- | --- | ---: | ---: | ---: | ---: | --- |",
@@ -343,6 +354,7 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--rounds", type=int, default=5)
     parser.add_argument("--budget", type=float, default=10)
     parser.add_argument("--tail-budget", type=float, default=25)
+    parser.add_argument("--floor", type=float, default=50)
     parser.add_argument("--min-time", default="0.1s")
     parser.add_argument("--repetitions", type=int, default=3)
     parser.add_argument("--identical", action="store_true")
@@ -366,21 +378,25 @@ def main(argv: list[str]) -> int:
         args.repetitions,
         args.budget,
         args.tail_budget,
+        args.floor,
     )
-    report = table(cases, failures, unchanged, args.budget, args.tail_budget)
+    report = table(
+        cases, failures, unchanged, args.budget, args.tail_budget, args.floor
+    )
     print(report)
     if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(summary, "a") as f:
             f.write(f"## C++ benchmarks\n\n{report}\n")
-    found = regressions(cases, failures, args.budget, args.tail_budget)
+    found = regressions(cases, failures, args.budget, args.tail_budget, args.floor)
     level = "warning" if args.advisory else "error"
     for binary, case in found:
         metrics = ", ".join(
-            regressed(cases[(binary, case)], args.budget, args.tail_budget)
+            regressed(cases[(binary, case)], args.budget, args.tail_budget, args.floor)
         )
         print(
             f"::{level}::{binary} {case} regressed ({metrics}) past the "
-            f"{args.budget:g}% budget or the {args.tail_budget:g}% tail budget"
+            f"{args.budget:g}% budget or the {args.tail_budget:g}% tail budget, "
+            f"and past {args.floor:g} ns"
         )
     for (build, binary), error in sorted(failures.items()):
         print(

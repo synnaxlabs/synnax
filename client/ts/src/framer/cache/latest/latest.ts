@@ -28,6 +28,7 @@ import { NotFoundError, UnsupportedError } from "@/errors";
 import type { ChannelRetriever } from "@/framer/adapter";
 import { block } from "@/framer/cache/block";
 import { dynamic } from "@/framer/cache/dynamic";
+import { reader as cacheReader } from "@/framer/cache/reader";
 import { stamps as cacheStamps } from "@/framer/cache/stamps";
 import { LOADING, NO_HISTORY, READ_FAILED, SUCCESS } from "@/framer/cache/status";
 import { store } from "@/framer/cache/store";
@@ -111,7 +112,8 @@ export class Latest {
   // request landed, or a value served streamed samples under an error or warning.
   private taken = false;
   private running: Load | null;
-  private readonly demand: cacheStreamer.Demand;
+  // demand is the channel's stream, null while the window does not stream.
+  private demand: cacheStreamer.Demand | null = null;
   private readonly stopInvalidations: () => void;
   // timeSource is null until the channel is found.
   private timeSource: { index: channel.Key } | "self" | "stamps" | null = null;
@@ -160,23 +162,7 @@ export class Latest {
   ) {
     this.buffer = this.createBuffer();
     this.stamps = new cacheStamps.Stamps();
-    this.demand = props.streamer.demand([key], (frame) => {
-      const series = frame.get(key);
-      if (series == null) return;
-      const last = series.at(-1);
-      if (last != null && last.length > 0)
-        if (this.seedable === true) props.store.recordStreamed(key, last);
-        else if (this.seedable == null) this.pending = last;
-      this.push(series, true);
-      this.notify();
-    });
-    this.demand.onStatusChange((_, s) => {
-      // A reconnect resets the tries of the series still missing stamps.
-      if (s.variant === "success")
-        this.indexReads = this.indexReads.filter((r) => r.retryAt == null);
-      this.notify();
-    });
-    this.demand.onDrop(() => this.reload());
+    this.stream();
     // A miss reaches the reader through its drop handler, which keeps the samples held.
     this.stopInvalidations = props.store.onInvalidate((ch, tr, missed) => {
       if (!missed && (ch == null || ch === key)) this.changed(tr);
@@ -194,6 +180,7 @@ export class Latest {
     this.window = window;
     this.count = count;
     this.taken = false;
+    this.stream();
     this.clear();
     this.restart(0);
   }
@@ -244,8 +231,58 @@ export class Latest {
     this.timeSource = null;
     this.restart(null);
     this.stopInvalidations();
-    this.demand.close();
+    this.demand?.close();
+    this.demand = null;
     this.clear();
+  }
+
+  // True while the window reaches past the commit point, where only the stream serves
+  // it.
+  private get streaming(): boolean {
+    if (this.window?.variant !== "static") return true;
+    const now = this.props.now();
+    return resolveWindow(this.window, now).end.after(
+      now.sub(cacheReader.COMMIT_MARGIN),
+    );
+  }
+
+  // Demands the stream of the channel, and of its index once time is read, while the
+  // window streams. It ends both when the window stops streaming.
+  private stream(): void {
+    if (!this.streaming) {
+      this.demand?.close();
+      this.demand = null;
+      this.indexDemand?.close();
+      this.indexDemand = null;
+      return;
+    }
+    const { timeSource, indexStamps } = this;
+    if (
+      indexStamps != null &&
+      this.indexDemand == null &&
+      timeSource != null &&
+      typeof timeSource === "object"
+    )
+      this.indexDemand = this.demandIndex(timeSource.index, indexStamps);
+    if (this.demand != null) return;
+    const { key, props } = this;
+    this.demand = props.streamer.demand([key], (frame) => {
+      const series = frame.get(key);
+      if (series == null) return;
+      const last = series.at(-1);
+      if (last != null && last.length > 0)
+        if (this.seedable === true) props.store.recordStreamed(key, last);
+        else if (this.seedable == null) this.pending = last;
+      this.push(series, true);
+      this.notify();
+    });
+    this.demand.onStatusChange((_, s) => {
+      // A reconnect resets the tries of the series still missing stamps.
+      if (s.variant === "success")
+        this.indexReads = this.indexReads.filter((r) => r.retryAt == null);
+      this.notify();
+    });
+    this.demand.onDrop(() => this.reload());
   }
 
   private current(): Snapshot {
@@ -422,10 +459,19 @@ export class Latest {
     return leading == null ? [...this.series] : [...this.series, leading];
   }
 
-  // Streams the index, keeping the index series written with this channel's samples.
+  // Returns the stamps of the index, streaming it while the window streams.
   private streamIndex(index: channel.Key): cacheStamps.Index {
     const stamps = new cacheStamps.Index();
-    this.indexDemand = this.props.streamer.demand([index], (frame) => {
+    if (this.demand != null) this.indexDemand = this.demandIndex(index, stamps);
+    return stamps;
+  }
+
+  // Streams the index, keeping the index series written with this channel's samples.
+  private demandIndex(
+    index: channel.Key,
+    stamps: cacheStamps.Index,
+  ): cacheStreamer.Demand {
+    return this.props.streamer.demand([index], (frame) => {
       const data = frame.get(this.key);
       const written = frame.get(index);
       if (data == null || written == null) return;
@@ -435,7 +481,6 @@ export class Latest {
       );
       this.notify();
     });
-    return stamps;
   }
 
   // Reads the index over the held series with the sample at alignment. The read pairs
@@ -535,7 +580,7 @@ export class Latest {
           this.props.store.recordStreamed(this.key, this.pending);
         this.pending = null;
         if (this.dedupe != null) {
-          await streamer.waitAcked([this.key], signal);
+          if (this.demand != null) await streamer.waitAcked([this.key], signal);
           if (this.running !== run) return;
           let tr =
             this.window == null ? TimeRange.MAX : resolveWindow(this.window, now());
@@ -735,8 +780,8 @@ export class Latest {
   }
 
   private status(): status.Status {
-    const worst = status.worst(this.demand.status(this.key), this.failure)!;
-    if (worst.variant !== "success") return worst;
+    const worst = status.worst(this.demand?.status(this.key), this.failure);
+    if (worst != null && worst.variant !== "success") return worst;
     return this.running != null ? this.statuses.loading : this.statuses.success;
   }
 }

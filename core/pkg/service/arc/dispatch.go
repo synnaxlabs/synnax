@@ -14,7 +14,7 @@ import (
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
 	"github.com/synnaxlabs/x/crdt"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
@@ -89,11 +89,13 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 // dispatch of acts and sweep, and the resyncs. moved is true when a module changed its
 // path.
 func (w Writer) attach(key Key, acts, sweep []Action, moved, module bool) {
-	// The edit time moves before the lock releases, so a later transaction cannot sweep
-	// the characters that this one deletes.
+	// The edit time and the write stamp move before the lock releases, so a later
+	// transaction cannot sweep the characters that this one deletes or read the new
+	// text without its stamp.
 	if containsTextEdit(acts) {
 		gorp.BeforeCommit(w.tx, func(context.Context) error {
 			w.sweeper.recordEdit(key)
+			w.written.Move(key)
 			return nil
 		})
 	}
@@ -145,7 +147,7 @@ type syncKey struct {
 func (s *Service) resync(ctx context.Context, k syncKey) {
 	s.withArc(ctx, k.arc, "failed to resync arc", func(a Arc) error {
 		b, err := s.Build(ctx, k.arc)
-		if errors.Is(err, channel.ErrLookupsChanged) {
+		if errors.Is(err, resolver.ErrLookupsChanged) {
 			trigger(s.cfg.L, s.taskSync, k)
 			return nil
 		}

@@ -9,5 +9,4 @@
 
 export * from "@/feature/serial/port";
 export * from "@/feature/serial/task";
-export { ContextMenuItems } from "@/feature/serial/task/integration";
 export * from "@/feature/serial/tree";

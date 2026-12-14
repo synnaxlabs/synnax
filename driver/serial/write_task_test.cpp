@@ -86,23 +86,13 @@ protected:
         auto sender = ASSERT_NIL_P(
             bus::Sender::create({cmd.target}, {cmd.ic}, cmd.channels, {}, false)
         );
-        synnax::task::Task t;
-        t.key = x::uuid::create();
-        t.name = "serial write";
-        this->task = std::make_unique<common::WriteTask>(
-            t,
+        this->task = bus::testutil::write_task(
             this->ctx,
-            common::unlimited_retry_config(t.name),
-            std::make_unique<bus::Sink>(
-                this->acquire(props),
-                std::move(sender),
-                std::vector<synnax::channel::Key>{2}
-            ),
-            std::make_shared<pipeline::testutil::WriterFactory>(),
-            pipeline::testutil::simple_streamer_factory(
-                {2},
-                std::make_shared<std::vector<x::telem::Frame>>(std::move(commands))
-            )
+            "serial write",
+            this->acquire(props),
+            std::move(sender),
+            2,
+            std::move(commands)
         );
     }
 
@@ -118,12 +108,6 @@ protected:
                 Device{.key = "device", .name = "device", .props = props}
             );
         };
-    }
-
-    /// @returns the last status of the task, or an empty status before the first.
-    [[nodiscard]] synnax::task::Status last_status() const {
-        const auto statuses = this->ctx->snapshot();
-        return statuses.empty() ? synnax::task::Status{} : statuses.back();
     }
 
     /// @brief reads from the port until what it read ends with suffix, or two seconds
@@ -252,8 +236,11 @@ TEST_F(SerialWriteTask, KeepsPortOpenAfterFramingError) {
     ));
     this->create(this->props(), cmd, std::move(commands));
     ASSERT_TRUE(this->task->start("start", this->cancel));
-    ASSERT_EVENTUALLY_EQ(this->last_status().variant, synnax::status::VARIANT_ERROR);
-    const auto status = this->last_status();
+    ASSERT_EVENTUALLY_EQ(
+        this->ctx->last_status().variant,
+        synnax::status::VARIANT_ERROR
+    );
+    const auto status = this->ctx->last_status();
     ASSERT_EQ(status.message, "Failed to write commands");
     ASSERT_EQ(status.description, "the frame holds the delimiter");
     auto guard = conn->lock();
@@ -315,15 +302,18 @@ TEST_F(SerialWriteTask, WarnsWhenPortFailsAndSendsWhenItReturns) {
     ASSERT_TRUE(this->task->start("start", this->cancel));
     ASSERT_EQ(this->read_until("7\n"), "7\n");
     this->close_peer();
-    ASSERT_EVENTUALLY_EQ(this->last_status().message, "Failed to send message");
-    const auto status = this->last_status();
+    ASSERT_EVENTUALLY_EQ(this->ctx->last_status().message, "Failed to send message");
+    const auto status = this->ctx->last_status();
     ASSERT_EQ(status.variant, synnax::status::VARIANT_WARNING);
     ASSERT_TRUE(status.details.running);
     this->open_peer();
     link.point(this->path());
     ASSERT_TRUE(this->read_until("7\n").ends_with("7\n"));
-    ASSERT_EVENTUALLY_EQ(this->last_status().variant, synnax::status::VARIANT_SUCCESS);
-    ASSERT_EQ(this->last_status().message, "Task running");
+    ASSERT_EVENTUALLY_EQ(
+        this->ctx->last_status().variant,
+        synnax::status::VARIANT_SUCCESS
+    );
+    ASSERT_EQ(this->ctx->last_status().message, "Task running");
 }
 
 /// @brief it should warn when a periodic send fails on an error of its own, and keep
@@ -336,8 +326,8 @@ TEST_F(SerialWriteTask, WarnsWhenPeriodicSendFailsAndKeepsPortOpen) {
     ));
     this->create(this->props(), cmd);
     ASSERT_TRUE(this->task->start("start", this->cancel));
-    ASSERT_EVENTUALLY_EQ(this->last_status().message, "Failed to send message");
-    const auto status = this->last_status();
+    ASSERT_EVENTUALLY_EQ(this->ctx->last_status().message, "Failed to send message");
+    const auto status = this->ctx->last_status();
     ASSERT_EQ(status.variant, synnax::status::VARIANT_WARNING);
     ASSERT_EQ(status.description, "the frame holds the delimiter");
     ASSERT_TRUE(status.details.running);
@@ -353,8 +343,8 @@ TEST_F(SerialWriteTask, WarnsWhilePortIsMissing) {
     props.path = "/dev/synnax-missing-port";
     this->create(props, Command(100 * x::telem::MILLISECOND));
     ASSERT_TRUE(this->task->start("start", this->cancel));
-    ASSERT_EVENTUALLY_EQ(this->last_status().message, "Failed to send message");
-    const auto status = this->last_status();
+    ASSERT_EVENTUALLY_EQ(this->ctx->last_status().message, "Failed to send message");
+    const auto status = this->ctx->last_status();
     ASSERT_EQ(status.variant, synnax::status::VARIANT_WARNING);
     ASSERT_TRUE(status.details.running);
     ASSERT_TRUE(

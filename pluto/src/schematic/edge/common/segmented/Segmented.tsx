@@ -422,8 +422,8 @@ interface EndsProps {
   targetNode: string;
 }
 
-/** Ends draws the end grips of a selected line. A grip at a tee sits SET_BACK back
- * along the line, at most half its first part. */
+/** Ends draws the end grips of a selected line. A grip at a tee or a line part sits
+ * SET_BACK back along the line, at most half its first part. */
 const Ends = ({ edgeKey, points, sourceNode, targetNode }: EndsProps): ReactElement => {
   const k = 1 / useViewportStore(Diagram.selectZoom);
   const atTee = {

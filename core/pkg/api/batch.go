@@ -40,7 +40,6 @@ const (
 	PathEnumerationDispatch     = "/enumeration/dispatch"
 	PathRackDispatch            = "/rack/dispatch"
 	PathTaskDispatch            = "/task/dispatch"
-	PathDeviceDispatch          = "/device/dispatch"
 	PathArcDispatch             = "/arc/dispatch"
 	PathArcDirectoryDispatch    = "/arc/directory/dispatch"
 	PathViewDispatch            = "/view/dispatch"
@@ -53,6 +52,16 @@ const (
 	PathNIChassisDispatch       = "/ni/chassis/dispatch"
 	PathOPCUAServerDispatch     = "/opcua/server/dispatch"
 	PathModbusServerDispatch    = "/modbus/server/dispatch"
+	PathHTTPServerDispatch      = "/http/server/dispatch"
+	PathEtherCATMasterDispatch  = "/ethercat/master/dispatch"
+	PathEtherCATSlaveDispatch   = "/ethercat/slave/dispatch"
+	PathMQTTBrokerDispatch      = "/mqtt/broker/dispatch"
+	PathKafkaClusterDispatch    = "/kafka/cluster/dispatch"
+	PathSiftEnvironmentDispatch = "/sift/environment/dispatch"
+	PathTCPServerDispatch       = "/tcp/server/dispatch"
+	PathSerialPortDispatch      = "/serial/port/dispatch"
+	PathUDPSocketDispatch       = "/udp/socket/dispatch"
+	PathWebSocketServerDispatch = "/websocket/server/dispatch"
 )
 
 // batchRoutes returns the handler of each endpoint a batch accepts. Every handler does
@@ -67,7 +76,7 @@ func (l *Layer) batchRoutes() batch.Routes {
 		PathStatusDispatch:          batch.Route(l.Status.Dispatch),
 		PathArcDirectoryCreate:      batch.Route(l.Arc.CreateDirectory),
 		PathUserDispatch:            batch.Route(l.User.Dispatch),
-		PathChannelDispatch:         batch.Route(l.Channel.Dispatch),
+		PathChannelDispatch:         batch.RouteRetrievable(l.Channel.Dispatch),
 		PathGroupDispatch:           batch.Route(l.Group.Dispatch),
 		PathRangeDispatch:           batch.Route(l.Range.Dispatch),
 		PathRangeKVCreate:           batch.Route(l.KV.Create),
@@ -87,7 +96,6 @@ func (l *Layer) batchRoutes() batch.Routes {
 		PathEnumerationDispatch:     batch.Route(l.Enumeration.Dispatch),
 		PathRackDispatch:            batch.Route(l.Rack.Dispatch),
 		PathTaskDispatch:            batch.Route(l.Task.Dispatch),
-		PathDeviceDispatch:          batch.Route(l.Device.Dispatch),
 		PathArcDispatch:             batch.Route(l.Arc.Dispatch),
 		PathArcDirectoryDispatch:    batch.Route(l.Arc.DispatchDirectory),
 		PathViewDispatch:            batch.Route(l.View.Dispatch),
@@ -100,5 +108,15 @@ func (l *Layer) batchRoutes() batch.Routes {
 		PathNIChassisDispatch:       batch.Route(l.NIChassis.Dispatch),
 		PathOPCUAServerDispatch:     batch.Route(l.OPCUAServer.Dispatch),
 		PathModbusServerDispatch:    batch.Route(l.ModbusServer.Dispatch),
+		PathHTTPServerDispatch:      batch.Route(l.HTTPServer.Dispatch),
+		PathEtherCATMasterDispatch:  batch.Route(l.EtherCATMaster.Dispatch),
+		PathEtherCATSlaveDispatch:   batch.Route(l.EtherCATSlave.Dispatch),
+		PathMQTTBrokerDispatch:      batch.Route(l.MQTTBroker.Dispatch),
+		PathKafkaClusterDispatch:    batch.Route(l.KafkaCluster.Dispatch),
+		PathSiftEnvironmentDispatch: batch.Route(l.SiftEnvironment.Dispatch),
+		PathTCPServerDispatch:       batch.Route(l.TCPServer.Dispatch),
+		PathSerialPortDispatch:      batch.Route(l.SerialPort.Dispatch),
+		PathUDPSocketDispatch:       batch.Route(l.UDPSocket.Dispatch),
+		PathWebSocketServerDispatch: batch.Route(l.WebSocketServer.Dispatch),
 	}
 }

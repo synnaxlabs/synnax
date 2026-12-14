@@ -20,6 +20,8 @@ import { defineConfig, normalizePath, type Plugin } from "vite";
 import type { TestProjectInlineConfiguration } from "vitest/config";
 import type { BrowserProviderOption } from "vitest/node";
 
+import { Sequencer } from "./scripts/shard.ts";
+
 const isDev = process.env.VITE_IS_DEV === "true";
 // Builds compile workspace packages from source, so code splitting reaches into them.
 // Specs run against the built packages.
@@ -32,11 +34,13 @@ const repoRoot = path.resolve(import.meta.dirname, "..");
 // The built client imports each X namespace by its subpath, which must be the same
 // module as the source the Console builds.
 const xManifest = path.resolve(repoRoot, "x/ts/package.json");
-const xExports: Record<string, { default: string }> = JSON.parse(
+const xExports: Record<string, string | { default: string }> = JSON.parse(
   readFileSync(xManifest, "utf8"),
 ).exports;
 const xSubpaths = Object.entries(xExports)
-  .filter(([key]) => key !== ".")
+  .filter(
+    (e): e is [string, { default: string }] => e[0] !== "." && typeof e[1] === "object",
+  )
   .map(([key, entry]) => ({
     find: new RegExp(`^@synnaxlabs/x/${key.slice(2)}$`),
     replacement: path.resolve(
@@ -136,10 +140,15 @@ const browserProject = ({
   webkit = true,
 }: BrowserProjectProps): TestProjectInlineConfiguration => {
   const prefix = desktop ? "desktop-" : "";
-  // A CI runner has 4 CPUs. Parallel Chromium pages starve the jsdom workers that share
-  // them, so their timers fire seconds late and their specs time out. WebKit runs in a
-  // step of its own, with no jsdom workers beside it.
-  const pages = process.env.CI === "true" ? { maxWorkers: 1 } : {};
+  // A CI runner has 4 CPUs. Browser pages starve jsdom workers that run beside them, so
+  // their timers fire seconds late and their specs time out. In CI the browser specs
+  // run in a group after the jsdom specs. The group's maxWorkers caps the pages of all
+  // its instances together, and two pages leave CPU for the Core and the dev server.
+  // WebKit takes its pages from the CLI. Vitest needs the same maxWorkers for each
+  // project in a group, so a CI run of WebKit and Chromium together passes
+  // --maxWorkers=2.
+  const ci = process.env.CI === "true";
+  const pages = ci ? { maxWorkers: 2 } : {};
   return {
     extends: true,
     define: { DESKTOP: desktop },
@@ -160,6 +169,7 @@ const browserProject = ({
       setupFiles: ["src/testutil/browser.ts"],
       include,
       exclude,
+      ...(ci ? { sequence: { groupOrder: 1 } } : {}),
       browser: {
         enabled: true,
         headless: true,
@@ -310,6 +320,10 @@ export default defineConfig({
             replacement: path.resolve(repoRoot, "lyra/dist"),
           },
           { find: "@synnaxlabs/lyra", replacement: path.resolve(repoRoot, "lyra/src") },
+          {
+            find: "@synnaxlabs/arc",
+            replacement: path.resolve(repoRoot, "arc/ts/src"),
+          },
           ...xSubpaths,
           { find: "@synnaxlabs/x", replacement: path.resolve(repoRoot, "x/ts/src") },
           {
@@ -365,6 +379,7 @@ export default defineConfig({
     // A Core write can take more than the 1 s default, so polls wait as long as Testing
     // Library does.
     expect: { poll: { timeout: 5000 } },
+    sequence: { sequencer: Sequencer },
     // DESKTOP is a build constant, so the specs of each build run as their own project.
     projects: [
       {

@@ -11,6 +11,7 @@
 
 #include <chrono>
 #include <condition_variable>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -387,6 +388,9 @@ public:
         std::chrono::milliseconds min_cooldown = MIN_COOLDOWN;
         /// @brief the longest pause. Each pause in a row doubles up to it.
         std::chrono::milliseconds max_cooldown = MAX_COOLDOWN;
+        /// @brief the clock that times the pauses.
+        std::function<std::chrono::steady_clock::time_point()>
+            now = std::chrono::steady_clock::now;
     };
 
     /// @param store the source of the Driver certificate for secured connections.
@@ -469,7 +473,7 @@ private:
         /// @returns the error for an acquire that the open breaker refuses. A
         /// security error repeats, since waiting does not fix it.
         [[nodiscard]] x::errors::Error open_error() const;
-        [[nodiscard]] bool open() const;
+        [[nodiscard]] bool open(const Timing &timing) const;
         void failed(
             const x::errors::Error &err,
             const Timing &timing,

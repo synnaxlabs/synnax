@@ -11,6 +11,7 @@ package view
 
 import (
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/x/color"
 	"github.com/synnaxlabs/x/errors"
@@ -25,22 +26,22 @@ func (CreatePayload) Handle(View) (View, error) {
 
 // Handle applies the set to the view's document.
 func (p SetPayload) Handle(v View) (View, error) {
-	return edit(v, patch.Set(p).Apply)
+	return edit(v, patch.Set(p))
 }
 
 // Handle applies the remove to the view's document.
 func (p RemovePayload) Handle(v View) (View, error) {
-	return edit(v, patch.Remove(p).Apply)
+	return edit(v, patch.Remove(p))
 }
 
 // Handle applies the insert to the view's document.
 func (p InsertPayload) Handle(v View) (View, error) {
-	return edit(v, patch.Insert(p).Apply)
+	return edit(v, patch.Insert(p))
 }
 
 // Handle applies the move to the view's document.
 func (p MovePayload) Handle(v View) (View, error) {
-	return edit(v, patch.Move(p).Apply)
+	return edit(v, patch.Move(p))
 }
 
 // document is the part of a view that path actions edit. W is the where of the view's
@@ -67,9 +68,15 @@ type rangeDocument struct {
 	Layout RangeLayout `json:"layout"`
 }
 
-// edit applies a path action to a copy of the view's document. A document that gains a
-// member it does not declare, such as a path to the view's type, is rejected.
-func edit(v View, apply func(map[string]any) error) (View, error) {
+// channelDocument is the part of a channel view that path actions edit.
+type channelDocument struct {
+	document[channel.Where]
+	Layout ChannelLayout `json:"layout"`
+}
+
+// edit applies a path action to a copy of the view's document. An action outside the
+// document, such as a path to the view's type, is rejected.
+func edit(v View, a patch.Action) (View, error) {
 	switch variant := v.Variant.(type) {
 	case RangeView:
 		d, err := patch.Edit(
@@ -78,7 +85,7 @@ func edit(v View, apply func(map[string]any) error) (View, error) {
 				Sort:     variant.Sort,
 				Layout:   variant.Layout,
 			},
-			apply,
+			a,
 		)
 		if err != nil {
 			return View{}, err
@@ -87,11 +94,25 @@ func edit(v View, apply func(map[string]any) error) (View, error) {
 		variant.Sort, variant.Layout = d.Sort, d.Layout
 		return View{Variant: variant}, nil
 	case StatusView:
-		d, err := patch.Edit(newDocument(variant.Base, variant.Where), apply)
+		d, err := patch.Edit(newDocument(variant.Base, variant.Where), a)
 		if err != nil {
 			return View{}, err
 		}
 		variant.Base, variant.Where = d.base(variant.Key), d.Where
+		return View{Variant: variant}, nil
+	case ChannelView:
+		d, err := patch.Edit(
+			channelDocument{
+				document: newDocument(variant.Base, variant.Where),
+				Layout:   variant.Layout,
+			},
+			a,
+		)
+		if err != nil {
+			return View{}, err
+		}
+		variant.Base, variant.Where = d.base(variant.Key), d.Where
+		variant.Layout = d.Layout
 		return View{Variant: variant}, nil
 	}
 	return View{}, errors.Newf(
