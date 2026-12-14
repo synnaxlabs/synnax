@@ -106,6 +106,16 @@ describe("on this page", () => {
       expect(active()).toEqual(["python"]);
     });
 
+    it("should skip headings the outline does not list", () => {
+      show();
+      document
+        .querySelector("article")
+        ?.insertAdjacentHTML("beforeend", '<h2 id="sources">Sources</h2>');
+      scrollTo({ create: -900, python: -600, delete: -300, sources: 100 });
+      window.dispatchEvent(new Event("scroll"));
+      expect(active()).toEqual(["delete"]);
+    });
+
     it("should mark an entry when it is clicked", () => {
       show({ create: 100 });
       (document.querySelector('[data-item-key="delete"]') as HTMLElement).click();
