@@ -138,10 +138,13 @@ const browserProject = ({
   webkit = true,
 }: BrowserProjectProps): TestProjectInlineConfiguration => {
   const prefix = desktop ? "desktop-" : "";
-  // A CI runner has 4 CPUs. Parallel Chromium pages starve the jsdom workers that share
-  // them, so their timers fire seconds late and their specs time out. WebKit runs in a
-  // step of its own, with no jsdom workers beside it.
-  const pages = process.env.CI === "true" ? { maxWorkers: 1 } : {};
+  // A CI runner has 4 CPUs. Browser pages starve jsdom workers that run beside them, so
+  // their timers fire seconds late and their specs time out. In CI the browser specs
+  // run in a group after the jsdom specs, on two pages, which leaves CPU for the Core
+  // and the dev server. Vitest needs each project in a group to have the same
+  // maxWorkers.
+  const ci = process.env.CI === "true";
+  const pages = ci ? { maxWorkers: 2 } : {};
   return {
     extends: true,
     define: { DESKTOP: desktop },
@@ -162,6 +165,7 @@ const browserProject = ({
       setupFiles: ["src/testutil/browser.ts"],
       include,
       exclude,
+      ...(ci ? { sequence: { groupOrder: 1 } } : {}),
       browser: {
         enabled: true,
         headless: true,
@@ -170,7 +174,7 @@ const browserProject = ({
         instances: webkit
           ? [
               { browser: "chromium", name: `${prefix}chromium`, ...pages },
-              { browser: "webkit", name: `${prefix}webkit` },
+              { browser: "webkit", name: `${prefix}webkit`, ...pages },
             ]
           : [{ browser: "chromium", name: `${name}-chromium`, ...pages }],
       },
