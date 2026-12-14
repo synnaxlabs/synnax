@@ -2667,8 +2667,8 @@ TEST_F(ForwarderSpoolTest, StartsAnOutageReplayAtItsFirstFrame) {
     ASSERT_EQ(forwarder.dropped().total(), 0);
 }
 
-/// @brief it should keep the rest of an outage replay that a Core error stops ahead of
-/// newer frames, and send it first through the next writer.
+/// @brief it should keep the rest of an outage replay that a Core error stops, and send
+/// it in order through the backlog writer of the next open.
 TEST_F(ForwarderSpoolTest, KeepsTheRestOfAStoppedOutageReplayFirst) {
     this->spool = nullptr;
     this->spool = ASSERT_NIL_P(
@@ -6788,10 +6788,6 @@ TEST_F(ForwarderSpoolTest, SpillsNoFrameOfWhichTheTaskHeldNoChannel) {
     ASSERT_TRUE(this->spool->segments().empty());
     ASSERT_EQ(forwarder.dropped().total(), 0);
 }
-
-/// @brief it should open after an outage at the authority that the task lowered to
-/// during the outage, and replay the changes of the outage at most at it, so the
-/// reconnect does not take back a channel that the task gave up.
 
 /// @brief it should open after an outage at the newest authority of the outage, and
 /// send none of its changes, so the reconnect does not take back a channel that the

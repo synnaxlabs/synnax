@@ -322,9 +322,9 @@ TEST_F(DrainerTest, HoldsBackASegmentBehindAHeldSegmentThatSharesAChannel) {
     const auto other = this->spool->order().owner();
     // The first segment sends t0 and t1, then waits at t4 for the second at t2.
     ASSERT_EVENTUALLY_FALSE(
-        this->spool->order().blocked(other, {first_only.key}, at(3))
+        this->spool->order().blocked(other, {first_only.key}, at(3), true)
     );
-    ASSERT_TRUE(this->spool->order().blocked(other, {first_only.key}, at(5)));
+    ASSERT_TRUE(this->spool->order().blocked(other, {first_only.key}, at(5), true));
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
     ASSERT_EQ(this->spool->segments().size(), 2);
     ASSERT_EQ(drainer->lost().frames, 0);
@@ -358,7 +358,7 @@ TEST_F(DrainerTest, WaitsForAnEarlierForwarderOnASharedChannel) {
     // Two passes saw the segment and held it back.
     ASSERT_EVENTUALLY_GE(peeks.load(), 2);
     ASSERT_EQ(this->spool->segments().size(), 1);
-    ASSERT_FALSE(order.blocked(forwarder, {this->data.key}, at(0), false));
+    ASSERT_FALSE(order.blocked(forwarder, {this->data.key}, at(0)));
     auto writer = ASSERT_NIL_P(this->client->telem.open_writer({
         .channels = {this->index.key, this->data.key},
         .start = at(0),
@@ -387,7 +387,6 @@ TEST_F(DrainerTest, FinishesWithAForwarderWhoseMarksCrossASegment) {
     this->write_segment({at(2), at(3)});
     const auto key = this->spool->segments().at(0);
     auto &order = this->spool->order();
-    order.set_channels(key, {this->index.key, this->data.key});
     order.mark_segment(key, Order::DRAINER, this->index.key, at(2));
     order.mark_segment(key, Order::DRAINER, this->data.key, at(2));
     const auto forwarder = order.owner();
@@ -404,7 +403,7 @@ TEST_F(DrainerTest, FinishesWithAForwarderWhoseMarksCrossASegment) {
     ASSERT_EVENTUALLY_GE(peeks.load(), 2);
     ASSERT_EQ(this->spool->segments().size(), 1);
     // The forwarder goes first, and the drainer finishes once it has sent.
-    ASSERT_FALSE(order.blocked(forwarder, {this->index.key}, at(1), false));
+    ASSERT_FALSE(order.blocked(forwarder, {this->index.key}, at(1)));
     order.remove_segment(1000);
     order.remove_segment(1001);
     ASSERT_EVENTUALLY_TRUE(this->spool->segments().empty());
