@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <chrono>
 #include <cstddef>
 #include <memory>
@@ -109,13 +110,13 @@ struct WriteTaskConfig : ::synnax::task::PersistConfig {
         return keys;
     }
 
-    /// @returns the name of each command channel.
-    [[nodiscard]] std::unordered_map<synnax::channel::Key, std::string>
-    cmd_names() const {
-        std::unordered_map<synnax::channel::Key, std::string> names;
-        for (const auto &[key, ch]: channels)
-            names[key] = ch->ch.name;
-        return names;
+    /// @returns the command channels.
+    [[nodiscard]] std::vector<synnax::channel::Channel> cmd_channels() const {
+        std::vector<synnax::channel::Channel> cmds;
+        cmds.reserve(channels.size());
+        for (const auto &[_, ch]: channels)
+            cmds.push_back(ch->ch);
+        return cmds;
     }
 
     static std::pair<WriteTaskConfig, x::errors::Error> parse(
@@ -193,7 +194,7 @@ public:
         std::shared_ptr<secret::Reader> reader,
         WriteTaskConfig cfg
     ):
-        Sink(cfg.cmd_keys(), cfg.cmd_names()),
+        Sink(cfg.cmd_channels()),
         cfg(std::move(cfg)),
         connector(
             std::move(client),
@@ -344,9 +345,12 @@ private:
         std::vector<std::string> problems;
         auto [res, send_err] = this->send(frame, problems);
         if (send_err) return send_err;
+        for (const auto &[key, _]: frame)
+            if (!std::ranges::contains(this->written_keys, key)) this->refuse(key);
         for (std::size_t i = 0; i < res.get().resultsSize; ++i) {
             const auto status = res.get().results[i];
             if (!UA_StatusCode_isBad(status)) continue;
+            this->refuse(this->written_keys[i]);
             const auto &ch = this->cfg.channels.at(this->written_keys[i]);
             problems.push_back(errors::channel_status(ch->ch.name, status));
         }

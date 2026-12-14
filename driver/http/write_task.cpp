@@ -92,14 +92,13 @@ WriteTaskConfig::parse(const synnax::task::Task &task) {
 }
 
 WriteTaskSink::WriteTaskSink(
-    std::vector<synnax::channel::Key> cmd_keys,
+    const std::vector<synnax::channel::Channel> &commands,
     std::shared_ptr<Processor> processor,
     std::vector<Request> requests,
     std::vector<driver::icd::Writer> writers,
-    RetryConfig retry_cfg,
-    std::unordered_map<synnax::channel::Key, std::string> names
+    RetryConfig retry_cfg
 ):
-    Sink(std::move(cmd_keys), std::move(names)),
+    Sink(commands),
     processor(std::move(processor)),
     requests(std::move(requests)),
     writers(std::move(writers)),
@@ -337,6 +336,11 @@ x::errors::Error WriteTaskSink::write(x::telem::Frame &frame) {
     }
     this->cv.notify_all();
 
+    // The text names the endpoint and not the channel, so it counts for each channel of
+    // the write.
+    if (!refused.empty())
+        for (const auto &[channel, _]: frame)
+            this->refuse(channel);
     if (!refused.empty())
         this->warn({
             .message = "Skipped invalid command",
@@ -366,23 +370,20 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_write(
     );
     if (conn_err) return {common::ConfigureResult{}, conn_err};
 
-    const auto key_set = command_keys(cfg.endpoints);
-    const std::vector keys(key_set.begin(), key_set.end());
-    const auto [channels, channels_err] = ctx->client->channels.retrieve(keys);
-    if (channels_err) return {common::ConfigureResult{}, channels_err};
-    std::unordered_map<synnax::channel::Key, std::string> names;
-    for (const auto &ch: channels)
-        names[ch.key] = ch.name;
+    const auto keys = command_keys(cfg.endpoints);
+    const auto [commands, commands_err] = ctx->client->channels.retrieve(
+        std::vector(keys.begin(), keys.end())
+    );
+    if (commands_err) return {common::ConfigureResult{}, commands_err};
 
     auto requests = build_requests(conn, cfg.endpoints, writers);
     const RetryConfig retry_cfg;
     auto sink = std::make_unique<WriteTaskSink>(
-        keys,
+        commands,
         processor,
         std::move(requests),
         std::move(writers),
-        retry_cfg,
-        std::move(names)
+        retry_cfg
     );
 
     auto write_task = std::make_unique<common::WriteTask>(

@@ -26,6 +26,14 @@
 #include "driver/modbus/util/util.h"
 
 namespace driver::modbus {
+/// @brief the requests of a write that the unit refused.
+struct Refusals {
+    /// @brief a sentence for each request, with its channels and addresses.
+    std::string text;
+    /// @brief the command channels of the requests.
+    std::vector<synnax::channel::Key> channels;
+};
+
 /// @brief interface for writing to different types of Modbus registers/bits.
 class Writer {
 public:
@@ -36,25 +44,17 @@ public:
     /// @param dev the device to write to.
     /// @param commands the commands of the write. They may hold only some of the
     /// writer's channels, and channels of other writers, which are ignored.
-    /// @returns the error that stopped the write, or else device::REFUSED with a
-    /// sentence for each request that the unit refused.
+    /// @param refused receives each request that the unit refused.
+    /// @returns the error that stopped the write.
     virtual x::errors::Error write(
         const std::shared_ptr<device::Device> &dev,
-        const common::Sink::Commands &commands
+        const common::Sink::Commands &commands,
+        Refusals &refused
     ) = 0;
 
     /// @returns the output of each channel the writer is responsible for.
     [[nodiscard]] virtual std::vector<common::Sink::Output> outputs() const = 0;
 };
-
-/// @brief adds err to refused when the unit refused a request.
-/// @returns whether err stops the write.
-inline bool stops(const x::errors::Error &err, x::errors::Error &refused) {
-    if (!err.matches(device::REFUSED)) return static_cast<bool>(err);
-    const auto before = refused ? refused.data() + " " : "";
-    refused = {device::REFUSED, before + common::error_sentence(err)};
-    return false;
-}
 
 /// @brief base class for all writer types.
 template<typename Channel>
@@ -91,19 +91,28 @@ protected:
         return *commands.find(ch.channel, ch.command_type());
     }
 
-    /// @brief names the channels and addresses of a failed block write. A lost
-    /// connection is about the device, not the block, so it passes through.
-    static x::errors::Error wrap(
+    /// @brief adds the block to refused when err says that the unit refused it.
+    /// @returns the error that stops the write, with the channels and addresses of the
+    /// block. A lost connection is about the device, not the block, so it passes
+    /// through.
+    static x::errors::Error check(
         const x::errors::Error &err,
         const std::string &table,
         const block::Block &b,
-        const std::vector<Channel> &chs
+        const std::vector<Channel> &chs,
+        Refusals &refused
     ) {
-        if (err.matches(device::UNREACHABLE)) return err;
+        if (!err || err.matches(device::UNREACHABLE)) return err;
         std::vector<std::string> names;
         for (std::size_t i = b.first; i < b.last; i++)
             names.push_back(chs[i].name);
-        return block::wrap(err, table, b, names);
+        auto named = block::wrap(err, table, b, names);
+        if (!err.matches(device::REFUSED)) return named;
+        if (!refused.text.empty()) refused.text += ' ';
+        refused.text += common::error_sentence(named);
+        for (std::size_t i = b.first; i < b.last; i++)
+            refused.channels.push_back(chs[i].channel);
+        return x::errors::NIL;
     }
 };
 
@@ -121,20 +130,20 @@ public:
 
     x::errors::Error write(
         const std::shared_ptr<device::Device> &dev,
-        const common::Sink::Commands &commands
+        const common::Sink::Commands &commands,
+        Refusals &refused
     ) override {
         const auto cmds = this->commanded(commands);
-        x::errors::Error refused;
         for (const auto &b: block::plan(cmds, this->limit, 0)) {
             std::vector<uint8_t> bits(b.count);
             for (std::size_t i = b.first; i < b.last; i++) {
                 const auto &value = command(commands, cmds[i]);
                 bits[cmds[i].address - b.start] = x::telem::cast<double>(value) != 0;
             }
-            if (auto err = dev->write_bits(b.start, b.count, bits.data()))
-                if (err = wrap(err, "coils", b, cmds); stops(err, refused)) return err;
+            const auto err = dev->write_bits(b.start, b.count, bits.data());
+            if (auto stop = check(err, "coils", b, cmds, refused)) return stop;
         }
-        return refused;
+        return x::errors::NIL;
     }
 };
 
@@ -152,10 +161,10 @@ public:
 
     x::errors::Error write(
         const std::shared_ptr<device::Device> &dev,
-        const common::Sink::Commands &commands
+        const common::Sink::Commands &commands,
+        Refusals &refused
     ) override {
         const auto cmds = this->commanded(commands);
-        x::errors::Error refused;
         for (const auto &b: block::plan(cmds, this->limit, 0)) {
             std::vector<uint16_t> registers(b.count);
             for (std::size_t i = b.first; i < b.last; i++) {
@@ -169,11 +178,11 @@ public:
                     ))
                     return err;
             }
-            if (auto err = dev->write_registers(b.start, b.count, registers.data()))
-                if (err = wrap(err, "holding registers", b, cmds); stops(err, refused))
-                    return err;
+            const auto err = dev->write_registers(b.start, b.count, registers.data());
+            if (auto stop = check(err, "holding registers", b, cmds, refused))
+                return stop;
         }
-        return refused;
+        return x::errors::NIL;
     }
 };
 
@@ -186,10 +195,10 @@ public:
 
     x::errors::Error write(
         const std::shared_ptr<device::Device> &dev,
-        const common::Sink::Commands &commands
+        const common::Sink::Commands &commands,
+        Refusals &refused
     ) override {
         const auto cmds = this->commanded(commands);
-        x::errors::Error refused;
         for (std::size_t first = 0, last = 0; first < cmds.size(); first = last) {
             const auto address = cmds[first].address;
             std::uint16_t and_mask = 0xFFFF;
@@ -201,12 +210,12 @@ public:
                 if (x::telem::cast<double>(command(commands, cmds[last])) != 0)
                     or_mask |= bit;
             }
-            if (auto err = dev->mask_write_register(address, and_mask, or_mask)) {
-                err = wrap(err, "holding registers", {address, 1, first, last}, cmds);
-                if (stops(err, refused)) return err;
-            }
+            const auto err = dev->mask_write_register(address, and_mask, or_mask);
+            const block::Block b{address, 1, first, last};
+            if (auto stop = check(err, "holding registers", b, cmds, refused))
+                return stop;
         }
-        return refused;
+        return x::errors::NIL;
     }
 };
 
@@ -422,14 +431,15 @@ public:
     /// warning and does not wait for a retry, so it never holds back the others.
     x::errors::Error write(x::telem::Frame &frame) override {
         const auto &commands = this->convert(frame);
-        x::errors::Error refused;
+        Refusals refused;
         for (const auto &writer: this->config.writers)
-            if (auto err = writer->write(this->dev, commands); stops(err, refused))
-                return err;
-        if (refused)
+            if (auto err = writer->write(this->dev, commands, refused)) return err;
+        for (const auto channel: refused.channels)
+            this->refuse(channel);
+        if (!refused.text.empty())
             this->warn(
                 {.message = "Failed to write commands",
-                 .description = refused.data() +
+                 .description = refused.text +
                                 " Check the device, then send the command again."}
             );
         return x::errors::NIL;

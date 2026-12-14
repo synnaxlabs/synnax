@@ -12,6 +12,7 @@
 #include <limits>
 #include <map>
 #include <memory>
+#include <set>
 #include <span>
 #include <string>
 #include <thread>
@@ -117,16 +118,20 @@ std::pair<std::unique_ptr<WriteTaskSink>, std::shared_ptr<Processor>> make_sink(
         .tls = {.verification_disabled = true},
     };
 
-    std::vector<synnax::channel::Key> cmd_keys;
+    std::vector<synnax::channel::Channel> commands;
     std::vector<driver::icd::Writer> writers;
     for (const auto &ep: cfg.endpoints) {
         if (ep.disabled) continue;
         const auto &wm = ep.message.value();
         const auto ch = std::get<synnax::icd::ChannelWriteBinding>(wm.bindings[0])
                             .channel;
-        cmd_keys.push_back(ch);
-        std::map<synnax::channel::Key, synnax::channel::Channel> channels{
-            {ch, synnax::channel::Channel{.key = ch, .data_type = x::telem::FLOAT64_T}},
+        const synnax::channel::Channel cmd{
+            .key = ch,
+            .data_type = x::telem::FLOAT64_T,
+        };
+        commands.push_back(cmd);
+        const std::map<synnax::channel::Key, synnax::channel::Channel> channels{
+            {ch, cmd},
         };
         writers.push_back(
             ASSERT_NIL_P(driver::icd::Writer::create(wm, ic, channels, {}))
@@ -137,7 +142,7 @@ std::pair<std::unique_ptr<WriteTaskSink>, std::shared_ptr<Processor>> make_sink(
     auto processor = std::make_shared<Processor>();
     return {
         std::make_unique<WriteTaskSink>(
-            std::move(cmd_keys),
+            commands,
             processor,
             std::move(requests),
             std::move(writers),
@@ -805,6 +810,7 @@ TEST(HTTPWriteTask, NaNSkipsOnlyItsEndpoint) {
         "Dropped a command for POST " + server.base_url() +
             "/api/control: message Command: field value: NaN is not a JSON number."
     );
+    EXPECT_EQ(sink->take_refused(), (std::set<synnax::channel::Key>{1, 2}));
     const auto reqs = server.received_requests();
     ASSERT_EQ(reqs.size(), 1);
     EXPECT_EQ(reqs[0].path, "/api/other");
@@ -1976,15 +1982,17 @@ TEST(HTTPWriteTask, BuildWritersNamesEndpointOfMessageError) {
     );
 }
 
-/// @brief it should configure a task that writes to a stored server, and refuse one
-/// whose server does not exist.
+/// @brief it should give the name of each command channel, and nothing for another
+/// channel.
 TEST(HTTPWriteTask, NamesItsCommandChannels) {
     const WriteTaskSink
-        sink({7}, std::make_shared<Processor>(), {}, {}, NO_RETRY, {{7, "heater_cmd"}});
+        sink({{.key = 7, .name = "heater_cmd"}}, std::make_shared<Processor>(), {}, {});
     EXPECT_EQ(sink.command_name(7), "heater_cmd");
     EXPECT_EQ(sink.command_name(8), std::nullopt);
 }
 
+/// @brief it should configure a task that writes to a stored server, and refuse one
+/// whose server does not exist.
 TEST(HTTPWriteTask, ConfigureResolvesServer) {
     const auto client = std::make_shared<synnax::Synnax>(new_test_client());
     const auto rack = ASSERT_NIL_P(

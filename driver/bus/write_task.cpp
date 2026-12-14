@@ -14,7 +14,6 @@
 #include <string>
 #include <thread>
 #include <tuple>
-#include <unordered_map>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -27,12 +26,9 @@ namespace driver::bus {
 Sink::Sink(
     Acquire acquire,
     Sender sender,
-    std::vector<synnax::channel::Key> commands,
-    std::unordered_map<synnax::channel::Key, std::string> names
+    const std::vector<synnax::channel::Channel> &commands
 ):
-    common::Sink(std::move(commands), std::move(names)),
-    acquire(std::move(acquire)),
-    sender(std::move(sender)) {}
+    common::Sink(commands), acquire(std::move(acquire)), sender(std::move(sender)) {}
 
 x::errors::Error Sink::start(const std::string &, x::breaker::Breaker &) {
     auto [conn, err] = this->acquire();
@@ -66,6 +62,10 @@ x::errors::Error Sink::write(x::telem::Frame &frame) {
     const auto t = guard.transport();
     auto [warning, err] = this->sender.write(t, frame);
     if (!t.second && transport::closes(err)) guard.fail(err);
+    // The warning names no channel, so it counts for each one of the write.
+    if (!warning.empty())
+        for (const auto &[channel, _]: frame)
+            this->refuse(channel);
     this->warn(std::move(warning));
     return err;
 }
@@ -137,21 +137,17 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_targets(
         header
     );
     if (sender_err) return {common::ConfigureResult{}, sender_err};
-    std::unordered_map<synnax::channel::Key, std::string> names;
-    for (const auto &[key, ch]: resources.channels)
-        names[key] = ch.name;
+    std::vector<synnax::channel::Channel> channels;
+    channels.reserve(resources.channels.size());
+    for (const auto &[_, ch]: resources.channels)
+        channels.push_back(ch);
     return {
         common::ConfigureResult{
             .task = std::make_unique<common::WriteTask>(
                 task,
                 ctx,
                 common::write_retry_config(task.name),
-                std::make_unique<Sink>(
-                    std::move(acquire),
-                    std::move(sender),
-                    std::vector(commands.begin(), commands.end()),
-                    std::move(names)
-                )
+                std::make_unique<Sink>(std::move(acquire), std::move(sender), channels)
             ),
             .auto_start = cfg.auto_start,
         },

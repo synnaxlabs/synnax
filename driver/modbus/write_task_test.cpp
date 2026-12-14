@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <bit>
 #include <cstdint>
+#include <set>
 
 #include "gtest/gtest.h"
 
@@ -678,6 +679,7 @@ TEST_F(ModbusWriteTest, testRefusedCommandKeepsOthers) {
             " (coils 0): Slave device or server failure. Check the device, then send "
             "the command again."
     );
+    EXPECT_EQ(sink.take_refused(), std::set<synnax::channel::Key>{coil_ch.key});
     EXPECT_EQ(slave.get_holding_register(1), 7);
     ASSERT_NIL(sink.stop());
 }

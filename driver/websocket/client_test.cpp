@@ -394,6 +394,20 @@ TEST(Client, FailsOnRefusedUpgrade) {
     EXPECT_TRUE(err.data().contains("Refused WebSocket upgrade: 404")) << err;
 }
 
+/// @brief it should not report a rejection when the server answers the upgrade with a
+/// 5xx, as one that starts up does, so that the next try comes soon.
+TEST(Client, KeepsTryingServerThatStartsUp) {
+    testutil::Server server;
+    server.http().Get("/feed", [](const httplib::Request &, httplib::Response &res) {
+        res.status = 503;
+    });
+    server.start();
+    const auto err = Client::connect(config(server.url("/feed"))).second;
+    ASSERT_OCCURRED_AS(err, transport::UNREACHABLE_ERROR);
+    EXPECT_FALSE(err.matches(transport::REJECTED_ERROR));
+    EXPECT_TRUE(err.data().contains("Refused WebSocket upgrade: 503")) << err;
+}
+
 /// @brief it should fail to connect when no server listens.
 TEST(Client, FailsOnClosedPort) {
     std::string url;

@@ -726,6 +726,8 @@ struct BusTest {
     /// @brief the frames that the Core streams once the task starts.
     std::shared_ptr<std::vector<x::telem::Frame>>
         core_frames = std::make_shared<std::vector<x::telem::Frame>>();
+    /// @brief the errors of the next writes.
+    std::shared_ptr<std::vector<x::errors::Error>> errors;
     x::breaker::Breaker cancel;
     std::unique_ptr<WriteTask> task;
 
@@ -737,6 +739,12 @@ struct BusTest {
         const x::telem::TimeSpan max_command_age = MAX_COMMAND_AGE,
         const int max_retries = x::breaker::RETRY_INFINITELY
     ):
+        errors(
+            std::make_shared<std::vector<x::errors::Error>>(
+                failures,
+                x::errors::Error(errors::TEMPORARY_HARDWARE_ERROR, "unplugged")
+            )
+        ),
         task(
             std::make_unique<WriteTask>(
                 synnax::task::Task{.key = x::uuid::create()},
@@ -755,10 +763,7 @@ struct BusTest {
                     },
                     false,
                     this->writes,
-                    std::make_shared<std::vector<x::errors::Error>>(
-                        failures,
-                        x::errors::Error(errors::TEMPORARY_HARDWARE_ERROR, "unplugged")
-                    )
+                    this->errors
                 ),
                 std::make_shared<pipeline::testutil::WriterFactory>(),
                 std::make_shared<bypass::pipeline::StreamerFactory>(
@@ -842,6 +847,42 @@ TEST(TestCommonWriteTask, NamesADroppedCommandUntilItsChannelWorks) {
     t.wait_for("Task running");
 }
 
+/// @brief it should keep the name of a dropped command while the hardware refuses the
+/// next command of its channel.
+TEST(TestCommonWriteTask, KeepsADroppedCommandAfterARefusedOne) {
+    BusTest t(1, 60 * x::telem::MILLISECOND, 30 * x::telem::MILLISECOND);
+    t.start();
+    t.send(4, 1);
+    t.wait_for("Dropped command");
+    const auto dropped = t.ctx->snapshot().back();
+    // The output takes a uint8, so this command does not convert.
+    t.bus->publish(x::telem::Frame(4, x::telem::Series(300.0)));
+    t.wait_for("Skipped invalid command");
+    t.send(1, 1);
+    t.wait_for("Dropped command");
+    EXPECT_EQ(t.ctx->snapshot().back().description, dropped.description);
+    t.send(4, 1);
+    t.wait_for("Task running");
+}
+
+/// @brief it should say that a command was dropped, and not that the hardware took the
+/// last one, when the hardware refuses the newest command after an outage.
+TEST(TestCommonWriteTask, NamesADropWhenTheNewestCommandIsRefused) {
+    BusTest t(1, 500 * x::telem::MILLISECOND);
+    t.start();
+    t.send(4, 1);
+    ASSERT_EVENTUALLY_EQ(t.writes->size(), 1);
+    t.bus->publish(x::telem::Frame(4, x::telem::Series(300.0)));
+    t.wait_for("Skipped invalid command");
+    t.send(1, 1);
+    t.wait_for("Dropped command");
+    EXPECT_EQ(
+        t.ctx->snapshot().back().description,
+        "The hardware did not take the last command on valve within 5 s. Check the "
+        "hardware, then send the command again."
+    );
+}
+
 /// @brief it should say what to do when the task stops after its last try.
 TEST(TestCommonWriteTask, SaysToStartAgainAfterTheLastTry) {
     BusTest t(10, x::telem::MILLISECOND, MAX_COMMAND_AGE, 2);
@@ -879,6 +920,27 @@ TEST(TestCommonWriteTask, NamesAChannelWhosePulseWasSkipped) {
     EXPECT_EQ(t.writes->at(1).at<uint8_t>(4, 0), 0);
     t.send(4, 1);
     t.wait_for("Task running");
+}
+
+/// @brief it should not say that the hardware took the last command of a channel once
+/// it drops a later one.
+TEST(TestCommonWriteTask, ReplacesASkipWithADropOfTheSameChannel) {
+    BusTest t(1, 700 * x::telem::MILLISECOND, 600 * x::telem::MILLISECOND);
+    t.start();
+    t.send(4, 1);
+    ASSERT_EVENTUALLY_EQ(t.writes->size(), 1);
+    // The next command is then still young enough at the next try.
+    std::this_thread::sleep_for(std::chrono::milliseconds(400));
+    t.send(4, 0);
+    t.wait_for("Skipped earlier commands");
+    t.errors->emplace_back(errors::TEMPORARY_HARDWARE_ERROR, "unplugged");
+    t.send(4, 1);
+    t.wait_for("Dropped command");
+    EXPECT_EQ(
+        t.ctx->snapshot().back().description,
+        "The hardware did not take the last command on valve within 0.6 s. unplugged. "
+        "Check the hardware, then send the command again."
+    );
 }
 
 /// @brief it should not name the index that the Core streams with a dropped command.
@@ -1529,12 +1591,14 @@ public:
         return this->stop_err;
     }
 
-    /// @brief skips a command of 0 with a warning of its own.
+    /// @brief skips a command of 0 with a warning of its own, and fails a command of 3.
     x::errors::Error write(x::telem::Frame &frame) override {
-        if (frame.at<uint8_t>(1, 0) == 0) {
+        const auto value = frame.at<uint8_t>(1, 0);
+        if (value == 0) {
             this->warn({.message = "Skipped invalid command"});
             return x::errors::NIL;
         }
+        if (value == 3) return {errors::TEMPORARY_HARDWARE_ERROR, "unplugged"};
         this->writes->push_back(frame.deep_copy());
         return x::errors::NIL;
     }
@@ -1567,7 +1631,8 @@ struct HoldingWrite {
     explicit HoldingWrite(
         const std::vector<uint8_t> &commands,
         Warning held = {},
-        const bool commanded = true
+        const bool commanded = true,
+        const x::telem::TimeSpan max_command_age = MAX_COMMAND_AGE
     ) {
         const auto reads = std::make_shared<std::vector<x::telem::Frame>>();
         for (const auto v: commands)
@@ -1586,7 +1651,8 @@ struct HoldingWrite {
             x::breaker::Config{.name = "test", .base_interval = x::telem::MILLISECOND},
             std::move(s),
             std::make_shared<pipeline::testutil::WriterFactory>(),
-            pipeline::testutil::simple_streamer_factory({1}, reads)
+            pipeline::testutil::simple_streamer_factory({1}, reads),
+            max_command_age
         );
     }
 
@@ -1600,6 +1666,36 @@ struct HoldingWrite {
         return this->ctx->last_status().description;
     }
 };
+
+/// @brief it should show a held warning of the sink beside a dropped command that came
+/// before it, until the sink clears it.
+TEST(TestCommonWriteTask, ShowsAHeldWarningBesideADroppedCommand) {
+    HoldingWrite w({3}, {}, true, 20 * x::telem::MILLISECOND);
+    ASSERT_TRUE(w.task->start("start", w.cancel));
+    x::defer::defer stop([&] { w.task->stop("", false); });
+    const std::string dropped =
+        "The hardware did not take the last command on channel 1 within 0.02 s. "
+        "unplugged. Check the hardware, then send the command again.";
+    // A status can wait out the window of the one before it.
+    const auto wait_for = [&w](const std::string &description) {
+        ASSERT_EVENTUALLY_EQ_F_WITH_TIMEOUT(
+            [&] { return w.description(); },
+            description,
+            std::chrono::seconds(5),
+            std::chrono::milliseconds(5)
+        );
+    };
+    ASSERT_NO_FATAL_FAILURE(wait_for(dropped));
+    w.sink->hold(
+        {.message = "Interrupted outputs", .description = "Module 3 left the bus."}
+    );
+    ASSERT_NO_FATAL_FAILURE(
+        wait_for(dropped + " Interrupted outputs: Module 3 left the bus.")
+    );
+    EXPECT_EQ(w.message(), "Dropped command");
+    w.sink->hold({});
+    ASSERT_NO_FATAL_FAILURE(wait_for(dropped));
+}
 
 /// @brief it should show a failed write of the commands that the sink held at the
 /// stop as a failed write, and not as a failed stop.

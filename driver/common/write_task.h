@@ -107,6 +107,8 @@ private:
     bool data_saving_disabled;
     /// @brief the warning reported during the current write.
     Warning warning;
+    /// @brief the command channels that refuse() named during the current write.
+    std::set<synnax::channel::Key> refused;
     /// @brief called by warning_changed(). Set by the task before the sink starts.
     std::function<void()> on_warning_changed;
     friend class WriteTask;
@@ -132,6 +134,7 @@ protected:
                 }
                 auto [converted, err] = x::telem::convert(s.sample(-1), c.data_type);
                 if (err) {
+                    this->refuse(key);
                     refused.push_back(
                         err.wrap("channel " + it->second.name).data() + "."
                     );
@@ -152,6 +155,11 @@ protected:
     /// the task, such as a command the sink skipped. The task shows it as a warning
     /// without a retry wait. The next write without a warning clears it.
     void warn(Warning warning) { this->warning = std::move(warning); }
+
+    /// @brief tells the task that the hardware did not take the command of channel in
+    /// the current write, although write() returns no error. The task then keeps its
+    /// warning about an earlier command of the channel.
+    void refuse(const synnax::channel::Key channel) { this->refused.insert(channel); }
 
     /// @brief tells the task that held_warning() changed, so that its status shows the
     /// change at once instead of at the next write. Thread-safe. Never blocks on the
@@ -174,16 +182,21 @@ public:
     /// @brief whether a command has changed the state since the last read.
     bool chan_state_changed = false;
 
-    /// @param names the names of the command channels, which warnings show.
-    explicit Sink(
-        std::vector<synnax::channel::Key> cmd_channels,
-        std::unordered_map<synnax::channel::Key, std::string> names = {}
-    ):
+    explicit Sink(std::vector<synnax::channel::Key> cmd_channels):
         cmd_channels(std::move(cmd_channels)),
-        names(std::move(names)),
         state_indexes({}),
         data_saving_disabled(false),
         state_rate(0) {}
+
+    /// @brief constructs a sink that takes commands from cmd_channels. Warnings show
+    /// their names.
+    explicit Sink(const std::vector<synnax::channel::Channel> &cmd_channels):
+        Sink(std::vector<synnax::channel::Key>{}) {
+        for (const auto &ch: cmd_channels) {
+            this->cmd_channels.push_back(ch.key);
+            this->names[ch.key] = ch.name;
+        }
+    }
 
     /// @brief constructs a sink whose outputs write no state.
     /// @throws std::invalid_argument when an output has no data type.
@@ -235,6 +248,12 @@ public:
     /// @brief returns the warning reported during the last write, and clears it. Empty
     /// if the write reported none.
     Warning take_warning() { return std::exchange(this->warning, {}); }
+
+    /// @brief returns the command channels that the last write refused, and clears
+    /// them.
+    std::set<synnax::channel::Key> take_refused() {
+        return std::exchange(this->refused, {});
+    }
 
     /// @brief returns a warning about the hardware that holds until the hardware
     /// changes, such as a lost device, or an empty warning. The task shows it after
@@ -351,6 +370,8 @@ class WriteTask final : public driver::task::Task {
         std::map<synnax::channel::Key, std::string> dropped_names;
         /// @brief the error of the last write, or nil after a clean write.
         x::errors::Error last_err;
+        /// @brief the channels whose command the hardware refused in the last write.
+        std::set<synnax::channel::Key> refused;
         /// @brief the value of last_err when the pipeline last dropped a command.
         x::errors::Error dropped_err;
         /// @brief the name of each channel whose newest command replaced others that
@@ -367,19 +388,35 @@ class WriteTask final : public driver::task::Task {
             return x::strings::join(names, ", ");
         }
 
-        /// @brief adds the name of each command channel in channels to by_channel.
-        void add_names(
+        /// @brief adds the name of channel to by_channel when it is a command channel.
+        void add_name(
             std::map<synnax::channel::Key, std::string> &by_channel,
-            const std::vector<synnax::channel::Key> &channels
+            const synnax::channel::Key channel
         ) const {
-            for (const auto key: channels)
-                if (auto name = this->internal->command_name(key))
-                    by_channel.emplace(key, std::move(*name));
+            if (auto name = this->internal->command_name(channel))
+                by_channel.emplace(channel, std::move(*name));
+        }
+
+        /// @brief records that the hardware did not take the newest command of channel.
+        void add_dropped(const synnax::channel::Key channel) {
+            this->skipped_names.erase(channel);
+            this->add_name(this->dropped_names, channel);
         }
 
         /// @returns the warning that holds with no write: the dropped and skipped
-        /// commands, or else the held warning of the internal sink. Requires logged_mu.
+        /// commands, with the held warning of the internal sink. Requires logged_mu.
         [[nodiscard]] Warning standing_locked() const {
+            auto held = this->internal->held_warning();
+            if (this->dropped_names.empty() && this->skipped_names.empty()) return held;
+            auto lost = this->lost_locked();
+            if (!held.empty())
+                lost.description += " " + held.message + ": " + held.description;
+            return lost;
+        }
+
+        /// @returns the warning about the dropped and skipped commands, of which there
+        /// is at least one. Requires logged_mu.
+        [[nodiscard]] Warning lost_locked() const {
             std::string skips;
             if (!this->skipped_names.empty())
                 skips = "The hardware took the last command on " +
@@ -387,10 +424,8 @@ class WriteTask final : public driver::task::Task {
                         ", but may have missed earlier ones, which came while it was "
                         "away or busy. Check its state, and send them again if you "
                         "need them.";
-            if (this->dropped_names.empty()) {
-                if (this->skipped_names.empty()) return this->internal->held_warning();
+            if (this->dropped_names.empty())
                 return {.message = "Skipped earlier commands", .description = skips};
-            }
             const bool one = this->dropped_names.size() == 1;
             auto description = std::format(
                 "The hardware did not take the last {} on {} within {:g} s.",
@@ -439,11 +474,12 @@ class WriteTask final : public driver::task::Task {
             this->missed_shown = false;
             this->dropped_names.clear();
             this->skipped_names.clear();
+            this->refused.clear();
             this->last_err = x::errors::NIL;
         }
 
-        /// @brief shows the dropped commands, or else the held warning of the internal
-        /// sink. An empty held warning keeps the warning of the latest write.
+        /// @brief shows the dropped and skipped commands and the held warning of the
+        /// internal sink. With none, it keeps the warning of the latest write.
         void show_held() {
             std::lock_guard lock(this->logged_mu);
             const auto held = this->standing_locked();
@@ -494,7 +530,8 @@ class WriteTask final : public driver::task::Task {
 
         void dropped(const std::vector<synnax::channel::Key> &channels) override {
             std::lock_guard lock(this->logged_mu);
-            this->add_names(this->dropped_names, channels);
+            for (const auto channel: channels)
+                this->add_dropped(channel);
             this->dropped_err = this->last_err;
             this->write_warned = false;
             this->show_locked(this->standing_locked());
@@ -502,7 +539,13 @@ class WriteTask final : public driver::task::Task {
 
         void skipped(const std::vector<synnax::channel::Key> &channels) override {
             std::lock_guard lock(this->logged_mu);
-            this->add_names(this->skipped_names, channels);
+            if (this->dropped_names.empty()) this->dropped_err = x::errors::NIL;
+            for (const auto channel: channels)
+                // When the hardware refused the newest command, it took none of them.
+                if (this->refused.contains(channel))
+                    this->add_dropped(channel);
+                else
+                    this->add_name(this->skipped_names, channel);
             // The write that took the newest command can hold a warning of its own.
             if (!this->write_warned) this->show_locked(this->standing_locked());
         }
@@ -523,6 +566,7 @@ class WriteTask final : public driver::task::Task {
             auto err = this->internal->write(frame);
             const auto warning = this->internal->take_warning();
             std::lock_guard lock(this->logged_mu);
+            this->refused = this->internal->take_refused();
             this->last_err = err;
             if (err) {
                 this->logged_warning = {};
@@ -533,6 +577,7 @@ class WriteTask final : public driver::task::Task {
                 return err;
             }
             for (const auto &[key, _]: frame) {
+                if (this->refused.contains(key)) continue;
                 this->dropped_names.erase(key);
                 this->skipped_names.erase(key);
             }

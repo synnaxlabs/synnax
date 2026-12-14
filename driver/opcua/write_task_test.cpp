@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <set>
 #include <string>
 #include <thread>
 
@@ -608,6 +609,8 @@ TEST_F(TestWriteTask, testRejectedNodeWritesOthers) {
         testutil::simple_read(client, "NS=1;S=TestUInt32")
     );
     EXPECT_EQ(result.at<uint32_t>(0), 4321);
+    EXPECT_EQ(sink->take_refused(), std::set<synnax::channel::Key>{bad_cmd.key});
+    EXPECT_EQ(sink->command_name(bad_cmd.key), bad_cmd.name);
     ASSERT_NIL(sink->stop());
 }
 

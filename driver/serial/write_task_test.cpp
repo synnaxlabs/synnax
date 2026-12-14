@@ -260,7 +260,7 @@ TEST_F(SerialWriteTask, KeepsCommandOfPeriodicTargetWhilePortIsMissing) {
         ASSERT_NIL_P(
             bus::Sender::create({cmd.target}, {cmd.ic}, cmd.channels, {}, false)
         ),
-        {2}
+        {cmd.channels.at(2)}
     );
     ASSERT_NIL(sink.start("start", this->cancel));
     x::defer::defer stop([&sink] { ASSERT_NIL(sink.stop()); });
@@ -279,7 +279,7 @@ TEST_F(SerialWriteTask, SendsDefaultAfterRestart) {
         ASSERT_NIL_P(
             bus::Sender::create({cmd.target}, {cmd.ic}, cmd.channels, {}, false)
         ),
-        {2}
+        {cmd.channels.at(2)}
     );
     ASSERT_NIL(sink.start("start", this->cancel));
     x::telem::Frame fr(2, x::telem::Series(4.5));
