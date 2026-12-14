@@ -7,7 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { device } from "@synnaxlabs/client";
 import type { FC } from "react";
 
 import { Task } from "@/platform/task";
@@ -19,7 +18,7 @@ export interface TaskContextMenuItemConfig {
 }
 
 export interface TaskContextMenuItemProps {
-  deviceKeys: device.Key[];
+  deviceKeys: string[];
   /** Runs before the item creates a task for one device. */
   beforeCreate: () => void;
 }

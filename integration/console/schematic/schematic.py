@@ -131,8 +131,6 @@ class Schematic(ConsolePage):
         """Replace the selection with `symbols` and show the Properties tab."""
         # A click on a node that is already selected keeps the rest of the selection,
         # so an empty spot of the canvas clears it first.
-        if self.pane_locator is None:
-            raise RuntimeError("Schematic pane locator not available")
         self.pane_locator.click(position={"x": self._empty_x(), "y": 10})
         for symbol in symbols:
             symbol.shift_click()
@@ -154,8 +152,6 @@ class Schematic(ConsolePage):
         edit mode the layers panel covers the left of the canvas, so the spot is right
         of the panel.
         """
-        if self.pane_locator is None:
-            raise RuntimeError("Schematic pane locator not available")
         layers = self.pane_locator.locator(
             "xpath=ancestor::*[contains(@class, 'pluto-diagram__container')][1]"
         ).locator(".console-schematic-layers")
@@ -168,16 +164,12 @@ class Schematic(ConsolePage):
     @property
     def _container(self) -> Locator:
         """The element of the diagram that holds the focus for its keys."""
-        if self.pane_locator is None:
-            raise RuntimeError("Schematic pane locator not available")
         return self.pane_locator.locator(
             "xpath=ancestor::*[contains(@class, 'pluto-diagram__container')][1]"
         )
 
     def empty_point(self) -> tuple[float, float]:
         """A point of empty canvas at the top of the pane, in page pixels."""
-        if self.pane_locator is None:
-            raise RuntimeError("Schematic pane locator not available")
         pane = self.pane_locator.bounding_box()
         if pane is None:
             raise RuntimeError("Could not get schematic pane bounding box")
@@ -288,8 +280,6 @@ class Schematic(ConsolePage):
         if onto is not None:
             x, y = onto.center
         else:
-            if self.pane_locator is None:
-                raise RuntimeError("Schematic pane locator not available")
             pane = self.pane_locator.bounding_box()
             if pane is None:
                 raise RuntimeError("Could not get schematic pane bounding box")
@@ -423,7 +413,6 @@ class Schematic(ConsolePage):
         alignment_button.wait_for(state="visible", timeout=2000)
         alignment_button.click()
 
-        # Deselect all symbols
         for symbol in symbols:
             symbol.shift_click()
 
@@ -495,7 +484,6 @@ class Schematic(ConsolePage):
         # Wait for rotation animation/processing
         self.page.wait_for_timeout(100)
 
-        # Deselect all symbols
         for symbol in symbols:
             symbol.shift_click()
 

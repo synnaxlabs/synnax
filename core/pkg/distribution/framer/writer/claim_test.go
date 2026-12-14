@@ -92,7 +92,7 @@ var _ = Describe("Delete claim", func() {
 		opened := openAsync(ctx)
 		Consistently(opened).ShouldNot(Receive())
 		release()
-		Eventually(opened).Should(Receive(BeNil()))
+		Expect(receive(ctx, opened)).To(Succeed())
 	})
 
 	It("Should keep a writer waiting while an earlier claim holds after a later one "+
@@ -103,7 +103,7 @@ var _ = Describe("Delete claim", func() {
 		later()
 		Consistently(opened).ShouldNot(Receive())
 		earlier()
-		Eventually(opened).Should(Receive(BeNil()))
+		Expect(receive(ctx, opened)).To(Succeed())
 	})
 
 	It(
@@ -116,7 +116,7 @@ var _ = Describe("Delete claim", func() {
 			db.dropRecord(key)
 			release()
 			var err error
-			Eventually(opened).Should(Receive(&err))
+			Eventually(ctx, opened).Should(Receive(&err))
 			Expect(err).To(SatisfyAll(
 				MatchError(cesium.ErrChannelNotFound),
 				MatchError(ContainSubstring(fmt.Sprintf("channel <%d>", key))),
@@ -192,7 +192,10 @@ var _ = Describe("Delete claim on a stored channel", func() {
 			Consistently(opened).ShouldNot(Receive())
 			Expect(db.Delete([]cesium.ChannelKey{key})).To(Succeed())
 			release()
-			Eventually(opened).Should(Receive(MatchError(cesium.ErrChannelNotFound)))
+			Eventually(
+				ctx,
+				opened,
+			).Should(Receive(MatchError(cesium.ErrChannelNotFound)))
 		},
 	)
 })
