@@ -58,7 +58,11 @@ var _ = Describe("HTTP cut", func() {
 	It("Should point policies on a legacy HTTP device at the moved server", func(
 		ctx SpecContext,
 	) {
-		one := storeRetrievePolicy(ctx, node.DB, device.ResourceID("weather-api"))
+		one := storeRetrievePolicy(
+			ctx,
+			node.DB,
+			device.Device{Key: "weather-api"}.ResourceID(),
+		)
 		every := storeRetrievePolicy(
 			ctx,
 			node.DB,
