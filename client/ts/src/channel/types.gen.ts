@@ -103,6 +103,7 @@ export type Where = {
   virtual?: boolean;
   path?: filter.Set<z.ZodString>;
   groups?: group.Key[];
+  within?: group.Key[];
   grouped?: boolean;
 };
 export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
@@ -115,13 +116,13 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
     leaseholder: filter.setZ(node.keyZ).optional(),
     /** dataType selects by data_type. */
     dataType: filter.setZ(telem.dataTypeZ).optional(),
-    /** isIndex selects by is_index. */
+    /** isIndex matches the index channels, or every other channel when false. */
     isIndex: filter.boolZ.optional(),
     /** builtin matches the built-in channels, or every other channel when false. */
     builtin: filter.boolZ.optional(),
     /**
-     * virtual matches virtual channels that are not calculated, or every other channel
-     * when false.
+     * virtual matches virtual channels, or every other channel when false. The channel
+     * API counts the output of a calculation as not virtual.
      */
     virtual: z.boolean().optional(),
     /**
@@ -131,6 +132,11 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
     path: filter.setZ(z.string()).optional(),
     /** groups matches the channels in any of the given groups. */
     groups: zod.nullToUndefined(group.keyZ.array()),
+    /**
+     * within matches the channels in any of the given groups or in any group under
+     * them.
+     */
+    within: zod.nullToUndefined(group.keyZ.array()),
     /** grouped matches the channels in a group, or in no group when false. */
     grouped: z.boolean().optional(),
   },
@@ -231,7 +237,20 @@ export const payloadZ = z.object({
    */
   path: z.string().optional(),
   /** description is free text that says what the channel holds. */
-  description: z.string().check(zod.maxLength(1024)).default(""),
+  description: z
+    .string()
+    .check(zod.maxLength(1024, { label: "Description" }))
+    .default(""),
+  /**
+   * calculated is true if a calculation writes the channel, whether or not the caller
+   * can retrieve the calculation.
+   */
+  calculated: z.boolean().default(false),
+  /**
+   * calculation is the key of the calculation that writes the channel. It is set only
+   * when the caller can retrieve the calculation.
+   */
+  calculation: z.uuid().optional(),
 });
 export interface Payload extends z.infer<typeof payloadZ> {}
 

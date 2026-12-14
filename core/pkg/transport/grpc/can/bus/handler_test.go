@@ -27,11 +27,10 @@ import (
 
 func newBus() svcbus.Bus {
 	return svcbus.Bus{
-		Rack:      rack.NewKey(1, 2),
-		Name:      "Engine bus",
-		Backend:   svcbus.BackendSocketcan,
-		Interface: "can0",
-		Bitrate:   500000,
+		Rack:    rack.NewKey(1, 2),
+		Name:    "Engine bus",
+		Adapter: svcbus.Adapter{Variant: svcbus.SocketcanAdapter{Interface: "can0"}},
+		Bitrate: 500000,
 	}
 }
 

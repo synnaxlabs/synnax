@@ -188,15 +188,10 @@ type Channel struct {
 	// concurrency sets the policy for concurrent writes to the channel's data. Only
 	// virtual channels can have a policy of shared concurrency.
 	Concurrency pb.Concurrency `protobuf:"varint,8,opt,name=concurrency,proto3,enum=x.control.pb.Concurrency" json:"concurrency,omitempty"`
-	// operations contains aggregation operations applied to this channel's data.
-	Operations []*Operation `protobuf:"bytes,9,rep,name=operations,proto3" json:"operations,omitempty"`
-	// expression is an Arc expression for calculated channels. If set, the channel is
-	// automatically configured as virtual.
-	Expression string `protobuf:"bytes,10,opt,name=expression,proto3" json:"expression,omitempty"`
 	// group is the group the channel sits in, if any.
-	Group *string `protobuf:"bytes,11,opt,name=group,proto3,oneof" json:"group,omitempty"`
+	Group *string `protobuf:"bytes,9,opt,name=group,proto3,oneof" json:"group,omitempty"`
 	// description is free text that says what the channel holds.
-	Description   string `protobuf:"bytes,12,opt,name=description,proto3" json:"description,omitempty"`
+	Description   string `protobuf:"bytes,10,opt,name=description,proto3" json:"description,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -285,20 +280,6 @@ func (x *Channel) GetConcurrency() pb.Concurrency {
 		return x.Concurrency
 	}
 	return pb.Concurrency(0)
-}
-
-func (x *Channel) GetOperations() []*Operation {
-	if x != nil {
-		return x.Operations
-	}
-	return nil
-}
-
-func (x *Channel) GetExpression() string {
-	if x != nil {
-		return x.Expression
-	}
-	return ""
 }
 
 func (x *Channel) GetGroup() string {
@@ -875,20 +856,22 @@ type Where struct {
 	Leaseholder *NodeKeySet `protobuf:"bytes,6,opt,name=leaseholder,proto3,oneof" json:"leaseholder,omitempty"`
 	// data_type selects by data_type.
 	DataType *TelemDataTypeSet `protobuf:"bytes,7,opt,name=data_type,json=dataType,proto3,oneof" json:"data_type,omitempty"`
-	// is_index selects by is_index.
+	// is_index matches the index channels, or every other channel when false.
 	IsIndex *pb1.Bool `protobuf:"bytes,8,opt,name=is_index,json=isIndex,proto3,oneof" json:"is_index,omitempty"`
 	// builtin matches the built-in channels, or every other channel when false.
 	Builtin *pb1.Bool `protobuf:"bytes,9,opt,name=builtin,proto3,oneof" json:"builtin,omitempty"`
-	// virtual matches virtual channels that are not calculated, or every other channel
-	// when false.
+	// virtual matches virtual channels, or every other channel when false. The channel
+	// API counts the output of a calculation as not virtual.
 	Virtual *bool `protobuf:"varint,10,opt,name=virtual,proto3,oneof" json:"virtual,omitempty"`
 	// path matches the channels at full paths: the names of the folders from the top,
 	// then the channel's name, joined by '.'.
 	Path *StringSet `protobuf:"bytes,11,opt,name=path,proto3,oneof" json:"path,omitempty"`
 	// groups matches the channels in any of the given groups.
 	Groups *GroupKeyList `protobuf:"bytes,12,opt,name=groups,proto3" json:"groups,omitempty"`
+	// within matches the channels in any of the given groups or in any group under them.
+	Within *GroupKeyList `protobuf:"bytes,13,opt,name=within,proto3" json:"within,omitempty"`
 	// grouped matches the channels in a group, or in no group when false.
-	Grouped       *bool `protobuf:"varint,13,opt,name=grouped,proto3,oneof" json:"grouped,omitempty"`
+	Grouped       *bool `protobuf:"varint,14,opt,name=grouped,proto3,oneof" json:"grouped,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1007,6 +990,13 @@ func (x *Where) GetGroups() *GroupKeyList {
 	return nil
 }
 
+func (x *Where) GetWithin() *GroupKeyList {
+	if x != nil {
+		return x.Within
+	}
+	return nil
+}
+
 func (x *Where) GetGrouped() bool {
 	if x != nil && x.Grouped != nil {
 		return *x.Grouped
@@ -1022,7 +1012,7 @@ const file_core_pkg_service_channel_pb_channel_proto_rawDesc = "" +
 	"\tOperation\x125\n" +
 	"\x04type\x18\x01 \x01(\x0e2!.service.channel.pb.OperationTypeR\x04type\x12#\n" +
 	"\rreset_channel\x18\x02 \x01(\rR\fresetChannel\x12\x1a\n" +
-	"\bduration\x18\x03 \x01(\x03R\bduration\"\xb2\x03\n" +
+	"\bduration\x18\x03 \x01(\x03R\bduration\"\xd3\x02\n" +
 	"\aChannel\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12 \n" +
 	"\vleaseholder\x18\x02 \x01(\rR\vleaseholder\x12\x1b\n" +
@@ -1032,16 +1022,10 @@ const file_core_pkg_service_channel_pb_channel_proto_rawDesc = "" +
 	"\vlocal_index\x18\x06 \x01(\rR\n" +
 	"localIndex\x12\x18\n" +
 	"\avirtual\x18\a \x01(\bR\avirtual\x12;\n" +
-	"\vconcurrency\x18\b \x01(\x0e2\x19.x.control.pb.ConcurrencyR\vconcurrency\x12=\n" +
-	"\n" +
-	"operations\x18\t \x03(\v2\x1d.service.channel.pb.OperationR\n" +
-	"operations\x12\x1e\n" +
-	"\n" +
-	"expression\x18\n" +
-	" \x01(\tR\n" +
-	"expression\x12\x19\n" +
-	"\x05group\x18\v \x01(\tH\x00R\x05group\x88\x01\x01\x12 \n" +
-	"\vdescription\x18\f \x01(\tR\vdescriptionB\b\n" +
+	"\vconcurrency\x18\b \x01(\x0e2\x19.x.control.pb.ConcurrencyR\vconcurrency\x12\x19\n" +
+	"\x05group\x18\t \x01(\tH\x00R\x05group\x88\x01\x01\x12 \n" +
+	"\vdescription\x18\n" +
+	" \x01(\tR\vdescriptionB\b\n" +
 	"\x06_group\"Q\n" +
 	"\x10CommandStatePair\x12\x18\n" +
 	"\acommand\x18\x01 \x01(\rR\acommand\x12\x19\n" +
@@ -1076,7 +1060,7 @@ const file_core_pkg_service_channel_pb_channel_proto_rawDesc = "" +
 	"\x02in\x18\x02 \x01(\v2\x1e.service.channel.pb.StringListR\x02inB\x05\n" +
 	"\x03_eq\"&\n" +
 	"\fGroupKeyList\x12\x16\n" +
-	"\x06values\x18\x01 \x03(\tR\x06values\"\x8f\x06\n" +
+	"\x06values\x18\x01 \x03(\tR\x06values\"\xc9\x06\n" +
 	"\x05Where\x12/\n" +
 	"\x03and\x18\x01 \x01(\v2\x1d.service.channel.pb.WhereListR\x03and\x12-\n" +
 	"\x02or\x18\x02 \x01(\v2\x1d.service.channel.pb.WhereListR\x02or\x120\n" +
@@ -1090,8 +1074,9 @@ const file_core_pkg_service_channel_pb_channel_proto_rawDesc = "" +
 	"\avirtual\x18\n" +
 	" \x01(\bH\aR\avirtual\x88\x01\x01\x126\n" +
 	"\x04path\x18\v \x01(\v2\x1d.service.channel.pb.StringSetH\bR\x04path\x88\x01\x01\x128\n" +
-	"\x06groups\x18\f \x01(\v2 .service.channel.pb.GroupKeyListR\x06groups\x12\x1d\n" +
-	"\agrouped\x18\r \x01(\bH\tR\agrouped\x88\x01\x01B\x06\n" +
+	"\x06groups\x18\f \x01(\v2 .service.channel.pb.GroupKeyListR\x06groups\x128\n" +
+	"\x06within\x18\r \x01(\v2 .service.channel.pb.GroupKeyListR\x06within\x12\x1d\n" +
+	"\agrouped\x18\x0e \x01(\bH\tR\agrouped\x88\x01\x01B\x06\n" +
 	"\x04_notB\x06\n" +
 	"\x04_keyB\a\n" +
 	"\x05_nameB\x0e\n" +
@@ -1152,23 +1137,23 @@ var file_core_pkg_service_channel_pb_channel_proto_goTypes = []any{
 var file_core_pkg_service_channel_pb_channel_proto_depIdxs = []int32{
 	0,  // 0: service.channel.pb.Operation.type:type_name -> service.channel.pb.OperationType
 	15, // 1: service.channel.pb.Channel.concurrency:type_name -> x.control.pb.Concurrency
-	1,  // 2: service.channel.pb.Channel.operations:type_name -> service.channel.pb.Operation
-	14, // 3: service.channel.pb.WhereList.values:type_name -> service.channel.pb.Where
-	5,  // 4: service.channel.pb.KeySet.in:type_name -> service.channel.pb.KeyList
-	7,  // 5: service.channel.pb.NodeKeySet.in:type_name -> service.channel.pb.NodeKeyList
-	9,  // 6: service.channel.pb.TelemDataTypeSet.in:type_name -> service.channel.pb.TelemDataTypeList
-	11, // 7: service.channel.pb.StringSet.in:type_name -> service.channel.pb.StringList
-	4,  // 8: service.channel.pb.Where.and:type_name -> service.channel.pb.WhereList
-	4,  // 9: service.channel.pb.Where.or:type_name -> service.channel.pb.WhereList
-	14, // 10: service.channel.pb.Where.not:type_name -> service.channel.pb.Where
-	6,  // 11: service.channel.pb.Where.key:type_name -> service.channel.pb.KeySet
-	16, // 12: service.channel.pb.Where.name:type_name -> x.filter.pb.String
-	8,  // 13: service.channel.pb.Where.leaseholder:type_name -> service.channel.pb.NodeKeySet
-	10, // 14: service.channel.pb.Where.data_type:type_name -> service.channel.pb.TelemDataTypeSet
-	17, // 15: service.channel.pb.Where.is_index:type_name -> x.filter.pb.Bool
-	17, // 16: service.channel.pb.Where.builtin:type_name -> x.filter.pb.Bool
-	12, // 17: service.channel.pb.Where.path:type_name -> service.channel.pb.StringSet
-	13, // 18: service.channel.pb.Where.groups:type_name -> service.channel.pb.GroupKeyList
+	14, // 2: service.channel.pb.WhereList.values:type_name -> service.channel.pb.Where
+	5,  // 3: service.channel.pb.KeySet.in:type_name -> service.channel.pb.KeyList
+	7,  // 4: service.channel.pb.NodeKeySet.in:type_name -> service.channel.pb.NodeKeyList
+	9,  // 5: service.channel.pb.TelemDataTypeSet.in:type_name -> service.channel.pb.TelemDataTypeList
+	11, // 6: service.channel.pb.StringSet.in:type_name -> service.channel.pb.StringList
+	4,  // 7: service.channel.pb.Where.and:type_name -> service.channel.pb.WhereList
+	4,  // 8: service.channel.pb.Where.or:type_name -> service.channel.pb.WhereList
+	14, // 9: service.channel.pb.Where.not:type_name -> service.channel.pb.Where
+	6,  // 10: service.channel.pb.Where.key:type_name -> service.channel.pb.KeySet
+	16, // 11: service.channel.pb.Where.name:type_name -> x.filter.pb.String
+	8,  // 12: service.channel.pb.Where.leaseholder:type_name -> service.channel.pb.NodeKeySet
+	10, // 13: service.channel.pb.Where.data_type:type_name -> service.channel.pb.TelemDataTypeSet
+	17, // 14: service.channel.pb.Where.is_index:type_name -> x.filter.pb.Bool
+	17, // 15: service.channel.pb.Where.builtin:type_name -> x.filter.pb.Bool
+	12, // 16: service.channel.pb.Where.path:type_name -> service.channel.pb.StringSet
+	13, // 17: service.channel.pb.Where.groups:type_name -> service.channel.pb.GroupKeyList
+	13, // 18: service.channel.pb.Where.within:type_name -> service.channel.pb.GroupKeyList
 	19, // [19:19] is the sub-list for method output_type
 	19, // [19:19] is the sub-list for method input_type
 	19, // [19:19] is the sub-list for extension type_name

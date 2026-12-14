@@ -33,6 +33,7 @@ cc_library(
         ":names",
         "//client/cpp/channel",
         "//client/cpp/modbus",
+        "//client/cpp/task",
         "//driver/common",
         "//driver/errors",
         "//driver/modbus/device",

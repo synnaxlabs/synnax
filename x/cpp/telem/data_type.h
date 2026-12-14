@@ -281,7 +281,6 @@ public:
         return os;
     }
 
-    // Add hash support for DataType
     friend struct std::hash<telem::DataType>;
 
 private:

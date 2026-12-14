@@ -10,6 +10,7 @@
 import type { schematic } from "@synnaxlabs/client";
 
 import type { Names } from "@/schematic/node/builtins";
+import { Part } from "@/schematic/node/common/part";
 import { SYMBOL as AGITATOR } from "@/schematic/node/process/Agitator";
 import { SYMBOL as CROSS_BEAM_AGITATOR } from "@/schematic/node/process/CrossBeamAgitator";
 import { SYMBOL as FLAT_BLADE_AGITATOR } from "@/schematic/node/process/FlatBladeAgitator";
@@ -20,10 +21,20 @@ import { SYMBOL as HELICAL_AGITATOR } from "@/schematic/node/process/HelicalAgit
 import { SYMBOL as PADDLE_AGITATOR } from "@/schematic/node/process/PaddleAgitator";
 import { SYMBOL as PROPELLER_AGITATOR } from "@/schematic/node/process/PropellerAgitator";
 import { SYMBOL as ROTARY_MIXER } from "@/schematic/node/process/RotaryMixer";
-import { SYMBOL as STATIC_MIXER } from "@/schematic/node/process/StaticMixer";
 
-/** BUILTINS maps the name of each built-in symbol to its spec. */
+/** LINE maps each line part to the kind it draws and its handles. A part keeps the
+ * handle keys it had before it was redrawn, so stored pipes stay on their handles. */
+const LINE = {
+  static_mixer: ["mixer", [...Part.INLINE, ["3", "top"], ["4", "bottom"]]],
+} as const satisfies Part.Line;
+
+/** PARTS maps the name of each line part to the function that draws it for a pipe of a
+ * given outer width. */
+export const PARTS = Part.sized(LINE);
+
+/** BUILTINS maps the name of each built-in process symbol to its spec. */
 export const BUILTINS = {
+  ...Part.specs(LINE),
   agitator: AGITATOR,
   cross_beam_agitator: CROSS_BEAM_AGITATOR,
   flat_blade_agitator: FLAT_BLADE_AGITATOR,
@@ -34,10 +45,9 @@ export const BUILTINS = {
   paddle_agitator: PADDLE_AGITATOR,
   propeller_agitator: PROPELLER_AGITATOR,
   rotary_mixer: ROTARY_MIXER,
-  static_mixer: STATIC_MIXER,
 } as const satisfies Record<string, schematic.symbol.Spec>;
 
-/** NAMES maps the name of each built-in symbol to its names. */
+/** NAMES maps the name of each built-in process symbol to its names. */
 export const NAMES = {
   agitator: { name: "Agitator", label: "Agitator" },
   cross_beam_agitator: { name: "Cross beam agitator", label: "Cross beam agitator" },

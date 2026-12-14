@@ -101,11 +101,7 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Lo
     const dispatcher = new actions.Controller<Key, Log, Action>({
       store,
       listed: (action) => actions.changesField(action, LIST_FIELDS),
-      onError: cache.onError,
-      onEpoch: (callback) => cache.onEpoch(callback),
-      onStreamDown: (callback) => cache.onStreamDown(callback),
-      onMissed: (callback) => cache.onMissed(callback),
-      applied: async () => await cache.applied(),
+      ...actions.cacheHooks(cache),
       reduce: reduceAll,
       send: actions.sender(cfg.unary, "/log/dispatch", dispatchReqZ, dispatchResZ),
       kindOf,

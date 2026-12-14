@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/sift/environment"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -41,7 +42,7 @@ type legacyProperties struct {
 // environment table, under device.TypedKey of its key, and deletes the device. The
 // environment keeps the secret of the device's API key and its status. A device whose
 // properties do not decode, whose URI does not parse, or whose environment is invalid
-// is quarantined. A device that already has an environment is skipped. A stream config
+// is dropped. A device that already has an environment is skipped. A stream config
 // whose device did not move loses its environment, and each upload status takes the
 // key of the environment of its device.
 func (s *Service) DeviceMigration(legacy *device.Service) gorp.Migration {
@@ -93,9 +94,8 @@ func (s *Service) move(
 	}
 	var props legacyProperties
 	if err = d.Properties.Unmarshal(&props); err != nil {
-		return device.Quarantine(
-			ctx, tx, ins, d, errors.Wrap(err, "properties do not decode").Error(),
-		)
+		device.Drop(ins, d, errors.Wrap(err, "properties do not decode").Error())
+		return nil
 	}
 	next := environment.Environment{
 		Key:    key,
@@ -105,23 +105,23 @@ func (s *Service) move(
 	}
 	next.SetDefaults()
 	if next.Address, err = parseURI(props.URI); err != nil {
-		return device.Quarantine(ctx, tx, ins, d, err.Error())
+		device.Drop(ins, d, err.Error())
+		return nil
 	}
 	if isLocal(next.Address.Host) {
 		next.Transport.Variant = environment.PlaintextTransport{}
+	}
+	if next.Group, err = device.KeepGroup(
+		ctx, tx, ins, d, resource.TypeSiftEnvironment, next.Rack.ResourceID(),
+	); err != nil {
+		return err
 	}
 	if err = s.Environments.NewWriter(tx).Create(ctx, &next); err != nil {
 		if !errors.Is(err, validate.ErrValidation) {
 			return err
 		}
-		return device.Quarantine(ctx, tx, ins, d, err.Error())
-	}
-	if d.Group != nil {
-		ins.L.Warn(
-			"a Sift device left its group because typed devices have no groups",
-			zap.String("key", d.Key),
-			zap.String("name", d.Name),
-		)
+		device.Drop(ins, d, err.Error())
+		return nil
 	}
 	return device.CarryStatus[environment.StatusDetails](
 		ctx, tx, s.cfg.Status, d.Key, next.ResourceID(),

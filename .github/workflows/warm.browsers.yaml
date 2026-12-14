@@ -54,7 +54,9 @@ jobs:
         with:
           package: client
 
-  # CI restores only the newest cache, so the older ones only evict others.
+  # CI restores only the newest cache of its image and architecture, so the older ones
+  # only evict others. The nightly saves an arm64 cache, so one newest cache for all
+  # would delete the x86 cache that this job restored.
   prune:
     name: Prune older caches
     needs: warm
@@ -68,8 +70,10 @@ jobs:
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh cache list --ref refs/heads/main --key browsers- --sort created_at \
-            --order desc --limit 100 --json id --jq '.[1:][].id' |
+          gh cache list --ref refs/heads/main --key browsers- --limit 100 \
+            --json id,key,createdAt --jq '
+              group_by(.key | sub("-[^-]+-[0-9]{4}-[0-9]{2}-[0-9]{2}$"; ""))
+              | .[] | sort_by(.createdAt) | reverse | .[1:][].id' |
             xargs -r -n1 gh cache delete
 
   relay-failure:

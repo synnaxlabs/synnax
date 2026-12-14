@@ -1743,6 +1743,28 @@ var _ = Describe("@ref", func() {
 				)
 		})
 
+		It("Should detach a nested optional resource ID with code that parses", func() {
+			generate(`
+				Inner struct {
+					owner resource.ID? {
+						@ref {
+							on_delete detach
+							kind      use
+							types     rack
+						}
+					}
+				}
+			`, `
+				inner Inner
+				rack  rack.Key = 0 @ref on_delete restrict @ref kind use
+			`).
+				ToBeValidGoSource().
+				ToContain(
+					"if e.Inner.Owner != nil && (gorp.Target{Table: string((*e.Inner." +
+						"Owner).Type), Key: (*e.Inner.Owner).Key}) == t {",
+				)
+		})
+
 		It(
 			"Should drop the map entries that hold a required key in each variant",
 			func() {

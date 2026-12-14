@@ -45,7 +45,7 @@ func ModuleReads(
 				reads.modules.Add(s.Name)
 			}
 		}
-	case FormProgram:
+	case FormProgram, FormModule:
 		if t, diag := text.Parse(text.Text{Raw: src.Text}, cfg); diag == nil {
 			tree = t.AST
 			for _, imp := range parser.Imports(t.AST) {

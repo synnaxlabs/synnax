@@ -54,7 +54,11 @@ var _ = Describe("Hover", func() {
 				"}")
 			hover := Hover(server, ctx, uri, 1, 11)
 			Expect(hover).ToNot(BeNil())
-			Expect(HoverContents(hover)).ToNot(ContainSubstring("chan"))
+			Expect(HoverContents(hover)).To(SatisfyAll(
+				HavePrefix("#### len\n##### Function"),
+				ContainSubstring("func len(input unknown) i64"),
+				Not(ContainSubstring("chan")),
+			))
 		},
 	)
 
@@ -310,7 +314,7 @@ var _ = Describe("Hover", func() {
 			Expect(hover).ToNot(BeNil())
 			Expect(HoverContents(hover)).To(ContainSubstring("#### select"))
 			Expect(HoverContents(hover)).To(
-				ContainSubstring("Triggers the 'true' or 'false' routing entry"),
+				ContainSubstring("Routes each boolean input"),
 			)
 		})
 
@@ -1193,6 +1197,25 @@ func add() {a i32, b i32} i32 {
 		)
 
 		It(
+			"Should list only the exported members of a user module",
+			func(ctx SpecContext) {
+				sources := map[string]string{
+					"lib": "export func fa() {}\nfunc fb() {}",
+				}
+				server = MustSucceed(lsp.New(lsp.Config{
+					NewRoot: func() *symbol.Symbol { return NewModuleRoot(sources) },
+				}))
+				server.SetClient(&MockClient{})
+				content := "import (lib)\n\nfunc test() {\n    lib.fa()\n}"
+				OpenArcDocument(server, ctx, uri, content)
+				hover := Hover(server, ctx, uri, 3, 5) // l|ib
+				Expect(hover).ToNot(BeNil())
+				Expect(HoverContents(hover)).To(ContainSubstring("Members: `fa`"))
+				Expect(HoverContents(hover)).ToNot(ContainSubstring("`fb`"))
+			},
+		)
+
+		It(
 			"Should not provide hover for a member of a non-module head",
 			func(ctx SpecContext) {
 				content := "func b() {}\n\nfunc test() {\n    a := 1\n    a.b()\n}"
@@ -1354,16 +1377,16 @@ func add() {a i32, b i32} i32 {
 			Expect(foundInput).To(BeTrue())
 		})
 
-		It("should tokenize sequence names as function type", func(ctx SpecContext) {
+		It("should tokenize sequence names as sequence type", func(ctx SpecContext) {
 			OpenArcDocument(server, ctx, uri, "sequence main { stage init {} }")
 			tokens := SemanticTokens(server, ctx, uri)
 			Expect(tokens).ToNot(BeNil())
 			Expect(len(tokens.Data)).To(BeNumerically(">=", 10))
 			Expect(tokens.Data[3]).To(Equal(uint32(lsp.SemanticTokenTypeKeyword)))
-			Expect(tokens.Data[8]).To(Equal(uint32(lsp.SemanticTokenTypeFunction)))
+			Expect(tokens.Data[8]).To(Equal(tokenTypeSequence))
 		})
 
-		It("should tokenize stage names as function type", func(ctx SpecContext) {
+		It("should tokenize stage names as stage type", func(ctx SpecContext) {
 			OpenArcDocument(server, ctx, uri, "sequence main { stage init {} }")
 			tokens := SemanticTokens(server, ctx, uri)
 			Expect(tokens).ToNot(BeNil())
@@ -1377,9 +1400,7 @@ func add() {a i32, b i32} i32 {
 				}
 			}
 			Expect(stageKeywordIdx).ToNot(Equal(-1))
-			Expect(
-				tokens.Data[stageKeywordIdx+8],
-			).To(Equal(uint32(lsp.SemanticTokenTypeFunction)))
+			Expect(tokens.Data[stageKeywordIdx+8]).To(Equal(tokenTypeStage))
 		})
 
 		It(

@@ -9,6 +9,7 @@
 
 #include <memory>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -16,13 +17,12 @@
 #include "gtest/gtest.h"
 
 #include "client/cpp/bus/types.gen.h"
-#include "client/cpp/can/json.gen.h"
-#include "client/cpp/can/types.gen.h"
 #include "client/cpp/testutil/testutil.h"
 #include "client/cpp/udp/json.gen.h"
 #include "client/cpp/udp/types.gen.h"
 #include "x/cpp/breaker/breaker.h"
 #include "x/cpp/errors/errors.h"
+#include "x/cpp/json/json.h"
 #include "x/cpp/uuid/uuid.h"
 
 #include "driver/bus/factory.h"
@@ -30,7 +30,10 @@
 
 namespace driver::bus {
 namespace {
-using Props = synnax::can::Properties;
+/// @brief Props stands in for the settings of a device that the factory opens.
+struct Props {
+    [[nodiscard]] x::json::json to_json() const { return x::json::json::object(); }
+};
 using UDPFactory = Factory<synnax::udp::ReadConfig, synnax::udp::WriteConfig, Props>;
 
 const x::errors::Error MISSING(x::errors::VALIDATION, "the make has no such device");
@@ -65,6 +68,7 @@ protected:
                     keys->push_back(key);
                     return std::pair{Device<Props>{}, MISSING};
                 },
+            .connectionless = true,
         });
     }
 
@@ -119,23 +123,31 @@ TEST_F(BusFactory, WriteTaskRetrievesThroughConfig) {
     EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
 }
 
-/// @brief it should default to a report that sets the status of the legacy device.
-TEST(BusFactoryConfig, DefaultReportSetsLegacyDeviceStatus) {
-    const auto ctx = std::make_shared<task::MockContext>(
-        std::make_shared<synnax::Synnax>(new_test_client())
+/// @brief it should refuse a config with no retrieve.
+TEST(BusFactoryConfig, RequiresRetrieve) {
+    EXPECT_THROW(
+        UDPFactory(FactoryConfig<Props>{.name = "udp", .connectionless = true}),
+        std::invalid_argument
     );
-    const FactoryConfig<Props> cfg;
-    const auto report = cfg.report_status(ctx, Device<Props>{.key = "boiler"});
-    report(transport::Reach::REACHED, x::errors::NIL);
-    const auto statuses = ctx->device_snapshot();
-    ASSERT_EQ(statuses.size(), 1);
-    EXPECT_EQ(statuses[0].owner, synnax::device::resource_id("boiler"));
-    EXPECT_TRUE(statuses[0].details.connected);
 }
-/// @brief it should return the key of a legacy device as written.
-TEST(DeviceKey, LegacyKey) {
-    EXPECT_EQ(device_key(std::string("boiler")), "boiler");
-    EXPECT_EQ(device_key(std::string()), "");
+
+/// @brief it should refuse a config with no report_status when the transport has
+/// connections.
+TEST(BusFactoryConfig, RequiresReportStatusWithConnections) {
+    const Retrieve<Props> retrieve = [](const synnax::Synnax &, const std::string &) {
+        return std::pair{Device<Props>{}, MISSING};
+    };
+    EXPECT_THROW(
+        UDPFactory(FactoryConfig<Props>{.name = "udp", .retrieve = retrieve}),
+        std::invalid_argument
+    );
+    EXPECT_NO_THROW(UDPFactory(
+        FactoryConfig<Props>{
+            .name = "udp",
+            .retrieve = retrieve,
+            .connectionless = true
+        }
+    ));
 }
 
 /// @brief it should return the string form of a typed device key.

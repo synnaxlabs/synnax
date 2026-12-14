@@ -15,6 +15,7 @@ import { bounds, color } from "@synnaxlabs/x";
 
 import { Color } from "@/color";
 import { Enumeration } from "@/enumeration";
+import { MUTED, VALVES } from "@/schematic/node/common/custom/builtin";
 
 /** Paint is the stroke, fill, and visibility that one look gives a set of shapes. */
 export interface Paint {
@@ -27,8 +28,8 @@ export interface Paint {
 
 /**
  * StateValues is the value of every state of a symbol, or the value of each state by
- * its key. A state with no value in the map, or a NaN value, reads its default entry,
- * or the lower bound of a number state.
+ * its key. A state with no value in the map has no source, and a NaN value is a source
+ * with no data. Both read the default entry, or the lower bound of a number state.
  */
 export type StateValues = number | ReadonlyMap<string, number>;
 
@@ -42,6 +43,15 @@ export interface PaintContext {
   nodeColor?: color.Color;
   /** defaultEntryColor is the color of an entry that has no color. */
   defaultEntryColor: color.Color;
+  /**
+   * mutedEntryColor is the color of the entry of driven equipment at rest, such as a
+   * shut valve or a stopped pump, when it has no color.
+   */
+  mutedEntryColor: color.Color;
+  /** defaulted holds the keys of the states whose node sets their default. */
+  defaulted?: ReadonlySet<string>;
+  /** stateless holds the keys of the states that the drawing shows no state for. */
+  stateless?: ReadonlySet<string>;
 }
 
 type Field = "stroke" | "fill";
@@ -75,23 +85,50 @@ export const matched = (state: schematic.symbol.State, value: StateValues): numb
   return v >= lower && v < upper ? 1 : 0;
 };
 
+/**
+ * @returns the value that state draws at value. A driven valve whose channel has no
+ * data draws as shut, in its color and its looks. Any other state draws its match.
+ */
+export const drawn = (state: schematic.symbol.State, value: StateValues): number => {
+  const shut =
+    state.type === "enumeration" && state.enumeration != null
+      ? MUTED.get(state.enumeration)
+      : undefined;
+  const v = typeof value === "number" ? value : value.get(state.key);
+  return shut != null && v != null && Number.isNaN(v) ? shut : matched(state, value);
+};
+
+// sourced says whether state has a source in value. A number is the value of every
+// state.
+const sourced = (state: schematic.symbol.State, value: StateValues): boolean =>
+  typeof value === "number" || value.has(state.key);
+
+const isValve = (state: schematic.symbol.State): boolean =>
+  state.type === "enumeration" &&
+  state.enumeration != null &&
+  VALVES.has(state.enumeration);
+
 const entryColor = (
   state: schematic.symbol.State | undefined,
   ctx: PaintContext,
 ): color.Color | undefined => {
   if (state?.type !== "enumeration") return undefined;
+  if (ctx.stateless?.has(state.key) === true) return ctx.defaultEntryColor;
   const entries =
     state.enumeration == null
       ? []
       : (ctx.enumerations.get(state.enumeration)?.entries ?? []);
-  const value = matched(state, ctx.value);
+  const muted = state.enumeration == null ? undefined : MUTED.get(state.enumeration);
+  const value = drawn(state, ctx.value);
   const entry =
     entries.find((e) => e.value === value) ??
     entries.find((e) => e.value === state.default);
-  return (
-    (entry?.color == null ? undefined : ctx.resolve(entry.color)) ??
-    ctx.defaultEntryColor
-  );
+  const own = entry?.color == null ? undefined : ctx.resolve(entry.color);
+  if (own != null) return own;
+  // A valve with no source shows no state, so it never draws muted.
+  return sourced(state, ctx.value) && muted === value
+    ? ctx.mutedEntryColor
+    : ctx.defaultEntryColor;
 };
 
 // The detail lines of built-in symbols draw contrast at 90% opacity. The steep ramp
@@ -129,6 +166,8 @@ const resolvePaint = (
   if (paint == null) return undefined;
   const c = baseColor(paint, states, ctx);
   if (c == null) return undefined;
+  // The line gray of equipment at rest is meant to recede, so the band never lifts it.
+  if (c === ctx.mutedEntryColor) return c;
   const show = (f: Field, type: schematic.symbol.Paint["type"]): color.Color =>
     band != null && banded(f, type, band.builtin) ? theme.legible(c, band.theme) : c;
   // Contrast reads on the entry color as a fill of the drawing shows it.
@@ -147,7 +186,49 @@ export const applies = (
 ): boolean => {
   if (look.when == null) return true;
   const state = states.get(look.when.state);
-  return state != null && look.when.values.includes(matched(state, value));
+  return state != null && look.when.values.includes(drawn(state, value));
+};
+
+/** StatelessParams is what a drawing knows about one of its states. */
+export interface StatelessParams {
+  /** builtin marks a drawing that ships with Pluto. */
+  builtin: boolean;
+  /** sourced is whether the state has a source. */
+  sourced: boolean;
+  /** defaulted is whether the node sets the default of the state. */
+  defaulted: boolean;
+}
+
+/**
+ * @returns whether a drawing shows no state for state: the state of a built-in valve
+ * with no source and no default that its node sets. Such a valve draws hollow in its
+ * color, whatever color its default entry has.
+ */
+export const isStateless = (
+  state: schematic.symbol.State,
+  { builtin, sourced, defaulted }: StatelessParams,
+): boolean => builtin && !sourced && !defaulted && isValve(state);
+
+const NONE: ReadonlySet<string> = new Set();
+
+// statelessOf returns the keys of the states that a drawing shows no state for.
+const statelessOf = (
+  states: schematic.symbol.State[],
+  ctx: PaintContext,
+  builtin: boolean,
+): ReadonlySet<string> => {
+  if (!builtin) return NONE;
+  return new Set(
+    states.flatMap((s) =>
+      isStateless(s, {
+        builtin,
+        sourced: sourced(s, ctx.value),
+        defaulted: ctx.defaulted?.has(s.key) === true,
+      })
+        ? [s.key]
+        : [],
+    ),
+  );
 };
 
 interface ResolvedLook {
@@ -163,12 +244,18 @@ const resolveLooks = (
   band?: Band,
 ): ResolvedLook[] => {
   const states = new Map(spec.states.map((s) => [s.key, s]));
+  const stateless = statelessOf(spec.states, ctx, band?.builtin === true);
+  const shown = { ...ctx, stateless };
   return spec.looks
-    .filter((look) => applies(look, states, ctx.value))
+    .filter(
+      (look) =>
+        (look.when == null || !stateless.has(look.when.state)) &&
+        applies(look, states, ctx.value),
+    )
     .map((look) => ({
       part: look.part,
-      stroke: resolvePaint(look.stroke, "stroke", states, ctx, band),
-      fill: resolvePaint(look.fill, "fill", states, ctx, band),
+      stroke: resolvePaint(look.stroke, "stroke", states, shown, band),
+      fill: resolvePaint(look.fill, "fill", states, shown, band),
       hidden: look.hidden,
     }));
 };
@@ -226,6 +313,7 @@ const usePaintContext = (
     enumerations,
     nodeColor: node,
     defaultEntryColor: node ?? t.colors.gray.l11,
+    mutedEntryColor: t.colors.gray.l8,
   };
 };
 
@@ -269,9 +357,12 @@ export interface UsePaintsParams {
    */
   nodeColor?: color.Crude;
   /**
-   * builtin marks a drawing that ships with Pluto. It bands its entry and node fills.
+   * builtin marks a drawing that ships with Pluto. It bands its entry and node fills,
+   * and a valve with no source draws hollow unless its node sets its default.
    */
   builtin?: boolean;
+  /** defaulted holds the keys of the states whose node sets their default. */
+  defaulted?: ReadonlySet<string>;
 }
 
 /**
@@ -282,13 +373,13 @@ export interface UsePaintsParams {
 export const usePaints = (
   spec: schematic.symbol.Spec | undefined,
   value: StateValues,
-  { nodeColor, builtin = false }: UsePaintsParams = {},
+  { nodeColor, builtin = false, defaulted }: UsePaintsParams = {},
 ): Paint[] => {
   const ctx = usePaintContext(spec, nodeColor);
   const t = Theming.use();
   return useMemoDeepEqual(
     spec == null || ctx == null
       ? NO_PAINTS
-      : resolvePaints(spec, { ...ctx, value }, { theme: t, builtin }),
+      : resolvePaints(spec, { ...ctx, value, defaulted }, { theme: t, builtin }),
   );
 };

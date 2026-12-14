@@ -50,8 +50,7 @@ func ReinterpretSlice[A, B types.Sized](in []A) []B {
 // reinterpreting data between types of different densities (e.g., []float64 to
 // []uint8).
 //
-// It reinterprets bytes and does no type conversion. The total byte count must divide
-// evenly by the target type size.
+// The total byte count must divide evenly by the target type size.
 func CastSlice[A, B types.Sized](in []A) []B {
 	if len(in) == 0 {
 		return nil
@@ -88,8 +87,6 @@ func CastSlice[A, B types.Sized](in []A) []B {
 
 // CastBytes reinterprets a byte slice as a single value of type T. Returns an error if
 // the byte slice is shorter than sizeof(T).
-//
-// It reinterprets bytes and does no type conversion.
 func CastBytes[T types.Sized](bytes []byte) (T, error) {
 	var t T
 	if uintptr(len(bytes)) < unsafe.Sizeof(t) {
@@ -106,8 +103,7 @@ func CastBytes[T types.Sized](bytes []byte) (T, error) {
 // CastToBytes reinterprets a single value of type T as a byte slice. This is the
 // inverse of CastBytes. The returned slice will have length sizeof(T).
 //
-// It reinterprets bytes and does no type conversion. The byte order is that of the
-// platform (little-endian on x86 and ARM64).
+// The byte order is that of the platform (little-endian on x86 and ARM64).
 func CastToBytes[T types.Sized](in T) []byte {
 	size := int(unsafe.Sizeof(in))
 	out := make([]byte, size)

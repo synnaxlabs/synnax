@@ -28,7 +28,7 @@ from synnax.framer.writer import (
     Writer,
     WriterCommand,
 )
-from tests.channel import RetrieveCounter
+from tests.channel import RetrieveCounter, create_indexed
 from x.codec import Codec
 from x.exceptions import ExceptionPayload
 from x.strings import random_name
@@ -39,12 +39,7 @@ def _write_variable(
     client: sy.Synnax, data_type: sy.DataType, samples: list[Any]
 ) -> sy.MultiSeries:
     """Writes samples to a new indexed channel of data_type and reads them back."""
-    idx = client.channels.create(
-        name=random_name(), is_index=True, data_type=sy.DataType.TIMESTAMP
-    )
-    data = client.channels.create(
-        name=random_name(), index=idx.key, data_type=data_type
-    )
+    idx, data = create_indexed(client, data_type)
     with client.open_writer(
         start=1 * sy.TimeSpan.SECOND, channels=[idx.key, data.key]
     ) as w:
@@ -386,12 +381,7 @@ class TestWriter:
     def test_write_bool_channel(self, client: sy.Synnax) -> None:
         """Should round-trip bool samples through a BOOLEAN channel, verifying
         bit-packed wire format and byte-packed persistence."""
-        idx = client.channels.create(
-            name=random_name(), data_type=sy.DataType.TIMESTAMP, is_index=True
-        )
-        bool_ch = client.channels.create(
-            name=random_name(), data_type=sy.DataType.BOOLEAN, index=idx.key
-        )
+        idx, bool_ch = create_indexed(client, sy.DataType.BOOLEAN)
         samples = [True, False, True, True, False, False, False, True, True]
         with client.open_writer(
             start=1 * sy.TimeSpan.SECOND, channels=[idx, bool_ch]
@@ -532,16 +522,7 @@ class TestWriter:
 
     def test_write_persist_stream_regression(self, client: sy.Synnax) -> None:
         """Should work"""
-        idx = client.channels.create(
-            name=random_name(),
-            is_index=True,
-            data_type="timestamp",
-        )
-        data = client.channels.create(
-            name=random_name(),
-            data_type="float64",
-            index=idx.key,
-        )
+        idx, data = create_indexed(client, "float64")
         # Write some data
         start = sy.Timestamp.now()
         with client.open_writer(start, [idx.key, data.key]) as w:
@@ -749,14 +730,7 @@ class TestWriter:
     ) -> None:
         """Should write a DataFrame whose columns pandas holds as text and as nullable
         integers to channels of those types"""
-        idx = client.channels.create(
-            name=random_name(),
-            is_index=True,
-            data_type=sy.DataType.TIMESTAMP,
-        )
-        text = client.channels.create(
-            name=random_name(), index=idx.key, data_type=sy.DataType.STRING
-        )
+        idx, text = create_indexed(client, sy.DataType.STRING)
         ints = client.channels.create(
             name=random_name(), index=idx.key, data_type=sy.DataType.INT64
         )
@@ -871,12 +845,7 @@ class TestWriter:
     ) -> None:
         """Should write a list of lists or of JSON nulls for one JSON channel as its
         samples"""
-        idx = client.channels.create(
-            name=random_name(), is_index=True, data_type=sy.DataType.TIMESTAMP
-        )
-        js = client.channels.create(
-            name=random_name(), index=idx.key, data_type=sy.DataType.JSON
-        )
+        _, js = create_indexed(client, sy.DataType.JSON)
         with client.open_writer(
             start=sy.Timestamp.now(), channels=[js.key], auto_index=True
         ) as w:
@@ -894,16 +863,7 @@ class TestWriter:
 
     def test_write_mixed_fixed_and_variable(self, client: sy.Synnax) -> None:
         """Should write fixed and variable channels sharing an index"""
-        idx = client.channels.create(
-            name=random_name(),
-            is_index=True,
-            data_type=sy.DataType.TIMESTAMP,
-        )
-        float_ch = client.channels.create(
-            name=random_name(),
-            index=idx.key,
-            data_type=sy.DataType.FLOAT64,
-        )
+        idx, float_ch = create_indexed(client, sy.DataType.FLOAT64)
         str_ch = client.channels.create(
             name=random_name(),
             index=idx.key,

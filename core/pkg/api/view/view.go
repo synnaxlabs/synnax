@@ -14,6 +14,7 @@ package view
 import (
 	"context"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
@@ -73,6 +74,42 @@ type CreateRequest struct {
 
 type CreateResponse struct {
 	Views []View `json:"views"`
+}
+
+var _ bind.Returns = CreateResponse{}
+
+// Returned implements bind.Returns.
+func (r CreateResponse) Returned() []resource.ID {
+	return lo.Map(r.Views, func(e view.View, _ int) resource.ID {
+		return e.ResourceID()
+	})
+}
+
+// Replay reads back the views of a create that carried an idempotency key.
+func (s *Service) Replay() bind.Replay[CreateResponse, view.Key] {
+	return bind.Replay[CreateResponse, view.Key]{
+		Index: s.internal.Idempotency(),
+		Keys: func(res CreateResponse) []view.Key {
+			return lo.Map(
+				res.Views,
+				func(e view.View, _ int) view.Key { return e.GorpKey() },
+			)
+		},
+		Retrieve: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			rec gorp.IdempotencyRecord[view.Key],
+		) (CreateResponse, error) {
+			var res CreateResponse
+			if err := s.internal.NewRetrieve().
+				Where(view.MatchKeys(rec.Keys...)).
+				Entries(&res.Views).
+				Exec(ctx, tx); err != nil {
+				return CreateResponse{}, err
+			}
+			return res, nil
+		},
+	}
 }
 
 // Create creates the views. It returns an error wrapping validate.ErrValidation when a

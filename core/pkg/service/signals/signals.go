@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/framer/streamer"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/lifetime"
 	"github.com/synnaxlabs/x/override"
@@ -39,6 +40,11 @@ type Provider struct {
 	feeds   []feed
 	keys    channel.Keys
 	records map[channel.Key]Record
+	// checkCommits is how many commits of checks each change channel holds: the most
+	// frames that a stream buffers after the relay, plus the frames of a feed's request
+	// pipe as a margin. A stream that lags within its buffers finds each check, and a
+	// stream that lags more misses the samples whose checks are gone.
+	checkCommits int
 	// started is true once Run starts.
 	started atomic.Bool
 	// ready closes when Run has opened its writer, or has returned.
@@ -109,5 +115,8 @@ func New(cfgs ...Config) (*Provider, error) {
 		cfg:     cfg,
 		records: make(map[channel.Key]Record),
 		ready:   make(chan struct{}),
+		checkCommits: cfg.Framer.StreamerBufferSize() +
+			streamer.BufferSize +
+			requestBufferSize,
 	}, nil
 }

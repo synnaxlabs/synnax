@@ -13,6 +13,7 @@
 
 #include <cstdint>
 #include <string>
+#include <variant>
 #include <vector>
 
 #include "client/cpp/can/bus/types.gen.h"
@@ -59,8 +60,7 @@ inline Bus Bus::parse(x::json::Parser parser) {
         .key = parser.field<Key>("key", x::uuid::create()),
         .rack = parser.required_field<::synnax::rack::Key>("rack"),
         .name = parser.required_field<std::string>("name"),
-        .backend = parser.field<std::string>("backend", "socketcan"),
-        .interface = parser.field<std::string>("interface"),
+        .adapter = parse_adapter(parser.child("adapter")),
         .bitrate = parser.field<std::uint32_t>("bitrate", 500000),
         .fd = parser.field<std::optional<FD>>("fd"),
         .listen_only = parser.field<bool>("listen_only", false),
@@ -68,8 +68,6 @@ inline Bus Bus::parse(x::json::Parser parser) {
     };
     if (!parser.field_has_err("bitrate") && result.bitrate <= 0)
         parser.field_err("bitrate", "must be greater than 0");
-    if (!parser.field_has_err("interface") && result.interface.empty())
-        parser.field_err("interface", "This field is required");
     return result;
 }
 
@@ -78,8 +76,7 @@ inline x::json::json Bus::to_json() const {
     j["key"] = this->key.to_json();
     j["rack"] = this->rack;
     j["name"] = this->name;
-    j["backend"] = this->backend;
-    j["interface"] = this->interface;
+    j["adapter"] = ::synnax::can::bus::to_json(this->adapter);
     j["bitrate"] = this->bitrate;
     if (this->fd.has_value()) j["fd"] = this->fd->to_json();
     j["listen_only"] = this->listen_only;
@@ -173,6 +170,33 @@ inline x::json::json RetrieveResponse::to_json() const {
     j["buses"] = x::json::to_array(this->buses);
     j["seq"] = this->seq;
     return j;
+}
+
+inline SocketcanAdapter SocketcanAdapter::parse(x::json::Parser parser) {
+    SocketcanAdapter result;
+    result.interface = parser.field<std::string>("interface");
+    result.backend = parser.field<std::string>("backend");
+    if (!parser.field_has_err("interface") && result.interface.empty())
+        parser.field_err("interface", "This field is required");
+    return result;
+}
+
+inline x::json::json SocketcanAdapter::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["interface"] = this->interface;
+    j["backend"] = this->backend;
+    return j;
+}
+
+inline Adapter parse_adapter(x::json::Parser parser) {
+    const auto discriminator = parser.field<std::string>("backend");
+    if (discriminator == "socketcan") return SocketcanAdapter::parse(parser);
+    parser.field_err("backend", "unknown Adapter backend: " + discriminator);
+    return {};
+}
+
+inline x::json::json to_json(const Adapter &value) {
+    return std::visit([](const auto &v) { return v.to_json(); }, value);
 }
 
 }

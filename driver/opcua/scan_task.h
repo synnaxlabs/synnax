@@ -21,7 +21,6 @@
 #include "nlohmann/json.hpp"
 #include "open62541/types.h"
 
-#include "client/cpp/device/device.h"
 #include "client/cpp/opcua/server/server.h"
 #include "client/cpp/secret/secret.h"
 #include "client/cpp/task/task.h"
@@ -95,9 +94,8 @@ const std::string REGENERATE_CERTIFICATE_CMD_TYPE = "regenerate_certificate";
 /// @brief how often the Scanner offers the next Driver certificate to each server.
 inline const x::telem::TimeSpan RENEWAL_ATTEMPT_INTERVAL = x::telem::DAY;
 
-/// @brief OPC UA scanner implementing the common::Scanner interface.
-/// Handles server health monitoring, node browsing, server certificate pinning, and
-/// renewal of the Driver certificate.
+/// @brief checks the health of OPC UA servers, browses their nodes, pins their
+/// certificates, and renews the Driver certificate.
 class Scanner final : public common::Scanner {
 public:
     Scanner(
@@ -112,9 +110,8 @@ public:
     [[nodiscard]] common::ScannerConfig config() const override;
 
     /// @brief checks the health of each OPC UA server on the rack and sets its
-    /// status. Returns no devices.
-    std::pair<std::vector<synnax::device::Device>, x::errors::Error>
-    scan(const common::ScannerContext &scan_ctx) override;
+    /// status.
+    x::errors::Error scan(const common::ScannerContext &scan_ctx) override;
 
     /// @brief Handle OPC-specific commands (scan nodes, test connection).
     bool exec(

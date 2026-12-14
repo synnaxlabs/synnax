@@ -16,10 +16,12 @@ from failure_log import FailedTest, flaky, read
 ROOT = Path(__file__).resolve().parents[3]
 FLAKES = json.loads((ROOT / ".github" / "flakes.json").read_text())
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "failure_log"
+# Enough lines to push a line out of the 10 kept before an error.
+FILLER = ["filler"] * 20
 
 # The texts that GitHub and the tools print, as they show in job logs and annotations.
 LOST = (
-    "The self-hosted runner: agent-claude-7 lost communication with the server. Verify"
+    "The self-hosted runner: host-agent-1-r3 lost communication with the server. Verify"
     " the machine is running and has a healthy network connection."
 )
 SHUTDOWN = (
@@ -172,6 +174,101 @@ class TestRead:
         assert tail.endswith("1382 deselected, 1 error in 4.31s ======================")
         assert "##[" not in tail
         assert "2026-12-09T" not in tail
+
+    def test_should_end_the_tail_at_the_step_that_failed(self) -> None:
+        tail = read(fixture("integration_steps")).tail
+        assert tail.endswith("run-20261213T101359Z-tc_unix")
+        assert "Uploaded bytes" not in tail
+        assert "Failed: 2 (includes 2 failed, 0 killed, 0 timeout)" in tail
+
+    def test_should_keep_the_first_error_of_each_test(self) -> None:
+        errors = read(fixture("integration_steps")).errors
+        assert list(errors) == [
+            "integration schematic/multi_edit",
+            "integration schematic/change_symbol",
+        ]
+        multi_edit = errors["integration schematic/multi_edit"]
+        assert (
+            "multi_edit > EXCEPTION: Locator expected to have attribute" in multi_edit
+        )
+        assert "in test_color_applies_to_selection" in multi_edit
+        assert "Uploaded bytes" not in multi_edit
+        change_symbol = errors["integration schematic/change_symbol"]
+        assert "AssertionError: Expected one edge between the valves" in change_symbol
+
+    def test_should_keep_no_error_for_a_test_the_log_does_not_name(self) -> None:
+        assert read(fixture("ginkgo")).errors == {}
+
+    def test_should_find_the_error_outside_a_name_that_holds_an_error_word(
+        self,
+    ) -> None:
+        log = "\n".join(
+            [
+                "tests/test_a.py::test_raises_error started",
+                *FILLER,
+                "test_raises_error: AssertionError: boom",
+                "FAILED tests/test_a.py::test_raises_error - AssertionError: boom",
+            ]
+        )
+        error = read(log).errors["tests/test_a.py: test_raises_error"]
+        assert error.startswith("filler")
+        assert "test_raises_error: AssertionError: boom" in error
+
+    def test_should_not_take_the_error_of_a_test_with_a_longer_name(self) -> None:
+        log = "\n".join(
+            [
+                "test_read_timeout: AssertionError: late",
+                *FILLER,
+                "test_read: AssertionError: wrong value",
+                "FAILED tests/test_a.py::test_read_timeout - AssertionError: late",
+                "FAILED tests/test_a.py::test_read - AssertionError: wrong value",
+            ]
+        )
+        errors = read(log).errors
+        assert errors["tests/test_a.py: test_read"].split("\n")[10] == (
+            "test_read: AssertionError: wrong value"
+        )
+        assert errors["tests/test_a.py: test_read_timeout"].startswith(
+            "test_read_timeout: AssertionError: late"
+        )
+
+    def test_should_keep_no_error_for_tests_with_the_same_short_name(self) -> None:
+        log = "\n".join(
+            [
+                "test_same: AssertionError: one",
+                "test_same: AssertionError: two",
+                "FAILED tests/a/test_x.py::test_same - AssertionError: one",
+                "FAILED tests/b/test_x.py::test_same - AssertionError: two",
+            ]
+        )
+        verdict = read(log)
+        assert len(verdict.tests) == 2
+        assert verdict.errors == {}
+
+    def test_should_keep_the_tests_that_run_after_an_earlier_step_failed(
+        self,
+    ) -> None:
+        log = "\n".join(
+            [
+                "##[group]Run check the hardware",
+                "Device not found",
+                "##[error]Process completed with exit code 1.",
+                "##[group]Run the tests",
+                "test_read: AssertionError: wrong value",
+                "FAILED tests/test_a.py::test_read - AssertionError: wrong value",
+                "##[error]Process completed with exit code 1.",
+                "##[group]Run upload the results",
+                "Uploaded bytes 1024",
+                "Post job cleanup.",
+            ]
+        )
+        verdict = read(log)
+        assert verdict.tail.endswith(
+            "FAILED tests/test_a.py::test_read - AssertionError: wrong value"
+        )
+        assert "Uploaded bytes" not in verdict.tail
+        error = verdict.errors["tests/test_a.py: test_read"]
+        assert "test_read: AssertionError: wrong value" in error
 
 
 class TestReadInfra:

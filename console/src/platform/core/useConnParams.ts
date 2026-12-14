@@ -25,7 +25,7 @@ interface StoredToken {
 /** What a client connects to and logs in as. A change to it needs a new client. */
 type Identity = Pick<
   Session.Core.Core,
-  "key" | "host" | "port" | "insecure" | "oidc" | "lastLogin"
+  "key" | "host" | "port" | "insecure" | "cnsa2" | "oidc" | "lastLogin"
 >;
 
 const identityOf = ({
@@ -33,6 +33,7 @@ const identityOf = ({
   host,
   port,
   insecure,
+  cnsa2,
   oidc,
   lastLogin,
 }: Session.Core.Core): Identity => ({
@@ -40,6 +41,7 @@ const identityOf = ({
   host,
   port,
   insecure,
+  cnsa2,
   oidc,
   lastLogin,
 });
@@ -68,17 +70,16 @@ const paramsOf = (
   core: Session.Core.Core,
   stored: StoredToken | undefined,
 ): Synnax.ConnParams | undefined => {
-  const { host, port, insecure, username, password, oidc, token, lastLogin } = core;
+  const { username, password, oidc, token, lastLogin } = core;
+  const reach = Session.Core.reachParamsOf(core);
   const params: SynnaxParams =
     oidc == null
       ? {
-          host,
-          port,
-          insecure,
+          ...reach,
           username: username === "" ? undefined : username,
           password: password === "" ? undefined : password,
         }
-      : { host, port, insecure, oidc };
+      : { ...reach, oidc };
   if (!Session.Runtime.CORE_SELECTABLE) {
     const cookie = servesPage(core);
     return {

@@ -52,27 +52,14 @@ var _ = Describe("Where", Ordered, func() {
 				return racks.NewWriter(tx).Create(ctx, &r)
 			})).To(Succeed())
 		}
-		for _, d := range v.Records {
-			Expect(whereDB.WithTx(ctx, func(tx gorp.Tx) error {
-				return gorp.NewCreate[server.Key, server.Server]().Entry(&d).
-					Exec(ctx, tx)
-			})).To(Succeed())
-		}
+		vectors.Create(ctx, whereDB, v)
 	})
 
-	DescribeTable(
-		"Should match the case",
-		func(ctx SpecContext, c vectors.Case[server.Where]) {
-			f := MustSucceed(server.MatchWhere(c.Where))
-			var res []server.Server
-			Expect(svc.NewRetrieve().
-				SkipMissingKeys().
-				Where(f).
-				Entries(&res).
-				Exec(ctx, whereDB)).To(Succeed())
-			Expect(vectors.Aliases(v, res)).To(ConsistOf(c.Expected))
-		},
-		v.Entries(),
+	vectors.DescribeCases(
+		v,
+		server.MatchWhere,
+		func() server.Retrieve { return svc.NewRetrieve() },
+		func() gorp.Snapshot { return whereDB },
 	)
 
 	It("Should return a path error for an invalid regex", func() {

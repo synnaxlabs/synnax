@@ -9,6 +9,7 @@
 
 #include <cstdint>
 #include <string>
+#include <variant>
 
 #include "driver/can/frame.h"
 #include "driver/can/link.h"
@@ -17,8 +18,8 @@
 namespace driver::can {
 namespace {
 /// @returns the command that brings the interface of props up with its settings.
-std::string up(const synnax::can::Properties &props) {
-    std::string cmd = "ip link set " + props.port + " up type can bitrate " +
+std::string up(const synnax::can::bus::Bus &props) {
+    std::string cmd = "ip link set " + interface_name(props) + " up type can bitrate " +
                       std::to_string(props.bitrate);
     if (props.fd.has_value())
         cmd += " dbitrate " + std::to_string(props.fd->data_bitrate) + " fd on";
@@ -28,8 +29,8 @@ std::string up(const synnax::can::Properties &props) {
 
 /// @returns the commands that apply the settings of props to its interface, which must
 /// be down to change.
-std::string reset(const synnax::can::Properties &props) {
-    return "ip link set " + props.port + " down && " + up(props);
+std::string reset(const synnax::can::bus::Bus &props) {
+    return "ip link set " + interface_name(props) + " down && " + up(props);
 }
 
 x::errors::Error refuse(const std::string &msg) {
@@ -49,24 +50,28 @@ bool reaches(const std::uint32_t actual, const std::uint32_t wanted) {
 }
 }
 
+const std::string &interface_name(const synnax::can::bus::Bus &props) {
+    return std::get<synnax::can::bus::SocketcanAdapter>(props.adapter).interface;
+}
+
 bool Link::is_virtual() const {
     return this->kind == "vcan" || this->kind == "vxcan";
 }
 
-x::errors::Error bus_off(const synnax::can::Properties &props) {
+x::errors::Error bus_off(const synnax::can::bus::Bus &props) {
     return x::errors::Error(
         transport::UNREACHABLE_ERROR,
-        props.port +
+        interface_name(props) +
             " is bus-off after too many errors on the bus. Check the wiring, "
             "the termination, and the bitrate, then restart it with: ip link "
             "set " +
-            props.port + " type can restart"
+            interface_name(props) + " type can restart"
     );
 }
 
 x::errors::Error
-check(const std::optional<Link> &link, const synnax::can::Properties &props) {
-    const auto &port = props.port;
+check(const std::optional<Link> &link, const synnax::can::bus::Bus &props) {
+    const auto &port = interface_name(props);
     if (!link.has_value())
         return x::errors::Error(
             transport::UNREACHABLE_ERROR,
