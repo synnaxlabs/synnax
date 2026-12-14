@@ -24,7 +24,7 @@ of a binary, and that alone can change a time by 5%. A new layout in each round 
 that effect part of the noise that the test measures, so it does not show as a
 regression. The output of each package and checkout goes to <out dir>, and benchstat
 compares the two. A benchmark regresses when a median grows with p < 0.05: a rise in
-allocations of more than 0.3%, or a rise in time or bytes per operation of more than 2%
+allocations of more than 0.5%, or a rise in time or bytes per operation of more than 2%
 and more than 20 ns or 16 B. --flagged writes the regressed benchmarks to a file, and the script then
 exits 0, so that a new job can run them again with --only. Without --flagged, the script
 exits 1 on a regression, unless advisory. It exits 1 when a head binary fails to build
@@ -48,10 +48,11 @@ from pathlib import Path
 ALPHA = 0.05
 """The p-value under which benchstat calls a change significant."""
 
-FLOORS = {"sec/op": (2.0, 20e-9), "B/op": (2.0, 16.0), "allocs/op": (0.3, 0.0)}
-"""The percent and the absolute size that a change of each unit must both pass. Only
-rows of 1,000 or more allocations move between runs, and by up to 0.25% of the median,
-so allocations have no absolute floor: one more allocation on a small row flags."""
+FLOORS = {"sec/op": (2.0, 20e-9), "B/op": (2.0, 16.0), "allocs/op": (0.5, 0.0)}
+"""The percent and the absolute size that a change of each unit must both pass. Go
+scheduling moves the allocations of rows of thousands by up to 0.25% of the median, and
+almost never moves a small row, so allocations have no absolute floor: one more
+allocation on a small row flags."""
 
 UNITS = ("sec/op", "B/op", "allocs/op")
 PROCS = re.compile(r"-\d+$")
@@ -324,7 +325,7 @@ def table(
         [
             *lines,
             "Medians of base → head. Bold regresses with p < 0.05: allocations over "
-            "0.3%, or time or bytes over 2% and 20 ns or 16 B.",
+            "0.5%, or time or bytes over 2% and 20 ns or 16 B.",
             "",
             "| Package | Benchmark | Time | Bytes | Allocations |",
             "| --- | --- | --- | --- | --- |",

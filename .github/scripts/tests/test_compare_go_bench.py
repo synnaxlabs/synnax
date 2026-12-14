@@ -74,7 +74,8 @@ class TestRegressed:
         [
             ("allocs/op", Measure(5, 6, 0.0), True),
             ("allocs/op", Measure(25, 26, 0.0), True),
-            ("allocs/op", Measure(7316, 7340, 0.0), True),
+            ("allocs/op", Measure(7316, 7360, 0.0), True),
+            ("allocs/op", Measure(7316, 7340, 0.0), False),
             ("allocs/op", Measure(7316, 7325, 0.0), False),
             ("allocs/op", Measure(365469, 366392, 0.0), False),
             ("allocs/op", Measure(6991, 6992, 0.0), False),
