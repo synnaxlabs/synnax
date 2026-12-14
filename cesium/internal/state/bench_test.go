@@ -111,7 +111,7 @@ func commitWriter(b *testing.B, n uint32) {
 	b.ReportAllocs()
 	for b.Loop() {
 		extendOpen(c, n, i)
-		if err = w.Commit(c); err != nil {
+		if err = w.Commit(nil, c); err != nil {
 			b.Fatal(err)
 		}
 		i++

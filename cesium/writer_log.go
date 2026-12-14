@@ -105,11 +105,13 @@ type logWriter struct {
 	entry    log.Entry
 	excluded []ChannelKey
 	sealed   []*segment.Handle
-	// batch holds the keys of the commit in progress, records its records, and
-	// commits the copies of the records that the state commits and the entry logs.
-	batch   []*logKey
-	records []logRecord
-	commits []*log.Commit
+	// batch holds the keys of the commit in progress, withheld the keys with samples
+	// that skip keeps out of it, records its records, and commits the copies of the
+	// records that the state commits and the entry logs.
+	batch    []*logKey
+	withheld []ChannelKey
+	records  []logRecord
+	commits  []*log.Commit
 	// logged holds the Commits of entry. spent holds those of the entries since the
 	// last state commit that succeeded, which the state may still read: the log hands
 	// it the records of an entry before it answers the Append. free holds the Commits
@@ -870,20 +872,19 @@ func (w *logWriter) commitWith(
 // open range of each. It does not ask skip for clock. It returns true when skip holds a
 // key with samples.
 func (w *logWriter) fillBatch(clock *logKey, skip func(ChannelKey) bool) bool {
-	held := false
-	w.batch = w.batch[:0]
+	w.batch, w.withheld = w.batch[:0], w.withheld[:0]
 	for _, lk := range w.keys {
 		if len(lk.ranges) == 0 {
 			continue
 		}
 		if lk != clock && skip != nil && skip(lk.ch.Key) {
-			held = true
+			w.withheld = append(w.withheld, lk.ch.Key)
 			continue
 		}
 		lk.closeRange()
 		w.batch = append(w.batch, lk)
 	}
-	return held
+	return len(w.withheld) > 0
 }
 
 // prefix sets the samples of each key of batch that the commit stores: every range of a
@@ -1013,7 +1014,7 @@ func (w *logWriter) commitRanges(ctx context.Context) error {
 		}
 		w.commits = append(w.commits, c)
 	}
-	if err := w.st.Commit(w.commits...); err != nil {
+	if err := w.st.Commit(w.withheld, w.commits...); err != nil {
 		return err
 	}
 	w.reclaim()
