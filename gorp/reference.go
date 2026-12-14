@@ -627,9 +627,24 @@ func (r *reference[K, E, T]) scanReferenced(
 // Filter returns a Filter matching entries that hold any of targets. It sees the
 // changes staged in the transaction it runs in.
 func (r *reference[K, E, T]) Filter(targets ...T) Filter[K, E] {
-	return indexFilter[K, E](r.store, func(e *E, in func(T) bool) bool {
-		return slices.ContainsFunc(r.targetsOf(e), in)
-	}, targets)
+	return indexFilter[K, E](r.store, r.holds, targets)
+}
+
+// FilterFunc returns a Filter matching entries that hold any of the targets that f
+// returns when the query runs. It matches as Filter does: it probes r for the holders
+// of the targets, with the changes staged against the query's snapshot and the keys
+// of each commit in flight, and checks the targets of each entry that the query
+// decodes. When r failed to populate, the filter checks every entry.
+func (r *reference[K, E, T]) FilterFunc(f func(ctx Context) ([]T, error)) Filter[K, E] {
+	return indexFilterFunc[K, E, T](r, f)
+}
+
+// readSide implements funcIndex.
+func (r *reference[K, E, T]) readSide() indexStore[K, T] { return r.store }
+
+// holds reports whether e holds a target that in accepts.
+func (r *reference[K, E, T]) holds(e *E, in func(T) bool) bool {
+	return slices.ContainsFunc(r.targetsOf(e), in)
 }
 
 // FilterHolding returns a Filter matching entries that hold at least one target when

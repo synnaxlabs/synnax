@@ -9,8 +9,11 @@
 
 #pragma once
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
+#include <future>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -91,13 +94,32 @@ public:
 
 /// @brief RawServer is a WebSocket server on the loopback interface that reads and
 /// writes single frames, for frames that cpp-httplib does not send, such as the
-/// fragments of a message or a ping with a payload. It is not safe for concurrent use.
+/// fragments of a message or a ping with a payload. Each accept and read fails after
+/// TIMEOUT, so a client that never connects or never sends fails the test instead of
+/// hanging it. It is not safe for concurrent use.
 class RawServer {
     asio::io_context ctx;
     asio::ip::tcp::acceptor acceptor;
     asio::ip::tcp::socket peer{ctx};
 
+    /// @brief runs the asynchronous operation that start begins until it completes.
+    /// @throws std::runtime_error naming what when TIMEOUT elapses first, and
+    /// std::system_error when the operation fails.
+    void wait(
+        const std::function<void(std::function<void(asio::error_code)>)> &start,
+        const std::string &what
+    );
+
+    /// @brief accepts the next connection and answers its upgrade request.
+    void answer();
+
+    /// @brief fills buf from the client.
+    void read_exactly(asio::mutable_buffer buf);
+
 public:
+    /// @brief TIMEOUT bounds each accept and read. Only a hang reaches it.
+    static constexpr std::chrono::seconds TIMEOUT{30};
+
     /// @brief Frame is one frame that the server read.
     struct Frame {
         std::uint8_t opcode = 0;
@@ -110,14 +132,18 @@ public:
     /// @returns the ws:// URL of path on the server.
     [[nodiscard]] std::string url(const std::string &path = "/") const;
 
-    /// @brief accepts the next connection and answers its upgrade request.
-    void accept();
+    /// @brief starts to accept the next connection and answer its upgrade request, on
+    /// a thread that waits for the client as soon as accept returns.
+    /// @returns a future that holds the error of the accept, and whose destructor
+    /// waits for it.
+    [[nodiscard]] std::future<void> accept();
 
     /// @brief sends payload in one unmasked frame of opcode, the last of its message
     /// when fin.
     void send(std::uint8_t opcode, bool fin, std::string_view payload);
 
     /// @returns the next frame from the client, unmasked.
+    /// @throws std::runtime_error when TIMEOUT elapses first.
     Frame read();
 };
 }

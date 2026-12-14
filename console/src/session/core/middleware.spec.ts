@@ -24,6 +24,7 @@ const BASE: Omit<Core.Core, "key"> = {
   username: "",
   password: "",
   insecure: true,
+  cnsa2: false,
 };
 
 const ALPHA: Core.Core = { ...BASE, key: "alpha", name: "Alpha" };

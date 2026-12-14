@@ -112,7 +112,7 @@ var _ = Describe(
 			z := open("z", channel.Keys{y}, 100, 10*telem.SecondTS)
 			hold.armed.Store(true)
 			zWrote := write(z, frame.NewUnary(y, telem.NewSeriesSecondsTSV(10)))
-			Eventually(hold.held).Should(BeClosed())
+			Eventually(ctx, hold.held).Should(BeClosed())
 			// a takes y from z, then writes and commits x, and waits for z before it
 			// writes y.
 			a := open("a", channel.Keys{x, y}, 150, 11*telem.SecondTS)
@@ -123,7 +123,7 @@ var _ = Describe(
 					telem.NewSeriesSecondsTSV(11),
 				},
 			))
-			Eventually(stored).Should(Equal([]int64{11}))
+			Eventually(ctx, stored).Should(Equal([]int64{11}))
 			// c takes x from a while a waits, and writes it. No write of the chain
 			// waits for a later one, so the order z, a, c holds every write whole.
 			c := open("c", channel.Keys{x}, 250, 12*telem.SecondTS)
@@ -131,9 +131,9 @@ var _ = Describe(
 			Consistently(aWrote).ShouldNot(Receive(), "a did not wait for z")
 			hold.Free()
 			var zRes, aRes, cRes result
-			Eventually(zWrote).Should(Receive(&zRes))
-			Eventually(aWrote).Should(Receive(&aRes))
-			Eventually(cWrote).Should(Receive(&cRes))
+			Eventually(ctx, zWrote).Should(Receive(&zRes))
+			Eventually(ctx, aWrote).Should(Receive(&aRes))
+			Eventually(ctx, cWrote).Should(Receive(&cRes))
 			Expect([]error{zRes.err, aRes.err, cRes.err}).To(HaveEach(Succeed()))
 			Expect(z.Close()).To(Succeed())
 			Expect(a.Close()).To(Succeed())
