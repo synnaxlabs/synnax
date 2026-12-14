@@ -25,6 +25,7 @@ import { aether } from "@/aether/aether";
 import { color as aetherColor } from "@/color/aether";
 import { telem } from "@/telem/aether";
 import { theming } from "@/theming/aether";
+import { draw2d } from "@/vis/draw2d";
 import { render } from "@/vis/render";
 import { staleness } from "@/vis/staleness/aether";
 
@@ -60,9 +61,10 @@ interface LayoutContext extends render.LayoutContext {
   viewportScale: scale.XY;
 }
 
-interface Layout {
+interface Layout extends render.BoxedLayout {
   transform: scale.XY;
-  value: string;
+  /** The value, the units, and the bounds. */
+  labels: draw2d.TextProps[];
   /** The angle where the value arc ends. */
   valueAngle: number;
 }
@@ -106,7 +108,7 @@ export class Gauge
     const { internal: i } = this;
     i.render = render.Context.use(ctx);
     i.theme = theming.use(ctx);
-    i.requestRender = render.useRequestor(ctx);
+    i.requestRender = render.useRequestor(ctx, this.key);
     i.textColor = this.state.color ?? i.theme.colors.gray.l9;
     i.telem = telem.useSource(ctx, this.state.telem, i.telem);
     i.staleness = staleness.useStateRegistration(ctx, i.staleness, this, i.telem);
@@ -184,33 +186,50 @@ export class Gauge
     );
     const range = upper - lower;
     const valueRatio = range === 0 ? 0 : (clampedValue - lower) / range;
+    const { gray } = i.theme.colors;
+    const label = (
+      text: string,
+      position: xy.XY,
+      font: string,
+      c: color.Color,
+    ): draw2d.TextProps => ({
+      text,
+      position,
+      font,
+      color: c,
+      justify: "center",
+      align: "center",
+      useAtlas: true,
+    });
+    const labels = [
+      label(value, i.valueTextPos, i.valueFont, gray.l10),
+      label(this.state.units, i.unitsTextPos, i.unitsFont, gray.l8),
+      label(lower.toString(), i.minLabelPos, i.labelFont, gray.l7),
+      label(upper.toString(), i.maxLabelPos, i.labelFont, gray.l7),
+    ];
+    const r = i.outerRadius;
+    const ring = box.construct(xy.translate(i.centerPos, { x: -r, y: -r }), {
+      width: 2 * r,
+      height: 2 * r,
+    });
+    const drawn = box.bound([
+      ring,
+      ...labels.map((l) => draw2d.textBox(i.render.text, l)),
+    ]);
     return {
+      box: viewportScale.box(drawn),
       transform: viewportScale,
-      value,
+      labels,
       valueAngle: i.gaugeStartAngle + valueRatio * i.gaugeAngleRange,
     };
   }
 
-  draw({ transform, value, valueAngle }: Layout): void {
+  draw({ transform, labels, valueAngle }: Layout): void {
     const { internal: i } = this;
-    const { lower, upper } = this.state.bounds;
     const { gray } = i.theme.colors;
     const canvas = i.render.upper2d;
     canvas.setTransform(transform);
-    const label = (content: string, position: xy.XY, font: string, c: color.Color) =>
-      canvas.text({
-        text: content,
-        position,
-        font,
-        color: c,
-        justify: "center",
-        align: "center",
-        useAtlas: true,
-      });
-    label(value, i.valueTextPos, i.valueFont, gray.l10);
-    label(this.state.units, i.unitsTextPos, i.unitsFont, gray.l8);
-    label(lower.toString(), i.minLabelPos, i.labelFont, gray.l7);
-    label(upper.toString(), i.maxLabelPos, i.labelFont, gray.l7);
+    labels.forEach((l) => canvas.text(l));
     canvas.circle({
       stroke: gray.l5,
       radius: { inner: i.innerRadius, outer: i.outerRadius },

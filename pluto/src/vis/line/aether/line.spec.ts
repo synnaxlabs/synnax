@@ -221,6 +221,18 @@ describe("line", () => {
       expect(m.draws()).toEqual([]);
     });
 
+    it("should keep what it lays out only once the frame draws", () => {
+      const m = mount([X1], [Y1]);
+      m.ySource.status = telem.LOADING_STATUS;
+      const layout = m.line.layout({ ...PROPS, canvases: ["gl"], pointer: null });
+      expect(m.line.fetching).toBe(false);
+      expect(m.line.findDrawnByXValue(PROPS, 1).value.x).toBeNaN();
+      expect(m.line.findDrawnByXValue(PROPS, 1, layout).value.x).toBe(1);
+      m.line.afterDraw(layout);
+      expect(m.line.fetching).toBe(true);
+      expect(m.line.findDrawnByXValue(PROPS, 1).value.x).toBe(1);
+    });
+
     it("should lay out no draw operations while hidden", () => {
       const m = mount([X1], [Y1], { visible: false });
       const layout = m.line.layout({ ...PROPS, canvases: ["gl"], pointer: null });
@@ -402,6 +414,21 @@ describe("line", () => {
         expect(m.lastPoints()).toBe(800);
         const coarse = settled({ groupsPerColumn: 1 / 4 });
         expect(coarse.lastPoints()).toBe(400);
+      });
+
+      it("should start its settle timer once the frame of a new zoom draws", () => {
+        const m = mountSpied();
+        const ctx = { ...showing(100, 300), canvases: ["gl" as const], pointer: null };
+        const layout = m.line.layout(ctx);
+        expect(vi.getTimerCount()).toBe(0);
+        m.line.afterDraw(layout);
+        expect(vi.getTimerCount()).toBe(1);
+      });
+
+      it("should start no settle timer to find a value", () => {
+        const m = mountSpied();
+        m.line.findByXValue(showing(100, 300), 150);
+        expect(vi.getTimerCount()).toBe(0);
       });
 
       it("should stop its settle timer when deleted", () => {
@@ -1651,6 +1678,50 @@ describe("line", () => {
     };
     afterAll(async () => await feed.close());
 
+    // Renders a line of y against x in the window, and scales x from bounds to 0-1.
+    const renderXY = (
+      xKeys: { data: channel.Key },
+      yKeys: { data: channel.Key },
+      window: telem.ChannelDataProps["window"],
+      [lower, upper]: [number, number],
+    ) => {
+      const { gl, calls } = canvasTest.createGL();
+      const recorder = canvasTest.record();
+      (recorder as { gl: unknown }).gl = gl;
+      const props: line.LineProps = {
+        region: box.construct(0, 0, 800, 600),
+        dataToDecimalScale: new scale.XY(
+          scale.Transform.scale<number>(lower, upper).scale(0, 1),
+        ),
+      };
+      recorder.resize(props.region, 1);
+      const h = renderAether(lineTest.Host, {
+        state: {},
+        render: recorder,
+        telem: { factories: [telem.createFactory(client)] },
+        registry: { [line.Line.TYPE]: line.Line },
+        children: {
+          line: {
+            type: line.Line.TYPE,
+            state: {
+              x: telem.channelData({
+                channel: xKeys.data,
+                xChannel: xKeys.data,
+                window,
+              }),
+              y: telem.channelData({
+                channel: yKeys.data,
+                xChannel: xKeys.data,
+                window,
+              }),
+              color: color.construct("#ff0000"),
+            },
+          },
+        },
+      });
+      return { plotted: h.child<line.Line>("line"), props, calls };
+    };
+
     const COUNT = 10_000;
     const SPIKE = 10;
 
@@ -1776,41 +1847,7 @@ describe("line", () => {
       const window = staticWindow(
         new TimeRange(start, start.add(TimeSpan.seconds(10))),
       );
-      const { gl, calls } = canvasTest.createGL();
-      const recorder = canvasTest.record();
-      (recorder as { gl: unknown }).gl = gl;
-      const props: line.LineProps = {
-        region: box.construct(0, 0, 800, 600),
-        dataToDecimalScale: new scale.XY(
-          scale.Transform.scale<number>(0, 10).scale(0, 1),
-        ),
-      };
-      recorder.resize(props.region, 1);
-      const h = renderAether(lineTest.Host, {
-        state: {},
-        render: recorder,
-        telem: { factories: [telem.createFactory(client)] },
-        registry: { [line.Line.TYPE]: line.Line },
-        children: {
-          line: {
-            type: line.Line.TYPE,
-            state: {
-              x: telem.channelData({
-                channel: xKeys.data,
-                xChannel: xKeys.data,
-                window,
-              }),
-              y: telem.channelData({
-                channel: yKeys.data,
-                xChannel: xKeys.data,
-                window,
-              }),
-              color: color.construct("#ff0000"),
-            },
-          },
-        },
-      });
-      const plotted = h.child<line.Line>("line");
+      const { plotted, props, calls } = renderXY(xKeys, yKeys, window, [0, 10]);
       // The y samples up to x's last stamp draw in runs, and a bridge joins the last.
       await vi.waitFor(
         () => {
@@ -1850,41 +1887,7 @@ describe("line", () => {
       const window = staticWindow(
         new TimeRange(yStart, start.add(TimeSpan.seconds(10))),
       );
-      const { gl } = canvasTest.createGL();
-      const recorder = canvasTest.record();
-      (recorder as { gl: unknown }).gl = gl;
-      const props: line.LineProps = {
-        region: box.construct(0, 0, 800, 600),
-        dataToDecimalScale: new scale.XY(
-          scale.Transform.scale<number>(20, 30).scale(0, 1),
-        ),
-      };
-      recorder.resize(props.region, 1);
-      const h = renderAether(lineTest.Host, {
-        state: {},
-        render: recorder,
-        telem: { factories: [telem.createFactory(client)] },
-        registry: { [line.Line.TYPE]: line.Line },
-        children: {
-          line: {
-            type: line.Line.TYPE,
-            state: {
-              x: telem.channelData({
-                channel: xKeys.data,
-                xChannel: xKeys.data,
-                window,
-              }),
-              y: telem.channelData({
-                channel: yKeys.data,
-                xChannel: xKeys.data,
-                window,
-              }),
-              color: color.construct("#ff0000"),
-            },
-          },
-        },
-      });
-      const plotted = h.child<line.Line>("line");
+      const { plotted, props } = renderXY(xKeys, yKeys, window, [20, 30]);
       // The five y samples before x's first sample in the window hold x's sample at
       // start.
       await vi.waitFor(

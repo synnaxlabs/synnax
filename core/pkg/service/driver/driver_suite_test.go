@@ -108,7 +108,6 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	deviceSvc = MustOpen(device.OpenService(ctx, device.ServiceConfig{
 		DB:     node.DB,
 		Status: statusSvc,
-		Rack:   rackService,
 	}))
 	groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{
 		DB:        node.DB,
@@ -126,6 +125,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	calcSvc := MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
 		DB:      node.DB,
 		Channel: channelSvc,
+		Framer:  node.Framer,
 	}))
 	channelGraph := MustOpen(calcgraph.Open(ctx, calcgraph.Config{
 		DB:          node.DB,

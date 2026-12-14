@@ -179,15 +179,8 @@ func (t *Table[K, E]) links(
 	snap Snapshot,
 	k string,
 ) ([]Link, error) {
-	pk, err := key.Parse[K](k)
+	_, e, err := t.entry(ctx, snap, k)
 	if err != nil {
-		return nil, err
-	}
-	var e E
-	if err = t.NewRetrieve().
-		Where(MatchKeys[K, E](pk)).
-		Entry(&e).
-		Exec(ctx, snap); err != nil {
 		return nil, err
 	}
 	var out []Link
@@ -240,15 +233,8 @@ func (t *Table[K, E]) detach(
 	k string,
 	ops []detachOp,
 ) error {
-	pk, err := key.Parse[K](k)
+	_, e, err := t.entry(ctx, tx, k)
 	if err != nil {
-		return err
-	}
-	var e E
-	if err = t.NewRetrieve().
-		Where(MatchKeys[K, E](pk)).
-		Entry(&e).
-		Exec(ctx, tx); err != nil {
 		return err
 	}
 	for _, op := range ops {
@@ -442,15 +428,8 @@ func (t *Table[K, E]) targetSet(
 	k string,
 	table string,
 ) error {
-	pk, err := key.Parse[K](k)
+	_, e, err := t.entry(ctx, tx, k)
 	if err != nil {
-		return err
-	}
-	var e E
-	if err = t.NewRetrieve().
-		Where(MatchKeys[K, E](pk)).
-		Entry(&e).
-		Exec(ctx, tx); err != nil {
 		return err
 	}
 	return t.onTargetSet[table](ctx, tx, e)
@@ -485,15 +464,20 @@ func (t *Table[K, E]) Dependents(
 }
 
 // Uses returns the entries of every open table that hold a Use reference to the entry
-// with key k, as seen by snap. It waits and fails as Dependents does.
+// with key k, as seen by snap, once each, even when an entry holds it through several
+// references. It waits and fails as Dependents does.
 func (t *Table[K, E]) Uses(ctx context.Context, snap Snapshot, k K) ([]Target, error) {
 	deps, err := t.Dependents(ctx, snap, k)
 	if err != nil {
 		return nil, err
 	}
-	var out []Target
+	var (
+		out  []Target
+		seen = make(set.Set[Target], len(deps))
+	)
 	for _, d := range deps {
-		if d.Kind == Use {
+		if d.Kind == Use && !seen.Contains(d.Holder) {
+			seen.Add(d.Holder)
 			out = append(out, d.Holder)
 		}
 	}
@@ -571,6 +555,28 @@ func (t *Table[K, E]) check(
 		current = current && refCurrent
 	}
 	return current, nil
+}
+
+// entry returns the key that k encodes and the entry stored under it.
+func (t *Table[K, E]) entry(
+	ctx context.Context,
+	snap Snapshot,
+	k string,
+) (K, E, error) {
+	var (
+		zeroK K
+		zeroE E
+		e     E
+	)
+	pk, err := key.Parse[K](k)
+	if err != nil {
+		return zeroK, zeroE, err
+	}
+	err = t.NewRetrieve().Where(MatchKeys[K, E](pk)).Entry(&e).Exec(ctx, snap)
+	if err != nil {
+		return zeroK, zeroE, err
+	}
+	return pk, e, nil
 }
 
 func parseKeys[K Key](keys []string) ([]K, error) {

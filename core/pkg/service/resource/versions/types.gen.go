@@ -98,6 +98,8 @@ const (
 	TypeCANBus Type = v0.TypeCANBus
 	// TypeCalculation identifies a calculation.
 	TypeCalculation Type = v0.TypeCalculation
+	// TypeWebsocketServer identifies a WebSocket server.
+	TypeWebsocketServer Type = v0.TypeWebsocketServer
 )
 
 // ID is a unique identifier for a Resource. An example:

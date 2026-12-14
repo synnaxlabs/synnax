@@ -8,7 +8,9 @@
 `/x/go/` (shared utilities).
 
 Modules reference siblings via relative-path `replace` directives in each `go.mod`.
-`go.work` is gitignored but fine for local convenience.
+`go.work` is gitignored but fine for local convenience. It needs the `replace` line for
+`google.golang.org/genproto` that `writeWorkspace` in `x/go/exports/exports.go` writes:
+without it, an import of `googleapis/rpc/status` is ambiguous.
 
 ## Commands
 

@@ -19,7 +19,6 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -91,8 +90,6 @@ func resolveDetails(s *status.Status[any]) error {
 	}
 	var err error
 	switch s.Owner.Type {
-	case resource.TypeDevice:
-		_, err = decodeDetails[device.StatusDetails](s.Details)
 	case resource.TypeTask:
 		_, err = decodeDetails[task.StatusDetails](s.Details)
 	case resource.TypeRack:
@@ -119,7 +116,10 @@ func resolveDetails(s *status.Status[any]) error {
 		resource.TypeTCPServer,
 		resource.TypeUDPSocket,
 		resource.TypeSerialPort,
-		resource.TypeCANBus:
+		resource.TypeCANBus,
+		resource.TypeWebsocketServer:
+	case resource.TypeDevice:
+		fallthrough
 	default:
 		return validate.PathedError(errors.Wrapf(
 			validate.ErrValidation,

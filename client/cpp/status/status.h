@@ -58,8 +58,7 @@ struct SetByKeyOrNameResult {
     bool multiple_matches = false;
 };
 
-/// @brief Client for creating, retrieving, and deleting statuses in a Synnax
-/// cluster.
+/// @brief Client for creating, retrieving, and deleting statuses in a Synnax cluster.
 class Client {
 public:
     Client() = default;
@@ -80,7 +79,6 @@ public:
     /// @param status The status to create or update.
     /// @modifies status May update the key if auto-generated.
     /// @returns An error where ok() is false if the status could not be created.
-    /// Use err.message() to get the error message or err.type() to get the error type.
     template<typename Details = x::json::json>
     [[nodiscard]] x::errors::Error set(synnax::status::Status<Details> &status) const {
         grpc::status::SetRequest req;
@@ -103,8 +101,7 @@ public:
     /// @details More efficient than calling set on each status individually.
     /// @param statuses The statuses to create or update.
     /// @modifies statuses May update keys if auto-generated.
-    /// @returns An error where ok() is false if the statuses could not be created. Use
-    /// err.message() to get the error message or err.type() to get the error type. A
+    /// @returns An error where ok() is false if the statuses could not be created. A
     /// status that does not convert to protobuf sends none of the batch and names the
     /// offending status key in the error.
     template<typename Details = x::json::json>
@@ -222,7 +219,6 @@ public:
     /// not raise an error.
     /// @param key The key of the status to delete.
     /// @returns An error where ok() is false if the status could not be deleted.
-    /// Use err.message() to get the error message or err.type() to get the error type.
     [[nodiscard]] x::errors::Error del(const std::string &key) const {
         return this->del(std::vector{key});
     }
@@ -232,7 +228,6 @@ public:
     /// not raise an error.
     /// @param keys The keys of the statuses to delete.
     /// @returns An error where ok() is false if the statuses could not be deleted.
-    /// Use err.message() to get the error message or err.type() to get the error type.
     [[nodiscard]] x::errors::Error del(const std::vector<std::string> &keys) const {
         grpc::status::DeleteRequest req;
         req.mutable_keys()->Add(keys.begin(), keys.end());

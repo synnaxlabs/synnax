@@ -18,6 +18,7 @@ import (
 	fhttp "github.com/synnaxlabs/freighter/http"
 	"github.com/synnaxlabs/freighter/recovery"
 	"github.com/synnaxlabs/freighter/testutil"
+	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/fault"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -41,11 +42,7 @@ var _ = Describe("Recovery (wire)", func() {
 		)
 		addr := serveRouter(router)
 
-		client := MustSucceed(
-			fhttp.NewUnaryClient[testutil.Request, testutil.Response](
-				fhttp.UnaryClientConfig{Errors: errorCodec()},
-			),
-		)
+		client := newUnaryClient(json.Codec)
 
 		By(
 			"surfacing the panic to the client as a generic error, not a dropped connection",

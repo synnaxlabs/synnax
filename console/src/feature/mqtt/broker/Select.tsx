@@ -10,96 +10,32 @@
 import "@/feature/mqtt/broker/Select.css";
 
 import { mqtt } from "@synnaxlabs/client";
-import { Flex } from "@synnaxlabs/lyra/flex";
-import { List } from "@synnaxlabs/lyra/list";
-import { Select as LSelect } from "@synnaxlabs/lyra/select";
-import { Text } from "@synnaxlabs/lyra/text";
-import { Flux, Location, Status } from "@synnaxlabs/pluto";
-import type { net } from "@synnaxlabs/x";
+import { Location } from "@synnaxlabs/pluto";
 import type { FC, ReactElement } from "react";
 
 import { NETWORK, useConnectModal } from "@/feature/mqtt/broker/Connect";
 import { use, useMultiple } from "@/feature/mqtt/broker/queries";
-import { CSS } from "@/platform/css";
 import { Device } from "@/platform/device";
 
 const EMPTY_CONTENT = "No MQTT brokers connected";
 
-const addressLabel = ({ host, port }: net.Address): string =>
-  port == null ? host : `${host}:${port}`;
-
-const ListItem = (props: List.ItemRenderProps<mqtt.broker.Key>) => {
-  const { itemKey } = props;
-  const item = List.useItem<mqtt.broker.Key, mqtt.broker.Broker>(itemKey);
-  if (item == null) return null;
-  const { name, address, status } = item;
-  return (
-    <LSelect.Item
-      {...props}
-      className={CSS.BE("mqtt-broker-select", "item")}
-      align="center"
-    >
-      <Flex.Box y grow className={CSS.BE("mqtt-broker-select", "item-text")}>
-        <Text.Text el="span" overflow="fade">
-          {name}
-        </Text.Text>
-        <Location.Location value={addressLabel(address)} format={NETWORK.location} />
-      </Flex.Box>
-      <Status.Indicator status={status} tooltipLocation="left" />
-    </LSelect.Item>
-  );
-};
-
-// Matches the height of an item in Select.css.
-const ITEM_HEIGHT = 48;
-
-const DIALOG_PROPS = { className: CSS.BE("mqtt-broker-select", "dialog") };
-
-const renderStatus = (entry: unknown): ReactElement | undefined => {
-  const parsed = mqtt.broker.brokerZ.safeParse(entry);
-  return parsed.success ? (
-    <Status.ConnectionBadge status={parsed.data.status} />
-  ) : undefined;
-};
-
-const BASE_QUERY = { includeStatus: true } as const;
-
-const SelectList = ({
-  value,
-  onChange,
-  triggerProps,
-  resourceName = "MQTT broker",
-  ...rest
-}: Device.SelectListProps): ReactElement => {
-  const { data, getItem, subscribe, status, more, search } = Flux.useList<
-    mqtt.broker.RetrieveRequest,
-    mqtt.broker.Broker,
-    mqtt.broker.RetrieveSingleParams
-  >((client) => client.mqtt.brokers, {
-    name: "MQTT brokers",
-    query: BASE_QUERY,
-    itemQuery: (key: mqtt.broker.Key) => ({ ...BASE_QUERY, key }),
-  });
-  return (
-    <LSelect.Single<mqtt.broker.Key, mqtt.broker.Broker | undefined>
-      {...rest}
-      resourceName={resourceName}
-      value={value}
-      onChange={onChange}
-      data={data}
-      getItem={getItem}
-      subscribe={subscribe}
-      onFetchMore={more}
-      onSearch={search}
-      status={status}
-      itemHeight={ITEM_HEIGHT}
-      dialogProps={DIALOG_PROPS}
-      triggerProps={{ renderEndContent: renderStatus, ...triggerProps }}
-    >
-      {({ key, ...p }) => <ListItem key={key} {...p} />}
-    </LSelect.Single>
-  );
-};
+const SelectList = Device.createTypedList<
+  mqtt.broker.RetrieveRequest,
+  mqtt.broker.Broker,
+  mqtt.broker.RetrieveSingleParams
+>({
+  source: (client) => client.mqtt.brokers,
+  name: "MQTT brokers",
+  resourceName: "MQTT broker",
+  schema: mqtt.broker.brokerZ,
+  block: "mqtt-broker-select",
+  detail: ({ address }) => (
+    <Location.Location
+      value={Device.formatAddress(address.host, address.port)}
+      format={NETWORK.location}
+    />
+  ),
+});
 
 // A broker holds its whole connection, so it is always configured.
 const SOURCE: Device.SelectSource = {

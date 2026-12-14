@@ -14,7 +14,7 @@ import { afterEach, assert, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { render } from "@/testutil";
 import { Canvas } from "@/vis/canvas";
-import type { canvas } from "@/vis/canvas/aether";
+import type { render as visRender } from "@/vis/render";
 
 const A = ["a"];
 const B = ["b"];
@@ -44,7 +44,7 @@ const mount = () => {
   );
   const { pointer } = result.providers.render ?? {};
   assert(pointer != null);
-  const sent: canvas.PointerState[] = [];
+  const sent: visRender.PointerState[] = [];
   pointer.onChange((s) => sent.push(s));
   return {
     a: result.getByTestId("a"),
@@ -98,6 +98,15 @@ describe("Canvas.Pointer", () => {
     fireEvent.pointerMove(a, at(130, 90));
     fireEvent.pointerDown(a, at(130, 90));
     await waitFor(() => expect(pointer.value.position).toEqual({ x: 30, y: 40 }));
+  });
+
+  it("should send the point of a press with no move before it at once", async () => {
+    const { a, pointer, sent } = mount();
+    fireEvent.pointerDown(a, at(130, 90));
+    await waitFor(() =>
+      expect(pointer.value).toEqual({ position: { x: 30, y: 40 }, target: A }),
+    );
+    expect(sent).toHaveLength(1);
   });
 
   it("should clear the pointer when it leaves its target", async () => {

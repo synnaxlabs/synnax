@@ -16,7 +16,7 @@ import {
 } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
-import { deep, id } from "@synnaxlabs/x";
+import { deep } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { assert, beforeAll, describe, expect, it } from "vitest";
@@ -495,27 +495,6 @@ describe("Write", () => {
     expect(
       await screen.findByText(/^Start creates no channels, \d+ channels? in use\.$/),
     ).toBeTruthy();
-  });
-
-  it("should reuse a deleted slave's channels when a non-slave EtherCAT device exists", async () => {
-    const coupler = await client.devices.create({
-      key: id.create(),
-      name: uniqueName("ecat_coupler"),
-      rack: testRack.key,
-      location: "test-location",
-      make: EtherCAT.Device.MAKE,
-      model: "EK1100",
-      properties: {},
-    });
-    try {
-      const identifier = createIdentifier();
-      const first = await deploySlave(identifier);
-      await deleteSlave(first.slave.key, first.task);
-      const second = await deploySlave(identifier);
-      expect(second.channel.cmdChannel).toBe(first.channel.cmdChannel);
-    } finally {
-      await client.devices.delete(coupler.key);
-    }
   });
 
   it("should reject a custom command name that a live slave's channel holds", async () => {

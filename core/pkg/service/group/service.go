@@ -455,6 +455,7 @@ func (w Writer) parentScope(
 		resource.TypeUDPSocket,
 		resource.TypeSerialPort,
 		resource.TypeCANBus,
+		resource.TypeWebsocketServer,
 		resource.TypeCalculation:
 		fallthrough
 	default:

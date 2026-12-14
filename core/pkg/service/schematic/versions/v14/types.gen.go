@@ -1786,14 +1786,27 @@ type TankNodeConfig struct {
 	FillColor *servicecolor.Ref `json:"fill_color,omitzero" msgpack:"fill_color,omitempty"`
 	// Dimensions is the rendered size of the tank in pixels.
 	Dimensions spatial.Dimensions `json:"dimensions" msgpack:"dimensions"`
-	// BorderRadius is the corner radius of the tank. Absent draws 50 by 10 percent.
+	// BorderRadius is the corner radius of the tank, drawn while it has no heads.
+	// Absent draws 50 by 10 percent.
 	BorderRadius *border.Radius `json:"border_radius,omitzero" msgpack:"border_radius,omitempty"`
+	// Shape is how the tank stands. Absent stands it up.
+	Shape *VesselShape `json:"shape,omitzero" msgpack:"shape,omitempty"`
+	// Heads is how the ends of the tank close. Absent draws its corners from its border
+	// radius.
+	Heads *VesselHeads `json:"heads,omitzero" msgpack:"heads,omitempty"`
+	// Supports is what the tank stands or hangs on. Absent draws none.
+	Supports *VesselSupports `json:"supports,omitzero" msgpack:"supports,omitempty"`
+	// Nozzles are the places on the tank's wall where pipes connect, by handle key.
+	// Empty places the eight default points, keyed "1" to "8".
+	Nozzles map[string]Nozzle `json:"nozzles" msgpack:"nozzles"`
 	// CaretVisible shows the caret marking the current level.
 	CaretVisible bool `json:"caret_visible" msgpack:"caret_visible"`
 	// ScaleVisible shows the axis and its tick labels.
 	ScaleVisible bool `json:"scale_visible" msgpack:"scale_visible"`
 	// Side is the edge the axis is drawn along.
 	Side spatial.OuterLocation `json:"side" msgpack:"side"`
+	// Ends is how pipes join the tank's nozzles. Absent takes the schematic's ends.
+	Ends *Ends `json:"ends,omitzero" msgpack:"ends,omitempty"`
 }
 
 func (TankNodeConfig) isNodeConfigVariant() {}
@@ -1819,7 +1832,19 @@ func (t TankNodeConfig) Validate() error {
 	v.Ternaryf("notation", !t.Notation.IsValid(), "invalid notation: %v", t.Notation)
 	v.Ternaryf("caret_side", !t.CaretSide.IsValid(), "invalid caret_side: %v", t.CaretSide)
 	v.Ternaryf("level", !t.Level.IsValid(), "invalid level: %v", t.Level)
+	if t.Shape != nil {
+		v.Ternaryf("shape", !t.Shape.IsValid(), "invalid shape: %v", *t.Shape)
+	}
+	if t.Heads != nil {
+		v.Ternaryf("heads", !t.Heads.IsValid(), "invalid heads: %v", *t.Heads)
+	}
+	if t.Supports != nil {
+		v.Ternaryf("supports", !t.Supports.IsValid(), "invalid supports: %v", *t.Supports)
+	}
 	v.Ternaryf("side", !t.Side.IsValid(), "invalid side: %v", t.Side)
+	if t.Ends != nil {
+		v.Ternaryf("ends", !t.Ends.IsValid(), "invalid ends: %v", *t.Ends)
+	}
 	v.GreaterThanEq("rolling_average", t.RollingAverage, 1)
 	if t.Precision != nil {
 		v.LessThanEq("precision", *t.Precision, 17)
@@ -1842,6 +1867,9 @@ func (t TankNodeConfig) Validate() error {
 	if t.FillColor != nil {
 		v.Exec(func() error { return validate.PathedError(t.FillColor.Validate(), "fill_color") })
 	}
+	for key, value := range t.Nozzles {
+		v.Exec(func() error { return validate.PathedError(value.Validate(), "nozzles", key) })
+	}
 	return v.Error()
 }
 
@@ -1861,6 +1889,8 @@ type SymbolNodeConfig struct {
 	StalenessConfig
 	// Spec is the symbol that the node draws.
 	Spec symbol.Ref `json:"spec" msgpack:"spec"`
+	// Ends is how pipes join the symbol's handles. Absent takes the schematic's ends.
+	Ends *Ends `json:"ends,omitzero" msgpack:"ends,omitempty"`
 	// Color is the color that node paint reads.
 	Color *servicecolor.Ref `json:"color,omitzero" msgpack:"color,omitempty"`
 	// Disabled is true when the node takes no clicks.
@@ -1893,6 +1923,9 @@ func (s *SymbolNodeConfig) SetDefaults() {
 // schema constraints.
 func (s SymbolNodeConfig) Validate() error {
 	v := validate.New("SymbolNodeConfig")
+	if s.Ends != nil {
+		v.Ternaryf("ends", !s.Ends.IsValid(), "invalid ends: %v", *s.Ends)
+	}
 	v.GreaterThanEq("on_click_delay", s.OnClickDelay, 0)
 	v.LessThanEq("on_click_delay", s.OnClickDelay, 2147483647000000)
 	v.Exec(s.LabeledConfig.Validate)
@@ -2287,6 +2320,142 @@ func (u NodeConfig) Validate() error {
 	return v.Error()
 }
 
+// Ends is how a pipe joins a part, as drawn where they meet.
+type Ends string
+
+const (
+	// EndsPlain joins a pipe with no fitting drawn.
+	EndsPlain Ends = "plain"
+	// EndsWelded joins a pipe with a weld bead.
+	EndsWelded Ends = "welded"
+	// EndsFlanged joins a pipe with a pair of flange rings.
+	EndsFlanged Ends = "flanged"
+	// EndsSocketWeld joins a pipe that slides into a socket and is welded.
+	EndsSocketWeld Ends = "socket_weld"
+	// EndsTriClamp joins a pipe with a sanitary clamp.
+	EndsTriClamp Ends = "tri_clamp"
+	// EndsGrooved joins a pipe with a grooved coupling.
+	EndsGrooved Ends = "grooved"
+	// EndsCompression joins a tube with a compression fitting.
+	EndsCompression Ends = "compression"
+)
+
+// IsValid reports whether e is one of the defined Ends
+// values.
+func (e Ends) IsValid() bool {
+	switch e {
+	case EndsPlain, EndsWelded, EndsFlanged, EndsSocketWeld, EndsTriClamp, EndsGrooved, EndsCompression:
+		return true
+	default:
+		return false
+	}
+}
+
+// Nozzle is a short pipe in the wall of a tank, where a pipe connects.
+type Nozzle struct {
+	// Edge is the side of the tank that the nozzle leaves from.
+	Edge spatial.OuterLocation `json:"edge" msgpack:"edge"`
+	// At is where the nozzle sits along its edge, as a share of the tank's width on the
+	// top or bottom, or of its height on the left or right, from the top left.
+	At float64 `json:"at" msgpack:"at"`
+	// Blind is true when a blind flange closes the nozzle, so it stays when no pipe
+	// holds it.
+	Blind bool `json:"blind" msgpack:"blind"`
+	// Ends is how a pipe joins the nozzle. Absent takes the tank's ends.
+	Ends *Ends `json:"ends,omitzero" msgpack:"ends,omitempty"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (n Nozzle) Validate() error {
+	v := validate.New("Nozzle")
+	v.Ternaryf("edge", !n.Edge.IsValid(), "invalid edge: %v", n.Edge)
+	if n.Ends != nil {
+		v.Ternaryf("ends", !n.Ends.IsValid(), "invalid ends: %v", *n.Ends)
+	}
+	v.GreaterThanEq("at", n.At, 0)
+	v.LessThanEq("at", n.At, 1)
+	return v.Error()
+}
+
+// VesselShape is how a vessel stands.
+type VesselShape string
+
+const (
+	// VesselShapeVertical stands the vessel up, with its heads at the top and bottom.
+	VesselShapeVertical VesselShape = "vertical"
+	// VesselShapeHorizontal lays the vessel down, with its heads at the left and right.
+	VesselShapeHorizontal VesselShape = "horizontal"
+	// VesselShapeSphere draws the vessel as a sphere, which has no heads.
+	VesselShapeSphere VesselShape = "sphere"
+)
+
+// IsValid reports whether v is one of the defined VesselShape
+// values.
+func (v VesselShape) IsValid() bool {
+	switch v {
+	case VesselShapeVertical, VesselShapeHorizontal, VesselShapeSphere:
+		return true
+	default:
+		return false
+	}
+}
+
+// VesselHeads is how the ends of a vessel close.
+type VesselHeads string
+
+const (
+	// VesselHeadsFlat closes the vessel with flat plates.
+	VesselHeadsFlat VesselHeads = "flat"
+	// VesselHeadsDished closes the vessel with 2:1 elliptical heads.
+	VesselHeadsDished VesselHeads = "dished"
+	// VesselHeadsRound closes the vessel with hemispherical heads.
+	VesselHeadsRound VesselHeads = "round"
+	// VesselHeadsCone closes a vertical vessel with a cone at the bottom and a dished
+	// head at the top. A horizontal vessel draws it as dished heads.
+	VesselHeadsCone VesselHeads = "cone"
+)
+
+// IsValid reports whether v is one of the defined VesselHeads
+// values.
+func (v VesselHeads) IsValid() bool {
+	switch v {
+	case VesselHeadsFlat, VesselHeadsDished, VesselHeadsRound, VesselHeadsCone:
+		return true
+	default:
+		return false
+	}
+}
+
+// VesselSupports is what a vessel stands or hangs on.
+type VesselSupports string
+
+const (
+	// VesselSupportsLegs stands the vessel on braced legs. A horizontal vessel draws
+	// them as saddles.
+	VesselSupportsLegs VesselSupports = "legs"
+	// VesselSupportsSkirt stands the vessel on a skirt under its bottom head. A
+	// horizontal vessel draws it as saddles.
+	VesselSupportsSkirt VesselSupports = "skirt"
+	// VesselSupportsSaddles rests a horizontal vessel on two saddles. A vertical vessel
+	// or a sphere draws them as legs.
+	VesselSupportsSaddles VesselSupports = "saddles"
+	// VesselSupportsLugs hangs a vertical vessel from lugs on its sides. A sphere draws
+	// them as legs, and a horizontal vessel as saddles.
+	VesselSupportsLugs VesselSupports = "lugs"
+)
+
+// IsValid reports whether v is one of the defined VesselSupports
+// values.
+func (v VesselSupports) IsValid() bool {
+	switch v {
+	case VesselSupportsLegs, VesselSupportsSkirt, VesselSupportsSaddles, VesselSupportsLugs:
+		return true
+	default:
+		return false
+	}
+}
+
 // Schematic is a visual diagram editor component for drawing system schematics, control
 // flows, and process diagrams. Schematics support interactive symbols, connection
 // handles, and dynamic state visualization.
@@ -2303,12 +2472,18 @@ type Schematic struct {
 	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
 	// Project is the project that holds the schematic.
 	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
+	// Ends is how pipes join a symbol or tank that sets no ends of its own. Absent
+	// draws plain ends.
+	Ends *Ends `json:"ends,omitzero" msgpack:"ends,omitempty"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s Schematic) Validate() error {
 	v := validate.New("Schematic")
+	if s.Ends != nil {
+		v.Ternaryf("ends", !s.Ends.IsValid(), "invalid ends: %v", *s.Ends)
+	}
 	v.NotEmptyString("name", s.Name)
 	for i := range s.Nodes {
 		v.Exec(func() error { return validate.PathedError(s.Nodes[i].Validate(), "nodes", strconv.Itoa(i)) })

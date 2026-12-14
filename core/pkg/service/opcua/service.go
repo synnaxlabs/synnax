@@ -42,12 +42,15 @@ type ServiceConfig struct {
 	// [REQUIRED]
 	DB *gorp.DB
 	// Status stores the status of each server.
+	//
 	// [REQUIRED]
 	Status *status.Service
 	// Secret holds the password of each server.
+	//
 	// [REQUIRED]
 	Secret *secret.Service
 	// Certificate holds the certificates of each server.
+	//
 	// [REQUIRED]
 	Certificate *certificate.Service
 	// Signals publishes server changes.
@@ -112,9 +115,9 @@ type Service struct {
 // typed server table, such as a dropped device.
 const danglingServers = "v63_opcua_config_dangling_servers"
 
-// OpenService opens the OPC UA service with the provided configuration.
-// If error is nil, the service is ready for use and must be closed by calling Close
-// to prevent resource leaks.
+// OpenService opens the OPC UA service with the provided configuration. If error is
+// nil, the service is ready for use and must be closed by calling Close to prevent
+// resource leaks.
 func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err error) {
 	cfg, err := xconfig.New(ServiceConfig{}, cfgs...)
 	if err != nil {

@@ -57,11 +57,8 @@ class ReadTask(
         channels: Sequence[ReadChannel] | None = None,
         startup_parameters: Sequence[SlaveStartupParameters] | None = None,
     ) -> None:
-        if internal is not None:
-            self._internal = internal
-            self.config = ReadConfig.model_validate(internal.config)
+        if self._wrap(internal, name, ReadConfig):
             return
-        self._internal = task.Task(name=name, type=self.TYPE)
         self.config = ReadConfig(
             sample_rate=Rate(sample_rate),
             stream_rate=Rate(stream_rate),
@@ -106,11 +103,8 @@ class WriteTask(
         auto_start: bool = False,
         channels: Sequence[WriteChannel] | None = None,
     ) -> None:
-        if internal is not None:
-            self._internal = internal
-            self.config = WriteConfig.model_validate(internal.config)
+        if self._wrap(internal, name, WriteConfig):
             return
-        self._internal = task.Task(name=name, type=self.TYPE)
         self.config = WriteConfig(
             state_rate=Rate(state_rate),
             execution_rate=Rate(execution_rate),

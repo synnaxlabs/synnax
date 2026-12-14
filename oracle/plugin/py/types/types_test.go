@@ -497,6 +497,26 @@ var _ = Describe("Python Types Plugin", func() {
 			},
 		)
 
+		It("Should drop unknown values of an enum list", func() {
+			resp := MustGenerate(`
+				@py output "out"
+
+				Tag enum {
+					a = "a"
+
+					@unknown drop
+				}
+
+				Doc struct {
+					tags Tag[] = []
+				}
+			`, "doc", loader, typesPlugin)
+			ExpectContent(resp, "types_gen.py").ToContain(
+				"tags: Annotated[list[Tag], BeforeValidator(validate.drop_unknown(Tag))]",
+				"BeforeValidator",
+			)
+		})
+
 		It("Should check a pattern with a Field constraint", func() {
 			source := `
 				@py output "out"
@@ -1430,6 +1450,28 @@ var _ = Describe("Python Types Plugin", func() {
 			Expect(
 				content,
 			).To(ContainSubstring(`vals: list[float] = Field(default_factory=lambda: [1.500000, 2.500000])`))
+		})
+
+		It("Should emit an array default through an alias", func() {
+			source := `
+				@py output "out"
+
+				Level enum {
+					low  = "low"
+					high = "high"
+				}
+
+				Levels = Level[]
+
+				Config struct {
+					levels Levels = [high]
+				}
+			`
+			resp := MustGenerate(source, "config", loader, typesPlugin)
+			content := string(resp.Files[0].Content)
+			Expect(
+				content,
+			).To(ContainSubstring(`levels: Levels = Field(default_factory=lambda: ["high"])`))
 		})
 
 		It(
@@ -3468,6 +3510,21 @@ ChannelStatus = status.Status<nil>
 				resp := MustGenerate(source, "config", loader, typesPlugin)
 				ExpectContent(resp, "types_gen.py").
 					ToContain(`mode: str = "normal"`)
+			})
+		})
+
+		Context("bytes default values", func() {
+			It("Should generate the empty bytes literal", func() {
+				source := `
+					@py output "out"
+
+					Config struct {
+						data bytes = ""
+					}
+				`
+				resp := MustGenerate(source, "config", loader, typesPlugin)
+				ExpectContent(resp, "types_gen.py").
+					ToContain(`data: Bytes = b""`)
 			})
 		})
 

@@ -417,19 +417,23 @@ describe("lineplot queries", () => {
       }));
       await waitFor(() => expect(result.current.retrieve?.axes.x1).toBeDefined());
       const original = result.current.retrieve.axes.x1;
-      for (const upper of [20, 30, 40])
-        await act(async () => {
-          await result.current.dispatch.dispatchAsync({
-            key: created.key,
-            actions: [
-              lineplotClient.setAxisBounds({
-                key: original.key,
-                bounds: { lower: 0, upper },
-                manualBounds: { lower: true, upper: true },
-              }),
-            ],
-          });
-        });
+      // Sent at once: a wait for each round trip can outlast the coalesce window.
+      await act(async () => {
+        await Promise.all(
+          [20, 30, 40].map((upper) =>
+            result.current.dispatch.dispatchAsync({
+              key: created.key,
+              actions: [
+                lineplotClient.setAxisBounds({
+                  key: original.key,
+                  bounds: { lower: 0, upper },
+                  manualBounds: { lower: true, upper: true },
+                }),
+              ],
+            }),
+          ),
+        );
+      });
       await waitFor(() =>
         expect(result.current.retrieve?.axes.x1.bounds?.upper).toEqual(40),
       );

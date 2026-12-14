@@ -115,10 +115,6 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	deviceSvc = MustOpen(device.OpenService(ctx, device.ServiceConfig{
 		DB:     db,
 		Status: statusSvc,
-		Rack:   rackSvc,
-		References: []gorp.Reference[device.Key, device.Device]{
-			sift.APIKeyReference(secretSvc),
-		},
 	}))
 	channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 		Channel: node.Channel,
@@ -132,6 +128,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	calcSvc := MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
 		DB:      db,
 		Channel: channelSvc,
+		Framer:  node.Framer,
 	}))
 	channelGraph := MustOpen(calcgraph.Open(ctx, calcgraph.Config{
 		DB:          db,
@@ -235,10 +232,11 @@ func createAPIKey(ctx context.Context, value string) secret.Key {
 	return s.Base().Key
 }
 
-// createEnvironment creates a Sift environment at the address of props on the embedded
-// rack, and deletes it after the spec. A loopback host connects without TLS. A scan
-// task checks every environment of the rack before it writes a status, so an
-// environment that outlives its spec delays the statuses of later specs.
+// createEnvironment creates a Sift environment at the address of props, with its API
+// key or none, on the embedded rack, and deletes it after the spec. A loopback host
+// connects without TLS. A scan task checks every environment of the rack before it
+// writes a status, so an environment that outlives its spec delays the statuses of
+// later specs.
 func createEnvironment(
 	ctx context.Context,
 	props sift.Properties,
@@ -248,7 +246,9 @@ func createEnvironment(
 	e.SetDefaults()
 	e.Rack = rackSvc.EmbeddedKey
 	e.Name = "sift-" + uuid.New().String()[:8]
-	e.APIKey = props.APIKey
+	if props.APIKey != uuid.Nil() {
+		e.APIKey = new(props.APIKey)
+	}
 	host, port, err := net.SplitHostPort(props.URI)
 	if err != nil {
 		host = props.URI
@@ -267,7 +267,6 @@ func createEnvironment(
 	return e
 }
 
-// deleteAfterSpec deletes e when the spec ends.
 func deleteAfterSpec(e environment.Environment) {
 	GinkgoHelper()
 	DeferCleanup(func(ctx SpecContext) {
@@ -299,7 +298,6 @@ func newTask(ctx context.Context, typ string, cfg msgpack.EncodedJSON) task.Task
 	return t
 }
 
-// taskStatus retrieves the status of t.
 func taskStatus(ctx context.Context, t task.Task) (task.Status, error) {
 	var stat task.Status
 	err := statusSvc.NewRetrieve[task.StatusDetails]().
@@ -309,7 +307,6 @@ func taskStatus(ctx context.Context, t task.Task) (task.Status, error) {
 	return stat, err
 }
 
-// environmentStatus retrieves the status of e.
 func environmentStatus(
 	ctx context.Context,
 	e environment.Environment,

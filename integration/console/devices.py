@@ -42,6 +42,8 @@ class DevicesClient(ResourceClient):
 
     RACK_PREFIX = "rack:"
     MODBUS_SERVER_PREFIX = "modbus_server:"
+    NI_CHASSIS_PREFIX = "ni_chassis:"
+    NI_DEVICE_PREFIX = "ni_device:"
 
     def __init__(self, *, layout: LayoutClient, client: sy.Synnax):
         super().__init__(layout)

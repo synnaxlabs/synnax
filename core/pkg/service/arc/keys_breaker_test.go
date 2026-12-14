@@ -109,6 +109,7 @@ var _ = Describe("Compile keys breaker", Ordered, ContinueOnFailure, func() {
 			MatchTasks:       arcTaskSvc.MatchArcs,
 			Status:           statusSvc,
 			ImEx:             imex.NewService(),
+			Calculation:      calculationSvc,
 			TaskSyncDebounce: debounce,
 		}))
 		Expect(started.FillLists(ctx)).To(Succeed())

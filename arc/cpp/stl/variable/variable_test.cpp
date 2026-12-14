@@ -113,13 +113,7 @@ class Program {
 
 public:
     explicit Program(ir::IR prog):
-        prog(std::move(prog)),
-        state(ASSERT_NIL_P(
-            runtime::state::State::open(
-                runtime::state::Config{.ir = this->prog, .channels = {}},
-                runtime::errors::noop_handler
-            )
-        )) {}
+        prog(std::move(prog)), state(testutil::open_state(this->prog)) {}
 
     Program(const Program &) = delete;
     Program &operator=(const Program &) = delete;

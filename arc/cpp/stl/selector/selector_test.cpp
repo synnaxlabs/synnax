@@ -17,6 +17,7 @@
 #include "arc/cpp/runtime/node/factory.h"
 #include "arc/cpp/runtime/state/state.h"
 #include "arc/cpp/stl/selector/selector.h"
+#include "arc/cpp/stl/testutil/testutil.h"
 
 namespace arc::stl::selector {
 namespace {
@@ -37,14 +38,7 @@ struct TestSetup {
     ir::IR ir;
     std::shared_ptr<runtime::state::State> state;
 
-    TestSetup():
-        ir(build_ir()),
-        state(ASSERT_NIL_P(
-            runtime::state::State::open(
-                runtime::state::Config{.ir = ir, .channels = {}},
-                runtime::errors::noop_handler
-            )
-        )) {}
+    TestSetup(): ir(build_ir()), state(testutil::open_state(ir)) {}
 
     runtime::state::Node make_select_node() {
         return ASSERT_NIL_P(this->state->node("select"));
@@ -387,28 +381,16 @@ TEST(SelectTest, PropagatesAlignmentAndTimeRange) {
 
 /// @brief A select node missing its input param must fail at construction.
 TEST(SelectConstructionTest, ErrorsWhenInputMissing) {
-    types::Param out;
-    out.name = "true";
-    out.type = types::Type{.kind = types::Kind::U8};
-    ir::Node n;
-    n.key = "select";
-    n.type = "select";
-    n.outputs.push_back(out);
-    ir::IR ir;
-    ir.nodes.push_back(n);
-    const auto state = ASSERT_NIL_P(
-        runtime::state::State::open(
-            runtime::state::Config{.ir = ir, .channels = {}},
-            runtime::errors::noop_handler
+    const auto f = testutil::fixture_of(
+        testutil::make_node(
+            "select",
+            "select",
+            {},
+            {testutil::param("true", types::Kind::U8)}
         )
     );
     Module module;
-    ASSERT_OCCURRED_AS_P(
-        module.create(
-            runtime::node::Config(ir, ir.nodes[0], ASSERT_NIL_P(state->node("select")))
-        ),
-        x::errors::NOT_FOUND
-    );
+    ASSERT_OCCURRED_AS_P(module.create(f.make_config()), x::errors::NOT_FOUND);
 }
 
 }

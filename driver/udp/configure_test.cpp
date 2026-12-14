@@ -107,9 +107,8 @@ protected:
     /// fails.
     synnax::task::Status configure(const synnax::bus::ReadEntry &entry) {
         EXPECT_EQ(this->configure_task(entry), nullptr);
-        const auto statuses = this->ctx->snapshot();
-        EXPECT_FALSE(statuses.empty());
-        return statuses.empty() ? synnax::task::Status{} : statuses.back();
+        EXPECT_FALSE(this->ctx->snapshot().empty());
+        return this->ctx->last_status();
     }
 
     /// @returns the task of a commanded configure of a write task with cfg, or nullptr
@@ -164,6 +163,19 @@ TEST_F(UDPConfigure, RefusesWriteTaskOnSocketWithNoRemote) {
 TEST_F(UDPConfigure, RefusesPolledReadTaskOnSocketWithNoRemote) {
     auto entry = create_lines(*this->client, this->channel().key);
     entry.poll = synnax::bus::Poll{.query = {'?'}, .rate = x::telem::Rate(1)};
+    const auto status = this->configure(entry);
+    EXPECT_EQ(status.message, "Failed to configure task");
+    EXPECT_EQ(
+        status.description,
+        "The socket 'udp socket' has no remote to send to. Set a remote on the socket."
+    );
+}
+
+/// @brief it should refuse a read task that sends a start request on a socket with no
+/// remote, and name the socket.
+TEST_F(UDPConfigure, RefusesStartRequestOnSocketWithNoRemote) {
+    auto entry = create_lines(*this->client, this->channel().key);
+    entry.start_request = {'S'};
     const auto status = this->configure(entry);
     EXPECT_EQ(status.message, "Failed to configure task");
     EXPECT_EQ(

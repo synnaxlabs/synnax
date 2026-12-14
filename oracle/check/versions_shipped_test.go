@@ -751,6 +751,39 @@ Channel struct {
 			))
 		})
 
+		DescribeTable("Should check a string list typed as an enum",
+			func(domain, reason string) {
+				write(releaseRoot, v0Path, `
+Channel struct {
+    key  uuid @key
+    tags string[] = []
+
+    @go marshal
+}
+`)
+				write(root, v0Path, `
+Tag enum {
+    a = "a"
+`+domain+`
+}
+
+Channel struct {
+    key  uuid @key
+    tags Tag[] = []
+
+    @go marshal
+}
+`)
+				if reason == "" {
+					Expect(messages()).To(BeEmpty())
+					return
+				}
+				Expect(messages()).To(ConsistOf(shapeChange("Channel.tags", reason)))
+			},
+			Entry("pass an enum that drops unknown values", "    @unknown drop", ""),
+			Entry("fail an enum that keeps them", "", "changes from string to an enum"),
+		)
+
 		It("Should fail a changed field type", func() {
 			write(releaseRoot, v0Path, `
 Channel struct {

@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { arc } from "@synnaxlabs/client";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createRef } from "react";
@@ -352,13 +353,83 @@ describe("Editor", () => {
       renderEditor({ initialValue: "z", isModule: true });
       expect(monaco.Uri.parse).toHaveBeenCalledTimes(1);
       const uri = monaco.Uri.parse.mock.calls[0][0];
-      expect(uri).toMatch(/^arc:\/\/module\//);
+      expect(uri).toMatch(/^arc:\/\/module\/[^?]+$/);
       expect(monaco.editor.createModel).toHaveBeenCalledWith(
         "z",
         "arc",
         expect.anything(),
       );
     });
+
+    const resource = arc.resourceID("6d2e4c1a-0b9f-4f6e-9a51-3f1d2c7b8e90");
+    const random = "[^/#?]+";
+    interface URISpec {
+      name: string;
+      props: Partial<Parameters<typeof Code.Editor>[0]>;
+      pattern: RegExp;
+    }
+    const specs: URISpec[] = [
+      {
+        name: "an automation",
+        props: { resource },
+        pattern: new RegExp(`^arc://automation/arc:${resource.key}/${random}$`),
+      },
+      {
+        name: "a module",
+        props: { resource, isModule: true },
+        pattern: new RegExp(`^arc://module/arc:${resource.key}/${random}$`),
+      },
+      {
+        name: "a block",
+        props: { resource, isBlock: true },
+        pattern: new RegExp(`^arc://block/arc:${resource.key}/${random}#${random}$`),
+      },
+      {
+        name: "the stored text of an automation",
+        props: { resource, stored: true },
+        pattern: new RegExp(
+          `^arc://automation/arc:${resource.key}/${random}\\?stored$`,
+        ),
+      },
+      {
+        name: "the stored text of a module",
+        props: { resource, isModule: true, stored: true },
+        pattern: new RegExp(`^arc://module/arc:${resource.key}/${random}\\?stored$`),
+      },
+      {
+        name: "a module with no resource",
+        props: { isModule: true },
+        pattern: new RegExp(`^arc://module/${random}$`),
+      },
+      {
+        name: "a block with no resource",
+        props: { isBlock: true },
+        pattern: new RegExp(`^arc://block/${random}#${random}$`),
+      },
+      {
+        name: "the stored text of an automation with no resource",
+        props: { stored: true },
+        pattern: new RegExp(`^arc://automation/${random}\\?stored$`),
+      },
+      {
+        name: "the stored text of a module with no resource",
+        props: { isModule: true, stored: true },
+        pattern: new RegExp(`^arc://module/${random}\\?stored$`),
+      },
+    ];
+    it.each(specs)(
+      "should create the model of $name at its uri",
+      ({ props, pattern }) => {
+        renderEditor({ initialValue: "w", ...props });
+        expect(monaco.Uri.parse).toHaveBeenCalledTimes(1);
+        expect(monaco.Uri.parse.mock.calls[0][0]).toMatch(pattern);
+        expect(monaco.editor.createModel).toHaveBeenCalledWith(
+          "w",
+          "arc",
+          expect.anything(),
+        );
+      },
+    );
   });
 
   describe("change propagation", () => {

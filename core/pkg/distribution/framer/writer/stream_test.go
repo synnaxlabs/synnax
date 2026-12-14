@@ -48,7 +48,7 @@ var _ = Describe("Streamed series", func() {
 			Expect(sCtx.Wait()).To(Or(Succeed(), MatchError(context.Canceled)))
 		})
 		streamer.Flow(sCtx, confluence.CloseOutputInletsOnExit())
-		Eventually(out.Outlet()).Should(Receive())
+		Eventually(ctx, out.Outlet()).Should(Receive())
 		return out
 	}
 	It(
@@ -77,7 +77,7 @@ var _ = Describe("Streamed series", func() {
 				telem.NewSeriesV[float32](1, 2, 3),
 			}))).To(BeTrue())
 			var res framer.StreamerResponse
-			Eventually(out.Outlet()).Should(Receive(&res))
+			Eventually(ctx, out.Outlet()).Should(Receive(&res))
 			expected := (10 * telem.SecondTS).Range(12*telem.SecondTS + 1)
 			Expect(res.Frame.Get(idx.Key()).Series[0].TimeRange).To(Equal(expected))
 			Expect(res.Frame.Get(data.Key()).Series[0].TimeRange).To(Equal(expected))
@@ -121,7 +121,7 @@ var _ = Describe("Streamed series", func() {
 				telem.NewSeriesV[float32](1, 2, 3),
 			))).To(BeTrue())
 			var res framer.StreamerResponse
-			Eventually(out.Outlet()).Should(Receive(&res))
+			Eventually(ctx, out.Outlet()).Should(Receive(&res))
 			Expect(res.Frame.Get(data.Key()).Series[0].TimeRange).To(
 				Equal(telem.TimeRangeZero),
 			)
@@ -151,9 +151,9 @@ var _ = Describe("Streamed series", func() {
 			}
 			for i := range int64(2) {
 				var res framer.StreamerResponse
-				Eventually(out.Outlet()).Should(Receive(&res))
+				Eventually(ctx, out.Outlet()).Should(Receive(&res))
 				Expect(res.Frame.Count()).To(Equal(1))
-				s := res.Frame.SeriesAt(0)
+				s := SeriesAt(res.Frame, 0)
 				Expect(s).To(MatchSeriesDataV(3*i+1, 3*i+2, 3*i+3))
 				Expect(s.Alignment).To(Equal(
 					telem.NewAlignment(telem.LeadingDomain+1, uint32(3*i)),
@@ -213,7 +213,7 @@ var _ = Describe("Streamed series", func() {
 			streamed := make([]telem.AlignmentBounds, 0, frames)
 			for i := range frames {
 				var res framer.StreamerResponse
-				Eventually(out.Outlet()).Should(Receive(&res))
+				Eventually(ctx, out.Outlet()).Should(Receive(&res))
 				b := res.Frame.Get(idx.Key()).Series[0].AlignmentBounds()
 				Expect(res.Frame.Get(data.Key()).Series[0].Alignment).To(Equal(b.Lower))
 				for j, p := range streamed {
@@ -322,7 +322,7 @@ var _ = Describe("Streamed series", func() {
 			}
 			for i := range int64(n) {
 				var res framer.StreamerResponse
-				Eventually(out.Outlet()).Should(Receive(&res))
+				Eventually(ctx, out.Outlet()).Should(Receive(&res))
 				Expect(res.Frame.Get(data.Key()).Series[0]).To(
 					MatchSeriesDataV(i),
 				)

@@ -125,9 +125,7 @@ TEST_F(SchedulerTest, RunsTheNextSequentialStepOnTheSettlePassSoItObservesPriorW
     second_node.on_next = [&order](node::Context &) { order.emplace_back("second"); };
     auto first = node_scope("first", "first_node");
     auto second = node_scope("second", "second_node");
-    ir::Transition t;
-    t.on = ir::Handle{"first_node", "output"};
-    t.target = step_key_target("second");
+    const auto t = output_transition("first_node", step_key_target("second"));
     auto main = sequential_scope(
         "main",
         {ir::scope_member(std::move(first)), ir::scope_member(std::move(second))},
@@ -201,9 +199,7 @@ TEST_F(SchedulerTest, ReFiresAnEntryNodeWhenItsScopeReActivates) {
     fire_on_cycles(trigger, {1, 3});
     auto &entry_node = mock("A", {true});
     auto first = node_scope("first", "A");
-    ir::Transition t;
-    t.on = ir::Handle{"A", "output"};
-    t.target = exit_target();
+    const auto t = output_transition("A", exit_target());
     auto main = sequential_scope("main", {ir::scope_member(std::move(first))}, {t});
     const auto s = build(
         triggered_program({ir_node("A", {"output"})}, std::move(main))
@@ -222,9 +218,7 @@ TEST_F(SchedulerTest, DoesNotReFireAOnceEntryNodeWhenItsScopeReActivates) {
     fire_on_cycles(trigger, {1, 3});
     auto &once = mock("once_node", {true});
     auto first = node_scope("first", "once_node");
-    ir::Transition t;
-    t.on = ir::Handle{"once_node", "output"};
-    t.target = exit_target();
+    const auto t = output_transition("once_node", exit_target());
     auto main = sequential_scope("main", {ir::scope_member(std::move(first))}, {t});
     main.activations = {
         {.on = ir::Handle{"trigger", "output"}, .kind = ir::EdgeKind::Conditional}

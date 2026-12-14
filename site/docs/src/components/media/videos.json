@@ -374,6 +374,21 @@
     "width": 1920,
     "height": 1080
   },
+  "hardware/can/connect-bus": {
+    "version": "2fe9247e40c6",
+    "width": 1920,
+    "height": 1080
+  },
+  "hardware/can/read-task": {
+    "version": "9cb68d9b00e3",
+    "width": 1920,
+    "height": 1080
+  },
+  "hardware/can/write-task": {
+    "version": "3da9d96c4608",
+    "width": 1920,
+    "height": 1080
+  },
   "hardware/devices/connect-picker": {
     "version": "71f1600edd4a",
     "width": 1920,

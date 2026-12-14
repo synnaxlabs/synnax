@@ -57,6 +57,7 @@ class WriterOpenCloseStress(TestCase):
             sy.TimeSpan(int(1e9 / OPS_PER_SEC)) if OPS_PER_SEC > 0 else None
         )
         self._stop = threading.Event()
+        self._error: Exception | None = None
         threads: list[threading.Thread] = []
 
         for _ in range(NUM_THREADS):
@@ -69,6 +70,7 @@ class WriterOpenCloseStress(TestCase):
 
         timer = sy.Timer()
         while timer.elapsed() < TEST_DURATION:
+            self._check_writers()
             ok, latency = self._health_probe()
             elapsed_ms = int(timer.elapsed() / sy.TimeSpan.MILLISECOND)
             ts = f"{elapsed_ms / 1000:.2f}s"
@@ -86,12 +88,19 @@ class WriterOpenCloseStress(TestCase):
         self._stop.set()
         for t in threads:
             t.join(timeout=2)
+        self._check_writers()
+
+    def _check_writers(self) -> None:
+        if self._error is not None:
+            self._stop.set()
+            raise self._error
 
     def _stress_loop(self) -> None:
         """Rapid open/write/close on shared channels until told to stop."""
-        client = self.synnax_connection.create_client()
+        client: sy.Synnax | None = None
         i = 0
         try:
+            client = self.synnax_connection.create_client()
             while not self._stop.is_set():
                 ch = self._channel_names[i % len(self._channel_names)]
                 op_timer = sy.Timer()
@@ -107,8 +116,13 @@ class WriterOpenCloseStress(TestCase):
                     remaining = self._interval - op_timer.elapsed()
                     if remaining > sy.TimeSpan(0):
                         hold(remaining, reason="paces the writes")
+        except Exception as e:
+            if self._error is None:
+                self._error = e
+            self._stop.set()
         finally:
-            client.close()
+            if client is not None:
+                client.close()
 
     def _health_probe(self) -> tuple[bool, sy.TimeSpan]:
         """Attempt channels.create - the operation blocked by the deadlock."""

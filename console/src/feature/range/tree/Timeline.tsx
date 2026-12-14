@@ -173,21 +173,32 @@ const ticks = (w: Window, width: number): Tick[] => {
   return out;
 };
 
+const MONTH_FORMAT = new Intl.DateTimeFormat(undefined, { month: "short" });
+const DATE_FORMAT = new Intl.DateTimeFormat(undefined, {
+  month: "short",
+  day: "numeric",
+});
+const CLOCK_OPTIONS: Intl.DateTimeFormatOptions = {
+  hour: "2-digit",
+  minute: "2-digit",
+  hour12: false,
+};
+const CLOCK_FORMAT = new Intl.DateTimeFormat(undefined, CLOCK_OPTIONS);
+const SECONDS_CLOCK_FORMAT = new Intl.DateTimeFormat(undefined, {
+  ...CLOCK_OPTIONS,
+  second: "2-digit",
+});
+
 const formatTick = ({ at, unit, size }: Tick, first: boolean): string => {
   const d = new Date(at);
   if (unit === "year") return String(d.getFullYear());
   if (unit === "month" || unit === "quarter") {
-    const month = d.toLocaleDateString(undefined, { month: "short" });
+    const month = MONTH_FORMAT.format(d);
     return first || d.getMonth() === 0 ? `${month} ${d.getFullYear()}` : month;
   }
-  const date = d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  const date = DATE_FORMAT.format(d);
   if (unit !== "clock") return date;
-  const time = d.toLocaleTimeString(undefined, {
-    hour: "2-digit",
-    minute: "2-digit",
-    second: size < MINUTE ? "2-digit" : undefined,
-    hour12: false,
-  });
+  const time = (size < MINUTE ? SECONDS_CLOCK_FORMAT : CLOCK_FORMAT).format(d);
   const midnight = d.getHours() === 0 && d.getMinutes() === 0 && d.getSeconds() === 0;
   if (midnight) return date;
   return first ? `${date} ${time}` : time;

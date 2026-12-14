@@ -45,7 +45,7 @@ const tauriError = "tauri://error";
 const tauriCreated = "tauri://created";
 const notFound = (key: string): Error => new Error(`Window not found: ${key}`);
 
-//  Prevent the user or a programming error from creating a tiny window.
+// Prevent the user or a programming error from creating a tiny window.
 const MIN_DIM = 250;
 
 // On Windows and Linux, the OS does not automatically reposition windows when a monitor
@@ -77,10 +77,6 @@ const monitorBoxes = async (): Promise<box.Box[]> => {
   });
 };
 
-/**
- * @returns true whether the top-left corner of the window is visible on the user's
- * monitors.
- */
 const isPositionVisible = async (position: xy.XY): Promise<boolean> => {
   const boxes = await monitorBoxes();
   return boxes.some((b) => box.contains(b, position));

@@ -15,10 +15,8 @@ import (
 	"slices"
 	"sync/atomic"
 
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp/internal/index"
 	"github.com/synnaxlabs/gorp/internal/key"
-	"github.com/synnaxlabs/gorp/internal/keyset"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 )
@@ -175,6 +173,24 @@ func (u *UniqueIndex[K, E, V]) Key(ctx context.Context, tx Tx, v V) (K, bool, er
 	return u.store.Holder(tx.txIdentity(), v, nil)
 }
 
+// Taken returns the entry of any table of the space of u that holds v in tx, with the
+// changes that tx staged, and false when none does. It asks what the check of a write
+// asks, so the indexes alone answer, and a miss allocates nothing. Taken waits for each
+// index of the space to populate, and fails when one failed to.
+func (u *UniqueIndex[K, E, V]) Taken(
+	ctx context.Context,
+	tx Tx,
+	v V,
+) (Target, bool, error) {
+	scope := tx.txIdentity()
+	for _, m := range *u.members.members.Load() {
+		if holder, found, err := m.holder(ctx, scope, v); err != nil || found {
+			return holder, found, err
+		}
+	}
+	return Target{}, false, nil
+}
+
 // Filter returns a Filter that matches the entries of the table of u whose value is one
 // of values. A match is what storage holds, as with FilterFunc.
 func (u *UniqueIndex[K, E, V]) Filter(values ...V) Filter[K, E] {
@@ -190,28 +206,11 @@ func (u *UniqueIndex[K, E, V]) Filter(values ...V) Filter[K, E] {
 func (u *UniqueIndex[K, E, V]) FilterFunc(
 	f func(ctx Context) ([]V, error),
 ) Filter[K, E] {
-	return Filter[K, E]{
-		resolve: func(ctx context.Context, snap Snapshot) (resolved[K, E], error) {
-			values, err := f(newContext(ctx, snap))
-			if err != nil {
-				return resolved[K, E]{}, err
-			}
-			values = lo.Uniq(values)
-			in := index.AnyOf(values)
-			eval := func(_ Context, e *E, _, _ []byte) (bool, error) {
-				return u.holds(e, in), nil
-			}
-			keys, err := probe(ctx, u.store, snap, values)
-			if errors.Is(err, ErrIndexInvalid) {
-				return resolved[K, E]{eval: eval}, nil
-			}
-			if err != nil {
-				return resolved[K, E]{}, err
-			}
-			return resolved[K, E]{keys: keyset.Hashed(keys), eval: eval}, nil
-		},
-	}
+	return indexFilterFunc[K, E, V](u, f)
 }
+
+// readSide implements funcIndex.
+func (u *UniqueIndex[K, E, V]) readSide() indexStore[K, V] { return u.store }
 
 // holds reports whether e holds a value that in accepts.
 func (u *UniqueIndex[K, E, V]) holds(e *E, in func(V) bool) bool {

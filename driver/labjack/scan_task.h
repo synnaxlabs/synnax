@@ -94,7 +94,6 @@ class Scanner final : public common::Scanner {
     /// too, so a network device stays present between TCP scans.
     std::vector<Device> tcp_devices;
 
-    /// @brief returns true if a device in devices has the serial.
     static bool
     contains(const std::vector<Device> &devices, const std::uint32_t serial) {
         return std::ranges::any_of(devices, [serial](const Device &d) {

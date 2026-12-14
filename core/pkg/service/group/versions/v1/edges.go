@@ -287,6 +287,7 @@ func (g *groupGraph) placeGroup(grp *Group, ins alamos.Instrumentation) {
 		resource.TypeUDPSocket,
 		resource.TypeSerialPort,
 		resource.TypeCANBus,
+		resource.TypeWebsocketServer,
 		resource.TypeCalculation:
 	default:
 		ins.L.Warn(

@@ -29,6 +29,8 @@ var _ = Describe("Stream-only alignment checks", func() {
 		// returned, in write order.
 		streamed map[cesium.ChannelKey][]telem.AlignmentBounds
 	)
+	// Ginkgo keeps these vars until the suite ends, with the files of the last DB.
+	BeforeEach(func() { DeferCleanup(func() { db, streamed = nil, nil }) })
 	setup := func(ctx context.Context, opts ...cesium.Option) {
 		GinkgoHelper()
 		db = mustOpenDBOnFS(ctx, fs.NewMem(), opts...)

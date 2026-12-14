@@ -86,9 +86,12 @@ type seqFrame struct {
 	// body is the sequence that the frame lowers.
 	body *symbol.Symbol
 	// memberKeys holds the ordered keys of each member declared by the source
-	// (stage name, nested sequence name, or synthesized step_N). Used to
-	// validate transition targets and resolve `=> next`.
+	// (stage name, nested sequence name, or synthesized step_N or $step_N). Used to
+	// resolve `=> next`.
 	memberKeys []string
+	// names holds the member keys that the source declares by name. Only these can be
+	// the target of `=> X`, so a synthesized step key never shadows an outer stage.
+	names set.Set[string]
 	// activeIdx is the index into memberKeys currently being analyzed.
 	activeIdx int
 	// transitions accumulates the scope's transitions in source order.
@@ -323,8 +326,12 @@ func declaredKey(sym *symbol.Symbol) uint32 {
 }
 
 // pushSeq declares a new sequential frame with the given member keys.
-func (s *shellBuilder) pushSeq(name string, memberKeys []string) *seqFrame {
-	frame := &seqFrame{name: name, memberKeys: memberKeys}
+func (s *shellBuilder) pushSeq(
+	name string,
+	memberKeys []string,
+	names set.Set[string],
+) *seqFrame {
+	frame := &seqFrame{name: name, memberKeys: memberKeys, names: names}
 	s.stack = append(s.stack, frame)
 	return frame
 }
@@ -387,12 +394,12 @@ func (s *shellBuilder) addCompletion(on ir.Handle, kind ir.EdgeKind) {
 }
 
 // resolveTargetFrame walks the shell stack innermost-first and returns the
-// first frame whose memberKeys contain name, or nil if none does. This
+// first frame that declares a member with name, or nil if none does. This
 // implements the lexical-scope rule for `=> X`: innermost enclosing sequence
 // that has X as a member wins (so local names shadow outer ones).
 func (s *shellBuilder) resolveTargetFrame(name string) *seqFrame {
 	for _, v := range slices.Backward(s.stack) {
-		if slices.Contains(v.memberKeys, name) {
+		if v.names.Contains(name) {
 			return v
 		}
 	}
@@ -884,9 +891,8 @@ func firstOutputParam(outputs types.Params) string {
 	return ir.DefaultOutputParam
 }
 
-// identifierAST is the common shape of sequence and stage declarations: both
-// carry an optional IDENTIFIER token that is absent for anonymous
-// blocks.
+// identifierAST is the common shape of sequence and stage declarations: both carry an
+// optional IDENTIFIER token that is absent for anonymous blocks.
 type identifierAST interface {
 	antlr.ParserRuleContext
 	IDENTIFIER() antlr.TerminalNode
@@ -1016,8 +1022,7 @@ func exitTo[T antlr.ParserRuleContext](
 		))
 		return flowNodeResult{}, false
 	}
-	// A declared name has no "$", so the key cannot match one.
-	key := kg.generate("$"+body.QualifiedName(), "")
+	key := copyKey(kg, body)
 	r.copies[id] = key
 	done := r.lower(ctx.AST, args)
 	// The copy is no part of the stage or sequence that holds the line.
@@ -1044,7 +1049,7 @@ func argsID(body *symbol.Symbol, args map[*symbol.Symbol]argument) string {
 		case param.Type.Kind == types.KindChan:
 			fmt.Fprintf(&id, "c%d,", arg.channel)
 		default:
-			fmt.Fprintf(&id, "k%v,", arg.value)
+			fmt.Fprintf(&id, "k%#v,", arg.value)
 		}
 	}
 	return id.String()
@@ -1073,8 +1078,7 @@ func lowerUse[T antlr.ParserRuleContext](
 	if !ok {
 		return ir.Scope{}, false
 	}
-	// A declared name has no "$", so the key cannot match one.
-	key := kg.generate("$"+body.QualifiedName(), "")
+	key := copyKey(kg, body)
 	return instantiate(ctx, body, args, key, step, kg, shell)
 }
 
@@ -1346,7 +1350,6 @@ func bindVariable[T antlr.ParserRuleContext](
 	if constant {
 		value = outer.value
 	}
-	// A value that is not finite is text, the same in each unit.
 	if _, text := value.(string); !converts || value == nil || text {
 		return argument{value: value}, true
 	}
@@ -1394,6 +1397,12 @@ func hold[T antlr.ParserRuleContext](
 		Kind:   ir.EdgeKindContinuous,
 	})
 	return arg, true
+}
+
+// copyKey returns a key for a copy of body. A declared name has no "$", so the key
+// cannot match one.
+func copyKey(kg *keyGenerator, body *symbol.Symbol) string {
+	return kg.generate("$"+body.QualifiedName(), "")
 }
 
 // instantiate lowers a copy of the named stage or sequence body, keyed key, with args
@@ -2131,15 +2140,17 @@ func sortedReads(reads map[uint32]string) []uint32 {
 	return keys
 }
 
-// resolveChannelRead returns the symbol of the channel that a read of key resolves
-// to. name is the name in the scope that reads it, such as a module's alias, which
-// can be undefined or name another symbol in ctx's scope.
+// resolveChannelRead returns the symbol of the channel that a read of key resolves to.
+// name is the name in the scope that reads it, such as a called module's read, which
+// can be undefined or name another symbol in ctx's scope. The lookup records nothing in
+// ctx's root: analysis already recorded the names that its text reads.
 func resolveChannelRead[T antlr.ParserRuleContext](
 	ctx acontext.Context[T],
 	key uint32,
 	name string,
 ) (*symbol.Symbol, error) {
-	if sym, err := ctx.Scope.Resolve(ctx, name); err == nil && declaredKey(sym) == key {
+	sym, err := ctx.Scope.Resolve(ctx, name, symbol.WithoutUsageTracking)
+	if err == nil && declaredKey(sym) == key {
 		return sym, nil
 	}
 	return ctx.Scope.ResolveChannelKey(ctx, key)
@@ -3385,10 +3396,8 @@ func (p *flowChainProcessor) processFlowNode(flowNode parser.IFlowNodeContext) b
 			))
 			return false
 		}
-		// A value written to a variable of another unit converts on the way.
-		if from, to := p.prevNode.Outputs[0].Type, node.node.Outputs; isSink &&
-			len(to) > 0 && types.WriteConverts(from.Unit, to[0].Type.Unit) {
-			scale := buildScaleNode(from, to[0].Type, p.kg)
+		from := p.prevNode.Outputs[0].Type
+		if scale, ok := sinkScale(from, node, isSink, p.kg); ok {
 			p.edges = append(p.edges, ir.Edge{
 				Source: p.prevOutput,
 				Target: scale.input,
@@ -3444,6 +3453,22 @@ func (p *flowChainProcessor) processFlowNode(flowNode parser.IFlowNodeContext) b
 		p.nodes = append(p.nodes, node.node)
 	}
 	return true
+}
+
+// sinkScale returns the node that converts a value of type from for node when node is
+// a sink in another unit, such as a variable. It returns false when the value needs no
+// conversion.
+func sinkScale(
+	from types.Type,
+	node nodeResult,
+	isSink bool,
+	kg *keyGenerator,
+) (nodeResult, bool) {
+	to := node.node.Outputs
+	if !isSink || len(to) == 0 || !types.WriteConverts(from.Unit, to[0].Type.Unit) {
+		return nodeResult{}, false
+	}
+	return buildScaleNode(from, to[0].Type, kg), true
 }
 
 // readStepSource reads the source variable of a variable-to-variable step through a
@@ -3726,7 +3751,6 @@ func (p *inputParser) parseVariable(
 	t, value := sym.Type.UnwrapChan(), varValue(sym)
 	convertible := types.WriteConverts(t.Unit, paramType.Unit)
 	check := convertible && rn != nil
-	// A value that is not finite is text, the same in each unit.
 	_, nonFinite := sym.DefaultValue.(string)
 	if convertible && sym.DefaultValue != nil && !nonFinite {
 		parsed, err := literal.Convert(
@@ -3919,6 +3943,8 @@ func analyzeOutputRoutingTable(
 		edgeKinds := routingEntryEdgeKinds(entry)
 		sourceOutput := ir.Handle{Node: sourceNode.Key, Param: outputName}
 		prevOutputHandle := sourceOutput
+		routed, _ := sourceNode.Outputs.Get(outputName)
+		prevOutputType := routed.Type
 		for i, flowNode := range flowNodes {
 			isLast := i == len(flowNodes)-1
 			isSink := isLast && flowNode.Identifier() != nil
@@ -3949,6 +3975,15 @@ func analyzeOutputRoutingTable(
 			}
 
 			node := result.node
+			if scale, ok := sinkScale(prevOutputType, node, isSink, kg); ok {
+				edges = append(edges, ir.Edge{
+					Source: prevOutputHandle,
+					Target: scale.input,
+					Kind:   edgeKinds[i],
+				})
+				nodes = append(nodes, scale.node)
+				prevOutputHandle = scale.output
+			}
 			target := node.input
 			if isLast && targetParamName != "" {
 				if !node.node.Inputs.Has(targetParamName) {
@@ -3978,6 +4013,7 @@ func analyzeOutputRoutingTable(
 
 			if len(node.node.Outputs) > 0 {
 				prevOutputHandle = node.output
+				prevOutputType = node.node.Outputs[0].Type
 			}
 			if node.node.Key != "" {
 				nodes = append(nodes, node.node)
@@ -3992,25 +4028,48 @@ func analyzeOutputRoutingTable(
 type stepInfo struct {
 	key  string
 	item parser.IBodyItemContext
+	// named is true when the source declares the step by name.
+	named bool
 }
 
 // collectStepKeys pre-scans a sequence's items to compute their member keys.
 // Named stages and nested sequences keep their source-level name; anonymous
-// flow and single-invocation steps receive a synthesized "step_N" key.
+// flow and single-invocation steps receive a synthesized "step_N" key, or "$step_N"
+// when a sibling has the name step_N.
 func collectStepKeys(items []parser.IBodyItemContext) []stepInfo {
-	steps := make([]stepInfo, 0, len(items))
+	var (
+		steps = make([]stepInfo, 0, len(items))
+		names = make(set.Set[string], len(items))
+	)
+	for _, item := range items {
+		if name := stepName(item); name != "" {
+			names.Add(name)
+		}
+	}
 	for i, item := range items {
 		if item.VariableDeclaration() != nil {
 			continue
 		}
-		key := fmt.Sprintf("step_%d", i)
-		if decl, _ := parser.DeclarationOf(item); decl != nil &&
-			decl.IDENTIFIER() != nil {
-			key = decl.IDENTIFIER().GetText()
+		key := stepName(item)
+		named := key != ""
+		if !named {
+			key = fmt.Sprintf("step_%d", i)
+			// A declared name has no "$", so the key cannot match one.
+			if names.Contains(key) {
+				key = "$" + key
+			}
 		}
-		steps = append(steps, stepInfo{key: key, item: item})
+		steps = append(steps, stepInfo{key: key, item: item, named: named})
 	}
 	return steps
+}
+
+// stepName returns the name of the stage or sequence that item declares, or "".
+func stepName(item parser.IBodyItemContext) string {
+	if decl, _ := parser.DeclarationOf(item); decl != nil && decl.IDENTIFIER() != nil {
+		return decl.IDENTIFIER().GetText()
+	}
+	return ""
 }
 
 // flowScope wraps a set of flow-step nodes into a parallel+gated scope whose
@@ -4137,12 +4196,18 @@ func lowerSequence(
 		scope.Strata = []ir.Members{vm}
 	}
 	steps := collectStepKeys(items)
-	memberKeys := make([]string, len(steps))
+	var (
+		memberKeys = make([]string, len(steps))
+		names      = make(set.Set[string], len(steps))
+	)
 	for i, s := range steps {
 		memberKeys[i] = s.key
+		if s.named {
+			names.Add(s.key)
+		}
 	}
 
-	frame := shell.pushSeq(seqName, memberKeys)
+	frame := shell.pushSeq(seqName, memberKeys, names)
 	frame.body, frame.escalatesCompletion = seqScope, step
 	defer shell.popSeq()
 	defer shell.ownExits(nil)()
@@ -4209,12 +4274,9 @@ func lowerLeafStep(
 		}
 		child := flowScope(si.key, nodes)
 		addBodyMembers(&child, bodyMembers)
-		// Only auto-wire the step-advance transition when the flow did
-		// not already terminate in an explicit `=> X`. The explicit
-		// transition may target an outer frame; emitting the auto-wire
-		// alongside it causes the inner frame's evaluator to clear the
-		// firing-node's mark before the outer frame's evaluator sees
-		// it, preventing the cross-level jump from firing.
+		// An explicit `=> X` can target an outer frame. An auto-wire next to it makes
+		// the inner frame clear the mark of the firing node before the outer frame
+		// sees it, so the jump never fires.
 		if !transitionEmitted && len(nodes) > 0 {
 			kind := ir.EdgeKindConditional
 			flowNodes := flowStmt.AllFlowNode()

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { id, sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
+import { id, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 import type { z } from "zod";
 
@@ -15,9 +15,9 @@ import { icd } from "@/icd";
 import { NotCachedError, NotFoundError, PathError, ValidationError } from "@/index";
 import { task } from "@/task";
 import {
-  countRequests,
   createTestClient,
   expectLive,
+  expectUsesFetchOnlyOnMatch,
   RECONCILE_RETRY,
   waitForStreamLive,
 } from "@/testutil";
@@ -650,35 +650,16 @@ describe("icd", () => {
       { retry: RECONCILE_RETRY },
       async () => {
         const [key, otherKey] = [uuid.create(), uuid.create()];
-        const c = createTestClient();
-        await waitForStreamLive(c.connection);
-        const list = c.icds.watch({ where: { key: { in: [key] } }, includeUses: true });
-        // Lists the foreign ICD that the list with uses does not match.
-        const others = c.icds.watch({ where: { key: { in: [otherKey] } } });
-        const offs = [list.onChange(() => {}), others.onChange(() => {})];
-        try {
-          await list.retrieve();
-          await others.retrieve();
-          const count = await countRequests(c);
-          await client.icds.create({ key: otherKey, name: id.create(), messages: [] });
-          await expect
-            .poll(() => others.getCached()?.records.map((i) => i.key))
-            .toEqual([otherKey]);
-          // Past the debounce of a refetch that the ICD could start.
-          await sleep.sleep(TimeSpan.milliseconds(250));
-          const listFetches = count
-            .to("/icd/retrieve")
-            .filter((req) => (req as { includeUses?: boolean }).includeUses === true);
-          expect(listFetches).toHaveLength(0);
-          await client.icds.create({ key, name: id.create(), messages: [] });
-          await expect
-            .poll(() =>
-              list.getCached()?.records.map((i) => ({ key: i.key, uses: i.uses })),
-            )
-            .toEqual([{ key, uses: [] }]);
-        } finally {
-          offs.forEach((off) => off());
-        }
+        const create = async (k: string) =>
+          (await client.icds.create({ key: k, name: id.create(), messages: [] })).key;
+        await expectUsesFetchOnlyOnMatch({
+          route: "/icd/retrieve",
+          watchMatched: (c) =>
+            c.icds.watch({ where: { key: { in: [key] } }, includeUses: true }),
+          watchForeign: (c) => c.icds.watch({ where: { key: { in: [otherKey] } } }),
+          createMatched: async () => await create(key),
+          createForeign: async () => await create(otherKey),
+        });
       },
     );
   });

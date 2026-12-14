@@ -342,7 +342,10 @@ var _ = Describe("Writer", func() {
 						Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 							return svc.NewWriter(tx).Create(ctx, &ch2)
 						})).
-							To(MatchError(ContainSubstring(fmt.Sprintf("channel with name '%s' already exists", ch.Name))))
+							To(MatchError(ContainSubstring(fmt.Sprintf(
+								"a channel named '%s' already exists at the top level",
+								ch.Name,
+							))))
 					},
 				)
 			})
@@ -1720,7 +1723,10 @@ var _ = Describe("Writer", func() {
 						return svc.NewWriter(tx).
 							Rename(ctx, ch.Key(), secondCh.Name, false)
 					})).
-						To(MatchError(ContainSubstring("channel with name '%s' already exists", secondCh.Name)))
+						To(MatchError(ContainSubstring(
+							"a channel named '%s' already exists at the top level",
+							secondCh.Name,
+						)))
 				})
 			})
 		})
