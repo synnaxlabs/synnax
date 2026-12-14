@@ -145,6 +145,9 @@ describe("TauriRuntime", () => {
       await emit(TauriEvent.WINDOW_RESIZED);
       await vi.waitFor(() => expect(listener).toHaveBeenCalled());
       runtime.release();
+      const { action } = listener.mock.calls[0][0];
+      expect(action?.type).toEqual("drift/runtimeSetWindowProps");
+      expect(action?.payload).toMatchObject({ label: "main" });
     });
   });
 });

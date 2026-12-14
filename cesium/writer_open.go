@@ -82,6 +82,9 @@ type WriterConfig struct {
 	// Commit that syncs before it waits for them, and in Close on a background context.
 	// Close does not wait: when the stamps are still not durable, it takes back the
 	// commits that no sync made durable, and its error keeps the error of SyncClock.
+	// The writer does not call SyncClock for stamps that the clock took back, so a
+	// caller that synced every writer of the clock may hold the lock that SyncClock
+	// takes.
 	//
 	// [OPTIONAL]
 	SyncClock func(ctx context.Context) error

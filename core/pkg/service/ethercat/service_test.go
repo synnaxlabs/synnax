@@ -130,7 +130,13 @@ func createLegacySlaves(
 		legacySlave("el1008", 1, map[string]any{"inputs": inputs, "outputs": []any{}}),
 	}
 	Expect(cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
-		return devices.NewWriter(tx).CreateMany(ctx, &slaves)
+		w := devices.NewWriter(tx)
+		for i := range slaves {
+			if err := w.Create(ctx, &slaves[i]); err != nil {
+				return err
+			}
+		}
+		return nil
 	})).To(Succeed())
 }
 

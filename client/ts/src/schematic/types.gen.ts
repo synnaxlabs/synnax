@@ -11,6 +11,7 @@
 
 import {
   border,
+  caseconv,
   color as xcolor,
   control,
   filter,
@@ -220,6 +221,25 @@ export const edgeLabelPositionZ = z.object({
   below: z.boolean().default(false),
 });
 export interface EdgeLabelPosition extends z.infer<typeof edgeLabelPositionZ> {}
+
+/** Nozzle is a short pipe in the wall of a tank, where a pipe connects. */
+export const nozzleZ = z.object({
+  /** edge is the side of the tank that the nozzle leaves from. */
+  edge: spatial.outerLocationZ,
+  /**
+   * at is where the nozzle sits along its edge, as a share of the tank's width on the
+   * top or bottom, or of its height on the left or right, from the top left.
+   */
+  at: z.number().min(0).max(1),
+  /**
+   * blind is true when a blind flange closes the nozzle, so it stays when no pipe holds
+   * it.
+   */
+  blind: z.boolean().default(false),
+  /** ends is how a pipe joins the nozzle. Absent takes the tank's ends. */
+  ends: endsZ.optional(),
+});
+export interface Nozzle extends z.infer<typeof nozzleZ> {}
 
 /** Order is a sort of schematics. */
 export const orderZ = /* @__PURE__ */ filter.orderZ(orderFieldZ);
@@ -802,6 +822,11 @@ export const tankNodeConfigZ = labeledConfigZ
     heads: vesselHeadsZ.optional(),
     /** supports is what the tank stands or hangs on. Absent draws none. */
     supports: vesselSupportsZ.optional(),
+    /**
+     * nozzles are the places on the tank's wall where pipes connect, by handle key. Empty
+     * places the eight default points, keyed "1" to "8".
+     */
+    nozzles: caseconv.preserveKeys(z.record(z.string(), nozzleZ).default(() => ({}))),
     /** caretVisible shows the caret marking the current level. */
     caretVisible: z.boolean().default(false),
     /** scaleVisible shows the axis and its tick labels. */

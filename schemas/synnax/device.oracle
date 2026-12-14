@@ -10,18 +10,11 @@
 import "schemas/synnax/group"
 import "schemas/synnax/rack"
 import "schemas/synnax/status"
-import "schemas/x/filter"
-import "schemas/x/patch"
 
-@cpp output "client/cpp/device"
-@go output  "core/pkg/service/legacy/device"
-@pb
-@py output  "client/py/synnax/device"
-@ts output  "client/ts/src/device"
+@go output "core/pkg/service/legacy/device"
 
 Key = string {
-    @cpp include "client/cpp/device/key.h"
-    @doc value   "is a unique identifier for the device"
+    @doc value "is a unique identifier for the device"
 }
 
 StatusDetails struct {
@@ -88,7 +81,6 @@ Device struct<
     }
     name       string     {
         @doc value         "is a human-readable name for the device."
-        @filter
         @index sorted
         @search
         @validate required
@@ -100,11 +92,10 @@ Device struct<
         """
     }
     properties Properties {
-        @doc value        """
+        @doc value """
             contains device-specific configuration properties stored as JSON. Structure
             varies by device make and model.
         """
-        @ts preserve_case
     }
     status     Status?    {
         @doc value  "is the current operational status of the device."
@@ -112,7 +103,6 @@ Device struct<
         @include
     }
     group      group.Key? {
-        @cpp omit
         @doc value     "is the group the device sits in, if any."
         @group pinned
         @group scope   device
@@ -129,35 +119,8 @@ Device struct<
         @ref on_delete cascade
     }
 
-    action Create {
-        device Device
-
-        @doc value """
-            replaces the device with the given created state. Emitted by the Core when a
-            device is created; clients never dispatch it.
-        """
-    }
-
-    action Set = patch.Set
-
-    action Remove = patch.Remove
-
-    action Insert = patch.Insert
-
-    action Move = patch.Move
-
-    action SetRack {
-        rack   rack.Key
-        parent Key?
-
-        @doc value """
-            moves the device to a rack, under parent when it is set, or directly on the
-            rack when it is empty. The device leaves its group.
-        """
-    }
-
     @create
-    @doc value         """
+    @doc value     """
         is a physical piece of hardware connected to Synnax through the Driver system.
         Devices represent external equipment like LabJack, National Instruments, OPC UA
         servers, or Modbus devices.
@@ -165,38 +128,6 @@ Device struct<
     @go entry
     @go marshal
     @go migrate
-    @resource type     "device"
+    @resource type "device"
     @retrieve
-    @ts concrete_types
-}
-
-Where filter Device {
-    key
-    name
-    make
-    model
-    location
-    rack
-    groups   group.Key[] {
-        @cpp omit
-        @doc value "matches the devices in any of the given groups."
-    }
-    grouped  bool        {
-        @cpp omit
-        @doc value "matches the devices in a group, or in no group when false."
-    }
-    parents  Key[]       {
-        @cpp omit
-        @doc value "matches the devices that any of the given devices hold."
-    }
-    nested   bool        {
-        @cpp omit
-        @doc value """
-            matches the devices that another device holds, or the devices that sit
-            directly on their rack when false.
-        """
-    }
-
-    @doc value         "is a filter that selects devices."
-    @go request_output "core/pkg/api/device"
 }
