@@ -96,7 +96,8 @@ const OLD_DESKTOP_MSG =
 const NOT_RUNNING_MSG =
   "Synnax Desktop is not running. Open it and try again. To connect to another Core, " +
   "give a host and a port.";
-const HELPER_TIMEOUT = TimeSpan.seconds(30);
+// A locked keychain can make the key helper wait for a password.
+const HELPER_TIMEOUT = TimeSpan.seconds(60);
 
 // Synnax Desktop writes secure, the inverse of insecure.
 const desktopFileZ = z
