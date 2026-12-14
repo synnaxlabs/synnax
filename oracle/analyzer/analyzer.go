@@ -3030,22 +3030,32 @@ func validateUnknownDrop(c *analysisCtx, typ resolution.Type) {
 }
 
 // validateUnknownDropFields refuses a field of typ that holds an enum with
-// `@unknown drop` anywhere but as the element of the field's own `T[]` list, and an
-// extended type that holds one. A reader drops an unknown value from a list, but a
-// single value or a map key has nothing to drop to.
+// `@unknown drop` anywhere but as the element of the field's own `T[]` list, and a
+// base or union variant that holds one. A reader drops an unknown value from a list,
+// but a single value or a map key has nothing to drop to.
 func validateUnknownDropFields(c *analysisCtx, typ resolution.Type) {
-	form, ok := typ.Form.(resolution.StructForm)
-	if !ok {
+	var bases, variants []resolution.TypeRef
+	var fields []resolution.Field
+	switch form := typ.Form.(type) {
+	case resolution.StructForm:
+		bases, fields = form.Extends, form.Fields
+	case resolution.UnionForm:
+		bases = form.Extends
+		for _, v := range form.Variants {
+			variants = append(variants, v.Type)
+		}
+	default:
 		return
 	}
-	for _, ext := range form.Extends {
-		if enum, ok := reachUnknownDrop(ext, c.table, make(set.Set[string])); ok {
+	for _, ref := range append(bases, variants...) {
+		if enum, ok := reachUnknownDrop(ref, c.table, make(set.Set[string])); ok {
 			c.report(diagnostics.Errorf(ruleCtx(typ.AST),
-				"%s extends a type that holds enum %s, which has @unknown drop; only "+
-					"a list %s[] can hold it", typ.Name, enum.Name, enum.Name))
+				"%s takes its shape from a type that holds enum %s, which has "+
+					"@unknown drop; only a list %s[] can hold it",
+				typ.Name, enum.Name, enum.Name))
 		}
 	}
-	for _, f := range form.Fields {
+	for _, f := range fields {
 		if _, ok := resolution.DropUnknownElem(f.Type, c.table); ok {
 			continue
 		}
