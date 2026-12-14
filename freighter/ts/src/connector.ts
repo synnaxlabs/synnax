@@ -151,13 +151,13 @@ const missingGroups = (): string | undefined => {
 const SUPPORTED_GROUPS = 10;
 
 // Returns the supported_groups extension of the ClientHello that a context with the
-// ecdhCurve sends, as hex.
+// ecdhCurve sends, as hex. Throws when the context sends no ClientHello.
 const offeredGroups = async (ecdhCurve?: string): Promise<string> => {
   const { connect, createSecureContext } = process.getBuiltinModule("node:tls");
   const { Duplex } = process.getBuiltinModule("node:stream");
   const secureContext = createSecureContext(ecdhCurve == null ? {} : { ecdhCurve });
   // The socket keeps the first write, the ClientHello, and then closes.
-  const hello = await new Promise<Buffer>((resolve) => {
+  const hello = await new Promise<Buffer>((resolve, reject) => {
     const socket = new Duplex({
       read: () => {},
       write: (chunk: Buffer, _, done) => {
@@ -166,7 +166,7 @@ const offeredGroups = async (ecdhCurve?: string): Promise<string> => {
         socket.destroy();
       },
     });
-    connect({ socket, secureContext, servername: "localhost" }).on("error", () => {});
+    connect({ socket, secureContext, servername: "localhost" }).on("error", reject);
   });
   // Skips the record and handshake headers, the version, the random, the session ID,
   // the cipher suites, and the compression methods.
@@ -192,11 +192,16 @@ const ecdhCurve = async (): Promise<string | undefined> => {
   const { DEFAULT_ECDH_CURVE } = process.getBuiltinModule("node:tls");
   if (DEFAULT_ECDH_CURVE !== "auto" || !hasMLKEM(process.versions.openssl))
     return undefined;
-  const [configured, builtin] = await Promise.all([
-    offeredGroups(),
-    offeredGroups("DEFAULT"),
-  ]);
-  return configured === builtin ? OPENSSL_GROUPS : undefined;
+  // A failed probe keeps the runtime's groups, so the connection reports the cause.
+  try {
+    const [configured, builtin] = await Promise.all([
+      offeredGroups(),
+      offeredGroups("DEFAULT"),
+    ]);
+    return configured === builtin ? OPENSSL_GROUPS : undefined;
+  } catch {
+    return undefined;
+  }
 };
 
 // A CA list in the TLS options makes Node parse every CA again for each connection,
