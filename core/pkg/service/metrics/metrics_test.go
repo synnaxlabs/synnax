@@ -135,30 +135,30 @@ var _ = Describe("Metrics", func() {
 			Expect(ch.DataType).To(Equal(telem.TimestampT))
 			Expect(ch.IsIndex).To(BeTrue())
 		})
-		It("Should create CPU metric channel", func(ctx SpecContext) {
-			expectedName := names[1]
-			var ch channel.Channel
+		DescribeTable("Should create a metric channel on the index channel", func(
+			ctx SpecContext,
+			i int,
+		) {
+			var idx, ch channel.Channel
 			Expect(channelSvc.NewRetrieve().
-				Where(channel.MatchNames(expectedName)).
+				Where(channel.MatchNames(names[0])).
+				Entry(&idx).
+				Exec(ctx, dist.DB),
+			).To(Succeed())
+			Expect(channelSvc.NewRetrieve().
+				Where(channel.MatchNames(names[i])).
 				Entry(&ch).
 				Exec(ctx, dist.DB),
 			).To(Succeed())
-			Expect(ch.Name).To(Equal(expectedName))
+			Expect(ch.Name).To(Equal(names[i]))
 			Expect(ch.DataType).To(Equal(telem.Float32T))
-			Expect(ch.LocalIndex).ToNot(BeZero())
-		})
-		It("Should create memory metric channel", func(ctx SpecContext) {
-			expectedName := names[2]
-			var ch channel.Channel
-			Expect(channelSvc.NewRetrieve().
-				Where(channel.MatchNames(expectedName)).
-				Entry(&ch).
-				Exec(ctx, dist.DB),
-			).To(Succeed())
-			Expect(ch.Name).To(Equal(expectedName))
-			Expect(ch.DataType).To(Equal(telem.Float32T))
-			Expect(ch.LocalIndex).ToNot(BeZero())
-		})
+			Expect(ch.LocalIndex).To(Equal(idx.LocalKey))
+		},
+			Entry("CPU", 1),
+			Entry("memory", 2),
+			Entry("ts size", 4),
+			Entry("kv (pebble) size", 5),
+		)
 		It(
 			"Should create total disk size metric channel as calculated",
 			func(ctx SpecContext) {
@@ -178,34 +178,11 @@ var _ = Describe("Metrics", func() {
 					Entry(&calc).
 					Exec(ctx, dist.DB),
 				).To(Succeed())
-				Expect(calc.Expression).
-					To(Equal("return " + names[4] + " + " + names[5]))
+				Expect(calc.Expression).To(Equal(
+					"return Metrics." + names[4] + " + Metrics." + names[5],
+				))
 			},
 		)
-		It("Should create ts size metric channel", func(ctx SpecContext) {
-			expectedName := names[4]
-			var ch channel.Channel
-			Expect(channelSvc.NewRetrieve().
-				Where(channel.MatchNames(expectedName)).
-				Entry(&ch).
-				Exec(ctx, dist.DB),
-			).To(Succeed())
-			Expect(ch.Name).To(Equal(expectedName))
-			Expect(ch.DataType).To(Equal(telem.Float32T))
-			Expect(ch.LocalIndex).ToNot(BeZero())
-		})
-		It("Should create kv (pebble) size metric channel", func(ctx SpecContext) {
-			expectedName := names[5]
-			var ch channel.Channel
-			Expect(channelSvc.NewRetrieve().
-				Where(channel.MatchNames(expectedName)).
-				Entry(&ch).
-				Exec(ctx, dist.DB),
-			).To(Succeed())
-			Expect(ch.Name).To(Equal(expectedName))
-			Expect(ch.DataType).To(Equal(telem.Float32T))
-			Expect(ch.LocalIndex).ToNot(BeZero())
-		})
 		It("Should reuse existing channels", func(ctx SpecContext) {
 			svc2 := MustSucceed(metrics.OpenService(ctx, metrics.ServiceConfig{
 				Status:             statusSvc,
@@ -281,22 +258,40 @@ var _ = Describe("Metrics", func() {
 			},
 		)
 
-		It("Should keep a channel in the group it was moved to", func(ctx SpecContext) {
-			names := getNames(dist.Identity.HostKey)
-			svc := open(ctx)
-			mem := retrieve(ctx, names[2])
-			custom := MustSucceed(groupSvc.CreateOrRetrieve(
-				ctx, "Custom Metrics Group", resource.TypeChannel,
-			))
-			Expect(dist.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).SetGroup(ctx, &custom.Key, mem.Key())
-			})).
-				To(Succeed())
-			Expect(svc.Close()).To(Succeed())
-			svc = open(ctx)
-			Expect(retrieve(ctx, names[2]).Group).To(Equal(&custom.Key))
-			Expect(svc.Close()).To(Succeed())
-		})
+		It("Should make a channel again in the Metrics group after a user moves it out",
+			func(ctx SpecContext) {
+				names := getNames(dist.Identity.HostKey)
+				svc := open(ctx)
+				mem := retrieve(ctx, names[2])
+				metricsGroup := *mem.Group
+				custom := MustSucceed(groupSvc.CreateOrRetrieve(
+					ctx, "Custom Metrics Group", resource.TypeChannel,
+				))
+				Expect(dist.DB.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).
+						SetGroup(ctx, &custom.Key, mem.Key())
+				})).To(Succeed())
+				DeferCleanup(func(ctx SpecContext) {
+					Expect(dist.DB.WithTx(ctx, func(tx gorp.Tx) error {
+						return channelSvc.NewWriter(tx).Delete(ctx, mem.Key(), false)
+					})).To(Succeed())
+				})
+				Expect(svc.Close()).To(Succeed())
+				svc = open(ctx)
+				var held []channel.Channel
+				Expect(channelSvc.NewRetrieve().
+					Where(channel.MatchNames(names[2])).
+					Entries(&held).
+					Exec(ctx, dist.DB)).To(Succeed())
+				Expect(held).To(ConsistOf(
+					SatisfyAll(
+						HaveField("Key()", mem.Key()),
+						HaveField("Group", HaveValue(Equal(custom.Key))),
+					),
+					HaveField("Group", HaveValue(Equal(metricsGroup))),
+				))
+				Expect(svc.Close()).To(Succeed())
+			})
 
 		It("Should report one status while a calculated metric does not compile, and "+
 			"clear it once the metric compiles", func(ctx SpecContext) {
@@ -308,6 +303,7 @@ var _ = Describe("Metrics", func() {
 				Name:       ts.Name,
 				DataType:   telem.StringT,
 				LocalIndex: ts.LocalIndex,
+				Group:      ts.Group,
 			}
 			Expect(dist.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				w := channelSvc.NewWriter(tx)

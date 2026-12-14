@@ -391,6 +391,12 @@ int connect_tcp(
 struct RequestConfig {
     /// @brief the most registers one read covers.
     std::size_t max_registers = MODBUS_MAX_READ_REGISTERS;
+    /// @brief the most registers one write covers.
+    std::size_t max_write_registers = MODBUS_MAX_WRITE_REGISTERS;
+    /// @brief the most coils or discrete inputs one read covers.
+    std::size_t max_read_bits = MODBUS_MAX_READ_BITS;
+    /// @brief the most coils one write covers.
+    std::size_t max_write_bits = MODBUS_MAX_WRITE_BITS;
     /// @brief the most unused addresses one read can span between two channels.
     std::size_t max_gap = MODBUS_MAX_READ_REGISTERS;
     /// @brief the function codes writes use.

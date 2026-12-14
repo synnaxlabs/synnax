@@ -133,7 +133,6 @@ const TreeItem = Tree.createItem({
 
 export const TREE_ITEMS = { labjack_device: TreeItem } satisfies Tree.Items;
 
-/** Lists the records that sit in a group. */
 export const GROUP_MEMBER = Group.createMember(
   "labjack_device",
   (c) => c.labjack.devices,

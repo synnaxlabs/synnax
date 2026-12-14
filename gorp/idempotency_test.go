@@ -92,6 +92,11 @@ var _ = Describe("Idempotency", func() {
 		)
 	})
 
+	recordKey := func(typeName, scope, k string) []byte {
+		return []byte("gorp.idempotency." + typeName + "\x00" +
+			string(rune(len(scope))) + scope + k)
+	}
+
 	record := func(at telem.TimeStamp, keys ...int32) gorp.IdempotencyRecord[int32] {
 		return gorp.IdempotencyRecord[int32]{
 			Keys:      keys,
@@ -138,11 +143,6 @@ var _ = Describe("Idempotency", func() {
 	})
 
 	Describe("Corrupt records", func() {
-		recordKey := func(typeName, scope, k string) []byte {
-			return []byte("gorp.idempotency." + typeName + "\x00" +
-				string(rune(len(scope))) + scope + k)
-		}
-
 		It("Should return a zero record for a record that does not decode", func(
 			ctx SpecContext,
 		) {
@@ -257,6 +257,72 @@ var _ = Describe("Idempotency", func() {
 			Expect(entries.Idempotency().Set(ctx, tx, "user", "a", record(1, 1))).
 				To(Succeed())
 			Expect(gorp.ChangesOf(tx)).To(BeEmpty())
+		})
+	})
+
+	Describe("Target", func() {
+		DescribeTable(
+			"Should return the Target that a write of the entry records",
+			func(ctx SpecContext, named bool) {
+				tx := DeferClose(db.OpenTx())
+				var target gorp.Target
+				if named {
+					Expect(entries.NewCreate().Entry(new(&entry{ID: 7})).Exec(ctx, tx)).
+						To(Succeed())
+					target = entries.Idempotency().Target(7)
+				} else {
+					k := uuid.New()
+					Expect(
+						uuids.NewCreate().Entry(new(&uuidEntry{ID: k})).Exec(ctx, tx),
+					).
+						To(Succeed())
+					target = uuids.Idempotency().Target(k)
+				}
+				Expect(gorp.ChangesOf(tx)).
+					To(HaveExactElements(HaveField("Record", target)))
+			},
+			Entry("a table with a name", true),
+			Entry("a table named by its type", false),
+		)
+	})
+
+	Describe("Found", func() {
+		It("Should store and return the keys that a create found", func(
+			ctx SpecContext,
+		) {
+			rec := record(1, 3, 1, 2)
+			rec.Found = []int32{1}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return entries.Idempotency().Set(ctx, tx, "user", "a", rec)
+			})).To(Succeed())
+			Expect(entries.Idempotency().Get(db, "user", "a")).To(Equal(rec))
+		})
+
+		It("Should leave the found keys out of a record that found none", func(
+			ctx SpecContext,
+		) {
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return entries.Idempotency().Set(ctx, tx, "user", "a", record(1, 1))
+			})).To(Succeed())
+			b, closer := MustSucceed2(db.Get(recordKey("entry", "user", "a")))
+			var stored map[string]any
+			Expect(msgpack.Codec.Decode(b, &stored)).To(Succeed())
+			Expect(closer.Close()).To(Succeed())
+			Expect(stored).ToNot(HaveKey("found"))
+		})
+
+		It("Should return a stored found key that does not parse as an error", func(
+			ctx SpecContext,
+		) {
+			b := MustSucceed(msgpack.Codec.Encode(map[string]any{
+				"keys":       []string{uuid.New().String()},
+				"found":      []string{"not-a-uuid"},
+				"hash":       []byte{1},
+				"created_at": int64(1),
+			}))
+			Expect(db.Set(ctx, recordKey("uuidEntry", "user", "a"), b)).To(Succeed())
+			Expect(uuids.Idempotency().Get(db, "user", "a")).
+				Error().To(MatchError(ContainSubstring("invalid key")))
 		})
 	})
 

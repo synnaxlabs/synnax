@@ -1537,7 +1537,7 @@ var _ = Describe("Codec", func() {
 				fr := frame.NewMulti(channel.Keys{1, 1}, []telem.Series{s1, s2})
 				decoded := MustSucceed(c.Decode(MustSucceed(c.Encode(ctx, fr))))
 				Expect(decoded.Count()).To(Equal(1))
-				merged := decoded.SeriesAt(0)
+				merged := SeriesAt(decoded, 0)
 				Expect(merged.Unmarshal[int32]()).To(Equal([]int32{1, 2, 3, 4}))
 				Expect(merged.AlignmentMultiple).To(Equal(uint32(3)))
 			},
@@ -1555,8 +1555,8 @@ var _ = Describe("Codec", func() {
 				fr := frame.NewMulti(channel.Keys{1, 1}, []telem.Series{s1, s2})
 				decoded := MustSucceed(c.Decode(MustSucceed(c.Encode(ctx, fr))))
 				Expect(decoded.Count()).To(Equal(2))
-				Expect(decoded.SeriesAt(0).AlignmentMultiple).To(Equal(uint32(2)))
-				Expect(decoded.SeriesAt(1).AlignmentMultiple).To(BeZero())
+				Expect(SeriesAt(decoded, 0).AlignmentMultiple).To(Equal(uint32(2)))
+				Expect(SeriesAt(decoded, 1).AlignmentMultiple).To(BeZero())
 			},
 		)
 
@@ -1681,10 +1681,10 @@ var _ = Describe("Codec", func() {
 
 				Expect(decoded.KeysSlice()).To(Equal([]channel.Key{2, 2}))
 				Expect(
-					decoded.SeriesAt(0),
+					SeriesAt(decoded, 0),
 				).To(MatchSeriesData(telem.NewSeriesV[float64](10)))
 				Expect(
-					decoded.SeriesAt(1),
+					SeriesAt(decoded, 1),
 				).To(MatchSeriesData(telem.NewSeriesV[float64](20, 21)))
 			},
 		)
@@ -1821,7 +1821,7 @@ var _ = Describe("Bool Bit Packing", func() {
 			encoded := encodeBools(ctx, make([]bool, len(samples))...)
 			copy(encoded[len(encoded)-len(packed):], packed)
 			decoded := MustSucceed(newCodec().Decode(encoded))
-			Expect(decoded.SeriesAt(0)).To(
+			Expect(SeriesAt(decoded, 0)).To(
 				MatchSeriesData(telem.NewSeriesV(samples...)),
 			)
 		})
@@ -1834,7 +1834,7 @@ var _ = Describe("Bool Bit Packing", func() {
 			encoded := encodeBools(ctx, samples...)
 			Expect(encoded).To(HaveLen(header + (len(samples)+7)/8))
 			decoded := MustSucceed(newCodec().Decode(encoded))
-			Expect(decoded.SeriesAt(0)).To(
+			Expect(SeriesAt(decoded, 0)).To(
 				MatchSeriesData(telem.NewSeriesV(samples...)),
 			)
 		},

@@ -31,7 +31,6 @@ namespace freighter::grpc::testutil {
 /// @brief Implements .proto generated interface Unary.
 class unaryServiceImpl final : public test::UnaryMessageService::Service {
 public:
-    /// @brief The implementation on the server side of unary communication.
     ::grpc::Status Exec(
         ::grpc::ServerContext *context,
         const test::Message *request,
@@ -49,7 +48,6 @@ public:
 };
 
 class myStreamServiceImpl final : public test::StreamMessageService::Service {
-    /// @brief The implementation of the server side stream.
     ::grpc::Status Exec(
         ::grpc::ServerContext *context,
         ::grpc::ServerReaderWriter<test::Message, test::Message> *stream

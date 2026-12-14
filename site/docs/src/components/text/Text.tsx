@@ -19,7 +19,7 @@ interface TextFactoryProps {
 
 export interface TextProps extends Omit<Text.TextProps, "level"> {}
 
-export const textFactory = ({
+export const factory = ({
   level,
   includeAnchor = false,
 }: TextFactoryProps): FC<TextProps> => {

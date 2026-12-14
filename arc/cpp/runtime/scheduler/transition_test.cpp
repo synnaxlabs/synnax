@@ -28,9 +28,7 @@ namespace {
 ir::IR latched_steps_program() {
     auto a = node_scope("a", "worker_a");
     auto b = node_scope("b", "worker_b");
-    ir::Transition t_ab;
-    t_ab.on = ir::Handle{"latch", "output"};
-    t_ab.target = step_key_target("b");
+    const auto t_ab = output_transition("latch", step_key_target("b"));
     auto main = sequential_scope(
         "main",
         {ir::scope_member(std::move(a)), ir::scope_member(std::move(b))},
@@ -64,25 +62,16 @@ TEST_F(SchedulerTest, AdvancesOnTransitionFire) {
 
     auto first_scope = node_scope("first", "first_node");
     auto second_scope = node_scope("second", "second_node");
-    ir::Transition t;
-    t.on = ir::Handle{"first_node", "output"};
-    t.target = step_key_target("second");
+    const auto t = output_transition("first_node", step_key_target("second"));
     auto main = sequential_scope(
         "main",
         {ir::scope_member(std::move(first_scope)),
          ir::scope_member(std::move(second_scope))},
         {t}
     );
-    main.activations = {
-        {.on = ir::Handle{"trigger", "output"}, .kind = ir::EdgeKind::Conditional}
-    };
-
-    auto ir = program_of(
-        {ir_node("trigger", {"output"}),
-         ir_node("first_node", {"output"}),
-         ir_node("second_node")},
-        {},
-        root_scope({ir::node_member("trigger"), ir::scope_member(std::move(main))})
+    auto ir = triggered_program(
+        {ir_node("first_node", {"output"}), ir_node("second_node")},
+        std::move(main)
     );
     const auto s = build(std::move(ir));
     s->next(tick(x::telem::MILLISECOND));
@@ -101,22 +90,13 @@ TEST_F(SchedulerTest, ExitTargetDeactivatesSequence) {
     first.on_next = [](node::Context &ctx) { ctx.mark_self_changed(); };
 
     auto first_scope = node_scope("first", "first_node");
-    ir::Transition t;
-    t.on = ir::Handle{"first_node", "output"};
-    t.target = exit_target();
+    const auto t = output_transition("first_node", exit_target());
     auto main = sequential_scope(
         "main",
         {ir::scope_member(std::move(first_scope))},
         {t}
     );
-    main.activations = {
-        {.on = ir::Handle{"trigger", "output"}, .kind = ir::EdgeKind::Conditional}
-    };
-    auto ir = program_of(
-        {ir_node("trigger", {"output"}), ir_node("first_node", {"output"})},
-        {},
-        root_scope({ir::node_member("trigger"), ir::scope_member(std::move(main))})
-    );
+    auto ir = triggered_program({ir_node("first_node", {"output"})}, std::move(main));
     const auto s = build(std::move(ir));
     s->next(tick(x::telem::MILLISECOND));
     // The exit trips on cycle 2; the one-shot trigger cannot re-activate main.
@@ -137,12 +117,8 @@ TEST_F(SchedulerTest, FirstMatchWinsWhenMultipleTransitionsTruthy) {
     auto first_scope = node_scope("first", "first_node");
     auto a_scope = node_scope("a", "a_node");
     auto b_scope = node_scope("b", "b_node");
-    ir::Transition t1;
-    t1.on = ir::Handle{"first_node", "output"};
-    t1.target = step_key_target("a");
-    ir::Transition t2;
-    t2.on = ir::Handle{"first_node", "output"};
-    t2.target = step_key_target("b");
+    const auto t1 = output_transition("first_node", step_key_target("a"));
+    const auto t2 = output_transition("first_node", step_key_target("b"));
     auto main = sequential_scope(
         "main",
         {ir::scope_member(std::move(first_scope)),
@@ -150,16 +126,9 @@ TEST_F(SchedulerTest, FirstMatchWinsWhenMultipleTransitionsTruthy) {
          ir::scope_member(std::move(b_scope))},
         {t1, t2}
     );
-    main.activations = {
-        {.on = ir::Handle{"trigger", "output"}, .kind = ir::EdgeKind::Conditional}
-    };
-    auto ir = program_of(
-        {ir_node("trigger", {"output"}),
-         ir_node("first_node", {"output"}),
-         ir_node("a_node"),
-         ir_node("b_node")},
-        {},
-        root_scope({ir::node_member("trigger"), ir::scope_member(std::move(main))})
+    auto ir = triggered_program(
+        {ir_node("first_node", {"output"}), ir_node("a_node"), ir_node("b_node")},
+        std::move(main)
     );
     const auto s = build(std::move(ir));
     s->next(tick(x::telem::MILLISECOND));
@@ -181,12 +150,8 @@ TEST_F(SchedulerTest, CascadesMultipleTransitionsInOneCycle) {
     auto sc1 = mk_step("s1", "s1");
     auto sc2 = mk_step("s2", "s2");
     auto sc3 = mk_step("s3", "s3");
-    ir::Transition t1;
-    t1.on = ir::Handle{"s1", "output"};
-    t1.target = step_key_target("s2");
-    ir::Transition t2;
-    t2.on = ir::Handle{"s2", "output"};
-    t2.target = step_key_target("s3");
+    const auto t1 = output_transition("s1", step_key_target("s2"));
+    const auto t2 = output_transition("s2", step_key_target("s3"));
     auto main = sequential_scope(
         "main",
         {ir::scope_member(std::move(sc1)),
@@ -194,16 +159,9 @@ TEST_F(SchedulerTest, CascadesMultipleTransitionsInOneCycle) {
          ir::scope_member(std::move(sc3))},
         {t1, t2}
     );
-    main.activations = {
-        {.on = ir::Handle{"trigger", "output"}, .kind = ir::EdgeKind::Conditional}
-    };
-    auto ir = program_of(
-        {ir_node("trigger", {"output"}),
-         ir_node("s1", {"output"}),
-         ir_node("s2", {"output"}),
-         ir_node("s3")},
-        {},
-        root_scope({ir::node_member("trigger"), ir::scope_member(std::move(main))})
+    auto ir = triggered_program(
+        {ir_node("s1", {"output"}), ir_node("s2", {"output"}), ir_node("s3")},
+        std::move(main)
     );
     const auto s = build(std::move(ir));
     s->next(tick(x::telem::MILLISECOND));
@@ -367,9 +325,7 @@ TEST_F(
     worker.on_next = [](node::Context &ctx) { ctx.mark_self_changed(); };
 
     auto body = node_scope("body", "worker");
-    ir::Transition t_exit;
-    t_exit.on = ir::Handle{"latch", "output"};
-    t_exit.target = exit_target();
+    const auto t_exit = output_transition("latch", exit_target());
     auto main = sequential_scope("main", {ir::scope_member(std::move(body))}, {t_exit});
     main.activations = {
         {.on = ir::Handle{"trigger", "output"}, .kind = ir::EdgeKind::Conditional}
@@ -481,9 +437,7 @@ TEST_F(SchedulerTest, ClearsAPendingSelfChangeAndReResetsOnScopeReEntry) {
         "first",
         {stratum_of({ir::node_member("A")}), stratum_of({ir::node_member("V")})}
     );
-    ir::Transition t;
-    t.on = ir::Handle{"A", "output"};
-    t.target = exit_target();
+    const auto t = output_transition("A", exit_target());
     auto main = sequential_scope("main", {ir::scope_member(std::move(first))}, {t});
     main.activations = {
         {.on = ir::Handle{"trigger", "output"}, .kind = ir::EdgeKind::Conditional}

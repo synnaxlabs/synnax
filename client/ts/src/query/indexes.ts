@@ -14,7 +14,7 @@ import { map, type record, type state, unique } from "@synnaxlabs/x";
  * index value from each entry; a null leaves the entry out of the index. Register
  * the index on its owning table's `indexes` param; the table keeps it current
  * across every mutation, rollbacks and resets included. Tombstones are never
- * indexed.
+ * indexed. Only the owning table calls set, delete, and reset.
  */
 export class LookupIndex<
   Key extends record.Key = record.Key,
@@ -41,10 +41,7 @@ export class LookupIndex<
     return Array.from(bucket.values());
   }
 
-  /**
-   * Records the entry, relocating it when its extracted value changed.
-   * Cache-internal surface: called by the owning table, not domain code.
-   */
+  /** Records the entry, relocating it when its extracted value changed. */
   set(key: Key, value: Value): void {
     const next = this.extract(value);
     const prev = this.indexed.get(key);
@@ -57,10 +54,7 @@ export class LookupIndex<
     this.indexed.set(key, next);
   }
 
-  /**
-   * Removes any mapping for the given entry key.
-   * Cache-internal surface: called by the owning table, not domain code.
-   */
+  /** Removes any mapping for the given entry key. */
   delete(key: Key): void {
     const prev = this.indexed.get(key);
     if (prev === undefined) return;
@@ -68,10 +62,7 @@ export class LookupIndex<
     this.indexed.delete(key);
   }
 
-  /**
-   * Discards every mapping.
-   * Cache-internal surface: called by the owning table, not domain code.
-   */
+  /** Discards every mapping. */
   reset(): void {
     this.buckets.clear();
     this.indexed.clear();

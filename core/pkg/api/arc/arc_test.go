@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/gorp"
 	apiarc "github.com/synnaxlabs/synnax/pkg/api/arc"
+	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
@@ -344,6 +345,58 @@ var _ = Describe("Service", func() {
 				Expect(a.Program.WASM).ToNot(BeEmpty())
 			},
 		)
+
+		It("Should return the diagnostics of each failed module and of the automation "+
+			"when its program does not compile", func(ctx SpecContext) {
+			module := arc.Arc{Variant: arc.ModuleArc{Base: arc.Base{
+				Name: "um_api_bad",
+				Source: arc.Source{Variant: arc.TextSource{
+					Text: text.Text{Raw: "export func f() i64 { return nope }"},
+				}},
+			}}}
+			automation := arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
+				Name: "um_api_bad_a",
+				Source: arc.Source{Variant: arc.TextSource{
+					Text: text.Text{
+						Raw: "import um_api_bad\n\nfunc g() i64 { return um_api_bad.f() }",
+					},
+				}},
+			}}}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				w := arcSvc.NewWriter(tx)
+				if err := w.Create(ctx, &module); err != nil {
+					return err
+				}
+				return w.Create(ctx, &automation)
+			})).To(Succeed())
+			DeferCleanup(func(ctx SpecContext) {
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return arcSvc.NewWriter(tx).Delete(
+						ctx, automation.Base().Key, module.Base().Key,
+					)
+				})).To(Succeed())
+			})
+			grantOn(
+				ctx,
+				author.ResourceID(),
+				access.ActionRetrieve,
+				automation.ResourceID(),
+			)
+			Expect(retrieve(AuthedCtx(ctx, author), apiarc.RetrieveRequest{
+				Where: &arc.Where{
+					Key: &filter.Set[arc.Key]{In: []arc.Key{automation.Base().Key}},
+				},
+				IncludeProgram: true,
+			})).Error().To(SatisfyAll(
+				BeAssignableToTypeOf(apiarc.CompileError{}),
+				MatchError(ContainSubstring(
+					`module "um_api_bad": 1:29 error [E4004]: undefined symbol: nope`,
+				)),
+				MatchError(ContainSubstring(
+					`1:7 error [E4000]: import failed: module "um_api_bad" does not compile`,
+				)),
+			))
+		})
 
 		It("Should record the deployed channels when a rack takes an automation's "+
 			"program, and not when a user reads it", func(ctx SpecContext) {
@@ -957,6 +1010,64 @@ var _ = Describe("Service", func() {
 			)
 			grantUpdateOn(ctx, author.ResourceID(), directory.ResourceID(root))
 		}
+
+		Describe("With an idempotency key", func() {
+			var (
+				arcKey uuid.UUID
+				key    string
+			)
+			BeforeEach(func(ctx SpecContext) {
+				grantCreate(ctx)
+				grantOn(
+					ctx,
+					author.ResourceID(),
+					access.ActionRetrieve,
+					resource.ID{Type: resource.TypeArc},
+				)
+				arcKey = uuid.New()
+				key = uuid.New().String()
+			})
+			send := func(ctx context.Context, name string) (apiarc.CreateResponse, error) {
+				a := apiarc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
+					Key:  arcKey,
+					Name: name,
+					Source: arc.Source{Variant: arc.TextSource{
+						Text: text.Text{Doc: text.Create("a -> b"), Raw: "a -> c"},
+					}},
+				}}}
+				return create(
+					KeyedCtx(AuthedCtx(ctx, author), key),
+					apiarc.CreateRequest{Arcs: []apiarc.Arc{a}},
+				)
+			}
+
+			It("Should return the same materialized Arc for a retry", func(
+				ctx SpecContext,
+			) {
+				MustSucceed(send(ctx, key))
+				second := MustSucceed(send(ctx, key))
+				Expect(second.Arcs).To(HaveLen(1))
+				Expect(second.Arcs[0].GorpKey()).To(Equal(arcKey))
+				Expect(textOf(second.Arcs[0].Base()).Raw).To(Equal("a -> b"))
+			})
+
+			It("Should return a mismatch for another request", func(ctx SpecContext) {
+				MustSucceed(send(ctx, key))
+				Expect(send(ctx, "other")).Error().
+					To(MatchError(idempotency.ErrMismatch))
+			})
+
+			It("Should fail a replay of an Arc that no longer exists", func(
+				ctx SpecContext,
+			) {
+				tx := DeferClose(db.OpenTx())
+				Expect(apiSvc.Replay().Retrieve(
+					ctx,
+					tx,
+					gorp.IdempotencyRecord[arc.Key]{Keys: []arc.Key{uuid.New()}},
+				)).Error().To(MatchError(query.ErrNotFound))
+			})
+		})
 
 		It(
 			"Should materialize the stored document, not echo a client-supplied Raw",

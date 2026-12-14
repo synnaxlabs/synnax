@@ -86,10 +86,13 @@ export interface TabFields {
  */
 export const TAB_FIELDS = {
   style: {
-    shared: [...COLOR_FIELDS, "strokeWidth"],
+    shared: [...COLOR_FIELDS, "strokeWidth", "ends"],
     own: [
       "scale",
       "borderRadius",
+      "shape",
+      "heads",
+      "supports",
       "level",
       "size",
       "barWidth",

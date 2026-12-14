@@ -41,7 +41,6 @@ class StatusesClient(ResourceClient):
         self.ctx_menu.action(item, action_text)
 
     def _select_explorer_statuses(self, names: list[str]) -> Locator:
-        """Select multiple explorer statuses via their checkbox labels."""
         return self.layout.select_items(names, get_item_fn=self.get_explorer_item)
 
     def create(

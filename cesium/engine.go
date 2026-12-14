@@ -15,7 +15,6 @@ import (
 	"os"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
@@ -107,9 +106,10 @@ type engine struct {
 	deletes  chan struct{}
 	shutdown sync.Once
 	closeErr error
-	// closed is set when close starts. A writer that closes after it only closes its
+	// appends holds the writer syncs, writer closes, and range deletes in progress,
+	// which close waits for. A writer that closes after close starts only closes its
 	// own files.
-	closed atomic.Bool
+	appends *appendGate
 }
 
 // openEngine recovers the database of the root of o, or makes a new one in an empty
@@ -143,6 +143,7 @@ func openEngine(o *options) (*engine, *state.Snapshot, error) {
 		reserve:      o.logDeleteReserve,
 		entryLimit:   log.EntryLimitAt(o.logDeleteReserve),
 		cover:        newCover(),
+		appends:      newAppendGate(),
 	}
 	if o.readsChecked {
 		e.blocks = segment.NewCache(blockCacheSize)
@@ -340,9 +341,12 @@ func (e *engine) tailDamaged(key ChannelKey, seg state.Segment) (bool, error) {
 func (e *engine) append(entry *log.Entry) { e.log.Append(entry) }
 
 // durable hands a durable entry to the state. A refusal fails the state, whose later
-// calls return the error, so the hook only hands it to the error handler.
+// calls return the error, so the hook only hands it to the error handler. Once close
+// starts, the state closes before the log and close returns its error, so the hooks of
+// the log hand no error of the state to the error handler.
 func (e *engine) durable(sequence uint64, records []log.Record) {
-	if err := e.state.Durable(sequence, records); err != nil {
+	if err := e.state.Durable(sequence, records); err != nil &&
+		!e.appends.closingStarted() {
 		e.errorHandler(
 			errors.Wrapf(err, "state refused the durable log entry %d", sequence),
 		)
@@ -362,7 +366,8 @@ func (e *engine) refused(records []log.Record, err error) {
 			))
 		})
 	}
-	if stateErr := e.state.Refused(records, err); stateErr != nil {
+	if stateErr := e.state.Refused(records, err); stateErr != nil &&
+		!e.appends.closingStarted() {
 		e.errorHandler(errors.Wrap(stateErr, "state failed a refused log entry"))
 	}
 }
@@ -372,7 +377,7 @@ func (e *engine) prepare(next uint64) { e.ckpt.Prepare(next) }
 // switchedTo hands a switch of the log to the state, which takes the snapshot of the
 // head there. The state fails itself on an error, and its later calls return it.
 func (e *engine) switchedTo(generation uint64) {
-	if err := e.state.Switch(generation); err != nil {
+	if err := e.state.Switch(generation); err != nil && !e.appends.closingStarted() {
 		e.errorHandler(
 			errors.Wrapf(err, "state failed the switch to log %d", generation),
 		)
@@ -477,10 +482,8 @@ func (e *engine) closeHandle(key ChannelKey, id uint64) error {
 	return hs.close()
 }
 
-// run runs the owners until ctx is done, then closes them in order: the log, so that
-// its queued entries and a clean mark reach the file, then the checkpointer, then the
-// state. It runs the orphan pass first. It calls removeDeleted with ctx for each ask of
-// askDelete.
+// run runs the owners until ctx is done, then closes them as close does. It runs the
+// orphan pass first. It calls removeDeleted with ctx for each ask of askDelete.
 func (e *engine) run(ctx context.Context, removeDeleted func(context.Context)) error {
 	owners, cancel := signal.Isolated()
 	defer cancel()
@@ -541,15 +544,18 @@ func (e *engine) replay(sequence uint64, records []log.Record) error {
 	return e.state.Replay(sequence, records)
 }
 
-// close closes the owners once, stops cover from removing files, and then waits for the
+// close closes the owners once. It waits for the writer syncs, writer closes, and range
+// deletes in progress, then closes the state, so no Seal reaches the log after its
+// Close starts, then the log, so that its queued entries and its mark reach the file,
+// then the checkpointer. It then stops cover from removing files, and waits for the
 // unlinks in flight, so no file goes after it returns. The next Open removes the files
 // that a read still held.
 func (e *engine) close() error {
 	e.shutdown.Do(func() {
-		e.closed.Store(true)
+		e.appends.close()
+		stateErr := e.state.Close()
 		logErr := e.log.Close()
 		e.ckpt.Close()
-		stateErr := e.state.Close()
 		e.cover.Lock()
 		e.cover.closed = true
 		e.cover.Unlock()

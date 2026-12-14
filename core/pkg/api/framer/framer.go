@@ -494,6 +494,33 @@ func (s *Service) untimed(
 	return untimed, nil
 }
 
+// writableClocks returns the index of each channel in channels that channels does not
+// hold and that subject may create, by enforcer. A writer of channels writes only these
+// indexes.
+func writableClocks(
+	ctx context.Context,
+	enforcer *rbac.Enforcer,
+	subject resource.ID,
+	channels []channel.Channel,
+) (channel.Keys, error) {
+	allowed, err := enforcer.Allowed(ctx, subject, access.ActionCreate)
+	if err != nil {
+		return nil, err
+	}
+	keys := channel.KeysFromChannels(channels)
+	var clocks channel.Keys
+	for _, ch := range channels {
+		index := ch.Index()
+		if index == 0 || keys.Contains(index) || clocks.Contains(index) {
+			continue
+		}
+		if allowed(framer.ResourceIDs(channel.Keys{index})[0]) {
+			clocks = append(clocks, index)
+		}
+	}
+	return clocks, nil
+}
+
 // unopenedIndexes returns each index that a writer of channels that auto indexes
 // stamps and that channels does not hold, once each.
 func unopenedIndexes(channels []channel.Channel) channel.Keys {
@@ -1049,13 +1076,14 @@ func (s *Service) openWriter(
 		return nil, err
 	}
 
+	var clocks channel.Keys
 	if err = s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
 		enforcer := s.access.NewEnforcer(snap)
 		if err = enforcer.Enforce(ctx, access.Request{
 			Subject: subject,
 			Action:  access.ActionCreate,
 			Objects: framer.ResourceIDs(req.Config.Keys),
-		}); err != nil || !req.Config.AutoIndex {
+		}); err != nil {
 			return err
 		}
 		var channels []channel.Channel
@@ -1065,15 +1093,19 @@ func (s *Service) openWriter(
 			Exec(ctx, snap); err != nil {
 			return err
 		}
-		indexes := unopenedIndexes(channels)
-		if len(indexes) == 0 {
-			return nil
+		if req.Config.AutoIndex {
+			if indexes := unopenedIndexes(channels); len(indexes) > 0 {
+				if err = enforcer.Enforce(ctx, access.Request{
+					Subject: subject,
+					Action:  access.ActionCreate,
+					Objects: framer.ResourceIDs(indexes),
+				}); err != nil {
+					return err
+				}
+			}
 		}
-		return enforcer.Enforce(ctx, access.Request{
-			Subject: subject,
-			Action:  access.ActionCreate,
-			Objects: framer.ResourceIDs(indexes),
-		})
+		clocks, err = writableClocks(ctx, enforcer, subject, channels)
+		return err
 	}); err != nil {
 		return nil, err
 	}
@@ -1093,6 +1125,7 @@ func (s *Service) openWriter(
 		ControlSubject:           req.Config.ControlSubject,
 		Start:                    req.Config.Start,
 		Keys:                     req.Config.Keys,
+		Clocks:                   clocks,
 		Authorities:              authorities,
 		Mode:                     req.Config.Mode,
 		ErrOnUnauthorized:        new(req.Config.ErrOnUnauthorized),

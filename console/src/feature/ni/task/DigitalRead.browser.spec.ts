@@ -110,7 +110,7 @@ describe("DigitalRead", () => {
     expect(c0.channel).not.toBe(0);
     expect(c1.channel).not.toBe(0);
 
-    const identifier = dev.properties.identifier;
+    const identifier = dev.identifier;
     const defaultNamed = await client.channels.retrieve(c0.channel);
     expect(defaultNamed.name).toBe(`${identifier}_di_0_0`);
     const named = await client.channels.retrieve(c1.channel);
@@ -227,7 +227,7 @@ describe("DigitalRead devices", () => {
         createChannel(0, 0, { device: b.key }),
       ]),
     );
-    const row = await findChannelListItem(`${a.properties.identifier}_di_0_0`);
+    const row = await findChannelListItem(`${a.identifier}_di_0_0`);
     fireEvent.click(within(row).getByRole("checkbox", { name: "Select" }));
     await waitFor(() => expect(row.getAttribute("aria-selected")).toBe("true"));
     expect(await addAndRead(draft.key)).toEqual([a.key, b.key, a.key]);
@@ -265,7 +265,7 @@ describe("DigitalRead devices", () => {
 describe("DigitalRead ports", () => {
   it("should add a channel on a free line from the port map", async () => {
     const dev = await createNIDevice(client, {
-      properties: { hardware: createHardware() },
+      hardware: createHardware(),
     });
     const { draft } = await renderDigitalRead(
       createConfig([createChannel(0, 0)], dev.key),
@@ -286,7 +286,7 @@ describe("DigitalRead ports", () => {
 
   it("should add a channel on the next port once each line of a port holds one", async () => {
     const dev = await createNIDevice(client, {
-      properties: { hardware: createHardware() },
+      hardware: createHardware(),
     });
     const { container, draft } = await renderDigitalRead(
       createConfig(
@@ -313,11 +313,11 @@ describe("DigitalRead ports", () => {
 
   it("should add a channel on the device whose line map is clicked", async () => {
     const a = await createNIDevice(client, {
-      properties: { hardware: createHardware() },
+      hardware: createHardware(),
     });
     const b = await createNIDevice(client, {
       rack: a.rack,
-      properties: { hardware: createHardware() },
+      hardware: createHardware(),
     });
     const { draft } = await renderDigitalRead(
       createConfig([
@@ -347,20 +347,18 @@ describe("DigitalRead ports", () => {
 
   it("should show the device's location apart from its line count", async () => {
     const dev = await createNIDevice(client, {
-      properties: { hardware: createHardware() },
+      hardware: createHardware(),
     });
     await renderDigitalRead(createConfig([createChannel(0, 0)], dev.key));
     expect(await screen.findByText("1 of 16 lines used")).toBeTruthy();
-    expect(screen.getByText(dev.location)).toBeTruthy();
+    expect(screen.getByText(dev.alias)).toBeTruthy();
   });
 
   it("should wrap a port's lines eight to a row", async () => {
     const dev = await createNIDevice(client, {
-      properties: {
-        hardware: {
-          ...createHardware(),
-          digitalPorts: [{ port: 0, lines: 32, input: true, output: true }],
-        },
+      hardware: {
+        ...createHardware(),
+        digitalPorts: [{ port: 0, lines: 32, input: true, output: true }],
       },
     });
     await renderDigitalRead(createConfig([createChannel(0, 0)], dev.key));
@@ -371,7 +369,7 @@ describe("DigitalRead ports", () => {
 
   it("should mark a line that two channels share", async () => {
     const dev = await createNIDevice(client, {
-      properties: { hardware: createHardware() },
+      hardware: createHardware(),
     });
     await renderDigitalRead(
       createConfig([createChannel(0, 2), createChannel(0, 2)], dev.key),
@@ -385,7 +383,7 @@ describe("DigitalRead ports", () => {
 describe("DigitalRead conflicts", () => {
   it("should mark a line two channels share", async () => {
     const dev = await createNIDevice(client, {
-      properties: { hardware: createHardware() },
+      hardware: createHardware(),
     });
     await renderDigitalRead(
       createConfig([createChannel(0, 2), createChannel(0, 2)], dev.key),
@@ -400,7 +398,7 @@ describe("DigitalRead conflicts", () => {
 describe("DigitalRead disabled channels", () => {
   it("should show no conflict for a line a disabled channel shares, and redeploy", async () => {
     const dev = await createNIDevice(client, {
-      properties: { hardware: createHardware() },
+      hardware: createHardware(),
     });
     const first = await renderDigitalRead(
       createConfig(
@@ -426,7 +424,7 @@ describe("DigitalRead disabled channels", () => {
 
   it("should show a line a disabled channel holds as disabled", async () => {
     const dev = await createNIDevice(client, {
-      properties: { hardware: createHardware() },
+      hardware: createHardware(),
     });
     await renderDigitalRead(
       createConfig(
@@ -444,7 +442,7 @@ describe("DigitalRead channel names", () => {
   it("should show the name deploying gives each channel in the list", async () => {
     const dev = await createNIDevice(client);
     await renderDigitalRead(createConfig([createChannel(0, 2)], dev.key));
-    const item = await findChannelListItem(`${dev.properties.identifier}_di_0_2`);
+    const item = await findChannelListItem(`${dev.identifier}_di_0_2`);
     expect(within(item).getByRole("img", { name: "New channel" })).toBeTruthy();
   });
 

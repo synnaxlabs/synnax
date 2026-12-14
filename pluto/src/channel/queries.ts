@@ -7,7 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { actions, channel, DataType, query } from "@synnaxlabs/client";
+// Declarations of the exports below name the status schema types of the client.
+import {
+  actions,
+  channel,
+  DataType,
+  query,
+  type status as _status,
+} from "@synnaxlabs/client";
 import { control, deep, primitive, scheduler, TimeSpan, verbs } from "@synnaxlabs/x";
 import { useEffect } from "react";
 import * as z from "zod";
@@ -207,8 +214,6 @@ const updateForm = async ({
     "operations",
     "description",
   ]);
-  if (stored?.name !== values.name)
-    edits.unshift(channel.rename({ name: values.name }));
   if (edits.length > 0) await client.channels.dispatch(values.key, edits);
 };
 
@@ -222,6 +227,10 @@ const formMountListeners: Flux.CreateFormParams<
     if (query.isLive(result)) reset(channelToFormValues(result));
   });
 
+/**
+ * A form that creates a channel or edits one. The save of an edit leaves the name, so
+ * the caller can show what a rename changes before it renames the channel.
+ */
 export const useForm = Flux.createForm<FormQuery, typeof formSchema>({
   name: RESOURCE_NAME,
   schema: formSchema,
@@ -234,6 +243,10 @@ export const useForm = Flux.createForm<FormQuery, typeof formSchema>({
   mountListeners: formMountListeners,
 });
 
+/**
+ * A form that creates a calculated channel or edits one. The save of an edit leaves the
+ * name, so the caller can show what a rename changes before it renames the channel.
+ */
 export const useCalculatedForm = Flux.createForm<
   FormQuery,
   typeof calculatedFormSchema

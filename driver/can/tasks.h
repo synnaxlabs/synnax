@@ -9,7 +9,9 @@
 
 #pragma once
 
+#include <functional>
 #include <memory>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -24,7 +26,8 @@
 #include "x/cpp/telem/telem.h"
 
 #include "driver/bus/device.h"
-#include "driver/can/can.h"
+#include "driver/can/frame.h"
+#include "driver/can/session.h"
 #include "driver/common/common.h"
 #include "driver/common/read_task.h"
 #include "driver/icd/reader.h"
@@ -32,27 +35,34 @@
 #include "driver/transport/connection.h"
 
 namespace driver::can {
+/// @brief Subscribe subscribes a read task to the session of its bus.
+/// @returns transport::CONFIG_ERROR or transport::CRITICAL_ERROR when the bus cannot
+/// open with its settings, as Sessions::acquire does.
+using Subscribe = std::function<
+    std::pair<std::unique_ptr<Subscription>, x::errors::Error>()>;
+
 /// @brief Source reads the ICD messages of the entries of a read task from the frames
-/// of a CAN socket of its own.
+/// of its subscription to the session of its bus.
 class Source final : public common::Source {
-    transport::Opener open;
+    Subscribe subscribe;
     icd::Reader reader;
-    /// @brief bound holds the channel of each binding.
     std::vector<synnax::channel::Channel> bound;
     bool data_saving_disabled;
-    /// @brief conn is the connection to the socket while the source runs.
-    std::unique_ptr<transport::Connection> conn;
+    /// @brief sub is the subscription to the session while the source runs.
+    std::unique_ptr<Subscription> sub;
+    /// @brief frames holds the frames of the last read.
+    std::vector<Frame> frames;
     /// @brief stamp is the time of the last frame.
     x::telem::Timestamp stamp;
 
 public:
-    /// @param open opens the socket.
+    /// @param subscribe subscribes to the session of the bus.
     /// @param reader reads the messages of the entries.
     /// @param bound the channel of each binding of the entries.
     /// @param data_saving_disabled true when the task streams its data without saving
     /// it.
     Source(
-        transport::Opener open,
+        Subscribe subscribe,
         icd::Reader reader,
         std::vector<synnax::channel::Channel> bound,
         bool data_saving_disabled
@@ -62,28 +72,31 @@ public:
 
     [[nodiscard]] std::vector<synnax::channel::Channel> channels() const override;
 
-    /// @brief opens the socket.
-    /// @returns transport::CONFIG_ERROR or transport::CRITICAL_ERROR when the socket
-    /// cannot open with the settings of the device. An interface that is missing,
-    /// down, or bus-off does not fail the start.
+    /// @brief subscribes to the session of the bus.
+    /// @returns transport::CONFIG_ERROR or transport::CRITICAL_ERROR when the bus
+    /// cannot open with its settings. An interface that is missing, down, or bus-off
+    /// does not fail the start.
     x::errors::Error
     start(const std::string &cmd_key, x::breaker::Breaker &cancel) override;
 
-    /// @brief closes the socket.
+    /// @brief ends the subscription, which closes the session when no other task holds
+    /// it.
     x::errors::Error stop() override;
 
     /// @brief reads into fr the messages of up to bus::BATCH frames: the frames that
-    /// arrive within bus::READ_TIMEOUT, and then the frames that the socket holds. A
-    /// frame takes the time at which the kernel received it, or 1 ns after the last
-    /// frame when that is later. A frame that matches no message adds nothing.
+    /// arrive within bus::READ_TIMEOUT, and then the frames that the subscription
+    /// holds. A frame takes the time at which the host received it, or 1 ns after the
+    /// last frame when that is later. A frame that matches no message adds nothing. A
+    /// read after frames were dropped warns that the task or the host dropped frames.
     /// @returns transport::UNREACHABLE_ERROR while the interface is missing, down, or
-    /// bus-off, with the command that fixes it. An error after the first frame of a
-    /// read keeps the frames, and the next read returns it.
+    /// bus-off, with the command that fixes it. A read returns the frames that
+    /// arrived before the port failed, and the next read returns the error.
     common::ReadResult read(x::breaker::Breaker &breaker, x::telem::Frame &fr) override;
 };
 
-/// @brief configures a read task that reads entries from the CAN device dev, through a
-/// socket that open opens with the filters of the messages of entries.
+/// @brief configures a read task that reads entries from the CAN bus dev, through a
+/// subscription to the session of dev in sessions with the filters of the messages of
+/// entries.
 /// @param cfg the options of the task.
 /// @returns the error of the retrieve of the ICDs of entries or their channels, the
 /// error of check_fd for each message that the task reads, and the error of
@@ -94,6 +107,15 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_entries(
     const synnax::task::PersistConfig &cfg,
     const std::vector<synnax::bus::ReadEntry> &entries,
     const bus::Device<synnax::can::bus::Bus> &dev,
-    const Open &open
+    const std::shared_ptr<Sessions> &sessions
 );
+
+/// @brief returns the opener of the transports of a write task on session, as
+/// transport::Connection takes it. The opener holds session, so a transport that
+/// closes after a failed send leaves the port of the session open. A write sends the
+/// one frame in its bytes, in the layout that parse reads, through session, and a read
+/// gets no bytes.
+/// @returns from a write the error of Session::send, or VALIDATION when its bytes are
+/// not one frame.
+transport::Opener write_opener(std::shared_ptr<Session> session);
 }

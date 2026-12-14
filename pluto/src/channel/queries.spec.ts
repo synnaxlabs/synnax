@@ -254,7 +254,7 @@ describe("queries", () => {
       });
     });
 
-    it("should retrieve and edit existing channel", async () => {
+    it("should retrieve an existing channel and leave its name on save", async () => {
       const name = id.create();
       const existingChannel = await client.channels.create({
         name,
@@ -272,16 +272,16 @@ describe("queries", () => {
       expect(result.current.form.value().dataType).toEqual(DataType.FLOAT64.toString());
       expect(result.current.form.value().virtual).toBe(true);
 
-      const updatedName = id.create();
-
       act(() => {
-        result.current.form.set(path.name, updatedName);
-        result.current.save({ signal: controller.signal });
+        result.current.form.set(path.name, id.create());
       });
-
-      await waitFor(() => {
-        expect(result.current.form.value().name).toEqual(updatedName);
+      await act(async () => {
+        await result.current.saveAsync({ signal: controller.signal });
       });
+      expect(result.current.variant).toEqual("success");
+      // The caller renames the channel apart, through a plan of what it changes.
+      const stored = await client.channels.retrieve(existingChannel.key);
+      expect(stored.name).toEqual(name);
     });
 
     it("should update form when channel is updated externally", async () => {
@@ -878,7 +878,7 @@ describe("queries", () => {
       });
     });
 
-    it("should save a rename and new operations of a calculated channel", async () => {
+    it("should save new operations of a calculated channel and leave its name", async () => {
       const sourceChannel = await client.channels.create({
         name: id.create(),
         dataType: DataType.FLOAT32,
@@ -914,9 +914,10 @@ describe("queries", () => {
       expect(result.current.variant).toEqual("success");
       await waitFor(async () => {
         const stored = await client.channels.retrieve(existing.key);
-        expect(stored.name).toEqual(name);
-        expect(stored.expression).toEqual(`return ${sourceChannel.name}`);
         expect(stored.operations).toEqual(operations);
+        expect(stored.expression).toEqual(`return ${sourceChannel.name}`);
+        // The caller renames the channel apart, through a plan of what it changes.
+        expect(stored.name).toEqual(existing.name);
       });
     });
 

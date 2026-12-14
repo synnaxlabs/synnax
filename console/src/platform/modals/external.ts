@@ -9,7 +9,7 @@
 
 export * from "@/platform/modals/commands";
 export * from "@/platform/modals/factory";
-export { useBusy, useDismiss, useUnsaved } from "@/platform/modals/Modal";
+export { useBusy, useDismiss, usePending, useUnsaved } from "@/platform/modals/Modal";
 export * from "@/platform/modals/Stack";
 export {
   ConfirmLayout,

@@ -14,11 +14,11 @@ Usage: python3 scripts/agent/pr_board.py [N ...] [--mine] [--fleet NAME]
     [--format text|markdown|json] [--max-age SECONDS]
 
 Give PR numbers, --mine for every open PR of the `gh` login, --fleet for the PRs of a
-fleet (see fleet.py), or a mix. Each PR gets its
-state, queue position, base and stack, conflicts, the CI and required checks of the
-head, the Sedosaur score and whether it scored the head, the Review gate, open review
-threads, the tier label, approvals, and screenshots for a UI PR. `ready` is true only
-when every readiness rule holds; `blockers` names each rule that fails.
+fleet (see fleet.py), or a mix. Each PR gets its state, queue position, base and stack,
+conflicts, the CI and required checks of the head, the Sedosaur score and whether it
+scored the head, the Review gate, open review threads, the tier label, approvals, and
+screenshots for a UI PR. `ready` is true only when every readiness rule holds;
+`blockers` names each rule that fails.
 
 Every connection is paged to its end, except the Sedosaur runs: the newest 100 of each
 of the last 10 commits, as the Review gate reads 100. Results are cached for --max-age
@@ -59,6 +59,8 @@ GATE = "Review gate"
 CI_OK = "OK"
 TIERS = ("review/bot", "review/human")
 UI_PATHS = ("console/src/", "pluto/src/", "lyra/src/")
+# Specs, benchmarks, and test helpers under UI_PATHS change no UI a user sees.
+NOT_UI = (".spec.", ".bench.", "/testutil/", "/testutil.")
 SCORE = re.compile(r"^Confidence Score: ([0-9])/5$")
 # An image in the body, other than the badges of the review bots' blocks.
 IMAGE = re.compile(r"!\[[^\]]*\]\(([^)\s]+)|<img\s[^>]*src=\"([^\"]+)", re.IGNORECASE)
@@ -425,7 +427,7 @@ def summarize(pr: dict[str, Any]) -> dict[str, Any]:
         r for r in reviews if _get(r, ("author", "__typename")) != "Bot" and r["author"]
     ]
     files = [node["path"] for node in pr["files"]["nodes"]]
-    ui = any(f.startswith(UI_PATHS) and ".spec." not in f for f in files)
+    ui = any(f.startswith(UI_PATHS) and not any(m in f for m in NOT_UI) for f in files)
     screenshots = _screenshots(pr.get("body") or "")
     threads = sum(1 for t in pr["reviewThreads"]["nodes"] if not t["isResolved"])
     queue = pr.get("mergeQueueEntry")

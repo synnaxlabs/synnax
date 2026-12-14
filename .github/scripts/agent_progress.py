@@ -19,7 +19,7 @@ Usage: agent_progress.py fetch <artifact> <dir>
        [--previous <dir>] [--run <id>] [--out <plan.json>] [--max-lines <n>]
        [--root <dir>]
        agent_progress.py summary --dir <dir> --prs <prs.json> --jobs <jobs.json>
-       --run-url <url>
+       --run-url <url> [--posted <dir>] [--record <file>] [--summary <file>]
 
 A progress file is the JSON object `{"done": [...], "not_reached": [...]}`. Each entry
 is a path from the repository root. An entry `<dir>/*` means the files directly in
@@ -59,9 +59,13 @@ for the next run, and fails when the limit is over the 256 jobs of a matrix.
 
 `summary` prints the Slack text of a bug hunt run from the directory of its plan and
 progress (laid out as for `plan --previous`), its PRs (`gh pr list --json
-number,title,url,labels`), and its jobs (the `jobs` of the GitHub API). It names the
-slices that left units for the next run and, apart from them, the jobs that failed
-and the step that failed in each.
+number,title,url,labels,state,createdAt`), and its jobs (the `jobs` of the GitHub API).
+It names the slices that left units for the next run and, apart from them, the jobs
+that failed and the step that failed in each. `--posted` is a directory of JSON lists
+of the review/human PRs that earlier posts of the run listed: the text links the open
+ones on one line in place of one line each. `--record` writes the review/human PRs the
+text lists on their own lines. With `--summary`, it adds every PR, with its tier, to
+that file in Markdown.
 """
 
 import argparse
@@ -470,6 +474,47 @@ def _plural(n: int, word: str) -> str:
     return f"{n} {word}" if n == 1 else f"{n} {word}s"
 
 
+def bot_line(count: int) -> str:
+    """Returns the one line that counts the review/bot PRs."""
+    if count == 1:
+        return "1 review/bot PR merges on its own."
+    return f"{count} review/bot PRs merge on their own."
+
+
+def waiting_line(links: list[str]) -> str:
+    """Returns the line that links the open review/human PRs an earlier post of the run
+    listed."""
+    verb = "waits" if len(links) == 1 else "wait"
+    return f"{len(links)} more from an earlier post still {verb}: {', '.join(links)}"
+
+
+def read_posted(directory: Path | None) -> set[int]:
+    """Returns the PR numbers that the earlier posts of the run listed, from the JSON
+    lists of numbers in the directory. A missing or bad file lists none."""
+    posted: set[int] = set()
+    for path in sorted(directory.rglob("*.json")) if directory else []:
+        try:
+            raw = json.loads(path.read_text())
+        except (OSError, ValueError):
+            continue
+        if isinstance(raw, list):
+            posted.update(n for n in raw if isinstance(n, int))
+    return posted
+
+
+def review_prs(
+    prs: list[dict[str, Any]], posted: set[int]
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Returns the review/human PRs that no earlier post listed, and the open ones that
+    an earlier post listed."""
+    human = [
+        p for p in prs if "review/human" in {lb["name"] for lb in p.get("labels", [])}
+    ]
+    new = [p for p in human if p["number"] not in posted]
+    waiting = [p for p in human if p not in new and p.get("state") == "OPEN"]
+    return new, waiting
+
+
 def _esc(text: str) -> str:
     return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
@@ -512,9 +557,12 @@ def summary(
     prs: list[dict[str, Any]],
     jobs: list[dict[str, Any]],
     run_url: str,
+    posted: set[int] | None = None,
 ) -> str:
     """Returns the Slack text of a bug hunt run: what it left for the next run, the
-    jobs that failed, and one line per PR it opened, by review tier."""
+    jobs that failed, one line per PR it opened that needs a person, by review tier,
+    and one line that counts its review/bot PRs. The review/human PRs in `posted`,
+    which an earlier post of the run listed, share one line."""
     notes = (
         []
         if saved is not None
@@ -547,21 +595,42 @@ def summary(
     def tiers(pr: dict[str, Any]) -> set[str]:
         return {lb["name"] for lb in pr.get("labels", [])}
 
-    human = [p for p in prs if "review/human" in tiers(p)]
+    new, waiting = review_prs(prs, posted or set())
     bot = [p for p in prs if "review/bot" in tiers(p)]
     none = [p for p in prs if not any(t.startswith("review/") for t in tiers(p))]
     out = [
         f"*Bug hunt*: {_plural(len(prs), 'PR')} opened. {status} <{run_url}|Run>",
         "Label - Classify can still raise a tier and request a review.",
     ]
-    for title, group in (
-        ("*Needs your review*", human),
-        ("*No tier label*", none),
-        ("*review/bot, merging on their own*", bot),
-    ):
-        if group:
-            out += ["", title, *map(line, group)]
+    if new or waiting:
+        out += ["", "*Needs your review*", *map(line, new)]
+    if waiting:
+        links = [f"<{p['url']}|#{p['number']}>" for p in waiting]
+        out.append(waiting_line(links))
+    if none:
+        out += ["", "*No tier label*", *map(line, none)]
+    if bot:
+        out += ["", bot_line(len(bot))]
     return "\n".join(out)
+
+
+def step_summary(prs: list[dict[str, Any]]) -> str:
+    """Returns the step summary of a bug hunt run in Markdown: every PR it opened, with
+    its review tier."""
+    out = ["# Bug hunt", ""]
+    for pr in prs:
+        tier = next(
+            (
+                lb["name"]
+                for lb in pr.get("labels", [])
+                if lb["name"].startswith("review/")
+            ),
+            "no tier",
+        )
+        out.append(f"- [#{pr['number']}]({pr['url']}) {pr['title']} ({tier})")
+    if not prs:
+        out.append("No PRs opened.")
+    return "\n".join(out) + "\n"
 
 
 def main() -> None:
@@ -597,12 +666,22 @@ def main() -> None:
     summary_parser.add_argument("--prs", type=Path, required=True)
     summary_parser.add_argument("--jobs", type=Path, required=True)
     summary_parser.add_argument("--run-url", required=True)
+    summary_parser.add_argument("--posted", type=Path)
+    summary_parser.add_argument("--record", type=Path)
+    summary_parser.add_argument("--summary", type=Path)
     args = parser.parse_args()
     if args.command == "summary":
         saved, progress = read_run(args.dir)
         prs = json.loads(args.prs.read_text())
         jobs = json.loads(args.jobs.read_text())
-        print(summary(saved, progress, prs, jobs, args.run_url))
+        posted = read_posted(args.posted)
+        print(summary(saved, progress, prs, jobs, args.run_url, posted))
+        if args.record:
+            new, _ = review_prs(prs, posted)
+            args.record.write_text(json.dumps([p["number"] for p in new]))
+        if args.summary:
+            with args.summary.open("a") as f:
+                f.write(step_summary(prs))
         return
     if args.command == "plan":
         tracked = _count_lines(args.root, _tracked(args.root, []))

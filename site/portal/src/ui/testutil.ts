@@ -33,3 +33,21 @@ export const stubBackground = (): void => {
     vi.unstubAllGlobals();
   });
 };
+
+/**
+ * createClerkStores returns the stores of `@clerk/astro/client` for a `vi.mock`
+ * factory. Each store hands a new subscriber its current value, and no user signs in.
+ */
+export const createClerkStores = (loaded: () => boolean, clerk: () => unknown) => {
+  const store = <T>(value: () => T) => ({
+    subscribe: (listener: (value: T) => void) => {
+      listener(value());
+      return () => {};
+    },
+  });
+  return {
+    $isLoadedStore: store(loaded),
+    $clerkStore: store(clerk),
+    $userStore: store(() => null),
+  };
+};

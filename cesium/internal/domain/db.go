@@ -85,8 +85,7 @@ type Config struct {
 	// [OPTIONAL] Default: 100
 	MaxDescriptors int
 	// GCThreshold is the minimum tombstone proportion of the FileSize to trigger a GC.
-	// Must be in (0, 1]. A value of 0 has no effect, because 0 selects the default. For
-	// a very low threshold, use a small number greater than 0.
+	// Must be in (0, 1]. Zero takes the default, so set a small positive value instead.
 	//
 	// [OPTIONAL] Default: 0.2
 	GCThreshold float32
@@ -297,14 +296,17 @@ func (db *DB) unpin() {
 // releaseAndFree releases the files of a dropped db, then calls free. The files go
 // anyway, so a failed release only logs its error.
 func (db *DB) releaseAndFree(free func()) {
-	if err := db.Release(); err != nil {
+	if err := db.release(); err != nil {
 		db.cfg.L.Error("failed to release the files of a dropped DB", zap.Error(err))
 	}
 	free()
 }
 
-// Release frees the files of a DB that MarkClosed marked closed.
-func (db *DB) Release() error { return errors.Join(db.fc.close(), db.idx.close()) }
+// Release frees the files of a DB that MarkClosed marked closed. It first rewrites the
+// index file when a failed delete or garbage collection left it behind the data files.
+func (db *DB) Release() error { return errors.Join(db.idx.repair(), db.release()) }
+
+func (db *DB) release() error { return errors.Join(db.fc.close(), db.idx.close()) }
 
 // Persist writes the index of db to disk, so that a reopen sees every commit made
 // before the call. It needs no writer, and is safe to call concurrently with the

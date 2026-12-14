@@ -12,6 +12,7 @@ import { id, location, uuid, xy } from "@synnaxlabs/x";
 
 import { Edge } from "@/schematic/edge";
 import { Node } from "@/schematic/node";
+import { port } from "@/schematic/port";
 import type { Diagram } from "@/vis/diagram";
 import { snap } from "@/vis/diagram/snap";
 
@@ -464,23 +465,26 @@ const joinable = (node: string, [a, b]: schematic.Edge[]): boolean => {
   return ends.every((h) => h.node !== node) && ends[0].node !== ends[1].node;
 };
 
-/** gone is true when a junction left holding pipes goes away: it holds none, or two of
- * one kind that join into one. */
-const gone = (node: string, pipes: schematic.Edge[]): boolean =>
-  pipes.length === 0 || (pipes.length === 2 && joinable(node, pipes));
+/** gone is true when a junction left holding pipes goes away: it holds none, or, when
+ * it joins, two of one kind that join into one. */
+const gone = (node: string, pipes: schematic.Edge[], joins: boolean): boolean =>
+  pipes.length === 0 || (joins && pipes.length === 2 && joinable(node, pipes));
 
 /** vanishes is true when the junction node goes away once the pipe with key leaving no
- * longer ends on it. heal follows the same rule. */
+ * longer ends on it. joins is false for a junction that never joins its last two pipes,
+ * such as a block tee. heal follows the same rule. */
 export const vanishes = (
   pipes: schematic.Edge[],
   node: string,
   leaving: string,
+  joins: boolean = true,
 ): boolean =>
   gone(
     node,
     pipes.filter(
       (e) => e.key !== leaving && (e.source.node === node || e.target.node === node),
     ),
+    joins,
   );
 
 /**
@@ -517,7 +521,9 @@ export const heal = (
     const pipes = held(key);
     pipes.forEach(drop);
     const node = nodes.get(key);
-    if (node == null || Node.routingOf(node.config) !== "around") continue;
+    if (node == null) continue;
+    const routing = Node.routingOf(node.config);
+    if (routing !== "around" && routing !== "under") continue;
     if (pipes.length !== 2 || !joinable(key, pipes)) continue;
     const pipe = join(key, [pipes[0], pipes[1]], null, estimate(nodes));
     edges.set(pipe.key, pipe);
@@ -531,7 +537,8 @@ export const heal = (
     if (Node.routingOf(node.config) !== "center") continue;
     const pipes = held(node.key);
     // A junction changes only when the actions take a pipe from it.
-    if (pipes.length >= before(node.key) || !gone(node.key, pipes)) continue;
+    const goes = gone(node.key, pipes, Node.heals(node.config));
+    if (pipes.length >= before(node.key) || !goes) continue;
     vanished.push(node.key);
     if (pipes.length === 0) continue;
     pipes.forEach((e) => edges.delete(e.key));
@@ -647,22 +654,22 @@ export interface ConvertParams {
   edges: schematic.Edge[];
   /** portsOf returns where the handles of a symbol sit now. */
   portsOf: (node: string) => Diagram.Port[];
-  /** pathOf returns the drawn path of a pipe from its source to its target, or
-   * undefined when the pipe does not draw. */
+  /** pathOf returns the path of a pipe from its source to its target that ends at its
+   * handles, or undefined when the pipe does not draw. */
   pathOf: (key: string) => xy.XY[] | undefined;
 }
 
 /**
- * convert returns the actions that put a tee at each handle that more than one drawn
- * pipe holds. Handles go in key order. At each, tubes go before signal lines, and the
- * first pipe that can hold a tee AWAY out keeps the handle. Its tee joins two more
- * pipes, and each further two get another tee AWAY further along. A handle of a
- * junction first gives its extra pipes the free ports of the junction. A moved pipe
- * keeps its label and its corners as drawn, less those between the handle and its tee.
- * A pipe that loops back to its own symbol stays. Each key the actions add comes from
- * the handle and the pipe it splits or moves, so a second conversion of the same
- * schematic adds the same keys. It returns no actions when no handle holds more than
- * one drawn pipe.
+ * convert returns the actions that put a tee at each port that more than one drawn pipe
+ * holds. The handles of a node at one point are one port, and ports go in the key order
+ * of their first handle. At each, tubes go before signal lines, and the first pipe that
+ * can hold a tee AWAY out keeps its handle. Its tee joins two more pipes, and each
+ * further two get another tee AWAY further along. A handle of a junction first gives
+ * its extra pipes the free ports of the junction. A moved pipe keeps its label and its
+ * corners as drawn, less those between the handle and its tee. A pipe that loops back
+ * to its own symbol stays. Each key the actions add comes from the handle and the pipe
+ * it splits or moves, so a second conversion of the same schematic adds the same keys.
+ * It returns no actions when no port holds more than one drawn pipe.
  */
 export const convert = ({
   nodes,
@@ -680,19 +687,28 @@ export const convert = ({
   }
   const junctions: schematic.Node[] = [];
 
+  // meets reports whether the end h of a pipe is at the port of the handle at.
+  const meets = (h: schematic.Handle, at: schematic.Handle): boolean =>
+    h.node === at.node && port.keysAt(portsOf(at.node), at.param).includes(h.param);
+
+  // endAt returns the end of a pipe at the port of the handle at.
+  const endAt = (pipe: schematic.Edge, at: schematic.Handle): schematic.Handle =>
+    meets(pipe.source, at) ? pipe.source : pipe.target;
+
   const pipesAt = (at: schematic.Handle): schematic.Edge[] =>
     [...pipes.values()]
-      .filter((e) => paths.has(e.key) && (holds(e.source, at) || holds(e.target, at)))
+      .filter((e) => paths.has(e.key) && (meets(e.source, at) || meets(e.target, at)))
       .sort(byKind);
 
-  // fromAt returns the path of a pipe from its end at a handle.
+  // fromAt returns the path of a pipe from its end at the port of a handle.
   const fromAt = (pipe: schematic.Edge, at: schematic.Handle): xy.XY[] => {
     const path = paths.get(pipe.key)!;
-    return holds(pipe.source, at) ? path : path.toReversed();
+    return meets(pipe.source, at) ? path : path.toReversed();
   };
 
-  // move takes the end of a pipe at a handle onto another handle, whose lines meet at
-  // to. It drops the leading corners that behind reports, as they lie behind to.
+  // move takes the end of a pipe at the port of a handle onto another handle, whose
+  // lines meet at to. It drops the leading corners that behind reports, as they lie
+  // behind to.
   const move = (
     pipe: schematic.Edge,
     at: schematic.Handle,
@@ -704,7 +720,7 @@ export const convert = ({
     const corners = Edge.Pen.clean(path).slice(1, -1);
     const first = corners.findIndex((c) => !behind(c));
     const kept = first === -1 ? [] : corners.slice(first);
-    const forward = holds(pipe.source, at);
+    const forward = meets(pipe.source, at);
     const drawn = pipe.config.bends.length > 0 || pipe.config.segments.length > 0;
     const key = keyAt(at, pipe.key);
     pipes.delete(pipe.key);
@@ -728,7 +744,7 @@ export const convert = ({
   // each heads, or any free port. It returns the pipes no port is left for.
   const spread = (
     at: schematic.Handle,
-    port: Diagram.Port,
+    point: Diagram.Port,
     owner: schematic.Node,
     extra: schematic.Edge[],
   ): schematic.Edge[] => {
@@ -737,7 +753,7 @@ export const convert = ({
     for (const e of pipes.values())
       for (const h of [e.source, e.target]) if (h.node === at.node) used.add(h.param);
     const free = portsOf(at.node).filter((p) => !used.has(p.param));
-    const axis = location.direction(port.orientation);
+    const axis = location.direction(point.orientation);
     const left: schematic.Edge[] = [];
     for (const pipe of extra) {
       const heads = fromAt(pipe, at)
@@ -758,20 +774,21 @@ export const convert = ({
   // the free ports of its junction, two to a junction.
   const chain = (
     at: schematic.Handle,
-    port: Diagram.Port,
+    point: Diagram.Port,
     owner: schematic.Node,
     here: schematic.Edge[],
   ): void => {
     let tap: Tap | null = null;
     for (const pipe of here) {
       const points = paths.get(pipe.key)!;
-      tap = away({ pipe, points, from: at, position: port.position, margin: stub });
+      const from = endAt(pipe, at);
+      tap = away({ pipe, points, from, position: point.position, margin: stub });
       if (tap != null) break;
     }
     if (tap == null) return;
     const kept = tap.pipe;
     const rest = here.filter((e) => e !== kept);
-    let near: schematic.Handle = at;
+    let near = endAt(kept, at);
     while (tap != null && rest.length > 0) {
       const t: Tap = tap;
       const split = t.pipe.key;
@@ -804,14 +821,14 @@ export const convert = ({
         } else if (a.type === "add_edge") pipes.set(a.addEdge.edge.key, a.addEdge.edge);
       paths.set(keys.head, [...t.points.slice(0, t.part + 1), t.at]);
       paths.set(keys.tail, [t.at, ...t.points.slice(t.part + 1)]);
-      const reach = xy.distance(port.position, t.at);
+      const reach = xy.distance(point.position, t.at);
       pair.forEach((pipe, j) =>
         move(
           pipe,
           at,
           { node, param: PORT[sides[j]] },
           t.at,
-          (c) => side(t, c) == null || xy.distance(port.position, c) <= reach,
+          (c) => side(t, c) == null || xy.distance(point.position, c) <= reach,
         ),
       );
       const far = pipes.get(beyond)!;
@@ -825,7 +842,8 @@ export const convert = ({
   for (const e of edges) {
     if (!paths.has(e.key)) continue;
     for (const at of [e.source, e.target]) {
-      const name = `${at.node}\u0000${at.param}`;
+      const [first] = port.keysAt(portsOf(at.node), at.param);
+      const name = `${at.node}\u0000${first}`;
       const c = counts.get(name) ?? { at, count: 0 };
       c.count++;
       counts.set(name, c);
@@ -837,14 +855,14 @@ export const convert = ({
     .map(([, { at }]) => at);
   for (const at of shared) {
     const owner = nodeOf.get(at.node);
-    const port = portsOf(at.node).find((p) => p.param === at.param);
+    const point = portsOf(at.node).find((p) => p.param === at.param);
     const [first, ...extra] = pipesAt(at);
-    if (owner == null || port == null || extra.length === 0) continue;
+    if (owner == null || point == null || extra.length === 0) continue;
     const left =
       Node.routingOf(owner.config) === "center"
-        ? spread(at, port, owner, extra)
+        ? spread(at, point, owner, extra)
         : extra;
-    if (left.length > 0) chain(at, port, owner, [first, ...left]);
+    if (left.length > 0) chain(at, point, owner, [first, ...left]);
   }
 
   const before = new Map(edges.map((e) => [e.key, e]));

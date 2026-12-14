@@ -738,10 +738,15 @@ func (g *Graph) compile(
 	ch channel.Channel,
 	c calculation.Calculation,
 ) (compiler.Module, error) {
+	unclocked, err := g.cfg.Calculation.Unclocked(ctx, g.cfg.DB, c.Reads)
+	if err != nil {
+		return compiler.Module{}, err
+	}
 	return g.cfg.Compile(ctx, g.cfg.DB, compiler.Config{
 		ChannelService: g.cfg.Channel,
 		Channel:        ch,
 		Calculation:    c,
+		Unclocked:      unclocked,
 	})
 }
 

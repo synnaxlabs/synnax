@@ -24,7 +24,7 @@ namespace {
 /// @returns a classic CAN device on can0 at 500 kbit/s.
 synnax::can::bus::Bus props() {
     synnax::can::bus::Bus p;
-    p.interface = "can0";
+    p.adapter = synnax::can::bus::SocketcanAdapter{.interface = "can0"};
     return p;
 }
 

@@ -14,7 +14,9 @@ package arc
 import (
 	"context"
 	"io"
+	"net/url"
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/samber/lo"
@@ -35,6 +37,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/arc/ranges"
 	arcstatus "github.com/synnaxlabs/synnax/pkg/service/arc/status"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/versions"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
@@ -53,8 +56,10 @@ import (
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/service"
 	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/stamp"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
+	"go.lsp.dev/uri"
 )
 
 // ServiceConfig is the configuration for opening a Arc service.
@@ -84,10 +89,15 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	MatchTasks func(arcs ...Key) task.Filter
-	// Status is used to check whether an Arc's task is running before undeploying it.
+	// Status reads whether an Arc's task is running before an undeploy, and holds the
+	// warnings that an import of an older file writes.
 	//
 	// [REQUIRED]
 	Status *status.Service
+	// Calculation reads the calculation of a channel whose expression an editor opens.
+	//
+	// [REQUIRED]
+	Calculation *calculation.Service
 	// Signals is used to broadcast collaborative-edit actions to the cluster.
 	//
 	// [OPTIONAL] - Defaults to nil.
@@ -151,6 +161,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Task = override.Nil(c.Task, other.Task)
 	c.MatchTasks = override.Nil(c.MatchTasks, other.MatchTasks)
 	c.Status = override.Nil(c.Status, other.Status)
+	c.Calculation = override.Nil(c.Calculation, other.Calculation)
 	c.Signals = override.Nil(c.Signals, other.Signals)
 	c.ImEx = override.Nil(c.ImEx, other.ImEx)
 	c.TextSweepQuiescence = override.Numeric(
@@ -178,6 +189,7 @@ func (c ServiceConfig) Validate() error {
 	v.NotNil("task", c.Task)
 	v.NotNil("match_tasks", c.MatchTasks)
 	v.NotNil("status", c.Status)
+	v.NotNil("calculation", c.Calculation)
 	v.NotNil("imex", c.ImEx)
 	v.Positive("task_sync_debounce", c.TaskSyncDebounce)
 	v.Positive("local_channel_limit", c.LocalChannelLimit)
@@ -195,6 +207,8 @@ type Service struct {
 	indexes indexes
 	// drifts stores what changed in each deployed automation since its deploy.
 	drifts *gorp.Table[drift.Key, drift.Record]
+	// params returns the channel params of each standard flow function.
+	params func() channelParams
 	closer xio.MultiCloser
 	cfg    ServiceConfig
 	// directories stores the directories below root.
@@ -205,6 +219,7 @@ type Service struct {
 	reserved set.Set[string]
 	state    *actions.State[Key, Action]
 	sweeper  textSweeper
+	written  *stamp.Set[Key]
 	taskSync *debounce.Keyed[syncKey]
 	// resyncs and deletes hold the Arcs that a transaction changed and deleted.
 	// followCommit reads them once the transaction commits.
@@ -226,33 +241,49 @@ type Service struct {
 // checkedRoot builds the production analysis root: the STL, status, and ranges modules,
 // the Core channel resolver, and the user modules below Arcs. The root looks up
 // channels and modules in snap and records each lookup in lookups. A root resolves each
-// channel name and module the same way for its lifetime, so build one per compile.
+// channel name and module the same way for its lifetime, so build one per compile. The
+// returned guard reads a bare name for the kept channels with keys, the lists of the
+// Arc that the root compiles (resolver.BareGuard).
 func (s *Service) checkedRoot(
+	ctx context.Context,
 	snap gorp.Snapshot,
 	lookups *resolver.Lookups,
-) *symbol.Symbol {
-	return s.newRoot(
-		resolver.NewChecked(s.cfg.Channel, snap, lookups),
-		s.checkedModuleSource(snap, lookups),
+	keys []channel.Key,
+) (*symbol.Symbol, *resolver.BareGuard, error) {
+	channels := resolver.NewChecked(s.cfg.Channel, snap, lookups)
+	guard, err := resolver.NewBareGuard(
+		ctx,
+		s.cfg.Channel,
+		snap,
+		lookups,
+		channels,
 		nil,
-		true,
+		keys,
+		nil,
 	)
+	if err != nil {
+		return nil, nil, err
+	}
+	root := s.newRoot(guard, channels, s.checkedModuleSource(snap, lookups), nil, true)
+	guard.Bind(root)
+	return root, guard, nil
 }
 
-// newRoot builds a root that resolves its channel names with channels. With hidden, its
-// diagnostics name no channel that its text does not, for a root whose channels are not
-// only those that the reader of the diagnostics may see.
+// newRoot builds a root that resolves its channel names with channels and the channel
+// names of each module it imports with modules. With hidden, its diagnostics name no
+// channel that its text does not, for a root whose channels are not only those that the
+// reader of the diagnostics may see.
 func (s *Service) newRoot(
-	channels symbol.Resolver,
+	channels, modules symbol.Resolver,
 	source func(context.Context, string) (arctext.Text, error),
 	paths func(context.Context) ([]string, error),
 	hidden bool,
 ) *symbol.Symbol {
 	cfg := parser.Config{AllowDashedNames: s.allowDashedNames()}
-	modules := arctext.NewLoader(arctext.LoaderConfig{
+	loader := arctext.NewLoader(arctext.LoaderConfig{
 		Source:             source,
 		Paths:              paths,
-		Channels:           channels,
+		Channels:           modules,
 		Ambient:            standardSymbols,
 		Config:             cfg,
 		ChannelNamesHidden: hidden,
@@ -260,7 +291,7 @@ func (s *Service) newRoot(
 	return symbol.NewRoot(
 		channels,
 		standardSymbols(),
-		symbol.WithModules(modules),
+		symbol.WithModules(loader),
 		symbol.WithParserConfig(cfg),
 		symbol.WithLocalChannelLimit(s.cfg.LocalChannelLimit),
 		symbol.WithChannelNamesHidden(hidden),
@@ -301,8 +332,14 @@ func (s *Service) NewLSP(cfg LSPConfig) (*lsp.Server, error) {
 		return nil, err
 	}
 	return lsp.New(lsp.Config{
-		Instrumentation:  s.cfg.Child("lsp"),
-		NewRoot:          func() *symbol.Symbol { return s.newLSPRoot(cfg.Allowed) },
+		Instrumentation: s.cfg.Child("lsp"),
+		NewRoot:         func() *symbol.Symbol { return s.newLSPRoot(cfg.Allowed) },
+		NewDocumentRoot: func(
+			ctx context.Context,
+			doc uri.URI,
+		) (*symbol.Symbol, lsp.Check, error) {
+			return s.newDocumentRoot(ctx, cfg.Allowed, doc)
+		},
 		AllowDashedNames: s.allowDashedNames(),
 		OnRename: func(
 			ctx context.Context,
@@ -376,18 +413,140 @@ func moduleChanged(_ context.Context, r gorp.TxReader[Key, Arc]) (struct{}, bool
 func (s *Service) newLSPRoot(
 	allowed func(context.Context) (func(resource.ID) bool, error),
 ) *symbol.Symbol {
-	access := &readAccess{read: allowed}
-	readable := Match(func(ctx gorp.Context, _ Retrieve, a *Arc) (bool, error) {
-		return access.allows(ctx, a.ResourceID())
-	})
+	access := s.newReadAccess(allowed)
+	return s.lspRoot(access, access.channels)
+}
+
+// lspRoot builds the root of an LSP analysis for access, which resolves channel names
+// with channels.
+func (s *Service) lspRoot(access *readAccess, channels symbol.Resolver) *symbol.Symbol {
 	return s.newRoot(
-		resolver.NewConsistent(
-			resolver.NewSubject(s.cfg.Channel, s.cfg.DB, access.predicate),
-		),
-		s.moduleSource(s.cfg.DB, readable),
+		channels,
+		access.channels,
+		s.moduleSource(s.cfg.DB, access.readable()),
 		s.modulePaths(access.allows),
 		false,
 	)
+}
+
+// newDocumentRoot builds the root and the check of each analysis of the document at
+// doc. When doc names a stored Arc, or the output channel of a calculation, that the
+// subject can retrieve, the check refuses what the stored compile refuses
+// (resolver.BareGuard). Any other document gets the root of newLSPRoot and no check.
+func (s *Service) newDocumentRoot(
+	ctx context.Context,
+	allowed func(context.Context) (func(resource.ID) bool, error),
+	doc uri.URI,
+) (*symbol.Symbol, lsp.Check, error) {
+	access := s.newReadAccess(allowed)
+	kept, ok, err := s.keptChannels(ctx, access, doc)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !ok {
+		return s.lspRoot(access, access.channels), nil, nil
+	}
+	predicate, err := access.predicate(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	guard, err := resolver.NewBareGuard(
+		ctx,
+		s.cfg.Channel,
+		s.cfg.DB,
+		new(resolver.Lookups),
+		access.channels,
+		resolver.NewConsistent(resolver.New(s.cfg.Channel, s.cfg.DB)),
+		kept,
+		predicate,
+	)
+	if err != nil {
+		return nil, nil, err
+	}
+	root := s.lspRoot(access, guard)
+	guard.Bind(root)
+	return root, guard.Check, nil
+}
+
+// keptChannels returns the kept channels of the record that the document at doc edits,
+// and false when doc names no record that access allows.
+func (s *Service) keptChannels(
+	ctx context.Context,
+	access *readAccess,
+	doc uri.URI,
+) ([]channel.Key, bool, error) {
+	id, ok := documentResource(doc)
+	if !ok {
+		return nil, false, nil
+	}
+	if id.Type == resource.TypeArc {
+		if key, err := resource.ParseUUIDKey(id); err == nil {
+			return s.keptArcChannels(ctx, access, key)
+		}
+	}
+	if id.Type == resource.TypeChannel {
+		if key, err := channel.ParseKey(id.Key); err == nil {
+			return s.keptCalculationChannels(ctx, access, key)
+		}
+	}
+	return nil, false, nil
+}
+
+// documentResource returns the resource that the document at doc edits, which the first
+// segment of its path names. It returns false when the segment names none.
+func documentResource(doc uri.URI) (resource.ID, bool) {
+	u, err := url.Parse(string(doc))
+	if err != nil {
+		return resource.ID{}, false
+	}
+	first, _, _ := strings.Cut(strings.TrimPrefix(u.Path, "/"), "/")
+	id, err := resource.ParseID(first)
+	return id, err == nil
+}
+
+// keptArcChannels returns the reads and writes of the Arc with key, and false when no
+// Arc that access allows has the key.
+func (s *Service) keptArcChannels(
+	ctx context.Context,
+	access *readAccess,
+	key Key,
+) ([]channel.Key, bool, error) {
+	var arcs []Arc
+	if err := s.NewRetrieve().
+		Where(MatchKeys(key)).
+		Where(access.readable()).
+		SkipMissingKeys().
+		Entries(&arcs).
+		Exec(ctx, s.cfg.DB); err != nil || len(arcs) == 0 {
+		return nil, false, err
+	}
+	b := arcs[0].Base()
+	return slices.Concat(b.Reads, b.Writes), true, nil
+}
+
+// keptCalculationChannels returns the reads of the calculation whose output is the
+// channel with key, and false when access refuses a retrieve of it or no calculation
+// has that output.
+func (s *Service) keptCalculationChannels(
+	ctx context.Context,
+	access *readAccess,
+	output channel.Key,
+) ([]channel.Key, bool, error) {
+	var calcs []calculation.Calculation
+	if err := s.cfg.Calculation.NewRetrieve().
+		Where(calculation.MatchOutputs(output)).
+		Entries(&calcs).
+		Exec(ctx, s.cfg.DB); err != nil || len(calcs) == 0 {
+		return nil, false, err
+	}
+	allowed, err := access.predicate(ctx)
+	if err != nil {
+		return nil, false, err
+	}
+	if _, denied := s.cfg.Calculation.Denied(calcs[0], allowed); denied {
+		return nil, false, nil
+	}
+	return calcs[0].Reads, true, nil
 }
 
 // readAccess reads the access of an LSP subject at the first lookup of one root.
@@ -396,6 +555,26 @@ type readAccess struct {
 	once    sync.Once
 	allowed func(resource.ID) bool
 	err     error
+	// channels resolves the channels that the subject can retrieve.
+	channels arc.SymbolResolver
+}
+
+// newReadAccess returns the readAccess of the subject whose access allowed reads.
+func (s *Service) newReadAccess(
+	allowed func(context.Context) (func(resource.ID) bool, error),
+) *readAccess {
+	a := &readAccess{read: allowed}
+	a.channels = resolver.NewConsistent(
+		resolver.NewSubject(s.cfg.Channel, s.cfg.DB, a.predicate),
+	)
+	return a
+}
+
+// readable returns a filter for the Arcs that the subject can retrieve.
+func (a *readAccess) readable() Filter {
+	return Match(func(ctx gorp.Context, _ Retrieve, record *Arc) (bool, error) {
+		return a.allows(ctx, record.ResourceID())
+	})
 }
 
 // predicate returns whether the subject can retrieve a record.
@@ -527,7 +706,7 @@ func (s *Service) recordDeploy(
 	if err != nil {
 		return err
 	}
-	reads, writes := channelKeys(b.program.IR, false)
+	reads, writes := channelKeys(programChannels(b.program.IR, false))
 	if slices.Equal(rec.Reads, reads) && slices.Equal(rec.Writes, writes) {
 		return nil
 	}
@@ -547,6 +726,9 @@ type Build struct {
 	program arc.Program
 	// loaded holds the path of each module that the compile loaded, at any depth.
 	loaded []string
+	// failed holds the path of each module that the compile failed to load, at any
+	// depth.
+	failed []string
 	// err is the reason that the Arc does not compile.
 	err error
 	// reads and writes hold the channels that a compile that passed found, sorted.
@@ -566,7 +748,11 @@ func (s *Service) Build(ctx context.Context, key Key) (Build, error) {
 		snap gorp.Snapshot,
 		lookups *resolver.Lookups,
 	) (Build, error) {
-		return s.buildIn(ctx, snap, lookups, key)
+		b, err := s.buildIn(ctx, snap, lookups, key)
+		if err != nil || b.err == nil {
+			return b, err
+		}
+		return b, s.buildFailed(ctx, snap, &b)
 	})
 }
 
@@ -582,86 +768,205 @@ func (s *Service) buildIn(
 	if err != nil {
 		return Build{}, err
 	}
+	base := a.Base()
 	lookups.Record(func(ctx context.Context, snap gorp.Snapshot) (bool, error) {
-		_, again, err := s.retrieveHashed(ctx, snap, key)
+		again, againHash, err := s.retrieveHashed(ctx, snap, key)
 		if errors.Is(err, query.ErrNotFound) {
 			return false, nil
 		}
-		return again == hash, err
+		if err != nil {
+			return false, err
+		}
+		next := again.Base()
+		return againHash == hash && slices.Equal(next.Reads, base.Reads) &&
+			slices.Equal(next.Writes, base.Writes), nil
 	})
 	b := Build{lookups: lookups, entry: a}
-	root := s.checkedRoot(snap, lookups)
+	root, guard, err := s.checkedRoot(
+		ctx,
+		snap,
+		lookups,
+		slices.Concat(base.Reads, base.Writes),
+	)
+	if err != nil {
+		return Build{}, err
+	}
 	switch v := a.Variant.(type) {
 	case AutomationArc:
-		b.program, b.err = s.compileWith(ctx, root, v)
+		var program arc.Program
+		program, b.err = s.compileWith(ctx, root, v)
 		b.loaded = arctext.LoadedPaths(root)
+		b.failed = arctext.FailedPaths(root)
+		_, graph := v.Source.Variant.(GraphSource)
+		held := programChannels(program.IR, graph)
+		if b.err == nil && graph {
+			b.err = guard.CheckChannels(ctx, held)
+		} else if b.err == nil {
+			b.err = guard.Check(ctx, nil)
+		}
 		if b.err == nil {
-			_, graph := v.Source.Variant.(GraphSource)
-			b.reads, b.writes = channelKeys(b.program.IR, graph)
+			if err = s.buildModules(ctx, snap, &b); err != nil {
+				return Build{}, err
+			}
+		}
+		if b.err == nil {
+			b.program = program
+			b.reads, b.writes = channelKeys(held)
 		}
 	case ModuleArc:
 		var analysis ir.IR
-		if analysis, b.err = s.analyzeModule(ctx, root, v); b.err == nil {
-			b.reads, b.writes = channelKeys(analysis, false)
+		analysis, b.err = s.analyzeModule(ctx, root, v)
+		b.failed = arctext.FailedPaths(root)
+		if b.err == nil {
+			if b.err = guard.Check(ctx, nil); b.err == nil {
+				b.reads, b.writes = channelKeys(programChannels(analysis, false))
+			}
 		}
 	}
 	return b, nil
 }
 
-// channelKeys returns the channels that the nodes, functions, and declared stages and
-// sequences of program read and write, each sorted with no repeats. For a graph, only
-// its functions count: the node configs reference their own channels.
-func channelKeys(program ir.IR, graph bool) (reads, writes []channel.Key) {
-	if graph {
-		program.Nodes = nil
+// buildModules builds each module that the compile of b loaded, as buildIn does, since
+// the compile reads a module through the loader with no guard of the lists of the
+// module. b.err becomes the failure of the first module that does not build, named by
+// its path. buildModules reads through snap and records each lookup in b.
+func (s *Service) buildModules(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	b *Build,
+) error {
+	moduleKey := s.checkedModuleKey(snap, b.lookups)
+	for _, path := range b.loaded {
+		key, err := moduleKey(ctx, path)
+		if err != nil {
+			return err
+		}
+		m, err := s.buildIn(ctx, snap, b.lookups, key)
+		if err != nil {
+			return err
+		}
+		if m.err != nil {
+			b.err = errors.Wrapf(m.err, "module %q", path)
+			break
+		}
 	}
-	reads = collectKeys(program, func(c types.Channels) map[uint32]string {
-		return c.Read
-	})
-	writes = collectKeys(program, func(c types.Channels) map[uint32]string {
-		return c.Write
-	})
-	return reads, writes
+	return nil
 }
 
-// collectKeys returns the channel keys of the map that held picks from the channels of
-// each node and function of program, sorted with no repeats, in one allocation. The map
-// of a function also holds the slot of each channel parameter that its body reads or
-// writes, under a key with a zero lease that no channel has. collectKeys leaves those
-// out.
-func collectKeys(
-	program ir.IR,
-	held func(types.Channels) map[uint32]string,
-) []channel.Key {
-	n := 0
-	for i := range program.Nodes {
-		n += len(held(program.Nodes[i].Channels))
+// buildFailed builds alone each module that the compile of b failed to load, as buildIn
+// does. The compile reads a module through the loader with no guard of the lists of the
+// module, so a module whose bare name reads a kept channel in a folder fails there as
+// an unknown name. Alone, the guard of its lists refuses the bare name. b.err joins the
+// failure of each module that does not build alone, named by its path, before its own.
+// A path that holds no module is left out. buildFailed reads through snap and records
+// each lookup in b.
+func (s *Service) buildFailed(ctx context.Context, snap gorp.Snapshot, b *Build) error {
+	moduleKey := s.checkedModuleKey(snap, b.lookups)
+	var failures []error
+	for _, path := range b.failed {
+		key, err := moduleKey(ctx, path)
+		if err != nil {
+			return err
+		}
+		if key == (Key{}) {
+			continue
+		}
+		m, err := s.buildIn(ctx, snap, b.lookups, key)
+		if err != nil {
+			return err
+		}
+		if m.err != nil {
+			failures = append(failures, errors.Wrapf(m.err, "module %q", path))
+		}
 	}
-	for i := range program.Functions {
-		n += len(held(program.Functions[i].Channels))
-	}
+	b.err = errors.Join(append(failures, b.err)...)
+	return nil
+}
+
+// checkedModuleKey returns a read of the key of the module at an import path through
+// snap, or the zero Key when the path holds no module. It records each read in lookups.
+func (s *Service) checkedModuleKey(
+	snap gorp.Snapshot,
+	lookups *resolver.Lookups,
+) func(context.Context, string) (Key, error) {
+	return resolver.CheckedRead(
+		snap,
+		lookups,
+		func(ctx context.Context, snap gorp.Snapshot, path string) (Key, error) {
+			a, err := s.retrieveArc(ctx, snap, path)
+			if errors.Is(err, symbol.ErrModuleNotFound) {
+				return Key{}, nil
+			}
+			if err != nil {
+				return Key{}, err
+			}
+			if a.Type() != TypeModule {
+				return Key{}, nil
+			}
+			return a.Base().Key, nil
+		},
+		func(a, b Key) bool { return a == b },
+	)
+}
+
+// programChannels returns the channels of each node, function, and declared stage and
+// sequence of program. For a graph, only its functions and declarations count: the node
+// configs reference their own channels.
+func programChannels(program ir.IR, graph bool) []types.Channels {
 	// A body that no line uses has no node, so its symbol holds its channels.
 	var bodies []*symbol.Symbol
 	if program.Symbols != nil {
 		bodies = lo.Filter(
 			program.Symbols.Children(),
-			func(s *symbol.Symbol, _ int) bool {
-				return s.IsTemplate()
-			},
+			func(s *symbol.Symbol, _ int) bool { return s.IsTemplate() },
 		)
 	}
-	for _, b := range bodies {
-		n += len(held(b.Channels))
-	}
-	keys := make([]channel.Key, 0, n)
-	for i := range program.Nodes {
-		keys = appendChannelKeys(keys, held(program.Nodes[i].Channels))
+	held := make(
+		[]types.Channels,
+		0,
+		len(program.Nodes)+len(program.Functions)+len(bodies),
+	)
+	if !graph {
+		for i := range program.Nodes {
+			held = append(held, program.Nodes[i].Channels)
+		}
 	}
 	for i := range program.Functions {
-		keys = appendChannelKeys(keys, held(program.Functions[i].Channels))
+		held = append(held, program.Functions[i].Channels)
 	}
 	for _, b := range bodies {
-		keys = appendChannelKeys(keys, held(b.Channels))
+		held = append(held, b.Channels)
+	}
+	return held
+}
+
+// channelKeys returns the channels that held read and write, each sorted with no
+// repeats.
+func channelKeys(held []types.Channels) (reads, writes []channel.Key) {
+	reads = collectKeys(held, func(c types.Channels) map[uint32]string {
+		return c.Read
+	})
+	writes = collectKeys(held, func(c types.Channels) map[uint32]string {
+		return c.Write
+	})
+	return reads, writes
+}
+
+// collectKeys returns the keys of the map that pick takes from each of held, sorted
+// with no repeats, in one allocation, or nil when it finds none. The map of a function
+// also holds the slot of each channel parameter that its body reads or writes, under a
+// key with a zero lease that no channel has. collectKeys leaves those out.
+func collectKeys(
+	held []types.Channels,
+	pick func(types.Channels) map[uint32]string,
+) []channel.Key {
+	n := 0
+	for _, c := range held {
+		n += len(pick(c))
+	}
+	keys := make([]channel.Key, 0, n)
+	for _, c := range held {
+		keys = appendChannelKeys(keys, pick(c))
 	}
 	if len(keys) == 0 {
 		return nil
@@ -822,6 +1127,7 @@ func newService(cfg ServiceConfig) *Service {
 		directories:   cfg.Table.directories,
 		root:          cfg.Table.root,
 		drifts:        cfg.Table.drifts,
+		params:        cfg.Table.params,
 		resyncs:       cfg.Table.resyncs,
 		deletes:       gorp.NewAttachment[Key](),
 		editedModules: gorp.NewAttachment[Key](),
@@ -831,6 +1137,7 @@ func newService(cfg ServiceConfig) *Service {
 			cfg.TextSweepQuiescence,
 			cfg.TextSweepThreshold,
 		),
+		written:        stamp.New[Key](),
 		directoryState: actions.NewState[directory.Key, directory.Action](cfg.DB),
 	}
 }
@@ -956,6 +1263,7 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 		dispatcher:          s.state.Dispatcher(),
 		directoryDispatcher: s.directoryState.Dispatcher(),
 		sweeper:             s.sweeper,
+		written:             s.written,
 		resyncs:             s.resyncs,
 		deletes:             s.deletes,
 		editedModules:       s.editedModules,
@@ -975,6 +1283,9 @@ func (s *Service) TaskKeys(
 ) ([]task.Key, error) {
 	return retrieveTaskKeys(ctx, s.cfg.Task, snap, s.cfg.MatchTasks(keys...))
 }
+
+// Idempotency returns the idempotency index of Arcs.
+func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] { return s.table.Idempotency() }
 
 // NewRetrieve opens a new query builder for retrieving Arcs from Synnax.
 func (s *Service) NewRetrieve() Retrieve {

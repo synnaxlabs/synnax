@@ -44,11 +44,15 @@ func (f panicFS) Open(name string, flag int) (xfs.File, error) {
 
 var errHandleFault = errors.New("handle fault")
 
-// handleFaultFS fails operations on open handles while armed. FaultyFS reaches neither.
+// handleFaultFS fails operations on open handles while armed. FaultyFS reaches none of
+// them. failWrite and failRead fail one Write or ReadAt of a data file. A nil field
+// arms nothing.
 type handleFaultFS struct {
 	xfs.FS
 	failClose *atomic.Bool
 	failStat  *atomic.Bool
+	failWrite *atomic.Bool
+	failRead  *atomic.Bool
 }
 
 func (f handleFaultFS) Open(name string, flag int) (xfs.File, error) {
@@ -56,19 +60,40 @@ func (f handleFaultFS) Open(name string, flag int) (xfs.File, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &handleFaultFile{File: file, fs: f}, nil
+	data := name != "counter.domain" && name != "index.domain"
+	return &handleFaultFile{File: file, fs: f, data: data}, nil
 }
 
 type handleFaultFile struct {
 	xfs.File
 	fs    handleFaultFS
 	stats int
+	data  bool
+}
+
+// fail disarms armed and returns true when f is a data file and armed was set.
+func (f *handleFaultFile) fail(armed *atomic.Bool) bool {
+	return f.data && armed != nil && armed.CompareAndSwap(true, false)
+}
+
+func (f *handleFaultFile) Write(p []byte) (int, error) {
+	if f.fail(f.fs.failWrite) {
+		return 0, errHandleFault
+	}
+	return f.File.Write(p)
+}
+
+func (f *handleFaultFile) ReadAt(p []byte, off int64) (int, error) {
+	if f.fail(f.fs.failRead) {
+		return 0, errHandleFault
+	}
+	return f.File.ReadAt(p, off)
 }
 
 // Stat fails on the second armed call, which is the size lookup that follows the one
 // xio.NewTrackedWriteCloser makes.
 func (f *handleFaultFile) Stat() (xfs.FileInfo, error) {
-	if f.fs.failStat.Load() {
+	if f.fs.failStat != nil && f.fs.failStat.Load() {
 		if f.stats++; f.stats == 2 {
 			return nil, errHandleFault
 		}
@@ -79,7 +104,7 @@ func (f *handleFaultFile) Stat() (xfs.FileInfo, error) {
 // Close closes the file in both cases, as close(2) does when it reports an error.
 func (f *handleFaultFile) Close() error {
 	err := f.File.Close()
-	if f.fs.failClose.CompareAndSwap(true, false) {
+	if f.fs.failClose != nil && f.fs.failClose.CompareAndSwap(true, false) {
 		return errHandleFault
 	}
 	return err

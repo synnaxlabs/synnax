@@ -14,57 +14,39 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/samber/lo"
-	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	canbus "github.com/synnaxlabs/synnax/pkg/service/can/bus"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
-	deviceversions "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions"
-	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/types"
 )
 
 var _ = Describe("CAN cut", func() {
 	var (
-		node    testutil.Node
-		rackKey rack.Key
-		key     uuid.UUID
+		node testutil.Node
+		key  uuid.UUID
 	)
 	BeforeEach(func(ctx SpecContext) {
-		probe := testutil.NewNode(ctx)
-		rackKey = MustOpenContext(svclayer.Open(ctx, probe)).Rack.EmbeddedKey
-		node = testutil.NewNode(ctx)
-		markApplied(
-			ctx,
-			node.DB,
-			types.Name[device.Device](),
-			lo.Map(
-				deviceversions.NewMigrations(deviceversions.MigrationsConfig{}),
-				func(m gorp.Migration, _ int) string { return m.Key() },
-			)...,
-		)
 		key = uuid.New()
-		Expect(gorp.WrapWriter[device.Key, device.Device](node.DB).Set(
-			ctx,
-			device.Device{
-				Key:        key.String(),
-				Rack:       rackKey,
-				Location:   "can0",
-				Make:       "can",
-				Model:      "can",
-				Name:       "Engine bus",
-				Properties: map[string]any{"port": "can0"},
-			},
-		)).To(Succeed())
+		node, _ = newLegacyDeviceNode(ctx, device.Device{
+			Key:        key.String(),
+			Location:   "can0",
+			Make:       "can",
+			Model:      "can",
+			Name:       "Engine bus",
+			Properties: map[string]any{"port": "can0"},
+		})
 	})
 
 	It("Should point a policy on a legacy CAN device at the moved bus", func(
 		ctx SpecContext,
 	) {
-		policyKey := storeRetrievePolicy(ctx, node.DB, device.ResourceID(key.String()))
+		policyKey := storeRetrievePolicy(
+			ctx,
+			node.DB,
+			device.Device{Key: key.String()}.ResourceID(),
+		)
 		layer := MustOpenContext(svclayer.Open(ctx, node))
 		Expect(policyObjects(ctx, layer, node.DB, policyKey)).To(Equal([]resource.ID{
 			canbus.ResourceID(key),

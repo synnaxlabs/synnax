@@ -15,11 +15,13 @@ cc_library(
     name = "framer",
     srcs = [
         "codec.cpp",
+        "iterator.cpp",
         "streamer.cpp",
         "writer.cpp",
     ],
     hdrs = [
         "framer.h",
+        "types.gen.h",
     ],
     visibility = ["//visibility:public"],
     deps = [
@@ -29,6 +31,7 @@ cc_library(
         "//freighter/cpp:freighter",
         "//freighter/cpp/grpc",
         "//x/cpp/binary",
+        "//x/cpp/defer",
         "//x/cpp/telem",
         "//x/go/telem:telem_grpc",
         "@grpc//:grpc++",
@@ -61,6 +64,7 @@ cc_test(
     name = "framer_test",
     srcs = [
         "codec_core_test.cpp",
+        "iterator_test.cpp",
         "streamer_test.cpp",
         "writer_test.cpp",
     ],
@@ -128,6 +132,18 @@ cc_test(
     srcs = ["authorities_test.cpp"],
     deps = [
         "//client/cpp/framer",
+        "//x/cpp/testutil",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "iterator_stream_test",
+    srcs = ["iterator_stream_test.cpp"],
+    deps = [
+        "//client/cpp/framer",
+        "//freighter/cpp:freighter",
+        "//x/cpp/errors",
         "//x/cpp/testutil",
         "@googletest//:gtest_main",
     ],

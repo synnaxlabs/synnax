@@ -34,7 +34,7 @@ describe("Device.useConnectModal for TCP", () => {
     fireEvent.change(screen.getByPlaceholderText("192.168.1.20"), {
       target: { value: "10.0.0.9" },
     });
-    commitFieldInput(screen.getByDisplayValue<HTMLInputElement>("0"), "5030");
+    commitFieldInput(screen.getAllByLabelText<HTMLInputElement>(/^Port/)[0], "5030");
     pressSubmit();
     await waitFor(async () => {
       const servers = await client.tcp.servers.retrieve({ rack: rack.key });

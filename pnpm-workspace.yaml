@@ -51,11 +51,6 @@ trustPolicyExclude:
 lockfile:
   includeResolutionSettings: true
 
-# Releases younger than pnpm's minimum age. Remove each one after it is a day old.
-minimumReleaseAgeExclude:
-  - playwright-core@1.66.0
-  - playwright@1.66.0
-
 overrides:
   # GHSA-9wv6-86v2-598j. Lift when @vercel/routing-utils ships a fixed version.
   '@vercel/routing-utils>path-to-regexp': 6.3.0
@@ -130,9 +125,12 @@ catalog:
   '@remotion/bundler': ^4.0.545
   '@remotion/renderer': ^4.0.545
   '@rolldown/plugin-babel': ^0.3.1
+  '@rollup/plugin-node-resolve': ^16.0.3
+  '@rollup/plugin-replace': ^6.0.3
   '@stylistic/eslint-plugin': ^6.0.1
   '@synnaxlabs/alamos': workspace:^
   '@synnaxlabs/arc': workspace:^
+  '@synnaxlabs/bench': workspace:^
   '@synnaxlabs/client': workspace:^
   '@synnaxlabs/drift': workspace:^
   '@synnaxlabs/eslint-config': workspace:^
@@ -232,6 +230,7 @@ catalog:
   remotion: ^4.0.545
   resend: ^6.39.0
   rolldown: ~1.2.19
+  rollup: ^4.62.2
   satteri: ^0.11.7
   sharp: ^0.35.5
   shiki: ^4.5.0

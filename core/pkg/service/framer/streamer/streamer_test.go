@@ -71,6 +71,7 @@ var _ = Describe("Streamer", Ordered, func() {
 		calcSvc := MustOpen(calcsvc.OpenService(ctx, calcsvc.ServiceConfig{
 			DB:      node.DB,
 			Channel: channelSvc,
+			Framer:  node.Framer,
 		}))
 		creator = calctestutil.Creator{
 			DB:          node.DB,
@@ -1146,6 +1147,33 @@ var _ = Describe("Streamer", Ordered, func() {
 			inlet.Close()
 			Eventually(outlet.Outlet()).Should(BeClosed())
 		})
+
+		It("Should send nothing when its input closes first", func(ctx SpecContext) {
+			ch := &channel.Channel{
+				Name:     UniqueChannelName(),
+				DataType: telem.Float32T,
+				Virtual:  true,
+			}
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return channelSvc.NewWriter(tx).Create(ctx, ch)
+			})).To(Succeed())
+			s := MustSucceed(streamerSvc.New(ctx, streamer.Config{
+				Keys:         []channel.Key{ch.Key()},
+				ThrottleRate: telem.Rate(5),
+			}))
+			sCtx, cancel := signal.Isolated()
+			inlet, outlet := confluencetestutil.Attach(s)
+			defer cancel()
+			s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
+			inlet.Close()
+			select {
+			case res, ok := <-outlet.Outlet():
+				Expect(ok).To(BeFalse(), "unexpected response: %v", res)
+			case <-time.After(2 * time.Second):
+				Fail("the streamer did not close its outlet")
+			}
+		},
+		)
 
 		It("Should not throttle when rate is 0", func(ctx SpecContext) {
 			ch := &channel.Channel{

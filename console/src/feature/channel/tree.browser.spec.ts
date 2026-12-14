@@ -8,8 +8,10 @@
 // included in the file licenses/APL.txt.
 
 import {
+  type arc,
   channel as channelClient,
   DataType,
+  impact,
   lineplot,
   type resource,
   task as taskClient,
@@ -49,7 +51,7 @@ import {
   waitForDelete,
 } from "@/feature/channel/testutil";
 import { ContextMenu } from "@/platform/context-menu";
-import { findLastButton, findSurface } from "@/platform/modals/testutil";
+import { findLastButton, findSurface, isModalDrawn } from "@/platform/modals/testutil";
 import {
   createResource,
   findTreeRow,
@@ -126,6 +128,31 @@ const createChannelUser = async (
     retrieve,
     grantRetrieve: async () => await grant("retrieve"),
   };
+};
+
+const programText = (path: string): string => `func a() f64 {\n    return ${path}\n}`;
+
+/** Creates a program whose text names the channel at path. */
+const createProgram = async (path: string): Promise<arc.Arc> =>
+  await client.arcs.create({
+    name: uniqueName("program"),
+    type: "automation",
+    source: { mode: "text", text: { raw: programText(path) } },
+  });
+
+const textOf = async (program: arc.Arc): Promise<string> => {
+  const { source } = await client.arcs.retrieve(program.key);
+  if (source.mode !== "text") throw new Error("expected a program written as text");
+  return source.text.raw;
+};
+
+/** Renames the tree row named from in the tree, and returns the new name. */
+const renameRow = async (from: string): Promise<string> => {
+  await openTreeRowContextMenu(from);
+  fireEvent.click(await screen.findByText("Rename"));
+  const renamed = uniqueName("renamed");
+  commitTextEdit(await awaitTextEditingElement(), renamed);
+  return renamed;
 };
 
 const renderChannelTree = async (host: ReturnType<typeof hostChannels>) =>
@@ -275,6 +302,14 @@ describe("channel/tree", () => {
       expect(await screen.findByText(ch.name)).toBeTruthy();
     });
 
+    it("leaves the data type out of the sidebar", async () => {
+      const ch = await createChannel();
+      await renderChannelTree(hostChannels(ch));
+      const row = await screen.findByRole("treeitem", { name: new RegExp(ch.name) });
+      expect(within(row).getByText(ch.name)).toBeVisible();
+      expect(within(row).getByText("Timestamp")).not.toBeVisible();
+    });
+
     it("renames a channel from the context menu", async () => {
       const ch = await createChannel();
       const host = hostChannels(ch);
@@ -287,6 +322,72 @@ describe("channel/tree", () => {
       await waitFor(async () =>
         expect((await client.channels.retrieve(ch.key)).name).toBe(renamed),
       );
+    });
+
+    it("asks before a rename edits a program that names the channel", async () => {
+      const ch = await createVirtualChannel(client);
+      const program = await createProgram(ch.name);
+      await renderChannelTree(hostChannels(ch));
+      const renamed = await renameRow(ch.name);
+      const dialog = await screen.findByRole("dialog");
+      await within(dialog).findByText(`Rename channel ${ch.name} to ${renamed}`);
+      const edited = await screen.findByRole("region", {
+        name: "Text edited to the new name",
+      });
+      await within(edited).findByText(program.name);
+      await waitFor(() =>
+        expect(findLastButton("Rename").getAttribute("aria-disabled")).toBeNull(),
+      );
+      fireEvent.click(findLastButton("Rename"));
+      await waitFor(async () => {
+        expect((await client.channels.retrieve(ch.key)).name).toBe(renamed);
+        expect(await textOf(program)).toBe(programText(renamed));
+      });
+    });
+
+    it("notes a rename by another viewer while the dialog asks", async () => {
+      const ch = await createVirtualChannel(client);
+      const program = await createProgram(ch.name);
+      await renderChannelTree(hostChannels(ch));
+      const renamed = await renameRow(ch.name);
+      await screen.findByRole("region", { name: "Text edited to the new name" });
+      await waitFor(() =>
+        expect(findLastButton("Rename").getAttribute("aria-disabled")).toBeNull(),
+      );
+      const other = uniqueName("other");
+      const change = impact.renameChannel(ch.key, other);
+      const { token } = await client.impact.plan(change);
+      await client.impact.apply(change, { token });
+      fireEvent.click(findLastButton("Rename"));
+      await screen.findByText("These records changed. Check them again.");
+      await waitFor(async () =>
+        expect((await client.channels.retrieve(ch.key)).name).toBe(other),
+      );
+      await within(screen.getByRole("dialog")).findByText(
+        `Rename channel ${other} to ${renamed}`,
+      );
+      await waitFor(() =>
+        expect(findLastButton("Rename").getAttribute("aria-disabled")).toBeNull(),
+      );
+      fireEvent.click(findLastButton("Rename"));
+      await waitFor(async () => {
+        expect((await client.channels.retrieve(ch.key)).name).toBe(renamed);
+        expect(await textOf(program)).toBe(programText(renamed));
+      });
+    });
+
+    it("shows the old name again when the user cancels the rename", async () => {
+      const ch = await createVirtualChannel(client);
+      const program = await createProgram(ch.name);
+      await renderChannelTree(hostChannels(ch));
+      const renamed = await renameRow(ch.name);
+      await screen.findByRole("region", { name: "Text edited to the new name" });
+      expect(await findTreeRow(renamed)).toBeTruthy();
+      fireEvent.click(findLastButton("Cancel"));
+      expect(await findTreeRow(ch.name)).toBeTruthy();
+      expect(screen.queryByText(renamed)).toBeNull();
+      expect((await client.channels.retrieve(ch.key)).name).toBe(ch.name);
+      expect(await textOf(program)).toBe(programText(ch.name));
     });
 
     it("shows the rename key on Rename in the menu the tree opens", async () => {
@@ -309,8 +410,7 @@ describe("channel/tree", () => {
       await renderChannelTree(hostChannels(ch));
       await openTreeRowContextMenu(ch.name);
       fireEvent.click(await screen.findByText("Delete"));
-      await screen.findByText(`Delete channel ${ch.name}`);
-      screen.getByRole("dialog", { name: `Delete channel ${ch.name}` });
+      await screen.findByRole("dialog", { name: `Delete channel ${ch.name}` });
       await screen.findByText(
         "Deletes the channel and its data. Nothing else uses it. " +
           "This action cannot be undone.",
@@ -376,13 +476,10 @@ describe("channel/tree", () => {
       await renderChannelTree(hostChannels(ch));
       await openTreeRowContextMenu(ch.name);
       fireEvent.click(await screen.findByText("Delete"));
-      // The opacity reads the reveal: vitest's toBeVisible counts an opacity of 0 as
-      // visible, as Playwright does.
-      const surface = findSurface();
-      expect(getComputedStyle(surface).opacity).toBe("0");
+      expect(isModalDrawn()).toBe(false);
       await screen.findByRole("region", { name: "Blocks the delete" });
-      await waitFor(() => expect(getComputedStyle(surface).opacity).toBe("1"));
-      expect(screen.getByRole("dialog")).toHaveFocus();
+      expect(isModalDrawn()).toBe(true);
+      expect(screen.getByRole("dialog").contains(document.activeElement)).toBe(true);
     });
 
     it("shows the spinner when the plan is slow, then the records", async () => {
@@ -394,11 +491,9 @@ describe("channel/tree", () => {
       // Everything under fake timers runs at once, so the plan is still in flight when
       // the spinner delay ends.
       vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-      let surface: HTMLElement;
       try {
         fireEvent.click(item);
-        surface = findSurface();
-        expect(getComputedStyle(surface).opacity).toBe("0");
+        expect(isModalDrawn()).toBe(false);
         act(() => {
           vi.advanceTimersByTime(1000);
         });
@@ -406,7 +501,7 @@ describe("channel/tree", () => {
         vi.useRealTimers();
       }
       screen.getByText("Listing the records that this delete touches");
-      await waitFor(() => expect(getComputedStyle(surface).opacity).toBe("1"));
+      await waitFor(() => expect(isModalDrawn()).toBe(true));
       await screen.findByRole("region", { name: "Blocks the delete" });
       expect(
         screen.queryByText("Listing the records that this delete touches"),
@@ -491,6 +586,24 @@ describe("channel/tree", () => {
       expect((await client.channels.retrieve(index.key)).key).toBe(index.key);
     });
 
+    // The device uses only the index, which the user opened the delete on.
+    it("names one channel to remove after Delete too picks a second", async () => {
+      const index = await createChannel();
+      await createLabJack(index);
+      const data = await createChannel({
+        dataType: DataType.FLOAT32,
+        isIndex: false,
+        index: index.key,
+      });
+      await openDelete(client, [index]);
+      fireEvent.click(
+        await screen.findByRole("checkbox", { name: `${data.name} Delete too` }),
+      );
+      await clickDelete();
+      await screen.findByText("1 record blocks the delete");
+      screen.getByText("Remove the channel from it, or cancel.");
+    });
+
     it("focuses the pick of the first blocker when the records arrive", async () => {
       const ch = await createChannel();
       const task = await createReadTask(client, [ch.key]);
@@ -549,6 +662,8 @@ describe("channel/tree", () => {
       fireEvent.click(item);
       const failed = "Failed to list the records that this delete touches";
       await screen.findByText(failed);
+      // The user can press Try again only once the dialog draws.
+      await waitFor(() => expect(isModalDrawn()).toBe(true));
       expect(findLastButton("Delete")).toHaveAttribute("aria-disabled", "true");
       await grantRetrieve();
       const retry = findLastButton("Try again");

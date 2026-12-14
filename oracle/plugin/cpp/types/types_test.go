@@ -99,6 +99,30 @@ var _ = Describe("C++ Types Plugin", func() {
 				ToNotContain("x::mem::indirect<std::vector<Where>>")
 		})
 
+		It("Should list the values of an enum that drops unknown values", func() {
+			source := `
+				@cpp output "client/cpp/thing"
+
+				Tag enum {
+					alpha = "alpha"
+					beta  = "beta"
+
+					@unknown drop
+				}
+
+				Thing struct {
+					tags Tag[]
+					more Tag[]?
+				}
+			`
+			resp := MustGenerate(source, "thing", loader, cppPlugin)
+			ExpectContent(resp, "thing/types.gen.h").ToContain(
+				"#include <set>",
+				"inline const std::set<std::string> TAG_VALUES = {\n"+
+					"    TAG_ALPHA,\n    TAG_BETA,\n};",
+			)
+		})
+
 		It("Should type filter lines to take plain values", func() {
 			AddFilterSchema(loader)
 			source := `
@@ -624,6 +648,19 @@ var _ = Describe("C++ Types Plugin", func() {
 				Expect(content).To(ContainSubstring(`std::string name = "";`))
 			},
 		)
+
+		It("Should give a bytes field the empty bytes as its default", func() {
+			source := `
+				@cpp output "client/cpp/opc"
+
+				Config struct {
+					data bytes = ""
+				}
+			`
+			resp := MustGenerate(source, "opc", loader, cppPlugin)
+			content := MustContentOf(resp, "types.gen.h")
+			Expect(content).To(ContainSubstring(`std::vector<std::uint8_t> data = {};`))
+		})
 
 		Context("parent omitted in C++", func() {
 			schema := func(parentDomain, childBody string) string {
@@ -2548,6 +2585,30 @@ var _ = Describe("C++ Union Generation", func() {
 				)
 		},
 	)
+
+	It("Should generate a file for a schema that holds only a union", func() {
+		source := `
+			@cpp output "out"
+
+			Auth union on type {
+				none {}
+				bearer {
+					token string
+				}
+
+				@doc value "holds the credentials."
+			}
+		`
+		resp := MustGenerate(source, "auth", loader, cppPlugin)
+		ExpectContent(resp, "types.gen.h").
+			ToContain(
+				`struct NoneAuth {`,
+				`struct BearerAuth {`,
+				`std::string token;`,
+				"/// @brief Auth holds the credentials.\nusing Auth = std::variant<NoneAuth, BearerAuth>;",
+				`Auth parse_auth(x::json::Parser parser);`,
+			)
+	})
 
 	It("Should emit resource helpers for a union", func() {
 		source := `

@@ -180,8 +180,9 @@ class DataType(StrEnum):
 
     @property
     def np(self) -> np.dtype:
-        """Converts a built-in DataType to a numpy type Scalar Type
-        :returns: The numpy type
+        """Returns the numpy dtype of the DataType.
+
+        :raises TypeError: If the DataType has no numpy type.
         """
         npt = _TO_NUMPY.get(self)
         if not isinstance(npt, np.dtype):
