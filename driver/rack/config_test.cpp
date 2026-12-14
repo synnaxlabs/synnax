@@ -1287,11 +1287,11 @@ TEST_F(RackConfigTest, EnvironmentSecureIgnoresSavedValue) {
     ASSERT_EQ(cfg.connection.ca_cert, "");
 }
 
-/// @brief it should fail on a SYNNAX_DRIVER_SECURE value that is not true, false, 1, or
-/// 0.
+/// @brief it should fail on a SYNNAX_DRIVER_SECURE value that is not true, false, yes,
+/// no, 1, or 0.
 TEST_F(RackConfigTest, EnvironmentSecureRejectsInvalidValue) {
     ASSERT_NIL(Config::save_conn_params(args, {.secure = true}));
-    x::env::set("SYNNAX_DRIVER_SECURE", "yes");
+    x::env::set("SYNNAX_DRIVER_SECURE", "on");
     x::defer::defer unset_env([] { x::env::unset("SYNNAX_DRIVER_SECURE"); });
     ASSERT_OCCURRED_AS_P(Config::resolve(args, brk), x::errors::VALIDATION);
 }
