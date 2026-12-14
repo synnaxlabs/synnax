@@ -1054,27 +1054,34 @@ func (p *Plugin) buildMapElementConversion(
 	case resolution.UnionForm:
 		goValType := p.resolveGoTypeLiteral(valArg, data)
 		prefix, name := p.resolveUnionTranslatorName(resolved, data)
-		return translatedMapElementConversion(keyType, goValType, prefix+name)
+		return translatedMapElementConversion(keyType, goValType, prefix+name, true)
 	case resolution.StructForm:
 		goValType := p.resolveGoTypeLiteral(valArg, data)
 		prefix, name := p.resolvePBTranslatorInfo(resolved, data)
-		return translatedMapElementConversion(keyType, goValType, prefix+name)
+		return translatedMapElementConversion(
+			keyType,
+			goValType,
+			prefix+name,
+			!isHand(resolved, data.table),
+		)
 	}
 	return nil
 }
 
 // translatedMapElementConversion returns the per-value conversion data of a Map field
-// whose values of Go type goValType convert through the pb translator named translator.
+// whose values of Go type goValType convert through the pb translator named translator,
+// which returns an error when hasError is true.
 func translatedMapElementConversion(
 	keyType, goValType, translator string,
+	hasError bool,
 ) *mapValueConversionData {
 	return &mapValueConversionData{
 		GoMapType:         fmt.Sprintf("map[%s]%s", keyType, goValType),
 		PBMapType:         fmt.Sprintf("map[%s]*%s", keyType, translator),
 		ForwardValueExpr:  translator + "ToPB(v)",
 		BackwardValueExpr: translator + "FromPB(v)",
-		ForwardHasError:   true,
-		BackwardHasError:  true,
+		ForwardHasError:   hasError,
+		BackwardHasError:  hasError,
 	}
 }
 
@@ -1690,12 +1697,6 @@ func (p *Plugin) generateStructConversion(
 	if isOptional {
 		deref = "*"
 	}
-	// Hand-written translators return no error.
-	hasError = true
-	if pbStruct, _ := findStructWithPB(actualStruct, data.table); pbStruct != nil &&
-		omit.IsHand(*pbStruct, "pb") {
-		hasError = false
-	}
 	forward = fmt.Sprintf(
 		"%s%sToPB(%s%s)",
 		translatorPrefix,
@@ -1709,7 +1710,14 @@ func (p *Plugin) generateStructConversion(
 		translatorStructName,
 		pbField,
 	)
-	return forward, backward, "", hasError
+	return forward, backward, "", !isHand(actualStruct, data.table)
+}
+
+// isHand reports whether s converts through hand-written pb translators, which return
+// no error.
+func isHand(s resolution.Type, table *resolution.Table) bool {
+	pbStruct, _ := findStructWithPB(s, table)
+	return pbStruct != nil && omit.IsHand(*pbStruct, "pb")
 }
 
 // instanceGoType returns the Go type of a generic use, such as filter.Set[uuid.UUID].

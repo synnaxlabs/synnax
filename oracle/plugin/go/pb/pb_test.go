@@ -1648,8 +1648,10 @@ var _ = Describe("Go PB Plugin", func() {
 					@pb
 
 					Fixed struct {
-						value color.Color
+						name     string = "fixed"
+						value    color.Color
 						optional color.Color?
+						byKey    map<string, color.Color>
 					}
 				`)
 					resp := MustGenerateMulti(loader, pbPlugin)
@@ -1657,9 +1659,14 @@ var _ = Describe("Go PB Plugin", func() {
 					ExpectContent(resp, "core/pkg/service/color/pb/translator.gen.go").
 						ToContain(
 							"Value: colorpb.ColorToPB(r.Value)",
-							"r.Value = colorpb.ColorFromPB(pb.Value)",
+							"\tif pb.Value != nil {\n"+
+								"\t\tr.Value = colorpb.ColorFromPB(pb.Value)\n",
+							"pb.Optional = colorpb.ColorToPB(*r.Optional)",
+							"val := colorpb.ColorFromPB(pb.Optional)",
+							"pb.ByKey[k] = colorpb.ColorToPB(v)",
+							"r.ByKey[k] = colorpb.ColorFromPB(v)",
 						).
-						ToNotContain("valueVal, err := colorpb.ColorToPB")
+						ToNotContain("err := colorpb.Color", "err = colorpb.Color")
 				},
 			)
 

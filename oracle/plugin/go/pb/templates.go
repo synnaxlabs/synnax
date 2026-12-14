@@ -109,7 +109,13 @@ func {{.Name}}FromPB(pb *{{.PBType}}) ({{.GoType}}, error) {
 {{- end}}
 {{- end}}
 {{- range .Fields}}
+{{- if and $defaults .IsMessage (not .BackwardCast)}}
+	if pb.{{.PBName}} != nil {
+		r.{{.GoName}} = {{.BackwardExpr}}
+	}
+{{- else}}
 	r.{{.GoName}} = {{.BackwardExpr}}
+{{- end}}
 {{- end}}
 {{- template "optionalFieldsFromPB" .}}
 {{- if .Defaults}}
@@ -353,10 +359,14 @@ func {{.SliceName}}FromPB(pbs []*{{.PBType}}) ([]{{.GoType}}, error) {
 {{- else}}
 	if pb.{{.PBName}} != nil {
 {{- if or .IsOptionalStruct .IsOptionalEnum}}
+{{- if .HasBackwardError}}
 		val, err := {{.BackwardExpr}}
 		if err != nil {
 			return {{$goType}}{}, err
 		}
+{{- else}}
+		val := {{.BackwardExpr}}
+{{- end}}
 {{- if .BackwardCast}}
 		r.{{.GoName}} = {{.BackwardCast}}(&val)
 {{- else}}
