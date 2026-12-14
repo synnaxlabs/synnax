@@ -240,6 +240,19 @@ class TestRerun:
         api = FakeApi(runs("PFF"), prior="failure")
         assert message(api, "o/r", attempt("success", 3, n=2)) == passes(3)
 
+    def test_a_pass_after_a_passed_attempt_does_not_post_again(self) -> None:
+        api = FakeApi(runs("PF"), prior="success")
+        assert message(api, "o/r", attempt("success", 2, n=2)) == ""
+
+    def test_a_third_attempt_reads_only_the_second(self) -> None:
+        api = FakeApi(runs("PF"), prior="success")
+        assert message(api, "o/r", attempt("success", 2, n=3)) == ""
+        assert "repos/o/r/actions/runs/9/attempts/2" in [c[0] for c in api.calls]
+
+    def test_a_pass_after_a_cancelled_attempt_decides_as_a_new_pass(self) -> None:
+        api = FakeApi(runs("PF"), prior="cancelled")
+        assert message(api, "o/r", attempt("success", 2, n=2)) == passes(1, "run")
+
     def test_a_failure_after_a_failed_attempt_does_not_post_again(self) -> None:
         api = FakeApi(runs("P"), prior="failure")
         assert message(api, "o/r", attempt("failure", 1, n=2)) == ""

@@ -29,9 +29,11 @@ script reads:
 
 A workflow that runs once a day posts each failure, since each failure starts a streak.
 
-When a later attempt of a run decides, the earlier attempt stands just before it. A
-later attempt that fails after a failed attempt does not post again. A later attempt
-that passes posts the recovery, unless a newer run already decided.
+When a later attempt of a run decides, the earlier attempt stands just before it. So a
+later attempt that passes after a failed attempt posts the recovery, and one that
+passes after a passed attempt does not post it again. A later attempt that fails after
+a failed attempt does not post again. A later attempt posts nothing when a newer run
+already decided.
 """
 
 import json
@@ -194,13 +196,12 @@ def message(api: Api, repo: str, run: dict[str, Any]) -> str:
         newer = listing(api, repo, run, f">{run['created_at']}", 1)
         if any(parse(r).decided for r in newer):
             return ""
-        prior = json.loads(
-            api(f"repos/{repo}/actions/runs/{run['id']}/attempts/{attempt - 1}")
-        )
-        if prior.get("conclusion") in FAILED:
-            if current.failed:
-                return ""
-            tail = [Run(current.created, prior["conclusion"]), current]
+        url = f"repos/{repo}/actions/runs/{run['id']}/attempts/{attempt - 1}"
+        prior = Run(current.created, json.loads(api(url)).get("conclusion") or "")
+        if prior.failed and current.failed:
+            return ""
+        if prior.decided:
+            tail = [prior, current]
     runs, complete = history(api, repo, run, tail)
     return decide(run["name"], run["html_url"], runs, complete)
 
