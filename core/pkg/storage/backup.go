@@ -168,7 +168,7 @@ func (b *Backups) create(v string) (Backup, error) {
 		Time:    time.Unix(now.Unix(), 0),
 		Version: v,
 	}
-	ts, err := b.fs.Sub(cesiumDir)
+	ts, err := b.openStore(cesiumDir)
 	if err != nil {
 		return Backup{}, err
 	}

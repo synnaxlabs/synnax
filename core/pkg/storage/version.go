@@ -11,6 +11,7 @@ package storage
 
 import (
 	"os"
+	"path"
 	"strings"
 
 	"github.com/synnaxlabs/cesium"
@@ -73,14 +74,10 @@ func (b *Backups) checkVersion(cfg LayerConfig) (*Update, error) {
 		return nil, err
 	}
 	if !hasMetadata {
-		// Exists is false too for a link to a disk that is not mounted. Sub fails on
-		// the link, so the recorded version stays and a later start still backs up the
-		// metadata.
-		if _, err = b.fs.Sub(kvDir); err != nil {
-			return nil, errors.Wrap(
-				err,
-				"failed to make the key-value directory (if it is a link, mount its disk)",
-			)
+		// The metadata can also be on a disk that is not mounted. To record the version
+		// then would skip the backup of the update.
+		if _, err = b.openStore(kvDir); err != nil {
+			return nil, err
 		}
 	}
 	var update *Update
@@ -123,7 +120,7 @@ const deleteIntentsVersion = "0.63.0-0"
 // checkOldLayout refuses time-series data that only a newer Core can read, which the
 // undo of an update by a Core before 0.63.0 leaves behind.
 func (b *Backups) checkOldLayout() error {
-	ts, err := b.fs.Sub(cesiumDir)
+	ts, err := b.openStore(cesiumDir)
 	if err != nil {
 		return err
 	}
@@ -135,11 +132,26 @@ func (b *Backups) checkOldLayout() error {
 }
 
 func (b *Backups) clearDeletes() error {
-	ts, err := b.fs.Sub(cesiumDir)
+	ts, err := b.openStore(cesiumDir)
 	if err != nil {
 		return err
 	}
 	return cesium.ClearDeletes(ts)
+}
+
+// openStore returns the directory of a store, and makes it when there is none. It fails
+// when name is a link to a directory that is missing, such as one on a disk that is not
+// mounted. A start can get past the error once the directory is back.
+func (b *Backups) openStore(name string) (xfs.FS, error) {
+	dir, err := b.fs.Sub(name)
+	if err != nil {
+		return nil, errors.Wrapf(
+			err,
+			"no data at %s: mount the disk that it links to, or put the directory back",
+			path.Join(b.cfg.Dirname, name),
+		)
+	}
+	return dir, nil
 }
 
 // readVersion returns the recorded version, or UnknownVersion when there is none.
