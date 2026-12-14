@@ -268,8 +268,8 @@ of the first head.
 
 | Call                                                                  | Status                                                                                                                                                                   | Contract                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Open`, `DB.Run`                                                      | Kept                                                                                                                                                                     | `Open` takes the database identity that the Core holds (§9.0) and runs recovery or the conversion; options inject the file system, clock, random source, the executor of owner steps and syncs, and a handler of errors that no call returns (§7), and set `WithReadsChecked` (`cesium/options.go:201`) and `WithVersion0Rewritable` (NEW), both false by default. `Run` runs the owners of §7 until its context ends                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `DB.Identity`                                                         | NEW                                                                                                                                                                      | Returns the database identity, whether this open converted the old layout, each file that the conversion left unread or emptied, with its time range, and each channel directory that it skipped, with the reason, for the Core's statuses (§9). After an open that converted, the Core stores it in the metadata store before it serves (§9.0)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `Open`, `DB.Run`                                                      | Kept                                                                                                                                                                     | `Open` takes the database identity that the Core holds and a function that stores a new one (`WithIdentityStore`, NEW; §9.0), and runs recovery or the conversion; options inject the file system, clock, random source, the executor of owner steps and syncs, and a handler of errors that no call returns (§7), and set `WithReadsChecked` (`cesium/options.go:201`) and `WithVersion0Rewritable` (NEW), both false by default. `Run` runs the owners of §7 until its context ends                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `DB.Identity`                                                         | NEW                                                                                                                                                                      | Returns the database identity, whether this open converted the old layout, each file that the conversion left unread or emptied, with its time range, and each channel directory that it skipped, with the reason, for the Core's statuses (§9). The Core stored it in the metadata store before the conversion wrote head 1 (§9.0)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `DB.OpenWriter`                                                       | Changed                                                                                                                                                                  | From RFC 0120 Phase 25 (one clock key before it), takes the groups (`Group`, NEW: its keys; the key whose stored stamps time them, or zero; and `Index`, until RFC 0120 Phase 50 the index key that is the group's clock, or zero), the type of each key, `Adaptive` (NEW: the one group may arrive in part, and a key that pauses often moves to a clock of its own), a start, `Bounded` (the claim grows with commits, as in `cesium/internal/unary/writer.go:129-134`), and `Unstored` (`cesium/writer_open.go:62-73`, for a stream-only write of a stored channel: it checks, stamps, and commits as any writer, takes no claim, writes no bytes, and streams with a number from 2^31 up that steps once per session, §5.7). Picks the clock of each group (§5.8), which `Writer.Clocks` (NEW) returns in the order of the groups. Refuses an overlap (§5.8)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `Writer.Write`, `Writer.Commit`                                       | Changed                                                                                                                                                                  | `Write` appends with no sync and returns the frame with alignments set. `Commit` makes the written samples visible and returns the end stamp. Both take the skip predicate of Phase 5 (§12); in test builds, a call into Cesium from inside it panics (`x/go/invariants`). `Commit` never syncs (§5.4). The framer persists a session as `main` does (`core/pkg/distribution/framer/writer/session.go:370-384`): it calls `Sync` after each commit with auto commit off, and after each auto commit with an auto persist interval of -1 (`writer.AlwaysIndexPersistOnAutoCommit`), and its background `Sync` covers the other auto commits on their interval (below). It answers such a commit only after the `Sync`, so the drainer, which commits with auto commit off, moves its offset only over durable samples, and the Kafka read task, which persists each auto commit, keeps RFC 0079's rule that an ack means the samples are on disk; a spec fills the disk during a drain                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `Writer.Sync`, `Writer.Close`                                         | `Sync` on `main` (`cesium/writer.go:81`), `Close` changed                                                                                                                | `Sync` makes every commit of the writer durable and returns when the log is durable through its entries. It is safe beside `Write` and `Commit`: under a short lock it moves the writer's entry to the end of its pending list (NEW) and waits with no lock, so a `Commit` during the wait goes into a new entry. It syncs the segments that the list names, then queues the list to the log owner in order. An entry stays in the list, reachable under the lock, until it is queued (§5.4). `Close` does the same and releases the claims and its segments after its last entry is acked. It also syncs each segment that it wrote since its last sync, past the committed length too, so after a clean close no byte past a durable end is dirty. While the log is failing (§6), it takes §5.4 step 4 for its unacked entries, as every writer does, returns the error, and releases its claims and its segments; step 4 has sealed each segment that those entries name, so no writer takes one over                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
@@ -827,7 +827,12 @@ to a writer, and the Core and its other writers go on.
    head name and a `<key>/meta.json`, run the conversion (§9). An empty root is new.
 4. Check that each part that the head names exists with its length, and read no part
    byte. A part that is missing or has another length is a bad part (§6, row 5c): the
-   open goes on.
+   open goes on. Then check the logs after the head. Both header copies of a log are
+   synced before its head or the next log exists. So when the root holds the head of a
+   newer generation or a log after it, the log of that generation must be there with a
+   header that passes. If not, synced entries are lost: refuse to open with
+   `ErrCorrupt`. Step 2 removes a head only after this check, since that head can be all
+   that shows the lost log.
 5. Replay the logs from the generation of the head, in order. A header copy must pass
    and hold the generation, the next sequence, and the `crc` of the last valid frame
    before it. A frame is valid when its magic, bounds, sequence, link, and `crc` pass. A
@@ -896,7 +901,7 @@ to a writer, and the Core and its other writers go on.
     is open, open logs a Restart, which then seals nothing, and the switch runs at once.
     When a segment is open (a clean stop before the switch ran), a Restart would seal a
     segment that a writer can take over, so open logs nothing, and the first commit
-    starts the switch. This holds for head 1 of a conversion (§9 step 6) and for any
+    starts the switch. This holds for head 1 of a conversion (§9 step 7) and for any
     other such head.
 
 ### 5.6 Seal, deletes, and compaction
@@ -1289,16 +1294,18 @@ the bad one, so repair loses only the records of the bad frame.
    the older segment had left the state or lost that range. Only pointers count, never
    the span of a segment, so a backfill into a gap overlaps nothing. When the older
    segment holds each sample of the newer one at the same alignment, the newer one is a
-   rewrite, and the older one leaves the state, as it does when its file is gone. Else
-   the record of a delete is lost, and repair makes that delete again: the older
-   segments of the key lose their samples in the time range of the newer pointer, and
-   each key that a clock times loses its samples at the same alignments. An orphan
-   segment whose samples a live segment of its key already holds (equal bytes in version
-   1, equal stamps in version 2) is the output of a lost rewrite: it is listed and
-   renamed `<S>.seg.unrecovered`, not placed. When the state holds the old segment of a
-   lost rewrite but its file is gone, the orphan takes the old segment's pointers, with
-   their alignments and time ranges, on an exact fit only. When two orphans fit one
-   segment, neither takes it.
+   rewrite, and the older one leaves the state, as it does when its file is gone. When
+   the newer one lacks some of those samples, nothing shows if a delete took them, so
+   the older file is listed and renamed `<S>.seg.unrecovered`. Else the record of a
+   delete is lost, and repair makes that delete again: the older segments of the key
+   lose their samples in the time range of the newer pointer, and each key that a clock
+   times loses its samples at the same alignments. An orphan segment whose samples a
+   live segment of its key already holds (equal bytes in version 1, equal stamps in
+   version 2) is the output of a lost rewrite: it is listed and renamed
+   `<S>.seg.unrecovered`, not placed. When the state holds the old segment of a lost
+   rewrite but its file is gone, the orphan takes the old segment's pointers, with their
+   alignments and time ranges, on an exact fit only. When two orphans fit one segment,
+   neither takes it.
 3. Rebuild the commits of the bad frame. For each segment, the samples between its
    committed length before the bad frame and the start of the first Commit after it that
    names the segment, skipped or not, are one range, from the full blocks that pass
@@ -1307,8 +1314,15 @@ the bad one, so repair loses only the records of the bad frame.
    two are data that a delete cut. A segment that a valid frame seals ends at the Seal's
    length, so samples that a refused commit wrote never return. Past the last pointer of
    an open segment, only the clock range is placed, to its last full checked block: a
-   lost commit may have skipped a data key, and nothing there shows it. A data range
-   whose clock has more than one segment that could time it is not placed and is listed.
+   lost commit may have skipped a data key, and nothing there shows it. An equal count
+   does not prove that a data range and a clock range are of the same commits, since a
+   commit can skip a key, so the alignments must prove it. A range is proven when the
+   first later Commit that names its segment lies as many samples past the last sample
+   of the key before the gap as the range holds, in one stretch. When that stretch
+   started in the gap, the distance counts from its first sample. A data range takes the
+   stamps of the clock range only when both are proven, both hold the same alignments,
+   each is the only range of its key, and no segment file of the clock stays unplaced.
+   Every other data range is not placed and is listed.
 4. List, with key, segment, bytes, and the time range where it is known:
    - each rebuilt range, which takes its own stretch;
    - each rebuilt clock range past the last pointer of a segment, which may hold samples
@@ -1549,12 +1563,13 @@ update backup of RFC 0102.
 5. Write the channel file of each key (§5.0). Sync it, every old data file, and each
    channel directory that the state names, through the sync pool. The old layout never
    synced them, and version 0 reads are not yet checked.
-6. Write the body of head 1 with every converted segment, log 1, and the file of log 2.
-   Sync each. `SyncDir` the root. The conversion writes no part: the first open asks one
-   switch (§5.5 step 11), which moves the sealed segments into one part (§5.3 step 3).
-7. Write the header sector of head 1 and sync. That sync is the commit point.
-8. The Core writes the database identity to the metadata store before it serves (§9.0).
-   The first open after that removes the `-DELETE-<n>` directories and each
+6. Write log 1 and the file of log 2. Sync each. `SyncDir` the root. Then the Core
+   writes the database identity to the metadata store and syncs it (§9.0).
+7. Write the body of head 1 with every converted segment, and sync. Then write its
+   header sector, and sync. That last sync is the commit point. The conversion writes no
+   part: the first open asks one switch (§5.5 step 11), which moves the sealed segments
+   into one part (§5.3 step 3).
+8. The first open after that removes the `-DELETE-<n>` directories and each
    `<start>-<end>.truncated.tmp` of an old truncate, whose bytes the data file still
    holds (`cesium/internal/unary/truncate.go:172-174`). It keeps `<N>.domain_temp` and
    `<N>.domain_gc` and logs each: the old compaction renames with no sync
@@ -1596,63 +1611,64 @@ The check runs before 0.63 backs up or marks an update, so the refusal changes n
 The other way on is to run `synnax repair --convert` of the newer version and then start
 0.63. Neither loses a file. Because of that undo, the new layout is also tied to a mark
 that every undo rolls back: the Core keeps the database identity in the metadata store,
-writes it after each conversion (step 8 of §9), and passes it to `Open`. A root that
-holds a head refuses the open when the caller holds no identity (`WithIdentity(0)`) or
-another one, so a lost record or a restored metadata backup never hides acked samples.
-The error names two ways on, each run with the Core stopped: `synnax repair --convert`
-after a real undo, and `synnax repair --adopt` after a lost or restored record. A
-converting update is one whose From version is older than the first release that writes
-segments. While one has not committed, the Core runs `--convert` itself and raises a
-warning status, since it served nothing from the new layout, so `--convert` loses
-nothing. A crash between the commit point and the identity write needs no `--convert`:
-the next start undoes the update, which renames the new files, and the start after
-`synnax update retry` converts again (`core/pkg/storage/update.go:126-150`). Each way on
-says what the other would keep and asks, and `--yes` skips the question. `--adopt`
-writes the newest head's identity to the metadata store. `--convert` renames the files
-of the new layout in each channel directory, then those of the root, then the head or
-log it read the identity from, to `<name>.<id>.undone` inside its directory. The id is
-the identity of the undone database, or the next id up while a file that is still to
-rename would take a name in use (`freeID`, `cesium/backup.go:210`). So a second undo
-never replaces the files of the first. A file that the undo renamed before a crash does
-not count, so a rerun reads the same identity and goes on with the same id. It syncs
-each directory, and the next start converts from the old files as they are now. A
-refused start of an update has already undone the update (RFC 0102), and neither way on
-is part of an update, so `synnax update retry` then goes on. A drop removes every file
-of its key's directory but the `.undone` files, so a channel that reuses an undone
-channel's key never deletes that telemetry. Telemetry that the new binary wrote is lost,
-so the new binary's `synnax update undo` across the conversion warns and asks before it
-runs; `--yes` skips the question, and with no answer or no terminal the undo refuses.
-The old binary's undo cannot ask: `Open` reports that it converted (`DB.Identity`), and
-once its status service opens the Core raises a warning status that names the cost of an
-undo. The release notes say it too. An update that keeps the Cesium formats backs up and
-restores no Cesium file: from Phase 8, a restore accepts a backup with no Cesium files
-and runs no `RestoreMeta` for it, and it still runs `RestoreMeta` for a backup from a
-release older than the first that writes segments. Its undo leaves the live state, and
-the start check of §4.1 handles the keys that the restored channel table does not hold.
-No background work rewrites or unlinks a version 0 file while a backup from a release
-older than the first that writes segments exists (§5.1), so an undo finds every old file
-that the user did not delete. A user delete may unlink one. The old binary then fails a
-read over that range, and the next conversion drops the samples of each pointer whose
-file is gone, with a warning that names it. An index pointer stays as a mark with no
-stamps, so the data of another key in its range is cut too, and no sample takes the
-stamps of a later pointer. No delete and no start removes `.undone` files: a person
-deletes them by hand once their telemetry is not needed. A first start that fails or is
-stopped again and again would leave up to 1.5 GB of `.undone` files each time, from a
-conversion that no client used. So the undo of the new binary removes the new files in
-place of the rename, in the same order, in two cases:
+writes it in each conversion, before head 1 (step 6 of §9), and passes it to `Open`. A
+root that holds a head refuses the open when the caller holds no identity
+(`WithIdentity(0)`) or another one, so a lost record or a restored metadata backup never
+hides acked samples. The error names two ways on, each run with the Core stopped:
+`synnax repair --convert` after a real undo, and `synnax repair --adopt` after a lost or
+restored record. A converting update is one whose From version is older than the first
+release that writes segments. While one has not committed, the Core runs `--convert`
+itself and raises a warning status, since it served nothing from the new layout, so
+`--convert` loses nothing. A crash before the update commits needs no `--convert`: the
+next start undoes the update, and the start after `synnax update retry` converts again
+(`core/pkg/storage/update.go:126-150`). Each way on says what the other would keep and
+asks, and `--yes` skips the question. `--adopt` writes the newest head's identity to the
+metadata store. `--convert` renames the files of the new layout in each channel
+directory, then those of the root, then the head or log it read the identity from, to
+`<name>.<id>.undone` inside its directory. The id is the identity of the undone
+database, or the next id up while a file that is still to rename would take a name in
+use (`freeID`, `cesium/backup.go:210`). So a second undo never replaces the files of the
+first. A file that the undo renamed before a crash does not count, so a rerun reads the
+same identity and goes on with the same id. It syncs each directory, and the next start
+converts from the old files as they are now. A refused start of an update has already
+undone the update (RFC 0102), and neither way on is part of an update, so
+`synnax update retry` then goes on. A drop removes every file of its key's directory but
+the `.undone` files, so a channel that reuses an undone channel's key never deletes that
+telemetry. Telemetry that the new binary wrote is lost, so the new binary's
+`synnax update undo` across the conversion warns and asks before it runs; `--yes` skips
+the question, and with no answer or no terminal the undo refuses. The old binary's undo
+cannot ask: `Open` reports that it converted (`DB.Identity`), and once its status
+service opens the Core raises a warning status that names the cost of an undo. The
+release notes say it too. An update that keeps the Cesium formats backs up and restores
+no Cesium file: from Phase 8, a restore accepts a backup with no Cesium files and runs
+no `RestoreMeta` for it, and it still runs `RestoreMeta` for a backup from a release
+older than the first that writes segments. Its undo leaves the live state, and the start
+check of §4.1 handles the keys that the restored channel table does not hold. No
+background work rewrites or unlinks a version 0 file while a backup from a release older
+than the first that writes segments exists (§5.1), so an undo finds every old file that
+the user did not delete. A user delete may unlink one. The old binary then fails a read
+over that range, and the next conversion drops the samples of each pointer whose file is
+gone, with a warning that names it. An index pointer stays as a mark with no stamps, so
+the data of another key in its range is cut too, and no sample takes the stamps of a
+later pointer. No delete and no start removes `.undone` files: a person deletes them by
+hand once their telemetry is not needed. A first start that fails or is stopped again
+and again would leave up to 1.5 GB of `.undone` files each time, from a conversion that
+no client used. So the undo of the new binary removes the new files in place of the
+rename, in the same order, in two cases:
 
-- The conversion did not reach its commit point. The root holds no head but head 1,
-  whose header sector is missing or zeros, and no log but 1 and 2, neither with a frame,
-  and no channel directory holds a segment file. Steps 5 and 6 of §9 leave exactly that,
-  and it holds no acked byte (§5.5 step 2).
-- The update wrote its database identity and has not committed. The metadata backup
-  holds no identity, and the live metadata store holds that of the newest head, which
-  proves that this update converted.
+- The conversion did not write its identity. The root holds no head and no log but 1 and
+  2, neither with a frame, and no channel directory holds a segment file. Steps 5 and 6
+  of §9 leave exactly that, and it holds no acked byte.
+- The conversion wrote its identity, and the update has not committed. The metadata
+  backup holds no identity, the live metadata store holds one, and the newest head that
+  passes its checks carries that identity, or no head passes. The conversion writes the
+  identity only after it removed each head and log of the root that could not open, so
+  every new file is from this update, which served nothing.
 
-A stop between the two, after the commit point and before the identity write, still
-renames and leaves one set of `.undone` files: a root with acked samples under a
-restored metadata store looks the same. Each other undo renames too, and so does every
-undo of 0.63.
+A backup that does not open proves nothing, so that undo renames, and so does a rerun
+that finds `.undone` files of the same identity. Each other undo renames too, since a
+root with acked samples under a restored metadata store can look the same, and so does
+every undo of 0.63.
 
 ### 9.1 What is owed
 
