@@ -166,8 +166,7 @@ export interface MoveGroupsChangeZ extends MoveGroupsChangeZSchema {}
 export const moveGroupsChangeZ: MoveGroupsChangeZ = moveGroupsChangeZSchema;
 export interface MoveGroupsChange extends z.infer<typeof moveGroupsChangeZ> {}
 
-/** ImportChange imports one file, and plans each raw channel key that it holds. */
-export const importChangeZ = z.object({
+const importChangeZSchema = z.object({
   type: z.literal("import"),
   /** file is the text of the file to import, as the import route takes it. */
   file: z.string(),
@@ -181,6 +180,10 @@ export const importChangeZ = z.object({
   /** group is the group to put the imported record in. */
   group: group.keyZ.optional(),
 });
+type ImportChangeZSchema = typeof importChangeZSchema;
+export interface ImportChangeZ extends ImportChangeZSchema {}
+/** ImportChange imports one file, and plans each raw channel key that it holds. */
+export const importChangeZ: ImportChangeZ = importChangeZSchema;
 export interface ImportChange extends z.infer<typeof importChangeZ> {}
 
 export const CHANGE_TYPES = [
@@ -363,12 +366,15 @@ export interface MoveGroupsResponseZ extends MoveGroupsResponseZSchema {}
 export const moveGroupsResponseZ: MoveGroupsResponseZ = moveGroupsResponseZSchema;
 export interface MoveGroupsResponse extends z.infer<typeof moveGroupsResponseZ> {}
 
-/** ImportResponse answers an import of a file. */
-export const importResponseZ = z.object({
+const importResponseZSchema = z.object({
   type: z.literal("import"),
   /** plan is the plan of the import. */
   plan: planZ,
 });
+type ImportResponseZSchema = typeof importResponseZSchema;
+export interface ImportResponseZ extends ImportResponseZSchema {}
+/** ImportResponse answers an import of a file. */
+export const importResponseZ: ImportResponseZ = importResponseZSchema;
 export interface ImportResponse extends z.infer<typeof importResponseZ> {}
 
 export const RESPONSE_TYPES = [
