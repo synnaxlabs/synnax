@@ -87,7 +87,7 @@ func (r Renderer) Literal(
 		}
 		return ""
 	case resolution.ValueKindArray:
-		elem := arrayElementType(typeRef)
+		elem := arrayElementType(typeRef, r.Table)
 		parts := make([]string, 0, len(val.Elements))
 		for _, el := range val.Elements {
 			parts = append(parts, r.Literal(elem, el))
@@ -179,9 +179,12 @@ func fieldName(field resolution.Field) string {
 	return keywords.Escape(name)
 }
 
-func arrayElementType(typeRef resolution.TypeRef) resolution.TypeRef {
-	if typeRef.Name == "Array" && len(typeRef.TypeArgs) > 0 {
-		return typeRef.TypeArgs[0]
+func arrayElementType(
+	typeRef resolution.TypeRef,
+	table *resolution.Table,
+) resolution.TypeRef {
+	if elem, ok := resolution.ArrayElement(typeRef, table); ok {
+		return elem
 	}
 	return typeRef
 }
