@@ -7,14 +7,14 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-from typing import Any, Literal, overload
+from typing import Any, Literal, get_args, overload
 
 from pydantic import BaseModel, Field
 
 from alamos import NOOP, Instrumentation
 from freighter import Empty, UnaryClient
 from synnax import group as group_
-from synnax.exceptions import NotFoundError
+from synnax.exceptions import NotFoundError, ValidationError
 from synnax.rack import actions_gen
 from synnax.rack.types_gen import (
     Cursor,
@@ -262,11 +262,16 @@ class Client:
             otherwise a list of racks. The list leaves out keys that do not exist.
         :raises NotFoundError: If one rack is wanted and none matches.
         :raises MultipleFoundError: If one rack is wanted and more than one matches.
-        :raises ValidationError: If a filter field is None, or if one rack is wanted
-            beside a limit or a cursor.
+        :raises ValidationError: If a filter field is None, if ``integration`` is not an
+            integration, or if one rack is wanted beside a limit or a cursor.
         """
         if key is not None:
             fields["key"] = key
+        if integration is not None and integration not in get_args(Integration):
+            raise ValidationError(
+                f"{integration!r} is not an integration. Valid: "
+                + ", ".join(get_args(Integration))
+            )
         single = returns_one(fields, one, limit=limit, after=after)
         flat = Where(
             key=None if keys is None else filter.Set[Key](in_=keys),
@@ -295,6 +300,8 @@ class Client:
         :returns: The embedded rack with the lowest key that matches.
         :raises NotFoundError: If no embedded rack matches.
         """
+        if integration is not None and integration not in get_args(Integration):
+            raise NotFoundError(f"No embedded rack runs the {integration} integration")
         if integration not in self._embedded_racks:
             racks = self.retrieve(embedded=True, integration=integration, limit=1)
             if len(racks) == 0:

@@ -331,3 +331,8 @@ class TestRackIntegrations:
         """Should drop an integration that this client does not know."""
         r = rack.Rack.model_validate({"name": "r", "integrations": ["ni", "future"]})
         assert r.integrations == ["ni"]
+
+    def test_retrieve_unknown_integration(self, client: sy.Synnax) -> None:
+        """Should refuse a retrieve by an integration that is not one."""
+        with pytest.raises(sy.ValidationError, match="'future' is not an integration"):
+            untyped(client.racks.retrieve)(integration="future")

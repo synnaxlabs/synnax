@@ -71,10 +71,33 @@ jobs:
       - name: Check the oldest supported TypeScript
         run: scripts/check_declarations_ts.sh --window
 
-  # Outside CI, so a new Deno or Bun release fails neither PRs nor a Release that reuses
-  # this run.
+  # Not in PR CI, so a Node.js end of life or a new LTS line never fails every open PR.
+  node-lines:
+    name: Check the Node.js lines against the release schedule
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: |
+            .github/scripts
+            .github/workflows
+            alamos/ts
+            client/ts
+            freighter/ts
+            x/ts
+          persist-credentials: false
+
+      - name: Check the Node.js lines
+        run: python3 .github/scripts/check_node_lines.py
+
+  # Outside CI, so a new Deno, Bun, or Electron release fails neither PRs nor a Release
+  # that reuses this run.
   latest-runtimes:
-    name: Smoke-test the client on the latest Deno and Bun
+    name: Smoke-test the client on the latest Deno, Bun, and Electron
     needs: ci
     if: ${{ !cancelled() && needs.ci.outputs.core_image != '' }}
     permissions:
@@ -113,6 +136,7 @@ jobs:
     with:
       directory: ${{ matrix.directory }}
       newest: true
+      windows: true
 
   newest-python-freighter:
     name: Test Freighter on the newest dependencies
@@ -126,6 +150,7 @@ jobs:
       directory: freighter/py
       freighter_image: ${{ needs.ci.outputs.freighter_image }}
       newest: true
+      windows: true
 
   newest-python-client:
     name: Test the Python client on the newest dependencies
@@ -140,6 +165,7 @@ jobs:
       directory: client/py
       newest: true
       type_check_dir: ./synnax ./examples ./tests
+      windows: true
     secrets:
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
 
@@ -319,6 +345,7 @@ jobs:
       - go-bench-base
       - go-bench
       - typescript-window
+      - node-lines
       - latest-runtimes
       - newest-python
       - newest-python-freighter

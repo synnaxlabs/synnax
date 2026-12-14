@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { device, Synnax, task } from "@synnaxlabs/client";
+import type { Synnax, task } from "@synnaxlabs/client";
 import { deep, type record } from "@synnaxlabs/x";
 import type { FC } from "react";
 import * as z from "zod";
@@ -37,7 +37,11 @@ export const createSchemas = <Type extends string, C extends z.ZodType<Config>>(
   }) as const satisfies task.Schemas;
 
 /** A device that a task form renders against. */
-export type FormDevice = Pick<device.Device, "key" | "name" | "configured">;
+export interface FormDevice {
+  key: string;
+  name: string;
+  configured: boolean;
+}
 
 interface CreateFormParams<D extends FormDevice, C extends ConfigZ> {
   device: DeviceModule<D>;

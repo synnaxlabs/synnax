@@ -233,10 +233,7 @@ var _ = Describe("Open", func() {
 						)).To(Succeed())
 						Expect(stop()).To(Succeed())
 						Expect(db.Close()).To(Succeed())
-						name := strconv.Itoa(int(key)) + "/channel"
-						f := MustSucceed(s.Open(name, os.O_RDWR))
-						MustSucceed(f.WriteAt([]byte{0xFF}, 8))
-						Expect(f.Close()).To(Succeed())
+						name := damageChannelFile(s, key)
 						db, errs := openReporting(ctx, s, cesium.WithPointerLog())
 						Expect(errs).To(Receive(beMarked(cesium.ErrMetaInvalid)))
 						Expect(errs).ToNot(Receive())
@@ -878,6 +875,17 @@ func setMeta(s fs.FS, key cesium.ChannelKey, fields map[string]any) {
 	w := MustSucceed(dir.Open("meta.json", os.O_CREATE|os.O_RDWR))
 	MustSucceed(w.Write(MustSucceed(json.Marshal(meta))))
 	Expect(w.Close()).To(Succeed())
+}
+
+// damageChannelFile makes the channel file of key in s, on the pointer log layout, fail
+// its check, and returns the name of the file.
+func damageChannelFile(s fs.FS, key cesium.ChannelKey) string {
+	GinkgoHelper()
+	name := channelKeyToPath(key) + "/channel"
+	f := MustSucceed(s.Open(name, os.O_RDWR))
+	MustSucceed(f.WriteAt([]byte{0xFF}, 8))
+	Expect(f.Close()).To(Succeed())
+	return name
 }
 
 // openReporting opens a DB on s with opts and an error handler that sends each error to
