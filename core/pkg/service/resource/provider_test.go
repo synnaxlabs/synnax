@@ -275,7 +275,7 @@ var _ = Describe("TableProvider", func() {
 	})
 
 	Describe("Hidden", func() {
-		var provider *resource.TableProvider[string, channelEntry]
+		var provider *resource.TableProvider[string, *channelEntry]
 		BeforeEach(func(ctx SpecContext) {
 			channels.create(
 				ctx,
@@ -308,7 +308,7 @@ var _ = Describe("TableProvider", func() {
 					armed     bool
 					searchErr error
 					lagging   *gorp.DB
-					p         *resource.TableProvider[string, channelEntry]
+					p         *resource.TableProvider[string, *channelEntry]
 				)
 				lagging = DeferClose(gorp.Wrap(
 					laggingKV{DB: memkv.New(), applied: func() {
@@ -331,7 +331,7 @@ var _ = Describe("TableProvider", func() {
 				f.create(ctx, lagging, channelEntry{Key: "1", Name: "pump"})
 				armed = true
 				Expect(f.table.NewDelete().
-					Where(gorp.MatchKeys[string, channelEntry]("1")).
+					Where(gorp.MatchKeys[string, *channelEntry]("1")).
 					Exec(ctx, lagging)).To(Succeed())
 				Expect(armed).To(BeFalse())
 				Expect(searchErr).ToNot(HaveOccurred())
@@ -350,7 +350,7 @@ var _ = Describe("TableProvider", func() {
 	})
 
 	Describe("HiddenKey", func() {
-		var provider *resource.TableProvider[string, channelEntry]
+		var provider *resource.TableProvider[string, *channelEntry]
 		BeforeEach(func(ctx SpecContext) {
 			channels.create(
 				ctx,

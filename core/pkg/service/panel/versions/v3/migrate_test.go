@@ -47,12 +47,12 @@ var _ = Describe("ArcExplorerTabsMigration", func() {
 	BeforeEach(func(ctx SpecContext) {
 		db = DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v3.Key, v3.Panel]{DB: db}))
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v3.Key, *v3.Panel]{DB: db}))
 	})
 
 	migrate := func(ctx SpecContext, panels ...v3.Panel) []v3.Panel {
 		GinkgoHelper()
-		Expect(gorp.NewCreate[v3.Key, v3.Panel]().Entries(&panels).Exec(ctx, db)).
+		Expect(gorp.NewCreate[v3.Key, *v3.Panel]().Entries(&panels).Exec(ctx, db)).
 			To(Succeed())
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 			DB:         db,
@@ -61,9 +61,8 @@ var _ = Describe("ArcExplorerTabsMigration", func() {
 		})).To(Succeed())
 		got := make([]v3.Panel, len(panels))
 		for i, p := range panels {
-			Expect(gorp.NewRetrieve[v3.Key, v3.Panel]().
-				Where(gorp.MatchKeys[v3.Key, v3.Panel](p.Key)).
-				Entry(&got[i]).
+			Expect(gorp.BindValue(gorp.NewRetrieve[v3.Key, *v3.Panel]().
+				Where(gorp.MatchKeys[v3.Key, *v3.Panel](p.Key)), &got[i]).
 				Exec(ctx, db)).To(Succeed())
 		}
 		return got

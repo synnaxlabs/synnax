@@ -210,7 +210,7 @@ var _ = Describe("Service", func() {
 					PDO:             "Input",
 				}},
 			}
-			Expect(gorp.WrapWriter[uuid.UUID, v1.ReadConfig](db).Set(ctx, read)).
+			Expect(gorp.WrapWriter[uuid.UUID, *v1.ReadConfig](db).Set(ctx, &read)).
 				To(Succeed())
 			var write v1.WriteConfig
 			write.Key = uuid.New()
@@ -218,7 +218,7 @@ var _ = Describe("Service", func() {
 				BaseWriteChannel: v1.BaseWriteChannel{Key: "c", Device: "slave"},
 				PDO:              "Output",
 			}}}
-			Expect(gorp.WrapWriter[uuid.UUID, v1.WriteConfig](db).Set(ctx, write)).
+			Expect(gorp.WrapWriter[uuid.UUID, *v1.WriteConfig](db).Set(ctx, &write)).
 				To(Succeed())
 			svc := MustOpen(ethercat.OpenService(ctx, ethercat.ServiceConfig{
 				DB:     db,
@@ -270,7 +270,7 @@ var _ = Describe("Service", func() {
 				BaseWriteChannel: v1.BaseWriteChannel{Key: "c", Device: "missing"},
 				PDO:              "Output",
 			}}}
-			Expect(gorp.WrapWriter[uuid.UUID, v1.WriteConfig](db).Set(ctx, write)).
+			Expect(gorp.WrapWriter[uuid.UUID, *v1.WriteConfig](db).Set(ctx, &write)).
 				To(Succeed())
 			svc := MustOpen(ethercat.OpenService(ctx, ethercat.ServiceConfig{
 				DB:     db,
@@ -316,7 +316,7 @@ var _ = Describe("Service", func() {
 					},
 				},
 			}
-			Expect(gorp.NewCreate[device.Key, device.Device]().
+			Expect(gorp.NewCreate[device.Key, *device.Device]().
 				Entry(&slave).Exec(ctx, db)).To(Succeed())
 			var read v1.ReadConfig
 			read.Key = uuid.New()
@@ -324,7 +324,7 @@ var _ = Describe("Service", func() {
 				BaseReadChannel: v1.BaseReadChannel{Key: "a", Device: "python"},
 				PDO:             "Value",
 			}}}
-			Expect(gorp.WrapWriter[uuid.UUID, v1.ReadConfig](db).Set(ctx, read)).
+			Expect(gorp.WrapWriter[uuid.UUID, *v1.ReadConfig](db).Set(ctx, &read)).
 				To(Succeed())
 			svc := MustOpen(ethercat.OpenService(ctx, ethercat.ServiceConfig{
 				DB:     db,

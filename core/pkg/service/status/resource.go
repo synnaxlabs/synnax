@@ -15,8 +15,8 @@ import (
 )
 
 // Resources returns the resource.Provider of statuses.
-func (s *Service) Resources() *resource.TableProvider[Key, Status[any]] {
-	return resource.NewTableProvider(resource.TableProviderConfig[Key, Status[any]]{
+func (s *Service) Resources() *resource.TableProvider[Key, *Status[any]] {
+	return resource.NewTableProvider(resource.TableProviderConfig[Key, *Status[any]]{
 		Table:  s.table,
 		Search: s.indexes.search,
 		ID:     ResourceID,

@@ -110,7 +110,7 @@ func StageRemovals(ctx context.Context, tx gorp.Tx, removals ...Removal) error {
 			To:   r.Member,
 		}
 	}
-	return gorp.WrapWriter[string, ontology.Relationship](tx).Set(ctx, rels...)
+	return gorp.WrapWriter[string, *ontology.Relationship](tx).Set(ctx, rels...)
 }
 
 func isReason(t ontology.RelationshipType) bool {

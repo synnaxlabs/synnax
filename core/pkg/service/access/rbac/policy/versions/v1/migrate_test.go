@@ -38,7 +38,7 @@ var _ = Describe("WorkspaceObjectsMigration", func() {
 				{Type: resource.TypeChannel, Key: "1"},
 			},
 		}
-		Expect(gorp.NewCreate[v1.Key, v1.Policy]().Entry(&p).Exec(ctx, db)).
+		Expect(gorp.NewCreate[v1.Key, *v1.Policy]().Entry(&p).Exec(ctx, db)).
 			To(Succeed())
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 			DB:         db,
@@ -46,9 +46,9 @@ var _ = Describe("WorkspaceObjectsMigration", func() {
 			Migrations: []gorp.Migration{v1.WorkspaceObjectsMigration},
 		})).To(Succeed())
 		var got v1.Policy
-		Expect(gorp.NewRetrieve[v1.Key, v1.Policy]().
-			Where(gorp.MatchKeys[v1.Key, v1.Policy](p.Key)).
-			Entry(&got).Exec(ctx, db)).To(Succeed())
+		Expect(gorp.BindValue(gorp.NewRetrieve[v1.Key, *v1.Policy]().
+			Where(gorp.MatchKeys[v1.Key, *v1.Policy](p.Key)),
+			&got).Exec(ctx, db)).To(Succeed())
 		Expect(got.Objects).To(Equal([]resource.ID{
 			{Type: resource.TypeProject, Key: "a1b2"},
 			{Type: resource.TypeProject},
@@ -62,7 +62,7 @@ var _ = Describe("NameMigration", func() {
 		GinkgoHelper()
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
-		Expect(gorp.NewCreate[v1.Key, v1.Policy]().Entry(&in).Exec(ctx, db)).
+		Expect(gorp.NewCreate[v1.Key, *v1.Policy]().Entry(&in).Exec(ctx, db)).
 			To(Succeed())
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 			DB:         db,
@@ -70,9 +70,9 @@ var _ = Describe("NameMigration", func() {
 			Migrations: []gorp.Migration{v1.NameMigration},
 		})).To(Succeed())
 		var out v1.Policy
-		Expect(gorp.NewRetrieve[v1.Key, v1.Policy]().
-			Where(gorp.MatchKeys[v1.Key, v1.Policy](in.Key)).
-			Entry(&out).Exec(ctx, db)).To(Succeed())
+		Expect(gorp.BindValue(gorp.NewRetrieve[v1.Key, *v1.Policy]().
+			Where(gorp.MatchKeys[v1.Key, *v1.Policy](in.Key)),
+			&out).Exec(ctx, db)).To(Succeed())
 		return out
 	}
 	key := uuid.MustParse("1a2b3c4d-0000-0000-0000-000000000000")

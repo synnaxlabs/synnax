@@ -421,11 +421,11 @@ var _ = Describe("Cutover", func() {
 							c.Key = uuid.New()
 						}
 						c.Device = dev.Key
-						err = gorp.NewCreate[uuid.UUID, v1.ReadConfig]().
+						err = gorp.NewCreate[uuid.UUID, *v1.ReadConfig]().
 							Entry(&c).Exec(ctx, tx)
 					case v2.WriteConfig:
 						c.Key, c.Device = uuid.New(), dev.Key
-						err = gorp.NewCreate[uuid.UUID, v2.WriteConfig]().
+						err = gorp.NewCreate[uuid.UUID, *v2.WriteConfig]().
 							Entry(&c).Exec(ctx, tx)
 					case taskv2.Task:
 						if c.Key == (uuid.UUID{}) {
@@ -434,10 +434,10 @@ var _ = Describe("Cutover", func() {
 						if c.Config != nil {
 							c.Config["device"] = dev.Key
 						}
-						err = gorp.NewCreate[taskv2.Key, taskv2.Task]().
+						err = gorp.NewCreate[taskv2.Key, *taskv2.Task]().
 							Entry(&c).Exec(ctx, tx)
 					case taskv3.Task:
-						err = gorp.NewCreate[taskv3.Key, taskv3.Task]().
+						err = gorp.NewCreate[taskv3.Key, *taskv3.Task]().
 							Entry(&c).Exec(ctx, tx)
 					}
 					if err != nil {
@@ -760,9 +760,9 @@ var _ = Describe("Cutover", func() {
 		gone.Device = "missing"
 		stored := MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[
 			uuid.UUID,
-			v2.WriteConfig,
+			*v2.WriteConfig,
 		]{DB: e.db, Name: config.TableName("opc_write")}))
-		Expect(gorp.NewCreate[uuid.UUID, v2.WriteConfig]().
+		Expect(gorp.NewCreate[uuid.UUID, *v2.WriteConfig]().
 			Entries(&[]v2.WriteConfig{moved, gone}).
 			Exec(ctx, e.db)).To(Succeed())
 		Expect(stored.Close()).To(Succeed())

@@ -28,7 +28,7 @@ func MigrateLog(ctx context.Context, old v3.Log) (Log, error) {
 // RangeMigration deletes each stored v3 log that a range owns, and logs a warning
 // for each.
 var RangeMigration = projectv3.NewDeleteMigration(
-	projectv3.DeleteConfig[v3.Key, v3.Log]{
+	projectv3.DeleteConfig[v3.Key, *v3.Log]{
 		Name:   "v62_log_delete_range_owned",
 		Type:   resource.TypeLog,
 		NameOf: func(e v3.Log) string { return e.Name },

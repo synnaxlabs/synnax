@@ -34,7 +34,7 @@ import (
 // parent cycle.
 var Migrations = []gorp.Migration{
 	migrate.NewEntry("v61_range_shape", autoMigrateRange),
-	ontology.NewFieldMigration(ontology.FieldConfig[Key, Range]{
+	ontology.NewFieldMigration(ontology.FieldConfig[Key, *Range]{
 		Name:     "v61_range_parent_labels",
 		Converts: converts,
 		Holder: func(rel ontology.Relationship) string {
@@ -56,7 +56,7 @@ func breakParentCycles(
 	ins alamos.Instrumentation,
 ) error {
 	var ranges []Range
-	if err := gorp.NewRetrieve[Key, Range]().Entries(&ranges).
+	if err := gorp.BindValues(gorp.NewRetrieve[Key, *Range](), &ranges).
 		Exec(ctx, tx); err != nil {
 		return err
 	}
@@ -88,7 +88,7 @@ func breakParentCycles(
 			seen.Add(k)
 		}
 	}
-	return gorp.WrapWriter[Key, Range](tx).Set(ctx, cleared...)
+	return gorp.WrapWriter[Key, *Range](tx).Set(ctx, cleared...)
 }
 
 func converts(rel ontology.Relationship) bool {
@@ -125,8 +125,8 @@ func moveRelationship(
 	if err != nil {
 		return false, errors.Wrapf(err, "parent of range %s", rel.To.Key)
 	}
-	found, err := gorp.NewRetrieve[Key, Range]().
-		Where(gorp.MatchKeys[Key, Range](parent)).
+	found, err := gorp.NewRetrieve[Key, *Range]().
+		Where(gorp.MatchKeys[Key, *Range](parent)).
 		Exists(ctx, tx)
 	if !found || err != nil {
 		return false, err

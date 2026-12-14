@@ -119,7 +119,7 @@ func createStored(ctx context.Context, db *gorp.DB, channels ...channel.Channel)
 		Namespace:  types.Name[channel.Channel](),
 		Migrations: versions.NewMigrations(1, parser.Config{}),
 	})).To(Succeed())
-	Expect(gorp.WrapWriter[channel.Key, channel.Channel](db).Set(ctx, channels...)).
+	Expect(gorp.WrapWriter[channel.Key, *channel.Channel](db).Set(ctx, channels...)).
 		To(Succeed())
 }
 
@@ -137,7 +137,7 @@ func createV062(ctx context.Context, db *gorp.DB, channels ...v1.Channel) {
 		Namespace:  types.Name[channel.Channel](),
 		Migrations: chain[:upgrade],
 	})).To(Succeed())
-	Expect(gorp.WrapWriter[v1.Key, v1.Channel](db).Set(ctx, channels...)).
+	Expect(gorp.WrapWriter[v1.Key, *v1.Channel](db).Set(ctx, channels...)).
 		To(Succeed())
 }
 

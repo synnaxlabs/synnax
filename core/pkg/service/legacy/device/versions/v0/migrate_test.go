@@ -61,7 +61,7 @@ var _ = Describe("Migration", func() {
 				Location: "loc",
 				Name:     "Migration Test Device",
 			}
-			Expect(gorp.NewCreate[v0.Key, v0.Device]().
+			Expect(gorp.NewCreate[v0.Key, *v0.Device]().
 				Entry(&d).
 				Exec(ctx, db)).To(Succeed())
 
@@ -94,7 +94,7 @@ var _ = Describe("Migration", func() {
 				Make:     "Test Make",
 				Model:    "Test Model",
 			}
-			Expect(gorp.NewCreate[v0.Key, v0.Device]().
+			Expect(gorp.NewCreate[v0.Key, *v0.Device]().
 				Entry(&d).
 				Exec(ctx, db)).To(Succeed())
 			existing := status.Status[v0.StatusDetails]{
@@ -109,7 +109,7 @@ var _ = Describe("Migration", func() {
 			// The device table is not open during its own migration, so the status
 			// skips reference checks.
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return statusSvc.NewMigrationWriter(tx).Set(ctx, existing.ToAny())
+				return statusSvc.NewMigrationWriter(tx).Set(ctx, new(existing.ToAny()))
 			})).
 				To(Succeed())
 
@@ -142,14 +142,14 @@ var _ = Describe("NormalizeKeys", func() {
 				e.GorpKey(),
 				e,
 			)
-			table := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, v0.Device]{
+			table := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, *v0.Device]{
 				DB:         db,
 				Migrations: []gorp.Migration{v0.NormalizeKeys},
 			}))
 			var res v0.Device
-			Expect(table.NewRetrieve().
-				Where(gorp.MatchKeys[v0.Key, v0.Device](e.GorpKey())).
-				Entry(&res).Exec(ctx, db)).To(Succeed())
+			Expect(gorp.BindValue(table.NewRetrieve().
+				Where(gorp.MatchKeys[v0.Key, *v0.Device](e.GorpKey())),
+				&res).Exec(ctx, db)).To(Succeed())
 			Expect(res).To(Equal(e))
 			Expect(db.Get(legacy)).Error().To(MatchError(query.ErrNotFound))
 		},

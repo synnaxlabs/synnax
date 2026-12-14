@@ -112,7 +112,7 @@ var _ = Describe("Cutover", func() {
 		keep := func(ctx SpecContext, g *group.Group) *group.Key {
 			GinkgoHelper()
 			g.Key, g.Scope = uuid.New(), resource.TypeDevice
-			Expect(gorp.NewCreate[group.Key, group.Group]().Entry(g).Exec(ctx, tx)).
+			Expect(gorp.NewCreate[group.Key, *group.Group]().Entry(g).Exec(ctx, tx)).
 				To(Succeed())
 			dev.Group = &g.Key
 			return MustSucceed(device.KeepGroup(

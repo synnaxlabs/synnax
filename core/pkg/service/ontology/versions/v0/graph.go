@@ -36,7 +36,7 @@ func RetrieveRelationships(
 	tx gorp.Tx,
 	keep func(Relationship) bool,
 ) (out []Relationship, err error) {
-	iter, err := gorp.WrapReader[string, Relationship](tx).
+	iter, err := gorp.WrapReader[string, *Relationship](tx).
 		OpenIterator(gorp.IterOptions{})
 	if err != nil {
 		return nil, err
@@ -56,12 +56,12 @@ func DeleteRelationships(ctx context.Context, tx gorp.Tx, rels ...Relationship) 
 	for i, r := range rels {
 		keys[i] = r.GorpKey()
 	}
-	return gorp.WrapWriter[string, Relationship](tx).Delete(ctx, keys...)
+	return gorp.WrapWriter[string, *Relationship](tx).Delete(ctx, keys...)
 }
 
 // ResourceExists reports whether a resource with id is stored.
 func ResourceExists(ctx context.Context, tx gorp.Tx, id resource.ID) (bool, error) {
-	r := gorp.WrapReader[string, Resource](tx)
+	r := gorp.WrapReader[string, *Resource](tx)
 	_, err := r.Get(ctx, id.String())
 	if errors.Is(err, query.ErrNotFound) {
 		return false, nil
@@ -144,7 +144,7 @@ func DefineResources(ctx context.Context, tx gorp.Tx, ids ...resource.ID) error 
 	for i, id := range ids {
 		resources[i] = Resource{ID: id}
 	}
-	return gorp.WrapWriter[string, Resource](tx).Set(ctx, resources...)
+	return gorp.WrapWriter[string, *Resource](tx).Set(ctx, resources...)
 }
 
 // DeleteResources deletes the resources with ids and every relationship from or to
@@ -167,13 +167,13 @@ func DeleteResources(ctx context.Context, tx gorp.Tx, ids ...resource.ID) error 
 	for i, id := range ids {
 		keys[i] = id.String()
 	}
-	return gorp.WrapWriter[string, Resource](tx).Delete(ctx, keys...)
+	return gorp.WrapWriter[string, *Resource](tx).Delete(ctx, keys...)
 }
 
 // Drop deletes every stored resource and relationship.
 func Drop(ctx context.Context, tx gorp.Tx) error {
-	if err := gorp.NewDelete[string, Resource]().Exec(ctx, tx); err != nil {
+	if err := gorp.NewDelete[string, *Resource]().Exec(ctx, tx); err != nil {
 		return err
 	}
-	return gorp.NewDelete[string, Relationship]().Exec(ctx, tx)
+	return gorp.NewDelete[string, *Relationship]().Exec(ctx, tx)
 }

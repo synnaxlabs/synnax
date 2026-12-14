@@ -66,15 +66,15 @@ func (h *dirHolder) DecodeOrc(r *orc.Reader) (err error) {
 }
 
 var _ = Describe("PublishReferenceChanges and use directions", Ordered, func() {
-	var holders *gorp.Table[string, dirHolder]
+	var holders *gorp.Table[string, *dirHolder]
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
-		holders = MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[string, dirHolder]{
+		holders = MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[string, *dirHolder]{
 			DB:   db,
 			Name: "signals_test_dir_holder",
-			References: []gorp.Reference[string, dirHolder]{
+			References: []gorp.Reference[string, *dirHolder]{
 				gorp.NewKeyReference(
-					gorp.KeyReferenceConfig[string, dirHolder, channel.Key]{
+					gorp.KeyReferenceConfig[string, *dirHolder, channel.Key]{
 						Name:     "reads",
 						Table:    "channel",
 						OnDelete: gorp.Restrict,
@@ -84,7 +84,7 @@ var _ = Describe("PublishReferenceChanges and use directions", Ordered, func() {
 					},
 				),
 				gorp.NewKeyReference(
-					gorp.KeyReferenceConfig[string, dirHolder, channel.Key]{
+					gorp.KeyReferenceConfig[string, *dirHolder, channel.Key]{
 						Name:     "writes",
 						Table:    "channel",
 						OnDelete: gorp.Restrict,

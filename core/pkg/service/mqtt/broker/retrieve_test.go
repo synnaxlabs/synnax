@@ -68,7 +68,7 @@ var _ = Describe("Retrieve", func() {
 			return b
 		})
 		Expect(retrieveDB.WithTx(ctx, func(tx gorp.Tx) error {
-			return gorp.NewCreate[broker.Key, broker.Broker]().
+			return gorp.NewCreate[broker.Key, *broker.Broker]().
 				Entries(&created).
 				Exec(ctx, tx)
 		})).To(Succeed())

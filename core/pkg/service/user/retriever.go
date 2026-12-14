@@ -15,6 +15,6 @@ import (
 
 // Retrieve is a query builder that retrieves Users from the database.
 type Retrieve struct {
-	gorp    gorp.Retrieve[Key, User]
+	gorp    gorp.Retrieve[Key, *User]
 	indexes indexes
 }

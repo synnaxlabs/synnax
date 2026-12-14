@@ -95,9 +95,9 @@ func setOwner[K gorp.Key, E gorp.Entry[K]](
 	isProject := rel.From.Type == resource.TypeProject
 	var found bool
 	if isProject {
-		found, err = stored[Key, Project](ctx, tx, owner)
+		found, err = stored[Key, *Project](ctx, tx, owner)
 	} else {
-		found, err = stored[ranger.Key, ranger.Range](ctx, tx, owner)
+		found, err = stored[ranger.Key, *ranger.Range](ctx, tx, owner)
 	}
 	if !found || err != nil {
 		return false, err
@@ -165,7 +165,7 @@ func deleteOrphans[K gorp.Key, E gorp.Entry[K]](
 	if err = gorp.WrapWriter[K, E](tx).Delete(ctx, orphans...); err != nil {
 		return err
 	}
-	if err = gorp.WrapWriter[string, ontology.Resource](tx).
+	if err = gorp.WrapWriter[string, *ontology.Resource](tx).
 		Delete(ctx, resources...); err != nil {
 		return err
 	}

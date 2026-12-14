@@ -178,11 +178,11 @@ var _ = Describe("Folder after a user change", func() {
 				Expect(topLevel(ctx)).To(HaveLen(1))
 			}
 			var warnings []status.Status[any]
-			Expect(gorp.NewRetrieve[status.Key, status.Status[any]]().
+			Expect(gorp.BindValues(gorp.NewRetrieve[status.Key, *status.Status[any]]().
 				Where(gorp.Match(func(_ gorp.Context, s *status.Status[any]) (bool, error) {
 					return s.Name == "Metrics_2", nil
-				})).
-				Entries(&warnings).
+				})),
+				&warnings).
 				Exec(ctx, db)).To(Succeed())
 			Expect(warnings).To(ConsistOf(SatisfyAll(
 				HaveField("Variant", status.VariantWarning),

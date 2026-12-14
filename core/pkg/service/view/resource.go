@@ -15,8 +15,8 @@ import (
 )
 
 // Resources returns the resource.Provider of views.
-func (s *Service) Resources() *resource.TableProvider[Key, View] {
-	return resource.NewTableProvider(resource.TableProviderConfig[Key, View]{
+func (s *Service) Resources() *resource.TableProvider[Key, *View] {
+	return resource.NewTableProvider(resource.TableProviderConfig[Key, *View]{
 		Table:  s.table,
 		Search: s.indexes.search,
 		ID:     ResourceID,

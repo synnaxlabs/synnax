@@ -51,7 +51,7 @@ var _ = Describe("ParentMigration", func() {
 			{Key: "orphan", Rack: 65537},
 			{Key: "self", Rack: 65537},
 		}
-		Expect(gorp.NewCreate[v2.Key, v2.Device]().
+		Expect(gorp.NewCreate[v2.Key, *v2.Device]().
 			Entries(&stored).
 			Exec(ctx, db)).To(Succeed())
 		edges := []ontology.Relationship{
@@ -62,7 +62,7 @@ var _ = Describe("ParentMigration", func() {
 			parentOf(deviceID("self"), deviceID("self")),
 			toTask,
 		}
-		Expect(gorp.NewCreate[string, ontology.Relationship]().
+		Expect(gorp.NewCreate[string, *ontology.Relationship]().
 			Entries(&edges).
 			Exec(ctx, db)).To(Succeed())
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
@@ -71,16 +71,19 @@ var _ = Describe("ParentMigration", func() {
 			Migrations: []gorp.Migration{v2.ParentMigration},
 		})).To(Succeed())
 		var out []v2.Device
-		Expect(gorp.NewRetrieve[v2.Key, v2.Device]().Entries(&out).Exec(ctx, db)).
+		Expect(
+			gorp.BindValues(gorp.NewRetrieve[v2.Key, *v2.Device](), &out).Exec(ctx, db),
+		).
 			To(Succeed())
 		devices = make(map[v2.Key]v2.Device, len(out))
 		for _, d := range out {
 			devices[d.Key] = d
 		}
 		retained = nil
-		Expect(gorp.NewRetrieve[string, ontology.Relationship]().
-			Entries(&retained).
-			Exec(ctx, db)).To(Succeed())
+		Expect(
+			gorp.BindValues(gorp.NewRetrieve[string, *ontology.Relationship](), &retained).
+				Exec(ctx, db),
+		).To(Succeed())
 	})
 
 	It("Should set the parent of a device held by another device", func() {

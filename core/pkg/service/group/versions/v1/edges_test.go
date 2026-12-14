@@ -42,7 +42,7 @@ func parentOf(from, to resource.ID) ontology.Relationship {
 
 func createEdges(ctx context.Context, db *gorp.DB, edges ...ontology.Relationship) {
 	GinkgoHelper()
-	Expect(gorp.NewCreate[string, ontology.Relationship]().
+	Expect(gorp.NewCreate[string, *ontology.Relationship]().
 		Entries(&edges).
 		Exec(ctx, db)).To(Succeed())
 }
@@ -50,8 +50,7 @@ func createEdges(ctx context.Context, db *gorp.DB, edges ...ontology.Relationshi
 func edges(ctx context.Context, db *gorp.DB) []ontology.Relationship {
 	GinkgoHelper()
 	var out []ontology.Relationship
-	Expect(gorp.NewRetrieve[string, ontology.Relationship]().
-		Entries(&out).
+	Expect(gorp.BindValues(gorp.NewRetrieve[string, *ontology.Relationship](), &out).
 		Exec(ctx, db)).To(Succeed())
 	return out
 }
@@ -132,7 +131,7 @@ var _ = Describe("ParentMigration", func() {
 		}
 		for k, name := range names {
 			g := v0.Group{Key: k, Name: name}
-			Expect(gorp.NewCreate[v0.Key, v0.Group]().Entry(&g).Exec(ctx, db)).
+			Expect(gorp.NewCreate[v0.Key, *v0.Group]().Entry(&g).Exec(ctx, db)).
 				To(Succeed())
 		}
 		createEdges(ctx, db,
@@ -169,7 +168,9 @@ var _ = Describe("ParentMigration", func() {
 			Migrations:      []gorp.Migration{v1.Migration, v1.ParentMigration},
 		})).To(Succeed())
 		var out []v1.Group
-		Expect(gorp.NewRetrieve[v1.Key, v1.Group]().Entries(&out).Exec(ctx, db)).
+		Expect(
+			gorp.BindValues(gorp.NewRetrieve[v1.Key, *v1.Group](), &out).Exec(ctx, db),
+		).
 			To(Succeed())
 		groups = make(map[uuid.UUID]v1.Group, len(out))
 		for _, g := range out {
@@ -353,7 +354,7 @@ var _ = Describe("MembersMigration", func() {
 				DB:        db,
 				Namespace: "log",
 				Migrations: []gorp.Migration{
-					v1.NewMembersMigration(v1.MembersConfig[log.Key, log.Log]{
+					v1.NewMembersMigration(v1.MembersConfig[log.Key, *log.Log]{
 						Name:         "members",
 						Type:         resource.TypeLog,
 						SetGroup:     func(l *log.Log, g v1.Key) { l.Group = &g },
@@ -363,9 +364,8 @@ var _ = Describe("MembersMigration", func() {
 			})).To(Succeed())
 			out := make([]log.Log, len(logs))
 			for i, l := range logs {
-				Expect(gorp.NewRetrieve[log.Key, log.Log]().
-					Where(gorp.MatchKeys[log.Key, log.Log](l.Key)).
-					Entry(&out[i]).
+				Expect(gorp.BindValue(gorp.NewRetrieve[log.Key, *log.Log]().
+					Where(gorp.MatchKeys[log.Key, *log.Log](l.Key)), &out[i]).
 					Exec(ctx, db)).To(Succeed())
 			}
 			return out
@@ -378,10 +378,10 @@ var _ = Describe("MembersMigration", func() {
 		projTop.Parent = &project
 		projLeaf.Parent = new(groupID(projTop.Key))
 		groups := []v1.Group{root, top, projTop, projLeaf, chans}
-		Expect(gorp.NewCreate[v1.Key, v1.Group]().Entries(&groups).Exec(ctx, db)).
+		Expect(gorp.NewCreate[v1.Key, *v1.Group]().Entries(&groups).Exec(ctx, db)).
 			To(Succeed())
 		created := append([]log.Log(nil), logs...)
-		Expect(gorp.NewCreate[log.Key, log.Log]().Entries(&created).Exec(ctx, db)).
+		Expect(gorp.NewCreate[log.Key, *log.Log]().Entries(&created).Exec(ctx, db)).
 			To(Succeed())
 		createEdges(ctx, db,
 			parentOf(groupID(root.Key), logID(0)),
@@ -429,7 +429,7 @@ var _ = Describe("MembersMigration", func() {
 				Name:  "Loose",
 				Scope: resource.TypeDevice,
 			}
-			Expect(gorp.NewCreate[v1.Key, v1.Group]().
+			Expect(gorp.NewCreate[v1.Key, *v1.Group]().
 				Entries(&[]v1.Group{bench, loose}).
 				Exec(ctx, db)).To(Succeed())
 			member := resource.ID{Type: resource.TypeRack, Key: logs[0].Key.String()}
@@ -441,7 +441,7 @@ var _ = Describe("MembersMigration", func() {
 				DB:        db,
 				Namespace: "rack",
 				Migrations: []gorp.Migration{
-					v1.NewMembersMigration(v1.MembersConfig[log.Key, log.Log]{
+					v1.NewMembersMigration(v1.MembersConfig[log.Key, *log.Log]{
 						Name:     "members",
 						Type:     resource.TypeRack,
 						SetGroup: func(l *log.Log, g v1.Key) { l.Group = &g },
@@ -449,9 +449,8 @@ var _ = Describe("MembersMigration", func() {
 				},
 			})).To(Succeed())
 			var l log.Log
-			Expect(gorp.NewRetrieve[log.Key, log.Log]().
-				Where(gorp.MatchKeys[log.Key, log.Log](logs[0].Key)).
-				Entry(&l).
+			Expect(gorp.BindValue(gorp.NewRetrieve[log.Key, *log.Log]().
+				Where(gorp.MatchKeys[log.Key, *log.Log](logs[0].Key)), &l).
 				Exec(ctx, db)).To(Succeed())
 			Expect(l.Group).To(HaveValue(Equal(loose.Key)))
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

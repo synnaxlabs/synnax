@@ -29,7 +29,7 @@ import (
 // method.
 type Writer struct {
 	tx         gorp.Tx
-	table      *gorp.Table[Key, Schematic]
+	table      *gorp.Table[Key, *Schematic]
 	symbols    *symbol.Service
 	builtins   map[string]symbol.Builtin
 	dispatcher actions.Dispatcher[Key, Action]
@@ -98,12 +98,12 @@ func (w Writer) setProject(ctx context.Context, p project.Key, keys ...Key) erro
 	var moved []Key
 	if err := w.table.NewUpdate().
 		Where(gorp.And(
-			gorp.MatchKeys[Key, Schematic](keys...),
+			gorp.MatchKeys[Key, *Schematic](keys...),
 			gorp.Match(func(_ gorp.Context, e *Schematic) (bool, error) {
 				return e.Project == nil || *e.Project != p, nil
 			}),
 		)).
-		Change(func(_ gorp.Context, e Schematic) Schematic {
+		Change(func(_ gorp.Context, e *Schematic) *Schematic {
 			moved = append(moved, e.Key)
 			e.Project = &p
 			return e
@@ -138,7 +138,7 @@ func (w Writer) Delete(
 	keys ...Key,
 ) error {
 	return w.table.NewDelete().
-		Where(gorp.MatchKeys[Key, Schematic](keys...)).
+		Where(gorp.MatchKeys[Key, *Schematic](keys...)).
 		Exec(ctx, w.tx)
 }
 
@@ -150,15 +150,15 @@ func (w Writer) Delete(
 // and stores nothing, if the actions leave the schematic invalid.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, error) {
 	var added []Action
-	if err := w.table.NewUpdate().Where(gorp.MatchKeys[Key, Schematic](key)).
-		ChangeErr(func(_ gorp.Context, prev Schematic) (Schematic, error) {
-			next, err := Reduce(prev, acts...)
+	if err := w.table.NewUpdate().Where(gorp.MatchKeys[Key, *Schematic](key)).
+		ChangeErr(func(_ gorp.Context, prev *Schematic) (*Schematic, error) {
+			next, err := Reduce(*prev, acts...)
 			if err != nil {
-				return Schematic{}, err
+				return &Schematic{}, err
 			}
 			only, err := rebound(acts)
 			if err != nil {
-				return Schematic{}, err
+				return &Schematic{}, err
 			}
 			var placed project.Placement
 			if placed, added, err = project.Place(
@@ -170,22 +170,22 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 				newSetAction,
 				newRemoveAction,
 			); err != nil {
-				return Schematic{}, err
+				return &Schematic{}, err
 			}
 			next.Group, next.Project = placed.Group, placed.Project
 			if err = next.Validate(); err != nil {
-				return Schematic{}, err
+				return &Schematic{}, err
 			}
 			if err = validateKeys(next); err != nil {
-				return Schematic{}, err
+				return &Schematic{}, err
 			}
 			if err = validateParents(next); err != nil {
-				return Schematic{}, err
+				return &Schematic{}, err
 			}
 			if err = w.checkBindings(ctx, next, only); err != nil {
-				return Schematic{}, err
+				return &Schematic{}, err
 			}
-			return next, project.CheckMember(next.Project)
+			return &next, project.CheckMember(next.Project)
 		}).Exec(ctx, w.tx); err != nil {
 		return nil, err
 	}

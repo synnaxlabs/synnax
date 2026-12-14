@@ -1384,9 +1384,9 @@ var _ = Describe("References", func() {
 			DB:     db,
 			Status: stat,
 			Rack:   rackSvc,
-			References: []gorp.Reference[device.Key, device.Device]{
+			References: []gorp.Reference[device.Key, *device.Device]{
 				gorp.NewKeyReference(
-					gorp.KeyReferenceConfig[device.Key, device.Device, label.Key]{
+					gorp.KeyReferenceConfig[device.Key, *device.Device, label.Key]{
 						Name:     "properties.label",
 						Table:    "label",
 						OnDelete: gorp.Restrict,

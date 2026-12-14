@@ -56,7 +56,7 @@ var _ = Describe("Service", Ordered, func() {
 		channels *channel.Service
 		groups   *group.Service
 		svc      *tree.Service
-		displays *gorp.Table[string, display]
+		displays *gorp.Table[string, *display]
 	)
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
@@ -88,12 +88,12 @@ var _ = Describe("Service", Ordered, func() {
 			Status:  statuses,
 			Group:   groups,
 		}))
-		displays = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, display]{
+		displays = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *display]{
 			DB:   db,
 			Name: "display",
-			References: []gorp.Reference[string, display]{
+			References: []gorp.Reference[string, *display]{
 				gorp.NewKeyReference(
-					gorp.KeyReferenceConfig[string, display, channel.Key]{
+					gorp.KeyReferenceConfig[string, *display, channel.Key]{
 						Name:     "channel",
 						Table:    "channel",
 						OnDelete: gorp.Weak,
@@ -252,7 +252,7 @@ var _ = Describe("Service", Ordered, func() {
 			// A v0.62 Core moved a folder with no check of its own chain, so an
 			// upgraded store can hold a chain that comes back to a folder it passed.
 			top.Parent = new(below.ResourceID())
-			Expect(gorp.WrapWriter[group.Key, group.Group](db).Set(ctx, top)).
+			Expect(gorp.WrapWriter[group.Key, *group.Group](db).Set(ctx, &top)).
 				To(Succeed())
 			done := make(chan impact.Plan, 1)
 			go func() {
@@ -608,8 +608,8 @@ var _ = Describe("Service", Ordered, func() {
 				first, second := createFolder(ctx, nil), createFolder(ctx, nil)
 				first.Parent = new(second.ResourceID())
 				second.Parent = new(first.ResourceID())
-				w := gorp.WrapWriter[group.Key, group.Group](db)
-				Expect(w.Set(ctx, first, second)).To(Succeed())
+				w := gorp.WrapWriter[group.Key, *group.Group](db)
+				Expect(w.Set(ctx, &first, &second)).To(Succeed())
 				DeferCleanup(func(ctx SpecContext) {
 					Expect(w.Delete(ctx, first.Key, second.Key)).To(Succeed())
 				})
@@ -659,7 +659,7 @@ var _ = Describe("Service", Ordered, func() {
 					Parent: new(p.ResourceID()),
 				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return gorp.WrapWriter[group.Key, group.Group](tx).Set(ctx, g)
+					return gorp.WrapWriter[group.Key, *group.Group](tx).Set(ctx, &g)
 				})).To(Succeed())
 				ch := create(ctx, UniqueChannelName(), g)
 				MustSucceed(ungroup(ctx, "", g.Key))

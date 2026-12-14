@@ -85,7 +85,7 @@ var _ = Describe("Tasks", func() {
 				Source: arc.Source{Variant: arc.TextSource{}},
 			}},
 		}
-		Expect(gorp.NewCreate[arc.Key, arc.Arc]().Entry(&a).Exec(ctx, db)).
+		Expect(gorp.NewCreate[arc.Key, *arc.Arc]().Entry(&a).Exec(ctx, db)).
 			To(Succeed())
 		return a.Base().Key
 	}

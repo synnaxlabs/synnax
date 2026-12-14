@@ -32,8 +32,8 @@ func credentials(a Auth) (Credentials, bool) {
 	}
 }
 
-func passwordReference(secrets *secret.Service) gorp.Reference[Key, Cluster] {
-	return secret.NewReference(secrets, secret.ReferenceConfig[Key, Cluster]{
+func passwordReference(secrets *secret.Service) gorp.Reference[Key, *Cluster] {
+	return secret.NewReference(secrets, secret.ReferenceConfig[Key, *Cluster]{
 		Name: "auth.password",
 		Targets: func(c *Cluster) []secret.Key {
 			creds, ok := credentials(c.Auth)
@@ -46,8 +46,8 @@ func passwordReference(secrets *secret.Service) gorp.Reference[Key, Cluster] {
 	})
 }
 
-func certificateReference(certs *certificate.Service) gorp.Reference[Key, Cluster] {
-	return certificate.NewReference(certs, certificate.ReferenceConfig[Key, Cluster]{
+func certificateReference(certs *certificate.Service) gorp.Reference[Key, *Cluster] {
+	return certificate.NewReference(certs, certificate.ReferenceConfig[Key, *Cluster]{
 		Name: "transport.certificates",
 		Targets: func(c *Cluster) []certificate.Key {
 			t, ok := c.Transport.Variant.(TLSTransport)

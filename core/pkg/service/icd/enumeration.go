@@ -186,36 +186,39 @@ func (s *Service) Enumerations(
 // its fields link. A word must name an entry of its field's enumeration.
 func newEnumerationReference(
 	enumerations *enumeration.Service,
-) *gorp.KeyReference[Key, ICD, enumeration.Key] {
-	return enumeration.NewReference(enumerations, enumeration.ReferenceConfig[Key, ICD]{
-		Name:    "enumeration",
-		Targets: func(ic *ICD) []enumeration.Key { return linkedEnumerations(*ic) },
-		Entries: func(ic *ICD, target enumeration.Key) []enumeration.EntryRef {
-			var refs []enumeration.EntryRef
-			for _, f := range linkedFields(*ic) {
-				if f.states.Enumeration != target {
-					continue
+) *gorp.KeyReference[Key, *ICD, enumeration.Key] {
+	return enumeration.NewReference(
+		enumerations,
+		enumeration.ReferenceConfig[Key, *ICD]{
+			Name:    "enumeration",
+			Targets: func(ic *ICD) []enumeration.Key { return linkedEnumerations(*ic) },
+			Entries: func(ic *ICD, target enumeration.Key) []enumeration.EntryRef {
+				var refs []enumeration.EntryRef
+				for _, f := range linkedFields(*ic) {
+					if f.states.Enumeration != target {
+						continue
+					}
+					for k, w := range f.states.Words {
+						at := []string{"words", strconv.Itoa(k), "entry"}
+						refs = append(refs, enumeration.EntryRef{
+							Path: slices.Concat(f.indexPath, at),
+							Key:  w.Entry,
+						})
+					}
 				}
-				for k, w := range f.states.Words {
-					at := []string{"words", strconv.Itoa(k), "entry"}
-					refs = append(refs, enumeration.EntryRef{
-						Path: slices.Concat(f.indexPath, at),
-						Key:  w.Entry,
-					})
+				return refs
+			},
+			Locate: func(ic *ICD, target enumeration.Key) []string {
+				for _, f := range linkedFields(*ic) {
+					if f.states.Enumeration == target {
+						return slices.Concat(f.indexPath, []string{"enumeration"})
+					}
 				}
-			}
-			return refs
+				return nil
+			},
+			Retarget: retargetFields(enumerations),
 		},
-		Locate: func(ic *ICD, target enumeration.Key) []string {
-			for _, f := range linkedFields(*ic) {
-				if f.states.Enumeration == target {
-					return slices.Concat(f.indexPath, []string{"enumeration"})
-				}
-			}
-			return nil
-		},
-		Retarget: retargetFields(enumerations),
-	})
+	)
 }
 
 // newEnumerationReader returns a function that reads the enumeration with a key in tx,

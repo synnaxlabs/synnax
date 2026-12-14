@@ -48,7 +48,7 @@ var _ = Describe("Migration", func() {
 			},
 			{Name: "pressure", Leaseholder: 1, LocalKey: 2, DataType: telem.Float32T},
 		}
-		Expect(gorp.WrapWriter[v1.Key, v1.Channel](db).Set(ctx, stored...)).
+		Expect(gorp.WrapWriter[v1.Key, *v1.Channel](db).Set(ctx, stored...)).
 			To(Succeed())
 		core, logs := observer.New(zapcore.WarnLevel)
 		logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
@@ -61,8 +61,7 @@ var _ = Describe("Migration", func() {
 			Migrations:      []gorp.Migration{v2.Migration},
 		})).To(Succeed())
 		var migrated []v2.Channel
-		Expect(gorp.NewRetrieve[v2.Key, v2.Channel]().
-			Entries(&migrated).
+		Expect(gorp.BindValues(gorp.NewRetrieve[v2.Key, *v2.Channel](), &migrated).
 			Exec(ctx, db)).To(Succeed())
 		Expect(migrated).To(ConsistOf(
 			v2.Channel{
@@ -111,7 +110,7 @@ var _ = Describe("StageCalculations", func() {
 			},
 			{Name: "pressure", Leaseholder: 1, LocalKey: 2, DataType: telem.Float32T},
 		}
-		Expect(gorp.WrapWriter[v1.Key, v1.Channel](db).Set(ctx, stored...)).
+		Expect(gorp.WrapWriter[v1.Key, *v1.Channel](db).Set(ctx, stored...)).
 			To(Succeed())
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 			Instrumentation: alamos.New("test"),

@@ -66,7 +66,7 @@ var _ = Describe("Create", func() {
 		}}
 		Create(ctx, db, v)
 		var res []pet
-		Expect(gorp.NewRetrieve[int32, pet]().Entries(&res).Exec(ctx, db)).
+		Expect(gorp.BindValues(gorp.NewRetrieve[int32, *pet](), &res).Exec(ctx, db)).
 			To(Succeed())
 		Expect(res).To(ConsistOf(lo.Values(v.Records)))
 	})
@@ -109,18 +109,18 @@ var _ = Describe("DescribeCases", func() {
 	BeforeEach(func(ctx SpecContext) {
 		db := DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec)))
 		tx = DeferClose(db.OpenTx())
-		Expect(gorp.WrapWriter[int32, pet](tx).Set(ctx, lo.Values(v.Records)...)).
+		Expect(gorp.WrapWriter[int32, *pet](tx).Set(ctx, lo.Values(v.Records)...)).
 			To(Succeed())
 	})
 
 	DescribeCases(
 		v,
-		func(kind string) (gorp.Filter[int32, pet], error) {
+		func(kind string) (gorp.Filter[int32, *pet], error) {
 			return gorp.Match(func(_ gorp.Context, p *pet) (bool, error) {
 				return p.Kind == kind, nil
 			}), nil
 		},
-		gorp.NewRetrieve[int32, pet],
+		gorp.NewRetrieve[int32, *pet],
 		func() gorp.Snapshot { return tx },
 	)
 })

@@ -106,7 +106,7 @@ var _ = Describe("Signals", Ordered, func() {
 		}
 		other := rack.Rack{Name: "Other"}
 		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			if err := gorp.NewCreate[group.Key, group.Group]().
+			if err := gorp.NewCreate[group.Key, *group.Group]().
 				Entry(&g).
 				Exec(ctx, tx); err != nil {
 				return err

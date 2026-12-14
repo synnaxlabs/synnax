@@ -27,11 +27,11 @@ var _ = Describe("RangeAliasMigration", func() {
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		aliasID := resource.ID{Type: "range-alias", Key: "alias"}
 		rangeID := resource.ID{Type: resource.TypeRange, Key: "range"}
-		Expect(gorp.WrapWriter[string, v2.Status[json.RawMessage]](db).Set(
+		Expect(gorp.WrapWriter[string, *v2.Status[json.RawMessage]](db).Set(
 			ctx,
-			v2.Status[json.RawMessage]{Key: "alias-status", Owner: &aliasID},
-			v2.Status[json.RawMessage]{Key: "range-status", Owner: &rangeID},
-			v2.Status[json.RawMessage]{Key: "unowned"},
+			&v2.Status[json.RawMessage]{Key: "alias-status", Owner: &aliasID},
+			&v2.Status[json.RawMessage]{Key: "range-status", Owner: &rangeID},
+			&v2.Status[json.RawMessage]{Key: "unowned"},
 		)).To(Succeed())
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 			Instrumentation: alamos.New("test"),
@@ -40,9 +40,10 @@ var _ = Describe("RangeAliasMigration", func() {
 			Migrations:      []gorp.Migration{v2.RangeAliasMigration},
 		})).To(Succeed())
 		var statuses []v2.Status[json.RawMessage]
-		Expect(gorp.NewRetrieve[string, v2.Status[json.RawMessage]]().
-			Entries(&statuses).
-			Exec(ctx, db)).To(Succeed())
+		Expect(
+			gorp.BindValues(gorp.NewRetrieve[string, *v2.Status[json.RawMessage]](), &statuses).
+				Exec(ctx, db),
+		).To(Succeed())
 		Expect(statuses).To(ConsistOf(
 			HaveField("Key", "range-status"),
 			HaveField("Key", "unowned"),

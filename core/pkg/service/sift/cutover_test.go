@@ -279,16 +279,15 @@ var _ = Describe("DeviceMigration", func() {
 				Key:    uuid.New(),
 				Device: &key,
 			}
-			Expect(gorp.WrapWriter[uuid.UUID, sift.StreamConfig](db).Set(ctx, cfg)).
+			Expect(gorp.WrapWriter[uuid.UUID, *sift.StreamConfig](db).Set(ctx, &cfg)).
 				To(Succeed())
 			return cfg.Key
 		}
 		stored := func(ctx SpecContext, key uuid.UUID) sift.StreamConfig {
 			GinkgoHelper()
 			var cfg sift.StreamConfig
-			Expect(gorp.NewRetrieve[uuid.UUID, sift.StreamConfig]().
-				Where(gorp.MatchKeys[uuid.UUID, sift.StreamConfig](key)).
-				Entry(&cfg).
+			Expect(gorp.BindValue(gorp.NewRetrieve[uuid.UUID, *sift.StreamConfig]().
+				Where(gorp.MatchKeys[uuid.UUID, *sift.StreamConfig](key)), &cfg).
 				Exec(ctx, db)).To(Succeed())
 			return cfg
 		}

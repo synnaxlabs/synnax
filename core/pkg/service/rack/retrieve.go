@@ -16,12 +16,12 @@ import (
 
 type Retrieve struct {
 	indexes indexes
-	gorp    gorp.Retrieve[Key, Rack]
+	gorp    gorp.Retrieve[Key, *Rack]
 }
 
 // MatchNode returns a filter that matches racks on the given node.
 func MatchNode(node node.Key) Filter {
-	return func(_ Retrieve) gorp.Filter[Key, Rack] {
+	return func(_ Retrieve) gorp.Filter[Key, *Rack] {
 		return gorp.Match(func(_ gorp.Context, rack *Rack) (bool, error) {
 			return rack.Key.Node() == node, nil
 		})

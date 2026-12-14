@@ -94,7 +94,7 @@ var _ = Describe("Migration", func() {
 		func(ctx SpecContext) {
 			db := DeferClose(gorp.Wrap(memkv.New()))
 			StartRun(db.Run)
-			MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v6.Key, v6.Table]{DB: db}))
+			MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v6.Key, *v6.Table]{DB: db}))
 			c := func(r uint8) *color.Color { return &color.Color{R: r, A: 128} }
 			old := v6.Table{
 				Key:  uuid.New(),
@@ -115,15 +115,15 @@ var _ = Describe("Migration", func() {
 				}}},
 				Columns: []v6.Column{{Key: "c0"}, {Key: "c1"}},
 			}
-			Expect(gorp.NewCreate[v6.Key, v6.Table]().Entry(&old).Exec(ctx, db)).
+			Expect(gorp.NewCreate[v6.Key, *v6.Table]().Entry(&old).Exec(ctx, db)).
 				To(Succeed())
-			MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v7.Key, v7.Table]{
+			MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v7.Key, *v7.Table]{
 				DB: db, Migrations: []gorp.Migration{v7.Migration},
 			}))
 			var got v7.Table
-			Expect(gorp.NewRetrieve[v7.Key, v7.Table]().
-				Where(gorp.MatchKeys[v7.Key, v7.Table](old.Key)).
-				Entry(&got).Exec(ctx, db)).To(Succeed())
+			Expect(gorp.BindValue(gorp.NewRetrieve[v7.Key, *v7.Table]().
+				Where(gorp.MatchKeys[v7.Key, *v7.Table](old.Key)),
+				&got).Exec(ctx, db)).To(Succeed())
 			fixed := func(r uint8) *servicecolor.Ref {
 				return &servicecolor.Ref{Variant: servicecolor.FixedRef{Value: *c(r)}}
 			}

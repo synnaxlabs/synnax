@@ -43,8 +43,8 @@ var _ = Describe("Moves", Ordered, func() {
 			return layer.Project.NewWriter(tx).Create(ctx, &proj)
 		})).To(Succeed())
 	})
-	moves := func() testutil.Moves[log.Key, log.Log, log.Action, log.Writer] {
-		return testutil.Moves[log.Key, log.Log, log.Action, log.Writer]{
+	moves := func() testutil.Moves[log.Key, *log.Log, log.Action, log.Writer] {
+		return testutil.Moves[log.Key, *log.Log, log.Action, log.Writer]{
 			DB:        db,
 			Groups:    layer.Group,
 			Projects:  layer.Project,

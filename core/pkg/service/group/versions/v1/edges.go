@@ -95,8 +95,7 @@ type placement struct {
 
 func migrateParents(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) error {
 	var groups []Group
-	if err := gorp.NewRetrieve[Key, Group]().
-		Entries(&groups).
+	if err := gorp.BindValues(gorp.NewRetrieve[Key, *Group](), &groups).
 		Exec(ctx, tx); err != nil {
 		return err
 	}
@@ -115,7 +114,7 @@ func migrateParents(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation)
 	for i := range groups {
 		g.placeGroup(&groups[i], ins)
 	}
-	if err = gorp.WrapWriter[Key, Group](tx).Set(ctx, groups...); err != nil {
+	if err = gorp.WrapWriter[Key, *Group](tx).Set(ctx, groups...); err != nil {
 		return err
 	}
 	overruled, removals := g.sweepMembers(groups, edges, ins)
@@ -455,7 +454,8 @@ func migrateMembers[K gorp.Key, E gorp.Entry[K]](
 		return err
 	}
 	var groups []Group
-	if err = gorp.NewRetrieve[Key, Group]().Entries(&groups).Exec(ctx, tx); err != nil {
+	if err = gorp.BindValues(gorp.NewRetrieve[Key, *Group](), &groups).
+		Exec(ctx, tx); err != nil {
 		return err
 	}
 	byKey := make(map[string]Group, len(groups))
@@ -483,7 +483,7 @@ func migrateMembers[K gorp.Key, E gorp.Entry[K]](
 	if err = StageRemovals(ctx, tx, removals...); err != nil {
 		return err
 	}
-	return gorp.WrapWriter[string, ontology.Relationship](tx).Set(ctx, owners...)
+	return gorp.WrapWriter[string, *ontology.Relationship](tx).Set(ctx, owners...)
 }
 
 // setMemberGroups sets the group of each of members from memberGroups. It returns a

@@ -37,7 +37,7 @@ var _ = Describe("Migration", func() {
 			Name:      name,
 			TimeRange: telem.NewRangeSeconds(1, 2),
 		}
-		Expect(gorp.WrapWriter[v1.Key, v1.Range](db).Set(ctx, r)).To(Succeed())
+		Expect(gorp.WrapWriter[v1.Key, *v1.Range](db).Set(ctx, &r)).To(Succeed())
 		return r
 	}
 	rangeID := func(k uuid.UUID) resource.ID {
@@ -48,7 +48,7 @@ var _ = Describe("Migration", func() {
 	}
 	relate := func(ctx SpecContext, rels ...ontology.Relationship) {
 		GinkgoHelper()
-		Expect(gorp.WrapWriter[string, ontology.Relationship](db).
+		Expect(gorp.WrapWriter[string, *ontology.Relationship](db).
 			Set(ctx, rels...)).To(Succeed())
 	}
 	migrate := func(ctx SpecContext) {
@@ -62,18 +62,18 @@ var _ = Describe("Migration", func() {
 	get := func(ctx SpecContext, key uuid.UUID) v2.Range {
 		GinkgoHelper()
 		var r v2.Range
-		Expect(gorp.NewRetrieve[v2.Key, v2.Range]().
-			Where(gorp.MatchKeys[v2.Key, v2.Range](key)).
-			Entry(&r).
+		Expect(gorp.BindValue(gorp.NewRetrieve[v2.Key, *v2.Range]().
+			Where(gorp.MatchKeys[v2.Key, *v2.Range](key)), &r).
 			Exec(ctx, db)).To(Succeed())
 		return r
 	}
 	relationships := func(ctx SpecContext) []ontology.Relationship {
 		GinkgoHelper()
 		var rels []ontology.Relationship
-		Expect(gorp.NewRetrieve[string, ontology.Relationship]().
-			Entries(&rels).
-			Exec(ctx, db)).To(Succeed())
+		Expect(
+			gorp.BindValues(gorp.NewRetrieve[string, *ontology.Relationship](), &rels).
+				Exec(ctx, db),
+		).To(Succeed())
 		return rels
 	}
 
@@ -195,8 +195,8 @@ var _ = Describe("Migration", func() {
 	It("Should move labels from relationships into the labels", func(ctx SpecContext) {
 		r := create(ctx, "Burn")
 		kept, gone := uuid.New(), uuid.New()
-		Expect(gorp.WrapWriter[string, ontology.Resource](db).
-			Set(ctx, ontology.Resource{ID: labelID(kept)})).To(Succeed())
+		Expect(gorp.WrapWriter[string, *ontology.Resource](db).
+			Set(ctx, &ontology.Resource{ID: labelID(kept)})).To(Succeed())
 		relate(
 			ctx,
 			ontology.Relationship{

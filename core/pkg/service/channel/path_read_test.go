@@ -156,7 +156,7 @@ func (t *pausingTx) Commit(ctx context.Context, opts ...any) error {
 
 func corruptChannel(ctx context.Context, db *gorp.DB, key channel.Key) {
 	GinkgoHelper()
-	iter := MustSucceed(gorp.WrapReader[channel.Key, channel.Channel](db).
+	iter := MustSucceed(gorp.WrapReader[channel.Key, *channel.Channel](db).
 		OpenIterator(gorp.IterOptions{}))
 	var raw []byte
 	for iter.First(); iter.Valid(); iter.Next() {

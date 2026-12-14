@@ -31,16 +31,16 @@ var _ = Describe("Migration", func() {
 		GinkgoHelper()
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v4.Key, v4.Panel]{DB: db}))
-		Expect(gorp.NewCreate[v4.Key, v4.Panel]().Entry(&old).Exec(ctx, db)).
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v4.Key, *v4.Panel]{DB: db}))
+		Expect(gorp.NewCreate[v4.Key, *v4.Panel]().Entry(&old).Exec(ctx, db)).
 			To(Succeed())
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v5.Key, v5.Panel]{
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v5.Key, *v5.Panel]{
 			DB: db, Migrations: []gorp.Migration{v5.Migration},
 		}))
 		var got v5.Panel
-		Expect(gorp.NewRetrieve[v5.Key, v5.Panel]().
-			Where(gorp.MatchKeys[v5.Key, v5.Panel](old.Key)).
-			Entry(&got).Exec(ctx, db)).To(Succeed())
+		Expect(gorp.BindValue(gorp.NewRetrieve[v5.Key, *v5.Panel]().
+			Where(gorp.MatchKeys[v5.Key, *v5.Panel](old.Key)),
+			&got).Exec(ctx, db)).To(Succeed())
 		return got
 	}
 
@@ -80,7 +80,7 @@ var _ = Describe("NameMigration", func() {
 		GinkgoHelper()
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
-		Expect(gorp.NewCreate[v5.Key, v5.Panel]().Entry(&in).Exec(ctx, db)).
+		Expect(gorp.NewCreate[v5.Key, *v5.Panel]().Entry(&in).Exec(ctx, db)).
 			To(Succeed())
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 			DB:         db,
@@ -88,9 +88,9 @@ var _ = Describe("NameMigration", func() {
 			Migrations: []gorp.Migration{v5.NameMigration},
 		})).To(Succeed())
 		var out v5.Panel
-		Expect(gorp.NewRetrieve[v5.Key, v5.Panel]().
-			Where(gorp.MatchKeys[v5.Key, v5.Panel](in.Key)).
-			Entry(&out).Exec(ctx, db)).To(Succeed())
+		Expect(gorp.BindValue(gorp.NewRetrieve[v5.Key, *v5.Panel]().
+			Where(gorp.MatchKeys[v5.Key, *v5.Panel](in.Key)),
+			&out).Exec(ctx, db)).To(Succeed())
 		return out
 	}
 	key := uuid.MustParse("1a2b3c4d-0000-0000-0000-000000000000")

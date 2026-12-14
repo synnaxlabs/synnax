@@ -130,13 +130,13 @@ type Service struct {
 	// Brokers stores MQTT brokers.
 	Brokers *broker.Service
 	// Read stores mqtt_read task configuration records.
-	Read *config.Service[ReadConfig]
+	Read *config.Service[*ReadConfig]
 	// Write stores mqtt_write task configuration records.
-	Write *config.Service[WriteConfig]
+	Write *config.Service[*WriteConfig]
 	// Scan stores mqtt_scan task configuration records.
-	Scan *config.Service[ScanConfig]
+	Scan *config.Service[*ScanConfig]
 	// Edge stores mqtt_sparkplug_edge task configuration records.
-	Edge   *config.Service[EdgeConfig]
+	Edge   *config.Service[*EdgeConfig]
 	writes writeResolver
 	closer xio.MultiCloser
 	cfg    ServiceConfig
@@ -198,7 +198,7 @@ func (s *Service) Stores() []config.Store {
 	return []config.Store{s.Read, s.Write, s.Scan, s.Edge}
 }
 
-func readServiceConfig(cfg ServiceConfig) config.ServiceConfig[ReadConfig] {
+func readServiceConfig(cfg ServiceConfig) config.ServiceConfig[*ReadConfig] {
 	channels := icd.ReadChannels(cfg.Channel)
 	resolver := readResolver{
 		icds:         cfg.ICD,
@@ -207,7 +207,7 @@ func readServiceConfig(cfg ServiceConfig) config.ServiceConfig[ReadConfig] {
 		reads:        read.NewResolver(cfg.ICD, channels),
 		ins:          cfg.Instrumentation,
 	}
-	return config.ServiceConfig[ReadConfig]{
+	return config.ServiceConfig[*ReadConfig]{
 		DB:              cfg.DB,
 		References:      readConfigReferences(),
 		Instrumentation: cfg.Instrumentation,
@@ -237,8 +237,8 @@ func readServiceConfig(cfg ServiceConfig) config.ServiceConfig[ReadConfig] {
 func writeServiceConfig(
 	cfg ServiceConfig,
 	resolver writeResolver,
-) config.ServiceConfig[WriteConfig] {
-	return config.ServiceConfig[WriteConfig]{
+) config.ServiceConfig[*WriteConfig] {
+	return config.ServiceConfig[*WriteConfig]{
 		DB:               cfg.DB,
 		References:       writeConfigReferences(),
 		Instrumentation:  cfg.Instrumentation,
@@ -257,8 +257,8 @@ func writeServiceConfig(
 	}
 }
 
-func scanServiceConfig(cfg ServiceConfig) config.ServiceConfig[ScanConfig] {
-	return config.ServiceConfig[ScanConfig]{
+func scanServiceConfig(cfg ServiceConfig) config.ServiceConfig[*ScanConfig] {
+	return config.ServiceConfig[*ScanConfig]{
 		DB:              cfg.DB,
 		Instrumentation: cfg.Instrumentation,
 		Type:            ScanTaskType,
@@ -270,8 +270,8 @@ func scanServiceConfig(cfg ServiceConfig) config.ServiceConfig[ScanConfig] {
 	}
 }
 
-func edgeServiceConfig(cfg ServiceConfig) config.ServiceConfig[EdgeConfig] {
-	return config.ServiceConfig[EdgeConfig]{
+func edgeServiceConfig(cfg ServiceConfig) config.ServiceConfig[*EdgeConfig] {
+	return config.ServiceConfig[*EdgeConfig]{
 		DB:              cfg.DB,
 		References:      edgeConfigReferences(),
 		Instrumentation: cfg.Instrumentation,

@@ -18,7 +18,7 @@ import (
 // SnapshotMigration deletes each stored v11 schematic that is a snapshot or that a
 // range owns, and logs a warning for each.
 var SnapshotMigration = projectv3.NewDeleteMigration(
-	projectv3.DeleteConfig[v11.Key, v11.Schematic]{
+	projectv3.DeleteConfig[v11.Key, *v11.Schematic]{
 		Name:   "v62_schematic_delete_snapshots",
 		Type:   resource.TypeSchematic,
 		NameOf: func(e v11.Schematic) string { return e.Name },

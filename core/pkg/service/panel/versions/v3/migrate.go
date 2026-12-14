@@ -34,7 +34,7 @@ var Migration = migrate.NewEntry("v61_add_group", MigratePanel)
 
 // MembersMigration sets the group of each stored panel from the ontology edge that
 // placed it in a group.
-var MembersMigration = groupv1.NewMembersMigration(groupv1.MembersConfig[Key, Panel]{
+var MembersMigration = groupv1.NewMembersMigration(groupv1.MembersConfig[Key, *Panel]{
 	Name:         "v61_panel_group_membership",
 	Type:         resource.TypePanel,
 	SetGroup:     func(e *Panel, g groupv1.Key) { e.Group = &g },
@@ -44,7 +44,7 @@ var MembersMigration = groupv1.NewMembersMigration(groupv1.MembersConfig[Key, Pa
 // OwnersMigration sets the project or range of each stored panel from the ontology edge
 // that owned it, and deletes each panel with no owner.
 var OwnersMigration = projectv3.NewOwnersMigration(
-	projectv3.OwnersConfig[Key, Panel]{
+	projectv3.OwnersConfig[Key, *Panel]{
 		Name:     "v61_panel_owner",
 		Type:     resource.TypePanel,
 		Owned:    func(e Panel) bool { return e.Project != nil || e.Range != nil },

@@ -58,7 +58,7 @@ func migrateRoles(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) err
 		return err
 	}
 	var policies []Policy
-	if err = gorp.NewRetrieve[Key, Policy]().Entries(&policies).
+	if err = gorp.BindValues(gorp.NewRetrieve[Key, *Policy](), &policies).
 		Exec(ctx, tx); err != nil {
 		return err
 	}
@@ -70,10 +70,10 @@ func migrateRoles(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) err
 		return err
 	}
 	set, deleted := assignRoles(policies, byPolicy)
-	if err = gorp.WrapWriter[Key, Policy](tx).Set(ctx, set...); err != nil {
+	if err = gorp.WrapWriter[Key, *Policy](tx).Set(ctx, set...); err != nil {
 		return err
 	}
-	if err = gorp.WrapWriter[Key, Policy](tx).Delete(ctx, deleted...); err != nil {
+	if err = gorp.WrapWriter[Key, *Policy](tx).Delete(ctx, deleted...); err != nil {
 		return err
 	}
 	return ontology.DeleteRelationships(ctx, tx, edges...)
@@ -86,7 +86,7 @@ func rolesByPolicy(
 	tx gorp.Tx,
 	edges []ontology.Relationship,
 ) (map[Key][]role.Key, error) {
-	roles := gorp.WrapReader[role.Key, role.Role](tx)
+	roles := gorp.WrapReader[role.Key, *role.Role](tx)
 	byPolicy := make(map[Key][]role.Key, len(edges))
 	for _, e := range edges {
 		p, err := uuid.Parse(e.To.Key)

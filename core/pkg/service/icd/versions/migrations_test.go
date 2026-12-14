@@ -30,7 +30,7 @@ var _ = Describe("NewMigrations", func() {
 		"enumeration that Intern makes", func(ctx SpecContext) {
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, v0.ICD]{DB: db}))
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, *v0.ICD]{DB: db}))
 		old := v0.ICD{
 			Key:  uuid.New(),
 			Name: "Plant",
@@ -55,13 +55,13 @@ var _ = Describe("NewMigrations", func() {
 				}}}},
 			}},
 		}
-		Expect(gorp.NewCreate[v0.Key, v0.ICD]().Entry(&old).Exec(ctx, db)).
+		Expect(gorp.NewCreate[v0.Key, *v0.ICD]().Entry(&old).Exec(ctx, db)).
 			To(Succeed())
 		enumerations := MustOpen(enumeration.OpenService(
 			ctx,
 			enumeration.ServiceConfig{DB: db},
 		))
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v1.Key, v1.ICD]{
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v1.Key, *v1.ICD]{
 			DB: db,
 			Migrations: versions.NewMigrations(versions.MigrationsConfig{
 				Intern: func(tx gorp.Tx) v1.Intern {
@@ -70,9 +70,8 @@ var _ = Describe("NewMigrations", func() {
 			}),
 		}))
 		var ic v1.ICD
-		Expect(gorp.NewRetrieve[v1.Key, v1.ICD]().
-			Where(gorp.MatchKeys[v1.Key, v1.ICD](old.Key)).
-			Entry(&ic).
+		Expect(gorp.BindValue(gorp.NewRetrieve[v1.Key, *v1.ICD]().
+			Where(gorp.MatchKeys[v1.Key, *v1.ICD](old.Key)), &ic).
 			Exec(ctx, db)).To(Succeed())
 		p, ok := ic.Messages[0].Payload.Variant.(v1.JSONPayload)
 		Expect(ok).To(BeTrue())

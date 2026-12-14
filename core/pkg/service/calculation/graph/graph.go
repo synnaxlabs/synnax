@@ -39,10 +39,10 @@ import (
 )
 
 // Changes is a batch of channel changes the Graph reconciles as a unit.
-type Changes = gorp.TxReader[channel.Key, channel.Channel]
+type Changes = gorp.TxReader[channel.Key, *channel.Channel]
 
 // channelChange is one change to a channel.
-type channelChange = gorp.EntryChange[channel.Key, channel.Channel]
+type channelChange = gorp.EntryChange[channel.Key, *channel.Channel]
 
 type node struct {
 	channel.Channel
@@ -211,7 +211,7 @@ func Open(ctx context.Context, cfgs ...Config) (*Graph, error) {
 			for chg := range cfg.Group.Changes(c) {
 				if chg.Kind == gorp.ChangeUpdate &&
 					chg.Value.Scope == resource.TypeChannel {
-					g.folders.Add(chg.Key, chg.Value)
+					g.folders.Add(chg.Key, *chg.Value)
 				}
 			}
 		},
@@ -417,9 +417,9 @@ func (g *Graph) channelOf(
 ) (channel.Channel, bool, error) {
 	switch {
 	case chg.Kind == gorp.ChangeDelete:
-		return chg.Value, false, nil
+		return *chg.Value, false, nil
 	case chg.Value.Key() != 0:
-		return chg.Value, true, nil
+		return *chg.Value, true, nil
 	default:
 		return g.fetchChannel(ctx, tx, chg.Key)
 	}
@@ -645,7 +645,7 @@ func foldedPaths(
 	var folded []channel.Channel
 	for _, chg := range batch {
 		if chg.Kind != gorp.ChangeDelete && chg.Value.Group != nil {
-			folded = append(folded, chg.Value)
+			folded = append(folded, *chg.Value)
 		}
 	}
 	if len(folded) == 0 {
@@ -816,7 +816,7 @@ func (g *Graph) applyChanges(
 		if !found {
 			batch = append(batch, channelChange{
 				Key:   chg.Key,
-				Value: chg.Value,
+				Value: *chg.Value,
 				Kind:  gorp.ChangeDelete,
 			})
 			g.applyDelete(chg.Key, queued)

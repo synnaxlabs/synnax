@@ -46,8 +46,7 @@ var _ = Describe("NameRuleMigration of a built-in name", func() {
 		Expect(tx.Commit(ctx)).To(Succeed())
 		Expect(tx.Close()).To(Succeed())
 		var stored []v1.Channel
-		Expect(gorp.NewRetrieve[v1.Key, v1.Channel]().
-			Entries(&stored).
+		Expect(gorp.BindValues(gorp.NewRetrieve[v1.Key, *v1.Channel](), &stored).
 			Exec(ctx, db)).To(Succeed())
 		names := make(map[v1.LocalKey]string, len(stored))
 		for _, c := range stored {
@@ -57,7 +56,7 @@ var _ = Describe("NameRuleMigration of a built-in name", func() {
 	}
 	store := func(ctx context.Context, channels ...v1.Channel) {
 		GinkgoHelper()
-		Expect(gorp.WrapWriter[v1.Key, v1.Channel](db).Set(ctx, channels...)).
+		Expect(gorp.WrapWriter[v1.Key, *v1.Channel](db).Set(ctx, channels...)).
 			To(Succeed())
 	}
 

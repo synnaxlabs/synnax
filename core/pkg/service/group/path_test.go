@@ -93,7 +93,7 @@ var _ = Describe("Paths", Ordered, func() {
 			Scope:  resource.TypeProject,
 			Parent: new(top.ResourceID()),
 		}
-		Expect(gorp.WrapWriter[group.Key, group.Group](db).Set(ctx, top, below)).
+		Expect(gorp.WrapWriter[group.Key, *group.Group](db).Set(ctx, &top, &below)).
 			To(Succeed())
 		paths := MustSucceed(group.Paths(ctx, db, below.Key))
 		Expect(text(paths[below.Key])).To(Equal("views.plots"))

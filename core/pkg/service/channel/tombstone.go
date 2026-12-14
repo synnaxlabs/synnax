@@ -55,11 +55,11 @@ func pathOf(name string, g *group.Key) path {
 }
 
 type tombstones struct {
-	table  *gorp.Table[Key, Tombstone]
-	paths  *gorp.UniqueIndex[Key, Tombstone, path]
-	groups *gorp.KeyReference[Key, Tombstone, group.Key]
+	table  *gorp.Table[Key, *Tombstone]
+	paths  *gorp.UniqueIndex[Key, *Tombstone, path]
+	groups *gorp.KeyReference[Key, *Tombstone, group.Key]
 	// held is write, bound once so that a delete passes it with no allocation.
-	held gorp.HeldFunc[Key, Channel]
+	held gorp.HeldFunc[Key, *Channel]
 }
 
 func openTombstones(
@@ -69,26 +69,28 @@ func openTombstones(
 ) (*tombstones, error) {
 	t := &tombstones{
 		paths: gorp.NewUniqueIndex("path", tombstoneSpace, tombstonePath),
-		groups: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Tombstone, group.Key]{
-			Name:     "group",
-			Table:    "group",
-			OnDelete: gorp.Restrict,
-			Kind:     gorp.Place,
-			Targets: func(t *Tombstone) []group.Key {
-				if t.Group == nil {
-					return nil
-				}
-				return []group.Key{*t.Group}
+		groups: gorp.NewKeyReference(
+			gorp.KeyReferenceConfig[Key, *Tombstone, group.Key]{
+				Name:     "group",
+				Table:    "group",
+				OnDelete: gorp.Restrict,
+				Kind:     gorp.Place,
+				Targets: func(t *Tombstone) []group.Key {
+					if t.Group == nil {
+						return nil
+					}
+					return []group.Key{*t.Group}
+				},
 			},
-		}),
+		),
 	}
 	t.held = t.write
-	table, err := gorp.OpenTable(ctx, gorp.TableConfig[Key, Tombstone]{
+	table, err := gorp.OpenTable(ctx, gorp.TableConfig[Key, *Tombstone]{
 		DB:              db,
 		Name:            tombstoneTableName,
-		Indexes:         []gorp.Index[Key, Tombstone]{t.paths},
+		Indexes:         []gorp.Index[Key, *Tombstone]{t.paths},
 		Instrumentation: ins,
-		References:      []gorp.Reference[Key, Tombstone]{t.groups},
+		References:      []gorp.Reference[Key, *Tombstone]{t.groups},
 	})
 	if err != nil {
 		return nil, err
@@ -140,9 +142,8 @@ func (s *Service) Tombstones(
 	groups ...group.Key,
 ) ([]Tombstone, error) {
 	var out []Tombstone
-	if err := s.tombstones.table.NewRetrieve().
-		Where(s.tombstones.groups.Filter(groups...)).
-		Entries(&out).
+	if err := gorp.BindValues(s.tombstones.table.NewRetrieve().
+		Where(s.tombstones.groups.Filter(groups...)), &out).
 		Exec(ctx, snap); err != nil {
 		return nil, err
 	}
@@ -157,9 +158,8 @@ func (s *Service) TombstonesOf(
 	keys ...Key,
 ) ([]Tombstone, error) {
 	var out []Tombstone
-	if err := s.tombstones.table.NewRetrieve().
-		Where(gorp.MatchKeys[Key, Tombstone](keys...)).
-		Entries(&out).
+	if err := gorp.BindValues(s.tombstones.table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, *Tombstone](keys...)), &out).
 		Exec(ctx, snap); err != nil {
 		return nil, err
 	}
@@ -196,9 +196,8 @@ func (s *Service) Replaced(
 		return nil, nil
 	}
 	var out []Tombstone
-	if err := s.tombstones.table.NewRetrieve().
-		Where(s.tombstones.paths.Filter(paths...)).
-		Entries(&out).
+	if err := gorp.BindValues(s.tombstones.table.NewRetrieve().
+		Where(s.tombstones.paths.Filter(paths...)), &out).
 		Exec(ctx, snap); err != nil {
 		return nil, err
 	}
@@ -225,7 +224,7 @@ func (w Writer) MoveTombstones(
 			keys[i] = t.Key
 		}
 		if err = w.svc.tombstones.table.NewDelete().
-			Where(gorp.MatchKeys[Key, Tombstone](keys...)).
+			Where(gorp.MatchKeys[Key, *Tombstone](keys...)).
 			Exec(ctx, w.tx); err != nil {
 			return err
 		}
@@ -282,9 +281,8 @@ func (s *Service) tombstoneMoves(
 		taken.Add(pathOf(c.Name, movedGroup(c.Group, moves)))
 	}
 	var waiting []Tombstone
-	if err = s.tombstones.table.NewRetrieve().
-		Where(s.tombstones.paths.Filter(targets...)).
-		Entries(&waiting).
+	if err = gorp.BindValues(s.tombstones.table.NewRetrieve().
+		Where(s.tombstones.paths.Filter(targets...)), &waiting).
 		Exec(ctx, snap); err != nil {
 		return nil, nil, err
 	}
@@ -330,9 +328,8 @@ func (w Writer) Heal(
 		return nil
 	}
 	var channels []Channel
-	if err := w.svc.table.NewRetrieve().
-		Where(gorp.MatchKeys[Key, Channel](keys...)).
-		Entries(&channels).
+	if err := gorp.BindValues(w.svc.table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, *Channel](keys...)), &channels).
 		Exec(ctx, w.tx); err != nil {
 		return err
 	}
@@ -370,7 +367,7 @@ func (w Writer) heal(
 		dead = append(dead, k)
 	}
 	return w.svc.tombstones.table.NewDelete().
-		Where(gorp.MatchKeys[Key, Tombstone](dead...)).
+		Where(gorp.MatchKeys[Key, *Tombstone](dead...)).
 		Exec(ctx, w.tx)
 }
 
@@ -445,9 +442,9 @@ func (s *Service) Heals(
 		return nil, err
 	}
 	var taken []Tombstone
-	if err = s.tombstones.table.NewRetrieve().
-		Where(s.tombstones.paths.Filter(slices.Collect(maps.Keys(arrivals))...)).
-		Entries(&taken).
+	if err = gorp.BindValues(s.tombstones.table.NewRetrieve().
+		Where(s.tombstones.paths.Filter(slices.Collect(maps.Keys(arrivals))...)),
+		&taken).
 		Exec(ctx, snap); err != nil || len(taken) == 0 {
 		return nil, err
 	}
@@ -534,9 +531,8 @@ func (s *Service) displaced(
 	moved set.Set[Key],
 ) (Keys, error) {
 	var idx Channel
-	if err := s.table.NewRetrieve().
-		Where(gorp.MatchKeys[Key, Channel](ch.Index())).
-		Entry(&idx).
+	if err := gorp.BindValue(s.table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, *Channel](ch.Index())), &idx).
 		Exec(ctx, snap); err != nil {
 		return nil, err
 	}
@@ -658,9 +654,9 @@ func (s *Service) Heal(ctx context.Context) error {
 	s.healing.Store(true)
 	return s.db.WithTx(ctx, func(tx gorp.Tx) error {
 		var builtins []Channel
-		if err := s.table.NewRetrieve().
-			Where(gorp.MatchKeys[Key, Channel](s.builtins.Load().keys()...)).
-			Entries(&builtins).
+		if err := gorp.BindValues(s.table.NewRetrieve().
+			Where(gorp.MatchKeys[Key, *Channel](s.builtins.Load().keys()...)),
+			&builtins).
 			Exec(ctx, tx); err != nil {
 			return err
 		}

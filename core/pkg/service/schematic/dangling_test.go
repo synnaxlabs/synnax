@@ -41,7 +41,7 @@ var _ = Describe("DanglingMigration", func() {
 				Config: schematic.NodeConfig{Variant: value},
 			})
 		}
-		Expect(gorp.WrapWriter[schematic.Key, schematic.Schematic](db).Set(ctx, sch)).
+		Expect(gorp.WrapWriter[schematic.Key, *schematic.Schematic](db).Set(ctx, &sch)).
 			To(Succeed())
 		issued := func(t gorp.Target) (bool, error) {
 			return t != gorp.NewTarget("channel", cleared), nil

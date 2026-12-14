@@ -19,8 +19,8 @@ import (
 )
 
 // Resources returns the resource.Provider of groups.
-func (s *Service) Resources() *resource.TableProvider[Key, Group] {
-	return resource.NewTableProvider(resource.TableProviderConfig[Key, Group]{
+func (s *Service) Resources() *resource.TableProvider[Key, *Group] {
+	return resource.NewTableProvider(resource.TableProviderConfig[Key, *Group]{
 		Table:  s.table,
 		Search: s.indexes.search,
 		ID:     ResourceID,

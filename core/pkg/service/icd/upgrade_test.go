@@ -116,7 +116,7 @@ var _ = Describe("Upgrade", func() {
 
 	It("Should read a stored v0 ICD with no framing", func(ctx SpecContext) {
 		upgradeDB := openDB()
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, v0.ICD]{DB: upgradeDB}))
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, *v0.ICD]{DB: upgradeDB}))
 		field := v0.BinaryField{
 			Key:             uuid.New(),
 			Name:            "speed",
@@ -139,7 +139,7 @@ var _ = Describe("Upgrade", func() {
 				}},
 			}},
 		}
-		Expect(gorp.NewCreate[v0.Key, v0.ICD]().Entry(&old).Exec(ctx, upgradeDB)).
+		Expect(gorp.NewCreate[v0.Key, *v0.ICD]().Entry(&old).Exec(ctx, upgradeDB)).
 			To(Succeed())
 		upgradeSvc, _ := openService(ctx, upgradeDB, imex.NewService())
 		Expect(retrieveICD(ctx, upgradeSvc, upgradeDB, old.Key)).To(Equal(icd.ICD{
@@ -174,9 +174,9 @@ var _ = Describe("Upgrade of the ICDs that 0.62.0 stored", func() {
 	) (*gorp.DB, *icd.Service, *enumeration.Service, icd.ICD) {
 		GinkgoHelper()
 		upgradeDB := openDB()
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, v0.ICD]{DB: upgradeDB}))
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, *v0.ICD]{DB: upgradeDB}))
 		old := decodeReleased(name)
-		Expect(gorp.NewCreate[v0.Key, v0.ICD]().Entry(&old).Exec(ctx, upgradeDB)).
+		Expect(gorp.NewCreate[v0.Key, *v0.ICD]().Entry(&old).Exec(ctx, upgradeDB)).
 			To(Succeed())
 		upgradeSvc, upgradeEnums := openService(ctx, upgradeDB, imex.NewService())
 		ic := retrieveICD(ctx, upgradeSvc, upgradeDB, old.Key)

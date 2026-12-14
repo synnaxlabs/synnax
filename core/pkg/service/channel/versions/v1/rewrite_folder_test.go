@@ -203,9 +203,9 @@ var _ = Describe("Rewriter of a folder rename", func() {
 			GinkgoHelper()
 			calc := channel(4, "doubled", nil)
 			calc.Expression = "return pt * 2"
-			Expect(gorp.WrapWriter[v1.Key, v1.Channel](db).
+			Expect(gorp.WrapWriter[v1.Key, *v1.Channel](db).
 				Set(ctx, append(channels, calc)...)).To(Succeed())
-			Expect(gorp.WrapWriter[groupv1.Key, groupv1.Group](db).
+			Expect(gorp.WrapWriter[groupv1.Key, *groupv1.Group](db).
 				Set(ctx, folders...)).To(Succeed())
 			Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 				DB:        db,
@@ -218,9 +218,8 @@ var _ = Describe("Rewriter of a folder rename", func() {
 				},
 			})).To(Succeed())
 			var c v1.Channel
-			Expect(gorp.NewRetrieve[v1.Key, v1.Channel]().
-				Where(gorp.MatchKeys[v1.Key, v1.Channel](calc.Key())).
-				Entry(&c).
+			Expect(gorp.BindValue(gorp.NewRetrieve[v1.Key, *v1.Channel]().
+				Where(gorp.MatchKeys[v1.Key, *v1.Channel](calc.Key())), &c).
 				Exec(ctx, db)).To(Succeed())
 			return c.Expression
 		}

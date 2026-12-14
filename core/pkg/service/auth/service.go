@@ -103,7 +103,7 @@ func (c ServiceConfig) Validate() error {
 // Service logs subjects in and checks the session tokens their requests carry.
 type Service struct {
 	cfg        ServiceConfig
-	table      *gorp.Table[SessionKey, Session]
+	table      *gorp.Table[SessionKey, *Session]
 	indexes    indexes
 	disconnect observe.Disconnect
 	// guard orders Run against Close.
@@ -140,7 +140,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 	s := &Service{cfg: cfg, indexes: newIndexes()}
 	s.mu.holds = make(map[SessionKey]*hold)
 	s.mu.seen = make(map[SessionKey]telem.TimeStamp)
-	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[SessionKey, Session]{
+	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[SessionKey, *Session]{
 		DB:              cfg.DB,
 		Indexes:         s.indexes.all(),
 		References:      s.indexes.references(),
@@ -349,7 +349,7 @@ func (s *Service) endHold(key SessionKey) {
 
 func (s *Service) endDeletedHolds(
 	_ context.Context,
-	changes gorp.TxReader[SessionKey, Session],
+	changes gorp.TxReader[SessionKey, *Session],
 ) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -591,9 +591,8 @@ func (s *Service) touch(
 	return s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
 		var sessions []Session
 		// a session that ended since the caller read it has no activity to mark
-		if err := s.table.NewRetrieve().
-			Where(gorp.MatchKeys[SessionKey, Session](keys...)).
-			Entries(&sessions).
+		if err := gorp.BindValues(s.table.NewRetrieve().
+			Where(gorp.MatchKeys[SessionKey, *Session](keys...)), &sessions).
 			Exec(ctx, tx); errors.Skip(err, query.ErrNotFound) != nil {
 			return err
 		}
@@ -614,7 +613,7 @@ type Writer struct {
 // Delete ends the sessions with the given keys. Unknown keys are ignored.
 func (w Writer) Delete(ctx context.Context, keys ...SessionKey) error {
 	return w.svc.table.NewDelete().
-		Where(gorp.MatchKeys[SessionKey, Session](keys...)).
+		Where(gorp.MatchKeys[SessionKey, *Session](keys...)).
 		Exec(ctx, w.tx)
 }
 

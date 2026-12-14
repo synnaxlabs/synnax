@@ -169,11 +169,10 @@ func retrieveTasks(
 	cfgs []v1.ReadConfig,
 ) (map[uuid.UUID]task.Task, error) {
 	var tasks []task.Task
-	if err := gorp.NewRetrieve[task.Key, task.Task]().
-		Where(gorp.MatchKeys[task.Key, task.Task](
+	if err := gorp.BindValues(gorp.NewRetrieve[task.Key, *task.Task]().
+		Where(gorp.MatchKeys[task.Key, *task.Task](
 			lo.Map(cfgs, func(c v1.ReadConfig, _ int) task.Key { return c.Key })...,
-		)).
-		Entries(&tasks).
+		)), &tasks).
 		Exec(ctx, tx); err != nil {
 		return nil, errors.Wrap(err, "tasks of MQTT read configs")
 	}

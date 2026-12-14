@@ -51,15 +51,15 @@ var _ = Describe("NormalizeKeys", func() {
 				e,
 			)
 			table := MustOpen(
-				gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, v0.Status[any]]{
+				gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, *v0.Status[any]]{
 					DB:         db,
 					Migrations: []gorp.Migration{v0.NormalizeKeys},
 				}),
 			)
 			var res v0.Status[any]
-			Expect(table.NewRetrieve().
-				Where(gorp.MatchKeys[v0.Key, v0.Status[any]](e.GorpKey())).
-				Entry(&res).Exec(ctx, db)).To(Succeed())
+			Expect(gorp.BindValue(table.NewRetrieve().
+				Where(gorp.MatchKeys[v0.Key, *v0.Status[any]](e.GorpKey())),
+				&res).Exec(ctx, db)).To(Succeed())
 			Expect(res).To(Equal(e))
 			Expect(db.Get(legacy)).Error().To(MatchError(query.ErrNotFound))
 		},

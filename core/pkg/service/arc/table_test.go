@@ -35,12 +35,11 @@ var _ = Describe("OpenTable", func() {
 			Name:   "stored",
 			Source: arc.Source{Variant: arc.TextSource{}},
 		})
-		Expect(gorp.NewCreate[arc.Key, arc.Arc]().Entry(&a).Exec(ctx, db)).
+		Expect(gorp.NewCreate[arc.Key, *arc.Arc]().Entry(&a).Exec(ctx, db)).
 			To(Succeed())
 		var stored arc.Arc
-		Expect(gorp.NewRetrieve[arc.Key, arc.Arc]().
-			Where(gorp.MatchKeys[arc.Key, arc.Arc](a.Base().Key)).
-			Entry(&stored).
+		Expect(gorp.BindValue(gorp.NewRetrieve[arc.Key, *arc.Arc]().
+			Where(gorp.MatchKeys[arc.Key, *arc.Arc](a.Base().Key)), &stored).
 			Exec(ctx, db)).To(Succeed())
 		Expect(stored.Base().Name).To(Equal("stored"))
 	})
@@ -57,22 +56,21 @@ var _ = Describe("OpenTable", func() {
 			Namespace:  "Arc",
 			Migrations: chain[:swap],
 		})).To(Succeed())
-		MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[v3.Key, v3.Arc]{DB: db}))
+		MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[v3.Key, *v3.Arc]{DB: db}))
 		seed := v3.Arc{
 			Key:  uuid.New(),
 			Mode: v3.ModeText,
 			Text: text.Text{Doc: text.Create("func my-fn{k f64}() {\n    out = k\n}")},
 		}
-		Expect(gorp.NewCreate[v3.Key, v3.Arc]().Entry(&seed).Exec(ctx, db)).
+		Expect(gorp.NewCreate[v3.Key, *v3.Arc]().Entry(&seed).Exec(ctx, db)).
 			To(Succeed())
 		MustOpen(arc.OpenTable(ctx, arc.TableConfig{
 			DB:     db,
 			Parser: parser.Config{AllowDashedNames: true},
 		}))
 		var stored arc.Arc
-		Expect(gorp.NewRetrieve[arc.Key, arc.Arc]().
-			Where(gorp.MatchKeys[arc.Key, arc.Arc](seed.Key)).
-			Entry(&stored).
+		Expect(gorp.BindValue(gorp.NewRetrieve[arc.Key, *arc.Arc]().
+			Where(gorp.MatchKeys[arc.Key, *arc.Arc](seed.Key)), &stored).
 			Exec(ctx, db)).To(Succeed())
 		src, ok := stored.Base().Source.Variant.(arc.TextSource)
 		Expect(ok).To(BeTrue())

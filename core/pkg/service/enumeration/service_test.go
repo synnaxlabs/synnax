@@ -52,13 +52,13 @@ func (u *user) DecodeOrc(r *orc.Reader) (err error) {
 
 // openUsers opens a table of users whose reference refuses the delete of the
 // enumeration that a user holds.
-func openUsers(ctx context.Context, db *gorp.DB) *gorp.Table[string, user] {
+func openUsers(ctx context.Context, db *gorp.DB) *gorp.Table[string, *user] {
 	GinkgoHelper()
-	return MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, user]{
+	return MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *user]{
 		DB:   db,
 		Name: "user",
-		References: []gorp.Reference[string, user]{gorp.NewKeyReference(
-			gorp.KeyReferenceConfig[string, user, enumeration.Key]{
+		References: []gorp.Reference[string, *user]{gorp.NewKeyReference(
+			gorp.KeyReferenceConfig[string, *user, enumeration.Key]{
 				Name:     "enumeration",
 				Table:    "enumeration",
 				OnDelete: gorp.Restrict,
@@ -148,7 +148,7 @@ var _ = Describe("Service", func() {
 
 	Describe("Uses", func() {
 		var (
-			users *gorp.Table[string, user]
+			users *gorp.Table[string, *user]
 			e     enumeration.Enumeration
 			tx    gorp.Tx
 		)

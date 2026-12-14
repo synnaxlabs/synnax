@@ -42,8 +42,8 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 		module      bool
 		pathChanged bool
 	)
-	if err := w.table.NewUpdate().Where(gorp.MatchKeys[Key, Arc](key)).
-		ChangeErr(func(_ gorp.Context, a Arc) (Arc, error) {
+	if err := w.table.NewUpdate().Where(gorp.MatchKeys[Key, *Arc](key)).
+		ChangeErr(func(_ gorp.Context, a *Arc) (*Arc, error) {
 			sweep = nil
 			var dead []crdt.ID
 			src, isText := a.Base().Source.Variant.(TextSource)
@@ -51,12 +51,12 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 				dead = w.sweeper.forgettable(src.Text.Doc)
 			}
 			prev := a.Base()
-			a, err := Reduce(a, acts...)
+			a, err := Reduce(*a, acts...)
 			if err != nil {
 				return a, err
 			}
 			if err = a.Validate(); err != nil {
-				return Arc{}, err
+				return &Arc{}, err
 			}
 			module = a.Type() == TypeModule
 			next := a.Base()
@@ -66,14 +66,14 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 				if err = w.validateEntry(
 					ctx, *next.Directory, ResourceID(key), next.Name, module,
 				); err != nil {
-					return Arc{}, err
+					return &Arc{}, err
 				}
 			}
 			if len(dead) > 0 {
 				sweep = []Action{
 					NewForgetCharsAction(ForgetCharsPayload{IDs: dead}),
 				}
-				if a, err = Reduce(a, sweep...); err != nil {
+				if a, err = Reduce(*a, sweep...); err != nil {
 					return a, err
 				}
 			}
@@ -165,9 +165,8 @@ func (s *Service) resync(ctx context.Context, k syncKey) {
 				s.taskSync.Trigger(k)
 				return nil
 			}
-			if err = s.table.NewRetrieve().
-				Where(gorp.MatchKeys[Key, Arc](k.arc)).
-				Entry(&a).
+			if err = gorp.BindValue(s.table.NewRetrieve().
+				Where(gorp.MatchKeys[Key, *Arc](k.arc)), &a).
 				Exec(ctx, tx); err != nil {
 				return err
 			}
@@ -183,7 +182,8 @@ func (s *Service) resync(ctx context.Context, k syncKey) {
 // text. Call it once the stored text is current, after the migrations that rewrite it.
 func (s *Service) FillLists(ctx context.Context) error {
 	var arcs []Arc
-	if err := s.table.NewRetrieve().Entries(&arcs).Exec(ctx, s.cfg.DB); err != nil {
+	if err := gorp.BindValues(s.table.NewRetrieve(), &arcs).
+		Exec(ctx, s.cfg.DB); err != nil {
 		return err
 	}
 	for _, a := range arcs {
@@ -217,9 +217,8 @@ func (s *Service) withArc(
 	fn func(Arc) error,
 ) {
 	var a Arc
-	err := s.table.NewRetrieve().
-		Where(gorp.MatchKeys[Key, Arc](key)).
-		Entry(&a).
+	err := gorp.BindValue(s.table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, *Arc](key)), &a).
 		Exec(ctx, s.cfg.DB)
 	if err == nil {
 		err = fn(a)

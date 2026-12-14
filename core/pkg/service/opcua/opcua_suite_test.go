@@ -112,7 +112,7 @@ func openEnv(ctx SpecContext) *env {
 		DB:     e.db,
 		Status: e.statuses,
 		Rack:   e.racks,
-		References: []gorp.Reference[device.Key, device.Device]{
+		References: []gorp.Reference[device.Key, *device.Device]{
 			opcua.PasswordReference(e.secrets),
 			opcua.CertificateReference(e.certs),
 		},

@@ -429,7 +429,7 @@ var _ = Describe("Service", func() {
 				Message: "Status unknown",
 			}
 			Expect(mDB.WithTx(ctx, func(tx gorp.Tx) error {
-				return mStat.NewMigrationWriter(tx).Set(ctx, stored)
+				return mStat.NewMigrationWriter(tx).Set(ctx, &stored)
 			})).To(Succeed())
 			MustOpen(chassis.OpenService(ctx, chassis.ServiceConfig{
 				DB:     mDB,
@@ -461,7 +461,7 @@ var _ = Describe("Service", func() {
 					Name:  "Top",
 					Scope: resource.TypeDevice,
 				}
-				Expect(gorp.NewCreate[group.Key, group.Group]().
+				Expect(gorp.NewCreate[group.Key, *group.Group]().
 					Entries(&[]group.Group{under, top}).
 					Exec(ctx, tx)).To(Succeed())
 				move := func(g group.Key) error {

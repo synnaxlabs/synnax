@@ -93,7 +93,7 @@ type Service struct {
 	Symbol   *symbol.Service
 	builtins map[string]symbol.Builtin
 	closer   io.MultiCloser
-	table    *gorp.Table[Key, Schematic]
+	table    *gorp.Table[Key, *Schematic]
 	indexes  indexes
 	state    *actions.State[Key, Action]
 }
@@ -129,7 +129,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}); !ok(err, s.Symbol) {
 		return nil, err
 	}
-	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, Schematic]{
+	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, *Schematic]{
 		DB:         cfg.DB,
 		Name:       tableName,
 		Indexes:    s.indexes.all(),
@@ -162,7 +162,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		}); !ok(err, nil) {
 			return nil, err
 		}
-		if err = cfg.Signals.PublishTable(ctx, signals.TableConfig[Key, Schematic]{
+		if err = cfg.Signals.PublishTable(ctx, signals.TableConfig[Key, *Schematic]{
 			Changes:     s.table.Changes,
 			Resource:    ResourceID,
 			SetDisabled: new(true),

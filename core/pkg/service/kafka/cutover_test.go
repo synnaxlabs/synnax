@@ -297,18 +297,16 @@ var _ = Describe("DeviceMigration", func() {
 		read := func(ctx SpecContext, key uuid.UUID) kafka.ReadConfig {
 			GinkgoHelper()
 			var cfg kafka.ReadConfig
-			Expect(gorp.NewRetrieve[uuid.UUID, kafka.ReadConfig]().
-				Where(gorp.MatchKeys[uuid.UUID, kafka.ReadConfig](key)).
-				Entry(&cfg).
+			Expect(gorp.BindValue(gorp.NewRetrieve[uuid.UUID, *kafka.ReadConfig]().
+				Where(gorp.MatchKeys[uuid.UUID, *kafka.ReadConfig](key)), &cfg).
 				Exec(ctx, db)).To(Succeed())
 			return cfg
 		}
 		write := func(ctx SpecContext, key uuid.UUID) kafka.WriteConfig {
 			GinkgoHelper()
 			var cfg kafka.WriteConfig
-			Expect(gorp.NewRetrieve[uuid.UUID, kafka.WriteConfig]().
-				Where(gorp.MatchKeys[uuid.UUID, kafka.WriteConfig](key)).
-				Entry(&cfg).
+			Expect(gorp.BindValue(gorp.NewRetrieve[uuid.UUID, *kafka.WriteConfig]().
+				Where(gorp.MatchKeys[uuid.UUID, *kafka.WriteConfig](key)), &cfg).
 				Exec(ctx, db)).To(Succeed())
 			return cfg
 		}
@@ -317,9 +315,9 @@ var _ = Describe("DeviceMigration", func() {
 			key := device.TypedKey(dev.Key)
 			r := kafka.ReadConfig{Key: uuid.New(), Device: &key}
 			w := kafka.WriteConfig{Key: uuid.New(), Device: &key}
-			Expect(gorp.WrapWriter[uuid.UUID, kafka.ReadConfig](db).Set(ctx, r)).
+			Expect(gorp.WrapWriter[uuid.UUID, *kafka.ReadConfig](db).Set(ctx, &r)).
 				To(Succeed())
-			Expect(gorp.WrapWriter[uuid.UUID, kafka.WriteConfig](db).Set(ctx, w)).
+			Expect(gorp.WrapWriter[uuid.UUID, *kafka.WriteConfig](db).Set(ctx, &w)).
 				To(Succeed())
 			return r.Key, w.Key
 		}
@@ -360,7 +358,7 @@ var _ = Describe("DeviceMigration", func() {
 				Device: new(device.TypedKey(dev.Key)),
 				Topics: topics,
 			}
-			Expect(gorp.WrapWriter[uuid.UUID, kafka.ReadConfig](db).Set(ctx, cfg)).
+			Expect(gorp.WrapWriter[uuid.UUID, *kafka.ReadConfig](db).Set(ctx, &cfg)).
 				To(Succeed())
 		}
 		props := map[string]any{"brokers": []any{"a:9092"}}

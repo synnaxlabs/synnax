@@ -22,10 +22,10 @@ import (
 // a file secret of a rack other than the device's.
 func PasswordReference(
 	secrets *secret.Service,
-) gorp.Reference[device.Key, device.Device] {
+) gorp.Reference[device.Key, *device.Device] {
 	return secret.NewReference(
 		secrets,
-		secret.ReferenceConfig[device.Key, device.Device]{
+		secret.ReferenceConfig[device.Key, *device.Device]{
 			Name: "properties.connection.password",
 			Targets: func(dev *device.Device) []secret.Key {
 				props, ok := connectionOf(dev)

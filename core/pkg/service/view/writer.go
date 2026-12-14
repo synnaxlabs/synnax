@@ -24,7 +24,7 @@ import (
 // Writer is used to create and update views within the DB.
 type Writer struct {
 	tx         gorp.Tx
-	table      *gorp.Table[Key, View]
+	table      *gorp.Table[Key, *View]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -63,16 +63,16 @@ func (w Writer) Create(ctx context.Context, view *View) error {
 // view has the key.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 	if err := w.table.NewUpdate().
-		Where(gorp.MatchKeys[Key, View](key)).
-		ChangeErr(func(_ gorp.Context, v View) (View, error) {
-			next, err := Reduce(v, acts...)
+		Where(gorp.MatchKeys[Key, *View](key)).
+		ChangeErr(func(_ gorp.Context, v *View) (*View, error) {
+			next, err := Reduce(*v, acts...)
 			if err != nil {
-				return View{}, err
+				return &View{}, err
 			}
 			if err = w.validate(next); err != nil {
-				return View{}, err
+				return &View{}, err
 			}
-			return next, nil
+			return &next, nil
 		}).
 		Exec(ctx, w.tx); err != nil {
 		return err
@@ -105,7 +105,7 @@ func (w Writer) Rename(ctx context.Context, key Key, name string) error {
 
 // Delete deletes the views with the given keys. Delete is idempotent.
 func (w Writer) Delete(ctx context.Context, keys ...Key) error {
-	return w.table.NewDelete().Where(gorp.MatchKeys[Key, View](keys...)).
+	return w.table.NewDelete().Where(gorp.MatchKeys[Key, *View](keys...)).
 		Exec(ctx, w.tx)
 }
 

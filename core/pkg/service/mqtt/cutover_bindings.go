@@ -59,7 +59,7 @@ func (s *Service) taskBindings(
 		}
 		return out[k]
 	}
-	reads, err := retrieveAll[ReadConfig](ctx, tx)
+	reads, err := retrieveAll[*ReadConfig](ctx, tx)
 	if err != nil {
 		return nil, err
 	}
@@ -73,7 +73,7 @@ func (s *Service) taskBindings(
 			b.reads = append(b.reads, configReads(cfg, pointers)...)
 		}
 	}
-	writes, err := retrieveAll[WriteConfig](ctx, tx)
+	writes, err := retrieveAll[*WriteConfig](ctx, tx)
 	if err != nil {
 		return nil, err
 	}
@@ -83,7 +83,7 @@ func (s *Service) taskBindings(
 			b.writes = append(b.writes, configWrites(cfg)...)
 		}
 	}
-	edges, err := retrieveAll[EdgeConfig](ctx, tx)
+	edges, err := retrieveAll[*EdgeConfig](ctx, tx)
 	if err != nil {
 		return nil, err
 	}

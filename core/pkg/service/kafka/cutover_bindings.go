@@ -39,8 +39,7 @@ func (s *Service) taskReads(
 	tx gorp.Tx,
 ) (map[cluster.Key][]cluster.Read, error) {
 	var cfgs []ReadConfig
-	if err := gorp.NewRetrieve[uuid.UUID, ReadConfig]().
-		Entries(&cfgs).
+	if err := gorp.BindValues(gorp.NewRetrieve[uuid.UUID, *ReadConfig](), &cfgs).
 		Exec(ctx, tx); err != nil {
 		return nil, err
 	}

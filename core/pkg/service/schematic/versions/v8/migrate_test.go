@@ -119,8 +119,10 @@ var _ = Describe("Migration", func() {
 			}},
 			Configs: map[string]msgpack.EncodedJSON{"a": {"variant": "valve"}},
 		}
-		MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[v7.Key, v7.Schematic]{DB: db}))
-		Expect(gorp.NewCreate[v7.Key, v7.Schematic]().
+		MustSucceed(
+			gorp.OpenTable(ctx, gorp.TableConfig[v7.Key, *v7.Schematic]{DB: db}),
+		)
+		Expect(gorp.NewCreate[v7.Key, *v7.Schematic]().
 			Entry(&seed).Exec(ctx, db)).To(Succeed())
 		noop := func(context.Context, gorp.Tx, alamos.Instrumentation) error {
 			return nil
@@ -135,9 +137,9 @@ var _ = Describe("Migration", func() {
 			},
 		})).To(Succeed())
 		var got v8.Schematic
-		Expect(gorp.NewRetrieve[v8.Key, v8.Schematic]().
-			Where(gorp.MatchKeys[v8.Key, v8.Schematic](seed.Key)).
-			Entry(&got).Exec(ctx, db)).To(Succeed())
+		Expect(gorp.BindValue(gorp.NewRetrieve[v8.Key, *v8.Schematic]().
+			Where(gorp.MatchKeys[v8.Key, *v8.Schematic](seed.Key)),
+			&got).Exec(ctx, db)).To(Succeed())
 		Expect(got.Key).To(Equal(seed.Key))
 		Expect(got.Name).To(Equal(seed.Name))
 		Expect(got.Nodes).To(Equal([]v8.Node{
@@ -238,10 +240,10 @@ var _ = Describe("ScaleMigration", func() {
 					"dimensions":  map[string]any{"width": 60.0, "height": 160.0},
 				}},
 			}
-			MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[v8.Key, v8.Schematic]{
+			MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[v8.Key, *v8.Schematic]{
 				DB: db,
 			}))
-			Expect(gorp.NewCreate[v8.Key, v8.Schematic]().
+			Expect(gorp.NewCreate[v8.Key, *v8.Schematic]().
 				Entry(&stored).Exec(ctx, db)).To(Succeed())
 			Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 				DB:         db,
@@ -249,9 +251,9 @@ var _ = Describe("ScaleMigration", func() {
 				Migrations: []gorp.Migration{v8.ScaleMigration},
 			})).To(Succeed())
 			var got v8.Schematic
-			Expect(gorp.NewRetrieve[v8.Key, v8.Schematic]().
-				Where(gorp.MatchKeys[v8.Key, v8.Schematic](stored.Key)).
-				Entry(&got).Exec(ctx, db)).To(Succeed())
+			Expect(gorp.BindValue(gorp.NewRetrieve[v8.Key, *v8.Schematic]().
+				Where(gorp.MatchKeys[v8.Key, *v8.Schematic](stored.Key)),
+				&got).Exec(ctx, db)).To(Succeed())
 			Expect(got.Configs["s1"]["orientation"]).To(Equal("top"))
 			Expect(got.Configs["s1"]["dimensions"]).To(Equal(
 				map[string]any{"width": 34.0, "height": 160.0},

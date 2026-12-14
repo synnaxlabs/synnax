@@ -45,7 +45,7 @@ var _ = Describe("NameRuleMigration", func() {
 	// by local key.
 	migrate := func(ctx context.Context, channels ...v1.Channel) map[v1.LocalKey]string {
 		GinkgoHelper()
-		Expect(gorp.WrapWriter[v1.Key, v1.Channel](db).Set(ctx, channels...)).
+		Expect(gorp.WrapWriter[v1.Key, *v1.Channel](db).Set(ctx, channels...)).
 			To(Succeed())
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 			DB:         db,
@@ -53,8 +53,7 @@ var _ = Describe("NameRuleMigration", func() {
 			Migrations: []gorp.Migration{v1.NameRuleMigration},
 		})).To(Succeed())
 		var stored []v1.Channel
-		Expect(gorp.NewRetrieve[v1.Key, v1.Channel]().
-			Entries(&stored).
+		Expect(gorp.BindValues(gorp.NewRetrieve[v1.Key, *v1.Channel](), &stored).
 			Exec(ctx, db)).To(Succeed())
 		names := make(map[v1.LocalKey]string, len(stored))
 		for _, c := range stored {
@@ -233,8 +232,7 @@ var _ = Describe("NameRuleMigration", func() {
 				Migrations: []gorp.Migration{v1.NameRuleMigration},
 			})).To(Succeed())
 			var stored []v1.Channel
-			Expect(gorp.NewRetrieve[v1.Key, v1.Channel]().
-				Entries(&stored).
+			Expect(gorp.BindValues(gorp.NewRetrieve[v1.Key, *v1.Channel](), &stored).
 				Exec(ctx, db)).To(Succeed())
 			Expect(stored).To(HaveLen(len(names)))
 			for _, c := range stored {

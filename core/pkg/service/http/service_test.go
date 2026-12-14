@@ -127,7 +127,7 @@ var _ = Describe("Service", func() {
 					Path:    "/setpoint",
 					Channel: v4.ChannelField{Pointer: "/value"},
 				}}}
-				Expect(gorp.WrapWriter[uuid.UUID, v4.WriteConfig](db).Set(ctx, old)).
+				Expect(gorp.WrapWriter[uuid.UUID, *v4.WriteConfig](db).Set(ctx, &old)).
 					To(Succeed())
 				enumerations := MustOpen(enumeration.OpenService(
 					ctx,
@@ -187,13 +187,13 @@ var _ = Describe("Service", func() {
 						"channel": map[string]any{"pointer": "/value"},
 					}}},
 				}
-				Expect(gorp.NewCreate[v2.Key, v2.Task]().Entry(&row).Exec(ctx, db)).
+				Expect(gorp.NewCreate[v2.Key, *v2.Task]().Entry(&row).Exec(ctx, db)).
 					To(Succeed())
 				Expect(ontology.DefineResources(ctx, db, resource.ID{
 					Type: resource.TypeTask,
 					Key:  row.Key.String(),
 				})).To(Succeed())
-				MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v2.Key, v2.Task]{
+				MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v2.Key, *v2.Task]{
 					DB:   db,
 					Name: string(resource.TypeTask),
 					Migrations: []gorp.Migration{v3.NewMigration(v3.MigrationConfig{

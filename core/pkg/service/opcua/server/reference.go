@@ -18,8 +18,8 @@ import (
 
 func serverRack(s *Server) rack.Key { return s.Rack }
 
-func passwordReference(secrets *secret.Service) gorp.Reference[Key, Server] {
-	return secret.NewReference(secrets, secret.ReferenceConfig[Key, Server]{
+func passwordReference(secrets *secret.Service) gorp.Reference[Key, *Server] {
+	return secret.NewReference(secrets, secret.ReferenceConfig[Key, *Server]{
 		Name: "connection.auth.password",
 		Targets: func(s *Server) []secret.Key {
 			auth, ok := s.Connection.Auth.Variant.(UsernameAuth)
@@ -45,8 +45,8 @@ func securedChannel(c Connection) (SecuredChannel, bool) {
 	}
 }
 
-func certificateReference(certs *certificate.Service) gorp.Reference[Key, Server] {
-	return certificate.NewReference(certs, certificate.ReferenceConfig[Key, Server]{
+func certificateReference(certs *certificate.Service) gorp.Reference[Key, *Server] {
+	return certificate.NewReference(certs, certificate.ReferenceConfig[Key, *Server]{
 		Name: "connection.certificates",
 		Targets: func(s *Server) []certificate.Key {
 			var keys []certificate.Key

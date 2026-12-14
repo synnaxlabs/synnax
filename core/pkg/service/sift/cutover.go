@@ -160,8 +160,7 @@ func (s *Service) clearMissingEnvironments(
 	ins alamos.Instrumentation,
 ) error {
 	var cfgs []StreamConfig
-	if err := gorp.NewRetrieve[uuid.UUID, StreamConfig]().
-		Entries(&cfgs).
+	if err := gorp.BindValues(gorp.NewRetrieve[uuid.UUID, *StreamConfig](), &cfgs).
 		Exec(ctx, tx); err != nil {
 		return err
 	}
@@ -198,7 +197,7 @@ func (s *Service) clearMissingEnvironments(
 		c.Device = nil
 		cleared = append(cleared, c)
 	}
-	return gorp.WrapWriter[uuid.UUID, StreamConfig](tx).Set(ctx, cleared...)
+	return gorp.WrapWriter[uuid.UUID, *StreamConfig](tx).Set(ctx, cleared...)
 }
 
 // rekeyUploads sets the device of each upload status to device.TypedKey of the legacy

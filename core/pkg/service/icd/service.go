@@ -74,7 +74,7 @@ func (c ServiceConfig) Validate() error {
 
 // Service creates, edits, retrieves, and deletes ICDs.
 type Service struct {
-	table        *gorp.Table[Key, ICD]
+	table        *gorp.Table[Key, *ICD]
 	indexes      indexes
 	state        *actions.State[Key, Action]
 	enumerations *enumeration.Service
@@ -97,11 +97,11 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
-	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, ICD]{
+	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, *ICD]{
 		DB:      cfg.DB,
 		Name:    tableName,
 		Indexes: s.indexes.all(),
-		References: []gorp.Reference[Key, ICD]{
+		References: []gorp.Reference[Key, *ICD]{
 			newEnumerationReference(cfg.Enumeration),
 		},
 		OnTargetSet: map[string]func(context.Context, gorp.Tx, ICD) error{
@@ -137,7 +137,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}); !ok(err, nil) {
 		return nil, err
 	}
-	if err = cfg.Signals.PublishTable(ctx, signals.TableConfig[Key, ICD]{
+	if err = cfg.Signals.PublishTable(ctx, signals.TableConfig[Key, *ICD]{
 		Changes:     s.table.Changes,
 		Resource:    ResourceID,
 		SetDisabled: new(true),

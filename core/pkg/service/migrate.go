@@ -243,17 +243,15 @@ type topLevel struct {
 
 func readTopLevel(ctx context.Context, tx gorp.Tx) (topLevel, error) {
 	var channels []channel.Channel
-	if err := gorp.NewRetrieve[channel.Key, channel.Channel]().
-		Entries(&channels).
+	if err := gorp.BindValues(gorp.NewRetrieve[channel.Key, *channel.Channel](), &channels).
 		Exec(ctx, tx); err != nil {
 		return topLevel{}, err
 	}
 	var top topLevel
-	if err := gorp.NewRetrieve[group.Key, group.Group]().
+	if err := gorp.BindValues(gorp.NewRetrieve[group.Key, *group.Group]().
 		Where(gorp.Match(func(_ gorp.Context, g *group.Group) (bool, error) {
 			return g.Scope == resource.TypeChannel && g.Parent == nil, nil
-		})).
-		Entries(&top.folders).
+		})), &top.folders).
 		Exec(ctx, tx); err != nil {
 		return topLevel{}, err
 	}
@@ -286,8 +284,7 @@ func moduleReads(
 	cfg parser.Config,
 ) (map[string]set.Set[string], error) {
 	var arcs []arc.Arc
-	if err := gorp.NewRetrieve[arc.Key, arc.Arc]().
-		Entries(&arcs).
+	if err := gorp.BindValues(gorp.NewRetrieve[arc.Key, *arc.Arc](), &arcs).
 		Exec(ctx, tx); err != nil {
 		return nil, err
 	}

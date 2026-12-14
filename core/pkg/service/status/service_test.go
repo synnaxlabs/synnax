@@ -34,7 +34,7 @@ var _ = Describe("Dispatch", Ordered, func() {
 	var (
 		db    *gorp.DB
 		svc   *status.Service
-		racks *gorp.Table[rack.Key, rack.Rack]
+		racks *gorp.Table[rack.Key, *rack.Rack]
 	)
 	// setStatus writes st in its own transaction, the way a caller outside an existing
 	// operation does.
@@ -52,7 +52,7 @@ var _ = Describe("Dispatch", Ordered, func() {
 		MustOpen(label.OpenService(ctx, label.ServiceConfig{
 			DB: db,
 		}))
-		racks = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[rack.Key, rack.Rack]{
+		racks = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[rack.Key, *rack.Rack]{
 			DB: db, Name: string(resource.TypeRack),
 		}))
 		svc = MustOpen(status.OpenService(ctx, status.ServiceConfig{

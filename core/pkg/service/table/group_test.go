@@ -27,8 +27,8 @@ var _ = Describe("Writer in concurrent transactions", func() {
 	svctestutil.ItKeepsConcurrentMoves("table", moves)
 })
 
-func moves() svctestutil.Moves[table.Key, table.Table, table.Action, table.Writer] {
-	return svctestutil.Moves[table.Key, table.Table, table.Action, table.Writer]{
+func moves() svctestutil.Moves[table.Key, *table.Table, table.Action, table.Writer] {
+	return svctestutil.Moves[table.Key, *table.Table, table.Action, table.Writer]{
 		DB:        db,
 		Groups:    groupSvc,
 		Projects:  projectSvc,

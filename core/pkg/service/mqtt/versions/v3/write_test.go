@@ -504,7 +504,7 @@ var _ = Describe("WriteMigration", func() {
 
 	migrate := func(ctx SpecContext, olds ...v1.WriteConfig) {
 		GinkgoHelper()
-		Expect(gorp.WrapWriter[uuid.UUID, v1.WriteConfig](db).Set(ctx, olds...)).
+		Expect(gorp.WrapWriter[uuid.UUID, *v1.WriteConfig](db).Set(ctx, olds...)).
 			To(Succeed())
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 			DB:         db,
@@ -515,9 +515,8 @@ var _ = Describe("WriteMigration", func() {
 	read := func(ctx SpecContext, key uuid.UUID) v3.WriteConfig {
 		GinkgoHelper()
 		var cfg v3.WriteConfig
-		Expect(gorp.NewRetrieve[uuid.UUID, v3.WriteConfig]().
-			Where(gorp.MatchKeys[uuid.UUID, v3.WriteConfig](key)).
-			Entry(&cfg).
+		Expect(gorp.BindValue(gorp.NewRetrieve[uuid.UUID, *v3.WriteConfig]().
+			Where(gorp.MatchKeys[uuid.UUID, *v3.WriteConfig](key)), &cfg).
 			Exec(ctx, db)).To(Succeed())
 		return cfg
 	}

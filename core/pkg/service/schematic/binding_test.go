@@ -220,9 +220,9 @@ var _ = Describe("Symbol node bindings", func() {
 			// A raw update skips the symbol Writer, so no save removes the level
 			// binding. A built-in that a new Core changes leaves a node stale the same
 			// way.
-			Expect(gorp.NewUpdate[symbol.Key, symbol.Symbol]().
-				Where(gorp.MatchKeys[symbol.Key, symbol.Symbol](sym.Key)).
-				Change(func(_ gorp.Context, sym symbol.Symbol) symbol.Symbol {
+			Expect(gorp.NewUpdate[symbol.Key, *symbol.Symbol]().
+				Where(gorp.MatchKeys[symbol.Key, *symbol.Symbol](sym.Key)).
+				Change(func(_ gorp.Context, sym *symbol.Symbol) *symbol.Symbol {
 					sym.Data.States = sym.Data.States[:1]
 					return sym
 				}).

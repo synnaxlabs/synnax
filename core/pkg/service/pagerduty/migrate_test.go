@@ -59,7 +59,7 @@ var _ = Describe("SecretMigration", func() {
 	store := func(ctx SpecContext, name, routingKey string) uuid.UUID {
 		GinkgoHelper()
 		old := v1.TaskConfig{Key: uuid.New(), RoutingKey: routingKey}
-		Expect(gorp.WrapWriter[uuid.UUID, v1.TaskConfig](db).Set(ctx, old)).
+		Expect(gorp.WrapWriter[uuid.UUID, *v1.TaskConfig](db).Set(ctx, &old)).
 			To(Succeed())
 		names[old.Key] = name
 		return old.Key

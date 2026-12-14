@@ -52,7 +52,7 @@ var _ = Describe("Retrieve", func() {
 			}
 		})
 		Expect(retrieveDB.WithTx(ctx, func(tx gorp.Tx) error {
-			return gorp.NewCreate[device.Key, device.Device]().
+			return gorp.NewCreate[device.Key, *device.Device]().
 				Entries(&created).
 				Exec(ctx, tx)
 		})).To(Succeed())

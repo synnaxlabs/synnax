@@ -258,7 +258,7 @@ var _ = Describe("Service", func() {
 			StartRun(other.Run)
 			otherUsers := MustOpen(gorp.OpenTable(
 				ctx,
-				gorp.TableConfig[user.Key, user.User]{
+				gorp.TableConfig[user.Key, *user.User]{
 					DB:   other,
 					Name: string(resource.TypeUser),
 				},
@@ -372,8 +372,8 @@ var _ = Describe("Service", func() {
 					return svc.NewWriter(tx).RevokeCredential(ctx, session.Credential)
 				})).To(Succeed())
 				// as an activity write that read the session before the change does
-				Expect(gorp.WrapWriter[auth.SessionKey, auth.Session](db).
-					Set(ctx, session)).To(Succeed())
+				Expect(gorp.WrapWriter[auth.SessionKey, *auth.Session](db).
+					Set(ctx, &session)).To(Succeed())
 				Expect(svc.Authenticate(ctx, token)).Error().
 					To(MatchError(auth.ErrInvalidToken))
 				Expect(svc.NewRetrieve().Where(auth.MatchKeys(session.Key)).
@@ -471,7 +471,7 @@ var _ = Describe("Service", func() {
 				session, _ := logIn(ctx)
 				ended, release := MustSucceed2(svc.Hold(ctx, session.Key))
 				defer release()
-				Expect(gorp.WrapWriter[auth.SessionKey, auth.Session](db).
+				Expect(gorp.WrapWriter[auth.SessionKey, *auth.Session](db).
 					Delete(ctx, session.Key)).To(Succeed())
 				Expect(svc.CheckHolds(ctx)).To(Succeed())
 				Eventually(ended).Should(BeClosed())
@@ -533,7 +533,7 @@ var _ = Describe("Service", func() {
 				ended, release := MustSucceed2(svc.Hold(ctx, session.Key))
 				defer release()
 				stale, _ := logIn(ctx)
-				Expect(gorp.WrapWriter[auth.SessionKey, auth.Session](db).
+				Expect(gorp.WrapWriter[auth.SessionKey, *auth.Session](db).
 					Delete(ctx, session.Key)).To(Succeed())
 				clock.Advance(idle*5/4 + time.Second)
 				Expect(svc.Sweep(ctx)).To(Succeed())

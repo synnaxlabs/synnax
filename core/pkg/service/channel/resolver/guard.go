@@ -108,8 +108,8 @@ func heldChannels(
 	}
 	var found []channel.Channel
 	if err := channels.NewRetrieve().
-		Where(func(channel.Retrieve) gorp.Filter[channel.Key, channel.Channel] {
-			return gorp.MatchKeysFunc[channel.Key, channel.Channel](func(
+		Where(func(channel.Retrieve) gorp.Filter[channel.Key, *channel.Channel] {
+			return gorp.MatchKeysFunc[channel.Key, *channel.Channel](func(
 				gorp.Context,
 			) ([]channel.Key, error) {
 				return keys, nil

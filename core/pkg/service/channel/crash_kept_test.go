@@ -65,8 +65,8 @@ var _ = Describe("Crash adapter, kept data", func() {
 	loseRecord := func(ctx context.Context, ch channel.Channel) {
 		GinkgoHelper()
 		Expect(e.db.WithTx(ctx, func(tx gorp.Tx) error {
-			return gorp.NewDelete[channel.Key, channel.Channel]().
-				Where(gorp.MatchKeys[channel.Key, channel.Channel](ch.Key())).
+			return gorp.NewDelete[channel.Key, *channel.Channel]().
+				Where(gorp.MatchKeys[channel.Key, *channel.Channel](ch.Key())).
 				Exec(ctx, tx)
 		})).To(Succeed())
 	}

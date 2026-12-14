@@ -295,7 +295,7 @@ var _ = Describe("Service", func() {
 					Name:  "Top",
 					Scope: resource.TypeDevice,
 				}
-				Expect(gorp.NewCreate[group.Key, group.Group]().
+				Expect(gorp.NewCreate[group.Key, *group.Group]().
 					Entries(&[]group.Group{under, top}).
 					Exec(ctx, tx)).To(Succeed())
 				move := func(g group.Key) error {
@@ -339,7 +339,7 @@ var _ = Describe("Service", func() {
 				Parent: new(other.ResourceID()),
 				Scope:  resource.TypeDevice,
 			}
-			Expect(gorp.NewCreate[group.Key, group.Group]().
+			Expect(gorp.NewCreate[group.Key, *group.Group]().
 				Entries(&[]group.Group{pumps, valves}).
 				Exec(ctx, tx)).To(Succeed())
 			set := func(path string, value any) server.Action {

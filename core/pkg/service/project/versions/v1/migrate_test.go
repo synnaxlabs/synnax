@@ -39,10 +39,10 @@ func runMigrations(ctx context.Context, db *gorp.DB) {
 }
 
 var _ = Describe("Workspace to project migration", func() {
-	openProjectTable := func(ctx context.Context, db *gorp.DB) *gorp.Table[v1.Key, v1.Project] {
+	openProjectTable := func(ctx context.Context, db *gorp.DB) *gorp.Table[v1.Key, *v1.Project] {
 		GinkgoHelper()
 		return MustOpen(gorp.OpenTable(
-			ctx, gorp.TableConfig[v1.Key, v1.Project]{DB: db},
+			ctx, gorp.TableConfig[v1.Key, *v1.Project]{DB: db},
 		))
 	}
 	rel := func(from, to resource.ID) ontology.Relationship {
@@ -53,10 +53,9 @@ var _ = Describe("Workspace to project migration", func() {
 		}
 	}
 	hasRel := func(ctx context.Context, db *gorp.DB, r ontology.Relationship) error {
-		return MustOpen(gorp.OpenTable(
-			ctx, gorp.TableConfig[string, ontology.Relationship]{DB: db},
-		)).NewRetrieve().Where(gorp.MatchKeys[string, ontology.Relationship](r.GorpKey())).
-			Entry(&ontology.Relationship{}).Exec(ctx, db)
+		return gorp.BindValue(MustOpen(gorp.OpenTable(
+			ctx, gorp.TableConfig[string, *ontology.Relationship]{DB: db},
+		)).NewRetrieve().Where(gorp.MatchKeys[string, *ontology.Relationship](r.GorpKey())), &ontology.Relationship{}).Exec(ctx, db)
 	}
 
 	It(
@@ -68,7 +67,7 @@ var _ = Describe("Workspace to project migration", func() {
 			// Seed two legacy workspace records under the "Workspace" Gorp prefix.
 			wsA, wsB := uuid.New(), uuid.New()
 			wsTable := MustOpen(gorp.OpenTable(
-				ctx, gorp.TableConfig[v0.Key, v0.Workspace]{DB: db},
+				ctx, gorp.TableConfig[v0.Key, *v0.Workspace]{DB: db},
 			))
 			seedA := v0.Workspace{
 				Key:    wsA,
@@ -82,7 +81,7 @@ var _ = Describe("Workspace to project migration", func() {
 			// Seed the root "Workspaces" group and the ontology nodes.
 			groupKey := uuid.New()
 			groupTable := MustOpen(gorp.OpenTable(
-				ctx, gorp.TableConfig[group.Key, group.Group]{DB: db},
+				ctx, gorp.TableConfig[group.Key, *group.Group]{DB: db},
 			))
 			Expect(
 				groupTable.NewCreate().
@@ -103,7 +102,7 @@ var _ = Describe("Workspace to project migration", func() {
 				Key:  uuid.New().String(),
 			}
 			resTable := MustOpen(gorp.OpenTable(
-				ctx, gorp.TableConfig[string, ontology.Resource]{DB: db},
+				ctx, gorp.TableConfig[string, *ontology.Resource]{DB: db},
 			))
 			for _, id := range []resource.ID{wsAID, wsBID, lpID} {
 				Expect(
@@ -116,7 +115,7 @@ var _ = Describe("Workspace to project migration", func() {
 			// Seed relationships: group -> each workspace, workspace -> line plot, and
 			// an unrelated group -> line plot that must be left untouched.
 			relTable := MustOpen(gorp.OpenTable(
-				ctx, gorp.TableConfig[string, ontology.Relationship]{DB: db},
+				ctx, gorp.TableConfig[string, *ontology.Relationship]{DB: db},
 			))
 			groupToWSA := rel(groupID, wsAID)
 			groupToWSB := rel(groupID, wsBID)
@@ -132,9 +131,8 @@ var _ = Describe("Workspace to project migration", func() {
 			By("Lifting every workspace into a project with identical fields")
 			var pA v1.Project
 			Expect(
-				projectTable.NewRetrieve().
-					Where(gorp.MatchKeys[v1.Key, v1.Project](wsA)).
-					Entry(&pA).
+				gorp.BindValue(projectTable.NewRetrieve().
+					Where(gorp.MatchKeys[v1.Key, *v1.Project](wsA)), &pA).
 					Exec(ctx, db),
 			).To(Succeed())
 			Expect(pA).To(Equal(v1.Project{
@@ -144,15 +142,15 @@ var _ = Describe("Workspace to project migration", func() {
 			}))
 			Expect(
 				projectTable.NewRetrieve().
-					Where(gorp.MatchKeys[v1.Key, v1.Project](wsB)).
+					Where(gorp.MatchKeys[v1.Key, *v1.Project](wsB)).
 					Exists(ctx, db),
 			).To(BeTrue())
 
 			By("Removing the legacy workspace records")
 			Expect(
-				wsTable.NewRetrieve().
-					Where(gorp.MatchKeys[v0.Key, v0.Workspace](wsA, wsB)).
-					Entries(&[]v0.Workspace{}).
+				gorp.BindValues(wsTable.NewRetrieve().
+					Where(gorp.MatchKeys[v0.Key, *v0.Workspace](wsA, wsB)),
+					&[]v0.Workspace{}).
 					Exec(ctx, db),
 			).To(MatchError(query.ErrNotFound))
 
@@ -163,12 +161,12 @@ var _ = Describe("Workspace to project migration", func() {
 			}
 			Expect(
 				resTable.NewRetrieve().
-					Where(gorp.MatchKeys[string, ontology.Resource](projectAID.String())).
+					Where(gorp.MatchKeys[string, *ontology.Resource](projectAID.String())).
 					Exists(ctx, db),
 			).To(BeTrue())
 			Expect(
 				resTable.NewRetrieve().
-					Where(gorp.MatchKeys[string, ontology.Resource](wsAID.String())).
+					Where(gorp.MatchKeys[string, *ontology.Resource](wsAID.String())).
 					Exists(ctx, db),
 			).To(BeFalse())
 
@@ -187,9 +185,8 @@ var _ = Describe("Workspace to project migration", func() {
 			By("Renaming the Workspaces group to Projects")
 			var g group.Group
 			Expect(
-				groupTable.NewRetrieve().
-					Where(gorp.MatchKeys[group.Key, group.Group](groupKey)).
-					Entry(&g).
+				gorp.BindValue(groupTable.NewRetrieve().
+					Where(gorp.MatchKeys[group.Key, *group.Group](groupKey)), &g).
 					Exec(ctx, db),
 			).To(Succeed())
 			Expect(g.Name).To(Equal("Projects"))
@@ -203,7 +200,7 @@ var _ = Describe("Workspace to project migration", func() {
 			StartRun(db.Run)
 			runMigrations(ctx, db)
 			Expect(openProjectTable(ctx, db).NewRetrieve().
-				Where(gorp.MatchKeys[v1.Key, v1.Project](uuid.New())).
+				Where(gorp.MatchKeys[v1.Key, *v1.Project](uuid.New())).
 				Exists(ctx, db)).To(BeFalse())
 		},
 	)
@@ -218,10 +215,9 @@ var _ = Describe("Remove author relationships migration", func() {
 		}
 	}
 	hasRel := func(ctx context.Context, db *gorp.DB, r ontology.Relationship) error {
-		return MustOpen(gorp.OpenTable(
-			ctx, gorp.TableConfig[string, ontology.Relationship]{DB: db},
-		)).NewRetrieve().Where(gorp.MatchKeys[string, ontology.Relationship](r.GorpKey())).
-			Entry(&ontology.Relationship{}).Exec(ctx, db)
+		return gorp.BindValue(MustOpen(gorp.OpenTable(
+			ctx, gorp.TableConfig[string, *ontology.Relationship]{DB: db},
+		)).NewRetrieve().Where(gorp.MatchKeys[string, *ontology.Relationship](r.GorpKey())), &ontology.Relationship{}).Exec(ctx, db)
 	}
 
 	It(
@@ -230,7 +226,7 @@ var _ = Describe("Remove author relationships migration", func() {
 			db := DeferClose(gorp.Wrap(memkv.New()))
 			StartRun(db.Run)
 			relTable := MustOpen(gorp.OpenTable(
-				ctx, gorp.TableConfig[string, ontology.Relationship]{DB: db},
+				ctx, gorp.TableConfig[string, *ontology.Relationship]{DB: db},
 			))
 			projectID := resource.ID{
 				Type: resource.TypeProject,
@@ -278,7 +274,7 @@ var _ = Describe("Project layout staging migration", func() {
 			db := DeferClose(gorp.Wrap(memkv.New()))
 			StartRun(db.Run)
 			table := MustOpen(gorp.OpenTable(
-				ctx, gorp.TableConfig[v1.Key, v1.Project]{DB: db},
+				ctx, gorp.TableConfig[v1.Key, *v1.Project]{DB: db},
 			))
 			withLayout := uuid.New()
 			layout := msgpack.EncodedJSON{"active": "plot-1", "pinned": true}

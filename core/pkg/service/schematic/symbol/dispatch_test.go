@@ -161,7 +161,8 @@ var _ = Describe("Dispatch", func() {
 	) {
 		sym.Data.Scale = 0
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return gorp.NewCreate[symbol.Key, symbol.Symbol]().Entry(&sym).Exec(ctx, tx)
+			return gorp.NewCreate[symbol.Key, *symbol.Symbol]().Entry(&sym).
+				Exec(ctx, tx)
 		})).To(Succeed())
 		Expect(apply(ctx, set("name", "After"))).To(Succeed())
 		Expect(retrieve(ctx).Data.Scale).To(BeZero())

@@ -26,7 +26,7 @@ import (
 type Writer struct {
 	tx         gorp.Tx
 	aead       cipher.AEAD
-	table      *gorp.Table[Key, Secret]
+	table      *gorp.Table[Key, *Secret]
 	now        func() telem.TimeStamp
 	dispatcher actions.Dispatcher[Key, Action]
 }
@@ -81,14 +81,14 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 	broadcast := slices.Clone(acts)
 	var added []Action
 	if err := w.table.NewUpdate().
-		Where(gorp.MatchKeys[Key, Secret](key)).
-		ChangeErr(func(_ gorp.Context, s Secret) (Secret, error) {
+		Where(gorp.MatchKeys[Key, *Secret](key)).
+		ChangeErr(func(_ gorp.Context, s *Secret) (*Secret, error) {
 			var err error
 			added = nil
 			for i, a := range acts {
 				if a.Type == ActionTypeReplaceValue && a.ReplaceValue != nil {
-					if s, err = w.replaceValue(s, *a.ReplaceValue); err != nil {
-						return Secret{}, err
+					if s, err = w.replaceValue(*s, *a.ReplaceValue); err != nil {
+						return &Secret{}, err
 					}
 					broadcast[i] = NewValueChangedAction(
 						ValueChangedPayload{Updated: s.Base().Updated},
@@ -96,12 +96,12 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 					added = append(added, broadcast[i])
 					continue
 				}
-				if s, err = Reduce(s, a); err != nil {
-					return Secret{}, err
+				if s, err = Reduce(*s, a); err != nil {
+					return &Secret{}, err
 				}
 			}
 			if err = s.Validate(); err != nil {
-				return Secret{}, err
+				return &Secret{}, err
 			}
 			return s, nil
 		}).
@@ -142,7 +142,7 @@ func (w Writer) Rename(ctx context.Context, key Key, name string) error {
 // anything uses one of them. Delete is idempotent.
 func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 	return w.table.NewDelete().
-		Where(gorp.MatchKeys[Key, Secret](keys...)).
+		Where(gorp.MatchKeys[Key, *Secret](keys...)).
 		Exec(ctx, w.tx)
 }
 

@@ -148,12 +148,12 @@ var _ = Describe("DeviceMigration bindings", func() {
 		w := http.WriteConfig{Device: new(device.TypedKey(d)), Endpoints: writes}
 		w.SetKey(uuid.New())
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			if err := gorp.NewCreate[uuid.UUID, http.ReadConfig]().
+			if err := gorp.NewCreate[uuid.UUID, *http.ReadConfig]().
 				Entry(&r).
 				Exec(ctx, tx); err != nil {
 				return err
 			}
-			return gorp.NewCreate[uuid.UUID, http.WriteConfig]().
+			return gorp.NewCreate[uuid.UUID, *http.WriteConfig]().
 				Entry(&w).
 				Exec(ctx, tx)
 		})).To(Succeed())
@@ -234,7 +234,7 @@ var _ = Describe("DeviceMigration bindings", func() {
 					"PUT /invalid":                    idx.Key(),
 				},
 			}
-			Expect(gorp.WrapWriter[device.Key, device.Device](db).Set(ctx, dev)).
+			Expect(gorp.WrapWriter[device.Key, *device.Device](db).Set(ctx, &dev)).
 				To(Succeed())
 			store(ctx, nil, []http.WriteEndpoint{write("/task", value.Key())})
 			Expect(move(ctx).Writes).To(HaveExactElements(

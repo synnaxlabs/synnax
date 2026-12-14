@@ -60,11 +60,11 @@ var _ = Describe("Sift cut", func() {
 		apiKey := secret.Secret{Variant: secret.StoredSecret{
 			Base: secret.Base{Key: uuid.New(), Name: "Sift API key"},
 		}}
-		Expect(gorp.WrapWriter[secret.Key, secret.Secret](node.DB).Set(ctx, apiKey)).
+		Expect(gorp.WrapWriter[secret.Key, *secret.Secret](node.DB).Set(ctx, &apiKey)).
 			To(Succeed())
-		Expect(gorp.WrapWriter[device.Key, device.Device](node.DB).Set(
+		Expect(gorp.WrapWriter[device.Key, *device.Device](node.DB).Set(
 			ctx,
-			device.Device{
+			&device.Device{
 				Key:      "staging-sift",
 				Rack:     coreRack.Key,
 				Location: "Sift",
@@ -94,12 +94,14 @@ var _ = Describe("Sift cut", func() {
 			cfg := siftv0.StreamConfig{Key: uuid.New(), Device: dev, Asset: "rig"}
 			key := cfg.Key
 			Expect(
-				gorp.WrapWriter[uuid.UUID, siftv0.StreamConfig](node.DB).Set(ctx, cfg),
+				gorp.WrapWriter[uuid.UUID, *siftv0.StreamConfig](
+					node.DB,
+				).Set(ctx, &cfg),
 			).
 				To(Succeed())
-			Expect(gorp.WrapWriter[taskv4.Key, taskv4.Task](node.DB).Set(
+			Expect(gorp.WrapWriter[taskv4.Key, *taskv4.Task](node.DB).Set(
 				ctx,
-				taskv4.Task{
+				&taskv4.Task{
 					Key:  key,
 					Name: "Stream",
 					Type: sift.StreamTaskType,
@@ -115,9 +117,8 @@ var _ = Describe("Sift cut", func() {
 			GinkgoHelper()
 			layer := MustOpenContext(svclayer.Open(ctx, node))
 			var cfg sift.StreamConfig
-			Expect(gorp.NewRetrieve[uuid.UUID, sift.StreamConfig]().
-				Where(gorp.MatchKeys[uuid.UUID, sift.StreamConfig](key)).
-				Entry(&cfg).
+			Expect(gorp.BindValue(gorp.NewRetrieve[uuid.UUID, *sift.StreamConfig]().
+				Where(gorp.MatchKeys[uuid.UUID, *sift.StreamConfig](key)), &cfg).
 				Exec(ctx, node.DB)).To(Succeed())
 			var t task.Task
 			Expect(layer.Task.NewRetrieve().

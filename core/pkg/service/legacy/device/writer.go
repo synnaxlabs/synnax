@@ -29,7 +29,7 @@ type Writer struct {
 	tx         gorp.Tx
 	status     status.Writer
 	statuses   *status.Service
-	table      *gorp.Table[Key, Device]
+	table      *gorp.Table[Key, *Device]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -168,9 +168,8 @@ func (w Writer) Rename(ctx context.Context, key Key, name string) error {
 // parent, and an error wrapping query.ErrNotFound when no device has the key.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 	var prev Device
-	if err := w.table.NewRetrieve().
-		Where(gorp.MatchKeys[Key, Device](key)).
-		Entry(&prev).
+	if err := gorp.BindValue(w.table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, *Device](key)), &prev).
 		Exec(ctx, w.tx); err != nil {
 		return err
 	}
@@ -198,5 +197,5 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 
 // Delete deletes the device with the given key, its status, and every device it holds.
 func (w Writer) Delete(ctx context.Context, key Key) error {
-	return w.table.NewDelete().Where(gorp.MatchKeys[Key, Device](key)).Exec(ctx, w.tx)
+	return w.table.NewDelete().Where(gorp.MatchKeys[Key, *Device](key)).Exec(ctx, w.tx)
 }

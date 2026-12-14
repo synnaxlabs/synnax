@@ -964,8 +964,10 @@ var _ = Describe("Migration", func() {
 				"c": {"variant": "valve"},
 			},
 		}
-		MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[v8.Key, v8.Schematic]{DB: db}))
-		Expect(gorp.NewCreate[v8.Key, v8.Schematic]().
+		MustSucceed(
+			gorp.OpenTable(ctx, gorp.TableConfig[v8.Key, *v8.Schematic]{DB: db}),
+		)
+		Expect(gorp.NewCreate[v8.Key, *v8.Schematic]().
 			Entry(&seed).Exec(ctx, db)).To(Succeed())
 		core, logs := observer.New(zapcore.WarnLevel)
 		logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
@@ -978,9 +980,9 @@ var _ = Describe("Migration", func() {
 			Migrations:      []gorp.Migration{v9.Migration},
 		})).To(Succeed())
 		var got v9.Schematic
-		Expect(gorp.NewRetrieve[v9.Key, v9.Schematic]().
-			Where(gorp.MatchKeys[v9.Key, v9.Schematic](seed.Key)).
-			Entry(&got).Exec(ctx, db)).To(Succeed())
+		Expect(gorp.BindValue(gorp.NewRetrieve[v9.Key, *v9.Schematic]().
+			Where(gorp.MatchKeys[v9.Key, *v9.Schematic](seed.Key)),
+			&got).Exec(ctx, db)).To(Succeed())
 		fresh := MustSucceed(v9.MigrateSchematic(ctx, v8.Schematic{
 			Configs: map[string]msgpack.EncodedJSON{"a": {"variant": "circle"}},
 		}))
@@ -1018,8 +1020,10 @@ var _ = Describe("Migration", func() {
 				"indicator":   map[string]any{"showScale": true},
 			}},
 		}
-		MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[v8.Key, v8.Schematic]{DB: db}))
-		Expect(gorp.NewCreate[v8.Key, v8.Schematic]().
+		MustSucceed(
+			gorp.OpenTable(ctx, gorp.TableConfig[v8.Key, *v8.Schematic]{DB: db}),
+		)
+		Expect(gorp.NewCreate[v8.Key, *v8.Schematic]().
 			Entry(&stored).Exec(ctx, db)).To(Succeed())
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 			DB:         db,
@@ -1027,9 +1031,9 @@ var _ = Describe("Migration", func() {
 			Migrations: []gorp.Migration{v9.Migration},
 		})).To(Succeed())
 		var got v9.Schematic
-		Expect(gorp.NewRetrieve[v9.Key, v9.Schematic]().
-			Where(gorp.MatchKeys[v9.Key, v9.Schematic](stored.Key)).
-			Entry(&got).Exec(ctx, db)).To(Succeed())
+		Expect(gorp.BindValue(gorp.NewRetrieve[v9.Key, *v9.Schematic]().
+			Where(gorp.MatchKeys[v9.Key, *v9.Schematic](stored.Key)),
+			&got).Exec(ctx, db)).To(Succeed())
 		Expect(got.Configs["s1"].Variant).To(And(
 			HaveField("Orientation", BeEquivalentTo("left")),
 			HaveField("Dimensions.Width", 34.0),
@@ -1047,8 +1051,10 @@ var _ = Describe("Migration", func() {
 			Nodes:   []v7.Node{{Key: "a", Position: spatial.XY{X: 1, Y: 2}}},
 			Configs: map[string]msgpack.EncodedJSON{"a": {"variant": "valve"}},
 		}
-		MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[v7.Key, v7.Schematic]{DB: db}))
-		Expect(gorp.NewCreate[v7.Key, v7.Schematic]().
+		MustSucceed(
+			gorp.OpenTable(ctx, gorp.TableConfig[v7.Key, *v7.Schematic]{DB: db}),
+		)
+		Expect(gorp.NewCreate[v7.Key, *v7.Schematic]().
 			Entry(&seed).Exec(ctx, db)).To(Succeed())
 		noop := func(context.Context, gorp.Tx, alamos.Instrumentation) error {
 			return nil
@@ -1067,9 +1073,9 @@ var _ = Describe("Migration", func() {
 			Migrations: slices.Concat(chain, []gorp.Migration{v9.Migration}),
 		})).To(Succeed())
 		var got v9.Schematic
-		Expect(gorp.NewRetrieve[v9.Key, v9.Schematic]().
-			Where(gorp.MatchKeys[v9.Key, v9.Schematic](seed.Key)).
-			Entry(&got).Exec(ctx, db)).To(Succeed())
+		Expect(gorp.BindValue(gorp.NewRetrieve[v9.Key, *v9.Schematic]().
+			Where(gorp.MatchKeys[v9.Key, *v9.Schematic](seed.Key)),
+			&got).Exec(ctx, db)).To(Succeed())
 		Expect(got.Nodes).To(Equal([]v9.Node{
 			{Key: "a", Position: spatial.XY{X: 1, Y: 2}},
 		}))
@@ -1113,8 +1119,10 @@ var _ = Describe("ScaleMigration", func() {
 				"kept":     scaled(3),
 			},
 		}
-		MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[v9.Key, v9.Schematic]{DB: db}))
-		Expect(gorp.NewCreate[v9.Key, v9.Schematic]().
+		MustSucceed(
+			gorp.OpenTable(ctx, gorp.TableConfig[v9.Key, *v9.Schematic]{DB: db}),
+		)
+		Expect(gorp.NewCreate[v9.Key, *v9.Schematic]().
 			Entry(&stored).Exec(ctx, db)).To(Succeed())
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 			DB:         db,
@@ -1122,9 +1130,9 @@ var _ = Describe("ScaleMigration", func() {
 			Migrations: []gorp.Migration{v9.ScaleMigration},
 		})).To(Succeed())
 		var got v9.Schematic
-		Expect(gorp.NewRetrieve[v9.Key, v9.Schematic]().
-			Where(gorp.MatchKeys[v9.Key, v9.Schematic](stored.Key)).
-			Entry(&got).Exec(ctx, db)).To(Succeed())
+		Expect(gorp.BindValue(gorp.NewRetrieve[v9.Key, *v9.Schematic]().
+			Where(gorp.MatchKeys[v9.Key, *v9.Schematic](stored.Key)),
+			&got).Exec(ctx, db)).To(Succeed())
 		scaleOf := func(key string) float64 {
 			GinkgoHelper()
 			fields := MustSucceed(v9.ElementConfigFields(got.Configs[key]))
@@ -1154,10 +1162,10 @@ var _ = Describe("ScaleMigration", func() {
 					}},
 				},
 			}
-			MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[v9.Key, v9.Schematic]{
+			MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[v9.Key, *v9.Schematic]{
 				DB: db,
 			}))
-			Expect(gorp.NewCreate[v9.Key, v9.Schematic]().
+			Expect(gorp.NewCreate[v9.Key, *v9.Schematic]().
 				Entry(&stored).Exec(ctx, db)).To(Succeed())
 			Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 				DB:         db,
@@ -1165,9 +1173,9 @@ var _ = Describe("ScaleMigration", func() {
 				Migrations: []gorp.Migration{v9.ScaleMigration},
 			})).To(Succeed())
 			var got v9.Schematic
-			Expect(gorp.NewRetrieve[v9.Key, v9.Schematic]().
-				Where(gorp.MatchKeys[v9.Key, v9.Schematic](stored.Key)).
-				Entry(&got).Exec(ctx, db)).To(Succeed())
+			Expect(gorp.BindValue(gorp.NewRetrieve[v9.Key, *v9.Schematic]().
+				Where(gorp.MatchKeys[v9.Key, *v9.Schematic](stored.Key)),
+				&got).Exec(ctx, db)).To(Succeed())
 			cfg, ok := got.Configs["scale"].Variant.(v9.SwitchElementConfig)
 			Expect(ok).To(BeTrue())
 			Expect(cfg.Scale).To(Equal(1.0))

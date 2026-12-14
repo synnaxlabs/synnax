@@ -13,8 +13,8 @@ import "github.com/synnaxlabs/gorp"
 
 // indexReference returns the reference from a data channel to its index channel. A
 // delete of an index that a data channel uses fails.
-func indexReference() *gorp.KeyReference[Key, Channel, Key] {
-	return gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Channel, Key]{
+func indexReference() *gorp.KeyReference[Key, *Channel, Key] {
+	return gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Channel, Key]{
 		Name:     "index",
 		Table:    tableName,
 		OnDelete: gorp.Restrict,
@@ -32,5 +32,5 @@ func indexReference() *gorp.KeyReference[Key, Channel, Key] {
 // MatchIndexes returns a filter for the data channels whose index is any of indexes. An
 // index channel does not match its own key.
 func (s *Service) MatchIndexes(indexes ...Key) Filter {
-	return func(Retrieve) gorp.Filter[Key, Channel] { return s.index.Filter(indexes...) }
+	return func(Retrieve) gorp.Filter[Key, *Channel] { return s.index.Filter(indexes...) }
 }

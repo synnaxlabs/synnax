@@ -123,8 +123,8 @@ var _ = Describe("Built-in enumerations", func() {
 				return err
 			}
 			// A release that adds a built-in finds it missing, as here.
-			return gorp.NewDelete[enumeration.Key, enumeration.Enumeration]().
-				Where(gorp.MatchKeys[enumeration.Key, enumeration.Enumeration](
+			return gorp.NewDelete[enumeration.Key, *enumeration.Enumeration]().
+				Where(gorp.MatchKeys[enumeration.Key, *enumeration.Enumeration](
 					pump.Key,
 				)).
 				Exec(ctx, tx)

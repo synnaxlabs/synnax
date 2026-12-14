@@ -83,9 +83,9 @@ var _ = Describe("Repair", func() {
 				QueryParams: []http.QueryParam{{Value: "1"}},
 			}},
 		}
-		Expect(gorp.WrapWriter[uuid.UUID, v5.ReadConfig](db).Set(ctx, read)).
+		Expect(gorp.WrapWriter[uuid.UUID, *v5.ReadConfig](db).Set(ctx, &read)).
 			To(Succeed())
-		Expect(gorp.WrapWriter[uuid.UUID, v5.WriteConfig](db).Set(ctx, write)).
+		Expect(gorp.WrapWriter[uuid.UUID, *v5.WriteConfig](db).Set(ctx, &write)).
 			To(Succeed())
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 			DB:         db,
@@ -98,18 +98,16 @@ var _ = Describe("Repair", func() {
 			Migrations: []gorp.Migration{v5.WriteRepairMigration},
 		})).To(Succeed())
 		var gotRead v5.ReadConfig
-		Expect(gorp.NewRetrieve[uuid.UUID, v5.ReadConfig]().
-			Where(gorp.MatchKeys[uuid.UUID, v5.ReadConfig](key.Key)).
-			Entry(&gotRead).
+		Expect(gorp.BindValue(gorp.NewRetrieve[uuid.UUID, *v5.ReadConfig]().
+			Where(gorp.MatchKeys[uuid.UUID, *v5.ReadConfig](key.Key)), &gotRead).
 			Exec(ctx, db)).To(Succeed())
 		Expect(gotRead.Endpoints[0].Path).To(Equal("/now"))
 		Expect(gotRead.Endpoints[0].Headers).To(BeEmpty())
 		Expect(gotRead.Endpoints[0].QueryParams).
 			To(Equal([]http.QueryParam{{Parameter: "units", Value: "si"}}))
 		var gotWrite v5.WriteConfig
-		Expect(gorp.NewRetrieve[uuid.UUID, v5.WriteConfig]().
-			Where(gorp.MatchKeys[uuid.UUID, v5.WriteConfig](key.Key)).
-			Entry(&gotWrite).
+		Expect(gorp.BindValue(gorp.NewRetrieve[uuid.UUID, *v5.WriteConfig]().
+			Where(gorp.MatchKeys[uuid.UUID, *v5.WriteConfig](key.Key)), &gotWrite).
 			Exec(ctx, db)).To(Succeed())
 		Expect(gotWrite.Endpoints[0].Path).To(Equal("/cmd"))
 		Expect(gotWrite.Endpoints[0].QueryParams).
@@ -120,7 +118,7 @@ var _ = Describe("Repair", func() {
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		fast := v5.ReadConfig{Key: uuid.New(), Rate: 50000}
 		slow := v5.ReadConfig{Key: uuid.New(), Rate: 20}
-		Expect(gorp.WrapWriter[uuid.UUID, v5.ReadConfig](db).Set(ctx, fast, slow)).
+		Expect(gorp.WrapWriter[uuid.UUID, *v5.ReadConfig](db).Set(ctx, &fast, &slow)).
 			To(Succeed())
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 			DB:         db,
@@ -128,9 +126,8 @@ var _ = Describe("Repair", func() {
 			Migrations: []gorp.Migration{v5.ReadRepairMigration},
 		})).To(Succeed())
 		var got []v5.ReadConfig
-		Expect(gorp.NewRetrieve[uuid.UUID, v5.ReadConfig]().
-			Where(gorp.MatchKeys[uuid.UUID, v5.ReadConfig](fast.Key, slow.Key)).
-			Entries(&got).
+		Expect(gorp.BindValues(gorp.NewRetrieve[uuid.UUID, *v5.ReadConfig]().
+			Where(gorp.MatchKeys[uuid.UUID, *v5.ReadConfig](fast.Key, slow.Key)), &got).
 			Exec(ctx, db)).To(Succeed())
 		rates := map[uuid.UUID]telem.Rate{}
 		for _, c := range got {

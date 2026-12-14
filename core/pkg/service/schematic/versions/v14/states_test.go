@@ -64,8 +64,8 @@ var _ = Describe("Select and state indicator states", func() {
 		GinkgoHelper()
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v13.Key, v13.Schematic]{DB: db}))
-		Expect(gorp.NewCreate[v13.Key, v13.Schematic]().Entry(&old).Exec(ctx, db)).
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v13.Key, *v13.Schematic]{DB: db}))
+		Expect(gorp.NewCreate[v13.Key, *v13.Schematic]().Entry(&old).Exec(ctx, db)).
 			To(Succeed())
 		return db
 	}
@@ -84,7 +84,7 @@ var _ = Describe("Select and state indicator states", func() {
 			calls = append(calls, interned{name: name, entries: entries})
 			return enumerationv0.Enumeration{Key: uuid.New()}, nil
 		}
-		table, err := gorp.OpenTable(ctx, gorp.TableConfig[v14.Key, v14.Schematic]{
+		table, err := gorp.OpenTable(ctx, gorp.TableConfig[v14.Key, *v14.Schematic]{
 			DB: db,
 			Migrations: []gorp.Migration{v14.NewMigration(v14.MigrationConfig{
 				Intern: func(gorp.Tx) symbol.Intern { return intern },
@@ -100,9 +100,9 @@ var _ = Describe("Select and state indicator states", func() {
 		db := store(ctx, old)
 		Expect(lift(ctx, db)).To(Succeed())
 		var s v14.Schematic
-		Expect(gorp.NewRetrieve[v14.Key, v14.Schematic]().
-			Where(gorp.MatchKeys[v14.Key, v14.Schematic](old.Key)).
-			Entry(&s).Exec(ctx, db)).To(Succeed())
+		Expect(gorp.BindValue(gorp.NewRetrieve[v14.Key, *v14.Schematic]().
+			Where(gorp.MatchKeys[v14.Key, *v14.Schematic](old.Key)),
+			&s).Exec(ctx, db)).To(Succeed())
 		return s, calls
 	}
 	It("Should give each select and indicator with options a named enumeration",
@@ -208,19 +208,19 @@ var _ = Describe("Migrated states", func() {
 	BeforeEach(func(ctx SpecContext) {
 		db = DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v13.Key, v13.Schematic]{DB: db}))
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v13.Key, *v13.Schematic]{DB: db}))
 	})
 	create := func(ctx SpecContext, s v13.Schematic) {
 		GinkgoHelper()
-		Expect(gorp.NewCreate[v13.Key, v13.Schematic]().Entry(&s).Exec(ctx, db)).
+		Expect(gorp.NewCreate[v13.Key, *v13.Schematic]().Entry(&s).Exec(ctx, db)).
 			To(Succeed())
 	}
 	retrieve := func(ctx SpecContext, key v13.Key) v14.Schematic {
 		GinkgoHelper()
 		var s v14.Schematic
-		Expect(gorp.NewRetrieve[v14.Key, v14.Schematic]().
-			Where(gorp.MatchKeys[v14.Key, v14.Schematic](key)).
-			Entry(&s).Exec(ctx, db)).To(Succeed())
+		Expect(gorp.BindValue(gorp.NewRetrieve[v14.Key, *v14.Schematic]().
+			Where(gorp.MatchKeys[v14.Key, *v14.Schematic](key)),
+			&s).Exec(ctx, db)).To(Succeed())
 		return s
 	}
 	enumerationOf := func(

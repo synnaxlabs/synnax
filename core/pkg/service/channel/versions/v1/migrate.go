@@ -23,7 +23,7 @@ var Migration = migrate.NewEntry("v61_add_group", autoMigrateChannel)
 
 // MembersMigration sets the group of each stored channel from the ontology edge that
 // placed it in a group.
-var MembersMigration = groupv1.NewMembersMigration(groupv1.MembersConfig[Key, Channel]{
+var MembersMigration = groupv1.NewMembersMigration(groupv1.MembersConfig[Key, *Channel]{
 	Name:         "v61_channel_group_membership",
 	Type:         resource.TypeChannel,
 	SetGroup:     func(e *Channel, g groupv1.Key) { e.Group = &g },
@@ -40,8 +40,7 @@ func migrateIndexGroups(
 	_ alamos.Instrumentation,
 ) error {
 	var channels []Channel
-	if err := gorp.NewRetrieve[Key, Channel]().
-		Entries(&channels).
+	if err := gorp.BindValues(gorp.NewRetrieve[Key, *Channel](), &channels).
 		Exec(ctx, tx); err != nil {
 		return err
 	}
@@ -65,7 +64,7 @@ func migrateIndexGroups(
 			moved = append(moved, c)
 		}
 	}
-	return gorp.WrapWriter[Key, Channel](tx).Set(ctx, moved...)
+	return gorp.WrapWriter[Key, *Channel](tx).Set(ctx, moved...)
 }
 
 // NameMigration names each stored channel that has an empty name "channel_<key>", which

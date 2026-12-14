@@ -18,8 +18,8 @@ import (
 )
 
 // Resources returns the resource.Provider of MQTT brokers.
-func (s *Service) Resources() *resource.TableProvider[Key, Broker] {
-	return resource.NewTableProvider(resource.TableProviderConfig[Key, Broker]{
+func (s *Service) Resources() *resource.TableProvider[Key, *Broker] {
+	return resource.NewTableProvider(resource.TableProviderConfig[Key, *Broker]{
 		Table:  s.table,
 		Search: s.indexes.search,
 		ID:     ResourceID,

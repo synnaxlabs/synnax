@@ -72,7 +72,7 @@ func (c ServiceConfig) Validate() error {
 type Service struct {
 	cfg     ServiceConfig
 	closer  xio.MultiCloser
-	table   *gorp.Table[Key, Chassis]
+	table   *gorp.Table[Key, *Chassis]
 	indexes indexes
 	state   *actions.State[Key, Action]
 }
@@ -94,7 +94,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		"v63_ni_chassis_pending_status",
 		resource.TypeNIChassis,
 	)
-	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, Chassis]{
+	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, *Chassis]{
 		DB:              cfg.DB,
 		Name:            tableName,
 		Migrations:      []gorp.Migration{v1.Migration, pending},

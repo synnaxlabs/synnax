@@ -32,10 +32,10 @@ import (
 // refuses a file certificate of a rack other than the device's.
 func CertificateReference(
 	certs *certificate.Service,
-) gorp.Reference[device.Key, device.Device] {
+) gorp.Reference[device.Key, *device.Device] {
 	return certificate.NewReference(
 		certs,
-		certificate.ReferenceConfig[device.Key, device.Device]{
+		certificate.ReferenceConfig[device.Key, *device.Device]{
 			Name: "properties.connection.certificates",
 			Targets: func(dev *device.Device) []certificate.Key {
 				props, ok := connectionOf(dev)

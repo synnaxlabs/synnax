@@ -25,7 +25,7 @@ var _ = Describe("Migration", func() {
 	It("Should lift a v0 chassis into no group", func(ctx SpecContext) {
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, v0.Chassis]{DB: db}))
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, *v0.Chassis]{DB: db}))
 		old := v0.Chassis{
 			Key:          uuid.New(),
 			Rack:         1,
@@ -34,7 +34,7 @@ var _ = Describe("Migration", func() {
 			ResourceName: "{GUID}",
 			Model:        "cDAQ-9189",
 		}
-		Expect(gorp.NewCreate[v0.Key, v0.Chassis]().Entry(&old).Exec(ctx, db)).
+		Expect(gorp.NewCreate[v0.Key, *v0.Chassis]().Entry(&old).Exec(ctx, db)).
 			To(Succeed())
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 			DB:         db,
@@ -42,9 +42,8 @@ var _ = Describe("Migration", func() {
 			Migrations: []gorp.Migration{v1.Migration},
 		})).To(Succeed())
 		var got v1.Chassis
-		Expect(gorp.NewRetrieve[v1.Key, v1.Chassis]().
-			Where(gorp.MatchKeys[v1.Key, v1.Chassis](old.Key)).
-			Entry(&got).
+		Expect(gorp.BindValue(gorp.NewRetrieve[v1.Key, *v1.Chassis]().
+			Where(gorp.MatchKeys[v1.Key, *v1.Chassis](old.Key)), &got).
 			Exec(ctx, db)).To(Succeed())
 		Expect(got).To(Equal(v1.Chassis{
 			Key:          old.Key,

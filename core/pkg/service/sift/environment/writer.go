@@ -38,7 +38,7 @@ type Writer struct {
 	statuses   *status.Service
 	certs      *certificate.Service
 	racks      *rack.Service
-	table      *gorp.Table[Key, Environment]
+	table      *gorp.Table[Key, *Environment]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -85,12 +85,12 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 	var prev, next Environment
 	var left bool
 	if err := w.table.NewUpdate().
-		Where(gorp.MatchKeys[Key, Environment](key)).
-		ChangeErr(func(_ gorp.Context, e Environment) (Environment, error) {
-			prev = e
-			updated, err := Reduce(e, acts...)
+		Where(gorp.MatchKeys[Key, *Environment](key)).
+		ChangeErr(func(_ gorp.Context, e *Environment) (*Environment, error) {
+			prev = *e
+			updated, err := Reduce(*e, acts...)
 			if err != nil {
-				return Environment{}, err
+				return &Environment{}, err
 			}
 			if group.KeptOnMove(
 				e.Rack.ResourceID(),
@@ -102,10 +102,10 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 			}
 			updated.Key = key
 			if err = w.prepare(ctx, updated); err != nil {
-				return Environment{}, err
+				return &Environment{}, err
 			}
 			next = updated
-			return updated, nil
+			return &updated, nil
 		}).
 		Exec(ctx, w.tx); err != nil {
 		return err
@@ -157,7 +157,7 @@ func (w Writer) setStatus(ctx context.Context, e Environment) error {
 // idempotent.
 func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 	return w.table.NewDelete().
-		Where(gorp.MatchKeys[Key, Environment](keys...)).
+		Where(gorp.MatchKeys[Key, *Environment](keys...)).
 		Exec(ctx, w.tx)
 }
 

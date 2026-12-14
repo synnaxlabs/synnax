@@ -57,7 +57,7 @@ var _ = Describe("NewMemberIndex", func() {
 	var (
 		db      *gorp.DB
 		svc     *group.Service
-		members *gorp.Table[string, member]
+		members *gorp.Table[string, *member]
 	)
 	BeforeEach(func(ctx SpecContext) {
 		db = DeferClose(gorp.Wrap(memkv.New()))
@@ -66,10 +66,10 @@ var _ = Describe("NewMemberIndex", func() {
 			ctx,
 			group.ServiceConfig{DB: db, NameRules: nameRules},
 		))
-		members = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, member]{
+		members = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *member]{
 			DB:   db,
 			Name: "member",
-			Indexes: []gorp.Index[string, member]{group.NewMemberIndex(
+			Indexes: []gorp.Index[string, *member]{group.NewMemberIndex(
 				resource.TypeChannel,
 				func(m *member) group.Sibling {
 					return group.Sibling{Parent: m.Group, Name: m.Name}

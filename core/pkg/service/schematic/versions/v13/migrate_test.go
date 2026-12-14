@@ -85,7 +85,7 @@ var _ = Describe("Migration", func() {
 		func(ctx SpecContext, a float64, expected uint8) {
 			db := DeferClose(gorp.Wrap(memkv.New()))
 			StartRun(db.Run)
-			MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v12.Key, v12.Schematic]{
+			MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v12.Key, *v12.Schematic]{
 				DB: db,
 			}))
 			c := func(r uint8) *color.Color { return &color.Color{R: r, A: a} }
@@ -116,15 +116,15 @@ var _ = Describe("Migration", func() {
 					}},
 				},
 			})
-			Expect(gorp.NewCreate[v12.Key, v12.Schematic]().Entry(&old).Exec(ctx, db)).
+			Expect(gorp.NewCreate[v12.Key, *v12.Schematic]().Entry(&old).Exec(ctx, db)).
 				To(Succeed())
-			MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v13.Key, v13.Schematic]{
+			MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v13.Key, *v13.Schematic]{
 				DB: db, Migrations: []gorp.Migration{v13.Migration},
 			}))
 			var got v13.Schematic
-			Expect(gorp.NewRetrieve[v13.Key, v13.Schematic]().
-				Where(gorp.MatchKeys[v13.Key, v13.Schematic](old.Key)).
-				Entry(&got).Exec(ctx, db)).To(Succeed())
+			Expect(gorp.BindValue(gorp.NewRetrieve[v13.Key, *v13.Schematic]().
+				Where(gorp.MatchKeys[v13.Key, *v13.Schematic](old.Key)),
+				&got).Exec(ctx, db)).To(Succeed())
 			n := func(r uint8) *colorv2.Color { return &colorv2.Color{R: r, A: expected} }
 			capCfg, ok := configOf(got, "cap").(v13.CapNodeConfig)
 			Expect(ok).To(BeTrue())
@@ -730,22 +730,22 @@ var _ = Describe("MigrateNodeConfig stroke widths", func() {
 	It("Should keep a stroke width of 0 through storage", func(ctx SpecContext) {
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v12.Key, v12.Schematic]{DB: db}))
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v12.Key, *v12.Schematic]{DB: db}))
 		old := withElements(v12.Schematic{
 			Key: uuid.New(),
 			Configs: map[string]v12.ElementConfig{
 				"box": {Variant: v12.BoxElementConfig{}},
 			},
 		})
-		Expect(gorp.NewCreate[v12.Key, v12.Schematic]().Entry(&old).Exec(ctx, db)).
+		Expect(gorp.NewCreate[v12.Key, *v12.Schematic]().Entry(&old).Exec(ctx, db)).
 			To(Succeed())
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v13.Key, v13.Schematic]{
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v13.Key, *v13.Schematic]{
 			DB: db, Migrations: []gorp.Migration{v13.Migration},
 		}))
 		var got v13.Schematic
-		Expect(gorp.NewRetrieve[v13.Key, v13.Schematic]().
-			Where(gorp.MatchKeys[v13.Key, v13.Schematic](old.Key)).
-			Entry(&got).Exec(ctx, db)).To(Succeed())
+		Expect(gorp.BindValue(gorp.NewRetrieve[v13.Key, *v13.Schematic]().
+			Where(gorp.MatchKeys[v13.Key, *v13.Schematic](old.Key)),
+			&got).Exec(ctx, db)).To(Succeed())
 		Expect(configOf(got, "box")).To(HaveField("StrokeWidth", HaveValue(BeZero())))
 	})
 })
@@ -805,7 +805,7 @@ var _ = Describe("MigrateNodeConfig text", func() {
 	It("Should migrate a saved label through storage", func(ctx SpecContext) {
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v12.Key, v12.Schematic]{DB: db}))
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v12.Key, *v12.Schematic]{DB: db}))
 		old := withElements(v12.Schematic{
 			Key: uuid.New(),
 			Configs: map[string]v12.ElementConfig{
@@ -817,15 +817,15 @@ var _ = Describe("MigrateNodeConfig text", func() {
 				}},
 			},
 		})
-		Expect(gorp.NewCreate[v12.Key, v12.Schematic]().Entry(&old).Exec(ctx, db)).
+		Expect(gorp.NewCreate[v12.Key, *v12.Schematic]().Entry(&old).Exec(ctx, db)).
 			To(Succeed())
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v13.Key, v13.Schematic]{
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v13.Key, *v13.Schematic]{
 			DB: db, Migrations: []gorp.Migration{v13.Migration},
 		}))
 		var got v13.Schematic
-		Expect(gorp.NewRetrieve[v13.Key, v13.Schematic]().
-			Where(gorp.MatchKeys[v13.Key, v13.Schematic](old.Key)).
-			Entry(&got).Exec(ctx, db)).To(Succeed())
+		Expect(gorp.BindValue(gorp.NewRetrieve[v13.Key, *v13.Schematic]().
+			Where(gorp.MatchKeys[v13.Key, *v13.Schematic](old.Key)),
+			&got).Exec(ctx, db)).To(Succeed())
 		Expect(configOf(got, "b")).To(SatisfyAll(
 			HaveField("Size", Equal(v13.ComponentSizeHuge)),
 			HaveField("LabeledConfig.Label.MaxInlineSize", BeEquivalentTo(65535)),
@@ -1273,22 +1273,22 @@ var _ = Describe("MigrateNodeConfig whole numbers and renames", func() {
 	It("Should keep a renamed field through storage", func(ctx SpecContext) {
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v12.Key, v12.Schematic]{DB: db}))
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v12.Key, *v12.Schematic]{DB: db}))
 		old := withElements(v12.Schematic{
 			Key: uuid.New(),
 			Configs: map[string]v12.ElementConfig{
 				"t": {Variant: v12.TextBoxElementConfig{Width: 120}},
 			},
 		})
-		Expect(gorp.NewCreate[v12.Key, v12.Schematic]().Entry(&old).Exec(ctx, db)).
+		Expect(gorp.NewCreate[v12.Key, *v12.Schematic]().Entry(&old).Exec(ctx, db)).
 			To(Succeed())
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v13.Key, v13.Schematic]{
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v13.Key, *v13.Schematic]{
 			DB: db, Migrations: []gorp.Migration{v13.Migration},
 		}))
 		var got v13.Schematic
-		Expect(gorp.NewRetrieve[v13.Key, v13.Schematic]().
-			Where(gorp.MatchKeys[v13.Key, v13.Schematic](old.Key)).
-			Entry(&got).Exec(ctx, db)).To(Succeed())
+		Expect(gorp.BindValue(gorp.NewRetrieve[v13.Key, *v13.Schematic]().
+			Where(gorp.MatchKeys[v13.Key, *v13.Schematic](old.Key)),
+			&got).Exec(ctx, db)).To(Succeed())
 		Expect(configOf(got, "t")).To(HaveField("InlineSize", BeEquivalentTo(120)))
 	})
 })
@@ -1298,7 +1298,7 @@ var _ = Describe("NameMigration", func() {
 		GinkgoHelper()
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
-		Expect(gorp.NewCreate[v13.Key, v13.Schematic]().Entry(&in).Exec(ctx, db)).
+		Expect(gorp.NewCreate[v13.Key, *v13.Schematic]().Entry(&in).Exec(ctx, db)).
 			To(Succeed())
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 			DB:         db,
@@ -1306,9 +1306,9 @@ var _ = Describe("NameMigration", func() {
 			Migrations: []gorp.Migration{v13.NameMigration},
 		})).To(Succeed())
 		var out v13.Schematic
-		Expect(gorp.NewRetrieve[v13.Key, v13.Schematic]().
-			Where(gorp.MatchKeys[v13.Key, v13.Schematic](in.Key)).
-			Entry(&out).Exec(ctx, db)).To(Succeed())
+		Expect(gorp.BindValue(gorp.NewRetrieve[v13.Key, *v13.Schematic]().
+			Where(gorp.MatchKeys[v13.Key, *v13.Schematic](in.Key)),
+			&out).Exec(ctx, db)).To(Succeed())
 		return out
 	}
 	key := uuid.MustParse("1a2b3c4d-0000-0000-0000-000000000000")

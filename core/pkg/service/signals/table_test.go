@@ -112,20 +112,20 @@ var _ = Describe("Table", func() {
 
 	Describe("TableConfig", func() {
 		It("Should name the channels after the entry type by default", func() {
-			cfg := signals.DefaultTableConfig[uuid.UUID, testUUIDEntry]()
+			cfg := signals.DefaultTableConfig[uuid.UUID, *testUUIDEntry]()
 			Expect(cfg.SetName).To(Equal("sy_testuuidentry_set"))
 			Expect(cfg.DeleteName).To(Equal("sy_testuuidentry_delete"))
 			Expect(*cfg.SetDisabled).To(BeFalse())
 		})
 
 		It("Should fail without a function that decodes changes", func() {
-			cfg := signals.DefaultTableConfig[uuid.UUID, testUUIDEntry]()
+			cfg := signals.DefaultTableConfig[uuid.UUID, *testUUIDEntry]()
 			Expect(cfg.Validate()).To(MatchError(ContainSubstring("changes")))
 		})
 
 		It("Should fail without a function that returns the resource of a key", func() {
-			cfg := signals.DefaultTableConfig[uuid.UUID, testUUIDEntry]().Override(
-				signals.TableConfig[uuid.UUID, testUUIDEntry]{
+			cfg := signals.DefaultTableConfig[uuid.UUID, *testUUIDEntry]().Override(
+				signals.TableConfig[uuid.UUID, *testUUIDEntry]{
 					Changes: uuidTable.Changes,
 				},
 			)
@@ -133,8 +133,8 @@ var _ = Describe("Table", func() {
 		})
 
 		It("Should fail without a function that reads the key of a set", func() {
-			cfg := signals.DefaultTableConfig[uuid.UUID, testUUIDEntry]().Override(
-				signals.TableConfig[uuid.UUID, testUUIDEntry]{
+			cfg := signals.DefaultTableConfig[uuid.UUID, *testUUIDEntry]().Override(
+				signals.TableConfig[uuid.UUID, *testUUIDEntry]{
 					Changes:  uuidTable.Changes,
 					Resource: testResource[uuid.UUID],
 				},
@@ -144,7 +144,7 @@ var _ = Describe("Table", func() {
 		})
 
 		It("Should fail without set_disabled", func() {
-			cfg := signals.TableConfig[uuid.UUID, testUUIDEntry]{
+			cfg := signals.TableConfig[uuid.UUID, *testUUIDEntry]{
 				Changes:    uuidTable.Changes,
 				Resource:   testResource[uuid.UUID],
 				DeleteName: "sy_testuuidentry_delete",
@@ -153,8 +153,8 @@ var _ = Describe("Table", func() {
 		})
 
 		It("Should need no set channel name when the set channel is disabled", func() {
-			cfg := signals.DefaultTableConfig[uuid.UUID, testUUIDEntry]().Override(
-				signals.TableConfig[uuid.UUID, testUUIDEntry]{
+			cfg := signals.DefaultTableConfig[uuid.UUID, *testUUIDEntry]().Override(
+				signals.TableConfig[uuid.UUID, *testUUIDEntry]{
 					Changes:     uuidTable.Changes,
 					Resource:    testResource[uuid.UUID],
 					SetDisabled: new(true),
@@ -170,229 +170,229 @@ var _ = Describe("Table", func() {
 			},
 			Entry(
 				"arc.Arc",
-				defaultChannelNames[arcversions.Key, arcversions.Arc](),
+				defaultChannelNames[arcversions.Key, *arcversions.Arc](),
 				"sy_arc_set",
 				"sy_arc_delete",
 			),
 			Entry(
 				"certificate.Certificate",
-				defaultChannelNames[certificateversions.Key, certificateversions.Certificate](),
+				defaultChannelNames[certificateversions.Key, *certificateversions.Certificate](),
 				"sy_certificate_set",
 				"sy_certificate_delete",
 			),
 			Entry(
 				"channel.Channel",
-				defaultChannelNames[channelversions.Key, channelversions.Channel](),
+				defaultChannelNames[channelversions.Key, *channelversions.Channel](),
 				"sy_channel_set",
 				"sy_channel_delete",
 			),
 			Entry(
 				"group.Group",
-				defaultChannelNames[groupversions.Key, groupversions.Group](),
+				defaultChannelNames[groupversions.Key, *groupversions.Group](),
 				"sy_group_set",
 				"sy_group_delete",
 			),
 			Entry(
 				"httpserver.Server",
-				defaultChannelNames[httpserverversions.Key, httpserverversions.Server](),
+				defaultChannelNames[httpserverversions.Key, *httpserverversions.Server](),
 				"sy_http_server_set",
 				"sy_http_server_delete",
 			),
 			Entry(
 				"icd.ICD",
-				defaultChannelNames[icdversions.Key, icdversions.ICD](),
+				defaultChannelNames[icdversions.Key, *icdversions.ICD](),
 				"sy_icd_set",
 				"sy_icd_delete",
 			),
 			Entry(
 				"labjackdevice.Device",
-				defaultChannelNames[labjackdeviceversions.Key, labjackdeviceversions.Device](),
+				defaultChannelNames[labjackdeviceversions.Key, *labjackdeviceversions.Device](),
 				"sy_labjack_device_set",
 				"sy_labjack_device_delete",
 			),
 			Entry(
 				"label.Label",
-				defaultChannelNames[labelversions.Key, labelversions.Label](),
+				defaultChannelNames[labelversions.Key, *labelversions.Label](),
 				"sy_label_set",
 				"sy_label_delete",
 			),
 			Entry(
 				"legacydevice.Device",
-				defaultChannelNames[legacydeviceversions.Key, legacydeviceversions.Device](),
+				defaultChannelNames[legacydeviceversions.Key, *legacydeviceversions.Device](),
 				"sy_device_set",
 				"sy_device_delete",
 			),
 			Entry(
 				"lineplot.LinePlot",
-				defaultChannelNames[lineplotversions.Key, lineplotversions.LinePlot](),
+				defaultChannelNames[lineplotversions.Key, *lineplotversions.LinePlot](),
 				"sy_lineplot_set",
 				"sy_lineplot_delete",
 			),
 			Entry(
 				"log.Log",
-				defaultChannelNames[logversions.Key, logversions.Log](),
+				defaultChannelNames[logversions.Key, *logversions.Log](),
 				"sy_log_set",
 				"sy_log_delete",
 			),
 			Entry(
 				"mqttbroker.Broker",
-				defaultChannelNames[mqttbrokerversions.Key, mqttbrokerversions.Broker](),
+				defaultChannelNames[mqttbrokerversions.Key, *mqttbrokerversions.Broker](),
 				"sy_mqtt_broker_set",
 				"sy_mqtt_broker_delete",
 			),
 			Entry(
 				"panel.Panel",
-				defaultChannelNames[panelversions.Key, panelversions.Panel](),
+				defaultChannelNames[panelversions.Key, *panelversions.Panel](),
 				"sy_panel_set",
 				"sy_panel_delete",
 			),
 			Entry(
 				"policy.Policy",
-				defaultChannelNames[policyversions.Key, policyversions.Policy](),
+				defaultChannelNames[policyversions.Key, *policyversions.Policy](),
 				"sy_policy_set",
 				"sy_policy_delete",
 			),
 			Entry(
 				"project.Project",
-				defaultChannelNames[projectversions.Key, projectversions.Project](),
+				defaultChannelNames[projectversions.Key, *projectversions.Project](),
 				"sy_project_set",
 				"sy_project_delete",
 			),
 			Entry(
 				"rack.Rack",
-				defaultChannelNames[rackversions.Key, rackversions.Rack](),
+				defaultChannelNames[rackversions.Key, *rackversions.Rack](),
 				"sy_rack_set",
 				"sy_rack_delete",
 			),
 			Entry(
 				"ranger.Range",
-				defaultChannelNames[rangerversions.Key, rangerversions.Range](),
+				defaultChannelNames[rangerversions.Key, *rangerversions.Range](),
 				"sy_range_set",
 				"sy_range_delete",
 			),
 			Entry(
 				"role.Role",
-				defaultChannelNames[roleversions.Key, roleversions.Role](),
+				defaultChannelNames[roleversions.Key, *roleversions.Role](),
 				"sy_role_set",
 				"sy_role_delete",
 			),
 			Entry(
 				"schematic.Schematic",
-				defaultChannelNames[schematicversions.Key, schematicversions.Schematic](),
+				defaultChannelNames[schematicversions.Key, *schematicversions.Schematic](),
 				"sy_schematic_set",
 				"sy_schematic_delete",
 			),
 			Entry(
 				"secret.Secret",
-				defaultChannelNames[secretversions.Key, secretversions.Secret](),
+				defaultChannelNames[secretversions.Key, *secretversions.Secret](),
 				"sy_secret_set",
 				"sy_secret_delete",
 			),
 			Entry(
 				"status.Status[any]",
-				defaultChannelNames[statusversions.Key, statusversions.Status[any]](),
+				defaultChannelNames[statusversions.Key, *statusversions.Status[any]](),
 				"sy_status_set",
 				"sy_status_delete",
 			),
 			Entry(
 				"table.Table",
-				defaultChannelNames[tableversions.Key, tableversions.Table](),
+				defaultChannelNames[tableversions.Key, *tableversions.Table](),
 				"sy_table_set",
 				"sy_table_delete",
 			),
 			Entry(
 				"task.Task",
-				defaultChannelNames[taskversions.Key, taskversions.Task](),
+				defaultChannelNames[taskversions.Key, *taskversions.Task](),
 				"sy_task_set",
 				"sy_task_delete",
 			),
 			Entry(
 				"user.User",
-				defaultChannelNames[userversions.Key, userversions.User](),
+				defaultChannelNames[userversions.Key, *userversions.User](),
 				"sy_user_set",
 				"sy_user_delete",
 			),
 			Entry(
 				"view.View",
-				defaultChannelNames[viewversions.Key, viewversions.View](),
+				defaultChannelNames[viewversions.Key, *viewversions.View](),
 				"sy_view_set",
 				"sy_view_delete",
 			),
 			Entry(
 				"canbus.Bus",
-				defaultChannelNames[canbusversions.Key, canbusversions.Bus](),
+				defaultChannelNames[canbusversions.Key, *canbusversions.Bus](),
 				"sy_can_bus_set",
 				"sy_can_bus_delete",
 			),
 			Entry(
 				"ethercatmaster.Master",
-				defaultChannelNames[ethercatmasterversions.Key, ethercatmasterversions.Master](),
+				defaultChannelNames[ethercatmasterversions.Key, *ethercatmasterversions.Master](),
 				"sy_ethercat_master_set",
 				"sy_ethercat_master_delete",
 			),
 			Entry(
 				"ethercatslave.Slave",
-				defaultChannelNames[ethercatslaveversions.Key, ethercatslaveversions.Slave](),
+				defaultChannelNames[ethercatslaveversions.Key, *ethercatslaveversions.Slave](),
 				"sy_ethercat_slave_set",
 				"sy_ethercat_slave_delete",
 			),
 			Entry(
 				"kafkacluster.Cluster",
-				defaultChannelNames[kafkaclusterversions.Key, kafkaclusterversions.Cluster](),
+				defaultChannelNames[kafkaclusterversions.Key, *kafkaclusterversions.Cluster](),
 				"sy_kafka_cluster_set",
 				"sy_kafka_cluster_delete",
 			),
 			Entry(
 				"modbusserver.Server",
-				defaultChannelNames[modbusserverversions.Key, modbusserverversions.Server](),
+				defaultChannelNames[modbusserverversions.Key, *modbusserverversions.Server](),
 				"sy_modbus_server_set",
 				"sy_modbus_server_delete",
 			),
 			Entry(
 				"nichassis.Chassis",
-				defaultChannelNames[nichassisversions.Key, nichassisversions.Chassis](),
+				defaultChannelNames[nichassisversions.Key, *nichassisversions.Chassis](),
 				"sy_ni_chassis_set",
 				"sy_ni_chassis_delete",
 			),
 			Entry(
 				"nidevice.Device",
-				defaultChannelNames[nideviceversions.Key, nideviceversions.Device](),
+				defaultChannelNames[nideviceversions.Key, *nideviceversions.Device](),
 				"sy_ni_device_set",
 				"sy_ni_device_delete",
 			),
 			Entry(
 				"opcuaserver.Server",
-				defaultChannelNames[opcuaserverversions.Key, opcuaserverversions.Server](),
+				defaultChannelNames[opcuaserverversions.Key, *opcuaserverversions.Server](),
 				"sy_opcua_server_set",
 				"sy_opcua_server_delete",
 			),
 			Entry(
 				"serialport.Port",
-				defaultChannelNames[serialportversions.Key, serialportversions.Port](),
+				defaultChannelNames[serialportversions.Key, *serialportversions.Port](),
 				"sy_serial_port_set",
 				"sy_serial_port_delete",
 			),
 			Entry(
 				"siftenvironment.Environment",
-				defaultChannelNames[siftenvironmentversions.Key, siftenvironmentversions.Environment](),
+				defaultChannelNames[siftenvironmentversions.Key, *siftenvironmentversions.Environment](),
 				"sy_sift_environment_set",
 				"sy_sift_environment_delete",
 			),
 			Entry(
 				"tcpserver.Server",
-				defaultChannelNames[tcpserverversions.Key, tcpserverversions.Server](),
+				defaultChannelNames[tcpserverversions.Key, *tcpserverversions.Server](),
 				"sy_tcp_server_set",
 				"sy_tcp_server_delete",
 			),
 			Entry(
 				"udpsocket.Socket",
-				defaultChannelNames[udpsocketversions.Key, udpsocketversions.Socket](),
+				defaultChannelNames[udpsocketversions.Key, *udpsocketversions.Socket](),
 				"sy_udp_socket_set",
 				"sy_udp_socket_delete",
 			),
 			Entry(
 				"websocketserver.Server",
-				defaultChannelNames[websocketserverversions.Key, websocketserverversions.Server](),
+				defaultChannelNames[websocketserverversions.Key, *websocketserverversions.Server](),
 				"sy_websocket_server_set",
 				"sy_websocket_server_delete",
 			),
@@ -413,12 +413,14 @@ var _ = Describe("Table", func() {
 			ctx SpecContext,
 		) {
 			setName, deleteName := nextName(), nextName()
-			Expect(sigs.PublishTable(ctx, signals.TableConfig[uuid.UUID, testUUIDEntry]{
-				Changes:    uuidTable.Changes,
-				Resource:   testResource[uuid.UUID],
-				SetName:    setName,
-				DeleteName: deleteName,
-			})).To(Succeed())
+			Expect(
+				sigs.PublishTable(ctx, signals.TableConfig[uuid.UUID, *testUUIDEntry]{
+					Changes:    uuidTable.Changes,
+					Resource:   testResource[uuid.UUID],
+					SetName:    setName,
+					DeleteName: deleteName,
+				}),
+			).To(Succeed())
 			StartRun(sigs.Run)
 			set, del := retrieveChannel(ctx, setName), retrieveChannel(ctx, deleteName)
 			Expect(set.DataType).To(Equal(telem.JSONT))
@@ -431,7 +433,7 @@ var _ = Describe("Table", func() {
 					ContainSubstring(`"name":"published"`)),
 			))
 			Expect(uuidTable.NewDelete().
-				Where(gorp.MatchKeys[uuid.UUID, testUUIDEntry](e.Key)).
+				Where(gorp.MatchKeys[uuid.UUID, *testUUIDEntry](e.Key)).
 				Exec(ctx, db)).To(Succeed())
 			Expect(receiveSamples(deletes)).To(Equal([][]byte{e.Key[:]}))
 		})
@@ -442,18 +444,20 @@ var _ = Describe("Table", func() {
 			setName := nextName()
 			marker := resource.ID{Type: "marker", Key: "set"}
 			checks := 0
-			Expect(sigs.PublishTable(ctx, signals.TableConfig[uuid.UUID, testUUIDEntry]{
-				Changes:    uuidTable.Changes,
-				Resource:   testResource[uuid.UUID],
-				SetName:    setName,
-				DeleteName: nextName(),
-				SetCheck: func(e testUUIDEntry) func(func(resource.ID) bool) bool {
-					checks++
-					return func(allowed func(resource.ID) bool) bool {
-						return allowed(marker) && e.Name == "published"
-					}
-				},
-			})).To(Succeed())
+			Expect(
+				sigs.PublishTable(ctx, signals.TableConfig[uuid.UUID, *testUUIDEntry]{
+					Changes:    uuidTable.Changes,
+					Resource:   testResource[uuid.UUID],
+					SetName:    setName,
+					DeleteName: nextName(),
+					SetCheck: func(e testUUIDEntry) func(func(resource.ID) bool) bool {
+						checks++
+						return func(allowed func(resource.ID) bool) bool {
+							return allowed(marker) && e.Name == "published"
+						}
+					},
+				}),
+			).To(Succeed())
 			StartRun(sigs.Run)
 			set := retrieveChannel(ctx, setName)
 			sets := openStreamer(ctx, set.Key())
@@ -477,7 +481,7 @@ var _ = Describe("Table", func() {
 			deleteName := nextName()
 			Expect(sigs.PublishTable(
 				ctx,
-				signals.TableConfig[uint32, testNumericEntry]{
+				signals.TableConfig[uint32, *testNumericEntry]{
 					Changes:     numTable.Changes,
 					Resource:    testResource[uint32],
 					DeleteName:  deleteName,
@@ -491,7 +495,7 @@ var _ = Describe("Table", func() {
 			e := testNumericEntry{Key: 42, Value: "numeric"}
 			Expect(numTable.NewCreate().Entry(&e).Exec(ctx, db)).To(Succeed())
 			Expect(numTable.NewDelete().
-				Where(gorp.MatchKeys[uint32, testNumericEntry](42)).
+				Where(gorp.MatchKeys[uint32, *testNumericEntry](42)).
 				Exec(ctx, db)).To(Succeed())
 			Expect(receiveSamples(deletes)).
 				To(Equal([][]byte{binary.LittleEndian.AppendUint32(nil, 42)}))
@@ -501,7 +505,7 @@ var _ = Describe("Table", func() {
 			deleteName := nextName()
 			Expect(sigs.PublishTable(
 				ctx,
-				signals.TableConfig[string, testStringEntry]{
+				signals.TableConfig[string, *testStringEntry]{
 					Changes:     stringTable.Changes,
 					Resource:    testResource[string],
 					DeleteName:  deleteName,
@@ -515,22 +519,26 @@ var _ = Describe("Table", func() {
 			e := testStringEntry{Key: "entry-key", Value: 1}
 			Expect(stringTable.NewCreate().Entry(&e).Exec(ctx, db)).To(Succeed())
 			Expect(stringTable.NewDelete().
-				Where(gorp.MatchKeys[string, testStringEntry]("entry-key")).
+				Where(gorp.MatchKeys[string, *testStringEntry]("entry-key")).
 				Exec(ctx, db)).To(Succeed())
 			Expect(receiveSamples(deletes)).To(Equal([][]byte{[]byte("entry-key")}))
 		})
 
 		It("Should encode sets with MarshalSet", func(ctx SpecContext) {
 			setName := nextName()
-			Expect(sigs.PublishTable(ctx, signals.TableConfig[uuid.UUID, testUUIDEntry]{
-				Changes:    uuidTable.Changes,
-				Resource:   testResource[uuid.UUID],
-				SetName:    setName,
-				DeleteName: nextName(),
-				MarshalSet: func(e testUUIDEntry) ([]byte, error) {
-					return telem.MarshalVariableSample([]byte(`"` + e.Name + `"`)), nil
-				},
-			})).To(Succeed())
+			Expect(
+				sigs.PublishTable(ctx, signals.TableConfig[uuid.UUID, *testUUIDEntry]{
+					Changes:    uuidTable.Changes,
+					Resource:   testResource[uuid.UUID],
+					SetName:    setName,
+					DeleteName: nextName(),
+					MarshalSet: func(e testUUIDEntry) ([]byte, error) {
+						return telem.MarshalVariableSample(
+							[]byte(`"` + e.Name + `"`),
+						), nil
+					},
+				}),
+			).To(Succeed())
 			StartRun(sigs.Run)
 			sets := openStreamer(ctx, retrieveChannel(ctx, setName).Key())
 			e := testUUIDEntry{Key: uuid.New(), Name: "custom"}
@@ -542,13 +550,15 @@ var _ = Describe("Table", func() {
 			ctx SpecContext,
 		) {
 			setName := nextName()
-			Expect(sigs.PublishTable(ctx, signals.TableConfig[uuid.UUID, testUUIDEntry]{
-				Changes:     uuidTable.Changes,
-				Resource:    testResource[uuid.UUID],
-				SetName:     setName,
-				DeleteName:  nextName(),
-				SetDisabled: new(true),
-			})).To(Succeed())
+			Expect(
+				sigs.PublishTable(ctx, signals.TableConfig[uuid.UUID, *testUUIDEntry]{
+					Changes:     uuidTable.Changes,
+					Resource:    testResource[uuid.UUID],
+					SetName:     setName,
+					DeleteName:  nextName(),
+					SetDisabled: new(true),
+				}),
+			).To(Succeed())
 			Expect(channelSvc.NewRetrieve().
 				Where(channel.MatchNames(setName)).
 				Exists(ctx, db)).To(BeFalse())

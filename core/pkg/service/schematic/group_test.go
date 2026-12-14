@@ -121,8 +121,8 @@ var _ = Describe("Writer in concurrent transactions", func() {
 	svctestutil.ItKeepsConcurrentMoves("schematic", moves)
 })
 
-func moves() svctestutil.Moves[schematic.Key, schematic.Schematic, schematic.Action, schematic.Writer] {
-	return svctestutil.Moves[schematic.Key, schematic.Schematic, schematic.Action, schematic.Writer]{
+func moves() svctestutil.Moves[schematic.Key, *schematic.Schematic, schematic.Action, schematic.Writer] {
+	return svctestutil.Moves[schematic.Key, *schematic.Schematic, schematic.Action, schematic.Writer]{
 		DB:        db,
 		Groups:    groupSvc,
 		Projects:  projectSvc,

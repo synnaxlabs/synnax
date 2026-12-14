@@ -70,7 +70,7 @@ func SiblingError(err error) error {
 }
 
 // siblingIndex is the index of the names of the groups of one namespaced scope.
-type siblingIndex = *gorp.UniqueIndex[Key, Group, Sibling]
+type siblingIndex = *gorp.UniqueIndex[Key, *Group, Sibling]
 
 // newSiblingIndexes returns the index of the names of the groups of each namespaced
 // scope.

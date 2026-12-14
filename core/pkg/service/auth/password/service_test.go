@@ -58,7 +58,9 @@ func createHash(
 ) {
 	GinkgoHelper()
 	Expect(
-		gorp.WrapWriter[password.Key, password.Password](db).Set(ctx, password.Password{
+		gorp.WrapWriter[password.Key, *password.Password](
+			db,
+		).Set(ctx, &password.Password{
 			Key:      uuid.New(),
 			Subject:  subject,
 			Username: username,

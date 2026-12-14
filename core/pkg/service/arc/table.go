@@ -73,11 +73,11 @@ func (c TableConfig) Validate() error {
 // Table stores Arcs, their directories, and their drift records. Open it before the
 // tables that reference Arcs, so their migrations can check that an Arc exists.
 type Table struct {
-	table       *gorp.Table[Key, Arc]
+	table       *gorp.Table[Key, *Arc]
 	indexes     indexes
 	directories *directory.Table
 	root        directory.Key
-	drifts      *gorp.Table[drift.Key, drift.Record]
+	drifts      *gorp.Table[drift.Key, *drift.Record]
 	state       *actions.State[Key, Action]
 	resyncs     *gorp.Attachment[Key]
 }
@@ -103,12 +103,12 @@ func OpenTable(ctx context.Context, cfgs ...TableConfig) (*Table, error) {
 	if t.root, err = openRoot(ctx, cfg.DB, t.directories); err != nil {
 		return nil, errors.Combine(err, t.directories.Close())
 	}
-	if t.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, Arc]{
+	if t.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, *Arc]{
 		DB:      cfg.DB,
 		Name:    tableName,
 		Indexes: t.indexes.all(),
 		References: append(
-			[]gorp.Reference[Key, Arc]{newDirectoryReference()},
+			[]gorp.Reference[Key, *Arc]{newDirectoryReference()},
 			// Only a graph Arc reads the params, so text Arcs never build them.
 			newChannelReferences(sync.OnceValue(func() channelParams {
 				return newChannelParams(standardSymbols())
@@ -128,11 +128,11 @@ func OpenTable(ctx context.Context, cfgs ...TableConfig) (*Table, error) {
 	}); err != nil {
 		return nil, errors.Combine(err, t.directories.Close())
 	}
-	if t.drifts, err = gorp.OpenTable(ctx, gorp.TableConfig[drift.Key, drift.Record]{
+	if t.drifts, err = gorp.OpenTable(ctx, gorp.TableConfig[drift.Key, *drift.Record]{
 		DB:   cfg.DB,
 		Name: DriftTable,
 		References: append(
-			[]gorp.Reference[drift.Key, drift.Record]{newTaskReference()},
+			[]gorp.Reference[drift.Key, *drift.Record]{newTaskReference()},
 			newDeployedReferences()...,
 		),
 		Migrations:      []gorp.Migration{driftv1.Migration},
@@ -148,9 +148,9 @@ func OpenTable(ctx context.Context, cfgs ...TableConfig) (*Table, error) {
 
 // newTaskReference returns the reference from each drift record to its task, so
 // deleting the task deletes the record.
-func newTaskReference() *gorp.KeyReference[drift.Key, drift.Record, drift.Key] {
+func newTaskReference() *gorp.KeyReference[drift.Key, *drift.Record, drift.Key] {
 	return gorp.NewKeyReference(
-		gorp.KeyReferenceConfig[drift.Key, drift.Record, drift.Key]{
+		gorp.KeyReferenceConfig[drift.Key, *drift.Record, drift.Key]{
 			Name:     "task",
 			Table:    string(resource.TypeTask),
 			OnDelete: gorp.Cascade,
@@ -190,8 +190,8 @@ func openRoot(
 
 // newDirectoryReference returns the reference from each Arc to the directory that
 // holds it.
-func newDirectoryReference() *gorp.KeyReference[Key, Arc, directory.Key] {
-	return gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Arc, directory.Key]{
+func newDirectoryReference() *gorp.KeyReference[Key, *Arc, directory.Key] {
+	return gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Arc, directory.Key]{
 		Name:     "directory",
 		Table:    string(resource.TypeArcDirectory),
 		OnDelete: gorp.Restrict,

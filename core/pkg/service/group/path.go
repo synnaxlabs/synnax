@@ -62,9 +62,8 @@ func chain(
 	)
 	for len(level) > 0 {
 		var read []Group
-		if err := gorp.NewRetrieve[Key, Group]().
-			Where(gorp.MatchKeys[Key, Group](level...)).
-			Entries(&read).
+		if err := gorp.BindValues(gorp.NewRetrieve[Key, *Group]().
+			Where(gorp.MatchKeys[Key, *Group](level...)), &read).
 			Exec(ctx, snap); err != nil {
 			return nil, nil, err
 		}

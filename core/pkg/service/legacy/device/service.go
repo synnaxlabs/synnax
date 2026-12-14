@@ -52,7 +52,7 @@ type ServiceConfig struct {
 	// References are the references that devices of one make hold in their properties.
 	//
 	// [OPTIONAL]
-	References []gorp.Reference[Key, Device]
+	References []gorp.Reference[Key, *Device]
 	// Instrumentation is used for logging, tracing, and metrics.
 	//
 	// [OPTIONAL] - Defaults to noop instrumentation.
@@ -88,7 +88,7 @@ func (c ServiceConfig) Validate() error {
 type Service struct {
 	cfg     ServiceConfig
 	closer  xio.MultiCloser
-	table   *gorp.Table[Key, Device]
+	table   *gorp.Table[Key, *Device]
 	indexes indexes
 	state   *actions.State[Key, Action]
 }
@@ -108,7 +108,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
-	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, Device]{
+	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, *Device]{
 		DB:         cfg.DB,
 		Name:       tableName,
 		Indexes:    s.indexes.all(),
@@ -125,7 +125,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	if cfg.Signals != nil {
 		if err = cfg.Signals.PublishTable(
 			ctx,
-			signals.TableConfig[Key, Device]{
+			signals.TableConfig[Key, *Device]{
 				Changes:  s.table.Changes,
 				Resource: ResourceID,
 			},

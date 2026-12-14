@@ -675,25 +675,25 @@ type deviceScanTaskConfig = driver.ScanTaskConfig[
 // observeDevices notifies its caller of the device changes of each commit to db.
 func observeDevices(
 	db *gorp.DB,
-) observe.Observable[gorp.TxReader[device.Key, device.Device]] {
-	return observe.Translator[gorp.Commit, gorp.TxReader[device.Key, device.Device]]{
+) observe.Observable[gorp.TxReader[device.Key, *device.Device]] {
+	return observe.Translator[gorp.Commit, gorp.TxReader[device.Key, *device.Device]]{
 		Observable: db.Observe(),
 		Translate: func(
 			_ context.Context,
 			c gorp.Commit,
-		) (gorp.TxReader[device.Key, device.Device], bool) {
-			r := func(yield func(gorp.EntryChange[device.Key, device.Device]) bool) {
+		) (gorp.TxReader[device.Key, *device.Device], bool) {
+			r := func(yield func(gorp.EntryChange[device.Key, *device.Device]) bool) {
 				defer GinkgoRecover()
 				for _, ch := range c.Changes {
 					if ch.Record.Table != "device" {
 						continue
 					}
-					change := gorp.EntryChange[device.Key, device.Device]{
+					change := gorp.EntryChange[device.Key, *device.Device]{
 						Key:  ch.Record.Key,
 						Kind: ch.Kind,
 					}
 					if ch.Kind != gorp.ChangeDelete {
-						Expect(db.Decode(ch.Value, &change.Value)).To(Succeed())
+						Expect(db.Decode(ch.Value, change.Value)).To(Succeed())
 					}
 					if !yield(change) {
 						return

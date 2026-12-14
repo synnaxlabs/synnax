@@ -47,12 +47,12 @@ var _ = Describe("Signals", Ordered, func() {
 			Interface: "e" + uuid.New().String()[:8],
 		}
 		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return gorp.NewCreate[master.Key, master.Master]().Entry(&d).Exec(ctx, tx)
+			return gorp.NewCreate[master.Key, *master.Master]().Entry(&d).Exec(ctx, tx)
 		})).To(Succeed())
 		Expect(svctestutil.ReceiveSetKey(sets)).To(Equal(d.Key))
 		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return gorp.NewDelete[master.Key, master.Master]().
-				Where(gorp.MatchKeys[master.Key, master.Master](d.Key)).
+			return gorp.NewDelete[master.Key, *master.Master]().
+				Where(gorp.MatchKeys[master.Key, *master.Master](d.Key)).
 				Exec(ctx, tx)
 		})).To(Succeed())
 		Expect(svctestutil.ReceiveDeletedKeys(deletes)).

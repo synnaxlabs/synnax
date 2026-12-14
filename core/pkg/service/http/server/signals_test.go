@@ -73,12 +73,12 @@ var _ = Describe("Signals", Ordered, func() {
 			Auth:    auth.Auth{Variant: auth.NoneAuth{}},
 		}
 		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return gorp.NewCreate[server.Key, server.Server]().Entry(&s).Exec(ctx, tx)
+			return gorp.NewCreate[server.Key, *server.Server]().Entry(&s).Exec(ctx, tx)
 		})).To(Succeed())
 		Expect(svctestutil.ReceiveSetKey(sets)).To(Equal(s.Key))
 		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return gorp.NewDelete[server.Key, server.Server]().
-				Where(gorp.MatchKeys[server.Key, server.Server](s.Key)).
+			return gorp.NewDelete[server.Key, *server.Server]().
+				Where(gorp.MatchKeys[server.Key, *server.Server](s.Key)).
 				Exec(ctx, tx)
 		})).To(Succeed())
 		Expect(svctestutil.ReceiveDeletedKeys(deletes)).

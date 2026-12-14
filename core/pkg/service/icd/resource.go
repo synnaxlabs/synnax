@@ -17,8 +17,8 @@ import (
 )
 
 // Resources returns the resource.Provider of ICDs.
-func (s *Service) Resources() *resource.TableProvider[Key, ICD] {
-	return resource.NewTableProvider(resource.TableProviderConfig[Key, ICD]{
+func (s *Service) Resources() *resource.TableProvider[Key, *ICD] {
+	return resource.NewTableProvider(resource.TableProviderConfig[Key, *ICD]{
 		Table:  s.table,
 		Search: s.indexes.search,
 		ID:     ResourceID,

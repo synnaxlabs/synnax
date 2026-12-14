@@ -165,8 +165,10 @@ var _ = Describe("Migration", func() {
 				"n1": stored(msgpack.EncodedJSON{"variant": "setpoint", "units": "mV"}),
 			},
 		}
-		MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[v9.Key, v9.Schematic]{DB: db}))
-		Expect(gorp.NewCreate[v9.Key, v9.Schematic]().
+		MustSucceed(
+			gorp.OpenTable(ctx, gorp.TableConfig[v9.Key, *v9.Schematic]{DB: db}),
+		)
+		Expect(gorp.NewCreate[v9.Key, *v9.Schematic]().
 			Entry(&old).Exec(ctx, db)).To(Succeed())
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 			DB:         db,
@@ -174,9 +176,9 @@ var _ = Describe("Migration", func() {
 			Migrations: []gorp.Migration{v10.Migration},
 		})).To(Succeed())
 		var got v10.Schematic
-		Expect(gorp.NewRetrieve[v10.Key, v10.Schematic]().
-			Where(gorp.MatchKeys[v10.Key, v10.Schematic](old.Key)).
-			Entry(&got).Exec(ctx, db)).To(Succeed())
+		Expect(gorp.BindValue(gorp.NewRetrieve[v10.Key, *v10.Schematic]().
+			Where(gorp.MatchKeys[v10.Key, *v10.Schematic](old.Key)),
+			&got).Exec(ctx, db)).To(Succeed())
 		Expect(got.Name).To(Equal("Feed system"))
 		setpoint, ok := got.Configs["n1"].Variant.(v10.SetpointElementConfig)
 		Expect(ok).To(BeTrue())

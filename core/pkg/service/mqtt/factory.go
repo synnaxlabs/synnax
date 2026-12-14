@@ -266,7 +266,7 @@ func (f *Factory) Close() error {
 // to reconfigureEdited and never waits.
 func (f *Factory) onBrokerChange(
 	_ context.Context,
-	r gorp.TxReader[broker.Key, broker.Broker],
+	r gorp.TxReader[broker.Key, *broker.Broker],
 ) {
 	for ch := range r {
 		if ch.Kind == gorp.ChangeDelete {

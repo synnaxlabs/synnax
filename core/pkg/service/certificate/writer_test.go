@@ -497,7 +497,7 @@ var _ = Describe("Writer", func() {
 			c = e.create(ctx, c, nil)
 			kept := e.create(ctx, file("Core", coreRack), nil)
 			Expect(e.racks.NewDelete().
-				Where(gorp.MatchKeys[rack.Key, rack.Rack](otherRack)).
+				Where(gorp.MatchKeys[rack.Key, *rack.Rack](otherRack)).
 				Exec(ctx, e.db)).To(Succeed())
 			Expect(e.svc.NewRetrieve().
 				Where(certificate.MatchKeys(c.Base().Key)).

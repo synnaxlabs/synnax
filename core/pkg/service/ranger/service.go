@@ -71,7 +71,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 // Service creates, retrieves, edits, and deletes ranges, and reports their changes.
 type Service struct {
 	closer  xio.MultiCloser
-	table   *gorp.Table[Key, Range]
+	table   *gorp.Table[Key, *Range]
 	indexes indexes
 	state   *actions.State[Key, Action]
 	cfg     ServiceConfig
@@ -92,7 +92,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
-	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, Range]{
+	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, *Range]{
 		DB:         cfg.DB,
 		Name:       tableName,
 		Indexes:    s.indexes.all(),
@@ -122,7 +122,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}
 	if err = cfg.Signals.PublishTable(
 		ctx,
-		signals.TableConfig[Key, Range]{
+		signals.TableConfig[Key, *Range]{
 			Changes:  s.table.Changes,
 			Resource: ResourceID,
 		},

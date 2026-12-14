@@ -151,7 +151,7 @@ var _ = Describe("DeviceMigration", func() {
 			Parent: new(racks.EmbeddedKey.ResourceID()),
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			if err := gorp.NewCreate[group.Key, group.Group]().
+			if err := gorp.NewCreate[group.Key, *group.Group]().
 				Entry(&g).
 				Exec(ctx, tx); err != nil {
 				return err
@@ -428,7 +428,7 @@ var _ = Describe("DeviceMigration", func() {
 		GinkgoHelper()
 		cfg := http.ReadConfig{Device: srv}
 		cfg.SetKey(uuid.New())
-		Expect(gorp.NewCreate[uuid.UUID, http.ReadConfig]().
+		Expect(gorp.NewCreate[uuid.UUID, *http.ReadConfig]().
 			Entry(&cfg).
 			Exec(ctx, db)).To(Succeed())
 		return cfg
@@ -437,9 +437,8 @@ var _ = Describe("DeviceMigration", func() {
 	readServer := func(ctx SpecContext, key uuid.UUID) *server.Key {
 		GinkgoHelper()
 		var cfg http.ReadConfig
-		Expect(gorp.NewRetrieve[uuid.UUID, http.ReadConfig]().
-			Where(gorp.MatchKeys[uuid.UUID, http.ReadConfig](key)).
-			Entry(&cfg).
+		Expect(gorp.BindValue(gorp.NewRetrieve[uuid.UUID, *http.ReadConfig]().
+			Where(gorp.MatchKeys[uuid.UUID, *http.ReadConfig](key)), &cfg).
 			Exec(ctx, db)).To(Succeed())
 		return cfg.Device
 	}
@@ -454,7 +453,7 @@ var _ = Describe("DeviceMigration", func() {
 		var write http.WriteConfig
 		write.Device = new(device.TypedKey(gone.Key))
 		write.SetKey(uuid.New())
-		Expect(gorp.NewCreate[uuid.UUID, http.WriteConfig]().
+		Expect(gorp.NewCreate[uuid.UUID, *http.WriteConfig]().
 			Entry(&write).
 			Exec(ctx, db)).To(Succeed())
 		run(ctx)
@@ -462,9 +461,8 @@ var _ = Describe("DeviceMigration", func() {
 			To(HaveValue(Equal(device.TypedKey(moved.Key))))
 		Expect(readServer(ctx, cleared.Key)).To(BeNil())
 		var got http.WriteConfig
-		Expect(gorp.NewRetrieve[uuid.UUID, http.WriteConfig]().
-			Where(gorp.MatchKeys[uuid.UUID, http.WriteConfig](write.Key)).
-			Entry(&got).
+		Expect(gorp.BindValue(gorp.NewRetrieve[uuid.UUID, *http.WriteConfig]().
+			Where(gorp.MatchKeys[uuid.UUID, *http.WriteConfig](write.Key)), &got).
 			Exec(ctx, db)).To(Succeed())
 		Expect(got.Device).To(BeNil())
 	})

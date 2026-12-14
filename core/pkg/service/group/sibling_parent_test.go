@@ -72,7 +72,7 @@ var _ = Describe("Siblings under a bad parent", func() {
 			var err error
 			Expect(func() {
 				err = db.WithTx(ctx, func(tx gorp.Tx) error {
-					return gorp.WrapWriter[group.Key, group.Group](tx).Set(ctx, g)
+					return gorp.WrapWriter[group.Key, *group.Group](tx).Set(ctx, &g)
 				})
 			}).ToNot(Panic())
 			Expect(err).ToNot(HaveOccurred())
@@ -93,7 +93,7 @@ var _ = Describe("Siblings under a bad parent", func() {
 			Expect(first.Close()).To(Succeed())
 			g := badParent()
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return gorp.WrapWriter[group.Key, group.Group](tx).Set(ctx, g)
+				return gorp.WrapWriter[group.Key, *group.Group](tx).Set(ctx, &g)
 			})).To(Succeed())
 			svc := MustOpen(
 				group.OpenService(

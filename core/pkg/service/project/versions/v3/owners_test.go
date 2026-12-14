@@ -99,7 +99,7 @@ var _ = Describe("OwnersMigration", func() {
 			{Key: lost, Name: "Lost"},
 			{Key: orphan, Name: "Orphan"},
 		}
-		Expect(gorp.NewCreate[uuid.UUID, vis]().Entries(&entries).Exec(ctx, db)).
+		Expect(gorp.NewCreate[uuid.UUID, *vis]().Entries(&entries).Exec(ctx, db)).
 			To(Succeed())
 		rels := []ontology.Relationship{
 			parentOf(projID, visID(owned)),
@@ -114,24 +114,24 @@ var _ = Describe("OwnersMigration", func() {
 			parentOf(visID(orphan), logID),
 			parentOf(projID, logID),
 		}
-		Expect(gorp.NewCreate[string, ontology.Relationship]().
+		Expect(gorp.NewCreate[string, *ontology.Relationship]().
 			Entries(&rels).
 			Exec(ctx, db)).To(Succeed())
 		resources := []ontology.Resource{{ID: visID(owned)}, {ID: visID(orphan)}}
-		Expect(gorp.NewCreate[string, ontology.Resource]().
+		Expect(gorp.NewCreate[string, *ontology.Resource]().
 			Entries(&resources).
 			Exec(ctx, db)).To(Succeed())
-		Expect(gorp.NewCreate[v3.Key, v3.Project]().
+		Expect(gorp.NewCreate[v3.Key, *v3.Project]().
 			Entry(&v3.Project{Key: proj, Name: "Project"}).
 			Exec(ctx, db)).To(Succeed())
-		Expect(gorp.NewCreate[rangerv2.Key, rangerv2.Range]().
+		Expect(gorp.NewCreate[rangerv2.Key, *rangerv2.Range]().
 			Entry(&rangerv2.Range{
 				Key:   rng,
 				Name:  "Range",
 				Color: &colorv0.Color{R: 1, A: 0.5},
 			}).
 			Exec(ctx, db)).To(Succeed())
-		Expect(gorp.NewCreate[ranger.Key, ranger.Range]().
+		Expect(gorp.NewCreate[ranger.Key, *ranger.Range]().
 			Entry(&ranger.Range{
 				Key:  current,
 				Name: "Current Range",
@@ -150,7 +150,7 @@ var _ = Describe("OwnersMigration", func() {
 			DB:              db,
 			Namespace:       "vis",
 			Migrations: []gorp.Migration{
-				v3.NewOwnersMigration(v3.OwnersConfig[uuid.UUID, vis]{
+				v3.NewOwnersMigration(v3.OwnersConfig[uuid.UUID, *vis]{
 					Name:   "owners",
 					Type:   resource.TypeSchematic,
 					Owned:  func(v vis) bool { return v.Project != nil || v.Range != nil },
@@ -166,7 +166,7 @@ var _ = Describe("OwnersMigration", func() {
 	byKey := func(ctx context.Context) map[uuid.UUID]vis {
 		GinkgoHelper()
 		out := make(map[uuid.UUID]vis)
-		for _, v := range retrieveAll[uuid.UUID, vis](ctx, db) {
+		for _, v := range retrieveAll[uuid.UUID, *vis](ctx, db) {
 			out[v.Key] = v
 		}
 		return out
@@ -225,7 +225,7 @@ var _ = Describe("OwnersMigration", func() {
 	It("Should delete the ontology resource of a deleted visualization", func(
 		ctx SpecContext,
 	) {
-		Expect(retrieveAll[string, ontology.Resource](ctx, db)).To(ConsistOf(
+		Expect(retrieveAll[string, *ontology.Resource](ctx, db)).To(ConsistOf(
 			ontology.Resource{ID: visID(owned)},
 		))
 	})
@@ -233,7 +233,7 @@ var _ = Describe("OwnersMigration", func() {
 	It(
 		"Should delete the converted edges and the edges of deleted visualizations",
 		func(ctx SpecContext) {
-			Expect(retrieveAll[string, ontology.Relationship](ctx, db)).To(ConsistOf(
+			Expect(retrieveAll[string, *ontology.Relationship](ctx, db)).To(ConsistOf(
 				parentOf(projID, logID),
 			))
 		},

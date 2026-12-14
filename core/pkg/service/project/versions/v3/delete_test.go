@@ -36,7 +36,7 @@ var _ = Describe("NewDeleteMigration", func() {
 	BeforeEach(func(ctx SpecContext) {
 		db := DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec)))
 		StartRun(db.Run)
-		Expect(gorp.NewCreate[uuid.UUID, vis]().
+		Expect(gorp.NewCreate[uuid.UUID, *vis]().
 			Entries(&[]vis{kept, deleted}).
 			Exec(ctx, db)).To(Succeed())
 		var core zapcore.Core
@@ -49,7 +49,7 @@ var _ = Describe("NewDeleteMigration", func() {
 			DB:              db,
 			Namespace:       "vis",
 			Migrations: []gorp.Migration{
-				v3.NewDeleteMigration(v3.DeleteConfig[uuid.UUID, vis]{
+				v3.NewDeleteMigration(v3.DeleteConfig[uuid.UUID, *vis]{
 					Name:   "delete",
 					Type:   resource.TypeSchematic,
 					NameOf: func(v vis) string { return v.Name },
@@ -62,7 +62,7 @@ var _ = Describe("NewDeleteMigration", func() {
 				}),
 			},
 		})).To(Succeed())
-		stored = retrieveAll[uuid.UUID, vis](ctx, db)
+		stored = retrieveAll[uuid.UUID, *vis](ctx, db)
 	})
 
 	It("Should delete each visualization with a reason", func() {

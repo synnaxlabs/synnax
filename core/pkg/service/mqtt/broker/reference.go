@@ -19,8 +19,8 @@ import (
 
 func brokerRack(b *Broker) rack.Key { return b.Rack }
 
-func passwordReference(secrets *secret.Service) gorp.Reference[Key, Broker] {
-	return secret.NewReference(secrets, secret.ReferenceConfig[Key, Broker]{
+func passwordReference(secrets *secret.Service) gorp.Reference[Key, *Broker] {
+	return secret.NewReference(secrets, secret.ReferenceConfig[Key, *Broker]{
 		Name: "auth.password",
 		Targets: func(b *Broker) []secret.Key {
 			auth, ok := b.Auth.Variant.(UsernameAuth)
@@ -33,8 +33,8 @@ func passwordReference(secrets *secret.Service) gorp.Reference[Key, Broker] {
 	})
 }
 
-func certificateReference(certs *certificate.Service) gorp.Reference[Key, Broker] {
-	return certificate.NewReference(certs, certificate.ReferenceConfig[Key, Broker]{
+func certificateReference(certs *certificate.Service) gorp.Reference[Key, *Broker] {
+	return certificate.NewReference(certs, certificate.ReferenceConfig[Key, *Broker]{
 		Name: "transport.certificates",
 		Targets: func(b *Broker) []certificate.Key {
 			t, ok := b.Transport.Variant.(tls.TLSTransport)

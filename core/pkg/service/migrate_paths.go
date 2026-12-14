@@ -77,8 +77,7 @@ func newPathPass(
 	cfg parser.Config,
 ) (*pathPass, error) {
 	p := &pathPass{cfg: cfg, holders: make(map[string][]channel.Key)}
-	if err := gorp.NewRetrieve[channel.Key, channel.Channel]().
-		Entries(&p.channels).
+	if err := gorp.BindValues(gorp.NewRetrieve[channel.Key, *channel.Channel](), &p.channels).
 		Exec(ctx, tx); err != nil {
 		return nil, err
 	}
@@ -104,8 +103,7 @@ func (p *pathPass) arcs(ctx context.Context, tx gorp.Tx, w status.Writer) error 
 		Ambient: storedArcSymbols(),
 	}
 	var arcs []arc.Arc
-	if err := gorp.NewRetrieve[arc.Key, arc.Arc]().
-		Entries(&arcs).
+	if err := gorp.BindValues(gorp.NewRetrieve[arc.Key, *arc.Arc](), &arcs).
 		Exec(ctx, tx); err != nil {
 		return err
 	}
@@ -119,7 +117,7 @@ func (p *pathPass) arcs(ctx context.Context, tx gorp.Tx, w status.Writer) error 
 			changed = append(changed, a)
 		}
 	}
-	return gorp.WrapWriter[arc.Key, arc.Arc](tx).Set(ctx, changed...)
+	return gorp.WrapWriter[arc.Key, *arc.Arc](tx).Set(ctx, changed...)
 }
 
 // arc rewrites the text of a with rw, adds to its lists each channel in a folder that
@@ -178,8 +176,7 @@ func (p *pathPass) calculations(
 		Ambient: stl.NewSymbols(),
 	}
 	var calcs []calculation.Calculation
-	if err := gorp.NewRetrieve[calculation.Key, calculation.Calculation]().
-		Entries(&calcs).
+	if err := gorp.BindValues(gorp.NewRetrieve[calculation.Key, *calculation.Calculation](), &calcs).
 		Exec(ctx, tx); err != nil {
 		return err
 	}
@@ -218,7 +215,7 @@ func (p *pathPass) calculations(
 			changed = append(changed, c)
 		}
 	}
-	return gorp.WrapWriter[calculation.Key, calculation.Calculation](tx).
+	return gorp.WrapWriter[calculation.Key, *calculation.Calculation](tx).
 		Set(ctx, changed...)
 }
 

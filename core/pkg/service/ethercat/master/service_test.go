@@ -51,7 +51,7 @@ var _ = Describe("Service", func() {
 			Name:      "EtherCAT " + iface,
 			Interface: iface,
 		}
-		Expect(gorp.NewCreate[master.Key, master.Master]().Entry(&m).Exec(ctx, tx)).
+		Expect(gorp.NewCreate[master.Key, *master.Master]().Entry(&m).Exec(ctx, tx)).
 			To(Succeed())
 		return m
 	}
@@ -161,7 +161,7 @@ var _ = Describe("Service", func() {
 					Name:  "Top",
 					Scope: resource.TypeDevice,
 				}
-				Expect(gorp.NewCreate[group.Key, group.Group]().
+				Expect(gorp.NewCreate[group.Key, *group.Group]().
 					Entries(&[]group.Group{under, top}).
 					Exec(ctx, tx)).To(Succeed())
 				move := func(g group.Key) error {

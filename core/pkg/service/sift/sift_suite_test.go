@@ -116,7 +116,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		DB:     db,
 		Status: statusSvc,
 		Rack:   rackSvc,
-		References: []gorp.Reference[device.Key, device.Device]{
+		References: []gorp.Reference[device.Key, *device.Device]{
 			sift.APIKeyReference(secretSvc),
 		},
 	}))
@@ -289,7 +289,7 @@ func newTask(ctx context.Context, typ string, cfg msgpack.EncodedJSON) task.Task
 		Type:   typ,
 		Config: cfg,
 	}
-	Expect(gorp.NewCreate[task.Key, task.Task]().Entry(&t).Exec(ctx, db)).
+	Expect(gorp.NewCreate[task.Key, *task.Task]().Entry(&t).Exec(ctx, db)).
 		To(Succeed())
 	DeferCleanup(func(ctx SpecContext) {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

@@ -75,18 +75,16 @@ func openClash(ctx context.Context, tx gorp.Tx) (*clash, error) {
 	for _, r := range staged {
 		c.from[r.ID] = r.From
 	}
-	if err = gorp.NewRetrieve[Key, Channel]().
-		Entries(&c.channels).
+	if err = gorp.BindValues(gorp.NewRetrieve[Key, *Channel](), &c.channels).
 		Exec(ctx, tx); err != nil {
 		return nil, err
 	}
 	// The group table opens first and migrates its folders, so they are in the current
 	// group version.
-	if err = gorp.NewRetrieve[group.Key, group.Group]().
+	if err = gorp.BindValues(gorp.NewRetrieve[group.Key, *group.Group]().
 		Where(gorp.Match(func(_ gorp.Context, g *group.Group) (bool, error) {
 			return g.Scope == resource.TypeChannel, nil
-		})).
-		Entries(&c.folders).
+		})), &c.folders).
 		Exec(ctx, tx); err != nil {
 		return nil, err
 	}
@@ -229,7 +227,7 @@ func (c *clash) moveChannel(
 		return err
 	}
 	ch.Name = name
-	return gorp.WrapWriter[Key, Channel](c.tx).Set(ctx, ch)
+	return gorp.WrapWriter[Key, *Channel](c.tx).Set(ctx, &ch)
 }
 
 func (c *clash) moveFolder(ctx context.Context, i int, reason Reason) error {
@@ -252,5 +250,5 @@ func (c *clash) moveFolder(ctx context.Context, i int, reason Reason) error {
 		return err
 	}
 	f.Name = name
-	return gorp.WrapWriter[group.Key, group.Group](c.tx).Set(ctx, f)
+	return gorp.WrapWriter[group.Key, *group.Group](c.tx).Set(ctx, &f)
 }

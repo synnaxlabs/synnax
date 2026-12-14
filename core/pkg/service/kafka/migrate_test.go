@@ -58,9 +58,9 @@ var _ = Describe("ICDMigration", func() {
 	stage := func(ctx SpecContext, name string, enums ...payload.EnumEntry) uuid.UUID {
 		GinkgoHelper()
 		key := uuid.New()
-		Expect(gorp.WrapWriter[uuid.UUID, kafka.ReadConfig](db).Set(
+		Expect(gorp.WrapWriter[uuid.UUID, *kafka.ReadConfig](db).Set(
 			ctx,
-			kafka.ReadConfig{Key: key, Topics: []kafka.ReadTopic{{
+			&kafka.ReadConfig{Key: key, Topics: []kafka.ReadTopic{{
 				Key:     "t1",
 				Name:    "plant",
 				Records: []kafka.ReadRecord{},
@@ -92,9 +92,8 @@ var _ = Describe("ICDMigration", func() {
 	read := func(ctx SpecContext, key uuid.UUID) kafka.ReadConfig {
 		GinkgoHelper()
 		var cfg kafka.ReadConfig
-		Expect(gorp.NewRetrieve[uuid.UUID, kafka.ReadConfig]().
-			Where(gorp.MatchKeys[uuid.UUID, kafka.ReadConfig](key)).
-			Entry(&cfg).
+		Expect(gorp.BindValue(gorp.NewRetrieve[uuid.UUID, *kafka.ReadConfig]().
+			Where(gorp.MatchKeys[uuid.UUID, *kafka.ReadConfig](key)), &cfg).
 			Exec(ctx, db)).To(Succeed())
 		return cfg
 	}
@@ -184,9 +183,9 @@ var _ = Describe("WriteICDMigration", func() {
 	stage := func(ctx SpecContext, name string, enums ...payload.EnumEntry) uuid.UUID {
 		GinkgoHelper()
 		key := uuid.New()
-		Expect(gorp.WrapWriter[uuid.UUID, kafka.WriteConfig](db).Set(
+		Expect(gorp.WrapWriter[uuid.UUID, *kafka.WriteConfig](db).Set(
 			ctx,
-			kafka.WriteConfig{Key: key, Targets: []kafka.WriteTarget{}},
+			&kafka.WriteConfig{Key: key, Targets: []kafka.WriteTarget{}},
 		)).To(Succeed())
 		b := MustSucceed(json.Marshal(v1.InlineWrite{
 			Topic:     "plant",
@@ -215,9 +214,8 @@ var _ = Describe("WriteICDMigration", func() {
 	read := func(ctx SpecContext, key uuid.UUID) kafka.WriteConfig {
 		GinkgoHelper()
 		var cfg kafka.WriteConfig
-		Expect(gorp.NewRetrieve[uuid.UUID, kafka.WriteConfig]().
-			Where(gorp.MatchKeys[uuid.UUID, kafka.WriteConfig](key)).
-			Entry(&cfg).
+		Expect(gorp.BindValue(gorp.NewRetrieve[uuid.UUID, *kafka.WriteConfig]().
+			Where(gorp.MatchKeys[uuid.UUID, *kafka.WriteConfig](key)), &cfg).
 			Exec(ctx, db)).To(Succeed())
 		return cfg
 	}

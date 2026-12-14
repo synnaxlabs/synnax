@@ -15,8 +15,8 @@ import (
 )
 
 // Resources returns the resource.Provider of ranges.
-func (s *Service) Resources() *resource.TableProvider[Key, Range] {
-	return resource.NewTableProvider(resource.TableProviderConfig[Key, Range]{
+func (s *Service) Resources() *resource.TableProvider[Key, *Range] {
+	return resource.NewTableProvider(resource.TableProviderConfig[Key, *Range]{
 		Table:  s.table,
 		Search: s.indexes.search,
 		ID:     ResourceID,

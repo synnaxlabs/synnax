@@ -131,8 +131,8 @@ func (e recordFirst) Commit(
 		return 0, err
 	}
 	if err := e.db.WithTx(ctx, func(tx gorp.Tx) error {
-		return gorp.NewDelete[channel.Key, channel.Channel]().
-			Where(gorp.MatchKeys[channel.Key, channel.Channel](scratch.Key())).
+		return gorp.NewDelete[channel.Key, *channel.Channel]().
+			Where(gorp.MatchKeys[channel.Key, *channel.Channel](scratch.Key())).
 			Exec(ctx, tx)
 	}); err != nil {
 		return 0, err

@@ -19,8 +19,8 @@ import (
 )
 
 // Resources returns the resource.Provider of projects.
-func (s *Service) Resources() *resource.TableProvider[Key, Project] {
-	return resource.NewTableProvider(resource.TableProviderConfig[Key, Project]{
+func (s *Service) Resources() *resource.TableProvider[Key, *Project] {
+	return resource.NewTableProvider(resource.TableProviderConfig[Key, *Project]{
 		Table:  s.table,
 		Search: s.indexes.search,
 		ID:     ResourceID,

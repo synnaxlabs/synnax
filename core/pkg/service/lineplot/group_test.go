@@ -168,8 +168,8 @@ var _ = Describe("Writer in concurrent transactions", func() {
 	)
 })
 
-func moves() svctestutil.Moves[lineplot.Key, lineplot.LinePlot, lineplot.Action, lineplot.Writer] {
-	return svctestutil.Moves[lineplot.Key, lineplot.LinePlot, lineplot.Action, lineplot.Writer]{
+func moves() svctestutil.Moves[lineplot.Key, *lineplot.LinePlot, lineplot.Action, lineplot.Writer] {
+	return svctestutil.Moves[lineplot.Key, *lineplot.LinePlot, lineplot.Action, lineplot.Writer]{
 		DB:        db,
 		Groups:    groupSvc,
 		Projects:  projectSvc,

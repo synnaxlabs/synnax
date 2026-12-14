@@ -78,7 +78,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 // Service stores calculations.
 type Service struct {
 	closer   xio.MultiCloser
-	table    *gorp.Table[Key, Calculation]
+	table    *gorp.Table[Key, *Calculation]
 	indexes  indexes
 	state    *actions.State[Key, Action]
 	channels *channel.Service
@@ -148,7 +148,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
-	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, Calculation]{
+	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, *Calculation]{
 		DB:         cfg.DB,
 		Name:       tableName,
 		Indexes:    s.indexes.all(),
@@ -171,7 +171,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 func (s *Service) Close() error { return s.closer.Close() }
 
 // Changes returns the changes that c made to calculations.
-func (s *Service) Changes(c gorp.Commit) gorp.TxReader[Key, Calculation] {
+func (s *Service) Changes(c gorp.Commit) gorp.TxReader[Key, *Calculation] {
 	return s.table.Changes(c)
 }
 

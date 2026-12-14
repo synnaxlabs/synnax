@@ -185,7 +185,7 @@ var _ = Describe("Writer", func() {
 			// Writer.Create rejects RootUser=true.
 			rootUser := user.User{Key: uuid.New(), Name: "root", RootUser: true}
 			Expect(
-				gorp.WrapWriter[user.Key, user.User](tx).Set(ctx, rootUser),
+				gorp.WrapWriter[user.Key, *user.User](tx).Set(ctx, &rootUser),
 			).To(Succeed())
 			Expect(w.Delete(ctx, rootUser.Key)).To(SatisfyAll(
 				MatchError(validate.ErrValidation),

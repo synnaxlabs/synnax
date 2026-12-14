@@ -18,8 +18,8 @@ import (
 )
 
 // Resources returns the resource.Provider of UDP sockets.
-func (s *Service) Resources() *resource.TableProvider[Key, Socket] {
-	return resource.NewTableProvider(resource.TableProviderConfig[Key, Socket]{
+func (s *Service) Resources() *resource.TableProvider[Key, *Socket] {
+	return resource.NewTableProvider(resource.TableProviderConfig[Key, *Socket]{
 		Table:  s.table,
 		Search: s.indexes.search,
 		ID:     ResourceID,

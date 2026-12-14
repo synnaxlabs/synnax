@@ -220,10 +220,10 @@ func isLocal(uri string) bool {
 // file secret of a rack other than the device's.
 func APIKeyReference(
 	secrets *secret.Service,
-) gorp.Reference[device.Key, device.Device] {
+) gorp.Reference[device.Key, *device.Device] {
 	return secret.NewReference(
 		secrets,
-		secret.ReferenceConfig[device.Key, device.Device]{
+		secret.ReferenceConfig[device.Key, *device.Device]{
 			Name: "properties.api_key",
 			Targets: func(dev *device.Device) []secret.Key {
 				if dev.Make != Make {

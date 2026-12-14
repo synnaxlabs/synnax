@@ -44,7 +44,7 @@ func MatchPaths(paths ...string) Filter {
 			named = append(named, p)
 		}
 	}
-	return func(r Retrieve) gorp.Filter[Key, Channel] {
+	return func(r Retrieve) gorp.Filter[Key, *Channel] {
 		byPath := r.indexes.sibling.FilterFunc(func(ctx gorp.Context) (
 			[]group.Sibling,
 			error,
@@ -68,7 +68,7 @@ func MatchPaths(paths ...string) Filter {
 		if len(keys) == 0 {
 			return byPath
 		}
-		byKey := gorp.MatchKeysFunc[Key, Channel](func(gorp.Context) ([]Key, error) {
+		byKey := gorp.MatchKeysFunc[Key, *Channel](func(gorp.Context) ([]Key, error) {
 			return keys, nil
 		})
 		if len(named) == 0 {
@@ -85,7 +85,7 @@ func MatchSiblings(places ...group.Sibling) Filter {
 	for i, p := range places {
 		normal[i] = group.Sibling{Parent: p.Parent, Name: normalizeName(p.Name)}
 	}
-	return func(r Retrieve) gorp.Filter[Key, Channel] {
+	return func(r Retrieve) gorp.Filter[Key, *Channel] {
 		return r.indexes.sibling.Filter(normal...)
 	}
 }

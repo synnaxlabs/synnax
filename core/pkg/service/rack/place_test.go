@@ -50,7 +50,7 @@ var _ = Describe("Of", func() {
 		func(ctx SpecContext) {
 			t := task.Task{Key: uuid.New(), Name: "placed", Rack: r.Key}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return gorp.WrapWriter[task.Key, task.Task](tx).Set(ctx, t)
+				return gorp.WrapWriter[task.Key, *task.Task](tx).Set(ctx, &t)
 			})).To(Succeed())
 			k, ok := MustSucceed2(rack.Of(ctx, db, gorp.Target{
 				Table: "task",

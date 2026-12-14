@@ -21,8 +21,8 @@ import (
 )
 
 // Resources returns the resource.Provider of racks.
-func (s *Service) Resources() *resource.TableProvider[Key, Rack] {
-	return resource.NewTableProvider(resource.TableProviderConfig[Key, Rack]{
+func (s *Service) Resources() *resource.TableProvider[Key, *Rack] {
+	return resource.NewTableProvider(resource.TableProviderConfig[Key, *Rack]{
 		Table:  s.table,
 		Search: s.indexes.search,
 		ID:     Key.ResourceID,

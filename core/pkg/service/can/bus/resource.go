@@ -18,8 +18,8 @@ import (
 )
 
 // Resources returns the resource.Provider of CAN buses.
-func (s *Service) Resources() *resource.TableProvider[Key, Bus] {
-	return resource.NewTableProvider(resource.TableProviderConfig[Key, Bus]{
+func (s *Service) Resources() *resource.TableProvider[Key, *Bus] {
+	return resource.NewTableProvider(resource.TableProviderConfig[Key, *Bus]{
 		Table:  s.table,
 		Search: s.indexes.search,
 		ID:     ResourceID,

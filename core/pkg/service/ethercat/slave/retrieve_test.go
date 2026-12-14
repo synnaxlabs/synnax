@@ -69,7 +69,8 @@ var _ = Describe("Retrieve", func() {
 			Interface: "eth0",
 		}
 		Expect(retrieveDB.WithTx(ctx, func(tx gorp.Tx) error {
-			return gorp.NewCreate[master.Key, master.Master]().Entry(&bus).Exec(ctx, tx)
+			return gorp.NewCreate[master.Key, *master.Master]().Entry(&bus).
+				Exec(ctx, tx)
 		})).To(Succeed())
 		var serial uint64
 		created := lo.Map([]string{"Valve", "amber", "Breaker"}, func(
@@ -86,7 +87,7 @@ var _ = Describe("Retrieve", func() {
 			}
 		})
 		Expect(retrieveDB.WithTx(ctx, func(tx gorp.Tx) error {
-			return gorp.NewCreate[slave.Key, slave.Slave]().
+			return gorp.NewCreate[slave.Key, *slave.Slave]().
 				Entries(&created).
 				Exec(ctx, tx)
 		})).To(Succeed())
