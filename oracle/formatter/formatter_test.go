@@ -14,7 +14,9 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/oracle/analyzer"
 	"github.com/synnaxlabs/oracle/formatter"
+	"github.com/synnaxlabs/oracle/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -384,6 +386,39 @@ var _ = Describe("Format", func() {
 			marshalIdx := strings.Index(result, "@go marshal")
 			Expect(migrateIdx).To(BeNumerically("<", marshalIdx))
 		})
+
+		It("should keep the value that the later of two lines sets", func() {
+			source := "A struct {\n    key uuid @key\n\n    @go output \"a\"\n" +
+				"    @go {\n        name \"B\"\n        output \"b\"\n    }\n}\n"
+			output := func(source string) string {
+				GinkgoHelper()
+				loader := testutil.NewMockFileLoader().Add("t", source)
+				table, diag := analyzer.Analyze([]string{"t"}, loader, nil)
+				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				expr := MustBeOk(
+					table.MustGet("t.A").Domains["go"].Expressions.Find("output"),
+				)
+				return expr.Values[0].StringValue
+			}
+			Expect(output(source)).To(Equal("b"))
+			Expect(output(format(source))).To(Equal("b"))
+		})
+
+		DescribeTable("should keep source order when two lines set one expression",
+			func(source string) {
+				Expect(format(source)).To(Equal(source))
+			},
+			Entry(
+				"of a struct",
+				"A struct {\n    @go output \"a\"\n    @go {\n        name \"B\"\n"+
+					"        output \"b\"\n    }\n}\n",
+			),
+			Entry(
+				"of a field",
+				"A struct {\n    x int32 {\n        @doc value \"a\"\n        @doc {\n"+
+					"            name \"B\"\n            value \"b\"\n        }\n    }\n}\n",
+			),
+		)
 	})
 
 	Describe("Type Definitions", func() {
