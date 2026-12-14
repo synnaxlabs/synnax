@@ -38,9 +38,9 @@ import { createAsyncSynnaxWrapper } from "@/testutil";
 const client = createTestClient();
 const other = createTestClient();
 
-/** STORED is how long a spec waits for an edit to reach the Core and come back to the
- * second client. The field holds edits for 200 ms, then sends them, and the second
- * client hears them on its stream, which outlasts the default second in a busy CI. */
+/** STORED is how long a spec waits for a create or an edit to reach the Core and come
+ * back on a stream. The field holds an edit for 200 ms before it sends it, and in a busy
+ * CI the round trip outlasts the default second. */
 const STORED = { timeout: 5000 };
 
 const schema = z.object({ fill: color.refZ.optional() });
@@ -291,7 +291,7 @@ describe("Color.Field", () => {
       const created = await createdColor(values);
       expect(created.name).toBe(name);
       expect(xcolor.hex(created.light)).toBe("#0000ff");
-      const swatch = await screen.findByRole("button", { name });
+      const swatch = await screen.findByRole("button", { name }, STORED);
       await waitFor(() => expect(document.activeElement).toBe(swatch));
     });
 
@@ -407,7 +407,7 @@ describe("Color.Field", () => {
         await openCreate(palette);
         const name = `created-${id.create()}`;
         enterColorName(name);
-        const swatch = await screen.findByRole("button", { name });
+        const swatch = await screen.findByRole("button", { name }, STORED);
         await waitFor(() => expect(document.activeElement).toBe(swatch));
       });
 
@@ -429,7 +429,7 @@ describe("Color.Field", () => {
         fireEvent.click(await screen.findByRole("button", { name: "Create palette" }));
         const name = `palette-${id.create()}`;
         enterPaletteName(name);
-        await waitFor(() => expect(document.activeElement).toBe(plusOf(name)));
+        await waitFor(() => expect(document.activeElement).toBe(plusOf(name)), STORED);
       });
 
       const escape = (placeholder: string): void => {
@@ -449,7 +449,7 @@ describe("Color.Field", () => {
         fireEvent.click(screen.getByLabelText("Back"));
         const created = await createdColor(values);
         expect(created.name).toBe(name);
-        const swatch = await screen.findByRole("button", { name });
+        const swatch = await screen.findByRole("button", { name }, STORED);
         await waitFor(() => expect(document.activeElement).toBe(swatch));
       });
 
@@ -494,7 +494,7 @@ describe("Color.Field", () => {
         escape("Palette name");
         fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
         expect(screen.getByPlaceholderText("Palette name")).toBeTruthy();
-        await waitFor(() => expect(document.activeElement).toBe(plusOf(name)));
+        await waitFor(() => expect(document.activeElement).toBe(plusOf(name)), STORED);
       });
 
       describe("under a search", () => {
@@ -515,7 +515,7 @@ describe("Color.Field", () => {
           await openCreate(palette);
           const name = `created-${id.create()}`;
           enterColorName(name);
-          const swatch = await screen.findByRole("button", { name });
+          const swatch = await screen.findByRole("button", { name }, STORED);
           await waitFor(() => expect(document.activeElement).toBe(swatch));
           expect(searchValue()).toBe("");
         });
@@ -529,7 +529,10 @@ describe("Color.Field", () => {
           fireEvent.click(screen.getByRole("button", { name: "Create palette" }));
           const name = `palette-${id.create()}`;
           enterPaletteName(name);
-          await waitFor(() => expect(document.activeElement).toBe(plusOf(name)));
+          await waitFor(
+            () => expect(document.activeElement).toBe(plusOf(name)),
+            STORED,
+          );
           expect(searchValue()).toBe("");
         });
 
@@ -570,7 +573,7 @@ describe("Color.Field", () => {
       fireEvent.click(await screen.findByRole("button", { name: "Create palette" }));
       const name = `palette-${id.create()}`;
       enterPaletteName(name);
-      expect(await screen.findByRole("group", { name })).toBeTruthy();
+      expect(await screen.findByRole("group", { name }, STORED)).toBeTruthy();
     });
   });
 
@@ -699,8 +702,9 @@ describe("Color.Field", () => {
       fireEvent.click(screen.getByText("Custom"));
       fireEvent.click(screen.getByRole("button", { name: "Save to library" }));
       enterColorName(`saved-${id.create()}`);
-      await waitFor(() =>
-        expect(values().fill).not.toEqual({ type: "named", key: named.key }),
+      await waitFor(
+        () => expect(values().fill).not.toEqual({ type: "named", key: named.key }),
+        STORED,
       );
       const created = await createdColor(values);
       expect(created.group).toBe(palette.key);
@@ -713,7 +717,7 @@ describe("Color.Field", () => {
       fireEvent.click(await screen.findByRole("button", { name: "Create palette" }));
       const name = `palette-${id.create()}`;
       enterPaletteName(name);
-      expect(await screen.findByRole("group", { name })).toBeTruthy();
+      expect(await screen.findByRole("group", { name }, STORED)).toBeTruthy();
       await waitFor(() =>
         expect(document.activeElement).toBe(
           screen.getByRole("button", { name: "Create palette" }),
