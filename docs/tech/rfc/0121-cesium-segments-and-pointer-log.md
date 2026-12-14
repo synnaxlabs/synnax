@@ -44,10 +44,11 @@ names another one or a tag.
 
 ## 2 Vocabulary
 
-- **Clock**: A key whose stored samples are `int64` nanosecond stamps that strictly
-  increase within each segment (RFC 0120). A data sample takes its time by position from
-  its clock. A **clock write** is one write of a clock and the data channels that it
-  timed.
+- **Clock**: A key whose stored samples are `int64` nanosecond stamps that do not fall
+  within each segment (RFC 0120). A new write must rise strictly. Data that
+  `core/v0.62.0` stored can repeat a stamp, and the conversion keeps it (§9 step 3). A
+  data sample takes its time by position from its clock. A **clock write** is one write
+  of a clock and the data channels that it timed.
 - **Group**: The keys of a writer that share one clock in each frame. Cesium picks the
   clock of each group at open (§5.8), and no record outside Cesium holds it.
 - **Segment**: A file of samples of one key, with one data type, one clock key, and one
@@ -417,11 +418,13 @@ the block, stored in the log with each commit. A writer continues from that valu
   never waits for a sync. The directory sync of a new segment takes the same lock.
 
 **Version 2, a sealed clock as progressions**: The compactor rewrites a sealed version 1
-clock segment when the result is at most half the size. The file is a version 1 block
-stream that holds a raw area, an entry table, fences, and a footer, in that order. Every
-rewrite, of version 1 or 2, pads its output with zeros to a whole number of blocks, so
-each byte is checked by a trailer and none by a `tail_crc` alone; a version 2 footer
-ends its last block. A repair can then read a rewrite whose Replace record is lost.
+clock segment when the result is at most half the size. The encoding refuses a repeated
+stamp, so a converted clock that repeats one stays at version 1. The file is a version 1
+block stream that holds a raw area, an entry table, fences, and a footer, in that order.
+Every rewrite, of version 1 or 2, pads its output with zeros to a whole number of
+blocks, so each byte is checked by a trailer and none by a `tail_crc` alone; a version 2
+footer ends its last block. A repair can then read a rewrite whose Replace record is
+lost.
 
 | Structure | Offset | Size        | Type          | Meaning                                                                                                                              |
 | --------- | ------ | ----------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
@@ -450,19 +453,22 @@ segments from the orphan pass, which reads each record of the state and of the p
 once at open (§5.5 step 10). A segment in a part that cannot be read waits for a later
 open. The pass reads each block twice, takes a CRC only from two reads that agree,
 writes `<S>.chk`, syncs it and its directory, and logs a Check record, which turns the
-checks on. In a clock file it also checks that the stamps of each pointer rise inside
-its time range. A run of stamps that do not rise through the end of the file is a crash
-tail: the pass logs a Tombstone whose left cut is the first sample of that run, by
-alignment, for the clock and for each key that it times at or past that position. Any
-other sample whose stamp is not above the last kept stamp is cut alone, for the clock
-and for each key that it times at that position, by a split of the pointer around it. A
-clock that ran back leaves a pointer whose stored last stamp is below an earlier one, at
-any segment version. So the part before a cut ends at its last kept stamp, and the state
-takes a last stamp that rises while it stays below the first stamp of each later pointer
-that the entry leaves. In a file of a variable type, it also walks the length prefixes
-of each pointer, since a damaged old index can give a pointer more samples than its
-bytes hold (§9). Samples past the last whole one are cut, by position, for that key
-only. A warning names the channel and the time range of each cut.
+checks on. In a clock file it also checks the stamps of each pointer. A stamp is bad
+when it lies outside the time range of its pointer, below the last kept stamp, or equal
+to it right after a bad stamp, so the pointers on the two sides of a cut never share a
+stamp. Any other stamp equal to the last kept one stays, since `core/v0.62.0` stored
+such repeats. Bad stamps that go on to the end of the file are a crash tail: the pass
+logs a Tombstone whose left cut is the first sample of that tail, by alignment, for the
+clock and for each key that it times at or past that position. Any other sample with a
+bad stamp is cut alone, for the clock and for each key that it times at that position,
+by a split of the pointer around it. A clock that ran back leaves a pointer whose stored
+last stamp is below an earlier one, at any segment version. So the part before a cut
+ends at its last kept stamp, and the state takes a last stamp that rises while it stays
+below the first stamp of each later pointer that the entry leaves. In a file of a
+variable type, it also walks the length prefixes of each pointer, since a damaged old
+index can give a pointer more samples than its bytes hold (§9). Samples past the last
+whole one are cut, by position, for that key only. A warning names the channel and the
+time range of each cut.
 
 | Offset | Size | Type     | Check file of a version 0 segment of length `len`, from `f`, the block of its first pointer when the pass writes the file, with `n = ceil(len / 65,536) - f` |
 | ------ | ---- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -1670,15 +1676,23 @@ update backup of RFC 0102.
      the end of an index record. A data record with an end of 1 ns is one sample, at the
      first stamp at or after its start, when the index lacks no stamp before that one.
      0.63 places such records at its open by the same rule, and keeps each that it
-     cannot place, so the conversion can meet both kinds.
+     cannot place, so the conversion can meet both kinds. Such a delete can also store a
+     bound one stamp off. A data record with one stamp more than samples, its first
+     stamp at its start, its last 1 ns before its end, and no stamp lacking between
+     them, starts one stamp later.
    - A crossing record of a clock cut in its start has its place, size, and end from one
      write, so it keeps every stamp there that is before its end. Any other keeps the
      stamps that lie in its time range.
    - A whole data record with fewer stamps than samples takes them from its start, as
      `core/v0.62.0` reads it, when the index lacks no stamp from that start to its first
      stamp, else from its end when its last stamp is 1 ns before its end. Else it goes.
-     It stops at a gap between index records, where a delete took stamps of the clock
-     and not yet the samples.
+     When it takes them from its start with one sample more than stamps, that sample
+     takes the next stamp of the index when the index lacks no stamp up to it and no
+     other record holds it. Else that sample goes. It stops at a gap between index
+     records, where a delete took stamps of the clock and not yet the samples. This rule
+     and the one-stamp rule above move values that `core/v0.62.0` and 0.63 show one
+     stamp early, or not at all, to their true times. The release notes name that
+     change.
    - A crossing record of a data channel keeps only samples that no whole record holds,
      by where the sector edge cuts it. Cut inside its start: its end, offset, and size
      come from one write, so its last sample takes the last stamp before its end. With
@@ -1736,6 +1750,16 @@ update backup of RFC 0102.
    - At or past the end of its own range: the pointer becomes empty, with the data that
      it times, and `DB.Identity` returns the file and the time range for the Core's
      status. So does a pointer whose own range starts at or below the stamps before it.
+
+   Equal stamps inside an index pointer stay, with every sample of each key that they
+   time: `core/v0.62.0` stored them, and only a new write must rise strictly. Two
+   pointers of one clock never share a stamp, so the repeats of the last stamp of a full
+   clock file at the front of the next one go, by the first case above. That is at most
+   one commit for each full clock file, since `core/v0.62.0` refuses the next commit
+   that ends on that stamp. A data file can end inside a group of equal stamps at
+   another place than its clock file. Its next data pointer then takes the position
+   right after the last sample of the pointer before it, not the first stamp of the
+   group, so no data sample goes and each keeps its stamp.
 
    The samples of lost stamps at the end of an index pointer go. When the old file gives
    the number of those stamps, the data after them goes on at its own place. A data
