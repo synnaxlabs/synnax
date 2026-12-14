@@ -827,7 +827,7 @@ jobs:
       - name: Install cargo-llvm-cov
         uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
         with:
-          tool: cargo-llvm-cov@0.9.1
+          tool: cargo-llvm-cov@0.9.2
 
       - name: Create an empty frontend
         # The Tauri context embeds the frontend directory, so it must exist.
@@ -846,23 +846,6 @@ jobs:
       - name: Test
         working-directory: console/src-tauri
         run: cargo llvm-cov --features desktop --lcov --output-path lcov.info
-
-      - name: Debug coverage
-        if: failure() && runner.os == 'Windows'
-        working-directory: console/src-tauri
-        shell: bash
-        run: |
-          eval "$(cargo llvm-cov show-env --export-prefix)"
-          touch src/lib.rs src/main.rs src/key.rs build.rs
-          cargo test --features desktop --no-run -vv \
-            --target-dir target/llvm-cov-target > ../../cov-build.log 2>&1 || true
-          grep -E "crate-name (desktop|synnax_console|build_script_build)" ../../cov-build.log \
-            | sed -E 's/^.*CARGO_PRIMARY_PACKAGE=1//' \
-            | grep -oE "(__CARGO[A-Z_]*=[^&]*|RUSTC_WRAPPER=[^&]*|[^ ]*\.exe'?|--crate-name [^ ]*|--test|-C [^ ]*|--cfg coverage|-Cinstrument[^ ]*|\.lib)" \
-            | tr '\n' ' ' || true
-          echo
-          grep -E "crate-name desktop" ../../cov-build.log | tail -1 | tail -c 3000 || true
-          grep -E "^error|warning: " ../../cov-build.log | head -20 || true
 
       - name: Upload coverage
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7
