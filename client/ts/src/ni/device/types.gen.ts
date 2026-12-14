@@ -298,6 +298,8 @@ export type Where = {
   alias?: filter.String;
   model?: filter.String;
   rack?: filter.Set<typeof rack.keyZ>;
+  chassis?: filter.Set<typeof niChassis.keyZ>;
+  nested?: boolean;
   groups?: group.Key[];
   grouped?: boolean;
 };
@@ -317,6 +319,10 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
     model: filter.stringZ.optional(),
     /** rack selects by rack. */
     rack: filter.setZ(rack.keyZ).optional(),
+    /** chassis selects by chassis. */
+    chassis: filter.setZ(niChassis.keyZ).optional(),
+    /** nested matches the devices in a chassis, or standalone devices when false. */
+    nested: z.boolean().optional(),
     /** groups matches the devices in any of the given groups. */
     groups: zod.nullToUndefined(group.keyZ.array()),
     /** grouped matches the devices in a group, or in no group when false. */
