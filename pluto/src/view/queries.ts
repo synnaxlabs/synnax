@@ -138,11 +138,6 @@ export const { useUpdate: useSetFields } = Flux.createUpdate<SetFieldsParams>({
   },
 });
 
-export const useSetSynchronizer = (onSet: (view: view.View) => void): void => {
-  const client = Synnax.use();
-  useEffect(() => client?.views.onSet(onSet), [client, onSet]);
-};
-
 export const useDeleteSynchronizer = (onDelete: (key: view.Key) => void): void => {
   const client = Synnax.use();
   useEffect(() => client?.views.onDelete(onDelete), [client, onDelete]);

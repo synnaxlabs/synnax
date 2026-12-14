@@ -11,7 +11,7 @@ import { UnexpectedError, type view } from "@synnaxlabs/client";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { Select } from "@synnaxlabs/lyra/select";
 import { type Flux, View as PView } from "@synnaxlabs/pluto";
-import type { record } from "@synnaxlabs/x";
+import { deep, type record } from "@synnaxlabs/x";
 import {
   type PropsWithChildren,
   type ReactElement,
@@ -38,7 +38,7 @@ export interface FormProps<
     > {
   /** The resource type of the enclosing frame. */
   type: T;
-  /** Called with the filter of the view each time the selected view changes it. */
+  /** Called with the filter that the chips show each time it changes. */
   onWhereChange: (where: WhereOf<T> | undefined) => void;
   /** The height of each item in pixels. The list renders only the items in view. */
   itemHeight: number;
@@ -69,9 +69,6 @@ export const Form = <
     throw new UnexpectedError(
       `A ${type} form cannot show the views of a ${resourceType} frame`,
     );
-  // A frame shows only the views of its resource type, which is type.
-  const changeWhere = (where: view.View["where"]) =>
-    onWhereChange(where as WhereOf<T> | undefined);
   const { term } = useSearchContext("View.Form");
   // The list of a new view starts with no term.
   const searchedRef = useRef("");
@@ -81,25 +78,27 @@ export const Form = <
     search(term);
   }, [term]);
   const isStatic = staticViews.includes(selected);
+  const initialView = getInitialView();
   const { form } = PView.useForm({
     query: isStatic ? null : { key: selected },
-    initialValues: getInitialView(),
-    autoSave: true,
-    beforeSave: async ({
-      value,
-    }: Flux.FormBeforeSaveParams<PView.FormQuery, typeof PView.formSchema>) => {
-      // A saved view applies its where in useSetSynchronizer, which also applies remote
-      // updates. A static view is not saved, so apply it here.
-      if (!isStatic) return true;
-      changeWhere(value().where);
-      return false;
-    },
+    initialValues: initialView,
+    // A static view is not stored.
+    autoSave: !isStatic,
   });
-  const handleSet = (view: view.View) => {
-    if (view.key !== selected) return;
-    changeWhere(view.where);
-  };
-  PView.useSetSynchronizer(handleSet);
+  // The chips show the filter of the form, so the list reads it from the form too. The
+  // two agree while a save waits, and when the Core refuses it.
+  const where = PForm.useFieldValue<view.View["where"]>(PView.formPath.where, {
+    ctx: form,
+    optional: true,
+  });
+  const appliedRef = useRef(initialView.where);
+  useEffect(() => {
+    const next = where ?? undefined;
+    if (deep.equal(appliedRef.current, next)) return;
+    appliedRef.current = next;
+    // A frame shows only the views of its resource type, which is type.
+    onWhereChange(next as WhereOf<T> | undefined);
+  }, [where]);
   const [selectedItems, setSelectedItems] = useState<K[]>([]);
   const contextValue = { answered };
   return (
