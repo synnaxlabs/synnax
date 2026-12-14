@@ -987,6 +987,51 @@ TEST_F(TestWriteTask, testUnboundDisabledChannel) {
     EXPECT_TRUE(parsed->channels.contains(this->bool_cmd_channel.key));
 }
 
+/// @brief it should parse the device key and the persist fields of a stored config.
+TEST_F(TestWriteTask, testParsesDeviceAndPersistFields) {
+    x::json::json task_cfg{
+        {"auto_start", true},
+        {"data_saving_disabled", true},
+        {"device", this->opc_server.key.to_string()},
+        {"channels",
+         x::json::json::array(
+             {{{"key", "NS=2;I=1"},
+               {"node_id", "NS=1;S=TestBoolean"},
+               {"cmd_channel", this->bool_cmd_channel.key},
+               {"disabled", false}}}
+         )}
+    };
+    auto p = x::json::Parser(task_cfg);
+    const auto parsed = std::make_unique<WriteTaskConfig>(ctx->client, p);
+    ASSERT_NIL(p.error());
+    EXPECT_EQ(parsed->device_key, this->opc_server.key.to_string());
+    EXPECT_TRUE(parsed->auto_start);
+    EXPECT_TRUE(parsed->data_saving_disabled);
+}
+
+/// @brief it should reject a config with no device or an empty device.
+TEST_F(TestWriteTask, testRequiresDevice) {
+    x::json::json task_cfg{
+        {"channels",
+         x::json::json::array(
+             {{{"key", "NS=2;I=1"},
+               {"node_id", "NS=1;S=TestBoolean"},
+               {"cmd_channel", this->bool_cmd_channel.key},
+               {"disabled", false}}}
+         )}
+    };
+    auto missing = x::json::Parser(task_cfg);
+    const auto missing_cfg = std::make_unique<WriteTaskConfig>(ctx->client, missing);
+    ASSERT_OCCURRED_AS(missing.error(), x::errors::VALIDATION);
+    EXPECT_TRUE(missing.field_has_err("device"));
+
+    task_cfg["device"] = "";
+    auto empty = x::json::Parser(task_cfg);
+    const auto empty_cfg = std::make_unique<WriteTaskConfig>(ctx->client, empty);
+    ASSERT_OCCURRED_AS(empty.error(), x::errors::VALIDATION);
+    EXPECT_TRUE(empty.field_has_err("device"));
+}
+
 /// @brief it should reject two channels that take commands from one channel.
 TEST_F(TestWriteTask, testDuplicateCommandChannel) {
     x::json::json task_cfg{
