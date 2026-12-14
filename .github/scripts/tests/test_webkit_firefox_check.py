@@ -66,16 +66,14 @@ state = Path(os.environ["STATE"])
 mark = state / browser
 mark.touch()
 samples = int(os.environ.get(f"{browser}_SAMPLES", "0"))
-while len((state / "samples").read_text(encoding="utf-8")) < samples:
+while len((state / f"{browser}.samples").read_text(encoding="utf-8")) < samples:
     time.sleep(0.01)
 mark.unlink()
 sys.exit(int(os.environ.get(f"{browser}_STATUS", "0")))
 """
 
-# Counts a memory sample while Firefox runs. Finds a WebKit page while WebKit runs, and
-# while Firefox runs when LINGER is set.
+# Finds a WebKit page while WebKit runs, and while Firefox runs when LINGER is set.
 PGREP = """#!/usr/bin/env bash
-if [[ -e $STATE/FIREFOX ]]; then printf . >> "$STATE/samples"; fi
 if [[ -e $STATE/WEBKIT || ( -n ${LINGER:-} && -e $STATE/FIREFOX ) ]]; then
   echo 4242
   exit 0
@@ -98,8 +96,12 @@ NODE = """#!/usr/bin/env bash
 echo "${PAGES:-2}"
 """
 
-# Takes the memory samples every 0.01 s instead of every 5 s.
+# Counts a whole memory sample for each browser that runs, as the loop sleeps only after
+# it logs the sample. Takes the samples every 0.01 s instead of every 5 s.
 SLEEP = """#!/usr/bin/env bash
+for browser in WEBKIT FIREFOX; do
+  if [[ -e $STATE/$browser ]]; then printf . >> "$STATE/$browser.samples"; fi
+done
 exec /bin/sleep 0.01
 """
 
@@ -147,7 +149,8 @@ class Harness:
             (bin_dir / name).write_text(body, encoding="utf-8")
             (bin_dir / name).chmod(0o755)
         (path / "state").mkdir()
-        (path / "state" / "samples").touch()
+        (path / "state" / "WEBKIT.samples").touch()
+        (path / "state" / "FIREFOX.samples").touch()
         (path / "state" / "clock").write_text("0\n", encoding="utf-8")
         self.script = path / "step.sh"
         self.script.write_text(step_script(), encoding="utf-8")
@@ -274,8 +277,9 @@ def test_warns_when_webkit_lives_while_firefox_runs(
     tmp_path: Path, linger: bool
 ) -> None:
     """Should warn only when a WebKit process lives while Firefox runs"""
-    # The first sample can read the clock before the Firefox run starts.
-    env = {"FIREFOX_SAMPLES": "2"}
+    # The WebKit samples come before the Firefox run starts, and the step must leave
+    # them out. The first Firefox sample can read the clock before that start.
+    env = {"WEBKIT_SAMPLES": "2", "FIREFOX_SAMPLES": "2"}
     if linger:
         env["LINGER"] = "1"
     result = Harness(tmp_path).run(files("webkit", 2) + files("firefox", 2), **env)
