@@ -120,10 +120,10 @@ class NIDeviceTree(HardwareCase, ConsoleCase):
         name = f"USB group {random_name()}"
         key = tree.group(items, name)
         group = self._expanded("group:", name)
-        grouped = self._nested(group, DEVICE, self.standalone[0].name)
+        members = self._nested(group, DEVICE, self.standalone[0].name)
         for d in self.standalone:
-            assert _shows(grouped, d.name), (
-                f"'{d.name}' should be in '{name}', got {grouped}"
+            assert _shows(members, d.name), (
+                f"'{d.name}' should be in '{name}', got {members}"
             )
             stored = self.client.ni.devices.retrieve(d.key)
             assert str(stored.group) == key, f"'{d.name}' should be in group {key}"
