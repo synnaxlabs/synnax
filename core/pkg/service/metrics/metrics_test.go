@@ -135,30 +135,30 @@ var _ = Describe("Metrics", func() {
 			Expect(ch.DataType).To(Equal(telem.TimestampT))
 			Expect(ch.IsIndex).To(BeTrue())
 		})
-		It("Should create CPU metric channel", func(ctx SpecContext) {
-			expectedName := names[1]
-			var ch channel.Channel
+		DescribeTable("Should create a metric channel on the index channel", func(
+			ctx SpecContext,
+			i int,
+		) {
+			var idx, ch channel.Channel
 			Expect(channelSvc.NewRetrieve().
-				Where(channel.MatchNames(expectedName)).
+				Where(channel.MatchNames(names[0])).
+				Entry(&idx).
+				Exec(ctx, dist.DB),
+			).To(Succeed())
+			Expect(channelSvc.NewRetrieve().
+				Where(channel.MatchNames(names[i])).
 				Entry(&ch).
 				Exec(ctx, dist.DB),
 			).To(Succeed())
-			Expect(ch.Name).To(Equal(expectedName))
+			Expect(ch.Name).To(Equal(names[i]))
 			Expect(ch.DataType).To(Equal(telem.Float32T))
-			Expect(ch.LocalIndex).ToNot(BeZero())
-		})
-		It("Should create memory metric channel", func(ctx SpecContext) {
-			expectedName := names[2]
-			var ch channel.Channel
-			Expect(channelSvc.NewRetrieve().
-				Where(channel.MatchNames(expectedName)).
-				Entry(&ch).
-				Exec(ctx, dist.DB),
-			).To(Succeed())
-			Expect(ch.Name).To(Equal(expectedName))
-			Expect(ch.DataType).To(Equal(telem.Float32T))
-			Expect(ch.LocalIndex).ToNot(BeZero())
-		})
+			Expect(ch.LocalIndex).To(Equal(idx.LocalKey))
+		},
+			Entry("CPU", 1),
+			Entry("memory", 2),
+			Entry("ts size", 4),
+			Entry("kv (pebble) size", 5),
+		)
 		It(
 			"Should create total disk size metric channel as calculated",
 			func(ctx SpecContext) {
@@ -183,30 +183,6 @@ var _ = Describe("Metrics", func() {
 				))
 			},
 		)
-		It("Should create ts size metric channel", func(ctx SpecContext) {
-			expectedName := names[4]
-			var ch channel.Channel
-			Expect(channelSvc.NewRetrieve().
-				Where(channel.MatchNames(expectedName)).
-				Entry(&ch).
-				Exec(ctx, dist.DB),
-			).To(Succeed())
-			Expect(ch.Name).To(Equal(expectedName))
-			Expect(ch.DataType).To(Equal(telem.Float32T))
-			Expect(ch.LocalIndex).ToNot(BeZero())
-		})
-		It("Should create kv (pebble) size metric channel", func(ctx SpecContext) {
-			expectedName := names[5]
-			var ch channel.Channel
-			Expect(channelSvc.NewRetrieve().
-				Where(channel.MatchNames(expectedName)).
-				Entry(&ch).
-				Exec(ctx, dist.DB),
-			).To(Succeed())
-			Expect(ch.Name).To(Equal(expectedName))
-			Expect(ch.DataType).To(Equal(telem.Float32T))
-			Expect(ch.LocalIndex).ToNot(BeZero())
-		})
 		It("Should reuse existing channels", func(ctx SpecContext) {
 			svc2 := MustSucceed(metrics.OpenService(ctx, metrics.ServiceConfig{
 				Status:             statusSvc,
