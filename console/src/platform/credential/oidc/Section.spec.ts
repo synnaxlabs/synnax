@@ -330,6 +330,25 @@ describe("OIDC section", () => {
       expect(screen.queryByText("Copy invite link")).toBeNull();
     });
 
+    it("should offer no link to a CNSA 2.0 Core", async () => {
+      const { client, server } = await open({ userActions: ALL });
+      const remote = createCore("remote", {
+        host: "core.example.com",
+        insecure: false,
+        cnsa2: true,
+      });
+      await renderLocal(client, OTHER_USER, undefined, remote);
+      fireEvent.click(await screen.findByText(CREATE));
+      await waitFor(() => expect(server.invites).toHaveLength(1));
+      expect(
+        await screen.findByText(
+          "A browser can't reach a CNSA 2.0 Core, so share the code.",
+        ),
+      ).toBeTruthy();
+      expect(screen.getByText(`syi_${server.invites[0].key}`)).toBeTruthy();
+      expect(screen.queryByText("Copy invite link")).toBeNull();
+    });
+
     it("should offer no link to a Core at a loopback address", async () => {
       const { client, server } = await open({ userActions: ALL });
       await renderLocal(client, OTHER_USER);
