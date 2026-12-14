@@ -7,13 +7,19 @@
 # License, use of this software will be governed by the Apache License, Version 2.0,
 # included in the file licenses/APL.txt.
 
-# Builds the Core for each test OS on Ubuntu runners. A native build takes up to 23
-# minutes on macOS. The Core has no cgo, so a CGO_ENABLED=0 build is the same program.
+# Builds the Core, and when asked the Freighter test server, for each test OS on Ubuntu
+# runners. A native build takes up to 23 minutes on macOS. Neither has cgo, so a
+# CGO_ENABLED=0 build is the same program.
 name: Build - Core cross
 
 on:
   workflow_call:
     inputs:
+      freighter:
+        description: Whether to also build the Freighter test server
+        required: false
+        type: boolean
+        default: false
       linux_only:
         description: Whether to build the Core for Linux only
         required: false
@@ -99,10 +105,15 @@ jobs:
         env:
           CGO_ENABLED: 0
           EXE: ${{ matrix.goos == 'windows' && '.exe' || '' }}
+          FREIGHTER: ${{ inputs.freighter }}
           GOARCH: ${{ matrix.goos == 'darwin' && 'arm64' || 'amd64' }}
           GOOS: ${{ matrix.goos }}
           OUT: ${{ runner.temp }}/core
-        run: go build -o "$OUT/synnax$EXE" .
+        run: |
+          go build -o "$OUT/synnax$EXE" .
+          if [ "$FREIGHTER" = true ]; then
+            go -C ../freighter/integration build -o "$OUT/freighter$EXE" .
+          fi
 
       - name: Upload the Core
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
