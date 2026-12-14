@@ -168,7 +168,6 @@ const rejected = (error: Error): connection.Status => ({
 });
 
 const INVITE_CONTROL = "I have an invite code";
-const PROVIDERS_FAILED = "Failed to retrieve the login providers.";
 const PROVIDERS_FAILED_HEADING = "Failed to retrieve the login providers";
 const TRY_AGAIN = "Try again";
 const INVITE_LABEL = "Invite code";
@@ -522,8 +521,9 @@ describe("Auth login", () => {
       await serveAuth(["password", "oidc"], null),
     );
     fireEvent.click(await screen.findByText(ALPHA.name));
-    expect(await screen.findByText(PROVIDERS_FAILED)).toBeTruthy();
-    expect(screen.getByText(/HTTP 404 from .*\/auth\/methods/)).toBeTruthy();
+    expect(await screen.findByText(PROVIDERS_FAILED_HEADING)).toBeTruthy();
+    const reason = screen.getByText(/HTTP 404 from .*\/auth\/methods/);
+    expect(reason.closest(ERROR)).toBeNull();
     expect(screen.getByRole("button", { name: TRY_AGAIN })).toBeTruthy();
     expect(screen.getByLabelText(USERNAME_LABEL)).toBeTruthy();
     expect(container.querySelector(".console-login.console--tall")).not.toBeNull();

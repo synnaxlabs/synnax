@@ -235,6 +235,40 @@ const startProviderLogin = async (
   else await Core.beginBrowserInvite(core.key, login, invite);
 };
 
+interface ProvidersFailureProps {
+  error: Error;
+  pending: boolean;
+  onRetry: () => void;
+}
+
+/** Says why the login providers did not load, and offers to read them again. */
+const ProvidersFailure = ({
+  error,
+  pending,
+  onRetry,
+}: ProvidersFailureProps): ReactElement => (
+  <Flex.Box y align="center" gap="small" full="x">
+    <Text.Text level="h4" status="error">
+      <Status.Indicator variant="error" />
+      Failed to retrieve the login providers
+    </Text.Text>
+    <Text.Text level="p" color={9} style={{ textAlign: "center" }}>
+      {error.message}
+    </Text.Text>
+    <Button.Button
+      onClick={onRetry}
+      status={pending ? "loading" : undefined}
+      variant="outlined"
+      size="large"
+      full="x"
+      justify="center"
+    >
+      <Icon.Refresh />
+      Try again
+    </Button.Button>
+  </Flex.Box>
+);
+
 /**
  * Full-screen login surface. Serves both initial login and credential re-entry after
  * the active Core rejects auth. Each submit is a new login, with a new client.
@@ -269,15 +303,16 @@ export const Login = (): ReactElement => {
   } = Core.useProviders(target, oidcAccepted);
   const loginMessage = redeemRefusal ?? (left ? undefined : errorMessage(status));
   // with no password form, no login can start until the providers load
-  const providersFailed =
-    providersError != null && (loginMessage == null || !passwordAccepted);
-  // a card with no password form shows the failure in place of the form
-  const providersFailedNote = providersFailed && passwordAccepted;
-  const message = providersFailedNote
-    ? "Failed to retrieve the login providers."
-    : providersFailed
-      ? undefined
-      : loginMessage;
+  const providersFailure =
+    providersError != null && (loginMessage == null || !passwordAccepted) ? (
+      <ProvidersFailure
+        error={providersError}
+        pending={providersPending}
+        onRetry={retryProviders}
+      />
+    ) : undefined;
+  const providersFailed = providersFailure != null;
+  const message = providersFailed ? undefined : loginMessage;
   const providers = loadedProviders ?? [];
   // a provider list that is still loading, or failed to load, says nothing yet
   const noLogin = !passwordAccepted && (!oidcAccepted || loadedProviders?.length === 0);
@@ -473,28 +508,9 @@ export const Login = (): ReactElement => {
     <Note.Note
       variant="error"
       full="x"
-      y
-      align="start"
-      gap="small"
       className={CSS.cls(CSS.BE("login", "error"), message == null && CSS.M("ghost"))}
     >
-      <Text.Text level="small" weight={providersFailedNote ? 500 : undefined}>
-        {message ?? "\u00a0"}
-      </Text.Text>
-      {providersFailedNote && (
-        <>
-          <Text.Text level="small">{providersError?.message}</Text.Text>
-          <Button.Button
-            onClick={retryProviders}
-            status={providersPending ? "loading" : undefined}
-            variant="outlined"
-            size="small"
-          >
-            <Icon.Refresh />
-            Try again
-          </Button.Button>
-        </>
-      )}
+      <Text.Text level="small">{message ?? "\u00a0"}</Text.Text>
     </Note.Note>
   );
   return (
@@ -604,29 +620,8 @@ export const Login = (): ReactElement => {
                       <Icon.Arrow.Right />
                     </Button.Button>
                   </Flex.Box>
-                ) : !passwordAccepted && providersFailed ? (
-                  <Flex.Box y align="center" gap="medium" full="x">
-                    <Flex.Box y align="center" gap="small">
-                      <Text.Text level="h4" status="error">
-                        <Status.Indicator variant="error" />
-                        Failed to retrieve the login providers
-                      </Text.Text>
-                      <Text.Text level="p" color={9} style={{ textAlign: "center" }}>
-                        {providersError?.message}
-                      </Text.Text>
-                    </Flex.Box>
-                    <Button.Button
-                      onClick={retryProviders}
-                      status={providersPending ? "loading" : undefined}
-                      variant="outlined"
-                      size="large"
-                      full="x"
-                      justify="center"
-                    >
-                      <Icon.Refresh />
-                      Try again
-                    </Button.Button>
-                  </Flex.Box>
+                ) : providersFailure != null ? (
+                  providersFailure
                 ) : (
                   noLogin && (
                     <Flex.Box y align="center" gap="small">
@@ -708,7 +703,9 @@ export const Login = (): ReactElement => {
                       I have an invite code
                     </Button.Button>
                   ))}
-                {errorNote}
+                {passwordAccepted && providersFailure != null
+                  ? providersFailure
+                  : errorNote}
               </Flex.Box>
             </Flex.Box>
           </Form.Form>
