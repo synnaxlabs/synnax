@@ -2335,3 +2335,146 @@ Cfg struct {
 		},
 	)
 })
+
+var _ = Describe("Ended chain without a live schema", func() {
+	// generate writes an ended thing chain and an other chain that pins it, then
+	// generates Go types. When live is true, a live thing schema names the Go root;
+	// when it is false, only the tombstone does.
+	generate := func(live bool) map[string]string {
+		GinkgoHelper()
+		root := GinkgoT().TempDir()
+		write := func(rel, content string) {
+			GinkgoHelper()
+			full := filepath.Join(root, rel)
+			Expect(os.MkdirAll(filepath.Dir(full), 0o755)).To(Succeed())
+			Expect(os.WriteFile(full, []byte(content), 0o644)).To(Succeed())
+		}
+		write("schemas/synnax/versions/thing/v0.oracle", `
+Thing struct {
+	key uuid @key
+	name string
+
+	@go marshal
+}
+`)
+		tombstone := "// gone\n"
+		if !live {
+			tombstone += "\n@go output \"core/thing\"\n"
+		}
+		write("schemas/synnax/versions/thing/v1.oracle", tombstone)
+		write("schemas/synnax/versions/other/v0.oracle", `
+import "schemas/synnax/versions/thing/v0"
+
+Other struct {
+	key uuid @key
+	thing thing.Thing
+
+	@go marshal
+}
+`)
+		write("schemas/synnax/versions/other/v1.oracle", `
+import "schemas/synnax/versions/thing/v0"
+
+Other struct {
+	key uuid @key
+	thing thing.Thing
+	name string
+
+	@go marshal
+}
+`)
+		loader := analyzer.NewStandardFileLoader(root)
+		resolver := versions.NewResolver(MustSucceed(versions.Discover(root)), loader)
+		table := resolution.NewTable()
+		if live {
+			diag := analyzer.AnalyzeSeeded(`
+@go output "core/thing"
+
+Thing struct {
+	key uuid @key
+	name string
+}
+`, "schemas/synnax/thing.oracle", "thing", loader, table)
+			Expect(diag.Ok()).To(BeTrue(), diag.String())
+		}
+		diag := analyzer.AnalyzeSeeded(`
+@go output "core/other"
+
+Other struct {
+	key uuid @key
+	name string
+}
+`, "schemas/synnax/other.oracle", "other", loader, table)
+		Expect(diag.Ok()).To(BeTrue(), diag.String())
+		req := &plugin.Request{Resolutions: table, RepoRoot: root, Versions: resolver}
+		resp := MustSucceed(gotypes.New(gotypes.DefaultOptions()).Generate(req))
+		files := make(map[string]string, len(resp.Files))
+		for _, f := range resp.Files {
+			files[f.Path] = string(f.Content)
+		}
+		return files
+	}
+
+	It("Should generate the frozen packages from the tombstone's Go output", func() {
+		files := generate(false)
+		Expect(files).To(HaveKey("core/thing/versions/v0/types.gen.go"))
+		Expect(files).To(HaveKey("core/other/versions/v0/types.gen.go"))
+	})
+
+	It("Should generate the same frozen packages as with a live schema", func() {
+		withLive, withoutLive := generate(true), generate(false)
+		for path, content := range withLive {
+			if path == "core/thing/types.gen.go" {
+				continue
+			}
+			Expect(withoutLive).To(HaveKeyWithValue(path, content), path)
+		}
+		Expect(withoutLive).ToNot(HaveKey("core/thing/types.gen.go"))
+	})
+
+	It("Should fail a pin into an ended chain that names no Go root", func() {
+		root := GinkgoT().TempDir()
+		write := func(rel, content string) {
+			GinkgoHelper()
+			full := filepath.Join(root, rel)
+			Expect(os.MkdirAll(filepath.Dir(full), 0o755)).To(Succeed())
+			Expect(os.WriteFile(full, []byte(content), 0o644)).To(Succeed())
+		}
+		write(
+			"schemas/synnax/versions/thing/v0.oracle",
+			"Thing struct {\n\tkey uuid @key\n}\n",
+		)
+		write("schemas/synnax/versions/thing/v1.oracle", "// gone\n")
+		write("schemas/synnax/versions/other/v0.oracle", `
+import "schemas/synnax/versions/thing/v0"
+
+Other struct {
+	key uuid @key
+	thing thing.Thing
+}
+`)
+		write("schemas/synnax/versions/other/v1.oracle", `
+import "schemas/synnax/versions/thing/v0"
+
+Other struct {
+	key uuid @key
+	thing thing.Thing
+	name string
+}
+`)
+		loader := analyzer.NewStandardFileLoader(root)
+		resolver := versions.NewResolver(MustSucceed(versions.Discover(root)), loader)
+		table := resolution.NewTable()
+		diag := analyzer.AnalyzeSeeded(
+			"@go output \"core/other\"\n\nOther struct {\n\tkey uuid @key\n\tname string\n}\n",
+			"schemas/synnax/other.oracle",
+			"other",
+			loader,
+			table,
+		)
+		Expect(diag.Ok()).To(BeTrue(), diag.String())
+		req := &plugin.Request{Resolutions: table, RepoRoot: root, Versions: resolver}
+		Expect(gotypes.New(gotypes.DefaultOptions()).Generate(req)).Error().
+			To(MatchError(ContainSubstring("has no versioned Go output")))
+	})
+})
