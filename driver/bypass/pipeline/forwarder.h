@@ -1989,12 +1989,16 @@ class Forwarder {
     /// frames as sent, or, after an overlap at a marked frame, stores the read offset
     /// past it.
     /// @param alone commits each frame alone, so a refusal of a commit names one frame.
+    /// @param ordered yields with SPILL_YIELD and sets turn_blocked at a frame that
+    /// another writer has earlier spooled frames for. Only the backlog writer waits, so
+    /// a replay on the live writer does not hold back newer frames.
     x::errors::Error replay(
         ::driver::pipeline::Writer &writer,
         Spill &run,
         const std::chrono::steady_clock::time_point deadline =
             std::chrono::steady_clock::time_point::max(),
-        const bool alone = false
+        const bool alone = false,
+        const bool ordered = false
     ) {
         this->end_spill(run);
         // A commit reports each write that the Core refused since the last commit, so
@@ -2082,7 +2086,7 @@ class Forwarder {
                 const auto time = fr && this->order != nullptr
                                     ? spool::first_timestamp(reader->header, *fr)
                                     : std::nullopt;
-                if (time &&
+                if (ordered && time &&
                     this->order->blocked(this->owner, *fr->channels, *time, false)) {
                     if (unconfirmed > 0)
                         if (const auto c_err = confirm(before)) return c_err;
@@ -2442,7 +2446,8 @@ class Forwarder {
             *this->backlog_writer,
             *this->backlog,
             now + this->backlog_slice,
-            this->held_expired
+            this->held_expired,
+            true
         );
         if (this->turn_blocked) {
             this->backlog_at = now + ORDER_POLL;
