@@ -151,11 +151,11 @@ a prefix on purpose, such as `Status[json.RawMessage]`
 (`core/pkg/service/status/versions/v2/migrate.go:77`) under the `Status[any]` table
 (`core/pkg/service/status/service.go:89`), and keep today's behavior. Specs cover both
 cases. Phase 7 then switches every table and every Core caller in one PR, so no release
-holds both forms. The switch also fixes hand-written JSON decodes into `var e E`, where
-`null` now gives a nil entry: task config `Prepare` and `redecode`
-(`core/pkg/service/task/config/config.go:417`, `:467`) and `signals.UnmarshalEntryKey`
-(`core/pkg/service/signals/records.go:49`). Each returns a validation error for `null`,
-with a spec.
+holds both forms. A hand-written JSON decode into `var e E` now gives a nil entry for
+`null`. The task config `Service` takes the record type `T` and its pointer `E`, and
+decodes into a new `T`, so `null` still gives the zero config.
+`signals.UnmarshalEntryKey` (`core/pkg/service/signals/records.go`) returns a validation
+error for `null`, with a spec.
 
 ### 3.5 Oracle
 

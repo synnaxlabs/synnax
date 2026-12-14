@@ -41,8 +41,22 @@ import (
 // Changes is a batch of channel changes the Graph reconciles as a unit.
 type Changes = gorp.TxReader[channel.Key, *channel.Channel]
 
-// channelChange is one change to a channel.
-type channelChange = gorp.EntryChange[channel.Key, *channel.Channel]
+// channelChange is one change to a channel. Value is the zero channel for a delete
+// until keepDeletedName fills its name.
+type channelChange struct {
+	Key   channel.Key
+	Value channel.Channel
+	Kind  gorp.ChangeKind
+}
+
+// changeOf returns the channelChange of ch.
+func changeOf(ch gorp.EntryChange[channel.Key, *channel.Channel]) channelChange {
+	c := channelChange{Key: ch.Key, Kind: ch.Kind}
+	if ch.Value != nil {
+		c.Value = *ch.Value
+	}
+	return c
+}
 
 type node struct {
 	channel.Channel
@@ -202,7 +216,7 @@ func Open(ctx context.Context, cfgs ...Config) (*Graph, error) {
 	disconnectChannels := cfg.Channel.Observe().OnChange(
 		func(_ context.Context, r Changes) {
 			for ch := range r {
-				g.changed.Add(ch.Key, ch)
+				g.changed.Add(ch.Key, changeOf(ch))
 			}
 		},
 	)
@@ -417,9 +431,9 @@ func (g *Graph) channelOf(
 ) (channel.Channel, bool, error) {
 	switch {
 	case chg.Kind == gorp.ChangeDelete:
-		return *chg.Value, false, nil
+		return chg.Value, false, nil
 	case chg.Value.Key() != 0:
-		return *chg.Value, true, nil
+		return chg.Value, true, nil
 	default:
 		return g.fetchChannel(ctx, tx, chg.Key)
 	}
@@ -645,7 +659,7 @@ func foldedPaths(
 	var folded []channel.Channel
 	for _, chg := range batch {
 		if chg.Kind != gorp.ChangeDelete && chg.Value.Group != nil {
-			folded = append(folded, *chg.Value)
+			folded = append(folded, chg.Value)
 		}
 	}
 	if len(folded) == 0 {
@@ -697,7 +711,7 @@ func (g *Graph) handleFolderChanges(
 		for _, ch := range channels {
 			changes[ch.Key()] = channelChange{
 				Key:   ch.Key(),
-				Value: &ch,
+				Value: ch,
 				Kind:  gorp.ChangeUpdate,
 			}
 		}
@@ -775,7 +789,7 @@ func (g *Graph) reconcile(
 	for _, ch := range valid {
 		batch = append(batch, channelChange{
 			Key:   ch.Key(),
-			Value: &ch,
+			Value: ch,
 			Kind:  gorp.ChangeUpdate,
 		})
 	}
@@ -816,7 +830,7 @@ func (g *Graph) applyChanges(
 		if !found {
 			batch = append(batch, channelChange{
 				Key:   chg.Key,
-				Value: &*chg.Value,
+				Value: chg.Value,
 				Kind:  gorp.ChangeDelete,
 			})
 			g.applyDelete(chg.Key, queued)
@@ -827,7 +841,7 @@ func (g *Graph) applyChanges(
 		}
 		batch = append(batch, channelChange{
 			Key:   chg.Key,
-			Value: &ch,
+			Value: ch,
 			Kind:  gorp.ChangeUpdate,
 		})
 		if ch.Group == nil {

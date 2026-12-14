@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/x/observe"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Records", func() {
@@ -213,5 +214,10 @@ var _ = Describe("UnmarshalEntryKey", func() {
 	It("Should fail on a sample that is not JSON", func() {
 		Expect(signals.UnmarshalEntryKey[string, *testStringEntry]([]byte("{"))).
 			Error().To(MatchError(ContainSubstring("unexpected EOF")))
+	})
+
+	It("Should return a validation error for a null sample", func() {
+		Expect(signals.UnmarshalEntryKey[string, *testStringEntry]([]byte("null"))).
+			Error().To(MatchError(validate.ErrValidation))
 	})
 })
