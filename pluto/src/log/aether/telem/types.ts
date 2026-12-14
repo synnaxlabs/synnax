@@ -10,7 +10,7 @@
 import type { channel, TimeRange, TimeStamp } from "@synnaxlabs/client";
 import * as z from "zod";
 
-import type { Format } from "@/log/aether/format";
+import type { Columns } from "@/log/aether/format";
 import type { Search } from "@/log/aether/search";
 import { telem } from "@/telem/aether";
 
@@ -24,15 +24,16 @@ export interface LogEntry {
   alignment?: bigint;
 }
 
-/** Which entries a log holds. An entry the filter rejects takes no space. */
-export interface Filter {
+/**
+ * Which entries a log holds. An entry the filter rejects takes no space. The columns
+ * set the text a search matches.
+ */
+export interface Filter extends Columns {
   /** Keeps only the lines that match, when set. */
   search: Search | null;
-  /** The format of each channel, which a search matches against. */
-  formats: Record<string, Format>;
 }
 
-export const ZERO_FILTER: Filter = { search: null, formats: {} };
+export const ZERO_FILTER: Filter = { search: null, formats: {}, names: {} };
 
 export interface LogSource extends telem.Source<LogEntry[]> {
   setChannels?: (channels: channel.Key[]) => void;

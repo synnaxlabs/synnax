@@ -60,6 +60,7 @@ import {
   type LogEntry,
   type LogSource,
   logSourceSpecZ,
+  ZERO_FILTER,
 } from "@/log/aether/telem/types";
 import { status } from "@/status/aether";
 import { telem } from "@/telem/aether";
@@ -164,15 +165,23 @@ interface InternalState extends Paint {
 }
 
 // Returns the filter of the source. An invalid regex filters nothing. A search matches
-// the text the log draws, so it holds the format of each channel.
+// the name and value the log draws, so it holds the columns of each channel.
 const filterOf = ({
   channels,
   channelDataTypes,
+  channelNames,
+  channelNamesHidden,
   search: { text, mode, filtered },
 }: z.infer<typeof logStateZ>): Filter => {
   const search = { text, mode };
-  if (!filtered || compile(search) == null) return { search: null, formats: {} };
-  return { search, formats: formatsOf(channels, channelDataTypes) };
+  if (!filtered || compile(search) == null) return ZERO_FILTER;
+  const names: Record<string, string> = {};
+  if (!channelNamesHidden) {
+    const { displayNames, namePadding } = namesOf(channels, channelNames);
+    for (const [key, name] of Object.entries(displayNames))
+      names[key] = name + namePadding[key];
+  }
+  return { search, formats: formatsOf(channels, channelDataTypes), names };
 };
 
 // What one frame draws.

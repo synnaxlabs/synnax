@@ -17,7 +17,7 @@ import {
   type TimeZone,
 } from "@synnaxlabs/x";
 
-import { type Format, textOf } from "@/log/aether/format";
+import { type Format, NAME_GAP, textOf } from "@/log/aether/format";
 import type { LogEntry } from "@/log/aether/telem/types";
 
 export const CONTENT_PADDING = 6;
@@ -181,9 +181,10 @@ export const formatEntry = (
   const name = lines.displayNames[chKeyStr] ?? chKeyStr;
   const pad = lines.namePadding[chKeyStr] ?? "";
   let prefix: string;
-  if (!timestampsHidden && !channelNamesHidden) prefix = `${ts}  ${name}${pad}   `;
+  if (!timestampsHidden && !channelNamesHidden)
+    prefix = `${ts}  ${name}${pad}${NAME_GAP}`;
   else if (!timestampsHidden) prefix = `${ts}   `;
-  else if (!channelNamesHidden) prefix = `${name}${pad}   `;
+  else if (!channelNamesHidden) prefix = `${name}${pad}${NAME_GAP}`;
   else prefix = "";
   if (dated && ts !== "") {
     const date = new TimeStamp(entry.timestamp).toString("ISODate", timeZone);

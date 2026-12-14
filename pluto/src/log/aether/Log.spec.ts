@@ -740,6 +740,22 @@ describe("log/aether/Log", () => {
       });
     });
 
+    it("should hand the source the name column each channel draws", () => {
+      const { source, updateState } = setup();
+      const channels = [1, 2].map((channel) =>
+        clientLog.channelEntryZ.parse({ channel }),
+      );
+      const channelNames = { "1": "Tank pressure", "2": "Press valve" };
+      const search = { text: "Tank pressure", filtered: true };
+      updateState({ channels, channelNames, channelNamesHidden: false, search });
+      expect(source.filter.names).toEqual({
+        "1": "Tank pressure",
+        "2": "Press valve  ",
+      });
+      updateState({ channels, channelNames, channelNamesHidden: true, search });
+      expect(source.filter.names).toEqual({});
+    });
+
     it("should filter nothing with an invalid regex", () => {
       const { source, updateState } = setup();
       updateState({ search: { text: "(", mode: "regex", filtered: true } });
