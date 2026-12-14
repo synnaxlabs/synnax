@@ -446,8 +446,7 @@ func (p *printer) detectBraceContext(idx int, tokens []antlr.Token) braceContext
 		return braceContextStructValue
 	}
 	if idx >= 2 && tokens[idx-1].GetTokenType() == parser.ArcLexerIDENTIFIER &&
-		tokens[idx-2].GetTokenType() == parser.ArcLexerIDENTIFIER &&
-		tokens[idx-2].GetText() == "struct" && !p.inFuncHeader {
+		tokens[idx-2].GetTokenType() == parser.ArcLexerSTRUCT {
 		return braceContextStructDecl
 	}
 	switch p.headerKeyword(idx, tokens) {
@@ -1425,7 +1424,7 @@ func (p *printer) isKeyword(tokType int) bool {
 	switch tokType {
 	case parser.ArcLexerFUNC, parser.ArcLexerIF, parser.ArcLexerELSE,
 		parser.ArcLexerFOR, parser.ArcLexerRETURN,
-		parser.ArcLexerSEQUENCE, parser.ArcLexerSTAGE,
+		parser.ArcLexerSEQUENCE, parser.ArcLexerSTAGE, parser.ArcLexerSTRUCT,
 		parser.ArcLexerNEXT, parser.ArcLexerNOT,
 		parser.ArcLexerAUTHORITY, parser.ArcLexerIMPORT, parser.ArcLexerEXPORT,
 		parser.ArcLexerAS:

@@ -339,7 +339,7 @@ var _ = Describe("Parser", func() {
 			},
 			Entry("import", "export import time", "at input 'export import'"),
 			Entry("authority", "export authority 255", "at input 'export authority'"),
-			Entry("flow", "export trig -> out", "at input 'export trig ->'"),
+			Entry("flow", "export trig -> out", "at input 'trig ->'"),
 		)
 	})
 
@@ -2564,28 +2564,6 @@ struct tank {
 				Expect(prog.TopLevelItem(0).StructDeclaration().EXPORT()).To(BeNil())
 			})
 
-			It("Should keep the word struct as a name", func() {
-				prog := mustParseProgram("struct := 1\nstruct -> out")
-				local := prog.TopLevelItem(0).VariableDeclaration().LocalVariable()
-				Expect(local.IDENTIFIER().GetText()).To(Equal("struct"))
-				Expect(prog.TopLevelItem(1).FlowStatement()).NotTo(BeNil())
-			})
-
-			DescribeTable("StructAhead",
-				func(code string, want bool) {
-					stream := antlr.NewCommonTokenStream(
-						parser.NewLexer(code, parser.Config{}),
-						antlr.TokenDefaultChannel,
-					)
-					Expect(parser.NewArcParser(stream).StructAhead()).To(Equal(want))
-				},
-				Entry("the word struct", "struct tank {}", true),
-				Entry("export before the word", "export struct tank {}", true),
-				Entry("another word", "record tank {}", false),
-				Entry("export before another word", "export record tank {}", false),
-				Entry("no token", "", false),
-			)
-
 			DescribeTable("Should reject",
 				func(code, want string) {
 					Expect(parser.Parse(code)).Error().
@@ -2599,8 +2577,9 @@ struct tank {
 				Entry(
 					"an exported word that is not struct",
 					`export record tank { pt chan f32 }`,
-					"no viable alternative at input 'export'",
+					"no viable alternative at input 'record tank'",
 				),
+				Entry("the word struct as a name", `struct := 1`, "':='"),
 				Entry("a field with no type", `struct tank { pt }`, "'}'"),
 				Entry(
 					"two fields with no comma between them",
@@ -2615,7 +2594,7 @@ struct tank {
 				Entry(
 					"a declaration in a function",
 					`func f() { struct tank { pt chan f32 } }`,
-					"extraneous input '{'",
+					"no viable alternative at input '{ struct'",
 				),
 			)
 		})

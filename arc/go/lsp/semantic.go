@@ -112,7 +112,7 @@ func extractSemanticTokens(
 	channels := pathChannelIdents(ctx, allTokens, importIdents, docIR)
 	members := pathMemberIdents(ctx, allTokens, importIdents, docIR.Symbols)
 	parameterMembers := parameterMemberIdents(allTokens, importIdents, docIR)
-	structKeywords, structFields := structIdents(allTokens)
+	structFields := structIdents(allTokens)
 	var tokens []lsp.Token
 	// Track prev/next token types so classifyToken can handle qualified names (e.g.,
 	// control.set_authority).
@@ -126,10 +126,6 @@ func extractSemanticTokens(
 			continue
 		}
 		if isRoutingKey(allTokens, i) {
-			continue
-		}
-		if structKeywords.Contains(i) {
-			tokens = appendTokenPerLine(tokens, t, SemanticTokenTypeKeyword)
 			continue
 		}
 		if structFields.Contains(i) {
@@ -561,7 +557,7 @@ func mapLexerTokenType(antlrType int) *uint32 {
 	case parser.ArcLexerFUNC, parser.ArcLexerIF,
 		parser.ArcLexerELSE, parser.ArcLexerRETURN,
 		parser.ArcLexerFOR, parser.ArcLexerBREAK, parser.ArcLexerCONTINUE,
-		parser.ArcLexerSEQUENCE, parser.ArcLexerSTAGE,
+		parser.ArcLexerSEQUENCE, parser.ArcLexerSTAGE, parser.ArcLexerSTRUCT,
 		parser.ArcLexerNEXT, parser.ArcLexerAND, parser.ArcLexerOR,
 		parser.ArcLexerNOT, parser.ArcLexerAUTHORITY,
 		parser.ArcLexerIMPORT, parser.ArcLexerEXPORT, parser.ArcLexerAS:

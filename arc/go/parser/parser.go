@@ -528,17 +528,6 @@ func (p *ArcParser) CalleeTouchesParen() bool {
 		p.TokensAdjacent(stream.LT(nameIndex), paren)
 }
 
-// StructAhead reports whether the word struct is next, with or without export.
-func (p *ArcParser) StructAhead() bool {
-	stream := p.GetTokenStream()
-	next := stream.LT(1)
-	if next != nil && next.GetTokenType() == ArcLexerEXPORT {
-		next = stream.LT(2)
-	}
-	return next != nil && next.GetTokenType() == ArcLexerIDENTIFIER &&
-		next.GetText() == "struct"
-}
-
 // MarkStructBraces gives the '{' of each struct value in tokens the type STRUCT_LBRACE.
 func MarkStructBraces(tokens []antlr.Token) {
 	visible := make([]int, 0, len(tokens))

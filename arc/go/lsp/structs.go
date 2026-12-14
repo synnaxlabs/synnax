@@ -122,14 +122,14 @@ func structTypeCompletions(
 	return items
 }
 
-// structIdents returns the index of each struct keyword and each field name in tokens.
-func structIdents(tokens []antlr.Token) (keywords, fields set.Set[int]) {
+// structIdents returns the index of each field name of a struct in tokens.
+func structIdents(tokens []antlr.Token) set.Set[int] {
 	const (
 		other = iota
 		declaration
 		value
 	)
-	keywords, fields = make(set.Set[int]), make(set.Set[int])
+	fields := make(set.Set[int])
 	marked := slices.Clone(tokens)
 	parser.MarkStructBraces(marked)
 	// visible holds the index of each token that the parser reads.
@@ -153,10 +153,8 @@ func structIdents(tokens []antlr.Token) (keywords, fields set.Set[int]) {
 			if marked[idx].GetTokenType() == parser.ArcParserSTRUCT_LBRACE {
 				kind = value
 			} else if typeOf(v-1) == parser.ArcLexerIDENTIFIER &&
-				typeOf(v-2) == parser.ArcLexerIDENTIFIER &&
-				tokens[visible[v-2]].GetText() == "struct" {
+				typeOf(v-2) == parser.ArcLexerSTRUCT {
 				kind = declaration
-				keywords.Add(visible[v-2])
 			}
 			open = append(open, kind)
 		case parser.ArcLexerLPAREN, parser.ArcLexerLBRACKET:
@@ -180,5 +178,5 @@ func structIdents(tokens []antlr.Token) (keywords, fields set.Set[int]) {
 			}
 		}
 	}
-	return keywords, fields
+	return fields
 }

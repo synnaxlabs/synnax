@@ -144,7 +144,7 @@ bodyType
 
 // struct tank { pt chan f32, limit f32 }
 structDeclaration
-    : {p.StructAhead()}? EXPORT? IDENTIFIER name=IDENTIFIER
+    : EXPORT? STRUCT name=IDENTIFIER
       LBRACE (structField (COMMA structField)* COMMA?)? RBRACE
     ;
 
