@@ -221,6 +221,34 @@ var _ = Describe("Recorded version", func() {
 		Entry("dev build with a numeric commit", "0.0.0-dev.0123456"),
 	)
 
+	DescribeTable(
+		"Should back up data after a start at which the disk of a store was missing",
+		func(ctx SpecContext, message string, linked ...string) {
+			openAt(ctx, dir, "0.60.0")
+			disk := filepath.Join(filepath.Dir(dir), "disk")
+			Expect(os.Mkdir(disk, 0o700)).To(Succeed())
+			for _, name := range linked {
+				store, target := filepath.Join(dir, name), filepath.Join(disk, name)
+				Expect(os.Rename(store, target)).To(Succeed())
+				Expect(os.Symlink(target, store)).To(Succeed())
+			}
+			unmounted := disk + ".unmounted"
+			Expect(os.Rename(disk, unmounted)).To(Succeed())
+			Expect(storage.OpenLayer(
+				ctx,
+				storage.LayerConfig{Dirname: dir, Version: "0.61.0"},
+			)).Error().To(MatchError(ContainSubstring(message)))
+			Expect(recordedVersion(dir)).To(Equal("0.60.0"))
+			Expect(os.Rename(unmounted, disk)).To(Succeed())
+			openAt(ctx, dir, "0.61.0")
+			Expect(entries(filepath.Join(dir, "backups"))).
+				To(ConsistOf(HaveSuffix("-0.60.0.tar")))
+		},
+		Entry("the key-value store", "if it is a link, mount its disk", "kv"),
+		Entry("the time-series engine", "cesium", "cesium"),
+		Entry("both stores", "cesium", "kv", "cesium"),
+	)
+
 	It("Should not open data with an invalid recorded version", func(ctx SpecContext) {
 		Expect(os.MkdirAll(dir, 0o700)).To(Succeed())
 		Expect(os.WriteFile(filepath.Join(dir, "VERSION"), []byte("garbage"), 0o600)).
