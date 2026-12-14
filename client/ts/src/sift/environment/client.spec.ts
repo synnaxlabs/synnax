@@ -209,6 +209,24 @@ describe("Sift environment", async () => {
         .toBe("Remote");
     });
 
+    it("should set and clear the API key in another client's cache", async () => {
+      const e = await create();
+      await other.sift.environments.retrieve({ key: e.key });
+      await waitForStreamLive(other.connection);
+      const apiKeyOf = async () =>
+        (await other.sift.environments.retrieve({ key: e.key })).apiKey;
+      await client.sift.environments.dispatch(
+        e.key,
+        sift.environment.set({ path: ["api_key"], value: null }),
+      );
+      await expect.poll(apiKeyOf).toBeUndefined();
+      await client.sift.environments.dispatch(
+        e.key,
+        sift.environment.set({ path: ["api_key"], value: apiKey.key }),
+      );
+      await expect.poll(apiKeyOf).toBe(apiKey.key);
+    });
+
     it("should throw a ValidationError for an invalid result", async () => {
       const e = await create();
       await expect(

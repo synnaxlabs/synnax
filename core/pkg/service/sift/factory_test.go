@@ -346,6 +346,23 @@ var _ = Describe("Factory", func() {
 				)))
 			})
 
+			It("Should refuse to list the assets of an environment with no API key",
+				func(ctx SpecContext) {
+					dev := createEnvironment(
+						ctx,
+						sift.Properties{URI: server.Address()},
+					)
+					stat := exec(
+						ctx,
+						"list_assets",
+						map[string]any{"environment": dev.Key},
+					)
+					Expect(stat.Variant).To(Equal(status.VariantError))
+					Expect(stat.Description).To(ContainSubstring(
+						"Sift environment " + dev.Name + " has no API key",
+					))
+				})
+
 			It("Should list the assets the environment can see", func(ctx SpecContext) {
 				dev := createEnvironment(ctx, sift.Properties{
 					URI:    server.Address(),

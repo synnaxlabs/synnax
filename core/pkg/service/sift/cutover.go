@@ -44,9 +44,8 @@ type legacyProperties struct {
 // API key, or whose secret was deleted, moves with no API key and an error status. A
 // device whose properties do not decode, whose URI does not parse, or whose environment
 // is invalid is dropped. A device that already has an environment is skipped. A stream
-// config
-// whose device did not move loses its environment, and each upload status takes the
-// key of the environment of its device.
+// config whose device did not move loses its environment, and each upload status takes
+// the key of the environment of its device.
 func (s *Service) DeviceMigration(legacy *device.Service) gorp.Migration {
 	return migrate.New(
 		"v63_sift_typed_environments",

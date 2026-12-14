@@ -30,8 +30,7 @@ const defaultPort = 443
 
 // environmentConnection returns the connection to the Sift API of e, with the API key
 // and certificates that the Core's rack reads in snap. It returns an error when e has
-// no
-// API key.
+// no API key.
 func environmentConnection(
 	ctx context.Context,
 	snap gorp.Snapshot,

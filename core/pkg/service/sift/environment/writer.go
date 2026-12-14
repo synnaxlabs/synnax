@@ -57,11 +57,10 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 
 // Create stores e and writes its pending status, or an error status when e has no API
 // key. An environment with a nil key gets a new one. Create returns a validation error
-// when an environment is stored under the
-// key of e, when e fails Validate, or when e names a rack that does not run Sift, a
-// client certificate with no private key, or a file certificate or secret of another
-// rack. After the transaction commits, Create broadcasts a create action that carries
-// the stored environment.
+// when an environment is stored under the key of e, when e fails Validate, or when e
+// names a rack that does not run Sift, a client certificate with no private key, or a
+// file certificate or secret of another rack. After the transaction commits, Create
+// broadcasts a create action that carries the stored environment.
 func (w Writer) Create(ctx context.Context, e *Environment) error {
 	if e.Key == uuid.Nil() {
 		e.Key = uuid.New()
