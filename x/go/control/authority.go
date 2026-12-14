@@ -40,7 +40,7 @@ var (
 )
 
 // HeldError refuses an open or a commit that reaches a time range that another writer
-// holds. It matches ErrHeld, and unwraps to the refusal that caused it.
+// holds. It matches ErrHeld and the refusal that caused it.
 type HeldError struct {
 	// Message describes the refusal.
 	Message string
@@ -51,13 +51,8 @@ type HeldError struct {
 // Error implements error.
 func (e HeldError) Error() string { return e.Message }
 
-// Is reports whether target is ErrHeld or an error that ErrHeld matches.
-func (HeldError) Is(target error) bool {
-	return target == ErrHeld || target == ErrUnauthorized || target == ErrControl
-}
-
-// Unwrap returns the cause of the refusal.
-func (e HeldError) Unwrap() error { return e.Cause }
+// Unwrap returns ErrHeld and the cause of the refusal.
+func (e HeldError) Unwrap() []error { return []error{ErrHeld, e.Cause} }
 
 func encode(_ *errors.Codec, err error) (errors.Payload, bool) {
 	if errors.CheapIs(err, ErrHeld) {
