@@ -88,29 +88,65 @@ const Live = ({
   );
 };
 
-interface LinkProps {
-  core: Session.Core.Core;
+// Why a Core can give no link, or null when it can.
+const noLinkReason = (core: Session.Core.Core): string | null => {
+  if (Core.isLoopback(core.host))
+    return "This Core's address works only on this computer, so share the code.";
+  // A browser logs in through a provider only over HTTPS.
+  if (core.insecure) return "A link needs a Core with TLS, so share the code.";
+  return null;
+};
+
+interface IssuedProps {
+  core: Session.Core.Core | null;
   token: string;
 }
 
-const Link = ({ core, token }: LinkProps): ReactElement => {
-  if (Core.isLoopback(core.host))
+// Shows a new invite once: a link when the Core can give one, else the code.
+const Issued = ({ core, token }: IssuedProps): ReactElement => {
+  const reason = core == null ? null : noLinkReason(core);
+  if (core == null || reason != null)
     return (
-      <Text.Text level="small" color={9}>
-        This Core's address works only on this computer, so share the code.
-      </Text.Text>
-    );
-  // A browser logs in through a provider only over HTTPS.
-  if (core.insecure)
-    return (
-      <Text.Text level="small" color={9}>
-        A link needs a Core with TLS, so share the code.
-      </Text.Text>
+      <Flex.Box y gap="tiny">
+        <Text.Text level="small" status="warning">
+          Copy this invite code now. You won't see it again.
+        </Text.Text>
+        <Code.Snippet label="Invite code" code={[[token]]} plain />
+        {reason != null && (
+          <Text.Text level="small" color={9}>
+            {reason}
+          </Text.Text>
+        )}
+      </Flex.Box>
     );
   return (
-    <Button.Copy text={Core.createInviteLink(core, token)} variant="text" size="small">
-      Copy link
-    </Button.Copy>
+    <Flex.Box y gap="small">
+      <Text.Text level="small" status="warning">
+        Copy this invite now. You won't see it again.
+      </Text.Text>
+      <Button.Copy
+        text={Core.createInviteLink(core, token)}
+        variant="filled"
+        full="x"
+        justify="center"
+        tooltip="Copy invite link"
+      >
+        Copy invite link
+      </Button.Copy>
+      <Flex.Box x align="center" justify="between">
+        <Text.Text level="small" color={9}>
+          The desktop Console needs the code.
+        </Text.Text>
+        <Button.Copy
+          text={token}
+          variant="text"
+          size="small"
+          tooltip="Copy invite code"
+        >
+          Copy code
+        </Button.Copy>
+      </Flex.Box>
+    </Flex.Box>
   );
 };
 
@@ -171,15 +207,7 @@ export const Invite = ({ subject, grants, onMessage }: InviteProps): ReactElemen
         onCreate={handleCreate}
         onRevoke={handleRevoke}
       />
-      {token != null && (
-        <Flex.Box y gap="tiny">
-          <Text.Text level="small" status="warning">
-            Copy this invite code now. You won't see it again.
-          </Text.Text>
-          <Code.Snippet label="Invite code" code={[[token]]} plain />
-          {core != null && <Link core={core} token={token} />}
-        </Flex.Box>
-      )}
+      {token != null && <Issued core={core} token={token} />}
     </Flex.Box>
   );
 };
