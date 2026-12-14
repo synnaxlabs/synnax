@@ -75,6 +75,13 @@ on:
         required: false
         type: boolean
         default: false
+      newest:
+        description:
+          Whether to update the runtime dependencies of the published packages to the
+          newest versions their ranges allow
+        required: false
+        type: boolean
+        default: false
       node_projects:
         description:
           The Vitest projects the Node.js LTS variants run, split by spaces, or empty
@@ -289,6 +296,16 @@ jobs:
         timeout-minutes: 10
         with:
           node: ${{ matrix.node }}
+
+      # A user who installs a published package gets the newest version in range of
+      # each runtime dependency, not the locked one. The update keeps each range.
+      - name: Update the runtime dependencies
+        if: inputs.newest
+        shell: bash
+        run: |
+          pnpm update --recursive --prod --filter ./alamos/ts --filter ./client/ts \
+            --filter ./freighter/ts --filter ./x/ts
+          git diff --unified=0 pnpm-workspace.yaml
 
       - name: Check types
         if: matrix.lint && inputs.lint
