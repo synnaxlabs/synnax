@@ -419,10 +419,10 @@ var _ = Describe("Pointer entries", func() {
 		It("Should panic when a table opens with a value entry", func(ctx SpecContext) {
 			db := DeferClose(OpenGorpMsgpackDB())
 			Expect(func() {
-				_, _ = gorp.OpenTable(
+				MustSucceed(gorp.OpenTable(
 					ctx,
 					gorp.TableConfig[int32, pointerEntry]{DB: db},
-				)
+				))
 			}).To(PanicWith(
 				"[gorp] - entry type gorp_test.pointerEntry is not a pointer",
 			))
@@ -443,17 +443,17 @@ var _ = Describe("Pointer entries", func() {
 			db := DeferClose(OpenGorpMsgpackDB())
 			var entries []pointerEntry
 			Expect(func() {
-				_ = gorp.NewRetrieve[int32, pointerEntry]().
+				Expect(gorp.NewRetrieve[int32, pointerEntry]().
 					Entries(&entries).
-					Exec(ctx, db)
+					Exec(ctx, db)).To(Succeed())
 			}).To(PanicWith(ContainSubstring("is not a pointer")))
 		})
 		It("Should panic when a query writes a value entry", func(ctx SpecContext) {
 			db := DeferClose(OpenGorpMsgpackDB())
 			Expect(func() {
-				_ = gorp.NewCreate[int32, pointerEntry]().
+				Expect(gorp.NewCreate[int32, pointerEntry]().
 					Entry(pointerEntry{ID: 1}).
-					Exec(ctx, db)
+					Exec(ctx, db)).To(Succeed())
 			}).To(PanicWith(ContainSubstring("is not a pointer")))
 		})
 	})
