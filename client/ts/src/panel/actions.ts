@@ -80,8 +80,8 @@ const isEmptyLeaf = (n: Draft<Node>): boolean =>
   n.variant === "leaf" && n.tabs.length === 0;
 
 // collapseEmptyLeaves mirrors collapseEmptyLeaves in core/pkg/service/panel/tree.go,
-// rewriting the tree bottom-up: every split with exactly one empty-leaf side is
-// replaced by its surviving sibling subtree.
+// rewriting the tree bottom-up: every split with an empty-leaf side is replaced by its
+// other side.
 const collapseEmptyLeaves = (state: Draft<Panel>): void => {
   state.root = collapseNode(state.root);
 };
@@ -90,10 +90,8 @@ const collapseNode = (n: Draft<Node>): Draft<Node> => {
   if (n.variant !== "split") return n;
   n.first = collapseNode(n.first);
   n.last = collapseNode(n.last);
-  const firstEmpty = isEmptyLeaf(n.first);
-  const lastEmpty = isEmptyLeaf(n.last);
-  if (firstEmpty && !lastEmpty) return n.last;
-  if (lastEmpty && !firstEmpty) return n.first;
+  if (isEmptyLeaf(n.first)) return n.last;
+  if (isEmptyLeaf(n.last)) return n.first;
   return n;
 };
 
