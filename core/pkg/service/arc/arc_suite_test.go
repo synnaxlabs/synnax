@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
+	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
@@ -256,6 +257,47 @@ func newChannel(ctx SpecContext, name string) channel.Channel {
 		return channelSvc.NewWriter(tx).Create(ctx, &ch)
 	})).To(Succeed())
 	return ch
+}
+
+// createNested creates a top-level virtual float32 channel named top and one named
+// nested in folder. It deletes both when the spec ends.
+func createNested(
+	ctx SpecContext,
+	top, nested string,
+	folder group.Key,
+) (channel.Channel, channel.Channel) {
+	GinkgoHelper()
+	chs := []channel.Channel{
+		{Name: top, DataType: telem.Float32T, Virtual: true, Leaseholder: node.KeyFree},
+		{
+			Name:        nested,
+			DataType:    telem.Float32T,
+			Virtual:     true,
+			Leaseholder: node.KeyFree,
+			Group:       &folder,
+		},
+	}
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		w := channelSvc.NewWriter(tx)
+		for i := range chs {
+			if err := w.Create(ctx, &chs[i]); err != nil {
+				return err
+			}
+		}
+		return nil
+	})).To(Succeed())
+	DeferCleanup(func(ctx SpecContext) {
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			w := channelSvc.NewWriter(tx)
+			for _, k := range channel.KeysFromChannels(chs) {
+				if err := w.Delete(ctx, k, false); err != nil {
+					return err
+				}
+			}
+			return nil
+		})).To(Succeed())
+	})
+	return chs[0], chs[1]
 }
 
 // want returns the reads and writes lists of an Arc that reads r and writes w.
