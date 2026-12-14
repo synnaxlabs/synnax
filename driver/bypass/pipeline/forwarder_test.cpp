@@ -1135,15 +1135,21 @@ public:
 /// passes, and count what is left as dropped by the stop.
 TEST(ForwarderTest, StopsDrainingASlowCoreAtTheDrainTimeout) {
     const auto server = std::make_shared<SlowFactory>(std::chrono::milliseconds(20));
+    // The frames queue before the writer opens, so no write waits for the Core.
+    server->reachable = false;
     const auto warnings = std::make_shared<Warnings>();
     Forwarder forwarder(
         server,
         {.channels = {1}},
-        {.drain_timeout = 100 * x::telem::MILLISECOND, .warn = record(warnings)}
+        {.drain_timeout = 100 * x::telem::MILLISECOND,
+         .warn = record(warnings),
+         .breaker = {.base_interval = x::telem::HOUR}}
     );
     constexpr size_t frames = 500;
     for (size_t i = 0; i < frames; i++)
         ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
+    server->reachable = true;
+    forwarder.retry();
     const auto start = std::chrono::steady_clock::now();
     ASSERT_NIL(forwarder.close());
     ASSERT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(2));
