@@ -91,7 +91,7 @@ var _ = Describe("Cuts", func() {
 			GinkgoHelper()
 			n := MustSucceed(w.NewAlignment())
 			c := commit(1, n, 0, 100, 100, slot(id, 8))
-			Expect(w.Commit(nil, c)).To(Succeed())
+			Expect(w.Commit(nil, c)).Error().To(Succeed())
 			Expect(pointerList(segments(s.Channel(9))[0].Pointers)).To(HaveLen(1))
 			return c
 		}
