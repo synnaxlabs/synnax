@@ -165,7 +165,10 @@ class FakeBlob:
 
         self._server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.url = f"http://127.0.0.1:{self._server.server_port}"
-        threading.Thread(target=self._server.serve_forever, daemon=True).start()
+        # shutdown waits for the next poll, which comes every 0.5 s by default.
+        threading.Thread(
+            target=self._server.serve_forever, args=(0.01,), daemon=True
+        ).start()
 
     def close(self) -> None:
         self._server.shutdown()
