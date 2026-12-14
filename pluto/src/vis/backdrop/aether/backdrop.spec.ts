@@ -68,6 +68,43 @@ describe("Backdrop", () => {
     expect(face).toBeLessThan(fills.indexOf(color.hex(LEVEL)));
   });
 
+  it("should draw a backdrop of a lower order first, whatever the order it mounts in", () => {
+    const recorder = canvasTest.record();
+    const square = (fill: color.Color, order: number) => ({
+      type: backdrop.Backdrop.TYPE,
+      state: backdrop.Backdrop.z.parse({
+        box: box.construct({ x: 0, y: 0 }, { width: 100, height: 100 }),
+        shapes: [
+          {
+            runs: [
+              [
+                { x: 0, y: 0 },
+                { x: 100, y: 0 },
+                { x: 100, y: 100 },
+              ],
+            ],
+            fill,
+          },
+        ],
+        order,
+      }),
+    });
+    const INNER = color.construct("#111111");
+    const OUTER = color.construct("#222222");
+    const h = renderAether(diagram.Diagram, {
+      state: { position: xy.ZERO, zoom: 1, region: REGION, visible: true },
+      theming: { theme: theme.themeZ.parse(theme.SYNNAX_DARK), fontURLs: [] },
+      render: recorder,
+      registry: backdrop.REGISTRY,
+      children: { inner: square(INNER, 1), outer: square(OUTER, 0) },
+    });
+    h.component.render();
+    const fills = recorder.lower2d.calls
+      .filter((c) => c.op === "set:fillStyle")
+      .map((c) => c.args[0]);
+    expect(fills).toEqual([color.hex(OUTER), color.hex(INNER)]);
+  });
+
   it("should lay out a box that holds each point of its shapes past its own box", () => {
     const h = renderAether(backdrop.Backdrop, {
       state: backdrop.Backdrop.z.parse({

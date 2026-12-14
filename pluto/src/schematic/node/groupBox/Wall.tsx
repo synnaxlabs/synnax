@@ -16,6 +16,7 @@ import { type ReactElement, useLayoutEffect, useRef, useState } from "react";
 import { CSS } from "@/css";
 import { Custom } from "@/schematic/node/common/custom";
 import { Region } from "@/schematic/node/common/region";
+import { useDepth } from "@/schematic/node/groupBox/context";
 import {
   createOutlineSpec,
   faceOf,
@@ -155,8 +156,9 @@ interface FaceProps {
   shapes: Shape[];
 }
 
+// A face draws under the faces of the containers that it holds.
 const Face = ({ nodeKey, box: b, shapes }: FaceProps): null => {
-  Backdrop.use({ aetherKey: nodeKey, box: b, shapes });
+  Backdrop.use({ aetherKey: nodeKey, box: b, shapes, order: useDepth(nodeKey) });
   return null;
 };
 

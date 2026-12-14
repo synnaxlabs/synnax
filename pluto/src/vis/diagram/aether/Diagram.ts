@@ -77,9 +77,11 @@ export class Diagram extends aether.Composite<typeof diagramStateZ, InternalStat
   }
 
   private get elements(): Element[] {
-    return this.children.filter(
+    const elements = this.children.filter(
       render.isElement<LayoutContext, aether.Component, render.BoxedLayout | null>,
     );
+    if (elements.every(({ order }) => order == null || order === 0)) return elements;
+    return elements.sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
   }
 
   /** Draws each element that meets damage, by default the region of the diagram. */

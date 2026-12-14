@@ -63,6 +63,12 @@ export interface DrawContext<H> {
 export interface Element<C extends LayoutContext, L, H = never, P = never> {
   /** The passes that the element draws in. */
   readonly passes: readonly Pass[];
+  /**
+   * The place of the element among the elements of its view, 0 when absent. A lower
+   * order draws first in each pass and takes a hit last. Equal orders keep the order of
+   * the view's children.
+   */
+  readonly order?: number;
   /** @returns what the element draws until it lays out again. */
   layout: (ctx: C) => L;
   /** @returns what the element drew at point in pass, or null. */
