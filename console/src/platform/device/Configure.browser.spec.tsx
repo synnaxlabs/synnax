@@ -38,7 +38,7 @@ const onCreateReadTask = vi.fn();
 const onBack = vi.fn();
 
 const HARDWARE: Device.Hardware = {
-  key: "acme",
+  key: "ni",
   name: "Acme",
   title: "Acme hardware",
   description: "",

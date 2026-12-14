@@ -59,6 +59,23 @@ describe("isReady", () => {
   });
 });
 
+describe("getDefault", () => {
+  it("should return the only ready rack that runs the integration", () => {
+    const racks = [createRack(1, ["opc"], true), createRack(2, ["opc"], false)];
+    expect(Rack.getDefault(racks, "opc")).toBe(1);
+  });
+
+  it("should return undefined when several ready racks run the integration", () => {
+    const racks = [createRack(1, ["opc"], true), createRack(2, ["opc"], true)];
+    expect(Rack.getDefault(racks, "opc")).toBeUndefined();
+  });
+
+  it("should return undefined when no ready rack runs the integration", () => {
+    const racks = [createRack(1, ["can"], true)];
+    expect(Rack.getDefault(racks, "opc")).toBeUndefined();
+  });
+});
+
 const OPC = { integration: rack.integrationZ.enum.opc, name: "OPC UA" };
 const CAN = { integration: rack.integrationZ.enum.can, name: "CAN" };
 
