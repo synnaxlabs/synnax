@@ -457,8 +457,10 @@ var _ = Describe("Service", func() {
 				) (chassis.Key, rack.Key, error) {
 					e := newChassis()
 					e.Group = g
-					err := svc.NewWriter(tx).Create(ctx, &e)
-					return e.Key, e.Rack, err
+					if err := svc.NewWriter(tx).Create(ctx, &e); err != nil {
+						return uuid.Nil(), 0, err
+					}
+					return e.Key, e.Rack, nil
 				},
 				Apply: svc.NewWriter(tx).Apply,
 				Set: func(path string, value any) chassis.Action {

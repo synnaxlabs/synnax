@@ -740,8 +740,10 @@ var _ = Describe("Service", func() {
 				) (server.Key, rack.Key, error) {
 					s := newServer()
 					s.Group = g
-					err := e.svc.NewWriter(tx).Create(ctx, &s)
-					return s.Key, s.Rack, err
+					if err := e.svc.NewWriter(tx).Create(ctx, &s); err != nil {
+						return uuid.Nil(), 0, err
+					}
+					return s.Key, s.Rack, nil
 				},
 				Apply: func(
 					ctx context.Context,
