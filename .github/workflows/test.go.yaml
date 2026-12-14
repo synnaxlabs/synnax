@@ -707,6 +707,7 @@ jobs:
         run: |
           # The linker rejects -nolink for each package that reaches the link. Any
           # other failure means the vet did not run, so the step shows it.
+          # shellcheck disable=SC2016 # sh -c expands the script.
           go list ./... | xargs -P 4 -I {} sh -c '
             out=$(go test $RACE -c -ldflags=-nolink "$1" 2>&1) && exit 0
             case $out in
