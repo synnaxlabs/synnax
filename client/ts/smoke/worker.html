@@ -11,7 +11,8 @@
 
 <!doctype html>
 <script type="module">
-    const worker = new Worker("./worker.mjs", { type: "module" });
+    const env = encodeURIComponent(JSON.stringify(globalThis.smokeEnv));
+    const worker = new Worker(`./worker.mjs?env=${env}`, { type: "module" });
     worker.addEventListener("message", ({ data }) => {
         if (data !== true) throw new Error(`The worker failed: ${data}`);
         globalThis.smoked = true;
@@ -19,5 +20,4 @@
     worker.addEventListener("error", (e) => {
         throw new Error(`The worker failed: ${e.message}`);
     });
-    worker.postMessage(globalThis.smokeEnv);
 </script>
