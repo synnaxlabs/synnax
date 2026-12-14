@@ -223,29 +223,19 @@ jobs:
 
       # A run reads the caches of its own branch and of main, never those of another
       # pull request, so only main saves them. A changed go.sum falls back to an older
-      # cache of the module. The restore unpacks over 20 GB in 1 to 3 min, but a runner
-      # with a slow disk took 25 min. A lint without the cache fits in the job's limit,
-      # so a restore that stops lets the job go on without it.
+      # cache of the module.
       - name: Restore the Go caches
         id: cache
-        timeout-minutes: 5
-        continue-on-error: true
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: &lint-cache |
             ~/.cache/go-build
             ~/.cache/golangci-lint
             ~/go/pkg/mod
-          key: &cache-key ${{ steps.key.outputs.sum }}${{ github.run_id }}
+          key: ${{ steps.key.outputs.sum }}${{ github.run_id }}
           restore-keys: |
             ${{ steps.key.outputs.sum }}
             ${{ steps.key.outputs.module }}
-
-      # A stopped restore can leave a module half unpacked, which go mod verify rejects.
-      # Go and golangci-lint check each build cache entry, so a cut one is only a miss.
-      - name: Drop a partial module cache
-        if: &restore-stopped steps.cache.outcome == 'failure'
-        run: go clean -modcache
 
       # Go and golangci-lint refresh the mtime of an entry they use only when that
       # mtime is over an hour old, so the restored entries get one two hours old.
@@ -331,12 +321,15 @@ jobs:
       # other linter reports the whole module, so a run still catches a finding on a
       # line no change touched. Lint compiles the export data of each package, and four
       # compiles of the Core at once fill the 16 GB of the runner, which then stops.
+      # Lint reads only the export data, so the compiler sends the object code, which is
+      # 98% of each output, to /dev/null. The cache then holds 0.5 GB, not 24 GB, which
+      # a runner with a slow disk unpacks in under a minute, not 25 min.
       - name: Lint
         shell: bash
         working-directory: ${{ inputs.directory }}
         env:
           CGO_ENABLED: "0"
-          GOFLAGS: -p=2
+          GOFLAGS: -p=2 '-gcflags=all=-dwarf=false -linkobj=/dev/null'
           GOOS: ${{ matrix.goos }}
           COMPLEXITY: funlen,gocognit,maintidx,nestif
           SHARD: ${{ matrix.shard }}
@@ -389,12 +382,12 @@ jobs:
         with:
           delete-older: ${{ inputs.warm }}
           path: *lint-cache
-          key: *cache-key
+          key: ${{ steps.cache.outputs.cache-primary-key }}
 
   # go fix -diff prints the fixes that the modernizers suggest and fails if there are
   # any. Build constraints hide files, so each GOOS checks its own. It keeps its own
-  # cache, because the lint trim deletes the entries that only go fix uses. The merge
-  # queue skips it, as it does lint.
+  # cache, because lint compiles with other flags, so go fix cannot use its entries. The
+  # merge queue skips it, as it does lint.
   fix:
     name: Go fix (${{ matrix.goos }})
     if: github.event_name != 'merge_group' || inputs.lint_inputs_moved
@@ -427,14 +420,12 @@ jobs:
           go-version-file: ${{ inputs.directory }}/go.mod
           cache: false
 
-      # With no go fix cache yet, the cache of lint shard 1 holds most of the build.
       - name: Key the Go caches
         id: key
         shell: bash
         env:
           DIRECTORY: ${{ inputs.directory }}
           GOOS: ${{ matrix.goos }}
-          SHARD: ${{ inputs.shards > 1 && format('1-of-{0}-', inputs.shards) || '' }}
           SUM:
             ${{ hashFiles(format('{0}/go.sum', inputs.directory),
             '.github/workflows/test.go.yaml') }}
@@ -442,26 +433,17 @@ jobs:
           {
             echo "module=go-fix-$GOOS-$DIRECTORY-"
             echo "sum=go-fix-$GOOS-$DIRECTORY-$SUM-"
-            echo "lint=go-lint-$GOOS-$SHARD$DIRECTORY-"
           } >> "$GITHUB_OUTPUT"
 
-      # The restore stops for the same reason as the one of lint.
       - name: Restore the Go caches
         id: cache
-        timeout-minutes: 5
-        continue-on-error: true
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: *lint-cache
-          key: *cache-key
+          key: ${{ steps.key.outputs.sum }}${{ github.run_id }}
           restore-keys: |
             ${{ steps.key.outputs.sum }}
             ${{ steps.key.outputs.module }}
-            ${{ steps.key.outputs.lint }}
-
-      - name: Drop a partial module cache
-        if: *restore-stopped
-        run: go clean -modcache
 
       - name: Mark the start of the build
         id: start
@@ -488,9 +470,8 @@ jobs:
           GOOS: ${{ matrix.goos }}
         run: go fix -diff ./...
 
-      # The paths match the lint cache, so the restore can fall back to it. An entry
-      # with an mtime from before the build did not serve this run, and go fix uses no
-      # golangci-lint entry.
+      # An entry with an mtime from before the build did not serve this run, and go fix
+      # uses no golangci-lint entry.
       - name: Trim the Go caches
         if: &save-fix >-
           ${{ success() && github.ref == 'refs/heads/main' && matrix.goos == 'linux' &&
@@ -510,7 +491,7 @@ jobs:
         with:
           delete-older: ${{ inputs.warm }}
           path: *lint-cache
-          key: *cache-key
+          key: ${{ steps.cache.outputs.cache-primary-key }}
 
   test:
     name:
