@@ -10,6 +10,7 @@
 package group_test
 
 import (
+	"context"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -17,6 +18,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	apigroup "github.com/synnaxlabs/synnax/pkg/api/group"
+	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
@@ -25,6 +27,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/filter"
+	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -80,6 +83,57 @@ func ancestorsOf(keys ...group.Key) apigroup.RetrieveRequest {
 
 var _ = Describe("Group", func() {
 	Describe("Create", func() {
+		Describe("With an idempotency key", func() {
+			var (
+				u   user.User
+				key string
+			)
+			BeforeEach(func(ctx SpecContext) {
+				u = newUser(ctx, grant(
+					[]access.Action{access.ActionCreate, access.ActionRetrieve},
+					groups,
+				))
+				key = uuid.New().String()
+			})
+			send := func(
+				ctx context.Context,
+				name string,
+			) (apigroup.CreateResponse, error) {
+				return create(KeyedCtx(AuthedCtx(ctx, u), key), apigroup.CreateRequest{
+					Groups: []group.Group{{Name: name, Scope: resource.TypeChannel}},
+				})
+			}
+
+			It("Should return the same group for a retry", func(ctx SpecContext) {
+				first := MustSucceed(send(ctx, key))
+				second := MustSucceed(send(ctx, key))
+				Expect(second.Groups).To(HaveLen(1))
+				Expect(second.Groups[0].Key).To(Equal(first.Groups[0].Key))
+				var stored []group.Group
+				Expect(svc.Group.NewRetrieve().
+					Where(group.MatchNames(key)).
+					Entries(&stored).
+					Exec(ctx, db)).To(Succeed())
+				Expect(stored).To(HaveLen(1))
+			})
+
+			It("Should return a not found error for a deleted group", func(
+				ctx SpecContext,
+			) {
+				first := MustSucceed(send(ctx, key))
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.Group.NewWriter(tx).Delete(ctx, first.Groups[0].Key)
+				})).To(Succeed())
+				Expect(send(ctx, key)).Error().To(MatchError(query.ErrNotFound))
+			})
+
+			It("Should return a mismatch for another request", func(ctx SpecContext) {
+				MustSucceed(send(ctx, key))
+				Expect(send(ctx, "other")).Error().
+					To(MatchError(idempotency.ErrMismatch))
+			})
+		})
+
 		It("Should need create access on the group", func(ctx SpecContext) {
 			u := newUser(ctx)
 			key := uuid.New()

@@ -25,7 +25,6 @@ const createArc = async (): Promise<arc.Arc> =>
     source: { mode: "text" },
   });
 
-/** Creates a directory in the root directory. */
 const createInRoot = async (): Promise<arc.directory.Directory> => {
   const root = await client.arcs.directories.retrieveRoot();
   return await client.arcs.directories.create({

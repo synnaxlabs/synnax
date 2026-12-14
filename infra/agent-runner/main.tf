@@ -191,7 +191,7 @@ resource "aws_iam_instance_profile" "runner" {
 resource "aws_instance" "seat" {
   for_each = var.seats
   ami      = data.aws_ssm_parameter.ubuntu.value
-  # A hash of the name keeps each seat in its subnet when seats are added or removed.
+  # A hash of the name picks the subnet of a new seat.
   subnet_id = local.subnets[
     parseint(substr(md5(each.key), 0, 6), 16) % length(local.subnets)
   ]
@@ -214,18 +214,28 @@ resource "aws_instance" "seat" {
     instance_metadata_tags = "enabled"
   }
   tags = {
-    Name    = "synnax-agent-${each.key}"
+    Name    = "synnax-${each.key}"
     pool    = each.value.pool
     agent   = each.value.agent
     seat    = each.key
     runners = var.pools[each.value.pool].runners
   }
-  # A new AMI or bootstrap script must not wipe the warm caches or the login. Replace
-  # an instance on purpose with `terraform apply -replace`. Settings that must reach
-  # existing seats go in host.sh.
+  # A new AMI, bootstrap script, or subnet must not wipe the warm caches or the login.
+  # Replace an instance on purpose with `terraform apply -replace`. Settings that must
+  # reach existing seats go in host.sh.
   lifecycle {
-    ignore_changes = [ami, user_data]
+    ignore_changes = [ami, user_data, subnet_id]
   }
+}
+
+moved {
+  from = aws_instance.seat["claude-1"]
+  to   = aws_instance.seat["host-agent-1"]
+}
+
+moved {
+  from = aws_instance.seat["review-1"]
+  to   = aws_instance.seat["host-review-1"]
 }
 
 resource "aws_ssm_document" "host" {

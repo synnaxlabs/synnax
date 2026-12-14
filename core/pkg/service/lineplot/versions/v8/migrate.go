@@ -96,8 +96,9 @@ func yAxisChannels(c Channels, k YAxisKey) []channel.Key {
 		return c.Y3
 	case YAxisKeyY4:
 		return c.Y4
+	default:
+		panic(errors.Newf("lineplot: unknown y-axis %q", k))
 	}
-	panic(errors.Newf("lineplot: unknown y-axis %q", k))
 }
 
 // builtinSpans are the rolling windows the Console offered as range keys before v8.
@@ -127,7 +128,8 @@ const customKey = "custom"
 // v7 kept one line per range. They merge into one line per y-channel, which keeps the
 // styling of the first v7 line in key order. The plot then holds exactly the lines its
 // channel bindings imply: a v7 line whose channel is no longer bound, or whose key does
-// not parse, is dropped.
+// not parse, is dropped. With no x1 channel, a line keeps its styling whatever x
+// channel its key holds.
 func MigrateLinePlot(ctx context.Context, old v7.LinePlot) (LinePlot, error) {
 	oldLines := old.Lines
 	old.Lines = nil
@@ -150,6 +152,14 @@ func MigrateLinePlot(ctx context.Context, old v7.LinePlot) (LinePlot, error) {
 			return LinePlot{}, err
 		}
 		merged = append(merged, l)
+	}
+	if out.Channels.X1 == 0 {
+		// An import reads an x1 channel that it drops as 0, but the keys of its lines
+		// still hold it. A line of channel 0 comes first.
+		for _, l := range merged {
+			l.XChannel = 0
+			merged = append(merged, l)
+		}
 	}
 	out.Lines = ReconcileLines(out.Key, out.Channels, merged)
 	return out, nil

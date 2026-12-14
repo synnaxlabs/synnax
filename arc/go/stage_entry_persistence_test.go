@@ -105,12 +105,8 @@ sequence main {
 	}
 
 	stepWrites := func(fr telem.Frame[uint32]) (vals []int64, stamps []telem.TimeStamp) {
-		for _, s := range fr.Get(stepKey).Series {
-			vals = append(vals, s.Unmarshal[int64]()...)
-		}
-		for _, s := range fr.Get(stepIdxKey).Series {
-			stamps = append(stamps, s.Unmarshal[telem.TimeStamp]()...)
-		}
+		vals = append(vals, readAll[int64](fr, stepKey)...)
+		stamps = append(stamps, readAll[telem.TimeStamp](fr, stepIdxKey)...)
 		return vals, stamps
 	}
 

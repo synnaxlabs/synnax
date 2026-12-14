@@ -15,6 +15,7 @@ import (
 	"regexp"
 	"uuid"
 
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
 	"github.com/synnaxlabs/x/validate"
@@ -53,6 +54,8 @@ type Master struct {
 	Slaves []uuid.UUID `json:"slaves" msgpack:"slaves"`
 	// Status is the current operational status of the master.
 	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`
+	// Group is the group the master sits in, if any.
+	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

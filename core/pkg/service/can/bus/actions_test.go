@@ -23,12 +23,11 @@ var _ = Describe("Actions", func() {
 	var base bus.Bus
 	BeforeEach(func() {
 		base = bus.Bus{
-			Key:       uuid.New(),
-			Rack:      1,
-			Name:      "Engine bus",
-			Backend:   bus.BackendSocketcan,
-			Interface: "can0",
-			Bitrate:   500000,
+			Key:     uuid.New(),
+			Rack:    1,
+			Name:    "Engine bus",
+			Adapter: bus.Adapter{Variant: bus.SocketcanAdapter{Interface: "can0"}},
+			Bitrate: 500000,
 		}
 	})
 	set := func(path []string, value any) bus.Action {
@@ -47,15 +46,28 @@ var _ = Describe("Actions", func() {
 		))
 	})
 
-	It("Should set the bitrate and keep the interface", func() {
+	It("Should set the bitrate and keep the adapter", func() {
 		res := MustSucceed(bus.Reduce(base, set([]string{"bitrate"}, 250000)))
 		Expect(res.Bitrate).To(Equal(uint32(250000)))
-		Expect(res.Interface).To(Equal(base.Interface))
+		Expect(res.Adapter).To(Equal(base.Adapter))
 	})
 
-	It("Should set the interface", func() {
-		res := MustSucceed(bus.Reduce(base, set([]string{"interface"}, "vcan0")))
-		Expect(res.Interface).To(Equal("vcan0"))
+	It("Should set the interface of the adapter", func() {
+		res := MustSucceed(bus.Reduce(
+			base,
+			set([]string{"adapter", "interface"}, "vcan0"),
+		))
+		Expect(res.Adapter).
+			To(Equal(bus.Adapter{Variant: bus.SocketcanAdapter{Interface: "vcan0"}}))
+	})
+
+	It("Should replace the adapter", func() {
+		res := MustSucceed(bus.Reduce(base, set(
+			[]string{"adapter"},
+			map[string]any{"backend": "socketcan", "interface": "vcan1"},
+		)))
+		Expect(res.Adapter).
+			To(Equal(bus.Adapter{Variant: bus.SocketcanAdapter{Interface: "vcan1"}}))
 	})
 
 	It("Should set and remove the CAN FD settings", func() {
@@ -79,7 +91,8 @@ var _ = Describe("Actions", func() {
 				MatchError(ContainSubstring("the document requires a value")),
 			))
 		},
-		Entry("the interface", []string{}, "interface"),
+		Entry("the adapter", []string{}, "adapter"),
+		Entry("the interface", []string{"adapter"}, "interface"),
 		Entry("the bitrate", []string{}, "bitrate"),
 	)
 

@@ -79,12 +79,6 @@ func assertNoLeakedGoroutines(snapshot []gleak.Goroutine) {
 	ginkgo.GinkgoHelper()
 	args := []any{
 		snapshot,
-		// fasthttp lazily starts a single process-global goroutine (guarded by
-		// serverDateOnce) the first time any server writes a response; it refreshes the
-		// cached HTTP Date header every second and loops forever with no way to stop
-		// it. Upstream closed the request to add a shutdown mechanism as not-planned:
-		// https://github.com/valyala/fasthttp/issues/2257
-		gleak.IgnoringCreator("github.com/valyala/fasthttp.updateServerDate"),
 		// Pebble gives every WAL file a flushLoop goroutine that lives until that WAL
 		// is closed. The commit that fills a memtable rotates the WAL, replacing the
 		// goroutine 1:1 with one for the new WAL file — a swap, not a leak. Against a

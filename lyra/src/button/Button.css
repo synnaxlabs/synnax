@@ -533,7 +533,8 @@
     pointer-events: none;
 }
 
-.lyra--reveals .lyra--reveal:focus-visible {
+/* A checkbox takes the focus on the input inside its label. */
+.lyra--reveals .lyra--reveal:is(:focus-visible, :has(:focus-visible)) {
     opacity: 1;
     pointer-events: auto;
 }

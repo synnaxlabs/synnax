@@ -208,6 +208,26 @@ func validateImex(c *analysisCtx, types []resolution.Type) {
 	}
 }
 
+// validateMigrate errors on a malformed @go migrate: the marker takes no argument or
+// decodes.
+func validateMigrate(c *analysisCtx, types []resolution.Type) {
+	for _, t := range types {
+		dom, ok := t.Domains["go"]
+		if !ok {
+			continue
+		}
+		expr, ok := dom.Expressions.Find("migrate")
+		if !ok || len(expr.Values) == 0 ||
+			len(expr.Values) == 1 && expr.Values[0].IdentValue == "decodes" {
+			continue
+		}
+		c.report(diagnostics.Errorf(nil,
+			"%s has a malformed @go migrate; the marker takes no argument or decodes",
+			t.QualifiedName,
+		))
+	}
+}
+
 // validateKeyTypes errors on a type-level @key outside a distinct type. Filters read
 // the mark through aliases to the distinct type, so it means nothing elsewhere.
 func validateKeyTypes(c *analysisCtx, types []resolution.Type) {
@@ -228,21 +248,12 @@ func validateKeyTypes(c *analysisCtx, types []resolution.Type) {
 // validateDeadOutputs errors when a file declares a language output that nothing uses:
 // every type omits the language and none is hand-written.
 func validateDeadOutputs(c *analysisCtx, types []resolution.Type) {
-	var hasActions bool
-	for _, t := range types {
-		if len(t.Actions()) > 0 {
-			hasActions = true
-		}
-	}
 	for _, lang := range generatedLangs {
 		dom, ok := c.fileDomains[lang]
 		if !ok {
 			continue
 		}
 		if _, hasOutput := dom.Expressions.Find("output"); !hasOutput {
-			continue
-		}
-		if hasActions && (lang == "go" || lang == "ts") {
 			continue
 		}
 		var alive bool

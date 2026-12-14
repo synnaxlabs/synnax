@@ -82,19 +82,27 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 		return nil, err
 	}
 
+	unionCollector := framework.NewCollector("cpp", req)
+	if err := unionCollector.AddAll(req.Resolutions.UnionTypes()); err != nil {
+		return nil, err
+	}
+
 	combinedOrder, enumOutputPaths := outputOrder(
 		structCollector,
 		aliasCollector,
 		typeDefCollector,
+		unionCollector,
 		req.Resolutions,
 	)
 	for _, outputPath := range combinedOrder {
 		structs := structCollector.Get(outputPath)
 		standalone, hasStandalone := enumOutputPaths[outputPath]
+		unions := unionCollector.Get(outputPath)
 		enums := outputEnums(
 			outputPath,
 			structs,
 			aliasCollector.Get(outputPath),
+			unions,
 			standalone,
 			hasStandalone,
 			req.Resolutions,
@@ -110,6 +118,7 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 			enums,
 			typeDefs,
 			aliases,
+			unions,
 			req.Resolutions,
 		)
 		if err != nil {
@@ -127,17 +136,24 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 }
 
 // outputOrder returns the output paths to generate, in order, and the enums that get a
-// standalone file because no struct, alias, or distinct type shares their path.
+// standalone file because no struct, alias, union, or distinct type shares their path.
+// A path that holds only unions gets a file of its own.
 func outputOrder(
 	structs *framework.Collector,
 	aliases *framework.Collector,
 	typeDefs *framework.Collector,
+	unions *framework.Collector,
 	table *resolution.Table,
 ) ([]string, map[string][]resolution.Type) {
 	var order []string
 	order = append(order, structs.Paths()...)
 	for _, path := range aliases.Paths() {
 		if !structs.Has(path) && !typeDefs.Has(path) {
+			order = append(order, path)
+		}
+	}
+	for _, path := range unions.Paths() {
+		if !structs.Has(path) && !typeDefs.Has(path) && !aliases.Has(path) {
 			order = append(order, path)
 		}
 	}
@@ -150,7 +166,9 @@ func outputOrder(
 		if enumPath == "" {
 			continue
 		}
-		if !structs.Has(enumPath) && !aliases.Has(enumPath) && !typeDefs.Has(enumPath) {
+		if !structs.Has(enumPath) && !aliases.Has(enumPath) &&
+			!typeDefs.Has(enumPath) &&
+			!unions.Has(enumPath) {
 			standalone[enumPath] = append(standalone[enumPath], e)
 		}
 	}
@@ -180,7 +198,15 @@ func (p *Plugin) generateTypeDefFiles(
 					nil,
 				)
 			}
-			content, err := p.generateFile(outputPath, nil, enums, defs, nil, table)
+			content, err := p.generateFile(
+				outputPath,
+				nil,
+				enums,
+				defs,
+				nil,
+				nil,
+				table,
+			)
 			if err != nil {
 				return errors.Wrapf(err, "failed to generate %s", outputPath)
 			}
@@ -206,6 +232,7 @@ func outputEnums(
 	outputPath string,
 	structs []resolution.Type,
 	aliases []resolution.Type,
+	unions []resolution.Type,
 	standalone []resolution.Type,
 	hasStandalone bool,
 	table *resolution.Table,
@@ -219,6 +246,8 @@ func outputEnums(
 		return framework.MergeTypes(enums, standalone)
 	case len(aliases) > 0 && aliases[0].Namespace != "":
 		namespace = aliases[0].Namespace
+	case len(unions) > 0:
+		namespace = unions[0].Namespace
 	default:
 		return enums
 	}
@@ -234,9 +263,10 @@ func (p *Plugin) generateFile(
 	enums []resolution.Type,
 	typeDefs []resolution.Type,
 	aliases []resolution.Type,
+	unions []resolution.Type,
 	table *resolution.Table,
 ) ([]byte, error) {
-	namespace, filePath := fileOrigin(structs, typeDefs, aliases, enums)
+	namespace, filePath := fileOrigin(structs, typeDefs, aliases, enums, unions)
 	data := &templateData{
 		OutputPath:  outputPath,
 		Namespace:   cppnaming.Namespace(outputPath),
@@ -290,11 +320,11 @@ func (p *Plugin) generateFile(
 }
 
 // fileOrigin returns the namespace and schema file of the first of structs, typeDefs,
-// aliases, and enums that is not empty.
+// aliases, enums, and unions that is not empty.
 func fileOrigin(
-	structs, typeDefs, aliases, enums []resolution.Type,
+	structs, typeDefs, aliases, enums, unions []resolution.Type,
 ) (namespace, filePath string) {
-	for _, types := range [][]resolution.Type{structs, typeDefs, aliases, enums} {
+	for _, types := range [][]resolution.Type{structs, typeDefs, aliases, enums, unions} {
 		if len(types) > 0 {
 			return types[0].Namespace, types[0].FilePath
 		}
@@ -399,11 +429,17 @@ func (p *Plugin) processEnum(e resolution.Type, data *templateData) enumData {
 			IntValue: v.IntValue(),
 		})
 	}
+	dropsUnknown := resolution.DropsUnknown(e)
+	if dropsUnknown {
+		data.AddSystem("set")
+		data.AddSystem("string")
+	}
 	return enumData{
-		Name:      e.Name,
-		Values:    values,
-		IsIntEnum: form.IsIntEnum,
-		Base:      "std::" + form.IntBase() + "_t",
+		Name:         e.Name,
+		Values:       values,
+		IsIntEnum:    form.IsIntEnum,
+		Base:         "std::" + form.IntBase() + "_t",
+		DropsUnknown: dropsUnknown,
 	}
 }
 
@@ -1417,6 +1453,9 @@ type enumData struct {
 	IsIntEnum bool
 	// Base is the underlying type of an integer enum class.
 	Base string
+	// DropsUnknown is true when readers drop a value that no member has, so the enum
+	// also gets a set of its member values.
+	DropsUnknown bool
 }
 
 type enumValueData struct {
@@ -1513,6 +1552,7 @@ var templateFuncs = template.FuncMap{
 	"join":         strings.Join,
 	"toUpper":      strings.ToUpper,
 	"enumConstant": cppnaming.EnumConstant,
+	"enumValues":   cppnaming.EnumValues,
 	"toSnakeCase":  casing.FieldSnake,
 	"formatDoc":    doc.FormatCpp,
 }
@@ -1552,6 +1592,15 @@ enum class {{$enum.Name}} : {{$enum.Base}} {
 {{- range $enum.Values}}
 constexpr const char* {{enumConstant $enum.Name .Name}} = "{{.Value}}";
 {{- end}}
+{{- if $enum.DropsUnknown}}
+/// @brief {{enumValues $enum.Name}} holds the value of each {{$enum.Name}} member. A
+/// reader drops a value that the set does not hold.
+inline const std::set<std::string> {{enumValues $enum.Name}} = {
+{{- range $enum.Values}}
+    {{enumConstant $enum.Name .Name}},
+{{- end}}
+};
+{{- end}}
 {{- end}}
 {{- end}}
 {{- range $i, $d := .SortedDecls}}
@@ -1570,6 +1619,7 @@ struct {{$td.Name}} : private std::array<{{$td.ElementType}}, {{$td.ArraySize}}>
     // Inherit constructors
     using Base::Base;
     {{$td.Name}}() = default;
+    {{$td.Name}}(const Base& init) : Base(init) {}
 
     // Container interface
     using Base::value_type;

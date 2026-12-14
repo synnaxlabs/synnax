@@ -10,6 +10,7 @@
 import os
 import subprocess
 from pathlib import Path
+from typing import Any
 
 import pytest
 from scripts_common import FakeGH
@@ -68,8 +69,8 @@ class Harness:
         ]
         self.gh.serve("api */events*", body)
 
-    def run(self, sha: str = "") -> str:
-        args = [str(SCRIPT), "7", "fix", "2"] + ([sha] if sha else [])
+    def run(self, sha: str = "", cap: str = "2") -> str:
+        args = [str(SCRIPT), "7", "fix", cap] + ([sha] if sha else [])
         result = subprocess.run(
             args, env=self.env, capture_output=True, text=True, check=True
         )
@@ -142,3 +143,34 @@ class TestAgentGate:
         gh.comments(attempt("2026-01-01T00:00:00Z"), attempt("2026-01-02T00:00:00Z"))
         gh.events("2026-01-03T00:00:00Z")
         assert gh.run() == "run 1"
+
+
+class TestWithoutCount:
+    """Decides only the skip when the caller passes no cap."""
+
+    def test_should_run_without_reading_the_attempts(self, gh: Harness) -> None:
+        gh.comments(attempt("2026-01-02T00:00:00Z"), attempt("2026-01-03T00:00:00Z"))
+        assert gh.run(cap="-") == "run"
+        paths = [c[1] for c in gh.gh.calls()]
+        assert paths == ["repos/synnaxlabs/synnax/pulls/7"]
+
+    @pytest.mark.parametrize(
+        ("pull", "reason"),
+        [
+            ({"author": "someone"}, "an agent did not open the pull request"),
+            ({"state": "closed"}, "the pull request is closed"),
+            ({"repo": "fork/synnax"}, "the pull request comes from a fork"),
+            (
+                {"labels": ("agent/needs-human",)},
+                "the pull request waits for a person",
+            ),
+        ],
+    )
+    def test_should_skip_as_with_a_cap(
+        self, gh: Harness, pull: dict[str, Any], reason: str
+    ) -> None:
+        gh.pull(**pull)
+        assert gh.run(cap="-") == gh.run() == f"skip {reason}"
+
+    def test_should_skip_when_the_head_moved(self, gh: Harness) -> None:
+        assert gh.run("other", cap="-") == "skip the head moved"

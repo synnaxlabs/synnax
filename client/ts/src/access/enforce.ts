@@ -79,7 +79,6 @@ export const allowRequest = (req: Request, policies: policy.Policy[]): boolean =
           policyObj.type === requestedObj.type &&
           policyObj.key === requestedObj.key
         ) {
-          // Instance-level match: both type and key must match
           allowed = true;
           break;
         }

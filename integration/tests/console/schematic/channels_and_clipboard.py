@@ -137,7 +137,9 @@ class ChannelsAndClipboard(ConsoleCase):
             what="the state and the command bound",
         )
         spec = getattr(stored_node(stored, key).config, "spec", None)
-        assert getattr(spec, "name", None) == "valve", f"Expected a valve, got {spec}"
+        assert getattr(spec, "name", None) == "gate_valve", (
+            f"Expected a gate valve, got {spec}"
+        )
 
         before = {n.key for n in stored.nodes}
         schematic.drag_channel_to_canvas(

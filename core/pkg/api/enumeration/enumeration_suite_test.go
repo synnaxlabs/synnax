@@ -65,7 +65,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Enumeration: svc.Enumeration,
 	}))
 	binder := apitestutil.NewBinder(node.DB, svc)
-	create = bind.Write(binder, apiSvc.Create)
+	create = apitestutil.BindCreate(binder, apiSvc.Create, apiSvc.Replay())
 	del = bind.Write(binder, apiSvc.Delete)
 	replace = bind.Write(binder, apiSvc.Replace)
 	dispatch = bind.Write(binder, apiSvc.Dispatch)

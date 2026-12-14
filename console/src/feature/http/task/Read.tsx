@@ -165,7 +165,6 @@ const readsICD = (ep: ReadEndpoint): ep is ICDEndpoint => ep.icd != null;
  */
 const icdPath = (key: string) => root.config.endpoints[key] as deep.Path<ICDEndpoint>;
 
-/** @returns the key of the request of an endpoint. */
 const requestKey = (ep: ReadEndpoint): string =>
   Server.requestKey(Server.requestOf(ep));
 

@@ -47,7 +47,6 @@ class SymbolToolbar:
         click_past(tab)
 
     def _group_tab(self, name: str) -> Locator:
-        """A symbol group's tab in the group list."""
         return self.group_list.locator("[role='tab']").filter(has_text=name)
 
     def select_group(self, name: str) -> None:
@@ -170,7 +169,6 @@ class SymbolToolbar:
             return False
 
     def wait_for_symbol_removed(self, name: str) -> None:
-        """Wait for a symbol to be hidden/removed."""
         symbol = self.get_symbol(name)
         symbol.wait_for(state="hidden", timeout=5000)
 

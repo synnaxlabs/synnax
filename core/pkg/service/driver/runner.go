@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/fault"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
@@ -53,6 +54,10 @@ type RunnerConfig struct {
 	//
 	// [REQUIRED]
 	Open func(ctx context.Context) (run Run, err error)
+	// FaultGuard checks each panic that the runner recovers from a run.
+	//
+	// [OPTIONAL]
+	FaultGuard fault.Guard
 }
 
 var _ config.Config[RunnerConfig] = RunnerConfig{}
@@ -64,6 +69,8 @@ func (c RunnerConfig) Override(other RunnerConfig) RunnerConfig {
 	c.Status = override.Nil(c.Status, other.Status)
 	c.Channel = override.Nil(c.Channel, other.Channel)
 	c.Open = override.Nil(c.Open, other.Open)
+	c.FaultGuard.OS = override.String(c.FaultGuard.OS, other.FaultGuard.OS)
+	c.FaultGuard.Exit = override.Nil(c.FaultGuard.Exit, other.FaultGuard.Exit)
 	if other.Task.Key != uuid.Nil() {
 		c.Task = other.Task
 	}
@@ -382,6 +389,7 @@ func (r *Runner) runRecovered(ctx, runCtx context.Context, run Run) (err error) 
 			return
 		}
 		r.cfg.L.Error("task panicked", zap.Any("panic", p), zap.Stack("stack"))
+		r.cfg.FaultGuard.Check(p)
 		if pErr, ok := p.(error); ok {
 			err = errors.Wrap(pErr, "task panicked")
 		} else {

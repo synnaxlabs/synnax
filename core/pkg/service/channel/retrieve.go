@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 )
 
@@ -25,6 +26,8 @@ type Retrieve struct {
 	folders *folderAccess
 	// builtin holds the filters of MatchBuiltin.
 	builtin *builtinFilters
+	// groups walks the groups under the groups of MatchWithin.
+	groups *group.Service
 }
 
 // folderAccess holds the folders that a path can pass.
@@ -35,7 +38,8 @@ type folderAccess struct {
 }
 
 // AllowFolders makes a path that MatchPaths matches pass only folders that allowed
-// accepts, whether it comes before or after Where.
+// accepts, and MatchWithin walk only those folders, whether it comes before or after
+// Where.
 func (r Retrieve) AllowFolders(allowed func(resource.ID) bool) Retrieve {
 	r.folders.allowed = allowed
 	return r
@@ -70,18 +74,9 @@ func MatchBuiltin(builtin bool) Filter {
 }
 
 // MatchVirtual returns a filter for channels that are virtual if virtual is true, or
-// are not virtual if virtual is false. Calculated channels are excluded from the
-// virtual bucket even though they are stored with Virtual=true.
+// are not virtual if virtual is false.
 func MatchVirtual(virtual bool) Filter {
 	return Match(func(_ gorp.Context, _ Retrieve, ch *Channel) (bool, error) {
-		isVirtual := ch.Virtual && !ch.IsCalculated()
-		return isVirtual == virtual, nil
-	})
-}
-
-// MatchCalculated returns a filter for channels that have a non-empty Expression field.
-func MatchCalculated() Filter {
-	return Match(func(_ gorp.Context, _ Retrieve, ch *Channel) (bool, error) {
-		return ch.IsCalculated(), nil
+		return ch.Virtual == virtual, nil
 	})
 }
