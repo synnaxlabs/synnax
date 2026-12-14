@@ -115,8 +115,9 @@ var releasedCANIdentifiers = []icd.CANIdentifier{
 	{
 		ID:        0x18FECA00,
 		Extended:  true,
+		Fd:        true,
 		Mask:      new(uint32(0x03FFFF00)),
-		Transport: icd.Transport{Variant: icd.J1939Transport{}},
+		Transport: icd.Transport{Variant: icd.FrameTransport{}},
 	},
 	{
 		ID:              0x7FF,
@@ -230,7 +231,7 @@ var _ = Describe("Upgrade of the ICDs that 0.62.0 stored", func() {
 		})
 
 	It(
-		"Should give each CAN identifier its transport and keep its other parts",
+		"Should give each CAN identifier the frame transport and keep its other parts",
 		func(ctx SpecContext) {
 			_, _, _, ic := open(ctx, "can.hex")
 			Expect(canIdentifiers(ic.Messages)).To(Equal(releasedCANIdentifiers))

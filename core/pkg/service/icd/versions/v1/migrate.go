@@ -27,13 +27,9 @@ func MigrateICD(ctx context.Context, old v0.ICD) (ICD, error) {
 	return autoMigrateICD(ctx, old)
 }
 
-// maxFrameLength is the most bytes that one classic CAN frame carries.
-const maxFrameLength = 8
-
 // MigrateMessage lifts a v0 message to v1, with no cycle time. Each binary field takes
 // the variant of its kind, with no default. A binary field that is not a number becomes
-// unsigned, which reads the same bits. A J1939 group longer than 8 bytes, which the DBC
-// import of v0 made a CAN FD message, gets the J1939 transport.
+// unsigned, which reads the same bits.
 func MigrateMessage(ctx context.Context, old v0.Message) (Message, error) {
 	m, err := autoMigrateMessage(ctx, old)
 	if err != nil {
@@ -45,39 +41,8 @@ func MigrateMessage(ctx context.Context, old v0.Message) (Message, error) {
 		return m, nil
 	}
 	binary.Fields = lo.Map(oldBinary.Fields, migrateBinaryField)
-	if binary.Length != nil && *binary.Length > maxFrameLength &&
-		binary.Identifier != nil {
-		if can, ok := binary.Identifier.Variant.(CANIdentifier); ok && isJ1939(can) {
-			can.Fd = false
-			can.Transport.Variant = J1939Transport{}
-			binary.Identifier.Variant = can
-		}
-	}
 	m.Payload.Variant = binary
 	return m, nil
-}
-
-// isJ1939 reports whether id, a CAN identifier that v0 stored for a message longer than
-// 8 bytes, is the identifier of a J1939 group: its mask holds each bit of the parameter
-// group number and drops the priority. The DBC import of v0 gave a mask to J1939 groups
-// only. A group that switches bitrates is a CAN FD frame.
-func isJ1939(id CANIdentifier) bool {
-	if !id.Extended || id.BitrateSwitched || id.Mask == nil {
-		return false
-	}
-	const (
-		priority = 0x1C000000
-		// A group with a PDU format under 240 holds a destination address in the byte
-		// under its format.
-		minPDU2Format = 240
-		pdu1          = 0x03FF0000
-		pdu2          = 0x03FFFF00
-	)
-	group := uint32(pdu2)
-	if id.ID>>16&0xFF < minPDU2Format {
-		group = pdu1
-	}
-	return *id.Mask&(priority|group) == group
 }
 
 // MigrateIdentifier lifts a v0 identifier to v1. A CAN identifier gets the frame

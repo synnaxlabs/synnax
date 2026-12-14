@@ -83,7 +83,7 @@ var _ = Describe("ImEx", func() {
 	)
 
 	It(
-		"Should give each CAN message of a file that 0.62.0 exported its transport",
+		"Should give the CAN messages of a file that 0.62.0 exported the frame transport",
 		func(ctx SpecContext) {
 			write := MustSucceed(svc.Decode(
 				ctx,

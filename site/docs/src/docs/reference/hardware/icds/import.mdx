@@ -124,6 +124,10 @@ A J1939 message of 8 bytes or less imports as a single frame. When a device can 
 more bytes in that group, as active faults (DM1) does with two faults, change its
 **Transport** to **J1939**. A single frame does not read the longer messages.
 
+Synnax 0.62 imported a J1939 message longer than 8 bytes as CAN FD, and an upgrade keeps
+that. To read such a message on a classic bus, import the DBC file again, or change its
+**Transport** to **J1939** in the ICD editor.
+
 Synnax skips value tables and value descriptions (`VAL_TABLE_`, `VAL_`).
 
 <Divider.Divider x />
