@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/kv/pebblekv"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/testutil"
 )
 
@@ -123,8 +124,11 @@ func openOrcDB(b *testing.B, n, description int) *gorp.DB {
 func openOrcStore(b *testing.B, n, description int) (*gorp.DB, *pebble.DB) {
 	b.Helper()
 	logger := pebblekv.NewNoopLogger()
-	store, err := pebble.Open("", pebblekv.Options(vfs.NewMem(), nil, logger))
+	// The Core's in-memory cache size.
+	cache := pebble.NewCache(int64(256 * telem.Megabyte))
+	store, err := pebble.Open("", pebblekv.Options(vfs.NewMem(), cache, logger))
 	if err != nil {
+		cache.Unref()
 		b.Fatal(err)
 	}
 	db := gorp.Wrap(pebblekv.Wrap(store, logger))
@@ -133,6 +137,7 @@ func openOrcStore(b *testing.B, n, description int) (*gorp.DB, *pebble.DB) {
 		if err := errors.Join(stop(), db.Close()); err != nil {
 			b.Error(err)
 		}
+		cache.Unref()
 	})
 	for start := 0; start < n; start += orcTableSize {
 		entries := makeOrcEntries(start, min(orcTableSize, n-start), description)
