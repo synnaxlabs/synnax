@@ -32,6 +32,7 @@ const Search = (): ReactElement => {
   const key = Base.useKey();
   const dispatch = Session.useDispatch();
   const search = Session.Log.useSelectSearch();
+  const searchedTo = Base.useSearchedTo();
   // A stored search shows, so the lines it hides are never a surprise.
   const [open, setOpen] = useState(search.text !== "");
   const set = (change: Partial<Session.Log.SearchState>): void => {
@@ -54,7 +55,6 @@ const Search = (): ReactElement => {
       </Button.Button>
     );
   const invalid = Base.search.invalid(search);
-  const searchedTo = Base.useSearchedTo();
   return (
     <Flex.Box
       y
