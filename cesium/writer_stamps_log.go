@@ -51,12 +51,13 @@ type placer struct {
 	from    telem.TimeStamp
 	placed  int64
 	started bool
-	// ahead is true once the samples go past the visible stamps of the clock, on the
+	// ahead is true while the samples go past the visible stamps of the clock, on the
 	// alignments that follow next in its stretch.
 	ahead bool
 	// anchor is the alignment of the first sample when it took the next alignment of
-	// the writer of the clock, until a commit finds start there. misplaced is true once
-	// a commit found another stamp there, so no sample of the writer stores.
+	// the writer of the clock, until a write or a commit finds start there. misplaced
+	// is
+	// true once one found another stamp there, so no sample of the writer stores.
 	anchor    telem.Alignment
 	misplaced bool
 	// unplaced counts the samples of a stored writer that it wrote before its first
@@ -102,8 +103,36 @@ func (p *placer) place(ctx context.Context, n uint32) ([]piece, error) {
 		p.fill(p.unplaced)
 		p.pieces = p.pieces[:0]
 	}
+	if err := p.rejoin(); err != nil {
+		return nil, err
+	}
 	p.fill(n)
 	return p.pieces, nil
+}
+
+// rejoin moves cur to the last visible pointer of the stretch of samples that are
+// ahead. Once the stamp of the last sample is visible, the samples are no longer ahead,
+// and the next one can go on in the next stretch of the clock.
+func (p *placer) rejoin() error {
+	if !p.ahead {
+		return nil
+	}
+	if anchored, err := p.anchored(); err != nil || !anchored {
+		return err
+	}
+	ch := p.e.state.Channel(p.clock)
+	if ch == nil {
+		return nil
+	}
+	for i := ch.SearchGE(p.from); p.ahead; i++ {
+		r, ok := ch.At(i)
+		if !ok || r.Pointer.Alignment.DomainIndex() != p.next.DomainIndex() {
+			break
+		}
+		p.cur, p.from = refOf(r), r.Pointer.First
+		p.ahead = !holds(r.Pointer, p.next-1)
+	}
+	return nil
 }
 
 // fill places n samples from next on.

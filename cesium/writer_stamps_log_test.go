@@ -625,6 +625,168 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 		Expect(reports).ToNot(Receive())
 	})
 
+	// session is a writer of the clock and a writer of data. The value of each sample
+	// is the second of its stamp.
+	type session struct {
+		// stamp writes and commits stamps at seconds.
+		stamp func(seconds ...telem.TimeStamp)
+		// sync makes the stamps durable, which a commit that fills a segment waits for.
+		sync func()
+		// end ends the stretch of the clock.
+		end func()
+		// write writes the samples at seconds, and commits nothing.
+		write func(seconds ...telem.TimeStamp)
+		// commit commits the samples, whose last stored one is then at second.
+		commit func(second telem.TimeStamp)
+	}
+	const week telem.TimeStamp = 7 * 24 * 60 * 60
+	DescribeTable(
+		"Should go on in the next stretch of the clock once every sample has "+
+			"its stamp",
+		func(
+			ctx SpecContext,
+			start telem.TimeStamp,
+			steps func(session),
+			stretches ...[]int64,
+		) {
+			clock, stamp := liveClock(ctx)
+			stamp(10)
+			w := openData(ctx, start*telem.SecondTS)
+			steps(session{
+				stamp: stamp,
+				sync: func() {
+					GinkgoHelper()
+					Expect(clock.Sync(ctx)).To(Succeed())
+				},
+				end: func() {
+					GinkgoHelper()
+					Expect(clock.EndDomain(ctx, nil)).To(BeFalse())
+				},
+				write: func(seconds ...telem.TimeStamp) {
+					GinkgoHelper()
+					v := make([]int64, len(seconds))
+					for i, s := range seconds {
+						v[i] = int64(s)
+					}
+					MustSucceed2(w.Write(ctx, values(v...), nil))
+				},
+				commit: func(second telem.TimeStamp) {
+					GinkgoHelper()
+					Expect(MustSucceed2(w.Commit(ctx, nil))).
+						To(Equal(second*telem.SecondTS + 1))
+				},
+			})
+			Expect(clock.Close()).To(Succeed())
+			Expect(w.Close()).To(Succeed())
+			Expect(reports).ToNot(Receive())
+			stored := read(ctx, data)
+			Expect(stored).To(HaveLen(len(stretches)))
+			for i, v := range stretches {
+				Expect(stored[i]).To(MatchSeriesDataV(v...))
+				last := telem.TimeStamp(v[len(v)-1]) * telem.SecondTS
+				Expect(stored[i].TimeRange.End).To(Equal(last + 1))
+			}
+		},
+		Entry("when no sample came before its stamp", telem.TimeStamp(10),
+			func(s session) {
+				s.stamp(11, 12)
+				s.write(10, 11, 12)
+				s.commit(12)
+				s.end()
+				s.stamp(20, 21)
+				s.write(20, 21)
+				s.commit(21)
+			}, []int64{10, 11, 12}, []int64{20, 21}),
+		Entry("when a commit stored the samples that came before their stamps",
+			telem.TimeStamp(10),
+			func(s session) {
+				s.write(10, 11, 12)
+				s.commit(10)
+				s.stamp(11, 12)
+				s.commit(12)
+				s.end()
+				s.stamp(20, 21)
+				s.write(20, 21)
+				s.commit(21)
+			}, []int64{10, 11, 12}, []int64{20, 21}),
+		Entry("when no commit came between the last stamp and the next stretch",
+			telem.TimeStamp(10),
+			func(s session) {
+				s.write(10, 11, 12)
+				s.commit(10)
+				s.stamp(11, 12)
+				s.end()
+				s.stamp(20, 21)
+				s.write(20, 21)
+				s.commit(21)
+			}, []int64{10, 11, 12}, []int64{20, 21}),
+		Entry("when Close stores the last samples", telem.TimeStamp(10),
+			func(s session) {
+				s.write(10, 11, 12)
+				s.commit(10)
+				s.stamp(11, 12)
+				s.end()
+				s.stamp(20)
+				s.write(20, 21)
+				s.commit(20)
+				s.stamp(21)
+			}, []int64{10, 11, 12}, []int64{20, 21}),
+		Entry("when the first sample came before its stamp", telem.TimeStamp(11),
+			func(s session) {
+				s.write(11)
+				s.stamp(11)
+				s.end()
+				s.stamp(20, 21)
+				s.write(20, 21)
+				s.commit(21)
+			}, []int64{11}, []int64{20, 21}),
+		Entry("when samples came before their stamps in two stretches",
+			telem.TimeStamp(10),
+			func(s session) {
+				s.write(10, 11)
+				s.commit(10)
+				s.stamp(11)
+				s.end()
+				s.stamp(20)
+				s.write(20, 21)
+				s.commit(20)
+				s.stamp(21)
+				s.end()
+				s.stamp(30)
+				s.write(30)
+				s.commit(30)
+			}, []int64{10, 11}, []int64{20, 21}, []int64{30}),
+		Entry("when the clock stamped the early samples in parts", telem.TimeStamp(10),
+			func(s session) {
+				s.write(10, 11, 12, 13)
+				s.commit(10)
+				s.stamp(11, 12)
+				s.write(14)
+				s.commit(12)
+				s.stamp(13)
+				s.write(15)
+				s.stamp(14, 15)
+				s.end()
+				s.stamp(20)
+				s.write(20)
+				s.commit(20)
+			}, []int64{10, 11, 12, 13, 14, 15}, []int64{20}),
+		Entry("when the early samples reach the next segment of the clock",
+			telem.TimeStamp(10),
+			func(s session) {
+				s.write(10, 11, week+12, week+13)
+				s.commit(10)
+				s.stamp(11, week+12)
+				s.stamp(week + 13)
+				s.end()
+				s.stamp(week + 20)
+				s.sync()
+				s.write(week + 20)
+				s.commit(week + 20)
+			}, []int64{10, 11, int64(week) + 12}, []int64{int64(week) + 13},
+			[]int64{int64(week) + 20}),
+	)
+
 	DescribeTable(
 		"Should stream the samples that a writer wrote before the clock had a "+
 			"stamp or a writer at its start unplaced, and place the later ones once the "+
