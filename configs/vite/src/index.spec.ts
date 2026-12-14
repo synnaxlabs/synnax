@@ -516,6 +516,7 @@ describe("lib", () => {
     };
     const EXPORTS = {
       ".": ROOT,
+      "./package.json": "./package.json",
       "./a": { types: "./dist/a/external.d.ts", default: "./dist/a/external.js" },
       "./testutil": TESTUTIL,
       "./xy": {

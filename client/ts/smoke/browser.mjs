@@ -7,26 +7,30 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// Serves the consumer project at argv[2] and loads four pages in Chromium, Firefox, and
-// WebKit: a Vite, an esbuild, and a webpack bundle, and importmap.html, which loads the
-// packed files with no bundler.
+// Serves the consumer project at argv[2] and loads six pages in Chromium, Firefox, and
+// WebKit: a Vite, an esbuild, a webpack, and a Rollup bundle, importmap.html, which
+// loads the packed files with no bundler, and worker.html, which runs an esbuild bundle
+// in a dedicated web worker.
 
 import { copyFile, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { extname, join } from "node:path";
 
+import { nodeResolve } from "@rollup/plugin-node-resolve";
+import replace from "@rollup/plugin-replace";
 import { build as esbuild } from "esbuild";
 import { chromium, firefox, webkit } from "playwright";
+import { rollup } from "rollup";
 import { build } from "vite";
 import webpack from "webpack";
 
 const root = process.argv[2];
 
-// An import map reads no package exports, so it names each subpath of X.
+// An import map reads no package exports, so it names each module subpath of X.
 const X = "node_modules/@synnaxlabs/x";
 const { exports } = JSON.parse(await readFile(join(root, X, "package.json"), "utf8"));
 const subpaths = Object.entries(exports)
-  .filter(([key]) => key !== ".")
+  .filter(([key, entry]) => key !== "." && typeof entry === "object")
   .map(
     ([key, entry]) =>
       `"@synnaxlabs/x/${key.slice(2)}": "./${X}/${entry.default.slice(2)}"`,
@@ -45,6 +49,39 @@ await esbuild({
   outfile: join(root, "esbuild", "smoke.mjs"),
   logLevel: "error",
 });
+await esbuild({
+  entryPoints: [join(root, "worker.mjs")],
+  bundle: true,
+  format: "esm",
+  outfile: join(root, "worker", "worker.mjs"),
+  logLevel: "error",
+});
+// Without the browser option, node-resolve ignores the browser field of Freighter and
+// bundles Undici. Immer reads process.env.NODE_ENV, which a browser does not have.
+const bundle = await rollup({
+  input: join(root, "smoke.mjs"),
+  plugins: [
+    nodeResolve({ browser: true }),
+    replace({
+      preventAssignment: true,
+      "process.env.NODE_ENV": JSON.stringify("production"),
+    }),
+  ],
+  // Zod has circular imports and comments that Rollup reads as bad annotations.
+  onwarn: (warning, warn) => {
+    if (!["CIRCULAR_DEPENDENCY", "INVALID_ANNOTATION"].includes(warning.code))
+      warn(warning);
+  },
+});
+const { output } = await bundle.write({
+  dir: join(root, "rollup"),
+  format: "es",
+  entryFileNames: "[name].mjs",
+});
+const undici = output.flatMap((chunk) =>
+  Object.keys(chunk.modules ?? {}).filter((id) => id.includes("/undici/")),
+);
+if (undici.length > 0) throw new Error(`Rollup bundled Undici: ${undici[0]}`);
 const stats = await new Promise((resolve, reject) =>
   webpack(
     {
@@ -60,8 +97,9 @@ const stats = await new Promise((resolve, reject) =>
   ),
 );
 if (stats.hasErrors()) throw new Error(stats.toString("errors-only"));
-for (const bundler of ["esbuild", "webpack"])
+for (const bundler of ["esbuild", "webpack", "rollup"])
   await copyFile(join(root, "index.html"), join(root, bundler, "index.html"));
+await copyFile(join(root, "worker.html"), join(root, "worker", "index.html"));
 
 const TYPES = {
   ".html": "text/html",
@@ -93,7 +131,9 @@ try {
         "dist/index.html",
         "esbuild/index.html",
         "webpack/index.html",
+        "rollup/index.html",
         "importmap.html",
+        "worker/index.html",
       ];
       for (const page of pages) {
         const tab = await browser.newPage();

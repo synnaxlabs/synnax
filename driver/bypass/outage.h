@@ -27,8 +27,10 @@ namespace driver::bypass {
 /// unreachable.
 struct OutageConfig {
     /// @brief the bytes that frames waiting for the Core may hold, for all tasks of the
-    /// Driver together. When it is full, a write waits while the Core is reachable, and
-    /// drops its frame while the Core is not. A write also waits, for a few ms at most,
+    /// Driver together. When it is full, new frames go to the spool. Without a spool,
+    /// a write waits while the Core is reachable, and drops its frame while the Core is
+    /// not. While the spool refuses frames, a write also waits while the Core is
+    /// reachable. A write also waits, for a few ms at most,
     /// while the Core still sends the frames queued since it was last reached. A write
     /// to a reachable Core does not count the frames that wait out an outage, so those
     /// can hold this size again.
@@ -43,6 +45,9 @@ struct OutageConfig {
     x::telem::TimeSpan reopen_interval = x::telem::SECOND;
     /// @brief the longest wait between two tries to reach an unreachable Core.
     x::telem::TimeSpan max_reopen_interval = x::telem::MINUTE;
+    /// @brief the bytes of frames that each task holds in memory on their way to the
+    /// spool while the queue is full. Past it, the task waits for the disk.
+    size_t spill_size = size_t{64} * 1024 * 1024;
 
     /// @brief reads the fields that p sets. An interval is a number of seconds or text
     /// such as "500ms". Binds a field error to a size or interval of 0 or less, to a
@@ -59,6 +64,7 @@ struct OutageConfig {
             value = v;
         };
         bytes("queue_size", this->queue_size);
+        bytes("spill_size", this->spill_size);
         const auto span = [&p](
                               const std::string &name,
                               x::telem::TimeSpan &value,
@@ -88,7 +94,8 @@ struct OutageConfig {
         field("drain timeout") << cfg.drain_timeout.seconds() << "s\n";
         field("drop report interval") << cfg.drop_report_interval.seconds() << "s\n";
         field("reopen interval") << cfg.reopen_interval.seconds() << "s\n";
-        field("max reopen interval") << cfg.max_reopen_interval.seconds() << "s";
+        field("max reopen interval") << cfg.max_reopen_interval.seconds() << "s\n";
+        field("spill size") << cfg.spill_size / (size_t{1024} * 1024) << " MB";
         return os;
     }
 };
