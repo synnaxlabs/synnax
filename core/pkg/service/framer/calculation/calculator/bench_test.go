@@ -10,7 +10,6 @@
 package calculator_test
 
 import (
-	"context"
 	"fmt"
 	"slices"
 	"testing"
@@ -35,7 +34,6 @@ import (
 )
 
 type benchEnv struct {
-	ctx        context.Context
 	node       testutil.Node
 	closer     io.MultiCloser
 	channelSvc *channel.Service
@@ -78,7 +76,6 @@ func newBenchEnv(b *testing.B) *benchEnv {
 		},
 	))
 	return &benchEnv{
-		ctx:        b.Context(),
 		node:       node,
 		channelSvc: channelSvc,
 		creator: calctestutil.Creator{
@@ -107,21 +104,21 @@ func (e *benchEnv) openCalculator(
 ) *calculator.Calculator {
 	b.Helper()
 	if len(bases) > 0 {
-		if err := e.node.DB.WithTx(e.ctx, func(tx gorp.Tx) error {
-			return e.channelSvc.NewWriter(tx).CreateMany(e.ctx, &bases)
+		if err := e.node.DB.WithTx(b.Context(), func(tx gorp.Tx) error {
+			return e.channelSvc.NewWriter(tx).CreateMany(b.Context(), &bases)
 		}); err != nil {
 			b.Fatalf("failed to create base channels: %v", err)
 		}
 	}
-	out, err := e.creator.Create(e.ctx, calc)
+	out, err := e.creator.Create(b.Context(), calc)
 	if err != nil {
 		b.Fatalf("failed to create calc channel: %v", err)
 	}
-	record, err := e.creator.CalculationOf(e.ctx, out.Key())
+	record, err := e.creator.CalculationOf(b.Context(), out.Key())
 	if err != nil {
 		b.Fatalf("failed to retrieve calculation: %v", err)
 	}
-	mod, err := compiler.Compile(e.ctx, e.node.DB, compiler.Config{
+	mod, err := compiler.Compile(b.Context(), e.node.DB, compiler.Config{
 		ChannelService: e.channelSvc,
 		Channel:        out,
 		Calculation:    record,
@@ -130,7 +127,7 @@ func (e *benchEnv) openCalculator(
 		b.Fatalf("failed to compile calculator: %v", err)
 	}
 	c, err := calculator.Open(
-		e.ctx,
+		b.Context(),
 		append([]calculator.Config{{Module: mod}}, cfgs...)...,
 	)
 	if err != nil {
@@ -167,12 +164,13 @@ func (e *benchEnv) runCalculator(
 	samples int,
 ) {
 	b.Helper()
+	ctx := b.Context()
 	output := frame.Frame{}
 	b.ReportAllocs()
 	b.ResetTimer()
 	for range b.N {
 		advanceAlignment(input)
-		if _, _, err := c.Next(e.ctx, input, output); err != nil {
+		if _, _, err := c.Next(ctx, input, output); err != nil {
 			b.Fatal(err)
 		}
 	}
@@ -189,11 +187,12 @@ func (e *benchEnv) runGroup(
 	samples int,
 ) {
 	b.Helper()
+	ctx := b.Context()
 	b.ReportAllocs()
 	b.ResetTimer()
 	for range b.N {
 		advanceAlignment(input)
-		_, _ = g.Next(e.ctx, input, saveReport)
+		_, _ = g.Next(ctx, input, saveReport)
 	}
 	b.StopTimer()
 	b.ReportMetric(float64(samples*b.N)/b.Elapsed().Seconds(), "samples/sec")
@@ -495,8 +494,8 @@ func (e *benchEnv) createClockIndexes(
 			Name: "slow_time", DataType: telem.TimestampT, IsIndex: true,
 		})
 	}
-	if err := e.node.DB.WithTx(e.ctx, func(tx gorp.Tx) error {
-		return e.channelSvc.NewWriter(tx).CreateMany(e.ctx, &indexes)
+	if err := e.node.DB.WithTx(b.Context(), func(tx gorp.Tx) error {
+		return e.channelSvc.NewWriter(tx).CreateMany(b.Context(), &indexes)
 	}); err != nil {
 		b.Fatalf("failed to create index channels: %v", err)
 	}
@@ -532,12 +531,13 @@ func benchClocks(b *testing.B, rate int, twoClocks bool) {
 		outputFrame frame.Frame
 		outputs     int64
 	)
+	ctx := b.Context()
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := range b.N {
 		start := telem.SecondTS + telem.TimeStamp(i)*telem.TimeStamp(clockFrameSpan)
 		now = start + telem.TimeStamp(clockFrameSpan)
-		out, _, err := c.Next(env.ctx, frames.at(i, start), outputFrame)
+		out, _, err := c.Next(ctx, frames.at(i, start), outputFrame)
 		if err != nil {
 			b.Fatal(err)
 		}
