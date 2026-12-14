@@ -308,25 +308,21 @@ var _ = Describe("Switch", func() {
 				Expect(switched).To(BeEmpty())
 			})
 
-			It("Should refuse an entry for space with the error that kept the next "+
-				"file from being made", func() {
-				wait, failed := make(chan struct{}), make(chan uint64, 4)
-				answer := sync.OnceFunc(func() { close(wait) })
-				open(func(next uint64) {
-					<-wait
-					l.Prepared(next, syscall.ENOSPC)
-					failed <- next
-				})
-				DeferCleanup(answer)
-				big := commitEntry(logSize - reserve)
-				Expect(l.Append(big).Wait()).Error().To(MatchError(HaveSuffix(full)))
-				answer()
-				Eventually(failed).Should(Receive(Equal(uint64(generation + 1))))
-				Expect(l.Append(commitEntry(64)).Wait()).Error().To(And(
+			It("Should refuse an entry for space with the last failure of the next "+
+				"file, also while the log asks for that file again", func() {
+				open(func(uint64) {})
+				Expect(l.Append(commitEntry(logSize - reserve)).Wait()).Error().
+					To(MatchError(HaveSuffix(full)))
+				l.Prepared(generation+1, syscall.ENOSPC)
+				refused := And(
 					MatchError(ContainSubstring("log file is full")),
 					MatchError(ContainSubstring("the file of log 4 is not ready")),
 					MatchError(syscall.ENOSPC),
-				))
+				)
+				Expect(l.Append(commitEntry(64)).Wait()).Error().To(refused)
+				clock.Advance(retry)
+				Expect(l.Append(commitEntry(64)).Wait()).Error().To(refused)
+				Expect(prepared()).To(Equal([]uint64{4, 4}))
 			})
 
 			It("Should ask again once for a failed next file, on the first frame past "+
