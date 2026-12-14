@@ -413,7 +413,7 @@ TEST_F(ModbusReadTest, testStopInterruptsReadWaitingForTurn) {
     testutil::SlaveConfig slave_cfg;
     slave_cfg.coils[0] = 1;
     slave_cfg.host = "127.0.0.1";
-    slave_cfg.port = 1685;
+    slave_cfg.port = 0;
     auto slave = testutil::Slave(slave_cfg);
     ASSERT_NIL(slave.start());
     x::defer::defer stop_slave([&slave] { slave.stop(); });
@@ -427,7 +427,7 @@ TEST_F(ModbusReadTest, testStopInterruptsReadWaitingForTurn) {
         testutil::create_server(
             *client,
             rack.key,
-            device::ConnectionConfig{"127.0.0.1", 1685}
+            device::ConnectionConfig{"127.0.0.1", slave.port()}
         )
     );
     auto cfg = create_base_config();
@@ -437,7 +437,7 @@ TEST_F(ModbusReadTest, testStopInterruptsReadWaitingForTurn) {
     auto read_task = ASSERT_NIL_P(
         this->create_read_task("my_task", cfg, mock_factory, devs)
     );
-    device::ConnectionConfig busy_cfg{"127.0.0.1", 1685};
+    device::ConnectionConfig busy_cfg{"127.0.0.1", slave.port()};
     busy_cfg.unit_id = 2;
     busy_cfg.timeout = x::telem::SECOND * 5;
     auto busy = ASSERT_NIL_P(devs->acquire(busy_cfg));
@@ -467,7 +467,7 @@ TEST_F(ModbusReadTest, testStopEndsReadThatHoldsTurn) {
     testutil::SlaveConfig slave_cfg;
     slave_cfg.coils[0] = 1;
     slave_cfg.host = "127.0.0.1";
-    slave_cfg.port = 1688;
+    slave_cfg.port = 0;
     auto slave = testutil::Slave(slave_cfg);
     ASSERT_NIL(slave.start());
     x::defer::defer stop_slave([&slave] { slave.stop(); });
@@ -477,7 +477,7 @@ TEST_F(ModbusReadTest, testStopEndsReadThatHoldsTurn) {
         x::telem::UINT8_T,
         index_channel.key
     ));
-    device::ConnectionConfig conn{"127.0.0.1", 1688};
+    device::ConnectionConfig conn{"127.0.0.1", slave.port()};
     conn.timeout = x::telem::SECOND * 60;
     conn.retries = 3;
     const auto dev = ASSERT_NIL_P(testutil::create_server(*client, rack.key, conn));
