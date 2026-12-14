@@ -452,6 +452,51 @@ describe("Lines.layout", () => {
     expect(new Set([...aj, ...jb].map((p) => p.y))).toEqual(new Set([20]));
   });
 
+  describe("a tank's nozzle", () => {
+    // The tank draws its nozzle's neck out to a face 12 px out of the wall.
+    const faced = {
+      ...end("a", 40, 20, "right"),
+      fitting: "welded" as const,
+      start: { x: 52, y: 20 },
+      face: { x: 52, y: 20 },
+    };
+
+    it("should draw the pipe from a tuck under the face, and keep its points at the handle", () => {
+      const ab = layout([A, B], [pipe("ab", faced, end("b", 400, 20, "left"))]).get(
+        "ab",
+      )!;
+      expect(ab.drawn?.[0]).toEqual({ x: 52 - Route.TUCK, y: 20 });
+      expect(ab.drawn?.at(-1)).toEqual(ab.points.at(-1));
+      // Tees, grips, and the look still read the line from its handle.
+      expect(ab.points[0]).toEqual({ x: 38, y: 20 });
+      expect(ab.fittings?.[0]).toEqual({ look: "welded", at: 14 });
+    });
+
+    it("should start the pipe at its handle where the end gives no face", () => {
+      const start = { ...faced, face: undefined };
+      const ab = layout([A, B], [pipe("ab", start, end("b", 400, 20, "left"))]).get(
+        "ab",
+      )!;
+      expect(ab.drawn).toBeUndefined();
+    });
+
+    it("should keep the corner past a face that lies beyond the straight run", () => {
+      const far = { ...faced, face: { x: 90, y: 20 } };
+      const below = body("b", { x: 60, y: 120 });
+      const ab = layout([A, below], [pipe("ab", far, end("b", 80, 120, "top"))]).get(
+        "ab",
+      )!;
+      const [first, corner] = ab.points;
+      const radius = Lines.cornerRadius(ab.width);
+      const run = corner.x - first.x;
+      // The corner keeps its curve, so the drawn end stops two radii short of it.
+      expect(ab.drawn?.[0].x).toBeCloseTo(
+        first.x + Math.max(0, run - 2 * Math.min(radius, run / 2)),
+      );
+      expect(ab.drawn?.[1]).toEqual(corner);
+    });
+  });
+
   describe("a line part", () => {
     /** PART is a 44 by 32 line part with its handles on the middle of its sides. */
     const PART = body("p", { x: 178, y: 4 }, "under", { width: 44, height: 32 });

@@ -470,6 +470,26 @@ var _ = Describe("Validation Rules", func() {
 		},
 	)
 
+	It("Should apply an array default through an alias", func() {
+		source := `
+			@ts output "out"
+
+			Level enum {
+				low  = "low"
+				high = "high"
+			}
+
+			Levels = Level[]
+
+			Item struct {
+				levels Levels = [high]
+			}
+		`
+		resp := MustGenerate(source, "item", loader, p)
+		content := MustContentOf(resp, "types.gen.ts")
+		Expect(content).To(ContainSubstring(`levels: levelsZ.default(["high"]),`))
+	})
+
 	It("Should emit a struct default as a typed object literal", func() {
 		source := `
 			@ts output "out"

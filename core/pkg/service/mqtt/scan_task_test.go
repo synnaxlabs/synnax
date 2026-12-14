@@ -343,7 +343,8 @@ var _ = Describe("Scan task", func() {
 				Eventually(func(g Gomega) {
 					stat := brokerStatus(ctx, dev)
 					g.Expect(stat.Variant).To(Equal(status.VariantWarning))
-					g.Expect(stat.Description).ToNot(BeEmpty())
+					g.Expect(stat.Description).
+						To(ContainSubstring("reads it from its own secrets folder"))
 				}).Should(Succeed())
 				Expect(broker.connectedIDs()).To(HaveLen(1))
 				editBroker(ctx, dev, "auth", mqttbroker.Auth{

@@ -321,12 +321,15 @@ jobs:
       # other linter reports the whole module, so a run still catches a finding on a
       # line no change touched. Lint compiles the export data of each package, and four
       # compiles of the Core at once fill the 16 GB of the runner, which then stops.
+      # Lint reads only the export data, so the compiler sends the object code, which is
+      # 98% of each output, to /dev/null. The cache then holds 0.5 GB, not 24 GB, which
+      # a runner with a slow disk unpacks in under a minute, not 25 min.
       - name: Lint
         shell: bash
         working-directory: ${{ inputs.directory }}
         env:
           CGO_ENABLED: "0"
-          GOFLAGS: -p=2
+          GOFLAGS: -p=2 '-gcflags=all=-dwarf=false -linkobj=/dev/null'
           GOOS: ${{ matrix.goos }}
           COMPLEXITY: funlen,gocognit,maintidx,nestif
           SHARD: ${{ matrix.shard }}
@@ -383,8 +386,8 @@ jobs:
 
   # go fix -diff prints the fixes that the modernizers suggest and fails if there are
   # any. Build constraints hide files, so each GOOS checks its own. It keeps its own
-  # cache, because the lint trim deletes the entries that only go fix uses. The merge
-  # queue skips it, as it does lint.
+  # cache, because lint compiles with other flags, so go fix cannot use its entries. The
+  # merge queue skips it, as it does lint.
   fix:
     name: Go fix (${{ matrix.goos }})
     if: github.event_name != 'merge_group' || inputs.lint_inputs_moved
@@ -417,14 +420,12 @@ jobs:
           go-version-file: ${{ inputs.directory }}/go.mod
           cache: false
 
-      # With no go fix cache yet, the cache of lint shard 1 holds most of the build.
       - name: Key the Go caches
         id: key
         shell: bash
         env:
           DIRECTORY: ${{ inputs.directory }}
           GOOS: ${{ matrix.goos }}
-          SHARD: ${{ inputs.shards > 1 && format('1-of-{0}-', inputs.shards) || '' }}
           SUM:
             ${{ hashFiles(format('{0}/go.sum', inputs.directory),
             '.github/workflows/test.go.yaml') }}
@@ -432,7 +433,6 @@ jobs:
           {
             echo "module=go-fix-$GOOS-$DIRECTORY-"
             echo "sum=go-fix-$GOOS-$DIRECTORY-$SUM-"
-            echo "lint=go-lint-$GOOS-$SHARD$DIRECTORY-"
           } >> "$GITHUB_OUTPUT"
 
       - name: Restore the Go caches
@@ -444,7 +444,6 @@ jobs:
           restore-keys: |
             ${{ steps.key.outputs.sum }}
             ${{ steps.key.outputs.module }}
-            ${{ steps.key.outputs.lint }}
 
       - name: Mark the start of the build
         id: start
@@ -471,9 +470,8 @@ jobs:
           GOOS: ${{ matrix.goos }}
         run: go fix -diff ./...
 
-      # The paths match the lint cache, so the restore can fall back to it. An entry
-      # with an mtime from before the build did not serve this run, and go fix uses no
-      # golangci-lint entry.
+      # An entry with an mtime from before the build did not serve this run, and go fix
+      # uses no golangci-lint entry.
       - name: Trim the Go caches
         if: &save-fix >-
           ${{ success() && github.ref == 'refs/heads/main' && matrix.goos == 'linux' &&
@@ -680,16 +678,34 @@ jobs:
       # these builds of the packages that the suites import, test helpers included.
       # go list -export compiles them and links nothing. go test links every test
       # binary, and the binaries wait on disk for their turn to run, which fills it.
+      # A go command keeps a copy of each package it compiles in its work directory
+      # until it exits, so the packages build in groups of one go command each. With
+      # one command, the restored cache, the new cache entries, and their copies
+      # overflow the disk when a change to Cesium rebuilds the Core.
       - name: Build the packages that the Ginkgo suites import
         if: inputs.warm
         shell: bash
         env:
           GRAPH: ${{ inputs.actiongraph && runner.temp || '' }}
+          PARTS: 8
           RACE: ${{ runner.os != 'macOS' && '-race' || '' }}
+        # Bash sets GROUPS to the group IDs of the user, and macOS has Bash 3.2, which
+        # has no mapfile.
         run: |
-          go list ${RACE:+"$RACE"} \
-            ${GRAPH:+"-debug-actiongraph=$GRAPH/actiongraph-0.json"} \
-            -test -deps -export ./... > /dev/null
+          packages=()
+          while IFS= read -r package; do
+            packages+=("$package")
+          done < <(go list ./...)
+          size=$(( (${#packages[@]} + PARTS - 1) / PARTS ))
+          for ((i = 0; i * size < ${#packages[@]}; i++)); do
+            read -ra flags <<< "$RACE"
+            if [[ -n $GRAPH ]]; then
+              flags+=("-debug-actiongraph=$GRAPH/actiongraph-$i.json")
+            fi
+            go list "${flags[@]}" -test -deps -export "${packages[@]:i*size:size}" \
+              > /dev/null
+            df -h / | tail -1
+          done
         working-directory: ${{ inputs.directory }}
 
       # go test vets the packages that a suite imports, and it caches their vet facts
