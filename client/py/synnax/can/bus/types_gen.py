@@ -122,7 +122,8 @@ class StatusDetails(BaseModel):
     Attributes:
         rack: Is the key of the rack the bus belongs to.
         bus: Is the key of the bus.
-        connected: Is true when a task on the bus holds its adapter open.
+        connected: Is true when a task on the bus holds its adapter open, and false
+            while the controller is bus-off.
         state: Is the state of the bus.
         tx_errors: Is the transmit error counter of the controller, or 0 while the
             adapter is closed.

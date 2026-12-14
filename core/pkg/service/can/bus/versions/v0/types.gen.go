@@ -241,7 +241,8 @@ type StatusDetails struct {
 	Rack rack.Key `json:"rack" msgpack:"rack"`
 	// Bus is the key of the bus.
 	Bus Key `json:"bus" msgpack:"bus"`
-	// Connected is true when a task on the bus holds its adapter open.
+	// Connected is true when a task on the bus holds its adapter open, and false while
+	// the controller is bus-off.
 	Connected bool `json:"connected" msgpack:"connected"`
 	// State is the state of the bus.
 	State State `json:"state" msgpack:"state"`

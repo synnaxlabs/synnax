@@ -275,10 +275,11 @@ text (`lyra/src/status/core/Aggregator.tsx`, `console/src/app/analytics/status.t
 An adapter that is missing is a warning while the session retries, as a serial or TCP
 device that the Driver cannot reach is (`driver/serial/factory.cpp:75-83`).
 `StatusDetails` keeps `connected`, which the Console reads on every kind of device
-(`console/src/platform/device/integration.ts:58`), and gains the state, `tx_errors`,
-`rx_errors`, `error_frames`, `dropped` (frames the host lost), and `overruns` (frames
-the adapter lost). It gains `bus_load` only where the adapter reports it, as Kvaser
-does. These are the fields that CANalyzer, PCAN-View, CanKing, and Vehicle Spy show.
+(`console/src/platform/device/integration.ts:58`) and which is false while the
+controller is bus-off. It gains the state, `tx_errors`, `rx_errors`, `error_frames`,
+`dropped` (frames the host lost), and `overruns` (frames the adapter lost). It gains
+`bus_load` only where the adapter reports it, as Kvaser does. These are the fields that
+CANalyzer, PCAN-View, CanKing, and Vehicle Spy show.
 
 ### 4.4 Faults and recovery
 

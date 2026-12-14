@@ -174,7 +174,8 @@ struct StatusDetails {
     ::synnax::rack::Key rack = 0;
     /// @brief bus is the key of the bus.
     Key bus;
-    /// @brief connected is true when a task on the bus holds its adapter open.
+    /// @brief connected is true when a task on the bus holds its adapter open, and
+    /// false while the controller is bus-off.
     bool connected = false;
     /// @brief state is the state of the bus.
     std::string state = STATE_CLOSED;

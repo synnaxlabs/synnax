@@ -434,7 +434,7 @@ TEST_F(SessionsTest, DoublesBackoffAfterEachFailedOpen) {
 }
 
 /// @brief it should report each state of the controller as the status of the bus, with
-/// its error counters.
+/// its error counters, and as connected unless the controller left the bus.
 TEST_F(SessionsTest, ReportsEachStateOfController) {
     const auto session = this->acquire();
     ASSERT_EVENTUALLY_EQ(this->statuses.last().message, "Connected");
@@ -451,7 +451,10 @@ TEST_F(SessionsTest, ReportsEachStateOfController) {
         ASSERT_EVENTUALLY_EQ(this->statuses.last().details.state, name);
         ASSERT_EQ(this->statuses.last().details.tx_errors, 130);
         ASSERT_EQ(this->statuses.last().details.rx_errors, 12);
-        ASSERT_TRUE(this->statuses.last().details.connected);
+        ASSERT_EQ(
+            this->statuses.last().details.connected,
+            state != ErrorState::BUS_OFF
+        );
     }
 }
 
@@ -639,7 +642,7 @@ TEST_F(SessionsTest, TakesTimeOfAdapter) {
     ASSERT_EQ(got.size(), 2U);
     ASSERT_EQ(got[0].time, x::telem::Timestamp(start));
     ASSERT_EQ(got[1].time, x::telem::Timestamp(start + 10 * ms));
-    const std::string adapter = "Frames take the time of the clock of the adapter.";
+    const std::string adapter = "Frame times come from the clock of the adapter.";
     ASSERT_EVENTUALLY_TRUE(this->statuses.last().description.ends_with(adapter));
     const x::telem::Timestamp host(start + 15 * ms);
     this->backend->push({testutil::data_frame(0x100, {}, host)});
@@ -678,7 +681,7 @@ TEST_F(SessionsTest, TakesTimeOfHost) {
     const auto session = this->acquire();
     this->settle(session);
     ASSERT_TRUE(this->statuses.last().description.ends_with(
-        "Frames take the time at which the host receives them."
+        "Frame times come from the clock of the host."
     ));
 }
 }

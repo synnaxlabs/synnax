@@ -100,7 +100,10 @@ export const statusDetailsZ = z.object({
   rack: rack.keyZ,
   /** bus is the key of the bus. */
   bus: keyZ,
-  /** connected is true when a task on the bus holds its adapter open. */
+  /**
+   * connected is true when a task on the bus holds its adapter open, and false while
+   * the controller is bus-off.
+   */
   connected: z.boolean().default(false),
   /** state is the state of the bus. */
   state: stateZ.default("closed"),
