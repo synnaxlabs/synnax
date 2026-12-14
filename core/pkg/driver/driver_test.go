@@ -165,7 +165,7 @@ var _ = Describe("Integrations", func() {
 	}
 	DescribeTable("Should hold the integrations that the Driver runs on a platform",
 		func(goos string, extra ...string) {
-			Expect(driver.Integrations(goos)).
+			Expect(driver.ResolveIntegrations(goos, nil, nil)).
 				To(ConsistOf(append(slices.Clone(common), extra...)))
 		},
 		Entry("linux", "linux", "can", "ni"),
@@ -174,7 +174,8 @@ var _ = Describe("Integrations", func() {
 	)
 
 	It("Should return the integrations in order", func() {
-		Expect(slices.IsSorted(driver.Integrations("linux"))).To(BeTrue())
+		Expect(slices.IsSorted(driver.ResolveIntegrations("linux", nil, nil))).
+			To(BeTrue())
 	})
 })
 

@@ -185,9 +185,9 @@ var ErrNotLoaded = errors.New("embedded Driver did not load")
 
 var _ config.Config[Config] = Config{}
 
-// Integrations returns the integrations that the embedded Driver runs on the platform
+// integrations returns the integrations that the embedded Driver runs on the platform
 // goos, which takes the values of runtime.GOOS.
-func Integrations(goos string) []string {
+func integrations(goos string) []string {
 	integrations := []string{
 		"arc",
 		"ethercat",
@@ -212,13 +212,12 @@ func Integrations(goos string) []string {
 }
 
 // ResolveIntegrations returns the integrations that the embedded Driver runs on goos:
-// enabled when it holds any, and otherwise each one of Integrations that disabled does
-// not hold.
+// enabled when it holds any, and otherwise each one that disabled does not hold.
 func ResolveIntegrations(goos string, enabled, disabled []string) []string {
 	if len(enabled) > 0 {
 		return lo.Uniq(enabled)
 	}
-	return lo.Filter(Integrations(goos), func(i string, _ int) bool {
+	return lo.Filter(integrations(goos), func(i string, _ int) bool {
 		return !lo.Contains(disabled, i)
 	})
 }
@@ -227,7 +226,7 @@ func ResolveIntegrations(goos string, enabled, disabled []string) []string {
 // integration, or an integration that the embedded Driver does not run on goos. Each
 // error lists the values that it accepts.
 func CheckIntegrations(v *validate.Validator, field, goos string, values []string) {
-	runs := Integrations(goos)
+	runs := integrations(goos)
 	for _, i := range values {
 		if !rack.Integration(i).IsValid() {
 			v.Ternaryf(
