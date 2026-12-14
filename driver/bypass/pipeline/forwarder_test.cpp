@@ -3158,6 +3158,51 @@ TEST_F(ForwarderSpoolTest, ShowsASpillSyncThatFailsAtClose) {
     ASSERT_TRUE(std::ranges::is_sorted(server->written_values()));
 }
 
+/// @brief it should show the drop count with a failed close of a spill segment, so
+/// the status does not hide the loss.
+TEST_F(ForwarderSpoolTest, ShowsTheDropCountWithAFailedSpillClose) {
+    // The spill fits in one segment, so its first sync is the one at its close.
+    auto syncs = std::make_shared<std::atomic<int>>(-1);
+    this->spool = nullptr;
+    this->spool = ASSERT_NIL_P(
+        spool::Spool::open({
+            .dir = this->dir,
+            .on_sync = [syncs](const x::errors::Error &err) {
+                if (syncs->load() >= 0 && (*syncs)++ == 0)
+                    return x::errors::Error("test.disk", "disk failed");
+                return err;
+            },
+        })
+    );
+    const auto server = std::make_shared<GatedFactory>();
+    const auto warnings = std::make_shared<Warnings>();
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.budget = std::make_shared<Budget>(4 * FRAME_SIZE),
+         .warn = record(warnings),
+         .spool = this->spool,
+         .segment_header = segment_header()}
+    );
+    x::defer::defer release([&server] { server->allow(1000); });
+    ASSERT_NIL(forwarder.write(frame(0)));
+    ASSERT_EVENTUALLY_EQ(server->started.load(), 1);
+    *syncs = 0;
+    constexpr size_t frames = 20;
+    for (size_t i = 1; i < frames; i++)
+        ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
+    // The commits of the replay lack control, so its frames drop.
+    server->uncontrolled = true;
+    server->allow(frames);
+    ASSERT_EVENTUALLY_TRUE(forwarder.dropped().uncontrolled > 0);
+    ASSERT_EVENTUALLY_TRUE(std::ranges::any_of(warnings->snapshot(), [](const auto &w) {
+        return w.first == "Failed to store spooled frames" &&
+               w.second.starts_with("Frames written while the queue was full") &&
+               w.second.contains("because the task lacked control");
+    }));
+    static_cast<void>(forwarder.close());
+}
+
 /// @brief it should keep a failed close of a spill segment on the task status after
 /// a later outage segment closes.
 TEST_F(ForwarderSpoolTest, KeepsAFailedSpillCloseAfterAnOutageSegment) {
