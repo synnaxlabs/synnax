@@ -575,7 +575,8 @@ describe("Schematic.Node.BUILTINS", () => {
         ["iso_valve", 0, [{}]],
         ["iso_valve", 1, [{}, { selectors: [ISO_BODY], fill: GRAY }]],
         ["iso_pump", 1, [{}, { selectors: [ISO_BODY], fill: GRAY }]],
-        ["iso_agitator", 1, [{}, { selectors: [ISO_BODY], fill: GRAY }]],
+        // An agitator is drawn in lines alone, so its strokes take the gray.
+        ["iso_agitator", 1, [{}, { stroke: GRAY }]],
         ["iso_thruster", 1, [{}, { selectors: [ISO_BODY], fill: GRAY }]],
         [
           "iso_normally_open_solenoid_valve",
@@ -588,7 +589,7 @@ describe("Schematic.Node.BUILTINS", () => {
           [{}, { selectors: [".pluto-solenoid-valve__coil"], fill: GRAY }],
         ],
       ])(
-        "should show the state of %s at %d with a gray fill, not its entry colors",
+        "should show the state of %s at %d in gray, not its entry colors",
         async (name, value, paints) => {
           await expectPaints(name, value, paints);
         },
