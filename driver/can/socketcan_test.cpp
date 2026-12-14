@@ -22,7 +22,6 @@
 #include <optional>
 #include <string>
 #include <thread>
-#include <tuple>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -295,19 +294,12 @@ TEST_F(VCANTest, SessionJoinsMessagesOfSeveralFrames) {
         .extended = true,
         .transport = synnax::icd::FastPacketTransport{},
     };
-    const auto long_data = testutil::bytes(1785);
-    const auto packet_data = testutil::bytes(223);
-    for (const auto &[can, frames, data]: {
-             std::tuple{
-                 faults,
-                 testutil::transfer(0x21, testutil::ALL, 0xFECA, long_data),
-                 long_data,
-             },
-             std::tuple{
-                 position,
-                 testutil::fast_packet(0x0DF80521, 4, packet_data),
-                 packet_data,
-             },
+    // The receive buffer of a socket holds about 222 frames, so a burst of the 256
+    // frames of the largest J1939 message can overflow it.
+    const auto data = testutil::bytes(MAX_FAST_PACKET_LENGTH);
+    for (const auto &[can, frames]: {
+             std::pair{faults, testutil::transfer(0x21, testutil::ALL, 0xFECA, data)},
+             std::pair{position, testutil::fast_packet(0x0DF80521, 4, data)},
          }) {
         const auto sub = session->subscribe({selector(can)});
         const auto before = x::telem::Timestamp::now();
@@ -316,8 +308,9 @@ TEST_F(VCANTest, SessionJoinsMessagesOfSeveralFrames) {
         const auto after = x::telem::Timestamp::now();
         std::vector<Message> got;
         const auto drops = ASSERT_NIL_P(sub->read(got, TIMEOUT, 1));
-        ASSERT_EQ(got.size(), 1U);
+        EXPECT_EQ(drops.host, 0U);
         EXPECT_EQ(drops.transfers, 0U);
+        ASSERT_EQ(got.size(), 1U);
         const auto &m = std::get<Joined>(got[0]);
         EXPECT_EQ(m.id & ~PRIORITY_MASK, can.id & ~PRIORITY_MASK);
         EXPECT_EQ(*m.data, data);

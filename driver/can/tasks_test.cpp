@@ -355,7 +355,7 @@ TEST(Source, ReadsShortMessageOnlyWithDefault) {
         second.start_bit = 72;
         if (has_default) second.default_ = x::payload::Unsigned{0};
         std::get<synnax::icd::BinaryPayload>(f.ic.messages[0].payload)
-            .fields.push_back(second);
+            .fields.emplace_back(second);
         f.reads[0].bindings.push_back({.field = second.key, .channel = 3});
         f.channels.emplace(3, channel(3, x::telem::FLOAT64_T));
         const auto backend = std::make_shared<testutil::Backend>();
