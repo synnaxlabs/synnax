@@ -15,9 +15,9 @@
 #
 # Each checkout makes its report with its own generator. The script writes
 # <out-dir>/status (same, changed, or error) and <out-dir>/diff (the unified diff of the
-# two reports, or the tail of the failed generator's output). It exits non-zero when the
-# head report fails. A base can predate a report, so a failed base report records error
-# and exits zero.
+# two reports, or the exit status and the output tail of the failed generator). It exits
+# non-zero when the head report fails. A base can predate a report, so a failed base
+# report records error and exits zero.
 
 set -euo pipefail
 
@@ -92,11 +92,15 @@ fi
 for side in head base; do
     dir=$base
     [ "$side" = head ] && dir=$head
-    if ! (cd "$dir" && report "$dir") > "$out/$side.txt" 2> "$out/$side.log"; then
+    # The tail of the output stays in memory, so a full disk cannot drop it.
+    code=0
+    log=$( (cd "$dir" && report "$dir") 2>&1 > "$out/$side.txt" | tail -n 40) \
+        || code=$?
+    if [ "$code" -ne 0 ]; then
         echo error > "$out/status"
         {
-            echo "The $side report failed:"
-            tail -n 40 "$out/$side.log"
+            echo "The $side report failed with exit status $code:"
+            echo "$log"
         } > "$out/diff"
         cat "$out/diff" >&2
         [ "$side" = base ] && exit 0

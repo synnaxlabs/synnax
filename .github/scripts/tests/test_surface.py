@@ -19,7 +19,8 @@ SCRIPT = Path(__file__).resolve().parents[1] / "surface.sh"
 class Compare:
     """Runs surface.sh over two checkouts, with uv and go faked to print report.txt.
     The fake affected command prints affected.txt of the head, and fails when the head
-    holds affected-fails."""
+    holds affected-fails. The fake dump command prints fail.txt and exits 3 when the
+    checkout holds it."""
 
     def __init__(self, tmp_path: Path) -> None:
         self.base = tmp_path / "base"
@@ -39,7 +40,9 @@ class Compare:
             "*affected*)\n"
             "  [ -f ../affected-fails ] && exit 1\n"
             "  cat ../affected.txt 2>/dev/null; exit 0 ;;\n"
-            "*dump*) cat ../report.txt ;;\n"
+            "*dump*)\n"
+            "  [ -f ../fail.txt ] && { cat ../fail.txt >&2; exit 3; }\n"
+            "  cat ../report.txt ;;\n"
             "esac\n"
         )
         go.chmod(0o755)
@@ -88,6 +91,17 @@ class TestSurface:
         (compare.head / "report.txt").write_text("a\n")
         assert compare.run() == 0
         assert compare.status == "error"
+
+    def test_writes_the_exit_status_and_output_of_a_failed_report(
+        self, compare: Compare
+    ) -> None:
+        (compare.head / "report.txt").write_text("a\n")
+        (compare.head / "affected.txt").write_text("gorp/bind.go\n")
+        (compare.base / "fail.txt").write_text("no space left on device\n")
+        assert compare.run("core") == 0
+        diff = (compare.out / "diff").read_text()
+        assert diff.startswith("The base report failed with exit status 3:\n")
+        assert "no space left on device" in diff
 
     def test_exits_non_zero_when_the_head_report_fails(self, compare: Compare) -> None:
         (compare.base / "report.txt").write_text("a\n")
