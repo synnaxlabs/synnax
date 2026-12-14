@@ -47,15 +47,16 @@ TEST(OrderTest, KeepsTheFirstMarkOfASegment) {
     ASSERT_TRUE(order.blocked(b, {7}, at(11)));
 }
 
-/// @brief it should block the owner that gave a segment away on its marks.
+/// @brief it should give the marks of a given segment to the drainer, which blocks no
+/// forwarder.
 TEST(OrderTest, MovesTheMarksOfAGivenSegment) {
     Order order;
     const auto a = order.owner();
-    order.set_channels(1, {7});
     order.mark_segment(1, a, 7, at(10));
     ASSERT_FALSE(order.blocked(a, {7}, at(11)));
     order.give(1, Order::DRAINER);
-    ASSERT_TRUE(order.blocked(a, {7}, at(11)));
+    ASSERT_TRUE(order.blocked(a, {7}, at(11), true));
+    ASSERT_FALSE(order.blocked(a, {7}, at(11)));
 }
 
 /// @brief it should give the drainer the earliest mark of a forwarder that shares a
@@ -84,44 +85,13 @@ TEST(OrderTest, LetsOneOfTwoWaitingForwardersWithCrossedMarksGoFirst) {
     order.mark_segment(2, b, 1, at(20));
     order.mark_segment(3, a, 1, at(30));
     order.set_waiting(a, at(30));
-    ASSERT_TRUE(order.blocked(a, {1}, at(30), false));
+    ASSERT_TRUE(order.blocked(a, {1}, at(30)));
     order.set_waiting(b, at(20));
-    ASSERT_FALSE(order.blocked(b, {1}, at(20), false));
-    ASSERT_TRUE(order.blocked(a, {1}, at(30), false));
+    ASSERT_FALSE(order.blocked(b, {1}, at(20)));
+    ASSERT_TRUE(order.blocked(a, {1}, at(30)));
     // The tie-break holds only while the blocker waits.
     order.set_done(a);
-    ASSERT_TRUE(order.blocked(b, {1}, at(20), false));
-}
-
-/// @brief it should not count a drainer mark while another owner holds any channel of
-/// its segment, since the Core refuses the drainer's writer on all of them then.
-TEST(OrderTest, SkipsTheDrainerWhileAnotherOwnerHoldsAChannelOfItsSegment) {
-    Order order;
-    const auto a = order.owner();
-    const auto b = order.owner();
-    order.set_channels(1, {1, 3});
-    order.mark_segment(1, Order::DRAINER, 3, at(10));
-    ASSERT_TRUE(order.blocked(b, {3}, at(11)));
-    order.set_open(a, {1});
-    ASSERT_FALSE(order.blocked(b, {3}, at(11)));
-    order.set_closed(a);
-    ASSERT_TRUE(order.blocked(b, {3}, at(11)));
-    order.remove_segment(1);
-    ASSERT_TRUE(order.empty());
-}
-
-/// @brief it should count a drainer mark of a segment with no channels, and report
-/// the segment, since it cannot tell if the Core refuses the drainer.
-TEST(OrderTest, CountsTheDrainerOfASegmentWithNoChannels) {
-    Order order;
-    const auto a = order.owner();
-    const auto b = order.owner();
-    order.mark_segment(1, Order::DRAINER, 3, at(10));
-    order.set_open(a, {3});
-    ASSERT_TRUE(order.blocked(b, {3}, at(11)));
-    ASSERT_TRUE(order.unlisted());
-    order.remove_segment(1);
-    ASSERT_FALSE(order.unlisted());
+    ASSERT_TRUE(order.blocked(b, {1}, at(20)));
 }
 
 /// @brief it should move the marks of a segment forward as its frames go out, so two
@@ -140,24 +110,14 @@ TEST(OrderTest, AdvancesTheMarksOfASegment) {
     ASSERT_FALSE(order.blocked(b, {7}, at(29)));
 }
 
-/// @brief it should count the marks of the drainer only when asked, and only while no
-/// other owner has a writer open on the channel.
-TEST(OrderTest, CountsTheDrainerOnlyWhileNoWriterHoldsTheChannel) {
+/// @brief it should count the marks of the drainer only when asked.
+TEST(OrderTest, CountsTheDrainerOnlyWhenAsked) {
     Order order;
     const auto a = order.owner();
-    const auto b = order.owner();
-    order.set_channels(1, {7});
     order.mark_segment(1, Order::DRAINER, 7, at(10));
-    ASSERT_TRUE(order.blocked(a, {7}, at(11)));
-    ASSERT_FALSE(order.blocked(a, {7}, at(11), false));
-    order.set_open(b, {7});
     ASSERT_FALSE(order.blocked(a, {7}, at(11)));
-    order.set_open(a, {7});
-    ASSERT_FALSE(order.blocked(b, {7}, at(11)));
-    order.set_closed(b);
-    ASSERT_FALSE(order.blocked(b, {7}, at(11)));
-    order.set_closed(a);
-    ASSERT_TRUE(order.blocked(b, {7}, at(11)));
+    ASSERT_TRUE(order.blocked(a, {7}, at(11), true));
+    ASSERT_FALSE(order.blocked(a, {7}, at(10), true));
 }
 
 }

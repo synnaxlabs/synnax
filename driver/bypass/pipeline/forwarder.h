@@ -1338,15 +1338,6 @@ class Forwarder {
     /// @brief shows on the task status that the backlog waits for the frames of
     /// another writer.
     void show_turn_wait() {
-        if (this->order->unlisted()) {
-            this->show(
-                "Waiting for an outage segment with no channels",
-                "The Driver lost the channels of a segment from the Core outage, so "
-                "this task waits for the drainer to send it before it sends its own "
-                "outage. Restart the Driver."
-            );
-            return;
-        }
         this->show(
             "Waiting for frames from another task",
             "Another task wrote these channels earlier during the Core outage. This "
@@ -2093,14 +2084,14 @@ class Forwarder {
                 // The marks of the segment stay at its first frame that the Core has
                 // not confirmed, so a later replay of that frame keeps its place.
                 // Before the replay yields to an earlier writer, it confirms its
-                // frames, or that writer would wait for this mark. The drainer waits
-                // for this forwarder instead, as an open writer can keep the Core from
+                // frames, or that writer would wait for this mark. Only the drainer
+                // waits for this forwarder, as the live writer keeps the Core from
                 // taking the frames of the drainer.
                 const auto time = fr && this->order != nullptr
                                     ? spool::first_timestamp(reader->header, *fr)
                                     : std::nullopt;
                 if (ordered && time &&
-                    this->order->blocked(this->owner, *fr->channels, *time, false)) {
+                    this->order->blocked(this->owner, *fr->channels, *time)) {
                     if (unconfirmed > 0)
                         if (const auto c_err = confirm(before)) return c_err;
                     this->order->set_waiting(this->owner, *time);
@@ -2816,8 +2807,6 @@ class Forwarder {
             {
                 std::lock_guard lock(this->mu);
                 this->current = writer.get();
-                if (this->order != nullptr)
-                    this->order->set_open(this->owner, this->config.channels);
                 this->retrying = false;
                 this->set_reachable(true);
             }
@@ -2866,7 +2855,6 @@ class Forwarder {
             {
                 std::lock_guard lock(this->mu);
                 this->current = nullptr;
-                if (this->order != nullptr) this->order->set_closed(this->owner);
             }
             watcher.join();
             if (this->on_close) this->on_close();

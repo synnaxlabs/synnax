@@ -6789,10 +6789,6 @@ TEST_F(ForwarderSpoolTest, SpillsNoFrameOfWhichTheTaskHeldNoChannel) {
     ASSERT_EQ(forwarder.dropped().total(), 0);
 }
 
-/// @brief it should open after an outage at the authority that the task lowered to
-/// during the outage, and replay the changes of the outage at most at it, so the
-/// reconnect does not take back a channel that the task gave up.
-
 /// @brief it should open after an outage at the newest authority of the outage, and
 /// send none of its changes, so the reconnect does not take back a channel that the
 /// task gave up.
