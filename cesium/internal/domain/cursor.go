@@ -44,7 +44,8 @@ type currentRange interface {
 	// TimeRange returns the time range of the current range.
 	TimeRange() telem.TimeRange
 	// First returns the stamp of the first sample of the current range, or the start of
-	// the range when the layout does not store that stamp.
+	// the range when the layout does not store that stamp. With a clock, it is the
+	// stamp of the sample of that clock at Alignment.
 	First() telem.TimeStamp
 	// Alignment returns the alignment of the first sample of the current range.
 	Alignment() telem.Alignment
