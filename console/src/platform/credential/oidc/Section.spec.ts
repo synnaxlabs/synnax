@@ -280,7 +280,7 @@ describe("OIDC section", () => {
       expect(screen.queryByText(token)).toBeNull();
     });
 
-    it("should copy a link that carries the new code", async () => {
+    it("should copy a link or the code of a new invite", async () => {
       const writeText = stubClipboardWriteText();
       const { client, server } = await open({ userActions: ALL });
       const remote = createCore("remote", {
@@ -291,10 +291,13 @@ describe("OIDC section", () => {
       fireEvent.click(await screen.findByText(CREATE));
       await waitFor(() => expect(server.invites).toHaveLength(1));
       const token = `syi_${server.invites[0].key}`;
-      fireEvent.click(await screen.findByText("Copy link"));
+      fireEvent.click(await screen.findByText("Copy invite link"));
       await waitFor(() =>
         expect(writeText).toHaveBeenCalledWith(Core.createInviteLink(remote, token)),
       );
+      expect(screen.queryByText(token)).toBeNull();
+      fireEvent.click(screen.getByText("Copy code"));
+      await waitFor(() => expect(writeText).toHaveBeenLastCalledWith(token));
     });
 
     // 0.0.0.0 reaches the local server but is not a loopback address.
@@ -306,7 +309,7 @@ describe("OIDC section", () => {
       fireEvent.click(await screen.findByText(CREATE));
       await waitFor(() => expect(server.invites).toHaveLength(1));
       const token = `syi_${server.invites[0].key}`;
-      fireEvent.click(await screen.findByText("Copy link"));
+      fireEvent.click(await screen.findByText("Copy invite link"));
       await waitFor(() =>
         expect(writeText).toHaveBeenCalledWith(Core.createInviteLink(remote, token)),
       );
@@ -323,7 +326,8 @@ describe("OIDC section", () => {
           "A link needs a Core with TLS or password login, so share the code.",
         ),
       ).toBeTruthy();
-      expect(screen.queryByText("Copy link")).toBeNull();
+      expect(screen.getByText(`syi_${server.invites[0].key}`)).toBeTruthy();
+      expect(screen.queryByText("Copy invite link")).toBeNull();
     });
 
     it("should offer no link to a Core at a loopback address", async () => {
@@ -336,7 +340,8 @@ describe("OIDC section", () => {
           "This Core's address works only on this computer, so share the code.",
         ),
       ).toBeTruthy();
-      expect(screen.queryByText("Copy link")).toBeNull();
+      expect(screen.getByText(`syi_${server.invites[0].key}`)).toBeTruthy();
+      expect(screen.queryByText("Copy invite link")).toBeNull();
     });
 
     it("should revoke a live invite and hide its code", async () => {
