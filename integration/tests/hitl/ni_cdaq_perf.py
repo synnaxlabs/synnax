@@ -38,24 +38,29 @@ class CDAQDigitalWriteLatency(CDAQDigitalWrite):
         if self.tsk is None:
             self.fail("Task not configured")
         latencies_ms: list[float] = []
-        with (
-            self.tsk.run(),
-            self.client.open_streamer(_STATE) as streamer,
-            self.client.open_writer(
-                sy.Timestamp.now(),
-                [_CMD, "hitl_cdaq_do_cmd_time"],
-                enable_auto_commit=True,
-            ) as writer,
-        ):
-            for i in range(_WARMUP + _COMMANDS):
-                value = 1 - i % 2
-                start = time.perf_counter()
-                writer.write({_CMD: value, "hitl_cdaq_do_cmd_time": sy.Timestamp.now()})
-                if not latency.wait_for(
-                    streamer, _STATE, partial(eq, value), timeout_s=_STATE_TIMEOUT_S
-                ):
-                    self.fail(f"No state {value} in {_STATE_TIMEOUT_S} s")
-                latencies_ms.append((time.perf_counter() - start) * 1000)
+        with self.tsk.run(), self.client.open_streamer(_STATE) as streamer:
+            try:
+                with self.client.open_writer(
+                    sy.Timestamp.now(),
+                    [_CMD, "hitl_cdaq_do_cmd_time"],
+                    enable_auto_commit=True,
+                ) as writer:
+                    for i in range(_WARMUP + _COMMANDS):
+                        value = 1 - i % 2
+                        start = time.perf_counter()
+                        now = sy.Timestamp.now()
+                        writer.write({_CMD: value, "hitl_cdaq_do_cmd_time": now})
+                        if not latency.wait_for(
+                            streamer,
+                            _STATE,
+                            partial(eq, value),
+                            timeout_s=_STATE_TIMEOUT_S,
+                        ):
+                            self.fail(f"No state {value} in {_STATE_TIMEOUT_S} s")
+                        latencies_ms.append((time.perf_counter() - start) * 1000)
+            finally:
+                # Runs after the writer closes, so its writer can take DO0.
+                self.turn_off_outputs()
         latency.check(
             self,
             "command_to_state",

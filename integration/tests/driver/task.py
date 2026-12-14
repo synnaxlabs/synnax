@@ -1132,6 +1132,11 @@ class WriteTaskCase[TaskT: Task](TaskCase[TaskT]):
         """Check that the device holds the last round of commands. Runs before the task
         stops, because a stopping task drops the commands it has not written."""
 
+    def turn_off_outputs(self) -> None:
+        """Set the outputs to a safe state, and wait until the task writes it. Runs
+        before the task stops on every path, because a Driver leaves its outputs as they
+        are when a task stops."""
+
     def _state_keys(self, task: TaskT) -> list[int]:
         """Return the state channels of the commands, in the order of the command
         channels. Empty when the task reports no states."""
@@ -1142,17 +1147,20 @@ class WriteTaskCase[TaskT: Task](TaskCase[TaskT]):
         assert self.tsk is not None
         self.log("Testing: Send commands")
         with self.tsk.run(timeout=self.COMMAND_TIMEOUT):
-            send_and_verify_commands(
-                self.client,
-                cmd_keys=self._channel_keys(self.tsk),
-                writer_name=f"{self.task_name}_test_writer",
-                task_name=self.tsk.name,
-                task_key=self.tsk.key,
-                command_values=self.command_values,
-                state_keys=self._state_keys(self.tsk),
-                state_values=self.state_values,
-            )
-            self.assert_written()
+            try:
+                send_and_verify_commands(
+                    self.client,
+                    cmd_keys=self._channel_keys(self.tsk),
+                    writer_name=f"{self.task_name}_test_writer",
+                    task_name=self.tsk.name,
+                    task_key=self.tsk.key,
+                    command_values=self.command_values,
+                    state_keys=self._state_keys(self.tsk),
+                    state_values=self.state_values,
+                )
+                self.assert_written()
+            finally:
+                self.turn_off_outputs()
 
     def test_reconfigure_name(self) -> None:
         """Rename the task, verify it persists, then send commands again."""
@@ -1172,14 +1180,17 @@ class WriteTaskCase[TaskT: Task](TaskCase[TaskT]):
             )
 
         with self.tsk.run(timeout=self.COMMAND_TIMEOUT):
-            send_and_verify_commands(
-                self.client,
-                cmd_keys=self._channel_keys(self.tsk),
-                writer_name=f"{new_name}_test_writer",
-                task_name=self.tsk.name,
-                task_key=self.tsk.key,
-                command_values=self.command_values,
-                state_keys=self._state_keys(self.tsk),
-                state_values=self.state_values,
-            )
-            self.assert_written()
+            try:
+                send_and_verify_commands(
+                    self.client,
+                    cmd_keys=self._channel_keys(self.tsk),
+                    writer_name=f"{new_name}_test_writer",
+                    task_name=self.tsk.name,
+                    task_key=self.tsk.key,
+                    command_values=self.command_values,
+                    state_keys=self._state_keys(self.tsk),
+                    state_values=self.state_values,
+                )
+                self.assert_written()
+            finally:
+                self.turn_off_outputs()
