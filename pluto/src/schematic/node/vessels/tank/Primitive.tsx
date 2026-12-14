@@ -86,6 +86,8 @@ const Stand = ({ supports, outline, pipes }: StandProps): ReactElement | null =>
   return (
     <>
       <defs>
+        {/* A mask's shapes take the stroke of the symbol around it, and a light stroke
+            in a mask shows the supports along the outline and each pipe's band. */}
         <mask
           id={id}
           maskUnits="userSpaceOnUse"
@@ -93,6 +95,7 @@ const Stand = ({ supports, outline, pipes }: StandProps): ReactElement | null =>
           y={-FAR}
           width={2 * FAR}
           height={2 * FAR}
+          stroke="none"
         >
           <path d={EVERYWHERE} fill="white" />
           <path d={outline + pipes} fill="black" />
@@ -202,8 +205,8 @@ export const Tank = ({
         const where = frame(dimensions, middle, strokeWidth, edge, along);
         const flanged = (nozzle.ends ?? look) === "flanged";
         const tube = line?.tube ?? Nozzle.BLIND;
-        const opening = Nozzle.opening(where, tube, strokeWidth, 1, flanged, blind);
-        // A pipe's look starts where the flange stands.
+        const opening = Nozzle.opening(where, tube, strokeWidth, 1, { flanged, blind });
+        // The pipe and its look begin at the face of the nozzle's neck.
         const start = xy.translate(where.at, xy.scale(where.out, opening.start));
         return [{ id, opening, start }];
       })
