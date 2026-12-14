@@ -26,7 +26,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Duplex } from "node:stream";
-import { TLSSocket } from "node:tls";
+import { type SecureContextOptions, TLSSocket } from "node:tls";
 
 import { binary, sleep, TimeSpan, url } from "@synnaxlabs/x";
 import {
@@ -61,6 +61,13 @@ const messageZ = z.object({ message: z.string() });
 const BUN_GROUPS = "X25519MLKEM768:X25519:P-256:P-384:MLKEM1024";
 
 const KEY_ARGS = "-newkey rsa:2048 -nodes -days 1";
+
+// Returns the options of the contexts that trust certificates. The others probe the
+// key exchange groups of the runtime.
+const trustingContexts = (
+  calls: Array<[options?: SecureContextOptions]>,
+): SecureContextOptions[] =>
+  calls.flatMap(([options]) => (options?.ca == null ? [] : [options]));
 
 const openssl = (dir: string, args: string): void => {
   execFileSync("openssl", args.split(" "), { cwd: dir, stdio: "ignore" });
@@ -262,7 +269,7 @@ describe("trustCA", () => {
       stream.closeSend();
     }
     // One context trusts the CA for the Core, and one trusts the defaults for a proxy.
-    expect(create).toHaveBeenCalledTimes(2);
+    expect(trustingContexts(create.mock.calls)).toHaveLength(2);
   });
 
   describe("with the CA in the system certificate store", () => {
@@ -387,9 +394,18 @@ describe("trustCA", () => {
     const ecdhCurveOf = async (
       openssl: string,
       defaultCurve = "auto",
+      configured?: string,
     ): Promise<unknown> => {
       const nodeTLS = process.getBuiltinModule("node:tls");
-      const createSecureContext = vi.fn(nodeTLS.createSecureContext);
+      // A context without ecdhCurve gets the configured groups, as from an OpenSSL
+      // configuration.
+      const createSecureContext = vi.fn((options?: SecureContextOptions) =>
+        nodeTLS.createSecureContext(
+          options?.ecdhCurve == null && configured != null
+            ? { ...options, ecdhCurve: configured }
+            : options,
+        ),
+      );
       const getBuiltinModule = process.getBuiltinModule.bind(process);
       const tls = { ...nodeTLS, DEFAULT_ECDH_CURVE: defaultCurve, createSecureContext };
       vi.spyOn(process, "getBuiltinModule").mockImplementation((id: string) =>
@@ -401,7 +417,7 @@ describe("trustCA", () => {
         Object.create(process, { versions: { value: versions } }),
       );
       await trustCA(ca).ready?.();
-      return createSecureContext.mock.calls[0][0]?.ecdhCurve;
+      return trustingContexts(createSecureContext.mock.calls)[0]?.ecdhCurve;
     };
 
     it.each(["3.5.0", "3.5.0+quic", "4.0.0"])(
@@ -422,6 +438,10 @@ describe("trustCA", () => {
 
     it("should keep the groups in tls.DEFAULT_ECDH_CURVE", async () => {
       expect(await ecdhCurveOf("3.5.0", "X25519")).toBeUndefined();
+    });
+
+    it("should keep the groups of an OpenSSL configuration", async () => {
+      expect(await ecdhCurveOf("3.5.0", "auto", "X25519:P-256")).toBeUndefined();
     });
   });
 
@@ -567,7 +587,7 @@ describe("connector setup", () => {
     onTestFinished(() => create.mockRestore());
     const connector = defaultConnector();
     await connector.ready?.();
-    expect(create).toHaveBeenCalledTimes(1);
+    expect(trustingContexts(create.mock.calls)).toHaveLength(1);
   });
 
   it("should report a failed setup from ready", async () => {
