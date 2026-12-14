@@ -35,25 +35,23 @@ var _ = Describe("ErrorProvider", func() {
 		Entry("subject taken", control.ErrSubjectTaken, "sy.control.subject_taken"),
 		Entry("held", control.ErrHeld, "sy.control.unauthorized.held"),
 	)
-	It("Should encode a held error with a validation cause as held", func() {
-		err := control.HeldError{
-			Message: "cannot write to time range",
-			Cause:   validate.ErrValidation,
-		}
-		Expect(err).To(SatisfyAll(
-			MatchError(control.ErrHeld),
-			MatchError(control.ErrUnauthorized),
-			MatchError(validate.ErrValidation),
-		))
-		codec := errors.NewCodec(control.ErrorProvider(), validate.ErrorProvider())
-		pld := codec.Encode(err, false)
-		Expect(pld.Type).To(Equal("sy.control.unauthorized.held"))
-		Expect(codec.Decode(pld)).To(SatisfyAll(
-			MatchError(control.ErrHeld),
-			MatchError(control.ErrUnauthorized),
-			MatchError(ContainSubstring("cannot write to time range")),
-		))
-	})
+	It(
+		"Should encode a validation error marked held as a held validation error",
+		func() {
+			err := errors.Mark(
+				errors.Wrap(validate.ErrValidation, "cannot write to time range"),
+				control.ErrHeld,
+			)
+			codec := errors.NewCodec(control.ErrorProvider(), validate.ErrorProvider())
+			pld := codec.Encode(err, false)
+			Expect(pld.Type).To(Equal("sy.validation.held"))
+			Expect(codec.Decode(pld)).To(SatisfyAll(
+				MatchError(control.ErrHeld),
+				MatchError(validate.ErrValidation),
+				MatchError(Equal("cannot write to time range")),
+			))
+		},
+	)
 	DescribeTable("Should not repeat the sentinel message on each hop",
 		func(sentinel error) {
 			err := errors.Wrap(sentinel, "ch 5")

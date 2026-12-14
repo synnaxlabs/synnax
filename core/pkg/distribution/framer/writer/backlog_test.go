@@ -11,6 +11,7 @@ package writer_test
 
 import (
 	"context"
+	"fmt"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -26,6 +27,7 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	xtime "github.com/synnaxlabs/x/time"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Backlog writer", func() {
@@ -74,6 +76,14 @@ var _ = Describe("Backlog writer", func() {
 				telem.NewSeries(values),
 			},
 		)
+	}
+
+	// storageCause returns the refusal of a channel with its secondary causes.
+	storageCause := func(err error) string {
+		GinkgoHelper()
+		chErr, ok := errors.AsType[channel.Error](err)
+		Expect(ok).To(BeTrue())
+		return fmt.Sprintf("%+v", chErr.Err)
 	}
 
 	commit := func(w *writer.Writer) {
@@ -137,12 +147,17 @@ var _ = Describe("Backlog writer", func() {
 		Expect(backlog.Write(samples(10, 21))).To(BeTrue())
 		_, _, err := backlog.Commit()
 		Expect(err).To(SatisfyAll(
-			MatchError(control.ErrHeld),
-			MatchError(control.ErrUnauthorized),
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring(
+				"cannot write to time range 1970-01-01T00:00:20Z",
+			)),
+			MatchError(
+				ContainSubstring(fmt.Sprintf("because writer %v holds it", task)),
+			),
 		))
-		_, stored := errors.AsType[cesium.HeldError](err)
-		Expect(stored).To(BeTrue())
-		Expect(backlog.Close()).To(MatchError(control.ErrHeld))
+		Expect(errors.Is(err, control.ErrHeld)).To(BeTrue())
+		Expect(storageCause(err)).To(ContainSubstring("held by another writer"))
+		Expect(errors.Is(backlog.Close(), control.ErrHeld)).To(BeTrue())
 		Expect(live.Close()).To(Succeed())
 	})
 
@@ -156,9 +171,14 @@ var _ = Describe("Backlog writer", func() {
 				context.WithoutCancel(ctx),
 				config(25*telem.SecondTS, writer.ModePersistOnly),
 			)
-			Expect(err).To(MatchError(control.ErrHeld))
-			_, stored := errors.AsType[cesium.HeldError](err)
-			Expect(stored).To(BeTrue())
+			Expect(err).To(SatisfyAll(
+				MatchError(control.ErrHeld),
+				MatchError(control.ErrUnauthorized),
+				MatchError(ContainSubstring(
+					"cannot access time range 1970-01-01T00:00:25Z",
+				)),
+			))
+			Expect(storageCause(err)).To(ContainSubstring("held by another writer"))
 			Expect(live.Close()).To(Succeed())
 		})
 })

@@ -11,7 +11,6 @@ package writer
 
 import (
 	"context"
-	"fmt"
 	"slices"
 	"sync"
 
@@ -537,20 +536,24 @@ func (cs *controls) name(err error, held cesium.HeldError, tr telem.TimeRange) e
 	if subject, ok := cs.holder(channel.Key(chErr.Key), held.Holders); ok {
 		holder = "writer " + subject.String()
 	}
-	verb := "access"
+	// A refused commit stays a validation error, and a refused open or delete an
+	// unauthorized one. Both carry control.ErrHeld, which the codec sends as their
+	// type, and keep the storage refusal as a secondary cause.
+	refusal := errors.Wrapf(
+		control.ErrHeld,
+		"cannot access time range %v because %s holds it",
+		tr,
+		holder,
+	)
 	if errors.Is(err, validate.ErrValidation) {
-		verb = "write to"
-	}
-	return channel.Error{Key: channel.Key(chErr.Key), Err: control.HeldError{
-		Message: fmt.Sprintf(
-			"cannot %s time range %v because %s holds it: %v",
-			verb,
+		refusal = errors.Mark(errors.Wrapf(
+			validate.ErrValidation,
+			"cannot write to time range %v because %s holds it",
 			tr,
 			holder,
-			control.ErrHeld,
-		),
-		Cause: err,
-	}}
+		), control.ErrHeld)
+	}
+	return channel.Error{Key: channel.Key(chErr.Key), Err: errors.Combine(refusal, err)}
 }
 
 // holder returns the subject among holders that controls key, or else the only holder.

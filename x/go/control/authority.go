@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/validate"
 )
 
 const (
@@ -21,6 +22,8 @@ const (
 	unauthorized = errorPrefix + ".unauthorized"
 	subjectTaken = errorPrefix + ".subject_taken"
 	held         = unauthorized + ".held"
+	// heldWrite is the type of a refused commit, which stays a validation error.
+	heldWrite = "sy.validation.held"
 	// AuthorityAbsolute control authority is the higher control authority possible.
 	AuthorityAbsolute Authority = math.MaxUint8
 )
@@ -39,23 +42,16 @@ var (
 	ErrHeld = errors.Wrap(ErrUnauthorized, "held")
 )
 
-// HeldError refuses an open or a commit that reaches a time range that another writer
-// holds. It matches ErrHeld and the refusal that caused it.
-type HeldError struct {
-	// Message describes the refusal.
-	Message string
-	// Cause is the refusal of the storage layer.
-	Cause error
-}
-
-// Error implements error.
-func (e HeldError) Error() string { return e.Message }
-
-// Unwrap returns ErrHeld and the cause of the refusal.
-func (e HeldError) Unwrap() []error { return []error{ErrHeld, e.Cause} }
-
 func encode(_ *errors.Codec, err error) (errors.Payload, bool) {
-	if errors.CheapIs(err, ErrHeld) {
+	// A refused commit is a validation error that is marked with ErrHeld, which only
+	// Is sees, so it keeps its kind on the wire.
+	if errors.Is(err, ErrHeld) {
+		if errors.CheapIs(err, validate.ErrValidation) {
+			return errors.Payload{
+				Type: heldWrite,
+				Data: errors.MessageWithout(err, validate.ErrValidation),
+			}, true
+		}
 		return errors.Payload{Type: held, Data: err.Error()}, true
 	}
 	if errors.CheapIs(err, ErrUnauthorized) {
@@ -67,7 +63,20 @@ func encode(_ *errors.Codec, err error) (errors.Payload, bool) {
 	return errors.Payload{}, false
 }
 
+// heldWriteError is a decoded refusal of a commit that reaches a time range that
+// another writer holds. It keeps the message of the encoded error.
+type heldWriteError struct{ msg string }
+
+func (e heldWriteError) Error() string { return e.msg }
+
+func (heldWriteError) Is(target error) bool {
+	return target == ErrHeld || target == validate.ErrValidation
+}
+
 func decode(_ *errors.Codec, p errors.Payload) (error, bool) {
+	if p.Type == heldWrite {
+		return heldWriteError{msg: p.Data}, true
+	}
 	if !strings.HasPrefix(p.Type, errorPrefix) {
 		return nil, false
 	}
