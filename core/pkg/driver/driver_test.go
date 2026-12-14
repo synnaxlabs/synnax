@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -156,23 +157,23 @@ func (r racingFS) Rename(oldPath, newPath string) error {
 	return fstestutil.ErrFault
 }
 
-var _ = Describe("AllIntegrations", func() {
-	It("Should hold every integration that a Driver build can run", func() {
-		Expect(driver.AllIntegrations).To(ConsistOf(
-			"arc",
-			"can",
-			"ethercat",
-			"file",
-			"http",
-			"labjack",
-			"modbus",
-			"ni",
-			"opc",
-			"serial",
-			"tcp",
-			"udp",
-			"websocket",
-		))
+var _ = Describe("Integrations", func() {
+	common := []string{
+		"arc", "ethercat", "file", "http", "labjack", "modbus", "opc", "serial", "tcp",
+		"udp", "websocket",
+	}
+	DescribeTable("Should hold the integrations that the Driver runs on a platform",
+		func(goos string, extra ...string) {
+			Expect(driver.Integrations(goos)).
+				To(ConsistOf(append(slices.Clone(common), extra...)))
+		},
+		Entry("linux", "linux", "can", "ni"),
+		Entry("windows", "windows", "ni"),
+		Entry("darwin", "darwin"),
+	)
+
+	It("Should return the integrations in order", func() {
+		Expect(slices.IsSorted(driver.Integrations("linux"))).To(BeTrue())
 	})
 })
 

@@ -10,6 +10,7 @@
 import json
 import shutil
 import subprocess
+import sys
 import tempfile
 from collections.abc import Mapping
 from pathlib import Path
@@ -32,7 +33,7 @@ class Process:
         stop_timeout: float = _STOP_TIMEOUT,
         outage: Mapping[str, str | int | float] | None = None,
     ) -> None:
-        """Starts a Driver that runs its default integrations except NI.
+        """Starts a Driver that runs its default integrations, except NI where it runs NI.
 
         :param stop_timeout: Seconds stop waits for the Driver before it kills it.
         :param outage: The outage section of the Driver config, such as
@@ -59,7 +60,10 @@ class Process:
             args += ["--ca-cert", connection.ca_cert]
         args += ["--state-file", str(self._state / "state.json")]
         args += ["--config", str(config_path)]
-        args += ["--disable-integrations", "ni"]
+        # The Driver fails on an integration that it does not run, and it runs NI
+        # off macOS only.
+        if sys.platform != "darwin":
+            args += ["--disable-integrations", "ni"]
         self._args = args
         self._launch()
 

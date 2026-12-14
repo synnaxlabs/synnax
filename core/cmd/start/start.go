@@ -18,6 +18,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -184,19 +185,32 @@ func (c CoreConfig) Validate() error {
 	return v.Error()
 }
 
-// checkIntegrations refuses each value of field that names no rack integration.
+// checkIntegrations refuses each value of field that names no rack integration, or an
+// integration that the embedded Driver does not run on this platform.
 func checkIntegrations(v *validate.Validator, field string, values []string) {
-	valid := strings.Join(lo.Map(
-		rack.IntegrationValues(),
-		func(i rack.Integration, _ int) string { return string(i) },
-	), ", ")
+	runs := driver.Integrations(runtime.GOOS)
 	for _, i := range values {
+		if !rack.Integration(i).IsValid() {
+			v.Ternaryf(
+				field,
+				true,
+				"unknown integration %q, must be one of %s",
+				i,
+				strings.Join(lo.Map(
+					rack.IntegrationValues(),
+					func(i rack.Integration, _ int) string { return string(i) },
+				), ", "),
+			)
+			continue
+		}
 		v.Ternaryf(
 			field,
-			!rack.Integration(i).IsValid(),
-			"unknown integration %q, must be one of %s",
+			!lo.Contains(runs, i),
+			"the embedded Driver does not support the %q integration on %s, "+
+				"must be one of %s",
 			i,
-			valid,
+			runtime.GOOS,
+			strings.Join(runs, ", "),
 		)
 	}
 }
@@ -695,7 +709,10 @@ func parseIntegrations(enabled, disabled []string) []string {
 	if len(enabled) > 0 {
 		return lo.Uniq(enabled)
 	}
-	return lo.Filter(driver.AllIntegrations, func(integration string, _ int) bool {
-		return !lo.Contains(disabled, integration)
-	})
+	return lo.Filter(
+		driver.Integrations(runtime.GOOS),
+		func(integration string, _ int) bool {
+			return !lo.Contains(disabled, integration)
+		},
+	)
 }

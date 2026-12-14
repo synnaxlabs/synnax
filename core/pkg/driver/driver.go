@@ -182,25 +182,33 @@ func (c Config) format(apiKey string) map[string]any {
 // restart cannot fix it.
 var ErrNotLoaded = errors.New("embedded Driver did not load")
 
-var (
-	_ config.Config[Config] = Config{}
-	// AllIntegrations are the integrations that the embedded Driver runs by default.
-	AllIntegrations = []string{
+var _ config.Config[Config] = Config{}
+
+// Integrations returns the integrations that the embedded Driver runs on the platform
+// goos, which takes the values of runtime.GOOS.
+func Integrations(goos string) []string {
+	integrations := []string{
 		"arc",
-		"can",
 		"ethercat",
 		"file",
 		"http",
 		"labjack",
 		"modbus",
-		"ni",
 		"opc",
 		"serial",
 		"tcp",
 		"udp",
 		"websocket",
 	}
-)
+	switch goos {
+	case "linux":
+		integrations = append(integrations, "can", "ni")
+	case "windows":
+		integrations = append(integrations, "ni")
+	}
+	slices.Sort(integrations)
+	return integrations
+}
 
 func defaultConfig() Config {
 	return Config{

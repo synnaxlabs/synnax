@@ -93,31 +93,29 @@ TEST(ArgsTest, RejectUnknownDisabledIntegration) {
     EXPECT_NE(err.data().find("\"nope\" is not an integration"), std::string::npos);
 }
 
-/// @brief it should ignore an integration that no Driver build runs in
-/// --enable-integrations.
-TEST(ArgsTest, IgnoreUnbuiltEnabledIntegration) {
+/// @brief it should fail on a value of --enable-integrations that this build does
+/// not run.
+TEST(ArgsTest, RejectUnbuiltEnabledIntegration) {
     x::errors::Error err;
-    const auto cfg = load({"--enable-integrations", "http,kafka"}, err);
-    ASSERT_NIL(err);
-    EXPECT_EQ(cfg.integrations, (std::vector<std::string>{"http"}));
+    load({"--enable-integrations", "http,kafka"}, err);
+    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+    EXPECT_NE(
+        err.data().find("this Driver does not support the \"kafka\" integration"),
+        std::string::npos
+    );
+    EXPECT_NE(err.data().find("Supported: opc, arc,"), std::string::npos);
 }
 
-/// @brief it should run no integration when --enable-integrations names only ones that
-/// no Driver build runs.
-TEST(ArgsTest, EnableOnlyUnbuiltIntegrationsRunsNone) {
+/// @brief it should fail on a value of --disable-integrations that this build does
+/// not run.
+TEST(ArgsTest, RejectUnbuiltDisabledIntegration) {
     x::errors::Error err;
-    const auto cfg = load({"--enable-integrations", "kafka"}, err);
-    ASSERT_NIL(err);
-    EXPECT_TRUE(cfg.integrations.empty());
-}
-
-/// @brief it should ignore an integration that no Driver build runs in
-/// --disable-integrations.
-TEST(ArgsTest, IgnoreUnbuiltDisabledIntegration) {
-    x::errors::Error err;
-    const auto cfg = load({"--disable-integrations", "kafka"}, err);
-    ASSERT_NIL(err);
-    EXPECT_EQ(cfg.integrations, DEFAULTS);
+    load({"--disable-integrations", "kafka"}, err);
+    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+    EXPECT_NE(
+        err.data().find("this Driver does not support the \"kafka\" integration"),
+        std::string::npos
+    );
 }
 
 /// @brief it should wait for the Core for three hours before its first run by default.
