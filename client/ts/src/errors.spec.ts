@@ -291,7 +291,7 @@ describe("TLS mismatch", () => {
       await client.close();
     }
   };
-  const node = !runtime.usesBrowserNetwork();
+  const node = runtime.usesNodeNetwork();
 
   test("should name a Core with TLS", async () => {
     const cause = new RequiresTLS("http://core.example.com:9090/ uses TLS");
