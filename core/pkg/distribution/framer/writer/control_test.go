@@ -783,7 +783,7 @@ var _ = Describe("Control moved from Cesium", func() {
 							})).To(Succeed())
 
 							By("Propagating the control transfer")
-							Eventually(updates).Should(Receive())
+							Eventually(ctx, updates).Should(Receive())
 
 							By("Writing to the second writer")
 							MustSucceed(w2.Write(ctx, w2Frame))
@@ -1395,7 +1395,7 @@ var _ = Describe("Control moved from Cesium", func() {
 							})).To(Succeed())
 
 							By("By propagating the control transfer")
-							Eventually(controlUpdates).Should(Receive())
+							Eventually(ctx, controlUpdates).Should(Receive())
 
 							By("Writing to the first writer")
 							r := MustSucceed(w1.Write(ctx, telem.MultiFrame(
@@ -1518,7 +1518,7 @@ var _ = Describe("Control moved from Cesium", func() {
 							},
 						}))
 						var acquire controlUpdate
-						Eventually(updates).Should(Receive(&acquire))
+						Eventually(ctx, updates).Should(Receive(&acquire))
 						Expect(acquire.Transfers).To(HaveLen(1))
 						Expect(acquire.Transfers[0].From).To(BeNil())
 						Expect(
@@ -1527,7 +1527,7 @@ var _ = Describe("Control moved from Cesium", func() {
 
 						Expect(w.Close()).To(Succeed())
 						var release controlUpdate
-						Eventually(updates).Should(Receive(&release))
+						Eventually(ctx, updates).Should(Receive(&release))
 						Expect(release.Transfers).To(HaveLen(1))
 						Expect(release.Transfers[0].To).To(BeNil())
 						Expect(
