@@ -28,7 +28,6 @@ class Held {
         /// @brief true once the command replaced one with another value.
         bool skips = false;
     };
-    /// @brief the held commands, oldest first.
     std::vector<Command> commands;
 
     /// @returns whether a and b end in the same command.
@@ -42,15 +41,18 @@ public:
 
     void clear() { this->commands.clear(); }
 
+    /// @brief holds each command of arrival, unless a newer one of its channel is held.
     void add(const Arrival &arrival) {
         for (const auto &[key, series]: arrival.frame) {
-            bool skips = false;
             const auto it = std::ranges::find(this->commands, key, &Command::channel);
-            if (it != this->commands.end()) {
-                skips = it->skips || !same(it->series, series);
-                this->commands.erase(it);
+            if (it == this->commands.end()) {
+                this->commands.push_back({key, series.shallow_copy(), arrival.at});
+                continue;
             }
-            this->commands.push_back({key, series.shallow_copy(), arrival.at, skips});
+            it->skips = it->skips || !same(it->series, series);
+            if (arrival.at < it->at) continue;
+            it->series = series.shallow_copy();
+            it->at = arrival.at;
         }
     }
 
@@ -213,9 +215,11 @@ bool Control::run_once() {
             held.add(cmd);
             while (const auto newer = this->streamer->poll())
                 held.add(*newer);
-            if (const auto late = held.expire(oldest); !late.empty())
+            if (const auto late = held.expire(oldest); !late.empty()) {
                 this->sink->dropped(late);
-            if (held.empty()) continue;
+                // The report can wait on the Core, so the rest get a new age check.
+                continue;
+            }
             cmd.frame = held.frame();
         }
         if (auto err = this->sink->write(cmd.frame)) {

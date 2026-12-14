@@ -87,8 +87,9 @@ struct Arrival {
 class Streamer {
 public:
     /// @brief returns the next frame that already waits in the streamer, or nothing.
-    /// Never blocks. A streamer that cannot tell returns nothing, and read() then gives
-    /// its frames.
+    /// Never blocks. A streamer with several sources can give a frame before one that
+    /// arrived earlier. A streamer that cannot tell returns nothing, and read() then
+    /// gives its frames.
     virtual std::optional<Arrival> poll() { return std::nullopt; }
 
     /// @brief blocks until the next frame of telemetry is available. An error ends

@@ -921,6 +921,21 @@ TEST(ControlPipeline, KeepsNewestCommandOfEachChannel) {
     EXPECT_EQ(t.value(1, 2), 11);
 }
 
+/// @brief it should keep the newest command of a channel when an older one comes out of
+/// the streamer after it, as when an Arc and a client both command the channel.
+TEST(ControlPipeline, KeepsNewestCommandWhenAnOlderOneComesLater) {
+    OutageTest t(1, x::telem::MINUTE);
+    ASSERT_TRUE(t.control.start());
+    x::defer::defer stop([&] { t.control.stop(); });
+    t.backlog->push({{1, 1}}, 2 * x::telem::SECOND);
+    ASSERT_EVENTUALLY_EQ(t.sink->writes->size(), 1);
+    t.backlog->push({{1, 3}});
+    t.backlog->push({{1, 2}}, x::telem::SECOND);
+    ASSERT_EVENTUALLY_EQ(t.sink->writes->size(), 2);
+    EXPECT_EQ(t.value(1, 1), 3);
+    ASSERT_EQ(t.sink->skips.size(), 1);
+}
+
 /// @brief it should drop and report a command that the sink did not take in time, and
 /// write the next command.
 TEST(ControlPipeline, DropsCommandPastMaxAge) {
@@ -934,6 +949,45 @@ TEST(ControlPipeline, DropsCommandPastMaxAge) {
     t.backlog->push({{1, 2}});
     ASSERT_EVENTUALLY_EQ(t.sink->writes->size(), 2);
     EXPECT_EQ(t.value(1, 1), 2);
+}
+
+namespace {
+/// @brief a sink whose report of a drop takes time, as one that waits on the Core does.
+class SlowReportSink final : public testutil::Sink {
+public:
+    const x::telem::TimeSpan wait;
+
+    explicit SlowReportSink(const x::telem::TimeSpan wait): wait(wait) {}
+
+    void dropped(const std::vector<synnax::channel::Key> &channels) override {
+        Sink::dropped(channels);
+        std::this_thread::sleep_for(this->wait.chrono());
+    }
+};
+}
+
+/// @brief it should drop a command that gets too old while the sink reports another
+/// drop, and never write it.
+TEST(ControlPipeline, ChecksAgesAgainAfterADropReport) {
+    const auto max_age = 300 * x::telem::MILLISECOND;
+    const auto backlog = std::make_shared<Backlog>();
+    const auto sink = std::make_shared<SlowReportSink>(max_age * 2);
+    Control control(
+        std::make_shared<BacklogStreamerFactory>(backlog),
+        synnax::framer::StreamerConfig{.channels = {1, 2}},
+        sink,
+        x::breaker::Config{},
+        "",
+        max_age
+    );
+    backlog->push({{1, 1}}, x::telem::MINUTE);
+    backlog->push({{2, 2}});
+    ASSERT_TRUE(control.start());
+    x::defer::defer stop([&] { control.stop(); });
+    ASSERT_EVENTUALLY_EQ(sink->drops.size(), 2);
+    EXPECT_EQ(sink->drops.at(0), std::vector<synnax::channel::Key>{1});
+    EXPECT_EQ(sink->drops.at(1), std::vector<synnax::channel::Key>{2});
+    EXPECT_EQ(sink->writes->size(), 0);
 }
 
 /// @brief it should skip to the newest command when commands waited too long behind a
