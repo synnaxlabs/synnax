@@ -9,8 +9,14 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import type { Runtime } from "@/session/runtime";
+
 const mocks = vi.hoisted(
-  (): { engine: "web" | "tauri"; tlsProxy?: string; tlsProxyError?: string } => ({
+  (): {
+    engine: "web" | "tauri";
+    tlsProxy?: string;
+    tlsProxyError?: Runtime.TLSProxyError;
+  } => ({
     engine: "tauri",
   }),
 );
@@ -21,7 +27,7 @@ vi.mock("@/session/runtime", async (importOriginal) => {
 });
 
 import { Core } from "@/session/core";
-import { TLS_PROXY_ERROR } from "@/testutil";
+import { TLS_PROXY_ERROR, TLS_PROXY_REASON } from "@/testutil";
 
 const PROXY = "http://127.0.0.1:5000/secret";
 const ADDRESS = { host: "core.lan", port: 9090, insecure: false };
@@ -60,9 +66,7 @@ describe("proxyStatusOf", () => {
     expect(Core.proxyStatusOf(true)).toMatchObject({
       variant: "error",
       message: "CNSA 2.0 proxy not running",
-      description:
-        `The Console's CNSA 2.0 proxy did not start: ${TLS_PROXY_ERROR}. ` +
-        "Restart the Console after you fix it.",
+      description: TLS_PROXY_REASON,
       details: { reason: "unreachable" },
     });
   });
@@ -75,5 +79,51 @@ describe("proxyStatusOf", () => {
 
   it("should give no status when the proxy did not fail", () => {
     expect(Core.proxyStatusOf(true)).toBeUndefined();
+  });
+});
+
+describe("proxyReasonOf", () => {
+  afterEach(() => {
+    mocks.tlsProxyError = undefined;
+  });
+
+  const FILE = { path: "/etc/ca.pem", variable: "SYNNAX_CLIENT_CA_CERT" };
+  const START = { text: "The Console's CNSA 2.0 proxy did not start. " };
+  const END = { text: " Restart the Console after you fix it." };
+  const FILE_PARTS = [
+    { text: FILE.path, code: true },
+    { text: ", which " },
+    { text: FILE.variable, code: true },
+  ];
+
+  it("should name a missing CA file", () => {
+    mocks.tlsProxyError = { kind: "missing", ...FILE, error: "not found" };
+    expect(Core.proxyReasonOf(true)).toEqual([
+      START,
+      { text: "The CA file " },
+      ...FILE_PARTS,
+      { text: " names," },
+      { text: " does not exist." },
+      END,
+    ]);
+  });
+
+  it("should give the cause of a CA file the Console cannot read", () => {
+    mocks.tlsProxyError = { kind: "unreadable", ...FILE, error: "bad base64." };
+    expect(Core.proxyReasonOf(true)).toEqual([
+      START,
+      { text: "The Console cannot read the CA file " },
+      ...FILE_PARTS,
+      { text: " names: bad base64." },
+      END,
+    ]);
+  });
+
+  it("should give the error of another failure", () => {
+    mocks.tlsProxyError = { kind: "other", error: "address in use" };
+    expect(Core.plainTextOf(Core.proxyReasonOf(true) ?? [])).toEqual(
+      "The Console's CNSA 2.0 proxy did not start. It failed with this error: " +
+        "address in use. Restart the Console after you fix it.",
+    );
   });
 });

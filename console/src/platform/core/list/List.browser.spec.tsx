@@ -12,8 +12,14 @@ import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
+import type { Runtime } from "@/session/runtime";
+
 const mocks = vi.hoisted(
-  (): { engine: "web" | "tauri"; tlsProxy?: string; tlsProxyError?: string } => ({
+  (): {
+    engine: "web" | "tauri";
+    tlsProxy?: string;
+    tlsProxyError?: Runtime.TLSProxyError;
+  } => ({
     engine: "tauri",
   }),
 );
@@ -38,6 +44,7 @@ import {
   CaptureStatuses,
   disableActEnvironment,
   dragOnto,
+  expectProxyReason,
   getBySelector,
   HaulProvider,
   TLS_PROXY,
@@ -326,12 +333,7 @@ describe("Core List with a CNSA 2.0 Core", () => {
     });
     const tooltip = await screen.findByRole("tooltip");
     expect(within(tooltip).getByText("CNSA 2.0 proxy not running")).toBeTruthy();
-    expect(
-      within(tooltip).getByText(
-        `The Console's CNSA 2.0 proxy did not start: ${TLS_PROXY_ERROR}. ` +
-          "Restart the Console after you fix it.",
-      ),
-    ).toBeTruthy();
+    expectProxyReason(tooltip);
     expect(urls().filter((url) => url.includes("connectivity/check"))).toEqual([]);
   });
 

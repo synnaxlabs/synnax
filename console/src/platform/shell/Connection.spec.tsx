@@ -12,8 +12,14 @@ import { createTestClient } from "@synnaxlabs/client/testutil";
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
+import type { Runtime } from "@/session/runtime";
+
 const mocks = vi.hoisted(
-  (): { engine: "web" | "tauri"; tlsProxy?: string; tlsProxyError?: string } => ({
+  (): {
+    engine: "web" | "tauri";
+    tlsProxy?: string;
+    tlsProxyError?: Runtime.TLSProxyError;
+  } => ({
     engine: "tauri",
   }),
 );

@@ -41,31 +41,82 @@ export const reachParamsOf = ({ host, port, insecure, cnsa2 }: Reach): ReachPara
   return params;
 };
 
+/** A part of a sentence. A code part names a path or a variable. */
+export interface TextPart {
+  text: string;
+  code?: boolean;
+}
+
+/** Returns the parts as plain text, for a surface that cannot style them. */
+export const plainTextOf = (parts: TextPart[]): string =>
+  parts.map(({ text }) => text).join("");
+
+const causeOf = (error?: string): string =>
+  (error ?? "unknown error").replace(/\.$/, "");
+
+const caFileParts = ({
+  kind,
+  path,
+  variable,
+  error,
+}: Runtime.TLSProxyError): TextPart[] | undefined => {
+  if (path == null || variable == null) return undefined;
+  const file: TextPart[] = [
+    { text: path, code: true },
+    { text: ", which " },
+    { text: variable, code: true },
+    { text: " names," },
+  ];
+  switch (kind) {
+    case "missing":
+      return [{ text: "The CA file " }, ...file, { text: " does not exist." }];
+    case "unreadable":
+      return [
+        { text: "The Console cannot read the CA file " },
+        ...file.slice(0, -1),
+        { text: ` names: ${causeOf(error)}.` },
+      ];
+    case "no_certificate":
+      return [
+        { text: "The CA file " },
+        ...file,
+        { text: " holds no PEM certificate." },
+      ];
+    default:
+      return undefined;
+  }
+};
+
 /**
  * Returns why the Console cannot reach a CNSA 2.0 Core, in full sentences, or undefined
  * when it can: the Core does not use CNSA 2.0, the proxy runs, or no proxy exists.
  */
-export const proxyErrorOf = (cnsa2?: boolean): string | undefined => {
+export const proxyReasonOf = (cnsa2?: boolean): TextPart[] | undefined => {
   const error = Runtime.TLS_PROXY_ERROR;
   if (cnsa2 !== true || Runtime.TLS_PROXY != null || error == null) return undefined;
-  return (
-    `The Console's CNSA 2.0 proxy did not start: ${error}. ` +
-    "Restart the Console after you fix it."
-  );
+  const cause = caFileParts(error) ?? [
+    { text: `It failed with this error: ${causeOf(error.error)}.` },
+  ];
+  return [
+    { text: "The Console's CNSA 2.0 proxy did not start. " },
+    ...cause,
+    { text: " Restart the Console after you fix it." },
+  ];
 };
 
 /**
  * Returns the status of a CNSA 2.0 Core that the Console cannot reach because its
- * proxy did not start, or undefined when {@link proxyErrorOf} finds no such reason.
+ * proxy did not start, or undefined when {@link proxyReasonOf} finds no such reason.
+ * The description is plain text.
  */
 export const proxyStatusOf = (cnsa2?: boolean): connection.ErrorStatus | undefined => {
-  const description = proxyErrorOf(cnsa2);
-  if (description == null) return undefined;
+  const reason = proxyReasonOf(cnsa2);
+  if (reason == null) return undefined;
   return {
     ...connection.DEFAULT_STATUS,
     variant: "error",
     message: "CNSA 2.0 proxy not running",
-    description,
+    description: plainTextOf(reason),
     details: { ...connection.DEFAULT_STATUS.details, reason: "unreachable" },
   };
 };

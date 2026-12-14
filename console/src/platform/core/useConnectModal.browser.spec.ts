@@ -25,8 +25,10 @@ import {
 } from "@/platform/modals/testutil";
 import { Session } from "@/session";
 import { createCore, createCoreState } from "@/session/core/testutil";
+import type { Runtime } from "@/session/runtime";
 import {
   type ConsolePreloadedState,
+  expectProxyReason,
   findDialogTriggerByText,
   TLS_PROXY,
   TLS_PROXY_ERROR,
@@ -37,7 +39,7 @@ const mocks = vi.hoisted(
     engine: "web" | "tauri";
     coreSelectable: boolean;
     tlsProxy?: string;
-    tlsProxyError?: string;
+    tlsProxyError?: Runtime.TLSProxyError;
   } => ({
     engine: "web",
     coreSelectable: true,
@@ -185,10 +187,7 @@ describe("useConnectModal", () => {
       expect(trigger.getAttribute("aria-invalid")).toBeNull();
       fireEvent.pointerOver(trigger, { pointerType: "mouse" });
       const tooltip = await screen.findByRole("tooltip");
-      expect(tooltip.textContent).toEqual(
-        `The Console's CNSA 2.0 proxy did not start: ${TLS_PROXY_ERROR}. ` +
-          "Restart the Console after you fix it.",
-      );
+      expectProxyReason(tooltip);
       expect(await securityValues("None")).toEqual(["None", "TLS", "TLS (CNSA 2.0)"]);
     });
 

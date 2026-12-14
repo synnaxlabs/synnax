@@ -22,7 +22,7 @@ export interface EngineRef {
   /** Overrides TLS_PROXY when set, to drive the CNSA 2.0 branches. */
   tlsProxy?: string;
   /** Overrides TLS_PROXY_ERROR when set, to drive a proxy that did not start. */
-  tlsProxyError?: string;
+  tlsProxyError?: Runtime.TLSProxyError;
 }
 
 /**

@@ -36,15 +36,19 @@ import {
   vi,
 } from "vitest";
 
+import type { Runtime } from "@/session/runtime";
+
 // A serving Core skips the Core step, and detection reports one for every browser
 // build. The module is the only seam.
 vi.mock("@/platform/core/detectConnection", () => ({
   detectConnection: () => null,
 }));
 
-const runtime = vi.hoisted((): { engine: "web" | "tauri"; tlsProxyError?: string } => ({
-  engine: "web",
-}));
+const runtime = vi.hoisted(
+  (): { engine: "web" | "tauri"; tlsProxyError?: Runtime.TLSProxyError } => ({
+    engine: "web",
+  }),
+);
 
 vi.mock("@/session/runtime", async (importOriginal) => {
   const { mockRuntimeEngine } = await import("@/testutil/runtime");
@@ -60,6 +64,7 @@ import {
   createSessionConsoleWrapper,
   createStatusConsoleWrapper,
   disableActEnvironment,
+  expectProxyReason,
   getBySelector,
   renderWithStatus,
   TLS_PROXY_ERROR,
@@ -597,10 +602,7 @@ describe("Auth login", () => {
     fireEvent.click(getBySelector(document.body, BACK));
     fireEvent.click(await screen.findByText(ALPHA.name));
     await screen.findByDisplayValue("ada");
-    expect(getBySelector(document.body, ERROR).textContent).toBe(
-      `The Console's CNSA 2.0 proxy did not start: ${TLS_PROXY_ERROR}. ` +
-        "Restart the Console after you fix it.",
-    );
+    expectProxyReason(getBySelector(document.body, ERROR));
   });
 
   it("should keep the error space empty before any login", async () => {

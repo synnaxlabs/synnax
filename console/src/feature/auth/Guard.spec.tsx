@@ -29,11 +29,13 @@ import {
 import type { FC, PropsWithChildren, ReactElement } from "react";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
+import type { Runtime } from "@/session/runtime";
+
 const mocks = vi.hoisted(
   (): {
     engine: "web" | "tauri";
     coreSelectable?: boolean;
-    tlsProxyError?: string;
+    tlsProxyError?: Runtime.TLSProxyError;
   } => ({
     engine: "web",
   }),
@@ -63,6 +65,7 @@ import {
   createConsoleWrapper,
   createSessionConsoleWrapper,
   createStatusConsoleWrapper,
+  expectProxyReason,
   pinLocationOrigin,
   renderSuspended,
   renderWithConsole,
@@ -469,7 +472,7 @@ describe("auth guard", () => {
     expect(
       await screen.findByText("CNSA 2.0 proxy not running", {}, { timeout: 10000 }),
     ).toBeTruthy();
-    expect(screen.getByText(new RegExp(TLS_PROXY_ERROR))).toBeTruthy();
+    expectProxyReason(document.body);
   });
 
   it("should not offer to edit the connection in a browser", async () => {
