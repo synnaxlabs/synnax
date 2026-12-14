@@ -173,6 +173,7 @@ var _ = Describe("AllIntegrations", func() {
 			"serial",
 			"tcp",
 			"udp",
+			"websocket",
 		))
 	})
 })

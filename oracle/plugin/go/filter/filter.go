@@ -371,7 +371,7 @@ func typedLine(
 	ld.Pointer = !typemap.Nilable(field.Type, table)
 	value := field.Type
 	if ld.Variadic {
-		value = field.Type.TypeArgs[0]
+		value, _ = arrays.ElementType(field.Type, table)
 	}
 	ld.Enum = isStringEnum(value, table)
 	return ld, nil

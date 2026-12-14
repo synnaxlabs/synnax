@@ -106,7 +106,7 @@ const waitForMeasured = async (...keys: string[]): Promise<void> =>
     keys.forEach((k) => expect(getElement(k).style.visibility).toBe("visible")),
   );
 
-preloadTab();
+await preloadTab();
 
 describe("Schematic tab content", () => {
   describe("when the canvas has no GPU", () => {

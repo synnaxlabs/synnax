@@ -92,6 +92,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 		Indexes:         s.indexes.all(),
 		References:      s.indexes.references(),
 		Migrations:      versions.Migrations,
+		IdempotencyData: true,
 		Instrumentation: cfg.Instrumentation,
 	}); err != nil {
 		return nil, err
@@ -101,6 +102,9 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 
 // Close closes the service and releases its resources.
 func (s *Service) Close() error { return s.table.Close() }
+
+// Idempotency returns the idempotency index of API keys.
+func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] { return s.table.Idempotency() }
 
 // NewRetrieve opens a query for stored API keys.
 func (s *Service) NewRetrieve() Retrieve {
@@ -158,7 +162,8 @@ func (s *Service) Expires(expiry Expiry) (telem.TimeStamp, error) {
 	}
 }
 
-func (s *Service) expired(k APIKey) bool {
+// Expired reports whether k has expired by the clock of the service.
+func (s *Service) Expired(k APIKey) bool {
 	return s.now() >= k.Expires
 }
 
@@ -248,7 +253,7 @@ func (s *Service) verify(
 	if !current && !previous {
 		return APIKey{}, false, auth.ErrInvalidCredentials
 	}
-	if s.expired(k) {
+	if s.Expired(k) {
 		return APIKey{}, false, errors.Wrap(
 			auth.ErrInvalidCredentials,
 			"API key expired",
@@ -271,7 +276,7 @@ func (s *Service) Version(
 		Exec(ctx, snap); err != nil {
 		return 0, err
 	}
-	if s.expired(k) {
+	if s.Expired(k) {
 		return 0, errors.Wrapf(auth.ErrInvalidCredentials, "API key %s expired", k.Key)
 	}
 	return k.Created, nil

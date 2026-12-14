@@ -28,6 +28,7 @@ import (
 	"github.com/synnaxlabs/x/confluence"
 	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/signal"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -40,9 +41,7 @@ var _ = Describe("Signals", Ordered, func() {
 		ShouldNotLeakGoroutines()
 		node := testutil.NewNode(ctx)
 		db = node.DB
-		layer = MustOpenContext(svclayer.Open(ctx, node))
-		StartRun(layer.Run)
-		Eventually(layer.Signals.Ready()).Should(BeClosed())
+		layer = svclayer.Start(ctx, node)
 	})
 	// receive streams the channel with the given name and returns the samples of the
 	// next frame after write runs.
@@ -71,7 +70,7 @@ var _ = Describe("Signals", Ordered, func() {
 		var res framer.StreamerResponse
 		Eventually(responses.Outlet(), 5*time.Second).Should(Receive(&res))
 		var samples [][]byte
-		for sample := range res.Frame.SeriesAt(0).Samples() {
+		for sample := range SeriesAt(res.Frame, 0).Samples() {
 			samples = append(samples, sample)
 		}
 		return samples

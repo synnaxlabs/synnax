@@ -62,18 +62,21 @@ func ConfigOf(cfgs ...Config) Config {
 	return cfgs[len(cfgs)-1]
 }
 
-// dashAwareStream carries per-parse dashed-name configuration to the lexer predicate
-// without a package-level global.
-type dashAwareStream struct {
+// configuredStream carries the configuration of one parse to the lexer predicate and to
+// Name.Before without a package-level global.
+type configuredStream struct {
 	antlr.CharStream
 	allowDashedNames bool
+	// bodyStart is the index where the source of the caller starts, after the wrapper
+	// of WrapBlock.
+	bodyStart int
 }
 
 // dashJoinsIdentifier reports whether the lexer should absorb the '-' it just matched
 // into the current IDENTIFIER token. Invoked from the generated IDENTIFIER predicate.
 func (l *ArcLexer) dashJoinsIdentifier() bool {
 	in := l.GetInputStream()
-	s, ok := in.(*dashAwareStream)
+	s, ok := in.(*configuredStream)
 	if !ok || !s.allowDashedNames {
 		return false
 	}
@@ -81,10 +84,16 @@ func (l *ArcLexer) dashJoinsIdentifier() bool {
 }
 
 // NewLexer constructs an ArcLexer over source configured with cfg.
-func NewLexer(source string, cfg Config) *ArcLexer {
+func NewLexer(source string, cfg Config) *ArcLexer { return newLexer(source, cfg, 0) }
+
+func newLexer(source string, cfg Config, bodyStart int) *ArcLexer {
 	var input antlr.CharStream = antlr.NewInputStream(source)
-	if cfg.AllowDashedNames {
-		input = &dashAwareStream{CharStream: input, allowDashedNames: true}
+	if cfg.AllowDashedNames || bodyStart > 0 {
+		input = &configuredStream{
+			CharStream:       input,
+			allowDashedNames: cfg.AllowDashedNames,
+			bodyStart:        bodyStart,
+		}
 	}
 	return NewArcLexer(input)
 }
@@ -103,7 +112,7 @@ func NewLexer(source string, cfg Config) *ArcLexer {
 //	    }
 //	`)
 func Parse(source string, cfgs ...Config) (IProgramContext, *diagnostics.Diagnostics) {
-	return parseWithContext(source, ConfigOf(cfgs...), nil, (*ArcParser).Program)
+	return parseWithContext(source, ConfigOf(cfgs...), nil, 0, (*ArcParser).Program)
 }
 
 // ParseExpression parses a single Arc expression.
@@ -119,7 +128,7 @@ func ParseExpression(
 	source string,
 	cfgs ...Config,
 ) (IExpressionContext, *diagnostics.Diagnostics) {
-	return parseWithContext(source, ConfigOf(cfgs...), nil, (*ArcParser).Expression)
+	return parseWithContext(source, ConfigOf(cfgs...), nil, 0, (*ArcParser).Expression)
 }
 
 // Position maps the index of a rune in a source to its 1-based line and its column in
@@ -137,6 +146,7 @@ func ParseExpressionAt(
 		source,
 		ConfigOf(cfgs...),
 		position,
+		0,
 		(*ArcParser).Expression,
 	)
 }
@@ -154,7 +164,7 @@ func ParseStatement(
 	source string,
 	cfgs ...Config,
 ) (IStatementContext, *diagnostics.Diagnostics) {
-	return parseWithContext(source, ConfigOf(cfgs...), nil, (*ArcParser).Statement)
+	return parseWithContext(source, ConfigOf(cfgs...), nil, 0, (*ArcParser).Statement)
 }
 
 // ParseBlock parses an Arc block (sequence of statements enclosed in braces).
@@ -169,14 +179,30 @@ func ParseBlock(
 	source string,
 	cfgs ...Config,
 ) (IBlockContext, *diagnostics.Diagnostics) {
-	return parseWithContext(source, ConfigOf(cfgs...), nil, (*ArcParser).Block)
+	return parseWithContext(source, ConfigOf(cfgs...), nil, 0, (*ArcParser).Block)
 }
+
+// ParseBody parses body, the statements of a block with no braces, as ParseBlock parses
+// WrapBlock(body). Positions are those in WrapBlock(body). Name.Before of a name in the
+// result reads only body.
+func ParseBody(body string, cfgs ...Config) (IBlockContext, *diagnostics.Diagnostics) {
+	return parseWithContext(
+		WrapBlock(body),
+		ConfigOf(cfgs...),
+		nil,
+		len(blockOpen),
+		(*ArcParser).Block,
+	)
+}
+
+// blockOpen is the text that WrapBlock puts before a body.
+const blockOpen = "{"
 
 // WrapBlock returns body, the statements of a block with no braces, as a block that
 // ParseBlock parses. The closing brace goes on a line of its own, so a comment on the
 // last line of body does not hide it. UnwrapPosition and UnwrapDiagnostics map
 // positions in the result back to body.
-func WrapBlock(body string) string { return "{" + body + "\n}" }
+func WrapBlock(body string) string { return blockOpen + body + "\n}" }
 
 // UnwrapPosition moves pos, a position in WrapBlock(body), to its place in body. A
 // position on the line of the closing brace, which is past the end of body, moves to
@@ -241,6 +267,7 @@ func parseWithContext[T any](
 	source string,
 	cfg Config,
 	position Position,
+	bodyStart int,
 	parseFn func(*ArcParser) T,
 ) (T, *diagnostics.Diagnostics) {
 	var zeroT T
@@ -250,7 +277,7 @@ func parseWithContext[T any](
 		return zeroT, diag
 	}
 	var (
-		lexer              = NewLexer(source, cfg)
+		lexer              = newLexer(source, cfg, bodyStart)
 		tokens antlr.Lexer = lexer
 		errLis             = &errorListener{Diagnostics: diag, cfg: cfg}
 		lexLis             = errLis

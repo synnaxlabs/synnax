@@ -10,6 +10,8 @@
 package log_test
 
 import (
+	"uuid"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
@@ -135,5 +137,17 @@ var _ = Describe("OpenService", func() {
 			Expect(ch.Virtual).To(BeTrue())
 			Expect(channelSvc.IsBuiltin(ch.Key())).To(BeTrue())
 		}
+	})
+})
+
+var _ = Describe("Idempotency", func() {
+	It("Should record the keys of a create in the index", func(ctx SpecContext) {
+		tx := DeferClose(db.OpenTx())
+		rec := gorp.IdempotencyRecord[log.Key]{
+			Keys: []log.Key{uuid.New()},
+			Hash: []byte{1},
+		}
+		Expect(svc.Idempotency().Set(ctx, tx, "user", "a", rec)).To(Succeed())
+		Expect(svc.Idempotency().Get(tx, "user", "a")).To(Equal(rec))
 	})
 })

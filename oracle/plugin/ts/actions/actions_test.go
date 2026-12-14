@@ -348,6 +348,32 @@ var _ = Describe("TS Actions Plugin", func() {
 			)
 
 			It(
+				"Should import a retrieve key that names a type in the same output",
+				func() {
+					source := `
+					@ts output "client/ts/src/counter"
+
+					Key uint32
+
+					Counter struct {
+						key Key
+
+						action Tick {
+						}
+
+						@retrieve key "Key"
+					}
+				`
+					resp := MustGenerate(source, "counter", loader, p)
+					ExpectContent(resp, "actions.gen.ts").
+						ToContain(
+							`import { Counter, keyZ } from "@/counter/types.gen";`,
+							"export const scopedActionZ = actions.scopedZ(keyZ, actionZ);",
+						)
+				},
+			)
+
+			It(
 				"Should lowercase a multi-word type name in parse-error labels",
 				func() {
 					source := `

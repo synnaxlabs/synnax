@@ -1,8 +1,0 @@
-[
-  {
-    "module": "gorp",
-    "package": "github.com/synnaxlabs/gorp",
-    "name": "SweepIdempotency",
-    "caller": "sy-7440-sweep-idempotency-records"
-  }
-]

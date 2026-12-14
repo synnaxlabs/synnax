@@ -21,36 +21,13 @@
 #include "arc/cpp/runtime/errors/errors.h"
 #include "arc/cpp/runtime/state/state.h"
 #include "arc/cpp/runtime/testutil/stamps.h"
+#include "arc/cpp/stl/testutil/testutil.h"
 #include "arc/cpp/stl/variable/variable.h"
 
 namespace arc::stl::variable {
 
-/// @brief builds a param with the given name, type, and configured value.
-static types::Param
-param(std::string name, const types::Kind kind, x::json::json value = nullptr) {
-    types::Param p;
-    p.name = std::move(name);
-    p.type.kind = kind;
-    p.value = std::move(value);
-    return p;
-}
-
-/// @brief builds an IR node with the given key, type, inputs, and outputs.
-static ir::Node make_node(
-    std::string key,
-    std::string type,
-    const std::vector<types::Param> &inputs,
-    const std::vector<types::Param> &outputs
-) {
-    ir::Node n;
-    n.key = std::move(key);
-    n.type = std::move(type);
-    for (const auto &p: inputs)
-        n.inputs.push_back(p);
-    for (const auto &p: outputs)
-        n.outputs.push_back(p);
-    return n;
-}
+using testutil::make_node;
+using testutil::param;
 
 /// @brief builds a variable node "v" with a value-carrying param and a feeder
 /// node "f" edged into its second param.
@@ -136,13 +113,7 @@ class Program {
 
 public:
     explicit Program(ir::IR prog):
-        prog(std::move(prog)),
-        state(ASSERT_NIL_P(
-            runtime::state::State::open(
-                runtime::state::Config{.ir = this->prog, .channels = {}},
-                runtime::errors::noop_handler
-            )
-        )) {}
+        prog(std::move(prog)), state(testutil::open_state(this->prog)) {}
 
     Program(const Program &) = delete;
     Program &operator=(const Program &) = delete;

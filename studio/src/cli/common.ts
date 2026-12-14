@@ -30,6 +30,14 @@ export const videosZ = z.record(
 );
 export type Videos = z.infer<typeof videosZ>;
 
+/** IMAGES is the sites' file of the size of each image on the CDN, by URL. */
+export const IMAGES = path.resolve(ROOT, "../site/common/src/image/sizes.json");
+export const imagesZ = z.record(
+  z.string(),
+  z.object({ width: z.number(), height: z.number() }),
+);
+export type Images = z.infer<typeof imagesZ>;
+
 /** Stamp written beside a produced entry, recording what produced it. */
 export interface Stamp {
   /** Hash of the script, its modules under scripts/, entry options, and draft flag. */

@@ -7,9 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// Package ranger implements a service for managing ranges in a Synnax cluster. A range
-// is a user defined region of time in a Synnax cluster. They act as a method for
-// labeling and categorizing data.
+// Package ranger stores ranges: user-defined regions of time that label and categorize
+// data.
 package ranger
 
 import (
@@ -69,8 +68,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	return c
 }
 
-// Service is the main entrypoint for managing ranges within Synnax. It provides
-// mechanisms for creating, deleting, and listening to changes in ranges.
+// Service creates, retrieves, edits, and deletes ranges, and reports their changes.
 type Service struct {
 	closer  xio.MultiCloser
 	table   *gorp.Table[Key, Range]
@@ -80,7 +78,7 @@ type Service struct {
 }
 
 // OpenService opens a new ranger.Service with the provided configuration. If error is
-// nil, the services is ready for use and must be closed by calling Close to prevent
+// nil, the service is ready for use and must be closed by calling Close to prevent
 // resource leaks.
 func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err error) {
 	cfg, err := config.New(ServiceConfig{}, cfgs...)
@@ -150,9 +148,8 @@ func (s *Service) OnAction(
 	return s.state.OnChange(handler)
 }
 
-// Close closes the service and releases any resources that it may have acquired. Close
-// is not safe to call concurrently with any other Service methods (including Writer(s)
-// and Retrieve(s)).
+// Close releases the resources held by the service. Close is not safe to call
+// concurrently with any other Service method, Writers and Retrieves included.
 func (s *Service) Close() error { return s.closer.Close() }
 
 // NewWriter opens a new Writer to create, update, and delete ranges in tx.
@@ -163,6 +160,9 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 		dispatcher: s.state.Dispatcher(),
 	}
 }
+
+// Idempotency returns the idempotency index of ranges.
+func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] { return s.table.Idempotency() }
 
 // NewRetrieve opens a new Retrieve query to fetch ranges from the database.
 func (s *Service) NewRetrieve() Retrieve {

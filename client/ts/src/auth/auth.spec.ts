@@ -40,15 +40,28 @@ const DUMMY_CTX: Context = {
   params: {},
 };
 
+const createTransport = (): Transport =>
+  new Transport({
+    url: new url.URL({
+      host: testClientParams().host,
+      port: Number(testClientParams().port),
+    }),
+    insecure: true,
+  });
+
+const createRetryClient = () => {
+  const onFailure = vi.fn();
+  const client = new auth.Client(
+    createTransport().unary,
+    { credentials: TEST_CREDENTIALS },
+    { onFailure },
+  );
+  return { client, mw: client.middleware(), onFailure };
+};
+
 describe("auth", () => {
   test("valid credentials", async () => {
-    const transport = new Transport({
-      url: new url.URL({
-        host: testClientParams().host,
-        port: Number(testClientParams().port),
-      }),
-      insecure: true,
-    });
+    const transport = createTransport();
     const client = new auth.Client(transport.unary, { credentials: TEST_CREDENTIALS });
     const mw = client.middleware();
     const res = await mw(DUMMY_CTX, async () => DUMMY_CTX);
@@ -56,13 +69,7 @@ describe("auth", () => {
   });
 
   test("invalid credentials", async () => {
-    const transport = new Transport({
-      url: new url.URL({
-        host: testClientParams().host,
-        port: Number(testClientParams().port),
-      }),
-      insecure: true,
-    });
+    const transport = createTransport();
     const client = new auth.Client(transport.unary, {
       credentials: { username: TEST_CREDENTIALS.username, password: "wrong" },
     });
@@ -76,20 +83,7 @@ describe("auth", () => {
     const ERROR_TYPES = [InvalidTokenError, ExpiredTokenError];
     ERROR_TYPES.forEach((ErrorType) => {
       it(`should re-authenticate and retry the request for ${ErrorType.name}`, async () => {
-        const transport = new Transport({
-          url: new url.URL({
-            host: testClientParams().host,
-            port: Number(testClientParams().port),
-          }),
-          insecure: true,
-        });
-        const onFailure = vi.fn();
-        const client = new auth.Client(
-          transport.unary,
-          { credentials: TEST_CREDENTIALS },
-          { onFailure },
-        );
-        const mw = client.middleware();
+        const { client, mw, onFailure } = createRetryClient();
         let isFirst = true;
         let tkOne: string | undefined;
         let tkTwo: string | undefined;
@@ -110,20 +104,7 @@ describe("auth", () => {
     });
 
     it("should fail and report the failure after MAX_RETRIES", async () => {
-      const transport = new Transport({
-        url: new url.URL({
-          host: testClientParams().host,
-          port: Number(testClientParams().port),
-        }),
-        insecure: true,
-      });
-      const onFailure = vi.fn();
-      const client = new auth.Client(
-        transport.unary,
-        { credentials: TEST_CREDENTIALS },
-        { onFailure },
-      );
-      const mw = client.middleware();
+      const { mw, onFailure } = createRetryClient();
       await expect(
         mw(DUMMY_CTX, async () => {
           throw new InvalidTokenError();
@@ -134,20 +115,7 @@ describe("auth", () => {
     });
 
     it("should not report a rejected session that new credentials replaced", async () => {
-      const transport = new Transport({
-        url: new url.URL({
-          host: testClientParams().host,
-          port: Number(testClientParams().port),
-        }),
-        insecure: true,
-      });
-      const onFailure = vi.fn();
-      const client = new auth.Client(
-        transport.unary,
-        { credentials: TEST_CREDENTIALS },
-        { onFailure },
-      );
-      const mw = client.middleware();
+      const { client, mw, onFailure } = createRetryClient();
       await expect(
         mw(DUMMY_CTX, async () => {
           client.setCredentials(TEST_CREDENTIALS);
@@ -310,25 +278,13 @@ describe("auth", () => {
       credentials: auth.Credentials = TEST_CREDENTIALS,
       observer: auth.Observer = {},
     ) => {
-      const transport = new Transport({
-        url: new url.URL({
-          host: testClientParams().host,
-          port: Number(testClientParams().port),
-        }),
-        insecure: true,
-      });
+      const transport = createTransport();
       const client = new auth.Client(transport.unary, { credentials }, observer);
       transport.use(client.middleware());
       return client;
     };
     const makeResumed = (token: string, observer: auth.Observer = {}) => {
-      const transport = new Transport({
-        url: new url.URL({
-          host: testClientParams().host,
-          port: Number(testClientParams().port),
-        }),
-        insecure: true,
-      });
+      const transport = createTransport();
       const client = new auth.Client(transport.unary, { token }, observer);
       transport.use(client.middleware());
       return client;
@@ -484,13 +440,7 @@ describe("auth", () => {
       await first.middleware()(DUMMY_CTX, async () => DUMMY_CTX);
       const token = first.token;
       expect(token).toBeDefined();
-      const transport = new Transport({
-        url: new url.URL({
-          host: testClientParams().host,
-          port: Number(testClientParams().port),
-        }),
-        insecure: true,
-      });
+      const transport = createTransport();
       let succeeded = false;
       let username: string | undefined;
       const resumed = new auth.Client(
@@ -512,13 +462,7 @@ describe("auth", () => {
     });
 
     it("should report a dead token as a credential failure", async () => {
-      const transport = new Transport({
-        url: new url.URL({
-          host: testClientParams().host,
-          port: Number(testClientParams().port),
-        }),
-        insecure: true,
-      });
+      const transport = createTransport();
       let failure: Error | undefined;
       const client = new auth.Client(
         transport.unary,
@@ -565,13 +509,7 @@ describe("auth", () => {
     });
 
     it("should report a cookie resume with no cookie as missing credentials", async () => {
-      const transport = new Transport({
-        url: new url.URL({
-          host: testClientParams().host,
-          port: Number(testClientParams().port),
-        }),
-        insecure: true,
-      });
+      const transport = createTransport();
       const client = new auth.Client(transport.unary, { cookie: true });
       await expect(
         client.middleware()(DUMMY_CTX, async () => DUMMY_CTX),
@@ -664,13 +602,7 @@ describe("auth", () => {
     });
 
     it("should end a session whose login is still in flight when released", async () => {
-      const transport = new Transport({
-        url: new url.URL({
-          host: testClientParams().host,
-          port: Number(testClientParams().port),
-        }),
-        insecure: true,
-      });
+      const transport = createTransport();
       let key: string | undefined;
       const client = new auth.Client(
         transport.unary,
@@ -689,13 +621,7 @@ describe("auth", () => {
     });
 
     it("should leave a persistent session open when released", async () => {
-      const transport = new Transport({
-        url: new url.URL({
-          host: testClientParams().host,
-          port: Number(testClientParams().port),
-        }),
-        insecure: true,
-      });
+      const transport = createTransport();
       const client = new auth.Client(transport.unary, {
         credentials: TEST_CREDENTIALS,
         persistent: true,
@@ -928,13 +854,7 @@ describe("auth", () => {
 
   describe("API key login", () => {
     const makeClient = (authority: auth.Authority) => {
-      const transport = new Transport({
-        url: new url.URL({
-          host: testClientParams().host,
-          port: Number(testClientParams().port),
-        }),
-        insecure: true,
-      });
+      const transport = createTransport();
       const client = new auth.Client(transport.unary, authority);
       transport.use(client.middleware());
       return client;
@@ -1055,13 +975,7 @@ describe("auth", () => {
         role,
       });
       const second = { username: secondUsername, password };
-      const transport = new Transport({
-        url: new url.URL({
-          host: testClientParams().host,
-          port: Number(testClientParams().port),
-        }),
-        insecure: true,
-      });
+      const transport = createTransport();
       let username: string | undefined;
       const client = new auth.Client(
         transport.unary,

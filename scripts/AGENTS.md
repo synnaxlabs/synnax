@@ -74,8 +74,9 @@ Prettier (TS) and Ruff (Python) run via each toolchain's own CLI, not a repo scr
   `--window`, it only fails if the pin is out of the two-year window (Nightly runs it).
 - `check_wheels_py.sh <dir> <python>...` — builds the Python packages as the release
   does (`.github/scripts/build_py.sh`), then installs the wheels in a new virtual
-  environment per Python. In each, it imports every module, runs `sy --help`, and runs
-  strict mypy on a script that uses the installed `synnax`.
+  environment per Python. In each, it imports every module, checks that `Synnax()` with
+  no Core raises `Unreachable`, runs `sy --help`, and runs strict mypy on a script that
+  uses the installed `synnax`. It runs on Linux, macOS, and Windows.
 
 ## Copyright headers
 

@@ -26,6 +26,7 @@ import {
   moduleExports,
   namespaceExports,
   type Options,
+  publishedExports,
   testCore,
 } from "./index.js";
 
@@ -515,6 +516,7 @@ describe("lib", () => {
     };
     const EXPORTS = {
       ".": ROOT,
+      "./package.json": "./package.json",
       "./a": { types: "./dist/a/external.d.ts", default: "./dist/a/external.js" },
       "./testutil": TESTUTIL,
       "./xy": {
@@ -523,29 +525,50 @@ describe("lib", () => {
       },
     };
 
-    it("should export each namespace from its own file and keep directory entries", () => {
+    it("should export each namespace from its own file and each directory", () => {
       const root = createPackage(SOURCE, {
-        manifest: {
-          exports: { ".": ROOT, "./testutil": TESTUTIL, "./gone": "./dist/gone.js" },
-        },
+        manifest: { exports: { ".": ROOT, "./gone": "./dist/gone.js" } },
       });
-      expect(JSON.stringify(namespaceExports(root))).toEqual(JSON.stringify(EXPORTS));
+      expect(JSON.stringify(namespaceExports(root, ["testutil"]))).toEqual(
+        JSON.stringify(EXPORTS),
+      );
+    });
+
+    it("should leave out a folder that is not a namespace or a directory", () => {
+      const root = createPackage(SOURCE, {
+        manifest: { exports: { ".": ROOT, "./testutil": TESTUTIL } },
+      });
+      expect(namespaceExports(root, [])).not.toHaveProperty("./testutil");
+    });
+
+    it("should reject a directory with no index file", () => {
+      const root = createPackage(SOURCE, { manifest: { exports: { ".": ROOT } } });
+      expect(() => namespaceExports(root, ["testutil", "bench"])).toThrow(
+        "directory bench has no src/bench/index.ts",
+      );
     });
 
     it("should reject a namespace with the name of a directory entry", () => {
       const root = createPackage(
         { ...SOURCE, "src/a/index.ts": 'export * as testutil from "@/a/external";\n' },
-        { manifest: { exports: { ".": ROOT, "./testutil": TESTUTIL } } },
+        { manifest: { exports: { ".": ROOT } } },
       );
-      expect(() => namespaceExports(root)).toThrow("namespace testutil has the name");
+      expect(() => namespaceExports(root, ["testutil"])).toThrow(
+        "namespace testutil has the name",
+      );
     });
 
     it("should build a package whose exports match its namespaces", async () => {
       const root = createPackage(SOURCE, {
-        manifest: { exports: EXPORTS },
+        manifest: { private: true, exports: EXPORTS },
         transpiled: true,
       });
-      await buildPackage(root, { name: "pkg", transpiled: true, namespaces: true });
+      await buildPackage(root, {
+        name: "pkg",
+        transpiled: true,
+        namespaces: true,
+        directories: ["testutil"],
+      });
       expect(emitted(root, "spatial/xy/xy.js")).toBe(true);
     });
 
@@ -553,8 +576,65 @@ describe("lib", () => {
       const { "./xy": _, ...exports } = EXPORTS;
       const root = createPackage(SOURCE, { manifest: { exports }, transpiled: true });
       await expect(
-        buildPackage(root, { name: "pkg", transpiled: true, namespaces: true }),
+        buildPackage(root, {
+          name: "pkg",
+          transpiled: true,
+          namespaces: true,
+          directories: ["testutil"],
+        }),
       ).rejects.toThrow("package.json exports do not match the namespaces");
+    });
+
+    it("should leave the test utilities out of the published exports", () => {
+      const exports = { ...EXPORTS, "./testutil/core": TESTUTIL };
+      expect(Object.keys(publishedExports(exports))).toEqual([
+        ".",
+        "./package.json",
+        "./a",
+        "./xy",
+      ]);
+    });
+
+    it("should build a package that publishes its exports without testutil", async () => {
+      const root = createPackage(SOURCE, {
+        manifest: {
+          exports: EXPORTS,
+          publishConfig: { exports: publishedExports(EXPORTS) },
+        },
+        transpiled: true,
+      });
+      await buildPackage(root, {
+        name: "pkg",
+        transpiled: true,
+        namespaces: true,
+        directories: ["testutil"],
+      });
+      expect(emitted(root, "testutil/index.js")).toBe(true);
+    });
+
+    it("should reject a package whose published exports are stale", async () => {
+      const root = createPackage(SOURCE, {
+        manifest: { exports: EXPORTS, publishConfig: { exports: { ".": ROOT } } },
+        transpiled: true,
+      });
+      await expect(
+        buildPackage(root, {
+          name: "pkg",
+          transpiled: true,
+          namespaces: true,
+          directories: ["testutil"],
+        }),
+      ).rejects.toThrow("publishConfig.exports in");
+    });
+
+    it("should reject a package that would publish its test utilities", async () => {
+      const root = createPackage(SOURCE, {
+        manifest: { exports: EXPORTS },
+        transpiled: true,
+      });
+      await expect(
+        buildPackage(root, { name: "pkg", transpiled: true }),
+      ).rejects.toThrow("publishConfig.exports in");
     });
   });
 

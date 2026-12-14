@@ -73,16 +73,12 @@ const seriesSpec = (
         alignment: BigInt(start),
       }),
   );
-  const src = telemTest.source<[bounds.Bounds, MultiSeries]>([
-    bounds.union(series.map((s) => s.bounds)),
-    new MultiSeries(series),
-  ]);
-  return {
-    type: telemTest.TestSource.TYPE,
-    props: { testId: src.id },
-    variant: "source",
-    valueType: "series",
-  };
+  return telemTest.seriesSourceSpec(
+    telemTest.source<[bounds.Bounds, MultiSeries]>([
+      bounds.union(series.map((s) => s.bounds)),
+      new MultiSeries(series),
+    ]),
+  );
 };
 
 interface Drawn {
@@ -140,7 +136,7 @@ const draw = ({
     color: color.construct("#000000"),
     strokeWidth,
   });
-  stack.driver.find<line.Line>(linePath).render(props);
+  lineTest.frame(stack.driver.find<line.Line>(linePath), props);
   const { renderCtx } = stack.driver.find<canvas.Canvas>(canvasPath);
   if (renderCtx == null) throw new Error("the canvas has no WebGL2 context");
   const { gl } = renderCtx;

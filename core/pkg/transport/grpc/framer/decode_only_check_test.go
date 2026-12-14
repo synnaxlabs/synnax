@@ -120,9 +120,9 @@ var _ = Describe("Check: a gRPC writer open with a decode-only codec", func() {
 			Expect(authority.Command).To(Equal(framer.WriterCommandSetAuthority))
 			Eventually(got).Should(Receive(&write))
 			Expect(write.Frame.Get(first).Series[0]).
-				To(MatchSeriesData(fr.SeriesAt(0)))
+				To(MatchSeriesData(SeriesAt(fr, 0)))
 			Expect(write.Frame.Get(second).Series[0]).
-				To(MatchSeriesData(fr.SeriesAt(1)))
+				To(MatchSeriesData(SeriesAt(fr, 1)))
 			Expect(res.calls).To(BeZero())
 		})
 })

@@ -340,7 +340,10 @@ jobs:
             echo "::error::The report is private, but the recipient key is empty."
             exit 1
           fi
-          args=(--agent "$AGENT" --output "$OUTPUT" --prompt "$PROMPT")
+          # Off the command line, where a pkill -f in another job matches it.
+          printf '%s\n' "$PROMPT" > "$RUNNER_TEMP/prompt.md"
+          args=(--agent "$AGENT" --output "$OUTPUT")
+          args+=(--prompt-file "$RUNNER_TEMP/prompt.md")
           # Leave ten minutes to deliver.
           left=$((BUDGET - ($(date +%s) - STARTED) / 60))
           minutes=$((left > 20 ? left - 10 : left / 2))

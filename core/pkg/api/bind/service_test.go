@@ -30,6 +30,7 @@ var _ = Describe("ServiceConfig", func() {
 			Owned:             []string{"owned"},
 			OwnedPlaces:       []string{"place"},
 			Mirrors:           []string{"mirror"},
+			Compound:          []string{"compound"},
 			Now:               telem.Now,
 		}
 	}
@@ -95,6 +96,7 @@ var _ = Describe("ServiceConfig", func() {
 			Expect(merged.OwnedPlaces).To(Equal(cfg.OwnedPlaces))
 			Expect(merged.Holders).To(BeIdenticalTo(cfg.Holders))
 			Expect(merged.Mirrors).To(Equal(cfg.Mirrors))
+			Expect(merged.Compound).To(Equal(cfg.Compound))
 			Expect(merged.IdempotencySecret).To(Equal(cfg.IdempotencySecret))
 			Expect(merged.Now).ToNot(BeNil())
 		})
@@ -109,6 +111,7 @@ var _ = Describe("ServiceConfig", func() {
 			Expect(merged.OwnedPlaces).To(Equal(cfg.OwnedPlaces))
 			Expect(merged.Holders).To(BeIdenticalTo(cfg.Holders))
 			Expect(merged.Mirrors).To(Equal(cfg.Mirrors))
+			Expect(merged.Compound).To(Equal(cfg.Compound))
 			Expect(merged.IdempotencySecret).To(Equal(cfg.IdempotencySecret))
 			Expect(merged.Now).ToNot(BeNil())
 		})

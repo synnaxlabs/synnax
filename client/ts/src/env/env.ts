@@ -9,7 +9,7 @@
 
 import type { ChildProcess } from "node:child_process";
 
-import { errors, TimeSpan } from "@synnaxlabs/x";
+import { errors, runtime, TimeSpan } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { ValidationError } from "@/errors";
@@ -88,13 +88,16 @@ const TRUE = ["1", "true", "yes"];
 const FALSE = ["0", "false", "no"];
 
 const NO_HOST_MSG = "give a host, or set SYNNAX_CLIENT_HOST";
+const NO_HOST_PAGE_MSG = "give a host";
+const DENIED_MSG = "Deno has no permission to look for Synnax Desktop";
 const OLD_DESKTOP_MSG =
   "Synnax Desktop saved its API key in an older format. Update Synnax Desktop and " +
   "open it.";
 const NOT_RUNNING_MSG =
   "Synnax Desktop is not running. Open it and try again. To connect to another Core, " +
   "give a host and a port.";
-const HELPER_TIMEOUT = TimeSpan.seconds(30);
+// A locked keychain can make the key helper wait for a password.
+const HELPER_TIMEOUT = TimeSpan.seconds(60);
 
 // Synnax Desktop writes secure, the inverse of insecure.
 const desktopFileZ = z
@@ -281,8 +284,8 @@ const desktopFiles = (env: Env, platform: string): string[] => {
   return [`${current}/desktop.json`, "~/.synnax/desktop.json"];
 };
 
-// Reads the file that was modified last. A missing file or a Deno permission error
-// means no Synnax Desktop that the script can see, so the message does not name it.
+// Reads the file that was modified last. A missing file means no Synnax Desktop, so the
+// message does not name it. A Deno permission error names the flag that hid it.
 const readDesktopFile = (system: System, env: Env): [string, string] => {
   // Synnax Desktop 1.1 writes only the legacy file, so the newer copy is the current
   // one. Read only the first path when 0.62 support ends.
@@ -304,7 +307,11 @@ const readDesktopFile = (system: System, env: Env): [string, string] => {
       latest = [read[0], path, read[1]];
   }
   if (latest != null) return [latest[1], latest[2]];
-  if (failed.length === 0) throw new ValidationError(NO_HOST_MSG, { cause: denied });
+  if (failed.length === 0 && denied != null)
+    throw new ValidationError(`${NO_HOST_MSG}. ${DENIED_MSG}: ${denied.message}`, {
+      cause: denied,
+    });
+  if (failed.length === 0) throw new ValidationError(NO_HOST_MSG);
   throw new ValidationError(
     failed.map(([path, err]) => `Cannot read ${path}: ${err.message}`).join(". "),
     { cause: failed[failed.length - 1][1] },
@@ -416,14 +423,15 @@ const loadDesktop = (system: System | undefined, env: Env): Desktop => {
 
 /**
  * Returns the access to the operating system in Node.js, Deno, and Bun, or undefined
- * in a browser. Loads no module until a method runs.
+ * in a page, such as a browser or an Electron renderer with nodeIntegration. Loads no
+ * module until a method runs.
  * @param helperTimeout - How long the key helper of Synnax Desktop may run.
  */
 export const nodeSystem = (
   helperTimeout: TimeSpan = HELPER_TIMEOUT,
 ): System | undefined => {
   const proc = globalThis.process;
-  if (proc?.getBuiltinModule == null) return undefined;
+  if (proc?.getBuiltinModule == null || !runtime.usesNodeNetwork()) return undefined;
   const expand = (path: string): string => {
     const paths = proc.getBuiltinModule("node:path");
     const home =
@@ -507,6 +515,8 @@ export const nodeSystem = (
  * not read. Reads only the variables of missing fields. Variable values are trimmed,
  * and an empty value is unset. In Deno, a variable the script has no permission to read
  * is unset.
+ * @param vars - The environment variables. Undefined in a runtime that has none, such
+ * as a page.
  * @param system - Finds Synnax Desktop and reads the SYNNAX_CLIENT_CA_CERT file.
  * Undefined in a runtime that cannot.
  * @throws {ValidationError} If no host is given, set, or saved by Synnax Desktop, if
@@ -516,17 +526,20 @@ export const nodeSystem = (
  * PEM text, or cannot be read, if the desktop.json of Synnax Desktop cannot be read, or
  * if Synnax Desktop is too old. Reads the desktop.json of the config directory of the
  * OS or of ~/.synnax that was modified last. In Deno, a missing permission to read the
- * file is the same as no file.
+ * file is the same as no file, and the message names the permission.
  */
 export const resolveParams = <P extends Given>(
   params: P,
-  env: Env = {},
+  vars?: Env,
   system?: System,
 ): Omit<Omit<P, "secure">, keyof Resolved> & Resolved => {
+  const env = vars ?? {};
   const given =
     params.host != null && params.host !== ""
       ? params.host
       : (readRenamed(env, HOST)?.value ?? "");
+  if (given === "" && vars == null && system == null)
+    throw new ValidationError(NO_HOST_PAGE_MSG);
   const desktop = given === "" ? loadDesktop(system, env) : undefined;
   const { apiKey, username, password, token, oidc } = params;
   const credentials = apiKey ?? username ?? password ?? token ?? oidc;

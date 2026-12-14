@@ -96,6 +96,76 @@ var _ = Describe("Pipeline", func() {
 		})
 	})
 
+	Describe("ExecFunc", func() {
+		// openTwoData flows a StreamIterator that answers one request with two data
+		// responses, numbered 1 and 2, and an ack.
+		openTwoData := func() *iterator.Pipeline {
+			GinkgoHelper()
+			return open(func(
+				_ context.Context,
+				in confluence.Outlet[iterator.Request],
+				out confluence.Inlet[iterator.Response],
+			) error {
+				Eventually(in.Outlet()).Should(Receive())
+				for seq := 1; seq <= 2; seq++ {
+					Eventually(out.Inlet()).Should(BeSent(iterator.Response{
+						Variant: iterator.ResponseVariantData,
+						SeqNum:  seq,
+					}))
+				}
+				Eventually(out.Inlet()).Should(BeSent(iterator.Response{
+					Variant: iterator.ResponseVariantAck,
+					Ack:     true,
+				}))
+				Eventually(in.Outlet()).Should(BeClosed())
+				return nil
+			})
+		}
+
+		It("Should give each data response to emit in order, then return the ack",
+			func() {
+				p := openTwoData()
+				var seqs []int
+				expectReturns(func() {
+					Expect(p.ExecFunc(
+						iterator.Request{},
+						func(res iterator.Response) error {
+							seqs = append(seqs, res.SeqNum)
+							return nil
+						},
+					).Ack).To(BeTrue())
+					Expect(seqs).To(Equal([]int{1, 2}))
+					Expect(p.Close()).To(Succeed())
+				})
+			})
+
+		It("Should return a false ack with the error of emit", func() {
+			p := open(func(
+				ctx context.Context,
+				in confluence.Outlet[iterator.Request],
+				out confluence.Inlet[iterator.Response],
+			) error {
+				Eventually(in.Outlet()).Should(Receive())
+				Eventually(out.Inlet()).Should(BeSent(iterator.Response{
+					Variant: iterator.ResponseVariantData,
+				}))
+				Eventually(ctx.Done()).Should(BeClosed())
+				return nil
+			})
+			errEmit := errors.New("emit failed")
+			expectReturns(func() {
+				ack := p.ExecFunc(
+					iterator.Request{},
+					func(iterator.Response) error { return errEmit },
+				)
+				Expect(ack.Ack).To(BeFalse())
+				Expect(ack.Error).To(MatchError(errEmit))
+				p.Shutdown()
+				Expect(p.Close()).To(Succeed())
+			})
+		})
+	})
+
 	It("Should return the error of an exit before the request is read", func() {
 		exited := make(chan struct{})
 		p := open(func(

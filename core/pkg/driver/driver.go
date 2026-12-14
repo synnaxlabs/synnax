@@ -207,6 +207,7 @@ var (
 		"serial",
 		"tcp",
 		"udp",
+		"websocket",
 	}
 )
 

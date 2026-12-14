@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack/device"
 	legacy "github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/validate"
@@ -166,6 +167,11 @@ func (s *Service) move(
 	}
 	w := s.Devices.NewWriter(tx)
 	next.Key = legacy.TypedKey(d.Key)
+	if next.Group, err = legacy.KeepGroup(
+		ctx, tx, ins, d, resource.TypeLabjackDevice, next.Rack.ResourceID(),
+	); err != nil {
+		return err
+	}
 	if err = w.Create(ctx, &next); err != nil {
 		if errors.Is(err, validate.ErrValidation) {
 			legacy.Drop(ins, d, err.Error())
@@ -177,13 +183,6 @@ func (s *Service) move(
 		if err = w.Delete(ctx, found[0].Key); err != nil {
 			return err
 		}
-	}
-	if d.Group != nil {
-		ins.L.Warn(
-			"a LabJack device left its group because typed devices have no groups",
-			zap.String("key", d.Key),
-			zap.String("name", d.Name),
-		)
 	}
 	return legacy.CarryStatus[device.StatusDetails](
 		ctx, tx, statuses, d.Key, next.ResourceID(),

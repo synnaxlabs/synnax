@@ -26,7 +26,7 @@ inline std::pair<std::string, bool> get_hostname() {
     bool ok = false;
 #ifdef _WIN32
     DWORD size = hostname.size();
-    ok = GetComputerNameA(hostname.data(), &size) == 0;
+    ok = GetComputerNameA(hostname.data(), &size) != 0;
 #else
     ok = gethostname(hostname.data(), hostname.size()) == 0;
 #endif

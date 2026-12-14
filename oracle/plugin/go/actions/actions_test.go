@@ -65,6 +65,28 @@ var _ = Describe("Go Actions Plugin", func() {
 			})
 		})
 
+		Context("types that Go omits", func() {
+			It("Should emit no actions for the omitted type", func() {
+				source := `
+					@go output "core/pkg/service/counter"
+
+					Counter struct {
+						key uuid
+
+						action Reset {}
+
+						@go omit
+					}
+
+					Gauge struct {
+						key uuid
+					}
+				`
+				resp := MustGenerate(source, "counter", loader, p)
+				Expect(resp.Files).To(BeEmpty())
+			})
+		})
+
 		Context("two types with actions in one output", func() {
 			It("Should return an error", func() {
 				source := `

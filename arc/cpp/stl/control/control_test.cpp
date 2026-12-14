@@ -25,13 +25,7 @@ struct TestSetup {
     std::shared_ptr<runtime::state::State> state;
 
     TestSetup(const uint8_t auth_value, const uint32_t channel):
-        ir(build_ir(auth_value, channel)),
-        state(ASSERT_NIL_P(
-            runtime::state::State::open(
-                runtime::state::Config{.ir = ir, .channels = {}},
-                runtime::errors::noop_handler
-            )
-        )) {}
+        ir(build_ir(auth_value, channel)), state(testutil::open_state(ir)) {}
 
     [[nodiscard]] runtime::state::Node make_node() const {
         return ASSERT_NIL_P(this->state->node("set_auth"));

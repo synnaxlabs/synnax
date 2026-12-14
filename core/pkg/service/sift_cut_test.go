@@ -10,18 +10,14 @@
 package service_test
 
 import (
-	"fmt"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
-	deviceversions "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
-	rackversions "github.com/synnaxlabs/synnax/pkg/service/rack/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	secretversions "github.com/synnaxlabs/synnax/pkg/service/secret/versions"
@@ -42,51 +38,25 @@ var _ = Describe("Sift cut", func() {
 		coreRack rack.Rack
 	)
 	BeforeEach(func(ctx SpecContext) {
-		probe := testutil.NewNode(ctx)
-		probeLayer := MustOpenContext(svclayer.Open(ctx, probe))
-		coreName := fmt.Sprintf("Node %d", probe.Identity.HostKey)
-		Expect(probeLayer.Rack.NewRetrieve().
-			Where(rack.MatchNames(coreName)).
-			Entry(&coreRack).
-			Exec(ctx, probe.DB)).To(Succeed())
-
-		node = testutil.NewNode(ctx)
-		markApplied(ctx, node.DB, types.Name[rack.Rack](), lo.Map(
-			rackversions.NewMigrations(rackversions.MigrationsConfig{}),
-			func(m gorp.Migration, _ int) string { return m.Key() },
-		)...)
-		markApplied(ctx, node.DB, types.Name[device.Device](), lo.Map(
-			deviceversions.NewMigrations(deviceversions.MigrationsConfig{}),
-			func(m gorp.Migration, _ int) string { return m.Key() },
-		)...)
-		By("Storing the Core rack with the integrations its last boot wrote")
-		Expect(gorp.WrapWriter[rack.Key, rack.Rack](node.DB).Set(ctx, rack.Rack{
-			Key:          coreRack.Key,
-			Name:         coreName,
-			Embedded:     true,
-			Integrations: []string{environment.Integration},
-		})).To(Succeed())
-		Expect(gorp.WrapWriter[device.Key, device.Device](node.DB).Set(
-			ctx,
-			device.Device{
-				Key:        "plant-sift",
-				Rack:       coreRack.Key,
-				Location:   "Sift",
-				Make:       "sift",
-				Model:      "Sift",
-				Name:       "Production",
-				Properties: map[string]any{"uri": "https://api.siftstack.com"},
-			},
-		)).To(Succeed())
+		node, coreRack = newCoreRackNode(ctx, environment.Integration, device.Device{
+			Key:        "plant-sift",
+			Location:   "Sift",
+			Make:       "sift",
+			Model:      "Sift",
+			Name:       "Production",
+			Properties: map[string]any{"uri": "https://api.siftstack.com"},
+		})
 	})
 
 	// storeStaging stores a legacy Sift device with an API key, which moves on open.
 	storeStaging := func(ctx SpecContext) {
 		GinkgoHelper()
-		markApplied(ctx, node.DB, types.Name[secret.Secret](), lo.Map(
+		markChainApplied(
+			ctx,
+			node.DB,
+			types.Name[secret.Secret](),
 			secretversions.NewMigrations(coreRack.Key),
-			func(m gorp.Migration, _ int) string { return m.Key() },
-		)...)
+		)
 		apiKey := secret.Secret{Variant: secret.StoredSecret{
 			Base: secret.Base{Key: uuid.New(), Name: "Sift API key"},
 		}}
@@ -199,7 +169,11 @@ var _ = Describe("Sift cut", func() {
 		ctx SpecContext,
 	) {
 		storeStaging(ctx)
-		one := storeRetrievePolicy(ctx, node.DB, device.ResourceID("staging-sift"))
+		one := storeRetrievePolicy(
+			ctx,
+			node.DB,
+			device.Device{Key: "staging-sift"}.ResourceID(),
+		)
 		every := storeRetrievePolicy(
 			ctx,
 			node.DB,
@@ -218,7 +192,11 @@ var _ = Describe("Sift cut", func() {
 	It("Should remove the policy objects of a dropped Sift device", func(
 		ctx SpecContext,
 	) {
-		one := storeRetrievePolicy(ctx, node.DB, device.ResourceID("plant-sift"))
+		one := storeRetrievePolicy(
+			ctx,
+			node.DB,
+			device.Device{Key: "plant-sift"}.ResourceID(),
+		)
 		every := storeRetrievePolicy(
 			ctx,
 			node.DB,

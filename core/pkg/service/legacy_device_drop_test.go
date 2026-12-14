@@ -26,7 +26,7 @@ import (
 	policyversions "github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	roleversions "github.com/synnaxlabs/synnax/pkg/service/access/rbac/role/versions"
-	"github.com/synnaxlabs/synnax/pkg/service/can"
+	canbus "github.com/synnaxlabs/synnax/pkg/service/can/bus"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	deviceversions "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions"
 	devicev2 "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions/v2"
@@ -60,16 +60,13 @@ var _ = Describe("Legacy device drop", func() {
 		r       role.Role
 		pol     policy.Policy
 	)
-	chainKeys := func(chain []gorp.Migration) []string {
-		return lo.Map(chain, func(m gorp.Migration, _ int) string { return m.Key() })
-	}
 	tableEmpty := func(ctx context.Context) {
 		GinkgoHelper()
 		var left []device.Device
 		Expect(gorp.NewRetrieve[device.Key, device.Device]().
 			Entries(&left).
 			Exec(ctx, node.DB)).To(Succeed())
-		Expect(left).To(ConsistOf(HaveField("Key", canDev.Key)))
+		Expect(left).To(BeEmpty())
 		itr := MustSucceed(node.DB.KV().OpenIterator(
 			kv.IterPrefix([]byte("sy_device_quarantine/")),
 		))
@@ -80,29 +77,25 @@ var _ = Describe("Legacy device drop", func() {
 		rk := rackKey(ctx)
 		node = testutil.NewNode(ctx)
 		// A v0.62 Core applied the device chain up to the make and model migration.
-		chain := chainKeys(
+		chain := lo.Map(
 			deviceversions.NewMigrations(deviceversions.MigrationsConfig{}),
+			func(m gorp.Migration, _ int) string { return m.Key() },
 		)
 		shipped := slices.Index(chain, devicev2.MakeModelMigration.Key())
 		Expect(shipped).To(BeNumerically(">", 0))
 		markApplied(ctx, node.DB, types.Name[device.Device](), chain[:shipped+1]...)
-		markApplied(
+		markChainApplied(
 			ctx,
 			node.DB,
 			types.Name[status.Status[any]](),
-			chainKeys(statusversions.Migrations)...,
+			statusversions.Migrations,
 		)
-		markApplied(
-			ctx,
-			node.DB,
-			types.Name[role.Role](),
-			chainKeys(roleversions.Migrations)...,
-		)
-		markApplied(
+		markChainApplied(ctx, node.DB, types.Name[role.Role](), roleversions.Migrations)
+		markChainApplied(
 			ctx,
 			node.DB,
 			types.Name[policy.Policy](),
-			chainKeys(policyversions.Migrations)...,
+			policyversions.Migrations,
 		)
 		unknown = device.Device{
 			Key:        "acme-1",
@@ -132,13 +125,13 @@ var _ = Describe("Legacy device drop", func() {
 			Properties: msgpack.EncodedJSON{"resource_name": "Dev1"},
 		}
 		canDev = device.Device{
-			Key:        "can-1",
+			Key:        uuid.New().String(),
 			Rack:       rk,
 			Location:   "can0",
-			Make:       can.Make,
+			Make:       "can",
 			Model:      "SocketCAN",
 			Name:       "Bus",
-			Properties: msgpack.EncodedJSON{"interface": "can0"},
+			Properties: msgpack.EncodedJSON{"port": "can0"},
 		}
 		Expect(gorp.WrapWriter[device.Key, device.Device](node.DB).Set(
 			ctx,
@@ -154,7 +147,7 @@ var _ = Describe("Legacy device drop", func() {
 				Name:    unknown.Name,
 				Variant: status.VariantSuccess,
 				Message: "Connected",
-				Owner:   new(device.ResourceID(unknown.Key)),
+				Owner:   new(unknown.ResourceID()),
 			},
 		)).To(Succeed())
 		r = role.Role{Key: uuid.New(), Name: "Operator"}
@@ -164,8 +157,8 @@ var _ = Describe("Legacy device drop", func() {
 			Name: "Devices",
 			Role: r.Key,
 			Objects: []resource.ID{
-				device.ResourceID(unknown.Key),
-				device.ResourceID(canDev.Key),
+				unknown.ResourceID(),
+				canDev.ResourceID(),
 				{Type: resource.TypeDevice},
 			},
 			Actions: []access.Action{access.ActionRetrieve},
@@ -224,24 +217,22 @@ var _ = Describe("Legacy device drop", func() {
 		Expect(d.Name).To(Equal(knownNI.Name))
 	})
 
-	It("Should keep a CAN device, which no cut moves yet", func(
-		ctx SpecContext,
-	) {
+	It("Should move a CAN device to its typed bus table", func(ctx SpecContext) {
 		layer, logs := open(ctx)
 		Expect(logs.FilterField(zap.String("key", canDev.Key)).Len()).To(BeZero())
-		var d device.Device
-		Expect(layer.Device.NewRetrieve().
-			Where(device.MatchKeys(canDev.Key)).
-			Entry(&d).
+		var b canbus.Bus
+		Expect(layer.CAN.Buses.NewRetrieve().
+			Where(canbus.MatchKeys(uuid.MustParse(canDev.Key))).
+			Entry(&b).
 			Exec(ctx, node.DB)).To(Succeed())
-		Expect(d.Name).To(Equal(canDev.Name))
+		Expect(b.Name).To(Equal(canDev.Name))
 	})
 
 	It("Should delete the status of a dropped device", func(ctx SpecContext) {
 		layer, _ := open(ctx)
 		var owned []status.Status[any]
 		Expect(layer.Status.NewRetrieve[any]().
-			Where(status.MatchOwners[any](device.ResourceID(unknown.Key))).
+			Where(status.MatchOwners[any](unknown.ResourceID())).
 			Entries(&owned).
 			Exec(ctx, node.DB)).To(Succeed())
 		Expect(owned).To(BeEmpty())
@@ -254,8 +245,7 @@ var _ = Describe("Legacy device drop", func() {
 			Where(policy.MatchKeys(pol.Key)).
 			Entry(&p).
 			Exec(ctx, node.DB)).To(Succeed())
-		Expect(p.Objects).ToNot(ContainElement(device.ResourceID(unknown.Key)))
-		Expect(p.Objects).To(ContainElement(device.ResourceID(canDev.Key)))
+		Expect(p.Objects).ToNot(ContainElement(unknown.ResourceID()))
 		Expect(p.Objects).To(ContainElement(resource.ID{Type: resource.TypeDevice}))
 	})
 

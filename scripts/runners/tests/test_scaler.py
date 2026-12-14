@@ -130,6 +130,64 @@ class TestScaler:
         offline_pair_step(s, found)
         assert started(client) == [A]
 
+    def test_should_start_spot_instances_first(self, client: Client) -> None:
+        s = scaler(client)
+        spot = instance("stopped") | {"spot": True}
+        found = {"i-0aaa": instance("stopped"), "i-0bbb": spot}
+        offline_pair_step(s, found)
+        assert started(client) == [B]
+
+    def test_should_skip_an_instance_still_stopped_after_its_start(
+        self, client: Client
+    ) -> None:
+        s = scaler(client)
+        found = {"i-0aaa": instance("stopped"), "i-0bbb": instance("stopped")}
+        s.commander.commanded[A] = (sy.TimeStamp.now() - 2 * RECOMMAND_DELAY, True)
+        offline_pair_step(s, found)
+        assert started(client) == [B]
+
+    def test_should_hold_a_failed_start_until_the_hold_ends(
+        self, client: Client
+    ) -> None:
+        s = scaler(client)
+        found = {"i-0aaa": instance("stopped")}
+        s.commander.commanded[A] = (sy.TimeStamp.now() - 2 * RECOMMAND_DELAY, True)
+        offline_pair_step(s, found)
+        offline_pair_step(s, found)
+        assert started(client) == []
+
+    def test_should_start_a_held_instance_once_the_hold_ends(
+        self, client: Client
+    ) -> None:
+        s = scaler(client)
+        found = {"i-0aaa": instance("stopped")}
+        s.commander.commanded[A] = (LONG_AGO, True)
+        s.held[A] = (LONG_AGO, sy.TimeStamp.now() - sy.TimeSpan.SECOND)
+        offline_pair_step(s, found)
+        assert started(client) == [A]
+
+    def test_should_log_a_runner_stopped_outside_the_scaler(
+        self, client: Client
+    ) -> None:
+        s = scaler(client)
+        found = {"i-0aaa": instance("stopped"), "i-0bbb": instance("stopped")}
+        at = sy.TimeStamp.now() - sy.TimeSpan.HOUR
+        s.commander.commanded[A] = (at, True)
+        s.online[A] = at
+        offline_pair_step(s, found)
+        assert started(client) == [B]
+        logged = [str(f) for f in client.written("log")]
+        assert any("stopped outside the scaler" in f for f in logged)
+
+    def test_should_not_hold_an_instance_the_scaler_stopped(
+        self, client: Client
+    ) -> None:
+        s = scaler(client)
+        found = {"i-0aaa": instance("stopped"), "i-0bbb": instance("stopped")}
+        s.commander.commanded[A] = (sy.TimeStamp.now() - 2 * RECOMMAND_DELAY, False)
+        offline_pair_step(s, found)
+        assert started(client) == [A]
+
     def test_should_count_booting_instances_toward_demand(self, client: Client) -> None:
         s = scaler(client)
         booting = instance("running") | {"launched": sy.TimeStamp.now()}
@@ -610,6 +668,36 @@ class TestScalerBorrow:
         s = scaler(client)
         self.step(s, queued={CPP_POOL: 1}, labels={A: LABELS, B: LABELS})
         assert started(client) == []
+
+    def test_should_not_borrow_a_held_build_bot(self, client: Client) -> None:
+        s = scaler(client)
+        s.held[A] = (LONG_AGO, sy.TimeStamp.now() + sy.TimeSpan.HOUR)
+        self.step(s, queued={CPP_POOL: 1})
+        assert started(client) == [B]
+
+    def test_should_borrow_spot_build_bots_first(self, client: Client) -> None:
+        s = scaler(client)
+        self.step(
+            s,
+            queued={CPP_POOL: 1},
+            found={"i-0bbb": instance("stopped") | {"spot": True}},
+        )
+        assert started(client) == [B]
+
+    def test_should_borrow_while_every_cpp_instance_is_held(
+        self, client: Client
+    ) -> None:
+        s = scaler(client)
+        s.held[C] = (LONG_AGO, sy.TimeStamp.now() + sy.TimeSpan.HOUR)
+        self.step(
+            s,
+            queued={CPP_POOL: 1},
+            status={C: OFFLINE},
+            found={"i-0ccc": instance("stopped")},
+            running=set(),
+        )
+        assert started(client) == [A]
+        assert instance_commands(client, C) == []
 
     def test_should_count_a_borrowed_build_bot_while_it_boots(
         self, client: Client

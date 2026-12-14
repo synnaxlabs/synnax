@@ -950,14 +950,11 @@ class TestTaskClient:
 
     def test_list_tasks(self, client: sy.Synnax) -> None:
         """Should list all tasks on the default rack."""
-        # Create some tasks
         task1 = client.tasks.create(name=str(uuid4()), type="pagerduty_alert")
         task2 = client.tasks.create(name=str(uuid4()), type="pagerduty_alert")
 
-        # List all tasks
         tasks = client.tasks.list()
 
-        # Should contain at least the tasks we just created
         task_keys = [t.key for t in tasks]
         assert task1.key in task_keys
         assert task2.key in task_keys
@@ -971,8 +968,8 @@ class TestConfigBases:
         assert isinstance(cfg.key, UUID)
         assert hash(cfg) == hash(cfg.key)
 
-    def test_write_config_mints_a_record_key(self) -> None:
-        """Should give a write config a record key it can hash on."""
-        cfg = sy.task.WriteConfig()
+    def test_persist_config_mints_a_record_key(self) -> None:
+        """Should give a persist config a record key it can hash on."""
+        cfg = sy.task.PersistConfig()
         assert isinstance(cfg.key, UUID)
         assert hash(cfg) == hash(cfg.key)

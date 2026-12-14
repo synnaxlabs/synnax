@@ -11,10 +11,10 @@ import { DEVICE } from "@/feature/can/task/device";
 import { READ_SCHEMAS } from "@/feature/can/task/types";
 import { Bus } from "@/platform/bus";
 
-// A CAN device sends frames on its own, and the Core refuses a poll.
+// A CAN device sends frames on its own, and the Core refuses a poll or a start request.
 export const Read = Bus.createRead({
   device: DEVICE,
   schemas: READ_SCHEMAS,
-  pollUnsupported: true,
+  requestsUnsupported: true,
   identifier: "can",
 });

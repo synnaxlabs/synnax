@@ -146,6 +146,39 @@ var _ = Describe("Storage", func() {
 				Expect(ch.LocalKey).To(BeNumerically(">", 900))
 			})
 
+		DescribeTable("Should start the clock keys of a store with no clock counter "+
+			"above each key that its records and storage hold",
+			func(ctx SpecContext, recorded, stored channel.Key) {
+				createStored(ctx, node.DB, channel.Channel{
+					Name:        channeltestutil.UniqueChannelName(),
+					Leaseholder: recorded.Lease(),
+					LocalKey:    recorded.LocalKey(),
+					DataType:    telem.TimestampT,
+					IsIndex:     true,
+				})
+				createStorage(ctx, node.Storage.TS, stored)
+				openService(ctx, node)
+				lease := MustSucceed(distchannel.NewClockLease(
+					distchannel.ClockLeaseConfig{
+						ErrorHandler: func(err error) { Fail(err.Error()) },
+					},
+				))
+				lease.Bind(node.Channel)
+				Expect(lease.Take(ctx, 1)).
+					To(Equal(distchannel.Keys{max(recorded, stored) + 1}))
+			},
+			Entry(
+				"when a record with no data holds the highest key",
+				distchannel.NewKey(3, 5),
+				distchannel.NewKey(2, 9),
+			),
+			Entry(
+				"when storage holds the highest key",
+				distchannel.NewKey(2, 9),
+				distchannel.NewKey(4, 9),
+			),
+		)
+
 		It("Should warn of data with no channel record, and clear the warning once "+
 			"none is left", func(ctx SpecContext) {
 			cfg, _ := serviceConfig(ctx, node, node.DB)

@@ -92,12 +92,12 @@ var _ = Describe("DropMigration", func() {
 			return svc.NewWriter(tx).Create(ctx, &d)
 		})).To(Succeed())
 	}
-	run := func(ctx SpecContext, keep ...string) {
+	run := func(ctx SpecContext) {
 		GinkgoHelper()
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 			DB:         ddb,
 			Namespace:  "drop_spec",
-			Migrations: []gorp.Migration{svc.DropMigration(policies, keep...)},
+			Migrations: []gorp.Migration{svc.DropMigration(policies)},
 		})).To(Succeed())
 	}
 	exists := func(ctx SpecContext, key device.Key) bool {
@@ -145,9 +145,9 @@ var _ = Describe("DropMigration", func() {
 			Name: "Devices",
 			Role: r.Key,
 			Objects: []resource.ID{
-				device.ResourceID("acme"),
-				device.ResourceID("bus"),
-				device.ResourceID("gone"),
+				device.Device{Key: "acme"}.ResourceID(),
+				device.Device{Key: "bus"}.ResourceID(),
+				device.Device{Key: "gone"}.ResourceID(),
 				all,
 				rackID,
 			},
@@ -166,27 +166,15 @@ var _ = Describe("DropMigration", func() {
 		Expect(exists(ctx, "bus")).To(BeFalse())
 		var owned []status.Status[any]
 		Expect(stat.NewRetrieve[any]().
-			Where(status.MatchOwners[any](device.ResourceID("acme"))).
+			Where(status.MatchOwners[any](device.Device{Key: "acme"}.ResourceID())).
 			Entries(&owned).
 			Exec(ctx, ddb)).To(Succeed())
 		Expect(owned).To(BeEmpty())
 	})
 
-	It("Should keep the devices of a kept make", func(ctx SpecContext) {
-		run(ctx, "can")
-		Expect(exists(ctx, "acme")).To(BeFalse())
-		Expect(exists(ctx, "bus")).To(BeTrue())
-	})
-
-	It("Should remove each keyed device object but the kept ones", func(
-		ctx SpecContext,
-	) {
-		run(ctx, "can")
-		Expect(objects(ctx)).To(Equal([]resource.ID{
-			device.ResourceID("bus"),
-			all,
-			rackID,
-		}))
+	It("Should remove each keyed device object", func(ctx SpecContext) {
+		run(ctx)
+		Expect(objects(ctx)).To(Equal([]resource.ID{all, rackID}))
 	})
 
 	It("Should not change a policy with no keyed device objects", func(

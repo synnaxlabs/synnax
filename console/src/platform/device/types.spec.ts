@@ -87,3 +87,25 @@ describe("device types", () => {
     });
   });
 });
+
+describe("firstFreeIdentifier", () => {
+  it("should return the first idea when no device takes it", () => {
+    expect(Device.firstFreeIdentifier(["dev", "other"], new Set())).toBe("dev");
+  });
+
+  it("should number a taken idea with the lowest free number", () => {
+    expect(Device.firstFreeIdentifier(["dev"], new Set(["dev", "dev_2"]))).toBe(
+      "dev_3",
+    );
+  });
+
+  it("should try the next idea when numbering makes the idea too long", () => {
+    expect(
+      Device.firstFreeIdentifier(["abcdefghijkl", "short"], new Set(["abcdefghijkl"])),
+    ).toBe("short");
+  });
+
+  it("should return undefined when no idea is valid", () => {
+    expect(Device.firstFreeIdentifier(["1bad"], new Set())).toBeUndefined();
+  });
+});

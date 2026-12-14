@@ -256,6 +256,10 @@ describe("resolveParams", () => {
     expect(env.resolveParams(params, throwing(new Error("read")))).toEqual(params);
   });
 
+  it("should not name a variable when no variables or system are given", () => {
+    expect(() => env.resolveParams({})).toThrow(/^give a host$/);
+  });
+
   it.each<[env.Given, env.Env, string]>([
     [{}, {}, "give a host, or set SYNNAX_CLIENT_HOST"],
     [
@@ -460,11 +464,15 @@ describe("resolveParams with Synnax Desktop", () => {
     expect(error).toHaveProperty("message", "give a host, or set SYNNAX_CLIENT_HOST");
   });
 
-  it("should not name Synnax Desktop when Deno cannot read the file", () => {
+  it("should name the Deno permission that hid Synnax Desktop", () => {
     const cause = notCapable();
     const error = thrown(reading(cause));
     expect(error).toBeInstanceOf(ValidationError);
-    expect(error).toHaveProperty("message", "give a host, or set SYNNAX_CLIENT_HOST");
+    expect(error).toHaveProperty(
+      "message",
+      "give a host, or set SYNNAX_CLIENT_HOST. Deno has no permission to look for " +
+        "Synnax Desktop: Requires env access",
+    );
     expect(error).toHaveProperty("cause", cause);
   });
 
@@ -753,6 +761,14 @@ describe("resolveParams finding the file of Synnax Desktop", () => {
 });
 
 describe("nodeSystem", () => {
+  it("should return undefined in a page with Node.js APIs", () => {
+    vi.stubGlobal("document", {});
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    expect(env.nodeSystem()).toBeUndefined();
+  });
+
   it("should reject when a helper that cannot start has no streams", async () => {
     const real = process;
     // older Deno versions spawn such a child and emit the error a tick later

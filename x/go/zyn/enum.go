@@ -28,7 +28,6 @@ type EnumZ struct {
 
 var _ Schema = (*EnumZ)(nil)
 
-// validateDestination validates that the destination is compatible with enum data.
 func (e EnumZ) validateDestination(dest reflect.Value) error {
 	if dest.Kind() != reflect.Pointer || dest.IsNil() {
 		return NewInvalidDestinationTypeError("enum", dest)
@@ -74,7 +73,9 @@ func (e EnumZ) Dump(data any) (any, error) {
 		val = val.Elem()
 	}
 	for _, v := range e.values {
-		if reflect.DeepEqual(v, val.Interface()) {
+		enumVal := reflect.ValueOf(v)
+		converted, ok := convertLossless(val, enumVal.Type())
+		if ok && reflect.DeepEqual(converted.Interface(), v) {
 			return val.Interface(), nil
 		}
 	}

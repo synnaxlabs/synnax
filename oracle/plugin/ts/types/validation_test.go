@@ -105,6 +105,43 @@ var _ = Describe("Validation Rules", func() {
 	)
 
 	It(
+		"Should write string literals for the int defaults of a type over a string override",
+		func() {
+			resp := MustGenerate(`
+			@ts output "out"
+
+			Inner uint32 { @ts type "string" }
+			Outer Inner
+
+			Counter struct {
+				outer Outer = 3
+				outers Outer[] = [1, 2]
+			}
+		`, "counter", loader, p)
+			ExpectContent(resp, "types.gen.ts").ToContain(
+				`outer: outerZ.default("3"),`,
+				`outers: outerZ.array().default(["1", "2"]),`,
+			)
+		},
+	)
+
+	It(
+		"Should write the list default of a list with its ts type override",
+		func() {
+			resp := MustGenerate(`
+			@ts output "out"
+
+			Counter struct {
+				shown uint64[] = [1, 2] { @ts type "number" }
+			}
+		`, "counter", loader, p)
+			ExpectContent(resp, "types.gen.ts").ToContain(
+				"shown: z.int().nonnegative().array().default([1, 2]),",
+			)
+		},
+	)
+
+	It(
 		"Should write bigint literals for the gt and multiple_of bounds of int64",
 		func() {
 			resp := MustGenerate(`
@@ -432,6 +469,26 @@ var _ = Describe("Validation Rules", func() {
 			Expect(content).ToNot(ContainSubstring(`z.number().default`))
 		},
 	)
+
+	It("Should apply an array default through an alias", func() {
+		source := `
+			@ts output "out"
+
+			Level enum {
+				low  = "low"
+				high = "high"
+			}
+
+			Levels = Level[]
+
+			Item struct {
+				levels Levels = [high]
+			}
+		`
+		resp := MustGenerate(source, "item", loader, p)
+		content := MustContentOf(resp, "types.gen.ts")
+		Expect(content).To(ContainSubstring(`levels: levelsZ.default(["high"]),`))
+	})
 
 	It("Should emit a struct default as a typed object literal", func() {
 		source := `

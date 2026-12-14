@@ -147,7 +147,8 @@ class TimeSpan(int):
         this conversion, so a bare number is seconds. The TimeSpan constructor reads a
         bare number as nanoseconds instead.
         """
-        if isinstance(span, (TimeSpan, Timestamp)):
+        # np.timedelta64 is an np.integer, so it must convert by its unit first.
+        if isinstance(span, (TimeSpan, Timestamp, np.timedelta64)):
             return TimeSpan(span)
         if isinstance(span, telem.Rate):
             return span.period
@@ -493,8 +494,10 @@ def convert_time_units(
     :returns: the data in the new units
     """
     if _from == "iso":
-        data = np.array([datetime.fromisoformat(v).timestamp() for v in data])
-        f = TimeSpan.SECOND
+        data = np.array(
+            [Timestamp(datetime.fromisoformat(v)) for v in data], dtype=np.int64
+        )
+        f = TimeSpan.NANOSECOND
     else:
         f = TimeSpan.UNITS.get(_from, TimeSpan.ZERO)
     if f == 0:

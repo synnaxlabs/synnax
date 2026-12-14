@@ -1132,6 +1132,11 @@ describe("license routes", () => {
       await expectError(await post(uuid.create()), 404, "License not found");
     });
 
+    it("should answer 404 for a key that is not a UUID", async () => {
+      h.signIn(STAFF);
+      await expectError(await post("not-a-key"), 404, "License not found");
+    });
+
     it("should delete the license, its machines, and its history", async () => {
       const act = await createActivation(store, {
         license: lic.key,

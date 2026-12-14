@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import "schemas/synnax/channel"
+import "schemas/synnax/group"
 import "schemas/synnax/icd"
 import "schemas/synnax/rack"
 import "schemas/synnax/secret"
@@ -174,6 +175,14 @@ Cluster struct {
         @go marshal omit
         @include
     }
+    group     group.Key?    {
+        @doc value     "is the group the cluster sits in, if any."
+        @group pinned
+        @group scope   device
+        @patch
+        @ref kind      place
+        @ref on_delete detach
+    }
 
     action Create {
         cluster Cluster
@@ -205,6 +214,13 @@ Where filter Cluster {
     key
     name
     rack
+    groups  group.Key[] {
+        @doc value "matches the clusters in any of the given groups."
+    }
+    grouped bool        {
+        @doc value "matches the clusters in a group, or in no group when false."
+        @go match  MatchHasGroup
+    }
 
     @doc value         "is a filter that selects Kafka clusters."
     @go request_output "core/pkg/api/kafka/cluster"

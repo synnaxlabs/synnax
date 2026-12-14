@@ -37,14 +37,20 @@ func multi_route() {value f64} (first u8, second u8, third u8, fourth u8) {
     }
 }
 
+func band() {value f64} (low bool, high bool, seen f64) {
+    low = value < 30.0
+    high = value > 80.0
+    seen = value
+}
+
 start_stage_routing_cmd => main
 
 sequence main {
     stage select_hold {
         "select_hold" -> routing_stage_log
         routing_flag -> select() -> {
-            true: true => select_on,
-            false: true => select_off
+            true: select_on,
+            false: select_off
         }
     }
     stage select_on {
@@ -59,9 +65,9 @@ sequence main {
     stage decide_stage_hold {
         "decide_stage_hold" -> routing_stage_log
         routing_sensor -> decide_stage(low=30.0, high=80.0) -> {
-            vent: true => decide_stage_vent,
-            press: true => decide_stage_press,
-            abort: true => decide_stage_abort
+            vent: decide_stage_vent,
+            press: decide_stage_press,
+            abort: decide_stage_abort
         }
     }
     stage decide_stage_vent {
@@ -110,6 +116,23 @@ sequence main {
             third: "multi_3" -> routing_multi_log_3,
             fourth: "multi_4" -> routing_multi_log_4
         }
+        next_cmd => bare_hold
+    }
+
+    stage bare_hold {
+        "bare_hold" -> routing_stage_log
+        routing_sensor -> band() -> {
+            low: bare_low,
+            high: bare_high,
+            seen: routing_bare_seen
+        }
+    }
+    stage bare_low {
+        "bare_low" -> routing_stage_log
+        next_cmd => bare_hold
+    }
+    stage bare_high {
+        "bare_high" -> routing_stage_log
         next_cmd => done
     }
 
@@ -133,7 +156,9 @@ class StageRouting(ArcCase):
     Phase 4 (SY-4460) uses select with `=>` transition case bodies, verifying that
     the transition operator drives stage jumps from inside a routing table.
     Phase 5 sets two of four outputs in one invocation, verifying that every set
-    output fires its entry in the same tick."""
+    output fires its entry in the same tick.
+    Phase 6 (SY-5903) uses bare targets, verifying that a bare stage starts only on
+    a true output and that a bare channel receives the value of its output."""
 
     arc_source = ARC_STAGE_ROUTING
     arc_name_prefix = "StageRouting"
@@ -144,6 +169,7 @@ class StageRouting(ArcCase):
         "routing_multi_log_2",
         "routing_multi_log_3",
         "routing_multi_log_4",
+        "routing_bare_seen",
     ]
 
     def setup(self) -> None:
@@ -157,6 +183,9 @@ class StageRouting(ArcCase):
         create_virtual_channels(
             self.client,
             [(f"routing_multi_log_{i}", sy.DataType.STRING) for i in range(1, 5)],
+        )
+        create_virtual_channel(
+            self.client, "routing_bare_seen", data_type=sy.DataType.FLOAT64
         )
         create_virtual_channel(self.client, "next_cmd", data_type=sy.DataType.UINT8)
         super().setup()
@@ -270,6 +299,28 @@ class StageRouting(ArcCase):
         self.wait_for_eq("routing_multi_log_2", "multi_2")
         self.wait_for_eq("routing_multi_log_4", "multi_4")
 
-        self.log("[multi] Advancing multi_hold -> done")
+        # Phase 6: bare targets
+        self.log("[multi] Advancing multi_hold -> bare_hold")
+        self._advance()
+        self.wait_for_eq("routing_stage_log", "bare_hold")
+
+        self.log("[bare] sensor=10.0 (low is true) -> bare_low")
+        self._write_sensor(10.0)
+        self.wait_for_eq("routing_stage_log", "bare_low")
+
+        self.log("[bare] Advancing bare_low -> bare_hold")
+        self._advance()
+        self.wait_for_eq("routing_stage_log", "bare_hold")
+
+        # A wrong start of bare_low here leaves no route to bare_high below.
+        self.log("[bare] sensor=50.0 sets low and high to false, stays in bare_hold")
+        self._write_sensor(50.0)
+        self.wait_for_eq("routing_bare_seen", 50.0)
+
+        self.log("[bare] sensor=90.0 (high is true) -> bare_high")
+        self._write_sensor(90.0)
+        self.wait_for_eq("routing_stage_log", "bare_high")
+
+        self.log("[bare] Advancing bare_high -> done")
         self._advance()
         self.wait_for_eq("routing_stage_log", "done")

@@ -77,8 +77,8 @@ func Write(fsys fs.FS, ch channel.Channel, codec encoding.Codec) error {
 	return fs.WriteFile(fsys, File, data)
 }
 
-// Read reads the metadata file for a database whose data is kept in fs and is encoded
-// by the provided encoder.
+// Read decodes the metadata file in fs with codec. The error wraps ErrInvalid when the
+// file does not decode.
 func Read(
 	ctx context.Context,
 	fs fs.FS,

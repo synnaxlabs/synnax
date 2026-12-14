@@ -24,6 +24,9 @@ from urllib.parse import quote
 
 import yaml
 
+import gh
+import git
+
 Api = Callable[..., str]
 Diff = Callable[[str, str], list[str]]
 
@@ -34,6 +37,8 @@ ROOT = "integration/"
 HEAD = "HEAD^2"
 # Glob syntax past * and **, where full_match and paths-filter can disagree.
 OTHER_GLOB = re.compile(r"[!?\[\]{}()|\\]")
+# A last segment of !(stem)suffix: a name with the suffix whose stem is not the glob.
+EXCLUDE = re.compile(r"(?P<dir>.*/)?!\((?P<stem>[^/]*)\)(?P<suffix>[^/]*)")
 # The head of the newest record that a run of this repository left.
 NEWEST = (
     "[.artifacts[] | select((.expired | not) and"
@@ -51,6 +56,11 @@ def patterns(value: Any) -> list[str]:
 
 def matches(path: str, pattern: str) -> bool:
     """Returns True if the change map pattern selects path, as paths-filter decides."""
+    if m := EXCLUDE.fullmatch(pattern):
+        head, stem, suffix = m["dir"] or "", m["stem"], m["suffix"]
+        return matches(path, f"{head}*{suffix}") and not matches(
+            PurePosixPath(path).name, f"{stem}{suffix}"
+        )
     if OTHER_GLOB.search(pattern):
         raise ValueError(f"no rule to match {pattern!r}")
     return PurePosixPath(path).full_match(pattern)
@@ -66,19 +76,6 @@ def green_head(api: Api, repo: str, name: str) -> str:
     """Returns the head of the last green run that left the record, or no text."""
     url = f"repos/{repo}/actions/artifacts?name={quote(name, safe='')}&per_page=100"
     return api(url, "--jq", NEWEST).strip()
-
-
-def changed(base: str, head: str) -> list[str]:
-    """Returns the files changed between base and head. A rename lists both names."""
-    subprocess.run(
-        ["git", "fetch", "--no-tags", "--depth=1", "origin", base], check=True
-    )
-    return subprocess.run(
-        ["git", "diff", "--name-only", "--no-renames", base, head],
-        capture_output=True,
-        text=True,
-        check=True,
-    ).stdout.splitlines()
 
 
 def narrow(
@@ -122,22 +119,13 @@ def outputs(
     return out, False
 
 
-def _gh_api(*args: str) -> str:
-    return subprocess.run(
-        [str(Path(__file__).parent / "gh_api.sh"), *args],
-        check=True,
-        stdout=subprocess.PIPE,
-        text=True,
-    ).stdout
-
-
 def main(argv: list[str]) -> None:
     repo = os.environ["GITHUB_REPOSITORY"]
     pr, base_ref, head_repo = argv[1:4]
     # A fork runs fewer jobs, so its green run settles nothing.
     name = record(pr, base_ref) if pr and head_repo == repo else ""
     filters = yaml.safe_load(Path(FILTERS).read_text())
-    out, reuse = outputs(_gh_api, repo, name, json.load(sys.stdin), filters, changed)
+    out, reuse = outputs(gh.api, repo, name, json.load(sys.stdin), filters, git.changed)
     for k, v in out.items():
         print(f"{k}={v}")
     print(f"green={name}")

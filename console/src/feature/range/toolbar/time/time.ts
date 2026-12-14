@@ -30,11 +30,7 @@ export const formatSpan = (from: TimeStamp, to: TimeStamp): string => {
 export const formatStart = (at: TimeStamp, now: TimeStamp): string => {
   if (Telem.Text.describeDay(at, now) === "Today")
     return Telem.Text.formatTime(at, TimeSpan.MINUTE);
-  return at.date().toLocaleDateString(undefined, {
-    month: "short",
-    day: "numeric",
-    year: at.localYear === now.localYear ? undefined : "numeric",
-  });
+  return Telem.Text.formatDate(at, now);
 };
 
 /** "Just now", "12m ago", "3h ago", "2d ago", then the date. */

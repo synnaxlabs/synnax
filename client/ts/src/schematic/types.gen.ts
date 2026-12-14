@@ -11,6 +11,7 @@
 
 import {
   border,
+  caseconv,
   color as xcolor,
   control,
   filter,
@@ -35,6 +36,18 @@ export const FLEX_ALIGNMENTS = ["start", "center", "end", "stretch"] as const;
 export const flexAlignmentZ = z.enum(FLEX_ALIGNMENTS);
 export type FlexAlignment = z.infer<typeof flexAlignmentZ>;
 
+export const ENDS = [
+  "plain",
+  "welded",
+  "flanged",
+  "socket_weld",
+  "tri_clamp",
+  "grooved",
+  "compression",
+] as const;
+export const endsZ = z.enum(ENDS);
+export type Ends = z.infer<typeof endsZ>;
+
 export const PAGE_TYPES = ["schematic", "lineplot", "log", "table"] as const;
 export const pageTypeZ = z.enum(PAGE_TYPES);
 export type PageType = z.infer<typeof pageTypeZ>;
@@ -50,6 +63,18 @@ export type ComponentSize = z.infer<typeof componentSizeZ>;
 export const BUTTON_MODES = ["fire", "momentary", "pulse"] as const;
 export const buttonModeZ = z.enum(BUTTON_MODES);
 export type ButtonMode = z.infer<typeof buttonModeZ>;
+
+export const VESSEL_SHAPES = ["vertical", "horizontal", "sphere"] as const;
+export const vesselShapeZ = z.enum(VESSEL_SHAPES);
+export type VesselShape = z.infer<typeof vesselShapeZ>;
+
+export const VESSEL_HEADS = ["flat", "dished", "round", "cone"] as const;
+export const vesselHeadsZ = z.enum(VESSEL_HEADS);
+export type VesselHeads = z.infer<typeof vesselHeadsZ>;
+
+export const VESSEL_SUPPORTS = ["legs", "skirt", "saddles", "lugs"] as const;
+export const vesselSupportsZ = z.enum(VESSEL_SUPPORTS);
+export type VesselSupports = z.infer<typeof vesselSupportsZ>;
 
 /**
  * Handle is a reference to a specific connection point on a specific node. For
@@ -196,6 +221,25 @@ export const edgeLabelPositionZ = z.object({
   below: z.boolean().default(false),
 });
 export interface EdgeLabelPosition extends z.infer<typeof edgeLabelPositionZ> {}
+
+/** Nozzle is a short pipe in the wall of a tank, where a pipe connects. */
+export const nozzleZ = z.object({
+  /** edge is the side of the tank that the nozzle leaves from. */
+  edge: spatial.outerLocationZ,
+  /**
+   * at is where the nozzle sits along its edge, as a share of the tank's width on the
+   * top or bottom, or of its height on the left or right, from the top left.
+   */
+  at: z.number().min(0).max(1),
+  /**
+   * blind is true when a blind flange closes the nozzle, so it stays when no pipe holds
+   * it.
+   */
+  blind: z.boolean().default(false),
+  /** ends is how a pipe joins the nozzle. Absent takes the tank's ends. */
+  ends: endsZ.optional(),
+});
+export interface Nozzle extends z.infer<typeof nozzleZ> {}
 
 /** Order is a sort of schematics. */
 export const orderZ = /* @__PURE__ */ filter.orderZ(orderFieldZ);
@@ -764,14 +808,33 @@ export const tankNodeConfigZ = labeledConfigZ
     fillColor: zod.nullToUndefined(color.refZ),
     /** dimensions is the rendered size of the tank in pixels. */
     dimensions: spatial.dimensionsZ.prefault({ width: 125, height: 200 }),
-    /** borderRadius is the corner radius of the tank. Absent draws 50 by 10 percent. */
+    /**
+     * borderRadius is the corner radius of the tank, drawn while it has no heads. Absent
+     * draws 50 by 10 percent.
+     */
     borderRadius: border.radiusZ.optional(),
+    /** shape is how the tank stands. Absent stands it up. */
+    shape: vesselShapeZ.optional(),
+    /**
+     * heads is how the ends of the tank close. Absent draws its corners from its border
+     * radius.
+     */
+    heads: vesselHeadsZ.optional(),
+    /** supports is what the tank stands or hangs on. Absent draws none. */
+    supports: vesselSupportsZ.optional(),
+    /**
+     * nozzles are the places on the tank's wall where pipes connect, by handle key. Empty
+     * places the eight default points, keyed "1" to "8".
+     */
+    nozzles: caseconv.preserveKeys(z.record(z.string(), nozzleZ).default(() => ({}))),
     /** caretVisible shows the caret marking the current level. */
     caretVisible: z.boolean().default(false),
     /** scaleVisible shows the axis and its tick labels. */
     scaleVisible: z.boolean().default(false),
     /** side is the edge the axis is drawn along. */
     side: spatial.outerLocationZ.default("left"),
+    /** ends is how pipes join the tank's nozzles. Absent takes the schematic's ends. */
+    ends: endsZ.optional(),
   });
 export interface TankNodeConfig extends z.infer<typeof tankNodeConfigZ> {}
 
@@ -794,6 +857,8 @@ export const symbolNodeConfigZ = labeledConfigZ
     variant: z.literal("symbol"),
     /** spec is the symbol that the node draws. */
     spec: symbol.refZ,
+    /** ends is how pipes join the symbol's handles. Absent takes the schematic's ends. */
+    ends: endsZ.optional(),
     /** color is the color that node paint reads. */
     color: zod.nullToUndefined(color.refZ),
     /** disabled is true when the node takes no clicks. */
@@ -1092,6 +1157,11 @@ export const schematicZ = z.object({
   group: group.keyZ.optional(),
   /** project is the project that holds the schematic. */
   project: project.keyZ.optional(),
+  /**
+   * ends is how pipes join a symbol or tank that sets no ends of its own. Absent draws
+   * plain ends.
+   */
+  ends: endsZ.optional(),
 });
 export interface Schematic extends z.infer<typeof schematicZ> {}
 export interface New extends z.input<typeof schematicZ> {}

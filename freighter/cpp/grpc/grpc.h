@@ -18,11 +18,16 @@
 #include <optional>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "grpc/grpc.h"
+#include "grpc/grpc_security_constants.h"
 #include "grpcpp/channel.h"
 #include "grpcpp/client_context.h"
 #include "grpcpp/security/credentials.h"
+#include "grpcpp/security/tls_certificate_provider.h"
+#include "grpcpp/security/tls_certificate_verifier.h"
+#include "grpcpp/security/tls_credentials_options.h"
 
 #include "freighter/cpp/freighter.h"
 #include "freighter/cpp/grpc/keepalive.h"
@@ -34,6 +39,16 @@ const std::string PROTOCOL = "grpc";
 const std::string ERROR_KEY = "error";
 /// @brief the gRPC environment variable naming a PEM file of trust anchors.
 const std::string ROOTS_FILE_ENV = "GRPC_DEFAULT_SSL_ROOTS_FILE_PATH";
+/// @brief the key exchange groups that TLS credentials offer, most preferred first.
+/// BoringSSL sends key shares for the first group and the first classical group, so a
+/// Core that accepts only MLKEM1024 asks for it in one more round trip.
+const std::vector<grpc_tls_key_exchange_group> KEY_EXCHANGE_GROUPS = {
+    GRPC_TLS_GROUP_X25519_MLKEM768,
+    GRPC_TLS_GROUP_MLKEM1024,
+    GRPC_TLS_GROUP_X25519,
+    GRPC_TLS_GROUP_SECP256R1,
+    GRPC_TLS_GROUP_SECP384R1,
+};
 
 /// @brief adds each param of ctx to grpc_ctx as metadata. gRPC accepts only lowercase
 /// metadata keys, so each key is lowercased.
@@ -77,17 +92,18 @@ inline x::errors::Error err_from_status(const ::grpc::Status &status) {
 /// named by GRPC_DEFAULT_SSL_ROOTS_FILE_PATH, or the system trust store when that is
 /// unset.
 /// @returns the credentials, or an error when the file at ca_cert cannot be read or
-/// holds no certificates.
+/// holds no certificates, or when the trust anchors are not valid PEM.
 inline std::pair<std::shared_ptr<::grpc::ChannelCredentials>, x::errors::Error>
 ssl_credentials(const std::string &ca_cert) {
     // Both files go in as explicit roots, because gRPC allows a leaf certificate as
     // the anchor only there, not in the store it builds from the variable.
-    ::grpc::SslCredentialsOptions opts;
+    std::string roots;
+    std::string roots_path = ca_cert;
     if (!ca_cert.empty()) {
-        auto [roots, err] = x::fs::read_file(ca_cert);
+        auto [contents, err] = x::fs::read_file(ca_cert);
         if (err) return {nullptr, err};
         // gRPC reads empty roots as the system trust store.
-        if (roots.find_first_not_of(" \t\r\n") == std::string::npos)
+        if (contents.find_first_not_of(" \t\r\n") == std::string::npos)
             return {
                 nullptr,
                 x::errors::Error(
@@ -95,13 +111,36 @@ ssl_credentials(const std::string &ca_cert) {
                     "the CA certificate file " + ca_cert + " is empty"
                 )
             };
-        opts.pem_root_certs = std::move(roots);
+        roots = std::move(contents);
     } else if (
         const char *path = std::getenv(priv::ROOTS_FILE_ENV.c_str()); path != nullptr
     )
-        if (auto [roots, err] = x::fs::read_file(path); !err)
-            opts.pem_root_certs = std::move(roots);
-    return {::grpc::SslCredentials(opts), x::errors::NIL};
+        if (auto [contents, err] = x::fs::read_file(path); !err) {
+            roots = std::move(contents);
+            roots_path = path;
+        }
+    ::grpc::experimental::TlsChannelCredentialsOptions opts;
+    if (!roots.empty()) {
+        auto provider = std::make_shared<
+            ::grpc::experimental::InMemoryCertificateProvider>();
+        auto status = provider->UpdateRoot(roots);
+        if (status.ok()) status = provider->ValidateCredentials();
+        if (!status.ok())
+            return {
+                nullptr,
+                x::errors::Error(
+                    x::errors::VALIDATION,
+                    "the trust anchors in " + roots_path +
+                        " are not valid: " + std::string(status.message())
+                )
+            };
+        opts.set_root_certificate_provider(provider);
+    }
+    opts.set_certificate_verifier(
+        std::make_shared<::grpc::experimental::HostNameCertificateVerifier>()
+    );
+    opts.set_key_exchange_groups(priv::KEY_EXCHANGE_GROUPS);
+    return {::grpc::experimental::TlsCredentials(opts), x::errors::NIL};
 }
 
 /// @brief the default Pool::unary_timeout.
@@ -284,6 +323,8 @@ class Stream final
     x::errors::Error close_err = x::errors::NIL;
     /// @brief set to true on the first call to close_send.
     bool writes_done_called = false;
+    /// @brief set to true once Read returns false.
+    bool read_done = false;
 
     [[nodiscard]] bool cancelled() const {
         return this->canceler != nullptr && this->canceler->is_cancelled();
@@ -327,11 +368,17 @@ public:
     /// @brief implements Stream::receive.
     std::pair<RS, x::errors::Error> receive() override {
         RS res;
-        if (this->stream->Read(&res)) return {std::move(res), x::errors::NIL};
+        if (this->read(res)) return {std::move(res), x::errors::NIL};
         const auto ctx = Context(priv::PROTOCOL, x::url::URL(), STREAM);
         auto v = nullptr;
         const auto err = this->mw.exec(ctx, this, v).second;
         return {std::move(res), err};
+    }
+
+    /// @brief implements Stream::read.
+    bool read(RS &res) override {
+        if (!this->read_done) this->read_done = !this->stream->Read(&res);
+        return !this->read_done;
     }
 
     /// @brief implements Stream::close_send.
@@ -343,6 +390,9 @@ public:
             return;
         this->stream->WritesDone();
     }
+
+    /// @brief implements Stream::cancel.
+    void cancel() override { this->grpc_ctx.TryCancel(); }
 
     FinalizerReturn<std::unique_ptr<freighter::Stream<RQ, RS>>>
     operator()(Context outbound, std::nullptr_t &_) override {

@@ -409,7 +409,6 @@ class TestOPCWriteTask:
                 ),
             ],
         )
-        # Both channels should be in the config (enabled and disabled)
         assert len(task.config.channels) == 2
         assert task.config.channels[0].disabled is False
         assert task.config.channels[1].disabled is True
@@ -462,7 +461,6 @@ class TestOPCWriteTask:
             ],
         )
 
-        # Create task in database
         task_targets.attach(original_task.config)
         created_task = client.tasks.create(
             rack=task_targets.rack,
@@ -471,7 +469,6 @@ class TestOPCWriteTask:
             config=original_task.config,
         )
 
-        # Deserialize from database
         retrieved_task = sy.opcua.WriteTask(created_task)
 
         assert retrieved_task.config.device == original_task.config.device

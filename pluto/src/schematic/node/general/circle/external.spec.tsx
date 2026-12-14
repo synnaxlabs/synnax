@@ -45,7 +45,7 @@ describe("Circle.spec", () => {
     );
     expect(resizeHandlers.length).toBeGreaterThan(0);
     resizeHandlers[0]({}, { width: 101, height: 101 });
-    // 101 / (2 * 0.8) = 63.125.
-    expect(onConfigChange).toHaveBeenLastCalledWith({ radius: 63 });
+    // 101 / (2 * 0.8) - (2 + 1) = 60.125.
+    expect(onConfigChange).toHaveBeenLastCalledWith({ radius: 60 });
   });
 });

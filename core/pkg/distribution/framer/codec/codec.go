@@ -175,8 +175,8 @@ type Codec struct {
 		// decode skip pendingMu when no update is pending.
 		updateAvailable atomic.Bool
 	}
-	// encodeSorter is used to sort source frames that are being encoded. Used instead
-	// of sorting the frame directly in order to avoid excess heap allocations
+	// encodeSorter sorts the source frames of an encode. Sorting the frame itself would
+	// allocate on the heap.
 	encodeSorter sorter
 	// decodeLimit is the most bytes that one decoded frame can hold, or zero for no
 	// limit.

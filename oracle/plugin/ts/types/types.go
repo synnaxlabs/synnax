@@ -239,7 +239,6 @@ func hasNonPrimitiveDependency(typ resolution.Type) bool {
 		if ref.Name == "" || ref.IsTypeParam() {
 			return false
 		}
-		// Primitives have no schema dependencies
 		if isPrimitive(ref.Name) {
 			return false
 		}
@@ -1804,7 +1803,6 @@ func isForwardReference(
 		}
 		resolved, ok := table.Get(ref.Name)
 		if !ok {
-			// Try namespace-qualified lookup
 			resolved, ok = table.Lookup(data.Namespace, ref.Name)
 		}
 		if !ok {
@@ -1860,10 +1858,10 @@ func (p *Plugin) overrideSchema(
 	// The override replaces the schema of every type in the chain, so the field applies
 	// all of their rules. The override names the element type of an array field, so the
 	// rules apply to the element. A fixed-size array then takes its tuple here, and its
-	// default applies to the tuple. wrapArray wraps a list later.
+	// default applies to the tuple. wrapArray wraps a list later, with its default.
 	fixed := isArrayTypeRef(field.Type) && field.Type.ArraySize != nil
 	elemDefault := field.Default
-	if fixed {
+	if isArrayTypeRef(field.Type) {
 		elemDefault = nil
 	}
 	rules := validation.FieldRules(field, table)
@@ -2011,13 +2009,21 @@ func (p *Plugin) wrapArray(
 		}
 	}
 	array := b.String()
+	arraySchema := fmt.Sprintf("z.ZodArray<%s>", fd.ZodSchemaType)
+	if _, drops := resolution.DropUnknownElem(field.Type, table); drops {
+		// dropUnknown builds the array itself, so only the checks after .array() stay.
+		addXImport(data, xImport{name: "zod", submodule: "zod"})
+		fd.ZodType = fmt.Sprintf("zod.dropUnknown(%s)", fd.ZodType)
+		arraySchema = fmt.Sprintf("zod.DropUnknown<%s>", fd.ZodSchemaType)
+		array = strings.TrimPrefix(array, ".array()")
+	}
 	switch {
 	case field.Optional:
 		addXImport(data, xImport{name: "zod", submodule: "zod"})
 		fd.ZodType = fmt.Sprintf("zod.nullToUndefined(%s%s)", fd.ZodType, array)
 		fd.ZodSchemaType = fmt.Sprintf(
-			"ReturnType<typeof zod.nullToUndefined<z.ZodArray<%s>>>",
-			fd.ZodSchemaType,
+			"ReturnType<typeof zod.nullToUndefined<%s>>",
+			arraySchema,
 		)
 	case validation.NonEmpty(field):
 		// The analyzer refuses a default here, so a missing list fails too.
@@ -2028,15 +2034,12 @@ func (p *Plugin) wrapArray(
 				tsStringLiteral(label+" is required"),
 			)
 		}
-		fd.ZodSchemaType = fmt.Sprintf("z.ZodArray<%s>", fd.ZodSchemaType)
+		fd.ZodSchemaType = arraySchema
 	default:
 		// The server omits a nil ("not loaded") array, so a missing array defaults to
 		// []; an allocated empty array still arrives as [].
 		arrayZod := fd.ZodType + array
-		fd.ZodSchemaType = fmt.Sprintf(
-			"z.ZodDefault<z.ZodArray<%s>>",
-			fd.ZodSchemaType,
-		)
+		fd.ZodSchemaType = fmt.Sprintf("z.ZodDefault<%s>", arraySchema)
 		if field.Default != nil &&
 			field.Default.Kind == resolution.ValueKindArray &&
 			len(field.Default.Elements) > 0 {
@@ -3020,7 +3023,7 @@ func (p *Plugin) applyValidation(
 	if !isNumber && tsTypeOverride != "number" &&
 		!resolution.IsPrimitive(effectiveType) &&
 		resolution.IsNumberPrimitive(resolution.PrimitiveBase(typeRef, table)) {
-		zodType = applyBoundChecks(zodType, rules)
+		zodType = applyBoundChecks(zodType, rules, fieldName)
 	}
 	isPrefault := false
 	if defaultVal != nil {
@@ -3064,9 +3067,12 @@ func validationType(
 	case !resolution.IsPrimitive(effectiveType):
 		// A named numeric or string type (e.g. a distinct Key over uint32) carries its
 		// constraints on the underlying primitive, so classify by that base. A
-		// hand-written schema may not be a zod number, so it keeps its own name.
-		resolved, ok := typeRef.Resolve(table)
-		handWritten := ok && omit.IsSkipped(resolved, "ts")
+		// hand-written schema may not be a zod number, so a type that reaches one keeps
+		// its own name.
+		handWritten := slices.ContainsFunc(
+			validation.TypeChain(typeRef, table),
+			func(t resolution.Type) bool { return omit.IsSkipped(t, "ts") },
+		)
 		base := resolution.PrimitiveBase(typeRef, table)
 		if base != "" && !handWritten {
 			effectiveType = base
@@ -3094,6 +3100,27 @@ func isBigInt(
 		}
 	}
 	return isBigIntPrimitive(validationType(typeRef, table, ""))
+}
+
+// isStringTyped reports whether the schema of a value of typeRef, with the field-level
+// tsTypeOverride, parses to a string through a @ts type override.
+func isStringTyped(
+	typeRef resolution.TypeRef,
+	table *resolution.Table,
+	tsTypeOverride string,
+) bool {
+	if tsTypeOverride != "" {
+		return tsTypeOverride == "string"
+	}
+	for _, t := range validation.TypeChain(typeRef, table) {
+		if o := getTypeTypeOverride(t); o != "" {
+			return o == "string"
+		}
+		if omit.IsSkipped(t, "ts") {
+			return false
+		}
+	}
+	return false
 }
 
 func isBigIntPrimitive(primitive string) bool {
@@ -3302,8 +3329,21 @@ func numberBoundCall(
 	return fmt.Sprintf("%s.%s(%s)", zodType, method, literal.Float(n.Float))
 }
 
-// applyBoundChecks appends the numeric bounds of rules as zod checks.
-func applyBoundChecks(zodType string, rules *validation.Rules) string {
+// applyBoundChecks appends the numeric rules of rules as zod checks.
+func applyBoundChecks(
+	zodType string,
+	rules *validation.Rules,
+	fieldName string,
+) string {
+	// A TimeSpan schema outputs a TimeSpan, which is never the number 0, so the check
+	// compares its value.
+	if rules.Required {
+		zodType = fmt.Sprintf(
+			"%s.refine((v) => Number(v.valueOf()) !== 0, %q)",
+			zodType,
+			casing.Label(fieldName)+" is required",
+		)
+	}
 	var checks []string
 	if rules.Min != nil {
 		checks = append(checks, "z.gte("+boundLiteral(*rules.Min)+")")
@@ -3345,6 +3385,9 @@ func (p *Plugin) applyDefault(
 ) (string, bool) {
 	switch defaultVal.Kind {
 	case resolution.ValueKindString:
+		if resolution.PrimitiveBase(typeRef, table) == "bytes" {
+			return zodType + ".default(() => new Uint8Array())", false
+		}
 		return fmt.Sprintf(
 			"%s.default(%s)",
 			zodType,
@@ -3408,24 +3451,8 @@ func intDefault(
 	data *templateData,
 	tsTypeOverride string,
 ) string {
-	stringTyped := tsTypeOverride == "string"
-	if !stringTyped {
-		if resolved, ok := typeRef.Resolve(table); ok &&
-			getTypeTypeOverride(resolved) == "string" {
-			stringTyped = true
-		}
-	}
-	if stringTyped {
-		// A uint64 surfaced as a string (e.g. Key uint64 { @ts type string }) accepts
-		// string input, so an integer default must be emitted as a string literal.
-		return fmt.Sprintf(
-			"%s.default(%s)",
-			zodType,
-			tsStringLiteral(strconv.FormatInt(value, 10)),
-		)
-	}
 	expr, ok := "", false
-	if tsTypeOverride == "" {
+	if tsTypeOverride == "" && !isStringTyped(typeRef, table, tsTypeOverride) {
 		expr, ok = tsTelemNumericDefault(
 			typeRef,
 			table,
@@ -3445,13 +3472,18 @@ func intDefault(
 }
 
 // intLiteral renders value as a literal of the TypeScript type that the schema of
-// typeRef parses to: a bigint or a number.
+// typeRef parses to: a string, a bigint, or a number.
 func intLiteral(
 	value int64,
 	typeRef resolution.TypeRef,
 	table *resolution.Table,
 	tsTypeOverride string,
 ) string {
+	// A uint64 surfaced as a string (e.g. Key uint64 { @ts type string }) takes string
+	// input, so an integer default must be emitted as a string literal.
+	if isStringTyped(typeRef, table, tsTypeOverride) {
+		return tsStringLiteral(strconv.FormatInt(value, 10))
+	}
 	if isBigInt(typeRef, table, tsTypeOverride) {
 		return strconv.FormatInt(value, 10) + "n"
 	}
@@ -3619,7 +3651,7 @@ func (p *Plugin) tsDefaultLiteral(
 		}
 		return val.IdentValue
 	case resolution.ValueKindArray:
-		elem := arrayElementType(typeRef)
+		elem := arrayElementType(typeRef, table)
 		parts := make([]string, 0, len(val.Elements))
 		for _, el := range val.Elements {
 			parts = append(
@@ -3667,9 +3699,12 @@ func (p *Plugin) tsStructLiteral(
 
 // arrayElementType returns the element type of an array type reference, or the
 // reference itself when it is not an array.
-func arrayElementType(typeRef resolution.TypeRef) resolution.TypeRef {
-	if typeRef.Name == "Array" && len(typeRef.TypeArgs) > 0 {
-		return typeRef.TypeArgs[0]
+func arrayElementType(
+	typeRef resolution.TypeRef,
+	table *resolution.Table,
+) resolution.TypeRef {
+	if elem, ok := resolution.ArrayElement(typeRef, table); ok {
+		return elem
 	}
 	return typeRef
 }

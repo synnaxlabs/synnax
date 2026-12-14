@@ -27,25 +27,17 @@ import {
   renderHook,
   type RenderHookResult,
   waitFor,
-  within,
 } from "@testing-library/react";
 import type { FC, PropsWithChildren, ReactElement } from "react";
-import {
-  afterEach,
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  onTestFinished,
-} from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, onTestFinished } from "vitest";
 
 import { Errors } from "@/errors";
 import { Panel } from "@/panel";
 import {
   createAsyncSynnaxWrapper,
+  expectNoSuspend,
   renderHookSuspended,
-  renderSuspendable,
+  renderResolved,
 } from "@/testutil";
 
 const client = createTestClient();
@@ -62,6 +54,13 @@ const newTab = (): panel.Tab => ({
   type: "selector",
 });
 
+// splitActions put tabA and tabB in the root, then split tabA off to the last side.
+const splitActions = (tabA: panel.Tab, tabB: panel.Tab): panel.Action[] => [
+  panel.insertTabs({ tabs: [tabA], targetLeaf: panel.ROOT_NODE_KEY }),
+  panel.insertTabs({ tabs: [tabB], targetLeaf: panel.ROOT_NODE_KEY }),
+  panel.splitTab({ key: tabA.key, direction: "x" }),
+];
+
 const asView = (tab?: panel.Tab | null): panel.ViewTab | undefined =>
   tab?.variant === "view" ? tab : undefined;
 
@@ -72,7 +71,6 @@ const newResourceTab = (id: resource.ID): panel.ResourceTab => ({
 });
 
 describe("Panel queries", () => {
-  let controller: AbortController;
   let wrapper: FC<PropsWithChildren>;
   // Panel creation requires a parent; panels whose project is irrelevant to the
   // test at hand share this one.
@@ -82,11 +80,7 @@ describe("Panel queries", () => {
     defaultProject = await createPanelProject(client);
   });
   beforeEach(async () => {
-    controller = new AbortController();
     wrapper = await createAsyncSynnaxWrapper({ client });
-  });
-  afterEach(() => {
-    controller.abort();
   });
 
   const createPanel = async (): Promise<panel.Panel> =>
@@ -145,22 +139,24 @@ describe("Panel queries", () => {
     return { result, renderCount: () => renderCount };
   };
 
+  // splitRoot splits the root of the panel at key: first holds tabB, last holds tabA.
+  const splitRoot = async (
+    dispatch: ReturnType<typeof Panel.useDispatch>,
+    key: panel.Key,
+  ): Promise<[panel.Tab, panel.Tab]> => {
+    const [tabA, tabB] = [newTab(), newTab()];
+    await act(async () => {
+      await dispatch.dispatchAsync({ key, actions: splitActions(tabA, tabB) });
+    });
+    return [tabA, tabB];
+  };
+
   // createSplitPanel builds a panel whose root is a split: first (node 2) holds tabB,
   // last (node 3) holds tabA.
   const createSplitPanel = async () => {
     const created = await createPanel();
     const ops = await loadAndUse(created.key, () => Panel.useDispatch());
-    const [tabA, tabB] = [newTab(), newTab()];
-    await act(async () => {
-      await ops.result.current.dispatchAsync({
-        key: created.key,
-        actions: [
-          panel.insertTabs({ tabs: [tabA], targetLeaf: panel.ROOT_NODE_KEY }),
-          panel.insertTabs({ tabs: [tabB], targetLeaf: panel.ROOT_NODE_KEY }),
-          panel.splitTab({ key: tabA.key, direction: "x" }),
-        ],
-      });
-    });
+    const [tabA, tabB] = await splitRoot(ops.result.current, created.key);
     return { created, ops, tabA, tabB };
   };
 
@@ -199,17 +195,9 @@ describe("Panel queries", () => {
   });
 
   describe("useEnsure", () => {
-    // Single-hook bootstrap component so the suspending useEnsure is not followed by
-    // additional hooks; that shape trips a React 19 concurrent-replay warning.
     it("populates the cache so downstream selectors resolve", async () => {
       const created = await createPanel();
-      const Bootstrap = (): ReactElement => {
-        Panel.useEnsure({ key: created.key });
-        return <div data-testid="loaded" />;
-      };
-      const Wrapper = wrapper;
-      const utils = await renderSuspendable(<Bootstrap />, Wrapper);
-      await within(utils.container).findByTestId("loaded");
+      await renderResolved(() => Panel.useEnsure({ key: created.key }), wrapper);
 
       const { result } = renderHook(() => Panel.useRoot({ key: created.key }), {
         wrapper,
@@ -219,27 +207,11 @@ describe("Panel queries", () => {
 
     it("does not suspend when the panel is already in the store", async () => {
       const created = await createPanel();
-      const Wrapper = wrapper;
-      const Bootstrap = (): ReactElement => {
-        Panel.useEnsure({ key: created.key });
-        return <div data-testid="loaded" />;
-      };
       // Warm the store through the production retrieve path.
-      const warm = await renderSuspendable(<Bootstrap />, Wrapper);
-      await within(warm.container).findByTestId("loaded");
+      await renderResolved(() => Panel.useEnsure({ key: created.key }), wrapper);
 
       // With the store warm, the fast-path resolves without suspending.
-      const Probe = (): ReactElement => {
-        Panel.useEnsure({ key: created.key });
-        return <div data-testid="ready" />;
-      };
-      const utils = await renderSuspendable(
-        <Probe />,
-        Wrapper,
-        <div data-testid="fallback" />,
-      );
-      expect(utils.queryByTestId("fallback")).toBeNull();
-      expect(utils.queryByTestId("ready")).toBeTruthy();
+      await expectNoSuspend(() => Panel.useEnsure({ key: created.key }), wrapper);
     });
   });
 
@@ -558,14 +530,9 @@ describe("Panel queries", () => {
     it("resizes a split and round-trips the new ratio", async () => {
       const { created, result, dispatch } = await loadDispatcher();
       const [tabA, tabB] = [newTab(), newTab()];
-      await dispatch(
-        [
-          panel.insertTabs({ tabs: [tabA], targetLeaf: panel.ROOT_NODE_KEY }),
-          panel.insertTabs({ tabs: [tabB], targetLeaf: panel.ROOT_NODE_KEY }),
-          panel.splitTab({ key: tabA.key, direction: "x" }),
-        ],
-        [panel.resizeSplit({ split: panel.ROOT_NODE_KEY, size: 0.25 })],
-      );
+      await dispatch(splitActions(tabA, tabB), [
+        panel.resizeSplit({ split: panel.ROOT_NODE_KEY, size: 0.25 }),
+      ]);
       await waitFor(() =>
         expect(asSplit(result.current.retrieve?.root)?.size).toEqual(0.25),
       );
@@ -706,24 +673,18 @@ describe("Panel queries", () => {
         dispatch: Panel.useDispatch(),
         undo: Panel.useUndo({ key: created.key }),
       }));
-      const [tabA, tabB] = [newTab(), newTab()];
+      await splitRoot(result.current.dispatch, created.key);
+      // Sent at once: a wait for each round trip can outlast the coalesce window.
       await act(async () => {
-        await result.current.dispatch.dispatchAsync({
-          key: created.key,
-          actions: [
-            panel.insertTabs({ tabs: [tabA], targetLeaf: panel.ROOT_NODE_KEY }),
-            panel.insertTabs({ tabs: [tabB], targetLeaf: panel.ROOT_NODE_KEY }),
-            panel.splitTab({ key: tabA.key, direction: "x" }),
-          ],
-        });
+        await Promise.all(
+          [0.2, 0.3, 0.4].map((size) =>
+            result.current.dispatch.dispatchAsync({
+              key: created.key,
+              actions: [panel.resizeSplit({ split: panel.ROOT_NODE_KEY, size })],
+            }),
+          ),
+        );
       });
-      for (const size of [0.2, 0.3, 0.4])
-        await act(async () => {
-          await result.current.dispatch.dispatchAsync({
-            key: created.key,
-            actions: [panel.resizeSplit({ split: panel.ROOT_NODE_KEY, size })],
-          });
-        });
       expect(result.current.undo.canUndo).toBe(true);
 
       await act(async () => result.current.undo.undo());
@@ -801,8 +762,17 @@ describe("Panel queries", () => {
           ],
         });
       });
-      await dispatchOne(panel.moveTab({ key: tabA.key, targetLeaf: lastChild }));
-      await dispatchOne(panel.moveTab({ key: tabA.key, targetLeaf: firstChild }));
+      // Sent at once: a wait for each round trip can outlast the coalesce window.
+      await act(async () => {
+        await Promise.all(
+          [lastChild, firstChild].map((targetLeaf) =>
+            result.current.dispatch.dispatchAsync({
+              key: created.key,
+              actions: [panel.moveTab({ key: tabA.key, targetLeaf })],
+            }),
+          ),
+        );
+      });
 
       for (let i = 0; i < 3; i++) {
         await act(async () => result.current.undo.undo());
@@ -819,17 +789,7 @@ describe("Panel queries", () => {
         undo: Panel.useUndo({ key: created.key }),
         redo: Panel.useRedo({ key: created.key }),
       }));
-      const [tabA, tabB] = [newTab(), newTab()];
-      await act(async () => {
-        await result.current.dispatch.dispatchAsync({
-          key: created.key,
-          actions: [
-            panel.insertTabs({ tabs: [tabA], targetLeaf: panel.ROOT_NODE_KEY }),
-            panel.insertTabs({ tabs: [tabB], targetLeaf: panel.ROOT_NODE_KEY }),
-            panel.splitTab({ key: tabA.key, direction: "x" }),
-          ],
-        });
-      });
+      await splitRoot(result.current.dispatch, created.key);
       expect(result.current.undo.canUndo).toBe(true);
       expect(result.current.redo.canRedo).toBe(false);
 
@@ -866,17 +826,7 @@ describe("Panel queries", () => {
       }));
       expect(result.current.root.variant).toEqual("leaf");
 
-      const [tabA, tabB] = [newTab(), newTab()];
-      await act(async () => {
-        await result.current.dispatch.dispatchAsync({
-          key: created.key,
-          actions: [
-            panel.insertTabs({ tabs: [tabA], targetLeaf: panel.ROOT_NODE_KEY }),
-            panel.insertTabs({ tabs: [tabB], targetLeaf: panel.ROOT_NODE_KEY }),
-            panel.splitTab({ key: tabA.key, direction: "x" }),
-          ],
-        });
-      });
+      await splitRoot(result.current.dispatch, created.key);
       await waitFor(() => expect(result.current.root.variant).toEqual("split"));
     });
 
@@ -1161,17 +1111,7 @@ describe("Panel queries", () => {
       }));
       expect(result.current.variant).toEqual("leaf");
 
-      const [tabA, tabB] = [newTab(), newTab()];
-      await act(async () => {
-        await result.current.dispatch.dispatchAsync({
-          key: created.key,
-          actions: [
-            panel.insertTabs({ tabs: [tabA], targetLeaf: panel.ROOT_NODE_KEY }),
-            panel.insertTabs({ tabs: [tabB], targetLeaf: panel.ROOT_NODE_KEY }),
-            panel.splitTab({ key: tabA.key, direction: "x" }),
-          ],
-        });
-      });
+      await splitRoot(result.current.dispatch, created.key);
       await waitFor(() => expect(result.current.variant).toEqual("split"));
     });
 

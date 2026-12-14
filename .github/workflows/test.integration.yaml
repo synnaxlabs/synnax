@@ -224,6 +224,7 @@ jobs:
     timeout-minutes: 60
     permissions:
       actions: read
+      checks: read
       contents: read
     steps:
       - name: Checkout repository
