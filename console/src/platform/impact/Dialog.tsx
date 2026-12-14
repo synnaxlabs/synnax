@@ -480,7 +480,7 @@ const CHANGE_SPECS: Record<impact.ChangeType, ChangeSpec> = {
     verb: "Import",
     destructive: false,
     message: (names) => `Import ${names[0]}`,
-    description: () => "Imports the file.",
+    description: () => "Check the channels below before you import the file.",
     failure: (names) => `Failed to import ${names[0]}`,
     denied: (names) => `Cannot import ${names[0]}`,
     groups: (_, countOf, toggledOf) => {
