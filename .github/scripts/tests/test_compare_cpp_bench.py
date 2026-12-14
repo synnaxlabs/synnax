@@ -369,10 +369,12 @@ class TestConfirm:
             layouts: int = 1,
         ) -> tuple[dict[tuple[str, str], Case], dict[tuple[str, str], str]]:
             calls.append(names)
+            self.rounds.append((first, rounds, layouts))
             return more, dict(failures)
 
         failures: dict[tuple[str, str], str] = {}
         self.failures = failures
+        self.rounds: list[tuple[int, int, int]] = []
         monkeypatch.setattr(compare_cpp_bench, "measure", fake)
         return calls
 
@@ -387,6 +389,14 @@ class TestConfirm:
         }
         confirm(Path("base"), Path("head"), cases, {}, 2, "0.1s", 3, 10, 25)
         assert calls == [["a_bench"]]
+
+    def test_should_run_the_new_rounds_on_their_own_layouts(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        self.fake_measure(monkeypatch, {})
+        cases = {("a_bench", "BM_A"): Case([100, 100], [200, 200])}
+        confirm(Path("base"), Path("head"), cases, {}, 5, "0.1s", 3, 10, 25, 10)
+        assert self.rounds == [(5, 10, 10)]
 
     def test_should_not_run_when_nothing_regressed(
         self, monkeypatch: pytest.MonkeyPatch
