@@ -109,7 +109,6 @@ const getInsertionIndex = (selector: Element, cursor: xy.Crude): number => {
   return tabs.length;
 };
 
-/** findTab returns the tab element in root carrying the given key, or null for none. */
 const findTab = (root: ParentNode, key: string): HTMLElement | null => {
   for (const tab of root.querySelectorAll<HTMLElement>(KEY_SELECTOR))
     if (tab.getAttribute(KEY_ATTRIBUTE) === key) return tab;

@@ -8,4 +8,4 @@
 // included in the file licenses/APL.txt.
 
 /** The folders under src/ that x exports but that its root barrel does not. */
-export const DIRECTORIES = ["bench", "testutil"];
+export const DIRECTORIES = ["testutil"];

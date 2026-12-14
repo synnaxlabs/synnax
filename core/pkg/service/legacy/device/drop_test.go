@@ -145,9 +145,9 @@ var _ = Describe("DropMigration", func() {
 			Name: "Devices",
 			Role: r.Key,
 			Objects: []resource.ID{
-				device.ResourceID("acme"),
-				device.ResourceID("bus"),
-				device.ResourceID("gone"),
+				device.Device{Key: "acme"}.ResourceID(),
+				device.Device{Key: "bus"}.ResourceID(),
+				device.Device{Key: "gone"}.ResourceID(),
 				all,
 				rackID,
 			},
@@ -166,7 +166,7 @@ var _ = Describe("DropMigration", func() {
 		Expect(exists(ctx, "bus")).To(BeFalse())
 		var owned []status.Status[any]
 		Expect(stat.NewRetrieve[any]().
-			Where(status.MatchOwners[any](device.ResourceID("acme"))).
+			Where(status.MatchOwners[any](device.Device{Key: "acme"}.ResourceID())).
 			Entries(&owned).
 			Exec(ctx, ddb)).To(Succeed())
 		Expect(owned).To(BeEmpty())
