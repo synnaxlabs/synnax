@@ -64,9 +64,9 @@ var (
 	// open, so the caller can open the next writer itself.
 	ErrHandoffRefused = errors.New("refused to hand off the writer")
 	// ErrTruncateFailed marks an error of the error handler: Open failed to read or
-	// save
-	// a channel while it placed the domains of the channel on its index, or truncated
-	// the channel to the samples its index has stamps for. The next Open tries again.
+	// save a channel while it placed the domains of the channel on its index, or
+	// truncated the channel to the samples its index has stamps for. The next Open
+	// tries again.
 	ErrTruncateFailed = errors.New(
 		"failed to truncate a channel to the samples its index has stamps for",
 	)

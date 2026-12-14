@@ -23,8 +23,8 @@ import (
 // from the timestamps of the index, and then readers see it. It logs each domain that
 // has no such range. Such a domain keeps its samples and stays out of reads. Place
 // returns an error when it fails to read a domain, or to save the ranges it found. It
-// must run before any writer or iterator opens on the DB, after SetIndex, and
-// once the index itself is placed.
+// must run before any writer or iterator opens on the DB, after SetIndex, and once the
+// index itself is placed.
 func (db *DB) Place(ctx context.Context) error {
 	find := db.placeSamples
 	if db.cfg.Channel.IsIndex {

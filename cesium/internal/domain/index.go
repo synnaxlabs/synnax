@@ -28,8 +28,7 @@ type index struct {
 	mu struct {
 		pointers []pointer
 		// unplaced holds the pointers with a lost bound, in the order of the index
-		// file.
-		// Readers do not see them, and no compaction touches their files.
+		// file. Readers do not see them, and no compaction touches their files.
 		unplaced []pointer
 		// staged holds the domains that a commit in a Group changed and that readers do
 		// not see yet: until the Group reveals them, a commit outside a Group commits
