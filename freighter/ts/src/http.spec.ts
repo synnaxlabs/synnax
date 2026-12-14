@@ -639,7 +639,9 @@ describe("http", () => {
           dial: async () => await Promise.reject(new Error("not used")),
         },
       });
-      await expect(c.send("/echo", {}, messageZ, messageZ)).rejects.toThrow();
+      await expect(c.send("/echo", {}, messageZ, messageZ)).rejects.toThrow(
+        Unreachable,
+      );
       expect(calls).toBe(1);
     });
   });
