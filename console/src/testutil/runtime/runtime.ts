@@ -27,11 +27,11 @@ export interface EngineRef {
 
 /**
  * Mocks the `Runtime` namespace of `@/session/runtime`, so that ENGINE, CORE_EMBEDDED,
- * CORE_SELECTABLE, TLS_PROXY, TLS_PROXY_ERROR, and isMainWindow read the ref on each call. Every other
- * export stays real. A browser mock reads each export of a module once, so only a
- * namespace property can change between tests. vi.mock factories run before imports:
- * create the ref with vi.hoisted, and load this helper with a dynamic import inside the
- * factory.
+ * CORE_SELECTABLE, TLS_PROXY, TLS_PROXY_ERROR, and isMainWindow read the ref on each
+ * call. Every other export stays real. A browser mock reads each export of a module
+ * once, so only a namespace property can change between tests. vi.mock factories run
+ * before imports: create the ref with vi.hoisted, and load this helper with a dynamic
+ * import inside the factory.
  */
 export const mockRuntimeEngine = async (
   importOriginal: () => Promise<{ Runtime: typeof Runtime }>,
