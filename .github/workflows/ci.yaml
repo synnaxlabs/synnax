@@ -179,6 +179,7 @@ jobs:
       protobuf: ${{ steps.filter.outputs.protobuf }}
       py_packages: ${{ steps.filter.outputs.py_packages }}
       scripts: ${{ steps.filter.outputs.scripts }}
+      spec0_py: ${{ steps.filter.outputs.spec0_py }}
       suppressions_py: ${{ steps.filter.outputs.suppressions_py }}
       runners: ${{ steps.filter.outputs.runners }}
       tls: ${{ steps.filter.outputs.tls }}
@@ -1546,6 +1547,28 @@ jobs:
     with:
       full: *full
 
+  # Reads PyPI, so it runs only nightly and when a floor changes, and an outage skips it
+  # with a warning.
+  spec0-py:
+    name: SPEC 0 floors (Python)
+    needs: changes
+    if:
+      inputs.full || needs.changes.outputs.spec0_py == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'spec0-py')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: ./.github/actions/setup-uv
+
+      - name: Check the floors against the SPEC 0 window
+        run: uv run --project .github/scripts .github/scripts/check_spec0_py.py
+
   scripts:
     name: Scripts
     needs: changes
@@ -1964,6 +1987,7 @@ jobs:
       - runners
       - site-common
       - soem
+      - spec0-py
       - studio
       - stylelint
       - stylelint-config

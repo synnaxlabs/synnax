@@ -18,7 +18,9 @@ The runtime floors of `synnax`, `synnax-freighter`, `synnax-x`, and `alamos` fol
 
 - A dependency upgrade changes `uv.lock` only. Do not raise a floor in it.
 - Raise a floor only when the code needs a newer release. Write why in a comment above
-  the line.
+  the line, and add the floor to `EXCEPTIONS` in `.github/scripts/check_spec0_py.py`.
+  That check fails a floor above the window, nightly and when a `pyproject.toml` floor
+  changes.
 - When a floor has no wheel for a supported Python or for Windows ARM, add a marker line
   with the first release that has one.
 - Another workspace member must not set a higher floor for the same dependency, because
