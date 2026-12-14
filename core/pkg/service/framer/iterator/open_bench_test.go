@@ -25,8 +25,8 @@ func BenchmarkOpen(b *testing.B) {
 	env := newBenchIterEnv(b)
 	defer env.close(b)
 	idx := channel.Channel{Name: "open_time", DataType: telem.TimestampT, IsIndex: true}
-	if err := env.node.DB.WithTx(env.ctx, func(tx gorp.Tx) error {
-		return env.channelSvc.NewWriter(tx).Create(env.ctx, &idx)
+	if err := env.node.DB.WithTx(b.Context(), func(tx gorp.Tx) error {
+		return env.channelSvc.NewWriter(tx).Create(b.Context(), &idx)
 	}); err != nil {
 		b.Fatalf("failed to create the index channel: %v", err)
 	}
@@ -38,17 +38,18 @@ func BenchmarkOpen(b *testing.B) {
 			LocalIndex: idx.LocalKey,
 		}
 	}
-	if err := env.node.DB.WithTx(env.ctx, func(tx gorp.Tx) error {
-		return env.channelSvc.NewWriter(tx).CreateMany(env.ctx, &channels)
+	if err := env.node.DB.WithTx(b.Context(), func(tx gorp.Tx) error {
+		return env.channelSvc.NewWriter(tx).CreateMany(b.Context(), &channels)
 	}); err != nil {
 		b.Fatalf("failed to create the channels: %v", err)
 	}
 	keys := channel.KeysFromChannels(channels)
 	for _, n := range []int{1_000, 10_000} {
 		b.Run(fmt.Sprintf("keys=%d", n), func(b *testing.B) {
+			ctx := b.Context()
 			b.ReportAllocs()
 			for b.Loop() {
-				iter, err := env.iteratorSvc.Open(env.ctx, iterator.Config{
+				iter, err := env.iteratorSvc.Open(ctx, iterator.Config{
 					Keys:   keys[:n],
 					Bounds: telem.TimeRangeMax,
 				})
