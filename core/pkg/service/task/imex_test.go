@@ -437,6 +437,39 @@ var _ = Describe("ImEx", Ordered, func() {
 		)
 
 		It(
+			"Should require its channel links, and keep a link to no channel as an "+
+				"empty slot",
+			func(ctx SpecContext) {
+				Expect(svc.RequiresLinks()).To(BeTrue())
+				t := &task.Task{
+					Rack: testRack.Key,
+					Name: "Empty Slot",
+					Type: "labjack_read",
+					Config: msgpack.EncodedJSON{
+						"device": ljDevice.String(),
+						"channels": []any{map[string]any{
+							"type":    "analog",
+							"key":     "ai_0",
+							"port":    "AIN0",
+							"channel": 0,
+						}},
+					},
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.NewWriter(tx).Create(ctx, t)
+				})).To(Succeed())
+				env := MustSucceed(svc.Export(ctx, db, t.ResourceID()))
+				imported := reimport(ctx, MustSucceed(json.Marshal(env)))
+				Expect(imported.Config).To(HaveKeyWithValue("channels", ConsistOf(
+					SatisfyAll(
+						HaveKeyWithValue("port", "AIN0"),
+						HaveKeyWithValue("channel", BeEquivalentTo(0)),
+					),
+				)))
+			},
+		)
+
+		It(
 			"Should reject a file version newer than the type's",
 			func(ctx SpecContext) {
 				raw := MustSucceed(os.ReadFile(

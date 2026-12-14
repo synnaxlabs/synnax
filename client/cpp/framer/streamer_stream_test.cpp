@@ -82,6 +82,7 @@ Client frames_then_end_client(const int frames, const x::errors::Error &status) 
     return {
         std::make_unique<FramesThenEndClient>(frames, status),
         nullptr,
+        nullptr,
         channel::Client()
     };
 }
@@ -277,6 +278,7 @@ TEST(StreamerStream, DecodesFirstFrameAfterMissedMarker) {
     const Client client{
         std::make_unique<KeyChangeThenMissedClient>(),
         nullptr,
+        nullptr,
         channel::Client(std::make_shared<OneChannelRetrieve>(), nullptr)
     };
     int missed = 0;
@@ -296,6 +298,7 @@ TEST(StreamerStream, RetrievesChannelsOnlyOnSetChannels) {
     const auto retrieve = std::make_shared<OneChannelRetrieve>();
     const Client client{
         std::make_unique<FramesThenEndClient>(0, freighter::ERR_EOF),
+        nullptr,
         nullptr,
         channel::Client(retrieve, nullptr)
     };
@@ -326,6 +329,7 @@ TEST(StreamerStream, ReadCallsOnMissed) {
     const auto requested = std::make_shared<bool>(false);
     const Client client{
         std::make_unique<MissedThenFrameClient>(requested),
+        nullptr,
         nullptr,
         channel::Client()
     };
@@ -374,6 +378,7 @@ TEST(StreamerStream, SetChannelsFailsOnAChannelFromAnotherVersion) {
     const Client client{
         std::make_unique<KeyChangeThenMissedClient>(),
         nullptr,
+        nullptr,
         channel::Client(
             std::make_shared<connection::Checked<
                 grpc::channel::RetrieveRequest,
@@ -396,6 +401,7 @@ TEST(StreamerStream, SetChannelsFailsOnAChannelFromAnotherVersion) {
 TEST(StreamerStream, ReadAddsVersionsToAFrameThatDoesNotDecode) {
     const Client client{
         std::make_unique<BadFrameClient>(),
+        nullptr,
         nullptr,
         channel::Client(std::make_shared<OneChannelRetrieve>(), nullptr),
         skewed_versions()

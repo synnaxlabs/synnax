@@ -230,6 +230,7 @@ var _ = Describe("Routes", Ordered, func() {
 			Tree:     tr,
 			Channel:  layer.Channel,
 			Resource: layer.Resource,
+			ImEx:     layer.ImEx,
 		}))
 		planned := make(chan error, 1)
 		armed.Store(true)

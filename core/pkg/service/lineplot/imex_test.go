@@ -52,6 +52,10 @@ var _ = Describe("ImEx", func() {
 		Entry("table markers", map[string]any{"layout": nil, "cells": nil}, false),
 	)
 
+	It("Should not require its channel links", func() {
+		Expect(svc.RequiresLinks()).To(BeFalse())
+	})
+
 	Describe("Export", func() {
 		It("Should export a line plot as a versioned envelope", func(ctx SpecContext) {
 			lp := defaults.Fill(lineplot.LinePlot{Project: &proj.Key, Name: "exported"})
@@ -133,6 +137,25 @@ var _ = Describe("ImEx", func() {
 			Expect(uncolored(res.Ranges)).To(Equal([]ranger.Ref{recentRef}))
 			// Lines are derived from the channels and ranges bindings on create.
 			Expect(res.Lines).To(HaveLen(2))
+		})
+
+		It("Should drop a channel link that holds 0 from its axis and lines", func(
+			ctx SpecContext,
+		) {
+			res := importAndRetrieve(ctx, envelope(fmt.Sprintf(`{
+				"version": 5,
+				"type": "lineplot",
+				"name": "Dropped",
+				"channels": {
+					"x1": 0, "x2": 0, "y1": [0, %[1]d], "y2": [0], "y3": [], "y4": []
+				},
+				"ranges": {"x1": ["recent"], "x2": []},
+				"lines": [],
+				"rules": []
+			}`, ch1)), imex.ImportOptions{Parent: proj.ResourceID()})
+			Expect(res.Channels.Y1).To(Equal([]channel.Key{ch1}))
+			Expect(res.Channels.Y2).To(BeEmpty())
+			Expect(res.Lines).To(HaveLen(1))
 		})
 
 		It(

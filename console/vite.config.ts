@@ -34,11 +34,13 @@ const repoRoot = path.resolve(import.meta.dirname, "..");
 // The built client imports each X namespace by its subpath, which must be the same
 // module as the source the Console builds.
 const xManifest = path.resolve(repoRoot, "x/ts/package.json");
-const xExports: Record<string, { default: string }> = JSON.parse(
+const xExports: Record<string, string | { default: string }> = JSON.parse(
   readFileSync(xManifest, "utf8"),
 ).exports;
 const xSubpaths = Object.entries(xExports)
-  .filter(([key]) => key !== ".")
+  .filter(
+    (e): e is [string, { default: string }] => e[0] !== "." && typeof e[1] === "object",
+  )
   .map(([key, entry]) => ({
     find: new RegExp(`^@synnaxlabs/x/${key.slice(2)}$`),
     replacement: path.resolve(

@@ -41,6 +41,10 @@ var _ = Describe("ImEx", func() {
 		Entry("log markers", map[string]any{"channels": []any{}}, false),
 	)
 
+	It("Should not require its channel links", func() {
+		Expect(svc.RequiresLinks()).To(BeFalse())
+	})
+
 	Describe("Export", func() {
 		It("Should export a table as a versioned envelope", func(ctx SpecContext) {
 			t := table.Table{Project: &proj.Key, Name: "exported"}

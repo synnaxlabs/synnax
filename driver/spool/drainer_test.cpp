@@ -384,6 +384,65 @@ TEST_F(DrainerTest, DeliversTheFramesBeforeTheDamage) {
     ASSERT_EQ(drainer->lost().frames, 1);
 }
 
+/// @brief it should count an overlap of a frame that a live writer sent as delivered,
+/// and any other overlap as lost.
+TEST_F(DrainerTest, CountsAnOverlapOfSentFramesAsDelivered) {
+    const auto start = x::telem::Timestamp::now() - x::telem::HOUR;
+    const std::vector times{
+        start,
+        start + x::telem::SECOND,
+        start + 2 * x::telem::SECOND
+    };
+    this->write_segment(times);
+    {
+        const auto drainer = this->drainer();
+        ASSERT_EVENTUALLY_TRUE(this->spool->segments().empty());
+        ASSERT_EQ(drainer->lost().frames, 0);
+    }
+    this->write_segment(times);
+    {
+        const auto reader = ASSERT_NIL_P(
+            this->spool->open_reader(this->spool->segments().at(0))
+        );
+        for (int i = 0; i < 2; i++)
+            ASSERT_TRUE(ASSERT_NIL_P(reader->read()).has_value());
+        reader->mark_sent();
+    }
+    const auto drainer = this->drainer();
+    ASSERT_EVENTUALLY_TRUE(this->spool->segments().empty());
+    ASSERT_EQ(drainer->lost().frames, 1);
+}
+
+/// @brief it should count a sent frame that the Core refuses for any reason but an
+/// overlap as lost.
+TEST_F(DrainerTest, CountsAnotherRefusalOfSentFramesAsLost) {
+    const auto start = x::telem::Timestamp::now() - x::telem::HOUR;
+    {
+        const auto writer = ASSERT_NIL_P(
+            this->spool->open_writer(this->header(this->cluster))
+        );
+        for (int i = 0; i < 2; i++) {
+            // The Core refuses a data series longer than its index series.
+            x::telem::Frame fr;
+            fr.emplace(this->index.key, x::telem::Series(start + i * x::telem::SECOND));
+            fr.emplace(this->data.key, x::telem::Series(std::vector{1.5f, 2.5f}));
+            ASSERT_NIL(writer->write(fr));
+        }
+        ASSERT_NIL(writer->close());
+    }
+    {
+        const auto reader = ASSERT_NIL_P(
+            this->spool->open_reader(this->spool->segments().at(0))
+        );
+        for (int i = 0; i < 2; i++)
+            ASSERT_TRUE(ASSERT_NIL_P(reader->read()).has_value());
+        reader->mark_sent();
+    }
+    const auto drainer = this->drainer();
+    ASSERT_EVENTUALLY_TRUE(this->spool->segments().empty());
+    ASSERT_EQ(drainer->lost().frames, 2);
+}
+
 /// @brief it should resume a drain that a Core outage cuts, and store every frame of
 /// the segment once.
 TEST_F(DrainerTest, ResumesADrainAfterAnOutage) {

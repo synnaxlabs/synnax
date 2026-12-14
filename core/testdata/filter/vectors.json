@@ -1685,7 +1685,8 @@
         "serial": "01A1",
         "resource_name": "cDAQ1Mod1",
         "alias": "cDAQ1Mod1",
-        "model": "NI 9205"
+        "model": "NI 9205",
+        "chassis": "00000000-0000-4000-8000-0000000000c1"
       },
       "b": {
         "key": "00000000-0000-4000-8000-00000000000b",
@@ -1694,7 +1695,8 @@
         "serial": "01A2",
         "resource_name": "cDAQ1Mod2",
         "alias": "Renamed",
-        "model": "NI 9263"
+        "model": "NI 9263",
+        "chassis": "00000000-0000-4000-8000-0000000000c1"
       },
       "c": {
         "key": "00000000-0000-4000-8000-00000000000c",
@@ -1967,6 +1969,38 @@
           "rack": {
             "in": [131073]
           }
+        },
+        "expected": ["c"]
+      },
+      {
+        "name": "chassis eq",
+        "where": {
+          "chassis": {
+            "eq": "00000000-0000-4000-8000-0000000000c1"
+          }
+        },
+        "expected": ["a", "b"]
+      },
+      {
+        "name": "a missing chassis matches nothing",
+        "where": {
+          "chassis": {
+            "in": ["00000000-0000-4000-8000-0000000000ff"]
+          }
+        },
+        "expected": []
+      },
+      {
+        "name": "nested matches the devices in a chassis",
+        "where": {
+          "nested": true
+        },
+        "expected": ["a", "b"]
+      },
+      {
+        "name": "not nested matches the standalone devices",
+        "where": {
+          "nested": false
         },
         "expected": ["c"]
       },
