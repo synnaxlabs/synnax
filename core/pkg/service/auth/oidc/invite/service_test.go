@@ -118,12 +118,11 @@ var _ = Describe("Service", func() {
 				u := createUser(ctx)
 				i, token := create(ctx, u)
 				Expect(i.User).To(Equal(u))
-				Expect(i.Hash).To(HaveLen(32))
 				raw := MustSucceed(base64.RawURLEncoding.DecodeString(
 					strings.TrimPrefix(token, "syi_"),
 				))
 				Expect(raw).To(HaveLen(16 + 32))
-				Expect(raw[16:]).ToNot(Equal(i.Hash))
+				Expect(i.Hash).To(Equal(auth.HashSecret(raw[16:])))
 			},
 		)
 		It("Should expire a day after creation", func(ctx SpecContext) {
