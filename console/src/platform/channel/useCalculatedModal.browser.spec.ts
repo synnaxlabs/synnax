@@ -370,7 +370,7 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
         expect(stored.expression).toBe(`return ${renamed} * 2`);
       });
       await pressSave();
-      await screen.findAllByText("Failed to update calculated channel");
+      await screen.findAllByText(`undefined symbol: ${input.name}`, { exact: false });
       expect(text()).toBe(`return ${input.name} * 2 + 1`);
       const stored = await createTestClient().channels.retrieve(ch.key);
       expect(stored.expression).toBe(`return ${renamed} * 2`);
@@ -435,7 +435,7 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
       });
       await pressRename();
       await waitFor(() => expect(screen.queryByText(title)).toBeNull());
-      await screen.findAllByText("Failed to update calculated channel");
+      await screen.findAllByText(`undefined symbol: ${source.name}`, { exact: false });
       expect(input.value).toBe(next);
       const kept = await client.channels.retrieve(ch.key);
       expect(kept.name).toBe(name);
