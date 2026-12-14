@@ -272,6 +272,10 @@ stays off for CAN, so the bus status has one writer.
 The counters go only in the details, because the Console tells statuses apart by their
 text (`lyra/src/status/core/Aggregator.tsx`, `console/src/app/analytics/status.ts`).
 
+Some kernel drivers change the state only when an error occurs, such as `kvaser_usb` for
+a Leaf v3 (Linux 6.18). On SocketCAN, a warning or passive state is therefore over once
+256 frames pass with no new bus error, when the kernel driver counts bus errors.
+
 An adapter that is missing is a warning while the session retries, as a serial or TCP
 device that the Driver cannot reach is (`driver/serial/factory.cpp:75-83`).
 `StatusDetails` keeps `connected`, which the Console reads on every kind of device

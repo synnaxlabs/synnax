@@ -614,6 +614,65 @@ TEST_F(KernelTest, PollsInterfaceOncePerSecond) {
     EXPECT_EQ(this->link_reads(), 2U);
 }
 
+/// @brief it should take a controller as error active after 256 frames with no new bus
+/// error, also when the kernel still gives the state of the last error.
+TEST_F(KernelTest, RecoversWhenKernelKeepsState) {
+    this->link.state = ErrorState::PASSIVE;
+    this->link.bus_errors = 16;
+    this->link.frames = 1000;
+    const auto port = this->open();
+    // Gives the state after a poll of the interface with frames and errors more.
+    const auto poll = [&](const std::uint64_t frames, const std::uint32_t errors) {
+        {
+            const std::lock_guard lock(this->mu);
+            this->link.frames += frames;
+            this->link.bus_errors += errors;
+            this->link.errors = ErrorCounters{
+                .tx = static_cast<std::uint16_t>(this->links),
+                .rx = 0,
+            };
+        }
+        const auto reads = this->link_reads();
+        this->time += std::chrono::seconds(1);
+        Health health;
+        const auto read = [&] {
+            health = this->read(*port).health;
+            return health.errors.tx == reads;
+        };
+        EXPECT_EVENTUALLY_TRUE(read());
+        return health.state;
+    };
+    EXPECT_EQ(poll(255, 0), ErrorState::PASSIVE);
+    EXPECT_EQ(poll(255, 1), ErrorState::PASSIVE);
+    EXPECT_EQ(poll(255, 0), ErrorState::PASSIVE);
+    EXPECT_EQ(poll(1, 0), ErrorState::ACTIVE);
+    EXPECT_EQ(poll(1, 1), ErrorState::PASSIVE);
+}
+
+/// @brief it should keep the state that the kernel gives when the controller is
+/// bus-off, or when the kernel driver counts no bus errors.
+TEST_F(KernelTest, KeepsStateWithNoSignOfRecovery) {
+    for (const auto &[state, errors]: {
+             std::pair{ErrorState::BUS_OFF, 16U},
+             std::pair{ErrorState::PASSIVE, 0U},
+         }) {
+        this->link.state = state;
+        this->link.bus_errors = errors;
+        this->link.frames = 0;
+        this->link.errors = std::nullopt;
+        const auto port = this->open();
+        {
+            const std::lock_guard lock(this->mu);
+            this->link.frames = 5000;
+            this->link.errors = ErrorCounters{.tx = 7, .rx = 0};
+        }
+        this->time += std::chrono::seconds(1);
+        ASSERT_EVENTUALLY_EQ(this->read(*port).health.errors.tx, 7);
+        EXPECT_TRUE(this->read(*port).health.state == state);
+        ::close(std::exchange(this->bus, -1));
+    }
+}
+
 /// @brief it should count an error once when an error frame and the kernel both give
 /// it.
 TEST_F(KernelTest, CountsErrorOnce) {
