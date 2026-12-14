@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, type device, ni } from "@synnaxlabs/client";
+import { channel, type device, ni, rack } from "@synnaxlabs/client";
 import * as z from "zod";
 
 import { Device } from "@/platform/device";
@@ -15,7 +15,7 @@ import { Device } from "@/platform/device";
 export const MAKE = "NI";
 
 /** The name a rack lists in its integrations when its Driver runs this one. */
-export const INTEGRATION_KEY = "ni";
+export const INTEGRATION_KEY = rack.integrationZ.enum.ni;
 const makeZ = z.literal(MAKE);
 
 // A Driver before v0.63 writes an aiMinRate of 0 for a device with no minimum.
