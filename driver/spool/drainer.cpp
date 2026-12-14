@@ -197,10 +197,10 @@ Drainer::heads(const std::vector<std::uint64_t> &keys) const {
         auto [reader, err] = this->cfg.spool->open_peek_reader(key);
         if (err) continue;
         this->cfg.on_peek(key);
-        Head head;
+        Head head{.channels = reader->header.channels};
         if (auto [fr, read_err] = reader->read(); !read_err && fr)
             head.next = first_timestamp(reader->header, *fr);
-        heads.emplace(key, head);
+        heads.emplace(key, std::move(head));
     }
     return heads;
 }
