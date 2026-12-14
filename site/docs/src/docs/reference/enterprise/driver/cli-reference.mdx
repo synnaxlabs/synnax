@@ -203,14 +203,15 @@ or `false`.
 </Field.Item>
 
 <Field.Item name="--startup-timeout" default="10800">
-  The number of seconds that the Driver retries before its first run when it cannot use
-  the Core. It then exits. Set it to `0` to retry with no limit. After its first run,
-  the Driver waits for the Core with no limit.
+  The time, or number of seconds, that the Driver retries before its first run when it
+  cannot use the Core. It then exits. Set it to `0` to retry with no limit. After its
+  first run, the Driver waits for the Core with no limit.
 </Field.Item>
 
 <Field.Item name="--core-warning-delay" default="30">
-  The number of seconds that a task or the Driver retries a Core error before its status
-  warns "Failed to reach the Core". It must be more than 0 and at most 3600.
+  The time, or number of seconds, that a task or the Driver retries a Core error before
+  its status warns "Failed to reach the Core". It must be more than 0 and at most 3600
+  seconds.
 </Field.Item>
 
 <Field.Item name="--enable-integrations">

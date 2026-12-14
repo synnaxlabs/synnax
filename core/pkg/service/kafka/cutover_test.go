@@ -59,7 +59,7 @@ var _ = Describe("DeviceMigration", func() {
 			Properties: props,
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return deviceSvc.NewWriter(tx).Create(ctx, &dev)
+			return gorp.WrapWriter[device.Key, device.Device](tx).Set(ctx, dev)
 		})).To(Succeed())
 		return dev
 	}
@@ -114,6 +114,14 @@ var _ = Describe("DeviceMigration", func() {
 		}))
 		Expect(c.Transport.Variant).To(Equal(kcluster.PlaintextTransport{}))
 		Expect(c.Auth.Variant).To(Equal(kcluster.NoneAuth{}))
+	})
+
+	It("Should move a bracketed IPv6 broker with no port", func(ctx SpecContext) {
+		c := move(ctx, map[string]any{"brokers": []any{"[::1]", "[2001:db8::10]"}})
+		Expect(c.Brokers).To(Equal([]net.Address{
+			{Host: "::1"},
+			{Host: "2001:db8::10"},
+		}))
 	})
 
 	It("Should trust the system roots over TLS", func(ctx SpecContext) {
@@ -270,7 +278,7 @@ var _ = Describe("DeviceMigration", func() {
 				return err
 			}
 			dev.Group = &g.Key
-			return deviceSvc.NewWriter(tx).Create(ctx, &dev)
+			return gorp.WrapWriter[device.Key, device.Device](tx).Set(ctx, dev)
 		})).To(Succeed())
 		run(ctx)
 		Expect(MustSucceed(retrieve(ctx, dev)).Group).To(Equal(&g.Key))

@@ -13,9 +13,7 @@ package bit
 
 import "github.com/synnaxlabs/x/types"
 
-// FlagPos tracks the location of a bit flag within it's parent byte. The best way to
-// use this type is to assign it to a global variable with the bit position and then
-// call the Get and Set methods to work with the flag value.
+// FlagPos is the position of a bit flag within its parent byte.
 type FlagPos int
 
 // Get returns true if the bit at the flag position is 1, and false if it is 0.
@@ -23,8 +21,7 @@ func (f FlagPos) Get(b byte) bool {
 	return ((b >> f) & 1) == 1
 }
 
-// Set sets the bit at the flag position to 1 if the value is true, and false if it is
-// 0.
+// Set returns b with the bit at the flag position set to value.
 func (f FlagPos) Set(b byte, value bool) byte {
 	mask := ^(byte(1) << f)
 	b &= mask

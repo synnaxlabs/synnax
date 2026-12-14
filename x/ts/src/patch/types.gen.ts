@@ -12,12 +12,7 @@
 import * as z from "zod";
 
 import { caseconv } from "@/caseconv";
-
-/**
- * Guard holds an action to the variant of a discriminated union that it was written
- * for. An action with a guard that does not match the document does nothing.
- */
-export const guardZ = z.object({
+const guardZSchema = z.object({
   /** path is the path to a discriminator that the action's path crosses. */
   path: z
     .string()
@@ -26,13 +21,15 @@ export const guardZ = z.object({
   /** value is the discriminator value that the action was written for. */
   value: z.string(),
 });
-export interface Guard extends z.infer<typeof guardZ> {}
-
+type GuardZSchema = typeof guardZSchema;
+export interface GuardZ extends GuardZSchema {}
 /**
- * Set replaces the value at a path. It creates the absent objects on the path, and does
- * nothing when the path goes through a missing list entry.
+ * Guard holds an action to the variant of a discriminated union that it was written
+ * for. An action with a guard that does not match the document does nothing.
  */
-export const setZ = z.object({
+export const guardZ: GuardZ = guardZSchema;
+export interface Guard extends z.infer<typeof guardZ> {}
+const setZSchema = z.object({
   /** path is the path to the value. A segment into a list names the key of an entry. */
   path: z
     .string()
@@ -43,10 +40,15 @@ export const setZ = z.object({
   /** guards are the variant guards for the path. */
   guards: guardZ.array().default(() => []),
 });
+type SetZSchema = typeof setZSchema;
+export interface SetZ extends SetZSchema {}
+/**
+ * Set replaces the value at a path. It creates the absent objects on the path, and does
+ * nothing when the path goes through a missing list entry.
+ */
+export const setZ: SetZ = setZSchema;
 export interface Set extends z.infer<typeof setZ> {}
-
-/** Remove removes an entry from a list or a field from an object. */
-export const removeZ = z.object({
+const removeZSchema = z.object({
   /** path is the path to the list or object. */
   path: z
     .string()
@@ -60,13 +62,12 @@ export const removeZ = z.object({
   /** guards are the variant guards for the path. */
   guards: guardZ.array().default(() => []),
 });
+type RemoveZSchema = typeof removeZSchema;
+export interface RemoveZ extends RemoveZSchema {}
+/** Remove removes an entry from a list or a field from an object. */
+export const removeZ: RemoveZ = removeZSchema;
 export interface Remove extends z.infer<typeof removeZ> {}
-
-/**
- * Insert adds an entry to a list. It does nothing when an entry with the same key
- * exists.
- */
-export const insertZ = z.object({
+const insertZSchema = z.object({
   /** path is the path to the list. */
   path: z
     .string()
@@ -85,10 +86,15 @@ export const insertZ = z.object({
   /** guards are the variant guards for the path. */
   guards: guardZ.array().default(() => []),
 });
+type InsertZSchema = typeof insertZSchema;
+export interface InsertZ extends InsertZSchema {}
+/**
+ * Insert adds an entry to a list. It does nothing when an entry with the same key
+ * exists.
+ */
+export const insertZ: InsertZ = insertZSchema;
 export interface Insert extends z.infer<typeof insertZ> {}
-
-/** Move moves an entry in a list. It does nothing when the entry is missing. */
-export const moveZ = z.object({
+const moveZSchema = z.object({
   /** path is the path to the list. */
   path: z
     .string()
@@ -104,4 +110,8 @@ export const moveZ = z.object({
   /** guards are the variant guards for the path. */
   guards: guardZ.array().default(() => []),
 });
+type MoveZSchema = typeof moveZSchema;
+export interface MoveZ extends MoveZSchema {}
+/** Move moves an entry in a list. It does nothing when the entry is missing. */
+export const moveZ: MoveZ = moveZSchema;
 export interface Move extends z.infer<typeof moveZ> {}
