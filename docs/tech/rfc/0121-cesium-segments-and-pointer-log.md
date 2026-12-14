@@ -1019,26 +1019,29 @@ through the log (`cesium/internal/state/writer.go:554-565`).
   number, when the session before it on the clock wrote that stretch and closed clean,
   its commits are durable, every alignment it gave is committed, and the new session's
   first stamp is after the last stamp that the state owner keeps for the clock, which
-  the session before set, by at most 3 times the step that it keeps, no claim of a
+  the session before set, by less than 1.5 times the step that it keeps, no claim of a
   writer or a delete and no stored sample of its keys lies in the gap between those two
   stamps, and the new session holds the open segment of the clock whose last pointer
   ends that stretch. In the same state step, the claim of the new session moves back to
   the start of the gap. Its first commit extends that pointer over the gap, so the gap
   stays stored after the session closes, and a later write into it is refused as an
   overlap, as in the pause of one open session. So two stretches of a clock never cross
-  in time. The step is the time between the last two stamps of a session. A session with
-  one stamp takes the time from the last stamp that the clock kept, unless that stretch
-  had a step and the time broke it: a gap that breaks a stretch is never a step. After a
-  backfill, a live session fails the gap. A close keeps its stretch only when its last
-  stamp is after the one that the clock keeps. A range delete of the stretch's tail and
-  a Seal of the clock's segment (§5.1) both end the stretch, since no open pointer then
-  ends it: the next session takes a new number. A reader draws one line through a
-  stretch, so the gap rule keeps a task stop out of a line, and a loop at a steady rate
-  stays in one. The state owner keeps the last number, the next index, and the last two
-  stamps of each clock in memory only, so after a restart each clock takes a new number
-  at its next session. So a `client.write` loop of one stamp per call takes a number at
-  its first two calls, at the two calls from a break on, and at each new segment of its
-  clock.
+  in time. The step is the smallest time between two stamps of the stretch that follow
+  each other. It holds the gap that a session goes on over, and a gap with no step
+  before it, but never a gap that breaks a stretch. One missed sample makes a gap two
+  steps long, so the claimed gap holds no time at which a steady producer owed a sample,
+  and a later write of a missed sample finds its time free. A producer with uneven steps
+  can miss a sample in a gap shorter than 1.5 times each step so far, and a later write
+  of that sample is refused. After a backfill, a live session fails the gap. A close
+  keeps its stretch only when its last stamp is after the one that the clock keeps. A
+  range delete of the stretch's tail and a Seal of the clock's segment (§5.1) both end
+  the stretch, since no open pointer then ends it: the next session takes a new number.
+  A reader draws one line through a stretch, so the gap rule keeps a task stop out of a
+  line, and a loop at a steady rate stays in one. The state owner keeps the last number,
+  the next index, the last stamp, and the step of each clock in memory only, so after a
+  restart each clock takes a new number at its next session. So a `client.write` loop of
+  one stamp per call takes a number at its first two calls, at the two calls from a
+  break on, and at each new segment of its clock.
 - **Data follows its clock**: The channels of a clock write take the alignment of the
   clock, and data written against stored stamps takes the alignment of the stamp at its
   start. Each pointer stores the alignment of its first sample, so a live stream and
@@ -2021,4 +2024,4 @@ the handle budget of readers and background passes (1,024); the pointers before 
 segment seals (4,096); the part threshold (8 MiB) and the part cache budget (64 MiB);
 the Reserve blocks (16, then 1,024); the dead share that starts a compaction (20%, as
 today); the rate limits; the pauses before a move (64, with its files made at three
-quarters) and the gap of a continued stretch (3 steps), both RFC 0120 §8's.
+quarters) and the gap of a continued stretch (1.5 steps), both RFC 0120 §8's.
