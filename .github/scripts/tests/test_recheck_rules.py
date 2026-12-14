@@ -1,0 +1,90 @@
+#  Copyright 2026 Synnax Labs, Inc.
+#
+#  Use of this software is governed by the Business Source License included in the file
+#  licenses/BSL.txt.
+#
+#  As of the Change Date specified in that file, in accordance with the Business Source
+#  License, use of this software will be governed by the Apache License, Version 2.0,
+#  included in the file licenses/APL.txt.
+
+import json
+from typing import Any
+
+from recheck_rules import JOB, recheck
+
+REPO = "synnaxlabs/synnax"
+
+
+def job(id: int, *, conclusion: str | None, status: str = "completed") -> Any:
+    return {"id": id, "name": JOB, "status": status, "conclusion": conclusion}
+
+
+class Fake:
+    """Answers the reads of recheck and records its writes."""
+
+    def __init__(
+        self, children: list[dict[str, Any]], runs: dict[str, list[list[Any]]]
+    ) -> None:
+        self.children = children
+        self.runs = runs
+        """The rules jobs of each run, newest run first, for each head sha."""
+        self.writes: list[str] = []
+
+    def api(self, path: str, *args: str) -> str:
+        if path == f"repos/{REPO}/pulls/3":
+            return "sy-1-parent\n"
+        if path.startswith(f"repos/{REPO}/pulls?"):
+            assert "base=sy-1-parent" in path
+            return json.dumps(self.children)
+        if "/runs?" in path:
+            sha = path.split("head_sha=")[1].split("&")[0]
+            return json.dumps(
+                [f"{sha}-{i}" for i in range(len(self.runs.get(sha, [])))]
+            )
+        run = path.split("/runs/")[1].split("/")[0]
+        sha, i = run.rsplit("-", 1)
+        return json.dumps(self.runs[sha][int(i)])
+
+    def write(self, path: str, *args: str) -> str:
+        assert args == ("-X", "POST")
+        self.writes.append(path)
+        return ""
+
+
+class TestRecheck:
+    """Tests the rerun of the rules check of each child of a parent."""
+
+    def test_reruns_the_newest_rules_job_that_ran(self) -> None:
+        fake = Fake(
+            [{"number": 12, "sha": "a"}],
+            {"a": [[job(7, conclusion="skipped")], [job(6, conclusion="failure")]]},
+        )
+        assert recheck(fake.api, fake.write, REPO, 3) == [12]
+        assert fake.writes == [f"repos/{REPO}/actions/jobs/6/rerun"]
+
+    def test_reruns_each_child(self) -> None:
+        fake = Fake(
+            [{"number": 12, "sha": "a"}, {"number": 13, "sha": "b"}],
+            {
+                "a": [[job(6, conclusion="failure")]],
+                "b": [[job(8, conclusion="success")]],
+            },
+        )
+        assert recheck(fake.api, fake.write, REPO, 3) == [12, 13]
+        assert len(fake.writes) == 2
+
+    def test_skips_a_running_job(self) -> None:
+        fake = Fake(
+            [{"number": 12, "sha": "a"}],
+            {"a": [[job(6, conclusion=None, status="in_progress")]]},
+        )
+        assert recheck(fake.api, fake.write, REPO, 3) == []
+        assert fake.writes == []
+
+    def test_skips_a_child_without_a_rules_job(self) -> None:
+        fake = Fake([{"number": 12, "sha": "a"}], {})
+        assert recheck(fake.api, fake.write, REPO, 3) == []
+
+    def test_does_nothing_without_children(self) -> None:
+        fake = Fake([], {})
+        assert recheck(fake.api, fake.write, REPO, 3) == []
