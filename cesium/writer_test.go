@@ -23,6 +23,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 	"github.com/samber/lo"
 	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium"
@@ -195,9 +196,13 @@ var _ = Describe("Writer Behavior", func() {
 				db = mustOpenDBOnFS(ctx, fs)
 			})
 			// layoutDB returns db for the old layout, and for the pointer log a new
-			// database in a new directory of fs. The end of the spec closes the
-			// database and removes its directory.
-			layoutDB := func(ctx SpecContext, pointerLog bool) *cesium.DB {
+			// database with opts in a new directory of fs. The end of the spec closes
+			// the database and removes its directory.
+			layoutDB := func(
+				ctx SpecContext,
+				pointerLog bool,
+				opts ...cesium.Option,
+			) *cesium.DB {
 				GinkgoHelper()
 				if !pointerLog {
 					return db
@@ -207,7 +212,7 @@ var _ = Describe("Writer Behavior", func() {
 				return mustOpenDBOnFS(
 					ctx,
 					MustSucceed(fs.Sub(dir)),
-					cesium.WithPointerLog(),
+					append(opts, cesium.WithPointerLog())...,
 				)
 			}
 
@@ -1897,9 +1902,25 @@ var _ = Describe("Writer Behavior", func() {
 						expectData(ctx, data)
 					})
 
-					It(
+					// layoutReports returns the database of a layout and the channel
+					// that receives the errors that a pointer log database reports.
+					layoutReports := func(
+						ctx SpecContext,
+						pointerLog bool,
+					) (*cesium.DB, chan error) {
+						GinkgoHelper()
+						reports := make(chan error, 64)
+						return layoutDB(
+							ctx,
+							pointerLog,
+							cesium.WithErrorHandler(func(err error) { reports <- err }),
+						), reports
+					}
+
+					DescribeTable(
 						"Should hold a one-sample commit until the clock stamps it",
-						func(ctx SpecContext) {
+						func(ctx SpecContext, pointerLog bool) {
+							db, reports := layoutReports(ctx, pointerLog)
 							idx, data := GenerateChannelKey(), GenerateChannelKey()
 							createWithIndex(ctx, db, idx, data, telem.Int64T)
 							dw := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
@@ -1916,12 +1937,86 @@ var _ = Describe("Writer Behavior", func() {
 								[]cesium.ChannelKey{idx},
 								[]telem.Series{telem.NewSeriesSecondsTSV(10)},
 							))).To(Succeed())
+							stored := func() []telem.Series {
+								GinkgoHelper()
+								return MustSucceed(
+									db.Read(ctx, telem.TimeRangeMax, data),
+								).Get(data).Series
+							}
+							// With no writer of the clock at the write, the pointer log
+							// places the sample at no stamp, and never stores it.
+							if pointerLog {
+								Expect(
+									mustCommit(ctx, dw),
+								).To(Equal(10 * telem.SecondTS))
+								Expect(dw.Close()).To(Succeed())
+								Expect(reports).To(Receive(SatisfyAll(
+									MatchError(index.ErrDiscontinuous),
+									MatchError(
+										ContainSubstring("dropped 1 of the samples"),
+									),
+								)))
+								Expect(reports).ToNot(Receive())
+								Expect(stored()).To(BeEmpty())
+								return
+							}
 							Expect(mustCommit(ctx, dw)).To(Equal(10*telem.SecondTS + 1))
 							Expect(dw.Close()).To(Succeed())
-							Expect(SeriesAt(MustSucceed(
-								db.Read(ctx, telem.TimeRangeMax, data),
-							), 0)).To(MatchSeriesDataV[int64](1))
+							Expect(stored()).To(ConsistOf(MatchSeriesDataV[int64](1)))
 						},
+						Entry("old layout", false),
+						Entry("pointer log", true),
+					)
+
+					DescribeTable(
+						"Should hold a one-sample commit until an open writer of the "+
+							"clock stamps it",
+						func(ctx SpecContext, pointerLog bool) {
+							db, reports := layoutReports(ctx, pointerLog)
+							idx, data := GenerateChannelKey(), GenerateChannelKey()
+							createWithIndex(ctx, db, idx, data, telem.Int64T)
+							iw := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+								Channels: []cesium.ChannelKey{idx},
+								Clock:    idx,
+								Start:    9 * telem.SecondTS,
+							}))
+							stamp := func(seconds telem.TimeStamp) {
+								GinkgoHelper()
+								mustWrite(ctx, iw, telem.MultiFrame(
+									[]cesium.ChannelKey{idx},
+									[]telem.Series{telem.NewSeriesSecondsTSV(seconds)},
+								))
+								Expect(mustCommit(ctx, iw)).
+									To(Equal(seconds*telem.SecondTS + 1))
+							}
+							stamp(9)
+							dw := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+								Channels: []cesium.ChannelKey{data},
+								Clock:    idx,
+								Start:    10 * telem.SecondTS,
+							}))
+							written := mustWrite(ctx, dw, telem.MultiFrame(
+								[]cesium.ChannelKey{data},
+								[]telem.Series{telem.NewSeriesV[int64](1)},
+							)).Get(data).Series[0]
+							Expect(mustCommit(ctx, dw)).To(Equal(10 * telem.SecondTS))
+							stamp(10)
+							Expect(mustCommit(ctx, dw)).To(Equal(10*telem.SecondTS + 1))
+							Expect(iw.Close()).To(Succeed())
+							Expect(dw.Close()).To(Succeed())
+							Expect(reports).ToNot(Receive())
+							stored := MustSucceed(
+								db.Read(ctx, telem.TimeRangeMax, data),
+							).Get(data).Series
+							Expect(stored).To(ConsistOf(MatchSeriesDataV[int64](1)))
+							// The old layout streams in a coordinate system of its own,
+							// apart from the alignments that it stores.
+							if pointerLog {
+								Expect(stored[0].Alignment).To(Equal(written.Alignment))
+							}
+						},
+						Entry("old layout", false),
+						Entry("pointer log", true),
 					)
 
 					It(
@@ -5233,8 +5328,31 @@ var _ = Describe("Writer Behavior", func() {
 
 			Describe("Index Errors", func() {
 				DescribeTableSubtree("Discontinuous Index", func(pointerLog bool) {
-					var db *cesium.DB
-					BeforeEach(func(ctx SpecContext) { db = layoutDB(ctx, pointerLog) })
+					var (
+						db *cesium.DB
+						// reports receives the errors that the pointer log database
+						// hands to its error handler.
+						reports chan error
+					)
+					BeforeEach(func(ctx SpecContext) {
+						reports = make(chan error, 64)
+						db = layoutDB(
+							ctx,
+							pointerLog,
+							cesium.WithErrorHandler(func(err error) { reports <- err }),
+						)
+					})
+					// dropped matches the report of a Close that dropped n samples that
+					// a commit asked to store.
+					dropped := func(n int) types.GomegaMatcher {
+						return SatisfyAll(
+							MatchError(index.ErrDiscontinuous),
+							MatchError(ContainSubstring(
+								"dropped %d of the samples that a commit",
+								n,
+							)),
+						)
+					}
 					var (
 						disc1      = GenerateChannelKey()
 						disc1Index = GenerateChannelKey()
@@ -5279,31 +5397,20 @@ var _ = Describe("Writer Behavior", func() {
 								telem.NewSeriesV[int64](1, 2, 3, 4, 5),
 							},
 						))
-						// Until SY-7605, the pointer log fails a commit of samples that
-						// the clock does not all stamp.
-						if pointerLog {
-							discontinuous := SatisfyAll(
-								MatchError(index.ErrDiscontinuous),
-								MatchError(
-									ContainSubstring("failed to resolve position"),
-								),
-							)
-							Expect(w.Commit(ctx, nil)).Error().To(discontinuous)
-							Expect(w.Commit(ctx, nil)).Error().To(discontinuous)
-							Expect(w.Close()).To(MatchError(index.ErrDiscontinuous))
-							Expect(MustSucceed(
-								db.Read(ctx, telem.TimeRangeMax, disc1),
-							).Get(disc1).Series).To(BeEmpty())
-							return
-						}
 						By("Committing the samples that the index stamps")
-						Expect(mustCommit(ctx, w)).To(Equal(13*telem.SecondTS + 1))
-						Expect(mustCommit(ctx, w)).To(Equal(13*telem.SecondTS + 1))
+						end := 13*telem.SecondTS + 1
+						Expect(mustCommit(ctx, w)).To(Equal(end))
+						Expect(mustCommit(ctx, w)).To(Equal(end))
 						Expect(w.Close()).To(Succeed())
-						fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, disc1))
-						Expect(fr.Get(disc1).Series).To(HaveLen(1))
-						Expect(fr.Get(disc1).Series[0]).
-							To(MatchSeriesDataV[int64](1, 2, 3, 4))
+						if pointerLog {
+							Expect(reports).To(Receive(dropped(1)))
+							Expect(reports).ToNot(Receive())
+						}
+						Expect(MustSucceed(
+							db.Read(ctx, telem.TimeRangeMax, disc1),
+						).Get(disc1).Series).To(ConsistOf(
+							MatchSeriesDataV[int64](1, 2, 3, 4),
+						))
 					})
 					Specify("Index not defined at all", func(ctx SpecContext) {
 						createWithIndex(ctx, db, disc2Index, disc2, telem.Int64T)
@@ -5321,22 +5428,13 @@ var _ = Describe("Writer Behavior", func() {
 								telem.NewSeriesV[int64](1, 2, 3, 4, 5),
 							},
 						))
-						// Until SY-7605, only the old layout holds this commit.
+						Expect(mustCommit(ctx, w)).To(Equal(10 * telem.SecondTS))
+						Expect(mustCommit(ctx, w)).To(Equal(10 * telem.SecondTS))
+						Expect(w.Close()).To(Succeed())
+						Expect(w.Close()).To(Succeed())
 						if pointerLog {
-							discontinuous := SatisfyAll(
-								MatchError(index.ErrDiscontinuous),
-								MatchError(
-									ContainSubstring("does not exist in the index"),
-								),
-							)
-							Expect(w.Commit(ctx, nil)).Error().To(discontinuous)
-							Expect(w.Commit(ctx, nil)).Error().To(discontinuous)
-							Expect(w.Close()).To(discontinuous)
-							Expect(w.Close()).To(MatchError(index.ErrDiscontinuous))
-						} else {
-							Expect(mustCommit(ctx, w)).To(Equal(10 * telem.SecondTS))
-							Expect(mustCommit(ctx, w)).To(Equal(10 * telem.SecondTS))
-							Expect(w.Close()).To(Succeed())
+							Expect(reports).To(Receive(dropped(5)))
+							Expect(reports).ToNot(Receive())
 						}
 						Expect(MustSucceed(
 							db.Read(ctx, telem.TimeRangeMax, disc2),
@@ -5990,21 +6088,26 @@ const alignmentSeed = 0x5EED
 // consumers depend on. Leading alignment is a self-contained coordinate system: it is
 // deliberately not comparable to the alignment the same sample resolves to once
 // persisted, so every assertion here is relative to other written samples rather than
-// to stored state.
+// to stored state. Consumers compare alignments only inside one domain index, so a step
+// to another domain index, down included, starts another stretch.
 type alignmentObserver struct {
-	// upper records, per channel, the alignment one past the last observed sample.
-	upper map[cesium.ChannelKey]telem.Alignment
+	// upper records, per channel and domain index, the alignment one past the last
+	// observed sample.
+	upper map[cesium.ChannelKey]map[uint32]telem.Alignment
 	// paired counts the sibling comparisons made, guarding against a spec that streams
 	// only single-channel frames and therefore asserts nothing.
 	paired int
 }
 
 func newAlignmentObserver() *alignmentObserver {
-	return &alignmentObserver{upper: make(map[cesium.ChannelKey]telem.Alignment)}
+	return &alignmentObserver{
+		upper: make(map[cesium.ChannelKey]map[uint32]telem.Alignment),
+	}
 }
 
 // observe asserts that every channel in fr carries the same alignment and that no
-// channel regressed below what has already been observed for it.
+// channel regressed below what has already been observed for it in the same domain
+// index.
 func (o *alignmentObserver) observe(fr cesium.Frame) {
 	GinkgoHelper()
 	var (
@@ -6023,11 +6126,17 @@ func (o *alignmentObserver) observe(fr cesium.Frame) {
 		}
 		Expect(ser.Alignment).To(Equal(shared),
 			"channel %d streamed a different alignment than its frame siblings", key)
-		if prev, ok := o.upper[key]; ok {
+		domains, ok := o.upper[key]
+		if !ok {
+			domains = make(map[uint32]telem.Alignment)
+			o.upper[key] = domains
+		}
+		domain := ser.Alignment.DomainIndex()
+		if prev, ok := domains[domain]; ok {
 			Expect(ser.Alignment).To(BeNumerically(">=", prev),
 				"channel %d regressed from %v to %v", key, prev, ser.Alignment)
 		}
-		o.upper[key] = ser.AlignmentBounds().Upper
+		domains[domain] = ser.AlignmentBounds().Upper
 	}
 }
 

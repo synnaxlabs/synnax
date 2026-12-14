@@ -36,6 +36,7 @@
     "install-browsers": "playwright install chromium firefox webkit",
     "smoke": "smoke/run.sh",
     "smoke:electron": "smoke/electron.sh",
+    "smoke:install": "smoke/install.sh",
     "size": "node smoke/size.mjs"
   },
   "dependencies": {
@@ -54,6 +55,8 @@
     }
   },
   "devDependencies": {
+    "@rollup/plugin-node-resolve": "catalog:",
+    "@rollup/plugin-replace": "catalog:",
     "@synnaxlabs/eslint-config": "catalog:",
     "@synnaxlabs/tsconfig": "catalog:",
     "@synnaxlabs/vite-plugin": "catalog:",
@@ -64,6 +67,7 @@
     "esbuild": "catalog:",
     "eslint": "catalog:",
     "playwright": "catalog:",
+    "rollup": "catalog:",
     "typescript": "catalog:",
     "vite": "catalog:",
     "vitest": "catalog:",

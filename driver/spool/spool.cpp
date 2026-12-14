@@ -200,7 +200,7 @@ encode_frame(const x::telem::Frame &frame, const Types &types) {
             return {
                 "",
                 x::errors::Error(
-                    BASE_ERROR,
+                    MISMATCH,
                     "channel " + std::to_string(key) + " is not in the header"
                 )
             };
@@ -208,7 +208,7 @@ encode_frame(const x::telem::Frame &frame, const Types &types) {
             return {
                 "",
                 x::errors::Error(
-                    BASE_ERROR,
+                    MISMATCH,
                     "channel " + std::to_string(key) + " has data type " +
                         series.data_type().name() + ", not " + it->second.name()
                 )
@@ -434,6 +434,7 @@ x::errors::Error Writer::end_segment() {
 }
 
 x::errors::Error Writer::write(const x::telem::Frame &frame) {
+    this->kept = false;
     if (this->closed) return x::errors::Error(BASE_ERROR, "writer is closed");
     if (this->failed) {
         ++this->spool.refused_count;
@@ -506,6 +507,7 @@ x::errors::Error Writer::write(const x::telem::Frame &frame) {
         ))
         return this->fail(w_err, bytes, marker);
     this->size += bytes;
+    this->kept = true;
     return x::errors::NIL;
 }
 
@@ -513,6 +515,16 @@ x::errors::Error Writer::sync_if_due() {
     if (this->failed || this->file == nullptr) return this->failed;
     this->failed = this->file->sync_if_due();
     return this->failed;
+}
+
+x::errors::Error Writer::sync() {
+    if (this->failed || this->file == nullptr) return this->failed;
+    this->failed = this->file->sync();
+    return this->failed;
+}
+
+x::telem::TimeSpan Writer::sync_interval() const {
+    return this->spool.cfg.sync_interval;
 }
 
 x::errors::Error Writer::fail(
@@ -526,6 +538,7 @@ x::errors::Error Writer::fail(
     const auto end = this->size + reserved;
     if (this->file != nullptr && this->file->pos() == end) {
         this->size = end;
+        this->kept = true;
         return this->failed;
     }
     this->spool.release(reserved + marker);
@@ -575,6 +588,14 @@ std::pair<std::optional<x::telem::Frame>, x::errors::Error> Reader::read() {
 }
 
 x::errors::Error Reader::commit() {
+    return this->commit(this->pos);
+}
+
+std::uint64_t Reader::offset() const {
+    return this->pos;
+}
+
+x::errors::Error Reader::commit(const std::uint64_t offset) {
     std::lock_guard lock(this->spool.offset_mu);
     if (!this->spool.is_closed(this->key))
         return x::errors::Error(
@@ -583,7 +604,7 @@ x::errors::Error Reader::commit() {
         );
     auto [file, err] = this->spool.offset_file(this->key);
     if (err) return err;
-    return file->commit({.segment = this->key, .pos = this->pos});
+    return file->commit({.segment = this->key, .pos = offset});
 }
 
 Spool::Spool(Config cfg, std::unique_ptr<x::fs::Lock> lock):

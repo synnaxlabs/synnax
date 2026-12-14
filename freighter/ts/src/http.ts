@@ -293,6 +293,8 @@ export class HTTPClient
    * @throws {NoTLS} if the request uses TLS and the target does not.
    * @throws {RequiresTLS} if the request does not use TLS and the target does. Its
    * cause is an UntrustedCertificate when the runtime does not trust the certificate.
+   * @throws {KeyExchangeRefused} in Node with OpenSSL before 3.5, if a Core in cnsa2
+   * mode refuses the handshake.
    */
   async send<RQ extends z.ZodType, RS extends z.ZodType = RQ>(
     target: string,
@@ -435,7 +437,12 @@ export class HTTPClient
   ): Promise<FetchResponse> {
     const cast = async (e: unknown, answered: boolean): Promise<Error> => {
       const err = errors.fromUnknown(e);
-      const tls = asTLSFailure(err, url, this.connector.proxied === true);
+      const tls = asTLSFailure(
+        err,
+        url,
+        this.connector.proxied === true,
+        this.connector.missingGroups,
+      );
       if (tls != null) return tls;
       if (!shouldCastToUnreachable(err)) return err;
       if (!answered && isBrowserFetchFailure(err)) {
