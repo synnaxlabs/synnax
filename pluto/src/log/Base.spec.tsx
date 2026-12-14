@@ -365,34 +365,17 @@ describe("log/Base", () => {
       return <button onClick={() => seek(TIME)}>Seek</button>;
     };
 
-    it("should pause the log, then seek the worker to the time", () => {
-      const { setState, state, seek } = setupAether({ empty: false, scrolling: false });
-      const onHold = vi.fn();
+    // The worker pauses a live log on a seek.
+    it("should seek the worker to the time", () => {
+      const { seek } = setupAether({ empty: false, scrolling: false });
       render(
-        <Log.Base onHold={onHold}>
+        <Log.Base>
           <SeekButton />
         </Log.Base>,
         { wrapper: Wrapper },
       );
       fireEvent.click(screen.getByText("Seek"));
-      expect(onHold).toHaveBeenCalledWith(true);
-      const last = setState.mock.calls.at(-1)?.[0];
-      expect(typeof last === "function" ? last(state).scrolling : undefined).toBe(true);
-      expect(seek).toHaveBeenCalledWith(TIME.valueOf().toString());
-    });
-
-    it("should only seek a log that is already paused", () => {
-      const { seek } = setupAether({ empty: false, scrolling: true });
-      const onHold = vi.fn();
-      render(
-        <Log.Base onHold={onHold}>
-          <SeekButton />
-        </Log.Base>,
-        { wrapper: Wrapper },
-      );
-      fireEvent.click(screen.getByText("Seek"));
-      expect(onHold).not.toHaveBeenCalled();
-      expect(seek).toHaveBeenCalledWith(TIME.valueOf().toString());
+      expect(seek).toHaveBeenCalledExactlyOnceWith(TIME.valueOf().toString());
     });
   });
 

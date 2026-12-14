@@ -1146,6 +1146,13 @@ describe("log/aether/Log", () => {
       return handle;
     };
 
+    it("should pause a live log at the time", () => {
+      const { leaf: log } = setup(entries);
+      log.seek(timeOf(120));
+      expect(log.state.scrolling).toBe(true);
+      expect(log.scrollState).toMatchObject({ offset: 121, tail: 0 });
+    });
+
     it("should move the source and the view to the time", () => {
       const { leaf: log, source } = paused();
       log.seek(timeOf(120));
@@ -1169,14 +1176,14 @@ describe("log/aether/Log", () => {
       source.exhausted = true;
       log.seek(timeOf(-50));
       log.render();
-      expect(log.state.rowEntries[0]).toBe(0);
+      expect(rowEntries(log)[0]).toBe(0);
     });
 
     it("should go to the newest entry for a time after the last sample", () => {
       const { leaf: log } = paused();
       log.seek(timeOf(500));
       log.render();
-      expect(log.state.rowEntries.at(-1)).toBe(199);
+      expect(rowEntries(log).at(-1)).toBe(199);
       expect(log.state.scrolling).toBe(true);
     });
   });
