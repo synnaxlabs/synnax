@@ -930,9 +930,11 @@ describe("StreamMultiChannelLog", () => {
       core.retype(a, DataType.STRING);
       const log = open(core, connect(core), { channels: [a] });
       log.setFilter({ ...ZERO_FILTER, search: { text: "ERROR", mode: "text" } });
-      await expect.poll(() => entriesOf(log).length, POLL).toBeGreaterThan(0);
+      // A fill that runs past its time budget leaves held samples to a later share.
+      await expect.poll(() => log.value().status.variant, POLL).toBe("success");
       expect(log.stalled).toBe(false);
       const held = entriesOf(log).length;
+      expect(held).toBe(10);
       await until(
         () => log.loadOlder(),
         () => log.stalled,
