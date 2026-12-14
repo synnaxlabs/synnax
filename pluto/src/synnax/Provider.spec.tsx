@@ -346,7 +346,9 @@ describe("Synnax.Provider", () => {
     });
 
     const authFailures = (
-      notifications: ReturnType<typeof renderLive>["result"]["current"]["notifications"],
+      notifications: ReturnType<
+        typeof renderLive
+      >["result"]["current"]["notifications"],
     ) => notifications.filter(({ message }) => message === "Failed to authenticate");
 
     const waitForAuthError = async (
