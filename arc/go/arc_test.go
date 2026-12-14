@@ -504,12 +504,12 @@ sequence main {
 		Expect(ok).To(BeFalse())
 
 		// press → stop transition comes from `press_pt > 50 => next`.
-		Expect(main.Transitions).ToNot(BeEmpty())
+		Expect(main.Transitions).To(HaveLen(1))
 
 		continuousEdges := lo.Filter(mod.Edges, func(e ir.Edge, _ int) bool {
 			return e.Kind == ir.EdgeKindContinuous
 		})
-		Expect(continuousEdges).ToNot(BeEmpty())
+		Expect(continuousEdges).To(HaveLen(3))
 	})
 
 	It("Should correctly generate strata for a loop", func(ctx SpecContext) {
@@ -736,7 +736,7 @@ sequence main {
 				Expect(isFlowMember(main.Steps[0])).To(BeTrue())
 				Expect(isFlowMember(main.Steps[1])).To(BeTrue())
 				// Auto-wired transitions connect the flow steps.
-				Expect(main.Transitions).ToNot(BeEmpty())
+				Expect(main.Transitions).To(HaveLen(2))
 			},
 		)
 
@@ -823,7 +823,7 @@ sequence main {
 			Expect(isStageMember(main.Steps[0])).To(BeTrue())
 			Expect(isFlowMember(main.Steps[1])).To(BeTrue())
 			Expect(isFlowMember(main.Steps[2])).To(BeTrue())
-			Expect(main.Transitions).ToNot(BeEmpty())
+			Expect(main.Transitions).To(HaveLen(3))
 		})
 	})
 

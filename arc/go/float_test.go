@@ -313,7 +313,8 @@ var _ = Describe("NaN and infinity", func() {
 			h.Step(ctx, 100, telem.NewSeriesV(1.5))
 		}
 		out, _ := h.Flush()
-		Expect(out.Get(200).Series).ToNot(BeEmpty())
+		Expect(out.Get(200).Series).To(HaveLen(1))
+		Expect(out.Get(200).Series[0].Unmarshal[uint8]()).To(Equal([]uint8{1}))
 	})
 
 	It(
