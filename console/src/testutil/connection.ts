@@ -8,6 +8,27 @@
 // included in the file licenses/APL.txt.
 
 import { connection, license, MissingLicenseError } from "@synnaxlabs/client";
+import { type MockInstance, onTestFinished, vi } from "vitest";
+
+/** The base URL of a TLS proxy for specs. Nothing listens on its port. */
+export const TLS_PROXY = "http://127.0.0.1:9/secret";
+
+/** Returns the URL of each call of a spy on fetch. */
+export const fetchURLsOf = (spy: MockInstance<typeof fetch>): string[] =>
+  spy.mock.calls.map(([input]) =>
+    input instanceof Request ? input.url : input.toString(),
+  );
+
+/**
+ * Records the URL of each fetch and lets the fetch run. Restores fetch when the test
+ * finishes.
+ * @returns a function that gives the URLs so far.
+ */
+export const captureFetchURLs = (): (() => string[]) => {
+  const spy = vi.spyOn(globalThis, "fetch");
+  onTestFinished(() => spy.mockRestore());
+  return () => fetchURLsOf(spy);
+};
 
 export const UNLICENSED_STATUS: connection.Status = {
   ...connection.DEFAULT_STATUS,
