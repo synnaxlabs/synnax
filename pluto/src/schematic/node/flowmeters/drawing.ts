@@ -431,10 +431,9 @@ const piston: Kind["draw"] = (pipe) => {
 const FLOAT = 22;
 
 /**
- * rotameter draws a tapered glass tube that always stands upright, wide at its outlet
- * on top, with a float that rides higher as the flow grows. Its pipe runs in at the
- * bottom and out at the top, so handles 1 and 4 sit at its inlet, and 2 and 3 at its
- * outlet.
+ * rotameter draws a tapered glass tube that stands upright, wide at its outlet on top,
+ * with a float that rides higher as the flow grows. Its pipe runs in at the bottom and
+ * out at the top, so handles 1 and 4 sit at its inlet, and 2 and 3 at its outlet.
  */
 const rotameter: Kind["draw"] = (pipe) => {
   const o = through(Sketch.boxPoints(0, 0, 2 * BODY.y, 48, 2), pipe, "y");

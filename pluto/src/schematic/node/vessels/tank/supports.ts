@@ -326,18 +326,19 @@ export const stand = ({
 /**
  * cuts returns the bands where pipes leave the vessel, as SVG path data: each runs out
  * of the wall from where its pipe meets it, as wide as the pipe, to the pipe's end or
- * on. A support gives way in them, so each pipe and each blind stub passes in front of
- * what the vessel stands on.
+ * on, with half a pixel to spare. A support gives way in them, so each pipe and each
+ * blind stub passes in front of what the vessel stands on.
  */
 export const cuts = (pipes: Pipe[]): string =>
   pipes
     .map(({ side, at, width = WIRE, length = FAR }) => {
       const half = width / 2 + 0.5;
+      const reach = length + 0.5;
       const [x0, x1, y0, y1] = {
-        top: [at.x - half, at.x + half, at.y - length, at.y],
-        bottom: [at.x - half, at.x + half, at.y, at.y + length],
-        left: [at.x - length, at.x, at.y - half, at.y + half],
-        right: [at.x, at.x + length, at.y - half, at.y + half],
+        top: [at.x - half, at.x + half, at.y - reach, at.y],
+        bottom: [at.x - half, at.x + half, at.y, at.y + reach],
+        left: [at.x - reach, at.x, at.y - half, at.y + half],
+        right: [at.x, at.x + reach, at.y - half, at.y + half],
       }[side];
       return `M${n(x0)},${n(y0)}H${n(x1)}V${n(y1)}H${n(x0)}Z`;
     })

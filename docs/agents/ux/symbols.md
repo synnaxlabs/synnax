@@ -277,9 +277,11 @@
   hold it. On a node scaled below that, about 83% on a default pipe, the tube narrows to
   its bends, so it never folds over one or leaves its housing. A venturi is the pipe
   itself, narrowing to a throat.
-- A rotameter always stands upright. Its pipe runs in at the bottom, at handles 1 and 4,
-  and out at the top, at handles 2 and 3. Its float rises 22 px from its seat over the
-  range of the flow. A variable area meter's cone moves 7 px downstream over that range.
+- A rotameter stands upright at the default orientation. Its pipe runs in at the bottom,
+  at handles 1 and 4, and out at the top, at handles 2 and 3. A rotation turns it as it
+  turns every symbol, so a float sensor stored with a rotation lies on its side until it
+  is turned back. Its float rises 22 px from its seat over the range of the flow. A
+  variable area meter's cone moves 7 px downstream over that range.
 - Rotors, gears, the ring piston, vortices, sound pulses, and flow in a meter stay still
   until a rate state turns them.
 - A meter keeps the box it had before, 71 by 36 units, or 72 by 36 for the oval gear and
@@ -344,9 +346,11 @@
 - Hardware is solid steel, seen from the front at its real proportion, in the sensors'
   grays. A module's face is a step lighter: gray l5 with a gray l7 edge and a gray l9
   lit line.
-- Words on a face are part of it and keep their own type: a display in the code face, a
-  legend in the sans face, spaced out. The theme styles every text, so a word sets its
-  fill and type in its own style.
+- Words on a face are part of it and keep their own type. What a device prints by a lamp
+  or a port, such as RUN, ERR, OP, or a module's AI, and a display, are in the code
+  face. A legend that names a choice or a service, such as SAFE and ARM, and the
+  interlock's I, are in the sans face, spaced out. The theme styles every text, so a
+  word sets its fill and type in its own style.
 - A wire ends in a jack on the steel, and each jack, terminal, and port is a handle.
   Every jack draws its plug, since a built-in does not know which handles hold a line.
 - A lamp is gray l7 while off. Lit, it takes the color of IEC 60073: green is success,

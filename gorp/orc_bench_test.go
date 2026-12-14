@@ -177,7 +177,24 @@ func BenchmarkOrcTable(b *testing.B) {
 			b.Run("read", func(b *testing.B) { benchOrcReads(b, size.description) })
 			b.Run("write", func(b *testing.B) { benchOrcWrites(b, size.description) })
 			b.Run("migrate/n=10000", func(b *testing.B) {
-				benchOrcMigrate(b, size.description)
+				benchOrcMigrate(
+					b,
+					size.description,
+					migrate.NewEntry[int32, int32, orcEntry, orcEntry](
+						"bench",
+						func(_ context.Context, e orcEntry) (orcEntry, error) {
+							e.Group = (e.Group + 1) % 10
+							return e, nil
+						},
+					),
+				)
+			})
+			b.Run("codec/n=10000", func(b *testing.B) {
+				benchOrcMigrate(
+					b,
+					size.description,
+					migrate.Codec[int32, orcEntry]("bench"),
+				)
 			})
 			b.Run("open/n=100000", func(b *testing.B) {
 				benchOrcOpen(b, size.description)
@@ -406,18 +423,11 @@ func benchOrcUpdate(b *testing.B, keys []int32, description int) {
 	}
 }
 
-// benchOrcMigrate runs and commits a typed migration that rewrites each entry of a
+// benchOrcMigrate runs and commits m, a typed migration that rewrites each entry of a
 // table of 10,000.
-func benchOrcMigrate(b *testing.B, description int) {
+func benchOrcMigrate(b *testing.B, description int, m gorp.Migration) {
 	b.Helper()
 	db := openOrcDB(b, orcTableSize, description)
-	m := migrate.NewEntry[int32, int32, orcEntry, orcEntry](
-		"bench",
-		func(_ context.Context, e orcEntry) (orcEntry, error) {
-			e.Group = (e.Group + 1) % 10
-			return e, nil
-		},
-	)
 	b.ReportAllocs()
 	for b.Loop() {
 		if err := db.WithTx(b.Context(), func(tx gorp.Tx) error {

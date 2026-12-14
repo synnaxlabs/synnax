@@ -292,20 +292,15 @@ var _ = Describe("Paths", func() {
 
 	Describe("Integration", func() {
 		It("Should work correctly from different working directories", func() {
-			// Save original working directory
 			originalWd := MustSucceed(os.Getwd())
 			defer func() { Expect(os.Chdir(originalWd)).To(Succeed()) }()
 
-			// Get repo root from current location
 			root1 := MustSucceed(paths.RepoRoot())
 
-			// Change to a subdirectory
 			Expect(os.Chdir(filepath.Join(repoRoot, "oracle"))).To(Succeed())
 
-			// Get repo root from subdirectory
 			root2 := MustSucceed(paths.RepoRoot())
 
-			// Both should return the same root
 			Expect(root1).To(Equal(root2))
 		})
 	})

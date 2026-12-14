@@ -46,6 +46,9 @@ export interface SearchContextValue {
   /** The term the lists of every view are searched by. */
   term: string;
   setTerm: (term: string) => void;
+  /** Whether the open view reads the records it lists. */
+  loading: boolean;
+  setLoading: (loading: boolean) => void;
 }
 
 export const [SearchContext, useSearchContext] = context.create<SearchContextValue>({
