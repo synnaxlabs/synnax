@@ -68,11 +68,13 @@ or generator logic and schemas disagree.
   N+1. An ended chain keeps every earlier version frozen (packages, codecs, fixture
   tests keep regenerating), has no current version, and its live file goes back to being
   hand-owned — sync no longer projects it. To delete the live file, put its `@go output`
-  line in the tombstone, which then names the frozen packages' Go root. Delete it only
-  when no schema imports it: an import of a deleted live file fails analysis. Nothing
-  current may hold a stored reference into an ended chain; `oracle migrate` refuses it;
-  declare members in a new version file to revive it. Example: arc `Program` ended at v1
-  — arc v0 records embed its v0 bytes, and arc v1+ resolve the live shape at read time.
+  line in the tombstone, which then names the frozen packages' Go root. Delete the
+  outputs that the live file generated too: `oracle check` fails on a file with an
+  Oracle header that no schema generates. Delete it only when no schema imports it: an
+  import of a deleted live file fails analysis. Nothing current may hold a stored
+  reference into an ended chain; `oracle migrate` refuses it; declare members in a new
+  version file to revive it. Example: arc `Program` ended at v1 — arc v0 records embed
+  its v0 bytes, and arc v1+ resolve the live shape at read time.
 - **A resource whose stored data the Core deletes is removed whole.** Delete its live
   file, every version file, and its generated outputs (sync leaves them), and add a Core
   migration that deletes its stored entries. Leave an empty `removed` file as the only
