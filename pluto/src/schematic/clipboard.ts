@@ -65,7 +65,8 @@ export interface UseClipboardParams {
   /**
    * sizeOf returns the size a node draws at, or null before it has one. A pasted node
    * takes the size of the node it copies, so it joins the container whose wall holds
-   * its center, as a drop does. Absent, a pasted node joins no container.
+   * its center. A node with no size, as after a cut or from another schematic, joins
+   * the container that holds its top left, as a drop does.
    */
   sizeOf?: (node: string) => dimensions.Dimensions | null;
 }
@@ -107,12 +108,11 @@ export const useClipboard = ({
         // never its lock. Else it joins the container whose wall holds its center.
         const containerOf = ({ key, position }: schematic.Node): string | undefined => {
           const size = sizeOf?.(copied.get(key) ?? key);
-          if (size == null) return undefined;
-          const center = {
-            x: position.x + size.width / 2,
-            y: position.y + size.height / 2,
-          };
-          return Group.containerAt(live, center) ?? undefined;
+          const at =
+            size == null
+              ? position
+              : { x: position.x + size.width / 2, y: position.y + size.height / 2 };
+          return Group.containerAt(live, at) ?? undefined;
         };
         for (const { node } of nodes) {
           const { parent, ...rest } = node;

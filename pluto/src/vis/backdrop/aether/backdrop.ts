@@ -25,6 +25,9 @@ export const backdropStateZ = z.object({
   /** box is where the shapes draw, in the units of the view. */
   box: box.box,
   shapes: z.array(shapeZ),
+  /** order is the place of the shapes among the view's elements. A backdrop that holds
+   * another takes a lower order, so it draws under the one it holds. */
+  order: z.number().default(0),
 });
 
 interface LayoutContext extends render.LayoutContext {
@@ -78,6 +81,10 @@ export class Backdrop
   static readonly z = backdropStateZ;
   override schema = Backdrop.z;
   readonly passes = PASSES;
+
+  get order(): number {
+    return this.state.order;
+  }
 
   override afterUpdate(ctx: aether.Context): void {
     const { internal: i } = this;

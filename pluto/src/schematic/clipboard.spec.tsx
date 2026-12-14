@@ -467,6 +467,34 @@ describe("schematic clipboard", () => {
         await waitFor(() => expect(result.current.nodes).toHaveLength(3));
         expect(result.current.nodes[2].parent).toBe(parent);
       });
+
+      it("should put a pasted node with no size in the container that holds its top left", async () => {
+        const wide = {
+          ...CONTAINER,
+          config: {
+            ...CONTAINER.config,
+            wall: {
+              kind: "sealed" as const,
+              outline: { type: "builtin" as const, name: "outline_can" },
+              dimensions: { width: 1000, height: 1000 },
+            },
+          },
+        };
+        const schem = await createSchematic({
+          nodes: [
+            wide,
+            { key: "n1", position: { x: 40, y: 40 }, config: tank("Pump") },
+          ],
+          edges: [],
+        });
+        const result = await renderClipboard(schem, {
+          selected: ["n1"],
+          sizeOf: () => null,
+        });
+        await copyAndPaste(result.current.clipboard);
+        await waitFor(() => expect(result.current.nodes).toHaveLength(3));
+        expect(result.current.nodes[2].parent).toBe("c");
+      });
     });
 
     it("drops a named color that the Core no longer holds from a pasted node", async () => {
