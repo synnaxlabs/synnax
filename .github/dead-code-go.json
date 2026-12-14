@@ -6,10 +6,6 @@
   "github.com/synnaxlabs/synnax/pkg/service/group": ["KeysFromGroups"],
   "github.com/synnaxlabs/synnax/pkg/service/legacy/device": [
     "KeysFromResourceIDs",
-    "MatchGroups",
-    "MatchHasGroup",
-    "Not",
-    "Or",
     "ResourceIDs"
   ],
   "github.com/synnaxlabs/synnax/pkg/service/rack": ["KeysFromResourceIDs"],
