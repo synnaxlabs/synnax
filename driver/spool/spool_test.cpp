@@ -11,19 +11,25 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <initializer_list>
 #include <iterator>
+#include <limits>
 #include <memory>
 #include <string>
 #include <thread>
 #include <vector>
 
 #ifndef _WIN32
+#include <csignal>
+
+#include <sys/resource.h>
 #include <unistd.h>
 #endif
 
 #include "absl/crc/crc32c.h"
 #include "gtest/gtest.h"
 
+#include "x/cpp/fs/fs.h"
 #include "x/cpp/testutil/testutil.h"
 
 #include "driver/journal/journal.h"
@@ -123,6 +129,30 @@ std::string header_payload(const std::function<void(pb::Header &)> &edit) {
     edit(pb);
     return pb.SerializeAsString();
 }
+
+#ifndef _WIN32
+/// @brief makes each write of the process past limit bytes of a file fail with EFBIG
+/// until it is destroyed.
+class FileSizeLimit {
+    rlimit prev{};
+    void (*prev_handler)(int);
+
+public:
+    explicit FileSizeLimit(const rlim_t limit): prev_handler(signal(SIGXFSZ, SIG_IGN)) {
+        getrlimit(RLIMIT_FSIZE, &this->prev);
+        const rlimit next{.rlim_cur = limit, .rlim_max = this->prev.rlim_max};
+        setrlimit(RLIMIT_FSIZE, &next);
+    }
+
+    FileSizeLimit(const FileSizeLimit &) = delete;
+    FileSizeLimit &operator=(const FileSizeLimit &) = delete;
+
+    ~FileSizeLimit() {
+        setrlimit(RLIMIT_FSIZE, &this->prev);
+        signal(SIGXFSZ, this->prev_handler);
+    }
+};
+#endif
 
 x::telem::Frame frame_of(const float value) {
     return {1, x::telem::Series(std::vector<float>{value})};
@@ -335,7 +365,7 @@ TEST_F(SpoolTest, RejectsFrameWithUnknownChannel) {
     const auto writer = ASSERT_NIL_P(spool->open_writer(header_of(1)));
     ASSERT_MATCHES(
         writer->write({7, x::telem::Series(std::vector<float>{1})}),
-        BASE_ERROR
+        MISMATCH
     );
     ASSERT_NIL(writer->write(frame_of(1)));
 }
@@ -346,7 +376,7 @@ TEST_F(SpoolTest, RejectsFrameWithWrongDataType) {
     const auto writer = ASSERT_NIL_P(spool->open_writer(header_of(1)));
     ASSERT_MATCHES(
         writer->write({1, x::telem::Series(std::vector<double>{1})}),
-        BASE_ERROR
+        MISMATCH
     );
 }
 
@@ -368,6 +398,31 @@ TEST_F(SpoolTest, ClosesWriter) {
     ASSERT_EQ(spool->segments().size(), 1);
     ASSERT_MATCHES(writer->write(frame_of(2)), BASE_ERROR);
     ASSERT_NIL(writer->close());
+}
+
+/// @brief it should keep the segments of a held writer out of segments() until each
+/// is shared, and list them all after a reopen.
+TEST_F(SpoolTest, HoldsSegmentsUntilShared) {
+    {
+        const auto spool = this->open_spool();
+        const auto writer = ASSERT_NIL_P(spool->open_writer(header_of(1), true));
+        ASSERT_NIL(writer->write(frame_of(1)));
+        ASSERT_NIL(writer->close());
+        ASSERT_EQ(writer->segments(), std::vector<std::uint64_t>{0});
+        ASSERT_TRUE(spool->segments().empty());
+        const auto reader = ASSERT_NIL_P(spool->open_reader(0));
+        ASSERT_TRUE(ASSERT_NIL_P(reader->read()).has_value());
+        this->write_frames(*spool, header_of(1), 1);
+        ASSERT_EQ(spool->segments(), std::vector<std::uint64_t>{1});
+        spool->share(0);
+        ASSERT_EQ(spool->segments(), (std::vector<std::uint64_t>{0, 1}));
+    }
+    {
+        const auto spool = this->open_spool();
+        const auto writer = ASSERT_NIL_P(spool->open_writer(header_of(1), true));
+        ASSERT_NIL(writer->write(frame_of(1)));
+    }
+    ASSERT_EQ(this->open_spool()->segments().size(), 3);
 }
 
 /// @brief it should reject a header with a data type it does not know.
@@ -439,6 +494,7 @@ TEST_F(SpoolTest, RefusesFrameLargerThanCap) {
     const auto err = writer->write(large);
     ASSERT_MATCHES(err, TOO_LARGE);
     ASSERT_FALSE(err.matches(FULL));
+    ASSERT_FALSE(writer->kept_last());
     ASSERT_MATCHES(writer->write(frame_of(1)), TOO_LARGE);
     ASSERT_EQ(spool->refused(), 2);
     ASSERT_NIL(ASSERT_NIL_P(spool->open_writer(header_of(1)))->write(frame_of(1)));
@@ -571,6 +627,7 @@ TEST_F(SpoolTest, RefusesFramesBelowMinFree) {
     );
     const auto writer = ASSERT_NIL_P(spool->open_writer(header_of(1)));
     ASSERT_MATCHES(writer->write(frame_of(1)), FULL);
+    ASSERT_FALSE(writer->kept_last());
     ASSERT_MATCHES(writer->write(frame_of(2)), FULL);
     ASSERT_EQ(spool->refused(), 2);
     ASSERT_FALSE(std::filesystem::exists(this->dir / "0.seg"));
@@ -686,6 +743,25 @@ TEST_F(SpoolTest, CallsOnCreate) {
     EXPECT_TRUE(created->at(2).starts_with("0.offset"));
 }
 
+/// @brief it should move the offset after each read, and start a later reader at an
+/// offset that it commits.
+TEST_F(SpoolTest, StartsALaterReaderAtACommittedOffset) {
+    const auto spool = this->open_spool();
+    this->write_frames(*spool, header_of(1), 3);
+    {
+        const auto reader = ASSERT_NIL_P(spool->open_reader(0));
+        const auto start = reader->offset();
+        ASSERT_TRUE(ASSERT_NIL_P(reader->read()).has_value());
+        const auto first = reader->offset();
+        EXPECT_GT(first, start);
+        ASSERT_TRUE(ASSERT_NIL_P(reader->read()).has_value());
+        EXPECT_GT(reader->offset(), first);
+        ASSERT_NIL(reader->commit(first));
+    }
+    const auto reader = ASSERT_NIL_P(spool->open_reader(0));
+    EXPECT_EQ(value_of(ASSERT_NIL_P(reader->read()).value()), 1.0f);
+}
+
 /// @brief it should refuse a writer whose header is larger than max_payload.
 TEST_F(SpoolTest, RefusesWriterWithHeaderLargerThanMaxPayload) {
     const auto spool = ASSERT_NIL_P(
@@ -729,6 +805,31 @@ TEST_F(SpoolTest, RejectsCommitAfterRemove) {
     ASSERT_NIL(spool->remove(0));
     ASSERT_MATCHES(reader->commit(), BASE_ERROR);
     ASSERT_FALSE(std::filesystem::exists(this->dir / "0.offset"));
+}
+
+/// @brief it should mark the frames up to the read offset as sent for every reader of
+/// the segment, until the segment is removed.
+TEST_F(SpoolTest, MarksSentFramesUntilRemove) {
+    const auto spool = this->open_spool();
+    this->write_frames(*spool, header_of(1), 3);
+    {
+        const auto reader = ASSERT_NIL_P(spool->open_reader(0));
+        ASSERT_TRUE(ASSERT_NIL_P(reader->read()).has_value());
+        ASSERT_FALSE(reader->sent(reader->offset()));
+        reader->mark_sent();
+        ASSERT_TRUE(reader->sent(reader->offset()));
+    }
+    const auto reader = ASSERT_NIL_P(spool->open_reader(0));
+    ASSERT_TRUE(ASSERT_NIL_P(reader->read()).has_value());
+    ASSERT_TRUE(reader->sent(reader->offset()));
+    ASSERT_TRUE(ASSERT_NIL_P(reader->read()).has_value());
+    ASSERT_FALSE(reader->sent(reader->offset()));
+    ASSERT_TRUE(ASSERT_NIL_P(reader->read()).has_value());
+    ASSERT_FALSE(ASSERT_NIL_P(reader->read()).has_value());
+    ASSERT_NIL(spool->remove(0));
+    this->write_frames(*spool, header_of(1), 1);
+    const auto next = ASSERT_NIL_P(spool->open_reader(1));
+    ASSERT_FALSE(next->sent(0));
 }
 
 /// @brief it should leave no read offset when a commit races the remove of its segment.
@@ -835,6 +936,30 @@ TEST_F(SpoolTest, KeepsLastCommitOfTwoReaders) {
 }
 
 #ifndef _WIN32
+/// @brief it should count each frame in the buffer of a held segment as refused when
+/// the write of the buffer fails, and remove the segment when no frame is left.
+TEST_F(SpoolTest, RefusesTheBufferedFramesOfAFailedWrite) {
+    const auto spool = this->open_spool();
+    const auto writer = ASSERT_NIL_P(spool->open_writer(header_of(1), true));
+    const x::telem::Frame frame{1, x::telem::Series(std::vector<float>(25000, 1.5f))};
+    int written = 0;
+    x::errors::Error err;
+    {
+        FileSizeLimit limit(journal::HEADER_SIZE);
+        for (; written < 20 && !err; written++)
+            err = writer->write(frame);
+    }
+    ASSERT_OCCURRED_AS(err, x::fs::FS_ERROR);
+    EXPECT_GT(written, 1);
+    EXPECT_EQ(spool->refused(), written);
+    EXPECT_EQ(writer->lost(), written - 1);
+    EXPECT_FALSE(std::filesystem::exists(this->dir / "0.seg"));
+    ASSERT_NIL(writer->close());
+    EXPECT_TRUE(spool->segments().empty());
+}
+#endif
+
+#ifndef _WIN32
 /// @brief it should commit from an open reader after a remove of its segment fails.
 /// Windows cannot put a directory at the name of a removed file that a reader holds.
 TEST_F(SpoolTest, CommitsAfterFailedRemove) {
@@ -915,6 +1040,83 @@ TEST_F(SpoolTest, SyncsSegmentsAtOpen) {
     EXPECT_EQ(*syncs, 4);
     EXPECT_EQ(spool->segments().size(), 2);
 }
+
+/// @brief it should keep the frames of a held segment when only the disk sync at its
+/// close fails, as they are in the file.
+TEST_F(SpoolTest, KeepsTheFramesOfAFailedCloseSync) {
+    const auto spool = ASSERT_NIL_P(
+        Spool::open(
+            Config{
+                .dir = this->dir,
+                .on_sync = [](const x::errors::Error &) {
+                    return x::errors::Error("test.disk", "disk failed");
+                },
+            }
+        )
+    );
+    const auto writer = ASSERT_NIL_P(spool->open_writer(header_of(1), true));
+    ASSERT_NIL(writer->write(frame_of(1)));
+    ASSERT_NIL(writer->write(frame_of(2)));
+    ASSERT_OCCURRED_AS(writer->close(), x::errors::Error("test.disk", ""));
+    EXPECT_EQ(writer->lost(), 0);
+    EXPECT_EQ(spool->refused(), 0);
+    ASSERT_EQ(writer->segments(), std::vector<std::uint64_t>{0});
+    const auto reader = ASSERT_NIL_P(spool->open_reader(0));
+    EXPECT_EQ(value_of(ASSERT_NIL_P(reader->read()).value()), 1);
+    EXPECT_EQ(value_of(ASSERT_NIL_P(reader->read()).value()), 2);
+}
+
+#ifndef _WIN32
+/// @brief it should count only the buffered frames of the current segment as lost when
+/// the write of its buffer fails after a rollover.
+TEST_F(SpoolTest, LosesOnlyTheBufferedFramesOfTheCurrentSegment) {
+    std::uint64_t two = 0;
+    {
+        const auto spool = this->open_spool();
+        this->write_frames(*spool, header_of(1), 2);
+        two = std::filesystem::file_size(this->dir / "0.seg");
+        ASSERT_NIL(spool->remove(0));
+    }
+    const auto spool = ASSERT_NIL_P(
+        Spool::open(Config{.dir = this->dir, .segment_bytes = two})
+    );
+    const auto writer = ASSERT_NIL_P(spool->open_writer(header_of(1), true));
+    // The third frame starts a new segment.
+    for (int i = 1; i <= 3; i++)
+        ASSERT_NIL(writer->write(frame_of(i)));
+    ASSERT_EQ(writer->segments().size(), 1);
+    x::errors::Error err;
+    {
+        FileSizeLimit limit(journal::HEADER_SIZE);
+        err = writer->close();
+    }
+    ASSERT_OCCURRED_AS(err, x::fs::FS_ERROR);
+    EXPECT_EQ(writer->lost(), 1);
+    EXPECT_EQ(spool->refused(), 1);
+}
+#endif
+
+#ifndef _WIN32
+/// @brief it should count the buffered frames of a held segment as lost, and remove
+/// the segment, when the write of the buffer at its close fails.
+TEST_F(SpoolTest, LosesTheBufferedFramesOfAFailedClose) {
+    const auto spool = this->open_spool();
+    const auto writer = ASSERT_NIL_P(spool->open_writer(header_of(1), true));
+    ASSERT_NIL(writer->write(frame_of(1)));
+    ASSERT_NIL(writer->write(frame_of(2)));
+    x::errors::Error err;
+    {
+        FileSizeLimit limit(journal::HEADER_SIZE);
+        err = writer->close();
+    }
+    ASSERT_OCCURRED_AS(err, x::fs::FS_ERROR);
+    EXPECT_EQ(writer->lost(), 2);
+    EXPECT_EQ(spool->refused(), 2);
+    EXPECT_TRUE(writer->segments().empty());
+    EXPECT_TRUE(spool->segments().empty());
+    EXPECT_FALSE(std::filesystem::exists(this->dir / "0.seg"));
+}
+#endif
 
 /// @brief it should not rewrite a closed segment when it opens.
 TEST_F(SpoolTest, KeepsClosedSegmentsAtOpen) {
@@ -1323,6 +1525,68 @@ TEST_F(SpoolTest, FailsOnFrameWithMissingSeries) {
     ASSERT_OCCURRED_AS_P(reader->read(), CORRUPT);
 }
 
+/// @returns a string of the bytes in values.
+std::string bytes_of(const std::initializer_list<int> values) {
+    std::string out;
+    for (const auto v: values)
+        out.push_back(static_cast<char>(v));
+    return out;
+}
+
+/// @brief fields of each wire type that the frame codec does not know: field 9 as a
+/// varint, 10 as 8 fixed bytes, 11 as 4 fixed bytes, and 12 as 2 bytes with a length.
+const std::string UNKNOWN_FIELDS = bytes_of({0x48, 0x07, 0x51}) +
+                                   std::string(8, '\x01') + bytes_of({0x5d}) +
+                                   std::string(4, '\x02') + bytes_of({0x62, 0x02}) +
+                                   "ab";
+
+/// @brief returns a frame payload for channel 1 with value, with its channel key
+/// unpacked and with series_extra after the fields of the series.
+std::string
+frame_payload(const float value, const std::string &series_extra = UNKNOWN_FIELDS) {
+    pb::Series series;
+    series.set_data(std::string(reinterpret_cast<const char *>(&value), sizeof(value)));
+    const auto bytes = series.SerializeAsString() + series_extra;
+    return bytes_of({0x08, 0x01, 0x12}) + static_cast<char>(bytes.size()) + bytes;
+}
+
+/// @brief it should read a frame with an unpacked channel key, and skip the fields it
+/// does not know, so a later Driver can add fields.
+TEST_F(SpoolTest, SkipsFieldsItDoesNotKnow) {
+    const auto path = this->write_segment();
+    append_record(path, {.type = 2, .payload = frame_payload(7) + UNKNOWN_FIELDS});
+    const auto spool = this->open_spool();
+    const auto reader = ASSERT_NIL_P(spool->open_reader(0));
+    ASSERT_TRUE(ASSERT_NIL_P(reader->read()).has_value());
+    const auto frame = ASSERT_NIL_P(reader->read());
+    ASSERT_TRUE(frame.has_value());
+    EXPECT_EQ(frame.value().channels->at(0), 1);
+    EXPECT_EQ(value_of(frame.value()), 7);
+}
+
+/// @brief it should fail on a frame field with a wire type that it cannot skip.
+TEST_F(SpoolTest, FailsOnFrameFieldOfUnknownWireType) {
+    const auto path = this->write_segment();
+    append_record(path, {.type = 2, .payload = frame_payload(7) + bytes_of({0x4b})});
+    const auto spool = this->open_spool();
+    const auto reader = ASSERT_NIL_P(spool->open_reader(0));
+    ASSERT_TRUE(ASSERT_NIL_P(reader->read()).has_value());
+    ASSERT_OCCURRED_AS_P(reader->read(), CORRUPT);
+}
+
+/// @brief it should fail on a series with a fixed field that the payload cuts short.
+TEST_F(SpoolTest, FailsOnSeriesWithShortFixedField) {
+    const auto path = this->write_segment();
+    append_record(
+        path,
+        {.type = 2, .payload = frame_payload(7, bytes_of({0x51, 0x01, 0x02}))}
+    );
+    const auto spool = this->open_spool();
+    const auto reader = ASSERT_NIL_P(spool->open_reader(0));
+    ASSERT_TRUE(ASSERT_NIL_P(reader->read()).has_value());
+    ASSERT_OCCURRED_AS_P(reader->read(), CORRUPT);
+}
+
 /// @brief it should set aside a segment file whose name is not a key.
 TEST_F(SpoolTest, SetsAsideSegmentWithInvalidName) {
     std::filesystem::create_directories(this->dir);
@@ -1421,9 +1685,12 @@ TEST_F(SpoolTest, KeepsFrameWhenSyncFails) {
     {
         const auto writer = ASSERT_NIL_P(spool->open_writer(header_of(1)));
         ASSERT_NIL(writer->write(frame_of(0)));
+        ASSERT_TRUE(writer->kept_last());
         *failing = true;
         ASSERT_MATCHES(writer->write(frame_of(1)), journal::BASE_ERROR);
+        ASSERT_TRUE(writer->kept_last());
         ASSERT_MATCHES(writer->write(frame_of(2)), journal::BASE_ERROR);
+        ASSERT_FALSE(writer->kept_last());
     }
     ASSERT_EQ(spool->refused(), 1);
     const auto reader = ASSERT_NIL_P(spool->open_reader(0));
@@ -1433,6 +1700,59 @@ TEST_F(SpoolTest, KeepsFrameWhenSyncFails) {
     }
     ASSERT_FALSE(ASSERT_NIL_P(reader->read()).has_value());
     ASSERT_NIL(spool->remove(0));
+}
+
+/// @brief it should sync a segment at once when no sync is due, and do nothing before
+/// the first write.
+TEST_F(SpoolTest, SyncsAtOnceWhenNoSyncIsDue) {
+    auto syncs = std::make_shared<int>(0);
+    const auto spool = ASSERT_NIL_P(
+        Spool::open(
+            Config{
+                .dir = this->dir,
+                .sync_interval = x::telem::HOUR,
+                .sync_bytes = std::numeric_limits<std::uint64_t>::max(),
+                .on_sync = [syncs](const x::errors::Error &err) {
+                    ++*syncs;
+                    return err;
+                },
+            }
+        )
+    );
+    const auto writer = ASSERT_NIL_P(spool->open_writer(header_of(1)));
+    ASSERT_EQ(writer->sync_interval(), x::telem::HOUR);
+    ASSERT_NIL(writer->sync());
+    ASSERT_EQ(*syncs, 0);
+    ASSERT_NIL(writer->write(frame_of(0)));
+    const auto before = *syncs;
+    ASSERT_NIL(writer->sync());
+    ASSERT_EQ(*syncs, before + 1);
+}
+
+/// @brief it should keep the error of a failed sync, and return it from every later
+/// write and sync of the segment.
+TEST_F(SpoolTest, KeepsTheErrorOfAFailedSync) {
+    auto failing = std::make_shared<bool>(false);
+    const auto sync_err = x::errors::Error(journal::BASE_ERROR, "disk failed");
+    const auto spool = ASSERT_NIL_P(
+        Spool::open(
+            Config{
+                .dir = this->dir,
+                .sync_interval = x::telem::HOUR,
+                .sync_bytes = std::numeric_limits<std::uint64_t>::max(),
+                .on_sync = [failing, sync_err](const x::errors::Error &err) {
+                    return *failing ? sync_err : err;
+                },
+            }
+        )
+    );
+    const auto writer = ASSERT_NIL_P(spool->open_writer(header_of(1)));
+    ASSERT_NIL(writer->write(frame_of(0)));
+    *failing = true;
+    ASSERT_MATCHES(writer->sync(), journal::BASE_ERROR);
+    *failing = false;
+    ASSERT_MATCHES(writer->write(frame_of(1)), journal::BASE_ERROR);
+    ASSERT_MATCHES(writer->sync(), journal::BASE_ERROR);
 }
 
 /// @brief it should return the sync error of a segment end that a new segment starts

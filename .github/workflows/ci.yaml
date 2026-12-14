@@ -827,7 +827,7 @@ jobs:
       - name: Install cargo-llvm-cov
         uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
         with:
-          tool: cargo-llvm-cov@0.9.1
+          tool: cargo-llvm-cov@0.9.2
 
       - name: Create an empty frontend
         # The Tauri context embeds the frontend directory, so it must exist.
@@ -1261,7 +1261,7 @@ jobs:
       coverage_flag: freighter-py
       coverage_module: freighter
       directory: freighter/py
-      free_threaded: *full
+      free_threaded: true
       freighter_image: ${{ needs.freighter-image.outputs.image }}
       macos: *full
       ubuntu_arm: *full
@@ -1781,7 +1781,10 @@ jobs:
       free_threaded: true
       free_threaded_latest: *full
       macos: *full
+      macos_intel: *full
+      ubuntu_arm: *full
       windows: *full
+      windows_arm: *full
       windows_supported: true
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}

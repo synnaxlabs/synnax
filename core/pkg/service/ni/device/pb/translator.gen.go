@@ -462,6 +462,16 @@ func WhereToPB(r device.Where) (*Where, error) {
 			return nil, err
 		}
 	}
+	if r.Chassis != nil {
+		var err error
+		pb.Chassis, err = UuidSetToPB(*r.Chassis)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if r.Nested != nil {
+		pb.Nested = r.Nested
+	}
 	if r.Groups != nil {
 		pb.Groups = &GroupKeyList{Values: lo.Map(r.Groups, func(u group.Key, _ int) string { return uuid.UUID(u).String() })}
 	}
@@ -546,6 +556,16 @@ func WhereFromPB(pb *Where) (device.Where, error) {
 			return device.Where{}, err
 		}
 		r.Rack = &val
+	}
+	if pb.Chassis != nil {
+		val, err := UuidSetFromPB(pb.Chassis)
+		if err != nil {
+			return device.Where{}, err
+		}
+		r.Chassis = &val
+	}
+	if pb.Nested != nil {
+		r.Nested = pb.Nested
 	}
 	if pb.Groups != nil {
 		vals, err := func() ([]group.Key, error) {
