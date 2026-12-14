@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -516,6 +517,48 @@ Symbol struct {
 		)
 
 		It(
+			"Should pass the decode options only to the step that decodes",
+			func() {
+				tmpDir := GinkgoT().TempDir()
+				for _, dir := range []string{"v2", "v3", "v4"} {
+					d := filepath.Join(tmpDir, "core/pkg/service/log/versions", dir)
+					Expect(os.MkdirAll(d, 0o755)).To(Succeed())
+					if dir == "v2" {
+						continue
+					}
+					Expect(os.WriteFile(
+						filepath.Join(d, "migrate.go"),
+						[]byte("package "+dir+"\n\nfunc MigrateLog() {}\n"),
+						0o644,
+					)).To(Succeed())
+				}
+				decoding := strings.Replace(
+					logChain(true), "@go imex", "@go imex\n\t@go migrate decodes", 1,
+				)
+				// v4 copies v3's declaration, which does not carry v3's step marker.
+				req := chainRequest(tmpDir, liveLog, map[int]string{
+					2: logChain(true),
+					3: decoding,
+					4: "Log struct extends v3.Log {}\n",
+				})
+				resp := MustSucceed(p.Generate(req))
+				ExpectContent(
+					resp,
+					"core/pkg/service/log/versions/imex.gen.go",
+				).ToContain(
+					"\t\"context\"\n\t\"encoding/json/v2\"\n",
+					"t3, err := v3.MigrateLog(ctx, t2, env.DecodeOptions()...)",
+					"t4, err := v4.MigrateLog(ctx, t3)",
+					"func liftFirst(ctx context.Context, t2 v2.Log, opts ...json.Options) "+
+						"(Log, error) {\n"+
+						"\tt3, err := v3.MigrateLog(ctx, t2, opts...)\n",
+				).
+					ToNotContain("v4.MigrateLog(ctx, t3, ").
+					ToBeValidGoSource()
+			},
+		)
+
+		It(
 			"Should pass alias-only bumps through without a migrate step",
 			func() {
 				tmpDir := GinkgoT().TempDir()
@@ -761,7 +804,7 @@ ScanConfig struct {
 					"var ScanConfigLadder = imex.Ladder[ScanConfig]{",
 					"case v1.Version:",
 					`return imex.DecodeBlob[ReadConfig](data, "modbus.ReadConfig", `+
-						"version)",
+						"version, opts...)",
 					`return ReadConfig{}, imex.NewErrUnsupportedVersion(`+
 						`"modbus.ReadConfig", version, Latest)`,
 				).ToNotContain("liftFirst").ToBeValidGoSource()
@@ -812,10 +855,10 @@ ScanConfig struct {
 					).ToContain(
 						"const Latest = v2.Version",
 						`t1, err := imex.DecodeBlob[v1.ReadConfig](data, `+
-							`"modbus.ReadConfig", version)`,
+							`"modbus.ReadConfig", version, opts...)`,
 						"t2, err := v2.MigrateReadConfig(ctx, t1)",
 						`t1, err := imex.DecodeBlob[v1.ScanConfig](data, `+
-							`"modbus.ScanConfig", version)`,
+							`"modbus.ScanConfig", version, opts...)`,
 						"return t1, nil",
 					).ToBeValidGoSource()
 				},
