@@ -199,6 +199,22 @@ describe("Series", () => {
         expect(s.length).toEqual(1);
         expect(s.at(0)).toEqual(3.25);
       });
+
+      it("should read only the strings inside a view past the buffer start", () => {
+        const backing = new Uint8Array(new Series(["a", "bc", "def"]).buffer);
+        const s = new Series({ data: backing.subarray(5), dataType: "string" });
+        expect(s.length).toEqual(2);
+        expect(s.toStrings()).toEqual(["bc", "def"]);
+        expect(Array.from(s)).toEqual(["bc", "def"]);
+        expect(s.at(1)).toEqual("def");
+      });
+
+      it("should write a string view past the buffer start", () => {
+        const backing = new Uint8Array(new Series(["a", "bc"]).buffer);
+        const s = Series.alloc({ capacity: 64, dataType: "string" });
+        s.write(new Series({ data: backing.subarray(5), dataType: "string" }));
+        expect(s.toStrings()).toEqual(["bc"]);
+      });
     });
 
     it("should read an ArrayBuffer from another realm", () => {
