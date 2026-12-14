@@ -2125,6 +2125,37 @@ TEST_F(ForwarderSpoolTest, ShowsASpoolThatRefusesFrames) {
     static_cast<void>(forwarder.close());
 }
 
+/// @brief it should show the drop count with a spool refusal once the queue fills, so
+/// the operator sees both the cause and the loss.
+TEST_F(ForwarderSpoolTest, ShowsTheDropCountWithASpoolRefusal) {
+    const auto warnings = std::make_shared<Warnings>();
+    Forwarder forwarder(
+        factory(std::vector<x::errors::Error>(1000, freighter::UNREACHABLE)),
+        {.channels = {1}},
+        {.budget = std::make_shared<Budget>(2 * FRAME_SIZE),
+         .drop_report_interval = x::telem::MILLISECOND,
+         .warn = record(warnings),
+         .breaker = {.base_interval = x::telem::MILLISECOND},
+         .open_segment = [] {
+             return std::pair<std::unique_ptr<spool::Writer>, x::errors::Error>{
+                 nullptr,
+                 spool::FULL,
+             };
+         }}
+    );
+    ASSERT_NIL(forwarder.opened());
+    for (int i = 0; i < 5; i++)
+        ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
+    ASSERT_EQ(forwarder.dropped().full, 3);
+    ASSERT_EVENTUALLY_TRUE([&] {
+        const auto shown = warnings->snapshot();
+        return !shown.empty() && shown.back().first == "Failed to spool frames" &&
+               shown.back().second.contains("Free disk space") &&
+               shown.back().second.contains("Dropped 3 frames");
+    }());
+    static_cast<void>(forwarder.close());
+}
+
 /// @brief it should count a frame that the spool refuses once, when the frame leaves
 /// the queue.
 TEST_F(ForwarderSpoolTest, CountsARefusedFrameOnceWhenItLeavesTheQueue) {
