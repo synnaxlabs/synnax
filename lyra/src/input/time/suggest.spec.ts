@@ -67,6 +67,15 @@ describe("Input.suggestTimeRange", () => {
     );
   });
 
+  it("should read two ends that hold a spaced minus", () => {
+    expect(Input.suggestTimeRange("now - 1h to now", language, NOW)).toEqual(
+      new TimeRange(NOW.sub(TimeSpan.hours(1)), NOW),
+    );
+    expect(Input.suggestTimeRange("now - 2h to now - 1h", language, NOW)).toEqual(
+      new TimeRange(NOW.sub(TimeSpan.hours(2)), NOW.sub(TimeSpan.hours(1))),
+    );
+  });
+
   it("should read a range pasted from a window's tooltip", () => {
     const text = "2026-08-22 13:00:00.000 → 2026-08-22 14:00:00.000";
     expect(Input.suggestTimeRange(text, language, NOW)).toEqual(

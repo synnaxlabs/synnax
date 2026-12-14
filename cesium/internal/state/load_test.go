@@ -37,7 +37,8 @@ var _ = Describe("Load", func() {
 	It("Should set the Channel of a key with no segment to nil", func() {
 		s := MustSucceed(state.Open(config(&appended{}), sample()))
 		run(s)
-		Eventually(func() *state.Channel { return s.Channel(6) }).ShouldNot(BeNil())
+		Eventually(func() *state.Channel { return s.Channel(6) }).
+			Should(HaveField("Key", uint32(6)))
 		chs := []*state.Channel{nil, {Key: 9}}
 		s.Load([]uint32{6, 9}, chs)
 		Expect(chs[0].Key).To(Equal(uint32(6)))

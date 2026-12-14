@@ -12,14 +12,17 @@ package testutil
 import (
 	"context"
 	"maps"
+	"uuid"
 
 	"github.com/onsi/ginkgo/v2"
+	"github.com/onsi/gomega"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
 	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
 	"github.com/synnaxlabs/synnax/pkg/service"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/testutil"
 )
 
@@ -84,4 +87,27 @@ func KeyedCtx(ctx freighter.Context, key string) freighter.Context {
 	params[idempotency.Header] = `"` + key + `"`
 	ctx.Params = params
 	return ctx
+}
+
+// ItFailsMissingReplay adds the spec that a replay of a record whose entries no longer
+// exist fails with query.ErrNotFound. It reads db and svc in the spec, so the suite
+// setup can assign them later.
+func ItFailsMissingReplay[
+	RS freighter.Payload,
+	S interface {
+		Replay() bind.Replay[RS, uuid.UUID]
+	},
+](db **gorp.DB, svc *S) {
+	ginkgo.GinkgoHelper()
+	ginkgo.It(
+		"Should fail a replay of a record that no longer exists",
+		func(ctx ginkgo.SpecContext) {
+			tx := testutil.DeferClose((*db).OpenTx())
+			gomega.Expect((*svc).Replay().Retrieve(
+				ctx,
+				tx,
+				gorp.IdempotencyRecord[uuid.UUID]{Keys: []uuid.UUID{uuid.New()}},
+			)).Error().To(gomega.MatchError(query.ErrNotFound))
+		},
+	)
 }

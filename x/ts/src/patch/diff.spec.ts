@@ -20,6 +20,9 @@ const schema = z.discriminatedUnion("variant", [
     label: z.object({ text: z.string(), color: z.string() }).optional(),
     segments: z.array(z.object({ length: z.number() })).optional(),
     ports: z.array(z.object({ key: z.string(), rate: z.number() })).optional(),
+    nozzles: z
+      .record(z.string(), z.object({ at: z.number(), blind: z.boolean() }))
+      .optional(),
   }),
   z.object({ variant: z.literal("tank"), size: z.number() }),
 ]);
@@ -195,6 +198,44 @@ describe("diff", () => {
       expect(patch.diff(schema, base, at(ports))).toEqual([
         { type: "set", set: { path: ["ports"], value: ports, guards: GUARDS } },
       ]);
+    });
+  });
+
+  describe("record", () => {
+    const nozzle = (at: number, blind = false) => ({ at, blind });
+    const base = { variant: "valve", size: 1, nozzles: { a: nozzle(0.5) } };
+
+    it("should set a changed entry whole at its key", () => {
+      const next = { ...base, nozzles: { a: nozzle(0.5, true) } };
+      expect(patch.diff(schema, base, next)).toEqual([
+        {
+          type: "set",
+          set: { path: ["nozzles", "a"], value: nozzle(0.5, true), guards: GUARDS },
+        },
+      ]);
+    });
+
+    it("should set an added entry and keep the others", () => {
+      const next = { ...base, nozzles: { ...base.nozzles, b: nozzle(0.25) } };
+      expect(patch.diff(schema, base, next)).toEqual([
+        {
+          type: "set",
+          set: { path: ["nozzles", "b"], value: nozzle(0.25), guards: GUARDS },
+        },
+      ]);
+    });
+
+    it("should remove an entry by its key", () => {
+      expect(patch.diff(schema, base, { ...base, nozzles: {} })).toEqual([
+        { type: "remove", remove: { path: ["nozzles"], key: "a", guards: GUARDS } },
+      ]);
+    });
+
+    it("should turn base into next", () => {
+      const next = { ...base, nozzles: { b: nozzle(0.1), a: nozzle(0.9) } };
+      const doc = structuredClone(base);
+      patch.diff(schema, base, next).forEach((a) => patch.apply(doc, a));
+      expect(doc).toEqual(next);
     });
   });
 

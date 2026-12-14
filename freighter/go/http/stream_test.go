@@ -219,6 +219,47 @@ var _ = Describe("Stream", Ordered, func() {
 		})
 	})
 
+	Describe("Handler that returns while a Receive blocks", func() {
+		It("Should not read the connection from two goroutines", func(
+			ctx SpecContext,
+		) {
+			router := MustSucceed(fhttp.NewRouter(ctx, fhttp.RouterConfig{
+				Errors:              errorCodec(),
+				StreamWriteDeadline: testutil.WriteDeadline,
+			}))
+			DeferCleanup(router.Stop)
+			ownServer := router.NewStreamServer[testutil.Request, testutil.Response](
+				"/",
+			)
+			received := make(chan error, 1)
+			ownServer.BindHandler(func(
+				_ context.Context,
+				stream freighter.ServerStream[testutil.Request, testutil.Response],
+			) error {
+				started := make(chan struct{})
+				go func() {
+					close(started)
+					_, err := stream.Receive()
+					received <- err
+				}()
+				<-started
+				return nil
+			})
+			served := make(chan any, 1)
+			_, ownAddr := serve(http.HandlerFunc(func(
+				w http.ResponseWriter,
+				r *http.Request,
+			) {
+				defer func() { served <- recover() }()
+				router.ServeHTTP(w, r)
+			}), true)
+			stream := MustSucceed(client.Stream(ctx, ownAddr))
+			Expect(stream.Receive()).Error().To(MatchError(io.EOF))
+			Eventually(received).Should(Receive())
+			Eventually(served).Should(Receive(BeNil()))
+		})
+	})
+
 	Describe("Negative write deadline", func() {
 		It("Should send with no write deadline", func(ctx SpecContext) {
 			router := MustSucceed(fhttp.NewRouter(ctx, fhttp.RouterConfig{

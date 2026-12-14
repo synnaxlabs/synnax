@@ -10,7 +10,7 @@
 // Package alamos provides a collection of tools for instrumenting distributed services.
 // These tools cover all three pillars of observability: logs, traces, and metrics. The
 // intent of Alamos is not to provide implementations for these pillars, but instead
-// provided an opinionated interface for integrating with existing providers.
+// provide an opinionated interface for integrating with existing providers.
 //
 // The core data type of Alamos is the Instrumentation type, which is an aggregation of
 // the Logger (L), Tracer (T), and Reporter (R) services.
