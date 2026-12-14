@@ -423,11 +423,10 @@
   pipe meets the flange it stands on. A pipe joins it to a tank's nozzle as a pipe end
   does: drag from the handle onto the wall or onto the nozzle. That short pipe is the
   nozzle's neck, and it runs straight when the handle stands over the nozzle.
-- An agitator dropped or dragged with its handle, or the pointer that drops it, within
-  20 screen px of the wall it faces joins that wall in one undo step: it takes a free
-  nozzle or default point there, or forms a nozzle as a pipe end does, moves to stand
-  one grid step out from it, and a neck pipe joins the two. A nozzle in use leaves the
-  agitator where it lands.
+- An agitator dropped or dragged with its handle within 20 screen px of the wall it
+  faces joins that wall in one undo step: it takes a free nozzle or default point there,
+  or forms a nozzle as a pipe end does, moves to stand one grid step out from it, and a
+  neck pipe joins the two. A nozzle in use leaves the agitator where it lands.
 - The drive stands on the flange: a stool with a window on the shaft, a gearbox, and a
   motor with ribs and a fan cowl, in solid steel in the sensors' grays. The flange pair
   takes the node's color and fits the width and scale of the neck's pipe. The agitator
