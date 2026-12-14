@@ -236,7 +236,10 @@ export class Recorder {
 
   /** The GL data of each series. */
   readonly glData = new render.GLData();
-  /** Buffers series data on {@link gl}, and counts each buffer in {@link stats}. */
+  /**
+   * Buffers series data on {@link gl}, and counts each buffer in {@link stats}. Each
+   * call reads the current gl, so a spec can replace gl.
+   */
   readonly buffers: render.Buffers;
 
   /** The recorder as a render context, for code that runs outside an Aether tree. */
@@ -248,8 +251,11 @@ export class Recorder {
     this.upper2d = new RecordingCanvas(this.text);
     this.lower2d = new RecordingCanvas(this.text);
     this.gl = recordContext();
+    const gl = new Proxy({} as WebGL2RenderingContext, {
+      get: (_, prop) => Reflect.get(this.gl, prop),
+    });
     this.buffers = new render.Buffers(
-      render.createCountedGL(this.stats, this.gl as unknown as WebGL2RenderingContext),
+      render.createCountedGL(this.stats, gl),
       () => this.generation,
       this.glData,
     );

@@ -346,7 +346,10 @@ export const createCountedGL = (
     stats.addDelete();
     gl.deleteBuffer(buffer);
   },
-  ARRAY_BUFFER: gl.ARRAY_BUFFER,
-  STATIC_DRAW: gl.STATIC_DRAW,
-  DYNAMIC_DRAW: gl.DYNAMIC_DRAW,
+  get ARRAY_BUFFER() {
+    return gl.ARRAY_BUFFER;
+  },
+  get STATIC_DRAW() {
+    return gl.STATIC_DRAW;
+  },
 });

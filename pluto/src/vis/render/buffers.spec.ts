@@ -21,7 +21,6 @@ const viewBytes = (data: AllowSharedBufferSource): Uint8Array =>
 class MemoryGL implements render.BufferGL {
   readonly ARRAY_BUFFER = 1;
   readonly STATIC_DRAW = 2;
-  readonly DYNAMIC_DRAW = 3;
   generation = 0;
   readonly buffers: Record<number, ArrayBuffer> = {};
   private readonly targets: Record<number, number> = {};
@@ -110,7 +109,7 @@ describe("Buffers", () => {
       expect(gl.bufferDataMock.mock.calls[0]).toEqual([
         gl.ARRAY_BUFFER,
         40,
-        gl.DYNAMIC_DRAW,
+        gl.STATIC_DRAW,
       ]);
       series.write(new Series(new Float32Array([2, 3])));
       buffers.update(series);

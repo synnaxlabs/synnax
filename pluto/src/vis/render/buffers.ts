@@ -23,7 +23,6 @@ export interface BufferGL {
   deleteBuffer: (buffer: WebGLBuffer | null) => void;
   readonly ARRAY_BUFFER: number;
   readonly STATIC_DRAW: number;
-  readonly DYNAMIC_DRAW: number;
 }
 
 /**
@@ -85,10 +84,11 @@ interface State {
 }
 
 /**
- * Buffers series on one WebGL context. A series that is not yet full gets a dynamic
- * buffer of its capacity, and each update uploads only the samples written since the
- * last one. A full series gets a static buffer of its samples. The buffer of a series
- * is deleted when the last reference to the series is released.
+ * Buffers series on one WebGL context. A series that is not yet full gets a buffer of
+ * its capacity, and each update uploads only the samples written since the last one. A
+ * full series gets a buffer of its samples. Every buffer is static, because each sample
+ * uploads once. The buffer of a series is deleted when the last reference to the series
+ * is released.
  */
 export class Buffers {
   /** The context that makes each buffer. */
@@ -145,7 +145,7 @@ export class Buffers {
         gl.bufferData(
           gl.ARRAY_BUFFER,
           density.size(capacity).valueOf(),
-          gl.DYNAMIC_DRAW,
+          gl.STATIC_DRAW,
         );
       gl.bufferSubData(
         gl.ARRAY_BUFFER,
