@@ -281,9 +281,9 @@
   The ultrasonic and thermal mass meters take the general meter's box. On a pipe wider
   than 10 px a meter grows with the pipe, as a valve does.
 - The general, electromagnetic, turbine, vortex, ultrasonic, thermal mass, variable
-  area, and flow nozzle meters share one box and their ports, so a change of symbol
-  between them moves no pipe. Every other meter sets its own ports, so a change to or
-  from it moves the pipe ends.
+  area, and flow nozzle meters share one box and the ports of their pipe, handles 1 and
+  2, so a change of symbol between them moves no pipe on those handles. Every other
+  meter sets its own ports, so a change to or from it moves the pipe ends.
 - A meter's walls and bore run 1 px past each port, over the end of its pipe, so the
   pipe joins the meter with no seam.
 - The medium tints a meter's bore at 28%, as it tints a pipe's bore, and the walls take
