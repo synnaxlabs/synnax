@@ -98,7 +98,8 @@ describe("Sift environment queries", async () => {
   });
 
   it("should set the API key of an environment that has none", async () => {
-    const env = await client.sift.environments.create({
+    // Another client creates it, so the form retrieves it from the Core.
+    const env = await createTestClient().sift.environments.create({
       rack: rack.key,
       name: uniqueName("sift_env"),
       address: { host: "api.siftstack.com" },
