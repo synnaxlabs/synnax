@@ -27,7 +27,7 @@ from tests.driver.ni_task import (
     NIDigitalReadTaskCase,
     NIDigitalWriteTaskCase,
 )
-from tests.driver.task import create_channel, create_index
+from tests.driver.task import create_channel, create_index, send_and_verify_commands
 from tests.hitl import temperature
 from tests.hitl.loopback import open_loopback, run_loopback
 from x import spatial
@@ -120,6 +120,23 @@ class CDAQDigitalWrite(NIDigitalWriteTaskCase):
         client: sy.Synnax, devices: dict[str, sy.ni.device.Device]
     ) -> list[sy.ni.DOChannel]:
         return _create_outputs(client, devices[LOCATION], _LINES)
+
+    def teardown(self) -> None:
+        # The Driver leaves NI outputs as they are when a task stops, so the last round
+        # of commands, or a failed one, would leave the heater or a lamp on.
+        if self.tsk is not None:
+            with (
+                self._try_to("turn DO0 to DO3 off"),
+                self.tsk.run(timeout=self.COMMAND_TIMEOUT),
+            ):
+                send_and_verify_commands(
+                    self.client,
+                    cmd_keys=self._channel_keys(self.tsk),
+                    writer_name=f"{self.task_name}_off_writer",
+                    command_values=[[0] * len(_LINES)],
+                    state_keys=self._state_keys(self.tsk),
+                )
+        super().teardown()
 
 
 class CDAQDigitalLoopback(CDAQDigitalRead):
