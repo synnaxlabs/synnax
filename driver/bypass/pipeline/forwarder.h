@@ -472,6 +472,9 @@ class Forwarder {
     x::telem::Timestamp backlog_end{0};
     /// @brief true while the backlog waits for earlier frames of another writer.
     bool turn_blocked = false;
+    /// @brief the channels and time of the frame that the backlog waits to send.
+    std::vector<std::uint32_t> turn_channels;
+    x::telem::Timestamp turn_time{0};
     /// @brief true once the forwarder claimed the segments of its task.
     bool claimed = false;
     /// @brief the segment header that the claim used.
@@ -2104,6 +2107,8 @@ class Forwarder {
                     this->order->advance(key, *time);
                     this->order->set_waiting(this->owner, *time);
                     this->turn_blocked = true;
+                    this->turn_channels = *fr->channels;
+                    this->turn_time = *time;
                     reader.reset();
                     return SPILL_YIELD;
                 }
@@ -2448,6 +2453,12 @@ class Forwarder {
         if (this->backlog == nullptr) return x::errors::NIL;
         const auto now = std::chrono::steady_clock::now();
         if (now < this->backlog_at) return x::errors::NIL;
+        // The backlog opens no writer until its turn comes.
+        if (this->turn_blocked &&
+            this->order->blocked(this->owner, this->turn_channels, this->turn_time)) {
+            this->backlog_at = now + ORDER_POLL;
+            return x::errors::NIL;
+        }
         this->end_turn_wait();
         if (this->backlog_writer == nullptr) {
             if (const auto err = this->open_backlog()) return this->backlog_failed(err);

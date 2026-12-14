@@ -5577,6 +5577,10 @@ TEST_F(ForwarderSpoolTest, SendsLiveFramesWhileItsOutageWaitsForAnother) {
     ASSERT_EVENTUALLY_EQ(server->written_values().size(), 1);
     ASSERT_EQ(server->written_values(), std::vector<float>{20});
     ASSERT_TRUE(server->persisted_values().empty());
+    // The wait lasts several polls, and it opens no backlog writer while it lasts.
+    const auto waited = x::telem::Timestamp::now() + x::telem::MILLISECOND * 300;
+    ASSERT_EVENTUALLY_TRUE(x::telem::Timestamp::now() >= waited);
+    ASSERT_EQ(server->persisted_starts().size(), 1);
     ASSERT_TRUE(high.retry());
     ASSERT_EVENTUALLY_EQ(server->persisted_values().size(), 6);
     ASSERT_EQ(server->persisted_values(), (std::vector<float>{1, 2, 3, 6, 7, 8}));
