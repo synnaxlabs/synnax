@@ -1286,32 +1286,35 @@ the bad one, so repair loses only the records of the bad frame.
    file takes that segment out of the state. Its copy takes the pointers that the
    Replace states when they pass the checks of a Commit's pointers: the blocks pass, the
    pointers rise inside the copy's length, and none overlaps a live pointer of the key.
-   If not, the copy's bytes are listed unplaced. Any other segment whose file is gone
-   leaves the state, and is listed, when a lost record can explain it: a sealed segment
-   (a lost Replace, delete, or Drop), or any segment of a key whose directory is gone (a
-   lost Drop). When the file of an open segment is gone while its key's directory
-   remains, no lost record explains it, and repair fails with an error that names the
-   segment. With both heads bad, the records of a log older than a part's switch are
-   skipped for that part's segments, which already hold them. A part's live segments
-   were live at its switch, and a commit never overlaps a live pointer (§5.8). So when a
-   pointer of one overlaps a pointer of an older segment of its key in time, the older
-   segment had left the state or lost that range. Only pointers count, never the span of
-   a segment, so a backfill into a gap overlaps nothing. When the older segment holds
-   each sample of the newer one at the same alignment, the newer one is a rewrite, and
-   the older one leaves the state, as it does when its file is gone. When the newer one
-   lacks some of those samples, nothing shows if a delete took them, so the older file
-   is listed and renamed `<S>.seg.unrecovered`. Else the record of a delete is lost, and
+   If not, the copy's bytes are listed unplaced. Any other segment whose file is gone,
+   sealed or open, leaves the state and is listed: the bad frame can hold the records
+   that sealed it and then replaced or deleted it. A missing segment file never fails a
+   repair, as it never fails an open (§6, row 4). Once each rebuilt range and each copy
+   has its place, a data sample whose alignment no clock pointer holds leaves the state
+   too, and is listed, since nothing can read it. With both heads bad, the records of a
+   log older than a part's switch are skipped for that part's segments, which already
+   hold them. A part's live segments were live at its switch, and a commit never
+   overlaps a live pointer (§5.8). So when a pointer of one overlaps a pointer of an
+   older segment of its key in time, the older segment had left the state or lost that
+   range. Only pointers count, never the span of a segment, so a backfill into a gap
+   overlaps nothing. When the older segment holds each sample of the newer one at the
+   same alignment, the newer one is a rewrite, and the older one leaves the state, as it
+   does when its file is gone. When the newer one lacks some of those samples, nothing
+   shows if a delete took them, so the older segment leaves the state, and its file is
+   listed and renamed `<S>.seg.unrecovered`. Else the record of a delete is lost, and
    repair makes that delete again: the older segments of the key lose their samples in
    the time range of the newer pointer, and each key that a clock times loses its
    samples at the same alignments. Repair never renames or removes a version 0 file,
-   since other segments and an undo can need it: the file `<N>.domain` stays, and the
-   list names it with the time range of the older segment. An orphan segment whose
-   samples a live segment of its key already holds (equal bytes in version 1, equal
-   stamps in version 2) is the output of a lost rewrite: it is listed and renamed
-   `<S>.seg.unrecovered`, not placed. When the state holds the old segment of a lost
-   rewrite but its file is gone, the orphan takes the old segment's pointers, with their
-   alignments and time ranges, on an exact fit only. When two orphans fit one segment,
-   neither takes it.
+   since other segments and an undo can need it. So when the older segment is a version
+   0 segment, it leaves the state all the same, the file `<N>.domain` stays, and the
+   list names it with the time range of that segment. No start removes an old file that
+   no segment names. It goes only with the last segment that names it (§5.1), or with
+   its key. An orphan segment whose samples a live segment of its key already holds
+   (equal bytes in version 1, equal stamps in version 2) is the output of a lost
+   rewrite: it is listed and renamed `<S>.seg.unrecovered`, not placed. When the state
+   holds the old segment of a lost rewrite but its file is gone, the orphan takes the
+   old segment's pointers, with their alignments and time ranges, on an exact fit only.
+   When two orphans fit one segment, neither takes it.
 3. Rebuild the commits of the bad frame. For each segment, the samples between its
    committed length before the bad frame and the start of the first Commit after it that
    names the segment, skipped or not, are one range, from the full blocks that pass
@@ -1343,8 +1346,10 @@ the bad one, so repair loses only the records of the bad frame.
    - each segment with no pointer that holds unplaced bytes or only an unchecked tail
      block, unless a Drop drops its key: it leaves the state, and its file is renamed in
      the same way, also when a Seal would bury it;
-   - each segment whose file is gone and that leaves the state, and each range of a lost
-     delete that repair makes again (step 2);
+   - each segment whose file is gone, with the name of the file, and each data range
+     that leaves the state with a lost clock segment (step 2). A data segment that keeps
+     no pointer then is renamed as above;
+   - each range of a lost delete that repair makes again (step 2);
    - the records of the bad frame that touch no sample: a lost Tombstone brings deleted
      data back, a lost Replace keeps the old segment, a lost Drop or Intent leaves the
      key to the start check of §4.1, and a lost Check makes the check pass run again.
@@ -1353,9 +1358,11 @@ the bad one, so repair loses only the records of the bad frame.
      a part whose switch is older than the oldest log, with the count and the time range
      of those segments.
 5. Ask, through the `confirm` call of `cesium.Repair`; nothing is written before it.
-   `synnax repair` first names each file with unplaced or unchecked bytes, so a person
-   can copy it. On yes, rename each orphan and each segment with no pointer of step 4
-   with `.unrecovered` and sync each key directory. Then write a head and a log of the
+   `synnax repair` first names each segment file that is gone, then the data that leaves
+   with it, and says to put the files back and run it again, or to go on without that
+   data. Then it names each file with unplaced or unchecked bytes, so a person can copy
+   it. On yes, rename each orphan and each segment with no pointer of step 4 with
+   `.unrecovered` and sync each key directory. Then write a head and a log of the
    generation one above the newest head, the newest log that repair read, and each lost
    log. The log starts with a Restart. Sync each file and the root. An unused log of
    zeros can have that name, and repair makes it again: above it, a repaired log would
@@ -1365,7 +1372,9 @@ the bad one, so repair loses only the records of the bad frame.
    use, as after an undo that started the generations again, it adds the next free
    `.<k>`. A crash before the commit point leaves the old files, and repair runs again
    and reads a file that it renamed under its new name; the orphan pass keeps
-   `.damaged`, `.undone`, and `.unrecovered` files.
+   `.damaged`, `.undone`, and `.unrecovered` files. The Core's repair at start asks
+   nobody, and its status names the same files. A segment file that a person puts back
+   after a repair goes in the orphan pass, so the status says to keep a copy.
 
 So repair loses the commit boundaries and the alignments of one frame, the unchecked
 tail block of a segment whose last commit was in it, and the deletes and compactions in
