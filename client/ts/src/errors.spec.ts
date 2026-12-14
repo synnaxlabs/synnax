@@ -9,6 +9,7 @@
 
 import {
   FreighterError,
+  KeyExchangeRefused,
   type Middleware,
   NoTLS,
   RequiresTLS,
@@ -377,6 +378,7 @@ describe("isConnectionError", () => {
     new NoTLS("no TLS"),
     new RequiresTLS("uses TLS"),
     new UntrustedCertificate("not trusted"),
+    new KeyExchangeRefused("refused"),
   ])("matches a TLS mismatch: %s", (err) => {
     expect(isConnectionError(err)).toBe(true);
   });
