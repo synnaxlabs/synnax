@@ -980,6 +980,13 @@ func (s *State) commitVisible(r *commitRequest) error {
 			}
 		}
 	}
+	s.publishGrown()
+	return nil
+}
+
+// publishGrown makes the grown views of the call visible, and publishes the Channel of
+// each.
+func (s *State) publishGrown() {
 	for _, g := range s.grown {
 		seg := g.seg
 		n := seg.vis.Pointers.Len()
@@ -991,7 +998,6 @@ func (s *State) commitVisible(r *commitRequest) error {
 		ch.checkViews()
 		ch.publish()
 	}
-	return nil
 }
 
 type sealRequest struct {
