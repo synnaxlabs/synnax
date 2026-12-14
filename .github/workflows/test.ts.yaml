@@ -613,6 +613,15 @@ jobs:
           if [ "$LATEST" = true ]; then args=(latest); fi
           pnpm --filter "@synnaxlabs/$PACKAGE" run --if-present smoke:electron "${args[@]}"
 
+      # The Next.js test needs no Core, so it runs for a fork too.
+      - name: Smoke-test the packed package in Next.js
+        if: inputs.runtimes && matrix.lint
+        shell: bash
+        timeout-minutes: 5
+        env:
+          PACKAGE: ${{ inputs.package }}
+        run: pnpm --filter "@synnaxlabs/$PACKAGE" run --if-present smoke:next
+
       # Synnax Desktop discovery and the spawn of its key helper differ by OS.
       - name: Smoke-test the packed package with no Core
         if: env.OFFLINE_SMOKE == 'true'
