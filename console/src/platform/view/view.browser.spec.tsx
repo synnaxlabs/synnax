@@ -398,6 +398,17 @@ describe("View open in a tab", () => {
     await waitFor(() => expect(selectedViewName()).toBe(saved.name));
   });
 
+  it("shows a filter that another client sets", async () => {
+    const label = await createTestLabel(client);
+    const saved = await createView();
+    await renderHarness(client, showing(saved));
+    await createTestClient().views.dispatch(
+      saved.key,
+      view.set({ path: ["where"], value: { labels: [label.key] } }),
+    );
+    await screen.findByRole("button", { name: "Remove Labels filter" });
+  });
+
   it("stores a view opened from the strip in its tab", async () => {
     const saved = await createView();
     const wrapped = await renderHarness();
@@ -509,7 +520,10 @@ describe("View first edit after it opens", () => {
     const saved = await renderLabeled();
     await removeFilter();
     await waitFor(() => expect(screen.queryByText("No ranges found")).toBeNull());
-    expect((await client.views.retrieve(saved.key)).where).toBeUndefined();
+    await waitFor(async () => {
+      const stored = await createTestClient().views.retrieve(saved.key);
+      expect(stored.where).toBeUndefined();
+    });
   });
 
   it("keeps a name and a layout that another client set since", async () => {

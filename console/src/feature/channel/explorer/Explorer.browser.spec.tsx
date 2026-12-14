@@ -238,7 +238,10 @@ describe("channel explorer", () => {
         fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
         await waitFor(() => expect(screen.queryByText("Deleted group")).toBeNull());
         await waitFor(() => expect(screen.queryByText(/^No channels/)).toBeNull());
-        expect((await client.views.retrieve(shown.key)).where).toBeUndefined();
+        await waitFor(async () => {
+          const stored = await createTestClient().views.retrieve(shown.key);
+          expect(stored.where).toBeUndefined();
+        });
       },
     );
   });
