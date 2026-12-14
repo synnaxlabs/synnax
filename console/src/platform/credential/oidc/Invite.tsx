@@ -94,6 +94,8 @@ const noLinkReason = (core: Session.Core.Core): string | null => {
     return "This Core's address works only on this computer, so share the code.";
   // A browser logs in through a provider only over HTTPS.
   if (core.insecure) return "A link needs a Core with TLS, so share the code.";
+  // No browser offers ML-KEM-1024.
+  if (core.cnsa2) return "A browser can't reach a CNSA 2.0 Core, so share the code.";
   return null;
 };
 
