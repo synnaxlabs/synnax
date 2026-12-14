@@ -460,6 +460,28 @@ TEST_F(ArgsTest, TestRegressionDash) {
     cleanup(argc, argv);
 }
 
+/// @brief it should read a bool in any case, and yes or no.
+TEST_F(ArgsTest, TestBoolAnyCase) {
+    parser = Parser(std::vector<std::string>{"program", "--correct-skew", "TRUE"});
+    ASSERT_TRUE(parser.field<bool>("correct_skew", false));
+    parser = Parser(std::vector<std::string>{"program", "--secure=No"});
+    ASSERT_EQ(parser.field("secure", std::optional<bool>()), false);
+    parser = Parser(std::vector<std::string>{"program", "--secure=yes"});
+    ASSERT_EQ(parser.field("secure", std::optional<bool>()), true);
+    ASSERT_NIL(parser.error());
+}
+
+/// @brief it should reject a bool that is not true, false, yes, no, 1, or 0.
+TEST_F(ArgsTest, TestRejectInvalidBool) {
+    parser = Parser(std::vector<std::string>{"program", "--correct-skew", "off"});
+    parser.field<bool>("correct_skew", true);
+    ASSERT_OCCURRED_AS(parser.error(), errors::VALIDATION);
+    ASSERT_EQ(
+        parser.error().data(),
+        "correct_skew: must be true, false, yes, no, 1, or 0"
+    );
+}
+
 /// @brief it should correctly parse comma-separated vector arguments.
 TEST_F(ArgsTest, TestVectorArguments) {
     auto [argc, argv] = make_args(

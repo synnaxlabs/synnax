@@ -16,6 +16,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -108,6 +109,18 @@ constexpr std::string_view TRIMMED = " \t\r";
     const auto first = s.find_first_not_of(TRIMMED);
     if (first == std::string_view::npos) return {};
     return s.substr(first, s.find_last_not_of(TRIMMED) - first + 1);
+}
+
+/// @brief reads s as a bool. Ignores case and the TRIMMED characters at its ends.
+/// @returns true for "true", "yes", or "1", false for "false", "no", or "0", and
+/// std::nullopt for any other text.
+[[nodiscard]] inline std::optional<bool> parse_bool(const std::string_view s) {
+    std::string lower(trim(s));
+    for (char &c: lower)
+        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    if (lower == "true" || lower == "yes" || lower == "1") return true;
+    if (lower == "false" || lower == "no" || lower == "0") return false;
+    return std::nullopt;
 }
 
 /// @brief removes one layer of matching single or double quotes.

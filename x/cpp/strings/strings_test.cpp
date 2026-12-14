@@ -117,6 +117,21 @@ TEST(Join, EmptyStringsInParts) {
     EXPECT_EQ(x::strings::join({"", "b", ""}, "; "), "; b; ");
 }
 
+/// @brief it should read true, yes, 1, false, no, and 0 in any case and with
+/// surrounding spaces.
+TEST(ParseBool, Valid) {
+    for (const auto *s: {"true", "TRUE", "Yes", "1", " true\t"})
+        EXPECT_EQ(x::strings::parse_bool(s), true) << s;
+    for (const auto *s: {"false", "False", "NO", "0", " 0 "})
+        EXPECT_EQ(x::strings::parse_bool(s), false) << s;
+}
+
+/// @brief it should return nullopt for any other text, an empty one included.
+TEST(ParseBool, Invalid) {
+    for (const auto *s: {"", "  ", "off", "on", "2", "tru"})
+        EXPECT_EQ(x::strings::parse_bool(s), std::nullopt) << s;
+}
+
 TEST(Trim, RemovesSurroundingWhitespace) {
     EXPECT_EQ(x::strings::trim("  hello \t"), "hello");
     EXPECT_EQ(x::strings::trim("hello"), "hello");
