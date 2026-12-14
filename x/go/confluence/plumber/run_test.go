@@ -83,6 +83,35 @@ var _ = Describe("Run", func() {
 		pipe.MustConnect[int]("source", "sink", 0)
 		Expect(pipe.Run(ctx)).To(MatchError(failed))
 	})
+	It("Should run a segment and close its output after its last source returns",
+		func(ctx SpecContext) {
+			seg := &Segment[int, int]{Pipeline: New()}
+			for _, addr := range []address.Address{"first", "second"} {
+				seg.SetSegment(addr, &confluence.LinearTransform[int, int]{
+					Transform: func(_ context.Context, v int) (int, bool, error) {
+						return v * 2, true, nil
+					},
+				})
+			}
+			Expect(seg.RouteInletTo("first", "second")).To(Succeed())
+			Expect(seg.RouteOutletFrom("first", "second")).To(Succeed())
+			var (
+				pipe     = New()
+				received []int
+			)
+			pipe.SetSource("source", &sliceSource{values: []int{1, 2, 3}})
+			pipe.SetSegment("segment", seg)
+			pipe.SetSink("sink", &confluence.UnarySink[int]{
+				Sink: func(_ context.Context, v int) error {
+					received = append(received, v)
+					return nil
+				},
+			})
+			pipe.MustConnect[int]("source", "segment", 0)
+			pipe.MustConnect[int]("segment", "sink", 0)
+			Expect(pipe.Run(ctx)).To(Succeed())
+			Expect(received).To(ConsistOf(2, 4, 6))
+		})
 	It("Should return an error for a segment with no Run", func(ctx SpecContext) {
 		pipe := New()
 		pipe.SetSink("sink", &flowSink{})

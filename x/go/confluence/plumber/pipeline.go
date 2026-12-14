@@ -72,6 +72,18 @@ func (s *Segment[I, O]) Flow(ctx signal.Context, opts ...cfs.Option) {
 	s.Pipeline.Flow(ctx, opts...)
 }
 
+// Run routes the endpoints of the segment and runs its pipeline. It closes its output
+// on return.
+func (s *Segment[I, O]) Run(ctx context.Context) error {
+	s.constructEndpointRoutes()
+	if s.Out != nil {
+		// Each source routed to the output closes it on return.
+		s.Out.Acquire(int32(len(s.RouteOutletsFrom)))
+		defer s.Out.Close()
+	}
+	return s.Pipeline.Run(ctx)
+}
+
 type Pipeline struct {
 	Sources map[address.Address]entry
 	Sinks   map[address.Address]entry
