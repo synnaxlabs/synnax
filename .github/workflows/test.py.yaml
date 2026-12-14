@@ -334,7 +334,8 @@ jobs:
         shell: bash
         run: echo 'PYTEST_ADDOPTS=-m "not http and not ws"' >> "$GITHUB_ENV"
 
-      # Without a limit, a hung test run holds the job for up to 6 hours. Only Python
+      # Without a limit, a hung test run holds the job for up to 6 hours. A Windows row
+      # with a native Core takes almost 5 minutes, so native rows get 10. Only Python
       # 3.15 measures coverage. A newest run still tests after a type error, as a new
       # type stub must not hide a runtime break.
       - name: Test
@@ -342,13 +343,13 @@ jobs:
           inputs.test && (inputs.coverage_module == '' || matrix.python != '3.15') &&
           (success() || !cancelled() && inputs.newest && steps.types.outcome ==
           'failure')
-        timeout-minutes: 5
+        timeout-minutes: &timeout ${{ env.SERVICES == 'native' && 10 || 5 }}
         run: uv run pytest
 
       - name: Test with coverage
         if: inputs.test && inputs.coverage_module != '' && matrix.python == '3.15'
         shell: bash
-        timeout-minutes: 5
+        timeout-minutes: *timeout
         env:
           COVERAGE_MODULE: ${{ inputs.coverage_module }}
         run: uv run pytest --cov="$COVERAGE_MODULE" --cov-report=xml

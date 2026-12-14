@@ -349,7 +349,7 @@ class TestSessions:
         """Should close without error when logout gets no response in time."""
         _, _, username, password = login_info
         client = sy.Synnax(
-            host="localhost",
+            host=proxy.host,
             port=proxy.port,
             username=username,
             password=password,
