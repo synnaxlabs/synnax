@@ -47,19 +47,7 @@ jobs:
           REASON: ${{ github.event.reason }}
         run: |
           echo "Merge group $HEAD_REF was destroyed ($REASON)."
-          runs=$(.github/scripts/gh_api.sh \
-            "repos/$GH_REPO/actions/workflows/ci.yaml/runs?head_sha=$HEAD_SHA" \
-            --jq '.workflow_runs[] | select(.status != "completed") | .id')
-          for run in $runs; do
-            if ! .github/scripts/gh_api.sh -X POST \
-              "repos/$GH_REPO/actions/runs/$run/cancel" > /dev/null; then
-              # A run that finished after the listing cannot be cancelled.
-              status=$(.github/scripts/gh_api.sh "repos/$GH_REPO/actions/runs/$run" \
-                --jq .status)
-              [ "$status" = completed ] || exit 1
-            fi
-            echo "Cancelled run $run."
-          done
+          .github/scripts/cancel_ci_runs.sh
 
   shepherd:
     name: Wake the shepherd
