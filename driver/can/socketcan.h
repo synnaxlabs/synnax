@@ -37,10 +37,12 @@ std::pair<std::optional<Link>, x::errors::Error> link(const std::string &name);
 
 /// @brief restarts the controller of the network interface with index: takes the
 /// interface down and up with its settings. The sockets of the interface stay bound,
-/// and each gets one ENETDOWN. It does not use the restart of the CAN netlink API,
-/// because gs_usb refuses it and kvaser_usb leaves the controller stopped after it. The
-/// kernel lets only a process with CAP_NET_ADMIN do it.
-/// @returns 0, or the errno of the kernel, such as EPERM with no privilege.
+/// each gets one ENETDOWN, and the frames that wait to be sent are lost. It does not
+/// use the restart of the CAN netlink API, because gs_usb refuses it and kvaser_usb
+/// leaves the controller stopped after it. The kernel lets only a process with
+/// CAP_NET_ADMIN do it.
+/// @returns 0, or the errno of the kernel, such as EPERM with no privilege. The
+/// interface stays down when the adapter does not start again.
 int restart(int index);
 
 /// @brief LINK_PERIOD is how often a port reads the state and the error counters of its

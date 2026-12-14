@@ -85,7 +85,10 @@ TEST(StatusDetails, RoundTripsJSON) {
     ASSERT_EQ(StatusDetails::parse(parser).to_json(), j);
     ASSERT_NIL(parser.error());
     j.erase("state");
-    ASSERT_EQ(StatusDetails::parse(x::json::Parser(j)).state, STATE_CLOSED);
+    j.erase("tx_errors");
+    const auto closed = StatusDetails::parse(x::json::Parser(j));
+    ASSERT_EQ(closed.state, STATE_CLOSED);
+    ASSERT_EQ(closed.tx_errors, std::nullopt);
 }
 
 /// @brief it should round trip a set action through JSON.

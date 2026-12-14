@@ -53,14 +53,16 @@ message StatusDetails {
   bool connected = 3;
   // state is the state of the bus.
   State state = 4;
-  // tx_errors is the transmit error counter of the controller, or 0 while the adapter
-  // is closed.
-  uint32 tx_errors = 5;
-  // rx_errors is the receive error counter of the controller, or 0 while the adapter is
-  // closed.
-  uint32 rx_errors = 6;
-  // error_frames is the number of error frames that the adapter reported since the
-  // first task on the bus started.
+  // tx_errors is the transmit error counter of the controller. It is unset while the
+  // adapter is closed, and when the adapter does not report it.
+  optional uint32 tx_errors = 5;
+  // rx_errors is the receive error counter of the controller. It is unset while the
+  // adapter is closed, and when the adapter does not report it.
+  optional uint32 rx_errors = 6;
+  // error_frames is the number of error frames on the bus since the first task on the
+  // bus started. Each protocol error, such as a bad checksum or a frame that no node
+  // acknowledged, puts one error frame on the bus. A change of the state of the
+  // controller is not an error frame.
   uint64 error_frames = 7;
   // dropped is the number of frames that the host lost since the first task on the bus
   // started.

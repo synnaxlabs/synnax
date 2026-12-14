@@ -274,26 +274,32 @@ text (`lyra/src/status/core/Aggregator.tsx`, `console/src/app/analytics/status.t
 
 Some kernel drivers change the state only when an error occurs, such as `kvaser_usb` for
 a Leaf v3 (Linux 6.18). On SocketCAN, a warning or passive state is therefore over once
-256 frames pass with no new bus error, when the kernel driver counts bus errors.
+256 frames pass with no new bus error, when the kernel driver counts bus errors and
+gives no error counters. A driver that gives the counters keeps the state itself.
 
 An adapter that is missing is a warning while the session retries, as a serial or TCP
 device that the Driver cannot reach is (`driver/serial/factory.cpp:75-83`).
 `StatusDetails` keeps `connected`, which the Console reads on every kind of device
 (`console/src/platform/device/integration.ts:58`) and which is false while the
 controller is bus-off. It gains the state, `tx_errors`, `rx_errors`, `error_frames`,
-`dropped` (frames the host lost), and `overruns` (frames the adapter lost). It gains
-`bus_load` only where the adapter reports it, as Kvaser does. These are the fields that
-CANalyzer, PCAN-View, CanKing, and Vehicle Spy show.
+`dropped` (frames the host lost), and `overruns` (frames the adapter lost). `tx_errors`
+and `rx_errors` are unset when the adapter does not report them, as a Leaf v3 does not.
+It gains `bus_load` only where the adapter reports it, as Kvaser does. These are the
+fields that CANalyzer, PCAN-View, CanKing, and Vehicle Spy show.
 
 ### 4.4 Faults and recovery
 
 - **Bus-off**: the session restarts the controller after 100 ms, doubling to 5 s until
   it stays on the bus for 5 s. SocketCAN `restart-ms` and PCAN auto-reset are off by
   default, and NI-XNET waits for a restart. On SocketCAN the restart takes the interface
-  down and up. The restart of the CAN netlink API (`ip link set type can restart`) is
-  not enough: `gs_usb` refuses it, and `kvaser_usb` leaves a Leaf v3 stopped after it
-  (Linux 6.18, on the station). The restart needs `CAP_NET_ADMIN`; without it, the
-  status gives the `ip link` command.
+  down and up, only while the kernel says that the controller is bus-off. The restart of
+  the CAN netlink API (`ip link set type can restart`) is not enough: `gs_usb` refuses
+  it, and `kvaser_usb` leaves a Leaf v3 stopped after it (Linux 6.18, on the station).
+  Each other socket on the interface gets one `ENETDOWN`, and the frames that wait to be
+  sent are lost. When the adapter does not start again, the next restart brings the
+  interface up. The restart needs `CAP_NET_ADMIN`, which the Driver service does not
+  have (`driver/daemon/daemon_linux.cpp:60`), so the capability is the switch; without
+  it, the status gives the `ip link` command.
 - **Unplug**: the port reports the adapter missing, and the session reopens with
   backoff. Tasks keep their configuration and resume without a redeploy, as the
   SocketCAN reopen on `ENODEV` already does (`driver/can/socketcan_linux.cpp:158-160` at
@@ -308,12 +314,14 @@ CANalyzer, PCAN-View, CanKing, and Vehicle Spy show.
 A frame takes its adapter's hardware time when the adapter has a clock, and host receive
 time otherwise. The session maps hardware time to host time with an offset and a drift
 rate, estimated from pairs of hardware and host times and slewed, never stepped. The
-estimate starts again when a clock jumps, or when frames stay more than 100 ms late for
-1 s, so a clock that stops or runs at a wrong rate stays near the host. Adapters differ
-widely: on the station, the clock of the CANable 2 runs about 2,260 ppm fast and wanders
-by 100 ppm in 10 s, and that of the Kvaser Leaf v3 is 21 ppm off. Linux drivers anchor
-hardware time differently (`gs_usb` to wall time at open, `kvaser_usb` to raw ticks),
-and none corrects drift continuously. The status description names the clock source.
+estimate starts again when a clock jumps, when frames stay more than 100 ms late for a
+second, and when the first frame after 1 s of silence is that late. So a clock that
+stops or runs at a wrong rate stays near the host, and never gives a time more than 100
+ms ahead of it or 10 s behind it. Adapters differ widely: on the station, the clock of
+the CANable 2 runs about 2,260 ppm fast and wanders by 100 ppm in 10 s, and that of the
+Kvaser Leaf v3 is 21 ppm off. Linux drivers anchor hardware time differently (`gs_usb`
+to wall time at open, `kvaser_usb` to raw ticks), and none corrects drift continuously.
+The status description names the clock source.
 
 ### 4.6 Finding adapters
 

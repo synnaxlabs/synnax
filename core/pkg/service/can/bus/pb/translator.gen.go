@@ -89,8 +89,14 @@ func StatusDetailsToPB(r bus.StatusDetails) (*StatusDetails, error) {
 		Overruns:    r.Overruns,
 		Bus:         r.Bus.String(),
 		State:       stateVal,
-		TxErrors:    uint32(r.TxErrors),
-		RxErrors:    uint32(r.RxErrors),
+	}
+	if r.TxErrors != nil {
+		v := uint32(*r.TxErrors)
+		pb.TxErrors = &v
+	}
+	if r.RxErrors != nil {
+		v := uint32(*r.RxErrors)
+		pb.RxErrors = &v
 	}
 	return pb, nil
 }
@@ -114,19 +120,25 @@ func StatusDetailsFromPB(pb *StatusDetails) (bus.StatusDetails, error) {
 	if err != nil {
 		return bus.StatusDetails{}, err
 	}
-	r.TxErrors, err = xpb.Narrow[uint16](pb.TxErrors)
-	if err != nil {
-		return bus.StatusDetails{}, err
-	}
-	r.RxErrors, err = xpb.Narrow[uint16](pb.RxErrors)
-	if err != nil {
-		return bus.StatusDetails{}, err
-	}
 	r.Rack = rack.Key(pb.Rack)
 	r.Connected = pb.Connected
 	r.ErrorFrames = pb.ErrorFrames
 	r.Dropped = pb.Dropped
 	r.Overruns = pb.Overruns
+	if pb.TxErrors != nil {
+		v, err := xpb.Narrow[uint16](*pb.TxErrors)
+		if err != nil {
+			return bus.StatusDetails{}, err
+		}
+		r.TxErrors = &v
+	}
+	if pb.RxErrors != nil {
+		v, err := xpb.Narrow[uint16](*pb.RxErrors)
+		if err != nil {
+			return bus.StatusDetails{}, err
+		}
+		r.RxErrors = &v
+	}
 	defaults.FillGroups(&r)
 	return r, nil
 }

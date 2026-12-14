@@ -26,9 +26,10 @@ const x::telem::TimeSpan CLOCK_JUMP = 100 * x::telem::MILLISECOND;
 /// estimates the offset and the drift between the two clocks from the frames that
 /// arrive: the host receives each frame some time after the adapter does, and the
 /// frames with the least delay lie on a line. The estimate moves onto a new line over
-/// CLOCK_WINDOW and never steps. It starts again when one of the clocks jumps, and when
-/// frames stay late by more than CLOCK_JUMP for a CLOCK_WINDOW of host time, as when
-/// the clock of the adapter stops.
+/// CLOCK_WINDOW and never steps. It starts again when one of the clocks jumps or stops.
+/// So a time is at most CLOCK_JUMP after the host received its frame. It is more than
+/// CLOCK_JUMP before that only for a frame that a slow host received late, or for a
+/// CLOCK_WINDOW after a clock jumps, and never by more than 10 s.
 class AdapterClock {
     /// @brief Pair is the adapter time of a frame, and the host time of the frame minus
     /// that time.

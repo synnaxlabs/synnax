@@ -319,6 +319,7 @@ export class Client {
       credential: () => this.session?.credential,
       onChange: (subject, change) => this.updateOwnCredentials(subject, change),
       onSession: (token, replacement) => this.replaceSession(token, replacement),
+      endSession: async (token, stale) => await this.endSession(token, stale.key),
     });
     this.oidc = new oidc.Client(client);
   }
@@ -338,6 +339,21 @@ export class Client {
     this.authState = { authenticated: true, token, session: replacement };
     if (this.resumeToken != null) this.resumeToken = token;
     this.observer.onSuccess?.(replacement.key);
+  }
+
+  /** Ends a session with its own token; one the Core already ended counts as ended. */
+  private async endSession(token: string, key: string): Promise<void> {
+    try {
+      await this.sendAs(
+        token,
+        session.DELETE_ENDPOINT,
+        { keys: [key] },
+        session.deleteReqZ,
+        session.deleteResZ,
+      );
+    } catch (err) {
+      if (!RETRY_ON.some((e) => e.matches(err))) throw errors.fromUnknown(err);
+    }
   }
 
   /** Replaces the stored credentials and clears auth state for a fresh login. */
@@ -445,15 +461,7 @@ export class Client {
     // a request that fails on the ended session must not log in again mid-delete
     this.forget();
     try {
-      await this.sendAs(
-        authState.token,
-        session.DELETE_ENDPOINT,
-        { keys: [key] },
-        session.deleteReqZ,
-        session.deleteResZ,
-      );
-    } catch (err) {
-      if (!RETRY_ON.some((e) => e.matches(err))) throw errors.fromUnknown(err);
+      await this.endSession(authState.token, key);
     } finally {
       // new credentials set during the delete may have opened a session this logout
       // did not end
@@ -470,11 +478,13 @@ export class Client {
   }
 
   private forget(): void {
+    this.generation += 1;
     this.credentials = undefined;
     this.apiKey = undefined;
     this.oidcCredentials = undefined;
     this.loadAPIKey = undefined;
     this.resumeToken = undefined;
+    this.authenticating = undefined;
   }
 
   /**

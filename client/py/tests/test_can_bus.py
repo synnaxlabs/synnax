@@ -54,7 +54,7 @@ class TestBusClient:
         )
         assert details.state == "closed"
         assert details.connected is False
-        assert (details.tx_errors, details.rx_errors) == (0, 0)
+        assert (details.tx_errors, details.rx_errors) == (None, None)
         assert (details.error_frames, details.dropped, details.overruns) == (0, 0, 0)
 
     def test_dispatch(self, client: sy.Synnax, rack: sy.Rack) -> None:

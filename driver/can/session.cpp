@@ -158,7 +158,10 @@ void Session::run() {
             this->fail(err);
             continue;
         }
-        this->restart();
+        if (const auto err = this->restart()) {
+            this->fail(err);
+            continue;
+        }
         const auto err = this->port->read(batch, RECEIVE_TIMEOUT);
         this->align(batch);
         this->dispatch(batch);
@@ -233,18 +236,21 @@ x::errors::Error Session::apply() {
     return x::errors::NIL;
 }
 
-void Session::restart() {
+x::errors::Error Session::restart() {
     const auto now = this->cfg.now();
-    if (this->state != ErrorState::BUS_OFF || now < this->next_restart) return;
+    if (this->state != ErrorState::BUS_OFF || now < this->next_restart)
+        return x::errors::NIL;
     const auto err = this->port->restart();
+    if (err.matches(MISSING_ERROR)) return err;
     this->last_restart = now;
     this->restart_wait = std::min(this->restart_wait * 2, this->cfg.max_restart);
     this->next_restart = now + this->restart_wait.chrono();
     // A restart starts the clock of some adapters again.
     if (!err) this->clock.reset();
-    if (err.data() == this->restart_err.data()) return;
+    if (err.data() == this->restart_err.data()) return x::errors::NIL;
     this->restart_err = err;
     this->refresh(ErrorState::BUS_OFF);
+    return x::errors::NIL;
 }
 
 void Session::align(Batch &batch) {
@@ -326,8 +332,12 @@ void Session::observe(const Batch &batch) {
         this->refresh(health.state);
     }
     auto &details = this->status.details;
-    details.tx_errors = health.errors.tx;
-    details.rx_errors = health.errors.rx;
+    details.tx_errors.reset();
+    details.rx_errors.reset();
+    if (const auto &errors = health.errors; errors.has_value()) {
+        details.tx_errors = errors->tx;
+        details.rx_errors = errors->rx;
+    }
     details.error_frames += batch.error_frames;
     details.dropped += batch.dropped;
     details.overruns += batch.overruns;

@@ -47,13 +47,14 @@ import (
 // stack is a task service over an in-memory database, holding the PagerDuty config
 // store and its own ImEx registry, plus a rack to create tasks on.
 type stack struct {
-	db     *gorp.DB
-	task   *task.Service
-	imex   *imex.Service
-	status *status.Service
-	secret *secret.Service
-	rack   *rack.Rack
-	device ljdevice.Key
+	db      *gorp.DB
+	configs config.Registry
+	task    *task.Service
+	imex    *imex.Service
+	status  *status.Service
+	secret  *secret.Service
+	rack    *rack.Rack
+	device  ljdevice.Key
 }
 
 // openStack opens a stack whose task service excludes excluded from import and export.
@@ -91,15 +92,16 @@ func openStack(ctx context.Context, rackName string, excluded ...string) stack {
 		DB:     db,
 		Status: statusSvc,
 	}))
+	configs := MustSucceed(config.NewRegistry(slices.Concat(
+		pd.Stores(),
+		lj.Stores(),
+	)...))
 	taskSvc := MustOpen(task.OpenService(ctx, task.ServiceConfig{
-		DB:     db,
-		Rack:   rackSvc,
-		Status: statusSvc,
-		ImEx:   imexSvc,
-		Configs: MustSucceed(config.NewRegistry(slices.Concat(
-			pd.Stores(),
-			lj.Stores(),
-		)...)),
+		DB:           db,
+		Rack:         rackSvc,
+		Status:       statusSvc,
+		ImEx:         imexSvc,
+		Configs:      configs,
 		ImExExcluded: excluded,
 	}))
 	r := &rack.Rack{Name: rackName}
@@ -107,13 +109,14 @@ func openStack(ctx context.Context, rackName string, excluded ...string) stack {
 		return rackSvc.NewWriter(tx).Create(ctx, r)
 	})).To(Succeed())
 	return stack{
-		device: createLabJackDevice(ctx, db, lj, r.Key, 470010001),
-		db:     db,
-		task:   taskSvc,
-		imex:   imexSvc,
-		status: statusSvc,
-		secret: secretSvc,
-		rack:   r,
+		device:  createLabJackDevice(ctx, db, lj, r.Key, 470010001),
+		db:      db,
+		configs: configs,
+		task:    taskSvc,
+		imex:    imexSvc,
+		status:  statusSvc,
+		secret:  secretSvc,
+		rack:    r,
 	}
 }
 
@@ -123,6 +126,7 @@ const stampedRoutingKey = "5a3c0e7d-91b4-4f2e-8d6a-3b7f0c1e2d48"
 var _ = Describe("ImEx", Ordered, func() {
 	var (
 		db        *gorp.DB
+		configs   config.Registry
 		svc       *task.Service
 		testRack  *rack.Rack
 		ljDevice  ljdevice.Key
@@ -135,6 +139,7 @@ var _ = Describe("ImEx", Ordered, func() {
 		s := openStack(ctx, "Test Rack")
 		db, svc, imexSvc, statusSvc, secretSvc, testRack = s.db, s.task, s.imex,
 			s.status, s.secret, s.rack
+		configs = s.configs
 		ljDevice = s.device
 	})
 
@@ -172,6 +177,39 @@ var _ = Describe("ImEx", Ordered, func() {
 				Expect(body["type"]).To(Equal(pagerduty.AlertTaskType))
 				Expect(body["name"]).To(Equal("Exported Task"))
 				Expect(body["version"]).To(BeEquivalentTo(2))
+			},
+		)
+
+		It(
+			"Should export only the version, type, and name of a task with no config",
+			func(ctx SpecContext) {
+				t := &task.Task{
+					Rack: testRack.Key,
+					Name: "Untyped Task",
+					Type: pagerduty.AlertTaskType,
+					Config: msgpack.EncodedJSON{
+						"routing_key": routingKey1,
+						"auto_start":  true,
+					},
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					if err := svc.NewWriter(tx).Create(ctx, t); err != nil {
+						return err
+					}
+					return MustBeOk(configs.Store(t.Type)).Delete(ctx, tx, t.Key)
+				})).To(Succeed())
+
+				env := MustSucceed(svc.Export(ctx, db, t.ResourceID()))
+				Expect(env.Version).To(Equal(pdversions.Latest))
+				var body map[string]any
+				Expect(
+					json.Unmarshal(MustSucceed(json.Marshal(env)), &body),
+				).To(Succeed())
+				Expect(body).To(Equal(map[string]any{
+					"version": float64(pdversions.Latest),
+					"type":    pagerduty.AlertTaskType,
+					"name":    "Untyped Task",
+				}))
 			},
 		)
 

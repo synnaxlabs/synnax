@@ -31,6 +31,9 @@ constexpr std::size_t MIN_HISTORY = 3;
 constexpr double MAX_DRIFT = 2e-2;
 /// @brief MAX_SLEW is the largest error that an AdapterClock removes in one window.
 const x::telem::TimeSpan MAX_SLEW = 10 * x::telem::MILLISECOND;
+/// @brief MAX_STALL is the longest delay of a slow host. A longer one is a clock that
+/// jumped or stopped.
+const x::telem::TimeSpan MAX_STALL = 10 * x::telem::SECOND;
 }
 
 std::int64_t AdapterClock::offset(const std::int64_t adapter) const {
@@ -102,17 +105,21 @@ void AdapterClock::observe(const Pair &p) {
         this->restart(p);
         return;
     }
-    // Late frames that the host receives at once are a slow host. Late frames for a
-    // whole window of host time are a clock that jumped or stopped.
+    // Late frames that the host receives at once are a slow host, unless the estimate
+    // is old. Late frames for a whole window of host time are a clock that jumped or
+    // stopped.
     const auto host = p.adapter + p.offset;
+    const bool old = p.adapter - this->latest >= window;
     if (this->delay(p) <= jump)
         this->late.reset();
-    else if (!this->late.has_value())
-        this->late = host;
-    else if (host - *this->late >= window) {
+    else if (
+        old || this->delay(p) > MAX_STALL.nanoseconds() ||
+        host - this->late.value_or(host) >= window
+    ) {
         this->restart(p);
         return;
-    }
+    } else if (!this->late.has_value())
+        this->late = host;
     // A frame that the adapter gives out of order says nothing about its clock.
     if (p.adapter <= this->latest) return;
     this->latest = p.adapter;

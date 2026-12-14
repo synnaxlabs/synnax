@@ -63,13 +63,13 @@ struct Link {
 /// @returns the network interface that the SocketCAN adapter of props names.
 const std::string &interface_name(const synnax::can::bus::Bus &props);
 
-/// @brief checks that a device with props can use link, its interface. An interface
+/// @brief checks that a bus with props can use link, its interface. An interface
 /// that is bus-off passes.
 /// @param link the interface, or nothing when no interface has the name of props.
 /// @returns MISSING_ERROR when the interface is missing, transport::UNREACHABLE_ERROR
 /// when it is down, and transport::CONFIG_ERROR when it is not a CAN interface, or its
 /// CAN FD support, bitrates, or listen-only mode differ from props. The message names
-/// the interface and the command or the device change that fixes it.
+/// the interface and the command or the change to the bus that fixes it.
 x::errors::Error
 check(const std::optional<Link> &link, const synnax::can::bus::Bus &props);
 

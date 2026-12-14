@@ -246,14 +246,16 @@ type StatusDetails struct {
 	Connected bool `json:"connected" msgpack:"connected"`
 	// State is the state of the bus.
 	State State `json:"state" msgpack:"state"`
-	// TxErrors is the transmit error counter of the controller, or 0 while the adapter
-	// is closed.
-	TxErrors uint16 `json:"tx_errors" msgpack:"tx_errors"`
-	// RxErrors is the receive error counter of the controller, or 0 while the adapter
-	// is closed.
-	RxErrors uint16 `json:"rx_errors" msgpack:"rx_errors"`
-	// ErrorFrames is the number of error frames that the adapter reported since the
-	// first task on the bus started.
+	// TxErrors is the transmit error counter of the controller. It is unset while the
+	// adapter is closed, and when the adapter does not report it.
+	TxErrors *uint16 `json:"tx_errors,omitzero" msgpack:"tx_errors,omitempty"`
+	// RxErrors is the receive error counter of the controller. It is unset while the
+	// adapter is closed, and when the adapter does not report it.
+	RxErrors *uint16 `json:"rx_errors,omitzero" msgpack:"rx_errors,omitempty"`
+	// ErrorFrames is the number of error frames on the bus since the first task on the
+	// bus started. Each protocol error, such as a bad checksum or a frame that no node
+	// acknowledged, puts one error frame on the bus. A change of the state of the
+	// controller is not an error frame.
 	ErrorFrames uint64 `json:"error_frames" msgpack:"error_frames"`
 	// Dropped is the number of frames that the host lost since the first task on the
 	// bus started.

@@ -202,14 +202,16 @@ type StatusDetails struct {
 	Connected bool `protobuf:"varint,3,opt,name=connected,proto3" json:"connected,omitempty"`
 	// state is the state of the bus.
 	State State `protobuf:"varint,4,opt,name=state,proto3,enum=service.can_bus.pb.State" json:"state,omitempty"`
-	// tx_errors is the transmit error counter of the controller, or 0 while the adapter
-	// is closed.
-	TxErrors uint32 `protobuf:"varint,5,opt,name=tx_errors,json=txErrors,proto3" json:"tx_errors,omitempty"`
-	// rx_errors is the receive error counter of the controller, or 0 while the adapter is
-	// closed.
-	RxErrors uint32 `protobuf:"varint,6,opt,name=rx_errors,json=rxErrors,proto3" json:"rx_errors,omitempty"`
-	// error_frames is the number of error frames that the adapter reported since the
-	// first task on the bus started.
+	// tx_errors is the transmit error counter of the controller. It is unset while the
+	// adapter is closed, and when the adapter does not report it.
+	TxErrors *uint32 `protobuf:"varint,5,opt,name=tx_errors,json=txErrors,proto3,oneof" json:"tx_errors,omitempty"`
+	// rx_errors is the receive error counter of the controller. It is unset while the
+	// adapter is closed, and when the adapter does not report it.
+	RxErrors *uint32 `protobuf:"varint,6,opt,name=rx_errors,json=rxErrors,proto3,oneof" json:"rx_errors,omitempty"`
+	// error_frames is the number of error frames on the bus since the first task on the
+	// bus started. Each protocol error, such as a bad checksum or a frame that no node
+	// acknowledged, puts one error frame on the bus. A change of the state of the
+	// controller is not an error frame.
 	ErrorFrames uint64 `protobuf:"varint,7,opt,name=error_frames,json=errorFrames,proto3" json:"error_frames,omitempty"`
 	// dropped is the number of frames that the host lost since the first task on the bus
 	// started.
@@ -280,15 +282,15 @@ func (x *StatusDetails) GetState() State {
 }
 
 func (x *StatusDetails) GetTxErrors() uint32 {
-	if x != nil {
-		return x.TxErrors
+	if x != nil && x.TxErrors != nil {
+		return *x.TxErrors
 	}
 	return 0
 }
 
 func (x *StatusDetails) GetRxErrors() uint32 {
-	if x != nil {
-		return x.RxErrors
+	if x != nil && x.RxErrors != nil {
+		return *x.RxErrors
 	}
 	return 0
 }
@@ -877,17 +879,21 @@ const file_core_pkg_service_can_bus_pb_can_bus_proto_rawDesc = "" +
 	"\n" +
 	")core/pkg/service/can/bus/pb/can_bus.proto\x12\x12service.can_bus.pb\x1a'core/pkg/service/status/pb/status.proto\x1a\x1bx/go/filter/pb/filter.proto\"'\n" +
 	"\x02FD\x12!\n" +
-	"\fdata_bitrate\x18\x01 \x01(\rR\vdataBitrate\"\x97\x02\n" +
+	"\fdata_bitrate\x18\x01 \x01(\rR\vdataBitrate\"\xbd\x02\n" +
 	"\rStatusDetails\x12\x12\n" +
 	"\x04rack\x18\x01 \x01(\rR\x04rack\x12\x10\n" +
 	"\x03bus\x18\x02 \x01(\tR\x03bus\x12\x1c\n" +
 	"\tconnected\x18\x03 \x01(\bR\tconnected\x12/\n" +
-	"\x05state\x18\x04 \x01(\x0e2\x19.service.can_bus.pb.StateR\x05state\x12\x1b\n" +
-	"\ttx_errors\x18\x05 \x01(\rR\btxErrors\x12\x1b\n" +
-	"\trx_errors\x18\x06 \x01(\rR\brxErrors\x12!\n" +
+	"\x05state\x18\x04 \x01(\x0e2\x19.service.can_bus.pb.StateR\x05state\x12 \n" +
+	"\ttx_errors\x18\x05 \x01(\rH\x00R\btxErrors\x88\x01\x01\x12 \n" +
+	"\trx_errors\x18\x06 \x01(\rH\x01R\brxErrors\x88\x01\x01\x12!\n" +
 	"\ferror_frames\x18\a \x01(\x04R\verrorFrames\x12\x18\n" +
 	"\adropped\x18\b \x01(\x04R\adropped\x12\x1a\n" +
-	"\boverruns\x18\t \x01(\x04R\boverruns\"\xb4\x02\n" +
+	"\boverruns\x18\t \x01(\x04R\boverrunsB\f\n" +
+	"\n" +
+	"_tx_errorsB\f\n" +
+	"\n" +
+	"_rx_errors\"\xb4\x02\n" +
 	"\x03Bus\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x12\n" +
 	"\x04rack\x18\x02 \x01(\rR\x04rack\x12\x12\n" +
@@ -1004,6 +1010,7 @@ func file_core_pkg_service_can_bus_pb_can_bus_proto_init() {
 	if File_core_pkg_service_can_bus_pb_can_bus_proto != nil {
 		return
 	}
+	file_core_pkg_service_can_bus_pb_can_bus_proto_msgTypes[1].OneofWrappers = []any{}
 	file_core_pkg_service_can_bus_pb_can_bus_proto_msgTypes[2].OneofWrappers = []any{}
 	file_core_pkg_service_can_bus_pb_can_bus_proto_msgTypes[5].OneofWrappers = []any{}
 	file_core_pkg_service_can_bus_pb_can_bus_proto_msgTypes[7].OneofWrappers = []any{}

@@ -416,14 +416,14 @@ TEST_F(SessionsTest, FailsAcquireWithConfigError) {
 TEST_F(SessionsTest, ReopensFailedPortAfterBackoff) {
     const auto session = this->acquire();
     const auto sub = session->subscribe({standard(0x100)});
-    const x::errors::Error off(transport::UNREACHABLE_ERROR, "can0 went down");
+    const x::errors::Error off(transport::UNREACHABLE_ERROR, "can0 went down.");
     this->backend->push({.frames = {testutil::data_frame(0x100, {1})}, .err = off});
     std::vector<Frame> got;
     ASSERT_NIL_P(read(*sub, got));
     ASSERT_EQ(got, std::vector{testutil::data_frame(0x100, {1})});
     const auto err = read(*sub, got).second;
     ASSERT_OCCURRED_AS(err, transport::UNREACHABLE_ERROR);
-    ASSERT_EQ(err.data(), "can0 went down");
+    ASSERT_EQ(err.data(), "can0 went down.");
     ASSERT_EQ(this->backend->closes(), 1U);
     ASSERT_OCCURRED_AS(
         session->send(testutil::data_frame(0x100, {2}), WAIT),
@@ -443,12 +443,12 @@ TEST_F(SessionsTest, ReopensFailedPortAfterBackoff) {
 TEST_F(SessionsTest, ReopensFailedPortWithNoSubscription) {
     const auto session = this->acquire();
     this->backend->push(
-        {.err = x::errors::Error(transport::UNREACHABLE_ERROR, "can0 went down")}
+        {.err = x::errors::Error(transport::UNREACHABLE_ERROR, "can0 went down.")}
     );
     ASSERT_EVENTUALLY_EQ(this->backend->closes(), 1U);
     const auto err = session->send(testutil::data_frame(0x100, {1}), WAIT);
     ASSERT_OCCURRED_AS(err, transport::UNREACHABLE_ERROR);
-    ASSERT_EQ(err.data(), "can0 went down");
+    ASSERT_EQ(err.data(), "can0 went down.");
     this->clock.advance(250 * x::telem::MILLISECOND);
     ASSERT_EVENTUALLY_TRUE(session->send(testutil::data_frame(0x100, {2}), WAIT).ok());
     ASSERT_EQ(this->backend->opens(), 2U);
@@ -497,7 +497,10 @@ TEST_F(SessionsTest, ReportsEachStateOfController) {
              {ErrorState::ACTIVE, synnax::can::bus::STATE_ERROR_ACTIVE},
          }) {
         this->backend->push(
-            {.health = Health{.state = state, .errors = {.tx = 130, .rx = 12}}}
+            {.health = Health{
+                 .state = state,
+                 .errors = ErrorCounters{.tx = 130, .rx = 12},
+             }}
         );
         ASSERT_EVENTUALLY_EQ(this->statuses.last().details.state, name);
         ASSERT_EQ(this->statuses.last().details.tx_errors, 130);
@@ -535,7 +538,10 @@ TEST_F(SessionsTest, ReportsClosedBusWhenLastTaskReleases) {
     auto other = this->acquire();
     this->backend->push(
         {.dropped = 4,
-         .health = Health{.state = ErrorState::WARNING, .errors = {.tx = 100}}}
+         .health = Health{
+             .state = ErrorState::WARNING,
+             .errors = ErrorCounters{.tx = 100},
+         }}
     );
     ASSERT_EVENTUALLY_EQ(this->statuses.last().message, "Bus errors");
     session.reset();
@@ -546,7 +552,7 @@ TEST_F(SessionsTest, ReportsClosedBusWhenLastTaskReleases) {
     ASSERT_EQ(last.details.state, synnax::can::bus::STATE_CLOSED);
     ASSERT_FALSE(last.details.connected);
     ASSERT_EQ(last.details.dropped, 4U);
-    ASSERT_EQ(last.details.tx_errors, 0);
+    ASSERT_EQ(last.details.tx_errors, std::nullopt);
 }
 
 /// @brief it should drop the closed report of a session that comes after the reports of
@@ -667,6 +673,20 @@ TEST_F(SessionsTest, GivesErrorOfRefusedRestart) {
     const auto text = bus_off(this->bus, refused).data();
     ASSERT_EVENTUALLY_EQ(this->statuses.last().description, text);
     ASSERT_EQ(session->send(testutil::data_frame(0x100, {1}), WAIT).data(), text);
+}
+
+/// @brief it should close the port of an adapter that is removed while its controller
+/// is bus-off, and open it again after the backoff.
+TEST_F(SessionsTest, ReopensPortWhenRestartFindsNoAdapter) {
+    const auto session = this->acquire();
+    this->backend->fail_restarts(x::errors::Error(MISSING_ERROR, "can0 is gone."));
+    this->backend->push({.health = in(ErrorState::BUS_OFF)});
+    ASSERT_EVENTUALLY_EQ(this->statuses.last().message, "Bus off");
+    this->clock.advance(100 * x::telem::MILLISECOND);
+    ASSERT_EVENTUALLY_EQ(this->statuses.last().message, "Adapter not found");
+    ASSERT_EQ(this->backend->closes(), 1U);
+    this->clock.advance(250 * x::telem::MILLISECOND);
+    ASSERT_EVENTUALLY_EQ(this->backend->opens(), 2U);
 }
 
 /// @brief it should give each frame its time on the clock of the adapter, in host time,

@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cerrno>
 #include <chrono>
 #include <cstddef>
@@ -218,9 +219,12 @@ x::errors::Error filter_socket(
     return os(transport::CONFIG_ERROR, port + ": failed to set the filters");
 }
 
-/// @brief RECOVERY_FRAMES is the number of frames with no error after which a
-/// controller that is not bus-off has few errors. Its error counters hold at most 255,
-/// and each such frame takes 1 off.
+/// @brief RECOVERY_FRAMES is the number of frames with no bus error after which the
+/// errors of a bus are over. An error counter holds at most 255. Each frame that the
+/// controller sends takes 1 off its transmit counter, and each one that it receives
+/// takes 1 off its receive counter. So a controller that only receives can still be
+/// error passive from its sends, and its next error gives the state of the kernel
+/// again.
 constexpr std::uint64_t RECOVERY_FRAMES = 256;
 
 /// @brief Received is one message of a CAN socket.
@@ -296,24 +300,31 @@ class Socket final : public Port {
     /// @brief changed is true when the state changed since polled started, so the state
     /// that polled gives may be older.
     bool changed = false;
+    /// @brief downed is true when the last restart did not bring the interface up
+    /// again.
+    bool downed = false;
+    /// @brief taken is the error of an interface that is down or missing, after a write
+    /// failed with it, or 0. The kernel gives it once, to the first read or write.
+    std::atomic<int> taken = 0;
 
     /// @returns the error of the interface after a read or a write failed with code.
     [[nodiscard]] x::errors::Error failed(const std::string &op, const int code) const {
         const auto &port = interface_name(this->props);
         if (code == ENETDOWN)
-            return x::errors::Error(transport::UNREACHABLE_ERROR, port + " went down");
+            return x::errors::Error(transport::UNREACHABLE_ERROR, port + " went down.");
         if (code == ENODEV || code == ENXIO) return check(std::nullopt, this->props);
         return os(transport::UNREACHABLE_ERROR, port + ": failed to " + op, code);
     }
 
-    /// @returns the state of the controller when a poll gives l. Some kernel drivers,
-    /// such as kvaser_usb, change the state only when an error occurs, so it stays at a
-    /// warning after the bus recovers. The bus errors tell that, if the driver counts
-    /// them.
+    /// @returns the state of the controller when a poll gives l. A kernel driver that
+    /// gives no error counters, such as kvaser_usb for a Leaf v3, changes the state
+    /// only when an error occurs, so it stays at a warning after the bus recovers. Its
+    /// count of bus errors tells that, if it has one. Drivers that give the counters
+    /// keep the state, and many count bus errors only when an option is on.
     ErrorState state_at(const Link &l) {
         if (l.state != this->failing.state || l.bus_errors != this->failing.bus_errors)
             this->failing = l;
-        const bool recovered = l.bus_errors != 0 &&
+        const bool recovered = !l.errors.has_value() && l.bus_errors != 0 &&
                                l.frames - this->failing.frames >= RECOVERY_FRAMES;
         if (l.state == ErrorState::BUS_OFF || !recovered) return l.state;
         return ErrorState::ACTIVE;
@@ -329,14 +340,15 @@ class Socket final : public Port {
                 std::future_status::ready)
                 return;
             const auto [l, err] = this->polled.get();
-            if (err || !l.has_value()) return;
+            // The socket gives the error of an interface that is missing or down.
+            if (err || !l.has_value() || !l->up) return;
             this->bus_errors = std::max<std::uint64_t>(
                 this->bus_errors,
                 l->bus_errors - this->opened.bus_errors
             );
             const auto state = this->state_at(*l);
             if (!this->changed) this->health.state = state;
-            this->health.errors = l->errors.value_or(this->health.errors);
+            if (l->errors.has_value()) this->health.errors = l->errors;
             return;
         }
         const auto now = this->calls.now();
@@ -356,7 +368,9 @@ class Socket final : public Port {
             this->health.state = *f.state;
             this->changed = true;
         }
-        this->health.errors = f.errors.value_or(this->health.errors);
+        // kvaser_usb puts zeros in the error frames of an adapter with no counters.
+        if (this->opened.errors.has_value() && f.errors.has_value())
+            this->health.errors = f.errors;
         if (f.bus_error) this->bus_errors++;
         if (f.overrun) batch.overruns++;
     }
@@ -412,7 +426,7 @@ public:
         failing(this->opened),
         health{
             .state = this->opened.state,
-            .errors = this->opened.errors.value_or(ErrorCounters{}),
+            .errors = this->opened.errors,
         },
         next_poll(this->calls.now() + LINK_PERIOD.chrono()) {}
 
@@ -421,7 +435,9 @@ public:
         batch.dropped = 0;
         batch.overruns = 0;
         this->poll_link();
-        auto err = this->fill(batch, timeout);
+        const int code = this->taken.exchange(0);
+        auto err = code != 0 ? this->failed("read a frame", code)
+                             : this->fill(batch, timeout);
         batch.error_frames = this->bus_errors -
                              std::exchange(this->counted, this->bus_errors);
         batch.health = this->health;
@@ -430,18 +446,27 @@ public:
 
     x::errors::Error restart() override {
         if (this->opened.restarts) return x::errors::NIL;
+        const auto &port = interface_name(this->props);
+        // Another program can restart the controller first, or take the interface down
+        // to keep it down. Only a bus-off interface has no traffic to lose.
+        const auto [l, link_err] = this->calls.link(port);
+        if (!link_err && l.has_value() &&
+            !(l->up ? l->state == ErrorState::BUS_OFF : this->downed)) {
+            if (l->up) this->health.state = this->state_at(*l);
+            this->changed = true;
+            return x::errors::NIL;
+        }
         const int code = this->calls.restart(this->opened.index);
         if (code == EPERM) return restart_refused(this->props);
-        if (code != 0)
-            return os(
-                transport::CONFIG_ERROR,
-                interface_name(this->props) + ": failed to restart",
-                code
-            );
         // Takes the ENETDOWN of the restart, so that the next read does not fail.
         int down = 0;
         socklen_t size = sizeof(down);
         this->calls.getsockopt(this->fd.get(), SOL_SOCKET, SO_ERROR, &down, &size);
+        this->taken = 0;
+        if (code == ENODEV || down == ENODEV) return this->failed("restart", ENODEV);
+        this->downed = code != 0;
+        if (code != 0)
+            return os(transport::CONFIG_ERROR, port + ": failed to restart", code);
         this->health = {};
         this->changed = true;
         return x::errors::NIL;
@@ -457,6 +482,7 @@ public:
                 static_cast<ssize_t>(size))
                 return x::errors::NIL;
             const int code = errno;
+            if (code == ENETDOWN || code == ENODEV || code == ENXIO) this->taken = code;
             if (code != EAGAIN && code != EWOULDBLOCK && code != ENOBUFS)
                 return this->failed("send a frame", code);
             const auto left = std::chrono::duration_cast<std::chrono::nanoseconds>(
@@ -468,7 +494,7 @@ public:
                     interface_name(this->props) +
                         " cannot queue more frames. Check that another node on the "
                         "bus acknowledges frames, and that its bitrate matches the "
-                        "device."
+                        "bus."
                 );
             if (code == ENOBUFS) {
                 std::this_thread::sleep_for(
@@ -513,11 +539,10 @@ x::errors::Error set_option(
     return os(transport::CONFIG_ERROR, context);
 }
 
-/// @brief brings the network interface with index up, or takes it down.
+/// @brief brings the network interface with index up, or takes it down, through the
+/// netlink socket fd.
 /// @returns 0, or the errno of the kernel.
-int set_up(const int index, const bool up) {
-    const Fd fd(::socket(AF_NETLINK, SOCK_RAW | SOCK_CLOEXEC, NETLINK_ROUTE));
-    if (fd.get() < 0) return errno;
+int set_up(const Fd &fd, const int index, const bool up) {
     struct {
         nlmsghdr header;
         ifinfomsg link;
@@ -623,8 +648,11 @@ std::pair<std::optional<Link>, x::errors::Error> link(const std::string &name) {
 }
 
 int restart(const int index) {
-    if (const int code = set_up(index, false); code != 0) return code;
-    return set_up(index, true);
+    // One socket for both, so that a process with no free file leaves the interface up.
+    const Fd fd(::socket(AF_NETLINK, SOCK_RAW | SOCK_CLOEXEC, NETLINK_ROUTE));
+    if (fd.get() < 0) return errno;
+    if (const int code = set_up(fd, index, false); code != 0) return code;
+    return set_up(fd, index, true);
 }
 
 Backend::Backend(Calls calls): calls(std::move(calls)) {}
@@ -643,8 +671,8 @@ Backend::open(const synnax::can::bus::Bus &props) {
                 nullptr,
                 x::errors::Error(
                     transport::CONFIG_ERROR,
-                    "the kernel of this host has no CAN support. Load it with: "
-                    "modprobe can_raw"
+                    "The kernel of this host has no CAN support. Run 'modprobe "
+                    "can_raw' as root."
                 ),
             };
         return {nullptr, os(transport::CRITICAL_ERROR, "failed to open a CAN socket")};
