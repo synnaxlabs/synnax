@@ -109,8 +109,8 @@ export const hasStyle = (
 /**
  * The wall of a container, the valve parts, the colors, the symbol size, the pipe ends,
  * and the line style of several elements. The wall shows when one container of the
- * selection holds the others. One Color field sets the main color of each element. Stroke, Fill, and
- * Text show for the elements where they are not the main color.
+ * selection holds the others. One Color field sets the main color of each element.
+ * Stroke, Fill, and Text show for the elements where they are not the main color.
  */
 export const StyleTab = ({ configs, total }: TabProps): ReactElement => {
   const theme = Theming.use();
