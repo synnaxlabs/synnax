@@ -67,12 +67,33 @@ func BenchmarkCommitDataPointerLog(b *testing.B) {
 			samples,
 			c.sealed,
 		), func(b *testing.B) {
-			benchmarkCommitData(b, c.channels, samples, c.sealed)
+			benchmarkCommitData(b, c.channels, samples, c.sealed, notEarly)
 		})
 	}
 }
 
-func benchmarkCommitData(b *testing.B, channels, samples, sealed int) {
+// early is when a writer of data writes its frames before their stamps.
+type early string
+
+const (
+	notEarly early = "never"
+	// earlyOnce writes one frame before its stamps, and every later one after them.
+	earlyOnce early = "once"
+	// earlyAlways writes every frame one frame before its stamps.
+	earlyAlways early = "always"
+)
+
+// BenchmarkCommitEarlyDataPointerLog is BenchmarkCommitDataPointerLog for a writer that
+// writes its frames before their stamps never, once, or always.
+func BenchmarkCommitEarlyDataPointerLog(b *testing.B) {
+	for _, when := range []early{notEarly, earlyOnce, earlyAlways} {
+		b.Run("early="+string(when), func(b *testing.B) {
+			benchmarkCommitData(b, 1, 125, 0, when)
+		})
+	}
+}
+
+func benchmarkCommitData(b *testing.B, channels, samples, sealed int, when early) {
 	b.Helper()
 	db := openBenchDB(b, true, cesium.WithPointerLog())
 	keys := createIndexedChannels(b, db, 1, channels)
@@ -89,22 +110,43 @@ func benchmarkCommitData(b *testing.B, channels, samples, sealed int) {
 	}
 	values := telem.NewSeries(make([]float32, samples))
 	stamps := make([]telem.TimeStamp, samples)
-	b.ReportAllocs()
-	for b.Loop() {
-		b.StopTimer()
+	stamp := func() {
 		for i := range stamps {
 			stamps[i] = start + telem.TimeStamp(i)
 		}
 		writeAndCommit(b, clock, telem.UnaryFrame(keys[0], telem.NewSeries(stamps)))
+		start += telem.TimeStamp(samples)
+	}
+	frame := func() cesium.Frame {
 		series := make([]telem.Series, channels)
 		for i := range series {
 			series[i] = values
 		}
+		return telem.MultiFrame(keys[1:], series)
+	}
+	if when != notEarly {
+		stamp()
+		writeAndCommit(b, data, frame())
+		writeAndCommit(b, data, frame())
+	}
+	if when == earlyOnce {
+		stamp()
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		b.StopTimer()
+		stamp()
+		f := frame()
 		b.StartTimer()
-		writeAndCommit(b, data, telem.MultiFrame(keys[1:], series))
-		start += telem.TimeStamp(samples)
+		writeAndCommit(b, data, f)
 	}
 	b.StopTimer()
+	if when == earlyAlways {
+		stamp()
+		if _, _, err = data.Commit(b.Context(), nil); err != nil {
+			b.Error(err)
+		}
+	}
 	// The close of the clock syncs the stamps that the last commits of data need.
 	for _, w := range []*cesium.Writer{clock, data} {
 		if err := w.Close(); err != nil {

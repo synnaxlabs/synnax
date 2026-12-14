@@ -16,6 +16,7 @@ import (
 	"encoding/binary"
 	"io"
 	"math"
+	"slices"
 
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/x/errors"
@@ -118,7 +119,14 @@ type Writer struct {
 	handle    *Handle
 	at        cursor
 	committed cursor
-	buf       []byte
+	// buf is the scratch space of one call, so no call returns it or leaves it in use.
+	buf []byte
+}
+
+// scratch returns buf at length n, with undefined contents, until the next use of buf.
+func (w *Writer) scratch(n int64) []byte {
+	w.buf = slices.Grow(w.buf[:0], int(n))[:n]
+	return w.buf
 }
 
 // NewWriter returns the writer of the empty segment of cfg in h. It returns an error
@@ -165,7 +173,7 @@ func (s *Committed) Damage(
 	ok := place.Update(s.place(s.FileOffset(tail)).Start(), buf) == s.TailCRC
 	disk := s.FileOffset(s.Length) &^ (diskBlock - 1)
 	if tail > 0 && disk < s.FileOffset(tail) {
-		full, err := s.checkFull(r, tail-BlockSize)
+		full, err := s.checkFull(r, tail-BlockSize, nil)
 		if err != nil {
 			return 0, false, false, err
 		}
@@ -178,9 +186,13 @@ func (s *Committed) Damage(
 }
 
 // checkFull reports whether the full block of s in r at stream offset start passes its
-// trailer.
-func (s *Committed) checkFull(r io.ReaderAt, start int64) (bool, error) {
-	data := make([]byte, BlockSize)
+// trailer. It reads the block into buf, or into a new buffer when buf is too short.
+func (s *Committed) checkFull(
+	r io.ReaderAt,
+	start int64,
+	buf []byte,
+) (bool, error) {
+	data := slices.Grow(buf[:0], BlockSize)[:BlockSize]
 	if err := s.ReadStored(r, data, start); err != nil {
 		return false, err
 	}
@@ -222,7 +234,7 @@ func Resume(h *Handle, s Committed) (*Writer, error) {
 	}
 	at := cursor{length: s.Length, crc: s.TailCRC, blockOff: noStart}
 	if s.Variable {
-		if err := resumeStarts(h, &s, &at); err != nil {
+		if err := resumeStarts(h, &s, &at, nil); err != nil {
 			return nil, err
 		}
 	}
@@ -231,8 +243,9 @@ func Resume(h *Handle, s Committed) (*Writer, error) {
 
 // resumeStarts sets the sample counts of at, whose length lies on a sample boundary. It
 // walks the samples from the first start in the last full block that has one, or from
-// the stream start when none has one.
-func resumeStarts(h *Handle, s *Committed, at *cursor) error {
+// the stream start when none has one. It reads into buf, or into a new buffer when buf
+// is too short.
+func resumeStarts(h *Handle, s *Committed, at *cursor, buf []byte) error {
 	tail := at.length - at.length%BlockSize
 	var base uint32
 	next := int64(0)
@@ -247,7 +260,7 @@ func resumeStarts(h *Handle, s *Committed, at *cursor) error {
 		if off == noStart {
 			continue
 		}
-		ok, err := s.checkFull(h, start)
+		ok, err := s.checkFull(h, start, buf)
 		if err != nil {
 			return err
 		}
@@ -266,7 +279,8 @@ func resumeStarts(h *Handle, s *Committed, at *cursor) error {
 	var before, total uint32
 	// buf holds the stream bytes [from, to), read a block at a time, so that the length
 	// prefixes of short samples cost one read per block.
-	buf := make([]byte, max(min(BlockSize, at.length-next), lengthSize))
+	size := int(max(min(BlockSize, at.length-next), lengthSize))
+	buf = slices.Grow(buf[:0], size)[:size]
 	var from, to int64
 	for next < at.length {
 		if next >= tail && at.blockOff == noStart {
@@ -450,14 +464,15 @@ func (w *Writer) PointAt(length int64) (Point, error) {
 	if length != at.length {
 		s := Committed{Config: w.cfg, Length: length}
 		tail := length - length%BlockSize
-		buf := make([]byte, length-tail)
+		buf := w.scratch(length - tail)
 		if err := s.ReadStored(w.handle, buf, tail); err != nil {
 			return Point{}, err
 		}
 		s.TailCRC = place.Update(w.cfg.place(w.cfg.FileOffset(tail)).Start(), buf)
 		at = cursor{length: length, crc: s.TailCRC, blockOff: noStart}
 		if w.cfg.Variable {
-			if err := resumeStarts(w.handle, &s, &at); err != nil {
+			buf = w.scratch(min(BlockSize, length))
+			if err := resumeStarts(w.handle, &s, &at, buf); err != nil {
 				return Point{}, err
 			}
 		}
@@ -472,7 +487,7 @@ func (w *Writer) After(from int64, n uint32) (int64, error) {
 	s := Committed{Config: w.cfg, Length: w.at.length}
 	// buf holds the stream bytes [start, end), read a block at a time, so that the
 	// length prefixes of short samples cost one read per block.
-	buf := make([]byte, BlockSize)
+	buf := w.scratch(max(min(BlockSize, w.at.length-from), lengthSize))
 	var start, end int64
 	for range n {
 		if from+lengthSize > end {
