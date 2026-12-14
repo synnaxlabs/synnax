@@ -1273,6 +1273,13 @@ class Forwarder {
                     run.err = x::errors::NIL;
                     continue;
                 }
+                // The segment keeps a frame whose sync fails, so the frame is stored,
+                // and the next frame starts a new segment.
+                if (run.writer != nullptr && run.writer->kept_last()) {
+                    if (!run.close_err) run.close_err = err;
+                    refused += this->close_spill_writer(run);
+                    continue;
+                }
                 // A reachable Core can take the frame, so the spill keeps it for the
                 // Core, and later writes wait for the Core. Otherwise, later writes
                 // to a full queue drop until a Core writer opens.
@@ -1661,6 +1668,27 @@ class Forwarder {
         return s_err;
     }
 
+    /// @brief gives the drainer a segment that the Core holds all of but that failed
+    /// to remove, such as one that another process holds open on Windows. It stores
+    /// the read offset at end first, so the drainer reads no frame and removes it.
+    void hand_off_sent(
+        const std::uint64_t key,
+        const std::uint64_t end,
+        const x::errors::Error &err
+    ) {
+        LOG(WARNING) << "[bypass.forwarder] " << this->config.subject.name
+                     << " failed to remove spill segment " << key
+                     << ", so the drainer removes it: " << err;
+        auto [reader, o_err] = this->spool->open_reader(key);
+        if (!o_err) o_err = reader->commit(end);
+        reader.reset();
+        if (o_err)
+            LOG(WARNING) << "[bypass.forwarder] " << this->config.subject.name
+                         << " failed to store the read offset of spill segment " << key
+                         << ": " << o_err;
+        this->spool->share(key);
+    }
+
     /// @brief sends the frames of run to writer in order. Once commit_interval passes
     /// or commit_frames frames go out, and at the end of each segment, it commits on
     /// the Core, then stores the read offset, so a reader of the segment starts after
@@ -1776,11 +1804,10 @@ class Forwarder {
                     }
                     continue;
                 }
+                const auto end = reader->offset();
                 reader.reset();
                 if (const auto rm_err = this->spool->remove(key))
-                    LOG(WARNING)
-                        << "[bypass.forwarder] " << this->config.subject.name
-                        << " failed to remove spill segment " << key << ": " << rm_err;
+                    this->hand_off_sent(key, end, rm_err);
                 break;
             }
             run.keys.pop_front();

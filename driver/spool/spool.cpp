@@ -1087,8 +1087,8 @@ Spool::claim(const std::function<bool(const Header &)> &match) {
 }
 
 x::errors::Error Spool::remove_files(const std::uint64_t key) {
-    if (const auto err = x::fs::remove(this->segment_path(key))) return err;
-    return x::fs::remove(this->offset_path(key));
+    if (const auto err = this->cfg.disk.remove(this->segment_path(key))) return err;
+    return this->cfg.disk.remove(this->offset_path(key));
 }
 
 x::errors::Error Spool::set_aside_files(
