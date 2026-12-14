@@ -19,7 +19,6 @@ __lazy_modules__ = [
     "synnax.calculation",
     "synnax.channel",
     "synnax.control",
-    "synnax.device",
     "synnax.enumeration",
     "synnax.exceptions",
     "synnax.framer",

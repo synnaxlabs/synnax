@@ -216,6 +216,13 @@ var _ = Describe("ScanTask", func() {
 		})).To(Succeed())
 	}
 
+	// setDevice stores dev with no change to its status.
+	setDevice := func(ctx context.Context, dev device.Device) {
+		GinkgoHelper()
+		Expect(gorp.WrapWriter[device.Key, device.Device](db).Set(ctx, dev)).
+			To(Succeed())
+	}
+
 	createDevice := func(ctx context.Context, deviceMake string) device.Device {
 		GinkgoHelper()
 		dev := device.Device{
@@ -398,9 +405,8 @@ var _ = Describe("ScanTask", func() {
 			st := open(time.Hour)
 			Expect(st.Start(ctx, driver.NoCommand)).To(Succeed())
 			Eventually(scanner.started).Should(Receive())
-			writeDevices(ctx, func(w device.Writer) error {
-				return w.Rename(ctx, dev.Key, "Renamed broker")
-			})
+			dev.Name = "Renamed broker"
+			setDevice(ctx, dev)
 			Eventually(func(g Gomega) {
 				g.Expect(deviceStatus(ctx, dev).Message).To(Equal("Broker connected"))
 			}).Should(Succeed())
@@ -419,17 +425,13 @@ var _ = Describe("ScanTask", func() {
 				st := open(time.Hour)
 				Expect(st.Start(ctx, driver.NoCommand)).To(Succeed())
 				Eventually(scanner.started).Should(Receive())
-				writeDevices(ctx, func(w device.Writer) error {
-					return w.Apply(ctx, dev.Key, device.NewSetRackAction(
-						device.SetRackPayload{Rack: other.Key},
-					))
-				})
+				dev.Rack = other.Key
+				setDevice(ctx, dev)
 				Eventually(func() int { return scanner.checkCount(dev.Key) }).
 					Should(BeNumerically(">", 0))
 				Consistently(func(g Gomega) {
 					stat := deviceStatus(ctx, dev)
 					g.Expect(stat.Message).To(Equal("Device status unknown"))
-					g.Expect(stat.Details.Rack).To(Equal(other.Key))
 				}, 100*time.Millisecond).Should(Succeed())
 			},
 		)
