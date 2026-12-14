@@ -2044,7 +2044,7 @@ TEST(SeriesOperators, DoubleNegation) {
     ASSERT_DOUBLE_EQ(result.at<double>(2), 3.0);
 }
 
-/// @brief Tests that the operators compute the samples of a timestamp series.
+/// @brief it should compute the operators on the samples of a timestamp series.
 TEST(SeriesOperators, TimestampSeries) {
     const auto a = Series(std::vector<Timestamp>{Timestamp(10), Timestamp(20)});
     const auto b = Series(std::vector<Timestamp>{Timestamp(1), Timestamp(25)});
