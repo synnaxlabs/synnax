@@ -2981,10 +2981,8 @@ func (p *flowChainProcessor) processFlowNode(flowNode parser.IFlowNodeContext) b
 			))
 			return false
 		}
-		// A value written to a variable of another unit converts on the way.
-		if from, to := p.prevNode.Outputs[0].Type, node.node.Outputs; isSink &&
-			len(to) > 0 && types.WriteConverts(from.Unit, to[0].Type.Unit) {
-			scale := buildScaleNode(from, to[0].Type, p.kg)
+		from := p.prevNode.Outputs[0].Type
+		if scale, ok := sinkScale(from, node, isSink, p.kg); ok {
 			p.edges = append(p.edges, ir.Edge{
 				Source: p.prevOutput,
 				Target: scale.input,
@@ -3040,6 +3038,22 @@ func (p *flowChainProcessor) processFlowNode(flowNode parser.IFlowNodeContext) b
 		p.nodes = append(p.nodes, node.node)
 	}
 	return true
+}
+
+// sinkScale returns the node that converts a value of type from for node when node is
+// a sink in another unit, such as a variable. It returns false when the value needs no
+// conversion.
+func sinkScale(
+	from types.Type,
+	node nodeResult,
+	isSink bool,
+	kg *keyGenerator,
+) (nodeResult, bool) {
+	to := node.node.Outputs
+	if !isSink || len(to) == 0 || !types.WriteConverts(from.Unit, to[0].Type.Unit) {
+		return nodeResult{}, false
+	}
+	return buildScaleNode(from, to[0].Type, kg), true
 }
 
 // readStepSource reads the source variable of a variable-to-variable step through a
@@ -3514,6 +3528,8 @@ func analyzeOutputRoutingTable(
 		edgeKinds := routingEntryEdgeKinds(entry)
 		sourceOutput := ir.Handle{Node: sourceNode.Key, Param: outputName}
 		prevOutputHandle := sourceOutput
+		routed, _ := sourceNode.Outputs.Get(outputName)
+		prevOutputType := routed.Type
 		for i, flowNode := range flowNodes {
 			isLast := i == len(flowNodes)-1
 			isSink := isLast && flowNode.Identifier() != nil
@@ -3544,6 +3560,15 @@ func analyzeOutputRoutingTable(
 			}
 
 			node := result.node
+			if scale, ok := sinkScale(prevOutputType, node, isSink, kg); ok {
+				edges = append(edges, ir.Edge{
+					Source: prevOutputHandle,
+					Target: scale.input,
+					Kind:   edgeKinds[i],
+				})
+				nodes = append(nodes, scale.node)
+				prevOutputHandle = scale.output
+			}
 			target := node.input
 			if isLast && targetParamName != "" {
 				if !node.node.Inputs.Has(targetParamName) {
@@ -3573,6 +3598,7 @@ func analyzeOutputRoutingTable(
 
 			if len(node.node.Outputs) > 0 {
 				prevOutputHandle = node.output
+				prevOutputType = node.node.Outputs[0].Type
 			}
 			if node.node.Key != "" {
 				nodes = append(nodes, node.node)
