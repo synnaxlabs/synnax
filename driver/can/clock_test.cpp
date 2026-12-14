@@ -251,6 +251,20 @@ TEST(AdapterClock, KeepsEstimateAfterHostStalls) {
     ASSERT_LT(adapter.run(3 * x::telem::SECOND), 20 * x::telem::MICROSECOND);
 }
 
+/// @brief it should give the first frame after an hour with no frames a time near the
+/// host, also when the drift of the adapter changed or its clock stopped meanwhile.
+TEST(AdapterClock, StaysNearHostAfterSilence) {
+    const auto give = [](const double drift) {
+        Adapter adapter(2.3e-3);
+        adapter.run(20 * x::telem::SECOND);
+        adapter.drift = drift;
+        const auto time = adapter.frame(x::telem::HOUR, x::telem::TimeSpan(0));
+        return (time - adapter.due()).abs();
+    };
+    for (const double drift: {2.1e-3, 2.5e-3, 0.0, -1.0, -0.9999})
+        ASSERT_LE(give(drift), CLOCK_JUMP) << drift;
+}
+
 /// @brief it should start again at the next frame after a reset, as when the adapter
 /// opens again, and give no time before the last one.
 TEST(AdapterClock, StartsAgainAfterReset) {
