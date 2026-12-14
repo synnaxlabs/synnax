@@ -445,22 +445,24 @@ per write: 16 bytes for 125 stamps on a 25 kHz clock.
 **Version 0, an old file in place**: `<key>/<N>.domain` is a sealed segment with a new
 identity, no blocks, and a stream offset equal to its file offset. Its reads are
 unchecked until the check pass reaches it. The pass runs in the background, newest files
-first, under a rate limit, and ends after about 2 × old bytes / rate. It reads each
-block twice, takes a CRC only from two reads that agree, writes `<S>.chk`, syncs it and
-its directory, and logs a Check record, which turns the checks on. In a clock file it
-also checks that the stamps of each pointer rise inside its time range. A run of stamps
-that do not rise through the end of the file is a crash tail: the pass logs a Tombstone
-whose left cut is the first sample of that run, by alignment, for the clock and for each
-key that it times at or past that position. Any other sample whose stamp is not above
-the last kept stamp is cut alone, for the clock and for each key that it times at that
-position, by a split of the pointer around it. A clock that ran back leaves a pointer
-whose stored last stamp is below an earlier one, at any segment version. So the part
-before a cut ends at its last kept stamp, and the state takes a last stamp that rises
-while it stays below the first stamp of each later pointer that the entry leaves. In a
-file of a variable type, it also walks the length prefixes of each pointer, since a
-damaged old index can give a pointer more samples than its bytes hold (§9). Samples past
-the last whole one are cut, by position, for that key only. A warning names the channel
-and the time range of each cut.
+first, under a rate limit, and ends after about 2 × old bytes / rate. It gets its
+segments from the orphan pass, which reads each record of the state and of the parts
+once at open (§5.5 step 10). A segment in a part that cannot be read waits for a later
+open. The pass reads each block twice, takes a CRC only from two reads that agree,
+writes `<S>.chk`, syncs it and its directory, and logs a Check record, which turns the
+checks on. In a clock file it also checks that the stamps of each pointer rise inside
+its time range. A run of stamps that do not rise through the end of the file is a crash
+tail: the pass logs a Tombstone whose left cut is the first sample of that run, by
+alignment, for the clock and for each key that it times at or past that position. Any
+other sample whose stamp is not above the last kept stamp is cut alone, for the clock
+and for each key that it times at that position, by a split of the pointer around it. A
+clock that ran back leaves a pointer whose stored last stamp is below an earlier one, at
+any segment version. So the part before a cut ends at its last kept stamp, and the state
+takes a last stamp that rises while it stays below the first stamp of each later pointer
+that the entry leaves. In a file of a variable type, it also walks the length prefixes
+of each pointer, since a damaged old index can give a pointer more samples than its
+bytes hold (§9). Samples past the last whole one are cut, by position, for that key
+only. A warning names the channel and the time range of each cut.
 
 | Offset | Size | Type     | Check file of a version 0 segment of length `len`, from `f`, the block of its first pointer when the pass writes the file, with `n = ceil(len / 65,536) - f` |
 | ------ | ---- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -577,7 +579,8 @@ not know. Without the bit, that binary refuses to open.
 | Drop (7)      | 0        | 8    | `uint32` each           | Key, then zero                                                                                                                                                                                                                                                         |
 | Restart (8)   | -        | 0    | -                       | No body. Replay seals every open segment at its committed length                                                                                                                                                                                                       |
 | Check (9)     | 0        | 8    | `uint64`                | Version 0 segment that now has a check file                                                                                                                                                                                                                            |
-|               | 8        | 8    | `uint32`, zero          | Key of the segment, then 4 zero bytes. A decoder refuses a set byte. Replay loads the key's records over all time, as for a Drop                                                                                                                                       |
+|               | 8        | 8    | `uint32`, zero          | Key of the segment, then 4 zero bytes. A decoder refuses a set byte                                                                                                                                                                                                    |
+|               | 16       | 8    | `int64`                 | Last stamp of the segment. The pointers of a key never overlap, so this stamp finds the record in a part, live and in a replay                                                                                                                                         |
 | Intent (10)   | 0        | 8    | `uint32` each           | Key, then zero. A delete intent (§4.1). The key's Drop clears it                                                                                                                                                                                                       |
 | Kept (11)     | 0        | 8    | `uint64`                | Sealed version 1 clock segment whose progression encoding failed the half rule. It is no longer a candidate of encoding                                                                                                                                                |
 
@@ -848,11 +851,11 @@ to a writer, and the Core and its other writers go on.
    synced before its head or the next log exists. So the log of each generation from the
    head in use to the newest head in the root must be there with a header that passes,
    and so must each log below the newest log. The newest log can be a file of zeros that
-   no switch used yet. Log 1 needs no header while each byte after its two headers is
-   zero and no later head or log is there: it never started, so it lost nothing. If a
-   needed log is not there, synced entries are lost: refuse to open with `ErrCorrupt`.
-   Step 2 removes a head only after this check, since that head can be all that shows
-   the lost log.
+   no switch used yet. Log 1 never started, and lost nothing, when neither of its header
+   copies passes, each byte after them is zero, and no later head or log is there. It
+   then needs no header. If a needed log is not there, synced entries are lost: refuse
+   to open with `ErrCorrupt`. Step 2 removes a head only after this check, since that
+   head can be all that shows the lost log.
 5. Replay the logs from the generation of the head, in order. A header copy must pass
    and hold the generation, the next sequence, and the `crc` of the last valid frame
    before it. A frame is valid when its magic, bounds, sequence, link, and `crc` pass. A
@@ -861,9 +864,11 @@ to a writer, and the Core and its other writers go on.
    continues at the next 4 KiB boundary: the writer starts each frame at one offset, so
    no other frame can continue there. A record in a valid frame that breaks a rule of
    §5.2 refuses the open. When a record reaches a bad part, a Commit skips the overlap
-   check there, since its writer made the check before it logged, and a record that
-   names its segment or key makes its kill with no read. A Tombstone names a time range,
-   so it needs the records of the part, and the open returns `ErrCorrupt`.
+   check there, since its writer made the check before it logged. A Replace or a Drop
+   makes its kill with no read. A Check does nothing: it ends no record, so a kill would
+   lose the samples of its segment, and the check pass of a later open logs it again. A
+   Tombstone names a time range, so it needs the records of the part, and the open
+   returns `ErrCorrupt`.
 6. At the first position `X` where no valid frame continues log `h`, at the end of the
    last frame or at the next 4 KiB boundary, look at log `h + 1`. A header there that
    passes and links to the last valid frame ends log `h`: go on in log `h + 1`.
@@ -879,41 +884,44 @@ to a writer, and the Core and its other writers go on.
 8. Write again, with the same bytes, and sync what recovery read and will build on: the
    last valid frame, both header copies of the newest log, and the header sector of the
    head in use. A failed sync before the stop can leave them only in the page cache. The
-   bytes are equal, so a torn write of them changes nothing (principle 3). A new root
-   has nothing to write again: its log 1 holds only zeros. There, once head 1 is
-   complete, open writes both header copies of log 1 and syncs them before the first
-   frame of that log, as a switch does for each later log. It writes no Restart, since
-   no segment is open. The first open after a conversion (§9) does the same.
-9. Unless the last valid frame is a clean mark or the root is new, write one frame with
-   a Restart at the next 4 KiB boundary and sync. When the log is past three quarters
-   and the file of the next log exists at its full size, write its header first and put
-   the Restart there; when it is missing, open makes it first, and when it cannot, the
-   Restart goes in the live log's room. When neither holds it, open marks the open
-   segments unappendable in memory, and every commit entry is refused until the next log
-   is ready, whose first frame then holds the Restart. Until then a close writes no
-   clean mark, so the next start writes the Restart. When the clean mark leaves no room
-   for a plain mark, open writes a Restart in its place and checks as after an unclean
-   stop. No Reserve is written at open: the log reserves a block when a writer first
-   needs a value, 16 values at first and 1,024 after that.
+   bytes are equal, so a torn write of them changes nothing (principle 3). When head 1
+   passes and log 1 never started (step 4), only the header sector of head 1 is there to
+   write again. Open then writes both header copies of log 1 and syncs them before the
+   first frame of that log, as a switch does for each later log. A new root, the first
+   open after a conversion (§9), and a first start that a crash stopped before those
+   headers all take this path.
+9. Unless the last valid frame is a clean mark or log 1 never started (step 4), where no
+   segment is open, write one frame with a Restart at the next 4 KiB boundary and sync.
+   When the log is past three quarters and the file of the next log exists at its full
+   size, write its header first and put the Restart there; when it is missing, open
+   makes it first, and when it cannot, the Restart goes in the live log's room. When
+   neither holds it, open marks the open segments unappendable in memory, and every
+   commit entry is refused until the next log is ready, whose first frame then holds the
+   Restart. Until then a close writes no clean mark, so the next start writes the
+   Restart. When the clean mark leaves no room for a plain mark, open writes a Restart
+   in its place and checks as after an unclean stop. No Reserve is written at open: the
+   log reserves a block when a writer first needs a value, 16 values at first and 1,024
+   after that.
 10. Open. The orphan pass runs once, on the listing taken at open. It removes every
-    `.seg` and `.chk` file in that listing that the state does not name, at any
-    identity, and no old file (§5.1). A writer that would create a name from the listing
-    waits for the pass. In the root it keeps what the switch keeps: the live head, the
-    older head, each log from the older generation on, each part that either head names,
-    the next log, and every `.damaged` and `.undone` file. After it reads a clean mark,
-    open writes and syncs a plain mark before the pass cuts a segment or any writer
-    opens, so a clean mark is the last valid frame only when nothing wrote after it. The
-    pass then cuts version 1 and version 2 segments to their lengths, and no other.
-    Then, unless the last valid frame is a clean mark, open checks, through the sync
-    pool (§8.0), every byte of the disk block that holds the durable end of each segment
-    that the last stop left open: the tail against `tail_crc`, and the last full block
-    against its trailer when the disk block starts in it. A write past the durable end
-    writes that disk block again, so a crash can tear durable bytes in it; after a clean
-    mark no write passed a durable end. On a failure, open logs a Tombstone per pointer
-    from the first sample in the bad range, over the same stamp range for every key that
-    the clock times, then a Seal. A lost trailer leaves the earlier samples of its block
-    readable unchecked. The error handler (§7) gets an error that lists each cut and
-    each lost trailer.
+    `.seg` and `.chk` file in that listing that neither the state nor a live record of a
+    part names, at any identity, and no old file (§5.1). It removes no file of a key
+    that a part it cannot read can hold. A writer that would create a name from the
+    listing waits for the pass. In the root it keeps what the switch keeps: the live
+    head, the older head, each log from the older generation on, each part that either
+    head names, the next log, and every `.damaged` and `.undone` file. After it reads a
+    clean mark, open writes and syncs a plain mark before the pass cuts a segment or any
+    writer opens, so a clean mark is the last valid frame only when nothing wrote after
+    it. The pass then cuts version 1 and version 2 segments to their lengths, and no
+    other. Then, unless the last valid frame is a clean mark, open checks, through the
+    sync pool (§8.0), every byte of the disk block that holds the durable end of each
+    segment that the last stop left open: the tail against `tail_crc`, and the last full
+    block against its trailer when the disk block starts in it. A write past the durable
+    end writes that disk block again, so a crash can tear durable bytes in it; after a
+    clean mark no write passed a durable end. On a failure, open logs a Tombstone per
+    pointer from the first sample in the bad range, over the same stamp range for every
+    key that the clock times, then a Seal. A lost trailer leaves the earlier samples of
+    its block readable unchecked. The error handler (§7) gets an error that lists each
+    cut and each lost trailer.
 11. When the sealed records of the head pass the part size (8 MiB), or the head is older
     than the live log, open asks the log for one switch (§5.3) and does not wait for it,
     so a switch that cannot run does not keep the database closed. It asks only while
