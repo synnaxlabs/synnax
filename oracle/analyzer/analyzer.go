@@ -1901,8 +1901,7 @@ func collectVariantDecl(
 		}
 		if body := v.UnionVariantBody(); body != nil {
 			for _, d := range body.AllDomain() {
-				de := collectDomain(c, d)
-				variant.Domains[de.Name] = de
+				addDomain(variant.Domains, collectDomain(c, d))
 			}
 		}
 		return variantDecl{variant: variant}
@@ -2216,8 +2215,7 @@ func collectEnumValue(c *analysisCtx, v parser.IEnumValueContext) resolution.Enu
 	}
 	if body := v.EnumValueBody(); body != nil {
 		for _, d := range body.AllDomain() {
-			de := collectDomain(c, d)
-			ev.Domains[de.Name] = de
+			addDomain(ev.Domains, collectDomain(c, d))
 		}
 	}
 	return ev

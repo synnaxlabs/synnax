@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/oracle/analyzer"
 	"github.com/synnaxlabs/oracle/formatter"
+	"github.com/synnaxlabs/oracle/resolution"
 	"github.com/synnaxlabs/oracle/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -402,6 +403,27 @@ var _ = Describe("Format", func() {
 			}
 			Expect(output(source)).To(Equal("b"))
 			Expect(output(format(source))).To(Equal("b"))
+		})
+
+		It("should keep both values of two enum member lines of one domain", func() {
+			source := "A enum {\n    x = 1 {\n        @go output \"a\"\n" +
+				"        @go {\n            name \"B\"\n        }\n    }\n}\n"
+			values := func(source string) []string {
+				GinkgoHelper()
+				loader := testutil.NewMockFileLoader().Add("t", source)
+				table, diag := analyzer.Analyze([]string{"t"}, loader, nil)
+				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				form := table.MustGet("t.A").Form.(resolution.EnumForm)
+				dom := form.Values[0].Domains["go"]
+				var out []string
+				for _, name := range []string{"output", "name"} {
+					expr := MustBeOk(dom.Expressions.Find(name))
+					out = append(out, expr.Values[0].StringValue)
+				}
+				return out
+			}
+			Expect(values(source)).To(Equal([]string{"a", "B"}))
+			Expect(values(format(source))).To(Equal([]string{"a", "B"}))
 		})
 
 		DescribeTable("should keep source order when two lines set one expression",
