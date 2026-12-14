@@ -82,8 +82,8 @@ type seqFrame struct {
 	// name is the scope key of the sequence being built.
 	name string
 	// memberKeys holds the ordered keys of each member declared by the source
-	// (stage name, nested sequence name, or synthesized step_N). Used to
-	// validate transition targets and resolve `=> next`.
+	// (stage name, nested sequence name, or synthesized step_N or $step_N). Used to
+	// resolve `=> next`.
 	memberKeys []string
 	// names holds the member keys that the source declares by name. Only these can be
 	// the target of `=> X`, so a synthesized step key never shadows an outer stage.
