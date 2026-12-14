@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from scripts_common import FakeBlob, FakeGH
+from scripts_common import FakeBlob, FakeGH, git
 
 from agent.agent import (
     LIMITED,
@@ -394,11 +394,6 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("BLOB_READ_WRITE_TOKEN", "token")
     monkeypatch.delenv("GITHUB_OUTPUT", raising=False)
     return root
-
-
-def git(root: Path, *args: str) -> str:
-    cmd = ["git", "-C", str(root), *args]
-    return subprocess.check_output(cmd, text=True).strip()
 
 
 # Prints its argument as the result of a Claude Code stream-json run.
