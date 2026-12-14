@@ -2380,6 +2380,23 @@ sequence main(limit f64, valve chan f64) {
 				},
 			)
 
+			It("Should parse a name after the word of a parameter type", func() {
+				prog := mustParseProgram(
+					`stage watch(t stage safe, r sequence lib.abort, s sequence) { }`,
+				)
+				inputs := prog.TopLevelItem(0).
+					StageDeclaration().
+					InputList().
+					AllInput()
+				Expect(inputs).To(HaveLen(3))
+				Expect(inputs[0].BodyType().STAGE()).NotTo(BeNil())
+				Expect(inputs[0].BodyType().Identifier().GetText()).To(Equal("safe"))
+				Expect(inputs[1].BodyType().SEQUENCE()).NotTo(BeNil())
+				Expect(inputs[1].BodyType().Identifier().GetText()).
+					To(Equal("lib.abort"))
+				Expect(inputs[2].BodyType().Identifier()).To(BeNil())
+			})
+
 			It("Should parse a default and a trailing comma", func() {
 				prog := mustParseProgram(`
 sequence main(

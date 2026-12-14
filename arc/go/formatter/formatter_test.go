@@ -445,6 +445,11 @@ var _ = Describe("Formatter", func() {
 			"sequence run(target stage, hf sequence) {\n    stage a {}\n}\n",
 		),
 		Entry(
+			"a name after stage and sequence in the types of parameters",
+			"sequence run(target stage  safe,hf sequence lib.abort){stage a{}}",
+			"sequence run(target stage safe, hf sequence lib.abort) {\n    stage a {}\n}\n",
+		),
+		Entry(
 			"stage and sequence as the types of parameters longer than a line",
 			"stage watch(first_target stage, second_target stage, hotfire_run sequence, backup_run sequence) {}",
 			"stage watch(\n    first_target stage,\n    second_target stage,\n    hotfire_run sequence,\n    backup_run sequence,\n) {}\n",

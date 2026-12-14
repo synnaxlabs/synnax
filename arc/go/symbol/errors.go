@@ -55,6 +55,24 @@ func (e *noFieldError) Error() string {
 	return fmt.Sprintf("struct '%s' has no field '%s'", e.Struct, e.Field)
 }
 
+// noMemberError is returned for a path that is no member of the type of a parameter.
+type noMemberError struct {
+	// Body is the stage or sequence that the type names.
+	Body *Symbol
+	// Member is the dotted path that Body does not hold.
+	Member string
+}
+
+// Error implements the error interface.
+func (e *noMemberError) Error() string {
+	return fmt.Sprintf(
+		"member '%s' of %s '%s' does not exist",
+		e.Member,
+		e.Body.Kind.noun(),
+		e.Body.QualifiedName(),
+	)
+}
+
 // pathClashError is returned for a dotted name that is both the path of a channel and
 // a member of an imported module or of the body that a variable names.
 type pathClashError struct {

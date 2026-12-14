@@ -298,6 +298,61 @@ func registerAnonymousBody(
 	return synth
 }
 
+// CollectParameterTypes resolves the name in each stage or sequence parameter type.
+func CollectParameterTypes(ctx context.Context[parser.IProgramContext]) {
+	for _, item := range ctx.AST.AllTopLevelItem() {
+		decl := parser.DeclarationOf(item)
+		if decl == nil || decl.InputList() == nil {
+			continue
+		}
+		// A declaration with an error has no scope.
+		if scope, err := ctx.Scope.GetChildByParserRule(decl); err == nil {
+			collectBodyTypes(ctx, decl, scope)
+		}
+	}
+}
+
+// collectBodyTypes keeps on scope what the type of each parameter of decl names.
+func collectBodyTypes(
+	ctx context.Context[parser.IProgramContext],
+	decl parser.Declaration,
+	scope *symbol.Symbol,
+) {
+	if len(scope.Type.Inputs) == 0 {
+		return
+	}
+	for _, input := range decl.InputList().AllInput() {
+		t := input.BodyType()
+		if t == nil || t.Identifier() == nil {
+			continue
+		}
+		n := parser.IdentifierName(t.Identifier())
+		named, err := ctx.Scope.ResolveMember(ctx, n.Head, n.Tail)
+		if err != nil {
+			ctx.Diagnostics.Add(diagnostics.Error(err, t.Identifier()))
+			continue
+		}
+		if kind := bodyKeyword(t); !named.IsTemplate() || flow.BodyNoun(named) != kind {
+			ctx.Diagnostics.Add(codes.BodyDeclaration.Atf(
+				t.Identifier(), "'%s' is not a %s", n.String(), kind,
+			))
+			continue
+		}
+		if scope.BodyTypes == nil {
+			scope.BodyTypes = make(map[string]*symbol.Symbol)
+		}
+		scope.BodyTypes[input.IDENTIFIER().GetText()] = named
+	}
+}
+
+// bodyKeyword returns the word stage or sequence that starts the parameter type t.
+func bodyKeyword(t parser.IBodyTypeContext) string {
+	if t.STAGE() != nil {
+		return "stage"
+	}
+	return "sequence"
+}
+
 // collectBodies registers each stage and sequence that body declares under scope.
 func collectBodies[T antlr.ParserRuleContext](
 	ctx context.Context[T],
@@ -429,7 +484,7 @@ func collectParameters[T antlr.ParserRuleContext](
 		if t := input.Type_(); t != nil && t.ChannelType() != nil {
 			noun = "channel"
 		} else if t := input.BodyType(); t != nil {
-			noun = t.GetText()
+			noun = bodyKeyword(t)
 		} else {
 			continue
 		}

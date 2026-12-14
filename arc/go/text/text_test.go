@@ -11,6 +11,7 @@ package text_test
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -12821,6 +12822,121 @@ start => holder`}))
 			start => outer`, "'a.open' already has its place, in 'a'", 14),
 		)
 
+		const typed = `
+			sequence purge {
+				stage s1 {
+					0.0 -> valve
+				}
+			}
+			stage safe {
+				0.0 -> valve
+			}
+			stage only(run sequence hotfire) {
+				pressure > 80.0 => run.s1
+			}
+			stage guard(target stage safe) {
+				pressure > 80.0 => target
+			}
+		`
+
+		It("Should give the same program for a name as the type of a parameter", func(
+			ctx SpecContext,
+		) {
+			const calls = `
+				x := hotfire
+				start => high_level_monitor(x)
+			`
+			named := strings.Replace(hotfire, "hf sequence", "hf sequence hotfire", 1)
+			Expect(named).NotTo(Equal(hotfire))
+			encode := func(inter ir.IR) string {
+				return string(MustSucceed(json.Marshal(inter)))
+			}
+			Expect(encode(analyze(ctx, named+calls))).
+				To(Equal(encode(analyze(ctx, hotfire+calls))))
+		})
+
+		DescribeTable(
+			"Should say which line needs a member that the argument does not have",
+			func(ctx SpecContext, source, message, note string) {
+				parsed := MustSucceed(text.Parse(text.Text{Raw: source}))
+				_, diagnostics := text.Analyze(ctx, parsed, NewRoot(nil, resolver...))
+				errs := diagnostics.Errors()
+				Expect(errs).To(HaveLen(1), diagnostics.String())
+				Expect(string(errs[0].Code)).To(Equal("E4011"))
+				Expect(errs[0].Message).To(Equal(message))
+				Expect(errs[0].Notes).To(HaveExactElements(HaveField("Message", note)))
+			},
+			Entry("a go to", hotfire+`
+				stage bad(hf sequence) {
+					start => hf.nope
+				}
+				x := hotfire
+				abort_cmd => bad(x)
+			`, "member 'nope' of sequence 'hotfire' does not exist",
+				"'bad' goes to 'hf.nope'"),
+			Entry("an argument of a call", watch+hotfire+`
+				stage bad(hf sequence) {
+					watch(hf.nope)
+				}
+				x := hotfire
+				abort_cmd => bad(x)
+			`, "member 'nope' of sequence 'hotfire' does not exist",
+				"'bad' passes 'hf.nope'"),
+		)
+
+		DescribeTable(
+			"Should report what a parameter with no type passes on to a name",
+			func(ctx SpecContext, source, message, note, at string) {
+				source = hotfire + typed + source
+				parsed := MustSucceed(text.Parse(text.Text{Raw: source}))
+				_, diagnostics := text.Analyze(ctx, parsed, NewRoot(nil, resolver...))
+				errs := diagnostics.Errors()
+				Expect(errs).To(HaveLen(1), diagnostics.String())
+				Expect(string(errs[0].Code)).To(Equal("E3005"))
+				Expect(errs[0].Message).To(Equal("invalid argument value: " + message))
+				Expect(errs[0].Notes).To(HaveExactElements(HaveField("Message", note)))
+				start := errs[0].Range.Start
+				line := strings.Split(source, "\n")[start.Line]
+				Expect(line[start.Character:]).To(HavePrefix(at))
+			},
+			Entry("a variable that names a copy of a different sequence", `
+				stage outer(r sequence) {
+					only(r)
+				}
+				p := purge
+				abort_cmd => outer(p)
+			`, "argument for parameter 'run' of stage 'only' must be a 'hotfire' "+
+				"sequence", "'p' is a 'purge' sequence", "p)"),
+			Entry("a step", `
+				stage outer(t stage) {
+					guard(t)
+				}
+				sequence main {
+					stage press {
+						outer(vent)
+					}
+					stage vent {
+						0.0 -> valve
+					}
+				}
+				abort_cmd => main
+			`, "argument for parameter 'target' of stage 'guard' must be a 'safe' "+
+				"stage", "'vent' is no copy of a top-level stage or sequence", "vent)"),
+		)
+
+		It("Should take what a parameter with no type passes on to a name", func(
+			ctx SpecContext,
+		) {
+			inter := analyze(ctx, hotfire+typed+`
+				stage outer(r sequence) {
+					only(r)
+				}
+				x := hotfire
+				start => outer(x)
+			`)
+			Expect(findTopLevelScope(inter, "x").Activations).To(HaveLen(1))
+		})
+
 		DescribeTable(
 			"Should report what only a call shows, at the argument",
 			func(ctx SpecContext, source, code, message, at string) {
@@ -12840,7 +12956,7 @@ start => holder`}))
 				}
 				x := hotfire
 				abort_cmd => bad(x)
-			`, "E4011", "x.nope does not exist", "x)"),
+			`, "E4011", "member 'nope' of sequence 'hotfire' does not exist", "x)"),
 			Entry("a member inside a stage of the body of a variable", `
 				sequence deep {
 					stage hold {
@@ -12884,7 +13000,7 @@ start => holder`}))
 					}
 				}
 				abort_cmd => main
-			`, "E4011", "vent.m does not exist", "vent)"),
+			`, "E4011", "member 'm' of 'vent' does not exist", "vent)"),
 			Entry("a step, for a parameter that has its place", `
 				stage bad(t stage) {
 					t

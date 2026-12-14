@@ -126,10 +126,9 @@ structType
     : identifier
     ;
 
-// The type of a parameter that takes a stage or a sequence.
+// The type of a parameter that takes a stage or a sequence, such as sequence abort.
 bodyType
-    : STAGE
-    | SEQUENCE
+    : (STAGE | SEQUENCE) identifier?
     ;
 
 // =============================================================================

@@ -121,6 +121,7 @@ func collectDeclarations(ctx acontext.Context[parser.IProgramContext]) {
 	function.CollectDeclarations(ctx)
 	body.CollectDeclarations(ctx)
 	statement.CollectBodyCopies(ctx)
+	body.CollectParameterTypes(ctx)
 }
 
 // propagateCallChannels runs a fixpoint loop over recorded call edges to ensure
