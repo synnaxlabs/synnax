@@ -531,7 +531,7 @@ export const Login = (): ReactElement => {
                       justify="center"
                       onClick={handleCancelInvite}
                     >
-                      Back to log in
+                      Back to login
                     </Button.Button>
                   ) : (
                     <Button.Button

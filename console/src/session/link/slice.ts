@@ -19,8 +19,6 @@ export interface SliceState {
   awaitingProject: boolean;
   /** An invite code a link brought, which the login surface fills in. */
   invite: Invite | null;
-  /** How many invites links have brought, so each one starts a fresh login surface. */
-  invitesReceived: number;
 }
 
 export interface Invite {
@@ -36,7 +34,6 @@ export interface StoreState {
 export const ZERO_SLICE_STATE: SliceState = {
   awaitingProject: false,
   invite: null,
-  invitesReceived: 0,
 };
 
 const { actions, reducer } = createSlice({
@@ -51,7 +48,6 @@ const { actions, reducer } = createSlice({
     },
     receiveInvite: (state, { payload }: PayloadAction<Invite>) => {
       state.invite = payload;
-      state.invitesReceived += 1;
     },
     clearInvite: (state) => {
       state.invite = null;
