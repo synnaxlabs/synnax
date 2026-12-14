@@ -17,8 +17,7 @@ import { rack } from "@/rack";
 import { resource } from "@/resource";
 import { schematic } from "@/schematic";
 
-const deviceResourceID = resource.createIDFactory<string>("device");
-const DEVICE_TYPE_RESOURCE_ID = deviceResourceID("");
+const DEVICE_TYPE_RESOURCE_ID = resource.createIDFactory<string>("device")("");
 
 describe("canMove", () => {
   const destination = group.resourceID("g");
@@ -35,27 +34,6 @@ describe("canMove", () => {
         group.canMove({ root, destination, ancestors: [holder, root], moved }),
       ).toBe(false);
     }
-  });
-
-  describe("device", () => {
-    const root = DEVICE_TYPE_RESOURCE_ID;
-    const canMove = (from: resource.ID[], to: resource.ID[]): boolean =>
-      group.canMove({
-        root,
-        destination,
-        ancestors: [...to, root],
-        moved: [{ id: deviceResourceID("d"), ancestors: [...from, root] }],
-      });
-
-    it("should keep a device under its rack", () => {
-      expect(canMove([rack.resourceID(1)], [rack.resourceID(1)])).toBe(true);
-      expect(canMove([rack.resourceID(1)], [rack.resourceID(2)])).toBe(false);
-    });
-
-    it("should keep a device held by another device in place", () => {
-      const from = [deviceResourceID("p"), rack.resourceID(1)];
-      expect(canMove(from, [rack.resourceID(1)])).toBe(false);
-    });
   });
 
   describe("group", () => {

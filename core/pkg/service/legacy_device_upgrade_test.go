@@ -19,6 +19,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service"
+	httpserver "github.com/synnaxlabs/synnax/pkg/service/http/server"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka/cluster"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	deviceversions "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions"
@@ -79,6 +80,16 @@ var _ = Describe("Legacy device upgrade", func() {
 			Entries(&left).
 			Exec(ctx, node.DB)).To(Succeed())
 		Expect(left).To(BeEmpty())
+		var servers []httpserver.Server
+		Expect(layer.HTTP.Servers.NewRetrieve().Entries(&servers).Exec(ctx, node.DB)).
+			To(Succeed())
+		Expect(servers).To(HaveLen(1))
+		var carried status.Status[any]
+		Expect(layer.Status.NewRetrieve[any]().
+			Where(status.MatchOwners[any](httpserver.ResourceID(servers[0].Key))).
+			Entry(&carried).
+			Exec(ctx, node.DB)).To(Succeed())
+		Expect(carried.Variant).To(Equal(status.VariantDisabled))
 	},
 		Entry("from v0.62", storeReleasedDevices),
 		Entry("from the first stored shape", storeFirstShapeDevices),
