@@ -725,7 +725,10 @@ describe("http", () => {
       const setup = sleep.sleep(TimeSpan.milliseconds(100));
       const connector: Connector = {
         ...base,
-        ready: async () => await setup,
+        ready: async () => {
+          await setup;
+          await base.ready?.();
+        },
         fetch: async (target, init) => {
           await setup;
           return await base.fetch(target, init);
