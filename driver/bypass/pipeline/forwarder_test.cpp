@@ -4882,6 +4882,8 @@ public:
     std::atomic<int> refuse_commits = 0;
     /// @brief the writes the Core takes before it goes down. Negative means no limit.
     std::atomic<int> writes_left = -1;
+    /// @brief the writers that opened.
+    std::atomic<int> opens = 0;
 
     std::pair<std::unique_ptr<::driver::pipeline::Writer>, x::errors::Error>
     open_writer(
@@ -4889,6 +4891,7 @@ public:
         const std::shared_ptr<freighter::Canceler> &
     ) override {
         if (this->down) return {nullptr, freighter::UNREACHABLE};
+        ++this->opens;
         std::lock_guard lock(this->mu);
         return {std::make_unique<Writer>(*this), x::errors::NIL};
     }
@@ -5391,6 +5394,102 @@ TEST_F(ForwarderSpoolTest, SkipsTheFrameOfAReplayThatTheCoreRefuses) {
         return w.first == "The Core refused frames" &&
                w.second.contains("Dropped 1 frame because the Core refused");
     }));
+    ASSERT_NIL(forwarder.close());
+    ASSERT_TRUE(this->spool->segments().empty());
+}
+
+/// @brief it should skip the spooled frames in the stored range of a refused frame
+/// with one reopen, not one reopen for each frame.
+TEST_F(ForwarderSpoolTest, SkipsTheRefusedFramesOfAStoredRangeWithOneReopen) {
+    const auto core = std::make_shared<OrderedCore>();
+    const auto base = x::telem::Timestamp::now() - x::telem::SECOND * 10;
+    const auto held = base + x::telem::MILLISECOND * 20;
+    auto reads = std::make_shared<std::atomic<int>>(0);
+    Forwarder forwarder(
+        core,
+        {.channels = {1}, .subject = {.key = "task", .name = "task"}},
+        {.breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = header_of({1}),
+         .read_stored =
+             [reads, held](const std::vector<std::uint32_t> &, x::telem::Timestamp t)
+             -> std::pair<std::optional<x::telem::TimeRange>, x::errors::Error> {
+             ++*reads;
+             return {x::telem::TimeRange{t, held}, x::errors::NIL};
+         }}
+    );
+    for (int i = 1; i <= 25; i++)
+        ASSERT_NIL(
+            forwarder.write(at(static_cast<float>(i), base + x::telem::MILLISECOND * i))
+        );
+    ASSERT_EVENTUALLY_TRUE(marked(*this->spool, 1));
+    core->hold(held);
+    core->down = false;
+    ASSERT_TRUE(forwarder.retry());
+    ASSERT_EVENTUALLY_EQ(core->taken().size(), 6);
+    ASSERT_EQ(core->taken(), (std::vector<float>{20, 21, 22, 23, 24, 25}));
+    ASSERT_EQ(forwarder.dropped().refused, 19);
+    ASSERT_EQ(reads->load(), 1);
+    // The first open, the open after the refused batch, and the open after the skip.
+    ASSERT_EQ(core->opens.load(), 3);
+    ASSERT_NIL(forwarder.close());
+}
+
+/// @brief it should skip one refused frame for each reopen when the read of the
+/// stored range fails.
+TEST_F(ForwarderSpoolTest, SkipsRefusedFramesOneByOneWhenTheStoredReadFails) {
+    const auto core = std::make_shared<OrderedCore>();
+    const auto base = x::telem::Timestamp::now() - x::telem::SECOND * 10;
+    Forwarder forwarder(
+        core,
+        {.channels = {1}, .subject = {.key = "task", .name = "task"}},
+        {.breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = header_of({1}),
+         .read_stored = [](const std::vector<std::uint32_t> &, x::telem::Timestamp)
+             -> std::pair<std::optional<x::telem::TimeRange>, x::errors::Error> {
+             return {std::nullopt, freighter::UNREACHABLE};
+         }}
+    );
+    for (int i = 1; i <= 5; i++)
+        ASSERT_NIL(
+            forwarder.write(at(static_cast<float>(i), base + x::telem::MILLISECOND * i))
+        );
+    ASSERT_EVENTUALLY_TRUE(marked(*this->spool, 1));
+    core->hold(base + x::telem::MILLISECOND * 3);
+    core->down = false;
+    ASSERT_TRUE(forwarder.retry());
+    ASSERT_EVENTUALLY_EQ(core->taken().size(), 3);
+    ASSERT_EQ(core->taken(), (std::vector<float>{3, 4, 5}));
+    ASSERT_EQ(forwarder.dropped().refused, 2);
+    ASSERT_GE(core->opens.load(), 4);
+    ASSERT_NIL(forwarder.close());
+}
+
+/// @brief it should send a refused replayed frame of several index groups again one
+/// group at a time, and drop only the groups that the Core refuses.
+TEST_F(ForwarderSpoolTest, KeepsTheValidIndexGroupsOfARefusedFrame) {
+    const auto core = std::make_shared<OrderedCore>();
+    const auto base = x::telem::Timestamp::now() - x::telem::SECOND * 10;
+    Forwarder forwarder(
+        core,
+        {.channels = {1, 2}, .subject = {.key = "task", .name = "task"}},
+        {.breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = header_of({1, 2})}
+    );
+    for (int i = 1; i <= 3; i++)
+        ASSERT_NIL(forwarder.write(
+            at(static_cast<float>(i), base + x::telem::MILLISECOND * i, 2)
+        ));
+    ASSERT_EVENTUALLY_TRUE(marked(*this->spool, 1));
+    core->hold(base + x::telem::MILLISECOND * 2);
+    core->down = false;
+    ASSERT_TRUE(forwarder.retry());
+    ASSERT_EVENTUALLY_EQ(core->taken_others().size(), 3);
+    ASSERT_EQ(core->taken_others(), (std::vector<float>{1, 2, 3}));
+    ASSERT_EQ(core->taken(), (std::vector<float>{2, 3}));
+    ASSERT_EQ(forwarder.dropped().refused, 1);
     ASSERT_NIL(forwarder.close());
     ASSERT_TRUE(this->spool->segments().empty());
 }
