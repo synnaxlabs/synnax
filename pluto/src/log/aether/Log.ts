@@ -9,10 +9,11 @@
 
 import { log } from "@synnaxlabs/client";
 import { theme } from "@synnaxlabs/lyra/theme";
-import { array, box, color, type destructor, text, xy } from "@synnaxlabs/x";
+import { array, box, color, deep, type destructor, text, xy } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { aether } from "@/aether/aether";
+import { formatsOf } from "@/log/aether/format";
 import {
   drawRows,
   drawScrollbar,
@@ -51,8 +52,10 @@ import {
   type Scrollbar,
   topOf,
 } from "@/log/aether/layout";
+import { compile, searchZ } from "@/log/aether/search";
 import { noopLogSourceSpec } from "@/log/aether/telem/noop";
 import {
+  type Filter,
   type LogEntry,
   type LogSource,
   logSourceSpecZ,
@@ -89,6 +92,11 @@ export const logStateZ = log.logZ
     // channelColors: each channel's color reference resolved for the theme (never
     // persisted)
     channelColors: z.record(z.string(), color.colorZ).default({}),
+    // filtered keeps only the lines that match the search.
+    search: searchZ.extend({ filtered: z.boolean().default(false) }).prefault({}),
+    // The oldest time a filtered log has read back to, as position holds a time. Empty
+    // when no filter runs or the reads hold every stored sample.
+    searchedTo: z.string().default(""),
     telem: logSourceSpecZ.default(noopLogSourceSpec),
     font: text.levelZ.default("p"),
     color: color.colorZ.optional(),
@@ -141,7 +149,7 @@ interface InternalState extends Paint {
   render: render.Context;
   handleError: status.ErrorHandler;
   telem: telem.MemoizedSource<LogEntry[], LogSource>;
-  configs: Record<string, log.ChannelEntry>;
+  formats: Lines["formats"];
   // Display name per channel (alias if set, otherwise server name).
   displayNames: Record<string, string>;
   // Padding to align channel names to the same width in the log.
@@ -151,6 +159,18 @@ interface InternalState extends Paint {
   stopListeningTelem?: destructor.Destructor;
   stopListeningRestore?: destructor.Destructor;
 }
+
+// Returns the filter of the source. An invalid regex filters nothing. A search matches
+// the text the log draws, so it holds the format of each channel.
+const filterOf = ({
+  channels,
+  channelDataTypes,
+  search: { text, mode, filtered },
+}: z.infer<typeof logStateZ>): Filter => {
+  const search = { text, mode };
+  if (!filtered || compile(search) == null) return { search: null, formats: {} };
+  return { search, formats: formatsOf(channels, channelDataTypes) };
+};
 
 // What one frame draws.
 interface Layout {
@@ -213,8 +233,7 @@ export class Log
       channelNamesHidden: s.channelNamesHidden,
       timestampsHidden: s.timestampsHidden,
       timeZone: s.timeZone,
-      configs: i.configs,
-      channelDataTypes: s.channelDataTypes,
+      formats: i.formats,
       displayNames: i.displayNames,
       namePadding: i.namePadding,
       wideRows: this.wideRows,
@@ -245,8 +264,7 @@ export class Log
     if (colorChanged || i.prefixColors == null)
       Object.assign(i, paletteOf(i.theme, i.textColor, s.channelColors));
     i.selectionColor = color.setOpacity(i.theme.colors.primary.z, 0.25);
-    i.configs = {};
-    for (const entry of s.channels) i.configs[entry.channel] = entry;
+    i.formats = formatsOf(s.channels, s.channelDataTypes);
     if (
       s.channels !== prev.channels ||
       s.channelNames !== prev.channelNames ||
@@ -257,6 +275,12 @@ export class Log
     // The source skips an unchanged set, so each update calls setChannels, the first
     // included.
     i.telem.wrapped.setChannels?.(s.channels.map((e) => e.channel));
+    const filter = filterOf(s);
+    // A new filter reloads the entries, so a paused view returns to its time.
+    if (s.scrolling && this.seeking == null && !deep.equal(filter, filterOf(prev)))
+      this.seeking =
+        this.entries[this.scrollState.offset - 1]?.timestamp.valueOf() ?? null;
+    i.telem.wrapped.setFilter?.(filter);
     this.entries = i.telem.value().data;
     if (s.scrolling) this.scrollBy(0);
     this.setAnchors();
@@ -274,7 +298,10 @@ export class Log
     this.reanchor();
     this.syncStatus();
     this.syncNewLines();
-    this.loadNearEdges();
+    // A page that kept no lines under the filter waits for a scroll to read on, unless
+    // the view still seeks its time.
+    if (this.seeking != null || this.internal.telem.wrapped.stalled !== true)
+      this.loadNearEdges();
     if (this.state.visible) this.requestRender("data");
   }
 
@@ -372,7 +399,8 @@ export class Log
 
   // Moves a paused view by a wheel delta. A view back on the newest entry resumes live.
   // A pause taken at the bottom starts there, so it takes a return or a downward
-  // scroll. A drag that reaches the bottom counts as a pause taken there.
+  // scroll. A drag that reaches the bottom counts as a pause taken there. A view that
+  // waits for its time stays paused.
   private scrollBy(deltaY: number): void {
     const view = this.scrollState;
     const prev = view.wheelPos;
@@ -382,14 +410,16 @@ export class Log
     if (view.offset < this.entries.length || view.tail > 0) view.awayFromEnd = true;
     else if (this.dragging) rebase(view);
     else if (
+      this.seeking == null &&
       this.internal.telem.wrapped.live !== false &&
       (view.awayFromEnd || dist < 0)
     )
       this.resume();
   }
 
+  // A log out of view reads no pages.
   private loadNearEdges(): void {
-    if (!this.state.scrolling) return;
+    if (!this.state.scrolling || !this.state.visible) return;
     const { wrapped } = this.internal.telem;
     const { offset } = this.scrollState;
     if (offset - this.visibleLineCount <= LOAD_MARGIN) wrapped.loadOlder?.();
@@ -411,9 +441,23 @@ export class Log
     const loading = this.internal.telem.value().status.variant === "loading";
     const empty = this.entries.length === 0 && !loading;
     const blank = this.entries.length === 0 && loading;
+    const searchedTo = this.searchedTo();
     const s = this.state;
-    if (empty === s.empty && loading === s.loading && blank === s.blank) return;
-    this.setState((p) => ({ ...p, empty, loading, blank }));
+    if (
+      empty === s.empty &&
+      loading === s.loading &&
+      blank === s.blank &&
+      searchedTo === s.searchedTo
+    )
+      return;
+    this.setState((p) => ({ ...p, empty, loading, blank, searchedTo }));
+  }
+
+  private searchedTo(): string {
+    const { text, mode, filtered } = this.state.search;
+    const { reached, exhausted } = this.internal.telem.wrapped;
+    if (!filtered || compile({ text, mode }) == null || exhausted !== false) return "";
+    return reached?.valueOf().toString() ?? "";
   }
 
   override afterDelete(): void {
@@ -520,19 +564,30 @@ export class Log
   // stored sample does, the view stays there. Entries that share the time all show.
   private seek(time: bigint): void {
     const { lines, entries, scrollState: view } = this;
+    const { wrapped } = this.internal.telem;
     moveView(lines, view, 0);
-    if (entries.length === 0) return;
-    const reached = time >= entries[0].timestamp.valueOf();
-    if (!reached && this.internal.telem.wrapped.exhausted === false) return;
-    if (reached) {
-      const lo = array.partitionPoint(
-        entries.length,
-        (i) => entries[i].timestamp.valueOf() > time,
-      );
-      view.offset = Math.max(topOf(lines).offset, lo);
-      view.tail = 0;
+    // Reads that reached the time hold every line after it, so the oldest line the
+    // filter kept is the place to stop.
+    const readTo = wrapped.reached?.valueOf();
+    const readPast = readTo != null && readTo <= time;
+    const waiting = !readPast && wrapped.exhausted === false;
+    if (entries.length === 0) {
+      if (!waiting) this.seeking = null;
+      return;
     }
+    const reached = time >= entries[0].timestamp.valueOf();
+    const lo = reached
+      ? array.partitionPoint(
+          entries.length,
+          (i) => entries[i].timestamp.valueOf() > time,
+        )
+      : 0;
+    view.offset = Math.max(topOf(lines).offset, lo);
+    view.tail = 0;
+    if (!reached && waiting) return;
     this.seeking = null;
+    // A view that lands on the newest entry starts there, as a pause does.
+    rebase(view);
   }
 
   selection(): Selection {

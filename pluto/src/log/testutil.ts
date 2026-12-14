@@ -26,6 +26,7 @@ export const DEFAULT_STATE = {
   selectionStart: -1,
   selectionEnd: -1,
   newLines: 0,
+  searchedTo: "",
 };
 
 const LINES = [

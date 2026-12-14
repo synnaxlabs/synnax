@@ -17,7 +17,8 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
-import { box, strings, type xy } from "@synnaxlabs/x";
+import { Text } from "@synnaxlabs/lyra/text";
+import { box, strings, TimeStamp, type xy } from "@synnaxlabs/x";
 import { type ReactElement, type ReactNode, useEffect, useRef } from "react";
 
 import { CSS } from "@/css";
@@ -84,6 +85,7 @@ export const Base = ({
   timestampPrecision,
   timeZone,
   channels,
+  search,
   emptyContent = EMPTY_CONTENT,
   color,
   telem,
@@ -105,6 +107,7 @@ export const Base = ({
     timestampPrecision,
     timeZone,
     channels,
+    search,
     color,
     telem,
     hold,
@@ -113,8 +116,16 @@ export const Base = ({
     onLeave,
   });
 
-  const { scrolling, empty, loading, blank, selectionStart, selectionEnd, newLines } =
-    state;
+  const {
+    scrolling,
+    empty,
+    loading,
+    blank,
+    selectionStart,
+    selectionEnd,
+    newLines,
+    searchedTo,
+  } = state;
 
   const resizeRef = Canvas.useRegion((b) => setState((s) => ({ ...s, region: b })));
   const containerRef = useRef<HTMLDivElement>(null);
@@ -281,8 +292,15 @@ export const Base = ({
         {loading && !blank && (
           <Icon.Loading aria-label="Loading" className={CSS.BE("log", "loading")} />
         )}
+        {searchedTo !== "" && (
+          <Text.Text level="small" color={9} className={CSS.BE("log", "searched")}>
+            Searched back to{" "}
+            {new TimeStamp(BigInt(searchedTo)).toString("dateTime", timeZone)}
+          </Text.Text>
+        )}
         <NewLinesContext value={newLines}>
-          {empty ? emptyContent : children}
+          {empty && emptyContent}
+          {children}
         </NewLinesContext>
       </div>
     </Menu.ContextMenu>
