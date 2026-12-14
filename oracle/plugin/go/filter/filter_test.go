@@ -530,7 +530,7 @@ var _ = Describe("Go Filter Plugin", func() {
 					`"a search cannot resume after a position",`,
 					"q = q.After(r.After.Key)",
 				).
-				ToNotContain("r.Order", "func (r RetrieveRequest) order()", "errors.New(").
+				ToNotContain("r.Order", "retrieveOrder(", "errors.New(").
 				ToPreserveOrder("r.Where", "r.SearchTerm", "r.After", "r.Limit")
 		})
 
@@ -578,7 +578,7 @@ var _ = Describe("Go Filter Plugin", func() {
 						"return OrderBySpanStartAfter(",
 						`"%q is not a field to sort by",`,
 					).
-					ToNotContain("errors.New(", "func (r RetrieveRequest) order(")
+					ToNotContain("errors.New(", ") order(")
 			},
 		)
 
