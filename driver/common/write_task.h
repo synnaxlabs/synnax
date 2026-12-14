@@ -39,16 +39,6 @@
 #include "driver/task/task.h"
 
 namespace driver::common {
-/// @brief common write task configuration shared across hardware control tasks.
-/// Wraps the schema-generated write config (auto_start, data_saving_disabled,
-/// device) so the field set has a single definition in the Oracle schema.
-struct BaseWriteTaskConfig : ::synnax::task::WriteConfig {
-    explicit BaseWriteTaskConfig(x::json::Parser &cfg):
-        ::synnax::task::WriteConfig(::synnax::task::WriteConfig::parse(cfg)) {
-        if (this->device.empty()) cfg.field_err("device", "this field is required");
-    }
-};
-
 class Sink : public pipeline::Sink, public pipeline::Source {
 public:
     /// @brief an output of a write task.
@@ -506,6 +496,7 @@ class WriteTask final : public driver::task::Task {
     /// wait_mu.
     void show_wait_locked() {
         this->state.set_background_warning(
+            common::Background::CoreWait,
             this->cmd_wait_warning.empty() ? this->state_wait_warning
                                            : this->cmd_wait_warning
         );
@@ -785,7 +776,15 @@ public:
             ctx,
             breaker_cfg,
             std::move(sink),
-            bypass::pipeline::create_writer_factory(ctx),
+            bypass::pipeline::create_writer_factory(
+                ctx,
+                [this](const std::string &message, const std::string &description) {
+                    this->state.set_background_warning(
+                        common::Background::Forwarder,
+                        {message, description}
+                    );
+                }
+            ),
             bypass::pipeline::create_streamer_factory(ctx, {task.name, task.name})
         ) {}
 

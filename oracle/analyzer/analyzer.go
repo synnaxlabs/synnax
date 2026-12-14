@@ -439,6 +439,7 @@ func resolveOwnTypes(c *analysisCtx) bool {
 	validateDeadOutputs(c, types)
 	validateNoVersionTag(c, types)
 	validateImex(c, types)
+	validateMigrate(c, types)
 	validateKeyTypes(c, types)
 	validateFieldOmits(c, types)
 	validateImportPlacement(c)

@@ -201,8 +201,31 @@ The Console cannot reach the Core. Hover over the status to see the reason, such
 <Problem.Fix>
 
 Check that the Core runs, the host and port are correct, and a firewall allows the port.
-For a Core with TLS, turn on **Secure**, and
+For a Core with TLS, set **Security** to **TLS**, and
 [install its certificate](/reference/enterprise/certificates) if it is self-signed.
+
+</Problem.Fix>
+</Problem.Body>
+
+### Security has no TLS (CNSA 2.0)
+
+<Problem.Body>
+<Problem.Cause>
+
+The desktop Console offers **TLS (CNSA 2.0)** only when its TLS proxy runs. The proxy
+does not start when the Console cannot read the file that `SYNNAX_CLIENT_CA_CERT` names,
+or when a PEM block in that file is damaged. The Console shows no error, and a `cnsa2`
+Core that you added before cannot connect. The Console in a browser never offers the
+item.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Make sure that the path in `SYNNAX_CLIENT_CA_CERT` is correct, that the Console can read
+the file, and that each `-----BEGIN CERTIFICATE-----` block is whole. Then restart the
+Console. If you do not need a private CA, remove the variable. A file with no PEM
+certificate does not stop the proxy, but the proxy then does not trust your CA. See
+[connect the Console to a CNSA 2.0 Core](/reference/enterprise/tls#connect-the-console-to-a-cnsa-20-core).
 
 </Problem.Fix>
 </Problem.Body>
