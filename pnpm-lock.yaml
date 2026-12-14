@@ -285,6 +285,9 @@ catalogs:
     '@synnaxlabs/arc':
       specifier: workspace:^
       version: workspace:^
+    '@synnaxlabs/bench':
+      specifier: workspace:^
+      version: workspace:^
     '@synnaxlabs/client':
       specifier: workspace:^
       version: workspace:^
@@ -783,6 +786,9 @@ importers:
       '@rollup/plugin-replace':
         specifier: 'catalog:'
         version: 6.1.0(rollup@4.62.2)
+      '@synnaxlabs/bench':
+        specifier: 'catalog:'
+        version: link:../../configs/bench
       '@synnaxlabs/eslint-config':
         specifier: 'catalog:'
         version: link:../../configs/eslint
@@ -844,6 +850,24 @@ importers:
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.6
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+
+  configs/bench:
+    devDependencies:
+      '@synnaxlabs/eslint-config':
+        specifier: 'catalog:'
+        version: link:../eslint
+      '@synnaxlabs/tsconfig':
+        specifier: 'catalog:'
+        version: link:../ts
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.6
+      eslint:
+        specifier: 'catalog:'
+        version: 10.15.0(jiti@2.7.0)(supports-color@8.1.1)
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
@@ -1456,6 +1480,9 @@ importers:
       '@synnaxlabs/arc':
         specifier: 'catalog:'
         version: link:../arc/ts
+      '@synnaxlabs/bench':
+        specifier: 'catalog:'
+        version: link:../configs/bench
       '@synnaxlabs/eslint-config':
         specifier: 'catalog:'
         version: link:../configs/eslint

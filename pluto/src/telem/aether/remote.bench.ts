@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { allocSuite } from "@synnaxlabs/bench";
 import { SyntheticCore } from "@synnaxlabs/client/testutil";
 import {
   dynamicWindow,
@@ -16,7 +17,6 @@ import {
   TimeSpan,
   TimeStamp,
 } from "@synnaxlabs/x";
-import { allocSuite } from "@synnaxlabs/x/bench";
 import { afterAll, test } from "vitest";
 
 import { telem } from "@/telem/aether";
