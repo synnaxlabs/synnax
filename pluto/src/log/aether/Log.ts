@@ -14,6 +14,7 @@ import * as z from "zod";
 
 import { aether } from "@/aether/aether";
 import {
+  drawMatches,
   drawRows,
   drawScrollbar,
   drawSelection,
@@ -52,7 +53,7 @@ import {
   type Scrollbar,
   topOf,
 } from "@/log/aether/layout";
-import { compile, searchZ } from "@/log/aether/search";
+import { compile, find, searchZ } from "@/log/aether/search";
 import { noopLogSourceSpec } from "@/log/aether/telem/noop";
 import {
   type Filter,
@@ -150,6 +151,8 @@ interface InternalState extends Paint {
   handleError: status.ErrorHandler;
   telem: telem.MemoizedSource<LogEntry[], LogSource>;
   formats: Lines["formats"];
+  // Matches the search everywhere in a value, or null when there is no valid search.
+  pattern: RegExp | null;
   // Display name per channel (alias if set, otherwise server name).
   displayNames: Record<string, string>;
   // Padding to align channel names to the same width in the log.
@@ -204,6 +207,10 @@ export class Log
   // The source and its streamed line count when the log paused. Null while live.
   private pausedAt: { source: LogSource; streamed: number } | null = null;
   private readonly wideRows: Lines["wideRows"] = new WeakMap();
+  private readonly matches = new WeakMap<
+    LogEntry,
+    { pattern: RegExp; value: string; spans: Array<[number, number]> }
+  >();
   // Whether a press drags the end of the selection.
   private dragging = false;
   // The entry of each row the last draw showed. Entries that streamed in after the draw
@@ -264,6 +271,10 @@ export class Log
     if (colorChanged || i.prefixColors == null)
       Object.assign(i, paletteOf(i.theme, i.textColor, s.channelColors));
     i.selectionColor = color.setOpacity(i.theme.colors.primary.z, 0.25);
+    i.matchColor = color.setOpacity(i.theme.colors.warning.z, 0.4);
+    const pattern = compile(s.search, "g");
+    // Keeps the pattern while the search holds, so its cached matches stay valid.
+    if (String(pattern) !== String(i.pattern)) i.pattern = pattern;
     i.formats = formatsOf(s.channels, s.channelDataTypes);
     if (
       s.channels !== prev.channels ||
@@ -525,8 +536,21 @@ export class Log
     const canvas = paint.render[CANVAS];
     const selected = selectedOf(this.state);
     if (selected != null) drawSelection(canvas, lines, paint, rows, selected);
+    const { pattern } = paint;
+    if (pattern != null)
+      drawMatches(canvas, lines, paint, rows, (row) => this.matchesOf(row, pattern));
     drawRows(canvas, lines, paint, rows);
     if (scrollbar != null) drawScrollbar(canvas, lines, paint, scrollbar);
+  }
+
+  // Returns the matches of the pattern in the value of a row's entry.
+  private matchesOf({ entry, whole }: Row, pattern: RegExp): Array<[number, number]> {
+    const key = this.entries[entry];
+    const held = this.matches.get(key);
+    if (held?.pattern === pattern && held.value === whole) return held.spans;
+    const spans = find(pattern, whole);
+    this.matches.set(key, { pattern, value: whole, spans });
+    return spans;
   }
 
   afterDraw({ rows, position }: Layout): void {

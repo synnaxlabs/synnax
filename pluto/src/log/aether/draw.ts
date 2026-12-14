@@ -11,6 +11,7 @@ import type { theme } from "@synnaxlabs/lyra/theme";
 import { box, color, xy } from "@synnaxlabs/x";
 
 import {
+  columnsOf,
   CONTENT_PADDING,
   type Lines,
   type Row,
@@ -73,6 +74,7 @@ export interface Paint extends Palette {
   font: string;
   textColor: color.Color;
   selectionColor: color.Color;
+  matchColor: color.Color;
   // Downward nudge aligning the selection band with glyph ink (see inkOffsetY).
   selectionOffsetY: number;
 }
@@ -102,6 +104,46 @@ export const drawSelection = (
       { width: box.width(region), height: (end - start + 1) * lh },
     ),
     fill: selectionColor,
+  });
+};
+
+// Returns the column of the character at index in the row's value. A negative number
+// draws its sign one column left of the value.
+const columnOf = (row: Row, index: number): number => {
+  const sign = row.first && row.value[0] === "-" ? -1 : 0;
+  const columns = row.wide ? columnsOf(row.value, 0, index) : index;
+  return row.prefix.length + sign + columns;
+};
+
+/**
+ * Draws a box behind each match in the rows. spansOf returns the matches of a row's
+ * whole value, as start and end indices.
+ */
+export const drawMatches = (
+  canvas: draw2d.Canvas,
+  { region, lineHeight: lh, charWidth }: Lines,
+  { matchColor, selectionOffsetY }: Paint,
+  rows: Row[],
+  spansOf: (row: Row) => Array<[number, number]>,
+): void => {
+  const x = box.left(region) + CONTENT_PADDING;
+  rows.forEach((row, i) => {
+    if (row.day === true || row.value.length === 0) return;
+    const end = row.start + row.value.length;
+    const y = box.top(region) + i * lh + CONTENT_PADDING + selectionOffsetY;
+    for (const [from, to] of spansOf(row)) {
+      // An empty match has nothing to draw.
+      if (from === to || to <= row.start || from >= end) continue;
+      const a = columnOf(row, Math.max(from, row.start) - row.start);
+      const b = columnOf(row, Math.min(to, end) - row.start);
+      canvas.box({
+        region: box.construct(
+          { x: x + a * charWidth, y },
+          { width: (b - a) * charWidth, height: lh },
+        ),
+        fill: matchColor,
+      });
+    }
   });
 };
 
