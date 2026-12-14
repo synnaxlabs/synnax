@@ -44,9 +44,9 @@ const countGC = (fn: () => void): number => {
 };
 
 /**
- * Measures heap bytes allocated per call of fn. Requires --expose-gc; returns NaN
- * bytes otherwise. Halves the iteration count until a run completes without a GC
- * cycle, so the heapUsed delta counts every allocation instead of survivors only.
+ * Measures heap bytes allocated per call of fn, or NaN when gc() is not available.
+ * Halves the iteration count until a run completes without a GC cycle, so the heapUsed
+ * delta counts every allocation instead of survivors only.
  */
 const measureAllocs = (fn: () => void, iters = 512): AllocMeasurement => {
   if (gc == null) return { bytesPerOp: NaN, iterations: 0 };

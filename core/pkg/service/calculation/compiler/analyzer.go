@@ -199,9 +199,8 @@ func calculationSymbols() []*symbol.Symbol {
 // analysis with diagnostics, Unresolved, Deps, and the scopes hold what the analysis
 // resolved, and the other fields are zero. Other errors give a zero result.
 type AnalysisResult struct {
-	// ChanDataType is the inferred type of the expression when combined with
-	// operations. For example, a derivative operation will convert the channels return
-	// type to Float64.
+	// ChanDataType is the data type of the output: float64 for a derivative, else the
+	// return type of the expression.
 	ChanDataType telem.DataType
 	// ExpressionReturnType is the inferred type of the calculated expression itself.
 	ExpressionReturnType types.Type
@@ -370,14 +369,10 @@ func readsOf(
 	aCtx acontext.Context[parser.IBlockContext],
 	t parser.IBlockContext,
 ) map[uint32]string {
-	funcScope, err := aCtx.Scope.GetChildByParserRule(t)
-	if err != nil {
-		return nil
-	}
-	return funcScope.Channels.Read
+	return lo.Must(aCtx.Scope.GetChildByParserRule(t)).Channels.Read
 }
 
-// keysOf returns the keys of names, in order.
+// keysOf returns the keys of names, sorted.
 func keysOf(names map[uint32]string) channel.Keys {
 	keys := make(channel.Keys, 0, len(names))
 	for k := range names {
