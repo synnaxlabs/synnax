@@ -36,6 +36,8 @@ import {
   vi,
 } from "vitest";
 
+import type { Runtime } from "@/session/runtime";
+
 // A serving Core skips the Core step, and detection reports one for every browser
 // build. The module is the only seam. A spec may still serve the page from the Core,
 // which keeps a redeemed session in a cookie.
@@ -46,7 +48,11 @@ vi.mock("@/platform/core/detectConnection", () => ({
   servesPage: () => page.served,
 }));
 
-const runtime = vi.hoisted((): { engine: "web" | "tauri" } => ({ engine: "web" }));
+const runtime = vi.hoisted(
+  (): { engine: "web" | "tauri"; tlsProxyError?: Runtime.TLSProxyError } => ({
+    engine: "web",
+  }),
+);
 
 vi.mock("@/session/runtime", async (importOriginal) => {
   const { mockRuntimeEngine } = await import("@/testutil/runtime");
@@ -68,8 +74,10 @@ import {
   createSessionConsoleWrapper,
   createStatusConsoleWrapper,
   disableActEnvironment,
+  expectProxyReason,
   getBySelector,
   renderWithStatus,
+  TLS_PROXY_ERROR,
 } from "@/testutil";
 
 const client = createTestClient();
@@ -1022,6 +1030,20 @@ describe("Auth login", () => {
     fireEvent.click(await screen.findByText(ALPHA.name));
     await screen.findByDisplayValue("ada");
     expect(note().classList).toContain(GHOST);
+  });
+
+  it("should give why the CNSA 2.0 proxy did not start after the user goes back", async () => {
+    runtime.tlsProxyError = TLS_PROXY_ERROR;
+    onTestFinished(() => {
+      runtime.tlsProxyError = undefined;
+    });
+    await renderLogin({ ...ALPHA, insecure: false, cnsa2: true });
+    fireEvent.click(await screen.findByText(BETA.name));
+    await screen.findByDisplayValue("grace");
+    fireEvent.click(getBySelector(document.body, BACK));
+    fireEvent.click(await screen.findByText(ALPHA.name));
+    await screen.findByDisplayValue("ada");
+    expectProxyReason(getBySelector(document.body, ERROR));
   });
 
   it("should keep the error space empty before any login", async () => {

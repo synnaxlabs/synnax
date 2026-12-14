@@ -60,7 +60,7 @@ var _ = Describe("Service", func() {
 				Variant: environment.PlaintextTransport{},
 			},
 			Address: net.Address{Host: "plc.example.com"},
-			APIKey:  apiKey,
+			APIKey:  &apiKey,
 		}
 		for _, override := range overrides {
 			override(&s)

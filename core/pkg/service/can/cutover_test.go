@@ -58,7 +58,6 @@ var _ = Describe("Cutover", func() {
 		devices = MustOpen(device.OpenService(ctx, device.ServiceConfig{
 			DB:     n.DB,
 			Status: services.Status,
-			Rack:   racks,
 		}))
 	})
 
@@ -85,7 +84,7 @@ var _ = Describe("Cutover", func() {
 			Properties: props,
 		}
 		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return devices.NewWriter(tx).Create(ctx, &dev)
+			return gorp.WrapWriter[device.Key, device.Device](tx).Set(ctx, dev)
 		})).To(Succeed())
 		return dev
 	}
@@ -276,7 +275,7 @@ var _ = Describe("Cutover", func() {
 			Properties: map[string]any{"port": "/dev/ttyUSB0"},
 		}
 		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return devices.NewWriter(tx).Create(ctx, &dev)
+			return gorp.WrapWriter[device.Key, device.Device](tx).Set(ctx, dev)
 		})).To(Succeed())
 		svc := open(ctx)
 		Expect(devices.NewRetrieve().Count(ctx, n.DB)).To(Equal(1))
