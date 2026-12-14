@@ -4088,9 +4088,21 @@ TEST_F(ForwarderSpoolTest, SharesTheRestOfAReplayWhenTheCoreIsLost) {
 /// @brief it should give the rest of a replay to the drainer when the drain deadline
 /// passes during it.
 TEST_F(ForwarderSpoolTest, SharesTheRestOfAReplayAtTheDrainDeadline) {
+    const auto segments = std::make_shared<std::atomic<size_t>>(0);
     this->spool = nullptr;
     this->spool = ASSERT_NIL_P(
-        spool::Spool::open({.dir = this->dir, .segment_bytes = 1, .disk = FREE_DISK})
+        spool::Spool::open(
+            {.dir = this->dir,
+             .segment_bytes = 1,
+             .on_create =
+                 [segments](const std::filesystem::path &path) {
+                     // The spool creates a segment under a temporary name.
+                     if (path.filename().string().find(".seg") != std::string::npos)
+                         ++*segments;
+                     return x::errors::NIL;
+                 },
+             .disk = FREE_DISK}
+        )
     );
     const auto server = std::make_shared<GatedFactory>();
     Forwarder forwarder(
@@ -4102,13 +4114,21 @@ TEST_F(ForwarderSpoolTest, SharesTheRestOfAReplayAtTheDrainDeadline) {
          .spool = this->spool,
          .segment_header = segment_header()}
     );
+    x::defer::defer release([&server] { server->allow(1000); });
     ASSERT_NIL(forwarder.write(frame(0)));
     ASSERT_EVENTUALLY_EQ(server->started.load(), 1);
     constexpr int frames = 20;
     for (int i = 1; i < frames; i++)
         ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
-    server->allow(8);
-    ASSERT_EVENTUALLY_EQ(server->started.load(), 9);
+    // The spill stores each frame past the budget in its own segment, and ends a
+    // segment before it creates the next, so the replay waits for at most one.
+    for (size_t i = 1; i <= 15; i++)
+        ASSERT_EVENTUALLY_GE(segments->load(), i);
+    // Each replayed frame reads its own segment, so the frames go one at a time.
+    for (size_t i = 1; i <= 8; i++) {
+        server->allow(1);
+        ASSERT_EVENTUALLY_EQ(server->started.load(), i + 1);
+    }
     std::thread closer([&forwarder] { ASSERT_NIL(forwarder.close()); });
     ASSERT_EVENTUALLY_TRUE(server->cancelled());
     server->allow(1);
