@@ -216,8 +216,8 @@ StatusDetails::to_proto() const {
         if (err) return {{}, err};
         pb.set_state(v);
     }
-    pb.set_tx_errors(this->tx_errors);
-    pb.set_rx_errors(this->rx_errors);
+    if (this->tx_errors.has_value()) pb.set_tx_errors(*this->tx_errors);
+    if (this->rx_errors.has_value()) pb.set_rx_errors(*this->rx_errors);
     pb.set_error_frames(this->error_frames);
     pb.set_dropped(this->dropped);
     pb.set_overruns(this->overruns);
@@ -239,8 +239,8 @@ StatusDetails::from_proto(const ::service::can_bus::pb::StatusDetails &pb) {
         if (err) return {{}, err};
         cpp.state = v;
     }
-    cpp.tx_errors = pb.tx_errors();
-    cpp.rx_errors = pb.rx_errors();
+    if (pb.has_tx_errors()) cpp.tx_errors = pb.tx_errors();
+    if (pb.has_rx_errors()) cpp.rx_errors = pb.rx_errors();
     cpp.error_frames = pb.error_frames();
     cpp.dropped = pb.dropped();
     cpp.overruns = pb.overruns();

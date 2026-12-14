@@ -45,8 +45,8 @@ inline StatusDetails StatusDetails::parse(x::json::Parser parser) {
         .bus = parser.field<Key>("bus"),
         .connected = parser.field<bool>("connected", false),
         .state = parser.field<std::string>("state", "closed"),
-        .tx_errors = parser.field<std::uint16_t>("tx_errors", 0),
-        .rx_errors = parser.field<std::uint16_t>("rx_errors", 0),
+        .tx_errors = parser.field<std::optional<std::uint16_t>>("tx_errors"),
+        .rx_errors = parser.field<std::optional<std::uint16_t>>("rx_errors"),
         .error_frames = parser.field<std::uint64_t>("error_frames", 0),
         .dropped = parser.field<std::uint64_t>("dropped", 0),
         .overruns = parser.field<std::uint64_t>("overruns", 0),
@@ -59,8 +59,8 @@ inline x::json::json StatusDetails::to_json() const {
     j["bus"] = this->bus.to_json();
     j["connected"] = this->connected;
     j["state"] = this->state;
-    j["tx_errors"] = this->tx_errors;
-    j["rx_errors"] = this->rx_errors;
+    if (this->tx_errors.has_value()) j["tx_errors"] = *this->tx_errors;
+    if (this->rx_errors.has_value()) j["rx_errors"] = *this->rx_errors;
     j["error_frames"] = this->error_frames;
     j["dropped"] = this->dropped;
     j["overruns"] = this->overruns;

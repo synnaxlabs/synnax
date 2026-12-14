@@ -56,8 +56,6 @@ describe("statusDetailsZ", () => {
       ...DETAILS,
       connected: false,
       state: "closed",
-      txErrors: 0,
-      rxErrors: 0,
       errorFrames: 0,
       dropped: 0,
       overruns: 0,

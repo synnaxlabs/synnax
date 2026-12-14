@@ -108,15 +108,15 @@ export const statusDetailsZ = z.object({
   /** state is the state of the bus. */
   state: stateZ.default("closed"),
   /**
-   * txErrors is the transmit error counter of the controller, or 0 while the adapter is
-   * closed.
+   * txErrors is the transmit error counter of the controller. It is unset while the
+   * adapter is closed, and when the adapter does not report it.
    */
-  txErrors: zod.uint16.default(0),
+  txErrors: zod.uint16.optional(),
   /**
-   * rxErrors is the receive error counter of the controller, or 0 while the adapter is
-   * closed.
+   * rxErrors is the receive error counter of the controller. It is unset while the
+   * adapter is closed, and when the adapter does not report it.
    */
-  rxErrors: zod.uint16.default(0),
+  rxErrors: zod.uint16.optional(),
   /**
    * errorFrames is the number of error frames that the adapter reported since the first
    * task on the bus started.

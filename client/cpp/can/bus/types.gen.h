@@ -179,12 +179,12 @@ struct StatusDetails {
     bool connected = false;
     /// @brief state is the state of the bus.
     std::string state = STATE_CLOSED;
-    /// @brief tx_errors is the transmit error counter of the controller, or 0 while the
-    /// adapter is closed.
-    std::uint16_t tx_errors = 0;
-    /// @brief rx_errors is the receive error counter of the controller, or 0 while the
-    /// adapter is closed.
-    std::uint16_t rx_errors = 0;
+    /// @brief tx_errors is the transmit error counter of the controller. It is unset
+    /// while the adapter is closed, and when the adapter does not report it.
+    std::optional<std::uint16_t> tx_errors;
+    /// @brief rx_errors is the receive error counter of the controller. It is unset
+    /// while the adapter is closed, and when the adapter does not report it.
+    std::optional<std::uint16_t> rx_errors;
     /// @brief error_frames is the number of error frames that the adapter reported
     /// since the first task on the bus started.
     std::uint64_t error_frames = 0;

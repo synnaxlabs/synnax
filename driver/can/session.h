@@ -227,7 +227,8 @@ private:
     /// @brief sets the filters of the port when the subscriptions changed.
     x::errors::Error apply();
     /// @brief restarts a controller that is bus-off once its wait passes.
-    void restart();
+    /// @returns MISSING_ERROR when the adapter is removed.
+    x::errors::Error restart();
     /// @brief gives each frame of batch that has an adapter time its host time.
     void align(Batch &batch);
     /// @brief gives each frame of batch to each subscription whose filters match it.

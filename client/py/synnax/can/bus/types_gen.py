@@ -125,10 +125,10 @@ class StatusDetails(BaseModel):
         connected: Is true when a task on the bus holds its adapter open, and false
             while the controller is bus-off.
         state: Is the state of the bus.
-        tx_errors: Is the transmit error counter of the controller, or 0 while the
-            adapter is closed.
-        rx_errors: Is the receive error counter of the controller, or 0 while the
-            adapter is closed.
+        tx_errors: Is the transmit error counter of the controller. It is unset while
+            the adapter is closed, and when the adapter does not report it.
+        rx_errors: Is the receive error counter of the controller. It is unset while the
+            adapter is closed, and when the adapter does not report it.
         error_frames: Is the number of error frames that the adapter reported since the
             first task on the bus started.
         dropped: Is the number of frames that the host lost since the first task on the
@@ -141,8 +141,8 @@ class StatusDetails(BaseModel):
     bus: Key
     connected: bool = False
     state: State = "closed"
-    tx_errors: int = Field(default=0, ge=0, le=65535)
-    rx_errors: int = Field(default=0, ge=0, le=65535)
+    tx_errors: int | None = Field(default=None, ge=0, le=65535)
+    rx_errors: int | None = Field(default=None, ge=0, le=65535)
     error_frames: int = Field(default=0, ge=0, le=18446744073709551615)
     dropped: int = Field(default=0, ge=0, le=18446744073709551615)
     overruns: int = Field(default=0, ge=0, le=18446744073709551615)

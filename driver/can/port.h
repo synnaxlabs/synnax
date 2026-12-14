@@ -12,6 +12,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -57,7 +58,9 @@ struct ErrorCounters {
 /// @brief Health is the condition of the controller of a port.
 struct Health {
     ErrorState state = ErrorState::ACTIVE;
-    ErrorCounters errors;
+    /// @brief errors holds the error counters, or nothing when the adapter does not
+    /// report them.
+    std::optional<ErrorCounters> errors;
 
     bool operator==(const Health &) const = default;
 };
@@ -111,8 +114,8 @@ public:
 
     /// @brief puts a controller that is bus-off back on the bus. The health of a later
     /// read tells whether it stays there.
-    /// @returns transport::CONFIG_ERROR when the Driver cannot restart it. The message
-    /// tells the user what to do.
+    /// @returns MISSING_ERROR when the adapter is removed, and transport::CONFIG_ERROR
+    /// when the Driver cannot restart it now, with why. Another call tries again.
     virtual x::errors::Error restart() = 0;
 
     /// @brief closes the port. No call may run on the port during or after the close.
