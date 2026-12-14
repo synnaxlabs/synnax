@@ -70,6 +70,7 @@ var _ = Describe("DescribeGroups", func() {
 				)
 			},
 			Group: func(ctx context.Context, key port.Key) *group.Key {
+				GinkgoHelper()
 				var p port.Port
 				Expect(svc.NewRetrieve().
 					Where(port.MatchKeys(key)).
