@@ -231,14 +231,15 @@ inline std::vector<std::string> built_integrations() {
 /// @brief checks the integrations that field of parser names. A value that is no
 /// integration binds an error that lists the valid values. An integration that this
 /// build does not run binds an error that lists the supported ones, unless
-/// ignore_unbuilt is true: then it gets a warning and is left out. Returns the values
-/// that this build runs.
+/// ignore_unbuilt is true: then it is left out, with a warning if warn is true. Returns
+/// the values that this build runs.
 template<typename Parser>
 std::vector<std::string> check_integrations(
     Parser &parser,
     const std::string &field,
     const std::vector<std::string> &values,
-    const bool ignore_unbuilt = false
+    const bool ignore_unbuilt = false,
+    const bool warn = true
 ) {
     const auto built = built_integrations();
     const auto join = [](const auto &list) {
@@ -257,10 +258,11 @@ std::vector<std::string> check_integrations(
             );
         else if (std::ranges::find(built, v) != built.end())
             runs.push_back(v);
-        else if (ignore_unbuilt)
-            LOG(WARNING) << "[driver] ignoring the " << v << " integration in " << field
-                         << ", which this Driver does not support";
-        else
+        else if (ignore_unbuilt) {
+            if (warn)
+                LOG(WARNING) << "[driver] ignoring the " << v << " integration in "
+                             << field << ", which this Driver does not support";
+        } else
             parser.field_err(
                 field,
                 "this Driver does not support the \"" + v +

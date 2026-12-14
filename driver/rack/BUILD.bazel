@@ -215,6 +215,7 @@ cc_test(
     tags = ["requires-core"],
     deps = [
         "//client/cpp/testutil",
+        "//driver/common:testutil",
         "//driver/http",
         "//driver/journal",
         "//driver/outbox",
