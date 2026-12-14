@@ -69,5 +69,9 @@ func MatchSecret(hash, secret []byte) (match, stale bool) {
 		sum := sha256.Sum256(secret)
 		return subtle.ConstantTimeCompare(hash, sum[:]) == 1, true
 	}
-	return subtle.ConstantTimeCompare(hash, HashSecret(secret)) == 1, false
+	if len(hash) != 1+sha512.Size384 || hash[0] != sha384Tag {
+		return false, false
+	}
+	sum := sha512.Sum384(secret)
+	return subtle.ConstantTimeCompare(hash[1:], sum[:]) == 1, false
 }
