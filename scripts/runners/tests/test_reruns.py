@@ -70,10 +70,12 @@ def step(
     commanded: tuple[sy.TimeStamp, bool] | None = (STARTED, True),
     now: sy.TimeStamp = NOW,
     ended: sy.TimeStamp | None = ENDED,
+    found_at: sy.TimeStamp | None = None,
 ) -> None:
     r.step(
         cut={RUNNER: (RUN, ended)},
         states={RUNNER: state},
+        found_at=now if found_at is None else found_at,
         commanded={} if commanded is None else {RUNNER: commanded},
         now=now,
     )
@@ -170,6 +172,16 @@ class TestReruns:
         step(reruns)
         assert server.reruns == [RUN]
 
+    def test_should_judge_a_cut_by_the_time_of_the_ec2_read(
+        self, reruns: Reruns, server: Server
+    ) -> None:
+        server.runs[RUN] = run()
+        read = NOW - 5 * sy.TimeSpan.SECOND
+        # A slow cycle ends long after the read that found the instance running.
+        step(reruns, state="running", found_at=read, now=NOW + sy.TimeSpan.MINUTE)
+        step(reruns, now=NOW + 2 * sy.TimeSpan.MINUTE)
+        assert server.reruns == [RUN]
+
     def test_should_not_rerun_a_job_that_failed_before_the_stop(
         self, reruns: Reruns, server: Server
     ) -> None:
@@ -237,7 +249,7 @@ class TestRestart:
         step(create(client, server, state))
         server.runs[RUN] = run()
         create(client, server, state).step(
-            cut={}, states={}, commanded={}, now=NOW + sy.TimeSpan.HOUR
+            cut={}, states={}, found_at=NOW, commanded={}, now=NOW + sy.TimeSpan.HOUR
         )
         assert server.reruns == [RUN]
 
@@ -247,12 +259,12 @@ class TestRestart:
         server.runs[RUN] = run()
         step(create(client, server, state))
         create(client, server, state).step(
-            cut={}, states={}, commanded={}, now=NOW + sy.TimeSpan.HOUR
+            cut={}, states={}, found_at=NOW, commanded={}, now=NOW + sy.TimeSpan.HOUR
         )
         assert server.reruns == [RUN]
 
     def test_should_start_empty_without_a_file(
         self, reruns: Reruns, server: Server
     ) -> None:
-        reruns.step(cut={}, states={}, commanded={}, now=NOW)
+        reruns.step(cut={}, states={}, found_at=NOW, commanded={}, now=NOW)
         assert server.requests == []

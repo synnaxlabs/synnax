@@ -78,6 +78,7 @@ class Reruns:
         *,
         cut: dict[str, tuple[int, sy.TimeStamp | None]],
         states: dict[str, str],
+        found_at: sy.TimeStamp,
         commanded: dict[str, tuple[sy.TimeStamp, bool]],
         now: sy.TimeStamp,
     ) -> None:
@@ -87,11 +88,12 @@ class Reruns:
         :param cut: The run of each runner's job that a stop now would cut short, and
             when the job ended, None while it runs.
         :param states: The EC2 state of each runner's instance.
+        :param found_at: When EC2 was read for states.
         :param commanded: The time and value of the scaler's last start (True) or stop
             (False) of each runner's instance.
         """
         before = set(self.waiting)
-        self.up |= {r: now for r, state in states.items() if state == "running"}
+        self.up |= {r: found_at for r, state in states.items() if state == "running"}
         for runner, (run, ended) in sorted(cut.items()):
             if run in self.seen or not outside(
                 states.get(runner), commanded.get(runner), ended=ended

@@ -296,6 +296,8 @@ class Controller:
         )
 
     def cycle(self, timer: sy.Timer) -> None:
+        # An instance the read finds running still ran at the start of the read.
+        found_at = sy.TimeStamp.now()
         (listed, labels), found = self.fetch()
         self.runners.add(labels)
         labels = self.runners.labels()
@@ -353,6 +355,7 @@ class Controller:
         self.reruns.step(
             cut=self.jobs.cut_short(now),
             states=scaled_states(self.known, labels=labels, found=found),
+            found_at=found_at,
             commanded=self.scaler.commander.commanded,
             now=now,
         )
