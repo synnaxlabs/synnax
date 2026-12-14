@@ -3859,7 +3859,7 @@ var _ = Describe("Text", func() {
 
 			adder() -> print()`
 			parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-			Expect(parsedText.AST).ToNot(BeNil())
+			Expect(parsedText.AST.AllTopLevelItem()).To(HaveLen(4))
 		})
 	})
 
@@ -3988,8 +3988,8 @@ var _ = Describe("Text", func() {
 				Expect(inter.Edges).To(HaveLen(1))
 
 				exprNode := inter.Nodes[0]
-				Expect(exprNode.Key).ToNot(BeEmpty())
-				Expect(exprNode.Type).ToNot(BeEmpty())
+				Expect(exprNode.Key).To(Equal("expression_0_0"))
+				Expect(exprNode.Type).To(Equal("expression_0"))
 
 				printNode := findNodeByKey(inter.Nodes, "print_0")
 				Expect(printNode.Type).To(Equal("print"))
