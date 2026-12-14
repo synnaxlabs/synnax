@@ -12,7 +12,9 @@
 name: Save cache
 description:
   Saves a cache. With delete-older, it first deletes the other main caches of the same
-  kind, and then fails if the save did not land, which needs actions write.
+  kind, and then looks up to 5 times, 6 seconds apart, for main to list the new cache,
+  which needs actions write. It fails if the cache is still not listed, but only warns
+  when the cache store is full, since GitHub can then evict the cache at once.
 
 inputs:
   key:
