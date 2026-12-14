@@ -183,7 +183,13 @@ var _ = Describe("C++ aliases", func() {
 		Entry("a distinct type over an alias of an array", "",
 			"struct Names : private std::vector<std::string> {"),
 		Entry("a distinct type over an alias of a fixed-size array", "",
-			"struct Corners : private std::array<double, 4> {"),
+			"struct Corners : private std::array<double, 4> {",
+			"Corners(const Base& init) : Base(init) {}"),
+		Entry("a distinct fixed-size array default", `
+			Panel struct {
+				corners Corners = [1, 2, 3, 4]
+			}
+		`, "Corners corners = {{{1, 2, 3, 4}}};"),
 		Entry("a variant payload's proto message", `
 			Node union on variant {
 				valve Valve
