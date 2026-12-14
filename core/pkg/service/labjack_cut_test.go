@@ -54,7 +54,11 @@ var _ = Describe("LabJack cut", func() {
 	It("Should point policies on a legacy LabJack device at the moved device", func(
 		ctx SpecContext,
 	) {
-		one := storeRetrievePolicy(ctx, node.DB, device.ResourceID("470010001"))
+		one := storeRetrievePolicy(
+			ctx,
+			node.DB,
+			device.Device{Key: "470010001"}.ResourceID(),
+		)
 		every := storeRetrievePolicy(
 			ctx,
 			node.DB,

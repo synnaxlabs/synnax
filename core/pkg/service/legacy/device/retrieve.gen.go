@@ -289,25 +289,6 @@ func MatchModels(vals ...string) Filter {
 	}
 }
 
-// MatchNames returns a filter for
-// devices whose Name matches any of the
-// provided values.
-func MatchNames(vals ...string) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Device] {
-		keys := make([]string, len(vals))
-		for i, v := range vals {
-			keys[i] = compare.TextKey(string(v))
-		}
-		want := set.New(vals...)
-		return gorp.And(
-			r.indexes.name.Filter(keys...),
-			gorp.Match(func(_ gorp.Context, e *Device) (bool, error) {
-				return want.Contains(e.Name), nil
-			}),
-		)
-	}
-}
-
 // MatchGroups returns a filter for devices
 // whose Group matches any of the provided
 // values.
