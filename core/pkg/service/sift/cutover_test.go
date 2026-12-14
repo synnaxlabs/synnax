@@ -285,7 +285,7 @@ var _ = Describe("DeviceMigration", func() {
 			existing.Key = device.TypedKey(dev.Key)
 			existing.Rack = rackKey
 			existing.Name = "Staging"
-			existing.APIKey = apiKey
+			existing.APIKey = &apiKey
 			existing.Address.Host = "staging.siftstack.com"
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return siftSvc.Environments.NewWriter(tx).Create(ctx, &existing)
