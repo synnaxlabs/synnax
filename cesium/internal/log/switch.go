@@ -122,17 +122,18 @@ func (l *Log) advance() {
 // past the frame that a later header links to, so the removal must be durable before
 // the next frame. A failed sync, or a removal that is not durable, fails the log.
 func (l *Log) discardNext(err error) {
-	next := l.gen + 1
-	if !errors.Is(err, ErrSyncFailed) {
-		rmErr := l.cfg.FS.Remove(Name(next))
-		if rmErr == nil {
-			rmErr = l.cfg.FS.SyncDir("")
-		}
-		if rmErr == nil {
-			l.Prepared(next, err)
-			return
-		}
-		err = errors.Join(ErrSyncFailed, rmErr, err)
+	if errors.Is(err, ErrSyncFailed) {
+		l.fail(err)
+		return
 	}
-	l.fail(err)
+	next := l.gen + 1
+	rmErr := l.cfg.FS.Remove(Name(next))
+	if rmErr == nil {
+		rmErr = l.cfg.FS.SyncDir("")
+	}
+	if rmErr != nil {
+		l.fail(errors.Join(ErrSyncFailed, rmErr, err))
+		return
+	}
+	l.Prepared(next, err)
 }

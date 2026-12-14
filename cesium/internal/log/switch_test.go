@@ -64,12 +64,14 @@ var _ = Describe("Switch", func() {
 	for fsName, makeFS := range fstestutil.FileSystems {
 		Context(fsName, func() {
 			var (
-				fs    *opfs.FS
-				l     *log.Log
-				ran   chan error
-				hook  *durables
-				calls *switches
-				clock *timetestutil.Clock
+				// faulty fails the operations that fs cannot.
+				faulty *fstestutil.FaultyFS
+				fs     *opfs.FS
+				l      *log.Log
+				ran    chan error
+				hook   *durables
+				calls  *switches
+				clock  *timetestutil.Clock
 				// closed matches the error of the Close of l.
 				closed types.GomegaMatcher
 			)
@@ -78,7 +80,8 @@ var _ = Describe("Switch", func() {
 			open := func(answer func(next uint64)) {
 				GinkgoHelper()
 				var answers sync.WaitGroup
-				fs = opfs.New(makeFS(), "write", "sync", "syncdir")
+				faulty = fstestutil.WrapFaultyFS(makeFS())
+				fs = opfs.New(faulty, "write", "sync", "syncdir")
 				hook, calls, closed = &durables{}, &switches{}, Succeed()
 				clock = timetestutil.NewClock(time.Unix(0, 0))
 				Expect(log.Prepare(fs, generation, logSize)).To(Succeed())
@@ -465,13 +468,41 @@ var _ = Describe("Switch", func() {
 				},
 			)
 
+			It(
+				"Should keep a Switch whose next header fails, and switch once the "+
+					"next file is ready again",
+				func() {
+					done := make(chan uint64, 4)
+					open(func(next uint64) {
+						ready(next)
+						done <- next
+					})
+					Eventually(done, zeroFill).
+						Should(Receive(Equal(uint64(generation + 1))))
+					MustSucceed(l.Append(commitEntry(64)).Wait())
+					faulty.SetOptions(
+						fstestutil.WithFailWriteAt(log.Name(generation + 1)),
+					)
+					l.Switch()
+					Eventually(func() (bool, error) {
+						return fs.Exists(log.Name(generation + 1))
+					}).Should(BeFalse())
+					faulty.SetOptions()
+					// This ack comes after the step of the failed switch.
+					MustSucceed(l.Append(commitEntry(64)).Wait())
+					Expect(prepared()).To(Equal([]uint64{4}))
+					clock.Advance(retry)
+					MustSucceed(l.Append(commitEntry(64)).Wait())
+					Eventually(switchedTo, zeroFill).Should(Equal([]uint64{4}))
+				},
+			)
+
 			DescribeTable(
-				"Should fail the log until a restart when a sync of the switch "+
-					"fails",
+				"Should fail the log until a restart when the switch fails at",
 				func(fail func(err error)) {
 					openReady()
 					half()
-					fault := errors.New("disk failed a sync")
+					fault := fstestutil.ErrFault
 					fail(fault)
 					failed := SatisfyAll(
 						MatchError(log.ErrSyncFailed),
@@ -489,6 +520,16 @@ var _ = Describe("Switch", func() {
 				},
 				Entry("the sync of the next header", func(err error) {
 					fs.FailSync(log.Name(generation+1), err)
+				}),
+				Entry("the removal of a file whose header failed", func(err error) {
+					fs.FailWrite(errors.New("no space left on device"))
+					if err == nil {
+						faulty.SetOptions()
+						return
+					}
+					faulty.SetOptions(
+						fstestutil.WithFailRemove(log.Name(generation + 1)),
+					)
 				}),
 				Entry("the sync of the removal of a file whose header failed", func(
 					err error,

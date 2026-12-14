@@ -29,9 +29,9 @@ var (
 	errFull = errors.New("log file is full")
 	// ErrClosed is the error of an entry appended after Close.
 	ErrClosed = errors.New("log is closed")
-	// ErrSyncFailed is the error of each entry after a failed sync of the log. Until
-	// the next start, it is unknown whether the log holds the entries of the failed
-	// frame.
+	// ErrSyncFailed is the error of each entry after a failed sync of the log, or after
+	// the log could not remove a next log whose header failed. Until the next start, it
+	// is unknown whether the log holds the entries of the failed frame.
 	ErrSyncFailed = errors.New("log sync failed")
 )
 
@@ -114,8 +114,8 @@ type Config struct {
 	//
 	// [REQUIRED]
 	Prepare func(next uint64)
-	// PrepareRetry is the least time from a failed answer to Prepare until the log asks
-	// for the file again, on the first frame past three quarters after it.
+	// PrepareRetry is the least time after the file of the next log fails, in its
+	// Prepare or at its header, until the log asks for it again, as Prepared says.
 	//
 	// [OPTIONAL] Default: 1 second
 	PrepareRetry time.Duration
@@ -209,7 +209,7 @@ type Log struct {
 		err     error
 		closing bool
 		// prepared is the newest generation whose file is ready, and prepareErr the
-		// error of the last Prepare that failed, answered at failedAt.
+		// last failure of the next file, in its Prepare or at its header, at failedAt.
 		prepared   uint64
 		prepareErr error
 		failedAt   time.Time
@@ -328,7 +328,8 @@ func (l *Log) openFile(generation uint64) (xfs.File, int64, error) {
 }
 
 // open opens the prepared file of the log of generation, writes and syncs both copies
-// of its header, and makes it the file that frames go to.
+// of its header, and makes it the file that frames go to. A failed sync of the header
+// returns an error that wraps ErrSyncFailed.
 func (l *Log) open(generation uint64) error {
 	file, size, err := l.openFile(generation)
 	if err != nil {
