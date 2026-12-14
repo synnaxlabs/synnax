@@ -562,7 +562,11 @@ func (s *Service[T, E]) Export(
 	snap gorp.Snapshot,
 	key uuid.UUID,
 ) (any, error) {
-	return s.retrieve(ctx, snap, key)
+	e, err := s.retrieve(ctx, snap, key)
+	if err != nil {
+		return nil, err
+	}
+	return *e, nil
 }
 
 // Hash implements Store.
