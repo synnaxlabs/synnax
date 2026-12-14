@@ -857,8 +857,11 @@ jobs:
           cargo test --features desktop --no-run -vv \
             --target-dir target/llvm-cov-target > ../../cov-build.log 2>&1 || true
           grep -E "crate-name (desktop|synnax_console|build_script_build)" ../../cov-build.log \
-            | sed 's/--check-cfg [^ ]*//g; s/--extern [^ ]*//g; s/-L [^ ]*//g' \
-            | cut -c1-2500 || true
+            | sed -E 's/^.*CARGO_PRIMARY_PACKAGE=1//' \
+            | grep -oE "(__CARGO[A-Z_]*=[^&]*|RUSTC_WRAPPER=[^&]*|[^ ]*\.exe'?|--crate-name [^ ]*|--test|-C [^ ]*|--cfg coverage|-Cinstrument[^ ]*|\.lib)" \
+            | tr '\n' ' ' || true
+          echo
+          grep -E "crate-name desktop" ../../cov-build.log | tail -1 | tail -c 3000 || true
           grep -E "^error|warning: " ../../cov-build.log | head -20 || true
 
       - name: Upload coverage
