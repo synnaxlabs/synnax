@@ -90,11 +90,13 @@ type taskRun struct {
 // errTaskStopped is the cause of a task Run that the Driver stops.
 var errTaskStopped = errors.New("task stopped")
 
-// stop cancels the Run of i and waits for it to return, then stops the task.
+// stop stops the task while its Run still runs, so the task can drain on the ctx of
+// Run. It then cancels that Run and waits for it to return.
 func (i instance) stop() error {
+	err := i.task.Stop()
 	i.run.cancel(errTaskStopped)
 	<-i.run.done
-	return i.task.Stop()
+	return err
 }
 
 // commandSink is a confluence sink that processes incoming command frames.

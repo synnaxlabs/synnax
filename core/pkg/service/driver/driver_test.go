@@ -511,10 +511,12 @@ var _ = Describe("Driver", func() {
 
 	Describe("Task runs", func() {
 		// runFactory builds the task of key with a Run that closes running, then
-		// returns when its ctx ends. A Stop closes stopped once Run returned.
+		// returns when its ctx ends. A Stop closes stopped and records in live whether
+		// Run still ran.
 		runFactory := func(
 			key task.Key,
 			running, returned, stopped chan struct{},
+			live *atomic.Bool,
 		) driver.Factory {
 			return &mockFactory{
 				name: "test",
@@ -533,11 +535,11 @@ var _ = Describe("Driver", func() {
 						stopFunc: func() error {
 							select {
 							case <-returned:
-								close(stopped)
-								return nil
 							default:
-								return errors.New("stopped before Run returned")
+								live.Store(true)
 							}
+							close(stopped)
+							return nil
 						},
 					}, nil
 				},
@@ -551,7 +553,8 @@ var _ = Describe("Driver", func() {
 				returned = make(chan struct{})
 				stopped  = make(chan struct{})
 			)
-			openDriver(ctx, runFactory(t.Key, running, returned, stopped))
+			var live atomic.Bool
+			openDriver(ctx, runFactory(t.Key, running, returned, stopped, &live))
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return taskService.NewWriter(tx).Create(ctx, &t)
 			})).To(Succeed())
@@ -562,6 +565,9 @@ var _ = Describe("Driver", func() {
 				return taskService.NewWriter(tx).Delete(ctx, t.Key, false)
 			})).To(Succeed())
 			Eventually(stopped).Should(BeClosed())
+			// The Driver stops the task while its Run runs, then ends that Run.
+			Expect(live.Load()).To(BeTrue())
+			Eventually(returned).Should(BeClosed())
 		})
 
 		It("should run a stored task once Run starts", func(ctx SpecContext) {
@@ -579,13 +585,15 @@ var _ = Describe("Driver", func() {
 				returned = make(chan struct{})
 				stopped  = make(chan struct{})
 			)
-			d := openDriver(ctx, runFactory(t.Key, running, returned, stopped))
+			var live atomic.Bool
+			d := openDriver(ctx, runFactory(t.Key, running, returned, stopped, &live))
 			Eventually(running).Should(BeClosed())
 			// Driver.Run returns only after the Run of each task returns.
 			d.stop()
 			Expect(returned).To(BeClosed())
 			Expect(d.Close()).To(Succeed())
 			Expect(stopped).To(BeClosed())
+			Expect(live.Load()).To(BeFalse())
 		})
 
 		It(
@@ -869,12 +877,12 @@ var _ = Describe("Driver", func() {
 								close(returned)
 								return nil
 							},
-							// Only a Stop after Run returns counts.
+							// Only a Stop while Run runs counts.
 							stopFunc: func() error {
 								select {
 								case <-returned:
-								default:
 									return nil
+								default:
 								}
 								if t.Key == taskKey.Load() {
 									stopCount.Add(1)
@@ -1163,12 +1171,12 @@ var _ = Describe("Driver", func() {
 								close(returned)
 								return nil
 							},
-							// Only a Stop after Run returns counts.
+							// Only a Stop while Run runs counts.
 							stopFunc: func() error {
 								select {
 								case <-returned:
-								default:
 									return nil
+								default:
 								}
 								if t.Key == taskKey.Load() {
 									stopped.Store(true)
