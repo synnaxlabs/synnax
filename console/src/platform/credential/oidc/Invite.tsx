@@ -98,7 +98,7 @@ const noLinkReason = (core: Session.Core.Core): string | null => {
 };
 
 interface IssuedProps {
-  core: Session.Core.Core | null;
+  core?: Session.Core.Core;
   token: string;
 }
 
