@@ -27,15 +27,18 @@ var _ = Describe("Group", func() {
 	var (
 		db      *domain.DB
 		changes []telem.TimeRange
+		// callers holds the revealer value of the ctx of each change.
+		callers []any
 	)
 
 	BeforeEach(func() {
-		changes = nil
+		changes, callers = nil, nil
 		db = MustOpen(domain.Open(domain.Config{
 			FS:              FileSystems["memFS"](),
 			Instrumentation: PanicLogger(),
-			OnHistoryChange: func(_ context.Context, tr telem.TimeRange) {
+			OnHistoryChange: func(ctx context.Context, tr telem.TimeRange) {
 				changes = append(changes, tr)
+				callers = append(callers, ctx.Value(revealer{}))
 			},
 		}))
 	})
@@ -76,6 +79,31 @@ var _ = Describe("Group", func() {
 		GinkgoHelper()
 		return MustSucceed(testutil.ReadDomain(ctx, db, telem.TimeRangeMax))
 	}
+
+	Describe("History changes", func() {
+		// stageBefore stages a commit in g to a domain before the last one, which is a
+		// history change.
+		stageBefore := func(ctx context.Context, g *domain.Group) *domain.Writer {
+			GinkgoHelper()
+			commitIn(ctx, openWriter(ctx, 30), 40, nil)
+			w := MustSucceed(db.OpenWriter(ctx, domain.WriterConfig{
+				Start: 10 * telem.SecondTS,
+			}))
+			commitIn(context.WithValue(ctx, revealer{}, "commit"), w, 20, g)
+			Expect(changes).To(BeEmpty())
+			return w
+		}
+
+		It("Should report a published change on the ctx of Publish",
+			func(ctx SpecContext) {
+				var g domain.Group
+				w := stageBefore(ctx, &g)
+				g.Publish(context.WithValue(ctx, revealer{}, "publish"))
+				Expect(changes).To(Equal([]telem.TimeRange{seconds(10, 20)}))
+				Expect(callers).To(Equal([]any{"publish"}))
+				Expect(w.Close(ctx)).To(Succeed())
+			})
+	})
 
 	Describe("Publish", func() {
 		It("Should hide a new domain until the group publishes", func(ctx SpecContext) {
@@ -438,3 +466,6 @@ var _ = Describe("Group", func() {
 			})
 	})
 })
+
+// revealer is the ctx key of the call that a spec expects a history change on.
+type revealer struct{}
