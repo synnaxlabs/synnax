@@ -1718,16 +1718,18 @@ class Forwarder {
         const x::telem::Frame &fr,
         const std::uint64_t key
     ) {
+        if (!this->split) return x::errors::NIL;
+        auto &done = this->split->done;
         for (const auto group: groups_of(reader->header, fr)) {
-            if (this->split->done.contains(group)) continue;
+            if (done.contains(group)) continue;
             auto err = writer.write(group_frame(reader->header, fr, group));
             if (!err) err = writer.commit();
             if (!err) {
-                this->split->done.insert(group);
+                done.insert(group);
                 continue;
             }
             if (err.matches(x::errors::UNAUTHORIZED)) {
-                this->split->done.insert(group);
+                done.insert(group);
                 std::lock_guard lock(this->mu);
                 this->drops.uncontrolled++;
                 this->dropped_total = this->drops.total();
@@ -1737,7 +1739,7 @@ class Forwarder {
                                  err.message();
             if (refused(err) || err.matches(x::errors::OVERLAP)) {
                 // The Core holds a group that it refuses as an overlap.
-                this->split->done.insert(group);
+                done.insert(group);
                 if (refused(err)) this->note_refused(err, 1);
                 reader.reset();
                 return x::errors::Error(SPILL_STORED, message);
