@@ -149,11 +149,10 @@ func (b *Backups) openStore(name string) (xfs.FS, error) {
 var errNoData = errors.New("no data")
 
 func (b *Backups) noDataError(name string) error {
-	return errors.Newf(
-		"%w at %s: mount its disk, or put the directory back",
-		errNoData,
+	return errors.Mark(errors.Newf(
+		"no data at %s: mount its disk, or put the directory back",
 		filepath.Join(b.cfg.Dirname, name),
-	)
+	), errNoData)
 }
 
 // holdsKV reports whether the key-value store holds a database.

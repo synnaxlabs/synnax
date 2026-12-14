@@ -214,11 +214,11 @@ func (b *Backups) checkStores() error {
 		return err
 	}
 	if err = b.checkMounted(); errors.Is(err, errNoData) {
-		return errors.Newf(
-			"%w. To make the store again from the backup, move %s away",
-			err,
+		return errors.Mark(errors.Newf(
+			"%s. To make the store again from the backup, move %s away",
+			err.Error(),
 			filepath.Join(b.cfg.Dirname, kvDir),
-		)
+		), errNoData)
 	}
 	return err
 }
