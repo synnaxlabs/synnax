@@ -151,6 +151,16 @@ var _ = Describe("Cutover", func() {
 			Expect(
 				gorp.WrapWriter[device.Key, device.Device](tx).Set(ctx, owner),
 			).To(Succeed())
+			// A v0.62 Core gave each device an unknown status.
+			for _, d := range []device.Device{dev, owner} {
+				Expect(stat.NewMigrationWriter(tx).Set(ctx, status.Status[any]{
+					Key:     d.Key + "-status",
+					Owner:   new(d.ResourceID()),
+					Name:    d.Name,
+					Variant: status.VariantDisabled,
+					Message: "Device status unknown",
+				})).To(Succeed())
+			}
 		})
 
 		It("Should copy the status of a device onto the owner's status", func(
