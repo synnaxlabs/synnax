@@ -52,7 +52,13 @@ from x.telem.time_span import TimeSpan
 from x.telem.timestamp import Timestamp
 
 _VARIABLE_LENGTH_PREFIX_SIZE = 4
-_COARSER_THAN_NS = {"Y", "M", "W", "D", "h", "m", "s", "ms", "us"}
+# NumPy wraps a datetime64 of these units that overflows nanoseconds instead of raising:
+# years and months in every release, and each unit coarser than nanoseconds before 2.5.
+_WRAPPING_UNITS = (
+    {"Y", "M"}
+    if np.lib.NumpyVersion(np.__version__) >= "2.5.0"
+    else {"Y", "M", "W", "D", "h", "m", "s", "ms", "us"}
+)
 
 SampleValue: TypeAlias = (
     np.number | np.bool_ | uuid.UUID | Timestamp | bytes | JsonValue
@@ -620,8 +626,7 @@ def _from_pandas(data: pd.Series) -> tuple[np.ndarray, DataType | None]:
 
 def _to_nanoseconds(arr: np.ndarray) -> np.ndarray:
     out = arr.astype("datetime64[ns]")
-    # NumPy before 2.5 wraps a value that overflows nanoseconds instead of raising.
-    if np.datetime_data(arr.dtype)[0] in _COARSER_THAN_NS:
+    if np.datetime_data(arr.dtype)[0] in _WRAPPING_UNITS:
         present = ~np.isnat(arr)
         if (out[present].astype(arr.dtype) != arr[present]).any():
             raise OverflowError("Overflow when converting between datetime64 units")

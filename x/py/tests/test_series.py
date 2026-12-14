@@ -541,7 +541,8 @@ class TestSeries:
         assert list(s) == [telem.Timestamp(10**9), telem.Timestamp(2 * 10**9)]
 
     @pytest.mark.parametrize(
-        "value, unit", [("3000-01-01", "s"), ("1000-01-01", "D"), ("3000", "Y")]
+        ("value", "unit"),
+        [("3000-01-01", "s"), ("1000-01-01", "D"), ("3000", "Y"), ("3000-01", "M")],
     )
     def test_construction_from_datetime64_out_of_range(
         self, value: str, unit: str
