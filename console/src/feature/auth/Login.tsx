@@ -620,10 +620,9 @@ export const Login = (): ReactElement => {
                       <Icon.Arrow.Right />
                     </Button.Button>
                   </Flex.Box>
-                ) : providersFailure != null ? (
-                  providersFailure
                 ) : (
-                  noLogin && (
+                  (providersFailure ??
+                  (noLogin && (
                     <Flex.Box y align="center" gap="small">
                       <Text.Text level="h4" status="warning">
                         <Status.Indicator variant="warning" />
@@ -634,7 +633,7 @@ export const Login = (): ReactElement => {
                         an administrator to turn on password login or to add a provider.
                       </Text.Text>
                     </Flex.Box>
-                  )
+                  )))
                 )}
                 {passwordAccepted && providers.length > 0 && (
                   <Flex.Box x align="center" gap="small" full="x">
