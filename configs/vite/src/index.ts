@@ -18,7 +18,12 @@ import { ENTRY, transpile } from "./transpile.js";
 
 export { reactCompiler } from "./compiler.js";
 export { type Layer, layers, lyraLayers, plutoLayers } from "./layers.js";
-export { discoverModules, moduleExports, packageExports } from "./modules.js";
+export {
+  discoverModules,
+  moduleExports,
+  packageExports,
+  publishedExports,
+} from "./modules.js";
 export { namespaceExports } from "./namespaces.js";
 
 export interface Options {

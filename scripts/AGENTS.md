@@ -72,6 +72,9 @@ Prettier (TS) and Ruff (Python) run via each toolchain's own CLI, not a repo scr
   `skipLibCheck` off, with `bundler` and `nodenext` resolution, and with the oldest
   supported TypeScript (pinned in the script) and the repo's TypeScript. With
   `--window`, it only fails if the pin is out of the two-year window (Nightly runs it).
+  `check_test_deps_ts.sh <dir>` then fails if a Synnax package in that project lists or
+  imports Vitest. Test helpers under `testutil` stay in the workspace:
+  `publishConfig.exports` and `files` leave them out of the tarball.
 - `check_wheels_py.sh <dir> <python>...` — builds the Python packages as the release
   does (`.github/scripts/build_py.sh`), then installs the wheels in a new virtual
   environment per Python. In each, it imports every module, checks that `Synnax()` with
