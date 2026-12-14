@@ -111,7 +111,7 @@ const serveAuth = async (
   let methodsRequests = 0;
   const server = createServer((req, res) => {
     req.resume();
-    req.on("end", async () => {
+    req.on("end", () => {
       if (token != null && req.url?.endsWith("/auth/session/create") === true) {
         res.setHeader("Content-Type", "application/json");
         res.end(JSON.stringify({ token, session: SESSION }));
@@ -119,14 +119,18 @@ const serveAuth = async (
       }
       const isMethods = req.url?.endsWith("/auth/methods") === true;
       if (isMethods) methodsRequests += 1;
-      if (isMethods && methodsRequests > 1) await held;
-      if (methods == null || !isMethods || (providers == null && methodsRequests > 1)) {
-        res.statusCode = 404;
-        res.end(onServed);
-        return;
-      }
-      res.setHeader("Content-Type", "application/json");
-      res.end(JSON.stringify({ methods, providers: providers ?? [] }), onServed);
+      const providersRequest = isMethods && methodsRequests > 1;
+      const answer = (): void => {
+        if (methods == null || !isMethods || (providers == null && providersRequest)) {
+          res.statusCode = 404;
+          res.end(onServed);
+          return;
+        }
+        res.setHeader("Content-Type", "application/json");
+        res.end(JSON.stringify({ methods, providers: providers ?? [] }), onServed);
+      };
+      if (providersRequest && held != null) void held.then(answer);
+      else answer();
     });
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
