@@ -36,7 +36,13 @@ var _ = Describe("KnownEnums", func() {
 			To(Equal([]port{"DIO0", "DIO1"}))
 	})
 
-	It("Should return an empty slice for no values", func() {
-		Expect(pb.KnownEnums[port](nil)).To(BeEmpty())
+	It("Should return nil for nil values", func() {
+		Expect(pb.KnownEnums[port](nil)).To(BeNil())
+	})
+
+	It("Should return an empty slice for an empty list", func() {
+		empty := pb.KnownEnums[port]([]string{})
+		Expect(empty).ToNot(BeNil())
+		Expect(empty).To(BeEmpty())
 	})
 })
