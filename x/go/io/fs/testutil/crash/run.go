@@ -12,7 +12,6 @@ package crash
 import (
 	"context"
 	"fmt"
-	"maps"
 	"math/rand/v2"
 	"slices"
 	"strings"
@@ -28,24 +27,24 @@ import (
 // recovers from it.
 type snapshot struct {
 	image *fault.FS
-	// first holds, under RepeatedReadFaults, the number of the first Sync that changed
-	// each block of each file, as it was when the image was taken.
-	first map[fault.ID]map[int64]int
 	rules rules
 	event int
 }
 
-// imageCheck is a crash image that the checker of a Run checks against attempts.
+// imageCheck is a crash image that the checker of a Run checks against attempts. The
+// checker closes done when the check returns.
 type imageCheck struct {
 	snapshot *snapshot
 	attempts []attempt
+	done     chan struct{}
 }
 
 // run is the state of one Run.
 type run struct {
 	disk *fault.FS
-	// checks hands the crash images that the workload takes to the checker. It holds
-	// none, so the workload waits while the checker is busy.
+	// checks hands the crash images that the workload takes to the checker. The
+	// workload waits for each check, so the disk and the engines do not change while a
+	// check runs.
 	checks chan imageCheck
 	// stop cancels the workload when a check breaks a rule.
 	stop    context.CancelCauseFunc
@@ -80,8 +79,8 @@ type run struct {
 // disk it takes a crash image. It opens the engine on each image, and again after a
 // crash in that recovery, and applies the oracle to what the engine recovers, with the
 // acks that the engine gave while the disk held that state. The faults of the workload
-// disk start once the engine opens. A goroutine of Run checks the images while the
-// workload goes on, and a broken rule ends the ctx of the workload unless cfg is
+// disk start once the engine opens. A goroutine of Run checks each image while the
+// workload waits, and a broken rule ends the ctx of the workload unless cfg is
 // Exhaustive. It returns the counts of what it checked, and a *Violation for the first
 // rule that the engine breaks, an error that matches validate.ErrValidation for a bad
 // cfg, an error when no fault of the profile fired after the open, so the run checked
@@ -116,6 +115,7 @@ func Run(ctx context.Context, cfg Config) (Result, error) {
 	checker.Go(func() {
 		for c := range r.checks {
 			r.check(ctx, c.snapshot, c.attempts)
+			close(c.done)
 		}
 	})
 	r.work(workCtx, disk)
@@ -286,12 +286,7 @@ func (r *run) forcedRead(event int) *snapshot {
 		r.abort(err)
 		return nil
 	}
-	return &snapshot{
-		image: image,
-		first: r.firstSyncs(),
-		rules: strictRules,
-		event: event,
-	}
+	return &snapshot{image: image, rules: strictRules, event: event}
 }
 
 // unfired returns the kinds of fault of the profile that never fired after the engine
@@ -380,15 +375,21 @@ func (r *run) beforeEvent() {
 	r.acked = append(r.acked[:0], r.attempts...)
 }
 
-// afterEvent hands the image of the state that the disk just left to the checker, with
-// the acks that the engine gave in that state. Then it takes the image of the new
-// state. The counter holds its mutex, so the disk does not change.
+// afterEvent has the checker check the image of the state that the disk just left,
+// against the acks that the engine gave in that state, and waits for it. Then it takes
+// the image of the new state. The counter holds its mutex, so the disk does not change.
 func (r *run) afterEvent(event int) {
 	if r.stopped() {
 		return
 	}
 	if r.pending != nil {
-		r.checks <- imageCheck{snapshot: r.pending, attempts: slices.Clone(r.acked)}
+		c := imageCheck{
+			snapshot: r.pending,
+			attempts: r.acked,
+			done:     make(chan struct{}),
+		}
+		r.checks <- c
+		<-c.done
 	}
 	r.pending = nil
 	if event%r.cfg.Stride == 0 {
@@ -410,30 +411,11 @@ func (r *run) snapshot(event int) *snapshot {
 				r.result.Spoiled += btoi(rules != strictRules)
 				r.mu.Unlock()
 			}
-			return &snapshot{
-				image: image,
-				first: r.firstSyncs(),
-				rules: rules,
-				event: event,
-			}
+			return &snapshot{image: image, rules: rules, event: event}
 		}
 	}
 	r.abort(err)
 	return nil
-}
-
-// firstSyncs returns a copy of the first Sync of each block of each file under
-// RepeatedReadFaults, and nil under any other profile. The counter does not change
-// while it runs.
-func (r *run) firstSyncs() map[fault.ID]map[int64]int {
-	if r.cfg.Profile != RepeatedReadFaults {
-		return nil
-	}
-	first := make(map[fault.ID]map[int64]int, len(r.counter.files))
-	for id, file := range r.counter.files {
-		first[id] = maps.Clone(file.first)
-	}
-	return first
 }
 
 // check opens the engine on the image of s, and applies the oracle to what it recovers.
@@ -445,7 +427,7 @@ func (r *run) check(ctx context.Context, s *snapshot, attempts []attempt) {
 		return
 	}
 	first, faults, audit, err := r.recover(ctx, s.image)
-	rules, _ := r.underFaults(s, s.rules, faults)
+	rules, _ := r.underFaults(s.rules, faults)
 	if err != nil {
 		r.refused(err, rules, s.event, faults, "the engine did not recover")
 		return
@@ -470,7 +452,7 @@ func (r *run) check(ctx context.Context, s *snapshot, attempts []attempt) {
 	// A loss that the faults of the first recovery freed stays after the crash.
 	second, faults, audit, err := r.recover(ctx, again)
 	rules.refusalAllowed = false
-	rules, faulted := r.underFaults(s, rules, faults)
+	rules, faulted := r.underFaults(rules, faults)
 	if err != nil {
 		r.refused(
 			err,
@@ -501,12 +483,11 @@ func (r *run) audited(audit error, event int, faults []fault.Fault) bool {
 	return false
 }
 
-// underFaults returns base for a recovery of the image of s on a disk that gave the
-// read
-// faults, and if they relaxed it. Under RepeatedReadFaults, a cluster of two or more
-// faults lets the engine refuse, return unreadable records, and lose the commits from
-// the first Sync that changed the earliest block that a fault of the cluster hit.
-func (r *run) underFaults(s *snapshot, base rules, faults []fault.Fault) (rules, bool) {
+// underFaults returns base for a recovery on a disk that gave the read faults, and if
+// they relaxed it. Under RepeatedReadFaults, a cluster of two or more faults lets the
+// engine refuse, return unreadable records, and lose the commits from the first Sync
+// that changed the earliest block that a fault of the cluster hit.
+func (r *run) underFaults(base rules, faults []fault.Fault) (rules, bool) {
 	if r.cfg.Profile != RepeatedReadFaults {
 		return base, false
 	}
@@ -517,8 +498,8 @@ func (r *run) underFaults(s *snapshot, base rules, faults []fault.Fault) (rules,
 		}
 		relaxed = true
 		for _, f := range cluster {
-			if file, ok := s.first[f.File]; ok {
-				if event, ok := file[f.Block]; ok {
+			if file, ok := r.counter.files[f.File]; ok {
+				if event, ok := file.first[f.Block]; ok {
 					base.exemptFrom = min(base.exemptFrom, event)
 				}
 			}
