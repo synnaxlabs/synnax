@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { FileTransport, UploadBody } from "@synnaxlabs/freighter";
-import { z } from "zod";
+import * as z from "zod";
 
 import { group } from "@/group";
 import { resource } from "@/resource";
@@ -34,7 +34,6 @@ export interface Options {
 /** The standard options for a JSON import or export. */
 export const JSON_OPTIONS: Options = { encoding: "JSON" };
 
-/** The per-import request params. */
 const importParamsZ = z
   .object({
     filename: z.string().min(1).optional(),

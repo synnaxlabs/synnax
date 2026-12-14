@@ -128,6 +128,8 @@ struct Verifier {
     bool disabled = false;
     x::telem::NowFunc now;
     std::string client_thumbprint;
+    /// @brief why a server may refuse the client key for the policy, or empty.
+    std::string key_size_warning;
     std::optional<x::x509::Certificate> received;
     x::errors::Error rejection = x::errors::NIL;
 };
@@ -204,6 +206,21 @@ Verifier *verifier(UA_Client *client) {
     return static_cast<Verifier *>(cg.context);
 }
 
+/// @brief the largest RSA key in bits that the OPC UA specification allows for the
+/// SHA-1 policies. Servers that check it refuse a larger client key.
+constexpr size_t SHA1_POLICY_MAX_KEY_BITS = 2048;
+
+std::string key_size_warning(const std::string &policy, const size_t key_bits) {
+    if ((policy != "Basic128Rsa15" && policy != "Basic256") ||
+        key_bits <= SHA1_POLICY_MAX_KEY_BITS)
+        return "";
+    return " The OPC UA specification allows " + policy +
+           " RSA keys of at most 2048 bits, and the client certificate has " +
+           std::to_string(key_bits) +
+           ". If the server enforces this limit, select Basic256Sha256 or a newer "
+           "policy, or a client certificate with a 2048-bit key.";
+}
+
 x::errors::Error
 configure_encryption(const Config &cfg, const Security &sec, UA_ClientConfig *config) {
     if (cfg.security_mode == "Sign")
@@ -252,6 +269,10 @@ configure_encryption(const Config &cfg, const Security &sec, UA_ClientConfig *co
         .disabled = cfg.certificate_validation_disabled,
         .now = sec.now,
         .client_thumbprint = id.certificate.thumbprint(),
+        .key_size_warning = key_size_warning(
+            cfg.security_policy,
+            id.certificate.key_bits()
+        ),
     };
     cg.verifyCertificate = verify_certificate;
     cg.clear = clear_verifier;
@@ -288,7 +309,8 @@ x::errors::Error connect_client(UA_Client *client, const std::string &endpoint) 
                 std::string(UA_StatusCode_name(status)) +
                 "). Most often, the server does not trust the client certificate " +
                 v->client_thumbprint +
-                ". Approve it in the server's trusted certificates, then connect again."
+                ". Approve it in the server's trusted certificates, then connect again." +
+                v->key_size_warning
         };
     return errors::parse_connect(status);
 }

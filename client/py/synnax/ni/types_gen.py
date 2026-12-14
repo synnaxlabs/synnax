@@ -700,9 +700,12 @@ class WriteConfig(task.PersistConfig):
 
     Attributes:
         state_rate: Is the rate at which output state is reported to Synnax, in Hertz.
+        execution_rate: Is the rate of the hardware clock that applies commands to the
+            outputs, in Hertz. 0 writes each command at once, with no clock.
     """
 
     state_rate: telem.Rate = Field(default=telem.Rate(10), gt=0, allow_inf_nan=False)
+    execution_rate: telem.Rate = Field(default=telem.Rate(0), ge=0, allow_inf_nan=False)
 
     @_override
     def __hash__(self) -> int:

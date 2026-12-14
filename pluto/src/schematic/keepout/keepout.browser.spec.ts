@@ -92,6 +92,23 @@ describe("Keepout.createStore", () => {
     expect(onChange).toHaveBeenCalledTimes(2);
   });
 
+  it("should read each support of a tank", () => {
+    const frames = createFrames();
+    const store = Keepout.createStore(frames.frame);
+    const { el } = createNode();
+    const legs = document.createElement("div");
+    legs.className = "pluto-tank__support";
+    legs.style.cssText =
+      "position: absolute; left: -8px; top: 50px; width: 66px; height: 18px";
+    el.append(legs);
+    store.report("a", el);
+    frames.run();
+    expect(store.get().get("a")).toEqual([
+      NAME,
+      box.construct({ x: -8, y: 50 }, { width: 66, height: 18 }),
+    ]);
+  });
+
   it("should forget a node when it is deleted", () => {
     const frames = createFrames();
     const store = Keepout.createStore(frames.frame);

@@ -25,6 +25,12 @@ export const PROJECT = "Synnax";
  */
 export const PARK = { x: 900, y: 24 };
 
+/**
+ * NAV_PARK is a point on the empty part of the main nav, where the cursor shows no
+ * hover state.
+ */
+export const NAV_PARK = { x: 26, y: 600 };
+
 /** MODAL selects an open modal dialog, such as a create form. */
 export const MODAL = ".lyra-dialog__dialog.lyra--modal";
 

@@ -64,9 +64,7 @@ public:
     [[nodiscard]] common::ScannerConfig config() const override;
 
     /// @brief checks the health of each Modbus server on the rack and sets its status.
-    /// Returns no devices.
-    std::pair<std::vector<synnax::device::Device>, x::errors::Error>
-    scan(const common::ScannerContext &scan_ctx) override;
+    x::errors::Error scan(const common::ScannerContext &scan_ctx) override;
 
     /// @brief checks the health of each server, and releases the checks of the
     /// servers that are not in servers.

@@ -88,7 +88,10 @@ func (t *throttle) handle(
 	ok bool,
 	first *bool,
 ) (bool, error) {
-	if ok && (res.Ack || res.Missed) {
+	if !ok {
+		return false, nil
+	}
+	if res.Ack || res.Missed {
 		if err := t.flush(sCtx); err != nil {
 			return false, err
 		}
@@ -99,9 +102,6 @@ func (t *throttle) handle(
 		if err := signal.SendUnderContext(sCtx, t.Out.Inlet(), res); err != nil {
 			return false, err
 		}
-	}
-	if !ok {
-		return false, nil
 	}
 	if res.Applied > t.applied {
 		if err := t.flush(sCtx); err != nil {

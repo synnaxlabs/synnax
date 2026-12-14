@@ -20,7 +20,7 @@ import {
   useRef,
   useState,
 } from "react";
-import z from "zod";
+import * as z from "zod";
 
 import { Aether } from "@/aether";
 import { Errors } from "@/errors";

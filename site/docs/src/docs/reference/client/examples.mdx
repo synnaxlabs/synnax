@@ -49,9 +49,10 @@ The README in each folder gives the steps.
 
   <Fragment slot="typescript">
 
-The TypeScript examples connect to `localhost:9090` with the username `synnax` and the
-password `seldon`. Replace these values in the script. For Synnax Desktop, remove the
-arguments, so that `new Synnax()` finds it. See
+The TypeScript examples connect without TLS to `localhost:9090`, with the username
+`synnax` and the password `seldon`. Replace these values in the script. For a Core that
+uses TLS, remove `insecure: true`. For Synnax Desktop, remove the arguments, so that
+`new Synnax()` finds it. See
 [Connect to Synnax Desktop](/reference/client/connect#connect-to-synnax-desktop). For a
 Core in Synnax Enterprise, use its address and your credentials.
 

@@ -13,7 +13,6 @@ import (
 	"path"
 	"strings"
 	"syscall"
-	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -91,7 +90,6 @@ var _ = Describe("Check: a writer that holds a segment that a delete emptied", f
 				Expect(next.Close()).To(MatchError(syscall.EIO))
 			}
 			Eventually(segments).
-				WithTimeout(5 * time.Second).
 				ShouldNot(ContainElement(BeElementOf(written)))
 			Expect(values()).To(BeEmpty())
 			stop()

@@ -15,13 +15,13 @@ const BUS = {
   key: "22222222-2222-4222-8222-222222222222",
   rack: 1,
   name: "Engine bus",
-  interface: "can0",
+  adapter: { backend: "socketcan", interface: "can0" },
 } as const;
 
 describe("busZ", () => {
   it("should parse a bus and apply the defaults", () => {
     expect(can.bus.busZ.parse(BUS)).toMatchObject({
-      backend: "socketcan",
+      adapter: { backend: "socketcan", interface: "can0" },
       bitrate: 500000,
       listenOnly: false,
       reads: {},
@@ -37,10 +37,11 @@ describe("busZ", () => {
 
   const INVALID: [string, Record<string, unknown>][] = [
     ["an empty name", { name: "" }],
-    ["an empty interface", { interface: "" }],
+    ["no adapter", { adapter: undefined }],
+    ["an empty interface", { adapter: { backend: "socketcan", interface: "" } }],
     ["a bitrate of zero", { bitrate: 0 }],
     ["a CAN FD data bitrate of zero", { fd: { dataBitrate: 0 } }],
-    ["an unknown backend", { backend: "pcan" }],
+    ["an unknown backend", { adapter: { backend: "pcan", interface: "can0" } }],
   ];
   it.each(INVALID)("should reject %s", (_, change) => {
     expect(can.bus.busZ.safeParse({ ...BUS, ...change }).success).toBe(false);

@@ -10,7 +10,7 @@
 import { deep } from "@synnaxlabs/x";
 import { renderHook } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Form } from "@/form";
 import { createLocalStore } from "@/form/testutil";

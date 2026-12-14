@@ -40,7 +40,6 @@ class PulseWidth(Counter):
         terminal: str | None = None,
         **kwargs: Unpack[Options],
     ) -> None:
-        """Initialize pulse width channel with configuration."""
         super().__init__(layout=layout, name=name, device=device, **kwargs)
 
         self._configure_dropdown("Starting edge", starting_edge)

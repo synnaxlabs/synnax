@@ -19,7 +19,7 @@ import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Secret, Synnax } from "@synnaxlabs/pluto";
 import { deep, primitive } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
-import { z } from "zod";
+import * as z from "zod";
 
 import { FileBrowser } from "@/platform/file-browser";
 import { Modals } from "@/platform/modals";

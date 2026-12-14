@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { clickInPage, fillInPage } from "@synnaxlabs/lyra/testutil";
 import { id } from "@synnaxlabs/x";
 import type { FC, PropsWithChildren } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -31,10 +32,10 @@ describe("Rack select", () => {
       <Rack.SelectSingle value={undefined} onChange={vi.fn()} virtual={false} />,
       { wrapper },
     );
-    await c.getByRole("button", { name: "Driver" }).click();
+    await clickInPage(c.getByRole("button", { name: "Driver" }));
     const search = page.getByPlaceholder("Search Drivers...");
     await expect.element(search).toBeInTheDocument();
-    await search.fill(rck.name);
+    await fillInPage(search, rck.name);
     await expect.element(page.getByText(rck.name)).toBeInTheDocument();
   });
 });

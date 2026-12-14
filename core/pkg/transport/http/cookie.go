@@ -17,7 +17,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/gofiber/fiber/v3"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/freighter/http"
@@ -41,6 +40,18 @@ func sessionCookieName(host string, tls bool) string {
 	return sessionCookiePrefix + port
 }
 
+// apiBase starts the path of every route.
+const apiBase = "/api/v1"
+
+// route is a unary server that knows the path of its route below apiBase.
+type route[RQ, RS freighter.Payload] struct {
+	freighter.UnaryServer[RQ, RS]
+	path string
+}
+
+// Route returns the path of the route below apiBase.
+func (r *route[RQ, RS]) Route() string { return r.path }
+
 func unary[RQ, RS freighter.Payload](
 	router *http.Router,
 	path string,
@@ -48,7 +59,7 @@ func unary[RQ, RS freighter.Payload](
 ) freighter.UnaryServer[RQ, RS] {
 	s := router.NewUnaryServer[RQ, RS](path, opts...)
 	s.Use(sessionCookieMiddleware())
-	return s
+	return &route[RQ, RS]{UnaryServer: s, path: strings.TrimPrefix(path, apiBase)}
 }
 
 func stream[RQ, RS freighter.Payload](
@@ -74,15 +85,24 @@ func sessionCookieMiddleware() freighter.Middleware {
 		// the value a handler leaves for this middleware.
 		delete(ctx.Params, auth.SessionCookieParam)
 		var host string
-		if h, ok := ctx.GetDefault(fiber.HeaderHost, "").(string); ok {
+		if h, ok := ctx.GetDefault("Host", "").(string); ok {
 			host = h
 		}
 		name := sessionCookieName(host, ctx.Sec.TLS.Used)
 		fromCookie := sessionCookieValue(ctx.Params, name)
-		_, hasHeader := ctx.Get(fiber.HeaderAuthorization)
+		// Earlier Cores could not see TLS under the multiplexer, so a secure Core on
+		// the default port named its cookie after port 80. Read that cookie, then move
+		// the session to the current name.
+		legacyName := sessionCookieName(host, false)
+		legacy := ctx.Sec.TLS.Used && legacyName != name &&
+			sessionCookieValue(ctx.Params, legacyName) != ""
+		if legacy && fromCookie == "" {
+			fromCookie = sessionCookieValue(ctx.Params, legacyName)
+		}
+		_, hasHeader := ctx.Get("Authorization")
 		injected := !hasHeader && fromCookie != ""
 		if injected {
-			origin, _ := ctx.GetDefault(fiber.HeaderOrigin, "").(string)
+			origin, _ := ctx.GetDefault("Origin", "").(string)
 			if !sameOrigin(origin, host) {
 				return freighter.Context{}, errors.Wrapf(
 					svcauth.ErrAccessDenied,
@@ -92,11 +112,11 @@ func sessionCookieMiddleware() freighter.Middleware {
 					host,
 				)
 			}
-			ctx.Set(fiber.HeaderAuthorization, "Bearer "+fromCookie)
+			ctx.Set("Authorization", "Bearer "+fromCookie)
 		}
 		oCtx, err := next(ctx)
 		if injected {
-			delete(oCtx.Params, fiber.HeaderAuthorization)
+			delete(oCtx.Params, "Authorization")
 		}
 		v, ok := ctx.Get(auth.SessionCookieParam)
 		if !ok {
@@ -115,10 +135,14 @@ func sessionCookieMiddleware() freighter.Middleware {
 		if oCtx.Params == nil {
 			oCtx.Params = make(freighter.Params)
 		}
-		oCtx.Set(
-			fiber.HeaderSetCookie,
-			sessionCookieHeader(name, cookie, ctx.Sec.TLS.Used),
-		)
+		lines := []string{sessionCookieHeader(name, cookie, ctx.Sec.TLS.Used)}
+		if legacy {
+			lines = append(
+				lines,
+				sessionCookieHeader(legacyName, auth.SessionCookie{}, true),
+			)
+		}
+		oCtx.Set("Set-Cookie", lines)
 		return oCtx, err
 	})
 }
@@ -156,7 +180,7 @@ func withPort(host, port string) string {
 }
 
 func sessionCookieValue(params freighter.Params, name string) string {
-	raw, ok := params.Get(fiber.HeaderCookie)
+	raw, ok := params.Get("Cookie")
 	if !ok {
 		return ""
 	}

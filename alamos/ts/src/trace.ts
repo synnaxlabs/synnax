@@ -31,8 +31,8 @@ export type Carrier = Record<string, string>;
 export type SpanF = (span: Span) => unknown;
 
 /**
- * Tracer wraps an opentelemetry tracer to provide an opinionated interface
- * for tracing within the Synnax stack.
+ * Tracer wraps an opentelemetry tracer to provide an opinionated interface for tracing
+ * within the Synnax stack.
  */
 export class Tracer {
   private meta: Meta = Meta.NOOP;
@@ -148,10 +148,7 @@ export interface Span {
    * The key identifying the span: the key passed to the tracing method that started it.
    */
   key: string;
-  /**
-   * If the error is not null, records the error in the span and sets
-   * its status to error.
-   */
+  /** Records a non-null error in the span and sets its status to error. */
   recordError: (error?: Error | null) => void;
   /** Sets the given key-value pair as an attribute on the span. */
   set: (key: string, value: AnyValue) => void;

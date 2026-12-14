@@ -9,7 +9,7 @@
 
 import type { FileTransport, UnaryClient, UploadBody } from "@synnaxlabs/freighter";
 import { array, type destructor, filter, record, zod } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { actions } from "@/actions";
 import { group } from "@/group";
@@ -114,10 +114,7 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Pr
     const dispatcher = new actions.Controller<Key, Project, Action>({
       store,
       listed: (action) => actions.changesField(action, LIST_FIELDS),
-      onError: cache.onError,
-      onEpoch: (callback) => cache.onEpoch(callback),
-      onStreamDown: (callback) => cache.onStreamDown(callback),
-      applied: async () => await cache.applied(),
+      ...actions.cacheHooks(cache),
       send: actions.sender(cfg.unary, "/project/dispatch", dispatchReqZ, dispatchResZ),
       reduce: reduceAll,
       createOf,

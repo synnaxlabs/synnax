@@ -180,7 +180,7 @@ class Client:
         key and name.
 
         :param data: The contents of the file.
-        :param format: The format of the file: "dbc", "csv", or "xlsx".
+        :param format: The format of the file: "dbc", "csv", "xlsx", or "xtce".
         :param key: The key of an existing ICD, whose messages the import replaces.
             Messages and fields that match existing ones by name keep their keys.
         :param name: The name of a new ICD that the import creates to hold the

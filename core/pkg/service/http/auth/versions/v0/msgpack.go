@@ -1,0 +1,117 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+// Package v0 holds version 0 of the stored HTTP login format, the current one.
+package v0
+
+import (
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/validate"
+	"github.com/vmihailenco/msgpack/v5"
+	"github.com/vmihailenco/msgpack/v5/msgpcode"
+)
+
+var (
+	_ msgpack.CustomEncoder = Auth{}
+	_ msgpack.CustomDecoder = (*Auth)(nil)
+)
+
+// EncodeMsgpack implements msgpack.CustomEncoder. It writes the active variant's fields
+// with its type under "type", the same shape as the JSON encoding.
+func (u Auth) EncodeMsgpack(enc *msgpack.Encoder) error {
+	switch v := u.Variant.(type) {
+	case nil:
+		return enc.EncodeNil()
+	case NoneAuth:
+		return enc.Encode(struct {
+			Type AuthType `msgpack:"type"`
+		}{Type: NoneAuthType})
+	case BearerAuth:
+		return enc.Encode(struct {
+			Type AuthType `msgpack:"type"`
+			BearerAuth
+		}{Type: BearerAuthType, BearerAuth: v})
+	case BasicAuth:
+		return enc.Encode(struct {
+			Type AuthType `msgpack:"type"`
+			BasicAuth
+		}{Type: BasicAuthType, BasicAuth: v})
+	case APIKeyHeaderAuth:
+		return enc.Encode(struct {
+			Type AuthType `msgpack:"type"`
+			APIKeyHeaderAuth
+		}{Type: APIKeyHeaderAuthType, APIKeyHeaderAuth: v})
+	case APIKeyQueryParamAuth:
+		return enc.Encode(struct {
+			Type AuthType `msgpack:"type"`
+			APIKeyQueryParamAuth
+		}{Type: APIKeyQueryParamAuthType, APIKeyQueryParamAuth: v})
+	default:
+		return errors.Newf("Auth: unknown variant %T", v)
+	}
+}
+
+// DecodeMsgpack implements msgpack.CustomDecoder. A nil value clears the variant, and
+// an omitted field takes its default, as in the JSON encoding. It returns a validation
+// error for an unknown type.
+func (u *Auth) DecodeMsgpack(dec *msgpack.Decoder) error {
+	raw, err := dec.DecodeRaw()
+	if err != nil {
+		return err
+	}
+	if len(raw) == 1 && raw[0] == msgpcode.Nil {
+		u.Variant = nil
+		return nil
+	}
+	var disc struct {
+		Type AuthType `msgpack:"type"`
+	}
+	if err = msgpack.Unmarshal(raw, &disc); err != nil {
+		return err
+	}
+	switch disc.Type {
+	case NoneAuthType:
+		var v NoneAuth
+		if err = msgpack.Unmarshal(raw, &v); err != nil {
+			return err
+		}
+		u.Variant = v
+	case BearerAuthType:
+		var v BearerAuth
+		if err = msgpack.Unmarshal(raw, &v); err != nil {
+			return err
+		}
+		u.Variant = v
+	case BasicAuthType:
+		var v BasicAuth
+		if err = msgpack.Unmarshal(raw, &v); err != nil {
+			return err
+		}
+		u.Variant = v
+	case APIKeyHeaderAuthType:
+		var v APIKeyHeaderAuth
+		if err = msgpack.Unmarshal(raw, &v); err != nil {
+			return err
+		}
+		u.Variant = v
+	case APIKeyQueryParamAuthType:
+		var v APIKeyQueryParamAuth
+		if err = msgpack.Unmarshal(raw, &v); err != nil {
+			return err
+		}
+		u.Variant = v
+	default:
+		return errors.Wrapf(
+			validate.ErrValidation,
+			"unknown auth type %q",
+			disc.Type,
+		)
+	}
+	return nil
+}

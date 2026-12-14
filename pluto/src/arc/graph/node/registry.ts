@@ -7,10 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { NotFoundError } from "@synnaxlabs/client";
+// Declarations of the exports below name the status schema types of the client.
+import { NotFoundError, type status as _status } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { record } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Constant } from "@/arc/graph/node/constant";
 import { Operator } from "@/arc/graph/node/operator";

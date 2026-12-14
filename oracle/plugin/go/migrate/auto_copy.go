@@ -87,8 +87,6 @@ func generateAutoCopy(
 
 const errorsImportPath = "github.com/synnaxlabs/x/errors"
 
-// --- Data types ---
-
 type fileData struct {
 	Package string
 	Imports []importEntry
@@ -140,7 +138,7 @@ type unionCase struct {
 
 type step struct {
 	// Kind is one of "migrate", "valueMigrate", "optionalMigrate", "optionalCast",
-	// "sliceMigrate", "sliceCast", or "mapMigrate".
+	// "sliceMigrate", "sliceCast", "sliceKnown", or "mapMigrate".
 	Kind     string
 	VarName  string
 	Accessor string
@@ -165,8 +163,6 @@ type classification struct {
 	// type-checks.
 	omit bool
 }
-
-// --- Template ---
 
 var autoCopyTmpl = template.Must(
 	template.New("autoCopy").Parse(`{{define "preamble"}}
@@ -213,6 +209,11 @@ var autoCopyTmpl = template.Must(
 {{- else if eq .Kind "sliceCast"}}
 	{{.VarName}} := lo.Map({{.Accessor}}, func(v {{.OldElem}}, _ int) {{.NewElem}} {
 		return {{.ElemExpr}}
+	})
+{{- else if eq .Kind "sliceKnown"}}
+	{{.VarName}} := lo.FilterMap({{.Accessor}}, func(v string, _ int) ({{.NewElem}}, bool) {
+		e := {{.NewElem}}(v)
+		return e, e.IsValid()
 	})
 {{- end}}
 {{- end}}
@@ -278,8 +279,6 @@ func autoMigrate{{$fn.GoName}}({{- if $fn.UsesCtx}}ctx{{else}}_{{end}} context.C
 {{end}}
 {{- end}}`),
 )
-
-// --- Collector ---
 
 type collector struct {
 	pkg, outputPath, repoRoot string
@@ -600,6 +599,10 @@ func (c *collector) structFuncFromForms(
 			} else {
 				c.addHandField(&fn, goName, recv+"."+name, name)
 			}
+			continue
+		}
+		if !oldField.Optional && !newField.Optional &&
+			c.addKnownField(&fn, oldField.Type, newField.Type, recv+"."+name, name) {
 			continue
 		}
 		// Any other field the two versions shape differently — an optional
@@ -939,6 +942,29 @@ func (c *collector) addMovedField(
 	fn.Fields = append(fn.Fields, field{Name: goName, Value: varName})
 }
 
+// addKnownField adds a copy to fn of a string list that becomes a list of an enum that
+// drops unknown values, and drops each value that no member has. It reports false for
+// any other pair of types.
+func (c *collector) addKnownField(
+	fn *funcData,
+	oldRef, newRef resolution.TypeRef,
+	accessor, goName string,
+) bool {
+	elem, ok := resolution.DropUnknownElem(newRef, c.newTable)
+	if !ok || oldRef.Name != "Array" || len(oldRef.TypeArgs) != 1 ||
+		oldRef.TypeArgs[0].Name != "string" {
+		return false
+	}
+	c.usesLo = true
+	varName := fn.varName(goName)
+	fn.Preamble = append(fn.Preamble, step{
+		Kind: "sliceKnown", VarName: varName, Accessor: accessor,
+		NewElem: c.resolveTypeName(elem, c.newTable),
+	})
+	fn.Fields = append(fn.Fields, field{Name: goName, Value: varName})
+	return true
+}
+
 // varName returns the variable that holds a converted field, apart from the receiver
 // the function reads old fields through.
 func (fn *funcData) varName(goName string) string {
@@ -1132,8 +1158,6 @@ func (c *collector) sliceFunc(
 	}
 }
 
-// --- Field classification ---
-
 func (c *collector) classifyField(
 	ref resolution.TypeRef, accessor, goName string, isOptional bool,
 ) classification {
@@ -1226,8 +1250,6 @@ func (c *collector) classifyMap(
 		ElemExpr: c.requireFunc(valResolved) + "(ctx, v)",
 	}}
 }
-
-// --- Type resolution helpers ---
 
 // isSameType reports whether both versions denote typ with one Go type, making any
 // migration a pure copy. A version that aliases the name back to the declaring version
@@ -1368,8 +1390,6 @@ func (c *collector) resolveRef(ref resolution.TypeRef) (resolution.Type, bool) {
 	return resolution.Type{}, false
 }
 
-// --- Type introspection ---
-
 func (c *collector) isOracleDefined(typ resolution.Type) bool {
 	nt, ok := c.newCounterpart(typ)
 	return ok && output.GetPath(nt, "go") != ""
@@ -1435,8 +1455,6 @@ func (c *collector) isStructLike(typ resolution.Type) bool {
 	}
 	return false
 }
-
-// --- Pure helpers ---
 
 func needsAutoMigrate(
 	types []resolution.Type,

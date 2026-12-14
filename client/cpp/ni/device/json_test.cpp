@@ -119,6 +119,6 @@ TEST(AnalogInputPort, RejectsUnknownTerminalConfigToProto) {
 TEST(DigitalInputChannels, RejectsOutOfRangeLineFromProto) {
     ::service::ni_device::pb::DigitalInputChannels pb;
     (*pb.mutable_lines())[256] = 1;
-    ASSERT_OCCURRED_AS_P(DigitalInputChannels::from_proto(pb), x::errors::VALIDATION);
+    ASSERT_OCCURRED_AS_P(DigitalInputChannels::from_proto(pb), x::errors::DECODE);
 }
 }

@@ -28,7 +28,6 @@
 #include "x/cpp/json/json.h"
 
 namespace x::telem {
-// private namespace for internal constants
 namespace details {
 constexpr int64_t NANOSECOND = 1;
 constexpr int64_t MICROSECOND = NANOSECOND * 1e3;

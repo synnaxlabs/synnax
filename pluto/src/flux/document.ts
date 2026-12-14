@@ -18,6 +18,7 @@ import { Form } from "@synnaxlabs/lyra/form";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { Status } from "@synnaxlabs/lyra/status";
 import {
+  array,
   deep,
   type destructor,
   patch,
@@ -34,14 +35,21 @@ import { Synnax } from "@/synnax";
 /** A document that a document form edits, which the user knows by its name. */
 export type Document = query.Data & { name: string };
 
-/** The part of a domain client that a document form reads and edits through. */
-export interface DocumentDomain<Key extends record.Key, Doc extends Document> {
+/**
+ * The part of a domain client that a document form reads and edits through. Action is
+ * the domain's own action, which can hold more than path actions.
+ */
+export interface DocumentDomain<
+  Key extends record.Key,
+  Doc extends Document,
+  Action = patch.Action,
+> {
   watch: (key: Key) => query.Live<Doc>;
   /**
    * Begins a transaction of actions on the cached document, with camelCase keys.
    * @throws {NotCachedError} if the document is not cached.
    */
-  beginTransaction: (key: Key) => actions.Transaction<patch.Action>;
+  beginTransaction: (key: Key) => actions.Transaction<patch.Action | Action>;
 }
 
 /** Names the document that a document form edits. */
@@ -548,6 +556,7 @@ export interface CreateDocumentFormParams<
   Doc extends Document,
   Schema extends z.ZodType,
   Query extends DocumentQuery<Key>,
+  Action = patch.Action,
 > {
   name: string;
   /**
@@ -556,7 +565,7 @@ export interface CreateDocumentFormParams<
    * action.
    */
   schema: Schema;
-  domain: (client: Client) => DocumentDomain<Key, Doc>;
+  domain: (client: Client) => DocumentDomain<Key, Doc, Action>;
   /** Suspends until the document is cached. */
   useEnsure: (query: DocumentQuery<Key>) => void;
   /**
@@ -571,6 +580,12 @@ export interface CreateDocumentFormParams<
    * The form edits the whole document when omitted.
    */
   pathOf?: (query: Query) => string[];
+  /**
+   * Rewrites the actions of each edit against the cached document before they apply,
+   * as the domain's dispatch does, so an edit in the form and the same edit made
+   * elsewhere change the document alike. The actions it adds take the same undo step.
+   */
+  preprocess?: actions.Preprocess<Doc, patch.Action | Action>;
 }
 
 export interface UseDocumentFormParams<Query> extends Pick<
@@ -596,8 +611,8 @@ export interface UseDocumentFormReturn<Schema extends z.ZodType> {
    * Resolves once the Core echoed each edit that the form sent, and the cache applied
    * each change that came with those echoes, to any document. It does not wait for an
    * edit that another form holds. It resolves without an echo, so the cache can miss
-   * those changes, when the change stream goes down, when the epoch changes, or when
-   * the echo is 10 seconds late.
+   * those changes, when the change stream goes down or misses changes, when the epoch
+   * changes, or when the echo is 10 seconds late.
    */
   settled: () => Promise<void>;
   /**
@@ -612,6 +627,26 @@ export interface UseDocumentForm<Query, Schema extends z.ZodType> {
 }
 
 const WHOLE_DOCUMENT = (): string[] => [];
+
+/** @returns docs, whose transactions run preprocess on the actions of each add. */
+const preprocessed = <Key extends record.Key, Doc extends Document, Action>(
+  docs: DocumentDomain<Key, Doc, Action>,
+  preprocess?: actions.Preprocess<Doc, patch.Action | Action>,
+): DocumentDomain<Key, Doc> => ({
+  watch: (key) => docs.watch(key),
+  beginTransaction: (key) => {
+    const tx = docs.beginTransaction(key);
+    if (preprocess == null) return tx;
+    return {
+      ...tx,
+      add: (added) => {
+        const cached = docs.watch(key).getCached();
+        const list = array.toArray(added);
+        tx.add(query.isLive(cached) ? preprocess(cached, list) : list);
+      },
+    };
+  },
+});
 
 /**
  * @returns the cached name of the document, which can hold a rename not yet saved, or
@@ -645,6 +680,7 @@ export const createDocumentForm = <
   Doc extends Document,
   Schema extends z.ZodType,
   Query extends DocumentQuery<Key> = DocumentQuery<Key>,
+  Action = patch.Action,
 >({
   name,
   schema,
@@ -652,7 +688,8 @@ export const createDocumentForm = <
   useEnsure,
   toValues,
   pathOf = WHOLE_DOCUMENT,
-}: CreateDocumentFormParams<Key, Doc, Schema, Query>): UseDocumentForm<
+  preprocess,
+}: CreateDocumentFormParams<Key, Doc, Schema, Query, Action>): UseDocumentForm<
   Query,
   Schema
 > => {
@@ -669,7 +706,7 @@ export const createDocumentForm = <
     const create = (): DocumentStore<Key, Doc, Query, z.infer<Schema>> => {
       if (client == null)
         throw new DisconnectedError(`Cannot edit ${name}: no Core connected.`);
-      const docs = domain(client);
+      const docs = preprocessed(domain(client), preprocess);
       return new DocumentStore({
         client,
         query,

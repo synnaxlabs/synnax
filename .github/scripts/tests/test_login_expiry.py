@@ -79,61 +79,62 @@ class FakeAws:
 
 def test_logins_far_from_expiry_pass() -> None:
     ok, lines = check(
-        FakeAws({"claude-2": {"expires": at(200)}, "claude-1": {"expires": at(31)}}),
+        FakeAws({"login-bo": {"expires": at(200)}, "login-ada": {"expires": at(31)}}),
         now=NOW,
     )
     assert ok
-    assert lines == ["claude-1: expires 2026-12-16", "claude-2: expires 2027-06-03"]
+    assert lines == ["login-ada: expires 2026-12-16", "login-bo: expires 2027-06-03"]
 
 
 def test_login_that_expires_within_the_warning_fails() -> None:
-    ok, lines = check(FakeAws({"claude-1": {"expires": at(29)}}), now=NOW)
+    ok, lines = check(FakeAws({"login-ada": {"expires": at(29)}}), now=NOW)
     assert not ok
-    assert lines == ["claude-1: expires 2026-12-14, store a new token"]
+    assert lines == ["login-ada: expires 2026-12-14, store a new token"]
 
 
 def test_expired_login_fails() -> None:
-    ok, lines = check(FakeAws({"claude-1": {"expires": at(-1)}}), now=NOW)
+    ok, lines = check(FakeAws({"login-ada": {"expires": at(-1)}}), now=NOW)
     assert not ok
-    assert lines == ["claude-1: expired 2026-11-14, store a new token"]
+    assert lines == ["login-ada: expired 2026-11-14, store a new token"]
 
 
 def test_broken_login_fails() -> None:
     ok, lines = check(
-        FakeAws({"claude-1": {"expires": at(200), "broken": ""}}), now=NOW
+        FakeAws({"login-ada": {"expires": at(200), "broken": ""}}), now=NOW
     )
     assert not ok
-    assert lines == ["claude-1: broken, store a new token"]
+    assert lines == ["login-ada: broken, store a new token"]
 
 
 def test_deleted_login_is_skipped() -> None:
     ok, lines = check(
         FakeAws(
-            {"claude-1": {"expires": at(-5)}, "claude-2": {"expires": at(200)}},
-            deleted=("claude-1",),
+            {"login-ada": {"expires": at(-5)}, "login-bo": {"expires": at(200)}},
+            deleted=("login-ada",),
         ),
         now=NOW,
     )
     assert ok
-    assert lines == ["claude-2: expires 2027-06-03"]
+    assert lines == ["login-bo: expires 2027-06-03"]
 
 
 def test_purged_login_is_skipped() -> None:
     ok, lines = check(
         FakeAws(
-            {"claude-1": {"expires": at(-5)}, "claude-2": {"expires": at(200)}},
-            purged=("claude-1",),
+            {"login-ada": {"expires": at(-5)}, "login-bo": {"expires": at(200)}},
+            purged=("login-ada",),
         ),
         now=NOW,
     )
     assert ok
-    assert lines == ["claude-2: expires 2027-06-03"]
+    assert lines == ["login-bo: expires 2027-06-03"]
 
 
 def test_other_describe_error_raises() -> None:
     with pytest.raises(subprocess.CalledProcessError):
         check(
-            FakeAws({"claude-1": {"expires": at(200)}}, failing=("claude-1",)), now=NOW
+            FakeAws({"login-ada": {"expires": at(200)}}, failing=("login-ada",)),
+            now=NOW,
         )
 
 
@@ -155,7 +156,7 @@ def run(
         env={
             **os.environ,
             "PATH": f"{bin_dir}:{os.environ['PATH']}",
-            "LISTED": json.dumps({"SecretList": [{"Name": f"{PREFIX}claude-1"}]}),
+            "LISTED": json.dumps({"SecretList": [{"Name": f"{PREFIX}login-ada"}]}),
             "DESCRIBED": json.dumps({"Tags": tags}),
             "ERROR": error,
         },
@@ -168,7 +169,7 @@ def test_script_passes_for_a_login_far_from_expiry(tmp_path: Path) -> None:
     expires = datetime.now(UTC) + timedelta(days=200)
     result = run(tmp_path, expires=expires)
     assert result.returncode == 0
-    assert result.stdout == f"claude-1: expires {expires:%Y-%m-%d}\n"
+    assert result.stdout == f"login-ada: expires {expires:%Y-%m-%d}\n"
 
 
 def test_script_fails_for_an_expired_login(tmp_path: Path) -> None:
@@ -176,7 +177,7 @@ def test_script_fails_for_an_expired_login(tmp_path: Path) -> None:
     result = run(tmp_path, expires=expires)
     assert result.returncode == 1
     assert result.stdout == (
-        f"claude-1: expired {expires:%Y-%m-%d}, store a new token\n"
+        f"login-ada: expired {expires:%Y-%m-%d}, store a new token\n"
     )
 
 

@@ -23,10 +23,12 @@ import { Task } from "@/feature/mqtt/task";
 import { ContextMenu } from "@/platform/context-menu";
 import { CSS } from "@/platform/css";
 import { Device } from "@/platform/device";
+import { Group } from "@/platform/group";
 import { Tree } from "@/platform/tree";
 
 const useDeleteBroker = Tree.createUseDelete({
   type: "MQTT broker",
+  icon: "Logo.MQTT",
   useUpdate: Broker.useDelete,
   convertKey: String,
 });
@@ -85,6 +87,7 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
           shortcut={ContextMenu.RENAME_COMMAND}
         />
       )}
+      {hasUpdatePermission && <Group.CreateFromSelectionItem {...props} />}
       <Menu.Divider />
       {ids.length === 1 && hasCreateTaskPermission && (
         <>
@@ -107,23 +110,13 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
   );
 };
 
-// Hides the scheme, as the MQTT device row does.
-const LOCATION_FORMAT: Location.Format = {
-  shape: "address",
-  hiddenSchemes: ["mqtt://", "mqtts://"],
-};
-
 const Content = ({ resource, className, icon: _icon, ...rest }: Tree.ContentProps) => {
   const { itemKey } = rest;
   const { data: broker } = Broker.useRetrieve({ key: resource.id.key });
   const highlight = Tree.useHighlight();
   const address = broker?.address;
   const location =
-    address == null
-      ? ""
-      : address.port == null
-        ? address.host
-        : `${address.host}:${address.port}`;
+    address == null ? "" : Device.formatAddress(address.host, address.port);
   return (
     <PTree.Item className={CSS.cls(className, CSS.B("device-tree-item"))} {...rest}>
       <Flex.Box x grow align="center" className={CSS.B("name-location")}>
@@ -144,7 +137,7 @@ const Content = ({ resource, className, icon: _icon, ...rest }: Tree.ContentProp
         {location !== "" && (
           <Location.Location
             value={location}
-            format={LOCATION_FORMAT}
+            format={Broker.NETWORK.location}
             className={CSS.B("device-location")}
           />
         )}
@@ -163,3 +156,5 @@ const TreeItem = Tree.createItem({
 });
 
 export const TREE_ITEMS = { mqtt_broker: TreeItem } satisfies Tree.Items;
+
+export const GROUP_MEMBER = Group.createMember("mqtt_broker", (c) => c.mqtt.brokers);

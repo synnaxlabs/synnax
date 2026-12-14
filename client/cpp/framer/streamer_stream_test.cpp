@@ -14,6 +14,7 @@
 
 #include "gtest/gtest.h"
 
+#include "client/cpp/connection/checked.h"
 #include "client/cpp/framer/framer.h"
 #include "client/cpp/testutil/pipe.h"
 #include "client/cpp/testutil/testutil.h"
@@ -51,6 +52,10 @@ public:
     }
 
     void close_send() override {}
+
+    void cancel() override {}
+
+    bool read(grpc::framer::StreamerResponse &) override { return false; }
 };
 
 /// @brief a streamer transport that opens FramesThenEndStream streams.
@@ -76,6 +81,7 @@ public:
 Client frames_then_end_client(const int frames, const x::errors::Error &status) {
     return {
         std::make_unique<FramesThenEndClient>(frames, status),
+        nullptr,
         nullptr,
         channel::Client()
     };
@@ -103,6 +109,10 @@ public:
     }
 
     void close_send() override {}
+
+    void cancel() override {}
+
+    bool read(grpc::framer::StreamerResponse &) override { return false; }
 };
 
 class MissedThenFrameClient final : public StreamerClient {
@@ -128,6 +138,9 @@ namespace {
 /// @brief a channel transport that returns one float32 channel with key 1.
 class OneChannelRetrieve final : public channel::RetrieveClient {
 public:
+    /// @brief the number of retrieve requests the transport received.
+    int calls = 0;
+
     void use(std::shared_ptr<freighter::Middleware>) override {}
 
     std::pair<::api::channel::pb::RetrieveResponse, x::errors::Error> send_with(
@@ -135,6 +148,7 @@ public:
         grpc::channel::RetrieveRequest &,
         const freighter::SendOptions &
     ) override {
+        ++this->calls;
         ::api::channel::pb::RetrieveResponse res;
         auto *ch = res.add_channels();
         ch->set_key(1);
@@ -174,11 +188,15 @@ public:
         return {res, x::errors::NIL};
     }
 
+    bool read(grpc::framer::StreamerResponse &) override { return false; }
+
     x::errors::Error send(grpc::framer::StreamerRequest &) const override {
         return x::errors::NIL;
     }
 
     void close_send() override {}
+
+    void cancel() override {}
 };
 
 class KeyChangeThenMissedClient final : public StreamerClient {
@@ -190,12 +208,76 @@ public:
         return {std::make_unique<KeyChangeThenMissedStream>(), x::errors::NIL};
     }
 };
+
+/// @brief a channel transport that returns a channel whose concurrency is a value this
+/// client does not know, as a Core at another version can send.
+class UnknownConcurrencyRetrieve final : public channel::RetrieveClient {
+public:
+    void use(std::shared_ptr<freighter::Middleware>) override {}
+
+    std::pair<::api::channel::pb::RetrieveResponse, x::errors::Error> send_with(
+        const std::string &,
+        grpc::channel::RetrieveRequest &,
+        const freighter::SendOptions &
+    ) override {
+        ::api::channel::pb::RetrieveResponse res;
+        auto *ch = res.add_channels();
+        ch->set_key(1);
+        ch->set_name("one");
+        ch->set_data_type("float32");
+        ch->set_virtual_(true);
+        ch->set_concurrency(static_cast<::x::control::pb::Concurrency>(99));
+        return {res, x::errors::NIL};
+    }
+};
+
+/// @brief answers the open, and then sends a frame that does not decode.
+class BadFrameStream final : public StreamerStream {
+    bool answered = false;
+
+public:
+    std::pair<grpc::framer::StreamerResponse, x::errors::Error> receive() override {
+        grpc::framer::StreamerResponse res;
+        if (this->answered) res.set_buffer(hex_bytes("FF"));
+        this->answered = true;
+        return {res, x::errors::NIL};
+    }
+
+    x::errors::Error send(grpc::framer::StreamerRequest &) const override {
+        return x::errors::NIL;
+    }
+
+    void close_send() override {}
+
+    void cancel() override {}
+    bool read(grpc::framer::StreamerResponse &) override { return false; }
+};
+
+class BadFrameClient final : public StreamerClient {
+public:
+    void use(std::shared_ptr<freighter::Middleware>) override {}
+
+    std::pair<std::unique_ptr<StreamerStream>, x::errors::Error>
+    stream(const std::string &) override {
+        return {std::make_unique<BadFrameStream>(), x::errors::NIL};
+    }
+};
+
+/// @returns the versions of a client at 0.63.0 that a Core at 0.61.2 answers.
+std::shared_ptr<connection::Versions> skewed_versions() {
+    auto versions = std::make_shared<connection::Versions>("0.63.0");
+    versions->set_core("0.61.2");
+    return versions;
+}
+
+constexpr auto SKEW = "the Core is at 0.61.2 and this client is at 0.63.0";
 }
 
 /// @brief it should decode the first frame of a state that comes after a missed marker.
 TEST(StreamerStream, DecodesFirstFrameAfterMissedMarker) {
     const Client client{
         std::make_unique<KeyChangeThenMissedClient>(),
+        nullptr,
         nullptr,
         channel::Client(std::make_shared<OneChannelRetrieve>(), nullptr)
     };
@@ -208,6 +290,22 @@ TEST(StreamerStream, DecodesFirstFrameAfterMissedMarker) {
     ASSERT_EQ(missed, 1);
     const auto frame = ASSERT_NIL_P(streamer.read());
     ASSERT_EQ(frame.size(), 1);
+}
+
+/// @brief it should retrieve no channels at the open, since it only decodes, and
+/// retrieve the channels of each set_channels call.
+TEST(StreamerStream, RetrievesChannelsOnlyOnSetChannels) {
+    const auto retrieve = std::make_shared<OneChannelRetrieve>();
+    const Client client{
+        std::make_unique<FramesThenEndClient>(0, freighter::ERR_EOF),
+        nullptr,
+        nullptr,
+        channel::Client(retrieve, nullptr)
+    };
+    auto streamer = ASSERT_NIL_P(client.open_streamer(StreamerConfig{.channels = {1}}));
+    ASSERT_EQ(retrieve->calls, 0);
+    ASSERT_NIL(streamer.set_channels({1}));
+    ASSERT_EQ(retrieve->calls, 1);
 }
 
 /// @brief it should return the error the stream ends with when frames are still in
@@ -231,6 +329,7 @@ TEST(StreamerStream, ReadCallsOnMissed) {
     const auto requested = std::make_shared<bool>(false);
     const Client client{
         std::make_unique<MissedThenFrameClient>(requested),
+        nullptr,
         nullptr,
         channel::Client()
     };
@@ -269,5 +368,47 @@ TEST(StreamerStream, CancelsOpenToSilentCore) {
     ASSERT_EVENTUALLY_TRUE(pipe.held() > 0);
     canceler->cancel();
     ASSERT_OCCURRED_AS_P(opened.get(), x::errors::CANCELLED);
+}
+
+/// @brief it should open a streamer on a channel from another version, since the open
+/// retrieves no channels, and fail set_channels with a DECODE error that names both
+/// versions when the Core sends a channel this client does not know.
+TEST(StreamerStream, SetChannelsFailsOnAChannelFromAnotherVersion) {
+    const auto versions = skewed_versions();
+    const Client client{
+        std::make_unique<KeyChangeThenMissedClient>(),
+        nullptr,
+        nullptr,
+        channel::Client(
+            std::make_shared<connection::Checked<
+                grpc::channel::RetrieveRequest,
+                ::api::channel::pb::RetrieveResponse>>(
+                std::make_unique<UnknownConcurrencyRetrieve>(),
+                versions
+            ),
+            nullptr
+        ),
+        versions
+    };
+    auto streamer = ASSERT_NIL_P(client.open_streamer(StreamerConfig{.channels = {1}}));
+    const auto err = streamer.set_channels({1});
+    ASSERT_TRUE(err.matches(x::errors::DECODE)) << err.message();
+    ASSERT_TRUE(err.data().ends_with(std::string(SKEW) + ")")) << err.data();
+}
+
+/// @brief it should return a DECODE error that names both versions for a frame that
+/// does not decode.
+TEST(StreamerStream, ReadAddsVersionsToAFrameThatDoesNotDecode) {
+    const Client client{
+        std::make_unique<BadFrameClient>(),
+        nullptr,
+        nullptr,
+        channel::Client(std::make_shared<OneChannelRetrieve>(), nullptr),
+        skewed_versions()
+    };
+    auto streamer = ASSERT_NIL_P(client.open_streamer(StreamerConfig{.channels = {1}}));
+    const auto [_, err] = streamer.read();
+    ASSERT_TRUE(err.matches(x::errors::DECODE)) << err.message();
+    ASSERT_TRUE(err.data().ends_with(std::string(SKEW) + ")")) << err.data();
 }
 }

@@ -7,8 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { bus, channel, device, type Synnax, type task } from "@synnaxlabs/client";
-import { z } from "zod";
+import { bus, channel, type Synnax, type task } from "@synnaxlabs/client";
+import * as z from "zod";
 
 import { sourcePrefix } from "@/platform/icd/sources";
 import { Write } from "@/platform/icd/write";
@@ -41,7 +41,7 @@ export const commandTargets = (
 ): Write.CommandTarget[] =>
   targets.map((t) => ({ ...t, naming: targetNaming(deviceName, targets, t.key) }));
 
-const configZ = z.object({ device: device.keyZ, targets: bus.writeTargetZ.array() });
+const configZ = z.object({ device: z.string(), targets: bus.writeTargetZ.array() });
 
 /**
  * Reads the targets of the other tasks that send ICD messages to a device.
@@ -71,7 +71,7 @@ export interface ConfigureTargetsParams {
 export const configureTargets = async (
   client: Synnax,
   targets: bus.WriteTarget[],
-  dev: Pick<device.Device, "key" | "name">,
+  dev: { key: string; name: string },
   stored: Record<string, channel.Key>,
   { type, task }: ConfigureTargetsParams,
 ): Promise<void> => {

@@ -41,35 +41,39 @@ var _ = Describe("Number", func() {
 		Specify("uint64", numberTest[uint64](12))
 	})
 
-	Describe("Validate", func() {
+	Describe("Parse checks", func() {
 		It("Should return nil if the value is a valid number", func() {
-			Expect(zyn.Number().Validate(42)).To(Succeed())
+			Expect(zyn.Number().Parse(42, new(int))).To(Succeed())
 		})
 		It("Should return nil if the value is not a valid number", func() {
 			Expect(
-				zyn.Number().Validate("not a number"),
+				zyn.Number().Parse("not a number", new(int)),
 			).To(MatchError(validate.ErrInvalidType))
 		})
 		It("Should succeed when an optional number receives nil", func() {
-			Expect(zyn.Number().Optional().Validate(nil)).To(Succeed())
+			Expect(zyn.Number().Optional().Parse(nil, new(int))).To(Succeed())
 		})
 		It("Should fail when a required number receives nil", func() {
-			Expect(zyn.Number().Validate(nil)).To(MatchError(validate.ErrRequired))
+			Expect(
+				zyn.Number().Parse(nil, new(int)),
+			).To(MatchError(validate.ErrRequired))
 		})
 		It("Should succeed when an optional typed number receives nil", func() {
-			Expect(zyn.Number().Float64().Optional().Validate(nil)).To(Succeed())
+			Expect(
+				zyn.Number().Float64().Optional().Parse(nil, new(float64)),
+			).To(Succeed())
 		})
 		It("Should fail when a required typed number receives nil", func() {
 			Expect(
-				zyn.Number().Float64().Validate(nil),
+				zyn.Number().Float64().Parse(nil, new(float64)),
 			).To(MatchError(validate.ErrRequired))
 		})
 		It("Should validate a typed number with the correct type", func() {
-			Expect(zyn.Number().Uint32().Validate(uint32(42))).To(Succeed())
+			Expect(zyn.Number().Uint32().Parse(uint32(42), new(uint32))).To(Succeed())
 		})
 		It("Should reject a typed number with an incorrect type", func() {
 			Expect(
-				zyn.Number().Uint32().Validate("hello"),
+				zyn.Number().Uint32().Parse("hello", new(uint32)),
 			).To(MatchError(validate.ErrInvalidType))
 		})
 	})

@@ -9,7 +9,7 @@
 
 import type { UnaryClient } from "@synnaxlabs/freighter";
 import { array, filter, type observe, zod } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import type { role } from "@/access/role";
 import { actions } from "@/actions";
@@ -123,10 +123,7 @@ export class Client extends query.Retriever<
     const dispatcher = new actions.Controller<Key, User, Action>({
       store,
       listed: (action) => actions.changesField(action, LIST_FIELDS),
-      onError: cache.onError,
-      onEpoch: (callback) => cache.onEpoch(callback),
-      onStreamDown: (callback) => cache.onStreamDown(callback),
-      applied: async () => await cache.applied(),
+      ...actions.cacheHooks(cache),
       send: actions.sender(cfg.unary, "/user/dispatch", dispatchReqZ, dispatchResZ),
       reduce: reduceAll,
       createOf,

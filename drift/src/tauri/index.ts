@@ -29,7 +29,7 @@ import {
   type PhysicalPosition,
   type PhysicalSize,
 } from "@tauri-apps/api/window";
-import { z } from "zod";
+import * as z from "zod";
 
 import type { Event, Runtime } from "@/runtime";
 import { decode, encode } from "@/serialization";
@@ -45,7 +45,7 @@ const tauriError = "tauri://error";
 const tauriCreated = "tauri://created";
 const notFound = (key: string): Error => new Error(`Window not found: ${key}`);
 
-//  Prevent the user or a programming error from creating a tiny window.
+// Prevent the user or a programming error from creating a tiny window.
 const MIN_DIM = 250;
 
 // On Windows and Linux, the OS does not automatically reposition windows when a monitor
@@ -77,10 +77,6 @@ const monitorBoxes = async (): Promise<box.Box[]> => {
   });
 };
 
-/**
- * @returns true whether the top-left corner of the window is visible on the user's
- * monitors.
- */
 const isPositionVisible = async (position: xy.XY): Promise<boolean> => {
   const boxes = await monitorBoxes();
   return boxes.some((b) => box.contains(b, position));
@@ -347,8 +343,7 @@ export class TauriRuntime<
   }
 
   async setResizable(value: boolean): Promise<void> {
-    // For some reason, listening to window resize events when the window is not
-    // resizable causes issues. To resolve this, we unmount the listener
+    // A resize listener on a window that is not resizable causes errors, so remove it.
     if (TauriEventKey.WINDOW_RESIZED in this.unsubscribe && !value) {
       this.unsubscribe[TauriEventKey.WINDOW_RESIZED]?.();
 

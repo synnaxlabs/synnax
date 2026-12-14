@@ -16,7 +16,9 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
 	apiport "github.com/synnaxlabs/synnax/pkg/api/serial/port"
 	"github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
@@ -33,11 +35,6 @@ import (
 var (
 	portType   = resource.ID{Type: resource.TypeSerialPort}
 	statusType = resource.ID{Type: resource.TypeStatus}
-	allWrites  = []access.Action{
-		access.ActionCreate,
-		access.ActionUpdate,
-		access.ActionDelete,
-	}
 )
 
 var _ = Describe("Service", func() {
@@ -65,7 +62,7 @@ var _ = Describe("Service", func() {
 	// grantWrites lets u write any serial port, its status, and the rack it sits on.
 	grantWrites := func(ctx SpecContext, r rack.Key) {
 		GinkgoHelper()
-		grant(ctx, u, allWrites, portType, statusType)
+		grant(ctx, u, testutil.Writes(), portType, statusType)
 		grant(ctx, u, []access.Action{access.ActionUpdate}, r.ResourceID())
 	}
 	grantRetrieve := func(ctx SpecContext) {
@@ -123,6 +120,31 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Create", func() {
+		testutil.ItFailsMissingReplay(&db, &apiSvc)
+
+		It(
+			"Should replay a create that carries an idempotency key",
+			func(ctx SpecContext) {
+				idemKey := uuid.New().String()
+				keyed := func(ctx SpecContext) freighter.Context {
+					return testutil.KeyedCtx(testutil.AuthedCtx(ctx, u), idemKey)
+				}
+				grantWrites(ctx, svc.Rack.EmbeddedKey)
+				grantRetrieve(ctx)
+				p := newPort()
+				req := func() apiport.CreateRequest {
+					return apiport.CreateRequest{Ports: []port.Port{p}}
+				}
+				res := MustSucceed(create(keyed(ctx), req()))
+				again := MustSucceed(create(keyed(ctx), req()))
+				Expect(again.Ports[0].Key).To(Equal(res.Ports[0].Key))
+				Expect(create(keyed(ctx), apiport.CreateRequest{})).Error().
+					To(MatchError(idempotency.ErrMismatch))
+				Expect(res.Ports[0].Key).ToNot(Equal(uuid.Nil()))
+				deletePort(ctx, res.Ports[0].Key)
+			},
+		)
+
 		It("Should stamp the dispatch key onto the create broadcast", func(
 			ctx SpecContext,
 		) {

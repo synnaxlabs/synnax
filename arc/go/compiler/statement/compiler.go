@@ -67,7 +67,7 @@ func CompileBlock(
 		if err != nil {
 			return false, err
 		}
-		// If we hit a diverging statement, all subsequent paths diverge
+		// Every path after a diverging statement diverges.
 		if stmtDiverged {
 			return true, nil
 		}

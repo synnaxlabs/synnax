@@ -33,8 +33,12 @@ const (
 	tokenTypeString            = uint32(4)
 	tokenTypeNumber            = uint32(5)
 	tokenTypeFunction          = uint32(7)
+	tokenTypeParameter         = uint32(8)
 	tokenTypeChannel           = uint32(9)
+	tokenTypeSequence          = uint32(10)
+	tokenTypeStage             = uint32(11)
 	tokenTypeStatefulVariable  = uint32(13)
+	tokenTypeInput             = uint32(17)
 	tokenTypeNamespace         = uint32(19)
 	tokenTypeStringRaw         = uint32(20)
 	tokenTypeStringPlaceholder = uint32(21)
@@ -195,6 +199,35 @@ var _ = Describe("Semantic Tokens", func() {
 				Expect(tokens[1].Line).To(Equal(uint32(2)))
 				Expect(tokens[1].StartChar).To(Equal(uint32(0)))
 				Expect(tokens[1].Length).To(Equal(uint32(2)))
+			},
+		)
+	})
+
+	Describe("UTF-16 positions", func() {
+		It("Should measure a token in UTF-16 units", func(ctx SpecContext) {
+			OpenArcDocument(server, ctx, uri, `x := "é😀" == "a"`)
+			tokens := filterByType(
+				decodeSemanticTokens(SemanticTokens(server, ctx, uri).Data),
+				tokenTypeString,
+			)
+			// The first string is five UTF-16 units: two quotes, é, and a surrogate
+			// pair. The second string starts one unit later than its rune column.
+			Expect(tokens).To(Equal([]decodedToken{
+				{StartChar: 5, Length: 5, TokenType: tokenTypeString},
+				{StartChar: 14, Length: 3, TokenType: tokenTypeString},
+			}))
+		})
+
+		It("Should place a format string placeholder in UTF-16 units",
+			func(ctx SpecContext) {
+				OpenArcDocument(server, ctx, uri, `x := f"😀 {42}"`)
+				tokens := filterByType(
+					decodeSemanticTokens(SemanticTokens(server, ctx, uri).Data),
+					tokenTypeNumber,
+				)
+				Expect(tokens).To(Equal([]decodedToken{
+					{StartChar: 11, Length: 2, TokenType: tokenTypeNumber},
+				}))
 			},
 		)
 	})
@@ -744,11 +777,8 @@ var _ = Describe("Semantic Tokens", func() {
 		})
 
 		It(
-			"routes sequence and stage names to the function token type",
+			"routes sequence and stage names to their own token types",
 			func(ctx SpecContext) {
-				// Sequence and stage names should share the same highlight
-				// color as function names — they are declarations of named,
-				// callable scopes.
 				OpenArcDocument(
 					server,
 					ctx,
@@ -768,10 +798,63 @@ var _ = Describe("Semantic Tokens", func() {
 				}
 				Expect(mainTok).ToNot(BeNil(), "sequence name token not emitted")
 				Expect(firstTok).ToNot(BeNil(), "stage name token not emitted")
-				Expect(mainTok.TokenType).To(Equal(tokenTypeFunction),
-					"sequence name must be the function token type")
-				Expect(firstTok.TokenType).To(Equal(tokenTypeFunction),
-					"stage name must be the function token type")
+				Expect(mainTok.TokenType).To(Equal(tokenTypeSequence),
+					"sequence name must be the sequence token type")
+				Expect(firstTok.TokenType).To(Equal(tokenTypeStage),
+					"stage name must be the stage token type")
+			},
+		)
+
+		It(
+			"routes the name of a call argument to the parameter token type",
+			func(ctx SpecContext) {
+				OpenArcDocument(server, ctx, uri, "import time\n"+
+					"func over_limit(max u8) {tick u8} bool {\n"+
+					"    return tick > max\n"+
+					"}\n"+
+					"time.interval(period=1s) -> over_limit(max=1)")
+				tokens := decodeSemanticTokens(SemanticTokens(server, ctx, uri).Data)
+				Expect(tokens).To(ContainElement(decodedToken{
+					Line: 4, StartChar: 14, Length: 6, TokenType: tokenTypeParameter,
+				}))
+				// max is also the name of a builtin function.
+				Expect(tokens).To(ContainElement(decodedToken{
+					Line: 4, StartChar: 39, Length: 3, TokenType: tokenTypeParameter,
+				}))
+			},
+		)
+
+		It(
+			"keeps the token type of a name assigned after a comma in a stage",
+			func(ctx SpecContext) {
+				channels := []symbol.Symbol{
+					{
+						Name: "crw_a",
+						Type: types.Chan(types.F64()),
+						Kind: symbol.KindChannel,
+					},
+					{
+						Name: "crw_b",
+						Type: types.Chan(types.F64()),
+						Kind: symbol.KindChannel,
+					},
+				}
+				server, uri = SetupTestServer(lsp.Config{
+					NewRoot: func() *symbol.Symbol { return NewRoot(nil, channels...) },
+				})
+				OpenArcDocument(server, ctx, uri, "sequence main {\n"+
+					"\tal := crw_a\n"+
+					"\tstage first {\n"+
+					"\t\t1.0 -> al, al = crw_b\n"+
+					"\t}\n"+
+					"}")
+				tokens := decodeSemanticTokens(SemanticTokens(server, ctx, uri).Data)
+				Expect(tokens).To(ContainElement(decodedToken{
+					Line:      3,
+					StartChar: 13,
+					Length:    2,
+					TokenType: tokenTypeChannelVariable,
+				}))
 			},
 		)
 
@@ -811,6 +894,17 @@ func cat() {
 			}
 			Expect(lengths).To(ConsistOf(uint32(6), uint32(4)))
 		})
+
+		It("routes inline to the keyword token type", func(ctx SpecContext) {
+			OpenArcDocument(server, ctx, uri, "inline stage {}\n")
+			tokens := decodeSemanticTokens(SemanticTokens(server, ctx, uri).Data)
+			keywords := filterByType(tokens, tokenTypeKeyword)
+			lengths := make([]uint32, len(keywords))
+			for i, tok := range keywords {
+				lengths[i] = tok.Length
+			}
+			Expect(lengths).To(ConsistOf(uint32(6), uint32(5)))
+		})
 	})
 
 	It("should color a dashed channel name as one token", func(ctx SpecContext) {
@@ -835,6 +929,30 @@ func cat() {
 	})
 
 	Describe("variable kinds", func() {
+		It("classifies a sequence parameter as an input", func(ctx SpecContext) {
+			OpenArcDocument(
+				server,
+				ctx,
+				uri,
+				"sequence main(x f32) {\n    stage s {\n        x -> out\n    }\n}\n",
+			)
+			tokens := decodeSemanticTokens(SemanticTokens(server, ctx, uri).Data)
+			Expect(filterByType(tokens, tokenTypeInput)).To(ConsistOf(
+				decodedToken{
+					Line:      0,
+					StartChar: 14,
+					Length:    1,
+					TokenType: tokenTypeInput,
+				},
+				decodedToken{
+					Line:      2,
+					StartChar: 8,
+					Length:    1,
+					TokenType: tokenTypeInput,
+				},
+			))
+		})
+
 		It(
 			"classifies literal, stateful, channel read/write, and channel-read variables distinctly",
 			func(ctx SpecContext) {

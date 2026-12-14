@@ -13,8 +13,8 @@ import { uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { describe, expect, it } from "vitest";
 
+import { OPCUA } from "@/feature/opcua";
 import { Task } from "@/feature/task";
-import { createTestDevice } from "@/platform/device/testutil";
 import type { Notifications } from "@/platform/notifications";
 import { checkInUse } from "@/platform/notifications/testutil";
 import { createTaskStatus } from "@/platform/task/testutil";
@@ -22,17 +22,23 @@ import { createTaskStatus } from "@/platform/task/testutil";
 const client = createTestClient();
 
 // The Core creates only the task types it knows.
-const SCANNER = { make: "ethercat", scanType: "ethercat_scan" };
-const OTHER_SCAN_TYPE = "opc_scan";
+const SCANNER = OPCUA.Device.SCANNER;
+const OTHER_SCAN_TYPE = "ethercat_scan";
 
 const IN_PLACE_TYPE = "file_browser";
 
-const RULE = Task.createNotificationRule(Task.createScanners([SCANNER]), [
-  IN_PLACE_TYPE,
-]);
+const RULE = Task.createNotificationRule([SCANNER], [IN_PLACE_TYPE]);
 
 const createRack = async (): Promise<rack.Rack> =>
   await client.racks.create({ name: uniqueName("rack") });
+
+const createServer = async (r: rack.Rack): Promise<void> => {
+  await client.opcua.servers.create({
+    rack: r.key,
+    name: uniqueName("opc_server"),
+    connection: { endpoint: "opc.tcp://localhost:4840" },
+  });
+};
 
 const createTask = async (
   r: rack.Rack,
@@ -59,26 +65,17 @@ describe("Task.createNotificationRule", () => {
       expect(await checkInUse(client, RULE, tsk.key)).toBe(true);
     });
 
-    it("should hold a scanner in use with a configured device it scans", async () => {
+    it("should hold a scanner in use with a server on its rack", async () => {
       const r = await createRack();
       const scanner = await createTask(r, {});
-      await createTestDevice(client, { make: SCANNER.make, rack: r.key });
+      await createServer(r);
       expect(await checkInUse(client, RULE, scanner.key)).toBe(true);
     });
 
-    it("should not hold a scanner without a configured device in use", async () => {
+    it("should not hold a scanner without a server on its rack in use", async () => {
       const r = await createRack();
       const scanner = await createTask(r, {});
-      await createTestDevice(client, {
-        make: SCANNER.make,
-        rack: r.key,
-        configured: false,
-      });
-      await createTestDevice(client, { make: uniqueName("make"), rack: r.key });
-      await createTestDevice(client, {
-        make: SCANNER.make,
-        rack: (await createRack()).key,
-      });
+      await createServer(await createRack());
       expect(await checkInUse(client, RULE, scanner.key)).toBe(false);
     });
 

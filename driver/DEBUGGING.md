@@ -39,7 +39,7 @@ exported function names directly in the trace.
 
 1. Go to **Actions** > **Build - Synnax**
 2. Click **Run workflow** and enable:
-   - `BDEBUG: Build Driver with Debug Symbols`
+   - `BDEBUG: Build Driver with debug symbols`
    - `Platform: Windows` (or your platform)
    - `Build: Driver`
    - `Use simple artifact names` (recommended)

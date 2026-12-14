@@ -211,7 +211,8 @@ jobs:
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 
   # A free test bot takes the oldest queued job, so in a merge group the Ubuntu test bot
-  # jobs wait here until the groups ahead queued theirs.
+  # jobs wait here until the groups ahead queued theirs. The wait only polls, so it runs
+  # on a control runner and leaves the hosted runners to the tests.
   turn:
     name: Wait for turn
     needs: [setup, build]
@@ -219,10 +220,11 @@ jobs:
       ${{ github.event_name == 'merge_group' && inputs.ubuntu && !cancelled() &&
       needs.setup.result == 'success' && (needs.build.result == 'success' ||
       needs.build.result == 'skipped') }}
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, control]
     timeout-minutes: 60
     permissions:
       actions: read
+      checks: read
       contents: read
     steps:
       - name: Checkout repository
@@ -305,32 +307,32 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          sparse-checkout: integration/scripts
+          sparse-checkout: |
+            .github/actions/download-run-artifact
+            .github/scripts
+            integration/scripts
           persist-credentials: false
 
       - name: Download Core artifact
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        uses: ./.github/actions/download-run-artifact
         with:
           name: synnax-core-${{ matrix.os-name }}
           path: binaries
           run-id: ${{ needs.setup.outputs.REF_RUN_ID }}
-          github-token: ${{ github.token }}
 
       - name: Download Driver artifact
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        uses: ./.github/actions/download-run-artifact
         with:
           name: synnax-driver-${{ matrix.os-name }}
           path: binaries
           run-id: ${{ needs.setup.outputs.REF_RUN_ID }}
-          github-token: ${{ github.token }}
 
       - name: Download release-stamped Driver artifact
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        uses: ./.github/actions/download-run-artifact
         with:
           name: synnax-driver-release-${{ matrix.os-name }}
           path: skew-binaries
           run-id: ${{ needs.setup.outputs.REF_RUN_ID }}
-          github-token: ${{ github.token }}
 
       # The outage tests need a Driver that a Core on the next minor refuses.
       - name: Check skewed versions

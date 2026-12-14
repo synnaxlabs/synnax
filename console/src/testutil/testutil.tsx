@@ -564,8 +564,9 @@ export const createSessionConsoleWrapper = async (
   return { wrapper: Wrapper, store };
 };
 
-/** Creates a wrapper that provides only the Redux store, for slice and selector
- * specs. */
+/**
+ * Creates a wrapper that provides only the Redux store, for slice and selector specs.
+ */
 export const createStoreWrapper = (store: EnhancedStore): FC<PropsWithChildren> => {
   const Wrapper = ({ children }: PropsWithChildren): ReactElement => (
     <Provider store={store}>{children}</Provider>

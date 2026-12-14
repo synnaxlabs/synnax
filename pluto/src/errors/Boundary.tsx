@@ -38,7 +38,6 @@ export const ResetProvider = ({
 );
 
 export interface BoundaryProps {
-  /** The children to render. */
   children?: ReactNode;
   /** Custom fallback component to render when an error occurs. */
   FallbackComponent?: ComponentType<FallbackProps>;

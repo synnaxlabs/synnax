@@ -41,8 +41,7 @@ func (c LoggerConfig) Override(other LoggerConfig) LoggerConfig {
 	return c
 }
 
-// Logger provides logging functionality. It's an enhanced wrapper around a zap.Logger
-// that provides no-lop logging when nil.
+// Logger wraps a zap.Logger. A nil Logger does no logging.
 type Logger struct {
 	config LoggerConfig
 	zap    *zap.Logger
@@ -139,7 +138,7 @@ func (l *Logger) Fatal(msg string, fields ...zap.Field) {
 	}
 }
 
-// DPanic logs a message with the given fields that  panics in development mode and logs
+// DPanic logs a message with the given fields that panics in development mode and logs
 // to the Error level in production mode.
 func (l *Logger) DPanic(msg string, fields ...zap.Field) {
 	if l != nil {
@@ -227,8 +226,7 @@ func (c customCore) Write(entry zapcore.Entry, fields []zapcore.Field) error {
 		fields[i] = zap.String(field.Key, err.Error())
 	}
 	if toRemove >= 0 {
-		// Clone the slice first to avoid accidentally modifying it if/when zap
-		// uses it to write to an alternate core.
+		// Zap can write the same fields to another core, so delete from a copy.
 		fields = slices.Delete(slices.Clone(fields), toRemove, toRemove+1)
 	}
 	return c.c.Write(entry, fields)

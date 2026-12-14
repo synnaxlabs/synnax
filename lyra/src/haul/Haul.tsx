@@ -23,7 +23,7 @@ import {
   useState,
 } from "react";
 import { createPortal, flushSync } from "react-dom";
-import { z } from "zod";
+import * as z from "zod";
 
 import { context } from "@/context";
 import { CSS } from "@/css";

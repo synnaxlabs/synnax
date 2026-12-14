@@ -707,6 +707,92 @@ TEST_F(RackConfigTest, OutboxConfigDefaults) {
     ASSERT_EQ(cfg.outbox.stuck_after, def.stuck_after);
 }
 
+/// @brief it should load the spool settings from the outage section of the config
+/// file.
+TEST_F(RackConfigTest, LoadSpoolConfigFromFile) {
+    const std::string config_path = DIR + "/spool-config.json";
+    std::ofstream config_file(config_path);
+    config_file << R"({"outage": {
+        "spool_size": "2GB",
+        "spool_min_free": "500MB",
+        "spool_segment_size": "100MB",
+        "spool_sync_size": "8MB",
+        "spool_sync_interval": "500ms",
+        "spool_commit_size": "1MB"
+    }})";
+    config_file.close();
+    x::defer::defer cleanup([&] { std::remove(config_path.c_str()); });
+    x::args::Parser config_args(
+        std::vector<
+            std::string>{"program", "--state-file", STATE_PATH, "--config", config_path}
+    );
+    const auto cfg = ASSERT_NIL_P(Config::resolve(config_args, brk));
+    ASSERT_EQ(cfg.spool.cap, 2ULL * 1000 * 1000 * 1000);
+    ASSERT_EQ(cfg.spool.min_free, 500ULL * 1000 * 1000);
+    ASSERT_EQ(cfg.spool.segment_bytes, 100ULL * 1000 * 1000);
+    ASSERT_EQ(cfg.spool.sync_bytes, 8ULL * 1000 * 1000);
+    ASSERT_EQ(cfg.spool.sync_interval, 500 * x::telem::MILLISECOND);
+    ASSERT_EQ(cfg.spool_commit_size, 1000ULL * 1000);
+}
+
+/// @brief it should load the spool settings from environment variables.
+TEST_F(RackConfigTest, LoadSpoolConfigFromEnvironmentVariables) {
+    const std::vector<std::pair<std::string, std::string>> vars{
+        {"SYNNAX_DRIVER_SPOOL_SIZE", "2GB"},
+        {"SYNNAX_DRIVER_SPOOL_MIN_FREE", "500MB"},
+        {"SYNNAX_DRIVER_SPOOL_SEGMENT_SIZE", "100MB"},
+        {"SYNNAX_DRIVER_SPOOL_SYNC_SIZE", "8MB"},
+        {"SYNNAX_DRIVER_SPOOL_SYNC_INTERVAL", "500ms"},
+        {"SYNNAX_DRIVER_SPOOL_COMMIT_SIZE", "1MB"},
+    };
+    for (const auto &[name, value]: vars)
+        x::env::set(name, value);
+    x::defer::defer unset_env([&] {
+        for (const auto &[name, _]: vars)
+            x::env::unset(name);
+    });
+    const auto cfg = ASSERT_NIL_P(Config::resolve(args, brk));
+    ASSERT_EQ(cfg.spool.cap, 2ULL * 1000 * 1000 * 1000);
+    ASSERT_EQ(cfg.spool.min_free, 500ULL * 1000 * 1000);
+    ASSERT_EQ(cfg.spool.segment_bytes, 100ULL * 1000 * 1000);
+    ASSERT_EQ(cfg.spool.sync_bytes, 8ULL * 1000 * 1000);
+    ASSERT_EQ(cfg.spool.sync_interval, 500 * x::telem::MILLISECOND);
+    ASSERT_EQ(cfg.spool_commit_size, 1000ULL * 1000);
+}
+
+/// @brief it should report the frames the drainer lost and the segments the spool set
+/// aside.
+TEST(SpoolLostTest, DescribesLossesAndSetAsideSegments) {
+    const auto health = spool_lost(
+        "/data/spool",
+        {.frames = 3, .segments = 1},
+        {{.path = "/data/spool/4.seg.bad",
+          .cause = x::errors::Error(spool::CORRUPT, "frame is not valid")}},
+        0
+    );
+    EXPECT_EQ(health.message, "Set aside 1 spool segments");
+    EXPECT_EQ(
+        health.description,
+        "The Core refused 3 spooled frames, most often because it had stored data at "
+        "their times. The Driver deleted 1 spool segments of another cluster. The "
+        "Driver kept the segments that failed their checks in /data/spool: 4.seg.bad: "
+        "frame is not valid."
+    );
+}
+
+/// @brief it should keep the bytes that the spool cut from damaged segments in the
+/// warning of a later loss, which replaces the warning of the cut.
+TEST(SpoolLostTest, KeepsTheCutBytes) {
+    const auto health = spool_lost("/data/spool", {.frames = 2}, {}, 40);
+    EXPECT_EQ(health.message, "Dropped spooled frames");
+    EXPECT_EQ(
+        health.description,
+        "The Core refused 2 spooled frames, most often because it had stored data at "
+        "their times. " +
+            spool_cut("/data/spool", 40).description
+    );
+}
+
 /// @brief it should load the outbox settings from the outage section of the config
 /// file.
 TEST_F(RackConfigTest, LoadOutboxConfigFromFile) {
@@ -883,6 +969,99 @@ TEST_F(RackConfigTest, RefuseNonPositiveOutboxSetting) {
     ASSERT_OCCURRED_AS_P(Config::resolve(args, brk), x::errors::VALIDATION);
 }
 
+/// @brief it should use the default outage config when no source sets it.
+TEST_F(RackConfigTest, OutageConfigDefaults) {
+    const auto cfg = ASSERT_NIL_P(Config::resolve(args, brk));
+    ASSERT_EQ(cfg.outage.queue_size, size_t{256} * 1024 * 1024);
+    ASSERT_EQ(cfg.outage.drain_timeout, 5 * x::telem::SECOND);
+    ASSERT_EQ(cfg.outage.drop_report_interval, 5 * x::telem::SECOND);
+    ASSERT_EQ(cfg.outage.reopen_interval, x::telem::SECOND);
+    ASSERT_EQ(cfg.outage.max_reopen_interval, x::telem::MINUTE);
+    ASSERT_EQ(cfg.outage.spill_size, size_t{64} * 1024 * 1024);
+}
+
+/// @brief it should load the outage config from the config file.
+TEST_F(RackConfigTest, LoadOutageConfigFromFile) {
+    const std::string config_path = DIR + "/outage-config.json";
+    std::ofstream config_file(config_path);
+    config_file << R"({"outage": {
+        "queue_size": 1048576,
+        "drain_timeout": 2.5,
+        "drop_report_interval": 3,
+        "reopen_interval": 0.5,
+        "max_reopen_interval": 30,
+        "spill_size": 1048576
+    }})";
+    config_file.close();
+    x::defer::defer cleanup([&] { std::remove(config_path.c_str()); });
+    x::args::Parser config_args(
+        std::vector<
+            std::string>{"program", "--state-file", STATE_PATH, "--config", config_path}
+    );
+    const auto cfg = ASSERT_NIL_P(Config::resolve(config_args, brk));
+    ASSERT_EQ(cfg.outage.queue_size, 1048576);
+    ASSERT_EQ(cfg.outage.drain_timeout, 2500 * x::telem::MILLISECOND);
+    ASSERT_EQ(cfg.outage.drop_report_interval, 3 * x::telem::SECOND);
+    ASSERT_EQ(cfg.outage.reopen_interval, 500 * x::telem::MILLISECOND);
+    ASSERT_EQ(cfg.outage.max_reopen_interval, 30 * x::telem::SECOND);
+    ASSERT_EQ(cfg.outage.spill_size, 1048576);
+}
+
+/// @brief it should reject an outage interval of 0, which would spin the forwarders.
+TEST_F(RackConfigTest, RejectsAZeroOutageInterval) {
+    const std::string config_path = DIR + "/outage-zero.json";
+    std::ofstream config_file(config_path);
+    config_file << R"({"outage": {"reopen_interval": 0}})";
+    config_file.close();
+    x::defer::defer cleanup([&] { std::remove(config_path.c_str()); });
+    x::args::Parser config_args(
+        std::vector<
+            std::string>{"program", "--state-file", STATE_PATH, "--config", config_path}
+    );
+    const auto [cfg, err] = Config::resolve(config_args, brk);
+    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+    EXPECT_NE(err.data().find("reopen_interval"), std::string::npos);
+    EXPECT_EQ(cfg.outage.reopen_interval, x::telem::SECOND);
+}
+
+/// @brief it should load the outage config from environment variables.
+TEST_F(RackConfigTest, LoadOutageConfigFromEnvironmentVariables) {
+    x::env::set("SYNNAX_DRIVER_QUEUE_SIZE", "2097152");
+    x::env::set("SYNNAX_DRIVER_DRAIN_TIMEOUT", "10");
+    x::env::set("SYNNAX_DRIVER_DROP_REPORT_INTERVAL", "2");
+    x::env::set("SYNNAX_DRIVER_REOPEN_INTERVAL", "4");
+    x::env::set("SYNNAX_DRIVER_MAX_REOPEN_INTERVAL", "120");
+    x::env::set("SYNNAX_DRIVER_SPILL_SIZE", "8192");
+    x::defer::defer unset_env([] {
+        x::env::unset("SYNNAX_DRIVER_QUEUE_SIZE");
+        x::env::unset("SYNNAX_DRIVER_DRAIN_TIMEOUT");
+        x::env::unset("SYNNAX_DRIVER_DROP_REPORT_INTERVAL");
+        x::env::unset("SYNNAX_DRIVER_REOPEN_INTERVAL");
+        x::env::unset("SYNNAX_DRIVER_MAX_REOPEN_INTERVAL");
+        x::env::unset("SYNNAX_DRIVER_SPILL_SIZE");
+    });
+    const auto cfg = ASSERT_NIL_P(Config::resolve(args, brk));
+    ASSERT_EQ(cfg.outage.queue_size, 2097152);
+    ASSERT_EQ(cfg.outage.drain_timeout, 10 * x::telem::SECOND);
+    ASSERT_EQ(cfg.outage.drop_report_interval, 2 * x::telem::SECOND);
+    ASSERT_EQ(cfg.outage.reopen_interval, 4 * x::telem::SECOND);
+    ASSERT_EQ(cfg.outage.max_reopen_interval, 2 * x::telem::MINUTE);
+    ASSERT_EQ(cfg.outage.spill_size, 8192);
+}
+
+/// @brief it should read an outage interval as text and reject one out of range.
+TEST_F(RackConfigTest, OutageIntervalsAsTextOrOutOfRange) {
+    x::env::set("SYNNAX_DRIVER_REOPEN_INTERVAL", "500ms");
+    x::defer::defer unset_env([] {
+        x::env::unset("SYNNAX_DRIVER_REOPEN_INTERVAL");
+        x::env::unset("SYNNAX_DRIVER_DRAIN_TIMEOUT");
+    });
+    const auto cfg = ASSERT_NIL_P(Config::resolve(args, brk));
+    ASSERT_EQ(cfg.outage.reopen_interval, 500 * x::telem::MILLISECOND);
+    x::env::set("SYNNAX_DRIVER_DRAIN_TIMEOUT", "inf");
+    ASSERT_OCCURRED_AS_P(Config::resolve(args, brk), x::errors::VALIDATION);
+}
+
 /// @brief it should keep the keepalive of the client by default.
 TEST_F(RackConfigTest, DefaultKeepalive) {
     const auto cfg = ASSERT_NIL_P(Config::resolve(args, brk));
@@ -1016,7 +1195,10 @@ TEST_F(RackConfigTest, RunEveryBuiltIntegrationByDefault) {
     const auto cfg = ASSERT_NIL_P(Config::resolve(args, brk));
     ASSERT_EQ(cfg.integrations, built_integrations());
     for (const auto &bus:
-         {serial::INTEGRATION_NAME, tcp::INTEGRATION_NAME, udp::INTEGRATION_NAME})
+         {serial::INTEGRATION_NAME,
+          tcp::INTEGRATION_NAME,
+          udp::INTEGRATION_NAME,
+          websocket::INTEGRATION_NAME})
         EXPECT_NE(std::ranges::find(cfg.integrations, bus), cfg.integrations.end());
 }
 
@@ -1111,11 +1293,11 @@ TEST_F(RackConfigTest, EnvironmentSecureIgnoresSavedValue) {
     ASSERT_EQ(cfg.connection.ca_cert, "");
 }
 
-/// @brief it should fail on a SYNNAX_DRIVER_SECURE value that is not true, false, 1, or
-/// 0.
+/// @brief it should fail on a SYNNAX_DRIVER_SECURE value that is not true, false, yes,
+/// no, 1, or 0.
 TEST_F(RackConfigTest, EnvironmentSecureRejectsInvalidValue) {
     ASSERT_NIL(Config::save_conn_params(args, {.secure = true}));
-    x::env::set("SYNNAX_DRIVER_SECURE", "yes");
+    x::env::set("SYNNAX_DRIVER_SECURE", "on");
     x::defer::defer unset_env([] { x::env::unset("SYNNAX_DRIVER_SECURE"); });
     ASSERT_OCCURRED_AS_P(Config::resolve(args, brk), x::errors::VALIDATION);
 }

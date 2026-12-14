@@ -9,7 +9,7 @@
 
 import type { record } from "@synnaxlabs/x";
 import { test } from "vitest";
-import z from "zod";
+import * as z from "zod";
 
 import { query } from "@/query";
 import { space } from "@/query/space";

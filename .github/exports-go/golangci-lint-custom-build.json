@@ -1,0 +1,8 @@
+[
+  {
+    "module": "x/go",
+    "package": "github.com/synnaxlabs/x/analyzers/wrapverb",
+    "name": "Analyzer",
+    "caller": "golangci-lint custom build (.custom-gcl.yaml)"
+  }
+]

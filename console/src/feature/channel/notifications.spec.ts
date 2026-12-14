@@ -7,13 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, DataType, type status } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { uniqueName } from "@synnaxlabs/x/testutil";
 import { screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Channel } from "@/feature/channel";
+import { createCalculation } from "@/feature/channel/testutil";
 import {
   renderForward,
   settleWrites,
@@ -21,34 +20,23 @@ import {
 } from "@/platform/notifications/testutil";
 
 const client = createTestClient();
+const RULES = { calculation: Channel.CALCULATION_NOTIFICATION_RULE };
 
-/** @returns the message of the status. */
-const writeCalculatedStatus = async (variant: status.Variant): Promise<string> => {
-  const source = await client.channels.create({
-    name: uniqueName("source"),
-    dataType: DataType.FLOAT32,
-    virtual: true,
-  });
-  const calculated = await client.channels.create({
-    name: uniqueName("calculated"),
-    dataType: DataType.FLOAT32,
-    virtual: true,
-    expression: `return ${source.name} * 2`,
-  });
-  return await writeStatus(client, channel.resourceID(calculated.key), variant);
-};
-
-describe("Channel.NOTIFICATION_RULE", () => {
-  it("should notify a calculated channel warning at once", async () => {
-    await renderForward(client, { channel: Channel.NOTIFICATION_RULE });
-    const message = await writeCalculatedStatus("warning");
+describe("Channel.CALCULATION_NOTIFICATION_RULE", () => {
+  it("should notify a calculation warning at once", async () => {
+    await renderForward(client, RULES);
+    const message = await writeStatus(
+      client,
+      await createCalculation(client),
+      "warning",
+    );
     await settleWrites(client);
     expect(screen.getByText(message)).toBeTruthy();
   });
 
-  it("should not notify a channel status that is not a problem", async () => {
-    await renderForward(client, { channel: Channel.NOTIFICATION_RULE });
-    const message = await writeCalculatedStatus("info");
+  it("should not notify a calculation status that is not a problem", async () => {
+    await renderForward(client, RULES);
+    const message = await writeStatus(client, await createCalculation(client), "info");
     await settleWrites(client);
     expect(screen.queryByText(message)).toBeNull();
   });

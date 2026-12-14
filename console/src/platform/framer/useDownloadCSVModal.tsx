@@ -31,7 +31,7 @@ import {
   TimeStamp,
 } from "@synnaxlabs/x";
 import { useState } from "react";
-import { z } from "zod";
+import * as z from "zod";
 
 import { CSS } from "@/platform/css";
 import { Modals } from "@/platform/modals";

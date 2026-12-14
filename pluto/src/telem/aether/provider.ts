@@ -10,7 +10,7 @@
 import type { Instrumentation } from "@synnaxlabs/alamos";
 import type { framer, Synnax } from "@synnaxlabs/client";
 import { TimeStamp } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { aether } from "@/aether/aether";
 import { alamos } from "@/alamos/aether";

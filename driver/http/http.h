@@ -33,7 +33,6 @@ public:
         processor(std::make_shared<Processor>()), reader(std::move(reader)) {}
 
     /// @brief returns the integration name.
-    /// @returns the integration name.
     std::string name() override { return INTEGRATION_NAME; }
 
     /// @brief configures a task from a Synnax task definition.

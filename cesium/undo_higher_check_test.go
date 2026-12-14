@@ -19,6 +19,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/set"
@@ -88,11 +89,17 @@ var _ = Describe("Check: an undo after an earlier undo with a higher identity", 
 			for _, file := range MustSucceed(cesium.MetaFiles(fs)) {
 				Expect(fs.Remove(file)).To(Succeed())
 			}
+			// The smallest log switches, and writes the next head, after the fewest
+			// commits.
 			db := openDBOnFS(
 				ctx,
 				fs,
 				cesium.WithPointerLog(),
 				cesium.WithRandom(rand.NewPCG(u.seed, 2)),
+				cesium.WithLogDeleteReserve(log.MinDeleteReserve),
+				cesium.WithLogFileSize(
+					telem.Size(log.MinFileSizeAt(log.MinDeleteReserve)),
+				),
 			)
 			stop := StartRun(db.Run)
 			Expect(db.CreateChannel(ctx, metaIndexCh, metaDataCh)).To(Succeed())

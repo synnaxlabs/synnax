@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { z } from "zod";
+import * as z from "zod";
 
 import type { bounds } from "@/spatial/bounds";
 import type { dimensions } from "@/spatial/dimensions";
@@ -60,6 +60,10 @@ const isBox = (value: unknown): value is Box => {
   return "one" in value && "two" in value && "root" in value;
 };
 
+// asBox returns b itself when it is a Box, so it does not allocate on hot paths. Use it
+// only where the result is read, never changed.
+const asBox = (b: Crude): Box => (isBox(b) ? b : construct(b));
+
 /**
  * Constructs a box in 2D space, typically a DOM bounding box but also usable for clip
  * or decimal space. Behavior depends on the coordinate system the box is rooted in.
@@ -71,6 +75,7 @@ export const construct = (
   height: number = 0,
   coordinateRoot?: location.Corner,
 ): Box => {
+  if (isBox(first)) return { ...first, root: coordinateRoot ?? first.root };
   const b: Box = {
     one: { ...xy.ZERO },
     two: { ...xy.ZERO },
@@ -84,8 +89,6 @@ export const construct = (
     b.two = { x: b.one.x + width, y: b.one.y + height };
     return b;
   }
-
-  if (isBox(first)) return { ...first, root: coordinateRoot ?? first.root };
 
   if ("getBoundingClientRect" in first) first = first.getBoundingClientRect();
   if ("left" in first) {
@@ -131,7 +134,7 @@ export const resize: Resize = (
   dims: dimensions.Dimensions | dimensions.Signed | direction.Direction,
   amount?: number,
 ): Box => {
-  const b_ = construct(b);
+  const b_ = asBox(b);
   if (typeof dims === "string") {
     if (amount == null) throw new Error("Invalid arguments for resize");
     const dir = direction.construct(dims);
@@ -155,7 +158,7 @@ export const contains = (
   value: Box | xy.XY,
   inclusive: boolean = true,
 ): boolean => {
-  const b_ = construct(container);
+  const b_ = asBox(container);
   let comp = (a: number, b: number) => a < b;
   if (inclusive) comp = (a: number, b: number) => a <= b;
   if ("one" in value)
@@ -213,7 +216,7 @@ export const dim = (
 
 /** @returns the pont corresponding to the given corner of the box. */
 export const xyLoc = (b: Crude, l: location.XY): xy.XY => {
-  const b_ = construct(b);
+  const b_ = asBox(b);
   return {
     x: l.x === "center" ? center(b_).x : loc(b_, l.x),
     y: l.y === "center" ? center(b_).y : loc(b_, l.y),
@@ -226,7 +229,7 @@ export const xyLoc = (b: Crude, l: location.XY): xy.XY => {
  * top side, etc.
  */
 export const loc = (b: Crude, loc: location.Outer): number => {
-  const b_ = construct(b);
+  const b_ = asBox(b);
   const f = location.xyMatches(b_.root, loc) ? Math.min : Math.max;
   return location.direction(loc) === "x"
     ? f(b_.one.x, b_.two.x)
@@ -247,7 +250,7 @@ export const height = (b: Crude): number => dim(b, "y");
  * first coordinate is less than the x value of the second coordinate.
  */
 export const signedWidth = (b: Crude): number => {
-  const b_ = construct(b);
+  const b_ = asBox(b);
   return b_.two.x - b_.one.x;
 };
 
@@ -256,7 +259,7 @@ export const signedWidth = (b: Crude): number => {
  * first coordinate is less than the y value of the second coordinate.
  */
 export const signedHeight = (b: Crude): number => {
-  const b_ = construct(b);
+  const b_ = asBox(b);
   return b_.two.y - b_.one.y;
 };
 
@@ -277,17 +280,17 @@ export const left = (b: Crude): number => loc(b, "left");
 export const top = (b: Crude): number => loc(b, "top");
 
 export const center = (b: Crude): xy.XY => {
-  const b_ = construct(b);
+  const b_ = asBox(b);
   return xy.average(b_.one, b_.two);
 };
 
 const x = (b: Crude): number => {
-  const b_ = construct(b);
+  const b_ = asBox(b);
   return b_.root.x === "left" ? left(b_) : right(b_);
 };
 
 const y = (b: Crude): number => {
-  const b_ = construct(b);
+  const b_ = asBox(b);
   return b_.root.y === "top" ? top(b_) : bottom(b_);
 };
 
@@ -300,7 +303,7 @@ export const root = (b: Crude): xy.XY => ({ x: x(b), y: y(b) });
  * @param b - The box to get the bounds of.
  */
 export const xBounds = (b: Crude): bounds.Bounds => {
-  const b_ = construct(b);
+  const b_ = asBox(b);
   return { lower: b_.one.x, upper: b_.two.x };
 };
 
@@ -311,14 +314,14 @@ export const xBounds = (b: Crude): bounds.Bounds => {
  * @param b - The box to get the bounds of.
  */
 export const yBounds = (b: Crude): bounds.Bounds => {
-  const b_ = construct(b);
+  const b_ = asBox(b);
   return { lower: b_.one.y, upper: b_.two.y };
 };
 
 export const reRoot = (b: Box, corner: location.Corner): Box => copy(b, corner);
 
 export const edgePoints = (b: Crude, loc: location.Outer): [xy.XY, xy.XY] => {
-  const b_ = construct(b);
+  const b_ = asBox(b);
   const dir = location.direction(loc);
   const f = loc === "top" || loc === "left" ? Math.min : Math.max;
   const one = { ...b_.one };
@@ -336,8 +339,8 @@ export const edgePoints = (b: Crude, loc: location.Outer): [xy.XY, xy.XY] => {
  * @returns the repositioned box
  */
 export const positionInCenter = (target_: Crude, bound_: Crude): Box => {
-  const target = construct(target_);
-  const bound = construct(bound_);
+  const target = asBox(target_);
+  const bound = asBox(bound_);
   const x_ = x(bound) + (width(bound) - width(target)) / 2;
   const y_ = y(bound) + (height(bound) - height(target)) / 2;
   return construct({ x: x_, y: y_ }, dims(target));
@@ -362,7 +365,7 @@ export const translate: Translate = (
     const dir = direction.construct(t);
     t = xy.construct(dir, amount);
   }
-  const b_ = construct(b);
+  const b_ = asBox(b);
   return construct(
     xy.translate(b_.one, t),
     xy.translate(b_.two, t),
@@ -397,8 +400,10 @@ export const bound = (items: ReadonlyArray<Crude | xy.XY>): Box => {
   let maxX = -Infinity;
   let maxY = -Infinity;
   for (const item of items) {
-    const isBox = "one" in item || "left" in item || "getBoundingClientRect" in item;
-    const { one, two } = isBox ? construct(item) : { one: item, two: item };
+    const { one, two } =
+      "one" in item || "left" in item || "getBoundingClientRect" in item
+        ? asBox(item)
+        : { one: item, two: item };
     minX = Math.min(minX, one.x, two.x);
     minY = Math.min(minY, one.y, two.y);
     maxX = Math.max(maxX, one.x, two.x);
@@ -414,7 +419,7 @@ export const bound = (items: ReadonlyArray<Crude | xy.XY>): Box => {
  * @returns the truncated box.
  */
 export const truncate = (b: Crude, precision: number): Box => {
-  const b_ = construct(b);
+  const b_ = asBox(b);
   return construct(
     xy.truncate(b_.one, precision),
     xy.truncate(b_.two, precision),
@@ -472,6 +477,6 @@ export const constructWithAlternateRoot = (
 };
 
 export const round = (b: Crude): Box => {
-  const b_ = construct(b);
+  const b_ = asBox(b);
   return construct(xy.round(b_.one), xy.round(b_.two), undefined, undefined, b_.root);
 };

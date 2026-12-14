@@ -2230,15 +2230,28 @@ var _ = Describe("ProgramState", func() {
 			*src.Output(0) = telem.NewSeriesV[int32](1)
 			*src.OutputTime(0) = telem.NewSeriesSecondsTSV(10)
 			src.MarkFresh(0)
-			Expect(MustBeOk(dst.ConsumeInput(0))).
-				To(MatchSeries(telem.NewSeriesV[int32](1)))
-			_, ok := dst.ConsumeInput(0)
+			data, _, ok := dst.ConsumeInput(0)
+			Expect(ok).To(BeTrue())
+			Expect(data).To(MatchSeries(telem.NewSeriesV[int32](1)))
+			_, _, ok = dst.ConsumeInput(0)
 			Expect(ok).To(BeFalse())
 			*src.Output(0) = telem.NewSeriesV[int32](2)
 			*src.OutputTime(0) = telem.NewSeriesSecondsTSV(20)
 			src.MarkFresh(0)
-			Expect(MustBeOk(dst.ConsumeInput(0))).
-				To(MatchSeries(telem.NewSeriesV[int32](2)))
+			data, _, ok = dst.ConsumeInput(0)
+			Expect(ok).To(BeTrue())
+			Expect(data).To(MatchSeries(telem.NewSeriesV[int32](2)))
+		})
+
+		It("Should return the stamps of the data it consumes", func(ctx SpecContext) {
+			s := newLinkedState(ctx)
+			src, dst := s.Node("src"), s.Node("dst")
+			*src.Output(0) = telem.NewSeriesV[int32](1, 2)
+			*src.OutputTime(0) = telem.NewSeriesSecondsTSV(10, 11)
+			src.MarkFresh(0)
+			_, stamps, ok := dst.ConsumeInput(0)
+			Expect(ok).To(BeTrue())
+			Expect(stamps).To(MatchSeries(telem.NewSeriesSecondsTSV(10, 11)))
 		})
 
 		It(
@@ -2249,24 +2262,25 @@ var _ = Describe("ProgramState", func() {
 				*src.Output(0) = telem.NewSeriesV[int32](1)
 				*src.OutputTime(0) = telem.NewSeriesSecondsTSV(10)
 				src.MarkFresh(0)
-				Expect(MustBeOk(dst.ConsumeInput(0))).
-					To(MatchSeries(telem.NewSeriesV[int32](1)))
+				data, _, ok := dst.ConsumeInput(0)
+				Expect(ok).To(BeTrue())
+				Expect(data).To(MatchSeries(telem.NewSeriesV[int32](1)))
 				Expect(dst.RefreshInputs()).To(BeFalse())
 			},
 		)
 
 		It("Should return false when the input has no data", func(ctx SpecContext) {
 			s := newLinkedState(ctx)
-			_, ok := s.Node("dst").ConsumeInput(0)
+			_, _, ok := s.Node("dst").ConsumeInput(0)
 			Expect(ok).To(BeFalse())
 		})
 
 		It("Should return false for an out-of-range index", func(ctx SpecContext) {
 			s := newLinkedState(ctx)
 			dst := s.Node("dst")
-			_, ok := dst.ConsumeInput(-1)
+			_, _, ok := dst.ConsumeInput(-1)
 			Expect(ok).To(BeFalse())
-			_, ok = dst.ConsumeInput(9)
+			_, _, ok = dst.ConsumeInput(9)
 			Expect(ok).To(BeFalse())
 		})
 
@@ -2274,7 +2288,7 @@ var _ = Describe("ProgramState", func() {
 			s := newRefState(ctx)
 			reg, reader := s.Node("reg"), s.Node("reader")
 			*reg.Output(0) = telem.NewSeriesV[uint32](7)
-			_, ok := reader.ConsumeInput(0)
+			_, _, ok := reader.ConsumeInput(0)
 			Expect(ok).To(BeFalse())
 		})
 	})

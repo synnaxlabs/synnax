@@ -16,7 +16,7 @@ import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { type FC, useState } from "react";
 import { describe, expect, it } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { ICD } from "@/platform/icd";
 import { Task } from "@/platform/task";
@@ -353,6 +353,27 @@ describe("ICD.Write.useTree", () => {
         ["ramp", 5],
         ["setpoint_2", 0],
         ["ramp_2", 5],
+      ]);
+    });
+  });
+
+  it("should bind a copy of a field on each target that sends its message", async () => {
+    const { retrieveTargets, retrieveFields } = await renderTargets(["a", "b"]);
+    const [setpoint] = await screen.findAllByRole("treeitem", { name: /^setpoint/ });
+    fireEvent.contextMenu(setpoint);
+    fireEvent.click(await screen.findByText("Duplicate"));
+    await waitFor(async () => {
+      const fields = await retrieveFields();
+      const targets = await retrieveTargets();
+      expect(targets.map((t) => bindingsOf(t, fields))).toEqual([
+        [
+          ["setpoint", 0],
+          ["setpoint_2", 0],
+        ],
+        [
+          ["setpoint", 0],
+          ["setpoint_2", 0],
+        ],
       ]);
     });
   });

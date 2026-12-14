@@ -24,7 +24,7 @@ import {
   type Mock,
   vi,
 } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 const mocks = vi.hoisted((): { engine: "web" | "tauri" } => ({
   engine: "web",

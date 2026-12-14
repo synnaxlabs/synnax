@@ -10,7 +10,7 @@
 import vm from "node:vm";
 
 import { describe, expect, it, type Mock, test, vi } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { caseconv } from "@/caseconv";
 import {
@@ -198,6 +198,31 @@ describe("Series", () => {
         });
         expect(s.length).toEqual(1);
         expect(s.at(0)).toEqual(3.25);
+      });
+
+      it("should read only the strings inside a view past the buffer start", () => {
+        const backing = new Uint8Array(new Series(["a", "bc", "def"]).buffer);
+        const s = new Series({ data: backing.subarray(5), dataType: "string" });
+        expect(s.length).toEqual(2);
+        expect(s.toStrings()).toEqual(["bc", "def"]);
+        expect(Array.from(s)).toEqual(["bc", "def"]);
+        expect(s.at(1)).toEqual("def");
+      });
+
+      it("should read only the strings inside a Node Buffer past its pool start", () => {
+        const bytes = new Uint8Array(new Series(["a", "bc", "def"]).buffer);
+        const backing = Buffer.concat([Buffer.from([1, 2, 3]), bytes]);
+        const data = backing.subarray(3 + 5);
+        expect(data.byteOffset).toBeGreaterThan(0);
+        const s = new Series({ data, dataType: "string" });
+        expect(s.toStrings()).toEqual(["bc", "def"]);
+      });
+
+      it("should write a string view past the buffer start", () => {
+        const backing = new Uint8Array(new Series(["a", "bc"]).buffer);
+        const s = Series.alloc({ capacity: 64, dataType: "string" });
+        s.write(new Series({ data: backing.subarray(5), dataType: "string" }));
+        expect(s.toStrings()).toEqual(["bc"]);
       });
     });
 
@@ -1170,6 +1195,36 @@ describe("Series", () => {
       expect(series.write(writeTwo)).toEqual(1);
       expect(series.min).toEqual(-5);
       expect(series.max).toEqual(-2);
+    });
+  });
+
+  describe("data", () => {
+    const store = new Float32Array([1, 2]);
+    it.each([
+      [
+        "an ArrayBuffer",
+        () => new Series({ data: store.slice().buffer, dataType: DataType.FLOAT32 }),
+      ],
+      ["a typed array", () => new Series(store.slice())],
+    ])("should give the same view of a full series backed by %s", (_, create) => {
+      const s = create();
+      const view = s.data;
+      expect(s.data).toBe(view);
+      expect(s.buffer).toBe(view.buffer);
+      expect(view).toEqual(new Float32Array([1, 2]));
+    });
+
+    it("should give the same view of a partly written series until a write", () => {
+      const s = Series.alloc({ capacity: 4, dataType: DataType.FLOAT32 });
+      s.write(new Series(new Float32Array([1])));
+      const first = s.data;
+      expect(s.data).toBe(first);
+      s.write(new Series(new Float32Array([2, 3])));
+      const second = s.data;
+      expect(second).not.toBe(first);
+      expect(s.data).toBe(second);
+      expect(second).toEqual(new Float32Array([1, 2, 3]));
+      expect(second.buffer).toBe(s.buffer);
     });
   });
 

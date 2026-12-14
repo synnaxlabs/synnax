@@ -9,9 +9,18 @@
 
 import type { rack, Synnax, task } from "@synnaxlabs/client";
 import { record } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 export const SCAN_TYPE = "mqtt_scan";
+
+/** The MQTT scanner for the task notification rule. A rack has a configured broker
+ * once it holds one. */
+export const SCANNER = {
+  scanType: SCAN_TYPE,
+  hasConfiguredDevice: async (client: Synnax, rack: rack.Key): Promise<boolean> =>
+    (await client.mqtt.brokers.retrieve({ where: { rack: { eq: rack } }, limit: 1 }))
+      .length > 0,
+};
 
 export const BROWSE_COMMAND_TYPE = "browse";
 

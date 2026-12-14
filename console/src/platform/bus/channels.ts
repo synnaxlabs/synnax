@@ -25,69 +25,49 @@ export interface StoredChannels {
   writes: Record<string, WriteChannel>;
 }
 
-/** The maps of a typed record that a store sets. */
-export interface ChannelChanges {
-  reads?: Channels["read"];
-  writes?: Record<string, WriteChannel>;
-}
-
 /** The calls on the client that a typed channel store makes. */
-export interface TypedChannelStoreConfig {
+export interface TypedChannelStoreConfig<A> {
   /** Retrieves the record with key. */
   retrieve: (client: Synnax, key: string) => Promise<StoredChannels>;
-  /** Sets the maps in changes on the record with key, in one dispatch. */
-  set: (client: Synnax, key: string, changes: ChannelChanges) => Promise<void>;
+  /** Dispatches actions to the record with key, in one call. */
+  dispatch: (client: Synnax, key: string, actions: A[]) => Promise<void>;
+  /** Returns the action that sets the value at path. */
+  set: (payload: { path: string[]; value: unknown }) => A;
+  /** Returns the action that removes the entry with key from the map at path. */
+  remove: (payload: { path: string[]; key: string }) => A;
 }
-
-/** Returns base with the keys whose values changed from before to after applied. */
-const applyChanges = <V>(
-  base: Record<string, V>,
-  before: Record<string, V>,
-  after: Record<string, V>,
-): Record<string, V> => {
-  const next = { ...base };
-  for (const key of new Set([...Object.keys(before), ...Object.keys(after)])) {
-    if (deep.equal(before[key], after[key])) continue;
-    if (key in after) next[key] = after[key];
-    else delete next[key];
-  }
-  return next;
-};
 
 const toKeys = (writes: Record<string, WriteChannel>): Record<string, channel.Key> =>
   Object.fromEntries(Object.entries(writes).map(([k, { channel }]) => [k, channel]));
 
-const toWrites = (keys: Record<string, channel.Key>): Record<string, WriteChannel> =>
-  Object.fromEntries(Object.entries(keys).map(([k, channel]) => [k, { channel }]));
-
 /**
  * Returns the store of the channels that a typed record keeps in its reads and writes.
- * A store reads the record and sets only the entries that the deploy changed onto the
- * stored ones. The stores of one window on one record run in turn. A set holds the
- * whole reads or writes, so stores from two windows or Consoles that overlap can lose a
- * set.
+ * A store sets or removes only the entries that the deploy changed, one action for
+ * each entry, so stores that overlap keep the entries of each other.
  */
 export const createTypedChannelStore = <
   D extends { reads: Channels["read"]; writes: Record<string, WriteChannel> },
+  A,
 >({
   retrieve,
+  dispatch,
   set,
-}: TypedChannelStoreConfig): ChannelStore<D> => {
-  const pending = new Map<string, Promise<void>>();
-  const storeOnce = async (
-    client: Synnax,
-    key: string,
-    { read, write }: Channels,
-    before: Channels,
-  ): Promise<void> => {
-    const { reads, writes } = await retrieve(client, key);
-    const nextReads = applyChanges(reads, before.read, read);
-    const nextWrites = applyChanges(writes, toWrites(before.write), toWrites(write));
-    const changes: ChannelChanges = {};
-    if (!deep.equal(reads, nextReads)) changes.reads = nextReads;
-    if (!deep.equal(writes, nextWrites)) changes.writes = nextWrites;
-    if (changes.reads != null || changes.writes != null)
-      await set(client, key, changes);
+  remove,
+}: TypedChannelStoreConfig<A>): ChannelStore<D> => {
+  const changes = <V>(
+    field: string,
+    before: Record<string, V>,
+    after: Record<string, V>,
+    toValue: (v: V) => unknown,
+  ): A[] => {
+    const actions: A[] = [];
+    for (const key of new Set([...Object.keys(before), ...Object.keys(after)])) {
+      if (deep.equal(before[key], after[key])) continue;
+      const value = after[key];
+      if (value === undefined) actions.push(remove({ path: [field], key }));
+      else actions.push(set({ path: [field, key], value: toValue(value) }));
+    }
+    return actions;
   };
   return {
     of: ({ reads, writes }) => ({ read: reads, write: toKeys(writes) }),
@@ -95,18 +75,12 @@ export const createTypedChannelStore = <
       const { name, rack, reads, writes } = await retrieve(client, key);
       return { key, name, rack, read: reads, write: toKeys(writes) };
     },
-    store: async (client, holder, before) => {
-      const { key } = holder;
-      const next = (pending.get(key) ?? Promise.resolve())
-        // The earlier caller gets its own error, so it must not block this store.
-        .catch(() => {})
-        .then(async () => await storeOnce(client, key, holder, before));
-      pending.set(key, next);
-      try {
-        await next;
-      } finally {
-        if (pending.get(key) === next) pending.delete(key);
-      }
+    store: async (client, { key, read, write }, before) => {
+      const actions = [
+        ...changes("reads", before.read, read, (r) => r),
+        ...changes("writes", before.write, write, (channel) => ({ channel })),
+      ];
+      if (actions.length > 0) await dispatch(client, key, actions);
     },
   };
 };

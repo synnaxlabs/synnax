@@ -1,0 +1,9 @@
+2026-12-09T14:38:45.5435216Z After this operation, 2048 B of additional disk space will be used.
+2026-12-09T14:38:45.5435909Z Err:1 http://security.ubuntu.com/ubuntu noble-security/main amd64 libcups2t64 amd64 2.4.7-1.2ubuntu7.16
+2026-12-09T14:38:45.5436500Z   404  Not Found [IP: 91.189.92.23 80]
+2026-12-09T14:38:45.5471552Z E: Failed to fetch http://security.ubuntu.com/ubuntu/pool/main/c/cups/libcups2t64_2.4.7-1.2ubuntu7.16_amd64.deb  404  Not Found [IP: 91.189.92.23 80]
+2026-12-09T14:38:45.5472504Z E: Unable to fetch some archives, maybe run apt-get update or try with --fix-missing?
+2026-12-09T14:38:45.5501939Z Failed to install browsers
+2026-12-09T14:38:45.5502489Z Error: Installation process exited with code: 100
+2026-12-09T14:38:45.5762503Z ##[error]Process completed with exit code 1.
+2026-12-09T14:38:45.5851965Z ##[group]Run log="$HOME/synnax-data/synnax-core.log"

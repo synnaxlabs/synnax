@@ -15,13 +15,14 @@ import { Modal } from "@synnaxlabs/lyra/modal";
 import { deep } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
-import { Device } from "@/feature/udp/device";
 import {
   formPath,
   type formSchema,
   INITIAL_VALUES,
   useForm,
 } from "@/feature/udp/socket/form";
+import { INTEGRATION_KEY } from "@/feature/udp/socket/types";
+import { Address } from "@/platform/address";
 import { Analytics } from "@/platform/analytics";
 import { Device as PlatformDevice } from "@/platform/device";
 import { Rack } from "@/platform/rack";
@@ -51,9 +52,17 @@ const RemoteFields = () => {
             label="Host"
             padHelpText={false}
             required
+            grow
             inputProps={HOST_INPUT_PROPS}
           />
-          <Form.NumericField path={shownRemote.port} label="Port" padHelpText={false} />
+          <Form.Field<number>
+            path={shownRemote.port}
+            label="Port"
+            padHelpText={false}
+            required
+          >
+            {(p) => <Address.PortInput {...p} emptyValue={0} />}
+          </Form.Field>
         </Flex.Box>
       )}
     </>
@@ -78,13 +87,13 @@ export const Connect = ({
     initialValues: { ...INITIAL_VALUES, rack: defaultRack ?? 0 },
     afterSave: ({ get }) => {
       if (deviceKey == null)
-        capture("device_connected", { integration: Device.INTEGRATION_KEY });
+        capture("device_connected", { integration: INTEGRATION_KEY });
       close(get(formPath.key).value);
     },
   });
   const rackKey = Form.useFieldValue(formPath.rack, { ctx: form });
   const reason = Rack.useBlockedReason({
-    integration: Device.INTEGRATION_KEY,
+    integration: INTEGRATION_KEY,
     name: "UDP",
     rack: rackKey,
   });
@@ -105,15 +114,18 @@ export const Connect = ({
                   path={formPath.localAddress}
                   label="Address"
                   padHelpText={false}
+                  grow
                   inputProps={LOCAL_ADDRESS_INPUT_PROPS}
                 />
-                <Form.NumericField
+                <Form.Field<number>
                   path={formPath.localPort}
                   label="Port"
                   padHelpText={false}
-                />
+                >
+                  {(p) => <Address.PortInput {...p} any placeholder="Any" />}
+                </Form.Field>
               </Flex.Box>
-              <PlatformDevice.RackField integration={Device.INTEGRATION_KEY} />
+              <PlatformDevice.RackField integration={INTEGRATION_KEY} />
             </Form.Section>
             <Form.Section title="Remote">
               <RemoteFields />
@@ -135,7 +147,7 @@ export const Connect = ({
 
 export const useConnectModal = PlatformDevice.createConnectModal(
   Connect,
-  Device.INTEGRATION_KEY,
+  INTEGRATION_KEY,
 );
 
 const HEADER = ["Device", "Connect", "UDP device"];
