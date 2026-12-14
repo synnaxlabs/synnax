@@ -852,11 +852,14 @@ jobs:
         working-directory: console/src-tauri
         shell: bash
         run: |
-          touch src/lib.rs src/main.rs src/key.rs
-          export CARGO_LOG=cargo::core::compiler::fingerprint=info
-          cargo llvm-cov --features desktop --no-report --verbose -- --list \
-            > ../../cov-build.log 2>&1 || true
-          grep -vE "^test |: test$|^running|^$" ../../cov-build.log | cut -c1-1500 | head -80 || true
+          eval "$(cargo llvm-cov show-env --export-prefix)"
+          touch src/lib.rs src/main.rs src/key.rs build.rs
+          cargo test --features desktop --no-run -vv \
+            --target-dir target/llvm-cov-target > ../../cov-build.log 2>&1 || true
+          grep -E "crate-name (desktop|synnax_console|build_script_build)" ../../cov-build.log \
+            | sed 's/--check-cfg [^ ]*//g; s/--extern [^ ]*//g; s/-L [^ ]*//g' \
+            | cut -c1-2500 || true
+          grep -E "^error|warning: " ../../cov-build.log | head -20 || true
 
       - name: Upload coverage
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7
