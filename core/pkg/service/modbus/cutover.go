@@ -113,12 +113,11 @@ func (s *Service) legacyMigration(cfg ServiceConfig) gorp.Migration {
 				return err
 			}
 			m := move{cfg: cfg, svc: s, tx: tx, ins: ins, overrides: overrides}
-			w := cfg.Legacy.NewWriter(tx)
 			for _, d := range rows {
 				if err = m.run(ctx, d); err != nil {
 					return err
 				}
-				if err = w.Delete(ctx, d.Key); err != nil {
+				if err = cfg.Legacy.Delete(ctx, tx, d.Key); err != nil {
 					return err
 				}
 			}

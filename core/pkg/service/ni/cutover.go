@@ -138,9 +138,8 @@ func (c cutover) run(ctx context.Context, devices *legacy.Service) error {
 			}
 		}
 	}
-	w := devices.NewWriter(c.tx)
 	for _, d := range rows {
-		if err := w.Delete(ctx, d.Key); err != nil {
+		if err := devices.Delete(ctx, c.tx, d.Key); err != nil {
 			return err
 		}
 	}

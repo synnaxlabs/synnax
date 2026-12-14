@@ -61,7 +61,6 @@ func openDeps(
 	devices := MustOpen(device.OpenService(ctx, device.ServiceConfig{
 		DB:     db,
 		Status: statusSvc,
-		Rack:   rackSvc,
 	}))
 	return devices, tasktestutil.TasksConfig{
 		DB:     db,
@@ -130,7 +129,7 @@ func createLegacySlaves(
 		legacySlave("el1008", 1, map[string]any{"inputs": inputs, "outputs": []any{}}),
 	}
 	Expect(cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
-		return devices.NewWriter(tx).CreateMany(ctx, &slaves)
+		return gorp.WrapWriter[device.Key, device.Device](tx).Set(ctx, slaves...)
 	})).To(Succeed())
 }
 

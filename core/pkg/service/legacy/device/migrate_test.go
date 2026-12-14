@@ -57,7 +57,7 @@ func markReleased(ctx SpecContext, db *gorp.DB) {
 func openDevices(ctx SpecContext, db *gorp.DB, stat *status.Service) *device.Service {
 	GinkgoHelper()
 	roleSvc := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
-	rackSvc := MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
+	MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
 		DB:      db,
 		HostKey: 1,
 		Status:  stat,
@@ -68,7 +68,6 @@ func openDevices(ctx SpecContext, db *gorp.DB, stat *status.Service) *device.Ser
 	return MustOpen(device.OpenService(ctx, device.ServiceConfig{
 		DB:     db,
 		Status: stat,
-		Rack:   rackSvc,
 	}))
 }
 
