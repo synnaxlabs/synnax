@@ -209,6 +209,15 @@ describe("Series", () => {
         expect(s.at(1)).toEqual("def");
       });
 
+      it("should read only the strings inside a Node Buffer past its pool start", () => {
+        const bytes = new Uint8Array(new Series(["a", "bc", "def"]).buffer);
+        const backing = Buffer.concat([Buffer.from([1, 2, 3]), bytes]);
+        const data = backing.subarray(3 + 5);
+        expect(data.byteOffset).toBeGreaterThan(0);
+        const s = new Series({ data, dataType: "string" });
+        expect(s.toStrings()).toEqual(["bc", "def"]);
+      });
+
       it("should write a string view past the buffer start", () => {
         const backing = new Uint8Array(new Series(["a", "bc"]).buffer);
         const s = Series.alloc({ capacity: 64, dataType: "string" });
