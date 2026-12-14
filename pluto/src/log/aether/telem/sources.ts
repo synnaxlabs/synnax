@@ -57,6 +57,10 @@ const WAIT_LIMIT = TimeSpan.seconds(20);
 const START_RECHECK_INTERVAL = TimeSpan.seconds(30);
 // The stored samples of each channel that one older page reads.
 const OLDER_PAGE_SIZE = 1_000;
+// The most held samples, and the longest time, that one task turns into entries before
+// it yields so the worker can draw.
+const FILL_SAMPLES = 1_000;
+const FILL_BUDGET = TimeSpan.milliseconds(3);
 
 const streamMultiChannelLogPropsZ = z.object({
   channels: z.array(channel.keyZ),
@@ -72,6 +76,19 @@ interface Sample {
   receivedAt: TimeStamp;
   // Whether the sample streamed in after the first read of its channel.
   streamed: boolean;
+}
+
+// The samples of a channel's first snapshot that the entries do not hold yet. The log
+// turns them into entries newest first, a share per task.
+interface Held {
+  series: Series[];
+  // The series and the index in it just past the next sample to take.
+  at: number;
+  index: number;
+  left: number;
+  receivedAt: TimeStamp;
+  // The next sample to take, once its time is known.
+  head?: { sample: Omit<Sample, "receivedAt" | "streamed">; time: TimeStamp };
 }
 
 // The oldest sample the entries hold of a channel. A null alignment means the entries
@@ -122,6 +139,7 @@ interface Meta {
   stored: boolean;
   // Samples that wait for their times, oldest first.
   pending: Sample[];
+  held?: Held;
   // Whether the log has warned that it dropped samples that never got a time.
   dropWarned: boolean;
   oldest?: Oldest;
@@ -189,6 +207,7 @@ export class StreamMultiChannelLog
   private _streamedLines = 0;
   private filter: Filter = ZERO_FILTER;
   private pattern: RegExp | null = null;
+  private fillTimer: ReturnType<typeof setTimeout> | null = null;
   /** Whether the last page read kept no lines under the filter. */
   stalled = false;
 
@@ -217,9 +236,10 @@ export class StreamMultiChannelLog
   /** @returns the entries, with the worst status of the channels. */
   value(): telem.Result<LogEntry[]> {
     if (this._channels.length > 0 && !this.valid) void this.resolve();
-    const status = this.reading
-      ? cstatus.worst(this.status, telem.LOADING_STATUS)!
-      : this.status;
+    const status =
+      this.reading || this.filling
+        ? cstatus.worst(this.status, telem.LOADING_STATUS)!
+        : this.status;
     return { data: this.entries, status };
   }
 
@@ -275,7 +295,8 @@ export class StreamMultiChannelLog
   get exhausted(): boolean {
     const metas = [...this.metas.values()];
     return (
-      metas.length > 0 && metas.every((m) => m.exhausted && m.pending.length === 0)
+      metas.length > 0 &&
+      metas.every((m) => m.exhausted && m.pending.length === 0 && m.held == null)
     );
   }
 
@@ -327,6 +348,7 @@ export class StreamMultiChannelLog
         counted: 0,
         read: false,
         pending: [],
+        held: undefined,
         oldest: undefined,
         exhausted: !meta.stored,
         pageSize: OLDER_PAGE_SIZE,
@@ -355,7 +377,8 @@ export class StreamMultiChannelLog
    */
   loadOlder(): void {
     const { client } = this;
-    if (this.paging || client == null) return;
+    // Held samples are newer than any older page.
+    if (this.paging || client == null || this.filling) return;
     const metas = [...this.metas].filter(
       ([, m]) => !m.exhausted && m.oldest != null && m.stored,
     );
@@ -718,8 +741,9 @@ export class StreamMultiChannelLog
       if (snapshot.status.variant === "loading") return;
       this.append(key, meta, snapshot, receivedAt);
       this.drain(key, meta, subscription, groups, shown, receivedAt);
-      if (meta.pending.length > 0) waiting = true;
     });
+    const filled = this.fill();
+    for (const meta of this.metas.values()) if (meta.pending.length > 0) waiting = true;
     if (waiting && groups.length === 0 && this.entries.length === 0)
       worst = cstatus.worst(worst, telem.LOADING_STATUS)!;
     this.scheduleRecheck(subscription, waiting);
@@ -727,7 +751,7 @@ export class StreamMultiChannelLog
     const statusChanged = worst !== this.status;
     this.status = worst;
     this.failures.observe(worst);
-    if (groups.length === 0) return statusChanged;
+    if (groups.length === 0) return statusChanged || filled;
     // A channel that was empty when the log read start can have one now. Samples that
     // stream without being stored find none, so the reads stay far apart.
     if (
@@ -799,6 +823,11 @@ export class StreamMultiChannelLog
     }, this.recheckInterval.milliseconds);
   }
 
+  private stopFill(): void {
+    if (this.fillTimer != null) clearTimeout(this.fillTimer);
+    this.fillTimer = null;
+  }
+
   private stopRecheck(): void {
     if (this.recheck != null) clearTimeout(this.recheck);
     this.recheck = null;
@@ -823,6 +852,23 @@ export class StreamMultiChannelLog
     )
       meta.exhausted = true;
     let skip = Math.max(0, series.length - appended + meta.appended);
+    // The first snapshot can hold a full page of each channel, so its samples turn into
+    // entries a share per task.
+    if (meta.snapshot == null) {
+      const { length } = series.series;
+      const left = series.length - skip;
+      if (left > 0)
+        meta.held = {
+          series: series.series,
+          at: length - 1,
+          index: series.series[length - 1].length,
+          left,
+          receivedAt,
+        };
+      [meta.snapshot, meta.appended] = [snapshot, appended];
+      if (snapshot.reading === false) meta.read = true;
+      return;
+    }
     let position = appended - series.length + skip;
     for (const s of series.series) {
       for (let i = skip; i < s.length; i++, position++)
@@ -837,6 +883,81 @@ export class StreamMultiChannelLog
     }
     [meta.snapshot, meta.appended] = [snapshot, appended];
     if (snapshot.reading === false) meta.read = true;
+  }
+
+  private get filling(): boolean {
+    for (const m of this.metas.values()) if (m.held != null) return true;
+    return false;
+  }
+
+  // Turns held samples into entries newest first, and yields to a later pull for the
+  // rest once FILL_SAMPLES samples or FILL_BUDGET pass. A time stays whole, so the
+  // samples of one time keep their order. A sample with no time yet waits with the
+  // queued samples. Returns whether the entries changed.
+  private fill(): boolean {
+    const { subscription } = this;
+    if (subscription == null || this.fillTimer != null || !this.filling) return false;
+    const deadline = performance.now() + FILL_BUDGET.milliseconds;
+    const groups: LogEntry[][] = [];
+    const waiting = new Map<Meta, Sample[]>();
+    let taken = 0;
+    const peek = (key: channel.Key, meta: Meta, held: Held): void => {
+      while (held.head == null && held.left > 0) {
+        while (held.index === 0) held.index = held.series[--held.at].length;
+        const s = held.series[held.at];
+        const i = --held.index;
+        held.left--;
+        taken++;
+        const sample = {
+          alignment: alignmentOf(s, i),
+          value: s.asString(i, true),
+          text: s.dataType.equals(DataType.STRING),
+        };
+        const time = subscription.timeAt(key, sample.alignment);
+        if (time != null) held.head = { sample, time };
+        else {
+          const { receivedAt } = held;
+          const queued = { ...sample, receivedAt, streamed: false };
+          map.getOrInsert(waiting, meta, () => []).push(queued);
+        }
+      }
+    };
+    let last: bigint | null = null;
+    for (;;) {
+      // Of equal times, the channel listed last goes first, so it lands last.
+      let next: [channel.Key, Meta, Held, bigint] | null = null;
+      for (const [key, meta] of this.metas) {
+        const { held } = meta;
+        if (held == null) continue;
+        peek(key, meta, held);
+        if (held.head == null) meta.held = undefined;
+        else if (next == null || held.head.time.valueOf() >= next[3])
+          next = [key, meta, held, held.head.time.valueOf()];
+      }
+      if (next == null) break;
+      const [key, meta, held, t] = next;
+      const spent = taken >= FILL_SAMPLES || performance.now() >= deadline;
+      if (t !== last && spent) break;
+      last = t;
+      const { sample, time } = held.head!;
+      held.head = undefined;
+      if (held.left === 0) meta.held = undefined;
+      if (meta.stored) meta.oldest = older(meta.oldest, sample, time);
+      const kept = this.keep(toEntries(key, sample, time));
+      if (kept != null) groups.push(kept);
+    }
+    // Waiting samples are older than the queued ones.
+    waiting.forEach((samples, meta) => meta.pending.unshift(...samples.reverse()));
+    this.insert(groups.reverse());
+    this.evict();
+    if (this.filling)
+      this.fillTimer = setTimeout(() => {
+        this.fillTimer = null;
+        if (this.subscription != null && this.pull(this.subscription))
+          this.observer.notify();
+      }, 0);
+    // A log that holds every sample stops loading.
+    return groups.length > 0 || !this.filling;
   }
 
   // Turns the queued samples that have times into entries. A sample that waits past
@@ -985,6 +1106,13 @@ export class StreamMultiChannelLog
         : entries[entries.length - 1].timestamp.valueOf() + 1n;
     entries.splice(0, excess);
     this.cancelPage();
+    // Every held sample is older than the cut, so an older page reads it again.
+    this.metas.forEach((m) => {
+      if (m.held == null) return;
+      m.held = undefined;
+      if (m.oldest == null || m.oldest.time > cut)
+        m.oldest = { time: cut, alignment: null };
+    });
     this.metas.forEach((m, key) => {
       if (m.oldest == null || m.oldest.time > cut || (!split && m.oldest.time === cut))
         return;
@@ -1005,6 +1133,7 @@ export class StreamMultiChannelLog
 
   private reset(): void {
     this.endPaging();
+    this.stopFill();
     this.generation++;
     this.retryNotifier.notify();
     this.stopRecheck();

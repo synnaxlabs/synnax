@@ -601,6 +601,44 @@ describe("StreamMultiChannelLog", () => {
       expect(log.streamedLines - before).toBe(1);
     });
 
+    // One task turns at most this many held samples into entries.
+    const FILL = 1_000;
+
+    // Opens a log over 2,500 held samples of each of two channels, one in ten of
+    // which is an error.
+    const held = async () => {
+      const core = createCore({
+        now: START.add(TimeSpan.seconds(250)),
+        text: (i) => (i % 10 === 0 ? `ERROR ${i}` : `ok ${i}`),
+      });
+      const [a, b] = core.data.map((c) => c.key);
+      core.retype(a, DataType.STRING);
+      core.retype(b, DataType.STRING);
+      const log = open(core, connect(core), { channels: [a, b] });
+      await settle(log, 5_000);
+      return { core, a, b, log };
+    };
+
+    it("should turn the newest held samples into entries first", async () => {
+      const { core, a, log } = await held();
+      log.setFilter({ ...ZERO_FILTER, search: { text: "ok", mode: "text" } });
+      const first = entriesOf(log);
+      expect(first.length).toBeGreaterThan(0);
+      expect(first.length).toBeLessThanOrEqual(FILL);
+      expect(first.at(-1)?.value).toBe(textOf(core, a, 2_500).at(-1));
+      expect(sorted(first)).toBe(true);
+      expect(log.value().status.variant).toBe("loading");
+      await settle(log, 4_500);
+      expect(sorted(entriesOf(log))).toBe(true);
+      expect(log.value().status.variant).toBe("success");
+    });
+
+    it("should not be exhausted while samples are held", async () => {
+      const { log } = await held();
+      log.setFilter({ ...ZERO_FILTER, search: { text: "error", mode: "text" } });
+      expect(log.exhausted).toBe(false);
+    });
+
     it("should test each streamed line against the search once", async () => {
       const core = searchable();
       const [a] = core.data.map((c) => c.key);
@@ -1596,6 +1634,7 @@ describe("StreamMultiChannelLog", () => {
       core.retype(a, DataType.STRING);
       const log = open(core, connect(core), { channels: [a] }, undefined, 2_000);
       await expect.poll(() => entriesOf(log).length, POLL).toBeGreaterThan(0);
+      await expect.poll(() => log.value().status.variant, POLL).toBe("success");
       const [oldest] = valuesOf(entriesOf(log), a);
       log.loadOlder();
       await expect.poll(() => log.live, POLL).toBe(false);
