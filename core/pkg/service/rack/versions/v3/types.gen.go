@@ -60,7 +60,7 @@ type Rack struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r Rack) Validate() error {
-	v := validate.New("Rack")
+	v := validate.New()
 	v.NonZero("key", r.Key)
 	v.NotEmptyString("name", r.Name)
 	return v.Error()

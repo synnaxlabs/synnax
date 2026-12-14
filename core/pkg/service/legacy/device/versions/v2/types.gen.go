@@ -65,7 +65,7 @@ type Device struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (d Device) Validate() error {
-	v := validate.New("Device")
+	v := validate.New()
 	v.NonZero("rack", d.Rack)
 	v.NotEmptyString("location", d.Location)
 	v.NotEmptyString("make", d.Make)

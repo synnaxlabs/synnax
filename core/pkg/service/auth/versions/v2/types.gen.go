@@ -41,7 +41,7 @@ type Session struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s Session) Validate() error {
-	v := validate.New("Session")
+	v := validate.New()
 	v.Exec(func() error { return validate.PathedError(s.Subject.Validate(), "subject") })
 	return v.Error()
 }
