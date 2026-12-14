@@ -58,15 +58,28 @@ const SOLID_LOOK: schematic.symbol.Look = { key: "solid", part: "solid", fill: N
 
 const SHAPE = /<(path|rect|circle|ellipse|polygon|polyline)\b([^>]*?)\s*(\/?)>/g;
 
+// closed returns whether a shape bounds an area: a polyline never does, and a path
+// does only when each of its subpaths ends in a close.
+const closed = (tag: string, attrs: string): boolean => {
+  if (tag === "polyline") return false;
+  if (tag !== "path") return true;
+  const subpaths = (/\sd="([^"]*)"/.exec(attrs)?.[1] ?? "")
+    .split(/(?=[Mm])/)
+    .map((sub) => sub.trim())
+    .filter((sub) => sub !== "");
+  return subpaths.length > 0 && subpaths.every((sub) => /[Zz]$/.test(sub));
+};
+
 /**
- * restyle returns one of Pluto's drawings in the look of the ISO set. Each shape that
- * sets no fill of its own, and is not a detail line, fills with the ground and joins
- * the body, which fills gray while the symbol is active. Solid shapes keep the symbol's
- * color, and lines keep their stroke.
+ * restyle returns one of Pluto's drawings in the look of the ISO set. Each closed
+ * shape that sets no fill of its own, and is not a detail line, fills with the ground
+ * and joins the body, which fills gray while the symbol is active. Solid shapes keep
+ * the symbol's color, and lines and open strokes keep their stroke.
  */
 const restyle = (svg: string): string =>
   svg.replace(SHAPE, (shape: string, tag: string, attrs: string, end: string) => {
-    if (/\sfill=/.test(attrs) || attrs.includes(DETAIL)) return shape;
+    if (/\sfill=/.test(attrs) || attrs.includes(DETAIL) || !closed(tag, attrs))
+      return shape;
     const classed = /\sclass="/.test(attrs)
       ? attrs.replace(/\sclass="/, ` class="${BODY} `)
       : `${attrs} class="${BODY}"`;
