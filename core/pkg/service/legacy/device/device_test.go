@@ -11,11 +11,13 @@ package device_test
 
 import (
 	"fmt"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
@@ -165,9 +167,33 @@ var _ = Describe("Service", func() {
 			},
 		)
 
+		It("Should fail when the transaction is closed", func(ctx SpecContext) {
+			closed := db.OpenTx()
+			Expect(closed.Close()).To(Succeed())
+			Expect(svc.Delete(ctx, closed, "any")).ToNot(Succeed())
+		})
+
 		It("Should do nothing for a key that names no device", func(ctx SpecContext) {
 			Expect(svc.Delete(ctx, tx, "missing")).To(Succeed())
 		})
+	})
+
+	It("Should detach a device from a deleted group", func(ctx SpecContext) {
+		MustOpen(group.OpenService(ctx, group.ServiceConfig{DB: db}))
+		g := group.Group{Key: uuid.New(), Name: "Group", Scope: "device"}
+		Expect(gorp.WrapWriter[group.Key, group.Group](tx).Set(ctx, g)).To(Succeed())
+		d := newDevice("grouped", rackSvc.EmbeddedKey)
+		d.Group = &g.Key
+		store(ctx, d)
+		Expect(gorp.NewDelete[group.Key, group.Group]().
+			Where(gorp.MatchKeys[group.Key, group.Group](g.Key)).
+			Exec(ctx, tx)).To(Succeed())
+		var got device.Device
+		Expect(svc.NewRetrieve().
+			Where(gorp.MatchKeys[device.Key, device.Device](d.Key)).
+			Entry(&got).
+			Exec(ctx, tx)).To(Succeed())
+		Expect(got.Group).To(BeNil())
 	})
 
 	It("Should refuse to delete a rack that holds a device", func(ctx SpecContext) {

@@ -10,8 +10,6 @@
 package device
 
 import (
-	"context"
-
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
@@ -31,7 +29,6 @@ func references(
 			OnDelete: gorp.Restrict,
 			Kind:     gorp.Place,
 			Targets:  func(e *Device) []rack.Key { return []rack.Key{e.Rack} },
-			Retarget: retarget(func(e *Device) *rack.Key { return &e.Rack }),
 		}),
 		gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Device, group.Key]{
 			Name:     "group",
@@ -41,8 +38,7 @@ func references(
 			Targets: optional[group.Key](
 				func(e *Device) *group.Key { return e.Group },
 			),
-			Detach:   func(e *Device, _ group.Key) { e.Group = nil },
-			Retarget: retarget(func(e *Device) *group.Key { return e.Group }),
+			Detach: func(e *Device, _ group.Key) { e.Group = nil },
 		}),
 		parent,
 	}
@@ -57,7 +53,6 @@ func newParentReference() *gorp.KeyReference[Key, Device, Key] {
 		Kind:     gorp.Place,
 		Acyclic:  true,
 		Targets:  optional[Key](func(e *Device) *Key { return e.Parent }),
-		Retarget: retarget(func(e *Device) *Key { return e.Parent }),
 	})
 }
 
@@ -65,19 +60,6 @@ func optional[T any](field func(*Device) *T) func(*Device) []T {
 	return func(e *Device) []T {
 		if v := field(e); v != nil {
 			return []T{*v}
-		}
-		return nil
-	}
-}
-
-func retarget[T comparable](
-	field func(*Device) *T,
-) func(context.Context, gorp.Tx, *Device, map[T]T) error {
-	return func(_ context.Context, _ gorp.Tx, e *Device, to map[T]T) error {
-		if v := field(e); v != nil {
-			if t, ok := to[*v]; ok {
-				*v = t
-			}
 		}
 		return nil
 	}
