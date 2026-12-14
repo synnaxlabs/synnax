@@ -1523,6 +1523,13 @@ class Forwarder {
                 done.insert(group);
                 continue;
             }
+            // Another writer holds the range of the group, so it waits as a held
+            // backlog does, and the group goes again once the hold ends.
+            if (err.matches(HELD)) {
+                this->held_frames = 1;
+                reader.reset();
+                return err;
+            }
             if (err.matches(x::errors::UNAUTHORIZED)) {
                 done.insert(group);
                 std::lock_guard lock(this->mu);
@@ -2094,6 +2101,7 @@ class Forwarder {
                     this->order->blocked(this->owner, *fr->channels, *time)) {
                     if (unconfirmed > 0)
                         if (const auto c_err = confirm(before)) return c_err;
+                    this->order->advance(key, *time);
                     this->order->set_waiting(this->owner, *time);
                     this->turn_blocked = true;
                     reader.reset();
@@ -2454,6 +2462,9 @@ class Forwarder {
             true
         );
         if (this->turn_blocked) {
+            // The other writer sends in the gap, which the claim of this writer would
+            // reach, so the next turn opens a new writer.
+            this->close_backlog();
             this->backlog_at = now + ORDER_POLL;
             this->report();
         }
