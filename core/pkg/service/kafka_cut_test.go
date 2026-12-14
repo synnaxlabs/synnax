@@ -58,7 +58,11 @@ var _ = Describe("Kafka cut", func() {
 	It("Should point the policies on a legacy Kafka device at its cluster", func(
 		ctx SpecContext,
 	) {
-		one := storeRetrievePolicy(ctx, node.DB, device.ResourceID("plant-kafka"))
+		one := storeRetrievePolicy(
+			ctx,
+			node.DB,
+			device.Device{Key: "plant-kafka"}.ResourceID(),
+		)
 		every := storeRetrievePolicy(
 			ctx,
 			node.DB,

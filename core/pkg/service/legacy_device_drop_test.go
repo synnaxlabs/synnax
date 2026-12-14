@@ -146,7 +146,7 @@ var _ = Describe("Legacy device drop", func() {
 				Name:    unknown.Name,
 				Variant: status.VariantSuccess,
 				Message: "Connected",
-				Owner:   new(device.ResourceID(unknown.Key)),
+				Owner:   new(unknown.ResourceID()),
 			},
 		)).To(Succeed())
 		r = role.Role{Key: uuid.New(), Name: "Operator"}
@@ -158,8 +158,8 @@ var _ = Describe("Legacy device drop", func() {
 			Name: "Devices",
 			Role: r.Key,
 			Objects: []resource.ID{
-				device.ResourceID(unknown.Key),
-				device.ResourceID(canDev.Key),
+				unknown.ResourceID(),
+				canDev.ResourceID(),
 				{Type: resource.TypeDevice},
 			},
 			Actions: []access.Action{access.ActionRetrieve},
@@ -233,7 +233,7 @@ var _ = Describe("Legacy device drop", func() {
 		layer, _ := open(ctx)
 		var owned []status.Status[any]
 		Expect(layer.Status.NewRetrieve[any]().
-			Where(status.MatchOwners[any](device.ResourceID(unknown.Key))).
+			Where(status.MatchOwners[any](unknown.ResourceID())).
 			Entries(&owned).
 			Exec(ctx, node.DB)).To(Succeed())
 		Expect(owned).To(BeEmpty())
@@ -246,7 +246,7 @@ var _ = Describe("Legacy device drop", func() {
 			Where(policy.MatchKeys(pol.Key)).
 			Entry(&p).
 			Exec(ctx, node.DB)).To(Succeed())
-		Expect(p.Objects).ToNot(ContainElement(device.ResourceID(unknown.Key)))
+		Expect(p.Objects).ToNot(ContainElement(unknown.ResourceID()))
 		Expect(p.Objects).To(ContainElement(resource.ID{Type: resource.TypeDevice}))
 	})
 

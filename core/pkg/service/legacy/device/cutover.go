@@ -57,7 +57,7 @@ func CarryStatus[D any](
 ) error {
 	var prev Status
 	if err := statuses.NewRetrieve[StatusDetails]().
-		Where(status.MatchOwners[StatusDetails](ResourceID(key))).
+		Where(status.MatchOwners[StatusDetails](Device{Key: key}.ResourceID())).
 		Entry(&prev).
 		Exec(ctx, tx); err != nil {
 		return errors.Skip(err, query.ErrNotFound)

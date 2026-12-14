@@ -121,7 +121,7 @@ var _ = Describe("Service", func() {
 			Name:      "Sift Production",
 			Address:   net.Address{Host: "api.siftstack.com"},
 			Transport: tlsTransport(nil, nil),
-			APIKey:    createSecret(ctx),
+			APIKey:    new(createSecret(ctx)),
 		}
 	}
 	create := func(ctx context.Context) environment.Environment {
@@ -352,7 +352,7 @@ var _ = Describe("Service", func() {
 			ctx SpecContext,
 		) {
 			e := create(ctx)
-			Expect(secrets.NewWriter(tx).Delete(ctx, e.APIKey)).To(MatchError(
+			Expect(secrets.NewWriter(tx).Delete(ctx, *e.APIKey)).To(MatchError(
 				ContainSubstring(
 					"because sift_environment %s references it through api_key",
 					e.Key,
@@ -369,7 +369,7 @@ var _ = Describe("Service", func() {
 			}}
 			Expect(secrets.NewWriter(tx).Create(ctx, &file, nil)).To(Succeed())
 			e := newEnvironment(ctx)
-			e.APIKey = file.Base().Key
+			e.APIKey = new(file.Base().Key)
 			Expect(svc.NewWriter(tx).Create(ctx, &e)).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring(
@@ -380,9 +380,63 @@ var _ = Describe("Service", func() {
 			))
 		})
 
+		It("Should store an environment with no API key and an error status", func(
+			ctx SpecContext,
+		) {
+			e := newEnvironment(ctx)
+			e.APIKey = nil
+			Expect(svc.NewWriter(tx).Create(ctx, &e)).To(Succeed())
+			Expect(retrieve(ctx, e.Key).APIKey).To(BeNil())
+			st := MustSucceed(retrieveStatus(ctx, e.Key))
+			Expect(st.Variant).To(Equal(status.VariantError))
+			Expect(st.Name).To(Equal("Sift Production"))
+			Expect(st.Message).To(Equal("API key not set"))
+			Expect(st.Description).
+				To(Equal("Set an API key on this environment to connect to Sift."))
+		})
+
+		It("Should set a pending status when an API key is set", func(
+			ctx SpecContext,
+		) {
+			e := newEnvironment(ctx)
+			e.APIKey = nil
+			Expect(svc.NewWriter(tx).Create(ctx, &e)).To(Succeed())
+			key := createSecret(ctx)
+			Expect(svc.NewWriter(tx).Apply(
+				ctx,
+				e.Key,
+				environment.NewSetAction(environment.SetPayload{
+					Path:  []string{"api_key"},
+					Value: key,
+				}),
+			)).To(Succeed())
+			Expect(retrieve(ctx, e.Key).APIKey).To(HaveValue(Equal(key)))
+			st := MustSucceed(retrieveStatus(ctx, e.Key))
+			Expect(st.Variant).To(Equal(status.VariantInfo))
+			Expect(st.Message).To(Equal("Waiting for the Driver"))
+		})
+
+		It("Should set an error status when the API key is removed", func(
+			ctx SpecContext,
+		) {
+			e := create(ctx)
+			Expect(svc.NewWriter(tx).Apply(
+				ctx,
+				e.Key,
+				environment.NewSetAction(environment.SetPayload{
+					Path: []string{"api_key"},
+				}),
+			)).To(Succeed())
+			Expect(retrieve(ctx, e.Key).APIKey).To(BeNil())
+			st := MustSucceed(retrieveStatus(ctx, e.Key))
+			Expect(st.Variant).To(Equal(status.VariantError))
+			Expect(st.Message).To(Equal("API key not set"))
+			Expect(secrets.NewWriter(tx).Delete(ctx, *e.APIKey)).To(Succeed())
+		})
+
 		It("Should reject a missing API key secret", func(ctx SpecContext) {
 			e := newEnvironment(ctx)
-			e.APIKey = uuid.New()
+			e.APIKey = new(uuid.New())
 			Expect(svc.NewWriter(tx).Create(ctx, &e)).
 				To(MatchError(validate.ErrValidation))
 		})
@@ -507,7 +561,7 @@ var _ = Describe("Service", func() {
 			ctx SpecContext,
 		) {
 			e := newEnvironment(ctx)
-			e.APIKey = createFileSecret(ctx, e.Rack)
+			e.APIKey = new(createFileSecret(ctx, e.Rack))
 			Expect(svc.NewWriter(tx).Create(ctx, &e)).To(Succeed())
 			other := createRack(ctx, environment.Integration)
 			Expect(svc.NewWriter(tx).Apply(ctx, e.Key, set("rack", other))).

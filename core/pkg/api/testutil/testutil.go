@@ -64,6 +64,15 @@ func Grant(
 	)
 }
 
+// Writes returns the actions that create, update, and delete a resource.
+func Writes() []access.Action {
+	return []access.Action{
+		access.ActionCreate,
+		access.ActionUpdate,
+		access.ActionDelete,
+	}
+}
+
 // Denied matches an error that denies u the action on object.
 func Denied(u user.User, action access.Action, object resource.ID) types.GomegaMatcher {
 	return gomega.SatisfyAll(

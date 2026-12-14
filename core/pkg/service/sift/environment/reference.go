@@ -21,9 +21,14 @@ func environmentRack(e *Environment) rack.Key { return e.Rack }
 
 func apiKeyReference(secrets *secret.Service) gorp.Reference[Key, *Environment] {
 	return secret.NewReference(secrets, secret.ReferenceConfig[Key, *Environment]{
-		Name:    "api_key",
-		Targets: func(e *Environment) []secret.Key { return []secret.Key{e.APIKey} },
-		Rack:    environmentRack,
+		Name: "api_key",
+		Targets: func(e *Environment) []secret.Key {
+			if e.APIKey == nil {
+				return nil
+			}
+			return []secret.Key{*e.APIKey}
+		},
+		Rack: environmentRack,
 	})
 }
 

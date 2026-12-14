@@ -82,9 +82,12 @@ type seqFrame struct {
 	// name is the scope key of the sequence being built.
 	name string
 	// memberKeys holds the ordered keys of each member declared by the source
-	// (stage name, nested sequence name, or synthesized step_N). Used to
-	// validate transition targets and resolve `=> next`.
+	// (stage name, nested sequence name, or synthesized step_N or $step_N). Used to
+	// resolve `=> next`.
 	memberKeys []string
+	// names holds the member keys that the source declares by name. Only these can be
+	// the target of `=> X`, so a synthesized step key never shadows an outer stage.
+	names set.Set[string]
 	// activeIdx is the index into memberKeys currently being analyzed.
 	activeIdx int
 	// transitions accumulates the scope's transitions in source order.
@@ -294,8 +297,12 @@ func declaredKey(sym *symbol.Symbol) uint32 {
 }
 
 // pushSeq declares a new sequential frame with the given member keys.
-func (s *shellBuilder) pushSeq(name string, memberKeys []string) *seqFrame {
-	frame := &seqFrame{name: name, memberKeys: memberKeys}
+func (s *shellBuilder) pushSeq(
+	name string,
+	memberKeys []string,
+	names set.Set[string],
+) *seqFrame {
+	frame := &seqFrame{name: name, memberKeys: memberKeys, names: names}
 	s.stack = append(s.stack, frame)
 	return frame
 }
@@ -358,12 +365,12 @@ func (s *shellBuilder) addCompletion(on ir.Handle, kind ir.EdgeKind) {
 }
 
 // resolveTargetFrame walks the shell stack innermost-first and returns the
-// first frame whose memberKeys contain name, or nil if none does. This
+// first frame that declares a member with name, or nil if none does. This
 // implements the lexical-scope rule for `=> X`: innermost enclosing sequence
 // that has X as a member wins (so local names shadow outer ones).
 func (s *shellBuilder) resolveTargetFrame(name string) *seqFrame {
 	for _, v := range slices.Backward(s.stack) {
-		if slices.Contains(v.memberKeys, name) {
+		if v.names.Contains(name) {
 			return v
 		}
 	}
@@ -820,7 +827,7 @@ func argsID(body *symbol.Symbol, args map[*symbol.Symbol]argument) string {
 		case param.Type.Kind == types.KindChan:
 			fmt.Fprintf(&id, "c%d,", arg.channel)
 		default:
-			fmt.Fprintf(&id, "k%v,", arg.value)
+			fmt.Fprintf(&id, "k%#v,", arg.value)
 		}
 	}
 	return id.String()
@@ -2981,10 +2988,8 @@ func (p *flowChainProcessor) processFlowNode(flowNode parser.IFlowNodeContext) b
 			))
 			return false
 		}
-		// A value written to a variable of another unit converts on the way.
-		if from, to := p.prevNode.Outputs[0].Type, node.node.Outputs; isSink &&
-			len(to) > 0 && types.WriteConverts(from.Unit, to[0].Type.Unit) {
-			scale := buildScaleNode(from, to[0].Type, p.kg)
+		from := p.prevNode.Outputs[0].Type
+		if scale, ok := sinkScale(from, node, isSink, p.kg); ok {
 			p.edges = append(p.edges, ir.Edge{
 				Source: p.prevOutput,
 				Target: scale.input,
@@ -3040,6 +3045,22 @@ func (p *flowChainProcessor) processFlowNode(flowNode parser.IFlowNodeContext) b
 		p.nodes = append(p.nodes, node.node)
 	}
 	return true
+}
+
+// sinkScale returns the node that converts a value of type from for node when node is
+// a sink in another unit, such as a variable. It returns false when the value needs no
+// conversion.
+func sinkScale(
+	from types.Type,
+	node nodeResult,
+	isSink bool,
+	kg *keyGenerator,
+) (nodeResult, bool) {
+	to := node.node.Outputs
+	if !isSink || len(to) == 0 || !types.WriteConverts(from.Unit, to[0].Type.Unit) {
+		return nodeResult{}, false
+	}
+	return buildScaleNode(from, to[0].Type, kg), true
 }
 
 // readStepSource reads the source variable of a variable-to-variable step through a
@@ -3514,6 +3535,8 @@ func analyzeOutputRoutingTable(
 		edgeKinds := routingEntryEdgeKinds(entry)
 		sourceOutput := ir.Handle{Node: sourceNode.Key, Param: outputName}
 		prevOutputHandle := sourceOutput
+		routed, _ := sourceNode.Outputs.Get(outputName)
+		prevOutputType := routed.Type
 		for i, flowNode := range flowNodes {
 			isLast := i == len(flowNodes)-1
 			isSink := isLast && flowNode.Identifier() != nil
@@ -3544,6 +3567,15 @@ func analyzeOutputRoutingTable(
 			}
 
 			node := result.node
+			if scale, ok := sinkScale(prevOutputType, node, isSink, kg); ok {
+				edges = append(edges, ir.Edge{
+					Source: prevOutputHandle,
+					Target: scale.input,
+					Kind:   edgeKinds[i],
+				})
+				nodes = append(nodes, scale.node)
+				prevOutputHandle = scale.output
+			}
 			target := node.input
 			if isLast && targetParamName != "" {
 				if !node.node.Inputs.Has(targetParamName) {
@@ -3573,6 +3605,7 @@ func analyzeOutputRoutingTable(
 
 			if len(node.node.Outputs) > 0 {
 				prevOutputHandle = node.output
+				prevOutputType = node.node.Outputs[0].Type
 			}
 			if node.node.Key != "" {
 				nodes = append(nodes, node.node)
@@ -3587,25 +3620,48 @@ func analyzeOutputRoutingTable(
 type stepInfo struct {
 	key  string
 	item parser.IBodyItemContext
+	// named is true when the source declares the step by name.
+	named bool
 }
 
 // collectStepKeys pre-scans a sequence's items to compute their member keys.
 // Named stages and nested sequences keep their source-level name; anonymous
-// flow and single-invocation steps receive a synthesized "step_N" key.
+// flow and single-invocation steps receive a synthesized "step_N" key, or "$step_N"
+// when a sibling has the name step_N.
 func collectStepKeys(items []parser.IBodyItemContext) []stepInfo {
-	steps := make([]stepInfo, 0, len(items))
+	var (
+		steps = make([]stepInfo, 0, len(items))
+		names = make(set.Set[string], len(items))
+	)
+	for _, item := range items {
+		if name := stepName(item); name != "" {
+			names.Add(name)
+		}
+	}
 	for i, item := range items {
 		if item.VariableDeclaration() != nil {
 			continue
 		}
-		key := fmt.Sprintf("step_%d", i)
-		if decl, _ := parser.DeclarationOf(item); decl != nil &&
-			decl.IDENTIFIER() != nil {
-			key = decl.IDENTIFIER().GetText()
+		key := stepName(item)
+		named := key != ""
+		if !named {
+			key = fmt.Sprintf("step_%d", i)
+			// A declared name has no "$", so the key cannot match one.
+			if names.Contains(key) {
+				key = "$" + key
+			}
 		}
-		steps = append(steps, stepInfo{key: key, item: item})
+		steps = append(steps, stepInfo{key: key, item: item, named: named})
 	}
 	return steps
+}
+
+// stepName returns the name of the stage or sequence that item declares, or "".
+func stepName(item parser.IBodyItemContext) string {
+	if decl, _ := parser.DeclarationOf(item); decl != nil && decl.IDENTIFIER() != nil {
+		return decl.IDENTIFIER().GetText()
+	}
+	return ""
 }
 
 // flowScope wraps a set of flow-step nodes into a parallel+gated scope whose
@@ -3732,12 +3788,18 @@ func lowerSequence(
 		scope.Strata = []ir.Members{vm}
 	}
 	steps := collectStepKeys(items)
-	memberKeys := make([]string, len(steps))
+	var (
+		memberKeys = make([]string, len(steps))
+		names      = make(set.Set[string], len(steps))
+	)
 	for i, s := range steps {
 		memberKeys[i] = s.key
+		if s.named {
+			names.Add(s.key)
+		}
 	}
 
-	frame := shell.pushSeq(seqName, memberKeys)
+	frame := shell.pushSeq(seqName, memberKeys, names)
 	frame.escalatesCompletion = step
 	defer shell.popSeq()
 	defer shell.ownExits(nil)()

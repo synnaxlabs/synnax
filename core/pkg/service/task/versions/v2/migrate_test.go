@@ -201,7 +201,6 @@ var _ = Describe("Migrations", func() {
 			devices := MustOpen(device.OpenService(ctx, device.ServiceConfig{
 				DB:     db,
 				Status: stat,
-				Rack:   rackSvc,
 			}))
 			targets := tasktestutil.NewTargets(tasktestutil.TargetsConfig{
 				DB:     db,

@@ -15,30 +15,32 @@ import * as z from "zod";
 import { resource } from "@/resource";
 
 export const METHODS = ["password", "api_key", "oidc"] as const;
-export const methodZ = z.enum(METHODS);
+const methodZSchema = z.enum(METHODS);
+type MethodZSchema = typeof methodZSchema;
+export interface MethodZ extends MethodZSchema {}
+export const methodZ: MethodZ = methodZSchema;
 export type Method = z.infer<typeof methodZ>;
-
-/** Credentials is a plaintext username and password pair presented at login. */
-export const credentialsZ = z.object({
+const credentialsZSchema = z.object({
   /** username is the login name of the password being proven. */
   username: z.string().min(1, "Username is required"),
   /** password is the plaintext password. It is never stored. */
   password: z.string().min(1, "Password is required"),
 });
+type CredentialsZSchema = typeof credentialsZSchema;
+export interface CredentialsZ extends CredentialsZSchema {}
+/** Credentials is a plaintext username and password pair presented at login. */
+export const credentialsZ: CredentialsZ = credentialsZSchema;
 export interface Credentials extends z.infer<typeof credentialsZ> {}
-
-/** APIKeyCredentials is an API key presented at login. */
-export const apiKeyCredentialsZ = z.object({
+const apiKeyCredentialsZSchema = z.object({
   /** key is the full API key, as it was shown at creation. */
   key: z.string().min(1, "Key is required"),
 });
+type APIKeyCredentialsZSchema = typeof apiKeyCredentialsZSchema;
+export interface APIKeyCredentialsZ extends APIKeyCredentialsZSchema {}
+/** APIKeyCredentials is an API key presented at login. */
+export const apiKeyCredentialsZ: APIKeyCredentialsZ = apiKeyCredentialsZSchema;
 export interface APIKeyCredentials extends z.infer<typeof apiKeyCredentialsZ> {}
-
-/**
- * OIDCCredentials is an OpenID Connect authorization code presented at login. The Core
- * exchanges it with the provider.
- */
-export const oidcCredentialsZ = z.object({
+const oidcCredentialsZSchema = z.object({
   /** provider is the name of the provider in the Core's settings. */
   provider: z.string().min(1, "Provider is required"),
   /** code is the authorization code the provider returned. */
@@ -48,38 +50,57 @@ export const oidcCredentialsZ = z.object({
   /** redirectUri is the redirect URI the login request used. */
   redirectUri: z.string().min(1, "Redirect URI is required"),
 });
+type OIDCCredentialsZSchema = typeof oidcCredentialsZSchema;
+export interface OIDCCredentialsZ extends OIDCCredentialsZSchema {}
+/**
+ * OIDCCredentials is an OpenID Connect authorization code presented at login. The Core
+ * exchanges it with the provider.
+ */
+export const oidcCredentialsZ: OIDCCredentialsZ = oidcCredentialsZSchema;
 export interface OIDCCredentials extends z.infer<typeof oidcCredentialsZ> {}
 
 export const sessionKeyZ = z.uuid();
 export type SessionKey = z.infer<typeof sessionKeyZ>;
 
-/** PasswordProof proves a password. */
-export const passwordProofZ = credentialsZ.extend({
+const passwordProofZSchema = credentialsZ.extend({
   method: z.literal("password"),
 });
+type PasswordProofZSchema = typeof passwordProofZSchema;
+export interface PasswordProofZ extends PasswordProofZSchema {}
+/** PasswordProof proves a password. */
+export const passwordProofZ: PasswordProofZ = passwordProofZSchema;
 export interface PasswordProof extends z.infer<typeof passwordProofZ> {}
 
-/** APIKeyProof proves an API key. */
-export const apiKeyProofZ = apiKeyCredentialsZ.extend({
+const apiKeyProofZSchema = apiKeyCredentialsZ.extend({
   method: z.literal("api_key"),
 });
+type APIKeyProofZSchema = typeof apiKeyProofZSchema;
+export interface APIKeyProofZ extends APIKeyProofZSchema {}
+/** APIKeyProof proves an API key. */
+export const apiKeyProofZ: APIKeyProofZ = apiKeyProofZSchema;
 export interface APIKeyProof extends z.infer<typeof apiKeyProofZ> {}
 
-/** OIDCProof proves an OpenID Connect provider account. */
-export const oidcProofZ = oidcCredentialsZ.extend({
+const oidcProofZSchema = oidcCredentialsZ.extend({
   method: z.literal("oidc"),
 });
+type OIDCProofZSchema = typeof oidcProofZSchema;
+export interface OIDCProofZ extends OIDCProofZSchema {}
+/** OIDCProof proves an OpenID Connect provider account. */
+export const oidcProofZ: OIDCProofZ = oidcProofZSchema;
 export interface OIDCProof extends z.infer<typeof oidcProofZ> {}
 
-/**
- * Proof is what a subject presents to log in. The method selects the authenticator that
- * checks it.
- */
-export const proofZ = z.discriminatedUnion("method", [
+const proofZSchema = z.discriminatedUnion("method", [
   passwordProofZ,
   apiKeyProofZ,
   oidcProofZ,
 ]);
+type ProofZSchema = typeof proofZSchema;
+export interface ProofZ extends ProofZSchema {}
+/**
+ * Proof is what a subject presents to log in. The method selects the authenticator that
+ * checks it.
+ */
+export const proofZ: ProofZ = proofZSchema;
 export type Proof = PasswordProof | APIKeyProof | OIDCProof;
 
 export const PROOF_SCHEMAS: {
@@ -89,12 +110,7 @@ export const PROOF_SCHEMAS: {
   api_key: apiKeyProofZ,
   oidc: oidcProofZ,
 };
-
-/**
- * Session is a logged-in subject. It ends when it is revoked or when no request has
- * used it for the idle timeout.
- */
-export const sessionZ = z.object({
+const sessionZSchema = z.object({
   /** key is the unique identifier for this session. */
   key: sessionKeyZ.default(uuid.create),
   /** subject is the user or rack that logged in. */
@@ -107,4 +123,11 @@ export const sessionZ = z.object({
    */
   lastActive: telem.timeStampZ,
 });
+type SessionZSchema = typeof sessionZSchema;
+export interface SessionZ extends SessionZSchema {}
+/**
+ * Session is a logged-in subject. It ends when it is revoked or when no request has
+ * used it for the idle timeout.
+ */
+export const sessionZ: SessionZ = sessionZSchema;
 export interface Session extends z.infer<typeof sessionZ> {}

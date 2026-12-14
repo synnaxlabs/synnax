@@ -59,5 +59,8 @@ export const TYPES = [
   "calculation",
   "websocket_server",
 ] as const;
-export const typeZ = z.enum(TYPES);
+const typeZSchema = z.enum(TYPES);
+type TypeZSchema = typeof typeZSchema;
+export interface TypeZ extends TypeZSchema {}
+export const typeZ: TypeZ = typeZSchema;
 export type Type = z.infer<typeof typeZ>;

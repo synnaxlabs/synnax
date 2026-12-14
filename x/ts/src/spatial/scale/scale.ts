@@ -200,9 +200,7 @@ export class Transform<T extends numeric.Value = number> {
    */
   reBound(lower: T, upper?: T): Transform<T>;
 
-  /**
-   * @returns a copy of he scale with a re-bounding operation applied. This operation
-   */
+  /** @returns a copy whose bounds are replaced by bound, with no scaling applied. */
   reBound(bound: bounds.Bounds<T>): Transform<T>;
 
   reBound(lowerOrBound: T | bounds.Bounds<T>, upper?: T): Transform<T> {

@@ -74,6 +74,9 @@ func (w Writer) prepare(ctx context.Context, s *Schematic) error {
 	if err := validateKeys(*s); err != nil {
 		return err
 	}
+	if err := validateNozzles(*s); err != nil {
+		return err
+	}
 	if err := validateParents(*s); err != nil {
 		return err
 	}
@@ -179,6 +182,9 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 			if err = validateKeys(next); err != nil {
 				return nil, err
 			}
+			if err = validateNozzles(next); err != nil {
+				return nil, err
+			}
 			if err = validateParents(next); err != nil {
 				return nil, err
 			}
@@ -218,6 +224,25 @@ func validateKeys(s Schematic) error {
 	for i, e := range s.Edges {
 		if err := hold("edges", i, e.Key); err != nil {
 			return err
+		}
+	}
+	return nil
+}
+
+// validateNozzles returns an error wrapping validate.ErrValidation when a tank of s
+// keys a nozzle by an empty string, which names no handle.
+func validateNozzles(s Schematic) error {
+	for i, n := range s.Nodes {
+		tank, ok := n.Config.Variant.(TankNodeConfig)
+		if !ok {
+			continue
+		}
+		if _, ok = tank.Nozzles[""]; ok {
+			return errors.Wrapf(
+				validate.ErrValidation,
+				"nodes.%d.config.nozzles: a nozzle needs a key",
+				i,
+			)
 		}
 	}
 	return nil

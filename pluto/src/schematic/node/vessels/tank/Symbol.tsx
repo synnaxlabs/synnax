@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
-import { border, box, primitive, xy } from "@synnaxlabs/x";
+import { border, box, type dimensions, primitive, xy } from "@synnaxlabs/x";
 import { type ReactElement, useRef } from "react";
 
 import { Channel } from "@/channel";
@@ -21,6 +21,7 @@ import { Label } from "@/schematic/node/common/label";
 import { Scale } from "@/schematic/node/common/scale";
 import type { NodeProps } from "@/schematic/node/spec";
 import { Tank } from "@/schematic/node/vessels/tank/Primitive";
+import { vesselBox } from "@/schematic/node/vessels/tank/shape";
 import { floor } from "@/schematic/node/vessels/tank/supports";
 import { corners, level } from "@/schematic/node/vessels/tank/wall";
 import { Scale as VisScale } from "@/vis/scale";
@@ -56,6 +57,7 @@ const Body = ({
     shape,
     heads,
     supports,
+    nozzles,
   } = config;
   const deleted = Channel.useDeleted(config.channel);
   // The node's box holds the supports below the tank, which keep their height.
@@ -100,6 +102,7 @@ const Body = ({
         shape={shape}
         heads={heads}
         supports={supports}
+        nozzles={nozzles}
       />
     </Grid.Grid>
   );
@@ -155,7 +158,22 @@ export const Symbol = (props: NodeProps<schematic.TankNodeConfig>): ReactElement
     <Body {...props} staleIndicated={false} />
   );
 
-/** Renders the tank in the symbol list, with its colors resolved for the theme. */
+/**
+ * previewBox returns the box a preview draws a tank in: the default box, turned for its
+ * shape, and as wide as it is tall for a sphere. Each shape then draws its wall at one
+ * weight in a thumbnail.
+ */
+const previewBox = (shape?: schematic.VesselShape): dimensions.Dimensions => {
+  const { width, height } = Border.DEFAULT_DIMENSIONS;
+  const side = Math.max(width, height);
+  if (shape === "sphere") return { width: side, height: side };
+  return vesselBox(Border.DEFAULT_DIMENSIONS, "vertical", shape);
+};
+
+/**
+ * Renders the tank in the symbol list and in a thumbnail, with its colors resolved for
+ * the theme.
+ */
 export const Preview = ({
   strokeColor,
   fillColor,
@@ -164,6 +182,12 @@ export const Preview = ({
 }: schematic.TankNodeConfig): ReactElement => {
   const resolve = Color.useResolve();
   return (
-    <Tank {...rest} strokeColor={resolve(strokeColor)} fillColor={resolve(fillColor)} />
+    <Tank
+      {...rest}
+      preview
+      dimensions={previewBox(rest.shape)}
+      strokeColor={resolve(strokeColor)}
+      fillColor={resolve(fillColor)}
+    />
   );
 };

@@ -78,7 +78,7 @@ var _ = Describe("EtherCAT cut", func() {
 		one := storeRetrievePolicy(
 			ctx,
 			node.DB,
-			device.ResourceID("ethercat_slave_1"),
+			device.Device{Key: "ethercat_slave_1"}.ResourceID(),
 		)
 		every := storeRetrievePolicy(
 			ctx,
