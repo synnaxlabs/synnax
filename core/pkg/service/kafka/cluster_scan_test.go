@@ -12,6 +12,7 @@ package kafka_test
 import (
 	xtls "crypto/tls"
 	"net"
+	"runtime"
 	"strconv"
 	"time"
 	"uuid"
@@ -145,10 +146,13 @@ var _ = Describe("Cluster scan", func() {
 		start(ctx)
 		stat := eventualStatus(ctx, c, status.VariantWarning, false)
 		Expect(stat.Message).To(Equal("Failed to connect"))
+		if runtime.GOOS != "windows" {
+			Expect(stat.Description).To(ContainSubstring("connection refused"))
+			return
+		}
 		// Windows says that the target machine actively refused the connection, and
 		// retries a refused dial for about as long as the ping timeout.
 		Expect(stat.Description).To(Or(
-			ContainSubstring("connection refused"),
 			ContainSubstring("actively refused"),
 			ContainSubstring("context deadline exceeded"),
 		))
