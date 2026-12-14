@@ -103,10 +103,12 @@ SLEEP = """#!/usr/bin/env bash
 exec /bin/sleep 0.01
 """
 
-# A clock that moves one second at each call, so each sample has its own time.
+# A clock that moves one second at each call, so each sample has its own time. The
+# memory loop and the step both read it, so a rename swaps the file whole.
 DATE = """#!/usr/bin/env bash
 read -r now < "$STATE/clock"
-echo $((now + 1)) > "$STATE/clock"
+echo $((now + 1)) > "$STATE/clock.$$"
+mv "$STATE/clock.$$" "$STATE/clock"
 printf '2026-01-01T%06dZ\\n' $((now + 1))
 """
 
