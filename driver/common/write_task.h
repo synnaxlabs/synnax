@@ -260,9 +260,12 @@ public:
         return synnax::framer::StreamerConfig{.channels = this->cmd_channels};
     }
 
-    /// @returns the name of a command channel, or text with its key when the sink has
-    /// no name for it.
-    [[nodiscard]] std::string channel_name(const synnax::channel::Key key) const {
+    /// @returns the name of the command channel with key, or text with its key when the
+    /// sink has no name for it. Nothing when the sink takes no commands from the
+    /// channel, such as the index that the Core streams with a command.
+    [[nodiscard]] std::optional<std::string>
+    command_name(const synnax::channel::Key key) const {
+        if (!std::ranges::contains(this->cmd_channels, key)) return std::nullopt;
         if (const auto it = this->commands.channels.find(key);
             it != this->commands.channels.end() && !it->second.name.empty())
             return it->second.name;
@@ -454,7 +457,8 @@ class WriteTask final : public driver::task::Task {
         void dropped(const std::vector<synnax::channel::Key> &channels) override {
             std::lock_guard lock(this->logged_mu);
             for (const auto key: channels)
-                this->dropped_names.emplace(key, this->internal->channel_name(key));
+                if (auto name = this->internal->command_name(key))
+                    this->dropped_names.emplace(key, std::move(*name));
             this->dropped_err = this->last_err;
             this->write_warned = false;
             this->show_locked(this->standing_locked());

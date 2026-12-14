@@ -723,6 +723,9 @@ struct BusTest {
     std::shared_ptr<task::MockContext> ctx = create_context();
     std::shared_ptr<x::sync::List<x::telem::Frame>>
         writes = std::make_shared<x::sync::List<x::telem::Frame>>();
+    /// @brief the frames that the Core streams once the task starts.
+    std::shared_ptr<std::vector<x::telem::Frame>>
+        core_frames = std::make_shared<std::vector<x::telem::Frame>>();
     x::breaker::Breaker cancel;
     std::unique_ptr<WriteTask> task;
 
@@ -760,7 +763,7 @@ struct BusTest {
                 std::make_shared<bypass::pipeline::StreamerFactory>(
                     pipeline::testutil::simple_streamer_factory(
                         {1, 4},
-                        std::make_shared<std::vector<x::telem::Frame>>()
+                        this->core_frames
                     ),
                     this->bus,
                     x::control::Subject{.key = "test", .name = "test"},
@@ -835,6 +838,23 @@ TEST(TestCommonWriteTask, NamesADroppedCommandUntilItsChannelWorks) {
     EXPECT_EQ(t.ctx->snapshot().back().description, status.description);
     t.send(4, 1);
     t.wait_for("Task running");
+}
+
+/// @brief it should not name the index that the Core streams with a dropped command.
+TEST(TestCommonWriteTask, NamesOnlyCommandChannelsOfADroppedCommand) {
+    BusTest t(1, 60 * x::telem::MILLISECOND, 30 * x::telem::MILLISECOND);
+    x::telem::Frame fr(2);
+    fr.emplace(4, x::telem::Series(uint8_t{1}, x::telem::UINT8_T));
+    fr.emplace(5, x::telem::Series(x::telem::Timestamp(1)));
+    t.core_frames->push_back(std::move(fr));
+    // The frame comes at the open, so another status can replace the start status.
+    ASSERT_TRUE(t.task->start("start", t.cancel));
+    t.wait_for("Dropped command");
+    EXPECT_EQ(
+        t.ctx->snapshot().back().description,
+        "The hardware did not take the last command on valve within 0.03 s. "
+        "unplugged. Check the hardware, then send the command again."
+    );
 }
 
 /// @brief it should report a failed start and release the sink when the command
