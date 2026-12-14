@@ -41,10 +41,13 @@ import type { Runtime } from "@/session/runtime";
 // A serving Core skips the Core step, and detection reports one for every browser
 // build. The module is the only seam. A spec may still serve the page from the Core,
 // which keeps a redeemed session in a cookie.
-const page = vi.hoisted((): { served: boolean } => ({ served: false }));
+const page = vi.hoisted((): { served: boolean; serving: Session.Core.Core | null } => ({
+  served: false,
+  serving: null,
+}));
 
 vi.mock("@/platform/core/detectConnection", () => ({
-  detectConnection: () => null,
+  detectConnection: () => page.serving,
   servesPage: () => page.served,
 }));
 
@@ -173,7 +176,6 @@ const rejected = (error: Error): connection.Status => ({
 
 const INVITE_CONTROL = "I have an invite code";
 const INVITE_LABEL = "Invite code";
-const BACK_TO_LOG_IN = "Back to login";
 const INVITE_CODE = "syi_code";
 
 // a server that also answers invites, and the record of a Core that reaches it
@@ -719,7 +721,7 @@ describe("Auth login", () => {
       await vi.waitFor(() =>
         expect(getBySelector(container, ERROR).classList).not.toContain(GHOST),
       );
-      fireEvent.click(screen.getByText(BACK_TO_LOG_IN));
+      fireEvent.click(getBySelector(container, BACK));
       await vi.waitFor(() =>
         expect(getBySelector(container, ERROR).classList).toContain(GHOST),
       );
@@ -736,11 +738,11 @@ describe("Auth login", () => {
       await typeInviteCode();
       await redeemWithPassword();
       await vi.waitFor(() => expect(server.held).toBe(1));
-      expect(findButton(BACK_TO_LOG_IN).getAttribute("aria-disabled")).toBe("true");
+      expect(getBySelector(container, BACK).getAttribute("aria-disabled")).toBe("true");
       expect(findButton("Log in with company-sso").getAttribute("aria-disabled")).toBe(
         "true",
       );
-      fireEvent.click(screen.getByText(BACK_TO_LOG_IN));
+      fireEvent.click(getBySelector(container, BACK));
       hold.release();
       await vi.waitFor(() =>
         expect(getBySelector(container, ERROR).classList).not.toContain(GHOST),
@@ -868,29 +870,40 @@ describe("Auth login", () => {
       );
     });
 
-    it("should drop the code when the person goes back to login", async () => {
-      const { store } = await renderLinked();
+    it("should drop the code and stay on its Core when the person goes back", async () => {
+      const { container, store } = await renderLinked();
       await screen.findByLabelText(INVITE_LABEL);
-      fireEvent.click(screen.getByText(BACK_TO_LOG_IN));
+      fireEvent.click(getBySelector(container, BACK));
       expect(await screen.findByText(INVITE_CONTROL)).toBeTruthy();
+      expect(screen.queryByText(BETA.name)).toBeNull();
       expect(store.getState()[Session.Link.SLICE_NAME].invite).toBeNull();
-    });
-
-    it("should keep the person on its Core", async () => {
-      const { container } = await renderLinked();
-      await screen.findByLabelText(INVITE_LABEL);
-      expect(container.querySelector(BACK)).toBeNull();
     });
   });
 
-  it("should offer only one way back while an invite code shows", async () => {
+  it("should go back only from an invite code on a page a Core serves", async () => {
+    const { core } = await serveInvites();
+    page.serving = core;
+    onTestFinished(() => {
+      page.serving = null;
+    });
+    const { container } = await renderLogin(core);
+    fireEvent.click(await screen.findByText(INVITE_CONTROL));
+    await screen.findByLabelText(INVITE_LABEL);
+    fireEvent.click(getBySelector(container, BACK));
+    expect(await screen.findByText(INVITE_CONTROL)).toBeTruthy();
+    expect(container.querySelector(BACK)).toBeNull();
+  });
+
+  it("should go back from an invite code to the login, then to the Cores", async () => {
     const { core } = await serveInvites();
     const { container } = await renderLogin(core);
     await typeInviteCode();
-    expect(container.querySelector(BACK)).toBeNull();
-    fireEvent.click(screen.getByText(BACK_TO_LOG_IN));
+    fireEvent.click(getBySelector(container, BACK));
     expect(await screen.findByText(INVITE_CONTROL)).toBeTruthy();
-    expect(container.querySelector(BACK)).not.toBeNull();
+    expect(screen.queryByLabelText(INVITE_LABEL)).toBeNull();
+    expect(screen.queryByText(BETA.name)).toBeNull();
+    fireEvent.click(getBySelector(container, BACK));
+    expect(await screen.findByText(BETA.name)).toBeTruthy();
   });
 
   it("should drop a redeemed token when a password logs in", async () => {
@@ -1162,11 +1175,10 @@ describe("Auth login", () => {
       expect(statuses().map((s) => s.message)).not.toContain(FAILED);
     });
 
-    it("should save no session for a provider login ended by going back", async () => {
-      const { server, core } = await serveInvites();
+    // a desktop whose provider login waits until the spec finishes it
+    const fakeWaitingDesktop = () => {
       const saved = new Map<string, string>();
-      let finish: (() => void) | undefined;
-      const waiting = Promise.withResolvers<void>();
+      const waiting = Promise.withResolvers<() => void>();
       mockWindows("main");
       mockIPC(async (cmd, args) => {
         const { account, secret, state } = args as Record<string, string>;
@@ -1179,29 +1191,49 @@ describe("Auth login", () => {
           case "oidc_listen":
             return 4242;
           case "oidc_wait":
-            return await new Promise<string>((resolve) => {
-              finish = () => resolve(`code=abc&state=${state}`);
-              waiting.resolve();
-            });
+            return await new Promise<string>((resolve) =>
+              waiting.resolve(() => resolve(`code=abc&state=${state}`)),
+            );
           default:
             return undefined;
         }
       });
       onTestFinished(clearMocks);
+      return { saved, waiting: waiting.promise };
+    };
+
+    it("should save no session for a provider login ended by going back", async () => {
+      const { server, core } = await serveInvites();
+      const { saved, waiting } = fakeWaitingDesktop();
       const { store } = await renderLogin(core, createConsoleWrapper, BETA, {
         core: core.key,
         code: INVITE_CODE,
       });
       fireEvent.click(await screen.findByText("Log in with company-sso"));
-      await waiting.promise;
-      fireEvent.click(screen.getByText(BACK_TO_LOG_IN));
-      finish?.();
+      const finish = await waiting;
+      fireEvent.click(getBySelector(document.body, BACK));
+      finish();
       expect(await screen.findByText(INVITE_CONTROL)).toBeTruthy();
       await expectAlways(() => expect(server.redeemed).toEqual([]));
       expect(saved.size).toBe(0);
       expect(store.getState()[Session.Link.SLICE_NAME].invite).toBeNull();
     });
 
+    it("should save no session for a provider login ended by going back to the Cores", async () => {
+      const core = await serveAuth(["oidc"], [PROVIDER], undefined, "sys_token");
+      const { saved, waiting } = fakeWaitingDesktop();
+      const { container, store } = await renderLogin(core, createConsoleWrapper);
+      fireEvent.click(await screen.findByText(ALPHA.name));
+      fireEvent.click(await screen.findByText("Log in with company-sso"));
+      const finish = await waiting;
+      fireEvent.click(getBySelector(container, BACK));
+      finish();
+      expect(await screen.findByText(BETA.name)).toBeTruthy();
+      await expectAlways(() =>
+        expect(store.getState().core.cores[core.key].lastLogin).toBeUndefined(),
+      );
+      expect(saved.size).toBe(0);
+    });
     it("should let a new provider login replace one still waiting", async () => {
       const core = await serveAuth(["oidc"], [PROVIDER], undefined, "sys_token");
       const saved = new Map<string, string>();
