@@ -256,23 +256,22 @@ var _ = Describe("Place", func() {
 		}, MatchError(ErrFault)),
 	)
 
-	It("Should place a domain in memory when the write of the index fails", func(
-		ctx SpecContext,
-	) {
+	It("Should place a domain in memory when the write of the index fails, and "+
+		"write it at the close", func(ctx SpecContext) {
 		create(ctx, 1, lost, 10, 20, 30)
 		stored := entries()
 		db := open()
 		hooked.write = func([]byte) error { return ErrFault }
 		Expect(db.Place(ctx, at(second))).To(MatchError(ErrFault))
 		Expect(read(ctx, db)).To(Equal([]byte{10, 20, 30}))
+		Expect(entries()).To(Equal(stored))
 		hooked.write = nil
 		Expect(db.Close()).To(Succeed())
-		Expect(entries()).To(Equal(stored))
+		Expect(entries()[1]).To(Equal(second))
 
 		db = DeferClose(open())
-		Expect(db.Place(ctx, at(second))).To(Succeed())
+		Expect(db.Unplaced()).To(BeEmpty())
 		Expect(read(ctx, db)).To(Equal([]byte{10, 20, 30}))
-		Expect(entries()[1]).To(Equal(second))
 	})
 
 	Describe("A domain with no place", func() {

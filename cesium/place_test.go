@@ -249,10 +249,10 @@ var _ = Describe("Open after a delete of v0.62.0 lost a bound of a domain", func
 		})
 	})
 
-	It("Should report a failed write of the index, and read every sample", func(
-		ctx SpecContext,
-	) {
+	It("Should report a failed write of the index, read every sample, and write the "+
+		"index at the close", func(ctx SpecContext) {
 		create(ctx, true, first, second, third)
+		whole := readIndex(ints)
 		loseStart(ints, 1)
 		lost := readIndex(ints)
 		disk.SetOptions(WithFailRename())
@@ -268,8 +268,9 @@ var _ = Describe("Open after a delete of v0.62.0 lost a bound of a domain", func
 		Expect(errs).ToNot(Receive())
 		disk.SetOptions()
 		Expect(read(ctx, db, ints)).To(Equal(all))
-		Expect(db.Close()).To(Succeed())
 		Expect(readIndex(ints)).To(Equal(lost))
+		Expect(db.Close()).To(Succeed())
+		Expect(readIndex(ints)).To(Equal(whole))
 		expectReads(ctx, all)
 	})
 
