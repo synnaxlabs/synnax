@@ -424,7 +424,10 @@ class TestAPIKeys:
         assert key.expires == expires
         before = sy.Timestamp.now()
         _, day = fresh_client.auth.api_keys.create("day", expiry=sy.TimeSpan.DAY)
-        assert before + sy.TimeSpan.DAY <= day.expires
+        # The Core sets the expiry from its own clock, which on Windows can read behind
+        # the clock of the client.
+        tick = 16 * sy.TimeSpan.MILLISECOND
+        assert before + sy.TimeSpan.DAY - tick <= day.expires
         assert day.expires <= sy.Timestamp.now() + sy.TimeSpan.DAY
         keyed = sy.Synnax(host=host, port=port, api_key=token, insecure=True)
         time.sleep(1.5)
