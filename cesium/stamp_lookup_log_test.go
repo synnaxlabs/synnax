@@ -137,7 +137,8 @@ var _ = Describe("Stamps of a read on the pointer log", func() {
 	})
 
 	It(
-		"Should search the clock for the bounds of a read, and for no pointer inside them",
+		"Should search the clock for the bounds of a read, and for no pointer "+
+			"inside them",
 		func(ctx SpecContext) {
 			const (
 				samples  = 1_024

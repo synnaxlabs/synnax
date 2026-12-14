@@ -231,12 +231,13 @@ var _ = Describe("Cursor", func() {
 				})
 			})
 
-			It("Should give the clock that the current range of its ranges names",
+			It("Should give the clock and the first stamp that its ranges name",
 				func(ctx SpecContext) {
 					it := db.OpenIterator(domain.IterRange(telem.TimeRangeMax))
 					c := domain.NewCursor(clockedRanges{it}, telem.TimeRangeMax)
 					Expect(c.SeekFirst(ctx)).To(BeTrue())
 					Expect(c.Clock()).To(Equal(uint32(7)))
+					Expect(c.First()).To(Equal(25 * telem.SecondTS))
 					Expect(c.Close()).To(Succeed())
 				})
 
@@ -250,7 +251,8 @@ var _ = Describe("Cursor", func() {
 	}
 })
 
-// clockedRanges is ranges whose segments all name clock 7.
+// clockedRanges is ranges whose segments all name clock 7, and whose ranges all start
+// with a sample at 25 s.
 type clockedRanges struct{ *domain.Iterator }
 
 func (clockedRanges) Clock() uint32 { return 7 }
@@ -259,3 +261,5 @@ func (clockedRanges) Clock() uint32 { return 7 }
 type failedRanges struct{ *domain.Iterator }
 
 func (failedRanges) Error() error { return ErrFault }
+
+func (clockedRanges) First() telem.TimeStamp { return 25 * telem.SecondTS }

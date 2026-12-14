@@ -50,16 +50,22 @@ func (r renumberedRanges) Alignment() telem.Alignment {
 
 var _ = Describe("Sample", func() {
 	var (
-		rec    *Recorder
-		db     *domain.DB
-		idx    *index.Domain
+		rec *Recorder
+		db  *domain.DB
+		idx *index.Domain
+		// direct is a nil Cache, which passes each lookup to the index.
+		direct *index.Cache
 		sample = func(domainIndex, n uint32, near telem.TimeStamp) index.Sample {
 			return index.Sample{
 				Alignment: telem.NewAlignment(domainIndex, n),
 				Near:      near * telem.SecondTS,
 			}
 		}
-		write = func(ctx SpecContext, start, end telem.TimeStamp, secs ...telem.TimeStamp) {
+		write = func(
+			ctx SpecContext,
+			start, end telem.TimeStamp,
+			secs ...telem.TimeStamp,
+		) {
 			GinkgoHelper()
 			Expect(testutil.WriteDomain(
 				ctx,
@@ -93,14 +99,14 @@ var _ = Describe("Sample", func() {
 
 	DescribeTable("StampOf",
 		func(ctx SpecContext, s index.Sample, want telem.TimeStamp) {
-			Expect(idx.StampOf(ctx, s)).To(Equal(want * telem.SecondTS))
+			Expect(direct.StampOf(ctx, idx, s)).To(Equal(want * telem.SecondTS))
 			Expect(reads()).To(Equal(1))
 			other := &index.Domain{DB: &renumbered{db: db, last: 3}}
 			s.Alignment = telem.NewAlignment(
 				3-s.Alignment.DomainIndex(),
 				s.Alignment.SampleIndex(),
 			)
-			Expect(other.StampOf(ctx, s)).To(Equal(want * telem.SecondTS))
+			Expect(direct.StampOf(ctx, other, s)).To(Equal(want * telem.SecondTS))
 		},
 		Entry("Should read the first sample of a domain",
 			sample(0, 0, 1), telem.TimeStamp(1)),
@@ -118,7 +124,7 @@ var _ = Describe("Sample", func() {
 
 	DescribeTable("CountTo",
 		func(ctx SpecContext, s index.Sample, end telem.TimeStamp, want int64) {
-			Expect(idx.CountTo(ctx, s, end*telem.SecondTS)).To(Equal(want))
+			Expect(direct.CountTo(ctx, idx, s, end*telem.SecondTS)).To(Equal(want))
 		},
 		Entry("Should count to a sample of the same domain",
 			sample(0, 1, 2), telem.TimeStamp(8), int64(2)),
@@ -138,7 +144,7 @@ var _ = Describe("Sample", func() {
 
 	It("Should search for the end alone", func(ctx SpecContext) {
 		// A search of the four samples of domain 0 reads at most three stamps.
-		Expect(idx.CountTo(ctx, sample(0, 1, 2), 8*telem.SecondTS)).
+		Expect(direct.CountTo(ctx, idx, sample(0, 1, 2), 8*telem.SecondTS)).
 			To(Equal(int64(2)))
 		Expect(reads()).To(BeNumerically("<=", 3))
 	})
@@ -156,7 +162,7 @@ var _ = Describe("Sample", func() {
 				n int64,
 				want []index.Segment,
 			) {
-				Expect(idx.AppendSegmentsFrom(ctx, nil, s, n)).To(Equal(want))
+				Expect(direct.AppendSegmentsFrom(ctx, idx, nil, s, n)).To(Equal(want))
 				Expect(reads()).To(BeZero())
 			},
 			Entry("in one domain", sample(1, 1, 3), int64(3), []index.Segment{
@@ -170,8 +176,9 @@ var _ = Describe("Sample", func() {
 		)
 		It("Should append to the given segments", func(ctx SpecContext) {
 			first := index.Segment{Len: 7}
-			Expect(idx.AppendSegmentsFrom(
+			Expect(direct.AppendSegmentsFrom(
 				ctx,
+				idx,
 				[]index.Segment{first},
 				sample(3, 2, 39),
 				1,
@@ -182,7 +189,7 @@ var _ = Describe("Sample", func() {
 		})
 		It("Should fail when the samples pass the domains that continue",
 			func(ctx SpecContext) {
-				Expect(idx.AppendSegmentsFrom(ctx, nil, sample(1, 0, 10), 6)).
+				Expect(direct.AppendSegmentsFrom(ctx, idx, nil, sample(1, 0, 10), 6)).
 					Error().To(SatisfyAll(
 					MatchError(index.ErrDiscontinuous),
 					MatchError(ContainSubstring(
@@ -199,9 +206,9 @@ var _ = Describe("Sample", func() {
 				MatchError(index.ErrDiscontinuous),
 				MatchError(ContainSubstring("no domain of the index holds the sample")),
 			)
-			Expect(idx.StampOf(ctx, s)).Error().To(missing)
-			Expect(idx.CountTo(ctx, s, 8*telem.SecondTS)).Error().To(missing)
-			Expect(idx.AppendSegmentsFrom(ctx, nil, s, 1)).Error().To(missing)
+			Expect(direct.StampOf(ctx, idx, s)).Error().To(missing)
+			Expect(direct.CountTo(ctx, idx, s, 8*telem.SecondTS)).Error().To(missing)
+			Expect(direct.AppendSegmentsFrom(ctx, idx, nil, s, 1)).Error().To(missing)
 		},
 		Entry("in an index with no such domain", sample(9, 0, 1)),
 		Entry("past the last sample of its domain", sample(0, 4, 8)),
@@ -212,7 +219,7 @@ var _ = Describe("Sample", func() {
 			FS:              xfs.NewMem(),
 			Instrumentation: PanicLogger(),
 		}))}
-		Expect(empty.StampOf(ctx, sample(0, 0, 1))).
+		Expect(direct.StampOf(ctx, empty, sample(0, 0, 1))).
 			Error().To(MatchError(index.ErrDiscontinuous))
 	})
 

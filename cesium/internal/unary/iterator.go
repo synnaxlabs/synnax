@@ -891,13 +891,13 @@ func (i *Iterator) appendSegments(
 	dst []index.Segment,
 	start, end int64,
 ) ([]index.Segment, error) {
+	if s, ok := i.sample(start); ok {
+		return i.Cache.AppendSegmentsFrom(ctx, i.index(), dst, s, end-start)
+	}
 	if i.internal.torn {
 		return dst, i.deleted()
 	}
 	idx, ts := i.index(), i.internal.TimeRange().Start
-	if s, ok := i.sample(start); ok {
-		return i.Cache.AppendSegmentsFrom(ctx, idx, dst, s, end-start)
-	}
 	dst, stale, err := i.Cache.AppendSegments(
 		ctx,
 		idx,
@@ -2138,15 +2138,11 @@ func (i *Iterator) endPosition(
 	ctx context.Context,
 	tr telem.TimeRange,
 ) (int64, error) {
-	total, err := i.sampleCount(ctx)
-	if err != nil {
-		return 0, err
-	}
 	end := min(tr.End, i.internal.ReadRange().End)
 	if i.internal.TimeRange().End.After(end) {
 		return i.position(ctx, end)
 	}
-	return total, nil
+	return i.sampleCount(ctx)
 }
 
 func (i *Iterator) partiallySatisfied() bool { return i.frame().HasData() }

@@ -35,11 +35,11 @@ func (s Sample) Add(n int64) Sample {
 	return s
 }
 
-// CountTo returns the number of samples from s to the first sample at or after end, and
+// countTo returns the number of samples from s to the first sample at or after end, and
 // zero when that sample is not after s. It searches for end in the first domain from
 // the domain of s that reaches end, or in the last that continues it. It returns
 // ErrDiscontinuous when no domain holds s.
-func (i *Domain) CountTo(
+func (i *Domain) countTo(
 	ctx context.Context,
 	s Sample,
 	end telem.TimeStamp,
@@ -73,8 +73,8 @@ func (i *Domain) CountTo(
 	return max(base+pos, 0), nil
 }
 
-// StampOf returns the stamp of s. It returns ErrDiscontinuous when no domain holds s.
-func (i *Domain) StampOf(
+// stampOf returns the stamp of s. It returns ErrDiscontinuous when no domain holds s.
+func (i *Domain) stampOf(
 	ctx context.Context,
 	s Sample,
 ) (stamp telem.TimeStamp, err error) {
@@ -96,11 +96,11 @@ func (i *Domain) StampOf(
 	return newStampReader()(r, byteSize(pos))
 }
 
-// AppendSegmentsFrom splits the n samples from s into one segment per domain that holds
+// appendSegmentsFrom splits the n samples from s into one segment per domain that holds
 // them, and appends the segments to dst in time order, as AppendSegments does. It reads
 // no stamp. It returns ErrDiscontinuous when no domain holds s, or when the samples
 // extend past the domains that continue the domain of s.
-func (i *Domain) AppendSegmentsFrom(
+func (i *Domain) appendSegmentsFrom(
 	ctx context.Context,
 	dst []Segment,
 	s Sample,
@@ -150,20 +150,16 @@ func seekSample(ctx context.Context, iter *domain.Cursor, s Sample) (int64, erro
 // walkTo moves iter one way until a domain holds s, and returns the position of s in
 // that domain, or false when none does.
 func walkTo(iter *domain.Cursor, s Sample, forward bool) (int64, bool) {
-	for {
-		moved := false
-		if forward {
-			moved = iter.Next()
-		} else {
-			moved = iter.Prev()
-		}
-		if !moved {
-			return 0, false
-		}
+	step := iter.Prev
+	if forward {
+		step = iter.Next
+	}
+	for step() {
 		if pos, ok := positionOf(iter, s); ok {
 			return pos, true
 		}
 	}
+	return 0, false
 }
 
 // positionOf returns the position of s in the current domain of iter, or false when

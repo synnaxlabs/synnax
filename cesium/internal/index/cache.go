@@ -16,11 +16,11 @@ import (
 )
 
 // Cache memoizes lookups on Domain indexes, so iterators that read channels on one
-// index resolve each lookup once. Each lookup names the count of deletes of the index,
-// from Domain.Deletes, at which the caller wants its result, and an entry serves only a
-// lookup at the count that it was computed at. A cached result can still be stale after
-// a write changes the index, so Reset the Cache before each read. A nil Cache passes
-// each lookup to the index. A Cache is not safe for concurrent use.
+// index resolve each lookup once. Each lookup by time names the count of deletes of the
+// index, from Domain.Deletes, at which the caller wants its result, and an entry serves
+// only a lookup at the count that it was computed at. A cached result can still be
+// stale after a write changes the index, so Reset the Cache before each read. A nil
+// Cache passes each lookup to the index. A Cache is not safe for concurrent use.
 type Cache struct {
 	distances map[distanceKey]DistanceApproximation
 	stamps    map[stampKey]TimeStampApproximation
@@ -197,7 +197,7 @@ func (c *Cache) AppendSegments(
 	return dst, false, err
 }
 
-// CountTo returns idx.CountTo(ctx, s, end), from the Cache when it holds the result. No
+// CountTo returns idx.countTo(ctx, s, end), from the Cache when it holds the result. No
 // delete changes an index that Samples name under a read, so a lookup from a Sample
 // names no count of deletes.
 func (c *Cache) CountTo(
@@ -212,14 +212,14 @@ func (c *Cache) CountTo(
 			return approx.Upper, nil
 		}
 	}
-	count, err := idx.CountTo(ctx, s, end)
+	count, err := idx.countTo(ctx, s, end)
 	if c != nil && err == nil {
 		c.distances[key] = DistanceApproximation{Approximation: Exactly(count)}
 	}
 	return count, err
 }
 
-// StampOf returns idx.StampOf(ctx, s), as CountTo does.
+// StampOf returns idx.stampOf(ctx, s), as CountTo does.
 func (c *Cache) StampOf(
 	ctx context.Context,
 	idx *Domain,
@@ -231,14 +231,14 @@ func (c *Cache) StampOf(
 			return approx.Upper, nil
 		}
 	}
-	stamp, err := idx.StampOf(ctx, s)
+	stamp, err := idx.stampOf(ctx, s)
 	if c != nil && err == nil {
 		c.stamps[key] = Exactly(stamp)
 	}
 	return stamp, err
 }
 
-// AppendSegmentsFrom returns idx.AppendSegmentsFrom(ctx, dst, s, n), as CountTo does.
+// AppendSegmentsFrom returns idx.appendSegmentsFrom(ctx, dst, s, n), as CountTo does.
 func (c *Cache) AppendSegmentsFrom(
 	ctx context.Context,
 	idx *Domain,
@@ -253,7 +253,7 @@ func (c *Cache) AppendSegmentsFrom(
 		}
 	}
 	at := len(dst)
-	dst, err := idx.AppendSegmentsFrom(ctx, dst, s, n)
+	dst, err := idx.appendSegmentsFrom(ctx, dst, s, n)
 	if c != nil && err == nil {
 		c.segments[key] = append([]Segment(nil), dst[at:]...)
 	}
