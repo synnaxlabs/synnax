@@ -11,7 +11,7 @@ import { log } from "@synnaxlabs/client";
 import { DataType, notation, TimeStamp } from "@synnaxlabs/x";
 import * as z from "zod";
 
-export const formatZ = log.channelEntryZ
+const formatZ = log.channelEntryZ
   .pick({ notation: true, precision: true, timestampConfig: true })
   .extend({ dataType: z.string().optional() });
 
