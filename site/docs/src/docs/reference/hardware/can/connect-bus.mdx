@@ -88,8 +88,10 @@ const bus = await client.can.buses.create({
   </Fragment>
 </Client.Tabs>
 
-The Driver opens the interface when a task on the bus starts. Each task opens its own
-socket, so many tasks can run on one bus.
+The Driver opens the interface when the first task on the bus starts. All tasks on the
+bus share this connection, so many tasks can run on one bus. The Driver closes the
+interface when the last task on the bus stops. When the interface is down or fails, the
+tasks keep running, and the Driver tries again to open the interface.
 
 <Divider.Divider x />
 
@@ -211,6 +213,40 @@ The kernel has no CAN modules loaded.
 <Problem.Fix>
 
 Run `sudo modprobe can_raw`, then start the task again.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item
+  message={
+    "Another task has the CAN bus '<bus>' open with other settings. Stop the tasks on the bus, then start them again."
+  }
+>
+<Problem.Cause>
+
+You changed the bus while a task on it ran.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Stop each task on the bus, then start them again so that they use the new settings.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item
+  message={
+    "The CAN bus '<bus>' has interface <interface> open. Two buses cannot share one interface. Change the interface of one of them."
+  }
+>
+<Problem.Cause>
+
+Two buses on the same Driver have the same interface, and a task on the other bus runs.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Change the interface of one of the buses, or delete the bus that you do not use.
 
 </Problem.Fix>
 </Problem.Item>

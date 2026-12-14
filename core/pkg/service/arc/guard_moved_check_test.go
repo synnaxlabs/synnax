@@ -17,13 +17,11 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/crdt"
-	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -77,41 +75,7 @@ var _ = Describe(
 				"plant_"+rand.Text(),
 				resource.TypeChannel,
 			))
-			chs := []channel.Channel{
-				{
-					Name:        name,
-					DataType:    telem.Float32T,
-					Virtual:     true,
-					Leaseholder: node.KeyFree,
-				},
-				{
-					Name:        name,
-					DataType:    telem.Float32T,
-					Virtual:     true,
-					Leaseholder: node.KeyFree,
-					Group:       &plant.Key,
-				},
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				w := channelSvc.NewWriter(tx)
-				for i := range chs {
-					if err := w.Create(ctx, &chs[i]); err != nil {
-						return err
-					}
-				}
-				return nil
-			})).To(Succeed())
-			DeferCleanup(func(ctx SpecContext) {
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					w := channelSvc.NewWriter(tx)
-					for _, k := range channel.KeysFromChannels(chs) {
-						if err := w.Delete(ctx, k, false); err != nil {
-							return err
-						}
-					}
-					return nil
-				})).To(Succeed())
-			})
+			top, nested := createNested(ctx, name, name, plant.Key)
 			path := plant.Name + "." + name
 			a := newAutomation(arc.Base{
 				Name: "guard_moved",
@@ -128,12 +92,12 @@ var _ = Describe(
 					return svc.NewWriter(tx).Delete(ctx, key)
 				})).To(Succeed())
 			})
-			Eventually(reads(ctx, key)).Should(Equal([]channel.Key{chs[1].Key()}))
+			Eventually(reads(ctx, key)).Should(Equal([]channel.Key{nested.Key()}))
 			bare := "func f() f32 { return " + name + " }"
 			overwrite(ctx, key, bare)
 			stored := storedMoved(name, plant.Name)
 			Expect(svc.CompileProgram(ctx, key)).Error().To(stored)
-			return key, chs[0].Key(), bare, stored
+			return key, top.Key(), bare, stored
 		}
 
 		It("Should read the top-level channel after a save without the name that "+

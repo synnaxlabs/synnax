@@ -244,9 +244,9 @@ var _ = Describe("Cutover", func() {
 		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return services.Group.NewWriter(tx).Create(ctx, &g)
 		})).To(Succeed())
-		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return devices.NewWriter(tx).SetGroup(ctx, &g.Key, dev.Key)
-		})).To(Succeed())
+		dev.Group = &g.Key
+		Expect(gorp.WrapWriter[device.Key, device.Device](n.DB).Set(ctx, dev)).
+			To(Succeed())
 		core, logs := observer.New(zapcore.WarnLevel)
 		logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
 			ZapLogger: zap.New(core),

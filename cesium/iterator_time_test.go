@@ -184,7 +184,7 @@ var _ = Describe("Timed read", func() {
 				fr := readSpan(db, cesium.IteratorConfig{
 					Channels: []cesium.ChannelKey{timedData},
 				}, false)
-				Expect(fr.Get(timedData).Series).ToNot(BeEmpty())
+				Expect(fr.Get(timedData).Len()).To(Equal(int64(20)))
 				Expect(fr.Get(timedIdx).Series).To(BeEmpty())
 			})
 

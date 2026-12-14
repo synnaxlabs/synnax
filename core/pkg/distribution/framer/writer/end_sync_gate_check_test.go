@@ -494,8 +494,7 @@ var _ = Describe("Check: a session of data that ends the domain of its clock", f
 	}
 	// callInClose closes the session of the clock, and runs call from the session of
 	// data while that close holds in hold. The close of the writer holds a lock of the
-	// clock, so call goes on right after it. It returns the errors of the close and of
-	// call.
+	// clock, so call waits for it. It returns the errors of the close and of call.
 	callInClose := func(
 		hold *syncHold,
 		g *endGate,
@@ -548,6 +547,47 @@ var _ = Describe("Check: a session of data that ends the domain of its clock", f
 		),
 	)
 
+	// expectFault expects that the session of data ends with the fault of the close.
+	expectFault := func(g *endGate) {
+		GinkgoHelper()
+		Expect(g.data.Commit()).Error().To(MatchError(errEndGateFault))
+		Expect(g.data.Close()).To(MatchError(errEndGateFault))
+	}
+	// expectDrops expects that the session of data goes on, and that reports holds one
+	// report of dropped samples.
+	expectDrops := func(g *endGate, reports *endGateReports, dropped int) {
+		GinkgoHelper()
+		_, authorized := MustSucceed2(g.data.Commit())
+		Expect(authorized).To(BeTrue())
+		Expect(g.data.Close()).To(Succeed())
+		Expect(reports.all()).To(ConsistOf(
+			ContainSubstring("dropped %d of the samples", dropped),
+		))
+	}
+	// expectStored expects that db and an image of fs read want from both channels.
+	expectStored := func(
+		ctx context.Context,
+		db *testDB,
+		fs xfs.FS,
+		g *endGate,
+		want []int64,
+	) {
+		GinkgoHelper()
+		image := xfs.NewMem()
+		Expect(xfs.CopyDir(fs, image, "")).To(Succeed())
+		for _, from := range []*testDB{db, mustOpenLogDBOnFS(ctx, image)} {
+			for _, key := range []channel.Key{g.idx, g.key} {
+				Expect(endGateReads(
+					ctx,
+					from,
+					telem.TimeRangeMax,
+					cesium.ChannelKey(key),
+					key == g.idx,
+				)).To(Equal(want))
+			}
+		}
+	}
+
 	// A call that waits for the close gets its fault. After the close, the writer of
 	// the clock is gone, so the session of data goes on, and the DB reports the samples
 	// that it drops.
@@ -571,33 +611,14 @@ var _ = Describe("Check: a session of data that ends the domain of its clock", f
 				closeErr, callErr := callInClose(hold, g, call)
 				Expect(closeErr).To(MatchError(errEndGateFault))
 				Expect(callErr).To(MatchError(errEndGateFault))
-				Expect(g.data.Commit()).Error().To(MatchError(errEndGateFault))
-				Expect(g.data.Close()).To(MatchError(errEndGateFault))
+				expectFault(g)
 			} else {
 				hold.free()
 				Expect(g.clock.Close()).To(MatchError(errEndGateFault))
 				Expect(call(g)).To(BeTrue())
-				_, authorized := MustSucceed2(g.data.Commit())
-				Expect(authorized).To(BeTrue())
-				Expect(g.data.Close()).To(Succeed())
-				Expect(reports.all()).To(ConsistOf(
-					ContainSubstring("dropped %d of the samples", dropped),
-				))
+				expectDrops(g, reports, dropped)
 			}
-
-			image := xfs.NewMem()
-			Expect(xfs.CopyDir(fs, image, "")).To(Succeed())
-			for _, from := range []*testDB{db, mustOpenLogDBOnFS(ctx, image)} {
-				for _, key := range []channel.Key{g.idx, g.key} {
-					Expect(endGateReads(
-						ctx,
-						from,
-						telem.TimeRangeMax,
-						cesium.ChannelKey(key),
-						key == g.idx,
-					)).To(Equal(want))
-				}
-			}
+			expectStored(ctx, db, fs, g, want)
 		},
 		Entry(
 			"when an end of the domain waits for it",
@@ -621,15 +642,42 @@ var _ = Describe("Check: a session of data that ends the domain of its clock", f
 		),
 		// Nothing synced the first batch either.
 		Entry(
-			"when a take of a session that only persists waits for it",
-			writer.ModePersistOnly, (*endGate).take, true,
-			[]int64(nil), 0,
-		),
-		Entry(
 			"when a take of a session that only persists comes after it",
 			writer.ModePersistOnly, (*endGate).take, false,
 			[]int64{20, 21, 22, 23, 24}, 2*endGateBatch,
 		),
+	)
+
+	// A session that only persists joins the clock and takes it in one write, under two
+	// locks. The close that the first lock waits for can end before the second one, and
+	// the take then comes after the close.
+	It(
+		"Should give the fault of the close, or report each loss, when a take of a "+
+			"session that only persists waits for it",
+		func(ctx SpecContext) {
+			fs, hold, reports := xfs.NewMem(), newSyncHold(), &endGateReports{}
+			hold.fault = errEndGateFault
+			db, g := openHeld(
+				ctx,
+				fs,
+				hold,
+				xtime.Real,
+				writer.ModePersistOnly,
+				true,
+				false,
+				reports.option(),
+			)
+			closeErr, callErr := callInClose(hold, g, (*endGate).take)
+			Expect(closeErr).To(MatchError(errEndGateFault))
+			if callErr != nil {
+				Expect(callErr).To(MatchError(errEndGateFault))
+				expectFault(g)
+				expectStored(ctx, db, fs, g, nil)
+				return
+			}
+			expectDrops(g, reports, 2*endGateBatch)
+			expectStored(ctx, db, fs, g, []int64{20, 21, 22, 23, 24})
+		},
 	)
 
 	// goOn opens a session of both channels after the others closed, writes a batch,

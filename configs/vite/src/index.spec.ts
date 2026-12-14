@@ -26,6 +26,7 @@ import {
   moduleExports,
   namespaceExports,
   type Options,
+  publishedExports,
   testCore,
 } from "./index.js";
 
@@ -559,7 +560,7 @@ describe("lib", () => {
 
     it("should build a package whose exports match its namespaces", async () => {
       const root = createPackage(SOURCE, {
-        manifest: { exports: EXPORTS },
+        manifest: { private: true, exports: EXPORTS },
         transpiled: true,
       });
       await buildPackage(root, {
@@ -582,6 +583,58 @@ describe("lib", () => {
           directories: ["testutil"],
         }),
       ).rejects.toThrow("package.json exports do not match the namespaces");
+    });
+
+    it("should leave the test utilities out of the published exports", () => {
+      const exports = { ...EXPORTS, "./testutil/core": TESTUTIL };
+      expect(Object.keys(publishedExports(exports))).toEqual([
+        ".",
+        "./package.json",
+        "./a",
+        "./xy",
+      ]);
+    });
+
+    it("should build a package that publishes its exports without testutil", async () => {
+      const root = createPackage(SOURCE, {
+        manifest: {
+          exports: EXPORTS,
+          publishConfig: { exports: publishedExports(EXPORTS) },
+        },
+        transpiled: true,
+      });
+      await buildPackage(root, {
+        name: "pkg",
+        transpiled: true,
+        namespaces: true,
+        directories: ["testutil"],
+      });
+      expect(emitted(root, "testutil/index.js")).toBe(true);
+    });
+
+    it("should reject a package whose published exports are stale", async () => {
+      const root = createPackage(SOURCE, {
+        manifest: { exports: EXPORTS, publishConfig: { exports: { ".": ROOT } } },
+        transpiled: true,
+      });
+      await expect(
+        buildPackage(root, {
+          name: "pkg",
+          transpiled: true,
+          namespaces: true,
+          directories: ["testutil"],
+        }),
+      ).rejects.toThrow("publishConfig.exports in");
+    });
+
+    it("should reject a package that would publish its test utilities", async () => {
+      const root = createPackage(SOURCE, {
+        manifest: { exports: EXPORTS },
+        transpiled: true,
+      });
+      await expect(
+        buildPackage(root, { name: "pkg", transpiled: true }),
+      ).rejects.toThrow("publishConfig.exports in");
     });
   });
 
