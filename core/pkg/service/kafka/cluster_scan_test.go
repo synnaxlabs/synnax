@@ -145,7 +145,13 @@ var _ = Describe("Cluster scan", func() {
 		start(ctx)
 		stat := eventualStatus(ctx, c, status.VariantWarning, false)
 		Expect(stat.Message).To(Equal("Failed to connect"))
-		Expect(stat.Description).To(ContainSubstring("connection refused"))
+		// Windows says that the target machine actively refused the connection, and
+		// retries a refused dial for about as long as the ping timeout.
+		Expect(stat.Description).To(Or(
+			ContainSubstring("connection refused"),
+			ContainSubstring("actively refused"),
+			ContainSubstring("context deadline exceeded"),
+		))
 	})
 
 	// createPassword stores value as a secret and returns its key.
