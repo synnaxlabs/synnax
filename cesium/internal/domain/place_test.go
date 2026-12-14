@@ -13,7 +13,10 @@ import (
 	"context"
 	"encoding/binary"
 	"math"
+	"os"
 	"slices"
+	"sync/atomic"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -30,17 +33,18 @@ var _ = Describe("Place", func() {
 	// Each domain holds four bytes, all of its start in seconds. lost has the start of
 	// the domain at 20 s set to 0, and cut the end of it set to 1 ns.
 	var (
-		hooked *hookedFS
-		errs   chan error
-		lost   = telem.TimeStamp(0).Range(21 * telem.SecondTS)
-		cut    = (20 * telem.SecondTS).Range(1)
-		second = (20 * telem.SecondTS).SpanRange(telem.Second)
+		hooked   *hookedFS
+		fileSize telem.Size
+		errs     chan error
+		lost     = telem.TimeStamp(0).Range(21 * telem.SecondTS)
+		cut      = (20 * telem.SecondTS).Range(1)
+		second   = (20 * telem.SecondTS).SpanRange(telem.Second)
 	)
 	open := func() *domain.DB {
 		GinkgoHelper()
 		return MustSucceed(domain.Open(domain.Config{
 			FS:              hooked,
-			FileSize:        40 * telem.Byte,
+			FileSize:        fileSize,
 			GCThreshold:     math.SmallestNonzeroFloat32,
 			Instrumentation: PanicLogger(),
 			ErrorHandler:    func(err error) { errs <- err },
@@ -98,8 +102,13 @@ var _ = Describe("Place", func() {
 			testutil.ReadDomain(ctx, db, telem.TimeRangeMax),
 		))
 	}
-	// at returns a Placer that gives every domain the range tr.
-	at := func(tr telem.TimeRange) domain.Placer {
+	type placer = func(
+		context.Context,
+		telem.TimeRange,
+		domain.RangeReader,
+	) (telem.TimeRange, bool, error)
+	// at returns a placer that gives every domain the range tr.
+	at := func(tr telem.TimeRange) placer {
 		return func(
 			context.Context,
 			telem.TimeRange,
@@ -110,6 +119,7 @@ var _ = Describe("Place", func() {
 	}
 	BeforeEach(func() {
 		hooked = &hookedFS{FS: xfs.NewMem()}
+		fileSize = 40 * telem.Byte
 		errs = make(chan error, 4)
 	})
 
@@ -193,8 +203,8 @@ var _ = Describe("Place", func() {
 		db := DeferClose(open())
 		Expect(db.Place(ctx, at(lost))).To(Succeed())
 		Expect(read(ctx, db)).To(Equal([]byte{20}))
-		write(ctx, db, 30)
 		Expect(hooked.replaces.Load()).To(BeZero())
+		write(ctx, db, 30)
 		Expect(entries()).To(Equal([]telem.TimeRange{
 			lost,
 			(30 * telem.SecondTS).SpanRange(telem.Second),
@@ -215,7 +225,7 @@ var _ = Describe("Place", func() {
 	})
 
 	DescribeTable("Should keep a domain that has no place, and its entry",
-		func(ctx SpecContext, find domain.Placer, match OmegaMatcher) {
+		func(ctx SpecContext, find placer, match OmegaMatcher) {
 			create(ctx, 1, lost, 10, 20, 30)
 			stored := entries()
 			db := open()
@@ -226,22 +236,22 @@ var _ = Describe("Place", func() {
 			Expect(hooked.replaces.Load()).To(BeZero())
 			Expect(entries()).To(Equal(stored))
 		},
-		Entry("when no range fits it", domain.Placer(func(
+		Entry("when no range fits it", func(
 			context.Context,
 			telem.TimeRange,
 			domain.RangeReader,
 		) (telem.TimeRange, bool, error) {
 			return second, false, nil
-		}), Succeed()),
+		}, Succeed()),
 		Entry("when its range overlaps another domain",
 			at((20*telem.SecondTS).Range(30*telem.SecondTS+1)), Succeed()),
-		Entry("when the search for its range fails", domain.Placer(func(
+		Entry("when the search for its range fails", func(
 			context.Context,
 			telem.TimeRange,
 			domain.RangeReader,
 		) (telem.TimeRange, bool, error) {
 			return second, true, ErrFault
-		}), MatchError(ErrFault)),
+		}, MatchError(ErrFault)),
 	)
 
 	It("Should place a domain in memory when the write of the index fails", func(
@@ -306,6 +316,18 @@ var _ = Describe("Place", func() {
 			write(ctx, db, 20)
 			Expect(hooked.replaces.Load()).To(BeZero())
 			Expect(entries()).To(Equal([]telem.TimeRange{cut, span(20)}))
+		})
+
+		It("Should stay in the file when Open drops the entry before it", func(
+			ctx SpecContext,
+		) {
+			create(ctx, 2, cut, 10, 15, 20)
+			setEntry(1, span(5))
+			db := DeferClose(open())
+			Expect(errs).To(Receive(MatchError(domain.ErrTorn)))
+			// The write goes to the position of the entry, and starts where it does.
+			write(ctx, db, 20)
+			Expect(entries()).To(Equal([]telem.TimeRange{span(10), cut, span(20)}))
 		})
 
 		It("Should keep its position when a delete replaces the file", func(
@@ -378,6 +400,69 @@ var _ = Describe("Place", func() {
 			Expect(entries()).To(Equal(
 				[]telem.TimeRange{span(10), lost, span(30), span(40), span(50)},
 			))
+		})
+
+		It("Should stay when a delete replaces the file and its data file is gone",
+			func(ctx SpecContext) {
+				create(ctx, 1, lost, 10, 20, 30)
+				b := MustSucceed(xfs.ReadFile(hooked.FS, "index.domain"))
+				binary.LittleEndian.PutUint16(b[26+16:], 9)
+				Expect(xfs.WriteFile(hooked.FS, "index.domain", b)).To(Succeed())
+				db := DeferClose(open())
+				Expect(db.Place(ctx, at(second))).To(MatchError(os.ErrNotExist))
+				MustSucceed(db.Delete(
+					ctx,
+					span(10),
+					fixedOffsetAndTimeStamp(0, 10*telem.SecondTS),
+					fixedOffsetAndTimeStamp(0, 11*telem.SecondTS),
+				))
+				Expect(entries()).To(Equal([]telem.TimeRange{lost, span(30)}))
+			})
+
+		It("Should stay when a compaction waits for a write that fails", func(
+			ctx SpecContext,
+		) {
+			// Each domain fills a data file of its own, and the delete leaves none in
+			// the first file, so the compaction empties that one.
+			fileSize = 4 * telem.Byte
+			create(ctx, 1, lost, 10, 20)
+			db := DeferClose(open())
+			MustSucceed(db.Delete(
+				ctx,
+				span(10),
+				fixedOffsetAndTimeStamp(0, 10*telem.SecondTS),
+				fixedOffsetAndTimeStamp(0, 11*telem.SecondTS),
+			))
+			var (
+				entered  = make(chan struct{}, 1)
+				released = make(chan struct{})
+				blocked  atomic.Bool
+			)
+			hooked.write = func([]byte) error {
+				if blocked.Swap(true) {
+					return nil
+				}
+				entered <- struct{}{}
+				<-released
+				return ErrFault
+			}
+			w := MustSucceed(db.OpenWriter(ctx, domain.WriterConfig{
+				Start:            40 * telem.SecondTS,
+				EnableAutoCommit: new(false),
+			}))
+			MustSucceed(w.Write([]byte{40}))
+			committed, collected := make(chan error, 1), make(chan error, 1)
+			go func() {
+				committed <- w.CommitPrefix(ctx, 41*telem.SecondTS, w.Len(), nil)
+			}()
+			Eventually(entered).Should(Receive())
+			go func() { collected <- db.GarbageCollect(ctx) }()
+			Consistently(collected, 200*time.Millisecond).ShouldNot(Receive())
+			close(released)
+			Eventually(committed).Should(Receive(MatchError(ErrFault)))
+			Eventually(collected).Should(Receive(BeNil()))
+			Expect(entries()).To(Equal([]telem.TimeRange{lost, span(40)}))
+			Expect(w.Close()).To(Succeed())
 		})
 
 		It("Should keep its bytes through a compaction until it has a place", func(

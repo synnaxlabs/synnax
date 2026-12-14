@@ -30,9 +30,9 @@ type Unplaced struct {
 	Size telem.Size
 }
 
-// Placer returns the time range of the samples of r, which the index file stores at
+// placer returns the time range of the samples of r, which the index file stores at
 // stored. It returns false when it finds none.
-type Placer = func(
+type placer = func(
 	ctx context.Context,
 	stored telem.TimeRange,
 	r RangeReader,
@@ -72,41 +72,47 @@ func (db *DB) Unplaced() []Unplaced {
 }
 
 // Place gives each unplaced domain the range that find returns, so that readers see it,
-// then writes the index once. A domain stays unplaced when find returns false or an
-// error, or when its range overlaps another domain. Place returns the errors of find
-// and of the write. A failed write leaves the domains placed until the DB closes. Place
-// must run before any writer or iterator opens on db.
-func (db *DB) Place(ctx context.Context, find Placer) error {
-	if len(db.idx.mu.unplaced) == 0 {
-		return nil
-	}
+// then writes the index once, unless every such range is the stored one. A domain stays
+// unplaced when find returns false or an error, or when its range overlaps another
+// domain. Place returns the errors of find and of the write. After a failed write,
+// readers still see the placed domains, and the next write of the index saves them.
+// Place must run before any writer or iterator opens on db.
+func (db *DB) Place(ctx context.Context, find placer) error {
 	var (
-		errs  error
-		found = make([]telem.TimeRange, len(db.idx.mu.unplaced))
+		idx     = db.idx
+		left    []pointer
+		changed bool
+		errs    error
 	)
-	for i, p := range db.idx.mu.unplaced {
+	for _, p := range idx.mu.unplaced {
 		tr, ok, err := db.find(ctx, p, find)
+		if err == nil && ok && !idx.overlap(tr) {
+			placed := p
+			placed.TimeRange = tr
+			if _, err = idx.insert(ctx, placed, false, nil); err == nil {
+				changed = changed || tr != p.TimeRange
+				continue
+			}
+		}
 		if err != nil {
 			errs = errors.Join(errs, errors.Wrapf(err, "domain %v", p.TimeRange))
-		} else if ok {
-			found[i] = tr
 		}
+		left = append(left, p)
 	}
-	db.idx.mu.Lock()
-	if !db.idx.unprotectedPlace(found) {
-		db.idx.mu.Unlock()
+	idx.mu.Lock()
+	idx.mu.unplaced = left
+	idx.mu.Unlock()
+	if !changed {
 		return errs
 	}
-	write := db.idx.indexPersist.prepare(0)
-	db.idx.mu.Unlock()
-	return errors.Join(errs, db.idx.run(write))
+	return errors.Join(errs, idx.persist())
 }
 
 // find returns the range that f finds for p.
 func (db *DB) find(
 	ctx context.Context,
 	p pointer,
-	f Placer,
+	f placer,
 ) (tr telem.TimeRange, ok bool, err error) {
 	r, err := db.newReader(ctx, p, 0)
 	if err != nil {
@@ -116,32 +122,6 @@ func (db *DB) find(
 	return f(ctx, p.TimeRange, r)
 }
 
-// unprotectedPlace moves each unplaced pointer to its range in found, unless the range
-// is zero or overlaps another pointer. It returns whether the index file must change.
-// The caller must hold idx.mu.
-func (idx *index) unprotectedPlace(found []telem.TimeRange) (changed bool) {
-	var left []pointer
-	for i, p := range idx.mu.unplaced {
-		at, overlap := idx.unprotectedSearch(found[i])
-		if overlap || found[i] == telem.TimeRangeZero {
-			left = append(left, p)
-			continue
-		}
-		if found[i] == p.TimeRange {
-			idx.indexPersist.adopt()
-		} else {
-			changed = true
-		}
-		p.TimeRange = found[i]
-		p.id = idx.unprotectedNextID()
-		idx.mu.pointers = slices.Insert(idx.mu.pointers, at+1, p)
-		idx.totalSize.Add(int64(p.size))
-		idx.checkApart(at+1, at+1)
-	}
-	idx.mu.unplaced = left
-	return changed
-}
-
 // unprotectedEntries returns the entries of the index file: the pointers, with each
 // unplaced one where its right bound puts it. The caller must hold idx.mu and must not
 // change the result.
@@ -149,18 +129,9 @@ func (idx *index) unprotectedEntries() []pointer {
 	if len(idx.mu.unplaced) == 0 {
 		return idx.mu.pointers
 	}
-	var (
-		rest    = idx.mu.pointers
-		entries = make([]pointer, 0, len(rest)+len(idx.mu.unplaced))
-	)
-	for _, u := range idx.mu.unplaced {
-		i, _ := slices.BinarySearchFunc(
-			rest,
-			u.rightBound(),
-			func(p pointer, ts telem.TimeStamp) int { return cmp.Compare(p.Start, ts) },
-		)
-		entries = append(append(entries, rest[:i]...), u)
-		rest = rest[i:]
-	}
-	return append(entries, rest...)
+	entries := slices.Concat(idx.mu.unplaced, idx.mu.pointers)
+	slices.SortStableFunc(entries, func(a, b pointer) int {
+		return cmp.Compare(a.rightBound(), b.rightBound())
+	})
+	return entries
 }

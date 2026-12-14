@@ -158,8 +158,9 @@ var _ = Describe("Place", func() {
 	read := func(ctx SpecContext, db *unary.DB) [][]byte {
 		GinkgoHelper()
 		fr := MustSucceed(ReadUnary(ctx, db, telem.TimeRangeMax))
-		var data [][]byte
-		for _, s := range fr.SeriesSlice() {
+		series := fr.SeriesSlice()
+		data := make([][]byte, 0, len(series))
+		for _, s := range series {
 			data = append(data, s.Data)
 		}
 		return data

@@ -187,8 +187,8 @@ var _ = Describe("Open after a delete of v0.62.0 lost a bound of a domain", func
 		"Should read the sample of a domain with a lost end",
 		func(ctx SpecContext, whole, ofClock, ofData bool) {
 			create(ctx, whole, first, seconds{20}, third)
-			// The delete of v0.62.0 starts the domain 1 ns after the last stamp that
-			// it cut, and not at the sample.
+			// The delete of v0.62.0 starts the domain 1 ns after the last stamp that it
+			// cut, and not at the sample.
 			lost := (19*telem.SecondTS + 1).Range(1)
 			if ofClock {
 				setRange(clock, 1, lost)

@@ -28,7 +28,7 @@ import (
 func (db *DB) Place(ctx context.Context) error {
 	find := db.placeSamples
 	if db.cfg.Channel.IsIndex {
-		find = placeStamps
+		find = db.placeStamps
 	}
 	err := db.domain.Place(ctx, find)
 	for _, u := range db.domain.Unplaced() {
@@ -48,14 +48,14 @@ func (db *DB) Place(ctx context.Context) error {
 func (db *DB) HasUnplaced() bool { return len(db.domain.Unplaced()) > 0 }
 
 // placeStamps finds the range of a domain of an index from its own timestamps.
-func placeStamps(
+func (db *DB) placeStamps(
 	_ context.Context,
 	stored telem.TimeRange,
 	r domain.RangeReader,
 ) (telem.TimeRange, bool, error) {
-	count := telem.TimestampT.Density().SampleCount(r.Size())
-	if count == 0 || telem.TimestampT.Density().Size(count) != r.Size() {
-		return telem.TimeRange{}, false, nil
+	count, whole, err := db.resolver.count(r, stored)
+	if err != nil || !whole {
+		return telem.TimeRange{}, false, err
 	}
 	first, err := readStamp(r, 0)
 	if err != nil {
@@ -64,16 +64,17 @@ func placeStamps(
 	if stored.Start != 0 {
 		return stored.Start.Range(first + 1), count == 1 && stored.Start <= first, nil
 	}
-	last, err := readStamp(r, int64(r.Size())-int64(telem.TimestampT.Density()))
+	last, err := readStamp(r, count-1)
 	if err != nil {
 		return telem.TimeRange{}, false, err
 	}
 	return first.Range(stored.End), first <= last && last < stored.End, nil
 }
 
-func readStamp(r domain.RangeReader, off int64) (telem.TimeStamp, error) {
+// readStamp returns the timestamp at position pos of r.
+func readStamp(r domain.RangeReader, pos int64) (telem.TimeStamp, error) {
 	buf := make([]byte, telem.TimestampT.Density())
-	if _, err := r.ReadAt(buf, off); err != nil {
+	if _, err := r.ReadAt(buf, pos*int64(len(buf))); err != nil {
 		return 0, err
 	}
 	return unsafe.CastBytes[telem.TimeStamp](buf)

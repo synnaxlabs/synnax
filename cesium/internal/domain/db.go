@@ -171,18 +171,17 @@ func Open(configs ...Config) (*DB, error) {
 	if err != nil {
 		return nil, errors.Combine(err, idxPst.Close())
 	}
-	entries := len(pointers)
 	idx.mu.pointers, idx.mu.unplaced = wholePointers(pointers)
 	// The file holds every kept pointer, so an append stays in place when Open dropped
 	// none. After a drop, inPlace still counts the pointers of the file, so a write
 	// replaces the file unless it rewrites only the file's last pointer.
 	idx.persistHead = len(idx.mu.pointers)
-	dropped := entries - len(idx.mu.pointers) - len(idx.mu.unplaced)
+	dropped := len(pointers) - len(idx.mu.pointers) - len(idx.mu.unplaced)
 	if dropped > 0 {
 		cfg.ErrorHandler(errors.Mark(errors.Newf(
 			"dropped %d of %d domain pointers, because no write left them whole",
 			dropped,
-			entries,
+			len(pointers),
 		), ErrTorn))
 	}
 	var initialSize int64

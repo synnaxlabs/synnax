@@ -332,6 +332,16 @@ func (idx *index) run(write preparedWrite) error {
 	}
 }
 
+// unprotectedPersist writes the pointers from start on, or every pointer when an
+// earlier write fails. The caller must hold mu for writing.
+func (idx *index) unprotectedPersist(start int) error {
+	err := idx.indexPersist.prepare(start).run()
+	if errors.Is(err, errUncovered) {
+		err = idx.indexPersist.prepare(0).run()
+	}
+	return err
+}
+
 func (idx *index) overlap(tr telem.TimeRange) bool {
 	idx.mu.RLock()
 	defer idx.mu.RUnlock()

@@ -79,7 +79,7 @@ func wholePointers(ptrs []pointer) (whole, unplaced []pointer) {
 
 // prepare encodes the pointers from start or from the first unpersisted pointer, if
 // earlier, so the returned write can run after the pointers change. A write that cannot
-// run in place encodes every pointer and replaces the whole file when it runs. Prepared
+// run in place encodes every entry and replaces the whole file when it runs. Prepared
 // writes run in the order they prepare, so the caller must hold idx.mu for writing and
 // must run the returned write.
 func (ip *indexPersist) prepare(start int) preparedWrite {
@@ -90,27 +90,20 @@ func (ip *indexPersist) prepare(start int) preparedWrite {
 	if stale {
 		start = 0
 	}
-	// A write in place leaves the unplaced entries, so it starts after them.
-	var (
-		ptrs    = ip.idx.mu.pointers
-		count   = len(ptrs) + len(ip.idx.mu.unplaced)
-		at      = start + len(ip.idx.mu.unplaced)
-		entries = ptrs[start:]
-		files   []uint16
-		full    = !ip.p.inPlace(at, entries) || (stale && at > 0)
-	)
+	// A write in place starts after the unplaced entries, which it leaves as they are.
+	entries := ip.idx.mu.pointers[start:]
+	start += len(ip.idx.mu.unplaced)
+	full := !ip.p.inPlace(start, entries) || (stale && start > 0)
+	var files []uint16
 	if full {
-		at, entries = 0, ip.idx.unprotectedEntries()
-		files = dataFiles(entries)
+		start, entries = 0, ip.idx.unprotectedEntries()
+		files = dataFiles(ip.idx.mu.pointers)
 	}
-	if at == 0 {
+	if start == 0 {
 		ip.p.rewritten = ticket + 1
 	}
-	ip.p.held = count
-	if len(entries) > 0 {
-		ip.p.heldLast = lastStart(entries)
-	}
-	ip.idx.persistHead = len(ptrs)
+	ip.p.hold(start, entries)
+	ip.idx.persistHead = len(ip.idx.mu.pointers)
 	buf, ok := ip.p.buffers.Get().(*[]byte)
 	if !ok {
 		buf = new([]byte)
@@ -119,8 +112,8 @@ func (ip *indexPersist) prepare(start int) preparedWrite {
 	return preparedWrite{
 		p:         ip.p,
 		buf:       buf,
-		start:     at,
-		count:     count,
+		start:     start,
+		count:     ip.p.held,
 		full:      full,
 		files:     files,
 		ticket:    ticket,
@@ -138,7 +131,8 @@ type preparedWrite struct {
 	count int
 	// full is true when the write replaces the whole file.
 	full bool
-	// files holds the key of each data file that a pointer of a full write names.
+	// files holds the key of each data file that a pointer of a full write names. It
+	// leaves out those of the unplaced entries, which can be gone.
 	files  []uint16
 	ticket uint64
 	// rewritten is pointerPersist.rewritten when the write prepared.
@@ -200,22 +194,22 @@ type pointerPersist struct {
 	// pointer, or zero. Guarded by idx.mu.
 	rewritten uint64
 	// held is the number of entries that the file holds after the last prepared write,
-	// or after load before any, and heldLast is the lastStart of them. Guarded by
-	// idx.mu.
+	// or after load before any, and heldLast is the start of the last of them, or
+	// telem.TimeStampMax when that one is unplaced. Guarded by idx.mu.
 	held     int
 	heldLast telem.TimeStamp
 	fs       fs.FS
 }
 
-// inPlace reports whether a write of entries at position at of the file can run in
+// inPlace reports whether a write of entries from position start of the file can run in
 // place: it appends to the entries the file holds, or changes only the end and size of
 // the last of them. A torn write in place then cannot give one pointer the range of
 // another.
-func (p *pointerPersist) inPlace(at int, entries []pointer) bool {
-	if at >= p.held {
+func (p *pointerPersist) inPlace(start int, entries []pointer) bool {
+	if start >= p.held {
 		return true
 	}
-	return at == p.held-1 && len(entries) > 0 && entries[0].Start == p.heldLast
+	return start == p.held-1 && len(entries) > 0 && entries[0].Start == p.heldLast
 }
 
 func (p *pointerPersist) syncData(key uint16) error {
@@ -237,22 +231,18 @@ func dataFiles(ptrs []pointer) []uint16 {
 	return keys
 }
 
-// lastStart returns the start of the last of entries, or telem.TimeStampMax, which no
-// domain starts at, when that entry is unplaced.
-func lastStart(entries []pointer) telem.TimeStamp {
-	last := entries[len(entries)-1]
-	if last.unplaced() {
-		return telem.TimeStampMax
+// hold notes that the file ends with entries, from position start on, once the prepared
+// write runs.
+func (p *pointerPersist) hold(start int, entries []pointer) {
+	p.held = start + len(entries)
+	if len(entries) == 0 {
+		return
 	}
-	return last.Start
-}
-
-// adopt notes that the first pointer of the index is the entry of an unplaced one, as
-// the file holds it.
-func (ip *indexPersist) adopt() {
-	ip.idx.persistHead++
-	if ip.p.held == 1 {
-		ip.p.heldLast = 0
+	last := entries[len(entries)-1]
+	p.heldLast = last.Start
+	// No domain starts there, so no write in place replaces the entry.
+	if last.unplaced() {
+		p.heldLast = telem.TimeStampMax
 	}
 }
 
@@ -330,9 +320,7 @@ func (p *pointerPersist) load() ([]pointer, error) {
 		}
 	}
 	pointers := p.decode(b)
-	if p.held = len(pointers); p.held > 0 {
-		p.heldLast = lastStart(pointers)
-	}
+	p.hold(0, pointers)
 	return pointers, nil
 }
 
