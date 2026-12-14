@@ -181,4 +181,31 @@ var _ = Describe("Backlog writer", func() {
 			Expect(storageCause(err)).To(ContainSubstring("held by another writer"))
 			Expect(live.Close()).To(Succeed())
 		})
+	It("Should store the frames of a live writer from before its start, after the "+
+		"range of a backlog writer", func(ctx SpecContext) {
+		live := MustSucceed(svc.Open(
+			context.WithoutCancel(ctx),
+			config(20*telem.SecondTS, writer.ModePersistStream),
+		))
+		backlog := MustSucceed(svc.Open(
+			context.WithoutCancel(ctx),
+			config(10*telem.SecondTS, writer.ModePersistOnly),
+		))
+		Expect(backlog.Write(samples(10, 11, 12))).To(BeTrue())
+		commit(backlog)
+		Expect(live.Write(samples(15, 16))).To(BeTrue())
+		commit(live)
+		Expect(live.Write(samples(21))).To(BeTrue())
+		commit(live)
+		Expect(backlog.Write(samples(13, 14))).To(BeTrue())
+		commit(backlog)
+		Expect(backlog.Close()).To(Succeed())
+		Expect(live.Close()).To(Succeed())
+		fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, cesium.ChannelKey(data)))
+		var stored []int64
+		for s := range fr.Series() {
+			stored = append(stored, s.Unmarshal[int64]()...)
+		}
+		Expect(stored).To(Equal([]int64{10, 11, 12, 13, 14, 15, 16, 21}))
+	})
 })
