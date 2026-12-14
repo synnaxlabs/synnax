@@ -13,18 +13,9 @@ import {
   calculation,
   channel,
   DataType,
-  ExpressionChangedError,
   query,
 } from "@synnaxlabs/client";
-import {
-  control,
-  deep,
-  errors,
-  primitive,
-  scheduler,
-  TimeSpan,
-  verbs,
-} from "@synnaxlabs/x";
+import { control, deep, primitive, scheduler, TimeSpan, verbs } from "@synnaxlabs/x";
 import { useEffect } from "react";
 import * as z from "zod";
 
@@ -208,23 +199,15 @@ type FormValues = z.infer<typeof formSchema | typeof calculatedFormSchema>;
 
 /**
  * @returns the actions that save the expression and the operations of values to the
- * calculation that writes the channel. The set of the expression carries the stored
- * expression that its edit started from, so the Core refuses it when the stored
- * expression changed since.
+ * calculation that writes the channel.
  */
 const calculationEdits = (
   stored: FormValues | undefined,
-  base: FormValues | undefined,
   values: FormValues,
 ): calculation.Action[] => {
   const edits: calculation.Action[] = [];
   if (stored?.expression !== values.expression)
-    edits.push(
-      calculation.setExpression({
-        expression: values.expression,
-        base: base?.expression,
-      }),
-    );
+    edits.push(calculation.setExpression({ expression: values.expression }));
   if (!deep.equal(stored?.operations, values.operations))
     edits.push(
       calculation.set({
@@ -250,8 +233,6 @@ const updateForm = async ({
   set,
   value,
   stored,
-  base,
-  discard,
 }: Flux.FormUpdateParams<typeof formSchema | typeof calculatedFormSchema>) => {
   const values = value();
   if (values.requires != null) delete values.requires;
@@ -267,23 +248,15 @@ const updateForm = async ({
     values,
     ["description"],
   );
-  const edits = calculationEdits(stored, base, values);
+  const edits = calculationEdits(stored, values);
   if (edits.length === 0) {
     if (channelEdits.length > 0)
       await client.channels.dispatch(values.key, channelEdits);
     return;
   }
   const key = calculationOf(values);
-  // The channel edits carry no base, so when the calculation edit after them fails, no
-  // base that the Core no longer holds stays in the form.
   if (channelEdits.length > 0) await client.channels.dispatch(values.key, channelEdits);
-  try {
-    await client.calculations.dispatch(key, edits);
-  } catch (e) {
-    if (e instanceof ExpressionChangedError)
-      discard(calculatedFormPath.expression, e.expression);
-    throw errors.fromUnknown(e);
-  }
+  await client.calculations.dispatch(key, edits);
 };
 
 export type FormQuery = RetrieveQuery;

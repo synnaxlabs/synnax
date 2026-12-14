@@ -48,9 +48,6 @@ export class Client {
    * before the dispatch resolves.
    * @param key - The key of the calculation.
    * @param actions - The actions to apply, such as a {@link setExpression}.
-   * @throws {ExpressionChangedError} if a {@link setExpression} has a base and an
-   * expression that both differ from the stored expression. The error carries the
-   * stored expression.
    * @throws {NotFoundError} if no calculation has the key.
    * @throws {ValidationError} if an action or the result is not valid.
    * @throws {AccessDeniedError} if the caller cannot retrieve the calculation or a
@@ -74,11 +71,6 @@ export class Client {
    * channel holds the new expression and data type before the set resolves.
    * @param key - The key of the calculation.
    * @param expression - The new expression.
-   * @param base - The stored expression that the edit started from. When it is set and
-   * differs from the stored expression, the Core changes nothing, unless the stored
-   * expression is already the new one.
-   * @throws {ExpressionChangedError} if base is set, and base and expression both
-   * differ from the stored expression. The error carries the stored expression.
    * @throws {NotFoundError} if no calculation has the key.
    * @throws {ValidationError} if the expression is empty or does not compile.
    * @throws {AccessDeniedError} if the caller cannot retrieve the calculation, or a
@@ -86,7 +78,7 @@ export class Client {
    * @throws {Error} if the read of the cached output channel fails. The Core set the
    * expression, so a set of the same expression again is safe.
    */
-  async setExpression(key: Key, expression: string, base?: string): Promise<void> {
-    await this.dispatch(key, setExpression({ expression, base }));
+  async setExpression(key: Key, expression: string): Promise<void> {
+    await this.dispatch(key, setExpression({ expression }));
   }
 }

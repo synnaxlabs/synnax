@@ -52,11 +52,9 @@ type InsertPayload patch.Insert
 // MovePayload moves an entry in a list. It does nothing when the entry is missing.
 type MovePayload patch.Move
 
-// SetExpressionPayload sets the expression of the calculation. A later action of the
-// same dispatch compares its base with the expression that this action sets.
+// SetExpressionPayload sets the expression of the calculation.
 type SetExpressionPayload struct {
-	Expression string  `json:"expression" msgpack:"expression"`
-	Base       *string `json:"base,omitzero" msgpack:"base,omitempty"`
+	Expression string `json:"expression" msgpack:"expression"`
 }
 
 // Action is a discriminated union for all Calculation mutations. Type names
