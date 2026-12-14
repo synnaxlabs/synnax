@@ -178,6 +178,11 @@ func findOrphans(
 	repoRoot string,
 	owned set.Set[string],
 ) (findings []Finding, err error) {
+	root, err := os.OpenRoot(repoRoot)
+	if err != nil {
+		return nil, errors.Wrap(err, "open repository root")
+	}
+	defer func() { err = errors.Combine(err, root.Close()) }()
 	out, err := exec.CommandContext(
 		ctx, "git", "-C", repoRoot, "ls-files", "-z", "--cached", "--others",
 		"--exclude-standard",
@@ -185,11 +190,6 @@ func findOrphans(
 	if err != nil {
 		return nil, errors.Wrap(err, "list repository files")
 	}
-	root, err := os.OpenRoot(repoRoot)
-	if err != nil {
-		return nil, errors.Wrap(err, "open repository root")
-	}
-	defer func() { err = errors.Combine(err, root.Close()) }()
 	for rel := range strings.SplitSeq(string(out), "\x00") {
 		if rel == "" || strings.HasSuffix(rel, "/") {
 			continue
@@ -235,11 +235,7 @@ func hasGeneratedHeader(root *os.Root, path string) (generated bool, err error) 
 	if err != nil {
 		return false, errors.Wrapf(err, "open %s", path)
 	}
-	defer func() {
-		if cErr := f.Close(); cErr != nil {
-			err = errors.Combine(err, errors.Wrapf(cErr, "close %s", path))
-		}
-	}()
+	defer func() { err = errors.Combine(err, f.Close()) }()
 	r := bufio.NewReader(f)
 	for range headerLines {
 		line, err := r.ReadSlice('\n')

@@ -773,6 +773,10 @@ Name = string
 			Expect(goOutput("// gone\n")).To(BeEmpty())
 		})
 
+		It("Should be empty for a @go output with no path", func() {
+			Expect(goOutput("// gone\n\n@go output\n")).To(BeEmpty())
+		})
+
 		It("Should ignore the output of other plugins", func() {
 			Expect(goOutput("// gone\n\n@ts output \"x/ts/src/telem\"\n")).
 				To(BeEmpty())
