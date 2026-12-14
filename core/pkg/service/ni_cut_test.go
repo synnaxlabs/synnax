@@ -54,7 +54,11 @@ var _ = Describe("NI cut", func() {
 	It("Should point the policies on a legacy NI device at the moved device", func(
 		ctx SpecContext,
 	) {
-		one := storeRetrievePolicy(ctx, node.DB, device.ResourceID("01BB4F2A"))
+		one := storeRetrievePolicy(
+			ctx,
+			node.DB,
+			device.Device{Key: "01BB4F2A"}.ResourceID(),
+		)
 		every := storeRetrievePolicy(
 			ctx,
 			node.DB,
