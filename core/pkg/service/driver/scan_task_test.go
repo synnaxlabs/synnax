@@ -695,6 +695,7 @@ func observeDevices(
 						Kind: ch.Kind,
 					}
 					if ch.Kind != gorp.ChangeDelete {
+						change.Value = new(device.Device)
 						Expect(db.Decode(ch.Value, change.Value)).To(Succeed())
 					}
 					if !yield(change) {

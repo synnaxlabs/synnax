@@ -119,7 +119,7 @@ var _ = Describe("Migrate", func() {
 				To(Succeed())
 			Expect(
 				retrieve[*v3.ReadConfig](ctx, db, old.Key, v3.ReadMigration),
-			).To(Equal(v3.ReadConfig{
+			).To(Equal(&v3.ReadConfig{
 				ReadConfig: old.ReadConfig,
 				Channels: []v3.ReadChannel{
 					{Variant: v3.EntryReadChannel{
@@ -216,7 +216,7 @@ var _ = Describe("Migrate", func() {
 					To(Succeed())
 				Expect(
 					retrieve[*v3.WriteConfig](ctx, db, old.Key, v3.WriteMigration),
-				).To(Equal(v3.WriteConfig{
+				).To(Equal(&v3.WriteConfig{
 					PersistConfig: old.PersistConfig,
 					StateRate:     50,
 					ExecutionRate: 500,
