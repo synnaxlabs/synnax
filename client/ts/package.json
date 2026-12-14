@@ -37,6 +37,7 @@
     "smoke": "smoke/run.sh",
     "smoke:electron": "smoke/electron.sh",
     "smoke:install": "smoke/install.sh",
+    "smoke:next": "smoke/next.sh",
     "size": "node smoke/size.mjs"
   },
   "dependencies": {

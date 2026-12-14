@@ -123,8 +123,8 @@ on:
         default: 20
       runtimes:
         description:
-          Whether to smoke-test the packed package in Deno, Bun, Electron, and three
-          browsers, and with no Core on macOS and Windows
+          Whether to smoke-test the packed package in Deno, Bun, Electron, Next.js, and
+          three browsers, and with no Core on macOS and Windows
         required: false
         type: boolean
         default: false
@@ -642,6 +642,15 @@ jobs:
         env:
           PACKAGE: ${{ inputs.package }}
         run: pnpm --filter "@synnaxlabs/$PACKAGE" run --if-present smoke:install
+
+      # The Next.js test needs no Core, so it runs for a fork too.
+      - name: Smoke-test the packed package in Next.js
+        if: inputs.runtimes && matrix.lint
+        shell: bash
+        timeout-minutes: 5
+        env:
+          PACKAGE: ${{ inputs.package }}
+        run: pnpm --filter "@synnaxlabs/$PACKAGE" run --if-present smoke:next
 
       # Synnax Desktop discovery and the spawn of its key helper differ by OS.
       - name: Smoke-test the packed package with no Core
