@@ -2224,7 +2224,7 @@ var _ = Describe("Writer", func() {
 					sample = slot(MustSucceed(w.NewSegment(6)), 4)
 				}
 				Expect(w.Commit(nil, commit(1, number, 2, 120, 120, slot(clk, 24),
-					sample))).To(Succeed())
+					sample))).Error().To(Succeed())
 				Expect(w.Close()).To(Succeed())
 				cfg := clockWriter(115, true, 5, 6)
 				cfg.Keys = cfg.Keys[1:]
@@ -2260,7 +2260,7 @@ var _ = Describe("Writer", func() {
 			}
 
 			// store commits one sample at 115 in a stretch of its own through o.
-			store := func(o *state.Writer) error {
+			store := func(o *state.Writer) ([]state.Backfill, error) {
 				GinkgoHelper()
 				id, n := MustSucceed(o.NewSegment(5)), MustSucceed(o.NewAlignment())
 				return o.Commit(nil, commit(1, n, 0, 115, 115, slot(id, 8)))
@@ -2269,9 +2269,9 @@ var _ = Describe("Writer", func() {
 			It("Should refuse a commit that goes on over the stored data of another "+
 				"writer of the clock, and change nothing", func() {
 				o := otherClock()
-				Expect(store(o)).To(Succeed())
+				Expect(store(o)).Error().To(Succeed())
 				Expect(o.Close()).To(Succeed())
-				Expect(w.Commit(nil, goOn())).To(SatisfyAll(
+				Expect(w.Commit(nil, goOn())).Error().To(SatisfyAll(
 					conflict(),
 					MatchError(ContainSubstring("commit of key 5 from 111 to 120 "+
 						"overlaps its stored data from 115 to 115")),
@@ -2283,7 +2283,7 @@ var _ = Describe("Writer", func() {
 			It("Should refuse a commit that goes on over the claim of an open writer "+
 				"of the clock", func() {
 				otherClock()
-				Expect(w.Commit(nil, goOn())).To(SatisfyAll(
+				Expect(w.Commit(nil, goOn())).Error().To(SatisfyAll(
 					held(
 						5,
 						telem.TimeRange{Start: 115, End: 116},
@@ -2298,6 +2298,7 @@ var _ = Describe("Writer", func() {
 
 			It("Should refuse a commit that goes back inside the stretch", func() {
 				Expect(w.Commit(nil, commit(1, number, 2, 105, 105, slot(next, 8)))).
+					Error().
 					To(SatisfyAll(
 						conflict(),
 						MatchError(ContainSubstring("commit of key 5 from 105 to 105 "+
@@ -2306,7 +2307,7 @@ var _ = Describe("Writer", func() {
 			})
 
 			It("Should refuse a writer that starts between the two segments", func() {
-				Expect(w.Commit(nil, goOn())).To(Succeed())
+				Expect(w.Commit(nil, goOn())).Error().To(Succeed())
 				Expect(w.Close()).To(Succeed())
 				Expect(
 					s.OpenWriter(context.Background(), clockWriter(115, true, 5)),
@@ -2320,10 +2321,10 @@ var _ = Describe("Writer", func() {
 
 			It("Should refuse the commit of another writer between the two segments",
 				func() {
-					Expect(w.Commit(nil, goOn())).To(Succeed())
+					Expect(w.Commit(nil, goOn())).Error().To(Succeed())
 					Expect(w.Close()).To(Succeed())
 					o := open(clockWriter(50, true, 5))
-					Expect(store(o)).To(SatisfyAll(
+					Expect(store(o)).Error().To(SatisfyAll(
 						conflict(),
 						MatchError(ContainSubstring("commit of key 5 from 115 to 115 "+
 							"overlaps its stored data from 111 to 120")),
@@ -2334,8 +2335,9 @@ var _ = Describe("Writer", func() {
 				"starts the second", func() {
 				n := MustSucceed(w.NewAlignment())
 				Expect(w.Commit(nil, commit(1, n, 0, 120, 120, slot(data, 12),
-					slot(next, 8)))).To(Succeed())
-				Expect(store(otherClock())).To(Succeed())
+					slot(next, 8)))).Error().To(Succeed())
+				Expect(store(otherClock())).
+					To(Equal([]state.Backfill{{Commit: 0, Key: 5}}))
 			})
 		})
 
