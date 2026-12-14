@@ -35,6 +35,7 @@ import type { ReactNode } from "react";
 import { Command } from "@/app/command";
 import { item, mockMenus } from "@/app/menu/testutil";
 import { Panel } from "@/app/panel";
+import { Settings } from "@/app/settings";
 import { Window } from "@/app/window";
 import { Session } from "@/session";
 import {
@@ -45,6 +46,8 @@ import {
   renderWithConsole,
   type TestStore,
 } from "@/testutil";
+
+await Settings.TABS.settings.Content.preload();
 
 const client: Synnax = createTestClient();
 
