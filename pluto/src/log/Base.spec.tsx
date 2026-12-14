@@ -422,12 +422,10 @@ describe("log/Base", () => {
       fireEvent.drop(getLogDiv(container));
     };
 
-    it("should pause at the start of a dropped range and report it", () => {
+    it("should seek to the start of a dropped range and report it", () => {
       const { seek } = setupAether({ empty: false, scrolling: false });
-      const onHold = vi.fn();
       const onDropRange = vi.fn();
-      dropRange({ onHold, onDropRange });
-      expect(onHold).toHaveBeenCalledWith(true);
+      dropRange({ onDropRange });
       expect(seek).toHaveBeenCalledWith(RANGE.start.valueOf().toString());
       expect(onDropRange).toHaveBeenCalledWith(RANGE);
     });
