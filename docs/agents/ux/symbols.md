@@ -543,9 +543,10 @@
 - The ISO set is Pluto's drawings from before the full design: 79 symbols in Vessels,
   Valves, Pumps, Process, Flowmeters, Fittings, and Safety, in the order of the board.
   Both sets start with the General group.
-- An ISO symbol is Pluto's own drawing in the symbol's color, with its shapes filled
-  with the ground, on lines that keep the full look. A solid mark takes the symbol's
-  color, a detail line stays unfilled, and a flowmeter keeps its F mark.
+- An ISO symbol is Pluto's own drawing in the symbol's color, with its closed shapes
+  filled with the ground, on lines that keep the full look. A solid mark takes the
+  symbol's color, a detail line and an open stroke stay unfilled, and a flowmeter keeps
+  its F mark.
 - An ISO symbol shows its state with a gray fill: the theme's brightest ink at 55% over
   its body while it is open, running, or on. Its stroke keeps the symbol's color, and
   the colors of its entries never show. A normally open solenoid fills its valve while
