@@ -268,10 +268,12 @@ export const Login = (): ReactElement => {
     retry: retryProviders,
   } = Core.useProviders(target, oidcAccepted);
   const loginMessage = redeemRefusal ?? (left ? undefined : errorMessage(status));
-  const providersFailed = loginMessage == null && providersError != null;
-  const message =
-    loginMessage ??
-    (providersFailed ? "Failed to retrieve the login providers." : undefined);
+  // with no password form, no login can start until the providers load
+  const providersFailed =
+    providersError != null && (loginMessage == null || !passwordAccepted);
+  const message = providersFailed
+    ? "Failed to retrieve the login providers."
+    : loginMessage;
   const providers = loadedProviders ?? [];
   // a provider list that is still loading, or failed to load, says nothing yet
   const noLogin = !passwordAccepted && (!oidcAccepted || loadedProviders?.length === 0);

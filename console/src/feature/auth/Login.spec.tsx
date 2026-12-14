@@ -550,6 +550,25 @@ describe("Auth login", () => {
     });
   });
 
+  it("should keep the provider failure over a login error without a password form", async () => {
+    const core = await serveAuth(["oidc"], null);
+    await renderWithStatus(GUARDED, {
+      client,
+      status: rejected(new AuthError("invalid client secret")),
+      preloadedState: {
+        [Session.Core.SLICE_NAME]: {
+          ...Session.Core.ZERO_SLICE_STATE,
+          cores: { [core.key]: core },
+          order: [core.key],
+          selected: core.key,
+        },
+      },
+    });
+    expect(await screen.findByText(PROVIDERS_FAILED)).toBeTruthy();
+    expect(screen.getByRole("button", { name: TRY_AGAIN })).toBeTruthy();
+    expect(screen.queryByText("invalid client secret")).toBeNull();
+  });
+
   it("should keep the error and the focused retry while a retry runs", async () => {
     let release = (): void => {};
     let gate = Promise.resolve();
