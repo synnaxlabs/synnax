@@ -120,8 +120,10 @@ type keyEntry struct {
 	// it: every change makes a new array.
 	clocks []uint32
 	claims []*claim
-	pub    atomic.Pointer[Channel]
-	count  *pubCount
+	// pub is the visible Channel that readers load. Each change of the visible pointers
+	// publishes it, so the owner reads them from it too.
+	pub   atomic.Pointer[Channel]
+	count *pubCount
 	// visSpan and durSpan join the spans of every segment in each view.
 	visSpan, durSpan span
 	// cuts is the Cuts of the next Channel that the owner publishes.
@@ -435,6 +437,35 @@ func (c *keyEntry) overlaps(
 		}
 		if p, ok := overlapping(ptrs, sp, first, last); ok {
 			return p, true
+		}
+	}
+	return Pointer{}, false
+}
+
+// occupied returns the first visible Range of c that shares a stamp with [first, last],
+// and false when there is none. The time between two samples that follow each other in
+// one stretch counts as stored, also over two segments, as it does for a read.
+func (c *keyEntry) occupied(first, last telem.TimeStamp) (Range, bool) {
+	if !c.visSpan.overlaps(first, last) {
+		return Range{}, false
+	}
+	ch := c.pub.Load()
+	r, ok := ch.At(ch.SearchGE(first))
+	return r, ok && r.Start <= last
+}
+
+// endingAt returns the visible pointer of c that starts at or before first and ends
+// right before the sample at a, and false when there is none.
+func (c *keyEntry) endingAt(a telem.Alignment, first telem.TimeStamp) (Pointer, bool) {
+	if a.SampleIndex() == 0 {
+		return Pointer{}, false
+	}
+	ch := c.pub.Load()
+	for i := ch.after(first) - 1; i >= 0; i-- {
+		// The time order of the pointers of one stretch is their sample order, so only
+		// the last one before first can end at a.
+		if _, p := ch.pointer(i); p.Alignment.DomainIndex() == a.DomainIndex() {
+			return p, p.Alignment.AddSamples(p.Samples) == a
 		}
 	}
 	return Pointer{}, false
