@@ -118,6 +118,10 @@ var _ = Describe("Actions", func() {
 		) {
 			r.Integrations = []rack.Integration{"ni", "opc"}
 		}),
+		Entry("integrations with one this Core does not know", "integrations",
+			[]string{"ni", "future"}, func(r *rack.Rack) {
+				r.Integrations = []rack.Integration{"ni"}
+			}),
 		Entry("version", "version", "0.50.0", func(r *rack.Rack) {
 			r.Version = new("0.50.0")
 		}),

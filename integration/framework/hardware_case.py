@@ -74,7 +74,7 @@ class HardwareCase(TestCase):
         self._test_icd_keys: list[sy.icd.Key] = []
 
     def create_test_rack(
-        self, name: str, *, integrations: list[str] | None = None
+        self, name: str, *, integrations: list[sy.rack.Integration] | None = None
     ) -> sy.Rack:
         """Create a rack that teardown deletes.
 

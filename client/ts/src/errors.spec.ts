@@ -9,6 +9,7 @@
 
 import {
   FreighterError,
+  KeyExchangeRefused,
   type Middleware,
   NoTLS,
   RequiresTLS,
@@ -291,7 +292,7 @@ describe("TLS mismatch", () => {
       await client.close();
     }
   };
-  const node = !runtime.usesBrowserNetwork();
+  const node = runtime.usesNodeNetwork();
 
   test("should name a Core with TLS", async () => {
     const cause = new RequiresTLS("http://core.example.com:9090/ uses TLS");
@@ -377,6 +378,7 @@ describe("isConnectionError", () => {
     new NoTLS("no TLS"),
     new RequiresTLS("uses TLS"),
     new UntrustedCertificate("not trusted"),
+    new KeyExchangeRefused("refused"),
   ])("matches a TLS mismatch: %s", (err) => {
     expect(isConnectionError(err)).toBe(true);
   });

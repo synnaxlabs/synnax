@@ -13,7 +13,9 @@ import (
 	"reflect"
 
 	"github.com/synnaxlabs/x/encoding"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/types"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // Key is a unique key for an entry of a particular type.
@@ -46,8 +48,6 @@ type Entries[K Key, E Entry[K]] struct {
 	// changes counts the number of writes applied to the bound
 	// entry/entries since the last bind.
 	changes int
-	// isMultiple is true when the query was bound via bindMultiple.
-	isMultiple bool
 }
 
 func (e *Entries[K, E]) replace(entries []E) {
@@ -56,7 +56,7 @@ func (e *Entries[K, E]) replace(entries []E) {
 		e.changes += len(entries)
 		return
 	}
-	if e.isMultiple {
+	if e.entries != nil {
 		*e.entries = entries
 		e.changes += len(entries)
 		return
@@ -78,7 +78,7 @@ func (e *Entries[K, E]) MapInPlace(f func(E) (E, bool, error)) error {
 		e.changes += n
 		return err
 	}
-	if e.isMultiple {
+	if e.entries != nil {
 		nEntries := make([]E, 0, len(*e.entries))
 		for _, entry := range *e.entries {
 			n, ok, err := f(entry)
@@ -114,10 +114,7 @@ func (e *Entries[K, E]) All() []E {
 	if e.values != nil {
 		return e.values.all()
 	}
-	if e.isMultiple {
-		if e.entries == nil {
-			return nil
-		}
+	if e.entries != nil {
 		return *e.entries
 	}
 	if e.entry == nil {
@@ -128,20 +125,16 @@ func (e *Entries[K, E]) All() []E {
 
 // Bound returns true if entries binding was set on the query.
 func (e *Entries[K, E]) Bound() bool {
-	if e.isMultiple {
-		return e.entries != nil || e.values != nil
-	}
-	return e.entry != nil
+	return e.entry != nil || e.IsMultiple()
 }
 
-// IsMultiple returns true if multiple entries were bound to the query.
-func (e *Entries[K, E]) IsMultiple() bool { return e.isMultiple }
+// IsMultiple returns true if a slice is bound to the query.
+func (e *Entries[K, E]) IsMultiple() bool { return e.entries != nil || e.values != nil }
 
 func (e *Entries[K, E]) bindMultiple(entries *[]E) {
 	e.entries = entries
 	e.entry = nil
 	e.values = nil
-	e.isMultiple = true
 	e.changes = 0
 }
 
@@ -149,7 +142,6 @@ func (e *Entries[K, E]) bindSingle(entry *E) {
 	e.entry = entry
 	e.entries = nil
 	e.values = nil
-	e.isMultiple = false
 	e.changes = 0
 }
 
@@ -157,7 +149,6 @@ func (e *Entries[K, E]) bindValues(values valueBind[E]) {
 	e.values = values
 	e.entry = nil
 	e.entries = nil
-	e.isMultiple = true
 	e.changes = 0
 }
 
@@ -166,9 +157,19 @@ func (e *Entries[K, E]) ensureCap(n int) {
 		e.values.reset(n)
 		return
 	}
-	if e.isMultiple && e.entries != nil {
+	if e.entries != nil {
 		resetIn(e.entries, n)
 	}
+}
+
+// errNilEntries is the error that Exec returns for a query that Entries bound to a nil
+// slice.
+func errNilEntries[E any]() error {
+	return errors.Wrapf(
+		validate.ErrValidation,
+		"[gorp] - %s entries binding is nil",
+		types.PluralName[E](),
+	)
 }
 
 // isPointer reports whether E is a pointer type.

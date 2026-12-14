@@ -147,11 +147,11 @@ var _ = Describe("Session sync and errors", func() {
 			}
 			requests.Inlet() <- writer.Request{Command: writer.CommandCommit}
 			var res writer.Response
-			Eventually(responses.Outlet()).Should(Receive(&res))
+			Eventually(ctx, responses.Outlet()).Should(Receive(&res))
 			Expect(res.Command).To(Equal(writer.CommandWrite))
 			Expect(res.Err).To(MatchError(validate.ErrValidation))
 			// The commit answers next, so no later write sent the error again.
-			Eventually(responses.Outlet()).Should(Receive(&res))
+			Eventually(ctx, responses.Outlet()).Should(Receive(&res))
 			Expect(res.Command).To(Equal(writer.CommandCommit))
 			Expect(res.Err).To(MatchError(validate.ErrValidation))
 			requests.Close()
