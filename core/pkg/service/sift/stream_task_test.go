@@ -963,15 +963,14 @@ var _ = Describe("Stream task", func() {
 		dev = createEnvironment(ctx, sift.Properties{URI: server.Address()})
 		Expect(dev.APIKey).To(BeNil())
 		t.Config = toJSON(streamConfig())
-		dt = MustSucceed(f.ConfigureTask(ctx, t, driver.NoCommand))
-		DeferCleanup(func() { Expect(dt.Stop()).To(Succeed()) })
-		StartRun(dt.Run)
-		Eventually(taskStatus).WithArguments(ctx, t).Should(SatisfyAll(
+		msg := "Sift environment " + dev.Name + " has no API key. Set an API key " +
+			"on the environment, then try again."
+		Expect(f.ConfigureTask(ctx, t, driver.NoCommand)).Error().
+			To(MatchError(msg))
+		Expect(taskStatus(ctx, t)).To(SatisfyAll(
 			HaveField("Variant", status.VariantError),
 			HaveField("Message", "Failed to start task"),
-			HaveField("Description", ContainSubstring(
-				"Sift environment "+dev.Name+" has no API key. Set an API key",
-			)),
+			HaveField("Description", msg),
 		))
 		Expect(server.Points("stand", ch.Name)).To(BeEmpty())
 	})

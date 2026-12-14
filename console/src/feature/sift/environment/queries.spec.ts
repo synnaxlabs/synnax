@@ -98,15 +98,16 @@ describe("Sift environment queries", async () => {
   });
 
   it("should set the API key of an environment that has none", async () => {
-    // Another client creates it, so the form retrieves it from the Core.
-    const env = await createTestClient().sift.environments.create({
+    const env = await client.sift.environments.create({
       rack: rack.key,
       name: uniqueName("sift_env"),
       address: { host: "api.siftstack.com" },
     });
     expect(env.apiKey).toBeUndefined();
     const apiKey = await createAPIKey(client);
-    const wrapper = await createAsyncSynnaxWrapper({ client });
+    // A client made after the create has no cached copy, so the form retrieves it.
+    const fresh = createTestClient();
+    const wrapper = await createAsyncSynnaxWrapper({ client: fresh });
     const { result } = renderHook(
       () => Sift.Environment.useForm({ query: { key: env.key } }),
       { wrapper },
