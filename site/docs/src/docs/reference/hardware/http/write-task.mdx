@@ -299,9 +299,11 @@ error. The task keeps running.
 </Problem.Cause>
 <Problem.Fix>
 
-Make sure that the server is running and that the Driver can reach it. Then send the
-command again. The warning clears when the endpoint accepts a new command of each
-channel that the task dropped.
+Make sure that the server is running and that the Driver can reach it. Then check the
+state of the device, and send the command again. If only the answer was lost, the device
+took the command. Until you send it again, a message with a new command of another field
+sends the earlier command of this field. The warning clears when the endpoint accepts a
+new command of each channel that the task dropped.
 
 </Problem.Fix>
 </Problem.Item>
