@@ -53,7 +53,7 @@ var _ = Describe("Strict retrieve of an empty where", func() {
 	// store writes chs past the writer, as a v0.62 Core stored them.
 	store := func(ctx SpecContext, chs ...channel.Channel) {
 		GinkgoHelper()
-		Expect(gorp.WrapWriter[channel.Key, channel.Channel](db).
+		Expect(gorp.WrapWriter[channel.Key, *channel.Channel](db).
 			Set(ctx, chs...)).To(Succeed())
 		extra = append(extra, channel.KeysFromChannels(chs)...)
 	}
@@ -79,7 +79,7 @@ var _ = Describe("Strict retrieve of an empty where", func() {
 		alone = stored(solo, 1_000_903, &shown.Key)
 		store(ctx, inShown, inHidden, alone)
 		DeferCleanup(func(ctx SpecContext) {
-			Expect(gorp.WrapWriter[channel.Key, channel.Channel](db).
+			Expect(gorp.WrapWriter[channel.Key, *channel.Channel](db).
 				Delete(ctx, extra...)).To(Succeed())
 		})
 		grantOn(

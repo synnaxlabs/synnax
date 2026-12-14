@@ -315,11 +315,11 @@ func (h *holder) DecodeOrc(r *orc.Reader) (err error) {
 // spec.
 func createHolders(ctx SpecContext, sym symbol.Key, keys ...string) {
 	GinkgoHelper()
-	holders := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, holder]{
+	holders := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *holder]{
 		DB:   db,
 		Name: string(resource.TypeSchematic),
-		References: []gorp.Reference[string, holder]{gorp.NewKeyReference(
-			gorp.KeyReferenceConfig[string, holder, symbol.Key]{
+		References: []gorp.Reference[string, *holder]{gorp.NewKeyReference(
+			gorp.KeyReferenceConfig[string, *holder, symbol.Key]{
 				Name:     "symbol",
 				Table:    string(resource.TypeSchematicSymbol),
 				OnDelete: gorp.Restrict,
@@ -337,7 +337,7 @@ func createHolders(ctx SpecContext, sym symbol.Key, keys ...string) {
 	DeferCleanup(func(ctx SpecContext) {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return holders.NewDelete().
-				Where(gorp.MatchKeys[string, holder](keys...)).
+				Where(gorp.MatchKeys[string, *holder](keys...)).
 				Exec(ctx, tx)
 		})).To(Succeed())
 	})

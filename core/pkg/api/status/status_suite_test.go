@@ -53,8 +53,8 @@ var (
 	author    user.User
 	userSvc   *user.Service
 	rackSvc   *rack.Service
-	devices   *gorp.Table[device.Key, device.Device]
-	tasks     *gorp.Table[task.Key, task.Task]
+	devices   *gorp.Table[device.Key, *device.Device]
+	tasks     *gorp.Table[task.Key, *task.Task]
 	// The handlers below run their routes as the API layer binds them.
 	setStatuses freighter.UnaryHandler[apistatus.SetRequest, apistatus.SetResponse]
 	del         freighter.UnaryHandler[apistatus.DeleteRequest, struct{}]
@@ -83,10 +83,10 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		DB: db,
 	}))
 	// A status owner must exist, so the owner tables must be open.
-	devices = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[device.Key, device.Device]{
+	devices = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[device.Key, *device.Device]{
 		DB: db, Name: string(resource.TypeDevice),
 	}))
-	tasks = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[task.Key, task.Task]{
+	tasks = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[task.Key, *task.Task]{
 		DB: db, Name: string(resource.TypeTask),
 	}))
 	statusSvc = MustOpen(status.OpenService(ctx, status.ServiceConfig{

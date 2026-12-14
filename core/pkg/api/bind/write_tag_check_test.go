@@ -183,12 +183,12 @@ type tagCase struct {
 
 var _ = Describe("Write and reference tags", func() {
 	var (
-		views    *gorp.Table[string, tagged]
-		unmapped *gorp.Table[string, taggedUnmapped]
+		views    *gorp.Table[string, *tagged]
+		unmapped *gorp.Table[string, *taggedUnmapped]
 	)
 	BeforeEach(func(ctx SpecContext) {
-		views = openTagged[tagged](ctx, string(resource.TypeFramer))
-		unmapped = openTagged[taggedUnmapped](ctx, "bind_spec_tagged")
+		views = openTagged[*tagged](ctx, string(resource.TypeFramer))
+		unmapped = openTagged[*taggedUnmapped](ctx, "bind_spec_tagged")
 	})
 	createView := func(ctx context.Context, t tagged) resource.ID {
 		GinkgoHelper()
@@ -234,8 +234,8 @@ var _ = Describe("Write and reference tags", func() {
 					tagged{Key: "moves", Reads: []string{l.Key.String()}},
 				)
 				return tagCase{
-					kept: change[tagged](id.Key, rename),
-					retagged: change[tagged](id.Key, func(t *tagged) {
+					kept: change[*tagged](id.Key, rename),
+					retagged: change[*tagged](id.Key, func(t *tagged) {
 						t.Reads, t.Writes = nil, []string{l.Key.String()}
 					}),
 					needed: need{access.ActionUpdate, id},
@@ -251,8 +251,8 @@ var _ = Describe("Write and reference tags", func() {
 					tagged{Key: "starts", Reads: []string{l.Key.String()}},
 				)
 				return tagCase{
-					kept: change[tagged](id.Key, rename),
-					retagged: change[tagged](id.Key, func(t *tagged) {
+					kept: change[*tagged](id.Key, rename),
+					retagged: change[*tagged](id.Key, func(t *tagged) {
 						t.Writes = []string{l.Key.String()}
 					}),
 					needed: need{access.ActionUpdate, id},
@@ -270,9 +270,12 @@ var _ = Describe("Write and reference tags", func() {
 					Writes: []string{k},
 				})
 				return tagCase{
-					kept:     change[tagged](id.Key, rename),
-					retagged: change[tagged](id.Key, func(t *tagged) { t.Reads = nil }),
-					needed:   need{access.ActionUpdate, id},
+					kept: change[*tagged](id.Key, rename),
+					retagged: change[*tagged](
+						id.Key,
+						func(t *tagged) { t.Reads = nil },
+					),
+					needed: need{access.ActionUpdate, id},
 				}
 			},
 		),
@@ -282,8 +285,8 @@ var _ = Describe("Write and reference tags", func() {
 				r := createRange(ctx, nil)
 				id := createView(ctx, tagged{Key: "placed", In: r.Key.String()})
 				return tagCase{
-					kept: change[tagged](id.Key, rename),
-					retagged: change[tagged](id.Key, func(t *tagged) {
+					kept: change[*tagged](id.Key, rename),
+					retagged: change[*tagged](id.Key, func(t *tagged) {
 						t.In, t.InToo = "", r.Key.String()
 					}),
 					needed: need{access.ActionUpdate, id},
@@ -299,8 +302,8 @@ var _ = Describe("Write and reference tags", func() {
 					Entry(&taggedUnmapped{tagged{Key: "owned", In: k}}).
 					Exec(ctx, db)).To(Succeed())
 				return tagCase{
-					kept: change[taggedUnmapped]("owned", rename),
-					retagged: change[taggedUnmapped]("owned", func(t *tagged) {
+					kept: change[*taggedUnmapped]("owned", rename),
+					retagged: change[*taggedUnmapped]("owned", func(t *tagged) {
 						t.InToo = k
 					}),
 					needed: need{access.ActionUpdate, r.ResourceID()},
@@ -339,7 +342,7 @@ var _ = Describe("Write and reference tags", func() {
 				del := func(key string) apply {
 					return func(ctx context.Context, tx gorp.Tx) error {
 						return unmapped.NewDelete().
-							Where(gorp.MatchKeys[string, taggedUnmapped](key)).
+							Where(gorp.MatchKeys[string, *taggedUnmapped](key)).
 							Exec(ctx, tx)
 					}
 				}
@@ -379,8 +382,8 @@ var _ = Describe("Write and reference tags", func() {
 			func(ctx SpecContext) {
 				owner, other := newUser(ctx), newUser(ctx)
 				id := createView(ctx, tagged{Key: "draft", OwnedBy: owner.Key.String()})
-				kept := change[tagged](id.Key, rename)
-				retagged := change[tagged](id.Key, func(t *tagged) {
+				kept := change[*tagged](id.Key, rename)
+				retagged := change[*tagged](id.Key, func(t *tagged) {
 					t.OwnedBy, t.OwnedByToo = "", owner.Key.String()
 				})
 				Expect(writeOwned(ctx, other, kept)).
@@ -389,7 +392,7 @@ var _ = Describe("Write and reference tags", func() {
 					To(denied(other, access.ActionUpdate, id))
 				Expect(writeOwned(ctx, owner, kept)).To(Succeed())
 				Expect(writeOwned(ctx, owner, retagged)).To(Succeed())
-				back := change[tagged](id.Key, func(t *tagged) {
+				back := change[*tagged](id.Key, func(t *tagged) {
 					t.OwnedBy, t.OwnedByToo = owner.Key.String(), ""
 				})
 				Expect(writeOwned(ctx, owner, back)).To(Succeed())

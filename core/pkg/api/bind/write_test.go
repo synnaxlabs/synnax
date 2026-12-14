@@ -634,7 +634,7 @@ var _ = Describe("Write", func() {
 		Entry("update on the task of a new task config record", func(
 			ctx context.Context,
 		) rule {
-			configs := openConfigs[taskConfig](ctx)
+			configs := openConfigs[*taskConfig](ctx)
 			t := createTask(ctx)
 			return rule{
 				write: func(ctx context.Context, tx gorp.Tx) error {
@@ -648,7 +648,7 @@ var _ = Describe("Write", func() {
 		Entry("update on the task of a changed task config record", func(
 			ctx context.Context,
 		) rule {
-			configs := openConfigs[taskConfig](ctx)
+			configs := openConfigs[*taskConfig](ctx)
 			t := createTask(ctx)
 			c := taskConfig{Key: t.Key.String()}
 			Expect(configs.NewCreate().Entry(&c).Exec(ctx, db)).To(Succeed())
@@ -662,15 +662,15 @@ var _ = Describe("Write", func() {
 		Entry(
 			"update on the task of a task config record that moves to another table",
 			func(ctx context.Context) rule {
-				configs := openConfigs[taskConfig](ctx)
-				moved := openConfigs[movedTaskConfig](ctx)
+				configs := openConfigs[*taskConfig](ctx)
+				moved := openConfigs[*movedTaskConfig](ctx)
 				t := createTask(ctx)
 				c := taskConfig{Key: t.Key.String()}
 				Expect(configs.NewCreate().Entry(&c).Exec(ctx, db)).To(Succeed())
 				return rule{
 					write: func(ctx context.Context, tx gorp.Tx) error {
 						if err := configs.NewDelete().
-							Where(gorp.MatchKeys[string, taskConfig](c.Key)).
+							Where(gorp.MatchKeys[string, *taskConfig](c.Key)).
 							Exec(ctx, tx); err != nil {
 							return err
 						}
@@ -685,7 +685,7 @@ var _ = Describe("Write", func() {
 		Entry("update on the task of a deleted task config record", func(
 			ctx context.Context,
 		) rule {
-			configs := openConfigs[taskConfig](ctx)
+			configs := openConfigs[*taskConfig](ctx)
 			t := createTask(ctx)
 			k := t.Key.String()
 			Expect(configs.NewCreate().
@@ -694,7 +694,7 @@ var _ = Describe("Write", func() {
 			return rule{
 				write: func(ctx context.Context, tx gorp.Tx) error {
 					return configs.NewDelete().
-						Where(gorp.MatchKeys[string, taskConfig](k)).
+						Where(gorp.MatchKeys[string, *taskConfig](k)).
 						Exec(ctx, tx)
 				},
 				needed: need{access.ActionUpdate, task.ResourceID(t.Key)},
@@ -815,9 +815,9 @@ var _ = Describe("Write", func() {
 				return err
 			})).To(Succeed())
 			Expect(write(ctx, u, func(ctx context.Context, tx gorp.Tx) error {
-				return gorp.NewUpdate[apikey.Key, apikey.APIKey]().
-					Where(gorp.MatchKeys[apikey.Key, apikey.APIKey](k.Key)).
-					Change(func(_ gorp.Context, k apikey.APIKey) apikey.APIKey {
+				return gorp.NewUpdate[apikey.Key, *apikey.APIKey]().
+					Where(gorp.MatchKeys[apikey.Key, *apikey.APIKey](k.Key)).
+					Change(func(_ gorp.Context, k *apikey.APIKey) *apikey.APIKey {
 						k.Subject = u.ResourceID()
 						return k
 					}).
@@ -932,16 +932,15 @@ var _ = Describe("Write", func() {
 		func(ctx SpecContext) {
 			u := newUser(ctx)
 			Expect(write(ctx, u, func(ctx context.Context, tx gorp.Tx) error {
-				return gorp.NewCreate[string, unmapped]().
+				return gorp.NewCreate[string, *unmapped]().
 					Entry(&unmapped{Key: "k"}).
 					Exec(ctx, tx)
 			})).To(MatchError(
 				"[bind] - table unmapped has no resource type, and k is placed in 0 " +
 					"records",
 			))
-			Expect(gorp.NewRetrieve[string, unmapped]().
-				Where(gorp.MatchKeys[string, unmapped]("k")).
-				Entry(&unmapped{}).
+			Expect(gorp.BindValue(gorp.NewRetrieve[string, *unmapped]().
+				Where(gorp.MatchKeys[string, *unmapped]("k")), &unmapped{}).
 				Exec(ctx, db)).To(MatchError(query.ErrNotFound))
 		},
 	)
@@ -953,25 +952,27 @@ var _ = Describe("Write", func() {
 			u := newUser(ctx)
 			first, second := createRange(ctx, nil), createRange(ctx, nil)
 			rng := string(resource.TypeRange)
-			table := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, placedTwice]{
-				DB: db,
-				References: []gorp.Reference[string, placedTwice]{
-					gorp.NewTargetReference(
-						gorp.TargetReferenceConfig[string, placedTwice]{
-							Name:     "ranges",
-							Tables:   []string{rng},
-							OnDelete: gorp.Cascade,
-							Kind:     gorp.Place,
-							Targets: func(p *placedTwice) []gorp.Target {
-								return []gorp.Target{
-									gorp.NewTarget(rng, p.First),
-									gorp.NewTarget(rng, p.Second),
-								}
+			table := MustOpen(
+				gorp.OpenTable(ctx, gorp.TableConfig[string, *placedTwice]{
+					DB: db,
+					References: []gorp.Reference[string, *placedTwice]{
+						gorp.NewTargetReference(
+							gorp.TargetReferenceConfig[string, *placedTwice]{
+								Name:     "ranges",
+								Tables:   []string{rng},
+								OnDelete: gorp.Cascade,
+								Kind:     gorp.Place,
+								Targets: func(p *placedTwice) []gorp.Target {
+									return []gorp.Target{
+										gorp.NewTarget(rng, p.First),
+										gorp.NewTarget(rng, p.Second),
+									}
+								},
 							},
-						},
-					),
-				},
-			}))
+						),
+					},
+				}),
+			)
 			Expect(write(ctx, u, func(ctx context.Context, tx gorp.Tx) error {
 				return table.NewCreate().Entry(&placedTwice{
 					Key:    "k",
@@ -1133,7 +1134,7 @@ var _ = Describe("Mirror records", func() {
 	It("Should refuse a write that changes only mirror records", func(ctx SpecContext) {
 		u := newUser(ctx)
 		Expect(write(ctx, u, func(ctx context.Context, tx gorp.Tx) error {
-			return gorp.NewCreate[channel.Key, channel.Tombstone]().
+			return gorp.NewCreate[channel.Key, *channel.Tombstone]().
 				Entry(&channel.Tombstone{Key: 1, Name: "orphan"}).
 				Exec(ctx, tx)
 		})).To(MatchError(
@@ -1154,7 +1155,7 @@ var _ = Describe("Mirror records", func() {
 			})).To(Succeed())
 		})
 		deleteKeepingTombstone := func(ctx context.Context, tx gorp.Tx) error {
-			if err := gorp.NewCreate[channel.Key, channel.Tombstone]().
+			if err := gorp.NewCreate[channel.Key, *channel.Tombstone]().
 				Entry(&channel.Tombstone{Key: ch.Key(), Name: ch.Name}).
 				Exec(ctx, tx); err != nil {
 				return err
@@ -1164,13 +1165,13 @@ var _ = Describe("Mirror records", func() {
 		stored := func(ctx SpecContext) (channelStored, tombstoneStored bool) {
 			GinkgoHelper()
 			channelStored = MustSucceed(
-				gorp.NewRetrieve[channel.Key, channel.Channel]().
-					Where(gorp.MatchKeys[channel.Key, channel.Channel](ch.Key())).
+				gorp.NewRetrieve[channel.Key, *channel.Channel]().
+					Where(gorp.MatchKeys[channel.Key, *channel.Channel](ch.Key())).
 					Exists(ctx, db),
 			)
 			tombstoneStored = MustSucceed(
-				gorp.NewRetrieve[channel.Key, channel.Tombstone]().
-					Where(gorp.MatchKeys[channel.Key, channel.Tombstone](ch.Key())).
+				gorp.NewRetrieve[channel.Key, *channel.Tombstone]().
+					Where(gorp.MatchKeys[channel.Key, *channel.Tombstone](ch.Key())).
 					Exists(ctx, db),
 			)
 			return channelStored, tombstoneStored
@@ -1242,9 +1243,9 @@ var _ = Describe("Owned records", func() {
 	}
 	setGroup := func(key panel.Key, to *group.Key) apply {
 		return func(ctx context.Context, tx gorp.Tx) error {
-			return gorp.NewUpdate[panel.Key, panel.Panel]().
-				Where(gorp.MatchKeys[panel.Key, panel.Panel](key)).
-				Change(func(_ gorp.Context, p panel.Panel) panel.Panel {
+			return gorp.NewUpdate[panel.Key, *panel.Panel]().
+				Where(gorp.MatchKeys[panel.Key, *panel.Panel](key)).
+				Change(func(_ gorp.Context, p *panel.Panel) *panel.Panel {
 					p.Group = to
 					return p
 				}).
@@ -1253,9 +1254,9 @@ var _ = Describe("Owned records", func() {
 	}
 	setOwner := func(key panel.Key, to *user.Key) apply {
 		return func(ctx context.Context, tx gorp.Tx) error {
-			return gorp.NewUpdate[panel.Key, panel.Panel]().
-				Where(gorp.MatchKeys[panel.Key, panel.Panel](key)).
-				Change(func(_ gorp.Context, p panel.Panel) panel.Panel {
+			return gorp.NewUpdate[panel.Key, *panel.Panel]().
+				Where(gorp.MatchKeys[panel.Key, *panel.Panel](key)).
+				Change(func(_ gorp.Context, p *panel.Panel) *panel.Panel {
 					p.Owner = to
 					return p
 				}).
