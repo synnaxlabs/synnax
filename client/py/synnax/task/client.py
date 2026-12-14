@@ -18,6 +18,8 @@ from typing import (
     Literal,
     Protocol as BaseProtocol,
     TypeVar,
+    cast,
+    get_args,
     overload,
     override,
 )
@@ -29,6 +31,7 @@ from pydantic_core import to_jsonable_python
 from alamos import NOOP, Instrumentation
 from freighter import Empty, UnaryClient
 from synnax import framer, rack as rack_
+from synnax.exceptions import NotFoundError
 from synnax.resource import ID
 from synnax.status import VARIANT_ERROR, VARIANT_LOADING
 from synnax.task import actions_gen
@@ -475,7 +478,10 @@ class Client:
         if pld.rack != 0:
             return pld
         if rack == 0:
-            integration = pld.type.split("_", 1)[0]
+            prefix = pld.type.split("_", 1)[0]
+            if prefix not in get_args(rack_.Integration):
+                raise NotFoundError(f"No embedded rack runs the {prefix} integration")
+            integration = cast(rack_.Integration, prefix)
             rack = self._racks.retrieve_embedded_rack(integration).key
         pld.rack = rack
         return pld
