@@ -371,9 +371,15 @@ for a message whose `TransportProtocolType` attribute is `NMEATP`, the one marke
 fast packet in a DBC file that we found, which CSS Electronics defines. A long group in
 an NMEA 2000 file with no marker gets `j1939`, and a user changes it in the ICD editor.
 The joined payload goes to the ICD reader as one message, so field decoding does not
-change. The CAN identifier shipped in v0.62.0, so a migration sets `frame` on each
-stored identifier. A J1939 transfer does not carry the priority of its message, so a
-`j1939` message matches at any priority.
+change. A group can be shorter than its ICD length: active faults (DM1) has 8 bytes with
+one fault and 10 with two. A field past the end takes its default. With no default, the
+task skips the channels on its index, and the warning says to set one.
+
+The CAN identifier shipped in v0.62.0, so a migration sets `frame` on each stored
+identifier. A long J1939 group that v0.62.0 imported is stored as CAN FD, and gets
+`j1939`. Its mask tells it from a CAN FD message: that import gave a mask only to J1939
+groups. A J1939 transfer does not carry the priority of its message, so a `j1939`
+message matches at any priority.
 
 The receive loop joins frames after it aligns their times and before it fills the queues
 of the tasks, so a full queue never breaks a transfer. The joiner treats the frames that

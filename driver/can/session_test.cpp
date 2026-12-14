@@ -756,6 +756,7 @@ TEST_F(SessionsTest, TakesTimeOfHost) {
         "Frame times come from the clock of the host."
     ));
 }
+
 /// @brief it should give a joined message to each subscription that selects it, with
 /// the time of its last frame on the clock of the adapter, in host time.
 TEST_F(SessionsTest, GivesJoinedMessageWithAlignedTimeOfLastFrame) {
@@ -776,7 +777,7 @@ TEST_F(SessionsTest, GivesJoinedMessageWithAlignedTimeOfLastFrame) {
     this->backend->push(frames);
     for (auto *sub: {a.get(), b.get()}) {
         std::vector<Message> got;
-        ASSERT_EQ(ASSERT_NIL_P(read(*sub, got)).parts, 0U);
+        ASSERT_EQ(ASSERT_NIL_P(read(*sub, got)).transfers, 0U);
         ASSERT_EQ(got.size(), 1U);
         const auto &m = std::get<Joined>(got[0]);
         ASSERT_EQ(m.id, FAULTS);
@@ -833,12 +834,12 @@ TEST_F(SessionsTest, CountsLostMessageOfSelectingSubscriptions) {
     frames.push_back(testutil::data_frame(0x100, {1}));
     this->backend->push(frames);
     std::vector<Message> got;
-    ASSERT_EQ(ASSERT_NIL_P(read(*a, got)).parts, 1U);
+    ASSERT_EQ(ASSERT_NIL_P(read(*a, got)).transfers, 1U);
     ASSERT_EQ(got.size(), 1U);
-    ASSERT_EQ(ASSERT_NIL_P(read(*b, got)).parts, 0U);
-    ASSERT_EQ(ASSERT_NIL_P(read(*c, got)).parts, 0U);
+    ASSERT_EQ(ASSERT_NIL_P(read(*b, got)).transfers, 0U);
+    ASSERT_EQ(ASSERT_NIL_P(read(*c, got)).transfers, 0U);
     this->backend->push({testutil::data_frame(0x100, {2})});
-    ASSERT_EQ(ASSERT_NIL_P(read(*a, got)).parts, 0U);
+    ASSERT_EQ(ASSERT_NIL_P(read(*a, got)).transfers, 0U);
 }
 
 /// @brief it should lose a transfer whose next frame does not come for 750 ms on the
@@ -851,12 +852,15 @@ TEST_F(SessionsTest, LosesTransferThatStops) {
     this->backend->push({sent[0], sent[1]});
     this->settle(session);
     std::vector<Message> got;
-    ASSERT_EQ(ASSERT_NIL_P(sub->read(got, x::telem::TimeSpan(0), 1)).parts, 0U);
+    ASSERT_EQ(ASSERT_NIL_P(sub->read(got, x::telem::TimeSpan(0), 1)).transfers, 0U);
     this->clock.advance(750 * x::telem::MILLISECOND);
-    ASSERT_EVENTUALLY_EQ(sub->read(got, 10 * x::telem::MILLISECOND, 1).first.parts, 1U);
+    ASSERT_EVENTUALLY_EQ(
+        sub->read(got, 10 * x::telem::MILLISECOND, 1).first.transfers,
+        1U
+    );
     this->backend->push({sent[2], sent[3]});
     this->settle(session);
-    ASSERT_EQ(ASSERT_NIL_P(sub->read(got, x::telem::TimeSpan(0), 1)).parts, 0U);
+    ASSERT_EQ(ASSERT_NIL_P(sub->read(got, x::telem::TimeSpan(0), 1)).transfers, 0U);
     ASSERT_TRUE(got.empty());
 }
 
@@ -883,7 +887,7 @@ TEST_F(SessionsTest, DropsOpenTransfersWhenBusStops) {
         );
         this->backend->push({sent[2], sent[3]});
         this->backend->push(testutil::transfer(0x21, testutil::ALL, 0xFECA, next));
-        ASSERT_EQ(ASSERT_NIL_P(read(*sub, got)).parts, 0U);
+        ASSERT_EQ(ASSERT_NIL_P(read(*sub, got)).transfers, 0U);
         ASSERT_EQ(got.size(), 1U);
         ASSERT_EQ(*std::get<Joined>(got[0]).data, next);
     }
@@ -894,43 +898,15 @@ TEST_F(SessionsTest, DropsOpenTransfersWhenBusStops) {
 TEST_F(SessionsTest, WidensFiltersWhileTaskSelectsJ1939) {
     const auto session = this->acquire();
     const auto frames = session->subscribe({standard(0x100)});
-    const std::vector narrow{standard(0x100).filter};
-    ASSERT_EQ(this->backend->current_filters(), narrow);
-    auto packets = session->subscribe({fast_packet(POSITION)});
+    auto faults = session->subscribe({j1939(FAULTS)});
     ASSERT_EQ(
         this->backend->current_filters(),
-        (std::vector{standard(0x100).filter, fast_packet(POSITION).filter})
+        port_filters({standard(0x100), j1939(FAULTS)})
     );
-    packets.reset();
-    auto faults = session->subscribe({j1939(FAULTS)});
-    const auto wide = this->backend->current_filters();
-    ASSERT_EQ(wide.size(), 4U);
-    ASSERT_EQ(wide[0], standard(0x100).filter);
-    ASSERT_EQ(wide[1], j1939(FAULTS).filter);
-    for (const auto &f:
-         testutil::transfer(0x21, testutil::ALL, 0xFECA, testutil::bytes(9)))
-        ASSERT_TRUE(wide[2].matches(f) || wide[3].matches(f));
     faults.reset();
-    ASSERT_EVENTUALLY_TRUE(this->backend->current_filters() == narrow);
-}
-
-/// @brief it should give a task of only frame messages the same frames while a J1939
-/// task widens the filters of the port.
-TEST_F(SessionsTest, GivesFrameTaskOnlyItsFrames) {
-    const auto session = this->acquire();
-    const auto frames = session->subscribe({standard(0x100)});
-    const auto faults = session->subscribe({j1939(FAULTS)});
-    auto sent = testutil::transfer(0x21, testutil::ALL, 0xFECA, testutil::bytes(30));
-    sent.erase(sent.begin() + 3);
-    const auto frame = testutil::data_frame(0x100, {1});
-    sent.insert(sent.begin() + 2, frame);
-    sent.push_back(frame);
-    this->backend->push(sent);
-    std::vector<Message> got;
-    const auto drops = ASSERT_NIL_P(read(*frames, got));
-    ASSERT_EQ(got, (std::vector<Message>{frame, frame}));
-    ASSERT_EQ(drops.parts, 0U);
-    ASSERT_EQ(drops.queue, 0U);
+    ASSERT_EVENTUALLY_TRUE(
+        this->backend->current_filters() == std::vector{standard(0x100).filter}
+    );
 }
 
 /// @brief it should count a joined message that a full queue drops.

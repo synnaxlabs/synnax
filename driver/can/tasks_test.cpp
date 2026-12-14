@@ -14,6 +14,7 @@
 #include <string>
 #include <tuple>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "gtest/gtest.h"
@@ -24,6 +25,7 @@
 #include "client/cpp/task/types.gen.h"
 #include "x/cpp/breaker/breaker.h"
 #include "x/cpp/errors/errors.h"
+#include "x/cpp/payload/number.h"
 #include "x/cpp/telem/frame.h"
 #include "x/cpp/telem/telem.h"
 #include "x/cpp/testutil/testutil.h"
@@ -328,34 +330,64 @@ TEST(Source, ReadsLargestMessagesOfSeveralFrames) {
     }
 }
 
-/// @brief it should read a J1939 group that a device sends in one frame and in several,
-/// in order.
-TEST(Source, ReadsDirectFrameAndTransferOfOneGroup) {
-    const auto backend = std::make_shared<testutil::Backend>();
-    const auto src = Fixture(FAULTS).source(sessions(backend));
-    x::breaker::Breaker cancel;
-    ASSERT_NIL(src->start("", cancel));
-    auto frames = testutil::transfer(
+/// @brief it should skip a J1939 message that ends before a field with no default, and
+/// say how to fix it. With a default, it should read the fields that did arrive.
+TEST(Source, ReadsShortMessageOnlyWithDefault) {
+    // A device sends one active fault in one frame, and two in a transfer.
+    const auto one = testutil::data_frame(
+        0x18FECA21,
+        {0x04, 0xFF, 1, 0, 0, 1, 0xFF, 0xFF},
+        RECEIVED,
+        true
+    );
+    const auto two = testutil::transfer(
         0x21,
         testutil::ALL,
         0xFECA,
-        std::vector<std::uint8_t>(20, 9)
+        {0x05, 0xFF, 1, 0, 0, 1, 2, 0, 0, 1}
     );
-    frames.insert(
-        frames.begin() + 1,
-        testutil::data_frame(0x18FECA21, {7, 0, 0, 0, 0, 0, 0, 0}, {}, true)
-    );
-    for (std::size_t i = 0; i < frames.size(); i++)
-        frames[i].time = RECEIVED + static_cast<std::int64_t>(i);
-    backend->push(frames);
-    x::telem::Frame fr(2);
-    const auto res = read(*src, fr);
-    ASSERT_NIL(res.error);
-    ASSERT_TRUE(res.warning.empty()) << res.warning.description;
-    ASSERT_EQ(fr.at<double>(2, 0), 7.0);
-    ASSERT_EQ(fr.at<double>(2, 1), 9.0);
-    ASSERT_EQ(fr.at<std::int64_t>(1, 0), (RECEIVED + 1).nanoseconds());
-    ASSERT_EQ(fr.at<std::int64_t>(1, 1), (RECEIVED + 4).nanoseconds());
+    for (const bool has_default: {false, true}) {
+        SCOPED_TRACE(has_default);
+        Fixture f(FAULTS);
+        synnax::icd::UnsignedBinaryField second;
+        second.key = x::uuid::create();
+        second.name = "second";
+        second.start_bit = 72;
+        if (has_default) second.default_ = x::payload::Unsigned{0};
+        std::get<synnax::icd::BinaryPayload>(f.ic.messages[0].payload)
+            .fields.push_back(second);
+        f.reads[0].bindings.push_back({.field = second.key, .channel = 3});
+        f.channels.emplace(3, channel(3, x::telem::FLOAT64_T));
+        const auto backend = std::make_shared<testutil::Backend>();
+        const auto src = f.source(sessions(backend));
+        x::breaker::Breaker cancel;
+        ASSERT_NIL(src->start("", cancel));
+        backend->push({one});
+        x::telem::Frame fr(3);
+        auto res = read(*src, fr);
+        ASSERT_NIL(res.error);
+        if (has_default) {
+            ASSERT_TRUE(res.warning.empty()) << res.warning.description;
+            ASSERT_EQ(fr.at<double>(2, 0), 4.0);
+            ASSERT_EQ(fr.at<double>(3, 0), 0.0);
+        } else {
+            ASSERT_TRUE(fr.empty());
+            ASSERT_EQ(res.warning.message, "Failed to decode message");
+            ASSERT_EQ(
+                res.warning.description,
+                "field second: the payload has 8 bytes and the field needs 10. The "
+                "task skips each channel that shares an index with the field. If the "
+                "device can send a message this short, set a default in the ICD for "
+                "each field past its end."
+            );
+        }
+        backend->push(two);
+        x::telem::Frame next(3);
+        res = read(*src, next);
+        ASSERT_TRUE(res.warning.empty()) << res.warning.description;
+        ASSERT_EQ(next.at<double>(2, 0), 5.0);
+        ASSERT_EQ(next.at<double>(3, 0), 1.0);
+    }
 }
 
 /// @brief it should warn with the same text of one lost message and of several, and

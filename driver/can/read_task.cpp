@@ -39,7 +39,7 @@ common::Warning dropped(const Drops &drops) {
     if (drops.host > 0)
         add("The host dropped frames that arrived faster than the Driver read the "
             "bus.");
-    if (drops.parts > 0)
+    if (drops.transfers > 0)
         add("A message of several frames did not arrive whole, because a frame was "
             "lost or its transfer stopped early.");
     if (description.empty()) return {};
@@ -98,13 +98,22 @@ common::ReadResult Source::read(x::breaker::Breaker &, x::telem::Frame &fr) {
     };
     for (const auto &m: this->messages) {
         auto parse_err = std::visit(parse, m);
-        if (!parse_err && !this->reader.failures().empty())
-            parse_err = this->reader.failures().front().error;
-        if (parse_err && res.warning.empty())
-            res.warning = {
-                .message = "Failed to decode message",
-                .description = parse_err.data(),
-            };
+        bool missing = false;
+        if (!parse_err && !this->reader.failures().empty()) {
+            const auto &failure = this->reader.failures().front();
+            parse_err = failure.error;
+            missing = failure.missing;
+        }
+        if (!parse_err || !res.warning.empty()) continue;
+        res.warning = {
+            .message = "Failed to decode message",
+            .description = parse_err.data(),
+        };
+        if (missing)
+            res.warning.description += ". The task skips each channel that shares an "
+                                       "index with the field. If the device can send a "
+                                       "message this short, set a default in the ICD "
+                                       "for each field past its end.";
     }
     return res;
 }

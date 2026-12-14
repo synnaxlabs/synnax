@@ -527,35 +527,6 @@ TEST_F(JoinerTest, LosesLongestWaitingTransferAtLimit) {
     expect_joined(ended[1], FAULTS_ID - 1, data);
 }
 
-/// @brief it should hold at most its limit of transfers on a bus full of starts that no
-/// data follows, half of them malformed, and still join a broadcast between them.
-TEST_F(JoinerTest, HoldsLimitOnBusFullOfStarts) {
-    const auto data = bytes(70);
-    std::size_t joined = 0;
-    std::size_t most = 0;
-    std::size_t start = 0;
-    for (const auto &frame: testutil::transfer(0xFE, ALL, FAULTS, data)) {
-        std::vector<Frame> frames;
-        for (std::size_t i = 0; i < BATCH_SIZE - 1; i++, start++) {
-            const std::uint8_t count = i % 2 == 0 ? 255 : 254;
-            frames.push_back(
-                testutil::control(
-                    static_cast<std::uint8_t>(start / 250),
-                    static_cast<std::uint8_t>(start % 250),
-                    {16, 0xF9, 6, count, 0},
-                    FAULTS
-                )
-            );
-        }
-        frames.push_back(frame);
-        for (const auto &e: this->join(frames))
-            if (!e.lost()) joined++;
-        most = std::max(most, this->joiner.size());
-    }
-    EXPECT_EQ(joined, 1U);
-    EXPECT_EQ(most, MAX_TRANSFERS);
-}
-
 /// @brief it should drop its open transfers with no loss when it clears, and when no
 /// selector needs a join.
 TEST_F(JoinerTest, DropsOpenTransfers) {

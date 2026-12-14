@@ -22,7 +22,9 @@
 #include <optional>
 #include <string>
 #include <thread>
+#include <tuple>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "gtest/gtest.h"
@@ -315,7 +317,7 @@ TEST_F(VCANTest, SessionJoinsMessagesOfSeveralFrames) {
         std::vector<Message> got;
         const auto drops = ASSERT_NIL_P(sub->read(got, TIMEOUT, 1));
         ASSERT_EQ(got.size(), 1U);
-        EXPECT_EQ(drops.parts, 0U);
+        EXPECT_EQ(drops.transfers, 0U);
         const auto &m = std::get<Joined>(got[0]);
         EXPECT_EQ(m.id & ~PRIORITY_MASK, can.id & ~PRIORITY_MASK);
         EXPECT_EQ(*m.data, data);

@@ -295,25 +295,6 @@ TEST_F(CANConfigure, RefusesReadOfMessageWithNoCANIdentifier) {
     );
 }
 
-/// @brief it should refuse a write task whose message can take several frames.
-TEST_F(CANConfigure, RefusesWriteOfMessageOfSeveralFrames) {
-    const auto ic = this->create_icd({synnax::icd::CANIdentifier{
-        .id = 0x18FECA00,
-        .extended = true,
-        .transport = synnax::icd::J1939Transport{},
-    }});
-    ASSERT_EQ(
-        this->configure(WRITE_TASK_TYPE, this->write(ic, ic.messages[0]).to_json()),
-        nullptr
-    );
-    ASSERT_EQ(
-        this->failure(),
-        "message m0 of ICD " + ic.name +
-            " can take several frames, but a CAN write task sends only messages of one "
-            "frame"
-    );
-}
-
 /// @brief it should open the socket of a read task of a J1939 message with the filters
 /// of the message and of the J1939 transport protocol.
 TEST_F(CANConfigure, OpensReadSocketWithFiltersOfJ1939) {

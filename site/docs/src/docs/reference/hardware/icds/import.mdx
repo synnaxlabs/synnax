@@ -120,6 +120,10 @@ attribute, as the files of CSS Electronics do. When a file does not mark them, e
 message longer than 8 bytes gets the J1939 transport. Open the ICD and change the
 **Transport** of each fast packet to **NMEA 2000 fast packet**.
 
+A J1939 message of 8 bytes or less imports as a single frame. When a device can send
+more bytes in that group, as active faults (DM1) does with two faults, change its
+**Transport** to **J1939**. A single frame does not read the longer messages.
+
 Synnax skips value tables and value descriptions (`VAL_TABLE_`, `VAL_`).
 
 <Divider.Divider x />

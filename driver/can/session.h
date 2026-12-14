@@ -55,9 +55,9 @@ struct Drops {
     /// @brief host is the number of frames that the host dropped on the port of the
     /// session. The subscription may or may not select them.
     std::size_t host = 0;
-    /// @brief parts is the number of messages of several frames that the subscription
-    /// selects, and that did not arrive whole.
-    std::size_t parts = 0;
+    /// @brief transfers is the number of messages of several frames that the
+    /// subscription selects, and that did not arrive whole.
+    std::size_t transfers = 0;
 };
 
 /// @brief Subscription gets the messages of a session that it selects, through a queue
@@ -73,13 +73,13 @@ class Subscription {
     std::vector<Selector> joins;
     std::size_t capacity;
     /// @brief queue holds the messages that the subscription did not read yet. It
-    /// requires the mu of the session, as do dropped, parts, lost, and cv.
+    /// requires the mu of the session, as do dropped, broken, lost, and cv.
     std::deque<Message> queue;
     /// @brief dropped counts the messages that a full queue dropped since the last
     /// read.
     std::size_t dropped = 0;
-    /// @brief parts counts the messages that did not arrive whole since the last read.
-    std::size_t parts = 0;
+    /// @brief broken counts the messages that did not arrive whole since the last read.
+    std::size_t broken = 0;
     /// @brief lost is the count of frames that the host dropped on the session, at the
     /// last read.
     std::uint64_t lost = 0;
@@ -102,10 +102,10 @@ public:
     /// @brief replaces the contents of out with up to max messages of the queue, in the
     /// order they arrived. A message of several frames arrives with its last one. When
     /// the queue is empty, it waits up to timeout for messages.
-    /// @returns what the subscription lost since the last read. The error of
-    /// the session while the queue is empty and the bus cannot carry frames: the error
-    /// of the read that failed or of the last open while the port is closed, or the
-    /// error of bus_off while the controller is bus-off.
+    /// @returns what the subscription lost since the last read. The error of the
+    /// session while the queue is empty and the bus cannot carry frames: the error of
+    /// the read that failed or of the last open while the port is closed, or the error
+    /// of bus_off while the controller is bus-off.
     std::pair<Drops, x::errors::Error>
     read(std::vector<Message> &out, x::telem::TimeSpan timeout, std::size_t max);
 };
@@ -114,12 +114,12 @@ public:
 /// shares. A receive loop on a thread of its own reads the port, joins the messages of
 /// several frames, and gives each message to every subscription that selects it. It
 /// never waits on a subscription. The port reads only the frames that a subscription
-/// needs. Sends run
-/// one at a time, beside the receive loop. When the port fails, the session closes it
-/// and opens it again after a backoff. When the controller goes bus-off, the session
-/// restarts it after a wait. The session gives each frame its time on the clock of the
-/// adapter, in host time, when the adapter has one. It is the one writer of the status
-/// of its bus. Sessions creates each session. It is safe for concurrent use.
+/// needs. Sends run one at a time, beside the receive loop. When the port fails, the
+/// session closes it and opens it again after a backoff. When the controller goes
+/// bus-off, the session restarts it after a wait. The session gives each frame its time
+/// on the clock of the adapter, in host time, when the adapter has one. It is the one
+/// writer of the status of its bus. Sessions creates each session. It is safe for
+/// concurrent use.
 class Session : public std::enable_shared_from_this<Session> {
 public:
     /// @brief Config sets how a session opens and reopens its port.

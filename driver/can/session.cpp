@@ -78,7 +78,7 @@ std::pair<Drops, x::errors::Error> Subscription::read(
     const Drops drops{
         .queue = std::exchange(this->dropped, 0),
         .host = static_cast<std::size_t>(s.lost - this->lost),
-        .parts = std::exchange(this->parts, 0),
+        .transfers = std::exchange(this->broken, 0),
     };
     this->lost = s.lost;
     if (this->queue.empty()) return {drops, s.err};
@@ -281,7 +281,7 @@ void Session::dispatch(const Batch &batch) {
                     }))
                     continue;
                 if (end->lost())
-                    sub->parts++;
+                    sub->broken++;
                 else
                     push(end->message);
             }
