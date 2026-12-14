@@ -68,9 +68,9 @@ The Python client is pure Python. We test it on Python 3.13, 3.14, and 3.15, as
 [SPEC 0](https://scientific-python.org/specs/spec-0000/) sets. It runs on each computer
 where its dependencies, such as NumPy and pandas, have wheels, ARM Linux included.
 
-The TypeScript client is an ES module only, with no CommonJS build. It also runs in
-browsers, Deno, and Bun. To see the versions for each, see
-[languages](/reference/client#languages).
+The TypeScript client is an ES module only, with no CommonJS build. In the supported
+Node.js versions, `require()` also loads it. It also runs in browsers, Deno, and Bun. To
+see the versions for each, see [languages](/reference/client#languages).
 
 <Divider.Divider x />
 

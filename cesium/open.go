@@ -30,6 +30,31 @@ import (
 	"go.uber.org/zap"
 )
 
+// CheckOldLayout returns the error with which Open, without WithPointerLog, refuses the
+// database in root when it is on the pointer log layout, and nil for any other root.
+// The error matches errors.ErrUnsupported. CheckOldLayout changes nothing in root.
+func CheckOldLayout(root fs.FS) error {
+	info, err := root.List("")
+	if err != nil {
+		return err
+	}
+	return checkOldLayout(info)
+}
+
+func checkOldLayout(info []fs.FileInfo) error {
+	for _, i := range info {
+		_, head := generationOf(i.Name(), ".head")
+		_, log := generationOf(i.Name(), ".log")
+		if !i.IsDir() && (head || log) {
+			return errors.Mark(errors.New(
+				"a newer version of Synnax wrote this data, and this version cannot "+
+					"read it, so start the newer version",
+			), errors.ErrUnsupported)
+		}
+	}
+	return nil
+}
+
 // Open opens a Cesium database on the specified directory. If the directory is not
 // empty, Open attempts to parse its subdirectories into Cesium channels. Open skips a
 // channel directory whose metadata is missing or invalid, reports it to the error
@@ -55,15 +80,8 @@ func Open(ctx context.Context, dirname string, opts ...Option) (_ *DB, err error
 	if err != nil {
 		return nil, err
 	}
-	for _, i := range info {
-		_, head := generationOf(i.Name(), ".head")
-		_, log := generationOf(i.Name(), ".log")
-		if !i.IsDir() && (head || log) {
-			return nil, errors.Wrap(
-				errors.ErrUnsupported,
-				"the old layout cannot open a root of the pointer log",
-			)
-		}
+	if err = checkOldLayout(info); err != nil {
+		return nil, err
 	}
 	in, corrupt, err := openIntents(o.fs)
 	if err != nil {

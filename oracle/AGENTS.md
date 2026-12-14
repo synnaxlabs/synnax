@@ -266,6 +266,19 @@ member never joins it silently. Use a subset instead of a hand copy of part of a
 enum. An enum can narrow or extend, never both. `Kept enum of Base omit { ... }` keeps
 every member of `Base` except the ones its body names, so a new `Base` member joins it.
 
+## Enums that drop unknown values
+
+`@unknown drop` on a string enum makes every reader of a list of it drop each value that
+no member has: Zod, Pydantic, the C++ JSON and protobuf readers, the Go protobuf
+translator, the Go stored codec, and a generated migration from a string list. Use it
+when a newer writer can add a member that an older reader does not know, such as the
+integrations a newer Driver reports to an older Core. Protobuf holds the values as
+strings, and the shipped check reads a `string` that becomes such an enum as the same
+bytes. The analyzer refuses the enum anywhere but as the element of a `T[]` field, and
+as a union discriminator. It also refuses `@validate` rules on such a list, since a
+reader can drop elements after a writer checked them. The domain is version-owned, so
+write it in the version file.
+
 ## Union bases
 
 When a union extends one base struct and every variant inherits it, Oracle generates
