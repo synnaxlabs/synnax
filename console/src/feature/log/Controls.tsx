@@ -18,7 +18,7 @@ import { Text } from "@synnaxlabs/lyra/text";
 import { stopPropagation } from "@synnaxlabs/lyra/util";
 import { Log as Base } from "@synnaxlabs/pluto";
 import { location, TimeStamp } from "@synnaxlabs/x";
-import type { ReactElement } from "react";
+import type { MouseEvent, ReactElement } from "react";
 
 import { CSS } from "@/platform/css";
 import { Vis } from "@/platform/vis";
@@ -46,6 +46,12 @@ const GoToTime = (): ReactElement => {
   );
 };
 
+// Stops the log's menu and the browser's own menu on a right click in the controls.
+const blockContextMenu = (e: MouseEvent): void => {
+  e.preventDefault();
+  e.stopPropagation();
+};
+
 export const Controls = (): ReactElement => {
   const key = Base.useKey();
   const hold = Session.Log.useSelectHold();
@@ -62,7 +68,7 @@ export const Controls = (): ReactElement => {
       onMouseDown={stopPropagation}
       onCopy={stopPropagation}
       onWheel={stopPropagation}
-      onContextMenu={stopPropagation}
+      onContextMenu={blockContextMenu}
     >
       <GoToTime />
       <Button.Toggle
