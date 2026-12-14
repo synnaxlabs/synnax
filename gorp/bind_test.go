@@ -282,6 +282,7 @@ var _ = Describe("Decoding into the caller's values", func() {
 				}
 				// Other goroutines also allocate, so keep the least of three runs.
 				allocated := func(keys []int32) uint64 {
+					GinkgoHelper()
 					least := uint64(math.MaxUint64)
 					for range 3 {
 						tx := db.OpenTx()
