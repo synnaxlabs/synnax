@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -196,6 +197,84 @@ var _ = Describe("GeneratedGate", func() {
 				Run(ctx, resultWith(nil), check.Env{RepoRoot: repoRoot})
 			Expect(report.Findings).To(ConsistOf(
 				HaveField("Path", filepath.Join("out", "long.gen.go")),
+			))
+		})
+
+		DescribeTable("Should report a root it cannot list", func(
+			ctx SpecContext,
+			root func() string,
+			message string,
+		) {
+			report := check.NewGeneratedGate(formatters, 1).
+				Run(ctx, resultWith(nil), check.Env{RepoRoot: root()})
+			Expect(report.Status).To(Equal(check.StatusFail))
+			Expect(report.Findings).To(ConsistOf(
+				HaveField("Message", ContainSubstring(message)),
+			))
+		},
+			Entry(
+				"a root that does not exist",
+				func() string { return filepath.Join(repoRoot, "missing") },
+				"open repository root",
+			),
+			Entry(
+				"a root that is not a git repository",
+				func() string { return GinkgoT().TempDir() },
+				"list repository files",
+			),
+		)
+
+		It("Should report a tracked file under a path that is now a file", func(
+			ctx SpecContext,
+		) {
+			if runtime.GOOS == "windows" {
+				Skip("Windows reports a missing path under a file as not found")
+			}
+			write("out/gone.gen.go", goHeader)
+			Expect(exec.Command("git", "-C", repoRoot, "add", "out/gone.gen.go").Run()).
+				To(Succeed())
+			Expect(os.RemoveAll(filepath.Join(repoRoot, "out"))).To(Succeed())
+			write("out", "not a directory\n")
+			report := check.NewGeneratedGate(formatters, 1).
+				Run(ctx, resultWith(nil), check.Env{RepoRoot: repoRoot})
+			Expect(report.Findings).To(ConsistOf(
+				HaveField("Message", ContainSubstring("stat out/gone.gen.go")),
+			))
+		})
+
+		It("Should read only the first lines of a file for its header", func(
+			ctx SpecContext,
+		) {
+			write("out/late.gen.go", strings.Repeat("// line\n", 20)+goHeader)
+			report := check.NewGeneratedGate(formatters, 1).
+				Run(ctx, resultWith(nil), check.Env{RepoRoot: repoRoot})
+			Expect(report.Findings).To(BeEmpty())
+		})
+
+		It("Should skip a tracked file that is gone from disk", func(ctx SpecContext) {
+			write("out/gone.gen.go", goHeader)
+			Expect(exec.Command("git", "-C", repoRoot, "add", "out/gone.gen.go").Run()).
+				To(Succeed())
+			Expect(
+				os.Remove(filepath.Join(repoRoot, "out", "gone.gen.go")),
+			).To(Succeed())
+			report := check.NewGeneratedGate(formatters, 1).
+				Run(ctx, resultWith(nil), check.Env{RepoRoot: repoRoot})
+			Expect(report.Findings).To(BeEmpty())
+		})
+
+		It("Should report a file that it cannot read", func(ctx SpecContext) {
+			if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+				Skip("this user reads a file with no permissions")
+			}
+			write("out/locked.gen.go", goHeader)
+			locked := filepath.Join(repoRoot, "out", "locked.gen.go")
+			Expect(os.Chmod(locked, 0)).To(Succeed())
+			DeferCleanup(func() { Expect(os.Chmod(locked, 0o644)).To(Succeed()) })
+			report := check.NewGeneratedGate(formatters, 1).
+				Run(ctx, resultWith(nil), check.Env{RepoRoot: repoRoot})
+			Expect(report.Findings).To(ConsistOf(
+				HaveField("Message", ContainSubstring("open out/locked.gen.go")),
 			))
 		})
 
