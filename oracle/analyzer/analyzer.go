@@ -3057,6 +3057,9 @@ func validateUnknownDropFields(c *analysisCtx, typ resolution.Type) {
 		}
 	}
 	for _, f := range fields {
+		if typ.Filter != nil && filterOperatorOverEnum(f.Type, c.table) {
+			continue
+		}
 		if enum, ok := resolution.DropUnknownElem(f.Type, c.table); ok {
 			if len(f.Domains["validate"].Expressions) > 0 {
 				c.report(diagnostics.Errorf(ruleCtx(f.AST),
@@ -3076,30 +3079,16 @@ func validateUnknownDropFields(c *analysisCtx, typ resolution.Type) {
 	}
 }
 
-// paramOnlyInLists reports whether the struct uses its type parameter name only as the
-// element of a field's own T[] list, so an argument that drops unknown values stays in
-// a list.
-func paramOnlyInLists(form resolution.StructForm, name string) bool {
-	var holds func(ref resolution.TypeRef) bool
-	holds = func(ref resolution.TypeRef) bool {
-		if ref.IsTypeParam() && ref.TypeParam.Name == name {
-			return true
-		}
-		return lo.SomeBy(ref.TypeArgs, holds)
-	}
-	if lo.SomeBy(form.Extends, holds) {
+// filterOperatorOverEnum reports whether ref is a filter operator over an enum with
+// `@unknown drop`. An operator holds query values, and a reader matches an unknown
+// value against nothing, so it needs no drop.
+func filterOperatorOverEnum(ref resolution.TypeRef, table *resolution.Table) bool {
+	if !strings.HasPrefix(ref.Name, resolution.FilterNamespace+".") ||
+		len(ref.TypeArgs) != 1 {
 		return false
 	}
-	for _, f := range form.Fields {
-		if f.Type.Name == "Array" && f.Type.ArraySize == nil &&
-			len(f.Type.TypeArgs) == 1 && f.Type.TypeArgs[0].IsTypeParam() {
-			continue
-		}
-		if holds(f.Type) {
-			return false
-		}
-	}
-	return true
+	enum, _, ok := resolution.Dealias(ref.TypeArgs[0], table)
+	return ok && resolution.DropsUnknown(enum)
 }
 
 // reachUnknownDrop returns the enum with `@unknown drop` that ref holds, through its
@@ -3110,18 +3099,7 @@ func reachUnknownDrop(
 	table *resolution.Table,
 	visited set.Set[string],
 ) (resolution.Type, bool) {
-	resolved, ok := ref.Resolve(table)
-	form, _ := resolved.Form.(resolution.StructForm)
-	for i, arg := range ref.TypeArgs {
-		if ok && i < len(form.TypeParams) &&
-			paramOnlyInLists(form, form.TypeParams[i].Name) {
-			if _, isEnum := resolution.DropUnknownElem(
-				resolution.TypeRef{Name: "Array", TypeArgs: []resolution.TypeRef{arg}},
-				table,
-			); isEnum {
-				continue
-			}
-		}
+	for _, arg := range ref.TypeArgs {
 		if enum, ok := reachUnknownDrop(arg, table, visited); ok {
 			return enum, true
 		}
@@ -3129,6 +3107,7 @@ func reachUnknownDrop(
 	if ref.IsTypeParam() {
 		return resolution.Type{}, false
 	}
+	resolved, ok := ref.Resolve(table)
 	if !ok || visited.Contains(resolved.QualifiedName) {
 		return resolution.Type{}, false
 	}
