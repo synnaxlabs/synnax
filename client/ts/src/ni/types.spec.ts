@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { describe, expect, expectTypeOf, it } from "vitest";
-import type * as z from "zod";
+import type { z } from "zod";
 
 import { ni } from "@/ni";
 
@@ -76,15 +76,18 @@ describe("schema types", () => {
 
   it("should keep the types of derived schemas", () => {
     const picked = ni.aiVoltageChannelZ.pick({ key: true, port: true });
+    expect(Object.keys(picked.shape)).toEqual(["key", "port"]);
     expectTypeOf<z.infer<typeof picked>>().toEqualTypeOf<
       Pick<ni.AIVoltageChannel, "key" | "port">
     >();
     const partial = ni.aiVoltageChannelZ.partial();
+    expect(partial.safeParse({}).success).toBe(true);
     expectTypeOf<z.infer<typeof partial>>().toEqualTypeOf<
       Partial<ni.AIVoltageChannel>
     >();
     const extended = ni.aiVoltageChannelZ.extend({ units: ni.unitsZ });
     type Extended = ni.AIVoltageChannel & { units: ni.Units };
+    expect(extended.shape.units).toBe(ni.unitsZ);
     expectTypeOf<z.infer<typeof extended>>().toExtend<Extended>();
     expectTypeOf<Extended>().toExtend<z.infer<typeof extended>>();
     expectTypeOf<z.input<typeof ni.aiVoltageChannelZ>["port"]>().toEqualTypeOf<

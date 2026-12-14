@@ -11,6 +11,6 @@ export * from "@/notation/notation";
 export {
   type Notation,
   NOTATIONS,
-  notationZ,
   type NotationZ,
+  notationZ,
 } from "@/notation/types.gen";
