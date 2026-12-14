@@ -67,33 +67,23 @@ func BenchmarkCommitDataPointerLog(b *testing.B) {
 			samples,
 			c.sealed,
 		), func(b *testing.B) {
-			benchmarkCommitData(b, c.channels, samples, c.sealed, notEarly)
+			benchmarkCommitData(b, c.channels, samples, c.sealed, false)
 		})
 	}
 }
 
-// early is when a writer of data writes its frames before their stamps.
-type early string
-
-const (
-	notEarly early = "never"
-	// earlyOnce writes one frame before its stamps, and every later one after them.
-	earlyOnce early = "once"
-	// earlyAlways writes every frame one frame before its stamps.
-	earlyAlways early = "always"
-)
-
-// BenchmarkCommitEarlyDataPointerLog is BenchmarkCommitDataPointerLog for a writer that
-// writes its frames before their stamps never, once, or always.
+// BenchmarkCommitEarlyDataPointerLog is BenchmarkCommitDataPointerLog on one channel,
+// whose writer writes each frame one frame before its stamps, never or always.
 func BenchmarkCommitEarlyDataPointerLog(b *testing.B) {
-	for _, when := range []early{notEarly, earlyOnce, earlyAlways} {
-		b.Run("early="+string(when), func(b *testing.B) {
-			benchmarkCommitData(b, 1, 125, 0, when)
-		})
-	}
+	b.Run("early=never", func(b *testing.B) {
+		benchmarkCommitData(b, 1, 125, 0, false)
+	})
+	b.Run("early=always", func(b *testing.B) {
+		benchmarkCommitData(b, 1, 125, 0, true)
+	})
 }
 
-func benchmarkCommitData(b *testing.B, channels, samples, sealed int, when early) {
+func benchmarkCommitData(b *testing.B, channels, samples, sealed int, early bool) {
 	b.Helper()
 	db := openBenchDB(b, true, cesium.WithPointerLog())
 	keys := createIndexedChannels(b, db, 1, channels)
@@ -124,13 +114,10 @@ func benchmarkCommitData(b *testing.B, channels, samples, sealed int, when early
 		}
 		return telem.MultiFrame(keys[1:], series)
 	}
-	if when != notEarly {
+	if early {
 		stamp()
 		writeAndCommit(b, data, frame())
 		writeAndCommit(b, data, frame())
-	}
-	if when == earlyOnce {
-		stamp()
 	}
 	b.ReportAllocs()
 	for b.Loop() {
@@ -141,7 +128,7 @@ func benchmarkCommitData(b *testing.B, channels, samples, sealed int, when early
 		writeAndCommit(b, data, f)
 	}
 	b.StopTimer()
-	if when == earlyAlways {
+	if early {
 		stamp()
 		if _, _, err = data.Commit(b.Context(), nil); err != nil {
 			b.Error(err)

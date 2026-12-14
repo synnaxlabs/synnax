@@ -17,7 +17,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium/internal/segment"
-	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -131,20 +130,16 @@ var _ = Describe("Point", func() {
 
 	DescribeTable(
 		"Should read the stream back into one buffer across calls",
-		func(c segment.Config, stream []byte, read func(*segment.Writer) error) {
+		func(c segment.Config, stream []byte, readBack func(*segment.Writer) error) {
 			h, w := open(c, "reuse.seg")
 			Expect(w.Write(stream)).To(Succeed())
-			Expect(read(w)).To(Succeed())
-			var (
-				before, after runtime.MemStats
-				err           error
-			)
+			Expect(readBack(w)).To(Succeed())
+			var before, after runtime.MemStats
 			runtime.ReadMemStats(&before)
 			for range 10 {
-				err = errors.Join(err, read(w))
+				Expect(readBack(w)).To(Succeed())
 			}
 			runtime.ReadMemStats(&after)
-			Expect(err).ToNot(HaveOccurred())
 			Expect(after.TotalAlloc - before.TotalAlloc).
 				To(BeNumerically("<", segment.BlockSize))
 			Expect(h.Close()).To(Succeed())
