@@ -692,6 +692,34 @@ var _ = Describe("ProgramState", func() {
 		})
 	})
 
+	Describe("A function that writes the index", func() {
+		DescribeTable(
+			"Should not move a sample when the index holds more timestamps",
+			func(value telem.Series) {
+				s = channels.NewProgramState([]channels.Digest{
+					{Key: 1, DataType: value.DataType, Index: 2},
+					{Key: 2, DataType: telem.TimestampT, Index: 2},
+				})
+				rt, _ := openHost(s)
+				later := stltest.I64(int64(flushNow + 5*telem.SecondTS))
+				rt.CallVoid(
+					context.Background(),
+					channels.Name,
+					"write_i64",
+					stltest.U32(2),
+					later,
+				)
+				writeValue(s, 1, value)
+				fr, _, _ := s.Flush(telem.Frame[uint32]{}, flushNow)
+				Expect(fr.Get(1).Series[0]).To(MatchSeries(value))
+				Expect(fr.Get(2).Series[0].Len()).To(BeEquivalentTo(2))
+			},
+			Entry("float32", telem.NewSeriesV[float32](1)),
+			Entry("float64", telem.NewSeriesV(1.0)),
+			Entry("string", telem.NewSeriesV("a")),
+		)
+	})
+
 	Describe("Stamp invariants", func() {
 		// Each order mixes body writes (b) with supplied writes stamped behind now (l),
 		// at now (n), and ahead of now (a). A second cycle, 1ns later, makes one body

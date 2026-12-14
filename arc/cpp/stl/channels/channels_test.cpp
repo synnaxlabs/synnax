@@ -1207,6 +1207,24 @@ const int64_t SUPPLIED = FLUSH_NOW.nanoseconds() - 5 * x::telem::SECOND.nanoseco
 const int64_t LATER = FLUSH_NOW.nanoseconds() + 5 * x::telem::SECOND.nanoseconds();
 }
 
+/// @brief it should not move a sample when a function writes the index, with a time
+/// later than now, and one sample.
+TEST(ChannelStateTest, IndexWrite_KeepsSampleWhenIndexIsLonger) {
+    State state(
+        std::vector<Digest>{
+            {.key = 1, .data_type = x::telem::FLOAT64_T, .index = 2},
+            {.key = 2, .data_type = x::telem::TIMESTAMP_T, .index = 2},
+        }
+    );
+    state.write_channel_i64(2, LATER);
+    state.write_channel_f64(1, 1.5);
+    x::telem::Frame out;
+    state.flush_into(out, FLUSH_NOW);
+    ASSERT_EQ(series_of(out, 1).size(), 1);
+    EXPECT_EQ(out.at<double>(1, 0), 1.5);
+    EXPECT_EQ(series_of(out, 2).size(), 2);
+}
+
 TEST(ChannelStateTest, MixedWrites_FlowWriteFirst) {
     auto state = alone_on_index();
     write_stamped(state, 1, 1.0f, SUPPLIED);
