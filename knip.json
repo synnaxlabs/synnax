@@ -52,11 +52,10 @@
       "ignoreDependencies": ["vscode"]
     },
     "x/ts": {
-      "entry": ["src/index.ts!", "src/bench/index.ts"],
+      "entry": ["src/index.ts!"],
       "project": ["src/**/*.ts!"]
     },
     "console": {
-      "entry": ["src/flags/flags.ts!"],
       "project": ["src/**/*.{ts,tsx}!"],
       "ignoreIssues": {
         "src/app/nav/{bar,drawer}/{Bottom,Left,Top}.tsx": ["exports"],
@@ -108,6 +107,9 @@
     "site/www": {
       "entry": ["src/pages/**/*.astro!"],
       "project": ["src/**/*.{ts,tsx,astro}!"]
+    },
+    "configs/bench": {
+      "project": ["*.ts!"]
     },
     "configs/eslint": {
       "project": ["*.ts!", "rules/**/*.ts!"]

@@ -67,20 +67,27 @@ std::string create_version_warning(
 Checker::Checker(
     std::unique_ptr<CheckClient> client,
     const x::telem::TimeSpan poll_freq,
-    std::string client_version,
+    std::shared_ptr<Versions> versions,
     std::string name,
-    const x::telem::TimeSpan clock_skew_threshold
+    const x::telem::TimeSpan clock_skew_threshold,
+    std::shared_ptr<Replayable> replayable
 ):
     client(std::move(client)),
     poll_freq(poll_freq),
-    client_version(std::move(client_version)),
+    versions(std::move(versions)),
+    client_version(this->versions->client_version()),
     name(std::move(name)),
     clock_skew_threshold(clock_skew_threshold.abs()),
+    replayable(std::move(replayable)),
     running(true) {
     this->current_state.client_version = this->client_version;
     this->current_state.clock_skew_threshold = this->clock_skew_threshold;
     this->check();
     this->poll_thread = std::thread([this] { this->run(); });
+}
+
+std::shared_ptr<Replayable> Checker::routes() const {
+    return this->replayable;
 }
 
 Checker::~Checker() {
@@ -107,17 +114,20 @@ State Checker::check() {
 
     x::telem::ClockSkewCalculator skew_calc;
     skew_calc.start();
-    google::protobuf::Empty req;
+    grpc::connectivity::CheckRequest req;
+    req.set_replayable_hash(this->replayable->hash());
     auto [res, err] = this->client->send("/connectivity/check", req);
 
     State snapshot;
     {
         std::lock_guard lk(this->mu);
         if (err) {
+            this->versions->forget_core();
             this->current_state.status = Status::FAILED;
             this->current_state.error = err;
             this->current_state.message = err.message();
         } else {
+            this->replayable->update(res);
             skew_calc.end(x::telem::Timestamp(res.node_time()));
             this->current_state.clock_skew = skew_calc.skew();
             this->current_state.clock_skew_exceeded = skew_calc.exceeds(
@@ -133,6 +143,7 @@ State Checker::check() {
                              << skew_calc.skew().abs() << ".";
             }
             const auto &nv = res.node_version();
+            this->versions->set_core(nv);
             if (nv.empty()) {
                 this->current_state.client_server_compatible = false;
                 if (!this->version_warned) {

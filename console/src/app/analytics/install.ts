@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { invoke } from "@tauri-apps/api/core";
-import z from "zod";
+import * as z from "zod";
 
 /** What this install is, and what this launch knows about the one before it. */
 const installZ = z.object({

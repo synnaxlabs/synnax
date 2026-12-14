@@ -584,8 +584,8 @@ var _ = Describe("Service", func() {
 		It("Should open a session through the auth service", func(ctx SpecContext) {
 			authSvc := MustOpen(auth.OpenService(ctx, auth.ServiceConfig{
 				DB: db,
-				Authenticators: map[auth.Method]auth.Authenticator{
-					auth.MethodOIDC: svc,
+				Authenticators: auth.Authenticators{
+					OIDC: svc,
 				},
 			}))
 			sub := uuid.New().String()
@@ -769,8 +769,8 @@ var _ = Describe("Service", func() {
 			})))
 			authSvc := MustOpen(auth.OpenService(ctx, auth.ServiceConfig{
 				DB: other,
-				Authenticators: map[auth.Method]auth.Authenticator{
-					auth.MethodOIDC: linked,
+				Authenticators: auth.Authenticators{
+					OIDC: linked,
 				},
 			}))
 			sub := uuid.New().String()
@@ -822,8 +822,8 @@ var _ = Describe("Service", func() {
 			stop := StartRun(withIDP.Run)
 			on := MustSucceed(auth.OpenService(ctx, auth.ServiceConfig{
 				DB: other,
-				Authenticators: map[auth.Method]auth.Authenticator{
-					auth.MethodOIDC: withIDP,
+				Authenticators: auth.Authenticators{
+					OIDC: withIDP,
 				},
 			}))
 			code := uuid.New().String()
@@ -844,8 +844,8 @@ var _ = Describe("Service", func() {
 				To(MatchError(query.ErrNotFound))
 			off := MustOpen(auth.OpenService(ctx, auth.ServiceConfig{
 				DB: other,
-				Authenticators: map[auth.Method]auth.Authenticator{
-					auth.MethodOIDC: without,
+				Authenticators: auth.Authenticators{
+					OIDC: without,
 				},
 			}))
 			Expect(off.Authenticate(ctx, token)).Error().

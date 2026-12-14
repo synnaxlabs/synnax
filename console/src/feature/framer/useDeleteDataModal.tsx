@@ -25,7 +25,7 @@ import { Text } from "@synnaxlabs/lyra/text";
 import { Channel, Synnax } from "@synnaxlabs/pluto";
 import { deep, numericTimeRangeZ, TimeRange, TimeStamp } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
-import { z } from "zod";
+import * as z from "zod";
 
 import { CSS } from "@/platform/css";
 import { Modals } from "@/platform/modals";

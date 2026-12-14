@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/x/io/fs"
 	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -101,7 +102,7 @@ var _ = Describe("ReadUnary", func() {
 		w := MustSucceed(db.OpenWriter(ctx, unary.WriterConfig{
 			Start: 10 * telem.SecondTS,
 		}))
-		MustSucceed2(w.WriteUnless(telem.NewSeriesSecondsTSV(10, 11, 12), nil))
+		MustSucceed2(w.WriteUnless(ctx, telem.NewSeriesSecondsTSV(10, 11, 12), nil))
 		MustSucceed(w.Commit(ctx))
 		Expect(w.Close()).To(Succeed())
 		frame := MustSucceed(testutil.ReadUnary(
@@ -109,7 +110,7 @@ var _ = Describe("ReadUnary", func() {
 			db,
 			(11 * telem.SecondTS).Range(13*telem.SecondTS),
 		))
-		Expect(frame.SeriesAt(0).Data).
+		Expect(SeriesAt(frame, 0).Data).
 			To(Equal(telem.NewSeriesSecondsTSV(11, 12).Data))
 	})
 

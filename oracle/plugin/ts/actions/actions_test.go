@@ -67,6 +67,31 @@ var _ = Describe("TS Actions Plugin", func() {
 			})
 		})
 
+		Context("two types with actions in one output", func() {
+			It("Should return an error", func() {
+				source := `
+					@ts output "client/ts/src/counter"
+
+					Counter struct {
+						key uuid
+
+						action Reset {}
+					}
+
+					Gauge struct {
+						key uuid
+
+						action Clear {}
+					}
+				`
+				req := MustGenerateRequest(source, "counter", loader)
+				Expect(p.Generate(req)).Error().To(MatchError(ContainSubstring(
+					"client/ts/src/counter: only one type with actions is allowed per " +
+						"output, found counter.Counter and counter.Gauge",
+				)))
+			})
+		})
+
 		Context("hand-written types", func() {
 			It("Should not emit an actions.gen.ts file", func() {
 				source := `
@@ -323,6 +348,32 @@ var _ = Describe("TS Actions Plugin", func() {
 			)
 
 			It(
+				"Should import a retrieve key that names a type in the same output",
+				func() {
+					source := `
+					@ts output "client/ts/src/counter"
+
+					Key uint32
+
+					Counter struct {
+						key Key
+
+						action Tick {
+						}
+
+						@retrieve key "Key"
+					}
+				`
+					resp := MustGenerate(source, "counter", loader, p)
+					ExpectContent(resp, "actions.gen.ts").
+						ToContain(
+							`import { Counter, keyZ } from "@/counter/types.gen";`,
+							"export const scopedActionZ = actions.scopedZ(keyZ, actionZ);",
+						)
+				},
+			)
+
+			It(
 				"Should lowercase a multi-word type name in parse-error labels",
 				func() {
 					source := `
@@ -471,6 +522,27 @@ var _ = Describe("TS Actions Plugin", func() {
 							"Widget",
 							`from "@/widget/types.gen"`,
 						)
+				},
+			)
+
+			It(
+				"Should import Zod as a namespace",
+				func() {
+					source := `
+					@ts output "client/ts/src/board"
+
+					Board struct {
+						key uuid
+
+						action Rename {
+							name string
+						}
+					}
+				`
+					resp := MustGenerate(source, "board", loader, p)
+					ExpectContent(resp, "actions.gen.ts").
+						ToContain(`import * as z from "zod";`).
+						ToNotContain(`import {  } from "zod";`, `import { z } from "zod";`)
 				},
 			)
 

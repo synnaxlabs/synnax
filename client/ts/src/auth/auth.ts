@@ -7,9 +7,15 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { Context, Middleware, Next, UnaryClient } from "@synnaxlabs/freighter";
+import {
+  type Context,
+  type Middleware,
+  type Next,
+  type UnaryClient,
+  viaTLSProxy,
+} from "@synnaxlabs/freighter";
 import { errors, TimeSpan, url } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { apiKey } from "@/auth/apikey";
 import { oidc } from "@/auth/oidc";
@@ -110,6 +116,8 @@ export interface TokenlessParams {
   insecure?: boolean;
   /** @deprecated Use insecure. Removed in 0.64. */
   secure?: boolean;
+  /** The base URL of a TLS proxy to the Core. See the tlsProxy of the Synnax client. */
+  tlsProxy?: string;
 }
 
 /**
@@ -123,6 +131,7 @@ export const createTokenlessClient = (params: TokenlessParams): UnaryClient => {
   const transport = new Transport({
     url: address,
     insecure: env.resolveInsecure(params) ?? false,
+    connector: params.tlsProxy == null ? undefined : viaTLSProxy(params.tlsProxy),
   });
   transport.use(
     createErrorsMiddleware(address, env.nodeSystem()?.caCertUnsupported === true),
@@ -310,6 +319,7 @@ export class Client {
       credential: () => this.session?.credential,
       onChange: (subject, change) => this.updateOwnCredentials(subject, change),
       onSession: (token, replacement) => this.replaceSession(token, replacement),
+      endSession: async (token, stale) => await this.endSession(token, stale.key),
     });
     this.oidc = new oidc.Client(client);
   }
@@ -329,6 +339,21 @@ export class Client {
     this.authState = { authenticated: true, token, session: replacement };
     if (this.resumeToken != null) this.resumeToken = token;
     this.observer.onSuccess?.(replacement.key);
+  }
+
+  /** Ends a session with its own token; one the Core already ended counts as ended. */
+  private async endSession(token: string, key: string): Promise<void> {
+    try {
+      await this.sendAs(
+        token,
+        session.DELETE_ENDPOINT,
+        { keys: [key] },
+        session.deleteReqZ,
+        session.deleteResZ,
+      );
+    } catch (err) {
+      if (!RETRY_ON.some((e) => e.matches(err))) throw errors.fromUnknown(err);
+    }
   }
 
   /** Replaces the stored credentials and clears auth state for a fresh login. */
@@ -436,15 +461,7 @@ export class Client {
     // a request that fails on the ended session must not log in again mid-delete
     this.forget();
     try {
-      await this.sendAs(
-        authState.token,
-        session.DELETE_ENDPOINT,
-        { keys: [key] },
-        session.deleteReqZ,
-        session.deleteResZ,
-      );
-    } catch (err) {
-      if (!RETRY_ON.some((e) => e.matches(err))) throw errors.fromUnknown(err);
+      await this.endSession(authState.token, key);
     } finally {
       // new credentials set during the delete may have opened a session this logout
       // did not end
@@ -461,11 +478,13 @@ export class Client {
   }
 
   private forget(): void {
+    this.generation += 1;
     this.credentials = undefined;
     this.apiKey = undefined;
     this.oidcCredentials = undefined;
     this.loadAPIKey = undefined;
     this.resumeToken = undefined;
+    this.authenticating = undefined;
   }
 
   /**

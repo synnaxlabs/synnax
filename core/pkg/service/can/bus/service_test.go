@@ -28,6 +28,7 @@ import (
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -52,11 +53,10 @@ var _ = Describe("Service", func() {
 
 	newBus := func() bus.Bus {
 		return bus.Bus{
-			Rack:      rackKey,
-			Name:      "Engine bus",
-			Backend:   bus.BackendSocketcan,
-			Interface: "can0",
-			Bitrate:   500000,
+			Rack:    rackKey,
+			Name:    "Engine bus",
+			Adapter: bus.Adapter{Variant: bus.SocketcanAdapter{Interface: "can0"}},
+			Bitrate: 500000,
 		}
 	}
 	create := func(ctx context.Context) bus.Bus {
@@ -127,7 +127,7 @@ var _ = Describe("Service", func() {
 
 		It("Should refuse an empty interface", func(ctx SpecContext) {
 			s := newBus()
-			s.Interface = ""
+			s.Adapter = bus.Adapter{Variant: bus.SocketcanAdapter{}}
 			Expect(svc.NewWriter(tx).Create(ctx, &s)).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("interface")),
@@ -163,13 +163,13 @@ var _ = Describe("Service", func() {
 			Expect(svc.NewWriter(tx).Apply(ctx, uuid.New())).To(Succeed())
 		})
 
-		It("Should set the bitrate and keep the interface", func(ctx SpecContext) {
+		It("Should set the bitrate and keep the adapter", func(ctx SpecContext) {
 			s := create(ctx)
 			Expect(svc.NewWriter(tx).
 				Apply(ctx, s.Key, set([]string{"bitrate"}, 250000))).
 				To(Succeed())
 			Expect(retrieve(ctx, s.Key).Bitrate).To(Equal(uint32(250000)))
-			Expect(retrieve(ctx, s.Key).Interface).To(Equal("can0"))
+			Expect(retrieve(ctx, s.Key).Adapter).To(Equal(s.Adapter))
 		})
 
 		It("Should turn on CAN FD", func(ctx SpecContext) {
@@ -301,7 +301,7 @@ var _ = Describe("Service", func() {
 				})).To(Succeed())
 			})
 		})
-		names := func(ctx context.Context, o bus.Order) []string {
+		names := func(ctx SpecContext, o bus.Order) []string {
 			GinkgoHelper()
 			var res []bus.Bus
 			Expect(svc.NewRetrieve().OrderBy(o).Entries(&res).Exec(ctx, env.DB)).
@@ -310,30 +310,13 @@ var _ = Describe("Service", func() {
 				return strings.CutPrefix(p.Name, prefix)
 			})
 		}
-		DescribeTable(
-			"Should walk the buses by name, ignoring case",
-			func(ctx SpecContext, dir gorp.Direction, expected []string) {
-				Expect(names(ctx, bus.OrderByName(dir))).To(Equal(expected))
+		svctestutil.DescribeNameOrder(
+			"buses",
+			bus.OrderByName,
+			func(dir gorp.Direction) bus.Order {
+				return bus.OrderByNameAfter(dir, breaker.Name, breaker.Key)
 			},
-			Entry(
-				"ascending",
-				gorp.DirectionAsc,
-				[]string{"amber", "Breaker", "Valve"},
-			),
-			Entry(
-				"descending",
-				gorp.DirectionDesc,
-				[]string{"Valve", "Breaker", "amber"},
-			),
-		)
-		DescribeTable(
-			"Should start strictly past the name and key",
-			func(ctx SpecContext, dir gorp.Direction, expected []string) {
-				o := bus.OrderByNameAfter(dir, breaker.Name, breaker.Key)
-				Expect(names(ctx, o)).To(Equal(expected))
-			},
-			Entry("ascending", gorp.DirectionAsc, []string{"Valve"}),
-			Entry("descending", gorp.DirectionDesc, []string{"amber"}),
+			names,
 		)
 	})
 })
@@ -361,26 +344,17 @@ var _ = Describe("Channels", func() {
 		}))
 		rackKey = rackSvc.EmbeddedKey
 		svc = MustOpen(bus.OpenService(ctx, bus.ServiceConfig{DB: db, Status: stat}))
-		channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
-			Channel: node.Channel,
-			TS:      node.Storage.TS,
-			Framer:  node.Framer,
-			DB:      db,
-			HostKey: node.Identity.HostKey,
-			Status:  stat,
-			Group:   groups,
-		}))
+		channelSvc = channeltestutil.OpenService(ctx, node, stat, groups)
 		ch = MustSucceed(channeltestutil.CreateVirtual(ctx, db, channelSvc, 4))
 	})
 
 	createWithChannels := func(ctx context.Context) bus.Bus {
 		GinkgoHelper()
 		p := bus.Bus{
-			Rack:      rackKey,
-			Name:      "Engine bus",
-			Backend:   bus.BackendSocketcan,
-			Interface: "can0",
-			Bitrate:   500000,
+			Rack:    rackKey,
+			Name:    "Engine bus",
+			Adapter: bus.Adapter{Variant: bus.SocketcanAdapter{Interface: "can0"}},
+			Bitrate: 500000,
 			Reads: map[string]bus.ReadChannels{
 				"entry#message": {
 					Index:    ch[0],
@@ -457,6 +431,37 @@ var _ = Describe("Channels", func() {
 		Expect(retrieve(ctx, p.Key).Writes["target#cmd"].Channel).To(BeZero())
 	})
 
+	Describe("DropDangling", func() {
+		It("Should drop the channels that do not exist and report it", func(
+			ctx SpecContext,
+		) {
+			deleteChannel(ctx, ch[2])
+			deleteChannel(ctx, ch[3])
+			b := bus.Bus{
+				Reads: map[string]bus.ReadChannels{
+					"entry#message": {
+						Index:    ch[0],
+						Channels: map[string]channel.Key{"/rpm": ch[1], "/temp": ch[2]},
+					},
+				},
+				Writes: map[string]bus.WriteChannel{"target#cmd": {Channel: ch[3]}},
+			}
+			tx := DeferClose(db.OpenTx())
+			Expect(svc.DropDangling(ctx, tx, &b)).To(BeTrue())
+			Expect(b.Reads["entry#message"].Index).To(Equal(ch[0]))
+			Expect(b.Reads["entry#message"].Channels).
+				To(Equal(map[string]channel.Key{"/rpm": ch[1]}))
+			Expect(b.Writes["target#cmd"].Channel).To(BeZero())
+		})
+
+		It("Should report no drop when every channel exists", func(ctx SpecContext) {
+			b := bus.Bus{Writes: map[string]bus.WriteChannel{"t#c": {Channel: ch[3]}}}
+			tx := DeferClose(db.OpenTx())
+			Expect(svc.DropDangling(ctx, tx, &b)).To(BeFalse())
+			Expect(b.Writes["t#c"].Channel).To(Equal(ch[3]))
+		})
+	})
+
 	It("Should replace the reads as one set", func(ctx SpecContext) {
 		p := createWithChannels(ctx)
 		reads := map[string]bus.ReadChannels{
@@ -482,6 +487,45 @@ var _ = Describe("Channels", func() {
 			))
 		})).To(Succeed())
 		Expect(retrieve(ctx, p.Key).Writes).To(Equal(writes))
+	})
+
+	It("Should set one entry of the reads and keep the others", func(ctx SpecContext) {
+		p := createWithChannels(ctx)
+		read := bus.ReadChannels{
+			Index:    ch[0],
+			Channels: map[string]channel.Key{"/alt": ch[2]},
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Apply(ctx, p.Key, bus.NewSetAction(
+				bus.SetPayload{Path: []string{"reads", "entry#other"}, Value: read},
+			))
+		})).To(Succeed())
+		Expect(retrieve(ctx, p.Key).Reads).To(Equal(map[string]bus.ReadChannels{
+			"entry#message": p.Reads["entry#message"],
+			"entry#other":   read,
+		}))
+	})
+
+	It("Should remove one entry of the writes and keep the others", func(
+		ctx SpecContext,
+	) {
+		p := createWithChannels(ctx)
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := svc.NewWriter(tx).Apply(ctx, p.Key, bus.NewSetAction(
+				bus.SetPayload{
+					Path:  []string{"writes", "target#valve"},
+					Value: bus.WriteChannel{Channel: ch[2]},
+				},
+			)); err != nil {
+				return err
+			}
+			return svc.NewWriter(tx).Apply(ctx, p.Key, bus.NewRemoveAction(
+				bus.RemovePayload{Path: []string{"writes"}, Key: "target#cmd"},
+			))
+		})).To(Succeed())
+		Expect(retrieve(ctx, p.Key).Writes).To(Equal(map[string]bus.WriteChannel{
+			"target#valve": {Channel: ch[2]},
+		}))
 	})
 
 	DescribeTable(

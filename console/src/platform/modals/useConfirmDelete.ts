@@ -25,7 +25,8 @@ interface UseConfirmDeleteProps {
   plural?: string;
   /** Dotted breadcrumb path for the header. Defaults to `${type}.Delete`. */
   title?: string;
-  icon?: string;
+  /** The header icon, or its registry name. Defaults to the icon named by `type`. */
+  icon?: Icon.ReactElement | string;
   description?: string;
 }
 

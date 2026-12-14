@@ -14,7 +14,8 @@ A free self-hosted runner takes the oldest queued job, so without this gate a gr
 whose build ends first takes the test bots from the groups ahead of it. A group goes on
 when it is among the first `slots` groups that wait for checks, or when the nearest
 group ahead of it that runs the integration suite queued its test bot jobs or never
-will.
+will. A group that waits longer than MAX_WAIT_SECONDS goes on, so a slow group ahead
+delays it but cannot fail it.
 
 Usage: wait_for_turn.py <head-sha> <slots>. Reads GH_TOKEN and GITHUB_REPOSITORY.
 Exits non-zero when the group leaves the merge queue.
@@ -39,6 +40,7 @@ INTEGRATION = ("Integration", "integration")
 GATE = " / Wait for turn"
 TEST_BOT_JOBS = " / Test (ubuntu) / "
 POLL_SECONDS = 30
+MAX_WAIT_SECONDS = 45 * 60
 MAX_BACKOFF_SECONDS = 300
 REQUEST_TIMEOUT_SECONDS = 30
 API = "https://api.github.com"
@@ -70,6 +72,28 @@ class Http:
     ) -> None:
         self.token = token
         self.urlopen = urlopen
+        self.rest_calls = 0
+        self.limits = "remaining= used="
+
+    def _count(self, url: str, headers: Any) -> None:
+        if url.startswith(f"{API}/graphql"):
+            return
+        self.rest_calls += 1
+        if headers is not None and headers.get("X-RateLimit-Remaining") is not None:
+            left = headers.get("X-RateLimit-Remaining")
+            self.limits = f"remaining={left} used={headers.get('X-RateLimit-Used', '')}"
+
+    def report(self) -> None:
+        """Prints the REST requests of the job and the last rate limit headers, in the
+        form of gh_api.sh."""
+        total = self.rest_calls
+        if temp := os.environ.get("RUNNER_TEMP"):
+            path = os.path.join(temp, "gh_rest_calls")
+            with open(path, "a") as f:
+                f.write(f"{self.rest_calls}\n")
+            with open(path) as f:
+                total = sum(int(n) for n in f.read().split())
+        print(f"gh-rest: job={total} {self.limits}", file=sys.stderr, flush=True)
 
     def __call__(self, url: str, body: dict[str, Any] | None) -> Any:
         req = urllib.request.Request(
@@ -82,8 +106,10 @@ class Http:
         )
         try:
             with self.urlopen(req, timeout=REQUEST_TIMEOUT_SECONDS) as resp:
+                self._count(url, getattr(resp, "headers", None))
                 return json.load(resp)
         except urllib.error.HTTPError as e:
+            self._count(url, e.headers)
             if e.code in (403, 429) and (
                 e.headers.get("Retry-After")
                 or e.headers.get("X-RateLimit-Remaining") == "0"
@@ -110,6 +136,10 @@ class GitHub:
         self.repository = repository
         self.request = request
         self.run_ids: dict[str, int] = {}
+        # The gate job name that a read of all jobs found for a group.
+        self.gates: dict[str, str] = {}
+        # The groups whose integration suite was skipped, which stays so.
+        self.skipped: set[str] = set()
 
     def queue(self) -> list[Entry]:
         owner, name = self.repository.split("/")
@@ -151,8 +181,24 @@ class GitHub:
             batch = self.request(url, None)["jobs"]
             jobs.update((j["name"], j) for j in batch)
             if len(batch) < 100:
-                return jobs
+                break
             page += 1
+        for name in INTEGRATION:
+            if name + GATE in jobs:
+                self.gates[sha] = name + GATE
+        return jobs
+
+    def gate(self, sha: str) -> dict[str, Any] | None:
+        """The latest check run of the gate job of the group at sha, which costs one
+        request where the jobs can take two. None when no read of the jobs found the
+        gate yet, and an empty dict when its check run does not exist yet."""
+        name = self.gates.get(sha)
+        if name is None:
+            return None
+        query = urllib.parse.urlencode({"check_name": name, "filter": "latest"})
+        url = f"{API}/repos/{self.repository}/commits/{sha}/check-runs?{query}"
+        runs: list[dict[str, Any]] = self.request(url, None)["check_runs"]
+        return runs[0] if runs else {}
 
 
 def _integration(jobs: dict[str, dict[str, Any]], suffix: str = "") -> dict[str, Any]:
@@ -194,9 +240,16 @@ def ready(github: GitHub, *, sha: str, slots: int) -> bool:
     if rank <= slots:
         return True
     for ahead in reversed(shas[: rank - 1]):
+        if ahead in github.skipped:
+            continue
+        # Only a gate that passed needs the jobs, to find the test bot jobs.
+        gate = github.gate(ahead)
+        if gate is not None and gate.get("conclusion") != "success":
+            return gate.get("status") == "completed"
         jobs = github.jobs(ahead)
         if _integration(jobs).get("status") != "completed":
             return through(jobs)
+        github.skipped.add(ahead)
     return True
 
 
@@ -206,10 +259,16 @@ def wait(
     sha: str,
     slots: int,
     sleep: Callable[[float], None] = time.sleep,
+    clock: Callable[[], float] = time.monotonic,
 ) -> None:
-    """Blocks until the group at sha may queue its test bot jobs."""
+    """Blocks until the group at sha may queue its test bot jobs, or for at most
+    MAX_WAIT_SECONDS."""
     delay: float = POLL_SECONDS
+    start = clock()
     while True:
+        if clock() - start >= MAX_WAIT_SECONDS:
+            print(f"waited {MAX_WAIT_SECONDS // 60} min, going on", flush=True)
+            return
         try:
             if ready(github, sha=sha, slots=slots):
                 return
@@ -222,11 +281,12 @@ def wait(
 
 def main() -> None:
     sha, slots = sys.argv[1], int(sys.argv[2])
-    github = GitHub(
-        repository=os.environ["GITHUB_REPOSITORY"],
-        request=Http(token=os.environ["GH_TOKEN"]),
-    )
-    wait(github, sha=sha, slots=max(slots, 1))
+    http = Http(token=os.environ["GH_TOKEN"])
+    github = GitHub(repository=os.environ["GITHUB_REPOSITORY"], request=http)
+    try:
+        wait(github, sha=sha, slots=max(slots, 1))
+    finally:
+        http.report()
 
 
 if __name__ == "__main__":

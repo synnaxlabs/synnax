@@ -123,14 +123,9 @@ TEST_F(SchedulerTest, RunsTheNextSequentialStepOnTheSettlePassSoItObservesPriorW
     v.on_next = [&order](node::Context &) { order.emplace_back("V"); };
     first_node.on_next = [&order](node::Context &) { order.emplace_back("first"); };
     second_node.on_next = [&order](node::Context &) { order.emplace_back("second"); };
-    auto first = parallel_scope("first", {stratum_of({ir::node_member("first_node")})});
-    auto second = parallel_scope(
-        "second",
-        {stratum_of({ir::node_member("second_node")})}
-    );
-    ir::Transition t;
-    t.on = ir::Handle{"first_node", "output"};
-    t.target = step_key_target("second");
+    auto first = node_scope("first", "first_node");
+    auto second = node_scope("second", "second_node");
+    const auto t = output_transition("first_node", step_key_target("second"));
     auto main = sequential_scope(
         "main",
         {ir::scope_member(std::move(first)), ir::scope_member(std::move(second))},
@@ -203,10 +198,8 @@ TEST_F(SchedulerTest, ReFiresAnEntryNodeWhenItsScopeReActivates) {
     auto &trigger = mock("trigger", {true});
     fire_on_cycles(trigger, {1, 3});
     auto &entry_node = mock("A", {true});
-    auto first = parallel_scope("first", {stratum_of({ir::node_member("A")})});
-    ir::Transition t;
-    t.on = ir::Handle{"A", "output"};
-    t.target = exit_target();
+    auto first = node_scope("first", "A");
+    const auto t = output_transition("A", exit_target());
     auto main = sequential_scope("main", {ir::scope_member(std::move(first))}, {t});
     const auto s = build(
         triggered_program({ir_node("A", {"output"})}, std::move(main))
@@ -224,10 +217,8 @@ TEST_F(SchedulerTest, DoesNotReFireAOnceEntryNodeWhenItsScopeReActivates) {
     auto &trigger = mock("trigger", {true});
     fire_on_cycles(trigger, {1, 3});
     auto &once = mock("once_node", {true});
-    auto first = parallel_scope("first", {stratum_of({ir::node_member("once_node")})});
-    ir::Transition t;
-    t.on = ir::Handle{"once_node", "output"};
-    t.target = exit_target();
+    auto first = node_scope("first", "once_node");
+    const auto t = output_transition("once_node", exit_target());
     auto main = sequential_scope("main", {ir::scope_member(std::move(first))}, {t});
     main.activations = {
         {.on = ir::Handle{"trigger", "output"}, .kind = ir::EdgeKind::Conditional}
@@ -264,18 +255,7 @@ TEST_F(SchedulerTest, CompletesAStepWithoutOutputsOncePerActivation) {
     auto &trigger = mock("trigger", {true});
     fire_on_cycles(trigger, {1, 3});
     auto &only = mock("only_node");
-    auto only_scope = parallel_scope(
-        "only",
-        {stratum_of({ir::node_member("only_node")})}
-    );
-    auto main = sequential_scope(
-        "main",
-        {ir::scope_member(std::move(only_scope))},
-        {done_transition("only_node", exit_target())}
-    );
-    const auto s = build(
-        triggered_program({reader_node("only_node")}, std::move(main))
-    );
+    const auto s = build(terminal_step_program());
     s->next(tick(x::telem::MICROSECOND));
     EXPECT_EQ(only.next_called, 1);
     s->next(tick(2 * x::telem::MICROSECOND));
@@ -300,10 +280,7 @@ TEST_F(SchedulerTest, HoldsTheStepUntilItsNodeWithoutOutputsRuns) {
         "first",
         {stratum_of({ir::node_member("src")}), stratum_of({ir::node_member("sink")})}
     );
-    auto second_scope = parallel_scope(
-        "second",
-        {stratum_of({ir::node_member("second_node")})}
-    );
+    auto second_scope = node_scope("second", "second_node");
     auto main = sequential_scope(
         "main",
         {ir::scope_member(std::move(first_scope)),

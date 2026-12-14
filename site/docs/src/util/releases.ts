@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { breaker, TimeSpan } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 export type Product = "console" | "core" | "driver" | "desktop";
 const PRODUCTS: readonly Product[] = ["console", "core", "driver", "desktop"];

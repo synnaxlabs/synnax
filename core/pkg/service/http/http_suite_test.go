@@ -60,15 +60,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		DB:        db,
 		NameRules: NameRules(),
 	}))
-	channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
-		Channel: node.Channel,
-		TS:      node.Storage.TS,
-		Framer:  node.Framer,
-		DB:      db,
-		HostKey: node.Identity.HostKey,
-		Status:  statusSvc,
-		Group:   groupSvc,
-	}))
+	channelSvc = OpenService(ctx, node, statusSvc, groupSvc)
 	enumerationSvc = MustOpen(enumeration.OpenService(
 		ctx,
 		enumeration.ServiceConfig{DB: db},
@@ -121,7 +113,6 @@ func openRacks(ctx context.Context) *rack.Service {
 	}))
 }
 
-// createServer creates an HTTP server under key on the rack rk.
 func createServer(ctx context.Context, svc *http.Service, rk rack.Key, key server.Key) {
 	GinkgoHelper()
 	srv := server.Server{

@@ -9,7 +9,7 @@
 
 import { type patch, zod } from "@synnaxlabs/x";
 import type { Draft } from "immer";
-import { z } from "zod";
+import * as z from "zod";
 
 import { actions } from "@/actions";
 import {
@@ -24,8 +24,7 @@ import { rack } from "@/rack";
 const documentZ = z.object({
   rack: rack.keyZ,
   name: z.string(),
-  backend: busZ.shape.backend,
-  interface: busZ.shape.interface,
+  adapter: busZ.shape.adapter,
   bitrate: busZ.shape.bitrate,
   fd: zod.nullToUndefined(busZ.shape.fd),
   listenOnly: busZ.shape.listenOnly,

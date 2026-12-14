@@ -15,8 +15,8 @@
 
 #include "gtest/gtest.h"
 
-#include "client/cpp/device/types.gen.h"
 #include "client/cpp/rack/proto.gen.h"
+#include "client/cpp/tcp/server/types.gen.h"
 #include "client/cpp/testutil/testutil.h"
 #include "x/cpp/defer/defer.h"
 #include "x/cpp/testutil/testutil.h"
@@ -226,7 +226,7 @@ public:
 
     std::pair<grpc::connectivity::CheckResponse, x::errors::Error> send_with(
         const std::string &,
-        google::protobuf::Empty &,
+        grpc::connectivity::CheckRequest &,
         const freighter::SendOptions &
     ) override {
         grpc::connectivity::CheckResponse res;
@@ -506,24 +506,21 @@ TEST(stateTests, RetriesAFailedResend) {
 TEST(stateTests, WritesDeviceStatusOnTheNextHeartbeat) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
     const auto rack = ASSERT_NIL_P(client->racks.create("device_status_rack"));
-    synnax::device::Device dev{
-        .key = x::uuid::create().to_string(),
+    synnax::tcp::server::Server server{
         .rack = rack.key,
-        .location = "heartbeat",
-        .make = "test_make",
-        .model = "test_model",
         .name = "heartbeat",
+        .address = {.host = "127.0.0.1", .port = 9},
     };
-    ASSERT_NIL(client->devices.create(dev));
-    const auto device = synnax::device::resource_id(dev.key);
+    ASSERT_NIL(client->tcp.servers.create(server));
+    const auto device = synnax::tcp::server::resource_id(server.key);
     const auto transport = std::make_shared<OwnerWriteCounter>(device);
     client->statuses = synnax::status::Client(nullptr, transport, nullptr, nullptr);
     const auto ctx = create_context(client, rack.key);
     ctx->set_device_status(
-        synnax::device::Status{
+        synnax::status::Status<x::json::json>{
             .variant = ::synnax::status::VARIANT_SUCCESS,
             .message = "Device connected",
-            .details = {.rack = rack.key, .connected = true},
+            .details = {{"connected", true}},
             .owner = device,
         }
     );
@@ -625,6 +622,32 @@ TEST(stateTests, HealthOverridesAlerts) {
     EXPECT_EQ(with_alerts(Health{}, {first, second}).message, "Driver is running");
 }
 
+/// @brief it should report a raised notice over a success, add its description to an
+/// error, and keep a warning.
+TEST(stateTests, ReportsNoticesByHealth) {
+    const auto notice = std::make_shared<Alert>();
+    const Health error{
+        .variant = synnax::status::VARIANT_ERROR,
+        .message = "e",
+        .description = "Why.",
+    };
+    const Health warning{.variant = synnax::status::VARIANT_WARNING, .message = "w"};
+    EXPECT_EQ(with_notices(error, {notice}).description, "Why.");
+    notice->raise(
+        Health{
+            .variant = synnax::status::VARIANT_WARNING,
+            .message = "n",
+            .description = "Notice.",
+        }
+    );
+    EXPECT_EQ(with_notices(Health{}, {notice}).message, "n");
+    const auto added = with_notices(error, {notice});
+    EXPECT_EQ(added.message, "e");
+    EXPECT_EQ(added.description, "Why. Notice.");
+    EXPECT_EQ(with_notices(warning, {notice}).message, "w");
+    EXPECT_EQ(with_notices(warning, {notice}).description, "");
+}
+
 /// @brief it should warn while the clock skew to the Core exceeds the threshold, and
 /// return to its health once the skew is back under it.
 TEST(stateTests, WarnsOnClockSkew) {
@@ -635,7 +658,7 @@ TEST(stateTests, WarnsOnClockSkew) {
     client->connectivity = std::make_shared<synnax::connection::Checker>(
         std::move(check_transport),
         x::telem::HOUR,
-        "0.0.0",
+        std::make_shared<synnax::connection::Versions>("0.0.0"),
         "",
         x::telem::SECOND
     );

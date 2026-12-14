@@ -20,15 +20,15 @@ from synnax import channel as channel_, rack as rack_, status as status_
 from synnax.resource import ID
 from x import filter
 
-BACKEND_SOCKETCAN: Literal["socketcan"] = "socketcan"
-
-
-Backend = Literal["socketcan"]
-
 ORDER_FIELD_NAME: Literal["name"] = "name"
 
 
 OrderField = Literal["name"]
+
+BACKEND_SOCKETCAN: Literal["socketcan"] = "socketcan"
+
+
+Backend = Literal["socketcan"]
 
 Key: TypeAlias = UUID
 
@@ -80,13 +80,27 @@ class Order(BaseModel):
     descending: bool = False
 
 
+class SocketcanAdapter(BaseModel):
+    """Reaches the bus through a Linux SocketCAN network interface."""
+
+    backend: Literal["socketcan"] = "socketcan"
+    interface: str = Field(min_length=1)
+
+
+# Is the CAN adapter that the Driver opens to reach a bus.
+Adapter = Annotated[
+    SocketcanAdapter,
+    Field(discriminator="backend"),
+]
+
+
 class StatusDetails(BaseModel):
     """Identifies the bus and rack that a status pertains to.
 
     Attributes:
         rack: Is the key of the rack the bus belongs to.
         bus: Is the key of the bus.
-        connected: Is true when a task on the bus holds its interface open.
+        connected: Is true when a task on the bus holds its adapter open.
     """
 
     rack: rack_.Key = Field(ge=0, le=4294967295)
@@ -170,15 +184,13 @@ class RetrieveRequest(BaseModel):
 
 
 class Bus(BaseModel):
-    """Is a CAN bus that a rack's Driver reaches through a network interface.
+    """Is a CAN bus that a rack's Driver reaches through a CAN adapter.
 
     Attributes:
         key: Uniquely identifies the bus.
         rack: Is the key of the rack whose Driver opens the bus.
         name: Is a human-readable name for the bus.
-        backend: Is the driver library that the Driver reaches the bus through.
-        interface: Is the name of the network interface that the Driver opens to reach
-            the bus, such as can0.
+        adapter: Is the CAN adapter that the Driver opens to reach the bus.
         bitrate: Is the nominal bitrate of the bus, in bits/s.
         fd: Configures CAN FD. Absent when the bus carries only classic frames.
         listen_only: Is true when the Driver never sends or acknowledges a frame on the
@@ -195,8 +207,7 @@ class Bus(BaseModel):
     key: Key = Field(default_factory=uuid4)
     rack: rack_.Key = Field(gt=0, le=4294967295)
     name: str = Field(min_length=1)
-    backend: Backend = "socketcan"
-    interface: str = Field(min_length=1)
+    adapter: Adapter
     bitrate: int = Field(default=500000, gt=0, le=4294967295)
     fd: FD | None = None
     listen_only: bool = False

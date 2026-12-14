@@ -72,8 +72,11 @@ var (
 	// of deletes, and the channels that they deleted keep their data.
 	ErrDeletesDamaged = errors.New("damaged channel deletes")
 	// ErrMetaInvalid marks an error of the error handler: Open skipped a channel
-	// directory whose metadata is missing or invalid, or whose index Open could not
-	// load.
+	// directory whose metadata is missing or invalid, or, on the old layout, whose
+	// index Open could not load. It also marks the error of a retrieve, read, write, or
+	// time range delete that names the key of a skipped directory, and of a create of a
+	// channel with that key as its index. On the pointer log layout, the samples of a
+	// data channel whose index Open skipped stay readable and deletable.
 	ErrMetaInvalid = meta.ErrInvalid
 	// ErrTornDomains marks an error of the error handler: Open dropped the domains of a
 	// channel that a crash left torn, with their data.
@@ -249,9 +252,10 @@ func (db *DB) Run(ctx context.Context) error {
 // returns nil once all are closed. Close waits for the removals of deleted channels. It
 // starts none, except the removal of an index that a removal it waits for frees, so the
 // next Open removes the files of a deleted channel that is open when Close starts. On
-// the pointer log layout, neither Run's return nor Close waits for open writers and
-// iterators. After Run returns, make no call on them but Close: the Close of a writer
-// then returns ErrDBClosed at once, and only closes its own files.
+// the pointer log layout, Run's return waits for each writer Sync or Close and each
+// DeleteTimeRange in progress, but neither Run's return nor Close waits for open
+// writers and iterators. After Run returns, make no call on them but Close: the Close
+// of a writer then returns ErrDBClosed at once, and only closes its own files.
 func (db *DB) Close() error {
 	db.guard.check()
 	first, err := db.run.Close()
@@ -275,12 +279,13 @@ func (db *DB) Close() error {
 		cancel()
 		return db.engine.run(done, db.removeDeleted)
 	}
-	db.mu.Lock()
-	defer db.mu.Unlock()
 	// A running removal can free its index and start that index's removal, which this
 	// wait covers too. The releases below then find no removal running, so each keeps
-	// the files of its index for the next Open.
+	// the files of its index for the next Open. The wait holds no lock, so a call that
+	// passed the closed check before Close does not wait for the removals.
 	db.removals.Wait()
+	db.mu.Lock()
+	defer db.mu.Unlock()
 	// A data channel releases its retain on its index once it closes, so the data
 	// channels close before the indexes.
 	for key, u := range db.mu.dbs.unary {

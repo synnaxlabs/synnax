@@ -62,8 +62,8 @@ stamps = int(start) + np.arange(SAMPLE_COUNT, dtype=np.int64) * int(RATE.period)
 # Generate a sine wave with some noise as our data
 data = np.sin(np.linspace(1, 10, SAMPLE_COUNT)) * 20 + np.random.randn(SAMPLE_COUNT)
 
-# Write the data to the Synnax cluster through the channels. Note that we need to write
-# to the index channel first, otherwise our write will fail.
+# Write the data to the Synnax cluster through the channels. The write to the index
+# channel must come first, or the data write fails.
 time_channel.write(start, stamps)
 data_channel.write(start, data)
 

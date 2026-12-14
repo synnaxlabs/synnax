@@ -10,7 +10,6 @@
 import "@/platform/task/Form.css";
 
 import {
-  type device,
   DisconnectedError,
   type rack,
   status,
@@ -71,9 +70,9 @@ export const useFlushFirst = (flush: Flush): void => {
 
 export interface getInitialValuesParams {
   client: Synnax;
-  deviceKey?: device.Key;
+  deviceKey?: string;
   /** The devices the task starts on, deviceKey included. */
-  deviceKeys: device.Key[];
+  deviceKeys: string[];
   config?: unknown;
 }
 
@@ -87,7 +86,7 @@ export interface FormTabProps {
   taskKey: task.Key;
 }
 
-export interface Forms extends Record<string, FC<FormTabProps>> {}
+export interface Forms extends Record<string, Panel.LazyComponent<FormTabProps>> {}
 
 // Puts each class instance of original, such as a DataType, back in copy, where
 // structuredClone made it a plain object.

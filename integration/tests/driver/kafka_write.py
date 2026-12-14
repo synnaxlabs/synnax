@@ -11,6 +11,7 @@ import re
 from collections.abc import Callable
 
 import synnax as sy
+from framework.utils import create_indexed_pair
 from synnax import kafka
 from tests.driver.kafka_task import (
     KafkaWriteTaskCase,
@@ -172,12 +173,9 @@ class KafkaWriteEachChannel(KafkaWriteTaskCase):
     @staticmethod
     def create_channels(client: sy.Synnax) -> list[kafka.WriteTarget]:
         x, y = (
-            create_channel(
-                client,
-                name=f"kafka_point_{axis}_cmd",
-                data_type=sy.DataType.FLOAT64,
-                index=create_index(client, f"kafka_point_{axis}_cmd_time").key,
-            )
+            create_indexed_pair(
+                client, f"kafka_point_{axis}_cmd", data_type=sy.DataType.FLOAT64
+            ).key
             for axis in ("x", "y")
         )
         return [

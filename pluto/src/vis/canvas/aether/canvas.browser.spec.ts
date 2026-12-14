@@ -11,7 +11,7 @@ import interVariable from "@fontsource-variable/inter/files/inter-latin-standard
 import { theme } from "@synnaxlabs/lyra/theme";
 import { box } from "@synnaxlabs/x";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { aether } from "@/aether/aether";
 import { aetherTest } from "@/aether/testutil";

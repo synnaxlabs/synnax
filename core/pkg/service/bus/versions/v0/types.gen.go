@@ -76,6 +76,10 @@ type ReadEntry struct {
 	// Messages are the messages the device sends. Each frame is read as the message
 	// whose match rule it meets.
 	Messages []icd.ReadMessage `json:"messages" msgpack:"messages"`
+	// StartRequest is the request that the device must receive once each time the
+	// connection opens, before it sends, such as a subscribe message. The task frames
+	// it with the framing of the ICD. Empty when the device needs none.
+	StartRequest []byte `json:"start_request" msgpack:"start_request"`
 	// Poll is the query that asks the device to send. Absent when the device sends on
 	// its own.
 	Poll *Poll `json:"poll,omitzero" msgpack:"poll,omitempty"`

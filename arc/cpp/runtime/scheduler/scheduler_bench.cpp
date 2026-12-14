@@ -32,14 +32,21 @@ using x::bench::run_with_alloc_tracking;
 /// @brief minimal node implementation for benchmarks. Avoids the tracking
 /// overhead of the test MockNode so measurements reflect scheduler cost.
 /// Output names live in ir::Node::outputs; this node fires mark_changed
-/// for every declared truthy ordinal each cycle.
+/// for every declared truthy ordinal each cycle, or in its first cycle only when
+/// once is set.
 class BenchNode final : public node::Node {
 public:
     std::vector<bool> truthy;
+    /// @brief makes the node fire in its first cycle only.
+    bool once;
+    bool fired = false;
 
-    explicit BenchNode(std::vector<bool> t = {}): truthy(std::move(t)) {}
+    explicit BenchNode(std::vector<bool> t = {}, const bool once = false):
+        truthy(std::move(t)), once(once) {}
 
     x::errors::Error next(node::Context &ctx) override {
+        if (this->once && this->fired) return x::errors::NIL;
+        this->fired = true;
         for (size_t i = 0; i < this->truthy.size(); ++i)
             if (this->truthy[i]) ctx.mark_changed(i);
         return x::errors::NIL;
@@ -134,10 +141,12 @@ Program build_fanout_chain(size_t n) {
     return p;
 }
 
-Program build_deep_nested(size_t depth) {
+/// @brief builds depth nested scopes that a trigger starts, in each cycle if restart.
+Program build_deep_nested(size_t depth, const bool restart = false) {
     Program p;
     p.add("leaf");
-    p.add("trigger", {"go"});
+    p.ir.nodes.push_back(ir_node("trigger", {"go"}));
+    p.nodes["trigger"] = std::make_unique<BenchNode>(std::vector<bool>{true}, !restart);
 
     ir::Scope current;
     current.key = "s0";
@@ -203,15 +212,10 @@ Program build_settle_noop(size_t n) {
     return p;
 }
 
-/// @brief builds an n-node chain, one node per stratum, wired forward and then
-/// closed with a backward edge from the last node to the first. Every node
-/// marks every cycle, so each pass lands a change on the already-visited head
-/// and the cycle runs to the settle bound of n+1 passes.
-///
-/// This is the bound, not a workload: no compiled Arc program re-fires
-/// unconditionally like BenchNode does, and measured Arc counter chains stay
-/// linear. Read the result as a guard on the bound logic, not as a cost real
-/// programs pay.
+/// @brief builds an n-node chain, one node per stratum, closed by an edge from the last
+/// node to the first. Every node marks every cycle, so the cycle runs to the settle
+/// bound of n+1 passes. No compiled Arc program fires this way, so read the result as a
+/// guard on the bound logic, not as a cost that real programs pay.
 Program build_settle_chain(size_t n) {
     n = std::max<size_t>(n, 2);
     Program p = build_settle_noop(n);
@@ -263,6 +267,11 @@ void BM_TickDeepNestedScopes(benchmark::State &state) {
     run_tick_bench(state, build_deep_nested(state.range(0)));
 }
 BENCHMARK(BM_TickDeepNestedScopes)->Arg(4)->Arg(16)->Arg(64);
+
+void BM_TickDeepNestedRestart(benchmark::State &state) {
+    run_tick_bench(state, build_deep_nested(state.range(0), true));
+}
+BENCHMARK(BM_TickDeepNestedRestart)->Arg(4)->Arg(16)->Arg(64);
 
 void BM_TickSequentialCascade(benchmark::State &state) {
     run_tick_bench(state, build_sequential_chain(state.range(0)));

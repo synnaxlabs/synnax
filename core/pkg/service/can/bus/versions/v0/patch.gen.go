@@ -20,12 +20,11 @@ func (b *Bus) Patch(c patch.Cursor) error {
 		return patch.Value(&b.Rack, c.Next())
 	case "name":
 		return patch.Value(&b.Name, c.Next())
-	case "backend":
-		return patch.Defaulted(&b.Backend, c.Next(), func(def *Bus) {
-			b.Backend = def.Backend
-		})
-	case "interface":
-		return patch.Value(&b.Interface, c.Next())
+	case "adapter":
+		if c = c.Next(); c.Done() {
+			return patch.Value(&b.Adapter, c)
+		}
+		return b.Adapter.Patch(c)
 	case "bitrate":
 		return patch.Defaulted(&b.Bitrate, c.Next(), func(def *Bus) {
 			b.Bitrate = def.Bitrate
@@ -43,13 +42,19 @@ func (b *Bus) Patch(c patch.Cursor) error {
 	case "listen_only":
 		return patch.Value(&b.ListenOnly, c.Next())
 	case "reads":
-		return patch.Defaulted(&b.Reads, c.Next(), func(def *Bus) {
-			b.Reads = def.Reads
-		})
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&b.Reads, c, func(def *Bus) {
+				b.Reads = def.Reads
+			})
+		}
+		return patch.Map(&b.Reads, c)
 	case "writes":
-		return patch.Defaulted(&b.Writes, c.Next(), func(def *Bus) {
-			b.Writes = def.Writes
-		})
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&b.Writes, c, func(def *Bus) {
+				b.Writes = def.Writes
+			})
+		}
+		return patch.Map(&b.Writes, c)
 	default:
 		return c.UnknownField()
 	}
@@ -62,6 +67,37 @@ func (fd *FD) Patch(c patch.Cursor) error {
 		return patch.Defaulted(&fd.DataBitrate, c.Next(), func(def *FD) {
 			fd.DataBitrate = def.DataBitrate
 		})
+	default:
+		return c.UnknownField()
+	}
+}
+
+// Patch applies the path action at c, which is not done, to the value.
+func (a *Adapter) Patch(c patch.Cursor) error {
+	switch v := a.Variant.(type) {
+	case SocketcanAdapter:
+		c, ok := c.Guard("backend", "socketcan")
+		if !ok {
+			return nil
+		}
+		if c.Segment() == "backend" {
+			return patch.Discriminator(a, c)
+		}
+		if err := v.Patch(c); err != nil {
+			return err
+		}
+		a.Variant = v
+		return nil
+	default:
+		return patch.Absent(a, c, "backend")
+	}
+}
+
+// Patch applies the path action at c, which is not done, to the value.
+func (sa *SocketcanAdapter) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "interface":
+		return patch.Value(&sa.Interface, c.Next())
 	default:
 		return c.UnknownField()
 	}

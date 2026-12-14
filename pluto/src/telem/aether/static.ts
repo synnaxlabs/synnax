@@ -19,7 +19,7 @@ import {
   TimeStamp,
   typedArrayZ,
 } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import type { Factory } from "@/telem/aether/factory";
 import {

@@ -9,7 +9,7 @@
 
 import type { theme } from "@synnaxlabs/lyra/theme";
 import { color, type destructor, TimeSpan, TimeStamp } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { aether } from "@/aether/aether";
 import { synnax } from "@/synnax/aether";

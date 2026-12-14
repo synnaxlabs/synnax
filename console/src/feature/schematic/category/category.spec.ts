@@ -78,6 +78,90 @@ describe("Category", () => {
       ).not.toHaveProperty("scale");
     });
 
+    it("should paste a tank's shape and heads onto a tank, and turn its box", () => {
+      const source = {
+        ...Schematic.Node.createConfig({ variant: "tank" }),
+        shape: "horizontal" as const,
+        heads: "dished" as const,
+        dimensions: { width: 200, height: 125 },
+      };
+      const target = {
+        ...Schematic.Node.createConfig({ variant: "tank" }),
+        dimensions: { width: 100, height: 160 },
+      };
+      expect(Category.paste(source, target, ["style"])).toMatchObject({
+        shape: "horizontal",
+        heads: "dished",
+        dimensions: { width: 160, height: 100 },
+      });
+    });
+
+    it("should square the box of a tank that a sphere's shape pastes onto", () => {
+      const source = {
+        ...Schematic.Node.createConfig({ variant: "tank" }),
+        shape: "sphere" as const,
+        dimensions: { width: 125, height: 125 },
+      };
+      const target = {
+        ...Schematic.Node.createConfig({ variant: "tank" }),
+        dimensions: { width: 100, height: 160 },
+      };
+      expect(Category.paste(source, target, ["style"])).toMatchObject({
+        shape: "sphere",
+        dimensions: { width: 100, height: 100 },
+      });
+    });
+
+    it("should paste a tank's supports onto a tank", () => {
+      const source = {
+        ...Schematic.Node.createConfig({ variant: "tank" }),
+        supports: "legs" as const,
+      };
+      const target = Schematic.Node.createConfig({ variant: "tank" });
+      expect(Category.paste(source, target, ["style"])).toMatchObject({
+        supports: "legs",
+      });
+    });
+
+    it("should paste the pipe ends of a symbol onto a tank", () => {
+      const source = { ...createValve(), ends: "welded" as const };
+      const tank = Schematic.Node.createConfig({ variant: "tank" });
+      expect(Category.paste(source, tank, ["style"])).toMatchObject({
+        variant: "tank",
+        ends: "welded",
+      });
+    });
+
+    it("should remove the pipe ends of a target when the source takes the schematic's", () => {
+      const target = {
+        ...Schematic.Node.createConfig({ variant: "tank" }),
+        ends: "flanged" as const,
+      };
+      expect(Category.paste(createValve(), target, ["style"])).not.toHaveProperty(
+        "ends",
+      );
+    });
+
+    it("should keep a symbol's pipe ends on a paste from a line part", () => {
+      const flange = Schematic.Node.createConfig({
+        variant: "symbol",
+        spec: { type: "builtin", name: "flange" },
+      });
+      const target = { ...createValve(), ends: "welded" as const };
+      expect(Category.paste(flange, target, ["style"])).toMatchObject({
+        ends: "welded",
+      });
+    });
+
+    it("should paste no pipe ends onto a line part", () => {
+      const flange = Schematic.Node.createConfig({
+        variant: "symbol",
+        spec: { type: "builtin", name: "flange" },
+      });
+      const source = { ...createValve(), ends: "welded" as const };
+      expect(Category.paste(source, flange, ["style"])).not.toHaveProperty("ends");
+    });
+
     it("should paste the look of a symbol label and keep its text", () => {
       const pump = Schematic.Node.createConfig({
         variant: "symbol",

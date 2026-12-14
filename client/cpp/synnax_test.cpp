@@ -228,11 +228,12 @@ TEST(TransportMiddleware, ConnectivityCheckSkipsMiddleware) {
     synnax::details::Transport t(
         1,
         "localhost",
-        std::make_shared<freighter::grpc::Pool>()
+        std::make_shared<freighter::grpc::Pool>(),
+        std::make_shared<synnax::connection::Versions>(synnax::version::get())
     );
     auto mw = std::make_shared<CountingMiddleware>();
     t.use(mw);
-    google::protobuf::Empty req;
+    grpc::connectivity::CheckRequest req;
     const auto err = t.connectivity_check->send("/connectivity/check", req).second;
     EXPECT_TRUE(err.matches(freighter::UNREACHABLE));
     EXPECT_EQ(mw->calls, 0);
@@ -243,7 +244,8 @@ TEST(TransportMiddleware, OtherClientsRunMiddleware) {
     synnax::details::Transport t(
         1,
         "localhost",
-        std::make_shared<freighter::grpc::Pool>()
+        std::make_shared<freighter::grpc::Pool>(),
+        std::make_shared<synnax::connection::Versions>(synnax::version::get())
     );
     auto mw = std::make_shared<CountingMiddleware>();
     t.use(mw);
@@ -259,14 +261,15 @@ TEST(TransportMiddleware, MiddlewareRunsPerCall) {
     synnax::details::Transport t(
         1,
         "localhost",
-        std::make_shared<freighter::grpc::Pool>()
+        std::make_shared<freighter::grpc::Pool>(),
+        std::make_shared<synnax::connection::Versions>(synnax::version::get())
     );
     auto mw = std::make_shared<CountingMiddleware>();
     t.use(mw);
     grpc::channel::RetrieveRequest req;
     (void) t.chan_retrieve->send("/channel/retrieve", req);
     (void) t.chan_retrieve->send("/channel/retrieve", req);
-    google::protobuf::Empty check_req;
+    grpc::connectivity::CheckRequest check_req;
     (void) t.connectivity_check->send("/connectivity/check", check_req);
     EXPECT_EQ(mw->calls, 2);
 }

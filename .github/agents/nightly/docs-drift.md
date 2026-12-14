@@ -22,7 +22,7 @@ Find docs that still describe an API the way it was before a recent change.
    `--since=14.days --until=7.days`, then the week before.
 
 Follow `site/docs/CONTRIBUTING.md` for docs pages. Write in ASD-STE100 and sentence
-case. Do not add docs for a feature behind a flag in `console/src/flags/flags.ts`.
+case.
 
 Title docs PRs `[docs] ...` and label them `review/bot`, plus `preview/docs` when they
 change `site/`. Batch the docs fixes of one top-level directory, such as `site/`, in one

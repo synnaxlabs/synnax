@@ -14,7 +14,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gofiber/fiber/v3"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/freighter"
@@ -136,10 +135,10 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	StartRun(oidcSvc.Run)
 	authSvc = MustOpen(auth.OpenService(ctx, auth.ServiceConfig{
 		DB: db,
-		Authenticators: map[auth.Method]auth.Authenticator{
-			auth.MethodPassword: passwordSvc,
-			auth.MethodAPIKey:   apiKeySvc,
-			auth.MethodOIDC:     oidcSvc,
+		Authenticators: auth.Authenticators{
+			Password: passwordSvc,
+			APIKey:   apiKeySvc,
+			OIDC:     oidcSvc,
 		},
 	}))
 	apiSvc = newService(authSvc)
@@ -199,7 +198,7 @@ func authed(ctx context.Context, token string) freighter.Context {
 	GinkgoHelper()
 	fctx := requestCtx(ctx)
 	fctx.Variant = freighter.VariantUnary
-	fctx.Set(fiber.HeaderAuthorization, "Bearer "+token)
+	fctx.Set("Authorization", "Bearer "+token)
 	var seen freighter.Context
 	MustSucceed(apiauth.Middleware(authSvc).Exec(fctx, freighter.FinalizerFunc(
 		func(c freighter.Context) (freighter.Context, error) {

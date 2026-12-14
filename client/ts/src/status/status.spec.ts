@@ -9,7 +9,7 @@
 
 import { id, TimeStamp, uuid } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
-import z from "zod";
+import * as z from "zod";
 
 import { channel } from "@/channel";
 import { DataType, NotFoundError } from "@/index";

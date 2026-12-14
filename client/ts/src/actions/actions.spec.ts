@@ -18,7 +18,7 @@ import {
 } from "@synnaxlabs/x";
 import { type Draft, freeze, produce } from "immer";
 import { describe, expect, it } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { actions } from "@/actions";
 

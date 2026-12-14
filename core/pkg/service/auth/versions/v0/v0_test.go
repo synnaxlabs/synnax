@@ -25,6 +25,7 @@ import (
 var _ = Describe("SecureCredentials", func() {
 	It("Should keep the stored name", func() {
 		Expect(types.Name[v0.SecureCredentials]()).To(Equal("SecureCredentials"))
+		Expect(types.Name[*v0.SecureCredentials]()).To(Equal("SecureCredentials"))
 	})
 
 	Describe("GorpKey", func() {

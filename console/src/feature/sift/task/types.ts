@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { channel, sift, type task } from "@synnaxlabs/client";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Task } from "@/platform/task";
 

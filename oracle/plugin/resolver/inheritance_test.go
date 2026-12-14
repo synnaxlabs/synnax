@@ -460,13 +460,15 @@ var _ = Describe("Inheritance", func() {
 			form, v, table := analyzeUnion(`
 				@go output "pkg/test"
 
-				Base struct {
-					port string = ""
+				Common struct {
 					name string = ""
 				}
 
-				Extra struct {
-					name  string = "extra"
+				Base struct extends Common {
+					port string = ""
+				}
+
+				Extra struct extends Common {
 					scale float64 = 1
 				}
 

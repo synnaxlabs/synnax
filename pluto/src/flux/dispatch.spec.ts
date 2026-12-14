@@ -56,6 +56,7 @@ const createHarness = (send: SendFn): Harness => {
     onError,
     onEpoch: () => destructor.NOOP,
     onStreamDown: () => destructor.NOOP,
+    onMissed: () => destructor.NOOP,
     applied: async () => {},
     reduce: schematic.reduceAll,
     kindOf: schematic.kindOf,

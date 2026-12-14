@@ -24,8 +24,14 @@ describe("kinds", () => {
       "W2002",
     ]);
     const from = codes.indexOf("E3011");
-    expect(codes.slice(from, from + 4)).toEqual(["E3011", "W4000", "W4001", "E4000"]);
-    expect(codes.at(-1)).toEqual("E5016");
+    expect(codes.slice(from, from + 5)).toEqual([
+      "E3011",
+      "W4000",
+      "W4001",
+      "W4002",
+      "E4000",
+    ]);
+    expect(codes.at(-1)).toEqual("E5018");
   });
 
   it("should name the band of each kind", () => {

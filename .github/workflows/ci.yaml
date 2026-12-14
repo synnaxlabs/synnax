@@ -12,13 +12,15 @@
 # full, which runs every job whatever changed, on every OS the job supports. A pull
 # request and a merge group skip the macOS C++ tests, because the two macOS bots cannot
 # keep up with them. They also skip the WebKit and Firefox tests, which add six minutes
-# to the Console and client jobs. A merge group also skips the Windows C++ tests,
-# because the Windows bots cannot keep up with the queue. The pull request already ran
-# them, unless it came from a fork, which runs no C++ job. It skips Go lint, go fix,
-# and clang-tidy too, which the pull request already ran, unless a lint input changed
-# on main after the pull request branched.
+# to the Console and client jobs. A merge group also skips the Windows C++ tests other
+# than the Driver's, because the Windows bots cannot keep up with the queue. The pull
+# request already ran them, unless it came from a fork, which runs no C++ job. It skips
+# Go lint, go fix, and clang-tidy too, which the pull request already ran, unless a lint
+# input changed on main after the pull request branched.
 # A Core change starts the Arc, client, and Driver C++ tests in a merge group, and in a
-# pull request only when it targets a release branch, which has no merge queue.
+# pull request only when it targets a release branch, which has no merge queue. A
+# Driver change starts the Windows Driver tests on the same events, because the Windows
+# bots cost the most.
 
 name: CI
 
@@ -36,6 +38,9 @@ on:
       core_image:
         description: The Core image the tests ran against, pinned by digest
         value: ${{ jobs.core-image.outputs.image }}
+      freighter_image:
+        description: The Freighter integration server image the tests ran against
+        value: ${{ jobs.freighter-image.outputs.image }}
     secrets:
       APPLE_CERTIFICATE:
         required: false
@@ -84,15 +89,18 @@ on:
         type: boolean
         default: false
 
-# A new push to a pull request cancels the run it replaces. A merge group run is
-# cancelled only by cancel.merge-group.yaml. Its key is its commit, since a rebuilt
-# group can reuse the branch name of the group it replaces. A called run takes the
-# caller's workflow name, so Nightly and Release never share a group.
+# A new push to a pull request, or a new dispatch on a branch, cancels the run it
+# replaces. A merge group run is cancelled only by cancel.merge-group.yaml. Its key is
+# its commit, since a rebuilt group can reuse the branch name of the group it replaces.
+# A called run takes the caller's workflow name and event, so Nightly and Release never
+# share a group and are never cancelled by a dispatch.
 concurrency:
   group:
     ci-${{ github.event.pull_request.number || github.event.merge_group.head_sha ||
     format('{0}-{1}', github.workflow, github.ref) }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress:
+    ${{ github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+    && github.workflow == 'CI' }}
 
 # The test jobs pull the Core and Freighter images from GHCR.
 permissions:
@@ -102,12 +110,13 @@ permissions:
 jobs:
   # One output per key in .github/filters.yaml, true when the pull request or merge
   # group touched one of its paths. The ci output is a JSON list of the jobs that an
-  # edit to this file or the change map selects. spec_only is true when the change
-  # touches only unit tests.
+  # edit to this file or the change map selects. since_green.py leaves out of both what
+  # a green run passed. spec_only is true when the change touches only unit tests.
   changes:
     name: Changes
-    # paths-filter lists the changed files of a pull request through the API.
+    # The API reads the pull request of a merge group and the green run records.
     permissions:
+      actions: read
       contents: read
       pull-requests: read
     runs-on:
@@ -156,6 +165,7 @@ jobs:
       freighter_ts: ${{ steps.filter.outputs.freighter_ts }}
       go_bench: ${{ steps.filter.outputs.go_bench }}
       gorp: ${{ steps.filter.outputs.gorp }}
+      green: ${{ steps.filter.outputs.green }}
       integration: ${{ steps.filter.outputs.integration }}
       knip: ${{ steps.filter.outputs.knip }}
       lint_inputs_moved: ${{ steps.lint.outputs.moved }}
@@ -169,6 +179,7 @@ jobs:
       protobuf: ${{ steps.filter.outputs.protobuf }}
       py_packages: ${{ steps.filter.outputs.py_packages }}
       scripts: ${{ steps.filter.outputs.scripts }}
+      spec0_py: ${{ steps.filter.outputs.spec0_py }}
       suppressions_py: ${{ steps.filter.outputs.suppressions_py }}
       runners: ${{ steps.filter.outputs.runners }}
       tls: ${{ steps.filter.outputs.tls }}
@@ -197,24 +208,48 @@ jobs:
         id: base
         run: echo "sha=$(git rev-parse HEAD^1)" >> "$GITHUB_OUTPUT"
 
-      # A pull request lists its changes through the API and ignores base.
+      # Without a token, a pull request also lists its changes with a git diff against
+      # base, at no cost to the API limit. Any other event diffs against main.
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4
-        id: filter
+        id: paths
         with:
           base:
-            ${{ github.event_name == 'merge_group' && steps.base.outputs.sha || '' }}
+            ${{ (github.event_name == 'pull_request' || github.event_name ==
+            'merge_group') && steps.base.outputs.sha || '' }}
           filters: .github/filters.yaml
+          token: ""
 
       - name: Install uv
         uses: ./.github/actions/setup-uv
 
+      # After a green run, a push of only integration/ files starts only their checks.
+      - name: Leave out the filters that the last green run passed
+        id: filter
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          FILTERS: ${{ toJSON(steps.paths.outputs) }}
+          GH_TOKEN: ${{ github.token }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          filters=$(uv run --locked --no-dev --project .github/scripts \
+            python .github/scripts/since_green.py "$PR" "$BASE_REF" "$HEAD_REPO" \
+            <<< "$FILTERS")
+          echo "$filters"
+          echo "$filters" >> "$GITHUB_OUTPUT"
+
+      # The green run passed the jobs of a CI edit, and the push changed no CI file.
       - name: Find the jobs a CI edit selects
         id: ci
         env:
           BASE: ${{ steps.base.outputs.sha }}
+          REUSE: ${{ steps.filter.outputs.reuse }}
         run: |
-          jobs=$(uv run --locked --no-dev --project .github/scripts \
-            python .github/scripts/changed_jobs.py "$BASE")
+          jobs='[]'
+          if [[ "$REUSE" != true ]]; then
+            jobs=$(uv run --locked --no-dev --project .github/scripts \
+              python .github/scripts/changed_jobs.py "$BASE")
+          fi
           echo "$jobs"
           echo "jobs=$jobs" >> "$GITHUB_OUTPUT"
 
@@ -258,6 +293,9 @@ jobs:
     if:
       inputs.full || needs.changes.outputs.alamos_go == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'alamos-go')
+    permissions:
+      actions: write
+      contents: read
     uses: ./.github/workflows/test.go.yaml
     with:
       coverage_flag: alamos-go
@@ -279,8 +317,11 @@ jobs:
       coverage_flag: alamos-py
       coverage_module: alamos
       directory: alamos/py
+      free_threaded: *full
       macos: *full
+      ubuntu_arm: *full
       windows: *full
+      windows_arm: *full
       windows_supported: true
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
@@ -350,6 +391,9 @@ jobs:
     if:
       inputs.full || needs.changes.outputs.arc_go == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'arc-go')
+    permissions:
+      actions: write
+      contents: read
     uses: ./.github/workflows/test.go.yaml
     with:
       coverage_flag: arc-go
@@ -393,6 +437,9 @@ jobs:
     if:
       inputs.full || needs.changes.outputs.cesium == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'cesium')
+    permissions:
+      actions: write
+      contents: read
     uses: ./.github/workflows/test.go.yaml
     with:
       coverage_flag: cesium
@@ -443,13 +490,15 @@ jobs:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
 
+  # Runs when core-cross is skipped or fails, as only the full run's macOS and Windows
+  # rows need it. They then skip the tests that need a Core.
   client-py:
     name: Python client
-    needs: [changes, core-image]
+    needs: [changes, core-cross, core-image]
     if:
-      inputs.full || needs.changes.outputs.client_py == 'true' ||
-      needs.changes.outputs.core == 'true' ||
-      contains(fromJSON(needs.changes.outputs.ci), 'client-py')
+      ${{ !cancelled() && needs.core-image.result == 'success' && (inputs.full ||
+      needs.changes.outputs.client_py == 'true' || needs.changes.outputs.core == 'true'
+      || contains(fromJSON(needs.changes.outputs.ci), 'client-py')) }}
     uses: ./.github/workflows/test.py.yaml
     with:
       core_image: ${{ needs.core-image.outputs.image }}
@@ -457,7 +506,12 @@ jobs:
       coverage_module: synnax
       directory: client/py
       free_threaded: true
+      free_threaded_latest: *full
       macos: *full
+      macos_intel: *full
+      native_artifact:
+        &native ${{ needs.core-cross.result == 'success' &&
+        needs.core-cross.outputs.artifact || '' }}
       type_check_dir: ./synnax ./examples ./tests
       ubuntu_arm: *full
       windows: *full
@@ -484,13 +538,14 @@ jobs:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
 
+  # Runs when core-cross is skipped or fails, as for the Python client.
   client-ts:
     name: TypeScript client
-    needs: [changes, core-image]
+    needs: [changes, core-cross, core-image]
     if:
-      inputs.full || needs.changes.outputs.client_ts == 'true' ||
-      needs.changes.outputs.core == 'true' ||
-      contains(fromJSON(needs.changes.outputs.ci), 'client-ts')
+      ${{ !cancelled() && needs.core-image.result == 'success' && (inputs.full ||
+      needs.changes.outputs.client_ts == 'true' || needs.changes.outputs.core == 'true'
+      || contains(fromJSON(needs.changes.outputs.ci), 'client-ts')) }}
     uses: ./.github/workflows/test.ts.yaml
     with:
       browsers: true
@@ -499,6 +554,7 @@ jobs:
       directory: client/ts
       examples_package: "@synnaxlabs/client-examples"
       macos: *full
+      native_artifact: *native
       node_lts: true
       node_projects: client provided-core
       package: client
@@ -506,8 +562,6 @@ jobs:
       runtimes: true
       ubuntu_arm: *full
       webkit: *full
-      # A page keeps each file it runs (microsoft/playwright#44290); 60 stay under 4 GB.
-      webkit_files_per_page: 60
       windows: *full
       windows_arm: *full
     secrets:
@@ -531,8 +585,6 @@ jobs:
       package: console
       shards: 5
       webkit: *full
-      # A page keeps each file it runs (microsoft/playwright#44290); 4 stay under 2 GB.
-      webkit_files_per_page: 4
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
@@ -548,6 +600,9 @@ jobs:
     if:
       inputs.full || needs.changes.outputs.core == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'core')
+    permissions:
+      actions: write
+      contents: read
     uses: ./.github/workflows/test.go.yaml
     with:
       coverage_flag: core
@@ -561,6 +616,22 @@ jobs:
       windows: *full
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+
+  # Builds the Core for each test OS once, for the TLS tests and, in a full run, for the
+  # macOS and Windows client tests, with the Freighter test server. A fork's run gets
+  # no license for the Core, so the merge queue runs the jobs that need it.
+  core-cross:
+    name: Core cross
+    needs: changes
+    if:
+      (github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name == github.repository) &&
+      (inputs.full || needs.changes.outputs.tls == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'core-cross'))
+    uses: ./.github/workflows/build.core.cross.yaml
+    with:
+      freighter: *full
+      linux_only: ${{ !inputs.full }}
 
   core-image:
     name: Core image
@@ -780,7 +851,7 @@ jobs:
       - name: Install cargo-llvm-cov
         uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
         with:
-          tool: cargo-llvm-cov@0.9.1
+          tool: cargo-llvm-cov@0.9.2
 
       - name: Create an empty frontend
         # The Tauri context embeds the frontend directory, so it must exist.
@@ -904,8 +975,8 @@ jobs:
       test_tags: -hardware
       vcan: true
       windows:
-        ${{ github.event_name != 'merge_group' && (inputs.full ||
-        needs.changes.outputs.driver == 'true') }}
+        ${{ inputs.full || (needs.changes.outputs.driver == 'true' && (github.event_name
+        != 'pull_request' || github.base_ref != 'main')) }}
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
@@ -952,8 +1023,8 @@ jobs:
   # Fails on the exported identifiers no other package uses that the change adds, and
   # on every one of a module and usage that .github/exports-go.json gates, for Linux. It
   # checks each changed module and each module that depends on one. It counts the module
-  # of each pending entry as changed, so the change that adds its caller fails on the
-  # entry. Check - Go exports reports every finding each night.
+  # of each entry in .github/exports-go/ as changed, so the change that adds its caller
+  # fails on the entry. Check - Go exports reports every finding each night.
   exports-go:
     name: Exports (Go)
     needs: changes
@@ -980,12 +1051,16 @@ jobs:
         run: |
           git fetch --no-tags --depth=1 origin "$BASE"
           changed=$(git diff --name-only "$BASE" HEAD)
-          pending=$(jq -r '(.pending // [])[].module + "/go.mod"' \
-            .github/exports-go.json)
+          shopt -s nullglob
+          pending_files=(.github/exports-go/*.json)
+          pending=""
+          if [ "${#pending_files[@]}" -gt 0 ]; then
+            pending=$(jq -r '.[].module + "/go.mod"' "${pending_files[@]}")
+          fi
           # shellcheck disable=SC2086
           affected=$(printf '%s\n%s\n' "$changed" "$pending" |
             python3 .github/scripts/go_affected.py $MODULES | xargs)
-          if grep -qx .github/exports-go.json <<< "$changed"; then
+          if grep -qE '^\.github/exports-go(\.json|/)' <<< "$changed"; then
             affected=$MODULES
           fi
           echo "affected=$affected" >> "$GITHUB_OUTPUT"
@@ -1027,7 +1102,8 @@ jobs:
           set +e
           # shellcheck disable=SC2086
           "$RUNNER_TEMP/exports" -goos linux -base "$RUNNER_TEMP/base" \
-            -gates .github/exports-go.json -workspace "${MODULES// /,}" $AFFECTED \
+            -gates .github/exports-go.json -pending .github/exports-go \
+            -workspace "${MODULES// /,}" $AFFECTED \
             > "$RUNNER_TEMP/findings.txt"
           status=$?
           set -e
@@ -1150,6 +1226,9 @@ jobs:
     if:
       inputs.full || needs.changes.outputs.freighter_go == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'freighter-go')
+    permissions:
+      actions: write
+      contents: read
     uses: ./.github/workflows/test.go.yaml
     with:
       coverage_flag: freighter-go
@@ -1180,6 +1259,9 @@ jobs:
     if:
       inputs.full || needs.changes.outputs.freighter_integration == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'freighter-integration')
+    permissions:
+      actions: write
+      contents: read
     uses: ./.github/workflows/test.go.yaml
     with:
       coverage_flag: freighter-integration
@@ -1190,21 +1272,27 @@ jobs:
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 
+  # Runs when core-cross is skipped or fails, as for the Python client.
   freighter-py:
     name: Freighter (Python)
-    needs: [changes, freighter-image]
+    needs: [changes, core-cross, freighter-image]
     if:
-      inputs.full || needs.changes.outputs.freighter_py == 'true' ||
+      ${{ !cancelled() && needs.freighter-image.result == 'success' && (inputs.full ||
+      needs.changes.outputs.freighter_py == 'true' ||
       needs.changes.outputs.freighter_integration == 'true' ||
-      contains(fromJSON(needs.changes.outputs.ci), 'freighter-py')
+      contains(fromJSON(needs.changes.outputs.ci), 'freighter-py')) }}
     uses: ./.github/workflows/test.py.yaml
     with:
       coverage_flag: freighter-py
       coverage_module: freighter
       directory: freighter/py
+      free_threaded: true
       freighter_image: ${{ needs.freighter-image.outputs.image }}
       macos: *full
+      native_artifact: *native
+      ubuntu_arm: *full
       windows: *full
+      windows_arm: *full
       windows_supported: true
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
@@ -1252,6 +1340,9 @@ jobs:
     if:
       inputs.full || needs.changes.outputs.gorp == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'gorp')
+    permissions:
+      actions: write
+      contents: read
     uses: ./.github/workflows/test.go.yaml
     with:
       coverage_flag: gorp
@@ -1274,6 +1365,7 @@ jobs:
       contains(fromJSON(needs.changes.outputs.ci), 'integration'))
     permissions:
       actions: read
+      checks: read
       contents: write
       packages: write
     uses: ./.github/workflows/test.integration.yaml
@@ -1367,6 +1459,9 @@ jobs:
     if:
       inputs.full || needs.changes.outputs.oracle == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'oracle')
+    permissions:
+      actions: write
+      contents: read
     uses: ./.github/workflows/test.go.yaml
     with:
       coverage_flag: oracle
@@ -1475,6 +1570,30 @@ jobs:
       inputs.full || needs.changes.outputs.py_packages == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'py-packages')
     uses: ./.github/workflows/test.py.packages.yaml
+    with:
+      full: *full
+
+  # Reads PyPI, so it runs only nightly and when a floor changes, and an outage skips it
+  # with a warning.
+  spec0-py:
+    name: SPEC 0 floors (Python)
+    needs: changes
+    if:
+      inputs.full || needs.changes.outputs.spec0_py == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'spec0-py')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: ./.github/actions/setup-uv
+
+      - name: Check the floors against the SPEC 0 window
+        run: uv run --project .github/scripts .github/scripts/check_spec0_py.py
 
   scripts:
     name: Scripts
@@ -1596,12 +1715,13 @@ jobs:
 
   tls:
     name: TLS
-    needs: changes
+    needs: [changes, core-cross]
     if:
       inputs.full || needs.changes.outputs.tls == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'tls')
     uses: ./.github/workflows/test.tls.yaml
     with:
+      artifact: ${{ needs.core-cross.outputs.artifact }}
       full: *full
     secrets:
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
@@ -1682,6 +1802,9 @@ jobs:
     if:
       inputs.full || needs.changes.outputs.x_go == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'x-go')
+    permissions:
+      actions: write
+      contents: read
     uses: ./.github/workflows/test.go.yaml
     with:
       coverage_flag: x-go
@@ -1705,8 +1828,12 @@ jobs:
       coverage_module: x
       directory: x/py
       free_threaded: true
+      free_threaded_latest: *full
       macos: *full
+      macos_intel: *full
+      ubuntu_arm: *full
       windows: *full
+      windows_arm: *full
       windows_supported: true
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
@@ -1747,8 +1874,9 @@ jobs:
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 
   # A merge group cancels its run on the first failed job. The cancel frees the runners
-  # that the other jobs hold, and OK then fails at once, so the queue ejects the group.
-  # A job that no runner takes ends as cancelled, and counts as failed.
+  # that the other jobs hold, and OK then fails at once. On the first attempt, Merge -
+  # Rerun then reruns the failed jobs one time, so a flaky job keeps the groups behind. A
+  # job that no runner takes ends as cancelled, and counts as failed.
   fail-fast:
     name: Fail fast
     if: github.event_name == 'merge_group'
@@ -1764,6 +1892,7 @@ jobs:
       # budget that every job of the repository shares.
       - name: Cancel the run when a job fails
         env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           GH_TOKEN: ${{ github.token }}
         run: |
           url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
@@ -1800,6 +1929,13 @@ jobs:
             if [ -n "$failed" ]; then
               echo "$failed"
               echo "::error::A job failed, so the run is cancelled."
+              # Merge - Rerun reruns the failed jobs after the run completes.
+              if [ "$GITHUB_RUN_ATTEMPT" = 1 ]; then
+                rerun="repos/$GITHUB_REPOSITORY/actions/workflows/merge.rerun.yaml"
+                gh api -X POST "$rerun/dispatches" \
+                  -f ref="$DEFAULT_BRANCH" -f "inputs[run]=$GITHUB_RUN_ID" ||
+                  echo "::warning::Could not start Merge - Rerun."
+              fi
               gh run cancel "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY"
               exit 1
             fi
@@ -1811,7 +1947,7 @@ jobs:
           done
 
   # GitHub skips a job whose dependency failed or was skipped, so always() makes this
-  # one run and report. A skipped job passed: the change map left it out on purpose.
+  # one run and report. A skipped job passed: the changes job left it out on purpose.
   ok:
     name: OK
     if: always()
@@ -1835,6 +1971,7 @@ jobs:
       - console
       - copyright
       - core
+      - core-cross
       - core-image
       - cpp-bench
       - dead-code-go
@@ -1878,6 +2015,7 @@ jobs:
       - runners
       - site-common
       - soem
+      - spec0-py
       - studio
       - stylelint
       - stylelint-config
@@ -1904,6 +2042,23 @@ jobs:
           jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$RESULTS"
           jq -e '[.[].result] | all(. == "success" or . == "skipped")' \
             <<< "$RESULTS" > /dev/null
+
+      # The changes job of the next push to the pull request reads this record.
+      - name: Write the green run record
+        if: needs.changes.outputs.green != ''
+        env:
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: echo "$HEAD" > "$RUNNER_TEMP/green"
+
+      # A lost record costs one full run, so a failed upload does not fail the gate.
+      - name: Upload the green run record
+        if: needs.changes.outputs.green != ''
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ${{ needs.changes.outputs.green }}
+          path: ${{ runner.temp }}/green
+          retention-days: 30
 
   # GitHub sends no event to the default branch for a failed run of a pull request.
   shepherd:
@@ -1936,7 +2091,7 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
           REF: ${{ github.event.repository.default_branch }}
         run: |
-          verdict=$(.github/scripts/agent_gate.sh "$PR" shepherd 1)
+          verdict=$(.github/scripts/agent_gate.sh "$PR" shepherd -)
           echo "Gate: $verdict"
           [ "${verdict%% *}" != skip ] || exit 0
           .github/scripts/gh_api.sh \

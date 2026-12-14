@@ -23,6 +23,7 @@ import (
 
 func TestDomain(t *testing.T) {
 	RegisterFailHandler(Fail)
+	SetDefaultEventuallyTimeout(testutil.EventuallyTimeout)
 	RunSpecs(t, "Domain Suite", SuiteConfig())
 }
 

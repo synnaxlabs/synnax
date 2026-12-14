@@ -54,7 +54,7 @@ var _ = Describe("DeviceMigration", func() {
 			Properties: props,
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return deviceSvc.NewWriter(tx).Create(ctx, &dev)
+			return gorp.WrapWriter[device.Key, device.Device](tx).Set(ctx, dev)
 		})).To(Succeed())
 		return dev
 	}
@@ -90,7 +90,7 @@ var _ = Describe("DeviceMigration", func() {
 		e := move(ctx, "https://api.siftstack.com:443/")
 		Expect(e.Name).To(Equal("Production"))
 		Expect(e.Rack).To(Equal(rackKey))
-		Expect(e.APIKey).To(Equal(apiKey))
+		Expect(e.APIKey).To(HaveValue(Equal(apiKey)))
 		Expect(e.Address).To(Equal(net.Address{
 			Host: "api.siftstack.com",
 			Port: new(uint16(443)),
@@ -140,14 +140,11 @@ var _ = Describe("DeviceMigration", func() {
 		Expect(got.Message).To(Equal("Connected"))
 	})
 
-	DescribeTable("Should quarantine and delete a device that cannot move",
+	DescribeTable("Should drop and delete a device that cannot move",
 		func(ctx SpecContext, props func() map[string]any) {
 			dev := create(ctx, "sift", props())
 			run(ctx)
 			Expect(retrieve(ctx, dev)).Error().To(MatchError(query.ErrNotFound))
-			b, closer := MustSucceed2(db.Get([]byte("sy_device_quarantine/" + dev.Key)))
-			DeferClose(closer)
-			Expect(string(b)).To(ContainSubstring(dev.Key))
 			Expect(deviceSvc.NewRetrieve().
 				Where(device.MatchKeys(dev.Key)).
 				Exists(ctx, db)).To(BeFalse())
@@ -173,12 +170,62 @@ var _ = Describe("DeviceMigration", func() {
 				"api_key": apiKey,
 			}
 		}),
+	)
+
+	DescribeTable("Should keep a device with no usable API key and set an error status",
+		func(ctx SpecContext, props func() map[string]any) {
+			dev := device.Device{
+				Key:        uuid.New().String(),
+				Rack:       rackKey,
+				Location:   "Sift",
+				Make:       "sift",
+				Model:      "Sift",
+				Name:       "Production",
+				Properties: props(),
+			}
+			prev := device.Status{
+				Owner:   new(dev.ResourceID()),
+				Name:    dev.Name,
+				Time:    telem.TimeStamp(42),
+				Variant: status.VariantSuccess,
+				Message: "Connected",
+			}
+			Expect(gorp.WrapWriter[device.Key, device.Device](db).Set(ctx, dev)).
+				To(Succeed())
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return statusSvc.NewWriter(tx).Set(ctx, &prev)
+			})).To(Succeed())
+			run(ctx)
+			e := MustSucceed(retrieve(ctx, dev))
+			Expect(e.Name).To(Equal("Production"))
+			Expect(e.APIKey).To(BeNil())
+			var got environment.Status
+			Expect(statusSvc.NewRetrieve[environment.StatusDetails]().
+				Where(status.MatchOwners[environment.StatusDetails](e.ResourceID())).
+				Entry(&got).
+				Exec(ctx, db)).To(Succeed())
+			Expect(got.Variant).To(Equal(status.VariantError))
+			Expect(got.Name).To(Equal("Production"))
+			Expect(got.Message).To(Equal("API key not set"))
+			Expect(got.Description).To(ContainSubstring("Set an API key"))
+			Expect(got.Details.Environment).To(Equal(e.Key))
+			Expect(got.Details.Rack).To(Equal(rackKey))
+			Expect(deviceSvc.NewRetrieve().
+				Where(device.MatchKeys(dev.Key)).
+				Exists(ctx, db)).To(BeFalse())
+		},
 		Entry("no API key", func() map[string]any {
 			return map[string]any{"uri": "api.siftstack.com:443"}
 		}),
+		Entry("a deleted secret", func() map[string]any {
+			return map[string]any{
+				"uri":     "api.siftstack.com:443",
+				"api_key": uuid.New().String(),
+			}
+		}),
 	)
 
-	It("Should quarantine a device on a rack without Sift", func(ctx SpecContext) {
+	It("Should drop a device on a rack without Sift", func(ctx SpecContext) {
 		r := rack.Rack{Name: "Other"}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return rackSvc.NewWriter(tx).Create(ctx, &r)
@@ -190,9 +237,6 @@ var _ = Describe("DeviceMigration", func() {
 		})
 		run(ctx)
 		Expect(retrieve(ctx, dev)).Error().To(MatchError(query.ErrNotFound))
-		b, closer := MustSucceed2(db.Get([]byte("sy_device_quarantine/" + dev.Key)))
-		DeferClose(closer)
-		Expect(string(b)).To(ContainSubstring(dev.Key))
 	})
 
 	It("Should move each device once", func(ctx SpecContext) {
@@ -205,7 +249,7 @@ var _ = Describe("DeviceMigration", func() {
 		Expect(MustSucceed(retrieve(ctx, dev)).Name).To(Equal("Production"))
 	})
 
-	It("Should move a device out of its group", func(ctx SpecContext) {
+	It("Should keep the group of a device", func(ctx SpecContext) {
 		g := group.Group{Name: "Environments", Parent: new(rackKey.ResourceID())}
 		dev := device.Device{
 			Key:      uuid.New().String(),
@@ -224,10 +268,10 @@ var _ = Describe("DeviceMigration", func() {
 				return err
 			}
 			dev.Group = &g.Key
-			return deviceSvc.NewWriter(tx).Create(ctx, &dev)
+			return gorp.WrapWriter[device.Key, device.Device](tx).Set(ctx, dev)
 		})).To(Succeed())
 		run(ctx)
-		Expect(MustSucceed(retrieve(ctx, dev)).Name).To(Equal("Production"))
+		Expect(MustSucceed(retrieve(ctx, dev)).Group).To(Equal(&g.Key))
 	})
 
 	It("Should keep an environment that already has the key of a device",
@@ -241,7 +285,7 @@ var _ = Describe("DeviceMigration", func() {
 			existing.Key = device.TypedKey(dev.Key)
 			existing.Rack = rackKey
 			existing.Name = "Staging"
-			existing.APIKey = apiKey
+			existing.APIKey = &apiKey
 			existing.Address.Host = "staging.siftstack.com"
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return siftSvc.Environments.NewWriter(tx).Create(ctx, &existing)

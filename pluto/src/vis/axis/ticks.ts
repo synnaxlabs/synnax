@@ -17,7 +17,7 @@ import {
 } from "@synnaxlabs/x";
 import { type ScaleLinear, scaleLinear, type ScaleTime, scaleTime } from "d3-scale";
 import { type TimeInterval, timeTickInterval } from "d3-time";
-import { z } from "zod";
+import * as z from "zod";
 
 import { precise } from "@/vis/axis/precise";
 import { formatRelativeTime, RELATIVE_STEPS } from "@/vis/axis/relative";

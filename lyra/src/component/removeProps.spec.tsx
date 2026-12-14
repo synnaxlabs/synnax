@@ -13,7 +13,6 @@ import { describe, expect, it } from "vitest";
 import { Component } from "@/component";
 
 describe("removeProps", () => {
-  // Test component that we'll use
   const TestComponent = ({
     unwantedProp,
     anotherProp,

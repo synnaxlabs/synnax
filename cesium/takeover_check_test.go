@@ -71,6 +71,7 @@ func newTakeoverEngine(
 	ack crash.Ack,
 	opts ...func() cesium.Option,
 ) (*takeoverEngine, error) {
+	opts = append([]func() cesium.Option{smallLog}, opts...)
 	e := &takeoverEngine{fs: fs, opts: opts, ack: ack}
 	if err := e.open(ctx); err != nil {
 		return nil, err
@@ -78,15 +79,15 @@ func newTakeoverEngine(
 	return e, nil
 }
 
-// smallLog sets the smallest log file, which keeps the scan of the log at each crash
-// recovery short.
+// smallLog sets the smallest log file, which each takeover engine opens on. It keeps
+// the scan of the log at each crash recovery short, and the memory of each check small.
 func smallLog() cesium.Option { return cesium.WithLogFileSize(minLogFileSize) }
 
 func openTakeoverEngine(
 	ack crash.Ack,
 ) func(context.Context, xfs.FS) (crash.Engine, error) {
 	return func(ctx context.Context, fs xfs.FS) (crash.Engine, error) {
-		e, err := newTakeoverEngine(ctx, fs, ack, smallLog)
+		e, err := newTakeoverEngine(ctx, fs, ack)
 		if err != nil {
 			return nil, err
 		}
@@ -95,13 +96,14 @@ func openTakeoverEngine(
 }
 
 func (e *takeoverEngine) open(ctx context.Context) error {
-	options := make([]cesium.Option, 0, 4+len(e.opts))
+	options := make([]cesium.Option, 0, 5+len(e.opts))
 	options = append(
 		options,
 		cesium.WithFS(e.fs),
 		cesium.WithInstrumentation(PanicLogger()),
 		cesium.WithPointerLog(),
 		cesium.WithRandom(rand.NewPCG(1, 2)),
+		smallLog(),
 	)
 	for _, opt := range e.opts {
 		options = append(options, opt())
@@ -480,7 +482,7 @@ var _ = Describe("Takeover check", func() {
 		MustSucceed2(w.Commit(ctx, nil))
 		// The commits of the held segments are durable, so only their holder keeps them
 		// from a takeover.
-		Expect(w.Sync()).To(Succeed())
+		Expect(w.Sync(ctx)).To(Succeed())
 		start := telem.TimeStamp(bounded.ID) * telem.SecondTS
 		b := MustSucceed(e.db.OpenWriter(ctx, cesium.WriterConfig{
 			Start:    start,
@@ -668,7 +670,7 @@ var _ = Describe("Takeover check", func() {
 				}
 				if c == 0 {
 					MustSucceed2(w.Commit(ctx, nil))
-					Expect(w.Sync()).To(Succeed())
+					Expect(w.Sync(ctx)).To(Succeed())
 					continue
 				}
 				failing.Store(true)
@@ -723,7 +725,7 @@ var _ = Describe("Takeover check", func() {
 					}
 					MustSucceed2(w.Commit(ctx, nil))
 					if c < 2 {
-						Expect(w.Sync()).To(Succeed())
+						Expect(w.Sync(ctx)).To(Succeed())
 					}
 				}
 				failing.Store(true)
@@ -770,7 +772,7 @@ var _ = Describe("Takeover check", func() {
 			}))
 			MustSucceed2(w.Write(ctx, takeoverFrame(start, first.Payload), nil))
 			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Sync()).To(Succeed())
+			Expect(w.Sync(ctx)).To(Succeed())
 			after := start + telem.TimeStamp(len(first.Payload))
 			MustSucceed2(w.Write(ctx, takeoverFrame(after, []byte{9, 9, 9}), nil))
 			MustSucceed2(w.Commit(ctx, nil))
@@ -948,11 +950,10 @@ var _ = Describe("Takeover check", func() {
 		newClock := func(tick int64) *timetestutil.Clock {
 			return timetestutil.NewClock(time.Unix(int64(29*day), tick))
 		}
-		// options opens the DB with a small log and clk.
+		// options opens the DB with clk.
 		options := func(clk *timetestutil.Clock) []func() cesium.Option {
 			return []func() cesium.Option{
 				func() cesium.Option { return cesium.WithClock(clk) },
-				smallLog,
 			}
 		}
 		// switchAt moves clk one day, to the time at which the timer of the

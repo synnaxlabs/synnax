@@ -24,7 +24,6 @@ from framework.resources import Resources, Unavailable
 from framework.test_case import TestCase
 from framework.watchdog import Slots, Timeout, Watchdog, interrupt
 
-# Range coloring
 _COLORS: list[str] = [
     "#001833",
     "#003333",
@@ -436,21 +435,20 @@ class ExecutionClient:
         test_index = len(self._tests)
         color = _COLORS[test_index % len(_COLORS)]
 
-        if self._conductor_range is not None:
-            test.range = self._conductor_range.create_child_range(
-                name=test.name or test.test_name,
-                time_range=sy.TimeRange(start=sy.Timestamp.now(), end=sy.Timestamp.MAX),
-                color=color,
-            )
-        else:
-            test.range = None
-
         bundle_dir = self._create_bundle_dir(test)
         log_start_offset = server_log.current_offset(core.log_path)
         test.started_at = time.time()
 
         test_instance: TestCase | None = None
         try:
+            if self._conductor_range is not None:
+                test.range = self._conductor_range.create_child_range(
+                    name=test.name or test.test_name,
+                    time_range=sy.TimeRange(
+                        start=sy.Timestamp.now(), end=sy.Timestamp.MAX
+                    ),
+                    color=color,
+                )
             test_class = self._config_client.load_test_class(test_def)
             test_instance = test_class(
                 synnax_connection=core.connection,

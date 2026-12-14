@@ -97,6 +97,8 @@ func (s *Schematic) Patch(c patch.Cursor) error {
 		return patch.OptionalValue(&s.Group, c.Next())
 	case "project":
 		return patch.OptionalValue(&s.Project, c.Next())
+	case "ends":
+		return patch.OptionalValue(&s.Ends, c.Next())
 	default:
 		return c.UnknownField()
 	}
@@ -1872,6 +1874,19 @@ func (tnc *TankNodeConfig) Patch(c patch.Cursor) error {
 		return tnc.Dimensions.Patch(c)
 	case "border_radius":
 		return patch.OptionalValue(&tnc.BorderRadius, c.Next())
+	case "shape":
+		return patch.OptionalValue(&tnc.Shape, c.Next())
+	case "heads":
+		return patch.OptionalValue(&tnc.Heads, c.Next())
+	case "supports":
+		return patch.OptionalValue(&tnc.Supports, c.Next())
+	case "nozzles":
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&tnc.Nozzles, c, func(def *TankNodeConfig) {
+				tnc.Nozzles = def.Nozzles
+			})
+		}
+		return patch.Map(&tnc.Nozzles, c)
 	case "caret_visible":
 		return patch.Value(&tnc.CaretVisible, c.Next())
 	case "scale_visible":
@@ -1880,6 +1895,8 @@ func (tnc *TankNodeConfig) Patch(c patch.Cursor) error {
 		return patch.Defaulted(&tnc.Side, c.Next(), func(def *TankNodeConfig) {
 			tnc.Side = def.Side
 		})
+	case "ends":
+		return patch.OptionalValue(&tnc.Ends, c.Next())
 	default:
 		return c.UnknownField()
 	}
@@ -1922,6 +1939,8 @@ func (snc *SymbolNodeConfig) Patch(c patch.Cursor) error {
 			return patch.Value(&snc.Spec, c)
 		}
 		return snc.Spec.Patch(c)
+	case "ends":
+		return patch.OptionalValue(&snc.Ends, c.Next())
 	case "color":
 		if c = c.Next(); c.Done() || snc.Color == nil {
 			return patch.OptionalValue(&snc.Color, c)

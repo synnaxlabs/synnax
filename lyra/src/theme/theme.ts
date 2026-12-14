@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { color, text } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 const grayScaleZ = z.object({
   l0: color.colorZ,

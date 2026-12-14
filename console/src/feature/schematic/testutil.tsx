@@ -37,8 +37,7 @@ import {
   type ReactElement,
   Suspense,
 } from "react";
-import { beforeAll } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Project } from "@/feature/project";
 import { Schematic } from "@/feature/schematic";
@@ -57,11 +56,13 @@ const TAB = Schematic.TABS[schematic.TYPE_RESOURCE_ID.type];
 /** The lazily loaded toolbar of a schematic tab. */
 export const TabToolbar = TAB.Toolbar;
 
-/** Loads the lazy tab content and toolbar before the specs of a file run. */
-export const preloadTab = (): void =>
-  beforeAll(async () => {
-    await Promise.all([TAB.Content.preload(), TAB.Toolbar.preload()]);
-  });
+/**
+ * Loads the lazy tab content and toolbar. Await it at the top level of a spec file, so
+ * the cold load runs while the file imports, which no timeout bounds.
+ */
+export const preloadTab = async (): Promise<void> => {
+  await Promise.all([TAB.Content.preload(), TAB.Toolbar.preload()]);
+};
 
 const stubStateZ = z.looseObject({});
 
@@ -308,46 +309,6 @@ export const renderSchematicTree = async (overrides: Partial<schematic.New> = {}
     { wrapper: Wrapper },
   );
   return { schematic: created, rootID, result, store };
-};
-
-/** A drag on the handle of a number input, which {@link dragHandle} starts. */
-export interface HandleDrag {
-  /** Moves the pointer to dx right of the press. */
-  move: (dx: number) => void;
-  release: () => void;
-}
-
-/**
- * Presses the drag handle of a number input and moves the pointer dx to the right. Each
- * pointer event carries altKey.
- */
-export const dragHandle = (
-  input: HTMLElement,
-  dx: number,
-  { altKey = false } = {},
-): HandleDrag => {
-  const handle = input
-    .closest(".lyra-input__container")
-    ?.querySelector<HTMLElement>(".lyra-input__drag-btn");
-  assertDefined(handle, "no drag handle on the input");
-  const at = (x: number) => ({
-    pointerId: 1,
-    button: 0,
-    isPrimary: true,
-    clientX: x,
-    clientY: 0,
-    altKey,
-  });
-  let x = dx;
-  fireEvent.pointerDown(handle, at(0));
-  fireEvent.pointerMove(handle, at(x));
-  return {
-    move: (next) => {
-      x = next;
-      fireEvent.pointerMove(handle, at(x));
-    },
-    release: () => fireEvent.pointerUp(handle, at(x)),
-  };
 };
 
 const getEditorPart = (className: string, what: string): HTMLElement => {

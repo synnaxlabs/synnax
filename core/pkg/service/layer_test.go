@@ -50,6 +50,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	groupv0 "github.com/synnaxlabs/synnax/pkg/service/group/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/http"
+	httpauth "github.com/synnaxlabs/synnax/pkg/service/http/auth"
 	httpserver "github.com/synnaxlabs/synnax/pkg/service/http/server"
 	httpv2 "github.com/synnaxlabs/synnax/pkg/service/http/versions/v2"
 	httpv3 "github.com/synnaxlabs/synnax/pkg/service/http/versions/v3"
@@ -114,6 +115,7 @@ import (
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/spatial"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/types"
 	"github.com/synnaxlabs/x/validate"
@@ -484,7 +486,7 @@ var _ = Describe("Layer", func() {
 			var written struct {
 				Key uuid.UUID `json:"key"`
 			}
-			for sample := range res.Frame.SeriesAt(0).Samples() {
+			for sample := range SeriesAt(res.Frame, 0).Samples() {
 				Expect(json.Unmarshal(sample, &written)).To(Succeed())
 			}
 			Expect(written.Key).To(Equal(key))
@@ -494,7 +496,7 @@ var _ = Describe("Layer", func() {
 			})).To(Succeed())
 			Eventually(deletes.Outlet(), 5*time.Second).Should(Receive(&res))
 			var removed []uuid.UUID
-			for sample := range res.Frame.SeriesAt(0).Samples() {
+			for sample := range SeriesAt(res.Frame, 0).Samples() {
 				removed = append(removed, uuid.UUID(sample))
 			}
 			Expect(removed).To(ContainElement(key))
@@ -1629,9 +1631,9 @@ var _ = Describe("Resource search", Ordered, func() {
 			}))
 		},
 		Entry("Arc", resource.TypeArc),
+		Entry("Calculation", resource.TypeCalculation),
 		Entry("Channel", resource.TypeChannel),
 		Entry("Color", resource.TypeColor),
-		Entry("Device", resource.TypeDevice),
 		Entry("Enumeration", resource.TypeEnumeration),
 		Entry("EtherCATMaster", resource.TypeEtherCATMaster),
 		Entry("EtherCATSlave", resource.TypeEtherCATSlave),
@@ -1658,6 +1660,7 @@ var _ = Describe("Resource search", Ordered, func() {
 		Entry("SchematicSymbol", resource.TypeSchematicSymbol),
 		Entry("SerialPort", resource.TypeSerialPort),
 		Entry("CANBus", resource.TypeCANBus),
+		Entry("WebsocketServer", resource.TypeWebsocketServer),
 		Entry("SiftEnvironment", resource.TypeSiftEnvironment),
 		Entry("Status", resource.TypeStatus),
 		Entry("Table", resource.TypeTable),
@@ -1754,7 +1757,7 @@ var _ = Describe("Resource search", Ordered, func() {
 				ServerTrust: tls.ServerTrust{Variant: tls.SystemRootsServerTrust{}},
 			}}},
 			Address: net.Address{Host: "pump.example.com"},
-			Auth:    httpserver.Auth{Variant: httpserver.NoneAuth{}},
+			Auth:    httpauth.Auth{Variant: httpauth.NoneAuth{}},
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return gorp.NewCreate[httpserver.Key, httpserver.Server]().
@@ -1815,7 +1818,7 @@ var _ = Describe("Resource search", Ordered, func() {
 			); err != nil {
 				return err
 			}
-			e.APIKey = apiKey.Base().Key
+			e.APIKey = new(apiKey.Base().Key)
 			return gorp.NewCreate[environment.Key, environment.Environment]().
 				Entry(&e).
 				Exec(ctx, tx)
@@ -2073,6 +2076,15 @@ var _ = Describe("LayerConfig", func() {
 			ContainSubstring("auth_methods"),
 			ContainSubstring("carrier_pigeon"),
 		)))
+	})
+})
+
+var _ = Describe("Idempotency TTL", func() {
+	It("Should pass the TTL to the sweeper", func(ctx SpecContext) {
+		node := testutil.NewNode(ctx)
+		Expect(svclayer.Open(ctx, node, service.LayerConfig{
+			IdempotencyTTL: -time.Hour,
+		})).Error().To(MatchError(ContainSubstring("ttl")))
 	})
 })
 

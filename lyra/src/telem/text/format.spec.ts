@@ -27,6 +27,16 @@ describe("describeDay", () => {
   });
 });
 
+describe("formatDate", () => {
+  it("should show the year only when it differs from the current one", () => {
+    expect(Telem.Text.formatDate(NOW, NOW)).toBe("Aug 23");
+    expect(Telem.Text.formatDate(NOW.sub(TimeSpan.days(3)), NOW)).toBe("Aug 20");
+    expect(Telem.Text.formatDate(NOW.sub(TimeSpan.days(400)), NOW)).toBe(
+      "Jul 19, 2025",
+    );
+  });
+});
+
 describe("nextMidnight", () => {
   it("should return the next local midnight", () => {
     expect(

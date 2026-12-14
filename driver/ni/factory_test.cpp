@@ -52,7 +52,8 @@ protected:
         },
         []() -> std::pair<std::shared_ptr<syscfg::SugaredAPI>, x::errors::Error> {
             return {nullptr, driver::errors::missing_lib(syscfg::LIBRARY_INFO)};
-        }
+        },
+        nullptr
     );
 
     void SetUp() override {

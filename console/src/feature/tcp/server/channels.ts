@@ -12,13 +12,14 @@ import { tcp } from "@synnaxlabs/client";
 import { Bus } from "@/platform/bus";
 
 /** Keeps the channels of TCP task deploys in the reads and writes of the server. */
-export const CHANNELS = Bus.createTypedChannelStore<tcp.server.Server>({
+export const CHANNELS = Bus.createTypedChannelStore<
+  tcp.server.Server,
+  tcp.server.Action
+>({
   retrieve: async (client, key) => await client.tcp.servers.retrieve({ key }),
-  set: async (client, key, { reads, writes }) => {
-    const actions: tcp.server.Action[] = [];
-    if (reads != null) actions.push(tcp.server.set({ path: ["reads"], value: reads }));
-    if (writes != null)
-      actions.push(tcp.server.set({ path: ["writes"], value: writes }));
+  dispatch: async (client, key, actions) => {
     await client.tcp.servers.dispatch(key, actions);
   },
+  set: tcp.server.set,
+  remove: tcp.server.remove,
 });
