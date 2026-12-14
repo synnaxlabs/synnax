@@ -16,6 +16,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	v0 "github.com/synnaxlabs/synnax/pkg/service/group/versions/v0"
@@ -43,7 +44,7 @@ func parentOf(from, to resource.ID) ontology.Relationship {
 func createEdges(ctx context.Context, db *gorp.DB, edges ...ontology.Relationship) {
 	GinkgoHelper()
 	Expect(gorp.NewCreate[string, *ontology.Relationship]().
-		Entries(&edges).
+		Entries(new(lo.ToSlicePtr(edges))).
 		Exec(ctx, db)).To(Succeed())
 }
 
@@ -378,10 +379,16 @@ var _ = Describe("MembersMigration", func() {
 		projTop.Parent = &project
 		projLeaf.Parent = new(groupID(projTop.Key))
 		groups := []v1.Group{root, top, projTop, projLeaf, chans}
-		Expect(gorp.NewCreate[v1.Key, *v1.Group]().Entries(&groups).Exec(ctx, db)).
+		Expect(
+			gorp.NewCreate[v1.Key, *v1.Group]().Entries(new(lo.ToSlicePtr(groups))).
+				Exec(ctx, db),
+		).
 			To(Succeed())
 		created := append([]log.Log(nil), logs...)
-		Expect(gorp.NewCreate[log.Key, *log.Log]().Entries(&created).Exec(ctx, db)).
+		Expect(
+			gorp.NewCreate[log.Key, *log.Log]().Entries(new(lo.ToSlicePtr(created))).
+				Exec(ctx, db),
+		).
 			To(Succeed())
 		createEdges(ctx, db,
 			parentOf(groupID(root.Key), logID(0)),

@@ -126,7 +126,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		}),
 		// A named color delete or an enumeration retarget rewrites the symbol outside
 		// any symbol write, so the service sends it as a create.
-		OnRewrite: func(_ context.Context, tx gorp.Tx, sym Symbol) error {
+		OnRewrite: func(_ context.Context, tx gorp.Tx, sym *Symbol) error {
 			s.state.Dispatcher().
 				Attach(tx, sym.Key, NewCreateAction(CreatePayload{Symbol: sym}))
 			return nil

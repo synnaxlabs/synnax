@@ -145,7 +145,7 @@ func (w Writer) demoteRoot(ctx context.Context, key Key) error {
 // validation error when a key names a root user.
 func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 	return w.table.NewDelete().Where(gorp.MatchKeys[Key, *User](keys...)).
-		Guard(func(_ gorp.Context, u User) error {
+		Guard(func(_ gorp.Context, u *User) error {
 			if u.RootUser {
 				return errors.Wrap(validate.ErrValidation, "cannot delete root user")
 			}

@@ -17,6 +17,7 @@ import (
 	"slices"
 	"uuid"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
@@ -88,7 +89,7 @@ func breakParentCycles(
 			seen.Add(k)
 		}
 	}
-	return gorp.WrapWriter[Key, *Range](tx).Set(ctx, cleared...)
+	return gorp.WrapWriter[Key, *Range](tx).Set(ctx, lo.ToSlicePtr(cleared)...)
 }
 
 func converts(rel ontology.Relationship) bool {

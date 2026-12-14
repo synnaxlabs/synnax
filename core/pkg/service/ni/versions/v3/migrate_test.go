@@ -402,7 +402,7 @@ var _ = Describe("CounterReadMigration", func() {
 			ctx,
 			"ni_counter_read_config",
 			v3.CounterReadMigration,
-			v2.CounterReadConfig{Key: uuid.New(), Channels: []v2.CIChannel{
+			&v2.CounterReadConfig{Key: uuid.New(), Channels: []v2.CIChannel{
 				{Variant: v2.CIFrequencyChannel{
 					BaseCIChannel: v2.BaseCIChannel{Key: "freq"},
 					CustomScale:   noScale,
@@ -459,7 +459,7 @@ var _ = Describe("AnalogReadMigration", func() {
 				ctx,
 				"ni_analog_read_config",
 				v3.AnalogReadMigration,
-				v2.AnalogReadConfig{Key: uuid.New(), Channels: []v2.AIChannel{
+				&v2.AnalogReadConfig{Key: uuid.New(), Channels: []v2.AIChannel{
 					{Variant: v2.AITempBuiltinChannel{Key: "temp"}},
 					{Variant: v2.AIVoltageChannel{
 						BaseAIChannel: v2.BaseAIChannel{Key: "volt", Port: -1},

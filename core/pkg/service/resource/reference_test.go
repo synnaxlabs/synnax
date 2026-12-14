@@ -79,7 +79,7 @@ var _ = Describe("Reference", func() {
 		Expect(targets.NewCreate().Entry(&target{Key: "t"}).Exec(ctx, db)).
 			To(Succeed())
 		Expect(dependents.NewCreate().
-			Entries(&[]dependent{{Key: "user", Uses: "t"}, {Key: "child", Parent: "t"}}).
+			Entries(&[]*dependent{{Key: "user", Uses: "t"}, {Key: "child", Parent: "t"}}).
 			Exec(ctx, db)).To(Succeed())
 	})
 

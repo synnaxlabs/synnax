@@ -15,6 +15,7 @@ import (
 	"context"
 	"encoding/json/v2"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
@@ -132,7 +133,9 @@ func liftWorkspaces(ctx context.Context, tx gorp.Tx) error {
 		projects[i] = Project{Key: ws.Key, Name: ws.Name, Layout: ws.Layout}
 		keys[i] = ws.Key
 	}
-	if err := gorp.WrapWriter[Key, *Project](tx).Set(ctx, projects...); err != nil {
+	if err := gorp.WrapWriter[Key, *Project](
+		tx,
+	).Set(ctx, lo.ToSlicePtr(projects)...); err != nil {
 		return err
 	}
 	return gorp.WrapWriter[Key, *v0.Workspace](tx).Delete(ctx, keys...)

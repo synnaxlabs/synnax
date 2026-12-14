@@ -30,7 +30,7 @@ var _ = Describe("Migration", func() {
 		owned := v3.Log{Key: uuid.New(), Name: "Owned", Project: &proj}
 		ranged := v3.Log{Key: uuid.New(), Name: "Ranged", Range: new(uuid.New())}
 		Expect(gorp.NewCreate[v3.Key, *v3.Log]().
-			Entries(&[]v3.Log{owned, ranged}).
+			Entries(&[]*v3.Log{&owned, ranged}).
 			Exec(ctx, db)).To(Succeed())
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 			DB:         db,

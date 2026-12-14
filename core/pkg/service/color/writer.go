@@ -138,7 +138,7 @@ func (w Writer) apply(ctx context.Context, key Key, acts []Action) error {
 func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 	return w.table.NewDelete().
 		Where(gorp.MatchKeys[Key, *Named](keys...)).
-		Guard(func(_ gorp.Context, n Named) error {
+		Guard(func(_ gorp.Context, n *Named) error {
 			if isBuiltin(n.Key) {
 				return errors.Wrapf(
 					validate.ErrValidation,

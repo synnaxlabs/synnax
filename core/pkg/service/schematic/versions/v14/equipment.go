@@ -17,6 +17,7 @@ import (
 	"strings"
 	"uuid"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
@@ -318,7 +319,8 @@ func dropUndrawnLooks(ctx context.Context, tx gorp.Tx) error {
 			static = append(static, sym)
 		}
 	}
-	return gorp.NewCreate[symbol.Key, *symbol.Symbol]().Entries(&static).Exec(ctx, tx)
+	return gorp.NewCreate[symbol.Key, *symbol.Symbol]().Entries(new(lo.ToSlicePtr(static))).
+		Exec(ctx, tx)
 }
 
 // resolveSymbols gives each symbol node of s whose custom symbol the store does not

@@ -153,8 +153,8 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		Name:       tableName,
 		Indexes:    s.indexes.all(),
 		References: s.indexes.references(),
-		OnRewrite: func(ctx context.Context, tx gorp.Tx, c Calculation) error {
-			return s.NewWriter(tx).rewrite(ctx, c)
+		OnRewrite: func(ctx context.Context, tx gorp.Tx, c *Calculation) error {
+			return s.NewWriter(tx).rewrite(ctx, *c)
 		},
 		Instrumentation: cfg.Instrumentation,
 	}); !ok(err, s.table) {

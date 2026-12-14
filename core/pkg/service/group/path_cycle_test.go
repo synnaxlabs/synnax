@@ -15,6 +15,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -46,7 +47,11 @@ var _ = Describe("Paths over a stored folder cycle", func() {
 				Parent: new(group.ResourceID(first)),
 			},
 		}
-		Expect(gorp.WrapWriter[group.Key, *group.Group](db).Set(ctx, loop...)).
+		Expect(
+			gorp.WrapWriter[group.Key, *group.Group](
+				db,
+			).Set(ctx, lo.ToSlicePtr(loop)...),
+		).
 			To(Succeed())
 		done := make(chan error, 1)
 		go func() {

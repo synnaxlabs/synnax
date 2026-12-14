@@ -30,7 +30,7 @@ import (
 // in a group of that project.
 type MoveWriter[K gorp.Key, E gorp.Entry[K], A any] interface {
 	// Create creates e and sets its key.
-	Create(ctx context.Context, e *E) error
+	Create(ctx context.Context, e E) error
 	// Delete deletes the entries with the given keys.
 	Delete(ctx context.Context, keys ...K) error
 	// Apply applies acts to the entry with the given key and returns the actions that

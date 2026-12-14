@@ -185,7 +185,7 @@ func clearMissing[E gorp.Entry[uuid.UUID]](
 	tx gorp.Tx,
 	brokers *broker.Service,
 	ins alamos.Instrumentation,
-	brokerOf func(*E) **broker.Key,
+	brokerOf func(E) **broker.Key,
 ) error {
 	var cfgs []E
 	if err := gorp.NewRetrieve[uuid.UUID, E]().Entries(&cfgs).

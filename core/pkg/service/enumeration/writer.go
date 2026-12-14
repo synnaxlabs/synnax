@@ -133,7 +133,7 @@ func (w Writer) Replace(ctx context.Context, from, to Key) error {
 func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 	return w.table.NewDelete().
 		Where(gorp.MatchKeys[Key, *Enumeration](keys...)).
-		Guard(func(_ gorp.Context, e Enumeration) error {
+		Guard(func(_ gorp.Context, e *Enumeration) error {
 			if isBuiltin(e.Key) {
 				return errors.Wrapf(
 					validate.ErrValidation,

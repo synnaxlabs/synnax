@@ -82,7 +82,7 @@ func (c ServiceConfig) Validate() error {
 // task types.
 type Service struct {
 	// Service stores serial_read and serial_write task configuration records.
-	*bus.Service[*ReadConfig, *WriteConfig]
+	*bus.Service[ReadConfig, WriteConfig, *ReadConfig, *WriteConfig]
 	// Ports stores serial ports.
 	Ports  *port.Service
 	closer xio.MultiCloser
@@ -109,7 +109,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}
 	if s.Service, err = bus.OpenService(
 		ctx,
-		bus.ServiceConfig[*ReadConfig, *WriteConfig]{
+		bus.ServiceConfig[ReadConfig, WriteConfig, *ReadConfig, *WriteConfig]{
 			DB:              cfg.DB,
 			Channels:        icd.ReadChannels(cfg.Channel),
 			ICD:             cfg.ICD,

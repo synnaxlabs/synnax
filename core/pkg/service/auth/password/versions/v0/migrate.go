@@ -15,6 +15,7 @@ import (
 	"context"
 	"uuid"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
@@ -100,7 +101,9 @@ func move(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) (err erro
 	if len(usernames) == 0 {
 		return nil
 	}
-	if err = gorp.WrapWriter[Key, *Password](tx).Set(ctx, passwords...); err != nil {
+	if err = gorp.WrapWriter[Key, *Password](
+		tx,
+	).Set(ctx, lo.ToSlicePtr(passwords)...); err != nil {
 		return err
 	}
 	return gorp.WrapWriter[string, *authv1.SecureCredentials](tx).

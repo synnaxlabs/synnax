@@ -31,8 +31,8 @@ var RangeMigration = projectv3.NewDeleteMigration(
 	projectv3.DeleteConfig[v3.Key, *v3.Panel]{
 		Name:   "v62_panel_delete_range_owned",
 		Type:   resource.TypePanel,
-		NameOf: func(e v3.Panel) string { return e.Name },
-		Reason: func(e v3.Panel) string {
+		NameOf: func(e *v3.Panel) string { return e.Name },
+		Reason: func(e *v3.Panel) string {
 			if e.Range != nil {
 				return "owned by a range"
 			}

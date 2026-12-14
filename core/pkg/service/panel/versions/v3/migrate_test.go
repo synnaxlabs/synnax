@@ -14,6 +14,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/panel/versions/v3"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -52,7 +53,10 @@ var _ = Describe("ArcExplorerTabsMigration", func() {
 
 	migrate := func(ctx SpecContext, panels ...v3.Panel) []v3.Panel {
 		GinkgoHelper()
-		Expect(gorp.NewCreate[v3.Key, *v3.Panel]().Entries(&panels).Exec(ctx, db)).
+		Expect(
+			gorp.NewCreate[v3.Key, *v3.Panel]().Entries(new(lo.ToSlicePtr(panels))).
+				Exec(ctx, db),
+		).
 			To(Succeed())
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 			DB:         db,

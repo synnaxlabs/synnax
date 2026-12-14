@@ -132,7 +132,7 @@ var _ = Describe("NewMigration", func() {
 		MustOpen(arc.OpenTable(ctx, arc.TableConfig{DB: db}))
 		return MustOpen(config.OpenService(
 			ctx,
-			config.ServiceConfig[*arctask.Config]{
+			config.ServiceConfig[arctask.Config, *arctask.Config]{
 				DB:          db,
 				Type:        "arc",
 				Ladder:      arcversions.ConfigLadder,

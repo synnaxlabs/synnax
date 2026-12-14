@@ -97,7 +97,7 @@ func Create[K gorp.Key, R gorp.Entry[K], W any](
 	ginkgo.GinkgoHelper()
 	for _, r := range v.Records {
 		gomega.Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return gorp.NewCreate[K, R]().Entry(&r).Exec(ctx, tx)
+			return gorp.NewCreate[K, R]().Entry(r).Exec(ctx, tx)
 		})).To(gomega.Succeed())
 	}
 }

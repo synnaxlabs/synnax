@@ -228,8 +228,8 @@ func createParentRange(
 	}
 	return gorp.WrapWriter[string, *ontology.Relationship](tx).Set(
 		ctx,
-		lo.Map(children, func(r Range, _ int) ontology.Relationship {
-			return ontology.Relationship{
+		lo.Map(children, func(r Range, _ int) *ontology.Relationship {
+			return &ontology.Relationship{
 				From: parentID,
 				Type: ontology.RelationshipTypeParentOf,
 				To:   r.ResourceID(),

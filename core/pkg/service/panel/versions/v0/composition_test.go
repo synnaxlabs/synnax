@@ -110,7 +110,7 @@ var _ = Describe("Composition migrations", func() {
 		DeferClose(closer)
 		var out []v0.Panel
 		for p := range seq {
-			out = append(out, p)
+			out = append(out, *p)
 		}
 		return out
 	}

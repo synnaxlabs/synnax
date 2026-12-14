@@ -697,7 +697,7 @@ func (g *Graph) handleFolderChanges(
 		for _, ch := range channels {
 			changes[ch.Key()] = channelChange{
 				Key:   ch.Key(),
-				Value: ch,
+				Value: &ch,
 				Kind:  gorp.ChangeUpdate,
 			}
 		}
@@ -775,7 +775,7 @@ func (g *Graph) reconcile(
 	for _, ch := range valid {
 		batch = append(batch, channelChange{
 			Key:   ch.Key(),
-			Value: ch,
+			Value: &ch,
 			Kind:  gorp.ChangeUpdate,
 		})
 	}
@@ -816,7 +816,7 @@ func (g *Graph) applyChanges(
 		if !found {
 			batch = append(batch, channelChange{
 				Key:   chg.Key,
-				Value: *chg.Value,
+				Value: &*chg.Value,
 				Kind:  gorp.ChangeDelete,
 			})
 			g.applyDelete(chg.Key, queued)
@@ -827,7 +827,7 @@ func (g *Graph) applyChanges(
 		}
 		batch = append(batch, channelChange{
 			Key:   chg.Key,
-			Value: ch,
+			Value: &ch,
 			Kind:  gorp.ChangeUpdate,
 		})
 		if ch.Group == nil {

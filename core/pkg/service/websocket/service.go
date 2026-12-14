@@ -96,7 +96,7 @@ func (c ServiceConfig) Validate() error {
 // WebSocket task types.
 type Service struct {
 	// Service stores websocket_read and websocket_write task configuration records.
-	*bus.Service[*ReadConfig, *WriteConfig]
+	*bus.Service[ReadConfig, WriteConfig, *ReadConfig, *WriteConfig]
 	// Servers stores WebSocket servers.
 	Servers *server.Service
 	closer  xio.MultiCloser
@@ -125,7 +125,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}
 	if s.Service, err = bus.OpenService(
 		ctx,
-		bus.ServiceConfig[*ReadConfig, *WriteConfig]{
+		bus.ServiceConfig[ReadConfig, WriteConfig, *ReadConfig, *WriteConfig]{
 			DB:              cfg.DB,
 			Channels:        icd.ReadChannels(cfg.Channel),
 			ICD:             cfg.ICD,

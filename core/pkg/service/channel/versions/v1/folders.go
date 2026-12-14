@@ -13,6 +13,7 @@ import (
 	"context"
 	"slices"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
@@ -83,7 +84,9 @@ func migrateFolderNameRule(
 		g.Name = name
 		changed = append(changed, g)
 	}
-	return gorp.WrapWriter[groupv1.Key, *groupv1.Group](tx).Set(ctx, changed...)
+	return gorp.WrapWriter[groupv1.Key, *groupv1.Group](
+		tx,
+	).Set(ctx, lo.ToSlicePtr(changed)...)
 }
 
 // claimFolderOrder puts names in NFC first, then each by key, so each folder claims its

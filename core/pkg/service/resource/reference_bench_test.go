@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"testing"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -75,7 +76,9 @@ func openReferenceBench(b *testing.B) (*gorp.DB, *gorp.Table[string, *target]) {
 			held[i] = dependent{Key: strconv.Itoa(i), Parent: "t"}
 		}
 	}
-	if err = dependents.NewCreate().Entries(&held).Exec(ctx, db); err != nil {
+	if err = dependents.NewCreate().
+		Entries(new(lo.ToSlicePtr(held))).
+		Exec(ctx, db); err != nil {
 		b.Fatal(err)
 	}
 	return db, targets

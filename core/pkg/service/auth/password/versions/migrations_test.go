@@ -15,6 +15,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
@@ -53,7 +54,11 @@ var _ = Describe("MoveLegacy", func() {
 			{Key: uuid.New(), Username: "alice"},
 			{Key: uuid.New(), Username: "bob"},
 		}
-		Expect(gorp.WrapWriter[userv0.Key, *userv0.User](db).Set(ctx, users...)).
+		Expect(
+			gorp.WrapWriter[userv0.Key, *userv0.User](
+				db,
+			).Set(ctx, lo.ToSlicePtr(users)...),
+		).
 			To(Succeed())
 		hash := MustSucceed(bcrypt.GenerateFromPassword([]byte("p"), bcrypt.MinCost))
 		// the untagged MessagePack shape a Core before 0.59 stored
@@ -82,7 +87,11 @@ var _ = Describe("MoveLegacy", func() {
 	It("Should move credentials for users a Core before 0.59 stored", func(
 		ctx SpecContext,
 	) {
-		Expect(gorp.WrapWriter[userv0.Key, *userv0.User](legacyDB).Set(ctx, users...)).
+		Expect(
+			gorp.WrapWriter[userv0.Key, *userv0.User](
+				legacyDB,
+			).Set(ctx, lo.ToSlicePtr(users)...),
+		).
 			To(Succeed())
 		Expect(versions.MoveLegacy(ctx, db, alamos.Instrumentation{})).To(Succeed())
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{

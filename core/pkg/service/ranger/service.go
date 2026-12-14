@@ -104,7 +104,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		// A label or named color delete, or a retarget, rewrites the range outside any
 		// range write, so the service sends it as a create. Clients keep their own
 		// labels on a create, so the labels follow as a set.
-		OnRewrite: func(_ context.Context, tx gorp.Tx, r Range) error {
+		OnRewrite: func(_ context.Context, tx gorp.Tx, r *Range) error {
 			s.state.Dispatcher().Attach(
 				tx,
 				r.Key,

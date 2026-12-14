@@ -12,6 +12,7 @@ package v1
 import (
 	"context"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
@@ -64,7 +65,7 @@ func migrateIndexGroups(
 			moved = append(moved, c)
 		}
 	}
-	return gorp.WrapWriter[Key, *Channel](tx).Set(ctx, moved...)
+	return gorp.WrapWriter[Key, *Channel](tx).Set(ctx, lo.ToSlicePtr(moved)...)
 }
 
 // NameMigration names each stored channel that has an empty name "channel_<key>", which

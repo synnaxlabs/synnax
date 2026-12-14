@@ -112,7 +112,7 @@ var _ = Describe("Member", func() {
 			Name: "project",
 		}))
 		Expect(gorp.NewCreate[string, *rack]().
-			Entries(&[]rack{{Key: "r1"}, {Key: "r2"}}).
+			Entries(&[]*rack{{Key: "r1"}, {Key: "r2"}}).
 			Exec(ctx, db)).To(Succeed())
 		Expect(gorp.NewCreate[string, *project]().
 			Entry(&project{Key: "p1"}).

@@ -67,7 +67,7 @@ var _ = Describe("Migration", func() {
 				Actions: []access.Action{"retrieve"},
 			}
 			Expect(gorp.NewCreate[uuid.UUID, *v0.Policy]().
-				Entries(&[]v0.Policy{shared, single, modern}).
+				Entries(&[]*v0.Policy{&shared, &single, &modern}).
 				Exec(ctx, legacyDB)).To(Succeed())
 
 			run(ctx)

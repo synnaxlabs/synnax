@@ -21,8 +21,8 @@ var SnapshotMigration = projectv3.NewDeleteMigration(
 	projectv3.DeleteConfig[v11.Key, *v11.Schematic]{
 		Name:   "v62_schematic_delete_snapshots",
 		Type:   resource.TypeSchematic,
-		NameOf: func(e v11.Schematic) string { return e.Name },
-		Reason: func(e v11.Schematic) string {
+		NameOf: func(e *v11.Schematic) string { return e.Name },
+		Reason: func(e *v11.Schematic) string {
 			switch {
 			case e.Snapshot:
 				return "snapshot"

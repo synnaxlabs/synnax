@@ -247,7 +247,7 @@ func (w Writer) Delete(
 		Exec(ctx, w.tx)
 }
 
-func (w Writer) guardEmbedded(_ gorp.Context, r Rack) error {
+func (w Writer) guardEmbedded(_ gorp.Context, r *Rack) error {
 	if !r.Embedded || r.Key == w.deletableEmbedded {
 		return nil
 	}

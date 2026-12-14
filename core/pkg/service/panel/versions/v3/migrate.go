@@ -47,8 +47,8 @@ var OwnersMigration = projectv3.NewOwnersMigration(
 	projectv3.OwnersConfig[Key, *Panel]{
 		Name:     "v61_panel_owner",
 		Type:     resource.TypePanel,
-		Owned:    func(e Panel) bool { return e.Project != nil || e.Range != nil },
-		NameOf:   func(e Panel) string { return e.Name },
+		Owned:    func(e *Panel) bool { return e.Project != nil || e.Range != nil },
+		NameOf:   func(e *Panel) string { return e.Name },
 		SetOwner: func(e *Panel, p, r *uuid.UUID) { e.Project, e.Range = p, r },
 	},
 )
@@ -62,17 +62,16 @@ var ArcExplorerTabsMigration = migrate.New(
 	"v61_strip_arc_explorer_tabs",
 	func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
 		var panels []Panel
-		if err := gorp.NewRetrieve[Key, Panel]().
-			Entries(&panels).
+		if err := gorp.BindValues(gorp.NewRetrieve[Key, *Panel](), &panels).
 			Exec(ctx, tx); err != nil {
 			return err
 		}
-		w := gorp.WrapWriter[Key, Panel](tx)
+		w := gorp.WrapWriter[Key, *Panel](tx)
 		for _, p := range panels {
 			if !StripArcExplorerTabs(&p.Root) {
 				continue
 			}
-			if err := w.Set(ctx, p); err != nil {
+			if err := w.Set(ctx, &p); err != nil {
 				return err
 			}
 		}

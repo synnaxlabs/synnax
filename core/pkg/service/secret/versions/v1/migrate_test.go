@@ -28,7 +28,7 @@ var _ = Describe("NewMigration", func() {
 		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, *v0.Secret]{DB: db}))
 		file := v0.Base{Key: uuid.New(), Name: "Key"}
 		stored := v0.Base{Key: uuid.New(), Name: "Password"}
-		Expect(gorp.NewCreate[v0.Key, *v0.Secret]().Entries(&[]v0.Secret{
+		Expect(gorp.NewCreate[v0.Key, *v0.Secret]().Entries(&[]*v0.Secret{
 			{Variant: v0.FileSecret{Base: file, FileName: "k.pem"}},
 			{Variant: v0.StoredSecret{Base: stored, Value: []byte{1, 2}}},
 		}).Exec(ctx, db)).To(Succeed())

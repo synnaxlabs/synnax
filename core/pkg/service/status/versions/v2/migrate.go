@@ -307,7 +307,7 @@ func moveResources(
 			return err
 		}
 		res.ID = to
-		if err = writer.Set(ctx, &res); err != nil {
+		if err = writer.Set(ctx, res); err != nil {
 			return err
 		}
 		if err = writer.Delete(ctx, from.String()); err != nil {

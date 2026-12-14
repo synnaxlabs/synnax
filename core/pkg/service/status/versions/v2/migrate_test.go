@@ -15,6 +15,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	ontology "github.com/synnaxlabs/synnax/pkg/service/ontology/versions/v0"
@@ -75,7 +76,7 @@ var _ = Describe("Migration", func() {
 	write := func(ctx SpecContext, statuses ...v1.Status[json.RawMessage]) {
 		GinkgoHelper()
 		Expect(gorp.WrapWriter[string, *v1.Status[json.RawMessage]](db).
-			Set(ctx, statuses...)).To(Succeed())
+			Set(ctx, lo.ToSlicePtr(statuses)...)).To(Succeed())
 	}
 	define := func(ctx SpecContext, ids ...resource.ID) {
 		GinkgoHelper()
@@ -87,7 +88,7 @@ var _ = Describe("Migration", func() {
 	relate := func(ctx SpecContext, rels ...ontology.Relationship) {
 		GinkgoHelper()
 		Expect(gorp.WrapWriter[string, *ontology.Relationship](db).
-			Set(ctx, rels...)).To(Succeed())
+			Set(ctx, lo.ToSlicePtr(rels)...)).To(Succeed())
 	}
 	var logs *observer.ObservedLogs
 	migrate := func(ctx SpecContext) {

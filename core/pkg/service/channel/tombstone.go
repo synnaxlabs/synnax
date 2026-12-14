@@ -16,6 +16,7 @@ import (
 	"maps"
 	"slices"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
@@ -121,7 +122,7 @@ func (w Writer) DeleteTombstones(ctx context.Context, groups ...group.Key) error
 func (t *tombstones) write(
 	ctx context.Context,
 	tx gorp.Tx,
-	c Channel,
+	c *Channel,
 	_ []gorp.Dependent,
 ) error {
 	if err := t.table.NewDelete().
@@ -232,7 +233,9 @@ func (w Writer) MoveTombstones(
 	if len(moved) == 0 {
 		return nil
 	}
-	return w.svc.tombstones.table.NewCreate().Entries(&moved).Exec(ctx, w.tx)
+	return w.svc.tombstones.table.NewCreate().
+		Entries(new(lo.ToSlicePtr(moved))).
+		Exec(ctx, w.tx)
 }
 
 // DroppedTombstones returns the tombstones that MoveTombstones with moves drops, as

@@ -133,7 +133,7 @@ func openWatched(
 	ctx context.Context,
 	db *gorp.DB,
 	stat *status.Service,
-) *config.Service[*kafka.WriteConfig] {
+) *config.Service[kafka.WriteConfig, *kafka.WriteConfig] {
 	GinkgoHelper()
 	return MustOpen(config.OpenService(ctx, newWatchedConfig(db, stat)))
 }
@@ -145,9 +145,9 @@ func openWatched(
 func newWatchedConfig(
 	db *gorp.DB,
 	stat *status.Service,
-) config.ServiceConfig[*kafka.WriteConfig] {
+) config.ServiceConfig[kafka.WriteConfig, *kafka.WriteConfig] {
 	w := watchedRefs{stat: stat}
-	return config.ServiceConfig[*kafka.WriteConfig]{
+	return config.ServiceConfig[kafka.WriteConfig, *kafka.WriteConfig]{
 		DB:          db,
 		Type:        watchedType,
 		Ladder:      kafkaversions.WriteConfigLadder,
@@ -374,23 +374,26 @@ var _ = Describe("Task", Ordered, func() {
 			Status: stat,
 		}))
 		named := MustOpen(
-			config.OpenService(ctx, config.ServiceConfig[*kafka.ReadConfig]{
-				DB:          db,
-				Type:        namedType,
-				Ladder:      kafkaversions.ReadConfigLadder,
-				SetEntryKey: (*kafka.ReadConfig).SetKey,
-				PatchEntry:  (*kafka.ReadConfig).Patch,
-				HashEntry:   (*kafka.ReadConfig).HashContent,
-				ResolveEntry: func(
-					_ context.Context,
-					_ gorp.Snapshot,
-					name string,
-					_, _ *kafka.ReadConfig,
-				) (func(context.Context, gorp.Tx) error, error) {
-					names = append(names, name)
-					return nil, nil
+			config.OpenService(
+				ctx,
+				config.ServiceConfig[kafka.ReadConfig, *kafka.ReadConfig]{
+					DB:          db,
+					Type:        namedType,
+					Ladder:      kafkaversions.ReadConfigLadder,
+					SetEntryKey: (*kafka.ReadConfig).SetKey,
+					PatchEntry:  (*kafka.ReadConfig).Patch,
+					HashEntry:   (*kafka.ReadConfig).HashContent,
+					ResolveEntry: func(
+						_ context.Context,
+						_ gorp.Snapshot,
+						name string,
+						_, _ *kafka.ReadConfig,
+					) (func(context.Context, gorp.Tx) error, error) {
+						names = append(names, name)
+						return nil, nil
+					},
 				},
-			}),
+			),
 		)
 		watched := openWatched(ctx, db, stat)
 		configs = MustSucceed(config.NewRegistry(slices.Concat(
@@ -2594,7 +2597,7 @@ var _ = Describe("SyncConfigs", func() {
 	// when a migration writes before the services open.
 	start := func(
 		ctx context.Context,
-		f func(svc *task.Service, watched *config.Service[*kafka.WriteConfig]),
+		f func(svc *task.Service, watched *config.Service[kafka.WriteConfig, *kafka.WriteConfig]),
 	) {
 		GinkgoHelper()
 		watched := MustSucceed(config.OpenService(ctx, newWatchedConfig(db, stat)))
@@ -2612,18 +2615,24 @@ var _ = Describe("SyncConfigs", func() {
 	create := func(ctx context.Context, name string, cfg msgpack.EncodedJSON) task.Task {
 		GinkgoHelper()
 		t := task.Task{Type: watchedType, Name: name, Config: cfg}
-		start(ctx, func(svc *task.Service, _ *config.Service[*kafka.WriteConfig]) {
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Create(ctx, &t)
-			})).To(Succeed())
-		})
+		start(
+			ctx,
+			func(svc *task.Service, _ *config.Service[kafka.WriteConfig, *kafka.WriteConfig]) {
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.NewWriter(tx).Create(ctx, &t)
+				})).To(Succeed())
+			},
+		)
 		return t
 	}
 	sync := func(ctx context.Context) {
 		GinkgoHelper()
-		start(ctx, func(svc *task.Service, _ *config.Service[*kafka.WriteConfig]) {
-			Expect(svc.SyncConfigs(ctx)).To(Succeed())
-		})
+		start(
+			ctx,
+			func(svc *task.Service, _ *config.Service[kafka.WriteConfig, *kafka.WriteConfig]) {
+				Expect(svc.SyncConfigs(ctx)).To(Succeed())
+			},
+		)
 	}
 	retrieve := func(ctx context.Context, key task.Key) task.Task {
 		GinkgoHelper()
@@ -2637,11 +2646,14 @@ var _ = Describe("SyncConfigs", func() {
 	// its stored hash is the hash of that config.
 	stored := func(ctx context.Context, key task.Key) (targets []any, hashed bool) {
 		GinkgoHelper()
-		start(ctx, func(_ *task.Service, watched *config.Service[*kafka.WriteConfig]) {
-			targets, _ = MustSucceed(watched.Read(ctx, db, key))["targets"].([]any)
-			hashed = retrieve(ctx, key).ConfigHash ==
-				MustSucceed(watched.Hash(ctx, db, key))
-		})
+		start(
+			ctx,
+			func(_ *task.Service, watched *config.Service[kafka.WriteConfig, *kafka.WriteConfig]) {
+				targets, _ = MustSucceed(watched.Read(ctx, db, key))["targets"].([]any)
+				hashed = retrieve(ctx, key).ConfigHash ==
+					MustSucceed(watched.Hash(ctx, db, key))
+			},
+		)
 		return targets, hashed
 	}
 	// reports returns the statuses that SyncConfigs writes: no resource owns them, and
@@ -2856,32 +2868,35 @@ var _ = Describe("MatchICDs", func() {
 			)),
 		}))
 		writes := MustOpen(
-			config.OpenService(ctx, config.ServiceConfig[*kafka.WriteConfig]{
-				DB:          db,
-				Type:        kafka.WriteTaskType,
-				Ladder:      kafkaversions.WriteConfigLadder,
-				SetEntryKey: (*kafka.WriteConfig).SetKey,
-				PatchEntry:  (*kafka.WriteConfig).Patch,
-				HashEntry:   (*kafka.WriteConfig).HashContent,
-				References: []gorp.Reference[uuid.UUID, *kafka.WriteConfig]{
-					gorp.NewKeyReference(
-						gorp.KeyReferenceConfig[uuid.UUID, *kafka.WriteConfig, icd.Key]{
-							Name:     "targets.icd",
-							Table:    "icd",
-							OnDelete: gorp.Restrict,
-							Kind:     gorp.Use,
-							Targets: func(c *kafka.WriteConfig) []icd.Key {
-								return lo.Map(
-									c.Targets,
-									func(t kafka.WriteTarget, _ int) icd.Key {
-										return t.ICD
-									},
-								)
+			config.OpenService(
+				ctx,
+				config.ServiceConfig[kafka.WriteConfig, *kafka.WriteConfig]{
+					DB:          db,
+					Type:        kafka.WriteTaskType,
+					Ladder:      kafkaversions.WriteConfigLadder,
+					SetEntryKey: (*kafka.WriteConfig).SetKey,
+					PatchEntry:  (*kafka.WriteConfig).Patch,
+					HashEntry:   (*kafka.WriteConfig).HashContent,
+					References: []gorp.Reference[uuid.UUID, *kafka.WriteConfig]{
+						gorp.NewKeyReference(
+							gorp.KeyReferenceConfig[uuid.UUID, *kafka.WriteConfig, icd.Key]{
+								Name:     "targets.icd",
+								Table:    "icd",
+								OnDelete: gorp.Restrict,
+								Kind:     gorp.Use,
+								Targets: func(c *kafka.WriteConfig) []icd.Key {
+									return lo.Map(
+										c.Targets,
+										func(t kafka.WriteTarget, _ int) icd.Key {
+											return t.ICD
+										},
+									)
+								},
 							},
-						},
-					),
+						),
+					},
 				},
-			}),
+			),
 		)
 		configs = MustSucceed(config.NewRegistry(writes))
 	})

@@ -19,6 +19,7 @@ import (
 	"time"
 	"uuid"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/auth/versions/v3"
@@ -599,7 +600,7 @@ func (s *Service) touch(
 		for i := range sessions {
 			sessions[i].LastActive = marks[sessions[i].Key]
 		}
-		return s.table.NewCreate().Entries(&sessions).Exec(ctx, tx)
+		return s.table.NewCreate().Entries(new(lo.ToSlicePtr(sessions))).Exec(ctx, tx)
 	})
 }
 

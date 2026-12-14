@@ -153,8 +153,8 @@ var _ = Describe("OwnersMigration", func() {
 				v3.NewOwnersMigration(v3.OwnersConfig[uuid.UUID, *vis]{
 					Name:   "owners",
 					Type:   resource.TypeSchematic,
-					Owned:  func(v vis) bool { return v.Project != nil || v.Range != nil },
-					NameOf: func(v vis) string { return v.Name },
+					Owned:  func(v *vis) bool { return v.Project != nil || v.Range != nil },
+					NameOf: func(v *vis) string { return v.Name },
 					SetOwner: func(v *vis, p, r *uuid.UUID) {
 						v.Project, v.Range = p, r
 					},

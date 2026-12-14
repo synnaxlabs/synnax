@@ -114,7 +114,7 @@ func (w Writer) CreateMany(ctx context.Context, policies *[]Policy) error {
 func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 	q := w.table.NewDelete().Where(gorp.MatchKeys[Key, *Policy](keys...))
 	if !w.allowInternal {
-		q = q.Guard(func(ctx gorp.Context, p Policy) error {
+		q = q.Guard(func(ctx gorp.Context, p *Policy) error {
 			return w.checkRole(ctx, p.Role)
 		})
 	}

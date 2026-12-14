@@ -80,7 +80,7 @@ type FieldConfig[K gorp.Key, E gorp.Entry[K]] struct {
 	Holder func(rel Relationship) string
 	// Set moves rel into a field of e and reports whether e changed. tx holds the
 	// migrated entries, so Set can check that the target of rel exists.
-	Set func(ctx context.Context, tx gorp.Tx, e *E, rel Relationship) (bool, error)
+	Set func(ctx context.Context, tx gorp.Tx, e E, rel Relationship) (bool, error)
 }
 
 // NewFieldMigration returns a migration that moves each relationship that cfg.Converts
@@ -120,7 +120,7 @@ func migrateFields[K gorp.Key, E gorp.Entry[K]](
 		if !ok {
 			continue
 		}
-		moved, err := cfg.Set(ctx, tx, &entries[i], rel)
+		moved, err := cfg.Set(ctx, tx, entries[i], rel)
 		if err != nil {
 			return err
 		}
@@ -140,9 +140,11 @@ func migrateFields[K gorp.Key, E gorp.Entry[K]](
 
 // DefineResources stores a resource for each of ids.
 func DefineResources(ctx context.Context, tx gorp.Tx, ids ...resource.ID) error {
-	resources := make([]Resource, len(ids))
+	values := make([]Resource, len(ids))
+	resources := make([]*Resource, len(ids))
 	for i, id := range ids {
-		resources[i] = Resource{ID: id}
+		values[i] = Resource{ID: id}
+		resources[i] = &values[i]
 	}
 	return gorp.WrapWriter[string, *Resource](tx).Set(ctx, resources...)
 }

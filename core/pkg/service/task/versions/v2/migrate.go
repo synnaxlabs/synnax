@@ -18,6 +18,7 @@ import (
 	"uuid"
 
 	"github.com/cespare/xxhash/v2"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
@@ -118,7 +119,9 @@ func migrateKeysToUUID(ctx context.Context, tx gorp.Tx, cfg MigrationConfig) err
 	for _, t := range tasks {
 		byKey[t.Key] = t
 	}
-	if err := gorp.WrapWriter[Key, *Task](tx).Set(ctx, tasks...); err != nil {
+	if err := gorp.WrapWriter[Key, *Task](
+		tx,
+	).Set(ctx, lo.ToSlicePtr(tasks)...); err != nil {
 		return err
 	}
 	if err := gorp.WrapWriter[v1.Key, *v1.Task](

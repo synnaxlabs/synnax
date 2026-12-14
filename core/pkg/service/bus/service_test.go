@@ -104,7 +104,7 @@ func icdReference[C gorp.Entry[uuid.UUID]](
 }
 
 // testConfig configures a service with the stored config types of TCP tasks.
-type testConfig = bus.ServiceConfig[*tcp.ReadConfig, *tcp.WriteConfig]
+type testConfig = bus.ServiceConfig[tcp.ReadConfig, tcp.WriteConfig, *tcp.ReadConfig, *tcp.WriteConfig]
 
 // newTestConfig returns a config that opens a service of the tasks of the make test,
 // which binds the channels of chs.
@@ -200,7 +200,7 @@ func taskStatus(
 
 var _ = Describe("Service", func() {
 	var (
-		svc       *bus.Service[*tcp.ReadConfig, *tcp.WriteConfig]
+		svc       *bus.Service[tcp.ReadConfig, tcp.WriteConfig, *tcp.ReadConfig, *tcp.WriteConfig]
 		statusSvc *status.Service
 		tasks     *tasktestutil.Tasks
 		chs       channels
@@ -988,7 +988,7 @@ var _ = Describe("Hooks", func() {
 	open := func(
 		ctx context.Context,
 		edit func(*testConfig),
-	) (*bus.Service[*tcp.ReadConfig, *tcp.WriteConfig], *tasktestutil.Tasks) {
+	) (*bus.Service[tcp.ReadConfig, tcp.WriteConfig, *tcp.ReadConfig, *tcp.WriteConfig], *tasktestutil.Tasks) {
 		GinkgoHelper()
 		cfg := newTestConfig(chs)
 		edit(&cfg)
@@ -1102,7 +1102,7 @@ var _ = Describe("Hooks", func() {
 
 	Describe("A read config that CheckRead refuses after an ICD edit", func() {
 		var (
-			svc   *bus.Service[*tcp.ReadConfig, *tcp.WriteConfig]
+			svc   *bus.Service[tcp.ReadConfig, tcp.WriteConfig, *tcp.ReadConfig, *tcp.WriteConfig]
 			tasks *tasktestutil.Tasks
 			key   task.Key
 		)

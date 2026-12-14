@@ -149,7 +149,7 @@ func openTagged[E gorp.Entry[string]](
 			OnDelete: r.onDelete,
 			Kind:     r.kind,
 			Tag:      r.tag,
-			Targets: func(e *E) []gorp.Target {
+			Targets: func(e E) []gorp.Target {
 				return targetsIn(r.table, r.keys(fieldsOf(e))...)
 			},
 		})

@@ -14,6 +14,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	ontology "github.com/synnaxlabs/synnax/pkg/service/ontology/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -38,7 +39,10 @@ var _ = Describe("Migration", func() {
 
 	create := func(ctx SpecContext, views ...v0.View) {
 		GinkgoHelper()
-		Expect(gorp.NewCreate[v0.Key, *v0.View]().Entries(&views).Exec(ctx, db)).
+		Expect(
+			gorp.NewCreate[v0.Key, *v0.View]().Entries(new(lo.ToSlicePtr(views))).
+				Exec(ctx, db),
+		).
 			To(Succeed())
 		ids := make([]resource.ID, 0, len(views)+1)
 		for _, v := range views {
@@ -54,7 +58,11 @@ var _ = Describe("Migration", func() {
 				To:   id,
 			}
 		}
-		Expect(gorp.WrapWriter[string, *ontology.Relationship](db).Set(ctx, rels...)).
+		Expect(
+			gorp.WrapWriter[string, *ontology.Relationship](
+				db,
+			).Set(ctx, lo.ToSlicePtr(rels)...),
+		).
 			To(Succeed())
 	}
 

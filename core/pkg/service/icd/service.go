@@ -109,7 +109,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		},
 		// An enumeration replace rewrites the ICD outside any ICD write, so the service
 		// sends it as a create.
-		OnRewrite: func(_ context.Context, tx gorp.Tx, ic ICD) error {
+		OnRewrite: func(_ context.Context, tx gorp.Tx, ic *ICD) error {
 			s.state.Dispatcher().
 				Attach(tx, ic.Key, NewCreateAction(CreatePayload{ICD: ic}))
 			return nil

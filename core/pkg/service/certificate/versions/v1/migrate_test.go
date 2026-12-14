@@ -31,7 +31,7 @@ var _ = Describe("NewMigration", func() {
 		file := v0.Base{Key: uuid.New(), Name: "Plant file"}
 		stored := v0.Base{Key: uuid.New(), Name: "Plant"}
 		details := v0.Details{Subject: "CN=plant", NotAfter: 10}
-		Expect(gorp.NewCreate[v0.Key, *v0.Certificate]().Entries(&[]v0.Certificate{
+		Expect(gorp.NewCreate[v0.Key, *v0.Certificate]().Entries(&[]*v0.Certificate{
 			{Variant: v0.FileCertificate{Base: file, CertificatePath: "/c.pem"}},
 			{Variant: v0.StoredCertificate{Base: stored, Pem: "pem", Details: details}},
 		}).Exec(ctx, db)).To(Succeed())

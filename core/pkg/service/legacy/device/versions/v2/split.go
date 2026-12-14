@@ -13,6 +13,7 @@ import (
 	"context"
 	"uuid"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
@@ -78,7 +79,7 @@ func splitGroups(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) er
 	}
 	deleted := s.deleteEmptied(groups, held)
 	if err = gorp.WrapWriter[groupv1.Key, *groupv1.Group](tx).
-		Set(ctx, s.created...); err != nil {
+		Set(ctx, lo.ToSlicePtr(s.created)...); err != nil {
 		return err
 	}
 	if err = gorp.WrapWriter[groupv1.Key, *groupv1.Group](tx).
@@ -91,7 +92,9 @@ func splitGroups(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) er
 	if err = groupv1.StageRemovals(ctx, tx, s.rackless...); err != nil {
 		return err
 	}
-	return gorp.WrapWriter[string, *ontology.Relationship](tx).Set(ctx, s.replaced...)
+	return gorp.WrapWriter[string, *ontology.Relationship](
+		tx,
+	).Set(ctx, lo.ToSlicePtr(s.replaced)...)
 }
 
 // deviceRacks maps each stored device key to the key of its rack.

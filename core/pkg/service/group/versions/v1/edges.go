@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
@@ -114,7 +115,9 @@ func migrateParents(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation)
 	for i := range groups {
 		g.placeGroup(&groups[i], ins)
 	}
-	if err = gorp.WrapWriter[Key, *Group](tx).Set(ctx, groups...); err != nil {
+	if err = gorp.WrapWriter[Key, *Group](
+		tx,
+	).Set(ctx, lo.ToSlicePtr(groups)...); err != nil {
 		return err
 	}
 	overruled, removals := g.sweepMembers(groups, edges, ins)
@@ -414,7 +417,7 @@ type MembersConfig[K gorp.Key, E gorp.Entry[K]] struct {
 	// Type is the resource type of the members.
 	Type resource.Type
 	// SetGroup sets the group of e.
-	SetGroup func(e *E, group Key)
+	SetGroup func(e E, group Key)
 	// ProjectOwned adds a parent edge to each grouped member from the project at the
 	// top of its group's chain.
 	ProjectOwned bool
@@ -465,8 +468,8 @@ func migrateMembers[K gorp.Key, E gorp.Entry[K]](
 	memberGroups, removals := memberGroupsOf(edges, byKey, cfg.Type, ins)
 	var members []E
 	if err = gorp.NewRetrieve[K, E]().
-		Where(gorp.Match(func(_ gorp.Context, e *E) (bool, error) {
-			_, ok := memberGroups[gorp.FormatKey((*e).GorpKey())]
+		Where(gorp.Match(func(_ gorp.Context, e E) (bool, error) {
+			_, ok := memberGroups[gorp.FormatKey(e.GorpKey())]
 			return ok, nil
 		})).
 		Entries(&members).
@@ -483,7 +486,9 @@ func migrateMembers[K gorp.Key, E gorp.Entry[K]](
 	if err = StageRemovals(ctx, tx, removals...); err != nil {
 		return err
 	}
-	return gorp.WrapWriter[string, *ontology.Relationship](tx).Set(ctx, owners...)
+	return gorp.WrapWriter[string, *ontology.Relationship](
+		tx,
+	).Set(ctx, lo.ToSlicePtr(owners)...)
 }
 
 // setMemberGroups sets the group of each of members from memberGroups. It returns a
@@ -498,7 +503,7 @@ func setMemberGroups[K gorp.Key, E gorp.Entry[K]](
 	for i := range members {
 		id := gorp.FormatKey(members[i].GorpKey())
 		g := memberGroups[id]
-		cfg.SetGroup(&members[i], g.Key)
+		cfg.SetGroup(members[i], g.Key)
 		if !cfg.ProjectOwned {
 			continue
 		}

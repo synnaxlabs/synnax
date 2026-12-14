@@ -168,7 +168,7 @@ var _ = Describe("Service", func() {
 		It("Should return each record that uses the enumeration", func(
 			ctx SpecContext,
 		) {
-			Expect(users.NewCreate().Entries(&[]user{
+			Expect(users.NewCreate().Entries(&[]*user{
 				{Key: "a", Enumeration: e.Key},
 				{Key: "b", Enumeration: e.Key},
 			}).Exec(ctx, tx)).To(Succeed())

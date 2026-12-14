@@ -35,12 +35,12 @@ func SiblingSpace(scope resource.Type) string { return "namespace." + string(sco
 // through gorp.WrapWriter included, must store its name in one normal form.
 func NewMemberIndex[K gorp.Key, E gorp.Entry[K]](
 	scope resource.Type,
-	sibling func(*E) Sibling,
+	sibling func(E) Sibling,
 ) *gorp.UniqueIndex[K, E, Sibling] {
 	return gorp.NewUniqueIndex(
 		"sibling",
 		SiblingSpace(scope),
-		func(e *E) (Sibling, bool) { return sibling(e), true },
+		func(e E) (Sibling, bool) { return sibling(e), true },
 	)
 }
 

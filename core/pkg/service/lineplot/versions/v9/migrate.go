@@ -31,8 +31,8 @@ var RangeMigration = projectv3.NewDeleteMigration(
 	projectv3.DeleteConfig[v8.Key, *v8.LinePlot]{
 		Name:   "v62_lineplot_delete_range_owned",
 		Type:   resource.TypeLineplot,
-		NameOf: func(e v8.LinePlot) string { return e.Name },
-		Reason: func(e v8.LinePlot) string {
+		NameOf: func(e *v8.LinePlot) string { return e.Name },
+		Reason: func(e *v8.LinePlot) string {
 			if e.Range != nil {
 				return "owned by a range"
 			}

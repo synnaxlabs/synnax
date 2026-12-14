@@ -108,7 +108,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		),
 		// A channel or named color delete, or a retarget, rewrites the log outside any
 		// log write, so the service sends it as a create.
-		OnRewrite: func(_ context.Context, tx gorp.Tx, l Log) error {
+		OnRewrite: func(_ context.Context, tx gorp.Tx, l *Log) error {
 			s.state.Dispatcher().
 				Attach(tx, l.Key, NewCreateAction(CreatePayload{Log: l}))
 			return nil

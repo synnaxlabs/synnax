@@ -27,15 +27,15 @@ type ReferenceConfig[K gorp.Key, E gorp.Entry[K]] struct {
 	// Targets returns the keys of the secrets that e names, or nil when it names none.
 	//
 	// [REQUIRED]
-	Targets func(e *E) []Key
+	Targets func(e E) []Key
 	// Rack returns the rack that reads the secrets of e.
 	//
 	// [REQUIRED]
-	Rack func(e *E) rack.Key
+	Rack func(e E) rack.Key
 	// Detach removes the secret with key target from e.
 	//
 	// [OPTIONAL]
-	Detach func(e *E, target Key)
+	Detach func(e E, target Key)
 }
 
 // NewReference returns a reference from an entry to the secrets that it names. A
@@ -52,7 +52,7 @@ func NewReference[K gorp.Key, E gorp.Entry[K]](
 		Kind:     gorp.Use,
 		Targets:  cfg.Targets,
 		Detach:   cfg.Detach,
-		Check: func(ctx context.Context, tx gorp.Tx, e *E, target Key) error {
+		Check: func(ctx context.Context, tx gorp.Tx, e E, target Key) error {
 			var s Secret
 			if err := secrets.NewRetrieve().
 				Where(MatchKeys(target)).

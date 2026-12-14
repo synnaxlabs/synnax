@@ -14,6 +14,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	v0 "github.com/synnaxlabs/synnax/pkg/service/ontology/versions/v0"
 	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
@@ -73,7 +74,7 @@ var _ = Describe("NewFieldMigration", func() {
 				labeled,
 			}
 			Expect(gorp.WrapWriter[string, *v0.Relationship](db).
-				Set(ctx, stored...)).To(Succeed())
+				Set(ctx, lo.ToSlicePtr(stored)...)).To(Succeed())
 			Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 				DB:         db,
 				Namespace:  "member",

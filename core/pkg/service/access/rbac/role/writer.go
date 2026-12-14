@@ -80,7 +80,7 @@ func (w Writer) Replace(ctx context.Context, from, to Key) error {
 func (w Writer) Delete(ctx context.Context, key Key) error {
 	return w.table.NewDelete().
 		Where(gorp.MatchKeys[Key, *Role](key)).
-		Guard(func(_ gorp.Context, r Role) error {
+		Guard(func(_ gorp.Context, r *Role) error {
 			if r.Internal && !w.allowInternal {
 				return errors.Wrap(validate.ErrValidation, "cannot delete builtin role")
 			}

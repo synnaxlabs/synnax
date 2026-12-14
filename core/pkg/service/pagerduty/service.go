@@ -71,7 +71,7 @@ func (c ServiceConfig) Validate() error {
 // Service owns the stored configuration records of the PagerDuty alert task type.
 type Service struct {
 	// Alert stores pagerduty_alert task configuration records.
-	Alert  *config.Service[*TaskConfig]
+	Alert  *config.Service[TaskConfig, *TaskConfig]
 	create v2.CreateSecret
 	closer xio.MultiCloser
 }
@@ -89,7 +89,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
 	if s.Alert, err = config.OpenService(
-		ctx, config.ServiceConfig[*TaskConfig]{
+		ctx, config.ServiceConfig[TaskConfig, *TaskConfig]{
 			DB: cfg.DB,
 			References: append(
 				taskConfigReferences(),

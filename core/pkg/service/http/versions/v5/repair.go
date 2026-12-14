@@ -87,7 +87,7 @@ func RepairWriteConfig(c *WriteConfig) {
 // type E.
 func repairMigration[E gorp.Entry[uuid.UUID]](
 	key string,
-	repair func(*E),
+	repair func(E),
 ) gorp.Migration {
 	return migrate.New(
 		key,

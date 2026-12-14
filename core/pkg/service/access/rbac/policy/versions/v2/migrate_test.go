@@ -14,6 +14,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy/versions/v2"
@@ -61,7 +62,7 @@ var _ = Describe("RoleMigration", func() {
 			}
 		}
 		Expect(gorp.WrapWriter[string, *ontology.Relationship](db).
-			Set(ctx, edges...)).To(Succeed())
+			Set(ctx, lo.ToSlicePtr(edges)...)).To(Succeed())
 		return p
 	}
 	createPolicy := func(ctx SpecContext, parents ...role.Key) v2.Policy {

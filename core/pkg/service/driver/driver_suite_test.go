@@ -158,7 +158,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	}))
 	watched := MustOpen(taskconfig.OpenService(
 		ctx,
-		taskconfig.ServiceConfig[*kafka.WriteConfig]{
+		taskconfig.ServiceConfig[kafka.WriteConfig, *kafka.WriteConfig]{
 			DB:          node.DB,
 			Type:        watchedType,
 			Ladder:      kafkaversions.WriteConfigLadder,

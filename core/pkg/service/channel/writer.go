@@ -967,7 +967,7 @@ func (w Writer) allocateAndWrite(
 	slices.SortStableFunc(toCreate, indexesFirst)
 	if err := w.svc.table.NewCreate().
 		Exclusive().
-		Entries(&toCreate).
+		Entries(new(lo.ToSlicePtr(toCreate))).
 		Exec(ctx, w.tx); err != nil {
 		// A request repeats no name in a folder (validateRepeatedNames), so a clash
 		// sits at one position.
@@ -1187,7 +1187,7 @@ func (w Writer) delete(
 	var claimed Keys
 	if err := del.
 		Where(gorp.MatchKeys[Key, *Channel](keys...)).
-		Guard(func(_ gorp.Context, c Channel) error {
+		Guard(func(_ gorp.Context, c *Channel) error {
 			if !c.Key().Free() {
 				claimed = append(claimed, c.Key())
 			}

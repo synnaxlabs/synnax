@@ -419,7 +419,7 @@ func clearMissingServers[E gorp.Entry[uuid.UUID]](
 	tx gorp.Tx,
 	servers *server.Service,
 	ins alamos.Instrumentation,
-	serverOf func(*E) **server.Key,
+	serverOf func(E) **server.Key,
 ) error {
 	var cfgs []E
 	if err := gorp.NewRetrieve[uuid.UUID, E]().Entries(&cfgs).

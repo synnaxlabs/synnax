@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	. "github.com/onsi/gomega/gstruct"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	groupv0 "github.com/synnaxlabs/synnax/pkg/service/group/versions/v0"
 	groupv1 "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
@@ -67,7 +68,7 @@ var _ = Describe("Group migrations", func() {
 				Exec(ctx, db)).To(Succeed())
 		}
 		Expect(gorp.NewCreate[string, *ontology.Relationship]().
-			Entries(&edges).
+			Entries(new(lo.ToSlicePtr(edges))).
 			Exec(ctx, db)).To(Succeed())
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 			DB:         db,

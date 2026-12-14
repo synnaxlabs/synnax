@@ -51,14 +51,14 @@ type binding struct {
 func (b binding) GorpKey() string { return b.Key }
 
 func channelReference[E gorp.Entry[string]](
-	channels func(*E) []*channel.Key,
+	channels func(E) []*channel.Key,
 ) *gorp.KeyReference[string, E, channel.Key] {
 	return gorp.NewKeyReference(gorp.KeyReferenceConfig[string, E, channel.Key]{
 		Name:     "channel",
 		Table:    "channel",
 		OnDelete: gorp.Weak,
 		Kind:     gorp.Use,
-		Targets: func(e *E) []channel.Key {
+		Targets: func(e E) []channel.Key {
 			held := channels(e)
 			keys := make([]channel.Key, len(held))
 			for i, k := range held {
@@ -69,7 +69,7 @@ func channelReference[E gorp.Entry[string]](
 		Retarget: func(
 			_ context.Context,
 			_ gorp.Tx,
-			e *E,
+			e E,
 			to map[channel.Key]channel.Key,
 		) error {
 			for _, k := range channels(e) {

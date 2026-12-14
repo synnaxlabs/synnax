@@ -269,7 +269,7 @@ func clearMissingClusters[E gorp.Entry[uuid.UUID]](
 	tx gorp.Tx,
 	clusters *cluster.Service,
 	ins alamos.Instrumentation,
-	clusterOf func(*E) **cluster.Key,
+	clusterOf func(E) **cluster.Key,
 ) error {
 	var cfgs []E
 	if err := gorp.NewRetrieve[uuid.UUID, E]().Entries(&cfgs).

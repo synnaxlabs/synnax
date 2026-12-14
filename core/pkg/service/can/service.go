@@ -92,7 +92,7 @@ func (c ServiceConfig) Validate() error {
 // types.
 type Service struct {
 	// Service stores can_read and can_write task configuration records.
-	*bus.Service[*ReadConfig, *WriteConfig]
+	*bus.Service[ReadConfig, WriteConfig, *ReadConfig, *WriteConfig]
 	// Buses stores CAN buses.
 	Buses  *canbus.Service
 	closer xio.MultiCloser
@@ -130,7 +130,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	c := checker{icds: cfg.ICD, buses: s.Buses}
 	if s.Service, err = bus.OpenService(
 		ctx,
-		bus.ServiceConfig[*ReadConfig, *WriteConfig]{
+		bus.ServiceConfig[ReadConfig, WriteConfig, *ReadConfig, *WriteConfig]{
 			DB:              cfg.DB,
 			Channels:        icd.ReadChannels(cfg.Channel),
 			ICD:             cfg.ICD,

@@ -37,7 +37,7 @@ var _ = Describe("NewDeleteMigration", func() {
 		db := DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec)))
 		StartRun(db.Run)
 		Expect(gorp.NewCreate[uuid.UUID, *vis]().
-			Entries(&[]vis{kept, deleted}).
+			Entries(&[]*vis{&kept, &deleted}).
 			Exec(ctx, db)).To(Succeed())
 		var core zapcore.Core
 		core, logs = observer.New(zapcore.WarnLevel)
@@ -52,8 +52,8 @@ var _ = Describe("NewDeleteMigration", func() {
 				v3.NewDeleteMigration(v3.DeleteConfig[uuid.UUID, *vis]{
 					Name:   "delete",
 					Type:   resource.TypeSchematic,
-					NameOf: func(v vis) string { return v.Name },
-					Reason: func(v vis) string {
+					NameOf: func(v *vis) string { return v.Name },
+					Reason: func(v *vis) string {
 						if v.Key == deleted.Key {
 							return "test reason"
 						}

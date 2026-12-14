@@ -97,9 +97,9 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			// write does, so the service sets the status as written. The device, rack,
 			// and channel tables need no hook, as a group delete refuses a group that
 			// holds members.
-			OnRewrite: func(_ context.Context, tx gorp.Tx, st Status[any]) error {
+			OnRewrite: func(_ context.Context, tx gorp.Tx, st *Status[any]) error {
 				s.state.Dispatcher().
-					Attach(tx, st.Key, NewCreateAction(CreatePayload{Status: st}))
+					Attach(tx, st.Key, NewCreateAction(CreatePayload{Status: *st}))
 				return nil
 			},
 		},

@@ -367,7 +367,7 @@ func newDriverRoleMigration(s *Service) gorp.Migration {
 				Where(gorp.Match(func(_ gorp.Context, r *Rack) (bool, error) {
 					return r.Role == uuid.Nil(), nil
 				})).
-				Change(func(_ gorp.Context, r Rack) Rack {
+				Change(func(_ gorp.Context, r *Rack) *Rack {
 					r.Role = s.DriverRole
 					return r
 				}).

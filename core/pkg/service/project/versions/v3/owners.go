@@ -36,7 +36,7 @@ type OwnersConfig[K gorp.Key, E gorp.Entry[K]] struct {
 	// NameOf returns the name of e.
 	NameOf func(e E) string
 	// SetOwner sets the project or the range of e. Exactly one of them is non-nil.
-	SetOwner func(e *E, project, rng *uuid.UUID)
+	SetOwner func(e E, project, rng *uuid.UUID)
 }
 
 // NewOwnersMigration returns a migration that sets the owner of each visualization of
@@ -61,7 +61,7 @@ func NewOwnersMigration[K gorp.Key, E gorp.Entry[K]](
 		Set: func(
 			ctx context.Context,
 			tx gorp.Tx,
-			e *E,
+			e E,
 			rel ontology.Relationship,
 		) (bool, error) {
 			return setOwner(ctx, tx, cfg, e, rel)
@@ -82,10 +82,10 @@ func setOwner[K gorp.Key, E gorp.Entry[K]](
 	ctx context.Context,
 	tx gorp.Tx,
 	cfg OwnersConfig[K, E],
-	e *E,
+	e E,
 	rel ontology.Relationship,
 ) (bool, error) {
-	if rel.From.Type == resource.TypeRange && cfg.Owned(*e) {
+	if rel.From.Type == resource.TypeRange && cfg.Owned(e) {
 		return false, nil
 	}
 	owner, err := uuid.Parse(rel.From.Key)

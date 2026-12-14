@@ -14,6 +14,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	rangerv2 "github.com/synnaxlabs/synnax/pkg/service/ranger/versions/v2"
 	rangerv3 "github.com/synnaxlabs/synnax/pkg/service/ranger/versions/v3"
@@ -42,7 +43,10 @@ var _ = Describe("Migration", func() {
 				Where: &statusv2.Where{Labels: []uuid.UUID{label}},
 			}},
 		}
-		Expect(gorp.NewCreate[v2.Key, *v2.View]().Entries(&views).Exec(ctx, db)).
+		Expect(
+			gorp.NewCreate[v2.Key, *v2.View]().Entries(new(lo.ToSlicePtr(views))).
+				Exec(ctx, db),
+		).
 			To(Succeed())
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 			DB:         db,

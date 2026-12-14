@@ -45,7 +45,7 @@ func (h bindingHolder) GorpKey() string { return h.Key }
 // holderRef returns the weak, retargetable link of an E to the channel that ch points
 // at.
 func holderRef[E gorp.Entry[string]](
-	ch func(*E) *channel.Key,
+	ch func(E) *channel.Key,
 ) *gorp.KeyReference[string, E, channel.Key] {
 	type config = gorp.KeyReferenceConfig[string, E, channel.Key]
 	return gorp.NewKeyReference(config{
@@ -53,11 +53,11 @@ func holderRef[E gorp.Entry[string]](
 		Table:    "channel",
 		OnDelete: gorp.Weak,
 		Kind:     gorp.Use,
-		Targets:  func(h *E) []channel.Key { return []channel.Key{*ch(h)} },
+		Targets:  func(h E) []channel.Key { return []channel.Key{*ch(h)} },
 		Retarget: func(
 			_ context.Context,
 			_ gorp.Tx,
-			h *E,
+			h E,
 			to map[channel.Key]channel.Key,
 		) error {
 			if t, ok := to[*ch(h)]; ok {

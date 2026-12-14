@@ -16,6 +16,7 @@ import (
 	"slices"
 	"uuid"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
@@ -70,7 +71,9 @@ func migrateRoles(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) err
 		return err
 	}
 	set, deleted := assignRoles(policies, byPolicy)
-	if err = gorp.WrapWriter[Key, *Policy](tx).Set(ctx, set...); err != nil {
+	if err = gorp.WrapWriter[Key, *Policy](
+		tx,
+	).Set(ctx, lo.ToSlicePtr(set)...); err != nil {
 		return err
 	}
 	if err = gorp.WrapWriter[Key, *Policy](tx).Delete(ctx, deleted...); err != nil {

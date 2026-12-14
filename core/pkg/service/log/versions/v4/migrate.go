@@ -31,8 +31,8 @@ var RangeMigration = projectv3.NewDeleteMigration(
 	projectv3.DeleteConfig[v3.Key, *v3.Log]{
 		Name:   "v62_log_delete_range_owned",
 		Type:   resource.TypeLog,
-		NameOf: func(e v3.Log) string { return e.Name },
-		Reason: func(e v3.Log) string {
+		NameOf: func(e *v3.Log) string { return e.Name },
+		Reason: func(e *v3.Log) string {
 			if e.Range != nil {
 				return "owned by a range"
 			}
