@@ -145,7 +145,7 @@ var _ = Describe("Stamps of a read on the pointer log", func() {
 	})
 
 	DescribeTable("Should give a read that starts or ends inside a group of repeated "+
-		"stamps the whole group",
+		"stamps the whole group, before and after the check pass",
 		func(ctx SpecContext, tr telem.TimeRange, want map[int32]int64) {
 			db, check := openFallen(
 				ctx,
@@ -153,9 +153,14 @@ var _ = Describe("Stamps of a read on the pointer log", func() {
 				[][2]int{{0, 7}},
 				[][2]int{{0, 7}},
 			)
-			fr := MustSucceed(db.Read(ctx, tr, index, data))
-			Expect(ownStamps(fr, index, data)).To(Equal(want))
+			read := func() map[int32]int64 {
+				GinkgoHelper()
+				fr := MustSucceed(db.Read(ctx, tr, index, data))
+				return ownStamps(fr, index, data)
+			}
+			Expect(read()).To(Equal(want))
 			check()
+			Expect(read()).To(Equal(want))
 		},
 		Entry("in a read of the stamp of the group",
 			(3*telem.SecondTS).Range(4*telem.SecondTS),
