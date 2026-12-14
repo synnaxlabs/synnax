@@ -1,0 +1,167 @@
+#  Copyright 2026 Synnax Labs, Inc.
+#
+#  Use of this software is governed by the Business Source License included in the file
+#  licenses/BSL.txt.
+#
+#  As of the Change Date specified in that file, in accordance with the Business Source
+#  License, use of this software will be governed by the Apache License, Version 2.0,
+#  included in the file licenses/APL.txt.
+
+import pytest
+import synnax as sy
+
+from common import Channels
+from conftest import Client, Clock, Server, github
+from github import API, REPO
+from log import Log
+from reruns import CHECK_INTERVAL, Reruns, outside
+
+RUNNER = "ubuntu-build-bot-i-00cd"
+RUN = 7
+NOW = sy.TimeStamp(1_800_000_000 * sy.TimeSpan.SECOND)
+ENDED = NOW - sy.TimeSpan.SECOND
+STARTED = NOW - sy.TimeSpan.HOUR
+
+
+def run(
+    *,
+    status: str = "completed",
+    conclusion: str = "failure",
+    event: str = "pull_request",
+    attempt: int = 1,
+) -> dict:
+    return {
+        "status": status,
+        "conclusion": conclusion,
+        "event": event,
+        "run_attempt": attempt,
+    }
+
+
+@pytest.fixture
+def server() -> Server:
+    return Server(Clock())
+
+
+@pytest.fixture
+def reruns(client: Client, server: Server) -> Reruns:
+    log = Log(
+        client=client, channels=Channels(client=client, enabled=False), channel="log"
+    )
+    return Reruns(github=github(server), log=log)
+
+
+def step(
+    r: Reruns,
+    *,
+    state: str = "stopping",
+    commanded: tuple[sy.TimeStamp, bool] | None = (STARTED, True),
+    now: sy.TimeStamp = NOW,
+) -> None:
+    r.step(
+        cut={RUNNER: (RUN, ENDED)},
+        states={RUNNER: state},
+        commanded={} if commanded is None else {RUNNER: commanded},
+        now=now,
+    )
+
+
+def run_reads(server: Server) -> int:
+    url = f"{API}/repos/{REPO}/actions/runs/{RUN}"
+    return sum(req.full_url == url for req in server.requests)
+
+
+class TestOutside:
+    """Tests for telling a stop outside the scaler from one of its own."""
+
+    @pytest.mark.parametrize("state", ["stopping", "stopped"])
+    def test_should_count_a_stop_after_the_scaler_started_the_instance(
+        self, state: str
+    ) -> None:
+        assert outside(state, (STARTED, True), ended=ENDED)
+
+    def test_should_count_a_stop_the_scaler_never_commanded(self) -> None:
+        assert outside("stopping", None, ended=ENDED)
+
+    def test_should_count_a_stop_during_a_job_in_progress(self) -> None:
+        assert outside("stopping", (STARTED, True), ended=None)
+
+    @pytest.mark.parametrize("state", ["running", "pending", None])
+    def test_should_skip_an_instance_that_is_not_going_down(
+        self, state: str | None
+    ) -> None:
+        assert not outside(state, None, ended=ENDED)
+
+    def test_should_skip_a_stop_of_the_scaler(self) -> None:
+        assert not outside("stopping", (ENDED, False), ended=ENDED)
+
+    def test_should_skip_a_start_of_the_scaler_after_the_job_ended(self) -> None:
+        assert not outside("stopped", (NOW, True), ended=ENDED)
+
+
+class TestReruns:
+    """Tests for rerunning the failed jobs of a run that a stop cut short."""
+
+    def test_should_rerun_the_failed_jobs_once_the_run_completes(
+        self, reruns: Reruns, server: Server
+    ) -> None:
+        server.runs[RUN] = run(status="in_progress")
+        step(reruns)
+        assert server.reruns == []
+        server.runs[RUN] = run()
+        step(reruns, now=NOW + CHECK_INTERVAL)
+        assert server.reruns == [RUN]
+
+    def test_should_rerun_a_run_only_once(self, reruns: Reruns, server: Server) -> None:
+        server.runs[RUN] = run()
+        step(reruns)
+        step(reruns, now=NOW + CHECK_INTERVAL)
+        step(reruns, now=NOW + 2 * CHECK_INTERVAL)
+        assert server.reruns == [RUN]
+
+    def test_should_not_rerun_a_run_past_its_first_attempt(
+        self, reruns: Reruns, server: Server
+    ) -> None:
+        server.runs[RUN] = run(attempt=2)
+        step(reruns)
+        assert server.reruns == []
+
+    def test_should_leave_a_merge_group_run_to_merge_rerun(
+        self, reruns: Reruns, server: Server
+    ) -> None:
+        server.runs[RUN] = run(event="merge_group")
+        step(reruns)
+        assert server.reruns == []
+
+    @pytest.mark.parametrize("conclusion", ["success", "cancelled"])
+    def test_should_not_rerun_a_run_that_did_not_fail(
+        self, reruns: Reruns, server: Server, conclusion: str
+    ) -> None:
+        server.runs[RUN] = run(conclusion=conclusion)
+        step(reruns)
+        assert server.reruns == []
+
+    def test_should_not_rerun_after_a_stop_of_the_scaler(
+        self, reruns: Reruns, server: Server
+    ) -> None:
+        server.runs[RUN] = run()
+        step(reruns, commanded=(ENDED, False))
+        assert server.reruns == []
+        assert run_reads(server) == 0
+
+    def test_should_read_a_waiting_run_once_per_interval(
+        self, reruns: Reruns, server: Server
+    ) -> None:
+        server.runs[RUN] = run(status="in_progress")
+        step(reruns)
+        step(reruns, now=NOW + 30 * sy.TimeSpan.SECOND)
+        assert run_reads(server) == 1
+
+    def test_should_read_the_run_again_after_a_failed_read(
+        self, reruns: Reruns, server: Server
+    ) -> None:
+        server.runs[RUN] = run()
+        server.failures[f"{API}/repos/{REPO}/actions/runs/{RUN}"] = 502
+        step(reruns)
+        step(reruns, now=NOW + CHECK_INTERVAL)
+        assert server.reruns == [RUN]

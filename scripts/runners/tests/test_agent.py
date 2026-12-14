@@ -27,10 +27,13 @@ import common
 import conftest
 from agent import (
     API_KEY_PARAMETER,
+    NOTICE_INTERVAL,
+    NOTICES,
     REGISTER_RETRY,
     REOPEN_DELAY,
     RETRY,
     SESSION_DELAY,
+    Notices,
     already_running,
     channel_name,
     close_quietly,
@@ -515,6 +518,7 @@ def session(
     client = Core()
     cores(monkeypatch, client)
     monkeypatch.setattr(sy, "Loop", lambda interval: Loop(2))
+    monkeypatch.setattr(agent, "Notices", lambda: Notices(posted=lambda path: False))
     monkeypatch.setattr(agent_log, "LOG_DIRS", (tmp_path,))
     return client
 
@@ -547,6 +551,16 @@ class TestRun:
         assert c.ticks == 2
         assert not c.listening
         assert session.written(NAMES["log"]) == [["[agent] agent connected"]]
+
+    def test_should_stop_the_runner_on_a_notice(
+        self, session: Core, store: Store, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(
+            agent, "Notices", lambda: Notices(posted=lambda path: path == REBALANCE)
+        )
+        c = running()
+        run(arguments(), NAMES, RUNNER, c, store)
+        assert c.applied == [(False, NOTICES[REBALANCE])]
 
     def test_should_open_a_new_writer_after_a_failed_write(
         self, session: Core, store: Store, sleeps: list[sy.TimeSpan]
@@ -581,6 +595,113 @@ class TestRun:
         assert session.written(NAMES["log"]) == [["[agent] agent connected"]]
         assert isinstance(c.sink, Log)
         assert c.sink is not c.sinks[0]
+
+
+REBALANCE = "events/recommendations/rebalance"
+INTERRUPTION = "spot/instance-action"
+
+
+class Metadata:
+    """Stands in for the instance metadata: holds the paths in posted, or fails every
+    read when broken, and counts the reads."""
+
+    def __init__(self, *posted: str, broken: bool = False) -> None:
+        self.posted = set(posted)
+        self.broken = broken
+        self.reads = 0
+
+    def __call__(self, path: str) -> bool:
+        self.reads += 1
+        if self.broken:
+            raise OSError("no instance metadata")
+        return path in self.posted
+
+
+class Monotonic:
+    def __init__(self) -> None:
+        self.now = 0.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+def notices(metadata: Metadata, clock: Monotonic | None = None) -> Notices:
+    return Notices(posted=metadata, clock=clock or Monotonic())
+
+
+def running() -> Control:
+    c = Control()
+    c.state = True
+    return c
+
+
+class TestNotices:
+    """Tests for stopping the runner on a notice that EC2 will reclaim the instance."""
+
+    @pytest.mark.parametrize("path", [INTERRUPTION, REBALANCE])
+    def test_should_stop_the_runner_on_a_notice(self, path: str) -> None:
+        c = running()
+        notices(Metadata(path)).step(c)
+        assert c.applied == [(False, NOTICES[path])]
+
+    def test_should_leave_the_runner_without_a_notice(self) -> None:
+        c = running()
+        notices(Metadata()).step(c)
+        assert c.applied == []
+
+    def test_should_stop_the_runner_once_while_it_runs_a_job(self) -> None:
+        c = running()
+        n = notices(Metadata(INTERRUPTION))
+        n.step(c)
+        # The stop waits for the job, so the runner still counts as started.
+        c.state = True
+        n.step(c)
+        assert c.applied == [(False, NOTICES[INTERRUPTION])]
+
+    def test_should_stop_the_runner_again_after_a_start(self) -> None:
+        c = running()
+        n = notices(Metadata(REBALANCE))
+        n.step(c)
+        n.step(c)
+        c.state = True
+        n.step(c)
+        assert c.applied == [(False, NOTICES[REBALANCE])] * 2
+
+    def test_should_read_the_metadata_once_per_interval(self) -> None:
+        metadata = Metadata()
+        clock = Monotonic()
+        n = notices(metadata, clock)
+        c = running()
+        n.step(c)
+        clock.now = NOTICE_INTERVAL - 1
+        n.step(c)
+        assert metadata.reads == len(NOTICES)
+        clock.now = NOTICE_INTERVAL
+        metadata.posted.add(REBALANCE)
+        n.step(c)
+        assert c.applied == [(False, NOTICES[REBALANCE])]
+
+    def test_should_not_read_the_metadata_for_a_stopped_runner(self) -> None:
+        metadata = Metadata(INTERRUPTION)
+        c = Control()
+        c.state = False
+        notices(metadata).step(c)
+        assert metadata.reads == 0
+        assert c.applied == []
+
+    def test_should_warn_once_on_a_machine_without_metadata(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        clock = Monotonic()
+        n = notices(Metadata(broken=True), clock)
+        c = running()
+        n.step(c)
+        clock.now = NOTICE_INTERVAL
+        n.step(c)
+        assert c.applied == []
+        assert capsys.readouterr().out == (
+            "instance metadata failed: OSError: no instance metadata\n"
+        )
 
 
 class Sessions:
