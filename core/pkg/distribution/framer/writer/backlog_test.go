@@ -11,6 +11,7 @@ package writer_test
 
 import (
 	"context"
+	"fmt"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -21,10 +22,12 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/control"
+	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	xtime "github.com/synnaxlabs/x/time"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Backlog writer", func() {
@@ -75,10 +78,17 @@ var _ = Describe("Backlog writer", func() {
 		)
 	}
 
+	// storageCause returns the refusal of a channel with its secondary causes.
+	storageCause := func(err error) string {
+		GinkgoHelper()
+		chErr, ok := errors.AsType[channel.Error](err)
+		Expect(ok).To(BeTrue())
+		return fmt.Sprintf("%+v", chErr.Err)
+	}
+
 	commit := func(w *writer.Writer) {
 		GinkgoHelper()
-		_, ok, err := w.Commit()
-		Expect(err).ToNot(HaveOccurred())
+		_, ok := MustSucceed2(w.Commit())
 		Expect(ok).To(BeTrue())
 	}
 
@@ -116,11 +126,87 @@ var _ = Describe("Backlog writer", func() {
 		Expect(stored).To(Equal([]int64{10, 11, 12, 13, 14, 20, 21, 22}))
 		var streamed []int64
 		for len(writes.Outlet()) > 0 {
-			res := <-writes.Outlet()
+			var res relay.Response
+			Expect(writes.Outlet()).To(Receive(&res))
 			for _, s := range res.Frame.Get(data).Series {
 				streamed = append(streamed, s.Unmarshal[int64]()...)
 			}
 		}
 		Expect(streamed).To(Equal([]int64{20, 21, 22}))
+	})
+
+	It("Should refuse a backlog commit that reaches the live writer's time range as "+
+		"held, keeping the storage refusal as its cause", func(ctx SpecContext) {
+		backlog := MustSucceed(svc.Open(
+			context.WithoutCancel(ctx),
+			config(10*telem.SecondTS, writer.ModePersistOnly),
+		))
+		live := MustSucceed(svc.Open(
+			context.WithoutCancel(ctx),
+			config(20*telem.SecondTS, writer.ModePersistStream),
+		))
+		Expect(backlog.Write(samples(10, 21))).To(BeTrue())
+		_, _, err := backlog.Commit()
+		Expect(err).To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring(
+				"cannot write to time range 1970-01-01T00:00:20Z",
+			)),
+			MatchError(
+				ContainSubstring(fmt.Sprintf("because writer %v holds it", task)),
+			),
+		))
+		Expect(errors.Is(err, control.ErrHeld)).To(BeTrue())
+		Expect(storageCause(err)).To(ContainSubstring("held by another writer"))
+		Expect(errors.Is(backlog.Close(), control.ErrHeld)).To(BeTrue())
+		Expect(live.Close()).To(Succeed())
+	})
+
+	It("Should refuse a backlog open in the live writer's time range as held",
+		func(ctx SpecContext) {
+			live := MustSucceed(svc.Open(
+				context.WithoutCancel(ctx),
+				config(20*telem.SecondTS, writer.ModePersistStream),
+			))
+			_, err := svc.Open(
+				context.WithoutCancel(ctx),
+				config(25*telem.SecondTS, writer.ModePersistOnly),
+			)
+			Expect(err).To(SatisfyAll(
+				MatchError(control.ErrHeld),
+				MatchError(control.ErrUnauthorized),
+				MatchError(ContainSubstring(
+					"cannot access time range 1970-01-01T00:00:25Z",
+				)),
+			))
+			Expect(storageCause(err)).To(ContainSubstring("held by another writer"))
+			Expect(live.Close()).To(Succeed())
+		})
+	It("Should store the frames of a live writer from before its start, after the "+
+		"range of a backlog writer", func(ctx SpecContext) {
+		live := MustSucceed(svc.Open(
+			context.WithoutCancel(ctx),
+			config(20*telem.SecondTS, writer.ModePersistStream),
+		))
+		backlog := MustSucceed(svc.Open(
+			context.WithoutCancel(ctx),
+			config(10*telem.SecondTS, writer.ModePersistOnly),
+		))
+		Expect(backlog.Write(samples(10, 11, 12))).To(BeTrue())
+		commit(backlog)
+		Expect(live.Write(samples(15, 16))).To(BeTrue())
+		commit(live)
+		Expect(live.Write(samples(21))).To(BeTrue())
+		commit(live)
+		Expect(backlog.Write(samples(13, 14))).To(BeTrue())
+		commit(backlog)
+		Expect(backlog.Close()).To(Succeed())
+		Expect(live.Close()).To(Succeed())
+		fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, cesium.ChannelKey(data)))
+		var stored []int64
+		for s := range fr.Series() {
+			stored = append(stored, s.Unmarshal[int64]()...)
+		}
+		Expect(stored).To(Equal([]int64{10, 11, 12, 13, 14, 15, 16, 21}))
 	})
 })

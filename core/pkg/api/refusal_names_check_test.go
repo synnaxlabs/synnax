@@ -177,6 +177,7 @@ var _ = Describe("Check: an API refusal names main's channel and kind", func() {
 		AddReportEntry("write refusal", res.Err.Data)
 		Expect(api.NewErrorCodec().Decode(res.Err)).To(SatisfyAll(
 			MatchError(validate.ErrValidation),
+			MatchError(control.ErrHeld),
 			MatchError(HavePrefix(fmt.Sprintf(
 				"channel %q: cannot write to time range ",
 				index.Name,

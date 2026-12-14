@@ -111,4 +111,60 @@ TEST(CreateWriterFactory, SpoolsWithTheHeaderOfTheContext) {
     EXPECT_EQ(reader->header.version, "0.0.0-test");
     EXPECT_EQ(reader->header.task, task);
 }
+
+/// @brief it should read the range of the stored data that holds a time, from the time
+/// to the end of its series, and no range for a time before, between, or after the
+/// stored data.
+TEST(ReadStored, ReadsTheStoredRangeThatHoldsATime) {
+    const auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    const auto [time, data] = create_indexed_pair(*client);
+    const auto start = x::telem::Timestamp::now();
+    const auto write = [&](const std::vector<int> &offsets) {
+        const auto first = start + x::telem::SECOND * offsets.front();
+        auto writer = ASSERT_NIL_P(client->telem.open_writer(
+            absolute_writer_config({time.key, data.key}, first)
+        ));
+        std::vector<x::telem::Timestamp> times;
+        std::vector<float> values;
+        for (const auto offset: offsets) {
+            times.push_back(start + x::telem::SECOND * offset);
+            values.push_back(static_cast<float>(offset));
+        }
+        x::telem::Frame fr(2);
+        fr.emplace(time.key, x::telem::Series(times));
+        fr.emplace(data.key, x::telem::Series(values));
+        ASSERT_NIL(writer.write(fr));
+        ASSERT_NIL_P(writer.commit());
+        ASSERT_NIL(writer.close());
+    };
+    write({1, 2, 3});
+    write({10, 11});
+    const auto read = read_stored(client);
+    const auto at = [&](const int seconds) {
+        return start + x::telem::SECOND * seconds;
+    };
+    const auto range = ASSERT_NIL_P(read({time.key}, at(2), nullptr));
+    ASSERT_TRUE(range.has_value());
+    ASSERT_EQ(range->start, at(2));
+    ASSERT_GT(range->end, at(3));
+    ASSERT_LT(range->end, at(10));
+    ASSERT_FALSE(ASSERT_NIL_P(read({time.key}, at(0), nullptr)).has_value());
+    ASSERT_FALSE(ASSERT_NIL_P(read({time.key}, at(5), nullptr)).has_value());
+    ASSERT_FALSE(ASSERT_NIL_P(read({time.key}, at(20), nullptr)).has_value());
+}
+
+/// @brief it should end a read with an error once its canceler is cancelled.
+TEST(ReadStored, EndsACancelledRead) {
+    const auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    const auto [time, data] = create_indexed_pair(*client);
+    const auto canceler = std::make_shared<freighter::Canceler>();
+    canceler->cancel();
+    const auto [range, err] = read_stored(client)(
+        {time.key},
+        x::telem::Timestamp::now(),
+        canceler
+    );
+    ASSERT_TRUE(err);
+    ASSERT_FALSE(range.has_value());
+}
 }

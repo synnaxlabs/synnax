@@ -18,29 +18,35 @@
 #include "writer.h"
 
 namespace driver::bypass::pipeline {
-/// @returns a ReadStored that reads, with an iterator of client, the first stored
-/// series of the channel from time on. Its range starts at time and ends at the end
-/// of that series.
+/// @returns a ReadStored that reads, with an iterator of client, the stored series of
+/// the channel that holds time. Its range starts at time and ends at the end of that
+/// series. A series that starts after time does not hold it.
 inline ReadStored read_stored(const std::shared_ptr<synnax::Synnax> &client) {
     return [client](
                const std::vector<std::uint32_t> &channels,
-               const x::telem::Timestamp time
+               const x::telem::Timestamp time,
+               const std::shared_ptr<freighter::Canceler> &canceler
            ) -> std::pair<std::optional<x::telem::TimeRange>, x::errors::Error> {
         if (channels.empty()) return {std::nullopt, x::errors::NIL};
-        auto [iter, err] = client->telem.open_iterator({
-            .channels = {channels.front()},
-            .bounds = {time, x::telem::TIMESTAMP_MAX},
-        });
+        auto [iter, err] = client->telem.open_iterator(
+            {
+                .channels = {channels.front()},
+                .bounds = {time, x::telem::TIMESTAMP_MAX},
+            },
+            canceler
+        );
         if (err) return {std::nullopt, err};
         std::optional<x::telem::TimeRange> range;
         auto [ok, s_err] = iter.seek_ge(time);
         if (!s_err && ok) {
-            auto [read, n_err] = iter.next();
+            // The end of the first series is all that the read needs.
+            auto [read, n_err] = iter.next(x::telem::NANOSECOND);
             s_err = n_err;
             for (size_t i = 0; read && !s_err && i < iter.value.size(); i++)
                 if (iter.value.channels->at(i) == channels.front()) {
-                    const auto end = iter.value.series->at(i).time_range.end;
-                    if (end > time) range = x::telem::TimeRange{time, end};
+                    const auto &tr = iter.value.series->at(i).time_range;
+                    if (tr.start <= time && tr.end > time)
+                        range = x::telem::TimeRange{time, tr.end};
                     break;
                 }
         }

@@ -20,6 +20,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <ranges>
 #include <set>
 #include <string>
 #include <thread>
@@ -65,6 +66,16 @@ constexpr size_t AUTHORITIES_OVERHEAD = sizeof(::driver::pipeline::Authorities) 
 /// Called from the forwarder thread and from spill threads, at the same time.
 using Filter = std::function<x::telem::Frame(const x::telem::Frame &)>;
 
+/// @returns the later of a and b, or the one that holds a value.
+inline std::optional<x::telem::Timestamp> latest(
+    const std::optional<x::telem::Timestamp> a,
+    const std::optional<x::telem::Timestamp> b
+) {
+    if (!a) return b;
+    if (!b) return a;
+    return std::max(*a, *b);
+}
+
 /// @brief the frames that a full queue sent to the spool. They go to the Core at the
 /// place of their Spill in the queue.
 struct Spill {
@@ -102,6 +113,8 @@ struct Spill {
     x::errors::Error close_err;
     /// @brief the held segments of the closed writer that are not yet sent.
     std::deque<std::uint64_t> keys;
+    /// @brief the end of the newest frame in keys, when the forwarder knows it.
+    std::optional<x::telem::Timestamp> end;
     /// @brief the frames after keys that the spool refused. They go to the Core after
     /// keys.
     std::deque<x::telem::Frame> unstored;
@@ -128,6 +141,14 @@ inline const x::errors::Error SPILL_STORED("bypass.spill_stored", "");
 /// failed to read it ForwarderConfig::read_attempts times. The forwarder opens a new
 /// writer that starts at the next frame it sends.
 inline const x::errors::Error SPILL_SHARED("bypass.spill_shared", "");
+
+/// @brief a backlog replay that sent its slice of frames and committed them, so the
+/// forwarder sends live frames before the next slice.
+inline const x::errors::Error SPILL_YIELD("bypass.spill_yield", "");
+
+/// @brief the refusals of an open or a commit that reaches a time range another writer
+/// holds.
+inline const std::vector HELD{x::errors::HELD, x::errors::HELD_WRITE};
 
 /// @returns true when err shows that the spool can never take a frame, as the frame
 /// is too large or does not match the channels of its segment.
@@ -183,12 +204,14 @@ struct Drops {
 /// forwarder thread, and from a writing thread while the queue is full.
 using SegmentHeader = std::function<std::pair<spool::Header, x::errors::Error>()>;
 
-/// @brief reads the time range of the stored data of channels that holds time.
+/// @brief reads the time range of the stored data of channels that holds time. A
+/// cancel of canceler ends the read with an error.
 /// @returns none when no stored data holds time, or an error when the read fails.
 using ReadStored = std::function<
     std::pair<std::optional<x::telem::TimeRange>, x::errors::Error>(
         const std::vector<std::uint32_t> &channels,
-        x::telem::Timestamp time
+        x::telem::Timestamp time,
+        const std::shared_ptr<freighter::Canceler> &canceler
     )>;
 
 /// @brief configures a Forwarder.
@@ -216,14 +239,22 @@ struct ForwarderConfig {
     /// finds the first frame that the Core does not hold by a binary search, with about
     /// log2(commit_frames) opens.
     size_t commit_frames = 65536;
+    /// @brief the longest time that the backlog writer sends frames of an outage
+    /// before it commits and lets the live writer send new frames.
+    x::telem::TimeSpan backlog_slice = 50 * x::telem::MILLISECOND;
+    /// @brief how long the backlog writer waits while another writer holds the time
+    /// range of its frames. Past it, the forwarder drops and counts those frames.
+    x::telem::TimeSpan held_wait = 5 * x::telem::MINUTE;
     /// @brief warns while the queue lags, as report() says. Once a frame drops, it
     /// reports the drop count instead, or with a spool fault that it reports first,
     /// and leaves the final count when the forwarder closes. Called from the
     /// forwarder thread only.
     Warn warn;
-    /// @brief called from the forwarder thread once the Core writer opens with the
-    /// newest authorities: at the open, or once it sends the authority changes queued
-    /// before the open, also those of an outage after its replay.
+    /// @brief called from the forwarder thread once the live Core writer opens with
+    /// the newest authorities: at the open, or once it sends the authority changes
+    /// that the task queued before the open. The writer opens at the newest authority
+    /// of an outage, and sends no authority change of the outage, so the backlog of the
+    /// outage does not hold back the call.
     std::function<void()> on_open;
     /// @brief called from the forwarder thread each time a Core writer fails to open,
     /// and each time an open one closes, fails, or loses its stream.
@@ -270,8 +301,8 @@ struct ForwarderConfig {
     /// @brief how long a task shows that it lags after a write waits for the queue to
     /// drain.
     x::telem::TimeSpan paced_lag = x::telem::SECOND;
-    /// @brief the clock that times each op the Core takes, the stall bound, and the
-    /// waits of paced writes.
+    /// @brief the clock that times each op the Core takes, the stall bound, the waits
+    /// of paced writes, and held_wait.
     std::function<std::chrono::steady_clock::time_point()>
         clock = std::chrono::steady_clock::now;
 };
@@ -283,8 +314,10 @@ struct ForwarderConfig {
 /// reopens the Core writer after a transient Core error, also when the stream of an
 /// idle writer fails, and for up to ForwarderConfig::subject_wait while the Core
 /// refuses it for its control subject. While it backs off, it stores what the Core did
-/// not take in held spool segments, and the next Core writer sends them before newer
-/// frames. When it stops, the drainer gets those segments. While the queue is full,
+/// not take in held spool segments. After the next open, a persist-only backlog writer
+/// sends them beside the live writer, so newer frames do not wait for them, and the
+/// live writer opens at the newest authority of the outage. When it stops, the drainer
+/// gets those segments. While the queue is full,
 /// writes go to the spool, and the forwarder sends them to the Core in their place in
 /// the queue. Without a spool, or while the spool refuses frames, a task also waits on
 /// the Core while the queue is full and the Core writer is open. Once the spool
@@ -327,13 +360,6 @@ class Forwarder {
         /// @brief for an authority change, the filter of the frames queued before it.
         /// Null uses the filter of the forwarder.
         Filter before;
-        /// @brief for an authority change of an outage, its mark in order, or 0.
-        std::uint64_t mark = 0;
-        /// @brief for an authority change, when the task made it.
-        x::telem::Timestamp changed_at{0};
-        /// @brief for an authority change, true when it lowers the authority of a
-        /// channel.
-        bool releases = false;
         /// @brief for a frame of which the task held some channels at the write,
         /// those channels.
         x::telem::Frame held;
@@ -358,19 +384,10 @@ class Forwarder {
         /// write path.
         std::unique_ptr<Extra> extra;
         Held held = Held::UNCHECKED;
-        /// @brief true for an authority change of an outage that a replay queued.
-        bool replayed = false;
-        /// @brief true for an authority change that the task made while the
-        /// forwarder waited for its turn to open, which a replay queued.
-        bool live = false;
 
         [[nodiscard]] const Filter *before() const {
             return this->extra != nullptr && this->extra->before ? &this->extra->before
                                                                  : nullptr;
-        }
-
-        [[nodiscard]] std::uint64_t mark() const {
-            return this->extra != nullptr ? this->extra->mark : 0;
         }
 
         [[nodiscard]] bool filtered() const { return this->held != Held::UNCHECKED; }
@@ -378,14 +395,13 @@ class Forwarder {
 
     std::shared_ptr<::driver::pipeline::WriterFactory> server;
     synnax::framer::WriterConfig config;
-    /// @brief the authority of each channel of config after each authority change that
-    /// the task queued. Kept only with an order, which reads it. Requires mu.
-    std::vector<x::control::Authority> requested;
     const std::shared_ptr<Budget> budget;
     const std::chrono::nanoseconds drop_report_interval;
     const std::chrono::nanoseconds drain_timeout;
     const std::chrono::nanoseconds commit_interval;
     const size_t commit_frames;
+    const std::chrono::nanoseconds backlog_slice;
+    const std::chrono::nanoseconds held_wait;
     const Warn warn;
     /// @brief the description of the warning that the queue lags.
     const std::string lag_description;
@@ -420,21 +436,10 @@ class Forwarder {
     /// @brief the held spool segment of the current outage.
     std::unique_ptr<spool::Writer> segment;
     /// @brief the held segments of past outages and spills that the Core has not
-    /// taken, as spill runs, and the authority changes between them, oldest first. The
-    /// next Core writer sends them in order before the queue.
+    /// taken, as spill runs, and the authority changes between them, oldest first.
+    /// Before the next open, the runs move to backlog, and the changes set the
+    /// authority of the open.
     std::deque<Op> outage;
-    /// @brief the marks in order of the authority changes of outage, oldest first.
-    std::deque<std::uint64_t> outage_changes;
-    /// @brief how many of the last authority changes of outage the task made while
-    /// the forwarder waited for its turn to open. These are live, so they do not cap
-    /// the open or the changes before them.
-    size_t live_changes = 0;
-    /// @brief the segment header once segment_header gives one, for the timestamps
-    /// of live frames.
-    std::optional<spool::Header> index_header;
-    /// @brief the sample time of the last frame that the forwarder thread took from
-    /// the queue, or nullopt when it does not know it.
-    std::optional<x::telem::Timestamp> last_frame_at;
     /// @brief the error of the last replay or live frame that the Core refused, which
     /// the task status shows until drop_report_interval passes.
     x::errors::Error refused_err;
@@ -443,11 +448,34 @@ class Forwarder {
     bool refused_live = false;
     /// @brief when the Core last refused a live frame.
     std::optional<std::chrono::steady_clock::time_point> refused_live_at;
-    /// @brief true while the forwarder waits for an earlier writer of its channels
-    /// before it opens, so retry() lets the next gate open first.
-    std::atomic<bool> turn_waiting = false;
+    /// @brief the segments of past outages and of the restart claim, oldest first,
+    /// which the backlog writer sends beside the live writer. Null when there are none.
+    std::shared_ptr<Spill> backlog;
+    /// @brief the synnax::framer::PersistOnly writer that sends backlog. Null while
+    /// closed.
+    std::unique_ptr<::driver::pipeline::Writer> backlog_writer;
+    /// @brief the time of the next try of the backlog writer.
+    std::chrono::steady_clock::time_point backlog_at;
+    /// @brief when another writer began to hold the time range of the backlog, or
+    /// none while no writer holds it.
+    std::optional<std::chrono::steady_clock::time_point> held_since;
+    /// @brief true once a hold outlasted held_wait. The backlog writer then commits
+    /// each frame alone, and the forwarder drops each frame that the Core refuses.
+    bool held_expired = false;
+    /// @brief true once the forwarder dropped a frame of an expired hold, so the next
+    /// commit of the backlog writer is past the held range and ends the hold.
+    bool held_dropped = false;
+    /// @brief the frames that the Core refused at the last hold.
+    size_t held_frames = 0;
+    /// @brief the end of the newest frame of backlog. A live writer opens there while
+    /// backlog exists, so its claim starts after backlog.
+    x::telem::Timestamp backlog_end{0};
+    /// @brief true while the backlog waits for earlier frames of another writer.
+    bool turn_blocked = false;
     /// @brief true once the forwarder claimed the segments of its task.
     bool claimed = false;
+    /// @brief the segment header that the claim used.
+    std::optional<spool::Header> header;
     /// @brief the error that kept the last frame out of the spool. The task status
     /// shows a refusal until a frame goes to the spool or a Core writer opens.
     x::errors::Error spool_err;
@@ -459,12 +487,8 @@ class Forwarder {
     /// @brief the held segment that failed the last read, and its failed reads.
     std::uint64_t unread_key = 0;
     size_t unread_count = 0;
-    /// @brief true once the forwarder gives a segment to the drainer, until a Core
-    /// writer opens at the first frame after it.
-    bool skipped = false;
-    /// @brief true once the Core refuses a writer start or a replay commit as an
-    /// overlap of data it holds, until the next writer opens at the open time.
-    bool start_held = false;
+    /// @brief true when the last search of skip_held ended with no result.
+    bool search_failed = false;
     /// @brief the failed close of a spill segment, after which frames written while
     /// the queue was full can be lost. The task status shows it until
     /// drop_report_interval passes.
@@ -768,6 +792,20 @@ class Forwarder {
             );
             return;
         }
+        if (this->held_since && !this->held_expired) {
+            this->show(
+                "Waiting for another writer",
+                this->with_drops(
+                    "Another writer holds the time range of frames from the Core "
+                    "outage. The task sends them once that writer lets go."
+                )
+            );
+            return;
+        }
+        if (this->turn_blocked) {
+            this->show_turn_wait();
+            return;
+        }
         if (this->dropped_total.load(std::memory_order_relaxed) > 0) {
             if (this->shown_message != "Dropped frames" ||
                 std::chrono::steady_clock::now() - this->drops_shown_at >=
@@ -810,8 +848,8 @@ class Forwarder {
     /// @brief waits for ops and moves all of them into batch, so the forwarder thread
     /// sends them without the lock. Ops that come during a send go in the next batch.
     /// Returns false once the Core writer's stream ends, once closing leaves no op, or
-    /// once the drain timeout passes.
-    bool take() {
+    /// once the drain timeout passes. With until, it waits for ops at most until then.
+    bool take(const std::chrono::steady_clock::time_point *until = nullptr) {
         if (this->gap.load(std::memory_order_relaxed) < SPIN.count()) {
             const auto until = std::chrono::steady_clock::now() + SPIN;
             while (this->queue_bytes.load(std::memory_order_relaxed) == 0 &&
@@ -831,9 +869,13 @@ class Forwarder {
             if (this->queue.empty() && !this->closing && !this->lost) {
                 if (this->pacing) this->paced.notify_all();
                 this->idle = true;
-                this->cv.wait(lock, [this] {
+                const auto woken = [this] {
                     return this->closing || this->lost || !this->queue.empty();
-                });
+                };
+                if (until == nullptr)
+                    this->cv.wait(lock, woken);
+                else
+                    this->cv.wait_until(lock, *until, woken);
                 this->idle = false;
             }
             if (!this->lost && !this->queue.empty() && !this->expired()) {
@@ -843,6 +885,18 @@ class Forwarder {
         }
         this->sent.clear();
         return taken;
+    }
+
+    /// @returns true once close() begins or the Core writer's stream ends.
+    bool ended() {
+        std::lock_guard lock(this->mu);
+        return this->closing || this->lost;
+    }
+
+    /// @returns true once the Core writer's stream ends.
+    bool lost_writer() {
+        std::lock_guard lock(this->mu);
+        return this->lost;
     }
 
     /// @returns the authority changes in the queue.
@@ -977,10 +1031,9 @@ class Forwarder {
         const auto kept = this->kept_frames();
         for (size_t i = 0; i < this->batch.size(); i++) {
             const auto &entry = this->batch[i];
-            if (const auto *fr = std::get_if<x::telem::Frame>(&entry.op)) {
+            if (std::holds_alternative<x::telem::Frame>(entry.op)) {
                 const auto err = kept[i].empty() ? x::errors::NIL
                                                  : this->store(kept[i]);
-                if (!err || never_spooled(err)) this->took_frame(*fr);
                 if (!err && !kept[i].empty()) this->spool_err = x::errors::NIL;
                 if (err && !err.matches(SPOOL_UNREADY)) {
                     if (!this->spool_err)
@@ -996,11 +1049,9 @@ class Forwarder {
             } else if (
                 const auto *run = std::get_if<std::shared_ptr<Spill>>(&entry.op)
             ) {
-                // The spill does not tell the time of its last frame.
-                this->last_frame_at = std::nullopt;
                 this->close_segment();
                 this->end_spill(**run);
-                this->hold((*run)->keys);
+                this->hold((*run)->keys, (*run)->end);
                 (*run)->keys.clear();
                 // The frames that the spool refused for the Core go after the keys.
                 auto &unstored = (*run)->unstored;
@@ -1014,20 +1065,12 @@ class Forwarder {
                 }
                 if (!refused) this->spill_refused = false;
             } else {
-                // The next writer sends the change after the frames before it.
+                // The next live writer opens at the authority of the change, and the
+                // backlog writer sends the frames before it.
                 this->close_segment();
-                const auto &auth = std::get<::driver::pipeline::Authorities>(entry.op);
-                auto mark = entry.mark();
-                if (mark == 0 && this->order != nullptr)
-                    mark = this->order->mark_change(
-                        this->owner,
-                        this->changed_channels(auth),
-                        this->change_time(entry)
-                    );
-                this->outage.emplace_back(auth);
-                this->outage_changes.push_back(mark);
-                const bool live = entry.live || (this->turn_waiting && !entry.replayed);
-                this->live_changes = live ? this->live_changes + 1 : 0;
+                this->outage.emplace_back(
+                    std::get<::driver::pipeline::Authorities>(entry.op)
+                );
             }
             if (refused) {
                 this->batch.erase(
@@ -1055,7 +1098,7 @@ class Forwarder {
             this->failed_sync(err);
         else if (!this->segment_failed)
             this->sync_err = x::errors::NIL;
-        this->hold(this->segment->segments());
+        this->hold(this->segment->segments(), this->segment->end());
         this->segment = nullptr;
         this->segment_failed = false;
     }
@@ -1080,7 +1123,7 @@ class Forwarder {
         auto [header, err] = this->segment_header();
         if (err) return false;
         this->claimed = true;
-        if (!this->index_header) this->index_header = header;
+        this->header = header;
         if (header.task.is_nil()) return false;
         const auto channels = std::set(header.channels.begin(), header.channels.end());
         auto keys = this->spool->claim(
@@ -1104,6 +1147,7 @@ class Forwarder {
         if (keys.empty()) return false;
         auto run = std::make_shared<Spill>();
         run->keys.assign(keys.begin(), keys.end());
+        run->end = this->newest_end(run->keys);
         this->outage.emplace_front(std::move(run));
         return true;
     }
@@ -1119,9 +1163,10 @@ class Forwarder {
             .value_or(x::telem::Timestamp(0));
     }
 
-    /// @brief adds the held segments keys to the end of the outage.
+    /// @brief adds the held segments keys, whose newest frame ends at end, to the end
+    /// of the outage.
     template<typename Keys>
-    void hold(const Keys &keys) {
+    void hold(const Keys &keys, const std::optional<x::telem::Timestamp> end) {
         if (keys.empty()) return;
         auto *last = this->outage.empty()
                        ? nullptr
@@ -1131,149 +1176,70 @@ class Forwarder {
             last = std::get_if<std::shared_ptr<Spill>>(&this->outage.back());
         }
         (*last)->keys.insert((*last)->keys.end(), keys.begin(), keys.end());
+        (*last)->end = latest((*last)->end, end);
     }
 
-    /// @returns the authority of each channel of config, in the order of its
-    /// channels.
-    static std::vector<x::control::Authority>
-    per_channel(const synnax::framer::WriterConfig &config) {
-        if (config.authorities.size() == config.channels.size())
-            return config.authorities;
-        return std::vector(
-            config.channels.size(),
-            config.authorities.empty() ? x::control::AUTHORITY_ABSOLUTE
-                                       : config.authorities[0]
-        );
-    }
-
-    /// @brief applies authorities to requested, as Authorities::apply does to a
-    /// config. Requires mu.
-    /// @returns true when it lowers the authority of a channel.
-    bool request_locked(const ::driver::pipeline::Authorities &authorities) {
-        bool lowers = false;
-        const auto set = [&](const size_t at, const x::control::Authority next) {
-            if (next < this->requested[at]) lowers = true;
-            this->requested[at] = next;
-        };
-        const auto &values = authorities.authorities;
-        if (authorities.keys.empty()) {
-            const auto all = values.empty() ? x::control::AUTHORITY_ABSOLUTE
-                                            : values[0];
-            for (size_t i = 0; i < this->requested.size(); i++)
-                set(i, values.size() == this->requested.size() ? values[i] : all);
-            return lowers;
-        }
-        const auto &channels = this->config.channels;
-        for (size_t i = 0; i < authorities.keys.size(); i++) {
-            const auto it = std::ranges::find(channels, authorities.keys[i]);
-            if (it == channels.end()) continue;
-            set(it - channels.begin(), values[values.size() == 1 ? 0 : i]);
-        }
-        return lowers;
-    }
-
-    /// @returns the authority of each channel after the changes of the outage, also
-    /// those that a replay queued and did not send yet. The live changes, in the queue
-    /// or spooled while the forwarder waited for its turn, stay out, so the frames
-    /// before them go to the Core at the authority that they were written with.
-    std::vector<x::control::Authority> newest_authorities() {
-        auto config = this->config;
-        {
-            std::lock_guard lock(this->mu);
-            for (const auto &entry: this->queue)
-                if (const auto *auth = std::get_if<::driver::pipeline::Authorities>(
-                        &entry.op
-                    );
-                    auth != nullptr && entry.replayed)
-                    auth->apply(config);
-        }
-        size_t capping = this->outage_changes.size() - this->live_changes;
-        for (const auto &op: this->outage)
-            if (const auto *auth = std::get_if<::driver::pipeline::Authorities>(&op);
-                auth != nullptr && capping > 0) {
-                auth->apply(config);
-                capping--;
+    /// @returns the end of the newest frame in the segments keys, read from the newest
+    /// segment that holds a frame after its read offset, or nullopt when none does or
+    /// a read fails.
+    std::optional<x::telem::Timestamp>
+    newest_end(const std::deque<std::uint64_t> &keys) const {
+        for (const auto key: std::views::reverse(keys)) {
+            auto [reader, err] = this->spool->open_reader(key);
+            if (err) return std::nullopt;
+            std::optional<x::telem::Timestamp> end;
+            while (true) {
+                auto [fr, r_err] = reader->read();
+                if (r_err) return std::nullopt;
+                if (!fr) break;
+                if (const auto e = spool::end_timestamp(reader->header, *fr))
+                    end = std::max(end.value_or(x::telem::Timestamp(0)), *e);
             }
-        return per_channel(config);
+            if (end) return end;
+        }
+        return std::nullopt;
     }
 
-    /// @brief lowers each authority of config to at most newest, so a reconnect never
-    /// takes a channel back that the task gave up during the outage.
-    static void
-    cap(synnax::framer::WriterConfig &config,
-        const std::vector<x::control::Authority> &newest) {
-        auto authorities = per_channel(config);
-        for (size_t i = 0; i < authorities.size(); i++)
-            authorities[i] = std::min(authorities[i], newest[i]);
-        config.authorities = std::move(authorities);
-    }
-
-    /// @brief queues the segments and authority changes of outage before every other
-    /// op, in order, so the open Core writer sends them first. Each change sets the
-    /// authority of every channel, at most newest, from opened, the config that the
-    /// writer opened with.
-    void replay_outage(
-        synnax::framer::WriterConfig opened,
-        const std::vector<x::control::Authority> &newest
-    ) {
-        if (this->outage.empty()) return;
-        size_t capping = this->outage_changes.size() - this->live_changes;
-        size_t live = this->live_changes;
-        this->live_changes = 0;
+    /// @brief moves the segments of outage to the end of backlog, oldest first, and
+    /// applies its authority changes to config. The backlog writer opens
+    /// synnax::framer::PersistOnly, which takes no control, so the changes do not go to
+    /// the Core, and the live writer opens with the newest authorities.
+    void take_outage() {
         for (auto &op: this->outage) {
-            auto *auth = std::get_if<::driver::pipeline::Authorities>(&op);
-            if (auth == nullptr) continue;
-            auth->apply(opened);
-            if (capping > 0) {
-                cap(opened, newest);
-                capping--;
+            if (const auto *auth = std::get_if<::driver::pipeline::Authorities>(&op)) {
+                auth->apply(this->config);
+                continue;
             }
-            *auth = {.keys = opened.channels, .authorities = opened.authorities};
+            const auto &run = std::get<std::shared_ptr<Spill>>(op);
+            this->end_spill(*run);
+            if (run->keys.empty()) continue;
+            // Without a frame time, the live writer opens now, after every frame of
+            // the outage.
+            this->backlog_end = std::max(
+                this->backlog_end,
+                run->end.value_or(x::telem::Timestamp::now())
+            );
+            if (this->backlog == nullptr) this->backlog = std::make_shared<Spill>();
+            this->backlog->keys
+                .insert(this->backlog->keys.end(), run->keys.begin(), run->keys.end());
         }
-        {
-            std::lock_guard lock(this->mu);
-            // The replay is backlog, so writes do not wait for it.
-            const auto ops = this->outage.size();
-            while (!this->outage.empty()) {
-                std::uint64_t mark = 0;
-                const bool
-                    change = std::holds_alternative<::driver::pipeline::Authorities>(
-                        this->outage.back()
-                    );
-                if (change) {
-                    mark = this->outage_changes.back();
-                    this->outage_changes.pop_back();
-                }
-                auto &entry = this->queue.emplace_front(
-                    std::move(this->outage.back()),
-                    0
-                );
-                // The live changes are the last ones, so a requeue keeps them live.
-                entry.live = change && live > 0;
-                entry.replayed = change && !entry.live;
-                if (entry.live) live--;
-                if (mark != 0)
-                    entry.extra = std::make_unique<Extra>(Extra{.mark = mark});
-                this->outage.pop_back();
-            }
-            this->queue_ops.fetch_add(ops, std::memory_order_relaxed);
-            this->backlog_ops.fetch_add(ops, std::memory_order_relaxed);
-            this->unpaced_ops.fetch_add(ops, std::memory_order_relaxed);
-        }
-        this->cv.notify_all();
+        this->outage.clear();
     }
 
-    /// @brief gives the segments of outage to the drainer of the spool. The drainer
-    /// writes at the lowest authority, so the authority changes go.
+    /// @brief gives the segments of outage and of backlog to the drainer of the spool,
+    /// and closes the backlog writer. The drainer writes at the lowest authority, so
+    /// the authority changes go.
     void share_outage() {
+        this->close_backlog();
+        if (this->backlog != nullptr) {
+            this->share(*this->backlog);
+            this->end_backlog();
+        }
         for (const auto &op: this->outage)
             if (const auto *run = std::get_if<std::shared_ptr<Spill>>(&op))
                 for (const auto key: (*run)->keys)
                     this->spool->share(key);
         this->outage.clear();
-        this->outage_changes.clear();
-        this->live_changes = 0;
-        this->order->remove_changes(this->owner);
     }
 
     /// @brief closes the segment of the outage, and logs the next spool error again.
@@ -1338,19 +1304,6 @@ class Forwarder {
         if (const auto err = this->segment->sync()) this->failed_sync(err);
     }
 
-    /// @brief sends the queue to the spool, and syncs the segment when the sync
-    /// interval is due.
-    void spool_turn_wait() {
-        {
-            std::lock_guard lock(this->mu);
-            if (this->queue.empty()) return;
-            this->batch.swap(this->queue);
-        }
-        this->spool_batch();
-        if (this->segment == nullptr) return;
-        if (const auto err = this->segment->sync_if_due()) this->failed_sync(err);
-    }
-
     /// @brief drops every waiting frame and counts it under cause.
     void drop_queue(size_t Drops::*cause) {
         std::vector<std::shared_ptr<Spill>> spills;
@@ -1372,193 +1325,33 @@ class Forwarder {
             this->budget->unstrand(this->backlog_bytes.exchange(0));
             this->budget->release(bytes);
         }
-        // The dropped authority changes no longer hold back other writers.
-        if (this->order != nullptr) this->order->remove_changes(this->owner);
         for (const auto &run: spills)
             this->share(*run);
     }
 
-    /// @brief how often a wait for an earlier writer checks for a stop.
+    /// @brief how long the backlog writer waits before it checks again for the frames
+    /// of another writer that come before its next frame.
     static constexpr std::chrono::nanoseconds ORDER_POLL = std::chrono::milliseconds(
         50
     );
 
-    /// @returns the channels that auth changes.
-    [[nodiscard]] std::vector<synnax::channel::Key>
-    changed_channels(const ::driver::pipeline::Authorities &auth) const {
-        return auth.keys.empty() ? this->config.channels : auth.keys;
-    }
-
-    /// @returns the segment header, which gives the index of each channel, or null
-    /// before the forwarder has the channels.
-    const spool::Header *channel_header() {
-        if (!this->index_header) {
-            auto [header, err] = this->segment_header();
-            if (err) return nullptr;
-            this->index_header = std::move(header);
-        }
-        return &*this->index_header;
-    }
-
-    /// @brief shows a wait for the frames of another writer on the task status.
+    /// @brief shows on the task status that the backlog waits for the frames of
+    /// another writer.
     void show_turn_wait() {
         if (this->order->unlisted()) {
             this->show(
                 "Waiting for an outage segment with no channels",
                 "The Driver lost the channels of a segment from the Core outage, so "
-                "this task waits for the drainer to send it. Restart the Driver."
+                "this task waits for the drainer to send it before it sends its own "
+                "outage. Restart the Driver."
             );
             return;
         }
         this->show(
             "Waiting for frames from another task",
             "Another task wrote these channels earlier during the Core outage. This "
-            "task sends its frames once the Core has those."
-        );
-    }
-
-    /// @brief waits while blocked returns true: while another forwarder or the drainer
-    /// has frames or authority changes of the same channels from before the op. Shows
-    /// the wait on the task status.
-    /// @param time is the time of the op.
-    /// @returns false when the close deadline or a lost Core writer ends the wait.
-    bool
-    wait_turn(const std::function<bool()> &blocked, const x::telem::Timestamp time) {
-        if (!blocked()) return true;
-        VLOG(1) << "[bypass.forwarder] " << this->config.subject.name
-                << " waits for earlier frames of its channels";
-        this->show_turn_wait();
-        this->order->set_waiting(this->owner, time);
-        x::defer::defer done([this] { this->order->set_done(this->owner); });
-        return this->order->wait(
-            blocked,
-            [this] {
-                if (this->expired()) return true;
-                std::lock_guard lock(this->mu);
-                return this->lost;
-            },
-            ORDER_POLL
-        );
-    }
-
-    /// @brief waits until the frames of other forwarders that come before fr on
-    /// channels, or on all channels of fr when null, reach the Core. header gives the
-    /// index of each channel. An open writer does not wait for the drainer, which the
-    /// Core refuses while the writer holds the channels.
-    bool wait_frame(
-        const x::telem::Frame &fr,
-        const spool::Header &header,
-        const std::vector<std::uint32_t> *channels = nullptr
-    ) {
-        if (this->order == nullptr || this->order->empty()) return true;
-        const auto time = spool::first_timestamp(header, fr);
-        if (!time) return true;
-        if (channels == nullptr) channels = fr.channels.get();
-        return this->wait_turn(
-            [&] { return this->order->blocked(this->owner, *channels, *time, false); },
-            *time
-        );
-    }
-
-    /// @returns the time of the authority change of entry. A change that lowers an
-    /// authority takes the sample time of the last frame before it, at most the time
-    /// of the change, so a writer that takes the channel goes after that frame. Any
-    /// other change takes the time when the task made it.
-    [[nodiscard]] x::telem::Timestamp change_time(const Entry &entry) const {
-        if (entry.extra == nullptr) return x::telem::Timestamp(0);
-        const auto at = entry.extra->changed_at;
-        if (!entry.extra->releases || !this->last_frame_at) return at;
-        return std::min(at, *this->last_frame_at);
-    }
-
-    /// @brief records the sample time of fr, the last frame that the forwarder thread
-    /// took from the queue.
-    void took_frame(const x::telem::Frame &fr) {
-        const auto *header = this->channel_header();
-        this->last_frame_at = header != nullptr ? spool::first_timestamp(*header, fr)
-                                                : std::nullopt;
-    }
-
-    /// @brief waits until the frames and authority changes of other writers that come
-    /// before the op of entry reach the Core. A replay waits at each frame.
-    bool wait_turn(const Entry &entry) {
-        if (this->order == nullptr || this->order->empty()) return true;
-        if (const auto *fr = std::get_if<x::telem::Frame>(&entry.op)) {
-            const auto *h = this->channel_header();
-            if (h == nullptr) return true;
-            // held_part leaves out the channels that the task did not hold at the
-            // write and that wait for another writer, so the frame waits only for the
-            // earlier frames of the ones it held.
-            if (entry.held == Held::NONE) return true;
-            if (entry.held == Held::SOME)
-                return this->wait_frame(*fr, *h, entry.extra->held.channels.get());
-            return this->wait_frame(*fr, *h);
-        }
-        const auto *auth = std::get_if<::driver::pipeline::Authorities>(&entry.op);
-        if (auth == nullptr) return true;
-        const auto channels = this->changed_channels(*auth);
-        auto time = this->change_time(entry);
-        if (const auto mark = entry.mark(); mark != 0)
-            time = this->order->change_time(mark);
-        return this->wait_turn(
-            [&] { return this->order->blocked(this->owner, channels, time, false); },
-            time
-        );
-    }
-
-    /// @returns the time of the oldest frame in the queue, which has no mark yet, or
-    /// now when it is earlier.
-    x::telem::Timestamp queued_from(const x::telem::Timestamp now) {
-        const auto *header = this->channel_header();
-        if (header == nullptr) return now;
-        std::lock_guard lock(this->mu);
-        for (const auto &entry: this->queue)
-            if (const auto *fr = std::get_if<x::telem::Frame>(&entry.op)) {
-                const auto time = spool::first_timestamp(*header, *fr);
-                return time && *time < now ? *time : now;
-            }
-        return now;
-    }
-
-    /// @brief waits before an open until no other writer has frames of a channel of
-    /// this forwarder from before its own first one, so the Core gets each channel in
-    /// time order. While it waits, the next gate may open first. Before the claim, the
-    /// forwarder cannot tell its own segments apart, so the frames wait instead.
-    /// @returns false once close() begins.
-    bool wait_open_turn() {
-        if (this->order == nullptr || !this->claimed) return true;
-        const auto blocked = [this] {
-            if (this->order->empty()) return false;
-            return this->order->blocked_open(
-                this->owner,
-                this->config.channels,
-                this->queued_from(x::telem::Timestamp::now())
-            );
-        };
-        if (!blocked()) return true;
-        // The task must not wait on another writer, so opened() returns as in a
-        // backoff, and a close ends the wait.
-        this->settle();
-        this->turn_waiting = true;
-        x::defer::defer done([this] { this->turn_waiting = false; });
-        // The reopen chain must not wait on a writer that waits for a later gate.
-        if (this->on_close) this->on_close();
-        this->show_turn_wait();
-        this->order->set_waiting_open(
-            this->owner,
-            this->queued_from(x::telem::Timestamp::now()),
-            this->config.channels
-        );
-        x::defer::defer waited([this] { this->order->set_done(this->owner); });
-        return this->order->wait(
-            blocked,
-            [this] {
-                // The writes of the wait go to disk, as in a backoff.
-                this->spool_turn_wait();
-                std::lock_guard lock(this->mu);
-                return this->closing;
-            },
-            ORDER_POLL
+            "task sends its outage once the Core has those. New frames go to the Core "
+            "now."
         );
     }
 
@@ -1638,7 +1431,18 @@ class Forwarder {
         const auto time = spool::first_timestamp(reader.header, fr);
         if (this->read_stored == nullptr || groups.size() != 1 || !time)
             return {0, reader.commit()};
-        const auto [range, err] = this->read_stored(groups, *time);
+        // The close cancels a read that outlasts the drain deadline, as for an open.
+        auto canceler = std::make_shared<freighter::Canceler>();
+        {
+            std::lock_guard lock(this->mu);
+            if (this->closing && this->expired()) canceler->cancel();
+            this->opening = canceler;
+        }
+        const auto [range, err] = this->read_stored(groups, *time, canceler);
+        {
+            std::lock_guard lock(this->mu);
+            this->opening = nullptr;
+        }
         if (err)
             LOG(WARNING) << "[bypass.forwarder] " << this->config.subject.name
                          << " failed to read the stored data of a refused frame: "
@@ -1882,6 +1686,7 @@ class Forwarder {
             run.writer->segments().begin(),
             run.writer->segments().end()
         );
+        run.end = latest(run.end, run.writer->end());
         const auto lost = static_cast<size_t>(run.writer->lost());
         run.writer = nullptr;
         return lost;
@@ -1968,7 +1773,6 @@ class Forwarder {
                      << " gave spill segment " << key << " to the drainer after "
                      << this->unread_count << " failed reads";
         this->give_up(key);
-        this->skipped = true;
         return x::errors::Error(SPILL_SHARED, message);
     }
 
@@ -1999,79 +1803,6 @@ class Forwarder {
             it = keys.erase(it);
         }
         return {std::nullopt, x::errors::NIL};
-    }
-
-    /// @brief finds the start of the next Core writer: the first timestamp of the
-    /// oldest outage frame, or of a replay at the front of the queue. With neither, it
-    /// waits for the next frame if wait is true or a peek gives a segment to the
-    /// drainer, and returns zero if not. Zero also when the frame has no timestamp.
-    /// @returns nullopt once close() begins. SPILL_UNREAD when a segment before the
-    /// frame cannot be read yet. The error of segment_header.
-    std::pair<std::optional<x::telem::Timestamp>, x::errors::Error>
-    writer_start(bool wait) {
-        this->end_segment();
-        for (auto &op: this->outage) {
-            auto *run = std::get_if<std::shared_ptr<Spill>>(&op);
-            if (run == nullptr) continue;
-            if (auto [start, err] = this->peek((*run)->keys); start || err)
-                return {start, err};
-        }
-        // A peek can give the last segment to the drainer, and the writer then starts
-        // at the next frame, so the drainer can write the segment in the gap.
-        wait = wait || this->skipped;
-        if (!wait) {
-            // A replay that stopped at a frame the Core holds stays in the queue.
-            std::shared_ptr<Spill> run;
-            {
-                std::lock_guard lock(this->mu);
-                if (!this->queue.empty())
-                    if (const auto *r = std::get_if<std::shared_ptr<Spill>>(
-                            &this->queue.front().op
-                        ))
-                        run = *r;
-            }
-            if (run != nullptr) {
-                this->end_spill(*run);
-                if (auto [start, err] = this->peek(run->keys); start || err)
-                    return {start, err};
-            }
-            if (!this->skipped) return {x::telem::Timestamp(0), x::errors::NIL};
-        }
-        size_t next = 0;
-        while (true) {
-            std::shared_ptr<Spill> run;
-            const x::telem::Frame *fr = nullptr;
-            {
-                std::unique_lock lock(this->mu);
-                this->idle = true;
-                this->cv.wait(lock, [&] {
-                    return this->closing || this->queue.size() > next;
-                });
-                this->idle = false;
-                if (this->closing) return {std::nullopt, x::errors::NIL};
-                // Only this thread removes ops, so the indexes and the frames stay.
-                for (; next < this->queue.size() && run == nullptr && fr == nullptr;
-                     next++) {
-                    const auto &op = this->queue[next].op;
-                    fr = std::get_if<x::telem::Frame>(&op);
-                    if (const auto *spill = std::get_if<std::shared_ptr<Spill>>(&op))
-                        run = *spill;
-                }
-            }
-            if (fr != nullptr) {
-                auto [header, err] = this->segment_header();
-                if (err) return {std::nullopt, err};
-                return {
-                    spool::first_timestamp(header, *fr)
-                        .value_or(x::telem::Timestamp(0)),
-                    x::errors::NIL,
-                };
-            }
-            if (run == nullptr) continue;
-            this->end_spill(*run);
-            if (auto [start, err] = this->peek(run->keys); start || err)
-                return {start, err};
-        }
     }
 
     /// @brief a frame that a replay sent since its last commit.
@@ -2137,6 +1868,9 @@ class Forwarder {
         config.authorities = {0};
         config.err_on_unauthorized = false;
         config.subject.key += ".check";
+        // A persist only check claims only its start, so it does not join the claim of
+        // the live writer.
+        config.mode = synnax::framer::PersistOnly;
         // close() cancels the check at the drain deadline, as it does a main open.
         auto canceler = std::make_shared<freighter::Canceler>();
         {
@@ -2177,6 +1911,7 @@ class Forwarder {
         const std::uint64_t key,
         const x::errors::Error &err
     ) {
+        this->search_failed = false;
         const auto stored = [&](const size_t held) {
             if (held > 0)
                 if (const auto o_err = reader.commit(sent[held - 1].end))
@@ -2193,7 +1928,7 @@ class Forwarder {
         };
         const auto fallback = [&] {
             if (!marked) reader.mark_sent();
-            this->start_held = true;
+            this->search_failed = true;
             return stored(marked ? 1 : 0);
         };
         // The marked frames after a marked one go into the search too.
@@ -2229,7 +1964,7 @@ class Forwarder {
         // The Core holds none of the frames after the read offset, so the next writer
         // starts at the first of them and sends them together.
         reader.clear_sent();
-        this->start_held = false;
+        this->search_failed = false;
         return s_err;
     }
 
@@ -2266,7 +2001,18 @@ class Forwarder {
     /// stopped it. run keeps the unsent segments then. The spool marks the unconfirmed
     /// frames as sent, or, after an overlap at a marked frame, stores the read offset
     /// past it.
-    x::errors::Error replay(::driver::pipeline::Writer &writer, Spill &run) {
+    /// @param alone commits each frame alone, so a refusal of a commit names one frame.
+    /// @param ordered yields with SPILL_YIELD and sets turn_blocked at a frame that
+    /// another writer has earlier spooled frames for. Only the backlog writer waits, so
+    /// a replay on the live writer does not hold back newer frames.
+    x::errors::Error replay(
+        ::driver::pipeline::Writer &writer,
+        Spill &run,
+        const std::chrono::steady_clock::time_point deadline =
+            std::chrono::steady_clock::time_point::max(),
+        const bool alone = false,
+        const bool ordered = false
+    ) {
         this->end_spill(run);
         // A commit reports each write that the Core refused since the last commit, so
         // this one keeps refused live writes out of the count of replayed frames.
@@ -2294,14 +2040,19 @@ class Forwarder {
             // move past them. Returns the error that ends the replay, if any.
             const auto confirm = [&](const std::uint64_t at) -> x::errors::Error {
                 if (const auto c_err = writer.commit()) {
-                    if (c_err.matches(x::errors::OVERLAP)) {
-                        this->start_held = true;
-                        reader->mark_sent();
-                        return x::errors::Error(
-                            SPILL_STORED,
-                            "segment " + std::to_string(key) + ": " + c_err.message()
-                        );
+                    if (c_err.matches(HELD)) {
+                        this->held_frames = std::max<size_t>(frames, 1);
+                        reader.reset();
+                        return c_err;
                     }
+                    if (c_err.matches(x::errors::OVERLAP))
+                        return this->defer_held(
+                            std::move(reader),
+                            std::move(sent),
+                            false,
+                            key,
+                            c_err
+                        );
                     if (!c_err.matches(x::errors::UNAUTHORIZED)) {
                         if (refused(c_err))
                             return this->refuse(reader, false, key, c_err);
@@ -2315,6 +2066,7 @@ class Forwarder {
                 }
                 unconfirmed = 0;
                 frames = 0;
+                sent.clear();
                 committed_at = std::chrono::steady_clock::now();
                 if (const auto o_err = reader->commit(at)) {
                     LOG(WARNING) << "[bypass.forwarder] " << this->config.subject.name
@@ -2340,26 +2092,23 @@ class Forwarder {
                 const bool marked = fr && reader->sent(reader->offset());
                 // The marks of the segment stay at its first frame that the Core has
                 // not confirmed, so a later replay of that frame keeps its place.
-                // Before a wait, the replay confirms its frames, or the owner it waits
-                // for would wait for this mark.
+                // Before the replay yields to an earlier writer, it confirms its
+                // frames, or that writer would wait for this mark. The drainer waits
+                // for this forwarder instead, as an open writer can keep the Core from
+                // taking the frames of the drainer.
                 const auto time = fr && this->order != nullptr
                                     ? spool::first_timestamp(reader->header, *fr)
                                     : std::nullopt;
-                if (time && unconfirmed > 0 &&
-                    this->order->blocked(this->owner, *fr->channels, *time, false))
-                    if (const auto c_err = confirm(before)) return c_err;
-                if (time && unconfirmed == 0) this->order->advance(key, *time);
-                if (fr && !this->wait_frame(*fr, reader->header)) {
-                    // The rest of the segment keeps its place for the next writer or
-                    // the drainer.
-                    if (unconfirmed > 0) reader->mark_sent();
+                if (ordered && time &&
+                    this->order->blocked(this->owner, *fr->channels, *time, false)) {
+                    if (unconfirmed > 0)
+                        if (const auto c_err = confirm(before)) return c_err;
+                    this->order->set_waiting(this->owner, *time);
+                    this->turn_blocked = true;
                     reader.reset();
-                    return x::errors::Error(
-                        SPILL_UNREAD,
-                        "segment " + std::to_string(key) +
-                            ": the wait for its turn ended"
-                    );
+                    return SPILL_YIELD;
                 }
+                if (time && unconfirmed == 0) this->order->advance(key, *time);
                 if (fr && marked && this->split && this->split->key == key &&
                     this->split->end == reader->offset()) {
                     if (unconfirmed > 0)
@@ -2371,6 +2120,11 @@ class Forwarder {
                 }
                 if (fr) {
                     if (const auto w_err = writer.write(*fr)) {
+                        if (w_err.matches(HELD)) {
+                            this->held_frames = frames + 1;
+                            reader.reset();
+                            return w_err;
+                        }
                         // With auto-commit, the Core reports an overlap at a write.
                         if (w_err.matches(x::errors::OVERLAP)) {
                             sent.push_back(
@@ -2396,13 +2150,18 @@ class Forwarder {
                     );
                     unconfirmed += frame_bytes(*fr);
                     frames++;
-                    if (!marked && frames < this->commit_frames &&
-                        std::chrono::steady_clock::now() - committed_at <
-                            this->commit_interval)
+                    const auto now = std::chrono::steady_clock::now();
+                    if (!marked && !alone && frames < this->commit_frames &&
+                        now - committed_at < this->commit_interval && now < deadline)
                         continue;
                 }
                 const auto c_err = writer.commit();
                 if (c_err) {
+                    if (c_err.matches(HELD)) {
+                        this->held_frames = std::max<size_t>(frames, 1);
+                        reader.reset();
+                        return c_err;
+                    }
                     if (c_err.matches(x::errors::OVERLAP))
                         return this->defer_held(
                             std::move(reader),
@@ -2444,7 +2203,10 @@ class Forwarder {
                         // The Core holds a prefix of the marked frames, so it holds
                         // none after one that it took.
                         reader->clear_sent();
-                        this->start_held = false;
+                    }
+                    if (std::chrono::steady_clock::now() >= deadline) {
+                        reader.reset();
+                        return SPILL_YIELD;
                     }
                     continue;
                 }
@@ -2464,10 +2226,270 @@ class Forwarder {
         return x::errors::NIL;
     }
 
+    /// @returns the first timestamp of the oldest frame in the queue, in a frame or a
+    /// spill at its front, or nullopt when there is none or the frame has no
+    /// timestamp. SPILL_UNREAD when a segment of the spill cannot be read yet.
+    std::pair<std::optional<x::telem::Timestamp>, x::errors::Error> queued_start() {
+        std::shared_ptr<Spill> run;
+        std::optional<x::telem::Frame> fr;
+        {
+            std::lock_guard lock(this->mu);
+            if (this->queue.empty()) return {std::nullopt, x::errors::NIL};
+            const auto &op = this->queue.front().op;
+            if (const auto *r = std::get_if<std::shared_ptr<Spill>>(&op)) run = *r;
+            // Only this thread removes ops, so the frame stays.
+            if (const auto *f = std::get_if<x::telem::Frame>(&op))
+                fr = f->shallow_copy();
+        }
+        std::optional<x::telem::Timestamp> start;
+        if (fr) {
+            // Without a header, the writer opens at the start of its config.
+            if (this->header) start = spool::first_timestamp(*this->header, *fr);
+        } else if (run != nullptr) {
+            this->end_spill(*run);
+            auto [first, err] = this->peek(run->keys);
+            if (err) return {std::nullopt, err};
+            start = first;
+        }
+        if (!start || *start == x::telem::Timestamp(0))
+            return {std::nullopt, x::errors::NIL};
+        return {start, x::errors::NIL};
+    }
+
+    /// @brief drops backlog, which holds no frame to send, and the state of its hold.
+    void end_backlog() {
+        this->backlog = nullptr;
+        this->end_hold();
+        this->end_turn_wait();
+    }
+
+    /// @brief ends the wait of the backlog for earlier frames of another writer.
+    void end_turn_wait() {
+        if (!std::exchange(this->turn_blocked, false)) return;
+        this->order->set_done(this->owner);
+    }
+
+    /// @brief forgets a hold of the backlog, so the next one waits held_wait again.
+    void end_hold() {
+        this->held_since.reset();
+        this->held_expired = false;
+        this->held_dropped = false;
+    }
+
+    /// @brief closes the backlog writer, which sits at a commit between slices.
+    void close_backlog() {
+        if (this->backlog_writer == nullptr) return;
+        if (const auto err = this->backlog_writer->close())
+            LOG(WARNING) << "[bypass.forwarder] " << this->config.subject.name
+                         << " failed to close its backlog writer: " << err;
+        this->backlog_writer = nullptr;
+    }
+
+    /// @brief removes the segment key, which holds no frame after its read offset,
+    /// and gives it to the drainer when the removal fails.
+    void remove_read(const std::uint64_t key) {
+        auto [reader, err] = this->spool->open_reader(key);
+        std::uint64_t end = 0;
+        while (!err) {
+            auto [fr, r_err] = reader->read();
+            err = r_err;
+            if (!fr) break;
+        }
+        if (!err) end = reader->offset();
+        reader.reset();
+        if (err) {
+            this->spool->share(key);
+            return;
+        }
+        if (const auto rm_err = this->spool->remove(key))
+            this->hand_off_sent(key, end, rm_err);
+    }
+
+    /// @brief opens the backlog writer at the first frame of backlog. Ends backlog
+    /// when it holds no frame.
+    x::errors::Error open_backlog() {
+        auto [start, err] = this->peek(this->backlog->keys);
+        if (err) return err;
+        if (!start) {
+            for (const auto key: this->backlog->keys)
+                this->remove_read(key);
+            this->end_backlog();
+            return x::errors::NIL;
+        }
+        auto config = this->config;
+        config.mode = synnax::framer::PersistOnly;
+        config.start = *start;
+        config.enable_auto_commit = false;
+        auto canceler = std::make_shared<freighter::Canceler>();
+        {
+            std::lock_guard lock(this->mu);
+            if (this->closing && this->expired()) canceler->cancel();
+            this->opening = canceler;
+        }
+        x::defer::defer done([this] {
+            std::lock_guard lock(this->mu);
+            this->opening = nullptr;
+        });
+        auto [writer, open_err] = this->server->open_writer(config, canceler);
+        if (open_err) {
+            this->held_frames = 1;
+            // The Core holds the first frames of the backlog, such as after a lost
+            // commit response.
+            if (open_err.matches(x::errors::OVERLAP)) return this->skip_held_start();
+            return open_err;
+        }
+        this->backlog_writer = std::move(writer);
+        return x::errors::NIL;
+    }
+
+    /// @brief moves the read offset of the first segment of backlog with an unread
+    /// frame past the frames at its start that the Core holds, with the search of
+    /// skip_held. Removes the segments before it.
+    x::errors::Error skip_held_start() {
+        std::uint64_t key = 0;
+        std::unique_ptr<spool::Reader> reader;
+        std::vector<Sent> sent;
+        while (sent.empty()) {
+            if (this->backlog->keys.empty()) return x::errors::Error(SPILL_STORED, "");
+            key = this->backlog->keys.front();
+            auto [opened, err] = this->spool->open_reader(key);
+            if (err) return x::errors::Error(SPILL_UNREAD, err.message());
+            reader = std::move(opened);
+            while (sent.size() < this->commit_frames) {
+                auto [fr, r_err] = reader->read();
+                if (r_err) return x::errors::Error(SPILL_UNREAD, r_err.message());
+                if (!fr) break;
+                sent.push_back(
+                    {spool::first_timestamp(reader->header, *fr), reader->offset()}
+                );
+            }
+            if (!sent.empty()) break;
+            reader.reset();
+            this->remove_read(key);
+            this->backlog->keys.pop_front();
+        }
+        const auto
+            s_err = this->skip_held(*reader, sent, false, key, x::errors::OVERLAP);
+        // Without a result of the search, the next open waits out a backoff.
+        if (std::exchange(this->search_failed, false))
+            return x::errors::Error(SPILL_UNREAD, s_err.message());
+        return s_err;
+    }
+
+    /// @brief drops and counts as Drops::uncontrolled the next frames frames of
+    /// backlog, which another writer holds the time range of.
+    void drop_backlog(size_t frames) {
+        size_t dropped = 0;
+        while (frames > 0 && this->backlog != nullptr && !this->backlog->keys.empty()) {
+            const auto key = this->backlog->keys.front();
+            auto [reader, err] = this->spool->open_reader(key);
+            if (err) break;
+            bool end = false;
+            while (frames > 0) {
+                auto [fr, r_err] = reader->read();
+                if (r_err) break;
+                if (!fr) {
+                    end = true;
+                    break;
+                }
+                frames--;
+                dropped++;
+            }
+            if (!end) {
+                if (const auto o_err = reader->commit())
+                    LOG(WARNING) << "[bypass.forwarder] " << this->config.subject.name
+                                 << " failed to store the read offset of spill segment "
+                                 << key << ": " << o_err;
+                break;
+            }
+            reader.reset();
+            this->remove_read(key);
+            this->backlog->keys.pop_front();
+        }
+        std::lock_guard lock(this->mu);
+        this->drops.uncontrolled += dropped;
+        this->dropped_total = this->drops.total();
+    }
+
+    /// @brief handles err, which stopped the backlog writer.
+    /// @returns the error that ends the live writer too, or NIL.
+    x::errors::Error backlog_failed(const x::errors::Error &err) {
+        const auto now = std::chrono::steady_clock::now();
+        if (err.matches(HELD)) {
+            const auto held_now = this->clock();
+            if (!this->held_since) this->held_since = held_now;
+            if (this->held_expired) {
+                this->drop_backlog(this->held_frames);
+                this->held_dropped = true;
+                this->backlog_at = now;
+            } else if (held_now - *this->held_since >= this->held_wait) {
+                // The refused commit can hold frames from before the held range.
+                this->held_expired = true;
+                this->backlog_at = now;
+            } else
+                this->backlog_at = now + this->backoff.base_interval.chrono();
+            this->report();
+            return x::errors::NIL;
+        }
+        if (err.matches(SPILL_STORED) || err.matches(SPILL_SHARED)) {
+            this->backlog_at = now;
+            return x::errors::NIL;
+        }
+        if (err.matches(SPILL_UNREAD)) {
+            this->backlog_at = now + this->backoff.base_interval.chrono();
+            return x::errors::NIL;
+        }
+        // A lost Core ends the live writer too, and both open again after the backoff.
+        return err;
+    }
+
+    /// @brief sends one slice of backlog on the backlog writer, opening it first.
+    /// @returns the error that ends the live writer too, or NIL.
+    x::errors::Error step_backlog() {
+        if (this->backlog == nullptr) return x::errors::NIL;
+        const auto now = std::chrono::steady_clock::now();
+        if (now < this->backlog_at) return x::errors::NIL;
+        this->end_turn_wait();
+        if (this->backlog_writer == nullptr) {
+            if (const auto err = this->open_backlog()) return this->backlog_failed(err);
+            if (this->backlog == nullptr) return x::errors::NIL;
+        }
+        // After a hold expires, each commit finds whether the Core holds its frame.
+        auto err = this->replay(
+            *this->backlog_writer,
+            *this->backlog,
+            now + this->backlog_slice,
+            this->held_expired,
+            true
+        );
+        if (this->turn_blocked) {
+            this->backlog_at = now + ORDER_POLL;
+            this->report();
+        }
+        if (!err || err.matches(SPILL_YIELD)) {
+            // Frames before the held range commit too, so only a commit after a drop
+            // is past it.
+            if (!this->held_expired || this->held_dropped) this->end_hold();
+            if (!err) {
+                this->close_backlog();
+                if (this->backlog->keys.empty()) this->end_backlog();
+            }
+            return x::errors::NIL;
+        }
+        this->close_backlog();
+        return this->backlog_failed(this->search_held(err));
+    }
+
+    /// @returns true while the backlog writer has a slice to send now.
+    [[nodiscard]] bool backlog_due() const {
+        return this->backlog != nullptr &&
+               std::chrono::steady_clock::now() >= this->backlog_at;
+    }
+
     /// @brief waits out the backoff after a Core error, or until retry(), and reports
     /// the queue while it waits. When spooled, it spools the queue and returns true
-    /// with the queue spooled and synced, so the next live writer sends the outage
-    /// before newer frames. Returns false once close() begins, so a stop never waits it
+    /// with the queue spooled and synced, so the backlog writer of the next open sends
+    /// the outage. Returns false once close() begins, so a stop never waits it
     /// out.
     bool back_off(const x::errors::Error &err, const bool spooled) {
         this->failures++;
@@ -2572,36 +2594,6 @@ class Forwarder {
         return false;
     }
 
-    /// @returns fr without each channel that the task did not hold at the write and
-    /// that has earlier frames or changes of another writer, or nullopt when it leaves
-    /// out none. The local holder of such a channel has no Core writer open, so the
-    /// Core would give the channel to this writer and then refuse the earlier frames
-    /// of the holder as out of order.
-    std::optional<x::telem::Frame>
-    held_part(const Entry &entry, const x::telem::Frame &fr) {
-        if (entry.held != Held::SOME && entry.held != Held::NONE) return std::nullopt;
-        if (this->order == nullptr || this->order->empty()) return std::nullopt;
-        const auto *header = this->channel_header();
-        if (header == nullptr) return std::nullopt;
-        const auto time = spool::first_timestamp(*header, fr);
-        if (!time) return std::nullopt;
-        const auto *held = entry.held == Held::SOME ? entry.extra->held.channels.get()
-                                                    : nullptr;
-        x::telem::Frame part(fr.size());
-        bool left_out = false;
-        for (size_t i = 0; i < fr.size(); i++) {
-            const auto channel = (*fr.channels)[i];
-            const bool holds = held != nullptr && std::ranges::contains(*held, channel);
-            if (!holds && this->order->blocked(this->owner, {channel}, *time, false)) {
-                left_out = true;
-                continue;
-            }
-            part.emplace(channel, (*fr.series)[i].shallow_copy());
-        }
-        if (!left_out) return std::nullopt;
-        return part;
-    }
-
     /// @brief applies op to writer, and keeps the authorities that a reopened writer
     /// needs.
     x::errors::Error apply(::driver::pipeline::Writer &writer, const Op &op) {
@@ -2620,30 +2612,12 @@ class Forwarder {
     x::errors::Error send(::driver::pipeline::Writer &writer, size_t &stale) {
         while (!this->batch.empty() && !this->expired()) {
             const auto &op = this->batch.front().op;
-            // An op that did not get its turn stays in the batch, which the close
-            // then spools.
-            if (!this->wait_turn(this->batch.front())) return x::errors::NIL;
             // A replay sends many frames as one op, so its time is not the cost of
             // one op.
             const bool replay = std::holds_alternative<std::shared_ptr<Spill>>(op);
             const auto start = this->clock();
-            auto err = x::errors::NIL;
-            const auto *live = std::get_if<x::telem::Frame>(&op);
-            if (auto part = live != nullptr
-                              ? this->held_part(this->batch.front(), *live)
-                              : std::nullopt) {
-                if (!part->empty()) err = writer.write(*part);
-            } else
-                err = this->apply(writer, op);
+            const auto err = this->apply(writer, op);
             if (err) return err;
-            // Only the order reads the time of a frame, so an empty order skips it.
-            const auto *fr = std::get_if<x::telem::Frame>(&op);
-            if (fr != nullptr && this->order != nullptr && !this->order->empty())
-                this->took_frame(*fr);
-            else if (!std::holds_alternative<::driver::pipeline::Authorities>(op))
-                this->last_frame_at = std::nullopt;
-            if (const auto mark = this->batch.front().mark(); mark != 0)
-                this->order->remove_change(mark);
             const auto end = this->clock();
             this->progressed.store(
                 end.time_since_epoch().count(),
@@ -2784,33 +2758,32 @@ class Forwarder {
             }
             this->done_cv.notify_all();
         });
+        // True once an open after the backlog or at the oldest queued frame fails as
+        // an overlap.
+        bool spill_held = false;
         while (true) {
             this->report();
-            auto config = this->config;
-            // The writer starts at the oldest outage frame, so its claim covers the
-            // replay. After a segment that it gave to the drainer, it starts at the
-            // next frame, so the drainer can write the segment in the gap.
             if (this->spool != nullptr) {
                 this->claim();
-                const auto [start, err] = this->writer_start(this->skipped);
+                this->end_segment();
+                this->take_outage();
+            }
+            auto config = this->config;
+            // After an overlap, the live writer opens at the start of its task.
+            if (!spill_held && this->backlog != nullptr)
+                // The live writer claims the time after the backlog, so the backlog
+                // writer writes the backlog behind it.
+                config.start = std::max(config.start, this->backlog_end);
+            else if (!spill_held && this->spool != nullptr) {
+                // The live writer claims from its oldest frame, so the drainer can
+                // write a segment that the forwarder gave it before that frame.
+                const auto [start, err] = this->queued_start();
                 if (err) {
                     if (this->wait(err)) continue;
                     return;
                 }
-                if (!start) {
-                    this->stop_queue(true);
-                    return;
-                }
-                if (*start != x::telem::Timestamp(0) && !this->start_held)
-                    config.start = *start;
+                if (start) config.start = *start;
             }
-            if (!this->wait_open_turn()) {
-                this->stop_queue(this->spool != nullptr);
-                return;
-            }
-            // The waits above can add authority changes to the outage.
-            const auto newest = this->newest_authorities();
-            cap(config, newest);
             auto canceler = std::exchange(this->open_canceler, nullptr);
             if (canceler == nullptr) canceler = std::make_shared<freighter::Canceler>();
             {
@@ -2825,25 +2798,21 @@ class Forwarder {
             }
             if (open_err) {
                 if (this->on_close) this->on_close();
-                // The Core holds the first frames of the replay. The replay then
+                // The Core holds the first frames of a queued spill. The replay then
                 // learns which ones at its commits.
                 if (open_err.matches(x::errors::OVERLAP) &&
-                    config.start != this->config.start && !this->start_held) {
-                    this->start_held = true;
+                    config.start != this->config.start && !spill_held) {
+                    spill_held = true;
                     continue;
                 }
                 if (this->wait(open_err)) continue;
                 return;
             }
-            // The first open gets the channels of the claim. The writer then opens
-            // again at the oldest claimed frame.
-            if (this->spool != nullptr && this->claim()) {
-                const auto close_err = writer->close();
-                if (this->on_close) this->on_close();
-                if (!close_err || this->wait(close_err)) continue;
-                return;
-            }
-            this->start_held = false;
+            spill_held = false;
+            // A hold from before the open may have ended while the Core was away.
+            this->end_hold();
+            // The first open gets the channels of the claim.
+            if (this->spool != nullptr && this->claim()) this->take_outage();
             {
                 std::lock_guard lock(this->mu);
                 this->current = writer.get();
@@ -2852,9 +2821,6 @@ class Forwarder {
                 this->retrying = false;
                 this->set_reachable(true);
             }
-            this->skipped = false;
-            this->end_segment();
-            this->replay_outage(config, newest);
             this->report();
             // The writer opens with the authorities sent so far, so it is current only
             // once it sends the changes queued before the open.
@@ -2874,10 +2840,22 @@ class Forwarder {
                 this->cv.notify_one();
             });
             x::errors::Error op_err;
-            while (!op_err && this->take()) {
-                op_err = this->send(*writer, stale);
-                this->unsent();
+            while (!op_err) {
+                op_err = this->step_backlog();
+                if (op_err) break;
+                if (this->take(
+                        this->backlog == nullptr ? nullptr : &this->backlog_at
+                    )) {
+                    op_err = this->send(*writer, stale);
+                    this->unsent();
+                    continue;
+                }
+                // A stop sends the backlog until the drain deadline.
+                if (this->ended() &&
+                    (!this->backlog_due() || this->expired() || this->lost_writer()))
+                    break;
             }
+            this->close_backlog();
             bool lost = false;
             {
                 std::lock_guard lock(this->mu);
@@ -2922,12 +2900,13 @@ public:
     ):
         server(std::move(server)),
         config(std::move(config)),
-        requested(per_channel(this->config)),
         budget(cfg.budget),
         drop_report_interval(cfg.drop_report_interval.chrono()),
         drain_timeout(cfg.drain_timeout.chrono()),
         commit_interval(cfg.commit_interval.chrono()),
         commit_frames(cfg.commit_frames),
+        backlog_slice(cfg.backlog_slice.chrono()),
+        held_wait(cfg.held_wait.chrono()),
         warn(cfg.warn),
         lag_description(
             "More than " + format_size(this->budget->size() / 2) +
@@ -3176,22 +3155,19 @@ public:
         const ::driver::pipeline::Authorities &authorities,
         Filter before = nullptr
     ) {
-        Filter kept = before;
-        Entry entry{.op = authorities, .bytes = authorities_bytes(authorities)};
-        // Only the order of a spool reads the time of a change.
-        if (before || this->order != nullptr)
-            entry.extra = std::make_unique<Extra>(Extra{
-                .before = std::move(before),
-                .changed_at = this->order != nullptr ? x::telem::Timestamp::now()
-                                                     : x::telem::Timestamp(0),
-            });
+        Entry entry{
+            .op = authorities,
+            .bytes = authorities_bytes(authorities),
+            .extra = before
+                       ? std::make_unique<Extra>(Extra{.before = std::move(before)})
+                       : nullptr,
+        };
         bool wake = false;
+        Filter kept = entry.before() != nullptr ? *entry.before() : nullptr;
         std::vector<std::shared_ptr<Spill>> runs;
         {
             std::lock_guard lock(this->mu);
             if (this->err) return this->err;
-            if (this->order != nullptr)
-                entry.extra->releases = this->request_locked(authorities);
             this->budget->reserve(entry.bytes, true);
             this->spill = nullptr;
             this->spilling.store(false, std::memory_order_relaxed);
@@ -3211,12 +3187,11 @@ public:
     /// @brief ends the current backoff from a transient Core error, or the next one, so
     /// the forwarder opens the Core writer again at once. Does nothing while a Core
     /// writer is open.
-    /// @returns false when the forwarder stopped, so it will not open again, or when it
-    /// waits for an earlier writer of its channels, so the next gate opens first.
+    /// @returns false when the forwarder stopped, so it will not open again.
     bool retry() {
         {
             std::lock_guard lock(this->mu);
-            if (this->err || this->done || this->turn_waiting) return false;
+            if (this->err || this->done) return false;
             if (this->current != nullptr) return true;
             this->retrying = true;
         }
