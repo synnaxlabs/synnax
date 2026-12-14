@@ -15,12 +15,14 @@ The rules check of a child passes when its parent is in the merge queue or on
 auto-merge. A change of that state is an event of the parent, not of the child, so the
 parent's event starts this script. For each child, it reruns the newest rules job that
 ran for the child's head. GitHub cannot rerun a job that is still running, so the
-script skips it.
+script skips it. A failed request for one child does not stop the other children: the
+script then exits with status 1 at the end.
 Environment: GH_TOKEN, GITHUB_REPOSITORY.
 """
 
 import json
 import os
+import subprocess
 import sys
 from collections.abc import Callable
 from typing import Any
@@ -58,9 +60,12 @@ def rules_job(api: Api, repo: str, sha: str) -> dict[str, Any] | None:
     return None
 
 
-def recheck(api: Api, write: Api, repo: str, parent: int) -> list[int]:
-    """Reruns the completed rules job of each child of parent and returns the numbers
-    of the children it reran."""
+def recheck(
+    api: Api, write: Api, repo: str, parent: int
+) -> tuple[list[int], list[int]]:
+    """Reruns the completed rules job of each child of parent. Returns the numbers of
+    the children it reran and of the children for which a request failed. A failed
+    request does not stop the other children."""
     ref = api(f"repos/{repo}/pulls/{parent}", "--jq", ".head.ref").strip()
     children = json.loads(
         api(
@@ -69,21 +74,34 @@ def recheck(api: Api, write: Api, repo: str, parent: int) -> list[int]:
             "[.[] | {number, sha: .head.sha}]",
         )
     )
-    reran = []
+    reran: list[int] = []
+    failed: list[int] = []
     for child in children:
-        job = rules_job(api, repo, child["sha"])
-        if job is None or job["status"] != "completed":
-            print(f"#{child['number']}: no completed rules job to rerun")
+        number = child["number"]
+        try:
+            job = rules_job(api, repo, child["sha"])
+            if job is None or job["status"] != "completed":
+                print(f"#{number}: no completed rules job to rerun")
+                continue
+            write(f"repos/{repo}/actions/jobs/{job['id']}/rerun", "-X", "POST")
+        except subprocess.CalledProcessError as e:
+            print(f"#{number}: {e}", file=sys.stderr)
+            failed.append(number)
             continue
-        write(f"repos/{repo}/actions/jobs/{job['id']}/rerun", "-X", "POST")
-        print(f"#{child['number']}: reran job {job['id']}")
-        reran.append(child["number"])
-    return reran
+        print(f"#{number}: reran job {job['id']}")
+        reran.append(number)
+    return reran, failed
+
+
+def _write(*args: str) -> str:
+    return gh.api(*args, retry=False)
 
 
 def main() -> None:
     repo = os.environ["GITHUB_REPOSITORY"]
-    recheck(gh.api, lambda *a: gh.api(*a, retry=False), repo, int(sys.argv[1]))
+    _, failed = recheck(gh.api, _write, repo, int(sys.argv[1]))
+    if failed:
+        sys.exit(1)
 
 
 if __name__ == "__main__":

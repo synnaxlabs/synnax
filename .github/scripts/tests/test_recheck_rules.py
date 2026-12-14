@@ -8,6 +8,7 @@
 #  included in the file licenses/APL.txt.
 
 import json
+import subprocess
 from typing import Any
 
 from recheck_rules import JOB, recheck
@@ -29,6 +30,8 @@ class Fake:
         self.runs = runs
         """The rules jobs of each run, newest run first, for each head sha."""
         self.writes: list[str] = []
+        self.fail: set[str] = set()
+        """The rerun paths that fail."""
 
     def api(self, path: str, *args: str) -> str:
         if path == f"repos/{REPO}/pulls/3":
@@ -47,6 +50,8 @@ class Fake:
 
     def write(self, path: str, *args: str) -> str:
         assert args == ("-X", "POST")
+        if path in self.fail:
+            raise subprocess.CalledProcessError(1, ["gh", "api", path])
         self.writes.append(path)
         return ""
 
@@ -59,7 +64,7 @@ class TestRecheck:
             [{"number": 12, "sha": "a"}],
             {"a": [[job(7, conclusion="skipped")], [job(6, conclusion="failure")]]},
         )
-        assert recheck(fake.api, fake.write, REPO, 3) == [12]
+        assert recheck(fake.api, fake.write, REPO, 3) == ([12], [])
         assert fake.writes == [f"repos/{REPO}/actions/jobs/6/rerun"]
 
     def test_reruns_each_child(self) -> None:
@@ -70,7 +75,7 @@ class TestRecheck:
                 "b": [[job(8, conclusion="success")]],
             },
         )
-        assert recheck(fake.api, fake.write, REPO, 3) == [12, 13]
+        assert recheck(fake.api, fake.write, REPO, 3) == ([12, 13], [])
         assert len(fake.writes) == 2
 
     def test_skips_a_running_job(self) -> None:
@@ -78,13 +83,25 @@ class TestRecheck:
             [{"number": 12, "sha": "a"}],
             {"a": [[job(6, conclusion=None, status="in_progress")]]},
         )
-        assert recheck(fake.api, fake.write, REPO, 3) == []
+        assert recheck(fake.api, fake.write, REPO, 3) == ([], [])
         assert fake.writes == []
 
     def test_skips_a_child_without_a_rules_job(self) -> None:
         fake = Fake([{"number": 12, "sha": "a"}], {})
-        assert recheck(fake.api, fake.write, REPO, 3) == []
+        assert recheck(fake.api, fake.write, REPO, 3) == ([], [])
 
     def test_does_nothing_without_children(self) -> None:
         fake = Fake([], {})
-        assert recheck(fake.api, fake.write, REPO, 3) == []
+        assert recheck(fake.api, fake.write, REPO, 3) == ([], [])
+
+    def test_goes_on_after_a_failed_rerun(self) -> None:
+        fake = Fake(
+            [{"number": 12, "sha": "a"}, {"number": 13, "sha": "b"}],
+            {
+                "a": [[job(6, conclusion="failure")]],
+                "b": [[job(8, conclusion="success")]],
+            },
+        )
+        fake.fail.add(f"repos/{REPO}/actions/jobs/6/rerun")
+        assert recheck(fake.api, fake.write, REPO, 3) == ([13], [12])
+        assert fake.writes == [f"repos/{REPO}/actions/jobs/8/rerun"]
