@@ -61,8 +61,12 @@ export const setupBrowser = (): void => {
     if (!e.isTrusted || !(e instanceof PointerEvent)) return;
     pointerAt = { x: e.clientX, y: e.clientY };
     const parkedAt = page[PARKED_KEY];
-    if (pointerMoved || (parkedAt?.x === pointerAt.x && parkedAt.y === pointerAt.y))
-      return;
+    // Browsers can round the coordinates of a pointer event to whole pixels.
+    const atParked =
+      parkedAt != null &&
+      Math.abs(parkedAt.x - pointerAt.x) <= 1 &&
+      Math.abs(parkedAt.y - pointerAt.y) <= 1;
+    if (pointerMoved || atParked) return;
     pointerMoved = true;
     page[PARKED_KEY] = undefined;
   };
@@ -82,6 +86,7 @@ export const setupBrowser = (): void => {
     corner.style.cssText =
       "position: fixed; right: 0; bottom: 0; width: 1px; height: 1px";
     document.body.appendChild(corner);
+    const box = corner.getBoundingClientRect();
     try {
       await userEvent.hover(corner, { force: true });
     } finally {
@@ -91,9 +96,14 @@ export const setupBrowser = (): void => {
     // hover does not wait for them. The next spec then waits on a frame that is late.
     await scheduler.nextFrame();
     // A park that outlives its hook timeout ends during a later spec.
-    if (spec !== parked || pointerAt == null) return;
+    if (spec !== parked) return;
     pointerMoved = false;
-    page[PARKED_KEY] = pointerAt;
+    // A hover to where the pointer already is can send no event. The hover then goes
+    // to the center of the corner.
+    page[PARKED_KEY] = pointerAt ?? {
+      x: box.left + box.width / 2,
+      y: box.top + box.height / 2,
+    };
   });
 };
 
