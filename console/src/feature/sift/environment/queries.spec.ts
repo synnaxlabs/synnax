@@ -87,7 +87,7 @@ describe("Sift environment queries", async () => {
       () =>
         Sift.Environment.useForm({
           query: null,
-          initialValues: { ...env, name: "Recovered" },
+          initialValues: { ...env, apiKey: env.apiKey ?? "", name: "Recovered" },
         }),
       { wrapper },
     );
@@ -95,6 +95,29 @@ describe("Sift environment queries", async () => {
     const got = await client.sift.environments.retrieve({ key: env.key });
     expect(got.name).toBe("Recovered");
     expect(got.address).toEqual(env.address);
+  });
+
+  it("should set the API key of an environment that has none", async () => {
+    const env = await client.sift.environments.create({
+      rack: rack.key,
+      name: uniqueName("sift_env"),
+      address: { host: "api.siftstack.com" },
+    });
+    expect(env.apiKey).toBeUndefined();
+    const apiKey = await createAPIKey(client);
+    const wrapper = await createAsyncSynnaxWrapper({ client });
+    const { result } = renderHook(
+      () => Sift.Environment.useForm({ query: { key: env.key } }),
+      { wrapper },
+    );
+    await waitFor(() => expect(result.current.form.value().name).toBe(env.name));
+    await act(async () => expect(await result.current.saveAsync()).toBe(false));
+    act(() => {
+      result.current.form.set(path.apiKey, apiKey.key);
+    });
+    await act(async () => expect(await result.current.saveAsync()).toBe(true));
+    const got = await client.sift.environments.retrieve({ key: env.key });
+    expect(got.apiKey).toBe(apiKey.key);
   });
 
   it("should send the same key on a retry after the Core refuses a create", async () => {

@@ -957,6 +957,25 @@ var _ = Describe("Stream task", func() {
 		))
 	})
 
+	It("Should refuse to start when the environment has no API key", func(
+		ctx SpecContext,
+	) {
+		dev = createEnvironment(ctx, sift.Properties{URI: server.Address()})
+		Expect(dev.APIKey).To(BeNil())
+		t.Config = toJSON(streamConfig())
+		dt = MustSucceed(f.ConfigureTask(ctx, t, driver.NoCommand))
+		DeferCleanup(func() { Expect(dt.Stop()).To(Succeed()) })
+		StartRun(dt.Run)
+		Eventually(taskStatus).WithArguments(ctx, t).Should(SatisfyAll(
+			HaveField("Variant", status.VariantError),
+			HaveField("Message", "Failed to start task"),
+			HaveField("Description", ContainSubstring(
+				"Sift environment "+dev.Name+" has no API key. Set an API key",
+			)),
+		))
+		Expect(server.Points("stand", ch.Name)).To(BeEmpty())
+	})
+
 	It("Should fail to auto-start when the environment is on another rack", func(
 		ctx SpecContext,
 	) {

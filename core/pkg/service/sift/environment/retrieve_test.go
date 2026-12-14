@@ -59,7 +59,7 @@ var _ = Describe("Retrieve", func() {
 					Transport: environment.Transport{
 						Variant: environment.PlaintextTransport{},
 					},
-					APIKey: apiKey.Base().Key,
+					APIKey: new(apiKey.Base().Key),
 				}
 				if err := svc.NewWriter(tx).Create(ctx, &e); err != nil {
 					return err

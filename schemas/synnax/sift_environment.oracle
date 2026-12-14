@@ -81,10 +81,9 @@ Environment struct {
         @doc value "is the transport that the Core connects to the Sift API over."
         @patch
     }
-    api_key   secret.Key  {
-        @doc value         "is the secret that holds the Sift API key."
+    api_key   secret.Key? {
+        @doc value "is the secret that holds the Sift API key, if any."
         @patch
-        @validate required
     }
     status    Status?     {
         @doc value  "is the current connection status of the environment."

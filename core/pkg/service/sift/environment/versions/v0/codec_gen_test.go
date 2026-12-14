@@ -20,6 +20,7 @@ import (
 	certificate "github.com/synnaxlabs/synnax/pkg/service/certificate/versions/v1"
 	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
+	secret "github.com/synnaxlabs/synnax/pkg/service/secret/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/sift/environment/versions/v0"
 	tls "github.com/synnaxlabs/synnax/pkg/service/tls/versions/v0"
 	"github.com/synnaxlabs/x/encoding/orc"
@@ -53,7 +54,7 @@ var _ = Describe("Codec", func() {
 				Name:      "test_3",
 				Address:   net.Address{Host: "test_5", Port: new(uint16(7))},
 				Transport: v0.Transport{Variant: v0.PlaintextTransport{}},
-				APIKey:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"),
+				APIKey:    new(secret.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
 				Group:     new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
 			}),
 			Entry("zero values", v0.Environment{
@@ -62,7 +63,7 @@ var _ = Describe("Codec", func() {
 				Name:      "",
 				Address:   net.Address{Host: "", Port: nil},
 				Transport: v0.Transport{Variant: v0.PlaintextTransport{}},
-				APIKey:    uuid.Nil(),
+				APIKey:    nil,
 				Group:     nil,
 			}),
 		)
@@ -95,7 +96,7 @@ func BenchmarkEncodeDecodeEnvironment(b *testing.B) {
 		Name:      "test_3",
 		Address:   net.Address{Host: "test_5", Port: new(uint16(7))},
 		Transport: v0.Transport{Variant: v0.PlaintextTransport{}},
-		APIKey:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"),
+		APIKey:    new(secret.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
 		Group:     new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
 	}
 	w := orc.NewWriter(0)
@@ -138,7 +139,7 @@ func FuzzDecodeEnvironment(f *testing.F) {
 			Name:      "test_3",
 			Address:   net.Address{Host: "test_5", Port: new(uint16(7))},
 			Transport: v0.Transport{Variant: v0.PlaintextTransport{}},
-			APIKey:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"),
+			APIKey:    new(secret.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
 			Group:     new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
 		}
 		w := orc.NewWriter(0)
@@ -154,7 +155,7 @@ func FuzzDecodeEnvironment(f *testing.F) {
 			Name:      "",
 			Address:   net.Address{Host: "", Port: nil},
 			Transport: v0.Transport{Variant: v0.PlaintextTransport{}},
-			APIKey:    uuid.Nil(),
+			APIKey:    nil,
 			Group:     nil,
 		}
 		w := orc.NewWriter(0)

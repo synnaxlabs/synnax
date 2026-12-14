@@ -36,7 +36,7 @@ var _ = Describe("Actions", func() {
 			Name:      "Production",
 			Address:   net.Address{Host: "api.siftstack.com"},
 			Transport: environment.Transport{Variant: environment.TLSTransport{TLS: t}},
-			APIKey:    uuid.New(),
+			APIKey:    new(uuid.New()),
 		}
 	})
 

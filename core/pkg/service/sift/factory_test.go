@@ -282,6 +282,20 @@ var _ = Describe("Factory", func() {
 					))
 				})
 
+			It("Should keep the error status of an environment with no API key",
+				func(ctx SpecContext) {
+					dev := createEnvironment(
+						ctx,
+						sift.Properties{URI: server.Address()},
+					)
+					Consistently(func() environment.Status {
+						return environmentStatus(ctx, dev)
+					}).Should(SatisfyAll(
+						HaveField("Variant", status.VariantError),
+						HaveField("Message", "API key not set"),
+					))
+				})
+
 			It("Should warn about an environment with a wrong API key",
 				func(ctx SpecContext) {
 					dev := createEnvironment(ctx, sift.Properties{
@@ -400,7 +414,7 @@ var _ = Describe("Factory", func() {
 				e.Rack = r.Key
 				e.Name = "Other"
 				e.Address.Host = "127.0.0.1"
-				e.APIKey = createAPIKey(ctx, fakeKey)
+				e.APIKey = new(createAPIKey(ctx, fakeKey))
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return siftSvc.Environments.NewWriter(tx).Create(ctx, &e)
 				})).To(Succeed())

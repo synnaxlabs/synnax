@@ -27,7 +27,7 @@ const documentZ = z.object({
   name: z.string(),
   address: z.object({ host: z.string(), port: z.number().optional() }),
   transport: transportZ,
-  apiKey: secret.keyZ,
+  apiKey: zod.nullToUndefined(secret.keyZ),
   group: zod.nullToUndefined(z.string()),
 });
 

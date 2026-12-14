@@ -54,6 +54,21 @@ describe("Sift environment", async () => {
       expect(retrieved).toEqual(e);
     });
 
+    it("should store an environment with no API key and an error status", async () => {
+      const e = await client.sift.environments.create({
+        rack: rack.key,
+        name: `NoKey-${token()}`,
+        address: { host: "api.siftstack.com" },
+      });
+      const retrieved = await client.sift.environments.retrieve({
+        key: e.key,
+        includeStatus: true,
+      });
+      expect(retrieved.apiKey).toBeUndefined();
+      expect(retrieved.status?.variant).toBe("error");
+      expect(retrieved.status?.message).toBe("API key not set");
+    });
+
     it("should create several environments", async () => {
       const environments = await client.sift.environments.create([
         {

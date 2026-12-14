@@ -140,10 +140,8 @@ export const environmentZ = z.object({
   address: net.addressZ,
   /** transport is the transport that the Core connects to the Sift API over. */
   transport: transportZ.prefault({ type: "tls" }),
-  /** apiKey is the secret that holds the Sift API key. */
-  apiKey: secret.keyZ
-    .min(1, "API key is required")
-    .refine((v) => v !== "00000000-0000-0000-0000-000000000000", "API key is required"),
+  /** apiKey is the secret that holds the Sift API key, if any. */
+  apiKey: secret.keyZ.optional(),
   /** status is the current connection status of the environment. */
   status: statusZ.optional(),
   /** group is the group the environment sits in, if any. */

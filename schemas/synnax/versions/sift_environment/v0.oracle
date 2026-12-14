@@ -65,8 +65,8 @@ Environment struct {
     transport Transport = tls {
         @doc value "is the transport that the Core connects to the Sift API over."
     }
-    api_key   secret.Key  {
-        @doc value "is the secret that holds the Sift API key."
+    api_key   secret.Key? {
+        @doc value "is the secret that holds the Sift API key, if any."
     }
     status    Status?     {
         @doc value  "is the current connection status of the environment."

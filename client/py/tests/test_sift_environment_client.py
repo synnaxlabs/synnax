@@ -45,8 +45,37 @@ def _create(
     )
 
 
+@pytest.mark.parametrize("api_key", [None, "absent"])
+def test_parse_without_api_key(api_key: str | None) -> None:
+    """Should parse an environment that has no API key."""
+    data: dict[str, object] = {
+        "key": str(uuid4()),
+        "rack": 1,
+        "name": "Production",
+        "address": {"host": "api.siftstack.com"},
+    }
+    if api_key is None:
+        data["api_key"] = None
+    assert environment.Environment.model_validate(data).api_key is None
+
+
 @pytest.mark.sift
 class TestSiftEnvironmentClient:
+    def test_create_without_api_key(self, client: sy.Synnax, rack: sy.Rack) -> None:
+        """Should store an environment with no API key and an error status."""
+        created = client.sift.environments.create(
+            environment.Environment(
+                rack=rack.key,
+                name="No key",
+                address=net.Address(host="api.siftstack.com"),
+            )
+        )
+        got = client.sift.environments.retrieve(created.key, include_status=True)
+        assert got.api_key is None
+        assert got.status is not None
+        assert got.status.variant == "error"
+        assert got.status.message == "API key not set"
+
     def test_create_and_retrieve_by_key(
         self, client: sy.Synnax, rack: sy.Rack, api_key: secret.Secret
     ) -> None:
