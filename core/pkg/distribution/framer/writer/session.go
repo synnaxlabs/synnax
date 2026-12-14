@@ -289,9 +289,14 @@ func (s *session) switchClock(
 		s.controls.notify(transfers)
 		return fr, refused, err
 	}
+	// An own writer of the clock that closed before the join can leave the entry
+	// between the two holds, so the take also syncs those that the join saw.
 	if !s.gates.group(channel.Key(c.clock)).written {
 		e.mu.Lock()
 		transfers, err := s.joinClock(ctx, c)
+		if err == nil {
+			c.joined = e.closedOwn()
+		}
 		e.mu.Unlock()
 		s.controls.notify(transfers)
 		if err != nil {
