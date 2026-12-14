@@ -95,11 +95,7 @@ func output(name string, index int) map[string]any {
 // createLegacySlaves creates, on the embedded rack of cfg, two legacy slave devices
 // for the device cutover to move: "slave" with a unique input and output name, and
 // "el1008" with eight inputs named "Input".
-func createLegacySlaves(
-	ctx SpecContext,
-	devices *device.Service,
-	cfg tasktestutil.TasksConfig,
-) {
+func createLegacySlaves(ctx SpecContext, cfg tasktestutil.TasksConfig) {
 	GinkgoHelper()
 	inputs := make([]any, 8)
 	for i := range inputs {
@@ -151,7 +147,7 @@ var _ = Describe("Service", func() {
 		db = node.DB
 		var tasksCfg tasktestutil.TasksConfig
 		devices, tasksCfg = openDeps(ctx, node.DB)
-		createLegacySlaves(ctx, devices, tasksCfg)
+		createLegacySlaves(ctx, tasksCfg)
 		statuses = tasksCfg.Status
 		groupSvc := MustOpen(group.OpenService(ctx, group.ServiceConfig{
 			DB:        node.DB,
@@ -196,7 +192,7 @@ var _ = Describe("Service", func() {
 			db := DeferClose(gorp.Wrap(memkv.New()))
 			StartRun(db.Run)
 			devices, cfg := openDeps(ctx, db)
-			createLegacySlaves(ctx, devices, cfg)
+			createLegacySlaves(ctx, cfg)
 			var read v1.ReadConfig
 			read.Key = uuid.New()
 			read.Channels = []v1.ReadChannel{
