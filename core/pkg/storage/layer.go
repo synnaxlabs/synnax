@@ -564,8 +564,8 @@ func Layout() []string {
 		cesiumDir,
 		backupsDir,
 		lockFile,
-		stagedKVDir,
-		retiredKVDir,
+		oldStagedDir,
+		oldRetiredDir,
 		versionFile,
 		xfs.TempName(versionFile),
 		updateMarkerFile,
@@ -574,6 +574,22 @@ func Layout() []string {
 		xfs.TempName(failedUpdateFile),
 		restoreMarkerFile,
 		xfs.TempName(restoreMarkerFile),
+	}
+}
+
+// StoreEntries returns the test for the names that storage gives to the entries of the
+// store called name in Layout, or nil when name is not the directory of a store. A
+// store can hold other entries, for example when it links to the top of a disk.
+func StoreEntries(name string) func(entry string) bool {
+	switch name {
+	case kvDir:
+		return func(entry string) bool {
+			return entry == stagedDir || pebblekv.IsFile(entry)
+		}
+	case cesiumDir:
+		return cesium.IsEntry
+	default:
+		return nil
 	}
 }
 

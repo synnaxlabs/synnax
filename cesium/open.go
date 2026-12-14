@@ -157,6 +157,9 @@ func (db *DB) openChannels(ctx context.Context, info []fs.FileInfo) error {
 			detached = append(detached, i.Name())
 			continue
 		}
+		if isOrphansDir(i.Name()) {
+			continue
+		}
 		key, err := dirNameToKey(i.Name())
 		if err != nil {
 			db.L.Error(fmt.Sprintf(
