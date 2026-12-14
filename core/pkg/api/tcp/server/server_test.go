@@ -35,11 +35,6 @@ import (
 var (
 	serverType = resource.ID{Type: resource.TypeTCPServer}
 	statusType = resource.ID{Type: resource.TypeStatus}
-	allWrites  = []access.Action{
-		access.ActionCreate,
-		access.ActionUpdate,
-		access.ActionDelete,
-	}
 )
 
 var _ = Describe("Service", func() {
@@ -60,7 +55,7 @@ var _ = Describe("Service", func() {
 	// grantWrites lets u write any TCP server, its status, and the rack it sits on.
 	grantWrites := func(ctx SpecContext, r rack.Key) {
 		GinkgoHelper()
-		grant(ctx, u, allWrites, serverType, statusType)
+		grant(ctx, u, testutil.Writes(), serverType, statusType)
 		grant(ctx, u, []access.Action{access.ActionUpdate}, r.ResourceID())
 	}
 	grantRetrieve := func(ctx SpecContext) {
@@ -128,16 +123,7 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Create", func() {
-		It("Should fail a replay of a record that no longer exists", func(
-			ctx SpecContext,
-		) {
-			tx := DeferClose(db.OpenTx())
-			Expect(apiSvc.Replay().Retrieve(
-				ctx,
-				tx,
-				gorp.IdempotencyRecord[uuid.UUID]{Keys: []uuid.UUID{uuid.New()}},
-			)).Error().To(MatchError(query.ErrNotFound))
-		})
+		testutil.ItFailsMissingReplay(&db, &apiSvc)
 
 		It(
 			"Should replay a create that carries an idempotency key",

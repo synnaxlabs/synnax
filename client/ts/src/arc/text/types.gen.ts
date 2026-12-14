@@ -12,21 +12,22 @@
 import { crdt } from "@synnaxlabs/x";
 import * as z from "zod";
 
-/**
- * Document is the conflict-free replicated representation of the text: the operations
- * that reconstruct it when applied to an empty replica. It is the durable source of
- * truth from which raw is materialized.
- */
-export const documentZ = z.object({
+const documentZSchema = z.object({
   /** inserts are the operations that reconstruct the document's characters. */
   inserts: crdt.insertZ.array().default(() => []),
   /** deletes are the operations that tombstone deleted characters. */
   deletes: crdt.deleteZ.array().default(() => []),
 });
+type DocumentZSchema = typeof documentZSchema;
+export interface DocumentZ extends DocumentZSchema {}
+/**
+ * Document is the conflict-free replicated representation of the text: the operations
+ * that reconstruct it when applied to an empty replica. It is the durable source of
+ * truth from which raw is materialized.
+ */
+export const documentZ: DocumentZ = documentZSchema;
 export interface Document extends z.infer<typeof documentZ> {}
-
-/** Text is text-based Arc source code with optional parsed AST for compilation. */
-export const textZ = z.object({
+const textZSchema = z.object({
   /**
    * doc is the replicated source of truth for the text. It defaults to empty on create,
    * in which case the server seeds it from raw.
@@ -35,4 +36,8 @@ export const textZ = z.object({
   /** raw is the materialized Arc source code, derived from doc and not persisted. */
   raw: z.string().default(""),
 });
+type TextZSchema = typeof textZSchema;
+export interface TextZ extends TextZSchema {}
+/** Text is text-based Arc source code with optional parsed AST for compilation. */
+export const textZ: TextZ = textZSchema;
 export interface Text extends z.infer<typeof textZ> {}

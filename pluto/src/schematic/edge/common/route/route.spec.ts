@@ -354,6 +354,68 @@ describe("Route.route", () => {
     );
   });
 
+  it("should re-route a cached path when a fixed line beside it widens", () => {
+    const cache = Route.createCache();
+    const fixed = (width: number): Route.Fixed => ({
+      key: "f",
+      points: [
+        { x: 100, y: 32 },
+        { x: 300, y: 32 },
+      ],
+      width,
+    });
+    Route.route({
+      requests: [request("a", 0)],
+      obstacles: [],
+      fixed: [fixed(2)],
+      cache,
+    });
+    const widened = Route.route({
+      requests: [request("a", 0)],
+      obstacles: [],
+      fixed: [fixed(30)],
+      cache,
+    });
+    expect(widened.get("a")).toEqual(
+      Route.route({
+        requests: [request("a", 0)],
+        obstacles: [],
+        fixed: [fixed(30)],
+      }).get("a"),
+    );
+  });
+
+  it("should re-route a cached path when a fixed line beside it narrows", () => {
+    const cache = Route.createCache();
+    const fixed = (width: number): Route.Fixed => ({
+      key: "f",
+      points: [
+        { x: 100, y: 32 },
+        { x: 300, y: 32 },
+      ],
+      width,
+    });
+    Route.route({
+      requests: [request("a", 0)],
+      obstacles: [],
+      fixed: [fixed(30)],
+      cache,
+    });
+    const narrowed = Route.route({
+      requests: [request("a", 0)],
+      obstacles: [],
+      fixed: [fixed(2)],
+      cache,
+    });
+    expect(narrowed.get("a")).toEqual(
+      Route.route({
+        requests: [request("a", 0)],
+        obstacles: [],
+        fixed: [fixed(2)],
+      }).get("a"),
+    );
+  });
+
   it("should keep a cached path while its ends and the obstacles stay put", () => {
     const cache = Route.createCache();
     const first = Route.route({
