@@ -991,9 +991,8 @@ describe("StreamMultiChannelLog", () => {
         () => log.exhausted,
       );
       expect(entriesOf(log)).toHaveLength(keys.length);
-      // Pages larger than their share read the samples the page leaves out again,
-      // which takes more than twice the samples left to read.
-      expect(read - opened).toBeLessThan(1.5 * keys.length * (stored - PAGE));
+      // Pages larger than their share read the samples the page leaves out again.
+      expect(read - opened).toBeLessThan(1.1 * keys.length * (stored - PAGE));
     });
 
     it("should page back past the lines that do not match", async () => {
