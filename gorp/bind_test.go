@@ -280,9 +280,7 @@ var _ = Describe("Decoding into the caller's values", func() {
 				for k := range int32(200_000) {
 					missing = append(missing, k+1000)
 				}
-				// Other goroutines allocate too, so each delete keeps its least of
-				// three
-				// runs.
+				// Other goroutines also allocate, so keep the least of three runs.
 				allocated := func(keys []int32) uint64 {
 					least := uint64(math.MaxUint64)
 					for range 3 {
