@@ -2083,7 +2083,7 @@ var _ = Describe("Writer", func() {
 		DescribeTable(
 			"Should refuse a writer of the data alone that starts between two "+
 				"samples of the stretch",
-			func(sealed bool) {
+			func(sealed bool, stored string) {
 				sample := slot(data, 12)
 				if sealed {
 					MustSucceed(w.Seal(6))
@@ -2098,12 +2098,12 @@ var _ = Describe("Writer", func() {
 					conflict(),
 					MatchError(
 						ContainSubstring("writer of key 6 starts at 115, inside "+
-							"its stored data from 100 to 120"),
+							"its stored data "+stored),
 					),
 				))
 			},
-			Entry("in one segment of the data", false),
-			Entry("in two segments of the data", true),
+			Entry("in one segment of the data", false, "from 100 to 120"),
+			Entry("in two segments of the data", true, "from 111 to 120"),
 		)
 
 		Describe("Over two segments of its clock", func() {
@@ -2162,6 +2162,15 @@ var _ = Describe("Writer", func() {
 				))
 			})
 
+			It("Should refuse a commit that goes back inside the stretch", func() {
+				Expect(w.Commit(nil, commit(1, number, 2, 105, 105, slot(next, 8)))).
+					To(SatisfyAll(
+						conflict(),
+						MatchError(ContainSubstring("commit of key 5 from 105 to 105 "+
+							"overlaps its stored data from 100 to 110")),
+					))
+			})
+
 			It("Should refuse a writer that starts between the two segments", func() {
 				Expect(w.Commit(nil, goOn())).To(Succeed())
 				Expect(w.Close()).To(Succeed())
@@ -2170,7 +2179,7 @@ var _ = Describe("Writer", func() {
 				).Error().To(SatisfyAll(
 					conflict(),
 					MatchError(
-						ContainSubstring("inside its stored data from 100 to 120"),
+						ContainSubstring("inside its stored data from 111 to 120"),
 					),
 				))
 			})
@@ -2183,7 +2192,7 @@ var _ = Describe("Writer", func() {
 					Expect(store(o)).To(SatisfyAll(
 						conflict(),
 						MatchError(ContainSubstring("commit of key 5 from 115 to 115 "+
-							"overlaps its stored data from 100 to 120")),
+							"overlaps its stored data from 111 to 120")),
 					))
 				})
 
