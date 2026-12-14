@@ -70,10 +70,8 @@ class Process:
             args.append("--no-driver")
         args += ["--username", core.connection.username]
         args += ["--password", core.connection.password]
-        # Only the first Core's Driver reads the NI devices. The embedded Driver runs
-        # NI off macOS only, and the Core refuses an integration that it does not run.
-        if sys.platform != "darwin":
-            args += ["--disable-integrations", "ni"]
+        # Only the first Core's Driver reads the NI devices.
+        args += ["--disable-integrations", "ni"]
         self._args = args
         self._launch()
 

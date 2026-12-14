@@ -158,59 +158,61 @@ func (r racingFS) Rename(oldPath, newPath string) error {
 }
 
 var _ = Describe("Integrations", func() {
+	It("Should hold each integration that the Driver runs on some platform", func() {
+		Expect(driver.Integrations()).To(Equal([]string{
+			"arc", "can", "ethercat", "file", "http", "labjack", "modbus", "ni", "opc",
+			"serial", "tcp", "udp", "websocket",
+		}))
+	})
+})
+
+var _ = Describe("ResolveIntegrations", func() {
 	common := []string{
 		"arc", "ethercat", "file", "http", "labjack", "modbus", "opc", "serial", "tcp",
 		"udp", "websocket",
 	}
-	DescribeTable("Should hold the integrations that the Driver runs on a platform",
+
+	DescribeTable("Should run each integration of the platform by default",
 		func(goos string, extra ...string) {
-			Expect(driver.ResolveIntegrations(goos, nil, nil)).
-				To(ConsistOf(append(slices.Clone(common), extra...)))
+			runs, ignored := driver.ResolveIntegrations(goos, nil, nil)
+			Expect(runs).To(ConsistOf(append(slices.Clone(common), extra...)))
+			Expect(slices.IsSorted(runs)).To(BeTrue())
+			Expect(ignored).To(BeEmpty())
 		},
 		Entry("linux", "linux", "can", "ni"),
 		Entry("windows", "windows", "ni"),
 		Entry("darwin", "darwin"),
 	)
 
-	It("Should return the integrations in order", func() {
-		Expect(slices.IsSorted(driver.ResolveIntegrations("linux", nil, nil))).
-			To(BeTrue())
-	})
-})
-
-var _ = Describe("ResolveIntegrations", func() {
 	It("Should run each enabled integration once", func() {
-		Expect(
-			driver.ResolveIntegrations("linux", []string{"http", "ni", "http"}, nil),
-		).
-			To(Equal([]string{"http", "ni"}))
+		runs, ignored := driver.ResolveIntegrations(
+			"linux", []string{"http", "ni", "http"}, nil,
+		)
+		Expect(runs).To(Equal([]string{"http", "ni"}))
+		Expect(ignored).To(BeEmpty())
 	})
 
 	It("Should run each integration of the platform that is not disabled", func() {
-		Expect(driver.ResolveIntegrations("darwin", nil, []string{"http", "opc"})).
-			To(Equal([]string{
-				"arc", "ethercat", "file", "labjack", "modbus", "serial", "tcp", "udp",
-				"websocket",
-			}))
+		runs, _ := driver.ResolveIntegrations("darwin", nil, []string{"http", "opc"})
+		Expect(runs).To(Equal([]string{
+			"arc", "ethercat", "file", "labjack", "modbus", "serial", "tcp", "udp",
+			"websocket",
+		}))
 	})
 
-	It(
-		"Should leave out an enabled integration that the platform does not run",
-		func() {
-			Expect(
-				driver.ResolveIntegrations(
-					"darwin",
-					[]string{"ni", "http", "kafka"},
-					nil,
-				),
-			).
-				To(Equal([]string{"http"}))
-		},
-	)
+	It("Should ignore an enabled integration that the platform does not run", func() {
+		runs, ignored := driver.ResolveIntegrations(
+			"darwin", []string{"ni", "http", "kafka", "ni"}, nil,
+		)
+		Expect(runs).To(Equal([]string{"http"}))
+		Expect(ignored).To(Equal([]string{"ni", "kafka"}))
+	})
 
 	It("Should ignore a disabled integration that the platform does not run", func() {
-		Expect(driver.ResolveIntegrations("windows", nil, []string{"can"})).
-			To(Equal(driver.ResolveIntegrations("windows", nil, nil)))
+		runs, ignored := driver.ResolveIntegrations("windows", nil, []string{"can"})
+		all, _ := driver.ResolveIntegrations("windows", nil, nil)
+		Expect(runs).To(Equal(all))
+		Expect(ignored).To(Equal([]string{"can"}))
 	})
 })
 
