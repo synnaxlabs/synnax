@@ -24,18 +24,20 @@ import { documentIn } from "@/session/window/testutil";
 
 const roles = new RoleClients(client);
 
-const stateZ = z.looseObject({
-  jump: z.object({ request: z.number(), direction: z.string() }).optional(),
-});
+const stateZ = z.looseObject({});
 
-// The real worker needs a canvas. This one finds no match for any jump.
-class WorkerStub extends aether.Leaf<typeof stateZ> {
+const methodsZ = {
+  jump: z.function({ input: z.tuple([z.string()]), output: z.void() }),
+};
+
+// The real worker needs a canvas. This one pauses on a jump and finds no match.
+class WorkerStub extends aether.Leaf<typeof stateZ, {}, typeof methodsZ> {
   static readonly TYPE = "log";
   override schema = stateZ;
+  override methods = methodsZ;
 
-  override afterUpdate(): void {
-    if ((this.state.jump?.request ?? 0) > 0 && this.state.jumpStatus !== "none")
-      this.setState((s) => ({ ...s, jumpStatus: "none" }));
+  jump(_: string): void {
+    this.setState((s) => ({ ...s, scrolling: true, jumpStatus: "none" }));
   }
 }
 
@@ -154,10 +156,8 @@ describe("log/Controls search", () => {
   // Returns a registry whose worker records the direction of each jump.
   const recording = (directions: string[]): aether.ComponentRegistry => {
     class Recorder extends WorkerStub {
-      override afterUpdate(): void {
-        const { jump } = this.state;
-        if (jump != null && jump.request > directions.length)
-          directions.push(jump.direction);
+      override jump(direction: string): void {
+        directions.push(direction);
       }
     }
     return { [Recorder.TYPE]: Recorder };
@@ -186,9 +186,8 @@ describe("log/Controls search", () => {
 
   it("should wait before it shows a read", async () => {
     class Reading extends WorkerStub {
-      override afterUpdate(): void {
-        if ((this.state.jump?.request ?? 0) > 0 && this.state.jumpStatus !== "reading")
-          this.setState((s) => ({ ...s, jumpStatus: "reading" }));
+      override jump(): void {
+        this.setState((s) => ({ ...s, scrolling: true, jumpStatus: "reading" }));
       }
     }
     await renderLog(Content, { additionalRegistry: { [Reading.TYPE]: Reading } });
@@ -201,9 +200,8 @@ describe("log/Controls search", () => {
 
   it("should show while a jump reads stored lines", async () => {
     class Reading extends WorkerStub {
-      override afterUpdate(): void {
-        if ((this.state.jump?.request ?? 0) > 0 && this.state.jumpStatus !== "reading")
-          this.setState((s) => ({ ...s, jumpStatus: "reading" }));
+      override jump(): void {
+        this.setState((s) => ({ ...s, scrolling: true, jumpStatus: "reading" }));
       }
     }
     await renderLog(Content, { additionalRegistry: { [Reading.TYPE]: Reading } });
