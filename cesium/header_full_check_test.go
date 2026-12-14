@@ -341,8 +341,9 @@ var headerChannel = cesium.Channel{
 // steadyExecutor runs the steps of a DB one at a time, in order, and lets a caller wait
 // until none waits or runs. The log writes a mark after an entry only when no other
 // entry waits, so the number of entries that fit in a log depends on time. One step at
-// a time keeps another owner from queuing an entry while a step of the log runs, and a
-// caller that waits after each entry gives the same number to each process.
+// a time lets a write that waits for a durable entry go on only after the step of the
+// log ends, and a caller that waits after each entry gives the same number to each
+// process.
 type steadyExecutor struct {
 	mu    sync.Mutex
 	ended *sync.Cond
