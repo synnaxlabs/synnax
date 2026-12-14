@@ -7,15 +7,22 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+const freezeAll = (value: unknown, visited: WeakSet<object>): void => {
+  if (typeof value !== "object" || value === null || visited.has(value)) return;
+  visited.add(value);
+  // A typed array with elements throws on freeze.
+  if (ArrayBuffer.isView(value)) return;
+  Object.freeze(value);
+  Object.values(value).forEach((v) => freezeAll(v, visited));
+};
+
 /**
- * Freezes the value and every object it holds, in place.
+ * Freezes the value and every object it holds, in place. Typed arrays and other views
+ * of an ArrayBuffer stay unfrozen, since they cannot be frozen.
  * @param value - The value to freeze. Primitives are returned unchanged.
  * @returns The same value, now deeply frozen.
  */
 export const freeze = <T>(value: T): T => {
-  if (typeof value !== "object" || value === null || Object.isFrozen(value))
-    return value;
-  Object.freeze(value);
-  Object.values(value).forEach(freeze);
+  freezeAll(value, new WeakSet());
   return value;
 };
