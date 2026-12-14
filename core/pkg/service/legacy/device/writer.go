@@ -77,22 +77,10 @@ func (w Writer) Create(ctx context.Context, device *Device) error {
 	return nil
 }
 
-// CreateMany creates the given devices. It returns an error wrapping
-// validate.ErrValidation when a device fails to validate, or when a device with one of
-// their keys exists.
-func (w Writer) CreateMany(ctx context.Context, devices *[]Device) error {
-	for i := range *devices {
-		if err := w.Create(ctx, &(*devices)[i]); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 func (w Writer) checkGroup(ctx context.Context, key *group.Key, d Device) error {
 	holder := d.Rack.ResourceID()
 	if d.Parent != nil {
-		holder = ResourceID(*d.Parent)
+		holder = resourceID(*d.Parent)
 	}
 	return group.CheckMember(ctx, w.tx, key, resource.TypeDevice, &holder)
 }
