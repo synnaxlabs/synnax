@@ -15,7 +15,7 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { Menu as LyraMenu } from "@synnaxlabs/lyra/menu";
-import { box, unique, xy } from "@synnaxlabs/x";
+import { box, type dimensions, unique, xy } from "@synnaxlabs/x";
 import { type IsValidConnection, useReactFlowStoreApi } from "@xyflow/react";
 import {
   type MouseEvent,
@@ -137,19 +137,31 @@ const Convert = (): null => {
   return null;
 };
 
-/** PortsOf returns the handles of a node and where they meet pipes. */
-type PortsOf = (node: string) => BaseDiagram.Port[];
+/** Measured holds what only the diagram measures of each node. */
+interface Measured {
+  /** portsOf returns the handles of a node and where they meet pipes. */
+  portsOf: (node: string) => BaseDiagram.Port[];
+  /** sizeOf returns the size a node draws at, or null before it has one. */
+  sizeOf: (node: string) => dimensions.Dimensions | null;
+}
 
-/** Ports gives the schematic the handles of each node, which only the diagram measures.
- * Render it inside the diagram. */
-const Ports = ({ ref }: { ref: Ref<PortsOf> }): null => {
+/** Measures gives the schematic what the diagram measures of each node. Render it
+ * inside the diagram. */
+const Measures = ({ ref }: { ref: Ref<Measured> }): null => {
   const { nodesStore } = useReactFlowStoreApi();
   useImperativeHandle(
     ref,
-    () => (node) => {
-      const internals = nodesStore.getState().nodeLookup.get(node)?.internals;
-      return internals == null ? [] : BaseDiagram.portsOf(internals);
-    },
+    () => ({
+      portsOf: (node) => {
+        const internals = nodesStore.getState().nodeLookup.get(node)?.internals;
+        return internals == null ? [] : BaseDiagram.portsOf(internals);
+      },
+      sizeOf: (node) => {
+        const measured = nodesStore.getState().nodeLookup.get(node)?.measured;
+        if (measured?.width == null || measured.height == null) return null;
+        return { width: measured.width, height: measured.height };
+      },
+    }),
     [nodesStore],
   );
   return null;
@@ -224,9 +236,9 @@ export const Schematic = ({
   const handleEdgesChange = (changes: BaseDiagram.EdgeChange[]) =>
     dispatch(Gesture.edgeChangesToActions(changes));
 
-  const portsRef = useRef<PortsOf>(null);
+  const measuredRef = useRef<Measured>(null);
   const isValidConnection: IsValidConnection = (c) => {
-    const portsOf = (node: string) => portsRef.current?.(node) ?? [];
+    const portsOf = (node: string) => measuredRef.current?.portsOf(node) ?? [];
     const target = { node: c.target, param: c.targetHandle ?? "" };
     const source = { node: c.source, param: c.sourceHandle ?? "" };
     return (
@@ -333,6 +345,7 @@ export const Schematic = ({
     onCut: handleClipboardSelect,
     onPaste: handleClipboardSelect,
     container: ref,
+    sizeOf: (node) => measuredRef.current?.sizeOf(node) ?? null,
   });
   const { onCopy, onCut, onPaste, copy, cut, paste } = clipboard;
 
@@ -715,7 +728,7 @@ export const Schematic = ({
             {...props}
           >
             <Placement.Placer ref={placerRef} onLand={handlePlace} />
-            <Ports ref={portsRef} />
+            <Measures ref={measuredRef} />
             <Commands
               onSelectAll={handleSelectAll}
               onDuplicate={duplicating.duplicate}

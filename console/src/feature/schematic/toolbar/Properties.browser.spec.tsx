@@ -938,6 +938,27 @@ describe("Schematic toolbar Properties", () => {
       fireEvent.click(await screen.findByText("Scope"));
       await expect.poll(async () => (await wallOf(key))?.kind).toBe("scope");
     });
+
+    it("shows the wall of the outer container when it holds another one", async () => {
+      const INNER: schematic.Wall = {
+        kind: "shield",
+        outline: { type: "builtin", name: "outline_cabinet" },
+        dimensions: { width: 120, height: 80 },
+      };
+      const { key } = await renderProperties({
+        nodeKeys: ["c", "i", "v"],
+        createConfig: (k) =>
+          k === "i"
+            ? PSchematic.Node.createConfig({ variant: "group_box", wall: INNER })
+            : createContainerConfig(k),
+        parents: { i: "c", v: "i" },
+      });
+      await openTab("Style");
+      expect(await screen.findByText("Container")).toBeDefined();
+      fireEvent.click(screen.getByText("Sealed"));
+      fireEvent.click(await screen.findByText("Scope"));
+      await expect.poll(async () => (await wallOf(key))?.kind).toBe("scope");
+    });
   });
 
   describe("pipe ends", () => {

@@ -15,7 +15,7 @@ import {
   type Synnax as Client,
 } from "@synnaxlabs/client";
 import { Status } from "@synnaxlabs/lyra/status";
-import { type record, uuid, xy } from "@synnaxlabs/x";
+import { type dimensions, type record, uuid, xy } from "@synnaxlabs/x";
 import type { RefObject } from "react";
 
 import { Group } from "@/schematic/group";
@@ -62,6 +62,12 @@ export interface UseClipboardParams {
   onCut?: (remaining: string[]) => void;
   onPaste?: (newKeys: string[]) => void;
   container?: RefObject<HTMLDivElement | null>;
+  /**
+   * sizeOf returns the size a node draws at, or null before it has one. A pasted node
+   * takes the size of the node it copies, so it joins the container whose wall holds
+   * its center, as a drop does. Absent, a pasted node joins no container.
+   */
+  sizeOf?: (node: string) => dimensions.Dimensions | null;
 }
 
 export const useClipboard = ({
@@ -69,6 +75,7 @@ export const useClipboard = ({
   onCut,
   onPaste,
   container,
+  sizeOf,
 }: UseClipboardParams): Diagram.UseClipboardReturn => {
   const key = useKey();
   const dispatch = useSingleDispatch();
@@ -93,11 +100,24 @@ export const useClipboard = ({
           ...edges.map(({ edge }) => edge.config),
         ]);
         const actions: schematic.Action[] = [];
+        const cached = client.schematics.watch(key).getCached();
+        const live = query.isLive(cached) ? cached.nodes : [];
+        const copied = new Map(Object.entries(remap).map(([from, to]) => [to, from]));
         // A pasted node keeps its group only when the group was pasted with it, and
-        // never its lock.
+        // never its lock. Else it joins the container whose wall holds its center.
+        const containerOf = ({ key, position }: schematic.Node): string | undefined => {
+          const size = sizeOf?.(copied.get(key) ?? key);
+          if (size == null) return undefined;
+          const center = {
+            x: position.x + size.width / 2,
+            y: position.y + size.height / 2,
+          };
+          return Group.containerAt(live, center) ?? undefined;
+        };
         for (const { node } of nodes) {
           const { parent, ...rest } = node;
-          const pastedParent = parent == null ? undefined : remap[parent];
+          const pastedParent =
+            (parent == null ? undefined : remap[parent]) ?? containerOf(node);
           const config = schematic.nodeConfigZ.parse(drop(rest.config));
           const pasted = { ...rest, config, locked: false };
           actions.push(
