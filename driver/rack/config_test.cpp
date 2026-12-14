@@ -977,6 +977,7 @@ TEST_F(RackConfigTest, OutageConfigDefaults) {
     ASSERT_EQ(cfg.outage.drop_report_interval, 5 * x::telem::SECOND);
     ASSERT_EQ(cfg.outage.reopen_interval, x::telem::SECOND);
     ASSERT_EQ(cfg.outage.max_reopen_interval, x::telem::MINUTE);
+    ASSERT_EQ(cfg.outage.spill_size, size_t{64} * 1024 * 1024);
 }
 
 /// @brief it should load the outage config from the config file.
@@ -988,7 +989,8 @@ TEST_F(RackConfigTest, LoadOutageConfigFromFile) {
         "drain_timeout": 2.5,
         "drop_report_interval": 3,
         "reopen_interval": 0.5,
-        "max_reopen_interval": 30
+        "max_reopen_interval": 30,
+        "spill_size": 1048576
     }})";
     config_file.close();
     x::defer::defer cleanup([&] { std::remove(config_path.c_str()); });
@@ -1002,6 +1004,7 @@ TEST_F(RackConfigTest, LoadOutageConfigFromFile) {
     ASSERT_EQ(cfg.outage.drop_report_interval, 3 * x::telem::SECOND);
     ASSERT_EQ(cfg.outage.reopen_interval, 500 * x::telem::MILLISECOND);
     ASSERT_EQ(cfg.outage.max_reopen_interval, 30 * x::telem::SECOND);
+    ASSERT_EQ(cfg.outage.spill_size, 1048576);
 }
 
 /// @brief it should reject an outage interval of 0, which would spin the forwarders.
@@ -1028,12 +1031,14 @@ TEST_F(RackConfigTest, LoadOutageConfigFromEnvironmentVariables) {
     x::env::set("SYNNAX_DRIVER_DROP_REPORT_INTERVAL", "2");
     x::env::set("SYNNAX_DRIVER_REOPEN_INTERVAL", "4");
     x::env::set("SYNNAX_DRIVER_MAX_REOPEN_INTERVAL", "120");
+    x::env::set("SYNNAX_DRIVER_SPILL_SIZE", "8192");
     x::defer::defer unset_env([] {
         x::env::unset("SYNNAX_DRIVER_QUEUE_SIZE");
         x::env::unset("SYNNAX_DRIVER_DRAIN_TIMEOUT");
         x::env::unset("SYNNAX_DRIVER_DROP_REPORT_INTERVAL");
         x::env::unset("SYNNAX_DRIVER_REOPEN_INTERVAL");
         x::env::unset("SYNNAX_DRIVER_MAX_REOPEN_INTERVAL");
+        x::env::unset("SYNNAX_DRIVER_SPILL_SIZE");
     });
     const auto cfg = ASSERT_NIL_P(Config::resolve(args, brk));
     ASSERT_EQ(cfg.outage.queue_size, 2097152);
@@ -1041,6 +1046,7 @@ TEST_F(RackConfigTest, LoadOutageConfigFromEnvironmentVariables) {
     ASSERT_EQ(cfg.outage.drop_report_interval, 2 * x::telem::SECOND);
     ASSERT_EQ(cfg.outage.reopen_interval, 4 * x::telem::SECOND);
     ASSERT_EQ(cfg.outage.max_reopen_interval, 2 * x::telem::MINUTE);
+    ASSERT_EQ(cfg.outage.spill_size, 8192);
 }
 
 /// @brief it should read an outage interval as text and reject one out of range.
