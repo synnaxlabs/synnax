@@ -12197,4 +12197,44 @@ var _ = Describe("Sequences and stages with parameters", func() {
 		Expect(anonymous("$watch_0").Activations).To(HaveLen(1))
 		Expect(anonymous("$watch_1").Activations).To(HaveLen(1))
 	})
+
+	It("Should keep apart the copies of text arguments that hold commas", func(
+		ctx SpecContext,
+	) {
+		inter := analyze(ctx, `
+			sequence first {
+				stage wait {
+					start == 1 => holder("a", "b,kc")
+					start == 2 => holder("a,kb", "c")
+				}
+			}
+			sequence holder(p str, q str) {
+				stage wait {
+					start == 3 => target(p, q)
+				}
+			}
+			sequence target(p str, q str) {
+				stage run {
+					p -> label
+					q -> label
+				}
+			}
+			start => first
+		`)
+		targets := set.Set[string]{}
+		var walk func(s ir.Scope)
+		walk = func(s ir.Scope) {
+			for _, m := range slices.Concat(slices.Concat(s.Strata...), s.Steps) {
+				if m.Scope == nil {
+					continue
+				}
+				if strings.HasPrefix(m.Scope.Key, "$target_") {
+					targets.Add(m.Scope.Key)
+				}
+				walk(*m.Scope)
+			}
+		}
+		walk(inter.Root)
+		Expect(targets).To(HaveLen(2))
+	})
 })

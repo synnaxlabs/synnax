@@ -827,7 +827,7 @@ func argsID(body *symbol.Symbol, args map[*symbol.Symbol]argument) string {
 		case param.Type.Kind == types.KindChan:
 			fmt.Fprintf(&id, "c%d,", arg.channel)
 		default:
-			fmt.Fprintf(&id, "k%v,", arg.value)
+			fmt.Fprintf(&id, "k%#v,", arg.value)
 		}
 	}
 	return id.String()
