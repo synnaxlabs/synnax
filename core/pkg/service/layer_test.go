@@ -1818,7 +1818,7 @@ var _ = Describe("Resource search", Ordered, func() {
 			); err != nil {
 				return err
 			}
-			e.APIKey = apiKey.Base().Key
+			e.APIKey = new(apiKey.Base().Key)
 			return gorp.NewCreate[environment.Key, environment.Environment]().
 				Entry(&e).
 				Exec(ctx, tx)

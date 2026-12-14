@@ -221,7 +221,7 @@ var _ = Describe("Cutover", func() {
 		file, ok := c.Variant.(certificate.FileCertificate)
 		Expect(ok).To(BeTrue())
 		Expect(file.Path).To(Equal("/pki/own/certs/client.der"))
-		Expect(file.PrivateKeyFile).ToNot(BeNil())
+		Expect(file.PrivateKeyFile).To(HaveValue(Equal(key.String() + ".pem")))
 	})
 
 	It("Should use the Driver certificate when the private key is missing", func(

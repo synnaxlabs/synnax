@@ -81,7 +81,6 @@ export function ControlSystemGraphic({
 
       {rows.map((row, rowIdx) => (
         <g key={rowIdx}>
-          {/* Track line */}
           <line
             x1={padX}
             y1={row.y}
@@ -91,13 +90,11 @@ export function ControlSystemGraphic({
             strokeWidth={1}
           />
 
-          {/* Tick marks and flash dots */}
           {row.ticks.map((tick, i) => {
             const tickDelay =
               row.delay + (i / (TICK_COUNT - 1)) * (CYCLE_DURATION * 0.85);
             return (
               <g key={i}>
-                {/* Tick mark */}
                 <line
                   x1={tick.x}
                   y1={tick.y - 10}
@@ -106,7 +103,6 @@ export function ControlSystemGraphic({
                   stroke="var(--pluto-gray-l4)"
                   strokeWidth={1}
                 />
-                {/* Flash dot at tick */}
                 <circle
                   cx={tick.x}
                   cy={tick.y}
@@ -117,7 +113,6 @@ export function ControlSystemGraphic({
                   <Flash attribute="opacity" values="0.2;1;0.2;0.2" begin={tickDelay} />
                   <Flash attribute="r" values="4;6.4;4;4" begin={tickDelay} />
                 </circle>
-                {/* Vertical drop line */}
                 <line
                   x1={tick.x}
                   y1={tick.y + 10}
@@ -133,7 +128,6 @@ export function ControlSystemGraphic({
             );
           })}
 
-          {/* Sweeping marker group */}
           <g>
             <animateTransform
               attributeName="transform"
@@ -144,9 +138,7 @@ export function ControlSystemGraphic({
               begin={`${row.delay}s`}
               repeatCount="indefinite"
             />
-            {/* Glow halo */}
             <ellipse cx={padX} cy={row.y} rx={30} ry={24} fill={`url(#${id}-glow)`} />
-            {/* Trail */}
             <rect
               x={padX - 60}
               y={row.y - 1.5}
@@ -155,7 +147,6 @@ export function ControlSystemGraphic({
               rx={1.5}
               fill={`url(#${id}-trail)`}
             />
-            {/* Outer ring */}
             <circle
               cx={padX}
               cy={row.y}
@@ -164,7 +155,6 @@ export function ControlSystemGraphic({
               strokeWidth={1}
               opacity={0.35}
             />
-            {/* Main dot */}
             <circle
               cx={padX}
               cy={row.y}
@@ -176,7 +166,6 @@ export function ControlSystemGraphic({
         </g>
       ))}
 
-      {/* Row labels */}
       {rows.map((row, i) => (
         <text
           key={`label-${i}`}

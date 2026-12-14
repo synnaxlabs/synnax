@@ -7,39 +7,40 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-import subprocess
 from pathlib import Path
 
 import pytest
+from scripts_common import git as run, init_repo
 
 import git
+
+
+@pytest.fixture
+def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A repository with one commit and itself as origin, as the working directory."""
+    init_repo(tmp_path)
+    run(tmp_path, "remote", "add", "origin", str(tmp_path))
+    (tmp_path / "a.go").write_text("package a\n")
+    run(tmp_path, "add", ".")
+    run(tmp_path, "commit", "-qm", "base")
+    monkeypatch.chdir(tmp_path)
+    return tmp_path
 
 
 class TestChanged:
     """Tests listing the changed files of a real repository."""
 
-    def test_should_list_the_files_between_two_commits(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        def run(*args: str) -> str:
-            return subprocess.run(
-                ["git", "-c", "user.name=t", "-c", "user.email=t@t", *args],
-                cwd=tmp_path,
-                capture_output=True,
-                text=True,
-                check=True,
-            ).stdout.strip()
-
-        run("init", "-q")
-        run("remote", "add", "origin", str(tmp_path))
-        (tmp_path / "a.go").write_text("package a\n")
-        run("add", ".")
-        run("commit", "-qm", "base")
-        base = run("rev-parse", "HEAD")
-        (tmp_path / "integration").mkdir()
-        (tmp_path / "integration" / "a.py").write_text("x = 1\n")
-        run("add", ".")
-        run("commit", "-qm", "head")
-        head = run("rev-parse", "HEAD")
-        monkeypatch.chdir(tmp_path)
+    def test_should_list_the_files_between_two_commits(self, repo: Path) -> None:
+        base = run(repo, "rev-parse", "HEAD")
+        (repo / "integration").mkdir()
+        (repo / "integration" / "a.py").write_text("x = 1\n")
+        run(repo, "add", ".")
+        run(repo, "commit", "-qm", "head")
+        head = run(repo, "rev-parse", "HEAD")
         assert git.changed(base, head) == ["integration/a.py"]
+
+    def test_should_list_both_names_of_a_rename(self, repo: Path) -> None:
+        base = run(repo, "rev-parse", "HEAD")
+        run(repo, "mv", "a.go", "a_test.go")
+        run(repo, "commit", "-qm", "rename")
+        assert sorted(git.changed(base, "HEAD")) == ["a.go", "a_test.go"]

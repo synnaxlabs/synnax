@@ -2044,6 +2044,21 @@ TEST(SeriesOperators, DoubleNegation) {
     ASSERT_DOUBLE_EQ(result.at<double>(2), 3.0);
 }
 
+/// @brief it should compute the operators on the samples of a timestamp series.
+TEST(SeriesOperators, TimestampSeries) {
+    const auto a = Series(std::vector<Timestamp>{Timestamp(10), Timestamp(20)});
+    const auto b = Series(std::vector<Timestamp>{Timestamp(1), Timestamp(25)});
+    EXPECT_EQ((a + int64_t{5}).values<int64_t>(), (std::vector<int64_t>{15, 25}));
+    EXPECT_EQ((a - b).values<int64_t>(), (std::vector<int64_t>{9, -5}));
+    EXPECT_EQ((int64_t{30} - a).values<int64_t>(), (std::vector<int64_t>{20, 10}));
+    EXPECT_EQ((-a).values<int64_t>(), (std::vector<int64_t>{-10, -20}));
+    EXPECT_EQ((a > b).values<uint8_t>(), (std::vector<uint8_t>{1, 0}));
+    EXPECT_EQ((a > int64_t{15}).values<uint8_t>(), (std::vector<uint8_t>{0, 1}));
+    auto c = a.deep_copy();
+    c.multiply_inplace(int64_t{2});
+    EXPECT_EQ(c.values<int64_t>(), (std::vector<int64_t>{20, 40}));
+}
+
 /// @brief Tests logical NOT with uint8 (0 -> 1, non-zero -> 0).
 TEST(SeriesOperators, LogicalNotUint8) {
     auto a = Series(std::vector<uint8_t>{0, 1, 255, 0, 42});
