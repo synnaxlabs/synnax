@@ -1471,7 +1471,7 @@ var _ = Describe("Vouched records", func() {
 		e.Rack = rck.Key
 		e.Name = "sift"
 		e.Address = xnet.Address{Host: "grpc-api.siftstack.com"}
-		e.APIKey = key
+		e.APIKey = &key
 		return e
 	}
 	createEnvironment := func(e *environment.Environment) apply {
