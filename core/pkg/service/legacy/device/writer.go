@@ -13,12 +13,9 @@ import (
 	"context"
 
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
-	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 )
 
@@ -26,18 +23,9 @@ import (
 // executes all operations within the transaction provided to the Service.NewWriter
 // method.
 type Writer struct {
-	tx         gorp.Tx
-	status     status.Writer
-	statuses   *status.Service
-	table      *gorp.Table[Key, Device]
-	dispatcher actions.Dispatcher[Key, Action]
-}
-
-// WithDispatchKey returns a copy of the writer that stamps dispatchKey onto the
-// broadcasts it emits, so the client that sent the write recognizes its own echo.
-func (w Writer) WithDispatchKey(dispatchKey string) Writer {
-	w.dispatcher = w.dispatcher.WithDispatchKey(dispatchKey)
-	return w
+	tx     gorp.Tx
+	status status.Writer
+	table  *gorp.Table[Key, Device]
 }
 
 // resolveStatus returns the status to persist for d. The owner selects the status, so a
@@ -61,30 +49,7 @@ func resolveStatus(d *Device, provided *Status) *Status {
 	return &stat
 }
 
-// writeStatus sets d.Status to the status that d now has in the DB. The stored status
-// takes the name and rack of d. It writes the default status only when d has no stored
-// status, because the Driver may have stored a live one.
-func (w Writer) writeStatus(ctx context.Context, d *Device) error {
-	var stored Status
-	err := w.statuses.NewRetrieve[StatusDetails]().
-		Where(status.MatchOwners[StatusDetails](d.ResourceID())).
-		Entry(&stored).
-		Exec(ctx, w.tx)
-	if errors.Is(err, query.ErrNotFound) {
-		d.Status = resolveStatus(d, nil)
-		return w.status.Set(ctx, d.Status)
-	}
-	if err != nil {
-		return err
-	}
-	d.Status = resolveStatus(d, &stored)
-	if stored.Name == d.Name && stored.Details.Rack == d.Rack {
-		return nil
-	}
-	return w.status.Set(ctx, d.Status)
-}
-
-// Create creates the given device and attaches a create action that holds it. A device
+// Create creates the given device. A device
 // with a parent cannot sit in a group. Create stores the status provided on the device,
 // or the default "unknown" status when none is provided, and sets device.Status to it.
 // Create returns an error wrapping validate.ErrValidation when the device fails to
@@ -109,91 +74,15 @@ func (w Writer) Create(ctx context.Context, device *Device) error {
 	if err := w.status.Set(ctx, device.Status); err != nil {
 		return err
 	}
-	w.dispatcher.Attach(
-		w.tx,
-		device.Key,
-		NewCreateAction(CreatePayload{Device: *device}),
-	)
-	return nil
-}
-
-// CreateMany creates the given devices. It returns an error wrapping
-// validate.ErrValidation when a device fails to validate, or when a device with one of
-// their keys exists.
-func (w Writer) CreateMany(ctx context.Context, devices *[]Device) error {
-	for i := range *devices {
-		if err := w.Create(ctx, &(*devices)[i]); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// SetGroup applies a set of the group to each device with keys, moving it into g, or
-// out of its group when g is nil. It returns a validation error when g does not sit
-// under a device's rack, or when a device has a parent.
-func (w Writer) SetGroup(ctx context.Context, g *group.Key, keys ...Key) error {
-	set := NewSetAction(SetPayload{Path: []string{"group"}, Value: g})
-	for _, k := range keys {
-		if err := w.Apply(ctx, k, set); err != nil {
-			return err
-		}
-	}
 	return nil
 }
 
 func (w Writer) checkGroup(ctx context.Context, key *group.Key, d Device) error {
 	holder := d.Rack.ResourceID()
 	if d.Parent != nil {
-		holder = ResourceID(*d.Parent)
+		holder = resourceID(*d.Parent)
 	}
 	return group.CheckMember(ctx, w.tx, key, resource.TypeDevice, &holder)
-}
-
-// Rename applies a set of the name to the device with the given key. It returns
-// query.ErrNotFound if no device with the key exists and a validation error if name is
-// empty.
-func (w Writer) Rename(ctx context.Context, key Key, name string) error {
-	return w.Apply(
-		ctx,
-		key,
-		NewSetAction(SetPayload{Path: []string{"name"}, Value: name}),
-	)
-}
-
-// Apply applies the actions to the device with the given key and attaches them to the
-// transaction of w. A change of name or rack also updates the device's status. Apply
-// returns an error wrapping validate.ErrValidation when an action is a create, the
-// result fails to validate, or the device's group does not sit under its rack or
-// parent, and an error wrapping query.ErrNotFound when no device has the key.
-func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
-	var prev Device
-	if err := w.table.NewRetrieve().
-		Where(gorp.MatchKeys[Key, Device](key)).
-		Entry(&prev).
-		Exec(ctx, w.tx); err != nil {
-		return err
-	}
-	next, err := Reduce(prev, acts...)
-	if err != nil {
-		return err
-	}
-	if err = next.Validate(); err != nil {
-		return err
-	}
-	if err = w.checkGroup(ctx, next.Group, next); err != nil {
-		return err
-	}
-	if err = w.table.NewCreate().Entry(&next).Exec(ctx, w.tx); err != nil {
-		return err
-	}
-	if next.Name != prev.Name || next.Rack != prev.Rack {
-		if err = w.writeStatus(ctx, &next); err != nil {
-			return err
-		}
-	}
-	w.dispatcher.Attach(w.tx, key, acts...)
-	return nil
 }
 
 // Delete deletes the device with the given key, its status, and every device it holds.

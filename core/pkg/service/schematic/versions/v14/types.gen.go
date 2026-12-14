@@ -1796,6 +1796,9 @@ type TankNodeConfig struct {
 	Heads *VesselHeads `json:"heads,omitzero" msgpack:"heads,omitempty"`
 	// Supports is what the tank stands or hangs on. Absent draws none.
 	Supports *VesselSupports `json:"supports,omitzero" msgpack:"supports,omitempty"`
+	// Nozzles are the places on the tank's wall where pipes connect, by handle key.
+	// Empty places the eight default points, keyed "1" to "8".
+	Nozzles map[string]Nozzle `json:"nozzles" msgpack:"nozzles"`
 	// CaretVisible shows the caret marking the current level.
 	CaretVisible bool `json:"caret_visible" msgpack:"caret_visible"`
 	// ScaleVisible shows the axis and its tick labels.
@@ -1863,6 +1866,9 @@ func (t TankNodeConfig) Validate() error {
 	}
 	if t.FillColor != nil {
 		v.Exec(func() error { return validate.PathedError(t.FillColor.Validate(), "fill_color") })
+	}
+	for key, value := range t.Nozzles {
+		v.Exec(func() error { return validate.PathedError(value.Validate(), "nozzles", key) })
 	}
 	return v.Error()
 }
@@ -2343,6 +2349,33 @@ func (e Ends) IsValid() bool {
 	default:
 		return false
 	}
+}
+
+// Nozzle is a short pipe in the wall of a tank, where a pipe connects.
+type Nozzle struct {
+	// Edge is the side of the tank that the nozzle leaves from.
+	Edge spatial.OuterLocation `json:"edge" msgpack:"edge"`
+	// At is where the nozzle sits along its edge, as a share of the tank's width on the
+	// top or bottom, or of its height on the left or right, from the top left.
+	At float64 `json:"at" msgpack:"at"`
+	// Blind is true when a blind flange closes the nozzle, so it stays when no pipe
+	// holds it.
+	Blind bool `json:"blind" msgpack:"blind"`
+	// Ends is how a pipe joins the nozzle. Absent takes the tank's ends.
+	Ends *Ends `json:"ends,omitzero" msgpack:"ends,omitempty"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (n Nozzle) Validate() error {
+	v := validate.New("Nozzle")
+	v.Ternaryf("edge", !n.Edge.IsValid(), "invalid edge: %v", n.Edge)
+	if n.Ends != nil {
+		v.Ternaryf("ends", !n.Ends.IsValid(), "invalid ends: %v", *n.Ends)
+	}
+	v.GreaterThanEq("at", n.At, 0)
+	v.LessThanEq("at", n.At, 1)
+	return v.Error()
 }
 
 // VesselShape is how a vessel stands.

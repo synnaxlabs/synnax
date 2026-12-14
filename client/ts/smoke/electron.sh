@@ -30,8 +30,9 @@ trap 'rm -rf "$work" "$bin"' EXIT
 
 "$repo/scripts/pack_ts.sh" client "$work"
 cd "$work"
-cp "$smoke/electron.mjs" "$smoke/electron.html" "$smoke/unreachable.mjs" .
-"$repo/client/ts/node_modules/.bin/esbuild" unreachable.mjs --bundle --format=iife \
+cp "$smoke/electron.mjs" "$smoke/electron.html" "$smoke/unreachable.mjs" \
+    "$smoke/renderer.mjs" .
+"$repo/client/ts/node_modules/.bin/esbuild" renderer.mjs --bundle --format=iife \
     --global-name=smoke --platform=browser --outfile=electron-renderer.js \
     --log-level=error
 run() {

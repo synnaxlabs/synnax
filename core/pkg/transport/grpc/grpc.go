@@ -28,7 +28,6 @@ import (
 	apicanbus "github.com/synnaxlabs/synnax/pkg/api/can/bus"
 	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
 	"github.com/synnaxlabs/synnax/pkg/api/color"
-	apidevice "github.com/synnaxlabs/synnax/pkg/api/device"
 	"github.com/synnaxlabs/synnax/pkg/api/enumeration"
 	apiframer "github.com/synnaxlabs/synnax/pkg/api/framer"
 	"github.com/synnaxlabs/synnax/pkg/api/group"
@@ -196,10 +195,6 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 
 	// FRAME
 	t.FrameRead = noop.UnaryServer[apiframer.ReadRequest, apiframer.ReadResponse]{}
-	t.FrameIterator = noop.StreamServer[
-		apiframer.IteratorRequest,
-		apiframer.IteratorResponse,
-	]{}
 	t.FrameDelete = noop.UnaryServer[apiframer.DeleteRequest, struct{}]{}
 
 	// USER
@@ -235,20 +230,6 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 		httpserver.DispatchResponse,
 	]{}
 	t.HTTPServerDelete = noop.UnaryServer[httpserver.DeleteRequest, struct{}]{}
-	// DEVICE
-	t.DeviceCreate = noop.UnaryServer[
-		apidevice.CreateRequest,
-		apidevice.CreateResponse,
-	]{}
-	t.DeviceRetrieve = noop.UnaryServer[
-		apidevice.RetrieveRequest,
-		apidevice.RetrieveResponse,
-	]{}
-	t.DeviceDelete = noop.UnaryServer[apidevice.DeleteRequest, struct{}]{}
-	t.DeviceDispatch = noop.UnaryServer[
-		apidevice.DispatchRequest,
-		apidevice.DispatchResponse,
-	]{}
 	// KAFKA CLUSTER
 	t.KafkaClusterCreate = noop.UnaryServer[
 		kafkacluster.CreateRequest,

@@ -37,9 +37,7 @@ export const hostZ = z
     },
   );
 export type Host = z.infer<typeof hostZ>;
-
-/** BindAddress is the local IP address and port that a socket binds. */
-export const bindAddressZ = z.object({
+const bindAddressZSchema = z.object({
   /**
    * host is the IP address of the local interface to bind. Absent binds every
    * interface.
@@ -48,25 +46,33 @@ export const bindAddressZ = z.object({
   /** port is the local port to bind. Absent lets the operating system pick one. */
   port: zod.uint16.min(1).optional(),
 });
+type BindAddressZSchema = typeof bindAddressZSchema;
+export interface BindAddressZ extends BindAddressZSchema {}
+/** BindAddress is the local IP address and port that a socket binds. */
+export const bindAddressZ: BindAddressZ = bindAddressZSchema;
 export interface BindAddress extends z.infer<typeof bindAddressZ> {}
-
-/** Address is a host and an optional TCP port that a client connects to. */
-export const addressZ = z.object({
+const addressZSchema = z.object({
   /** host is the hostname or IP address. */
   host: hostZ,
   /** port is the TCP port. Absent takes the default port of the owner. */
   port: zod.uint16.min(1).optional(),
 });
+type AddressZSchema = typeof addressZSchema;
+export interface AddressZ extends AddressZSchema {}
+/** Address is a host and an optional TCP port that a client connects to. */
+export const addressZ: AddressZ = addressZSchema;
 export interface Address extends z.infer<typeof addressZ> {}
-
-/**
- * Endpoint is a host and a port that a client connects to, for a protocol with no
- * default port.
- */
-export const endpointZ = z.object({
+const endpointZSchema = z.object({
   /** host is the hostname or IP address. */
   host: hostZ,
   /** port is the TCP or UDP port. */
   port: zod.uint16.min(1),
 });
+type EndpointZSchema = typeof endpointZSchema;
+export interface EndpointZ extends EndpointZSchema {}
+/**
+ * Endpoint is a host and a port that a client connects to, for a protocol with no
+ * default port.
+ */
+export const endpointZ: EndpointZ = endpointZSchema;
 export interface Endpoint extends z.infer<typeof endpointZ> {}

@@ -1880,6 +1880,13 @@ func (tnc *TankNodeConfig) Patch(c patch.Cursor) error {
 		return patch.OptionalValue(&tnc.Heads, c.Next())
 	case "supports":
 		return patch.OptionalValue(&tnc.Supports, c.Next())
+	case "nozzles":
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&tnc.Nozzles, c, func(def *TankNodeConfig) {
+				tnc.Nozzles = def.Nozzles
+			})
+		}
+		return patch.Map(&tnc.Nozzles, c)
 	case "caret_visible":
 		return patch.Value(&tnc.CaretVisible, c.Next())
 	case "scale_visible":

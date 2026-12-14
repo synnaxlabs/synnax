@@ -178,8 +178,11 @@ var _ = Describe("TS Filter Plugin", func() {
 					"filter.whereInputZ(\n  inputs,\n  () => whereInputZ,\n);",
 				"export const retrieveInputZ = <O extends z.core.$ZodShape>("+
 					"options: O) =>",
-				".strictObject({ ...filter.treeInputShape(whereInputZ), ...inputs, "+
-					"...options })",
+				"type InputsShape = typeof inputsShape;\ninterface Inputs extends "+
+					"InputsShape {}\nconst inputs: Inputs = inputsShape;",
+				"type TreeInputShape = ReturnType<typeof filter.treeInputShape<Where, "+
+					"WhereInput>>;",
+				".strictObject<TreeInputShape & Inputs & O>({",
 				`filter.split(input, ["and", "or", "not", "key", "name", "createdAt", `+
 					`"tags"]),`,
 			)
