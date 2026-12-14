@@ -167,7 +167,7 @@ func change[E gorp.Entry[string]](key string, f func(t *tagged)) apply {
 		return gorp.NewUpdate[string, E]().
 			Where(gorp.MatchKeys[string, E](key)).
 			Change(func(_ gorp.Context, e E) E {
-				f(fieldsOf(&e))
+				f(fieldsOf(e))
 				return e
 			}).
 			Exec(ctx, tx)
@@ -335,7 +335,7 @@ var _ = Describe("Write and reference tags", func() {
 			func(ctx context.Context) tagCase {
 				r := createRange(ctx, nil)
 				k := r.Key.String()
-				Expect(unmapped.NewCreate().Entries(&[]taggedUnmapped{
+				Expect(unmapped.NewCreate().Entries(&[]*taggedUnmapped{
 					{tagged{Key: "gone_once", In: k}},
 					{tagged{Key: "gone_twice", In: k, InToo: k}},
 				}).Exec(ctx, db)).To(Succeed())

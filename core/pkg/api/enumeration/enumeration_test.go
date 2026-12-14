@@ -389,7 +389,7 @@ func createHolders(ctx SpecContext, e enumeration.Key, keys ...string) {
 		entries[i] = holder{Key: k, Enumeration: e}
 	}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-		return holders.NewCreate().Entries(&entries).Exec(ctx, tx)
+		return holders.NewCreate().Entries(new(lo.ToSlicePtr(entries))).Exec(ctx, tx)
 	})).To(Succeed())
 	DeferCleanup(func(ctx SpecContext) {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

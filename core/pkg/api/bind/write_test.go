@@ -145,7 +145,7 @@ func openConfigs[E gorp.Entry[string]](ctx context.Context) *gorp.Table[string, 
 				OnDelete: gorp.Cascade,
 				Kind:     gorp.Place,
 				Targets: func(c E) []gorp.Target {
-					return []gorp.Target{gorp.NewTarget(task, (*c).GorpKey())}
+					return []gorp.Target{gorp.NewTarget(task, c.GorpKey())}
 				},
 			}),
 		},

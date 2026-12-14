@@ -332,7 +332,7 @@ func createHolders(ctx SpecContext, sym symbol.Key, keys ...string) {
 		return holder{Key: k, Symbol: sym}
 	})
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-		return holders.NewCreate().Entries(&entries).Exec(ctx, tx)
+		return holders.NewCreate().Entries(new(lo.ToSlicePtr(entries))).Exec(ctx, tx)
 	})).To(Succeed())
 	DeferCleanup(func(ctx SpecContext) {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
