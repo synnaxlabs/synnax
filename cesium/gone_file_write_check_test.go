@@ -13,6 +13,7 @@ import (
 	"context"
 	"encoding/binary"
 	"path"
+	"slices"
 	"strconv"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -91,7 +92,7 @@ var _ = Describe("Check: a channel with a data file that is gone", func() {
 
 			read := func(db *cesium.DB, from, to telem.TimeStamp) []int64 {
 				GinkgoHelper()
-				var found []int64
+				found := make([]int64, 0, 9)
 				for _, s := range MustSucceed(db.Read(
 					ctx, (from * sec).Range(to*sec), value,
 				)).Get(value).Series {
@@ -100,15 +101,15 @@ var _ = Describe("Check: a channel with a data file that is gone", func() {
 				return found
 			}
 			db, _ = openReporting(ctx, disk, opt)
-			// want holds the samples of each domain with a file and no lost bound.
-			want := []int64{30, 31, 32}
+			// kept holds the samples of each domain with a file and no lost bound.
+			kept := []int64{30, 31, 32}
 			if !c.deleted.IsZero() {
 				of := []cesium.ChannelKey{value}
 				if c.ofClock {
 					of = keys
 				}
 				Expect(db.DeleteTimeRange(ctx, of, c.deleted)).To(Succeed())
-				want = []int64{31, 32}
+				kept = kept[1:]
 			}
 			if c.backfill > 0 {
 				Expect(store(ctx, db, c.backfill)).To(Succeed())
@@ -118,7 +119,7 @@ var _ = Describe("Check: a channel with a data file that is gone", func() {
 			for _, from := range []int64{40, 50} {
 				Expect(store(ctx, db, from)).To(Succeed())
 			}
-			want = append(want, 40, 41, 42, 50, 51, 52)
+			want := slices.Concat(kept, []int64{40, 41, 42, 50, 51, 52})
 			Expect(read(db, 28, 60)).To(Equal(want))
 			Expect(db.Close()).To(Succeed())
 			db, _ = openReporting(ctx, disk, opt)
