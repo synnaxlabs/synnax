@@ -361,7 +361,7 @@ Every checksum is CRC32C (Castagnoli, initial value and final XOR `0xFFFFFFFF`) 
 | 16     | 8    | `uint64` | File offset of the first covered byte                                           |
 | 24     | 1    | `uint8`  | Kind: 1 segment, 2 check file, 3 log, 4 head, 5 part, 6 channel file, 7 rewrite |
 | 25     | 1    | `uint8`  | Segment kind: its data type code (RFC 0120). Other kinds: zero                  |
-| 26     | 2    | `uint16` | Format version of the file                                                      |
+| 26     | 2    | `uint16` | Format version of the file. Kind 7: the log format version                      |
 | 28     | 4    | `uint32` | Segment kind: its clock key. Other kinds: zero                                  |
 
 A block of another database, file, offset, kind, version, type, or clock fails its
@@ -497,11 +497,11 @@ as a candidate once: they copy its live ranges, checked, to a new segment, and t
 of the old segment go, by the rule above, when their pins drop. The orphan pass names
 the ones that parts hold (§5.5 step 10), and the compactor puts back the record of one
 at a time. The copy always goes in. When the progressions of a clock fail the half rule
-(§5.6), its copy is version 1, with a Kept record for the copy in the same entry. So no
-Kept record names a version 0 segment. A site that runs with `--no-update-backup` has no
-such backup and restores its own snapshot of the whole data directory, so its files are
-rewritable from the first start. A binary refuses to open on a format version it does
-not know.
+(§5.6), or the encoding refuses a repeated stamp, its copy is version 1, with a Kept
+record for the copy in the same entry. So no Kept record names a version 0 segment. A
+site that runs with `--no-update-backup` has no such backup and restores its own
+snapshot of the whole data directory, so its files are rewritable from the first start.
+A binary refuses to open on a format version it does not know.
 
 ### 5.2 Pointer log
 
@@ -986,29 +986,30 @@ to a writer, and the Core and its other writers go on.
   of its length (today `GCConfig`, `cesium/delete.go:36`), with its padding counted, the
   compactor copies the live ranges to a new segment. After the last byte of the copy it
   writes the entry of the rewrite (a Create and a Replace), the length of the entry, the
-  log format version, and a CRC32C of them over a place of kind 7 with the offset of the
-  entry. Then it syncs the file and its directory and logs that entry. The file length
-  is never data (§5.1), so no read sees those bytes, and a repair that lost the entry in
-  the log takes it from the copy (§6.0 step 2). Time ranges and alignments do not
-  change. Progression encoding is the same copy and Replace. Both skip version 0
-  segments unless `WithVersion0Rewritable` (§5.1), pick only a segment whose sealing
-  entry is acked, and rewrite one segment to one segment. A version 2 segment is never
-  compacted: it holds at most half the bytes of its stamps, and it is unlinked when
-  nothing in it is live.
+  log format version, and a CRC32C of them over a place of kind 7: the file identity of
+  the new segment, the file offset of the entry, and the log format version. Then it
+  syncs the file and its directory and logs that entry. The file length is never data
+  (§5.1), so no read sees those bytes, and a repair that lost the entry in the log takes
+  it from the copy (§6.0 step 2). Time ranges and alignments do not change. Progression
+  encoding is the same copy and Replace. Both skip version 0 segments unless
+  `WithVersion0Rewritable` (§5.1), pick only a segment whose sealing entry is acked, and
+  rewrite one segment to one segment. A version 2 segment is never compacted: it holds
+  at most half the bytes of its stamps, and it is unlinked when nothing in it is live.
 - **Progression try**: A sealed version 1 clock segment with 2 blocks or more live and
   no Kept mark is a candidate of encoding. The compactor tries it once. The try ends in
-  a Replace, or in a Kept record when the result is more than half the size. The head
-  keeps the mark, so the segment can go to a part and is never tried again. A segment
-  whose live record a part holds is no candidate of any rewrite, also when a later open
-  has other limits or a delete puts the record back uncut. The one exception is a
-  version 0 segment that §5.1 makes rewritable: its copy always goes in, so a Kept names
-  that copy, which is new, and never the old segment. So the head, or the log after it,
-  always holds the segment that a Kept names. A pass does the rewrites that free space
-  first, then one try or one copy of a version 0 segment at a time, and looks for new
-  space to free between two of them. So a delete on a full disk does not wait while the
-  compactor encodes old segments, such as each clock segment that the conversion made.
-  The tries go on after the last segment that the pass before tried, and wrap around, so
-  a clock that deletes keep changing holds up no other.
+  a Replace, or in a Kept record when the result is more than half the size or the
+  encoding refuses the segment, as for a repeated stamp. The head keeps the mark, so the
+  segment can go to a part and is never tried again. A segment whose live record a part
+  holds is no candidate of any rewrite, also when a later open has other limits or a
+  delete puts the record back uncut. The one exception is a version 0 segment that §5.1
+  makes rewritable: its copy always goes in, so a Kept names that copy, which is new,
+  and never the old segment. So the head, or the log after it, always holds the segment
+  that a Kept names. A pass does the rewrites that free space first, then one try or one
+  copy of a version 0 segment at a time, and looks for new space to free between two of
+  them. So a delete on a full disk does not wait while the compactor encodes old
+  segments, such as each clock segment that the conversion made. The tries go on after
+  the last segment that the pass before tried, and wrap around, so a clock that deletes
+  keep changing holds up no other.
 
 ### 5.7 Alignment
 
@@ -1208,8 +1209,9 @@ the first write takes over only durable commits.
   clock (RFC 0120 §4.11, hard rule 4). These checks run before continuation leases a key
   or makes a file, so a refused open costs neither.
 - **At commit**: Cesium refuses a commit whose time range overlaps any stored pointer or
-  reaches another claim. The commits of one writer only touch. Stamps strictly increase
-  within each segment, so out-of-order writes stay refused.
+  reaches another claim. The commits of one writer only touch. The stamps that a write
+  adds to a segment strictly increase, so out-of-order writes stay refused. Only a
+  converted segment can repeat a stamp (§9 step 3).
 - **Stored time**: On one key, the time between two stored samples whose alignments
   follow each other counts as stored, also when they lie in two files, as when a stretch
   goes on in a new clock segment. The open, the commit, and continuation check it. A
@@ -1735,9 +1737,10 @@ update backup of RFC 0102.
    each index pointer and of each data piece) is compared with its index pointer's time
    range. A last stamp that does not fit cuts that pointer back, by a binary search, to
    the last good stamp in its range. A search steps over lost stamps to the next good
-   one. The check pass (§5.1) finds stamps that do not rise inside a pointer later, and
-   lists each cut. An index pointer whose first stamp does not fit has one of three
-   outcomes, by where that stamp lies, and none drops samples with no warning:
+   one. The check pass (§5.1) later finds the bad stamps inside a pointer, those that
+   fall or that repeat right after a bad one, and lists each cut. An index pointer whose
+   first stamp does not fit has one of three outcomes, by where that stamp lies, and
+   none drops samples with no warning:
    - In the range of the pointer before it, as when a write after a roll repeats the
      last committed stamp: the conversion cuts exactly the repeated samples, of the
      clock and of each key that it times, and keeps the earlier ones. A warning names
@@ -1754,12 +1757,15 @@ update backup of RFC 0102.
    Equal stamps inside an index pointer stay, with every sample of each key that they
    time: `core/v0.62.0` stored them, and only a new write must rise strictly. Two
    pointers of one clock never share a stamp, so the repeats of the last stamp of a full
-   clock file at the front of the next one go, by the first case above. That is at most
-   one commit for each full clock file, since `core/v0.62.0` refuses the next commit
-   that ends on that stamp. A data file can end inside a group of equal stamps at
-   another place than its clock file. Its next data pointer then takes the position
-   right after the last sample of the pointer before it, not the first stamp of the
-   group, so no data sample goes and each keeps its stamp.
+   clock file at the front of the next one go, by the first case above: `core/v0.62.0`
+   starts the time range of the next pointer 1 ns after that stamp, so its first stamp
+   lies in the range of the pointer before it. Only a range that starts at or below that
+   stamp makes the pointer empty, by the third case. That is at most one commit for each
+   full clock file, since `core/v0.62.0` refuses the next commit that ends on that
+   stamp. A data file can end inside a group of equal stamps at another place than its
+   clock file. Its next data pointer then takes the position right after the last sample
+   of the pointer before it, not the first stamp of the group, so no data sample goes
+   and each keeps its stamp.
 
    The samples of lost stamps at the end of an index pointer go. When the old file gives
    the number of those stamps, the data after them goes on at its own place. A data
