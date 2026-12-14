@@ -27,12 +27,13 @@ func Enum[E interface {
 }
 
 // KnownEnums converts protobuf strings to the string enum E, and drops each value that
-// no member of E has. It returns nil for nil values.
+// no member of E has. It returns nil for no values, as protobuf does not tell an empty
+// list from an absent one.
 func KnownEnums[E interface {
 	~string
 	IsValid() bool
 }](values []string) []E {
-	if values == nil {
+	if len(values) == 0 {
 		return nil
 	}
 	known := make([]E, 0, len(values))
