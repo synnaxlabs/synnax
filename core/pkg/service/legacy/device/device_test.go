@@ -170,7 +170,8 @@ var _ = Describe("Service", func() {
 		It("Should fail when the transaction is closed", func(ctx SpecContext) {
 			closed := db.OpenTx()
 			Expect(closed.Close()).To(Succeed())
-			Expect(svc.Delete(ctx, closed, "any")).ToNot(Succeed())
+			Expect(svc.Delete(ctx, closed, "any")).
+				To(MatchError(ContainSubstring("the transaction has ended")))
 		})
 
 		It("Should do nothing for a key that names no device", func(ctx SpecContext) {
