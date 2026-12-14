@@ -21,22 +21,25 @@ x::errors::Error Config::load_args(x::args::Parser &args) {
     this->retry.override(args);
     this->arc.override(args);
     this->remote_info.override(args);
-    const auto enable = check_integrations(
-        args,
+    const auto enable_raw = args.field(
         "enable-integrations",
-        args.field("enable-integrations", std::vector<std::string>{})
+        std::vector<std::string>{}
     );
-    const auto disable = check_integrations(
-        args,
+    const auto disable_raw = args.field(
         "disable-integrations",
-        args.field("disable-integrations", std::vector<std::string>{})
+        std::vector<std::string>{}
     );
-    if (!enable.empty() && !disable.empty())
+    const auto enable = check_integrations(args, "enable-integrations", enable_raw);
+    const auto disable = check_integrations(args, "disable-integrations", disable_raw);
+    if (!enable_raw.empty() && !disable_raw.empty())
         args.field_err(
             "enable-integrations",
             "cannot be used with --disable-integrations"
         );
-    else if (!enable.empty()) {
+    else if (!enable_raw.empty()) {
+        if (enable.empty())
+            LOG(WARNING) << "[driver] --enable-integrations names no integration "
+                            "that this Driver runs, so no integration runs";
         this->integrations.clear();
         for (const auto &i: enable)
             if (std::ranges::find(this->integrations, i) == this->integrations.end())
