@@ -130,7 +130,7 @@ type logKey struct {
 	w    *segment.Writer
 	id   uint64
 	// committed is the committed stream length, and dirty is true when bytes since the
-	// last sync are unsynced.
+	// last sync are unsynced, or when the file is new.
 	committed int64
 	dirty     bool
 	// frame is the last frame that held a series of the key.
@@ -709,6 +709,9 @@ func (w *logWriter) append(ctx context.Context, lk *logKey, p []byte) error {
 			DataType: uint8(lk.code),
 		})
 		lk.h, lk.w, lk.id, lk.committed = h, sw, id, 0
+		// The log must not name the file before its directory entry is durable, also
+		// when the write below fails.
+		lk.dirty = true
 	}
 	if err := lk.w.Write(p); err != nil {
 		return err
@@ -1297,7 +1300,7 @@ var errWaitEnded = errors.New("the wait for stamps ended")
 // durable. The end of ctx in any other wait is not such an end.
 func waitEnded(err error) bool { return errors.Is(err, errWaitEnded) }
 
-// sync syncs every segment with unsynced bytes, then logs the records since the last
+// sync syncs every segment that is new or dirty, then logs the records since the last
 // sync and waits until they are durable. It first waits until the stamps of the commits
 // against the stored stamps of the clock are durable, so the log never holds its data
 // before the stamps. When ctx ends first, sync returns its error, and the commits stay
