@@ -201,6 +201,26 @@ inline std::vector<std::string> built_integrations() {
     return integrations;
 }
 
+/// @brief binds an error to field of parser for each value that names no integration
+/// in built_integrations. The error lists the integrations this build runs.
+template<typename Parser>
+void check_integrations(
+    Parser &parser,
+    const std::string &field,
+    const std::vector<std::string> &values
+) {
+    const auto built = built_integrations();
+    std::string valid;
+    for (const auto &i: built)
+        valid += (valid.empty() ? "" : ", ") + i;
+    for (const auto &v: values)
+        if (std::ranges::find(built, v) == built.end())
+            parser.field_err(
+                field,
+                "\"" + v + "\" is not an integration this Driver runs. Valid: " + valid
+            );
+}
+
 /// @brief the configuration information necessary for running the driver. See
 /// resolve for the sources it loads, in increasing order of priority.
 struct Config {
