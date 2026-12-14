@@ -3323,14 +3323,14 @@ func validateVariant(
 		c.report(d)
 		return
 	}
-	if _, isStruct := variantType.Form.(resolution.StructForm); !isStruct {
+	variantForm, isStruct := variantType.Form.(resolution.StructForm)
+	if !isStruct {
 		d := diagnostics.Errorf(nil,
 			"union %s variant %q must reference a struct type, got: %s",
 			typ.Name, variant.Name, variantType.QualifiedName)
 		c.report(d)
 		return
 	}
-	variantForm := variantType.Form.(resolution.StructForm)
 	for _, f := range resolution.UnifiedFields(variantType, c.table) {
 		if conflictsWithBase(f, variant, variantForm, baseFields) {
 			c.report(diagnostics.Errorf(
