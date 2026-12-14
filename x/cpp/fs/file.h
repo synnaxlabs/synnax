@@ -112,11 +112,10 @@ struct Disk {
         return file.sync();
     };
     /// @brief returns after the entries of a directory are on the disk.
-    std::function<x::errors::Error(const std::filesystem::path &)> sync_dir =
-        [](const std::filesystem::path &dir) { return fs::sync_dir(dir); };
+    std::function<x::errors::Error(const std::filesystem::path &)>
+        sync_dir = &fs::sync_dir;
     /// @brief removes a file, and returns after the removal is on the disk.
-    std::function<x::errors::Error(const std::filesystem::path &)> remove =
-        [](const std::filesystem::path &path) { return fs::remove(path); };
+    std::function<x::errors::Error(const std::filesystem::path &)> remove = &fs::remove;
 };
 
 /// @brief renames from to to, and replaces a file at to, also one that other handles
