@@ -121,8 +121,8 @@ named output, `return result` fails with
 | Expression in a flow | `median3(pt_1, pt_2, pt_3) -> tank_pt` | By position: inputs, then triggers.                              |
 | Function body        | `scale(6.895, v)`                      | By position: inputs, then triggers.                              |
 
-A call that starts a flow and gives a value to each trigger is an expression. It reads
-each channel in its arguments:
+A call that starts a flow and gives a value to every input and then every trigger, by
+position, is an expression. It reads each channel in its arguments:
 
 ```arc channels="pt_1, pt_2, pt_3, tank_pt" bodies="median3"
 func median3() {a f64, b f64, c f64} f64 {

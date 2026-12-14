@@ -3265,7 +3265,7 @@ func (p *inputParser) parse(
 	// does any literal variable with no write sites in the source. Any
 	// other value variable stamps a var ref to its node instead.
 	if n := parser.ExpressionName(expr); n.Head != "" {
-		if value, typ, ok, done := p.parseName(expr, n, paramType, paramName); done {
+		if value, typ, ok, done := p.parseName(expr, n, paramType); done {
 			return value, typ, ok
 		}
 	}
@@ -3297,7 +3297,6 @@ func (p *inputParser) parseName(
 	expr parser.IExpressionContext,
 	n parser.Name,
 	paramType types.Type,
-	paramName string,
 ) (value any, typ types.Type, ok, done bool) {
 	sym, err := p.ctx.Scope.ResolveName(p.ctx, n)
 	if err != nil {
