@@ -157,6 +157,8 @@ const EDGE_SCROLL_RATE = 0.2;
 interface InternalState extends Paint {
   render: render.Context;
   handleError: status.ErrorHandler;
+  // The font of the time beside a dragged thumb.
+  dragTimeFont: string;
   telem: telem.MemoizedSource<LogEntry[], LogSource>;
   configs: Record<string, log.ChannelEntry>;
   // Display name per channel (alias if set, otherwise server name).
@@ -250,6 +252,7 @@ export class Log
     });
     i.theme = theming.use(ctx);
     i.font = theme.fontString(i.theme, { level: s.font, variant: "code" });
+    i.dragTimeFont = theme.fontString(i.theme, { level: "small", variant: "numeric" });
     let restored: string | null = null;
     if (this.renderKey === "") {
       this.renderKey = `${this.type}-${this.key}`;
@@ -509,8 +512,10 @@ export class Log
     drawScrollbar(canvas, lines, paint, scrollbar);
     const { dragProgress, timeZone } = this.state;
     if (dragProgress < 0) return;
-    const time = scrollbar.track(dragProgress).time.toPreciseString(timeZone);
-    drawDragTime(canvas, lines, paint, scrollbar, time);
+    const text = scrollbar.track(dragProgress).time.toPreciseString(timeZone);
+    const font = paint.dragTimeFont;
+    const width = paint.render.text.width(text, font);
+    drawDragTime(canvas, lines, paint, scrollbar, { text, font, width });
   }
 
   afterDraw({ lines, rows, scrollbar, position }: Layout): void {

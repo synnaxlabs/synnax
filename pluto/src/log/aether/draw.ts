@@ -10,6 +10,7 @@
 import type { theme } from "@synnaxlabs/lyra/theme";
 import { box, color, xy } from "@synnaxlabs/x";
 
+import { card } from "@/lineplot/card/aether";
 import {
   CONTENT_PADDING,
   type Lines,
@@ -152,15 +153,15 @@ export const drawScrollbar = (
     radius: Math.round(t.sizes.border.radius.tiny * t.sizes.base),
   });
 
-/** Draws a time beside a dragged thumb. */
+/** Draws a time beside a dragged thumb, in a font of a given width. */
 export const drawDragTime = (
   canvas: draw2d.Canvas,
-  { region: reg, charWidth, lineHeight }: Lines,
-  { theme: t, font, textColor }: Paint,
+  { region: reg, lineHeight }: Lines,
+  { theme: t, textColor }: Paint,
   { y, height }: Scrollbar,
-  text: string,
+  { text, font, width: textWidth }: { text: string; font: string; width: number },
 ): void => {
-  const width = text.length * charWidth + CONTENT_PADDING * 2;
+  const width = textWidth + CONTENT_PADDING * 2;
   const region = box.construct(
     {
       x: box.right(reg) - SCROLLBAR_WIDTH - CONTENT_PADDING - width,
@@ -168,16 +169,12 @@ export const drawDragTime = (
     },
     { width, height: lineHeight },
   );
-  canvas.box({
-    region,
-    fill: t.colors.gray.l1,
-    stroke: t.colors.gray.l5,
-    radius: Math.round(t.sizes.border.radius.tiny * t.sizes.base),
-  });
+  card.draw(canvas, t, region);
   canvas.text({
     text,
     font,
     color: textColor,
-    position: { x: box.left(region) + CONTENT_PADDING, y: box.top(region) },
+    position: { x: box.left(region) + CONTENT_PADDING, y: box.center(region).y },
+    align: "center",
   });
 };
