@@ -312,8 +312,10 @@ func (p MoveTabPayload) Handle(state Panel) (Panel, error) {
 					idx--
 				}
 			}
+			// An index past the leaf's end is a drop position invalidated between the
+			// gesture and the dispatch. It clamps to the end.
 			if idx < 0 || idx > len(leaf.Tabs) {
-				return LeafNode{}, errIndexOutOfRange
+				idx = len(leaf.Tabs)
 			}
 			tabs := make([]Tab, 0, len(leaf.Tabs)+1)
 			tabs = append(tabs, leaf.Tabs[:idx]...)
