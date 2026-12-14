@@ -63,7 +63,9 @@ export const DropZone = ({
       justify="center"
       bordered
       rounded="small"
-      borderColor={draggingOver ? 9 : 6}
+      borderColor={6}
+      data-droppable={draggingOver || undefined}
+      data-drag-over={draggingOver || undefined}
       onDragLeave={handleDragLeave}
       onClick={onClick}
       {...dropProps}
