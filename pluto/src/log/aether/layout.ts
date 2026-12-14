@@ -135,14 +135,45 @@ const sameDay = (a: LogEntry, b: LogEntry, timeZone: TimeZone): boolean =>
 // monospace font.
 const WIDE = /[ᄀ-ᅟ⺀-꓏가-힣豈-﫿︰-﹯＀-｠￠-￦\ud800-\udbff]/;
 
-/** @returns the columns that the characters of value from start to end take. */
-export const columnsOf = (value: string, start: number, end: number): number => {
-  let columns = 0;
-  for (let i = start; i < end; i++) columns += WIDE.test(value[i]) ? 2 : 1;
-  return columns;
+const isLowSurrogate = (code: number): boolean => code >= 0xdc00 && code <= 0xdfff;
+
+// Returns the width of the character at i in columns. The second half of a surrogate
+// pair takes none, since the first half takes both.
+const widthAt = (value: string, i: number): number => {
+  if (isLowSurrogate(value.charCodeAt(i))) return 0;
+  return WIDE.test(value[i]) ? 2 : 1;
 };
 
-const isLowSurrogate = (code: number): boolean => code >= 0xdc00 && code <= 0xdfff;
+/**
+ * @returns the column of the character at index in the row's value, counted from the
+ * left of the row. A negative number draws its sign one column left of the value.
+ */
+export const columnOf = (row: Row, index: number): number => {
+  const sign = row.first && row.value[0] === "-" ? -1 : 0;
+  let columns = index;
+  if (row.wide) {
+    columns = 0;
+    for (let i = 0; i < index; i++) columns += widthAt(row.value, i);
+  }
+  return row.prefix.length + sign + columns;
+};
+
+/**
+ * @returns the index in the row's value of the character boundary nearest column, or
+ * -1 when column is left of the value.
+ */
+export const indexAt = (row: Row, column: number): number => {
+  let at = columnOf(row, 0);
+  if (column < at) return -1;
+  let i = 0;
+  for (; i < row.value.length; i++) {
+    const width = widthAt(row.value, i);
+    if (width > 0 && column < at + width / 2) break;
+    at += width;
+  }
+  // A boundary never splits a surrogate pair.
+  return i < row.value.length && isLowSurrogate(row.value.charCodeAt(i)) ? i + 1 : i;
+};
 
 // Returns where each row of a value with wide characters starts. A row never splits a
 // surrogate pair.

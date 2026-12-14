@@ -10,9 +10,11 @@
 import type { theme } from "@synnaxlabs/lyra/theme";
 import { box, color, xy } from "@synnaxlabs/x";
 
+import { LINE_END, type Points } from "@/log/aether/input";
 import {
-  columnsOf,
+  columnOf,
   CONTENT_PADDING,
+  formatEntry,
   type Lines,
   type Row,
   type Scrollbar,
@@ -80,39 +82,56 @@ export interface Paint extends Palette {
 }
 
 /**
- * Draws one band behind the rows from the first to the last that shows an entry from
- * first to last.
+ * Draws the selection behind the rows. Rows the selection holds whole get one band
+ * across the region, and a row it holds part of gets a box behind those characters. A
+ * day row is whole when the selection runs on past both of its sides.
  */
 export const drawSelection = (
   canvas: draw2d.Canvas,
-  { region, lineHeight: lh }: Lines,
+  lines: Lines,
   { selectionColor, selectionOffsetY }: Paint,
   rows: Row[],
-  [first, last]: [number, number],
+  { start, end }: Points,
 ): void => {
-  const selected = ({ entry, day }: Row) =>
-    day !== true && entry >= first && entry <= last;
-  const start = rows.findIndex(selected);
-  if (start === -1) return;
-  const end = rows.findLastIndex(selected);
-  canvas.box({
-    region: box.construct(
-      xy.translate(box.topLeft(region), {
-        x: 0,
-        y: start * lh + CONTENT_PADDING + selectionOffsetY,
-      }),
-      { width: box.width(region), height: (end - start + 1) * lh },
-    ),
-    fill: selectionColor,
+  const { region, lineHeight: lh, charWidth } = lines;
+  const left = box.left(region);
+  const top = box.top(region) + CONTENT_PADDING + selectionOffsetY;
+  const fill = (x: number, y: number, width: number, height: number) =>
+    canvas.box({
+      region: box.construct({ x, y }, { width, height }),
+      fill: selectionColor,
+    });
+  // The first row of the band of whole rows that the loop is in, or -1.
+  let band = -1;
+  const flush = (i: number): void => {
+    if (band >= 0) fill(left, top + band * lh, box.width(region), (i - band) * lh);
+    band = -1;
+  };
+  rows.forEach((row, i) => {
+    const from = row.entry === start.entry ? start.char : 0;
+    const to = row.entry === end.entry ? end.char : LINE_END;
+    const inside = row.entry >= start.entry && row.entry <= end.entry;
+    const whole =
+      row.day === true
+        ? row.entry > start.entry && row.entry <= end.entry
+        : inside && from === 0 && to === LINE_END;
+    if (whole) {
+      if (band < 0) band = i;
+      return;
+    }
+    flush(i);
+    if (!inside || row.day === true) return;
+    const { prefix } = formatEntry(lines, lines.entries[row.entry]);
+    const valueStart = prefix.length + row.start;
+    const a = Math.max(from, row.first ? 0 : valueStart);
+    const b = Math.min(to, valueStart + row.value.length);
+    if (a >= b) return;
+    const column = (char: number): number =>
+      char < valueStart ? char : columnOf(row, char - valueStart);
+    const x = left + CONTENT_PADDING + column(a) * charWidth;
+    fill(x, top + i * lh, (column(b) - column(a)) * charWidth, lh);
   });
-};
-
-// Returns the column of the character at index in the row's value. A negative number
-// draws its sign one column left of the value.
-const columnOf = (row: Row, index: number): number => {
-  const sign = row.first && row.value[0] === "-" ? -1 : 0;
-  const columns = row.wide ? columnsOf(row.value, 0, index) : index;
-  return row.prefix.length + sign + columns;
+  flush(rows.length);
 };
 
 /**
