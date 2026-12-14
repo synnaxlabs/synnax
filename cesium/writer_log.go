@@ -129,8 +129,8 @@ type logKey struct {
 	h    *segment.Handle
 	w    *segment.Writer
 	id   uint64
-	// committed is the committed stream length, and dirty is true when bytes since the
-	// last sync are unsynced.
+	// committed is the committed stream length, and dirty is true when the file is new
+	// or has bytes since the last sync.
 	committed int64
 	dirty     bool
 	// frame is the last frame that held a series of the key.
@@ -709,6 +709,9 @@ func (w *logWriter) append(ctx context.Context, lk *logKey, p []byte) error {
 			DataType: uint8(lk.code),
 		})
 		lk.h, lk.w, lk.id, lk.committed = h, sw, id, 0
+		// The log must not name the file before its directory entry is durable, also
+		// when the write below fails.
+		lk.dirty = true
 	}
 	if err := lk.w.Write(p); err != nil {
 		return err
