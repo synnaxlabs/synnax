@@ -97,19 +97,21 @@ const GUARDED = (
 // methods request. The Console asks once for the methods and again for the providers;
 // null providers fail that second request, and null methods fail both, as a Core older
 // than the methods endpoint does. A token opens a session for any code, and without one
-// the server rejects every code.
+// the server rejects every code. A held promise delays the answer to the providers
+// request until it resolves.
 const serveAuth = async (
   methods: string[] | null,
   providers: auth.OIDCLogin[] | null = [],
   onServed?: () => void,
   token?: string,
+  held?: Promise<void>,
 ): Promise<Session.Core.Core> => {
   // the local auth server answers outside any act
   disableActEnvironment();
   let methodsRequests = 0;
   const server = createServer((req, res) => {
     req.resume();
-    req.on("end", () => {
+    req.on("end", async () => {
       if (token != null && req.url?.endsWith("/auth/session/create") === true) {
         res.setHeader("Content-Type", "application/json");
         res.end(JSON.stringify({ token, session: SESSION }));
@@ -117,6 +119,7 @@ const serveAuth = async (
       }
       const isMethods = req.url?.endsWith("/auth/methods") === true;
       if (isMethods) methodsRequests += 1;
+      if (isMethods && methodsRequests > 1) await held;
       if (methods == null || !isMethods || (providers == null && methodsRequests > 1)) {
         res.statusCode = 404;
         res.end(onServed);
@@ -499,6 +502,27 @@ describe("Auth login", () => {
       ),
     );
     await expectAlways(() => expect(screen.queryByText(INVITE_CONTROL)).toBeNull());
+  });
+
+  it("should go back to the Cores after a failed provider read hides the invite", async () => {
+    let release = (): void => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const core = await serveAuth(["oidc"], null, undefined, undefined, held);
+    const { container, statuses } = await renderLogin(core);
+    fireEvent.click(await screen.findByText(ALPHA.name));
+    fireEvent.click(await screen.findByText(INVITE_CONTROL));
+    await screen.findByLabelText(INVITE_LABEL);
+    release();
+    await vi.waitFor(() =>
+      expect(statuses().map((s) => s.message)).toContain(
+        "Failed to retrieve the login providers",
+      ),
+    );
+    expect(screen.queryByLabelText(INVITE_LABEL)).toBeNull();
+    fireEvent.click(getBySelector(container, BACK));
+    expect(await screen.findByText(BETA.name)).toBeTruthy();
   });
 
   it("should start a browser login through a provider", async () => {

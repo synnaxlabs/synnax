@@ -288,6 +288,8 @@ export const Login = (): ReactElement => {
     unfinished.current = null;
   };
   const [inviteRevealed, setInviteRevealed] = useState(linked != null);
+  // a failed provider read can withdraw the offer of a revealed field
+  const inviteShown = inviteOffered && inviteRevealed;
   const [inviteCode, setInviteCode] = useState(linked?.code ?? "");
   const [redeeming, setRedeeming] = useState(false);
   const mounted = useRef(false);
@@ -482,7 +484,7 @@ export const Login = (): ReactElement => {
       ) : (
         <Flex.Box y gap="huge" className={CSS.BE("login", "form")} grow>
           {/* an invite has its own way back */}
-          {servingCore == null && !inviteRevealed && (
+          {servingCore == null && !inviteShown && (
             <Button.Button
               variant="text"
               className={CSS.BE("login", "back")}
@@ -506,7 +508,7 @@ export const Login = (): ReactElement => {
             >
               <PlatformShell.Mark />
               <Flex.Box y align="center" gap="medium" full="x">
-                {inviteOffered && inviteRevealed && (
+                {inviteShown && (
                   <Input.Item label="Invite code" full="x" padHelpText>
                     {linked == null ? (
                       <Input.Text
