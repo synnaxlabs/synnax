@@ -17,6 +17,9 @@ from log import Log
 
 # A run waits this long between two reads of its status, to spare the API.
 CHECK_INTERVAL = sy.TimeSpan.MINUTE
+# A failed job counts as cut only if it ended after the last poll that found its
+# instance running, less this slack for the clocks of GitHub and the controller.
+SLACK = 10 * sy.TimeSpan.SECOND
 
 
 def outside(
@@ -52,6 +55,8 @@ class Reruns:
         self.waiting: dict[int, sy.TimeStamp] = {}
         # Every run seen cut, so a run is handled once.
         self.seen: set[int] = set()
+        # When each runner's instance was last found running.
+        self.up: dict[str, sy.TimeStamp] = {}
 
     def step(
         self,
@@ -70,10 +75,15 @@ class Reruns:
         :param commanded: The time and value of the scaler's last start (True) or stop
             (False) of each runner's instance.
         """
+        self.up |= {r: now for r, state in states.items() if state == "running"}
         for runner, (run, ended) in sorted(cut.items()):
             if run in self.seen or not outside(
                 states.get(runner), commanded.get(runner), ended=ended
             ):
+                continue
+            # A job that failed while its instance still ran was not cut by the stop.
+            up = self.up.get(runner)
+            if ended is not None and up is not None and ended < up - SLACK:
                 continue
             self.seen.add(run)
             self.waiting[run] = now

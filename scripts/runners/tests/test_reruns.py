@@ -57,9 +57,10 @@ def step(
     state: str = "stopping",
     commanded: tuple[sy.TimeStamp, bool] | None = (STARTED, True),
     now: sy.TimeStamp = NOW,
+    ended: sy.TimeStamp | None = ENDED,
 ) -> None:
     r.step(
-        cut={RUNNER: (RUN, ENDED)},
+        cut={RUNNER: (RUN, ended)},
         states={RUNNER: state},
         commanded={} if commanded is None else {RUNNER: commanded},
         now=now,
@@ -148,6 +149,32 @@ class TestReruns:
         step(reruns, commanded=(ENDED, False))
         assert server.reruns == []
         assert run_reads(server) == 0
+
+    def test_should_rerun_a_job_that_ended_as_the_instance_went_down(
+        self, reruns: Reruns, server: Server
+    ) -> None:
+        server.runs[RUN] = run()
+        step(reruns, state="running", now=NOW - 5 * sy.TimeSpan.SECOND)
+        step(reruns)
+        assert server.reruns == [RUN]
+
+    def test_should_not_rerun_a_job_that_failed_before_the_stop(
+        self, reruns: Reruns, server: Server
+    ) -> None:
+        server.runs[RUN] = run()
+        before = NOW - sy.TimeSpan.MINUTE
+        step(reruns, state="running", now=NOW - 5 * sy.TimeSpan.SECOND, ended=before)
+        step(reruns, ended=before)
+        assert server.reruns == []
+        assert run_reads(server) == 0
+
+    def test_should_rerun_a_job_in_progress_at_the_stop(
+        self, reruns: Reruns, server: Server
+    ) -> None:
+        server.runs[RUN] = run()
+        step(reruns, state="running", now=NOW - 5 * sy.TimeSpan.SECOND, ended=None)
+        step(reruns, ended=None)
+        assert server.reruns == [RUN]
 
     def test_should_read_a_waiting_run_once_per_interval(
         self, reruns: Reruns, server: Server
