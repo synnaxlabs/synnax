@@ -33,7 +33,7 @@ import (
 	kafkaclusterversions "github.com/synnaxlabs/synnax/pkg/service/kafka/cluster/versions"
 	labelversions "github.com/synnaxlabs/synnax/pkg/service/label/versions"
 	labjackdeviceversions "github.com/synnaxlabs/synnax/pkg/service/labjack/device/versions"
-	legacydeviceversions "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions"
+	legacydeviceversions "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions/v2"
 	lineplotversions "github.com/synnaxlabs/synnax/pkg/service/lineplot/versions"
 	logversions "github.com/synnaxlabs/synnax/pkg/service/log/versions"
 	modbusserverversions "github.com/synnaxlabs/synnax/pkg/service/modbus/server/versions"

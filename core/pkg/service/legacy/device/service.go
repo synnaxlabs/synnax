@@ -105,7 +105,7 @@ func (s *Service) Delete(ctx context.Context, tx gorp.Tx, keys ...Key) error {
 	}
 	owners := make([]resource.ID, 0, len(keys))
 	for _, k := range held(all, keys) {
-		owners = append(owners, ResourceID(k))
+		owners = append(owners, Device{Key: k}.ResourceID())
 	}
 	if err := s.status.NewWriter(tx).DeleteOwned(ctx, owners...); err != nil {
 		return err
