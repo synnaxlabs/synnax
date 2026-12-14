@@ -719,6 +719,20 @@ var _ = Describe("Place", func() {
 			)).To(Equal(unplaced))
 		})
 
+		It("Should not end a gap at a domain that starts where the gap does", func(
+			ctx SpecContext,
+		) {
+			create(ctx, 1, cut, 10, 20, 30)
+			db := DeferClose(open())
+			unplaced := db.Unplaced()
+			Expect(unplaced).To(HaveLen(1))
+			taker := cut.Start.SpanRange(telem.Second)
+			writeDomain(ctx, db, taker, []byte{1, 1, 1, 1})
+			Expect(db.UnplacedIn(ctx, taker, none)).To(BeEmpty())
+			Expect(db.UnplacedIn(ctx, cut.Start.Range(30*telem.SecondTS), none)).
+				To(Equal(unplaced))
+		})
+
 		It("Should leave a domain whose data file is gone", func(ctx SpecContext) {
 			create(ctx, 1, lost, 10, 20, 30)
 			b := MustSucceed(xfs.ReadFile(hooked.FS, "index.domain"))
