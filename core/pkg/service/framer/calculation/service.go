@@ -320,7 +320,15 @@ func (s *Service) update(ctx context.Context, ch channel.Channel) {
 
 // retryLater schedules a retry of key. A retry scheduled while Run stops is dropped
 // with the rest of the work of Run.
-func (s *Service) retryLater(key channel.Key) { _ = s.state.retries.Trigger(key) }
+func (s *Service) retryLater(key channel.Key) {
+	if err := errors.Skip(
+		s.state.retries.Trigger(key),
+		debounce.ErrStopped,
+	); err != nil {
+		s.cfg.L.Error("failed to schedule calculation retry",
+			zap.Error(err), zap.Stringer("channel", key))
+	}
+}
 
 // request adds a request for ch to the graph. When the channels that ch reads changed
 // during each compile, request holds the request as pending and schedules a retry. It

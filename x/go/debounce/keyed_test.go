@@ -134,7 +134,7 @@ var _ = Describe("Keyed", func() {
 				ShouldNot(Receive())
 		})
 
-		It("Should run callbacks of different keys at the same time", func() {
+		It("Should run one callback at a time", func() {
 			release := make(chan struct{})
 			k := newKeyed(debounce.KeyedConfig[string]{
 				Delay: 10 * time.Millisecond,
@@ -143,12 +143,15 @@ var _ = Describe("Keyed", func() {
 					<-release
 				},
 			})
-			DeferCleanup(func() { close(release) })
 			Expect(k.Trigger("a")).To(Succeed())
 			Expect(k.Trigger("b")).To(Succeed())
 			clk.Advance(10 * time.Millisecond)
 			Eventually(fired).Should(Receive())
+			Consistently(fired, 50*time.Millisecond, 10*time.Millisecond).
+				ShouldNot(Receive())
+			release <- struct{}{}
 			Eventually(fired).Should(Receive())
+			close(release)
 		})
 
 		It("Should cancel the running callback of a key on its next fire", func() {
@@ -166,7 +169,9 @@ var _ = Describe("Keyed", func() {
 			Eventually(fired).Should(Receive(Equal("a")))
 			Expect(k.Trigger("a")).To(Succeed())
 			clk.Advance(10 * time.Millisecond)
-			Eventually(causes).Should(Receive(MatchError(debounce.ErrSuperseded)))
+			Eventually(
+				causes,
+			).Should(Receive(MatchError(ContainSubstring("superseded"))))
 			Eventually(fired).Should(Receive(Equal("a")))
 		})
 

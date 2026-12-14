@@ -55,6 +55,7 @@ import (
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
+	"go.uber.org/zap"
 	"golang.org/x/sync/errgroup"
 )
 
@@ -407,8 +408,7 @@ func (a *readAccess) allows(ctx context.Context, id resource.ID) (bool, error) {
 }
 
 // Run resyncs the Arcs that commits change until ctx ends. A resync scheduled before
-// Run
-// starts runs when Run starts, and one scheduled after Run returns is dropped. A
+// Run starts runs when Run starts, and one scheduled after Run returns is dropped. A
 // second Run, or a Run after Close, returns an error.
 func (s *Service) Run(ctx context.Context) error {
 	if err := s.guard.Begin(); err != nil {
@@ -873,7 +873,11 @@ func (s *Service) openSyncs() (err error) {
 
 // trigger schedules key on k. A trigger after Run returns is dropped with the rest of
 // the work of Run.
-func trigger[K comparable](k *debounce.Keyed[K], key K) { _ = k.Trigger(key) }
+func trigger[K comparable](l *alamos.Logger, k *debounce.Keyed[K], key K) {
+	if err := errors.Skip(k.Trigger(key), debounce.ErrStopped); err != nil {
+		l.Error("failed to schedule arc resync", zap.Error(err))
+	}
+}
 
 func syncConfig[K comparable](
 	delay telem.TimeSpan,

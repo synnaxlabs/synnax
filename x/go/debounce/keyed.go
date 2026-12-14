@@ -40,9 +40,9 @@ type KeyedConfig[K comparable] struct {
 	//
 	// [OPTIONAL] - defaults to xtime.Real.
 	Clock xtime.Clock
-	// Callback is called once per fired key, on a child of the ctx of Run. Callbacks
-	// for different keys run at the same time. A new fire of a key cancels the ctx of
-	// its running callback with ErrSuperseded and waits for it to return.
+	// Callback is called once per fired key, on a child of the ctx of Run. One
+	// callback runs at a time. A new fire of a key cancels the ctx of its waiting or
+	// running callback.
 	//
 	// [REQUIRED]
 	Callback func(context.Context, K)
@@ -84,10 +84,8 @@ type Keyed[K comparable] struct {
 
 var (
 	// ErrStopped is the error of a Trigger after Run stops.
-	ErrStopped = errors.New("debounce: stopped")
-	// ErrSuperseded is the cause of the ctx of a callback that a new fire of its key
-	// cancels.
-	ErrSuperseded = errors.New("debounce: superseded by a new trigger")
+	ErrStopped    = errors.New("debounce: stopped")
+	errSuperseded = errors.New("debounce: superseded by a new trigger")
 )
 
 // window is a key's pending fire. fireAt slides forward with each trigger; capAt
@@ -172,6 +170,8 @@ func (k *Keyed[K]) run(ctx context.Context) {
 		timer     xtime.Timer
 		wg        sync.WaitGroup
 		callbacks = make(map[K]running)
+		// slot holds the one callback that runs.
+		slot = make(chan struct{}, 1)
 	)
 	defer func() {
 		k.mu.Lock()
@@ -207,7 +207,7 @@ func (k *Keyed[K]) run(ctx context.Context) {
 		for _, key := range due {
 			prev, ok := callbacks[key]
 			if ok {
-				prev.cancel(ErrSuperseded)
+				prev.cancel(errSuperseded)
 			}
 			cbCtx, cancel := context.WithCancelCause(ctx)
 			r := running{cancel: cancel, done: make(chan struct{})}
@@ -218,6 +218,12 @@ func (k *Keyed[K]) run(ctx context.Context) {
 				if ok {
 					<-prev.done
 				}
+				select {
+				case slot <- struct{}{}:
+				case <-cbCtx.Done():
+					return
+				}
+				defer func() { <-slot }()
 				k.cfg.Callback(cbCtx, key)
 			})
 		}

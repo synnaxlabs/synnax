@@ -130,7 +130,7 @@ func (s *Service) resyncImporting(ctx context.Context, _ struct{}) {
 	}
 	for _, a := range arcs {
 		if len(s.importsOf(a)) > 0 {
-			trigger(s.taskSync, syncKey{arc: a.Base().Key})
+			trigger(s.cfg.L, s.taskSync, syncKey{arc: a.Base().Key})
 		}
 	}
 }
