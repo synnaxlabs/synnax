@@ -9,6 +9,7 @@
 
 import { NotFoundError, sift } from "@synnaxlabs/client";
 import { createTestClient, waitForStreamLive } from "@synnaxlabs/client/testutil";
+import { renderHookSuspended } from "@synnaxlabs/pluto/testutil";
 import { deep } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, renderHook, waitFor } from "@testing-library/react";
@@ -108,11 +109,12 @@ describe("Sift environment queries", async () => {
     // A client made after the create has no cached copy, so the form retrieves it.
     const fresh = createTestClient();
     const wrapper = await createAsyncSynnaxWrapper({ client: fresh });
-    const { result } = renderHook(
+    const { result } = await renderHookSuspended(
       () => Sift.Environment.useForm({ query: { key: env.key } }),
       { wrapper },
     );
-    await waitFor(() => expect(result.current.form.value().name).toBe(env.name));
+    expect(result.current.form.value().name).toBe(env.name);
+    expect(result.current.form.value().apiKey).toBe("");
     await act(async () => expect(await result.current.saveAsync()).toBe(false));
     act(() => {
       result.current.form.set(path.apiKey, apiKey.key);
