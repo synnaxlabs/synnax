@@ -341,7 +341,8 @@ var headerChannel = cesium.Channel{
 // steadyExecutor runs the steps of a DB, and lets a caller wait until none runs. The
 // log writes a mark after an entry only when no other entry waits, so the number of
 // entries that fit in a log depends on time. A caller that waits after each entry gives
-// the same number to each process.
+// about the same number to each process. The state also appends entries of its own, so
+// the number can still differ by a few samples.
 type steadyExecutor struct {
 	mu      sync.Mutex
 	ended   *sync.Cond
@@ -448,6 +449,35 @@ func storedSeconds(ctx context.Context, db *cesium.DB) (int64, error) {
 // stopped clean or lost its power.
 func steadyDisk(ctx context.Context, count int64, clean bool) *fault.FS {
 	GinkgoHelper()
+	disk, _ := steadyDiskUntil(ctx, clean, func(_ *fault.FS, acked int64) bool {
+		return acked == count
+	})
+	return disk
+}
+
+// switchedDisk returns the disk of a process that committed samples until log 2 was
+// live, and one more, and then stopped clean or lost its power. It also returns the
+// count of the samples.
+func switchedDisk(ctx context.Context, clean bool) (*fault.FS, int64) {
+	GinkgoHelper()
+	live := int64(-1)
+	return steadyDiskUntil(ctx, clean, func(disk *fault.FS, acked int64) bool {
+		if live < 0 && nextLogLive(disk) {
+			live = acked
+		}
+		return acked >= 1_000 || (live >= 0 && acked > live)
+	})
+}
+
+// steadyDiskUntil returns the disk of a process that committed samples until done
+// reported true, and then stopped clean or lost its power. It also returns the count of
+// the samples.
+func steadyDiskUntil(
+	ctx context.Context,
+	clean bool,
+	done func(disk *fault.FS, acked int64) bool,
+) (*fault.FS, int64) {
+	GinkgoHelper()
 	var (
 		disk  = MustSucceed(fault.New(fault.Config{}))
 		e     = newSteadyExecutor()
@@ -457,7 +487,7 @@ func steadyDisk(ctx context.Context, count int64, clean bool) *fault.FS {
 	)
 	Expect(db.CreateChannel(ctx, headerChannel)).To(Succeed())
 	Expect(commitHeaderClock(ctx, db, 1, func() bool {
-		return acked == count
+		return done(disk, acked)
 	}, func(n int64) {
 		acked = n
 		e.wait()
@@ -465,9 +495,9 @@ func steadyDisk(ctx context.Context, count int64, clean bool) *fault.FS {
 	lost := MustSucceed(disk.Crash(fault.CrashConfig{}))
 	Expect(errors.Join(stop(), db.Close())).To(Succeed())
 	if clean {
-		return disk
+		return disk, acked
 	}
-	return lost
+	return lost, acked
 }
 
 // nextLogLive reports whether log 2 on disk has a header.
@@ -526,17 +556,16 @@ type headerCase struct {
 	kill int
 	dir  bool
 	// before is the count of samples that an earlier process commits before it stops
-	// clean. With none, there is no earlier process.
+	// clean. With none and no switched, there is no earlier process.
 	before int64
 	// noSync makes each sync of the root fail for the next process, which can then
 	// refuse to open.
 	noSync bool
-	// steady gives the process the same number of entries in log 1 as each other steady
-	// process. An earlier process is always steady.
+	// steady gives the process about the same number of entries in log 1 as each other
+	// steady process. An earlier process is always steady.
 	steady bool
-	// switched is true when the earlier process leaves log 2 live. The process that
-	// finds the full disk then refuses to open, since an open writes the header of the
-	// live log again.
+	// switched makes the earlier process commit until log 2 is live, and once more, in
+	// place of before samples.
 	switched bool
 }
 
@@ -548,6 +577,10 @@ type headerResult struct {
 	// acked samples at that time.
 	full  bool
 	acked int64
+	// refused is true when the earlier process left log 2 live. The process then finds
+	// the full disk at its open and refuses to open, since an open writes the header of
+	// the live log again.
+	refused bool
 }
 
 // reopen opens the DB on disk again, with no room for log 2, writes to it, and returns
@@ -598,8 +631,15 @@ func (c headerCase) reopen(
 func (c headerCase) run(ctx context.Context) headerResult {
 	GinkgoHelper()
 	disk := MustSucceed(fault.New(fault.Config{}))
-	if c.before > 0 {
+	switch {
+	case c.switched:
+		disk, c.before = switchedDisk(ctx, true)
+	case c.before > 0:
 		disk = steadyDisk(ctx, c.before, true)
+	}
+	live := c.before > 0 && nextLogLive(disk)
+	if c.switched {
+		Expect(live).To(BeTrue(), "log 2 is live")
 	}
 	var (
 		h    = &headerFault{at: c.at, kept: c.kept, kill: c.kill, dir: c.dir}
@@ -617,9 +657,9 @@ func (c headerCase) run(ctx context.Context) headerResult {
 		FS: &snapFS{inner: disk, onEvent: im.take},
 		h:  h,
 	}, opts...)
-	if c.switched {
+	if live {
 		Expect(err).To(MatchError(syscall.ENOSPC))
-		out.full = true
+		out.full, out.refused = true, true
 		list := c.reopen(ctx, disk, im)
 		out.images, out.failures = len(list), c.failures(ctx, list)
 		return out
@@ -749,35 +789,46 @@ var _ = Describe("Check: a full disk at the header of the next log", func() {
 	DescribeTable("Should do so when the process that finds the full disk writes no "+
 		"frame after the clean stop of the one before it",
 		func(ctx SpecContext, dir, noSync bool) {
-			full := headerCase{
+			probe := headerCase{
 				at: log.HeaderCopy, kill: 1, steady: true,
-			}.run(ctx).acked
+			}.run(ctx)
 			var (
-				failures []string
-				first    int
+				before   = probe.acked
+				failures = probe.failures
+				kill     = 1
 			)
-			for before := full - 4; before <= full; before++ {
-				for kill := 1; kill <= 3; kill++ {
-					c := headerCase{
-						at:     log.HeaderCopy,
-						kill:   kill,
-						dir:    dir,
-						before: before,
-						noSync: noSync,
-						steady: true,
-					}
-					r := c.run(ctx)
-					if r.full && r.acked == before {
-						first++
-					}
-					failures = append(failures, r.failures...)
+			// The edge of log 1 moves by a few samples from one process to the next, so
+			// each case moves before toward it, until the first commit of the process
+			// finds the full disk at each kill.
+			for cases := 0; kill <= 3 && cases < 30; cases++ {
+				r := headerCase{
+					at:     log.HeaderCopy,
+					kill:   kill,
+					dir:    dir,
+					before: before,
+					noSync: noSync,
+					steady: true,
+				}.run(ctx)
+				Expect(r.full).To(BeTrue(), "the header write fails")
+				failures = append(failures, r.failures...)
+				GinkgoWriter.Printf(
+					"%d before, kill %d: refused %t, %d acked\n",
+					before, kill, r.refused, r.acked,
+				)
+				switch {
+				case r.refused:
+					before--
+				case r.acked > before:
+					before++
+				default:
+					kill++
 				}
 			}
-			Expect(first).To(
-				BeNumerically(">=", 3),
+			Expect(failures).To(BeEmpty())
+			Expect(kill).To(
+				BeNumerically(">", 3),
 				"the first commit of a process finds the full disk",
 			)
-			Expect(failures).To(BeEmpty())
 		},
 		Entry("and dies", false, false),
 		Entry("and its directory sync fails", true, false),
@@ -789,14 +840,10 @@ var _ = Describe("Check: a full disk at the header of the next log", func() {
 		"Should refuse to open on a full disk once the next log is live, and "+
 			"keep every acked sample when the power fails",
 		func(ctx SpecContext, at int64, kept int) {
-			full := headerCase{
-				at: log.HeaderCopy, kill: 1, steady: true,
-			}.run(ctx).acked
 			r := headerCase{
 				at:       at,
 				kept:     kept,
 				kill:     1,
-				before:   full + 2,
 				steady:   true,
 				switched: true,
 			}.run(ctx)
@@ -812,13 +859,15 @@ var _ = Describe("Check: a full disk at the header of the next log", func() {
 	DescribeTable("Should open with every acked sample once the disk works again, "+
 		"after each open on a broken disk refused",
 		func(ctx SpecContext, clean, next bool) {
-			count := int64(10)
+			var (
+				disk  *fault.FS
+				count = int64(10)
+			)
 			if next {
-				count = headerCase{
-					at: log.HeaderCopy, kill: 1, steady: true,
-				}.run(ctx).acked + 2
+				disk, count = switchedDisk(ctx, clean)
+			} else {
+				disk = steadyDisk(ctx, count, clean)
 			}
-			disk := steadyDisk(ctx, count, clean)
 			Expect(nextLogLive(disk)).To(Equal(next))
 			// Each image is the disk of a service that starts again after a refusal.
 			all := fault.CrashConfig{DataSurvivalRate: 1, EntrySurvivalRate: 1}
