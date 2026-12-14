@@ -30,6 +30,7 @@ import {
   type Status,
   statusZ,
 } from "@/ni/device/types.gen";
+import { LINES } from "@/ni/device/where";
 import {
   compareCursors,
   cursor,
@@ -38,7 +39,6 @@ import {
   retrieveInputZ,
   serverComputed,
 } from "@/ni/device/where.gen";
-import { LINES } from "@/ni/device/where";
 import { statused } from "@/statused";
 import type { util } from "@/util";
 
