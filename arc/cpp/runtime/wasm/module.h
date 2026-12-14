@@ -643,22 +643,22 @@ public:
         /// @brief writes count samples of the function into out, which must hold count
         /// samples. series holds each streamed input, and nullptr for a literal one. A
         /// series longer than the batch region holds runs in slices that fit it.
-        /// @returns false when a series does not match the wrapper's layout or guest
-        /// memory cannot hold one sample, so the caller must run the samples one at a
-        /// time, and the error of the call.
-        std::pair<bool, x::errors::Error> call(
+        /// @returns the number of samples written to out, and the error of the call.
+        /// With no error, 0 means a series does not match the wrapper's layout or
+        /// guest memory cannot hold one sample, so the caller must run the samples
+        /// one at a time.
+        std::pair<size_t, x::errors::Error> call(
             const std::vector<const x::telem::Series *> &series,
             const size_t count,
             x::telem::Series &out
         ) {
-            if (!same_bits(out.data_type(), this->output))
-                return {false, x::errors::NIL};
+            if (!same_bits(out.data_type(), this->output)) return {0, x::errors::NIL};
             std::vector<bool> varies(this->inputs.size(), false);
             for (size_t i = 0; i < this->inputs.size(); i++) {
                 const auto *in = series[i];
                 if (in == nullptr) continue;
                 if (!same_bits(in->data_type(), this->inputs[i].type))
-                    return {false, x::errors::NIL};
+                    return {0, x::errors::NIL};
                 varies[i] = in->size() != 1;
             }
             const uint64_t cap = this->module.cfg.batch_capacity;
@@ -666,7 +666,7 @@ public:
             const uint64_t per_sample = this->region_size(1, varies) - fixed;
             // Alignment adds at most 7 bytes for each block past the fixed size.
             const uint64_t slack = 8 * (1 + this->inputs.size());
-            if (fixed + slack + per_sample > cap) return {false, x::errors::NIL};
+            if (fixed + slack + per_sample > cap) return {0, x::errors::NIL};
             const uint64_t slice = std::min<uint64_t>(
                 count,
                 (cap - fixed - slack) / per_sample
@@ -679,7 +679,7 @@ public:
                         << "of " << size
                         << " bytes, so a node runs one sample at a time";
                 this->warned = true;
-                return {false, x::errors::NIL};
+                return {0, x::errors::NIL};
             }
             for (size_t start = 0; start < count; start += slice)
                 if (auto err = this->call_slice(
@@ -689,13 +689,13 @@ public:
                         std::min<size_t>(slice, count - start),
                         out
                     ))
-                    return {true, err};
+                    return {start, err};
             if (this->output.kind == types::Kind::Bool) {
                 auto *bytes = reinterpret_cast<uint8_t *>(out.data());
                 for (size_t j = 0; j < count; j++)
                     bytes[j] = bytes[j] != 0 ? 1 : 0;
             }
-            return {true, x::errors::NIL};
+            return {count, x::errors::NIL};
         }
     };
 

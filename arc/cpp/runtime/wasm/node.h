@@ -314,10 +314,13 @@ private:
                 if (this->ir.inputs[j].value.is_null())
                     series[j] = this->state.input(j).get();
             const auto count = static_cast<size_t>(max_length);
-            const auto [ran, err] = batch->call(series, count, *this->state.output(0));
-            batched = ran;
-            // A slice that ran before a trap has already written output 0.
-            this->written[0] = ran;
+            const auto [copied, err] = batch->call(
+                series,
+                count,
+                *this->state.output(0)
+            );
+            batched = copied > 0 || err;
+            this->written[0] = copied > 0;
             if (err.matches(errors::INTERRUPTED)) return x::errors::NIL;
             if (err) {
                 ctx.report_error(
@@ -328,7 +331,7 @@ private:
                     )
                 );
                 trapped = true;
-            } else if (ran) {
+            } else if (batched) {
                 auto *stamps = reinterpret_cast<int64_t *>(
                     this->state.output_time(0)->data()
                 );
