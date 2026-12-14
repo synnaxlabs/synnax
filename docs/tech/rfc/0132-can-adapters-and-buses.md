@@ -305,10 +305,11 @@ A frame takes its adapter's hardware time when the adapter has a clock, and host
 time otherwise. The session maps hardware time to host time with an offset and a drift
 rate, estimated from pairs of hardware and host times and slewed, never stepped. The
 estimate starts again when a clock jumps, or when frames stay more than 100 ms late for
-1 s, so a clock that stops or runs at a wrong rate stays near the host. Linux drivers
-anchor hardware time differently (`gs_usb` to wall time at open, `kvaser_usb` to raw
-ticks), and none corrects drift continuously. The status description names the clock
-source.
+1 s, so a clock that stops or runs at a wrong rate stays near the host. Adapters differ
+widely: on the station, the clock of the CANable 2 runs about 2,260 ppm fast and wanders
+by 100 ppm in 10 s, and that of the Kvaser Leaf v3 is 21 ppm off. Linux drivers anchor
+hardware time differently (`gs_usb` to wall time at open, `kvaser_usb` to raw ticks),
+and none corrects drift continuously. The status description names the clock source.
 
 ### 4.6 Finding adapters
 

@@ -19,11 +19,16 @@
 
 namespace driver::can {
 namespace {
-/// @brief HISTORY is the number of windows that the line of an AdapterClock fits.
-constexpr std::size_t HISTORY = 32;
+/// @brief HISTORY is the number of windows that the line of an AdapterClock fits. The
+/// drift of a CANable 2 changes by 100 ppm in 10 s, so a longer history lags behind it.
+constexpr std::size_t HISTORY = 12;
+/// @brief MIN_HISTORY is the least number of windows that give a drift. The pairs of
+/// two windows can lie so close that the delay of the host decides the line.
+constexpr std::size_t MIN_HISTORY = 3;
 /// @brief MAX_DRIFT is the fastest drift between an adapter and the host that an
-/// AdapterClock follows. CAN adapters drift by less than a tenth of it.
-constexpr double MAX_DRIFT = 1e-3;
+/// AdapterClock follows. ISO 11898-1 lets the clock of a CAN controller be off by 1.58%
+/// at most, and a CANable 2 drifts by 2,300 ppm.
+constexpr double MAX_DRIFT = 2e-2;
 /// @brief MAX_SLEW is the largest error that an AdapterClock removes in one window.
 const x::telem::TimeSpan MAX_SLEW = 10 * x::telem::MILLISECOND;
 }
@@ -73,10 +78,11 @@ void AdapterClock::fit(const Pair &low, const std::int64_t now) {
     }
     // The edge over the mean time is the line under every pair that is closest to them.
     this->drift = 0;
-    for (std::size_t i = 1; i < hull.size(); i++) {
-        this->drift = slope(hull[i - 1], hull[i]);
-        if (x(hull[i]) >= mean) break;
-    }
+    if (this->lows.size() >= MIN_HISTORY)
+        for (std::size_t i = 1; i < hull.size(); i++) {
+            this->drift = slope(hull[i - 1], hull[i]);
+            if (x(hull[i]) >= mean) break;
+        }
     this->drift = std::clamp(this->drift, -MAX_DRIFT, MAX_DRIFT);
     double error = y(hull.front()) - this->drift * x(hull.front());
     for (const auto &p: hull)
