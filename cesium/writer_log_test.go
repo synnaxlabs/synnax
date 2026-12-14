@@ -976,13 +976,7 @@ var _ = Describe("A stretch over two files of its clock on the pointer log", fun
 		stop()
 		Expect(db.Close()).To(Succeed())
 		open(ctx)
-		var out []uint8
-		for _, s := range MustSucceed(
-			db.Read(ctx, telem.TimeRangeMax, data),
-		).Get(data).Series {
-			out = append(out, s.Unmarshal[uint8]()...)
-		}
-		return out
+		return MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).Get(data).Data()
 	}
 
 	DescribeTable("Should refuse a commit that goes on past the time of another "+
