@@ -28,6 +28,7 @@ from agent_progress import (
     pack,
     packages,
     plan,
+    read_posted,
     slices,
     start,
     step_summary,
@@ -506,63 +507,48 @@ class TestSummary:
         assert text.split("\n")[-1] == "24 review/bot PRs merge on their own."
         assert "• " not in text
 
-    RUN_URL = "https://github.com/o/r/actions/runs/7"
-    SEARCH = (
-        "https://github.com/o/r/pulls?q=is%3Apr+is%3Aopen+label%3Areview%2Fhuman"
-        "+%22Bug+hunt+run+7%22+in%3Abody"
-    )
+    def human(self, number: int, state: str = "OPEN", *labels: str) -> dict[str, Any]:
+        tier = labels or ("review/human",)
+        return {**_pr(number, f"Fix {number}", *tier), "state": state}
 
-    def dated(
-        self, number: int, created: str, state: str = "OPEN", *labels: str
-    ) -> dict[str, Any]:
-        return {
-            **_pr(number, f"Fix {number}", *(labels or ("review/human",))),
-            "createdAt": created,
-            "state": state,
-        }
-
-    def test_should_count_the_human_prs_an_earlier_post_listed(self) -> None:
-        """Should list only the PRs opened after the earlier post, and count the open
-        ones from before it with a search link."""
+    def test_should_link_the_human_prs_an_earlier_post_listed(self) -> None:
+        """Should list the PRs no earlier post listed, and link the open ones it did
+        on one line."""
         prs = [
-            self.dated(1, "2026-12-12T06:00:00Z"),
-            self.dated(2, "2026-12-12T06:10:00Z"),
-            self.dated(3, "2026-12-12T06:20:00Z", "MERGED"),
-            self.dated(4, "2026-12-12T08:00:00Z"),
+            self.human(1),
+            self.human(2),
+            self.human(3, "MERGED"),
+            self.human(4),
         ]
-        text = summary(
-            self.SAVED, self.DONE, prs, [], self.RUN_URL, "2026-12-12T07:00:00Z"
-        )
+        text = summary(self.SAVED, self.DONE, prs, [], "https://run", {1, 2, 3})
         assert text.split("\n")[2:] == [
             "",
             "*Needs your review*",
             "• <https://pr/4|#4> Fix 4",
-            f"2 more from an earlier post still wait: <{self.SEARCH}|List>",
+            "2 more from an earlier post still wait: <https://pr/1|#1>, "
+            "<https://pr/2|#2>",
         ]
 
-    def test_should_keep_the_section_when_only_earlier_prs_wait(self) -> None:
-        prs = [self.dated(1, "2026-12-12T06:00:00Z")]
-        text = summary(
-            self.SAVED, self.DONE, prs, [], self.RUN_URL, "2026-12-12T07:00:00Z"
-        )
+    def test_should_list_a_pr_raised_to_review_human_after_a_post(self) -> None:
+        """Should list a PR by name when the earlier post did not list it as
+        review/human, however old the PR is."""
+        prs = [self.human(1), self.human(2)]
+        text = summary(self.SAVED, self.DONE, prs, [], "https://run", {2})
         assert text.split("\n")[2:] == [
             "",
             "*Needs your review*",
-            f"1 more from an earlier post still waits: <{self.SEARCH}|List>",
+            "• <https://pr/1|#1> Fix 1",
+            "1 more from an earlier post still waits: <https://pr/2|#2>",
         ]
 
     def test_should_drop_the_section_when_no_earlier_pr_waits(self) -> None:
-        prs = [self.dated(1, "2026-12-12T06:00:00Z", "MERGED")]
-        text = summary(
-            self.SAVED, self.DONE, prs, [], self.RUN_URL, "2026-12-12T07:00:00Z"
-        )
+        prs = [self.human(1, "MERGED")]
+        text = summary(self.SAVED, self.DONE, prs, [], "https://run", {1})
         assert "*Needs your review*" not in text
 
     def test_should_still_list_the_prs_with_no_tier(self) -> None:
-        prs = [self.dated(1, "2026-12-12T06:00:00Z", "OPEN", "cpp-client")]
-        text = summary(
-            self.SAVED, self.DONE, prs, [], self.RUN_URL, "2026-12-12T07:00:00Z"
-        )
+        prs = [self.human(1, "OPEN", "cpp-client")]
+        text = summary(self.SAVED, self.DONE, prs, [], "https://run", {1})
         assert text.split("\n")[2:] == [
             "",
             "*No tier label*",
@@ -570,9 +556,29 @@ class TestSummary:
         ]
 
     def test_should_list_every_pr_with_no_earlier_post(self) -> None:
-        prs = [self.dated(1, "2026-12-12T06:00:00Z")]
-        text = summary(self.SAVED, self.DONE, prs, [], self.RUN_URL)
+        text = summary(self.SAVED, self.DONE, [self.human(1)], [], "https://run")
         assert text.split("\n")[-1] == "• <https://pr/1|#1> Fix 1"
+
+
+class TestReadPosted:
+    """Tests for reading the PRs that earlier posts of a run listed."""
+
+    def test_should_join_the_lists_of_every_post(self, tmp_path: Path) -> None:
+        (tmp_path / "posted-prs-1").mkdir()
+        (tmp_path / "posted-prs-1/posted.json").write_text("[1, 2]")
+        (tmp_path / "posted-prs-2").mkdir()
+        (tmp_path / "posted-prs-2/posted.json").write_text("[3]")
+        assert read_posted(tmp_path) == {1, 2, 3}
+
+    def test_should_skip_bad_files(self, tmp_path: Path) -> None:
+        (tmp_path / "a.json").write_text("{")
+        (tmp_path / "b.json").write_text('{"n": 1}')
+        (tmp_path / "c.json").write_text('[1, "2"]')
+        assert read_posted(tmp_path) == {1}
+
+    def test_should_read_none_with_no_directory(self, tmp_path: Path) -> None:
+        assert read_posted(None) == set()
+        assert read_posted(tmp_path / "missing") == set()
 
 
 class TestStepSummary:
@@ -788,6 +794,18 @@ class TestMain:
         assert out.startswith(
             "*Bug hunt*: 1 PR opened. 1 slice left 1 unit for the next run: a-1. "
         )
+
+    def test_should_record_the_human_prs_the_post_listed(self, tmp_path: Path) -> None:
+        """Should record only the review/human PRs that no earlier post listed."""
+        (tmp_path / "posted/posted-prs-1").mkdir(parents=True)
+        (tmp_path / "posted/posted-prs-1/posted.json").write_text("[1]")
+        prs = [_pr(1, "a", "review/human"), _pr(2, "b", "review/human"), _pr(3, "c")]
+        (tmp_path / "prs.json").write_text(json.dumps(prs))
+        (tmp_path / "jobs.json").write_text("[]")
+        args = ["summary", "--dir", "run", "--prs", "prs.json", "--jobs", "jobs.json"]
+        posted = ["--posted", "posted", "--record", "out.json"]
+        run(*args, "--run-url", "https://run", *posted, cwd=tmp_path)
+        assert json.loads((tmp_path / "out.json").read_text()) == [2]
 
 
 class TestFetch:

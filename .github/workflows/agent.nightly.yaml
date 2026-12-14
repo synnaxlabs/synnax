@@ -225,10 +225,11 @@ jobs:
 
       # The agents open their own PRs, so the run finds them by the run ID each PR body
       # ends with. The issue search index lags new PRs, so the step lists the latest PRs
-      # and the script picks the run's own. An earlier attempt that posted listed the
-      # PRs opened before its post started, so this post only counts the ones that
-      # still wait. The full reports go to the run summary.
+      # and the script picks the run's own. Each post records the review/human PRs it
+      # listed, and a later attempt of the run links the open ones on one line. The
+      # full reports go to the run summary.
       - name: Post the PRs to Slack
+        id: post
         if: steps.last.outputs.last == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -244,23 +245,27 @@ jobs:
           gh pr list --repo "$GITHUB_REPOSITORY" --state all --limit 300 \
             --json number,title,url,labels,body,headRefName,createdAt,state \
             > "$RUNNER_TEMP/prs.json"
-          listed=""
-          step="Post the PRs to Slack"
+          mkdir -p "$RUNNER_TEMP/posted"
           if [ "$GITHUB_RUN_ATTEMPT" -gt 1 ]; then
-            all="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=all"
-            listed=$(gh api --paginate "$all&per_page=100" --jq ".jobs[]
-              | select(.run_attempt < $GITHUB_RUN_ATTEMPT) | .steps[]?
-              | select(.name == \"$step\" and .conclusion == \"success\")
-              | .started_at" | sort | tail -n 1) || listed=""
+            timeout 300 gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" \
+              --dir "$RUNNER_TEMP/posted" --pattern 'posted-prs-*' || true
           fi
           python3 -I .github/scripts/nightly_report.py --run-id "$GITHUB_RUN_ID" \
             --run-url "$RUN_URL" --themes "$THEMES" --prs "$RUNNER_TEMP/prs.json" \
             --reports "$RUNNER_TEMP/reports" --prompt-result "$PROMPT_RESULT" \
-            --since "$STARTED" --listed-before "$listed" \
-            --summary "$GITHUB_STEP_SUMMARY" |
+            --since "$STARTED" --posted "$RUNNER_TEMP/posted" \
+            --record "$RUNNER_TEMP/posted.json" --summary "$GITHUB_STEP_SUMMARY" |
             curl --fail --silent --show-error \
               --header "Content-Type: application/json" \
               --data @- "$SLACK_WEBHOOK_URL"
+
+      - name: Record the PRs the post listed
+        if: steps.post.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: posted-prs-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/posted.json
+          retention-days: 30
 
   relay-failure:
     name: Relay the failure
