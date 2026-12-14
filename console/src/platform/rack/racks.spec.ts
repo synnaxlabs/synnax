@@ -13,7 +13,11 @@ import { describe, expect, it } from "vitest";
 
 import { Rack } from "@/platform/rack";
 
-const createRack = (key: rack.Key, integrations: string[], running: boolean) =>
+const createRack = (
+  key: rack.Key,
+  integrations: rack.Integration[],
+  running: boolean,
+) =>
   rack.payloadZ.parse({
     key,
     name: `Rack ${key}`,
@@ -55,8 +59,8 @@ describe("isReady", () => {
   });
 });
 
-const OPC = { integration: "opc", name: "OPC UA" };
-const CAN = { integration: "can", name: "CAN" };
+const OPC = { integration: rack.integrationZ.enum.opc, name: "OPC UA" };
+const CAN = { integration: rack.integrationZ.enum.can, name: "CAN" };
 
 describe("getBlockedReason", () => {
   describe("across every rack", () => {
@@ -94,7 +98,7 @@ describe("getBlockedReason", () => {
       });
     });
 
-    it.each([
+    it.each<[rack.Integration, string, string]>([
       ["ni", "NI", "A Driver on macOS cannot run NI."],
       ["labjack", "LabJack", "A Driver on NI Linux Real-Time cannot run LabJack."],
       ["modbus", "Modbus", "A Driver on NI Linux Real-Time cannot run Modbus."],
