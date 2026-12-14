@@ -35,16 +35,16 @@ var _ = Describe("Check: the full-match gate of a search filter", func() {
 		table = DeferClose(openIndexedTable(ctx, db, idx))
 	})
 	refuse := func(ids ...int32) gorp.Filter[int32, *indexedEntry] {
-		return gorp.Match(func(_ gorp.Context, e **indexedEntry) (bool, error) {
-			return !slices.Contains(ids, (*e).ID), nil
+		return gorp.Match(func(_ gorp.Context, e *indexedEntry) (bool, error) {
+			return !slices.Contains(ids, e.ID), nil
 		})
 	}
 
 	It("Should keep a partial match that a commit makes a full match while the "+
 		"other filters refuse every full match", func(ctx SpecContext) {
 		armed := true
-		renaming := gorp.Match(func(_ gorp.Context, e **indexedEntry) (bool, error) {
-			if armed && (*e).ID == 1 {
+		renaming := gorp.Match(func(_ gorp.Context, e *indexedEntry) (bool, error) {
+			if armed && e.ID == 1 {
 				armed = false
 				committed := make(chan struct{})
 				go func() {
@@ -61,7 +61,7 @@ var _ = Describe("Check: the full-match gate of a search filter", func() {
 					Term: "pressure sensor",
 				})).Keys).To(ConsistOf(int32(1), int32(4)))
 			}
-			return (*e).ID != 1, nil
+			return e.ID != 1, nil
 		})
 		ids := retrieveIDs(ctx, db, table.NewRetrieve().
 			Where(idx.Filter("pressure sensor")).

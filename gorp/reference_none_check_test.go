@@ -40,7 +40,7 @@ var _ = Describe("A create that holds no target", func() {
 				Table:    "label",
 				OnDelete: gorp.Restrict,
 				Kind:     gorp.Use,
-				Targets:  func(n **refNote) []string { return (*n).Labels },
+				Targets:  func(n *refNote) []string { return n.Labels },
 			},
 		)
 		notes := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *refNote]{
@@ -61,7 +61,7 @@ var _ = Describe("A create that holds no target", func() {
 		// index that has never held the key.
 		Expect(holdingNone()).To(BeEmpty())
 		Expect(
-			notes.NewCreate().Entry(new(&refNote{Key: "n"})).Exec(ctx, db),
+			notes.NewCreate().Entry(&refNote{Key: "n"}).Exec(ctx, db),
 		).To(Succeed())
 		Expect(holdingNone()).To(ConsistOf(&refNote{Key: "n"}))
 	})

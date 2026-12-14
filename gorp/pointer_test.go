@@ -111,7 +111,7 @@ func keepsStoredNames[T gorp.Entry[int32], P forms[T]](
 		Entry(&e).
 		Exec(ctx, db)).To(Succeed())
 	Expect(*e).To(Equal(newEntry(1)))
-	Expect(table.NewCreate().Entry(new(P(new(newEntry(2))))).Exec(ctx, db)).
+	Expect(table.NewCreate().Entry(P(new(newEntry(2)))).Exec(ctx, db)).
 		To(Succeed())
 	Expect(tables).To(Equal([]string{name}))
 	stored, closer := MustSucceed2(db.Get(append([]byte("gorp."+name), 0, 0, 0, 2)))
@@ -160,7 +160,7 @@ var _ = Describe("Pointer entries", func() {
 			StartRun(db.Run)
 			nameIdx = gorp.NewLookupIndex(
 				"name",
-				func(e **pointerEntry) string { return (*e).Name },
+				func(e *pointerEntry) string { return e.Name },
 			)
 			table = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[int32, *pointerEntry]{
 				DB:      db,
@@ -291,7 +291,7 @@ var _ = Describe("Pointer entries", func() {
 					}
 				}))
 				Expect(table.NewCreate().
-					Entry(new(&pointerEntry{ID: 4, Name: "c"})).
+					Entry(&pointerEntry{ID: 4, Name: "c"}).
 					Exec(ctx, db)).To(Succeed())
 				Expect(table.NewDelete().
 					Where(gorp.MatchKeys[int32, *pointerEntry](4)).
@@ -332,7 +332,7 @@ var _ = Describe("Pointer entries", func() {
 				Entries(&[]*refRack{{Key: 1}, {Key: 2}}).
 				Exec(ctx, pre)).To(Succeed())
 			Expect(gorp.NewCreate[string, *refDevice]().
-				Entry(new(&refDevice{Key: "d", Rack: 1})).
+				Entry(&refDevice{Key: "d", Rack: 1}).
 				Exec(ctx, pre)).To(Succeed())
 			store := kvs
 			if !loaded {
@@ -346,7 +346,7 @@ var _ = Describe("Pointer entries", func() {
 					Table:    "rack",
 					OnDelete: gorp.Restrict,
 					Kind:     gorp.Place,
-					Targets:  func(d **refDevice) []uint32 { return []uint32{(*d).Rack} },
+					Targets:  func(d *refDevice) []uint32 { return []uint32{d.Rack} },
 				},
 			)
 			devices := MustOpen(
@@ -404,7 +404,7 @@ var _ = Describe("Pointer entries", func() {
 				DB: db,
 			}))
 			Expect(table.NewCreate().
-				Entry(new(&orcEntry{Key: 1, Name: "a"})).
+				Entry(&orcEntry{Key: 1, Name: "a"}).
 				Exec(ctx, db)).To(Succeed())
 			var e *orcEntry
 			Expect(table.NewRetrieve().
@@ -466,14 +466,14 @@ var _ = Describe("Pointer entries", func() {
 				StartRun(db.Run)
 				idx := gorp.NewLookupIndex(
 					"id",
-					func(e **sharedEntry[any]) int32 { return (*e).ID },
+					func(e *sharedEntry[any]) int32 { return e.ID },
 				)
 				MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[int32, *sharedEntry[any]]{
 					DB:      db,
 					Indexes: []gorp.Index[int32, *sharedEntry[any]]{idx},
 				}))
 				Expect(gorp.NewCreate[int32, *sharedEntry[string]]().
-					Entry(new(&sharedEntry[string]{ID: 1, Value: "a"})).
+					Entry(&sharedEntry[string]{ID: 1, Value: "a"}).
 					Exec(ctx, db)).To(Succeed())
 			},
 		)

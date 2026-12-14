@@ -322,7 +322,7 @@ func BenchmarkRetrieveByFilter(b *testing.B) {
 			for range b.N {
 				var results []benchEntry
 				if err := t.NewRetrieve().
-					Where(gorp.Match(func(_ gorp.Context, e *benchEntry) (bool, error) {
+					Where(gorp.Match(func(_ gorp.Context, e benchEntry) (bool, error) {
 						return e.ID < half, nil
 					})).
 					Entries(&results).
@@ -435,7 +435,7 @@ func BenchmarkWithTx(b *testing.B) {
 			key := int32(i % 10000)
 			if err := db.WithTx(ctx, func(tx gorp.Tx) error {
 				entry := benchEntry{ID: key, Data: "data"}
-				if err := gorp.NewCreate[int32, benchEntry]().Entry(&entry).
+				if err := gorp.NewCreate[int32, benchEntry]().Entry(entry).
 					Exec(ctx, tx); err != nil {
 					return err
 				}
@@ -457,7 +457,7 @@ func BenchmarkWithTx(b *testing.B) {
 		for i := range b.N {
 			key := int32(i % 10000)
 			entry := benchEntry{ID: key, Data: "data"}
-			if err := gorp.NewCreate[int32, benchEntry]().Entry(&entry).
+			if err := gorp.NewCreate[int32, benchEntry]().Entry(entry).
 				Exec(ctx, db); err != nil {
 				b.Fatal(err)
 			}

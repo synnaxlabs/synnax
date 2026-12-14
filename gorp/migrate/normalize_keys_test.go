@@ -171,7 +171,7 @@ var _ = Describe("NormalizeKeys", func() {
 			func(ctx SpecContext) {
 				e := &entryV1{ID: 10, Data: "already new"}
 				Expect(
-					gorp.NewCreate[int32, *entryV1]().Entry(&e).Exec(ctx, db),
+					gorp.NewCreate[int32, *entryV1]().Entry(e).Exec(ctx, db),
 				).To(Succeed())
 
 				table := MustSucceed(
@@ -227,7 +227,7 @@ var _ = Describe("NormalizeKeys", func() {
 
 				newEntry := &entryV1{ID: 2, Data: "new"}
 				Expect(gorp.NewCreate[int32, *entryV1]().
-					Entry(&newEntry).Exec(ctx, db)).To(Succeed())
+					Entry(newEntry).Exec(ctx, db)).To(Succeed())
 
 				table := MustSucceed(
 					gorp.OpenTable(ctx, gorp.TableConfig[int32, *entryV1]{
@@ -292,7 +292,7 @@ var _ = Describe("NormalizeKeys", func() {
 					}
 					var lifted []*legacyReKeyedEntry
 					for iter.First(); iter.Valid(); iter.Next() {
-						lifted = append(lifted, *iter.Value())
+						lifted = append(lifted, iter.Value())
 					}
 					if err := iter.Close(); err != nil {
 						return err
