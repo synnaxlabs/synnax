@@ -305,7 +305,9 @@ func (db *DB) removeDirs(names ...string) {
 // ErrMetaInvalid when Open skipped its directory. It deletes nothing and returns
 // ctx.Err() if ctx is already canceled. It also deletes nothing and returns an error
 // when tr reaches only a part of a domain that no read shows, because a delete of
-// v0.62.0 lost its start or end, and that the next Open can show again.
+// v0.62.0 lost its start or end, and that the next Open can show again. The same holds
+// for a delete of an index whose timestamps such a domain of one of its channels needs,
+// unless chs holds that channel.
 //
 // Writers that open on tr in a channel it deletes, or in a dependent of an index it
 // deletes, wait until it releases tr. So does CreateChannel of a new dependent. It

@@ -39,7 +39,7 @@ var (
 	ErrTorn = errors.New("torn domains")
 	// ErrFileMissing marks an error of Config.ErrorHandler: a write of the index went
 	// on without data files that do not exist. The error names each file and the time
-	// ranges in it. It comes once for each Open, and again for another missing file.
+	// ranges in it. It comes once for each Open, and again when the files change.
 	ErrFileMissing = errors.New("missing data file")
 	// ErrDeletedDuringRead is returned by Iterator.OpenReader when a delete changed the
 	// domain after the iterator loaded it, and GC rewrote its file, so the old bytes

@@ -87,7 +87,7 @@ var (
 	// ErrFileMissing marks an error of the error handler: a write of a channel went on
 	// without data files of the channel that do not exist. Reads of the time ranges in
 	// those files fail, and the error names both. It comes once for each Open, and
-	// again when another file is missing. Open sends it when it writes the whole index.
+	// again when the files change. Open sends it when it writes the whole index.
 	ErrFileMissing = domain.ErrFileMissing
 	// ErrLogSyncFailed marks an error of the error handler, and of each later Sync,
 	// Close, or Commit of a writer that syncs: a sync of the pointer log failed, and no

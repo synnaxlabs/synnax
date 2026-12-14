@@ -96,10 +96,13 @@ func (ip *indexPersist) prepare(start int) preparedWrite {
 	entries := ip.idx.mu.pointers[start:]
 	start += len(ip.idx.mu.unplaced)
 	full := !ip.p.inPlace(start, entries) || (stale && start > 0)
-	var files []uint16
+	var (
+		files    []uint16
+		unplaced []pointer
+	)
 	if full {
 		start, entries = 0, ip.idx.unprotectedEntries()
-		files = dataFiles(ip.idx.mu.pointers)
+		files, unplaced = dataFiles(ip.idx.mu.pointers), ip.idx.mu.unplaced
 	}
 	if start == 0 {
 		ip.p.rewritten = ticket + 1
@@ -118,6 +121,7 @@ func (ip *indexPersist) prepare(start int) preparedWrite {
 		count:     ip.p.held,
 		full:      full,
 		files:     files,
+		unplaced:  unplaced,
 		ticket:    ticket,
 		rewritten: ip.p.rewritten,
 	}
@@ -135,8 +139,10 @@ type preparedWrite struct {
 	full bool
 	// files holds the key of each data file that a pointer of a full write names. It
 	// leaves out those of the unplaced entries, which no write adds to.
-	files  []uint16
-	ticket uint64
+	files []uint16
+	// unplaced holds the unplaced entries of a full write.
+	unplaced []pointer
+	ticket   uint64
 	// rewritten is pointerPersist.rewritten when the write prepared.
 	rewritten uint64
 }
@@ -163,7 +169,7 @@ func (w preparedWrite) run() (err error) {
 		return errUncovered
 	}
 	if w.full {
-		return w.p.replace(*w.buf, w.files)
+		return w.p.replace(*w.buf, w.files, w.unplaced)
 	}
 	if err := w.p.open(); err != nil {
 		return err
@@ -258,7 +264,7 @@ func (p *pointerPersist) hold(start int, entries []pointer) {
 // that does not exist has nothing to sync, and must not stop the writes of the channel.
 // replace holds no handle from the close of the old file until the open of the new one
 // succeeds.
-func (p *pointerPersist) replace(b []byte, files []uint16) error {
+func (p *pointerPersist) replace(b []byte, files []uint16, unplaced []pointer) error {
 	var missing []uint16
 	for _, key := range files {
 		err := p.syncData(key)
@@ -270,10 +276,8 @@ func (p *pointerPersist) replace(b []byte, files []uint16) error {
 			return err
 		}
 	}
-	if slices.ContainsFunc(missing, func(key uint16) bool {
-		return !slices.Contains(p.missing, key)
-	}) {
-		p.errorHandler(missingError(p.decode(b), missing))
+	if len(missing) > 0 && !slices.Equal(missing, p.missing) {
+		p.errorHandler(missingError(p.decode(b), unplaced, missing))
 	}
 	p.missing = missing
 	if err := p.Close(); err != nil {
@@ -286,20 +290,25 @@ func (p *pointerPersist) replace(b []byte, files []uint16) error {
 }
 
 // missingError returns the report of the data files that do not exist, with the time
-// ranges that ptrs, the entries of the index file, hold in each.
-func missingError(ptrs []pointer, missing []uint16) error {
+// ranges that each holds. A range goes over the gaps between the domains of the file,
+// and stops at an entry of another file or of unplaced, whose samples it must not name.
+// ptrs are the entries of the index file.
+func missingError(ptrs, unplaced []pointer, missing []uint16) error {
 	const maxRanges = 8
 	var errs error
 	for _, key := range missing {
-		var ranges []telem.TimeRange
+		var (
+			ranges []telem.TimeRange
+			joins  bool
+		)
 		for _, ptr := range ptrs {
-			if ptr.fileKey != key || ptr.lostBound() {
-				continue
-			}
-			if n := len(ranges); n > 0 && ranges[n-1].End == ptr.Start {
-				ranges[n-1].End = ptr.End
-			} else {
-				ranges = append(ranges, ptr.TimeRange)
+			switch {
+			case ptr.fileKey != key || slices.Contains(unplaced, ptr):
+				joins = false
+			case joins:
+				ranges[len(ranges)-1].End = ptr.End
+			default:
+				ranges, joins = append(ranges, ptr.TimeRange), true
 			}
 		}
 		more := ""

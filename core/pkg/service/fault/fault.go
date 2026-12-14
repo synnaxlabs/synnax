@@ -255,11 +255,12 @@ func build(err error) status.Status[any] {
 		st.Key = missingKey + "/" + key
 		st.Message = "Data file missing"
 		st.Description = fmt.Sprintf(
-			"Storage has no data file for part of the data of channel %s. New data "+
-				"is still stored, but reads of the time ranges in that file fail. "+
-				"Stop the Core and put the file back from a backup, or delete those "+
-				"time ranges. Then delete this status, which does not clear by "+
-				"itself. %s",
+			"Storage has no file for a part of the data of channel %s, so reads of "+
+				"the time ranges below fail. Stop the Core and put each file back "+
+				"from a backup made after the last delete on this channel, or "+
+				"delete those time ranges. If a file went missing while the Core "+
+				"ran, also restart the Core, as new writes can still need that "+
+				"file. Then delete this status, which does not clear by itself. %s",
 			key,
 			err.Error(),
 		)

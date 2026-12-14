@@ -11,6 +11,7 @@ package domain_test
 
 import (
 	"context"
+	"encoding/binary"
 	"os"
 	"slices"
 	"strings"
@@ -1091,19 +1092,109 @@ var _ = Describe("Index replace", func() {
 			}))
 		})
 
-		It("Should report each lost file again when another one is lost", func(
+		It(
+			"Should report the lost files again when they change",
+			func(ctx SpecContext) {
+				db := DeferClose(openFull())
+				Expect(fs.Remove("2.domain")).To(Succeed())
+				write(ctx, db, 15*telem.SecondTS)
+				Expect(fs.Remove("3.domain")).To(Succeed())
+				write(ctx, db, 16*telem.SecondTS)
+				write(ctx, db, 17*telem.SecondTS)
+				for _, start := range []telem.TimeStamp{20, 30} {
+					MustSucceed(db.Delete(
+						ctx,
+						(start * telem.SecondTS).SpanRange(telem.Second),
+						fixedOffset(0),
+						fixedOffset(0),
+					))
+				}
+				write(ctx, db, 18*telem.SecondTS)
+				Expect(errs).To(HaveExactElements(
+					beMissing(second),
+					beMissing(second, third),
+					beMissing(third),
+				))
+			},
+		)
+
+		// stored is an entry of the index file: a range in seconds and its data file.
+		type stored struct {
+			start, end telem.TimeStamp
+			file       uint16
+		}
+		DescribeTable("Should name the ranges of the lost file",
+			func(ctx SpecContext, ranges string, entries ...stored) {
+				b := make([]byte, 26*len(entries))
+				for i, e := range entries {
+					ptr := b[26*i:]
+					binary.LittleEndian.PutUint64(ptr, uint64(e.start*telem.SecondTS))
+					binary.LittleEndian.PutUint64(ptr[8:], uint64(e.end*telem.SecondTS))
+					binary.LittleEndian.PutUint16(ptr[16:], e.file)
+					binary.LittleEndian.PutUint32(ptr[18:], uint32(i))
+					binary.LittleEndian.PutUint32(ptr[22:], 1)
+				}
+				Expect(xfs.WriteFile(fs, "index.domain", b)).To(Succeed())
+				Expect(fs.Remove("2.domain")).To(Succeed())
+				db := DeferClose(openFull())
+				write(ctx, db, 50*telem.SecondTS)
+				Expect(errs).To(ConsistOf(beMissing(
+					"data file 2.domain does not exist, with the samples of " + ranges,
+				)))
+			},
+			Entry("as one over the gaps between its domains",
+				"[1970-01-01T00:00:10Z - :31 (21s)]",
+				stored{10, 11, 2}, stored{20, 21, 2}, stored{30, 31, 2},
+				stored{59, 60, 1},
+			),
+			Entry("apart from a domain of another file",
+				"[1970-01-01T00:00:10Z - :11 (1s) 1970-01-01T00:00:30Z - :31 (1s)]",
+				stored{10, 11, 2}, stored{20, 21, 1}, stored{30, 31, 2},
+				stored{59, 60, 1},
+			),
+			Entry("apart from a domain that is out of reads",
+				"[1970-01-01T00:00:10Z - :11 (1s) 1970-01-01T00:00:30Z - :31 (1s)]",
+				stored{10, 11, 2}, stored{0, 21, 2}, stored{30, 31, 2},
+				stored{59, 60, 1},
+			),
+			Entry("and the number of the ranges after the eighth",
+				"["+strings.Join([]string{
+					"1970-01-01T00:00:01Z - :02 (1s)",
+					"1970-01-01T00:00:05Z - :06 (1s)",
+					"1970-01-01T00:00:09Z - :10 (1s)",
+					"1970-01-01T00:00:13Z - :14 (1s)",
+					"1970-01-01T00:00:17Z - :18 (1s)",
+					"1970-01-01T00:00:21Z - :22 (1s)",
+					"1970-01-01T00:00:25Z - :26 (1s)",
+					"1970-01-01T00:00:29Z - :30 (1s)",
+				}, " ")+"] and 2 more",
+				stored{1, 2, 2}, stored{3, 4, 1}, stored{5, 6, 2}, stored{7, 8, 1},
+				stored{9, 10, 2}, stored{11, 12, 1}, stored{13, 14, 2},
+				stored{15, 16, 1}, stored{17, 18, 2}, stored{19, 20, 1},
+				stored{21, 22, 2}, stored{23, 24, 1}, stored{25, 26, 2},
+				stored{27, 28, 1}, stored{29, 30, 2}, stored{31, 32, 1},
+				stored{33, 34, 2}, stored{35, 36, 1}, stored{37, 38, 2},
+				stored{59, 60, 1},
+			),
+		)
+
+		It("Should name the range of a lost file whose domain starts at 0", func(
 			ctx SpecContext,
 		) {
 			db := DeferClose(openFull())
-			Expect(fs.Remove("2.domain")).To(Succeed())
-			write(ctx, db, 15*telem.SecondTS)
-			Expect(fs.Remove("3.domain")).To(Succeed())
-			write(ctx, db, 16*telem.SecondTS)
-			write(ctx, db, 17*telem.SecondTS)
-			Expect(errs).To(HaveExactElements(
-				beMissing(second),
-				beMissing(second, third),
+			write(ctx, db, 0)
+			Expect(errs).To(BeEmpty())
+			Expect(fs.Remove("4.domain")).To(Succeed())
+			MustSucceed(db.Delete(
+				ctx,
+				(20 * telem.SecondTS).SpanRange(telem.Second),
+				fixedOffset(0),
+				fixedOffset(0),
 			))
+			Expect(errs).To(ConsistOf(beMissing(
+				"data file 4.domain does not exist, with the samples of " +
+					"[1970-01-01T00:00:00Z - :01 (1s)]",
+			)))
 		})
 
 		It("Should not need a handler", func(ctx SpecContext) {

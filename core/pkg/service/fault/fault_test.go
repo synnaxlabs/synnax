@@ -269,9 +269,10 @@ var _ = Describe("Reporter", func() {
 			"Data file missing",
 			SatisfyAll(
 				ContainSubstring("part of the data of channel 7"),
-				ContainSubstring("New data is still stored"),
-				ContainSubstring("reads of the time ranges in that file fail"),
-				ContainSubstring("put the file back from a backup, or delete those"),
+				ContainSubstring("reads of the time ranges below fail"),
+				ContainSubstring("a backup made after the last delete on this channel"),
+				ContainSubstring("or delete those time ranges"),
+				ContainSubstring("also restart the Core"),
 				ContainSubstring("Then delete this status"),
 				ContainSubstring("data file 2.domain does not exist"),
 			),

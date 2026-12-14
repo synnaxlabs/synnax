@@ -27,13 +27,17 @@ var _ = Describe("A channel with a data file that does not exist", func() {
 		disk               fs.FS
 		clock, ints, texts cesium.ChannelKey
 	)
-	// put writes two samples of each channel, at s and at s + 1 seconds.
+	// stamp has digits down to the nanosecond, as the stamps of hardware do.
+	stamp := func(s telem.TimeStamp) telem.TimeStamp {
+		return s*telem.SecondTS + 123456789
+	}
+	// put writes two samples of each channel, at the stamps of s and s + 1.
 	put := func(ctx SpecContext, db *cesium.DB, s telem.TimeStamp) {
 		GinkgoHelper()
-		Expect(write(ctx, db, s*telem.SecondTS, telem.MultiFrame(
+		Expect(write(ctx, db, stamp(s), telem.MultiFrame(
 			[]cesium.ChannelKey{clock, ints, texts},
 			[]telem.Series{
-				telem.NewSeriesSecondsTSV(s, s+1),
+				telem.NewSeriesV(stamp(s), stamp(s+1)),
 				telem.NewSeriesV(int64(s), int64(s+1)),
 				telem.NewSeriesV(
 					strings.Repeat("a", int(s)),
@@ -73,14 +77,12 @@ var _ = Describe("A channel with a data file that does not exist", func() {
 				beMarked(cesium.ErrFileMissing),
 				MatchError(ContainSubstring("channel <%d>", *lost)),
 				MatchError(ContainSubstring("data file 2.domain does not exist, with "+
-					"the samples of [1970-01-01T00:00:20Z - :21.000000001 (")),
+					"the samples of [1970-01-01T00:00:20.123456789Z - :21.123456790 (")),
 			)))
 			Expect(db.Read(ctx, telem.TimeRangeMax, *lost)).Error().
 				To(MatchError(ContainSubstring("file does not exist")))
-			tr := telem.TimeRange{
-				Start: 20 * telem.SecondTS,
-				End:   21*telem.SecondTS + 1,
-			}
+			// The range that the report names.
+			tr := stamp(20).Range(stamp(21) + 1)
 			deleted := make([]cesium.ChannelKey, len(keys))
 			for i, key := range keys {
 				deleted[i] = *key
