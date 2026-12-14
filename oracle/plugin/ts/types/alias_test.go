@@ -136,7 +136,7 @@ var _ = Describe("TS aliases", func() {
 				width float64
 			}
 		`).ToContain(
-			"export const panelZ = labeledZ\n  .extend({\n    width: z.number(),",
+			"const panelZSchema = labeledZ\n  .extend({\n    width: z.number(),",
 		)
 	})
 
@@ -156,7 +156,7 @@ var _ = Describe("TS aliases", func() {
 			Node union on variant {
 				valve Valve
 			}
-		`).ToContain("export const valveNodeZ = valveZ.extend({")
+		`).ToContain("const valveNodeZSchema = valveZ.extend({")
 	})
 
 	It("Should extend a variant from an aliased union base", func() {
@@ -165,7 +165,7 @@ var _ = Describe("TS aliases", func() {
 				circle Credentials
 			}
 		`).ToContain(
-			"export const circleShapeZ = labeledZ.extend(credentialsZ.shape).extend({",
+			"const circleShapeZSchema = labeledZ.extend(credentialsZ.shape).extend({",
 		)
 	})
 
@@ -180,7 +180,7 @@ var _ = Describe("TS aliases", func() {
 				}
 			}
 		`).ToContain(
-				"export const tankNodeZ = labeledZ.omit({ hidden: true }).extend({",
+				"const tankNodeZSchema = labeledZ.omit({ hidden: true }).extend({",
 			)
 		},
 	)
