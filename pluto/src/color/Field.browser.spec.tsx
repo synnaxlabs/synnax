@@ -38,6 +38,11 @@ import { createAsyncSynnaxWrapper } from "@/testutil";
 const client = createTestClient();
 const other = createTestClient();
 
+/** STORED is how long a spec waits for an edit to reach the Core and come back to the
+ * second client. The field holds edits for 200 ms, then sends them, and the second
+ * client hears them on its stream, which outlasts the default second in a busy CI. */
+const STORED = { timeout: 5000 };
+
 const schema = z.object({ fill: color.refZ.optional() });
 const path = deep.path<z.infer<typeof schema>>();
 
@@ -111,7 +116,7 @@ describe("Color.Field", () => {
   };
 
   const createdColor = async (values: () => z.infer<typeof schema>) => {
-    await waitFor(() => expect(values().fill?.type).toBe("named"));
+    await waitFor(() => expect(values().fill?.type).toBe("named"), STORED);
     const fill = values().fill;
     if (fill?.type !== "named") throw new Error("the field is not linked");
     return await other.colors.retrieve(fill.key);
@@ -240,8 +245,9 @@ describe("Color.Field", () => {
       openPicker(result);
       await openCreate(palette);
       enterColorName(`created-${id.create()}`);
-      await waitFor(() =>
-        expect(values().fill).not.toEqual({ type: "named", key: linked.key }),
+      await waitFor(
+        () => expect(values().fill).not.toEqual({ type: "named", key: linked.key }),
+        STORED,
       );
       return await createdColor(values);
     };
@@ -350,7 +356,10 @@ describe("Color.Field", () => {
         target: { value: "0000ff" },
       });
       await expect
-        .poll(async () => xcolor.hex((await other.colors.retrieve(named.key)).light))
+        .poll(
+          async () => xcolor.hex((await other.colors.retrieve(named.key)).light),
+          STORED,
+        )
         .toBe("#0000ff");
     });
 
@@ -367,9 +376,9 @@ describe("Color.Field", () => {
         const { dark } = await other.colors.retrieve(named.key);
         return dark == null ? undefined : xcolor.hex(dark);
       };
-      await expect.poll(darkOf).toBe("#112233");
+      await expect.poll(darkOf, STORED).toBe("#112233");
       fireEvent.click(view.getByLabelText("Auto"));
-      await expect.poll(darkOf).toBeUndefined();
+      await expect.poll(darkOf, STORED).toBeUndefined();
     });
 
     it("should keep a rename when Back closes the view before a blur", async () => {
@@ -383,7 +392,7 @@ describe("Color.Field", () => {
       });
       fireEvent.click(screen.getByLabelText("Back"));
       await expect
-        .poll(async () => (await other.colors.retrieve(named.key)).name)
+        .poll(async () => (await other.colors.retrieve(named.key)).name, STORED)
         .toBe(name);
     });
 
