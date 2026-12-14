@@ -13,6 +13,7 @@ package status
 
 import (
 	"context"
+	"reflect"
 	"slices"
 	"strings"
 	"uuid"
@@ -277,8 +278,12 @@ func (s *Service) NewRetrieve[D any]() Retrieve[D] {
 	}
 }
 
+// defaulter is a type of details whose schema sets defaults.
+type defaulter interface{ SetDefaults() }
+
 // Join returns the status that each resource in ids owns, in the same order. A resource
-// that owns no status gets nil.
+// that owns no status gets nil. A status that was set with no details gets the schema
+// defaults of D.
 func (s *Service) Join[D any](
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -293,6 +298,11 @@ func (s *Service) Join[D any](
 	}
 	byOwner := make(map[resource.ID]*Status[D], len(statuses))
 	for i := range statuses {
+		details := &statuses[i].Details
+		if d, ok := any(details).(defaulter); ok &&
+			reflect.ValueOf(details).Elem().IsZero() {
+			d.SetDefaults()
+		}
 		if owner := statuses[i].Owner; owner != nil {
 			byOwner[*owner] = &statuses[i]
 		}
