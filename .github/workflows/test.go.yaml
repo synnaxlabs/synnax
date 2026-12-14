@@ -223,19 +223,29 @@ jobs:
 
       # A run reads the caches of its own branch and of main, never those of another
       # pull request, so only main saves them. A changed go.sum falls back to an older
-      # cache of the module.
+      # cache of the module. The restore unpacks over 20 GB in 1 to 3 min, but a runner
+      # with a slow disk took 25 min. A lint without the cache fits in the job's limit,
+      # so a restore that stops lets the job go on without it.
       - name: Restore the Go caches
         id: cache
+        timeout-minutes: 5
+        continue-on-error: true
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: &lint-cache |
             ~/.cache/go-build
             ~/.cache/golangci-lint
             ~/go/pkg/mod
-          key: ${{ steps.key.outputs.sum }}${{ github.run_id }}
+          key: &cache-key ${{ steps.key.outputs.sum }}${{ github.run_id }}
           restore-keys: |
             ${{ steps.key.outputs.sum }}
             ${{ steps.key.outputs.module }}
+
+      # A stopped restore can leave a module half unpacked, which go mod verify rejects.
+      # Go and golangci-lint check each build cache entry, so a cut one is only a miss.
+      - name: Drop a partial module cache
+        if: &restore-stopped steps.cache.outcome == 'failure'
+        run: go clean -modcache
 
       # Go and golangci-lint refresh the mtime of an entry they use only when that
       # mtime is over an hour old, so the restored entries get one two hours old.
@@ -379,7 +389,7 @@ jobs:
         with:
           delete-older: ${{ inputs.warm }}
           path: *lint-cache
-          key: ${{ steps.cache.outputs.cache-primary-key }}
+          key: *cache-key
 
   # go fix -diff prints the fixes that the modernizers suggest and fails if there are
   # any. Build constraints hide files, so each GOOS checks its own. It keeps its own
@@ -435,16 +445,23 @@ jobs:
             echo "lint=go-lint-$GOOS-$SHARD$DIRECTORY-"
           } >> "$GITHUB_OUTPUT"
 
+      # The restore stops for the same reason as the one of lint.
       - name: Restore the Go caches
         id: cache
+        timeout-minutes: 5
+        continue-on-error: true
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: *lint-cache
-          key: ${{ steps.key.outputs.sum }}${{ github.run_id }}
+          key: *cache-key
           restore-keys: |
             ${{ steps.key.outputs.sum }}
             ${{ steps.key.outputs.module }}
             ${{ steps.key.outputs.lint }}
+
+      - name: Drop a partial module cache
+        if: *restore-stopped
+        run: go clean -modcache
 
       - name: Mark the start of the build
         id: start
@@ -493,7 +510,7 @@ jobs:
         with:
           delete-older: ${{ inputs.warm }}
           path: *lint-cache
-          key: ${{ steps.cache.outputs.cache-primary-key }}
+          key: *cache-key
 
   test:
     name:
