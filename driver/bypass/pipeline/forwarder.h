@@ -258,10 +258,10 @@ struct ForwarderConfig {
     /// it, the refusal stops the forwarder.
     x::telem::TimeSpan subject_wait = ::driver::pipeline::SUBJECT_WAIT;
     /// @brief stores the frames that the Core cannot take yet. While it backs off from
-    /// the Core, the forwarder stores its queued frames there, and the next Core writer
-    /// sends them first. While the queue is full, writes go there, and the forwarder
-    /// sends them in their place in the queue. When it stops, a drainer gets what is
-    /// left. Null drops and counts them.
+    /// the Core, the forwarder stores its queued frames there, and after the next open
+    /// a backlog writer sends them beside the live writer. While the queue is full,
+    /// writes go there, and the forwarder sends them in their place in the queue. When
+    /// it stops, a drainer gets what is left. Null drops and counts them.
     std::shared_ptr<spool::Spool> spool;
     /// @brief the header of each segment. Required with a spool.
     SegmentHeader segment_header;
