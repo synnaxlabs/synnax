@@ -219,7 +219,14 @@ describe("channel explorer", () => {
       const shown = await createView("list", { within: [inner.key] });
       const viewer = createTestClient();
       await viewer.connect();
-      failRequests(viewer, "/group/retrieve", new Error("the Core is unreachable"));
+      // A frame from another spec makes the viewer fetch the group it names, and that
+      // fetch must not fail.
+      failRequests(
+        viewer,
+        (target, req) =>
+          target === "/group/retrieve" && JSON.stringify(req).includes(inner.key),
+        new Error("the Core is unreachable"),
+      );
       await renderExplorer(shown, { viewer });
       expect(await screen.findByText("Unavailable group")).toBeTruthy();
       expect(screen.queryByText("Deleted group")).toBeNull();
