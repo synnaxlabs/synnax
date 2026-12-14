@@ -39,19 +39,16 @@ struct Config {
 
     template<typename Parser>
     void override(Parser &p) {
-        const auto delay_s = p.field(
+        const auto delay = x::telem::span_field(
+            p,
             "calculation_reload_delay",
-            this->calculation_reload_delay.seconds()
+            this->calculation_reload_delay,
+            x::telem::SECOND
         );
-        // The cast is undefined for NaN or a value out of range, so check first.
-        const auto delay_ns = delay_s * 1e9;
-        if (!(delay_ns >= 0 &&
-              delay_ns < static_cast<double>(x::telem::TimeSpan::max().nanoseconds())))
+        if (delay < x::telem::TimeSpan::ZERO())
             p.field_err("calculation_reload_delay", "must be zero or more seconds");
         else
-            this->calculation_reload_delay = x::telem::TimeSpan(
-                static_cast<int64_t>(delay_ns)
-            );
+            this->calculation_reload_delay = delay;
     }
 };
 

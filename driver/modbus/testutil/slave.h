@@ -14,7 +14,9 @@
 #include <chrono>
 #include <condition_variable>
 #include <map>
+#include <memory>
 #include <mutex>
+#include <random>
 #include <set>
 #include <thread>
 #include <unordered_map>
@@ -52,6 +54,8 @@ struct SlaveConfig {
     std::unordered_map<int, x::telem::SampleValue> holding_registers;
     std::unordered_map<int, x::telem::SampleValue> input_registers;
     std::string host = "127.0.0.1";
+    /// @brief the TCP port to listen on. 0 picks a free port, which port() returns
+    /// after start.
     int port = 1502;
     /// @brief function codes the slave answers with an illegal function exception.
     std::set<int> reject_function_codes;
@@ -495,6 +499,15 @@ public:
                     std::string(modbus_strerror(errno))
                 );
             }
+            sockaddr_in addr{};
+            socklen_t len = sizeof(addr);
+            if (getsockname(listen_socket, reinterpret_cast<sockaddr *>(&addr), &len) !=
+                0) {
+                close_socket(listen_socket);
+                listen_socket = -1;
+                return x::errors::Error("Failed to read the port of the modbus socket");
+            }
+            this->port_number = ntohs(addr.sin_port);
         }
 
         modbus_set_debug(ctx, FALSE);
@@ -532,8 +545,8 @@ public:
     /// @brief Get the IP address this slave is bound to
     std::string ip_address() const { return this->host; }
 
-    /// @brief Get the port this slave is listening on
-    int port() const { return port_number; }
+    /// @returns the TCP port the slave listens on, valid after start.
+    std::uint16_t port() const { return static_cast<std::uint16_t>(port_number); }
 
     /// @returns the path a client opens to reach a serial slave, valid after start.
     std::string serial_port() const { return this->terminal.path(); }
@@ -657,4 +670,26 @@ public:
             std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
 };
+
+/// @brief the first port that an OS can give to a client socket. Linux starts its
+/// ephemeral range at 32768, and macOS and Windows start theirs at 49152.
+constexpr int EPHEMERAL_PORT_START = 32768;
+
+/// @brief starts a slave on a random port below the ephemeral range of every OS and
+/// writes that port to config.port. No client socket can take such a port, so a spec
+/// can stop the slave and start a new one from config on the same port. Tries other
+/// ports when a port is in use.
+inline std::pair<std::unique_ptr<Slave>, x::errors::Error>
+start_restartable(SlaveConfig &config) {
+    std::mt19937 rng(std::random_device{}());
+    std::uniform_int_distribution pick(20000, EPHEMERAL_PORT_START - 1);
+    x::errors::Error err;
+    for (int attempt = 0; attempt < 100; attempt++) {
+        config.port = pick(rng);
+        auto slave = std::make_unique<Slave>(config);
+        err = slave->start();
+        if (!err) return {std::move(slave), x::errors::NIL};
+    }
+    return {nullptr, err};
+}
 }

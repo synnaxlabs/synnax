@@ -12,9 +12,17 @@ import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
-const mocks = vi.hoisted((): { engine: "web" | "tauri"; tlsProxy?: string } => ({
-  engine: "tauri",
-}));
+import type { Runtime } from "@/session/runtime";
+
+const mocks = vi.hoisted(
+  (): {
+    engine: "web" | "tauri";
+    tlsProxy?: string;
+    tlsProxyError?: Runtime.TLSProxyError;
+  } => ({
+    engine: "tauri",
+  }),
+);
 
 vi.mock("@/session/runtime", async (importOriginal) => {
   const { mockRuntimeEngine } = await import("@/testutil/runtime");
@@ -36,9 +44,11 @@ import {
   CaptureStatuses,
   disableActEnvironment,
   dragOnto,
+  expectProxyReason,
   getBySelector,
   HaulProvider,
   TLS_PROXY,
+  TLS_PROXY_ERROR,
 } from "@/testutil";
 
 const ALPHA = createCore("Alpha", { clusterKey: "cluster-alpha" });
@@ -308,6 +318,43 @@ describe("Core List with a CNSA 2.0 Core", () => {
     fireEvent.contextMenu(await screen.findByText("Bravo"));
     fireEvent.click(await screen.findByText("Refresh connection"));
     await waitFor(() => expect(checks()).toBeGreaterThan(before));
+  });
+
+  it("should show why the proxy did not start in the status tooltip", async () => {
+    mocks.tlsProxyError = TLS_PROXY_ERROR;
+    onTestFinished(() => {
+      mocks.tlsProxyError = undefined;
+    });
+    const urls = captureFetchURLs();
+    const core = { ...BRAVO, insecure: false, cnsa2: true };
+    await renderList([core], core);
+    fireEvent.pointerOver(await screen.findByText("Unreachable"), {
+      pointerType: "mouse",
+    });
+    const tooltip = await screen.findByRole("tooltip");
+    expect(within(tooltip).getByText("CNSA 2.0 proxy not running")).toBeTruthy();
+    expectProxyReason(tooltip);
+    expect(urls().filter((url) => url.includes("connectivity/check"))).toEqual([]);
+  });
+
+  it("should report why the proxy did not start on a refresh", async () => {
+    mocks.tlsProxyError = TLS_PROXY_ERROR;
+    onTestFinished(() => {
+      mocks.tlsProxyError = undefined;
+    });
+    const core = { ...BRAVO, insecure: false, cnsa2: true };
+    const statuses = await renderListWithStatuses([core], core);
+    fireEvent.contextMenu(await screen.findByText("Bravo"));
+    fireEvent.click(await screen.findByText("Refresh connection"));
+    await waitFor(() =>
+      expect(statuses()).toContainEqual(
+        expect.objectContaining({
+          variant: "error",
+          name: "Bravo",
+          message: "CNSA 2.0 proxy not running",
+        }),
+      ),
+    );
   });
 });
 
