@@ -383,6 +383,43 @@ describe("channel/search pane", () => {
     ).toBeTruthy();
   });
 
+  it("should add a plottable channel to the focused log", async () => {
+    const [, ch] = await newIndexedPair(client);
+    const doc = await client.logs.create({
+      project: await createPanelProject(client),
+      name: uniqueName("log"),
+    });
+    const store = await renderChannelPane(ch);
+    await act(async () => {
+      await focusResource(client, store, log.resourceID(doc.key));
+    });
+    fireEvent.click(await screen.findByText("Add to log"));
+    await waitFor(async () => expect(await channelsOf(doc.key)).toContain(ch.key));
+  });
+
+  it("should log a string channel when the user cannot edit the focused log", async () => {
+    const [, ch] = await newIndexedPair(client, DataType.STRING);
+    const doc = await client.logs.create({
+      project: await createPanelProject(client),
+      name: uniqueName("log"),
+    });
+    const viewer = await createTestClientWithGrants(client, {
+      retrieve: [
+        channelClient.TYPE_RESOURCE_ID,
+        log.TYPE_RESOURCE_ID,
+        panel.TYPE_RESOURCE_ID,
+        project.TYPE_RESOURCE_ID,
+      ],
+    });
+    const store = await renderChannelPane(ch, viewer);
+    await act(async () => {
+      await focusResource(client, store, log.resourceID(doc.key));
+    });
+    expect(await screen.findByText("Data")).toBeTruthy();
+    expect(screen.getByText("Log")).toBeTruthy();
+    expect(screen.queryByText("Add to log")).toBeNull();
+  });
+
   it("should not rename a built-in channel", async () => {
     const [builtin] = await client.channels.retrieve({ builtin: true, limit: 1 });
     await renderChannelPane(builtin);
