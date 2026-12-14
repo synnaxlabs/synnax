@@ -16,6 +16,7 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -126,7 +127,13 @@ public:
     /// @param acquire acquires the connection to the device.
     /// @param sender sends the messages of the targets.
     /// @param commands the command channels of the targets.
-    Sink(Acquire acquire, Sender sender, std::vector<synnax::channel::Key> commands);
+    /// @param names the names of the command channels, which warnings show.
+    Sink(
+        Acquire acquire,
+        Sender sender,
+        std::vector<synnax::channel::Key> commands,
+        std::unordered_map<synnax::channel::Key, std::string> names = {}
+    );
 
     /// @brief acquires the connection to the device, and starts the targets with a
     /// period. Each start sends the defaults of the fields until the first commands, as

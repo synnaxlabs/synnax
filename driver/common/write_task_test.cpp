@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <future>
 #include <iterator>
+#include <memory>
 #include <stdexcept>
 #include <thread>
 
@@ -22,6 +23,8 @@
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
+#include "driver/bypass/bypass.h"
+#include "driver/bypass/pipeline/streamer.h"
 #include "driver/common/testutil.h"
 #include "driver/common/write_task.h"
 #include "driver/outbox/testutil/testutil.h"
@@ -654,7 +657,11 @@ TEST(TestCommonWriteTask, WriteErrorAfterMissClearsOnACleanWrite) {
     WriteTask write_task(
         task,
         ctx,
-        x::breaker::Config{.name = "test", .base_interval = x::telem::MILLISECOND},
+        // Longer than the window that a status waits for, so the error shows.
+        x::breaker::Config{
+            .name = "test",
+            .base_interval = 1500 * x::telem::MILLISECOND,
+        },
         std::make_unique<MockSink>(
             x::telem::Rate(0),
             std::vector<Sink::Output>{{1, std::nullopt, x::telem::UINT8_T, "cmd"}},
@@ -697,7 +704,7 @@ TEST(TestCommonWriteTask, WriteErrorAfterMissClearsOnACleanWrite) {
         std::chrono::seconds(5),
         std::chrono::milliseconds(10)
     );
-    queue->push(x::telem::Frame(1, x::telem::Series(1.0)));
+    // The task sends the failed command again, which is the clean write.
     ASSERT_EVENTUALLY_EQ_F_WITH_TIMEOUT(
         last,
         std::string("Task running"),
@@ -706,6 +713,128 @@ TEST(TestCommonWriteTask, WriteErrorAfterMissClearsOnACleanWrite) {
     );
     EXPECT_EQ(ctx->snapshot().back().variant, synnax::status::VARIANT_SUCCESS);
     ASSERT_TRUE(write_task.stop("stop", true));
+}
+
+namespace {
+/// @brief a write task with two command channels, pump (1) and valve (4), whose
+/// streamer reads a bypass bus, as it does in the Driver.
+struct BusTest {
+    std::shared_ptr<bypass::Bus> bus = std::make_shared<bypass::Bus>();
+    std::shared_ptr<task::MockContext> ctx = create_context();
+    std::shared_ptr<x::sync::List<x::telem::Frame>>
+        writes = std::make_shared<x::sync::List<x::telem::Frame>>();
+    x::breaker::Breaker cancel;
+    std::unique_ptr<WriteTask> task;
+
+    /// @param failures how many writes fail with a temporary hardware error.
+    template<typename... Args>
+    explicit BusTest(
+        const size_t failures,
+        const x::telem::TimeSpan wait,
+        Args... max_command_age
+    ):
+        task(
+            std::make_unique<WriteTask>(
+                synnax::task::Task{.key = x::uuid::create()},
+                this->ctx,
+                x::breaker::Config{
+                    .name = "test",
+                    .base_interval = wait,
+                    .max_retries = x::breaker::RETRY_INFINITELY,
+                    .scale = 1,
+                },
+                std::make_unique<MockSink>(
+                    x::telem::Rate(0),
+                    std::vector<Sink::Output>{
+                        {1, std::nullopt, x::telem::UINT8_T, "pump"},
+                        {4, std::nullopt, x::telem::UINT8_T, "valve"},
+                    },
+                    false,
+                    this->writes,
+                    std::make_shared<std::vector<x::errors::Error>>(
+                        failures,
+                        x::errors::Error(errors::TEMPORARY_HARDWARE_ERROR, "unplugged")
+                    )
+                ),
+                std::make_shared<pipeline::testutil::WriterFactory>(),
+                std::make_shared<bypass::pipeline::StreamerFactory>(
+                    pipeline::testutil::simple_streamer_factory(
+                        {1, 4},
+                        std::make_shared<std::vector<x::telem::Frame>>()
+                    ),
+                    this->bus,
+                    x::control::Subject{.key = "test", .name = "test"},
+                    x::breaker::Config{}
+                ),
+                max_command_age...
+            )
+        ) {}
+
+    ~BusTest() { this->task->stop("", false); }
+
+    BusTest(const BusTest &) = delete;
+    BusTest &operator=(const BusTest &) = delete;
+
+    void start() {
+        ASSERT_TRUE(this->task->start("start", this->cancel));
+        this->wait_for("Started task");
+    }
+
+    void wait_for(const std::string &message) const {
+        ASSERT_EVENTUALLY_EQ_F_WITH_TIMEOUT(
+            [&] { return this->ctx->last_status().message; },
+            message,
+            std::chrono::seconds(5),
+            std::chrono::milliseconds(5)
+        );
+    }
+
+    void send(const synnax::channel::Key key, const uint8_t value) const {
+        this->bus->publish(
+            x::telem::Frame(key, x::telem::Series(value, x::telem::UINT8_T))
+        );
+    }
+};
+}
+
+/// @brief it should send the hardware only the newest command after an outage, not
+/// each command that came during it.
+TEST(TestCommonWriteTask, SendsOnlyTheNewestCommandAfterAnOutage) {
+    BusTest t(1, 500 * x::telem::MILLISECOND);
+    t.start();
+    t.send(1, 1);
+    ASSERT_EVENTUALLY_EQ(t.writes->size(), 1);
+    for (const uint8_t v: {2, 3, 4, 5})
+        t.send(1, v);
+    t.wait_for("Task running");
+    // A command after the outage shows that no other command follows the newest one.
+    t.send(1, 6);
+    ASSERT_EVENTUALLY_GE(t.writes->size(), 3);
+    EXPECT_EQ(t.writes->at(1).at<uint8_t>(1, 0), 5);
+    EXPECT_EQ(t.writes->at(2).at<uint8_t>(1, 0), 6);
+}
+
+/// @brief it should name the channel of a dropped command until the hardware takes a
+/// later command of that channel.
+TEST(TestCommonWriteTask, NamesADroppedCommandUntilItsChannelWorks) {
+    BusTest t(1, 60 * x::telem::MILLISECOND, 30 * x::telem::MILLISECOND);
+    t.start();
+    t.send(4, 1);
+    t.wait_for("Dropped command");
+    const auto status = t.ctx->snapshot().back();
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_WARNING);
+    EXPECT_TRUE(status.details.running);
+    EXPECT_EQ(
+        status.description,
+        "The hardware did not take the last command on valve within 0.03 s. "
+        "unplugged. Check the hardware, then send the command again."
+    );
+    t.send(1, 1);
+    ASSERT_EVENTUALLY_EQ(t.writes->size(), 2);
+    t.wait_for("Dropped command");
+    EXPECT_EQ(t.ctx->snapshot().back().description, status.description);
+    t.send(4, 1);
+    t.wait_for("Task running");
 }
 
 /// @brief it should report a failed start and release the sink when the command

@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <cstdint>
 #include <deque>
@@ -42,9 +43,15 @@ class Subscription {
             list(std::move(list)), set(this->list.begin(), this->list.end()) {}
     };
 
+    /// @brief a queued frame and when it was published.
+    struct Entry {
+        x::telem::Frame frame;
+        std::chrono::steady_clock::time_point at;
+    };
+
     mutable std::mutex mu;
     std::condition_variable cv;
-    std::deque<x::telem::Frame> queue;
+    std::deque<Entry> queue;
     /// Guards only the keys pointer, so a publisher never waits on the queue to filter.
     mutable std::mutex keys_mu;
     std::shared_ptr<const Keys> keys;
@@ -64,9 +71,16 @@ public:
 
     /// @brief non-blocking pop. Returns true if a frame was available.
     bool try_pop(x::telem::Frame &frame) {
+        std::chrono::steady_clock::time_point at;
+        return this->try_pop(frame, at);
+    }
+
+    /// @brief non-blocking pop that also sets at to when the frame was published.
+    bool try_pop(x::telem::Frame &frame, std::chrono::steady_clock::time_point &at) {
         std::lock_guard lock(this->mu);
         if (this->queue.empty()) return false;
-        frame = std::move(this->queue.front());
+        frame = std::move(this->queue.front().frame);
+        at = this->queue.front().at;
         this->queue.pop_front();
         return true;
     }
@@ -78,7 +92,7 @@ public:
             return !this->queue.empty() || this->closed.load();
         });
         if (this->queue.empty()) return false;
-        frame = std::move(this->queue.front());
+        frame = std::move(this->queue.front().frame);
         this->queue.pop_front();
         return true;
     }
@@ -158,7 +172,7 @@ public:
     void push(x::telem::Frame frame) {
         std::lock_guard lock(this->mu);
         while (this->queue.size() >= this->cap) {
-            const auto &oldest = this->queue.front();
+            const auto &oldest = this->queue.front().frame;
             LOG_FIRST_N(WARNING, 10)
                 << "[bus] subscription to " << this->current_keys()->list.size()
                 << " channels is full at " << this->cap
@@ -167,7 +181,7 @@ public:
                 << (oldest.empty() ? 0 : oldest.channels->front());
             this->queue.pop_front();
         }
-        this->queue.push_back(std::move(frame));
+        this->queue.push_back({std::move(frame), std::chrono::steady_clock::now()});
         this->cv.notify_one();
         if (this->on_push) this->on_push();
     }

@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <algorithm>
+#include <chrono>
 #include <utility>
 #include <vector>
 
@@ -16,19 +18,68 @@
 #include "driver/pipeline/control.h"
 
 namespace driver::pipeline {
+namespace {
+/// @brief holds the newest series of each channel while the sink takes no commands.
+class Held {
+    struct Command {
+        synnax::channel::Key channel;
+        x::telem::Series series;
+        std::chrono::steady_clock::time_point at;
+    };
+    /// @brief the held commands, oldest first.
+    std::vector<Command> commands;
+
+public:
+    [[nodiscard]] bool empty() const { return this->commands.empty(); }
+
+    void clear() { this->commands.clear(); }
+
+    void add(const Arrival &arrival) {
+        for (const auto &[key, series]: arrival.frame) {
+            std::erase_if(this->commands, [&](const Command &c) {
+                return c.channel == key;
+            });
+            this->commands.push_back({key, series.shallow_copy(), arrival.at});
+        }
+    }
+
+    /// @brief removes the commands that arrived before oldest.
+    /// @returns their channels.
+    std::vector<synnax::channel::Key>
+    expire(const std::chrono::steady_clock::time_point oldest) {
+        std::vector<synnax::channel::Key> channels;
+        std::erase_if(this->commands, [&](const Command &c) {
+            if (c.at >= oldest) return false;
+            channels.push_back(c.channel);
+            return true;
+        });
+        return channels;
+    }
+
+    [[nodiscard]] x::telem::Frame frame() const {
+        x::telem::Frame frame(this->commands.size());
+        for (const auto &c: this->commands)
+            frame.emplace(c.channel, c.series.shallow_copy());
+        return frame;
+    }
+};
+}
+
 Control::Control(
     const std::shared_ptr<synnax::Synnax> &client,
     const synnax::framer::StreamerConfig &streamer_config,
     const std::shared_ptr<Sink> &sink,
     const x::breaker::Config &breaker_config,
-    std::string thread_name
+    std::string thread_name,
+    const x::telem::TimeSpan max_command_age
 ):
     Control(
         std::make_shared<SynnaxStreamerFactory>(client),
         streamer_config,
         sink,
         breaker_config,
-        std::move(thread_name)
+        std::move(thread_name),
+        max_command_age
     ) {}
 
 Control::Control(
@@ -36,12 +87,14 @@ Control::Control(
     synnax::framer::StreamerConfig streamer_config,
     std::shared_ptr<Sink> sink,
     const x::breaker::Config &breaker_config,
-    std::string thread_name
+    std::string thread_name,
+    const x::telem::TimeSpan max_command_age
 ):
     Base(breaker_config, std::move(thread_name)),
     factory(std::move(streamer_factory)),
     config(std::move(streamer_config)),
-    sink(std::move(sink)) {
+    sink(std::move(sink)),
+    max_command_age(max_command_age) {
     this->config.on_missed = [this] {
         LOG(WARNING) << "[control] the Core dropped commands because the pipeline "
                         "fell behind";
@@ -121,16 +174,41 @@ bool Control::run_once() {
     });
 
     x::errors::Error sink_err = x::errors::NIL;
+    const bool bounded = this->max_command_age > x::telem::TimeSpan::ZERO();
+    Held held;
     while (breaker.running()) {
-        auto [cmd_frame, cmd_err] = this->streamer->read();
-        if (cmd_err) break;
-        if (auto err = this->sink->write(cmd_frame)) {
+        Arrival cmd;
+        if (held.empty()) {
+            auto waiting = bounded ? this->streamer->poll() : std::nullopt;
+            if (waiting.has_value())
+                cmd = std::move(*waiting);
+            else {
+                auto [frame, cmd_err] = this->streamer->read();
+                if (cmd_err) break;
+                cmd = {std::move(frame), std::chrono::steady_clock::now()};
+            }
+        }
+        const auto oldest = std::chrono::steady_clock::now() -
+                            this->max_command_age.chrono();
+        if (bounded && (!held.empty() || cmd.at < oldest)) {
+            held.add(cmd);
+            while (const auto newer = this->streamer->poll())
+                held.add(*newer);
+            if (const auto late = held.expire(oldest); !late.empty())
+                this->sink->dropped(late);
+            if (held.empty()) continue;
+            cmd.frame = held.frame();
+        }
+        if (auto err = this->sink->write(cmd.frame)) {
             if (err.matches(errors::TEMPORARY_HARDWARE_ERROR) &&
-                breaker.wait(err.message()))
+                breaker.wait(err.message())) {
+                if (bounded && held.empty()) held.add(cmd);
                 continue;
+            }
             sink_err = err;
             break;
         }
+        held.clear();
         this->breaker.reset();
     }
     x::errors::Error close_err;

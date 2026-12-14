@@ -108,6 +108,15 @@ struct WriteTaskConfig : ::synnax::task::PersistConfig {
         return keys;
     }
 
+    /// @returns the name of each command channel.
+    [[nodiscard]] std::unordered_map<synnax::channel::Key, std::string>
+    cmd_names() const {
+        std::unordered_map<synnax::channel::Key, std::string> names;
+        for (const auto &[key, ch]: channels)
+            names[key] = ch->ch.name;
+        return names;
+    }
+
     static std::pair<WriteTaskConfig, x::errors::Error> parse(
         const std::shared_ptr<synnax::Synnax> &client,
         const synnax::task::Task &task
@@ -178,7 +187,7 @@ public:
         std::shared_ptr<secret::Reader> reader,
         WriteTaskConfig cfg
     ):
-        Sink(cfg.cmd_keys()),
+        Sink(cfg.cmd_keys(), cfg.cmd_names()),
         cfg(std::move(cfg)),
         connector(
             std::move(client),

@@ -37,6 +37,15 @@ TEST(UnlimitedRetryConfig, testRetriesWithoutLimit) {
     EXPECT_EQ(cfg.max_interval, 5 * x::telem::SECOND);
 }
 
+/// @brief it should retry a write without a limit, with several tries before a command
+/// gets too old.
+TEST(WriteRetryConfig, RetriesSeveralTimesWithinMaxCommandAge) {
+    const auto cfg = write_retry_config("task");
+    EXPECT_EQ(cfg.name, "task");
+    EXPECT_EQ(cfg.max_retries, x::breaker::RETRY_INFINITELY);
+    EXPECT_EQ(cfg.interval(100), x::telem::SECOND);
+}
+
 /// @brief it should show a license warning at once.
 TEST(CoreWarning, ShowsLicenseAtOnce) {
     const auto w = core_warning(

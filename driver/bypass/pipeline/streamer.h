@@ -10,6 +10,7 @@
 #pragma once
 
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <deque>
 #include <functional>
@@ -64,7 +65,7 @@ class Streamer final : public ::driver::pipeline::Streamer {
     std::vector<synnax::channel::Key> channels;
 
     std::mutex server_mu;
-    std::deque<x::telem::Frame> server_frames;
+    std::deque<::driver::pipeline::Arrival> server_frames;
     bool server_done = false;
     std::atomic<bool> closed{false};
     x::errors::Error server_err{x::errors::NIL};
@@ -112,26 +113,33 @@ public:
 
     ~Streamer() override { this->close(); }
 
+    /// @brief returns the next bus frame, or the next Core frame when no bus frame
+    /// waits.
+    std::optional<::driver::pipeline::Arrival> poll() override {
+        ::driver::pipeline::Arrival local;
+        while (this->subscription->try_pop(local.frame, local.at)) {
+            if (local.frame.empty()) continue;
+            VLOG(1) << "[bus.streamer] delivering local frame with "
+                    << local.frame.size() << " channels (bypassed Core)";
+            return local;
+        }
+        std::lock_guard lock(this->server_mu);
+        if (this->server_frames.empty()) return std::nullopt;
+        auto core = std::move(this->server_frames.front());
+        this->server_frames.pop_front();
+        VLOG(1) << "[bus.streamer] delivering Core frame with " << core.frame.size()
+                << " channels";
+        return core;
+    }
+
     std::pair<x::telem::Frame, x::errors::Error> read() override {
         while (true) {
-            x::telem::Frame local;
-            while (this->subscription->try_pop(local)) {
-                if (!local.empty()) {
-                    VLOG(1) << "[bus.streamer] delivering local frame with "
-                            << local.size() << " channels (bypassed Core)";
-                    return {std::move(local), x::errors::NIL};
-                }
-            }
+            if (auto next = this->poll())
+                return {std::move(next->frame), x::errors::NIL};
             {
                 std::lock_guard lock(this->server_mu);
-                if (!this->server_frames.empty()) {
-                    auto frame = std::move(this->server_frames.front());
-                    this->server_frames.pop_front();
-                    VLOG(1) << "[bus.streamer] delivering Core frame with "
-                            << frame.size() << " channels";
-                    return {std::move(frame), x::errors::NIL};
-                }
-                if (this->server_done) return {x::telem::Frame{}, this->server_err};
+                if (this->server_done && this->server_frames.empty())
+                    return {x::telem::Frame{}, this->server_err};
             }
             std::unique_lock lock(this->notify_mu);
             this->notify_cv.wait_for(lock, std::chrono::milliseconds(5), [this] {
@@ -245,7 +253,9 @@ private:
             this->bus->advance_alignments(frame);
             {
                 std::lock_guard lock(this->server_mu);
-                this->server_frames.push_back(std::move(frame));
+                this->server_frames.push_back(
+                    {std::move(frame), std::chrono::steady_clock::now()}
+                );
             }
             this->notify_cv.notify_one();
         }

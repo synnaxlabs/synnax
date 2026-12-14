@@ -12,7 +12,9 @@
 #include <algorithm>
 #include <condition_variable>
 #include <cstddef>
+#include <format>
 #include <functional>
+#include <map>
 #include <mutex>
 #include <optional>
 #include <set>
@@ -39,6 +41,12 @@
 #include "driver/task/task.h"
 
 namespace driver::common {
+/// @brief the longest time from the arrival of a command at the Driver to its write. A
+/// write task sends the newest command of each channel again for this long after a
+/// temporary hardware error, then drops it, so that an old command never moves
+/// hardware after an outage. The HTTP sink uses the same time for its own retries.
+inline const x::telem::TimeSpan MAX_COMMAND_AGE = 10 * x::telem::SECOND;
+
 class Sink : public pipeline::Sink, public pipeline::Source {
 public:
     /// @brief an output of a write task.
@@ -95,6 +103,8 @@ private:
     std::vector<Output> outputs;
     /// @brief the commands of the current write.
     Commands commands;
+    /// @brief the names of the command channels that commands does not hold.
+    std::unordered_map<synnax::channel::Key, std::string> names;
     /// @brief the keys of the state channels.
     std::set<synnax::channel::Key> state_channels;
     /// @brief the index keys of the state channels.
@@ -170,8 +180,13 @@ public:
     /// @brief whether a command has changed the state since the last read.
     bool chan_state_changed = false;
 
-    explicit Sink(std::vector<synnax::channel::Key> cmd_channels):
+    /// @param names the names of the command channels, which warnings show.
+    explicit Sink(
+        std::vector<synnax::channel::Key> cmd_channels,
+        std::unordered_map<synnax::channel::Key, std::string> names = {}
+    ):
         cmd_channels(std::move(cmd_channels)),
+        names(std::move(names)),
         state_indexes({}),
         data_saving_disabled(false),
         state_rate(0) {}
@@ -243,6 +258,17 @@ public:
 
     [[nodiscard]] synnax::framer::StreamerConfig streamer_config() const {
         return synnax::framer::StreamerConfig{.channels = this->cmd_channels};
+    }
+
+    /// @returns the name of a command channel, or text with its key when the sink has
+    /// no name for it.
+    [[nodiscard]] std::string channel_name(const synnax::channel::Key key) const {
+        if (const auto it = this->commands.channels.find(key);
+            it != this->commands.channels.end() && !it->second.name.empty())
+            return it->second.name;
+        if (const auto it = this->names.find(key); it != this->names.end())
+            return it->second;
+        return "channel " + std::to_string(key);
     }
 
     [[nodiscard]] synnax::framer::WriterConfig writer_config() const {
@@ -323,6 +349,36 @@ class WriteTask final : public driver::task::Task {
         /// @brief true while the status shows MISSED_COMMANDS. A clean write does not
         /// clear it, so the operator sees it.
         bool missed_shown = false;
+        /// @brief the name of each channel whose newest command was dropped, until the
+        /// hardware takes a later command of the channel.
+        std::map<synnax::channel::Key, std::string> dropped_names;
+        /// @brief the error of the last write, or nil after a clean write.
+        x::errors::Error last_err;
+        /// @brief the value of last_err when the pipeline last dropped a command.
+        x::errors::Error dropped_err;
+
+        /// @returns the warning that holds with no write: the dropped commands, or else
+        /// the held warning of the internal sink. Requires logged_mu.
+        [[nodiscard]] Warning standing_locked() const {
+            if (this->dropped_names.empty()) return this->internal->held_warning();
+            std::vector<std::string> names;
+            for (const auto &[_, name]: this->dropped_names)
+                names.push_back(name);
+            const bool one = names.size() == 1;
+            auto description = std::format(
+                "The hardware did not take the last {} on {} within {:g} s.",
+                one ? "command" : "commands",
+                x::strings::join(names, ", "),
+                this->p.max_command_age.seconds()
+            );
+            if (this->dropped_err)
+                description += " " + error_sentence(this->dropped_err);
+            return {
+                .message = one ? "Dropped command" : "Dropped commands",
+                .description = description + " Check the hardware, then send the " +
+                               (one ? "command" : "commands") + " again.",
+            };
+        }
 
         /// @brief shows warning as the task status, or clears the warning status when
         /// warning is empty. Logs a warning that differs from the last one. Requires
@@ -352,13 +408,15 @@ class WriteTask final : public driver::task::Task {
             this->logged_warning = {};
             this->write_warned = false;
             this->missed_shown = false;
+            this->dropped_names.clear();
+            this->last_err = x::errors::NIL;
         }
 
-        /// @brief shows the held warning of the internal sink. An empty held warning
-        /// keeps the warning of the latest write.
+        /// @brief shows the dropped commands, or else the held warning of the internal
+        /// sink. An empty held warning keeps the warning of the latest write.
         void show_held() {
             std::lock_guard lock(this->logged_mu);
-            const auto held = this->internal->held_warning();
+            const auto held = this->standing_locked();
             if (held.empty() && this->write_warned) return;
             this->write_warned = false;
             this->show_locked(held);
@@ -393,6 +451,15 @@ class WriteTask final : public driver::task::Task {
             this->show_locked(MISSED_COMMANDS);
         }
 
+        void dropped(const std::vector<synnax::channel::Key> &channels) override {
+            std::lock_guard lock(this->logged_mu);
+            for (const auto key: channels)
+                this->dropped_names.emplace(key, this->internal->channel_name(key));
+            this->dropped_err = this->last_err;
+            this->write_warned = false;
+            this->show_locked(this->standing_locked());
+        }
+
         void waiting_for_core(const x::errors::Error &err) override {
             this->p.wait_failed(this->p.cmd_wait, this->p.cmd_wait_warning, err);
         }
@@ -409,6 +476,7 @@ class WriteTask final : public driver::task::Task {
             auto err = this->internal->write(frame);
             const auto warning = this->internal->take_warning();
             std::lock_guard lock(this->logged_mu);
+            this->last_err = err;
             if (err) {
                 this->logged_warning = {};
                 this->missed_shown = false;
@@ -417,10 +485,10 @@ class WriteTask final : public driver::task::Task {
                     this->p.state.send_warning("Failed to write commands", err.data());
                 return err;
             }
+            for (const auto &[key, _]: frame)
+                this->dropped_names.erase(key);
             this->write_warned = !warning.empty();
-            this->show_locked(
-                this->write_warned ? warning : this->internal->held_warning()
-            );
+            this->show_locked(this->write_warned ? warning : this->standing_locked());
             return x::errors::NIL;
         }
     };
@@ -483,6 +551,8 @@ class WriteTask final : public driver::task::Task {
     StatusHandler state;
     /// @brief how long the task retries a Core error before it shows a warning.
     x::telem::TimeSpan core_warning_delay;
+    /// @brief the longest time that a command waits for the hardware.
+    x::telem::TimeSpan max_command_age;
     /// @brief guards cmd_wait, state_wait, and their warnings.
     std::mutex wait_mu;
     /// @brief the waits for the Core of the command pipeline and the state pipeline,
@@ -732,16 +802,20 @@ class WriteTask final : public driver::task::Task {
 public:
     /// @brief base constructor that takes in pipeline factories to allow the
     /// caller to stub cluster communication during tests.
+    /// @param max_command_age the longest time from the arrival of a command to its
+    /// write, after which the task drops it and warns.
     explicit WriteTask(
         const synnax::task::Task &task,
         const std::shared_ptr<task::Context> &ctx,
         const x::breaker::Config &breaker_cfg,
         std::unique_ptr<Sink> sink,
         const std::shared_ptr<driver::pipeline::WriterFactory> &writer_factory,
-        const std::shared_ptr<driver::pipeline::StreamerFactory> &streamer_factory
+        const std::shared_ptr<driver::pipeline::StreamerFactory> &streamer_factory,
+        const x::telem::TimeSpan max_command_age = MAX_COMMAND_AGE
     ):
         state(ctx, task),
         core_warning_delay(ctx->core_warning_delay()),
+        max_command_age(max_command_age),
         cmd_wait(this->core_warning_delay),
         state_wait(this->core_warning_delay),
         sink(std::make_shared<WrappedSink>(*this, std::move(sink))),
@@ -751,7 +825,8 @@ public:
             this->sink->internal->streamer_config(),
             this->sink,
             breaker_cfg,
-            task.name
+            task.name,
+            max_command_age
         ),
         state_write_pipe(
             writer_factory,

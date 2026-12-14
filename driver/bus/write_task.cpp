@@ -14,6 +14,7 @@
 #include <string>
 #include <thread>
 #include <tuple>
+#include <unordered_map>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -23,8 +24,13 @@
 #include "driver/transport/errors.h"
 
 namespace driver::bus {
-Sink::Sink(Acquire acquire, Sender sender, std::vector<synnax::channel::Key> commands):
-    common::Sink(std::move(commands)),
+Sink::Sink(
+    Acquire acquire,
+    Sender sender,
+    std::vector<synnax::channel::Key> commands,
+    std::unordered_map<synnax::channel::Key, std::string> names
+):
+    common::Sink(std::move(commands), std::move(names)),
     acquire(std::move(acquire)),
     sender(std::move(sender)) {}
 
@@ -131,16 +137,20 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_targets(
         header
     );
     if (sender_err) return {common::ConfigureResult{}, sender_err};
+    std::unordered_map<synnax::channel::Key, std::string> names;
+    for (const auto &[key, ch]: resources.channels)
+        names[key] = ch.name;
     return {
         common::ConfigureResult{
             .task = std::make_unique<common::WriteTask>(
                 task,
                 ctx,
-                common::unlimited_retry_config(task.name),
+                common::write_retry_config(task.name),
                 std::make_unique<Sink>(
                     std::move(acquire),
                     std::move(sender),
-                    std::vector(commands.begin(), commands.end())
+                    std::vector(commands.begin(), commands.end()),
+                    std::move(names)
                 )
             ),
             .auto_start = cfg.auto_start,
