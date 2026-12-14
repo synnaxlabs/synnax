@@ -442,18 +442,19 @@ names.
 </Field.Item>
 
 <Field.Item name="core_warning_delay" default="30">
-  The number of seconds that a task or the Driver retries a Core error before its status
-  warns "Failed to reach the Core". That warning clears once the Core has answered for
-  that long again. A missing or expired license warns "Waiting for a license" at once,
-  but the Core accepts the status only after a license is active. Use a value more than
-  0 and at most 3600. In the configuration file, it goes in `manager`.
+  The time, or number of seconds, that a task or the Driver retries a Core error before
+  its status warns "Failed to reach the Core". That warning clears once the Core has
+  answered for that long again. A missing or expired license warns "Waiting for a
+  license" at once, but the Core accepts the status only after a license is active. Use
+  a value more than 0 and at most 3600 seconds. In the configuration file, it goes in
+  `manager`.
 </Field.Item>
 
 <Field.Item name="startup_timeout" default="10800">
-  The number of seconds that the Driver retries before its first run when the Core is
-  unreachable, has no valid license, or drops the connection. It then exits. Set it to
-  `0` to retry with no limit. After its first run, the Driver waits for the Core with no
-  limit. In the configuration file, it goes in `retry`.
+  The time, or number of seconds, that the Driver retries before its first run when the
+  Core is unreachable, has no valid license, or drops the connection. It then exits. Set
+  it to `0` to retry with no limit. After its first run, the Driver waits for the Core
+  with no limit. In the configuration file, it goes in `retry`.
 </Field.Item>
 
 <Field.Item name="queue_size" default="268435456">
