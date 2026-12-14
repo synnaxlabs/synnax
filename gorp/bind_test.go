@@ -420,6 +420,81 @@ var _ = Describe("Decoding into the caller's values", func() {
 			))
 		})
 	})
+
+	Describe("A nil slice binding", func() {
+		nilBinding := SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("entries binding is nil")),
+		)
+
+		DescribeTable(
+			"Should refuse the read",
+			func(
+				ctx SpecContext,
+				query func() gorp.Retrieve[int32, *optionalEntry],
+			) {
+				Expect(query().Entries(nil).Exec(ctx, db)).To(nilBinding)
+			},
+			Entry("by keys", func() gorp.Retrieve[int32, *optionalEntry] {
+				return pointers.NewRetrieve().Where(keys(1))
+			}),
+			Entry("by a scan", func() gorp.Retrieve[int32, *optionalEntry] {
+				return pointers.NewRetrieve()
+			}),
+			Entry("by an order", func() gorp.Retrieve[int32, *optionalEntry] {
+				return pointers.NewRetrieve().OrderBy(score.Ordered(gorp.DirectionAsc))
+			}),
+		)
+
+		It("Should refuse the write and write nothing", func(ctx SpecContext) {
+			Expect(pointers.NewCreate().Entries(nil).Exec(ctx, db)).To(nilBinding)
+			Expect(pointers.NewRetrieve().Count(ctx, db)).To(Equal(40))
+		})
+
+		It("Should read after a later binding replaces it", func(ctx SpecContext) {
+			var (
+				one  *optionalEntry
+				many []*optionalEntry
+				vals []optionalEntry
+			)
+			r := pointers.NewRetrieve().Where(keys(1)).Entries(nil)
+			Expect(r.Entries(&many).Exec(ctx, db)).To(Succeed())
+			Expect(many).To(HaveExactElements(&stored[0]))
+			Expect(r.Entry(&one).Exec(ctx, db)).To(Succeed())
+			Expect(one).To(Equal(&stored[0]))
+			Expect(gorp.BindValues(r, &vals).Exec(ctx, db)).To(Succeed())
+			Expect(vals).To(HaveExactElements(stored[0]))
+		})
+
+		It("Should write after a later binding replaces it", func(ctx SpecContext) {
+			Expect(pointers.NewCreate().
+				Entries(nil).
+				Entry(new(&optionalEntry{ID: 41})).
+				Exec(ctx, db)).To(Succeed())
+			Expect(pointers.NewRetrieve().Count(ctx, db)).To(Equal(41))
+		})
+
+		It("Should not affect a count or an exists check", func(ctx SpecContext) {
+			r := pointers.NewRetrieve().Where(keys(1)).Entries(nil)
+			Expect(r.Count(ctx, db)).To(Equal(1))
+			Expect(r.Exists(ctx, db)).To(BeTrue())
+		})
+
+		It("Should leave the entries binding unbound", func() {
+			r := pointers.NewRetrieve().Entries(nil)
+			Expect(r.GetEntries().Bound()).To(BeFalse())
+			Expect(r.GetEntries().IsMultiple()).To(BeFalse())
+			Expect(r.GetEntries().All()).To(BeNil())
+			called := false
+			Expect(r.GetEntries().MapInPlace(
+				func(e *optionalEntry) (*optionalEntry, bool, error) {
+					called = true
+					return e, true, nil
+				},
+			)).To(Succeed())
+			Expect(called).To(BeFalse())
+		})
+	})
 })
 
 // optionalIDs returns the keys of the entries of optionalEntries(40).
