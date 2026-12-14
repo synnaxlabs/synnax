@@ -482,4 +482,7 @@ on when the Arduino reports the new state:
   label="A schematic switch shows the state that the Arduino reports"
 />
 
+To reject a command, do not write to `arduino_state`. The last command and the state
+then disagree, so the next click asks which command to send.
+
 To plot `arduino_value`, add it to a line plot, as in the first section.
