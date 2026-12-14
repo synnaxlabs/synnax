@@ -18,6 +18,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/index"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
@@ -257,10 +258,10 @@ var _ = Describe("Open after a delete of v0.62.0 lost a bound of a domain", func
 		disk.SetOptions(WithFailRename())
 		db, errs := openReporting(ctx, disk)
 		Expect(errs).To(Receive(SatisfyAll(
-			beMarked(cesium.ErrTruncateFailed),
+			beMarked(cesium.ErrPlaceFailed),
 			MatchError(ErrFault),
 			MatchError(ContainSubstring(fmt.Sprintf(
-				"failed to place the domains of a channel on its index: channel <%d>",
+				"failed to place the domains of a channel: channel <%d>",
 				ints,
 			))),
 		)))
@@ -317,6 +318,166 @@ var _ = Describe("Open after a delete of v0.62.0 lost a bound of a domain", func
 			}
 			Expect(db.Close()).To(Succeed())
 			Expect(errs).ToNot(Receive())
+		})
+	})
+
+	Describe("A delete over a domain that has no place", func() {
+		clockHole := (20 * telem.SecondTS).Range(26 * telem.SecondTS)
+
+		It("Should not let the sample that a write replaced come back", func(
+			ctx SpecContext,
+		) {
+			// The domain with the sample of 28 s loses its end. A write starts at 20 s,
+			// the first stamp after the start of that domain.
+			create(ctx, true, first, second, seconds{28}, third)
+			for _, key := range []cesium.ChannelKey{ints, texts} {
+				setRange(key, 2, (19*telem.SecondTS + 1).Range(1))
+			}
+			db, errs := openReporting(ctx, disk)
+			Expect(read(ctx, db, ints)).To(Equal(all))
+			Expect(db.DeleteTimeRange(
+				ctx,
+				[]cesium.ChannelKey{ints, texts},
+				(20 * telem.SecondTS).Range(28*telem.SecondTS),
+			)).To(Succeed())
+			Expect(db.Close()).To(Succeed())
+			Expect(errs).ToNot(Receive())
+
+			db, errs = openReporting(ctx, disk)
+			Expect(read(ctx, db, ints)).To(Equal(slices.Concat(first, third)))
+			Expect(read(ctx, db, texts)).To(Equal(slices.Concat(first, third)))
+			Expect(db.Close()).To(Succeed())
+			Expect(errs).ToNot(Receive())
+		})
+
+		DescribeTable(
+			"Should not let samples come back when the clock gets their stamps",
+			func(ctx SpecContext, tr telem.TimeRange, left seconds) {
+				create(ctx, false, first, second, third)
+				whole := readIndex(clock)
+				setRange(clock, 1, clockHole)
+				loseStart(ints, 1)
+				loseStart(texts, 1)
+				db, errs := openReporting(ctx, disk)
+				Expect(db.DeleteTimeRange(
+					ctx,
+					[]cesium.ChannelKey{ints},
+					tr,
+				)).To(Succeed())
+				Expect(db.Close()).To(Succeed())
+				Expect(errs).ToNot(Receive())
+
+				Expect(fs.WriteFile(disk, indexFile(clock), whole)).To(Succeed())
+				db, errs = openReporting(ctx, disk)
+				Expect(read(ctx, db, ints)).To(Equal(left))
+				Expect(read(ctx, db, texts)).To(Equal(all))
+				Expect(db.Close()).To(Succeed())
+				Expect(errs).ToNot(Receive())
+			},
+			Entry("after a delete of the gap",
+				(18*telem.SecondTS+1).Range(28*telem.SecondTS),
+				slices.Concat(first, third)),
+			Entry("after a delete that also cuts the domains beside it",
+				(18*telem.SecondTS).Range(30*telem.SecondTS+1),
+				slices.Concat(first[:6], third[1:])),
+		)
+
+		Context("When the domain did not read at the open", func() {
+			part := (24 * telem.SecondTS).Range(28 * telem.SecondTS)
+			// openUnread opens the DB while no sample reads.
+			openUnread := func(ctx SpecContext) *cesium.DB {
+				GinkgoHelper()
+				disk.SetOptions(WithFailReadAt("1.domain"))
+				db, errs := openReporting(ctx, disk)
+				Expect(errs).ToNot(BeEmpty())
+				for range len(errs) {
+					Expect(errs).To(Receive(beMarked(cesium.ErrPlaceFailed)))
+				}
+				disk.SetOptions()
+				return db
+			}
+			refuse := func() types.GomegaMatcher {
+				return SatisfyAll(
+					MatchError(ContainSubstring(fmt.Sprintf("channel <%d>", clock))),
+					MatchError(ContainSubstring("restart the Core and delete again")),
+				)
+			}
+
+			It("Should fail over a part of it and change no channel, then work after "+
+				"an open that reads it", func(ctx SpecContext) {
+				create(ctx, false, first, second, third)
+				loseStart(clock, 1)
+				keys := []cesium.ChannelKey{clock, ints, texts}
+				stored := make([][]byte, len(keys))
+				for i, key := range keys {
+					stored[i] = readIndex(key)
+				}
+				db := openUnread(ctx)
+				Expect(db.DeleteTimeRange(ctx, keys, part)).To(refuse())
+				Expect(db.Close()).To(Succeed())
+				for i, key := range keys {
+					Expect(readIndex(key)).To(Equal(stored[i]))
+				}
+
+				db, errs := openReporting(ctx, disk)
+				Expect(db.DeleteTimeRange(ctx, keys, part)).To(Succeed())
+				Expect(db.Close()).To(Succeed())
+				Expect(errs).ToNot(Receive())
+				expectReads(ctx, slices.Concat(first, second[:4], third))
+			})
+
+			DescribeTable("Should work over the whole gap, and let nothing come back",
+				func(ctx SpecContext, ofData bool) {
+					create(ctx, false, first, second, third)
+					loseStart(clock, 1)
+					if ofData {
+						loseStart(ints, 1)
+						loseStart(texts, 1)
+					}
+					db := openUnread(ctx)
+					Expect(db.DeleteTimeRange(
+						ctx,
+						[]cesium.ChannelKey{clock, ints, texts},
+						(18*telem.SecondTS + 1).Range(30*telem.SecondTS),
+					)).To(Succeed())
+					Expect(db.Close()).To(Succeed())
+					expectReads(ctx, slices.Concat(first, third))
+				},
+				Entry("of the index", false),
+				Entry("of the index and of its channels", true),
+			)
+
+			It("Should delete from a healthy channel, but not together with the "+
+				"channel of the domain", func(ctx SpecContext) {
+				healthy := clock
+				clock = GenerateChannelKey()
+				create(ctx, false, first, second, third)
+				db := openDBOnFS(ctx, disk)
+				Expect(db.CreateChannel(ctx, cesium.Channel{
+					Key:      healthy,
+					IsIndex:  true,
+					DataType: telem.TimestampT,
+				})).To(Succeed())
+				Expect(write(ctx, db, all[0]*telem.SecondTS, telem.UnaryFrame(
+					healthy,
+					telem.NewSeriesSecondsTSV(slices.Clone(all)...),
+				))).To(Succeed())
+				Expect(db.Close()).To(Succeed())
+				loseStart(clock, 1)
+
+				db = openUnread(ctx)
+				Expect(db.DeleteTimeRange(
+					ctx,
+					[]cesium.ChannelKey{healthy, ints, texts, clock},
+					part,
+				)).To(refuse())
+				Expect(read(ctx, db, healthy)).To(Equal(all))
+				Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{healthy}, part)).
+					To(Succeed())
+				Expect(read(ctx, db, healthy)).
+					To(Equal(slices.Concat(first, second[:4], third)))
+				Expect(db.Close()).To(Succeed())
+			})
 		})
 	})
 })

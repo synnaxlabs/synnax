@@ -12,6 +12,7 @@ package domain
 import (
 	"cmp"
 	"context"
+	"os"
 	"slices"
 
 	"github.com/synnaxlabs/x/errors"
@@ -38,6 +39,15 @@ type placer = func(
 	r RangeReader,
 ) (telem.TimeRange, bool, error)
 
+// locator returns the time range that holds the samples of r, which the index file
+// stores at stored, or zero when it is unknown. It also returns whether the next Place
+// can give the domain a range.
+type locator = func(
+	ctx context.Context,
+	stored telem.TimeRange,
+	r RangeReader,
+) (place telem.TimeRange, returns bool, err error)
+
 // lostBound reports whether p has the form that a delete of v0.62.0 left when it lost
 // the start or the end of a domain with samples. The other bound of p is right.
 func (p pointer) lostBound() bool {
@@ -60,8 +70,12 @@ func (p pointer) rightBound() telem.TimeStamp {
 func (db *DB) Unplaced() []Unplaced {
 	db.idx.mu.RLock()
 	defer db.idx.mu.RUnlock()
-	unplaced := make([]Unplaced, len(db.idx.mu.unplaced))
-	for i, p := range db.idx.mu.unplaced {
+	return describe(db.idx.mu.unplaced)
+}
+
+func describe(ptrs []pointer) []Unplaced {
+	unplaced := make([]Unplaced, len(ptrs))
+	for i, p := range ptrs {
 		unplaced[i] = Unplaced{
 			TimeRange: p.TimeRange,
 			File:      fileKeyToName(p.fileKey),
@@ -120,6 +134,109 @@ func (db *DB) find(
 	}
 	defer func() { err = errors.Combine(err, r.Close()) }()
 	return f(ctx, p.TimeRange, r)
+}
+
+// UnplacedIn returns the unplaced domains whose samples are all in tr, the range of a
+// delete. The samples of a domain are in the range that locate returns, or in the gap
+// beside its right bound when that range is unknown. UnplacedIn returns an error when
+// tr reaches only a part of that range and the next open can place the domain, as
+// deleted samples would then come back.
+func (db *DB) UnplacedIn(
+	ctx context.Context,
+	tr telem.TimeRange,
+	locate locator,
+) ([]Unplaced, error) {
+	idx := db.idx
+	idx.mu.RLock()
+	unplaced := idx.mu.unplaced
+	idx.mu.RUnlock()
+	var inside []pointer
+	for _, p := range unplaced {
+		place, returns, err := db.find(ctx, p, locate)
+		if err != nil {
+			place, returns = telem.TimeRange{}, !errors.Is(err, os.ErrNotExist)
+		}
+		known := place != telem.TimeRange{}
+		if !known {
+			place = idx.gap(p)
+		}
+		if tr.ContainsRange(place) {
+			inside = append(inside, p)
+			continue
+		}
+		if known {
+			returns = returns &&
+				max(tr.Start, place.Start) < min(tr.End, place.End) &&
+				!idx.takenOutside(place, tr)
+		} else {
+			// A domain that ends the gap can have taken the place of p, so a delete of
+			// that domain counts too.
+			returns = returns && tr.Start <= place.End && place.Start <= tr.End
+		}
+		if returns {
+			return nil, errors.Join(errors.Newf(
+				"cannot delete a part of the domain %v, which is out of reads but "+
+					"can come back at the next open: restart the Core and delete "+
+					"again, or delete all of %v",
+				p.TimeRange,
+				place,
+			), err)
+		}
+	}
+	return describe(inside), nil
+}
+
+// takenOutside reports whether a placed domain takes a part of place outside tr.
+func (idx *index) takenOutside(place, tr telem.TimeRange) bool {
+	return (place.Start < tr.Start && idx.overlap(place.Start.Range(tr.Start))) ||
+		(tr.End < place.End && idx.overlap(tr.End.Range(place.End)))
+}
+
+// gap returns the time range from the right bound of the unplaced p to the next placed
+// domain on the side of the lost bound, or all time when both bounds are lost. A placed
+// domain that reaches the right bound took the place of p, so it does not end the gap.
+func (idx *index) gap(p pointer) telem.TimeRange {
+	if p.Start == 0 && p.End == 1 {
+		return telem.TimeRangeMax
+	}
+	idx.mu.RLock()
+	defer idx.mu.RUnlock()
+	ptrs := idx.mu.pointers
+	if p.Start == 0 {
+		gap := p.TimeRange
+		if i := idx.unprotectedFirstEndAfter(p.End - 1); i > 0 {
+			gap.Start = ptrs[i-1].End
+		}
+		return gap
+	}
+	gap := p.Start.Range(telem.TimeStampMax)
+	if i := slices.IndexFunc(
+		ptrs,
+		func(next pointer) bool { return next.Start > p.Start },
+	); i >= 0 {
+		gap.End = ptrs[i].Start
+	}
+	return gap
+}
+
+// DeleteUnplaced removes domains from the unplaced domains, so that no later Place
+// shows them. Their bytes wait for a compaction. It returns the error of a failed write
+// of the index, and then the next write saves the removal.
+func (db *DB) DeleteUnplaced(domains []Unplaced) error {
+	if len(domains) == 0 {
+		return nil
+	}
+	idx := db.idx
+	idx.mu.Lock()
+	defer idx.mu.Unlock()
+	var left []pointer
+	for i, u := range describe(idx.mu.unplaced) {
+		if !slices.Contains(domains, u) {
+			left = append(left, idx.mu.unplaced[i])
+		}
+	}
+	idx.mu.unplaced = left
+	return idx.unprotectedPersist(0)
 }
 
 // unprotectedEntries returns the entries of the index file: the pointers, with each

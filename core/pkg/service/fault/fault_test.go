@@ -95,6 +95,7 @@ var _ = Describe("Reporter", func() {
 				"storage_fault/remove",
 				"storage_fault/clean",
 				"storage_fault/metadata/7",
+				"storage_fault/place/9",
 				"storage_fault/torn/9",
 				"storage_fault/log_sync",
 				"storage_fault/other",
@@ -121,6 +122,8 @@ var _ = Describe("Reporter", func() {
 			return err
 		}).Should(MatchError(query.ErrNotFound))
 		Expect(raised(ctx, "storage_fault/clean")).Error().
+			To(MatchError(query.ErrNotFound))
+		Expect(raised(ctx, "storage_fault/place/9")).Error().
 			To(MatchError(query.ErrNotFound))
 		Expect(raised(ctx, "storage_fault/metadata/7")).
 			To(HaveField("Message", Not(Equal("From an earlier run"))))
@@ -259,6 +262,24 @@ var _ = Describe("Reporter", func() {
 				ContainSubstring("cut channel 7 to the samples"),
 				ContainSubstring("tries again at each start"),
 				ContainSubstring("disk failed a copy"),
+			),
+		),
+		Entry(
+			"a failed place of the domains of a channel",
+			errors.Mark(
+				errors.Wrap(
+					cesium.ChannelError{Key: 7, Err: errors.New("disk failed a read")},
+					"failed to place the domains of a channel",
+				),
+				cesium.ErrPlaceFailed,
+			),
+			"storage_fault/place/7",
+			"Failed to recover data that an old delete hid",
+			SatisfyAll(
+				ContainSubstring("read such data of channel 7"),
+				ContainSubstring("tries again at each start"),
+				ContainSubstring("then restart the Core"),
+				ContainSubstring("disk failed a read"),
 			),
 		),
 		Entry(

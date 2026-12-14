@@ -310,4 +310,180 @@ var _ = Describe("Place", func() {
 		Entry("of a fixed-density channel", numbers),
 		Entry("of a variable-density channel", words),
 	)
+
+	Describe("A delete", func() {
+		// The place of the last domain starts at 24 s, in the domain before it.
+		deleted := (24 * telem.SecondTS).Range(28 * telem.SecondTS)
+
+		DescribeTable("Should remove a domain that has no place, and log it",
+			func(ctx SpecContext, name string) {
+				change(name, 2, lost(27))
+				db, logs := openOnClock(ctx, name)
+				Expect(db.Place(ctx)).To(Succeed())
+				Expect(db.HasUnplaced()).To(BeTrue())
+				logs.TakeAll()
+				Expect(deleteRange(ctx, db, deleted)).To(Succeed())
+				Expect(db.HasUnplaced()).To(BeFalse())
+				Expect(logs.All()).To(ConsistOf(SatisfyAll(
+					HaveField("Level", zapcore.WarnLevel),
+					HaveField("Message", "deleted a domain that was out of reads"),
+					HaveField("ContextMap()", SatisfyAll(
+						HaveKeyWithValue("channel", channels[name].String()),
+						HaveKeyWithValue("file", "1.domain"),
+						HaveKeyWithValue(
+							"bytes",
+							BeEquivalentTo(samples(name, 30, 33).Size()),
+						),
+						HaveKey("domain"),
+					)),
+				)))
+				Expect(read(ctx, db)).To(Equal([][]byte{
+					samples(name, 12, 18).Data,
+					samples(name, 20, 23).Data,
+				}))
+			},
+			Entry("of a fixed-density channel", numbers),
+			Entry("of a variable-density channel", words),
+		)
+
+		It("Should leave a domain whose place another domain keeps", func(
+			ctx SpecContext,
+		) {
+			change(numbers, 2, lost(27))
+			db, _ := openOnClock(ctx, numbers)
+			Expect(db.Place(ctx)).To(Succeed())
+			Expect(deleteRange(
+				ctx,
+				db,
+				(26 * telem.SecondTS).Range(28*telem.SecondTS),
+			)).To(Succeed())
+			Expect(db.HasUnplaced()).To(BeTrue())
+			Expect(read(ctx, db)).To(Equal([][]byte{
+				samples(numbers, 12, 18).Data,
+				samples(numbers, 20, 25).Data,
+			}))
+		})
+
+		DescribeTable("Should fail over a part of a domain that did not read, and "+
+			"change nothing",
+			func(ctx SpecContext, name string) {
+				change(name, 1, lost(27))
+				stored := readIndex(name)
+				db, _ := openOnClock(ctx, name)
+				fs.SetOptions(WithFailReadAt())
+				Expect(db.Place(ctx)).To(MatchError(ErrFault))
+				Expect(deleteRange(ctx, db, deleted)).To(SatisfyAll(
+					MatchError(ErrFault),
+					MatchError(ContainSubstring(channels[name].String())),
+					MatchError(ContainSubstring("restart the Core and delete again")),
+				))
+				// The refusal released the range.
+				_, release := MustSucceed2(db.OpenDelete(ctx, telem.TimeRangeMax))
+				release()
+				Expect(db.HasUnplaced()).To(BeTrue())
+				Expect(readIndex(name)).To(Equal(stored))
+
+				fs.SetOptions()
+				// The domain holds every sample between the two beside it.
+				Expect(deleteRange(
+					ctx,
+					db,
+					(18*telem.SecondTS + 1).Range(30*telem.SecondTS),
+				)).To(Succeed())
+				Expect(db.HasUnplaced()).To(BeFalse())
+				Expect(read(ctx, db)).To(Equal([][]byte{
+					samples(name, 12, 18).Data,
+					samples(name, 30, 33).Data,
+				}))
+			},
+			Entry("of an index", clock),
+			Entry("of a fixed-density channel", numbers),
+			Entry("of a variable-density channel", words),
+		)
+
+		DescribeTable("Should see a domain of samples that its index does not cover",
+			func(ctx SpecContext, inIndex func(entry), unread bool) {
+				change(clock, 1, inIndex)
+				change(numbers, 1, lost(27))
+				db, _ := open(ctx, numbers)
+				DeferClose(db)
+				idx, _ := open(ctx, clock)
+				DeferClose(idx)
+				db.SetIndex(idx.Index())
+				if unread {
+					fs.SetOptions(WithFailReadAt())
+					Expect(idx.Place(ctx)).To(MatchError(ErrFault))
+					fs.SetOptions()
+				} else {
+					Expect(idx.Place(ctx)).To(Succeed())
+				}
+				Expect(idx.HasUnplaced()).To(BeTrue())
+				Expect(db.Place(ctx)).To(Succeed())
+
+				part := (24 * telem.SecondTS).Range(28 * telem.SecondTS)
+				if unread {
+					Expect(db.OpenDelete(ctx, part)).Error().To(MatchError(
+						ContainSubstring("restart the Core and delete again"),
+					))
+				} else {
+					_, release := MustSucceed2(db.OpenDelete(ctx, part))
+					release()
+				}
+				Expect(db.HasUnplaced()).To(BeTrue())
+				Expect(deleteRange(
+					ctx,
+					db,
+					(18*telem.SecondTS + 1).Range(30*telem.SecondTS),
+				)).To(Succeed())
+				Expect(db.HasUnplaced()).To(BeFalse())
+			},
+			Entry("and fail over a part, as the index did not read", lost(27), true),
+			Entry("and keep it over a part, as no open can place the index",
+				lost(26), false),
+		)
+
+		DescribeTable("Should find the timestamps of an index that its range does "+
+			"not hold",
+			func(ctx SpecContext, stored func(entry), beside telem.TimeRange) {
+				change(clock, 1, stored)
+				db, _ := openOnClock(ctx, clock)
+				Expect(db.Place(ctx)).To(Succeed())
+				Expect(deleteRange(ctx, db, beside)).To(Succeed())
+				Expect(deleteRange(ctx, db, deleted)).To(Succeed())
+				Expect(db.HasUnplaced()).To(BeTrue())
+				Expect(deleteRange(
+					ctx,
+					db,
+					(20 * telem.SecondTS).Range(27*telem.SecondTS+1),
+				)).To(Succeed())
+				Expect(db.HasUnplaced()).To(BeFalse())
+			},
+			Entry("as the start is lost and the end is too early",
+				lost(26), (18*telem.SecondTS+1).Range(26*telem.SecondTS+1)),
+			Entry("as both bounds are lost",
+				setRange(0, 1), telem.TimeStamp(0).Range(12*telem.SecondTS)),
+		)
+	})
+
+	It("Should keep a domain that has no place through a truncation", func(
+		ctx SpecContext,
+	) {
+		idx, _ := open(ctx, clock)
+		// The index loses the timestamps of the samples from 24 s on.
+		Expect(deleteRange(
+			ctx,
+			idx,
+			(24 * telem.SecondTS).Range(telem.TimeStampMax),
+		)).To(Succeed())
+		Expect(idx.Close()).To(Succeed())
+		change(numbers, 2, lost(26))
+		db, _ := openOnClock(ctx, numbers)
+		Expect(db.Place(ctx)).To(Succeed())
+		Expect(db.TruncateToIndex(ctx)).To(Succeed())
+		Expect(read(ctx, db)).To(Equal([][]byte{
+			samples(numbers, 12, 18).Data,
+			samples(numbers, 20, 23).Data,
+		}))
+		Expect(db.HasUnplaced()).To(BeTrue())
+	})
 })

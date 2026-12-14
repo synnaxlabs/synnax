@@ -283,14 +283,13 @@ func (db *DB) openUnary(
 	// A failed place or truncation does not stop the DB from opening. The channel opens
 	// untruncated, as a crash leaves it, or changed in memory when only the save
 	// failed.
-	report := func(err error, msg string) {
+	report := func(err, mark error) {
 		if err != nil {
-			db.errorHandler(errors.Mark(errors.Wrap(err, msg), ErrTruncateFailed))
+			db.errorHandler(errors.Mark(errors.Wrap(err, mark.Error()), mark))
 		}
 	}
-	const placeFailed = "failed to place the domains of a channel on its index"
 	if u.Channel().IsIndex {
-		report(u.Place(ctx), placeFailed)
+		report(u.Place(ctx), ErrPlaceFailed)
 	}
 	// For non-index channels, resolve the index DB. The index DB is always a
 	// fixed-density unary DB (index channels are TimestampT with IsIndex=true).
@@ -300,14 +299,11 @@ func (db *DB) openUnary(
 			return err
 		}
 		u.SetIndex(idxDB.Index())
-		report(u.Place(ctx), placeFailed)
+		report(u.Place(ctx), ErrPlaceFailed)
 		// The timestamps of an unplaced domain of the index can fit the samples that a
 		// truncation would cut.
 		if !idxDB.HasUnplaced() {
-			report(
-				u.TruncateToIndex(ctx),
-				"failed to truncate a channel to the samples its index has stamps for",
-			)
+			report(u.TruncateToIndex(ctx), ErrTruncateFailed)
 		}
 		var release func()
 		if release, err = idxDB.Retain(); err != nil {

@@ -26,49 +26,111 @@ import (
 // must run before any writer or iterator opens on the DB, after SetIndex, and once the
 // index itself is placed.
 func (db *DB) Place(ctx context.Context) error {
-	find := db.placeSamples
+	err := db.domain.Place(ctx, db.findPlace)
 	if db.cfg.Channel.IsIndex {
-		find = db.placeStamps
+		db.index().Unread = err != nil && db.HasUnplaced()
 	}
-	err := db.domain.Place(ctx, find)
-	for _, u := range db.domain.Unplaced() {
+	db.warnUnplaced(
+		"kept a domain out of reads, because its timestamps are unknown",
+		db.domain.Unplaced(),
+	)
+	return db.wrapError(err)
+}
+
+func (db *DB) warnUnplaced(msg string, unplaced []domain.Unplaced) {
+	for _, u := range unplaced {
 		db.cfg.L.Warn(
-			"kept a domain out of reads, because its timestamps are unknown",
+			msg,
 			zap.Stringer("channel", db.cfg.Channel),
 			zap.String("file", u.File),
 			zap.Int64("bytes", int64(u.Size)),
 			zap.Stringer("domain", u.TimeRange),
 		)
 	}
-	return db.wrapError(err)
 }
 
 // HasUnplaced reports whether a domain of db has no place, so readers do not see its
 // samples.
 func (db *DB) HasUnplaced() bool { return len(db.domain.Unplaced()) > 0 }
 
-// placeStamps finds the range of a domain of an index from its own timestamps.
-func (db *DB) placeStamps(
-	_ context.Context,
+// findPlace finds the range of a domain with a lost bound.
+func (db *DB) findPlace(
+	ctx context.Context,
 	stored telem.TimeRange,
 	r domain.RangeReader,
 ) (telem.TimeRange, bool, error) {
-	count, whole, err := db.resolver.count(r, stored)
-	if err != nil || !whole {
+	if db.cfg.Channel.IsIndex {
+		return db.placeStamps(stored, r)
+	}
+	return db.placeSamples(ctx, stored, r)
+}
+
+// locate returns the range that holds the samples of a domain with a lost bound, or
+// zero when it is unknown, and whether the next Place can give the domain a range.
+func (db *DB) locate(
+	ctx context.Context,
+	stored telem.TimeRange,
+	r domain.RangeReader,
+) (telem.TimeRange, bool, error) {
+	tr, ok, err := db.findPlace(ctx, stored, r)
+	if err != nil {
 		return telem.TimeRange{}, false, err
 	}
-	first, err := readStamp(r, 0)
-	if err != nil {
+	if ok {
+		if stored.Start != 0 {
+			// The one sample of the domain can be later than its start.
+			tr.Start = tr.End - 1
+		}
+		return tr, true, nil
+	}
+	if !db.cfg.Channel.IsIndex {
+		return telem.TimeRange{}, db.index().Unread, nil
+	}
+	tr, _, err = db.stampRange(stored, r)
+	return tr, false, err
+}
+
+// placeStamps finds the range of a domain of an index from its own timestamps.
+func (db *DB) placeStamps(
+	stored telem.TimeRange,
+	r domain.RangeReader,
+) (telem.TimeRange, bool, error) {
+	tr, count, err := db.stampRange(stored, r)
+	if err != nil || count == 0 {
 		return telem.TimeRange{}, false, err
 	}
 	if stored.Start != 0 {
-		return stored.Start.Range(first + 1), count == 1 && stored.Start <= first, nil
+		if count != 1 || tr.Start < stored.Start {
+			return telem.TimeRange{}, false, nil
+		}
+		return stored.Start.Range(tr.End), true, nil
+	}
+	if tr.End > stored.End {
+		return telem.TimeRange{}, false, nil
+	}
+	return tr.Start.Range(stored.End), true, nil
+}
+
+// stampRange returns the range from the first to the last timestamp of r, and the count
+// of the timestamps. It returns zeros when r ends in a part of a timestamp, or when the
+// first timestamp is after the last one.
+func (db *DB) stampRange(
+	stored telem.TimeRange,
+	r domain.RangeReader,
+) (telem.TimeRange, int64, error) {
+	count, whole, err := db.resolver.count(r, stored)
+	if err != nil || !whole {
+		return telem.TimeRange{}, 0, err
+	}
+	first, err := readStamp(r, 0)
+	if err != nil {
+		return telem.TimeRange{}, 0, err
 	}
 	last, err := readStamp(r, count-1)
-	if err != nil {
-		return telem.TimeRange{}, false, err
+	if err != nil || last < first {
+		return telem.TimeRange{}, 0, err
 	}
-	return first.Range(stored.End), first <= last && last < stored.End, nil
+	return first.Range(last + 1), count, nil
 }
 
 // readStamp returns the timestamp at position pos of r.
@@ -92,16 +154,25 @@ func (db *DB) placeSamples(
 	}
 	if stored.Start != 0 {
 		stamp, ok, err := db.index().FirstStamp(ctx, stored.Start)
-		return stored.Start.Range(stamp + 1), ok && whole && count == 1, err
+		if err != nil || !ok || !whole || count != 1 {
+			return telem.TimeRange{}, false, err
+		}
+		return stored.Start.Range(stamp + 1), true, nil
 	}
 	if whole {
 		start, ok, err := db.index().StampBefore(ctx, stored.End, count)
-		if err != nil || ok {
-			return start.Range(stored.End), ok, err
+		if err != nil {
+			return telem.TimeRange{}, false, err
+		}
+		if ok {
+			return start.Range(stored.End), true, nil
 		}
 	}
 	// The start can be right: a crash can leave such a domain past the end of its
 	// index, and TruncateToIndex cuts it.
 	zero, ok, err := db.index().LookupStamp(ctx, 0, 0, index.MustBeContinuous)
-	return stored, ok && zero == index.Exactly[telem.TimeStamp](0), err
+	if err != nil || !ok || zero != index.Exactly[telem.TimeStamp](0) {
+		return telem.TimeRange{}, false, err
+	}
+	return stored, true, nil
 }

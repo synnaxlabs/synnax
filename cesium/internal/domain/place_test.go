@@ -492,4 +492,288 @@ var _ = Describe("Place", func() {
 			Expect(read(ctx, db)).To(Equal([]byte{20, 30}))
 		})
 	})
+
+	none := func(
+		context.Context,
+		telem.TimeRange,
+		domain.RangeReader,
+	) (telem.TimeRange, bool, error) {
+		return telem.TimeRange{}, false, nil
+	}
+	fails := func(
+		context.Context,
+		telem.TimeRange,
+		domain.RangeReader,
+	) (telem.TimeRange, bool, error) {
+		return telem.TimeRange{}, false, ErrFault
+	}
+	// later finds no range, but the next open can find one.
+	later := func(
+		context.Context,
+		telem.TimeRange,
+		domain.RangeReader,
+	) (telem.TimeRange, bool, error) {
+		return telem.TimeRange{}, true, nil
+	}
+	// misfit returns a locator for samples in tr that no open can place.
+	misfit := func(tr telem.TimeRange) placer {
+		return func(
+			context.Context,
+			telem.TimeRange,
+			domain.RangeReader,
+		) (telem.TimeRange, bool, error) {
+			return tr, false, nil
+		}
+	}
+
+	Describe("UnplacedIn", func() {
+		const (
+			inside = iota
+			stays
+			refused
+		)
+		var (
+			// The sample of the domain with a lost end is 2 ns after its start.
+			late = at((cut.Start + 2).Range(cut.Start + 3))
+			both = telem.TimeStamp(0).Range(1)
+			all  = []telem.TimeStamp{10, 20, 30}
+		)
+
+		DescribeTable("Should tell if a delete removes a domain, leaves it, or fails",
+			func(
+				ctx SpecContext,
+				i int,
+				stored telem.TimeRange,
+				starts []telem.TimeStamp,
+				find placer,
+				tr telem.TimeRange,
+				want int,
+			) {
+				create(ctx, i, stored, starts...)
+				before := entries()
+				db := DeferClose(open())
+				unplaced := db.Unplaced()
+				Expect(unplaced).To(HaveLen(1))
+				switch want {
+				case inside:
+					Expect(db.UnplacedIn(ctx, tr, find)).To(Equal(unplaced))
+				case stays:
+					Expect(db.UnplacedIn(ctx, tr, find)).To(BeEmpty())
+				default:
+					Expect(db.UnplacedIn(ctx, tr, find)).Error().To(MatchError(
+						SatisfyAll(
+							ContainSubstring(stored.String()),
+							ContainSubstring("restart the Core and delete again"),
+						),
+					))
+				}
+				Expect(db.Unplaced()).To(Equal(unplaced))
+				Expect(entries()).To(Equal(before))
+				Expect(hooked.replaces.Load()).To(BeZero())
+			},
+			Entry("with a lost start, over its range",
+				1, lost, all, at(second), second, inside),
+			Entry("with a lost start, over the end of its range",
+				1, lost, all, at(second),
+				(second.Start+1).Range(telem.TimeStampMax), refused),
+			Entry("with a lost start, over the start of its range",
+				1, lost, all, at(second),
+				telem.TimeStamp(0).Range(second.End-1), refused),
+			Entry("with a lost start, before its range",
+				1, lost, all, at(second),
+				telem.TimeStamp(0).Range(second.Start), stays),
+			Entry("with a lost start, after its range",
+				1, lost, all, at(second),
+				second.End.Range(telem.TimeStampMax), stays),
+			Entry("with a lost start, at an empty range in its range",
+				1, lost, all, at(second), (second.Start+1).SpanRange(0), stays),
+			Entry("with a lost start that another domain took, before that domain",
+				1, lost, all, at((20*telem.SecondTS).Range(30*telem.SecondTS+1)),
+				second, stays),
+			Entry("with a lost start that another domain took, over that domain",
+				1, lost, all, at((20*telem.SecondTS).Range(30*telem.SecondTS+1)),
+				(30*telem.SecondTS).SpanRange(telem.Second), refused),
+			Entry("with a lost start that another domain took, after that domain",
+				1, lost, all, at((10*telem.SecondTS).Range(21*telem.SecondTS)),
+				second, stays),
+
+			Entry("with a lost start and no range, over the gap",
+				1, lost, all, none, (11*telem.SecondTS).Range(lost.End), inside),
+			Entry("with a lost start and no range, from 1 ns after the gap starts",
+				1, lost, all, none, (11*telem.SecondTS+1).Range(lost.End), stays),
+			Entry("with a lost start and no range, to 1 ns before the gap ends",
+				1, lost, all, none, (11*telem.SecondTS).Range(lost.End-1), stays),
+			Entry("with a lost start, no range, and no domain before it, from 0",
+				0, lost, all[1:], none, telem.TimeRangeMax, inside),
+			Entry("with a lost start, no range, and no domain before it, from 1 ns",
+				0, lost, all[1:], none,
+				telem.TimeStamp(1).Range(telem.TimeStampMax), stays),
+
+			Entry("with a lost start that does not read, over the gap",
+				1, lost, all, fails, (11*telem.SecondTS).Range(lost.End), inside),
+			Entry("with a lost start that does not read, over a part of the gap",
+				1, lost, all, fails, second, refused),
+			Entry("with a lost start that does not read, over the domain before it",
+				1, lost, all, fails, (10*telem.SecondTS).SpanRange(telem.Second),
+				refused),
+			Entry("with a lost start that does not read, to 1 ns before the gap starts",
+				1, lost, all, fails, telem.TimeStamp(0).Range(11*telem.SecondTS-1),
+				stays),
+			Entry("with a lost start that does not read, after its end",
+				1, lost, all, fails, (lost.End+1).Range(telem.TimeStampMax), stays),
+
+			Entry("with a lost start that can read later, over the gap",
+				1, lost, all, later, (11*telem.SecondTS).Range(lost.End), inside),
+			Entry("with a lost start that can read later, over a part of the gap",
+				1, lost, all, later, second, refused),
+
+			Entry("with samples past its end, over the samples",
+				1, lost, all, misfit(second.Start.Range(second.End+5)),
+				second.Start.Range(second.End+5), inside),
+			Entry("with samples past its end, over the gap",
+				1, lost, all, misfit(second.Start.Range(second.End+5)),
+				(11*telem.SecondTS).Range(lost.End), stays),
+			Entry("with both bounds lost, over its samples",
+				1, both, all, misfit(second), second, inside),
+			Entry("with both bounds lost, before its samples",
+				1, both, all, misfit(second),
+				telem.TimeStamp(0).Range(second.Start), stays),
+			Entry("with both bounds lost and no range, over all time",
+				1, both, all, none, telem.TimeRangeMax, inside),
+			Entry("with both bounds lost and no range, from 1 ns on",
+				1, both, all, none,
+				telem.TimeStamp(1).Range(telem.TimeStampMax), stays),
+			Entry("with both bounds lost, that does not read, over a later time",
+				1, both, all, fails, second, refused),
+
+			Entry("with a lost end, over its sample",
+				1, cut, all, late, (cut.Start+2).Range(cut.Start+3), inside),
+			Entry("with a lost end, to its sample",
+				1, cut, all, late, telem.TimeStamp(0).Range(cut.Start+2), stays),
+			Entry("with a lost end, from 1 ns after its sample",
+				1, cut, all, late, (cut.Start+3).Range(telem.TimeStampMax), stays),
+
+			Entry("with a lost end and no range, over the gap",
+				1, cut, all, none, cut.Start.Range(30*telem.SecondTS), inside),
+			Entry("with a lost end and no range, from 1 ns after the gap starts",
+				1, cut, all, none, (cut.Start+1).Range(telem.TimeStampMax), stays),
+			Entry("with a lost end and no range, to 1 ns before the gap ends",
+				1, cut, all, none, cut.Start.Range(30*telem.SecondTS-1), stays),
+			Entry("with a lost end, no range, and no domain after it, over all time",
+				1, cut, all[:2], none, telem.TimeRangeMax, inside),
+			Entry("with a lost end, no range, and no domain after it, to a later time",
+				1, cut, all[:2], none, cut.Start.Range(telem.TimeStampMax-1), stays),
+
+			Entry("with a lost end that does not read, over the gap",
+				1, cut, all, fails, cut.Start.Range(30*telem.SecondTS), inside),
+			Entry("with a lost end that does not read, over a part of the gap",
+				1, cut, all, fails, cut.Start.SpanRange(telem.Second), refused),
+			Entry("with a lost end that does not read, from the domain after it",
+				1, cut, all, fails, (30*telem.SecondTS).SpanRange(telem.Second),
+				refused),
+			Entry("with a lost end that does not read, to 1 ns before the gap starts",
+				1, cut, all, fails, telem.TimeStamp(0).Range(cut.Start-1), stays),
+		)
+
+		It("Should end a gap only at a domain that has a place and left room", func(
+			ctx SpecContext,
+		) {
+			create(ctx, 1, telem.TimeStamp(0).Range(16*telem.SecondTS), 10, 15, 20)
+			setEntry(2, lost)
+			db := DeferClose(open())
+			unplaced := db.Unplaced()
+			Expect(unplaced).To(HaveLen(2))
+			// No writer sees the last domain, so this write ends where it does.
+			writeDomain(
+				ctx,
+				db,
+				(20500 * telem.MillisecondTS).Range(lost.End),
+				[]byte{1, 1, 1, 1},
+			)
+			Expect(db.UnplacedIn(
+				ctx,
+				(16 * telem.SecondTS).Range(telem.TimeStampMax),
+				none,
+			)).To(BeEmpty())
+			Expect(db.UnplacedIn(
+				ctx,
+				(11 * telem.SecondTS).Range(telem.TimeStampMax),
+				none,
+			)).To(Equal(unplaced))
+		})
+
+		It("Should leave a domain whose data file is gone", func(ctx SpecContext) {
+			create(ctx, 1, lost, 10, 20, 30)
+			b := MustSucceed(xfs.ReadFile(hooked.FS, "index.domain"))
+			binary.LittleEndian.PutUint16(b[26+16:], 9)
+			Expect(xfs.WriteFile(hooked.FS, "index.domain", b)).To(Succeed())
+			db := DeferClose(open())
+			Expect(db.UnplacedIn(ctx, second, at(second))).To(BeEmpty())
+			Expect(db.UnplacedIn(ctx, telem.TimeRangeMax, at(second))).
+				To(Equal(db.Unplaced()))
+		})
+
+		It("Should wrap the error of the search in the refusal", func(
+			ctx SpecContext,
+		) {
+			create(ctx, 1, lost, 10, 20, 30)
+			db := DeferClose(open())
+			Expect(db.UnplacedIn(ctx, second, fails)).Error().
+				To(MatchError(ErrFault))
+		})
+	})
+
+	Describe("DeleteUnplaced", func() {
+		It("Should remove only the given domains, and free their bytes", func(
+			ctx SpecContext,
+		) {
+			create(ctx, 1, telem.TimeStamp(0).Range(16*telem.SecondTS), 10, 15, 20, 30)
+			setEntry(2, cut)
+			before := entries()
+			db := open()
+			unplaced := db.Unplaced()
+			Expect(unplaced).To(HaveLen(2))
+			Expect(db.DeleteUnplaced(unplaced[:1])).To(Succeed())
+			Expect(db.Unplaced()).To(Equal(unplaced[1:]))
+			Expect(entries()).To(Equal(slices.Delete(before, 1, 2)))
+			Expect(read(ctx, db)).To(Equal([]byte{10, 30}))
+			Expect(db.Close()).To(Succeed())
+
+			db = DeferClose(open())
+			Expect(db.Unplaced()).To(Equal(unplaced[1:]))
+			Expect(db.DeleteUnplaced(unplaced[1:])).To(Succeed())
+			Expect(db.GarbageCollect(ctx)).To(Succeed())
+			Expect(MustSucceed(hooked.Stat("1.domain")).Size()).
+				To(BeEquivalentTo(8))
+			Expect(read(ctx, db)).To(Equal([]byte{10, 30}))
+		})
+
+		It("Should not write the index when it gets no domain", func(
+			ctx SpecContext,
+		) {
+			create(ctx, 1, lost, 10, 20, 30)
+			db := DeferClose(open())
+			Expect(db.DeleteUnplaced(nil)).To(Succeed())
+			Expect(hooked.replaces.Load()).To(BeZero())
+			Expect(db.Unplaced()).To(HaveLen(1))
+		})
+
+		It("Should save the removal with the next write after one that fails", func(
+			ctx SpecContext,
+		) {
+			create(ctx, 1, lost, 10, 20, 30)
+			before := entries()
+			db := DeferClose(open())
+			hooked.write = func([]byte) error { return ErrFault }
+			Expect(db.DeleteUnplaced(db.Unplaced())).To(MatchError(ErrFault))
+			Expect(entries()).To(Equal(before))
+			hooked.write = nil
+			write(ctx, db, 40)
+			Expect(entries()).To(Equal([]telem.TimeRange{
+				before[0],
+				before[2],
+				(40 * telem.SecondTS).SpanRange(telem.Second),
+			}))
+		})
+	})
 })

@@ -30,6 +30,9 @@ type Domain struct {
 	DB domain.Source
 	// Channel is the channel definition for the index.
 	Channel channel.Channel
+	// Unread is true when the open failed to place a domain of the index, so the next
+	// open can find timestamps that this one does not have.
+	Unread bool
 }
 
 const sampleDensity = telem.Bit64
@@ -457,11 +460,17 @@ func (i *Domain) countBefore(
 	}
 	defer func() { err = errors.Combine(err, r.Close()) }()
 	at, err := i.search(end, r)
-	if err != nil || at.Exact() {
-		return at.Upper, err == nil, err
+	if err != nil {
+		return 0, false, err
+	}
+	if at.Exact() {
+		return at.Upper, true, nil
 	}
 	last, err := i.search(end-1, r)
-	return at.Upper, err == nil && last.Exact(), err
+	if err != nil || !last.Exact() {
+		return 0, false, err
+	}
+	return at.Upper, true, nil
 }
 
 // readPosition returns the timestamp at position pos of the current domain of iter.

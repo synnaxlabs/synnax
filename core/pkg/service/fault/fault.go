@@ -28,14 +28,15 @@ import (
 )
 
 // The status keys of the kinds of storage fault. A repeat of a kind updates its status
-// in place. The keys of a metadata, a torn, and a truncate fault end in the key of the
-// channel.
+// in place. The keys of a metadata, a torn, a place, and a truncate fault end in the
+// key of the channel.
 const (
 	removeKey   = "storage_fault/remove"
 	cleanKey    = "storage_fault/clean"
 	deletesKey  = "storage_fault/deletes"
 	metadataKey = "storage_fault/metadata"
 	tornKey     = "storage_fault/torn"
+	placeKey    = "storage_fault/place"
 	truncateKey = "storage_fault/truncate"
 	logSyncKey  = "storage_fault/log_sync"
 	otherKey    = "storage_fault/other"
@@ -52,10 +53,10 @@ type Config struct {
 }
 
 // Reporter raises a Core status for each storage error that the Core survives, with one
-// status for each kind of fault, and for each channel of a metadata, torn, or truncate
-// fault. A repeat updates its status in place. It logs each error, and it raises the
-// statuses once Bind gives it the status service. A Reporter is safe for concurrent
-// use.
+// status for each kind of fault, and for each channel of a metadata, torn, place, or
+// truncate fault. A repeat updates its status in place. It logs each error, and it
+// raises the statuses once Bind gives it the status service. A Reporter is safe for
+// concurrent use.
 type Reporter struct {
 	ins  alamos.Instrumentation
 	wake chan struct{}
@@ -103,12 +104,12 @@ func (r *Reporter) signal() {
 }
 
 // Run raises the status of each queued error once r is bound, until ctx ends. Storage
-// reports a failed removal, a failed clean, damaged deletes, a skipped channel, and a
-// failed truncation again at each open while they last, so in its first pass after
-// Bind, Run also deletes each status of those kinds that this start did not report. A
-// status of any other kind, such as torn domains, stays until a person deletes it. A
-// pass whose write fails keeps its statuses and runs again after retryInterval. It
-// returns nil when ctx ends.
+// reports a failed removal, a failed clean, damaged deletes, a skipped channel, a
+// failed place, and a failed truncation again at each open while they last, so in its
+// first pass after Bind, Run also deletes each status of those kinds that this start
+// did not report. A status of any other kind, such as torn domains, stays until a
+// person deletes it. A pass whose write fails keeps its statuses and runs again after
+// retryInterval. It returns nil when ctx ends.
 func (r *Reporter) Run(ctx context.Context) error {
 	var (
 		cleared bool
@@ -248,6 +249,19 @@ func build(err error) status.Status[any] {
 			key,
 			err.Error(),
 		)
+	case errors.Is(err, cesium.ErrPlaceFailed):
+		key := channelKey(err)
+		st.Key = placeKey + "/" + key
+		st.Message = "Failed to recover data that an old delete hid"
+		st.Description = fmt.Sprintf(
+			"Synnax v0.62.0 could lose the time range of data next to the data that "+
+				"a person deleted. Storage failed to read such data of channel %s, "+
+				"or to save its time range, and tries again at each start. Until "+
+				"then, reads can leave that data out. Fix the storage, then restart "+
+				"the Core. %s",
+			key,
+			err.Error(),
+		)
 	case errors.Is(err, cesium.ErrTruncateFailed):
 		key := channelKey(err)
 		st.Key = truncateKey + "/" + key
@@ -270,6 +284,7 @@ func isCondition(key string) bool {
 		key == cleanKey ||
 		key == deletesKey ||
 		strings.HasPrefix(key, metadataKey+"/") ||
+		strings.HasPrefix(key, placeKey+"/") ||
 		strings.HasPrefix(key, truncateKey+"/")
 }
 

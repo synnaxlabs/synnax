@@ -19,10 +19,12 @@ import (
 )
 
 // OpenDelete holds tr so that del deletes it, and returns an error that wraps
-// claim.ErrHeld if a writer claims part of tr. Writers that open on tr wait until the
-// caller calls release, and Close refuses until then. del returns the time ranges whose
-// history it changed, as domain.DB.Delete does.
+// claim.ErrHeld if a writer claims part of tr. It also returns an error if deleted
+// samples could come back, as domain.DB.UnplacedIn does. Writers that open on tr wait
+// until the caller calls release, and Close refuses until then. del returns the time
+// ranges whose history it changed, as domain.DB.Delete does.
 func (db *DB) OpenDelete(
+	ctx context.Context,
 	tr telem.TimeRange,
 ) (del func(context.Context) ([]telem.TimeRange, error), release func(), err error) {
 	if !tr.Valid() {
@@ -35,7 +37,16 @@ func (db *DB) OpenDelete(
 	if release, err = db.openNonWriteOp(tr); err != nil {
 		return nil, nil, err
 	}
+	unplaced, err := db.domain.UnplacedIn(ctx, tr, db.locate)
+	if err != nil {
+		release()
+		return nil, nil, db.wrapError(err)
+	}
 	return func(ctx context.Context) ([]telem.TimeRange, error) {
+		if err := db.domain.DeleteUnplaced(unplaced); err != nil {
+			return nil, db.wrapError(err)
+		}
+		db.warnUnplaced("deleted a domain that was out of reads", unplaced)
 		changes, err := db.domain.Delete(
 			ctx,
 			tr,

@@ -63,10 +63,12 @@ var (
 	// close, or held uncommitted samples. Handoff closed the writer and did not try the
 	// open, so the caller can open the next writer itself.
 	ErrHandoffRefused = errors.New("refused to hand off the writer")
-	// ErrTruncateFailed marks an error of the error handler: Open failed to read or
-	// save a channel while it placed the domains of the channel on its index, or
-	// truncated the channel to the samples its index has stamps for. The next Open
-	// tries again.
+	// ErrPlaceFailed marks an error of the error handler: Open failed to read a domain
+	// that a delete of v0.62.0 stored with a wrong start or end, or to save the right
+	// one. The next Open tries again.
+	ErrPlaceFailed = errors.New("failed to place the domains of a channel")
+	// ErrTruncateFailed marks an error of the error handler: Open failed to truncate a
+	// channel to the samples its index has stamps for, and the next Open tries again.
 	ErrTruncateFailed = errors.New(
 		"failed to truncate a channel to the samples its index has stamps for",
 	)
