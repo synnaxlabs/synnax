@@ -40,7 +40,6 @@ export const baseAxisStateZ = axis.axisStateZ
       .prefault({}),
     autoBoundPadding: z.number().optional(),
     label: z.string().default(""),
-    /** The text level of the label. */
     labelLevel: text.levelZ.default("small"),
     /** The direction the label text runs in. It runs along the axis when unset. */
     labelDirection: direction.directionZ.optional(),
