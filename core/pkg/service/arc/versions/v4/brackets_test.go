@@ -72,7 +72,7 @@ var _ = Describe("SwapBrackets", func() {
 			"func threshold(limit f64){value f64}u8{return u8(0)}"),
 		Entry("declaration with a gap before the input block",
 			"func average {} (first chan f64) chan f64 {\n    return first\n}",
-			"func average () {first chan f64} chan f64 {\n    return first\n}"),
+			"func average() {first chan f64} chan f64 {\n    return first\n}"),
 		Entry("declaration with a gap before the trigger parens",
 			"func tick (n u8) {}",
 			"func tick() {n u8} {}"),
@@ -301,19 +301,19 @@ median3(pt_1, pt_2, pt_3) -> tank_pt`)
 			"count = 0\n(len(ch)) -> out"),
 		Entry("after a flow that ends in an expression",
 			"a -> b + 1\nlen(ch) -> out",
-			"a -> b + 1\nlen (ch) -> out"),
+			"a -> b + 1\n(len(ch)) -> out"),
 		Entry("after a flow that ends in a channel",
 			"a -> b\nmath.abs(x) -> out",
-			"a -> b\nmath.abs (x) -> out"),
+			"a -> b\n(math.abs(x)) -> out"),
 		Entry("after a flow that ends in a stage",
 			"a => stage {\n  0 -> b\n} -> b + 1\nlen(ch) -> out",
-			"a => stage {\n  0 -> b\n} -> b + 1\nlen (ch) -> out"),
+			"a => stage {\n  0 -> b\n} -> b + 1\n(len(ch)) -> out"),
 	)
 
 	It("Should split a call from a top-level flow before it with the same graph",
 		func(ctx SpecContext) {
 			got := v4.SwapBrackets("a -> b + 1\nlen(ch) -> out")
-			Expect(got).To(Equal("a -> b + 1\nlen (ch) -> out"))
+			Expect(got).To(Equal("a -> b + 1\n(len(ch)) -> out"))
 			// An unused declaration ends the flow without adding to the graph.
 			want := analyzeAndCompile(
 				ctx,

@@ -86,7 +86,7 @@ var _ = Describe("Fast parse", func() {
 		Entry(
 			"'(' on the next line of a declaration",
 			"func f() {\n y := a\n (b)\n}",
-			2,
+			3,
 		),
 		Entry(
 			"'(' that starts a flow after a declaration",
@@ -212,6 +212,7 @@ func exactParse(src string, rule func(*parser.ArcParser) antlr.ParseTree) (
 	lexer.AddErrorListener(errs)
 	stream := antlr.NewCommonTokenStream(lexer, 0)
 	stream.Fill()
+	parser.MarkCallParens(stream.GetAllTokens())
 	sll := &syntaxErrors{}
 	p := parser.NewArcParser(stream)
 	p.RemoveErrorListeners()

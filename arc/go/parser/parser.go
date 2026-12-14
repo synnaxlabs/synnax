@@ -296,6 +296,7 @@ func parseWithContext[T any](
 	if exceeded := checkNesting(stream); exceeded != nil {
 		return zeroT, &diagnostics.Diagnostics{exceeded.diagnostic()}
 	}
+	MarkCallParens(stream.GetAllTokens())
 	limit := &depthLimit{}
 	result, exceeded, ok := parseFast(stream, limit, parseFn)
 	if !ok {
@@ -523,8 +524,54 @@ func (p *ArcParser) CalleeTouchesParen() bool {
 		nameIndex = 3
 	}
 	paren := stream.LT(nameIndex + 1)
-	return paren != nil && paren.GetTokenType() == ArcLexerLPAREN &&
-		p.TokensAdjacent(stream.LT(nameIndex), paren)
+	if paren == nil || !p.TokensAdjacent(stream.LT(nameIndex), paren) {
+		return false
+	}
+	return paren.GetTokenType() == ArcLexerLPAREN ||
+		paren.GetTokenType() == ArcParserCALL_LPAREN
+}
+
+// MarkCallParens gives the type CALL_LPAREN to each '(' that touches its operand.
+func MarkCallParens(tokens []antlr.Token) {
+	var back [2]int
+	var prev antlr.Token
+	for i, t := range tokens {
+		if t.GetChannel() != antlr.TokenDefaultChannel {
+			continue
+		}
+		if t.GetTokenType() == ArcLexerLPAREN && prev != nil &&
+			prev.GetStop()+1 == t.GetStart() && endsOperand(back) {
+			marked := antlr.CommonTokenFactoryDEFAULT.Create(
+				t.GetSource(),
+				ArcParserCALL_LPAREN,
+				"",
+				t.GetChannel(),
+				t.GetStart(),
+				t.GetStop(),
+				t.GetLine(),
+				t.GetColumn(),
+			)
+			marked.SetTokenIndex(t.GetTokenIndex())
+			tokens[i] = marked
+		}
+		back, prev = [2]int{back[1], t.GetTokenType()}, t
+	}
+}
+
+// endsOperand reports whether a call can follow the last of the two types in back.
+func endsOperand(back [2]int) bool {
+	switch back[1] {
+	case ArcLexerIDENTIFIER:
+		return back[0] != ArcLexerFUNC && back[0] != ArcLexerSTAGE &&
+			back[0] != ArcLexerSEQUENCE
+	case ArcLexerFOR:
+		return back[0] == ArcLexerDOT
+	case ArcLexerRPAREN, ArcLexerRBRACKET, ArcLexerINTEGER_LITERAL,
+		ArcLexerFLOAT_LITERAL, ArcLexerSTR_LITERAL, ArcLexerSTR_LITERAL_MULTI,
+		ArcLexerTRUE, ArcLexerFALSE:
+		return true
+	}
+	return false
 }
 
 // FmtSegment is one piece of a format string: literal text, or a placeholder.
