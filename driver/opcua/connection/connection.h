@@ -414,12 +414,16 @@ public:
     ///
     /// Does not start to connect once deadline passes, and keeps a connection that
     /// opens after it. A deadline does not count as a failure.
+    /// @param command_waits true when a command waits for the connection. A cooldown
+    /// then refuses no attempt while the last failure is errors::NOT_OPENED, since
+    /// such an attempt holds no Session on the server.
     /// @returns errors::DEADLINE_EXCEEDED when deadline stops the attempt.
     std::pair<Connection, x::errors::Error> acquire(
         const Config &cfg,
         const std::string &log_prefix,
         std::chrono::steady_clock::time_point deadline =
-            std::chrono::steady_clock::time_point::max()
+            std::chrono::steady_clock::time_point::max(),
+        bool command_waits = false
     );
 
     /// @brief connects again when the configuration now resolves to another client

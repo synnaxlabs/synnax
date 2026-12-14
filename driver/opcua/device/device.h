@@ -100,7 +100,9 @@ public:
     /// last settings while the Core is unavailable.
     /// @returns the error of the retrieve, the read, or the connection. Before any
     /// retrieve has succeeded, returns any retrieve or read error.
-    std::pair<connection::Pool::Connection, x::errors::Error> connect() {
+    /// @param command_waits see connection::Pool::acquire.
+    std::pair<connection::Pool::Connection, x::errors::Error>
+    connect(const bool command_waits = false) {
         auto [cfg, err] = read_connection(*this->client, *this->reader, this->key);
         if (!err) {
             this->cfg = std::move(cfg);
@@ -110,7 +112,12 @@ public:
             synnax::errors::classify(err) != synnax::errors::Kind::TRANSIENT
         )
             return {connection::Pool::Connection(nullptr, nullptr, ""), err};
-        return this->pool->acquire(this->cfg, this->log_prefix);
+        return this->pool->acquire(
+            this->cfg,
+            this->log_prefix,
+            std::chrono::steady_clock::time_point::max(),
+            command_waits
+        );
     }
 
     /// @brief connects again when the server's settings now resolve to another client

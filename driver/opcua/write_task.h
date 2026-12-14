@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include <chrono>
 #include <cstddef>
 #include <memory>
 #include <string>
@@ -127,6 +128,11 @@ struct WriteTaskConfig : ::synnax::task::PersistConfig {
 };
 
 class WriteTaskSink final : public common::Sink {
+    /// @brief the longest time that write() waits for a connection and then still sends
+    /// its command. After a longer wait, the pipeline checks the age of the command
+    /// again.
+    static constexpr std::chrono::seconds MAX_CONNECT_WAIT{1};
+
     const WriteTaskConfig cfg;
     device::Connector connector;
     connection::Pool::Connection connection;
@@ -175,7 +181,7 @@ class WriteTaskSink final : public common::Sink {
     }
 
     x::errors::Error connect() {
-        auto [conn, err] = this->connector.connect();
+        auto [conn, err] = this->connector.connect(true);
         if (err) return err;
         return this->use(std::move(conn));
     }
@@ -216,16 +222,26 @@ public:
 
     /// @brief writes the command to the server. A connection that breaks gets one new
     /// connection and one more attempt, so a Session the server closed while idle does
-    /// not drop the command.
+    /// not delay the command.
+    /// @returns errors::UNREACHABLE, with the connection open and nothing sent, when
+    /// the command waited past MAX_CONNECT_WAIT.
     x::errors::Error write(::x::telem::Frame &frame) override {
-        if (!this->connection)
+        const auto latest = std::chrono::steady_clock::now() + MAX_CONNECT_WAIT;
+        const x::errors::Error waited(
+            errors::UNREACHABLE,
+            "The server took too long to connect."
+        );
+        if (!this->connection) {
             if (const auto err = this->connect()) return err;
+            if (std::chrono::steady_clock::now() > latest) return waited;
+        }
         auto err = this->perform_write(frame);
         if (!err.matches(errors::UNREACHABLE)) return err;
         LOG(WARNING) << "[opc.write_task] lost the connection, connecting again: "
                      << err;
         this->connection = connection::Pool::Connection(nullptr, nullptr, "");
         if (const auto conn_err = this->connect()) return conn_err;
+        if (std::chrono::steady_clock::now() > latest) return waited;
         return this->perform_write(frame);
     }
 

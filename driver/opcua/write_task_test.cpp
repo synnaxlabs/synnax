@@ -875,6 +875,38 @@ TEST_F(TestWriteTask, testStartsWhileServerOff) {
     ASSERT_NIL(sink->stop());
 }
 
+/// @brief it should send nothing after a slow connect, so that the pipeline checks the
+/// age of the command again, and send the command at the next write.
+TEST_F(TestWriteTask, testSlowConnectSendsNothing) {
+    const auto sink = std::make_unique<WriteTaskSink>(
+        ctx->client,
+        conn_pool,
+        reader,
+        std::move(*cfg)
+    );
+    ASSERT_NIL(sink->start("start_cmd", this->cancel));
+    server->stop();
+    auto fr = x::telem::Frame(1);
+    fr.emplace(
+        this->uint32_cmd_channel.key,
+        x::telem::Series(static_cast<uint32_t>(778), x::telem::UINT32_T)
+    );
+    ASSERT_OCCURRED_AS(sink->write(fr), errors::NOT_OPENED);
+    ASSERT_TRUE(server->start_and_wait());
+    auto client = ASSERT_NIL_P(connection::connect(conn_cfg, {}, "[test.slow] "));
+    server->stall(1300 * x::telem::MILLISECOND);
+    const auto err = sink->write(fr);
+    ASSERT_OCCURRED_AS(err, errors::UNREACHABLE);
+    EXPECT_EQ(err.data(), "The server took too long to connect.");
+    const auto read = [&] {
+        return testutil::simple_read(client, "NS=1;S=TestUInt32");
+    };
+    EXPECT_NE(ASSERT_NIL_P(read()).at<uint32_t>(0), 778);
+    ASSERT_NIL(sink->write(fr));
+    EXPECT_EQ(ASSERT_NIL_P(read()).at<uint32_t>(0), 778);
+    ASSERT_NIL(sink->stop());
+}
+
 /// @brief it should keep writing after the Driver certificate changes and the server
 /// trusts only the new certificate.
 TEST_F(TestWriteTask, testWriteUsesNewCertificate) {
