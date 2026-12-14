@@ -1640,10 +1640,8 @@ update backup of RFC 0102.
    end is safe. A delete that starts on a stamp ends a record there, not 1 ns after its
    last stamp, and can leave no stamp and no index record at that time. So such a test
    would drop good samples of a database with no tear. The third is a crossing record
-   with no record before it in its data file, and with enough unused bytes there for the
-   first sign. The third sign needs the record before it, so the conversion keeps this
-   one also when the two other signs meet. With fewer unused bytes there, it looks for
-   that record in the data file before.
+   that is the first of its data file: the third sign needs a record before it, so the
+   conversion keeps it also when the two other signs meet.
 
 3. Apply the rule of `TruncateToIndex` once, in memory: a data pointer keeps the samples
    that its clock has stamps for. Log each cut. The cut of step 2 runs first, so a
