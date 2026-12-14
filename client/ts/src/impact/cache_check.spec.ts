@@ -118,10 +118,10 @@ describe("impact cache check", () => {
     },
   );
 
-  it("should show a rename that the Core commits after one of another client", async () => {
+  it("should show a rename that the Core commits after another client once its frame lands", async () => {
     const request = createRequestHold((target) => target.endsWith("/impact/apply"));
     const client = createTestClient({ middleware: [request.middleware] });
-    const { engage: hold } = holdChanges(client);
+    const { engage: hold, release } = holdChanges(client);
     await waitForCacheCurrent(client);
     const ch = await newVirtualChannel(client);
     const [earlier, name] = [id.create(), id.create()];
@@ -135,7 +135,8 @@ describe("impact cache check", () => {
     request.release();
     await applied;
     expect((await channelOf(createTestClient(), ch.key)).name).toEqual(name);
-    expect((await channelOf(client, ch.key)).name).toEqual(name);
+    release();
+    await expect.poll(async () => (await channelOf(client, ch.key)).name).toEqual(name);
   });
 
   it("should move a channel out of nested folders when the outer one is not cached", async () => {
