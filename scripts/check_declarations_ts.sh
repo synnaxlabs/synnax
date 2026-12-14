@@ -20,7 +20,8 @@
 
 set -euo pipefail
 
-# The oldest TypeScript less than two years old. Move up a minor when it turns two.
+# The oldest TypeScript less than two years old. Move up a minor when it turns two, and
+# measure the budget in client/ts/smoke/size.mjs again with it.
 oldest=5.8.3
 
 if [ "${1:-}" = --window ]; then

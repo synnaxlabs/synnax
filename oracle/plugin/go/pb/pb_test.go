@@ -969,6 +969,33 @@ var _ = Describe("Go PB Plugin", func() {
 				},
 			)
 
+			It(
+				"Should hold an enum that drops unknown values as strings",
+				func() {
+					source := `
+					@go output "core/test"
+					@pb
+
+					Variant enum {
+						success = "success"
+
+						@unknown drop
+					}
+
+					Test struct {
+						variants Variant[]
+					}
+				`
+					resp := MustGenerate(source, "test", loader, pbPlugin)
+					ExpectContent(resp, "translator.gen.go").
+						ToContain(
+							"lo.Map(r.Variants, func(v test.Variant, _ int) string { return string(v) })",
+							"xpb.KnownEnums[test.Variant](pb.Variants)",
+						).
+						ToNotContain("func VariantToPB(")
+				},
+			)
+
 			It("Should handle string array passthrough", func() {
 				source := `
 					@go output "core/test"

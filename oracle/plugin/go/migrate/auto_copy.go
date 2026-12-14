@@ -138,7 +138,7 @@ type unionCase struct {
 
 type step struct {
 	// Kind is one of "migrate", "valueMigrate", "optionalMigrate", "optionalCast",
-	// "sliceMigrate", "sliceCast", or "mapMigrate".
+	// "sliceMigrate", "sliceCast", "sliceKnown", or "mapMigrate".
 	Kind     string
 	VarName  string
 	Accessor string
@@ -209,6 +209,11 @@ var autoCopyTmpl = template.Must(
 {{- else if eq .Kind "sliceCast"}}
 	{{.VarName}} := lo.Map({{.Accessor}}, func(v {{.OldElem}}, _ int) {{.NewElem}} {
 		return {{.ElemExpr}}
+	})
+{{- else if eq .Kind "sliceKnown"}}
+	{{.VarName}} := lo.FilterMap({{.Accessor}}, func(v string, _ int) ({{.NewElem}}, bool) {
+		e := {{.NewElem}}(v)
+		return e, e.IsValid()
 	})
 {{- end}}
 {{- end}}
@@ -596,6 +601,10 @@ func (c *collector) structFuncFromForms(
 			}
 			continue
 		}
+		if !oldField.Optional && !newField.Optional &&
+			c.addKnownField(&fn, oldField.Type, newField.Type, recv+"."+name, name) {
+			continue
+		}
 		// Any other field the two versions shape differently — an optional
 		// appearing, a union replacing a struct, a declaration replacing a raw
 		// record, a leaf primitive Go cannot cast across — has no copy that
@@ -931,6 +940,29 @@ func (c *collector) addMovedField(
 		})
 	}
 	fn.Fields = append(fn.Fields, field{Name: goName, Value: varName})
+}
+
+// addKnownField adds a copy to fn of a string list that becomes a list of an enum that
+// drops unknown values, and drops each value that no member has. It reports false for
+// any other pair of types.
+func (c *collector) addKnownField(
+	fn *funcData,
+	oldRef, newRef resolution.TypeRef,
+	accessor, goName string,
+) bool {
+	elem, ok := resolution.DropUnknownElem(newRef, c.newTable)
+	if !ok || oldRef.Name != "Array" || len(oldRef.TypeArgs) != 1 ||
+		oldRef.TypeArgs[0].Name != "string" {
+		return false
+	}
+	c.usesLo = true
+	varName := fn.varName(goName)
+	fn.Preamble = append(fn.Preamble, step{
+		Kind: "sliceKnown", VarName: varName, Accessor: accessor,
+		NewElem: c.resolveTypeName(elem, c.newTable),
+	})
+	fn.Fields = append(fn.Fields, field{Name: goName, Value: varName})
+	return true
 }
 
 // varName returns the variable that holds a converted field, apart from the receiver
