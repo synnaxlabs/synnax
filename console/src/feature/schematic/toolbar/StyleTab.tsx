@@ -78,17 +78,39 @@ const containersOf = (configs: Map<string, Config>): Container[] =>
       : [],
   );
 
+/**
+ * outerContainerOf returns the one container of the selection that no other container
+ * of it holds, as a click on a container selects the containers inside it too. It
+ * returns null when the selection holds no container, or two side by side.
+ */
+const outerContainerOf = (
+  configs: Map<string, Config>,
+  parentOf: ReadonlyMap<string, string>,
+): Container | null => {
+  const containers = containersOf(configs);
+  const keys = new Set(containers.map(({ key }) => key));
+  const outer = containers.filter(({ key }) => {
+    for (let p = parentOf.get(key); p != null; p = parentOf.get(p))
+      if (keys.has(p)) return false;
+    return true;
+  });
+  return outer.length === 1 ? outer[0] : null;
+};
+
 /** @returns whether the Style tab has a field for any of the configs. */
-export const hasStyle = (configs: Map<string, Config>): boolean =>
+export const hasStyle = (
+  configs: Map<string, Config>,
+  parentOf: ReadonlyMap<string, string>,
+): boolean =>
   declaresTab(configs, "style") ||
   linesOf(configs).size > 0 ||
-  containersOf(configs).length === 1;
+  outerContainerOf(configs, parentOf) != null;
 
 /**
  * The wall of a container, the valve parts, the colors, the symbol size, the pipe ends,
- * and the line style of several elements. The wall shows when the selection holds one
- * container. One Color field sets the main color of each element. Stroke, Fill, and
- * Text show for the elements where they are not the main color.
+ * and the line style of several elements. The wall shows when one container of the
+ * selection holds the others. One Color field sets the main color of each element.
+ * Stroke, Fill, and Text show for the elements where they are not the main color.
  */
 export const StyleTab = ({ configs, total }: TabProps): ReactElement => {
   const theme = Theming.use();
@@ -145,7 +167,8 @@ export const StyleTab = ({ configs, total }: TabProps): ReactElement => {
   const scale = MultiEdit.common(scales);
   const lines = linesOf(configs);
   const valves = gridValvesOf(configs);
-  const containers = containersOf(configs);
+  const parentOf = Schematic.useParentOf();
+  const container = outerContainerOf(configs, parentOf);
   const handleWall = ({ key, config }: Container, wall: schematic.Wall): void =>
     handleChange([{ key, base: config, next: { ...config, wall } }]);
   // A pick sets one part of each valve, and each keeps its other part.
@@ -163,12 +186,12 @@ export const StyleTab = ({ configs, total }: TabProps): ReactElement => {
 
   return (
     <Form.Sections x>
-      {containers.length === 1 && (
+      {container != null && (
         <Form.Section title="Container">
           <Schematic.Node.GroupBox.WallFields
-            key={containers[0].key}
-            value={containers[0].wall}
-            onChange={(wall) => handleWall(containers[0], wall)}
+            key={container.key}
+            value={container.wall}
+            onChange={(wall) => handleWall(container, wall)}
           />
         </Form.Section>
       )}

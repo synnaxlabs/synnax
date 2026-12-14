@@ -597,6 +597,105 @@ describe("Container face", () => {
     },
   );
 
+  it("should leave out of the face each shape that a custom outline does not draw", async () => {
+    const client = createTestClient();
+    const { key } = await client.schematics.symbols.create({
+      name: "Clipped hull",
+      data: {
+        drawing: {
+          type: "svg",
+          markup:
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50">' +
+            '<defs><clipPath id="artboard"><rect width="100" height="50" ' +
+            'fill="#ffffff"/></clipPath></defs>' +
+            '<g clip-path="url(#artboard)">' +
+            '<rect x="2" y="2" width="96" height="46" rx="8" fill="#444444" ' +
+            'stroke="#888888"/>' +
+            '<rect x="10" y="10" width="20" height="20" fill="#ff0000" ' +
+            'style="display: none"/></g></svg>',
+        },
+      },
+    });
+    const wall = createWall({ type: "custom", key }, "sealed", {
+      width: 240,
+      height: 120,
+    });
+    const { container, recorder } = await renderFaced(
+      wall,
+      Theming.SYNNAX_LIGHT,
+      client,
+    );
+    await wallOf(container);
+    const fills = (): string[] => {
+      recorder.lower2d.calls.length = 0;
+      recorder.renderLast(diagram.Diagram.TYPE);
+      return recorder.lower2d.calls
+        .filter((c) => c.op === "set:fillStyle")
+        .map((c) => c.args[0] as string);
+    };
+    const hull = color.hex(color.construct("#444444"));
+    let seen: string[] = [];
+    await vi.waitFor(() => {
+      seen = fills();
+      expect(seen).toContain(hull);
+    });
+    // The clip path's white and the hidden red never reach the canvas.
+    expect(seen).toEqual([hull]);
+  });
+
+  it("should read a custom outline's face again once a look's named color loads", async () => {
+    const client = createTestClient();
+    const palette = await client.groups.create({
+      scope: "color",
+      name: "Face palette",
+    });
+    const named = await client.colors.create({
+      name: "Deck blue",
+      light: "#3366cc",
+      group: palette.key,
+    });
+    const { key } = await client.schematics.symbols.create({
+      name: "Named hull",
+      data: {
+        drawing: {
+          type: "svg",
+          markup:
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50">' +
+            '<rect class="hull" x="2" y="2" width="96" height="46" rx="8" ' +
+            'fill="#444444" stroke="#888888"/></svg>',
+        },
+        parts: [{ key: "hull", name: "Hull", selectors: [".hull"] }],
+        looks: [
+          {
+            key: "hull",
+            part: "hull",
+            fill: { type: "color", value: { type: "named", key: named.key } },
+          },
+        ],
+      },
+    });
+    const wall = createWall({ type: "custom", key }, "sealed", {
+      width: 240,
+      height: 120,
+    });
+    const { container, recorder } = await renderFaced(
+      wall,
+      Theming.SYNNAX_LIGHT,
+      client,
+    );
+    await wallOf(container);
+    const blue = color.hex(color.construct("#3366cc"));
+    await vi.waitFor(() => {
+      recorder.lower2d.calls.length = 0;
+      recorder.renderLast(diagram.Diagram.TYPE);
+      expect(
+        recorder.lower2d.calls
+          .filter((c) => c.op === "set:fillStyle")
+          .map((c) => c.args[0] as string),
+      ).toEqual([blue]);
+    });
+  });
+
   it("should build the face of a cabinet without reading its drawing", async () => {
     const read = vi.spyOn(SVGGeometryElement.prototype, "getPointAtLength");
     try {

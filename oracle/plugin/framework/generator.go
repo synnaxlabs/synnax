@@ -61,7 +61,6 @@ type Generator struct {
 	IncludeHand bool
 }
 
-// allows reports whether outputPath passes the generator's PathFilter.
 func (g *Generator) allows(outputPath string) bool {
 	return g.PathFilter == nil || g.PathFilter(outputPath)
 }

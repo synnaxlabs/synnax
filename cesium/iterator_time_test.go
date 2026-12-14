@@ -168,6 +168,18 @@ var _ = Describe("Timed read", func() {
 					expectStamps(timed, timedOther, clock)
 				})
 
+			It("Should give the stamps of a timed channel after a Delete of its index",
+				func() {
+					clock := readSpan(db, cesium.IteratorConfig{
+						Channels: []cesium.ChannelKey{timedIdx},
+					}, false)
+					Expect(db.Delete([]cesium.ChannelKey{timedIdx})).To(Succeed())
+					expectStamps(readSpan(db, cesium.IteratorConfig{
+						Channels: []cesium.ChannelKey{timedData},
+						Timed:    []cesium.ChannelKey{timedData},
+					}, false), timedData, clock)
+				})
+
 			It("Should give no stamps when no channel is timed", func() {
 				fr := readSpan(db, cesium.IteratorConfig{
 					Channels: []cesium.ChannelKey{timedData},

@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { ValidationError } from "@synnaxlabs/client";
-import { color, type dimensions, map, unique } from "@synnaxlabs/x";
+import { color, type dimensions, map, unique, xy } from "@synnaxlabs/x";
 import DOMPurify from "dompurify";
 
 const SVG_NAMESPACE = "http://www.w3.org/2000/svg";
@@ -33,6 +33,25 @@ export const parseTrusted = (svg: string): SVGSVGElement | null => {
   return root as unknown as SVGSVGElement;
 };
 
+// viewBoxOf returns the view box of root, or null when it has none with a positive
+// size.
+const viewBoxOf = (root: SVGSVGElement): (xy.XY & dimensions.Dimensions) | null => {
+  const viewBox = root.getAttribute("viewBox");
+  if (!viewBox) return null;
+  const [x, y, width, height] = viewBox
+    .trim()
+    .split(/[\s,]+/)
+    .map(Number);
+  if (!(width > 0 && height > 0 && Number.isFinite(width) && Number.isFinite(height)))
+    return null;
+  return {
+    x: Number.isFinite(x) ? x : 0,
+    y: Number.isFinite(y) ? y : 0,
+    width,
+    height,
+  };
+};
+
 /**
  * @returns the size of the view box of svg, or of its width and height when it has no
  * view box, or null when the markup is empty, malformed, or not rooted in an svg
@@ -42,17 +61,19 @@ export const parseTrusted = (svg: string): SVGSVGElement | null => {
 export const measure = (svg: string): dimensions.Dimensions | null => {
   const root = parseTrusted(svg);
   if (root == null) return null;
-  const viewBox = root.getAttribute("viewBox");
-  if (viewBox) {
-    const [, , width, height] = viewBox
-      .trim()
-      .split(/[\s,]+/)
-      .map(Number);
-    if (width > 0 && height > 0 && Number.isFinite(width) && Number.isFinite(height))
-      return { width, height };
-  }
+  const box = viewBoxOf(root);
+  if (box != null) return { width: box.width, height: box.height };
   // With no view box, a user unit is a pixel of the root's width and height.
   return { width: pixels(root.width), height: pixels(root.height) };
+};
+
+/**
+ * @returns the top left corner of the view box of root, or the origin when root has no
+ * valid view box.
+ */
+export const origin = (root: SVGSVGElement): xy.XY => {
+  const box = viewBoxOf(root);
+  return box == null ? xy.ZERO : { x: box.x, y: box.y };
 };
 
 // pixels returns the size of length in pixels, or 100 when it has none, as for a
@@ -124,7 +145,9 @@ const NON_RENDERED_CONTAINERS = new Set([
   "pattern",
 ]);
 
-const isRendered = (el: Element): boolean => {
+/** isRendered returns whether el sits outside every container that renders nothing,
+ * such as a clip path or a mask. */
+export const isRendered = (el: Element): boolean => {
   for (let p = el.parentElement; p != null; p = p.parentElement)
     if (NON_RENDERED_CONTAINERS.has(p.tagName)) return false;
   return true;

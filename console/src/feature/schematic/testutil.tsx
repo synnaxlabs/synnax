@@ -99,6 +99,11 @@ class StringValueStub extends aether.Leaf<typeof stubStateZ> {
   override schema = stubStateZ;
 }
 
+class BackdropStub extends aether.Leaf<typeof stubStateZ> {
+  static readonly TYPE = "backdrop";
+  override schema = stubStateZ;
+}
+
 /**
  * Stubs the Aether workers that a schematic on a visible canvas mounts, so its symbols
  * and lines render with no GPU.
@@ -110,6 +115,7 @@ export const STUB_REGISTRY: aether.ComponentRegistry = {
   [SymbolNodeStub.TYPE]: SymbolNodeStub,
   [ValueStub.TYPE]: ValueStub,
   [StringValueStub.TYPE]: StringValueStub,
+  [BackdropStub.TYPE]: BackdropStub,
 };
 
 /**

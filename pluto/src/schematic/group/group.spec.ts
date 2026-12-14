@@ -1172,6 +1172,24 @@ describe("group", () => {
       it("should not take a group box with no wall as a container", () => {
         expect(Group.containerAt([group("g")], { x: 0, y: 0 })).toBeNull();
       });
+
+      it("should not take a locked container, which acts as the canvas", () => {
+        const nodes = [{ ...container("c"), locked: true }];
+        expect(Group.containerAt(nodes, { x: 50, y: 50 })).toBeNull();
+      });
+
+      it("should not take a container inside a locked one, but the one outside it", () => {
+        const outer: schematic.Wall = {
+          ...WALL,
+          dimensions: { width: 400, height: 400 },
+        };
+        const nodes = [
+          container("outer", 0, 0, undefined, outer),
+          { ...container("middle", 20, 20, "outer"), locked: true },
+          container("inner", 30, 30, "middle"),
+        ];
+        expect(Group.containerAt(nodes, { x: 50, y: 50 })).toBe("outer");
+      });
     });
 
     describe("settleActions", () => {
@@ -1219,6 +1237,32 @@ describe("group", () => {
 
       it("should keep the members of a container that moves with it", () => {
         const nodes = [container("c", 400, 0), node("v", 410, 10, "c")];
+        expect(
+          Group.settleActions({ nodes, moved: ["c", "v"], centerOf: centerOf(nodes) }),
+        ).toEqual([]);
+      });
+
+      it("should keep a member that moves with its container onto a smaller one", () => {
+        const big: schematic.Wall = {
+          ...WALL,
+          dimensions: { width: 300, height: 300 },
+        };
+        const nodes = [
+          container("big", 0, 0, undefined, big),
+          node("v", 50, 50, "big"),
+          container("small", 40, 40),
+        ];
+        expect(
+          Group.settleActions({
+            nodes,
+            moved: ["big", "v"],
+            centerOf: centerOf(nodes),
+          }),
+        ).toEqual([]);
+      });
+
+      it("should keep a member that a shrunk container left outside its wall", () => {
+        const nodes = [container("c", 0, 0), node("v", 400, 40, "c")];
         expect(
           Group.settleActions({ nodes, moved: ["c", "v"], centerOf: centerOf(nodes) }),
         ).toEqual([]);

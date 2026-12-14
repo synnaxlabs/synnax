@@ -86,6 +86,8 @@ const Stand = ({ supports, outline, pipes }: StandProps): ReactElement | null =>
   return (
     <>
       <defs>
+        {/* A mask's shapes take the stroke of the symbol around it, and a light stroke
+            in a mask shows the supports along the outline and each pipe's band. */}
         <mask
           id={id}
           maskUnits="userSpaceOnUse"
@@ -93,6 +95,7 @@ const Stand = ({ supports, outline, pipes }: StandProps): ReactElement | null =>
           y={-FAR}
           width={2 * FAR}
           height={2 * FAR}
+          stroke="none"
         >
           <path d={EVERYWHERE} fill="white" />
           <path d={outline + pipes} fill="black" />
@@ -202,13 +205,22 @@ export const Tank = ({
         const where = frame(dimensions, middle, strokeWidth, edge, along);
         const flanged = (nozzle.ends ?? look) === "flanged";
         const tube = line?.tube ?? Nozzle.BLIND;
-        const opening = Nozzle.opening(where, tube, strokeWidth, 1, flanged, blind);
-        // A pipe's look starts where the flange stands.
+        const opening = Nozzle.opening(where, tube, strokeWidth, 1, { flanged, blind });
+        // The pipe and its look begin at the face of the nozzle's neck.
         const start = xy.translate(where.at, xy.scale(where.out, opening.start));
-        return [{ id, opening, start }];
+        const tip =
+          opening.stub == null
+            ? undefined
+            : xy.translate(where.at, xy.scale(where.out, opening.stub.reach));
+        return [{ id, opening, start, tip }];
       })
     : [];
   const openings = drawn.map(({ opening }) => opening);
+  const stubs = new Map(
+    drawn.flatMap(({ id, opening: { stub }, tip }) =>
+      stub == null || tip == null ? [] : [[id, { width: stub.width, tip }]],
+    ),
+  );
   Handle.useReportStarts(wallRef, new Map(drawn.map(({ id, start }) => [id, start])));
   const fillCSS = color.cssString(fillColor);
   const outline = body(outer, dimensions);
@@ -217,10 +229,16 @@ export const Tank = ({
         const line = held.get(id);
         const side = nozzle.edge;
         if (line != null) return [{ side, at, width: line.tube?.width }];
-        if (!nozzle.blind) return [];
-        return [
-          { side, at, width: Nozzle.STUB_WIDTH, length: Nozzle.STUB_REACH + INSET },
-        ];
+        const stub = stubs.get(id);
+        if (stub == null) return [];
+        const { tip } = stub;
+        const length = {
+          top: at.y - tip.y,
+          bottom: tip.y - at.y,
+          left: at.x - tip.x,
+          right: tip.x - at.x,
+        }[side];
+        return [{ side, at, width: stub.width, length }];
       })
     : [];
   const supported = vessel

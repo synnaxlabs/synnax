@@ -290,7 +290,11 @@ def skill_prompt(prompt: str, *, root: Path) -> str:
 
 
 def instructions(opts: Options, *, out: Path) -> str:
-    lines = ["You run headless in CI. Nobody answers questions: decide and proceed."]
+    lines = [
+        "You run headless in CI. Nobody answers questions: decide and proceed.",
+        "Other jobs run on this host as your user. Stop only the processes you"
+        " started, by PID, never by name or pattern (`pkill`, `killall`).",
+    ]
     if opts.sandbox:
         dirs = ", ".join(f"`{d}`" for d in (out, *opts.add_dirs))
         lines += [
@@ -361,13 +365,12 @@ def claude_settings(opts: Options, *, out: Path) -> dict[str, Any]:
 def agent_command(
     opts: Options,
     *,
-    prompt: str,
     out: Path,
     session: str | None = None,
     resume: bool = False,
 ) -> list[str]:
-    """Returns the CLI command that runs prompt. For Claude Code, session names the
-    session to start, or with resume, the session to go on with."""
+    """Returns the CLI command that reads its prompt on stdin. For Claude Code, session
+    names the session to start, or with resume, the session to go on with."""
     if opts.agent == "claude":
         cmd = [opts.bin or "claude", "-p", "--output-format", "stream-json"]
         cmd += ["--verbose", "--dangerously-skip-permissions"]
@@ -387,7 +390,8 @@ def agent_command(
         cmd += ["--output-last-message", str(out / "last-message.md")]
     if opts.model:
         cmd += ["--model", opts.model]
-    return [*cmd, prompt]
+    # Codex reads stdin only with no prompt or `-`. Claude Code reads it with no prompt.
+    return cmd if opts.agent == "claude" else [*cmd, "-"]
 
 
 def render_body(
@@ -429,10 +433,17 @@ class Runner:
 
 
 def run_agent(
-    cmd: list[str], *, env: dict[str, str], seconds: float, quiet: bool = False
+    cmd: list[str],
+    *,
+    prompt: str,
+    env: dict[str, str],
+    seconds: float,
+    quiet: bool = False,
 ) -> tuple[int, str]:
-    """Runs the agent in its own process group and returns its exit code and stdout.
-    quiet discards its stderr.
+    """Runs the agent on prompt in its own process group and returns its exit code and
+    stdout. quiet discards its stderr. The prompt goes on stdin, not the command line:
+    the jobs of a host share one user, so a `pkill -f` in one job matches the command
+    lines of the others.
 
     On a timeout or an interrupt, kills the whole group, so no build or server it
     started outlives it. A TimeoutExpired holds the stdout up to the kill as its
@@ -442,12 +453,13 @@ def run_agent(
         cmd,
         env=env,
         text=True,
+        stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL if quiet else None,
         start_new_session=True,
     )
     try:
-        stdout, _ = proc.communicate(timeout=seconds)
+        stdout, _ = proc.communicate(input=prompt, timeout=seconds)
     except BaseException as e:
         if sys.platform == "win32":
             proc.kill()
@@ -628,14 +640,16 @@ def run_cli(
     opts: Options,
     cmd: list[str],
     *,
+    prompt: str,
     env: dict[str, str],
     quiet: bool = False,
     seconds: float | None = None,
     streams: list[str] | None = None,
 ) -> str:
-    """Runs the agent CLI for seconds, or --timeout-minutes when None, and returns its
-    final message on stdout. Prints how a Claude Code run ended to stderr and the step
-    summary. Appends the CLI output to streams, even when the run times out.
+    """Runs the agent CLI on prompt for seconds, or --timeout-minutes when None, and
+    returns its final message on stdout. Prints how a Claude Code run ended to stderr
+    and the step summary. Appends the CLI output to streams, even when the run times
+    out.
 
     Raises UsageLimit when Claude Code fails at a usage limit, LoginRejected when
     Claude rejects its token, and CalledProcessError on any other failure.
@@ -644,7 +658,9 @@ def run_cli(
     try:
         if seconds is None:
             seconds = opts.timeout_minutes * 60
-        code, stdout = run_agent(cmd, env=env, seconds=seconds, quiet=quiet)
+        code, stdout = run_agent(
+            cmd, prompt=prompt, env=env, seconds=seconds, quiet=quiet
+        )
     except subprocess.TimeoutExpired as e:
         if streams is not None and isinstance(e.output, str):
             streams.append(e.output)
@@ -697,8 +713,8 @@ def run_session(
     the output of each run to streams."""
     deadline = time.monotonic() + opts.timeout_minutes * 60
     session = str(uuid.uuid4()) if opts.resume_minutes is not None else None
-    cmd = agent_command(opts, prompt=prompt, out=out, session=session)
-    message = run_cli(opts, cmd, env=env, quiet=quiet, streams=streams)
+    cmd = agent_command(opts, out=out, session=session)
+    message = run_cli(opts, cmd, prompt=prompt, env=env, quiet=quiet, streams=streams)
     if opts.resume_minutes is None:
         return message
     for _ in range(MAX_RESUMES):
@@ -706,16 +722,16 @@ def run_session(
         if left <= opts.resume_minutes * 60:
             break
         print(f"The agent stopped with {left // 60:.0f} minutes left.", file=sys.stderr)
-        cmd = agent_command(
-            opts,
-            prompt=resume_prompt(int(left // 60)),
-            out=out,
-            session=session,
-            resume=True,
-        )
+        cmd = agent_command(opts, out=out, session=session, resume=True)
         try:
             message = run_cli(
-                opts, cmd, env=env, quiet=quiet, seconds=left, streams=streams
+                opts,
+                cmd,
+                prompt=resume_prompt(int(left // 60)),
+                env=env,
+                quiet=quiet,
+                seconds=left,
+                streams=streams,
             )
         except (subprocess.TimeoutExpired, subprocess.CalledProcessError) as e:
             print(f"The resumed session did not finish: {e!r}", file=sys.stderr)

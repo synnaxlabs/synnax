@@ -29,3 +29,12 @@ export const detect = (): Runtime => {
 };
 
 export const RUNTIME = detect();
+
+/**
+ * Returns whether the code sends network requests with Node.js APIs, as in Node.js,
+ * Bun, Deno, and the Electron main process. Returns false in a page, because a page
+ * sends requests through the browser, even when it also has Node.js APIs, as in an
+ * Electron renderer with nodeIntegration or a jsdom test.
+ */
+export const usesNodeNetwork = (): boolean =>
+  detect() === "node" && typeof document === "undefined";

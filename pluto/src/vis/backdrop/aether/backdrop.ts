@@ -39,7 +39,29 @@ interface Layout extends render.BoxedLayout {
 interface InternalState {
   render: render.Context;
   requestRender: render.Requestor;
+  /** bounds holds the box and every point of the shapes, in the units of the view. */
+  bounds: box.Box;
 }
+
+/** boundsOf returns the box that holds state's box and every point of its shapes. */
+const boundsOf = ({ box: b, shapes }: z.infer<typeof backdropStateZ>): box.Box => {
+  const { x, y } = box.topLeft(b);
+  let [left, top, right, bottom] = [
+    box.left(b),
+    box.top(b),
+    box.right(b),
+    box.bottom(b),
+  ];
+  for (const { runs } of shapes)
+    for (const run of runs)
+      for (const p of run) {
+        left = Math.min(left, x + p.x);
+        right = Math.max(right, x + p.x);
+        top = Math.min(top, y + p.y);
+        bottom = Math.max(bottom, y + p.y);
+      }
+  return box.construct(left, top, right - left, bottom - top);
+};
 
 const PASSES = [render.BACK_2D];
 
@@ -61,6 +83,7 @@ export class Backdrop
     const { internal: i } = this;
     i.render = render.Context.use(ctx);
     i.requestRender = render.useRequestor(ctx, this.key);
+    i.bounds = boundsOf(this.state);
     i.requestRender("layout");
   }
 
@@ -69,7 +92,7 @@ export class Backdrop
   }
 
   layout({ viewportScale }: LayoutContext): Layout {
-    return { box: viewportScale.box(this.state.box), transform: viewportScale };
+    return { box: viewportScale.box(this.internal.bounds), transform: viewportScale };
   }
 
   draw({ transform }: Layout): void {
