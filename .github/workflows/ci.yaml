@@ -847,6 +847,19 @@ jobs:
         working-directory: console/src-tauri
         run: cargo llvm-cov --features desktop --lcov --output-path lcov.info
 
+      - name: Debug coverage
+        if: failure() && runner.os == 'Windows'
+        working-directory: console/src-tauri
+        shell: bash
+        run: |
+          find target/llvm-cov-target -maxdepth 1 -name '*.prof*' -printf '%s %p\n'
+          bin="$(rustc --print sysroot)/lib/rustlib/x86_64-pc-windows-msvc/bin"
+          "$bin/llvm-profdata.exe" show --all-functions --counts target/llvm-cov-target/src-tauri.profdata | tail -5 || true
+          for f in target/llvm-cov-target/*.profraw; do "$bin/llvm-profdata.exe" show "$f" 2>&1 | tail -3; done
+          for e in target/llvm-cov-target/debug/build/synnax-console/*/out/*.exe; do
+            echo "== $e"; "$bin/llvm-objdump.exe" -h "$e" 2>&1 | grep -iE 'cov|prf' || true
+          done
+
       - name: Upload coverage
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7
         timeout-minutes: 10

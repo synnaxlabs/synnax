@@ -36,9 +36,8 @@ fn main() {
     if env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc")
         && env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows")
     {
-        attributes = attributes.windows_attributes(
-            tauri_build::WindowsAttributes::new_without_app_manifest(),
-        );
+        attributes = attributes
+            .windows_attributes(tauri_build::WindowsAttributes::new_without_app_manifest());
         let out_dir = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR is set"));
         let manifest = out_dir.join("common-controls.manifest");
         fs::write(&manifest, COMMON_CONTROLS_MANIFEST).expect("write the manifest");
