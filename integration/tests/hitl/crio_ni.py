@@ -128,6 +128,7 @@ class CRIOAnalogLoopback(CRIOAnalogRead):
             outputs,
             inputs=inputs,
             levels=_LEVELS,
+            on=_LEVELS[0],
             tolerance=_LEVEL_TOLERANCE_V,
             input_name="AI0 and AI1",
             output_name="AO0 and AO1",

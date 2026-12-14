@@ -23,7 +23,12 @@ from framework import resources
 from framework.test_case import Config
 from tests.arc.arc import ArcCase
 from tests.driver.ni_task import retrieve_present_device
-from tests.driver.task import create_channel, create_index, delete_channels
+from tests.driver.task import (
+    create_channel,
+    create_index,
+    delete_channels,
+    send_and_verify_commands,
+)
 from tests.hitl.ethercat import START_TIMEOUT
 from tests.hitl.ni_cdaq import LOCATION, TC_LOCATION
 from x import spatial
@@ -149,12 +154,7 @@ class CDAQThermostat(ArcCase):
     def run(self) -> None:
         self.rack = self.client.racks.retrieve_embedded_rack()
         self.arc_name = self.load_arc(self.arc_source, name_prefix=self.arc_name_prefix)
-        try:
-            self.verify_sequence_execution()
-        finally:
-            # The Core keeps the channels of a running Arc from being deleted.
-            with self._try_to(f"stop {self.arc_name}"):
-                self.stop_arc_task(self._arc(self.arc_name).task)
+        self.verify_sequence_execution()
 
     def verify_sequence_execution(self) -> None:
         self._verify_band()
@@ -205,6 +205,8 @@ class CDAQThermostat(ArcCase):
             self.fail(f'No "{text}" notification')
 
     def teardown(self) -> None:
+        # A running Arc takes the outputs back once _turn_off releases them.
+        self._stop_arcs()
         # The Driver leaves NI outputs as they are when a task stops.
         if any(isinstance(t, sy.ni.DigitalWriteTask) for t in self._tasks):
             with self._try_to("turn DO0 to DO3 off"):
@@ -223,16 +225,29 @@ class CDAQThermostat(ArcCase):
             with self._try_to(f"delete the {_STATUS} status"):
                 self._delete_status()
 
+    def _stop_arcs(self) -> None:
+        # Deleting an Arc deletes its task, which also stops it.
+        for handle in list(self._arcs):
+            try:
+                self.stop_arc_task(handle.task)
+            except Exception as e:
+                self.log(f"Failed to stop {handle.name}, deleting it: {e}")
+                with self._try_to(f"delete arc {handle.name}"):
+                    self.client.arcs.delete(handle.arc_key)
+                    self.remove_arc(handle.name)
+
     def _turn_off(self) -> None:
-        commands = [f"{o}_cmd" for o in _OUTPUTS]
-        indexes = [f"{c}_time" for c in commands]
-        with self.client.open_writer(
-            sy.Timestamp.now(), commands + indexes, enable_auto_commit=True
-        ) as writer:
-            now = sy.Timestamp.now()
-            writer.write({**dict.fromkeys(commands, 0), **dict.fromkeys(indexes, now)})
-        for output in _OUTPUTS:
-            self.wait_for_eq(f"{output}_state", 0, timeout=_LAMP_TIMEOUT)
+        # Each line turns on first, so a repeated state of 0 from before a late command
+        # cannot pass the check.
+        send_and_verify_commands(
+            self.client,
+            cmd_keys=[self.client.channels.retrieve(f"{o}_cmd").key for o in _OUTPUTS],
+            writer_name=f"{self.arc_name_prefix}_off_writer",
+            command_values=[[1] * len(_OUTPUTS), [0] * len(_OUTPUTS)],
+            state_keys=[
+                self.client.channels.retrieve(f"{o}_state").key for o in _OUTPUTS
+            ],
+        )
 
     def _delete_status(self) -> None:
         keys = [

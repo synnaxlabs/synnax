@@ -16,7 +16,7 @@ import synnax as sy
 from tests.driver.task import ReadTaskCase, Task, delete_channels
 
 LEVEL_TIMEOUT = 5 * sy.TimeSpan.SECOND
-_OFF_TOLERANCE = 1e-6
+_STATE_TOLERANCE = 1e-6
 
 
 class WriteChannel(Protocol):
@@ -35,13 +35,16 @@ def open_loopback(
     channels: Sequence[WriteChannel],
     inputs: list[int],
     timeout: float | sy.TimeSpan,
+    *,
+    on: Sequence[float],
 ) -> Iterator[tuple[sy.Streamer, Callable[[Sequence[float]], None]]]:
     """Configure write, run read beside it, and yield a streamer of inputs and a
-    function that writes one value to each of channels. On exit, write 0 to channels and
-    wait for their states to report it, then delete write and channels.
+    function that writes one value to each of channels. On exit, write on and then 0 to
+    channels, wait for their states to report each, then delete write and channels.
 
     :param channels: The channels of write.
     :param timeout: Bounds each start and stop of the tasks.
+    :param on: A level other than 0 for each of channels.
     """
     client.tasks.configure(write)
     commands = [ch.cmd_channel for ch in channels]
@@ -68,7 +71,7 @@ def open_loopback(
                 yield streamer, command
             finally:
                 # The Driver leaves outputs as they are when a task stops.
-                _turn_off(client, [ch.state_channel for ch in channels], command)
+                _turn_off(client, [ch.state_channel for ch in channels], command, on)
     finally:
         # The Core refuses to delete a channel that a task uses.
         client.tasks.delete(write.key)
@@ -79,18 +82,22 @@ def _turn_off(
     client: sy.Synnax,
     states: list[int],
     command: Callable[[Sequence[float]], None],
+    on: Sequence[float],
 ) -> None:
-    """Write 0 to each output, and wait until each of states reports it. Without the
-    wait, the task can stop before it writes the command.
+    """Write on, then 0, to each output, and wait each time until each of states reports
+    it. A Driver repeats its last state, so a state of 0 can come from before a command
+    still on its way. Without the waits, the task can stop before it writes 0.
 
-    :raises RuntimeError: If a state does not report 0 within LEVEL_TIMEOUT.
+    :raises RuntimeError: If a state does not report a level within LEVEL_TIMEOUT.
     """
-    off = [0.0] * len(states)
     with client.open_streamer(states) as streamer:
-        command(off)
-        last = _read_level(streamer, states, off, _OFF_TOLERANCE)
-    if last is not None:
-        raise RuntimeError(f"The outputs reported {last} after the command to 0")
+        for level in (on, [0.0] * len(states)):
+            command(level)
+            last = _read_level(streamer, states, level, _STATE_TOLERANCE)
+            if last is not None:
+                raise RuntimeError(
+                    f"The outputs reported {last} after the command to {list(level)}"
+                )
 
 
 def run_loopback(
@@ -100,6 +107,7 @@ def run_loopback(
     *,
     inputs: list[int],
     levels: Sequence[Sequence[float]],
+    on: Sequence[float],
     tolerance: float,
     input_name: str,
     output_name: str,
@@ -109,13 +117,15 @@ def run_loopback(
 
     :param channels: The channels of write.
     :param inputs: The channel that reads each of channels, in the same order.
+    :param on: A level other than 0 for each of channels, which the exit writes before
+        0.
     :param tolerance: The largest difference from a level that still matches it.
     :param input_name: Names inputs in the log, such as "AI0 and AI1".
     :param output_name: Names the outputs of write in the log.
     """
     assert case.tsk is not None
     with open_loopback(
-        case.client, case.tsk, write, channels, inputs, case.COMMAND_TIMEOUT
+        case.client, case.tsk, write, channels, inputs, case.COMMAND_TIMEOUT, on=on
     ) as (streamer, command):
         for level in levels:
             case.log(f"Testing: {output_name} at {level}")
