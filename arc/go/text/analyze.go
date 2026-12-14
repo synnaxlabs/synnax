@@ -3591,21 +3591,41 @@ type stepInfo struct {
 
 // collectStepKeys pre-scans a sequence's items to compute their member keys.
 // Named stages and nested sequences keep their source-level name; anonymous
-// flow and single-invocation steps receive a synthesized "step_N" key.
+// flow and single-invocation steps receive a synthesized "step_N" key, or "$step_N"
+// when a sibling has the name step_N.
 func collectStepKeys(items []parser.IBodyItemContext) []stepInfo {
-	steps := make([]stepInfo, 0, len(items))
+	var (
+		steps = make([]stepInfo, 0, len(items))
+		names = make(set.Set[string], len(items))
+	)
+	for _, item := range items {
+		if name := stepName(item); name != "" {
+			names.Add(name)
+		}
+	}
 	for i, item := range items {
 		if item.VariableDeclaration() != nil {
 			continue
 		}
-		key := fmt.Sprintf("step_%d", i)
-		if decl, _ := parser.DeclarationOf(item); decl != nil &&
-			decl.IDENTIFIER() != nil {
-			key = decl.IDENTIFIER().GetText()
+		key := stepName(item)
+		if key == "" {
+			key = fmt.Sprintf("step_%d", i)
+			// A declared name has no "$", so the key cannot match one.
+			if names.Contains(key) {
+				key = "$" + key
+			}
 		}
 		steps = append(steps, stepInfo{key: key, item: item})
 	}
 	return steps
+}
+
+// stepName returns the name of the stage or sequence that item declares, or "".
+func stepName(item parser.IBodyItemContext) string {
+	if decl, _ := parser.DeclarationOf(item); decl != nil && decl.IDENTIFIER() != nil {
+		return decl.IDENTIFIER().GetText()
+	}
+	return ""
 }
 
 // flowScope wraps a set of flow-step nodes into a parallel+gated scope whose
