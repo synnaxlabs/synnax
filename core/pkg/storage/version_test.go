@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 
 	pebblev1 "github.com/cockroachdb/pebble"
+	"github.com/cockroachdb/pebble/v2"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/storage"
@@ -382,7 +383,7 @@ var _ = Describe("Recorded version", func() {
 			Expect(storage.OpenLayer(
 				ctx,
 				storage.LayerConfig{Dirname: dir, Version: "0.60.0"},
-			)).Error().To(MatchError(ContainSubstring("format major version")))
+			)).Error().To(MatchError(pebble.ErrDBNotPristine))
 			after := files(store)
 			for name, data := range before {
 				Expect(after).To(HaveKeyWithValue(name, data))
