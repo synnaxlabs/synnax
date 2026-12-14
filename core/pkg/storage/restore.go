@@ -201,9 +201,9 @@ func (b *Backups) extract(name string) (xfs.FS, error) {
 	return dst, nil
 }
 
-// checkStores fails when the time-series engine is a link to nothing, or when checkKV
-// fails. With no entry for the key-value store, a person removed it, or an earlier
-// Restore moved it aside and stopped, so a Restore makes it again.
+// checkStores fails when the time-series engine is a link to nothing, or when
+// checkMounted fails. With no entry for the key-value store, a person removed it, or an
+// earlier Restore moved it aside and stopped, so a Restore makes it again.
 func (b *Backups) checkStores() error {
 	if _, err := b.openStore(cesiumDir); err != nil {
 		return err
@@ -213,7 +213,7 @@ func (b *Backups) checkStores() error {
 	if err != nil || !slices.Contains(entries, kvDir) {
 		return err
 	}
-	if err = b.checkKV(); errors.Is(err, errNoData) {
+	if err = b.checkMounted(); errors.Is(err, errNoData) {
 		return errors.Newf(
 			"%w. To make the store again from the backup, move %s away",
 			err,

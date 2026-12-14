@@ -162,16 +162,17 @@ func (b *Backups) holdsKV() (bool, error) {
 	return pebblekv.Exists(fs.PathJoin(b.cfg.Dirname, kvDir), fs)
 }
 
-// checkKV fails when the data directory has lost its key-value store, such as while the
-// disk of the store is not mounted. The store is then a link to nothing, or it holds no
-// database although the time-series engine holds a channel, which a Core makes only
-// after the store. It makes each store directory that is missing.
-func (b *Backups) checkKV() error {
-	if holdsKV, err := b.holdsKV(); err != nil || holdsKV {
-		return err
-	}
+// checkMounted fails when the data directory has lost a store, such as while the disk
+// of the store is not mounted. The store is then a link to nothing, or it is a
+// key-value store that holds no database although the time-series engine holds a
+// channel, which a Core makes only after the key-value store. It makes each store
+// directory that is missing.
+func (b *Backups) checkMounted() error {
 	ts, err := b.openStore(cesiumDir)
 	if err != nil {
+		return err
+	}
+	if holdsKV, err := b.holdsKV(); err != nil || holdsKV {
 		return err
 	}
 	holdsChannels, err := cesium.HoldsChannels(ts)

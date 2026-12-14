@@ -265,18 +265,20 @@ var _ = Describe("Recorded version", func() {
 			openAt(ctx, dir, "0.60.0")
 			disk := linkToDisk(dir, linked...)
 			Expect(os.Rename(disk, disk+".unmounted")).To(Succeed())
-			Expect(storage.OpenLayer(
-				ctx,
-				storage.LayerConfig{Dirname: dir, Version: "0.61.0"},
-			)).Error().To(And(
-				MatchError(ContainSubstring(
-					"no data at %s: mount its disk, or put the directory back",
-					filepath.Join(dir, missing),
-				)),
-				// A service does not start again after a refusal, and the disk can
-				// mount late.
-				Not(beRefused()),
-			))
+			for _, version := range []string{"0.60.0", "0.61.0"} {
+				Expect(storage.OpenLayer(
+					ctx,
+					storage.LayerConfig{Dirname: dir, Version: version},
+				)).Error().To(And(
+					MatchError(ContainSubstring(
+						"no data at %s: mount its disk, or put the directory back",
+						filepath.Join(dir, missing),
+					)),
+					// A service does not start again after a refusal, and the disk can
+					// mount late.
+					Not(beRefused()),
+				))
+			}
 			Expect(recordedVersion(dir)).To(Equal("0.60.0"))
 			Expect(os.Rename(disk+".unmounted", disk)).To(Succeed())
 			openAt(ctx, dir, "0.61.0")
