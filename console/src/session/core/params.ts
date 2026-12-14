@@ -41,9 +41,6 @@ export const reachParamsOf = ({ host, port, insecure, cnsa2 }: Reach): ReachPara
   return params;
 };
 
-/** The message of a CNSA 2.0 Core that the Console cannot reach without its proxy. */
-export const PROXY_STOPPED_MESSAGE = "CNSA 2.0 proxy not running";
-
 /**
  * Returns why the Console cannot reach a CNSA 2.0 Core, in full sentences, or undefined
  * when it can: the Core does not use CNSA 2.0, the proxy runs, or no proxy exists.
@@ -67,7 +64,7 @@ export const proxyStatusOf = (cnsa2?: boolean): connection.ErrorStatus | undefin
   return {
     ...connection.DEFAULT_STATUS,
     variant: "error",
-    message: PROXY_STOPPED_MESSAGE,
+    message: "CNSA 2.0 proxy not running",
     description,
     details: { ...connection.DEFAULT_STATUS.details, reason: "unreachable" },
   };
