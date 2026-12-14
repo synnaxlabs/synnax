@@ -249,7 +249,7 @@ describe("Panel.Mosaic keep-alive", () => {
       { wrapper },
     );
     await screen.findByText("No panels open");
-    const empty = getBySelector(document, ".console-mosaic--empty");
+    const empty = getBySelector<HTMLElement>(document, ".console-mosaic--empty");
     act(() => startFileDrag());
     await waitFor(() => expect(dropHighlight(empty)).toBe("light"));
     fireEvent.dragEnter(empty);
