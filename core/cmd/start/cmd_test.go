@@ -121,6 +121,21 @@ var _ = Describe("GetCoreConfigFromViper", func() {
 			))
 		})
 
+		DescribeTable("Should reject a value that is no integration",
+			func(flag, field string) {
+				viper.Set(start.FlagInsecure, true)
+				viper.Set(flag, []string{"http", "nope"})
+				cfg := MustSucceed(
+					start.GetCoreConfigFromViper(alamos.Instrumentation{}),
+				)
+				Expect(cfg.Validate()).To(MatchError(ContainSubstring(
+					field + `: unknown integration "nope", must be one of arc, can,`,
+				)))
+			},
+			Entry("enabled", start.FlagEnableIntegrations, "enable_integrations"),
+			Entry("disabled", start.FlagDisableIntegrations, "disable_integrations"),
+		)
+
 		It("Should accept one integration flag", func() {
 			viper.Set(start.FlagInsecure, true)
 			viper.Set(start.FlagEnableIntegrations, []string{"http"})

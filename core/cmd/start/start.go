@@ -19,6 +19,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/samber/lo"
@@ -40,6 +41,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/fault"
 	"github.com/synnaxlabs/synnax/pkg/service/idempotency"
 	"github.com/synnaxlabs/synnax/pkg/service/license"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/synnax/pkg/transport"
@@ -175,9 +177,24 @@ func (c CoreConfig) Validate() error {
 		len(c.enabledIntegrations) > 0 && len(c.disabledIntegrations) > 0,
 		"cannot be used with disable_integrations",
 	)
+	checkIntegrations(v, "enable_integrations", c.enabledIntegrations)
+	checkIntegrations(v, "disable_integrations", c.disabledIntegrations)
 	v.NotNil("validate_channel_names", c.validateChannelNames)
 	v.Exec(c.certFactoryConfig.Validate)
 	return v.Error()
+}
+
+// checkIntegrations refuses each value of field that names no rack integration.
+func checkIntegrations(v *validate.Validator, field string, values []string) {
+	for _, i := range values {
+		v.Ternaryf(
+			field,
+			!rack.Integration(i).IsValid(),
+			"unknown integration %q, must be one of %s",
+			i,
+			strings.Join(driver.AllIntegrations, ", "),
+		)
+	}
 }
 
 func (c CoreConfig) Override(other CoreConfig) CoreConfig {
