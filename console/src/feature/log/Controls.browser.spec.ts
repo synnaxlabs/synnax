@@ -95,7 +95,7 @@ describe("log/Controls", () => {
   it("should keep the log menu closed on a right click in the time field", async () => {
     await renderLog(Content, { additionalRegistry: REGISTRY });
     fireEvent.click(await screen.findByRole("button", { name: "Go to a time" }));
-    fireEvent.contextMenu(await screen.findByRole("textbox"));
+    expect(fireEvent.contextMenu(await screen.findByRole("textbox"))).toBe(false);
     await act(async () => {});
     expect(screen.queryByRole("menuitem", { name: /Copy/ })).toBeNull();
     fireEvent.contextMenu(screen.getByRole("log"));
