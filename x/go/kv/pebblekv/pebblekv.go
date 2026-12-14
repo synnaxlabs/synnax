@@ -36,18 +36,30 @@ import (
 type Config struct {
 	// Logger receives the fatal errors of the DB, and should be the Logger that opened
 	// the pebble.DB.
+	//
+	// [REQUIRED]
 	Logger pebble.Logger
 	// OnGet runs before each read of one key. An error fails the read.
+	//
+	// [OPTIONAL]
 	OnGet func(key []byte) error
 	// OnIterate runs before each iterator opens, with its lower bound. An error fails
 	// the open.
+	//
+	// [OPTIONAL]
 	OnIterate func(lowerBound []byte) error
 	// OnSet runs before each set of one key. An error fails the set.
+	//
+	// [OPTIONAL]
 	OnSet func(key []byte) error
 	// OnDelete runs before each delete of one key. An error fails the delete.
+	//
+	// [OPTIONAL]
 	OnDelete func(key []byte) error
 	// OnCommit runs in place of each commit. sets yields each key that the transaction
 	// set, and commit applies the transaction.
+	//
+	// [OPTIONAL]
 	OnCommit func(ctx context.Context, sets iter.Seq[[]byte], commit func() error) error
 }
 
