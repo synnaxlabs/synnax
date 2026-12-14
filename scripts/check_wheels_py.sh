@@ -102,8 +102,7 @@ if (got := importlib.import_module("synnax").__version__) != version("synnax"):
     sys.exit(f"synnax.__version__ is {got}, not the version of the wheel")
 '
     # On Python 3.15, pandas loads only when a script makes a DataFrame. The import
-    # time is printed, not checked, because the shared runners vary too much for a
-    # budget.
+    # time is only printed, as the runners are too noisy for a budget on it.
     "$python_exe" -I -c '
 import sys
 import synnax
@@ -112,7 +111,7 @@ if sys.version_info >= (3, 15) and "pandas" in sys.modules:
 '
     "$python_exe" -I -X importtime -c 'import synnax' 2>&1 > /dev/null \
         | awk -F '|' -v python="$python" \
-            'END { printf "import synnax on Python %s: %d ms\n", python, $2 / 1000 }'
+            'END { printf "import synnax on Python %s: %.1f ms\n", python, $2 / 1000 }'
     # Nothing listens on the port. The fail backend makes any keyring read raise.
     SYNNAX_CLIENT_HOST=localhost SYNNAX_CLIENT_PORT=9090 SYNNAX_CLIENT_API_KEY=key \
         PYTHON_KEYRING_BACKEND=keyring.backends.fail.Keyring \
