@@ -31,8 +31,13 @@ func Exists(dirname string, fs vfs.FS) (bool, error) {
 	if manifest != "" {
 		return true, nil
 	}
-	// The oldest databases have no markers and name their manifest in CURRENT.
-	_, err = fs.Stat(fs.PathJoin(dirname, "CURRENT"))
+	return namesCurrent(dirname, fs)
+}
+
+// namesCurrent reports whether dirname has a CURRENT file, in which the oldest
+// databases name their manifest. They have no markers.
+func namesCurrent(dirname string, fs vfs.FS) (bool, error) {
+	_, err := fs.Stat(fs.PathJoin(dirname, "CURRENT"))
 	return err == nil, errors.Skip(err, os.ErrNotExist)
 }
 
@@ -43,10 +48,11 @@ func RequiresMigration(dirname string, fs vfs.FS) (bool, error) {
 	if err != nil {
 		return false, errors.Skip(err, os.ErrNotExist)
 	}
-	// Peek reports the default format for the oldest databases and for a directory that
-	// holds no database.
+	// Peek reports the default format for the oldest databases, for a directory that
+	// holds no database, and for a database that lost its format marker. Pebble v1
+	// finds no database in the last one, and makes a new one over its tables.
 	if dbDesc.FormatMajorVersion == pebble.FormatDefault {
-		return Exists(dirname, fs)
+		return namesCurrent(dirname, fs)
 	}
 	return !dbDesc.FormatMajorVersion.IsSupported() &&
 		uint64(dbDesc.FormatMajorVersion) < uint64(pebble.FormatNewest), nil

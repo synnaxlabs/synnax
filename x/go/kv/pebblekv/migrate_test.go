@@ -23,6 +23,13 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
+func removeFormatMarker(dir string) {
+	GinkgoHelper()
+	markers := MustSucceed(filepath.Glob(filepath.Join(dir, "marker.format-version.*")))
+	Expect(markers).To(HaveLen(1))
+	Expect(os.Remove(markers[0])).To(Succeed())
+}
+
 var _ = Describe("Migrate", func() {
 	var tempDir string
 
@@ -63,6 +70,17 @@ var _ = Describe("Migrate", func() {
 				pebblekv.RequiresMigration(dbPath, vfs.Default),
 			)
 			Expect(requiresMigration).To(BeTrue())
+		})
+
+		It("Should return false for a database that lost its format marker", func() {
+			db := MustSucceed(pebble.Open(tempDir, &pebble.Options{
+				FormatMajorVersion: pebble.FormatNewest,
+				Logger:             pebblekv.NewNoopLogger(),
+			}))
+			Expect(db.Close()).To(Succeed())
+			removeFormatMarker(tempDir)
+			Expect(pebblekv.RequiresMigration(tempDir, vfs.Default)).To(BeFalse())
+			Expect(pebblekv.Exists(tempDir, vfs.Default)).To(BeTrue())
 		})
 
 		It("should return false for an empty directory", func() {

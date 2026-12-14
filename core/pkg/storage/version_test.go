@@ -362,6 +362,38 @@ var _ = Describe("Recorded version", func() {
 		Entry("its lock file, at the same version", "0.60.0", isLock),
 	)
 
+	It("Should keep a key-value store that lost its format marker", func(
+		ctx SpecContext,
+	) {
+		l := openLayer(ctx, dir, "0.60.0")
+		Expect(l.KV.Set(ctx, []byte("key"), []byte("before"))).To(Succeed())
+		Expect(l.Close(ctx)).To(Succeed())
+		// An open flushes the log of the last one to a table.
+		openAt(ctx, dir, "0.60.0")
+		store := filepath.Join(dir, "kv")
+		markers := MustSucceed(
+			filepath.Glob(filepath.Join(store, "marker.format-version.*")),
+		)
+		Expect(markers).To(HaveLen(1))
+		marker := MustSucceed(os.ReadFile(markers[0]))
+		Expect(os.Remove(markers[0])).To(Succeed())
+		before := files(store)
+		for range 2 {
+			Expect(storage.OpenLayer(
+				ctx,
+				storage.LayerConfig{Dirname: dir, Version: "0.60.0"},
+			)).Error().To(MatchError(ContainSubstring("format major version")))
+			after := files(store)
+			for name, data := range before {
+				Expect(after).To(HaveKeyWithValue(name, data))
+			}
+		}
+		Expect(os.WriteFile(markers[0], marker, 0o600)).To(Succeed())
+		l = openLayer(ctx, dir, "0.60.0")
+		Expect(readValue(l)).To(Equal("before"))
+		Expect(l.Close(ctx)).To(Succeed())
+	})
+
 	DescribeTable(
 		"Should start on a store with no database while there is no channel",
 		func(ctx SpecContext, before string, stores ...string) {
