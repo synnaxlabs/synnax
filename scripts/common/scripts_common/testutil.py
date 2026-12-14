@@ -61,8 +61,10 @@ class FakeGH:
         (self.bin_dir / _CALLS).touch()
         (self.bin_dir / _INPUTS).touch()
         gh = self.bin_dir / "gh"
+        # -I -S skips site-packages, which cuts the start of each call several times
+        # and keeps coverage out of the fake.
         gh.write_text(
-            f'#!/usr/bin/env bash\nexec "{sys.executable}" "{__file__}" '
+            f'#!/usr/bin/env bash\nexec "{sys.executable}" -I -S "{__file__}" '
             f'"{self.bin_dir}" "$@"\n'
         )
         gh.chmod(0o755)
