@@ -167,10 +167,8 @@ var _ = Describe("Pipeline", func() {
 
 			input.Inlet() <- 1
 			input.Close()
-			v := <-output.Outlet()
-			Expect(v).To(Equal(4))
-			_, ok := <-output.Outlet()
-			Expect(ok).To(BeFalse())
+			Eventually(output.Outlet()).Should(Receive(Equal(4)))
+			Eventually(output.Outlet()).Should(BeClosed())
 		})
 	})
 

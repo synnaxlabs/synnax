@@ -95,8 +95,7 @@ var _ = Describe("Router", func() {
 			It("Should close channel after both sources release the inlet", func() {
 				sourceOne.Out.Close()
 				sourceTwo.Out.Close()
-				_, ok := <-sinkOne.In.Outlet()
-				Expect(ok).To(BeFalse())
+				Eventually(sinkOne.In.Outlet()).Should(BeClosed())
 			})
 		})
 
