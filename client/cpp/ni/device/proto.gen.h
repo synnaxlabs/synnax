@@ -600,6 +600,11 @@ Where::to_proto() const {
         if (err) return {{}, err};
         *pb.mutable_rack() = v;
     }
+    if (this->chassis.has_value()) {
+        auto [v, err] = uuid_set_to_proto(*this->chassis);
+        if (err) return {{}, err};
+        *pb.mutable_chassis() = v;
+    }
     return {pb, x::errors::NIL};
 }
 
@@ -655,6 +660,11 @@ Where::from_proto(const ::service::ni_device::pb::Where &pb) {
         auto [v, err] = rack_key_set_from_proto(pb.rack());
         if (err) return {{}, err};
         cpp.rack = v;
+    }
+    if (pb.has_chassis()) {
+        auto [v, err] = uuid_set_from_proto(pb.chassis());
+        if (err) return {{}, err};
+        cpp.chassis = v;
     }
     return {cpp, x::errors::NIL};
 }

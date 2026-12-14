@@ -119,8 +119,9 @@ class Client:
         """Retrieves NI devices. With no arguments, retrieves every device.
 
         Each filter field (``key``, ``name``, ``serial``, ``resource_name``, ``model``,
-        ``alias``, and ``rack``) takes a value, a list of values, or an operator, and a
-        device must match every field.
+        ``alias``, ``rack``, and ``chassis``) takes a value, a list of values, or an
+        operator, and a device must match every field. ``nested=True`` selects the
+        devices in a chassis, and ``nested=False`` the standalone devices.
 
         :param key: Retrieves the one device with this key.
         :param where: A filter tree that the devices must also match.

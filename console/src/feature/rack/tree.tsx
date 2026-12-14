@@ -216,7 +216,7 @@ const TreeItem = Tree.createItem({
     ),
     Tree.createSource(
       client.ni.devices,
-      { where: { rack: { eq: Number(id.key) }, grouped: false } },
+      { where: { rack: { eq: Number(id.key) }, nested: false, grouped: false } },
       Tree.toResource("ni_device"),
     ),
     Tree.createSource(

@@ -130,6 +130,8 @@ inline Where Where::parse(x::json::Parser parser) {
         .rack = parser.field<std::optional<::x::filter::Set<::synnax::rack::Key>>>(
             "rack"
         ),
+        .chassis = parser.field<
+            std::optional<::x::filter::Set<::synnax::ni::chassis::Key>>>("chassis"),
     };
 }
 
@@ -146,6 +148,7 @@ inline x::json::json Where::to_json() const {
     if (this->alias.has_value()) j["alias"] = this->alias->to_json();
     if (this->model.has_value()) j["model"] = this->model->to_json();
     if (this->rack.has_value()) j["rack"] = this->rack->to_json();
+    if (this->chassis.has_value()) j["chassis"] = this->chassis->to_json();
     return j;
 }
 

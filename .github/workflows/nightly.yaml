@@ -169,6 +169,69 @@ jobs:
     secrets:
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
 
+  # The published TypeScript packages set caret ranges on their runtime dependencies, so
+  # these jobs test the newest version in each range before users install it.
+  newest-ts:
+    name: Test ${{ matrix.name }} (TypeScript) on the newest dependencies
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Alamos
+            directory: alamos/ts
+            package: alamos
+          - name: X
+            directory: x/ts
+            package: x
+    permissions:
+      contents: read
+      packages: read
+    uses: ./.github/workflows/test.ts.yaml
+    with:
+      directory: ${{ matrix.directory }}
+      lint: false
+      newest: true
+      package: ${{ matrix.package }}
+    secrets:
+      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+
+  newest-ts-freighter:
+    name: Test Freighter (TypeScript) on the newest dependencies
+    needs: ci
+    if: ${{ !cancelled() && needs.ci.outputs.freighter_image != '' }}
+    permissions:
+      contents: read
+      packages: read
+    uses: ./.github/workflows/test.ts.yaml
+    with:
+      directory: freighter/ts
+      freighter_image: ${{ needs.ci.outputs.freighter_image }}
+      lint: false
+      newest: true
+      package: freighter
+    secrets:
+      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+
+  newest-ts-client:
+    name: Test the TypeScript client on the newest dependencies
+    needs: ci
+    if: ${{ !cancelled() && needs.ci.outputs.core_image != '' }}
+    permissions:
+      contents: read
+      packages: read
+    uses: ./.github/workflows/test.ts.yaml
+    with:
+      browsers: true
+      core_image: ${{ needs.ci.outputs.core_image }}
+      directory: client/ts
+      lint: false
+      newest: true
+      package: client
+      runtimes: true
+    secrets:
+      SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+
   # The pull request gate leaves out the Gorp benchmarks, so this run compares them on
   # main against the head of the last scheduled run whose bench compared, whatever it
   # found. A regression fails one run, and the relay reports it. The next run compares
@@ -350,6 +413,9 @@ jobs:
       - newest-python
       - newest-python-freighter
       - newest-python-client
+      - newest-ts
+      - newest-ts-freighter
+      - newest-ts-client
       - prune
       - triage-prompt
       - triage

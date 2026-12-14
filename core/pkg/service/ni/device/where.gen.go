@@ -221,6 +221,20 @@ func MatchWhere(w Where) (Filter, error) {
 			fs = append(fs, MatchRacks(l.In...))
 		}
 	}
+	if l := w.Chassis; l != nil {
+		if l.Eq == nil && l.In == nil {
+			return nil, validate.PathedError(filter.ErrNoOperator, "chassis")
+		}
+		if l.Eq != nil {
+			fs = append(fs, MatchChassisList(*l.Eq))
+		}
+		if l.In != nil {
+			fs = append(fs, MatchChassisList(l.In...))
+		}
+	}
+	if l := w.Nested; l != nil {
+		fs = append(fs, MatchHasChassis(*l))
+	}
 	if l := w.Groups; l != nil {
 		fs = append(fs, MatchGroups(l...))
 	}

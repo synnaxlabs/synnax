@@ -349,7 +349,7 @@ func (s *session) endDomain(ctx context.Context, indexes channel.Keys) (bool, er
 		if !slices.Contains(indexes, channel.Key(w.clock)) {
 			continue
 		}
-		ended, err := w.EndDomain(ctx, s.lacks, s.gates.endsDomain)
+		ended, err := w.EndDomain(ctx, s.mode, s.lacks, s.gates.endsDomain)
 		if err != nil {
 			return false, s.fail(err)
 		}
