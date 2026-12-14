@@ -24,6 +24,14 @@ describe("Breadcrumb", () => {
     ).toEqual(["Blog", "Data acquisition and control with an NI cDAQ"]);
   });
 
+  it("should lay out a title as text, not as an icon", () => {
+    const { container } = render(
+      <Article.Breadcrumb url="/blog/ni-cdaq" title="Using an NI cDAQ" />,
+    );
+    const last = container.querySelector("a:last-of-type");
+    expect(last?.classList.contains("lyra--square")).toBe(false);
+  });
+
   it("should name a reference page by its nav labels", () => {
     expect(segments("/reference/hardware/opc-ua", "OPC UA")).toEqual([
       "Reference",

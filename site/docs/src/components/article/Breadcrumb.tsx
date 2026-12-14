@@ -28,12 +28,19 @@ const codeTitle = (title?: string): string | null => {
   return segments[0].text;
 };
 
-// A page outside the nav, such as a blog post, takes its own title. A route with no
-// name fails the build, since a name guessed from the slug loses its casing.
-const labelFor = (href: string, last: boolean, title?: string): ReactNode => {
+// A page outside the nav, such as a blog post, names its last segment with its title.
+// Lyra lays out a lone element with no children as an icon, so the title sits in a
+// span. A route with no name fails the build, since a name guessed from the slug loses
+// its casing.
+const segmentName = (href: string, title?: string): ReactNode => {
   const name = labelOf(href) ?? SECTIONS[href];
   if (name != null) return name;
-  if (last && title != null) return <Text.InlineCode text={title} />;
+  if (title != null)
+    return (
+      <span>
+        <Text.InlineCode text={title} />
+      </span>
+    );
   throw new Error(
     `no breadcrumb name for ${href}: add it to the nav or give it a title`,
   );
@@ -50,7 +57,7 @@ export const Breadcrumb = ({ url, title }: BreadcrumbProps) => {
           {code != null && index === lastIndex ? (
             <code>{code}</code>
           ) : (
-            labelFor(`/${href}`, index === lastIndex, title)
+            segmentName(`/${href}`, index === lastIndex ? title : undefined)
           )}
         </Base.Segment>
       ))}
