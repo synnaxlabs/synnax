@@ -13,6 +13,7 @@ import (
 	"context"
 	"fmt"
 	"math/rand/v2"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"sync"
@@ -377,6 +378,17 @@ func (r *run) check(s *snapshot, attempts []attempt) {
 	if s == nil || r.stopped() {
 		return
 	}
+	// A call of the engine on the disk can run the check on a goroutine of the engine,
+	// where a panic ends the process with no report, so the run ends with its error.
+	defer func() {
+		if p := recover(); p != nil {
+			r.abort(errors.Newf(
+				"the engine panicked in a recovery: %s\n%s",
+				fmt.Sprint(p),
+				debug.Stack(),
+			))
+		}
+	}()
 	first, faults, audit, err := r.recover(s.image)
 	rules, _ := r.underFaults(s.rules, faults)
 	if err != nil {
