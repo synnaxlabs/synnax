@@ -205,9 +205,11 @@ volumes:
 ```
 
 Then run `docker compose up` in the same folder. The `name` key keeps the volume name
-`synnax-data`, so the volume is the same as with `docker run`. To start the Core again
-when Docker starts, add `restart: unless-stopped`. See
-[Run the Core as a service](/reference/enterprise/service).
+`synnax-data`, so the volume is the same as with `docker run`. If you started the Core
+with `docker run` before, first remove that container with `docker rm -f synnax`. The
+volume and its data stay. To start the Core again when Docker starts, add
+`restart: unless-stopped`, and add `stop_grace_period: 30s` so that the Core shuts down
+cleanly. See [Run the Core as a service](/reference/enterprise/service).
 
 </Fragment>
 
