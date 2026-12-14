@@ -20,9 +20,11 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/override"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -62,8 +64,8 @@ func (c ServiceConfig) Validate() error {
 
 // Service opens the device table, runs its migrations, and reads and deletes its rows.
 type Service struct {
-	table   *gorp.Table[Key, Device]
-	indexes indexes
+	table  *gorp.Table[Key, Device]
+	status *status.Service
 }
 
 // OpenService opens the device table with the given configuration and runs its
@@ -73,12 +75,11 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Service{indexes: newIndexes()}
+	s := &Service{status: cfg.Status}
 	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, Device]{
 		DB:         cfg.DB,
 		Name:       tableName,
-		Indexes:    s.indexes.all(),
-		References: s.indexes.references(),
+		References: references(),
 		Migrations: versions.NewMigrations(
 			versions.MigrationsConfig{Status: cfg.Status},
 		),
@@ -94,13 +95,38 @@ func (s *Service) Close() error { return s.table.Close() }
 
 // NewRetrieve opens a new Retrieve query to fetch devices from the database.
 func (s *Service) NewRetrieve() Retrieve {
-	return Retrieve{
-		indexes: s.indexes,
-		gorp:    s.table.NewRetrieve(),
-	}
+	return Retrieve{gorp: s.table.NewRetrieve()}
 }
 
-// Delete deletes the devices with keys from tx, with every device they hold.
+// Delete deletes the devices with keys from tx, with every device they hold and the
+// statuses of all of them.
 func (s *Service) Delete(ctx context.Context, tx gorp.Tx, keys ...Key) error {
+	var all []Device
+	if err := s.table.NewRetrieve().Entries(&all).Exec(ctx, tx); err != nil {
+		return err
+	}
+	owners := make([]resource.ID, 0, len(keys))
+	for _, k := range held(all, keys) {
+		owners = append(owners, ResourceID(k))
+	}
+	if err := s.status.NewWriter(tx).DeleteOwned(ctx, owners...); err != nil {
+		return err
+	}
 	return s.table.NewDelete().Where(gorp.MatchKeys[Key, Device](keys...)).Exec(ctx, tx)
+}
+
+// held returns keys and the keys of every device in all that they hold, directly or
+// through another device.
+func held(all []Device, keys []Key) []Key {
+	out := set.New(keys...)
+	for grew := true; grew; {
+		grew = false
+		for _, d := range all {
+			if d.Parent != nil && out.Contains(*d.Parent) && !out.Contains(d.Key) {
+				out.Add(d.Key)
+				grew = true
+			}
+		}
+	}
+	return out.Slice()
 }

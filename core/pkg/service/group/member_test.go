@@ -197,8 +197,15 @@ var _ = Describe("Member", func() {
 			top := create(ctx, resource.TypeDevice, new(rackID("r1")))
 			nested := create(ctx, resource.TypeDevice, new(top.ResourceID()))
 			Expect(group.CheckMember(
-				ctx, db, &nested.Key, resource.TypeDevice, new(rackID("r1")),
+				ctx, db, &nested.Key, resource.TypeOPCUAServer, new(rackID("r1")),
 			)).To(Succeed())
+		})
+
+		It("Should reject a legacy device", func(ctx SpecContext) {
+			g := create(ctx, resource.TypeDevice, new(rackID("r1")))
+			Expect(group.CheckMember(
+				ctx, db, &g.Key, resource.TypeDevice, new(rackID("r1")),
+			)).To(MatchError("group: a device cannot sit in a group: validation error"))
 		})
 
 		It(
@@ -206,7 +213,7 @@ var _ = Describe("Member", func() {
 			func(ctx SpecContext) {
 				g := create(ctx, resource.TypeDevice, new(rackID("r1")))
 				Expect(group.CheckMember(
-					ctx, db, &g.Key, resource.TypeDevice, new(rackID("r2")),
+					ctx, db, &g.Key, resource.TypeOPCUAServer, new(rackID("r2")),
 				)).To(MatchError(
 					"group: group " + g.Name + " does not sit under rack r2: " +
 						"validation error",
