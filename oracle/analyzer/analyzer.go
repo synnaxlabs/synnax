@@ -3030,30 +3030,70 @@ func validateUnknownDrop(c *analysisCtx, typ resolution.Type) {
 }
 
 // validateUnknownDropFields refuses a field of typ that holds an enum with
-// `@unknown drop` other than as the element of a list. A reader drops an unknown
-// value from a list, but a single value or a map key has nothing to drop to.
+// `@unknown drop` anywhere but as the element of the field's own `T[]` list, and an
+// extended type that holds one. A reader drops an unknown value from a list, but a
+// single value or a map key has nothing to drop to.
 func validateUnknownDropFields(c *analysisCtx, typ resolution.Type) {
 	form, ok := typ.Form.(resolution.StructForm)
 	if !ok {
 		return
 	}
-	for _, f := range form.Fields {
-		refs := []resolution.TypeRef{f.Type}
-		if f.Type.Name == "Map" {
-			refs = f.Type.TypeArgs
-		} else if f.Type.Name == "Array" && f.Type.ArraySize != nil {
-			refs = f.Type.TypeArgs
-		}
-		for _, ref := range refs {
-			enum, _, ok := resolution.Dealias(ref, c.table)
-			if !ok || !resolution.DropsUnknown(enum) {
-				continue
-			}
-			c.report(diagnostics.Errorf(ruleCtx(f.AST),
-				"field %s of %s holds enum %s, which has @unknown drop; only a list "+
-					"%s[] can hold it", f.Name, typ.Name, enum.Name, enum.Name))
+	for _, ext := range form.Extends {
+		if enum, ok := reachUnknownDrop(ext, c.table, make(set.Set[string])); ok {
+			c.report(diagnostics.Errorf(ruleCtx(typ.AST),
+				"%s extends a type that holds enum %s, which has @unknown drop; only "+
+					"a list %s[] can hold it", typ.Name, enum.Name, enum.Name))
 		}
 	}
+	for _, f := range form.Fields {
+		if _, ok := resolution.DropUnknownElem(f.Type, c.table); ok {
+			continue
+		}
+		enum, ok := reachUnknownDrop(f.Type, c.table, make(set.Set[string]))
+		if !ok {
+			continue
+		}
+		c.report(diagnostics.Errorf(ruleCtx(f.AST),
+			"field %s of %s holds enum %s, which has @unknown drop; only a list "+
+				"%s[] can hold it", f.Name, typ.Name, enum.Name, enum.Name))
+	}
+}
+
+// reachUnknownDrop returns the enum with `@unknown drop` that ref holds, through its
+// type arguments, aliases, and distinct types. It does not walk the fields of a
+// struct, since the analyzer checks each struct on its own.
+func reachUnknownDrop(
+	ref resolution.TypeRef,
+	table *resolution.Table,
+	visited set.Set[string],
+) (resolution.Type, bool) {
+	for _, arg := range ref.TypeArgs {
+		if enum, ok := reachUnknownDrop(arg, table, visited); ok {
+			return enum, true
+		}
+	}
+	if ref.IsTypeParam() {
+		return resolution.Type{}, false
+	}
+	resolved, ok := ref.Resolve(table)
+	if !ok || visited.Contains(resolved.QualifiedName) {
+		return resolution.Type{}, false
+	}
+	if resolution.DropsUnknown(resolved) {
+		return resolved, true
+	}
+	visited.Add(resolved.QualifiedName)
+	switch form := resolved.Form.(type) {
+	case resolution.AliasForm:
+		target := resolution.SubstituteTypeRef(
+			form.Target,
+			resolution.TypeArgMap(form.TypeParams, ref.TypeArgs),
+		)
+		return reachUnknownDrop(target, table, visited)
+	case resolution.DistinctForm:
+		return reachUnknownDrop(form.Base, table, visited)
+	}
+	return resolution.Type{}, false
 }
 
 // validateImexRemovedReach refuses an `@go imex` type that reaches an enum with

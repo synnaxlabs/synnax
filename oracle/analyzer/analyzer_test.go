@@ -7703,6 +7703,33 @@ Doc struct {
 		Entry("a fixed-size list", "Tag[2]"),
 	)
 
+	DescribeTable("Should refuse the enum in a nested single-value position",
+		func(decls, fieldType string) {
+			Expect(analyze(tag + decls + "\nDoc struct {\n    tag " + fieldType +
+				"\n}").Error()).To(ContainSubstring(
+				"field tag of Doc holds enum Tag, which has @unknown drop",
+			))
+		},
+		Entry("a generic argument", "\nBox struct<T> {\n    v T\n}\n", "Box<Tag>"),
+		Entry("a nested map", "", "map<string, Tag[2]>"),
+		Entry("an alias of a fixed-size list", "\nPair = Tag[2]\n", "Pair"),
+		Entry("an alias of a list", "\nTags = Tag[]\n", "Tags"),
+		Entry("a distinct type", "\nLabel Tag\n", "Label"),
+	)
+
+	It("Should refuse a struct that extends a type over the enum", func() {
+		Expect(analyze(tag + `
+Box struct<T> {
+    v T
+}
+
+Doc struct extends Box<Tag> {
+    name string
+}`).Error()).To(ContainSubstring(
+			"Doc extends a type that holds enum Tag, which has @unknown drop",
+		))
+	})
+
 	DescribeTable("Should refuse a malformed @unknown domain",
 		func(source, message string) {
 			Expect(analyze(source).Error()).To(ContainSubstring(message))

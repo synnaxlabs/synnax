@@ -82,9 +82,10 @@ func DropsUnknown(typ Type) bool {
 	return ok
 }
 
-// DropUnknownElem returns the enum of the array ref when the enum drops unknown values.
+// DropUnknownElem returns the element enum of ref when ref is a list written as T[] and
+// the enum drops unknown values.
 func DropUnknownElem(ref TypeRef, table *Table) (Type, bool) {
-	if ref.Name != "Array" || len(ref.TypeArgs) != 1 {
+	if ref.Name != "Array" || ref.ArraySize != nil || len(ref.TypeArgs) != 1 {
 		return Type{}, false
 	}
 	elem, _, ok := Dealias(ref.TypeArgs[0], table)
