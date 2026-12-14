@@ -47,14 +47,6 @@
     "immer": "catalog:",
     "zod": "catalog:"
   },
-  "peerDependencies": {
-    "vitest": "catalog:"
-  },
-  "peerDependenciesMeta": {
-    "vitest": {
-      "optional": true
-    }
-  },
   "devDependencies": {
     "@rollup/plugin-node-resolve": "catalog:",
     "@rollup/plugin-replace": "catalog:",
@@ -84,7 +76,8 @@
     "src",
     "!**/*.spec.*",
     "!**/*.bench.*",
-    "!**/testutil/setup.*"
+    "!**/testutil/**",
+    "!**/testutil.*"
   ],
   "exports": {
     ".": {
@@ -103,6 +96,13 @@
   },
   "publishConfig": {
     "access": "public",
-    "provenance": true
+    "provenance": true,
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "./package.json": "./package.json"
+    }
   }
 }
