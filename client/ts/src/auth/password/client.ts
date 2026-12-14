@@ -110,7 +110,8 @@ export class Client {
   /**
    * Gives the caller, or another user when the caller may create and update that user,
    * its first password.
-   * @throws {AuthError} when another user holds the username.
+   * @throws {RepeatedUsernameError} when another user or the Core's root user has the
+   * username.
    * @throws {AccessDeniedError} when the caller may not create and update the user.
    * @throws {NotFoundError} when the user does not exist.
    * @throws {PasswordExistsError} when the user already has a password.
