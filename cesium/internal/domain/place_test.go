@@ -324,7 +324,9 @@ var _ = Describe("Place", func() {
 			create(ctx, 2, cut, 10, 15, 20)
 			setEntry(1, span(5))
 			db := DeferClose(open())
-			Expect(errs).To(Receive(MatchError(domain.ErrTorn)))
+			Expect(errs).To(Receive(
+				MatchError(ContainSubstring("dropped 1 of 3 domain pointers")),
+			))
 			// The write goes to the position of the entry, and starts where it does.
 			write(ctx, db, 20)
 			Expect(entries()).To(Equal([]telem.TimeRange{span(10), cut, span(20)}))
