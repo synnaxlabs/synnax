@@ -13,6 +13,7 @@ import (
 	"context"
 	"fmt"
 	"math/rand/v2"
+	"os"
 	"strings"
 	"sync"
 	"syscall"
@@ -231,6 +232,21 @@ func (r *headerReader) take(f log.Frame) error {
 	return nil
 }
 
+// headerLogBytes returns the bytes of log gen in fs, and the size of its file. A power
+// loss while Prepare writes the zeros of a log leaves a short file. Zeros stand for the
+// rest of one that ends before its first frame.
+func headerLogBytes(fs xfs.FS, gen uint64) (b []byte, size int64) {
+	GinkgoHelper()
+	f := MustSucceed(fs.Open(log.Name(gen), os.O_RDONLY))
+	defer func() { Expect(f.Close()).To(Succeed()) }()
+	size = MustSucceed(f.Stat()).Size()
+	b = make([]byte, max(size, log.FramesStart+log.BlockSize))
+	if size > 0 {
+		MustSucceed(f.ReadAt(b[:size], 0))
+	}
+	return b, size
+}
+
 // readHeaderLogs reads the logs in fs from log generation on, as a recovery must: it
 // returns the numbers of the entries in sequence order and whether the last frame is a
 // clean mark. It returns an error for logs that no recovery may take.
@@ -238,13 +254,18 @@ func readHeaderLogs(fs xfs.FS) (ids []uint64, clean bool, err error) {
 	GinkgoHelper()
 	r := &headerReader{seq: 1}
 	for gen := uint64(generation); MustSucceed(fs.Exists(log.Name(gen))); gen++ {
-		b := logBytes(fs, gen)
+		b, size := headerLogBytes(fs, gen)
 		h, ok, err := r.header(b, gen)
 		if err != nil {
 			return nil, false, err
 		}
 		if !ok {
 			break
+		}
+		if h.Size != uint64(size) {
+			return nil, false, errors.Newf(
+				"log %d has %d bytes, not the %d of its header", gen, size, h.Size,
+			)
 		}
 		r.prev = h.CRC()
 		end := int64(log.FramesStart)
@@ -655,12 +676,48 @@ var _ = Describe("Check: a full disk at the header of the next log file", func()
 		Expect(steps).To(BeNumerically("<=", 2*(durable+2*asks)))
 		failed := r.root.failures()
 		Expect(failed).To(BeNumerically("~", asks-start, 2))
-		Expect(allocs()).To(Equal(fresh), "the allocations of one entry")
+		full := allocs()
 		Expect(r.live()).To(BeEquivalentTo(generation))
 		r.close()
+		if !raceEnabled {
+			Expect(full).To(Equal(fresh), "the allocations of one entry")
+		}
+		AddReportEntry("allocations of one entry", fmt.Sprint(fresh, full))
 		r.root.mu.Lock()
 		Expect(r.root.removed).To(Equal(failed))
 		r.root.mu.Unlock()
+		Expect(r.check()).To(BeEmpty())
+	})
+
+	It("Should keep each durable entry when the power fails while Prepare writes the "+
+		"zeros of the next log", func() {
+		r := startHeaderRun(logSize)
+		MustSucceed(r.l.Append(headerEntry(1, true, 64)).Wait())
+		setHooks := func(hook func(call string)) {
+			r.root.mu.Lock()
+			defer r.root.mu.Unlock()
+			r.root.before, r.root.after = hook, hook
+		}
+		setHooks(func(call string) {
+			if call == "write" {
+				for range 8 {
+					r.crash(call)
+				}
+			}
+		})
+		Expect(r.answer(true)).To(BeTrue())
+		setHooks(nil)
+		short := 0
+		for _, i := range r.images {
+			if MustSucceed(i.disk.Exists(log.Name(generation + 1))) {
+				if _, size := headerLogBytes(i.disk, generation+1); size < logSize {
+					short++
+				}
+			}
+		}
+		Expect(short).To(BeNumerically(">", 0), "images with a short next log")
+		MustSucceed(r.l.Append(headerEntry(2, true, 64)).Wait())
+		r.close()
 		Expect(r.check()).To(BeEmpty())
 	})
 

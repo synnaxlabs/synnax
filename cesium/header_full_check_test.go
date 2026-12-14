@@ -220,11 +220,11 @@ type headerImages struct {
 // take adds one image for each way that the power loss can keep the changes that are
 // not durable.
 func (i *headerImages) take() {
+	i.mu.Lock()
+	defer i.mu.Unlock()
 	if !i.armed() {
 		return
 	}
-	i.mu.Lock()
-	defer i.mu.Unlock()
 	acked := i.acked.Load()
 	i.calls++
 	for _, c := range []struct {
@@ -251,6 +251,12 @@ func (i *headerImages) take() {
 }
 
 const headerClock = cesium.ChannelKey(1)
+
+var headerChannel = cesium.Channel{
+	Key:      headerClock,
+	IsIndex:  true,
+	DataType: telem.TimestampT,
+}
 
 func openHeaderDB(ctx context.Context, fs xfs.FS) (*cesium.DB, error) {
 	return cesium.Open(
@@ -413,20 +419,15 @@ func (c headerCase) reopen(
 func (c headerCase) run(ctx context.Context) headerResult {
 	GinkgoHelper()
 	var (
-		disk    = MustSucceed(fault.New(fault.Config{}))
-		h       = &headerFault{at: c.at, kept: c.kept, kill: c.kill, dir: c.dir}
-		im      = &headerImages{disk: disk, armed: h.hasFailed, phase: "first"}
-		out     = headerResult{acked: c.before}
-		channel = cesium.Channel{
-			Key:      headerClock,
-			IsIndex:  true,
-			DataType: telem.TimestampT,
-		}
+		disk = MustSucceed(fault.New(fault.Config{}))
+		h    = &headerFault{at: c.at, kept: c.kept, kill: c.kill, dir: c.dir}
+		im   = &headerImages{disk: disk, armed: h.hasFailed, phase: "first"}
+		out  = headerResult{acked: c.before}
 	)
 	if c.before > 0 {
 		db := MustSucceed(openHeaderDB(ctx, disk))
 		stop := GoRun(ctx, db.Run)
-		Expect(db.CreateChannel(ctx, channel)).To(Succeed())
+		Expect(db.CreateChannel(ctx, headerChannel)).To(Succeed())
 		Expect(commitHeaderClock(ctx, db, 1, func() bool {
 			return im.acked.Load() == c.before
 		}, im.acked.Store)).To(Succeed())
@@ -438,7 +439,7 @@ func (c headerCase) run(ctx context.Context) headerResult {
 	}))
 	stop := GoRun(ctx, db.Run)
 	if c.before == 0 {
-		Expect(db.CreateChannel(ctx, channel)).To(Succeed())
+		Expect(db.CreateChannel(ctx, headerChannel)).To(Succeed())
 	}
 	after, commits := 0, 0
 	err := commitHeaderClock(ctx, db, c.before+1, func() bool {
@@ -512,6 +513,48 @@ var _ = Describe("Check: a full disk at the header of the next log", func() {
 			int64(log.HeaderCopy), 0, true, false),
 		Entry("a full disk before the second copy, and no directory sync after the "+
 			"next open", int64(log.HeaderCopy), 0, true, true),
+	)
+
+	DescribeTable("Should open with every acked sample when the power failed while a "+
+		"process wrote the zeros of the next log, and go on in that log",
+		func(ctx SpecContext, size int) {
+			disk := MustSucceed(fault.New(fault.Config{}))
+			db := MustSucceed(openHeaderDB(ctx, disk))
+			stop := GoRun(ctx, db.Run)
+			Expect(db.CreateChannel(ctx, headerChannel)).To(Succeed())
+			var acked int64
+			ack := func(n int64) { acked = n }
+			Expect(commitHeaderClock(
+				ctx, db, 1, func() bool { return acked == 10 }, ack,
+			)).To(Succeed())
+			image := MustSucceed(disk.Crash(fault.CrashConfig{}))
+			Expect(errors.Join(stop(), db.Close())).To(Succeed())
+			f := MustSucceed(image.Open(
+				log.Name(2), os.O_CREATE|os.O_RDWR|os.O_TRUNC,
+			))
+			MustSucceed(f.WriteAt(make([]byte, size), 0))
+			Expect(f.Close()).To(Succeed())
+
+			db = MustSucceed(openHeaderDB(ctx, image))
+			Expect(storedSeconds(ctx, db)).To(Equal(acked))
+			stop = GoRun(ctx, db.Run)
+			Expect(commitHeaderClock(ctx, db, acked+1, func() bool {
+				// The DB makes log 3 once log 2 is live.
+				return acked > 1_000 || MustSucceed(image.Exists(log.Name(3)))
+			}, ack)).To(Succeed())
+			Expect(image.Exists(log.Name(3))).To(BeTrue(), "log 2 is live")
+			Expect(errors.Join(stop(), db.Close())).To(Succeed())
+			db = MustSucceed(openHeaderDB(ctx, image))
+			Expect(storedSeconds(ctx, db)).To(Equal(acked))
+			Expect(db.Close()).To(Succeed())
+		},
+		Entry("an empty file", 0),
+		Entry("a file of one byte", 1),
+		Entry("a file that ends between the header copies", log.HeaderCopy),
+		Entry("a file that ends one byte before the frames", log.FramesStart-1),
+		Entry("a file that ends where the frames start", log.FramesStart),
+		Entry("a file that ends one byte early",
+			int(log.MinFileSizeAt(log.MinDeleteReserve))-1),
 	)
 
 	DescribeTable("Should do so when the process that finds the full disk writes no "+
