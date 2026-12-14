@@ -399,10 +399,8 @@ describe("channel/search pane", () => {
 
   it("should open a new log for a string channel when the focused log is read-only", async () => {
     const [, ch] = await newIndexedPair(client, DataType.STRING);
-    const doc = await client.logs.create({
-      project: await createPanelProject(client),
-      name: uniqueName("log"),
-    });
+    const proj = await createPanelProject(client);
+    const doc = await client.logs.create({ project: proj, name: uniqueName("log") });
     const EDITED = [panel.TYPE_RESOURCE_ID, project.TYPE_RESOURCE_ID];
     const viewer = await createTestClientWithGrants(client, {
       retrieve: [channelClient.TYPE_RESOURCE_ID, log.TYPE_RESOURCE_ID, ...EDITED],
@@ -413,6 +411,8 @@ describe("channel/search pane", () => {
     await act(async () => {
       await focusResource(client, store, log.resourceID(doc.key));
     });
+    // The new log goes in the selected project.
+    store.dispatch(Session.Project.select(proj));
     fireEvent.click(await screen.findByText("Log"));
     const tab = await resolveFocusedTab(
       store,
