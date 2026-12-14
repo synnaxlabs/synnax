@@ -260,7 +260,6 @@ class Tree:
         :param item: The Locator for the tree item.
         :returns: The text content.
         """
-        # Try editable text element first (common in resource tree items)
         text_element = item.locator("p.lyra-text--editable")
         if text_element.count() > 0:
             return text_element.inner_text().strip()

@@ -100,19 +100,13 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
   );
 };
 
-const LOCATION_FORMAT: Location.Format = { shape: "address" };
-
 const Content = ({ resource, className, icon: _icon, ...rest }: Tree.ContentProps) => {
   const { itemKey } = rest;
   const { data: environment } = Environment.useRetrieve({ key: resource.id.key });
   const highlight = Tree.useHighlight();
   const address = environment?.address;
   const location =
-    address == null
-      ? ""
-      : address.port == null
-        ? address.host
-        : `${address.host}:${address.port}`;
+    address == null ? "" : Device.formatAddress(address.host, address.port);
   return (
     <PTree.Item className={CSS.cls(className, CSS.B("device-tree-item"))} {...rest}>
       <Flex.Box x grow align="center" className={CSS.B("name-location")}>
@@ -133,7 +127,7 @@ const Content = ({ resource, className, icon: _icon, ...rest }: Tree.ContentProp
         {location !== "" && (
           <Location.Location
             value={location}
-            format={LOCATION_FORMAT}
+            format={Environment.NETWORK.location}
             className={CSS.B("device-location")}
           />
         )}

@@ -380,6 +380,9 @@ func (r *routine) goRun(f func(context.Context) error) {
 				if !recovered || !r.useBreaker || !r.breaker.Wait(ctx) {
 					break
 				}
+				r.ctx.mu.Lock()
+				r.state.state = RoutineStateRunning
+				r.ctx.mu.Unlock()
 			}
 			// When a breaker-managed routine exits its retry loop and the context is
 			// cancelled, always report the context error. This ensures deterministic

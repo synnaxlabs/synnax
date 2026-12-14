@@ -79,7 +79,8 @@ type Config struct {
 	// Listeners is the set of addresses the server binds to. Every Listener serves the
 	// full set of Branches.
 	Listeners []Listener
-	// Branches is a list of branches to serve.
+	// Branches is a list of branches to serve. Each multiplexer tries the matchers of
+	// the Branches in this order.
 	Branches []Branch
 	// FaultGuard checks each panic that a branch recovers from a request handler.
 	//
@@ -236,7 +237,7 @@ func (s *Server) bindIPv6Loopback(sCtx signal.Context, l Listener, port int) {
 
 func (s *Server) serve(sCtx signal.Context, l Listener, lis net.Listener) {
 	sCtx.Go(func(ctx context.Context) error {
-		mux := cmux.New(lis)
+		mux := newMux(lis)
 		if *s.Security.Insecure {
 			return s.serveInsecure(sCtx, l, mux)
 		}
@@ -269,6 +270,18 @@ func (s *Server) closeListeners() (err error) {
 	return err
 }
 
+// matchTimeout bounds how long a multiplexer waits for a connection to show which
+// Branch it belongs to. A connection that sends no request in this time closes. It is
+// as long as gRPC waits before it closes a silent connection: the keepalive time and
+// then the keepalive timeout.
+const matchTimeout = defaultKeepaliveTime + defaultKeepaliveTimeout
+
+func newMux(l net.Listener) cmux.CMux {
+	mux := cmux.New(l)
+	mux.SetReadTimeout(matchTimeout)
+	return mux
+}
+
 // sharedListener is a bound listener that the Server and each of its Branches close,
 // because closing a cmux listener closes the listener at its root. Only the first Close
 // closes it, and every Close returns the result of that first one.
@@ -286,8 +299,8 @@ func (l *sharedListener) Close() error {
 
 func (s *Server) serveSecure(sCtx signal.Context, l Listener, root cmux.CMux) error {
 	var (
-		insecure = cmux.New(root.Match(cmux.HTTP1Fast()))
-		secure   = cmux.New(tls.NewListener(root.Match(cmux.Any()), l.TLS))
+		insecure = newMux(root.Match(cmux.HTTP1Fast()))
+		secure   = newMux(tls.NewListener(root.Match(cmux.Any()), l.TLS))
 	)
 
 	s.startBranches(sCtx, l, secure /*insecureMux*/, false)
@@ -337,8 +350,23 @@ func (s *Server) startBranches(
 	)
 
 	listeners := make([]net.Listener, len(branches))
+	matchedSettings := false
 	for i, b := range branches {
-		listeners[i] = mux.Match(b.Routing().Matchers...)
+		r := b.Routing()
+		if len(r.SettingsMatchers) > 0 {
+			listeners[i] = mux.MatchWithWriters(lo.Map(
+				r.SettingsMatchers,
+				func(m SettingsMatcher, _ int) cmux.MatchWriter {
+					return s.closeOnError(m)
+				},
+			)...)
+		} else {
+			listeners[i] = mux.Match(r.Matchers...)
+		}
+		if matchedSettings {
+			listeners[i] = settingsAckListener{Listener: listeners[i]}
+		}
+		matchedSettings = matchedSettings || len(r.SettingsMatchers) > 0
 	}
 	bc := s.baseBranchContext(l)
 	for i, b := range branches {
@@ -347,6 +375,22 @@ func (s *Server) startBranches(
 		sCtx.Go(func(context.Context) error {
 			return filterCloserError(b.Serve(bc))
 		}, signal.WithKey(b.Key()+"_"+l.Address.String()))
+	}
+}
+
+// closeOnError closes a connection for which m returns an error. The Branches after m
+// would otherwise get a connection that m had already read from or written to.
+func (s *Server) closeOnError(m SettingsMatcher) cmux.MatchWriter {
+	return func(w io.Writer, r io.Reader) bool {
+		matched, err := m(w, r)
+		if err == nil {
+			return matched
+		}
+		if c, ok := w.(io.Closer); ok {
+			err = errors.Combine(err, c.Close())
+		}
+		s.L.Debug("closed a connection that failed its match", zap.Error(err))
+		return false
 	}
 }
 

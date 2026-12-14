@@ -61,12 +61,12 @@ export const List = ({ value, onChange, ...rest }: ListProps): ReactElement => {
     const core = cores.find((c) => c.key === key);
     if (core == null) return;
     setTesting(key);
-    const status = await connection.check({
-      host: core.host,
-      port: core.port,
-      insecure: core.insecure,
-      name: core.name,
-    });
+    const status =
+      Session.Core.proxyStatusOf(core.cnsa2) ??
+      (await connection.check({
+        ...Session.Core.reachParamsOf(core),
+        name: core.name,
+      }));
     setTesting(null);
     if (status.variant === "success")
       addStatus({ variant: "success", name: core.name, message: "Connected to Core" });

@@ -26,14 +26,23 @@
     --xy-resize-background-color: var(--pluto-primary-z);
 
     /* A member of a selected group leaves its fill, its ring, and its grips to the
-       group box. A symbol drawn smaller than the box it keeps fills its drawing. */
-    .react-flow__node.selected:not(:has(> .pluto-schematic__node--covered))
+       group box. A tank tints its own outline, which a box shadow cannot follow, and a
+       symbol drawn smaller than the box it keeps fills its drawing. */
+    .react-flow__node.selected:not(:has(> .pluto-schematic__node--covered)) {
         :is(
-            .pluto-symbol-primitive:not(:has(> .pluto-custom-drawing__frame)),
+            .pluto-symbol-primitive:not(
+                .pluto-tank,
+                :has(> .pluto-custom-drawing__frame)
+            ),
             .pluto-custom-drawing__frame > svg
         ) {
-        /* make an inset box shadow to simulate a background */
-        box-shadow: 0 0 0 1000px var(--pluto-primary-z-20) inset !important;
+            /* make an inset box shadow to simulate a background */
+            box-shadow: 0 0 0 1000px var(--pluto-primary-z-20) inset !important;
+        }
+
+        .pluto-tank__tint {
+            fill: var(--pluto-primary-z-20);
+        }
     }
 
     .react-flow__resize-control {

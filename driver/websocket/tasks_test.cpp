@@ -11,12 +11,10 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
-#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
-#include <thread>
 #include <utility>
 #include <vector>
 
@@ -38,8 +36,6 @@
 
 #include "driver/bus/factory.h"
 #include "driver/bus/holders.h"
-#include "driver/bus/receiver.h"
-#include "driver/bus/sender.h"
 #include "driver/bus/tasks.h"
 #include "driver/bus/testutil/testutil.h"
 #include "driver/common/common.h"
@@ -55,7 +51,6 @@
 
 namespace driver::websocket {
 namespace {
-using bus::testutil::channel;
 using httplib::ws::ReadResult;
 using Received = std::vector<std::pair<ReadResult, std::string>>;
 
@@ -100,7 +95,6 @@ class Feed {
 
 public:
     std::atomic<int> connections = 0;
-    std::atomic<int> closed = 0;
     testutil::Server server;
 
     Feed() {
@@ -119,11 +113,8 @@ public:
                     std::lock_guard lock(this->mu);
                     this->received.emplace_back(kind, msg);
                 }
-                {
-                    std::lock_guard lock(this->mu);
-                    this->peer = nullptr;
-                }
-                this->closed++;
+                std::lock_guard lock(this->mu);
+                this->peer = nullptr;
             }
         );
     }
@@ -166,6 +157,9 @@ protected:
     std::unique_ptr<common::ReadTask> reader;
     std::unique_ptr<common::WriteTask> writer;
     std::size_t max_message_size = std::size_t{1} << 20;
+    /// @brief url is the URL of the device, or empty for the route /feed of dev.
+    std::string url;
+    x::telem::TimeSpan connect_timeout = CONNECT_TIMEOUT;
 
     void SetUp() override { this->dev.server.start(); }
 
@@ -176,7 +170,7 @@ protected:
 
     /// @returns the WebSocket server that dev plays.
     [[nodiscard]] websocket::Device device() const {
-        const auto url = this->dev.server.url("/feed");
+        const auto url = this->url.empty() ? this->dev.server.url("/feed") : this->url;
         return websocket::Device{
             .key = SERVER_KEY.to_string(),
             .name = "server",
@@ -185,7 +179,7 @@ protected:
                     .url = url,
                     .address = url,
                     .max_message_size = this->max_message_size,
-                    .connect_timeout = CONNECT_TIMEOUT,
+                    .connect_timeout = this->connect_timeout,
                     .ping_interval = PING_INTERVAL,
                     .pong_timeout = PONG_TIMEOUT,
                 },
@@ -203,27 +197,15 @@ protected:
     /// @brief creates a read task of entry on ic, whose field writes to float64
     /// channel 2.
     void create_read(const synnax::bus::ReadEntry &entry, const synnax::icd::ICD &ic) {
-        const std::map<synnax::channel::Key, synnax::channel::Channel> channels{
-            {1, channel(1, x::telem::TIMESTAMP_T, 1)},
-            {2, channel(2, x::telem::FLOAT64_T, 1)},
-        };
-        auto receiver = ASSERT_NIL_P(
-            bus::Receiver::create({entry}, {ic}, channels, {}, true)
-        );
-        synnax::task::Task t;
-        t.key = x::uuid::create();
-        t.name = "websocket read";
-        this->reader = std::make_unique<common::ReadTask>(
-            t,
+        this->reader = bus::testutil::read_task(
             this->ctx,
-            common::unlimited_retry_config(t.name),
-            std::make_unique<bus::Source>(
-                this->acquire(),
-                ASSERT_NIL_P(this->claims.claim(this->device().key, t)),
-                std::move(receiver),
-                std::vector{channels.at(2)},
-                true
-            ),
+            "websocket read",
+            this->acquire(),
+            this->claims,
+            this->device().key,
+            entry,
+            ic,
+            true,
             this->writes
         );
     }
@@ -308,53 +290,44 @@ TEST_F(WebSocketTasks, WarnsAboutDroppedMessage) {
 }
 
 namespace {
-/// @brief PingingTasks runs WebSocket tasks against a server that pings each second,
-/// and drops a connection that leaves a ping unanswered at the next one.
-class PingingTasks : public WebSocketTasks {
+/// @brief RawTasks runs WebSocket tasks against a server that reads and writes single
+/// frames. The server answers the upgrade on a thread of the test, so the connect
+/// waits as long as the server does, and only a hang reaches its timeout.
+class RawTasks : public WebSocketTasks {
 protected:
+    testutil::RawServer raw;
+
     void SetUp() override {
-        this->dev.server.http().set_websocket_ping_interval(1);
-        this->dev.server.http().set_websocket_max_missed_pongs(1);
         WebSocketTasks::SetUp();
+        this->url = this->raw.url();
+        this->connect_timeout = testutil::RawServer::TIMEOUT.count() * x::telem::SECOND;
     }
 };
 }
 
-/// @brief it should keep the connection of a write task that sends nothing past the
-/// ping timeout of the server, since the Driver answers each ping between turns.
-TEST_F(PingingTasks, KeepsIdleWriteConnection) {
-    const auto v = bus::testutil::text_field("v");
-    const auto ic = bus::testutil::text_icd(
-        v,
-        {.icd = "valve", .message = "setpoint", .framing = std::nullopt}
-    );
-    auto sender = ASSERT_NIL_P(
-        bus::Sender::create(
-            {bus::testutil::write_target(ic, v, 2)},
-            {ic},
-            {{2, channel(2, x::telem::FLOAT64_T, 0)}},
-            {},
-            true
-        )
-    );
-    std::vector<x::telem::Frame> commands;
-    commands.emplace_back(2, x::telem::Series(4.5));
-    this->writer = bus::testutil::write_task(
+/// @brief it should answer each ping of the server on the connection of a write task
+/// that sends nothing.
+TEST_F(RawTasks, AnswersPingsOnIdleWriteConnection) {
+    this->writer = bus::testutil::setpoint_task(
         this->ctx,
         "websocket write",
         this->acquire(),
-        std::move(sender),
-        2,
-        std::move(commands)
+        true,
+        std::nullopt
     );
-    ASSERT_TRUE(this->writer->start("start", this->cancel));
-    ASSERT_EVENTUALLY_EQ(this->dev.messages().size(), 1);
-    EXPECT_EQ(this->dev.messages()[0], std::pair(ReadResult::Text, std::string("4.5")));
-    // Spans three pings of the server, the second of which drops a connection that
-    // left the first unanswered.
-    std::this_thread::sleep_for(std::chrono::seconds(3));
-    EXPECT_EQ(this->dev.closed.load(), 0);
-    EXPECT_EQ(this->dev.connections.load(), 1);
+    auto accepted = this->raw.accept();
+    const bool started = this->writer->start("start", this->cancel);
+    ASSERT_NO_THROW(accepted.get());
+    ASSERT_TRUE(started);
+    const auto command = this->raw.read();
+    EXPECT_EQ(command.opcode, 0x1);
+    EXPECT_EQ(command.payload, "4.5");
+    for (const std::string beat: {"beat1", "beat2"}) {
+        this->raw.send(0x9, true, beat);
+        const auto pong = this->raw.read();
+        EXPECT_EQ(pong.opcode, 0xA);
+        EXPECT_EQ(pong.payload, beat);
+    }
 }
 
 /// @brief it should acquire a device whose server does not answer, and fail on a

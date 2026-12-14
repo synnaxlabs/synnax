@@ -28,6 +28,21 @@ from x import telem
 
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 
+# Before Python 3.15, Windows cannot convert a time before 1970 to local time
+# (gh-80620). The calendar repeats every 400 years, so the local offset comes from the
+# same time 400 years later, where Windows applies its current rules.
+_NO_LOCAL_BEFORE_EPOCH = sys.platform == "win32" and sys.version_info < (3, 15)
+_CALENDAR_CYCLE = timedelta(days=146_097)
+
+
+def _to_local(value: datetime) -> datetime:
+    """Converts an aware datetime to the local time zone, or gives a naive datetime
+    the local time zone.
+    """
+    if not _NO_LOCAL_BEFORE_EPOCH or value.year > 1970:
+        return value.astimezone()
+    return (value + _CALENDAR_CYCLE).astimezone() - _CALENDAR_CYCLE
+
 
 def _timedelta_nanoseconds(delta: timedelta) -> int:
     return (
@@ -70,7 +85,9 @@ def _stamp_nanoseconds(value: CrudeTimestamp) -> int:
     if "pandas" in sys.modules and isinstance(value, pd.Timestamp):
         return int(value.value)
     if isinstance(value, datetime):
-        return _timedelta_nanoseconds(value.astimezone() - _EPOCH)
+        if value.utcoffset() is None:
+            value = _to_local(value)
+        return _timedelta_nanoseconds(value - _EPOCH)
     if isinstance(value, timedelta):
         return _timedelta_nanoseconds(value)
     if isinstance(value, np.datetime64):
@@ -189,7 +206,11 @@ class Timestamp(int):
         :param tz: The timezone to use for the datetime. If not provided, the local
         timezone is used.
         """
-        return datetime.fromtimestamp(self / telem.TimeSpan.SECOND, UTC).astimezone(tz)
+        # Rounds to the nearest microsecond, ties to even, as datetime does.
+        us, ns = divmod(int(self), 1_000)
+        us += ns > 500 or (ns == 500 and us % 2 == 1)
+        utc = _EPOCH + timedelta(microseconds=us)
+        return _to_local(utc) if tz is None else utc.astimezone(tz)
 
     def after(self, ts: CrudeTimestamp) -> bool:
         """:returns: True if the Timestamp is strictly after the given Timestamp.

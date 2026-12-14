@@ -1786,8 +1786,19 @@ type TankNodeConfig struct {
 	FillColor *servicecolor.Ref `json:"fill_color,omitzero" msgpack:"fill_color,omitempty"`
 	// Dimensions is the rendered size of the tank in pixels.
 	Dimensions spatial.Dimensions `json:"dimensions" msgpack:"dimensions"`
-	// BorderRadius is the corner radius of the tank. Absent draws 50 by 10 percent.
+	// BorderRadius is the corner radius of the tank, drawn while it has no heads.
+	// Absent draws 50 by 10 percent.
 	BorderRadius *border.Radius `json:"border_radius,omitzero" msgpack:"border_radius,omitempty"`
+	// Shape is how the tank stands. Absent stands it up.
+	Shape *VesselShape `json:"shape,omitzero" msgpack:"shape,omitempty"`
+	// Heads is how the ends of the tank close. Absent draws its corners from its border
+	// radius.
+	Heads *VesselHeads `json:"heads,omitzero" msgpack:"heads,omitempty"`
+	// Supports is what the tank stands or hangs on. Absent draws none.
+	Supports *VesselSupports `json:"supports,omitzero" msgpack:"supports,omitempty"`
+	// Nozzles are the places on the tank's wall where pipes connect, by handle key.
+	// Empty places the eight default points, keyed "1" to "8".
+	Nozzles map[string]Nozzle `json:"nozzles" msgpack:"nozzles"`
 	// CaretVisible shows the caret marking the current level.
 	CaretVisible bool `json:"caret_visible" msgpack:"caret_visible"`
 	// ScaleVisible shows the axis and its tick labels.
@@ -1821,6 +1832,15 @@ func (t TankNodeConfig) Validate() error {
 	v.Ternaryf("notation", !t.Notation.IsValid(), "invalid notation: %v", t.Notation)
 	v.Ternaryf("caret_side", !t.CaretSide.IsValid(), "invalid caret_side: %v", t.CaretSide)
 	v.Ternaryf("level", !t.Level.IsValid(), "invalid level: %v", t.Level)
+	if t.Shape != nil {
+		v.Ternaryf("shape", !t.Shape.IsValid(), "invalid shape: %v", *t.Shape)
+	}
+	if t.Heads != nil {
+		v.Ternaryf("heads", !t.Heads.IsValid(), "invalid heads: %v", *t.Heads)
+	}
+	if t.Supports != nil {
+		v.Ternaryf("supports", !t.Supports.IsValid(), "invalid supports: %v", *t.Supports)
+	}
 	v.Ternaryf("side", !t.Side.IsValid(), "invalid side: %v", t.Side)
 	if t.Ends != nil {
 		v.Ternaryf("ends", !t.Ends.IsValid(), "invalid ends: %v", *t.Ends)
@@ -1846,6 +1866,9 @@ func (t TankNodeConfig) Validate() error {
 	}
 	if t.FillColor != nil {
 		v.Exec(func() error { return validate.PathedError(t.FillColor.Validate(), "fill_color") })
+	}
+	for key, value := range t.Nozzles {
+		v.Exec(func() error { return validate.PathedError(value.Validate(), "nozzles", key) })
 	}
 	return v.Error()
 }
@@ -2322,6 +2345,111 @@ const (
 func (e Ends) IsValid() bool {
 	switch e {
 	case EndsPlain, EndsWelded, EndsFlanged, EndsSocketWeld, EndsTriClamp, EndsGrooved, EndsCompression:
+		return true
+	default:
+		return false
+	}
+}
+
+// Nozzle is a short pipe in the wall of a tank, where a pipe connects.
+type Nozzle struct {
+	// Edge is the side of the tank that the nozzle leaves from.
+	Edge spatial.OuterLocation `json:"edge" msgpack:"edge"`
+	// At is where the nozzle sits along its edge, as a share of the tank's width on the
+	// top or bottom, or of its height on the left or right, from the top left.
+	At float64 `json:"at" msgpack:"at"`
+	// Blind is true when a blind flange closes the nozzle, so it stays when no pipe
+	// holds it.
+	Blind bool `json:"blind" msgpack:"blind"`
+	// Ends is how a pipe joins the nozzle. Absent takes the tank's ends.
+	Ends *Ends `json:"ends,omitzero" msgpack:"ends,omitempty"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (n Nozzle) Validate() error {
+	v := validate.New("Nozzle")
+	v.Ternaryf("edge", !n.Edge.IsValid(), "invalid edge: %v", n.Edge)
+	if n.Ends != nil {
+		v.Ternaryf("ends", !n.Ends.IsValid(), "invalid ends: %v", *n.Ends)
+	}
+	v.GreaterThanEq("at", n.At, 0)
+	v.LessThanEq("at", n.At, 1)
+	return v.Error()
+}
+
+// VesselShape is how a vessel stands.
+type VesselShape string
+
+const (
+	// VesselShapeVertical stands the vessel up, with its heads at the top and bottom.
+	VesselShapeVertical VesselShape = "vertical"
+	// VesselShapeHorizontal lays the vessel down, with its heads at the left and right.
+	VesselShapeHorizontal VesselShape = "horizontal"
+	// VesselShapeSphere draws the vessel as a sphere, which has no heads.
+	VesselShapeSphere VesselShape = "sphere"
+)
+
+// IsValid reports whether v is one of the defined VesselShape
+// values.
+func (v VesselShape) IsValid() bool {
+	switch v {
+	case VesselShapeVertical, VesselShapeHorizontal, VesselShapeSphere:
+		return true
+	default:
+		return false
+	}
+}
+
+// VesselHeads is how the ends of a vessel close.
+type VesselHeads string
+
+const (
+	// VesselHeadsFlat closes the vessel with flat plates.
+	VesselHeadsFlat VesselHeads = "flat"
+	// VesselHeadsDished closes the vessel with 2:1 elliptical heads.
+	VesselHeadsDished VesselHeads = "dished"
+	// VesselHeadsRound closes the vessel with hemispherical heads.
+	VesselHeadsRound VesselHeads = "round"
+	// VesselHeadsCone closes a vertical vessel with a cone at the bottom and a dished
+	// head at the top. A horizontal vessel draws it as dished heads.
+	VesselHeadsCone VesselHeads = "cone"
+)
+
+// IsValid reports whether v is one of the defined VesselHeads
+// values.
+func (v VesselHeads) IsValid() bool {
+	switch v {
+	case VesselHeadsFlat, VesselHeadsDished, VesselHeadsRound, VesselHeadsCone:
+		return true
+	default:
+		return false
+	}
+}
+
+// VesselSupports is what a vessel stands or hangs on.
+type VesselSupports string
+
+const (
+	// VesselSupportsLegs stands the vessel on braced legs. A horizontal vessel draws
+	// them as saddles.
+	VesselSupportsLegs VesselSupports = "legs"
+	// VesselSupportsSkirt stands the vessel on a skirt under its bottom head. A
+	// horizontal vessel draws it as saddles.
+	VesselSupportsSkirt VesselSupports = "skirt"
+	// VesselSupportsSaddles rests a horizontal vessel on two saddles. A vertical vessel
+	// or a sphere draws them as legs.
+	VesselSupportsSaddles VesselSupports = "saddles"
+	// VesselSupportsLugs hangs a vertical vessel from lugs on its sides. A sphere draws
+	// them as legs, and a horizontal vessel as saddles.
+	VesselSupportsLugs VesselSupports = "lugs"
+)
+
+// IsValid reports whether v is one of the defined VesselSupports
+// values.
+func (v VesselSupports) IsValid() bool {
+	switch v {
+	case VesselSupportsLegs, VesselSupportsSkirt, VesselSupportsSaddles, VesselSupportsLugs:
 		return true
 	default:
 		return false

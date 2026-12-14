@@ -71,8 +71,7 @@ export const { useUpdate: useRename } = Flux.createUpdate<
 const IDENTITY_FIELDS = [
   "rack",
   "name",
-  "backend",
-  "interface",
+  "adapter",
   "bitrate",
   "fd",
   "listenOnly",
@@ -81,8 +80,7 @@ const IDENTITY_FIELDS = [
 const PICKED = {
   rack: true,
   name: true,
-  backend: true,
-  interface: true,
+  adapter: true,
   bitrate: true,
   fd: true,
   listenOnly: true,
@@ -91,7 +89,6 @@ const PICKED = {
 /** The fields of a bus that its connect form edits. An empty key is a new bus. */
 export const formSchema = can.bus.busZ.pick(PICKED).extend({
   rack: rack.keyZ.refine((v) => v !== 0, "Driver is required"),
-  interface: z.string().min(1, "Interface is required"),
   key: can.bus.keyZ.or(z.literal("")),
   status: can.bus.statusZ.optional(),
 });
@@ -104,8 +101,7 @@ export const INITIAL_VALUES: FormValues = {
   key: "",
   rack: 0,
   name: "",
-  backend: "socketcan",
-  interface: "",
+  adapter: { backend: "socketcan", interface: "" },
   bitrate: 500000,
   listenOnly: false,
 };

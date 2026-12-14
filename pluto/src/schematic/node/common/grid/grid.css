@@ -34,13 +34,18 @@
     padding: 0.5rem;
 
     /* An item sits around the body as drawn, which a symbol drawn smaller than the box
-       it keeps insets from the node's edges. */
+       it keeps insets from the node's edges. An item beside the body centers on the
+       body above its foot. */
     --pluto-grid-center-x: calc(
         50% + (var(--pluto-grid-inset-left, 0px) - var(--pluto-grid-inset-right, 0px)) /
             2
     );
     --pluto-grid-center-y: calc(
-        50% + (var(--pluto-grid-inset-top, 0px) - var(--pluto-grid-inset-bottom, 0px)) /
+        50% +
+            (
+                var(--pluto-grid-inset-top, 0px) - var(--pluto-grid-inset-bottom, 0px) -
+                    var(--pluto-grid-foot, 0px)
+            ) /
             2
     );
 

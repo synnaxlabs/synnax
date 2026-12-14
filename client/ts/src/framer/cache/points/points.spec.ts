@@ -80,6 +80,22 @@ const pairs = (key: channel.Key, data: Series, time: Series): boolean =>
 const leadingOf = (store: cacheStore.Store, key: channel.Key): Series | null =>
   store.open(key)?.buffer?.leadingBuffer ?? null;
 
+// Returns the largest span inside the snapshot that no series draws.
+const largestGap = (points: cachePoints.Points): bigint => {
+  const sorted = points
+    .value()
+    .series.series.map((s) => s.timeRange)
+    .sort((a, b) => TimeRange.sort(a, b));
+  let end = sorted[0].end.valueOf();
+  let gap = 0n;
+  for (const tr of sorted.slice(1)) {
+    const start = tr.start.valueOf();
+    if (start - end > gap) gap = start - end;
+    if (tr.end.valueOf() > end) end = tr.end.valueOf();
+  }
+  return gap;
+};
+
 const createCore = (): SyntheticCore =>
   new SyntheticCore({
     rate: Rate.hz(100),
@@ -812,6 +828,121 @@ describe("Points", () => {
     });
   });
 
+  describe("calculation", () => {
+    it("should draw a calculation's streamed samples until history refills the block the stream left", async () => {
+      const core = new SyntheticCore({
+        rate: Rate.hz(100),
+        start: START,
+        now: START.add(TimeSpan.minutes(10)),
+        derived: true,
+      });
+      const calc = core.calculated!;
+      let stalled = false;
+      const stalls: Array<() => void> = [];
+      const refills: TimeRange[] = [];
+      const { joins, store, subscribe, close } = createPoints(
+        core,
+        async (tr, keys, reduction) => {
+          if (stalled && reduction == null && keys.includes(calc.key)) {
+            refills.push(tr);
+            await new Promise<void>((resolve) => stalls.push(resolve));
+          }
+          return await core.readTimed(tr, keys, reduction);
+        },
+      );
+      const points = subscribe(calc.key, dynamicWindow(TimeSpan.seconds(30)), RAW);
+      try {
+        await expect.poll(() => joins.joined(calc.key), POLL).toBe(true);
+        const left = cacheBlock.rawTile(core.now());
+        const leftRange = grid.tileRange({ level: cacheBlock.RAW_LEVEL, tile: left });
+        stalled = true;
+        // The block gives way to history once the commit point passes it.
+        const committed = leftRange.end.add(cacheReader.COMMIT_MARGIN);
+        while (!core.now().after(committed)) {
+          core.advance(TimeSpan.milliseconds(500));
+          await sleep.sleep(TimeSpan.milliseconds(5));
+        }
+        await expect
+          .poll(() => refills.some((tr) => tr.start.equals(leftRange.start)), POLL)
+          .toBe(true);
+        expect(store.raw(calc.key, left).covers(leftRange)).toBe(false);
+        // The window reaches 30 s back, into the block that refills.
+        const reach = leftRange.end.sub(TimeSpan.seconds(25));
+        const firstDrawn = (): TimeStamp =>
+          points
+            .value()
+            .series.series.reduce(
+              (first, s) => TimeStamp.min(first, s.timeRange.start),
+              TimeStamp.MAX,
+            );
+        expect(firstDrawn().before(reach)).toBe(true);
+        expect(largestGap(points)).toBeLessThanOrEqual(PERIOD);
+        // Each drawn series keeps its stamps while the read waits.
+        const { series, time } = points.value();
+        expect(time?.series.map((t) => t.length)).toEqual(
+          series.series.map((s) => s.length),
+        );
+        stalled = false;
+        stalls.forEach((resolve) => resolve());
+        await expect
+          .poll(() => store.raw(calc.key, left).coveredEnd.equals(leftRange.end), POLL)
+          .toBe(true);
+        expect(store.raw(core.calculatedIndex!.key, left).covers(leftRange)).toBe(true);
+        expect(firstDrawn().before(reach)).toBe(true);
+        expect(largestGap(points)).toBeLessThanOrEqual(PERIOD);
+      } finally {
+        stalls.forEach((resolve) => resolve());
+        await close();
+      }
+    });
+
+    it("should give history a calculation's samples that a catch-up read trusted past the commit point", async () => {
+      const tile = cacheBlock.rawTile(START.add(TimeSpan.minutes(10)));
+      const { end } = grid.tileRange({ level: cacheBlock.RAW_LEVEL, tile });
+      // The catch-up read fills the last 1.5 s of the block, from the commit point to
+      // the clock, and the stream writes none of the block.
+      const core = new SyntheticCore({
+        rate: Rate.hz(100),
+        start: START,
+        now: end.sub(TimeSpan.milliseconds(500)),
+        derived: true,
+      });
+      const calc = core.calculated!;
+      const { joins, subscribe, close } = createPoints(core);
+      const points = subscribe(calc.key, dynamicWindow(TimeSpan.seconds(30)), RAW);
+      const trusted = new TimeRange(end.sub(TimeSpan.milliseconds(1500)), end);
+      // Returns the drawn values whose stamps are in tr.
+      const drawnIn = (tr: TimeRange): number[] => {
+        const { series, time } = points.value();
+        return series.series.flatMap((s, i) =>
+          Array.from(time?.series[i] ?? [])
+            .map((t, j) => ({ t: new TimeStamp(t as bigint), v: s.at(j) as number }))
+            .filter(({ t }) => tr.contains(t))
+            .map(({ v }) => v),
+        );
+      };
+      try {
+        await expect.poll(() => joins.joined(calc.key), POLL).toBe(true);
+        await expect
+          .poll(() => drawnIn(trusted).length, POLL)
+          .toBeGreaterThanOrEqual(99);
+        const count = drawnIn(trusted).length;
+        core.pause([calc.key, core.calculatedIndex!.key], TimeSpan.milliseconds(500));
+        // An input that arrives late changes the history of the trusted samples.
+        core.rewrite(calc.key, trusted, 1000);
+        while (!core.now().after(end.add(cacheReader.COMMIT_MARGIN))) {
+          core.advance(TimeSpan.milliseconds(500));
+          await sleep.sleep(TimeSpan.milliseconds(5));
+        }
+        await expect
+          .poll(() => drawnIn(trusted).filter((v) => v > 500).length, POLL)
+          .toBe(count);
+      } finally {
+        await close();
+      }
+    });
+  });
+
   describe("high rate", () => {
     const LIVE_SAMPLES = 2 ** 14;
 
@@ -828,22 +959,6 @@ describe("Points", () => {
           ?.seriesIn(TimeRange.MAX)
           .forEach((s) => (sum += s.length));
       return sum;
-    };
-
-    // Returns the largest span inside the snapshot that no series draws.
-    const largestGap = (points: cachePoints.Points): bigint => {
-      const sorted = points
-        .value()
-        .series.series.map((s) => s.timeRange)
-        .sort((a, b) => TimeRange.sort(a, b));
-      let end = sorted[0].end.valueOf();
-      let gap = 0n;
-      for (const tr of sorted.slice(1)) {
-        const start = tr.start.valueOf();
-        if (start - end > gap) gap = start - end;
-        if (tr.end.valueOf() > end) end = tr.end.valueOf();
-      }
-      return gap;
     };
 
     it("should keep the held and drawn samples bounded", async () => {

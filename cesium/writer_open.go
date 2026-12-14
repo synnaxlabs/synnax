@@ -82,6 +82,9 @@ type WriterConfig struct {
 	// Commit that syncs before it waits for them, and in Close on a background context.
 	// Close does not wait: when the stamps are still not durable, it takes back the
 	// commits that no sync made durable, and its error keeps the error of SyncClock.
+	// The writer does not call SyncClock for stamps that the clock took back, so a
+	// caller that synced every writer of the clock may hold the lock that SyncClock
+	// takes.
 	//
 	// [OPTIONAL]
 	SyncClock func(ctx context.Context) error
@@ -209,16 +212,13 @@ func (db *DB) channelDBsFor(cfg WriterConfig) (WriterConfig, channelDBs, error) 
 	dbs := channelDBs{unary: make(map[ChannelKey]unary.DB, len(cfg.Channels)+1)}
 	clock, ok := db.mu.dbs.unary[cfg.Clock]
 	if !ok {
-		return WriterConfig{}, channelDBs{}, channel.Wrap(
-			cfg.Clock,
-			channel.ErrNotFound,
-		)
+		return WriterConfig{}, channelDBs{}, db.noChannelError(cfg.Clock)
 	}
 	dbs.unary[cfg.Clock] = clock
 	for _, key := range cfg.Channels {
 		u, ok := db.mu.dbs.unary[key]
 		if !ok {
-			return WriterConfig{}, channelDBs{}, channel.Wrap(key, channel.ErrNotFound)
+			return WriterConfig{}, channelDBs{}, db.noChannelError(key)
 		}
 		dbs.unary[key] = u
 	}

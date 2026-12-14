@@ -78,6 +78,51 @@ describe("Category", () => {
       ).not.toHaveProperty("scale");
     });
 
+    it("should paste a tank's shape and heads onto a tank, and turn its box", () => {
+      const source = {
+        ...Schematic.Node.createConfig({ variant: "tank" }),
+        shape: "horizontal" as const,
+        heads: "dished" as const,
+        dimensions: { width: 200, height: 125 },
+      };
+      const target = {
+        ...Schematic.Node.createConfig({ variant: "tank" }),
+        dimensions: { width: 100, height: 160 },
+      };
+      expect(Category.paste(source, target, ["style"])).toMatchObject({
+        shape: "horizontal",
+        heads: "dished",
+        dimensions: { width: 160, height: 100 },
+      });
+    });
+
+    it("should square the box of a tank that a sphere's shape pastes onto", () => {
+      const source = {
+        ...Schematic.Node.createConfig({ variant: "tank" }),
+        shape: "sphere" as const,
+        dimensions: { width: 125, height: 125 },
+      };
+      const target = {
+        ...Schematic.Node.createConfig({ variant: "tank" }),
+        dimensions: { width: 100, height: 160 },
+      };
+      expect(Category.paste(source, target, ["style"])).toMatchObject({
+        shape: "sphere",
+        dimensions: { width: 100, height: 100 },
+      });
+    });
+
+    it("should paste a tank's supports onto a tank", () => {
+      const source = {
+        ...Schematic.Node.createConfig({ variant: "tank" }),
+        supports: "legs" as const,
+      };
+      const target = Schematic.Node.createConfig({ variant: "tank" });
+      expect(Category.paste(source, target, ["style"])).toMatchObject({
+        supports: "legs",
+      });
+    });
+
     it("should paste the pipe ends of a symbol onto a tank", () => {
       const source = { ...createValve(), ends: "welded" as const };
       const tank = Schematic.Node.createConfig({ variant: "tank" });

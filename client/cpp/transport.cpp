@@ -26,8 +26,6 @@
 #include "core/pkg/transport/grpc/connectivity/connectivity.pb.h"
 #include "core/pkg/transport/grpc/control/control.grpc.pb.h"
 #include "core/pkg/transport/grpc/control/control.pb.h"
-#include "core/pkg/transport/grpc/device/device.grpc.pb.h"
-#include "core/pkg/transport/grpc/device/device.pb.h"
 #include "core/pkg/transport/grpc/enumeration/enumeration.grpc.pb.h"
 #include "core/pkg/transport/grpc/ethercat/master/master.grpc.pb.h"
 #include "core/pkg/transport/grpc/ethercat/master/master.pb.h"
@@ -111,6 +109,10 @@ Transport::Transport(
         grpc::framer::WriterRequest,
         grpc::framer::WriterResponse,
         grpc::framer::FrameWriterService>>(pool, base_target);
+    this->frame_iterate = std::make_unique<freighter::grpc::StreamClient<
+        grpc::framer::IteratorRequest,
+        grpc::framer::IteratorResponse,
+        grpc::framer::FrameIteratorService>>(pool, base_target);
     this->chan_create = unary<
         grpc::channel::CreateRequest,
         grpc::channel::CreateResponse,
@@ -163,22 +165,6 @@ Transport::Transport(
         grpc::task::DispatchRequest,
         google::protobuf::Empty,
         grpc::task::TaskDispatchService>(pool, base_target, versions);
-    this->device_create = unary<
-        grpc::device::CreateRequest,
-        grpc::device::CreateResponse,
-        grpc::device::DeviceCreateService>(pool, base_target, versions);
-    this->device_retrieve = unary<
-        grpc::device::RetrieveRequest,
-        ::api::device::pb::RetrieveResponse,
-        grpc::device::DeviceRetrieveService>(pool, base_target, versions);
-    this->device_delete = unary<
-        grpc::device::DeleteRequest,
-        google::protobuf::Empty,
-        grpc::device::DeviceDeleteService>(pool, base_target, versions);
-    this->device_dispatch = unary<
-        grpc::device::DispatchRequest,
-        google::protobuf::Empty,
-        grpc::device::DeviceDispatchService>(pool, base_target, versions);
     this->labjack_device_create = unary<
         grpc::labjack_device::CreateRequest,
         grpc::labjack_device::CreateResponse,
@@ -459,6 +445,7 @@ void Transport::use(const std::shared_ptr<freighter::Middleware> &mw) const {
     auth_api_key_delete->use(mw);
     frame_stream->use(mw);
     frame_write->use(mw);
+    frame_iterate->use(mw);
     chan_create->use(mw);
     chan_retrieve->use(mw);
     range_retrieve->use(mw);
@@ -472,10 +459,6 @@ void Transport::use(const std::shared_ptr<freighter::Middleware> &mw) const {
     task_retrieve->use(mw);
     task_delete->use(mw);
     task_dispatch->use(mw);
-    device_create->use(mw);
-    device_retrieve->use(mw);
-    device_delete->use(mw);
-    device_dispatch->use(mw);
     labjack_device_create->use(mw);
     labjack_device_retrieve->use(mw);
     labjack_device_dispatch->use(mw);

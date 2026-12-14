@@ -1417,6 +1417,20 @@ class TestOnCreate:
             start, start + sy.TimeSpan.NANOSECOND
         )
 
+    def test_several_samples(self, client: sy.Synnax) -> None:
+        """Should pass each range of a frame that holds several to the callback"""
+        received: list[sy.Range] = []
+        handler = client.ranges.on_create(received.append)
+        start = sy.Timestamp.now()
+        tr = {"start": int(start), "end": int(start + sy.TimeSpan.NANOSECOND)}
+        keys = [uuid4(), uuid4()]
+        samples = [
+            {"key": str(k), "name": f"on_create_{i}", "time_range": tr}
+            for i, k in enumerate(keys)
+        ]
+        handler(self.latest_state(client, sy.Series(samples, data_type="json")))
+        assert [r.key for r in received] == keys
+
     def test_non_object_sample(self, client: sy.Synnax) -> None:
         """Should raise a ValidationError when the sample is not a range"""
         handler = client.ranges.on_create(lambda _: None)

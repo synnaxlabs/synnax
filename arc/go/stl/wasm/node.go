@@ -56,6 +56,9 @@ type nodeImpl struct {
 	selIdx        int
 	nodeKeySetter NodeKeySetter
 	stringInputs  []bool
+	// stringSamples views each sample of each streamed string input in this cycle. A
+	// view past the length is nil, so it holds no earlier input.
+	stringSamples [][][]byte
 	chanInputs    []bool
 	varInputs     []bool
 	stringOutputs []bool
@@ -141,6 +144,7 @@ func (n *nodeImpl) Next(ctx node.Context) {
 	if !n.RefreshInputs() || !n.readRefInputs() {
 		return
 	}
+	n.readStringInputs()
 
 	maxLength, longestInputIdx := n.longestInput()
 	if maxLength <= 0 {
@@ -205,6 +209,38 @@ func (n *nodeImpl) streamed(i int) bool {
 	return n.ir.Inputs[i].Value == nil && !n.chanInputs[i] && !n.varInputs[i]
 }
 
+// readStringInputs views the samples of each streamed string input once per cycle. A
+// string series finds a sample by a scan from its start, so the node must not index it
+// per sample.
+func (n *nodeImpl) readStringInputs() {
+	for i := range n.ir.Inputs {
+		if !n.stringInputs[i] || !n.streamed(i) {
+			continue
+		}
+		views := n.stringSamples[i]
+		samples := views[:0]
+		for data := n.Input(i).Data; ; {
+			sample, size := telem.UnmarshalVariableSample(data)
+			if size == 0 {
+				break
+			}
+			samples = append(samples, sample)
+			data = data[size:]
+		}
+		if len(samples) < len(views) {
+			clear(views[len(samples):])
+		}
+		n.stringSamples[i] = samples
+	}
+}
+
+func (n *nodeImpl) inputLen(i int) int64 {
+	if n.stringInputs[i] {
+		return int64(len(n.stringSamples[i]))
+	}
+	return n.Input(i).Len()
+}
+
 // longestInput returns the number of samples to compute and the index of the streamed
 // input that sets it, or -1 when no input is streamed.
 func (n *nodeImpl) longestInput() (int64, int) {
@@ -214,7 +250,7 @@ func (n *nodeImpl) longestInput() (int64, int) {
 		if !n.streamed(i) {
 			continue
 		}
-		dataLen := n.Input(i).Len()
+		dataLen := n.inputLen(i)
 		// A fresh input wins a tie, so stamps come from new data.
 		if dataLen > maxLength ||
 			(dataLen == maxLength && !n.InputStale(i) && n.InputStale(longestInputIdx)) {
@@ -305,17 +341,28 @@ func (s sampleStamps) at(i int64) uint64 {
 	return valueAt(s.input, int(i))
 }
 
-// runSamples calls the guest once per sample, reporting whether a trap ended the
-// cycle.
+// runSamples calls the guest once per sample, reporting whether a trap ended the cycle.
+// It frees the transient strings of each sample after it reads the results, so the
+// strings limit applies to one sample. At each sample, the string outputs so far may
+// pass the string input samples that its calls loaded so far by at most MaxBytes, or
+// the cycle fails with stlstrings.ErrLimit.
 func (n *nodeImpl) runSamples(
 	ctx node.Context,
 	maxLength int64,
 	stamps sampleStamps,
 	stringResults [][]string,
 ) bool {
+	excess := 0
 	for i := range maxLength {
-		n.loadSampleParams(i)
+		mark := n.strings.Mark()
+		excess -= n.loadSampleParams(i)
 		res, err := n.call(ctx.Context)
+		if err == nil {
+			excess += n.appendResults(res, i, maxLength, stamps.at(i), stringResults)
+			if excess > stlstrings.MaxBytes {
+				err = stlstrings.ErrLimit
+			}
+		}
 		if err != nil {
 			// A trap ends the cycle. Emitting the samples that already succeeded
 			// would make the output depend on where in the series the trap landed.
@@ -334,36 +381,40 @@ func (n *nodeImpl) runSamples(
 			}
 			return true
 		}
-		n.appendResults(res, i, maxLength, stamps.at(i), stringResults)
+		n.strings.Release(mark)
 	}
 	return false
 }
 
-func (n *nodeImpl) loadSampleParams(i int64) {
+// loadSampleParams loads the params of sample i and returns the bytes of the string
+// input samples it loaded.
+func (n *nodeImpl) loadSampleParams(i int64) int {
+	loaded := 0
 	for j := range n.ir.Inputs {
 		if !n.streamed(j) {
 			continue
 		}
-		inputLen := n.Input(j).Len()
-		idx := int(i % inputLen)
-		if !n.stringInputs[j] {
-			n.params[j] = valueAt(n.Input(j), idx)
+		idx := int(i % n.inputLen(j))
+		if n.stringInputs[j] {
+			sample := n.stringSamples[j][idx]
+			loaded += len(sample)
+			n.params[j] = uint64(n.strings.Create(string(sample)))
 		} else {
-			// String channels are variable-length but WASM expects
-			// i32 handles. Convert inline — string channels are
-			// virtual (length 1), so At(idx) is always O(1).
-			data := n.Input(j).At(idx)
-			n.params[j] = uint64(n.strings.Create(string(data)))
+			n.params[j] = valueAt(n.Input(j), idx)
 		}
 	}
+	return loaded
 }
 
+// appendResults appends the changed results of sample i and returns the bytes of the
+// string outputs it appended.
 func (n *nodeImpl) appendResults(
 	res []result,
 	i, maxLength int64,
 	ts uint64,
 	stringResults [][]string,
-) {
+) int {
+	appended := 0
 	for j, value := range res {
 		if !value.Changed {
 			continue
@@ -386,12 +437,14 @@ func (n *nodeImpl) appendResults(
 				continue
 			}
 			stringResults[j] = append(stringResults[j], s)
+			appended += len(s)
 		} else {
 			setValueAt(*n.Output(j), n.offsets[j], value.Value)
 		}
 		setValueAt(*n.OutputTime(j), n.offsets[j], ts)
 		n.offsets[j]++
 	}
+	return appended
 }
 
 func (n *nodeImpl) emitOutputs(ctx node.Context, stringResults [][]string) {

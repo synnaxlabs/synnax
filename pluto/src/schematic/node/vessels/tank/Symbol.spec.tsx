@@ -28,7 +28,7 @@ import { Border } from "@/schematic/node/common/border";
 import { Tank } from "@/schematic/node/vessels/tank";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 
-const state = z.object({ cornerRadii: z.unknown(), showSurface: z.unknown() }).loose();
+const state = z.object({ outline: z.unknown(), showSurface: z.unknown() }).loose();
 
 const updated = vi.fn();
 const surfaced = vi.fn();
@@ -43,7 +43,7 @@ class StubScale extends aether.Leaf<typeof state> {
   override schema = state;
 
   override afterUpdate(): void {
-    updated(this.state.cornerRadii);
+    updated(this.state.outline);
     surfaced(this.state.showSurface);
   }
 }
@@ -51,6 +51,10 @@ class StubScale extends aether.Leaf<typeof state> {
 const renderTank = async (
   channel: channel.Key,
   borderRadius?: schematic.TankNodeConfig["borderRadius"],
+  outline: Pick<
+    Partial<schematic.TankNodeConfig>,
+    "shape" | "heads" | "dimensions"
+  > = {},
 ): Promise<RenderResult> => {
   const [workerSide, mainSide] = aether.createMockPair();
   aether.render({ worker: workerSide, registry: { [StubScale.TYPE]: StubScale } });
@@ -67,6 +71,7 @@ const renderTank = async (
                 variant: "tank",
                 channel,
                 borderRadius,
+                ...outline,
               })}
             />
           </div>
@@ -122,20 +127,42 @@ describe("Tank.Symbol", () => {
 
   it("should clip the fill to the wall's corners, scaled down where they overlap", async () => {
     // On the default 125 by 200 px tank, 80% by 40% corners scale to 50% by 25%, and
-    // the clip follows the middle of the 2 px wall.
+    // the clip follows the middle of the 2 px wall, from the box the level fills.
     const { container } = await renderTank(7, border.constructRadius({ x: 80, y: 40 }));
     await waitFor(() => expect(updated).toHaveBeenCalled());
-    const corner = { x: 61.5, y: 49 };
-    expect(updated.mock.lastCall?.[0]).toEqual({
-      topLeft: corner,
-      topRight: corner,
-      bottomLeft: corner,
-      bottomRight: corner,
-    });
+    expect(updated.mock.lastCall?.[0]).toBe(
+      "M61.5,0H61.5A61.5,49 0 0 1 123,49V149A61.5,49 0 0 1 61.5,198H61.5" +
+        "A61.5,49 0 0 1 0,149V49A61.5,49 0 0 1 61.5,0Z",
+    );
     // The wall's outer and inner edges sit half the stroke either side of the clip.
-    const wall = container.querySelector(".pluto-tank__wall path")?.getAttribute("d");
+    const wall = container.querySelector(".pluto-tank__ring")?.getAttribute("d");
     expect(wall).toContain("A62.5,50 ");
     expect(wall).toContain("A60.5,48 ");
+  });
+
+  it.each([
+    [
+      "a sphere's ellipse",
+      { shape: "sphere" },
+      "M61.5,0H61.5A61.5,99 0 0 1 123,99V99A61.5,99 0 0 1 61.5,198H61.5" +
+        "A61.5,99 0 0 1 0,99V99A61.5,99 0 0 1 61.5,0Z",
+    ],
+    [
+      "the cone of a cone head",
+      { heads: "cone" },
+      "M61.5,0H61.5A61.5,30.25 0 0 1 123,30.25V142.33L67.09,198H55.91" +
+        "L0,142.33V30.25A61.5,30.25 0 0 1 61.5,0Z",
+    ],
+    [
+      "the heads at the ends of a tank that lies down",
+      { shape: "horizontal", heads: "round", dimensions: { width: 200, height: 125 } },
+      "M61.5,0H136.5A61.5,61.5 0 0 1 198,61.5V61.5A61.5,61.5 0 0 1 136.5,123H61.5" +
+        "A61.5,61.5 0 0 1 0,61.5V61.5A61.5,61.5 0 0 1 61.5,0Z",
+    ],
+  ] as const)("should clip the fill to %s", async (_, outline, d) => {
+    await renderTank(7, undefined, outline);
+    await waitFor(() => expect(updated).toHaveBeenCalled());
+    expect(updated.mock.lastCall?.[0]).toBe(d);
   });
 });
 
@@ -166,6 +193,8 @@ describe("Tank.Symbol named colors", () => {
   };
   const stroke = (tank: HTMLElement): string =>
     tank.style.getPropertyValue("--pluto-symbol-color");
+  const fill = (tank: HTMLElement): string | null | undefined =>
+    tank.querySelector(".pluto-tank__body")?.getAttribute("fill");
 
   it("should paint and repaint its named stroke and fill", async () => {
     const client = createTestClient();
@@ -178,7 +207,7 @@ describe("Tank.Symbol named colors", () => {
       fillColor: { type: "named", key: f.key },
     });
     await waitFor(() => expect(stroke(tank)).toBe("18, 52, 86, 1"));
-    expect(tank.style.backgroundColor).toBe("rgb(101, 67, 33)");
+    expect(fill(tank)).toBe("#654321");
     await client.colors.dispatch(
       s.key,
       color.set({ path: ["light"], value: xcolor.construct("#abcdef") }),
@@ -188,7 +217,7 @@ describe("Tank.Symbol named colors", () => {
       color.set({ path: ["light"], value: xcolor.construct("#fedcba") }),
     );
     await waitFor(() => expect(stroke(tank)).toBe("171, 205, 239, 1"));
-    await waitFor(() => expect(tank.style.backgroundColor).toBe("rgb(254, 220, 186)"));
+    await waitFor(() => expect(fill(tank)).toBe("#fedcba"));
   });
 
   it("should paint no fill for a named color the Core does not hold", async () => {
@@ -203,6 +232,6 @@ describe("Tank.Symbol named colors", () => {
     });
     // The stroke resolving shows that the color library has loaded.
     await waitFor(() => expect(stroke(tank)).toBe("18, 52, 86, 1"));
-    expect(tank.style.backgroundColor).toBe("");
+    expect(fill(tank)).toBeUndefined();
   });
 });

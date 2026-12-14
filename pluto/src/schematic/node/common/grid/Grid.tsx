@@ -100,7 +100,9 @@ export interface GridProps extends PropsWithChildren<{}> {
   onRotate?: (params: { orientation: location.Outer }) => void;
   allowCenter?: boolean;
   allowRotate?: boolean;
-  onResize?: (dimensions: dimensions.Dimensions) => void;
+  // Returns the box the node takes, when it is not the one the resize gives it, so a
+  // resize from the top or the left keeps the far edge of that box in place.
+  onResize?: (dimensions: dimensions.Dimensions) => dimensions.Dimensions | void;
   // Locks every resize handle (edges included) to aspect ratio, so vertical
   // edges also drive width. Use for single-dimension symbols (circle, polygon).
   keepAspectRatio?: boolean;
@@ -108,12 +110,19 @@ export interface GridProps extends PropsWithChildren<{}> {
   resizeHandles?: (ControlLinePosition | ControlPosition)[];
   // Fires once when a resize drag begins, with the node's starting dimensions.
   onResizeStart?: (dimensions: dimensions.Dimensions) => void;
+  // The least height that a resize leaves the node's box. Defaults to React Flow's 10.
+  minHeight?: number;
   /**
    * inset is how far the body draws inside the node's box on each side, in pixels, as
    * a symbol drawn smaller than the box it keeps does. Items sit around the body as
    * drawn. Absent, the body fills the box.
    */
   inset?: Record<location.Outer, number>;
+  /**
+   * foot is the height of a part drawn under the body, such as a tank's supports. Items
+   * beside the body center on the body above it, and items below sit under it.
+   */
+  foot?: number;
 }
 
 // useScaleResize returns Grid resize props that resize a symbol by its scale, using the
@@ -189,6 +198,7 @@ const INSET_TOP = CSS.variable("grid-inset-top");
 const INSET_RIGHT = CSS.variable("grid-inset-right");
 const INSET_BOTTOM = CSS.variable("grid-inset-bottom");
 const INSET_LEFT = CSS.variable("grid-inset-left");
+const FOOT = CSS.variable("grid-foot");
 
 // WebKit keeps the old layout of a vertical-rl label when its slot swaps between the
 // static and editable forms. Only the node lays out again, not the whole diagram.
@@ -290,7 +300,7 @@ const Zone = (props: SlotProps) =>
 
 interface ResizeControlsProps extends Pick<
   GridProps,
-  "keepAspectRatio" | "resizeHandles" | "onResizeStart"
+  "keepAspectRatio" | "resizeHandles" | "onResizeStart" | "minHeight" | "nodeKey"
 > {
   onResize: NonNullable<GridProps["onResize"]>;
 }
@@ -302,9 +312,12 @@ const ResizeControls = ({
   resizeHandles,
   onResizeStart,
   onResize,
+  minHeight,
+  nodeKey,
 }: ResizeControlsProps): ReactElement => {
   const [cursor, setCursor] = useState<string | null>(null);
   const drag = Cursor.useDragReport();
+  const { shiftResize } = Diagram.useContext();
   const controls =
     resizeHandles == null
       ? RESIZE_CONTROLS
@@ -317,6 +330,7 @@ const ResizeControls = ({
           position={position}
           variant={variant}
           keepAspectRatio={keepAspectRatio || corner}
+          minHeight={minHeight}
           onResizeStart={(_, { width, height }) => {
             setCursor(shown);
             drag.onStart();
@@ -325,8 +339,18 @@ const ResizeControls = ({
           onResizeEnd={() => {
             setCursor(null);
             drag.onEnd();
+            shiftResize(nodeKey, null);
           }}
-          onResize={(_, { width, height }) => onResize(roundDimensions(width, height))}
+          onResize={(_, { width, height }) => {
+            const given = roundDimensions(width, height);
+            const taken = onResize(given) ?? given;
+            // React Flow places a node resized from its top or left by its own box.
+            const shift = {
+              x: position.includes("left") ? given.width - taken.width : 0,
+              y: position.includes("top") ? given.height - taken.height : 0,
+            };
+            shiftResize(nodeKey, shift.x === 0 && shift.y === 0 ? null : shift);
+          }}
         />
       ))}
       {cursor != null &&
@@ -348,9 +372,11 @@ export const Grid: FC<GridProps> = ({
   onResizeStart,
   keepAspectRatio = false,
   resizeHandles,
+  minHeight,
   nodeKey,
   orientation = "left",
   inset,
+  foot,
 }) => {
   const bodyRef = useRef<HTMLDivElement>(null);
   // Position keys keep the body mounted while items come and go.
@@ -364,17 +390,22 @@ export const Grid: FC<GridProps> = ({
   const body = all.filter((child) => !placed.has(child));
   const slots = items.map((i) => `${i.itemKey}@${i.location}`).join();
   const style: CSSProperties | undefined =
-    inset == null
+    inset == null && foot == null
       ? undefined
       : {
-          [INSET_TOP]: `${inset.top}px`,
-          [INSET_RIGHT]: `${inset.right}px`,
-          [INSET_BOTTOM]: `${inset.bottom}px`,
-          [INSET_LEFT]: `${inset.left}px`,
+          ...(inset == null
+            ? {}
+            : {
+                [INSET_TOP]: `${inset.top}px`,
+                [INSET_RIGHT]: `${inset.right}px`,
+                [INSET_BOTTOM]: `${inset.bottom}px`,
+                [INSET_LEFT]: `${inset.left}px`,
+              }),
+          ...(foot == null ? {} : { [FOOT]: `${foot}px` }),
         };
   const insets =
     inset == null ? "" : `${inset.top} ${inset.right} ${inset.bottom} ${inset.left}`;
-  const layout = `${orientation}|${slots}|${insets}`;
+  const layout = `${orientation}|${slots}|${insets}|${foot ?? 0}`;
   Keepout.useReport(nodeKey, bodyRef, layout);
   const prevEditable = useRef(editable);
   useLayoutEffect(() => {
@@ -445,6 +476,8 @@ export const Grid: FC<GridProps> = ({
           resizeHandles={resizeHandles}
           onResizeStart={onResizeStart}
           onResize={onResize}
+          minHeight={minHeight}
+          nodeKey={nodeKey}
         />
       )}
       <div ref={bodyRef} className={DRAG_HANDLE_CLASS}>

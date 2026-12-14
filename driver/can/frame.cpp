@@ -9,9 +9,11 @@
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <cstring>
 #include <string>
 #include <variant>
+#include <vector>
 
 #include "driver/can/frame.h"
 #include "driver/errors/errors.h"
@@ -28,6 +30,14 @@ std::size_t fd_length(const std::size_t n) {
     return *std::ranges::find_if(FD_LENGTHS, [n](const std::size_t l) {
         return l >= n;
     });
+}
+
+/// @returns the first word of f in the SocketCAN layout: the identifier and its flags.
+std::uint32_t word(const Frame &f) {
+    std::uint32_t w = f.id;
+    if (f.extended) w |= EXTENDED_FLAG;
+    if (f.remote) w |= REMOTE_FLAG;
+    return w;
 }
 
 /// @returns the CONFIGURATION_ERROR of message msg of ic with no CAN identifier.
@@ -52,8 +62,8 @@ std::pair<Frame, x::errors::Error> parse(const std::span<const std::uint8_t> byt
                     std::to_string(bytes.size())
             ),
         };
-    std::uint32_t word = 0;
-    std::memcpy(&word, bytes.data(), sizeof(word));
+    std::uint32_t w = 0;
+    std::memcpy(&w, bytes.data(), sizeof(w));
     const std::size_t length = bytes[LENGTH_OFFSET];
     if (length > bytes.size() - DATA_OFFSET)
         return {
@@ -65,11 +75,30 @@ std::pair<Frame, x::errors::Error> parse(const std::span<const std::uint8_t> byt
             ),
         };
     Frame f;
-    f.extended = (word & EXTENDED_FLAG) != 0;
-    f.remote = (word & REMOTE_FLAG) != 0;
-    f.id = word & (f.extended ? EXTENDED_MASK : STANDARD_MASK);
-    if (!f.remote) f.data = bytes.subspan(DATA_OFFSET, length);
+    f.extended = (w & EXTENDED_FLAG) != 0;
+    f.remote = (w & REMOTE_FLAG) != 0;
+    f.id = w & (f.extended ? EXTENDED_MASK : STANDARD_MASK);
+    f.fd = bytes.size() == FD_SIZE;
+    f.bitrate_switched = f.fd && (bytes[FLAGS_OFFSET] & BITRATE_SWITCH_FLAG) != 0;
+    if (!f.remote) {
+        f.length = static_cast<std::uint8_t>(length);
+        std::ranges::copy(bytes.subspan(DATA_OFFSET, length), f.data.begin());
+    }
     return {f, x::errors::NIL};
+}
+
+std::size_t encode(const Frame &f, const std::span<std::uint8_t, FD_SIZE> out) {
+    const auto size = f.fd ? FD_SIZE : CLASSIC_SIZE;
+    std::ranges::fill(out, 0);
+    const auto w = word(f);
+    std::memcpy(out.data(), &w, sizeof(w));
+    out[LENGTH_OFFSET] = f.length;
+    if (f.fd) {
+        out[FLAGS_OFFSET] = FD_FLAG;
+        if (f.bitrate_switched) out[FLAGS_OFFSET] |= BITRATE_SWITCH_FLAG;
+    }
+    std::ranges::copy(f.payload(), out.begin() + DATA_OFFSET);
+    return size;
 }
 
 const synnax::icd::CANIdentifier *identifier(const synnax::icd::Message &msg) {
@@ -96,37 +125,45 @@ std::pair<bus::Encode, x::errors::Error>
 header(const synnax::icd::ICD &ic, const synnax::icd::Message &msg) {
     const auto *can = identifier(msg);
     if (can == nullptr) return {nullptr, no_identifier(ic, msg)};
-    std::uint32_t word = can->id & (can->extended ? EXTENDED_MASK : STANDARD_MASK);
-    if (can->extended) word |= EXTENDED_FLAG;
-    std::uint8_t flags = 0;
-    if (can->fd) flags = FD_FLAG;
-    if (can->fd && can->bitrate_switched) flags |= BITRATE_SWITCH_FLAG;
-    const bool fd = can->fd;
+    Frame tmpl;
+    tmpl.id = can->id & (can->extended ? EXTENDED_MASK : STANDARD_MASK);
+    tmpl.extended = can->extended;
+    tmpl.fd = can->fd;
+    tmpl.bitrate_switched = can->fd && can->bitrate_switched;
     return {
-        [word, flags, fd](
+        [tmpl](
             const std::span<const std::uint8_t> payload,
             std::vector<std::uint8_t> &out
         ) {
-            const auto max = fd ? MAX_FD_LENGTH : MAX_CLASSIC_LENGTH;
+            const auto max = tmpl.fd ? MAX_FD_LENGTH : MAX_CLASSIC_LENGTH;
             if (payload.size() > max)
                 return x::errors::Error(
                     x::errors::VALIDATION,
                     "a payload of " + std::to_string(payload.size()) +
-                        " bytes does not fit in a " + (fd ? "CAN FD" : "classic CAN") +
+                        " bytes does not fit in a " +
+                        (tmpl.fd ? "CAN FD" : "classic CAN") +
                         " frame, which holds at most " + std::to_string(max)
                 );
-            const auto at = out.size();
-            out.resize(at + (fd ? FD_SIZE : CLASSIC_SIZE), 0);
-            std::memcpy(out.data() + at, &word, sizeof(word));
-            out[at + LENGTH_OFFSET] = static_cast<std::uint8_t>(
-                fd ? fd_length(payload.size()) : payload.size()
+            Frame f = tmpl;
+            f.length = static_cast<std::uint8_t>(
+                tmpl.fd ? fd_length(payload.size()) : payload.size()
             );
-            out[at + FLAGS_OFFSET] = flags;
-            std::ranges::copy(payload, out.begin() + at + DATA_OFFSET);
+            std::ranges::copy(payload, f.data.begin());
+            std::array<std::uint8_t, FD_SIZE> buf{};
+            const auto size = encode(f, buf);
+            out.insert(
+                out.end(),
+                buf.begin(),
+                buf.begin() + static_cast<std::ptrdiff_t>(size)
+            );
             return x::errors::NIL;
         },
         x::errors::NIL,
     };
+}
+
+bool Filter::matches(const Frame &f) const {
+    return (word(f) & this->mask) == (this->id & this->mask);
 }
 
 Filter filter(const synnax::icd::CANIdentifier &can) {

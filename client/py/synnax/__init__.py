@@ -19,7 +19,6 @@ __lazy_modules__ = [
     "synnax.calculation",
     "synnax.channel",
     "synnax.control",
-    "synnax.device",
     "synnax.enumeration",
     "synnax.exceptions",
     "synnax.framer",
@@ -93,7 +92,6 @@ from synnax.arc import (
 )
 from synnax.channel import Channel
 from synnax.control import Controller
-from synnax.device import Device
 from synnax.exceptions import (
     AccessDenied,
     AuthError,
@@ -214,7 +212,6 @@ __all__ = [
     "CrudeTimestamp",
     "DataType",
     "Density",
-    "Device",
     "Edge",
     "Error",
     "ExpiredLicense",

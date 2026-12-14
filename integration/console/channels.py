@@ -278,7 +278,6 @@ class ChannelClient(ResourceClient):
         if not items:
             raise ValueError("No channels found to trigger reload")
         self.ctx_menu.action(items[0], "Reload Console")
-        # Unique 30s timeouts for full page reload
         self.layout.page.wait_for_load_state("load", timeout=30000)
         self.layout.page.wait_for_selector(
             ".console-palette button", state="visible", timeout=30000

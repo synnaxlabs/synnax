@@ -838,7 +838,8 @@ func looksUp(w channel.Where) bool {
 func lookupsOnly(w channel.Where) bool {
 	return len(w.And) == 0 && w.Not == nil && w.Leaseholder == nil &&
 		w.DataType == nil && w.IsIndex == nil && w.Builtin == nil &&
-		w.Virtual == nil && len(w.Groups) == 0 && w.Grouped == nil
+		w.Virtual == nil && len(w.Groups) == 0 && len(w.Within) == 0 &&
+		w.Grouped == nil
 }
 
 // exactLookups returns a where for each line of where that names channels: an exact

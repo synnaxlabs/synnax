@@ -359,6 +359,54 @@ const (
 	EndsCompression Ends = versions.EndsCompression
 )
 
+// VesselShape is how a vessel stands.
+type VesselShape = versions.VesselShape
+
+const (
+	// VesselShapeVertical stands the vessel up, with its heads at the top and bottom.
+	VesselShapeVertical VesselShape = versions.VesselShapeVertical
+	// VesselShapeHorizontal lays the vessel down, with its heads at the left and right.
+	VesselShapeHorizontal VesselShape = versions.VesselShapeHorizontal
+	// VesselShapeSphere draws the vessel as a sphere, which has no heads.
+	VesselShapeSphere VesselShape = versions.VesselShapeSphere
+)
+
+// VesselHeads is how the ends of a vessel close.
+type VesselHeads = versions.VesselHeads
+
+const (
+	// VesselHeadsFlat closes the vessel with flat plates.
+	VesselHeadsFlat VesselHeads = versions.VesselHeadsFlat
+	// VesselHeadsDished closes the vessel with 2:1 elliptical heads.
+	VesselHeadsDished VesselHeads = versions.VesselHeadsDished
+	// VesselHeadsRound closes the vessel with hemispherical heads.
+	VesselHeadsRound VesselHeads = versions.VesselHeadsRound
+	// VesselHeadsCone closes a vertical vessel with a cone at the bottom and a dished
+	// head at the top. A horizontal vessel draws it as dished heads.
+	VesselHeadsCone VesselHeads = versions.VesselHeadsCone
+)
+
+// VesselSupports is what a vessel stands or hangs on.
+type VesselSupports = versions.VesselSupports
+
+const (
+	// VesselSupportsLegs stands the vessel on braced legs. A horizontal vessel draws
+	// them as saddles.
+	VesselSupportsLegs VesselSupports = versions.VesselSupportsLegs
+	// VesselSupportsSkirt stands the vessel on a skirt under its bottom head. A
+	// horizontal vessel draws it as saddles.
+	VesselSupportsSkirt VesselSupports = versions.VesselSupportsSkirt
+	// VesselSupportsSaddles rests a horizontal vessel on two saddles. A vertical vessel
+	// or a sphere draws them as legs.
+	VesselSupportsSaddles VesselSupports = versions.VesselSupportsSaddles
+	// VesselSupportsLugs hangs a vertical vessel from lugs on its sides. A sphere draws
+	// them as legs, and a horizontal vessel as saddles.
+	VesselSupportsLugs VesselSupports = versions.VesselSupportsLugs
+)
+
+// Nozzle is a short pipe in the wall of a tank, where a pipe connects.
+type Nozzle = versions.Nozzle
+
 // Where is a filter that selects schematics.
 type Where struct {
 	// And matches when every child matches.

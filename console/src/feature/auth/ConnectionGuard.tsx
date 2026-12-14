@@ -142,6 +142,7 @@ const Splash = ({ status }: SplashProps): ReactElement => {
 
 const Trouble = (): ReactElement => {
   const activeKey = Session.Core.useSelectSelectedKey();
+  const reason = Session.Core.proxyReasonOf(Session.Core.useSelectSelected()?.cnsa2);
   const logOut = Core.useLogOut();
   const openConnect = Core.useConnectModal();
   // a pinned dev Console logs in to its pinned Core, which would undo an edit
@@ -152,6 +153,19 @@ const Trouble = (): ReactElement => {
   return (
     <Flex.Box y gap="large" full="x">
       <Connection.Target />
+      {reason != null && (
+        <Flex.Box y align="center" gap="small">
+          <Status.Summary variant="error" message="CNSA 2.0 proxy not running" />
+          <Text.Text
+            level="small"
+            color={9}
+            flow
+            className={CSS.BE("connection", "proxy-reason")}
+          >
+            <Core.ProxyReason parts={reason} />
+          </Text.Text>
+        </Flex.Box>
+      )}
       <Flex.Box y gap="small" full="x">
         <Connection.Retry variant="filled" size="large" full="x" justify="center" />
         <Flex.Box x gap="small" full="x" className={CSS.BE("connection", "actions")}>

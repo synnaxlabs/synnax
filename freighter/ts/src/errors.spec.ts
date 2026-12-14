@@ -14,7 +14,10 @@ import {
   EOF,
   HTTPClient,
   Interrupted,
+  KeyExchangeRefused,
   NoTLS,
+  ReceiveOverflow,
+  RequiresTLS,
   StreamClosed,
   Timeout,
   Unreachable,
@@ -42,23 +45,23 @@ describe("errors", () => {
     expect(new Unreachable({ delivered: false }).delivered).toBe(false);
   });
 
-  test("encoding and decoding freighter errors", () => {
-    [
-      new EOF(),
-      new StreamClosed(),
-      new Unreachable(),
-      new Timeout("no response"),
-      new UntrustedCertificate("not trusted"),
-      new NoTLS("no TLS"),
-      new Interrupted("stopped"),
-    ].forEach((error) => {
-      const encoded = errors.encode(error);
-      expect(encoded.type.startsWith("freighter")).toBeTruthy();
-      expect(encoded.data).toEqual(error.message);
-      const decoded = errors.decode(encoded);
-      expect(error.matches(decoded)).toBeTruthy();
-      expect(decoded?.message).toEqual(error.message);
-    });
+  test.each([
+    [new EOF(), "freighter.eof"],
+    [new StreamClosed(), "freighter.stream_closed"],
+    [new Unreachable(), "freighter.unreachable"],
+    [new ReceiveOverflow("full"), "freighter.receive_overflow"],
+    [new Timeout("no response"), "freighter.timeout"],
+    [new UntrustedCertificate("not trusted"), "freighter.untrusted_certificate"],
+    [new NoTLS("no TLS"), "freighter.no_tls"],
+    [new KeyExchangeRefused("refused"), "freighter.key_exchange_refused"],
+    [new RequiresTLS("uses TLS"), "freighter.requires_tls"],
+    [new Interrupted("stopped"), "freighter.interrupted"],
+  ])("encoding and decoding %s", (error, type) => {
+    const encoded = errors.encode(error);
+    expect(encoded).toMatchObject({ type, data: error.message });
+    const decoded = errors.decode(encoded);
+    expect(decoded).toBeInstanceOf(error.constructor);
+    expect(decoded?.message).toEqual(error.message);
   });
 
   test("an Unreachable message ends with its hint", () => {

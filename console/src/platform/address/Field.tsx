@@ -9,11 +9,34 @@
 
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
-import { Input } from "@synnaxlabs/lyra/input";
 import type { deep, net } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
-const PORT_BOUNDS = { lower: 1, upper: 65535 };
+import { PortInput } from "@/platform/address/Port";
+
+export interface PortFieldProps {
+  /** The path to the port in the form values. */
+  path: deep.Target<number | undefined>;
+  /** The port that an empty field takes. */
+  defaultPort: number;
+}
+
+/** A port field. An empty field removes the port, so its owner takes the default. */
+export const PortField = ({ path, defaultPort }: PortFieldProps): ReactElement => {
+  const { remove } = Form.useContext();
+  return (
+    <Form.Field<number | undefined> path={path} label="Port" padHelpText={false}>
+      {({ value, onChange }) => (
+        <PortInput
+          value={value}
+          onChange={onChange}
+          onClear={() => remove(path)}
+          placeholder={String(defaultPort)}
+        />
+      )}
+    </Form.Field>
+  );
+};
 
 export interface FieldProps {
   /** The path to the address in the form values. */
@@ -29,30 +52,15 @@ export const Field = ({
   path,
   defaultPort,
   autoFocus = false,
-}: FieldProps): ReactElement => {
-  const { remove } = Form.useContext();
-  return (
-    <Flex.Box x>
-      <Form.TextField
-        path={path.host}
-        label="Host"
-        padHelpText={false}
-        grow
-        inputProps={{ autoFocus }}
-      />
-      <Form.Field<number | undefined> path={path.port} label="Port" padHelpText={false}>
-        {({ value, onChange }) => (
-          <Input.Numeric
-            value={value}
-            onChange={onChange}
-            onClear={() => remove(path.port)}
-            placeholder={String(defaultPort)}
-            showDragHandle={false}
-            bounds={PORT_BOUNDS}
-            integer
-          />
-        )}
-      </Form.Field>
-    </Flex.Box>
-  );
-};
+}: FieldProps): ReactElement => (
+  <Flex.Box x>
+    <Form.TextField
+      path={path.host}
+      label="Host"
+      padHelpText={false}
+      grow
+      inputProps={{ autoFocus }}
+    />
+    <PortField path={path.port} defaultPort={defaultPort} />
+  </Flex.Box>
+);

@@ -917,6 +917,9 @@ class Client:
     def on_create(self, f: Callable[[Range], None]) -> Callable[[Latest], None]:
         @functools.wraps(f)
         def wrapper(state: Latest) -> None:
-            f(self._sugar([Payload.model_validate(state[_RANGE_SET_CHANNEL])])[0])
+            # One commit sets every range it holds in one frame.
+            samples = state.series(_RANGE_SET_CHANNEL)
+            for r in self._sugar([Payload.model_validate(s) for s in samples]):
+                f(r)
 
         return self._signals.on([_RANGE_SET_CHANNEL], filter_f=lambda s: True)(wrapper)

@@ -329,7 +329,7 @@ var _ = Describe("Statement", func() {
 				},
 				Entry("folded literal", "gain := 42.0", "gain", func(s *symbol.Symbol) {
 					Expect(s.IsLiteral()).To(BeTrue())
-					Expect(s.DefaultValue).ToNot(BeNil())
+					Expect(s.DefaultValue).To(Equal(42.0))
 				}),
 				Entry(
 					"computed literal",
@@ -345,7 +345,7 @@ var _ = Describe("Statement", func() {
 					"alias",
 					func(s *symbol.Symbol) {
 						Expect(s.IsChannelReadWrite()).To(BeTrue())
-						Expect(s.SourceID).ToNot(BeNil())
+						Expect(s.SourceID).To(HaveValue(Equal(0)))
 					},
 				),
 				Entry(

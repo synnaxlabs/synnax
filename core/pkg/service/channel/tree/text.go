@@ -85,7 +85,6 @@ type change struct {
 	rebind map[string]set.Set[channel.Key]
 }
 
-// equal reports whether c and o make the same change.
 func (c change) equal(o change) bool {
 	return maps.Equal(c.channels, o.channels) &&
 		maps.Equal(c.prefixes, o.prefixes) &&

@@ -20,17 +20,17 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Translator", func() {
 	newBus := func() bus.Bus {
 		return bus.Bus{
-			Key:       uuid.New(),
-			Rack:      rack.NewKey(1, 2),
-			Name:      "Engine bus",
-			Backend:   bus.BackendSocketcan,
-			Interface: "can0",
-			Bitrate:   500000,
+			Key:     uuid.New(),
+			Rack:    rack.NewKey(1, 2),
+			Name:    "Engine bus",
+			Adapter: bus.Adapter{Variant: bus.SocketcanAdapter{Interface: "can0"}},
+			Bitrate: 500000,
 		}
 	}
 
@@ -58,17 +58,12 @@ var _ = Describe("Translator", func() {
 		Expect(pb.BusFromPB(MustSucceed(pb.BusToPB(b)))).To(Equal(b))
 	})
 
-	It("Should reject a backend that has no protobuf enum", func() {
-		b := newBus()
-		b.Backend = "pcan"
-		Expect(pb.BusToPB(b)).Error().
-			To(MatchError(ContainSubstring("unrecognized bus.Backend")))
-	})
-
-	It("Should reject a protobuf bus with an unspecified backend", func() {
+	It("Should reject a protobuf adapter with no variant", func() {
 		encoded := MustSucceed(pb.BusToPB(newBus()))
-		encoded.Backend = pb.Backend_BACKEND_UNSPECIFIED
-		Expect(pb.BusFromPB(encoded)).Error().
-			To(MatchError(ContainSubstring("unrecognized Backend")))
+		encoded.Adapter = &pb.Adapter{}
+		Expect(pb.BusFromPB(encoded)).Error().To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("Adapter: no variant set")),
+		))
 	})
 })

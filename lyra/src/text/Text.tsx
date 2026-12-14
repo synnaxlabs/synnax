@@ -35,8 +35,9 @@ export type Variant = "prose" | "numeric" | "code" | "keyboard" | "link";
 export type Overflow = "fade" | "clip" | "nowrap" | "wrap";
 
 /**
- * The text-specific props {@link TextProps} adds. Text is a flex box, so it also takes
- * every {@link Flex.BoxExtensionProps} for laying out icons beside a label.
+ * The text-specific props {@link TextProps} adds. Text is a flex box unless `flow` is
+ * set, so it also takes every {@link Flex.BoxExtensionProps} for laying out icons
+ * beside a label.
  */
 export interface ExtensionProps
   extends Flex.BoxExtensionProps, Pick<AnchorProps, "href" | "target" | "rel"> {
@@ -53,6 +54,11 @@ export interface ExtensionProps
   defaultEl?: Generic.ElementType;
   /** What to do with text that outruns its box. */
   overflow?: Overflow;
+  /**
+   * Lays the children out as running text, not as a flex row, so an inline child such
+   * as {@link Code} wraps with the words.
+   */
+  flow?: boolean;
   /** Tints the text with a status color. */
   status?: Status.Variant;
   /** Truncates past this many lines, fading the end of the last one. */
@@ -138,8 +144,9 @@ const formatStyle = (
 };
 
 /**
- * Renders text at a step on the shared type scale. It is also a flex box, so icons and
- * a label lay out inside one element with no wrapper.
+ * Renders text at a step on the shared type scale. It is a flex box, so icons and a
+ * label lay out inside one element with no wrapper. With `flow`, it lays out as running
+ * text, so an inline {@link Code} wraps with the words.
  *
  * @example <Text.Text level="h3">Ranges</Text.Text>
  * @example <Text.Text level="p" overflow="fade"><Icon.Range />{name}</Text.Text>
@@ -153,6 +160,7 @@ export const Text = <E extends Generic.ElementType = "p">({
   el,
   variant,
   overflow,
+  flow = false,
   href,
   autoFormatHref,
   status,
@@ -172,6 +180,7 @@ export const Text = <E extends Generic.ElementType = "p">({
         variant != null && CSS.BM("text", variant),
         CSS.BM("text", level),
         overflow != null && CSS.BM("text", "overflow", overflow),
+        flow && CSS.BM("text", "flow"),
         lineClamp != null && CSS.BM("text", "line-clamp"),
         status != null && CSS.M("status", status),
         className,
@@ -187,3 +196,19 @@ export const Text = <E extends Generic.ElementType = "p">({
     </Flex.Box>
   );
 };
+
+/** Props for {@link Code}, on top of the props of a code element. */
+export interface CodeProps extends ComponentPropsWithoutRef<"code"> {}
+
+/**
+ * A code token inside a sentence, such as a flag, a path, or a variable. It takes the
+ * size and weight of the text around it and moves to the next line whole. Only a token
+ * longer than the line breaks. Put it in a
+ * {@link Text} with `flow`, so it wraps with the words.
+ *
+ * @example
+ * <Text.Text flow>Start the Core with <Text.Code>--insecure</Text.Code>.</Text.Text>
+ */
+export const Code = ({ className, ...rest }: CodeProps): ReactElement => (
+  <code className={CSS.cls(CSS.BE("text", "code"), className)} {...rest} />
+);

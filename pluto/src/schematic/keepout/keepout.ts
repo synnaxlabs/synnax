@@ -12,8 +12,8 @@ import { createContext, type RefObject, use, useLayoutEffect } from "react";
 
 /**
  * Store holds, for each node, the boxes outside its body that lines keep clear of: its
- * name, and a drawing that spills over it. Each box is relative to the node's top left,
- * in diagram units.
+ * name, a drawing that spills over it, and the supports of a tank. Each box is relative
+ * to the node's top left, in diagram units.
  */
 export interface Store {
   subscribe: (onChange: () => void) => () => void;
@@ -41,13 +41,14 @@ const sameBoxes = (a: box.Box[], b: box.Box[]): boolean =>
   );
 
 /**
- * PART selects the name of a symbol, and a drawing that its frame lets spill over the
- * node, as a line part drawn for a wide pipe does. Lines keep clear of these only:
- * status badges come and go with live data and control, and lines must not move when
- * they do.
+ * PART selects the name of a symbol, a drawing that its frame lets spill over the node,
+ * as a line part drawn for a wide pipe does, and each support of a tank. Lines keep
+ * clear of these only: status badges come and go with live data and control, and lines
+ * must not move when they do.
  */
 const PART =
-  ".pluto-grid__item > .pluto-symbol__label, .pluto-custom-drawing__frame > svg";
+  ".pluto-grid__item > .pluto-symbol__label, .pluto-custom-drawing__frame > svg, " +
+  ".pluto-tank__support";
 
 const nodeOf = (inner: RefObject<Element | null>): HTMLElement | null =>
   inner.current?.closest<HTMLElement>(".react-flow__node") ?? null;

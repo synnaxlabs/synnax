@@ -9,7 +9,6 @@
 
 import { theme as baseTheme } from "@synnaxlabs/lyra/theme";
 import {
-  border,
   bounds,
   box,
   color,
@@ -65,9 +64,10 @@ export const scaleStateZ = staleness.stateZ.extend({
   // box alongside the bar for the scale.
   externalScale: z.boolean().default(false),
   borderRadius: z.number().default(2),
-  // Per-corner pixel radii used to clip the fill to a rounded container (a tank).
-  // When unset the fill uses the uniform borderRadius above.
-  cornerRadii: border.radiusZ.optional(),
+  // The outline of the container that holds the fill (a tank), as SVG path data from
+  // the top left of the bar. The fill and its surface stay inside it. When unset the
+  // fill uses the uniform borderRadius above.
+  outline: z.string().optional(),
   // Draws a line along the top of the fill, as the surface of a liquid in a vessel.
   showSurface: z.boolean().default(false),
   level: text.levelZ.default("small"),
@@ -479,21 +479,12 @@ export class Scale
             width: length,
             height: box.height(bar),
           });
-    const { cornerRadii } = this.state;
-    if (cornerRadii != null) {
-      // Scissor to the filled rectangle so the liquid surface is flat, then fill the
-      // full rounded bar so the tank's rounded corners are preserved at the fill edges.
-      const restore = canvas.scissor(region);
-      canvas.beginPath();
-      canvas.roundRect(
-        box.left(bar),
-        box.top(bar),
-        box.width(bar),
-        box.height(bar),
-        draw2d.domRadii(cornerRadii),
-      );
-      canvas.fillStyle = color.hex(fillColor);
-      canvas.fill();
+    const { outline } = this.state;
+    if (outline != null) {
+      // The filled rectangle keeps the liquid surface flat, and the outline keeps the
+      // shape of the tank at its edges.
+      const restore = canvas.clipPath(outline, box.topLeft(bar));
+      canvas.box({ region, fill: fillColor });
       restore();
       return;
     }
@@ -505,9 +496,12 @@ export class Scale
    * bar's corners, lighter than the fill, or darker where the fill is already light.
    */
   private renderSurface(canvas: draw2d.Canvas, bar: box.Box, ratio: number): void {
-    const { cornerRadii, borderRadius } = this.state;
+    const { outline, borderRadius } = this.state;
     const value = this.valuePosition(bar, ratio);
-    const restore = canvas.scissor(bar, xy.ZERO, cornerRadii ?? borderRadius);
+    const restore =
+      outline != null
+        ? canvas.clipPath(outline, box.topLeft(bar))
+        : canvas.scissor(bar, xy.ZERO, borderRadius);
     canvas.beginPath();
     if (this.state.direction === "y") {
       canvas.moveTo(box.left(bar), value);

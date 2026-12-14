@@ -19,6 +19,7 @@ import {
   disposable,
   observe,
   record,
+  runtime,
   sleep,
   TimeSpan,
   TimeStamp,
@@ -39,13 +40,13 @@ import { channel } from "@/channel";
 import { color } from "@/color";
 import { connection } from "@/connection";
 import { control } from "@/control";
-import { device } from "@/device";
 import { enumeration } from "@/enumeration";
 import { env } from "@/env";
 import {
   createErrorsMiddleware,
   isConnectionError,
   UnsupportedRuntimeError,
+  ValidationError,
 } from "@/errors";
 import { ethercat } from "@/ethercat";
 import { framer } from "@/framer";
@@ -230,7 +231,8 @@ interface ClientParams extends Omit<
  * SYNNAX_CLIENT_API_KEY, SYNNAX_CLIENT_INSECURE, and SYNNAX_CLIENT_CA_CERT environment
  * variables fill the fields left out, and so do their deprecated names without
  * SYNNAX_CLIENT_ (with SYNNAX_SECURE for SYNNAX_CLIENT_INSECURE) when the new name is
- * unset. With no host from either, Synnax Desktop on this computer fills them.
+ * unset. With no host from either, Synnax Desktop on this computer fills them. A page,
+ * such as a browser or an Electron renderer, reads neither.
  */
 export interface ConstructorParams extends Omit<SynnaxParams, "host" | "port"> {
   host?: string;
@@ -300,7 +302,7 @@ const RESOURCE_CHANNELS: Record<resource.Type, resource.Channels | null> = {
   ),
   channel: changes(channel.ACTION_CHANNEL_NAME, channel.DELETE_CHANNEL_NAME),
   color: changes(color.ACTION_CHANNEL_NAME, color.DELETE_CHANNEL_NAME),
-  device: changes(device.ACTION_CHANNEL_NAME, device.DELETE_CHANNEL_NAME),
+  device: null,
   enumeration: changes(
     enumeration.ACTION_CHANNEL_NAME,
     enumeration.DELETE_CHANNEL_NAME,
@@ -403,7 +405,6 @@ export default class Synnax extends framer.Client {
   readonly statuses: status.Client;
   readonly tasks: task.Client;
   readonly racks: rack.Client;
-  readonly devices: device.Client;
   readonly ethercat: ethercat.Client;
   readonly http: http.Client;
   readonly kafka: kafka.Client;
@@ -489,20 +490,22 @@ export default class Synnax extends framer.Client {
    * valid, if insecure and secure disagree, if SYNNAX_CLIENT_CA_CERT is set with
    * SYNNAX_CLIENT_INSECURE true, if the SYNNAX_CLIENT_CA_CERT file is missing, empty,
    * not PEM text, or cannot be read, if the desktop.json of Synnax Desktop cannot be
-   * read, if Synnax Desktop is too old, or if props.tlsProxy is set with
-   * props.insecure true or props.secure false.
+   * read, if Synnax Desktop is too old, if props.tlsProxy is set with props.insecure
+   * true or props.secure false, or if props.caCert is set in Deno or in a page, such as
+   * a browser or an Electron renderer.
    * @throws {Error} if props.caCert is set with props.insecure true or with
-   * props.tlsProxy, in a browser, or in Deno, or if props.tlsProxy is not an http or
-   * https URL.
+   * props.tlsProxy, or if props.tlsProxy is not an http or https URL.
    * @throws {Error} in Node, if HTTP_PROXY or HTTPS_PROXY is set to a value that is not
    * an http or https URL.
    */
   constructor(params: ConstructorParams = {}) {
     checkRuntime();
+    // A page, such as an Electron renderer with nodeIntegration, reads no variables.
+    const node = runtime.usesNodeNetwork();
     const system = env.nodeSystem();
     const { loadAPIKey, ...resolved } = env.resolveParams(
       params,
-      globalThis.process?.env,
+      node ? globalThis.process?.env : undefined,
       system,
     );
     const parsedParams = zod.parse(constructorParamsZ, resolved);
@@ -516,9 +519,15 @@ export default class Synnax extends framer.Client {
     } = parsedParams;
     const address = new url.URL({ host, port: Number(port) });
     const { caCert } = parsedParams;
+    if (caCert != null && !node)
+      throw new ValidationError(
+        "A page, such as a browser or an Electron renderer, cannot use caCert. Add " +
+          "the CA certificate to the operating system certificate store, or connect " +
+          "from the Electron main process.",
+      );
     // Deno's WebSocket cannot use the CA, so the client's change stream never opens.
     if (caCert != null && system?.caCertUnsupported === true)
-      throw new Error(
+      throw new ValidationError(
         "Deno cannot use caCert. Leave it out and start Deno with --cert <file>.",
       );
     const { tlsProxy } = parsedParams;
@@ -642,7 +651,9 @@ export default class Synnax extends framer.Client {
       setGroup: {
         channel: (keys, to) => this.channels.setGroupRequest(keys.map(Number), to),
         color: (keys, to) => this.colors.setGroupRequest(keys, to),
-        device: (keys, to) => this.devices.setGroupRequest(keys, to),
+        device: () => {
+          throw new Error("a legacy device cannot move");
+        },
         ethercat_master: (keys, to) => this.ethercat.masters.setGroupRequest(keys, to),
         http_server: (keys, to) => this.http.servers.setGroupRequest(keys, to),
         kafka_cluster: (keys, to) => this.kafka.clusters.setGroupRequest(keys, to),
@@ -708,11 +719,6 @@ export default class Synnax extends framer.Client {
     this.racks = new rack.Client({
       unary,
       tasks: this.tasks,
-      cache,
-      statuses: this.statuses,
-    });
-    this.devices = new device.Client({
-      unary,
       cache,
       statuses: this.statuses,
     });

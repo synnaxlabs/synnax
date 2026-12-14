@@ -33,7 +33,7 @@ import (
 var _ = Describe("Start", func() {
 	// holdShutdown opens a request to a route of the Core at addr that reads its body,
 	// and leaves the body unsent. The Core waits on the request when it shuts down,
-	// until its 5s read timeout from the request ends it, so stop signals sent in that
+	// until its 10s read timeout from the request ends it, so stop signals sent in that
 	// window reach a shutting-down Core.
 	holdShutdown := func(addr string) {
 		GinkgoHelper()
