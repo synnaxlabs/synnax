@@ -14,6 +14,7 @@ import (
 	"encoding/binary"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -306,6 +307,27 @@ var _ = Describe("Switch", func() {
 				Expect(prepared()).To(Equal([]uint64{4}))
 				_, switched := calls.get()
 				Expect(switched).To(BeEmpty())
+			})
+
+			It("Should refuse an entry for space with the error that kept the next "+
+				"file from being made", func() {
+				wait, failed := make(chan struct{}), make(chan uint64, 4)
+				answer := sync.OnceFunc(func() { close(wait) })
+				open(func(next uint64) {
+					<-wait
+					l.Prepared(next, syscall.ENOSPC)
+					failed <- next
+				})
+				DeferCleanup(answer)
+				big := commitEntry(logSize - reserve)
+				Expect(l.Append(big).Wait()).Error().To(MatchError(HaveSuffix(full)))
+				answer()
+				Eventually(failed).Should(Receive(Equal(uint64(generation + 1))))
+				Expect(l.Append(commitEntry(64)).Wait()).Error().To(And(
+					MatchError(ContainSubstring("log file is full")),
+					MatchError(ContainSubstring("the file of log 4 is not ready")),
+					MatchError(syscall.ENOSPC),
+				))
 			})
 
 			It("Should ask again once for a failed next file, on the first frame past "+
