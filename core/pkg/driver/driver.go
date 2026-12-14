@@ -188,42 +188,58 @@ var _ config.Config[Config] = Config{}
 // integrations returns the integrations that the embedded Driver runs on the platform
 // goos, which takes the values of runtime.GOOS.
 func integrations(goos string) []string {
-	integrations := []string{
-		"arc",
-		"ethercat",
-		"file",
-		"http",
-		"labjack",
-		"modbus",
-		"opc",
-		"serial",
-		"tcp",
-		"udp",
-		"websocket",
+	runs := []rack.Integration{
+		rack.IntegrationArc,
+		rack.IntegrationEtherCAT,
+		rack.IntegrationFile,
+		rack.IntegrationHTTP,
+		rack.IntegrationLabjack,
+		rack.IntegrationModbus,
+		rack.IntegrationOpc,
+		rack.IntegrationSerial,
+		rack.IntegrationTCP,
+		rack.IntegrationUDP,
+		rack.IntegrationWebsocket,
 	}
 	switch goos {
 	case "linux":
-		integrations = append(integrations, "can", "ni")
+		runs = append(runs, rack.IntegrationCAN, rack.IntegrationNI)
 	case "windows":
-		integrations = append(integrations, "ni")
+		runs = append(runs, rack.IntegrationNI)
 	}
-	slices.Sort(integrations)
-	return integrations
+	names := lo.Map(runs, func(i rack.Integration, _ int) string { return string(i) })
+	slices.Sort(names)
+	return names
+}
+
+// Integrations returns each integration that the embedded Driver runs on some
+// platform.
+func Integrations() []string {
+	all := lo.Uniq(append(integrations("linux"), integrations("windows")...))
+	slices.Sort(all)
+	return all
 }
 
 // ResolveIntegrations returns the integrations that the embedded Driver runs on goos:
 // each one that enabled holds when it holds any, and otherwise each one that disabled
-// does not hold. It leaves out an integration that the Driver does not run on goos.
-func ResolveIntegrations(goos string, enabled, disabled []string) []string {
-	runs := integrations(goos)
+// does not hold. It also returns the names in enabled or disabled that the Driver does
+// not run on goos, which it ignores.
+func ResolveIntegrations(
+	goos string,
+	enabled, disabled []string,
+) (runs, ignored []string) {
+	available := integrations(goos)
+	ignored = lo.Uniq(lo.Reject(append(slices.Clone(enabled), disabled...),
+		func(i string, _ int) bool { return lo.Contains(available, i) },
+	))
 	if len(enabled) > 0 {
 		return lo.Filter(lo.Uniq(enabled), func(i string, _ int) bool {
-			return lo.Contains(runs, i)
-		})
+			return lo.Contains(available, i)
+		}), ignored
 	}
-	return lo.Filter(runs, func(i string, _ int) bool {
+	return lo.Filter(available, func(i string, _ int) bool {
 		return !lo.Contains(disabled, i)
-	})
+	}), ignored
 }
 
 func defaultConfig() Config {

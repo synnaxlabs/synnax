@@ -615,17 +615,25 @@ func BootupCore(
 
 	licenseInfo := serviceLayer.License.Retrieve()
 	covered := licenseInfo.State == license.StateOk
+	integrations, ignored := driver.ResolveIntegrations(
+		runtime.GOOS,
+		cfg.enabledIntegrations,
+		cfg.disabledIntegrations,
+	)
+	for _, i := range ignored {
+		cfg.L.Warn(
+			"integration is not available on this platform, ignoring",
+			zap.String("integration", i),
+			zap.String("platform", runtime.GOOS),
+		)
+	}
 	if embeddedDriver, err := driver.Open(
 		stop,
 		driver.Config{
-			Enabled:  new(!*cfg.noDriver),
-			Insecure: cfg.insecure,
-			License:  serviceLayer.License,
-			Integrations: driver.ResolveIntegrations(
-				runtime.GOOS,
-				cfg.enabledIntegrations,
-				cfg.disabledIntegrations,
-			),
+			Enabled:             new(!*cfg.noDriver),
+			Insecure:            cfg.insecure,
+			License:             serviceLayer.License,
+			Integrations:        integrations,
 			Instrumentation:     cfg.Child("driver"),
 			Address:             advertised,
 			RackKey:             serviceLayer.Rack.EmbeddedKey,
