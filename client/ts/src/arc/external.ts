@@ -15,7 +15,6 @@ export * from "@/arc/directory";
 export * from "@/arc/graph";
 export * from "@/arc/identifier";
 export * from "@/arc/ir";
-export * from "@/arc/module";
 export * from "@/arc/program";
 export * from "@/arc/task";
 export * from "@/arc/text";
