@@ -11,7 +11,7 @@ package storage
 
 import (
 	"os"
-	"path"
+	"path/filepath"
 	"strings"
 
 	"github.com/synnaxlabs/cesium"
@@ -70,7 +70,7 @@ func (b *Backups) checkVersion(cfg LayerConfig) (*Update, error) {
 			return nil, err
 		}
 	}
-	hasMetadata, err := b.fs.Exists(kvDir)
+	hasMetadata, err := b.holdsKV()
 	if err != nil {
 		return nil, err
 	}
@@ -150,19 +150,22 @@ func (b *Backups) noDataError(name string) error {
 	return errors.Newf(
 		"no data at %s: mount its disk, or put the directory back. To start with no "+
 			"data, move the data directory away",
-		path.Join(b.cfg.Dirname, name),
+		filepath.Join(b.cfg.Dirname, name),
 	)
 }
 
+// holdsKV reports whether the key-value store holds a database.
+func (b *Backups) holdsKV() (bool, error) {
+	fs := b.cfg.KVFS
+	return pebblekv.Exists(fs.PathJoin(b.cfg.Dirname, kvDir), fs)
+}
+
 // checkKV fails when the data directory has lost its key-value store, such as while the
-// disk of the store is not mounted. There is then no database in the store, although
-// the time-series engine holds a channel, which a Core makes only after the store.
+// disk of the store is not mounted. The store is then a link to nothing, or it holds no
+// database although the time-series engine holds a channel, which a Core makes only
+// after the store. It makes each store directory that is missing.
 func (b *Backups) checkKV() error {
-	exists, err := pebblekv.Exists(
-		b.cfg.LockFS.PathJoin(b.cfg.Dirname, kvDir),
-		b.cfg.LockFS,
-	)
-	if err != nil || exists {
+	if holdsKV, err := b.holdsKV(); err != nil || holdsKV {
 		return err
 	}
 	ts, err := b.openStore(cesiumDir)

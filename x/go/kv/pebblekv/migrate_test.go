@@ -102,6 +102,17 @@ var _ = Describe("Migrate", func() {
 			Entry("in the newest format", pebblev1.FormatNewest),
 		)
 
+		It("Should find a database in a format that this Pebble cannot open", func() {
+			writeFile := func(name string) {
+				GinkgoHelper()
+				Expect(os.WriteFile(filepath.Join(tempDir, name), nil, 0o600)).
+					To(Succeed())
+			}
+			writeFile("marker.format-version.000001.999")
+			writeFile("marker.manifest.000001.MANIFEST-000001")
+			Expect(pebblekv.Exists(tempDir, vfs.Default)).To(BeTrue())
+		})
+
 		It("Should find none in an empty directory", func() {
 			Expect(pebblekv.Exists(tempDir, vfs.Default)).To(BeFalse())
 		})

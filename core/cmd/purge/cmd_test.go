@@ -270,17 +270,14 @@ var _ = Describe("Purge", func() {
 		),
 	)
 
-	It("Should not list the data of a Core whose metadata disk is missing", func(
-		ctx SpecContext,
-	) {
-		dir := createKept(ctx)
+	It("Should not list the data of a Core whose metadata disk is missing", func() {
 		kv := filepath.Join(dir, "kv")
 		Expect(os.RemoveAll(kv)).To(Succeed())
 		// The mount point of a disk that is not mounted.
 		Expect(os.Mkdir(kv, 0o700)).To(Succeed())
-		Expect(runPurge(dir)).Error().
+		Expect(run()).Error().
 			To(MatchError(ContainSubstring("no data at %s: mount its disk", kv)))
-		Expect(entries(kv)).To(BeEmpty())
+		Expect(os.ReadDir(kv)).To(BeEmpty())
 	})
 
 	It("Should refuse an argument that is not a channel key", func() {

@@ -13,7 +13,6 @@ import (
 	"context"
 	"io/fs"
 	"os"
-	"path"
 	"path/filepath"
 
 	pebblev1 "github.com/cockroachdb/pebble"
@@ -238,17 +237,6 @@ var _ = Describe("Recorded version", func() {
 		Entry("dev build with a numeric commit", "0.0.0-dev.0123456"),
 	)
 
-	It("Should start on a data directory with no stores as on a new one", func(
-		ctx SpecContext,
-	) {
-		Expect(os.MkdirAll(dir, 0o700)).To(Succeed())
-		Expect(os.WriteFile(filepath.Join(dir, "VERSION"), []byte("0.59.0"), 0o600)).
-			To(Succeed())
-		openAt(ctx, dir, "0.60.0")
-		Expect(recordedVersion(dir)).To(Equal("0.60.0"))
-		Expect(entries(filepath.Join(dir, "backups"))).To(BeEmpty())
-	})
-
 	It("Should keep the metadata of a store in the oldest format", func(
 		ctx SpecContext,
 	) {
@@ -278,7 +266,7 @@ var _ = Describe("Recorded version", func() {
 			)).Error().To(And(
 				MatchError(ContainSubstring(
 					"no data at %s: mount its disk, or put the directory back",
-					path.Join(dir, missing),
+					filepath.Join(dir, missing),
 				)),
 				// A service does not start again after a refusal, and the disk can
 				// mount late.
@@ -296,7 +284,7 @@ var _ = Describe("Recorded version", func() {
 	)
 
 	DescribeTable(
-		"Should refuse to start while the key-value store is missing",
+		"Should not start while the key-value store is missing",
 		func(ctx SpecContext, version string, linked, mountPoint bool) {
 			l := openLayer(ctx, dir, "0.60.0")
 			Expect(l.KV.Set(ctx, []byte("key"), []byte("before"))).To(Succeed())
@@ -318,7 +306,7 @@ var _ = Describe("Recorded version", func() {
 				MatchError(ContainSubstring(
 					"no data at %s: mount its disk, or put the directory back. To "+
 						"start with no data, move the data directory away",
-					path.Join(dir, "kv"),
+					filepath.Join(dir, "kv"),
 				)),
 				Not(beRefused()),
 			))
@@ -350,10 +338,13 @@ var _ = Describe("Recorded version", func() {
 			}
 			openAt(ctx, dir, "0.60.0")
 			Expect(recordedVersion(dir)).To(Equal("0.60.0"))
+			Expect(entries(filepath.Join(dir, "backups"))).To(BeEmpty())
 		},
 		Entry("after a first start that stopped before the stores", "0.60.0"),
 		Entry("after a first start that stopped in the store", "0.60.0", "kv"),
-		Entry("at the first start of a new version", "0.59.0", "kv", "cesium"),
+		Entry("at the first start of a new version", "0.59.0"),
+		Entry("at the first start of a new version, with empty stores",
+			"0.59.0", "kv", "cesium"),
 	)
 
 	It("Should not open data with an invalid recorded version", func(ctx SpecContext) {

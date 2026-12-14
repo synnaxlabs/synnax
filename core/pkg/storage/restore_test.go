@@ -12,7 +12,6 @@ package storage_test
 import (
 	"archive/tar"
 	"os"
-	"path"
 	"path/filepath"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -180,7 +179,7 @@ var _ = Describe("Restore", func() {
 			}
 			names, data := entries(dir), files(filepath.Join(dir, other))
 			Expect(newBackups(dir).Restore(name)).Error().To(MatchError(
-				ContainSubstring("no data at %s: mount its", path.Join(dir, store)),
+				ContainSubstring("no data at %s: mount", filepath.Join(dir, store)),
 			))
 			Expect(entries(dir)).To(Equal(names))
 			Expect(files(filepath.Join(dir, other))).To(Equal(data))
@@ -194,6 +193,20 @@ var _ = Describe("Restore", func() {
 		Entry("the key-value store, with an empty mount point", "kv", "cesium", true),
 		Entry("the time-series engine, with no mount point", "cesium", "kv", false),
 	)
+
+	It("Should restore over a store in a format that this Core cannot open", func(
+		ctx SpecContext,
+	) {
+		openAt(ctx, dir, "0.59.0")
+		openAt(ctx, dir, "0.60.0")
+		writeFile(filepath.Join(dir, "kv", "marker.format-version.999999.999"), "")
+		Expect(storage.OpenLayer(
+			ctx,
+			storage.LayerConfig{Dirname: dir, Version: "0.59.0"},
+		)).Error().To(beRefused())
+		MustSucceed(newBackups(dir).Restore(onlyBackup(dir)))
+		openAt(ctx, dir, "0.59.0")
+	})
 
 	It("Should make the key-value store again when a person removed it", func(
 		ctx SpecContext,

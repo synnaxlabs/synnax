@@ -64,7 +64,7 @@ func (b *Backups) Restore(name string) (Restored, error) {
 
 // locked runs f while it holds the lock on the data directory.
 func (b *Backups) locked(f func() (Restored, error)) (res Restored, err error) {
-	lock, err := acquireLock(b.cfg.Dirname, b.cfg.LockFS)
+	lock, err := acquireLock(b.cfg.Dirname, b.cfg.KVFS)
 	if err != nil {
 		return Restored{}, err
 	}
@@ -200,14 +200,15 @@ func (b *Backups) extract(name string) (xfs.FS, error) {
 	return dst, nil
 }
 
-// checkStores fails when the disk of a store is not mounted, which leaves a link or an
-// empty directory. With no entry for the key-value store, a person removed it, or an
-// earlier Restore moved it aside and stopped, so a Restore makes it again.
+// checkStores fails when the time-series engine is a link to nothing, or when checkKV
+// fails. With no entry for the key-value store, a person removed it, or an earlier
+// Restore moved it aside and stopped, so a Restore makes it again.
 func (b *Backups) checkStores() error {
 	if _, err := b.openStore(cesiumDir); err != nil {
 		return err
 	}
-	entries, err := b.cfg.LockFS.List(b.cfg.Dirname)
+	// KVFS lists a link to nothing, which b.fs skips.
+	entries, err := b.cfg.KVFS.List(b.cfg.Dirname)
 	if err != nil || !slices.Contains(entries, kvDir) {
 		return err
 	}

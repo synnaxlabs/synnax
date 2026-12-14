@@ -515,12 +515,12 @@ Is there another Synnax node using the same directory?
 // wrote, or that cfg.Version failed to update. It also fails while the metadata is on a
 // disk that is not mounted. It undoes an update that did not commit, and starts an
 // update of data that an older Core opened.
-func checkData(cfg LayerConfig, lockFS vfs.FS, fs xfs.FS) (*Update, error) {
+func checkData(cfg LayerConfig, kvFS vfs.FS, fs xfs.FS) (*Update, error) {
 	backups, err := NewBackups(BackupsConfig{
 		Instrumentation: cfg.Child("backups"),
 		Dirname:         cfg.Dirname,
 		FS:              fs,
-		LockFS:          lockFS,
+		KVFS:            kvFS,
 	})
 	if err != nil {
 		return nil, err
