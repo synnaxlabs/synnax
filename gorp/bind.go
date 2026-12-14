@@ -114,8 +114,10 @@ func resetIn[T any](s *[]T, n int) {
 	*s = (*s)[:0]
 }
 
-// blockSize is the most pointer entries that a read allocates at once, unless the query
-// that owns the read keeps no entry after it ends.
+// blockSize is the most pointer entries that a read allocates at once. A query that
+// keeps
+// no entry after it ends doubles each next block instead, since no kept entry holds a
+// large block alive.
 const blockSize = 32
 
 // newBlock returns an addressable array of n values of typ. An array of at most
@@ -262,8 +264,11 @@ func (s *sink[K, E]) nextSlot() reflect.Value {
 		n := 1
 		if s.entries != nil {
 			n = blockSize
-			if s.left > 0 && (s.owned || s.left < n) {
-				n = s.left
+			if s.owned && s.block.IsValid() {
+				n = max(n, 2*s.block.Len())
+			}
+			if s.left > 0 {
+				n = min(n, s.left)
 			}
 		}
 		s.block = newBlock(reflect.TypeFor[E]().Elem(), n)

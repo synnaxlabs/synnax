@@ -1206,6 +1206,27 @@ var _ = Describe("Index", func() {
 			)
 
 			It(
+				"Should read the bound values of a table smaller than the limit",
+				func(ctx SpecContext) {
+					var want []*indexedEntry
+					Expect(table.NewRetrieve().
+						OrderBy(scoreIdx.Ordered(gorp.DirectionAsc)).
+						Entries(&want).Exec(ctx, idxDB)).To(Succeed())
+					var res []indexedEntry
+					Expect(gorp.BindValues(
+						table.NewRetrieve().
+							OrderBy(scoreIdx.Ordered(gorp.DirectionAsc)).
+							Limit(math.MaxInt),
+						&res,
+					).Exec(ctx, idxDB)).To(Succeed())
+					Expect(res).To(HaveLen(len(want)))
+					for i, e := range want {
+						Expect(res[i]).To(Equal(*e))
+					}
+				},
+			)
+
+			It(
 				"Should sort an entry that moved after the walk found it into a full result",
 				func(ctx SpecContext) {
 					tx := idxDB.OpenTx()

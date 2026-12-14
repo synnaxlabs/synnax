@@ -11,6 +11,8 @@ package gorp_test
 
 import (
 	"context"
+	"math"
+	"runtime"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -268,6 +270,38 @@ var _ = Describe("Decoding into the caller's values", func() {
 					Expect(e.Score).To(Equal(want))
 					Expect(e.Optional).To(Equal(stored[e.ID-1].Optional))
 				}
+			},
+		)
+
+		It(
+			"Should not allocate an entry for each key that a delete does not find",
+			func(ctx SpecContext) {
+				missing := make([]int32, 0, 200_000)
+				for k := range int32(200_000) {
+					missing = append(missing, k+1000)
+				}
+				// Other goroutines allocate too, so each delete keeps its least of
+				// three
+				// runs.
+				allocated := func(keys []int32) uint64 {
+					least := uint64(math.MaxUint64)
+					for range 3 {
+						tx := db.OpenTx()
+						var before, after runtime.MemStats
+						runtime.ReadMemStats(&before)
+						Expect(pointers.NewDelete().
+							Where(gorp.MatchKeys[int32, *optionalEntry](keys...)).
+							Exec(ctx, tx)).To(Succeed())
+						runtime.ReadMemStats(&after)
+						Expect(tx.Close()).To(Succeed())
+						least = min(least, after.TotalAlloc-before.TotalAlloc)
+					}
+					return least
+				}
+				foundFirst := allocated(append([]int32{1}, missing...))
+				foundLast := allocated(append(missing, 1))
+				// An entry for each key would be 6.4 MB.
+				Expect(foundFirst).To(BeNumerically("~", foundLast, 3<<20))
 			},
 		)
 

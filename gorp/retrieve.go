@@ -628,7 +628,7 @@ func (r *Retrieve[K, E]) execOrdered(ctx context.Context, snap Snapshot) error {
 	// into the values that BindValues bound.
 	direct := !snapshot && r.entries.values != nil
 	if direct {
-		r.entries.ensureCap(r.limit)
+		r.entries.ensureCap(min(r.limit, minWalkBatch))
 		s.bind(&r.entries, false)
 	} else {
 		matched = make([]E, 0, min(r.limit, minWalkBatch))
