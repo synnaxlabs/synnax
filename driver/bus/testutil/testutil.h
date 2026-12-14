@@ -181,7 +181,9 @@ inline std::unique_ptr<common::WriteTask> write_task(
 /// @brief Lines is an ICD of lines such as "T,12.5" whose second item reads into
 /// channel 2.
 struct Lines {
+    /// @brief the ICD of the lines.
     synnax::icd::ICD ic;
+    /// @brief the entry that reads the second item of each line into channel 2.
     synnax::bus::ReadEntry entry;
 
     Lines() {
