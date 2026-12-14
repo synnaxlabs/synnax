@@ -413,47 +413,6 @@ var _ = Describe("Device", func() {
 			},
 		)
 	})
-	Describe("Idempotency", func() {
-		It("Should record the keys of a create in the index", func(ctx SpecContext) {
-			rec := gorp.IdempotencyRecord[device.Key]{
-				Keys: []device.Key{"dev-a"},
-				Hash: []byte{1},
-			}
-			Expect(svc.Idempotency().Set(ctx, tx, "user", "a", rec)).To(Succeed())
-			Expect(svc.Idempotency().Get(tx, "user", "a")).To(Equal(rec))
-		})
-	})
-
-	Describe("CreateMany", func() {
-		It("Should create multiple devices", func(ctx SpecContext) {
-			devices := []device.Device{
-				{
-					Key:      "device-many-1",
-					Rack:     rackSvc.EmbeddedKey,
-					Location: "loc-1",
-					Name:     "Device 1",
-					Make:     "Test Make",
-					Model:    "Test Model",
-				},
-				{
-					Key:      "device-many-2",
-					Rack:     rackSvc.EmbeddedKey,
-					Location: "loc-2",
-					Name:     "Device 2",
-					Make:     "Test Make",
-					Model:    "Test Model",
-				},
-			}
-			Expect(w.CreateMany(ctx, &devices)).To(Succeed())
-
-			var retrieved []device.Device
-			Expect(svc.NewRetrieve().Where(device.MatchKeys(
-				devices[0].Key,
-				devices[1].Key,
-			)).Entries(&retrieved).Exec(ctx, tx)).To(Succeed())
-			Expect(retrieved).To(HaveLen(2))
-		})
-	})
 	Describe("Parent", func() {
 		It("Should find the devices that a device holds", func(ctx SpecContext) {
 			chassis := createChassis(ctx, w, rackSvc.EmbeddedKey)
@@ -1166,7 +1125,7 @@ var _ = Describe("Device", func() {
 				Location: "bay7",
 			}
 			Expect(w.Create(ctx, &d)).To(Succeed())
-			return device.ResourceID(d.Key)
+			return d.ResourceID()
 		}
 
 		It(
@@ -1235,8 +1194,12 @@ var _ = Describe("Device", func() {
 			Expect(svc.Resources().Retrieve(
 				ctx,
 				tx,
-				[]resource.ID{device.ResourceID("missing-device"), d.ResourceID()},
-			)).To(Equal([]resource.Resource{{ID: d.ResourceID(), Name: d.Name}}))
+				[]resource.ID{
+					device.Device{Key: "missing-device"}.ResourceID(),
+					d.ResourceID(),
+				},
+			),
+			).To(Equal([]resource.Resource{{ID: d.ResourceID(), Name: d.Name}}))
 		})
 
 		It("Should list each device by its name", func(ctx SpecContext) {

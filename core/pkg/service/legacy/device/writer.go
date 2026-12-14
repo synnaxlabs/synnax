@@ -117,18 +117,6 @@ func (w Writer) Create(ctx context.Context, device *Device) error {
 	return nil
 }
 
-// CreateMany creates the given devices. It returns an error wrapping
-// validate.ErrValidation when a device fails to validate, or when a device with one of
-// their keys exists.
-func (w Writer) CreateMany(ctx context.Context, devices *[]Device) error {
-	for i := range *devices {
-		if err := w.Create(ctx, &(*devices)[i]); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 // SetGroup applies a set of the group to each device with keys, moving it into g, or
 // out of its group when g is nil. It returns a validation error when g does not sit
 // under a device's rack, or when a device has a parent.
