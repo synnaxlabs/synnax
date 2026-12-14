@@ -25,7 +25,7 @@ import {
 } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Duplex } from "node:stream";
+import { Duplex } from "node:stream";
 import { type SecureContextOptions, TLSSocket } from "node:tls";
 
 import { binary, sleep, TimeSpan, url } from "@synnaxlabs/x";
@@ -395,6 +395,7 @@ describe("trustCA", () => {
       openssl: string,
       defaultCurve = "auto",
       configured?: string,
+      failProbe = false,
     ): Promise<unknown> => {
       const nodeTLS = process.getBuiltinModule("node:tls");
       // A context without ecdhCurve gets the configured groups, as from an OpenSSL
@@ -407,7 +408,20 @@ describe("trustCA", () => {
         ),
       );
       const getBuiltinModule = process.getBuiltinModule.bind(process);
-      const tls = { ...nodeTLS, DEFAULT_ECDH_CURVE: defaultCurve, createSecureContext };
+      // A probe that fails before it writes, as with no usable cipher.
+      const connect = failProbe
+        ? () => {
+            const socket = new TLSSocket(new Duplex({ read: () => {} }));
+            setImmediate(() => socket.emit("error", new Error("no ciphers")));
+            return socket;
+          }
+        : nodeTLS.connect;
+      const tls = {
+        ...nodeTLS,
+        DEFAULT_ECDH_CURVE: defaultCurve,
+        createSecureContext,
+        connect,
+      };
       vi.spyOn(process, "getBuiltinModule").mockImplementation((id: string) =>
         id === "node:tls" ? tls : getBuiltinModule(id),
       );
@@ -442,6 +456,10 @@ describe("trustCA", () => {
 
     it("should keep the groups of an OpenSSL configuration", async () => {
       expect(await ecdhCurveOf("3.5.0", "auto", "X25519:P-256")).toBeUndefined();
+    });
+
+    it("should keep the defaults when a probe fails", async () => {
+      expect(await ecdhCurveOf("3.5.0", "auto", undefined, true)).toBeUndefined();
     });
   });
 
