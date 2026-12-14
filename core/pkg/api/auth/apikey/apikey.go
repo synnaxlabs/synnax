@@ -170,6 +170,8 @@ func (s *Service) Rotate(
 		return CreateResponse{}, err
 	}
 	return CreateResponse{Token: token, Key: apiKey(k)}, nil
+}
+
 var _ bind.Returns = CreateResponse{}
 
 // Returned implements bind.Returns. An API key has no resource type, so it returns
