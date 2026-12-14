@@ -123,10 +123,10 @@ the docs say so.
 
 ### 2.4 Errors
 
-| Kind          | Causes                                                                                     | Effect                                                                                                                       |
-| ------------- | ------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
-| Temporary     | Timeout, socket error, bad CRC or transaction ID, exception 04 to 08, 0A, 0B, demoted unit | After `retries`, a read task retries without a limit, at most 5 s apart. A write task warns, drops the command, and runs on. |
-| Configuration | Exception 01, 02, 03                                                                       | The task stops, and the error names the channels and the address range.                                                      |
+| Kind          | Causes                                                                                     | Effect                                                                                                                                                                          |
+| ------------- | ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Temporary     | Timeout, socket error, bad CRC or transaction ID, exception 04 to 08, 0A, 0B, demoted unit | After `retries`, a read task retries without a limit, at most 5 s apart. A write task warns, tries again at most 1 s apart, and drops a command older than 5 s (RFC 0093 §5.7). |
+| Configuration | Exception 01, 02, 03                                                                       | The task stops, and the error names the channels and the address range.                                                                                                         |
 
 `retries` is the only retry inside a request. The read task's retry is for an outage
 that outlasts it.

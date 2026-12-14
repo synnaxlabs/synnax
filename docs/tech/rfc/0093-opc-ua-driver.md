@@ -97,13 +97,13 @@ connects:
 
 ### 2.2 Errors
 
-| Kind             | Causes                                                                                               | Effect                                                                                                                                  |
-| ---------------- | ---------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| Connection       | Lost channel or session, timeout, rejected login                                                     | The task retries without a limit, at most 5 s apart, with the Modbus breaker settings. A write task warns and drops the command.        |
-| Security         | Certificate rejected or untrusted                                                                    | As RFC 0089: the breaker counts it, and the status names the certificate.                                                               |
-| Missing node     | `BadNodeIdUnknown`, `BadNotReadable`, `BadNotWritable`, `BadUserAccessDenied`, unknown namespace URI | §2.4, at start too. A PLC that is still loading its program answers this way, so the task starts and the node recovers when it appears. |
-| Value at runtime | Bad or Uncertain status on one node                                                                  | §2.4. The task keeps running.                                                                                                           |
-| Rejected command | Bad status on a written node, or a value that does not convert                                       | The task writes the other nodes, warns with the status of each channel, and keeps running.                                              |
+| Kind             | Causes                                                                                               | Effect                                                                                                                                                                               |
+| ---------------- | ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Connection       | Lost channel or session, timeout, rejected login                                                     | The task retries without a limit, at most 5 s apart, with the Modbus breaker settings. A write task warns, tries again at most 1 s apart, and drops a command older than 5 s (§5.7). |
+| Security         | Certificate rejected or untrusted                                                                    | As RFC 0089: the breaker counts it, and the status names the certificate.                                                                                                            |
+| Missing node     | `BadNodeIdUnknown`, `BadNotReadable`, `BadNotWritable`, `BadUserAccessDenied`, unknown namespace URI | §2.4, at start too. A PLC that is still loading its program answers this way, so the task starts and the node recovers when it appears.                                              |
+| Value at runtime | Bad or Uncertain status on one node                                                                  | §2.4. The task keeps running.                                                                                                                                                        |
+| Rejected command | Bad status on a written node, or a value that does not convert                                       | The task writes the other nodes, warns with the status of each channel, and keeps running.                                                                                           |
 
 The pipeline reports an uncaught exception as a task error instead of only logging it,
 and it retries a Core outage in a loop.
