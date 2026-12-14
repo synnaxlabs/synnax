@@ -361,6 +361,7 @@ class WriteTask final : public driver::task::Task {
         static std::string
         join(const std::map<synnax::channel::Key, std::string> &by_channel) {
             std::vector<std::string> names;
+            names.reserve(by_channel.size());
             for (const auto &[_, name]: by_channel)
                 names.push_back(name);
             return x::strings::join(names, ", ");
