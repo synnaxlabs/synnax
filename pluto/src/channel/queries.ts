@@ -218,8 +218,10 @@ const calculationEdits = (
   return edits;
 };
 
-/** @throws {AccessDeniedError} if the Core sent no key, as it does to a subject that
- * cannot retrieve the calculation. */
+/**
+ * @throws {AccessDeniedError} if the Core sent no key, as it does to a subject that
+ * cannot retrieve the calculation.
+ */
 const calculationOf = (values: FormValues): calculation.Key => {
   if (values.calculation == null)
     throw new AccessDeniedError(
