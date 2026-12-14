@@ -29,8 +29,7 @@ export interface Resolved {
 /**
  * Resolves a symbol reference to its spec, reading a custom symbol from the Core.
  * tubes holds the outer width of the pipe on each handle. A line part draws for the
- * widest of them, and a built-in that keeps a frame, such as a valve, a pump, or the
- * thruster, draws for them at the scale of its node.
+ * widest of them, and a valve or a pump draws for them at the scale of its node.
  */
 export const useResolved = (
   ref: schematic.symbol.Ref,
