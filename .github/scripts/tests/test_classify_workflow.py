@@ -16,7 +16,8 @@ WORKFLOW = Path(__file__).resolve().parents[2] / "workflows" / "check.classify.y
 
 
 def step(job: str, name: str) -> dict[str, Any]:
-    steps = yaml.safe_load(WORKFLOW.read_text())["jobs"][job]["steps"]
+    workflow = yaml.safe_load(WORKFLOW.read_text())
+    steps: list[dict[str, Any]] = workflow["jobs"][job]["steps"]
     (found,) = [s for s in steps if s.get("name") == name]
     return found
 
