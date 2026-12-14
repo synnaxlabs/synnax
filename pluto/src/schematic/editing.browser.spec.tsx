@@ -2071,6 +2071,85 @@ describe("Schematic editing", () => {
         });
       });
 
+      /** hullOf creates a custom outline of markup and returns a container of it. */
+      const hullOf = async (markup: string): Promise<NewNode> => {
+        const symbol = await client.schematics.symbols.create({
+          name: `hull_${uuid.create()}`,
+          data: schematic.symbol.specZ.parse({ drawing: { type: "svg", markup } }),
+        });
+        return withOutline({ type: "custom", key: symbol.key });
+      };
+
+      const withOutline = (outline: schematic.symbol.Ref): NewNode => ({
+        ...CONTAINER,
+        config: {
+          variant: "group_box",
+          wall: { kind: "sealed", outline, dimensions: { width: 300, height: 200 } },
+        },
+      });
+
+      // A rounded hull 240 by 160 in the middle of a drawing as big as the box.
+      const ELLIPSE =
+        '<ellipse cx="150" cy="100" rx="120" ry="80" fill="none" stroke="#888" ' +
+        'stroke-width="2"/>';
+      const svgOf = (shapes: string): string =>
+        `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 200">${shapes}</svg>`;
+
+      it("should take no wall from an open shape of a custom outline", async () => {
+        const open = await hullOf(
+          svgOf('<path d="M30 20 V180 H270 V20" fill="none" stroke="#888"/>'),
+        );
+        await renderSchematic([open, ...LEAVING], [pipe("e", ["v", "2"], ["w", "1"])]);
+        await waitFor(() => {
+          expect(pointsOf("e").length).toBeGreaterThan(1);
+          expect(query('.react-flow__node[data-id="c"] path[d^="M30"]')).toBeDefined();
+        });
+        // The trace reports as the outline draws, and the lines lay out a frame later.
+        await act(async () => {
+          await frame();
+          await frame();
+        });
+        expect(marksOf()).toEqual([]);
+      });
+
+      it("should take no wall from a shape of a custom outline that paints nothing", async () => {
+        const hull = await hullOf(
+          svgOf(`${ELLIPSE}<rect width="300" height="200" fill="none" stroke="none"/>`),
+        );
+        await renderSchematic([hull, ...LEAVING], [pipe("e", ["v", "2"], ["w", "1"])]);
+        const [x0, y0] = [301, 61];
+        await waitFor(() => {
+          const marks = marksOf();
+          expect(marks.map((m) => m.mark)).toEqual(["port"]);
+          const { x, y } = marks[0].at;
+          const onHull = ((x - x0 - 150) / 120) ** 2 + ((y - y0 - 100) / 80) ** 2;
+          expect(onHull).toBeCloseTo(1, 1);
+        });
+      });
+
+      it("should drop the trace of a custom outline once it changes or goes", async () => {
+        const hull = await hullOf(svgOf(ELLIPSE));
+        const s = await renderSchematic(
+          [hull, ...LEAVING],
+          [pipe("e", ["v", "2"], ["w", "1"])],
+        );
+        // The hull's bottom sits 20 above the can's.
+        await waitFor(() => expect(marksOf()[0]?.at.y).toBeLessThan(BOTTOM - 15));
+        await client.schematics.dispatch(s.key, [
+          schematic.set({
+            path: ["nodes", "c", "config", "wall", "outline"],
+            value: { type: "builtin", name: "outline_can" },
+          }),
+        ]);
+        await waitFor(() => {
+          const marks = marksOf();
+          expect(marks).toHaveLength(1);
+          expect(marks[0].at.y).toBeCloseTo(BOTTOM, 1);
+        });
+        await client.schematics.dispatch(s.key, [schematic.removeNode({ key: "c" })]);
+        await waitFor(() => expect(marksOf()).toEqual([]));
+      });
+
       it("should move the mark of a wall with its container", async () => {
         const s = await renderSchematic(
           [CONTAINER, ...LEAVING],

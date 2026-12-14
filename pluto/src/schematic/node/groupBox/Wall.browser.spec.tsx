@@ -257,6 +257,41 @@ describe("GroupBox walls", () => {
   });
 });
 
+describe("Trace", () => {
+  it("should trace the box that stands in for a custom outline that fails to load", async () => {
+    const client = createTestClient();
+    const Wrapper = await createAsyncSynnaxWrapper({ client });
+    const store = Node.GroupBox.createTraceStore();
+    // No symbol has this key, so the outline fails to load.
+    const wall = createWall(
+      { type: "custom", key: "00000000-0000-4000-8000-000000000000" },
+      "sealed",
+      { width: 200, height: 100 },
+    );
+    await render(
+      <Wrapper>
+        <Theming.Provider theme={Theming.SYNNAX_DARK}>
+          <Node.GroupBox.TraceContext value={store}>
+            <Container wall={wall} />
+          </Node.GroupBox.TraceContext>
+        </Theming.Provider>
+      </Wrapper>,
+    );
+    const trace = await vi.waitFor(() => {
+      const found = store.get().get("c");
+      if (found == null || found.rings.length === 0) throw new Error("no trace");
+      return found;
+    });
+    // The box runs along the edges of its drawing.
+    const points = trace.rings.flatMap(({ points }) => points);
+    const bound = box.bound(points.map((p) => xy.construct(p.x, p.y)));
+    expect(box.left(bound)).toBeLessThan(trace.size.width * 0.05);
+    expect(box.right(bound)).toBeGreaterThan(trace.size.width * 0.95);
+    expect(box.top(bound)).toBeLessThan(trace.size.height * 0.05);
+    expect(box.bottom(bound)).toBeGreaterThan(trace.size.height * 0.95);
+  });
+});
+
 describe("Theme paint", () => {
   const spec = schematic.symbol.specZ.parse({
     drawing: {
