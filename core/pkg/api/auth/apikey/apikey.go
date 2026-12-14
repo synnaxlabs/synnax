@@ -181,7 +181,7 @@ func (CreateResponse) Returned() []resource.ID { return nil }
 // Replay returns the response of the first create of a keyed API key create again,
 // the same token included. The Core keeps only the hash of a secret, so the create
 // seals the token into its idempotency record, bound to the key, and a replay opens
-// it. Deleting the key removes the sealed token.
+// it. Deleting or rotating the key removes the sealed token.
 func (s *Service) Replay() bind.Replay[CreateResponse, apikey.Key] {
 	return bind.Replay[CreateResponse, apikey.Key]{
 		Index: s.apiKey.Idempotency(),

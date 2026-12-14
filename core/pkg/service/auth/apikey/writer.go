@@ -79,10 +79,11 @@ func (w Writer) write(ctx context.Context, k *APIKey) error {
 // secret before the rotation logs in until a newer secret logs in, so a caller that
 // loses the new token can rotate again. A second rotation before that login keeps the
 // oldest secret. The key keeps its key, subject, and name, so a delete of the key still
-// ends it. The key lasts as long as before, at most
-// the maximum lifetime, so a key that never expires lasts the maximum lifetime or still
-// never expires. Rotate returns [auth.ErrInvalidCredentials] when token does not hold a
-// secret of the key or the key has expired.
+// ends it. The key lasts as long as before, at most the maximum lifetime, so a key that
+// never expires lasts the maximum lifetime or still never expires. Rotate removes the
+// token that a keyed create of the key sealed, so a replay of that create cannot return
+// it. Rotate returns [auth.ErrInvalidCredentials] when token does not hold a secret of
+// the key or the key has expired.
 func (w Writer) Rotate(
 	ctx context.Context,
 	key Key,
@@ -109,6 +110,10 @@ func (w Writer) Rotate(
 	k.Expires = w.svc.renewedExpiry(k, now)
 	k.Hash, k.Created = hash, now
 	if err = w.write(ctx, &k); err != nil {
+		return APIKey{}, "", err
+	}
+	if err = w.svc.table.Idempotency().
+		ClearData(ctx, w.tx, []Key{k.Key}); err != nil {
 		return APIKey{}, "", err
 	}
 	return k, newToken, nil

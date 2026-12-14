@@ -421,6 +421,23 @@ var _ = Describe("API keys", func() {
 				Expect(send(ctx, bobToken, req)).
 					Error().To(MatchError(query.ErrNotFound))
 			})
+
+			It("Should not return the old token for a retry after a rotation", func(
+				ctx SpecContext,
+			) {
+				req := apiapikey.CreateRequest{Name: "ci"}
+				first := MustSucceed(send(ctx, bobToken, req))
+				MustSucceed(rotateKey(
+					authed(ctx, logIn(ctx, keyProof(first.Token))),
+					apiapikey.RotateRequest{Token: first.Token},
+				))
+				res, err := send(ctx, bobToken, req)
+				Expect(err).To(SatisfyAll(
+					MatchError(query.ErrNotFound),
+					MatchError(ContainSubstring("is gone")),
+				))
+				Expect(res.Token).ToNot(Equal(first.Token))
+			})
 		})
 
 		It("Should create a key for the caller that logs in as the caller", func(
