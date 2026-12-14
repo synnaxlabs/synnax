@@ -112,11 +112,11 @@ export class Client {
    * Carries out change with the picks of options and returns the plan of the entries
    * that it applied. With a token, it throws a {@link PlanChangedError} before any
    * write when the plan is no longer the one that the token names. It makes one
-   * attempt, so a caller waits for at most one request. Throws a
-   * {@link ValidationError} when two picks name one record, and an `AccessDeniedError`
-   * that names no record, and writes nothing, when the plan holds a record that the
-   * caller cannot retrieve. A pick for a record that the plan does not hold has no
-   * effect.
+   * attempt, with no retry, and an ungroup first fetches each folder that it names and
+   * the cache does not hold. Throws a {@link ValidationError} when two picks name one
+   * record, and an `AccessDeniedError` that names no record, and writes nothing, when
+   * the plan holds a record that the caller cannot retrieve. A pick for a record that
+   * the plan does not hold has no effect.
    *
    * Once apply resolves, the cached records that change and picks name show the change,
    * unless the change stream or this client wrote one of them while apply was in
@@ -126,10 +126,11 @@ export class Client {
    * makes reach the cache through the change stream.
    */
   async apply(change: Change, { token, picks = [] }: ApplyOptions = {}): Promise<Plan> {
+    const req = { change, token, picks: wirePicks(picks) };
     const send = async (): Promise<Plan> => {
       const { plan } = await this.unaryNoRetry.send(
         "/impact/apply",
-        { change, token, picks: wirePicks(picks) },
+        req,
         applyRequestZ,
         responseZ,
       );

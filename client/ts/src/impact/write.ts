@@ -39,7 +39,7 @@ const writeEach = <K extends record.Key, V extends object>(
   records: Array<query.Keyed<K, V>>,
   next: (value: query.Keyed<K, V>) => query.Keyed<K, V>,
 ): void => {
-  table.ingest(records.map(next), { since, mode: "set", changed: true });
+  table.set(records.map(next), { since });
 };
 
 const groupKeyOf = (id?: resource.ID): group.Key | undefined =>
@@ -89,8 +89,8 @@ const createChangeWrite = async (
     case "delete_groups":
       return () => groups.store.delete(change.groups);
     case "ungroup_groups": {
-      // The record of each folder names the parent that takes its members, so every
-      // chain up to a target is cached once the folders are.
+      // A chain up to a target passes only folders that the ungroup names, so it is
+      // cached once they are.
       await groups.store.retrieve(change.groups);
       const targets = targetsOf(groups, change.groups);
       const targetOf = (key?: group.Key): Target | undefined =>
