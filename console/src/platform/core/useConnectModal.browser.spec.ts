@@ -29,10 +29,16 @@ import {
   type ConsolePreloadedState,
   findDialogTriggerByText,
   TLS_PROXY,
+  TLS_PROXY_ERROR,
 } from "@/testutil";
 
 const mocks = vi.hoisted(
-  (): { engine: "web" | "tauri"; coreSelectable: boolean; tlsProxy?: string } => ({
+  (): {
+    engine: "web" | "tauri";
+    coreSelectable: boolean;
+    tlsProxy?: string;
+    tlsProxyError?: string;
+  } => ({
     engine: "web",
     coreSelectable: true,
   }),
@@ -150,6 +156,7 @@ describe("useConnectModal", () => {
     afterEach(() => {
       mocks.engine = "web";
       mocks.tlsProxy = undefined;
+      mocks.tlsProxyError = undefined;
     });
 
     it("should not offer CNSA 2.0 in a browser", async () => {
@@ -168,6 +175,32 @@ describe("useConnectModal", () => {
       mocks.engine = "tauri";
       await openConnect([]);
       expect(await securityValues("None")).toEqual(["None", "TLS"]);
+    });
+
+    it("should show why the proxy did not start", async () => {
+      mocks.engine = "tauri";
+      mocks.tlsProxyError = TLS_PROXY_ERROR;
+      await openConnect([]);
+      expect(await screen.findByText("CNSA 2.0 proxy not running")).toBeTruthy();
+      const trigger = await findDialogTriggerByText("None");
+      expect(trigger.getAttribute("aria-invalid")).toBeNull();
+      fireEvent.pointerOver(trigger, { pointerType: "mouse" });
+      const tooltip = await screen.findByRole("tooltip");
+      expect(tooltip.textContent).toEqual(
+        `The Console's CNSA 2.0 proxy did not start: ${TLS_PROXY_ERROR}. ` +
+          "Restart the Console after you fix it.",
+      );
+      expect(await securityValues("None")).toEqual(["None", "TLS", "TLS (CNSA 2.0)"]);
+    });
+
+    it("should mark CNSA 2.0 as an error when the proxy did not start", async () => {
+      mocks.engine = "tauri";
+      mocks.tlsProxyError = TLS_PROXY_ERROR;
+      const alpha = createCore("Alpha", { insecure: false, cnsa2: true });
+      await openConnect([{ coreKey: alpha.key }], createCoreState([alpha]));
+      const trigger = await findDialogTriggerByText("TLS (CNSA 2.0)");
+      expect(trigger.getAttribute("aria-invalid")).toEqual("true");
+      expect(screen.getByText("CNSA 2.0 proxy not running")).toBeTruthy();
     });
 
     it("should let the user pick CNSA 2.0 again for an edited CNSA 2.0 Core", async () => {

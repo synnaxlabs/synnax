@@ -74,20 +74,49 @@ interface SecurityFieldProps {
   storedCNSA2: boolean;
 }
 
+const proxyStoppedProps = (
+  reason: string | undefined,
+  security: Security | null,
+): Pick<Form.FieldProps<Security>, "helpText" | "status"> =>
+  reason == null
+    ? {}
+    : {
+        helpText: Session.Core.PROXY_STOPPED_MESSAGE,
+        status: security === "cnsa2" ? "error" : "warning",
+      };
+
+const triggerPropsOf = (reason: string | undefined): Select.SingleTriggerProps =>
+  reason == null
+    ? SECURITY_TRIGGER_PROPS
+    : {
+        ...SECURITY_TRIGGER_PROPS,
+        tooltip: (
+          <Text.Text level="small" color={11} flow style={{ maxWidth: "50rem" }}>
+            {reason}
+          </Text.Text>
+        ),
+      };
+
 /**
  * Only the proxy of the desktop Console offers the CNSA 2.0 algorithms, so the value
- * shows only while the proxy runs. A Core stored with them keeps the value, so a save
- * does not drop it and the user can pick it again.
+ * shows only while the proxy runs, or with the reason it did not start. A Core stored
+ * with them keeps the value, so a save does not drop it and the user can pick it again.
  */
 const SecurityField = ({ storedCNSA2 }: SecurityFieldProps): ReactElement => {
-  const cnsa2 = Session.Runtime.TLS_PROXY != null || storedCNSA2;
+  const reason = Session.Core.proxyErrorOf(true);
+  const security = Form.useFieldValue<Security>(path.security);
+  const cnsa2 = Session.Runtime.TLS_PROXY != null || reason != null || storedCNSA2;
   return (
-    <Form.Field<Security> path={path.security} label="Security">
+    <Form.Field<Security>
+      path={path.security}
+      label="Security"
+      {...proxyStoppedProps(reason, security)}
+    >
       {(p) => (
         <Select.Simple<Security>
           resourceName="security"
           searchHidden
-          triggerProps={SECURITY_TRIGGER_PROPS}
+          triggerProps={triggerPropsOf(reason)}
           dialogProps={SECURITY_DIALOG_PROPS}
           {...p}
         >

@@ -13,6 +13,10 @@ import { type MockInstance, onTestFinished, vi } from "vitest";
 /** The base URL of a TLS proxy for specs. Nothing listens on its port. */
 export const TLS_PROXY = "http://127.0.0.1:9/secret";
 
+/** Why a TLS proxy for specs did not start. */
+export const TLS_PROXY_ERROR =
+  "/etc/ca.der, which SYNNAX_CLIENT_CA_CERT names, holds no PEM certificate";
+
 /** Returns the URL of each call of a spy on fetch. */
 export const fetchURLsOf = (spy: MockInstance<typeof fetch>): string[] =>
   spy.mock.calls.map(([input]) =>

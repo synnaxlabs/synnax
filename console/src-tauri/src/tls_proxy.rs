@@ -21,7 +21,7 @@ use std::collections::VecDeque;
 use std::ffi::OsStr;
 use std::io;
 use std::net::{Ipv4Addr, SocketAddr};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -51,6 +51,9 @@ type Body = BoxBody<Bytes, hyper::Error>;
 
 /// The name of the global that holds the base URL of the proxy in each webview.
 pub const GLOBAL: &str = "__SYNNAX_TLS_PROXY__";
+
+/// The name of the global that holds why the proxy did not start, in each webview.
+pub const ERROR_GLOBAL: &str = "__SYNNAX_TLS_PROXY_ERROR__";
 
 /// The buffer of each direction of a WebSocket, sized to carry a frame of telemetry in
 /// few reads.
@@ -104,14 +107,35 @@ pub fn start(dev: Option<String>, ca: Option<&OsStr>) -> io::Result<(Proxy, Stri
 pub fn config(ca: Option<&OsStr>) -> io::Result<ClientConfig> {
     let provider = Arc::new(provider());
     let roots = match ca_path(ca).as_deref() {
-        Some(path) => CertificateDer::pem_file_iter(path)
-            .and_then(|certs| certs.collect::<Result<Vec<_>, _>>())
-            .map_err(|e| io::Error::other(format!("cannot read {}: {e}", path.display())))?,
+        Some(path) => ca_roots(path)?,
         None => Vec::new(),
     };
     let verifier =
         Verifier::new_with_extra_roots(roots, provider.clone()).map_err(io::Error::other)?;
     config_with(provider, Arc::new(verifier)).map_err(io::Error::other)
+}
+
+/// Returns the certificates in the PEM file at path. A file with no certificate is an
+/// error, so a wrong file never leaves the user's CA out with no word.
+fn ca_roots(path: &Path) -> io::Result<Vec<CertificateDer<'static>>> {
+    let certs = CertificateDer::pem_file_iter(path)
+        .and_then(|certs| certs.collect::<Result<Vec<_>, _>>())
+        .map_err(|e| {
+            io::Error::other(format!(
+                "cannot read {}, which {CA_CERT_VAR} names: {e}",
+                path.display()
+            ))
+        })?;
+    if certs.is_empty() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!(
+                "{}, which {CA_CERT_VAR} names, holds no PEM certificate",
+                path.display()
+            ),
+        ));
+    }
+    Ok(certs)
 }
 
 fn config_with(
@@ -140,17 +164,22 @@ pub fn origins(dev: Option<String>) -> Vec<String> {
     origins
 }
 
-/// Returns a plugin that sets the global [`GLOBAL`] to url in each page of each
-/// webview.
-pub fn plugin<R: tauri::Runtime>(url: &str) -> tauri::plugin::TauriPlugin<R> {
+/// Returns a plugin that tells each page of each webview how the proxy started: it sets
+/// the global [`GLOBAL`] to the base URL of a running proxy, or [`ERROR_GLOBAL`] to the
+/// error that stopped it.
+pub fn plugin<R: tauri::Runtime>(started: Result<&str, &str>) -> tauri::plugin::TauriPlugin<R> {
     tauri::plugin::Builder::new("tls-proxy")
-        .js_init_script(script(url))
+        .js_init_script(script(started))
         .build()
 }
 
-fn script(url: &str) -> String {
-    let value = serde_json::Value::from(url);
-    format!("Object.defineProperty(window, \"{GLOBAL}\", {{ value: {value} }});")
+fn script(started: Result<&str, &str>) -> String {
+    let (global, value) = match started {
+        Ok(url) => (GLOBAL, url),
+        Err(error) => (ERROR_GLOBAL, error),
+    };
+    let value = serde_json::Value::from(value);
+    format!("Object.defineProperty(window, \"{global}\", {{ value: {value} }});")
 }
 
 /// A loopback listener, bound and ready to serve.
@@ -961,14 +990,60 @@ mod tests {
         assert!(config(None).is_ok());
         let err = config(Some(dir.path().join("missing.pem").as_os_str())).unwrap_err();
         assert!(err.to_string().contains("missing.pem"), "{err}");
+        assert!(err.to_string().contains(CA_CERT_VAR), "{err}");
+    }
+
+    #[test]
+    fn fails_on_a_ca_file_with_no_certificate() {
+        let dir = tempfile::tempdir().unwrap();
+        let key = "-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----\n";
+        let files: [(&str, &[u8]); 3] = [
+            ("empty.pem", b""),
+            ("key.pem", key.as_bytes()),
+            ("ca.der", &[0x30, 0x82, 0x01, 0x0a, 0x02, 0x82]),
+        ];
+        for (name, contents) in files {
+            let ca = dir.path().join(name);
+            std::fs::write(&ca, contents).unwrap();
+            let err = config(Some(ca.as_os_str())).unwrap_err();
+            assert_eq!(err.kind(), io::ErrorKind::InvalidData, "{name}: {err}");
+            assert_eq!(
+                err.to_string(),
+                format!(
+                    "{}, which {CA_CERT_VAR} names, holds no PEM certificate",
+                    ca.display()
+                )
+            );
+        }
+    }
+
+    #[test]
+    fn fails_to_start_with_a_ca_file_with_no_certificate() {
+        let dir = tempfile::tempdir().unwrap();
+        let ca = dir.path().join("empty.pem");
+        std::fs::write(&ca, "").unwrap();
+        let err = start(None, Some(ca.as_os_str())).err().unwrap();
+        assert!(
+            err.to_string().contains("holds no PEM certificate"),
+            "{err}"
+        );
     }
 
     #[test]
     fn sets_a_read_only_global_to_the_url() {
         assert_eq!(
-            script("http://127.0.0.1:1/a\"b"),
+            script(Ok("http://127.0.0.1:1/a\"b")),
             "Object.defineProperty(window, \"__SYNNAX_TLS_PROXY__\", \
              { value: \"http://127.0.0.1:1/a\\\"b\" });"
+        );
+    }
+
+    #[test]
+    fn sets_a_read_only_global_to_the_start_error() {
+        assert_eq!(
+            script(Err("cannot read \"/ca.pem\"")),
+            "Object.defineProperty(window, \"__SYNNAX_TLS_PROXY_ERROR__\", \
+             { value: \"cannot read \\\"/ca.pem\\\"\" });"
         );
     }
 
@@ -976,7 +1051,7 @@ mod tests {
     fn builds_an_app_with_the_plugin() {
         use tauri::test::{mock_builder, mock_context, noop_assets};
         let app = mock_builder()
-            .plugin(plugin("http://127.0.0.1:1/s"))
+            .plugin(plugin(Ok("http://127.0.0.1:1/s")))
             .build(mock_context(noop_assets()));
         assert!(app.is_ok());
     }

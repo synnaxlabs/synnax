@@ -9,9 +9,11 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted((): { engine: "web" | "tauri"; tlsProxy?: string } => ({
-  engine: "tauri",
-}));
+const mocks = vi.hoisted(
+  (): { engine: "web" | "tauri"; tlsProxy?: string; tlsProxyError?: string } => ({
+    engine: "tauri",
+  }),
+);
 
 vi.mock("@/session/runtime", async (importOriginal) => {
   const { mockRuntimeEngine } = await import("@/testutil/runtime");
@@ -19,6 +21,7 @@ vi.mock("@/session/runtime", async (importOriginal) => {
 });
 
 import { Core } from "@/session/core";
+import { TLS_PROXY_ERROR } from "@/testutil";
 
 const PROXY = "http://127.0.0.1:5000/secret";
 const ADDRESS = { host: "core.lan", port: 9090, insecure: false };
@@ -44,5 +47,33 @@ describe("reachParamsOf", () => {
 
   it("should reach a CNSA 2.0 Core directly when no proxy runs", () => {
     expect(Core.reachParamsOf({ ...ADDRESS, cnsa2: true })).toEqual(ADDRESS);
+  });
+});
+
+describe("proxyStatusOf", () => {
+  afterEach(() => {
+    mocks.tlsProxyError = undefined;
+  });
+
+  it("should give why the proxy did not start for a CNSA 2.0 Core", () => {
+    mocks.tlsProxyError = TLS_PROXY_ERROR;
+    expect(Core.proxyStatusOf(true)).toMatchObject({
+      variant: "error",
+      message: "CNSA 2.0 proxy not running",
+      description:
+        `The Console's CNSA 2.0 proxy did not start: ${TLS_PROXY_ERROR}. ` +
+        "Restart the Console after you fix it.",
+      details: { reason: "unreachable" },
+    });
+  });
+
+  it("should give no status for a Core without CNSA 2.0", () => {
+    mocks.tlsProxyError = TLS_PROXY_ERROR;
+    expect(Core.proxyStatusOf(false)).toBeUndefined();
+    expect(Core.proxyStatusOf()).toBeUndefined();
+  });
+
+  it("should give no status when the proxy did not fail", () => {
+    expect(Core.proxyStatusOf(true)).toBeUndefined();
   });
 });

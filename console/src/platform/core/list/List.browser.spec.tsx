@@ -12,9 +12,11 @@ import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
-const mocks = vi.hoisted((): { engine: "web" | "tauri"; tlsProxy?: string } => ({
-  engine: "tauri",
-}));
+const mocks = vi.hoisted(
+  (): { engine: "web" | "tauri"; tlsProxy?: string; tlsProxyError?: string } => ({
+    engine: "tauri",
+  }),
+);
 
 vi.mock("@/session/runtime", async (importOriginal) => {
   const { mockRuntimeEngine } = await import("@/testutil/runtime");
@@ -39,6 +41,7 @@ import {
   getBySelector,
   HaulProvider,
   TLS_PROXY,
+  TLS_PROXY_ERROR,
 } from "@/testutil";
 
 const ALPHA = createCore("Alpha", { clusterKey: "cluster-alpha" });
@@ -308,6 +311,28 @@ describe("Core List with a CNSA 2.0 Core", () => {
     fireEvent.contextMenu(await screen.findByText("Bravo"));
     fireEvent.click(await screen.findByText("Refresh connection"));
     await waitFor(() => expect(checks()).toBeGreaterThan(before));
+  });
+
+  it("should show why the proxy did not start in the status tooltip", async () => {
+    mocks.tlsProxyError = TLS_PROXY_ERROR;
+    onTestFinished(() => {
+      mocks.tlsProxyError = undefined;
+    });
+    const urls = captureFetchURLs();
+    const core = { ...BRAVO, insecure: false, cnsa2: true };
+    await renderList([core], core);
+    fireEvent.pointerOver(await screen.findByText("Unreachable"), {
+      pointerType: "mouse",
+    });
+    const tooltip = await screen.findByRole("tooltip");
+    expect(within(tooltip).getByText("CNSA 2.0 proxy not running")).toBeTruthy();
+    expect(
+      within(tooltip).getByText(
+        `The Console's CNSA 2.0 proxy did not start: ${TLS_PROXY_ERROR}. ` +
+          "Restart the Console after you fix it.",
+      ),
+    ).toBeTruthy();
+    expect(urls().filter((url) => url.includes("connectivity/check"))).toEqual([]);
   });
 });
 

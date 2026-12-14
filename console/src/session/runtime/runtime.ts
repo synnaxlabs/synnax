@@ -48,16 +48,23 @@ export const CORE_EMBEDDED = DESKTOP;
  */
 export const CORE_SELECTABLE = ENGINE === "tauri" || IS_DEV;
 
-// The desktop shell sets this global in each page before the page runs.
+// The desktop shell sets one of these globals in each page before the page runs.
 const TLS_PROXY_GLOBAL = "__SYNNAX_TLS_PROXY__";
+const TLS_PROXY_ERROR_GLOBAL = "__SYNNAX_TLS_PROXY_ERROR__";
 
-const readTLSProxy = (): string | undefined => {
-  const url: unknown = Reflect.get(globalThis, TLS_PROXY_GLOBAL);
-  return typeof url === "string" ? url : undefined;
+const readString = (global: string): string | undefined => {
+  const value: unknown = Reflect.get(globalThis, global);
+  return typeof value === "string" ? value : undefined;
 };
 
 /**
  * The base URL of the loopback proxy of the desktop Console, which opens TLS to a CNSA
  * 2.0 Core. Undefined in a browser, and when the proxy did not start.
  */
-export const TLS_PROXY = readTLSProxy();
+export const TLS_PROXY = readString(TLS_PROXY_GLOBAL);
+
+/**
+ * Why the loopback proxy of the desktop Console did not start, such as a bad CA file.
+ * Undefined in a browser, and when the proxy runs.
+ */
+export const TLS_PROXY_ERROR = readString(TLS_PROXY_ERROR_GLOBAL);
