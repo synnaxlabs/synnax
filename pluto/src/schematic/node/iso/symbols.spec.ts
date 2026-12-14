@@ -124,20 +124,56 @@ describe("Iso", () => {
     });
 
     it.each(Object.keys(Iso.BUILTINS))(
-      "should fill only the closed shapes of %s with the ground",
+      "should fill only the parts of %s that bound an area",
       (name) => {
-        const filled = shapes(name, '[fill="var(--pluto-gray-l0)"]');
-        for (const el of filled) {
+        for (const el of shapes(name, '[fill="var(--pluto-gray-l0)"]')) {
           expect(el.tagName).not.toBe("polyline");
           if (el.tagName !== "path") continue;
           const subpaths = (el.getAttribute("d") ?? "")
             .split(/(?=[Mm])/)
             .map((sub) => sub.trim())
             .filter((sub) => sub !== "");
-          for (const sub of subpaths) expect(sub, name).toMatch(/[Zz]$/);
+          for (const sub of subpaths) {
+            const n = sub.match(/-?\d*\.?\d+/g)?.map(Number) ?? [];
+            const returns = n[0] === n.at(-2) && n[1] === n.at(-1);
+            expect(/[Zz]$/.test(sub) || returns, `${name}: ${sub}`).toBe(true);
+          }
         }
       },
     );
+
+    it.each(
+      Object.entries(Iso.BUILTINS)
+        .filter(([, spec]) => spec.commands.length > 0)
+        .map(([name]) => name),
+    )("should paint a shape of %s to show its state", (name) => {
+      const spec = specOf(name);
+      const state = spec.looks.filter((l) => l.when != null);
+      expect(state.length).toBeGreaterThan(0);
+      for (const look of state) {
+        if (look.part == null) continue;
+        const part = spec.parts.find((p) => p.key === look.part);
+        expect(part, `${name}: ${look.part}`).toBeDefined();
+        expect(shapes(name, part?.selectors.join(", ") ?? "").length).toBeGreaterThan(
+          0,
+        );
+      }
+    });
+
+    it("should fill a compressor's casing and keep the lines on it as strokes", () => {
+      expect(shapes("iso_compressor", ".pluto-iso__body").length).toBeGreaterThan(0);
+      const strokes = shapes("iso_compressor", "path:not([fill])");
+      expect(strokes.length).toBeGreaterThan(0);
+    });
+
+    it("should stroke an agitator, drawn in lines alone, gray while it runs", () => {
+      const spec = specOf("iso_agitator");
+      const state = spec.looks.find((l) => l.when != null);
+      expect(state?.part).toBeUndefined();
+      expect(state?.stroke).toEqual(
+        specOf("iso_pump").looks.find((l) => l.when != null)?.fill,
+      );
+    });
 
     it("should leave the open blade of an agitator unfilled", () => {
       const strokes = shapes("iso_agitator", "path").filter(

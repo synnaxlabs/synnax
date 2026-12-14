@@ -58,33 +58,83 @@ const SOLID_LOOK: schematic.symbol.Look = { key: "solid", part: "solid", fill: N
 
 const SHAPE = /<(path|rect|circle|ellipse|polygon|polyline)\b([^>]*?)\s*(\/?)>/g;
 
-// closed returns whether a shape bounds an area: a polyline never does, and a path
-// does only when each of its subpaths ends in a close.
-const closed = (tag: string, attrs: string): boolean => {
-  if (tag === "polyline") return false;
-  if (tag !== "path") return true;
-  const subpaths = (/\sd="([^"]*)"/.exec(attrs)?.[1] ?? "")
-    .split(/(?=[Mm])/)
-    .map((sub) => sub.trim())
-    .filter((sub) => sub !== "");
-  return subpaths.length > 0 && subpaths.every((sub) => /[Zz]$/.test(sub));
+/** ARGS is how many numbers each path command takes per step. */
+const ARGS: Record<string, number> = {
+  M: 2,
+  L: 2,
+  T: 2,
+  H: 1,
+  V: 1,
+  C: 6,
+  S: 4,
+  Q: 4,
+  A: 7,
+};
+
+const NUMBER = /-?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/gi;
+
+// encloses returns whether a subpath of path data bounds an area: it ends in a close,
+// or it comes back to where it starts.
+const encloses = (sub: string): boolean => {
+  if (/[Zz]$/.test(sub)) return true;
+  let [x, y, sx, sy] = [0, 0, 0, 0];
+  for (const [, command, args] of sub.matchAll(/([A-Za-z])([^A-Za-z]*)/g)) {
+    const name = command.toUpperCase();
+    const step = ARGS[name];
+    if (step == null) return false;
+    const relative = command !== name;
+    const v = (args.match(NUMBER) ?? []).map(Number);
+    for (let i = 0; i + step <= v.length; i += step) {
+      const [ox, oy] = relative ? [x, y] : [0, 0];
+      if (name === "H") x = ox + v[i];
+      else if (name === "V") y = oy + v[i];
+      else [x, y] = [ox + v[i + step - 2], oy + v[i + step - 1]];
+      if (name === "M" && i === 0) [sx, sy] = [x, y];
+    }
+  }
+  return Math.hypot(x - sx, y - sy) < 0.05;
+};
+
+// fill puts a shape in the body, filled with the ground, keeping its classes.
+const fill = (tag: string, attrs: string, end: string): string => {
+  const classed = /\sclass="/.test(attrs)
+    ? attrs.replace(/\sclass="/, ` class="${BODY} `)
+    : `${attrs} class="${BODY}"`;
+  return `<${tag}${classed} fill="${GROUND}"${end === "/" ? " /" : ""}>`;
 };
 
 /**
- * restyle returns one of Pluto's drawings in the look of the ISO set. Each closed
- * shape that sets no fill of its own, and is not a detail line, fills with the ground
- * and joins the body, which fills gray while the symbol is active. Solid shapes keep
- * the symbol's color, and lines and open strokes keep their stroke.
+ * restyle returns one of Pluto's drawings in the look of the ISO set. Each part of a
+ * shape that bounds an area, sets no fill of its own, and is not a detail line fills
+ * with the ground and joins the body, which fills gray while the symbol is active. A
+ * path splits into the subpaths that bound an area and the strokes that do not, so a
+ * casing fills and the lines on it stay lines. Solid shapes keep the symbol's color.
  */
 const restyle = (svg: string): string =>
   svg.replace(SHAPE, (shape: string, tag: string, attrs: string, end: string) => {
-    if (/\sfill=/.test(attrs) || attrs.includes(DETAIL) || !closed(tag, attrs))
+    if (/\sfill=/.test(attrs) || attrs.includes(DETAIL) || tag === "polyline")
       return shape;
-    const classed = /\sclass="/.test(attrs)
-      ? attrs.replace(/\sclass="/, ` class="${BODY} `)
-      : `${attrs} class="${BODY}"`;
-    return `<${tag}${classed} fill="${GROUND}"${end === "/" ? " /" : ""}>`;
+    if (tag !== "path") return fill(tag, attrs, end);
+    const subpaths = (/\sd="([^"]*)"/.exec(attrs)?.[1] ?? "")
+      .split(/(?=[Mm])/)
+      .map((sub) => sub.trim())
+      .filter((sub) => sub !== "");
+    const area = subpaths.filter(encloses);
+    const strokes = subpaths.filter((sub) => !encloses(sub));
+    if (area.length === 0) return shape;
+    const withD = (d: string[]): string =>
+      attrs.replace(/\sd="[^"]*"/, ` d="${d.join("")}"`);
+    if (strokes.length === 0 || end !== "/") return fill(tag, attrs, end);
+    return `${fill(tag, withD(area), end)}<${tag}${withD(strokes)} />`;
   });
+
+/** STROKE_STATE strokes a drawing of lines alone gray while it is active, as it has no
+ * body to fill. */
+const STROKE_STATE: schematic.symbol.Look = {
+  key: "active",
+  when: { type: "equals", state: ACTIVE, values: [1] },
+  stroke: GRAY,
+};
 
 /** @returns a look that fills part gray while the active state is value. */
 export const createFill = (
@@ -113,8 +163,8 @@ export interface CreateParams extends Pick<
 /**
  * @returns the spec of an ISO symbol: Pluto's own drawing in the symbol's color, filled
  * with the ground. A symbol with a family takes its states, commands, and click, and
- * shows its state with a gray fill in place of the colors of its entries. Its detail
- * lines are a part that a copy of it can paint.
+ * shows its state with a gray fill, or a gray stroke when it is all lines, in place of
+ * the colors of its entries. Its detail lines are a part that a copy of it can paint.
  */
 export const create = ({
   svg,
@@ -126,12 +176,13 @@ export const create = ({
   const markup = restyle(svg);
   const solid = markup.includes(SOLID);
   const shows = family != null;
+  const body = markup.includes(BODY);
   return Custom.createBuiltin({
     ...rest,
     svg: markup,
     family,
     parts: [
-      ...(shows ? [BODY_PART] : []),
+      ...(shows && body ? [BODY_PART] : []),
       ...(solid ? [SOLID_PART] : []),
       ...(markup.includes(DETAIL) ? [DETAIL_PART] : []),
       ...parts,
@@ -139,7 +190,7 @@ export const create = ({
     looks: [
       Custom.NODE_STROKE_LOOK,
       ...(solid ? [SOLID_LOOK] : []),
-      ...(shows ? (fills ?? [createFill(1)]) : []),
+      ...(shows ? (fills ?? [body ? createFill(1) : STROKE_STATE]) : []),
     ],
   });
 };
