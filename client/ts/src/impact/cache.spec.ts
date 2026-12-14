@@ -70,7 +70,9 @@ describe("impact cache", () => {
     const child = await createChannelGroup(client, inner);
     const ch = await newVirtualChannel(client, inner);
     hold();
-    await client.impact.apply(impact.ungroupGroups([inner.key, outer.key]));
+    const applied = client.impact.apply(impact.ungroupGroups([inner.key, outer.key]));
+    expect(await groupOf(client, ch.key)).toEqual(parent.key);
+    await applied;
     for (const reader of [client, createTestClient()]) {
       expect(await groupOf(reader, ch.key)).toEqual(parent.key);
       expect(await parentOf(reader, child.key)).toEqual(group.resourceID(parent.key));
