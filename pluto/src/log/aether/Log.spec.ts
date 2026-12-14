@@ -926,6 +926,23 @@ describe("log/aether/Log", () => {
       expect(drawn.column).toBe("1   ".length + 1);
     });
 
+    it("should highlight a match in the channel name and across into the value", () => {
+      const named = {
+        timestampsHidden: true,
+        channelNamesHidden: false,
+        channels: [1, 2].map((channel) => clientLog.channelEntryZ.parse({ channel })),
+        channelNames: { "1": "Tank pressure", "2": "Vent" },
+      };
+      const name = highlights("0.0", { text: "tank pressure" }, named);
+      expect(name.map(({ column, columns }) => [column, columns])).toEqual([[0, 13]]);
+      const across = highlights("0.0", { text: "pressure\\s+0", mode: "regex" }, named);
+      // The name column is the name and three spaces.
+      expect(across.map(({ column, columns }) => [column, columns])).toEqual([
+        [5, 11],
+        [16, 1],
+      ]);
+    });
+
     it("should give a wide character two columns", () => {
       const [drawn] = highlights("日本 err", { text: "err" });
       expect(drawn).toMatchObject({ column: 5, columns: 3 });
