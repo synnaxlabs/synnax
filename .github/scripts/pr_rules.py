@@ -12,12 +12,14 @@
     python3 pr_rules.py <pr_number> [stack_window_seconds]
 
 A pull request whose base is not main or a release branch is in a native GitHub
-stack. It has one tier label, and review/human when it changes a schema. Its body has
-a ## Performance section with text. The script reads the pull request through the API
-and never changes it. `gh stack link` often comes just after the pull request opens or
-gets a new base, and starts no run of this check. So a pull request in no stack is read
-again until stack_window_seconds pass after it opened or last got a new base, whatever
-event started the run, since a later event cancels the run of the first one.
+stack, or its parent is in the merge queue or on auto-merge: `gh stack link` refuses
+such a parent, and GitHub moves the child to main when the parent merges. It has one
+tier label, and review/human when it changes a schema. Its body has a ## Performance
+section with text. The script reads the pull request through the API and never changes
+it. `gh stack link` often comes just after the pull request opens or gets a new base,
+and starts no run of this check. So a pull request in no stack is read again until
+stack_window_seconds pass after it opened or last got a new base, whatever event
+started the run, since a later event cancels the run of the first one.
 Environment: GH_TOKEN, GITHUB_REPOSITORY.
 """
 
@@ -27,6 +29,7 @@ import re
 import subprocess
 import sys
 import time
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
@@ -41,16 +44,55 @@ REVIEWS = re.compile(
 )
 HEADING = re.compile(r"^#{1,2}\s")
 COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
+QUEUE_QUERY = """query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) { isInMergeQueue }
+  }
+}"""
 
 
-def stack_problem(pull: dict[str, Any], *, parent: int | None) -> str | None:
+@dataclass(frozen=True)
+class Parent:
+    """The open pull request whose head is the base of a pull request."""
+
+    number: int
+    queued: bool
+    """The parent is in the merge queue or on auto-merge."""
+    stacked_child: bool
+    """The native stack of the parent already has a pull request above it."""
+
+
+def unstacked(pull: dict[str, Any]) -> bool:
     base = pull["base"]["ref"]
-    if base == "main" or base.startswith("release/") or pull.get("stack"):
+    return not (base == "main" or base.startswith("release/") or pull.get("stack"))
+
+
+def stack_problem(pull: dict[str, Any], *, parent: Parent | None) -> str | None:
+    if not unstacked(pull) or (parent and parent.queued):
         return None
-    link = f"gh stack link {parent} {pull['number']}" if parent else "gh stack link"
-    return (
+    base = pull["base"]["ref"]
+    start = (
         f"The base is `{base}`, not `main` or a `release/` branch, and the pull "
-        f"request is in no native stack. Link it to its parent: `{link}`."
+        "request is in no native stack."
+    )
+    if parent and parent.stacked_child:
+        return (
+            f"{start} The stack of #{parent.number} already has a pull request above "
+            "it, and a native stack does not branch. Base this pull request on the top "
+            f"of that stack, or on `main` after #{parent.number} merges."
+        )
+    number = pull["number"]
+    link = f"gh stack link {parent.number} {number}" if parent else "gh stack link"
+    return f"{start} Link it to its parent: `{link}`."
+
+
+def stack_notice(pull: dict[str, Any], *, parent: Parent | None) -> str | None:
+    if not unstacked(pull) or not parent or not parent.queued:
+        return None
+    return (
+        f"The parent #{parent.number} is in the merge queue or on auto-merge, so "
+        "`gh stack link` refuses it. GitHub moves the base of this pull request to "
+        f"`main` when #{parent.number} merges."
     )
 
 
@@ -106,7 +148,7 @@ def performance_problem(body: str | None) -> str | None:
 
 
 def problems(
-    pull: dict[str, Any], *, files: list[str], parent: int | None
+    pull: dict[str, Any], *, files: list[str], parent: Parent | None
 ) -> list[str]:
     found = [
         stack_problem(pull, parent=parent),
@@ -127,15 +169,34 @@ def read_pull(repo: str, number: int) -> dict[str, Any]:
     return pull
 
 
-def find_parent(repo: str, pull: dict[str, Any]) -> int | None:
+def in_merge_queue(repo: str, number: int) -> bool:
+    owner, name = repo.split("/")
+    return (
+        gh(
+            "api",
+            "graphql",
+            *("-f", f"query={QUEUE_QUERY}"),
+            *("-f", f"owner={owner}", "-f", f"name={name}", "-F", f"number={number}"),
+            *("--jq", ".data.repository.pullRequest.isInMergeQueue"),
+        ).strip()
+        == "true"
+    )
+
+
+def find_parent(repo: str, pull: dict[str, Any]) -> Parent | None:
     owner = repo.split("/", 1)[0]
-    numbers = gh(
-        "api",
-        f"repos/{repo}/pulls?state=open&head={owner}:{pull['base']['ref']}",
-        "--jq",
-        ".[].number",
-    ).split()
-    return int(numbers[0]) if numbers else None
+    found: list[dict[str, Any]] = json.loads(
+        gh("api", f"repos/{repo}/pulls?state=open&head={owner}:{pull['base']['ref']}")
+    )
+    if not found:
+        return None
+    number = found[0]["number"]
+    stack: dict[str, Any] = found[0].get("stack") or {}
+    return Parent(
+        number=number,
+        queued=bool(found[0].get("auto_merge")) or in_merge_queue(repo, number),
+        stacked_child=bool(stack) and stack["position"] < stack["size"],
+    )
 
 
 def stack_deadline(
@@ -162,10 +223,10 @@ def main() -> None:
     repo = os.environ["GITHUB_REPOSITORY"]
     pull = read_pull(repo, number)
     deadline = 0.0
-    if stack_problem(pull, parent=None):
+    if unstacked(pull):
         changes = read_base_changes(repo, number)
         deadline = stack_deadline(pull, window=window, base_changes=changes)
-    while stack_problem(pull, parent=None) and time.time() < deadline:
+    while unstacked(pull) and time.time() < deadline:
         time.sleep(STACK_POLL_SECONDS)
         pull = read_pull(repo, number)
     files = gh(
@@ -175,7 +236,10 @@ def main() -> None:
         "--jq",
         ".[].filename",
     ).splitlines()
-    parent = find_parent(repo, pull) if stack_problem(pull, parent=None) else None
+    parent = find_parent(repo, pull) if unstacked(pull) else None
+    notice = stack_notice(pull, parent=parent)
+    if notice:
+        print(f"::notice::{notice}")
     found = problems(pull, files=files, parent=parent)
     for problem in found:
         print(f"::error::{problem}")
