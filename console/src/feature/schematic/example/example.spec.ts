@@ -15,7 +15,7 @@ import { RoleClients } from "@synnaxlabs/client/testutil";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Schematic as PSchematic } from "@synnaxlabs/pluto";
 import { act, renderHook, waitFor } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { Schematic } from "@/feature/schematic";
 import { client, testProjectKey } from "@/feature/schematic/testutil";
@@ -103,6 +103,47 @@ describe("schematic/Example", () => {
         ).toBe(false),
       );
       expect(result.current.notifications.statuses).toEqual([]);
+    });
+
+    it("should copy once for a second pick made while the first copies", async () => {
+      const proj = await client.projects.retrieve(await testProjectKey());
+      const { wrapper, store } = await createConsoleWrapper({
+        client,
+        preloadedState: { [Session.Project.SLICE_NAME]: createActiveState(proj) },
+      });
+      const imports = vi.spyOn(client.imex, "import");
+      try {
+        const { result } = renderHook(() => example.useOnSelect(), { wrapper });
+        act(() => {
+          result.current();
+          result.current();
+        });
+        await resolveFocusedTab(store, client, (t) => t.variant === "resource");
+        expect(imports).toHaveBeenCalledTimes(1);
+      } finally {
+        imports.mockRestore();
+      }
+    });
+
+    it("should open the copy in a new tab once another pick replaced the selector", async () => {
+      const proj = await client.projects.retrieve(await testProjectKey());
+      const { wrapper, store } = await createConsoleWrapper({
+        client,
+        preloadedState: { [Session.Project.SLICE_NAME]: createActiveState(proj) },
+      });
+      const { result, unmount } = renderHook(
+        () => example.useOnSelect({ tabKey: "selector" }),
+        { wrapper },
+      );
+      act(() => result.current());
+      // A pick that opens at once, such as a line plot, takes the selector's tab.
+      unmount();
+      const tab = await resolveFocusedTab(
+        store,
+        client,
+        (t) => t.variant === "resource",
+      );
+      expect(tab.key).not.toBe("selector");
     });
 
     it("should keep every node and line, each symbol drawn by a built-in", async () => {
