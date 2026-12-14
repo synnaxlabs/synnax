@@ -133,9 +133,9 @@ export const renderModalHook = <T,>(
  * press, which the browser sends from wherever the focus is.
  */
 export const pressEscape = async (): Promise<void> => {
-  // jsdom specs import this file too, and vitest/browser loads only in a browser.
-  const { userEvent } = await import("vitest/browser");
   await act(async () => {
+    // jsdom specs import this file too, and vitest/browser loads only in a browser.
+    const { userEvent } = await import("vitest/browser");
     await userEvent.keyboard("{Escape}");
   });
 };
