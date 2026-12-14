@@ -47,9 +47,9 @@ type stampedModel struct {
 	asked, stored map[cesium.ChannelKey]int
 	// holds has the channels with samples that no commit stored or dropped.
 	holds set.Set[cesium.ChannelKey]
-	// ahead is true once a write passed the visible stamps, so the later samples stay
-	// on the first stretch. ended is true once the clock ended that stretch.
-	ahead, ended bool
+	// ended is true once the clock ended the first stretch, with at least one sample
+	// that has no stamp there. The later samples then get no stamp either.
+	ended bool
 }
 
 func (m *stampedModel) series(
@@ -98,7 +98,6 @@ func (m *stampedModel) write(ctx context.Context, n int) {
 	}), nil))
 	m.written += n
 	m.holds.Add(m.fixed, m.str)
-	m.ahead = m.ahead || m.written > m.visible
 }
 
 // commit commits each channel that skips does not hold, and expects the end of the
@@ -177,7 +176,7 @@ func (m *stampedModel) step(ctx context.Context) {
 		Expect(m.clock.Sync(ctx)).To(Succeed())
 	case n == 14:
 		m.check(ctx, m.db)
-	case m.ahead && !m.ended && m.rng.IntN(3) == 0:
+	case m.written > m.stamps && !m.ended && m.rng.IntN(3) == 0:
 		m.end(ctx)
 	}
 }
