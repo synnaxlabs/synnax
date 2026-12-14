@@ -12,7 +12,6 @@
 #include <condition_variable>
 #include <cstddef>
 #include <future>
-#include <map>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -45,8 +44,6 @@
 
 #include "driver/bus/factory.h"
 #include "driver/bus/holders.h"
-#include "driver/bus/receiver.h"
-#include "driver/bus/sender.h"
 #include "driver/bus/tasks.h"
 #include "driver/bus/testutil/testutil.h"
 #include "driver/common/common.h"
@@ -62,7 +59,6 @@
 
 namespace driver::tcp {
 namespace {
-using bus::testutil::channel;
 
 /// @brief Server is a TCP server on the loopback interface that plays the device.
 struct Server {
@@ -190,35 +186,16 @@ protected:
     /// fixture when null.
     void create_read(std::shared_ptr<task::Context> ctx = nullptr) {
         if (ctx == nullptr) ctx = this->ctx;
-        const auto v = bus::testutil::text_field("v", 1);
-        const auto ic = bus::testutil::text_icd(v, {.prefix = "T"});
-        const std::map<synnax::channel::Key, synnax::channel::Channel> channels{
-            {1, channel(1, x::telem::TIMESTAMP_T, 1)},
-            {2, channel(2, x::telem::FLOAT64_T, 1)},
-        };
-        auto receiver = ASSERT_NIL_P(
-            bus::Receiver::create(
-                {bus::testutil::read_entry(ic, v, 2)},
-                {ic},
-                channels,
-                {},
-                false
-            )
-        );
-        synnax::task::Task t;
-        t.key = x::uuid::create();
-        t.name = "tcp read";
-        this->reader = std::make_unique<common::ReadTask>(
-            t,
+        const bus::testutil::Lines lines;
+        this->reader = bus::testutil::read_task(
             ctx,
-            common::unlimited_retry_config(t.name),
-            std::make_unique<bus::Source>(
-                this->acquire(report_status(ctx, this->device())),
-                ASSERT_NIL_P(this->claims.claim(this->device().key, t)),
-                std::move(receiver),
-                std::vector{channels.at(2)},
-                true
-            ),
+            "tcp read",
+            this->acquire(report_status(ctx, this->device())),
+            this->claims,
+            this->device().key,
+            lines.entry,
+            lines.ic,
+            false,
             this->writes
         );
     }
@@ -318,26 +295,11 @@ TEST_F(TCPTasks, ReadsWhileDeviceStatusWriteBlocks) {
 
 /// @brief it should send the message of a command to the server.
 TEST_F(TCPTasks, SendsCommandedMessage) {
-    const auto v = bus::testutil::text_field("v");
-    const auto ic = bus::testutil::text_icd(v, {.icd = "valve", .message = "setpoint"});
-    auto sender = ASSERT_NIL_P(
-        bus::Sender::create(
-            {bus::testutil::write_target(ic, v, 2)},
-            {ic},
-            {{2, channel(2, x::telem::FLOAT64_T, 0)}},
-            {},
-            false
-        )
-    );
-    std::vector<x::telem::Frame> commands;
-    commands.emplace_back(2, x::telem::Series(4.5));
-    this->writer = bus::testutil::write_task(
+    this->writer = bus::testutil::setpoint_task(
         this->ctx,
         "tcp write",
         this->acquire(),
-        std::move(sender),
-        2,
-        std::move(commands)
+        false
     );
     ASSERT_TRUE(this->writer->start("start", this->cancel));
     this->server.accept();

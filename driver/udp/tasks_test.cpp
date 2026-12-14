@@ -32,7 +32,6 @@
 #include "x/cpp/uuid/uuid.h"
 
 #include "driver/bus/holders.h"
-#include "driver/bus/receiver.h"
 #include "driver/bus/sender.h"
 #include "driver/bus/tasks.h"
 #include "driver/bus/testutil/testutil.h"
@@ -116,35 +115,16 @@ protected:
 
     /// @brief creates a read task of lines whose field v writes to float64 channel 2.
     void create_read() {
-        const auto v = bus::testutil::text_field("v", 1);
-        const auto ic = bus::testutil::text_icd(v, {.prefix = "T"});
-        const std::map<synnax::channel::Key, synnax::channel::Channel> channels{
-            {1, channel(1, x::telem::TIMESTAMP_T, 1)},
-            {2, channel(2, x::telem::FLOAT64_T, 1)},
-        };
-        auto receiver = ASSERT_NIL_P(
-            bus::Receiver::create(
-                {bus::testutil::read_entry(ic, v, 2)},
-                {ic},
-                channels,
-                {},
-                false
-            )
-        );
-        synnax::task::Task t;
-        t.key = x::uuid::create();
-        t.name = "udp read";
-        this->reader = std::make_unique<common::ReadTask>(
-            t,
+        const bus::testutil::Lines lines;
+        this->reader = bus::testutil::read_task(
             this->ctx,
-            common::unlimited_retry_config(t.name),
-            std::make_unique<bus::Source>(
-                this->acquire(),
-                ASSERT_NIL_P(this->claims.claim("device", t)),
-                std::move(receiver),
-                std::vector{channels.at(2)},
-                true
-            ),
+            "udp read",
+            this->acquire(),
+            this->claims,
+            "device",
+            lines.entry,
+            lines.ic,
+            false,
             this->writes
         );
     }
@@ -173,26 +153,11 @@ TEST_F(UDPTasks, ReadsMessageOfEachDatagram) {
 
 /// @brief it should send the message of a command to the remote.
 TEST_F(UDPTasks, SendsCommandedMessage) {
-    const auto v = bus::testutil::text_field("v");
-    const auto ic = bus::testutil::text_icd(v, {.icd = "valve", .message = "setpoint"});
-    auto sender = ASSERT_NIL_P(
-        bus::Sender::create(
-            {bus::testutil::write_target(ic, v, 2)},
-            {ic},
-            {{2, channel(2, x::telem::FLOAT64_T, 0)}},
-            {},
-            false
-        )
-    );
-    std::vector<x::telem::Frame> commands;
-    commands.emplace_back(2, x::telem::Series(4.5));
-    this->writer = bus::testutil::write_task(
+    this->writer = bus::testutil::setpoint_task(
         this->ctx,
         "udp write",
         this->acquire(),
-        std::move(sender),
-        2,
-        std::move(commands)
+        false
     );
     ASSERT_TRUE(this->writer->start("start", this->cancel));
     ASSERT_EQ(this->peer.receive(), "4.5\n");
