@@ -338,11 +338,11 @@ func (e *Engine) Upload(
 }
 
 // Stream sends the stored samples from the positions in from, then each sample as it
-// is written, until ctx is cancelled. An index with no position starts at the current
+// is written, until runCtx ends. An index with no position starts at the current
 // time. Stream also sends the stored values of each channel in behind, from its
 // position to the position of its index. Stream retries temporary failures from the
-// last confirmed positions. When ctx is cancelled it waits for Sift to confirm what it
-// sent and returns nil, or the error of that confirm or of OnCheckpoint.
+// last confirmed positions. When runCtx ends it waits for Sift to confirm what it sent
+// and returns nil, or the error of that confirm or of OnCheckpoint.
 //
 // runCtx must be a child of ctx. Stream stops when runCtx ends, then confirms and
 // reports on ctx. The ingest stream lives on ctx, so ending ctx ends Stream at once.
@@ -869,7 +869,15 @@ func (a *attempt) stop(ctx, runCtx context.Context) error {
 		return runCtx.Err()
 	}
 	a.confirmTimeout = a.sender.stopTimeout
-	if err := a.checkpoint(ctx, ctx, false); err != nil {
+	// The last sends open a stream that stops StopTimeout after stopCtx ends, so a Sift
+	// that stops reading cannot block the stop.
+	stopCtx, cancel := context.WithTimeoutCause(
+		ctx,
+		a.sender.stopTimeout,
+		errNotConfirmed,
+	)
+	defer cancel()
+	if err := a.checkpoint(ctx, stopCtx, false); err != nil {
 		return err
 	}
 	return runCtx.Err()

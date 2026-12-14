@@ -1313,6 +1313,34 @@ var _ = Describe("Engine", func() {
 				)))
 			})
 
+		It("Should end at once when ctx ends, whatever the stop timeout",
+			func(ctx SpecContext) {
+				idx := createIndex(ctx)
+				ch := createData(ctx, idx, telem.Float64T)
+				const count = 10_000
+				stamps := make([]telem.TimeStamp, count)
+				for i := range stamps {
+					stamps[i] = at(1) + telem.TimeStamp(i)*telem.MicrosecondTS
+				}
+				write(ctx, idx, stamps, map[channel.Key]telem.Series{
+					ch.Key(): telem.NewSeries(make([]float64, count)),
+				})
+				e := open(ctx, channel.Keys{ch.Key()}, ingest.Config{
+					StopTimeout: telem.Minute,
+				})
+				server.Pause()
+				DeferCleanup(server.Resume)
+				pCtx, cancel := context.WithCancel(ctx)
+				sCtx, sCancel := context.WithCancel(pCtx)
+				defer sCancel()
+				done := make(chan error, 1)
+				go func() { done <- e.Stream(pCtx, sCtx, ingest.Positions{idx.Key(): at(0)}, nil) }()
+				Eventually(server.Streams).Should(Equal(1))
+				cancel()
+				Eventually(done).WithTimeout(2 * time.Second).Should(Receive())
+				Expect(rec.last().Positions[idx.Key()]).To(BeNumerically("<=", at(0)))
+			})
+
 		It("Should read from storage when it falls behind the live samples",
 			func(ctx SpecContext) {
 				idx := createIndex(ctx)

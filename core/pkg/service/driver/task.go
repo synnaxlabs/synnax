@@ -21,8 +21,9 @@ type Task interface {
 	// Exec handles commands (start, stop, etc.)
 	Exec(ctx context.Context, cmd task.Command) error
 	// Run does the long-lived work of the task until ctx ends, then returns nil. The
-	// Driver calls Run once, after it builds the task, and cancels ctx before it calls
-	// Stop.
+	// Driver calls Run once, after it builds the task. To stop a running task, the
+	// Driver calls Stop while ctx is live, then cancels ctx. When the Driver itself
+	// stops, ctx ends first and Stop comes after Run returns.
 	Run(ctx context.Context) error
 	// Stop shuts down the task. It writes no status: a successor instance owns status
 	// reporting.
