@@ -736,10 +736,10 @@ time, so the compiled program holds only its fields.
 
 ```
 StructDeclaration ::= 'export'? 'struct' Identifier
-                      '{' (StructField (',' StructField)* ','?)? '}'
+                      '{' StructField (',' StructField)* ','? '}'
 StructField       ::= Identifier Type
 StructValue       ::= Identifier ('.' Identifier)?
-                      '{' (FieldValue (',' FieldValue)* ','?)? '}'
+                      '{' FieldValue (',' FieldValue)* ','? '}'
 FieldValue        ::= Identifier '=' Expression
 ```
 

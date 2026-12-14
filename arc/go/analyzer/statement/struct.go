@@ -31,12 +31,16 @@ func declareStruct(ctx context.Context[parser.IVariableDeclarationContext]) bool
 		return false
 	}
 	variable := symbol.Symbol{Name: local.IDENTIFIER().GetText(), AST: local}
-	var fields []structs.Field
+	var (
+		fields   []structs.Field
+		topLevel = ctx.Scope == ctx.Scope.Root()
+	)
 	switch {
-	case ctx.Scope != ctx.Scope.Root():
+	case !topLevel:
 		ctx.Diagnostics.Add(codes.StructValue.Atf(
 			local, "struct variable '%s' is valid only at the top level", variable.Name,
 		))
+		variable.Struct, fields = structs.Bind(ctx, value)
 	case local.Type_() != nil:
 		ctx.Diagnostics.Add(codes.StructValue.Atf(
 			local.Type_(), "struct variable '%s' cannot have a type", variable.Name,
@@ -49,9 +53,28 @@ func declareStruct(ctx context.Context[parser.IVariableDeclarationContext]) bool
 		return true
 	}
 	for _, field := range fields {
+		if !topLevel {
+			declarePlaceholder(ctx, variable, field)
+			continue
+		}
 		declareField(ctx, variable, field)
 	}
 	return true
+}
+
+// declarePlaceholder declares field so that a use of it has no second error.
+func declarePlaceholder(
+	ctx context.Context[parser.IVariableDeclarationContext],
+	variable symbol.Symbol,
+	field structs.Field,
+) {
+	if _, err := ctx.Scope.Add(ctx, symbol.Symbol{
+		Name: symbol.FieldName(variable.Name, field.Param.Name),
+		Type: field.Param.Type,
+		AST:  ctx.AST,
+	}); err != nil {
+		ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))
+	}
 }
 
 // declareField declares the top-level variable that holds field of variable.
@@ -62,14 +85,7 @@ func declareField(
 ) {
 	name := symbol.FieldName(variable.Name, field.Param.Name)
 	if field.Value == nil || !structs.CheckFieldValue(ctx, variable.Struct, field) {
-		// A use of the field then has no second error.
-		if _, err := ctx.Scope.Add(ctx, symbol.Symbol{
-			Name: name,
-			Type: field.Param.Type,
-			AST:  ctx.AST,
-		}); err != nil {
-			ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))
-		}
+		declarePlaceholder(ctx, variable, field)
 		return
 	}
 	var (

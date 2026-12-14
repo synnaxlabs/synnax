@@ -107,6 +107,21 @@ tank_a.pt > tank_a.limit -> out`)
 		Entry("a top-level variable", "base"),
 	)
 
+	DescribeTable("Should give one error for a struct variable below the top level",
+		func(ctx SpecContext, use string) {
+			diags := analyze(
+				ctx,
+				"func f() {\n    x := tank{log = a_log, pt = a_pt, limit = 300}\n    "+
+					use+"\n}",
+			).Diagnostics
+			Expect(diags.Errors()).To(HaveLen(1), diags.String())
+			Expect(diags.String()).To(ContainSubstring("valid only at the top level"))
+		},
+		Entry("a write to a value field", "x.limit = 500"),
+		Entry("a read of a value field", "y := x.limit"),
+		Entry("a read of a chan field", "y := x.pt"),
+	)
+
 	DescribeTable("Should reject",
 		func(ctx SpecContext, source, want string) {
 			Expect(analyze(ctx, source).Diagnostics.String()).
