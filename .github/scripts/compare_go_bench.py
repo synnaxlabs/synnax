@@ -25,11 +25,11 @@ that effect part of the noise that the test measures, so it does not show as a
 regression. The output of each package and checkout goes to <out dir>, and benchstat
 compares the two. A benchmark regresses when a median grows with p < 0.05: a rise in
 allocations of more than 0.5%, or a rise in time or bytes per operation of more than 2%
-and more than 20 ns or 16 B. --flagged writes the regressed benchmarks to a file, and the script then
-exits 0, so that a new job can run them again with --only. Without --flagged, the script
-exits 1 on a regression, unless advisory. It exits 1 when a head binary fails to build
-or run, or measures no benchmark of a package. A base that fails is a warning, and its
-benchmarks show as new.
+and more than 20 ns or 16 B. --flagged writes the regressed benchmarks to a file, and
+the script then exits 0, so that a new job can run them again with --only. Without
+--flagged, the script exits 1 on a regression, unless advisory. It exits 1 when a head
+binary fails to build or run, or measures no benchmark of a package. A base that fails
+is a warning, and its benchmarks show as new.
 """
 
 import argparse
