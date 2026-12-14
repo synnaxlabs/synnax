@@ -16,9 +16,11 @@ import (
 	"path"
 	"path/filepath"
 
+	pebblev1 "github.com/cockroachdb/pebble"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/storage"
+	"github.com/synnaxlabs/x/kv/pebblekv"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -245,6 +247,23 @@ var _ = Describe("Recorded version", func() {
 		openAt(ctx, dir, "0.60.0")
 		Expect(recordedVersion(dir)).To(Equal("0.60.0"))
 		Expect(entries(filepath.Join(dir, "backups"))).To(BeEmpty())
+	})
+
+	It("Should keep the metadata of a store in the oldest format", func(
+		ctx SpecContext,
+	) {
+		Expect(os.MkdirAll(dir, 0o700)).To(Succeed())
+		old := MustSucceed(pebblev1.Open(filepath.Join(dir, "kv"), &pebblev1.Options{
+			FormatMajorVersion: pebblev1.FormatMostCompatible,
+			Logger:             pebblekv.NewNoopLogger(),
+		}))
+		Expect(old.Set([]byte("key"), []byte("before"), pebblev1.Sync)).To(Succeed())
+		Expect(old.Close()).To(Succeed())
+		l := openLayer(ctx, dir, "0.61.0")
+		Expect(readValue(l)).To(Equal("before"))
+		Expect(l.Close(ctx)).To(Succeed())
+		Expect(entries(filepath.Join(dir, "backups"))).
+			To(ConsistOf(HaveSuffix("-before-0.61.0.tar")))
 	})
 
 	DescribeTable(
