@@ -21,6 +21,7 @@ import {
   type RenderOptions,
   type RenderResult,
   screen,
+  within,
 } from "@testing-library/react";
 import type { FC, PropsWithChildren, ReactElement, ReactNode } from "react";
 import { Provider } from "react-redux";
@@ -30,6 +31,7 @@ import { Command } from "@/platform/command";
 import { Modals } from "@/platform/modals";
 import { Portal } from "@/platform/portal";
 import { createTestPortal } from "@/platform/portal/testutil";
+import { Tree } from "@/platform/tree";
 import { Session } from "@/session";
 import {
   type ConsolePreloadedState,
@@ -209,13 +211,17 @@ export const renderModalOpener = async <Args extends unknown[], R>(
     additionalRegistry,
     bindings,
   });
+  // The Console draws its modals under the tree provider of its root, which the change
+  // dialog reads.
   const wrapper = ({ children }: PropsWithChildren): ReactElement => (
     <Console>
       <ClockProvider value={clock}>
         <Analytics.Provider sink={analytics}>
-          {HookProvider == null ? children : <HookProvider>{children}</HookProvider>}
-          <Modals.Stack />
-          {extra}
+          <Tree.Provider items={{}}>
+            {HookProvider == null ? children : <HookProvider>{children}</HookProvider>}
+            <Modals.Stack />
+            {extra}
+          </Tree.Provider>
         </Analytics.Provider>
       </ClockProvider>
     </Console>
@@ -292,6 +298,21 @@ export const findButton = (text: string): HTMLButtonElement => {
 };
 
 /**
+ * Finds the button with the given text in the smallest element that holds both the
+ * button and the given item text. Use when a list shows the same button on each item.
+ */
+export const findItemButton = async (
+  item: string,
+  text: string,
+): Promise<HTMLButtonElement> => {
+  let el: HTMLElement | null = await screen.findByText(item);
+  while (el != null && within(el).queryByText(text) == null) el = el.parentElement;
+  const btn = el == null ? null : within(el).getByText(text).closest("button");
+  if (btn == null) throw new Error(`button with text ${text} not found for ${item}`);
+  return btn;
+};
+
+/**
  * Like {@link findButton}, but returns the last matching button in document order. Use
  * when a modal's button label also appears in UI mounted before the modal (e.g. a
  * statically rendered context menu item with the same text).
@@ -315,6 +336,17 @@ export const findSurface = (): HTMLElement => {
   const surface = dialog.querySelector<HTMLElement>(":scope > .lyra--modal");
   if (surface == null) throw new Error("modal surface not found");
   return surface;
+};
+
+/**
+ * Whether the top open modal draws. A pending modal holds the page but draws nothing. A
+ * dropdown open in the modal does not count as a second modal.
+ */
+export const isModalDrawn = (): boolean => {
+  const modals = document.querySelectorAll("dialog[open]");
+  const top = modals.item(modals.length - 1);
+  if (top == null) throw new Error("no open modal");
+  return getComputedStyle(top).visibility === "visible";
 };
 
 /** Finds the icon-only dismiss button a modal Header renders. */

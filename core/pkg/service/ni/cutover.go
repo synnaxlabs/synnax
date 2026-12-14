@@ -34,7 +34,7 @@ import (
 // legacyMigration moves each NI device of the legacy device table into the chassis or
 // device table, by its is_chassis property, under legacy.TypedKey of its key. Each
 // moved device keeps its status. A device whose properties do not decode or whose typed
-// row is invalid is quarantined. Every NI device leaves the legacy table.
+// row is invalid is dropped. Every NI device leaves the legacy table.
 func (s *Service) legacyMigration(
 	devices *legacy.Service,
 	statuses *status.Service,
@@ -119,9 +119,7 @@ func (c cutover) run(ctx context.Context, devices *legacy.Service) error {
 	for i, d := range rows {
 		var err error
 		if props[i], err = decode(d.Properties); err != nil {
-			if err = legacy.Quarantine(ctx, c.tx, c.ins, d, err.Error()); err != nil {
-				return err
-			}
+			legacy.Drop(c.ins, d, err.Error())
 			continue
 		}
 		decoded[i] = true
@@ -181,7 +179,8 @@ func (c cutover) moveChassis(
 		Model:        d.Model,
 	}
 	if err := next.Validate(); err != nil {
-		return legacy.Quarantine(ctx, c.tx, c.ins, d, err.Error())
+		legacy.Drop(c.ins, d, err.Error())
+		return nil
 	}
 	// Simulated hardware matches by resource name only on its own rack.
 	match := chassis.MatchSerials(next.Serial)
@@ -212,11 +211,17 @@ func (c cutover) moveChassis(
 			return err
 		}
 	}
-	next.Key = legacy.TypedKey(d.Key)
-	if err := w.Create(ctx, &next); err != nil {
+	g, err := legacy.KeepGroup(
+		ctx, c.tx, c.ins, d, resource.TypeNIChassis, next.Rack.ResourceID(),
+	)
+	if err != nil {
 		return err
 	}
-	if err := c.setChassis(ctx, modules, &next.Key); err != nil {
+	next.Key, next.Group = legacy.TypedKey(d.Key), g
+	if err = w.Create(ctx, &next); err != nil {
+		return err
+	}
+	if err = c.setChassis(ctx, modules, &next.Key); err != nil {
 		return err
 	}
 	c.chassis[d.Key] = next.Key
@@ -295,7 +300,8 @@ func (c cutover) moveDevice(
 ) error {
 	next, err := typedDevice(d, p)
 	if err != nil {
-		return legacy.Quarantine(ctx, c.tx, c.ins, d, err.Error())
+		legacy.Drop(c.ins, d, err.Error())
+		return nil
 	}
 	next.Hardware = c.hardware(d, p.Hardware)
 	if d.Parent != nil {
@@ -315,7 +321,8 @@ func (c cutover) moveDevice(
 		)
 	}
 	if err = next.Validate(); err != nil {
-		return legacy.Quarantine(ctx, c.tx, c.ins, d, err.Error())
+		legacy.Drop(c.ins, d, err.Error())
+		return nil
 	}
 	var found []device.Device
 	if err = c.svc.Devices.NewRetrieve().
@@ -335,6 +342,15 @@ func (c cutover) moveDevice(
 		if err = w.Delete(ctx, found[0].Key); err != nil {
 			return err
 		}
+	}
+	holder := next.Rack.ResourceID()
+	if next.Chassis != nil {
+		holder = chassis.ResourceID(*next.Chassis)
+	}
+	if next.Group, err = legacy.KeepGroup(
+		ctx, c.tx, c.ins, d, resource.TypeNIDevice, holder,
+	); err != nil {
+		return err
 	}
 	next.Key = legacy.TypedKey(d.Key)
 	if err = w.Create(ctx, &next); err != nil {
@@ -373,13 +389,6 @@ func (c cutover) finish(
 		resource.ID,
 	) error,
 ) error {
-	if d.Group != nil {
-		c.ins.L.Warn(
-			"an NI device left its group because typed devices have no groups",
-			zap.String("key", d.Key),
-			zap.String("name", d.Name),
-		)
-	}
 	return carry(ctx, c.tx, c.statuses, d.Key, id)
 }
 

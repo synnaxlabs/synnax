@@ -71,7 +71,6 @@ func NewSymbols() []*symbol.Symbol {
 	return []*symbol.Symbol{mod}
 }
 
-// exitVariantIndex is the position of variant among the exit arguments.
 const exitVariantIndex = 1
 
 func analyzeExitArguments(diags *diagnostics.Diagnostics, args []symbol.Argument) {

@@ -39,11 +39,8 @@ class ReadTask(
         auto_start: bool = False,
         entries: list[bus.ReadEntry] | None = None,
     ) -> None:
-        if internal is not None:
-            self._internal = internal
-            self.config = ReadConfig.model_validate(internal.config)
+        if self._wrap(internal, name, ReadConfig):
             return
-        self._internal = task.Task(name=name, type=self.TYPE)
         self.config = ReadConfig(
             device=device,
             data_saving_disabled=data_saving_disabled,
@@ -76,11 +73,8 @@ class WriteTask(
         auto_start: bool = False,
         targets: list[bus.WriteTarget] | None = None,
     ) -> None:
-        if internal is not None:
-            self._internal = internal
-            self.config = WriteConfig.model_validate(internal.config)
+        if self._wrap(internal, name, WriteConfig):
             return
-        self._internal = task.Task(name=name, type=self.TYPE)
         self.config = WriteConfig(
             device=device,
             auto_start=auto_start,

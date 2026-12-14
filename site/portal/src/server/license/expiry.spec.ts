@@ -8,10 +8,10 @@
 // included in the file licenses/APL.txt.
 
 import { eq } from "drizzle-orm";
-import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 
 import { schema } from "@/server/db";
-import { type Memory, openMemory } from "@/server/db/testutil";
+import { useMemory } from "@/server/db/testutil";
 import { dueNotice, sweep } from "@/server/license/expiry";
 import { expiring } from "@/server/license/notice";
 import { LICENSE, NOW } from "@/server/license/testutil";
@@ -67,7 +67,7 @@ describe("expiry.dueNotice", () => {
 });
 
 describe("expiry.sweep", () => {
-  let store: Memory;
+  const store = useMemory();
   let org: schema.Organization;
   let mail: Mailer & { sent: Message[] };
   let asked: string[];
@@ -76,11 +76,7 @@ describe("expiry.sweep", () => {
     asked.push(key);
     return TO;
   };
-  beforeAll(async () => {
-    store = await openMemory();
-  });
   beforeEach(async () => {
-    await store.clear();
     org = await createOrganization(store, {
       kind: "team",
       name: "Acme",

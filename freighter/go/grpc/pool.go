@@ -21,7 +21,6 @@ import (
 // ClientConn is a wrapper around [grpc.ClientConn] that implements the [pool.Adapter]
 // interface.
 type ClientConn struct {
-	// ClientConn is the underlying gRPC client connection.
 	*grpc.ClientConn
 	demand *pool.Demand
 }

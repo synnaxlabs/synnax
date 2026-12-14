@@ -74,7 +74,6 @@ type registeredReference interface {
 	referenceName() string
 	index() int
 	onDeletePolicy() OnDelete
-	// canDetach reports whether the reference has a Detach.
 	canDetach() bool
 	canDrop() bool
 	canRetarget() bool

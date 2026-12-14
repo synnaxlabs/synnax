@@ -46,11 +46,10 @@ var _ = Describe("Service", func() {
 
 	newBus := func(overrides ...func(*bus.Bus)) bus.Bus {
 		p := bus.Bus{
-			Rack:      svc.Rack.EmbeddedKey,
-			Name:      "Engine bus",
-			Backend:   bus.BackendSocketcan,
-			Interface: "can0",
-			Bitrate:   500000,
+			Rack:    svc.Rack.EmbeddedKey,
+			Name:    "Engine bus",
+			Adapter: bus.Adapter{Variant: bus.SocketcanAdapter{Interface: "can0"}},
+			Bitrate: 500000,
 		}
 		for _, override := range overrides {
 			override(&p)
@@ -167,7 +166,9 @@ var _ = Describe("Service", func() {
 
 		It("Should reject an empty interface", func(ctx SpecContext) {
 			grantWrites(ctx, svc.Rack.EmbeddedKey)
-			p := newBus(func(p *bus.Bus) { p.Interface = "" })
+			p := newBus(func(p *bus.Bus) {
+				p.Adapter = bus.Adapter{Variant: bus.SocketcanAdapter{}}
+			})
 			Expect(create(
 				testutil.AuthedCtx(ctx, u),
 				apibus.CreateRequest{Buses: []bus.Bus{p}},

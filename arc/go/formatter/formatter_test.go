@@ -151,6 +151,16 @@ var _ = Describe("Formatter", func() {
 			"sequence main {\n    stage s {\n        true => next\n    }\n    a := 1 }",
 		),
 		Entry(
+			"moves a declaration with a multi-line string as a block",
+			"sequence main {\n    stage s {\n        true => next\n    }\n    a := `one\ntwo` // note\n}",
+			"sequence main {\n    a := `one\ntwo` // note\n    stage s {\n        true => next\n    }\n}",
+		),
+		Entry(
+			"leaves a multi-line string that ends on the closing brace's line alone",
+			"sequence main {\n    stage s {\n        true => next\n    }\n    a := `one\ntwo` }",
+			"sequence main {\n    stage s {\n        true => next\n    }\n    a := `one\ntwo` }",
+		),
+		Entry(
 			"hoists below a parameter list on several lines",
 			"sequence main(\n    x f32,\n) {\n    stage s {\n        true => next\n    }\n    a := 1\n}",
 			"sequence main(\n    x f32,\n) {\n    a := 1\n    stage s {\n        true => next\n    }\n}",
@@ -503,6 +513,66 @@ var _ = Describe("Formatter", func() {
 			"preserve multi-line comments",
 			"/* multi\nline */ x := 1",
 			"/* multi\nline */\nx := 1\n",
+		),
+		Entry(
+			"keep a comment after the brace of a function on its line",
+			"func f() { // note\n    x := 1\n}",
+			"func f() { // note\n    x := 1\n}\n",
+		),
+		Entry(
+			"keep a comment after the brace of an if on its line",
+			"func f() {\n    if x > 1 { // note\n        y = 1\n    }\n}",
+			"func f() {\n    if x > 1 { // note\n        y = 1\n    }\n}\n",
+		),
+		Entry(
+			"keep a comment after the brace of a sequence on its line",
+			"sequence main { // note\n    stage a {\n        1 -> x\n    }\n}",
+			"sequence main { // note\n    stage a {\n        1 -> x\n    }\n}\n",
+		),
+		Entry(
+			"keep a comment after the brace of a body of only comments",
+			"stage a { // note\n}",
+			"stage a { // note\n}\n",
+		),
+		Entry(
+			"keep a comment in an empty block apart from its closing brace",
+			"func f() { // note\n}",
+			"func f() { // note\n}\n",
+		),
+		Entry(
+			"keep a comment after the paren of an input list on its line",
+			"func f( // note\n    a i32,\n) {\n    x := a\n}",
+			"func f( // note\n    a i32,\n) {\n    x := a\n}\n",
+		),
+		Entry(
+			"keep a comment after the paren of an authority block on its line",
+			"authority ( // note\n    valve 100\n)",
+			"authority ( // note\n    valve 100\n)\n",
+		),
+		Entry(
+			"keep a comment after the paren of an import block on its line",
+			"import ( // note\n    math\n    time\n)",
+			"import ( // note\n    math\n    time\n)\n",
+		),
+		Entry(
+			"keep a comment in an empty authority block apart from its paren",
+			"authority ( // note\n)",
+			"authority ( // note\n)\n",
+		),
+		Entry(
+			"keep a comment in an empty input list apart from its paren",
+			"func f( // note\n) {\n    x := 1\n}",
+			"func f( // note\n) {\n    x := 1\n}\n",
+		),
+		Entry(
+			"keep the parens of a one-item import block with a comment",
+			"import ( // note\n    math\n)",
+			"import ( // note\n    math\n)\n",
+		),
+		Entry(
+			"keep the parens of a one-item import block with a leading comment",
+			"import (\n    // note\n    math\n)",
+			"import (\n    // note\n    math\n)\n",
 		),
 	)
 
@@ -914,6 +984,27 @@ var _ = Describe("Formatter", func() {
 			result := formatter.FormatRange(input, 5, 10)
 			Expect(result).To(Equal(input))
 		})
+		DescribeTable("should format the whole top-level items that hold the range",
+			func(input string, start, end int, expected string) {
+				Expect(formatter.FormatRange(input, start, end)).To(Equal(expected))
+			},
+			Entry("a line in a function",
+				"a:=1\nfunc f() {\n    x:=1\n}\nb:=2", 2, 2,
+				"a:=1\nfunc f() {\n    x := 1\n}\nb:=2",
+			),
+			Entry("the closing braces of a block",
+				"func f() {\nif x {\ny = 1\n}\n}", 3, 4,
+				"func f() {\n    if x {\n        y = 1\n    }\n}",
+			),
+			Entry("a line in a multi-line string",
+				"func f() {\n    a := `one\n  two   three\n`\n}", 2, 2,
+				"func f() {\n    a := `one\n  two   three\n`\n}",
+			),
+			Entry("a line in a block comment",
+				"a:=1\n/* c\n  d */\nb:=2", 2, 2,
+				"a:=1\n/* c\n  d */\nb:=2",
+			),
+		)
 	})
 
 	Describe("Real World Code", func() {
@@ -1004,6 +1095,16 @@ var _ = Describe("Formatter", func() {
 			"default at end moves to top",
 			"authority (valve 100 vent 150 200)",
 			"authority (\n    200\n    valve 100\n    vent 150\n)\n",
+		),
+		Entry(
+			"keeps the dots of a channel path",
+			"authority (sensors.valve 100 200)",
+			"authority (\n    200\n    sensors.valve 100\n)\n",
+		),
+		Entry(
+			"keeps the dots of a path on its own line",
+			"authority (\n    sensors.valve 100\n    vent 150\n)",
+			"authority (\n    sensors.valve 100\n    vent 150\n)\n",
 		),
 	)
 
@@ -1437,8 +1538,7 @@ start_cmd == 1 => fill
 
 		It("should handle file with only comments gracefully", func() {
 			input := "// comment 1\n// comment 2\n/* multi\nline */"
-			result := formatter.Format(input)
-			Expect(result).ToNot(BeEmpty())
+			Expect(formatter.Format(input)).To(Equal(input + "\n"))
 		})
 
 		It("should handle large file with many statements", func() {
@@ -1447,7 +1547,7 @@ start_cmd == 1 => fill
 				input.WriteString("x := 1\n")
 			}
 			result := formatter.Format(input.String())
-			Expect(result).ToNot(BeEmpty())
+			Expect(result).To(Equal(input.String()))
 		})
 	})
 

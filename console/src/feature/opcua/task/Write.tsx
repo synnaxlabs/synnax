@@ -94,6 +94,7 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
   if (config.device == null) throw new Error("Select a server for the task");
   const target = await Device.retrieveTarget(client, config.device);
   const before = deep.copy(target.bindings);
+  const createdKeys: channel.Key[] = [];
   try {
     const commandsToCreate: WriteChannel[] = [];
     for (const channel of config.channels) {
@@ -119,6 +120,7 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
           isIndex: true,
         })),
       );
+      createdKeys.push(...commandIndexes.map(({ key }) => key));
       const commands = await client.channels.create(
         commandsToCreate.map(({ dataType, name, nodeName }, i) => ({
           name: primitive.isNonZero(name)
@@ -128,6 +130,7 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
           index: commandIndexes[i].key,
         })),
       );
+      createdKeys.push(...commands.map(({ key }) => key));
       commands.forEach(({ key }, i) =>
         Device.bindCommand(target.bindings, commandsToCreate[i], key),
       );
@@ -136,8 +139,12 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
       ...c,
       cmdChannel: Device.commandChannel(target.bindings, c),
     }));
-  } finally {
     await Device.writeBindings(client, target.key, before, target.bindings);
+  } catch (e) {
+    // Left in place, the new channels would take their names from a retry.
+    if (createdKeys.length > 0)
+      await client.channels.delete(createdKeys).catch(console.error);
+    throw errors.fromUnknown(e);
   }
   return [config, target.rack];
 };

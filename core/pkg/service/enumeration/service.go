@@ -107,6 +107,9 @@ func (s *Service) Changes(c gorp.Commit) gorp.TxReader[Key, Enumeration] {
 // Actions returns the action batches that writers attach to their transactions.
 func (s *Service) Actions() *actions.State[Key, Action] { return s.state }
 
+// Idempotency returns the idempotency index of enumerations.
+func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] { return s.table.Idempotency() }
+
 // NewRetrieve opens a query for enumerations.
 func (s *Service) NewRetrieve() Retrieve {
 	return Retrieve{gorp: s.table.NewRetrieve(), indexes: s.indexes}
@@ -124,12 +127,12 @@ func (s *Service) DropDangling(ctx context.Context, tx gorp.Tx, e *Enumeration) 
 	return err
 }
 
-// Uses returns the ID of every record in snap that uses the enumeration with key. Each
-// one refuses the delete of the enumeration.
+// Uses returns the ID of every record in snap that uses the enumeration with key, once
+// each. Each one refuses the delete of the enumeration.
 func (s *Service) Uses(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	key Key,
 ) ([]resource.ID, error) {
-	return resource.Dependents(ctx, snap, s.table, key)
+	return resource.Uses(ctx, snap, s.table, key)
 }

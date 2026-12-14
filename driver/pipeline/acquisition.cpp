@@ -11,6 +11,8 @@
 
 #include "absl/log/log.h"
 
+#include "x/cpp/defer/defer.h"
+
 #include "driver/errors/errors.h"
 #include "driver/pipeline/acquisition.h"
 
@@ -27,8 +29,28 @@ x::errors::Error SynnaxWriter::set_authority(const Authorities &authorities) {
         .set_authority(authorities.keys, authorities.authorities, false);
 }
 
+x::errors::Error SynnaxWriter::commit() {
+    const auto [res, err] = this->internal.commit_result();
+    if (err) return err;
+    if (!res.authorized)
+        return x::errors::Error(
+            x::errors::UNAUTHORIZED,
+            "the writer lacked control of a channel at the commit"
+        );
+    return x::errors::NIL;
+}
+
 x::errors::Error SynnaxWriter::close() {
     return this->internal.close();
+}
+
+void SynnaxWriter::cancel() {
+    this->internal.cancel();
+}
+
+bool SynnaxWriter::wait() {
+    this->internal.wait();
+    return true;
 }
 
 SynnaxWriterFactory::SynnaxWriterFactory(std::shared_ptr<synnax::Synnax> client):
@@ -109,17 +131,9 @@ void Acquisition::stopped_with_err(const x::errors::Error &err) {
 }
 
 bool Acquisition::wait_to_reopen(Run &run, const x::errors::Error &err) {
-    if (!err.matches(x::errors::SUBJECT_TAKEN)) {
-        run.refused_since.reset();
-        return this->wait_for_core(err);
-    }
-    const auto now = std::chrono::steady_clock::now();
-    if (!run.refused_since) {
-        run.refused_since = now;
-        this->breaker.reset_unlimited();
-    } else if (now - *run.refused_since >= this->subject_wait.chrono())
-        return false;
-    return this->breaker.wait_unlimited(err);
+    if (run.refusals.record(err)) this->breaker.reset_unlimited();
+    if (!err.matches(x::errors::SUBJECT_TAKEN)) return this->wait_for_core(err);
+    return run.refusals.within(this->subject_wait) && this->breaker.wait_unlimited(err);
 }
 
 void Acquisition::waiting(const x::errors::Error &err) {
@@ -142,29 +156,31 @@ bool Acquisition::run_once(Run &run) {
         this->breaker.stop();
         return false;
     }
-    run.refused_since.reset();
+    run.refusals.record(x::errors::NIL);
     this->breaker.reset_unlimited();
     this->source->writer_opened();
+    this->set_writer(writer.get());
+    // An exception frees the writer, so interrupt must not reach it after that. A
+    // normal end clears it earlier, before the close.
+    x::defer::defer forget([this] { this->set_writer(nullptr); });
     x::errors::Error source_err;
     // A running breaker means the pipeline user has not called stop.
     while (this->breaker.running()) {
         if (fr.empty() && authorities.empty()) {
-            auto source_err_i = this->source->read(this->breaker, fr, authorities);
-            if (source_err_i) {
+            if (auto err = this->source->read(this->breaker, fr, authorities)) {
                 fr.clear();
                 authorities = Authorities{};
-                source_err = source_err_i;
-                if (!source_err.matches(errors::NOMINAL_SHUTDOWN_ERROR))
-                    LOG(ERROR) << "[acquisition] failed to read source: "
-                               << source_err.message();
+                if (!err.matches(errors::NOMINAL_SHUTDOWN_ERROR))
+                    LOG(ERROR)
+                        << "[acquisition] failed to read source: " << err.message();
                 // With a temporary error, we just continue the loop. With any other
                 // error we break and shut things down.
-                if (source_err.matches(errors::TEMPORARY_HARDWARE_ERROR) &&
-                    this->breaker.wait(source_err.message()))
+                if (err.matches(errors::TEMPORARY_HARDWARE_ERROR) &&
+                    this->breaker.wait(err.message()))
                     continue;
+                source_err = err;
                 break;
             }
-            if (source_err) source_err = x::errors::NIL;
             if (fr.empty() && authorities.empty()) {
                 this->breaker.reset();
                 continue;
@@ -188,7 +204,8 @@ bool Acquisition::run_once(Run &run) {
             authorities = Authorities{};
         }
         if (!fr.empty()) {
-            if (auto err = run.rewrite ? writer->rewrite(fr) : writer->write(fr)) {
+            if (auto err = run.rewrite ? writer->rewrite(fr)
+                                       : writer->write_and_clear(fr)) {
                 LOG(ERROR) << "[acquisition] failed to write frame" << err;
                 run.rewrite = true;
                 break;
@@ -198,12 +215,15 @@ bool Acquisition::run_once(Run &run) {
         }
         this->breaker.reset();
     }
+    this->set_writer(nullptr);
     writer_err = writer->close();
     // A stop that came as the writer opened cancels the writer as well.
     if (cancelled && writer_err.matches(x::errors::CANCELLED))
         writer_err = x::errors::NIL;
-    if (this->wait_for_core(writer_err)) return true;
-    if (source_err && !source_err.matches(errors::NOMINAL_SHUTDOWN_ERROR))
+    const bool source_failed = source_err &&
+                               !source_err.matches(errors::NOMINAL_SHUTDOWN_ERROR);
+    if (!source_failed && this->wait_for_core(writer_err)) return true;
+    if (source_failed)
         this->source->stopped_with_err(source_err);
     else if (writer_err)
         this->source->stopped_with_err(writer_err);

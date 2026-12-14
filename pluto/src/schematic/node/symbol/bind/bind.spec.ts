@@ -53,6 +53,36 @@ describe("bind.spec", () => {
   });
 });
 
+describe("bind.defaulted", () => {
+  it("should hold each state whose binding sets a default, zero included", () => {
+    expect(
+      bind.defaulted([
+        { key: "active", default: 0 },
+        { key: "open", default: 1 },
+        { key: "level" },
+      ]),
+    ).toEqual(new Set(["active", "open"]));
+  });
+});
+
+describe("bind.sourced", () => {
+  const bindings: Pick<schematic.StateBinding, "key" | "source">[] = [
+    { key: "channel", source: { type: "channel", key: 1 } },
+    { key: "local", source: { type: "local", value: 0 } },
+    { key: "command", source: { type: "channel", command: 2 } },
+    { key: "none" },
+  ];
+
+  it("should be true for a local value or a channel, and false otherwise", () => {
+    expect(bindings.map((b) => bind.sourced(b))).toEqual([true, true, false, false]);
+  });
+
+  it("should be true for each state that values gives a value", () => {
+    const valued = bind.values(bindings, {});
+    for (const b of bindings) expect(bind.sourced(b)).toBe(valued.has(b.key));
+  });
+});
+
 describe("bind.channels", () => {
   it("should list each channel that a state reads or commands once", () => {
     expect(
@@ -166,14 +196,25 @@ describe("bind.values", () => {
     );
   });
 
-  it("should give no value for a channel with no reading or no data", () => {
+  it("should read NaN for a channel with no reading or no data", () => {
     const bindings: Pick<schematic.StateBinding, "key" | "source">[] = [
       { key: "active", source: { type: "channel", key: 1 } },
       { key: "level", source: { type: "channel", key: 2 } },
     ];
     expect(bind.values(bindings, { 1: { value: null, stale: false } })).toEqual(
-      new Map(),
+      new Map([
+        ["active", NaN],
+        ["level", NaN],
+      ]),
     );
+  });
+
+  it("should give no value for a state with no source or no channel", () => {
+    const bindings: Pick<schematic.StateBinding, "key" | "source">[] = [
+      { key: "active" },
+      { key: "level", source: { type: "channel" } },
+    ];
+    expect(bind.values(bindings, {})).toEqual(new Map());
   });
 });
 

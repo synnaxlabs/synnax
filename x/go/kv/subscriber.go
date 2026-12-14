@@ -20,8 +20,7 @@ import (
 	"go.uber.org/zap"
 )
 
-// Subscriber is used to flush an observable that flushes changes
-// to an underlying key-value store.
+// Subscriber flushes the state of an observable to a key-value store.
 type Subscriber struct {
 	alamos.Instrumentation
 	// LastFlush stores the last time the observable was flushed.

@@ -28,6 +28,7 @@ import (
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/search"
 	"github.com/synnaxlabs/x/telem"
@@ -127,6 +128,17 @@ var _ = Describe("Service", func() {
 			Expect(cfg.DB).To(BeIdenticalTo(db))
 			Expect(cfg.Status).To(BeIdenticalTo(stat))
 			Expect(cfg.Validate()).To(Succeed())
+		})
+	})
+
+	Describe("Idempotency", func() {
+		It("Should record the keys of a create in the index", func(ctx SpecContext) {
+			rec := gorp.IdempotencyRecord[server.Key]{
+				Keys: []server.Key{uuid.New()},
+				Hash: []byte{1},
+			}
+			Expect(svc.Idempotency().Set(ctx, tx, "user", "a", rec)).To(Succeed())
+			Expect(svc.Idempotency().Get(tx, "user", "a")).To(Equal(rec))
 		})
 	})
 
@@ -488,7 +500,7 @@ var _ = Describe("Service", func() {
 				})).To(Succeed())
 			})
 		})
-		names := func(ctx context.Context, o server.Order) []string {
+		names := func(ctx SpecContext, o server.Order) []string {
 			GinkgoHelper()
 			var res []server.Server
 			Expect(svc.NewRetrieve().OrderBy(o).Entries(&res).Exec(ctx, db)).
@@ -497,30 +509,69 @@ var _ = Describe("Service", func() {
 				return strings.CutPrefix(s.Name, prefix)
 			})
 		}
-		DescribeTable(
-			"Should walk the servers by name, ignoring case",
-			func(ctx SpecContext, dir gorp.Direction, expected []string) {
-				Expect(names(ctx, server.OrderByName(dir))).To(Equal(expected))
+		svctestutil.DescribeNameOrder(
+			"servers",
+			server.OrderByName,
+			func(dir gorp.Direction) server.Order {
+				return server.OrderByNameAfter(dir, breaker.Name, breaker.Key)
 			},
-			Entry(
-				"ascending",
-				gorp.DirectionAsc,
-				[]string{"amber", "Breaker", "Valve"},
-			),
-			Entry(
-				"descending",
-				gorp.DirectionDesc,
-				[]string{"Valve", "Breaker", "amber"},
-			),
+			names,
 		)
-		DescribeTable(
-			"Should start strictly past the name and key",
-			func(ctx SpecContext, dir gorp.Direction, expected []string) {
-				o := server.OrderByNameAfter(dir, breaker.Name, breaker.Key)
-				Expect(names(ctx, o)).To(Equal(expected))
+	})
+
+	Describe("Group", func() {
+		It(
+			"Should keep a server only in a group under its rack",
+			func(ctx SpecContext) {
+				r := create(ctx)
+				under := group.Group{
+					Key:    uuid.New(),
+					Name:   "Pumps",
+					Parent: new(r.Rack.ResourceID()),
+					Scope:  resource.TypeDevice,
+				}
+				top := group.Group{
+					Key:   uuid.New(),
+					Name:  "Top",
+					Scope: resource.TypeDevice,
+				}
+				Expect(gorp.NewCreate[group.Key, group.Group]().
+					Entries(&[]group.Group{under, top}).
+					Exec(ctx, tx)).To(Succeed())
+				move := func(g group.Key) error {
+					act := server.NewSetAction(server.SetPayload{
+						Path:  []string{"group"},
+						Value: g,
+					})
+					return svc.NewWriter(tx).Apply(ctx, r.Key, act)
+				}
+				Expect(move(under.Key)).To(Succeed())
+				var got server.Server
+				Expect(svc.NewRetrieve().
+					Where(server.MatchKeys(r.Key)).
+					Entry(&got).
+					Exec(ctx, tx)).To(Succeed())
+				Expect(got.Group).To(Equal(&under.Key))
+				other := rack.Rack{Name: "Other"}
+				Expect(rackSvc.NewWriter(tx).Create(ctx, &other)).To(Succeed())
+				toOther := server.NewSetAction(server.SetPayload{
+					Path:  []string{"rack"},
+					Value: other.Key,
+				})
+				Expect(svc.NewWriter(tx).Apply(ctx, r.Key, toOther)).To(Succeed())
+				got = server.Server{}
+				Expect(svc.NewRetrieve().
+					Where(server.MatchKeys(r.Key)).
+					Entry(&got).
+					Exec(ctx, tx)).To(Succeed())
+				Expect(got.Group).To(BeNil())
+				Expect(
+					move(top.Key),
+				).To(MatchError(ContainSubstring("does not sit under rack")))
+				r.Key, r.Group = uuid.Nil(), &top.Key
+				Expect(svc.NewWriter(tx).Create(ctx, &r)).
+					To(MatchError(ContainSubstring("does not sit under rack")))
 			},
-			Entry("ascending", gorp.DirectionAsc, []string{"Valve"}),
-			Entry("descending", gorp.DirectionDesc, []string{"amber"}),
 		)
 	})
 })

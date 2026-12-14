@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/oracle/paths"
 	"github.com/synnaxlabs/oracle/plugin"
 	"github.com/synnaxlabs/oracle/plugin/domain"
+	"github.com/synnaxlabs/oracle/plugin/internal/arrays"
 	"github.com/synnaxlabs/oracle/plugin/output"
 	"github.com/synnaxlabs/oracle/plugin/ts/internal/imports"
 	tspaths "github.com/synnaxlabs/oracle/plugin/ts/internal/paths"
@@ -313,8 +314,10 @@ func (b lineBuilder) addLines(
 			if resolution.IsOperator(field.Type) {
 				ld.Input = b.operatorInput(field.Type)
 			}
-			if field.Type.Name == "Array" && field.Type.ArraySize == nil {
-				ld.Input = "filter.listInputZ(" + b.zodOf(field.Type.TypeArgs[0]) + ")"
+			if arrays.IsArray(field.Type, b.table) &&
+				arrays.Size(field.Type, b.table) == nil {
+				elem, _ := arrays.ElementType(field.Type, b.table)
+				ld.Input = "filter.listInputZ(" + b.zodOf(elem) + ")"
 			}
 			data.Lines = append(data.Lines, ld)
 			continue

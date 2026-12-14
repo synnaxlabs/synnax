@@ -22,6 +22,7 @@ import (
 	certtestutil "github.com/synnaxlabs/synnax/pkg/service/certificate/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua/server"
@@ -96,6 +97,24 @@ var _ = Describe("Cutover", func() {
 		Expect(s.Connection.ReadNodeTimeout).To(BeNil())
 		Expect(s.Connection.Auth.Variant).To(Equal(server.AnonymousAuth{}))
 		Expect(s.Connection.Security.Variant).To(Equal(server.NoneSecurity{}))
+	})
+
+	It("Should keep the group of a device", func(ctx SpecContext) {
+		dev := e.create(ctx, opcMake, map[string]any{"endpoint": "opc.tcp://plc:4840"})
+		g := group.Group{Name: "Pumps", Parent: new(e.racks.EmbeddedKey.ResourceID())}
+		Expect(e.db.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := e.groups.NewWriter(tx).Create(ctx, &g); err != nil {
+				return err
+			}
+			dev.Group = &g.Key
+			return gorp.WrapWriter[device.Key, device.Device](tx).Set(ctx, dev)
+		})).To(Succeed())
+		var s server.Server
+		Expect(open(ctx).Servers.NewRetrieve().
+			Where(server.MatchKeys(device.TypedKey(dev.Key))).
+			Entry(&s).
+			Exec(ctx, e.db)).To(Succeed())
+		Expect(s.Group).To(Equal(&g.Key))
 	})
 
 	It("Should move a user name and password into a secret", func(ctx SpecContext) {
@@ -201,7 +220,7 @@ var _ = Describe("Cutover", func() {
 		file, ok := c.Variant.(certificate.FileCertificate)
 		Expect(ok).To(BeTrue())
 		Expect(file.Path).To(Equal("/pki/own/certs/client.der"))
-		Expect(file.PrivateKeyFile).ToNot(BeNil())
+		Expect(file.PrivateKeyFile).To(HaveValue(Equal(key.String() + ".pem")))
 	})
 
 	It("Should use the Driver certificate when the private key is missing", func(
@@ -272,7 +291,7 @@ var _ = Describe("Cutover", func() {
 			Exists(ctx, e.db)).To(BeTrue())
 	})
 
-	It("Should quarantine a device whose properties do not decode", func(
+	It("Should drop a device whose properties do not decode", func(
 		ctx SpecContext,
 	) {
 		dev := device.Device{
@@ -288,34 +307,28 @@ var _ = Describe("Cutover", func() {
 			return e.devices.NewWriter(tx).Create(ctx, &dev)
 		})).To(Succeed())
 		svc := open(ctx)
-		b, closer := MustSucceed2(e.db.Get([]byte("sy_device_quarantine/bad")))
-		DeferClose(closer)
-		Expect(string(b)).To(ContainSubstring("bad"))
 		Expect(svc.Servers.NewRetrieve().Count(ctx, e.db)).To(BeZero())
 	})
 
-	It("Should quarantine a device whose endpoint is not OPC UA", func(
+	It("Should drop a device whose endpoint is not OPC UA", func(
 		ctx SpecContext,
 	) {
-		dev := e.create(ctx, opcMake, map[string]any{
+		e.create(ctx, opcMake, map[string]any{
 			"endpoint": "http://localhost:4840",
 			"username": "operator",
 			"password": "hunter2",
 		})
 		svc := open(ctx)
-		b, closer := MustSucceed2(e.db.Get([]byte("sy_device_quarantine/" + dev.Key)))
-		DeferClose(closer)
-		Expect(string(b)).To(ContainSubstring(dev.Key))
 		Expect(svc.Servers.NewRetrieve().Count(ctx, e.db)).To(BeZero())
 		Expect(e.secrets.NewRetrieve().Count(ctx, e.db)).To(BeZero())
 		Expect(e.devices.NewRetrieve().Count(ctx, e.db)).To(BeZero())
 	})
 
-	It("Should delete the certificates of a secured device it quarantines", func(
+	It("Should delete the certificates of a secured device it drops", func(
 		ctx SpecContext,
 	) {
 		pem, _ := certtestutil.NewPair()
-		dev := e.create(ctx, opcMake, map[string]any{
+		e.create(ctx, opcMake, map[string]any{
 			"endpoint":           "http://localhost:4840",
 			"security_mode":      "Sign",
 			"security_policy":    "Basic256Sha256",
@@ -324,9 +337,6 @@ var _ = Describe("Cutover", func() {
 			"client_private_key": "/pki/own/private/private.pem",
 		})
 		svc := open(ctx)
-		b, closer := MustSucceed2(e.db.Get([]byte("sy_device_quarantine/" + dev.Key)))
-		DeferClose(closer)
-		Expect(string(b)).To(ContainSubstring(dev.Key))
 		Expect(svc.Servers.NewRetrieve().Count(ctx, e.db)).To(BeZero())
 		Expect(e.certs.NewRetrieve().Count(ctx, e.db)).To(BeZero())
 		var statuses []status.Status[any]

@@ -10,13 +10,24 @@
 import { connection } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
+
+const mocks = vi.hoisted((): { engine: "web" | "tauri"; tlsProxy?: string } => ({
+  engine: "tauri",
+}));
+
+vi.mock("@/session/runtime", async (importOriginal) => {
+  const { mockRuntimeEngine } = await import("@/testutil/runtime");
+  return await mockRuntimeEngine(importOriginal, mocks);
+});
 
 import { Shell } from "@/platform/shell";
 import { CONNECTION_PARAMS } from "@/session/core/testutil";
 import {
+  captureFetchURLs,
   createConnectedConsoleWrapper,
   createStatusConsoleWrapper,
+  TLS_PROXY,
   UNLICENSED_STATUS,
 } from "@/testutil";
 
@@ -39,6 +50,23 @@ describe("Connection", () => {
     });
     render(<Shell.Connection core={{ ...CORE, insecure: false }} />, { wrapper });
     expect(await screen.findByText("Unreachable")).toBeTruthy();
+  });
+
+  it("should check a CNSA 2.0 Core through the TLS proxy", async () => {
+    mocks.tlsProxy = TLS_PROXY;
+    onTestFinished(() => {
+      mocks.tlsProxy = undefined;
+    });
+    const urls = captureFetchURLs();
+    const { wrapper } = await createConnectedConsoleWrapper({
+      client: null,
+      connParams: CONNECTION_PARAMS,
+    });
+    const core = { ...CORE, insecure: false, cnsa2: true };
+    render(<Shell.Connection core={core} />, { wrapper });
+    expect(await screen.findByText("Unreachable")).toBeTruthy();
+    const { host, port } = CONNECTION_PARAMS;
+    expect(urls()).toContain(`${TLS_PROXY}/${host}/${port}/api/v1/connectivity/check`);
   });
 
   it("should stay nominal when the Core rejects the credentials", async () => {

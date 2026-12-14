@@ -108,7 +108,7 @@ describe("User", () => {
           client.users.create({ key: userOne.key, name: "test", role: empty.key }),
         ).rejects.toThrow(ValidationError));
     });
-    test("should not create a second user when it retries a create", async () => {
+    test("should not send a create again after the Core may have run it", async () => {
       let attempts = 0;
       // Fails the first create after the Core runs it, as a connection that drops
       // before the response headers arrive.
@@ -127,9 +127,9 @@ describe("User", () => {
       const send = spyOnSend(local);
       const name = id.create();
       await expect(local.users.create({ name, role: empty.key })).rejects.toThrow(
-        ValidationError,
+        Unreachable,
       );
-      expect(attempts).toEqual(2);
+      expect(attempts).toEqual(1);
       const [, req] =
         send.mock.calls.find(([target]) => target === "/user/create") ?? [];
       const { users } = z.object({ users: user.userZ.array() }).parse(req);

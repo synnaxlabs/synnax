@@ -262,9 +262,9 @@ private:
             this->state.output_time(i)->resize(max_length);
         }
 
-        // Copy alignment and time range from inputs to outputs.
-        // Alignments are summed to guarantee uniqueness across different input
-        // sources.
+        // Copy alignment and time range from inputs to outputs. The output alignment is
+        // the sum of the input alignments. It rises while every input rises, and a
+        // change of domain in one input can step it down.
         x::telem::Alignment alignment_sum;
         x::telem::TimeRange time_range{x::telem::Timestamp(0), x::telem::Timestamp(0)};
         for (size_t i = 0; i < this->ir.inputs.size(); i++) {

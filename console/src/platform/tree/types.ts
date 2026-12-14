@@ -31,6 +31,11 @@ export interface TreeState {
   getChildren: (key: string) => string[] | undefined;
   /** Returns the key of the node's parent, or undefined for a node not shown. */
   getParent: (key: string) => string | undefined;
+  /**
+   * Returns the records above a shown node, nearest first. A search result sits in the
+   * folders of its path.
+   */
+  getAncestors: (key: string) => Resource[];
   /** Shows the draft until the returned function ends it. */
   addDraft: (draft: Store.Draft) => destructor.Destructor;
   getResource: GetResource;

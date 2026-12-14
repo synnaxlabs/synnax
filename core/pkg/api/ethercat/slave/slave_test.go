@@ -16,8 +16,10 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
 	apislave "github.com/synnaxlabs/synnax/pkg/api/ethercat/slave"
+	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
 	"github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
@@ -34,11 +36,6 @@ import (
 var (
 	slaveType  = resource.ID{Type: resource.TypeEtherCATSlave}
 	statusType = resource.ID{Type: resource.TypeStatus}
-	allWrites  = []access.Action{
-		access.ActionCreate,
-		access.ActionUpdate,
-		access.ActionDelete,
-	}
 )
 
 var _ = Describe("Service", func() {
@@ -85,7 +82,7 @@ var _ = Describe("Service", func() {
 	// master that the slave sits under.
 	grantWrites := func(ctx SpecContext) {
 		GinkgoHelper()
-		testutil.Grant(ctx, db, svc, u, allWrites, slaveType, statusType)
+		testutil.Grant(ctx, db, svc, u, testutil.Writes(), slaveType, statusType)
 		testutil.Grant(
 			ctx,
 			db,
@@ -173,6 +170,32 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Create", func() {
+		testutil.ItFailsMissingReplay(&db, &apiSvc)
+
+		It(
+			"Should replay a create that carries an idempotency key",
+			func(ctx SpecContext) {
+				idemKey := uuid.New().String()
+				keyed := func(ctx SpecContext) freighter.Context {
+					return testutil.KeyedCtx(testutil.AuthedCtx(ctx, u), idemKey)
+				}
+				grantWrites(ctx)
+				grantRetrieve(ctx)
+				s := newSlave()
+				s.Key = uuid.Nil()
+				req := func() apislave.CreateRequest {
+					return apislave.CreateRequest{Slaves: []slave.Slave{s}}
+				}
+				res := MustSucceed(create(keyed(ctx), req()))
+				again := MustSucceed(create(keyed(ctx), req()))
+				Expect(again.Slaves[0].Key).To(Equal(res.Slaves[0].Key))
+				Expect(create(keyed(ctx), apislave.CreateRequest{})).Error().
+					To(MatchError(idempotency.ErrMismatch))
+				Expect(res.Slaves[0].Key).ToNot(Equal(uuid.Nil()))
+				Expect(retrieveSlave(ctx, res.Slaves[0].Key).Master).To(Equal(m.Key))
+			},
+		)
+
 		It("Should mint a key when writes are granted", func(ctx SpecContext) {
 			grantWrites(ctx)
 			s := newSlave()
@@ -220,7 +243,7 @@ var _ = Describe("Service", func() {
 		It("Should not create a slave without update access on its rack", func(
 			ctx SpecContext,
 		) {
-			testutil.Grant(ctx, db, svc, u, allWrites, slaveType, statusType)
+			testutil.Grant(ctx, db, svc, u, testutil.Writes(), slaveType, statusType)
 			testutil.Grant(
 				ctx,
 				db,
@@ -238,7 +261,7 @@ var _ = Describe("Service", func() {
 		It("Should not create a slave without update access on its master", func(
 			ctx SpecContext,
 		) {
-			testutil.Grant(ctx, db, svc, u, allWrites, slaveType, statusType)
+			testutil.Grant(ctx, db, svc, u, testutil.Writes(), slaveType, statusType)
 			testutil.Grant(
 				ctx,
 				db,

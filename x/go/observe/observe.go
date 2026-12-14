@@ -70,9 +70,8 @@ func (b *base[T]) Notify(ctx context.Context, v T) {
 	}
 }
 
-// Noop is an observable that never calls its OnChange function and does
-// not store any handlers. Use this when you want to implement the Observable
-// interface and do nothing.
+// Noop is an observable that never calls its OnChange function and does not store any
+// handlers.
 type Noop[T any] struct{}
 
 var _ Observable[any] = Noop[any]{}

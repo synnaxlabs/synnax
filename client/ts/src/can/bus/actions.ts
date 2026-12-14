@@ -24,8 +24,7 @@ import { rack } from "@/rack";
 const documentZ = z.object({
   rack: rack.keyZ,
   name: z.string(),
-  backend: busZ.shape.backend,
-  interface: busZ.shape.interface,
+  adapter: busZ.shape.adapter,
   bitrate: busZ.shape.bitrate,
   fd: zod.nullToUndefined(busZ.shape.fd),
   listenOnly: busZ.shape.listenOnly,

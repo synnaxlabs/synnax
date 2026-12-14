@@ -17,6 +17,8 @@ export const CASE_NAMES = [
   "pan",
   "values",
   "table",
+  "contend",
+  "log",
 ] as const;
 export type CaseName = (typeof CASE_NAMES)[number];
 
@@ -52,6 +54,7 @@ export const queryOf = ({ name, lines }: Case): string =>
 export const caseLabel = ({ name, lines }: Case): string =>
   PLOT_CASES.includes(name) ? `${name} ${lines} lines` : name;
 
+const LIVE_CASES: CaseName[] = ["live", "values", "table", "contend", "log"];
+
 /** @returns true when the case writes new samples on each tick. */
-export const isLive = ({ name }: Case): boolean =>
-  name === "live" || name === "values" || name === "table";
+export const isLive = ({ name }: Case): boolean => LIVE_CASES.includes(name);

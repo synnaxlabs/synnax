@@ -374,6 +374,21 @@
     "width": 1920,
     "height": 1080
   },
+  "hardware/can/connect-bus": {
+    "version": "2fe9247e40c6",
+    "width": 1920,
+    "height": 1080
+  },
+  "hardware/can/read-task": {
+    "version": "9cb68d9b00e3",
+    "width": 1920,
+    "height": 1080
+  },
+  "hardware/can/write-task": {
+    "version": "3da9d96c4608",
+    "width": 1920,
+    "height": 1080
+  },
   "hardware/devices/connect-picker": {
     "version": "71f1600edd4a",
     "width": 1920,
@@ -560,17 +575,17 @@
     "height": 1080
   },
   "hardware/udp/connect-socket": {
-    "version": "94a801ee1f4d",
+    "version": "44f11ee230df",
     "width": 1920,
     "height": 1080
   },
   "hardware/udp/read-task": {
-    "version": "b875d1ae519f",
+    "version": "65b244bdfbd7",
     "width": 1920,
     "height": 1080
   },
   "hardware/udp/write-task": {
-    "version": "82d01136079d",
+    "version": "6579891453d4",
     "width": 1920,
     "height": 1080
   },

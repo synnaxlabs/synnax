@@ -143,7 +143,7 @@ var _ = Describe("Task benchmark", Serial, func() {
 		if os.Getenv("MQTT_BENCH") == "" {
 			Skip("set MQTT_BENCH to run the task benchmarks")
 		}
-		broker = startBroker(0)
+		broker = startBroker()
 		rackKey = createRack(ctx)
 		dev = createBroker(ctx, rackKey, broker.port)
 	})

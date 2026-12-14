@@ -166,7 +166,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     await capture.selectToolbarTab(session, "Symbols");
     await capture.fitView(session);
     await session.settleWall(1500);
-    await session.moveTo({ x: 26, y: 600 });
+    await session.moveTo(capture.NAV_PARK);
     await session.settle(800);
 
     const valve = page.locator(`.react-flow__node[data-id="${VALVE}"]`);
@@ -229,7 +229,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
       },
     );
 
-    await session.moveTo({ x: 26, y: 600 });
+    await session.moveTo(capture.NAV_PARK);
     await session.settleWall(800);
     await session.hold(2800);
   } finally {

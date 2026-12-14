@@ -63,7 +63,6 @@ func (l *Lookup[S, K, V]) setCommitted(key K, value V) {
 	l.put(key, value)
 }
 
-// deleteCommitted removes key from committed state.
 func (l *Lookup[S, K, V]) deleteCommitted(key K) {
 	l.mu.Lock()
 	defer l.mu.Unlock()

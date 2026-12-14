@@ -92,8 +92,8 @@ var _ = Describe("TruncateToIndex", func() {
 					Expect(dataDB.TruncateToIndex(ctx)).To(Succeed())
 					frame := MustSucceed(ReadUnary(ctx, dataDB, tr))
 					Expect(frame.Count()).To(Equal(1))
-					Expect(frame.SeriesAt(0)).To(MatchSeriesData(expected))
-					Expect(frame.SeriesAt(0).TimeRange).To(Equal(
+					Expect(SeriesAt(frame, 0)).To(MatchSeriesData(expected))
+					Expect(SeriesAt(frame, 0).TimeRange).To(Equal(
 						(10 * telem.SecondTS).Range(14 * telem.SecondTS),
 					))
 				},
@@ -416,7 +416,7 @@ var _ = Describe("TruncateToIndex", func() {
 				Expect(dataDB.TruncateToIndex(ctx)).To(Succeed())
 				frame := MustSucceed(ReadUnary(ctx, dataDB, tr))
 				Expect(frame.Count()).To(Equal(1))
-				Expect(frame.SeriesAt(0)).To(
+				Expect(SeriesAt(frame, 0)).To(
 					MatchSeriesData(telem.NewSeriesV[int64](1, 2, 3)),
 				)
 			})
@@ -430,7 +430,7 @@ var _ = Describe("TruncateToIndex", func() {
 				)).To(Succeed())
 				Expect(indexDB.TruncateToIndex(ctx)).To(Succeed())
 				frame := MustSucceed(ReadUnary(ctx, indexDB, tr))
-				Expect(frame.SeriesAt(0)).To(
+				Expect(SeriesAt(frame, 0)).To(
 					MatchSeriesData(telem.NewSeriesSecondsTSV(10, 11, 12)),
 				)
 			})

@@ -225,7 +225,7 @@ TEST_F(JumpTest, StopsTheScopesNestedInAScopeThatRestarts) {
         if (j.next_called == 2) ctx.mark_changed(0);
     };
     const auto &body = alive("body");
-    auto inner = parallel_scope("inner", {stratum_of({ir::node_member("body")})});
+    auto inner = node_scope("inner", "body");
     inner.activations = {
         {.on = ir::Handle{"start", "output"}, .kind = ir::EdgeKind::Conditional}
     };

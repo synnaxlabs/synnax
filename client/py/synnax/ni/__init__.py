@@ -16,7 +16,6 @@ from synnax.ni.types import (
     AnalogReadTask,
     AnalogWriteTask,
     CounterReadTask,
-    Device,
     DigitalReadTask,
     DigitalWriteTask,
 )
@@ -208,7 +207,6 @@ __all__ = [
     "CounterReadTask",
     "DIChannel",
     "DOChannel",
-    "Device",
     "DigitalReadConfig",
     "DigitalReadTask",
     "DigitalWriteConfig",

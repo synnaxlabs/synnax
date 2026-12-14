@@ -85,9 +85,6 @@ class Member {
   // oldest leave past a cap, since the catch-up read fetches their span anyway.
   held: Series[] = [];
   refs = 0;
-  // historyless is true when the channel has no history to read, so its first sample
-  // in a block takes the offset its timestamp gives.
-  historyless = false;
   // from is the first raw block the member's catch-up read must fetch, when known.
   from: number | null = null;
   // fresh is true from a landing until the member places a streamed sample.
@@ -141,9 +138,13 @@ class Join {
     return null;
   }
 
-  // Returns true when the series ends before every remembered index series.
+  // Returns true when the series ends before every remembered index series of its
+  // stretch. Alignments order samples only inside one stretch.
   precedes(s: Series): boolean {
-    const first = this.recent[0];
+    const stretch = cacheBlock.domainOf(s.alignment);
+    const first = this.recent.find(
+      (m) => cacheBlock.domainOf(m.series.alignment) === stretch,
+    );
     return first != null && s.alignment + BigInt(s.length) <= first.series.alignment;
   }
 }
@@ -293,7 +294,7 @@ export class Joins {
       const m = j.members.get(key);
       if (m == null || m.wait !== wait) return;
       m.joined = true;
-      m.historyless = historyless;
+      this.store.setHistoryless(key, historyless);
       m.from = null;
       m.fresh = true;
     });
@@ -622,7 +623,7 @@ export class Joins {
       if (held > 0) {
         from += held;
         offset += held;
-      } else if (held < 0 && m.fresh && !m.historyless) {
+      } else if (held < 0 && m.fresh && !this.store.isHistoryless(m.key)) {
         m.from = Math.min(m.from ?? span.block, span.block);
         return false;
       }

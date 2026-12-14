@@ -16,16 +16,13 @@ import (
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/config"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	xio "github.com/synnaxlabs/x/io"
-	"github.com/synnaxlabs/x/observe"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/service"
 	"github.com/synnaxlabs/x/telem"
@@ -54,11 +51,6 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL]
 	References []gorp.Reference[Key, Device]
-	// Properties maps a make to the check that the properties of its devices pass on
-	// each create and edit. A device of a make with no check stores any properties.
-	//
-	// [OPTIONAL]
-	Properties map[string]func(msgpack.EncodedJSON) error
 	// Instrumentation is used for logging, tracing, and metrics.
 	//
 	// [OPTIONAL] - Defaults to noop instrumentation.
@@ -74,7 +66,6 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Signals = override.Nil(c.Signals, other.Signals)
 	c.Rack = override.Nil(c.Rack, other.Rack)
 	c.References = override.Slice(c.References, other.References)
-	c.Properties = override.Nil(c.Properties, other.Properties)
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	return c
 }
@@ -97,7 +88,6 @@ type Service struct {
 	closer  xio.MultiCloser
 	table   *gorp.Table[Key, Device]
 	indexes indexes
-	state   *actions.State[Key, Action]
 }
 
 // OpenService opens a new device service using the provided configuration. If error
@@ -111,7 +101,6 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	s = &Service{
 		cfg:     cfg,
 		indexes: newIndexes(),
-		state:   actions.NewState[Key, Action](cfg.DB),
 	}
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
@@ -134,30 +123,13 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			ctx,
 			signals.TableConfig[Key, Device]{
 				Changes:  s.table.Changes,
-				Resource: ResourceID,
+				Resource: resourceID,
 			},
 		); !ok(err, nil) {
 			return nil, err
 		}
-		// The Driver reads sy_device_set as devices, so actions take their own channel.
-		if err = cfg.Signals.PublishActions(ctx, signals.ActionConfig[Key, Action]{
-			Name:     "sy_device_action_set",
-			Actions:  s.state,
-			Resource: ResourceID,
-		}); !ok(err, nil) {
-			return nil, err
-		}
 	}
 	return s, nil
-}
-
-// OnAction calls handler with each action batch that a transaction attaches, after the
-// transaction commits. handler runs as a reader of gorp.DB.Observe does, so it must not
-// commit on its own goroutine. The returned Disconnect removes the handler.
-func (s *Service) OnAction(
-	handler func(context.Context, actions.Scoped[Key, Action]),
-) observe.Disconnect {
-	return s.state.OnChange(handler)
 }
 
 // Close closes the device service and releases any resources that it may have acquired.
@@ -166,12 +138,9 @@ func (s *Service) Close() error { return s.closer.Close() }
 // NewWriter opens a new Writer to create, update, and delete devices in tx.
 func (s *Service) NewWriter(tx gorp.Tx) Writer {
 	return Writer{
-		tx:         tx,
-		status:     s.cfg.Status.NewWriter(tx),
-		statuses:   s.cfg.Status,
-		table:      s.table,
-		dispatcher: s.state.Dispatcher(),
-		properties: s.cfg.Properties,
+		tx:     tx,
+		status: s.cfg.Status.NewWriter(tx),
+		table:  s.table,
 	}
 }
 

@@ -14,6 +14,7 @@ import { Input } from "@synnaxlabs/lyra/input";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Enumeration, Resource } from "@synnaxlabs/pluto";
+import { compare } from "@synnaxlabs/x";
 import { type ReactElement, Suspense, useState } from "react";
 
 import { Modals } from "@/platform/modals";
@@ -44,12 +45,20 @@ interface UsersProps {
   ids: resource.ID[];
 }
 
+/** Orders users by name, then by key, so equal names keep one order. */
+const USER_ORDER = compare.chain<resource.Resource>(
+  compare.by((r) => r.name, compare.natural),
+  compare.by((r) => r.id.key),
+);
+
 /** Lists the records that use the enumeration. Suspends while they load. */
 const Users = ({ ids }: UsersProps): ReactElement => (
   <Flex.Box y gap="small" aria-label="Users">
-    {Resource.useMultiple({ ids }).map((r) => (
-      <User key={`${r.id.type}:${r.id.key}`} resource={r} />
-    ))}
+    {Resource.useMultiple({ ids })
+      .toSorted(USER_ORDER)
+      .map((r) => (
+        <User key={`${r.id.type}:${r.id.key}`} resource={r} />
+      ))}
   </Flex.Box>
 );
 

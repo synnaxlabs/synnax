@@ -14,9 +14,8 @@ conjunction with the `interpolation.py` example or the `simple_average.py` examp
 demonstrate how to calculate derived values from these channels with different rates.
 """
 
+import math
 import random
-
-import numpy as np
 
 import synnax as sy
 from x.telem import CrudeSeries
@@ -76,7 +75,7 @@ with client.open_writer(
         # Generate data to write to the first channel.
         data_to_write: dict[int, CrudeSeries] = {
             time_ch_1.key: [now, now_2],
-            data_ch_1.key: [np.sin(i / 10), np.sin((i + 1) / 10)],
+            data_ch_1.key: [math.sin(i / 10), math.sin((i + 1) / 10)],
         }
 
         # Only write to the second channel every third iteration, so its rate is 10 Hz
@@ -91,7 +90,7 @@ with client.open_writer(
                 + sy.TimeSpan.NANOSECOND * random.randint(-5, 5)
             )
             data_to_write[time_ch_2.key] = [second_time, second_time_2]
-            data_to_write[data_ch_2.key] = [np.sin(i / 100), np.sin((i + 1) / 100)]
+            data_to_write[data_ch_2.key] = [math.sin(i / 100), math.sin((i + 1) / 100)]
 
         writer.write(data_to_write)
         i += 1
