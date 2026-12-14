@@ -35,9 +35,17 @@ import {
 import type { FC, PropsWithChildren, ReactElement } from "react";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
-const mocks = vi.hoisted((): { engine: "web" | "tauri"; coreSelectable?: boolean } => ({
-  engine: "web",
-}));
+import type { Runtime } from "@/session/runtime";
+
+const mocks = vi.hoisted(
+  (): {
+    engine: "web" | "tauri";
+    coreSelectable?: boolean;
+    tlsProxyError?: Runtime.TLSProxyError;
+  } => ({
+    engine: "web",
+  }),
+);
 
 vi.mock("@/session/runtime", async (importOriginal) => {
   const { mockRuntimeEngine } = await import("@/testutil/runtime");
@@ -66,10 +74,12 @@ import {
   createSessionConsoleWrapper,
   createStatusConsoleWrapper,
   disableActEnvironment,
+  expectProxyReason,
   pinLocationOrigin,
   renderSuspended,
   renderWithConsole,
   type TestStore,
+  TLS_PROXY_ERROR,
 } from "@/testutil";
 
 const LOCAL = createCore("Local", { username: "", password: "" });
@@ -99,7 +109,9 @@ const renderGuard = async (selected?: string, core = LOCAL): Promise<TestStore> 
 
 const DEAD_KEY = "dead";
 
-const renderUnreachable = async (): Promise<void> => {
+const renderUnreachable = async (
+  props: Partial<Session.Core.Core> = {},
+): Promise<void> => {
   const { wrapper } = await createSessionConsoleWrapper({
     client: null,
     preloadedState: {
@@ -110,6 +122,7 @@ const renderUnreachable = async (): Promise<void> => {
             key: DEAD_KEY,
             host: "localhost",
             port: 9098,
+            ...props,
           }),
         },
         order: [DEAD_KEY],
@@ -696,6 +709,18 @@ describe("auth guard", () => {
     expect(screen.getAllByText("localhost:9098").length).toBeGreaterThan(0);
     expect(screen.queryByText("Preparing your workspace...")).toBeNull();
     expect(screen.queryByText("authenticated content")).toBeNull();
+  });
+
+  it("should give why the CNSA 2.0 proxy did not start for a cnsa2 Core", async () => {
+    mocks.tlsProxyError = TLS_PROXY_ERROR;
+    onTestFinished(() => {
+      mocks.tlsProxyError = undefined;
+    });
+    await renderUnreachable({ insecure: false, cnsa2: true });
+    expect(
+      await screen.findByText("CNSA 2.0 proxy not running", {}, { timeout: 10000 }),
+    ).toBeTruthy();
+    expectProxyReason(document.body);
   });
 
   it("should not offer to edit the connection in a browser", async () => {
