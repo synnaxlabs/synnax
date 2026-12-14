@@ -77,14 +77,17 @@ describe("Connection", () => {
     onTestFinished(() => {
       mocks.tlsProxyError = undefined;
     });
-    const urls = captureFetchURLs();
     const { wrapper } = await createConnectedConsoleWrapper({
       client: null,
       connParams: CONNECTION_PARAMS,
     });
-    render(<Shell.Connection core={{ ...CORE, cnsa2: true }} />, { wrapper });
+    // The connected client checks its own Core over plain HTTP; a check of this Core
+    // would use TLS.
+    const urls = captureFetchURLs();
+    const core = { ...CORE, insecure: false, cnsa2: true };
+    render(<Shell.Connection core={core} />, { wrapper });
     expect(await screen.findByText("Unreachable")).toBeTruthy();
-    expect(urls().filter((url) => url.includes("connectivity/check"))).toEqual([]);
+    expect(urls().filter((url) => url.startsWith("https://"))).toEqual([]);
   });
 
   it("should stay nominal when the Core rejects the credentials", async () => {

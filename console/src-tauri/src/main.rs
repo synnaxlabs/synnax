@@ -87,13 +87,7 @@ fn main() {
     ]);
     #[cfg(target_os = "linux")]
     let builder = builder.plugin(desktop::webkit::init());
-    let started = proxy
-        .as_ref()
-        .map(|(_, url)| url.as_str())
-        .map_err(ToString::to_string);
-    let builder = builder.plugin(tls_proxy::plugin(
-        started.as_deref().map_err(String::as_str),
-    ));
+    let builder = builder.plugin(tls_proxy::plugin(&proxy));
     builder
         .manage(oidc::Loopback::default())
         .manage(keychain::Lock::default())

@@ -167,9 +167,15 @@ pub fn origins(dev: Option<String>) -> Vec<String> {
 /// Returns a plugin that tells each page of each webview how the proxy started: it sets
 /// the global [`GLOBAL`] to the base URL of a running proxy, or [`ERROR_GLOBAL`] to the
 /// error that stopped it.
-pub fn plugin<R: tauri::Runtime>(started: Result<&str, &str>) -> tauri::plugin::TauriPlugin<R> {
+pub fn plugin<R: tauri::Runtime>(
+    started: &io::Result<(Proxy, String)>,
+) -> tauri::plugin::TauriPlugin<R> {
+    let script = match started {
+        Ok((_, url)) => script(Ok(url)),
+        Err(e) => script(Err(&e.to_string())),
+    };
     tauri::plugin::Builder::new("tls-proxy")
-        .js_init_script(script(started))
+        .js_init_script(script)
         .build()
 }
 
@@ -1050,10 +1056,14 @@ mod tests {
     #[test]
     fn builds_an_app_with_the_plugin() {
         use tauri::test::{mock_builder, mock_context, noop_assets};
-        let app = mock_builder()
-            .plugin(plugin(Ok("http://127.0.0.1:1/s")))
-            .build(mock_context(noop_assets()));
-        assert!(app.is_ok());
+        let dir = tempfile::tempdir().unwrap();
+        let missing = dir.path().join("missing.pem");
+        for started in [start(None, None), start(None, Some(missing.as_os_str()))] {
+            let app = mock_builder()
+                .plugin(plugin(&started))
+                .build(mock_context(noop_assets()));
+            assert!(app.is_ok());
+        }
     }
 
     #[test]
