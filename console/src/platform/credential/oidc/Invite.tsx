@@ -88,33 +88,32 @@ const Live = ({
   );
 };
 
-interface CopyLinksProps {
-  links: Core.InviteLinks;
+interface LinkProps {
+  core: Session.Core.Core;
+  token: string;
   // Over HTTP, a browser redeems an invite only with a password.
-  browserRedeems: boolean;
+  passwordAccepted: boolean;
 }
 
-const CopyLinks = ({ links, browserRedeems }: CopyLinksProps): ReactElement => (
-  <Flex.Box y gap="tiny">
-    <Flex.Box x gap="small">
-      {browserRedeems && (
-        <Button.Copy text={links.browser} variant="text" size="small">
-          Copy browser link
-        </Button.Copy>
-      )}
-      {!Session.Runtime.LINKS_DISABLED && (
-        <Button.Copy text={links.desktop} variant="text" size="small">
-          Copy desktop link
-        </Button.Copy>
-      )}
-    </Flex.Box>
-    {!browserRedeems && (
+const Link = ({ core, token, passwordAccepted }: LinkProps): ReactElement => {
+  if (Core.isLoopback(core.host))
+    return (
       <Text.Text level="small" color={9}>
-        A browser link needs a Core with TLS or password login.
+        This Core's address works only on this computer, so share the code.
       </Text.Text>
-    )}
-  </Flex.Box>
-);
+    );
+  if (core.insecure && !passwordAccepted)
+    return (
+      <Text.Text level="small" color={9}>
+        A link needs a Core with TLS or password login, so share the code.
+      </Text.Text>
+    );
+  return (
+    <Button.Copy text={Core.createInviteLink(core, token)} variant="text" size="small">
+      Copy link
+    </Button.Copy>
+  );
+};
 
 export interface InviteProps {
   /** The user to invite. */
@@ -199,17 +198,9 @@ const Codes = ({ subject, grants, onMessage }: CodesProps): ReactElement => {
             Copy this invite code now. You won't see it again.
           </Text.Text>
           <Code.Snippet label="Invite code" code={[[token]]} plain />
-          {core != null &&
-            (Core.isLoopback(core.host) ? (
-              <Text.Text level="small" color={9}>
-                This Core's address works only on this computer, so share the code.
-              </Text.Text>
-            ) : (
-              <CopyLinks
-                links={Core.createInviteLinks(core, token)}
-                browserRedeems={!core.insecure || passwordAccepted}
-              />
-            ))}
+          {core != null && (
+            <Link core={core} token={token} passwordAccepted={passwordAccepted} />
+          )}
         </Flex.Box>
       )}
     </Flex.Box>

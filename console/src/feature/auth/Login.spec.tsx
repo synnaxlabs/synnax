@@ -24,7 +24,7 @@ import { createTestClient } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { expectAlways } from "@synnaxlabs/x/testutil";
 import { clearMocks, mockIPC, mockWindows } from "@tauri-apps/api/mocks";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import {
   afterEach,
   assert,
@@ -172,7 +172,7 @@ const PROVIDERS_FAILED = "Failed to retrieve the login providers.";
 const PROVIDERS_FAILED_HEADING = "Failed to retrieve the login providers";
 const TRY_AGAIN = "Try again";
 const INVITE_LABEL = "Invite code";
-const BACK_TO_LOG_IN = "Back to log in";
+const BACK_TO_LOG_IN = "Back to login";
 const INVITE_CODE = "syi_code";
 
 // a server that also answers invites, and the record of a Core that reaches it
@@ -788,7 +788,7 @@ describe("Auth login", () => {
       );
     });
 
-    it("should drop a refusal once the person goes back to log in", async () => {
+    it("should drop a refusal once the person goes back to login", async () => {
       const { core } = await serveInvites({
         methods: ["password", "oidc"],
         providers: [],
@@ -949,36 +949,12 @@ describe("Auth login", () => {
       );
     });
 
-    it("should drop the code when the person goes back to log in", async () => {
+    it("should drop the code when the person goes back to login", async () => {
       const { store } = await renderLinked();
       await screen.findByLabelText(INVITE_LABEL);
       fireEvent.click(screen.getByText(BACK_TO_LOG_IN));
       expect(await screen.findByText(INVITE_CONTROL)).toBeTruthy();
       expect(store.getState()[Session.Link.SLICE_NAME].invite).toBeNull();
-    });
-
-    it("should move to the Core of an invite that arrives while it shows", async () => {
-      const { server } = await serveInvites();
-      const beta = { ...BETA, ...server.address };
-      onTestFinished(() => sessionStorage.clear());
-      const { store } = await renderLogin(ALPHA, undefined, beta);
-      fireEvent.click(await screen.findByText(ALPHA.name));
-      await screen.findByLabelText(USERNAME_LABEL);
-      act(() => {
-        store.dispatch(
-          Session.Link.receiveInvite({ core: beta.key, code: INVITE_CODE }),
-        );
-      });
-      expect(await screen.findByLabelText(INVITE_LABEL)).toHaveProperty(
-        "value",
-        INVITE_CODE,
-      );
-      fireEvent.click(await screen.findByText("Log in with company-sso"));
-      await vi.waitFor(() =>
-        expect(
-          JSON.parse(sessionStorage.getItem("synnax-oidc-login") ?? "{}"),
-        ).toMatchObject({ purpose: "invite", invite: INVITE_CODE, core: beta.key }),
-      );
     });
 
     it("should keep the person on its Core", async () => {

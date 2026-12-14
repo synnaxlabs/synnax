@@ -19,9 +19,3 @@ export const useSelectAwaitingProject = (): boolean =>
 const selectInvite = (state: StoreState): Invite | null => state[SLICE_NAME].invite;
 
 export const useSelectInvite = (): Invite | null => Select.useMemo(selectInvite, []);
-
-const selectInvitesReceived = (state: StoreState): number =>
-  state[SLICE_NAME].invitesReceived;
-
-export const useSelectInvitesReceived = (): number =>
-  Select.useMemo(selectInvitesReceived, []);
