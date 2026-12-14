@@ -882,7 +882,8 @@ public:
         const synnax::task::Task &task,
         const std::shared_ptr<task::Context> &ctx,
         const x::breaker::Config &breaker_cfg,
-        std::unique_ptr<Sink> sink
+        std::unique_ptr<Sink> sink,
+        const x::telem::TimeSpan max_command_age = MAX_COMMAND_AGE
     ):
         WriteTask(
             task,
@@ -899,7 +900,8 @@ public:
                     );
                 }
             ),
-            bypass::pipeline::create_streamer_factory(ctx, {task.name, task.name})
+            bypass::pipeline::create_streamer_factory(ctx, {task.name, task.name}),
+            max_command_age
         ) {}
 
     ~WriteTask() override {

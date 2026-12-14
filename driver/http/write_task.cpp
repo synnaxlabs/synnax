@@ -378,7 +378,8 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_write(
         task,
         ctx,
         x::breaker::Config{.name = task.name},
-        std::move(sink)
+        std::move(sink),
+        RetryConfig{}.window
     );
 
     return {
