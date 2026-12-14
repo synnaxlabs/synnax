@@ -292,8 +292,9 @@ accepts the command.
 <Problem.Cause>
 
 The device did not accept a command within 10 s of its first failure, so the task
-stopped sending it. The description shows the endpoint and the last error. The task
-keeps running.
+stopped sending it. When commands to several fields of one message wait, the 10 s start
+at the first failure of the oldest one. The description shows the endpoint and the last
+error. The task keeps running.
 
 </Problem.Cause>
 <Problem.Fix>

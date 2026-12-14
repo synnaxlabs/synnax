@@ -1510,6 +1510,69 @@ TEST(HTTPWriteTask, DroppedCommandStaysOutOfLaterMessages) {
     EXPECT_TRUE(sink->held_warning().empty());
 }
 
+/// @brief a later message should hold a command that the endpoint accepted at a retry.
+TEST(HTTPWriteTask, AcceptedRetryStaysInLaterMessages) {
+    testutil::Server server(
+        testutil::ServerConfig{
+            .routes = {{
+                .method = Method::POST,
+                .path = "/api/control",
+                .status_code = 503,
+                .remaining_failures = 1,
+            }},
+        }
+    );
+    ASSERT_NIL(server.start());
+    x::defer::defer stop_server([&server] { server.stop(); });
+    auto cfg = heater_pump();
+    auto [sink, processor] = make_sink(
+        cfg,
+        server.base_url(),
+        heater_pump_icd(),
+        RetryConfig{.initial_wait = x::telem::MILLISECOND}
+    );
+
+    send(*sink, 1, 1);
+    ASSERT_EVENTUALLY_TRUE(sink->held_warning().empty());
+    send(*sink, 2, 5);
+    EXPECT_EQ(
+        bodies_for_path(server.received_requests(), "/api/control"),
+        (std::vector<std::string>{
+            R"({"heater":1,"pump":0})",
+            R"({"heater":1,"pump":0})",
+            R"({"heater":1,"pump":5})",
+        })
+    );
+}
+
+/// @brief a message of the next run should not hold a command that a stop dropped.
+TEST(HTTPWriteTask, StoppedRetryStaysOutOfNextRun) {
+    testutil::Server server(
+        testutil::ServerConfig{
+            .routes = {{
+                .method = Method::POST,
+                .path = "/api/control",
+                .status_code = 503,
+                .remaining_failures = 1,
+            }},
+        }
+    );
+    ASSERT_NIL(server.start());
+    x::defer::defer stop_server([&server] { server.stop(); });
+    auto cfg = heater_pump();
+    auto [sink, processor] = make_sink(cfg, server.base_url(), heater_pump_icd());
+
+    send(*sink, 1, 1);
+    ASSERT_NIL(sink->stop());
+    x::breaker::Breaker cancel;
+    ASSERT_NIL(sink->start("", cancel));
+    send(*sink, 2, 5);
+    EXPECT_EQ(
+        bodies_for_path(server.received_requests(), "/api/control").back(),
+        R"({"heater":0,"pump":5})"
+    );
+}
+
 /// @brief a command should wait for the first command of the other fields of its
 /// message, and stay in the message after a drop.
 TEST(HTTPWriteTask, KeepsCommandUntilMessageIsComplete) {
@@ -1781,6 +1844,59 @@ TEST(HTTPWriteTask, WriteWaitsOnlyForRetryOfSameEndpoint) {
             R"({"value":2})",
         })
     );
+}
+
+/// @brief a retry on the wire that fails should not go out again after a write has a
+/// newer command for its endpoint, even while the write still sends another endpoint.
+TEST(HTTPWriteTask, NewerCommandEndsRetryWhileOtherEndpointSends) {
+    testutil::Server server(
+        testutil::ServerConfig{
+            .routes = {
+                {
+                    .method = Method::POST,
+                    .path = "/api/a",
+                    .status_code = 503,
+                    .delay = 100 * x::telem::MILLISECOND,
+                    .remaining_failures = 1000,
+                },
+                {
+                    .method = Method::POST,
+                    .path = "/api/b",
+                    .delay = 600 * x::telem::MILLISECOND,
+                },
+            },
+        }
+    );
+    ASSERT_NIL(server.start());
+    x::defer::defer stop_server([&server] { server.stop(); });
+    auto cfg = write_config({
+        endpoint("POST", "/api/a", 1),
+        endpoint("POST", "/api/b", 2),
+    });
+    auto [sink, processor] = make_sink(
+        cfg,
+        server.base_url(),
+        command_icd(),
+        RetryConfig{
+            .initial_wait = x::telem::MILLISECOND,
+            .max_wait = x::telem::MILLISECOND,
+        }
+    );
+
+    send(*sink, 1, 1);
+    ASSERT_EVENTUALLY_EQ_F_WITH_TIMEOUT(
+        [&] { return count_requests_for_path(server.received_requests(), "/api/a"); },
+        size_t(2),
+        std::chrono::seconds(5),
+        std::chrono::milliseconds(1)
+    );
+    x::telem::Frame newer(2);
+    newer.emplace(synnax::channel::Key(1), x::telem::Series(2.0));
+    newer.emplace(synnax::channel::Key(2), x::telem::Series(3.0));
+    ASSERT_NIL(sink->write(newer));
+    const auto bodies = bodies_for_path(server.received_requests(), "/api/a");
+    EXPECT_EQ(std::ranges::count(bodies, R"({"value":1})"), 2);
+    EXPECT_EQ(bodies.back(), R"({"value":2})");
 }
 
 /// @brief a command that times out for the whole retry window should show a status

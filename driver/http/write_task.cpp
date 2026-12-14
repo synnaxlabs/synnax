@@ -205,7 +205,8 @@ void WriteTaskSink::run_retries() {
     while (!this->stopping) {
         Retry *due = nullptr;
         for (auto &r: this->retries)
-            if (r.request && (due == nullptr || r.next < due->next)) due = &r;
+            if (r.request && !r.paused && (due == nullptr || r.next < due->next))
+                due = &r;
         if (due == nullptr) {
             this->cv.wait(lock);
             continue;
@@ -221,11 +222,7 @@ void WriteTaskSink::run_retries() {
         const auto err = send_error(req, resp, req_err);
         lock.lock();
         due->sending = false;
-        if (!err) {
-            for (const auto channel: due->waiting)
-                due->replace(channel);
-            due->accept(std::move(due->fields));
-        }
+        if (!err) due->accept(std::move(due->fields));
         this->cv.notify_all();
         const bool fatal = err && !err.matches(errors::TEMPORARY_ERROR);
         // stop() forgets a retry that was sending, but flush() returns its error.
@@ -316,6 +313,8 @@ x::errors::Error WriteTaskSink::write(x::telem::Frame &frame) {
             // end decides which commands the newer message holds. So its endpoint waits
             // for it, and the other endpoints send.
             std::unique_lock lock(this->mu);
+            for (std::size_t i = 0; i < queues.size(); i++)
+                this->retries[i].paused = unbuilt[i];
             this->cv.wait(lock, [&] {
                 bool waiting = false;
                 for (std::size_t i = 0; i < queues.size(); i++) {

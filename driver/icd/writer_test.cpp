@@ -388,6 +388,38 @@ TEST(Writer, StopOnSendError) {
     );
 }
 
+/// @brief a field whose only command failed to send should send its default again, or
+/// with no default, the message should wait for a new command of the field.
+TEST(Writer, DropOnlyCommandOfField) {
+    const auto fail = [](std::span<const std::uint8_t>) {
+        return x::errors::Error(x::errors::VALIDATION, "closed");
+    };
+    auto c = message();
+    auto a = at("a", 0);
+    a.default_ = 7;
+    c.bind(a, 2);
+    c.bind(at("b", 1), 3);
+    auto w = ASSERT_NIL_P(c.create());
+    ASSERT_OCCURRED_AS(
+        w.write(frame(2, x::telem::Series(1.0), 3, x::telem::Series(1.0)), fail).error,
+        x::errors::VALIDATION
+    );
+    EXPECT_TRUE(sent(w, frame(2, x::telem::Series(2.0))).empty());
+    EXPECT_EQ(
+        sent(w, frame(3, x::telem::Series(5.0))),
+        (std::vector<std::string>{"2,5"})
+    );
+    w.reset();
+    ASSERT_OCCURRED_AS(
+        w.write(frame(2, x::telem::Series(1.0), 3, x::telem::Series(1.0)), fail).error,
+        x::errors::VALIDATION
+    );
+    EXPECT_EQ(
+        sent(w, frame(3, x::telem::Series(5.0))),
+        (std::vector<std::string>{"7,5"})
+    );
+}
+
 /// @brief it should go back to the row that went out before the row that failed.
 TEST(Writer, GoBackToLastSentRow) {
     auto w = ASSERT_NIL_P(setpoints().create());

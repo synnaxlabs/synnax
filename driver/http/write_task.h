@@ -69,6 +69,9 @@ class WriteTaskSink final : public common::Sink {
         x::telem::TimeSpan wait;
         /// @brief true while the retry thread sends request.
         bool sending = false;
+        /// @brief true while a write holds a newer command for the endpoint, so that
+        /// request does not go out again.
+        bool paused = false;
         /// @brief the error of the last command that the task dropped, until lost is
         /// empty.
         x::errors::Error dropped;
