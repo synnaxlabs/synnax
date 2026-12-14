@@ -411,7 +411,9 @@ var _ = Describe("Cutover", func() {
 				},
 			}
 			Expect(e.db.WithTx(ctx, func(tx gorp.Tx) error {
-				if err := gorp.WrapWriter[device.Key, device.Device](tx).Set(ctx, dev); err != nil {
+				if err := gorp.WrapWriter[device.Key, device.Device](
+					tx,
+				).Set(ctx, dev); err != nil {
 					return err
 				}
 				for _, c := range cfgs {
