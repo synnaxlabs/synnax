@@ -123,6 +123,30 @@ describe("Iso", () => {
         expect(el.getAttribute("fill")).toBe("var(--pluto-gray-l0)");
     });
 
+    it.each(Object.keys(Iso.BUILTINS))(
+      "should fill only the closed shapes of %s with the ground",
+      (name) => {
+        const filled = shapes(name, '[fill="var(--pluto-gray-l0)"]');
+        for (const el of filled) {
+          expect(el.tagName).not.toBe("polyline");
+          if (el.tagName !== "path") continue;
+          const subpaths = (el.getAttribute("d") ?? "")
+            .split(/(?=[Mm])/)
+            .map((sub) => sub.trim())
+            .filter((sub) => sub !== "");
+          for (const sub of subpaths) expect(sub, name).toMatch(/[Zz]$/);
+        }
+      },
+    );
+
+    it("should leave the open blade of an agitator unfilled", () => {
+      const strokes = shapes("iso_agitator", "path").filter(
+        (el) => !/[Zz]\s*$/.test(el.getAttribute("d") ?? ""),
+      );
+      expect(strokes.length).toBeGreaterThan(0);
+      for (const el of strokes) expect(el.getAttribute("fill")).toBeNull();
+    });
+
     it("should put each shape that it fills in the body, keeping its classes", () => {
       const [body] = shapes("iso_normally_open_solenoid_valve", "path");
       expect(body.getAttribute("class")).toBe("pluto-iso__body pluto-body");
