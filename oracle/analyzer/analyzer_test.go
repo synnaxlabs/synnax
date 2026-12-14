@@ -7734,20 +7734,21 @@ Doc struct {
 		Entry("a fixed-size list", "Tag[2]"),
 	)
 
-	It(
-		"Should accept the enum as the argument of a struct that holds it in a list",
-		func() {
-			diag := analyze(tag + `
-Bag struct<T> {
-    items T[]?
+	It("Should accept the enum in a filter operator", func() {
+		AddFilterSchema(loader)
+		diag := analyze(`import "schemas/x/filter"
+
+` + tag + `
+Doc struct {
+    key  uuid { @key }
+    tags Tag[]
 }
 
-Doc struct {
-    tags Bag<Tag>
+Where filter Doc {
+    tags
 }`)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
-		},
-	)
+		Expect(diag.Ok()).To(BeTrue(), diag.String())
+	})
 
 	DescribeTable("Should refuse the enum in a nested single-value position",
 		func(decls, fieldType string) {
@@ -7757,6 +7758,8 @@ Doc struct {
 			))
 		},
 		Entry("a generic argument", "\nBox struct<T> {\n    v T\n}\n", "Box<Tag>"),
+		Entry("a generic argument that the struct holds in a list",
+			"\nBag struct<T> {\n    items T[]?\n}\n", "Bag<Tag>"),
 		Entry("a nested map", "", "map<string, Tag[2]>"),
 		Entry("an alias of a fixed-size list", "\nPair = Tag[2]\n", "Pair"),
 		Entry("an alias of a list", "\nTags = Tag[]\n", "Tags"),
