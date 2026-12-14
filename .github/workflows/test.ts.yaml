@@ -298,14 +298,16 @@ jobs:
           node: ${{ matrix.node }}
 
       # A user who installs a published package gets the newest version in range of
-      # each runtime dependency, not the locked one. The update keeps each range.
+      # each runtime dependency, not the locked one. The update keeps each range. It
+      # takes no --no-runtime, so an install with the flag links the new lock.
       - name: Update the runtime dependencies
         if: inputs.newest
         shell: bash
         run: |
-          pnpm update --recursive --prod --filter ./alamos/ts --filter ./client/ts \
-            --filter ./freighter/ts --filter ./x/ts
+          pnpm update --lockfile-only --recursive --prod --filter ./alamos/ts \
+            --filter ./client/ts --filter ./freighter/ts --filter ./x/ts
           git diff --unified=0 pnpm-workspace.yaml
+          pnpm install --no-runtime
 
       - name: Check types
         if: matrix.lint && inputs.lint
