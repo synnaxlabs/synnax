@@ -1118,7 +1118,7 @@ class Forwarder {
     /// @returns the end of the newest frame in the segments keys, read from the newest
     /// segment that holds a frame after its read offset, or nullopt when none does or
     /// a read fails.
-    std::optional<x::telem::Timestamp>
+    [[nodiscard]] std::optional<x::telem::Timestamp>
     newest_end(const std::deque<std::uint64_t> &keys) const {
         for (const auto key: std::views::reverse(keys)) {
             auto [reader, err] = this->spool->open_reader(key);
