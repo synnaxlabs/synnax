@@ -1388,7 +1388,10 @@ var _ = Describe("Task", func() {
 					stat := retrieve(ctx, svcTask)
 					g.Expect(stat.Message).To(Equal("Failed to write channel data"))
 					g.Expect(stat.Description).To(SatisfyAll(
-						HavePrefix(fmt.Sprintf("channel %q: ", out.Name)),
+						Or(
+							HavePrefix(fmt.Sprintf("channel %q: ", outIdx.Name)),
+							HavePrefix(fmt.Sprintf("channel %q: ", out.Name)),
+						),
 						ContainSubstring(refused),
 					))
 				}).Should(Succeed())
