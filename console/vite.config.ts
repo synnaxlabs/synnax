@@ -140,9 +140,11 @@ const browserProject = ({
   const prefix = desktop ? "desktop-" : "";
   // A CI runner has 4 CPUs. Browser pages starve jsdom workers that run beside them, so
   // their timers fire seconds late and their specs time out. In CI the browser specs
-  // run in a group after the jsdom specs, on two pages, which leaves CPU for the Core
-  // and the dev server. Vitest needs each project in a group to have the same
-  // maxWorkers.
+  // run in a group after the jsdom specs. The group's maxWorkers caps the pages of all
+  // its instances together, and two pages leave CPU for the Core and the dev server.
+  // WebKit takes its pages from the CLI. Vitest needs the same maxWorkers for each
+  // project in a group, so a CI run of WebKit and Chromium together passes
+  // --maxWorkers=2.
   const ci = process.env.CI === "true";
   const pages = ci ? { maxWorkers: 2 } : {};
   return {
@@ -174,7 +176,7 @@ const browserProject = ({
         instances: webkit
           ? [
               { browser: "chromium", name: `${prefix}chromium`, ...pages },
-              { browser: "webkit", name: `${prefix}webkit`, ...pages },
+              { browser: "webkit", name: `${prefix}webkit` },
             ]
           : [{ browser: "chromium", name: `${name}-chromium`, ...pages }],
       },
