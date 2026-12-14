@@ -9,10 +9,7 @@
 
 package device
 
-import (
-	"github.com/samber/lo"
-	"github.com/synnaxlabs/synnax/pkg/service/resource"
-)
+import "github.com/synnaxlabs/synnax/pkg/service/resource"
 
 // Resources returns the resource.Provider of devices.
 func (s *Service) Resources() *resource.TableProvider[Key, Device] {
@@ -27,14 +24,4 @@ func (s *Service) Resources() *resource.TableProvider[Key, Device] {
 
 func resourceID(key Key) resource.ID {
 	return resource.ID{Type: resource.TypeDevice, Key: key}
-}
-
-// ResourceIDs returns the resource IDs for the given keys.
-func ResourceIDs(keys []Key) []resource.ID {
-	return lo.Map(keys, func(k Key, _ int) resource.ID { return resourceID(k) })
-}
-
-// KeysFromResourceIDs returns the keys for the given resource IDs.
-func KeysFromResourceIDs(ids []resource.ID) []Key {
-	return lo.Map(ids, func(id resource.ID, _ int) Key { return id.Key })
 }
