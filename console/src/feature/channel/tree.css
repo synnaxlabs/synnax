@@ -12,3 +12,9 @@
 .console-channel-tree-item__name {
     width: 0;
 }
+
+/* The sidebar is too narrow for the data type; the channel explorer shows it. */
+.console-channel-tree-item__data-type {
+    display: none;
+    flex-shrink: 0;
+}
