@@ -25,9 +25,9 @@ from tests.driver.ni_task import (
     retrieve_present_device,
 )
 from tests.driver.task import create_channel, create_index
+from tests.hitl import temperature
 from tests.hitl.crio_case import CRIOCase
 from tests.hitl.loopback import run_loopback
-from tests.hitl.temperature import ROOM_C, Probe, check_temperatures
 from x import spatial
 
 # Each level changes both outputs, and no level matches what an earlier test leaves on
@@ -168,4 +168,6 @@ class CRIOThermocoupleRead(CRIOCase, NIAnalogReadTaskCase):
     def run(self) -> None:
         assert self.tsk is not None
         tc0 = self._channel_keys(self.tsk)[0]
-        check_temperatures(self, [Probe(key=tc0, name="TC0", bounds=ROOM_C)])
+        temperature.check(
+            self, [temperature.Probe(key=tc0, name="TC0", bounds=temperature.ROOM_C)]
+        )

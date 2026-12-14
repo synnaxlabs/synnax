@@ -28,8 +28,8 @@ from tests.driver.ni_task import (
     NIDigitalWriteTaskCase,
 )
 from tests.driver.task import create_channel, create_index
+from tests.hitl import temperature
 from tests.hitl.loopback import open_loopback, run_loopback
-from tests.hitl.temperature import ROOM_C, Probe, check_temperatures
 from x import spatial
 
 LOCATION = "SY2Mod1"
@@ -183,11 +183,11 @@ class CDAQThermocoupleRead(NIAnalogReadTaskCase):
     def run(self) -> None:
         assert self.tsk is not None
         tc0, tc1 = self._channel_keys(self.tsk)
-        check_temperatures(
+        temperature.check(
             self,
             [
-                Probe(key=tc0, name="TC0", bounds=_HEATER_C),
-                Probe(key=tc1, name="TC1", bounds=ROOM_C),
+                temperature.Probe(key=tc0, name="TC0", bounds=_HEATER_C),
+                temperature.Probe(key=tc1, name="TC1", bounds=temperature.ROOM_C),
             ],
         )
 
@@ -217,7 +217,7 @@ class CDAQHeater(CDAQThermocoupleRead):
                 self._wait_for_rise(streamer, tc0)
             finally:
                 command([0])
-            self._wait_for_off(streamer, state)
+                self._wait_for_off(streamer, state)
 
     def _wait_for_rise(self, streamer: sy.Streamer, tc0: int) -> None:
         first: float | None = None

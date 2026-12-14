@@ -34,7 +34,7 @@ class Probe:
     """The lowest and highest temperature the probe can read, in °C."""
 
 
-def check_temperatures(case: ReadTaskCase[Any], probes: Sequence[Probe]) -> None:
+def check(case: ReadTaskCase[Any], probes: Sequence[Probe]) -> None:
     """Run the read task of case until each of probes reads a few temperatures, and fail
     case unless each temperature is within the bounds of its probe."""
     assert case.tsk is not None
@@ -46,7 +46,8 @@ def check_temperatures(case: ReadTaskCase[Any], probes: Sequence[Probe]) -> None
     ):
         while any(len(r) < _SAMPLES for r in readings.values()):
             if timer.elapsed() > _TIMEOUT:
-                case.fail(f"Read {readings} °C in {_TIMEOUT}")
+                read = {p.name: readings[p.key] for p in probes}
+                case.fail(f"Read {read} °C in {_TIMEOUT}")
             frame = streamer.read(timeout=_TIMEOUT)
             if frame is None:
                 continue
