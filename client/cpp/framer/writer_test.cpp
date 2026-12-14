@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 #include <chrono>
+#include <future>
 #include <memory>
 
 #include "gtest/gtest.h"
@@ -84,6 +85,81 @@ TEST(WriterTests, testWriteToUnspecifiedChannel) {
     frame.emplace(1000, x::telem::Series(x::telem::Timestamp::now()));
     ASSERT_OCCURRED_AS(writer.write(frame), x::errors::VALIDATION);
     ASSERT_OCCURRED_AS_P(writer.commit(), x::errors::VALIDATION);
+    ASSERT_OCCURRED_AS(writer.close(), x::errors::VALIDATION);
+}
+
+/// @brief it should end a wait once close ends the stream.
+TEST(WriterTests, testWaitEndsOnClose) {
+    auto client = new_test_client();
+    auto [time, data] = create_indexed_pair(client);
+    auto writer = ASSERT_NIL_P(client.telem.open_writer(
+        synnax::framer::WriterConfig{
+            std::vector{time.key, data.key},
+            x::telem::Timestamp::now(),
+            std::vector{x::control::AUTHORITY_ABSOLUTE},
+            x::control::Subject{"test_writer"},
+        }
+    ));
+    auto waited = std::async(std::launch::async, [&writer] { writer.wait(); });
+    ASSERT_NIL(writer.set_authority({}, {100}, false));
+    ASSERT_NIL(writer.close());
+    waited.get();
+}
+
+/// @brief it should commit and set authority with ack while another thread waits on
+/// the stream.
+TEST(WriterTests, testAcksWhileWaiting) {
+    auto client = new_test_client();
+    auto [time, data] = create_indexed_pair(client);
+    const auto start = x::telem::Timestamp::now();
+    auto writer = ASSERT_NIL_P(client.telem.open_writer(
+        synnax::framer::WriterConfig{
+            std::vector{time.key, data.key},
+            start,
+            std::vector{x::control::AUTHORITY_ABSOLUTE},
+            x::control::Subject{"test_writer"},
+        }
+    ));
+    auto waited = std::async(std::launch::async, [&writer] { writer.wait(); });
+    for (int i = 0; i < 20; i++) {
+        auto frame = x::telem::Frame(2);
+        frame.emplace(time.key, x::telem::Series(start + x::telem::SECOND * i));
+        frame.emplace(data.key, x::telem::Series(static_cast<float>(i)));
+        ASSERT_NIL(writer.write(frame));
+        ASSERT_TRUE(ASSERT_NIL_P(writer.commit_result()).authorized);
+        ASSERT_NIL(writer.set_authority({}, {200}, true));
+    }
+    ASSERT_NIL(writer.close());
+    waited.get();
+}
+
+/// @brief it should end a wait when the Core sends an error for a write, and close
+/// should return that error.
+TEST(WriterTests, testWaitEndsOnACoreError) {
+    auto client = new_test_client();
+    auto [time, _] = create_indexed_pair(client);
+    const auto now = x::telem::Timestamp::now();
+    auto writer = ASSERT_NIL_P(client.telem.open_writer(
+        synnax::framer::WriterConfig{
+            std::vector{time.key},
+            now,
+            std::vector{x::control::AUTHORITY_ABSOLUTE},
+            x::control::Subject{"test_writer"},
+        }
+    ));
+    auto waited = std::async(std::launch::async, [&writer] { writer.wait(); });
+    auto frame = x::telem::Frame(1);
+    frame.emplace(
+        time.key,
+        x::telem::Series(
+            std::vector<x::telem::Timestamp>{
+                now + x::telem::SECOND * 2,
+                now + x::telem::SECOND,
+            }
+        )
+    );
+    ASSERT_NIL(writer.write(frame));
+    waited.get();
     ASSERT_OCCURRED_AS(writer.close(), x::errors::VALIDATION);
 }
 

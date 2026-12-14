@@ -52,7 +52,6 @@ class Value(Symbol):
         self.stale_timeout = stale_timeout
 
     def _apply_properties(self) -> None:
-        """Apply value configuration after being added to schematic."""
         self.set_properties(
             channel_name=self.channel_name,
             notation=self.notation,

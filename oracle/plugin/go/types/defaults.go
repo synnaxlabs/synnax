@@ -1203,7 +1203,6 @@ func goEnumCheck(field resolution.Field, data *templateData) (enumCheckData, boo
 	}, true
 }
 
-// stripPointer removes a leading pointer marker from a resolved Go type.
 func stripPointer(goType string) string { return strings.TrimPrefix(goType, "*") }
 
 // recurseKind describes how a generated Validate method reaches into a field whose type

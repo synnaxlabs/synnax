@@ -48,18 +48,41 @@ export interface BlockedReason {
   description?: string;
 }
 
+interface PlatformLimit {
+  /** The sentence that names the platforms whose Driver cannot run the integration. */
+  sentence: string;
+  /** Completes "If <rack>" for a rack whose Driver can run it. */
+  fits: string;
+}
+
+/** The integrations that a Driver on some platforms is built without. */
+const PLATFORM_LIMITS: Record<string, PlatformLimit> = {
+  can: { sentence: "Only a Driver on Linux can run CAN.", fits: "runs on Linux" },
+  ni: { sentence: "A Driver on macOS cannot run NI.", fits: "does not run on macOS" },
+  labjack: {
+    sentence: "A Driver on NI Linux Real-Time cannot run LabJack.",
+    fits: "does not run on NI Linux Real-Time",
+  },
+  modbus: {
+    sentence: "A Driver on NI Linux Real-Time cannot run Modbus.",
+    fits: "does not run on NI Linux Real-Time",
+  },
+};
+
 /** Returns why no rack can run the integration, or null if one can. */
 export const getBlockedReason = (
   racks: rack.Payload[],
   { integration, name, rack: key }: BlockedReasonArgs,
 ): BlockedReason | null => {
-  if (key == null)
-    return racks.some((r) => canConnect(r, integration))
-      ? null
-      : {
-          message: `No running Driver has ${name} enabled`,
-          description: `Start a Driver with ${name} enabled.`,
-        };
+  const limit: PlatformLimit | undefined = PLATFORM_LIMITS[integration];
+  if (key == null) {
+    if (racks.some((r) => canConnect(r, integration))) return null;
+    const start = `Start a Driver with ${name} enabled.`;
+    return {
+      message: `No running Driver has ${name} enabled`,
+      description: limit == null ? start : `${limit.sentence} ${start}`,
+    };
+  }
   const r = racks.find((r) => r.key === key);
   if (r == null)
     return {
@@ -80,8 +103,10 @@ export const getBlockedReason = (
     return {
       message: `${r.name} does not have ${name} enabled`,
       description:
-        `Enable ${name} in the Driver config on ${r.name}, ` +
-        "then restart the Driver.",
+        limit == null
+          ? `Enable ${name} in the Driver config on ${r.name}, then restart the Driver.`
+          : `${limit.sentence} If ${r.name} ${limit.fits}, enable ${name} in its ` +
+            "Driver config, then restart the Driver.",
     };
   return null;
 };

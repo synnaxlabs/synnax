@@ -204,15 +204,15 @@ describe("piston and positioner actuators", () => {
 
   it("should show the piston at the top of its stroke only while open", () => {
     const spec = Valves.BUILTINS.globe_valve_piston;
-    const hides = (part: string) =>
-      spec.looks.filter((l) => l.part === part && l.hidden === true).map((l) => l.when);
-    const at = (value: number) => ({
-      type: "equals",
-      state: "active",
-      values: [value],
-    });
-    expect(hides("open")).toEqual([at(0)]);
-    expect(hides("shut")).toEqual([at(1)]);
+    const travel = spec.looks
+      .filter((l) => l.part === "open" || l.part === "shut")
+      .map(({ part, when, hidden }) => ({ part, when, hidden }));
+    const driven = { type: "equals", state: "active", values: [1] };
+    expect(travel).toEqual([
+      { part: "open", when: undefined, hidden: true },
+      { part: "open", when: driven, hidden: false },
+      { part: "shut", when: driven, hidden: true },
+    ]);
     expect(spec.parts).toEqual(
       expect.arrayContaining([
         { key: "open", name: "Open", selectors: [".pluto-valve__open"] },

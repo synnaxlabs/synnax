@@ -13,6 +13,7 @@ package versions
 
 import (
 	"context"
+	"encoding/json/v2"
 
 	"github.com/synnaxlabs/synnax/pkg/service/http/versions/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/http/versions/v3"
@@ -39,10 +40,11 @@ func decodeReadConfig(
 	ctx context.Context,
 	version imex.Version,
 	data msgpack.EncodedJSON,
+	opts ...json.Options,
 ) (ReadConfig, error) {
 	switch version {
 	case v3.Version:
-		t3, err := imex.DecodeBlob[v3.ReadConfig](data, "http.ReadConfig", version)
+		t3, err := imex.DecodeBlob[v3.ReadConfig](data, "http.ReadConfig", version, opts...)
 		if err != nil {
 			return ReadConfig{}, err
 		}
@@ -56,7 +58,7 @@ func decodeReadConfig(
 		}
 		return t5, nil
 	case v4.Version:
-		t4, err := imex.DecodeBlob[v4.ReadConfig](data, "http.ReadConfig", version)
+		t4, err := imex.DecodeBlob[v4.ReadConfig](data, "http.ReadConfig", version, opts...)
 		if err != nil {
 			return ReadConfig{}, err
 		}
@@ -66,7 +68,7 @@ func decodeReadConfig(
 		}
 		return t5, nil
 	case v5.Version:
-		return imex.DecodeBlob[ReadConfig](data, "http.ReadConfig", version)
+		return imex.DecodeBlob[ReadConfig](data, "http.ReadConfig", version, opts...)
 	}
 	return ReadConfig{}, imex.NewErrUnsupportedVersion("http.ReadConfig", version, Latest)
 }
@@ -83,10 +85,11 @@ func decodeWriteConfig(
 	ctx context.Context,
 	version imex.Version,
 	data msgpack.EncodedJSON,
+	opts ...json.Options,
 ) (WriteConfig, error) {
 	switch version {
 	case v2.Version:
-		t2, err := imex.DecodeBlob[v2.WriteConfig](data, "http.WriteConfig", version)
+		t2, err := imex.DecodeBlob[v2.WriteConfig](data, "http.WriteConfig", version, opts...)
 		if err != nil {
 			return WriteConfig{}, err
 		}
@@ -100,7 +103,7 @@ func decodeWriteConfig(
 		}
 		return t5, nil
 	case v3.Version:
-		t3, err := imex.DecodeBlob[v3.WriteConfig](data, "http.WriteConfig", version)
+		t3, err := imex.DecodeBlob[v3.WriteConfig](data, "http.WriteConfig", version, opts...)
 		if err != nil {
 			return WriteConfig{}, err
 		}
@@ -114,7 +117,7 @@ func decodeWriteConfig(
 		}
 		return t5, nil
 	case v4.Version:
-		t4, err := imex.DecodeBlob[v4.WriteConfig](data, "http.WriteConfig", version)
+		t4, err := imex.DecodeBlob[v4.WriteConfig](data, "http.WriteConfig", version, opts...)
 		if err != nil {
 			return WriteConfig{}, err
 		}
@@ -124,7 +127,7 @@ func decodeWriteConfig(
 		}
 		return t5, nil
 	case v5.Version:
-		return imex.DecodeBlob[WriteConfig](data, "http.WriteConfig", version)
+		return imex.DecodeBlob[WriteConfig](data, "http.WriteConfig", version, opts...)
 	}
 	return WriteConfig{}, imex.NewErrUnsupportedVersion("http.WriteConfig", version, Latest)
 }
@@ -141,28 +144,29 @@ func decodeScanConfig(
 	ctx context.Context,
 	version imex.Version,
 	data msgpack.EncodedJSON,
+	opts ...json.Options,
 ) (ScanConfig, error) {
 	switch version {
 	case v2.Version:
-		t2, err := imex.DecodeBlob[v2.ScanConfig](data, "http.ScanConfig", version)
+		t2, err := imex.DecodeBlob[v2.ScanConfig](data, "http.ScanConfig", version, opts...)
 		if err != nil {
 			return ScanConfig{}, err
 		}
 		return t2, nil
 	case v3.Version:
-		t3, err := imex.DecodeBlob[v3.ScanConfig](data, "http.ScanConfig", version)
+		t3, err := imex.DecodeBlob[v3.ScanConfig](data, "http.ScanConfig", version, opts...)
 		if err != nil {
 			return ScanConfig{}, err
 		}
 		return t3, nil
 	case v4.Version:
-		t4, err := imex.DecodeBlob[v4.ScanConfig](data, "http.ScanConfig", version)
+		t4, err := imex.DecodeBlob[v4.ScanConfig](data, "http.ScanConfig", version, opts...)
 		if err != nil {
 			return ScanConfig{}, err
 		}
 		return t4, nil
 	case v5.Version:
-		return imex.DecodeBlob[ScanConfig](data, "http.ScanConfig", version)
+		return imex.DecodeBlob[ScanConfig](data, "http.ScanConfig", version, opts...)
 	}
 	return ScanConfig{}, imex.NewErrUnsupportedVersion("http.ScanConfig", version, Latest)
 }
