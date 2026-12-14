@@ -40,6 +40,7 @@ import (
 	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
+	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 )
@@ -175,6 +176,53 @@ var _ = Describe("Integrations", func() {
 	It("Should return the integrations in order", func() {
 		Expect(slices.IsSorted(driver.Integrations("linux"))).To(BeTrue())
 	})
+})
+
+var _ = Describe("ResolveIntegrations", func() {
+	It("Should run each enabled integration once", func() {
+		Expect(
+			driver.ResolveIntegrations("linux", []string{"http", "ni", "http"}, nil),
+		).
+			To(Equal([]string{"http", "ni"}))
+	})
+
+	It("Should run each integration of the platform that is not disabled", func() {
+		Expect(driver.ResolveIntegrations("darwin", nil, []string{"http", "opc"})).
+			To(Equal([]string{
+				"arc", "ethercat", "file", "labjack", "modbus", "serial", "tcp", "udp",
+				"websocket",
+			}))
+	})
+})
+
+var _ = Describe("CheckIntegrations", func() {
+	check := func(goos string, values ...string) error {
+		v := validate.New("driver")
+		driver.CheckIntegrations(v, "integrations", goos, values)
+		return v.Error()
+	}
+
+	It("Should accept the integrations that the platform runs", func() {
+		Expect(check("linux", "ni", "can", "http")).To(Succeed())
+	})
+
+	It("Should reject a value that is no integration", func() {
+		Expect(check("linux", "nope")).To(MatchError(ContainSubstring(
+			`integrations: unknown integration "nope", must be one of arc, can,`,
+		)))
+	})
+
+	DescribeTable("Should reject an integration that the platform does not run",
+		func(goos, integration string) {
+			Expect(check(goos, integration)).To(MatchError(ContainSubstring(
+				`the embedded Driver does not support the "` + integration +
+					`" integration on ` + goos + ", must be one of arc, ",
+			)))
+		},
+		Entry("NI on macOS", "darwin", "ni"),
+		Entry("CAN on Windows", "windows", "can"),
+		Entry("a Core-only integration", "linux", "kafka"),
+	)
 })
 
 var _ = Describe("Open", func() {

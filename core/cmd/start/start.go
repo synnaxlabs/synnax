@@ -20,7 +20,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/samber/lo"
@@ -42,7 +41,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/fault"
 	"github.com/synnaxlabs/synnax/pkg/service/idempotency"
 	"github.com/synnaxlabs/synnax/pkg/service/license"
-	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/synnax/pkg/transport"
@@ -178,41 +176,21 @@ func (c CoreConfig) Validate() error {
 		len(c.enabledIntegrations) > 0 && len(c.disabledIntegrations) > 0,
 		"cannot be used with disable_integrations",
 	)
-	checkIntegrations(v, "enable_integrations", c.enabledIntegrations)
-	checkIntegrations(v, "disable_integrations", c.disabledIntegrations)
+	driver.CheckIntegrations(
+		v,
+		"enable_integrations",
+		runtime.GOOS,
+		c.enabledIntegrations,
+	)
+	driver.CheckIntegrations(
+		v,
+		"disable_integrations",
+		runtime.GOOS,
+		c.disabledIntegrations,
+	)
 	v.NotNil("validate_channel_names", c.validateChannelNames)
 	v.Exec(c.certFactoryConfig.Validate)
 	return v.Error()
-}
-
-// checkIntegrations refuses each value of field that names no rack integration, or an
-// integration that the embedded Driver does not run on this platform.
-func checkIntegrations(v *validate.Validator, field string, values []string) {
-	runs := driver.Integrations(runtime.GOOS)
-	for _, i := range values {
-		if !rack.Integration(i).IsValid() {
-			v.Ternaryf(
-				field,
-				true,
-				"unknown integration %q, must be one of %s",
-				i,
-				strings.Join(lo.Map(
-					rack.IntegrationValues(),
-					func(i rack.Integration, _ int) string { return string(i) },
-				), ", "),
-			)
-			continue
-		}
-		v.Ternaryf(
-			field,
-			!lo.Contains(runs, i),
-			"the embedded Driver does not support the %q integration on %s, "+
-				"must be one of %s",
-			i,
-			runtime.GOOS,
-			strings.Join(runs, ", "),
-		)
-	}
 }
 
 func (c CoreConfig) Override(other CoreConfig) CoreConfig {
@@ -629,7 +607,8 @@ func BootupCore(
 			Enabled:  new(!*cfg.noDriver),
 			Insecure: cfg.insecure,
 			License:  serviceLayer.License,
-			Integrations: parseIntegrations(
+			Integrations: driver.ResolveIntegrations(
+				runtime.GOOS,
 				cfg.enabledIntegrations,
 				cfg.disabledIntegrations,
 			),
@@ -703,16 +682,4 @@ func openWorkDir(cacheDir string) (string, io.Closer, error) {
 		return "", nil, err
 	}
 	return dir, xio.CloserFunc(func() error { return os.RemoveAll(dir) }), nil
-}
-
-func parseIntegrations(enabled, disabled []string) []string {
-	if len(enabled) > 0 {
-		return lo.Uniq(enabled)
-	}
-	return lo.Filter(
-		driver.Integrations(runtime.GOOS),
-		func(integration string, _ int) bool {
-			return !lo.Contains(disabled, integration)
-		},
-	)
 }

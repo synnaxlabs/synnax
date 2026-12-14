@@ -29,6 +29,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/driver/internal/log"
@@ -208,6 +209,49 @@ func Integrations(goos string) []string {
 	}
 	slices.Sort(integrations)
 	return integrations
+}
+
+// ResolveIntegrations returns the integrations that the embedded Driver runs on goos:
+// enabled when it holds any, and otherwise each one of Integrations that disabled does
+// not hold.
+func ResolveIntegrations(goos string, enabled, disabled []string) []string {
+	if len(enabled) > 0 {
+		return lo.Uniq(enabled)
+	}
+	return lo.Filter(Integrations(goos), func(i string, _ int) bool {
+		return !lo.Contains(disabled, i)
+	})
+}
+
+// CheckIntegrations binds an error to field of v for each of values that names no rack
+// integration, or an integration that the embedded Driver does not run on goos. Each
+// error lists the values that it accepts.
+func CheckIntegrations(v *validate.Validator, field, goos string, values []string) {
+	runs := Integrations(goos)
+	for _, i := range values {
+		if !rack.Integration(i).IsValid() {
+			v.Ternaryf(
+				field,
+				true,
+				"unknown integration %q, must be one of %s",
+				i,
+				strings.Join(lo.Map(
+					rack.IntegrationValues(),
+					func(i rack.Integration, _ int) string { return string(i) },
+				), ", "),
+			)
+			continue
+		}
+		v.Ternaryf(
+			field,
+			!lo.Contains(runs, i),
+			"the embedded Driver does not support the %q integration on %s, "+
+				"must be one of %s",
+			i,
+			goos,
+			strings.Join(runs, ", "),
+		)
+	}
 }
 
 func defaultConfig() Config {
