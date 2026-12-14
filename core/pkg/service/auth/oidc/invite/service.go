@@ -136,7 +136,8 @@ func (s *Service) Redeem(
 			}
 			return err
 		}
-		if match, _ := auth.MatchSecret(i.Hash, secret); !match ||
+		// No stable release stored SHA-256 invites, so one is refused.
+		if match, stale := auth.MatchSecret(i.Hash, secret); !match || stale ||
 			i.Expiry <= s.now() {
 			return auth.ErrInvalidCredentials
 		}

@@ -11,6 +11,7 @@ package invite_test
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
 	"strings"
 	"sync"
@@ -205,6 +206,21 @@ var _ = Describe("Service", func() {
 			Expect(seen.Key).To(Equal(i.Key))
 			Expect(exists(ctx, u)).To(BeFalse())
 		})
+		It(
+			"Should refuse an invite with an untagged SHA-256 hash",
+			func(ctx SpecContext) {
+				u := createUser(ctx)
+				i, token := create(ctx, u)
+				_, secret := MustSucceed2(auth.ParseToken("syi_", token))
+				sum := sha256.Sum256(secret)
+				i.Hash = sum[:]
+				Expect(gorp.WrapWriter[invite.Key, invite.Invite](db).Set(ctx, i)).
+					To(Succeed())
+				Expect(svc.Redeem(ctx, token, noop)).
+					To(MatchError(auth.ErrInvalidCredentials))
+				Expect(exists(ctx, u)).To(BeTrue())
+			},
+		)
 		It("Should work once", func(ctx SpecContext) {
 			_, token := create(ctx, createUser(ctx))
 			Expect(svc.Redeem(ctx, token, noop)).To(Succeed())
