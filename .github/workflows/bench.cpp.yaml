@@ -9,7 +9,8 @@
 
 # Runs the C++ benchmark binaries, each a cc_binary named *_bench under driver/,
 # client/cpp/, freighter/cpp/, x/cpp/, or arc/cpp/, built from the head and from the
-# base on one runner. It fails when a case regresses past the budget, or the P99 or
+# base on one runner. Each round runs a new link of each build, with its functions and
+# data in a new order. It fails when a case regresses past the budget, or the P99 or
 # P100 of a latency case past the tail budget, and writes the comparison to the job
 # summary. A binary with the same content in both builds does not run and shows as
 # unchanged. A benchmark tagged requires-core runs only when core_image names a Core,
