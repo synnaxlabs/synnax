@@ -1017,19 +1017,22 @@ class TestSlack:
         assert [f.category for f in result.failures] == ["new", "new"]
         assert digest(result, SINCE, URL) is None
 
-    def test_should_post_a_failure_that_a_failed_sweep_filed(self) -> None:
+    @pytest.mark.parametrize("main", [True, False])
+    def test_should_post_a_failure_that_a_failed_sweep_filed_only_on_main(
+        self, main: bool
+    ) -> None:
         issue = {
             "number": 12,
             "body": f"<!-- flake-key: {self.KEY} -->\n"
             f"[job]({URL}/actions/runs/1/job/5)",
             "created_at": (SINCE + timedelta(minutes=5)).isoformat(),
         }
-        fake = self.known(0, main=True)
+        fake = self.known(0, main=main)
         fake.routes[r"issues\?labels=flake"] = lines(issue)
         _, result = run_sweep(fake)
-        assert [(f.seen, f.alert) for f in result.failures] == [(True, True)]
+        assert [(f.seen, f.alert) for f in result.failures] == [(True, main)]
         assert fake.posted("issues") == []
-        assert digest(result, SINCE, URL) is not None
+        assert (digest(result, SINCE, URL) is not None) == main
 
     def test_should_post_a_flake_list_test_with_no_issue_or_fix(self) -> None:
         nightly = run(event="schedule", conclusion="failure", head_branch="main")
