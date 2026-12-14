@@ -52,6 +52,8 @@ struct SlaveConfig {
     std::unordered_map<int, x::telem::SampleValue> holding_registers;
     std::unordered_map<int, x::telem::SampleValue> input_registers;
     std::string host = "127.0.0.1";
+    /// @brief the TCP port to listen on. 0 picks a free port, which port() returns
+    /// after start.
     int port = 1502;
     /// @brief function codes the slave answers with an illegal function exception.
     std::set<int> reject_function_codes;
@@ -495,6 +497,15 @@ public:
                     std::string(modbus_strerror(errno))
                 );
             }
+            sockaddr_in addr{};
+            socklen_t len = sizeof(addr);
+            if (getsockname(listen_socket, reinterpret_cast<sockaddr *>(&addr), &len) !=
+                0) {
+                close_socket(listen_socket);
+                listen_socket = -1;
+                return x::errors::Error("Failed to read the port of the modbus socket");
+            }
+            this->port_number = ntohs(addr.sin_port);
         }
 
         modbus_set_debug(ctx, FALSE);
@@ -532,8 +543,8 @@ public:
     /// @brief Get the IP address this slave is bound to
     std::string ip_address() const { return this->host; }
 
-    /// @brief Get the port this slave is listening on
-    int port() const { return port_number; }
+    /// @returns the TCP port the slave listens on, valid after start.
+    std::uint16_t port() const { return static_cast<std::uint16_t>(port_number); }
 
     /// @returns the path a client opens to reach a serial slave, valid after start.
     std::string serial_port() const { return this->terminal.path(); }
