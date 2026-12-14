@@ -314,7 +314,8 @@ jobs:
         run: pnpm lint:"$PACKAGE"
 
       # The packages are ES modules only, so the profile skips CommonJS and node10. A
-      # package with a size script also holds its browser bundle to a budget.
+      # package with a size script also holds its browser bundle and its declarations to
+      # a budget. The size script uses the TypeScript that check_declarations_ts.sh adds.
       - name: Check the packed package
         if: matrix.lint && inputs.packed
         shell: bash
