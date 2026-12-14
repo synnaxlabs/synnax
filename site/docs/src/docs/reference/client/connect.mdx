@@ -372,8 +372,9 @@ both are set, the new name wins with no warning, because the old name can hold a
 for the Core. When the variables, a saved login, or Synnax Desktop turn TLS off, the
 client ignores `SYNNAX_CA_CERT`, because it can be the certificate of the Core.
 `SYNNAX_CLIENT_CA_CERT` with no TLS variable turns TLS on, even over a saved login or
-Synnax Desktop without TLS. The client warns each time you pass `secure`. When you give
-both `secure` and `insecure` and they disagree, the client raises `sy.ValidationError`.
+Synnax Desktop without TLS. A leading `~` in its path is your home directory. The client
+warns each time you pass `secure`. When you give both `secure` and `insecure` and they
+disagree, the client raises `sy.ValidationError`.
 
 To keep the API key out of your code, give the host and set only
 `SYNNAX_CLIENT_API_KEY`:
@@ -468,6 +469,10 @@ to another Core.
 On Linux, a keychain that is locked can wait for a password prompt that an SSH session
 cannot show. If a script stops at `sy.Synnax()` over SSH, set the environment variables.
 
+To stop all keychain access, such as on a CI host, set `PYTHON_KEYRING_BACKEND` to
+`keyring.backends.fail.Keyring`. When a login is saved, `sy.Synnax()` then raises
+`sy.ConfigurationError` at once, and `sy login` fails and saves nothing.
+
 <Divider.Divider x />
 
 ## Connect with TLS
@@ -514,6 +519,10 @@ client = sy.Synnax(
     ca_cert="/path/to/ca.crt",
 )
 ```
+
+With no `ca_cert`, the client on macOS and Windows reads only the store of the operating
+system, and ignores `SSL_CERT_FILE` and `SSL_CERT_DIR`. On Linux, the client reads the
+store through OpenSSL, so these variables change the CAs that it trusts.
 
 A Core that you start with `--auto-cert` makes its own CA certificate. Give its path in
 `ca_cert`, or save it with [`sy login`](#log-in-once-with-sy-login). To find the file,
@@ -586,7 +595,8 @@ export SYNNAX_CLIENT_CA_CERT="$HOME/ca.crt"
 export DENO_CERT="$SYNNAX_CLIENT_CA_CERT"
 ```
 
-A browser cannot use `caCert`.
+A browser or an Electron renderer cannot use `caCert`, and the client throws a
+`ValidationError` there.
 [Install the CA certificate](/reference/enterprise/certificates) on the computer
 instead.
 
@@ -635,7 +645,9 @@ group. With `--key-exchange=cnsa2`, a client must offer SecP384r1MLKEM1024 or ML
 and the TLS_AES_256_GCM_SHA384 cipher suite. Most runtimes offer only X25519MLKEM768 by
 default, so check each runtime first. The Driver and the C++ client offer MLKEM1024 from
 version 0.63. See
-[Choose the key exchange](/reference/enterprise/tls#choose-the-key-exchange).
+[Choose the key exchange](/reference/enterprise/tls#choose-the-key-exchange). The
+desktop Console reaches a `cnsa2` Core through a proxy of its own. See
+[Connect the Console to a CNSA 2.0 Core](/reference/enterprise/tls#connect-the-console-to-a-cnsa-20-core).
 
 The Python client offers SecP384r1MLKEM1024 and MLKEM1024 with Python 3.15 or later and
 OpenSSL 3.5 or later. When an OpenSSL configuration sets the groups, the client keeps
@@ -658,6 +670,13 @@ Groups = DEFAULT:?SecP384r1MLKEM1024:?MLKEM1024
 
 Then run Python with `OPENSSL_CONF=cnsa2.cnf`. Without the groups, the client raises
 `Unreachable` with the cause when a Core in `cnsa2` mode refuses the connection.
+
+The TypeScript client offers SecP384r1MLKEM1024 and MLKEM1024 in Node.js with OpenSSL
+3.5 or later. When you set `tls.DEFAULT_ECDH_CURVE` or an OpenSSL configuration sets the
+groups, the client keeps them. In Node.js with an older OpenSSL, a request throws
+`KeyExchangeRefused` with the cause when a Core in `cnsa2` mode refuses the connection.
+In Bun, it offers MLKEM1024 when the Bun build has it, as Bun 1.4.5 does. Deno and
+browsers cannot choose the groups, so they cannot connect to a Core in `cnsa2` mode.
 
 <Divider.Divider x />
 
@@ -715,15 +734,46 @@ proxy of the browser.
 ## Connect from a web page
 
 The TypeScript client also runs in a web page. The Core accepts requests from pages on
-each origin, so a page that you serve from a different host can connect to it. Each
-person who opens the page can read the API key or password in its code, so do not put
-them in a public page.
+each origin, so a page that you serve from a different host can connect to it. The Core
+sends `Access-Control-Allow-Origin: *` for this. Each person who opens the page can read
+the API key or password in its code, so do not put them in a public page.
+
+A browser does not let an `https://` page send `http://` or `ws://` requests. Such a
+page cannot connect to a Core that runs with `--insecure`. Give the Core a certificate,
+as in [Connect with TLS](#connect-with-tls).
+
+When a page from a public address connects to a Core on a private address or on
+`localhost`, Chrome asks the user for permission. When the user blocks it, the client
+cannot connect.
+
+Vite, webpack, esbuild, and Next.js bundle the client with no extra settings. Rollup
+needs two. See
+[process is not defined](/reference/client/troubleshooting#process-is-not-defined).
 
 For a page on the same origin as the Core, such as a page behind a reverse proxy that
 also forwards the routes of the Core, set `sessionCookie` to `true`. The Core then keeps
 the session token in a cookie that page scripts cannot read. The cookie works only for
 pages on the origin of the Core. The proxy must forward the `Host` header that the
 browser sent, for example with `proxy_set_header Host $http_host;` in nginx.
+
+The client uses Zod, which tests `new Function("")` when the client loads. Under a
+Content Security Policy whose `script-src` does not have `'unsafe-eval'`, the browser
+reports this test as a violation. The client still works. To stop the report, add `zod`
+to the dependencies of your app with the range that the client uses, `^4.6.7`, so that
+both use one copy of Zod. Then turn on the `jitless` mode of Zod in a module that you
+import before the client:
+
+```typescript
+// zod-config.ts
+import * as z from "zod";
+
+z.config({ jitless: true });
+```
+
+```typescript
+import "./zod-config";
+import { Synnax } from "@synnaxlabs/client";
+```
 
 <Divider.Divider x />
 

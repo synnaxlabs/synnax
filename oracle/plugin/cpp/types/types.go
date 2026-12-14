@@ -429,11 +429,17 @@ func (p *Plugin) processEnum(e resolution.Type, data *templateData) enumData {
 			IntValue: v.IntValue(),
 		})
 	}
+	dropsUnknown := resolution.DropsUnknown(e)
+	if dropsUnknown {
+		data.AddSystem("set")
+		data.AddSystem("string")
+	}
 	return enumData{
-		Name:      e.Name,
-		Values:    values,
-		IsIntEnum: form.IsIntEnum,
-		Base:      "std::" + form.IntBase() + "_t",
+		Name:         e.Name,
+		Values:       values,
+		IsIntEnum:    form.IsIntEnum,
+		Base:         "std::" + form.IntBase() + "_t",
+		DropsUnknown: dropsUnknown,
 	}
 }
 
@@ -1447,6 +1453,9 @@ type enumData struct {
 	IsIntEnum bool
 	// Base is the underlying type of an integer enum class.
 	Base string
+	// DropsUnknown is true when readers drop a value that no member has, so the enum
+	// also gets a set of its member values.
+	DropsUnknown bool
 }
 
 type enumValueData struct {
@@ -1543,6 +1552,7 @@ var templateFuncs = template.FuncMap{
 	"join":         strings.Join,
 	"toUpper":      strings.ToUpper,
 	"enumConstant": cppnaming.EnumConstant,
+	"enumValues":   cppnaming.EnumValues,
 	"toSnakeCase":  casing.FieldSnake,
 	"formatDoc":    doc.FormatCpp,
 }
@@ -1582,6 +1592,15 @@ enum class {{$enum.Name}} : {{$enum.Base}} {
 {{- range $enum.Values}}
 constexpr const char* {{enumConstant $enum.Name .Name}} = "{{.Value}}";
 {{- end}}
+{{- if $enum.DropsUnknown}}
+/// @brief {{enumValues $enum.Name}} holds the value of each {{$enum.Name}} member. A
+/// reader drops a value that the set does not hold.
+inline const std::set<std::string> {{enumValues $enum.Name}} = {
+{{- range $enum.Values}}
+    {{enumConstant $enum.Name .Name}},
+{{- end}}
+};
+{{- end}}
 {{- end}}
 {{- end}}
 {{- range $i, $d := .SortedDecls}}
@@ -1600,6 +1619,7 @@ struct {{$td.Name}} : private std::array<{{$td.ElementType}}, {{$td.ArraySize}}>
     // Inherit constructors
     using Base::Base;
     {{$td.Name}}() = default;
+    {{$td.Name}}(const Base& init) : Base(init) {}
 
     // Container interface
     using Base::value_type;

@@ -201,7 +201,7 @@ var _ = Describe("Count", func() {
 		Eventually(s.Count).Should(Equal(count + 2))
 		chs := make([]*state.Channel, 1)
 		Expect(s.Load([]uint32{6}, chs)).To(Equal(count + 2))
-		Expect(chs[0]).ToNot(BeNil())
+		Expect(chs[0]).To(HaveField("Key", uint32(6)))
 	})
 
 	It("Should end after each request that publishes, not after the whole step",

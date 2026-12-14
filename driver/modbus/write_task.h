@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "client/cpp/modbus/json.gen.h"
+#include "client/cpp/task/json.gen.h"
 
 #include "driver/common/write_task.h"
 #include "driver/modbus/block.h"
@@ -203,7 +204,9 @@ const Channel *find_overlap(const std::vector<Channel> &channels, const Other &c
 }
 
 /// @brief configuration for a Modbus write task.
-struct WriteTaskConfig : common::BaseWriteTaskConfig {
+struct WriteTaskConfig : ::synnax::task::PersistConfig {
+    /// @brief the key of the device to write to.
+    std::string device_key;
     /// @brief the properties of the device. Dynamically populated at configure.
     device::Properties props;
     /// @brief the list of writers to use for writing data to the device.
@@ -213,8 +216,10 @@ struct WriteTaskConfig : common::BaseWriteTaskConfig {
         const std::shared_ptr<synnax::Synnax> &client,
         x::json::Parser &cfg
     ):
-        common::BaseWriteTaskConfig(cfg) {
-        auto [server, server_err] = device::retrieve_server(*client, this->device);
+        ::synnax::task::PersistConfig(::synnax::task::PersistConfig::parse(cfg)),
+        device_key(cfg.field<std::string>("device", "")) {
+        if (this->device_key.empty()) cfg.field_err("device", "this field is required");
+        auto [server, server_err] = device::retrieve_server(*client, this->device_key);
         if (server_err) {
             cfg.field_err("device", server_err);
             return;

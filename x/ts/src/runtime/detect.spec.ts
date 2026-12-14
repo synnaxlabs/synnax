@@ -11,18 +11,35 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { runtime } from "@/runtime";
 
-describe("usesBrowserNetwork", () => {
-  afterEach(() => {
-    vi.unstubAllGlobals();
+const stubPage = (): void => {
+  const document = {};
+  vi.stubGlobal("document", document);
+  vi.stubGlobal("window", { document });
+};
+
+describe("usesNodeNetwork", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("should be true in Node.js", () => {
+    expect(runtime.usesNodeNetwork()).toBe(true);
   });
 
-  it("should follow the runtime outside a page", () => {
-    vi.stubGlobal("document", undefined);
-    expect(runtime.usesBrowserNetwork()).toBe(runtime.detect() !== "node");
+  it("should be false in a page that also has Node.js APIs", () => {
+    stubPage();
+    expect(runtime.detect()).toEqual("node");
+    expect(runtime.usesNodeNetwork()).toBe(false);
   });
 
-  it("should be true in a page that also reports Node", () => {
-    vi.stubGlobal("document", {});
-    expect(runtime.usesBrowserNetwork()).toBe(true);
+  it("should be false in a page without Node.js APIs", () => {
+    stubPage();
+    vi.stubGlobal("process", undefined);
+    expect(runtime.detect()).toEqual("browser");
+    expect(runtime.usesNodeNetwork()).toBe(false);
+  });
+
+  it("should be false in a web worker", () => {
+    vi.stubGlobal("process", undefined);
+    expect(runtime.detect()).toEqual("webworker");
+    expect(runtime.usesNodeNetwork()).toBe(false);
   });
 });

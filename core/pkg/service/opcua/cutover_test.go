@@ -106,7 +106,8 @@ var _ = Describe("Cutover", func() {
 			if err := e.groups.NewWriter(tx).Create(ctx, &g); err != nil {
 				return err
 			}
-			return e.devices.NewWriter(tx).SetGroup(ctx, &g.Key, dev.Key)
+			dev.Group = &g.Key
+			return gorp.WrapWriter[device.Key, device.Device](tx).Set(ctx, dev)
 		})).To(Succeed())
 		var s server.Server
 		Expect(open(ctx).Servers.NewRetrieve().
@@ -219,7 +220,7 @@ var _ = Describe("Cutover", func() {
 		file, ok := c.Variant.(certificate.FileCertificate)
 		Expect(ok).To(BeTrue())
 		Expect(file.Path).To(Equal("/pki/own/certs/client.der"))
-		Expect(file.PrivateKeyFile).ToNot(BeNil())
+		Expect(file.PrivateKeyFile).To(HaveValue(Equal(key.String() + ".pem")))
 	})
 
 	It("Should use the Driver certificate when the private key is missing", func(

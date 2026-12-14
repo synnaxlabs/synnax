@@ -22,25 +22,9 @@ from alamos.trace import NOOP_TRACER, Tracer
 
 
 class Instrumentation:
-    """
-    Instrumentation is alamos's core data type, and represents a collection of
-    instrumentation tools: a logger and a tracer.
-
-    Instrumentation is specifically designed for dependency injection into different
-    services within your application. We recommend creating a single Instrumentation
-    instance per application and passing it around to different services.
-
-    Instrumentation is also focused on making noop functionality as easy as possible.
-    For that, we've provided the NOOP constant, which we recommend using as the default
-    value in function or constructor arguments. This allows you to inject preconfigured
-    instrumentation when you want to, and simply default to noop when you don't.
-
-    Instrumentation is organized as a hierarchy, where the child method is used to
-    create instrumentation that extends the key of its parent. This allows for your logs
-    and traces to match the architecture of your application. For example,
-    instrumentation that tracks low-level db requests could be created with the key
-    child("db") and instrumentation that tracks api requests could be created with the
-    key child("api"). See the child method for more details.
+    """Instrumentation holds a logger and a tracer. Create one per application, pass it
+    into services, and use NOOP as the default argument. child creates the
+    instrumentation of a part of the application, with a path that extends its parent's.
     """
 
     Meta: InstrumentationMeta

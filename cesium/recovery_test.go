@@ -129,6 +129,7 @@ var _ = Describe("Recovery", func() {
 			DataType: telem.TimestampT,
 		})).To(Succeed())
 		Expect(old.Close()).To(Succeed())
+		Expect(cesium.CheckOldLayout(fs)).To(Succeed())
 		Expect(open(ctx)).Error().To(And(
 			MatchError(xerrors.ErrUnsupported),
 			MatchError(ContainSubstring("cannot open a root of the old layout")),
@@ -155,10 +156,15 @@ var _ = Describe("Recovery", func() {
 				}
 			}
 			before := names()
-			Expect(cesium.Open(ctx, "", cesium.WithFS(fs))).Error().To(And(
-				MatchError(xerrors.ErrUnsupported),
-				MatchError(ContainSubstring("cannot open a root of the pointer log")),
-			))
+			beRefused := And(
+				MatchError(func(err error) bool {
+					return xerrors.Is(err, xerrors.ErrUnsupported)
+				}, "errors.ErrUnsupported"),
+				MatchError("a newer version of Synnax wrote this data, and this "+
+					"version cannot read it, so start the newer version"),
+			)
+			Expect(cesium.Open(ctx, "", cesium.WithFS(fs))).Error().To(beRefused)
+			Expect(cesium.CheckOldLayout(fs)).To(beRefused)
 			Expect(names()).To(Equal(before))
 			cycle(ctx)
 		},
