@@ -135,14 +135,15 @@ const sameDay = (a: LogEntry, b: LogEntry, timeZone: TimeZone): boolean =>
 // monospace font.
 const WIDE = /[ᄀ-ᅟ⺀-꓏가-힣豈-﫿︰-﹯＀-｠￠-￦\ud800-\udbff]/;
 
+const isLowSurrogate = (code: number): boolean => code >= 0xdc00 && code <= 0xdfff;
+
 /** @returns the columns that the characters of value from start to end take. */
 export const columnsOf = (value: string, start: number, end: number): number => {
   let columns = 0;
-  for (let i = start; i < end; i++) columns += WIDE.test(value[i]) ? 2 : 1;
+  for (let i = start; i < end; i++)
+    if (!isLowSurrogate(value.charCodeAt(i))) columns += WIDE.test(value[i]) ? 2 : 1;
   return columns;
 };
-
-const isLowSurrogate = (code: number): boolean => code >= 0xdc00 && code <= 0xdfff;
 
 // Returns where each row of a value with wide characters starts. A row never splits a
 // surrogate pair.

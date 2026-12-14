@@ -915,6 +915,11 @@ describe("log/aether/Log", () => {
       expect(drawn).toMatchObject({ column: 5, columns: 3 });
     });
 
+    it("should give a surrogate pair two columns", () => {
+      const [drawn] = highlights("🔥 err", { text: "err" });
+      expect(drawn).toMatchObject({ column: 3, columns: 3 });
+    });
+
     it("should place a match after the sign of a negative number", () => {
       const [drawn] = highlights("-123", { text: "2" });
       expect(drawn).toMatchObject({ column: 1, columns: 1 });
