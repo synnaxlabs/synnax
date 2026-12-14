@@ -266,10 +266,11 @@ export const Login = (): ReactElement => {
     error: providersError,
     retry: retryProviders,
   } = Core.useProviders(target, oidcAccepted);
+  const loginMessage = redeemRefusal ?? (left ? undefined : errorMessage(status));
   const message =
-    redeemRefusal ??
-    (left ? undefined : errorMessage(status)) ??
+    loginMessage ??
     (providersError == null ? undefined : "Failed to retrieve the login providers.");
+  const description = loginMessage == null ? providersError?.message : undefined;
   const providers = loadedProviders ?? [];
   // a provider list that is still loading, or failed to load, says nothing yet
   const noLogin = !passwordAccepted && (!oidcAccepted || loadedProviders?.length === 0);
@@ -465,9 +466,12 @@ export const Login = (): ReactElement => {
     <Note.Note
       variant="error"
       full="x"
+      y
+      gap="tiny"
       className={CSS.cls(CSS.BE("login", "error"), message == null && CSS.M("ghost"))}
     >
       <Text.Text level="small">{message ?? "\u00a0"}</Text.Text>
+      {description != null && <Text.Text level="small">{description}</Text.Text>}
     </Note.Note>
   );
   return (
@@ -635,22 +639,6 @@ export const Login = (): ReactElement => {
                     </Icon.Colored>
                   </Flex.Box>
                 )}
-                {providersError != null && (
-                  <Flex.Box y align="center" gap="small" full="x">
-                    <Text.Text level="small" color={9} style={{ textAlign: "center" }}>
-                      {providersError.message}
-                    </Text.Text>
-                    <Button.Button
-                      onClick={retryProviders}
-                      variant="outlined"
-                      size="large"
-                      full="x"
-                      justify="center"
-                    >
-                      Try again
-                    </Button.Button>
-                  </Flex.Box>
-                )}
                 {inviteOffered &&
                   (inviteRevealed ? (
                     <Button.Button
@@ -675,6 +663,17 @@ export const Login = (): ReactElement => {
                     </Button.Button>
                   ))}
                 {errorNote}
+                {providersError != null && (
+                  <Button.Button
+                    onClick={retryProviders}
+                    variant="outlined"
+                    size="large"
+                    full="x"
+                    justify="center"
+                  >
+                    Try again
+                  </Button.Button>
+                )}
               </Flex.Box>
             </Flex.Box>
           </Form.Form>
