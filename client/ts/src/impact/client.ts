@@ -118,8 +118,8 @@ export class Client {
    * caller cannot retrieve.
    *
    * Once apply resolves, the cached records that change and picks name show the change.
-   * What the Core changes with them, such as the text of a calculation, reaches the
-   * cache through the change stream.
+   * What the Core changes with them, such as the text of a calculation, and the record
+   * that an import makes reach the cache through the change stream.
    */
   async apply(change: Change, { token, picks = [] }: ApplyOptions = {}): Promise<Plan> {
     const write =

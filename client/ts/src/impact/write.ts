@@ -121,6 +121,9 @@ const createChangeWrite = (cached: Cached, change: Change): (() => void) => {
       return () =>
         writeField(groups.store, before, "parent", (g) => ({ ...g, parent }));
     }
+    case "import":
+      // The record that an import makes is in no cache yet.
+      return () => {};
   }
 };
 
