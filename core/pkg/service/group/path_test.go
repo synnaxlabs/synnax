@@ -11,6 +11,7 @@ package group_test
 
 import (
 	"strings"
+	"time"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -117,5 +118,146 @@ var _ = Describe("Paths", Ordered, func() {
 	It("Should fail when a group does not exist", func(ctx SpecContext) {
 		Expect(group.Paths(ctx, db, uuid.New())).Error().
 			To(MatchError(query.ErrNotFound))
+	})
+})
+
+var _ = Describe("Within", Ordered, func() {
+	var (
+		db                                   *gorp.DB
+		svc                                  *group.Service
+		plant, rig, sensors, pressure, other group.Group
+	)
+	in := func(name string, parent *group.Group) group.Group {
+		g := group.Group{Name: name, Scope: resource.TypeChannel}
+		if parent != nil {
+			g.Parent = new(parent.ResourceID())
+		}
+		return g
+	}
+	create := func(ctx SpecContext, name string, parent *group.Group) group.Group {
+		GinkgoHelper()
+		g := in(name, parent)
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Create(ctx, &g)
+		})).To(Succeed())
+		return g
+	}
+	BeforeAll(func(ctx SpecContext) {
+		ShouldNotLeakGoroutines()
+		db = DeferClose(gorp.Wrap(memkv.New()))
+		StartRun(db.Run)
+		svc = MustOpen(
+			group.OpenService(ctx, group.ServiceConfig{DB: db, NameRules: nameRules}),
+		)
+		plant = create(ctx, "plant", nil)
+		rig = create(ctx, "rig", &plant)
+		sensors = create(ctx, "sensors", &rig)
+		pressure = create(ctx, "pressure", &sensors)
+		other = create(ctx, "other", nil)
+	})
+
+	It("Should return a group and every group under it", func(ctx SpecContext) {
+		Expect(svc.Within(ctx, db, nil, rig.Key)).
+			To(ConsistOf(rig.Key, sensors.Key, pressure.Key))
+	})
+
+	It("Should return a group with nothing under it", func(ctx SpecContext) {
+		Expect(svc.Within(ctx, db, nil, pressure.Key)).
+			To(Equal([]group.Key{pressure.Key}))
+	})
+
+	It("Should leave out the groups beside and above a group", func(
+		ctx SpecContext,
+	) {
+		Expect(svc.Within(ctx, db, nil, sensors.Key)).
+			NotTo(ContainElements(rig.Key, plant.Key, other.Key))
+	})
+
+	It("Should walk from each of several groups", func(ctx SpecContext) {
+		Expect(svc.Within(ctx, db, nil, sensors.Key, other.Key)).
+			To(ConsistOf(sensors.Key, pressure.Key, other.Key))
+	})
+
+	It("Should return a group once when a group above it is also given", func(
+		ctx SpecContext,
+	) {
+		Expect(svc.Within(ctx, db, nil, rig.Key, pressure.Key, rig.Key)).
+			To(ConsistOf(rig.Key, sensors.Key, pressure.Key))
+	})
+
+	It("Should leave out a key with no group", func(ctx SpecContext) {
+		Expect(svc.Within(ctx, db, nil, uuid.New(), sensors.Key)).
+			To(ConsistOf(sensors.Key, pressure.Key))
+		Expect(svc.Within(ctx, db, nil, uuid.New())).To(BeEmpty())
+	})
+
+	It("Should leave out a refused group and not walk below it", func(
+		ctx SpecContext,
+	) {
+		allowed := func(id resource.ID) bool { return id != rig.ResourceID() }
+		Expect(
+			svc.Within(ctx, db, allowed, plant.Key),
+		).To(Equal([]group.Key{plant.Key}))
+		Expect(svc.Within(ctx, db, allowed, rig.Key)).To(BeEmpty())
+		Expect(svc.Within(ctx, db, allowed, sensors.Key)).
+			To(ConsistOf(sensors.Key, pressure.Key))
+	})
+
+	It("Should return nothing for no keys", func(ctx SpecContext) {
+		Expect(svc.Within(ctx, db, nil)).To(BeEmpty())
+	})
+
+	It("Should see the groups that a transaction staged", func(ctx SpecContext) {
+		tx := DeferClose(db.OpenTx())
+		staged := in("staged", &pressure)
+		Expect(svc.NewWriter(tx).Create(ctx, &staged)).To(Succeed())
+		Expect(svc.Within(ctx, tx, nil, sensors.Key)).
+			To(ConsistOf(sensors.Key, pressure.Key, staged.Key))
+		Expect(svc.Within(ctx, db, nil, sensors.Key)).
+			To(ConsistOf(sensors.Key, pressure.Key))
+	})
+})
+
+var _ = Describe("Within over a stored folder cycle", func() {
+	It("Should end the walk at a group it passed", func(ctx SpecContext) {
+		db := DeferClose(gorp.Wrap(memkv.New()))
+		StartRun(db.Run)
+		// The open runs the migrations, which would place the cycle.
+		Expect(MustOpen(group.OpenService(ctx, group.ServiceConfig{
+			NameRules: nameRules,
+			DB:        db,
+		})).Close()).To(Succeed())
+		first, second, below := uuid.New(), uuid.New(), uuid.New()
+		Expect(gorp.WrapWriter[group.Key, group.Group](db).Set(
+			ctx,
+			group.Group{
+				Key:    first,
+				Name:   "plant",
+				Scope:  resource.TypeChannel,
+				Parent: new(group.ResourceID(second)),
+			},
+			group.Group{
+				Key:    second,
+				Name:   "rig",
+				Scope:  resource.TypeChannel,
+				Parent: new(group.ResourceID(first)),
+			},
+			group.Group{
+				Key:    below,
+				Name:   "sensors",
+				Scope:  resource.TypeChannel,
+				Parent: new(group.ResourceID(second)),
+			},
+		)).To(Succeed())
+		svc := MustOpen(
+			group.OpenService(ctx, group.ServiceConfig{DB: db, NameRules: nameRules}),
+		)
+		done := make(chan []group.Key, 1)
+		go func() {
+			defer GinkgoRecover()
+			done <- MustSucceed(svc.Within(ctx, db, nil, first))
+		}()
+		Eventually(done).WithTimeout(time.Second).
+			Should(Receive(ConsistOf(first, second, below)))
 	})
 })

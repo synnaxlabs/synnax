@@ -220,7 +220,7 @@ const detectRequestStreams = (): boolean => {
 // Browsers implement streaming request bodies but send them only over HTTP/2 or HTTP/3,
 // and the negotiated protocol is unknowable before the request goes out. Everywhere
 // else a stream rides HTTP/1.1 chunked, which is what the Core speaks.
-const STREAMS_REQUEST_BODIES = !runtime.usesBrowserNetwork() && detectRequestStreams();
+const STREAMS_REQUEST_BODIES = runtime.usesNodeNetwork() && detectRequestStreams();
 
 const toSendableBody = async (body: UploadBody): Promise<UploadBody> => {
   if (STREAMS_REQUEST_BODIES || !(body instanceof ReadableStream)) return body;
