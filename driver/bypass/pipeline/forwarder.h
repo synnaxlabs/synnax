@@ -1473,8 +1473,9 @@ class Forwarder {
         if (const auto *fr = std::get_if<x::telem::Frame>(&entry.op)) {
             const auto *h = this->channel_header();
             if (h == nullptr) return true;
-            // The Core ignores the channels that the task did not hold at the write, so
-            // the frame waits only for the earlier frames of the ones it held.
+            // held_part leaves out the channels that the task did not hold at the
+            // write and that wait for another writer, so the frame waits only for the
+            // earlier frames of the ones it held.
             if (entry.held == Held::NONE) return true;
             if (entry.held == Held::SOME)
                 return this->wait_frame(*fr, *h, entry.extra->held.channels.get());
@@ -2395,6 +2396,36 @@ class Forwarder {
         return false;
     }
 
+    /// @returns fr without each channel that the task did not hold at the write and
+    /// that has earlier frames or changes of another writer, or nullopt when it leaves
+    /// out none. The local holder of such a channel has no Core writer open, so the
+    /// Core would give the channel to this writer and then refuse the earlier frames
+    /// of the holder as out of order.
+    std::optional<x::telem::Frame>
+    held_part(const Entry &entry, const x::telem::Frame &fr) {
+        if (entry.held != Held::SOME && entry.held != Held::NONE) return std::nullopt;
+        if (this->order == nullptr || this->order->empty()) return std::nullopt;
+        const auto *header = this->channel_header();
+        if (header == nullptr) return std::nullopt;
+        const auto time = spool::first_timestamp(*header, fr);
+        if (!time) return std::nullopt;
+        const auto *held = entry.held == Held::SOME ? entry.extra->held.channels.get()
+                                                    : nullptr;
+        x::telem::Frame part(fr.size());
+        bool left_out = false;
+        for (size_t i = 0; i < fr.size(); i++) {
+            const auto channel = (*fr.channels)[i];
+            const bool holds = held != nullptr && std::ranges::contains(*held, channel);
+            if (!holds && this->order->blocked(this->owner, {channel}, *time, false)) {
+                left_out = true;
+                continue;
+            }
+            part.emplace(channel, (*fr.series)[i].shallow_copy());
+        }
+        if (!left_out) return std::nullopt;
+        return part;
+    }
+
     /// @brief applies op to writer, and keeps the authorities that a reopened writer
     /// needs.
     x::errors::Error apply(::driver::pipeline::Writer &writer, const Op &op) {
@@ -2420,7 +2451,14 @@ class Forwarder {
             // one op.
             const bool replay = std::holds_alternative<std::shared_ptr<Spill>>(op);
             const auto start = this->clock();
-            const auto err = this->apply(writer, op);
+            auto err = x::errors::NIL;
+            const auto *live = std::get_if<x::telem::Frame>(&op);
+            if (auto part = live != nullptr
+                              ? this->held_part(this->batch.front(), *live)
+                              : std::nullopt) {
+                if (!part->empty()) err = writer.write(*part);
+            } else
+                err = this->apply(writer, op);
             if (err) return err;
             // Only the order reads the time of a frame, so an empty order skips it.
             const auto *fr = std::get_if<x::telem::Frame>(&op);
