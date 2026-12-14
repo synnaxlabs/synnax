@@ -102,6 +102,10 @@ func newDataDir() string {
 	return filepath.Join(tempDir, "data")
 }
 
+func isTable(name string) bool { return filepath.Ext(name) == ".sst" }
+
+func isLock(name string) bool { return name == "LOCK" }
+
 var _ = Describe("Recorded version", func() {
 	var dir string
 	BeforeEach(func() { dir = newDataDir() })
@@ -280,7 +284,7 @@ var _ = Describe("Recorded version", func() {
 		},
 		Entry("the key-value store", "kv", "kv"),
 		Entry("the time-series engine", "cesium", "cesium"),
-		Entry("both stores", "kv", "kv", "cesium"),
+		Entry("both stores", "cesium", "kv", "cesium"),
 	)
 
 	DescribeTable(
@@ -325,6 +329,37 @@ var _ = Describe("Recorded version", func() {
 		Entry("with nothing in its place", "0.61.0", false, false),
 		Entry("at the version of the data", "0.60.0", true, true),
 		Entry("in a dev build", "0.0.0-dev.abc1234", true, true),
+	)
+
+	DescribeTable(
+		"Should keep what is left of a key-value store that lost its database",
+		func(ctx SpecContext, version string, left func(name string) bool) {
+			l := openLayer(ctx, dir, "0.60.0")
+			Expect(l.KV.Set(ctx, []byte("key"), []byte("before"))).To(Succeed())
+			Expect(l.TS.CreateChannel(ctx, indexCh, dataCh)).To(Succeed())
+			Expect(l.Close(ctx)).To(Succeed())
+			// An open flushes the log of the last one to a table.
+			openAt(ctx, dir, "0.60.0")
+			store := filepath.Join(dir, "kv")
+			for name := range files(store) {
+				if !left(name) {
+					Expect(os.Remove(filepath.Join(store, name))).To(Succeed())
+				}
+			}
+			before := files(dir)
+			Expect(before).To(HaveKey(HavePrefix("kv/")))
+			for range 2 {
+				Expect(storage.OpenLayer(
+					ctx,
+					storage.LayerConfig{Dirname: dir, Version: version},
+				)).Error().To(MatchError(ContainSubstring("no data at %s", store)))
+				Expect(files(dir)).To(Equal(before))
+			}
+		},
+		Entry("its tables, at a new version", "0.61.0", isTable),
+		Entry("its tables, at the same version", "0.60.0", isTable),
+		Entry("its lock file, at a new version", "0.61.0", isLock),
+		Entry("its lock file, at the same version", "0.60.0", isLock),
 	)
 
 	DescribeTable(
