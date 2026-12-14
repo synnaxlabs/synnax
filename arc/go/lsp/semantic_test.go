@@ -203,6 +203,35 @@ var _ = Describe("Semantic Tokens", func() {
 		)
 	})
 
+	Describe("UTF-16 positions", func() {
+		It("Should measure a token in UTF-16 units", func(ctx SpecContext) {
+			OpenArcDocument(server, ctx, uri, `x := "é😀" == "a"`)
+			tokens := filterByType(
+				decodeSemanticTokens(SemanticTokens(server, ctx, uri).Data),
+				tokenTypeString,
+			)
+			// The first string is five UTF-16 units: two quotes, é, and a surrogate
+			// pair. The second string starts one unit later than its rune column.
+			Expect(tokens).To(Equal([]decodedToken{
+				{StartChar: 5, Length: 5, TokenType: tokenTypeString},
+				{StartChar: 14, Length: 3, TokenType: tokenTypeString},
+			}))
+		})
+
+		It("Should place a format string placeholder in UTF-16 units",
+			func(ctx SpecContext) {
+				OpenArcDocument(server, ctx, uri, `x := f"😀 {42}"`)
+				tokens := filterByType(
+					decodeSemanticTokens(SemanticTokens(server, ctx, uri).Data),
+					tokenTypeNumber,
+				)
+				Expect(tokens).To(Equal([]decodedToken{
+					{StartChar: 11, Length: 2, TokenType: tokenTypeNumber},
+				}))
+			},
+		)
+	})
+
 	Describe("Token Type Routing", func() {
 		It(
 			"routes a call of a built-in func to the function token type when a "+
