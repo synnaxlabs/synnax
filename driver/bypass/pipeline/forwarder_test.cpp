@@ -2636,7 +2636,10 @@ TEST_F(ForwarderSpoolTest, DropsAnOutageThatAnotherWriterHoldsPastTheWait) {
     x::defer::defer release([&server] { server->allow(1000); });
     for (int i = 0; i < 3; i++)
         ASSERT_NIL(forwarder.write(stamped(static_cast<float>(i))));
-    ASSERT_EVENTUALLY_TRUE(std::filesystem::exists(this->dir / "0.seg"));
+    // Each backoff spools the queue, so after a whole backoff past the writes, the
+    // frames are outage frames and not live frames.
+    const auto opens = server->failed_opens.load();
+    ASSERT_EVENTUALLY_GE(server->failed_opens.load(), opens + 2);
     server->held_range = true;
     server->allow(1000);
     server->restore();
@@ -5578,8 +5581,8 @@ TEST_F(ForwarderSpoolTest, SendsLiveFramesWhileItsOutageWaitsForAnother) {
     ASSERT_EQ(server->written_values(), std::vector<float>{20});
     ASSERT_TRUE(server->persisted_values().empty());
     // The wait lasts several polls, and it opens no backlog writer while it lasts.
-    const auto waited = x::telem::Timestamp::now() + x::telem::MILLISECOND * 300;
-    ASSERT_EVENTUALLY_TRUE(x::telem::Timestamp::now() >= waited);
+    const auto asked = this->spool->order().checks();
+    ASSERT_EVENTUALLY_TRUE(this->spool->order().checks() >= asked + 3);
     ASSERT_EQ(server->persisted_starts().size(), 1);
     ASSERT_TRUE(high.retry());
     ASSERT_EVENTUALLY_EQ(server->persisted_values().size(), 6);
