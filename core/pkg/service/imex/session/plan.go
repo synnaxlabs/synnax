@@ -117,7 +117,8 @@ type filePlan struct {
 }
 
 // planFile decodes f through a new Import on snap and plans its raw keys. With nil
-// chosen, the plan holds no entries. A pick that chosen.Check refuses fails.
+// chosen, the plan holds no entries. A pick for the entry of a key of no channel has no
+// effect. Another pick that chosen.Check refuses fails.
 func planFile(
 	ctx context.Context,
 	registry *imex.Service,
@@ -162,7 +163,15 @@ func planFile(
 		}
 		p.plan.Entries = append(p.plan.Entries, e)
 	}
-	if err = chosen.Check(p.plan.Entries); err != nil {
+	// The entry of a key of no channel offers nothing. A pick for it comes from a plan
+	// made while the channel was live, as a pick for a record that no entry holds does.
+	offered := slices.DeleteFunc(
+		slices.Clone(p.plan.Entries),
+		func(e impact.Entry) bool {
+			return len(e.Choices) == 0
+		},
+	)
+	if err = chosen.Check(offered); err != nil {
 		return filePlan{}, err
 	}
 	slices.SortFunc(p.plan.Entries, impact.CompareEntries)

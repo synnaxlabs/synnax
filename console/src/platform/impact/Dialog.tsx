@@ -676,6 +676,17 @@ const kindOf = (e: impact.Entry): PickKind => {
 
 const deletable = (e: impact.Entry): boolean => e.choices.includes("delete");
 
+/** Whether an entry of the record of key in plan offers effect. */
+const offers = (plan: impact.Plan, key: string, effect: impact.Effect): boolean =>
+  plan.entries.some((e) => recordKey(e) === key && e.choices.includes(effect));
+
+/**
+ * Whether plan takes back a pick of picks that the user made on an earlier plan:
+ * another client deleted its record, or took the choice away.
+ */
+const takesBack = (plan: impact.Plan, picks: Picks): boolean =>
+  Object.entries(picks).some(([key, effect]) => !offers(plan, key, effect));
+
 const picksOf = (picks: Picks): impact.Pick[] =>
   Object.entries(picks).map(([key, effect]) => ({
     record: resource.parseID(key),
@@ -1504,9 +1515,12 @@ const updateSelection = (s: Selection, action: SelectionAction): Selection => {
       return { ...s, picks, saved, request: { picks } };
     }
     case "keep": {
-      const listed = new Set(action.plan.entries.map(recordKey));
-      const kept = Object.entries(s.picks).filter(([key]) => listed.has(key));
-      const keptSaved = Object.entries(s.saved).filter(([key]) => listed.has(key));
+      const kept = Object.entries(s.picks).filter(([key, effect]) =>
+        offers(action.plan, key, effect),
+      );
+      const keptSaved = Object.entries(s.saved).filter(([key, effect]) =>
+        offers(action.plan, key, effect),
+      );
       if (
         kept.length === Object.keys(s.picks).length &&
         keptSaved.length === Object.keys(s.saved).length
@@ -1693,11 +1707,16 @@ const Dialog = ({
       let next: View | null = null;
       let failure: unknown = null;
       const shown = shownPlan.current;
+      // The plan on screen when the user picked, which a plan that takes back a pick
+      // marks its new entries against.
+      const onScreen = view?.plan ?? null;
+      let against = shown;
       try {
         const planned = await client.impact.plan(change, {
           picks: picksOf(request.picks),
         });
-        next = await createView(client, change, planned, shown, { names, to });
+        if (against == null && takesBack(planned, request.picks)) against = onScreen;
+        next = await createView(client, change, planned, against, { names, to });
       } catch (e) {
         failure = e;
       }
@@ -1717,9 +1736,10 @@ const Dialog = ({
       shownPlan.current = null;
       const planned = next;
       setSettled({ request, error: null, invalid: false });
+      if (against != null) setChanged(true);
       dispatch({ type: "keep", plan: planned.plan });
       setView((prev) => {
-        if (prev == null || shown != null) return planned;
+        if (prev == null || against != null) return planned;
         return { ...planned, fresh: prev.fresh, heading: prev.heading };
       });
       if (first && spec.applyEmpty && touchesNothing(planned.plan)) {
