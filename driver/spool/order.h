@@ -18,22 +18,19 @@
 #include <unordered_set>
 #include <vector>
 
-#include "absl/log/log.h"
-
 #include "x/cpp/telem/telem.h"
 
 namespace driver::spool {
 /// @brief orders the spooled frames that the Core did not take, across the forwarders
 /// and the drainer of one Driver that share channels. Each segment has a mark on each
 /// of its channels: the time of the next frame that its owner has not sent, and the
-/// owner. A backlog writer or the drainer sends a frame on a channel only once no other
-/// owner has a mark on the channel with an earlier time, so the Core gets the spooled
-/// frames of each channel in time order. Live frames do not wait for marks. Since each
-/// owner sends in time order and advances its marks as it sends, the owner with the
-/// earliest mark can always send. Between the drainer and a forwarder, each party has
-/// one key: the time of its next frame and its owner id. Each waits only for a party
-/// with a strictly earlier key, so the party with the earliest key never waits. Safe
-/// for concurrent use.
+/// owner. A backlog writer sends a frame on a channel only once no other forwarder has
+/// a mark on the channel with an earlier time, and the drainer only once no forwarder
+/// has an earlier mark, so the Core gets the spooled frames of each channel in time
+/// order. A forwarder does not wait for the drainer, since the Core refuses the drainer
+/// while the live writer of the forwarder holds the channels. Live frames do not wait
+/// for marks. Since each owner sends in time order and advances its marks as it sends,
+/// the owner with the earliest mark can always send. Safe for concurrent use.
 class Order {
 public:
     /// @brief an owner of marks. The drainer owns the marks of shared segments.
@@ -54,15 +51,8 @@ private:
     std::unordered_map<std::uint32_t, std::vector<Mark>> marks;
     /// @brief the channels with marks of each segment.
     std::unordered_map<std::uint64_t, std::vector<std::uint32_t>> segment_marks;
-    /// @brief the channels of each owner with a writer open on the Core.
-    std::unordered_map<Owner, std::vector<std::uint32_t>> open;
     /// @brief the time of the frame that each waiting owner waits to send.
     std::unordered_map<Owner, x::telem::Timestamp> waiting;
-    /// @brief the channels of each segment with marks, which a writer of the segment
-    /// opens together.
-    std::unordered_map<std::uint64_t, std::vector<std::uint32_t>> segment_channels;
-    /// @brief the segments with drainer marks but no channels, which a query found.
-    mutable std::unordered_set<std::uint64_t> unlisted_segments;
     /// @brief the number of marks.
     std::size_t total = 0;
     /// @brief total, which empty() reads without mu.
@@ -82,32 +72,6 @@ private:
             });
             if (it->second.empty()) this->marks.erase(it);
         }
-    }
-
-    /// @brief true when another owner than owner has a writer open on channel.
-    /// Requires mu.
-    [[nodiscard]] bool held(const Owner owner, const std::uint32_t channel) const {
-        return std::ranges::any_of(this->open, [&](const auto &entry) {
-            return entry.first != owner &&
-                   std::ranges::find(entry.second, channel) != entry.second.end();
-        });
-    }
-
-    /// @brief true when the drainer can write the segment of m: no owner other than
-    /// owner has a writer open on a channel of the segment, since the drainer opens
-    /// one writer on all of them and the Core refuses it then. A segment with no
-    /// channels counts as written, and is recorded in unlisted_segments. Requires mu.
-    [[nodiscard]] bool drains(const Owner owner, const Mark &m) const {
-        const auto it = this->segment_channels.find(m.id);
-        if (it == this->segment_channels.end()) {
-            if (this->unlisted_segments.insert(m.id).second)
-                LOG(ERROR) << "[spool.order] segment " << m.id
-                           << " has drainer marks but no channels";
-            return true;
-        }
-        return std::ranges::none_of(it->second, [&](const std::uint32_t ch) {
-            return this->held(owner, ch);
-        });
     }
 
     /// @returns the earliest mark of owner, or now when it has none earlier. Requires
@@ -141,19 +105,6 @@ public:
     Owner owner() {
         std::lock_guard lock(this->mu);
         return this->next_owner++;
-    }
-
-    /// @brief records that owner has a writer open on the Core for channels.
-    void set_open(const Owner owner, const std::vector<std::uint32_t> &channels) {
-        std::lock_guard lock(this->mu);
-        this->open[owner] = channels;
-        this->changed();
-    }
-
-    /// @brief records that owner has no writer open on the Core.
-    void set_closed(const Owner owner) {
-        std::lock_guard lock(this->mu);
-        if (this->open.erase(owner) > 0) this->changed();
     }
 
     /// @brief records that owner waits for its turn to send a frame at time.
@@ -226,34 +177,19 @@ public:
             this->erase(key, it->second);
             this->segment_marks.erase(it);
         }
-        this->segment_channels.erase(key);
-        this->unlisted_segments.erase(key);
         this->changed();
-    }
-
-    /// @returns true when a query found a segment with drainer marks but no channels,
-    /// which is a bug in the writer of the segment.
-    [[nodiscard]] bool unlisted() const {
-        std::lock_guard lock(this->mu);
-        return !this->unlisted_segments.empty();
-    }
-
-    /// @brief records channels as all the channels of the segment key.
-    void set_channels(const std::uint64_t key, std::vector<std::uint32_t> channels) {
-        std::lock_guard lock(this->mu);
-        this->segment_channels[key] = std::move(channels);
     }
 
     /// @returns true when another owner has a mark on one of channels before time.
     /// When only marks of forwarders block owner, and each of those forwarders waits
     /// for its turn at an op later than time, owner is not blocked, so crossed marks
     /// on shared channels cannot stop all of them.
-    /// @param drainer counts the marks of the drainer too.
+    /// @param drainer counts the marks of the drainer too. No forwarder waits for them.
     [[nodiscard]] bool blocked(
         const Owner owner,
         const std::vector<std::uint32_t> &channels,
         const x::telem::Timestamp time,
-        const bool drainer = true
+        const bool drainer = false
     ) const {
         if (this->empty()) return false;
         std::lock_guard lock(this->mu);
@@ -265,7 +201,7 @@ public:
                 if (m.owner == owner || !(m.time < time)) continue;
                 if (m.owner != DRAINER)
                     blockers.insert(m.owner);
-                else if (drainer && this->drains(owner, m))
+                else if (drainer)
                     return true;
             }
         }

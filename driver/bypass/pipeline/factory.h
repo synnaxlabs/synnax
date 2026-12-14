@@ -39,8 +39,9 @@ inline ReadStored read_stored(const std::shared_ptr<synnax::Synnax> &client) {
         std::optional<x::telem::TimeRange> range;
         auto [ok, s_err] = iter.seek_ge(time);
         if (!s_err && ok) {
-            // The end of the first series is all that the read needs.
-            auto [read, n_err] = iter.next(x::telem::NANOSECOND);
+            // A read of one span ends at the bounds of that span, so the read takes the
+            // whole chunk to get the end of its series.
+            auto [read, n_err] = iter.next();
             s_err = n_err;
             for (size_t i = 0; read && !s_err && i < iter.value.size(); i++)
                 if (iter.value.channels->at(i) == channels.front()) {
