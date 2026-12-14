@@ -41,27 +41,31 @@ var _ = Describe("Read", func() {
 		Expect(v.Cases).ToNot(BeEmpty())
 	})
 
-	It("Should read the file of the nearest parent of the working directory", func() {
-		root := GinkgoT().TempDir()
-		writeFile := func(dir, name string) {
-			GinkgoHelper()
-			dir = filepath.Join(dir, "testdata", "filter")
-			Expect(os.MkdirAll(dir, 0o750)).To(Succeed())
-			Expect(os.WriteFile(
-				filepath.Join(dir, "vectors.json"),
-				fmt.Appendf(nil, `{"pets": {"cases": [{"name": %q}]}}`, name),
-				0o600,
-			)).To(Succeed())
-		}
-		nearest := filepath.Join(root, "core")
-		wd := filepath.Join(nearest, "pkg", "service")
-		Expect(os.MkdirAll(wd, 0o750)).To(Succeed())
-		writeFile(root, "far")
-		writeFile(nearest, "near")
-		GinkgoT().Chdir(wd)
-		v := MustSucceed(Read[pet, string]("pets"))
-		Expect(v.Cases).To(Equal([]Case[string]{{Name: "near"}}))
-	})
+	DescribeTable(
+		"Should read the nearest file",
+		func(wd string) {
+			root := GinkgoT().TempDir()
+			writeFile := func(dir, name string) {
+				GinkgoHelper()
+				dir = filepath.Join(root, dir, "testdata", "filter")
+				Expect(os.MkdirAll(dir, 0o750)).To(Succeed())
+				Expect(os.WriteFile(
+					filepath.Join(dir, "vectors.json"),
+					fmt.Appendf(nil, `{"pets": {"cases": [{"name": %q}]}}`, name),
+					0o600,
+				)).To(Succeed())
+			}
+			writeFile("", "far")
+			writeFile("core", "near")
+			wd = filepath.Join(root, wd)
+			Expect(os.MkdirAll(wd, 0o750)).To(Succeed())
+			GinkgoT().Chdir(wd)
+			v := MustSucceed(Read[pet, string]("pets"))
+			Expect(v.Cases).To(Equal([]Case[string]{{Name: "near"}}))
+		},
+		Entry("in the working directory", "core"),
+		Entry("in a parent of the working directory", "core/pkg/service"),
+	)
 
 	It("Should return an error in a folder with no file in it or a parent", func() {
 		GinkgoT().Chdir(GinkgoT().TempDir())
