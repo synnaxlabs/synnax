@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { theme } from "@synnaxlabs/lyra/theme";
-import { box, color, xy } from "@synnaxlabs/x";
+import { box, color, scale as xScale, xy } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { telemTest } from "@/telem/aether/testutil";
@@ -66,5 +66,36 @@ describe("Backdrop", () => {
     const face = fills.indexOf(color.hex(FACE));
     expect(face).toBeGreaterThanOrEqual(0);
     expect(face).toBeLessThan(fills.indexOf(color.hex(LEVEL)));
+  });
+
+  it("should lay out a box that holds each point of its shapes past its own box", () => {
+    const h = renderAether(backdrop.Backdrop, {
+      state: backdrop.Backdrop.z.parse({
+        box: box.construct({ x: 10, y: 10 }, { width: 100, height: 100 }),
+        shapes: [
+          {
+            runs: [
+              [
+                { x: -4, y: 20 },
+                { x: 50, y: -3 },
+                { x: 106, y: 108 },
+              ],
+            ],
+            fill: FACE,
+          },
+        ],
+      }),
+      render: canvasTest.record(),
+    });
+    const { box: laid } = h.component.layout({
+      region: REGION,
+      canvases: ["lower2d"],
+      pointer: null,
+      viewportScale: xScale.XY.magnify(xy.construct(1)),
+    });
+    expect(box.left(laid)).toBe(6);
+    expect(box.top(laid)).toBe(7);
+    expect(box.right(laid)).toBe(116);
+    expect(box.bottom(laid)).toBe(118);
   });
 });
