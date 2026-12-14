@@ -48,8 +48,6 @@ type Entries[K Key, E Entry[K]] struct {
 	// changes counts the number of writes applied to the bound
 	// entry/entries since the last bind.
 	changes int
-	// owned is true when the query that binds the slice keeps no entry after it ends.
-	owned bool
 }
 
 func (e *Entries[K, E]) replace(entries []E) {
@@ -145,7 +143,6 @@ func (e *Entries[K, E]) bindMultiple(entries *[]E) {
 	e.entries = entries
 	e.entry = nil
 	e.values = nil
-	e.owned = false
 	e.changes = 0
 }
 

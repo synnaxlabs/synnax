@@ -256,7 +256,7 @@ type sink[K Key, E Entry[K]] struct {
 	// kept is the number of candidates kept.
 	kept int
 	// owned is true when the query that owns the read keeps no entry after it ends, so
-	// one block can hold every candidate that the read can keep.
+	// each block can be larger than the one before.
 	owned bool
 	// pointer is true when E is a pointer.
 	pointer bool
@@ -278,7 +278,6 @@ func (s *sink[K, E]) bind(entries *Entries[K, E], direct bool) {
 		s.direct = direct && s.one
 	case entries.entries != nil:
 		s.entries = entries.entries
-		s.owned = entries.owned
 		s.buf = *s.entries
 	default:
 		s.entry = entries.entry

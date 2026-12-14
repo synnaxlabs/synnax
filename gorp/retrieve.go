@@ -54,6 +54,8 @@ type Retrieve[K Key, E Entry[K]] struct {
 	missingKeysSkipped bool
 	// nilEntries is true when Entries bound a nil slice.
 	nilEntries bool
+	// owned is true when the query that runs the read keeps no entry after it ends.
+	owned bool
 }
 
 // NewRetrieve opens a new Retrieve query.
@@ -469,6 +471,7 @@ func (r *Retrieve[K, E]) execKeys(ctx context.Context, snap Snapshot) ([]K, erro
 	// it decodes straight into the bound entry.
 	var s sink[K, E]
 	s.bind(&r.entries, len(keys) == 1 && r.filter.eval == nil)
+	s.owned = r.owned
 	for i, k := range keys {
 		if stops && validCount == r.limit {
 			break
@@ -546,6 +549,7 @@ func (r *Retrieve[K, E]) execFilter(ctx context.Context, snap Snapshot) (err err
 		s          sink[K, E]
 	)
 	s.bind(&r.entries, false)
+	s.owned = r.owned
 	reader := wrapReader[K, E](snap, r.keyPrefix)
 	iter, err := reader.OpenIterator(
 		IterOptions{prefix: r.prefix, after: r.encodedAfter()},
