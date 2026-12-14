@@ -488,10 +488,14 @@ that old. A backup whose name holds no version (`before-0.61.0`,
 is the fact. From then, compaction and progression encoding treat a version 0 segment
 that has its check file as a sealed version 1 segment, and the compactor takes each one
 as a candidate once: they copy its live ranges, checked, to a new segment, and the files
-of the old segment go, by the rule above, when their pins drop. A site that runs with
-`--no-update-backup` has no such backup and restores its own snapshot of the whole data
-directory, so its files are rewritable from the first start. A binary refuses to open on
-a format version it does not know.
+of the old segment go, by the rule above, when their pins drop. The orphan pass names
+the ones that parts hold (§5.5 step 10), and the compactor puts back the record of one
+at a time. The copy always goes in. When the progressions of a clock fail the half rule
+(§5.6), its copy is version 1, with a Kept record for the copy in the same entry. So no
+Kept record names a version 0 segment. A site that runs with `--no-update-backup` has no
+such backup and restores its own snapshot of the whole data directory, so its files are
+rewritable from the first start. A binary refuses to open on a format version it does
+not know.
 
 ### 5.2 Pointer log
 
@@ -674,18 +678,19 @@ file depend on the state alone. A count is the index of the next record minus it
 - **Part**: Sections 4, 5, 6, and 8: sealed segments and their pointers as they were at
   the switch, written once. A kill in the head hides records in parts of its generation
   or older. Each record that changes or ends a sealed segment makes that kill itself: a
-  Tombstone, a Replace for its old segment, a Kept and a Check for the segment that each
-  marks, and a Drop for every segment of its key. A replay then makes the same kills
-  under any threshold of the open. The checkpointer writes a part again, under a new
-  identity, only when half of its segments are dead, and those marks then leave the
-  head. A kill names no part. So a switch that cannot read the records of a key in a
-  part (§6, row 5c) folds everything else, and keeps in section 3 of the head the kills
-  of that key from the part's generation on. They still hide its records at each read
-  and outlive a restart, and each later delete or rewrite of such a key adds 24 bytes to
-  the head. Each later switch tries that fold again, the Core raises a status that names
-  the part, and `synnax repair` puts back the records that it can read (§6.0 step 1). A
-  delete over old history loads its cut segments' records from their parts, puts them
-  back in the head, and cuts them there; they stay in memory until the next switch.
+  Tombstone, a Replace for its old segment, a Check for the segment that it marks, and a
+  Drop for every segment of its key. A Kept makes none, since no part holds its segment
+  (§5.6). A replay then makes the same kills under any threshold of the open. The
+  checkpointer writes a part again, under a new identity, only when half of its segments
+  are dead, and those marks then leave the head. A kill names no part. So a switch that
+  cannot read the records of a key in a part (§6, row 5c) folds everything else, and
+  keeps in section 3 of the head the kills of that key from the part's generation on.
+  They still hide its records at each read and outlive a restart, and each later delete
+  or rewrite of such a key adds 24 bytes to the head. Each later switch tries that fold
+  again, the Core raises a status that names the part, and `synnax repair` puts back the
+  records that it can read (§6.0 step 1). A delete over old history loads its cut
+  segments' records from their parts, puts them back in the head, and cuts them there;
+  they stay in memory until the next switch.
 - **Lazy history**: The engine holds only the state of the head in memory. Reads, the
   claim check of a writer on old time, deletes, and compaction load part chunks through
   a cache. The state keeps the last stamp of each channel in parts, from its record in
@@ -863,12 +868,12 @@ to a writer, and the Core and its other writers go on.
    frame that fails at the end of the last frame needs no second read when a valid frame
    continues at the next 4 KiB boundary: the writer starts each frame at one offset, so
    no other frame can continue there. A record in a valid frame that breaks a rule of
-   §5.2 refuses the open. When a record reaches a bad part, a Commit skips the overlap
-   check there, since its writer made the check before it logged. A Replace or a Drop
-   makes its kill with no read. A Check does nothing: it ends no record, so a kill would
-   lose the samples of its segment, and the check pass of a later open logs it again. A
-   Tombstone names a time range, so it needs the records of the part, and the open
-   returns `ErrCorrupt`.
+   §5.2 refuses the open. Replay checks no Commit against a part: its writer made that
+   check before it logged. A Replace or a Drop makes its kill with no read of a part. A
+   Kept names no segment that a part holds (§5.6). On a bad part, a Check does nothing:
+   it ends no record, so a kill would lose the samples of its segment, and the check
+   pass of a later open logs it again. A Tombstone names a time range, so it needs the
+   records of the part, and the open returns `ErrCorrupt`.
 6. At the first position `X` where no valid frame continues log `h`, at the end of the
    last frame or at the next 4 KiB boundary, look at log `h + 1`. A header there that
    passes and links to the last valid frame ends log `h`: go on in log `h + 1`.
@@ -971,12 +976,15 @@ to a writer, and the Core and its other writers go on.
 - **Progression try**: A sealed version 1 clock segment with 2 blocks or more live and
   no Kept mark is a candidate of encoding. The compactor tries it once. The try ends in
   a Replace, or in a Kept record when the result is more than half the size. The head
-  keeps the mark, so the segment can go to a part and is never tried again. A pass does
-  the rewrites that free space first, then one try at a time, and looks for new space to
-  free between two tries. So a delete on a full disk does not wait while the compactor
-  encodes old segments, such as each clock segment that the conversion wrote. The tries
-  go on after the last segment that the pass before tried, and wrap around, so a clock
-  that deletes keep changing holds up no other.
+  keeps the mark, so the segment can go to a part and is never tried again. A version 1
+  segment whose live record a part holds is no candidate of any rewrite, also when a
+  later open has other limits or a delete puts the record back uncut. So the head, or
+  the log after it, always holds the segment that a Kept names. A pass does the rewrites
+  that free space first, then one try at a time, and looks for new space to free between
+  two tries. So a delete on a full disk does not wait while the compactor encodes old
+  segments, such as each clock segment that the conversion wrote. The tries go on after
+  the last segment that the pass before tried, and wrap around, so a clock that deletes
+  keep changing holds up no other.
 
 ### 5.7 Alignment
 
