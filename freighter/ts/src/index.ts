@@ -23,6 +23,7 @@ export {
   EOF,
   FreighterError,
   Interrupted,
+  KeyExchangeRefused,
   NoTLS,
   ReceiveOverflow,
   RequiresTLS,

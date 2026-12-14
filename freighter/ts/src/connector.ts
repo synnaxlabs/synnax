@@ -69,6 +69,12 @@ export interface Connector {
    */
   ready?: () => Promise<void>;
   /**
+   * Why the connector offers none of the ML-KEM-1024 key exchange groups that a Core in
+   * cnsa2 mode accepts, and what to do. A refused handshake throws a KeyExchangeRefused
+   * that ends with it.
+   */
+  missingGroups?: string;
+  /**
    * True when a proxy can open the connections to the target. A client then sends no
    * request to find why a connection failed, and does not read a certificate error as
    * one of the target.
@@ -130,6 +136,15 @@ const OPENSSL_GROUPS = "DEFAULT:?SecP384r1MLKEM1024:?MLKEM1024";
 const hasMLKEM = (openssl: string): boolean => {
   const [major, minor] = openssl.split(".").map(Number);
   return major > 3 || (major === 3 && minor >= 5);
+};
+
+const missingGroups = (): string | undefined => {
+  const { openssl } = process.versions;
+  if (hasMLKEM(openssl)) return undefined;
+  return (
+    `This Node.js links OpenSSL ${openssl}, which has no ML-KEM groups. Use a ` +
+    "Node.js that links OpenSSL 3.5 or later, such as Node.js 22.20.0 or 24.5.0"
+  );
 };
 
 // The type of the supported_groups extension of a ClientHello.
@@ -278,6 +293,7 @@ const nodeConnector = (ca?: string): Connector => {
     ready: async () => {
       await undici;
     },
+    missingGroups: missingGroups(),
     fetch: async (target, { body, ...init }) => {
       const { fetch, dispatcher } = await load();
       const res = await fetch(target, {
@@ -360,6 +376,8 @@ const isNode = (): boolean =>
  * sends connections through the proxy that HTTP_PROXY or HTTPS_PROXY names, except to
  * the hosts in NO_PROXY. In Node with OpenSSL 3.5 or later and in Bun, the connector
  * also offers the ML-KEM-1024 key exchange groups that a Core in cnsa2 mode accepts.
+ * In Node with an older OpenSSL, a request that such a Core refuses throws a
+ * KeyExchangeRefused that names the cause.
  * @throws {Error} in Node, if a proxy variable is not an http or https URL.
  */
 export const defaultConnector = (): Connector => {

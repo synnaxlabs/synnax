@@ -47,8 +47,10 @@ import {
   type Connector,
   defaultConnector,
   HTTPClient,
+  KeyExchangeRefused,
   RequiresTLS,
   trustCA,
+  unaryWithBreaker,
   Unreachable,
   UntrustedCertificate,
   viaTLSProxy,
@@ -460,6 +462,103 @@ describe("trustCA", () => {
 
     it("should keep the defaults when a probe fails", async () => {
       expect(await ecdhCurveOf("3.5.0", "auto", undefined, true)).toBeUndefined();
+    });
+  });
+
+  describe("in a Node.js whose OpenSSL has no ML-KEM", () => {
+    let cnsa2: Server;
+    let cnsa2Endpoint: url.URL;
+
+    beforeAll(async () => {
+      cnsa2 = createServer(
+        {
+          key: readFileSync(join(dir, "server.key")),
+          cert: readFileSync(join(dir, "server.crt")),
+          ecdhCurve: "SecP384r1MLKEM1024:MLKEM1024",
+        },
+        (_, res) => res.end(),
+      );
+      await new Promise<void>((resolve) => cnsa2.listen(0, "127.0.0.1", resolve));
+      const { port } = cnsa2.address() as AddressInfo;
+      cnsa2Endpoint = new url.URL({ host: "127.0.0.1", port });
+    });
+
+    afterAll(async () => {
+      cnsa2.closeAllConnections();
+      await new Promise((resolve) => cnsa2.close(resolve));
+    });
+
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    // Returns a connector that offers only the groups of OpenSSL 3.0.
+    const oldOpenSSL = async (connect: () => Connector): Promise<Connector> => {
+      const versions = { ...process.versions, openssl: "3.0.13" };
+      vi.stubGlobal(
+        "process",
+        Object.create(process, { versions: { value: versions } }),
+      );
+      const connector = connect();
+      await connector.ready?.();
+      vi.unstubAllGlobals();
+      return connector;
+    };
+
+    const sendTo = async (target: url.URL, connector: Connector): Promise<unknown> =>
+      await new HTTPClient({
+        endpoint: target,
+        codec: binary.JSON_CODEC,
+        secure: true,
+        connector,
+      })
+        .send("/", { message: "" }, messageZ, messageZ)
+        .then(
+          () => null,
+          (e: unknown) => e,
+        );
+
+    it("should name the missing groups when a cnsa2 Core refuses the handshake", async () => {
+      const err = await sendTo(cnsa2Endpoint, await oldOpenSSL(() => trustCA(ca)));
+      expect(KeyExchangeRefused.matches(err)).toBe(true);
+      expect(err).toHaveProperty(
+        "message",
+        `https://${cnsa2Endpoint.host}:${cnsa2Endpoint.port} refused the TLS key ` +
+          "exchange. The Core may accept only the CNSA 2.0 groups " +
+          "SecP384r1MLKEM1024 and MLKEM1024. This Node.js links OpenSSL 3.0.13, " +
+          "which has no ML-KEM groups. Use a Node.js that links OpenSSL 3.5 or " +
+          "later, such as Node.js 22.20.0 or 24.5.0",
+      );
+    });
+
+    it("should not retry a refused handshake", async () => {
+      const client = unaryWithBreaker(
+        new HTTPClient({
+          endpoint: cnsa2Endpoint,
+          codec: binary.JSON_CODEC,
+          secure: true,
+          connector: await oldOpenSSL(() => defaultConnector()),
+        }),
+        { maxRetries: 3, baseInterval: TimeSpan.milliseconds(1) },
+        () => expect.unreachable("the breaker retried the request"),
+      );
+      await expect(
+        client.send("/", { message: "" }, messageZ, messageZ),
+      ).rejects.toSatisfy(KeyExchangeRefused.matches);
+    });
+
+    it("should keep the error of another TLS failure", async () => {
+      const err = await sendTo(endpoint, await oldOpenSSL(() => defaultConnector()));
+      expect(UntrustedCertificate.matches(err)).toBe(true);
+    });
+
+    it("should not name the groups with OpenSSL 3.5 or later", () => {
+      const versions = { ...process.versions, openssl: "3.5.0" };
+      vi.stubGlobal(
+        "process",
+        Object.create(process, { versions: { value: versions } }),
+      );
+      expect(trustCA(ca).missingGroups).toBeUndefined();
     });
   });
 
