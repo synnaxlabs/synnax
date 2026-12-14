@@ -54,12 +54,11 @@ func (s *Service) legacyMigration(
 				Exec(ctx, tx); err != nil {
 				return err
 			}
-			w := devices.NewWriter(tx)
 			for _, d := range rows {
 				if err := s.move(ctx, tx, ins, statuses, channels, d); err != nil {
 					return err
 				}
-				if err := w.Delete(ctx, d.Key); err != nil {
+				if err := devices.Delete(ctx, tx, d.Key); err != nil {
 					return err
 				}
 			}
