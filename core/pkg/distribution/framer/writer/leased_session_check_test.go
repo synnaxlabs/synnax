@@ -140,7 +140,7 @@ var _ = Describe(
 				mixed := open(spec, config("mixed", 5, idx, v))
 				Expect(mixed.Write(mixedFrame())).To(BeTrue())
 				var res relay.Response
-				Eventually(db.writes.Outlet()).Should(Receive(&res))
+				Eventually(spec, db.writes.Outlet()).Should(Receive(&res))
 				Expect(res.Frame.KeysSlice()).To(ConsistOf(idx, v))
 				Consistently(db.writes.Outlet()).ShouldNot(Receive())
 				Expect(mixed.Close()).To(Succeed())
@@ -154,7 +154,7 @@ var _ = Describe(
 				mixed := open(spec, config("mixed", 5, idx, v))
 				Expect(mixed.Write(mixedFrame())).To(BeFalse())
 				var res relay.Response
-				Eventually(db.writes.Outlet()).Should(Receive(&res))
+				Eventually(spec, db.writes.Outlet()).Should(Receive(&res))
 				Expect(res.Frame.KeysSlice()).To(ConsistOf(idx))
 				end, authorized := MustSucceed2(mixed.Commit())
 				Expect(end).To(Equal(10*telem.SecondTS + 1))
@@ -182,14 +182,14 @@ var _ = Describe(
 				Frame:   frame.NewUnary(idx, telem.NewSeriesV[float32](1)),
 			}
 			var res writer.Response
-			Eventually(responses.Outlet()).Should(Receive(&res))
+			Eventually(spec, responses.Outlet()).Should(Receive(&res))
 			Expect(res.Authorized).To(BeFalse())
 			Expect(res.Err).To(MatchError(validate.ErrValidation))
 			requests.Inlet() <- writer.Request{
 				Command: writer.CommandWrite,
 				Frame:   frame.NewUnary(v, telem.NewSeriesV[int64](1)),
 			}
-			Eventually(responses.Outlet()).Should(Receive(&res))
+			Eventually(spec, responses.Outlet()).Should(Receive(&res))
 			Expect(res.Authorized).To(BeTrue())
 			Expect(res.Err).To(MatchError(validate.ErrValidation))
 			Consistently(db.writes.Outlet()).ShouldNot(Receive())

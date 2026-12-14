@@ -13,6 +13,7 @@ import {
   createVercel,
   type Deployment,
   prune,
+  RateLimitError,
   RECHECK_EVERY,
   type Vercel,
 } from "@/util/deploy/prune";
@@ -21,8 +22,11 @@ const DAY = 24 * 60 * 60 * 1000;
 const NOW = 100 * DAY;
 const OPTIONS = { now: NOW, keep: 7 * DAY, limit: 200 };
 
-const json = (body: unknown, status = 200): Response =>
-  new Response(JSON.stringify(body), { status });
+const json = (
+  body: unknown,
+  status = 200,
+  headers: Record<string, string> = {},
+): Response => new Response(JSON.stringify(body), { status, headers });
 
 // Each call answers with the next response.
 const responses = (...answers: Response[]): Mock<typeof globalThis.fetch> => {
@@ -115,6 +119,44 @@ describe("prune", () => {
     expect(reads()).toEqual(2);
     expect(result).not.toContain(target);
     expect(removed).toHaveLength(RECHECK_EVERY + 1);
+  });
+
+  it("should stop and return what it removed when the rate limit stops it", async () => {
+    const { vercel, removed } = fake([
+      daysAgo("a", 12),
+      daysAgo("b", 11),
+      daysAgo("c", 10),
+      daysAgo("newest", 1),
+    ]);
+    const remove = vercel.remove;
+    vercel.remove = async (id) => {
+      if (id === "b") throw new RateLimitError("DELETE", `/v13/deployments/${id}`);
+      await remove(id);
+    };
+    expect(await prune(vercel, OPTIONS)).toEqual(["a"]);
+    expect(removed).toEqual(["a"]);
+  });
+
+  it("should stop when the rate limit stops a recheck of the domains", async () => {
+    const stale = Array.from({ length: RECHECK_EVERY + 2 }, (_, i) =>
+      daysAgo(`d${i}`, 100 - i),
+    );
+    const { vercel, removed } = fake([...stale, daysAgo("newest", 1)]);
+    let reads = 0;
+    vercel.served = async () => {
+      if (reads++ > 0) throw new RateLimitError("GET", "/v4/aliases/docs.x");
+      return new Set();
+    };
+    expect(await prune(vercel, OPTIONS)).toHaveLength(RECHECK_EVERY);
+    expect(removed).toHaveLength(RECHECK_EVERY);
+  });
+
+  it("should throw when a removal fails for another reason", async () => {
+    const { vercel } = fake([daysAgo("old", 9), daysAgo("newer", 8)]);
+    vercel.remove = async () => {
+      throw new Error("Vercel returned 500");
+    };
+    await expect(prune(vercel, OPTIONS)).rejects.toThrow("Vercel returned 500");
   });
 
   it("should remove nothing when it cannot read what the domains serve", async () => {
@@ -210,6 +252,12 @@ describe("createVercel", () => {
       );
     });
 
+    it("should throw a RateLimitError when an alias lookup is limited", async () => {
+      const fetch = responses(json({ domains: [{ name: "docs.x" }] }), json({}, 429));
+      const vercel = createVercel({ ...options, fetch });
+      await expect(vercel.served()).rejects.toThrow(RateLimitError);
+    });
+
     it("should throw when the project has no domains", async () => {
       const vercel = createVercel({
         ...options,
@@ -227,6 +275,13 @@ describe("createVercel", () => {
         "https://api.vercel.com/v13/deployments/dpl_1?teamId=team_1",
       );
       expect(fetch.mock.calls[0][1]?.method).toEqual("DELETE");
+    });
+
+    it("should throw a RateLimitError when Vercel limits the rate", async () => {
+      const fetch = responses(json({}, 429, { "Retry-After": "2" }));
+      const vercel = createVercel({ ...options, fetch });
+      await expect(vercel.remove("dpl_1")).rejects.toThrow(RateLimitError);
+      expect(fetch).toHaveBeenCalledTimes(1);
     });
   });
 });
