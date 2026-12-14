@@ -206,8 +206,7 @@ func findOrphans(
 		if err != nil {
 			return nil, errors.Wrapf(err, "stat %s", rel)
 		}
-		// A submodule is a directory that git lists as one path, and a symlink may lead
-		// out
+		// A submodule is a directory that git lists as one path. A symlink may lead out
 		// of the root.
 		if !info.Mode().IsRegular() {
 			continue
