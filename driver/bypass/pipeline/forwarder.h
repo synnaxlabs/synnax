@@ -206,8 +206,9 @@ struct ForwarderConfig {
     /// log2(commit_frames) opens.
     size_t commit_frames = 65536;
     /// @brief warns while the queue lags, as report() says. Once a frame drops, it
-    /// reports the drop count instead, and leaves the final count when the forwarder
-    /// closes. Called from the forwarder thread only.
+    /// reports the drop count instead, or with a spool fault that it reports first,
+    /// and leaves the final count when the forwarder closes. Called from the
+    /// forwarder thread only.
     Warn warn;
     /// @brief called from the forwarder thread once the Core writer opens with the
     /// newest authorities: at the open, or once it sends the authority changes queued
@@ -370,6 +371,8 @@ class Forwarder {
     std::string shown_message;
     std::string shown_description;
     std::chrono::steady_clock::time_point drops_shown_at;
+    /// @brief the drop count that the task status shows, from drops_description.
+    std::string drops_shown;
     /// @brief the held spool segment of the current outage.
     std::unique_ptr<spool::Writer> segment;
     /// @brief the held segments of past outages and spills that the Core has not
@@ -579,8 +582,8 @@ class Forwarder {
         this->warn(message, description);
     }
 
-    void show_drops(const Drops &dropped) {
-        this->drops_shown_at = std::chrono::steady_clock::now();
+    /// @returns the count of dropped for each cause, for the task status.
+    [[nodiscard]] static std::string drops_description(const Drops &dropped) {
         std::string description;
         const auto add = [&description](const size_t count, const std::string &cause) {
             if (count == 0) return;
@@ -594,7 +597,28 @@ class Forwarder {
         add(dropped.failed, "a Core error stopped delivery");
         add(dropped.unspooled, "the Driver could not keep them for the Core");
         add(dropped.uncontrolled, "the task lacked control when it sent them again");
-        this->show("Dropped frames", description);
+        return description;
+    }
+
+    void show_drops(const Drops &dropped) {
+        this->drops_shown_at = std::chrono::steady_clock::now();
+        this->drops_shown = drops_description(dropped);
+        this->show("Dropped frames", this->drops_shown);
+    }
+
+    /// @returns description with the drop count after it, once a frame drops, so a
+    /// status that shows before the drop count does not hide the loss. The count
+    /// changes at most once per drop_report_interval.
+    std::string with_drops(const std::string &description) {
+        if (this->dropped_total.load(std::memory_order_relaxed) == 0)
+            return description;
+        const auto now = std::chrono::steady_clock::now();
+        if (this->drops_shown.empty() ||
+            now - this->drops_shown_at >= this->drop_report_interval) {
+            this->drops_shown_at = now;
+            this->drops_shown = drops_description(this->dropped());
+        }
+        return description + " " + this->drops_shown;
     }
 
     /// @brief shows on the task status whether the queue lags or drops frames. The
@@ -628,7 +652,9 @@ class Forwarder {
         if (this->sync_err) {
             this->show(
                 "Failed to store spooled frames",
-                "Frames from the Core outage can be lost. " + this->sync_err.data()
+                this->with_drops(
+                    "Frames from the Core outage can be lost. " + this->sync_err.data()
+                )
             );
             return;
         }
@@ -639,14 +665,19 @@ class Forwarder {
         if (this->spill_close_err) {
             this->show(
                 "Failed to store spooled frames",
-                "Frames written while the queue was full can be lost after a crash. " +
+                this->with_drops(
+                    "Frames written while the queue was full can be lost after a crash. " +
                     this->spill_close_err.data()
+                )
             );
             return;
         }
         if (this->spool_err && !this->spool_err.matches(spool::TOO_LARGE) &&
             !this->spool_err.matches(spool::MISMATCH)) {
-            this->show("Failed to spool frames", this->spool_description());
+            this->show(
+                "Failed to spool frames",
+                this->with_drops(this->spool_description())
+            );
             return;
         }
         if (this->dropped_total.load(std::memory_order_relaxed) > 0) {
