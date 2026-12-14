@@ -595,10 +595,9 @@ TEST_F(TestWriteTask, testRejectedNodeWritesOthers) {
         this->uint32_cmd_channel.key,
         x::telem::Series(static_cast<uint32_t>(4321), x::telem::UINT32_T)
     );
-    const auto err = sink->write(fr);
-    ASSERT_MATCHES(err, errors::COMMAND_REJECTED);
+    ASSERT_NIL(sink->write(fr));
     EXPECT_EQ(
-        err.data(),
+        sink->take_warning().description,
         bad_cmd.name +
             " returned BadNodeIdUnknown. The node id refers to a node that does not "
             "exist in the server address space."
@@ -677,10 +676,9 @@ TEST_F(TestWriteTask, testUnknownNamespaceRejectsValue) {
         this->uint32_cmd_channel.key,
         x::telem::Series(static_cast<uint32_t>(1357), x::telem::UINT32_T)
     );
-    const auto err = sink->write(fr);
-    ASSERT_MATCHES(err, errors::COMMAND_REJECTED);
+    ASSERT_NIL(sink->write(fr));
     EXPECT_EQ(
-        err.data(),
+        sink->take_warning().description,
         this->uint32_cmd_channel.name + ": the server has no namespace urn:missing."
     );
     ASSERT_NIL(sink->stop());
@@ -729,9 +727,11 @@ TEST_F(TestWriteTask, testRejectsCommandOutOfRange) {
     ASSERT_NIL(sink->start("start_cmd", this->cancel));
     auto fr = x::telem::Frame(1);
     fr.emplace(cmd.key, x::telem::Series(-1.0));
-    const auto err = sink->write(fr);
-    ASSERT_MATCHES(err, errors::COMMAND_REJECTED);
-    EXPECT_EQ(err.data(), cmd.name + ": -1 is out of range for a UInt32 node.");
+    ASSERT_NIL(sink->write(fr));
+    EXPECT_EQ(
+        sink->take_warning().description,
+        cmd.name + ": -1 is out of range for a UInt32 node."
+    );
     ASSERT_NIL(sink->stop());
 }
 
@@ -753,7 +753,8 @@ TEST_F(TestWriteTask, testNamespaceAddedAfterStart) {
     ASSERT_NIL(sink->start("start_cmd", this->cancel));
     auto fr = x::telem::Frame(1);
     fr.emplace(cmd.key, x::telem::Series(97.0));
-    ASSERT_OCCURRED_AS(sink->write(fr), errors::COMMAND_REJECTED);
+    ASSERT_NIL(sink->write(fr));
+    EXPECT_EQ(sink->take_warning().message, "Failed to write commands");
     const auto sessions = server->sessions_created.load();
     UA_UInt32 initial = 0;
     UA_Variant value;
@@ -788,7 +789,8 @@ TEST_F(TestWriteTask, testNodeAddedAfterStart) {
     ASSERT_NIL(sink->start("start_cmd", this->cancel));
     auto fr = x::telem::Frame(1);
     fr.emplace(cmd.key, x::telem::Series(97.0));
-    ASSERT_OCCURRED_AS(sink->write(fr), errors::COMMAND_REJECTED);
+    ASSERT_NIL(sink->write(fr));
+    EXPECT_EQ(sink->take_warning().message, "Failed to write commands");
     const auto sessions = server->sessions_created.load();
     UA_UInt32 initial = 0;
     UA_Variant value;
@@ -956,7 +958,8 @@ TEST_F(TestWriteTask, testNodeErrorKeepsConnection) {
         x::telem::Series(static_cast<uint32_t>(1), x::telem::UINT32_T)
     );
     ASSERT_NIL_P(store->regenerate());
-    ASSERT_MATCHES(sink->write(fr), errors::COMMAND_REJECTED);
+    ASSERT_NIL(sink->write(fr));
+    EXPECT_EQ(sink->take_warning().message, "Failed to write commands");
     ASSERT_EQ(conn_pool->size(), 1);
     ASSERT_NIL(sink->stop());
 }

@@ -31,9 +31,6 @@ inline const x::errors::Error NO_CONNECTION = UNREACHABLE.sub("no_connection");
 /// @brief the server refused to open or activate a Session. The Driver tries again,
 /// since a server with a full Session table refuses valid credentials.
 inline const x::errors::Error SESSION_REJECTED = TEMPORARY.sub("session_rejected");
-/// @brief the server or the Driver did not write a command to one or more nodes. The
-/// write task warns and keeps running.
-inline const x::errors::Error COMMAND_REJECTED = TEMPORARY.sub("command_rejected");
 /// @brief the server used up the time given to a set of requests.
 inline const x::errors::Error DEADLINE_EXCEEDED(
     TEMPORARY.sub("deadline_exceeded"),
