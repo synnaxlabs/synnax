@@ -14,6 +14,7 @@ import (
 	"os"
 	"path"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -26,6 +27,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -93,6 +95,35 @@ func (f logSpaceFile) WriteAt(p []byte, off int64) (int, error) {
 		return 0, syscall.ENOSPC
 	}
 	return f.File.WriteAt(p, off)
+}
+
+// rootFS calls onRemove before each removal in the root of a database, and onSync in
+// place of each sync of the root, when they are set.
+type rootFS struct {
+	xfs.FS
+	onRemove func(name string)
+	onSync   func() error
+}
+
+func (f rootFS) Sub(name string) (xfs.FS, error) {
+	if name == "" {
+		return f, nil
+	}
+	return f.FS.Sub(name)
+}
+
+func (f rootFS) Remove(name string) error {
+	if f.onRemove != nil {
+		f.onRemove(name)
+	}
+	return f.FS.Remove(name)
+}
+
+func (f rootFS) SyncDir(name string) error {
+	if name == "" && f.onSync != nil {
+		return f.onSync()
+	}
+	return f.FS.SyncDir(name)
 }
 
 var _ = Describe("A full log", func() {
@@ -202,6 +233,81 @@ var _ = Describe("A full log", func() {
 		Expect(fr.Get(key).Len()).To(BeEquivalentTo(refused - 1))
 		full.Store(false)
 		heals(ctx, db, key, refused)
+	})
+
+	It("Should open after a crash cuts short the removal of a next log whose header "+
+		"failed, and a later power loss", func(ctx SpecContext) {
+		var (
+			full       atomic.Bool
+			mem, image = xfs.NewMem(), xfs.NewMem()
+			next       = log.Name(2)
+			removal    sync.Once
+			copied     = make(chan error, 1)
+		)
+		db := mustOpenDBOnFS(
+			ctx,
+			logSpaceFS{FS: rootFS{FS: mem, onRemove: func(name string) {
+				if name == next {
+					removal.Do(func() { copied <- xfs.CopyDir(mem, image, "") })
+				}
+			}}, full: &full},
+			cesium.WithPointerLog(),
+		)
+		key := GenerateChannelKey()
+		Expect(db.CreateChannel(
+			ctx,
+			cesium.Channel{Key: key, IsIndex: true, DataType: telem.TimestampT},
+		)).To(Succeed())
+		live := MustSucceed(mem.Stat(log.Name(1)))
+		Eventually(func(g Gomega) {
+			info, err := mem.Stat(next)
+			g.Expect(err).ToNot(HaveOccurred())
+			g.Expect(info.Size()).To(Equal(live.Size()))
+		}).Should(Succeed())
+		full.Store(true)
+		fill(ctx, db, key)
+		Expect(copied).To(Receive(BeNil()))
+
+		// The process dies after the removal, before it syncs the root. The power fails
+		// at the first sync of the root after that, which undoes the removal.
+		removed := MustSucceed(xfs.ReadFile(image, next))
+		Expect(image.Remove(next)).To(Succeed())
+		var (
+			lost = xfs.NewMem()
+			loss sync.Once
+		)
+		restarted := mustOpenDBOnFS(
+			ctx,
+			logSpaceFS{FS: rootFS{FS: image, onSync: func() error {
+				loss.Do(func() { copied <- xfs.CopyDir(image, lost, "") })
+				return nil
+			}}, full: &full},
+			cesium.WithPointerLog(),
+		)
+		Eventually(copied).Should(Receive(BeNil()))
+		Expect(xfs.WriteFile(lost, next, removed)).To(Succeed())
+		after := mustOpenDBOnFS(ctx, lost, cesium.WithPointerLog())
+		Expect(MustSucceed(after.Read(ctx, telem.TimeRangeMax, key))).
+			To(MatchFrame(MustSucceed(
+				restarted.Read(ctx, telem.TimeRangeMax, key),
+			)))
+	})
+
+	It("Should refuse to open after a clean stop when the root does not sync, as a "+
+		"removed next log could come back", func(ctx SpecContext) {
+		mem := xfs.NewMem()
+		db := openDBOnFS(ctx, mem, cesium.WithPointerLog())
+		StartRun(db.Run)()
+		Expect(db.Close()).To(Succeed())
+		refused := errors.New("the root does not sync")
+		Expect(cesium.Open(
+			ctx,
+			"",
+			cesium.WithFS(rootFS{FS: mem, onSync: func() error { return refused }}),
+			cesium.WithPointerLog(),
+			cesium.WithLogFileSize(minLogFileSize),
+		)).Error().To(MatchError(refused))
+		mustOpenDBOnFS(ctx, mem, cesium.WithPointerLog())
 	})
 
 	It("Should free the file of a segment that a delete emptied while a writer held "+
