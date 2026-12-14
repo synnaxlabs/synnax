@@ -8,7 +8,6 @@
 // included in the file licenses/APL.txt.
 
 import { type channel, DataType, group, type Synnax, view } from "@synnaxlabs/client";
-import { Unreachable } from "@synnaxlabs/freighter";
 import {
   createChannelGroup,
   createTestClient,
@@ -16,6 +15,7 @@ import {
   holdRequests,
   holdResponses,
 } from "@synnaxlabs/client/testutil";
+import { Unreachable } from "@synnaxlabs/freighter";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, onTestFinished } from "vitest";
