@@ -559,16 +559,16 @@ describe("Valve symbols", () => {
 });
 
 interface PistonProps {
-  open: number;
+  open?: number;
 }
 
-/** Piston draws a globe valve with a piston actuator at the state open. */
+/** Piston draws a globe valve with a piston actuator at the state open, or with no
+ * state when open is absent. */
 const Piston = ({ open }: PistonProps): ReactElement => {
   const spec = Node.BUILTINS.get("globe_valve_piston");
   if (spec == null) throw new Error("expected the piston valve");
-  const paints = Node.Custom.usePaints(spec, new Map([["active", open]]), {
-    builtin: true,
-  });
+  const value = new Map(open == null ? [] : [["active", open]]);
+  const paints = Node.Custom.usePaints(spec, value, { builtin: true });
   return (
     <Node.Primitive.Div>
       <Node.Custom.Drawing spec={spec} builtin paints={paints} />
@@ -577,7 +577,7 @@ const Piston = ({ open }: PistonProps): ReactElement => {
 };
 
 describe("Piston actuator", () => {
-  const head = async (open: number): Promise<number> => {
+  const head = async (open?: number): Promise<number> => {
     const { container } = await renderThemed(
       <SynnaxWrapper>
         <Piston open={open} />
@@ -596,5 +596,10 @@ describe("Piston actuator", () => {
 
   it("should ride high in its barrel while open and low while shut", async () => {
     expect(await head(1)).toBeLessThan(await head(0));
+  });
+
+  it("should show only the shut piston on a valve with no state", async () => {
+    // head waits for the open piston to hide and finds the shut piston shown.
+    await head();
   });
 });

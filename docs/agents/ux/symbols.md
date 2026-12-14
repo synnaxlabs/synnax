@@ -344,9 +344,11 @@
 - Hardware is solid steel, seen from the front at its real proportion, in the sensors'
   grays. A module's face is a step lighter: gray l5 with a gray l7 edge and a gray l9
   lit line.
-- Words on a face are part of it and keep their own type: a display in the code face, a
-  legend in the sans face, spaced out. The theme styles every text, so a word sets its
-  fill and type in its own style.
+- Words on a face are part of it and keep their own type. What a device prints by a lamp
+  or a port, such as RUN, ERR, OP, or a module's AI, and a display, are in the code
+  face. A legend that names a choice or a service, such as SAFE and ARM, and the
+  interlock's I, are in the sans face, spaced out. The theme styles every text, so a
+  word sets its fill and type in its own style.
 - A wire ends in a jack on the steel, and each jack, terminal, and port is a handle.
   Every jack draws its plug, since a built-in does not know which handles hold a line.
 - A lamp is gray l7 while off. Lit, it takes the color of IEC 60073: green is success,
