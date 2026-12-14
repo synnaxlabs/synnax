@@ -181,7 +181,6 @@ var _ = Describe("HTTP", func() {
 			Entry("unary frame read", http.MethodPost, "/api/v1/frame/read"),
 			Entry("stream frame writer", http.MethodGet, "/api/v1/frame/write"),
 			Entry("unary task dispatch", http.MethodPost, "/api/v1/task/dispatch"),
-			Entry("unary device dispatch", http.MethodPost, "/api/v1/device/dispatch"),
 			Entry("unary rack dispatch", http.MethodPost, "/api/v1/rack/dispatch"),
 			Entry(
 				"unary NI device create",
@@ -546,6 +545,10 @@ var _ = Describe("HTTP", func() {
 			Entry("schematic symbol set group", "/schematic/symbol/set-group"),
 			Entry("rack rename", "/rack/rename"),
 			Entry("rack set group", "/rack/set-group"),
+			Entry("device create", "/device/create"),
+			Entry("device retrieve", "/device/retrieve"),
+			Entry("device delete", "/device/delete"),
+			Entry("device dispatch", "/device/dispatch"),
 			Entry("device rename", "/device/rename"),
 			Entry("device set group", "/device/set-group"),
 			Entry("task rename", "/task/rename"),

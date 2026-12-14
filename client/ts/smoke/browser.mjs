@@ -26,11 +26,11 @@ import webpack from "webpack";
 
 const root = process.argv[2];
 
-// An import map reads no package exports, so it names each subpath of X.
+// An import map reads no package exports, so it names each module subpath of X.
 const X = "node_modules/@synnaxlabs/x";
 const { exports } = JSON.parse(await readFile(join(root, X, "package.json"), "utf8"));
 const subpaths = Object.entries(exports)
-  .filter(([key]) => key !== ".")
+  .filter(([key, entry]) => key !== "." && typeof entry === "object")
   .map(
     ([key, entry]) =>
       `"@synnaxlabs/x/${key.slice(2)}": "./${X}/${entry.default.slice(2)}"`,

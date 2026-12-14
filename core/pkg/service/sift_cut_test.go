@@ -201,7 +201,11 @@ var _ = Describe("Sift cut", func() {
 		ctx SpecContext,
 	) {
 		storeStaging(ctx)
-		one := storeRetrievePolicy(ctx, node.DB, device.ResourceID("staging-sift"))
+		one := storeRetrievePolicy(
+			ctx,
+			node.DB,
+			device.Device{Key: "staging-sift"}.ResourceID(),
+		)
 		every := storeRetrievePolicy(
 			ctx,
 			node.DB,
@@ -220,7 +224,11 @@ var _ = Describe("Sift cut", func() {
 	It("Should remove the policy objects of a dropped Sift device", func(
 		ctx SpecContext,
 	) {
-		one := storeRetrievePolicy(ctx, node.DB, device.ResourceID("plant-sift"))
+		one := storeRetrievePolicy(
+			ctx,
+			node.DB,
+			device.Device{Key: "plant-sift"}.ResourceID(),
+		)
 		every := storeRetrievePolicy(
 			ctx,
 			node.DB,

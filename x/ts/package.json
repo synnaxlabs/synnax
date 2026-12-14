@@ -75,13 +75,10 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
+    "./package.json": "./package.json",
     "./array": {
       "types": "./dist/array/external.d.ts",
       "default": "./dist/array/external.js"
-    },
-    "./bench": {
-      "types": "./dist/bench/index.d.ts",
-      "default": "./dist/bench/index.js"
     },
     "./binary": {
       "types": "./dist/binary/external.d.ts",
