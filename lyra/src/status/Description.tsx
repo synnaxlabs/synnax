@@ -7,17 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
 
+import type { Generic } from "@/generic";
 import { Text } from "@/text";
 
 const CODE = /`([^`\n]+)`/g;
 
-/**
- * Renders a status description with each span in backticks as code. A description with
- * no such span stays a string. A lone backtick stays as text.
- */
-export const renderDescription = (description: string): ReactNode => {
+const render = (description: string): ReactNode => {
   const nodes: ReactNode[] = [];
   let end = 0;
   for (const match of description.matchAll(CODE)) {
@@ -28,4 +25,30 @@ export const renderDescription = (description: string): ReactNode => {
   if (nodes.length === 0) return description;
   if (end < description.length) nodes.push(description.slice(end));
   return nodes;
+};
+
+/** Props for {@link Description}: the props of a {@link Text.Text}, and its text. */
+export type DescriptionProps<E extends Generic.ElementType = "p"> = Omit<
+  Text.TextProps<E>,
+  "children"
+> & { children: string };
+
+/**
+ * Renders the description of a status as text, with each span in backticks as code. A
+ * lone backtick stays as text.
+ */
+export const Description = <E extends Generic.ElementType = "p">({
+  children,
+  flow = false,
+  ...rest
+}: DescriptionProps<E>): ReactElement => {
+  const nodes = render(children);
+  return (
+    <Text.Text<E>
+      flow={flow || typeof nodes !== "string"}
+      {...(rest as Text.TextProps<E>)}
+    >
+      {nodes}
+    </Text.Text>
+  );
 };
