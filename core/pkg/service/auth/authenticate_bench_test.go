@@ -10,7 +10,6 @@
 package auth_test
 
 import (
-	"context"
 	"testing"
 	"time"
 	"uuid"
@@ -21,17 +20,27 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
 
 // BenchmarkAuthenticate measures the check of a session token that each request runs.
 func BenchmarkAuthenticate(b *testing.B) {
 	msgpack.RegisterUUID()
-	ctx, cancel := context.WithCancel(b.Context())
-	b.Cleanup(cancel)
+	ctx := b.Context()
 	db := gorp.Wrap(memkv.New())
-	b.Cleanup(func() { _ = db.Close() })
-	go func() { _ = db.Run(ctx) }()
+	stop := testutil.GoRun(ctx, db.Run)
+	closers := []func() error{db.Close, stop}
+	b.Cleanup(func() {
+		errs := make([]error, 0, len(closers))
+		for i := len(closers) - 1; i >= 0; i-- {
+			errs = append(errs, closers[i]())
+		}
+		if err := errors.Join(errs...); err != nil {
+			b.Error(err)
+		}
+	})
 	users, err := gorp.OpenTable(ctx, gorp.TableConfig[user.Key, user.User]{
 		DB:   db,
 		Name: string(resource.TypeUser),
@@ -39,7 +48,7 @@ func BenchmarkAuthenticate(b *testing.B) {
 	if err != nil {
 		b.Fatal(err)
 	}
-	b.Cleanup(func() { _ = users.Close() })
+	closers = append(closers, users.Close)
 	pw, err := password.OpenService(ctx, password.ServiceConfig{
 		DB:         db,
 		WeakHashes: new(true),
@@ -47,7 +56,7 @@ func BenchmarkAuthenticate(b *testing.B) {
 	if err != nil {
 		b.Fatal(err)
 	}
-	b.Cleanup(func() { _ = pw.Close() })
+	closers = append(closers, pw.Close)
 	svc, err := auth.OpenService(ctx, auth.ServiceConfig{
 		DB:             db,
 		Authenticators: auth.Authenticators{Password: pw},
@@ -56,7 +65,7 @@ func BenchmarkAuthenticate(b *testing.B) {
 	if err != nil {
 		b.Fatal(err)
 	}
-	b.Cleanup(func() { _ = svc.Close() })
+	closers = append(closers, svc.Close)
 	u := user.User{Key: uuid.New(), Name: "bench"}
 	if err = users.NewCreate().Entry(&u).Exec(ctx, db); err != nil {
 		b.Fatal(err)
