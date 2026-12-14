@@ -143,7 +143,7 @@ Drainer::heads(const std::vector<std::uint64_t> &keys) const {
         Head head;
         if (auto [fr, read_err] = reader->read(); !read_err && fr)
             head.next = first_timestamp(reader->header, *fr);
-        heads.emplace(key, std::move(head));
+        heads.emplace(key, head);
     }
     return heads;
 }
