@@ -469,27 +469,27 @@ export const Login = (): ReactElement => {
     <Note.Note
       variant="error"
       full="x"
-      x
-      align="center"
-      justify="between"
+      y
+      align="start"
       gap="small"
       className={CSS.cls(CSS.BE("login", "error"), message == null && CSS.M("ghost"))}
     >
-      <Flex.Box y gap="tiny">
-        <Text.Text level="small">{message ?? "\u00a0"}</Text.Text>
-        {providersFailed && (
-          <Text.Text level="small">{providersError?.message}</Text.Text>
-        )}
-      </Flex.Box>
+      <Text.Text level="small" weight={providersFailed ? 500 : undefined}>
+        {message ?? "\u00a0"}
+      </Text.Text>
       {providersFailed && (
-        <Button.Button
-          onClick={retryProviders}
-          status={providersPending ? "loading" : undefined}
-          variant="text"
-          size="tiny"
-        >
-          Try again
-        </Button.Button>
+        <>
+          <Text.Text level="small">{providersError?.message}</Text.Text>
+          <Button.Button
+            onClick={retryProviders}
+            status={providersPending ? "loading" : undefined}
+            variant="outlined"
+            size="small"
+          >
+            <Icon.Refresh />
+            Try again
+          </Button.Button>
+        </>
       )}
     </Note.Note>
   );
