@@ -10,12 +10,18 @@
 package pebblekv_test
 
 import (
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
+	"strconv"
+	"sync/atomic"
 
 	pebblev1 "github.com/cockroachdb/pebble"
 	"github.com/cockroachdb/pebble/v2"
 	"github.com/cockroachdb/pebble/v2/vfs"
+	"github.com/cockroachdb/pebble/v2/vfs/atomicfs"
+	vfsv1 "github.com/cockroachdb/pebble/vfs"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/alamos"
@@ -30,6 +36,68 @@ func removeFormatMarker(dir string) string {
 	Expect(markers).To(HaveLen(1))
 	Expect(os.Remove(markers[0])).To(Succeed())
 	return markers[0]
+}
+
+// stopFS is a strict Pebble v1 file system in memory that keeps the first n syncs and
+// ignores each later one. A reset of its MemFS then leaves what a kill after sync n
+// leaves on a disk.
+type stopFS struct {
+	*vfsv1.MemFS
+	n     int64
+	syncs atomic.Int64
+}
+
+func (fs *stopFS) file(f vfsv1.File, err error) (vfsv1.File, error) {
+	if err != nil {
+		return nil, err
+	}
+	return stopFile{File: f, fs: fs}, nil
+}
+
+func (fs *stopFS) Create(name string) (vfsv1.File, error) {
+	return fs.file(fs.MemFS.Create(name))
+}
+
+func (fs *stopFS) OpenReadWrite(
+	name string,
+	opts ...vfsv1.OpenOption,
+) (vfsv1.File, error) {
+	return fs.file(fs.MemFS.OpenReadWrite(name, opts...))
+}
+
+func (fs *stopFS) OpenDir(name string) (vfsv1.File, error) {
+	return fs.file(fs.MemFS.OpenDir(name))
+}
+
+func (fs *stopFS) ReuseForWrite(oldName, newName string) (vfsv1.File, error) {
+	return fs.file(fs.MemFS.ReuseForWrite(oldName, newName))
+}
+
+// sync counts a sync, and ignores it and each later one when it comes after sync n.
+func (fs *stopFS) sync() {
+	if fs.syncs.Add(1) == fs.n+1 {
+		fs.SetIgnoreSyncs(true)
+	}
+}
+
+type stopFile struct {
+	vfsv1.File
+	fs *stopFS
+}
+
+func (f stopFile) Sync() error {
+	f.fs.sync()
+	return f.File.Sync()
+}
+
+func (f stopFile) SyncData() error {
+	f.fs.sync()
+	return f.File.SyncData()
+}
+
+func (f stopFile) SyncTo(length int64) (bool, error) {
+	f.fs.sync()
+	return f.File.SyncTo(length)
 }
 
 var _ = Describe("Migrate", func() {
@@ -83,6 +151,14 @@ var _ = Describe("Migrate", func() {
 			removeFormatMarker(tempDir)
 			Expect(pebblekv.RequiresMigration(tempDir, vfs.Default)).To(BeFalse())
 			Expect(pebblekv.Exists(tempDir, vfs.Default)).To(BeTrue())
+		})
+
+		It("Should fail on a format marker that names no number", func() {
+			marker := filepath.Join(tempDir, "marker.format-version.000001.taco")
+			Expect(os.WriteFile(marker, nil, 0o600)).To(Succeed())
+			Expect(pebblekv.RequiresMigration(tempDir, vfs.Default)).Error().To(
+				MatchError(ContainSubstring("pebble: the format marker of " + tempDir)),
+			)
 		})
 
 		It("should return false for an empty directory", func() {
@@ -202,6 +278,34 @@ var _ = Describe("Migrate", func() {
 			Expect(closer.Close()).To(Succeed())
 		})
 
+		It("Should refuse a database in a format newer than this Pebble, and keep its "+
+			"files", func() {
+			db := MustSucceed(pebble.Open(tempDir, &pebble.Options{
+				FormatMajorVersion: pebble.FormatNewest,
+				Logger:             pebblekv.NewNoopLogger(),
+			}))
+			Expect(db.Set([]byte("key"), []byte("value"), pebble.Sync)).To(Succeed())
+			Expect(db.Close()).To(Succeed())
+			removeFormatMarker(tempDir)
+			newer := filepath.Join(tempDir, "marker.format-version.000009.999")
+			Expect(os.WriteFile(newer, nil, 0o600)).To(Succeed())
+			names := func() []string {
+				GinkgoHelper()
+				entries := MustSucceed(os.ReadDir(tempDir))
+				names := make([]string, 0, len(entries))
+				for _, entry := range entries {
+					names = append(names, entry.Name())
+				}
+				return names
+			}
+			before := names()
+			Expect(pebblekv.RequiresMigration(tempDir, vfs.Default)).To(BeFalse())
+			Expect(pebblekv.Migrate(tempDir, alamos.Instrumentation{})).To(MatchError(
+				ContainSubstring("written in unknown format major version 999"),
+			))
+			Expect(names()).To(Equal(before))
+		})
+
 		It("should handle migration of empty database", func() {
 			dbPath := filepath.Join(tempDir, "empty-migrate-db")
 
@@ -298,6 +402,95 @@ var _ = Describe("Migrate", func() {
 				pebblekv.RequiresMigration(dbPath, vfs.Default),
 			)
 			Expect(requiresMigration).To(BeFalse())
+		})
+
+		Context("After a kill in the upgrade through Pebble v1", func() {
+			key := func(i int) []byte { return fmt.Appendf(nil, "key-%03d", i) }
+			const keys = 100
+			// old returns a strict file system that holds a database of the first
+			// format
+			// of Pebble v1 in db, with half of its keys in a table and half in the WAL.
+			old := func() *vfsv1.MemFS {
+				GinkgoHelper()
+				mem := vfsv1.NewStrictMem()
+				Expect(mem.MkdirAll("db", 0o700)).To(Succeed())
+				root := MustSucceed(mem.OpenDir(""))
+				Expect(root.Sync()).To(Succeed())
+				Expect(root.Close()).To(Succeed())
+				db := MustSucceed(pebblev1.Open("db", &pebblev1.Options{
+					FS:                 mem,
+					FormatMajorVersion: pebblev1.FormatMostCompatible,
+					Logger:             pebblekv.NewNoopLogger(),
+				}))
+				for i := range keys {
+					if i == keys/2 {
+						Expect(db.Flush()).To(Succeed())
+					}
+					Expect(db.Set(key(i), key(i), pebblev1.Sync)).To(Succeed())
+				}
+				Expect(db.Close()).To(Succeed())
+				return mem
+			}
+			// copyOut writes each file of the directory from in mem to the directory
+			// to.
+			copyOut := func(mem *vfsv1.MemFS, from, to string) {
+				GinkgoHelper()
+				Expect(os.MkdirAll(to, 0o700)).To(Succeed())
+				for _, name := range MustSucceed(mem.List(from)) {
+					f := MustSucceed(mem.Open(mem.PathJoin(from, name)))
+					data := MustSucceed(io.ReadAll(f))
+					Expect(f.Close()).To(Succeed())
+					Expect(os.WriteFile(filepath.Join(to, name), data, 0o600)).
+						To(Succeed())
+				}
+			}
+
+			It("Should finish the upgrade and keep each key, wherever the kill falls",
+				func() {
+					for n := int64(0); ; n++ {
+						mem := old()
+						fs := &stopFS{MemFS: mem, n: n}
+						db := MustSucceed(pebblev1.Open("db", &pebblev1.Options{
+							FS:     fs,
+							Logger: pebblekv.NewNoopLogger(),
+						}))
+						Expect(db.RatchetFormatMajorVersion(pebblev1.FormatNewest)).
+							To(Succeed())
+						Expect(db.Close()).To(Succeed())
+						mem.ResetToSyncedState()
+						mem.SetIgnoreSyncs(false)
+						dir := filepath.Join(tempDir, strconv.FormatInt(n, 10))
+						copyOut(mem, "db", dir)
+						format := MustSucceed(
+							atomicfs.ReadMarker(vfs.Default, dir, "format-version"),
+						)
+						kill := fmt.Sprintf(
+							"a kill after sync %d, in format %q",
+							n,
+							format,
+						)
+						Expect(pebblekv.RequiresMigration(dir, vfs.Default)).
+							To(BeTrue(), kill)
+						Expect(pebblekv.Migrate(dir, alamos.Instrumentation{})).
+							To(Succeed(), kill)
+						Expect(pebblekv.RequiresMigration(dir, vfs.Default)).
+							To(BeFalse(), kill)
+						migrated := MustSucceed(pebble.Open(dir, &pebble.Options{
+							FormatMajorVersion: pebble.FormatNewest,
+							Logger:             pebblekv.NewNoopLogger(),
+						}))
+						for i := range keys {
+							value, closer := MustSucceed2(migrated.Get(key(i)))
+							Expect(value).To(Equal(key(i)), kill)
+							Expect(closer.Close()).To(Succeed())
+						}
+						Expect(migrated.Close()).To(Succeed())
+						if fs.syncs.Load() <= n {
+							return
+						}
+					}
+				},
+			)
 		})
 
 		It("should verify format versions during migration", func() {
