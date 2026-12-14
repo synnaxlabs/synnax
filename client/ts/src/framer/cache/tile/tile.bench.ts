@@ -7,8 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { scheduler, Size, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { allocSuiteAsync } from "@synnaxlabs/bench";
+import { scheduler, Size, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { test } from "vitest";
 
 import type { channel } from "@/channel";
