@@ -48,6 +48,7 @@ var _ = Describe("Writer takeover on the pointer log", func() {
 		keys             []cesium.ChannelKey
 		written          []sample
 	)
+	BeforeEach(func() { DeferCleanup(func() { fs, db, stop = nil, nil, nil }) })
 	errs := func() []error {
 		mu.Lock()
 		defer mu.Unlock()
@@ -443,6 +444,37 @@ var _ = Describe("Writer takeover on the pointer log", func() {
 		Expect(size()).To(Equal(before))
 		expectWritten(ctx, 0)
 		Expect(errs()).To(BeEmpty())
+	})
+
+	It("Should break the writer when the context ends while its first write waits for "+
+		"the orphan pass", func(ctx SpecContext) {
+		session(ctx, 10*telem.SecondTS, 32)
+		gate := rootListGateFS{
+			FS:      fs,
+			armed:   &atomic.Bool{},
+			held:    make(chan struct{}),
+			once:    &sync.Once{},
+			release: make(chan struct{}),
+		}
+		release := sync.OnceFunc(func() { close(gate.release) })
+		DeferCleanup(release)
+		closeDB()
+		fs = gate
+		openOnly(ctx)
+		gate.armed.Store(true)
+		stop = StartRun(db.Run)
+		Eventually(gate.held).WithTimeout(10 * time.Second).Should(BeClosed())
+		start := 20 * telem.SecondTS
+		w := openWriter(ctx, start)
+		short, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
+		defer cancel()
+		Expect(w.Write(short, telem.MultiFrame(keys, []telem.Series{
+			telem.NewSeriesV(start),
+			telem.NewSeriesV[int64](1),
+			telem.NewSeriesV("a"),
+		}), nil)).Error().To(MatchError(context.DeadlineExceeded))
+		release()
+		Expect(w.Close()).To(MatchError(context.DeadlineExceeded))
 	})
 })
 

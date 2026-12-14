@@ -986,7 +986,8 @@ export const route = ({
   const lines = new Map(fixed.map((f) => [f.key, f]));
   for (const [key, f] of lines) {
     const prev = cache.fixed.get(key);
-    if (prev != null && !changed(prev.points, f.points)) continue;
+    if (prev != null && prev.width === f.width && !changed(prev.points, f.points))
+      continue;
     taken.push(...runsOf(f.points, reach(f.width)));
     if (prev != null) freed.push(...runsOf(prev.points, reach(prev.width)));
   }

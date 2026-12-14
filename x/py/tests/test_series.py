@@ -95,6 +95,48 @@ class TestSeries:
         assert s[2] == 3
         assert s.data_type == telem.DataType.INT64
 
+    def test_construction_from_np_float64_list(self) -> None:
+        """Should build a FLOAT64 series from a typed list of NumPy float64"""
+        d: list[np.float64] = [np.sin(np.float64(x)) for x in (0.0, 1.0)]
+        s = telem.Series(d)
+        assert s.data_type == telem.DataType.FLOAT64
+        assert list(s) == [0.0, np.sin(1.0)]
+
+    def test_construction_from_np_int32_list(self) -> None:
+        """Should build an INT32 series from a typed list of NumPy int32"""
+        d: list[np.int32] = [np.int32(1), np.int32(-2)]
+        s = telem.Series(d)
+        assert s.data_type == telem.DataType.INT32
+        assert list(s) == [1, -2]
+
+    def test_construction_from_np_uint8_list(self) -> None:
+        """Should build a UINT8 series from a typed list of NumPy uint8"""
+        d: list[np.uint8] = [np.uint8(255)]
+        s = telem.Series(d)
+        assert s.data_type == telem.DataType.UINT8
+        assert list(s) == [255]
+
+    def test_construction_from_np_bool_list(self) -> None:
+        """Should build a BOOLEAN series from a typed list of NumPy bool_"""
+        d: list[np.bool_] = [np.True_, np.False_]
+        s = telem.Series(d)
+        assert s.data_type == telem.DataType.BOOLEAN
+        assert list(s) == [True, False]
+
+    def test_construction_from_mixed_np_list(self) -> None:
+        """Should promote a list that mixes NumPy scalar types"""
+        d: list[np.number[Any]] = [np.float32(1.5), np.int16(2)]
+        s = telem.Series(d)
+        assert s.data_type == telem.DataType.FLOAT32
+        assert list(s) == [1.5, 2.0]
+
+    @pytest.mark.parametrize("data", [[1, 2**40], 2**40, [telem.Timestamp(2**40)]])
+    def test_python_ints_to_int64(self, data: telem.CrudeSeries) -> None:
+        """Should hold Python ints as 64-bit samples on every platform"""
+        arr = telem.Series(data).to_numpy()
+        assert arr.dtype == np.int64
+        assert arr[-1] == 2**40
+
     def test_construction_from_series(self) -> None:
         """Should correctly construct the telem.Series from another telem.Series"""
         d = telem.Series([1, 2, 3], data_type=telem.DataType.INT8, alignment=12)
@@ -498,10 +540,21 @@ class TestSeries:
         assert s.data_type == telem.DataType.TIMESTAMP
         assert list(s) == [telem.Timestamp(10**9), telem.Timestamp(2 * 10**9)]
 
-    def test_construction_from_datetime64_out_of_range(self) -> None:
+    @pytest.mark.parametrize(
+        ("value", "unit"),
+        [("3000-01-01", "s"), ("1000-01-01", "D"), ("3000", "Y"), ("3000-01", "M")],
+    )
+    def test_construction_from_datetime64_out_of_range(
+        self, value: str, unit: str
+    ) -> None:
         """Should reject a datetime64 that does not fit in nanoseconds"""
         with pytest.raises(OverflowError):
-            telem.Series(np.array(["3000-01-01"], dtype="datetime64[s]"))
+            telem.Series(np.array([value], dtype=f"datetime64[{unit}]"))
+
+    def test_construction_from_datetime64_with_nat(self) -> None:
+        """Should keep a NaT beside an in-range datetime64 of a coarse unit"""
+        s = telem.Series(np.array(["1970-01-02", "NaT"], dtype="datetime64[D]"))
+        assert s[0] == telem.Timestamp(86_400 * 10**9)
 
     def test_construction_from_datetime64_list(self) -> None:
         """Should build a timestamp series from a list of datetime64"""
@@ -1384,6 +1437,47 @@ class TestArrayOperators:
         """Should not be hashable, like a NumPy array"""
         with pytest.raises(TypeError):
             hash(create())
+
+
+class _Deferring:
+    """An operand that takes over every NumPy ufunc it is part of."""
+
+    def __array_ufunc__(self, ufunc: np.ufunc, method: str, *args: Any) -> Any:
+        return ("deferred", ufunc.__name__)
+
+
+@pytest.mark.telem
+@pytest.mark.series
+class TestArrayOperatorOperands:
+    @pytest.mark.parametrize(
+        "data",
+        [
+            np.array([2**63 + 1, 2**64 - 1], dtype=np.uint64),
+            np.array([0.7, 2.5], dtype=np.float32),
+            np.array([7, 9], dtype=np.int8),
+        ],
+    )
+    def test_divmod_python_scalar(self, data: np.ndarray) -> None:
+        """Should keep the dtype and exact values of NumPy when the other operand of
+        divmod is a Python scalar
+        """
+        s = telem.Series(data)
+        for got, want in (
+            (divmod(s, 3), np.divmod(data, 3)),
+            (divmod(3, s), np.divmod(3, data)),
+        ):
+            for g, w in zip(got, want, strict=True):
+                assert g.dtype == w.dtype
+                assert np.array_equal(g, w)
+
+    def test_defers_to_operand(self) -> None:
+        """Should let an operand that overrides NumPy ufuncs handle divmod and @"""
+        s = _series()
+        d: Any = _Deferring()
+        assert divmod(s, d) == ("deferred", "divmod")
+        assert divmod(d, s) == ("deferred", "divmod")
+        assert s @ d == ("deferred", "matmul")
+        assert d @ s == ("deferred", "matmul")
 
 
 @pytest.mark.telem

@@ -1,0 +1,53 @@
+[
+  {
+    "module": "core",
+    "package": "github.com/synnaxlabs/synnax/pkg/distribution/channel",
+    "name": "ErrClockLeaseUnbound",
+    "caller": "sy-7064-open-each-cesium-writer-on-time-groups"
+  },
+  {
+    "module": "core",
+    "package": "github.com/synnaxlabs/synnax/pkg/distribution/channel",
+    "name": "ErrClockKeysHalfUsed",
+    "caller": "sy-7064-open-each-cesium-writer-on-time-groups"
+  },
+  {
+    "module": "core",
+    "package": "github.com/synnaxlabs/synnax/pkg/distribution/channel",
+    "name": "ErrClockKeysUsedUp",
+    "caller": "sy-7064-open-each-cesium-writer-on-time-groups"
+  },
+  {
+    "module": "core",
+    "package": "github.com/synnaxlabs/synnax/pkg/distribution/channel",
+    "name": "ClockLease",
+    "caller": "sy-7064-open-each-cesium-writer-on-time-groups"
+  },
+  {
+    "module": "core",
+    "package": "github.com/synnaxlabs/synnax/pkg/distribution/channel",
+    "name": "NewClockLease",
+    "caller": "sy-7064-open-each-cesium-writer-on-time-groups"
+  },
+  {
+    "module": "core",
+    "package": "github.com/synnaxlabs/synnax/pkg/distribution/channel",
+    "receiver": "ClockLease",
+    "name": "Bind",
+    "caller": "sy-7064-open-each-cesium-writer-on-time-groups"
+  },
+  {
+    "module": "core",
+    "package": "github.com/synnaxlabs/synnax/pkg/distribution/channel",
+    "receiver": "ClockLease",
+    "name": "Take",
+    "caller": "sy-7064-open-each-cesium-writer-on-time-groups"
+  },
+  {
+    "module": "core",
+    "package": "github.com/synnaxlabs/synnax/pkg/distribution/channel",
+    "receiver": "ClockLease",
+    "name": "Run",
+    "caller": "sy-7064-open-each-cesium-writer-on-time-groups"
+  }
+]

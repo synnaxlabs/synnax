@@ -161,14 +161,20 @@ func editAt[V any](
 	return next, nil
 }
 
-// Edit applies fn to the JSON form of doc and decodes the result into a new D. The
-// decode rejects members that D does not have, so an action outside D fails. Edit also
-// rejects a result that drops a member D holds, since D would fill it with a zero value
-// that a client replaying the action does not hold. Edit returns the error of fn, or an
-// error wrapping validate.ErrValidation when doc does not encode or the result does not
-// decode.
-func Edit[D any](doc D, fn func(map[string]any) error) (D, error) {
+// Edit applies the action to the JSON form of doc and decodes the result into a new D.
+// It refuses an action whose top-level field is not a member of D: D may hold only part
+// of a record, and a client that holds the rest would apply what Edit skips. Below that
+// field, D and the clients share types, so the decode rejects a member that D does not
+// have, and a remove or a move that finds nothing does nothing. Edit also rejects a
+// result that drops a member D holds, since D would fill it with a zero value that a
+// client replaying the action does not hold. Edit returns the error of the action, or
+// an error wrapping validate.ErrValidation when the action's field is not a member of
+// D, doc does not encode, or the result does not decode.
+func Edit[D any](doc D, a Action) (D, error) {
 	var zero D
+	if err := checkMember[D](a); err != nil {
+		return zero, err
+	}
 	b, err := json.Marshal(doc)
 	if err != nil {
 		return zero, errors.Wrapf(validate.ErrValidation, "encoding document: %s", err)
@@ -177,7 +183,7 @@ func Edit[D any](doc D, fn func(map[string]any) error) (D, error) {
 	if err = json.Unmarshal(b, &m); err != nil {
 		return zero, errors.Wrapf(validate.ErrValidation, "decoding document: %s", err)
 	}
-	if err = fn(m); err != nil {
+	if err = a.Apply(m); err != nil {
 		return zero, err
 	}
 	if b, err = json.Marshal(m); err != nil {
@@ -202,6 +208,26 @@ func Edit[D any](doc D, fn func(map[string]any) error) (D, error) {
 		)
 	}
 	return next, nil
+}
+
+// checkMember returns the error of Cursor.UnknownField when the top-level field of the
+// action is not a member of D. An empty path passes, for the action to refuse.
+func checkMember[D any](a Action) error {
+	c := a.cursor()
+	if c.Done() {
+		return nil
+	}
+	b, err := json.Marshal(map[string]any{c.Segment(): nil})
+	if err != nil {
+		return errors.Wrapf(validate.ErrValidation, "encoding field: %s", err)
+	}
+	var d D
+	// Any other error, such as a type that refuses null, means that D has the member.
+	err = json.Unmarshal(b, &d, json.RejectUnknownMembers(true))
+	if errors.Is(err, json.ErrUnknownName) {
+		return c.UnknownField()
+	}
+	return nil
 }
 
 // missing returns the path of a member that want holds and got lacks or holds as null,

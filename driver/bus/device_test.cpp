@@ -14,8 +14,6 @@
 
 #include "gtest/gtest.h"
 
-#include "client/cpp/udp/json.gen.h"
-#include "client/cpp/udp/types.gen.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/net/json.gen.h"
@@ -35,7 +33,11 @@ public:
         return {{}, x::errors::NIL};
     }
 
-    x::errors::Error write(std::span<const std::uint8_t>, x::telem::TimeSpan) override {
+    x::errors::Error write(
+        std::span<const std::uint8_t>,
+        transport::FrameKind,
+        x::telem::TimeSpan
+    ) override {
         return x::errors::NIL;
     }
 };
@@ -51,7 +53,7 @@ Devices<Properties> idle_devices() {
     );
 }
 
-/// @brief parses the stored properties of a device, as retrieve_device does.
+/// @brief returns a device whose properties parse from stored.
 template<typename Properties>
 Device<Properties> device(const x::json::json &stored) {
     x::json::Parser parser(stored);
@@ -81,14 +83,6 @@ const x::json::json SERVER = {{"host", "localhost"}, {"port", 4000}};
 /// address carries other fields.
 TEST(DevicesTest, SharesTCPConnectionAcrossStoredChannels) {
     expect_shared_across_read<x::net::Endpoint>(SERVER);
-}
-
-/// @brief it should let two tasks share the socket of a UDP device after a deploy
-/// changes the channels that the device stores.
-TEST(DevicesTest, SharesUDPSocketAcrossStoredChannels) {
-    expect_shared_across_read<synnax::udp::Properties>(
-        {{"local_address", "127.0.0.1"}, {"local_port", 5032}}
-    );
 }
 
 /// @brief it should refuse a second task that opens the device with other settings.

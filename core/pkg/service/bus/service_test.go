@@ -1197,7 +1197,6 @@ var _ = Describe("Hooks", func() {
 	})
 
 	Describe("Unframed", func() {
-		// setFraming sets the framing of the ICD to SLIP.
 		setFraming := func(ctx context.Context) {
 			GinkgoHelper()
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

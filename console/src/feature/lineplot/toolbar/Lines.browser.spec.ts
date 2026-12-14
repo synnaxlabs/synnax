@@ -28,6 +28,7 @@ import {
 import { Toolbar } from "@/feature/lineplot/toolbar";
 import { findButton } from "@/platform/modals/testutil";
 import {
+  dragHandle,
   findDialogTriggerByText,
   findIconButton,
   getIconButton,
@@ -154,6 +155,20 @@ describe("lineplot/toolbar/Lines", () => {
     await waitFor(async () => {
       const plot = await client.lineplots.retrieve(key);
       expect(plot.lines.find((l) => l.key === lineKey)?.strokeWidth).toBe(5);
+    });
+  });
+
+  it("rounds a stroke width drag to a whole number of pixels", async () => {
+    const { key, lineKey } = await renderLinesTab();
+    await screen.findByText("Min/max");
+    const input = screen.getByDisplayValue("2");
+    // Past the 15 px threshold, the width changes by a tenth of each pixel.
+    const { release } = dragHandle(input, 15 + 7);
+    await waitFor(() => expect(input).toHaveProperty("value", "3"));
+    release();
+    await waitFor(async () => {
+      const plot = await client.lineplots.retrieve(key);
+      expect(plot.lines.find((l) => l.key === lineKey)?.strokeWidth).toBe(3);
     });
   });
 

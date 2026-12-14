@@ -11,6 +11,7 @@ package tree
 
 import (
 	"context"
+	"maps"
 	"slices"
 
 	"github.com/synnaxlabs/gorp"
@@ -18,7 +19,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
+	"golang.org/x/text/unicode/norm"
 )
 
 // PlanMove returns the plan of the move of the channels keys to the channel folder to,
@@ -28,58 +32,66 @@ import (
 // entry with the effect retarget, or keep when picked, and the choices retarget and
 // keep. The tombstone is an entry with the effect delete and its path, and offers no
 // choice. A record that holds the deleted channel only through links that a heal leaves
-// counts in Plan.Kept. A pick that its entry does not offer, or a folder that is not a
-// channel folder, fails with a validation error.
+// counts in Plan.Kept. A free index that the move deletes, as channel.Service.Displaced
+// reports, is an entry with the effect delete, and offers no choice. Each Arc and
+// calculation whose text names a moved channel by its path, or by a bare name when the
+// move puts the channel in a folder, is an entry, as PlanRenameGroup lists it. A pick
+// that no entry of its record offers, or a folder that is not a channel folder, fails
+// with a validation error. pass is what PrepareMove prepared, or nil.
 func (s *Service) PlanMove(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	keys []channel.Key,
 	to *group.Key,
+	pass *TextPass,
 	opts impact.PlanOptions,
 ) (impact.Plan, error) {
 	chosen, err := impact.NewPicks(opts)
 	if err != nil {
 		return impact.Plan{}, err
 	}
-	p, _, err := s.planMove(ctx, snap, keys, to, chosen)
+	p, _, _, err := s.planMove(ctx, snap, keys, to, pass, chosen)
 	if err != nil {
 		return impact.Plan{}, err
 	}
-	p.Token = impact.Token(moveChange, p.Records, p)
+	if p.Token, err = s.token(ctx, snap, moveChange, p); err != nil {
+		return impact.Plan{}, err
+	}
 	return p, nil
 }
 
 // ApplyMove moves the channels keys to the channel folder to in tx, or out of any
-// folder for nil, and heals each tombstone at a new path with the picks of opts, as
-// PlanMove plans. It plans the move in tx, as PlanMove does, and fails with an
-// impact.PlanChangedError before any write when opts.Token names another plan. An empty
-// token skips the check. With no picks and no token, the plan it returns holds no
-// entries; otherwise it holds the entries that it applied. A channel whose new path
-// holds a channel fails the move, as channel.Writer.SetGroup does.
+// folder for nil, edits the text that names their paths, heals each tombstone at a new
+// path, with the picks of opts, and deletes each free index, as PlanMove plans. It
+// plans the move in tx, as PlanMove does, and fails with an impact.PlanChangedError
+// before any write when opts.Token names another plan. An empty token skips the check.
+// With no picks and no token, the plan it returns holds no entries; otherwise it holds
+// the entries that it applied. A channel whose new path holds a channel that the plan
+// does not delete fails the move, as channel.Writer.SetGroup does.
 func (s *Service) ApplyMove(
 	ctx context.Context,
 	tx gorp.Tx,
 	keys []channel.Key,
 	to *group.Key,
+	pass *TextPass,
 	opts impact.ApplyOptions,
 ) (impact.Plan, error) {
 	chosen, err := impact.NewPicks(impact.PlanOptions{Picks: opts.Picks})
 	if err != nil {
 		return impact.Plan{}, err
 	}
-	p, h, err := s.planMove(ctx, tx, keys, to, chosen)
+	p, h, t, err := s.planMove(ctx, tx, keys, to, pass, chosen)
 	if err != nil {
 		return impact.Plan{}, err
 	}
-	if opts.Token != "" {
-		if t := impact.Token(moveChange, p.Records, p); t != opts.Token {
-			p.Token = t
-			return impact.Plan{}, impact.PlanChangedError{Plan: p}
-		}
-		p.Token = opts.Token
+	if p, err = s.check(ctx, tx, moveChange, p, opts.Token); err != nil {
+		return impact.Plan{}, err
 	}
 	w := s.cfg.Channel.NewWriter(tx)
 	if err = w.SetGroup(ctx, to, keys...); err != nil {
+		return impact.Plan{}, err
+	}
+	if err = t.apply(ctx, tx, s.cfg.TextHolders); err != nil {
 		return impact.Plan{}, err
 	}
 	if err = h.apply(ctx, w, s.cfg.RecordOf); err != nil {
@@ -91,18 +103,40 @@ func (s *Service) ApplyMove(
 	return p, nil
 }
 
+// PrepareMove prepares the text part of the plan of the move of the channels keys to
+// the folder to, outside the write lock, for PlanMove and ApplyMove.
+func (s *Service) PrepareMove(
+	ctx context.Context,
+	keys []channel.Key,
+	to *group.Key,
+) (*TextPass, error) {
+	return s.prepare(ctx, func(snap gorp.Snapshot) (change, error) {
+		return s.movePaths(ctx, snap, keys, to)
+	})
+}
+
 // Dispatch applies acts to the channel with key in tx, as channel.Writer.Apply does,
 // with dispatchKey on their broadcast. When the actions change the path of the channel,
-// or of the index that it takes along, it heals the tombstone at each new path with the
-// defaults, as a move with no picks does.
+// or of the index that it takes along, it edits the text that names the old path, and
+// heals the tombstone at each new path with the defaults, as an apply of the rename or
+// move with no picks does. pass is what PrepareDispatch prepared, or nil.
 func (s *Service) Dispatch(
 	ctx context.Context,
 	tx gorp.Tx,
 	dispatchKey string,
 	key channel.Key,
+	pass *TextPass,
 	acts ...channel.Action,
 ) ([]channel.Action, error) {
-	before, err := s.reach(ctx, tx, key)
+	c, err := s.dispatchChannelPaths(ctx, tx, key, acts)
+	if err != nil {
+		return nil, err
+	}
+	holders, err := s.checkTexts(ctx, tx, c, pass)
+	if err != nil {
+		return nil, err
+	}
+	_, t, err := mergeTexts(nil, holders, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -111,70 +145,86 @@ func (s *Service) Dispatch(
 	if err != nil {
 		return nil, err
 	}
-	after, err := s.retrieve(ctx, tx, channel.KeysFromChannels(before))
-	if err != nil {
-		return nil, err
-	}
-	var moved []channel.Key
-	for _, b := range before {
-		if a := after[b.Key()]; a.Name != b.Name || !sameGroup(a.Group, b.Group) {
-			moved = append(moved, b.Key())
-		}
-	}
-	if len(moved) == 0 {
+	if len(c.channels) == 0 {
 		return computed, nil
 	}
-	if err = w.Heal(ctx, nil, moved...); err != nil {
+	if err = t.apply(ctx, tx, s.cfg.TextHolders); err != nil {
+		return nil, err
+	}
+	if err = w.Heal(ctx, nil, slices.Sorted(maps.Keys(c.channels))...); err != nil {
 		return nil, err
 	}
 	return computed, nil
 }
 
-// reach returns the channel with key and, when it is calculated and has an index of its
-// own, that index, as snap sees them.
-func (s *Service) reach(
+// PrepareDispatch prepares the text part of Dispatch's apply of acts to the channel
+// key, outside the write lock. It returns nil when no channel has the key, which
+// Dispatch then refuses.
+func (s *Service) PrepareDispatch(
+	ctx context.Context,
+	key channel.Key,
+	acts ...channel.Action,
+) (*TextPass, error) {
+	p, err := s.prepare(ctx, func(snap gorp.Snapshot) (change, error) {
+		return s.dispatchChannelPaths(ctx, snap, key, acts)
+	})
+	if errors.Is(err, query.ErrNotFound) {
+		return nil, nil
+	}
+	return p, err
+}
+
+// dispatchChannelPaths returns the change of the apply of acts to the channel key, with
+// the index that a move takes along, as snap sees it.
+func (s *Service) dispatchChannelPaths(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	key channel.Key,
-) ([]channel.Channel, error) {
-	var ch channel.Channel
+	acts []channel.Action,
+) (change, error) {
+	var prev channel.Channel
 	if err := s.cfg.Channel.NewRetrieve().
 		Where(channel.MatchKeys(key)).
-		Entry(&ch).
+		Entry(&prev).
 		Exec(ctx, snap); err != nil {
-		return nil, err
+		return change{}, err
 	}
-	if !ch.IsCalculated() || ch.LocalIndex == 0 {
-		return []channel.Channel{ch}, nil
+	next, err := channel.Reduce(prev, acts...)
+	if err != nil {
+		return change{}, err
 	}
-	var idx channel.Channel
-	if err := s.cfg.Channel.NewRetrieve().
-		Where(channel.MatchKeys(ch.Index())).
-		Entry(&idx).
-		Exec(ctx, snap); err != nil {
-		return nil, err
+	name := norm.NFC.String(next.Name)
+	if sameGroup(prev.Group, next.Group) {
+		return s.renamePaths(ctx, snap, key, name)
 	}
-	return []channel.Channel{ch, idx}, nil
-}
-
-// retrieve returns the channels with keys by key, as snap sees them.
-func (s *Service) retrieve(
-	ctx context.Context,
-	snap gorp.Snapshot,
-	keys []channel.Key,
-) (map[channel.Key]channel.Channel, error) {
-	var channels []channel.Channel
-	if err := s.cfg.Channel.NewRetrieve().
-		Where(channel.MatchKeys(keys...)).
-		Entries(&channels).
-		Exec(ctx, snap); err != nil {
-		return nil, err
+	if next.Group != nil {
+		exists, err := s.cfg.Group.NewRetrieve().
+			Where(group.MatchKeys(*next.Group)).
+			Exists(ctx, snap)
+		if err != nil || !exists {
+			// The channel writer refuses a move into a folder that does not exist.
+			return change{}, err
+		}
 	}
-	byKey := make(map[channel.Key]channel.Channel, len(channels))
-	for _, c := range channels {
-		byKey[c.Key()] = c
+	c, err := s.movePaths(ctx, snap, []channel.Key{key}, next.Group)
+	if err != nil || name == prev.Name {
+		return c, err
 	}
-	return byKey, nil
+	from, err := folderPath(ctx, snap, prev.Group)
+	if err != nil {
+		return change{}, err
+	}
+	to, err := folderPath(ctx, snap, next.Group)
+	if err != nil {
+		return change{}, err
+	}
+	m := pathMove{from: join(from, prev.Name), to: join(to, name)}
+	m.bare = m.to
+	c.channels[key] = m
+	if !s.readable(m.to) {
+		c.rebind = addRebind(c.rebind, prev.Name, key)
+	}
+	return c, nil
 }
 
 // sameGroup reports whether a and b name the same folder, or both name none.
@@ -186,19 +236,21 @@ func sameGroup(a, b *group.Key) bool {
 }
 
 // planMove returns the plan of the move of keys to to with chosen, as PlanMove
-// describes, with no token, and the heals that applying it makes.
+// describes, with no token, the heals that applying it makes, and its text part,
+// checked against pass.
 func (s *Service) planMove(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	keys []channel.Key,
 	to *group.Key,
+	pass *TextPass,
 	chosen impact.Picks,
-) (impact.Plan, healing, error) {
+) (impact.Plan, healing, texting, error) {
 	records := channel.ResourceIDsFromKeys(keys)
 	if to != nil {
 		_, folder, err := s.channelFolders(ctx, snap, []group.Key{*to})
 		if err != nil {
-			return impact.Plan{}, healing{}, err
+			return impact.Plan{}, healing{}, texting{}, err
 		}
 		records = append(records, folder...)
 	}
@@ -208,9 +260,21 @@ func (s *Service) planMove(
 	}
 	h, err := s.planHeals(ctx, snap, moves, nil, &chosen)
 	if err != nil {
-		return impact.Plan{}, healing{}, err
+		return impact.Plan{}, healing{}, texting{}, err
 	}
-	return impact.Plan{Records: records, Entries: h.entries, Kept: h.kept}, h, nil
+	c, err := s.movePaths(ctx, snap, keys, to)
+	if err != nil {
+		return impact.Plan{}, healing{}, texting{}, err
+	}
+	holders, err := s.checkTexts(ctx, snap, c, pass)
+	if err != nil {
+		return impact.Plan{}, healing{}, texting{}, err
+	}
+	entries, t, err := mergeTexts(h.entries, holders, &chosen)
+	if err != nil {
+		return impact.Plan{}, healing{}, texting{}, err
+	}
+	return impact.Plan{Records: records, Entries: entries, Kept: h.kept}, h, t, nil
 }
 
 // healing is the plan of the heals of a move, and what applying it leaves.
@@ -218,7 +282,8 @@ type healing struct {
 	// heals are the heals that the move makes.
 	heals []channel.Heal
 	// entries are the entries of the records that hold a healed tombstone's deleted
-	// channel, and of the healed tombstones, sorted by record.
+	// channel, of the healed tombstones, and of the free indexes that the move deletes,
+	// sorted by record.
 	entries []impact.Entry
 	// kept is the number of records that hold a deleted channel only through links that
 	// a heal leaves.
@@ -229,8 +294,9 @@ type healing struct {
 
 // planHeals returns the heals that moving each channel of moves to the folder that it
 // maps to, and renaming each channel of renames to the name that it maps to, make, as
-// snap sees them, with their entries. A holder's entry takes the pick of chosen, or
-// offers no choice when chosen is nil.
+// snap sees them, with their entries and an entry with the effect delete for each free
+// index that the move deletes. A holder's entry takes the pick of chosen, or offers no
+// choice when chosen is nil.
 func (s *Service) planHeals(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -238,14 +304,23 @@ func (s *Service) planHeals(
 	renames map[channel.Key]string,
 	chosen *impact.Picks,
 ) (healing, error) {
-	heals, err := s.cfg.Channel.Heals(ctx, snap, moves, renames)
-	if err != nil || len(heals) == 0 {
+	displaced, err := s.cfg.Channel.Displaced(ctx, snap, moves)
+	if err != nil {
 		return healing{}, err
 	}
-	h := healing{heals: heals}
+	var h healing
+	for _, k := range displaced {
+		h.entries = append(h.entries, impact.Entry{
+			Record: channel.ResourceID(k),
+			Effect: impact.EffectDelete,
+		})
+	}
+	if h.heals, err = s.cfg.Channel.Heals(ctx, snap, moves, renames); err != nil {
+		return healing{}, err
+	}
 	listed := make(set.Set[resource.ID])
-	tombstones := make([]channel.Tombstone, len(heals))
-	for i, heal := range heals {
+	tombstones := make([]channel.Tombstone, len(h.heals))
+	for i, heal := range h.heals {
 		tombstones[i] = heal.Tombstone
 		for _, holder := range heal.Holders {
 			record := s.cfg.RecordOf(holder)
@@ -256,9 +331,7 @@ func (s *Service) planHeals(
 			if chosen != nil {
 				e.Choices = []impact.Effect{impact.EffectRetarget, impact.EffectKeep}
 				e.Default = new(impact.EffectRetarget)
-				if e.Effect, err = chosen.Of(e); err != nil {
-					return healing{}, err
-				}
+				e.Effect = chosen.Of(e)
 			}
 			listed.Add(record)
 			if e.Effect == impact.EffectKeep {
@@ -271,7 +344,7 @@ func (s *Service) planHeals(
 		}
 	}
 	kept := make(set.Set[resource.ID])
-	for _, heal := range heals {
+	for _, heal := range h.heals {
 		for _, holder := range heal.Kept {
 			if record := s.cfg.RecordOf(holder); !listed.Contains(record) {
 				kept.Add(record)

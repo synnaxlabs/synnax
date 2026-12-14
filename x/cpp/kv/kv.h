@@ -56,13 +56,10 @@ public:
     static std::pair<std::shared_ptr<KV>, errors::Error>
     open_file(const JSONFileConfig &config);
 
-    /// @brief implements KV.
     errors::Error set(const std::string &key, const std::string &value) override;
 
-    /// @brief implements KV.
     errors::Error get(const std::string &key, std::string &value) override;
 
-    /// @brief implements KV.
     errors::Error del(const std::string &key) override;
 
     JSONFile(

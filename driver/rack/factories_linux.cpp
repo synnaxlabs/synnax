@@ -34,7 +34,7 @@ void configure_ni(
 
 void configure_can(const Config &config, FactoryList &factories) {
     configure_integration(config, factories, can::INTEGRATION_NAME, [] {
-        return can::create_factory(can::socketcan::open);
+        return can::create_factory(std::make_shared<can::socketcan::Backend>());
     });
 }
 }

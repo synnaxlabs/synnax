@@ -9,7 +9,7 @@
  * included in the file licenses/APL.txt.
  */
 
-/* ITEM_HEIGHT in Select.tsx matches the height. */
+/* ITEM_HEIGHT in createTypedList matches the height. */
 .console-tcp-server-select__item {
     gap: 1.5rem;
     height: 8rem;
@@ -18,12 +18,6 @@
 
 .console-tcp-server-select__item-text {
     gap: 0.5rem;
-    min-width: 0;
-}
-
-.console-tcp-server-select__item-name,
-.console-tcp-server-select__item-location {
-    max-width: 100%;
     min-width: 0;
 }
 

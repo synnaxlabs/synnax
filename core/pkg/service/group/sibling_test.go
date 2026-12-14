@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/encoding/orc"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -114,4 +115,15 @@ var _ = Describe("NewMemberIndex", func() {
 		Expect(create(ctx, member{Key: "2", Group: uuid.Nil(), Name: "pt"})).
 			To(MatchError(query.ErrUniqueViolation))
 	})
+
+	It("Should name the sibling space of its scope and the sibling in a clash",
+		func(ctx SpecContext) {
+			stand := folder(ctx, "stand", nil)
+			Expect(create(ctx, member{Key: "1", Group: stand.Key, Name: "pt"})).
+				To(Succeed())
+			err := create(ctx, member{Key: "2", Group: stand.Key, Name: "pt"})
+			clash := MustBeOk(errors.AsType[gorp.UniqueError](err))
+			Expect(clash.Space).To(Equal(group.SiblingSpace(resource.TypeChannel)))
+			Expect(clash.Value).To(Equal(group.Sibling{Parent: stand.Key, Name: "pt"}))
+		})
 })

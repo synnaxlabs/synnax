@@ -62,15 +62,11 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     await createAlertTask(client, pagerdutyRack.key, "Pressurant alerts", onCall.key);
     await createAlertTask(client, pagerdutyRack.key, "Facility alerts", facilities.key);
     const [siftRack] = await client.racks.retrieve({ integrations: "sift" });
-    await client.devices.create({
-      key: "sift",
-      name: "Sift",
-      make: "sift",
-      model: "sift",
-      location: "grpc-api.siftstack.com:443",
+    await client.sift.environments.create({
       rack: siftRack.key,
-      configured: true,
-      properties: { uri: "grpc-api.siftstack.com:443", api_key: sift.key },
+      name: "Sift",
+      address: { host: "grpc-api.siftstack.com" },
+      apiKey: sift.key,
     });
     const panels = await client.panels.retrieve({});
     await client.panels.delete(
@@ -83,7 +79,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     await session.waitFor(item.getByText("Used by 2", { exact: true }));
     await session.click(item.getByText("Used by 2", { exact: true }), { zoom: false });
     await session.waitFor(page.getByText("Pressurant alerts", { exact: true }).last());
-    await session.moveTo({ x: 26, y: 600 });
+    await session.moveTo(capture.NAV_PARK);
     await session.settle(1200);
     await session.still("window");
   } finally {

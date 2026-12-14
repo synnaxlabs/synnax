@@ -10,18 +10,16 @@
 import type { schematic } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uuid, xy } from "@synnaxlabs/x";
-import { act, render, renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import type {
   ClipboardEvent as ReactClipboardEvent,
   FC,
   PropsWithChildren,
-  ReactElement,
 } from "react";
 import { assert, describe, expect, it, vi } from "vitest";
 
-import { Errors } from "@/errors";
 import { Schematic } from "@/schematic";
-import { createAsyncSynnaxWrapper } from "@/testutil";
+import { createAsyncSynnaxWrapper, renderResolved } from "@/testutil";
 
 // preventDefault is a vi.fn() mock here, so passing it to expect() loses no
 // `this` binding — the unbound-method warning does not apply.
@@ -82,28 +80,12 @@ const createSchematic = async (
   });
 };
 
-// Populates the Flux store with the schematic at `key`. Uses a single-hook
-// bootstrap component so the suspending `useEnsure` is not followed by
-// additional hooks — that shape trips a React 19 concurrent-replay warning.
+// Populates the Flux store with the schematic at `key`.
 const loadSchematic = async (
   Wrapper: FC<PropsWithChildren>,
   key: string,
 ): Promise<void> => {
-  const Bootstrap = (): ReactElement => {
-    Schematic.useEnsure({ key });
-    return <div data-testid="loaded" />;
-  };
-  let utils!: ReturnType<typeof render>;
-  await act(async () => {
-    utils = render(
-      <Wrapper>
-        <Errors.SuspenseBoundary loading={null}>
-          <Bootstrap />
-        </Errors.SuspenseBoundary>
-      </Wrapper>,
-    );
-  });
-  await utils.findByTestId("loaded");
+  await renderResolved(() => Schematic.useEnsure({ key }), Wrapper);
 };
 
 const scoped = (Wrapper: FC<PropsWithChildren>, key: string): FC<PropsWithChildren> => {

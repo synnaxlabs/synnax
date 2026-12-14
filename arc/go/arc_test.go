@@ -229,8 +229,7 @@ var _ = Describe("Arc", func() {
 		return ir.Member{}, false
 	}
 
-	// isStageMember reports whether the member wraps a parallel scope
-	// (mirrors the old Step.IsStage).
+	// isStageMember reports whether the member wraps a parallel scope.
 	isStageMember := func(m ir.Member) bool {
 		return m.Scope != nil && m.Scope.Mode == ir.ScopeModeParallel
 	}
@@ -505,12 +504,12 @@ sequence main {
 		Expect(ok).To(BeFalse())
 
 		// press → stop transition comes from `press_pt > 50 => next`.
-		Expect(main.Transitions).ToNot(BeEmpty())
+		Expect(main.Transitions).To(HaveLen(1))
 
 		continuousEdges := lo.Filter(mod.Edges, func(e ir.Edge, _ int) bool {
 			return e.Kind == ir.EdgeKindContinuous
 		})
-		Expect(continuousEdges).ToNot(BeEmpty())
+		Expect(continuousEdges).To(HaveLen(3))
 	})
 
 	It("Should correctly generate strata for a loop", func(ctx SpecContext) {
@@ -598,8 +597,7 @@ sequence main {
 			inline stage {
 			    inline main
 			}`)
-		// Under the new IR the wait node is the only IR node; stages and
-		// entries no longer materialize as nodes.
+		// The wait node is the only IR node. Stages and entries are not nodes.
 		Expect(mod.Nodes).To(HaveLen(1))
 		Expect(mod.Nodes[0].Type).To(Equal("wait"))
 	})
@@ -738,7 +736,7 @@ sequence main {
 				Expect(isFlowMember(main.Steps[0])).To(BeTrue())
 				Expect(isFlowMember(main.Steps[1])).To(BeTrue())
 				// Auto-wired transitions connect the flow steps.
-				Expect(main.Transitions).ToNot(BeEmpty())
+				Expect(main.Transitions).To(HaveLen(2))
 			},
 		)
 
@@ -825,7 +823,7 @@ sequence main {
 			Expect(isStageMember(main.Steps[0])).To(BeTrue())
 			Expect(isFlowMember(main.Steps[1])).To(BeTrue())
 			Expect(isFlowMember(main.Steps[2])).To(BeTrue())
-			Expect(main.Transitions).ToNot(BeEmpty())
+			Expect(main.Transitions).To(HaveLen(3))
 		})
 	})
 

@@ -19,8 +19,10 @@ import { createPort, createPortRack } from "@/feature/serial/testutil";
 import { TCP } from "@/feature/tcp";
 import { createServer } from "@/feature/tcp/testutil";
 import { UDP } from "@/feature/udp";
-import { createUDPDevice } from "@/feature/udp/testutil";
-import { Bus } from "@/platform/bus";
+import { createSocket } from "@/feature/udp/testutil";
+import { WebSocket } from "@/feature/websocket";
+import { createServer as createWebSocketServer } from "@/feature/websocket/testutil";
+import type { Bus } from "@/platform/bus";
 import { ICD } from "@/platform/icd";
 import {
   createEntry,
@@ -82,12 +84,32 @@ const MAKES: Make[] = [
   {
     name: "UDP",
     task: UDP.Task,
-    channels: Bus.createDeviceChannels(UDP.Device.SCHEMAS),
-    createDevice: createUDPDevice,
+    channels: {
+      retrieve: async (client, key) => {
+        const { name, rack, reads, writes } = await client.udp.sockets.retrieve({
+          key,
+        });
+        const write = Object.fromEntries(
+          Object.entries(writes).map(([k, { channel }]) => [k, channel]),
+        );
+        return { key, name, rack, read: reads, write };
+      },
+    },
+    createDevice: createSocket,
+  },
+  {
+    name: "WebSocket",
+    task: WebSocket.Task,
+    channels: WebSocket.Server.CHANNELS,
+    createDevice: async (client) =>
+      await createWebSocketServer(
+        client,
+        (await client.racks.create({ name: uniqueName("websocket_rack") })).key,
+      ),
   },
 ];
 
-for (const { task } of MAKES) preloadForms(task.FORMS);
+await Promise.all(MAKES.map(async ({ task }) => await preloadForms(task.FORMS)));
 
 const client = createTestClient();
 

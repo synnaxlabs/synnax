@@ -133,7 +133,6 @@ class ConfigClient:
         return sequences, all_defs
 
     def _validate_unique_names(self, defs: list[TestDefinition]) -> None:
-        """Ensure no two test definitions produce the same string key."""
         seen: dict[str, TestDefinition] = {}
         for td in defs:
             key = str(td)
@@ -407,7 +406,6 @@ class ConfigClient:
                         and issubclass(obj, TestCase)
                         and obj is not TestCase
                         and obj.__module__ == module.__name__
-                        # skip classes with unimplemented @abstractmethod
                         and not inspect.isabstract(obj)
                     )
                 except (AttributeError, TypeError):

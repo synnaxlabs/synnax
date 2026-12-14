@@ -110,9 +110,9 @@ class SynnaxChannelSink:
 class LogClient:
     """Logging client with real-time or buffered emission modes.
 
-    In REALTIME mode, entries are emitted to all sinks immediately.
-    In BUFFERED mode, entries are stored in memory and only emitted
-    when dump() is called (intended for test cases that dump on failure).
+    In REALTIME mode, entries are emitted to all sinks immediately. In BUFFERED mode,
+    entries are stored in memory and only emitted when dump() is called, for test
+    cases that dump on failure.
     """
 
     def __init__(

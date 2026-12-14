@@ -114,6 +114,23 @@ describe("UsedBy.List", () => {
     expect(headings()).toEqual([null]);
   });
 
+  it("should order the numbers in the names of the uses by value", async () => {
+    const base = uniqueName("use");
+    const names = ["10", "2", "1"].map((n) => `${base}-${n}`);
+    const ranges = await Promise.all(names.map((n) => createRange(n)));
+    await renderList({
+      kind: "secret",
+      uses: ranges.map((r) => ({ id: ranger.resourceID(r.key) })),
+    });
+    await screen.findByText(names[0]);
+    const listed = screen.getAllByText((text) => text.startsWith(base));
+    expect(listed.map((el) => el.textContent)).toEqual([
+      `${base}-1`,
+      `${base}-2`,
+      `${base}-10`,
+    ]);
+  });
+
   it("should list the writes, then the reads, each under a heading with its count", async () => {
     const [reader, writer, other] = await Promise.all([
       createChannel(),

@@ -406,8 +406,7 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
     const std::optional<synnax::labjack::device::Key> device;
     /// @brief the serial number that the task opens the device by.
     std::string serial;
-    /// @brief the indexes of the channels in the task.
-    /// Dynamically populated by querying the Core.
+    /// @brief the indexes of the channels in the task, retrieved from the Core.
     std::set<synnax::channel::Key> indexes;
     /// @brief the number of samples per channel to connect on each call to read.
     const std::size_t samples_per_chan;
@@ -418,8 +417,7 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
     std::vector<std::string> registers;
     /// @brief the thermocouple channels, by their position in channels.
     std::vector<std::pair<size_t, const ThermocoupleChan *>> thermocouples;
-    /// @brief the model of device being read from.
-    /// Dynamically populated by querying the Core.
+    /// @brief the model of the device, retrieved from the Core.
     std::string dev_model;
     /// @brief a set of transforms to apply to the frame after reading. Applies
     /// scaling information to channels.
@@ -572,8 +570,7 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
     /// @param client - used to retrieve remote information about the task.
     /// @param task - the raw synnax task config.
     /// @param timing_cfg - the timing configuration for the task.
-    /// @returns the configuration an error. If the error is not NIL, the
-    /// configuration is invalid and should not be used.
+    /// @returns the configuration, or an error when it is not valid.
     static std::pair<ReadTaskConfig, x::errors::Error> parse(
         const std::shared_ptr<synnax::Synnax> &client,
         const synnax::task::Task &task,

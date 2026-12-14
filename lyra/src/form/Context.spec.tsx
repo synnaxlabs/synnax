@@ -125,7 +125,6 @@ describe("useContext", () => {
 
   describe("override behavior", () => {
     it("should use override even when context is null", () => {
-      // This should not throw even though we're outside a Form context
       const { result } = renderHook(() => Form.useContext(mockOverride));
 
       expect(result.current).toBe(mockOverride);

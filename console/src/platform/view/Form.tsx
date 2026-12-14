@@ -22,8 +22,6 @@ import {
 
 import { FormContext, useContext, useSearchContext } from "@/platform/view/context";
 
-const path = PView.formPath;
-
 /** The filter of the views of resource type T. */
 type WhereOf<T extends view.Type> = Extract<view.View, { type: T }>["where"];
 
@@ -65,13 +63,15 @@ export const Form = <
   onWhereChange,
   itemHeight,
 }: FormProps<K, E, T>): ReactElement | null => {
-  const { staticViews, getInitialView, resourceType } = useContext("View.Form");
+  const { staticViews, getInitialView, resourceType, selected } =
+    useContext("View.Form");
   if (resourceType !== type)
     throw new UnexpectedError(
       `A ${type} form cannot show the views of a ${resourceType} frame`,
     );
   // A frame shows only the views of its resource type, which is type.
-  const changeWhere = (where: view.View["where"]) => onWhereChange(where);
+  const changeWhere = (where: view.View["where"]) =>
+    onWhereChange(where as WhereOf<T> | undefined);
   const { term } = useSearchContext("View.Form");
   // The list of a new view starts with no term.
   const searchedRef = useRef("");
@@ -80,28 +80,27 @@ export const Form = <
     searchedRef.current = term;
     search(term);
   }, [term]);
+  const isStatic = staticViews.includes(selected);
   const { form } = PView.useForm({
-    query: null,
+    query: isStatic ? null : { key: selected },
     initialValues: getInitialView(),
     autoSave: true,
     beforeSave: async ({
       value,
     }: Flux.FormBeforeSaveParams<PView.FormQuery, typeof PView.formSchema>) => {
-      const { key, where } = value();
       // A saved view applies its where in useSetSynchronizer, which also applies remote
       // updates. A static view is not saved, so apply it here.
-      if (key == null || !staticViews.includes(key)) return true;
-      changeWhere(where);
+      if (!isStatic) return true;
+      changeWhere(value().where);
       return false;
     },
   });
-  const { get: getField } = form;
   const handleSet = (view: view.View) => {
-    if (view.key !== getField(path.key).value) return;
+    if (view.key !== selected) return;
     changeWhere(view.where);
   };
   PView.useSetSynchronizer(handleSet);
-  const [selected, setSelected] = useState<K[]>([]);
+  const [selectedItems, setSelectedItems] = useState<K[]>([]);
   const contextValue = { answered };
   return (
     <PForm.Form<typeof PView.formSchema> {...form}>
@@ -110,8 +109,8 @@ export const Form = <
         data={data}
         getItem={getItem}
         subscribe={subscribe}
-        onChange={setSelected}
-        value={selected}
+        onChange={setSelectedItems}
+        value={selectedItems}
         onFetchMore={more}
         virtual
         itemHeight={itemHeight}

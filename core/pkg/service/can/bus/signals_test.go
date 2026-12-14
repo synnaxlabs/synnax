@@ -36,11 +36,10 @@ var _ = Describe("Signals", Ordered, func() {
 
 	newBus := func() bus.Bus {
 		return bus.Bus{
-			Rack:      env.Rack.EmbeddedKey,
-			Name:      "Engine bus",
-			Backend:   bus.BackendSocketcan,
-			Interface: "can0",
-			Bitrate:   500000,
+			Rack:    env.Rack.EmbeddedKey,
+			Name:    "Engine bus",
+			Adapter: bus.Adapter{Variant: bus.SocketcanAdapter{Interface: "can0"}},
+			Bitrate: 500000,
 		}
 	}
 

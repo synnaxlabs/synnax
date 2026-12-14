@@ -47,6 +47,27 @@ class TestNIDeviceClient:
         one = client.ni.devices.retrieve(resource_name=first.resource_name, one=True)
         assert one.key == first.key
 
+    def test_retrieve_by_chassis(self, client: sy.Synnax, rack: sy.Rack) -> None:
+        """Should select the modules of a chassis with chassis, and the standalone
+        devices with nested set to false."""
+        chassis = _create_chassis(client, rack)
+        module = client.ni.devices.create(
+            ni.device.Device(
+                rack=rack.key,
+                name="NI 9205",
+                resource_name=str(uuid4()),
+                model="9205",
+                chassis=chassis.key,
+            )
+        )
+        standalone = _create_device(client, rack)
+        in_chassis = client.ni.devices.retrieve(chassis=chassis.key)
+        assert [d.key for d in in_chassis] == [module.key]
+        nested = client.ni.devices.retrieve(rack=rack.key, nested=True)
+        assert [d.key for d in nested] == [module.key]
+        on_rack = client.ni.devices.retrieve(rack=rack.key, nested=False)
+        assert [d.key for d in on_rack] == [standalone.key]
+
     def test_dispatch(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should apply the actions and keep the other fields."""
         dev = _create_device(client, rack)

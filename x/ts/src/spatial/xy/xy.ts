@@ -235,7 +235,8 @@ export const average = (...coordinates: Crude[]): XY => {
 /**
  * Calculates the miter vectors that offset the given path to a parallel path.
  * @param path - The path to calculate the miters for.
- * @param offset - The magnitude of the miter vectors.
+ * @param offset - The distance from the path to the parallel path. A miter at a turn
+ * is longer than offset.
  * @returns The miter vectors for the given path.
  * @throws if the path has exactly one point.
  */

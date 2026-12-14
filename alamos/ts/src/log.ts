@@ -22,10 +22,7 @@ export interface LogLevelFilterProps {
 
 type KV = record.Unknown | (() => record.Unknown);
 
-/**
- * LogLevelFilter is a function that returns true if the log at the given
- * level should be emitted.
- */
+/** LogLevelFilter returns true if the log at the given level should be emitted. */
 export type LogLevelFilter = (props: LogLevelFilterProps) => boolean;
 
 export const logThresholdFilter = (thresh: LogLevel): LogLevelFilter => {

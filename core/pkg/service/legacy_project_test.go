@@ -43,7 +43,7 @@ var _ = Describe("Legacy project bundles", func() {
 		ctx SpecContext, l *service.Layer, db *gorp.DB, path, filename string,
 	) project.Project {
 		GinkgoHelper()
-		b := MustSucceed(l.Bundle.Decode(ctx, LoadBundle(path), filename))
+		b := MustSucceed(l.Bundle.Decode(ctx, LoadBundle(path), filename, nil))
 		tx := db.OpenTx()
 		defer func() { Expect(tx.Close()).To(Succeed()) }()
 		p := MustSucceed(l.Bundle.Import(ctx, tx, b))
@@ -66,7 +66,14 @@ var _ = Describe("Legacy project bundles", func() {
 	) []resource.Resource {
 		GinkgoHelper()
 		ids := MustSucceed(l.Project.Children(ctx, db, key))
-		return MustSucceed(l.Resource.Retrieve(ctx, db, ids...))
+		return MustSucceed(
+			l.Resource.Retrieve(
+				ctx,
+				db,
+				func(resource.ID) bool { return true },
+				ids...,
+			),
+		)
 	}
 
 	typesOf := func(children []resource.Resource) []resource.Type {
@@ -175,7 +182,7 @@ var _ = Describe("Legacy project bundles", func() {
 			// import fails rather than dropping it quietly.
 			l, _ := openLayer(ctx)
 			Expect(l.Bundle.Decode(
-				ctx, LoadBundle(path), "Dropped.zip",
+				ctx, LoadBundle(path), "Dropped.zip", nil,
 			)).Error().To(SatisfyAll(
 				MatchError(ContainSubstring("98dbf43a")),
 				MatchError(ContainSubstring("not found")),

@@ -14,6 +14,12 @@ from collections.abc import Iterator
 import pytest
 
 
+@pytest.fixture(autouse=True)
+def outside_actions(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Runs each test as if outside GitHub Actions, so gh_api.sh calls gh unchanged."""
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+
+
 @pytest.fixture
 def key() -> Iterator[tuple[list[str], str]]:
     """A gpg command with a fresh key pair, and the armored private key."""

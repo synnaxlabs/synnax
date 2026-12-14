@@ -34,7 +34,9 @@ func newDiscontinuousTRError(tr telem.TimeRange) error {
 	)
 }
 
-func newDiscontinuousOffsetError(offset, domainLen int64) error {
+// NewDiscontinuousOffsetError returns an error that wraps ErrDiscontinuous for a lookup
+// of the sample at offset in an index that holds domainLen samples from its start.
+func NewDiscontinuousOffsetError(offset, domainLen int64) error {
 	return errors.Wrapf(
 		ErrDiscontinuous,
 		"failed to resolve position %d in continuous index of length %d",
@@ -54,9 +56,8 @@ func NewDiscontinuousStampError(stamp telem.TimeStamp) error {
 	)
 }
 
-// continuousPolicy is a type alias for a boolean that indicates whether a domain
-// Distance or Stamp lookup must require a continuous set of samples. Used to improve
-// readability.
+// continuousPolicy sets whether a Distance or Stamp lookup must span only continuous
+// domains.
 type continuousPolicy = bool
 
 const (

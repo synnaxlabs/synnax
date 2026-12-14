@@ -54,11 +54,11 @@ func pathToSegments(segments ...string) []string {
 	})
 }
 
-// PathedError prefixes path onto the location of err. A plain error becomes a
-// PathError rooted at path; an existing PathError has path prepended to its own
-// segments. When err is a joined error (errors.Join), every member is prefixed
-// independently and the join is preserved, so each accumulated validation
-// failure keeps its full nested path rather than collapsing to the first.
+// PathedError prefixes path onto the location of err. A plain error becomes a PathError
+// rooted at path; an existing PathError has path prepended to its own segments. When
+// err is a joined error (errors.Join), every member is prefixed independently and the
+// join is preserved, so each accumulated validation failure keeps its full nested path
+// rather than collapsing to the first.
 func PathedError(err error, path ...string) error {
 	if err == nil {
 		return nil

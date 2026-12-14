@@ -67,10 +67,10 @@ func (aus *AbstractUnarySource[O]) OutTo(inlets ...Inlet[O]) {
 func (aus *AbstractUnarySource[O]) CloseInlets() { aus.Out.Close() }
 
 // AbstractAddressableSource is an implementation of a Source that stores its
-// Inlet(sink) in an addressable map. This is ideal for use cases where the address of
+// Inlets in an addressable map. This is ideal for use cases where the address of
 // an Inlet is relevant to the routing of the value (such as a Switch).
 type AbstractAddressableSource[O Value] struct {
-	// Out is an address map of all Inlet(sink) reachable by the Source.
+	// Out is an address map of all Inlets reachable by the Source.
 	Out                     map[address.Address]Inlet[O]
 	PanicOnDuplicateAddress bool
 }
@@ -122,7 +122,7 @@ func (aas *AbstractAddressableSource[O]) SendToEach(ctx context.Context, v O) er
 	return nil
 }
 
-// CloseInlets closes all Inlet(sink) provided to AbstractAddressableSource.OutTo.
+// CloseInlets closes all Inlets provided to AbstractAddressableSource.OutTo.
 func (aas *AbstractAddressableSource[O]) CloseInlets() {
 	for _, inlet := range aas.Out {
 		inlet.Close()
