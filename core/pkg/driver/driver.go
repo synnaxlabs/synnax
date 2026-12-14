@@ -212,45 +212,18 @@ func integrations(goos string) []string {
 }
 
 // ResolveIntegrations returns the integrations that the embedded Driver runs on goos:
-// enabled when it holds any, and otherwise each one that disabled does not hold.
+// each one that enabled holds when it holds any, and otherwise each one that disabled
+// does not hold. It leaves out an integration that the Driver does not run on goos.
 func ResolveIntegrations(goos string, enabled, disabled []string) []string {
+	runs := integrations(goos)
 	if len(enabled) > 0 {
-		return lo.Uniq(enabled)
+		return lo.Filter(lo.Uniq(enabled), func(i string, _ int) bool {
+			return lo.Contains(runs, i)
+		})
 	}
-	return lo.Filter(integrations(goos), func(i string, _ int) bool {
+	return lo.Filter(runs, func(i string, _ int) bool {
 		return !lo.Contains(disabled, i)
 	})
-}
-
-// CheckIntegrations binds an error to field of v for each of values that names no rack
-// integration, or an integration that the embedded Driver does not run on goos. Each
-// error lists the values that it accepts.
-func CheckIntegrations(v *validate.Validator, field, goos string, values []string) {
-	runs := integrations(goos)
-	for _, i := range values {
-		if !rack.Integration(i).IsValid() {
-			v.Ternaryf(
-				field,
-				true,
-				"unknown integration %q, must be one of %s",
-				i,
-				strings.Join(lo.Map(
-					rack.IntegrationValues(),
-					func(i rack.Integration, _ int) string { return string(i) },
-				), ", "),
-			)
-			continue
-		}
-		v.Ternaryf(
-			field,
-			!lo.Contains(runs, i),
-			"the embedded Driver does not support the %q integration on %s, "+
-				"must be one of %s",
-			i,
-			goos,
-			strings.Join(runs, ", "),
-		)
-	}
 }
 
 func defaultConfig() Config {

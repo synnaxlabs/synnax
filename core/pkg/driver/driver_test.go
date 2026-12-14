@@ -40,7 +40,6 @@ import (
 	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
-	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 )
@@ -194,36 +193,25 @@ var _ = Describe("ResolveIntegrations", func() {
 				"websocket",
 			}))
 	})
-})
 
-var _ = Describe("CheckIntegrations", func() {
-	check := func(goos string, values ...string) error {
-		v := validate.New("driver")
-		driver.CheckIntegrations(v, "integrations", goos, values)
-		return v.Error()
-	}
-
-	It("Should accept the integrations that the platform runs", func() {
-		Expect(check("linux", "ni", "can", "http")).To(Succeed())
-	})
-
-	It("Should reject a value that is no integration", func() {
-		Expect(check("linux", "nope")).To(MatchError(ContainSubstring(
-			`integrations: unknown integration "nope", must be one of arc, can,`,
-		)))
-	})
-
-	DescribeTable("Should reject an integration that the platform does not run",
-		func(goos, integration string) {
-			Expect(check(goos, integration)).To(MatchError(ContainSubstring(
-				`the embedded Driver does not support the "` + integration +
-					`" integration on ` + goos + ", must be one of arc, ",
-			)))
+	It(
+		"Should leave out an enabled integration that the platform does not run",
+		func() {
+			Expect(
+				driver.ResolveIntegrations(
+					"darwin",
+					[]string{"ni", "http", "kafka"},
+					nil,
+				),
+			).
+				To(Equal([]string{"http"}))
 		},
-		Entry("NI on macOS", "darwin", "ni"),
-		Entry("CAN on Windows", "windows", "can"),
-		Entry("a Core-only integration", "linux", "kafka"),
 	)
+
+	It("Should ignore a disabled integration that the platform does not run", func() {
+		Expect(driver.ResolveIntegrations("windows", nil, []string{"can"})).
+			To(Equal(driver.ResolveIntegrations("windows", nil, nil)))
+	})
 })
 
 var _ = Describe("Open", func() {

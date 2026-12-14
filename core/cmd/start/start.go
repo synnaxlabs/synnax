@@ -20,6 +20,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/samber/lo"
@@ -41,6 +42,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/fault"
 	"github.com/synnaxlabs/synnax/pkg/service/idempotency"
 	"github.com/synnaxlabs/synnax/pkg/service/license"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/synnax/pkg/transport"
@@ -176,21 +178,33 @@ func (c CoreConfig) Validate() error {
 		len(c.enabledIntegrations) > 0 && len(c.disabledIntegrations) > 0,
 		"cannot be used with disable_integrations",
 	)
-	driver.CheckIntegrations(
-		v,
-		"enable_integrations",
-		runtime.GOOS,
-		c.enabledIntegrations,
-	)
-	driver.CheckIntegrations(
-		v,
-		"disable_integrations",
-		runtime.GOOS,
-		c.disabledIntegrations,
-	)
+	checkIntegrations(v, "enable_integrations", c.enabledIntegrations)
+	checkIntegrations(v, "disable_integrations", c.disabledIntegrations)
 	v.NotNil("validate_channel_names", c.validateChannelNames)
 	v.Exec(c.certFactoryConfig.Validate)
 	return v.Error()
+}
+
+// integrationNames lists every rack integration.
+func integrationNames() string {
+	return strings.Join(lo.Map(
+		rack.IntegrationValues(),
+		func(i rack.Integration, _ int) string { return string(i) },
+	), ", ")
+}
+
+// checkIntegrations refuses each value of field that names no rack integration. The
+// embedded Driver leaves out an integration that it does not run on this platform.
+func checkIntegrations(v *validate.Validator, field string, values []string) {
+	for _, i := range values {
+		v.Ternaryf(
+			field,
+			!rack.Integration(i).IsValid(),
+			"unknown integration %q, must be one of %s",
+			i,
+			integrationNames(),
+		)
+	}
 }
 
 func (c CoreConfig) Override(other CoreConfig) CoreConfig {
