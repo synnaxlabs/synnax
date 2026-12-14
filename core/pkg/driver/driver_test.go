@@ -17,7 +17,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -163,56 +162,6 @@ var _ = Describe("Integrations", func() {
 			"arc", "can", "ethercat", "file", "http", "labjack", "modbus", "ni", "opc",
 			"serial", "tcp", "udp", "websocket",
 		}))
-	})
-})
-
-var _ = Describe("ResolveIntegrations", func() {
-	common := []string{
-		"arc", "ethercat", "file", "http", "labjack", "modbus", "opc", "serial", "tcp",
-		"udp", "websocket",
-	}
-
-	DescribeTable("Should run each integration of the platform by default",
-		func(goos string, extra ...string) {
-			runs, ignored := driver.ResolveIntegrations(goos, nil, nil)
-			Expect(runs).To(ConsistOf(append(slices.Clone(common), extra...)))
-			Expect(slices.IsSorted(runs)).To(BeTrue())
-			Expect(ignored).To(BeEmpty())
-		},
-		Entry("linux", "linux", "can", "ni"),
-		Entry("windows", "windows", "ni"),
-		Entry("darwin", "darwin"),
-	)
-
-	It("Should run each enabled integration once", func() {
-		runs, ignored := driver.ResolveIntegrations(
-			"linux", []string{"http", "ni", "http"}, nil,
-		)
-		Expect(runs).To(Equal([]string{"http", "ni"}))
-		Expect(ignored).To(BeEmpty())
-	})
-
-	It("Should run each integration of the platform that is not disabled", func() {
-		runs, _ := driver.ResolveIntegrations("darwin", nil, []string{"http", "opc"})
-		Expect(runs).To(Equal([]string{
-			"arc", "ethercat", "file", "labjack", "modbus", "serial", "tcp", "udp",
-			"websocket",
-		}))
-	})
-
-	It("Should ignore an enabled integration that the platform does not run", func() {
-		runs, ignored := driver.ResolveIntegrations(
-			"darwin", []string{"ni", "http", "kafka", "ni"}, nil,
-		)
-		Expect(runs).To(Equal([]string{"http"}))
-		Expect(ignored).To(Equal([]string{"ni", "kafka"}))
-	})
-
-	It("Should ignore a disabled integration that the platform does not run", func() {
-		runs, ignored := driver.ResolveIntegrations("windows", nil, []string{"can"})
-		all, _ := driver.ResolveIntegrations("windows", nil, nil)
-		Expect(runs).To(Equal(all))
-		Expect(ignored).To(Equal([]string{"can"}))
 	})
 })
 
@@ -608,6 +557,50 @@ var _ = Describe("Open", func() {
 			cfg := readDriverConfig(dir)
 			Expect(d.Close()).To(Succeed())
 			Expect(cfg).To(HaveKeyWithValue("secrets_dir", secrets))
+		})
+
+		It("Should give the Driver each integration of the platform by default", func(
+			ctx SpecContext,
+		) {
+			logger, _ := newTestLogger()
+			dir := GinkgoT().TempDir()
+			d := openMockDriver(ctx, logger, driver.Config{ParentDirname: dir})
+			cfg := readDriverConfig(dir)
+			Expect(d.Close()).To(Succeed())
+			Expect(cfg["integrations"]).To(ContainElements("arc", "http", "opc"))
+			Expect(cfg["integrations"]).ToNot(ContainElement("kafka"))
+		})
+
+		It("Should give the Driver each enabled integration once", func(
+			ctx SpecContext,
+		) {
+			logger, buffer := newTestLogger()
+			dir := GinkgoT().TempDir()
+			d := openMockDriver(ctx, logger, driver.Config{
+				ParentDirname:       dir,
+				EnabledIntegrations: []string{"http", "kafka", "http"},
+			})
+			cfg := readDriverConfig(dir)
+			Expect(d.Close()).To(Succeed())
+			Expect(cfg["integrations"]).To(Equal([]any{"http"}))
+			Expect(buffer.String()).To(SatisfyAll(
+				ContainSubstring("integration is not available on this platform"),
+				ContainSubstring(`"integration":"kafka"`),
+			))
+		})
+
+		It("Should leave out each disabled integration", func(ctx SpecContext) {
+			logger, buffer := newTestLogger()
+			dir := GinkgoT().TempDir()
+			d := openMockDriver(ctx, logger, driver.Config{
+				ParentDirname:        dir,
+				DisabledIntegrations: []string{"http", "sift"},
+			})
+			cfg := readDriverConfig(dir)
+			Expect(d.Close()).To(Succeed())
+			Expect(cfg["integrations"]).To(ContainElement("arc"))
+			Expect(cfg["integrations"]).ToNot(ContainElement("http"))
+			Expect(buffer.String()).To(ContainSubstring(`"integration":"sift"`))
 		})
 
 		It("Should give the Driver no secrets folder when none is set", func(

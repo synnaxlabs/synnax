@@ -23,6 +23,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -109,8 +110,12 @@ type Config struct {
 	BinaryDirname string `json:"-"`
 	// BinaryFS is the file system that holds BinaryDirname.
 	BinaryFS xfs.FS `json:"-"`
-	// Integrations define which device integrations are enabled.
-	Integrations []string `json:"integrations"`
+	// EnabledIntegrations are the only integrations that the Driver runs, when it holds
+	// any. Open leaves out, with a warning, one that the Driver does not run on this
+	// platform.
+	EnabledIntegrations []string `json:"enabled_integrations"`
+	// DisabledIntegrations are integrations that the Driver does not run.
+	DisabledIntegrations []string `json:"disabled_integrations"`
 	// StartTimeout sets the maximum acceptable time to wait for the Driver to bootup
 	// successfully before timing out and returning a failed startup error.
 	StartTimeout time.Duration `json:"start_timeout"`
@@ -150,7 +155,7 @@ type Config struct {
 	TaskWorkerCount uint8 `json:"task_worker_count"`
 }
 
-func (c Config) format(apiKey string) map[string]any {
+func (c Config) format(apiKey string, integrations []string) map[string]any {
 	formatted := map[string]any{
 		"connection": map[string]any{
 			"host":    c.Address.Host(),
@@ -169,7 +174,7 @@ func (c Config) format(apiKey string) map[string]any {
 			"shutdown_timeout": c.TaskShutdownTimeout.Seconds(),
 			"worker_count":     c.TaskWorkerCount,
 		},
-		"integrations": c.Integrations,
+		"integrations": integrations,
 		"debug":        *c.Debug,
 	}
 	if c.SecretsDir != "" {
@@ -220,11 +225,11 @@ func Integrations() []string {
 	return all
 }
 
-// ResolveIntegrations returns the integrations that the embedded Driver runs on goos:
+// resolveIntegrations returns the integrations that the embedded Driver runs on goos:
 // each one that enabled holds when it holds any, and otherwise each one that disabled
 // does not hold. It also returns the names in enabled or disabled that the Driver does
 // not run on goos, which it ignores.
-func ResolveIntegrations(
+func resolveIntegrations(
 	goos string,
 	enabled, disabled []string,
 ) (runs, ignored []string) {
@@ -244,7 +249,6 @@ func ResolveIntegrations(
 
 func defaultConfig() Config {
 	return Config{
-		Integrations:         []string{},
 		BinaryFS:             xfs.Default,
 		Enabled:              new(true),
 		Debug:                new(false),
@@ -272,7 +276,14 @@ func (c Config) Override(other Config) Config {
 	c.License = override.Nil(c.License, other.License)
 	c.KeyDirname = override.String(c.KeyDirname, other.KeyDirname)
 	c.SecretsDir = override.String(c.SecretsDir, other.SecretsDir)
-	c.Integrations = override.Slice(c.Integrations, other.Integrations)
+	c.EnabledIntegrations = override.Slice(
+		c.EnabledIntegrations,
+		other.EnabledIntegrations,
+	)
+	c.DisabledIntegrations = override.Slice(
+		c.DisabledIntegrations,
+		other.DisabledIntegrations,
+	)
 	c.Insecure = override.Nil(c.Insecure, other.Insecure)
 	c.TrustAnchorsPEM = override.Slice(c.TrustAnchorsPEM, other.TrustAnchorsPEM)
 	c.Debug = override.Nil(c.Debug, other.Debug)
@@ -358,6 +369,8 @@ const restartScale = 1.1
 // methods are no-ops.
 type Driver struct {
 	cfg Config
+	// integrations are the integrations that the Driver runs.
+	integrations []string
 	// apiKey is the key the Driver logs in with. It is set once Open starts the Driver.
 	apiKey string
 	// started is closed once the subprocess prints "started successfully". Open blocks
@@ -415,6 +428,19 @@ func Open(ctx context.Context, cfgs ...Config) (*Driver, error) {
 			cfg.L.Info("Core built without embedded Driver")
 		}
 		return d, nil
+	}
+	var ignored []string
+	d.integrations, ignored = resolveIntegrations(
+		runtime.GOOS,
+		cfg.EnabledIntegrations,
+		cfg.DisabledIntegrations,
+	)
+	for _, i := range ignored {
+		cfg.L.Warn(
+			"integration is not available on this platform, ignoring",
+			zap.String("integration", i),
+			zap.String("platform", runtime.GOOS),
+		)
 	}
 	ctx, cancel := context.WithTimeout(ctx, cfg.StartTimeout)
 	defer cancel()
@@ -910,7 +936,7 @@ func (d *Driver) setupCmd(
 		}
 		tempFiles = append(tempFiles, trustAnchorFile)
 	}
-	b, err := json.Marshal(d.cfg.format(d.apiKey))
+	b, err := json.Marshal(d.cfg.format(d.apiKey, d.integrations))
 	if err != nil {
 		return nil, tempFiles, err
 	}
