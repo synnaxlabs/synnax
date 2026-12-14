@@ -11,7 +11,6 @@ import "@/feature/mqtt/broker/Select.css";
 
 import { mqtt } from "@synnaxlabs/client";
 import { Location } from "@synnaxlabs/pluto";
-import type { net } from "@synnaxlabs/x";
 import type { FC, ReactElement } from "react";
 
 import { NETWORK, useConnectModal } from "@/feature/mqtt/broker/Connect";
@@ -19,9 +18,6 @@ import { use, useMultiple } from "@/feature/mqtt/broker/queries";
 import { Device } from "@/platform/device";
 
 const EMPTY_CONTENT = "No MQTT brokers connected";
-
-const addressLabel = ({ host, port }: net.Address): string =>
-  port == null ? host : `${host}:${port}`;
 
 const SelectList = Device.createTypedList<
   mqtt.broker.RetrieveRequest,
@@ -34,7 +30,10 @@ const SelectList = Device.createTypedList<
   schema: mqtt.broker.brokerZ,
   block: "mqtt-broker-select",
   detail: ({ address }) => (
-    <Location.Location value={addressLabel(address)} format={NETWORK.location} />
+    <Location.Location
+      value={Device.formatAddress(address.host, address.port)}
+      format={NETWORK.location}
+    />
   ),
 });
 

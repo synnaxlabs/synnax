@@ -176,6 +176,10 @@ export const Login = (): ReactElement => {
   const target = servingCore ?? selectedCore;
   // leaving the form ends the attempt the status reports on
   const [left, setLeft] = useState(false);
+  // A page that a Core serves reaches it through the browser, never the proxy.
+  const proxyReason = Session.Core.proxyReasonOf(
+    servingCore == null ? selectedCore?.cnsa2 : undefined,
+  );
   const message = left ? undefined : errorMessage(status);
   const { password: passwordAccepted, oidc: oidcAccepted } =
     Core.useAcceptedMethods(target);
@@ -268,9 +272,18 @@ export const Login = (): ReactElement => {
     <Note.Note
       variant="error"
       full="x"
-      className={CSS.cls(CSS.BE("login", "error"), message == null && CSS.M("ghost"))}
+      className={CSS.cls(
+        CSS.BE("login", "error"),
+        message == null && proxyReason == null && CSS.M("ghost"),
+      )}
     >
-      <Text.Text level="small">{message ?? "\u00a0"}</Text.Text>
+      <Text.Text level="small" flow>
+        {proxyReason != null ? (
+          <Core.ProxyReason parts={proxyReason} />
+        ) : (
+          (message ?? "\u00a0")
+        )}
+      </Text.Text>
     </Note.Note>
   );
   return (

@@ -13,23 +13,28 @@ import { caseconv, record, spatial } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { ir } from "@/arc/ir";
-
-/**
- * Node is a visual node in the Arc graph editor representing a function instantiation
- * with position data. The function type and input parameter values are stored in the
- * graph's inputs map, keyed by the node key.
- */
-export const nodeZ = z.object({
+const nodeZSchema = z.object({
   /** key is the unique identifier for this node instance. */
   key: z.string(),
   /** position is the canvas position (x, y) for visual layout. */
   position: spatial.xyZ,
 });
+type NodeZSchema = typeof nodeZSchema;
+export interface NodeZ extends NodeZSchema {}
+/**
+ * Node is a visual node in the Arc graph editor representing a function instantiation
+ * with position data. The function type and input parameter values are stored in the
+ * graph's inputs map, keyed by the node key.
+ */
+export const nodeZ: NodeZ = nodeZSchema;
 export interface Node extends z.infer<typeof nodeZ> {}
 
-export const edgeZ = ir.edgeZ.extend({
+const edgeZSchema = ir.edgeZ.extend({
   key: z.string(),
 });
+type EdgeZSchema = typeof edgeZSchema;
+export interface EdgeZ extends EdgeZSchema {}
+export const edgeZ: EdgeZ = edgeZSchema;
 export interface Edge extends z.infer<typeof edgeZ> {}
 
 export const nodesZ = nodeZ.array().default(() => []);
@@ -37,12 +42,7 @@ export type Nodes = z.infer<typeof nodesZ>;
 
 export const edgesZ = edgeZ.array().default(() => []);
 export type Edges = z.infer<typeof edgesZ>;
-
-/**
- * Graph is a visual dataflow graph representation combining IR elements with canvas
- * layout for the Arc graph editor.
- */
-export const graphZ = z.object({
+const graphZSchema = z.object({
   /** functions contains function definitions available in this graph. */
   functions: ir.functionsZ.default([]),
   /** edges contains dataflow connections between node parameters. */
@@ -58,4 +58,11 @@ export const graphZ = z.object({
     z.record(z.string(), record.unknownZ()).default(() => ({})),
   ),
 });
+type GraphZSchema = typeof graphZSchema;
+export interface GraphZ extends GraphZSchema {}
+/**
+ * Graph is a visual dataflow graph representation combining IR elements with canvas
+ * layout for the Arc graph editor.
+ */
+export const graphZ: GraphZ = graphZSchema;
 export interface Graph extends z.infer<typeof graphZ> {}

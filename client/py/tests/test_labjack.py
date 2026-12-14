@@ -402,46 +402,11 @@ class TestLabJackWriteTask:
         assert channel.key != ""
         assert len(channel.key) > 0
 
-    def test_create_and_retrieve_write_task(
-        self, client: sy.Synnax, task_targets: TaskTargets
-    ) -> None:
-        """Test that WriteTask can be created and retrieved from the database."""
-        task = sy.labjack.WriteTask(
-            name="test-labjack-write-task",
-            device=_create_device(client, task_targets),
-            state_rate=20,
-            data_saving_disabled=False,
-            auto_start=False,
-            channels=[
-                sy.labjack.AnalogWriteChannel(
-                    key="ao-1",
-                    type="analog",
-                    port="DAC0",
-                    cmd_channel=1234,
-                    state_channel=1235,
-                ),
-                sy.labjack.DigitalWriteChannel(
-                    key="do-1",
-                    type="digital",
-                    port="FIO4",
-                    cmd_channel=5678,
-                    state_channel=5679,
-                ),
-            ],
-        )
-        task_targets.attach(task.config)
-        created_task = client.tasks.create(
-            rack=task_targets.rack,
-            name="test-labjack-write-task",
-            type="labjack_write",
-            config=task.config,
-        )
-        sy.labjack.WriteTask(created_task)
-
     def test_write_task_serialization_round_trip(
         self, client: sy.Synnax, task_targets: TaskTargets
     ) -> None:
-        """Test that task can be serialized and deserialized correctly."""
+        """Test that a stored write task parses back to the config it was created
+        with."""
         original_task = sy.labjack.WriteTask(
             name="test-round-trip",
             device=_create_device(client, task_targets),

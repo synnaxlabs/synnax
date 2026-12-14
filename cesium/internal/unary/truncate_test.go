@@ -360,6 +360,7 @@ var _ = Describe("TruncateToIndex", func() {
 				)))
 				Expect(quarantined(12*telem.SecondTS, 13*telem.SecondTS+1)).
 					To(Equal(telem.NewSeriesV[int64](3, 4).Data))
+				fs.SetOptions()
 			})
 
 			It("Should name the domain when reading the index fails",
