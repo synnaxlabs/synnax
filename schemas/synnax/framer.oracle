@@ -19,7 +19,6 @@ WriterCommand enum {
     Commit       = 2
     SetAuthority = 3
 
-    @cpp omit
     @doc value """
         defines commands controlling the lifecycle of frame write operations in the
         Synnax framer protocol. Writers follow a strict sequence: Open → Write+ → Commit

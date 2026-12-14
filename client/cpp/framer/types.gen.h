@@ -15,6 +15,13 @@
 
 namespace synnax::framer {
 
+enum class WriterCommand : std::uint8_t {
+    Open = 0,
+    Write = 1,
+    Commit = 2,
+    SetAuthority = 3,
+};
+
 enum class IteratorCommand : std::uint8_t {
     Open = 0,
     Next = 1,
