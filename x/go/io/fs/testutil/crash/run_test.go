@@ -245,25 +245,6 @@ var _ = Describe("Run", func() {
 			func(ctx SpecContext) {
 				Expect(workloadCause(ctx, true)).To(Succeed())
 			})
-		It("Should raise a panic in a check on the goroutine of Run",
-			func(ctx SpecContext) {
-				opened := false
-				Expect(func() {
-					_, _ = crash.Run(ctx, crash.Config{
-						Open: func(ctx context.Context, fs xfs.FS) (crash.Engine, error) {
-							e, err := openPlainLog(plainOpts{})(ctx, fs)
-							if err != nil || !opened {
-								opened = true
-								return e, err
-							}
-							return panicking{Engine: e}, nil
-						},
-						Commits: 4,
-						Stride:  1,
-						Profile: crash.Strict,
-					})
-				}).To(PanicWith("taco"))
-			})
 	})
 
 	Describe("Exhaustive", func() {
@@ -475,11 +456,6 @@ func (w watched) Close() error {
 	*w.cause = context.Cause(w.ctx)
 	return w.Engine.Close()
 }
-
-// panicking is an engine whose every read panics.
-type panicking struct{ crash.Engine }
-
-func (panicking) Recovered(context.Context) ([]crash.Record, error) { panic("taco") }
 
 // dropFirst is an engine whose every read loses its first record.
 type dropFirst struct{ crash.Engine }

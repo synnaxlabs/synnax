@@ -111,15 +111,10 @@ func Run(ctx context.Context, cfg Config) (Result, error) {
 			cfg.Profile == NewCorruption || cfg.Profile == RepeatedReadFaults,
 	}
 	r.pending = r.snapshot(0)
-	var (
-		checker sync.WaitGroup
-		raised  any
-	)
+	var checker sync.WaitGroup
 	checker.Go(func() {
 		for c := range r.checks {
-			if p := r.checkImage(ctx, c); p != nil {
-				raised = p
-			}
+			r.check(ctx, c.snapshot, c.attempts)
 			close(c.done)
 		}
 	})
@@ -130,11 +125,6 @@ func Run(ctx context.Context, cfg Config) (Result, error) {
 		}()
 		r.work(workCtx, disk)
 	}()
-	// A panic in a check, such as a failed assertion in an engine, fails the caller of
-	// Run instead of the process.
-	if raised != nil {
-		panic(raised)
-	}
 	r.finish(ctx)
 	if r.err != nil {
 		return r.result, errors.Wrap(r.err, "crash: harness")
@@ -378,22 +368,6 @@ func (r *run) fail(b *broken, event int, faults []fault.Fault) {
 	}
 	r.stop(errBroken)
 }
-
-// checkImage checks c and returns the value of a panic in the check. A panic stops the
-// run.
-func (r *run) checkImage(ctx context.Context, c imageCheck) (raised any) {
-	defer func() {
-		if raised = recover(); raised != nil {
-			r.abort(errPanicked)
-			r.stop(errPanicked)
-		}
-	}()
-	r.check(ctx, c.snapshot, c.attempts)
-	return nil
-}
-
-// errPanicked is the cause of a workload that a panic in a check stops.
-var errPanicked = errors.New("crash: a check panicked")
 
 // errBroken is the cause of a workload that a broken rule stops.
 var errBroken = errors.New("crash: the engine broke a rule")
