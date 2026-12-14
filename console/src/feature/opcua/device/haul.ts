@@ -23,5 +23,3 @@ export const createHaulItem = (node: ScannedNode): HaulItem => ({
 
 export const isHaulItem = (item: Haul.Item): item is HaulItem =>
   item.type === HAUL_TYPE;
-
-export const canDropHaulItem = Haul.canDropOfType<HaulItem>(HAUL_TYPE);

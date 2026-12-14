@@ -129,7 +129,10 @@ const useTabDrop = (
   Haul.useDropTarget({
     type: "PanelSelector",
     key,
-    canDrop: (props) => enabled && canDropTab(props),
+    canDrop: (props) =>
+      enabled &&
+      canDropTab(props) &&
+      Panel.parseTabDragPayload(props.items[0]?.data)?.panel !== key,
     onDragOver: () => onEnter?.(),
     onDrop: ({ items }: Haul.OnDropProps) => {
       const origin = Panel.parseTabDragPayload(items[0]?.data);
@@ -224,12 +227,7 @@ const CreateButton = (): ReactElement | null => {
   const dropProps = useTabDrop(undefined, moveToNewPanel);
   if (!canCreate) return null;
   return (
-    <Button.Button
-      variant="text"
-      textColor={9}
-      onClick={handleCreate}
-      {...dropProps}
-    >
+    <Button.Button variant="text" textColor={9} onClick={handleCreate} {...dropProps}>
       <Icon.Add />
       {selected == null && "Create panel"}
     </Button.Button>
