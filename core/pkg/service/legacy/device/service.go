@@ -127,7 +127,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			ctx,
 			signals.TableConfig[Key, Device]{
 				Changes:  s.table.Changes,
-				Resource: ResourceID,
+				Resource: resourceID,
 			},
 		); !ok(err, nil) {
 			return nil, err
@@ -136,7 +136,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		if err = cfg.Signals.PublishActions(ctx, signals.ActionConfig[Key, Action]{
 			Name:     "sy_device_action_set",
 			Actions:  s.state,
-			Resource: ResourceID,
+			Resource: resourceID,
 		}); !ok(err, nil) {
 			return nil, err
 		}

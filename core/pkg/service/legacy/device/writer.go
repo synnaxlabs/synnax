@@ -133,7 +133,7 @@ func (w Writer) SetGroup(ctx context.Context, g *group.Key, keys ...Key) error {
 func (w Writer) checkGroup(ctx context.Context, key *group.Key, d Device) error {
 	holder := d.Rack.ResourceID()
 	if d.Parent != nil {
-		holder = ResourceID(*d.Parent)
+		holder = resourceID(*d.Parent)
 	}
 	return group.CheckMember(ctx, w.tx, key, resource.TypeDevice, &holder)
 }
