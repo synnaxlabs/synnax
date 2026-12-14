@@ -17,8 +17,8 @@ from typing import (
     ClassVar,
     Literal,
     Protocol as BaseProtocol,
+    TypeIs,
     TypeVar,
-    cast,
     get_args,
     overload,
     override,
@@ -258,6 +258,10 @@ class Task:
                         wait = timer(final_span)
 
 
+def _is_integration(value: str) -> TypeIs[rack_.Integration]:
+    return value in get_args(rack_.Integration)
+
+
 def _config_devices(config: Mapping[str, Any]) -> list[str]:
     """Returns the keys of the devices that a config or its channels name."""
     channels = config.get("channels")
@@ -479,10 +483,9 @@ class Client:
             return pld
         if rack == 0:
             prefix = pld.type.split("_", 1)[0]
-            if prefix not in get_args(rack_.Integration):
+            if not _is_integration(prefix):
                 raise NotFoundError(f"No embedded rack runs the {prefix} integration")
-            integration = cast(rack_.Integration, prefix)
-            rack = self._racks.retrieve_embedded_rack(integration).key
+            rack = self._racks.retrieve_embedded_rack(prefix).key
         pld.rack = rack
         return pld
 
