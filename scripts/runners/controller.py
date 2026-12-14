@@ -164,7 +164,7 @@ from pools import (
 )
 from publisher import Publisher, on_change
 from registry import RunnerRegistry
-from reruns import Reruns
+from reruns import STATE_FILE as RERUNS_FILE, Reruns
 from scaler import (
     SCALER_CMD,
     SCALER_ENABLED,
@@ -607,7 +607,7 @@ def main() -> None:
         gate=gate,
         log=log,
         webhook=webhook,
-        reruns=Reruns(github=github, log=scaler_log),
+        reruns=Reruns(github=github, log=scaler_log, path=RERUNS_FILE),
     )
     try:
         while True:

@@ -10,7 +10,9 @@
 """Reruns the failed jobs of a run whose runner's instance stopped during its job
 without a stop from the scaler, such as by a spot interruption."""
 
+import json
 import urllib.error
+from pathlib import Path
 
 import synnax as sy
 
@@ -22,6 +24,7 @@ CHECK_INTERVAL = sy.TimeSpan.MINUTE
 # A failed job counts as cut only if it ended after the last poll that found its
 # instance running, less this slack for the clocks of GitHub and the controller.
 SLACK = 10 * sy.TimeSpan.SECOND
+STATE_FILE = Path(__file__).with_name("reruns.json")
 
 
 def outside(
@@ -48,17 +51,27 @@ class Reruns:
     left to Merge - Rerun, which reruns them.
 
     :param github: Reads the runs and reruns their failed jobs.
+    :param path: Holds the waiting runs, so a restart of the controller keeps them.
     """
 
-    def __init__(self, *, github: GitHub, log: Log) -> None:
+    def __init__(self, *, github: GitHub, log: Log, path: Path) -> None:
         self.github = github
         self.log = log
+        self.path = path
         # The cut runs that have not completed, and when to read each one next.
-        self.waiting: dict[int, sy.TimeStamp] = {}
+        self.waiting: dict[int, sy.TimeStamp] = dict.fromkeys(
+            read(path), sy.TimeStamp(0)
+        )
         # Every run seen cut, so a run is handled once.
-        self.seen: set[int] = set()
+        self.seen: set[int] = set(self.waiting)
         # When each runner's instance was last found running.
         self.up: dict[str, sy.TimeStamp] = {}
+
+    def save(self) -> None:
+        # Replaced whole, so a stop mid-write leaves the previous file intact.
+        tmp = self.path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(sorted(self.waiting)))
+        tmp.replace(self.path)
 
     def step(
         self,
@@ -77,6 +90,7 @@ class Reruns:
         :param commanded: The time and value of the scaler's last start (True) or stop
             (False) of each runner's instance.
         """
+        before = set(self.waiting)
         self.up |= {r: now for r, state in states.items() if state == "running"}
         for runner, (run, ended) in sorted(cut.items()):
             if run in self.seen or not outside(
@@ -101,6 +115,8 @@ class Reruns:
                 continue
             if info["status"] == "completed" and self.finish(run, info):
                 del self.waiting[run]
+        if set(self.waiting) != before:
+            self.save()
 
     def finish(self, run: int, info: dict) -> bool:
         """Reruns the failed jobs of a completed run when the rules allow it. Returns
@@ -122,3 +138,9 @@ class Reruns:
             return isinstance(e, urllib.error.HTTPError) and 400 <= e.code < 500
         self.log(f"reran the failed jobs of run {run}")
         return True
+
+
+def read(path: Path) -> list[int]:
+    if not path.exists():
+        return []
+    return [int(run) for run in json.loads(path.read_text())]

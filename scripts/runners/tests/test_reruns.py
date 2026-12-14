@@ -7,6 +7,8 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+from pathlib import Path
+
 import pytest
 import synnax as sy
 
@@ -45,11 +47,20 @@ def server() -> Server:
 
 
 @pytest.fixture
-def reruns(client: Client, server: Server) -> Reruns:
+def state(tmp_path: Path) -> Path:
+    return tmp_path / "reruns.json"
+
+
+def create(client: Client, server: Server, state: Path) -> Reruns:
     log = Log(
         client=client, channels=Channels(client=client, enabled=False), channel="log"
     )
-    return Reruns(github=github(server), log=log)
+    return Reruns(github=github(server), log=log, path=state)
+
+
+@pytest.fixture
+def reruns(client: Client, server: Server, state: Path) -> Reruns:
+    return create(client, server, state)
 
 
 def step(
@@ -214,3 +225,34 @@ class TestReruns:
         step(reruns)
         step(reruns, now=NOW + CHECK_INTERVAL)
         assert server.reruns == [RUN]
+
+
+class TestRestart:
+    """Tests for keeping the waiting runs across a restart of the controller."""
+
+    def test_should_rerun_a_run_that_waited_before_a_restart(
+        self, client: Client, server: Server, state: Path
+    ) -> None:
+        server.runs[RUN] = run(status="in_progress")
+        step(create(client, server, state))
+        server.runs[RUN] = run()
+        create(client, server, state).step(
+            cut={}, states={}, commanded={}, now=NOW + sy.TimeSpan.HOUR
+        )
+        assert server.reruns == [RUN]
+
+    def test_should_forget_a_run_once_it_is_rerun(
+        self, client: Client, server: Server, state: Path
+    ) -> None:
+        server.runs[RUN] = run()
+        step(create(client, server, state))
+        create(client, server, state).step(
+            cut={}, states={}, commanded={}, now=NOW + sy.TimeSpan.HOUR
+        )
+        assert server.reruns == [RUN]
+
+    def test_should_start_empty_without_a_file(
+        self, reruns: Reruns, server: Server
+    ) -> None:
+        reruns.step(cut={}, states={}, commanded={}, now=NOW)
+        assert server.requests == []

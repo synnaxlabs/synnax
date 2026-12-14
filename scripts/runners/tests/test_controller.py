@@ -7,7 +7,9 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import tempfile
 from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
 import synnax as sy
@@ -154,7 +156,9 @@ class TestStartSeats:
             gate=g,
             log=log,
             webhook=webhook,
-            reruns=Reruns(github=gh, log=log),
+            reruns=Reruns(
+                github=gh, log=log, path=Path(tempfile.mkdtemp()) / "reruns.json"
+            ),
         )
 
     def test_should_start_another_seat_for_a_job_stuck_beside_a_busy_one(
