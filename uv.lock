@@ -8,12 +8,18 @@ resolution-markers = [
     "python_full_version >= '3.15' and platform_python_implementation == 'PyPy' and sys_platform == 'emscripten'",
     "python_full_version >= '3.15' and platform_python_implementation != 'PyPy' and sys_platform != 'emscripten' and sys_platform != 'win32'",
     "python_full_version >= '3.15' and platform_python_implementation == 'PyPy' and sys_platform != 'emscripten' and sys_platform != 'win32'",
-    "python_full_version == '3.14.*' and sys_platform == 'win32'",
-    "python_full_version == '3.14.*' and sys_platform == 'emscripten'",
-    "python_full_version == '3.14.*' and sys_platform != 'emscripten' and sys_platform != 'win32'",
-    "python_full_version < '3.14' and sys_platform == 'win32'",
-    "python_full_version < '3.14' and sys_platform == 'emscripten'",
-    "python_full_version < '3.14' and sys_platform != 'emscripten' and sys_platform != 'win32'",
+    "python_full_version == '3.14.*' and platform_machine != 'ARM64' and sys_platform == 'win32'",
+    "python_full_version == '3.14.*' and platform_machine == 'ARM64' and sys_platform == 'win32'",
+    "python_full_version == '3.14.*' and platform_machine != 'ARM64' and sys_platform == 'emscripten'",
+    "python_full_version == '3.14.*' and platform_machine == 'ARM64' and sys_platform == 'emscripten'",
+    "python_full_version == '3.14.*' and platform_machine != 'ARM64' and sys_platform != 'emscripten' and sys_platform != 'win32'",
+    "python_full_version == '3.14.*' and platform_machine == 'ARM64' and sys_platform != 'emscripten' and sys_platform != 'win32'",
+    "python_full_version < '3.14' and platform_machine != 'ARM64' and sys_platform == 'win32'",
+    "python_full_version < '3.14' and platform_machine == 'ARM64' and sys_platform == 'win32'",
+    "python_full_version < '3.14' and platform_machine != 'ARM64' and sys_platform == 'emscripten'",
+    "python_full_version < '3.14' and platform_machine == 'ARM64' and sys_platform == 'emscripten'",
+    "python_full_version < '3.14' and platform_machine != 'ARM64' and sys_platform != 'emscripten' and sys_platform != 'win32'",
+    "python_full_version < '3.14' and platform_machine == 'ARM64' and sys_platform != 'emscripten' and sys_platform != 'win32'",
 ]
 
 [manifest]
@@ -63,8 +69,10 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "opentelemetry-api", specifier = ">=1.45.2" },
-    { name = "pydantic", specifier = ">=2.14.4" },
+    { name = "opentelemetry-api", specifier = ">=1.30.0" },
+    { name = "pydantic", marker = "python_full_version < '3.14'", specifier = ">=2.11.0" },
+    { name = "pydantic", marker = "python_full_version == '3.14.*'", specifier = ">=2.12.0" },
+    { name = "pydantic", marker = "python_full_version >= '3.15'", specifier = ">=2.14.0" },
 ]
 
 [package.metadata.requires-dev]
@@ -2207,14 +2215,19 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "alamos", editable = "alamos/py" },
-    { name = "keyring", specifier = ">=25.7.0" },
-    { name = "numpy", specifier = ">=2.5.5" },
-    { name = "pandas", specifier = ">=3.1.1" },
-    { name = "pydantic", specifier = ">=2.14.4" },
+    { name = "keyring", specifier = ">=25.6.0" },
+    { name = "numpy", marker = "python_full_version < '3.15'", specifier = ">=2.3.2" },
+    { name = "numpy", marker = "python_full_version >= '3.15'", specifier = ">=2.5.2" },
+    { name = "pandas", marker = "python_full_version >= '3.15'", specifier = ">=3.0.6" },
+    { name = "pandas", marker = "python_full_version < '3.15' and platform_machine == 'ARM64'", specifier = ">=3.0.0" },
+    { name = "pandas", marker = "python_full_version < '3.15' and platform_machine != 'ARM64'", specifier = ">=2.3.3" },
+    { name = "pydantic", marker = "python_full_version < '3.14'", specifier = ">=2.11.0" },
+    { name = "pydantic", marker = "python_full_version == '3.14.*'", specifier = ">=2.12.0" },
+    { name = "pydantic", marker = "python_full_version >= '3.15'", specifier = ">=2.14.0" },
     { name = "synnax-freighter", editable = "freighter/py" },
     { name = "synnax-x", editable = "x/py" },
-    { name = "truststore", specifier = ">=0.10.5" },
-    { name = "urllib3", specifier = ">=2.8.0" },
+    { name = "truststore", specifier = ">=0.10.0" },
+    { name = "urllib3", specifier = ">=2.3.0" },
 ]
 
 [package.metadata.requires-dev]
@@ -2316,10 +2329,15 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "alamos", editable = "alamos/py" },
-    { name = "pydantic", specifier = ">=2.14.4" },
+    { name = "pydantic", marker = "python_full_version < '3.14'", specifier = ">=2.11.0" },
+    { name = "pydantic", marker = "python_full_version == '3.14.*'", specifier = ">=2.12.0" },
+    { name = "pydantic", marker = "python_full_version >= '3.15'", specifier = ">=2.14.0" },
     { name = "synnax-x", editable = "x/py" },
-    { name = "urllib3", specifier = ">=2.8.0" },
-    { name = "websockets", specifier = ">=17.4" },
+    { name = "urllib3", specifier = ">=2.3.0" },
+    { name = "websockets", marker = "python_full_version >= '3.15'", specifier = ">=17.1" },
+    { name = "websockets", marker = "python_full_version < '3.15' and platform_machine == 'ARM64'", specifier = ">=17.0" },
+    { name = "websockets", marker = "python_full_version < '3.14' and platform_machine != 'ARM64'", specifier = ">=14.2" },
+    { name = "websockets", marker = "python_full_version == '3.14.*' and platform_machine != 'ARM64'", specifier = ">=16.0" },
 ]
 
 [package.metadata.requires-dev]
@@ -2479,9 +2497,14 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "numpy", specifier = ">=2.5.5" },
-    { name = "pandas", specifier = ">=3.1.1" },
-    { name = "pydantic", specifier = ">=2.14.4" },
+    { name = "numpy", marker = "python_full_version < '3.15'", specifier = ">=2.3.2" },
+    { name = "numpy", marker = "python_full_version >= '3.15'", specifier = ">=2.5.2" },
+    { name = "pandas", marker = "python_full_version >= '3.15'", specifier = ">=3.0.6" },
+    { name = "pandas", marker = "python_full_version < '3.15' and platform_machine == 'ARM64'", specifier = ">=3.0.0" },
+    { name = "pandas", marker = "python_full_version < '3.15' and platform_machine != 'ARM64'", specifier = ">=2.3.3" },
+    { name = "pydantic", marker = "python_full_version < '3.14'", specifier = ">=2.11.0" },
+    { name = "pydantic", marker = "python_full_version == '3.14.*'", specifier = ">=2.12.0" },
+    { name = "pydantic", marker = "python_full_version >= '3.15'", specifier = ">=2.14.0" },
 ]
 
 [package.metadata.requires-dev]

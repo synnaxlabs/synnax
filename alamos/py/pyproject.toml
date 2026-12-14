@@ -30,8 +30,10 @@ classifiers = [
     "Typing :: Typed",
 ]
 dependencies = [
-    "opentelemetry-api>=1.45.2",
-    "pydantic>=2.14.4",
+    "opentelemetry-api>=1.30.0",
+    "pydantic>=2.11.0; python_version < '3.14'",
+    "pydantic>=2.12.0; python_version == '3.14'",
+    "pydantic>=2.14.0; python_version >= '3.15'",
 ]
 
 [project.urls]
