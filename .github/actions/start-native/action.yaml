@@ -43,11 +43,35 @@ runs:
           echo "dir=$RUNNER_TEMP/native"
         } >> "$GITHUB_OUTPUT"
 
+    # A re-run of failed jobs after the artifact expires builds the services instead.
     - name: Download the services
+      id: download
+      continue-on-error: true
       uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
       with:
         name: ${{ inputs.artifact }}${{ steps.name.outputs.goos }}
         path: ${{ steps.name.outputs.dir }}
+
+    - name: Set up Go
+      if: steps.download.outcome == 'failure'
+      uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      with:
+        go-version-file: core/go.mod
+        cache: false
+
+    - name: Build the services
+      if: steps.download.outcome == 'failure'
+      shell: bash
+      env:
+        CORE: ${{ inputs.core }}
+        DIR: ${{ steps.name.outputs.dir }}
+        EXE: ${{ steps.name.outputs.exe }}
+        FREIGHTER: ${{ inputs.freighter }}
+      run: |
+        if [ "$CORE" = true ]; then go -C core build -o "$DIR/synnax$EXE" .; fi
+        if [ "$FREIGHTER" = true ]; then
+          go -C freighter/integration build -o "$DIR/freighter$EXE" .
+        fi
 
     # An artifact does not keep the file mode.
     - name: Start the services
