@@ -73,7 +73,9 @@ var _ = Describe("Cutover", func() {
 			Model:      "NI 9205",
 			Properties: msgpack.EncodedJSON{"identifier": "dev1"},
 		}
-		Expect(gorp.WrapWriter[device.Key, device.Device](tx).Set(ctx, dev)).To(Succeed())
+		Expect(
+			gorp.WrapWriter[device.Key, device.Device](tx).Set(ctx, dev),
+		).To(Succeed())
 	})
 
 	Describe("Drop", func() {
@@ -145,7 +147,9 @@ var _ = Describe("Cutover", func() {
 				Make:     "NI",
 				Model:    "NI 9205",
 			}
-			Expect(gorp.WrapWriter[device.Key, device.Device](tx).Set(ctx, owner)).To(Succeed())
+			Expect(
+				gorp.WrapWriter[device.Key, device.Device](tx).Set(ctx, owner),
+			).To(Succeed())
 		})
 
 		It("Should copy the status of a device onto the owner's status", func(
