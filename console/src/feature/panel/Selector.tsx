@@ -119,20 +119,20 @@ const canDropTab: Haul.CanDrop = ({ items }) =>
   items.length === 1 && Mosaic.isTabDropHaulItem(items[0]);
 
 // The strip has no drop indicators of its own, so a target that accepts a tab has to
-// say so itself.
+// say so itself. The source panel's pill still takes the drag so a dwell can return to
+// it, but it shows no highlight because a drop there does nothing.
 const useTabDrop = (
   key: panel.Key | undefined,
   onDrop: (origin: TabOrigin) => void,
   onEnter?: () => void,
   enabled: boolean = true,
-): Haul.UseDropTargetReturn =>
-  Haul.useDropTarget({
+): Haul.UseDropTargetReturn => {
+  const { items } = Haul.useDraggingState();
+  const source = Panel.parseTabDragPayload(items[0]?.data)?.panel === key;
+  const props = Haul.useDropTarget({
     type: "PanelSelector",
     key,
-    canDrop: (props) =>
-      enabled &&
-      canDropTab(props) &&
-      Panel.parseTabDragPayload(props.items[0]?.data)?.panel !== key,
+    canDrop: (props) => enabled && canDropTab(props),
     onDragOver: () => onEnter?.(),
     onDrop: ({ items }: Haul.OnDropProps) => {
       const origin = Panel.parseTabDragPayload(items[0]?.data);
@@ -141,6 +141,9 @@ const useTabDrop = (
       return items;
     },
   });
+  if (!source) return props;
+  return { ...props, "data-droppable": undefined, "data-drag-over": undefined };
+};
 
 interface TabProps {
   tabKey: panel.Key;
