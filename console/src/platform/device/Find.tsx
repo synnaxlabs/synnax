@@ -59,9 +59,9 @@ const State = ({ variant, message, description, action }: StateProps): ReactElem
         {message}
       </Text.Text>
       {description != null && description.length > 0 && (
-        <Text.Text level="small" color={9}>
+        <Status.Description level="small" color={9}>
           {description}
-        </Text.Text>
+        </Status.Description>
       )}
     </Flex.Box>
     {action}
