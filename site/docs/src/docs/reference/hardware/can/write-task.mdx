@@ -7,6 +7,7 @@ import { Divider } from "@synnaxlabs/lyra/divider";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Fragment } from "react";
 import { Client } from "@/components/client";
+import { Video } from "@/components/media/Media";
 import { Problem } from "@/components/problem";
 import { mdxOverrides } from "@/components/mdxOverrides";
 export const components = mdxOverrides;
@@ -63,6 +64,8 @@ Each field sends the commands of a channel, a fixed value, or its
 The Console creates a command channel for each field with the **Channel** source. A
 message needs at least one such field. For a message with a cycle time, such as one from
 a DBC file, the Console sets **Period** to the cycle time.
+
+<Video id="hardware/can/write-task" label="Create and start a CAN write task" />
 
   </Fragment>
   <Fragment slot="python">

@@ -20,11 +20,6 @@ on:
         description: Comma-separated ids of videos.ts entries to record
         type: string
         default: hardware/can/connect-bus,hardware/can/read-task,hardware/can/write-task
-  # Temporary: workflow_dispatch runs only a workflow on main, so the first recordings
-  # run from the pull request that adds this file.
-  pull_request:
-    paths:
-      - .github/workflows/studio.capture.yaml
 
 permissions:
   contents: read
@@ -41,10 +36,6 @@ env:
 jobs:
   build:
     name: Build
-    # The build runs on the build bots, which a fork's code must not reach.
-    if:
-      github.event_name != 'pull_request' ||
-      github.event.pull_request.head.repo.full_name == github.repository
     permissions:
       actions: read
       contents: write

@@ -8,6 +8,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Fragment } from "react";
 import { Client } from "@/components/client";
 import Platforms from "@/components/hardware/Platforms.astro";
+import { Video } from "@/components/media/Media";
 import { Problem } from "@/components/problem";
 import { mdxOverrides } from "@/components/mdxOverrides";
 export const components = mdxOverrides;
@@ -51,6 +52,8 @@ sudo ip link set can0 up type can bitrate 500000
 6. For a CAN FD bus, select **CAN FD**, then set the **Data bitrate**.
 7. Select **Listen only** if the Driver must never send or acknowledge a frame.
 8. Click **Connect**.
+
+<Video id="hardware/can/connect-bus" label="Connect a CAN bus" />
 
   </Fragment>
   <Fragment slot="python">
