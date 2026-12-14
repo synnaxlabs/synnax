@@ -942,11 +942,9 @@ func (c *collector) addMovedField(
 	fn.Fields = append(fn.Fields, field{Name: goName, Value: varName})
 }
 
-// addKnownField adds a copy to fn of a string list that becomes a list of an enum with
-//
-//	@unknown	drop, and drops each value that no member has. It reports false for any
-//
-// other pair of types.
+// addKnownField adds a copy to fn of a string list that becomes a list of an enum that
+// drops unknown values, and drops each value that no member has. It reports false for
+// any other pair of types.
 func (c *collector) addKnownField(
 	fn *funcData,
 	oldRef, newRef resolution.TypeRef,
