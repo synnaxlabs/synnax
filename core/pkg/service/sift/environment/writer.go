@@ -31,9 +31,10 @@ import (
 // Integration is the name that a rack lists in its integrations when it runs Sift.
 const Integration = "sift"
 
+// The status text of an environment with no API key.
 const (
-	noAPIKeyMessage     = "API key not set"
-	noAPIKeyDescription = "Set an API key on this environment to connect to Sift."
+	keylessMessage     = "API key not set"
+	keylessDescription = "Set an API key on this environment to connect to Sift."
 )
 
 // Writer creates, changes, and deletes Sift environments in the transaction given to
@@ -151,11 +152,12 @@ func (w Writer) setStatus(ctx context.Context, e Environment, reset bool) error 
 		Where(status.MatchOwners[StatusDetails](e.ResourceID())).
 		Entry(&st).
 		Exec(ctx, w.tx)
-	if errors.Is(err, query.ErrNotFound) {
+	switch {
+	case errors.Is(err, query.ErrNotFound):
 		st = status.Pending(e.ResourceID(), StatusDetails{Environment: e.Key})
-	} else if err != nil {
+	case err != nil:
 		return err
-	} else if reset {
+	case reset:
 		pending := status.Pending(e.ResourceID(), st.Details)
 		st.Time, st.Variant, st.Message, st.Description =
 			pending.Time, pending.Variant, pending.Message, pending.Description
@@ -163,8 +165,8 @@ func (w Writer) setStatus(ctx context.Context, e Environment, reset bool) error 
 	if e.APIKey == nil {
 		st.Time = telem.Now()
 		st.Variant = status.VariantError
-		st.Message = noAPIKeyMessage
-		st.Description = noAPIKeyDescription
+		st.Message = keylessMessage
+		st.Description = keylessDescription
 		st.Details.Connected = false
 	}
 	st.Name = e.Name
