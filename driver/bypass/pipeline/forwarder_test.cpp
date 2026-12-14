@@ -2615,6 +2615,39 @@ TEST_F(ForwarderSpoolTest, ShowsASpoolThatRefusesFrames) {
     static_cast<void>(forwarder.close());
 }
 
+/// @brief it should show the drop count with a spool refusal once the queue fills, so
+/// the operator sees both the cause and the loss.
+TEST_F(ForwarderSpoolTest, ShowsTheDropCountWithASpoolRefusal) {
+    const auto warnings = std::make_shared<Warnings>();
+    Forwarder forwarder(
+        factory(std::vector<x::errors::Error>(1000, freighter::UNREACHABLE)),
+        {.channels = {1}},
+        {.budget = std::make_shared<Budget>(2 * FRAME_SIZE),
+         .drop_report_interval = x::telem::MILLISECOND,
+         .warn = record(warnings),
+         .breaker = {.base_interval = x::telem::MILLISECOND},
+         .spool = this->spool,
+         .segment_header = [] {
+             return std::pair<spool::Header, x::errors::Error>{{}, spool::FULL};
+         }}
+    );
+    ASSERT_NIL(forwarder.opened());
+    // A write past the budget goes to a spill, which the spool refuses too, so the
+    // writes go on until frames drop.
+    float value = 0;
+    ASSERT_EVENTUALLY_TRUE([&] {
+        static_cast<void>(forwarder.write(frame(value++)));
+        return forwarder.dropped().total() > 0;
+    }());
+    ASSERT_EVENTUALLY_TRUE([&] {
+        const auto shown = warnings->snapshot();
+        return !shown.empty() && shown.back().first == "Failed to spool frames" &&
+               shown.back().second.contains("Free disk space") &&
+               shown.back().second.contains("Dropped ");
+    }());
+    static_cast<void>(forwarder.close());
+}
+
 /// @brief it should count a frame that the spool refuses once, when the frame leaves
 /// the queue.
 TEST_F(ForwarderSpoolTest, CountsARefusedFrameOnceWhenItLeavesTheQueue) {
@@ -5134,7 +5167,11 @@ TEST_F(ForwarderSpoolTest, SkipsTheFrameOfAReplayThatTheCoreRefuses) {
     ASSERT_EQ(core->taken(), (std::vector<float>{2, 3, 4, 5, 6}));
     ASSERT_EQ(forwarder.dropped().refused, 1);
     ASSERT_EQ(forwarder.dropped().total(), 1);
-    ASSERT_TRUE(warned(*warnings, "The Core refused frames"));
+    // The refusal shows with the drop count, so the status does not hide the loss.
+    ASSERT_EVENTUALLY_TRUE(std::ranges::any_of(warnings->snapshot(), [](const auto &w) {
+        return w.first == "The Core refused frames" &&
+               w.second.contains("Dropped 1 frame because the Core refused");
+    }));
     ASSERT_NIL(forwarder.close());
     ASSERT_TRUE(this->spool->segments().empty());
 }
