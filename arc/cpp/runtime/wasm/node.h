@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <cstring>
 #include <stdexcept>
 #include <string>
@@ -118,6 +119,10 @@ class Node : public node::Node {
     std::vector<x::telem::SampleValue> inputs;
     std::vector<Module::Function::Result> results;
     std::vector<int> offsets;
+    /// @brief the size of each output and of its time before a run, so a run can
+    /// give back an output that it does not write. Downstream nodes share it.
+    std::vector<std::pair<size_t, size_t>> prev_sizes;
+    std::vector<bool> written;
     std::vector<bool> string_inputs;
     std::vector<bool> chan_inputs;
     std::vector<bool> var_inputs;
@@ -155,6 +160,8 @@ public:
         const auto &func_ir = prog.function(node.type);
         this->inputs.resize(node.inputs.size());
         this->offsets.resize(node.outputs.size());
+        this->prev_sizes.resize(node.outputs.size());
+        this->written.resize(node.outputs.size());
         this->var_inputs.resize(node.inputs.size());
         for (size_t i = 0; i < node.inputs.size(); i++)
             this->var_inputs[i] = node.inputs[i].type.kind == types::Kind::VarRef;
@@ -245,6 +252,7 @@ private:
         if (max_length <= 0) return x::errors::NIL;
         for (auto &offset: this->offsets)
             offset = 0;
+        std::ranges::fill(this->written, false);
 
         // String outputs are variable-density and cannot be resize'd. Their
         // data buffer is built once at the end of the loop from accumulated
@@ -252,6 +260,10 @@ private:
         // fixed-stride writes per sample.
         std::vector<std::vector<std::string>> string_results;
         for (size_t i = 0; i < this->ir.outputs.size(); i++) {
+            this->prev_sizes[i] = {
+                this->state.output(i)->size(),
+                this->state.output_time(i)->size()
+            };
             if (this->string_outputs[i]) {
                 if (string_results.empty())
                     string_results.resize(this->ir.outputs.size());
@@ -278,12 +290,6 @@ private:
                 time_range.start = input->time_range.start;
             if (input->time_range.end > time_range.end)
                 time_range.end = input->time_range.end;
-        }
-        for (size_t i = 0; i < this->ir.outputs.size(); i++) {
-            this->state.output(i)->alignment = alignment_sum;
-            this->state.output(i)->time_range = time_range;
-            this->state.output_time(i)->alignment = alignment_sum;
-            this->state.output_time(i)->time_range = time_range;
         }
 
         state::Series longest_input_time;
@@ -332,6 +338,7 @@ private:
                                         ->at<x::telem::Timestamp>(static_cast<int>(i))
                                         .nanoseconds();
                 this->offsets[0] = static_cast<int>(count);
+                this->written[0] = true;
             }
         }
         if (!batched) {
@@ -404,6 +411,7 @@ private:
                 } else {
                     this->state.output(j)->set(this->offsets[j], value);
                 }
+                this->written[j] = true;
                 const auto stamp = ts.nanoseconds();
                 std::memcpy(
                     this->state.output_time(j)->data() +
@@ -416,13 +424,24 @@ private:
         }
 
         for (size_t j = 0; j < this->ir.outputs.size(); j++) {
-            const auto off = this->offsets[j];
             auto &out = this->state.output(j);
+            auto &out_time = this->state.output_time(j);
+            if (!this->written[j]) {
+                const auto [size, time_size] = this->prev_sizes[j];
+                if (!this->string_outputs[j]) out->resize(size);
+                out_time->resize(time_size);
+                continue;
+            }
+            const auto off = this->offsets[j];
             if (this->string_outputs[j])
                 *out = x::telem::Series(string_results[j], x::telem::STRING_T);
             else
                 out->resize(off);
-            this->state.output_time(j)->resize(off);
+            out_time->resize(off);
+            out->alignment = alignment_sum;
+            out->time_range = time_range;
+            out_time->alignment = alignment_sum;
+            out_time->time_range = time_range;
             if (off > 0) this->state.emit(ctx.mark_changed, j);
         }
         if (!trapped) ctx.mark_done();

@@ -3392,4 +3392,78 @@ TEST(NodeTest, NextReportsBodyWriteThatDoesNotConvert) {
     state->flush_into(out, x::telem::Timestamp(1000LL * 1000 * 1000 * 1000));
     EXPECT_FALSE(out.contains(valve_ch.key));
 }
+
+/// @brief an output that a call does not write keeps the value that downstream nodes
+/// read from it.
+TEST(NodeTest, UnwrittenOutputKeepsItsLastValue) {
+    const auto client = new_test_client();
+    auto [index_ch, input_ch] = create_indexed_pair(client, "input");
+    auto [high_idx, high_ch] = create_indexed_pair(client, "high");
+    auto [low_idx, low_ch] = create_indexed_pair(client, "low");
+    const std::string source = R"(
+func split() {x i64} (high i64, low i64) {
+    if x > 5 {
+        high = x
+    } else {
+        low = x
+    }
+}
+)" + input_ch.name +
+                               " -> split() -> {high: " + high_ch.name +
+                               ", low: " + low_ch.name + "}";
+    auto mod = testutil::compile_text(client, source);
+    auto wasm_mod = ASSERT_NIL_P(wasm::Module::open({.program = mod}));
+    const auto *func_node = find_node_by_type(mod, "split");
+    ASSERT_NE(func_node, nullptr);
+    const auto state = ASSERT_NIL_P(
+        state::State::open(
+            state::Config{
+                .ir = static_cast<const arc::ir::IR &>(mod),
+                .channels =
+                    {{index_ch.key, x::telem::TIMESTAMP_T, 0},
+                     {input_ch.key, x::telem::INT64_T, index_ch.key},
+                     {high_idx.key, x::telem::TIMESTAMP_T, 0},
+                     {high_ch.key, x::telem::INT64_T, high_idx.key},
+                     {low_idx.key, x::telem::TIMESTAMP_T, 0},
+                     {low_ch.key, x::telem::INT64_T, low_idx.key}}
+            },
+            arc::runtime::errors::noop_handler
+        )
+    );
+    const auto *on_node = find_node_by_type(mod, "on");
+    ASSERT_NE(on_node, nullptr);
+    const auto on_state = ASSERT_NIL_P(state->node(on_node->key));
+    auto func = ASSERT_NIL_P(wasm_mod->func("split", func_node->inputs));
+    wasm::Node node(
+        mod,
+        *func_node,
+        ASSERT_NIL_P(state->node(func_node->key)),
+        func,
+        wasm_mod->strings()
+    );
+    size_t high = 0;
+    for (size_t i = 0; i < func_node->outputs.size(); i++)
+        if (func_node->outputs[i].name == "high") high = i;
+    const auto node_state = ASSERT_NIL_P(state->node(func_node->key));
+    auto ctx = make_context();
+
+    write_output(on_state, x::telem::Series(int64_t{7}), {x::telem::SECOND});
+    ASSERT_NIL(node.next(ctx));
+    // A downstream node holds the series it last read.
+    // NOLINTNEXTLINE(performance-unnecessary-copy-initialization): shares ownership.
+    const auto held = node_state.output(high);
+    // NOLINTNEXTLINE(performance-unnecessary-copy-initialization): shares ownership.
+    const auto held_time = node_state.output_time(high);
+    ASSERT_EQ(held->size(), 1);
+
+    write_output(on_state, x::telem::Series(int64_t{2}), {2 * x::telem::SECOND});
+    ASSERT_NIL(node.next(ctx));
+    ASSERT_EQ(held->size(), 1);
+    EXPECT_EQ(held->at<int64_t>(0), 7);
+    ASSERT_EQ(held_time->size(), 1);
+    EXPECT_EQ(
+        held_time->at<x::telem::Timestamp>(0),
+        x::telem::Timestamp(x::telem::SECOND)
+    );
+}
 }
