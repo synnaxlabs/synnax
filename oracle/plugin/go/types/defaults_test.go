@@ -75,7 +75,7 @@ var _ = Describe("SetDefaults and Validate generation", func() {
 		ExpectContent(resp, "types.gen.go").ToContain(
 			`"github.com/synnaxlabs/x/validate"`,
 			"func (c Cfg) Validate() error {",
-			`validate.New("Cfg")`,
+			`validate.New()`,
 			"!c.Level.IsValid()",
 		)
 	})
@@ -283,7 +283,7 @@ var _ = Describe("SetDefaults and Validate generation", func() {
 			resp := MustGenerate(source, "x", loader, goPlugin)
 			ExpectContent(resp, "types.gen.go").ToContain(
 				"func (vo Volume) Validate() error {",
-				`v := validate.New("Volume")`,
+				`v := validate.New()`,
 				"!vo.Level.IsValid()",
 			)
 		},
@@ -2257,7 +2257,7 @@ var _ = Describe("SetDefaults and Validate generation", func() {
 				resp := MustGenerate(source, "x", loader, goPlugin)
 				ExpectContent(resp, "types.gen.go").ToContain(
 					"func (u Window) Validate() error {\n" +
-						"\tv := validate.New(\"Window\")\n" +
+						"\tv := validate.New()\n" +
 						"\tv.Ternary(\"variant\", u.Variant == nil, \"required\")\n" +
 						"\treturn v.Error()\n}",
 				)
