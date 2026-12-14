@@ -5627,6 +5627,45 @@ TEST_F(ForwarderSpoolTest, SpoolsTheWritesOfAWaitForTheMarksOfAnother) {
     ASSERT_NIL(a.close());
 }
 
+/// @brief it should send a live frame while another forwarder in its backoff has
+/// earlier marks only on a channel that the task does not hold, as the Core ignores
+/// that channel of the frame.
+TEST_F(ForwarderSpoolTest, SendsALiveFrameWithoutWaitingForMarksOfAChannelItLacks) {
+    const auto server = std::make_shared<GatedFactory>();
+    server->allow(1000);
+    Forwarder b(
+        server,
+        {.channels = {1, 2}, .subject = {.key = "b", .name = "b"}},
+        {.breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = header_of({1, 2})}
+    );
+    ASSERT_NIL(b.opened());
+    const auto base = x::telem::Timestamp::now() - x::telem::SECOND * 10;
+    Forwarder a(
+        factory(std::vector<x::errors::Error>(1000, freighter::UNREACHABLE)),
+        {.channels = {1}, .subject = {.key = "a", .name = "a"}},
+        {.breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = header_of({1})}
+    );
+    ASSERT_NIL(a.write(at(1, base)));
+    ASSERT_EVENTUALLY_TRUE(marked(*this->spool, 1));
+    const auto now = x::telem::Timestamp::now();
+    auto fr = at(5, now, 2);
+    // The task holds channel 2 but not channel 1.
+    x::telem::Frame kept;
+    auto series = x::telem::Series(5.0F);
+    series.time_range = {now, now + x::telem::TimeSpan(1)};
+    kept.emplace(2, std::move(series));
+    ASSERT_NIL(
+        b.write(fr, ::driver::control::Routed{.checked = true, .kept = std::move(kept)})
+    );
+    ASSERT_EVENTUALLY_EQ(server->written.load(), 1);
+    ASSERT_NIL(b.close());
+    static_cast<void>(a.close());
+}
+
 /// @brief it should open a forwarder whose earliest frame comes before the marks of
 /// another forwarder on a channel that it has not written, so neither waits for good.
 TEST_F(ForwarderSpoolTest, OpensBeforeLaterMarksOnAnUnwrittenChannel) {
