@@ -42,24 +42,19 @@ const parentOf = async (client: Synnax, key: group.Key) =>
   (await client.groups.retrieve({ key })).parent;
 
 describe("impact cache", () => {
-  it("should show an ungrouped channel in the parent once the Core does", async () => {
+  it("should show an ungrouped channel in the parent beside its folders", async () => {
     const { client, hold } = await createHeldClient();
     const parent = await createChannelGroup(client);
     const folder = await createChannelGroup(client, parent);
     const child = await createChannelGroup(client, folder);
     const ch = await newVirtualChannel(client, folder);
-    const response = holdApply(client);
     hold();
-    const applied = client.impact.apply(impact.ungroupGroups([folder.key]));
-    await response.responded;
-    // The Core answers this read, so it shows the tree after the ungroup.
+    await client.impact.apply(impact.ungroupGroups([folder.key]));
     const children = await client.groups.retrieve({
       parents: [group.resourceID(parent.key)],
     });
     expect(children.map(({ key }) => key)).toEqual([child.key]);
     expect(await groupOf(client, ch.key)).toEqual(parent.key);
-    response.release();
-    await applied;
   });
 
   it("should move the members of nested folders out of the outermost one", async () => {
@@ -70,9 +65,7 @@ describe("impact cache", () => {
     const child = await createChannelGroup(client, inner);
     const ch = await newVirtualChannel(client, inner);
     hold();
-    const applied = client.impact.apply(impact.ungroupGroups([inner.key, outer.key]));
-    expect(await groupOf(client, ch.key)).toEqual(parent.key);
-    await applied;
+    await client.impact.apply(impact.ungroupGroups([inner.key, outer.key]));
     for (const reader of [client, createTestClient()]) {
       expect(await groupOf(reader, ch.key)).toEqual(parent.key);
       expect(await parentOf(reader, child.key)).toEqual(group.resourceID(parent.key));
@@ -129,7 +122,7 @@ describe("impact cache", () => {
     );
   });
 
-  it("should put the records back when the Core refuses the apply", async () => {
+  it("should keep the records when the Core refuses the apply", async () => {
     const { client, hold } = await createHeldClient();
     const outer = await createChannelGroup(client);
     const inner = await createChannelGroup(client, outer);
@@ -144,23 +137,38 @@ describe("impact cache", () => {
     expect(await client.groups.retrieve({ key: outer.key })).toEqual(outer);
   });
 
-  it("should show the change after a read from before the Core committed it", async () => {
+  it("should show no change until the Core answers", async () => {
+    const { client, hold } = await createHeldClient();
+    const ch = await newVirtualChannel(client);
+    const name = id.create();
+    const nameOf = async () => (await client.channels.retrieve(ch.key)).name;
+    const response = holdApply(client);
+    hold();
+    const applied = client.impact.apply(impact.renameChannel(ch.key, name));
+    await response.responded;
+    expect(await nameOf()).toEqual(ch.name);
+    response.release();
+    await applied;
+    expect(await nameOf()).toEqual(name);
+  });
+
+  it("should keep another field that a read changes before the Core commits", async () => {
     const request = createRequestHold((target) => target.endsWith("/impact/apply"));
     const { client, hold } = await createHeldClient({
       middleware: [request.middleware],
     });
+    const folder = await createChannelGroup(client);
     const ch = await newVirtualChannel(client);
-    const name = id.create();
-    const nameOf = async () => (await client.channels.retrieve(ch.key)).name;
     hold();
     request.engage();
-    const applied = client.impact.apply(impact.renameChannel(ch.key, name));
-    expect(await nameOf()).toEqual(name);
+    const applied = client.impact.apply(impact.moveChannels([ch.key], folder.key));
+    const name = id.create();
+    await createTestClient().channels.rename(ch.key, name);
     await client.channels.store.retrieve([ch.key], { refresh: true });
-    expect(await nameOf()).toEqual(ch.name);
     request.release();
     await applied;
-    expect(await nameOf()).toEqual(name);
+    const { name: shown, group: into } = await client.channels.retrieve(ch.key);
+    expect({ name: shown, group: into }).toEqual({ name, group: folder.key });
   });
 
   it("should keep a later change of another client", async () => {

@@ -21,7 +21,12 @@ import {
 } from "@/index";
 import { lineplot } from "@/lineplot";
 import { task } from "@/task";
-import { createTestClient, createTestClientWithPolicy } from "@/testutil";
+import {
+  createTestClient,
+  createTestClientWithPolicy,
+  holdChanges,
+  waitForCacheCurrent,
+} from "@/testutil";
 
 const client = createTestClient();
 
@@ -123,6 +128,22 @@ describe("impact", () => {
       NotFoundError,
     );
     await expect(client.channels.retrieve(ch.key)).rejects.toThrow(NotFoundError);
+  });
+
+  it("should drop a task that a pick deletes before the stream does", async () => {
+    const ch = await createChannel();
+    const tsk = await createReadTask(ch.key);
+    const viewer = createTestClient();
+    const { engage: hold } = holdChanges(viewer);
+    await waitForCacheCurrent(viewer);
+    await viewer.tasks.retrieve({ key: tsk.key });
+    hold();
+    await viewer.impact.apply(deleteOf(ch.key), {
+      picks: [{ record: task.resourceID(tsk.key), effect: "delete" }],
+    });
+    await expect(viewer.tasks.retrieve({ key: tsk.key })).rejects.toThrow(
+      NotFoundError,
+    );
   });
 
   it("should refuse a plan that holds a record that the caller cannot retrieve", async () => {

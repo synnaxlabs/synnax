@@ -13,7 +13,7 @@ import {
   binary,
   type CrudeTimeSpan,
   deep,
-  destructor,
+  type destructor,
   errors,
   filter,
   id,
@@ -552,12 +552,11 @@ export class Client extends query.Retriever<
 
   /**
    * Forgets the tasks locally without deleting them on the cluster, for callers
-   * whose own endpoint deletes them. Keeps a later retrieve from serving a deleted
-   * task while the delete signal is still in flight. Returns a rollback.
+   * whose own endpoint already deleted them. Keeps a later retrieve from serving
+   * a deleted task while the delete signal is still in flight.
    */
-  dropCached(keys: Key | Key[]): destructor.Destructor {
-    const rollbacks = this.dropLocal(array.toArray(keys));
-    return () => destructor.unwind(...rollbacks);
+  dropCached(keys: Key | Key[]): void {
+    this.dropLocal(array.toArray(keys));
   }
 
   private dropLocal(keys: Key[]): destructor.Destructor[] {

@@ -23,7 +23,6 @@ import {
   responseZ,
 } from "@/impact/types.gen";
 import { type Cached, createWrite } from "@/impact/write";
-import { query } from "@/query";
 import { resource } from "@/resource";
 
 /** A pick for the record of an entry of a plan. */
@@ -110,20 +109,20 @@ export class Client {
    * that names no record, and writes nothing, when the plan holds a record that the
    * caller cannot retrieve.
    *
-   * The cached records that change and picks name show the change before the request
-   * leaves, and go back when it fails. What the Core changes with them, such as the
-   * text of a calculation, reaches the cache through the change stream.
+   * Once apply resolves, the cached records that change and picks name show the change.
+   * What the Core changes with them, such as the text of a calculation, reaches the
+   * cache through the change stream.
    */
   async apply(change: Change, { token, picks = [] }: ApplyOptions = {}): Promise<Plan> {
-    const { cached } = this;
-    const req = { change, token, picks: wirePicks(picks) };
-    const write = cached == null ? () => [] : createWrite(cached, change, picks);
-    const { plan } = await query.optimistic({
-      rollbacks: write(),
-      commit: async () =>
-        await this.unaryNoRetry.send("/impact/apply", req, applyRequestZ, responseZ),
-    });
-    write();
+    const write =
+      this.cached == null ? undefined : createWrite(this.cached, change, picks);
+    const { plan } = await this.unaryNoRetry.send(
+      "/impact/apply",
+      { change, token, picks: wirePicks(picks) },
+      applyRequestZ,
+      responseZ,
+    );
+    write?.();
     return plan;
   }
 }

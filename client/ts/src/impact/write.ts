@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { deep, destructor, type record, type state } from "@synnaxlabs/x";
+import { deep, type record } from "@synnaxlabs/x";
 
 import type { channel } from "@/channel";
 import { group } from "@/group";
@@ -23,79 +23,55 @@ export interface Cached {
   tasks: task.Client;
 }
 
-/** Writes an apply to the cache and returns the rollbacks. */
-export type Write = () => destructor.Destructor[];
-
-/** Sets each cached record of keys to the result of next, or keeps it without one. */
-const edit = <K extends record.Key, V extends state.State>(
-  table: query.Table<K, V>,
-  keys: K[],
-  next: (value: V) => V | undefined,
-): destructor.Destructor => {
-  const rollbacks = table.batch(() =>
-    keys.map((key) => table.set(key, (v) => (v == null ? undefined : next(v)))),
-  );
-  return () => table.batch(() => destructor.unwind(...rollbacks));
-};
-
 /**
- * Returns the write that sets each cached record of keys to the result of next. A
- * repeat writes only a record whose field, which fieldOf reads, holds its old value.
+ * Sets each record of before to the result of next, unless the table no longer holds
+ * it or holds another value of field.
  */
-const createFieldWrite = <K extends record.Key, V extends state.State>(
+const writeField = <K extends record.Key, V extends object>(
   table: query.Table<K, query.Keyed<K, V>>,
-  keys: K[],
-  fieldOf: (value: query.Keyed<K, V>) => unknown,
+  before: Array<query.Keyed<K, V>>,
+  field: keyof V,
   next: (value: query.Keyed<K, V>) => query.Keyed<K, V>,
-): Write => {
-  const before = new Map(table.get(keys).map((v) => [v.key, fieldOf(v)]));
-  return () => [
-    edit(table, [...before.keys()], (v) =>
-      deep.equal(fieldOf(v), before.get(v.key)) ? next(v) : undefined,
+): void =>
+  table.batch(() =>
+    before.forEach((old) =>
+      table.set(old.key, (v) =>
+        v != null && deep.equal(v[field], old[field]) ? next(v) : undefined,
+      ),
     ),
-  ];
-};
+  );
 
 const groupKeyOf = (id?: resource.ID): group.Key | undefined =>
   id?.type === "group" ? id.key : undefined;
 
-const keysOf = <K extends record.Key>(records: Array<record.Keyed<K>>): K[] =>
-  records.map(({ key }) => key);
-
 /**
- * Returns the parent that takes the members of folder, as the Core picks it: the parent
- * of the outermost folder in the chain of ungrouped ones above it. A chain that comes
- * back to a folder that it passed has no parent.
+ * Maps each cached folder of keys to the parent that takes its members: the first
+ * group above it that the ungroup keeps, or undefined at the top. The Core makes the
+ * same choice, and the change stream corrects one that an old cache gets wrong.
  */
-const outerParent = (
-  folder: group.Group,
-  ungrouped: Map<group.Key, group.Group>,
-): resource.ID | undefined => {
-  const passed = new Set([folder.key]);
-  let { parent } = folder;
-  while (parent?.type === "group") {
-    const outer = ungrouped.get(parent.key);
-    if (outer == null) return parent;
-    if (passed.has(outer.key)) return undefined;
-    passed.add(outer.key);
-    ({ parent } = outer);
-  }
-  return parent;
+const parentsOf = (
+  groups: group.Client,
+  keys: group.Key[],
+): Map<group.Key | undefined, resource.ID | undefined> => {
+  const folders = groups.store.get(keys).map(({ key }) => key);
+  const ungrouped = new Set<group.Key | undefined>(folders);
+  return new Map(
+    folders.map((key) => {
+      const { groups: chain } = groups.getCachedChain(key);
+      const outermost = chain.find(({ parent }) => !ungrouped.has(groupKeyOf(parent)));
+      return [key, outermost?.parent];
+    }),
+  );
 };
 
-const drop = (
-  { channels, tasks }: Cached,
-  records: resource.ID[],
-): destructor.Destructor[] => {
-  const ofType = (type: resource.Type): string[] =>
-    keysOf(records.filter((id) => id.type === type));
-  return [
-    channels.store.delete(ofType("channel").map(Number)),
-    tasks.dropCached(ofType("task")),
-  ];
+const drop = ({ channels, tasks }: Cached, records: resource.ID[]): void => {
+  const keysOf = (type: resource.Type): string[] =>
+    records.filter((id) => id.type === type).map(({ key }) => key);
+  channels.store.delete(keysOf("channel").map(Number));
+  tasks.dropCached(keysOf("task"));
 };
 
-const createChangeWrite = (cached: Cached, change: Change): Write => {
+const createChangeWrite = (cached: Cached, change: Change): (() => void) => {
   const { channels, groups } = cached;
   const patchChannel = (ch: channel.Channel, fields: Partial<channel.Payload>) =>
     channels.sugar({ ...ch.payload, ...fields });
@@ -103,80 +79,69 @@ const createChangeWrite = (cached: Cached, change: Change): Write => {
     case "delete":
       return () => drop(cached, change.records);
     case "delete_groups":
-      return () => [groups.store.delete(change.groups)];
+      return () => groups.store.delete(change.groups);
     case "ungroup_groups": {
-      const folders = new Map(groups.store.get(change.groups).map((g) => [g.key, g]));
-      const parents = new Map<group.Key | undefined, resource.ID | undefined>(
-        [...folders.values()].map((g) => [g.key, outerParent(g, folders)]),
-      );
-      const moveChannel = (ch: channel.Channel) =>
-        parents.has(ch.group)
-          ? patchChannel(ch, { group: groupKeyOf(parents.get(ch.group)) })
-          : undefined;
-      const moveGroup = (g: group.Group) => {
-        const folder = groupKeyOf(g.parent);
-        return parents.has(folder) ? { ...g, parent: parents.get(folder) } : undefined;
-      };
+      const parents = parentsOf(groups, change.groups);
       return () => {
         const members = channels.store.get((ch) => parents.has(ch.group));
         const children = groups.store.get((g) => parents.has(groupKeyOf(g.parent)));
-        return [
-          edit(channels.store, keysOf(members), moveChannel),
-          edit(groups.store, keysOf(children), moveGroup),
-          groups.store.delete(change.groups),
-        ];
+        writeField(channels.store, members, "group", (ch) =>
+          patchChannel(ch, { group: groupKeyOf(parents.get(ch.group)) }),
+        );
+        writeField(groups.store, children, "parent", (g) => ({
+          ...g,
+          parent: parents.get(groupKeyOf(g.parent)),
+        }));
+        groups.store.delete(change.groups);
       };
     }
-    case "move_channels":
-      return createFieldWrite(
-        channels.store,
-        change.channels,
-        (ch) => ch.group,
-        (ch) => patchChannel(ch, { group: change.group }),
-      );
-    case "rename_channel":
-      return createFieldWrite(
-        channels.store,
-        [change.channel],
-        (ch) => ch.name,
-        (ch) => patchChannel(ch, { name: change.name }),
-      );
-    case "rename_group":
-      return createFieldWrite(
-        groups.store,
-        [change.group],
-        (g) => g.name,
-        (g) => ({ ...g, name: change.name }),
-      );
+    case "move_channels": {
+      const before = channels.store.get(change.channels);
+      return () =>
+        writeField(channels.store, before, "group", (ch) =>
+          patchChannel(ch, { group: change.group }),
+        );
+    }
+    case "rename_channel": {
+      const before = channels.store.get([change.channel]);
+      return () =>
+        writeField(channels.store, before, "name", (ch) =>
+          patchChannel(ch, { name: change.name }),
+        );
+    }
+    case "rename_group": {
+      const before = groups.store.get([change.group]);
+      return () =>
+        writeField(groups.store, before, "name", (g) => ({ ...g, name: change.name }));
+    }
     case "move_groups": {
+      const before = groups.store.get(change.groups);
       const parent =
         change.parent == null ? undefined : group.resourceID(change.parent);
-      return createFieldWrite(
-        groups.store,
-        change.groups,
-        (g) => g.parent,
-        (g) => ({ ...g, parent }),
-      );
+      return () =>
+        writeField(groups.store, before, "parent", (g) => ({ ...g, parent }));
     }
   }
 };
 
 /**
  * Returns the write of change, and of each delete that picks ask for, to the cached
- * records. Call it before the Core gets the change, and again after the Core commits
- * it, since a read that the Core answers in between can put an old value back. The
- * second call edits only the records that hold their old value, so it keeps a later
- * change of another client. An ungroup moves only the members of cached folders, since
- * the parent of another is not known.
+ * records. Call createWrite before the Core gets the change, and the write once the
+ * Core commits it. The write edits only a record whose field still holds the value from
+ * before the change, so it keeps a later change of another client. An ungroup moves
+ * only the members of cached folders, since the parent of another is not known.
  */
 export const createWrite = (
   cached: Cached,
   change: Change,
   picks: Array<Pick<Entry, "record" | "effect">>,
-): Write => {
+): (() => void) => {
   const write = createChangeWrite(cached, change);
   const picked = picks
     .filter(({ effect }) => effect === "delete")
     .map(({ record }) => record);
-  return () => [...write(), ...drop(cached, picked)];
+  return () => {
+    write();
+    drop(cached, picked);
+  };
 };
