@@ -587,7 +587,12 @@ describe("lib", () => {
 
     it("should leave the test utilities out of the published exports", () => {
       const exports = { ...EXPORTS, "./testutil/core": TESTUTIL };
-      expect(Object.keys(publishedExports(exports))).toEqual([".", "./a", "./xy"]);
+      expect(Object.keys(publishedExports(exports))).toEqual([
+        ".",
+        "./package.json",
+        "./a",
+        "./xy",
+      ]);
     });
 
     it("should build a package that publishes its exports without testutil", async () => {
