@@ -93,6 +93,24 @@ TEST(ArgsTest, RejectUnknownDisabledIntegration) {
     EXPECT_NE(err.data().find("\"nope\" is not an integration"), std::string::npos);
 }
 
+/// @brief it should ignore an integration that no Driver build runs in
+/// --enable-integrations.
+TEST(ArgsTest, IgnoreUnbuiltEnabledIntegration) {
+    x::errors::Error err;
+    const auto cfg = load({"--enable-integrations", "http,kafka"}, err);
+    ASSERT_NIL(err);
+    EXPECT_EQ(cfg.integrations, (std::vector<std::string>{"http"}));
+}
+
+/// @brief it should ignore an integration that no Driver build runs in
+/// --disable-integrations.
+TEST(ArgsTest, IgnoreUnbuiltDisabledIntegration) {
+    x::errors::Error err;
+    const auto cfg = load({"--disable-integrations", "kafka"}, err);
+    ASSERT_NIL(err);
+    EXPECT_EQ(cfg.integrations, DEFAULTS);
+}
+
 /// @brief it should wait for the Core for three hours before its first run by default.
 TEST(ArgsTest, StartupTimeoutDefault) {
     EXPECT_EQ(Config{}.retry.startup_timeout, 3 * x::telem::HOUR);
