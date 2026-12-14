@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/kafka/cluster"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	deviceversions "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions"
+	devicev0 "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions/v0"
 	devicev2 "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
@@ -35,10 +36,13 @@ import (
 	"github.com/synnaxlabs/x/types"
 )
 
-// The spec seeds the device table as a v0.62 Core stores it, with a device of every
-// make that a typed table took over, and one of a make that none did.
+// The specs seed the device table with a device of every make that a typed table took
+// over, and one of a make that none did.
 var _ = Describe("Legacy device upgrade", func() {
-	It("Should move a device of every make and drop the rest", func(ctx SpecContext) {
+	DescribeTable("Should move a device of every make and drop the rest", func(
+		ctx SpecContext,
+		store func(context.Context, *gorp.DB, rack.Key, []device.Device),
+	) {
 		node, _ := newCoreRackNode(ctx, cluster.Integration)
 		var coreRack rack.Rack
 		Expect(gorp.NewRetrieve[rack.Key, rack.Rack]().
@@ -57,7 +61,7 @@ var _ = Describe("Legacy device upgrade", func() {
 		Expect(gorp.WrapWriter[rack.Key, rack.Rack](node.DB).Set(ctx, coreRack)).
 			To(Succeed())
 		devices := legacyDevicesOfEveryMake()
-		storeReleasedDevices(ctx, node.DB, coreRack.Key, devices)
+		store(ctx, node.DB, coreRack.Key, devices)
 
 		layer := MustOpenContext(svclayer.Open(ctx, node))
 
@@ -66,14 +70,44 @@ var _ = Describe("Legacy device upgrade", func() {
 		for name, count := range typedCounts(ctx, layer, node.DB) {
 			Expect(count).To(Equal(1), "%s", name)
 		}
-		Expect(MustSucceed(layer.Status.NewRetrieve[any]().
+		var left []status.Status[any]
+		Expect(layer.Status.NewRetrieve[any]().
 			Where(status.MatchOwners[any](lo.Map(
 				devices,
 				func(d device.Device, _ int) resource.ID { return d.ResourceID() },
 			)...)).
-			Count(ctx, node.DB))).To(BeZero())
-	})
+			Entries(&left).
+			Exec(ctx, node.DB)).To(Succeed())
+		Expect(left).To(BeEmpty())
+	},
+		Entry("from v0.62", storeReleasedDevices),
+		Entry("from the first stored shape", storeFirstShapeDevices),
+	)
 })
+
+// storeFirstShapeDevices stores devices on rackKey in the first stored shape, with no
+// device migration applied, so that the whole device chain runs.
+func storeFirstShapeDevices(
+	ctx context.Context,
+	db *gorp.DB,
+	rackKey rack.Key,
+	devices []device.Device,
+) {
+	GinkgoHelper()
+	for _, d := range devices {
+		Expect(gorp.NewCreate[devicev0.Key, devicev0.Device]().
+			Entry(&devicev0.Device{
+				Key:        d.Key,
+				Rack:       rackKey,
+				Location:   d.Location,
+				Make:       d.Make,
+				Model:      d.Model,
+				Name:       d.Name,
+				Properties: d.Properties,
+			}).
+			Exec(ctx, db)).To(Succeed())
+	}
+}
 
 // storeReleasedDevices stores devices on rackKey as a v0.62 Core leaves them: the
 // device chain applied up to the make and model migration, and each device with the

@@ -251,13 +251,13 @@ var _ = Describe("ScanTask", func() {
 	}
 
 	Describe("NewScanTask", func() {
-		type deviceResources = driver.Resources[
+		type brokerResources = driver.Resources[
 			broker.Key,
 			broker.Broker,
 			broker.StatusDetails,
 		]
 		DescribeTable("Should reject a configuration with a missing resource function",
-			func(field string, unset func(*deviceResources)) {
+			func(field string, unset func(*brokerResources)) {
 				res := newBrokerResources(rackKey)
 				unset(&res)
 				Expect(driver.NewScanTask(brokerScanTaskConfig{
@@ -272,15 +272,15 @@ var _ = Describe("ScanTask", func() {
 				})).Error().To(MatchError(ContainSubstring(field)))
 			},
 			Entry("observe", "resources.observe",
-				func(r *deviceResources) { r.Observe = nil }),
+				func(r *brokerResources) { r.Observe = nil }),
 			Entry("retrieve", "resources.retrieve",
-				func(r *deviceResources) { r.Retrieve = nil }),
-			Entry("owns", "resources.owns", func(r *deviceResources) { r.Owns = nil }),
-			Entry("name", "resources.name", func(r *deviceResources) { r.Name = nil }),
+				func(r *brokerResources) { r.Retrieve = nil }),
+			Entry("owns", "resources.owns", func(r *brokerResources) { r.Owns = nil }),
+			Entry("name", "resources.name", func(r *brokerResources) { r.Name = nil }),
 			Entry("details", "resources.details",
-				func(r *deviceResources) { r.Details = nil }),
+				func(r *brokerResources) { r.Details = nil }),
 			Entry("connected", "resources.connected",
-				func(r *deviceResources) { r.Connected = nil }),
+				func(r *brokerResources) { r.Connected = nil }),
 		)
 	})
 
@@ -289,7 +289,13 @@ var _ = Describe("ScanTask", func() {
 			func(ctx SpecContext) {
 				up := createBroker(ctx)
 				down := createBroker(ctx)
-				other := createDevice(ctx, "other-make")
+				otherRack := rack.Rack{Name: "other-rack"}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return rackService.NewWriter(tx).Create(ctx, &otherRack)
+				})).To(Succeed())
+				other := createBroker(ctx)
+				other.Rack = otherRack.Key
+				setBroker(ctx, other)
 				scanner.setUnreachable(down.Key, errors.New("dial timeout"))
 				st := open(time.Hour)
 				Expect(st.Start(ctx, driver.NoCommand)).To(Succeed())
