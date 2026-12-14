@@ -182,3 +182,50 @@ describe("Tank fill channel", () => {
     await waitFor(() => expect(value(path.channel)).toBe(0));
   });
 });
+
+describe("Tank nozzles form", () => {
+  const wrapper = createSynnaxWrapper({ client: null });
+
+  const renderStyle = (nozzles: Record<string, schematic.Nozzle> = {}) =>
+    renderForm(
+      <Tank.spec.Form />,
+      schematic.tankNodeConfigZ.parse({ variant: "tank", nozzles }),
+      schematic.tankNodeConfigZ,
+      wrapper,
+    );
+
+  const NOZZLES: Record<string, schematic.Nozzle> = {
+    b: { edge: "left", at: 0.3, blind: false },
+    a: { edge: "top", at: 0.65, blind: true, ends: "welded" },
+  };
+
+  it("should show no nozzles for a tank that places none", () => {
+    const { queryByText } = renderStyle();
+    expect(queryByText("Nozzles")).toBeNull();
+  });
+
+  it("should list the nozzles by side, then along it", () => {
+    const { getByText, getAllByText } = renderStyle(NOZZLES);
+    expect(getByText("Nozzles")).toBeTruthy();
+    const top = getByText("Top 65%");
+    const left = getByText("Left 30%");
+    expect(
+      top.compareDocumentPosition(left) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(getAllByText("Blind")).toHaveLength(2);
+    expect(getByText("Welded")).toBeTruthy();
+    expect(getByText("Tank default")).toBeTruthy();
+  });
+
+  it("should set a nozzle blind and keep the others", async () => {
+    const { getAllByRole, value } = renderStyle(NOZZLES);
+    const [, left] = getAllByRole("checkbox");
+    fireEvent.click(left);
+    await waitFor(() =>
+      expect(value(path.nozzles)).toEqual({
+        ...NOZZLES,
+        b: { ...NOZZLES.b, blind: true },
+      }),
+    );
+  });
+});

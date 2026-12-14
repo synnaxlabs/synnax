@@ -88,7 +88,7 @@ def counted_client() -> tuple[sy.Synnax, RetrieveCounter]:
 
 def _connect(proxy: Proxy, **kwargs: Any) -> sy.Synnax:
     return sy.Synnax(
-        host="localhost",
+        host=proxy.host,
         port=proxy.port,
         username=USERNAME,
         password=PASSWORD,

@@ -341,7 +341,7 @@ var _ = Describe("Service", func() {
 					e := newPort()
 					e.Group = g
 					if err := svc.NewWriter(tx).Create(ctx, &e); err != nil {
-						return port.Key{}, 0, err
+						return uuid.Nil(), 0, err
 					}
 					return e.Key, e.Rack, nil
 				},

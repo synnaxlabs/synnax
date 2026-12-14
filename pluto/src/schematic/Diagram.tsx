@@ -98,6 +98,14 @@ const [FocusContext, useFocusContext] = context.create<string | null>({
 
 export { FocusContext };
 
+// How drags snap, so the pen snaps a nozzle on a tank's wall as they do.
+const [SnapContext, useSnapContext] = context.create<Base.snap.State | undefined>({
+  defaultValue: undefined,
+  displayName: "Schematic.SnapContext",
+});
+
+export { SnapContext };
+
 // Whether one of the groups is selected. A selected item that a selected group holds
 // leaves its outline and edit controls to the group.
 const useAnySelected = (groups: readonly string[], selected: boolean): boolean =>
@@ -310,7 +318,8 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
   const occupied = Node.Handle.occupiedOf(held);
   const fullRef = useSyncedRef(full);
   const nodeConfigsRef = useSyncedRef(nodeConfigs);
-  usePen(lines, fullRef, nodeConfigsRef);
+  const snapRef = useSyncedRef(useSnapContext());
+  usePen(lines, fullRef, nodeConfigsRef, snapRef);
   useSplice(lines, fullRef, nodeConfigsRef);
 
   const recompute = (budget?: number): void => {
@@ -342,20 +351,25 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
     // A pipe draws the ends look of the symbol it meets at a handle. A line part takes
     // the pipe to its center and draws its own look, and a tee's look draws on its
     // arms. Where the symbol draws the faces of its flanges, a flanged pipe draws only
-    // its own ring. A tank draws the flange of its nozzle in its own color, and a pipe
-    // draws any other look from where that flange stands, which the tank reports.
+    // its own ring. A tank draws the neck of its nozzle and the flange on its face in
+    // its own color, and the pipe and any other look begin at the face, which the tank
+    // reports. A jacketed pipe's inner tube runs on into the tank, so it still draws
+    // from its handle.
     const fittingOf = (
       node: string,
       port: string,
-    ): Pick<Edge.Lines.End, "fitting" | "start"> => {
+      draw: Edge.Draw,
+    ): Pick<Edge.Lines.End, "fitting" | "start" | "face"> => {
       const config = nodeConfigs.get(node) as Node.Config | undefined;
       if (config?.variant === "tank") {
-        const look = config.ends ?? ends;
-        if (look == null || look === "plain" || look === "flanged") return {};
         const start = started.get(node)?.get(port);
         const at = nodeLookup.get(node)?.internals.positionAbsolute;
         if (start == null || at == null) return {};
-        return { fitting: look, start: xy.translate(at, start) };
+        const point = xy.translate(at, start);
+        const face = draw === "jacketed" ? {} : { face: point };
+        const look = config.nozzles?.[port]?.ends ?? config.ends ?? ends;
+        if (look == null || look === "plain" || look === "flanged") return face;
+        return { ...face, fitting: look, start: point };
       }
       if (config?.variant !== "symbol" || bodies.get(node)?.routing !== "around")
         return {};
@@ -382,12 +396,12 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
         source: {
           node: edge.source.node,
           handle: source,
-          ...fittingOf(edge.source.node, edge.source.param),
+          ...fittingOf(edge.source.node, edge.source.param, spec.draw),
         },
         target: {
           node: edge.target.node,
           handle: target,
-          ...fittingOf(edge.target.node, edge.target.param),
+          ...fittingOf(edge.target.node, edge.target.param, spec.draw),
         },
         variant: config.variant,
         bends: lines.dragged(edge.key) ?? carried.get(edge.key) ?? config.bends,

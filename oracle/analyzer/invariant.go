@@ -207,7 +207,7 @@ func checkArraySizes(
 				size,
 			))
 		}
-		elem, ok := arrayElement(ref, c.table)
+		elem, ok := resolution.ArrayElement(ref, c.table)
 		if !ok {
 			return
 		}
@@ -273,18 +273,6 @@ func literalFields(
 		return resolution.UnifiedVariantFields(resolved, variant, table), true
 	}
 	return nil, false
-}
-
-// arrayElement returns the element type of the array that ref resolves to.
-func arrayElement(
-	ref resolution.TypeRef,
-	table *resolution.Table,
-) (resolution.TypeRef, bool) {
-	collection, ok := resolution.Collection(ref, table)
-	if !ok || collection.Name != "Array" || len(collection.TypeArgs) == 0 {
-		return resolution.TypeRef{}, false
-	}
-	return collection.TypeArgs[0], true
 }
 
 // forEachDefaultedField calls fn for every field carrying a default on every struct

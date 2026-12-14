@@ -479,7 +479,7 @@ var _ = Describe("Service", func() {
 					e := newServer()
 					e.Group = g
 					if err := svc.NewWriter(tx).Create(ctx, &e); err != nil {
-						return server.Key{}, 0, err
+						return uuid.Nil(), 0, err
 					}
 					return e.Key, e.Rack, nil
 				},

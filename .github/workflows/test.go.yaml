@@ -678,16 +678,29 @@ jobs:
       # these builds of the packages that the suites import, test helpers included.
       # go list -export compiles them and links nothing. go test links every test
       # binary, and the binaries wait on disk for their turn to run, which fills it.
+      # A go command keeps a copy of each package it compiles in its work directory
+      # until it exits, so the packages build in groups of one go command each. With
+      # one command, the restored cache, the new cache entries, and their copies
+      # overflow the disk when a change to Cesium rebuilds the Core.
       - name: Build the packages that the Ginkgo suites import
         if: inputs.warm
         shell: bash
         env:
           GRAPH: ${{ inputs.actiongraph && runner.temp || '' }}
+          GROUPS: 8
           RACE: ${{ runner.os != 'macOS' && '-race' || '' }}
         run: |
-          go list ${RACE:+"$RACE"} \
-            ${GRAPH:+"-debug-actiongraph=$GRAPH/actiongraph-0.json"} \
-            -test -deps -export ./... > /dev/null
+          mapfile -t packages < <(go list ./...)
+          size=$(( (${#packages[@]} + GROUPS - 1) / GROUPS ))
+          for ((i = 0; i * size < ${#packages[@]}; i++)); do
+            read -ra flags <<< "$RACE"
+            if [[ -n $GRAPH ]]; then
+              flags+=("-debug-actiongraph=$GRAPH/actiongraph-$i.json")
+            fi
+            go list "${flags[@]}" -test -deps -export "${packages[@]:i*size:size}" \
+              > /dev/null
+            df -h / | tail -1
+          done
         working-directory: ${{ inputs.directory }}
 
       # go test vets the packages that a suite imports, and it caches their vet facts
