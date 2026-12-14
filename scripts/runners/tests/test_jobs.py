@@ -285,6 +285,24 @@ class TestCutShort:
         j.apply([failed(1, conclusion="success")])
         assert j.cut_short(AT_END + sy.TimeSpan.SECOND) == {}
 
+    def test_should_forget_a_failure_once_a_later_job_succeeds(
+        self, client: Client
+    ) -> None:
+        j = jobs(Responses({}), client=client)
+        j.apply(
+            [failed(1), delivery("in_progress", id=2), failed(2, conclusion="success")]
+        )
+        assert j.cut_short(AT_END + sy.TimeSpan.SECOND) == {}
+
+    def test_should_forget_a_failure_once_a_later_job_starts(
+        self, client: Client
+    ) -> None:
+        j = jobs(Responses({}), client=client)
+        later = delivery("in_progress", id=2)
+        later["workflow_job"]["run_id"] = 8
+        j.apply([failed(1), later])
+        assert j.cut_short(AT_END + sy.TimeSpan.SECOND) == {"runner": (8, None)}
+
     def test_should_name_a_failure_the_step_poll_finished(self, client: Client) -> None:
         done = failed(1)["workflow_job"] | {"status": "completed"}
         j = jobs(in_progress_run([done]), client=client)

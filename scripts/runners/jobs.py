@@ -218,9 +218,13 @@ class Jobs:
             self.active[runner] = view(job)
 
     def finish(self, job: dict) -> None:
+        """Keeps the run of a failed job, and drops an earlier failure of the runner
+        once any later job ends."""
         if job.get("conclusion") == "failure" and job.get("completed_at"):
             ended = sy.TimeStamp(datetime.fromisoformat(job["completed_at"]))
             self.failed[job["runner_name"]] = (job["run_id"], ended)
+        else:
+            self.failed.pop(job["runner_name"], None)
 
     def cut_short(
         self, now: sy.TimeStamp
