@@ -396,6 +396,7 @@ export class Log
   wheel(deltaY: number): void {
     if (deltaY < 0 && !this.state.scrolling) this.pause();
     if (!this.state.scrolling) return;
+    this.stopJump();
     this.scrollBy(deltaY);
     this.moved();
   }
@@ -403,6 +404,7 @@ export class Log
   press(position: xy.XY, shift: boolean): void {
     const point = this.pointAt(position);
     if (point == null) return;
+    this.stopJump();
     this.dragging = true;
     this.down = shift ? null : point;
     this.select(pressAt(this.state, point.entry, shift));
@@ -549,6 +551,11 @@ export class Log
     if (entries[first] != null) return { entry: entries[first], passed: false };
     const behind = entries[direction === "next" ? first - 1 : first + 1];
     return behind == null ? null : { entry: behind, passed: true };
+  }
+
+  // A scroll or a press takes the view from a jump that waits for reads.
+  private stopJump(): void {
+    if (this.jumping != null) this.endJump("");
   }
 
   private endJump(status: JumpStatus): void {

@@ -1205,6 +1205,28 @@ describe("log/aether/Log", () => {
       expect(rowEntries(leaf)).not.toContain(0);
     });
 
+    it("should end a jump that reads when the user scrolls", () => {
+      const held = lines(1_000, []);
+      const { leaf, source } = setup(held, REGION_500, SEARCH);
+      leaf.jump("previous");
+      expect(leaf.state.jumpStatus).toBe("reading");
+      leaf.wheel(-leaf.lineHeight);
+      expect(leaf.state.jumpStatus).toBe("");
+      const older = { ...makeEntry(-5), value: "err older" };
+      source.setEntries([older, ...held]);
+      source.notify();
+      leaf.render();
+      expect(rowEntries(leaf)).not.toContain(0);
+    });
+
+    it("should end a jump that reads when the user presses a line", () => {
+      const { leaf } = setup(lines(1_000, []), REGION_500, SEARCH);
+      leaf.jump("previous");
+      leaf.render();
+      leaf.press({ x: 20, y: 20 }, false);
+      expect(leaf.state.jumpStatus).toBe("");
+    });
+
     it("should report no more matches once the stored lines run out", () => {
       const { leaf, source } = setup(lines(1_000, []), REGION_500, SEARCH);
       source.exhausted = true;
