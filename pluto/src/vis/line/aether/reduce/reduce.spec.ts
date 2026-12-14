@@ -339,7 +339,7 @@ describe("reduce.Reducer", () => {
       });
       const y = new Series(new Int16Array([0, 1, 0, 1]));
       const r = reduceOne(op(x, y), "average", 4);
-      expect(Array.from(r[0].x.data)).toEqual([1]);
+      expect(Array.from(new render.GLData().of(r[0].x))).toEqual([1]);
       expect(values(r, "y")).toEqual([0]);
     });
 
