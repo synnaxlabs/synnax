@@ -132,18 +132,17 @@ export interface ClientConfig {
   batch: batch.Client;
 }
 
-export class Client extends query.Retriever<
+export class Client extends actions.Retriever<
   typeof retrieveMultiParamsZ,
   Key,
   Arc,
-  Arc,
+  Action,
   SingleRetrieveParams,
   SingleRetrieveParams
 > {
   /** directories creates, renames, deletes, and moves the directories of Arcs. */
   readonly directories: directory.Client;
   private readonly cfg: ClientConfig;
-  private readonly dispatcher: actions.Controller<Key, Arc, Action>;
   private readonly store: query.Table<Key, Arc>;
   private readonly taskAnswers: query.Retrieves<Key, task.Task | null>;
   private readonly statusAnswers: query.Retrieves<Key, status.Status | null>;
@@ -180,22 +179,26 @@ export class Client extends query.Retriever<
       matches: (a, q) => ("key" in q ? a.key === q.key : a.name === q.name),
       single: true,
     });
-    super(cache, {
-      name: "Arc",
-      table: store,
-      shortcut: shortcutZ,
-      request: {
-        list: { cursor, compare: compareCursors },
-        schema: retrieveMultiParamsZ,
-        fetch: async (req) => {
-          const { records, seq } = await this.execRetrieve(req);
-          return { records: records.map((a) => this.hydrate(a, seq)), seq };
+    super(
+      cache,
+      {
+        name: "Arc",
+        table: store,
+        shortcut: shortcutZ,
+        request: {
+          list: { cursor, compare: compareCursors },
+          schema: retrieveMultiParamsZ,
+          fetch: async (req) => {
+            const { records, seq } = await this.execRetrieve(req);
+            return { records: records.map((a) => this.hydrate(a, seq)), seq };
+          },
+          matches: (a, req) => matches(LINES, a, req.where),
+          serverComputed: (req) => serverComputed(LINES, req.where),
         },
-        matches: (a, req) => matches(LINES, a, req.where),
-        serverComputed: (req) => serverComputed(LINES, req.where),
+        single: { schema: singleQueryZ, space: single },
       },
-      single: { schema: singleQueryZ, space: single },
-    });
+      dispatcher,
+    );
     this.cfg = cfg;
     this.directories = new directory.Client({
       unary: cfg.unary,
@@ -204,7 +207,6 @@ export class Client extends query.Retriever<
       batch: cfg.batch,
     });
     this.store = store;
-    this.dispatcher = dispatcher;
     const composedTasks = cache.derive<task.Key, Omit<task.Task, "status">, task.Task>({
       name: "Arc tasks",
       source: this.cfg.tasks.store,
@@ -381,62 +383,6 @@ export class Client extends query.Retriever<
 
   async openLSP(): Promise<Stream<typeof lspMessageZ, typeof lspMessageZ>> {
     return await this.cfg.stream.stream("/arc/lsp", lspMessageZ, lspMessageZ);
-  }
-
-  /**
-   * Applies actions to the cached Arc and sends them to the server, recording an
-   * undoable entry unless `opts.unrecorded` is true. Rolls back the local apply and
-   * rethrows on send failure.
-   * @throws {NotCachedError} if the Arc isn't cached, before any change.
-   */
-  async dispatch(
-    key: Key,
-    actions: Action | Action[],
-    opts: actions.Options<Arc, Action> = {},
-  ): Promise<boolean> {
-    return await this.dispatcher.dispatch(key, array.toArray(actions), opts);
-  }
-
-  /**
-   * Reverts the Arc's most recent undoable entry. Returns false when nothing is
-   * undoable.
-   */
-  async undo(key: Key): Promise<boolean> {
-    return await this.dispatcher.undo(key);
-  }
-
-  /**
-   * Re-applies the Arc's most recently undone entry. Returns false when nothing is
-   * redoable.
-   */
-  async redo(key: Key): Promise<boolean> {
-    return await this.dispatcher.redo(key);
-  }
-
-  /** Whether the Arc has a live undo entry. */
-  hasUndo(key: Key): boolean {
-    return this.dispatcher.hasUndo(key);
-  }
-
-  /** Whether the Arc has a live redo entry. */
-  hasRedo(key: Key): boolean {
-    return this.dispatcher.hasRedo(key);
-  }
-
-  /**
-   * Subscribes to changes in the Arc's undo/redo stacks. Returns a destructor that
-   * unsubscribes.
-   */
-  onUndoStateChange(callback: () => void, key?: Key): destructor.Destructor {
-    return this.dispatcher.onUndoStateChange(callback, key);
-  }
-
-  /**
-   * Stages actions committed atomically as one undoable entry.
-   * @throws {NotCachedError} if the document is not cached.
-   */
-  beginTransaction(key: Key, kind?: string): actions.Transaction<Action> {
-    return this.dispatcher.transaction(key, kind);
   }
 
   /**
