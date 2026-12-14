@@ -306,6 +306,14 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 				mem = image
 				open(ctx)
 			}
+			// segments returns the number of segment files of the clock on the disk.
+			segments := func() int {
+				GinkgoHelper()
+				infos := MustSucceed(disk.List(strconv.Itoa(int(idx))))
+				return lo.CountBy(infos, func(info xfs.FileInfo) bool {
+					return strings.HasSuffix(info.Name(), ".seg")
+				})
+			}
 
 			It("Should keep the synced samples of the next session, which takes over "+
 				"the empty segment", func(ctx SpecContext) {
@@ -313,6 +321,7 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 				Expect(write(ctx, 10, 11)).To(MatchError(syscall.ENOSPC))
 				faults.segmentsFull.Store(false)
 				Expect(write(ctx, 20, 21)).To(Succeed())
+				Expect(segments()).To(Equal(1))
 				losePower(ctx)
 				Expect(stored(ctx)).To(Equal([]int64{20, 21}))
 			})
@@ -327,9 +336,7 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 					))
 					faults.segmentsFull.Store(false)
 					faults.dirs.Store(false)
-					Eventually(func(g Gomega) {
-						g.Expect(disk.List(strconv.Itoa(int(idx)))).To(BeEmpty())
-					}).Should(Succeed())
+					Eventually(segments).Should(BeZero())
 					Expect(write(ctx, 20, 21)).To(Succeed())
 					losePower(ctx)
 					Expect(stored(ctx)).To(Equal([]int64{20, 21}))
