@@ -1567,6 +1567,7 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		Tree:     cfg.Service.Tree,
 		Channel:  cfg.Service.Channel,
 		Resource: cfg.Service.Resource,
+		ImEx:     cfg.Service.ImEx,
 	}); err != nil {
 		return nil, err
 	}
@@ -1615,6 +1616,8 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 	if l.Project, err = project.NewService(project.ServiceConfig{
 		Project: cfg.Service.Project,
 		Bundle:  cfg.Service.Bundle,
+		DB:      cfg.Distribution.DB,
+		RBAC:    cfg.Service.RBAC,
 	}); err != nil {
 		return nil, err
 	}
@@ -1835,7 +1838,8 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		return nil, err
 	}
 	if l.ImEx, err = imex.NewService(imex.ServiceConfig{
-		ImEx: cfg.Service.ImEx,
+		ImEx:    cfg.Service.ImEx,
+		Channel: cfg.Service.Channel,
 	}); err != nil {
 		return nil, err
 	}

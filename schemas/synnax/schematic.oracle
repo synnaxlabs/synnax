@@ -852,6 +852,13 @@ NodeConfig union on variant {
         supports      VesselSupports?       {
             @doc value "is what the tank stands or hangs on. Absent draws none."
         }
+        nozzles       map<string, Nozzle> = {} {
+            @doc value        """
+                are the places on the tank's wall where pipes connect, by handle key.
+                Empty places the eight default points, keyed "1" to "8".
+            """
+            @ts preserve_keys
+        }
         caret_visible bool = false {
             @doc value "shows the caret marking the current level."
         }
@@ -1413,4 +1420,28 @@ VesselSupports enum {
     }
 
     @doc value "is what a vessel stands or hangs on."
+}
+
+Nozzle struct {
+    edge  spatial.OuterLocation {
+        @doc value "is the side of the tank that the nozzle leaves from."
+    }
+    at    float64               {
+        @doc value """
+            is where the nozzle sits along its edge, as a share of the tank's width on
+            the top or bottom, or of its height on the left or right, from the top left.
+        """
+    }
+    blind bool = false {
+        @doc value """
+            is true when a blind flange closes the nozzle, so it stays when no pipe
+            holds it.
+        """
+    }
+    ends  Ends?                 {
+        @doc value "is how a pipe joins the nozzle. Absent takes the tank's ends."
+    }
+
+    @doc value  "is a short pipe in the wall of a tank, where a pipe connects."
+    @go marshal
 }

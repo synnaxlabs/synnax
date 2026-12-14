@@ -30,6 +30,7 @@ import {
   type Status,
   statusZ,
 } from "@/ni/device/types.gen";
+import { LINES } from "@/ni/device/where";
 import {
   compareCursors,
   cursor,
@@ -96,8 +97,8 @@ export class Client extends statused.Client<
       strip: ({ status: _, ...device }: Device): Stored => device,
       request: {
         list: { cursor, compare: compareCursors },
-        matches: (d, req) => matches(group.MEMBER_LINES, d, req.where),
-        serverComputed: (req) => serverComputed(group.MEMBER_LINES, req.where),
+        matches: (d, req) => matches(LINES, d, req.where),
+        serverComputed: (req) => serverComputed(LINES, req.where),
       },
       listFields: LIST_FIELDS,
       actions: { dispatchReqZ, dispatchResZ, scopedActionZ, reduceAll, createOf },

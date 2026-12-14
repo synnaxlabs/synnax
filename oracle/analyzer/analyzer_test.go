@@ -719,6 +719,37 @@ Node union on variant {
 			Expect(diag.String()).To(ContainSubstring("malformed @go imex"))
 		})
 
+		It("Should accept @go migrate decodes", func() {
+			source := `
+				@go output "out"
+				Entry struct {
+					value int32
+					@go migrate decodes
+				}
+			`
+			_, diag := Analyze(source, "test", loader)
+			Expect(diag.Ok()).To(BeTrue(), diag.String())
+		})
+
+		DescribeTable("Should error when @go migrate carries other arguments",
+			func(marker string) {
+				source := `
+					@go output "out"
+					Entry struct {
+						value int32
+						@go migrate ` + marker + `
+					}
+				`
+				_, diag := Analyze(source, "test", loader)
+				Expect(diag.Ok()).To(BeFalse())
+				Expect(diag.String()).To(ContainSubstring(
+					"malformed @go migrate; the marker takes no argument or decodes",
+				))
+			},
+			Entry("an unknown argument", "decode"),
+			Entry("a second argument", "decodes 2"),
+		)
+
 		It("Should error when @go imex is declared file-level", func() {
 			source := `
 				@go output "out"
@@ -7664,5 +7695,121 @@ Doc struct {
 }`).Error()).To(ContainSubstring(
 			"Mode has @removed, but only an enum can remove a member",
 		))
+	})
+})
+
+var _ = Describe("Enums that drop unknown values", func() {
+	var loader *MockFileLoader
+	BeforeEach(func() { loader = NewMockFileLoader() })
+	analyze := func(source string) *diagnostics.Files {
+		GinkgoHelper()
+		_, diag := Analyze(source, "test", loader)
+		return diag
+	}
+	const tag = `Tag enum {
+    a = "a"
+
+    @unknown drop
+}
+`
+
+	It("Should accept a list of the enum", func() {
+		diag := analyze(tag + `
+Doc struct {
+    tags Tag[] = []
+}`)
+		Expect(diag.Ok()).To(BeTrue(), diag.String())
+	})
+
+	DescribeTable("Should refuse a field that holds the enum outside a list",
+		func(fieldType string) {
+			Expect(analyze(tag + "\nDoc struct {\n    tag " + fieldType + "\n}").
+				Error()).To(ContainSubstring(
+				"field tag of Doc holds enum Tag, which has @unknown drop",
+			))
+		},
+		Entry("a single value", "Tag"),
+		Entry("an optional value", "Tag?"),
+		Entry("a map key", "map<Tag, string>"),
+		Entry("a fixed-size list", "Tag[2]"),
+	)
+
+	DescribeTable("Should refuse the enum in a nested single-value position",
+		func(decls, fieldType string) {
+			Expect(analyze(tag + decls + "\nDoc struct {\n    tag " + fieldType +
+				"\n}").Error()).To(ContainSubstring(
+				"field tag of Doc holds enum Tag, which has @unknown drop",
+			))
+		},
+		Entry("a generic argument", "\nBox struct<T> {\n    v T\n}\n", "Box<Tag>"),
+		Entry("a nested map", "", "map<string, Tag[2]>"),
+		Entry("an alias of a fixed-size list", "\nPair = Tag[2]\n", "Pair"),
+		Entry("an alias of a list", "\nTags = Tag[]\n", "Tags"),
+		Entry("a distinct type", "\nLabel Tag\n", "Label"),
+	)
+
+	DescribeTable(
+		"Should refuse a type that takes its shape from a type over the enum",
+		func(decl, name string) {
+			Expect(analyze(tag + `
+Box struct<T> {
+    v T
+}
+
+` + decl).Error()).To(ContainSubstring(
+				name + " takes its shape from a type that holds enum Tag",
+			))
+		},
+		Entry(
+			"a struct base",
+			"Doc struct extends Box<Tag> {\n    name string\n}",
+			"Doc",
+		),
+		Entry("a union base", `A struct {
+    x string
+}
+
+U union on kind extends Box<Tag> {
+    a A
+}`, "U"),
+		Entry("a union variant", "U union on kind {\n    a Box<Tag>\n}", "U"),
+	)
+
+	DescribeTable("Should refuse a malformed @unknown domain",
+		func(source, message string) {
+			Expect(analyze(source).Error()).To(ContainSubstring(message))
+		},
+		Entry("an int enum", "Tag enum {\n    a = 1\n\n    @unknown drop\n}",
+			"only a string enum can drop unknown values"),
+		Entry("another expression", "Tag enum {\n    a = \"a\"\n\n    @unknown keep\n}",
+			"whose one form is @unknown drop"),
+		Entry("a value", "Tag enum {\n    a = \"a\"\n\n    @unknown drop 1\n}",
+			"whose one form is @unknown drop"),
+	)
+
+	DescribeTable("Should refuse a @validate rule on a list of the enum",
+		func(rule string) {
+			Expect(
+				analyze(tag + "\nDoc struct {\n    tags Tag[] {\n        @validate " +
+					rule + "\n    }\n}").Error(),
+			).To(ContainSubstring(
+				"field tags of Doc is a list of enum Tag, which has @unknown drop; " +
+					"it cannot have @validate rules",
+			))
+		},
+		Entry("required", "required"),
+		Entry("min_length", "min_length 1"),
+		Entry("max_length", "max_length 2"),
+	)
+
+	It("Should refuse a union that borrows the enum", func() {
+		Expect(analyze(tag + `
+A struct {
+    x string
+}
+
+U union on tag Tag {
+    a A
+}`).Error()).To(ContainSubstring("union U borrows enum Tag, which has @unknown drop"))
 	})
 })

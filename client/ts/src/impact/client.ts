@@ -16,11 +16,19 @@ import type { group } from "@/group";
 import {
   applyRequestZ,
   type Change,
+  type DeleteChange,
+  type DeleteGroupsChange,
   type Effect,
+  type ImportChange,
+  type MoveChannelsChange,
+  type MoveGroupsChange,
   type Plan,
   planRequestZ,
   planZ,
+  type RenameChannelChange,
+  type RenameGroupChange,
   responseZ,
+  type UngroupGroupsChange,
 } from "@/impact/types.gen";
 import { resource } from "@/resource";
 
@@ -113,7 +121,7 @@ export class Client {
 }
 
 /** Returns the change that deletes the channels with keys. */
-export const deleteChannels = (keys: channel.Key[]): Change => ({
+export const deleteChannels = (keys: channel.Key[]): DeleteChange => ({
   type: "delete",
   records: keys.map((key) => channel.resourceID(key)),
 });
@@ -122,7 +130,7 @@ export const deleteChannels = (keys: channel.Key[]): Change => ({
  * Returns the change that deletes the channel folders with keys and the tombstones in
  * them.
  */
-export const deleteGroups = (keys: group.Key[]): Change => ({
+export const deleteGroups = (keys: group.Key[]): DeleteGroupsChange => ({
   type: "delete_groups",
   groups: keys,
 });
@@ -131,7 +139,7 @@ export const deleteGroups = (keys: group.Key[]): Change => ({
  * Returns the change that moves the channels, folders, and tombstones in the channel
  * folders with keys to their parents, then deletes the folders.
  */
-export const ungroupGroups = (keys: group.Key[]): Change => ({
+export const ungroupGroups = (keys: group.Key[]): UngroupGroupsChange => ({
   type: "ungroup_groups",
   groups: keys,
 });
@@ -140,7 +148,10 @@ export const ungroupGroups = (keys: group.Key[]): Change => ({
  * Returns the change that moves the channels with keys to the channel folder to, or out
  * of any folder when to is absent, and heals each tombstone at a new path.
  */
-export const moveChannels = (keys: channel.Key[], to?: group.Key): Change => ({
+export const moveChannels = (
+  keys: channel.Key[],
+  to?: group.Key,
+): MoveChannelsChange => ({
   type: "move_channels",
   channels: keys,
   group: to,
@@ -150,14 +161,14 @@ export const moveChannels = (keys: channel.Key[], to?: group.Key): Change => ({
  * Returns the change that renames the channel with key to name, and heals the tombstone
  * at its new path.
  */
-export const renameChannel = (key: channel.Key, name: string): Change => ({
+export const renameChannel = (key: channel.Key, name: string): RenameChannelChange => ({
   type: "rename_channel",
   channel: key,
   name,
 });
 
 /** Returns the change that renames the channel folder with key to name. */
-export const renameGroup = (key: group.Key, name: string): Change => ({
+export const renameGroup = (key: group.Key, name: string): RenameGroupChange => ({
   type: "rename_group",
   group: key,
   name,
@@ -167,11 +178,39 @@ export const renameGroup = (key: group.Key, name: string): Change => ({
  * Returns the change that moves the channel folders with keys into the channel folder
  * parent, or to the top when parent is absent.
  */
-export const moveGroups = (keys: group.Key[], parent?: group.Key): Change => ({
+export const moveGroups = (
+  keys: group.Key[],
+  parent?: group.Key,
+): MoveGroupsChange => ({
   type: "move_groups",
   groups: keys,
   parent,
 });
+
+/** The options of {@link importFile}. */
+export interface ImportFileOptions {
+  /**
+   * filename is the name of the file, which names the imported record when the file
+   * holds no name.
+   */
+  filename: string;
+  /** parent is the record to create the imported record under. */
+  parent?: resource.ID;
+  /** group is the group to put the imported record in. */
+  group?: group.Key;
+}
+
+/**
+ * Returns the change that imports the file whose text is file, as `client.imex.import`
+ * does. Its plan holds one entry for each raw channel key in the file: the entry of a
+ * live channel keeps the link, or drops it when the file's type can drop a link, and
+ * shows the path of the channel; the entry of a key of no channel drops the link, or
+ * detaches it for a task.
+ */
+export const importFile = (
+  file: string,
+  { filename, parent, group }: ImportFileOptions,
+): ImportChange => ({ type: "import", file, filename, parent, group });
 
 /** Returns the plan as it is now, which error carries. */
 export const planOf = (error: PlanChangedError): Plan =>

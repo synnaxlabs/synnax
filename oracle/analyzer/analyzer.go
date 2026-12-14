@@ -439,6 +439,7 @@ func resolveOwnTypes(c *analysisCtx) bool {
 	validateDeadOutputs(c, types)
 	validateNoVersionTag(c, types)
 	validateImex(c, types)
+	validateMigrate(c, types)
 	validateKeyTypes(c, types)
 	validateFieldOmits(c, types)
 	validateImportPlacement(c)
@@ -465,6 +466,8 @@ func finalizeOwnTypes(c *analysisCtx) {
 		validateUnion(c, typ)
 		validateIntEnum(c, typ)
 		validateRemovedMembers(c, typ)
+		validateUnknownDrop(c, typ)
+		validateUnknownDropFields(c, typ)
 		validateImexRemovedReach(c, typ)
 		validateFieldOverrides(c, typ)
 	}
@@ -2913,6 +2916,12 @@ func validateUnionEnum(c *analysisCtx, typ resolution.Type, form resolution.Unio
 		))
 		return
 	}
+	if resolution.DropsUnknown(enumType) {
+		c.report(diagnostics.Errorf(ruleCtx(typ.AST),
+			"union %s borrows enum %s, which has @unknown drop; a reader cannot drop "+
+				"the discriminator of a variant", typ.Name, enumType.Name))
+		return
+	}
 	if _, removes := enumType.Domains["removed"]; removes {
 		c.report(diagnostics.Errorf(ruleCtx(typ.AST),
 			"union %s borrows enum %s, which has @removed; stored values of the "+
@@ -2998,6 +3007,110 @@ func validateRemovedMembers(c *analysisCtx, typ resolution.Type) {
 					"its stored values", typ.Name, expr.Name))
 		}
 	}
+}
+
+// validateUnknownDrop checks the `@unknown` domain of typ: only a string enum can
+// carry it, and its one expression is a bare drop.
+func validateUnknownDrop(c *analysisCtx, typ resolution.Type) {
+	dom, ok := typ.Domains["unknown"]
+	if !ok {
+		return
+	}
+	form, isEnum := typ.Form.(resolution.EnumForm)
+	if !isEnum || form.IsIntEnum {
+		c.report(diagnostics.Errorf(ruleCtx(typ.AST),
+			"%s has @unknown, but only a string enum can drop unknown values",
+			typ.Name))
+		return
+	}
+	if len(dom.Expressions) != 1 || dom.Expressions[0].Name != "drop" ||
+		len(dom.Expressions[0].Values) != 0 {
+		c.report(diagnostics.Errorf(ruleCtx(typ.AST),
+			"enum %s has @unknown, whose one form is @unknown drop", typ.Name))
+	}
+}
+
+// validateUnknownDropFields refuses a field of typ that holds an enum with
+// `@unknown drop` anywhere but as the element of the field's own `T[]` list, and a
+// base or union variant that holds one. A reader drops an unknown value from a list,
+// but a single value or a map key has nothing to drop to.
+func validateUnknownDropFields(c *analysisCtx, typ resolution.Type) {
+	var bases, variants []resolution.TypeRef
+	var fields []resolution.Field
+	switch form := typ.Form.(type) {
+	case resolution.StructForm:
+		bases, fields = form.Extends, form.Fields
+	case resolution.UnionForm:
+		bases = form.Extends
+		for _, v := range form.Variants {
+			variants = append(variants, v.Type)
+		}
+	default:
+		return
+	}
+	for _, ref := range append(bases, variants...) {
+		if enum, ok := reachUnknownDrop(ref, c.table, make(set.Set[string])); ok {
+			c.report(diagnostics.Errorf(ruleCtx(typ.AST),
+				"%s takes its shape from a type that holds enum %s, which has "+
+					"@unknown drop; only a list %s[] can hold it",
+				typ.Name, enum.Name, enum.Name))
+		}
+	}
+	for _, f := range fields {
+		if enum, ok := resolution.DropUnknownElem(f.Type, c.table); ok {
+			if len(f.Domains["validate"].Expressions) > 0 {
+				c.report(diagnostics.Errorf(ruleCtx(f.AST),
+					"field %s of %s is a list of enum %s, which has @unknown drop; "+
+						"it cannot have @validate rules, since a reader can drop "+
+						"elements", f.Name, typ.Name, enum.Name))
+			}
+			continue
+		}
+		enum, ok := reachUnknownDrop(f.Type, c.table, make(set.Set[string]))
+		if !ok {
+			continue
+		}
+		c.report(diagnostics.Errorf(ruleCtx(f.AST),
+			"field %s of %s holds enum %s, which has @unknown drop; only a list "+
+				"%s[] can hold it", f.Name, typ.Name, enum.Name, enum.Name))
+	}
+}
+
+// reachUnknownDrop returns the enum with `@unknown drop` that ref holds, through its
+// type arguments, aliases, and distinct types. It does not walk the fields of a
+// struct, since the analyzer checks each struct on its own.
+func reachUnknownDrop(
+	ref resolution.TypeRef,
+	table *resolution.Table,
+	visited set.Set[string],
+) (resolution.Type, bool) {
+	for _, arg := range ref.TypeArgs {
+		if enum, ok := reachUnknownDrop(arg, table, visited); ok {
+			return enum, true
+		}
+	}
+	if ref.IsTypeParam() {
+		return resolution.Type{}, false
+	}
+	resolved, ok := ref.Resolve(table)
+	if !ok || visited.Contains(resolved.QualifiedName) {
+		return resolution.Type{}, false
+	}
+	if resolution.DropsUnknown(resolved) {
+		return resolved, true
+	}
+	visited.Add(resolved.QualifiedName)
+	switch form := resolved.Form.(type) {
+	case resolution.AliasForm:
+		target := resolution.SubstituteTypeRef(
+			form.Target,
+			resolution.TypeArgMap(form.TypeParams, ref.TypeArgs),
+		)
+		return reachUnknownDrop(target, table, visited)
+	case resolution.DistinctForm:
+		return reachUnknownDrop(form.Base, table, visited)
+	}
+	return resolution.Type{}, false
 }
 
 // validateImexRemovedReach refuses an `@go imex` type that reaches an enum with

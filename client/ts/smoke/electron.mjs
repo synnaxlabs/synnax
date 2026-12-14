@@ -8,9 +8,10 @@
 // included in the file licenses/APL.txt.
 
 // The Electron main process. It checks that the client gets Unreachable from a closed
-// port in the main process, which uses the Node.js path, and in two renderers, which
-// use the browser path: one with the default settings, and one with nodeIntegration,
-// which sets process.versions.node.
+// port in the main process, which uses the Node.js path, and in three renderers, which
+// use the browser path. In each renderer, it also checks that the client rejects caCert
+// and does not read SYNNAX_CLIENT_CA_CERT. Only the renderer with nodeIntegration and
+// no contextIsolation has process.versions.node and process.env.
 
 import { createServer } from "node:net";
 import { join } from "node:path";
@@ -28,8 +29,9 @@ const closedPort = async () => {
 };
 
 const RENDERERS = {
-  default: {},
+  default: { nodeIntegration: false },
   nodeIntegration: { nodeIntegration: true, contextIsolation: false },
+  contextIsolation: { nodeIntegration: true, contextIsolation: true },
 };
 
 const run = async () => {
@@ -39,6 +41,8 @@ const run = async () => {
   );
   await checkUnreachable(port);
   console.log("main: ok");
+  // A renderer starts with the environment of the main process.
+  process.env.SYNNAX_CLIENT_CA_CERT = join(import.meta.dirname, "missing-ca.pem");
   await app.whenReady();
   // Electron quits when its last window closes, unless the app handles the event.
   app.on("window-all-closed", () => {});
@@ -47,6 +51,8 @@ const run = async () => {
     try {
       await window.loadFile(join(import.meta.dirname, "electron.html"));
       await window.webContents.executeJavaScript(`smoke.checkUnreachable(${port})`);
+      const node = webPreferences.nodeIntegration && !webPreferences.contextIsolation;
+      await window.webContents.executeJavaScript(`smoke.checkBrowser(${node})`);
       console.log(`${name} renderer: ok`);
     } finally {
       window.destroy();

@@ -10,13 +10,14 @@
 # included in the file licenses/APL.txt.
 
 # Packs and installs the client with pack_ts.sh, and checks that the syntax of each
-# packed Synnax package runs in the minimum browsers. Then it runs smoke.mjs in Node.js
-# (current, 22.20.0, and 24.5.0), Deno, Bun, Chromium, Firefox, and WebKit, and loads
-# the client with require() in each Node.js version. The test writes channels and
-# projects to the Core at SYNNAX_TEST_HOST and SYNNAX_TEST_PORT (default
-# localhost:9090). When SYNNAX_TEST_CA_CERT_FILE names a CA certificate, the test also
-# runs in each Node.js version, Deno, and Bun against the TLS Core at
-# SYNNAX_TEST_TLS_PORT (default 9091) that the CA signs.
+# packed Synnax package runs in the minimum browsers and that each package exports its
+# package.json. Then it runs smoke.mjs in Node.js (current, 22.20.0, and 24.5.0), Deno,
+# Bun, Chromium, Firefox, and WebKit, and loads the client with require() in each
+# Node.js version. The test writes channels and projects to the Core at
+# SYNNAX_TEST_HOST and SYNNAX_TEST_PORT (default localhost:9090). When
+# SYNNAX_TEST_CA_CERT_FILE names a CA certificate, the test also runs in each Node.js
+# version, Deno, and Bun against the TLS Core at SYNNAX_TEST_TLS_PORT (default 9091)
+# that the CA signs.
 
 set -euo pipefail
 
@@ -34,7 +35,13 @@ console.log(BROWSERS);
 echo "Checking the syntax for $browsers"
 pnpm --dir "$repo" exec es-check checkBrowser --module --browserslistQuery="$browsers" \
     "$work/node_modules/@synnaxlabs/*/dist/**/*.js"
-cp "$smoke/smoke.mjs" "$smoke/index.html" "$smoke/importmap.html" .
+echo "Reading the package.json of each packed Synnax package"
+node --eval '
+for (const name of require("node:fs").readdirSync("node_modules/@synnaxlabs"))
+    console.log(require(`@synnaxlabs/${name}/package.json`).name);
+'
+cp "$smoke/smoke.mjs" "$smoke/index.html" "$smoke/importmap.html" \
+    "$smoke/worker.mjs" "$smoke/worker.html" .
 require='require("@synnaxlabs/client")'
 echo "Node.js $(node --version)"
 node smoke.mjs

@@ -593,6 +593,9 @@ class TestTimeSpan:
             (np.float64(0.5), 500 * sy.TimeSpan.MILLISECOND),
             (sy.Rate(2), 500 * sy.TimeSpan.MILLISECOND),
             (timedelta(seconds=3), 3 * sy.TimeSpan.SECOND),
+            (np.timedelta64(3, "s"), 3 * sy.TimeSpan.SECOND),
+            (np.timedelta64(250, "ms"), 250 * sy.TimeSpan.MILLISECOND),
+            (np.timedelta64(250, "ns"), 250 * sy.TimeSpan.NANOSECOND),
             (sy.Timestamp(1000), sy.TimeSpan.MICROSECOND),
         ],
     )
@@ -905,6 +908,18 @@ class TestRate:
         total = sum([sy.Rate.KHZ, sy.Rate.HZ])
         assert type(total) is sy.Rate
         assert total == 1001.0
+
+    @pytest.mark.parametrize(
+        ("hz", "expected"),
+        [
+            (0, "0.0 Hz"),
+            (0.5, "2s per cycle"),
+            (10, "10.0 Hz"),
+        ],
+    )
+    def test_str(self, hz: float, expected: str) -> None:
+        """Should format a rate, including a zero rate, which has no period"""
+        assert str(sy.Rate(hz)) == expected
 
 
 @pytest.mark.telem

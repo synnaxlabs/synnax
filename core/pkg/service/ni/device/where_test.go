@@ -11,6 +11,7 @@ package device_test
 
 import (
 	"encoding/json/v2"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -37,7 +38,7 @@ var _ = Describe("Where", Ordered, func() {
 		ShouldNotLeakGoroutines()
 		env := racktestutil.OpenServices(ctx)
 		whereDB = env.DB
-		MustOpen(chassis.OpenService(ctx, chassis.ServiceConfig{
+		chassisSvc := MustOpen(chassis.OpenService(ctx, chassis.ServiceConfig{
 			DB:     whereDB,
 			Status: env.Status,
 		}))
@@ -48,6 +49,31 @@ var _ = Describe("Where", Ordered, func() {
 		env.CreateRacks(ctx, vectors.Distinct(v, func(d device.Device) rack.Key {
 			return d.Rack
 		})...)
+		type holder struct {
+			key  chassis.Key
+			rack rack.Key
+		}
+		holders := vectors.Distinct(v, func(d device.Device) holder {
+			if d.Chassis == nil {
+				return holder{}
+			}
+			return holder{key: *d.Chassis, rack: d.Rack}
+		})
+		for _, h := range holders {
+			if h.key == uuid.Nil() {
+				continue
+			}
+			c := chassis.Chassis{
+				Key:          h.key,
+				Rack:         h.rack,
+				Name:         h.key.String(),
+				ResourceName: h.key.String(),
+				Model:        "cDAQ-9178",
+			}
+			Expect(whereDB.WithTx(ctx, func(tx gorp.Tx) error {
+				return chassisSvc.NewWriter(tx).Create(ctx, &c)
+			})).To(Succeed())
+		}
 		for _, d := range v.Records {
 			Expect(whereDB.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).Create(ctx, &d)

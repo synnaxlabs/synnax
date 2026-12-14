@@ -110,7 +110,8 @@ struct EndToEnd {
             this->bus,
             this->states,
             synnax::framer::WriterConfig{.channels = this->keys, .subject = subject},
-            this->states->writer_id()
+            this->states->writer_id(),
+            nullptr
         );
         this->sub = this->bus->subscribe(this->keys);
     }
