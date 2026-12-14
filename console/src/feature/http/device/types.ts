@@ -8,7 +8,6 @@
 // included in the file licenses/APL.txt.
 
 import { rack } from "@synnaxlabs/client";
-
 import { http, zod } from "@synnaxlabs/x";
 import type { z } from "zod";
 
