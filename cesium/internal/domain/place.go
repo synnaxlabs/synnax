@@ -68,9 +68,7 @@ func (p pointer) rightBound() telem.TimeStamp {
 // Unplaced returns the domains that no Place found a range for, in the order of the
 // index file.
 func (db *DB) Unplaced() []Unplaced {
-	db.idx.mu.RLock()
-	defer db.idx.mu.RUnlock()
-	return describe(db.idx.mu.unplaced)
+	return describe(db.idx.unplacedEntries())
 }
 
 func describe(ptrs []pointer) []Unplaced {
@@ -146,32 +144,12 @@ func (db *DB) UnplacedIn(
 	tr telem.TimeRange,
 	locate locator,
 ) ([]Unplaced, error) {
-	idx := db.idx
-	idx.mu.RLock()
-	unplaced := idx.mu.unplaced
-	idx.mu.RUnlock()
 	var inside []pointer
-	for _, p := range unplaced {
-		place, returns, err := db.find(ctx, p, locate)
-		if err != nil {
-			place, returns = telem.TimeRange{}, !errors.Is(err, os.ErrNotExist)
-		}
-		known := place != telem.TimeRange{}
-		if !known {
-			place = idx.gap(p)
-		}
+	for _, p := range db.idx.unplacedEntries() {
+		place, returns, err := db.reach(ctx, p, tr, locate)
 		if tr.ContainsRange(place) {
 			inside = append(inside, p)
 			continue
-		}
-		if known {
-			returns = returns &&
-				max(tr.Start, place.Start) < min(tr.End, place.End) &&
-				!idx.takenOutside(place, tr)
-		} else {
-			// A domain that ends the gap can have taken the place of p, so a delete of
-			// that domain counts too.
-			returns = returns && tr.Start <= place.End && place.Start <= tr.End
 		}
 		if returns {
 			return nil, errors.Join(errors.Newf(
@@ -184,6 +162,58 @@ func (db *DB) UnplacedIn(
 		}
 	}
 	return describe(inside), nil
+}
+
+// CheckUnplaced returns an error when tr reaches samples of an unplaced domain that the
+// next open can place. Such samples need the timestamps in tr.
+func (db *DB) CheckUnplaced(
+	ctx context.Context,
+	tr telem.TimeRange,
+	locate locator,
+) error {
+	for _, p := range db.idx.unplacedEntries() {
+		place, returns, err := db.reach(ctx, p, tr, locate)
+		if returns {
+			return errors.Join(errors.Newf(
+				"cannot delete the timestamps of the domain %v, which is out of reads "+
+					"but can come back at the next open: delete all of %v from this "+
+					"channel first, or restart the Core to read it again",
+				p.TimeRange,
+				place,
+			), err)
+		}
+	}
+	return nil
+}
+
+// reach returns the range that holds the samples of the unplaced p, as locate does, or
+// the gap beside its right bound when that range is unknown. It also returns whether tr
+// reaches samples of p that the next open can place, and the error of a failed read.
+func (db *DB) reach(
+	ctx context.Context,
+	p pointer,
+	tr telem.TimeRange,
+	locate locator,
+) (place telem.TimeRange, returns bool, err error) {
+	place, returns, err = db.find(ctx, p, locate)
+	if err != nil {
+		place, returns = telem.TimeRange{}, !errors.Is(err, os.ErrNotExist)
+	}
+	if place != (telem.TimeRange{}) {
+		return place, returns &&
+			max(tr.Start, place.Start) < min(tr.End, place.End) &&
+			!db.idx.takenOutside(place, tr), err
+	}
+	// A domain that ends the gap can have taken the place of p, so a delete of that
+	// domain counts too.
+	place = db.idx.gap(p)
+	return place, returns && tr.Start <= place.End && place.Start <= tr.End, err
+}
+
+func (idx *index) unplacedEntries() []pointer {
+	idx.mu.RLock()
+	defer idx.mu.RUnlock()
+	return idx.mu.unplaced
 }
 
 // takenOutside reports whether a placed domain takes a part of place outside tr.

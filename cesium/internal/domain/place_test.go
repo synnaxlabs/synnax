@@ -12,6 +12,7 @@ package domain_test
 import (
 	"context"
 	"encoding/binary"
+	"fmt"
 	"math"
 	"os"
 	"slices"
@@ -20,6 +21,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium/internal/domain"
 	"github.com/synnaxlabs/cesium/internal/testutil"
@@ -526,6 +528,19 @@ var _ = Describe("Place", func() {
 		}
 	}
 
+	// gap is the time between the domains beside lost.
+	gap := (11 * telem.SecondTS).Range(lost.End)
+	// needsStamps matches the refusal of CheckUnplaced for the domain lost at place.
+	needsStamps := func(place telem.TimeRange) types.GomegaMatcher {
+		return MatchError(ContainSubstring(fmt.Sprintf(
+			"cannot delete the timestamps of the domain %v, which is out of reads but "+
+				"can come back at the next open: delete all of %v from this channel "+
+				"first, or restart the Core to read it again",
+			lost,
+			place,
+		)))
+	}
+
 	Describe("UnplacedIn", func() {
 		const (
 			inside = iota
@@ -722,6 +737,51 @@ var _ = Describe("Place", func() {
 			db := DeferClose(open())
 			Expect(db.UnplacedIn(ctx, second, fails)).Error().
 				To(MatchError(ErrFault))
+		})
+	})
+
+	Describe("CheckUnplaced", func() {
+		DescribeTable("Should fail when samples that can come back are in the range",
+			func(
+				ctx SpecContext,
+				find placer,
+				tr telem.TimeRange,
+				want types.GomegaMatcher,
+			) {
+				create(ctx, 1, lost, 10, 20, 30)
+				before := entries()
+				db := DeferClose(open())
+				Expect(db.CheckUnplaced(ctx, tr, find)).To(want)
+				Expect(db.Unplaced()).To(HaveLen(1))
+				Expect(entries()).To(Equal(before))
+			},
+			Entry("over all of them", at(second), second, needsStamps(second)),
+			Entry("over a part of them", at(second),
+				(second.Start+1).Range(second.End-1), needsStamps(second)),
+			Entry("before them", at(second),
+				telem.TimeStamp(0).Range(second.Start), Succeed()),
+			Entry("after them", at(second),
+				second.End.Range(telem.TimeStampMax), Succeed()),
+			Entry("over samples that no open can place", misfit(second), second,
+				Succeed()),
+			Entry("over the gap of samples with no known range", none, gap, Succeed()),
+			Entry("over the gap of samples that can read later", later, gap,
+				needsStamps(gap)),
+			Entry("over a part of the gap of samples that can read later", later,
+				second, needsStamps(gap)),
+			Entry("after the gap of samples that can read later", later,
+				(lost.End+1).Range(telem.TimeStampMax), Succeed()),
+			Entry("over the gap of samples that did not read", fails, gap,
+				SatisfyAll(needsStamps(gap), MatchError(ErrFault))),
+		)
+
+		It("Should succeed when the data file is gone", func(ctx SpecContext) {
+			create(ctx, 1, lost, 10, 20, 30)
+			b := MustSucceed(xfs.ReadFile(hooked.FS, "index.domain"))
+			binary.LittleEndian.PutUint16(b[26+16:], 9)
+			Expect(xfs.WriteFile(hooked.FS, "index.domain", b)).To(Succeed())
+			db := DeferClose(open())
+			Expect(db.CheckUnplaced(ctx, telem.TimeRangeMax, at(second))).To(Succeed())
 		})
 	})
 

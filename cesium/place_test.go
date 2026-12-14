@@ -447,6 +447,42 @@ var _ = Describe("Open after a delete of v0.62.0 lost a bound of a domain", func
 				Entry("of the index and of its channels", true),
 			)
 
+			DescribeTable(
+				"Should fail for the index alone, so that the samples of its "+
+					"channels come back",
+				func(ctx SpecContext, ofClock bool, tr telem.TimeRange) {
+					create(ctx, false, first, second, third)
+					if ofClock {
+						loseStart(clock, 1)
+					}
+					loseStart(ints, 1)
+					loseStart(texts, 1)
+					stored := readIndex(clock)
+					db := openUnread(ctx)
+					only := []cesium.ChannelKey{clock}
+					Expect(db.DeleteTimeRange(ctx, only, tr)).To(SatisfyAll(
+						MatchError(ContainSubstring(fmt.Sprintf("channel <%d>", ints))),
+						MatchError(ContainSubstring(
+							"cannot delete the timestamps of the domain",
+						)),
+					))
+					Expect(db.Close()).To(Succeed())
+					Expect(readIndex(clock)).To(Equal(stored))
+
+					expectReads(ctx, all)
+					db, errs := openReporting(ctx, disk)
+					Expect(db.DeleteTimeRange(ctx, only, tr)).
+						To(MatchError(ContainSubstring("depends on the index")))
+					Expect(db.Close()).To(Succeed())
+					Expect(errs).ToNot(Receive())
+				},
+				Entry("over a part of the samples", false, part),
+				Entry("over all of the samples", false,
+					(18*telem.SecondTS+1).Range(30*telem.SecondTS)),
+				Entry("over all of the samples, while the index did not read", true,
+					(18*telem.SecondTS+1).Range(30*telem.SecondTS)),
+			)
+
 			It("Should delete from a healthy channel, but not together with the "+
 				"channel of the domain", func(ctx SpecContext) {
 				healthy := clock

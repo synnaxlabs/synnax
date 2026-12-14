@@ -442,6 +442,57 @@ var _ = Describe("Place", func() {
 				lost(26), false),
 		)
 
+		DescribeTable("Should keep the index from a delete of the timestamps of a "+
+			"domain that can come back",
+			func(ctx SpecContext, name string) {
+				change(name, 1, lost(27))
+				db, _ := openOnClock(ctx, name)
+				fs.SetOptions(WithFailReadAt())
+				Expect(db.Place(ctx)).To(MatchError(ErrFault))
+				refuse := SatisfyAll(
+					MatchError(ContainSubstring(channels[name].String())),
+					MatchError(ContainSubstring(
+						"cannot delete the timestamps of the domain",
+					)),
+				)
+				Expect(hasDataFor(ctx, db, deleted)).Error().
+					To(SatisfyAll(refuse, MatchError(ErrFault)))
+				fs.SetOptions()
+
+				for _, tr := range []telem.TimeRange{
+					deleted,
+					(18*telem.SecondTS + 1).Range(30 * telem.SecondTS),
+				} {
+					Expect(hasDataFor(ctx, db, tr)).Error().To(refuse)
+				}
+				Expect(hasDataFor(
+					ctx,
+					db,
+					(28 * telem.SecondTS).Range(30*telem.SecondTS),
+				)).To(BeFalse())
+				// Samples that readers see still count as data.
+				Expect(hasDataFor(ctx, db, telem.TimeRangeMax)).To(BeTrue())
+				// The refusal released the range.
+				_, release := MustSucceed2(db.OpenDelete(ctx, telem.TimeRangeMax))
+				release()
+			},
+			Entry("of a fixed-density channel", numbers),
+			Entry("of a variable-density channel", words),
+		)
+
+		It("Should not keep the index from a delete over a domain that no open can "+
+			"place", func(ctx SpecContext) {
+			change(numbers, 1, lost(26))
+			db, _ := openOnClock(ctx, numbers)
+			Expect(db.Place(ctx)).To(Succeed())
+			Expect(db.HasUnplaced()).To(BeTrue())
+			Expect(hasDataFor(
+				ctx,
+				db,
+				(24 * telem.SecondTS).Range(28*telem.SecondTS),
+			)).To(BeFalse())
+		})
+
 		DescribeTable("Should find the timestamps of an index that its range does "+
 			"not hold",
 			func(ctx SpecContext, stored func(entry), beside telem.TimeRange) {
