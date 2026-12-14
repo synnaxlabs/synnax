@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 #include <algorithm>
-#include <set>
+#include <map>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -55,26 +55,6 @@ void keep_channels(const Header &header, const Reader &reader, x::telem::Frame &
 }
 }
 
-std::optional<x::telem::Timestamp>
-first_timestamp(const Header &header, const x::telem::Frame &fr) {
-    std::set<std::uint32_t> indexes;
-    for (std::size_t i = 0; i < header.channels.size(); i++)
-        if (header.indexes[i] == header.channels[i]) indexes.insert(header.channels[i]);
-    std::optional<x::telem::Timestamp> first;
-    std::optional<x::telem::Timestamp> range_start;
-    for (std::size_t i = 0; i < fr.size(); i++) {
-        const auto &series = fr.series->at(i);
-        if (indexes.contains(fr.channels->at(i)) && !series.empty()) {
-            const auto ts = x::telem::Timestamp(series.at<std::int64_t>(0));
-            if (!first || ts < *first) first = ts;
-        }
-        const auto start = series.time_range.start;
-        if (start != x::telem::Timestamp(0) && (!range_start || start < *range_start))
-            range_start = start;
-    }
-    return first ? first : range_start;
-}
-
 Drainer::Drainer(DrainerConfig cfg): cfg(std::move(cfg)) {
     this->thread = std::thread([this] { this->run(); });
 }
@@ -113,9 +93,16 @@ void Drainer::run() {
     auto reported_cut = this->cfg.spool->cut();
     while (true) {
         x::errors::Error err;
-        for (const auto key: this->cfg.spool->segments()) {
+        auto keys = this->cfg.spool->segments();
+        bool sorted = keys.size() < 2;
+        for (std::size_t i = 0; i < keys.size(); i++) {
             auto seg_err = this->check_cluster();
-            if (!seg_err) seg_err = this->drain(key);
+            // The heads wait for a reachable Core, so an outage reads no files.
+            if (!seg_err && !sorted) {
+                this->sort(keys.begin() + static_cast<std::ptrdiff_t>(i), keys.end());
+                sorted = true;
+            }
+            if (!seg_err) seg_err = this->drain(keys[i]);
             if (!seg_err) continue;
             err = seg_err;
             // A live writer that holds the channels of one segment leaves the
@@ -144,6 +131,36 @@ void Drainer::run() {
                                   : this->cfg.poll_interval;
         if (!this->wait(interval)) return;
     }
+}
+
+std::map<std::uint64_t, Drainer::Head>
+Drainer::heads(const std::vector<std::uint64_t> &keys) const {
+    std::map<std::uint64_t, Head> heads;
+    for (const auto key: keys) {
+        auto [reader, err] = this->cfg.spool->open_peek_reader(key);
+        if (err) continue;
+        this->cfg.on_peek(key);
+        Head head;
+        if (auto [fr, read_err] = reader->read(); !read_err && fr)
+            head.next = first_timestamp(reader->header, *fr);
+        heads.emplace(key, head);
+    }
+    return heads;
+}
+
+void Drainer::sort(
+    const std::vector<std::uint64_t>::iterator first,
+    const std::vector<std::uint64_t>::iterator last
+) const {
+    const auto heads = this->heads({first, last});
+    const auto next = [&heads](const std::uint64_t key) {
+        const auto it = heads.find(key);
+        if (it == heads.end() || !it->second.next) return x::telem::Timestamp(0);
+        return *it->second.next;
+    };
+    std::stable_sort(first, last, [&next](const auto a, const auto b) {
+        return next(a) < next(b);
+    });
 }
 
 x::errors::Error Drainer::check_cluster() const {
@@ -290,7 +307,9 @@ x::errors::Error Drainer::flush(
 }
 
 x::errors::Error Drainer::drain(const std::uint64_t key) {
-    auto [reader, err] = this->cfg.spool->open_reader(key);
+    auto [reader, err] = this->cfg.spool->open_shared_reader(key);
+    // A running task claimed or removed the segment after the drainer listed it.
+    if (err.matches({HELD, NOT_FOUND})) return x::errors::NIL;
     if (err) {
         if (!is_bad(err)) return err;
         return this->cfg.spool->set_aside(key, err);
