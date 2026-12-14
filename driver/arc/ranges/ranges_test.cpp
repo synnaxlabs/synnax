@@ -513,7 +513,8 @@ TEST_F(RangesTest, ReportsRefusedCreatesOnceSent) {
     const auto reports = std::make_shared<Reports>();
     Module module(this->outbox, recordingReporter(reports));
     auto ctx = make_context();
-    const auto first = create_spec().config({unique_name("cpp_drain_"), "", ""});
+    const auto first_name = unique_name("cpp_drain_");
+    const auto first = create_spec().config({first_name, "", ""});
     auto first_node = ASSERT_NIL_P(module.create(first.make_config()));
     const auto second = create_spec().config({unique_name("cpp_drain_"), "", ""});
     auto second_node = ASSERT_NIL_P(module.create(second.make_config()));
@@ -527,7 +528,7 @@ TEST_F(RangesTest, ReportsRefusedCreatesOnceSent) {
     const auto calls = reports->snapshot();
     EXPECT_EQ(calls[0].message, "Failed to create range");
     EXPECT_TRUE(calls[0].description.ends_with(" Dropped 1 range change."));
-    EXPECT_FALSE(this->retrieve(output_of(first)).name.empty());
+    EXPECT_EQ(this->retrieve(output_of(first)).name, first_name);
     this->outbox.reset();
 }
 #endif

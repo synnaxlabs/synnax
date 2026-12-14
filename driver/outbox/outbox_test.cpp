@@ -27,6 +27,7 @@
 #include <vector>
 
 #include "absl/crc/crc32c.h"
+#include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
 #include "client/cpp/color/types.gen.h"
@@ -447,7 +448,16 @@ TEST_F(OutboxTest, RefusesCallsWhenFull) {
     ASSERT_NIL(outbox->set_status(set_of(std::string(30, 'b')), nullptr));
     const auto err = outbox->set_status(set_of(std::string(30, 'c')), nullptr);
     ASSERT_OCCURRED_AS(err, FULL);
-    ASSERT_FALSE(err.data().empty());
+    ASSERT_THAT(
+        err.data(),
+        ::testing::AllOf(
+            ::testing::StartsWith("The Driver holds "),
+            ::testing::EndsWith(
+                " bytes of changes that the Core has not taken. Check the connection "
+                "to the Core."
+            )
+        )
+    );
     ASSERT_EQ(outbox->refused(), 1);
     ASSERT_EQ(outbox->size(), 2);
 }
