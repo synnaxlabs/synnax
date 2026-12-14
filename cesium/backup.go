@@ -32,13 +32,13 @@ const undoneSuffix = ".undone"
 func undoneFile(name string) bool { return strings.HasSuffix(name, undoneSuffix) }
 
 // layoutFile reports whether name has the form that the pointer log layout gives each
-// file but channelFile: 16 hex digits, a dot, and an extension with no dot. A later
-// version can add a kind of file, and only the undo of this version can set it aside,
-// so the form counts and not the extension.
+// file but channelFile: 16 hex digits and one extension. Each kind of file that a later
+// version adds must keep this form, because the undo of an older version sets a file
+// aside by its form and not by its extension.
 func layoutFile(name string) bool {
-	id, ext, _ := strings.Cut(name, ".")
-	return len(id) == 16 && strings.Trim(id, "0123456789abcdef") == "" &&
-		ext != "" && !strings.Contains(ext, ".")
+	ext := path.Ext(name)
+	_, ok := generationOf(name, ext)
+	return ok && ext != ""
 }
 
 // MetaFiles returns the paths in fs of the metadata files of every channel of the

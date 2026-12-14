@@ -412,14 +412,14 @@ var _ = Describe("Meta backup", func() {
 				Expect(xfs.WriteFile(fs, file, []byte(file))).To(Succeed())
 			}
 		}
-		// newerHeader gives the header of size bytes at off of file in fs the next
-		// format version, and the check that at gives for its place.
+		// newerHeader gives the header of size bytes at off of file, of generation 1 in
+		// fs, the next format version and the check of its place.
 		newerHeader := func(
 			fs xfs.FS,
 			file string,
 			off uint64,
 			size int,
-			at func(db uint64, version uint16) place.Place,
+			at func(db, generation, offset uint64, version uint16) place.Place,
 		) {
 			GinkgoHelper()
 			f := MustSucceed(fs.Open(file, os.O_RDWR))
@@ -427,7 +427,8 @@ var _ = Describe("Meta backup", func() {
 			MustSucceed(f.ReadAt(b, int64(off)))
 			version := binary.LittleEndian.Uint16(b[8:]) + 1
 			binary.LittleEndian.PutUint16(b[8:], version)
-			sum := at(binary.LittleEndian.Uint64(b[16:]), version).Sum(b[:size-4])
+			db := binary.LittleEndian.Uint64(b[16:])
+			sum := at(db, 1, off, version).Sum(b[:size-4])
 			binary.LittleEndian.PutUint32(b[size-4:], sum)
 			MustSucceed(f.WriteAt(b, int64(off)))
 			Expect(f.Close()).To(Succeed())
@@ -435,30 +436,14 @@ var _ = Describe("Meta backup", func() {
 		// newerHead gives the first head in fs the next format version.
 		newerHead := func(fs xfs.FS) {
 			GinkgoHelper()
-			newerHeader(
-				fs,
-				checkpoint.Name(1),
-				0,
-				512,
-				func(db uint64, version uint16) place.Place {
-					return place.Head(db, 1, 0, version)
-				},
-			)
+			newerHeader(fs, checkpoint.Name(1), 0, 512, place.Head)
 			Expect(checkpoint.Read(fs, 1)).Error().To(MatchError(checkpoint.ErrUnknown))
 		}
 		// newerLog gives both headers of the first log in fs the next format version.
 		newerLog := func(fs xfs.FS) {
 			GinkgoHelper()
 			for _, off := range []uint64{0, log.HeaderCopy} {
-				newerHeader(
-					fs,
-					log.Name(1),
-					off,
-					log.HeaderSize,
-					func(db uint64, version uint16) place.Place {
-						return place.Log(db, 1, off, version)
-					},
-				)
+				newerHeader(fs, log.Name(1), off, log.HeaderSize, place.Log)
 			}
 			b := MustSucceed(xfs.ReadFile(fs, log.Name(1)))
 			db, _ := log.HeaderDB(b)
@@ -514,6 +499,7 @@ var _ = Describe("Meta backup", func() {
 				aside := []string{
 					"0000000000000007.log.damaged",
 					"0000000000000007.log.unrecovered",
+					"000000000000000g.part",
 					"0000000000000007.part.0000000000000005.undone",
 					"2/0000000000000007.seg.0000000000000005.undone",
 				}
