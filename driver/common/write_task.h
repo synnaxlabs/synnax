@@ -39,16 +39,6 @@
 #include "driver/task/task.h"
 
 namespace driver::common {
-/// @brief common write task configuration shared across hardware control tasks.
-/// Wraps the schema-generated write config (auto_start, data_saving_disabled,
-/// device) so the field set has a single definition in the Oracle schema.
-struct BaseWriteTaskConfig : ::synnax::task::WriteConfig {
-    explicit BaseWriteTaskConfig(x::json::Parser &cfg):
-        ::synnax::task::WriteConfig(::synnax::task::WriteConfig::parse(cfg)) {
-        if (this->device.empty()) cfg.field_err("device", "this field is required");
-    }
-};
-
 class Sink : public pipeline::Sink, public pipeline::Source {
 public:
     /// @brief an output of a write task.
