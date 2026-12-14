@@ -39,7 +39,10 @@ export const isLoopback = (host: string): boolean => {
  * Returns the link that opens the web Console the Core serves, with the invite code
  * filled in. The code is in the fragment, which a browser never sends to a server.
  */
-export const createInviteLink = ({ host, port, insecure }: Address, code: string): string =>
+export const createInviteLink = (
+  { host, port, insecure }: Address,
+  code: string,
+): string =>
   `${insecure ? "http" : "https"}://${urlHost(host)}:${port}/${fragment(code)}`;
 
 const parseInviteFragment = (hash: string): string | undefined => {
