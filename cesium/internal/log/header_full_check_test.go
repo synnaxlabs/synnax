@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -410,6 +411,14 @@ func (r *headerRun) counts() (asks, steps, durable int) {
 	return r.asks, r.steps, len(r.durable)
 }
 
+// taken returns a copy of the images taken so far. A hook can still add images after
+// the spec unsets it, from a call that started before.
+func (r *headerRun) taken() []headerLogImage {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.images)
+}
+
 // crash adds the images of a power loss after call.
 func (r *headerRun) crash(call string) {
 	r.mu.Lock()
@@ -708,7 +717,7 @@ var _ = Describe("Check: a full disk at the header of the next log file", func()
 		Expect(r.answer(true)).To(BeTrue())
 		setHooks(nil)
 		short := 0
-		for _, i := range r.images {
+		for _, i := range r.taken() {
 			if MustSucceed(i.disk.Exists(log.Name(generation + 1))) {
 				if _, size := headerLogBytes(i.disk, generation+1); size < logSize {
 					short++
