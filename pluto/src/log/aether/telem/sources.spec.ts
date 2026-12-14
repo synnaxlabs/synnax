@@ -940,6 +940,27 @@ describe("StreamMultiChannelLog", () => {
       expect(entriesOf(log)).toHaveLength(held);
     });
 
+    it("should read larger pages while the filter keeps no lines", async () => {
+      const stored = 60_000;
+      const core = createCore({
+        now: START.add(TimeSpan.seconds(stored / 10)),
+        text: (i) => (i === 0 ? "ERROR" : `ok ${i}`),
+      });
+      const [a] = core.data.map((c) => c.key);
+      core.retype(a, DataType.STRING);
+      const log = open(core, connect(core), { channels: [a] });
+      log.setFilter({ ...ZERO_FILTER, search: { text: "ERROR", mode: "text" } });
+      await expect.poll(() => log.value().status.variant, POLL).toBe("success");
+      const { reads } = core;
+      await until(
+        () => log.loadOlder(),
+        () => log.exhausted,
+      );
+      expect(entriesOf(log).map((e) => e.value)).toEqual(["ERROR"]);
+      // 1,000 samples a page would take 50 pages.
+      expect(core.reads - reads).toBeLessThan(30);
+    });
+
     it("should page back past the lines that do not match", async () => {
       const core = createCore({
         now: START.add(TimeSpan.seconds(STORED / 10)),
