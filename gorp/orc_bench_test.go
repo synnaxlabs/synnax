@@ -264,7 +264,7 @@ func benchOrcReads(b *testing.B, description int) {
 func benchOrcValueReads(b *testing.B, db *gorp.DB) {
 	b.Helper()
 	name := gorp.NewLookupIndex(
-		"name", func(e **orcEntry) string { return (*e).Name },
+		"name", func(e *orcEntry) string { return e.Name },
 	)
 	table, err := gorp.OpenTable(b.Context(), gorp.TableConfig[int32, *orcEntry]{
 		DB:      db,

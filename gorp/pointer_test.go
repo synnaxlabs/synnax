@@ -452,7 +452,7 @@ var _ = Describe("Pointer entries", func() {
 			db := DeferClose(OpenGorpMsgpackDB())
 			Expect(func() {
 				_ = gorp.NewCreate[int32, pointerEntry]().
-					Entry(&pointerEntry{ID: 1}).
+					Entry(pointerEntry{ID: 1}).
 					Exec(ctx, db)
 			}).To(PanicWith(ContainSubstring("is not a pointer")))
 		})
