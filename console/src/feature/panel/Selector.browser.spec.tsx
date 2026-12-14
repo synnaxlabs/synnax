@@ -430,6 +430,20 @@ describe("Panel.Selector", () => {
       await waitFor(() => expect(dropHighlight(pill(destination.name))).toBe("strong"));
     });
 
+    it("should switch back to the source panel when the tab rests on its pill", async () => {
+      const { store, source, others } = await createHarness(1);
+      const [destination] = others;
+      await startDrag();
+      fireDragOver(screen.getByText(destination.name));
+      await waitFor(() =>
+        expect(Session.Panel.selectSelected(store.getState())).toEqual(destination.key),
+      );
+      fireDragOver(screen.getByText(source.name));
+      await waitFor(() =>
+        expect(Session.Panel.selectSelected(store.getState())).toEqual(source.key),
+      );
+    });
+
     it("should switch to a panel a dragged tab rests on", async () => {
       const { store, others } = await createHarness(1);
       const [destination] = others;
