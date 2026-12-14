@@ -1307,6 +1307,7 @@ func (w *Writer) Cursor(at telem.TimeStamp) (telem.Alignment, bool, error) {
 type endedRequest struct {
 	w      *Writer
 	number uint32
+	gap    telem.TimeRange
 	ended  bool
 }
 
@@ -1316,7 +1317,11 @@ func (r *endedRequest) run(s *State) {
 	r.ended = s.core.stretches[r.w.cfg.Clock].Number != r.number
 	if ch := s.core.channels[r.w.cfg.Clock]; r.ended && ch != nil {
 		for _, c := range ch.claims {
-			if c.w != nil && c.w.number == r.number {
+			if c.w == nil || c.pinned {
+				continue
+			}
+			if c.w.number == r.number ||
+				(!r.gap.IsZero() && c.reaches(r.gap.Start, r.gap.End-1)) {
 				r.ended = false
 				break
 			}
@@ -1326,12 +1331,13 @@ func (r *endedRequest) run(s *State) {
 }
 
 // Ended returns true when no writer of the clock of w can stamp the stretch with
-// alignment number n again: no open writer of the clock took n last, and the clock
-// keeps no stretch n for its next session. A writer that ends its stretch counts as a
-// writer of n until it takes another number, so Ended can return false for a stretch
-// that has ended, but never true for one that has not.
-func (w *Writer) Ended(n uint32) (bool, error) {
-	w.ended = endedRequest{w: w, number: n}
+// alignment number n again, or a time in gap. No open writer of the clock then took n
+// last or claims a time in gap, and the clock keeps no stretch n for its next session.
+// A zero gap holds no time. A writer that ends its stretch counts as a writer of n
+// until it takes another number, so Ended can return false for a stretch that has
+// ended, but never true for one that has not.
+func (w *Writer) Ended(n uint32, gap telem.TimeRange) (bool, error) {
+	w.ended = endedRequest{w: w, number: n, gap: gap}
 	if err := w.call(&w.ended); err != nil {
 		return false, err
 	}

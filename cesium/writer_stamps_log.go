@@ -100,13 +100,17 @@ func (p *placer) place(ctx context.Context, n uint32) ([]piece, error) {
 			}
 			return p.pieces, nil
 		}
-		p.fill(p.unplaced)
+		if err := p.fill(p.unplaced); err != nil {
+			return nil, err
+		}
 		p.pieces = p.pieces[:0]
 	}
 	if err := p.rejoin(); err != nil {
 		return nil, err
 	}
-	p.fill(n)
+	if err := p.fill(n); err != nil {
+		return nil, err
+	}
 	return p.pieces, nil
 }
 
@@ -136,11 +140,13 @@ func (p *placer) rejoin() error {
 }
 
 // fill places n samples from next on.
-func (p *placer) fill(n uint32) {
+func (p *placer) fill(n uint32) error {
 	for n > 0 && !p.stopped {
 		left := p.left()
 		if left == 0 {
-			p.advance()
+			if err := p.advance(); err != nil {
+				return err
+			}
 			continue
 		}
 		k := min(n, left)
@@ -149,6 +155,7 @@ func (p *placer) fill(n uint32) {
 		p.placed += int64(k)
 		n -= k
 	}
+	return nil
 }
 
 // extend adds k samples from next to the last piece when they touch it, as after the
@@ -182,31 +189,57 @@ func (p *placer) left() uint32 {
 }
 
 // advance moves cur to the pointer that holds the next stamp: cur again when its writer
-// extended it, and otherwise the next pointer in time. With no such pointer, a stored
-// writer goes ahead in the stretch of cur. It stops the samples when they cannot go on.
-func (p *placer) advance() {
+// extended it, and otherwise the next pointer in time. A stored writer goes ahead in
+// the stretch of cur when there is no such pointer. It also does when that pointer is
+// in another stretch, and the clock can still stamp the stretch of cur or a time before
+// the pointer. advance stops the samples when they cannot go on.
+func (p *placer) advance() error {
+	if p.ahead {
+		p.stop(index.NewDiscontinuousOffsetError(p.placed, p.placed))
+		return nil
+	}
+	r, ok := p.following()
+	if ok && p.stored && r.Pointer.Alignment.DomainIndex() != p.next.DomainIndex() {
+		ended, err := p.st.Ended(p.next.DomainIndex(), telem.TimeRange{
+			Start: p.cur.Pointer.Last + 1,
+			End:   r.Pointer.First,
+		})
+		if err != nil {
+			return err
+		}
+		if !ended {
+			p.ahead = true
+			return nil
+		}
+		// The clock can have stamped next before it ended the stretch.
+		r, ok = p.following()
+	}
+	switch {
+	case ok && holds(r.Pointer, p.next):
+		p.cur = refOf(r)
+	case ok:
+		p.cur, p.next, p.from = refOf(r), r.Pointer.Alignment, r.Pointer.First
+	case p.stored:
+		p.ahead = true
+	default:
+		p.stop(index.NewDiscontinuousOffsetError(p.placed, p.placed))
+	}
+	return nil
+}
+
+// following returns the visible pointer of the clock that holds next, and otherwise the
+// first one after cur in time.
+func (p *placer) following() (state.Range, bool) {
 	ch := p.e.state.Channel(p.clock)
-	if ch != nil && !p.ahead {
-		for i := ch.SearchGE(p.cur.Pointer.Last); ; i++ {
-			r, ok := ch.At(i)
-			if !ok {
-				break
-			}
-			if holds(r.Pointer, p.next) {
-				p.cur = refOf(r)
-				return
-			}
-			if r.Pointer.First > p.cur.Pointer.Last {
-				p.cur, p.next, p.from = refOf(r), r.Pointer.Alignment, r.Pointer.First
-				return
-			}
+	if ch == nil {
+		return state.Range{}, false
+	}
+	for i := ch.SearchGE(p.cur.Pointer.Last); ; i++ {
+		r, ok := ch.At(i)
+		if !ok || holds(r.Pointer, p.next) || r.Pointer.First > p.cur.Pointer.Last {
+			return r, ok
 		}
 	}
-	if p.stored && !p.ahead {
-		p.ahead = true
-		return
-	}
-	p.stop(index.NewDiscontinuousOffsetError(p.placed, p.placed))
 }
 
 // stop places no later sample on a stamp. It records err for a stored writer, whose
@@ -263,7 +296,7 @@ func (p *placer) ended() (bool, error) {
 	if !p.ahead || p.misplaced {
 		return false, nil
 	}
-	return p.st.Ended(p.next.DomainIndex())
+	return p.st.Ended(p.next.DomainIndex(), telem.TimeRangeZero)
 }
 
 // anchored reports whether the clock stamps start at the anchor of the first sample,

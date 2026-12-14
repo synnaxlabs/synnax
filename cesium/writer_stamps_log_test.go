@@ -630,38 +630,77 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 	type session struct {
 		// stamp writes and commits stamps at seconds.
 		stamp func(seconds ...telem.TimeStamp)
-		// sync makes the stamps durable, which a commit that fills a segment waits for.
-		sync func()
 		// end ends the stretch of the clock.
 		end func()
+		// close closes the writer of the clock.
+		close func()
+		// open opens the next writer of the clock at second.
+		open func(second telem.TimeStamp)
 		// write writes the samples at seconds, and commits nothing.
 		write func(seconds ...telem.TimeStamp)
 		// commit commits the samples, whose last stored one is then at second.
 		commit func(second telem.TimeStamp)
 	}
 	const week telem.TimeStamp = 7 * 24 * 60 * 60
-	DescribeTable(
-		"Should go on in the next stretch of the clock once every sample has "+
-			"its stamp",
-		func(
+	for _, open := range []bool{false, true} {
+		DescribeTable(fmt.Sprintf(
+			"Should store each sample at its own stamp, and drop the others with one "+
+				"report, while a stretch of a later time has stamps and its writer is "+
+				"open: %t", open,
+		), func(
 			ctx SpecContext,
-			start telem.TimeStamp,
 			steps func(session),
+			drops int,
 			stretches ...[]int64,
 		) {
-			clock, stamp := liveClock(ctx)
-			stamp(10)
-			w := openData(ctx, start*telem.SecondTS)
+			openClock := func(second telem.TimeStamp) *cesium.Writer {
+				GinkgoHelper()
+				return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+					Clock:    idx,
+					Channels: []cesium.ChannelKey{idx},
+					Start:    second * telem.SecondTS,
+					// Only a bounded writer opens before another open one.
+					Bounded: open,
+				}))
+			}
+			stampTo := func(w *cesium.Writer, seconds ...telem.TimeStamp) {
+				GinkgoHelper()
+				MustSucceed2(w.Write(ctx, telem.UnaryFrame(
+					idx,
+					telem.NewSeriesSecondsTSV(seconds...),
+				), nil))
+				MustSucceed2(w.Commit(ctx, nil))
+			}
+			later := openClock(10 * week)
+			stampTo(later, 10*week, 10*week+1)
+			if open {
+				Expect(later.Sync(ctx)).To(Succeed())
+			} else {
+				Expect(later.Close()).To(Succeed())
+			}
+			clock := openClock(10)
+			stampTo(clock, 10)
+			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Clock:     idx,
+				Channels:  []cesium.ChannelKey{data},
+				Start:     10 * telem.SecondTS,
+				SyncClock: func(ctx context.Context) error { return clock.Sync(ctx) },
+			}))
 			steps(session{
-				stamp: stamp,
-				sync: func() {
+				stamp: func(seconds ...telem.TimeStamp) {
 					GinkgoHelper()
-					Expect(clock.Sync(ctx)).To(Succeed())
+					stampTo(clock, seconds...)
 				},
 				end: func() {
 					GinkgoHelper()
 					Expect(clock.EndDomain(ctx, nil)).To(BeFalse())
 				},
+				close: func() {
+					GinkgoHelper()
+					Expect(clock.Close()).To(Succeed())
+					clock = nil
+				},
+				open: func(second telem.TimeStamp) { clock = openClock(second) },
 				write: func(seconds ...telem.TimeStamp) {
 					GinkgoHelper()
 					v := make([]int64, len(seconds))
@@ -676,8 +715,16 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 						To(Equal(second*telem.SecondTS + 1))
 				},
 			})
-			Expect(clock.Close()).To(Succeed())
+			if clock != nil {
+				Expect(clock.Close()).To(Succeed())
+			}
 			Expect(w.Close()).To(Succeed())
+			if open {
+				Expect(later.Close()).To(Succeed())
+			}
+			if drops > 0 {
+				Expect(reports).To(Receive(dropped(drops)))
+			}
 			Expect(reports).ToNot(Receive())
 			stored := read(ctx, data)
 			Expect(stored).To(HaveLen(len(stretches)))
@@ -687,105 +734,206 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 				Expect(stored[i].TimeRange.End).To(Equal(last + 1))
 			}
 		},
-		Entry("when no sample came before its stamp", telem.TimeStamp(10),
-			func(s session) {
-				s.stamp(11, 12)
-				s.write(10, 11, 12)
-				s.commit(12)
-				s.end()
-				s.stamp(20, 21)
-				s.write(20, 21)
-				s.commit(21)
-			}, []int64{10, 11, 12}, []int64{20, 21}),
-		Entry("when a commit stored the samples that came before their stamps",
-			telem.TimeStamp(10),
-			func(s session) {
-				s.write(10, 11, 12)
-				s.commit(10)
-				s.stamp(11, 12)
-				s.commit(12)
-				s.end()
-				s.stamp(20, 21)
-				s.write(20, 21)
-				s.commit(21)
-			}, []int64{10, 11, 12}, []int64{20, 21}),
-		Entry("when no commit came between the last stamp and the next stretch",
-			telem.TimeStamp(10),
-			func(s session) {
-				s.write(10, 11, 12)
-				s.commit(10)
-				s.stamp(11, 12)
-				s.end()
-				s.stamp(20, 21)
-				s.write(20, 21)
-				s.commit(21)
-			}, []int64{10, 11, 12}, []int64{20, 21}),
-		Entry("when Close stores the last samples", telem.TimeStamp(10),
-			func(s session) {
-				s.write(10, 11, 12)
-				s.commit(10)
-				s.stamp(11, 12)
-				s.end()
-				s.stamp(20)
-				s.write(20, 21)
-				s.commit(20)
-				s.stamp(21)
-			}, []int64{10, 11, 12}, []int64{20, 21}),
-		Entry("when the first sample came before its stamp", telem.TimeStamp(11),
-			func(s session) {
-				s.write(11)
-				s.stamp(11)
-				s.end()
-				s.stamp(20, 21)
-				s.write(20, 21)
-				s.commit(21)
-			}, []int64{11}, []int64{20, 21}),
-		Entry("when samples came before their stamps in two stretches",
-			telem.TimeStamp(10),
-			func(s session) {
-				s.write(10, 11)
-				s.commit(10)
-				s.stamp(11)
-				s.end()
-				s.stamp(20)
-				s.write(20, 21)
-				s.commit(20)
-				s.stamp(21)
-				s.end()
-				s.stamp(30)
-				s.write(30)
-				s.commit(30)
-			}, []int64{10, 11}, []int64{20, 21}, []int64{30}),
-		Entry("when the clock stamped the early samples in parts", telem.TimeStamp(10),
-			func(s session) {
-				s.write(10, 11, 12, 13)
-				s.commit(10)
-				s.stamp(11, 12)
-				s.write(14)
-				s.commit(12)
-				s.stamp(13)
-				s.write(15)
-				s.stamp(14, 15)
-				s.end()
-				s.stamp(20)
-				s.write(20)
-				s.commit(20)
-			}, []int64{10, 11, 12, 13, 14, 15}, []int64{20}),
-		Entry("when the early samples reach the next segment of the clock",
-			telem.TimeStamp(10),
-			func(s session) {
-				s.write(10, 11, week+12, week+13)
-				s.commit(10)
-				s.stamp(11, week+12)
-				s.stamp(week + 13)
-				s.end()
-				s.stamp(week + 20)
-				s.sync()
-				s.write(week + 20)
-				s.commit(week + 20)
-			}, []int64{10, 11, int64(week) + 12}, []int64{int64(week) + 13},
-			[]int64{int64(week) + 20}),
+			Entry("when no sample came before its stamp",
+				func(s session) {
+					s.stamp(11, 12)
+					s.write(10, 11, 12)
+					s.commit(12)
+					s.end()
+					s.stamp(20, 21)
+					s.write(20, 21)
+					s.commit(21)
+				}, 0, []int64{10, 11, 12}, []int64{20, 21}),
+			Entry("when a commit stored the early samples before the next stretch",
+				func(s session) {
+					s.write(10, 11, 12)
+					s.commit(10)
+					s.stamp(11, 12)
+					s.commit(12)
+					s.end()
+					s.stamp(20, 21)
+					s.write(20, 21)
+					s.commit(21)
+				}, 0, []int64{10, 11, 12}, []int64{20, 21}),
+			Entry("when no commit came between the last stamp and the next stretch",
+				func(s session) {
+					s.write(10, 11, 12)
+					s.commit(10)
+					s.stamp(11, 12)
+					s.end()
+					s.stamp(20, 21)
+					s.write(20, 21)
+					s.commit(21)
+				}, 0, []int64{10, 11, 12}, []int64{20, 21}),
+			Entry("when Close stores the last samples",
+				func(s session) {
+					s.write(10, 11, 12)
+					s.commit(10)
+					s.stamp(11, 12)
+					s.end()
+					s.stamp(20)
+					s.write(20, 21)
+					s.commit(20)
+					s.stamp(21)
+				}, 0, []int64{10, 11, 12}, []int64{20, 21}),
+			Entry("when samples came before their stamps in two stretches",
+				func(s session) {
+					s.write(10, 11)
+					s.commit(10)
+					s.stamp(11)
+					s.end()
+					s.stamp(20)
+					s.write(20, 21)
+					s.commit(20)
+					s.stamp(21)
+					s.end()
+					s.stamp(30)
+					s.write(30)
+					s.commit(30)
+				}, 0, []int64{10, 11}, []int64{20, 21}, []int64{30}),
+			Entry("when the clock stamped the early samples in parts",
+				func(s session) {
+					s.write(10, 11, 12, 13)
+					s.commit(10)
+					s.stamp(11, 12)
+					s.write(14)
+					s.commit(12)
+					s.stamp(13)
+					s.write(15)
+					s.stamp(14, 15)
+					s.end()
+					s.stamp(20)
+					s.write(20)
+					s.commit(20)
+				}, 0, []int64{10, 11, 12, 13, 14, 15}, []int64{20}),
+			Entry("when the early samples reach the next segment of the clock",
+				func(s session) {
+					s.write(10, 11, week+12, week+13)
+					s.commit(10)
+					s.stamp(11, week+12)
+					s.stamp(week + 13)
+					s.end()
+					s.stamp(week + 20)
+					s.write(week + 20)
+					s.commit(week + 20)
+				}, 0, []int64{10, 11, int64(week) + 12}, []int64{int64(week) + 13},
+				[]int64{int64(week) + 20}),
+			Entry("when the next writer of the clock stamps the early sample",
+				func(s session) {
+					s.stamp(11)
+					s.write(10, 11, 12)
+					s.commit(11)
+					s.close()
+					s.open(12)
+					s.stamp(12)
+					s.commit(12)
+				}, 0, []int64{10, 11, 12}),
+			Entry("when the open writer of the clock has no stamp at the write of the "+
+				"early sample",
+				func(s session) {
+					s.stamp(11)
+					s.close()
+					s.open(12)
+					s.write(10, 11, 12)
+					s.stamp(12)
+					s.commit(12)
+				}, 0, []int64{10, 11, 12}),
+			Entry("when the next writer of the clock starts another stretch",
+				func(s session) {
+					s.stamp(11)
+					s.close()
+					s.open(15)
+					s.write(10, 11, 15)
+					s.commit(11)
+					s.stamp(15)
+					s.commit(11)
+				}, 1, []int64{10, 11}),
+			Entry("when a writer of the clock that opens after the write stamps the "+
+				"early sample",
+				func(s session) {
+					s.stamp(11)
+					s.close()
+					s.write(10, 11, 12)
+					s.open(12)
+					s.stamp(12)
+					s.commit(12)
+				}, 0, []int64{10, 11, 12}),
+			Entry("when no writer of the clock is open at the write or after it",
+				func(s session) {
+					s.stamp(11)
+					s.close()
+					s.write(10, 11, 12)
+					s.commit(11)
+				}, 1, []int64{10, 11}),
+			Entry("when no writer of the clock stamps the early sample",
+				func(s session) {
+					s.stamp(11)
+					s.write(10, 11, 12)
+					s.commit(11)
+				}, 1, []int64{10, 11}),
+			Entry("when the clock starts another stretch before it stamps the early "+
+				"sample",
+				func(s session) {
+					s.stamp(11)
+					s.write(10, 11, 12)
+					s.commit(11)
+					s.end()
+					s.stamp(20)
+					s.commit(11)
+				}, 1, []int64{10, 11}),
+			Entry("when the early sample comes after the clock ended its stretch",
+				func(s session) {
+					s.stamp(11)
+					s.end()
+					s.write(10, 11, 20)
+					s.commit(11)
+					s.stamp(20)
+					s.commit(11)
+				}, 1, []int64{10, 11}),
+		)
+	}
+
+	It(
+		"Should go on in the next stretch of the clock when the first sample came before "+
+			"its stamp, with no commit between",
+		func(ctx SpecContext) {
+			clock, stamp := liveClock(ctx)
+			stamp(10)
+			w := openData(ctx, 11*telem.SecondTS)
+			MustSucceed2(w.Write(ctx, values(11), nil))
+			stamp(11)
+			Expect(clock.EndDomain(ctx, nil)).To(BeFalse())
+			stamp(20, 21)
+			MustSucceed2(w.Write(ctx, values(20, 21), nil))
+			Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(21*telem.SecondTS + 1))
+			Expect(clock.Close()).To(Succeed())
+			Expect(w.Close()).To(Succeed())
+			Expect(reports).ToNot(Receive())
+			Expect(read(ctx, data)).To(ConsistOf(
+				MatchSeriesDataV[int64](11),
+				MatchSeriesDataV[int64](20, 21),
+			))
+		},
 	)
+
+	It("Should drop a sample past a stretch that ended, not store it in a later one, "+
+		"while a writer of the clock can stamp between them", func(ctx SpecContext) {
+		writeClock(ctx, 10, 11)
+		writeClock(ctx, 20, 21)
+		clock := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Clock:    idx,
+			Channels: []cesium.ChannelKey{idx},
+			Start:    12 * telem.SecondTS,
+		}))
+		w := openData(ctx, 10*telem.SecondTS)
+		MustSucceed2(w.Write(ctx, values(10, 11, 12), nil))
+		Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(11*telem.SecondTS + 1))
+		Expect(clock.Close()).To(Succeed())
+		Expect(w.Close()).To(Succeed())
+		Expect(reports).To(Receive(dropped(1)))
+		Expect(reports).ToNot(Receive())
+		Expect(read(ctx, data)).To(ConsistOf(MatchSeriesDataV[int64](10, 11)))
+	})
 
 	DescribeTable(
 		"Should stream the samples that a writer wrote before the clock had a "+

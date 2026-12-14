@@ -1732,9 +1732,9 @@ var _ = Describe("Writer", func() {
 		}
 
 		Describe("Ended", func() {
-			// ended returns what Ended gives a writer of data against clock 5 for the
-			// stretch with alignment number n.
-			ended := func(n uint32) bool {
+			// endedWith returns what Ended gives a writer of data against clock 5 for
+			// the stretch with alignment number n and gap.
+			endedWith := func(n uint32, gap telem.TimeRange) bool {
 				GinkgoHelper()
 				w := open(state.WriterConfig{
 					Keys:  []state.WriterKey{{Key: 6, DataType: 4}},
@@ -1743,7 +1743,11 @@ var _ = Describe("Writer", func() {
 					Drops: s.Drops(),
 				})
 				defer func() { Expect(w.Close()).To(Succeed()) }()
-				return MustSucceed(w.Ended(n))
+				return MustSucceed(w.Ended(n, gap))
+			}
+			ended := func(n uint32) bool {
+				GinkgoHelper()
+				return endedWith(n, telem.TimeRangeZero)
 			}
 			// session opens a writer of clock 5 at first, and returns it with whether
 			// its Continue at first went on with the kept stretch.
@@ -1783,6 +1787,44 @@ var _ = Describe("Writer", func() {
 					Expect(w.Close()).To(Succeed())
 					Expect(ended(number)).To(BeTrue())
 				},
+			)
+
+			DescribeTable(
+				"Should report an ended stretch as not ended only while an "+
+					"open writer of the clock claims a time in the gap",
+				func(
+					start int64,
+					bounded bool,
+					expected bool,
+				) {
+					keep(kept)
+					w, ok := session(200)
+					Expect(ok).To(BeFalse())
+					Expect(w.Close()).To(Succeed())
+					cfg := clockWriter(start, bounded, 5)
+					cfg.Drops = s.Drops()
+					w = open(cfg)
+					gap := telem.TimeRange{Start: 121, End: 200}
+					Expect(endedWith(kept.Number, gap)).To(Equal(expected))
+					Expect(ended(kept.Number)).To(BeTrue())
+					Expect(w.Close()).To(Succeed())
+					Expect(endedWith(kept.Number, gap)).To(BeTrue())
+				},
+				Entry("a writer that starts in the gap", int64(130), false, false),
+				Entry(
+					"a bounded writer that starts in the gap",
+					int64(130),
+					true,
+					false,
+				),
+				Entry("a writer at the last time of the gap", int64(199), false, false),
+				Entry(
+					"a writer that starts at the end of the gap",
+					int64(200),
+					false,
+					true,
+				),
+				Entry("a bounded writer before the gap", int64(50), true, true),
 			)
 		})
 
@@ -2192,7 +2234,7 @@ var _ = Describe("Writer", func() {
 			Expect(s.Snapshot()).Error().To(MatchError(s.Err()))
 			Expect(w.Held(5)).Error().To(MatchError(s.Err()))
 			Expect(w.Continue(0)).Error().To(MatchError(s.Err()))
-			Expect(w.Ended(1)).Error().To(MatchError(s.Err()))
+			Expect(w.Ended(1, telem.TimeRangeZero)).Error().To(MatchError(s.Err()))
 			Expect(w.StampsDurable(&log.Commit{})).To(MatchError(s.Err()))
 			Expect(w.CloseKeeping(state.Stretch{})).To(MatchError(s.Err()))
 		})
