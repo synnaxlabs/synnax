@@ -87,13 +87,13 @@ TEST(BusStatus, DescribesErrorActive) {
     );
     EXPECT_EQ(
         description(TimeSource::HOST),
-        "The Driver reaches the bus through the SocketCAN interface can0. Frames take "
-        "the time at which the host receives them."
+        "The Driver reaches the bus through the SocketCAN interface can0. Frame times "
+        "come from the clock of the host."
     );
     EXPECT_EQ(
         description(TimeSource::ADAPTER),
-        "The Driver reaches the bus through the SocketCAN interface can0. Frames take "
-        "the time of the clock of the adapter."
+        "The Driver reaches the bus through the SocketCAN interface can0. Frame times "
+        "come from the clock of the adapter."
     );
 }
 
@@ -128,7 +128,7 @@ TEST(BusStatus, DescribesErrorPassive) {
 }
 
 /// @brief it should fail a controller that is bus-off, with the text of the error of
-/// its tasks, and stay connected, because the adapter is open.
+/// its tasks, and not as connected, because the controller left the bus.
 TEST(BusStatus, DescribesBusOff) {
     const auto b = bus();
     const auto s = open_status(b, ErrorState::BUS_OFF, std::nullopt, x::errors::NIL);
@@ -144,7 +144,7 @@ TEST(BusStatus, DescribesBusOff) {
                            "until it stays on the bus.",
         }
     );
-    EXPECT_TRUE(s.details.connected);
+    EXPECT_FALSE(s.details.connected);
     const auto err = bus_off(b, x::errors::NIL);
     ASSERT_OCCURRED_AS(err, transport::UNREACHABLE_ERROR);
     EXPECT_EQ(err.data(), s.description);

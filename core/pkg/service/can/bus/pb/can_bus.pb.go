@@ -197,7 +197,8 @@ type StatusDetails struct {
 	Rack uint32 `protobuf:"varint,1,opt,name=rack,proto3" json:"rack,omitempty"`
 	// bus is the key of the bus.
 	Bus string `protobuf:"bytes,2,opt,name=bus,proto3" json:"bus,omitempty"`
-	// connected is true when a task on the bus holds its adapter open.
+	// connected is true when a task on the bus holds its adapter open, and false while
+	// the controller is bus-off.
 	Connected bool `protobuf:"varint,3,opt,name=connected,proto3" json:"connected,omitempty"`
 	// state is the state of the bus.
 	State State `protobuf:"varint,4,opt,name=state,proto3,enum=service.can_bus.pb.State" json:"state,omitempty"`

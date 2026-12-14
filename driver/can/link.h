@@ -49,6 +49,9 @@ struct Link {
     /// @brief bus_errors counts the errors on the bus that the kernel driver reported
     /// since it loaded. It wraps.
     std::uint32_t bus_errors = 0;
+    /// @brief frames counts the frames that the interface sent and received without an
+    /// error.
+    std::uint64_t frames = 0;
     /// @brief restarts is true when the kernel restarts the controller after bus-off.
     bool restarts = false;
 

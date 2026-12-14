@@ -48,7 +48,8 @@ message StatusDetails {
   uint32 rack = 1;
   // bus is the key of the bus.
   string bus = 2;
-  // connected is true when a task on the bus holds its adapter open.
+  // connected is true when a task on the bus holds its adapter open, and false while
+  // the controller is bus-off.
   bool connected = 3;
   // state is the state of the bus.
   State state = 4;

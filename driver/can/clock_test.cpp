@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <vector>
 
@@ -30,10 +31,12 @@ const x::telem::TimeSpan DELAY = 200 * x::telem::MICROSECOND;
 class Adapter {
     /// @brief now is the host time since START.
     x::telem::TimeSpan now;
-    double drift;
+    /// @brief ticks is the time on the clock of the adapter, in nanoseconds.
+    double ticks = 0;
 
 public:
     AdapterClock clock;
+    double drift;
     /// @brief shift is how far the clock of the adapter jumped.
     x::telem::TimeSpan shift;
     /// @brief host_shift is how far the clock of the host jumped.
@@ -46,9 +49,10 @@ public:
     x::telem::Timestamp
     frame(const x::telem::TimeSpan span, const x::telem::TimeSpan late) {
         this->now = this->now + span;
-        const auto ticks = this->now + this->now * this->drift;
+        this->ticks += static_cast<double>(span.nanoseconds()) * (1 + this->drift);
+        const x::telem::TimeSpan at(std::llround(this->ticks));
         return this->clock.align(
-            x::telem::Timestamp(ticks + this->shift),
+            x::telem::Timestamp(at + this->shift),
             START + this->host_shift + this->now + DELAY + late
         );
     }
@@ -96,11 +100,37 @@ TEST(AdapterClock, KeepsTimeBetweenFramesOfAdapter) {
     ASSERT_LT(error.abs(), 2 * x::telem::MICROSECOND);
 }
 
-/// @brief it should follow an adapter that drifts by 50 ppm either way for ten minutes.
+/// @brief it should follow an adapter that drifts either way for ten minutes, up to the
+/// 1.58% that a CAN controller may be off.
 TEST(AdapterClock, FollowsDrift) {
-    for (const double drift: {50e-6, -50e-6}) {
+    for (const double drift: {50e-6, -50e-6, 2.3e-3, -2.3e-3, 1.58e-2, -1.58e-2}) {
         Adapter adapter(drift);
-        ASSERT_LT(adapter.run(10 * x::telem::MINUTE), 20 * x::telem::MICROSECOND);
+        ASSERT_LT(adapter.run(10 * x::telem::MINUTE), 20 * x::telem::MICROSECOND)
+            << drift;
+    }
+}
+
+/// @brief it should follow an adapter whose drift changes, as that of an adapter with
+/// no stable clock does.
+TEST(AdapterClock, FollowsChangingDrift) {
+    Adapter adapter(-2.3e-3);
+    adapter.run(20 * x::telem::SECOND);
+    for (int i = 0; i < 160; i++) {
+        adapter.drift += i % 80 < 40 ? 5e-6 : -5e-6;
+        ASSERT_LT(adapter.run(x::telem::SECOND), 400 * x::telem::MICROSECOND) << i;
+    }
+}
+
+/// @brief it should stay near the host from the first frame, wherever the frames with
+/// the least delay lie in the first windows.
+TEST(AdapterClock, StaysNearHostAtStart) {
+    for (int phase = 0; phase < 1000; phase++) {
+        Adapter adapter(2.3e-3);
+        for (int i = 0; i < 500; i++) {
+            const auto late = ((i + phase) * 7919 % 1000) * x::telem::MICROSECOND;
+            const auto time = adapter.frame(10 * x::telem::MILLISECOND, late);
+            ASSERT_LT((time - adapter.due()).abs(), 6 * x::telem::MILLISECOND) << phase;
+        }
     }
 }
 

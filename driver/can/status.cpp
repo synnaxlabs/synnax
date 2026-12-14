@@ -39,9 +39,9 @@ connected(const synnax::can::bus::Bus &bus, const std::optional<TimeSource> sour
     std::string text = "The Driver reaches the bus through the SocketCAN interface " +
                        interface_name(bus) + ".";
     if (source == TimeSource::ADAPTER)
-        text += " Frames take the time of the clock of the adapter.";
+        text += " Frame times come from the clock of the adapter.";
     else if (source == TimeSource::HOST)
-        text += " Frames take the time at which the host receives them.";
+        text += " Frame times come from the clock of the host.";
     return text;
 }
 
@@ -78,7 +78,7 @@ synnax::can::bus::Status open_status(
     const x::errors::Error &restart
 ) {
     auto status = status_of(bus);
-    status.details.connected = true;
+    status.details.connected = state != ErrorState::BUS_OFF;
     switch (state) {
         case ErrorState::ACTIVE:
             status.details.state = synnax::can::bus::STATE_ERROR_ACTIVE;

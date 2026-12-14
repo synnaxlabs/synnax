@@ -16,11 +16,13 @@
 #include <deque>
 #include <functional>
 #include <future>
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "gtest/gtest.h"
@@ -130,11 +132,11 @@ TEST(SocketCAN, OpenRefusesMissingInterface) {
     ASSERT_OCCURRED_AS_P(Backend().open(props("nocan99")), MISSING_ERROR);
 }
 
-/// @brief it should return the error of the kernel when it asks to restart an interface
-/// that is not a CAN interface.
-TEST(SocketCAN, RestartOfInterfaceThatIsNotCANFails) {
-    const int code = restart(static_cast<int>(::if_nametoindex("lo")));
-    EXPECT_TRUE(code == EPERM || code == EOPNOTSUPP) << std::strerror(code);
+/// @brief it should return the error of the kernel when it restarts an interface that
+/// the host does not have.
+TEST(SocketCAN, RestartOfMissingInterfaceFails) {
+    const int code = restart(std::numeric_limits<int>::max());
+    EXPECT_TRUE(code == EPERM || code == ENODEV) << std::strerror(code);
 }
 
 /// @brief it should refuse an interface that the kernel does not report as CAN.
@@ -449,6 +451,9 @@ protected:
     std::function<void()> on_link = [] {};
     std::vector<int> restarts;
     int restart_code = 0;
+    /// @brief pending is the error that the next read of the socket gives, as after the
+    /// interface went down, or 0.
+    int pending = 0;
     std::chrono::steady_clock::time_point time;
     /// @brief controls holds the control of each next message. Empty gives none.
     std::deque<Control> controls;
@@ -474,6 +479,7 @@ protected:
         };
         calls.restart = [this](const int index) {
             this->restarts.push_back(index);
+            if (this->restart_code == 0) this->pending = ENETDOWN;
             return this->restart_code;
         };
         calls.now = [this] { return this->time; };
@@ -484,8 +490,18 @@ protected:
             return ends[0];
         };
         calls.setsockopt = [](int, int, int, const void *, socklen_t) { return 0; };
+        calls.getsockopt = [this](int, int, const int name, void *value, socklen_t *) {
+            EXPECT_EQ(name, SO_ERROR);
+            const int code = std::exchange(this->pending, 0);
+            std::memcpy(value, &code, sizeof(code));
+            return 0;
+        };
         calls.bind = [](int, const sockaddr *, socklen_t) { return 0; };
         calls.recvmsg = [this](const int fd, msghdr *msg, const int flags) {
+            if (this->pending != 0) {
+                errno = std::exchange(this->pending, 0);
+                return static_cast<ssize_t>(-1);
+            }
             auto *const control = static_cast<char *>(msg->msg_control);
             const auto size = msg->msg_controllen;
             const auto n = ::recvmsg(fd, msg, flags);
@@ -647,6 +663,65 @@ TEST_F(KernelTest, PollsInterfaceOncePerSecond) {
     EXPECT_EQ(this->link_reads(), 2U);
 }
 
+/// @brief it should take a controller as error active after 256 frames with no new bus
+/// error, also when the kernel still gives the state of the last error.
+TEST_F(KernelTest, RecoversWhenKernelKeepsState) {
+    this->link.state = ErrorState::PASSIVE;
+    this->link.bus_errors = 16;
+    this->link.frames = 1000;
+    const auto port = this->open();
+    // Gives the state after a poll of the interface with frames and errors more.
+    const auto poll = [&](const std::uint64_t frames, const std::uint32_t errors) {
+        {
+            const std::lock_guard lock(this->mu);
+            this->link.frames += frames;
+            this->link.bus_errors += errors;
+            this->link.errors = ErrorCounters{
+                .tx = static_cast<std::uint16_t>(this->links),
+                .rx = 0,
+            };
+        }
+        const auto reads = this->link_reads();
+        this->time += std::chrono::seconds(1);
+        Health health;
+        const auto read = [&] {
+            health = this->read(*port).health;
+            return health.errors.tx == reads;
+        };
+        EXPECT_EVENTUALLY_TRUE(read());
+        return health.state;
+    };
+    EXPECT_EQ(poll(255, 0), ErrorState::PASSIVE);
+    EXPECT_EQ(poll(255, 1), ErrorState::PASSIVE);
+    EXPECT_EQ(poll(255, 0), ErrorState::PASSIVE);
+    EXPECT_EQ(poll(1, 0), ErrorState::ACTIVE);
+    EXPECT_EQ(poll(1, 1), ErrorState::PASSIVE);
+}
+
+/// @brief it should keep the state that the kernel gives when the controller is
+/// bus-off, or when the kernel driver counts no bus errors.
+TEST_F(KernelTest, KeepsStateWithNoSignOfRecovery) {
+    for (const auto &[state, errors]: {
+             std::pair{ErrorState::BUS_OFF, 16U},
+             std::pair{ErrorState::PASSIVE, 0U},
+         }) {
+        this->link.state = state;
+        this->link.bus_errors = errors;
+        this->link.frames = 0;
+        this->link.errors = std::nullopt;
+        const auto port = this->open();
+        {
+            const std::lock_guard lock(this->mu);
+            this->link.frames = 5000;
+            this->link.errors = ErrorCounters{.tx = 7, .rx = 0};
+        }
+        this->time += std::chrono::seconds(1);
+        ASSERT_EVENTUALLY_EQ(this->read(*port).health.errors.tx, 7);
+        EXPECT_TRUE(this->read(*port).health.state == state);
+        ::close(std::exchange(this->bus, -1));
+    }
+}
+
 /// @brief it should count an error once when an error frame and the kernel both give
 /// it.
 TEST_F(KernelTest, CountsErrorOnce) {
@@ -694,14 +769,21 @@ TEST_F(KernelTest, DropsStateOlderThanErrorFrame) {
     EXPECT_EQ(this->read(*port).health.state, ErrorState::BUS_OFF);
 }
 
-/// @brief it should ask the kernel to restart the interface, and take a controller that
-/// is no longer bus-off as restarted.
+/// @brief it should restart the interface and keep reading its frames, and report no
+/// errors until the kernel does, because some kernel drivers do not say that a
+/// controller restarted.
 TEST_F(KernelTest, RestartsInterface) {
+    this->link.state = ErrorState::BUS_OFF;
+    this->link.errors = ErrorCounters{.tx = 248, .rx = 0};
     const auto port = this->open();
     ASSERT_NIL(port->restart());
-    this->restart_code = EBUSY;
-    ASSERT_NIL(port->restart());
-    EXPECT_EQ(this->restarts, (std::vector{3, 3}));
+    EXPECT_EQ(this->restarts, std::vector{3});
+    this->send(0x123, {1});
+    const auto batch = this->read(*port);
+    EXPECT_EQ(batch.frames.size(), 1U);
+    EXPECT_EQ(batch.health, Health{});
+    this->time += std::chrono::seconds(1);
+    ASSERT_EVENTUALLY_TRUE(this->read(*port).health.state == ErrorState::BUS_OFF);
 }
 
 /// @brief it should give the command that restarts the interface when the Driver has no
@@ -712,7 +794,7 @@ TEST_F(KernelTest, GivesErrorOfRestart) {
     auto err = port->restart();
     ASSERT_OCCURRED_AS(err, transport::CONFIG_ERROR);
     EXPECT_EQ(err.data(), restart_refused(props("can0")).data());
-    this->restart_code = EOPNOTSUPP;
+    this->restart_code = ETIMEDOUT;
     err = port->restart();
     ASSERT_OCCURRED_AS(err, transport::CONFIG_ERROR);
     EXPECT_TRUE(err.data().starts_with("can0: failed to restart: ")) << err;

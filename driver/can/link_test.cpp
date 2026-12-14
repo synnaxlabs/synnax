@@ -131,7 +131,7 @@ TEST(Link, GivesCommandWhenRestartIsRefused) {
     ASSERT_EQ(
         err.data(),
         "The Driver cannot restart it without the CAP_NET_ADMIN capability. Restart it "
-        "with: ip link set can0 type can restart"
+        "with: ip link set can0 down && ip link set can0 up"
     );
 }
 

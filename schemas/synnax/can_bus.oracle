@@ -87,7 +87,10 @@ StatusDetails struct {
         @doc value "is the key of the bus."
     }
     connected    bool = false {
-        @doc value "is true when a task on the bus holds its adapter open."
+        @doc value """
+            is true when a task on the bus holds its adapter open, and false while the
+            controller is bus-off.
+        """
     }
     state        State = closed {
         @doc value "is the state of the bus."

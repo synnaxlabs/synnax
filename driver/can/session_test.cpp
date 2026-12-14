@@ -485,7 +485,7 @@ TEST_F(SessionsTest, DoublesBackoffAfterEachFailedOpen) {
 }
 
 /// @brief it should report each state of the controller as the status of the bus, with
-/// its error counters.
+/// its error counters, and as connected unless the controller left the bus.
 TEST_F(SessionsTest, ReportsEachStateOfController) {
     const auto session = this->acquire();
     ASSERT_EVENTUALLY_EQ(this->statuses.last().message, "Connected");
@@ -502,7 +502,10 @@ TEST_F(SessionsTest, ReportsEachStateOfController) {
         ASSERT_EVENTUALLY_EQ(this->statuses.last().details.state, name);
         ASSERT_EQ(this->statuses.last().details.tx_errors, 130);
         ASSERT_EQ(this->statuses.last().details.rx_errors, 12);
-        ASSERT_TRUE(this->statuses.last().details.connected);
+        ASSERT_EQ(
+            this->statuses.last().details.connected,
+            state != ErrorState::BUS_OFF
+        );
     }
 }
 
@@ -690,7 +693,7 @@ TEST_F(SessionsTest, TakesTimeOfAdapter) {
     ASSERT_EQ(got.size(), 2U);
     ASSERT_EQ(got[0].time, x::telem::Timestamp(start));
     ASSERT_EQ(got[1].time, x::telem::Timestamp(start + 10 * ms));
-    const std::string adapter = "Frames take the time of the clock of the adapter.";
+    const std::string adapter = "Frame times come from the clock of the adapter.";
     ASSERT_EVENTUALLY_TRUE(this->statuses.last().description.ends_with(adapter));
     const x::telem::Timestamp host(start + 15 * ms);
     this->backend->push({testutil::data_frame(0x100, {}, host)});
@@ -721,13 +724,36 @@ TEST_F(SessionsTest, AlignsClockAgainAfterReopen) {
     ASSERT_EQ(got[0].time, x::telem::Timestamp(5000));
 }
 
+/// @brief it should align the clock of the adapter again after a restart, which starts
+/// the clock of some adapters again.
+TEST_F(SessionsTest, AlignsClockAgainAfterRestart) {
+    const auto session = this->acquire();
+    const auto sub = session->subscribe({standard(0x100)});
+    const auto ms = x::telem::MILLISECOND;
+    const auto push = [&](const x::telem::TimeSpan host, const x::telem::TimeSpan at) {
+        auto f = testutil::data_frame(0x100, {}, x::telem::Timestamp(host));
+        f.adapter_time = x::telem::Timestamp(at);
+        this->backend->push({f});
+    };
+    std::vector<Frame> got;
+    push(1000 * ms, 500 * ms);
+    ASSERT_NIL_P(read(*sub, got));
+    this->backend->push({.health = in(ErrorState::BUS_OFF)});
+    ASSERT_EVENTUALLY_EQ(this->statuses.last().message, "Bus off");
+    this->clock.advance(100 * ms);
+    ASSERT_EVENTUALLY_EQ(this->statuses.last().message, "Connected");
+    push(2000 * ms, 1450 * ms);
+    ASSERT_NIL_P(read(*sub, got));
+    ASSERT_EQ(got[0].time, x::telem::Timestamp(2000 * ms));
+}
+
 /// @brief it should say that frames take the time of the host when the adapter gives
 /// none.
 TEST_F(SessionsTest, TakesTimeOfHost) {
     const auto session = this->acquire();
     this->settle(session);
     ASSERT_TRUE(this->statuses.last().description.ends_with(
-        "Frames take the time at which the host receives them."
+        "Frame times come from the clock of the host."
     ));
 }
 /// @brief it should give a joined message to each subscription that selects it, with
