@@ -225,6 +225,8 @@ void Session::restart() {
     this->last_restart = now;
     this->restart_wait = std::min(this->restart_wait * 2, this->cfg.max_restart);
     this->next_restart = now + this->restart_wait.chrono();
+    // A restart starts the clock of some adapters again.
+    if (!err) this->clock.reset();
     if (err.data() == this->restart_err.data()) return;
     this->restart_err = err;
     this->refresh(ErrorState::BUS_OFF);

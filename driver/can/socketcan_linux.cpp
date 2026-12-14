@@ -408,13 +408,20 @@ public:
     x::errors::Error restart() override {
         if (this->opened.restarts) return x::errors::NIL;
         const int code = this->calls.restart(this->opened.index);
-        if (code == 0 || code == EBUSY) return x::errors::NIL;
         if (code == EPERM) return restart_refused(this->props);
-        return os(
-            transport::CONFIG_ERROR,
-            interface_name(this->props) + ": failed to restart",
-            code
-        );
+        if (code != 0)
+            return os(
+                transport::CONFIG_ERROR,
+                interface_name(this->props) + ": failed to restart",
+                code
+            );
+        // Takes the ENETDOWN of the restart, so that the next read does not fail.
+        int down = 0;
+        socklen_t size = sizeof(down);
+        this->calls.getsockopt(this->fd.get(), SOL_SOCKET, SO_ERROR, &down, &size);
+        this->health = {};
+        this->changed = true;
+        return x::errors::NIL;
     }
 
     x::errors::Error
@@ -481,6 +488,39 @@ x::errors::Error set_option(
     if (calls.setsockopt(fd.get(), level, name, &value, sizeof(value)) == 0)
         return x::errors::NIL;
     return os(transport::CONFIG_ERROR, context);
+}
+
+/// @brief brings the network interface with index up, or takes it down.
+/// @returns 0, or the errno of the kernel.
+int set_up(const int index, const bool up) {
+    const Fd fd(::socket(AF_NETLINK, SOCK_RAW | SOCK_CLOEXEC, NETLINK_ROUTE));
+    if (fd.get() < 0) return errno;
+    struct {
+        nlmsghdr header;
+        ifinfomsg link;
+    } req{
+        .header =
+            {
+                .nlmsg_len = sizeof(req),
+                .nlmsg_type = RTM_NEWLINK,
+                .nlmsg_flags = NLM_F_REQUEST | NLM_F_ACK,
+                .nlmsg_seq = 1,
+            },
+        .link = {
+            .ifi_family = AF_UNSPEC,
+            .ifi_index = index,
+            .ifi_flags = up ? static_cast<unsigned>(IFF_UP) : 0U,
+            .ifi_change = IFF_UP,
+        },
+    };
+    if (::send(fd.get(), &req, sizeof(req), 0) < 0) return errno;
+    alignas(nlmsghdr) std::array<char, 1024> reply{};
+    const auto n = ::recv(fd.get(), reply.data(), reply.size(), 0);
+    if (n < 0) return errno;
+    const auto *h = reinterpret_cast<const nlmsghdr *>(reply.data());
+    if (NLMSG_OK(h, static_cast<int>(n)) && h->nlmsg_type == NLMSG_ERROR)
+        return -static_cast<const nlmsgerr *>(NLMSG_DATA(h))->error;
+    return EBADMSG;
 }
 }
 
@@ -556,64 +596,8 @@ std::pair<std::optional<Link>, x::errors::Error> link(const std::string &name) {
 }
 
 int restart(const int index) {
-    const Fd fd(::socket(AF_NETLINK, SOCK_RAW | SOCK_CLOEXEC, NETLINK_ROUTE));
-    if (fd.get() < 0) return errno;
-    // The message of "ip link set dev type can restart".
-    struct Restart {
-        rtattr header;
-        std::uint32_t on;
-    };
-    struct Data {
-        rtattr header;
-        Restart restart;
-    };
-    struct Kind {
-        rtattr header;
-        std::array<char, sizeof("can")> name;
-    };
-    struct Info {
-        rtattr header;
-        Kind kind;
-        Data data;
-    };
-    struct {
-        nlmsghdr header;
-        ifinfomsg link;
-        Info info;
-    } req{
-        .header =
-            {
-                .nlmsg_len = sizeof(req),
-                .nlmsg_type = RTM_NEWLINK,
-                .nlmsg_flags = NLM_F_REQUEST | NLM_F_ACK,
-                .nlmsg_seq = 1,
-            },
-        .link = {.ifi_family = AF_UNSPEC, .ifi_index = index},
-        .info = {
-            .header = {.rta_len = sizeof(Info), .rta_type = IFLA_LINKINFO},
-            .kind =
-                {
-                    .header = {.rta_len = sizeof(Kind), .rta_type = IFLA_INFO_KIND},
-                    .name = {'c', 'a', 'n'},
-                },
-            .data = {
-                .header = {.rta_len = sizeof(Data), .rta_type = IFLA_INFO_DATA},
-                .restart = {
-                    .header =
-                        {.rta_len = sizeof(Restart), .rta_type = IFLA_CAN_RESTART},
-                    .on = 1,
-                },
-            },
-        },
-    };
-    if (::send(fd.get(), &req, sizeof(req), 0) < 0) return errno;
-    alignas(nlmsghdr) std::array<char, 1024> reply{};
-    const auto n = ::recv(fd.get(), reply.data(), reply.size(), 0);
-    if (n < 0) return errno;
-    const auto *h = reinterpret_cast<const nlmsghdr *>(reply.data());
-    if (NLMSG_OK(h, static_cast<int>(n)) && h->nlmsg_type == NLMSG_ERROR)
-        return -static_cast<const nlmsgerr *>(NLMSG_DATA(h))->error;
-    return EBADMSG;
+    if (const int code = set_up(index, false); code != 0) return code;
+    return set_up(index, true);
 }
 
 Backend::Backend(Calls calls): calls(std::move(calls)) {}

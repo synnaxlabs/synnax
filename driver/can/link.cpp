@@ -60,10 +60,11 @@ bool Link::is_virtual() const {
 }
 
 x::errors::Error restart_refused(const synnax::can::bus::Bus &props) {
+    const auto &port = interface_name(props);
     return refuse(
         "The Driver cannot restart it without the CAP_NET_ADMIN capability. Restart it "
         "with: ip link set " +
-        interface_name(props) + " type can restart"
+        port + " down && ip link set " + port + " up"
     );
 }
 

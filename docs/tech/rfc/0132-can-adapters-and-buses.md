@@ -285,8 +285,11 @@ CANalyzer, PCAN-View, CanKing, and Vehicle Spy show.
 
 - **Bus-off**: the session restarts the controller after 100 ms, doubling to 5 s until
   it stays on the bus for 5 s. SocketCAN `restart-ms` and PCAN auto-reset are off by
-  default, and NI-XNET waits for a restart. On SocketCAN the restart needs
-  `CAP_NET_ADMIN`; without it, the status gives the `ip link` command.
+  default, and NI-XNET waits for a restart. On SocketCAN the restart takes the interface
+  down and up. The restart of the CAN netlink API (`ip link set type can restart`) is
+  not enough: `gs_usb` refuses it, and `kvaser_usb` leaves a Leaf v3 stopped after it
+  (Linux 6.18, on the station). The restart needs `CAP_NET_ADMIN`; without it, the
+  status gives the `ip link` command.
 - **Unplug**: the port reports the adapter missing, and the session reopens with
   backoff. Tasks keep their configuration and resume without a redeploy, as the
   SocketCAN reopen on `ENODEV` already does (`driver/can/socketcan_linux.cpp:158-160` at

@@ -35,10 +35,12 @@ namespace driver::can::socketcan {
 /// when the kernel does not answer.
 std::pair<std::optional<Link>, x::errors::Error> link(const std::string &name);
 
-/// @brief restarts the controller of the network interface with index, which must be
-/// bus-off. The kernel lets only a process with CAP_NET_ADMIN do it.
-/// @returns 0, or the errno of the kernel: EPERM with no privilege, and EBUSY when the
-/// controller is not bus-off.
+/// @brief restarts the controller of the network interface with index: takes the
+/// interface down and up with its settings. The sockets of the interface stay bound,
+/// and each gets one ENETDOWN. It does not use the restart of the CAN netlink API,
+/// because gs_usb refuses it and kvaser_usb leaves the controller stopped after it. The
+/// kernel lets only a process with CAP_NET_ADMIN do it.
+/// @returns 0, or the errno of the kernel, such as EPERM with no privilege.
 int restart(int index);
 
 /// @brief LINK_PERIOD is how often a port reads the state and the error counters of its
@@ -57,6 +59,7 @@ struct Calls {
     std::function<int(int, int, int)> socket = ::socket;
     std::function<int(int, int, int, const void *, socklen_t)>
         setsockopt = ::setsockopt;
+    std::function<int(int, int, int, void *, socklen_t *)> getsockopt = ::getsockopt;
     std::function<int(int, const sockaddr *, socklen_t)> bind = ::bind;
     std::function<ssize_t(int, const void *, size_t)> write = ::write;
 };

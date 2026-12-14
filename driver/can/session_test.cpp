@@ -675,6 +675,29 @@ TEST_F(SessionsTest, AlignsClockAgainAfterReopen) {
     ASSERT_EQ(got[0].time, x::telem::Timestamp(5000));
 }
 
+/// @brief it should align the clock of the adapter again after a restart, which starts
+/// the clock of some adapters again.
+TEST_F(SessionsTest, AlignsClockAgainAfterRestart) {
+    const auto session = this->acquire();
+    const auto sub = session->subscribe({standard(0x100)});
+    const auto ms = x::telem::MILLISECOND;
+    const auto push = [&](const x::telem::TimeSpan host, const x::telem::TimeSpan at) {
+        auto f = testutil::data_frame(0x100, {}, x::telem::Timestamp(host));
+        f.adapter_time = x::telem::Timestamp(at);
+        this->backend->push({f});
+    };
+    std::vector<Frame> got;
+    push(1000 * ms, 500 * ms);
+    ASSERT_NIL_P(read(*sub, got));
+    this->backend->push({.health = in(ErrorState::BUS_OFF)});
+    ASSERT_EVENTUALLY_EQ(this->statuses.last().message, "Bus off");
+    this->clock.advance(100 * ms);
+    ASSERT_EVENTUALLY_EQ(this->statuses.last().message, "Connected");
+    push(2000 * ms, 1450 * ms);
+    ASSERT_NIL_P(read(*sub, got));
+    ASSERT_EQ(got[0].time, x::telem::Timestamp(2000 * ms));
+}
+
 /// @brief it should say that frames take the time of the host when the adapter gives
 /// none.
 TEST_F(SessionsTest, TakesTimeOfHost) {
