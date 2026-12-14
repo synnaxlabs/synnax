@@ -256,6 +256,22 @@ describe("log/Controls search", () => {
     expect(onCopy).not.toHaveBeenCalled();
   });
 
+  it("should show how far back a filtered log searched in the toolbar", async () => {
+    class Searched extends aether.Leaf<typeof stateZ> {
+      static readonly TYPE = "log";
+      override schema = stateZ;
+
+      override afterUpdate(): void {
+        if (this.state.searchedTo !== "") return;
+        this.setState((s) => ({ ...s, empty: true, searchedTo: "86400000000000" }));
+      }
+    }
+    await renderLog(Content, { additionalRegistry: { [Searched.TYPE]: Searched } });
+    await openSearch("err");
+    const status = await screen.findByText(/^Searched back to /);
+    expect(screen.getByRole("toolbar").contains(status)).toBe(true);
+  });
+
   it("should let a viewer search", async () => {
     const { key, store } = await renderLog(Content, {
       additionalRegistry: REGISTRY,

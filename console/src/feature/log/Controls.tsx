@@ -59,6 +59,7 @@ const Search = (): ReactElement => {
   const search = Session.Log.useSelectSearch();
   const { jump, status } = Base.useJump();
   const reading = useShownAfterDelay(status === "reading");
+  const searchedTo = Base.useSearchedTo();
   // A stored search shows, so the lines it hides are never a surprise.
   const [open, setOpen] = useState(search.text !== "");
   const set = (change: Partial<Session.Log.SearchState>): void => {
@@ -171,6 +172,11 @@ const Search = (): ReactElement => {
       {invalid && <Input.HelpText variant="error">Invalid regex</Input.HelpText>}
       {reading && <Input.HelpText>Reading stored lines</Input.HelpText>}
       {status === "none" && <Input.HelpText>No more matches</Input.HelpText>}
+      {searchedTo !== "" && (
+        <Text.Text level="small" color={9}>
+          Searched back to {searchedTo}
+        </Text.Text>
+      )}
     </Flex.Box>
   );
 };
@@ -184,7 +190,7 @@ export const Controls = (): ReactElement => {
     dispatch(Session.Log.setHold({ key, hold }));
   };
   return (
-    <Vis.Controls>
+    <Vis.Controls x align="start">
       <Search />
       <Button.Toggle
         value={hold}

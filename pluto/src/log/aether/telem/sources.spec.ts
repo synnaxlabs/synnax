@@ -717,6 +717,20 @@ describe("StreamMultiChannelLog", () => {
       expect(entriesOf(log).every((e) => e.continuation !== true)).toBe(true);
     });
 
+    it("should hold the lines whose channel name matches", async () => {
+      const core = createCore();
+      const [a, b] = core.data.map((c) => c.key);
+      const log = open(core, connect(core), { channels: [a, b] });
+      await settle(log, 2 * HISTORY);
+      log.setFilter({
+        ...ZERO_FILTER,
+        search: { text: "tank pressure", mode: "text" },
+        names: { [a]: "Tank pressure", [b]: "Press valve  " },
+      });
+      await settle(log, HISTORY);
+      expect(entriesOf(log).every((e) => e.channelKey === a)).toBe(true);
+    });
+
     it("should do nothing for an equal filter", async () => {
       const core = createCore();
       const [a, b] = core.data.map((c) => c.key);

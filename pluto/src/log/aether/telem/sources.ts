@@ -30,7 +30,7 @@ import {
 } from "@synnaxlabs/x";
 import * as z from "zod";
 
-import { textOf } from "@/log/aether/format";
+import { searchedText } from "@/log/aether/format";
 import { compile } from "@/log/aether/search";
 import {
   type Filter,
@@ -1047,15 +1047,13 @@ export class StreamMultiChannelLog
     this.entries = merged;
   }
 
-  // Returns the lines of a sample whose drawn text matches the search, testing each
-  // line alone, or null when none does. The reads count every sample, so a search
+  // Returns the lines of a sample whose drawn name and value match the search, testing
+  // each line alone, or null when none does. The reads count every sample, so a search
   // changes only what the entries hold.
   private keep(group: LogEntry[]): LogEntry[] | null {
     const { pattern, filter } = this;
     if (pattern == null) return group;
-    const matched = group.filter(({ channelKey, value }) =>
-      pattern.test(textOf(value, filter.formats[channelKey])),
-    );
+    const matched = group.filter((entry) => pattern.test(searchedText(entry, filter)));
     if (matched.length === 0) return null;
     // A matched line that continues a sample leads the sample's kept lines.
     if (matched[0].continuation === true)
