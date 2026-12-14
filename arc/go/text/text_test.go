@@ -7663,6 +7663,38 @@ time.wait(duration=500ms) -> output`
 					Expect(t.On.Node).To(HavePrefix("expression_"))
 				},
 			)
+
+			It(
+				"Should target a stage named like the key of a step with no name",
+				func(ctx SpecContext) {
+					resolver := []symbol.Symbol{
+						{
+							Name: "input",
+							Kind: symbol.KindChannel,
+							Type: types.Chan(types.U8()),
+							ID:   10082,
+						},
+					}
+					inter := mustAnalyze(ctx, `
+				sequence main {
+				    stage step_1 {
+				        input == 1 => next
+				    }
+				    1 -> input
+				    stage last {
+				        input == 2 => step_1
+				    }
+				}`+runMain, resolver...)
+					main := findTopLevelScope(inter, "main")
+					keys := lo.Map(main.Steps, func(m ir.Member, _ int) string {
+						return m.Key()
+					})
+					Expect(keys).To(HaveLen(3))
+					Expect(lo.Uniq(keys)).To(Equal(keys))
+					back := main.Transitions[len(main.Transitions)-1]
+					Expect(back.Target.Variant).To(Equal(ir.StepTarget{Key: keys[0]}))
+				},
+			)
 		})
 
 		Context("Cross-scope Transitions", func() {
@@ -7794,6 +7826,52 @@ time.wait(duration=500ms) -> output`
 						"inner must carry the transition because its target shadows outer's")
 					t := inner.Transitions[0]
 					Expect(t.Target.Variant).To(Equal(ir.StepTarget{Key: "target"}))
+				},
+			)
+
+			It(
+				"Targets an outer stage named like the key of an inner step with no name",
+				func(ctx SpecContext) {
+					resolver := []symbol.Symbol{
+						{
+							Name: "trigger",
+							Kind: symbol.KindChannel,
+							Type: types.Chan(types.U8()),
+							ID:   20009,
+						},
+						{
+							Name: "ch",
+							Kind: symbol.KindChannel,
+							Type: types.Chan(types.U8()),
+							ID:   20010,
+						},
+					}
+					inter := mustAnalyze(ctx, `
+				sequence main {
+				    stage step_1 {
+				        trigger == 1 => next
+				    }
+				    sequence inner {
+				        stage a {
+				            trigger == 2 => next
+				        }
+				        1 -> ch
+				        stage b {
+				            trigger == 3 => step_1
+				        }
+				    }
+				}`+runMain, resolver...)
+					main := findTopLevelScope(inter, "main")
+					Expect(main.Transitions).To(ContainElement(
+						HaveField(
+							"Target.Variant",
+							Equal(ir.StepTarget{Key: "step_1"}),
+						),
+					))
+					inner := findMember(main, "inner").Scope
+					Expect(inner).ToNot(BeNil())
+					Expect(inner.Transitions).To(HaveLen(2),
+						"inner must carry only a's => next and the flow's completion")
 				},
 			)
 
