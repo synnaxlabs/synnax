@@ -910,6 +910,8 @@ These simplify implementation while maintaining expressiveness:
 4. **No partial function application**: Must provide all required arguments
 5. **No closures**: Functions cannot capture variables from enclosing scope
 6. **No nested functions**: Functions cannot be defined inside other functions
+7. **No space before `(`**: The `(` of a call or of a function, stage, or sequence
+   declaration must touch the name before it
 
 ## Error handling
 
