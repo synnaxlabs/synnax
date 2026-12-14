@@ -96,9 +96,10 @@ WriteTaskSink::WriteTaskSink(
     std::shared_ptr<Processor> processor,
     std::vector<Request> requests,
     std::vector<driver::icd::Writer> writers,
-    RetryConfig retry_cfg
+    RetryConfig retry_cfg,
+    std::unordered_map<synnax::channel::Key, std::string> names
 ):
-    Sink(std::move(cmd_keys)),
+    Sink(std::move(cmd_keys), std::move(names)),
     processor(std::move(processor)),
     requests(std::move(requests)),
     writers(std::move(writers)),
@@ -365,13 +366,23 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_write(
     );
     if (conn_err) return {common::ConfigureResult{}, conn_err};
 
+    const auto key_set = command_keys(cfg.endpoints);
+    const std::vector keys(key_set.begin(), key_set.end());
+    const auto [channels, channels_err] = ctx->client->channels.retrieve(keys);
+    if (channels_err) return {common::ConfigureResult{}, channels_err};
+    std::unordered_map<synnax::channel::Key, std::string> names;
+    for (const auto &ch: channels)
+        names[ch.key] = ch.name;
+
     auto requests = build_requests(conn, cfg.endpoints, writers);
-    const auto keys = command_keys(cfg.endpoints);
+    const RetryConfig retry_cfg;
     auto sink = std::make_unique<WriteTaskSink>(
-        std::vector(keys.begin(), keys.end()),
+        keys,
         processor,
         std::move(requests),
-        std::move(writers)
+        std::move(writers),
+        retry_cfg,
+        std::move(names)
     );
 
     auto write_task = std::make_unique<common::WriteTask>(
@@ -379,7 +390,7 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_write(
         ctx,
         x::breaker::Config{.name = task.name},
         std::move(sink),
-        RetryConfig{}.window
+        retry_cfg.window
     );
 
     return {

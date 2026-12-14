@@ -1978,6 +1978,13 @@ TEST(HTTPWriteTask, BuildWritersNamesEndpointOfMessageError) {
 
 /// @brief it should configure a task that writes to a stored server, and refuse one
 /// whose server does not exist.
+TEST(HTTPWriteTask, NamesItsCommandChannels) {
+    const WriteTaskSink
+        sink({7}, std::make_shared<Processor>(), {}, {}, NO_RETRY, {{7, "heater_cmd"}});
+    EXPECT_EQ(sink.command_name(7), "heater_cmd");
+    EXPECT_EQ(sink.command_name(8), std::nullopt);
+}
+
 TEST(HTTPWriteTask, ConfigureResolvesServer) {
     const auto client = std::make_shared<synnax::Synnax>(new_test_client());
     const auto rack = ASSERT_NIL_P(

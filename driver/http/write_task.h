@@ -16,6 +16,7 @@
 #include <optional>
 #include <string>
 #include <thread>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -104,12 +105,14 @@ public:
     /// @param requests the request of each enabled endpoint, parallel to writers.
     /// @param writers the message writer of each enabled endpoint.
     /// @param retry_cfg how the sink sends a command again after a temporary failure.
+    /// @param names the names of the command channels, which warnings show.
     WriteTaskSink(
         std::vector<synnax::channel::Key> cmd_keys,
         std::shared_ptr<Processor> processor,
         std::vector<Request> requests,
         std::vector<driver::icd::Writer> writers,
-        RetryConfig retry_cfg = {}
+        RetryConfig retry_cfg = {},
+        std::unordered_map<synnax::channel::Key, std::string> names = {}
     );
 
     ~WriteTaskSink() override;

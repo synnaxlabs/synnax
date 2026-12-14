@@ -49,6 +49,7 @@ TEST(WriteRetryConfig, RetriesSeveralTimesWithinMaxCommandAge) {
     for (; waited + cfg.interval(tries) < MAX_COMMAND_AGE; tries++)
         waited = waited + cfg.interval(tries);
     EXPECT_GE(tries, 5);
+    EXPECT_EQ(write_retry_config("task", 7).max_retries, 7);
 }
 
 /// @brief it should show a license warning at once.

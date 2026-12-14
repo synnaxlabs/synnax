@@ -384,8 +384,8 @@ class WriteTask final : public driver::task::Task {
             if (!this->skipped_names.empty())
                 skips = "The hardware took the last command on " +
                         join(this->skipped_names) +
-                        ", but may have missed the earlier ones, which came while it "
-                        "took no commands. Check its state, and send them again if you "
+                        ", but may have missed earlier ones, which came while it was "
+                        "away or busy. Check its state, and send them again if you "
                         "need them.";
             if (this->dropped_names.empty()) {
                 if (this->skipped_names.empty()) return this->internal->held_warning();
@@ -459,7 +459,18 @@ class WriteTask final : public driver::task::Task {
                 if (this->p.opening) {
                     this->p.state.error(err, "Failed to start task");
                     this->p.answer_pending_starts();
-                } else
+                } else if (
+                    err.matches(errors::TEMPORARY_HARDWARE_ERROR) &&
+                    this->p.cmd_write_pipe.running()
+                )
+                    this->p.state.error(
+                        {err,
+                         error_sentence(err) +
+                             " The task stopped after too many failed tries. Check the "
+                             "hardware, then start the task again."},
+                        "Failed to write commands"
+                    );
+                else
                     this->p.state.error(err, "Failed to write commands");
                 this->p.request_stop();
             }

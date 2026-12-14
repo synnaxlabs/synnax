@@ -138,14 +138,17 @@ inline x::breaker::Config unlimited_retry_config(const std::string &name) {
 /// never moves hardware after an outage.
 inline const x::telem::TimeSpan MAX_COMMAND_AGE = 5 * x::telem::SECOND;
 
-/// @brief returns a breaker configuration for a write task, which retries without a
-/// limit, at most 1 s apart. A command then gets several tries within MAX_COMMAND_AGE,
-/// and hardware that returns gets the newest command within about 1 s.
-inline x::breaker::Config write_retry_config(const std::string &name) {
+/// @brief returns a breaker configuration for a write task, which retries at most 1 s
+/// apart. A command then gets several tries within MAX_COMMAND_AGE, and hardware that
+/// returns gets the newest command within about 1 s.
+inline x::breaker::Config write_retry_config(
+    const std::string &name,
+    const int max_retries = x::breaker::RETRY_INFINITELY
+) {
     return x::breaker::Config{
         .name = name,
         .base_interval = 250 * x::telem::MILLISECOND,
-        .max_retries = x::breaker::RETRY_INFINITELY,
+        .max_retries = max_retries,
         .scale = 1.5f,
         .max_interval = x::telem::SECOND,
     };

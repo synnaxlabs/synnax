@@ -730,11 +730,12 @@ struct BusTest {
     std::unique_ptr<WriteTask> task;
 
     /// @param failures how many writes fail with a temporary hardware error.
-    template<typename... Args>
+    /// @param wait the wait after each failure.
     explicit BusTest(
         const size_t failures,
         const x::telem::TimeSpan wait,
-        Args... max_command_age
+        const x::telem::TimeSpan max_command_age = MAX_COMMAND_AGE,
+        const int max_retries = x::breaker::RETRY_INFINITELY
     ):
         task(
             std::make_unique<WriteTask>(
@@ -743,7 +744,7 @@ struct BusTest {
                 x::breaker::Config{
                     .name = "test",
                     .base_interval = wait,
-                    .max_retries = x::breaker::RETRY_INFINITELY,
+                    .max_retries = max_retries,
                     .scale = 1,
                 },
                 std::make_unique<MockSink>(
@@ -769,7 +770,7 @@ struct BusTest {
                     x::control::Subject{.key = "test", .name = "test"},
                     x::breaker::Config{}
                 ),
-                max_command_age...
+                max_command_age
             )
         ) {}
 
@@ -841,6 +842,23 @@ TEST(TestCommonWriteTask, NamesADroppedCommandUntilItsChannelWorks) {
     t.wait_for("Task running");
 }
 
+/// @brief it should say what to do when the task stops after its last try.
+TEST(TestCommonWriteTask, SaysToStartAgainAfterTheLastTry) {
+    BusTest t(10, x::telem::MILLISECOND, MAX_COMMAND_AGE, 2);
+    t.start();
+    t.send(4, 1);
+    ASSERT_EVENTUALLY_FALSE(t.ctx->last_status().details.running);
+    const auto status = t.ctx->last_status();
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
+    EXPECT_EQ(status.message, "Failed to write commands");
+    EXPECT_EQ(
+        status.description,
+        "unplugged. The task stopped after too many failed tries. Check the hardware, "
+        "then start the task again."
+    );
+    EXPECT_EQ(t.writes->size(), 3);
+}
+
 /// @brief it should say that the hardware may have missed the first part of a pulse,
 /// until the hardware takes a later command of that channel.
 TEST(TestCommonWriteTask, NamesAChannelWhosePulseWasSkipped) {
@@ -854,8 +872,8 @@ TEST(TestCommonWriteTask, NamesAChannelWhosePulseWasSkipped) {
     EXPECT_EQ(status.variant, synnax::status::VARIANT_WARNING);
     EXPECT_EQ(
         status.description,
-        "The hardware took the last command on valve, but may have missed the earlier "
-        "ones, which came while it took no commands. Check its state, and send them "
+        "The hardware took the last command on valve, but may have missed earlier "
+        "ones, which came while it was away or busy. Check its state, and send them "
         "again if you need them."
     );
     EXPECT_EQ(t.writes->at(1).at<uint8_t>(4, 0), 0);
