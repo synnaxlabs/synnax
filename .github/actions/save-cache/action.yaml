@@ -71,10 +71,4 @@ runs:
         GH_TOKEN: ${{ github.token }}
         GH_REPO: ${{ github.repository }}
         KEY: ${{ inputs.key }}
-      run: |
-        found=$(gh cache list --ref refs/heads/main --key "$KEY" --json key \
-          --jq "map(select(.key == \"$KEY\")) | length")
-        if ((found == 0)); then
-          echo "::error::No cache saved under $KEY, so main has none of its kind."
-          exit 1
-        fi
+      run: bash .github/scripts/check_cache_saved.sh "$KEY"
