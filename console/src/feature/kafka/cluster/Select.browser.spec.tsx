@@ -36,8 +36,8 @@ describe("Kafka.Cluster.Select", async () => {
   it("should bracket an IPv6 broker host before the port", async () => {
     const cluster = await createTypedCluster(client, rack.key, {
       brokers: [
-        { host: "kafka.example.com", port: 9092 },
         { host: "fe80::1", port: 9093 },
+        { host: "kafka.example.com", port: 9092 },
       ],
     });
     await renderWithDeviceForm(<Kafka.Cluster.Select />, { deviceKey: "", client });
