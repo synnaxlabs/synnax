@@ -69,7 +69,8 @@ func (s *sender) confirm(ctx context.Context) error {
 	if s.stream == nil {
 		return nil
 	}
-	stop := context.AfterFunc(ctx, func() { s.cancel(context.Cause(ctx)) })
+	cancel := s.cancel
+	stop := context.AfterFunc(ctx, func() { cancel(context.Cause(ctx)) })
 	_, err := s.stream.CloseAndRecv()
 	stop()
 	if err != nil && ctx.Err() != nil {
