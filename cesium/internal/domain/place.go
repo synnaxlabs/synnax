@@ -176,8 +176,8 @@ func (db *DB) UnplacedIn(
 		if returns {
 			return nil, errors.Join(errors.Newf(
 				"cannot delete a part of the domain %v, which is out of reads but "+
-					"can come back at the next open: restart the Core and delete "+
-					"again, or delete all of %v",
+					"can come back at the next open: delete all of %v, or restart "+
+					"the Core and delete again",
 				p.TimeRange,
 				place,
 			), err)

@@ -563,7 +563,9 @@ var _ = Describe("Place", func() {
 					Expect(db.UnplacedIn(ctx, tr, find)).Error().To(MatchError(
 						SatisfyAll(
 							ContainSubstring(stored.String()),
-							ContainSubstring("restart the Core and delete again"),
+							MatchRegexp(
+								"delete all of .+, or restart the Core and delete again",
+							),
 						),
 					))
 				}
