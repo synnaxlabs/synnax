@@ -130,6 +130,7 @@ catalog:
   '@stylistic/eslint-plugin': ^6.0.1
   '@synnaxlabs/alamos': workspace:^
   '@synnaxlabs/arc': workspace:^
+  '@synnaxlabs/bench': workspace:^
   '@synnaxlabs/client': workspace:^
   '@synnaxlabs/drift': workspace:^
   '@synnaxlabs/eslint-config': workspace:^
