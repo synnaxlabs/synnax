@@ -74,16 +74,30 @@ the Core sets the clocks of stored data. SY-7139 tracks a fix.
 
 After a transient or interrupted Core error (§3.8), the forwarder closes the live writer
 and stores its queue in held spool segments, which the drainer does not take. A task
-authority change during the outage closes the open segment and goes after it. When the
-next Core writer opens, the forwarder sends the held segments, oldest first, and applies
-each authority change in its place, before any new frame. Every spooled frame therefore
-comes before the next live session, as RFC 0095 §4.4 requires. New frames wait in the
-queue during the replay, and the replayed frames reach Core streamers.
+authority change during the outage closes the open segment and goes after it. The
+forwarder does not send these changes to the Core. It keeps them only to order the
+segments and to set the authority of the next open.
 
-- **Writer start and authority**: The writer opens at the oldest outage frame, so its
-  claim covers the replay. For each channel, it opens at the lower of the authority last
-  sent and the newest authority of the outage, so a reconnect never takes back a channel
-  that the task let go.
+When the Core returns, the forwarder sends the outage through two writers on its own
+thread. The live writer streams new frames at once, so they never wait behind the
+outage. A `PersistOnly` backlog writer sends the held segments, oldest first, in slices
+of `backlog_slice` (50 ms by default) between sends of the live writer. Replayed frames
+do not reach Core streamers. A Core error on either writer closes both.
+
+- **Writer start and authority**: The backlog writer opens at the oldest outage frame,
+  so its claim covers the replay. The live writer opens just after the newest outage
+  frame, as the spool writer saw it, or at the open time when no frame has a time.
+  Without an outage, it opens at the first frame of a spill at the front of the queue. A
+  writer stores frames from before its start, and its claim moves back to them, so
+  frames that the task read just before the open, or queued during a backoff, reach the
+  live writer. For each channel, the live writer opens at the lower of the authority
+  last sent and the newest authority of the outage, so a reconnect never takes back a
+  channel that the task let go.
+- **Held range**: When the claim of another writer holds the range of the outage, the
+  Core refuses the backlog writer with `sy.control.unauthorized.held` at an open, or
+  `sy.validation.held` at a commit. The backlog waits for at most `held_wait`, 5 min by
+  default, with the task status "Waiting for another writer", then drops and counts its
+  frames.
 - **Restart claim**: Before its first Core open, a forwarder holds the shared segments
   of the same cluster, task, and channels that no reader has open, such as those of a
   run before a Driver restart, and sends them first.
@@ -135,18 +149,18 @@ forwarder opens each Core writer at the lower of the authority it last sent and 
 newest authority of the outage, for each channel, so a reconnect never takes back a
 channel the task let go. A change that is still in the live queue, and not in the
 outage, does not lower the open, so the frames queued before it go to the Core at the
-authority they were written with. It then replays the frames and authority changes of
-the outage in order. Frames written before a decrease thus go to the Core at the lower
-authority. When another writer holds the channel at an authority between the two values,
-the Core refuses those frames, and the forwarder counts them as uncontrolled drops. The
-next gate opens only after the writer sends the last change it queued before the open.
-While the Core is connected, its holder of a channel decides for the writers open on the
-Core. A writer that has not opened on the Core yet competes with that holder by the
-Core's rule, so a reconnect never hands a channel to a writer with less authority. The
-read of control state after a reconnect ends the backoff of each forwarder that still
-waits, one at a time in the order their gates opened. A forwarder whose own backoff ends
-first opens before that read, so the Core can then break a tie in a different order than
-the gates.
+authority they were written with. It sends the frames of the outage through a
+`PersistOnly` writer, which takes no control, and does not send the authority changes of
+the outage (§3.0). When the claim of another writer holds the range of the outage past
+`held_wait`, the forwarder drops those frames and counts them as uncontrolled. The next
+gate opens only after the writer sends the last change it queued before the open. While
+the Core is connected, its holder of a channel decides for the writers open on the Core.
+A writer that has not opened on the Core yet competes with that holder by the Core's
+rule, so a reconnect never hands a channel to a writer with less authority. The read of
+control state after a reconnect ends the backoff of each forwarder that still waits, one
+at a time in the order their gates opened. A forwarder whose own backoff ends first
+opens before that read, so the Core can then break a tie in a different order than the
+gates.
 
 Authority changes go through the forwarder queue in order with the frames. While the
 Core is up, only an increase applies to the local mirror at once. A decrease reaches the
@@ -215,8 +229,9 @@ frame and then its owner id, with the drainer first. Each waits only for a stric
 earlier key, so the party with the earliest key never waits, and crossed marks cannot
 stop them all.
 
-- **Open fails with `ErrUnauthorized`**: An old live writer still holds the claim. The
-  drainer retries with backoff.
+- **Open fails with `ErrUnauthorized`**: An old live writer still holds the claim, and
+  the Core refuses with `sy.control.unauthorized.held`. The drainer retries with
+  backoff.
 - **Commit reaches stored data**: The drainer drops the overlap and counts it.
 - **Segment from another cluster**: The drainer deletes and counts it.
 - **Segment fails its checks**: The spool renames it to `<key>.seg.bad`, keeps it, and

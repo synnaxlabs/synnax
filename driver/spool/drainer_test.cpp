@@ -338,7 +338,7 @@ TEST_F(DrainerTest, HoldsBackASegmentBehindAHeldSegmentThatSharesAChannel) {
 }
 
 /// @brief it should hold back the newer frames of a stopped task until a forwarder
-/// that waits to open sends its older frames of the same channels.
+/// that waits for its turn sends its older frames of the same channels.
 TEST_F(DrainerTest, WaitsForAnEarlierForwarderOnASharedChannel) {
     const auto s = x::telem::Timestamp::now() - x::telem::HOUR;
     const auto at = [s](const int i) { return s + i * x::telem::SECOND; };
@@ -346,7 +346,7 @@ TEST_F(DrainerTest, WaitsForAnEarlierForwarderOnASharedChannel) {
     auto &order = this->spool->order();
     const auto forwarder = order.owner();
     order.mark_segment(1000, forwarder, this->data.key, at(0));
-    order.set_waiting_open(forwarder, at(0), {this->index.key, this->data.key});
+    order.set_waiting(forwarder, at(0));
     std::atomic<int> peeks = 0;
     const auto drainer = std::make_unique<Drainer>(DrainerConfig{
         .spool = this->spool,
@@ -358,9 +358,7 @@ TEST_F(DrainerTest, WaitsForAnEarlierForwarderOnASharedChannel) {
     // Two passes saw the segment and held it back.
     ASSERT_EVENTUALLY_GE(peeks.load(), 2);
     ASSERT_EQ(this->spool->segments().size(), 1);
-    ASSERT_FALSE(
-        order.blocked_open(forwarder, {this->index.key, this->data.key}, at(0))
-    );
+    ASSERT_FALSE(order.blocked(forwarder, {this->data.key}, at(0), false));
     auto writer = ASSERT_NIL_P(this->client->telem.open_writer({
         .channels = {this->index.key, this->data.key},
         .start = at(0),
@@ -381,7 +379,7 @@ TEST_F(DrainerTest, WaitsForAnEarlierForwarderOnASharedChannel) {
     ASSERT_EQ(drainer->lost().frames, 0);
 }
 
-/// @brief it should let a forwarder whose earliest mark comes first open while its
+/// @brief it should wait for a forwarder whose earliest mark comes first while its
 /// later mark on another channel crosses the segment of the drainer, and then drain.
 TEST_F(DrainerTest, FinishesWithAForwarderWhoseMarksCrossASegment) {
     const auto s = x::telem::Timestamp::now() - x::telem::HOUR;
@@ -393,8 +391,8 @@ TEST_F(DrainerTest, FinishesWithAForwarderWhoseMarksCrossASegment) {
     order.mark_segment(key, Order::DRAINER, this->index.key, at(2));
     order.mark_segment(key, Order::DRAINER, this->data.key, at(2));
     const auto forwarder = order.owner();
-    order.mark_change(forwarder, {this->index.key}, at(1));
-    order.mark_change(forwarder, {this->data.key}, at(4));
+    order.mark_segment(1000, forwarder, this->index.key, at(1));
+    order.mark_segment(1001, forwarder, this->data.key, at(4));
     std::atomic<int> peeks = 0;
     const auto drainer = std::make_unique<Drainer>(DrainerConfig{
         .spool = this->spool,
@@ -406,34 +404,9 @@ TEST_F(DrainerTest, FinishesWithAForwarderWhoseMarksCrossASegment) {
     ASSERT_EVENTUALLY_GE(peeks.load(), 2);
     ASSERT_EQ(this->spool->segments().size(), 1);
     // The forwarder goes first, and the drainer finishes once it has sent.
-    ASSERT_FALSE(
-        order.blocked_open(forwarder, {this->index.key, this->data.key}, at(10))
-    );
-    order.remove_changes(forwarder);
-    ASSERT_EVENTUALLY_TRUE(this->spool->segments().empty());
-    ASSERT_EQ(drainer->lost().frames, 0);
-}
-
-/// @brief it should finish once a forwarder that waits on an authority change stops
-/// at its close deadline and removes its change marks.
-TEST_F(DrainerTest, FinishesOnceAForwarderRemovesItsChangeMarks) {
-    const auto s = x::telem::Timestamp::now() - x::telem::HOUR;
-    const auto at = [s](const int i) { return s + i * x::telem::SECOND; };
-    this->write_segment({at(2), at(3)});
-    auto &order = this->spool->order();
-    const auto forwarder = order.owner();
-    order.mark_change(forwarder, {this->data.key}, at(1));
-    std::atomic<int> peeks = 0;
-    const auto drainer = std::make_unique<Drainer>(DrainerConfig{
-        .spool = this->spool,
-        .client = this->client,
-        .cluster = this->cluster,
-        .poll_interval = x::telem::MILLISECOND * 5,
-        .on_peek = [&](std::uint64_t) { ++peeks; },
-    });
-    ASSERT_EVENTUALLY_GE(peeks.load(), 2);
-    ASSERT_EQ(this->spool->segments().size(), 1);
-    order.remove_changes(forwarder);
+    ASSERT_FALSE(order.blocked(forwarder, {this->index.key}, at(1), false));
+    order.remove_segment(1000);
+    order.remove_segment(1001);
     ASSERT_EVENTUALLY_TRUE(this->spool->segments().empty());
     ASSERT_EQ(drainer->lost().frames, 0);
 }

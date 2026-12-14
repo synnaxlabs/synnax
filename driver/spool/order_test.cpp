@@ -7,17 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-#include <chrono>
-#include <thread>
-
 #include "gtest/gtest.h"
 
 #include "driver/spool/order.h"
 
 namespace driver::spool {
 namespace {
-constexpr auto POLL = std::chrono::milliseconds(5);
-
 x::telem::Timestamp at(const std::int64_t t) {
     return x::telem::Timestamp(t);
 }
@@ -63,129 +58,39 @@ TEST(OrderTest, MovesTheMarksOfAGivenSegment) {
     ASSERT_TRUE(order.blocked(a, {7}, at(11)));
 }
 
-/// @brief it should block an open while another owner has a mark before the first
-/// mark of the owner, or before now when the owner has none.
-TEST(OrderTest, BlocksAnOpenBeforeTheFirstMarkOfTheOwner) {
+/// @brief it should give the drainer the earliest mark of a forwarder that shares a
+/// channel, on any of its channels, since the forwarder sends nothing before it.
+TEST(OrderTest, GivesTheDrainerTheFirstMarkOfAForwarder) {
     Order order;
     const auto a = order.owner();
-    const auto b = order.owner();
-    order.mark_segment(1, a, 7, at(10));
-    ASSERT_TRUE(order.blocked_open(b, {7}, at(100)));
-    order.mark_segment(2, b, 7, at(5));
-    ASSERT_FALSE(order.blocked_open(b, {7}, at(100)));
-    ASSERT_TRUE(order.blocked_open(a, {7}, at(100)));
-}
-
-/// @brief it should let the forwarder with the earliest op open when crossed marks on
-/// two shared channels block each waiting forwarder on the other.
-TEST(OrderTest, OpensTheEarliestOfForwardersWithCrossedMarks) {
-    Order order;
-    const auto a = order.owner();
-    const auto b = order.owner();
-    order.mark_segment(1, a, 2, at(10));
-    order.mark_segment(2, b, 1, at(20));
-    order.mark_change(b, {1, 2}, at(30));
-    order.mark_segment(1, a, 1, at(40));
-    ASSERT_TRUE(order.blocked_open(a, {1, 2}, at(100)));
-    ASSERT_TRUE(order.blocked_open(b, {1, 2}, at(100)));
-    order.set_waiting_open(b, at(100));
-    order.set_waiting_open(a, at(100));
-    ASSERT_FALSE(order.blocked_open(a, {1, 2}, at(100)));
-    ASSERT_TRUE(order.blocked_open(b, {1, 2}, at(100)));
-    order.set_done(b);
-    ASSERT_TRUE(order.blocked_open(a, {1, 2}, at(100)));
-}
-
-/// @brief it should open the earliest of forwarders with crossed marks while a third
-/// forwarder with marks on other channels does not wait.
-TEST(OrderTest, OpensCrossedMarksPastAForwarderOnOtherChannels) {
-    Order order;
-    const auto a = order.owner();
-    const auto b = order.owner();
-    const auto c = order.owner();
-    order.mark_segment(1, a, 2, at(10));
-    order.mark_segment(2, b, 1, at(20));
-    order.mark_change(b, {1, 2}, at(30));
-    order.mark_segment(1, a, 1, at(40));
-    order.mark_segment(3, c, 3, at(5));
-    order.set_waiting_open(b, at(100));
-    order.set_waiting_open(a, at(100));
-    ASSERT_FALSE(order.blocked_open(a, {1, 2}, at(100)));
-    ASSERT_TRUE(order.blocked_open(b, {1, 2}, at(100)));
-}
-
-/// @brief it should let a forwarder open when it has an earlier op than an open
-/// forwarder that waits for it.
-TEST(OrderTest, OpensBeforeAnOpenForwarderThatWaitsForIt) {
-    Order order;
-    const auto a = order.owner();
-    const auto b = order.owner();
-    order.mark_segment(1, a, 2, at(10));
-    order.mark_segment(1, a, 1, at(40));
-    order.mark_segment(2, b, 1, at(20));
-    order.mark_change(b, {1, 2}, at(30));
-    order.set_open(a, {1, 2});
-    order.set_waiting(a, at(40));
-    ASSERT_TRUE(order.blocked(a, {1}, at(40), false));
-    ASSERT_FALSE(order.blocked_open(b, {1, 2}, at(100)));
-}
-
-/// @brief it should compare a channel without a mark of the owner with the earliest
-/// mark of the owner for another forwarder, so an owner that waits for it can open.
-TEST(OrderTest, OpensBeforeLaterMarksOnChannelsItHasNotWritten) {
-    Order order;
-    const auto a = order.owner();
-    const auto b = order.owner();
     order.mark_segment(1, a, 1, at(30));
-    order.mark_segment(1, a, 2, at(30));
-    order.mark_segment(2, b, 1, at(20));
-    ASSERT_FALSE(order.blocked_open(b, {1, 2}, at(100)));
-    ASSERT_TRUE(order.blocked_open(a, {1, 2}, at(100)));
-    order.set_channels(3, {2});
-    order.mark_segment(3, Order::DRAINER, 2, at(50));
-    // b sends nothing before its mark at 20, so the drainer waits for b instead.
-    ASSERT_FALSE(order.blocked_open(b, {1, 2}, at(100)));
-    order.set_waiting_open(b, at(100), {1, 2});
-    ASSERT_EQ(order.first_forwarder({2}), at(20));
+    order.mark_segment(2, a, 2, at(10));
+    ASSERT_EQ(order.first_forwarder({1}), at(10));
+    ASSERT_FALSE(order.first_forwarder({3}).has_value());
+    order.set_waiting(a, at(5));
+    ASSERT_EQ(order.first_forwarder({1}), at(5));
+    order.set_done(a);
+    order.remove_segment(2);
+    ASSERT_EQ(order.first_forwarder({1}), at(30));
 }
 
-/// @brief it should give the drainer and a forwarder with crossed marks one order, so
-/// the one with the earlier key goes first and the other waits for it.
-TEST(OrderTest, OrdersTheDrainerAndAForwarderWithCrossedMarks) {
-    Order order;
-    const auto a = order.owner();
-    order.mark_change(a, {1}, at(10));
-    order.mark_change(a, {2}, at(40));
-    order.set_channels(7, {1, 2});
-    order.mark_segment(7, Order::DRAINER, 1, at(20));
-    order.mark_segment(7, Order::DRAINER, 2, at(20));
-    ASSERT_FALSE(order.blocked_open(a, {1, 2}, at(100)));
-    ASSERT_EQ(order.first_forwarder({1, 2}), at(10));
-    order.remove_changes(a);
-    order.mark_change(a, {1}, at(20));
-    // At the same time, the drainer goes first.
-    ASSERT_TRUE(order.blocked_open(a, {1, 2}, at(100)));
-    ASSERT_EQ(order.first_forwarder({1, 2}), at(20));
-}
-
-/// @brief it should let one of two open forwarders go first when their marks cross on
-/// a shared channel, as when a take marked at the wall clock comes before frames with
-/// an earlier sample time.
+/// @brief it should let one of two waiting forwarders go first when their marks cross
+/// on a shared channel, so crossed marks cannot stop both.
 TEST(OrderTest, LetsOneOfTwoWaitingForwardersWithCrossedMarksGoFirst) {
     Order order;
-    const auto taker = order.owner();
-    const auto other = order.owner();
-    order.mark_change(taker, {1}, at(30));
-    order.mark_segment(1, taker, 1, at(10));
-    order.mark_segment(2, other, 1, at(20));
-    order.set_waiting(taker, at(30));
-    ASSERT_TRUE(order.blocked(taker, {1}, at(30), false));
-    order.set_waiting(other, at(20));
-    ASSERT_FALSE(order.blocked(other, {1}, at(20), false));
-    ASSERT_TRUE(order.blocked(taker, {1}, at(30), false));
+    const auto a = order.owner();
+    const auto b = order.owner();
+    order.mark_segment(1, a, 1, at(10));
+    order.mark_segment(2, b, 1, at(20));
+    order.mark_segment(3, a, 1, at(30));
+    order.set_waiting(a, at(30));
+    ASSERT_TRUE(order.blocked(a, {1}, at(30), false));
+    order.set_waiting(b, at(20));
+    ASSERT_FALSE(order.blocked(b, {1}, at(20), false));
+    ASSERT_TRUE(order.blocked(a, {1}, at(30), false));
     // The tie-break holds only while the blocker waits.
-    order.set_done(taker);
-    ASSERT_TRUE(order.blocked(other, {1}, at(20), false));
+    order.set_done(a);
+    ASSERT_TRUE(order.blocked(b, {1}, at(20), false));
 }
 
 /// @brief it should not count a drainer mark while another owner holds any channel of
@@ -196,13 +101,11 @@ TEST(OrderTest, SkipsTheDrainerWhileAnotherOwnerHoldsAChannelOfItsSegment) {
     const auto b = order.owner();
     order.set_channels(1, {1, 3});
     order.mark_segment(1, Order::DRAINER, 3, at(10));
-    ASSERT_TRUE(order.blocked_open(b, {3}, at(100)));
     ASSERT_TRUE(order.blocked(b, {3}, at(11)));
     order.set_open(a, {1});
-    ASSERT_FALSE(order.blocked_open(b, {3}, at(100)));
     ASSERT_FALSE(order.blocked(b, {3}, at(11)));
     order.set_closed(a);
-    ASSERT_TRUE(order.blocked_open(b, {3}, at(100)));
+    ASSERT_TRUE(order.blocked(b, {3}, at(11)));
     order.remove_segment(1);
     ASSERT_TRUE(order.empty());
 }
@@ -219,23 +122,6 @@ TEST(OrderTest, CountsTheDrainerOfASegmentWithNoChannels) {
     ASSERT_TRUE(order.unlisted());
     order.remove_segment(1);
     ASSERT_FALSE(order.unlisted());
-}
-
-/// @brief it should remove the change marks of one id or of one owner.
-TEST(OrderTest, RemovesChangeMarks) {
-    Order order;
-    const auto a = order.owner();
-    const auto b = order.owner();
-    const auto first = order.mark_change(a, {7, 8}, at(10));
-    order.mark_change(a, {9}, at(20));
-    ASSERT_EQ(order.change_time(first), at(10));
-    ASSERT_TRUE(order.blocked(b, {8}, at(11)));
-    order.remove_change(first);
-    ASSERT_EQ(order.change_time(first), at(0));
-    ASSERT_FALSE(order.blocked(b, {8}, at(11)));
-    ASSERT_TRUE(order.blocked(b, {9}, at(21)));
-    order.remove_changes(a);
-    ASSERT_TRUE(order.empty());
 }
 
 /// @brief it should move the marks of a segment forward as its frames go out, so two
@@ -264,10 +150,8 @@ TEST(OrderTest, CountsTheDrainerOnlyWhileNoWriterHoldsTheChannel) {
     order.mark_segment(1, Order::DRAINER, 7, at(10));
     ASSERT_TRUE(order.blocked(a, {7}, at(11)));
     ASSERT_FALSE(order.blocked(a, {7}, at(11), false));
-    ASSERT_TRUE(order.blocked_open(a, {7}, at(100)));
     order.set_open(b, {7});
     ASSERT_FALSE(order.blocked(a, {7}, at(11)));
-    ASSERT_FALSE(order.blocked_open(a, {7}, at(100)));
     order.set_open(a, {7});
     ASSERT_FALSE(order.blocked(b, {7}, at(11)));
     order.set_closed(b);
@@ -276,16 +160,4 @@ TEST(OrderTest, CountsTheDrainerOnlyWhileNoWriterHoldsTheChannel) {
     ASSERT_TRUE(order.blocked(b, {7}, at(11)));
 }
 
-/// @brief it should wait until the mark that blocks it goes, or until stop.
-TEST(OrderTest, WaitsForTheBlockingMark) {
-    Order order;
-    const auto a = order.owner();
-    const auto b = order.owner();
-    order.mark_segment(1, a, 7, at(10));
-    const auto blocked = [&] { return order.blocked(b, {7}, at(11)); };
-    ASSERT_FALSE(order.wait(blocked, [] { return true; }, POLL));
-    std::thread remover([&] { order.remove_segment(1); });
-    ASSERT_TRUE(order.wait(blocked, [] { return false; }, POLL));
-    remover.join();
-}
 }
