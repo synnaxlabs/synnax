@@ -113,16 +113,16 @@ jobs:
 
   # The versions are the oldest supported Python and the newest.
   alpine:
-    name: Check the client on Alpine (${{ matrix.os }}, Python ${{ matrix.python }})
+    name:
+      Check the client on Alpine (${{ matrix.os }}, Python ${{ matrix.python.version }})
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, ubuntu-24.04-arm]
-        python: ["3.13", "3.15"]
-        include:
-          - python: "3.13"
+        python:
+          - version: "3.13"
             image: python:3.13-alpine@sha256:9ef1a599f863231c3d91e941389bfdc4a2d6070557243d54df1a4e57015b960e
-          - python: "3.15"
+          - version: "3.15"
             image: python:3.15-alpine@sha256:f45f653bdb4fe612ace86462b88f185fbcd54d2a000bff80be87fc09e1605732
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
@@ -138,7 +138,7 @@ jobs:
       # keyring read raise.
       - name: Check the client
         env:
-          IMAGE: ${{ matrix.image }}
+          IMAGE: ${{ matrix.python.image }}
         run: |
           cat > "$RUNNER_TEMP/dist/check.py" << 'EOF'
           from freighter.exceptions import Unreachable

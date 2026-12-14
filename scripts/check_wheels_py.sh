@@ -111,7 +111,8 @@ if sys.version_info >= (3, 15) and "pandas" in sys.modules:
 '
     "$python_exe" -I -X importtime -c 'import synnax' 2>&1 > /dev/null \
         | awk -F '|' -v python="$python" \
-            'END { printf "import synnax on Python %s: %.1f ms\n", python, $2 / 1000 }'
+            '$3 ~ /^ *synnax *$/ { us = $2 }
+            END { printf "import synnax on Python %s: %.1f ms\n", python, us / 1000 }'
     # Nothing listens on the port. The fail backend makes any keyring read raise.
     SYNNAX_CLIENT_HOST=localhost SYNNAX_CLIENT_PORT=9090 SYNNAX_CLIENT_API_KEY=key \
         PYTHON_KEYRING_BACKEND=keyring.backends.fail.Keyring \
