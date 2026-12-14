@@ -827,7 +827,7 @@ TEST_F(OutboxTest, KeepsCallsBeforeCutOffTail) {
     std::filesystem::resize_file(this->segment(), size - 3);
     const auto outbox = this->open_unreachable();
     ASSERT_EQ(outbox->size(), 1);
-    ASSERT_GT(outbox->cut(), 0);
+    ASSERT_EQ(outbox->cut(), 32);
     ASSERT_NIL(outbox->set_status(set_of("third"), nullptr));
     ASSERT_EQ(outbox->size(), 2);
 }
@@ -846,7 +846,7 @@ TEST_F(OutboxTest, CountsCutBytesOnce) {
     {
         const auto outbox = this->open_unreachable();
         cut = outbox->cut();
-        ASSERT_GT(cut, 0);
+        ASSERT_EQ(cut, 32);
     }
     ASSERT_EQ(std::filesystem::file_size(this->segment()), size - 3 - cut);
     const auto outbox = this->open_unreachable();
