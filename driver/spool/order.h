@@ -57,6 +57,8 @@ private:
     std::size_t total = 0;
     /// @brief total, which empty() reads without mu.
     std::atomic<std::size_t> count = 0;
+    /// @brief the number of blocked calls.
+    mutable std::atomic<std::size_t> asked = 0;
     Owner next_owner = 1;
 
     /// @brief updates count. Requires mu.
@@ -117,6 +119,12 @@ public:
     void set_done(const Owner owner) {
         std::lock_guard lock(this->mu);
         this->waiting.erase(owner);
+    }
+
+    /// @returns the number of blocked calls, which counts the polls of a writer that
+    /// waits for its turn.
+    [[nodiscard]] std::size_t checks() const {
+        return this->asked.load(std::memory_order_relaxed);
     }
 
     /// @returns true when no mark is left, so no frame waits. Cheap enough to call
@@ -191,6 +199,7 @@ public:
         const x::telem::Timestamp time,
         const bool drainer = false
     ) const {
+        this->asked.fetch_add(1, std::memory_order_relaxed);
         if (this->empty()) return false;
         std::lock_guard lock(this->mu);
         std::unordered_set<Owner> blockers;
