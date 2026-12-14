@@ -2258,6 +2258,7 @@ name = "synnax-ci-scripts"
 version = "0.0.0"
 source = { virtual = ".github/scripts" }
 dependencies = [
+    { name = "packaging" },
     { name = "psutil" },
     { name = "pyyaml" },
 ]
@@ -2279,6 +2280,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "packaging", specifier = ">=26.3,<27" },
     { name = "psutil", specifier = ">=7.2.2,<8" },
     { name = "pyyaml", specifier = ">=6.0.3,<7" },
 ]
