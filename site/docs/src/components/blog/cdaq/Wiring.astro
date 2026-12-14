@@ -1,0 +1,1032 @@
+---
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "@/components/diagram/Block.css";
+
+import {
+    FACE,
+    NI_9211,
+    NI_9375,
+    OUTPUTS,
+    type Rect,
+    type Screw,
+    SLOT_PITCH,
+    type Terminal,
+    THERMOCOUPLES,
+} from "@/components/blog/cdaq/modules";
+
+type Point = readonly [number, number];
+
+/** Pixels per millimeter on the module faces. */
+const K = 4.5;
+/** The module height at the top edge of the drawing. */
+const CROP = 70;
+const TOP = 14;
+
+const n = (v: number): number => Math.round(v * 100) / 100;
+
+/** A wire through the points, with rounded corners. */
+const route = (points: Point[], radius = 5): string => {
+    const [first, ...rest] = points;
+    const parts = [`M ${n(first[0])} ${n(first[1])}`];
+    rest.slice(0, -1).forEach(([x, y], i) => {
+        const [px, py] = points[i];
+        const [nx, ny] = points[i + 2];
+        const before = Math.hypot(x - px, y - py);
+        const after = Math.hypot(nx - x, ny - y);
+        const r = Math.min(radius, before / 2, after / 2);
+        const ax = x - ((x - px) / before) * r;
+        const ay = y - ((y - py) / before) * r;
+        const bx = x + ((nx - x) / after) * r;
+        const by = y + ((ny - y) / after) * r;
+        parts.push(`L ${n(ax)} ${n(ay)} Q ${n(x)} ${n(y)} ${n(bx)} ${n(by)}`);
+    });
+    const [lx, ly] = points[points.length - 1];
+    parts.push(`L ${n(lx)} ${n(ly)}`);
+    return parts.join(" ");
+};
+
+const face = (left: number) => {
+    const X = (x: number): number => n(left + x * K);
+    const Y = (y: number): number => n(TOP + (CROP - y) * K);
+    const rect = ({ x0, x1, y0, y1 }: Rect) => ({
+        x: X(x0),
+        y: Y(y1),
+        width: n((x1 - x0) * K),
+        height: n((y1 - y0) * K),
+    });
+    const screw = ({ x, y, radius }: Screw) => ({
+        cx: X(x),
+        cy: Y(y),
+        r: n(radius * K),
+    });
+    const at = ({ x, y }: Terminal): Point => [X(x), Y(y)];
+    return {
+        X,
+        Y,
+        at,
+        outline: {
+            ...rect({ x0: 0, x1: FACE.width, y0: 0, y1: FACE.height }),
+            rx: n(FACE.radius * K),
+        },
+        lines: [
+            ...FACE.rails.map(
+                (x) => `M ${X(x)} ${Y(FACE.caps[0])} V ${Y(FACE.caps[1])}`,
+            ),
+            ...FACE.caps.map((y) => `M ${X(0)} ${Y(y)} H ${X(FACE.width)}`),
+        ],
+        rect,
+        screw,
+    };
+};
+
+const ni9375 = (left: number) => {
+    const f = face(left);
+    const half = NI_9375.opening / 2;
+    return {
+        ...f,
+        recess: f.rect(NI_9375.recess),
+        plug: f.rect(NI_9375.plug),
+        ribs: NI_9375.ribs.map(({ x0, x1 }) =>
+            f.rect({ x0, x1, y0: NI_9375.plug.y0, y1: NI_9375.plug.y1 }),
+        ),
+        buttons: NI_9375.pins.map(({ y }, i) =>
+            f.rect({
+                ...NI_9375.buttons[Math.floor(i / 18)],
+                y0: y - half,
+                y1: y + half,
+            }),
+        ),
+        entries: NI_9375.pins.map(({ y }, i) =>
+            f.rect({
+                ...NI_9375.entries[Math.floor(i / 18)],
+                y0: y - half,
+                y1: y + half,
+            }),
+        ),
+        flanges: NI_9375.flanges.map(f.screw),
+    };
+};
+
+const ni9211 = (left: number) => {
+    const f = face(left);
+    const half = NI_9211.entry.size / 2;
+    return {
+        ...f,
+        recess: f.rect(NI_9211.recess),
+        plug: f.rect(NI_9211.plug),
+        entries: NI_9211.terminals.map(({ x, y }) =>
+            f.rect({ x0: x - half, x1: x + half, y0: y - half, y1: y + half }),
+        ),
+        screws: NI_9211.screws.map(f.screw),
+        flanges: NI_9211.flanges.map(f.screw),
+    };
+};
+
+interface Wire {
+    kind: string;
+    d: string;
+}
+
+interface Label {
+    text: string;
+    x: number;
+    y: number;
+    anchor?: "start" | "middle" | "end";
+    kind?: string;
+}
+
+/** The whole setup: both modules, the SSR, the heater, the stack light, and the supply. */
+const wide = () => {
+    const width = 600;
+    const height = 440;
+    const left = 214;
+    const nine375 = ni9375(left);
+    const nine211 = ni9211(left + SLOT_PITCH * K);
+    const pin = nine375.at;
+    const tc = nine211.at;
+    const [heaterX, heaterY] = pin(OUTPUTS.heater);
+    const [, greenY] = pin(OUTPUTS.green);
+    const [, yellowY] = pin(OUTPUTS.yellow);
+    const [, redY] = pin(OUTPUTS.red);
+    const [commonX, commonY] = pin(OUTPUTS.common);
+    const [supplyX, supplyY] = pin(OUTPUTS.supply);
+    const tcRight = nine211.X(FACE.width);
+    const labelRight = left - 6;
+
+    // The SSR, top view, turned so its input end faces the modules. 1.6 px per mm.
+    const ssr = { x: 36, y: 14, width: 99.2, height: 72 };
+    const ssrIn = n(ssr.x + 53.9 * 1.6);
+    const ssrLoad = n(ssr.x + 8.1 * 1.6);
+    const ssrUpper = n(ssr.y + 9 * 1.6);
+    const ssrLower = n(ssr.y + 36.1 * 1.6);
+
+    // The stack light: four leads leave the bottom of its base.
+    const tower = { x: 50, y: 140, width: 36, base: 308 };
+    const lead = { gray: 56, red: 64, yellow: 72, green: 80 };
+
+    const rail = 363;
+    const positive = 406;
+    const load = 418;
+    const adapter = { x: 230, y: 378, width: 52, height: 16, minus: 240 };
+    const brick = { x: 300, y: 372, width: 120, height: 28 };
+    const heater = { x: 478, y: 380, width: 114, height: 34 };
+    const tip = { x: 572, y: 392 };
+    const room = {
+        x: 498,
+        y: n((tc(THERMOCOUPLES.room[0])[1] + tc(THERMOCOUPLES.room[1])[1]) / 2),
+    };
+
+    const wires: Wire[] = [
+        {
+            kind: "common",
+            d: route([
+                [ssrIn, ssrLower],
+                [142, ssrLower],
+                [142, 100],
+                [24, 100],
+                [24, rail],
+                [460, rail],
+                [460, heater.y + 12],
+                [heater.x, heater.y + 12],
+            ]),
+        },
+        {
+            kind: "gray",
+            d: route([
+                [lead.gray, tower.base],
+                [lead.gray, rail],
+            ]),
+        },
+        {
+            kind: "common",
+            d: route([
+                [commonX, commonY],
+                [196, commonY],
+                [196, rail],
+            ]),
+        },
+        {
+            kind: "common",
+            d: route([
+                [adapter.minus, rail],
+                [adapter.minus, adapter.y + 8],
+            ]),
+        },
+        {
+            kind: "load",
+            d: route([
+                [ssrLoad, ssrUpper],
+                [8, ssrUpper],
+                [8, load],
+                [450, load],
+                [450, heater.y + 22],
+                [heater.x, heater.y + 22],
+            ]),
+        },
+        {
+            kind: "positive",
+            d: route([
+                [ssrLoad, ssrLower],
+                [16, ssrLower],
+                [16, positive],
+                [supplyX, positive],
+                [supplyX, adapter.y + 8],
+            ]),
+        },
+        {
+            kind: "signal",
+            d: route([
+                [heaterX, heaterY],
+                [156, heaterY],
+                [156, ssrUpper],
+                [ssrIn, ssrUpper],
+            ]),
+        },
+        {
+            kind: "green",
+            d: route([
+                [heaterX, greenY],
+                [120, greenY],
+                [120, 320],
+                [lead.green, 320],
+                [lead.green, tower.base],
+            ]),
+        },
+        {
+            kind: "yellow",
+            d: route([
+                [heaterX, yellowY],
+                [132, yellowY],
+                [132, 332],
+                [lead.yellow, 332],
+                [lead.yellow, tower.base],
+            ]),
+        },
+        {
+            kind: "red",
+            d: route([
+                [heaterX, redY],
+                [144, redY],
+                [144, 344],
+                [lead.red, 344],
+                [lead.red, tower.base],
+            ]),
+        },
+        ...THERMOCOUPLES.heater.map((t, i) => {
+            const [x, y] = tc(t);
+            const channel = i === 0 ? tip.x + 6 : tip.x - 6;
+            return {
+                kind: i === 0 ? "tc-positive" : "tc-negative",
+                d: route(
+                    [
+                        [x, y],
+                        [channel, y],
+                        [channel, tip.y - 24],
+                        [tip.x, tip.y - 18],
+                        [tip.x, tip.y],
+                    ],
+                    4,
+                ),
+            };
+        }),
+        ...THERMOCOUPLES.room.map((t, i) => {
+            const [x, y] = tc(t);
+            const bend = room.x - 6 - Math.abs(y - room.y);
+            return {
+                kind: i === 0 ? "tc-positive" : "tc-negative",
+                d: route(
+                    [
+                        [x, y],
+                        [bend, y],
+                        [room.x - 6, room.y],
+                        [room.x, room.y],
+                    ],
+                    4,
+                ),
+            };
+        }),
+    ];
+
+    // Vsup crosses the 0 V rail on its way to the supply.
+    const over: Wire = {
+        kind: "positive",
+        d: route([
+            [supplyX, supplyY],
+            [supplyX, adapter.y + 8],
+        ]),
+    };
+    const gap = `M ${supplyX} ${rail - 7} V ${rail + 7}`;
+
+    const dots: Point[] = [
+        [lead.gray, rail],
+        [196, rail],
+        [adapter.minus, rail],
+    ];
+
+    const labels: Label[] = [
+        ...[
+            OUTPUTS.heater,
+            OUTPUTS.green,
+            OUTPUTS.yellow,
+            OUTPUTS.red,
+            OUTPUTS.common,
+        ].map((p): Label => ({
+            text: p.label,
+            x: labelRight,
+            y: pin(p)[1] - 5,
+            anchor: "end",
+        })),
+        { text: OUTPUTS.supply.label, x: supplyX + 7, y: 348 },
+        ...[...THERMOCOUPLES.heater, ...THERMOCOUPLES.room].map((t): Label => ({
+            text: t.label,
+            x: tcRight + 7,
+            y: tc(t)[1] - 5,
+        })),
+        {
+            text: "NI 9375",
+            x: nine375.X(FACE.width / 2),
+            y: 9,
+            anchor: "middle",
+            kind: "title",
+        },
+        {
+            text: "NI 9211",
+            x: nine211.X(FACE.width / 2),
+            y: 9,
+            anchor: "middle",
+            kind: "title",
+        },
+        { text: "room air", x: room.x + 10, y: room.y + 4, kind: "note" },
+        { text: "0 V", x: 30, y: rail - 6, kind: "note" },
+        { text: "+24 V", x: 100, y: positive - 6, kind: "note" },
+        {
+            text: "PTC heater",
+            x: heater.x + heater.width / 2,
+            y: heater.y + heater.height + 18,
+            anchor: "middle",
+            kind: "note",
+        },
+    ];
+
+    return {
+        name: "wide",
+        width,
+        height,
+        nine375,
+        nine211,
+        wires,
+        over,
+        gap,
+        dots,
+        labels,
+        tips: [tip, room],
+        parts: {
+            ssr,
+            ssrIn,
+            ssrLoad,
+            ssrUpper,
+            ssrLower,
+            tower,
+            lead,
+            adapter,
+            brick,
+            heater,
+            tip,
+            supplyX,
+        },
+    };
+};
+
+/** Only the module faces, with each wire fading out toward where it goes. */
+const narrow = () => {
+    const width = 340;
+    const height = 372;
+    const left = 65.5;
+    const nine375 = ni9375(left);
+    const nine211 = ni9211(left + SLOT_PITCH * K);
+    const pin = nine375.at;
+    const tc = nine211.at;
+    const tcRight = nine211.X(FACE.width);
+    const [supplyX, supplyY] = pin(OUTPUTS.supply);
+    const kinds = {
+        heater: "signal",
+        green: "green",
+        yellow: "yellow",
+        red: "red",
+        common: "common",
+    } as const;
+    const wires: Wire[] = [
+        ...Object.entries(kinds).map(([key, kind]): Wire => {
+            const [x, y] = pin(OUTPUTS[key as keyof typeof kinds]);
+            return {
+                kind,
+                d: route([
+                    [x, y],
+                    [0, y],
+                ]),
+            };
+        }),
+        {
+            kind: "positive",
+            d: route([
+                [supplyX, supplyY],
+                [supplyX, height],
+            ]),
+        },
+        ...[...THERMOCOUPLES.heater, ...THERMOCOUPLES.room].map((t, i): Wire => {
+            const [x, y] = tc(t);
+            return {
+                kind: i % 2 === 0 ? "tc-positive" : "tc-negative",
+                d: route([
+                    [x, y],
+                    [width, y],
+                ]),
+            };
+        }),
+    ];
+    const labels: Label[] = [
+        ...[
+            OUTPUTS.heater,
+            OUTPUTS.green,
+            OUTPUTS.yellow,
+            OUTPUTS.red,
+            OUTPUTS.common,
+        ].map((p): Label => ({
+            text: p.label,
+            x: left - 6,
+            y: pin(p)[1] - 5,
+            anchor: "end",
+        })),
+        { text: OUTPUTS.supply.label, x: supplyX + 7, y: 348 },
+        ...[...THERMOCOUPLES.heater, ...THERMOCOUPLES.room].map((t): Label => ({
+            text: t.label,
+            x: tcRight + 7,
+            y: tc(t)[1] - 5,
+        })),
+        {
+            text: "NI 9375",
+            x: nine375.X(FACE.width / 2),
+            y: 9,
+            anchor: "middle",
+            kind: "title",
+        },
+        {
+            text: "NI 9211",
+            x: nine211.X(FACE.width / 2),
+            y: 9,
+            anchor: "middle",
+            kind: "title",
+        },
+    ];
+    return { name: "narrow", width, height, nine375, nine211, wires, labels };
+};
+
+const W = wide();
+const N = narrow();
+const LABEL =
+    "Wiring for the thermostat. The NI 9375 switches the SSR from DO0 and the green, yellow, and red lights from DO1 to DO3. DO COM goes to 0 V and Vsup to +24 V. The SSR switches the heater from the 24 V supply. The NI 9211 reads the heater thermocouple on TC0 and the room thermocouple on TC1.";
+---
+
+<figure class="block-diagram cdaq-wiring">
+    {[W, N].map((v) => (
+        <svg
+            class={`block-diagram__svg block-diagram__svg--${v.name}`}
+            viewBox={`0 0 ${v.width} ${v.height}`}
+            width={v.width}
+            height={v.height}
+            role="img"
+            aria-label={LABEL}
+        >
+            <defs>
+                <linearGradient
+                    id={`cdaq-wiring-top-${v.name}`}
+                    x1="0"
+                    y1={TOP}
+                    x2="0"
+                    y2={TOP + 40}
+                    gradientUnits="userSpaceOnUse"
+                >
+                    <stop offset="0" stop-color="white" stop-opacity="0" />
+                    <stop offset="1" stop-color="white" />
+                </linearGradient>
+                <mask id={`cdaq-wiring-fade-top-${v.name}`}>
+                    <rect
+                        width={v.width}
+                        height={v.height}
+                        fill={`url(#cdaq-wiring-top-${v.name})`}
+                    />
+                </mask>
+                {v.name === "narrow" && (
+                    <>
+                        <linearGradient id="cdaq-wiring-sides">
+                            <stop offset="0" stop-color="white" stop-opacity="0" />
+                            <stop offset="0.12" stop-color="white" />
+                            <stop offset="0.88" stop-color="white" />
+                            <stop offset="1" stop-color="white" stop-opacity="0" />
+                        </linearGradient>
+                        <linearGradient
+                            id="cdaq-wiring-bottom"
+                            x1="0"
+                            y1="0"
+                            x2="0"
+                            y2="1"
+                        >
+                            <stop offset="0.88" stop-color="white" />
+                            <stop offset="1" stop-color="white" stop-opacity="0" />
+                        </linearGradient>
+                        <mask id="cdaq-wiring-fade-sides">
+                            <rect
+                                width={v.width}
+                                height={v.height}
+                                fill="url(#cdaq-wiring-sides)"
+                            />
+                        </mask>
+                        <mask id="cdaq-wiring-fade-bottom">
+                            <rect
+                                width={v.width}
+                                height={v.height}
+                                fill="url(#cdaq-wiring-bottom)"
+                            />
+                        </mask>
+                    </>
+                )}
+            </defs>
+            <g mask={`url(#cdaq-wiring-fade-top-${v.name})`}>
+                {[v.nine375, v.nine211].map((m) => (
+                    <>
+                        <rect class="cdaq-wiring__face" {...m.outline} />
+                        {m.lines.map((d) => (
+                            <path class="cdaq-wiring__seam" d={d} />
+                        ))}
+                        <rect class="cdaq-wiring__recess" {...m.recess} rx="2" />
+                        <rect class="cdaq-wiring__plug" {...m.plug} rx="2" />
+                        {m.flanges.map((s) => (
+                            <circle class="cdaq-wiring__screw" {...s} />
+                        ))}
+                    </>
+                ))}
+                {v.nine375.ribs.map((r) => (
+                    <rect class="cdaq-wiring__rib" {...r} />
+                ))}
+                {v.nine375.buttons.map((r) => (
+                    <rect class="cdaq-wiring__button" {...r} rx="2" />
+                ))}
+                {v.nine375.entries.map((r) => (
+                    <rect class="cdaq-wiring__entry" {...r} rx="3" />
+                ))}
+                {v.nine211.entries.map((r) => (
+                    <rect class="cdaq-wiring__entry" {...r} rx="2" />
+                ))}
+                {v.nine211.screws.map((s) => (
+                    <>
+                        <circle class="cdaq-wiring__screw" {...s} />
+                        <rect
+                            class="cdaq-wiring__recess-mark"
+                            x={s.cx - 2.25}
+                            y={s.cy - 2.25}
+                            width="4.5"
+                            height="4.5"
+                        />
+                    </>
+                ))}
+            </g>
+            {v.name === "wide" && (
+                <>
+                    <g class="cdaq-wiring__part">
+                        <rect
+                            x={W.parts.ssr.x}
+                            y={W.parts.ssr.y}
+                            width={W.parts.ssr.width}
+                            height={W.parts.ssr.height}
+                            rx="4"
+                        />
+                        <rect
+                            class="cdaq-wiring__plate"
+                            x={W.parts.ssr.x + 16 * 1.6}
+                            y={W.parts.ssr.y + 1.6}
+                            width={30.2 * 1.6}
+                            height={43.2 * 1.6}
+                            rx="2"
+                        />
+                        {[W.parts.ssrIn, W.parts.ssrLoad].flatMap((x) =>
+                            [W.parts.ssrUpper, W.parts.ssrLower].map((y) => (
+                                <rect
+                                    class="cdaq-wiring__pocket"
+                                    x={x - 8.7}
+                                    y={y - 8.7}
+                                    width="17.4"
+                                    height="17.4"
+                                    rx="2"
+                                />
+                            )),
+                        )}
+                    </g>
+                    <g class="cdaq-wiring__part">
+                        <rect
+                            x={W.parts.tower.x}
+                            y={W.parts.tower.y}
+                            width={W.parts.tower.width}
+                            height={W.parts.tower.base - W.parts.tower.y}
+                            rx="5"
+                        />
+                    </g>
+                    {[
+                        ["red", 0],
+                        ["yellow", 1],
+                        ["green", 2],
+                    ].map(([color, i]) => (
+                        <rect
+                            class={`cdaq-wiring__lens cdaq-wiring__lens--${color}`}
+                            x={W.parts.tower.x + 1}
+                            y={W.parts.tower.y + 8 + (i as number) * 34}
+                            width={W.parts.tower.width - 2}
+                            height="28"
+                        />
+                    ))}
+                    <path
+                        class="cdaq-wiring__seam"
+                        d={`M ${W.parts.tower.x} ${W.parts.tower.y + 8} H ${W.parts.tower.x + W.parts.tower.width} M ${W.parts.tower.x} ${W.parts.tower.y + 112} H ${W.parts.tower.x + W.parts.tower.width}`}
+                    />
+                    {[0, 1, 2].map((i) => (
+                        <path
+                            class="cdaq-wiring__seam"
+                            d={`M ${W.parts.tower.x + 9} ${W.parts.tower.y + 120 + i * 5} H ${W.parts.tower.x + W.parts.tower.width - 9}`}
+                        />
+                    ))}
+                    <g class="cdaq-wiring__part">
+                        <rect
+                            x={W.parts.brick.x}
+                            y={W.parts.brick.y}
+                            width={W.parts.brick.width}
+                            height={W.parts.brick.height}
+                            rx="4"
+                        />
+                        <rect
+                            x={W.parts.adapter.x}
+                            y={W.parts.adapter.y}
+                            width={W.parts.adapter.width}
+                            height={W.parts.adapter.height}
+                            rx="3"
+                        />
+                        <rect
+                            x={W.parts.heater.x}
+                            y={W.parts.heater.y}
+                            width={W.parts.heater.width}
+                            height={W.parts.heater.height}
+                            rx="4"
+                        />
+                    </g>
+                    <path
+                        class="cdaq-wiring__cable"
+                        d={`M ${W.parts.brick.x} ${W.parts.adapter.y + 8} H ${W.parts.adapter.x + W.parts.adapter.width}`}
+                    />
+                    <rect
+                        class="cdaq-wiring__ceramic"
+                        x={W.parts.heater.x + W.parts.heater.width - 10}
+                        y={W.parts.heater.y + 5}
+                        width="6"
+                        height={W.parts.heater.height - 10}
+                        rx="1"
+                    />
+                </>
+            )}
+            <g mask={v.name === "narrow" ? "url(#cdaq-wiring-fade-sides)" : undefined}>
+                <g
+                    mask={
+                        v.name === "narrow"
+                            ? "url(#cdaq-wiring-fade-bottom)"
+                            : undefined
+                    }
+                >
+                    {v.wires.map((w) => (
+                        <>
+                            <path
+                                class={`cdaq-wiring__edge cdaq-wiring__wire--${w.kind}`}
+                                d={w.d}
+                            />
+                            <path
+                                class={`cdaq-wiring__core cdaq-wiring__wire--${w.kind}`}
+                                d={w.d}
+                            />
+                        </>
+                    ))}
+                </g>
+            </g>
+            {v.name === "wide" && (
+                <>
+                    <path class="cdaq-wiring__gap" d={W.gap} />
+                    <path
+                        class="cdaq-wiring__edge cdaq-wiring__wire--positive"
+                        d={W.over.d}
+                    />
+                    <path
+                        class="cdaq-wiring__core cdaq-wiring__wire--positive"
+                        d={W.over.d}
+                    />
+                    {W.dots.map(([cx, cy]) => (
+                        <circle class="cdaq-wiring__dot" cx={cx} cy={cy} r="4" />
+                    ))}
+                    {W.tips.map(({ x, y }) => (
+                        <circle class="cdaq-wiring__tip" cx={x} cy={y} r="4.5" />
+                    ))}
+                    <rect
+                        class="cdaq-wiring__tape"
+                        x={W.parts.tip.x - 12}
+                        y={W.parts.tip.y - 8}
+                        width="24"
+                        height="16"
+                        rx="1.5"
+                    />
+                    {[W.parts.ssrIn, W.parts.ssrLoad].flatMap((x) =>
+                        [W.parts.ssrUpper, W.parts.ssrLower].map((y) => (
+                            <>
+                                <circle
+                                    class="cdaq-wiring__screw"
+                                    cx={x}
+                                    cy={y}
+                                    r="5.6"
+                                />
+                                <path
+                                    class="cdaq-wiring__slot"
+                                    d={`M ${x - 3} ${y + 3} L ${x + 3} ${y - 3}`}
+                                />
+                            </>
+                        )),
+                    )}
+                    {[W.parts.adapter.minus, W.parts.supplyX].map((x) => (
+                        <>
+                            <circle
+                                class="cdaq-wiring__screw"
+                                cx={x}
+                                cy={W.parts.adapter.y + 8}
+                                r="4.5"
+                            />
+                            <path
+                                class="cdaq-wiring__slot"
+                                d={`M ${x - 2.4} ${W.parts.adapter.y + 10.4} L ${x + 2.4} ${W.parts.adapter.y + 5.6}`}
+                            />
+                        </>
+                    ))}
+                    <text
+                        class="cdaq-wiring__mark"
+                        x={W.parts.ssr.x + W.parts.ssr.width / 2}
+                        y={W.parts.ssr.y + W.parts.ssr.height / 2 + 4}
+                        text-anchor="middle"
+                    >
+                        SSR
+                    </text>
+                    {[
+                        ["3+", W.parts.ssrIn - 12, W.parts.ssrUpper, "end"],
+                        ["4−", W.parts.ssrIn - 12, W.parts.ssrLower, "end"],
+                        ["−", W.parts.ssrLoad + 12, W.parts.ssrUpper, "start"],
+                        ["+", W.parts.ssrLoad + 12, W.parts.ssrLower, "start"],
+                    ].map(([text, x, y, anchor]) => (
+                        <text
+                            class="cdaq-wiring__mark"
+                            x={x}
+                            y={(y as number) + 4}
+                            text-anchor={anchor as string}
+                        >
+                            {text}
+                        </text>
+                    ))}
+                    <text
+                        class="cdaq-wiring__mark"
+                        x={W.parts.brick.x + W.parts.brick.width / 2}
+                        y={W.parts.brick.y + W.parts.brick.height / 2 + 4}
+                        text-anchor="middle"
+                    >
+                        24 V supply
+                    </text>
+                </>
+            )}
+            {v.labels.map((l) => (
+                <text
+                    class:list={[
+                        "cdaq-wiring__label",
+                        l.kind != null && `cdaq-wiring__label--${l.kind}`,
+                    ]}
+                    x={l.x}
+                    y={l.y}
+                    text-anchor={l.anchor ?? "start"}
+                >
+                    {l.text}
+                </text>
+            ))}
+        </svg>
+    ))}
+</figure>
+
+<style>
+    .cdaq-wiring {
+        margin-top: 2rem;
+
+        --cdaq-wiring-ground: color-mix(
+            in srgb,
+            var(--pluto-gray-l0) 70%,
+            var(--pluto-gray-l2)
+        );
+    }
+
+    .cdaq-wiring__face {
+        fill: var(--pluto-gray-l1);
+        stroke: var(--pluto-gray-l7);
+        stroke-width: 1;
+    }
+
+    .cdaq-wiring__seam {
+        fill: none;
+        stroke: var(--pluto-gray-l5);
+        stroke-width: 0.75;
+    }
+
+    .cdaq-wiring__recess {
+        fill: var(--pluto-gray-l2);
+        stroke: var(--pluto-gray-l5);
+        stroke-width: 0.75;
+    }
+
+    .cdaq-wiring__plug,
+    .cdaq-wiring__rib {
+        fill: var(--pluto-gray-l3);
+        stroke: var(--pluto-gray-l7);
+        stroke-width: 0.75;
+    }
+
+    .cdaq-wiring__button {
+        fill: var(--pluto-gray-l4);
+        stroke: var(--pluto-gray-l6);
+        stroke-width: 0.5;
+    }
+
+    .cdaq-wiring__entry {
+        fill: var(--pluto-gray-l0);
+        stroke: var(--pluto-gray-l8);
+        stroke-width: 0.75;
+    }
+
+    .cdaq-wiring__screw {
+        fill: var(--pluto-gray-l1);
+        stroke: var(--pluto-gray-l7);
+        stroke-width: 1;
+    }
+
+    .cdaq-wiring__recess-mark {
+        fill: var(--pluto-gray-l6);
+    }
+
+    .cdaq-wiring__slot {
+        fill: none;
+        stroke: var(--pluto-gray-l8);
+        stroke-width: 1.25;
+        stroke-linecap: round;
+    }
+
+    .cdaq-wiring__part rect {
+        fill: var(--pluto-gray-l1);
+        stroke: var(--pluto-gray-l7);
+        stroke-width: 1;
+    }
+
+    .cdaq-wiring__part .cdaq-wiring__plate {
+        fill: var(--pluto-gray-l2);
+        stroke: var(--pluto-gray-l5);
+        stroke-width: 0.75;
+    }
+
+    .cdaq-wiring__part .cdaq-wiring__pocket {
+        fill: var(--pluto-gray-l3);
+        stroke: var(--pluto-gray-l5);
+        stroke-width: 0.75;
+    }
+
+    .cdaq-wiring__lens {
+        stroke: none;
+    }
+
+    .cdaq-wiring__lens--red {
+        fill: color-mix(in srgb, var(--pluto-error-z) 30%, var(--pluto-gray-l1));
+    }
+
+    .cdaq-wiring__lens--yellow {
+        fill: color-mix(in srgb, var(--pluto-warning-z) 30%, var(--pluto-gray-l1));
+    }
+
+    .cdaq-wiring__lens--green {
+        fill: color-mix(in srgb, var(--pluto-success-z) 30%, var(--pluto-gray-l1));
+    }
+
+    .cdaq-wiring__cable {
+        fill: none;
+        stroke: var(--pluto-gray-l9);
+        stroke-width: 3;
+        stroke-linecap: round;
+    }
+
+    .cdaq-wiring__ceramic {
+        fill: var(--pluto-gray-l3);
+        stroke: var(--pluto-gray-l6);
+        stroke-width: 0.5;
+    }
+
+    .cdaq-wiring__edge,
+    .cdaq-wiring__core {
+        fill: none;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+    }
+
+    .cdaq-wiring__edge {
+        stroke: color-mix(in srgb, var(--cdaq-wire) 35%, var(--pluto-gray-l0));
+        stroke-width: 5;
+    }
+
+    .cdaq-wiring__core {
+        stroke: var(--cdaq-wire);
+        stroke-width: 3;
+    }
+
+    .cdaq-wiring__gap {
+        stroke: var(--cdaq-wiring-ground);
+        stroke-width: 9;
+    }
+
+    .cdaq-wiring__wire--signal {
+        --cdaq-wire: var(--pluto-primary-z);
+    }
+
+    .cdaq-wiring__wire--green {
+        --cdaq-wire: var(--pluto-success-z);
+    }
+
+    .cdaq-wiring__wire--yellow,
+    .cdaq-wiring__wire--tc-positive {
+        --cdaq-wire: var(--pluto-dark-warning-z);
+    }
+
+    .cdaq-wiring__wire--red,
+    .cdaq-wiring__wire--positive,
+    .cdaq-wiring__wire--tc-negative {
+        --cdaq-wire: var(--pluto-error-z);
+    }
+
+    .cdaq-wiring__wire--common {
+        --cdaq-wire: var(--pluto-gray-l10);
+    }
+
+    .cdaq-wiring__wire--gray {
+        --cdaq-wire: var(--pluto-gray-l7);
+    }
+
+    .cdaq-wiring__wire--load {
+        --cdaq-wire: color-mix(
+            in srgb,
+            var(--pluto-error-z) 45%,
+            var(--pluto-warning-z)
+        );
+    }
+
+    .cdaq-wiring__dot {
+        fill: var(--pluto-gray-l10);
+    }
+
+    .cdaq-wiring__tip {
+        fill: var(--pluto-gray-l8);
+        stroke: var(--pluto-gray-l10);
+        stroke-width: 1;
+    }
+
+    .cdaq-wiring__tape {
+        fill: color-mix(in srgb, var(--pluto-gray-l6) 45%, transparent);
+        stroke: var(--pluto-gray-l6);
+        stroke-width: 0.5;
+    }
+
+    .cdaq-wiring__label {
+        fill: var(--pluto-gray-l11);
+        font: 500 11px / 1 var(--pluto-code-font-family);
+    }
+
+    .cdaq-wiring__label--title {
+        fill: var(--pluto-gray-l9);
+        font: 500 12px / 1 var(--pluto-font-family);
+    }
+
+    .cdaq-wiring__label--note,
+    .cdaq-wiring__mark {
+        fill: var(--pluto-gray-l9);
+        font: 400 11px / 1 var(--pluto-font-family);
+    }
+
+    .cdaq-wiring__mark {
+        fill: var(--pluto-gray-l8);
+    }
+</style>
