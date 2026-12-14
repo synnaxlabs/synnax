@@ -27,6 +27,13 @@ func RequiresMigration(dirname string, fs vfs.FS) (bool, error) {
 	if err != nil {
 		return false, errors.Skip(err, os.ErrNotExist)
 	}
+	// Peek reports the default format for the oldest databases and for a directory with
+	// no
+	// database. Only the oldest databases have a CURRENT file.
+	if dbDesc.FormatMajorVersion == pebble.FormatDefault {
+		_, err = fs.Stat(fs.PathJoin(dirname, "CURRENT"))
+		return err == nil, errors.Skip(err, os.ErrNotExist)
+	}
 	return !dbDesc.FormatMajorVersion.IsSupported() &&
 		uint64(dbDesc.FormatMajorVersion) < uint64(pebble.FormatNewest), nil
 }

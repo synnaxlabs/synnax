@@ -12,6 +12,7 @@ package storage_test
 import (
 	"archive/tar"
 	"os"
+	"path"
 	"path/filepath"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -160,6 +161,21 @@ var _ = Describe("Restore", func() {
 			),
 		))
 		Expect(os.RemoveAll(filepath.Dir(blocked))).To(Succeed())
+		MustSucceed(newBackups(dir).Restore(name))
+		openAt(ctx, dir, "0.59.0")
+	})
+
+	It("Should restore after a try at which the time-series disk was missing", func(
+		ctx SpecContext,
+	) {
+		openAt(ctx, dir, "0.59.0")
+		openAt(ctx, dir, "0.60.0")
+		name := onlyBackup(dir)
+		disk := linkToDisk(dir, "cesium")
+		Expect(os.Rename(disk, disk+".unmounted")).To(Succeed())
+		Expect(newBackups(dir).Restore(name)).Error().
+			To(MatchError(ContainSubstring("no data at %s", path.Join(dir, "cesium"))))
+		Expect(os.Rename(disk+".unmounted", disk)).To(Succeed())
 		MustSucceed(newBackups(dir).Restore(name))
 		openAt(ctx, dir, "0.59.0")
 	})

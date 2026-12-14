@@ -65,6 +65,10 @@ var _ = Describe("Migrate", func() {
 			Expect(requiresMigration).To(BeTrue())
 		})
 
+		It("should return false for an empty directory", func() {
+			Expect(pebblekv.RequiresMigration(tempDir, vfs.Default)).To(BeFalse())
+		})
+
 		It("should return false for non-existent database", func() {
 			nonExistentPath := filepath.Join(tempDir, "non-existent")
 

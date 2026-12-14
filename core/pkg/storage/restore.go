@@ -221,7 +221,7 @@ func (b *Backups) checkRestore() error {
 // directory that holds the channels the backup does not know, or an empty string when
 // there are none.
 func (b *Backups) restoreTS(src xfs.FS) (string, error) {
-	ts, err := b.fs.Sub(cesiumDir)
+	ts, err := b.openStore(cesiumDir)
 	if err != nil {
 		return "", err
 	}

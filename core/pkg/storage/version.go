@@ -144,14 +144,14 @@ func (b *Backups) clearDeletes() error {
 // mounted. A start can get past the error once the directory is back.
 func (b *Backups) openStore(name string) (xfs.FS, error) {
 	dir, err := b.fs.Sub(name)
-	if err != nil {
+	if errors.Is(err, os.ErrExist) {
 		return nil, errors.Wrapf(
 			err,
 			"no data at %s: mount the disk that it links to, or put the directory back",
 			path.Join(b.cfg.Dirname, name),
 		)
 	}
-	return dir, nil
+	return dir, err
 }
 
 // readVersion returns the recorded version, or UnknownVersion when there is none.
