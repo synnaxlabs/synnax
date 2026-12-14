@@ -852,13 +852,14 @@ jobs:
         working-directory: console/src-tauri
         shell: bash
         run: |
-          echo "RUSTFLAGS=${RUSTFLAGS-unset}"
-          ls ~/.cargo/ ; cat ~/.cargo/config* 2>/dev/null || true
-          cargo --version; cargo llvm-cov --version
-          cargo llvm-cov show-env
-          cargo llvm-cov clean --workspace
-          cargo llvm-cov --features desktop --no-report -vv --lib 2>&1 \
-            | grep -E "crate-name (desktop|build_script_build)" | cut -c1-4000 || true
+          touch src/lib.rs src/main.rs
+          cargo llvm-cov --features desktop --no-report -vv > ../../cov-build.log 2>&1 || true
+          grep -c . ../../cov-build.log || true
+          grep -E "Running|Fresh|Dirty|error" ../../cov-build.log | grep -E "desktop|synnax|error" \
+            | cut -c1-300 | head -30 || true
+          grep -E "crate-name (desktop|synnax_console)" ../../cov-build.log \
+            | tr ' ' '\n' | grep -E "^-C|^-Z|instrument|coverage|^--test|^--crate-type" \
+            | sort | uniq -c || true
 
       - name: Upload coverage
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7
