@@ -75,6 +75,13 @@ on:
         required: false
         type: boolean
         default: false
+      newest:
+        description:
+          Whether to update the runtime dependencies of the published packages to the
+          newest versions their ranges allow
+        required: false
+        type: boolean
+        default: false
       node_projects:
         description:
           The Vitest projects the Node.js LTS variants run, split by spaces, or empty
@@ -89,7 +96,7 @@ on:
       packed:
         description:
           Whether to check the types of the packed package with attw and a strict tsc,
-          and its browser bundle size when the package has a size script
+          and its bundle and declaration cost when the package has a size script
         required: false
         type: boolean
         default: false
@@ -116,8 +123,8 @@ on:
         default: 20
       runtimes:
         description:
-          Whether to smoke-test the packed package in Deno, Bun, Electron, and three
-          browsers, and with no Core on macOS and Windows
+          Whether to smoke-test the packed package in Deno, Bun, Electron, Next.js, and
+          three browsers, and with no Core on macOS and Windows
         required: false
         type: boolean
         default: false
@@ -290,6 +297,18 @@ jobs:
         with:
           node: ${{ matrix.node }}
 
+      # A user who installs a published package gets the newest version in range of
+      # each runtime dependency, not the locked one. The update keeps each range. It
+      # takes no --no-runtime, so an install with the flag links the new lock.
+      - name: Update the runtime dependencies
+        if: inputs.newest
+        shell: bash
+        run: |
+          pnpm update --lockfile-only --recursive --prod --filter ./alamos/ts \
+            --filter ./client/ts --filter ./freighter/ts --filter ./x/ts
+          git diff --unified=0 pnpm-workspace.yaml
+          pnpm install --no-runtime
+
       - name: Check types
         if: matrix.lint && inputs.lint
         shell: bash
@@ -314,7 +333,8 @@ jobs:
         run: pnpm lint:"$PACKAGE"
 
       # The packages are ES modules only, so the profile skips CommonJS and node10. A
-      # package with a size script also holds its browser bundle to a budget.
+      # package with a size script also holds its browser bundle and its declarations to
+      # a budget, with the TypeScript that check_declarations_ts.sh adds.
       - name: Check the packed package
         if: matrix.lint && inputs.packed
         shell: bash
@@ -612,6 +632,25 @@ jobs:
           args=()
           if [ "$LATEST" = true ]; then args=(latest); fi
           pnpm --filter "@synnaxlabs/$PACKAGE" run --if-present smoke:electron "${args[@]}"
+
+      # npm, Yarn with Plug'n'Play, and Bun each lay out the packed package in their own
+      # way. The test needs no Core, so it runs for a fork too.
+      - name: Smoke-test the packed package with other package managers
+        if: inputs.runtimes && matrix.lint
+        shell: bash
+        timeout-minutes: 5
+        env:
+          PACKAGE: ${{ inputs.package }}
+        run: pnpm --filter "@synnaxlabs/$PACKAGE" run --if-present smoke:install
+
+      # The Next.js test needs no Core, so it runs for a fork too.
+      - name: Smoke-test the packed package in Next.js
+        if: inputs.runtimes && matrix.lint
+        shell: bash
+        timeout-minutes: 5
+        env:
+          PACKAGE: ${{ inputs.package }}
+        run: pnpm --filter "@synnaxlabs/$PACKAGE" run --if-present smoke:next
 
       # Synnax Desktop discovery and the spawn of its key helper differ by OS.
       - name: Smoke-test the packed package with no Core

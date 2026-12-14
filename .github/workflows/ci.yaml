@@ -489,13 +489,15 @@ jobs:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
 
+  # Runs when core-cross is skipped or fails, as only the full run's macOS and Windows
+  # rows need it. They then skip the tests that need a Core.
   client-py:
     name: Python client
-    needs: [changes, core-image]
+    needs: [changes, core-cross, core-image]
     if:
-      inputs.full || needs.changes.outputs.client_py == 'true' ||
-      needs.changes.outputs.core == 'true' ||
-      contains(fromJSON(needs.changes.outputs.ci), 'client-py')
+      ${{ !cancelled() && needs.core-image.result == 'success' && (inputs.full ||
+      needs.changes.outputs.client_py == 'true' || needs.changes.outputs.core == 'true'
+      || contains(fromJSON(needs.changes.outputs.ci), 'client-py')) }}
     uses: ./.github/workflows/test.py.yaml
     with:
       core_image: ${{ needs.core-image.outputs.image }}
@@ -506,6 +508,9 @@ jobs:
       free_threaded_latest: *full
       macos: *full
       macos_intel: *full
+      native_artifact:
+        &native ${{ needs.core-cross.result == 'success' &&
+        needs.core-cross.outputs.artifact || '' }}
       type_check_dir: ./synnax ./examples ./tests
       ubuntu_arm: *full
       windows: *full
@@ -608,6 +613,22 @@ jobs:
       windows: *full
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+
+  # Builds the Core for each test OS once, for the TLS tests and, in a full run, for the
+  # macOS and Windows client tests, with the Freighter test server. A fork's run gets
+  # no license for the Core, so the merge queue runs the jobs that need it.
+  core-cross:
+    name: Core cross
+    needs: changes
+    if:
+      (github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name == github.repository) &&
+      (inputs.full || needs.changes.outputs.tls == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'core-cross'))
+    uses: ./.github/workflows/build.core.cross.yaml
+    with:
+      freighter: *full
+      linux_only: ${{ !inputs.full }}
 
   core-image:
     name: Core image
@@ -827,7 +848,7 @@ jobs:
       - name: Install cargo-llvm-cov
         uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
         with:
-          tool: cargo-llvm-cov@0.9.1
+          tool: cargo-llvm-cov@0.9.2
 
       - name: Create an empty frontend
         # The Tauri context embeds the frontend directory, so it must exist.
@@ -1248,21 +1269,24 @@ jobs:
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 
+  # Runs when core-cross is skipped or fails, as for the Python client.
   freighter-py:
     name: Freighter (Python)
-    needs: [changes, freighter-image]
+    needs: [changes, core-cross, freighter-image]
     if:
-      inputs.full || needs.changes.outputs.freighter_py == 'true' ||
+      ${{ !cancelled() && needs.freighter-image.result == 'success' && (inputs.full ||
+      needs.changes.outputs.freighter_py == 'true' ||
       needs.changes.outputs.freighter_integration == 'true' ||
-      contains(fromJSON(needs.changes.outputs.ci), 'freighter-py')
+      contains(fromJSON(needs.changes.outputs.ci), 'freighter-py')) }}
     uses: ./.github/workflows/test.py.yaml
     with:
       coverage_flag: freighter-py
       coverage_module: freighter
       directory: freighter/py
-      free_threaded: *full
+      free_threaded: true
       freighter_image: ${{ needs.freighter-image.outputs.image }}
       macos: *full
+      native_artifact: *native
       ubuntu_arm: *full
       windows: *full
       windows_arm: *full
@@ -1666,12 +1690,13 @@ jobs:
 
   tls:
     name: TLS
-    needs: changes
+    needs: [changes, core-cross]
     if:
       inputs.full || needs.changes.outputs.tls == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'tls')
     uses: ./.github/workflows/test.tls.yaml
     with:
+      artifact: ${{ needs.core-cross.outputs.artifact }}
       full: *full
     secrets:
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
@@ -1780,7 +1805,10 @@ jobs:
       free_threaded: true
       free_threaded_latest: *full
       macos: *full
+      macos_intel: *full
+      ubuntu_arm: *full
       windows: *full
+      windows_arm: *full
       windows_supported: true
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
@@ -1918,6 +1946,7 @@ jobs:
       - console
       - copyright
       - core
+      - core-cross
       - core-image
       - cpp-bench
       - dead-code-go

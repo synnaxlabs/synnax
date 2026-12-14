@@ -2009,13 +2009,21 @@ func (p *Plugin) wrapArray(
 		}
 	}
 	array := b.String()
+	arraySchema := fmt.Sprintf("z.ZodArray<%s>", fd.ZodSchemaType)
+	if _, drops := resolution.DropUnknownElem(field.Type, table); drops {
+		// dropUnknown builds the array itself, so only the checks after .array() stay.
+		addXImport(data, xImport{name: "zod", submodule: "zod"})
+		fd.ZodType = fmt.Sprintf("zod.dropUnknown(%s)", fd.ZodType)
+		arraySchema = fmt.Sprintf("zod.DropUnknown<%s>", fd.ZodSchemaType)
+		array = strings.TrimPrefix(array, ".array()")
+	}
 	switch {
 	case field.Optional:
 		addXImport(data, xImport{name: "zod", submodule: "zod"})
 		fd.ZodType = fmt.Sprintf("zod.nullToUndefined(%s%s)", fd.ZodType, array)
 		fd.ZodSchemaType = fmt.Sprintf(
-			"ReturnType<typeof zod.nullToUndefined<z.ZodArray<%s>>>",
-			fd.ZodSchemaType,
+			"ReturnType<typeof zod.nullToUndefined<%s>>",
+			arraySchema,
 		)
 	case validation.NonEmpty(field):
 		// The analyzer refuses a default here, so a missing list fails too.
@@ -2026,15 +2034,12 @@ func (p *Plugin) wrapArray(
 				tsStringLiteral(label+" is required"),
 			)
 		}
-		fd.ZodSchemaType = fmt.Sprintf("z.ZodArray<%s>", fd.ZodSchemaType)
+		fd.ZodSchemaType = arraySchema
 	default:
 		// The server omits a nil ("not loaded") array, so a missing array defaults to
 		// []; an allocated empty array still arrives as [].
 		arrayZod := fd.ZodType + array
-		fd.ZodSchemaType = fmt.Sprintf(
-			"z.ZodDefault<z.ZodArray<%s>>",
-			fd.ZodSchemaType,
-		)
+		fd.ZodSchemaType = fmt.Sprintf("z.ZodDefault<%s>", arraySchema)
 		if field.Default != nil &&
 			field.Default.Kind == resolution.ValueKindArray &&
 			len(field.Default.Elements) > 0 {
@@ -3646,7 +3651,7 @@ func (p *Plugin) tsDefaultLiteral(
 		}
 		return val.IdentValue
 	case resolution.ValueKindArray:
-		elem := arrayElementType(typeRef)
+		elem := arrayElementType(typeRef, table)
 		parts := make([]string, 0, len(val.Elements))
 		for _, el := range val.Elements {
 			parts = append(
@@ -3694,9 +3699,12 @@ func (p *Plugin) tsStructLiteral(
 
 // arrayElementType returns the element type of an array type reference, or the
 // reference itself when it is not an array.
-func arrayElementType(typeRef resolution.TypeRef) resolution.TypeRef {
-	if typeRef.Name == "Array" && len(typeRef.TypeArgs) > 0 {
-		return typeRef.TypeArgs[0]
+func arrayElementType(
+	typeRef resolution.TypeRef,
+	table *resolution.Table,
+) resolution.TypeRef {
+	if elem, ok := resolution.ArrayElement(typeRef, table); ok {
+		return elem
 	}
 	return typeRef
 }

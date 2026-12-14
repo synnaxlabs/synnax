@@ -7,4 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-export * from "@/bench/bench";
+//go:build race
+
+package log_test
+
+// raceEnabled is true under the race detector, which adds allocations of its own.
+const raceEnabled = true
