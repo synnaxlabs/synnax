@@ -1198,6 +1198,41 @@ var _ = Describe("Reference", func() {
 				To(Equal([]gorp.Target{{Table: "device", Key: "a"}}))
 		})
 
+		It("Should list an entry that holds a target through two use references once",
+			func(ctx SpecContext) {
+				use := func(name string, of func(b *refBadge) string) gorp.Reference[
+					string,
+					*refBadge,
+				] {
+					return gorp.NewKeyReference(
+						gorp.KeyReferenceConfig[string, *refBadge, string]{
+							Name:     name,
+							Table:    "label",
+							OnDelete: gorp.Restrict,
+							Kind:     gorp.Use,
+							Targets:  func(b **refBadge) []string { return []string{of(*b)} },
+						},
+					)
+				}
+				badges := MustOpen(
+					gorp.OpenTable(ctx, gorp.TableConfig[string, *refBadge]{
+						DB:   db,
+						Name: "badge",
+						References: []gorp.Reference[string, *refBadge]{
+							use("front", func(b *refBadge) string { return b.Front }),
+							use("back", func(b *refBadge) string { return b.Back }),
+						},
+					}),
+				)
+				createLabels(ctx, "l1")
+				Expect(badges.NewCreate().
+					Entry(new(&refBadge{Key: "b", Front: "l1", Back: "l1"})).
+					Exec(ctx, db)).To(Succeed())
+				Expect(labels.Uses(ctx, db, "l1")).
+					To(Equal([]gorp.Target{{Table: "badge", Key: "b"}}))
+			},
+		)
+
 		It("Should leave out the entries that hold a target through a place reference",
 			func(ctx SpecContext) {
 				createRack(ctx, 1)
