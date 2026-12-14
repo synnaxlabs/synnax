@@ -329,12 +329,13 @@ const EmptyContent = ({ onFileDrop }: EmptyContentProps): ReactElement => {
       className={CSS.cls(
         CSS.B("mosaic"),
         CSS.BM("mosaic", "empty"),
-        over && CSS.BM("mosaic", "drop-over"),
       )}
       rounded="large"
       bordered
       borderColor={6}
       background={0}
+      data-droppable={over || undefined}
+      data-drag-over={over || undefined}
       onDragLeave={handleDragLeave}
       {...haulProps}
     >

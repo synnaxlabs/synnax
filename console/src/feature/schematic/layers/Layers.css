@@ -133,7 +133,8 @@
 }
 
 .console-schematic-layers__item--drop-inside {
-    box-shadow: inset 0 0 0 2px var(--pluto-primary-z);
+    --pluto-btn-bg: var(--haul-over-background);
+    --pluto-btn-border-color: var(--haul-over-border-color);
 }
 
 .console-schematic-layers__glyph {
