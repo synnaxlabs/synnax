@@ -149,7 +149,7 @@ const rejected = (error: Error): connection.Status => ({
 
 const INVITE_CONTROL = "I have an invite code";
 const INVITE_LABEL = "Invite code";
-const BACK_TO_LOG_IN = "Back to log in";
+const BACK_TO_LOG_IN = "Back to login";
 const INVITE_CODE = "syi_code";
 
 // a server that also answers invites, and the record of a Core that reaches it
@@ -557,7 +557,7 @@ describe("Auth login", () => {
       );
     });
 
-    it("should drop the code when the person goes back to log in", async () => {
+    it("should drop the code when the person goes back to login", async () => {
       const { store } = await renderLinked();
       await screen.findByLabelText(INVITE_LABEL);
       fireEvent.click(screen.getByText(BACK_TO_LOG_IN));
