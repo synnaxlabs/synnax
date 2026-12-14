@@ -135,8 +135,30 @@ func readsChannel[T antlr.ParserRuleContext](
 	return err == nil && sym.Type.Kind == types.KindChan
 }
 
-// analyzeWASMCall registers a WASM-only call in a flow as a synthetic expression node.
-func analyzeWASMCall(
+// isExpressionCall reports whether fn is WASM-only or a full call that starts a flow.
+func isExpressionCall(fn parser.IFunctionContext, callee *symbol.Symbol) bool {
+	if callee.Exec == symbol.ExecWASM {
+		return true
+	}
+	args := symbol.FunctionArguments(fn)
+	if callee.Exec != symbol.ExecBoth || callee.Trigger.Target == "" ||
+		len(args) != len(callee.Type.Inputs) {
+		return false
+	}
+	stmt, ok := fn.GetParent().GetParent().(parser.IFlowStatementContext)
+	if !ok || stmt.GetChild(0) != fn.GetParent() {
+		return false
+	}
+	for _, arg := range args {
+		if arg.Name != "" {
+			return false
+		}
+	}
+	return true
+}
+
+// analyzeExpressionCall registers a call in a flow as a synthetic expression node.
+func analyzeExpressionCall(
 	ctx acontext.Context[parser.IFunctionContext],
 	callee *symbol.Symbol,
 	name string,

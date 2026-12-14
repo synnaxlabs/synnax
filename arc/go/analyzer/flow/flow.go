@@ -54,8 +54,8 @@ func AnalyzeSingleFunction(ctx context.Context[parser.IFunctionContext]) {
 	if funcType == nil {
 		return
 	}
-	if funcType.Exec == symbol.ExecWASM {
-		analyzeWASMCall(ctx, funcType, name)
+	if isExpressionCall(ctx.AST, funcType) {
+		analyzeExpressionCall(ctx, funcType, name)
 		return
 	}
 	freshType := types.Freshen(funcType.Type, freshenKey(ctx.AST, name))
@@ -225,8 +225,8 @@ func parseFunction(
 	if funcType == nil {
 		return
 	}
-	if funcType.Exec == symbol.ExecWASM {
-		analyzeWASMCall(ctx, funcType, name)
+	if isExpressionCall(ctx.AST, funcType) {
+		analyzeExpressionCall(ctx, funcType, name)
 		return
 	}
 
@@ -1173,8 +1173,8 @@ func analyzeRoutingTargetWithParam(
 		if fnType == nil {
 			return
 		}
-		if fnType.Exec == symbol.ExecWASM {
-			analyzeWASMCall(ctx.Child(fn), fnType, fnName)
+		if isExpressionCall(fn, fnType) {
+			analyzeExpressionCall(ctx.Child(fn), fnType, fnName)
 			return
 		}
 

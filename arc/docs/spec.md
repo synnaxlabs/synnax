@@ -483,6 +483,8 @@ the parameters that edges feed:
   `value` in `clamp`). The upstream value binds to it.
 - A function with no triggers has only inputs: the edge activates the node without
   binding a value. `func f(x f64) { }` declares an input `x`, not a trigger.
+- A call that starts a flow and gives each trigger a value by position, such as
+  `median3(a, b, c) -> out`, is an expression that reads its arguments.
 
 ### Calling functions (imperative scope)
 

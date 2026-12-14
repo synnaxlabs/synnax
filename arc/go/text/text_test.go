@@ -2851,6 +2851,35 @@ var _ = Describe("Text", func() {
 				"the trigger must fire the read of the channel")
 		})
 
+		DescribeTable("Should read a call that starts a flow as its expression",
+			func(ctx SpecContext, fn, call string) {
+				bare := mustAnalyze(ctx, fn+call+" -> out_ch", varResolver...)
+				wrapped := mustAnalyze(ctx, fn+"("+call+") -> out_ch", varResolver...)
+				Expect(bare.Nodes).To(Equal(wrapped.Nodes))
+				Expect(bare.Edges).To(Equal(wrapped.Edges))
+			},
+			Entry("of a func with triggers only",
+				"func sum() {a i64, b i64} i64 {\nreturn a + b\n}\n",
+				"sum(count_ch, sink_ch)"),
+			Entry("of a func with an input and a trigger",
+				"func scale(k i64) {v i64} i64 {\nreturn v * k\n}\n",
+				"scale(2, count_ch)"),
+			Entry("of a builtin", "", "len(count_ch)"),
+		)
+
+		It("Should keep the first trigger for the node before a call", func(
+			ctx SpecContext,
+		) {
+			source := `
+			func sum() {a i64, b i64} i64 {
+				return a + b
+			}
+			flag_ch -> sum(count_ch, sink_ch) -> out_ch`
+			parsed := MustSucceed(text.Parse(text.Text{Raw: source}))
+			_, diagnostics := text.Analyze(ctx, parsed, NewRoot(nil, varResolver...))
+			Expect(diagnostics.String()).To(ContainSubstring("too many arguments"))
+		})
+
 		It("Should sample a channel alias that gives the value of an input", func(
 			ctx SpecContext,
 		) {

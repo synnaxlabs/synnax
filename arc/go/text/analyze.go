@@ -2189,14 +2189,14 @@ func analyzeFunctionNode(
 		ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))
 		return nodeResult{}, false
 	}
-	// A WASM-only callee was registered as a synthetic expression function.
-	if sym.Exec == symbol.ExecWASM {
-		synth, err := ctx.Scope.Root().GetChildByParserRule(ctx.AST)
-		if err != nil {
-			ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))
-			return nodeResult{}, false
-		}
+	// A call that reads as an expression was registered as a synthetic function.
+	synth, err := ctx.Scope.Root().GetChildByParserRule(ctx.AST)
+	if err == nil {
 		return lowerSynthNode(ctx, synth, kg, shell, triggered)
+	}
+	if sym.Exec == symbol.ExecWASM {
+		ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))
+		return nodeResult{}, false
 	}
 	if sym.Type.Kind != types.KindFunction {
 		ctx.Diagnostics.Add(codes.NotCallable.Atf(
