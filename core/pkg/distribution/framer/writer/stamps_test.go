@@ -168,6 +168,118 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 		Expect(read(ctx, ownData)).To(ConsistOf(MatchSeriesDataV[int64](3, 4)))
 	})
 
+	Describe("With a session that only streams in control of a channel", func() {
+		var (
+			held   cesium.ChannelKey
+			keys   channel.Keys
+			d      *writer.Writer
+			viewer *writer.Writer
+		)
+		// write writes v to both channels of d, which lacks control of held once viewer
+		// is open.
+		write := func(v ...int64) {
+			GinkgoHelper()
+			MustSucceed(d.Write(frame.NewMulti(
+				keys,
+				[]telem.Series{telem.NewSeriesV(v...), telem.NewSeriesV(v...)},
+			)))
+		}
+		view := func(ctx context.Context) {
+			GinkgoHelper()
+			viewer = openMode(
+				ctx,
+				"viewer",
+				writer.ModeStreamOnly,
+				[]cesium.ChannelKey{held},
+				10*telem.SecondTS,
+				false,
+			)
+		}
+		backfill := func() writer.Config {
+			return writer.Config{
+				ControlSubject: control.Subject{Key: "backfill", Name: "backfill"},
+				Keys:           channel.Keys{channel.Key(held)},
+				Start:          10 * telem.SecondTS,
+				Mode:           writer.ModePersistOnly,
+				Sync:           new(true),
+			}
+		}
+		BeforeEach(func(ctx SpecContext) {
+			held = GenerateChannelKey()
+			Expect(db.CreateChannel(
+				ctx,
+				cesium.Channel{Key: held, Index: idx, DataType: telem.Int64T},
+			)).To(Succeed())
+			for _, seconds := range [][]telem.TimeStamp{{10, 11}, {20, 21}} {
+				clock := open(
+					ctx,
+					"clock",
+					[]cesium.ChannelKey{idx},
+					seconds[0]*telem.SecondTS,
+					true,
+				)
+				Expect(clock.Write(frame.NewUnary(
+					channel.Key(idx),
+					telem.NewSeriesSecondsTSV(seconds...),
+				))).To(BeTrue())
+				Expect(clock.Close()).To(Succeed())
+			}
+			keys = channel.Keys{channel.Key(data), channel.Key(held)}
+			d = MustSucceed(db.svc.Open(context.WithoutCancel(ctx), writer.Config{
+				ControlSubject:   control.Subject{Key: "data", Name: "data"},
+				Keys:             keys,
+				Start:            10 * telem.SecondTS,
+				Mode:             writer.ModePersistStream,
+				Authorities:      []control.Authority{1},
+				EnableAutoCommit: new(false),
+				Sync:             new(true),
+			}))
+		})
+
+		It("Should keep the time of a sample that waits for its commit from a session "+
+			"that only persists", func(ctx SpecContext) {
+			write(1)
+			view(ctx)
+			MustSucceed2(d.Commit())
+			write(2, 3)
+			MustSucceed2(d.Commit())
+			Expect(db.svc.Open(ctx, backfill())).Error().To(SatisfyAll(
+				MatchError(control.ErrUnauthorized),
+				MatchError(ContainSubstring("because writer [data]<data> holds it")),
+			))
+			Expect(viewer.Close()).To(Succeed())
+			MustSucceed2(d.Commit())
+			Expect(d.Close()).To(Succeed())
+			Expect(read(ctx, data)).To(ConsistOf(
+				MatchSeriesDataV[int64](1, 2),
+				MatchSeriesDataV[int64](3),
+			))
+			Expect(read(ctx, held)).To(ConsistOf(MatchSeriesDataV[int64](1)))
+		})
+
+		It("Should leave the time before the last commit free for a session that only "+
+			"persists when no sample of the channel waits", func(ctx SpecContext) {
+			view(ctx)
+			write(1, 2, 3)
+			MustSucceed2(d.Commit())
+			b := MustSucceed(db.svc.Open(ctx, backfill()))
+			MustSucceed(b.Write(frame.NewUnary(
+				channel.Key(held),
+				telem.NewSeriesV[int64](7, 8),
+			)))
+			MustSucceed2(b.Commit())
+			Expect(b.Close()).To(Succeed())
+			Expect(viewer.Close()).To(Succeed())
+			MustSucceed2(d.Commit())
+			Expect(d.Close()).To(Succeed())
+			Expect(read(ctx, data)).To(ConsistOf(
+				MatchSeriesDataV[int64](1, 2),
+				MatchSeriesDataV[int64](3),
+			))
+			Expect(read(ctx, held)).To(ConsistOf(MatchSeriesDataV[int64](7, 8)))
+		})
+	})
+
 	DescribeTable("Should sync a writer of data and return while an idle session "+
 		"that only persists takes part", func(
 		ctx SpecContext,
