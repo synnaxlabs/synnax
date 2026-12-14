@@ -305,7 +305,13 @@ export class Series<T extends TelemValue = TelemValue> {
           `cannot construct a ${this.dataType.toString()} Series from ${data.byteLength} bytes: the byte length is not a multiple of the density ${density}`,
         );
       this._data = data;
-    } else if (data instanceof this.dataType.Array) this._data = data;
+    } else if (data instanceof this.dataType.Array)
+      // Variable-length readers scan the buffer from byte zero. A Node Buffer's slice
+      // is a view, so the copy slices a plain Uint8Array.
+      this._data =
+        this.dataType.isVariable && data.byteOffset > 0
+          ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength).slice()
+          : data;
     else if (isArray && data.length === 0)
       this._data = new this.dataType.Array([]).buffer;
     else {

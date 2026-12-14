@@ -445,6 +445,21 @@ export default manifest.define([
     serial: true,
   },
   {
+    id: "hardware/can/connect-bus",
+    script: "scripts/can-connect-bus.ts",
+    serial: true,
+  },
+  {
+    id: "hardware/can/read-task",
+    script: "scripts/can-read-task.ts",
+    serial: true,
+  },
+  {
+    id: "hardware/can/write-task",
+    script: "scripts/can-write-task.ts",
+    serial: true,
+  },
+  {
     id: "hardware/modbus/read-task",
     script: "scripts/modbus-read-task.ts",
     serial: true,

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { actions, query as clientQuery, sift } from "@synnaxlabs/client";
+import { actions, query as clientQuery, secret, sift } from "@synnaxlabs/client";
 import { Flux } from "@synnaxlabs/pluto";
 import { deep, primitive, uuid, verbs } from "@synnaxlabs/x";
 import * as z from "zod";
@@ -75,9 +75,13 @@ export const { useUpdate: useDelete } = Flux.createUpdate<DeleteParams>({
   },
 });
 
-/** The form values of an environment. A new environment has an empty key. */
+/**
+ * The form values of an environment. A new environment has an empty key. The form needs
+ * an API key, and holds an empty one for a stored environment that has none.
+ */
 export const formSchema = sift.environment.environmentZ.extend({
   key: z.union([sift.environment.keyZ, z.literal("")]),
+  apiKey: secret.keyZ.min(1, "API key is required"),
 });
 
 export type FormValues = z.infer<typeof formSchema>;
@@ -101,6 +105,11 @@ export const ZERO_FORM_VALUES: FormValues = {
   apiKey: "",
 };
 
+const toForm = (environment: sift.environment.Environment): FormValues => ({
+  ...environment,
+  apiKey: environment.apiKey ?? "",
+});
+
 /**
  * The form of a Sift environment. Saving a new environment creates it. Saving a stored
  * one dispatches a set action for each field that changed.
@@ -109,10 +118,11 @@ export const useForm = Flux.createForm<RetrieveQuery, typeof formSchema>({
   name: RESOURCE_NAME,
   schema: formSchema,
   initialValues: ZERO_FORM_VALUES,
-  retrieve: async ({ client, query }) => await client.sift.environments.retrieve(query),
+  retrieve: async ({ client, query }) =>
+    toForm(await client.sift.environments.retrieve(query)),
   getCached: ({ client, query }) => {
     const cached = client.sift.environments.watch(query).getCached();
-    return clientQuery.isLive(cached) ? cached : undefined;
+    return clientQuery.isLive(cached) ? toForm(cached) : undefined;
   },
   update: async ({ value, client, set, stored }) => {
     const { key, status: _, ...data } = value();
@@ -137,6 +147,6 @@ export const useForm = Flux.createForm<RetrieveQuery, typeof formSchema>({
   },
   mountListeners: ({ client, query: { key }, reset }) =>
     client.sift.environments.onSet((changed) => {
-      if (changed.key === key) reset(changed);
+      if (changed.key === key) reset(toForm(changed));
     }),
 });
