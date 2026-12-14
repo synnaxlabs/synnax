@@ -241,7 +241,9 @@ var _ = Describe("ProgramState", func() {
 		})
 
 		It("Should ignore zero-value index in digests", func() {
-			cs := channels.NewProgramState([]channels.Digest{{Key: 10, Index: 0}})
+			cs := channels.NewProgramState([]channels.Digest{
+				{Key: 10, DataType: telem.Int32T, Index: 0},
+			})
 			writeValue(cs, 10, telem.NewSeriesV[int32](42))
 			fr, _, changed := cs.Flush(telem.Frame[uint32]{}, flushNow)
 			Expect(changed).To(BeTrue())
@@ -392,11 +394,11 @@ var _ = Describe("ProgramState", func() {
 		})
 
 		It("Should label a write after a flush with its own data type", func() {
-			writeValue(s, 3, telem.NewSeriesV[int32](1))
+			writeValue(s, 888, telem.NewSeriesV[int32](1))
 			s.Flush(telem.Frame[uint32]{}, flushNow)
-			writeValue(s, 3, telem.NewSeriesV[float32](2.5))
+			writeValue(s, 888, telem.NewSeriesV[float32](2.5))
 			fr, _, _ := s.Flush(telem.Frame[uint32]{}, flushNow)
-			Expect(fr.Get(3).Series[0]).To(
+			Expect(fr.Get(888).Series[0]).To(
 				MatchSeries(telem.NewSeriesV[float32](2.5)),
 			)
 		})
@@ -956,7 +958,7 @@ var _ = Describe("ProgramState", func() {
 
 	Describe("Fixed host writes", func() {
 		DescribeTable(
-			"Should write each fixed type and auto-index timestamps",
+			"Should convert each fixed type to the channel's type and stamp the index",
 			func(fn string, arg uint64, expected telem.Series) {
 				rt, _ := openHost(s)
 				rt.CallVoid(
@@ -973,16 +975,16 @@ var _ = Describe("ProgramState", func() {
 				Expect(fr.Get(2).Series).To(HaveLen(1))
 				Expect(fr.Get(2).Series[0].DataType).To(Equal(telem.TimestampT))
 			},
-			Entry("u8", "write_u8", stltest.U32(42), telem.NewSeriesV[uint8](42)),
-			Entry("u16", "write_u16", stltest.U32(42), telem.NewSeriesV[uint16](42)),
-			Entry("u32", "write_u32", stltest.U32(42), telem.NewSeriesV[uint32](42)),
-			Entry("u64", "write_u64", stltest.U64(42), telem.NewSeriesV[uint64](42)),
-			Entry("i8", "write_i8", stltest.I32(-4), telem.NewSeriesV[int8](-4)),
-			Entry("i16", "write_i16", stltest.I32(-4), telem.NewSeriesV[int16](-4)),
-			Entry("i32", "write_i32", stltest.I32(-4), telem.NewSeriesV[int32](-4)),
-			Entry("i64", "write_i64", stltest.I64(-4), telem.NewSeriesV[int64](-4)),
+			Entry("u8", "write_u8", stltest.U32(42), telem.NewSeriesV[float32](42)),
+			Entry("u16", "write_u16", stltest.U32(42), telem.NewSeriesV[float32](42)),
+			Entry("u32", "write_u32", stltest.U32(42), telem.NewSeriesV[float32](42)),
+			Entry("u64", "write_u64", stltest.U64(42), telem.NewSeriesV[float32](42)),
+			Entry("i8", "write_i8", stltest.I32(-4), telem.NewSeriesV[float32](-4)),
+			Entry("i16", "write_i16", stltest.I32(-4), telem.NewSeriesV[float32](-4)),
+			Entry("i32", "write_i32", stltest.I32(-4), telem.NewSeriesV[float32](-4)),
+			Entry("i64", "write_i64", stltest.I64(-4), telem.NewSeriesV[float32](-4)),
 			Entry("f32", "write_f32", stltest.F32(1.5), telem.NewSeriesV[float32](1.5)),
-			Entry("f64", "write_f64", stltest.F64(1.5), telem.NewSeriesV(1.5)),
+			Entry("f64", "write_f64", stltest.F64(1.5), telem.NewSeriesV[float32](1.5)),
 		)
 
 		It("Should not write index for channels without one", func() {
@@ -1153,9 +1155,8 @@ var _ = Describe("A function that writes the index", func() {
 	})
 
 	// Each entry writes more timestamps to the index than samples to the channel. The
-	// flushed frame must keep the counts apart, so that the writer refuses it, as the
-	// C++
-	// runtime's frame does.
+	// flushed frame must keep the counts apart, so that the writer refuses it, as it
+	// refuses the frame of the C++ runtime.
 	DescribeTable(
 		"Should keep the counts apart when a flow write and a named write share a cycle",
 		func(steps func(s *channels.ProgramState), stamps, samples int) {
@@ -1182,7 +1183,7 @@ var _ = Describe("A function that writes the index", func() {
 		}, 3, 2),
 	)
 
-	It("Should not read past the index when body and flow writes mix with a "+
+	It("Should keep the counts apart when body and flow writes mix with a "+
 		"named write", func() {
 		s := newState(telem.Float64T)
 		writeValue(s, data, telem.NewSeriesV(1.0))
@@ -1195,6 +1196,10 @@ var _ = Describe("A function that writes the index", func() {
 		writeValue(s, data, telem.NewSeriesV(7.0))
 		writeChannel(s, data, telem.NewSeriesV(8.0), telem.NewSeriesV(supplied+5))
 		writeIndex(s, later)
-		Expect(func() { s.Flush(telem.Frame[uint32]{}, flushNow) }).ToNot(Panic())
+		var fr telem.Frame[uint32]
+		Expect(func() { fr, _, _ = s.Flush(telem.Frame[uint32]{}, flushNow) }).
+			ToNot(Panic())
+		Expect(fr.Get(idx).Series[0].Len()).To(BeEquivalentTo(9))
+		Expect(fr.Get(data).Series[0].Len()).To(BeEquivalentTo(8))
 	})
 })

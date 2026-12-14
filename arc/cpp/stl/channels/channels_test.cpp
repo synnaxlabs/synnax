@@ -2366,17 +2366,6 @@ State on_index(const x::telem::DataType &dt) {
         }
     );
 }
-
-/// @brief buffers one FLOAT64 value with a supplied timestamp, as a sink does.
-void write_flow(State &state, double value, int64_t stamp) {
-    ASSERT_NIL(state.write_value(
-        1,
-        x::mem::make_local_shared<x::telem::Series>(std::vector<double>{value}),
-        x::mem::make_local_shared<x::telem::Series>(
-            std::vector<x::telem::Timestamp>{x::telem::Timestamp(stamp)}
-        )
-    ));
-}
 }
 
 /// @brief it should leave every type's sample in place when the index is longer.
@@ -2457,7 +2446,7 @@ TEST(NamedIndexMismatch, EveryTypeKeepsItsSample) {
 /// cycle, so that the writer refuses the frame.
 TEST(NamedIndexMismatch, FlowThenNamedThenBody) {
     auto s = on_index(x::telem::FLOAT64_T);
-    write_flow(s, 1.0, SUPPLIED);
+    write_stamped(s, 1, 1.0f, SUPPLIED);
     s.write_channel_i64(2, LATER);
     s.write_channel_f64(1, 2.0);
     x::telem::Frame out;
@@ -2466,9 +2455,10 @@ TEST(NamedIndexMismatch, FlowThenNamedThenBody) {
     EXPECT_EQ(series_of(out, 1).size(), 2);
 }
 
+/// @brief it should keep the counts apart when a named write follows a flow write.
 TEST(NamedIndexMismatch, FlowThenNamed) {
     auto s = on_index(x::telem::FLOAT64_T);
-    write_flow(s, 1.0, SUPPLIED);
+    write_stamped(s, 1, 1.0f, SUPPLIED);
     s.write_channel_i64(2, LATER);
     x::telem::Frame out;
     s.flush_into(out, FLUSH_NOW);
@@ -2476,10 +2466,12 @@ TEST(NamedIndexMismatch, FlowThenNamed) {
     EXPECT_EQ(series_of(out, 1).size(), 1);
 }
 
+/// @brief it should keep the counts apart when a named write comes before a flow
+/// write and a body write.
 TEST(NamedIndexMismatch, NamedThenFlowThenBody) {
     auto s = on_index(x::telem::FLOAT64_T);
     s.write_channel_i64(2, LATER);
-    write_flow(s, 1.0, SUPPLIED);
+    write_stamped(s, 1, 1.0f, SUPPLIED);
     s.write_channel_f64(1, 2.0);
     x::telem::Frame out;
     s.flush_into(out, FLUSH_NOW);
@@ -2493,9 +2485,9 @@ TEST(NamedIndexMismatch, InterleavedWritesDoNotThrow) {
     auto s = on_index(x::telem::FLOAT64_T);
     s.write_channel_f64(1, 1.0);
     for (int i = 0; i < 5; i++)
-        write_flow(s, 2.0 + i, SUPPLIED + i);
+        write_stamped(s, 1, 2.0f + i, SUPPLIED + i);
     s.write_channel_f64(1, 7.0);
-    write_flow(s, 8.0, SUPPLIED + 5);
+    write_stamped(s, 1, 8.0f, SUPPLIED + 5);
     s.write_channel_i64(2, LATER);
     x::telem::Frame out;
     EXPECT_NO_THROW(s.flush_into(out, FLUSH_NOW));
