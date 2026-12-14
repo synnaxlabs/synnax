@@ -2065,6 +2065,10 @@ func (p *Plugin) elementArrayConversion(
 			return f, b, false, false
 		}
 	}
+	if dealiased && isHand(elem, data.table) {
+		f, b := p.handArrayConversion(elem, elemRef, data, goField, pbField)
+		return f, b, false, false
+	}
 	if dealiased {
 		if f, b, converted := p.namedArrayConversion(
 			elem,
@@ -2145,6 +2149,28 @@ func castArrayConversion(
 		fmt.Sprintf(
 			"lo.Map(%s, func(v %s, _ int) %s { return %s(v) })",
 			pbField, cast.pbType, cast.goType, cast.goType,
+		)
+}
+
+// handArrayConversion returns the element-by-element conversion of an array of elem,
+// whose hand-written pb translators return no error.
+func (p *Plugin) handArrayConversion(
+	elem resolution.Type,
+	elemRef resolution.TypeRef,
+	data *templateData,
+	goField, pbField string,
+) (forward, backward string) {
+	data.AddExternal("github.com/samber/lo")
+	goType := p.resolveGoTypeLiteral(elemRef, data)
+	prefix, name := p.resolvePBTranslatorInfo(elem, data)
+	pbType := "*" + prefix + name
+	return fmt.Sprintf(
+			"lo.Map(%s, func(v %s, _ int) %s { return %s%sToPB(v) })",
+			goField, goType, pbType, prefix, name,
+		),
+		fmt.Sprintf(
+			"lo.Map(%s, func(v %s, _ int) %s { return %s%sFromPB(v) })",
+			pbField, pbType, goType, prefix, name,
 		)
 }
 

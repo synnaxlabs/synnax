@@ -1652,6 +1652,7 @@ var _ = Describe("Go PB Plugin", func() {
 						value    color.Color
 						optional color.Color?
 						byKey    map<string, color.Color>
+						stops    color.Color[]
 					}
 				`)
 					resp := MustGenerateMulti(loader, pbPlugin)
@@ -1665,6 +1666,10 @@ var _ = Describe("Go PB Plugin", func() {
 							"val := colorpb.ColorFromPB(pb.Optional)",
 							"pb.ByKey[k] = colorpb.ColorToPB(v)",
 							"r.ByKey[k] = colorpb.ColorFromPB(v)",
+							"Stops: lo.Map(r.Stops, func(v color.Color, _ int) "+
+								"*colorpb.Color { return colorpb.ColorToPB(v) })",
+							"r.Stops = lo.Map(pb.Stops, func(v *colorpb.Color, _ int) "+
+								"color.Color { return colorpb.ColorFromPB(v) })",
 						).
 						ToNotContain("err := colorpb.Color", "err = colorpb.Color")
 				},
