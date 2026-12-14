@@ -1128,6 +1128,7 @@ export class StreamMultiChannelLog
     this.metas.forEach((m) => {
       if (m.held == null) return;
       m.held = undefined;
+      m.exhausted = false;
       if (m.oldest == null || m.oldest.time > cut)
         m.oldest = { time: cut, alignment: null };
     });
