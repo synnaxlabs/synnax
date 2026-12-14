@@ -121,7 +121,7 @@ describe("proxyReasonOf", () => {
 
   it("should give the error of another failure", () => {
     mocks.tlsProxyError = { kind: "other", error: "address in use" };
-    expect(Core.plainTextOf(Core.proxyReasonOf(true) ?? [])).toEqual(
+    expect(Core.proxyStatusOf(true)?.description).toEqual(
       "The Console's CNSA 2.0 proxy did not start. It failed with this error: " +
         "address in use. Restart the Console after you fix it.",
     );

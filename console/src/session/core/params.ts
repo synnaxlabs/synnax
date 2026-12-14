@@ -47,8 +47,7 @@ export interface TextPart {
   code?: boolean;
 }
 
-/** Returns the parts as plain text, for a surface that cannot style them. */
-export const plainTextOf = (parts: TextPart[]): string =>
+const plainTextOf = (parts: TextPart[]): string =>
   parts.map(({ text }) => text).join("");
 
 const causeOf = (error?: string): string =>
