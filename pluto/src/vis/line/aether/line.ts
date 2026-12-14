@@ -808,7 +808,6 @@ const view = ({ region, dataToDecimalScale }: LineProps): reduce.View => {
   };
 };
 
-// zoomOf returns the log2 span of view bounds b.
 const zoomOf = (b: bounds.Bounds): number => Math.ceil(Math.log2(bounds.span(b)));
 
 // bounded is true when span has a finite edge.
