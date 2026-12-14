@@ -7,6 +7,8 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import io
+import json
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -15,7 +17,15 @@ import pytest
 from packaging.version import Version
 
 import check_spec0_py
-from check_spec0_py import PLATFORMS, Environment, FetchError, PyPI, main, problems
+from check_spec0_py import (
+    PLATFORMS,
+    Environment,
+    FetchError,
+    PyPI,
+    fetch_pypi,
+    main,
+    problems,
+)
 
 TODAY = date(2026, 12, 13)
 WHEEL_PLATFORMS = (
@@ -62,6 +72,7 @@ def index() -> dict[str, Any]:
                     "fast", "1.2.0", "2026-03-01", ("313", "314"), arm=True
                 ),
                 "1.3.0": [],
+                "not-a-version": _pure("fast", "x", "2025-01-01"),
             }
         },
         # A pure Python project that pins a compiled core with ==.
@@ -96,6 +107,14 @@ def index() -> dict[str, Any]:
             }
         },
         "old/0.8.0": {"info": {"requires_dist": None}},
+        # Its window has no wheel for Python 3.13.
+        "gone": {
+            "releases": {
+                "1.0.0": _compiled("gone", "1.0.0", "2023-01-01", ("313",), arm=True),
+                "2.0.0": _compiled("gone", "2.0.0", "2025-06-01", ("314",), arm=True),
+            }
+        },
+        "empty": {"releases": {"0.1.0": []}},
         "old/0.9.0": {"info": {}},
     }
 
@@ -165,6 +184,23 @@ class TestProblems:
         """Should accept the newest minor when no minor is in the window."""
         assert problems(_project("old>=0.9.0"), pypi, TODAY) == []
         assert problems(_project("old>=0.8.0"), pypi, TODAY) == []
+
+    def test_should_skip_an_environment_the_window_has_no_wheel_for(
+        self, pypi: PyPI
+    ) -> None:
+        """Should accept an older floor when no release in the window installs."""
+        assert problems(_project("gone>=1.0.0", pythons=("3.13",)), pypi, TODAY) == []
+
+    def test_should_reject_a_project_with_no_files(self, pypi: PyPI) -> None:
+        """Should report a floor whose project has no released files."""
+        assert problems(_project("empty>=0.1.0", pythons=("3.13",)), pypi, TODAY) == [
+            "empty 0.1.0 has no wheel for Python 3.13"
+        ]
+
+    def test_should_move_a_leap_day_window_start(self, pypi: PyPI) -> None:
+        """Should start the window on February 28 when today is February 29."""
+        project = _project("old>=0.9.0", pythons=("3.13",))
+        assert problems(project, pypi, date(2028, 2, 29)) == []
 
     def test_should_allow_an_exception(
         self, pypi: PyPI, monkeypatch: pytest.MonkeyPatch
@@ -250,3 +286,31 @@ class TestMain:
 
         assert main([str(path)], fetch, TODAY) == 0
         assert "::warning::" in capsys.readouterr().err
+
+
+class TestFetchPyPI:
+    """Tests for reading the PyPI JSON API."""
+
+    def test_should_retry_a_dropped_connection(self) -> None:
+        """Should retry after a reset while reading, then return the JSON."""
+        calls: list[str] = []
+        sleeps: list[float] = []
+
+        def urlopen(url: str, timeout: float) -> io.BytesIO:
+            calls.append(url)
+            if len(calls) == 1:
+                raise ConnectionResetError("reset")
+            return io.BytesIO(json.dumps({"releases": {}}).encode())
+
+        assert fetch_pypi("fast", urlopen, sleeps.append) == {"releases": {}}
+        assert calls == ["https://pypi.org/pypi/fast/json"] * 2
+        assert sleeps == [1]
+
+    def test_should_raise_a_fetch_error_after_the_last_attempt(self) -> None:
+        """Should turn a read error that persists into a FetchError."""
+
+        def urlopen(url: str, timeout: float) -> io.BytesIO:
+            return io.BytesIO(b"not json")
+
+        with pytest.raises(FetchError, match="cannot read"):
+            fetch_pypi("fast", urlopen, lambda _: None)

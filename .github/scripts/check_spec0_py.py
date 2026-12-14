@@ -21,11 +21,12 @@ It reads PyPI. When PyPI cannot be read, it prints a warning and passes, so an o
 does not fail a pull request.
 """
 
+import http.client
 import json
 import re
 import sys
+import time
 import tomllib
-import urllib.error
 import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -139,17 +140,24 @@ class PyPI:
         return self._projects[name]
 
 
-def fetch_pypi(path: str) -> Any:
+def fetch_pypi(
+    path: str,
+    urlopen: Callable[..., Any] = urllib.request.urlopen,
+    sleep: Callable[[float], None] = time.sleep,
+) -> Any:
     """Returns the PyPI JSON for a project or a release, such as numpy/2.3.0."""
     url = f"https://pypi.org/pypi/{path}/json"
-    for attempt in range(3):
+    failures = 0
+    while True:
         try:
-            with urllib.request.urlopen(url, timeout=30) as response:
+            with urlopen(url, timeout=30) as response:
                 return json.load(response)
-        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as err:
-            if attempt == 2:
+        # OSError covers URLError, timeouts, resets, and TLS errors while reading.
+        except (OSError, http.client.HTTPException, json.JSONDecodeError) as err:
+            failures += 1
+            if failures == 3:
                 raise FetchError(f"cannot read {url}: {err}") from err
-    raise AssertionError("unreachable")
+            sleep(2 ** (failures - 1))
 
 
 def _cutoff(today: date) -> date:
@@ -188,8 +196,6 @@ class Project:
             key = (version.major, version.minor)
             day = min(_uploaded(f) for f in files)
             firsts[key] = min(firsts.get(key, day), day)
-        if not firsts:
-            return []
         minors = {k for k, d in firsts.items() if d >= _cutoff(today)}
         minors = minors or {max(firsts)}
         return sorted(v for v in self._files if (v.major, v.minor) in minors)

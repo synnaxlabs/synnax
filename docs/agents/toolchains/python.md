@@ -23,6 +23,8 @@ The runtime floors of `synnax`, `synnax-freighter`, `synnax-x`, and `alamos` fol
   changes.
 - When a floor has no wheel for a supported Python or for Windows ARM, add a marker line
   with the first release that has one.
+- Free-threaded builds are out of this rule: no marker can select them, so CI tests them
+  on the locked versions only.
 - Another workspace member must not set a higher floor for the same dependency, because
   that lifts the `*-lowest` CI jobs above the floors. Those jobs fail when it does.
 
