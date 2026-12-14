@@ -120,7 +120,7 @@ describe("Sift environment queries", async () => {
       result.current.form.set(path.apiKey, apiKey.key);
     });
     await act(async () => expect(await result.current.saveAsync()).toBe(true));
-    const got = await client.sift.environments.retrieve({ key: env.key });
+    const got = await fresh.sift.environments.retrieve({ key: env.key });
     expect(got.apiKey).toBe(apiKey.key);
   });
 
