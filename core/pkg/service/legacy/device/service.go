@@ -138,10 +138,9 @@ func (s *Service) Close() error { return s.closer.Close() }
 // NewWriter opens a new Writer to create, update, and delete devices in tx.
 func (s *Service) NewWriter(tx gorp.Tx) Writer {
 	return Writer{
-		tx:       tx,
-		status:   s.cfg.Status.NewWriter(tx),
-		statuses: s.cfg.Status,
-		table:    s.table,
+		tx:     tx,
+		status: s.cfg.Status.NewWriter(tx),
+		table:  s.table,
 	}
 }
 
