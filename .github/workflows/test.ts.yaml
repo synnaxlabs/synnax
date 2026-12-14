@@ -89,7 +89,7 @@ on:
       packed:
         description:
           Whether to check the types of the packed package with attw and a strict tsc,
-          and its browser bundle size when the package has a size script
+          and its bundle and declaration cost when the package has a size script
         required: false
         type: boolean
         default: false
@@ -314,7 +314,8 @@ jobs:
         run: pnpm lint:"$PACKAGE"
 
       # The packages are ES modules only, so the profile skips CommonJS and node10. A
-      # package with a size script also holds its browser bundle to a budget.
+      # package with a size script also holds its browser bundle and its declarations to
+      # a budget, with the TypeScript that check_declarations_ts.sh adds.
       - name: Check the packed package
         if: matrix.lint && inputs.packed
         shell: bash
@@ -612,6 +613,16 @@ jobs:
           args=()
           if [ "$LATEST" = true ]; then args=(latest); fi
           pnpm --filter "@synnaxlabs/$PACKAGE" run --if-present smoke:electron "${args[@]}"
+
+      # npm, Yarn with Plug'n'Play, and Bun each lay out the packed package in their own
+      # way. The test needs no Core, so it runs for a fork too.
+      - name: Smoke-test the packed package with other package managers
+        if: inputs.runtimes && matrix.lint
+        shell: bash
+        timeout-minutes: 5
+        env:
+          PACKAGE: ${{ inputs.package }}
+        run: pnpm --filter "@synnaxlabs/$PACKAGE" run --if-present smoke:install
 
       # The Next.js test needs no Core, so it runs for a fork too.
       - name: Smoke-test the packed package in Next.js
