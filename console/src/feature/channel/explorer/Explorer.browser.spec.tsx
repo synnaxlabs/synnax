@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { type channel, DataType, group, type Synnax, view } from "@synnaxlabs/client";
+import { Unreachable } from "@synnaxlabs/freighter";
 import {
   createChannelGroup,
   createTestClient,
@@ -219,14 +220,9 @@ describe("channel explorer", () => {
       const shown = await createView("list", { within: [inner.key] });
       const viewer = createTestClient();
       await viewer.connect();
-      // Other specs create groups on the same Core, and the viewer reads each one
-      // in the background, so only the reads of the chip fail.
-      failRequests(
-        viewer,
-        (target, req) =>
-          target === "/group/retrieve" && JSON.stringify(req).includes(inner.key),
-        new Error("group read failed"),
-      );
+      // The viewer also reads the groups that other specs create, and drops a read
+      // that fails only because the Core is unreachable.
+      failRequests(viewer, "/group/retrieve", new Unreachable());
       await renderExplorer(shown, { viewer });
       expect(await screen.findByText("Unavailable group")).toBeTruthy();
       expect(screen.queryByText("Deleted group")).toBeNull();
