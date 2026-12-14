@@ -509,6 +509,22 @@ describe("log/aether/Log", () => {
       expect(h.component.state.newLines).toBe(3);
     });
 
+    it("should count from a filter change while paused", () => {
+      const { leaf, source, updateState } = pausedAfter(0);
+      source.streamedLines = 3;
+      source.notify();
+      expect(leaf.state.newLines).toBe(3);
+      updateState({
+        scrolling: true,
+        empty: false,
+        search: { text: "1", mode: "text", filtered: true },
+      });
+      expect(leaf.state.newLines).toBe(0);
+      source.streamedLines = 4;
+      source.notify();
+      expect(leaf.state.newLines).toBe(1);
+    });
+
     it("should count from the next pause after a resume", () => {
       const { leaf, source, updateState } = pausedAfter(0);
       source.streamedLines = 3;
@@ -922,6 +938,11 @@ describe("log/aether/Log", () => {
       expect(drawn).toMatchObject({ column: 5, columns: 3 });
     });
 
+    it("should give a surrogate pair two columns", () => {
+      const [drawn] = highlights("🔥 err", { text: "err" });
+      expect(drawn).toMatchObject({ column: 3, columns: 3 });
+    });
+
     it("should place a match after the sign of a negative number", () => {
       const [drawn] = highlights("-123", { text: "2" });
       expect(drawn).toMatchObject({ column: 1, columns: 1 });
@@ -1183,6 +1204,24 @@ describe("log/aether/Log", () => {
       source.setEntries([...held, { ...makeEntry(1_000), value: "err live" }]);
       source.notify();
       expect(leaf.state.jumpStatus).toBe("reading");
+    });
+
+    it("should return to its line after reads that evict it find no match", () => {
+      const held = lines(1_000, []);
+      const { leaf, source } = setup(held, REGION_500, SEARCH);
+      leaf.jump("previous");
+      expect(leaf.state.jumpStatus).toBe("reading");
+      const older = Array.from({ length: 1_000 }, (_, i) => ({
+        ...makeEntry(i - 1_000),
+        value: `ok ${i}`,
+      }));
+      source.setEntries([...older, ...held.slice(0, 50)]);
+      source.exhausted = true;
+      source.notify();
+      leaf.render();
+      expect(leaf.state.jumpStatus).toBe("none");
+      expect(rowEntries(leaf)).toContain(1_049);
+      expect(rowEntries(leaf)).not.toContain(0);
     });
 
     it("should report no more matches once the stored lines run out", () => {
@@ -3236,6 +3275,11 @@ describe("log/aether/Log", () => {
 
     it("should hit the characters of a wrapped row", () => {
       expect(hitAt(["a".repeat(25)], 1, 2.2)).toEqual({ entry: 0, char: 22 });
+    });
+
+    it("should hit the first character of a wrapped row from its indent", () => {
+      const names = { timestampsHidden: true, channelNamesHidden: false };
+      expect(hitAt(["a".repeat(40)], 1, 1.2, names)).toEqual({ entry: 0, char: 20 });
     });
 
     it("should hit a digit after the sign of a negative number", () => {

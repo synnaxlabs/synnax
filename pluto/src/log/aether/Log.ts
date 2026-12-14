@@ -353,10 +353,13 @@ export class Log
     // included.
     i.telem.wrapped.setChannels?.(s.channels.map((e) => e.channel));
     const filter = filterOf(s);
+    const refiltered = !deep.equal(filter, filterOf(prev));
     // A new filter reloads the entries, so a paused view returns to its time.
-    if (s.scrolling && this.seeking == null && !deep.equal(filter, filterOf(prev)))
+    if (s.scrolling && this.seeking == null && refiltered)
       this.seeking =
         this.entries[this.scrollState.offset - 1]?.timestamp.valueOf() ?? null;
+    // Lines that streamed under the old filter are not the ones the new filter keeps.
+    if (refiltered) this.pausedAt = null;
     i.telem.wrapped.setFilter?.(filter);
     this.entries = i.telem.value().data;
     if (s.scrolling) this.scrollBy(0);
@@ -502,7 +505,15 @@ export class Log
       const { wrapped } = telem;
       const ended =
         direction === "next" ? wrapped.live !== false : wrapped.exhausted !== false;
-      if (ended) return this.endJump("none");
+      if (ended) {
+        // Reads that evicted the line the jump left from return the view to its time.
+        if (origin != null && locate(entries, origin.entry) < 0) {
+          this.seeking = origin.entry.timestamp.valueOf();
+          this.seek(this.seeking);
+          this.setAnchors();
+        }
+        return this.endJump("none");
+      }
       if (direction === "next") wrapped.loadNewer?.();
       else wrapped.loadOlder?.();
       if (this.state.jumpStatus !== "reading")

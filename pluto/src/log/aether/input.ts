@@ -153,9 +153,9 @@ export const charAt = (lines: Lines, row: Row, entry: LogEntry, x: number): numb
   if (row.day === true) return 0;
   const column = (x - box.left(lines.region) - CONTENT_PADDING) / lines.charWidth;
   const index = indexAt(row, column);
-  if (index < 0) return row.first ? Math.max(0, Math.round(column)) : 0;
+  if (index < 0 && row.first) return Math.max(0, Math.round(column));
   const { prefix } = formatEntry(lines, entry);
-  return prefix.length + row.start + index;
+  return prefix.length + row.start + Math.max(0, index);
 };
 
 /**
@@ -177,18 +177,6 @@ export const dragTo = (
     selectionEnd: point.entry,
     selectionEndChar: point.char,
   };
-};
-
-/** @returns the first and last selected entries, or null when nothing is selected. */
-export const selectedOf = ({
-  selectionStart,
-  selectionEnd,
-}: SelectionState): [number, number] | null => {
-  if (selectionStart < 0 || selectionEnd < 0) return null;
-  return [
-    Math.min(selectionStart, selectionEnd),
-    Math.max(selectionStart, selectionEnd),
-  ];
 };
 
 /**
