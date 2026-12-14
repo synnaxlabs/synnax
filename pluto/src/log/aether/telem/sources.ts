@@ -31,7 +31,7 @@ import {
 import * as z from "zod";
 
 import { textOf } from "@/log/aether/format";
-import { compile, find } from "@/log/aether/search";
+import { compile } from "@/log/aether/search";
 import {
   type Filter,
   type LogEntry,
@@ -257,7 +257,7 @@ export class StreamMultiChannelLog
   setFilter(filter: Filter): void {
     if (deep.equal(this.filter, filter)) return;
     this.filter = filter;
-    this.pattern = filter.search == null ? null : compile(filter.search, "g");
+    this.pattern = filter.search == null ? null : compile(filter.search);
     this.cancelPage();
     this.reload();
   }
@@ -493,13 +493,19 @@ export class StreamMultiChannelLog
         (lines === 0 || lines + skipped[joined].length <= kept)
       )
         lines += skipped[joined++].length;
+    // Skipped lines passed the filter when they streamed in.
+    const shown = this.keepAll(groups);
+    const total = groups.length + joined;
     for (const group of skipped.splice(0, joined)) {
       this.skippedLines -= group.length;
-      groups.push(group);
+      shown.push(group);
     }
     const live = drained && skipped.length === 0;
     if (live) this.unread = [];
-    if (groups.length > 0) this.stallUnless(groups, this.insert(groups));
+    if (total > 0) {
+      this.insert(shown);
+      this.stallUnless(total, shown.length);
+    }
     this.evict();
     if (live) this.rejoin(tail);
     this.observer.notify();
@@ -586,8 +592,9 @@ export class StreamMultiChannelLog
       else meta.pageSize *= 2;
     });
     if (items.length > 0) {
-      const groups = items.map(({ group }) => group);
-      this.stallUnless(groups, this.insert(groups, true));
+      const shown = this.keepAll(items.map(({ group }) => group));
+      this.insert(shown, true);
+      this.stallUnless(items.length, shown.length);
     }
     this.evictNewest();
     this.observer.notify();
@@ -595,8 +602,8 @@ export class StreamMultiChannelLog
 
   // A page whose lines the filter all dropped stalls the reads until a scroll asks for
   // more.
-  private stallUnless(groups: LogEntry[][], kept: number): void {
-    this.stalled = groups.length > 0 && kept === 0;
+  private stallUnless(read: number, kept: number): void {
+    this.stalled = read > 0 && kept === 0;
   }
 
   private cancelPage(): void {
@@ -700,6 +707,7 @@ export class StreamMultiChannelLog
   private pull(subscription: framer.Subscription): boolean {
     let worst: cstatus.Status = telem.SUCCESS_STATUS;
     const groups: LogEntry[][] = [];
+    const shown: Array<LogEntry[] | null> = [];
     const receivedAt = this.now();
     let waiting = false;
     this.metas.forEach((meta, key) => {
@@ -709,7 +717,7 @@ export class StreamMultiChannelLog
       subscription.timeAt(key, 0n);
       if (snapshot.status.variant === "loading") return;
       this.append(key, meta, snapshot, receivedAt);
-      this.drain(key, meta, subscription, groups, receivedAt);
+      this.drain(key, meta, subscription, groups, shown, receivedAt);
       if (meta.pending.length > 0) waiting = true;
     });
     if (waiting && groups.length === 0 && this.entries.length === 0)
@@ -731,28 +739,39 @@ export class StreamMultiChannelLog
       void this.readStart(this.client);
     if (!this.live) {
       const [{ start }] = this.unread;
-      const held = groups.filter(([{ timestamp }]) => timestamp.valueOf() <= start);
-      this.skip(groups.filter(([{ timestamp }]) => timestamp.valueOf() > start));
+      const held: LogEntry[][] = [];
+      const later: number[] = [];
+      groups.forEach(([{ timestamp }], i) => {
+        if (timestamp.valueOf() > start) later.push(i);
+        else if (shown[i] != null) held.push(shown[i]);
+      });
+      this.skip(
+        later.map((i) => groups[i]),
+        later.map((i) => shown[i]),
+      );
       // The skipped samples move the end of the time range.
       if (held.length === 0) return true;
       this.insert(held);
       this.evictNewest();
       return true;
     }
-    this.insert(groups);
+    this.insert(shown.filter((group) => group != null));
     this.evict();
     return true;
   }
 
   // Counts the streamed samples that a log which is not live leaves out. Most join the
-  // last span, which a read splits when it holds more than one page.
-  private skip(groups: LogEntry[][]): void {
+  // last span, which a read splits when it holds more than one page. shown holds the
+  // lines of each group that the filter keeps.
+  private skip(groups: LogEntry[][], shown: Array<LogEntry[] | null>): void {
     const last = this.unread.at(-1)!;
-    for (const group of groups) {
+    for (const [i, group] of groups.entries()) {
       const [{ channelKey, timestamp }] = group;
       if (this.metas.get(channelKey)?.stored !== true) {
-        this.skipped.push(group);
-        this.skippedLines += group.length;
+        const kept = shown[i];
+        if (kept == null) continue;
+        this.skipped.push(kept);
+        this.skippedLines += kept.length;
         continue;
       }
       const time = timestamp.valueOf();
@@ -828,6 +847,7 @@ export class StreamMultiChannelLog
     meta: Meta,
     subscription: framer.Subscription,
     groups: LogEntry[][],
+    shown: Array<LogEntry[] | null>,
     now: TimeStamp,
   ): void {
     let dropped = 0;
@@ -835,9 +855,10 @@ export class StreamMultiChannelLog
       const time = subscription.timeAt(key, sample.alignment);
       if (time != null) {
         const group = toEntries(key, sample, time);
-        if (sample.streamed)
-          this._streamedLines += this.filtered([group])[0]?.length ?? 0;
+        const kept = this.keep(group);
+        if (sample.streamed) this._streamedLines += kept?.length ?? 0;
         groups.push(group);
+        shown.push(kept);
         if (meta.stored) meta.oldest = older(meta.oldest, sample, time);
         return false;
       }
@@ -862,17 +883,16 @@ export class StreamMultiChannelLog
   }
 
   // Inserts each group of entries at its place in time order: after the entries that
-  // share its time, or before them when prepended from an older page. all holds the
-  // entries of one sample per group. Returns how many groups the filter kept.
-  private insert(all: LogEntry[][], prepended = false): number {
-    const groups = this.filtered(all);
-    if (groups.length === 0) return 0;
+  // share its time, or before them when prepended from an older page. Each group holds
+  // the shown lines of one sample.
+  private insert(groups: LogEntry[][], prepended = false): void {
+    if (groups.length === 0) return;
     groups.sort((a, b) => compareTimes(a[0], b[0]));
     const first = groups[0][0].timestamp.valueOf();
     const last = this.entries.at(-1)?.timestamp.valueOf();
     if (!prepended && (last == null || last <= first)) {
       groups.forEach((g) => append(this.entries, g));
-      return groups.length;
+      return;
     }
     const after = (t: bigint, e: LogEntry): boolean =>
       prepended ? e.timestamp.valueOf() < t : e.timestamp.valueOf() <= t;
@@ -886,28 +906,32 @@ export class StreamMultiChannelLog
     }
     for (; i < this.entries.length; i++) merged.push(this.entries[i]);
     this.entries = merged;
-    return groups.length;
   }
 
-  // Returns the lines whose drawn text matches the search, testing each line of a
-  // sample alone. The reads count every sample, so a search changes only what the
-  // entries hold.
-  private filtered(groups: LogEntry[][]): LogEntry[][] {
+  // Returns the lines of a sample whose drawn text matches the search, testing each
+  // line alone, or null when none does. The reads count every sample, so a search
+  // changes only what the entries hold.
+  private keep(group: LogEntry[]): LogEntry[] | null {
     const { pattern, filter } = this;
-    if (pattern == null) return groups;
-    const kept: LogEntry[][] = [];
+    if (pattern == null) return group;
+    const matched = group.filter(({ channelKey, value }) =>
+      pattern.test(textOf(value, filter.formats[channelKey])),
+    );
+    if (matched.length === 0) return null;
+    // A matched line that continues a sample leads the sample's kept lines.
+    if (matched[0].continuation === true)
+      matched[0] = { ...matched[0], continuation: false };
+    return matched;
+  }
+
+  // Returns the shown lines of each group that the filter keeps.
+  private keepAll(groups: LogEntry[][]): LogEntry[][] {
+    const shown: LogEntry[][] = [];
     for (const group of groups) {
-      const matched = group.filter(
-        ({ channelKey, value }) =>
-          find(pattern, textOf(value, filter.formats[channelKey])).length > 0,
-      );
-      if (matched.length === 0) continue;
-      // A matched line that continues a sample leads the sample's kept lines.
-      if (matched[0].continuation === true)
-        matched[0] = { ...matched[0], continuation: false };
-      kept.push(matched);
+      const kept = this.keep(group);
+      if (kept != null) shown.push(kept);
     }
-    return kept;
+    return shown;
   }
 
   // Evicts the newest entries past maxEntries, which a later read finds again. The cut

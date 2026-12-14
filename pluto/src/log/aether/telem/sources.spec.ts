@@ -601,6 +601,23 @@ describe("StreamMultiChannelLog", () => {
       expect(log.streamedLines - before).toBe(1);
     });
 
+    it("should test each streamed line against the search once", async () => {
+      const core = searchable();
+      const [a] = core.data.map((c) => c.key);
+      const log = open(core, connect(core), { channels: [a] });
+      await settle(log, HISTORY);
+      log.setFilter({ ...ZERO_FILTER, search: { text: "error", mode: "text" } });
+      const errors = textOf(core, a, HISTORY).filter((v) => v.startsWith("ERROR"));
+      await settle(log, errors.length);
+      const test = vi.spyOn(RegExp.prototype, "test");
+      const tests = (): number =>
+        test.mock.contexts.filter((re) => (re as RegExp).source === "error").length;
+      core.advance(TimeSpan.seconds(1));
+      await settle(log, errors.length + 1);
+      await expect.poll(() => log.streamedLines, POLL).toBe(1);
+      expect(tests()).toBe(10);
+    });
+
     it("should hold only the lines that match a regex", async () => {
       const core = searchable();
       const [a] = core.data.map((c) => c.key);
