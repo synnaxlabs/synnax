@@ -270,7 +270,7 @@ const DiagnosticsModal = () => {
       addStatus({
         variant: "success",
         message: "Exported diagnostics",
-        description: `Saved to ${path}.`,
+        description: `Saved to \`${path}\`.`,
       });
     }, "Failed to export diagnostics");
   const history = diagnostics?.history;

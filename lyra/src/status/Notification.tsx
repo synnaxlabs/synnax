@@ -22,6 +22,7 @@ import { CSS } from "@/css";
 import { Flex } from "@/flex";
 import { Icon } from "@/icon";
 import { type NotificationSpec, toString } from "@/status/core";
+import { renderDescription } from "@/status/description";
 import { Indicator } from "@/status/Indicator";
 import { Text as TelemText } from "@/telem/text";
 import { Text } from "@/text";
@@ -134,7 +135,7 @@ export const Notification = ({
             lineClamp={8}
             className={CSS.BE("notification", "description")}
           >
-            {description}
+            {renderDescription(description)}
           </Text.Text>
         )}
       </div>

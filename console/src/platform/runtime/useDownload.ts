@@ -73,9 +73,9 @@ export const useDownload = (): ((params: DownloadParams) => Promise<void>) => {
           window as WindowWithShowSaveFilePicker
         ).showSaveFilePicker({ suggestedName: nameWithExtension });
         const writable = await fileHandle.createWritable();
-        addStartStatus(fileHandle.name);
+        addStartStatus(`\`${fileHandle.name}\``);
         await stream.pipeTo(writable);
-        addFinishStatus(fileHandle.name);
+        addFinishStatus(`\`${fileHandle.name}\``);
         return;
       } catch (error) {
         // A rejection before pipeTo starts leaves the response stream open, so cancel
@@ -96,9 +96,9 @@ export const useDownload = (): ((params: DownloadParams) => Promise<void>) => {
         await stream.cancel();
         return;
       }
-      addStartStatus(savePath);
+      addStartStatus(`\`${savePath}\``);
       await writeFile(savePath, stream);
-      addFinishStatus(savePath);
+      addFinishStatus(`\`${savePath}\``);
       return;
     }
     // The fallback loads the file into memory.
