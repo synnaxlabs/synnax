@@ -705,8 +705,15 @@ jobs:
         env:
           RACE: ${{ runner.os != 'macOS' && '-race' || '' }}
         run: |
-          go list ./... | xargs -P 4 -n 1 go test ${RACE:+"$RACE"} -c -ldflags=-nolink \
-            > /dev/null 2>&1 || true
+          # The linker rejects -nolink for each package that reaches the link. Any
+          # other failure means the vet did not run, so the step shows it.
+          go list ./... | xargs -P 4 -I {} sh -c '
+            out=$(go test $RACE -c -ldflags=-nolink "$1" 2>&1) && exit 0
+            case $out in
+              *"flag provided but not defined: -nolink"*) ;;
+              *) printf "::warning title=Vet warm::%s did not reach the link\n%s\n" \
+                   "$1" "$out" ;;
+            esac' sh {}
         working-directory: ${{ inputs.directory }}
 
       - name: Report the compile CPU
