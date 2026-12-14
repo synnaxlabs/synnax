@@ -1186,6 +1186,24 @@ describe("log/aether/Log", () => {
       expect(leaf.state.jumpStatus).toBe("reading");
     });
 
+    it("should return to its line after reads that evict it find no match", () => {
+      const held = lines(1_000, []);
+      const { leaf, source } = setup(held, REGION_500, SEARCH);
+      leaf.jump("previous");
+      expect(leaf.state.jumpStatus).toBe("reading");
+      const older = Array.from({ length: 1_000 }, (_, i) => ({
+        ...makeEntry(i - 1_000),
+        value: `ok ${i}`,
+      }));
+      source.setEntries([...older, ...held.slice(0, 50)]);
+      source.exhausted = true;
+      source.notify();
+      leaf.render();
+      expect(leaf.state.jumpStatus).toBe("none");
+      expect(rowEntries(leaf)).toContain(1_049);
+      expect(rowEntries(leaf)).not.toContain(0);
+    });
+
     it("should report no more matches once the stored lines run out", () => {
       const { leaf, source } = setup(lines(1_000, []), REGION_500, SEARCH);
       source.exhausted = true;

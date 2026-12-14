@@ -502,7 +502,15 @@ export class Log
       const { wrapped } = telem;
       const ended =
         direction === "next" ? wrapped.live !== false : wrapped.exhausted !== false;
-      if (ended) return this.endJump("none");
+      if (ended) {
+        // Reads that evicted the line the jump left from return the view to its time.
+        if (origin != null && locate(entries, origin.entry) < 0) {
+          this.seeking = origin.entry.timestamp.valueOf();
+          this.seek(this.seeking);
+          this.setAnchors();
+        }
+        return this.endJump("none");
+      }
       if (direction === "next") wrapped.loadNewer?.();
       else wrapped.loadOlder?.();
       if (this.state.jumpStatus !== "reading")
