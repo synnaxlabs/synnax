@@ -338,25 +338,35 @@ inline void write_pdo_from_value(
     }
 
     const void *data = x::telem::cast_to_void_ptr(casted);
-    if (bit_offset == 0 && bit_length % 8 == 0) {
+    if (bit_offset == 0 && bit_length % 8 == 0 && bit_length <= 64) {
         std::memcpy(dest, data, bit_length / 8);
         return;
     }
-    // The bits around a narrow or unaligned entry belong to other entries.
+    // The bits around a narrow or unaligned entry belong to other entries. The bits
+    // of an entry past the 64 bits of a value are zero.
     uint64_t raw = 0;
-    std::memcpy(&raw, data, std::min<size_t>((bit_length + 7) / 8, sizeof(raw)));
-    const uint64_t entry_mask = bit_length >= 64 ? ~uint64_t{0}
-                                                 : (uint64_t{1} << bit_length) - 1;
-    raw &= entry_mask;
+    std::memcpy(
+        &raw,
+        data,
+        std::min({size_t{(bit_length + 7u) / 8u}, sizeof(raw), data_type.density()})
+    );
+    if (bit_length < 64) raw &= (uint64_t{1} << bit_length) - 1;
+    const int end = bit_offset + bit_length;
     for (size_t i = 0; i < pdo_required_bytes(bit_offset, bit_length); ++i) {
         const int shift = static_cast<int>(8 * i) - bit_offset;
-        const auto bits = static_cast<uint8_t>(
-            shift < 0 ? raw << -shift : raw >> shift
-        );
+        uint64_t bits = 0;
+        if (shift < 0)
+            bits = raw << -shift;
+        else if (shift < 64)
+            bits = raw >> shift;
+        const int lo = std::max(0, -shift);
+        const int hi = std::min(8, end - static_cast<int>(8 * i));
         const auto in_entry = static_cast<uint8_t>(
-            shift < 0 ? entry_mask << -shift : entry_mask >> shift
+            ((1u << hi) - 1) & ~((1u << lo) - 1)
         );
-        dest[i] = static_cast<uint8_t>((dest[i] & ~in_entry) | (bits & in_entry));
+        dest[i] = static_cast<uint8_t>(
+            (dest[i] & ~in_entry) | (static_cast<uint8_t>(bits) & in_entry)
+        );
     }
 }
 
