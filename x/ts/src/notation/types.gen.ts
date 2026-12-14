@@ -12,5 +12,8 @@
 import * as z from "zod";
 
 export const NOTATIONS = ["standard", "scientific", "engineering"] as const;
-export const notationZ = z.enum(NOTATIONS);
+const notationZSchema = z.enum(NOTATIONS);
+type NotationZSchema = typeof notationZSchema;
+export interface NotationZ extends NotationZSchema {}
+export const notationZ: NotationZ = notationZSchema;
 export type Notation = z.infer<typeof notationZ>;

@@ -13,6 +13,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"encoding/json"
 	"fmt"
 	"math/rand/v2"
 	"os"
@@ -27,6 +28,8 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/internal/checkpoint"
+	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/internal/segment"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/x/errors"
@@ -43,6 +46,25 @@ func deleteKeys(db *cesium.DB, keys ...cesium.ChannelKey) {
 	GinkgoHelper()
 	Expect(db.Delete(keys)).To(Succeed())
 	Eventually(db.Keys).ShouldNot(ContainElement(HaveField("Key", BeElementOf(keys))))
+}
+
+// setIndex makes index the index channel of key in fs, the files of a closed database
+// on the pointer log that never switched its log.
+func setIndex(fs xfs.FS, key, index cesium.ChannelKey) {
+	GinkgoHelper()
+	head, _ := MustSucceed2(checkpoint.Read(fs, 1))
+	dir := MustSucceed(fs.Sub(strconv.Itoa(int(key))))
+	var ch cesium.Channel
+	Expect(json.Unmarshal(MustSucceed(xfs.ReadFile(dir, "channel"))[8:], &ch)).
+		To(Succeed())
+	ch.Index = index
+	body := MustSucceed(json.Marshal(ch))
+	length := binary.LittleEndian.AppendUint32(nil, uint32(len(body)))
+	sum := place.Update(place.Channel(head.DB, key).Start(), length)
+	b := binary.LittleEndian.AppendUint32(length, place.Update(sum, body))
+	f := MustSucceed(dir.Open("channel", os.O_RDWR|os.O_TRUNC))
+	MustSucceed(f.WriteAt(append(b, body...), 0))
+	Expect(f.Close()).To(Succeed())
 }
 
 // holdFS holds the write of a log frame that holds marker, until unhold.
@@ -437,6 +459,25 @@ var _ = Describe("Delete on the pointer log", func() {
 			Expect(values(ctx, data)).To(Equal([]int64{10, 13, 14}))
 			Expect(values(ctx, idx)).To(Equal([]int64{10, 13, 14}))
 		})
+
+	It("Should delete over segments whose stamps two index channels hold", func(
+		ctx SpecContext,
+	) {
+		write(ctx, 10, 11, 12)
+		second := GenerateChannelKey()
+		Expect(db.CreateChannel(ctx, cesium.Channel{
+			Key: second, IsIndex: true, DataType: telem.TimestampT,
+		})).To(Succeed())
+		stop()
+		Expect(db.Close()).To(Succeed())
+		setIndex(fs, data, second)
+		open(ctx)
+		idx, keys = second, []cesium.ChannelKey{second, data}
+		write(ctx, 20, 21, 22)
+		Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{data}, span(11, 22))).
+			To(Succeed())
+		Expect(values(ctx, data)).To(Equal([]int64{10, 22}))
+	})
 
 	DescribeTable("Should refuse a delete of samples that a live writer committed and "+
 		"has not synced, and delete them once they are durable",

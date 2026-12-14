@@ -462,7 +462,10 @@ func (s *serverStream[RQ, RS]) close(err error) (closeErr error) {
 		return err
 	}
 
-	// Wait until the client acknowledges the closure.
+	// Wait until the client acknowledges the closure. The read deadline ends a Receive
+	// that still holds the lock.
+	s.readMu.Lock()
+	defer s.readMu.Unlock()
 	for {
 		if _, err = s.receiveRaw(); err != nil {
 			if !ws.IsCloseError(err, ws.CloseNormalClosure, ws.CloseGoingAway) &&

@@ -56,9 +56,8 @@ func NewDiscontinuousStampError(stamp telem.TimeStamp) error {
 	)
 }
 
-// continuousPolicy is a type alias for a boolean that indicates whether a domain
-// Distance or Stamp lookup must require a continuous set of samples. Used to improve
-// readability.
+// continuousPolicy sets whether a Distance or Stamp lookup must span only continuous
+// domains.
 type continuousPolicy = bool
 
 const (

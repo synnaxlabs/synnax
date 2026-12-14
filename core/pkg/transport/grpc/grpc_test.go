@@ -57,6 +57,7 @@ var expectedServiceNames = []string{
 	"grpc.ethercat_slave.EtherCATSlaveDeleteService",
 	"grpc.ethercat_slave.EtherCATSlaveDispatchService",
 	"grpc.ethercat_slave.EtherCATSlaveRetrieveService",
+	"grpc.framer.FrameIteratorService",
 	"grpc.framer.FrameStreamerService",
 	"grpc.framer.FrameWriterService",
 	"grpc.http_server.HTTPServerCreateService",

@@ -188,3 +188,13 @@ var _ = Describe("Denied", func() {
 		)),
 	)
 })
+
+var _ = Describe("Writes", func() {
+	It("Should return the create, update, and delete actions", func() {
+		Expect(Writes()).To(ConsistOf(
+			access.ActionCreate,
+			access.ActionUpdate,
+			access.ActionDelete,
+		))
+	})
+})
