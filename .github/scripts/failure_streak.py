@@ -29,11 +29,11 @@ script reads:
 
 A workflow that runs once a day posts each failure, since each failure starts a streak.
 
-When a later attempt of a run decides, the earlier attempt stands just before it. So a
-later attempt that passes after a failed attempt posts the recovery, and one that
-passes after a passed attempt does not post it again. A later attempt that fails after
-a failed attempt does not post again. A later attempt posts nothing when a newer run
-already decided.
+When a later attempt of a run decides, the newest earlier attempt that passed or failed
+stands just before it. So a later attempt that passes after a failed attempt posts the
+recovery, and one that passes after a passed attempt does not post it again. A later
+attempt that fails after a failed attempt does not post again. A later attempt posts
+nothing when a newer run already decided.
 """
 
 import json
@@ -187,20 +187,31 @@ def history(
     return runs, False
 
 
+def last_decided(api: Api, repo: str, run: dict[str, Any], attempt: int) -> Run | None:
+    """Returns the newest attempt before attempt that passed or failed, or None."""
+    for n in range(attempt - 1, 0, -1):
+        url = f"repos/{repo}/actions/runs/{run['id']}/attempts/{n}"
+        prior = Run(parse(run).created, json.loads(api(url)).get("conclusion") or "")
+        if prior.decided:
+            return prior
+    return None
+
+
 def message(api: Api, repo: str, run: dict[str, Any]) -> str:
     """Returns the message for the run attempt, or no text."""
     current = parse(run)
+    if not current.decided:
+        return ""
     tail = [current]
     attempt = int(run.get("run_attempt") or 1)
     if attempt > 1:
         newer = listing(api, repo, run, f">{run['created_at']}", 1)
         if any(parse(r).decided for r in newer):
             return ""
-        url = f"repos/{repo}/actions/runs/{run['id']}/attempts/{attempt - 1}"
-        prior = Run(current.created, json.loads(api(url)).get("conclusion") or "")
-        if prior.failed and current.failed:
-            return ""
-        if prior.decided:
+        prior = last_decided(api, repo, run, attempt)
+        if prior is not None:
+            if prior.failed and current.failed:
+                return ""
             tail = [prior, current]
     runs, complete = history(api, repo, run, tail)
     return decide(run["name"], run["html_url"], runs, complete)

@@ -149,15 +149,17 @@ class FakeApi:
     """Answers the run listings and the attempt reads from a series of runs, and
     records each call."""
 
-    def __init__(self, series: list[Run], prior: str = "") -> None:
+    def __init__(self, series: list[Run], attempts: str = "") -> None:
+        """attempts holds a letter for each earlier attempt of the run, first first."""
         self.series = series
-        self.prior = prior
+        self.attempts = attempts
         self.calls: list[tuple[str, ...]] = []
 
     def __call__(self, *args: str) -> str:
         self.calls.append(args)
         if "/attempts/" in args[0]:
-            return json.dumps({"conclusion": self.prior})
+            n = int(args[0].rsplit("/", 1)[1])
+            return json.dumps({"conclusion": LETTERS[self.attempts[n - 1]]})
         bound = created(args)
         page = int(next(a for a in args if a.startswith("page="))[5:])
         t = datetime.fromisoformat(bound[1:])
@@ -226,46 +228,85 @@ class TestRerun:
     """Tests a later attempt of a scheduled run."""
 
     def test_a_pass_after_a_failed_attempt_that_posted_posts(self) -> None:
-        api = FakeApi(runs("P"), prior="failure")
+        api = FakeApi(runs("P"), attempts="F")
         assert message(api, "o/r", attempt("success", 1, n=2)) == passes(1, "run")
         assert "repos/o/r/actions/runs/9/attempts/1" in [c[0] for c in api.calls]
 
     def test_a_pass_after_a_failed_attempt_that_did_not_post_stays_silent(
         self,
     ) -> None:
-        api = FakeApi(runs("PFP"), prior="failure")
+        api = FakeApi(runs("PFP"), attempts="F")
         assert message(api, "o/r", attempt("success", 3, n=2)) == ""
 
     def test_a_pass_counts_the_streak_before_the_failed_attempt(self) -> None:
-        api = FakeApi(runs("PFF"), prior="failure")
+        api = FakeApi(runs("PFF"), attempts="F")
         assert message(api, "o/r", attempt("success", 3, n=2)) == passes(3)
 
     def test_a_pass_after_a_passed_attempt_does_not_post_again(self) -> None:
-        api = FakeApi(runs("PF"), prior="success")
+        api = FakeApi(runs("PF"), attempts="P")
         assert message(api, "o/r", attempt("success", 2, n=2)) == ""
 
-    def test_a_third_attempt_reads_only_the_second(self) -> None:
-        api = FakeApi(runs("PF"), prior="success")
+    def test_a_third_attempt_stops_at_the_second_when_it_decided(self) -> None:
+        api = FakeApi(runs("PF"), attempts="FP")
         assert message(api, "o/r", attempt("success", 2, n=3)) == ""
-        assert "repos/o/r/actions/runs/9/attempts/2" in [c[0] for c in api.calls]
+        reads = [c[0] for c in api.calls if "/attempts/" in c[0]]
+        assert reads == ["repos/o/r/actions/runs/9/attempts/2"]
+
+    def test_a_cancelled_middle_attempt_does_not_hide_the_failed_one(self) -> None:
+        api = FakeApi(runs("P"), attempts="FC")
+        assert message(api, "o/r", attempt("success", 1, n=3)) == passes(1, "run")
+
+    def test_several_cancelled_attempts_do_not_hide_the_failed_one(self) -> None:
+        api = FakeApi(runs("P"), attempts="FCCC")
+        assert message(api, "o/r", attempt("success", 1, n=5)) == passes(1, "run")
+        reads = [c[0] for c in api.calls if "/attempts/" in c[0]]
+        assert reads == [f"repos/o/r/actions/runs/9/attempts/{n}" for n in (4, 3, 2, 1)]
+
+    def test_every_earlier_attempt_cancelled_decides_as_a_first_attempt(self) -> None:
+        assert message(
+            FakeApi(runs("PF"), attempts="CC"), "o/r", attempt("success", 2, n=3)
+        ) == passes(1, "run")
+        assert (
+            message(
+                FakeApi(runs("P"), attempts="CC"), "o/r", attempt("failure", 1, n=3)
+            )
+            == FAILED
+        )
+
+    def test_a_failure_after_a_failed_and_a_cancelled_attempt_stays_silent(
+        self,
+    ) -> None:
+        api = FakeApi(runs("P"), attempts="FC")
+        assert message(api, "o/r", attempt("failure", 1, n=3)) == ""
+
+    def test_a_pass_after_a_passed_and_a_cancelled_attempt_stays_silent(
+        self,
+    ) -> None:
+        api = FakeApi(runs("PF"), attempts="PC")
+        assert message(api, "o/r", attempt("success", 2, n=3)) == ""
+
+    def test_a_cancelled_attempt_reads_nothing(self) -> None:
+        api = FakeApi(runs("PF"), attempts="F")
+        assert message(api, "o/r", attempt("cancelled", 2, n=2)) == ""
+        assert api.calls == []
 
     def test_a_pass_after_a_cancelled_attempt_decides_as_a_new_pass(self) -> None:
-        api = FakeApi(runs("PF"), prior="cancelled")
+        api = FakeApi(runs("PF"), attempts="C")
         assert message(api, "o/r", attempt("success", 2, n=2)) == passes(1, "run")
 
     def test_a_failure_after_a_failed_attempt_does_not_post_again(self) -> None:
-        api = FakeApi(runs("P"), prior="failure")
+        api = FakeApi(runs("P"), attempts="F")
         assert message(api, "o/r", attempt("failure", 1, n=2)) == ""
 
     def test_a_failure_after_a_passed_attempt_decides_as_a_new_failure(self) -> None:
-        api = FakeApi(runs("P"), prior="success")
+        api = FakeApi(runs("P"), attempts="P")
         assert message(api, "o/r", attempt("failure", 1, n=2)) == FAILED
 
     def test_a_rerun_with_a_newer_decided_run_stays_silent(self) -> None:
-        api = FakeApi(runs("PFFP"), prior="failure")
+        api = FakeApi(runs("PFFP"), attempts="F")
         assert message(api, "o/r", attempt("success", 2, n=2)) == ""
         assert created(api.calls[0]) == ">2026-12-10T00:20:00Z"
 
     def test_a_newer_run_in_progress_does_not_stop_the_rerun(self) -> None:
-        api = FakeApi([*runs("P"), Run(START + 2 * TEN, "")], prior="failure")
+        api = FakeApi([*runs("P"), Run(START + 2 * TEN, "")], attempts="F")
         assert message(api, "o/r", attempt("success", 1, n=2)) == passes(1, "run")
