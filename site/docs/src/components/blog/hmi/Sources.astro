@@ -26,29 +26,9 @@ const { count } = Astro.props;
 </Details>
 
 <script>
-    // A citation or the outline can point into the closed sources list. Open it at
-    // once, with no transition, so the browser can scroll to the target.
-    const reveal = (id: string): HTMLElement | null => {
-        if (id !== "sources" && !id.startsWith("source-")) return null;
-        const target = document.getElementById(id);
-        const details = target?.closest("details");
-        if (target == null || details == null || details.open) return null;
-        details.classList.add("hmi-sources--instant");
-        details.open = true;
-        requestAnimationFrame(() => details.classList.remove("hmi-sources--instant"));
-        return target;
-    };
-    // Capture on the window runs before the page router's own link handler scrolls.
-    window.addEventListener(
-        "click",
-        (e) => {
-            if (!(e.target instanceof Element)) return;
-            const href = e.target.closest("a[href^='#']")?.getAttribute("href");
-            if (href != null) reveal(decodeURIComponent(href.slice(1)));
-        },
-        { capture: true },
-    );
-    reveal(decodeURIComponent(location.hash.slice(1)))?.scrollIntoView();
+    import { sources } from "@/components/blog/hmi/sources";
+
+    sources.start();
 </script>
 
 <style>
@@ -97,9 +77,7 @@ const { count } = Astro.props;
             }
 
             &::marker {
-                font:
-                    500 12px/1 "Geist Mono",
-                    monospace;
+                font: 500 var(--pluto-small-size) / 1 var(--pluto-code-font-family);
                 color: var(--pluto-gray-l7);
             }
         }
