@@ -215,9 +215,11 @@ class TestMain:
         base_changes: str = "",
         parent: dict[str, Any] | None = None,
         queued: bool = False,
+        orphan: bool = False,
     ) -> None:
         self.paths = []
         parent = {"number": 3, "auto_merge": None, "stack": None, **(parent or {})}
+        parents = [] if orphan else [parent]
 
         def gh(*args: str) -> str:
             if "graphql" in args:
@@ -232,7 +234,7 @@ class TestMain:
                 return base_changes
             if "head=" in self.paths[-1]:
                 assert self.paths[-1].endswith("head=synnaxlabs:sy-1-parent")
-                return json.dumps([parent])
+                return json.dumps(parents)
             return json.dumps(reads.pop(0) if len(reads) > 1 else reads[0])
 
         monkeypatch.setattr(pr_rules, "gh", gh)
@@ -299,6 +301,15 @@ class TestMain:
         with pytest.raises(SystemExit):
             self.run(monkeypatch, [pull(base="sy-1-parent")], parent=top)
         assert "gh stack link 3 12" in capsys.readouterr().out
+
+    def test_fails_without_an_open_parent(
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        with pytest.raises(SystemExit):
+            self.run(monkeypatch, [pull(base="sy-1-parent")], orphan=True)
+        out = capsys.readouterr().out
+        assert "Link it to its parent: `gh stack link`." in out
+        assert "graphql" not in self.paths
 
     def test_reads_again_until_the_stack_is_linked(
         self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]

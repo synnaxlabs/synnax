@@ -9,8 +9,13 @@
 
 import json
 import subprocess
+import sys
 from typing import Any
 
+import pytest
+
+import gh
+import recheck_rules
 from recheck_rules import JOB, recheck
 
 REPO = "synnaxlabs/synnax"
@@ -105,3 +110,34 @@ class TestRecheck:
         fake.fail.add(f"repos/{REPO}/actions/jobs/6/rerun")
         assert recheck(fake.api, fake.write, REPO, 3) == ([13], [12])
         assert fake.writes == [f"repos/{REPO}/actions/jobs/8/rerun"]
+
+
+class TestMain:
+    """Tests the writes and the exit status of the command."""
+
+    def run(self, monkeypatch: pytest.MonkeyPatch, fake: Fake) -> None:
+        def api(*args: str, retry: bool = True) -> str:
+            return fake.api(*args) if retry else fake.write(*args)
+
+        monkeypatch.setattr(gh, "api", api)
+        monkeypatch.setenv("GITHUB_REPOSITORY", REPO)
+        monkeypatch.setattr(sys, "argv", ["recheck_rules.py", "3"])
+        recheck_rules.main()
+
+    def test_reruns_without_a_retry(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        fake = Fake(
+            [{"number": 12, "sha": "a"}], {"a": [[job(6, conclusion="failure")]]}
+        )
+        self.run(monkeypatch, fake)
+        assert fake.writes == [f"repos/{REPO}/actions/jobs/6/rerun"]
+
+    def test_exits_1_after_a_failed_rerun(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        fake = Fake(
+            [{"number": 12, "sha": "a"}], {"a": [[job(6, conclusion="failure")]]}
+        )
+        fake.fail.add(f"repos/{REPO}/actions/jobs/6/rerun")
+        with pytest.raises(SystemExit) as exit:
+            self.run(monkeypatch, fake)
+        assert exit.value.code == 1
