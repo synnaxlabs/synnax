@@ -693,6 +693,28 @@ var _ = Describe("Text", func() {
 				"d := 1min\nother := 120s", "180s -> other\nother -> d", "s", "min"),
 		)
 
+		It(
+			"Should convert a routed value written to a variable of another unit",
+			func(ctx SpecContext) {
+				inter := mustAnalyze(ctx, `
+			func split() {v i64} (hi i64 s, lo i64) {
+			    hi = v
+			    lo = v
+			}
+			sequence main {
+			    d i64 ms := 0
+			    stage s1 {
+			        count_ch -> split() -> { hi: d }
+			    }
+			}`+runMain, varResolver...)
+				scale := findNodeByKey(inter.Nodes, "scale_0")
+				Expect(scale.Inputs[0].Type.Unit.Name).To(Equal("s"))
+				Expect(scale.Outputs[0].Type.Unit.Name).To(Equal("ms"))
+				Expect(hasEdge(inter, "split_0", "scale_0")).To(BeTrue())
+				Expect(hasEdge(inter, "scale_0", "var_d_0")).To(BeTrue())
+			},
+		)
+
 		DescribeTable("Should warn when a converted write truncates an integer",
 			func(ctx SpecContext, declarations, write string, warns bool) {
 				source := "sequence main {\n" + declarations + "\nstage s1 {\n" + write +
