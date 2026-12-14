@@ -23,7 +23,10 @@ APIKey struct {
         @doc value "is the user or rack the key logs in as."
     }
     hash    bytes           {
-        @doc value "is the SHA-256 hash of the secret in the key."
+        @doc value """
+            is the hash of the secret in the key: a tag byte and the SHA-384 hash, or the
+            untagged SHA-256 hash that an earlier release stored.
+        """
     }
     name    string          {
         @doc value "is a label that tells the subject's keys apart."

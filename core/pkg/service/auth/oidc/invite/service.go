@@ -13,7 +13,6 @@ package invite
 
 import (
 	"context"
-	"crypto/subtle"
 	"time"
 
 	"github.com/synnaxlabs/alamos"
@@ -122,7 +121,7 @@ func (s *Service) Redeem(
 	token string,
 	f func(tx gorp.Tx, i Invite) error,
 ) error {
-	key, hash, err := auth.ParseToken(prefix, token)
+	key, secret, err := auth.ParseToken(prefix, token)
 	if err != nil {
 		return auth.ErrInvalidCredentials
 	}
@@ -137,7 +136,8 @@ func (s *Service) Redeem(
 			}
 			return err
 		}
-		if subtle.ConstantTimeCompare(i.Hash, hash) != 1 || i.Expiry <= s.now() {
+		if match, _ := auth.MatchSecret(i.Hash, secret); !match ||
+			i.Expiry <= s.now() {
 			return auth.ErrInvalidCredentials
 		}
 		if err := s.NewWriter(tx).Delete(ctx, key); err != nil {
