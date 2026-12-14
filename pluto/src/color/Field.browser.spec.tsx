@@ -141,7 +141,7 @@ describe("Color.Field", () => {
     });
     // A read is the only way back from an invalidated answer.
     const stop = live.onChange((stored, error) => {
-      if (stored == null && error == null) live.retrieve().catch(() => {});
+      if (stored == null && error == null) live.retrieve().catch(console.error);
     });
     try {
       await live.retrieve();
