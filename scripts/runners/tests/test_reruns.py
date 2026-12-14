@@ -21,6 +21,7 @@ RUN = 7
 NOW = sy.TimeStamp(1_800_000_000 * sy.TimeSpan.SECOND)
 ENDED = NOW - sy.TimeSpan.SECOND
 STARTED = NOW - sy.TimeSpan.HOUR
+RERUN = f"{API}/repos/{REPO}/actions/runs/{RUN}/rerun-failed-jobs"
 
 
 def run(
@@ -182,6 +183,27 @@ class TestReruns:
         server.runs[RUN] = run(status="in_progress")
         step(reruns)
         step(reruns, now=NOW + 30 * sy.TimeSpan.SECOND)
+        assert run_reads(server) == 1
+
+    def test_should_rerun_again_after_a_failed_rerun(
+        self, reruns: Reruns, server: Server
+    ) -> None:
+        server.runs[RUN] = run()
+        server.failures[RERUN] = 502
+        step(reruns)
+        assert server.reruns == []
+        step(reruns, now=NOW + CHECK_INTERVAL)
+        step(reruns, now=NOW + 2 * CHECK_INTERVAL)
+        assert server.reruns == [RUN]
+
+    def test_should_not_rerun_again_after_a_refused_rerun(
+        self, reruns: Reruns, server: Server
+    ) -> None:
+        server.runs[RUN] = run()
+        server.failures[RERUN] = 403
+        step(reruns)
+        step(reruns, now=NOW + CHECK_INTERVAL)
+        assert server.reruns == []
         assert run_reads(server) == 1
 
     def test_should_read_the_run_again_after_a_failed_read(

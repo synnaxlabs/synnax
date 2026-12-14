@@ -10,6 +10,8 @@
 """Reruns the failed jobs of a run whose runner's instance stopped during its job
 without a stop from the scaler, such as by a spot interruption."""
 
+import urllib.error
+
 import synnax as sy
 
 from github import GitHub
@@ -97,23 +99,26 @@ class Reruns:
             except Exception as e:
                 self.log.error(f"run {run}", e)
                 continue
-            if info["status"] != "completed":
-                continue
-            del self.waiting[run]
-            self.finish(run, info)
+            if info["status"] == "completed" and self.finish(run, info):
+                del self.waiting[run]
 
-    def finish(self, run: int, info: dict) -> None:
+    def finish(self, run: int, info: dict) -> bool:
+        """Reruns the failed jobs of a completed run when the rules allow it. Returns
+        False when the rerun failed and is worth another try. A rerun that landed
+        moves the run to attempt 2, which the next try skips."""
         if info["event"] == "merge_group":
             self.log(f"run {run} is a merge group run, leaving it to Merge - Rerun")
-            return
+            return True
         if info["run_attempt"] != 1:
             self.log(f"run {run} is on attempt {info['run_attempt']}, not rerunning it")
-            return
+            return True
         if info["conclusion"] != "failure":
-            return
+            return True
         try:
             self.github.rerun_failed(run)
         except Exception as e:
             self.log.error(f"rerun of run {run}", e)
-            return
+            # GitHub refuses the same way again, such as without the permission.
+            return isinstance(e, urllib.error.HTTPError) and 400 <= e.code < 500
         self.log(f"reran the failed jobs of run {run}")
+        return True
