@@ -954,9 +954,11 @@ func (w *logWriter) keep(lk *logKey) uint32 {
 }
 
 // commitRanges commits the samples of the keys of batch that prefix set, with one
-// record for each range that keys share, in the order of the writes that started them.
-// The state makes all of the records visible or none, and the entry takes them only
-// once it does.
+// record for each range that keys share, in the order of the writes that started them,
+// and of the stamps within one write. The state takes the records of a key only in the
+// order of its bytes, which the stamps alone do not give after a handoff to an earlier
+// start. The state makes all of the records visible or none, and the entry takes them
+// only once it does.
 func (w *logWriter) commitRanges(ctx context.Context) error {
 	w.records = w.records[:0]
 	add := func(lk *logKey, r *keyRange) {
@@ -980,7 +982,10 @@ func (w *logWriter) commitRanges(ctx context.Context) error {
 		}
 	}
 	slices.SortStableFunc(w.records, func(a, b logRecord) int {
-		return cmp.Compare(a.frame, b.frame)
+		return cmp.Or(
+			cmp.Compare(a.frame, b.frame),
+			cmp.Compare(a.commit.First, b.commit.First),
+		)
 	})
 	w.commits = w.commits[:0]
 	for i := range w.records {
