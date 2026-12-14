@@ -59,6 +59,7 @@ cc_library(
         "//client/cpp/auth",
         "//client/cpp/connection",
         "//client/cpp/errors",
+        "//client/cpp/rack",
         "//driver/arc",
         "//driver/bypass",
         "//driver/common",

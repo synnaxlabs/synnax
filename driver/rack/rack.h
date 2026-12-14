@@ -30,6 +30,7 @@
 
 #include "client/cpp/auth/auth.h"
 #include "client/cpp/errors/errors.h"
+#include "client/cpp/rack/types.gen.h"
 #include "x/cpp/args/args.h"
 #include "x/cpp/log/log.h"
 #include "x/cpp/telem/size.h"
@@ -227,24 +228,34 @@ inline std::vector<std::string> built_integrations() {
     return integrations;
 }
 
-/// @brief binds an error to field of parser for each value that names no integration
-/// in built_integrations. The error lists the integrations this build runs.
+/// @brief checks the integrations that field of parser names. A value that is no
+/// integration is a typo, so it binds an error that lists the valid ones. A known
+/// integration that this build does not run gets a warning. Returns the values that
+/// this build runs.
 template<typename Parser>
-void check_integrations(
+std::vector<std::string> check_integrations(
     Parser &parser,
     const std::string &field,
     const std::vector<std::string> &values
 ) {
     const auto built = built_integrations();
-    std::string valid;
-    for (const auto &i: built)
-        valid += (valid.empty() ? "" : ", ") + i;
-    for (const auto &v: values)
-        if (std::ranges::find(built, v) == built.end())
+    std::vector<std::string> runs;
+    for (const auto &v: values) {
+        if (!::synnax::rack::INTEGRATION_VALUES.contains(v)) {
+            std::string valid;
+            for (const auto &i: ::synnax::rack::INTEGRATION_VALUES)
+                valid += (valid.empty() ? "" : ", ") + i;
             parser.field_err(
                 field,
-                "\"" + v + "\" is not an integration this Driver runs. Valid: " + valid
+                "\"" + v + "\" is not an integration. Valid: " + valid
             );
+        } else if (std::ranges::find(built, v) == built.end())
+            LOG(WARNING) << "[driver] ignoring the " << v << " integration in " << field
+                         << ", which this Driver does not run";
+        else
+            runs.push_back(v);
+    }
+    return runs;
 }
 
 /// @brief the configuration information necessary for running the driver. See

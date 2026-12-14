@@ -659,6 +659,19 @@ TEST_F(RackConfigTest, RejectUnknownIntegrationInConfigFile) {
     EXPECT_NE(err.data().find("\"nope\" is not an integration"), std::string::npos);
 }
 
+/// @brief it should ignore an integration in the config file that no Driver build
+/// runs.
+TEST_F(RackConfigTest, IgnoreUnbuiltIntegrationInConfigFile) {
+    const std::string config_path = DIR + "/unbuilt-config.json";
+    std::ofstream config_file(config_path);
+    config_file << R"({"integrations": ["http", "kafka"]})";
+    config_file.close();
+    x::defer::defer cleanup([&] { std::remove(config_path.c_str()); });
+    auto config_args = core_args({"--config", config_path});
+    const auto cfg = ASSERT_NIL_P(Config::load(config_args, brk));
+    EXPECT_EQ(cfg.integrations, std::vector<std::string>{"http"});
+}
+
 /// @brief it should load task manager configuration from config file.
 TEST_F(RackConfigTest, LoadManagerConfigFromFile) {
     const std::string config_path = DIR + "/manager-config.json";
