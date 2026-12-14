@@ -55,7 +55,7 @@ jobs:
         run: |
           oldest=$(sed -n 's/^requires-python = ">=\([0-9.]*\).*/\1/p' \
             client/py/pyproject.toml)
-          scripts/check_wheels_py.sh "$RUNNER_TEMP/wheels" "$oldest" \
+          scripts/check_wheels_py.sh "$RUNNER_TEMP/wheels" "$oldest" 3.14 3.14t \
             "$(cat .python-version)"
 
       # W002 flags files with the same content, which every __init__.py that holds only
@@ -100,7 +100,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, macos-26-intel, windows-latest]
+        os: [macos-latest, macos-26-intel, windows-latest, windows-11-arm]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     defaults:
@@ -111,12 +111,19 @@ jobs:
       - *install_uv
       - *check_wheels
 
+  # The versions are the oldest supported Python and the newest.
   alpine:
-    name: Check the client on Alpine Linux (${{ matrix.os }})
+    name:
+      Check the client on Alpine (${{ matrix.os }}, Python ${{ matrix.python.version }})
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, ubuntu-24.04-arm]
+        python:
+          - version: "3.13"
+            image: python:3.13-alpine@sha256:9ef1a599f863231c3d91e941389bfdc4a2d6070557243d54df1a4e57015b960e
+          - version: "3.15"
+            image: python:3.15-alpine@sha256:f45f653bdb4fe612ace86462b88f185fbcd54d2a000bff80be87fc09e1605732
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
@@ -131,7 +138,7 @@ jobs:
       # keyring read raise.
       - name: Check the client
         env:
-          IMAGE: python:3.13-alpine@sha256:9ef1a599f863231c3d91e941389bfdc4a2d6070557243d54df1a4e57015b960e
+          IMAGE: ${{ matrix.python.image }}
         run: |
           cat > "$RUNNER_TEMP/dist/check.py" << 'EOF'
           from freighter.exceptions import Unreachable

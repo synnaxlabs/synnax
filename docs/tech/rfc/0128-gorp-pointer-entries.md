@@ -79,12 +79,12 @@ copy per `T`, and Go infers no type arguments for a generic type, so each use wo
 
 The constraint form fits a thin generic function whose callers rely on inference. Phase
 8 changes `migrate.NewEntry` and `migrate.NewInstrumentedEntry`
-(`gorp/migrate/migrate.go:54`, `:68`, 148 callers) to take
-`[IK, OK Key, I, O any, PI interface{ *I; Entry[IK] }, PO interface{ *O; Entry[OK] }]`.
-The probe showed that inference fills `PI` from `I`, so callers keep value transforms
-and the reader and writer use the shared copy. `migrate.Codec` and
-`migrate.NormalizeKeys` change the same way; Phase 8 confirms that `Codec[Key, Label]`
-still compiles.
+(`gorp/migrate/migrate.go:56`, `:82`, 148 callers) to take
+`[IK, OK Key, I Entry[IK], O Entry[OK], PI interface{ *I; Entry[IK] }, PO interface{ *O; Entry[OK] }]`.
+Inference fills `PI` from `I`, so callers keep value transforms and the reader and
+writer use the shared copy. `I` and `O` keep the `Entry` constraint: with `I, O any`, Go
+does not infer `IK` and `OK` from the methods of `PI` and `PO`. `migrate.Codec` and
+`migrate.NormalizeKeys` change the same way, and `Codec[Key, Label]` still compiles.
 
 ### 3.1 Names
 
@@ -204,7 +204,8 @@ Phase 1 adds these before any change, with the Orc codec, small (about 40 B) and
 Each phase runs `main` and the branch in the same CI job, interleaved, with `-count 10`,
 and compares them with `benchstat`. The rule is no regression:
 
-- **Allocations**: exact counts, so any increase fails.
+- **Allocations**: a change fails when it is significant (`p < 0.05`) and more than 0.5
+  %. Go scheduling moves counts by a few allocations on rows of thousands.
 - **Time and bytes**: a change fails when it is significant (`p < 0.05`) and also passes
   a real-size floor: 2 % and 20 ns per operation for time, 2 % and 16 B for bytes.
 - **Rerun**: a flagged benchmark runs again in a new job, and fails the gate only when

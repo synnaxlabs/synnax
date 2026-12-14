@@ -21,7 +21,8 @@
 
 set -euo pipefail
 
-# The oldest TypeScript less than two years old. Move up a minor when it turns two.
+# The oldest TypeScript less than two years old. Move up a minor when it turns two, and
+# measure the budget in client/ts/smoke/size.mjs again with it.
 oldest=5.8.3
 
 if [ "${1:-}" = --window ]; then
@@ -54,23 +55,14 @@ node=$(node -p 'require(process.argv[1]).engines.node.match(/\d+/)[0]' "$manifes
 # the package, as with the excludes in the repo's pnpm-workspace.yaml.
 grep -q '^trustPolicyExclude:' "$work/pnpm-workspace.yaml" \
     || printf 'trustPolicyExclude:\n  - "undici-types@6.21.0"\n' >> "$work/pnpm-workspace.yaml"
+pnpm --dir "$work" add --reporter=silent "typescript@$oldest" "@types/node@$node"
 
-# The testutil entry points need the optional peers, such as vitest.
-read -ra peers < <(node -e '
-const peers = require(process.argv[1]).peerDependencies ?? {};
-console.log(Object.entries(peers).map(([name, range]) => name + "@" + range).join(" "));
-' "$manifest")
-if [ ${#peers[@]} -gt 0 ]; then
-    pnpm --dir "$work" add --reporter=silent "${peers[@]}"
-fi
-pnpm --dir "$work" add --reporter=silent "typescript@$oldest" \
-    "@types/node@$node"
-
-# Wildcard exports such as ./dist/* name files, not entry points.
+# Wildcard exports such as ./dist/* and the ./package.json export name files, not entry
+# points.
 node -e '
 const [manifest, name] = process.argv.slice(1);
 Object.keys(require(manifest).exports)
-  .filter((key) => !key.includes("*"))
+  .filter((key) => !key.includes("*") && !key.endsWith(".json"))
   .forEach((key, i) =>
     console.log("export * as e" + i + " from " + JSON.stringify(name + key.slice(1))),
   );

@@ -19,8 +19,9 @@ and adds it again, which builds a new merge group with a new event. A dispatched
 is no substitute: it runs the jobs of a dispatch, and CodeQL skips its gate. The pull
 request jumps to the front only when it was first, so no group ahead of it is built
 again. When the queue refuses the add, the script adds it at the back through the
-asynchronous merge API. It skips a stacked pull request, one whose base is not main:
-the API cannot remove it alone.
+asynchronous merge API. It skips a stacked pull request, one whose base is not main.
+The API removes the lowest layer of a stack, but the pull requests stacked on it leave
+the queue with it, and it can refuse a higher layer.
 
 It prints one line when it requeues a pull request. It retries a failed add; when the
 pull request may be out of the queue, it prints a line that names it and exits with

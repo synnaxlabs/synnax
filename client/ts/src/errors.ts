@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import {
+  KeyExchangeRefused,
   type Middleware,
   NoTLS,
   RequiresTLS,
@@ -170,6 +171,7 @@ export const isConnectionError = (err: unknown): boolean =>
   Unreachable.matches(err) ||
   NoTLS.matches(err) ||
   RequiresTLS.matches(err) ||
+  KeyExchangeRefused.matches(err) ||
   UntrustedCertificate.matches(err) ||
   Timeout.matches(err) ||
   DisconnectedError.matches(err);
