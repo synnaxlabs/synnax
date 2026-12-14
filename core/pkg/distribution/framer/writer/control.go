@@ -515,7 +515,8 @@ func (g *gates) release() []transfer {
 // the refused time range that the call reached, and that part. An open reaches the
 // nanosecond at its start when it persists only, and otherwise its start to the end of
 // time. It names the holder that controls the channel, or else the only holder, and
-// otherwise "a writer". A refused write or commit stays a validation error, and a
+// otherwise "a writer". The refusal matches control.ErrHeld and keeps the storage
+// refusal as its cause. A refused write or commit stays a validation error, and a
 // refused open or delete wraps control.ErrUnauthorized. It returns any other error
 // unchanged.
 func (cs *controls) nameHolder(err error) error {

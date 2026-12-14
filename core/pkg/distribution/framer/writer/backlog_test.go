@@ -126,7 +126,8 @@ var _ = Describe("Backlog writer", func() {
 		Expect(stored).To(Equal([]int64{10, 11, 12, 13, 14, 20, 21, 22}))
 		var streamed []int64
 		for len(writes.Outlet()) > 0 {
-			res := <-writes.Outlet()
+			var res relay.Response
+			Expect(writes.Outlet()).To(Receive(&res))
 			for _, s := range res.Frame.Get(data).Series {
 				streamed = append(streamed, s.Unmarshal[int64]()...)
 			}
