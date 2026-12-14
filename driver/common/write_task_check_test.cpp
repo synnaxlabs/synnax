@@ -152,7 +152,8 @@ struct Harness {
     }
 
     /// @brief returns each state value written for key.
-    std::vector<x::telem::SampleValue> states(const synnax::channel::Key key) {
+    [[nodiscard]] std::vector<x::telem::SampleValue>
+    states(const synnax::channel::Key key) const {
         std::vector<x::telem::SampleValue> out;
         for (const auto &fr: this->writer_factory->writes->snapshot())
             for (const auto &[k, s]: fr)
