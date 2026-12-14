@@ -276,10 +276,13 @@ export class Log
     // included.
     i.telem.wrapped.setChannels?.(s.channels.map((e) => e.channel));
     const filter = filterOf(s);
+    const refiltered = !deep.equal(filter, filterOf(prev));
     // A new filter reloads the entries, so a paused view returns to its time.
-    if (s.scrolling && this.seeking == null && !deep.equal(filter, filterOf(prev)))
+    if (s.scrolling && this.seeking == null && refiltered)
       this.seeking =
         this.entries[this.scrollState.offset - 1]?.timestamp.valueOf() ?? null;
+    // Lines that streamed under the old filter are not the ones the new filter keeps.
+    if (refiltered) this.pausedAt = null;
     i.telem.wrapped.setFilter?.(filter);
     this.entries = i.telem.value().data;
     if (s.scrolling) this.scrollBy(0);
