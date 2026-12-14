@@ -552,6 +552,38 @@ describe("Auth login", () => {
     );
   });
 
+  it("should keep focus that moved while a retry ran", async () => {
+    let providers: auth.OIDCLogin[] | null = null;
+    let release = (): void => {};
+    let gate = Promise.resolve();
+    await renderLogin(
+      await serveAuth(
+        ["password", "oidc"],
+        () => providers,
+        undefined,
+        undefined,
+        () => gate,
+      ),
+    );
+    fireEvent.click(await screen.findByText(ALPHA.name));
+    const retry = await screen.findByRole("button", { name: TRY_AGAIN });
+    providers = [PROVIDER];
+    gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    retry.focus();
+    fireEvent.click(retry);
+    await vi.waitFor(() => expect(retry.getAttribute("aria-disabled")).toBe("true"));
+    const password = getBySelector<HTMLInputElement>(
+      document.body,
+      "input[type='password']",
+    );
+    password.focus();
+    release();
+    await screen.findByText(`Log in with ${PROVIDER.provider}`);
+    await expectAlways(() => expect(document.activeElement).toBe(password));
+  });
+
   it("should show a failed providers request under the password form", async () => {
     const { container } = await renderLogin(
       await serveAuth(["password", "oidc"], null),

@@ -317,6 +317,9 @@ export const Login = (): ReactElement => {
   useEffect(() => {
     if (!retried.current || providersPending || providersError != null) return;
     retried.current = false;
+    // a person who moved focus while the retry ran keeps it
+    const active = document.activeElement;
+    if (active != null && active !== document.body) return;
     const next = passwordAccepted
       ? passwordFormRef.current?.querySelector("input")
       : providersRef.current?.querySelector("button");
