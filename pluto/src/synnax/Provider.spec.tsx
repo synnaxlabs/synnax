@@ -15,7 +15,7 @@ import {
 import { createSeverableProxy, testClientParams } from "@synnaxlabs/client/testutil";
 import { Status as Base } from "@synnaxlabs/lyra/status";
 import { disableActEnvironment } from "@synnaxlabs/lyra/testutil";
-import { TimeSpan } from "@synnaxlabs/x";
+import { id, TimeSpan } from "@synnaxlabs/x";
 import { act, render, renderHook, waitFor } from "@testing-library/react";
 import { type PropsWithChildren, type ReactElement, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -342,6 +342,44 @@ describe("Synnax.Provider", () => {
       await waitFor(() => expect(result.current.status.key).not.toEqual(first));
       await waitForSuccess();
       expect(connected()).toEqual([]);
+      unmount();
+    });
+
+    const authFailures = (
+      notifications: ReturnType<typeof renderLive>["result"]["current"]["notifications"],
+    ) => notifications.filter(({ message }) => message === "Failed to authenticate");
+
+    const waitForAuthError = async (
+      result: ReturnType<typeof renderLive>["result"],
+    ): Promise<void> => {
+      await waitFor(
+        () => {
+          const { status } = result.current;
+          expect(status.variant === "error" && status.details.reason).toEqual("auth");
+        },
+        { timeout: 10000 },
+      );
+    };
+
+    it("should not add a status for a cookie client with no session cookie", async () => {
+      disableActEnvironment();
+      const { username: _, password: __, ...params } = testClientParams();
+      const { result, unmount } = renderLive({ ...params, sessionCookie: true });
+      await waitForAuthError(result);
+      expect(authFailures(result.current.notifications)).toEqual([]);
+      unmount();
+    });
+
+    it("should add a status when the Core refuses a password", async () => {
+      disableActEnvironment();
+      const { result, unmount } = renderLive({
+        ...testClientParams(),
+        password: `wrong-${id.create()}`,
+      });
+      await waitForAuthError(result);
+      await waitFor(() =>
+        expect(authFailures(result.current.notifications)).toHaveLength(1),
+      );
       unmount();
     });
 
