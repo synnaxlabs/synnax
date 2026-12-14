@@ -2209,22 +2209,24 @@ TEST_F(ForwarderSpoolTest, ShowsTheDropCountWithASpoolRefusal) {
          .drop_report_interval = x::telem::MILLISECOND,
          .warn = record(warnings),
          .breaker = {.base_interval = x::telem::MILLISECOND},
-         .open_segment = [] {
-             return std::pair<std::unique_ptr<spool::Writer>, x::errors::Error>{
-                 nullptr,
-                 spool::FULL,
-             };
+         .spool = this->spool,
+         .segment_header = [] {
+             return std::pair<spool::Header, x::errors::Error>{{}, spool::FULL};
          }}
     );
     ASSERT_NIL(forwarder.opened());
-    for (int i = 0; i < 5; i++)
-        ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
-    ASSERT_EQ(forwarder.dropped().full, 3);
+    // A write past the budget goes to a spill, which the spool refuses too, so the
+    // writes go on until frames drop.
+    float value = 0;
+    ASSERT_EVENTUALLY_TRUE([&] {
+        static_cast<void>(forwarder.write(frame(value++)));
+        return forwarder.dropped().total() > 0;
+    }());
     ASSERT_EVENTUALLY_TRUE([&] {
         const auto shown = warnings->snapshot();
         return !shown.empty() && shown.back().first == "Failed to spool frames" &&
                shown.back().second.contains("Free disk space") &&
-               shown.back().second.contains("Dropped 3 frames");
+               shown.back().second.contains("Dropped ");
     }());
     static_cast<void>(forwarder.close());
 }
