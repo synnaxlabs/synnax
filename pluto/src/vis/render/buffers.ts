@@ -67,7 +67,7 @@ export class GLData {
     const { length } = series;
     const data = series.data as BigInt64Array | BigUint64Array;
     const base = data[0] ?? 0n;
-    for (let i = copy.copied; i < length; i++) copy.data[i] = Number(data[i]! - base);
+    for (let i = copy.copied; i < length; i++) copy.data[i] = Number(data[i] - base);
     copy.copied = length;
     return copy.data.subarray(0, length);
   }

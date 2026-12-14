@@ -25,10 +25,10 @@ import { status } from "@/status/aether";
 import { text } from "@/text/aether";
 import { theming } from "@/theming/aether";
 import { draw2d } from "@/vis/draw2d";
+import { Buffers, GLData } from "@/vis/render/buffers";
 import { clear } from "@/vis/render/clear";
 import { GPUTimer } from "@/vis/render/gpu";
 import { Loop } from "@/vis/render/loop";
-import { Buffers, GLData } from "@/vis/render/buffers";
 import { createCountedGL, Stats } from "@/vis/render/stats";
 
 export type Canvas2DVariant = "upper2d" | "lower2d";

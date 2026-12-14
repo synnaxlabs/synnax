@@ -37,7 +37,7 @@ class MemoryGL implements render.BufferGL {
     this.createBufferMock();
     const key = ++this.counter;
     this.buffers[key] = new ArrayBuffer(0);
-    return key as unknown as WebGLBuffer;
+    return key;
   }
 
   deleteBuffer(buffer: WebGLBuffer | null): void {
@@ -64,7 +64,7 @@ class MemoryGL implements render.BufferGL {
   /** @returns the bytes of buffer. */
   bytes(buffer: WebGLBuffer): ArrayBuffer {
     const bytes = this.buffers[buffer as number];
-    if (bytes == null) throw new Error(`no buffer ${String(buffer)}`);
+    if (bytes == null) throw new Error("no such buffer");
     return bytes;
   }
 }
