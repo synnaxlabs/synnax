@@ -143,7 +143,8 @@ class NIDeviceTree(HardwareCase, ConsoleCase):
         in_chassis = self._nested(chassis, DEVICE, self.modules[0].name)
         for m in self.modules:
             assert _shows(in_chassis, m.name), (
-                f"'{m.name}' should stay under '{self.chassis_a.name}', got {in_chassis}"
+                f"'{m.name}' should stay under '{self.chassis_a.name}', "
+                f"got {in_chassis}"
             )
 
     def test_move_module_to_other_chassis(self) -> None:
