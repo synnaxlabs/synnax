@@ -264,6 +264,23 @@ var _ = Describe("Place", func() {
 		}
 	})
 
+	It("Should keep an index out of reads when its timestamps go back", func(
+		ctx SpecContext,
+	) {
+		file := path.Join(clock, "1.domain")
+		b := MustSucceed(xfs.ReadFile(fs, file))
+		binary.LittleEndian.PutUint64(b[7*8:], uint64(29*telem.SecondTS))
+		Expect(xfs.WriteFile(fs, file, b)).To(Succeed())
+		change(clock, 1, lost(27))
+		db, _ := openOnClock(ctx, clock)
+		Expect(db.Place(ctx)).To(Succeed())
+		Expect(db.HasUnplaced()).To(BeTrue())
+		Expect(read(ctx, db)).To(Equal([][]byte{
+			samples(clock, 12, 18).Data,
+			samples(clock, 30, 33).Data,
+		}))
+	})
+
 	It("Should keep a domain of strings whose last sample is cut", func(
 		ctx SpecContext,
 	) {
