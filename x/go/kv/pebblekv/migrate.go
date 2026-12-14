@@ -49,8 +49,10 @@ func RequiresMigration(dirname string, fs vfs.FS) (bool, error) {
 		return false, errors.Skip(err, os.ErrNotExist)
 	}
 	// Peek reports the default format for the oldest databases, for a directory that
-	// holds no database, and for a database that lost its format marker. Pebble v1
-	// finds no database in the last one, and makes a new one over its tables.
+	// holds no database, and for a database that lost its format marker. With no
+	// CURRENT file, Pebble v1 makes a new database over the tables of the last one. A
+	// migrated database keeps a CURRENT file that names no manifest, so Pebble v1 fails
+	// on it before it writes.
 	if dbDesc.FormatMajorVersion == pebble.FormatDefault {
 		return namesCurrent(dirname, fs)
 	}

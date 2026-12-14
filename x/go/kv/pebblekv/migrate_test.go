@@ -23,11 +23,13 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-func removeFormatMarker(dir string) {
+// removeFormatMarker returns the path of the marker, which is an empty file.
+func removeFormatMarker(dir string) string {
 	GinkgoHelper()
 	markers := MustSucceed(filepath.Glob(filepath.Join(dir, "marker.format-version.*")))
 	Expect(markers).To(HaveLen(1))
 	Expect(os.Remove(markers[0])).To(Succeed())
+	return markers[0]
 }
 
 var _ = Describe("Migrate", func() {
@@ -176,6 +178,28 @@ var _ = Describe("Migrate", func() {
 				pebblekv.RequiresMigration(dbPath, vfs.Default),
 			)
 			Expect(requiresMigration).To(BeFalse())
+		})
+
+		It("Should keep a migrated database that lost its format marker", func() {
+			db := MustSucceed(pebblev1.Open(tempDir, &pebblev1.Options{
+				FormatMajorVersion: pebblev1.FormatDefault,
+				Logger:             pebblekv.NewNoopLogger(),
+			}))
+			Expect(db.Set([]byte("key"), []byte("value"), pebblev1.Sync)).To(Succeed())
+			Expect(db.Close()).To(Succeed())
+			Expect(pebblekv.Migrate(tempDir, alamos.Instrumentation{})).To(Succeed())
+			marker := removeFormatMarker(tempDir)
+			Expect(pebblekv.RequiresMigration(tempDir, vfs.Default)).To(BeTrue())
+			Expect(pebblekv.Migrate(tempDir, alamos.Instrumentation{})).
+				To(MatchError(ContainSubstring("could not open manifest file")))
+			Expect(os.WriteFile(marker, nil, 0o600)).To(Succeed())
+			migrated := MustOpen(pebble.Open(tempDir, &pebble.Options{
+				FormatMajorVersion: pebble.FormatNewest,
+				Logger:             pebblekv.NewNoopLogger(),
+			}))
+			value, closer := MustSucceed2(migrated.Get([]byte("key")))
+			Expect(string(value)).To(Equal("value"))
+			Expect(closer.Close()).To(Succeed())
 		})
 
 		It("should handle migration of empty database", func() {

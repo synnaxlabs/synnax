@@ -306,7 +306,8 @@ type Layer struct {
 // up the metadata and starts a Layer.Update, which it undoes if it fails after that. It
 // returns an error when a newer Core last opened the directory, when its time-series
 // data is in a layout that only a newer Core reads, when a Restore on it did not
-// finish, or when an update to LayerConfig.Version failed before.
+// finish, when an update to LayerConfig.Version failed before, or while the disk of its
+// key-value store is not mounted.
 //
 // If the returned error is nil, then the Layer must be closed after use. None of the
 // services in the Layer should be used after Close is called. It is the caller's

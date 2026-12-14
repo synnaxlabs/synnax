@@ -55,9 +55,10 @@ type Restored struct {
 //
 // Restore holds the lock on the data directory, so it fails while a Core runs on it. It
 // returns query.ErrNotFound when there is no complete backup with the name, and an
-// error without changing the data when the backup lacks a part. A failed Restore can
-// run again, and OpenLayer does not open the data until one finishes. The same holds
-// after a power loss, and a Restore that returned stays whole.
+// error without changing the data when the backup lacks a part, or while the disk of a
+// store is not mounted. A failed Restore can run again, and OpenLayer does not open the
+// data until one finishes. The same holds after a power loss, and a Restore that
+// returned stays whole.
 func (b *Backups) Restore(name string) (Restored, error) {
 	return b.locked(func() (Restored, error) { return b.restore(name) })
 }
