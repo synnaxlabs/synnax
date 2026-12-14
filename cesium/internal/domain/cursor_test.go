@@ -46,6 +46,7 @@ var _ = Describe("Cursor", func() {
 					Expect(c.Valid()).To(BeTrue())
 					Expect(c.TimeRange()).To(Equal(first))
 					Expect(c.ReadRange()).To(Equal(first))
+					Expect(c.First()).To(Equal(first.Start))
 					Expect(c.Size()).To(Equal(telem.Size(2)))
 					Expect(c.Alignment()).To(Equal(telem.NewAlignment(0, 0)))
 					Expect(c.Location()).To(BeZero())

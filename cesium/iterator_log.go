@@ -819,6 +819,12 @@ func (c *logCursor) TimeRange() telem.TimeRange {
 	return c.cur.TimeRange()
 }
 
+// First implements domain.Ranges.
+func (c *logCursor) First() telem.TimeStamp {
+	c.live()
+	return c.cur.Pointer.First
+}
+
 // Alignment implements domain.Ranges.
 func (c *logCursor) Alignment() telem.Alignment {
 	c.live()

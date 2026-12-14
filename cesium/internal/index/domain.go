@@ -303,6 +303,18 @@ func (i *Domain) AppendSegments(
 		}
 		base = -base
 	}
+	return appendSegments(dst, &iter, base, start, end)
+}
+
+// appendSegments appends to dst a segment for each domain that holds samples [start,
+// end) of a run, from the current domain of iter, whose first sample is at position
+// base of the run. It returns ErrDiscontinuous if the run extends past the domains that
+// continue that domain.
+func appendSegments(
+	dst []Segment,
+	iter *domain.Cursor,
+	base, start, end int64,
+) ([]Segment, error) {
 	for {
 		n := sampleCount(iter.Size())
 		if lo, hi := max(start, base), min(end, base+n); lo < hi {
