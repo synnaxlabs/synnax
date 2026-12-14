@@ -145,9 +145,10 @@ TEST(ReadStored, ReadsTheStoredRangeThatHoldsATime) {
     };
     const auto range = ASSERT_NIL_P(read({time.key}, at(2), nullptr));
     ASSERT_TRUE(range.has_value());
-    ASSERT_EQ(range->start, at(2));
-    ASSERT_GT(range->end, at(3));
-    ASSERT_LT(range->end, at(10));
+    const auto stored = range.value_or(x::telem::TimeRange{});
+    ASSERT_EQ(stored.start, at(2));
+    ASSERT_GT(stored.end, at(3));
+    ASSERT_LT(stored.end, at(10));
     ASSERT_FALSE(ASSERT_NIL_P(read({time.key}, at(0), nullptr)).has_value());
     ASSERT_FALSE(ASSERT_NIL_P(read({time.key}, at(5), nullptr)).has_value());
     ASSERT_FALSE(ASSERT_NIL_P(read({time.key}, at(20), nullptr)).has_value());
@@ -164,7 +165,7 @@ TEST(ReadStored, EndsACancelledRead) {
         x::telem::Timestamp::now(),
         canceler
     );
-    ASSERT_TRUE(err);
+    ASSERT_OCCURRED_AS(err, x::errors::CANCELLED);
     ASSERT_FALSE(range.has_value());
 }
 }
