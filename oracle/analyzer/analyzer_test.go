@@ -7717,18 +7717,32 @@ Doc struct {
 		Entry("a distinct type", "\nLabel Tag\n", "Label"),
 	)
 
-	It("Should refuse a struct that extends a type over the enum", func() {
-		Expect(analyze(tag + `
+	DescribeTable(
+		"Should refuse a type that takes its shape from a type over the enum",
+		func(decl, name string) {
+			Expect(analyze(tag + `
 Box struct<T> {
     v T
 }
 
-Doc struct extends Box<Tag> {
-    name string
-}`).Error()).To(ContainSubstring(
-			"Doc extends a type that holds enum Tag, which has @unknown drop",
-		))
-	})
+` + decl).Error()).To(ContainSubstring(
+				name + " takes its shape from a type that holds enum Tag",
+			))
+		},
+		Entry(
+			"a struct base",
+			"Doc struct extends Box<Tag> {\n    name string\n}",
+			"Doc",
+		),
+		Entry("a union base", `A struct {
+    x string
+}
+
+U union on kind extends Box<Tag> {
+    a A
+}`, "U"),
+		Entry("a union variant", "U union on kind {\n    a Box<Tag>\n}", "U"),
+	)
 
 	DescribeTable("Should refuse a malformed @unknown domain",
 		func(source, message string) {
