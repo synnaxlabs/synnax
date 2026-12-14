@@ -129,7 +129,9 @@ var _ = Describe("GetCoreConfigFromViper", func() {
 					start.GetCoreConfigFromViper(alamos.Instrumentation{}),
 				)
 				Expect(cfg.Validate()).To(MatchError(ContainSubstring(
-					field + `: unknown integration "nope", must be one of arc, can,`,
+					field + `: unknown integration "nope", must be one of arc, can, ` +
+						`ethercat, file, http, kafka, labjack, modbus, mqtt, ni, opc, ` +
+						`pagerduty, serial, sift, tcp, udp, websocket`,
 				)))
 			},
 			Entry("enabled", start.FlagEnableIntegrations, "enable_integrations"),

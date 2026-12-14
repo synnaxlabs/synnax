@@ -186,13 +186,17 @@ func (c CoreConfig) Validate() error {
 
 // checkIntegrations refuses each value of field that names no rack integration.
 func checkIntegrations(v *validate.Validator, field string, values []string) {
+	valid := strings.Join(lo.Map(
+		rack.IntegrationValues(),
+		func(i rack.Integration, _ int) string { return string(i) },
+	), ", ")
 	for _, i := range values {
 		v.Ternaryf(
 			field,
 			!rack.Integration(i).IsValid(),
 			"unknown integration %q, must be one of %s",
 			i,
-			strings.Join(driver.AllIntegrations, ", "),
+			valid,
 		)
 	}
 }
