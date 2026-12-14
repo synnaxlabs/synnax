@@ -198,11 +198,14 @@ func (r *openRequest) run(s *State) {
 // It returns an error that wraps validate.ErrValidation when the start lies in stored
 // data of one of its keys, and a claim.HeldError of the key when a bounded claim starts
 // inside the claim of another writer, or when the writer is not bounded and another
-// writer that is not bounded holds the key. An inheriting writer gets no claim on such a
+// writer that is not bounded holds the key. An inheriting writer gets no claim on such
+// a
 // key instead, and Unclaimed returns the refusal of its writes of that key. The writer
-// takes over each open segment of its claimed keys that no writer holds, when it has the
+// takes over each open segment of its claimed keys that no writer holds, when it has
+// the
 // same clock, type, and version, and every commit of it is durable. The open queues
-// until Run runs it: when ctx ends first, or during a wait, OpenWriter returns the error
+// until Run runs it: when ctx ends first, or during a wait, OpenWriter returns the
+// error
 // of ctx, and the writer never opens.
 func (s *State) OpenWriter(ctx context.Context, cfg WriterConfig) (*Writer, error) {
 	w := &Writer{
@@ -1397,11 +1400,11 @@ func (r *endedRequest) run(s *State) {
 }
 
 // Ended returns true when no writer of the clock of w can stamp the stretch with
-// alignment number n again, and no open one can stamp a time in gap: no open writer of
-// the clock took n last or claims a time in gap, and the clock keeps no stretch n for
-// its next session. A zero gap holds no time. A writer that ends its stretch counts as
-// a writer of n until it takes another number, so Ended can return false for a stretch
-// that has ended, but never true for one that has not.
+// alignment number n again, and none claims a time in gap: no open writer of the clock
+// took n last, and the clock keeps no stretch n for its next session. A later open or
+// handoff can still claim a time in gap. A zero gap holds no time. A writer that ends
+// its stretch counts as a writer of n until it takes another number, so Ended can
+// return false for a stretch that has ended, but never true for one that has not.
 func (w *Writer) Ended(n uint32, gap telem.TimeRange) (bool, error) {
 	w.ended = endedRequest{w: w, number: n, gap: gap}
 	if err := w.call(&w.ended); err != nil {
