@@ -156,7 +156,7 @@ const Trouble = (): ReactElement => {
       {reason != null && (
         <Flex.Box y align="center" gap="small">
           <Status.Summary variant="error" message="CNSA 2.0 proxy not running" />
-          <Text.Text level="small" color={9} center flow>
+          <Text.Text level="small" color={9} flow style={{ textAlign: "center" }}>
             <Core.ProxyReason parts={reason} />
           </Text.Text>
         </Flex.Box>
