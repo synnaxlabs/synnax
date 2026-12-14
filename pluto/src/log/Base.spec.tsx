@@ -439,6 +439,28 @@ describe("log/Base", () => {
       expect(seekProgress).not.toHaveBeenCalled();
     });
 
+    it("should select lines when a live log is pressed at its right edge", () => {
+      const { setState, state, seekProgress } = setupAether({
+        empty: false,
+        scrolling: false,
+        region: REGION,
+        thumb: null,
+      });
+      const { container } = renderLog();
+      press(container, 396, 450);
+      fireEvent.mouseUp(window);
+      expect(seekProgress).not.toHaveBeenCalled();
+      const next = setState.mock.calls.map(
+        ([updater]) =>
+          (typeof updater === "function" ? updater(state) : updater) as Record<
+            string,
+            unknown
+          >,
+      );
+      expect(next.every((s) => s.dragProgress === -1)).toBe(true);
+      expect(next.some((s) => s.selectionStart !== -1)).toBe(true);
+    });
+
     const dragging = () => {
       const aether = setupAether({
         empty: false,
