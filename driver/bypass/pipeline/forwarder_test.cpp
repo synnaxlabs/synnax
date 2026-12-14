@@ -87,10 +87,20 @@ class GatedFactory final : public ::driver::pipeline::WriterFactory {
         /// @brief the size of values at the last commit. A failed commit drops the
         /// values after it, as the Core keeps no write after a failed commit.
         size_t committed_size;
+        bool closed = false;
+
+        void release() {
+            if (this->closed) return;
+            this->closed = true;
+            std::lock_guard lock(this->factory.mu);
+            this->factory.open_writers--;
+        }
 
     public:
         explicit Writer(GatedFactory &factory):
             factory(factory), committed_size(factory.values.size()) {}
+
+        ~Writer() override { this->release(); }
 
         x::errors::Error write(const x::telem::Frame &fr) override {
             std::unique_lock lock(this->factory.mu);
@@ -156,7 +166,10 @@ class GatedFactory final : public ::driver::pipeline::WriterFactory {
             return x::errors::NIL;
         }
 
-        x::errors::Error close() override { return this->close_err; }
+        x::errors::Error close() override {
+            this->release();
+            return this->close_err;
+        }
     };
 
 public:
@@ -218,6 +231,9 @@ private:
     std::vector<x::telem::Timestamp> opened_starts;
     std::vector<std::vector<x::control::Authority>> opened_authorities;
     x::telem::Timestamp held_end = x::telem::Timestamp(0);
+    /// @brief the writers that are open. As in Cesium, an open while another writer
+    /// is open joins its claim, so the Core does not check it for an overlap.
+    size_t open_writers = 0;
 
 public:
     void allow(const size_t frames) {
@@ -290,12 +306,14 @@ public:
         if (this->fail_checks &&
             config.authorities == std::vector<x::control::Authority>{0})
             return {nullptr, freighter::UNREACHABLE};
-        if (config.start != x::telem::Timestamp(0) && config.start <= this->held_end) {
+        if (this->open_writers == 0 && config.start != x::telem::Timestamp(0) &&
+            config.start <= this->held_end) {
             this->overlapped_opens++;
             return {nullptr, x::errors::Error(x::errors::OVERLAP, "")};
         }
         this->opened_starts.push_back(config.start);
         this->opened_authorities.push_back(config.authorities);
+        this->open_writers++;
         return {std::make_unique<Writer>(*this), x::errors::NIL};
     }
 };
