@@ -22,6 +22,8 @@ import {
   planZ,
   responseZ,
 } from "@/impact/types.gen";
+import { type Cached, createWrite } from "@/impact/write";
+import { query } from "@/query";
 import { resource } from "@/resource";
 
 /** A pick for the record of an entry of a plan. */
@@ -54,12 +56,17 @@ const wirePicks = (picks: Pick[] = []): Record<string, Effect> => {
   return byRecord;
 };
 
-/** The transports of a {@link Client}. */
+/** The inputs of a {@link Client}. */
 export interface ClientConfig {
   /** unary sends plans, and retries one that does not reach the Core. */
   unary: UnaryClient;
   /** unaryNoRetry sends applies, so an apply makes one attempt. */
   unaryNoRetry: UnaryClient;
+  /**
+   * cached are the clients whose cached records an apply writes. Without them, the
+   * cache learns of an apply only from the change stream.
+   */
+  cached?: Cached;
 }
 
 /**
@@ -69,10 +76,12 @@ export interface ClientConfig {
 export class Client {
   private readonly unary: UnaryClient;
   private readonly unaryNoRetry: UnaryClient;
+  private readonly cached?: Cached;
 
-  constructor({ unary, unaryNoRetry }: ClientConfig) {
+  constructor({ unary, unaryNoRetry, cached }: ClientConfig) {
     this.unary = unary;
     this.unaryNoRetry = unaryNoRetry;
+    this.cached = cached;
   }
 
   /**
@@ -100,15 +109,22 @@ export class Client {
    * {@link ValidationError} when two picks name one record, and an `AccessDeniedError`
    * that names no record, and writes nothing, when the plan holds a record that the
    * caller cannot retrieve.
+   *
+   * The cached records that change and picks name show the change before the request
+   * leaves, and go back when it fails. What the Core changes with them, such as the
+   * text of a calculation, reaches the cache through the change stream.
    */
-  async apply(change: Change, { token, picks }: ApplyOptions = {}): Promise<Plan> {
-    const res = await this.unaryNoRetry.send(
-      "/impact/apply",
-      { change, token, picks: wirePicks(picks) },
-      applyRequestZ,
-      responseZ,
-    );
-    return res.plan;
+  async apply(change: Change, { token, picks = [] }: ApplyOptions = {}): Promise<Plan> {
+    const { cached } = this;
+    const req = { change, token, picks: wirePicks(picks) };
+    const write = cached == null ? () => [] : createWrite(cached, change, picks);
+    const { plan } = await query.optimistic({
+      rollbacks: write(),
+      commit: async () =>
+        await this.unaryNoRetry.send("/impact/apply", req, applyRequestZ, responseZ),
+    });
+    write();
+    return plan;
   }
 }
 

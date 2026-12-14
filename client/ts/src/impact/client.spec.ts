@@ -59,16 +59,6 @@ const createReadTask = async (ch: channel.Key): Promise<task.Task> => {
   });
 };
 
-/**
- * Reports whether retrieve finds nothing. The client's cache learns of a delete through
- * its change stream, so a caller polls it.
- */
-const isGone = async (retrieve: () => Promise<unknown>): Promise<boolean> =>
-  await retrieve().then(
-    () => false,
-    (e: unknown) => NotFoundError.matches(e),
-  );
-
 const deleteOf = (...keys: channel.Key[]): impact.Change => impact.deleteChannels(keys);
 
 describe("impact", () => {
@@ -88,11 +78,7 @@ describe("impact", () => {
       token: plan.token,
     });
     expect(applied.entries).toEqual(plan.entries);
-    await expect
-      .poll(
-        async () => await isGone(async () => await client.channels.retrieve(ch.key)),
-      )
-      .toBe(true);
+    await expect(client.channels.retrieve(ch.key)).rejects.toThrow(NotFoundError);
   });
 
   it("should apply a delete with no token and return its records", async () => {
@@ -101,11 +87,7 @@ describe("impact", () => {
     const applied = await client.impact.apply(deleteOf(ch.key));
     expect(applied.records).toEqual([channel.resourceID(ch.key)]);
     expect(applied.entries).toEqual([]);
-    await expect
-      .poll(
-        async () => await isGone(async () => await client.channels.retrieve(ch.key)),
-      )
-      .toBe(true);
+    await expect(client.channels.retrieve(ch.key)).rejects.toThrow(NotFoundError);
   });
 
   it("should refuse a stale token with the plan as it is now", async () => {
@@ -137,17 +119,10 @@ describe("impact", () => {
     expect(picks).toEqual([{ record: task.resourceID(tsk.key), effect: "delete" }]);
     const plan = await client.impact.plan(deleteOf(ch.key), { picks });
     await client.impact.apply(deleteOf(ch.key), { token: plan.token, picks });
-    await expect
-      .poll(
-        async () =>
-          await isGone(async () => await client.tasks.retrieve({ key: tsk.key })),
-      )
-      .toBe(true);
-    await expect
-      .poll(
-        async () => await isGone(async () => await client.channels.retrieve(ch.key)),
-      )
-      .toBe(true);
+    await expect(client.tasks.retrieve({ key: tsk.key })).rejects.toThrow(
+      NotFoundError,
+    );
+    await expect(client.channels.retrieve(ch.key)).rejects.toThrow(NotFoundError);
   });
 
   it("should refuse a plan that holds a record that the caller cannot retrieve", async () => {
@@ -198,9 +173,7 @@ describe("impact", () => {
       expect(planned.entries).toEqual([]);
       const applied = await client.impact.apply(change, { token: planned.token });
       expect(applied).toEqual(planned);
-      await expect
-        .poll(async () => (await client.channels.retrieve(ch.key)).group)
-        .toBeUndefined();
+      expect((await client.channels.retrieve(ch.key)).group).toBeUndefined();
       await expect(client.impact.plan(change)).rejects.toThrow(NotFoundError);
     });
 
@@ -220,9 +193,7 @@ describe("impact", () => {
       expect(planned.entries).toEqual([]);
       const applied = await client.impact.apply(change, { token: planned.token });
       expect(applied).toEqual(planned);
-      await expect
-        .poll(async () => (await client.channels.retrieve(ch.key)).group)
-        .toEqual(g.key);
+      expect((await client.channels.retrieve(ch.key)).group).toEqual(g.key);
     });
 
     it("should rename a channel", async () => {
@@ -238,9 +209,7 @@ describe("impact", () => {
       expect(planned.entries).toEqual([]);
       const applied = await client.impact.apply(change, { token: planned.token });
       expect(applied).toEqual(planned);
-      await expect
-        .poll(async () => (await client.channels.retrieve(ch.key)).name)
-        .toEqual(name);
+      expect((await client.channels.retrieve(ch.key)).name).toEqual(name);
     });
 
     it("should refuse the token of a channel rename to another name", async () => {
@@ -294,9 +263,7 @@ describe("impact", () => {
       expect(planned.entries).toEqual([]);
       const applied = await client.impact.apply(change, { token: planned.token });
       expect(applied).toEqual(planned);
-      await expect
-        .poll(async () => (await client.groups.retrieve({ key: g.key })).name)
-        .toEqual(name);
+      expect((await client.groups.retrieve({ key: g.key })).name).toEqual(name);
     });
 
     it("should move a channel folder into a channel folder", async () => {
@@ -311,9 +278,9 @@ describe("impact", () => {
       expect(planned.entries).toEqual([]);
       const applied = await client.impact.apply(change, { token: planned.token });
       expect(applied).toEqual(planned);
-      await expect
-        .poll(async () => (await client.groups.retrieve({ key: g.key })).parent)
-        .toEqual(group.resourceID(parent.key));
+      expect((await client.groups.retrieve({ key: g.key })).parent).toEqual(
+        group.resourceID(parent.key),
+      );
     });
 
     it("should refuse the token of a folder rename to another name", async () => {
