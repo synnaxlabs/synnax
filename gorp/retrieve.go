@@ -407,7 +407,8 @@ func (f Filter[K, E]) read(
 	if match && err == nil {
 		e, err = s.decode(reader.snap, value)
 	}
-	if match && err == nil {
+	// A direct sink returns no entry: its read has nothing that can reject one.
+	if match && err == nil && e != nil {
 		match, err = f.matchEval(ctx, *e, encoded, value)
 	}
 	if err = errors.Combine(err, closer.Close()); err != nil {

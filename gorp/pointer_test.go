@@ -236,9 +236,9 @@ var _ = Describe("Pointer entries", func() {
 				iter := MustSucceed(gorp.WrapReader[int32, *pointerEntry](db).
 					OpenIterator(gorp.IterOptions{}))
 				Expect(iter.First()).To(BeTrue())
-				first := *iter.Value()
+				first := iter.Value()
 				Expect(iter.Next()).To(BeTrue())
-				second := *iter.Value()
+				second := iter.Value()
 				Expect(iter.Close()).To(Succeed())
 				Expect(first).ToNot(BeIdenticalTo(second))
 				Expect(first).To(Equal(&pointerEntry{ID: 1, Name: "a"}))
