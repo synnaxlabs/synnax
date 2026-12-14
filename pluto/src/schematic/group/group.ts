@@ -682,7 +682,8 @@ const holds = (position: xy.XY, wall: schematic.Wall, at: xy.XY): boolean => {
  * containerAt returns the key of the nearest container whose wall holds the point, or
  * null when none does. The nearest is the one inside the most groups, then the
  * smallest. A container never holds itself or a node inside it, so skip names the node
- * that looks for a container.
+ * that looks for a container. A pinned container takes no node, as a locked one acts
+ * as the canvas.
  */
 export const containerAt = (
   nodes: readonly schematic.Node[],
@@ -690,11 +691,13 @@ export const containerAt = (
   skip?: string,
 ): string | null => {
   const parentOf = buildParentOf(nodes);
+  const locked = lockedOf(nodes);
   let best: { key: string; depth: number; area: number } | null = null;
   for (const node of nodes) {
     const { config, key } = node;
     if (!isContainer(config) || key === skip) continue;
     if (skip != null && isInside(key, skip, parentOf)) continue;
+    if (locked.has(key) || underLocked(key, parentOf, locked)) continue;
     if (!holds(node.position, config.wall, at)) continue;
     const depth = depthOf(key, parentOf);
     const area = config.wall.dimensions.width * config.wall.dimensions.height;
@@ -718,7 +721,8 @@ const reparent = (key: string, parent: string | null): schematic.Action =>
  * settleActions returns the actions that put each moved node in the nearest container
  * whose wall holds its center, and take it out of a container whose wall no longer
  * holds it. A member of a group that is not a container stays in its group, as a drag
- * inside a group moves its member within it.
+ * inside a group moves its member within it, and so does a member that moved with its
+ * container.
  */
 export const settleActions = ({
   nodes,
@@ -726,10 +730,12 @@ export const settleActions = ({
   centerOf,
 }: SettleParams): schematic.Action[] => {
   const byKey = new Map(nodes.map((n) => [n.key, n]));
+  const travelled = new Set(moved);
   return unique.unique(moved).flatMap((key) => {
     const node = byKey.get(key);
     if (node == null) return [];
     const parent = node.parent ?? null;
+    if (parent != null && travelled.has(parent)) return [];
     if (parent != null && !isContainer(byKey.get(parent)?.config)) return [];
     const center = centerOf(key);
     if (center == null) return [];
