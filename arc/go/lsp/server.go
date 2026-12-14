@@ -144,7 +144,7 @@ func (c Config) Override(other Config) Config {
 
 // Validate implements config.Config.
 func (c Config) Validate() error {
-	v := validate.New("arc.lsp")
+	v := validate.New()
 	v.NotNil("new_root", c.NewRoot)
 	return v.Error()
 }

@@ -81,7 +81,7 @@ type Config struct {
 // validate returns an error that wraps validate.ErrValidation when a field of c is not
 // set.
 func (c Config) validate() error {
-	v := validate.New("checkpoint.Config")
+	v := validate.New()
 	v.NotNil("fs", c.FS)
 	v.Positive("log_size", c.LogSize)
 	v.NotNil("on_prepared", c.OnPrepared)

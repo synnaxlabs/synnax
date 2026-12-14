@@ -59,7 +59,7 @@ func (cfg GCConfig) Override(other GCConfig) GCConfig {
 
 // Validate implements config.Config.
 func (cfg GCConfig) Validate() error {
-	v := validate.New("cesium.gc_config")
+	v := validate.New()
 	v.Positive("gc_try_interval", cfg.TryInterval)
 	v.Positive("gc_threshold", cfg.Threshold)
 	v.Positive("max_goroutine", cfg.MaxGoroutine)

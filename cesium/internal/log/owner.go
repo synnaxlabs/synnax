@@ -165,7 +165,7 @@ func (c Config) withDefaults() Config {
 // validate returns an error that wraps validate.ErrValidation when a field of c is not
 // set or not valid.
 func (c Config) validate() error {
-	v := validate.New("log.Config")
+	v := validate.New()
 	v.NotNil("fs", c.FS)
 	v.NotNil("executor", c.Executor)
 	v.NotNil("on_durable", c.OnDurable)

@@ -98,7 +98,7 @@ var _ config.Config[WriterConfig] = WriterConfig{}
 
 // Validate implements config.Config.
 func (c WriterConfig) Validate() error {
-	v := validate.New("cesium.writer_config")
+	v := validate.New()
 	v.NotEmptySlice("channels", c.Channels)
 	v.Ternary("clock", c.Clock == 0, "must be set")
 	v.NotNil("enable_auto_commit", c.EnableAutoCommit)

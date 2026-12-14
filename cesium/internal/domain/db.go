@@ -111,7 +111,7 @@ var _ config.Config[Config] = Config{}
 
 // Validate implements config.Config.
 func (c Config) Validate() error {
-	v := validate.New("domain")
+	v := validate.New()
 	v.Positive("file_size", c.FileSize)
 	// FileSize holds 80% of the configured size, and file offsets are 32-bit.
 	v.Ternaryf(
