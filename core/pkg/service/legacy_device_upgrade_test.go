@@ -180,112 +180,65 @@ func storeReleasedDevices(
 	}
 }
 
+// legacyRow is one legacy device, as a v0.62 Core stores it.
+type legacyRow struct {
+	key, location, make, model, name string
+	properties                       map[string]any
+}
+
+func (r legacyRow) device() device.Device {
+	return device.Device{
+		Key:        r.key,
+		Location:   r.location,
+		Make:       r.make,
+		Model:      r.model,
+		Name:       r.name,
+		Properties: r.properties,
+	}
+}
+
 // legacyDevicesOfEveryMake returns one legacy device of each make that a typed table
 // took over, and one of a make that none did.
 func legacyDevicesOfEveryMake() []device.Device {
-	return []device.Device{
+	type props = map[string]any
+	canKey := uuid.New().String()
+	rows := []legacyRow{
 		{
-			Key:        "weather-api",
-			Location:   "api.example.com:8443",
-			Make:       "http",
-			Model:      "HTTP server",
-			Name:       "Weather API",
-			Properties: map[string]any{"version": 1, "secure": false},
+			"weather-api", "api.example.com:8443", "http", "HTTP server", "Weather API",
+			props{"version": 1, "secure": false},
 		},
 		{
-			Key:        "plant-kafka",
-			Location:   "Kafka",
-			Make:       "kafka",
-			Model:      "Kafka",
-			Name:       "Plant Kafka",
-			Properties: map[string]any{"brokers": []any{"a.local:9092"}},
+			"plant-kafka", "Kafka", "kafka", "Kafka", "Plant Kafka",
+			props{"brokers": []any{"a.local:9092"}},
+		},
+		{"plant-mqtt", "broker.local", "mqtt", "MQTT broker", "Plant MQTT", props{}},
+		{
+			"plant-sift", "Sift", "sift", "Sift", "Production",
+			props{"uri": "https://api.siftstack.com"},
 		},
 		{
-			Key:        "plant-mqtt",
-			Location:   "broker.local",
-			Make:       "mqtt",
-			Model:      "MQTT broker",
-			Name:       "Plant MQTT",
-			Properties: map[string]any{},
+			"pump-opc", "opc.tcp://localhost:4840", "opc", "OPC UA", "Pump OPC",
+			props{"connection": props{"endpoint": "opc.tcp://localhost:4840"}},
 		},
 		{
-			Key:        "plant-sift",
-			Location:   "Sift",
-			Make:       "sift",
-			Model:      "Sift",
-			Name:       "Production",
-			Properties: map[string]any{"uri": "https://api.siftstack.com"},
+			"pump-modbus", "127.0.0.1:502", "modbus", "Modbus", "Pump Modbus",
+			props{"connection": props{"host": "127.0.0.1", "port": 502}},
 		},
+		{"ethercat_slave_1", "eth0", "ethercat", "slave", "EL3104", props{
+			"network":  "eth0",
+			"position": 0,
+			"serial":   1,
+			"pdos":     props{"inputs": []any{}, "outputs": []any{}},
+		}},
 		{
-			Key:      "pump-opc",
-			Location: "opc.tcp://localhost:4840",
-			Make:     "opc",
-			Model:    "OPC UA",
-			Name:     "Pump OPC",
-			Properties: map[string]any{"connection": map[string]any{
-				"endpoint": "opc.tcp://localhost:4840",
-			}},
+			"470010001", "LJM_ctUSB", "LabJack", "LJM_dtT7", "T7",
+			props{"identifier": "t7"},
 		},
-		{
-			Key:      "pump-modbus",
-			Location: "127.0.0.1:502",
-			Make:     "modbus",
-			Model:    "Modbus",
-			Name:     "Pump Modbus",
-			Properties: map[string]any{"connection": map[string]any{
-				"host": "127.0.0.1",
-				"port": 502,
-			}},
-		},
-		{
-			Key:      "ethercat_slave_1",
-			Location: "eth0",
-			Make:     "ethercat",
-			Model:    "slave",
-			Name:     "EL3104",
-			Properties: map[string]any{
-				"network":  "eth0",
-				"position": 0,
-				"serial":   1,
-				"pdos": map[string]any{
-					"inputs":  []any{},
-					"outputs": []any{},
-				},
-			},
-		},
-		{
-			Key:        "470010001",
-			Location:   "LJM_ctUSB",
-			Make:       "LabJack",
-			Model:      "LJM_dtT7",
-			Name:       "T7",
-			Properties: map[string]any{"identifier": "t7"},
-		},
-		{
-			Key:        "01BB4F2A",
-			Location:   "Dev1",
-			Make:       "NI",
-			Model:      "NI 9205",
-			Name:       "Module",
-			Properties: map[string]any{"resource_name": "Dev1"},
-		},
-		{
-			Key:        uuid.New().String(),
-			Location:   "can0",
-			Make:       "can",
-			Model:      "can",
-			Name:       "Engine bus",
-			Properties: map[string]any{"port": "can0"},
-		},
-		{
-			Key:        "acme-1",
-			Location:   "bench",
-			Make:       "Acme",
-			Model:      "Widget",
-			Name:       "Custom",
-			Properties: map[string]any{"anything": 1.0},
-		},
+		{"01BB4F2A", "Dev1", "NI", "NI 9205", "Module", props{"resource_name": "Dev1"}},
+		{canKey, "can0", "can", "can", "Engine bus", props{"port": "can0"}},
+		{"acme-1", "bench", "Acme", "Widget", "Custom", props{"anything": 1.0}},
 	}
+	return lo.Map(rows, func(r legacyRow, _ int) device.Device { return r.device() })
 }
 
 // typedCounts returns the number of records in each typed table that a legacy device
