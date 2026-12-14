@@ -1428,18 +1428,21 @@ class Forwarder {
         );
     }
 
-    /// @brief waits until the frames of other forwarders that come before fr on its
-    /// channels reach the Core. header gives the index of each channel. An open writer
-    /// does not wait for the drainer, which the Core refuses while the writer holds the
-    /// channels.
-    bool wait_frame(const x::telem::Frame &fr, const spool::Header &header) {
+    /// @brief waits until the frames of other forwarders that come before fr on
+    /// channels, or on all channels of fr when null, reach the Core. header gives the
+    /// index of each channel. An open writer does not wait for the drainer, which the
+    /// Core refuses while the writer holds the channels.
+    bool wait_frame(
+        const x::telem::Frame &fr,
+        const spool::Header &header,
+        const std::vector<std::uint32_t> *channels = nullptr
+    ) {
         if (this->order == nullptr || this->order->empty()) return true;
         const auto time = spool::first_timestamp(header, fr);
         if (!time) return true;
+        if (channels == nullptr) channels = fr.channels.get();
         return this->wait_turn(
-            [&] {
-                return this->order->blocked(this->owner, *fr.channels, *time, false);
-            },
+            [&] { return this->order->blocked(this->owner, *channels, *time, false); },
             *time
         );
     }
@@ -1469,7 +1472,13 @@ class Forwarder {
         if (this->order == nullptr || this->order->empty()) return true;
         if (const auto *fr = std::get_if<x::telem::Frame>(&entry.op)) {
             const auto *h = this->channel_header();
-            return h == nullptr || this->wait_frame(*fr, *h);
+            if (h == nullptr) return true;
+            // The Core ignores the channels that the task did not hold at the write, so
+            // the frame waits only for the earlier frames of the ones it held.
+            if (entry.held == Held::NONE) return true;
+            if (entry.held == Held::SOME)
+                return this->wait_frame(*fr, *h, entry.extra->held.channels.get());
+            return this->wait_frame(*fr, *h);
         }
         const auto *auth = std::get_if<::driver::pipeline::Authorities>(&entry.op);
         if (auth == nullptr) return true;
