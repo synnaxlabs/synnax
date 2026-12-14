@@ -1893,9 +1893,14 @@ TEST(HTTPWriteTask, NewerCommandEndsRetryWhileOtherEndpointSends) {
     x::telem::Frame newer(2);
     newer.emplace(synnax::channel::Key(1), x::telem::Series(2.0));
     newer.emplace(synnax::channel::Key(2), x::telem::Series(3.0));
+    const auto before = count_requests_for_path(server.received_requests(), "/api/a");
     ASSERT_NIL(sink->write(newer));
     const auto bodies = bodies_for_path(server.received_requests(), "/api/a");
-    EXPECT_EQ(std::ranges::count(bodies, R"({"value":1})"), 2);
+    // One more retry can start before the write does.
+    EXPECT_LE(
+        static_cast<size_t>(std::ranges::count(bodies, R"({"value":1})")),
+        before + 1
+    );
     EXPECT_EQ(bodies.back(), R"({"value":2})");
 }
 
