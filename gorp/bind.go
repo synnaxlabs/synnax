@@ -115,9 +115,8 @@ func resetIn[T any](s *[]T, n int) {
 }
 
 // blockSize is the most pointer entries that a read allocates at once. A query that
-// keeps
-// no entry after it ends doubles each next block instead, since no kept entry holds a
-// large block alive.
+// keeps no entry after it ends doubles each next block instead, since no kept entry
+// holds a large block alive.
 const blockSize = 32
 
 // newBlock returns an addressable array of n values of typ. An array of at most
