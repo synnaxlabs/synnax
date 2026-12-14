@@ -589,6 +589,26 @@ first_timestamp(const Header &header, const x::telem::Frame &fr) {
     return first ? first : range_start;
 }
 
+std::optional<x::telem::Timestamp>
+end_timestamp(const Header &header, const x::telem::Frame &fr) {
+    std::set<std::uint32_t> indexes;
+    for (std::size_t i = 0; i < header.channels.size(); i++)
+        if (header.indexes[i] == header.channels[i]) indexes.insert(header.channels[i]);
+    std::optional<x::telem::Timestamp> last;
+    std::optional<x::telem::Timestamp> range_end;
+    for (std::size_t i = 0; i < fr.size(); i++) {
+        const auto &series = fr.series->at(i);
+        if (indexes.contains(fr.channels->at(i)) && !series.empty()) {
+            const auto ts = x::telem::Timestamp(series.at<std::int64_t>(-1) + 1);
+            if (!last || ts > *last) last = ts;
+        }
+        const auto end = series.time_range.end;
+        if (end != x::telem::Timestamp(0) && (!range_end || end > *range_end))
+            range_end = end;
+    }
+    return last ? last : range_end;
+}
+
 std::pair<std::uint64_t, x::errors::Error>
 disk_available(const std::filesystem::path &dir) {
 #ifdef _WIN32

@@ -141,6 +141,12 @@ struct Header {
 std::optional<x::telem::Timestamp>
 first_timestamp(const Header &header, const x::telem::Frame &fr);
 
+/// @returns one past the latest sample of an index channel in fr, or the latest time
+/// range end of its series when it holds no index sample, or std::nullopt when it has
+/// neither.
+std::optional<x::telem::Timestamp>
+end_timestamp(const Header &header, const x::telem::Frame &fr);
+
 /// @brief a segment file that the spool set aside because it failed its checks.
 struct BadSegment {
     /// @brief the path of the file after the spool renamed it.

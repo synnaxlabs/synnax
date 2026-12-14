@@ -2049,4 +2049,29 @@ TEST(FirstTimestampTest, ReadsTheIndexOrTheTimeRange) {
     bare.emplace(2, x::telem::Series(1.5f));
     ASSERT_FALSE(first_timestamp(header, bare).has_value());
 }
+
+/// @brief it should find one past the last timestamp of a frame in its index channels,
+/// or the end of the time ranges of its series without one.
+TEST(EndTimestampTest, ReadsTheIndexOrTheTimeRange) {
+    const Header header{
+        .channels = {1, 2},
+        .indexes = {1, 1},
+        .data_types = {x::telem::TIMESTAMP_T, x::telem::FLOAT32_T},
+    };
+    x::telem::Frame indexed;
+    indexed.emplace(
+        1,
+        x::telem::Series(std::vector{x::telem::Timestamp(30), x::telem::Timestamp(40)})
+    );
+    indexed.emplace(2, x::telem::Series(std::vector{1.5f, 2.5f}));
+    ASSERT_EQ(end_timestamp(header, indexed), x::telem::Timestamp(41));
+    x::telem::Frame unindexed;
+    auto series = x::telem::Series(1.5f);
+    series.time_range = {x::telem::Timestamp(20), x::telem::Timestamp(25)};
+    unindexed.emplace(2, std::move(series));
+    ASSERT_EQ(end_timestamp(header, unindexed), x::telem::Timestamp(25));
+    x::telem::Frame bare;
+    bare.emplace(2, x::telem::Series(1.5f));
+    ASSERT_FALSE(end_timestamp(header, bare).has_value());
+}
 }
