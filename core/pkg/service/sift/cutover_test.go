@@ -184,7 +184,7 @@ var _ = Describe("DeviceMigration", func() {
 				Name:       "Production",
 				Properties: props(),
 			}
-			prev := device.Status{
+			prev := legacydevicev2.Status{
 				Owner:   new(dev.ResourceID()),
 				Name:    dev.Name,
 				Time:    telem.TimeStamp(42),
@@ -194,7 +194,7 @@ var _ = Describe("DeviceMigration", func() {
 			Expect(gorp.WrapWriter[device.Key, device.Device](db).Set(ctx, dev)).
 				To(Succeed())
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return statusSvc.NewWriter(tx).Set(ctx, &prev)
+				return statusSvc.NewMigrationWriter(tx).Set(ctx, prev.ToAny())
 			})).To(Succeed())
 			run(ctx)
 			e := MustSucceed(retrieve(ctx, dev))
@@ -212,7 +212,7 @@ var _ = Describe("DeviceMigration", func() {
 			Expect(got.Details.Environment).To(Equal(e.Key))
 			Expect(got.Details.Rack).To(Equal(rackKey))
 			Expect(deviceSvc.NewRetrieve().
-				Where(device.MatchKeys(dev.Key)).
+				Where(gorp.MatchKeys[device.Key, device.Device](dev.Key)).
 				Exists(ctx, db)).To(BeFalse())
 		},
 		Entry("no API key", func() map[string]any {
