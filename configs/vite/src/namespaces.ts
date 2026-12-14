@@ -97,8 +97,8 @@ const isEntry = (value: unknown): value is ExportEntry =>
  * `./package.json` entry, one `./<name>` entry for each of `directories` that points at
  * `./dist/<name>/index.js`, and one `./<namespace>` entry for each namespace that
  * `src/index.ts` exports, which points at the namespace's own file. Other subpaths are
- * sorted. Throws when a directory has
- * no `src/<name>/index.ts`, or when a namespace has the name of a directory.
+ * sorted. Throws when a directory has no `src/<name>/index.ts`, or when a namespace has
+ * the name of a directory.
  */
 export const namespaceExports = (
   root: string,
