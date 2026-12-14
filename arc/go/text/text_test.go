@@ -7782,6 +7782,52 @@ time.wait(duration=500ms) -> output`
 			)
 
 			It(
+				"Targets an outer stage named like the key of an inner step with no name",
+				func(ctx SpecContext) {
+					resolver := []symbol.Symbol{
+						{
+							Name: "trigger",
+							Kind: symbol.KindChannel,
+							Type: types.Chan(types.U8()),
+							ID:   20009,
+						},
+						{
+							Name: "ch",
+							Kind: symbol.KindChannel,
+							Type: types.Chan(types.U8()),
+							ID:   20010,
+						},
+					}
+					inter := mustAnalyze(ctx, `
+				sequence main {
+				    stage step_1 {
+				        trigger == 1 => next
+				    }
+				    sequence inner {
+				        stage a {
+				            trigger == 2 => next
+				        }
+				        1 -> ch
+				        stage b {
+				            trigger == 3 => step_1
+				        }
+				    }
+				}`+runMain, resolver...)
+					main := findTopLevelScope(inter, "main")
+					Expect(main.Transitions).To(ContainElement(
+						HaveField(
+							"Target.Variant",
+							Equal(ir.StepTarget{Key: "step_1"}),
+						),
+					))
+					inner := findMember(main, "inner").Scope
+					Expect(inner).ToNot(BeNil())
+					Expect(inner.Transitions).To(HaveLen(2),
+						"inner must carry only a's => next and the flow's completion")
+				},
+			)
+
+			It(
 				"Emits exactly one transition per flow step that ends in an explicit => X (no auto-wire duplicate)",
 				func(ctx SpecContext) {
 					// Regression guard: before the auto-wire-suppression fix,

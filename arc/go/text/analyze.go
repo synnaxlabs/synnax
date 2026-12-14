@@ -85,6 +85,9 @@ type seqFrame struct {
 	// (stage name, nested sequence name, or synthesized step_N). Used to
 	// validate transition targets and resolve `=> next`.
 	memberKeys []string
+	// names holds the member keys that the source declares by name. Only these can be
+	// the target of `=> X`, so a synthesized step key never shadows an outer stage.
+	names set.Set[string]
 	// activeIdx is the index into memberKeys currently being analyzed.
 	activeIdx int
 	// transitions accumulates the scope's transitions in source order.
@@ -294,8 +297,12 @@ func declaredKey(sym *symbol.Symbol) uint32 {
 }
 
 // pushSeq declares a new sequential frame with the given member keys.
-func (s *shellBuilder) pushSeq(name string, memberKeys []string) *seqFrame {
-	frame := &seqFrame{name: name, memberKeys: memberKeys}
+func (s *shellBuilder) pushSeq(
+	name string,
+	memberKeys []string,
+	names set.Set[string],
+) *seqFrame {
+	frame := &seqFrame{name: name, memberKeys: memberKeys, names: names}
 	s.stack = append(s.stack, frame)
 	return frame
 }
@@ -358,12 +365,12 @@ func (s *shellBuilder) addCompletion(on ir.Handle, kind ir.EdgeKind) {
 }
 
 // resolveTargetFrame walks the shell stack innermost-first and returns the
-// first frame whose memberKeys contain name, or nil if none does. This
+// first frame that declares a member with name, or nil if none does. This
 // implements the lexical-scope rule for `=> X`: innermost enclosing sequence
 // that has X as a member wins (so local names shadow outer ones).
 func (s *shellBuilder) resolveTargetFrame(name string) *seqFrame {
 	for _, v := range slices.Backward(s.stack) {
-		if slices.Contains(v.memberKeys, name) {
+		if v.names.Contains(name) {
 			return v
 		}
 	}
@@ -3587,6 +3594,8 @@ func analyzeOutputRoutingTable(
 type stepInfo struct {
 	key  string
 	item parser.IBodyItemContext
+	// named is true when the source declares the step by name.
+	named bool
 }
 
 // collectStepKeys pre-scans a sequence's items to compute their member keys.
@@ -3608,14 +3617,15 @@ func collectStepKeys(items []parser.IBodyItemContext) []stepInfo {
 			continue
 		}
 		key := stepName(item)
-		if key == "" {
+		named := key != ""
+		if !named {
 			key = fmt.Sprintf("step_%d", i)
 			// A declared name has no "$", so the key cannot match one.
 			if names.Contains(key) {
 				key = "$" + key
 			}
 		}
-		steps = append(steps, stepInfo{key: key, item: item})
+		steps = append(steps, stepInfo{key: key, item: item, named: named})
 	}
 	return steps
 }
@@ -3752,12 +3762,18 @@ func lowerSequence(
 		scope.Strata = []ir.Members{vm}
 	}
 	steps := collectStepKeys(items)
-	memberKeys := make([]string, len(steps))
+	var (
+		memberKeys = make([]string, len(steps))
+		names      = make(set.Set[string], len(steps))
+	)
 	for i, s := range steps {
 		memberKeys[i] = s.key
+		if s.named {
+			names.Add(s.key)
+		}
 	}
 
-	frame := shell.pushSeq(seqName, memberKeys)
+	frame := shell.pushSeq(seqName, memberKeys, names)
 	frame.escalatesCompletion = step
 	defer shell.popSeq()
 	defer shell.ownExits(nil)()
