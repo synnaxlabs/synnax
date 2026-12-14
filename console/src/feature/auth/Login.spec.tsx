@@ -586,14 +586,17 @@ describe("Auth login", () => {
     expect(note().classList).toContain(GHOST);
   });
 
-  it("should give why the CNSA 2.0 proxy did not start on a cnsa2 Core's form", async () => {
+  it("should give why the CNSA 2.0 proxy did not start after the user goes back", async () => {
     runtime.tlsProxyError = TLS_PROXY_ERROR;
     onTestFinished(() => {
       runtime.tlsProxyError = undefined;
     });
     await renderLogin({ ...ALPHA, insecure: false, cnsa2: true });
+    fireEvent.click(await screen.findByText(BETA.name));
+    await screen.findByDisplayValue("grace");
+    fireEvent.click(getBySelector(document.body, BACK));
     fireEvent.click(await screen.findByText(ALPHA.name));
-    await screen.findByLabelText(USERNAME_LABEL);
+    await screen.findByDisplayValue("ada");
     expect(getBySelector(document.body, ERROR).textContent).toBe(
       `The Console's CNSA 2.0 proxy did not start: ${TLS_PROXY_ERROR}. ` +
         "Restart the Console after you fix it.",

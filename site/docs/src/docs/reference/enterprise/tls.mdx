@@ -286,9 +286,10 @@ TLS of the webview.
 
 If the Console cannot read the file, if a PEM block in it is damaged, or if the file has
 no PEM certificate, such as a DER file or an empty file, the proxy does not start.
-**Security** then shows "CNSA 2.0 proxy not running", and a `cnsa2` Core shows
-**Unreachable**. Hold the pointer on **Security**, or on the status of the Core, to see
-the reason. See
+**Security** then has a warning border, or a red border when **TLS (CNSA 2.0)** is
+selected, and a `cnsa2` Core shows **Unreachable**. Hold the pointer on **Security**, or
+on the status of the Core, to see the reason. The login form and the startup screen of a
+`cnsa2` Core also show it. See
 [troubleshooting](/reference/enterprise/troubleshooting#cnsa-20-proxy-not-running).
 
 Make sure that the path is correct, that the Console can read the file, and that the

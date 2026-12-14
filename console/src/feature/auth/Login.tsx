@@ -180,7 +180,7 @@ export const Login = (): ReactElement => {
   const proxyError = Session.Core.proxyErrorOf(
     servingCore == null ? selectedCore?.cnsa2 : undefined,
   );
-  const message = left ? undefined : (proxyError ?? errorMessage(status));
+  const message = proxyError ?? (left ? undefined : errorMessage(status));
   const { password: passwordAccepted, oidc: oidcAccepted } =
     Core.useAcceptedMethods(target);
   const loadedProviders = Core.useProviders(target, oidcAccepted);
