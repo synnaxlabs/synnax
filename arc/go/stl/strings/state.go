@@ -14,8 +14,9 @@ import "github.com/synnaxlabs/x/errors"
 const (
 	// MaxBytes is the most bytes of transient strings a ProgramState holds at once.
 	// Clear and Release free them. Each handle also counts HandleBytes, which keeps
-	// transient handles below the literal handle base. In one cycle, the string outputs
-	// of a node may also pass the string inputs it loaded by at most MaxBytes.
+	// transient handles below the literal handle base. At each sample of a cycle, the
+	// string outputs of a node so far may also pass the string inputs it loaded so far
+	// by at most MaxBytes, or the cycle fails with ErrLimit.
 	MaxBytes = 16 << 20
 	// HandleBytes is the cost that each transient handle adds to MaxBytes.
 	HandleBytes = 64

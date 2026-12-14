@@ -143,18 +143,18 @@ var _ = Describe("Clock end check", func() {
 				hold.Free()
 				Eventually(done).Should(BeClosed())
 			})
-			Eventually(hold.held).Should(BeClosed())
+			Eventually(ctx, hold.held).Should(BeClosed())
 			opened := make(chan *storageWriter, 1)
 			go func() {
 				defer GinkgoRecover()
 				opened <- MustSucceed(db.OpenWriter(ctx, data()))
 			}()
 			var d *storageWriter
-			Eventually(opened).Should(Receive(&d))
+			Eventually(ctx, opened).Should(Receive(&d))
 			DeferCleanup(func() { Expect(d.Close()).To(Succeed()) })
 			Consistently(done).ShouldNot(BeClosed(), "the hold did not catch the end")
 			hold.Free()
-			Eventually(done).Should(BeClosed())
+			Eventually(ctx, done).Should(BeClosed())
 			Expect(err).To(
 				MatchError(control.ErrUnauthorized),
 				"ended the domain of an index after another session took a data "+
@@ -193,7 +193,7 @@ var _ = Describe("Clock end check", func() {
 			hold.Free()
 			Eventually(ended).Should(BeClosed())
 		})
-		Eventually(hold.held).Should(BeClosed())
+		Eventually(ctx, hold.held).Should(BeClosed())
 		var (
 			next    *storageWriter
 			nextErr error
@@ -222,8 +222,8 @@ var _ = Describe("Clock end check", func() {
 		})
 		Consistently(ended).ShouldNot(BeClosed(), "the hold did not catch the end")
 		hold.Free()
-		Eventually(ended).Should(BeClosed())
-		Eventually(wrote).Should(BeClosed())
+		Eventually(ctx, ended).Should(BeClosed())
+		Eventually(ctx, wrote).Should(BeClosed())
 		Expect(nextErr).ToNot(HaveOccurred())
 		Expect(next.Commit(ctx)).To(Equal(11*telem.SecondTS + 1))
 		fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, iX, d1))
@@ -269,7 +269,7 @@ var _ = Describe("Clock end check", func() {
 			hold.Free()
 			Eventually(done).Should(BeClosed())
 		})
-		Eventually(hold.held).Should(BeClosed())
+		Eventually(ctx, hold.held).Should(BeClosed())
 		opened := make(chan *storageWriter, 1)
 		go func() {
 			defer GinkgoRecover()
@@ -285,9 +285,9 @@ var _ = Describe("Clock end check", func() {
 		during := d != nil
 		Consistently(done).ShouldNot(BeClosed(), "the hold did not catch the end")
 		hold.Free()
-		Eventually(done).Should(BeClosed())
+		Eventually(ctx, done).Should(BeClosed())
 		if !during {
-			Eventually(opened).Should(Receive(&d))
+			Eventually(ctx, opened).Should(Receive(&d))
 		}
 		DeferCleanup(func() { Expect(d.Close()).To(Succeed()) })
 		if during {

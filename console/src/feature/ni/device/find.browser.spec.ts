@@ -24,7 +24,7 @@ import {
 
 const client = createTestClient();
 
-describe("NI.Device.TYPED_HARDWARE find view", () => {
+describe("NI.Device.HARDWARE find view", () => {
   it("should list typed devices and configure the one the user picks", async () => {
     const rack = await createRunningRack(client, NI.Device.INTEGRATION_KEY);
     const dev = await client.ni.devices.create({
@@ -42,7 +42,7 @@ describe("NI.Device.TYPED_HARDWARE find view", () => {
     });
     const { result } = await renderModalOpener(
       Device.useFindModal,
-      [{ hardware: NI.Device.TYPED_HARDWARE }],
+      [{ hardware: NI.Device.HARDWARE }],
       { client },
     );
     expect(await screen.findByText(configured.name)).toBeTruthy();

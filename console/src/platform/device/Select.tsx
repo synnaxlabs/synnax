@@ -9,7 +9,7 @@
 
 import "@/platform/device/Select.css";
 
-import type { device, resource } from "@synnaxlabs/client";
+import type { resource } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Form } from "@synnaxlabs/lyra/form";
@@ -27,19 +27,19 @@ import {
   useHandleChange,
 } from "@/platform/device/useHandleChange";
 
-const root = deep.path<{ config: { device: device.Key } }>();
+const root = deep.path<{ config: { device: string } }>();
 
 export interface SelectConnect {
   /** What the action connects, such as "OPC UA server". */
   title: string;
   /** Opens the connect flow. Resolves with the device to select, or null. */
-  open: () => Promise<device.Key | null>;
+  open: () => Promise<string | null>;
   /** The type that the connect flow creates. Devices when absent. */
   resource?: resource.ID;
 }
 
 interface ConnectButtonProps extends SelectConnect {
-  onChange: (key: device.Key) => void;
+  onChange: (key: string) => void;
 }
 
 const ConnectButton = ({ title, open, onChange }: ConnectButtonProps): ReactElement => {
@@ -86,17 +86,17 @@ export interface SelectProps extends Pick<
   Input.ItemProps,
   "showLabel" | "showHelpText"
 > {
-  onConfigure: (deviceKey: device.Key) => void;
+  onConfigure: (deviceKey: string) => void;
   emptyContent?: string;
   label?: string;
   /** What the select calls a device, such as "connection". */
   resourceName?: string;
-  path?: deep.Target<device.Key | undefined>;
+  path?: deep.Target<string | undefined>;
   icon: Icon.ReactElement;
   /** Adds an action below the list that connects a device and selects it. */
   connect?: SelectConnect;
   /** Runs after the task form handles a change of device. */
-  onChange?: (key: device.Key, ctx: Form.ContextValue) => void;
+  onChange?: (key: string, ctx: Form.ContextValue) => void;
   /** Lists and reads the devices to select from. */
   source: SelectSource;
   /** How the trigger looks, such as "shadow" in a table cell. */

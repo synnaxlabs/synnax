@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { HARDWARE, TYPED_HARDWARE } from "@/feature/ni/device/hardware";
+import { HARDWARE } from "@/feature/ni/device/hardware";
 import { TYPED_SOURCE } from "@/feature/ni/device/SelectTyped";
 import { Device } from "@/platform/device";
 
@@ -23,12 +23,12 @@ export const Select = (props: SelectProps) => {
     <Device.Select
       {...props}
       source={TYPED_SOURCE}
-      onConfigure={(deviceKey) => configure({ deviceKey, hardware: TYPED_HARDWARE })}
+      onConfigure={(deviceKey) => configure({ deviceKey, hardware: HARDWARE })}
       emptyContent="No NI devices connected"
       icon={HARDWARE.icon}
       connect={{
         title: HARDWARE.title,
-        open: () => find({ hardware: TYPED_HARDWARE }),
+        open: () => find({ hardware: HARDWARE }),
       }}
     />
   );

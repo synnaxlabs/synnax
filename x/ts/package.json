@@ -25,7 +25,7 @@
     "directory": "x/ts"
   },
   "engines": {
-    "node": "^22.20 || >=24.5"
+    "node": "^22.20.0 || ^24.5.0 || >=26"
   },
   "scripts": {
     "prepack": "node ../../scripts/pack_licenses_ts.mjs",
