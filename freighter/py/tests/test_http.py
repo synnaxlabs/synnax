@@ -143,8 +143,15 @@ def interrupting_server(host: str) -> Generator[tuple[URL, list[int]]]:
                 conn, _ = listener.accept()
             except TimeoutError:
                 continue
-            with conn:
-                conn.recv(1 << 16)
+            # Windows resets a connection that closes with unread data, so the server
+            # reads the whole request before it answers.
+            with conn, conn.makefile("rb") as req:
+                length = 0
+                while (line := req.readline()) not in (b"\r\n", b""):
+                    name, _, value = line.partition(b":")
+                    if name.strip().lower() == b"content-length":
+                        length = int(value)
+                req.read(length)
                 received.append(1)
                 conn.sendall(res)
 

@@ -465,17 +465,12 @@ def _truncate(text: str, limit: int) -> str:
 
 
 def safe_render(run_dir: Path, *, tests: list[Test]) -> Path | None:
-    """Render the report, swallowing any unexpected error.
-
-    Failure-report generation must never break the run's exit path. On any
-    unexpected exception the conductor logs the failure but the bundle is still
-    valid.
-    """
+    """Render the report. On an unexpected error, write the traceback to
+    ``all-failures.error.txt`` and return None, so the run still exits."""
     try:
         return _render_failure_report(run_dir, tests)
     except Exception:
-        # Surface the traceback into the bundle so the next debugging session
-        # can find it, rather than silently losing it.
+        # Write the traceback into the bundle so the next debugging session finds it.
         try:
             (run_dir / "all-failures.error.txt").write_text(
                 _tb.format_exc(), encoding="utf-8"

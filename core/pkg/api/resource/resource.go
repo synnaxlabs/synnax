@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/config"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -114,13 +115,22 @@ var _ bind.Named = RetrieveRequest{}
 // Named implements bind.Named.
 func (r RetrieveRequest) Named() []resource.ID { return r.IDs }
 
-// Retrieve returns the resources that req names.
+// Retrieve returns the resources that req names. When the subject cannot read a
+// resource that req names, Retrieve returns an error wrapping access.ErrDenied. The
+// error names no other resource that the read needs and that the subject cannot
+// retrieve, such as a channel of a calculation.
 func (s *Service) Retrieve(
 	ctx context.Context,
 	snap bind.Snapshot,
 	req RetrieveRequest,
 ) (RetrieveResponse, error) {
-	resources, err := s.internal.Retrieve(ctx, snap, req.IDs...)
+	resources, err := s.internal.Retrieve(ctx, snap, snap.Allowed, req.IDs...)
+	if denied, ok := errors.AsType[resource.DeniedError](err); ok {
+		err = snap.Enforce(denied.Refused)
+		if denied.Refused != denied.ID {
+			err = bind.Redact(err, snap.Allowed)
+		}
+	}
 	if err != nil {
 		return RetrieveResponse{}, err
 	}

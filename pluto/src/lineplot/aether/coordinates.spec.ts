@@ -154,6 +154,19 @@ describe("lineplot.spans", () => {
       expect(empty?.lower).toEqual(empty?.upper);
     });
 
+    it("should give a window of one sample the time after an earlier window", () => {
+      const s = lineplot.spans([trace("1", 0, 100), trace("2", 200, 200)], "time");
+      expect(s.get("1")).toEqual({ lower: -Infinity, upper: 150 });
+      expect(s.get("2")).toEqual({ lower: 150, upper: Infinity });
+    });
+
+    it("should give no time to a window of one sample that an earlier window holds", () => {
+      const s = lineplot.spans([trace("1", 0, 100), trace("2", 100, 100)], "time");
+      expect(s.get("1")).toEqual(bounds.INFINITE);
+      const empty = s.get("2");
+      expect(empty?.lower).toEqual(empty?.upper);
+    });
+
     it("should give a rolling window the time of a fixed window inside it", () => {
       const s = lineplot.spans(
         [trace("fixed", 40, 60), trace("live", 0, 100, { edge: "rolling" })],
@@ -430,6 +443,26 @@ describe("lineplot.Coordinates.gapAt", () => {
     const open = l.gaps[1];
     expect(l.gapAt(l.mark(open), 0.01)).toBe(open);
     expect(l.pos(155)).toBeCloseTo(l.mark(open));
+  });
+
+  it("should find no gap whose mark is at or past an edge of the viewport", () => {
+    const { segments: s, gaps } = lineplot.join(PIECES, []);
+    const edge = new lineplot.Coordinates(
+      s,
+      box.construct({ x: 1 / 3, y: 0 }, { width: 0.5, height: 1 }),
+      new Map(),
+      gaps,
+    );
+    expect(edge.mark(edge.gaps[0])).toBeCloseTo(0);
+    expect(edge.gapAt(0.01, 0.02)).toBeNull();
+    const past = new lineplot.Coordinates(
+      s,
+      box.construct({ x: 1 / 3 + 0.005, y: 0 }, { width: 0.5, height: 1 }),
+      new Map(),
+      gaps,
+    );
+    expect(past.mark(past.gaps[0])).toBeLessThan(0);
+    expect(past.gapAt(0.005, 0.02)).toBeNull();
   });
 
   it("should skip an open gap when it finds only closed gaps", () => {

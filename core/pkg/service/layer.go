@@ -26,6 +26,8 @@ import (
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/arc/parser"
+	"github.com/synnaxlabs/arc/symbol"
+	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
 	"github.com/synnaxlabs/synnax/pkg/security"
@@ -100,6 +102,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/udp"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/synnax/pkg/service/view"
+	"github.com/synnaxlabs/synnax/pkg/service/websocket"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
@@ -140,6 +143,11 @@ type LayerConfig struct {
 	//
 	// [REQUIRED]
 	Storage *storage.Layer
+	// ErrorHandler gets each storage error that a service survives and no call
+	// returns. It must not block.
+	//
+	// [OPTIONAL] - Defaults to a log of the error by the service that survives it.
+	ErrorHandler func(error)
 	// RootCredentials are the credentials for the root user. If provided, the root
 	// user will be provisioned during service layer initialization.
 	//
@@ -218,6 +226,7 @@ func (c LayerConfig) Override(other LayerConfig) LayerConfig {
 	c.CA = override.Nil(c.CA, other.CA)
 	c.Listeners = override.Slice(c.Listeners, other.Listeners)
 	c.Storage = override.Nil(c.Storage, other.Storage)
+	c.ErrorHandler = override.Nil(c.ErrorHandler, other.ErrorHandler)
 	c.RootCredentials = override.Zero(c.RootCredentials, other.RootCredentials)
 	c.FIPS = override.Nil(c.FIPS, other.FIPS)
 	c.WeakPasswordHashes = override.Nil(
@@ -351,6 +360,9 @@ type Layer struct {
 	UDP *udp.Service
 	// CAN owns the stored configuration records of the CAN task types.
 	CAN *can.Service
+	// WebSocket owns the WebSocket servers and the stored configuration records of the
+	// WebSocket task types.
+	WebSocket *websocket.Service
 	// TaskStopper stops running tasks ahead of a delete.
 	TaskStopper *task.Stopper
 	// ArcTask owns the stored configuration records of the arc task type.
@@ -643,6 +655,8 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Instrumentation: cfg.Child("calculation"),
 		DB:              cfg.Distribution.DB,
 		Channel:         l.Channel,
+		Framer:          cfg.Distribution.Framer,
+		ErrorHandler:    cfg.ErrorHandler,
 	}); !ok(err, l.Calculation) {
 		return nil, err
 	}
@@ -652,17 +666,13 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Instrumentation: cfg.Child("composition"),
 		DB:              cfg.Distribution.DB,
 		Namespace:       "Composition",
-		Migrations: []gorp.Migration{l.Calculation.Migration(
-			l.Status,
-			cfg.Distribution.Channel.IssuedAtFirstOpen,
-		)},
-	}); !ok(err, nil) {
-		return nil, err
-	}
-	if l.Tree, err = tree.OpenService(tree.ServiceConfig{
-		Channel:  l.Channel,
-		Group:    l.Group,
-		RecordOf: l.TaskHolders.RecordOf,
+		Migrations: []gorp.Migration{
+			l.Calculation.Migration(
+				l.Status,
+				cfg.Distribution.Channel.IssuedAtFirstOpen,
+			),
+			l.Calculation.PrimaryMigration(),
+		},
 	}); !ok(err, nil) {
 		return nil, err
 	}
@@ -688,13 +698,14 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	if l.Framer, err = framer.OpenService(
 		ctx,
 		framer.ServiceConfig{
-			Instrumentation: cfg.Child("framer"),
-			DB:              cfg.Distribution.DB,
-			Framer:          cfg.Distribution.Framer,
-			Channel:         l.Channel,
-			Calculation:     l.Calculation,
-			ChannelGraph:    channelGraph,
-			Reserved:        l.Signals.Publishes,
+			Instrumentation:   cfg.Child("framer"),
+			DB:                cfg.Distribution.DB,
+			Framer:            cfg.Distribution.Framer,
+			Channel:           l.Channel,
+			Calculation:       l.Calculation,
+			ChannelGraph:      channelGraph,
+			Reserved:          l.Signals.Publishes,
+			PointerLogEnabled: new(cfg.Storage.PointerLogEnabled),
 		},
 	); !ok(err, l.Framer) {
 		return nil, err
@@ -1164,14 +1175,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	if l.Device, err = device.OpenService(ctx, device.ServiceConfig{
 		Instrumentation: cfg.Child("device"),
 		DB:              cfg.Distribution.DB,
-		Signals:         l.Signals,
 		Status:          l.Status,
-		Rack:            l.Rack,
-		References: []gorp.Reference[device.Key, device.Device]{
-			sift.APIKeyReference(l.Secret),
-			opcua.PasswordReference(l.Secret),
-			opcua.CertificateReference(l.Certificate),
-		},
 	}); !ok(err, l.Device) {
 		return nil, err
 	}
@@ -1293,6 +1297,18 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, l.CAN) {
 		return nil, err
 	}
+	if l.WebSocket, err = websocket.OpenService(ctx, websocket.ServiceConfig{
+		Instrumentation: cfg.Child("websocket"),
+		DB:              cfg.Distribution.DB,
+		Channel:         l.Channel,
+		ICD:             l.ICD,
+		Status:          l.Status,
+		Secret:          l.Secret,
+		Certificate:     l.Certificate,
+		Signals:         l.Signals,
+	}); !ok(err, l.WebSocket) {
+		return nil, err
+	}
 	// Arc task configs reference Arcs, and the task migrations write them.
 	arcTable, err := arc.OpenTable(ctx, arc.TableConfig{
 		Instrumentation: cfg.Child("arc"),
@@ -1361,7 +1377,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		l.EtherCAT.Stores(), l.HTTP.Stores(), l.Kafka.Stores(), l.ArcTask.Stores(),
 		l.RackTask.Stores(), l.PagerDuty.Stores(), l.MQTT.Stores(), l.Sift.Stores(),
 		l.File.Stores(), l.Serial.Stores(), l.TCP.Stores(), l.UDP.Stores(),
-		l.CAN.Stores(),
+		l.CAN.Stores(), l.WebSocket.Stores(),
 	)
 	taskConfigs, err := taskconfig.NewRegistry(configStores...)
 	if !ok(err, nil) {
@@ -1405,6 +1421,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			Task:            l.Task,
 			MatchTasks:      l.ArcTask.MatchArcs,
 			Status:          l.Status,
+			Calculation:     l.Calculation,
 			Signals:         l.Signals,
 			ImEx:            l.ImEx,
 		},
@@ -1430,7 +1447,6 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			resource.TypeCertificate:     l.Certificate.Resources(),
 			resource.TypeChannel:         l.Channel.Resources(),
 			resource.TypeColor:           l.Color.Resources(),
-			resource.TypeDevice:          l.Device.Resources(),
 			resource.TypeEnumeration:     l.Enumeration.Resources(),
 			resource.TypeEtherCATMaster:  l.EtherCAT.Masters.Resources(),
 			resource.TypeEtherCATSlave:   l.EtherCAT.Slaves.Resources(),
@@ -1466,6 +1482,10 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			resource.TypeUDPSocket:       l.UDP.Sockets.Resources(),
 			resource.TypeUser:            l.User.Resources(),
 			resource.TypeView:            l.View.Resources(),
+			resource.TypeWebsocketServer: l.WebSocket.Servers.Resources(),
+		},
+		Denied: map[resource.Type]resource.Denial{
+			resource.TypeCalculation: l.Calculation.Denial,
 		},
 	}); !ok(err, nil) {
 		return nil, err
@@ -1476,6 +1496,8 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Group:    l.Group,
 		Panel:    l.Panel,
 		ImEx:     l.ImEx,
+		Channel:  l.Channel,
+		DB:       cfg.Distribution.DB,
 	}); !ok(err, nil) {
 		return nil, err
 	}
@@ -1518,6 +1540,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			newRenameReport(l.Resource, l.Status),
 			device.PolicyMigration(l.RBAC.Policy, l.Resource, movedDevices),
 			l.Device.DropMigration(l.RBAC.Policy),
+			newPathMigration(storedArcConfig, l.Status),
 		),
 	}); !ok(err, nil) {
 		return nil, err
@@ -1647,6 +1670,19 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, l.Driver) {
 		return nil, err
 	}
+	// Composition migrations rewrite text with no stamp, so the tree opens after them.
+	if l.Tree, err = tree.OpenService(ctx, tree.ServiceConfig{
+		Channel:  l.Channel,
+		Group:    l.Group,
+		RecordOf: l.TaskHolders.RecordOf,
+		DB:       cfg.Distribution.DB,
+		TextHolders: map[resource.Type]tree.TextHolder{
+			resource.TypeArc:         arcText(l.Arc),
+			resource.TypeCalculation: calculationText(l.Calculation),
+		},
+	}); !ok(err, nil) {
+		return nil, err
+	}
 	if l.Impact, err = impact.OpenService(impact.ServiceConfig{
 		RecordOf: l.TaskHolders.RecordOf,
 		Names:    l.Resource.Names,
@@ -1714,6 +1750,7 @@ var rackedDevices = []resource.Type{
 	resource.TypeUDPSocket,
 	resource.TypeSerialPort,
 	resource.TypeCANBus,
+	resource.TypeWebsocketServer,
 }
 
 // movedDevices are the resource types that a policy on every legacy device also
@@ -1753,6 +1790,7 @@ var typedDevices = []resource.Type{
 	resource.TypeSerialPort,
 	resource.TypeUDPSocket,
 	resource.TypeCANBus,
+	resource.TypeWebsocketServer,
 }
 
 // channelPolicies returns what a heal does with each reference to the channel table:
@@ -1801,7 +1839,7 @@ func channelPolicies(holders *taskconfig.Holders) tree.Policies {
 
 // channelDeleter returns the impact.Deleter of channels, which plans and deletes as
 // channel.Service.PlanDelete and channel.Writer.DeletePlanned do, and lists the
-// tombstones that a delete replaces as tree.Service.ReplacedEntries does.
+// tombstones that a delete replaces as tree.Service.DeleteEntries does.
 func channelDeleter(svc *channel.Service, t *tree.Service) impact.Deleter {
 	return impact.Deleter{
 		Plan: func(
@@ -1831,7 +1869,126 @@ func channelDeleter(svc *channel.Service, t *tree.Service) impact.Deleter {
 			}
 			return svc.NewWriter(tx).DeletePlanned(ctx, keys, effects)
 		},
-		Entries: t.ReplacedEntries,
+		Entries: t.DeleteEntries,
+	}
+}
+
+// arcText returns the tree.TextHolder of text-mode Arcs, as the text functions of svc
+// read and edit them.
+func arcText(svc *arc.Service) tree.TextHolder {
+	keyOf := func(id resource.ID) (arc.Key, error) {
+		keys, err := arc.KeysFromResourceIDs([]resource.ID{id})
+		if err != nil {
+			return arc.Key{}, err
+		}
+		return keys[0], nil
+	}
+	return tree.TextHolder{
+		Written: func(
+			ctx context.Context,
+			snap gorp.Snapshot,
+			since uint64,
+		) ([]resource.ID, uint64, error) {
+			keys, now, err := svc.TextWritten(ctx, snap, since)
+			if err != nil {
+				return nil, 0, err
+			}
+			return arc.ResourceIDs(keys), now, nil
+		},
+		Read: func(
+			ctx context.Context,
+			snap gorp.Snapshot,
+			id resource.ID,
+		) (string, bool, error) {
+			key, err := keyOf(id)
+			if err != nil {
+				return "", false, err
+			}
+			return svc.ReadText(ctx, snap, key)
+		},
+		Analyze: func(
+			ctx context.Context,
+			snap gorp.Snapshot,
+			lookups *resolver.Lookups,
+			id resource.ID,
+			src string,
+		) (func(line, column int) *symbol.Symbol, bool, error) {
+			key, err := keyOf(id)
+			if err != nil {
+				return nil, false, err
+			}
+			return svc.AnalyzeText(ctx, snap, lookups, key, src)
+		},
+		Edit: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			id resource.ID,
+			edits []text.Edit,
+		) error {
+			key, err := keyOf(id)
+			if err != nil {
+				return err
+			}
+			return svc.NewWriter(tx).EditText(ctx, key, edits)
+		},
+	}
+}
+
+// calculationText returns the tree.TextHolder of calculations, as the text functions of
+// svc read, analyze, and edit them.
+func calculationText(svc *calculation.Service) tree.TextHolder {
+	return tree.TextHolder{
+		Written: func(
+			ctx context.Context,
+			snap gorp.Snapshot,
+			since uint64,
+		) ([]resource.ID, uint64, error) {
+			keys, now, err := svc.TextWritten(ctx, snap, since)
+			if err != nil {
+				return nil, 0, err
+			}
+			ids := make([]resource.ID, len(keys))
+			for i, k := range keys {
+				ids[i] = calculation.ResourceID(k)
+			}
+			return ids, now, nil
+		},
+		Read: func(
+			ctx context.Context,
+			snap gorp.Snapshot,
+			id resource.ID,
+		) (string, bool, error) {
+			key, err := resource.ParseUUIDKey(id)
+			if err != nil {
+				return "", false, err
+			}
+			return svc.ReadText(ctx, snap, key)
+		},
+		Analyze: func(
+			ctx context.Context,
+			snap gorp.Snapshot,
+			lookups *resolver.Lookups,
+			id resource.ID,
+			src string,
+		) (func(line, column int) *symbol.Symbol, bool, error) {
+			key, err := resource.ParseUUIDKey(id)
+			if err != nil {
+				return nil, false, err
+			}
+			return svc.AnalyzeText(ctx, snap, lookups, key, src)
+		},
+		Edit: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			id resource.ID,
+			edits []text.Edit,
+		) error {
+			key, err := resource.ParseUUIDKey(id)
+			if err != nil {
+				return err
+			}
+			return svc.NewWriter(tx).EditText(ctx, key, edits)
+		},
 	}
 }
 

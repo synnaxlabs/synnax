@@ -1777,7 +1777,11 @@ TEST_F(TaskManagerTest, TaskStoppedDuringAnOutageIsConfiguredAgain) {
     send_start(client, task);
     ASSERT_EVENTUALLY_EQ(built(*f).size(), 1);
     const auto state = built(*f)[0];
-    ASSERT_EVENTUALLY_EQ(state->exec_count.load(), 1);
+    // The start answers with the status of the task, so the failure must come after
+    // it, or the start's answer replaces it.
+    WAIT_FOR_TASK_STATUS(streamer, task, [](const synnax::task::Status &s) {
+        return s.details.cmd == unique_key("start-cmd") && s.details.running;
+    });
     pipe->pause();
     std::shared_ptr<Context> ctx;
     {
@@ -5431,6 +5435,13 @@ public:
         return {std::move(res), x::errors::NIL};
     }
 
+    bool read(grpc::framer::StreamerResponse &res) override {
+        auto [next, err] = this->receive();
+        if (err) return false;
+        res = std::move(next);
+        return true;
+    }
+
     x::errors::Error send(grpc::framer::StreamerRequest &) const override {
         return x::errors::NIL;
     }
@@ -5442,6 +5453,8 @@ public:
         }
         this->cv.notify_all();
     }
+
+    void cancel() override { this->close_send(); }
 
     /// @returns true once the stream was closed.
     bool is_closed() {
@@ -5477,10 +5490,14 @@ public:
             receive() override {
                 return this->s->receive();
             }
+            bool read(grpc::framer::StreamerResponse &res) override {
+                return this->s->read(res);
+            }
             x::errors::Error send(grpc::framer::StreamerRequest &req) const override {
                 return this->s->send(req);
             }
             void close_send() override { this->s->close_send(); }
+            void cancel() override { this->s->cancel(); }
         };
         return {std::make_unique<Handle>(this->scripted), x::errors::NIL};
     }
@@ -5508,6 +5525,7 @@ TEST_F(TaskManagerTest, MissedTaskChangesSyncTasksInPlace) {
     const auto managed = std::make_shared<synnax::Synnax>(new_test_client());
     managed->telem = synnax::framer::Client(
         std::make_unique<ScriptedStreamerClient>(stream),
+        nullptr,
         nullptr,
         managed->channels
     );
@@ -5587,6 +5605,7 @@ TEST_F(TaskManagerTest, MissedChangesReadControlStateAndRackNameAgain) {
     const auto managed = std::make_shared<synnax::Synnax>(new_test_client());
     managed->telem = synnax::framer::Client(
         std::make_unique<ScriptedStreamerClient>(stream),
+        nullptr,
         nullptr,
         managed->channels
     );
@@ -5669,6 +5688,7 @@ TEST_F(TaskManagerTest, FailedControlReadOnAMissKeepsTheMirror) {
     const auto stream = std::make_shared<ScriptedStream>();
     managed->telem = synnax::framer::Client(
         std::make_unique<ScriptedStreamerClient>(stream),
+        nullptr,
         nullptr,
         managed->channels
     );
@@ -5845,6 +5865,17 @@ x::telem::Frame bus_frame(const double v) {
     return x::telem::Frame(BUS_KEY, x::telem::Series(v));
 }
 
+/// @returns true when subject holds key in the mirror of st. Unlike is_authorized,
+/// it is false for a channel that no subject holds.
+bool held_by(
+    const control::States &st,
+    const synnax::channel::Key key,
+    const x::control::Subject &subject
+) {
+    const auto holder = st.holder(key);
+    return holder.has_value() && holder->subject == subject;
+}
+
 class ScriptedControlTest : public TaskManagerTest {
 protected:
     ScriptedManager scripted;
@@ -5876,6 +5907,7 @@ protected:
         const auto managed = std::make_shared<synnax::Synnax>(conn);
         managed->telem = synnax::framer::Client(
             std::make_unique<ScriptedStreamerClient>(this->scripted.stream),
+            nullptr,
             nullptr,
             managed->channels
         );
@@ -6042,7 +6074,7 @@ TEST_F(ScriptedControlTest, SteadyTransfersDuringARetryLetItApply) {
                                         .to_proto();
         this->scripted.stream->push(transfer);
     }
-    ASSERT_EVENTUALLY_EQ_F([&] { return st->is_authorized(5, OTHER); }, true);
+    ASSERT_EVENTUALLY_EQ_F([&] { return held_by(*st, 5, OTHER); }, true);
     this->scripted.control->reply(
         {{.subject = OWNER, .resource = BUS_KEY, .authority = 200}}
     );
@@ -6053,7 +6085,7 @@ TEST_F(ScriptedControlTest, SteadyTransfersDuringARetryLetItApply) {
         },
         true
     );
-    ASSERT_TRUE(st->is_authorized(5, OTHER));
+    ASSERT_TRUE(held_by(*st, 5, OTHER));
 }
 
 /// @brief it should stop promptly while the monitor loop's read waits on a Core that
@@ -6093,6 +6125,32 @@ TEST_F(ScriptedControlTest, OutageAcrossARunRestartKeepsTheLastMirror) {
     const std::vector<double> want{1, 3};
     ASSERT_EQ(got(), want);
     pipe->resume();
+}
+
+/// @brief it should hand a channel between local writers by the local rule once a run
+/// ends because the Core is unreachable.
+TEST_F(ScriptedControlTest, UnreachableCoreHandsOffLocally) {
+    start([this] { this->scripted.control->reply({}); }, true);
+    const auto st = this->states();
+    const x::control::Subject high{"high", "high-1"};
+    const x::control::Subject low{"low", "low-1"};
+    st->opened_on_core(high, 1001);
+    st->open_gate(high, 1001, {BUS_KEY}, {200});
+    st->open_gate(low, 1002, {BUS_KEY}, {150});
+    // The Core decides for a writer open on it, so the decrease waits for it.
+    st->set_authority(high, 1001, BUS_KEY, 100);
+    ASSERT_TRUE(st->is_authorized(BUS_KEY, high));
+    pipe->pause();
+    this->scripted.control->reply({}, freighter::UNREACHABLE);
+    miss();
+    thread.join();
+    ASSERT_OCCURRED_AS(manager->run(), freighter::UNREACHABLE);
+    ASSERT_TRUE(st->is_authorized(BUS_KEY, low));
+    ASSERT_FALSE(st->is_authorized(BUS_KEY, high));
+    pipe->resume();
+    // Unblock the detached monitor read, which still waits for a reply.
+    this->scripted.control->close();
+    manager->close();
 }
 
 /// @brief it should start with the bus closed when the first control read fails, keep
@@ -6156,7 +6214,7 @@ TEST_F(ScriptedControlTest, MonitorReadFromAnEarlierRunIsIgnored) {
         3,
         {{.subject = OWNER, .resource = BUS_KEY, .authority = 200}}
     );
-    ASSERT_EVENTUALLY_EQ_F([&] { return st->is_authorized(BUS_KEY, OWNER); }, true);
+    ASSERT_EVENTUALLY_EQ_F([&] { return held_by(*st, BUS_KEY, OWNER); }, true);
     // The thread of the old read holds a reference to the mirror until it ends.
     const auto refs = st.use_count();
     this->scripted.control->reply_to(
@@ -6164,8 +6222,7 @@ TEST_F(ScriptedControlTest, MonitorReadFromAnEarlierRunIsIgnored) {
         {{.subject = OTHER, .resource = BUS_KEY, .authority = 200}}
     );
     ASSERT_EVENTUALLY_EQ_F([&] { return st.use_count(); }, refs - 1);
-    ASSERT_TRUE(st->is_authorized(BUS_KEY, OWNER));
-    ASSERT_FALSE(st->is_authorized(BUS_KEY, OTHER));
+    ASSERT_TRUE(held_by(*st, BUS_KEY, OWNER));
 }
 
 /// @brief it should stop promptly during the wait that follows a failed task sync.

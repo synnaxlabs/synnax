@@ -248,9 +248,9 @@ func parseIntegerValue(
 }
 
 // convertInteger converts an integer in the unit from to the integer targetType with
-// integer math, so a value above 2^53 keeps each digit. It returns
-// false when the conversion needs floating point: a target that is not an integer, a
-// factor that is not whole, a rate to a period, or a product that overflows int64.
+// integer math, so a value above 2^53 keeps each digit. It returns false when the
+// conversion needs floating point: a target that is not an integer, a factor that is
+// not whole, a rate to a period, or a product that overflows int64.
 func convertInteger(
 	value int64,
 	from *types.Unit,

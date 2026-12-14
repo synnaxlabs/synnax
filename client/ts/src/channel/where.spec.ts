@@ -12,9 +12,12 @@ import { describe, expect, it } from "vitest";
 
 import { channel } from "@/channel";
 import { framer } from "@/framer";
+import { group } from "@/group";
 import {
+  createChannelGroup,
   createTestClient,
   createTestClientWithPolicy,
+  newVirtualChannel,
   spyOnSend,
   waitForStreamLive,
 } from "@/testutil";
@@ -115,6 +118,47 @@ describe("Where", () => {
       expect(keys(virtual)).not.toContain(calculated.key);
     } finally {
       closers.forEach((close) => close());
+    }
+  });
+
+  it("should keep a channel outside the groups out of a live list of the channels within them", async () => {
+    const client = createTestClient();
+    await client.connect();
+    await waitForStreamLive(client.connection);
+    const outer = await createChannelGroup(client);
+    const inner = await createChannelGroup(client, outer);
+    const held = await newVirtualChannel(client, inner);
+    const list = client.channels.watch({ where: { within: [outer.key] } });
+    const close = list.onChange(() => {});
+    try {
+      await list.retrieve();
+      const outside = await newVirtualChannel(client);
+      const nested = await newVirtualChannel(client, inner);
+      const keys = () => list.getCached()?.records.map(({ key }) => key);
+      await expect.poll(keys).toEqual(expect.arrayContaining([held.key, nested.key]));
+      expect(keys()).not.toContain(outside.key);
+    } finally {
+      close();
+    }
+  });
+
+  it("should add the channels of a group moved under the groups to a live list of the channels within them", async () => {
+    const client = createTestClient();
+    await client.connect();
+    await waitForStreamLive(client.connection);
+    const outer = await createChannelGroup(client);
+    const side = await createChannelGroup(client);
+    const moved = await newVirtualChannel(client, side);
+    const list = client.channels.watch({ where: { within: [outer.key] } });
+    const close = list.onChange(() => {});
+    try {
+      await list.retrieve();
+      const keys = () => list.getCached()?.records.map(({ key }) => key) ?? [];
+      expect(keys()).not.toContain(moved.key);
+      await client.groups.setParent(side.key, group.resourceID(outer.key));
+      await expect.poll(keys).toContain(moved.key);
+    } finally {
+      close();
     }
   });
 });

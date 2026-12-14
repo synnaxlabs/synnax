@@ -806,8 +806,9 @@ var _ = Describe("Reads on the pointer log", func() {
 			Expect(openErr).ToNot(HaveOccurred())
 			Expect(cErr).ToNot(HaveOccurred())
 			Expect(found).To(BeTrue())
-			// The engine pools the clock with its view, index, and data source.
-			Expect(allocs).To(BeNumerically("<=", 7))
+			// The engine pools the clock with its view, index, and data source. The
+			// seek looks up both ends of the bounds in the index, which allocates 7.
+			Expect(allocs).To(BeNumerically("<=", 14))
 		},
 	)
 	It("Should open a read of one key on each of many clocks with few allocations "+

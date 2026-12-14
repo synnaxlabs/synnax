@@ -103,6 +103,8 @@ TYPE_CAN_BUS: Literal["can_bus"] = "can_bus"
 
 TYPE_CALCULATION: Literal["calculation"] = "calculation"
 
+TYPE_WEBSOCKET_SERVER: Literal["websocket_server"] = "websocket_server"
+
 
 Type = Literal[
     "arc",
@@ -150,4 +152,5 @@ Type = Literal[
     "serial_port",
     "can_bus",
     "calculation",
+    "websocket_server",
 ]

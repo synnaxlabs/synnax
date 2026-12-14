@@ -224,4 +224,12 @@ var _ = Describe("EnumConstant", func() {
 	})
 })
 
+var _ = Describe("EnumValues", func() {
+	It("Should name the set of values of an enum", func() {
+		Expect(
+			naming.EnumValues("RackIntegration"),
+		).To(Equal("RACK_INTEGRATION_VALUES"))
+	})
+})
+
 var _ = ShouldNotLeakGoroutinesPerSpec()

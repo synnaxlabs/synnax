@@ -52,7 +52,7 @@ var _ = Describe("Stream-only turns", func() {
 				Expect(sCtx.Wait()).To(Or(Succeed(), MatchError(context.Canceled)))
 			})
 			streamer.Flow(sCtx, confluence.CloseOutputInletsOnExit())
-			Eventually(out.Outlet()).Should(Receive())
+			Eventually(ctx, out.Outlet()).Should(Receive())
 			open := func(name string, mode writer.Mode) *writer.Writer {
 				GinkgoHelper()
 				authority := control.Authority(100)
@@ -111,7 +111,7 @@ var _ = Describe("Stream-only turns", func() {
 			)
 			for i := range 5 {
 				var res framer.StreamerResponse
-				Eventually(out.Outlet()).Should(Receive(&res))
+				Eventually(ctx, out.Outlet()).Should(Receive(&res))
 				b := res.Frame.Get(idx.Key()).Series[0].AlignmentBounds()
 				a := res.Frame.Get(data[0].Key()).Series[0]
 				Expect(a.Alignment).To(Equal(b.Lower))

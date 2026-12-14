@@ -96,7 +96,6 @@ var _ = Describe("Cutover", func() {
 		devices = MustOpen(device.OpenService(ctx, device.ServiceConfig{
 			DB:     cdb,
 			Status: statuses,
-			Rack:   racks,
 		}))
 	})
 	JustBeforeEach(func(ctx SpecContext) {
@@ -137,7 +136,7 @@ var _ = Describe("Cutover", func() {
 			Properties: props,
 		}
 		Expect(cdb.WithTx(ctx, func(tx gorp.Tx) error {
-			return devices.NewWriter(tx).Create(ctx, &dev)
+			return gorp.WrapWriter[device.Key, device.Device](tx).Set(ctx, dev)
 		})).To(Succeed())
 		return dev
 	}
@@ -201,7 +200,8 @@ var _ = Describe("Cutover", func() {
 				if err := groups.NewWriter(tx).Create(ctx, &g); err != nil {
 					return err
 				}
-				return devices.NewWriter(tx).SetGroup(ctx, &g.Key, dev.Key)
+				dev.Group = &g.Key
+				return gorp.WrapWriter[device.Key, device.Device](tx).Set(ctx, dev)
 			})).To(Succeed())
 			Expect(retrieve(ctx, open(ctx), dev).Group).To(Equal(&g.Key))
 		})

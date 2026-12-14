@@ -473,7 +473,9 @@ func (s *Server) getCompletionItems(
 	if doc.IR.Symbols == nil && doc.metadata != nil && strings.HasSuffix(prefix, ".") {
 		// A trailing dot does not parse, so the text before it gives the symbols.
 		if content, ok := withoutDotBefore(doc.displayContent(), pos); ok {
-			_, doc.IR, _ = s.analyze(ctx, content, *doc.metadata)
+			// The content differs from the document, so it gets its own token cache.
+			tokens := &tokenCache{cfg: cfg}
+			_, doc.IR, _ = s.analyze(ctx, doc.URI, content, *doc.metadata, tokens)
 		}
 	}
 	nesting := detectCursorNesting(doc, pos, cfg)
@@ -622,9 +624,12 @@ func qualifiedCompletions(
 	if mod == nil || mod.Kind != symbol.KindModule {
 		return nil
 	}
-	var importEdit []protocol.TextEdit
+	var (
+		name       = moduleName
+		importEdit []protocol.TextEdit
+	)
 	if !imported {
-		importEdit = buildAutoImportEdit(doc, mod.Name, cfg)
+		name, importEdit = importBinding(doc, mod.Name, cfg)
 	}
 	var items []protocol.CompletionItem
 	for _, sym := range mod.Children() {
@@ -636,7 +641,8 @@ func qualifiedCompletions(
 			!strings.HasPrefix(sym.Name, memberPrefix) {
 			continue
 		}
-		item := qualifiedMemberItem(sym, moduleName+"."+sym.Name, replace)
+		item := qualifiedMemberItem(sym, name+"."+sym.Name, replace)
+		item.FilterText = protocol.NewOptional(moduleName + "." + sym.Name)
 		item.AdditionalTextEdits = importEdit
 		items = append(items, item)
 	}
@@ -744,7 +750,11 @@ func scopeCompletions(
 		}
 		item := symbolCompletionItem(sym)
 		if sym.Kind == symbol.KindModule {
-			item.AdditionalTextEdits = buildAutoImportEdit(doc, sym.Name, cfg)
+			name, importEdit := importBinding(doc, sym.Name, cfg)
+			if name != sym.Name {
+				continue
+			}
+			item.AdditionalTextEdits = importEdit
 		}
 		applyInvocationSuffix(&item, sym)
 		items = append(items, item)
@@ -786,7 +796,7 @@ func symbolCompletionItem(sym *symbol.Symbol) protocol.CompletionItem {
 	// "invalid" fallback as the completion's detail, which is wrong for
 	// the user. The Module completion kind also gives the editor an
 	// accurate icon. The auto-import edit for a bare KindModule is
-	// attached by the caller via buildAutoImportEdit, which needs the
+	// attached by the caller via importBinding, which needs the
 	// document context this function does not have.
 	if sym.Kind == symbol.KindModule || sym.Kind == symbol.KindModuleAlias {
 		return protocol.CompletionItem{
@@ -884,14 +894,12 @@ func (s *Server) getImportPathCompletions(
 	return items
 }
 
-// isModuleImportedInSource reports whether the document text contains a
-// top-level import of moduleName (loose or block form). Matching is on the
-// importPath, not the AS alias — `import (math as t)` matches "math" but
-// not "t". This is the textual fallback used when the analyzer's symbol
-// tree is unavailable because the document has a parse error. The lexer
-// succeeds even when the parser fails, so this scan stays accurate while
-// the user is mid-typing a dot completion.
-func isModuleImportedInSource(content, moduleName string, cfg parser.Config) bool {
+// sourceImportAlias returns the name that a top-level import of moduleName binds in
+// the document text (loose or block form): the AS identifier, else the last path
+// segment. It is the fallback for when the document has a parse error and the
+// analyzer drops its symbol tree. The lexer succeeds even when the parser fails, so
+// the scan stays accurate while the user types.
+func sourceImportAlias(content, moduleName string, cfg parser.Config) (string, bool) {
 	tokens := parserTokens(content, cfg)
 	for i := 0; i < len(tokens); i++ {
 		if tokens[i].GetTokenType() != parser.ArcLexerIMPORT {
@@ -902,17 +910,20 @@ func isModuleImportedInSource(content, moduleName string, cfg parser.Config) boo
 			break
 		}
 		if tokens[i].GetTokenType() != parser.ArcLexerLPAREN {
-			if path, _ := readImportPath(tokens, i); path == moduleName {
-				return true
+			if path, alias, _ := readImportItem(tokens, i); path == moduleName {
+				return alias, true
 			}
 			continue
 		}
-		var found bool
-		if found, i = importBlockContains(tokens, i+1, moduleName); found {
-			return true
+		var (
+			alias string
+			found bool
+		)
+		if alias, found, i = importBlockAlias(tokens, i+1, moduleName); found {
+			return alias, true
 		}
 	}
-	return false
+	return "", false
 }
 
 func parserTokens(content string, cfg parser.Config) []antlr.Token {
@@ -931,28 +942,48 @@ func parserTokens(content string, cfg parser.Config) []antlr.Token {
 	return tokens
 }
 
-// importBlockContains scans the entries of an import block from tokens[i] and
-// returns whether one imports moduleName, with the index where the scan stopped.
-func importBlockContains(tokens []antlr.Token, i int, moduleName string) (bool, int) {
+// importBlockAlias scans the entries of an import block from tokens[i] and returns
+// the name bound by the entry that imports moduleName, whether one does, and the
+// index where the scan stopped.
+func importBlockAlias(
+	tokens []antlr.Token,
+	i int,
+	moduleName string,
+) (string, bool, int) {
 	for i < len(tokens) && tokens[i].GetTokenType() != parser.ArcLexerRPAREN {
-		path, next := readImportPath(tokens, i)
+		path, alias, next := readImportItem(tokens, i)
 		if next == i {
 			i++
 			continue
 		}
 		if path == moduleName {
-			return true, i
+			return alias, true, i
 		}
 		i = next
-		if i < len(tokens) && tokens[i].GetTokenType() == parser.ArcLexerAS {
+	}
+	return "", false, i
+}
+
+// readImportItem reads tokens at start as an importItem (importPath (AS IDENTIFIER)?)
+// and returns its path, the name it binds, and the index of the first token past the
+// item. Returns ("", "", start) when tokens[start] is not a valid importPath head.
+func readImportItem(tokens []antlr.Token, start int) (string, string, int) {
+	path, i := readImportPath(tokens, start)
+	if i == start {
+		return "", "", start
+	}
+	alias := path
+	if _, last, ok := strings.CutLast(path, "."); ok {
+		alias = last
+	}
+	if i < len(tokens) && tokens[i].GetTokenType() == parser.ArcLexerAS {
+		i++
+		if i < len(tokens) && tokens[i].GetTokenType() == parser.ArcLexerIDENTIFIER {
+			alias = tokens[i].GetText()
 			i++
-			if i < len(tokens) &&
-				tokens[i].GetTokenType() == parser.ArcLexerIDENTIFIER {
-				i++
-			}
 		}
 	}
-	return false, i
+	return path, alias, i
 }
 
 // readImportPath reads tokens at start as an importPath
@@ -1001,21 +1032,18 @@ func applyInvocationSuffix(item *protocol.CompletionItem, sym *symbol.Symbol) {
 	item.InsertTextFormat = protocol.InsertTextFormatSnippet
 }
 
-// buildAutoImportEdit returns the AdditionalTextEdits that import
-// moduleName into doc. See buildAutoImportEditFromSnapshot for the edit
-// semantics; this wrapper exists for callers that still hold a *document
-// rather than snapshotted fields.
-func buildAutoImportEdit(
+// importBinding returns the name that the document text binds to moduleName, and the
+// edits that import moduleName when the text does not import it. The symbol tree has
+// no alias while the document has a parse error, so the name comes from the text.
+func importBinding(
 	doc *document,
 	moduleName string,
 	cfg parser.Config,
-) []protocol.TextEdit {
-	return buildAutoImportEditFromSnapshot(
-		doc.displayContent(),
-		doc.IR.Symbols,
-		moduleName,
-		cfg,
-	)
+) (string, []protocol.TextEdit) {
+	if alias, ok := sourceImportAlias(doc.displayContent(), moduleName, cfg); ok {
+		return alias, nil
+	}
+	return moduleName, formatter.AddImport(doc.IR.Symbols, moduleName)
 }
 
 // buildAutoImportEditFromSnapshot returns the edits that import moduleName into the
@@ -1032,7 +1060,7 @@ func buildAutoImportEditFromSnapshot(
 	// token-level fallback the dot completion would re-add the import
 	// the user just inserted. A textual scan answers "is moduleName
 	// already imported?" without needing a valid AST.
-	if isModuleImportedInSource(content, moduleName, cfg) {
+	if _, ok := sourceImportAlias(content, moduleName, cfg); ok {
 		return nil
 	}
 	return formatter.AddImport(symbols, moduleName)
@@ -1041,11 +1069,12 @@ func buildAutoImportEditFromSnapshot(
 // appendModuleMemberCompletions adds completion items for module
 // members reachable from scope (walking via Parent), surfaced under
 // their qualified name when the user has typed a bare prefix. Each item
-// replaces the typed bare prefix with `module.member` and attaches an
-// auto-import edit when the module is not already in scope. Items are
-// deduped by qualified name across the scope chain so a module that
-// appears both as a file-root alias and as an ambient KindModule is
-// only emitted once (the imported alias is encountered first and wins).
+// replaces the typed bare prefix with `name.member`, where name is the
+// import alias or the module name, and attaches an auto-import edit when
+// the module is not already in scope. Each module is emitted once across
+// the scope chain, so a module that appears both as a file-root alias and
+// as an ambient KindModule comes only from the alias, which is
+// encountered first.
 func appendModuleMemberCompletions(
 	items []protocol.CompletionItem,
 	doc *document,
@@ -1055,27 +1084,31 @@ func appendModuleMemberCompletions(
 	execFilter symbol.ExecContext,
 	cfg parser.Config,
 ) []protocol.CompletionItem {
-	seen := make(set.Set[string])
+	seen := make(set.Set[*symbol.Symbol])
 	for s := scope; s != nil; s = s.Parent {
 		for _, child := range s.Children() {
 			mod, imported, ok := completionModule(child)
-			if !ok {
+			if !ok || seen.Contains(mod) {
 				continue
 			}
+			seen.Add(mod)
+			var (
+				name       = child.Name
+				importEdit []protocol.TextEdit
+				resolved   = imported
+			)
 			for _, member := range mod.Children() {
-				if !isMemberCompletion(member, prefix, execFilter) {
+				if !isMemberCompletion(mod, member, prefix, execFilter) {
 					continue
 				}
-				qualifiedName := mod.Name + "." + member.Name
-				if seen.Contains(qualifiedName) {
-					continue
+				if !resolved {
+					name, importEdit = importBinding(doc, mod.Name, cfg)
+					resolved = true
 				}
-				seen.Add(qualifiedName)
+				qualifiedName := name + "." + member.Name
 				item := qualifiedMemberItem(member, qualifiedName, replace)
 				item.Label = qualifiedName
-				if !imported {
-					item.AdditionalTextEdits = buildAutoImportEdit(doc, mod.Name, cfg)
-				}
+				item.AdditionalTextEdits = importEdit
 				items = append(items, item)
 			}
 		}
@@ -1098,11 +1131,11 @@ func completionModule(child *symbol.Symbol) (*symbol.Symbol, bool, bool) {
 }
 
 func isMemberCompletion(
-	member *symbol.Symbol,
+	mod, member *symbol.Symbol,
 	prefix string,
 	execFilter symbol.ExecContext,
 ) bool {
-	if member.Internal || member.Name == "" {
+	if member.Internal || member.Name == "" || (mod.UserDefined && !member.Exported) {
 		return false
 	}
 	if member.Kind == symbol.KindFunction && !member.Exec.Compatible(execFilter) {

@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/http/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/http/server"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -115,13 +116,12 @@ func (s *Service) DeviceMigration(legacy *device.Service) gorp.Migration {
 			if err != nil {
 				return err
 			}
-			w := legacy.NewWriter(tx)
 			for _, d := range rows {
 				m := move{svc: s, tx: tx, ins: ins, d: d, bindings: bindings}
 				if err = m.run(ctx); err != nil {
 					return err
 				}
-				if err = w.Delete(ctx, d.Key); err != nil {
+				if err = legacy.Delete(ctx, tx, d.Key); err != nil {
 					return err
 				}
 			}
@@ -304,41 +304,41 @@ func (m *move) v0Auth(p legacyProperties) legacyAuth {
 	return a
 }
 
-func (m *move) auth(ctx context.Context, p legacyProperties) (server.Auth, error) {
+func (m *move) auth(ctx context.Context, p legacyProperties) (auth.Auth, error) {
 	a := p.Auth
 	if p.Version == 0 {
 		a = m.v0Auth(p)
 	}
 	var (
-		v   server.AuthVariant
+		v   auth.AuthVariant
 		err error
 	)
 	switch a.Type {
 	case "", "none":
-		v = server.NoneAuth{}
+		v = auth.NoneAuth{}
 	case "bearer":
 		var token secret.Key
 		token, err = m.store(ctx, "token", a.Token)
-		v = server.BearerAuth{Token: token}
+		v = auth.BearerAuth{Token: token}
 	case "basic":
 		var password secret.Key
 		password, err = m.store(ctx, "password", a.Password)
-		v = server.BasicAuth{Username: a.Username, Password: password}
+		v = auth.BasicAuth{Username: a.Username, Password: password}
 	case "api_key":
 		var key secret.Key
 		key, err = m.store(ctx, "API key", a.Key)
 		if a.SendAs == "query_param" {
-			v = server.APIKeyQueryParamAuth{Key: key, Parameter: a.Parameter}
+			v = auth.APIKeyQueryParamAuth{Key: key, Parameter: a.Parameter}
 		} else {
-			v = server.APIKeyHeaderAuth{Key: key, Header: strings.TrimSpace(a.Header)}
+			v = auth.APIKeyHeaderAuth{Key: key, Header: strings.TrimSpace(a.Header)}
 		}
 	default:
 		err = errors.Wrapf(validate.ErrValidation, "unknown auth type %q", a.Type)
 	}
 	if err != nil {
-		return server.Auth{}, err
+		return auth.Auth{}, err
 	}
-	return server.Auth{Variant: v}, nil
+	return auth.Auth{Variant: v}, nil
 }
 
 // healthCheck converts h. A health check that is still invalid takes the default one,

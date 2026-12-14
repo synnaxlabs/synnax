@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/http"
+	"github.com/synnaxlabs/synnax/pkg/service/http/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/http/server"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
@@ -55,7 +56,6 @@ var _ = Describe("DeviceMigration", func() {
 		devices = MustOpen(device.OpenService(ctx, device.ServiceConfig{
 			DB:     db,
 			Status: statusSvc,
-			Rack:   racks,
 		}))
 		svc = MustOpen(http.OpenService(ctx, http.ServiceConfig{
 			DB:          db,
@@ -84,7 +84,7 @@ var _ = Describe("DeviceMigration", func() {
 			Properties: props,
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return devices.NewWriter(tx).Create(ctx, &dev)
+			return gorp.WrapWriter[device.Key, device.Device](tx).Set(ctx, dev)
 		})).To(Succeed())
 		return dev
 	}
@@ -137,7 +137,7 @@ var _ = Describe("DeviceMigration", func() {
 		t := as[tls.TLSTransport](s.Transport.Variant)
 		Expect(t.ServerTrust.Variant).To(Equal(tls.SystemRootsServerTrust{}))
 		Expect(
-			reveal(ctx, as[server.BearerAuth](s.Auth.Variant).Token),
+			reveal(ctx, as[auth.BearerAuth](s.Auth.Variant).Token),
 		).To(Equal("tok"))
 	})
 
@@ -155,7 +155,8 @@ var _ = Describe("DeviceMigration", func() {
 				Exec(ctx, tx); err != nil {
 				return err
 			}
-			return devices.NewWriter(tx).SetGroup(ctx, &g.Key, dev.Key)
+			dev.Group = &g.Key
+			return gorp.WrapWriter[device.Key, device.Device](tx).Set(ctx, dev)
 		})).To(Succeed())
 		run(ctx)
 		Expect(MustSucceed(retrieve(ctx, dev)).Group).To(Equal(&g.Key))
@@ -193,7 +194,7 @@ var _ = Describe("DeviceMigration", func() {
 			"auth": map[string]any{"type": "api_key", "header": "X-Key", "key": "k"},
 		})
 		Expect(s.MaxConcurrentRequests).To(Equal(uint32(6)))
-		a := as[server.APIKeyHeaderAuth](s.Auth.Variant)
+		a := as[auth.APIKeyHeaderAuth](s.Auth.Variant)
 		Expect(a.Header).To(Equal("X-Key"))
 		Expect(reveal(ctx, a.Key)).To(Equal("k"))
 	})
@@ -203,7 +204,7 @@ var _ = Describe("DeviceMigration", func() {
 			"auth":         map[string]any{"type": "none"},
 			"query_params": map[string]any{"token": "k"},
 		})
-		a := as[server.APIKeyQueryParamAuth](s.Auth.Variant)
+		a := as[auth.APIKeyQueryParamAuth](s.Auth.Variant)
 		Expect(a.Parameter).To(Equal("token"))
 		Expect(reveal(ctx, a.Key)).To(Equal("k"))
 	})
@@ -217,7 +218,7 @@ var _ = Describe("DeviceMigration", func() {
 				"password": "pw",
 			},
 		})
-		a := as[server.BasicAuth](s.Auth.Variant)
+		a := as[auth.BasicAuth](s.Auth.Variant)
 		Expect(a.Username).To(Equal("admin"))
 		Expect(reveal(ctx, a.Password)).To(Equal("pw"))
 	})
@@ -256,7 +257,7 @@ var _ = Describe("DeviceMigration", func() {
 			"auth":         map[string]any{"type": "none"},
 			"query_params": map[string]any{"token": "k", "units": "si"},
 		})
-		Expect(s.Auth.Variant).To(Equal(server.NoneAuth{}))
+		Expect(s.Auth.Variant).To(Equal(auth.NoneAuth{}))
 	})
 
 	It("Should convert a v1 query parameter API key", func(ctx SpecContext) {
@@ -269,7 +270,7 @@ var _ = Describe("DeviceMigration", func() {
 				"key":       "k",
 			},
 		})
-		a := as[server.APIKeyQueryParamAuth](s.Auth.Variant)
+		a := as[auth.APIKeyQueryParamAuth](s.Auth.Variant)
 		Expect(a.Parameter).To(Equal("token"))
 		Expect(reveal(ctx, a.Key)).To(Equal("k"))
 	})
@@ -284,7 +285,7 @@ var _ = Describe("DeviceMigration", func() {
 				"key":     "k",
 			},
 		})
-		Expect(as[server.APIKeyHeaderAuth](s.Auth.Variant).Header).To(Equal("X-Key"))
+		Expect(as[auth.APIKeyHeaderAuth](s.Auth.Variant).Header).To(Equal("X-Key"))
 	})
 
 	DescribeTable("Should drop a health check response",

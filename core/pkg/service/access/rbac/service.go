@@ -263,6 +263,7 @@ func (s *Service) roleOf(
 		resource.TypeUDPSocket,
 		resource.TypeSerialPort,
 		resource.TypeCANBus,
+		resource.TypeWebsocketServer,
 		resource.TypeCalculation:
 		fallthrough
 	default:

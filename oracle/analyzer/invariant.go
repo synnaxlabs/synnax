@@ -207,7 +207,7 @@ func checkArraySizes(
 				size,
 			))
 		}
-		elem, ok := arrayElement(ref, c.table)
+		elem, ok := resolution.ArrayElement(ref, c.table)
 		if !ok {
 			return
 		}
@@ -273,18 +273,6 @@ func literalFields(
 		return resolution.UnifiedVariantFields(resolved, variant, table), true
 	}
 	return nil, false
-}
-
-// arrayElement returns the element type of the array that ref resolves to.
-func arrayElement(
-	ref resolution.TypeRef,
-	table *resolution.Table,
-) (resolution.TypeRef, bool) {
-	collection, ok := resolution.Collection(ref, table)
-	if !ok || collection.Name != "Array" || len(collection.TypeArgs) == 0 {
-		return resolution.TypeRef{}, false
-	}
-	return collection.TypeArgs[0], true
 }
 
 // forEachDefaultedField calls fn for every field carrying a default on every struct
@@ -522,6 +510,27 @@ func checkUnitDefaults(c *analysisCtx) {
 			typ.Name,
 			u.name,
 			u.typ,
+		))
+	})
+}
+
+// checkBytesDefaults enforces that a bytes field, or a type over bytes, defaults only
+// to "", the empty bytes. Each language spells empty bytes its own way, and no
+// generator spells a string as bytes.
+func checkBytesDefaults(c *analysisCtx) {
+	forEachDefaultedField(c, func(typ resolution.Type, f resolution.Field) {
+		if resolution.PrimitiveBase(f.Type, c.table) != "bytes" {
+			return
+		}
+		if f.Default.Kind == resolution.ValueKindString && f.Default.StringValue == "" {
+			return
+		}
+		c.diag.Add(diagnostics.Errorf(
+			nil,
+			"default of field %q in %q must be \"\", the empty bytes: a bytes field "+
+				"takes no other default",
+			f.Name,
+			typ.Name,
 		))
 	})
 }

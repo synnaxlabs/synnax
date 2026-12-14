@@ -502,14 +502,12 @@ class TestCodec:
         encode/decode after update
         """
         codec = Codec()
-        # First update and verification
         codec.update(keys=[1], data_types=[sy.DataType.INT32])
         frame = _one_series_frame(1)
         encoded = codec.encode(frame)
         decoded = codec.decode(encoded)
         _assert_one_series(decoded, 1)
 
-        # Second update and verification
         codec.update(keys=[2], data_types=[sy.DataType.INT64])
         frame2 = _one_series_frame(2, np.int64)
         encoded2 = codec.encode(frame2)

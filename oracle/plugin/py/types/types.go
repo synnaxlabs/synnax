@@ -1123,6 +1123,13 @@ func checkedType(
 		nonNilUUID,
 		data,
 	)
+	if _, drops := resolution.DropUnknownElem(typeRef, table); drops {
+		pyType = dropUnknown(
+			pyType,
+			typeToPython(typeRef.TypeArgs[0], table, data),
+			data,
+		)
+	}
 	// Pydantic's multiple_of divides a TimeSpan by a plain int, which TimeSpan refuses,
 	// so annotateChecks checks a TimeSpan step instead.
 	if timeSpan && rules.MultipleOf != nil {
@@ -1199,6 +1206,18 @@ func annotateChecks(
 		return "AfterValidator(" + module + "." + c + ")"
 	})
 	return fmt.Sprintf("Annotated[%s, %s]", pyType, strings.Join(validators, ", "))
+}
+
+// dropUnknown wraps the list type pyType in Annotated with a BeforeValidator that drops
+// each item that is not a member of the Literal enum.
+func dropUnknown(pyType, enum string, data *templateData) string {
+	data.imports.addTyping("Annotated")
+	data.imports.addPydantic("BeforeValidator")
+	module := data.imports.addModuleImport("x", "validate")
+	return fmt.Sprintf(
+		"Annotated[%s, BeforeValidator(%s.drop_unknown(%s))]",
+		pyType, module, enum,
+	)
 }
 
 // requiredInPython reports whether a Python model must be given field: it is not
@@ -1475,6 +1494,12 @@ func appendDefault(
 			),
 		)
 	case resolution.ValueKindString:
+		if resolution.PrimitiveBase(typeRef, table) == "bytes" {
+			return append(
+				constraints,
+				distinctDefault("%s", `b""`, typeRef, table, data),
+			)
+		}
 		return append(
 			constraints,
 			distinctDefault("%q", defaultVal.StringValue, typeRef, table, data),
@@ -1615,6 +1640,9 @@ func pyDefaultLiteral(
 ) string {
 	switch val.Kind {
 	case resolution.ValueKindString:
+		if resolution.PrimitiveBase(typeRef, table) == "bytes" {
+			return `b""`
+		}
 		return fmt.Sprintf("%q", val.StringValue)
 	case resolution.ValueKindInt:
 		return strconv.FormatInt(val.IntValue, 10)
@@ -1631,7 +1659,7 @@ func pyDefaultLiteral(
 		}
 		return val.IdentValue
 	case resolution.ValueKindArray:
-		elem := pyArrayElementType(typeRef)
+		elem := pyArrayElementType(typeRef, table)
 		parts := make([]string, 0, len(val.Elements))
 		for _, el := range val.Elements {
 			parts = append(parts, pyDefaultLiteral(elem, el, table, data))
@@ -1790,9 +1818,12 @@ func pyConstructorCall(
 
 // pyArrayElementType returns the element type of an array type reference, or the
 // reference itself when it is not an array.
-func pyArrayElementType(typeRef resolution.TypeRef) resolution.TypeRef {
-	if typeRef.Name == "Array" && len(typeRef.TypeArgs) > 0 {
-		return typeRef.TypeArgs[0]
+func pyArrayElementType(
+	typeRef resolution.TypeRef,
+	table *resolution.Table,
+) resolution.TypeRef {
+	if elem, ok := resolution.ArrayElement(typeRef, table); ok {
+		return elem
 	}
 	return typeRef
 }

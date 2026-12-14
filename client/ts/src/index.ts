@@ -30,7 +30,6 @@ export {
 export { color } from "@/color";
 export * from "@/connection";
 export { control } from "@/control";
-export { device } from "@/device";
 export { enumeration } from "@/enumeration";
 export {
   AccessDeniedError,
@@ -42,6 +41,7 @@ export {
   DisconnectedError,
   ExpiredLicenseError,
   ExpiredTokenError,
+  InProgressError,
   InternalError,
   InvalidCredentialsError,
   InvalidLicenseError,
@@ -104,6 +104,7 @@ export { tls } from "@/tls";
 export { udp } from "@/udp";
 export { user } from "@/user";
 export { view } from "@/view";
+export { websocket } from "@/websocket";
 export {
   type CrudeDataType,
   type CrudeDensity,

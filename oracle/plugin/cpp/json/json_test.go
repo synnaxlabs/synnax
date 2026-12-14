@@ -85,6 +85,31 @@ var _ = Describe("C++ JSON Plugin", func() {
 			},
 		)
 
+		It("Should drop unknown values from a list of an enum", func() {
+			source := `
+				@cpp output "x/cpp/thing"
+
+				Tag enum {
+					alpha = "alpha"
+					beta  = "beta"
+
+					@unknown drop
+				}
+
+				Thing struct {
+					tags Tag[]
+					more Tag[]?
+				}
+			`
+			resp := MustGenerate(source, "thing", loader, jsonPlugin)
+			ExpectContent(resp, "json.gen.h").ToContain(
+				"std::erase_if(values, [](const std::string &v) { "+
+					"return !TAG_VALUES.contains(v); });",
+				"if (values) std::erase_if(*values, [](const std::string &v) { "+
+					"return !TAG_VALUES.contains(v); });",
+			)
+		})
+
 		It("Should refuse a value that breaks an lt rule on parse", func() {
 			source := `
 				@cpp output "x/cpp/thing"
@@ -1925,6 +1950,22 @@ var _ = Describe("C++ JSON Plugin", func() {
 					resp := MustGenerate(source, "config", loader, jsonPlugin)
 					ExpectContent(resp, "out/json.gen.h").
 						ToContain(`parser.field<std::string>("sep", "\x01""F")`)
+				},
+			)
+
+			It(
+				"Should parse a bytes field with the empty bytes as its default",
+				func() {
+					source := `
+					@cpp output "out"
+
+					Config struct {
+						data bytes = ""
+					}
+				`
+					resp := MustGenerate(source, "config", loader, jsonPlugin)
+					ExpectContent(resp, "out/json.gen.h").
+						ToContain(`parser.field<std::vector<std::uint8_t>>("data", {})`)
 				},
 			)
 

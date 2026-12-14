@@ -33,7 +33,11 @@ public:
         return {{}, x::errors::NIL};
     }
 
-    x::errors::Error write(std::span<const std::uint8_t>, x::telem::TimeSpan) override {
+    x::errors::Error write(
+        std::span<const std::uint8_t>,
+        transport::FrameKind,
+        x::telem::TimeSpan
+    ) override {
         return x::errors::NIL;
     }
 };

@@ -232,6 +232,48 @@ var _ = Describe("Analyzer", func() {
 			))
 		})
 
+		It("Should merge different expressions on two lines of an enum member", func() {
+			source := `
+				State enum {
+					pending = 0 {
+						@doc description "Waiting"
+						@doc example "queued"
+					}
+				}
+			`
+			table, diag := Analyze(source, "test", loader)
+			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			form, ok := table.MustGet("test.State").Form.(resolution.EnumForm)
+			Expect(ok).To(BeTrue())
+			Expect(form.Values[0].Domains["doc"].Expressions).To(HaveExactElements(
+				HaveField("Name", "description"),
+				HaveField("Name", "example"),
+			))
+		})
+
+		It("Should merge different expressions on two lines of a variant", func() {
+			source := `
+				Valve struct {
+					open bool
+				}
+				Node union on variant {
+					valve Valve {
+						@go output "a"
+						@go name "B"
+					}
+				}
+			`
+			table, diag := Analyze(source, "test", loader)
+			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			form, ok := table.MustGet("test.Node").Form.(resolution.UnionForm)
+			Expect(ok).To(BeTrue())
+			valve := MustBeOk(form.Variant("valve"))
+			Expect(valve.Domains["go"].Expressions).To(HaveExactElements(
+				HaveField("Name", "output"),
+				HaveField("Name", "name"),
+			))
+		})
+
 		DescribeTable("Should keep a unique rule for each key",
 			func(items string) {
 				source := `
@@ -718,6 +760,37 @@ Node union on variant {
 			Expect(diag.Ok()).To(BeFalse())
 			Expect(diag.String()).To(ContainSubstring("malformed @go imex"))
 		})
+
+		It("Should accept @go migrate decodes", func() {
+			source := `
+				@go output "out"
+				Entry struct {
+					value int32
+					@go migrate decodes
+				}
+			`
+			_, diag := Analyze(source, "test", loader)
+			Expect(diag.Ok()).To(BeTrue(), diag.String())
+		})
+
+		DescribeTable("Should error when @go migrate carries other arguments",
+			func(marker string) {
+				source := `
+					@go output "out"
+					Entry struct {
+						value int32
+						@go migrate ` + marker + `
+					}
+				`
+				_, diag := Analyze(source, "test", loader)
+				Expect(diag.Ok()).To(BeFalse())
+				Expect(diag.String()).To(ContainSubstring(
+					"malformed @go migrate; the marker takes no argument or decodes",
+				))
+			},
+			Entry("an unknown argument", "decode"),
+			Entry("a second argument", "decodes 2"),
+		)
 
 		It("Should error when @go imex is declared file-level", func() {
 			source := `
@@ -6945,6 +7018,116 @@ Mode enum {
 		)
 
 		It(
+			"Should error when a named variant declares a field of a base struct",
+			func() {
+				source := `
+				Base struct {
+					port int32
+				}
+				A struct {
+					port string
+				}
+
+				Bad union on type extends Base {
+					a A
+				}
+			`
+				_, diag := Analyze(source, "test", loader)
+				Expect(diag.Ok()).To(BeFalse())
+				Expect(diag.Error()).To(ContainSubstring(
+					`variant "a" (test.A) declares field "port", which a base of the ` +
+						`union also declares`,
+				))
+			},
+		)
+
+		It(
+			"Should allow a named variant that extends a base struct of the union",
+			func() {
+				source := `
+				Base struct {
+					port int32
+				}
+				A struct extends Base {
+					extra string
+				}
+
+				Good union on type extends Base {
+					a A
+				}
+			`
+				_, diag := Analyze(source, "test", loader)
+				Expect(diag.Ok()).To(BeTrue(), diag.String)
+			},
+		)
+
+		It(
+			"Should error when an inline variant inherits a base field from a mixin",
+			func() {
+				source := `
+				Base struct {
+					port int32
+				}
+				Mixin struct {
+					port string
+				}
+
+				Bad union on type extends Base {
+					a extends Mixin {
+						extra string
+					}
+				}
+			`
+				_, diag := Analyze(source, "test", loader)
+				Expect(diag.Ok()).To(BeFalse())
+				Expect(diag.Error()).To(ContainSubstring(
+					`declares field "port", which a base of the union also declares`,
+				))
+			},
+		)
+
+		It(
+			"Should allow an inline variant to override a base field that a mixin also declares",
+			func() {
+				source := `
+				Base struct {
+					port int32
+				}
+				Mixin struct {
+					port string
+				}
+
+				Good union on type extends Base {
+					a extends Mixin {
+						port int32 = 8080
+					}
+				}
+			`
+				_, diag := Analyze(source, "test", loader)
+				Expect(diag.Ok()).To(BeTrue(), diag.String)
+			},
+		)
+
+		It(
+			"Should allow an inline variant to override a field of a base struct",
+			func() {
+				source := `
+				Base struct {
+					port int32
+				}
+
+				Good union on type extends Base {
+					a {
+						port int32 = 8080
+					}
+				}
+			`
+				_, diag := Analyze(source, "test", loader)
+				Expect(diag.Ok()).To(BeTrue(), diag.String)
+			},
+		)
+
+		It(
 			"Should error when a variant references a non-struct type",
 			func() {
 				source := `
@@ -7695,5 +7878,121 @@ Doc struct {
 }`).Error()).To(ContainSubstring(
 			"Mode has @removed, but only an enum can remove a member",
 		))
+	})
+})
+
+var _ = Describe("Enums that drop unknown values", func() {
+	var loader *MockFileLoader
+	BeforeEach(func() { loader = NewMockFileLoader() })
+	analyze := func(source string) *diagnostics.Files {
+		GinkgoHelper()
+		_, diag := Analyze(source, "test", loader)
+		return diag
+	}
+	const tag = `Tag enum {
+    a = "a"
+
+    @unknown drop
+}
+`
+
+	It("Should accept a list of the enum", func() {
+		diag := analyze(tag + `
+Doc struct {
+    tags Tag[] = []
+}`)
+		Expect(diag.Ok()).To(BeTrue(), diag.String())
+	})
+
+	DescribeTable("Should refuse a field that holds the enum outside a list",
+		func(fieldType string) {
+			Expect(analyze(tag + "\nDoc struct {\n    tag " + fieldType + "\n}").
+				Error()).To(ContainSubstring(
+				"field tag of Doc holds enum Tag, which has @unknown drop",
+			))
+		},
+		Entry("a single value", "Tag"),
+		Entry("an optional value", "Tag?"),
+		Entry("a map key", "map<Tag, string>"),
+		Entry("a fixed-size list", "Tag[2]"),
+	)
+
+	DescribeTable("Should refuse the enum in a nested single-value position",
+		func(decls, fieldType string) {
+			Expect(analyze(tag + decls + "\nDoc struct {\n    tag " + fieldType +
+				"\n}").Error()).To(ContainSubstring(
+				"field tag of Doc holds enum Tag, which has @unknown drop",
+			))
+		},
+		Entry("a generic argument", "\nBox struct<T> {\n    v T\n}\n", "Box<Tag>"),
+		Entry("a nested map", "", "map<string, Tag[2]>"),
+		Entry("an alias of a fixed-size list", "\nPair = Tag[2]\n", "Pair"),
+		Entry("an alias of a list", "\nTags = Tag[]\n", "Tags"),
+		Entry("a distinct type", "\nLabel Tag\n", "Label"),
+	)
+
+	DescribeTable(
+		"Should refuse a type that takes its shape from a type over the enum",
+		func(decl, name string) {
+			Expect(analyze(tag + `
+Box struct<T> {
+    v T
+}
+
+` + decl).Error()).To(ContainSubstring(
+				name + " takes its shape from a type that holds enum Tag",
+			))
+		},
+		Entry(
+			"a struct base",
+			"Doc struct extends Box<Tag> {\n    name string\n}",
+			"Doc",
+		),
+		Entry("a union base", `A struct {
+    x string
+}
+
+U union on kind extends Box<Tag> {
+    a A
+}`, "U"),
+		Entry("a union variant", "U union on kind {\n    a Box<Tag>\n}", "U"),
+	)
+
+	DescribeTable("Should refuse a malformed @unknown domain",
+		func(source, message string) {
+			Expect(analyze(source).Error()).To(ContainSubstring(message))
+		},
+		Entry("an int enum", "Tag enum {\n    a = 1\n\n    @unknown drop\n}",
+			"only a string enum can drop unknown values"),
+		Entry("another expression", "Tag enum {\n    a = \"a\"\n\n    @unknown keep\n}",
+			"whose one form is @unknown drop"),
+		Entry("a value", "Tag enum {\n    a = \"a\"\n\n    @unknown drop 1\n}",
+			"whose one form is @unknown drop"),
+	)
+
+	DescribeTable("Should refuse a @validate rule on a list of the enum",
+		func(rule string) {
+			Expect(
+				analyze(tag + "\nDoc struct {\n    tags Tag[] {\n        @validate " +
+					rule + "\n    }\n}").Error(),
+			).To(ContainSubstring(
+				"field tags of Doc is a list of enum Tag, which has @unknown drop; " +
+					"it cannot have @validate rules",
+			))
+		},
+		Entry("required", "required"),
+		Entry("min_length", "min_length 1"),
+		Entry("max_length", "max_length 2"),
+	)
+
+	It("Should refuse a union that borrows the enum", func() {
+		Expect(analyze(tag + `
+A struct {
+    x string
+}
+
+U union on tag Tag {
+    a A
+}`).Error()).To(ContainSubstring("union U borrows enum Tag, which has @unknown drop"))
 	})
 })

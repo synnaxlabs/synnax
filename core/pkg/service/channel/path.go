@@ -16,7 +16,9 @@ import (
 	"strings"
 
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/gorp"
+	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
@@ -42,17 +44,40 @@ func MatchPaths(paths ...string) Filter {
 			named = append(named, p)
 		}
 	}
+	byPath := matchNamedPaths(nil, named...)
 	return func(r Retrieve) gorp.Filter[Key, Channel] {
-		byPath := r.indexes.sibling.FilterFunc(func(ctx gorp.Context) (
+		if len(keys) == 0 {
+			return byPath(r)
+		}
+		byKey := gorp.MatchKeysFunc[Key, Channel](func(gorp.Context) ([]Key, error) {
+			return keys, nil
+		})
+		if len(named) == 0 {
+			return byKey
+		}
+		return gorp.Or(byKey, byPath(r))
+	}
+}
+
+// matchNamedPaths returns a filter for the channels at paths, as MatchPaths matches a
+// path that is not a key. It reads every path as names, also one of digits only. When
+// known is not nil, it holds the key of each folder found on a path, by the path of the
+// folder, so the paths of one folder read the folder once. A folder in known skips its
+// read and its access check, so one map serves only one snapshot and one
+// Retrieve.AllowFolders.
+func matchNamedPaths(known map[string]group.Key, paths ...string) Filter {
+	return func(r Retrieve) gorp.Filter[Key, Channel] {
+		return r.indexes.sibling.FilterFunc(func(ctx gorp.Context) (
 			[]group.Sibling,
 			error,
 		) {
-			siblings := make([]group.Sibling, 0, len(named))
-			for _, p := range named {
+			siblings := make([]group.Sibling, 0, len(paths))
+			for _, p := range paths {
 				s, found, err := r.siblingAt(
 					ctx,
 					ctx.Snapshot,
-					NormalizeName(p),
+					normalizeName(p),
+					known,
 				)
 				if err != nil {
 					return nil, err
@@ -63,16 +88,31 @@ func MatchPaths(paths ...string) Filter {
 			}
 			return siblings, nil
 		})
-		if len(keys) == 0 {
-			return byPath
-		}
-		byKey := gorp.MatchKeysFunc[Key, Channel](func(gorp.Context) ([]Key, error) {
-			return keys, nil
+	}
+}
+
+// MatchSiblings returns a filter for the channels at places, each a folder and a name
+// in any normal form.
+func MatchSiblings(places ...group.Sibling) Filter {
+	normal := make([]group.Sibling, len(places))
+	for i, p := range places {
+		normal[i] = group.Sibling{Parent: p.Parent, Name: normalizeName(p.Name)}
+	}
+	return func(r Retrieve) gorp.Filter[Key, Channel] {
+		return r.indexes.sibling.Filter(normal...)
+	}
+}
+
+// MatchWithin returns a filter for the channels in any of the groups with keys or in
+// any group under them. A key with no group matches nothing. A group that
+// Retrieve.AllowFolders refuses matches nothing, and the walk does not go below it. The
+// filter reads the groups when the query runs, through the snapshot it reads, and then
+// matches as MatchGroups does.
+func MatchWithin(keys ...group.Key) Filter {
+	return func(r Retrieve) gorp.Filter[Key, Channel] {
+		return r.indexes.group.FilterFunc(func(ctx gorp.Context) ([]group.Key, error) {
+			return r.groups.Within(ctx, ctx.Snapshot, r.folders.allowed, keys...)
 		})
-		if len(named) == 0 {
-			return byKey
-		}
-		return gorp.Or(byKey, byPath)
 	}
 }
 
@@ -84,19 +124,29 @@ func pathKey(path string) (Key, bool) {
 
 // siblingAt returns the folder of the last segment of path and that segment, as seen by
 // snap. It returns false when a folder on the path does not exist or r does not allow
-// it.
-func (r Retrieve) siblingAt(ctx context.Context, snap gorp.Snapshot, path string) (
-	group.Sibling,
-	bool,
-	error,
-) {
-	var parent group.Key
+// it. When known is not nil, siblingAt reads a folder from it before snap, and adds
+// each folder that it finds and that r allows.
+func (r Retrieve) siblingAt(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	path string,
+	known map[string]group.Key,
+) (group.Sibling, bool, error) {
+	var (
+		parent group.Key
+		start  int
+	)
 	for {
-		i := strings.IndexByte(path, PathSeparator)
+		i := strings.IndexByte(path[start:], PathSeparator)
 		if i < 0 {
-			return group.Sibling{Parent: parent, Name: path}, true, nil
+			return group.Sibling{Parent: parent, Name: path[start:]}, true, nil
 		}
-		folder := group.Sibling{Parent: parent, Name: path[:i]}
+		end := start + i
+		if key, ok := known[path[:end]]; ok {
+			parent, start = key, end+1
+			continue
+		}
+		folder := group.Sibling{Parent: parent, Name: path[start:end]}
 		holder, found, err := r.indexes.sibling.Holder(ctx, snap, folder)
 		if err != nil || !found {
 			return group.Sibling{}, false, err
@@ -119,7 +169,10 @@ func (r Retrieve) siblingAt(ctx context.Context, snap gorp.Snapshot, path string
 				holder.Key,
 			)
 		}
-		path = path[i+1:]
+		if known != nil {
+			known[path[:end]] = parent
+		}
+		start = end + 1
 	}
 }
 
@@ -186,6 +239,74 @@ func Paths(
 	return paths, nil
 }
 
+// PathRename returns how text that a Core wrote while a bare name read a channel in any
+// folder reads each channel name, read with cfg (channelv1.PathRename). channels holds
+// each channel that snap holds.
+func PathRename(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	channels []Channel,
+	cfg parser.Config,
+) (*channelv1.Renames, error) {
+	texts := make(map[Key]channelv1.TextChannel, len(channels))
+	var folded []Channel
+	for _, c := range channels {
+		texts[c.Key()] = channelv1.TextChannel{Name: c.Name, DataType: c.DataType}
+		if c.Group != nil {
+			folded = append(folded, c)
+		}
+	}
+	paths, err := Paths(ctx, snap, folded)
+	if err != nil {
+		return nil, err
+	}
+	byKey := make(map[Key]string, len(folded))
+	for i, path := range PathTexts(paths) {
+		byKey[folded[i].Key()] = path
+	}
+	return channelv1.PathRename(texts, byKey, cfg), nil
+}
+
+// ImportRename returns how text in a file from a Core that read a bare name as a
+// channel in any folder reads each channel name of channels, read with cfg. channels
+// holds each channel that snap holds, in key order. The keys of such a file are another
+// Core's, so they cannot pick between channels of one name. A name that one channel
+// holds reads it, and a rewrite writes its path as PathRename does. A name that several
+// channels hold keeps its text: it binds the top-level channel of the name, or else
+// one of its channels in folders only so that the text analyzes, and gets no path.
+func ImportRename(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	channels []Channel,
+	cfg parser.Config,
+) (*channelv1.Renames, error) {
+	holders := make(map[string][]Channel)
+	for _, c := range channels {
+		holders[c.Name] = append(holders[c.Name], c)
+	}
+	texts := make(map[Key]channelv1.TextChannel, len(holders))
+	var folded []Channel
+	for _, hs := range holders {
+		c, ok := lo.Find(hs, func(c Channel) bool { return c.Group == nil })
+		if !ok {
+			c = hs[len(hs)-1]
+		}
+		texts[c.Key()] = channelv1.TextChannel{Name: c.Name, DataType: c.DataType}
+		if len(hs) == 1 && c.Group != nil {
+			folded = append(folded, c)
+		}
+	}
+	paths, err := Paths(ctx, snap, folded)
+	if err != nil {
+		return nil, err
+	}
+	byKey := make(map[Key]string, len(folded))
+	for i, path := range PathTexts(paths) {
+		byKey[folded[i].Key()] = path
+	}
+	return channelv1.PathRename(texts, byKey, cfg), nil
+}
+
 // Visible reports whether a subject that allowed accepts can see each folder of p.
 func (p Path) Visible(allowed func(resource.ID) bool) bool {
 	return lo.EveryBy(p.Folders, func(g group.Group) bool {
@@ -242,7 +363,7 @@ func (s *Service) notFound(
 	name := path[strings.LastIndexByte(path, PathSeparator)+1:]
 	var named []Channel
 	if err := s.NewRetrieve().
-		Where(MatchNames(NormalizeName(name))).
+		Where(MatchNames(normalizeName(name))).
 		Entries(&named).
 		Exec(ctx, snap); err != nil {
 		return err

@@ -24,6 +24,7 @@ import (
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	"go.uber.org/zap/zapcore"
 )
@@ -201,24 +202,24 @@ var _ = Describe("Garbage collection", Ordered, func() {
 							f := MustSucceed(db.Read(ctx, telem.TimeRangeMax, basic))
 							Expect(f.Count()).To(Equal(6))
 							Expect(
-								f.SeriesAt(0).TimeRange,
+								SeriesAt(f, 0).TimeRange,
 							).To(Equal((10 * telem.SecondTS).Range(19*telem.SecondTS + 1)))
 							Expect(
-								f.SeriesAt(0).Data,
+								SeriesAt(f, 0).Data,
 							).To(Equal(telem.NewSeriesV[int64](100, 110, 120, 130, 140, 150, 160, 170, 180, 190).Data))
 
 							Expect(
-								f.SeriesAt(1).TimeRange,
+								SeriesAt(f, 1).TimeRange,
 							).To(Equal((50 * telem.SecondTS).Range(59*telem.SecondTS + 1)))
 							Expect(
-								f.SeriesAt(1).Data,
+								SeriesAt(f, 1).Data,
 							).To(Equal(telem.NewSeriesV[int64](500, 510, 520, 530, 540, 550, 560, 570, 580, 590).Data))
 
 							Expect(
-								f.SeriesAt(2).TimeRange,
+								SeriesAt(f, 2).TimeRange,
 							).To(Equal((66 * telem.SecondTS).Range(69*telem.SecondTS + 1)))
 							Expect(
-								f.SeriesAt(2).Data,
+								SeriesAt(f, 2).Data,
 							).To(Equal(telem.NewSeriesV[int64](660, 670, 680, 690).Data))
 						})
 					},
@@ -319,28 +320,28 @@ var _ = Describe("Garbage collection", Ordered, func() {
 							f := MustSucceed(db.Read(ctx, telem.TimeRangeMax, basic))
 							Expect(f.Count()).To(Equal(9))
 							Expect(
-								f.SeriesAt(1).TimeRange,
+								SeriesAt(f, 1).TimeRange,
 							).To(Equal((20 * telem.SecondTS).Range(26 * telem.SecondTS)))
 							Expect(
-								f.SeriesAt(1).Data,
+								SeriesAt(f, 1).Data,
 							).To(Equal(telem.NewSeriesV[int64](200, 210, 220, 230, 240, 250).Data))
 							Expect(
-								f.SeriesAt(2).TimeRange,
+								SeriesAt(f, 2).TimeRange,
 							).To(Equal((55 * telem.SecondTS).Range(59*telem.SecondTS + 1)))
 							Expect(
-								f.SeriesAt(2).Data,
+								SeriesAt(f, 2).Data,
 							).To(Equal(telem.NewSeriesV[int64](550, 560, 570, 580, 590).Data))
 							Expect(
-								f.SeriesAt(7).TimeRange,
+								SeriesAt(f, 7).TimeRange,
 							).To(Equal((200 * telem.SecondTS).Range(204*telem.SecondTS + 1)))
 							Expect(
-								f.SeriesAt(7).Data,
+								SeriesAt(f, 7).Data,
 							).To(Equal(telem.NewSeriesV[int64](2000, 2010, 2020, 2030, 2040).Data))
 							Expect(
-								f.SeriesAt(8).TimeRange,
+								SeriesAt(f, 8).TimeRange,
 							).To(Equal((300 * telem.SecondTS).Range(302*telem.SecondTS + 1)))
 							Expect(
-								f.SeriesAt(8).Data,
+								SeriesAt(f, 8).Data,
 							).To(Equal(telem.NewSeriesV[int64](3000, 3010, 3020).Data))
 						})
 					},

@@ -117,6 +117,7 @@ TEST(ErrorsTest, ClassifyTable) {
         {freighter::ERR_EOF, Kind::TRANSIENT},
         {LICENSE_MISSING, Kind::TRANSIENT},
         {LICENSE_EXPIRED, Kind::TRANSIENT},
+        {IN_PROGRESS, Kind::TRANSIENT},
         {auth::ERR_INVALID_TOKEN, Kind::TRANSIENT},
         {auth::ERR_EXPIRED_TOKEN, Kind::TRANSIENT},
         {auth::ERR_SESSION_ENDED, Kind::TRANSIENT},

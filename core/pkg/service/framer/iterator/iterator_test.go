@@ -72,6 +72,7 @@ func openServices(
 	calcSvc := MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
 		DB:      node.DB,
 		Channel: channelSvc,
+		Framer:  node.Framer,
 	}))
 	iteratorSvc := MustSucceed(iterator.NewService(iterator.ServiceConfig{
 		DB:          node.DB,
@@ -675,10 +676,10 @@ var _ = Describe("StreamIterator", Ordered, func() {
 						Expect(
 							v.Series[1],
 						).To(MatchSeriesDataV[float32](46, 52, 58, 64, 70))
-						// The diamond's second read increments the alignment.
+						// E takes the alignment of its primary input.
 						Expect(
 							v.Series[1].Alignment,
-						).To(Equal(telem.NewAlignment(2, 0)))
+						).To(Equal(telem.NewAlignment(1, 0)))
 
 						v = iter.Value().Get(calcE.Index())
 						Expect(v.Series).To(HaveLen(2))
@@ -689,7 +690,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 						Expect(v.Series[1]).To(MatchSeriesData(idxData.Series[1]))
 						Expect(
 							v.Series[1].Alignment,
-						).To(Equal(telem.NewAlignment(2, 0)))
+						).To(Equal(telem.NewAlignment(1, 0)))
 
 						Expect(iter.Next(iterator.AutoSpan)).To(BeFalse())
 						Expect(iter.Close()).To(Succeed())
@@ -1678,10 +1679,10 @@ var _ = Describe("StreamIterator", Ordered, func() {
 					Expect(w.Close()).To(Succeed())
 					out := read(ctx, iterator.AutoSpan, c.sum.Key(), c.sum.Index())
 					Expect(merged(out[c.sum.Key()])).To(
-						MatchSeriesDataV[float32](12, 22, 32),
+						MatchSeriesDataV[float32](22, 32),
 					)
 					Expect(merged(out[c.sum.Index()])).To(MatchSeriesData(
-						telem.NewSeriesSecondsTSV(1, 2, 3),
+						telem.NewSeriesSecondsTSV(2, 3),
 					))
 				})
 
@@ -2957,7 +2958,11 @@ var _ = Describe("StreamIterator", Ordered, func() {
 			}))
 			v := read(ctx, iteratorSvc, aggregated(calc.Key())).Get(calc.Key())
 			Expect(v.Series).To(HaveLen(1))
-			Expect(v.Series[0].Unmarshal[float32]()).To(Equal(groupEnds(ramp(1), 20)))
+			// The calculation gives no output before the first slow sample at 5 s, so
+			// the first group starts at the sample of 5 s.
+			want := groupEnds(ramp(1), 20)
+			want[0] = 5
+			Expect(v.Series[0].Unmarshal[float32]()).To(Equal(want))
 			Expect(v.Series[0].AlignmentMultiple).To(Equal(uint32(10)))
 		})
 
@@ -3011,7 +3016,10 @@ var _ = Describe("StreamIterator", Ordered, func() {
 					DataType:   telem.Float32T,
 					Expression: "return aggregate_sensor * 3",
 				}))
-				fr := read(ctx, iteratorSvc, aggregated(calc.Key(), calc.Index()))
+				// A calculation steps its inputs in chunks of ChunkSize samples.
+				cfg := aggregated(calc.Key(), calc.Index())
+				cfg.ChunkSize = 7
+				fr := read(ctx, iteratorSvc, cfg)
 				v := fr.Get(calc.Key())
 				Expect(values(v)).To(Equal(groupEnds(ramp(3), 20)))
 				Expect(fr.Get(calc.Index()).AlignmentBounds()).
@@ -3278,6 +3286,115 @@ var _ = Describe("Read failure", func() {
 		faulty.SetOptions(WithFailReadAt())
 		Expect(iter.Next(iterator.AutoSpan)).To(BeFalse())
 		Expect(iter.Close()).To(MatchError(ContainSubstring(ErrFault.Error())))
+		Expect(iter.Close()).To(Succeed())
+	})
+
+	It("Should clear the read error of a calculation on a seek", func(ctx SpecContext) {
+		index := &channel.Channel{
+			Name:     "Scott",
+			DataType: telem.TimestampT,
+			IsIndex:  true,
+		}
+		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return channelSvc.NewWriter(tx).Create(ctx, index)
+		})).To(Succeed())
+		sensor := &channel.Channel{
+			Name:       "scott_sensor",
+			DataType:   telem.Float32T,
+			LocalIndex: index.LocalKey,
+		}
+		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return channelSvc.NewWriter(tx).Create(ctx, sensor)
+		})).To(Succeed())
+		keys := []channel.Key{index.Key(), sensor.Key()}
+		w := MustSucceed(node.Framer.OpenWriter(ctx, framer.WriterConfig{
+			Start:          telem.SecondTS,
+			Keys:           keys,
+			ControlSubject: testSubject,
+		}))
+		MustSucceed(w.Write(frame.NewMulti(keys, []telem.Series{
+			telem.NewSeriesSecondsTSV(1, 2, 3),
+			telem.NewSeriesV[float32](1, 2, 3),
+		})))
+		Expect(w.Close()).To(Succeed())
+		calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+			Name:       "scott_doubled",
+			DataType:   telem.Float32T,
+			Expression: "return scott_sensor * 2",
+		}))
+		iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
+			Keys:   []channel.Key{calc.Key()},
+			Bounds: telem.TimeRangeMax,
+		}))
+		Expect(iter.SeekFirst()).To(BeTrue())
+		faulty.SetOptions(WithFailReadAt())
+		Expect(iter.Next(iterator.AutoSpan)).To(BeFalse())
+		faulty.SetOptions()
+		Expect(iter.SeekFirst()).To(BeTrue())
+		Expect(iter.Error()).To(Succeed())
+		Expect(iter.Next(iterator.AutoSpan)).To(BeTrue())
+		Expect(iter.Value().Get(calc.Key()).Series[0]).
+			To(MatchSeriesDataV[float32](2, 4, 6))
+		Expect(iter.SeekFirst()).To(BeTrue())
+		faulty.SetOptions(WithFailReadAt())
+		Expect(iter.Next(iterator.AutoSpan)).To(BeFalse())
+		faulty.SetOptions()
+		Expect(iter.SetBounds(telem.TimeRangeMax)).To(BeTrue())
+		Expect(iter.Error()).To(Succeed())
+		Expect(iter.Close()).To(Succeed())
+	})
+
+	It("Should keep the read error of a calculation until a seek", func(
+		ctx SpecContext,
+	) {
+		index := &channel.Channel{
+			Name:     "Amundsen",
+			DataType: telem.TimestampT,
+			IsIndex:  true,
+		}
+		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return channelSvc.NewWriter(tx).Create(ctx, index)
+		})).To(Succeed())
+		sensor := &channel.Channel{
+			Name:       "amundsen_sensor",
+			DataType:   telem.Float32T,
+			LocalIndex: index.LocalKey,
+		}
+		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return channelSvc.NewWriter(tx).Create(ctx, sensor)
+		})).To(Succeed())
+		keys := []channel.Key{index.Key(), sensor.Key()}
+		w := MustSucceed(node.Framer.OpenWriter(ctx, framer.WriterConfig{
+			Start:          telem.SecondTS,
+			Keys:           keys,
+			ControlSubject: testSubject,
+		}))
+		MustSucceed(w.Write(frame.NewMulti(keys, []telem.Series{
+			telem.NewSeriesSecondsTSV(1, 2, 3),
+			telem.NewSeriesV[float32](1, 2, 3),
+		})))
+		Expect(w.Close()).To(Succeed())
+		calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+			Name:       "amundsen_doubled",
+			DataType:   telem.Float32T,
+			Expression: "return amundsen_sensor * 2",
+		}))
+		iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
+			Keys:   []channel.Key{calc.Key()},
+			Bounds: telem.TimeRangeMax,
+		}))
+		Expect(iter.SeekFirst()).To(BeTrue())
+		faulty.SetOptions(WithFailReadAt())
+		Expect(iter.Next(iterator.AutoSpan)).To(BeFalse())
+		faulty.SetOptions()
+		Expect(iter.Next(iterator.AutoSpan)).To(BeFalse())
+		Expect(iter.Prev(iterator.AutoSpan)).To(BeFalse())
+		Expect(iter.Error()).To(MatchError(ContainSubstring(ErrFault.Error())))
+		Expect(iter.SeekGE(telem.SecondTS)).To(BeTrue())
+		Expect(iter.Error()).To(Succeed())
+		Expect(iter.Next(iterator.AutoSpan)).To(BeTrue())
+		Expect(iter.Value().Get(calc.Key()).Series[0]).
+			To(MatchSeriesDataV[float32](2, 4, 6))
 		Expect(iter.Close()).To(Succeed())
 	})
 

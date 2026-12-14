@@ -109,24 +109,40 @@ func (w *Writer[K, E]) Set(ctx context.Context, entries ...E) error {
 	if w.err != nil {
 		return w.err
 	}
-	pointer := isPointer[E]()
 	return inTx(ctx, w.tx, func(tx Tx) error {
 		bound := w.bind(tx)
 		for i, entry := range entries {
-			if pointer && isNil(entry) {
-				return errors.Wrapf(
-					validate.ErrValidation,
-					"[gorp] - %s entry %d is nil",
-					w.tableName,
-					i,
-				)
-			}
-			if err := bound.set(ctx, entry); err != nil {
+			if err := bound.setAt(ctx, i, entry); err != nil {
 				return err
 			}
 		}
 		return nil
 	})
+}
+
+// setEntry is Set for one entry, with no slice to hold it.
+func (w *Writer[K, E]) setEntry(ctx context.Context, entry E) error {
+	if w.err != nil {
+		return w.err
+	}
+	return inTx(ctx, w.tx, func(tx Tx) error {
+		bound := w.bind(tx)
+		return bound.setAt(ctx, 0, entry)
+	})
+}
+
+// setAt writes entry, the entry at index i of a write, and returns a validation error
+// that names i when entry is a nil pointer.
+func (w *Writer[K, E]) setAt(ctx context.Context, i int, entry E) error {
+	if isPointer[E]() && isNil(entry) {
+		return errors.Wrapf(
+			validate.ErrValidation,
+			"[gorp] - %s entry %d is nil",
+			w.tableName,
+			i,
+		)
+	}
+	return w.set(ctx, entry)
 }
 
 // Delete deletes the provided keys from the DB. When the Writer wraps a DB, Delete
@@ -209,10 +225,20 @@ func (w *Writer[K, E]) bind(tx Tx) Writer[K, E] {
 	return bound
 }
 
+// encode encodes the entry that e points to. It passes the codec a pointer for a value
+// E, so the entry is not copied to the heap.
+func (w *Writer[K, E]) encode(e *E) ([]byte, error) {
+	if isPointer[E]() {
+		return w.tx.Encode(*e)
+	}
+	return w.tx.Encode(e)
+}
+
 func (w *Writer[K, E]) set(ctx context.Context, entry E) error {
 	k := entry.GorpKey()
 	encoded := w.keyCodec.Encode(k)
-	changes := &w.tx.txIdentity().changes
+	state := w.tx.txIdentity()
+	changes := &state.changes
 	s, err := w.find(changes, k, encoded, nil)
 	if err != nil {
 		return err
@@ -237,7 +263,7 @@ func (w *Writer[K, E]) set(ctx context.Context, entry E) error {
 			return err
 		}
 	}
-	data, err := w.tx.Encode(entry)
+	data, err := w.encode(&entry)
 	if err != nil {
 		return err
 	}
@@ -255,7 +281,7 @@ func (w *Writer[K, E]) set(ctx context.Context, entry E) error {
 	if !current || !indexed {
 		links = w.links(k, &entry)
 	}
-	changes.set(s, data, links, w.derived)
+	changes.set(s, data, links, w.derived || state.deriving > 0)
 	db := txDB(w.tx)
 	if db == nil {
 		return nil
@@ -272,7 +298,8 @@ func (w *Writer[K, E]) set(ctx context.Context, entry E) error {
 // nil to read it.
 func (w *Writer[K, E]) delete(ctx context.Context, k K, e *E) error {
 	encoded := w.keyCodec.Encode(k)
-	changes := &w.tx.txIdentity().changes
+	state := w.tx.txIdentity()
+	changes := &state.changes
 	s, err := w.find(changes, k, encoded, e)
 	if err != nil {
 		return err
@@ -280,7 +307,7 @@ func (w *Writer[K, E]) delete(ctx context.Context, k K, e *E) error {
 	if err = w.tx.Delete(ctx, encoded); err != nil {
 		return err
 	}
-	changes.delete(s, w.derived)
+	changes.delete(s, w.derived || state.deriving > 0)
 	for _, idx := range w.indexes {
 		idx.stageDelete(w.tx, k)
 	}

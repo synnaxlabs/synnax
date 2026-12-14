@@ -76,9 +76,9 @@ type Service struct {
 	closer xio.MultiCloser
 }
 
-// OpenService opens the PagerDuty task config service with the provided
-// configuration. If error is nil, the service is ready for use and must be closed by
-// calling Close to prevent resource leaks.
+// OpenService opens the PagerDuty task config service with the provided configuration.
+// If error is nil, the service is ready for use and must be closed by calling Close to
+// prevent resource leaks.
 func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err error) {
 	cfg, err := xconfig.New(ServiceConfig{}, cfgs...)
 	if err != nil {
@@ -122,8 +122,8 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	return s, nil
 }
 
-// Close closes the service and releases the resources it holds. Close is not safe
-// to call concurrently with any other service methods.
+// Close closes the service and releases the resources it holds. Close is not safe to
+// call concurrently with any other service methods.
 func (s *Service) Close() error { return s.closer.Close() }
 
 // Stores returns the config stores the service owns, for registry assembly.

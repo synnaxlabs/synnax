@@ -31,6 +31,7 @@ import {
   type CSSProperties,
   type DetailedHTMLProps,
   type HTMLAttributes,
+  type PointerEvent,
   type PropsWithChildren,
   type ReactElement,
   type Ref,
@@ -64,8 +65,6 @@ export interface ContextValue {
   id: string;
   setGridEntry: (meta: GridEntry) => void;
   removeGridEntry: (key: string) => void;
-  /** @returns the track that the plot sized for key in its last frame, if any. */
-  track: (key: string) => lineplot.frame.Track | undefined;
   setLine: (meta: LineSpec) => void;
   removeLine: (key: string) => void;
   lines: LineSpec[];
@@ -84,11 +83,24 @@ export interface ContextValue {
   toggleZoom: (key: string, x: bounds.Bounds) => void;
   /** The key of the last toggleZoom call that the view still shows, or null. */
   zoomedKey: string | null;
+  /** True while x1 shows a break, open or closed. */
+  breaksShown: boolean;
   /**
-   * Opens or closes the break of x1 under a click at clientX, with the same times kept
-   * in view. A click on the plot finds only closed breaks.
+   * Calls act with what the plot drew on top under the last press, once the plot
+   * answers, so a click acts on the hit of its own press. The click takes the answer:
+   * a second call before the next press gets null.
    */
-  toggleBreak: (clientX: number, source: lineplot.BreakSource) => void;
+  whenPicked: (act: (picked: lineplot.Picked | null) => void) => void;
+  /**
+   * Opens or closes the break of the gap of x1 that starts at lower, with the same
+   * times kept in view.
+   */
+  toggleBreak: (lower: number) => void;
+  /**
+   * Opens the break of the gap of x1 that starts at lower, with the same times kept in
+   * view. A click on the plot uses it, as it never closes a gap.
+   */
+  openBreak: (lower: number) => void;
   /** Closes every break of x1, with the view left as it is. */
   closeBreaks: () => void;
   /**
@@ -249,6 +261,7 @@ export const Frame = ({
   initialOpenBreaks = [],
   onOpenBreaksChange,
   tracksPointer = true,
+  onPointerDown,
   ...rest
 }: FrameProps): ReactElement => {
   const [lines, setLines] = useState<LineState>([]);
@@ -290,14 +303,12 @@ export const Frame = ({
     ([a], [b]) => box.equals(a, b),
     [container],
   );
-  const tracksRef = useSyncedRef(tracks);
-  const track = (key: string) => tracksRef.current[key];
 
   const regionRef = Canvas.useRegion(handleResize, { debounce });
+  // Hidden breaks count only for onBreakCountsChange: no click or drag meets them.
+  const shownBreaks = breaksHidden ? NO_BREAKS : breaks;
   const pointerRef = Canvas.usePointer(path, tracksPointer);
   const toCanvas = Canvas.useToCanvas();
-  // canvasX returns the x of a client x, from the left of the canvas.
-  const canvasX = (clientX: number): number => toCanvas({ x: clientX, y: 0 }).x;
 
   // The newest view the frame set, for code that resumes after an await.
   const appliedRef = useRef<box.Box>(box.DECIMAL);
@@ -337,9 +348,10 @@ export const Frame = ({
 
   const handleError = Status.useErrorHandler();
   const handleAsyncError = Status.useAsyncErrorHandler();
-  // Hidden breaks count only for onBreakCountsChange: no click or drag meets them.
-  const shownBreaksRef = useSyncedRef(breaksHidden ? NO_BREAKS : breaks);
+  const shownBreaksRef = useSyncedRef(shownBreaks);
   const openBreaksRef = useSyncedRef(openBreaks);
+  // What the plot drew on top under the last press, which the click after it takes.
+  const pickedRef = useRef<Promise<lineplot.Picked | null> | null>(null);
   // The selection the plot last reported, so a break change can map it.
   const selectionRef = useRef<box.Box>(box.ZERO);
   // Break changes run one at a time, so each starts from the open breaks of the last.
@@ -400,14 +412,16 @@ export const Frame = ({
     return true;
   };
 
-  const breaksShown = () =>
-    shownBreaksRef.current.open + shownBreaksRef.current.closed > 0;
-
-  const toggleBreak: ContextValue["toggleBreak"] = (clientX, source) => {
-    if (!breaksShown()) return;
+  const toggleBreak: ContextValue["toggleBreak"] = (lower) => {
     handleError(async () => {
-      await applyBreaks({ variant: "toggle", x: canvasX(clientX), source }, true);
+      await applyBreaks({ variant: "toggle", lower }, true);
     }, "Failed to open or close a break");
+  };
+
+  const openBreak: ContextValue["openBreak"] = (lower) => {
+    handleError(async () => {
+      await applyBreaks({ variant: "open", lower }, true);
+    }, "Failed to open a break");
   };
 
   const closeBreaks = () => {
@@ -452,12 +466,39 @@ export const Frame = ({
     onViewportChange?.(args);
   };
 
-  // A click on a break opens it and goes no further.
-  const setViewport: Viewport.UseHandler = (args) => {
-    if (args.mode !== "click" || !breaksShown()) return dispatchViewport(args);
+  const handlePointerDown = (e: PointerEvent<HTMLDivElement>) => {
+    onPointerDown?.(e);
+    // Only the primary pointer makes a click, with any button: the viewport takes a
+    // middle click too.
+    if (!e.isPrimary) return;
+    const picked = methods.pick(toCanvas(xy.construct(e)));
+    // A press that no click takes, such as the start of a drag, leaves its answer
+    // unread. A click reports a failure of its own.
+    picked.catch(() => {});
+    pickedRef.current = picked;
+  };
+
+  const takePicked = (): Promise<lineplot.Picked | null> => {
+    const picked = pickedRef.current ?? Promise.resolve(null);
+    pickedRef.current = null;
+    return picked;
+  };
+
+  const whenPicked: ContextValue["whenPicked"] = (act) => {
     handleError(async () => {
-      const x = canvasX(args.cursor.x);
-      const opened = await applyBreaks({ variant: "toggle", x, source: "plot" }, true);
+      act(await takePicked());
+    }, "Failed to find what the click landed on");
+  };
+
+  // A click on a closed break opens it and goes no further.
+  const setViewport: Viewport.UseHandler = (args) => {
+    if (args.mode !== "click" || shownBreaksRef.current.closed === 0)
+      return dispatchViewport(args);
+    handleError(async () => {
+      const picked = await takePicked();
+      const opened =
+        picked?.variant === "break" &&
+        (await applyBreaks({ variant: "open", lower: picked.lower }, true));
       if (!opened) dispatchViewport(args);
     }, "Failed to open a break");
   };
@@ -524,7 +565,6 @@ export const Frame = ({
     lines,
     setGridEntry,
     removeGridEntry,
-    track,
     setLine,
     removeLine,
     setViewport,
@@ -534,7 +574,10 @@ export const Frame = ({
     addViewportHandler,
     toggleZoom,
     zoomedKey,
+    breaksShown: shownBreaks.open + shownBreaks.closed > 0,
+    whenPicked,
     toggleBreak,
+    openBreak,
     closeBreaks,
     selectBound,
     id,
@@ -548,6 +591,7 @@ export const Frame = ({
       className={CSS.B("line-plot")}
       style={frameStyle}
       ref={regionRef}
+      onPointerDown={handlePointerDown}
       {...rest}
     >
       <Context value={contextValue}>

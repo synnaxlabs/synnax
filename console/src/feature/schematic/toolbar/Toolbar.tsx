@@ -170,9 +170,14 @@ const Internal = (): ReactElement => {
   const singleSelectedConfig = Schematic.useElementConfig({
     elKey: selected.length === 1 ? selected[0] : "",
   });
+  // An alias has no item of its own, so the item that it stands for shows as current.
+  const marked =
+    current.symbol == null
+      ? undefined
+      : (Schematic.Node.ALIASES.get(current.symbol) ?? current.symbol);
   const change: SymbolsChangeProps | undefined = changing
     ? {
-        value: current.symbol,
+        value: marked,
         onChange: (input, spec) => {
           handleError(async () => {
             if (!(await confirmChange(() => changeableRef.current, input, spec)))

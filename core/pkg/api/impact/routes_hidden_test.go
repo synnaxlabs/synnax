@@ -18,7 +18,6 @@ import (
 	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	apiimpact "github.com/synnaxlabs/synnax/pkg/api/impact"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
@@ -58,7 +57,7 @@ var _ = Describe(
 			db = node.DB
 			layer = MustOpenContext(svclayer.Open(ctx, node))
 			svc, binder := openRoutes(db, layer)
-			plan = bind.Read(binder, svc.Plan)
+			plan = svc.PlanHandler(binder)
 			apply = svc.ApplyHandler(binder)
 			proj = project.Project{Name: "refusals"}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -399,6 +398,7 @@ var _ = Describe(
 					db,
 					[]channel.Key{live.Key()},
 					&g.Key,
+					nil,
 					impact.PlanOptions{},
 				))
 				Expect(apply(AuthedCtx(ctx, u), apiimpact.ApplyRequest{
@@ -419,6 +419,7 @@ var _ = Describe(
 					db,
 					[]channel.Key{live.Key()},
 					&g.Key,
+					nil,
 					impact.PlanOptions{},
 				))
 				Expect(planned.Entries).To(BeEmpty())
@@ -463,6 +464,7 @@ var _ = Describe(
 					db,
 					live.Key(),
 					name,
+					nil,
 					impact.PlanOptions{},
 				))
 				Expect(apply(AuthedCtx(ctx, u), apiimpact.ApplyRequest{
@@ -535,22 +537,29 @@ var _ = Describe(
 				switch v := c.Variant.(type) {
 				case apiimpact.RenameChannelChange:
 					p = MustSucceed(
-						layer.Tree.PlanRename(ctx, db, v.Channel, v.Name, opts),
+						layer.Tree.PlanRename(ctx, db, v.Channel, v.Name, nil, opts),
 					)
 				case apiimpact.MoveChannelsChange:
 					p = MustSucceed(
-						layer.Tree.PlanMove(ctx, db, v.Channels, v.Group, opts),
+						layer.Tree.PlanMove(ctx, db, v.Channels, v.Group, nil, opts),
 					)
 				case apiimpact.RenameGroupChange:
 					p = MustSucceed(
-						layer.Tree.PlanRenameGroup(ctx, db, v.Group, v.Name, opts),
+						layer.Tree.PlanRenameGroup(ctx, db, v.Group, v.Name, nil, opts),
 					)
 				case apiimpact.MoveGroupsChange:
 					p = MustSucceed(
-						layer.Tree.PlanMoveGroups(ctx, db, v.Groups, v.Parent, opts),
+						layer.Tree.PlanMoveGroups(
+							ctx,
+							db,
+							v.Groups,
+							v.Parent,
+							nil,
+							opts,
+						),
 					)
 				case apiimpact.UngroupGroupsChange:
-					p = MustSucceed(layer.Tree.PlanUngroup(ctx, db, v.Groups))
+					p = MustSucceed(layer.Tree.PlanUngroup(ctx, db, v.Groups, nil))
 				case apiimpact.DeleteGroupsChange:
 					p = MustSucceed(layer.Tree.PlanDelete(ctx, db, v.Groups))
 				default:

@@ -12,6 +12,7 @@ package channel
 
 import (
 	"context"
+	"encoding/binary"
 	"slices"
 	"strconv"
 
@@ -195,6 +196,8 @@ type CreateRequest struct {
 // successfully been created in the cluster.
 type CreateResponse struct {
 	Channels []Channel `json:"channels"`
+	// inputs are the calculation inputs whose data the create checked.
+	inputs channel.Keys
 }
 
 var _ bind.Returns = CreateResponse{}
@@ -205,6 +208,77 @@ func (r CreateResponse) Returned() []resource.ID {
 	return lo.Map(r.Channels, func(ch Channel, _ int) resource.ID {
 		return channel.ResourceID(ch.Key)
 	})
+}
+
+// Replay reads back the channels of a create that carried an idempotency key.
+func (s *Service) Replay() bind.Replay[CreateResponse, channel.Key] {
+	return bind.Replay[CreateResponse, channel.Key]{
+		Index: s.internal.Idempotency(),
+		Keys: func(res CreateResponse) []channel.Key {
+			return lo.Map(
+				res.Channels,
+				func(ch Channel, _ int) channel.Key { return ch.Key },
+			)
+		},
+		Seal: func(res CreateResponse) []byte { return encodeKeys(res.inputs) },
+		Retrieve: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			rec gorp.IdempotencyRecord[channel.Key],
+		) (CreateResponse, error) {
+			inputs, err := decodeKeys(rec.Data)
+			if err != nil {
+				return CreateResponse{}, err
+			}
+			var channels []channel.Channel
+			if err = s.internal.NewRetrieve().
+				Where(channel.MatchKeys(rec.Keys...)).
+				Entries(&channels).
+				Exec(ctx, tx); err != nil {
+				return CreateResponse{}, err
+			}
+			if err = EnforceData(
+				ctx,
+				tx,
+				s.access,
+				auth.GetSubject(ctx),
+				inputs,
+			); err != nil {
+				return CreateResponse{}, err
+			}
+			return s.respond(ctx, tx, channels, inputs)
+		},
+	}
+}
+
+// errBadKeys is returned when the sealed inputs of a channel create do not decode.
+var errBadKeys = errors.New("[channel] - sealed calculation inputs do not decode")
+
+// encodeKeys returns keys as four little-endian bytes each, or nil for no keys.
+func encodeKeys(keys channel.Keys) []byte {
+	if len(keys) == 0 {
+		return nil
+	}
+	b := make([]byte, 0, 4*len(keys))
+	for _, k := range keys {
+		b = binary.LittleEndian.AppendUint32(b, uint32(k))
+	}
+	return b
+}
+
+// decodeKeys returns the keys that encodeKeys wrote to b.
+func decodeKeys(b []byte) (channel.Keys, error) {
+	if len(b)%4 != 0 {
+		return nil, errBadKeys
+	}
+	if len(b) == 0 {
+		return nil, nil
+	}
+	keys := make(channel.Keys, len(b)/4)
+	for i := range keys {
+		keys[i] = channel.Key(binary.LittleEndian.Uint32(b[4*i:]))
+	}
+	return keys, nil
 }
 
 // Create creates the channels of the request in tx. A create at the path of a deleted
@@ -268,6 +342,17 @@ func (s *Service) Create(
 	if err != nil {
 		return CreateResponse{}, err
 	}
+	return s.respond(ctx, tx, stored, inputs)
+}
+
+// respond returns the response to a create of stored, with inputs as the calculation
+// inputs whose data the create checked.
+func (s *Service) respond(
+	ctx context.Context,
+	tx gorp.Tx,
+	stored []channel.Channel,
+	inputs channel.Keys,
+) (CreateResponse, error) {
 	calcs, err := s.calculations.Outputs(ctx, tx, channel.VirtualKeys(stored)...)
 	if err != nil {
 		return CreateResponse{}, err
@@ -287,7 +372,13 @@ func (s *Service) Create(
 	if err != nil {
 		return CreateResponse{}, err
 	}
-	return CreateResponse{Channels: s.translateForward(stored, calcs, shown)}, nil
+	if len(inputs) == 0 {
+		inputs = nil
+	}
+	return CreateResponse{
+		Channels: s.translateForward(stored, calcs, shown),
+		inputs:   inputs,
+	}, nil
 }
 
 // statusOwners returns the owner of the status of each of channels: the calculation
@@ -747,7 +838,8 @@ func looksUp(w channel.Where) bool {
 func lookupsOnly(w channel.Where) bool {
 	return len(w.And) == 0 && w.Not == nil && w.Leaseholder == nil &&
 		w.DataType == nil && w.IsIndex == nil && w.Builtin == nil &&
-		w.Virtual == nil && len(w.Groups) == 0 && w.Grouped == nil
+		w.Virtual == nil && len(w.Groups) == 0 && len(w.Within) == 0 &&
+		w.Grouped == nil
 }
 
 // exactLookups returns a where for each line of where that names channels: an exact
@@ -1056,8 +1148,33 @@ func (s *Service) editedInputs(
 	}})
 }
 
-// Dispatch applies the action sequence to the target channel atomically, and heals the
-// tombstone at each new path that it gives with the defaults. Subscribers to the
+// PrepareDispatch prepares the text part of a dispatch, outside the write lock, for
+// DispatchPrepared. It returns nil when req edits only the calculation. It returns an
+// error that wraps access.ErrDenied, and reads no channel, when the subject cannot
+// update the channel of req, whether or not it exists.
+func (s *Service) PrepareDispatch(
+	ctx context.Context,
+	req DispatchRequest,
+) (*tree.TextPass, error) {
+	chanActs, _ := splitActions(req.Actions)
+	if len(chanActs) == 0 {
+		return nil, nil
+	}
+	if err := s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+		return s.access.NewEnforcer(snap).Enforce(ctx, access.Request{
+			Subject: auth.GetSubject(ctx),
+			Action:  access.ActionUpdate,
+			Objects: []resource.ID{channel.ResourceID(req.Key)},
+		})
+	}); err != nil {
+		return nil, err
+	}
+	return s.tree.PrepareDispatch(ctx, req.Key, chanActs...)
+}
+
+// Dispatch applies the action sequence to the target channel atomically. When it
+// changes a channel's path, it edits the Arc and calculation text that names the old
+// path, and heals the tombstone at each new path with the defaults. Subscribers to the
 // channel action channel receive the sequence after the transaction commits. An error
 // names a channel that allowed refuses only when the request names that channel.
 func (s *Service) Dispatch(
@@ -1066,10 +1183,23 @@ func (s *Service) Dispatch(
 	allowed bind.Retrievable,
 	req DispatchRequest,
 ) (DispatchResponse, error) {
+	return s.DispatchPrepared(ctx, tx, allowed, req, nil)
+}
+
+// DispatchPrepared applies the action sequence as Dispatch does, with the text part
+// that PrepareDispatch prepared, or nil.
+func (s *Service) DispatchPrepared(
+	ctx context.Context,
+	tx gorp.Tx,
+	allowed bind.Retrievable,
+	req DispatchRequest,
+	pass *tree.TextPass,
+) (DispatchResponse, error) {
 	computed, err := s.applyChannel(
 		ctx,
 		tx,
 		allowed,
+		pass,
 		req.DispatchKey,
 		req.Key,
 		req.Actions,

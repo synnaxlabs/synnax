@@ -132,25 +132,31 @@ func structIdents(tokens []antlr.Token) (keywords, fields set.Set[int]) {
 	keywords, fields = make(set.Set[int]), make(set.Set[int])
 	marked := slices.Clone(tokens)
 	parser.MarkStructBraces(marked)
-	visible := defaultChannelTokens(tokens)
+	// visible holds the index of each token that the parser reads.
+	var visible []int
+	for i, t := range tokens {
+		if t.GetChannel() == antlr.TokenDefaultChannel {
+			visible = append(visible, i)
+		}
+	}
 	typeOf := func(v int) int {
 		if v < 0 || v >= len(visible) {
 			return antlr.TokenInvalidType
 		}
-		return visible[v].tt
+		return tokens[visible[v]].GetTokenType()
 	}
 	var open []int
-	for v, t := range visible {
-		switch t.tt {
+	for v, idx := range visible {
+		switch tokens[idx].GetTokenType() {
 		case parser.ArcLexerLBRACE:
 			kind := other
-			if marked[t.idx].GetTokenType() == parser.ArcParserSTRUCT_LBRACE {
+			if marked[idx].GetTokenType() == parser.ArcParserSTRUCT_LBRACE {
 				kind = value
 			} else if typeOf(v-1) == parser.ArcLexerIDENTIFIER &&
 				typeOf(v-2) == parser.ArcLexerIDENTIFIER &&
-				tokens[visible[v-2].idx].GetText() == "struct" {
+				tokens[visible[v-2]].GetText() == "struct" {
 				kind = declaration
-				keywords.Add(visible[v-2].idx)
+				keywords.Add(visible[v-2])
 			}
 			open = append(open, kind)
 		case parser.ArcLexerLPAREN, parser.ArcLexerLBRACKET:
@@ -170,7 +176,7 @@ func structIdents(tokens []antlr.Token) (keywords, fields set.Set[int]) {
 			inDeclaration := open[len(open)-1] == declaration &&
 				isTypeToken(typeOf(v+1))
 			if inValue || inDeclaration {
-				fields.Add(t.idx)
+				fields.Add(idx)
 			}
 		}
 	}

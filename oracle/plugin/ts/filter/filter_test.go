@@ -178,8 +178,11 @@ var _ = Describe("TS Filter Plugin", func() {
 					"filter.whereInputZ(\n  inputs,\n  () => whereInputZ,\n);",
 				"export const retrieveInputZ = <O extends z.core.$ZodShape>("+
 					"options: O) =>",
-				".strictObject({ ...filter.treeInputShape(whereInputZ), ...inputs, "+
-					"...options })",
+				"type InputsShape = typeof inputsShape;\ninterface Inputs extends "+
+					"InputsShape {}\nconst inputs: Inputs = inputsShape;",
+				"type TreeInputShape = ReturnType<typeof filter.treeInputShape<Where, "+
+					"WhereInput>>;",
+				".strictObject<TreeInputShape & Inputs & O>({",
 				`filter.split(input, ["and", "or", "not", "key", "name", "createdAt", `+
 					`"tags"]),`,
 			)
@@ -356,6 +359,22 @@ var _ = Describe("TS Filter Plugin", func() {
 				}
 			`, "thing", loader, p)
 			ExpectContent(resp, "where.gen.ts").ToNotContain("shortcutZ")
+		})
+
+		It("Should read a typed line of a list alias as a list from a value", func() {
+			resp := MustGenerate(thing+`
+				Spans = Span[]
+				List<T> = T[]
+				Where filter Thing {
+					key
+					spans    Spans
+					overlaps List<Span>
+				}
+			`, "thing", loader, p)
+			ExpectContent(resp, "where.gen.ts").ToContain(
+				"spans: filter.listInputZ(spanZ).exactOptional(),",
+				"overlaps: filter.listInputZ(spanZ).exactOptional(),",
+			)
 		})
 
 		It("Should read a typed line as its type, or a list from a value", func() {

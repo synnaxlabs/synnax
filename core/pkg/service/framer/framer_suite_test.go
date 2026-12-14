@@ -16,14 +16,10 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	calcgraph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
-	"github.com/synnaxlabs/synnax/pkg/service/group"
-	"github.com/synnaxlabs/synnax/pkg/service/label"
-	"github.com/synnaxlabs/synnax/pkg/service/status"
+	framertestutil "github.com/synnaxlabs/synnax/pkg/service/framer/testutil"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
@@ -50,42 +46,13 @@ var (
 // channel).
 func newFramerConfig(ctx context.Context, n testutil.Node) framer.ServiceConfig {
 	GinkgoHelper()
-	MustOpen(label.OpenService(ctx, label.ServiceConfig{
-		DB: n.DB,
-	}))
-	statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{
-		DB: n.DB,
-	}))
-	groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{
-		DB:        n.DB,
-		NameRules: channeltestutil.NameRules(),
-	}))
-	channelSvc := MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
-		Channel: n.Channel,
-		TS:      n.Storage.TS,
-		Framer:  n.Framer,
-		DB:      n.DB,
-		HostKey: n.Identity.HostKey,
-		Status:  statusSvc,
-		Group:   groups,
-	}))
-	calcSvc := MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
-		DB:      n.DB,
-		Channel: channelSvc,
-	}))
-	graph := MustOpen(calcgraph.Open(ctx, calcgraph.Config{
-		DB:          n.DB,
-		Calculation: calcSvc,
-		Channel:     channelSvc,
-		Status:      statusSvc,
-		Group:       groups,
-	}))
+	svcs := framertestutil.OpenServices(ctx, n)
 	return framer.ServiceConfig{
 		DB:           n.DB,
 		Framer:       n.Framer,
-		Channel:      channelSvc,
-		Calculation:  calcSvc,
-		ChannelGraph: graph,
+		Channel:      svcs.Channel,
+		Calculation:  svcs.Calculation,
+		ChannelGraph: svcs.ChannelGraph,
 	}
 }
 

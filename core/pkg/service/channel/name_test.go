@@ -34,17 +34,19 @@ var _ = Describe("Unique names", Ordered, func() {
 		db     *gorp.DB
 		svc    *channel.Service
 		folder group.Group
+		groups *group.Service
 	)
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
 		node := testutil.NewNode(ctx)
 		db = node.DB
-		cfg, groupSvc := serviceConfig(ctx, node, node.DB)
+		var cfg channel.ServiceConfig
+		cfg, groups = serviceConfig(ctx, node, node.DB)
 		// The index applies whatever the old name validation flag says.
 		cfg.ValidateNames = new(false)
 		svc = MustOpen(channel.OpenService(ctx, cfg))
 		folder = MustSucceed(
-			groupSvc.CreateOrRetrieve(ctx, "Names", resource.TypeChannel),
+			groups.CreateOrRetrieve(ctx, "Names", resource.TypeChannel),
 		)
 	})
 	create := func(ctx SpecContext, ch *channel.Channel) error {
@@ -68,6 +70,11 @@ var _ = Describe("Unique names", Ordered, func() {
 		Expect(gorp.WrapWriter[channel.Key, channel.Channel](db).Set(ctx, ch)).
 			To(Succeed())
 	}
+	createAgain := func(ctx SpecContext, ch *channel.Channel) error {
+		return db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Create(ctx, ch, channel.RetrieveIfNameExists())
+		})
+	}
 	rename := func(ctx SpecContext, k channel.Key, name string) error {
 		return db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).Rename(ctx, k, name, false)
@@ -79,72 +86,155 @@ var _ = Describe("Unique names", Ordered, func() {
 		})
 	}
 
-	It("Should refuse a name that a channel in another folder holds", func(
-		ctx SpecContext,
-	) {
+	It("Should give channels in two folders one name", func(ctx SpecContext) {
 		first := virtual("pt_unique_01")
 		Expect(create(ctx, &first)).To(Succeed())
 		second := virtual("pt_unique_01")
 		second.Group = &folder.Key
-		Expect(create(ctx, &second)).To(MatchError(
-			ContainSubstring("channel with name 'pt_unique_01' already exists"),
-		))
+		Expect(create(ctx, &second)).To(Succeed())
 		other := virtual(UniqueChannelName())
 		Expect(create(ctx, &other)).To(Succeed())
-		Expect(rename(ctx, other.Key(), "pt_unique_01")).To(MatchError(
-			ContainSubstring("channel with name 'pt_unique_01' already exists"),
-		))
+		Expect(rename(ctx, other.Key(), "pt_unique_01")).To(MatchError(ContainSubstring(
+			"a channel named 'pt_unique_01' already exists at the top level",
+		)))
+		Expect(move(ctx, other.Key(), &folder.Key)).To(Succeed())
+		Expect(rename(ctx, other.Key(), "pt_unique_01")).To(MatchError(ContainSubstring(
+			"a channel named 'pt_unique_01' already exists in the same group",
+		)))
+		Expect(svc.NewRetrieve().
+			Where(channel.MatchNames("pt_unique_01")).
+			Count(ctx, db)).To(Equal(2))
 	})
 
-	It("Should refuse two channels with one name in one create", func(
-		ctx SpecContext,
-	) {
-		chs := []channel.Channel{virtual("pt_batch_01"), virtual("pt_batch_01")}
-		err := db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).CreateMany(ctx, &chs)
-		})
-		Expect(err).To(MatchError(
-			ContainSubstring("duplicate channel name 'pt_batch_01' in request"),
-		))
-		pathErr, ok := errors.AsType[validate.PathError](err)
-		Expect(ok).To(BeTrue())
-		Expect(pathErr.Path).To(Equal([]string{"1", "name"}))
-	})
-
-	It("Should refuse two new channels of one name in two folders before any key",
-		func(ctx SpecContext) {
-			first := virtual(UniqueChannelName())
-			Expect(create(ctx, &first)).To(Succeed())
+	DescribeTable(
+		"Should retrieve on a create again the channel of its name in its folder",
+		func(ctx SpecContext, inFolder bool) {
 			name := UniqueChannelName()
-			inFolder := virtual(name)
-			inFolder.Group = &folder.Key
-			chs := []channel.Channel{inFolder, virtual(name)}
+			top, grouped := virtual(name), virtual(name)
+			grouped.Group = &folder.Key
+			Expect(create(ctx, &top)).To(Succeed())
+			Expect(create(ctx, &grouped)).To(Succeed())
+			expected, again := top, virtual(name)
+			if inFolder {
+				expected, again.Group = grouped, &folder.Key
+			}
+			Expect(createAgain(ctx, &again)).To(Succeed())
+			Expect(again.Key()).To(Equal(expected.Key()))
+		},
+		Entry("at the top level", false),
+		Entry("in a folder", true),
+	)
+
+	It("Should create a top-level channel again when only a folder holds its name",
+		func(ctx SpecContext) {
+			grouped := virtual(UniqueChannelName())
+			grouped.Group = &folder.Key
+			Expect(create(ctx, &grouped)).To(Succeed())
+			again := virtual(grouped.Name)
+			Expect(createAgain(ctx, &again)).To(Succeed())
+			Expect(again.Key()).ToNot(Equal(grouped.Key()))
+			Expect(again.Group).To(BeNil())
+		})
+
+	DescribeTable(
+		"Should refuse two channels with one name in one folder in one create",
+		func(ctx SpecContext, inFolder bool) {
+			name := UniqueChannelName()
+			chs := []channel.Channel{virtual(name), virtual(name)}
+			if inFolder {
+				chs[0].Group, chs[1].Group = &folder.Key, &folder.Key
+			}
 			err := db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).CreateMany(ctx, &chs)
 			})
 			Expect(err).To(MatchError(ContainSubstring(
 				fmt.Sprintf("duplicate channel name '%s' in request", name),
 			)))
-			pathErr := MustBeOk(errors.AsType[validate.PathError](err))
+			pathErr, ok := errors.AsType[validate.PathError](err)
+			Expect(ok).To(BeTrue())
 			Expect(pathErr.Path).To(Equal([]string{"1", "name"}))
+		},
+		Entry("at the top level", false),
+		Entry("in a folder", true),
+	)
+
+	It("Should create two channels of one name in two folders in one request",
+		func(ctx SpecContext) {
+			name := UniqueChannelName()
+			inFolder := virtual(name)
+			inFolder.Group = &folder.Key
+			chs := []channel.Channel{inFolder, virtual(name)}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).CreateMany(ctx, &chs)
+			})).To(Succeed())
+			var stored []channel.Channel
+			Expect(svc.NewRetrieve().
+				Where(channel.MatchNames(name)).
+				Entries(&stored).
+				Exec(ctx, db)).To(Succeed())
+			Expect(stored).To(ConsistOf(
+				HaveField("Group", HaveValue(Equal(folder.Key))),
+				HaveField("Group", BeNil()),
+			))
+		})
+
+	DescribeTable(
+		"Should use no channel key on a create into a name taken in its folder",
+		func(ctx SpecContext, inFolder bool, where string) {
+			first := virtual(UniqueChannelName())
+			if inFolder {
+				first.Group = &folder.Key
+			}
+			Expect(create(ctx, &first)).To(Succeed())
+			taken := virtual(first.Name)
+			taken.Group = first.Group
+			Expect(create(ctx, &taken)).To(MatchError(ContainSubstring(
+				fmt.Sprintf(
+					"a channel named '%s' already exists %s",
+					first.Name,
+					where,
+				),
+			)))
 			next := virtual(UniqueChannelName())
 			Expect(create(ctx, &next)).To(Succeed())
 			Expect(next.LocalKey).To(Equal(first.LocalKey + 1))
-		})
+		},
+		Entry("at the top level", false, "at the top level"),
+		Entry("in a folder", true, "in the same group"),
+	)
 
-	It("Should use no channel key on a create into a taken name", func(
-		ctx SpecContext,
-	) {
-		first := virtual(UniqueChannelName())
-		Expect(create(ctx, &first)).To(Succeed())
-		taken := virtual(first.Name)
-		Expect(create(ctx, &taken)).To(MatchError(ContainSubstring(
-			fmt.Sprintf("channel with name '%s' already exists", first.Name),
-		)))
-		next := virtual(UniqueChannelName())
-		Expect(create(ctx, &next)).To(Succeed())
-		Expect(next.LocalKey).To(Equal(first.LocalKey + 1))
-	})
+	DescribeTable(
+		"Should use no channel key on a create into a name that a folder holds",
+		func(ctx SpecContext, inFolder bool, where string) {
+			first := virtual(UniqueChannelName())
+			Expect(create(ctx, &first)).To(Succeed())
+			name := UniqueChannelName()
+			holder := group.Group{Name: name, Scope: resource.TypeChannel}
+			taken := virtual(name)
+			if inFolder {
+				holder.Parent = new(group.ResourceID(folder.Key))
+				taken.Group = &folder.Key
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return groups.NewWriter(tx).Create(ctx, &holder)
+			})).To(Succeed())
+			DeferCleanup(func(ctx SpecContext) {
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return groups.NewWriter(tx).Delete(ctx, holder.Key)
+				})).To(Succeed())
+			})
+			Expect(create(ctx, &taken)).To(MatchError(fmt.Sprintf(
+				"0.name: a group named '%s' already exists %s",
+				name,
+				where,
+			)))
+			next := virtual(UniqueChannelName())
+			Expect(create(ctx, &next)).To(Succeed())
+			Expect(next.LocalKey).To(Equal(first.LocalKey + 1))
+		},
+		Entry("at the top level", false, "at the top level"),
+		Entry("in a folder", true, "in the same group"),
+	)
 
 	It("Should use no channel key on a create of 100 channels with one taken name",
 		func(ctx SpecContext) {
@@ -158,9 +248,10 @@ var _ = Describe("Unique names", Ordered, func() {
 			err := db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).CreateMany(ctx, &chs)
 			})
-			Expect(err).To(MatchError(ContainSubstring(
-				fmt.Sprintf("channel with name '%s' already exists", first.Name),
-			)))
+			Expect(err).To(MatchError(ContainSubstring(fmt.Sprintf(
+				"a channel named '%s' already exists at the top level",
+				first.Name,
+			))))
 			pathErr, ok := errors.AsType[validate.PathError](err)
 			Expect(ok).To(BeTrue())
 			Expect(pathErr.Path).To(Equal([]string{"50", "name"}))
@@ -185,7 +276,7 @@ var _ = Describe("Unique names", Ordered, func() {
 		}
 		wg.Wait()
 		Expect(lo.Compact(errs)).To(ConsistOf(MatchError(ContainSubstring(
-			fmt.Sprintf("channel with name '%s' already exists", name),
+			fmt.Sprintf("a channel named '%s' already exists at the top level", name),
 		))))
 		Expect(svc.NewRetrieve().
 			Where(channel.MatchNames(name)).
@@ -230,7 +321,7 @@ var _ = Describe("Unique names", Ordered, func() {
 				)
 			})
 			Expect(err).To(MatchError(ContainSubstring(fmt.Sprintf(
-				"channel with name '%s' already exists",
+				"a channel named '%s' already exists at the top level",
 				holder.Name,
 			))))
 			pathErr, ok := errors.AsType[validate.PathError](err)
@@ -264,23 +355,16 @@ var _ = Describe("Unique names", Ordered, func() {
 		storeName(ctx, b.Key(), "dup_flag")
 		Expect(move(ctx, b.Key(), &folder.Key)).To(Succeed())
 		Expect(rename(ctx, b.Key(), "dup_flag_2")).To(Succeed())
-		Expect(rename(ctx, b.Key(), "dup_flag")).To(MatchError(
-			ContainSubstring("channel with name 'dup_flag' already exists"),
-		))
+		Expect(rename(ctx, b.Key(), "dup_flag")).To(Succeed())
+		Expect(move(ctx, b.Key(), nil)).To(MatchError(ContainSubstring(
+			"a channel named 'dup_flag' already exists at the top level",
+		)))
 	})
 })
 
 var _ = Describe("Name normalization", func() {
 	const decomposed, composed = "cafe\u0301", "caf\u00e9"
 	byName := func(f filter.String) channel.Where { return channel.Where{Name: &f} }
-	DescribeTable("NormalizeName",
-		func(in, expected string) {
-			Expect(channel.NormalizeName(in)).To(Equal(expected))
-		},
-		Entry("a decomposed name", decomposed, composed),
-		Entry("a composed name", composed, composed),
-		Entry("an ASCII name", "pressure_1", "pressure_1"),
-	)
 	DescribeTable("NormalizeWhere",
 		func(in, expected channel.Where) {
 			Expect(channel.NormalizeWhere(in)).To(Equal(expected))

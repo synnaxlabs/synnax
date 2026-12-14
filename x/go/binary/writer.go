@@ -13,15 +13,14 @@ import (
 	"encoding/binary"
 )
 
-// Writer makes it easy to writer various primitive data types to binary using a given
-// byte order.
+// Writer writes primitive data types to a buffer in a given byte order.
 type Writer struct {
 	byteOrder binary.ByteOrder
 	buf       []byte
 	offset    int
 }
 
-// NewWriter creates a new writer with the given size, starting offset, and byte order.
+// NewWriter creates a new writer with the given size and byte order.
 func NewWriter(size int, order binary.ByteOrder) *Writer {
 	return &Writer{buf: make([]byte, size), byteOrder: order}
 }
@@ -82,5 +81,5 @@ func (w *Writer) Write(data []byte) int {
 	return count
 }
 
-// Bytes returns the underlying binary buffer.
+// Bytes returns the bytes written so far. The slice shares memory with the buffer.
 func (w *Writer) Bytes() []byte { return w.buf[:w.offset] }

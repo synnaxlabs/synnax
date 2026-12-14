@@ -93,7 +93,6 @@ func appendRefs(order []ref, seg *Segment, from int) []ref {
 	return order
 }
 
-// sortRefs sorts order in time order.
 func sortRefs(order []ref) {
 	slices.SortFunc(order, func(a, b ref) int { return cmp.Compare(a.first, b.first) })
 }

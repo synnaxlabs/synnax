@@ -39,7 +39,6 @@ const (
 	// MinDeleteReserve is the smallest Config.DeleteReserve. At it, the file start and
 	// an entry at EntryLimitAt, with a margin of one commit, end before the switch at
 	// three quarters of the smallest log file. Reserves this small are for tests.
-	// DeleteReserve is the production value.
 	MinDeleteReserve = 64 << 10
 	// MaxDeleteReserve is the largest Config.DeleteReserve, so that MinFileSizeAt of it
 	// does not overflow.

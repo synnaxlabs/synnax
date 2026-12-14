@@ -171,13 +171,10 @@ public:
     calculations(const std::vector<channel::Key> &channels) const;
 
 private:
-    /// @brief Client for retrieving Arc programs.
     std::shared_ptr<RetrieveClient> retrieve_client;
 
-    /// @brief Client for creating Arc programs.
     std::shared_ptr<CreateClient> create_client;
 
-    /// @brief Client for compiling calculations.
     std::shared_ptr<CalculationsClient> calculations_client;
 };
 

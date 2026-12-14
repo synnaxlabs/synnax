@@ -29,11 +29,6 @@ class Alignment(int):
     is called the 'sample index'. The domain index is the index of the array, and the
     sample index is the index of the sample within that array.
 
-    You may think a better design is to just use a single number that overflows the
-    arrays before it, i.e., the value of our previous example would be 50 + 14 = 64.
-    However, this requires us to know the size of all arrays, which is not always
-    possible.
-
     Alignment packs both indexes into a uint64, so in one domain a larger value comes
     after a smaller one. Domains have no order in time: a stream can step to a lower
     domain, so order samples by time across domains.
@@ -90,25 +85,16 @@ class Alignment(int):
 
     @classmethod
     def _validate(cls, value: int) -> Alignment:
-        # Use the constructor to handle all conversion logic
         return cls(value)
 
     @property
     def domain_index(self) -> int:
-        """Returns the domain index of the Alignment. This is the index
-        in the array of arrays.
-
-        :returns: The domain index.
-        """
+        """Returns the index of the array in the array of arrays."""
         return int(self) >> 32
 
     @property
     def sample_index(self) -> int:
-        """Returns the sample index of the Alignment. This is the index within
-        a particular array.
-
-        :returns: The sample index.
-        """
+        """Returns the index of the sample within its array."""
         return int(self) & 0xFFFFFFFF
 
     def add_samples(self, samples: int) -> Alignment:
@@ -132,19 +118,11 @@ class Alignment(int):
 
     @override
     def __str__(self) -> str:
-        """Returns a string representation of the Alignment in the format
-        'domain-sample'.
-
-        :returns: A string representation of the Alignment.
-        """
+        """Returns the Alignment as 'domain-sample'."""
         return f"{self.domain_index}-{self.sample_index}"
 
     @override
     def __repr__(self) -> str:
-        """Returns a string representation of the Alignment for debugging.
-
-        :returns: A string representation of the Alignment.
-        """
         return f"Alignment({self.domain_index}, {self.sample_index})"
 
 

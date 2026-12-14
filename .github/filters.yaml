@@ -34,6 +34,7 @@ cpp: &cpp
   - .clang-format-ignore
   - .clang-tidy
   - .github/actions/setup-uv/**
+  - .github/scripts/apt_drop_microsoft.sh
   - .github/scripts/apt_install.sh
   - .github/scripts/apt_lock_timeout.sh
   - .github/workflows/test.cpp.yaml
@@ -47,6 +48,7 @@ cpp: &cpp
 go: &go
   - .github/scripts/go_mod_download.sh
   - .github/scripts/go_compile_cpu.py
+  - .github/scripts/go_build_suites.py
   - .github/scripts/go_shard_suites.sh
   - .github/workflows/test.go.yaml
   - .golangci.yaml
@@ -62,6 +64,7 @@ py: &py
 ts: &ts
   - .github/actions/setup-browsers/**
   - .github/actions/setup-pnpm/**
+  - .github/scripts/apt_drop_microsoft.sh
   - .github/scripts/apt_lock_timeout.sh
   - .github/scripts/specs_without_core.sh
   - .github/workflows/test.ts.yaml
@@ -239,6 +242,7 @@ console: &console
 
 desktop_shell:
   - *console
+  - .github/scripts/apt_drop_microsoft.sh
   - .github/scripts/apt_install.sh
   - .github/scripts/apt_lock_timeout.sh
 
@@ -355,6 +359,13 @@ py_packages:
   - .github/workflows/test.py.packages.yaml
   - scripts/check_wheels_py.sh
   - "*/py/hatch_build.py"
+
+spec0_py:
+  - .github/scripts/check_spec0_py.py
+  - alamos/py/pyproject.toml
+  - client/py/pyproject.toml
+  - freighter/py/pyproject.toml
+  - x/py/pyproject.toml
 
 lint_integration:
   - *client_py
@@ -516,6 +527,7 @@ ci_scripts:
   - *py
   - .agents/skills/**
   - .github/agents/**
+  - .github/filters.yaml
   - .github/flakes.json
   - .github/scripts/**
   - .github/workflows/**
@@ -597,6 +609,7 @@ integration:
   - *driver_build
   - *py
   - *x_py
+  - .github/scripts/apt_drop_microsoft.sh
   - .github/scripts/apt_install.sh
   - .github/scripts/apt_lock_timeout.sh
   - .github/scripts/check_artifact_cache.sh
@@ -611,6 +624,7 @@ cpp_bench:
   - .github/workflows/bench.cpp.yaml
 
 go_bench:
+  - .github/bench-go-nightly.json
   - .github/bench-go.json
   - .github/scripts/compare_go_bench.py
   - .github/workflows/bench.go.yaml

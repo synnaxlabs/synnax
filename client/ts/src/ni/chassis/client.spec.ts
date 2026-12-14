@@ -18,9 +18,9 @@ import { resource } from "@/resource";
 import {
   countRequests,
   createTestClient,
+  dispatchesTo,
   expectLive,
   RECONCILE_RETRY,
-  requestsTo,
   spyOnSend,
   waitForStreamLive,
 } from "@/testutil";
@@ -246,8 +246,8 @@ describe("NI chassis", async () => {
           ni.chassis.set({ path: ["key"], value: uuid.create() }),
         ),
       ).rejects.toThrow();
+      expect(dispatchesTo(send, "/ni/chassis/dispatch", c.key)).toEqual([]);
       send.mockRestore();
-      expect(requestsTo(send, "/ni/chassis/dispatch")).toEqual([]);
     });
 
     it("should rename and keep the other fields", async () => {

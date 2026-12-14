@@ -33,7 +33,6 @@ public:
     /// nanosecond-precision UTC timestamp.
     explicit constexpr Timestamp(const std::int64_t value): value(value) {}
 
-    /// @brief returns the number of nanoseconds since Unix epoch.
     /// @returns the number of nanoseconds since Unix epoch.
     [[nodiscard]] std::int64_t nanoseconds() const { return this->value; }
 

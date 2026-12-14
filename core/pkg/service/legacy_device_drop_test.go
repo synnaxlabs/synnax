@@ -60,9 +60,6 @@ var _ = Describe("Legacy device drop", func() {
 		r       role.Role
 		pol     policy.Policy
 	)
-	chainKeys := func(chain []gorp.Migration) []string {
-		return lo.Map(chain, func(m gorp.Migration, _ int) string { return m.Key() })
-	}
 	tableEmpty := func(ctx context.Context) {
 		GinkgoHelper()
 		var left []device.Device
@@ -80,29 +77,25 @@ var _ = Describe("Legacy device drop", func() {
 		rk := rackKey(ctx)
 		node = testutil.NewNode(ctx)
 		// A v0.62 Core applied the device chain up to the make and model migration.
-		chain := chainKeys(
+		chain := lo.Map(
 			deviceversions.NewMigrations(deviceversions.MigrationsConfig{}),
+			func(m gorp.Migration, _ int) string { return m.Key() },
 		)
 		shipped := slices.Index(chain, devicev2.MakeModelMigration.Key())
 		Expect(shipped).To(BeNumerically(">", 0))
 		markApplied(ctx, node.DB, types.Name[device.Device](), chain[:shipped+1]...)
-		markApplied(
+		markChainApplied(
 			ctx,
 			node.DB,
 			types.Name[status.Status[any]](),
-			chainKeys(statusversions.Migrations)...,
+			statusversions.Migrations,
 		)
-		markApplied(
-			ctx,
-			node.DB,
-			types.Name[role.Role](),
-			chainKeys(roleversions.Migrations)...,
-		)
-		markApplied(
+		markChainApplied(ctx, node.DB, types.Name[role.Role](), roleversions.Migrations)
+		markChainApplied(
 			ctx,
 			node.DB,
 			types.Name[policy.Policy](),
-			chainKeys(policyversions.Migrations)...,
+			policyversions.Migrations,
 		)
 		unknown = device.Device{
 			Key:        "acme-1",
@@ -154,7 +147,7 @@ var _ = Describe("Legacy device drop", func() {
 				Name:    unknown.Name,
 				Variant: status.VariantSuccess,
 				Message: "Connected",
-				Owner:   new(device.ResourceID(unknown.Key)),
+				Owner:   new(unknown.ResourceID()),
 			},
 		)).To(Succeed())
 		r = role.Role{Key: uuid.New(), Name: "Operator"}
@@ -164,8 +157,8 @@ var _ = Describe("Legacy device drop", func() {
 			Name: "Devices",
 			Role: r.Key,
 			Objects: []resource.ID{
-				device.ResourceID(unknown.Key),
-				device.ResourceID(canDev.Key),
+				unknown.ResourceID(),
+				canDev.ResourceID(),
 				{Type: resource.TypeDevice},
 			},
 			Actions: []access.Action{access.ActionRetrieve},
@@ -239,7 +232,7 @@ var _ = Describe("Legacy device drop", func() {
 		layer, _ := open(ctx)
 		var owned []status.Status[any]
 		Expect(layer.Status.NewRetrieve[any]().
-			Where(status.MatchOwners[any](device.ResourceID(unknown.Key))).
+			Where(status.MatchOwners[any](unknown.ResourceID())).
 			Entries(&owned).
 			Exec(ctx, node.DB)).To(Succeed())
 		Expect(owned).To(BeEmpty())
@@ -252,7 +245,7 @@ var _ = Describe("Legacy device drop", func() {
 			Where(policy.MatchKeys(pol.Key)).
 			Entry(&p).
 			Exec(ctx, node.DB)).To(Succeed())
-		Expect(p.Objects).ToNot(ContainElement(device.ResourceID(unknown.Key)))
+		Expect(p.Objects).ToNot(ContainElement(unknown.ResourceID()))
 		Expect(p.Objects).To(ContainElement(resource.ID{Type: resource.TypeDevice}))
 	})
 

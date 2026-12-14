@@ -85,6 +85,45 @@ type (
 	}
 )
 
+var _ bind.Returns = CreateResponse{}
+
+// Returned implements bind.Returns.
+func (r CreateResponse) Returned() []resource.ID {
+	return lo.Map(r.Masters, func(e master.Master, _ int) resource.ID {
+		return master.ResourceID(e.Key)
+	})
+}
+
+// Replay reads back the EtherCAT masters of a create that carried an idempotency key.
+func (s *Service) Replay() bind.Replay[CreateResponse, master.Key] {
+	return bind.Replay[CreateResponse, master.Key]{
+		Index: s.cfg.Master.Idempotency(),
+		Keys: func(res CreateResponse) []master.Key {
+			return lo.Map(
+				res.Masters,
+				func(e master.Master, _ int) master.Key { return e.Key },
+			)
+		},
+		Retrieve: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			rec gorp.IdempotencyRecord[master.Key],
+		) (CreateResponse, error) {
+			var res CreateResponse
+			if err := s.cfg.Master.NewRetrieve().
+				Where(master.MatchKeys(rec.Keys...)).
+				Entries(&res.Masters).
+				Exec(ctx, tx); err != nil {
+				return CreateResponse{}, err
+			}
+			for i := range res.Masters {
+				res.Masters[i].Status = nil
+			}
+			return res, nil
+		},
+	}
+}
+
 // Create stores the given masters.
 func (s *Service) Create(
 	ctx context.Context,

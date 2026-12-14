@@ -5359,12 +5359,12 @@ TEST_F(OutageTest, MovesStageOnCalculatedChannel) {
         {start.key, pressure.key}
     );
     this->start(*task);
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
     this->publish(start.key, static_cast<uint8_t>(1));
     ASSERT_EVENTUALLY_TRUE(this->wrote(valve.key, int64_t{1}));
     this->publish(pressure.key, 10.0f);
     this->publish(pressure.key, 30.0f);
     ASSERT_EVENTUALLY_TRUE(this->wrote(valve.key, int64_t{0}));
-    task->stop("test_stop", true);
 }
 
 /// @brief it should compute a calculated channel only from inputs read since the last
@@ -5376,6 +5376,7 @@ TEST_F(OutageTest, RestartClearsCalculations) {
     const auto sum = this->create_calculated("sum", a.name + " + " + b.name);
     const auto task = this->create_task(sum.name + " -> " + out.name, {a.key, b.key});
     this->start(*task);
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
     this->publish(a.key, 40.0f);
     this->publish(b.key, 5.0f);
     ASSERT_EVENTUALLY_TRUE(this->wrote(out.key, 45.0f));
@@ -5385,7 +5386,6 @@ TEST_F(OutageTest, RestartClearsCalculations) {
     this->publish(a.key, 1.0f);
     ASSERT_EVENTUALLY_TRUE(this->wrote(out.key, 21.0f));
     ASSERT_FALSE(this->wrote(out.key, 60.0f));
-    task->stop("test_stop", true);
 }
 
 /// @brief it should warn and keep running when a calculation fails.
@@ -5395,6 +5395,7 @@ TEST_F(OutageTest, WarnsOnFailedCalculation) {
     const auto doubled = this->create_calculated("doubled", a.name + " * 2");
     const auto task = this->create_task(doubled.name + " -> " + out.name, {a.key}, 1);
     this->start(*task);
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
     this->publish(a.key, 1.0f);
     ASSERT_EVENTUALLY_TRUE([&] {
         auto statuses = this->ctx->snapshot();
@@ -5409,7 +5410,6 @@ TEST_F(OutageTest, WarnsOnFailedCalculation) {
     expect_status(*warning, synnax::status::VARIANT_WARNING, true);
     EXPECT_EQ(warning->message, "Failed to run calculation");
     EXPECT_EQ(find_status_by_variant(statuses, synnax::status::VARIANT_ERROR), nullptr);
-    task->stop("test_stop", true);
 }
 
 /// @brief it should compute calculations after two stops that run at once.
@@ -5419,6 +5419,7 @@ TEST_F(OutageTest, ComputesAfterConcurrentStops) {
     const auto doubled = this->create_calculated("doubled", a.name + " * 2");
     const auto task = this->create_task(doubled.name + " -> " + out.name, {a.key});
     this->start(*task);
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
     this->publish(a.key, 1.0f);
     ASSERT_EVENTUALLY_TRUE(this->wrote(out.key, 2.0f));
     std::thread other([&] { task->stop("", true); });
@@ -5427,7 +5428,6 @@ TEST_F(OutageTest, ComputesAfterConcurrentStops) {
     this->start(*task);
     this->publish(a.key, 3.0f);
     ASSERT_EVENTUALLY_TRUE(this->wrote(out.key, 6.0f));
-    task->stop("test_stop", true);
 }
 
 /// @brief it should apply an edit of a calculated channel's expression while the task
@@ -5450,6 +5450,7 @@ TEST_F(OutageTest, ReloadsEditedExpression) {
         {start.key, pressure.key}
     );
     this->start(*task);
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
     this->publish(start.key, static_cast<uint8_t>(1));
     ASSERT_EVENTUALLY_TRUE(this->wrote(valve.key, int64_t{1}));
     this->publish(pressure.key, 6.0f);
@@ -5460,7 +5461,6 @@ TEST_F(OutageTest, ReloadsEditedExpression) {
         this->publish(pressure.key, 6.0f);
         return this->wrote(valve.key, int64_t{0});
     }());
-    task->stop("test_stop", true);
 }
 
 /// @brief it should apply an edit of a nested calculated channel that changes the
@@ -5473,6 +5473,7 @@ TEST_F(OutageTest, ReloadsEditedNestedCalculation) {
     const auto outer = this->create_calculated("outer", inner.name + " + 1");
     const auto task = this->create_task(outer.name + " -> " + out.name, {a.key, b.key});
     this->start(*task);
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
     this->publish(a.key, 1.0f);
     ASSERT_EVENTUALLY_TRUE(this->wrote(out.key, 3.0f));
     wait_out_open_reload();
@@ -5481,7 +5482,6 @@ TEST_F(OutageTest, ReloadsEditedNestedCalculation) {
         this->publish(b.key, 2.0f);
         return this->wrote(out.key, 7.0f);
     }());
-    task->stop("test_stop", true);
 }
 
 /// @brief it should stream a calculated channel that reads a deleted one, instead of
@@ -5498,6 +5498,7 @@ TEST_F(OutageTest, StreamsCalculationOfDeletedChannel) {
         {a.key, outer.key, outer.index}
     );
     this->start(*task);
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
     this->publish(a.key, 1.0f);
     ASSERT_EVENTUALLY_TRUE(this->wrote(out.key, 3.0f));
     this->post("/channel/delete", {{"keys", nlohmann::json::array({inner.key})}});
@@ -5513,7 +5514,6 @@ TEST_F(OutageTest, StreamsCalculationOfDeletedChannel) {
         this->publish(a.key, 1.0f);
         return this->wrote(out.key, 6.0f);
     }());
-    task->stop("test_stop", true);
 }
 
 /// @brief it should keep its calculations and warn when it cannot load them again.
@@ -5523,18 +5523,15 @@ TEST_F(OutageTest, KeepsCalculationsWhenReloadFails) {
     const auto doubled = this->create_calculated("doubled", a.name + " * 2");
     const auto task = this->create_task(doubled.name + " -> " + out.name, {a.key});
     this->start(*task);
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
     this->publish(a.key, 1.0f);
     ASSERT_EVENTUALLY_TRUE(this->wrote(out.key, 2.0f));
-    // The Arc names the channel, so it no longer compiles.
-    this->dispatch(
-        doubled,
-        {{"type", "rename"},
-         {"rename", {{"name", make_unique_channel_name("renamed")}}}}
-    );
+    // The Arc names the deleted channel, so it no longer compiles. A rename would not
+    // do, as the Core edits the Arc text to the new name.
+    this->post("/channel/delete", {{"keys", nlohmann::json::array({doubled.key})}});
     ASSERT_EVENTUALLY_EQ(this->warning(), "Failed to reload calculations");
     this->publish(a.key, 4.0f);
     ASSERT_EVENTUALLY_TRUE(this->wrote(out.key, 8.0f));
-    task->stop("test_stop", true);
 }
 
 /// @brief it should drop a nested calculation that an edit leaves unread.
@@ -5545,6 +5542,7 @@ TEST_F(OutageTest, DropsCalculationNoLongerRead) {
     const auto outer = this->create_calculated("outer", inner.name + " + 1");
     const auto task = this->create_task(outer.name + " -> " + out.name, {a.key});
     this->start(*task);
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
     this->publish(a.key, 1.0f);
     ASSERT_EVENTUALLY_TRUE(this->wrote(out.key, 3.0f));
     this->set_expression(outer, a.name + " * 5");
@@ -5553,7 +5551,6 @@ TEST_F(OutageTest, DropsCalculationNoLongerRead) {
         return this->wrote(out.key, 5.0f);
     }());
     EXPECT_EQ(this->warning(), "");
-    task->stop("test_stop", true);
 }
 
 /// @brief it should keep a calculation and warn when the Core can no longer compile it,
@@ -5561,21 +5558,25 @@ TEST_F(OutageTest, DropsCalculationNoLongerRead) {
 TEST_F(OutageTest, KeepsCalculationThatNoLongerCompiles) {
     const auto a = this->create_channel("a", x::telem::FLOAT32_T);
     const auto out = this->create_channel("out", x::telem::FLOAT32_T);
-    const auto doubled = this->create_calculated("doubled", a.name + " * 2");
-    const auto task = this->create_task(doubled.name + " -> " + out.name, {a.key});
+    const auto inner = this->create_calculated("inner", a.name + " * 2");
+    const auto outer = this->create_calculated("outer", inner.name + " + " + a.name);
+    const auto task = this->create_task(outer.name + " -> " + out.name, {a.key});
     this->start(*task);
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
     this->publish(a.key, 1.0f);
-    ASSERT_EVENTUALLY_TRUE(this->wrote(out.key, 2.0f));
-    // The expression names the input, so it no longer compiles.
-    this->dispatch(
-        a,
-        {{"type", "rename"},
-         {"rename", {{"name", make_unique_channel_name("renamed")}}}}
-    );
+    ASSERT_EVENTUALLY_TRUE(this->wrote(out.key, 3.0f));
+    // outer adds a float32 to the int64 that inner now returns, so it no longer
+    // compiles.
+    this->set_expression(inner, "i64(" + a.name + ") * 2");
     ASSERT_EVENTUALLY_EQ(this->warning(), "Failed to reload calculations");
+    EXPECT_EQ(
+        find_status_by_variant(this->ctx->snapshot(), synnax::status::VARIANT_WARNING)
+            ->description,
+        "The Arc keeps its previous calculations. The Core cannot compute " +
+            outer.name + ". Fix its expression."
+    );
     this->publish(a.key, 4.0f);
-    ASSERT_EVENTUALLY_TRUE(this->wrote(out.key, 8.0f));
-    task->stop("test_stop", true);
+    ASSERT_EVENTUALLY_TRUE(this->wrote(out.key, 12.0f));
 }
 
 /// @brief it should retry a failed reload when the control streamer opens again.
@@ -5594,6 +5595,7 @@ TEST_F(OutageTest, RetriesFailedReloadWhenControlReopens) {
         control
     );
     task->start("test_start");
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
     ASSERT_EVENTUALLY_GE(control->opens.load(), 1);
     this->set_expression(inner, b.name + " * 3");
     ASSERT_EVENTUALLY_EQ(this->warning(), "Failed to reload calculations");
@@ -5611,7 +5613,6 @@ TEST_F(OutageTest, RetriesFailedReloadWhenControlReopens) {
         std::chrono::seconds(10),
         std::chrono::milliseconds(50)
     );
-    task->stop("test_stop", true);
 }
 
 /// @brief it should not retry a reload that the Core rejected when the control streamer
@@ -5629,13 +5630,10 @@ TEST_F(OutageTest, DoesNotRetryRejectedReloadWhenControlReopens) {
         control
     );
     task->start("test_start");
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
     ASSERT_EVENTUALLY_GE(control->opens.load(), 1);
-    // The expression names the input, so it no longer compiles.
-    this->dispatch(
-        a,
-        {{"type", "rename"},
-         {"rename", {{"name", make_unique_channel_name("renamed")}}}}
-    );
+    // The Arc names the deleted channel, so it no longer compiles.
+    this->post("/channel/delete", {{"keys", nlohmann::json::array({doubled.key})}});
     ASSERT_EVENTUALLY_EQ(this->warnings("Failed to reload calculations"), 1);
     control->fail = true;
     ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
@@ -5649,7 +5647,6 @@ TEST_F(OutageTest, DoesNotRetryRejectedReloadWhenControlReopens) {
     // A retry would follow the reopen after the 100 ms reload delay.
     std::this_thread::sleep_for(std::chrono::milliseconds(500));
     EXPECT_EQ(this->warnings("Failed to reload calculations"), 1);
-    task->stop("test_stop", true);
 }
 
 /// @brief it should put the old calculations back when a channel change fails after
@@ -5669,6 +5666,7 @@ TEST_F(OutageTest, RestoresTakenReloadWhenChannelChangeFails) {
         control
     );
     task->start("test_start");
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
     ASSERT_EVENTUALLY_TRUE([&] {
         control->push(x::telem::Frame(a.key, x::telem::Series(1.0f)));
         return this->wrote(out.key, 3.0f);
@@ -5686,7 +5684,6 @@ TEST_F(OutageTest, RestoresTakenReloadWhenChannelChangeFails) {
         control->push(x::telem::Frame(a.key, x::telem::Series(2.0f)));
         return this->wrote(out.key, 5.0f);
     }());
-    task->stop("test_stop", true);
 }
 
 /// @brief it should keep the calculations that match the streamed channels when a
@@ -5708,6 +5705,7 @@ TEST_F(OutageTest, RestoresUntakenReloadWhenChannelChangeFails) {
         control
     );
     task->start("test_start");
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
     ASSERT_EVENTUALLY_TRUE([&] {
         control->push(x::telem::Frame(a.key, x::telem::Series(1.0f)));
         return this->wrote(out.key, 3.0f);
@@ -5729,7 +5727,6 @@ TEST_F(OutageTest, RestoresUntakenReloadWhenChannelChangeFails) {
         control->push(x::telem::Frame(b.key, x::telem::Series(1.0f)));
         return this->wrote(out.key, 4.0f);
     }());
-    task->stop("test_stop", true);
 }
 
 /// @brief it should apply an edit made while the Core was unreachable once it is
@@ -5748,6 +5745,7 @@ TEST_F(OutageTest, AppliesEditMadeDuringOutage) {
         watch
     );
     this->start(*task);
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
     this->publish(a.key, 1.0f);
     ASSERT_EVENTUALLY_TRUE(this->wrote(out.key, 2.0f));
     this->set_expression(scaled, a.name + " * 10");
@@ -5760,6 +5758,5 @@ TEST_F(OutageTest, AppliesEditMadeDuringOutage) {
         std::chrono::seconds(10),
         std::chrono::milliseconds(50)
     );
-    task->stop("test_stop", true);
 }
 }

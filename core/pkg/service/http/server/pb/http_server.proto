@@ -13,6 +13,7 @@ syntax = "proto3";
 
 package service.http_server.pb;
 
+import "core/pkg/service/http/auth/pb/http_auth.proto";
 import "core/pkg/service/status/pb/status.proto";
 import "core/pkg/service/tls/pb/tls.proto";
 import "x/go/filter/pb/filter.proto";
@@ -120,7 +121,7 @@ message Server {
   // max_concurrent_requests is the largest number of requests in flight to the server.
   uint32 max_concurrent_requests = 8;
   // auth holds the credentials that the Driver sends with each request.
-  Auth auth = 9;
+  .service.http_auth.pb.Auth auth = 9;
   // health_check is the request that the Driver checks the server with.
   HealthCheck health_check = 10;
   // reads bind the values that read tasks poll to channels.
@@ -182,29 +183,6 @@ message Where {
   // grouped matches the servers in a group, or in no group when false.
   optional bool grouped = 8;
 }
-message AuthNonePayload {}
-message AuthBearerPayload {
-  // token is the secret that holds the bearer token.
-  string token = 1;
-}
-message AuthBasicPayload {
-  // username is the user name to authenticate with.
-  string username = 1;
-  // password is the secret that holds the password.
-  string password = 2;
-}
-message AuthApiKeyHeaderPayload {
-  // key is the secret that holds the API key.
-  string key = 1;
-  // header is the name of the header that carries the key.
-  string header = 2;
-}
-message AuthApiKeyQueryParamPayload {
-  // key is the secret that holds the API key.
-  string key = 1;
-  // parameter is the name of the URL query parameter that carries the key.
-  string parameter = 2;
-}
 message ResponseStringPayload {
   // expected_value is the string that the value must equal.
   string expected_value = 1;
@@ -218,17 +196,6 @@ message ResponseBooleanPayload {
   bool expected_value = 1;
 }
 message ResponseNullPayload {}
-
-// Auth holds the credentials that the Driver sends with each request.
-message Auth {
-  oneof variant {
-    AuthNonePayload none = 1;
-    AuthBearerPayload bearer = 2;
-    AuthBasicPayload basic = 3;
-    AuthApiKeyHeaderPayload api_key_header = 4;
-    AuthApiKeyQueryParamPayload api_key_query_param = 5;
-  }
-}
 
 // Response is the value that a health check expects at a point in the response.
 message Response {
