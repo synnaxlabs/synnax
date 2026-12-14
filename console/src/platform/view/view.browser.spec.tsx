@@ -413,8 +413,14 @@ describe("View open in a tab", () => {
     await waitFor(() => expect(selectedViewName()).toBe(saved.name));
   });
 
-  it("shows a filter that another client sets", async () => {
+  it("shows and lists a filter that another client sets", async () => {
     const label = await createTestLabel(client);
+    const prefix = uniqueName("alpha");
+    const labeled = await createTestRange(client, {
+      name: `${prefix}_labeled`,
+      labels: [label.key],
+    });
+    const plain = await createTestRange(client, { name: `${prefix}_plain` });
     const saved = await createView();
     await renderHarness(client, showing(saved));
     await createTestClient().views.dispatch(
@@ -422,6 +428,11 @@ describe("View open in a tab", () => {
       view.set({ path: ["where"], value: { labels: [label.key] } }),
     );
     await screen.findByRole("button", { name: "Remove Labels filter" });
+    fireEvent.change(await screen.findByPlaceholderText("Search ranges..."), {
+      target: { value: prefix },
+    });
+    expect(await screen.findByText(labeled.key)).toBeTruthy();
+    await waitFor(() => expect(screen.queryByText(plain.key)).toBeNull());
   });
 
   it("stores a view opened from the strip in its tab", async () => {
