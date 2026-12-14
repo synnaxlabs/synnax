@@ -3075,6 +3075,32 @@ func validateUnknownDropFields(c *analysisCtx, typ resolution.Type) {
 	}
 }
 
+// paramOnlyInLists reports whether the struct uses its type parameter name only as the
+// element of a field's own T[] list, so an argument that drops unknown values stays in
+// a list.
+func paramOnlyInLists(form resolution.StructForm, name string) bool {
+	var holds func(ref resolution.TypeRef) bool
+	holds = func(ref resolution.TypeRef) bool {
+		if ref.IsTypeParam() && ref.TypeParam.Name == name {
+			return true
+		}
+		return lo.SomeBy(ref.TypeArgs, holds)
+	}
+	if lo.SomeBy(form.Extends, holds) {
+		return false
+	}
+	for _, f := range form.Fields {
+		if f.Type.Name == "Array" && f.Type.ArraySize == nil &&
+			len(f.Type.TypeArgs) == 1 && f.Type.TypeArgs[0].IsTypeParam() {
+			continue
+		}
+		if holds(f.Type) {
+			return false
+		}
+	}
+	return true
+}
+
 // reachUnknownDrop returns the enum with `@unknown drop` that ref holds, through its
 // type arguments, aliases, and distinct types. It does not walk the fields of a
 // struct, since the analyzer checks each struct on its own.
@@ -3083,7 +3109,18 @@ func reachUnknownDrop(
 	table *resolution.Table,
 	visited set.Set[string],
 ) (resolution.Type, bool) {
-	for _, arg := range ref.TypeArgs {
+	resolved, ok := ref.Resolve(table)
+	form, _ := resolved.Form.(resolution.StructForm)
+	for i, arg := range ref.TypeArgs {
+		if ok && i < len(form.TypeParams) &&
+			paramOnlyInLists(form, form.TypeParams[i].Name) {
+			if _, isEnum := resolution.DropUnknownElem(
+				resolution.TypeRef{Name: "Array", TypeArgs: []resolution.TypeRef{arg}},
+				table,
+			); isEnum {
+				continue
+			}
+		}
 		if enum, ok := reachUnknownDrop(arg, table, visited); ok {
 			return enum, true
 		}
@@ -3091,7 +3128,6 @@ func reachUnknownDrop(
 	if ref.IsTypeParam() {
 		return resolution.Type{}, false
 	}
-	resolved, ok := ref.Resolve(table)
 	if !ok || visited.Contains(resolved.QualifiedName) {
 		return resolution.Type{}, false
 	}

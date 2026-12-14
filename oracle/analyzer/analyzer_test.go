@@ -7703,6 +7703,21 @@ Doc struct {
 		Entry("a fixed-size list", "Tag[2]"),
 	)
 
+	It(
+		"Should accept the enum as the argument of a struct that holds it in a list",
+		func() {
+			diag := analyze(tag + `
+Bag struct<T> {
+    items T[]?
+}
+
+Doc struct {
+    tags Bag<Tag>
+}`)
+			Expect(diag.Ok()).To(BeTrue(), diag.String())
+		},
+	)
+
 	DescribeTable("Should refuse the enum in a nested single-value position",
 		func(decls, fieldType string) {
 			Expect(analyze(tag + decls + "\nDoc struct {\n    tag " + fieldType +
