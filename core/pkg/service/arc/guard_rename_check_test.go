@@ -11,17 +11,13 @@ package arc_test
 
 import (
 	"crypto/rand"
-	"encoding/json/v2"
-	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
-	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -66,46 +62,15 @@ var _ = Describe("Check: a kept bare name after its folder is renamed", func() {
 				})).To(Succeed())
 			})
 			raw := "func f() f32 { return " + name + " }"
-			file := MustSucceed(json.Marshal(map[string]any{
-				"version": 4,
-				"type":    "arc",
-				"name":    "paths",
-				"source": map[string]any{
-					"mode": "text",
-					"text": map[string]any{"raw": raw},
-				},
-			}))
-			var env imex.Envelope
-			Expect(json.Unmarshal(file, &env)).To(Succeed())
-			var id resource.ID
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
-				id, err = imexSvc.Import(
-					ctx,
-					tx,
-					env,
-					imex.ImportOptions{Parent: testParent},
-				)
-				return err
-			})).To(Succeed())
-			key := MustSucceed(uuid.Parse(id.Key))
-			DeferCleanup(func(ctx SpecContext) {
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.NewWriter(tx).Delete(ctx, key)
-				})).To(Succeed())
-			})
-			var a arc.Arc
-			Expect(svc.NewRetrieve().Where(arc.MatchKeys(key)).Entry(&a).Exec(ctx, db)).
-				To(Succeed())
-			Expect(textOf(a.Base()).Materialize().Raw).To(Equal(raw))
+			key := importOlderArc(ctx, "arc", "paths", raw)
+			Expect(storedText(ctx, key)).To(Equal(raw))
 			Expect(svc.CompileProgram(ctx, key)).Error().
 				To(storedGuard(name, false, stand.Name))
 			renamed := "stand_" + rand.Text()
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return groupSvc.NewWriter(tx).Rename(ctx, stand.Key, renamed)
 			})).To(Succeed())
-			Expect(svc.NewRetrieve().Where(arc.MatchKeys(key)).Entry(&a).Exec(ctx, db)).
-				To(Succeed())
-			Expect(textOf(a.Base()).Materialize().Raw).To(Equal(raw))
+			Expect(storedText(ctx, key)).To(Equal(raw))
 			Expect(svc.CompileProgram(ctx, key)).Error().
 				To(storedHint(name, stand.Name, renamed))
 			chs = append(chs, channel.Channel{
