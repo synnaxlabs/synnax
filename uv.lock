@@ -70,8 +70,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "opentelemetry-api", specifier = ">=1.30.0" },
-    { name = "pydantic", marker = "python_full_version < '3.14'", specifier = ">=2.11.0" },
-    { name = "pydantic", marker = "python_full_version == '3.14.*'", specifier = ">=2.12.0" },
+    { name = "pydantic", marker = "python_full_version < '3.15'", specifier = ">=2.12.0" },
     { name = "pydantic", marker = "python_full_version >= '3.15'", specifier = ">=2.14.0" },
 ]
 
@@ -2221,8 +2220,7 @@ requires-dist = [
     { name = "pandas", marker = "python_full_version >= '3.15'", specifier = ">=3.0.6" },
     { name = "pandas", marker = "python_full_version < '3.15' and platform_machine == 'ARM64'", specifier = ">=3.0.0" },
     { name = "pandas", marker = "python_full_version < '3.15' and platform_machine != 'ARM64'", specifier = ">=2.3.3" },
-    { name = "pydantic", marker = "python_full_version < '3.14'", specifier = ">=2.11.0" },
-    { name = "pydantic", marker = "python_full_version == '3.14.*'", specifier = ">=2.12.0" },
+    { name = "pydantic", marker = "python_full_version < '3.15'", specifier = ">=2.12.0" },
     { name = "pydantic", marker = "python_full_version >= '3.15'", specifier = ">=2.14.0" },
     { name = "synnax-freighter", editable = "freighter/py" },
     { name = "synnax-x", editable = "x/py" },
@@ -2329,8 +2327,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "alamos", editable = "alamos/py" },
-    { name = "pydantic", marker = "python_full_version < '3.14'", specifier = ">=2.11.0" },
-    { name = "pydantic", marker = "python_full_version == '3.14.*'", specifier = ">=2.12.0" },
+    { name = "pydantic", marker = "python_full_version < '3.15'", specifier = ">=2.12.0" },
     { name = "pydantic", marker = "python_full_version >= '3.15'", specifier = ">=2.14.0" },
     { name = "synnax-x", editable = "x/py" },
     { name = "urllib3", specifier = ">=2.3.0" },
@@ -2441,18 +2438,18 @@ requires-dist = [
     { name = "confluent-kafka", specifier = ">=2.16.1,<3" },
     { name = "flask", specifier = ">=3.1.3,<4" },
     { name = "matplotlib", specifier = ">=3.11.2,<4" },
-    { name = "numpy", specifier = ">=2.5.5,<3" },
+    { name = "numpy", specifier = ">=2.3.2,<3" },
     { name = "playwright", specifier = ">=1.65.2,<2" },
     { name = "protobuf", specifier = ">=7.36.2,<8" },
     { name = "psutil", specifier = ">=7.2.2,<8" },
-    { name = "pydantic", specifier = ">=2.14.4,<3" },
+    { name = "pydantic", specifier = ">=2.12.0,<3" },
     { name = "pymodbus", extras = ["serial"], specifier = ">=3.16.2,<4" },
     { name = "synnax", editable = "client/py" },
     { name = "synnax-freighter", editable = "freighter/py" },
     { name = "synnax-x", editable = "x/py" },
-    { name = "truststore", specifier = ">=0.10.5,<1" },
-    { name = "urllib3", specifier = ">=2.8.0,<3" },
-    { name = "websockets", specifier = ">=17.4,<18" },
+    { name = "truststore", specifier = ">=0.10.0,<1" },
+    { name = "urllib3", specifier = ">=2.3.0,<3" },
+    { name = "websockets", specifier = ">=14.2,<18" },
 ]
 
 [package.metadata.requires-dev]
@@ -2502,8 +2499,7 @@ requires-dist = [
     { name = "pandas", marker = "python_full_version >= '3.15'", specifier = ">=3.0.6" },
     { name = "pandas", marker = "python_full_version < '3.15' and platform_machine == 'ARM64'", specifier = ">=3.0.0" },
     { name = "pandas", marker = "python_full_version < '3.15' and platform_machine != 'ARM64'", specifier = ">=2.3.3" },
-    { name = "pydantic", marker = "python_full_version < '3.14'", specifier = ">=2.11.0" },
-    { name = "pydantic", marker = "python_full_version == '3.14.*'", specifier = ">=2.12.0" },
+    { name = "pydantic", marker = "python_full_version < '3.15'", specifier = ">=2.12.0" },
     { name = "pydantic", marker = "python_full_version >= '3.15'", specifier = ">=2.14.0" },
 ]
 
