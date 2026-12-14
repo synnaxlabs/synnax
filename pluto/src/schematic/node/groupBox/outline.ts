@@ -77,13 +77,14 @@ export interface FaceShape {
 }
 
 /** CORNER_STEP is the longest corner, in pixels of radius, that one segment of a run
- * stands for. Its chord strays at most 0.4 px from the corner it follows. */
+ * stands for. With at least two segments on each corner, a chord strays at most 0.4 px
+ * from the corner it follows. */
 const CORNER_STEP = 2.5;
 
 // corner adds the points of a quarter turn of radius r about c to out, from the angle
 // from, clockwise on the screen.
 const corner = (c: xy.XY, r: number, from: number, out: xy.XY[]): void => {
-  const steps = Math.max(1, Math.ceil(r / CORNER_STEP));
+  const steps = Math.max(2, Math.ceil(r / CORNER_STEP));
   for (let i = 1; i <= steps; i++) {
     const a = from + (i / steps) * (Math.PI / 2);
     out.push({ x: c.x + r * Math.cos(a), y: c.y + r * Math.sin(a) });
