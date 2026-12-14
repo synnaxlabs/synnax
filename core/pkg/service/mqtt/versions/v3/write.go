@@ -186,7 +186,9 @@ var WriteMigration = migrate.New(
 			}
 			news[i] = cfg
 		}
-		return gorp.WrapWriter[uuid.UUID, *WriteConfig](tx).Set(ctx, news...)
+		return gorp.WrapWriter[uuid.UUID, *WriteConfig](
+			tx,
+		).Set(ctx, lo.ToSlicePtr(news)...)
 	},
 )
 

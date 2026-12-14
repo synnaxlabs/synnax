@@ -88,7 +88,7 @@ func OpenService(
 		// service sends the panel as a create.
 		OnRewrite: func(_ context.Context, tx gorp.Tx, p *Panel) error {
 			s.state.Dispatcher().
-				Attach(tx, p.Key, NewCreateAction(CreatePayload{Panel: p}))
+				Attach(tx, p.Key, NewCreateAction(CreatePayload{Panel: *p}))
 			return nil
 		},
 		Instrumentation: cfg.Instrumentation,

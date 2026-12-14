@@ -1442,7 +1442,7 @@ var _ = Describe("Layer", func() {
 			DeferClose(closer)
 			var panels []panelversions.Panel
 			for p := range seq {
-				panels = append(panels, p)
+				panels = append(panels, *p)
 			}
 			Expect(panels).To(HaveLen(1))
 			Expect(panels[0].Name).To(Equal("Main"))
@@ -1573,9 +1573,9 @@ var _ = Describe("Workspace-era upgrade", func() {
 				})
 			}
 			Expect(gorp.WrapWriter[string, *ontology.Resource](node.DB).
-				Set(ctx, resources...)).To(Succeed())
+				Set(ctx, lo.ToSlicePtr(resources)...)).To(Succeed())
 			Expect(gorp.WrapWriter[string, *ontology.Relationship](node.DB).
-				Set(ctx, edges...)).To(Succeed())
+				Set(ctx, lo.ToSlicePtr(edges)...)).To(Succeed())
 
 			layer := MustOpenContext(svclayer.Open(ctx, node))
 

@@ -126,7 +126,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		// outside any line plot write, so the service sends it as a create.
 		OnRewrite: func(_ context.Context, tx gorp.Tx, p *LinePlot) error {
 			s.state.Dispatcher().
-				Attach(tx, p.Key, NewCreateAction(CreatePayload{LinePlot: p}))
+				Attach(tx, p.Key, NewCreateAction(CreatePayload{LinePlot: *p}))
 			return nil
 		},
 		Instrumentation: cfg.Instrumentation,

@@ -173,7 +173,9 @@ func newArcTextMigration(cfg parser.Config) gorp.Migration {
 					changed = append(changed, a)
 				}
 			}
-			return gorp.WrapWriter[arc.Key, *arc.Arc](tx).Set(ctx, changed...)
+			return gorp.WrapWriter[arc.Key, *arc.Arc](
+				tx,
+			).Set(ctx, lo.ToSlicePtr(changed)...)
 		},
 	)
 }
@@ -226,7 +228,9 @@ func newModuleClashMigration(cfg parser.Config) gorp.Migration {
 				f.Name = name
 				renamed = append(renamed, f)
 			}
-			return gorp.WrapWriter[group.Key, *group.Group](tx).Set(ctx, renamed...)
+			return gorp.WrapWriter[group.Key, *group.Group](
+				tx,
+			).Set(ctx, lo.ToSlicePtr(renamed)...)
 		},
 	)
 }

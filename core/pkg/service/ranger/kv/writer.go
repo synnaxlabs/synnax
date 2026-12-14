@@ -12,6 +12,7 @@ package kv
 import (
 	"context"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
@@ -37,7 +38,7 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 func (w Writer) Create(ctx context.Context, pairs ...Pair) error {
 	if err := w.table.NewCreate().
 		Exclusive().
-		Entries(&pairs).
+		Entries(new(lo.ToSlicePtr(pairs))).
 		Exec(ctx, w.tx); err != nil {
 		return err
 	}

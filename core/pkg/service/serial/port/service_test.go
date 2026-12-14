@@ -339,7 +339,7 @@ var _ = Describe("Service", func() {
 			}
 			top := group.Group{Key: uuid.New(), Name: "Top", Scope: resource.TypeDevice}
 			Expect(gorp.NewCreate[group.Key, *group.Group]().
-				Entries(&[]group.Group{under, top}).
+				Entries(&[]*group.Group{&under, &top}).
 				Exec(ctx, tx)).To(Succeed())
 			move := func(g group.Key) error {
 				act := port.NewSetAction(port.SetPayload{

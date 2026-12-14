@@ -14,6 +14,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	servicecolor "github.com/synnaxlabs/synnax/pkg/service/color/versions/v0"
 	ontology "github.com/synnaxlabs/synnax/pkg/service/ontology/versions/v0"
@@ -67,7 +68,10 @@ var _ = Describe("RangeMigration", func() {
 			{Key: inArc, Name: "Arc Task"},
 			{Key: onRack, Name: "Rack Task"},
 		}
-		Expect(gorp.NewCreate[v2.Key, *v2.Task]().Entries(&stored).Exec(ctx, db)).
+		Expect(
+			gorp.NewCreate[v2.Key, *v2.Task]().Entries(new(lo.ToSlicePtr(stored))).
+				Exec(ctx, db),
+		).
 			To(Succeed())
 		storedV2 := rangerv2.Range{
 			Key:   rng,
@@ -100,7 +104,7 @@ var _ = Describe("RangeMigration", func() {
 			toRack,
 		}
 		Expect(gorp.NewCreate[string, *ontology.Relationship]().
-			Entries(&edges).
+			Entries(new(lo.ToSlicePtr(edges))).
 			Exec(ctx, db)).To(Succeed())
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 			DB:         db,

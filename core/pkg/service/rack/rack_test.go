@@ -970,7 +970,7 @@ var _ = Describe("Rack", Ordered, func() {
 			refusal := errors.New("refused")
 			Expect(writer.Delete(
 				ctx,
-				func(_ gorp.Context, _ rack.Rack) error { return refusal },
+				func(_ gorp.Context, _ *rack.Rack) error { return refusal },
 				r.Key,
 			)).To(MatchError(refusal))
 			Expect(svc.NewRetrieve().

@@ -17,6 +17,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
@@ -349,12 +350,12 @@ var _ = Describe("Migrations", func() {
 				},
 			}
 			Expect(gorp.NewCreate[v1.Key, *v1.Task]().
-				Entries(&[]v1.Task{
-					pdTask, arcTask, bogusTask, ljTask, ljScanTask, niTask,
+				Entries(&[]*v1.Task{
+					&pdTask, &arcTask, &bogusTask, &ljTask, &ljScanTask, &niTask,
 				}).
 				Exec(ctx, stageDB)).To(Succeed())
 			Expect(gorp.NewCreate[v1.Key, *v1.Task]().
-				Entries(&retiredTasks).
+				Entries(new(lo.ToSlicePtr(retiredTasks))).
 				Exec(ctx, stageDB)).To(Succeed())
 
 			secrets := secrettestutil.OpenService(ctx, db)

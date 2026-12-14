@@ -278,7 +278,7 @@ func clearMissingClusters[E gorp.Entry[uuid.UUID]](
 	}
 	keys := make(set.Set[cluster.Key])
 	for i := range cfgs {
-		if k := *clusterOf(&cfgs[i]); k != nil {
+		if k := *clusterOf(cfgs[i]); k != nil {
 			keys.Add(*k)
 		}
 	}
@@ -298,7 +298,7 @@ func clearMissingClusters[E gorp.Entry[uuid.UUID]](
 	}
 	var cleared []E
 	for i := range cfgs {
-		k := clusterOf(&cfgs[i])
+		k := clusterOf(cfgs[i])
 		if *k == nil || !keys.Contains(**k) {
 			continue
 		}

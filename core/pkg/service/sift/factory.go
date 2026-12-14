@@ -500,6 +500,7 @@ func (f *Factory) configureScan(t task.Task) (*driver.ScanTask, bool, error) {
 	st, err := driver.NewScanTask(driver.ScanTaskConfig[
 		environment.Key,
 		environment.Environment,
+		*environment.Environment,
 		environment.StatusDetails,
 	]{
 		Instrumentation:    f.cfg.Child("scan"),

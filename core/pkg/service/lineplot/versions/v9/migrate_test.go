@@ -38,7 +38,7 @@ var _ = Describe("Migration", func() {
 				Range: new(uuid.New()),
 			}
 			Expect(gorp.NewCreate[v8.Key, *v8.LinePlot]().
-				Entries(&[]*v8.LinePlot{&owned, ranged}).
+				Entries(&[]*v8.LinePlot{&owned, &ranged}).
 				Exec(ctx, db)).To(Succeed())
 			Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 				DB:         db,

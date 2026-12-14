@@ -164,7 +164,7 @@ var _ = Describe("Stored v4 symbols", func() {
 		drawn := v4.Symbol{Key: uuid.New(), Name: "Drawn", Data: spec}
 		static := v4.Symbol{Key: uuid.New(), Name: "Static", Data: spec}
 		Expect(gorp.NewCreate[v4.Key, *v4.Symbol]().
-			Entries(&[]v4.Symbol{drawn, static}).
+			Entries(&[]*v4.Symbol{&drawn, &static}).
 			Exec(ctx, db)).To(Succeed())
 		node := func(key string, v v13.NodeConfigVariant) v13.Node {
 			return v13.Node{Key: key, Config: v13.NodeConfig{Variant: v}}
@@ -220,7 +220,7 @@ var _ = Describe("Stored v4 symbols", func() {
 		drawn := v4.Symbol{Key: uuid.New(), Name: "Drawn", Data: spec}
 		plain := v4.Symbol{Key: uuid.New(), Name: "Plain", Data: spec}
 		Expect(gorp.NewCreate[v4.Key, *v4.Symbol]().
-			Entries(&[]v4.Symbol{drawn, plain}).
+			Entries(&[]*v4.Symbol{&drawn, &plain}).
 			Exec(ctx, db)).To(Succeed())
 		sc := v13.Schematic{
 			Key:  uuid.New(),
@@ -446,7 +446,7 @@ var _ = Describe("A store from core/v0.61.4", func() {
 			}
 			vent, tank, plain := symbols[0], symbols[1], symbols[2]
 			Expect(gorp.NewCreate[symbolv3.Key, *symbolv3.Symbol]().
-				Entries(&symbols).
+				Entries(new(lo.ToSlicePtr(symbols))).
 				Exec(ctx, db)).To(Succeed())
 			stored := decodeRecord[v11.Schematic]("v0.61.4", "custom_nodes.hex")
 			Expect(
@@ -526,7 +526,7 @@ var _ = Describe("A store from core/v0.62.0", func() {
 		vent := decodeReleased[v4.Symbol]("symbol_vent_valve.hex")
 		tank := decodeReleased[v4.Symbol]("symbol_tank.hex")
 		Expect(gorp.NewCreate[v4.Key, *v4.Symbol]().
-			Entries(&[]v4.Symbol{vent, tank}).
+			Entries(&[]*v4.Symbol{&vent, &tank}).
 			Exec(ctx, db)).To(Succeed())
 		stored := decodeReleased[v13.Schematic]("equipment.hex")
 		Expect(gorp.NewCreate[v13.Key, *v13.Schematic]().
@@ -923,7 +923,7 @@ var _ = Describe("Stored v13 state overrides", func() {
 		var actuator v13.CustomActuatorNodeConfig
 		actuator.SpecKey, actuator.StateOverrides = vent.Key.String(), overrides
 		// The keys order the schematics in the upgrade.
-		stored := []v13.Schematic{
+		stored := []*v13.Schematic{
 			{
 				Key:   uuid.MustParse("00000000-0000-0000-0000-000000000001"),
 				Name:  "Panel",
@@ -942,7 +942,7 @@ var _ = Describe("Stored v13 state overrides", func() {
 		).
 			To(Succeed())
 		openService(ctx, db)
-		commands := lo.Map(stored, func(old v13.Schematic, _ int) int {
+		commands := lo.Map(stored, func(old *v13.Schematic, _ int) int {
 			var sc schematic.Schematic
 			Expect(
 				gorp.BindValue(gorp.NewRetrieve[schematic.Key, *schematic.Schematic]().

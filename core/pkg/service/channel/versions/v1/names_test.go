@@ -18,6 +18,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
@@ -45,7 +46,11 @@ var _ = Describe("NameRuleMigration", func() {
 	// by local key.
 	migrate := func(ctx context.Context, channels ...v1.Channel) map[v1.LocalKey]string {
 		GinkgoHelper()
-		Expect(gorp.WrapWriter[v1.Key, *v1.Channel](db).Set(ctx, channels...)).
+		Expect(
+			gorp.WrapWriter[v1.Key, *v1.Channel](
+				db,
+			).Set(ctx, lo.ToSlicePtr(channels)...),
+		).
 			To(Succeed())
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 			DB:         db,

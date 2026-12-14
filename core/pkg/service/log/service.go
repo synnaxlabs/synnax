@@ -110,7 +110,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		// log write, so the service sends it as a create.
 		OnRewrite: func(_ context.Context, tx gorp.Tx, l *Log) error {
 			s.state.Dispatcher().
-				Attach(tx, l.Key, NewCreateAction(CreatePayload{Log: l}))
+				Attach(tx, l.Key, NewCreateAction(CreatePayload{Log: *l}))
 			return nil
 		},
 		Instrumentation: cfg.Instrumentation,

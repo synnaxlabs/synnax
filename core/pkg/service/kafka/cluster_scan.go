@@ -207,8 +207,8 @@ func validateClusterConnection(c cluster.Cluster) error {
 func clusterResources(
 	clusters *cluster.Service,
 	rackKey rack.Key,
-) driver.Resources[cluster.Key, cluster.Cluster, cluster.StatusDetails] {
-	return driver.Resources[cluster.Key, cluster.Cluster, cluster.StatusDetails]{
+) driver.Resources[cluster.Key, cluster.Cluster, *cluster.Cluster, cluster.StatusDetails] {
+	return driver.Resources[cluster.Key, cluster.Cluster, *cluster.Cluster, cluster.StatusDetails]{
 		Observe: clusters.Observe(),
 		Retrieve: func(
 			ctx context.Context,

@@ -12,6 +12,7 @@ package v2_test
 import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions/v2"
 	ontology "github.com/synnaxlabs/synnax/pkg/service/ontology/versions/v0"
@@ -52,7 +53,7 @@ var _ = Describe("ParentMigration", func() {
 			{Key: "self", Rack: 65537},
 		}
 		Expect(gorp.NewCreate[v2.Key, *v2.Device]().
-			Entries(&stored).
+			Entries(new(lo.ToSlicePtr(stored))).
 			Exec(ctx, db)).To(Succeed())
 		edges := []ontology.Relationship{
 			parentOf(rackID, deviceID("chassis")),
@@ -63,7 +64,7 @@ var _ = Describe("ParentMigration", func() {
 			toTask,
 		}
 		Expect(gorp.NewCreate[string, *ontology.Relationship]().
-			Entries(&edges).
+			Entries(new(lo.ToSlicePtr(edges))).
 			Exec(ctx, db)).To(Succeed())
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 			DB:         db,

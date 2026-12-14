@@ -13,6 +13,7 @@ import (
 	"context"
 
 	. "github.com/onsi/ginkgo/v2"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
@@ -34,21 +35,22 @@ func moves() svctestutil.Moves[table.Key, *table.Table, table.Action, table.Writ
 		Projects:  projectSvc,
 		Project:   proj.Key,
 		NewWriter: svc.NewWriter,
-		New: func(name string, p project.Key) table.Table {
-			return table.Table{Name: name, Project: &p}
+		New: func(name string, p project.Key) *table.Table {
+			return &table.Table{Name: name, Project: &p}
 		},
 		Retrieve: func(
 			ctx context.Context,
 			snap gorp.Snapshot,
 			key table.Key,
-		) (e table.Table, err error) {
+		) (e *table.Table, err error) {
+			e = new(table.Table)
 			err = svc.NewRetrieve().
 				Where(table.MatchKeys(key)).
-				Entry(&e).
+				Entry(e).
 				Exec(ctx, snap)
 			return e, err
 		},
-		Location: func(e table.Table) (*group.Key, *project.Key) {
+		Location: func(e *table.Table) (*group.Key, *project.Key) {
 			return e.Group, e.Project
 		},
 		SetGroup:   setGroup,
@@ -64,13 +66,14 @@ func moves() svctestutil.Moves[table.Key, *table.Table, table.Action, table.Writ
 			snap gorp.Snapshot,
 			keys []table.Key,
 			grouped bool,
-		) (es []table.Table, err error) {
-			err = svc.NewRetrieve().
+		) ([]*table.Table, error) {
+			var es []table.Table
+			err := svc.NewRetrieve().
 				Where(table.MatchKeys(keys...)).
 				Where(table.MatchHasGroup(grouped)).
 				Entries(&es).
 				Exec(ctx, snap)
-			return es, err
+			return lo.ToSlicePtr(es), err
 		},
 		OnAction:      svc.OnAction,
 		MoveGroups:    svc.MoveGroups,

@@ -437,7 +437,7 @@ var _ = Describe("MembersMigration", func() {
 				Scope: resource.TypeDevice,
 			}
 			Expect(gorp.NewCreate[v1.Key, *v1.Group]().
-				Entries(&[]v1.Group{bench, loose}).
+				Entries(&[]*v1.Group{&bench, &loose}).
 				Exec(ctx, db)).To(Succeed())
 			member := resource.ID{Type: resource.TypeRack, Key: logs[0].Key.String()}
 			createEdges(ctx, db,

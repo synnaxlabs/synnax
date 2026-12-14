@@ -16,6 +16,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
@@ -504,7 +505,11 @@ var _ = Describe("WriteMigration", func() {
 
 	migrate := func(ctx SpecContext, olds ...v1.WriteConfig) {
 		GinkgoHelper()
-		Expect(gorp.WrapWriter[uuid.UUID, *v1.WriteConfig](db).Set(ctx, olds...)).
+		Expect(
+			gorp.WrapWriter[uuid.UUID, *v1.WriteConfig](
+				db,
+			).Set(ctx, lo.ToSlicePtr(olds)...),
+		).
 			To(Succeed())
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 			DB:         db,

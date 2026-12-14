@@ -376,13 +376,13 @@ var _ = Describe("Metrics upgrade", func() {
 			}
 		}
 		Expect(gorp.WrapWriter[channelv0.Key, *channelv0.Channel](legacyDB).
-			Set(ctx, records...)).To(Succeed())
+			Set(ctx, lo.ToSlicePtr(records)...)).To(Succeed())
 		Expect(gorp.WrapWriter[groupv0.Key, *groupv0.Group](legacyDB).
 			Set(ctx, &root, &metrics)).To(Succeed())
 		Expect(gorp.WrapWriter[string, *ontology.Resource](n.DB).
-			Set(ctx, resources...)).To(Succeed())
+			Set(ctx, lo.ToSlicePtr(resources)...)).To(Succeed())
 		Expect(gorp.WrapWriter[string, *ontology.Relationship](n.DB).
-			Set(ctx, edges...)).To(Succeed())
+			Set(ctx, lo.ToSlicePtr(edges)...)).To(Succeed())
 		layer := MustOpenContext(svclayer.Open(ctx, n))
 		var chs []channel.Channel
 		Expect(layer.Channel.NewRetrieve().
@@ -485,11 +485,11 @@ var _ = Describe("Group drop report", func() {
 				res = append(res, ontology.Resource{ID: id(g)})
 			}
 			Expect(gorp.WrapWriter[channelv0.Key, *channelv0.Channel](legacyDB).
-				Set(ctx, recs...)).To(Succeed())
+				Set(ctx, lo.ToSlicePtr(recs)...)).To(Succeed())
 			Expect(gorp.WrapWriter[groupv0.Key, *groupv0.Group](legacyDB).
-				Set(ctx, groups...)).To(Succeed())
+				Set(ctx, lo.ToSlicePtr(groups)...)).To(Succeed())
 			Expect(gorp.WrapWriter[string, *ontology.Resource](n.DB).
-				Set(ctx, res...)).To(Succeed())
+				Set(ctx, lo.ToSlicePtr(res)...)).To(Succeed())
 			Expect(gorp.WrapWriter[string, *ontology.Relationship](n.DB).Set(
 				ctx,
 				new(parentOf(ontology.RootID, id(channels))),

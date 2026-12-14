@@ -14,6 +14,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -187,7 +188,9 @@ var _ = Describe("PublishReferenceChanges and use directions", Ordered, func() {
 		for i, k := range keys {
 			hs[i] = dirHolder{Key: k, Reads: []channel.Key{c.Key()}}
 		}
-		Expect(holders.NewCreate().Entries(&hs).Exec(ctx, db)).To(Succeed())
+		Expect(
+			holders.NewCreate().Entries(new(lo.ToSlicePtr(hs))).Exec(ctx, db),
+		).To(Succeed())
 		Expect(receiveSamples(responses)).
 			To(Equal([][]byte{[]byte(c.ResourceID().String())}))
 	})

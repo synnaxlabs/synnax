@@ -479,7 +479,7 @@ var _ = Describe("AnalogReadMigration", func() {
 				ctx,
 				"ni_analog_read_config",
 				v3.AnalogReadMigration,
-				v2.AnalogReadConfig{
+				&v2.AnalogReadConfig{
 					Key:      uuid.New(),
 					Channels: []v2.AIChannel{{Variant: variant}},
 				},
@@ -629,7 +629,7 @@ func runStored[I, O gorp.Entry[uuid.UUID]](
 	db := DeferClose(gorp.Wrap(memkv.New()))
 	StartRun(db.Run)
 	MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[uuid.UUID, I]{DB: db}))
-	Expect(gorp.NewCreate[uuid.UUID, I]().Entry(&old).Exec(ctx, db)).To(Succeed())
+	Expect(gorp.NewCreate[uuid.UUID, I]().Entry(old).Exec(ctx, db)).To(Succeed())
 	core, logs := observer.New(zapcore.WarnLevel)
 	logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
 		ZapLogger: zap.New(core),
@@ -709,7 +709,7 @@ var _ = Describe("AnalogWriteMigration", func() {
 			ctx,
 			"ni_analog_write_config",
 			v3.AnalogWriteMigration,
-			v2.AnalogWriteConfig{
+			&v2.AnalogWriteConfig{
 				Key: uuid.New(),
 				Channels: []v2.AOChannel{{Variant: v2.AOVoltageChannel{
 					BaseAOChannel: v2.BaseAOChannel{Key: "ao", Port: -4},
@@ -749,7 +749,7 @@ var _ = Describe("AnalogWriteMigration", func() {
 				ctx,
 				"ni_analog_write_config",
 				v3.AnalogWriteMigration,
-				v2.AnalogWriteConfig{Key: uuid.New(), Channels: []v2.AOChannel{
+				&v2.AnalogWriteConfig{Key: uuid.New(), Channels: []v2.AOChannel{
 					{Variant: v2.AOFuncGenChannel{
 						BaseAOChannel: oldBase("gen", 0),
 						WaveType:      v2.WaveTypeSquare,
@@ -801,7 +801,7 @@ var _ = Describe("DigitalWriteMigration", func() {
 			ctx,
 			"ni_digital_write_config",
 			v3.DigitalWriteMigration,
-			v2.DigitalWriteConfig{
+			&v2.DigitalWriteConfig{
 				Key:      uuid.New(),
 				Channels: []v2.DOChannel{{Key: "do", Port: 1, Line: -1}},
 			},

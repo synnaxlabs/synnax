@@ -309,11 +309,11 @@ func entryValues(en enumeration.Enumeration) map[string]float64 {
 // removing an entry removes the words that name it in the same transaction.
 func (s *Service) dropRemovedWords(
 	enumerations *enumeration.Service,
-) func(context.Context, gorp.Tx, ICD) error {
-	return func(ctx context.Context, tx gorp.Tx, ic ICD) error {
+) func(context.Context, gorp.Tx, *ICD) error {
+	return func(ctx context.Context, tx gorp.Tx, ic *ICD) error {
 		read := newEnumerationReader(ctx, tx, enumerations)
 		var acts []Action
-		for _, f := range linkedFields(ic) {
+		for _, f := range linkedFields(*ic) {
 			en, err := read(f.states.Enumeration)
 			if err != nil {
 				return err

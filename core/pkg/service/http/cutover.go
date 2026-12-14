@@ -428,7 +428,7 @@ func clearMissingServers[E gorp.Entry[uuid.UUID]](
 	}
 	keys := make(set.Set[server.Key])
 	for i := range cfgs {
-		if k := *serverOf(&cfgs[i]); k != nil {
+		if k := *serverOf(cfgs[i]); k != nil {
 			keys.Add(*k)
 		}
 	}
@@ -448,7 +448,7 @@ func clearMissingServers[E gorp.Entry[uuid.UUID]](
 	}
 	var cleared []E
 	for i := range cfgs {
-		k := serverOf(&cfgs[i])
+		k := serverOf(cfgs[i])
 		if *k == nil || !keys.Contains(**k) {
 			continue
 		}

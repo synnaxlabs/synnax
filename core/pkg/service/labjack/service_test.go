@@ -410,7 +410,7 @@ var _ = Describe("Service", func() {
 					Channels: []v2.ReadChannel{analog},
 				}
 				Expect(gorp.NewCreate[uuid.UUID, *v2.ReadConfig]().
-					Entries(&[]v2.ReadConfig{stored, orphan}).
+					Entries(&[]*v2.ReadConfig{&stored, &orphan}).
 					Exec(ctx, fresh)).To(Succeed())
 				writeConfig := func(dev string) v2.WriteConfig {
 					var cfg v2.WriteConfig
@@ -420,7 +420,7 @@ var _ = Describe("Service", func() {
 				storedWrite := writeConfig(t7Legacy)
 				orphanWrite := writeConfig(goneLegacy)
 				Expect(gorp.NewCreate[uuid.UUID, *v2.WriteConfig]().
-					Entries(&[]v2.WriteConfig{storedWrite, orphanWrite}).
+					Entries(&[]*v2.WriteConfig{&storedWrite, &orphanWrite}).
 					Exec(ctx, fresh)).To(Succeed())
 				MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{
 					DB:     fresh,

@@ -30,6 +30,21 @@ type pet struct {
 
 func (p pet) GorpKey() int32 { return p.Key }
 
+// petRetrieve retrieves pets by value, as the Retrieve of a generated service does.
+type petRetrieve struct{ gorp.Retrieve[int32, *pet] }
+
+func (r petRetrieve) SkipMissingKeys() petRetrieve {
+	return petRetrieve{r.Retrieve.SkipMissingKeys()}
+}
+
+func (r petRetrieve) Where(f gorp.Filter[int32, *pet]) petRetrieve {
+	return petRetrieve{r.Retrieve.Where(f)}
+}
+
+func (r petRetrieve) Entries(pets *[]pet) petRetrieve {
+	return petRetrieve{gorp.BindValues(r.Retrieve, pets)}
+}
+
 var _ = Describe("Read", func() {
 	It("Should read the records and cases of an entity", func() {
 		v := MustSucceed(Read[ranger.Range, ranger.Where]("ranges"))
@@ -109,7 +124,11 @@ var _ = Describe("DescribeCases", func() {
 	BeforeEach(func(ctx SpecContext) {
 		db := DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec)))
 		tx = DeferClose(db.OpenTx())
-		Expect(gorp.WrapWriter[int32, *pet](tx).Set(ctx, lo.Values(v.Records)...)).
+		Expect(
+			gorp.WrapWriter[int32, *pet](
+				tx,
+			).Set(ctx, lo.ToSlicePtr(lo.Values(v.Records))...),
+		).
 			To(Succeed())
 	})
 
@@ -120,7 +139,7 @@ var _ = Describe("DescribeCases", func() {
 				return p.Kind == kind, nil
 			}), nil
 		},
-		gorp.NewRetrieve[int32, *pet],
+		func() petRetrieve { return petRetrieve{gorp.NewRetrieve[int32, *pet]()} },
 		func() gorp.Snapshot { return tx },
 	)
 })

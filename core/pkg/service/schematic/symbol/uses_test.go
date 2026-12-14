@@ -75,7 +75,7 @@ var _ = Describe("Uses", func() {
 	})
 
 	It("Should return each record that draws the symbol", func(ctx SpecContext) {
-		Expect(drawers.NewCreate().Entries(&[]drawer{
+		Expect(drawers.NewCreate().Entries(&[]*drawer{
 			{Key: "a", Symbol: sym.Key},
 			{Key: "b", Symbol: sym.Key},
 		}).Exec(ctx, tx)).To(Succeed())

@@ -812,7 +812,7 @@ func (f *Factory) configureScan(t task.Task) (autoStarter, bool, error) {
 	if err := t.Config.Unmarshal(&cfg); err != nil {
 		return nil, true, err
 	}
-	scanCfg := driver.ScanTaskConfig[broker.Key, broker.Broker, broker.StatusDetails]{
+	scanCfg := driver.ScanTaskConfig[broker.Key, broker.Broker, *broker.Broker, broker.StatusDetails]{
 		Instrumentation: f.cfg.Child("scan"),
 		Scanner: &scanner{
 			ins:              f.cfg.Instrumentation,

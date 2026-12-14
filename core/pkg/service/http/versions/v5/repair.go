@@ -99,7 +99,7 @@ func repairMigration[E gorp.Entry[uuid.UUID]](
 				return err
 			}
 			for i := range cfgs {
-				repair(&cfgs[i])
+				repair(cfgs[i])
 			}
 			return gorp.WrapWriter[uuid.UUID, E](tx).Set(ctx, cfgs...)
 		},

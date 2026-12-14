@@ -230,7 +230,7 @@ func (m Moves[K, E, A, W]) createTemp(ctx context.Context, name string) E {
 	ginkgo.GinkgoHelper()
 	e := m.New(name, m.Project)
 	gomega.Expect(m.DB.WithTx(ctx, func(tx gorp.Tx) error {
-		return m.NewWriter(tx).Create(ctx, &e)
+		return m.NewWriter(tx).Create(ctx, e)
 	})).To(gomega.Succeed())
 	ginkgo.DeferCleanup(func(ctx ginkgo.SpecContext) {
 		gomega.Expect(m.DB.WithTx(ctx, func(tx gorp.Tx) error {

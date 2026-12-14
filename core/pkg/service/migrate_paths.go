@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/stl"
@@ -117,7 +118,7 @@ func (p *pathPass) arcs(ctx context.Context, tx gorp.Tx, w status.Writer) error 
 			changed = append(changed, a)
 		}
 	}
-	return gorp.WrapWriter[arc.Key, *arc.Arc](tx).Set(ctx, changed...)
+	return gorp.WrapWriter[arc.Key, *arc.Arc](tx).Set(ctx, lo.ToSlicePtr(changed)...)
 }
 
 // arc rewrites the text of a with rw, adds to its lists each channel in a folder that
@@ -216,7 +217,7 @@ func (p *pathPass) calculations(
 		}
 	}
 	return gorp.WrapWriter[calculation.Key, *calculation.Calculation](tx).
-		Set(ctx, changed...)
+		Set(ctx, lo.ToSlicePtr(changed)...)
 }
 
 // rewritten returns the channel of each channel reference of res that the upgrade did

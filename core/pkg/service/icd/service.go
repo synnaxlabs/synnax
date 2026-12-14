@@ -104,14 +104,14 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		References: []gorp.Reference[Key, *ICD]{
 			newEnumerationReference(cfg.Enumeration),
 		},
-		OnTargetSet: map[string]func(context.Context, gorp.Tx, ICD) error{
+		OnTargetSet: map[string]func(context.Context, gorp.Tx, *ICD) error{
 			"enumeration": s.dropRemovedWords(cfg.Enumeration),
 		},
 		// An enumeration replace rewrites the ICD outside any ICD write, so the service
 		// sends it as a create.
 		OnRewrite: func(_ context.Context, tx gorp.Tx, ic *ICD) error {
 			s.state.Dispatcher().
-				Attach(tx, ic.Key, NewCreateAction(CreatePayload{ICD: ic}))
+				Attach(tx, ic.Key, NewCreateAction(CreatePayload{ICD: *ic}))
 			return nil
 		},
 		Migrations: versions.NewMigrations(versions.MigrationsConfig{

@@ -132,7 +132,7 @@ var _ = Describe("Uses", func() {
 	It("Should return each record that uses the ICD", func(ctx SpecContext) {
 		other := icd.ICD{Name: "Other"}
 		Expect(svc.NewWriter(tx).Create(ctx, &other)).To(Succeed())
-		Expect(holders.NewCreate().Entries(&[]holder{
+		Expect(holders.NewCreate().Entries(&[]*holder{
 			{Key: "a", ICD: ic.Key},
 			{Key: "b", ICD: ic.Key},
 			{Key: "c", ICD: other.Key},

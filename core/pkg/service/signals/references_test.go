@@ -178,7 +178,9 @@ var _ = Describe("PublishReferenceChanges", Ordered, func() {
 	}
 	set := func(ctx SpecContext, hs ...refHolder) {
 		GinkgoHelper()
-		Expect(holders.NewCreate().Entries(&hs).Exec(ctx, db)).To(Succeed())
+		Expect(
+			holders.NewCreate().Entries(new(lo.ToSlicePtr(hs))).Exec(ctx, db),
+		).To(Succeed())
 	}
 	channelID := func(k channel.Key) string {
 		return resource.ID{Type: resource.TypeChannel, Key: gorp.FormatKey(k)}.String()
@@ -426,7 +428,8 @@ var _ = Describe("PublishReferenceChanges after a bulk commit", func() {
 			labels[i] = label.Label{Key: keys[i], Name: nextName(), Color: labelColor}
 		}
 		Expect(
-			gorp.NewCreate[uuid.UUID, *label.Label]().Entries(&labels).Exec(ctx, db),
+			gorp.NewCreate[uuid.UUID, *label.Label]().Entries(new(lo.ToSlicePtr(labels))).
+				Exec(ctx, db),
 		).
 			To(Succeed())
 		bulk := refHolder{Key: nextName(), Labels: keys}

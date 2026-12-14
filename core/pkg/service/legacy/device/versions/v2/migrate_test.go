@@ -76,10 +76,10 @@ var _ = Describe("Group migrations", func() {
 			Migrations: []gorp.Migration{groupv1.Migration, groupv1.ParentMigration},
 		})).To(Succeed())
 		Expect(gorp.NewCreate[rack.Key, *rack.Rack]().
-			Entries(&rackRows).
+			Entries(new(lo.ToSlicePtr(rackRows))).
 			Exec(ctx, db)).To(Succeed())
 		Expect(gorp.NewCreate[v2.Key, *v2.Device]().
-			Entries(&deviceRows).
+			Entries(new(lo.ToSlicePtr(deviceRows))).
 			Exec(ctx, db)).To(Succeed())
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 			DB:        db,

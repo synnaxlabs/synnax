@@ -15,6 +15,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	servicecolor "github.com/synnaxlabs/synnax/pkg/service/color/versions/v0"
@@ -99,7 +100,10 @@ var _ = Describe("OwnersMigration", func() {
 			{Key: lost, Name: "Lost"},
 			{Key: orphan, Name: "Orphan"},
 		}
-		Expect(gorp.NewCreate[uuid.UUID, *vis]().Entries(&entries).Exec(ctx, db)).
+		Expect(
+			gorp.NewCreate[uuid.UUID, *vis]().Entries(new(lo.ToSlicePtr(entries))).
+				Exec(ctx, db),
+		).
 			To(Succeed())
 		rels := []ontology.Relationship{
 			parentOf(projID, visID(owned)),
@@ -115,11 +119,11 @@ var _ = Describe("OwnersMigration", func() {
 			parentOf(projID, logID),
 		}
 		Expect(gorp.NewCreate[string, *ontology.Relationship]().
-			Entries(&rels).
+			Entries(new(lo.ToSlicePtr(rels))).
 			Exec(ctx, db)).To(Succeed())
 		resources := []ontology.Resource{{ID: visID(owned)}, {ID: visID(orphan)}}
 		Expect(gorp.NewCreate[string, *ontology.Resource]().
-			Entries(&resources).
+			Entries(new(lo.ToSlicePtr(resources))).
 			Exec(ctx, db)).To(Succeed())
 		Expect(gorp.NewCreate[v3.Key, *v3.Project]().
 			Entry(&v3.Project{Key: proj, Name: "Project"}).
@@ -167,7 +171,7 @@ var _ = Describe("OwnersMigration", func() {
 		GinkgoHelper()
 		out := make(map[uuid.UUID]vis)
 		for _, v := range retrieveAll[uuid.UUID, *vis](ctx, db) {
-			out[v.Key] = v
+			out[v.Key] = *v
 		}
 		return out
 	}

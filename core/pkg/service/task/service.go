@@ -315,7 +315,7 @@ func (s *Service) publishSignals(ctx context.Context) error {
 	if err := s.cfg.Signals.PublishTable(ctx, signals.TableConfig[Key, *Task]{
 		Changes:  s.table.Changes,
 		Resource: ResourceID,
-		MarshalSet: func(t Task) ([]byte, error) {
+		MarshalSet: func(t *Task) ([]byte, error) {
 			t.Config, t.Status = nil, nil
 			return signals.MarshalJSON(t)
 		},

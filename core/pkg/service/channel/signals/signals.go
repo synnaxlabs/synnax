@@ -27,7 +27,7 @@ func TableConfig(
 	return signals.TableConfig[channel.Key, *channel.Channel]{
 		Changes:  svc.Changes,
 		Resource: channel.ResourceID,
-		MarshalSet: func(c channel.Channel) ([]byte, error) {
+		MarshalSet: func(c *channel.Channel) ([]byte, error) {
 			p := c.ToPayload()
 			p["builtin"] = svc.IsBuiltin(c.Key())
 			v, err := json.Marshal(p)

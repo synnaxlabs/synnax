@@ -144,7 +144,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		// outside any schematic write, so the service sends the schematic as a create.
 		OnRewrite: func(_ context.Context, tx gorp.Tx, sch *Schematic) error {
 			s.state.Dispatcher().
-				Attach(tx, sch.Key, NewCreateAction(CreatePayload{Schematic: sch}))
+				Attach(tx, sch.Key, NewCreateAction(CreatePayload{Schematic: *sch}))
 			return nil
 		},
 	}); !ok(err, s.table) {

@@ -128,7 +128,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		// any symbol write, so the service sends it as a create.
 		OnRewrite: func(_ context.Context, tx gorp.Tx, sym *Symbol) error {
 			s.state.Dispatcher().
-				Attach(tx, sym.Key, NewCreateAction(CreatePayload{Symbol: sym}))
+				Attach(tx, sym.Key, NewCreateAction(CreatePayload{Symbol: *sym}))
 			return nil
 		},
 		Instrumentation: cfg.Instrumentation,

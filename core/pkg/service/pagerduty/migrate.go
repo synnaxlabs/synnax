@@ -67,7 +67,9 @@ func (s *Service) SecretMigration(names config.TaskNames) gorp.Migration {
 					return errors.Wrapf(err, "config %s", cfg.Key)
 				}
 			}
-			return gorp.WrapWriter[uuid.UUID, *TaskConfig](tx).Set(ctx, cfgs...)
+			return gorp.WrapWriter[uuid.UUID, *TaskConfig](
+				tx,
+			).Set(ctx, lo.ToSlicePtr(cfgs)...)
 		},
 	)
 }

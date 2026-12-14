@@ -15,6 +15,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/stl"
 	"github.com/synnaxlabs/arc/types"
@@ -204,9 +205,9 @@ var _ = Describe("Rewriter of a folder rename", func() {
 			calc := channel(4, "doubled", nil)
 			calc.Expression = "return pt * 2"
 			Expect(gorp.WrapWriter[v1.Key, *v1.Channel](db).
-				Set(ctx, append(channels, calc)...)).To(Succeed())
+				Set(ctx, lo.ToSlicePtr(append(channels, calc))...)).To(Succeed())
 			Expect(gorp.WrapWriter[groupv1.Key, *groupv1.Group](db).
-				Set(ctx, folders...)).To(Succeed())
+				Set(ctx, lo.ToSlicePtr(folders)...)).To(Succeed())
 			Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 				DB:        db,
 				Namespace: "channel",

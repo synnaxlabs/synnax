@@ -121,7 +121,7 @@ func OpenTable(ctx context.Context, cfgs ...TableConfig) (*Table, error) {
 		OnRewrite: func(_ context.Context, tx gorp.Tx, a *Arc) error {
 			key := a.Base().Key
 			t.state.Dispatcher().
-				Attach(tx, key, NewCreateAction(CreatePayload{Arc: a}))
+				Attach(tx, key, NewCreateAction(CreatePayload{Arc: *a}))
 			t.resyncs.Add(tx, key)
 			return nil
 		},

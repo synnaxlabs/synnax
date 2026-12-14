@@ -244,6 +244,7 @@ var _ = Describe("ScanTask", func() {
 		type deviceResources = driver.Resources[
 			device.Key,
 			device.Device,
+			*device.Device,
 			device.StatusDetails,
 		]
 		DescribeTable("Should reject a configuration with a missing resource function",
@@ -669,6 +670,7 @@ var _ = Describe("ScanTask", func() {
 type deviceScanTaskConfig = driver.ScanTaskConfig[
 	device.Key,
 	device.Device,
+	*device.Device,
 	device.StatusDetails,
 ]
 
@@ -713,8 +715,8 @@ func newDeviceResources(
 	devices *device.Service,
 	deviceMake string,
 	rackKey rack.Key,
-) driver.Resources[device.Key, device.Device, device.StatusDetails] {
-	return driver.Resources[device.Key, device.Device, device.StatusDetails]{
+) driver.Resources[device.Key, device.Device, *device.Device, device.StatusDetails] {
+	return driver.Resources[device.Key, device.Device, *device.Device, device.StatusDetails]{
 		Observe: observeDevices(db),
 		Retrieve: func(ctx context.Context, snap gorp.Snapshot) ([]device.Device, error) {
 			var devs []device.Device

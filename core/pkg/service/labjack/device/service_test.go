@@ -923,7 +923,7 @@ var _ = Describe("Service", func() {
 					Scope: resource.TypeDevice,
 				}
 				Expect(gorp.NewCreate[group.Key, *group.Group]().
-					Entries(&[]group.Group{under, top}).
+					Entries(&[]*group.Group{&under, &top}).
 					Exec(ctx, tx)).To(Succeed())
 				move := func(g group.Key) error {
 					act := device.NewSetAction(device.SetPayload{

@@ -69,7 +69,7 @@ var _ = Describe("Retrieve", func() {
 		})
 		Expect(retrieveDB.WithTx(ctx, func(tx gorp.Tx) error {
 			return gorp.NewCreate[broker.Key, *broker.Broker]().
-				Entries(&created).
+				Entries(new(lo.ToSlicePtr(created))).
 				Exec(ctx, tx)
 		})).To(Succeed())
 		breaker = created[2]

@@ -18,6 +18,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
@@ -176,7 +177,9 @@ var _ = Describe("Reference changes over random commits", Ordered, func() {
 					state[key] = h
 				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					err := holders.NewCreate().Entries(&writes).Exec(ctx, tx)
+					err := holders.NewCreate().
+						Entries(new(lo.ToSlicePtr(writes))).
+						Exec(ctx, tx)
 					if err != nil || len(deletes) == 0 {
 						return err
 					}

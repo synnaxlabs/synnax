@@ -92,7 +92,7 @@ var missing = uuid.New()
 // returns, as the generated references of a make do.
 func icdReference[C gorp.Entry[uuid.UUID]](
 	name string,
-	icds func(c *C) []icd.Key,
+	icds func(c C) []icd.Key,
 ) gorp.Reference[uuid.UUID, C] {
 	return gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, C, icd.Key]{
 		Name:     name,

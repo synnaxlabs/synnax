@@ -16,6 +16,7 @@ import (
 	"strings"
 	"uuid"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
@@ -197,7 +198,9 @@ func (s *Service) clearMissingEnvironments(
 		c.Device = nil
 		cleared = append(cleared, c)
 	}
-	return gorp.WrapWriter[uuid.UUID, *StreamConfig](tx).Set(ctx, cleared...)
+	return gorp.WrapWriter[uuid.UUID, *StreamConfig](
+		tx,
+	).Set(ctx, lo.ToSlicePtr(cleared)...)
 }
 
 // rekeyUploads sets the device of each upload status to device.TypedKey of the legacy

@@ -36,7 +36,7 @@ var _ = Describe("Migration", func() {
 			Root:  root,
 		}
 		Expect(gorp.NewCreate[v3.Key, *v3.Panel]().
-			Entries(&[]*v3.Panel{owned, ranged}).
+			Entries(&[]*v3.Panel{&owned, &ranged}).
 			Exec(ctx, db)).To(Succeed())
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 			DB:         db,

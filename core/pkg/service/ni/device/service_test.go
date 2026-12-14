@@ -721,7 +721,10 @@ var _ = Describe("Service", func() {
 				configured,
 				unconfigured,
 			}
-			Expect(gorp.NewCreate[v0.Key, *v0.Device]().Entries(&olds).Exec(ctx, mDB)).
+			Expect(
+				gorp.NewCreate[v0.Key, *v0.Device]().Entries(new(lo.ToSlicePtr(olds))).
+					Exec(ctx, mDB),
+			).
 				To(Succeed())
 			for d, t := range map[v0.Key]telem.TimeStamp{
 				stale.Key:        1,
@@ -995,7 +998,7 @@ var _ = Describe("Service", func() {
 					Scope: resource.TypeDevice,
 				}
 				Expect(gorp.NewCreate[group.Key, *group.Group]().
-					Entries(&[]group.Group{under, top}).
+					Entries(&[]*group.Group{&under, &top}).
 					Exec(ctx, tx)).To(Succeed())
 				move := func(g group.Key) error {
 					act := device.NewSetAction(device.SetPayload{

@@ -226,9 +226,10 @@ var _ = Describe("Built-in role keys", func() {
 			Actions: []access.Action{access.ActionRetrieve},
 		}
 		Expect(gorp.WrapWriter[role.Key, *role.Role](db).
-			Set(ctx, append(lo.Values(stored), custom)...)).To(Succeed())
+			Set(ctx, lo.ToSlicePtr(append(lo.Values(stored), custom))...)).To(Succeed())
 		Expect(gorp.WrapWriter[policy.Key, *policy.Policy](db).
-			Set(ctx, append(storedPolicies, customPolicy, added)...)).To(Succeed())
+			Set(ctx, lo.ToSlicePtr(append(storedPolicies, customPolicy, added))...),
+		).To(Succeed())
 		owner := user.User{Key: uuid.New(), Name: "owner", Role: stored["Owner"].Key}
 		other := user.User{Key: uuid.New(), Name: "other", Role: custom.Key}
 		Expect(gorp.WrapWriter[user.Key, *user.User](db).Set(ctx, &owner, &other)).

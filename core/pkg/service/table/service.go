@@ -108,7 +108,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		// service sends the table as a create.
 		OnRewrite: func(_ context.Context, tx gorp.Tx, t *Table) error {
 			s.state.Dispatcher().
-				Attach(tx, t.Key, NewCreateAction(CreatePayload{Table: t}))
+				Attach(tx, t.Key, NewCreateAction(CreatePayload{Table: *t}))
 			return nil
 		},
 		Instrumentation: cfg.Instrumentation,

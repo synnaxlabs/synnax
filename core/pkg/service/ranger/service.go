@@ -108,7 +108,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			s.state.Dispatcher().Attach(
 				tx,
 				r.Key,
-				NewCreateAction(CreatePayload{Range: r}),
+				NewCreateAction(CreatePayload{Range: *r}),
 				labelsAction(r.Labels),
 			)
 			return nil

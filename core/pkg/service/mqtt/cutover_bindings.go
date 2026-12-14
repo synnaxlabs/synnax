@@ -70,7 +70,7 @@ func (s *Service) taskBindings(
 	for _, cfg := range reads {
 		if cfg.Device != nil {
 			b := of(*cfg.Device)
-			b.reads = append(b.reads, configReads(cfg, pointers)...)
+			b.reads = append(b.reads, configReads(*cfg, pointers)...)
 		}
 	}
 	writes, err := retrieveAll[*WriteConfig](ctx, tx)
@@ -80,7 +80,7 @@ func (s *Service) taskBindings(
 	for _, cfg := range writes {
 		if cfg.Device != nil {
 			b := of(*cfg.Device)
-			b.writes = append(b.writes, configWrites(cfg)...)
+			b.writes = append(b.writes, configWrites(*cfg)...)
 		}
 	}
 	edges, err := retrieveAll[*EdgeConfig](ctx, tx)
@@ -90,7 +90,7 @@ func (s *Service) taskBindings(
 	for _, cfg := range edges {
 		if cfg.Device != nil {
 			b := of(*cfg.Device)
-			b.edge = append(b.edge, configEdgeCommands(cfg)...)
+			b.edge = append(b.edge, configEdgeCommands(*cfg)...)
 		}
 	}
 	return out, nil
@@ -195,7 +195,7 @@ func configEdgeCommands(cfg EdgeConfig) []broker.EdgeCommand {
 func (s *Service) pointers(
 	ctx context.Context,
 	tx gorp.Tx,
-	cfgs []ReadConfig,
+	cfgs []*ReadConfig,
 ) (map[fieldOf]string, error) {
 	keys := make(set.Set[icd.Key])
 	for _, cfg := range cfgs {

@@ -16,6 +16,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc"
 	"github.com/synnaxlabs/arc/graph"
 	"github.com/synnaxlabs/arc/ir"
@@ -108,8 +109,12 @@ func storeV062(
 	}
 	edit(stored)
 	Expect(gorp.WrapWriter[channelv1.Key, *channelv1.Channel](n.DB).
-		Set(ctx, stored...)).To(Succeed())
-	Expect(gorp.WrapWriter[groupv1.Key, *groupv1.Group](n.DB).Set(ctx, folders...)).
+		Set(ctx, lo.ToSlicePtr(stored)...)).To(Succeed())
+	Expect(
+		gorp.WrapWriter[groupv1.Key, *groupv1.Group](
+			n.DB,
+		).Set(ctx, lo.ToSlicePtr(folders)...),
+	).
 		To(Succeed())
 	return stored
 }
@@ -158,7 +163,9 @@ func storeArcs(
 			}}},
 		}}})
 	}
-	Expect(gorp.WrapWriter[svcarc.Key, *svcarc.Arc](n.DB).Set(ctx, arcs...)).
+	Expect(
+		gorp.WrapWriter[svcarc.Key, *svcarc.Arc](n.DB).Set(ctx, lo.ToSlicePtr(arcs)...),
+	).
 		To(Succeed())
 	keys := make([]svcarc.Key, len(arcs))
 	for i, a := range arcs {

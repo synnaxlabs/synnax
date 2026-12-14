@@ -96,8 +96,8 @@ var _ driver.Scanner[broker.Broker] = (*scanner)(nil)
 func brokerResources(
 	brokers *broker.Service,
 	rackKey rack.Key,
-) driver.Resources[broker.Key, broker.Broker, broker.StatusDetails] {
-	return driver.Resources[broker.Key, broker.Broker, broker.StatusDetails]{
+) driver.Resources[broker.Key, broker.Broker, *broker.Broker, broker.StatusDetails] {
+	return driver.Resources[broker.Key, broker.Broker, *broker.Broker, broker.StatusDetails]{
 		Observe: brokers.Observe(),
 		Retrieve: func(ctx context.Context, snap gorp.Snapshot) ([]broker.Broker, error) {
 			var found []broker.Broker

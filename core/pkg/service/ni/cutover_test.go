@@ -720,7 +720,7 @@ var _ = Describe("Cutover", func() {
 			*v2.DigitalWriteConfig,
 		]{DB: node.DB, Name: config.TableName("ni_digital_write")}))
 		Expect(gorp.NewCreate[uuid.UUID, *v2.DigitalWriteConfig]().
-			Entries(&[]v2.DigitalWriteConfig{moved, gone}).
+			Entries(&[]*v2.DigitalWriteConfig{&moved, &gone}).
 			Exec(ctx, node.DB)).To(Succeed())
 		Expect(stored.Close()).To(Succeed())
 		svc := openNI(ctx)

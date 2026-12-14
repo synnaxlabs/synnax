@@ -763,7 +763,7 @@ var _ = Describe("Cutover", func() {
 			*v2.WriteConfig,
 		]{DB: e.db, Name: config.TableName("opc_write")}))
 		Expect(gorp.NewCreate[uuid.UUID, *v2.WriteConfig]().
-			Entries(&[]v2.WriteConfig{moved, gone}).
+			Entries(&[]*v2.WriteConfig{&moved, &gone}).
 			Exec(ctx, e.db)).To(Succeed())
 		Expect(stored.Close()).To(Succeed())
 		svc := open(ctx)
