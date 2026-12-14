@@ -334,9 +334,9 @@ var _ = Describe("storage", func() {
 			}))
 			StartRun(l.Run)
 			// A table with indexes opens only once Run runs the Gorp DB.
-			MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[int32, entry]{
+			MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[int32, *entry]{
 				DB: l.Gorp,
-				Indexes: []gorp.Index[int32, entry]{
+				Indexes: []gorp.Index[int32, *entry]{
 					gorp.NewLookupIndex(
 						"name",
 						func(e *entry) string { return e.Name },
@@ -363,9 +363,9 @@ var _ = Describe("storage", func() {
 			}))
 			StartRun(l.TS.Run)
 			Expect(l.Run(ctx)).To(MatchError(ContainSubstring("run called twice")))
-			Expect(gorp.OpenTable(ctx, gorp.TableConfig[int32, entry]{
+			Expect(gorp.OpenTable(ctx, gorp.TableConfig[int32, *entry]{
 				DB: l.Gorp,
-				Indexes: []gorp.Index[int32, entry]{
+				Indexes: []gorp.Index[int32, *entry]{
 					gorp.NewLookupIndex(
 						"name",
 						func(e *entry) string { return e.Name },
