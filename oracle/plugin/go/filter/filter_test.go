@@ -564,10 +564,10 @@ var _ = Describe("Go Filter Plugin", func() {
 					ToBeValidGoSource().
 					ToContain(
 						`errors.Wrap(validate.ErrValidation, "a search sorts by relevance")`,
-						"o, err := r.order()",
+						"o, err := retrieveOrder(r)",
 						"q = q.OrderBy(o)",
 						"} else if r.After != nil {",
-						"func (r RetrieveRequest) order() (Order, error) {",
+						"func retrieveOrder(r RetrieveRequest) (Order, error) {",
 						"case OrderFieldName:",
 						"return OrderByName(dir), nil",
 						"if r.After.Name == nil {",
@@ -578,7 +578,7 @@ var _ = Describe("Go Filter Plugin", func() {
 						"return OrderBySpanStartAfter(",
 						`"%q is not a field to sort by",`,
 					).
-					ToNotContain("errors.New(")
+					ToNotContain("errors.New(", "func (r RetrieveRequest) order(")
 			},
 		)
 
@@ -593,7 +593,7 @@ var _ = Describe("Go Filter Plugin", func() {
 				ToContain(
 					"\treturn q, nil\n}\n\n// UnmarshalJSONFrom decodes the request",
 				).
-				ToNotContain("func (r RetrieveRequest) order()")
+				ToNotContain("func retrieveOrder(")
 		})
 
 		It("Should take no cursor for a target with no key", func() {
