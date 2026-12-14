@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { access, color, group, type resource, user } from "@synnaxlabs/client";
+import { access, color, group, query, type resource, user } from "@synnaxlabs/client";
 import {
   createTestClient,
   createTestClientWithPolicy,
@@ -17,7 +17,7 @@ import {
 import { Form } from "@synnaxlabs/lyra/form";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { color as xcolor, deep, id } from "@synnaxlabs/x";
+import { color as xcolor, deep, id, observe } from "@synnaxlabs/x";
 import {
   act,
   fireEvent,
@@ -124,6 +124,31 @@ describe("Color.Field", () => {
   const openEdit = async (name: string): Promise<void> => {
     await openSwatchMenu(name);
     fireEvent.click(await screen.findByRole("menuitem", { name: "Edit" }));
+  };
+
+  /**
+   * Resolves once `other` caches the named color in a state that passes. An edit view
+   * sends an edit after a coalesce window, so the save time has no fixed bound.
+   */
+  const untilStored = async (
+    key: color.Key,
+    passes: (stored: color.Named) => boolean,
+  ): Promise<void> => {
+    const live = other.colors.watch(key);
+    // A read is the only way back from an invalidated answer.
+    const stop = live.onChange((stored) => {
+      if (stored == null) void live.retrieve();
+    });
+    try {
+      await live.retrieve();
+      await observe.until(
+        live,
+        live.getCached,
+        (stored) => query.isLive(stored) && passes(stored),
+      );
+    } finally {
+      stop();
+    }
   };
 
   const nameInput = (): HTMLElement => screen.getByRole("textbox", { name: /^Name/ });
@@ -349,9 +374,7 @@ describe("Color.Field", () => {
       fireEvent.change(await screen.findByLabelText("Hex"), {
         target: { value: "0000ff" },
       });
-      await expect
-        .poll(async () => xcolor.hex((await other.colors.retrieve(named.key)).light))
-        .toBe("#0000ff");
+      await untilStored(named.key, ({ light }) => xcolor.hex(light) === "#0000ff");
     });
 
     it("should save a dark edit and clear it on Auto from the edit view", async () => {
@@ -363,13 +386,12 @@ describe("Color.Field", () => {
       const view = within(await screen.findByRole("group", { name: "Edit color" }));
       fireEvent.click(view.getByText("Dark"));
       fireEvent.change(view.getByLabelText("Hex"), { target: { value: "112233" } });
-      const darkOf = async (): Promise<string | undefined> => {
-        const { dark } = await other.colors.retrieve(named.key);
-        return dark == null ? undefined : xcolor.hex(dark);
-      };
-      await expect.poll(darkOf).toBe("#112233");
+      await untilStored(
+        named.key,
+        ({ dark }) => dark != null && xcolor.hex(dark) === "#112233",
+      );
       fireEvent.click(view.getByLabelText("Auto"));
-      await expect.poll(darkOf).toBeUndefined();
+      await untilStored(named.key, ({ dark }) => dark == null);
     });
 
     it("should keep a rename when Back closes the view before a blur", async () => {
@@ -382,9 +404,7 @@ describe("Color.Field", () => {
         target: { value: name },
       });
       fireEvent.click(screen.getByLabelText("Back"));
-      await expect
-        .poll(async () => (await other.colors.retrieve(named.key)).name)
-        .toBe(name);
+      await untilStored(named.key, (stored) => stored.name === name);
     });
 
     describe("focus", () => {
