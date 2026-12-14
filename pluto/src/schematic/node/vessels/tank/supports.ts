@@ -21,6 +21,7 @@ const WIRE = 2;
 /** FAR reaches past any support, so a cut from a nozzle crosses all of them. */
 const FAR = 1e5;
 
+/** OFFERED holds the supports that a vessel of each shape stands or hangs on. */
 const OFFERED: Record<schematic.VesselShape, schematic.VesselSupports[]> = {
   vertical: ["legs", "skirt", "lugs"],
   horizontal: ["saddles"],

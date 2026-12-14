@@ -119,9 +119,8 @@ export const methodsZ = {
    * selection to its line.
    */
   press: z.function({ input: z.tuple([xy.xyZ, z.boolean()]), output: VOID }),
-  /**
-   * Moves the end of the selection to the line at a position. Past an edge, it scrolls.
-   */
+  /** Moves the end of the selection to the line at a position. Past an edge, it
+   * scrolls. */
   drag: z.function({ input: z.tuple([xy.xyZ]), output: VOID }),
   /** Ends the drag of the last press. */
   release: z.function({ input: z.tuple([]), output: VOID }),

@@ -25,7 +25,7 @@ import (
 // analyzeBodyCall checks a call of a sequence or stage, if ctx is one.
 func analyzeBodyCall(ctx context.Context[parser.IFunctionContext]) bool {
 	head, tail := parser.FunctionNameParts(ctx.AST)
-	// ctx.ResolveCallee would warn about a deprecated callee a second time.
+	// ResolveQualified would warn about a deprecated callee a second time.
 	body, err := ctx.Scope.ResolveMember(ctx, head, tail)
 	if err != nil ||
 		(body.Kind != symbol.KindSequence && body.Kind != symbol.KindStage) {
@@ -81,7 +81,7 @@ func UsedBody[T antlr.ParserRuleContext](
 	if name.Head == "" {
 		return nil
 	}
-	// ctx.ResolveName would warn about a deprecated name a second time.
+	// ResolveQualified would warn about a deprecated name a second time.
 	body, err := ctx.Scope.ResolveMember(ctx, name.Head, name.Tail)
 	if err != nil || !body.IsTemplate() {
 		return nil
@@ -95,7 +95,7 @@ func AnalyzeBodyName(ctx context.Context[parser.IExpressionContext]) bool {
 	if n.Head == "" {
 		return false
 	}
-	// ctx.ResolveName would warn about a deprecated name a second time.
+	// ResolveQualified would warn about a deprecated name a second time.
 	body, err := ctx.Scope.ResolveMember(ctx, n.Head, n.Tail)
 	if err != nil ||
 		(body.Kind != symbol.KindSequence && body.Kind != symbol.KindStage) {
@@ -170,7 +170,7 @@ func inlineTarget(
 	case parser.IFunctionContext:
 		target.Head, target.Tail = parser.FunctionNameParts(n)
 	}
-	// ctx.ResolveName would warn about a deprecated name a second time.
+	// ResolveQualified would warn about a deprecated name a second time.
 	sym, err := ctx.Scope.ResolveMember(ctx, target.Head, target.Tail)
 	if err != nil {
 		ctx.Diagnostics.Add(diagnostics.Error(err, node))

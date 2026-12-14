@@ -950,7 +950,8 @@ func readImportPath(tokens []antlr.Token, start int) (string, int) {
 
 // applyInvocationSuffix appends a `($0)` snippet to the completion item of a symbol
 // that takes arguments so the cursor lands inside the parens. No-op for other symbols,
-// which insert their bare name.
+// which insert their bare name. The suffix is appended to TextEdit.NewText when set,
+// otherwise to InsertText (falling back to Label when InsertText is empty).
 func applyInvocationSuffix(item *protocol.CompletionItem, sym *symbol.Symbol) {
 	if sym.Kind != symbol.KindFunction && !sym.IsParameterized() {
 		return

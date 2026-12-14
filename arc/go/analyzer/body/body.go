@@ -209,8 +209,9 @@ func channelRebindTarget[T antlr.ParserRuleContext](
 	return sym, true
 }
 
-// CollectDeclarations registers each stage and sequence of the program in the symbol
-// table, before the analysis of the bodies that may reference them.
+// CollectDeclarations registers all sequences and their children in the symbol table.
+// This is called during the first pass of AnalyzeProgram to establish scopes before
+// analyzing function bodies that may reference sequences or stages.
 func CollectDeclarations(ctx context.Context[parser.IProgramContext]) {
 	var bodies []func()
 	for _, item := range ctx.AST.AllTopLevelItem() {

@@ -119,10 +119,8 @@ export const parseSVG = (svg: string): SVGSVGElement | null => {
   return root;
 };
 
-/**
- * VISUAL_ELEMENTS are the SVG tags that carry paint (fill/stroke) and therefore
- * participate in region extraction and color normalization.
- */
+/// VISUAL_ELEMENTS are the SVG tags that carry paint (fill/stroke) and therefore
+/// participate in region extraction and color normalization.
 export const VISUAL_ELEMENTS = [
   "path",
   "rect",
@@ -153,10 +151,8 @@ const isRendered = (el: Element): boolean => {
   return true;
 };
 
-/**
- * collectVisualElements returns every painted shape in the tree, skipping shapes that
- * live inside non-rendering containers (defs, clipPath, mask, ...).
- */
+/// collectVisualElements returns every painted shape in the tree, skipping shapes that
+/// live inside non-rendering containers (defs, clipPath, mask, ...).
 export const collectVisualElements = (svg: Element): SVGElement[] =>
   VISUAL_ELEMENTS.flatMap((tag) =>
     Array.from(svg.querySelectorAll<SVGElement>(tag)),
@@ -295,21 +291,17 @@ export const paint = (svg: string, selectors: string[]): ColorPair => {
   };
 };
 
-/**
- * SymbolColors holds an element's resolved fill and stroke, each expressed as the
- * value to write to the corresponding presentation attribute. A null value leaves
- * that attribute untouched.
- */
+/// SymbolColors holds an element's resolved fill and stroke, each expressed as the
+/// value to write to the corresponding presentation attribute. A null value leaves
+/// that attribute untouched.
 export interface SymbolColors {
   fill: string | null;
   stroke: string | null;
 }
 
-/**
- * ColorResolver computes the effective fill and stroke of an element. The default
- * resolver used by normalizeSVG reads the browser's cascade via getComputedStyle;
- * tests inject a deterministic resolver to exercise the rewrite without a browser.
- */
+/// ColorResolver computes the effective fill and stroke of an element. The default
+/// resolver used by normalizeSVG reads the browser's cascade via getComputedStyle;
+/// tests inject a deterministic resolver to exercise the rewrite without a browser.
 export type ColorResolver = (el: SVGElement) => SymbolColors;
 
 const setPaint = (el: SVGElement, attr: "fill" | "stroke", value: string | null) => {
@@ -371,15 +363,13 @@ export const nameOf = (shape: Element): string => {
   return selector(shape);
 };
 
-/**
- * normalizeElement rewrites an SVG in place into the canonical symbol form: every
- * painted element's effective fill and stroke (resolved via resolveColors) are
- * flattened onto presentation attributes, <style> blocks are removed, and each shape
- * without an id is tagged with a stable data-region-id. The result is
- * self-contained: its colors no longer depend on inline styles, <style> rules, or
- * ancestor inheritance, so extract and the renderer's color override operate on a
- * single predictable source. The transform is idempotent.
- */
+/// normalizeElement rewrites an SVG in place into the canonical symbol form: every
+/// painted element's effective fill and stroke (resolved via resolveColors) are
+/// flattened onto presentation attributes, <style> blocks are removed, and each shape
+/// without an id is tagged with a stable data-region-id. The result is
+/// self-contained: its colors no longer depend on inline styles, <style> rules, or
+/// ancestor inheritance, so extract and the renderer's color override operate on a
+/// single predictable source. The transform is idempotent.
 export const normalizeElement = (
   svg: SVGSVGElement,
   resolveColors: ColorResolver,
@@ -419,14 +409,12 @@ const computedColorResolver: ColorResolver = (el) => {
   };
 };
 
-/**
- * normalizeSVG parses an SVG string, rewrites it into the canonical symbol form (see
- * normalizeElement), and serializes it back. Colors are resolved with the browser's
- * cascade engine, so it must run in a DOM environment; the SVG is briefly attached
- * off-screen so getComputedStyle can resolve <style> rules and inherited paint. Throws
- * a ValidationError if the input is empty or does not parse as an SVG, so callers can
- * surface the failure to the user rather than storing an unusable symbol.
- */
+/// normalizeSVG parses an SVG string, rewrites it into the canonical symbol form (see
+/// normalizeElement), and serializes it back. Colors are resolved with the browser's
+/// cascade engine, so it must run in a DOM environment; the SVG is briefly attached
+/// off-screen so getComputedStyle can resolve <style> rules and inherited paint. Throws
+/// a ValidationError if the input is empty or does not parse as an SVG, so callers can
+/// surface the failure to the user rather than storing an unusable symbol.
 export const normalizeSVG = (svgString: string): string => {
   if (svgString.trim().length === 0) throw new ValidationError("The file is empty.");
   const svg = parseSVG(svgString);
