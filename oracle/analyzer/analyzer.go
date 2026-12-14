@@ -3328,6 +3328,17 @@ func validateVariant(
 		return
 	}
 	for _, f := range resolution.UnifiedFields(variantType, c.table) {
+		if !variant.Inline && baseFields.Contains(f.Name) {
+			c.report(diagnostics.Errorf(
+				ruleCtx(variant.AST),
+				"union %s variant %q (%s) declares field %q, which a base of the "+
+					"union also declares",
+				typ.Name,
+				variant.Name,
+				variantType.QualifiedName,
+				f.Name,
+			))
+		}
 		if f.Name == form.Discriminator {
 			d := diagnostics.Errorf(
 				nil,

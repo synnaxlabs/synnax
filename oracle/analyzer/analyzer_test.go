@@ -6945,6 +6945,49 @@ Mode enum {
 		)
 
 		It(
+			"Should error when a named variant declares a field of a base struct",
+			func() {
+				source := `
+				Base struct {
+					port int32
+				}
+				A struct {
+					port string
+				}
+
+				Bad union on type extends Base {
+					a A
+				}
+			`
+				_, diag := Analyze(source, "test", loader)
+				Expect(diag.Ok()).To(BeFalse())
+				Expect(diag.Error()).To(ContainSubstring(
+					`variant "a" (test.A) declares field "port", which a base of the ` +
+						`union also declares`,
+				))
+			},
+		)
+
+		It(
+			"Should allow an inline variant to override a field of a base struct",
+			func() {
+				source := `
+				Base struct {
+					port int32
+				}
+
+				Good union on type extends Base {
+					a {
+						port int32 = 8080
+					}
+				}
+			`
+				_, diag := Analyze(source, "test", loader)
+				Expect(diag.Ok()).To(BeTrue(), diag.String)
+			},
+		)
+
+		It(
 			"Should error when a variant references a non-struct type",
 			func() {
 				source := `
