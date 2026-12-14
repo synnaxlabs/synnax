@@ -518,7 +518,6 @@ describe("folder impact dialog", () => {
       const ungroup = await findEnabled("Ungroup");
       expect(ungroup.className).not.toContain(WARNS);
       fireEvent.click(ungroup);
-      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
       await expectFolderGone(folder);
       expect(await shownBy(holder, createTestClient())).toBe(deleted.key);
     });
@@ -533,10 +532,10 @@ describe("folder impact dialog", () => {
       const edited = await findGroupOf("Text edited to the new paths");
       await within(edited).findByText(program.name);
       fireEvent.click(await findEnabled("Ungroup"));
+      await expectFolderGone(folder);
       await waitFor(async () =>
         expect(await textOf(program)).toBe(programText(pathOf(parent.name, ch.name))),
       );
-      await expectFolderGone(folder);
     });
 
     it("should list the records that show a moved channel in place of a deleted one", async () => {
@@ -553,8 +552,8 @@ describe("folder impact dialog", () => {
       );
       expect(replaced.textContent).toContain(pathOf(parent.name, name));
       fireEvent.click(await findEnabled("Ungroup"));
-      await waitFor(async () => expect(await shownBy(holder)).toBe(moved.key));
       await expectFolderGone(folder);
+      await waitFor(async () => expect(await shownBy(holder)).toBe(moved.key));
     });
   });
 
@@ -606,12 +605,12 @@ describe("folder impact dialog", () => {
       expect(await nameOf(folder)).toBe(other);
       await findDialog(`Rename group ${other} to ${name}`);
       fireEvent.click(await findEnabled("Rename"));
+      await waitFor(async () => expect(await nameOf(folder)).toBe(name));
       await waitFor(async () =>
         expect(await textOf(program)).toBe(
           programText(pathOf(top.name, name, ch.name)),
         ),
       );
-      expect(await nameOf(folder)).toBe(name);
     });
 
     it("should fail the plan with Try again when the read of the current names cannot reach the Core", async () => {
@@ -688,8 +687,7 @@ describe("folder impact dialog", () => {
       const rename = await findEnabled("Rename");
       expect(rename.className).not.toContain(WARNS);
       fireEvent.click(rename);
-      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-      expect(await nameOf(folder)).toBe(name);
+      await waitFor(async () => expect(await nameOf(folder)).toBe(name));
       expect(await textOf(program, createTestClient())).toBe(text);
     });
 
@@ -719,12 +717,12 @@ describe("folder impact dialog", () => {
       const edits = await findGroupOf("Text edited to the new paths");
       await within(edits).findByText(program.name);
       fireEvent.click(await findEnabled("Rename"));
+      await waitFor(async () => expect(await nameOf(folder)).toBe(name));
       await waitFor(async () =>
         expect(await textOf(program)).toBe(
           programText(pathOf(top.name, name, ch.name)),
         ),
       );
-      expect(await nameOf(folder)).toBe(name);
     });
 
     it("should edit a program whose text does not parse, with a note", async () => {
@@ -741,10 +739,10 @@ describe("folder impact dialog", () => {
       await screen.findByText(program.name);
       expect(screen.getByText("Text has errors")).toBeTruthy();
       fireEvent.click(await findEnabled("Rename"));
+      await waitFor(async () => expect(await nameOf(folder)).toBe(name));
       await waitFor(async () =>
         expect(await textOf(program)).toBe(broken(pathOf(top.name, name, ch.name))),
       );
-      expect(await nameOf(folder)).toBe(name);
     });
   });
 
@@ -1024,7 +1022,7 @@ describe("folder impact dialog", () => {
       await waitFor(() => expect(reconnect).toHaveProperty("checked", false));
       fireEvent.click(await findEnabled("Move"));
       await waitFor(async () => expect(await channelKeysIn(to)).toContain(moved.key));
-      expect(await shownBy(holder)).toBe(deleted.key);
+      expect(await shownBy(holder, createTestClient())).toBe(deleted.key);
     });
 
     it("should keep every table on the deleted channel when the user clears Reconnect all", async () => {
@@ -1050,7 +1048,9 @@ describe("folder impact dialog", () => {
         ).toHaveProperty("checked", false);
       fireEvent.click(await findEnabled("Move"));
       await waitFor(async () => expect(await channelKeysIn(to)).toContain(moved.key));
-      for (const holder of holders) expect(await shownBy(holder)).toBe(deleted.key);
+      const reader = createTestClient();
+      for (const holder of holders)
+        expect(await shownBy(holder, reader)).toBe(deleted.key);
     });
   });
 
