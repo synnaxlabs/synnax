@@ -353,7 +353,7 @@ var _ = Describe("Streamer", Ordered, func() {
 			probe  confluence.Outlet[streamer.Response]
 		}
 
-		// flow runs s on an isolated context and takes its open response.
+		// flow runs s on a context of the spec and takes its open response.
 		flow := func(s streamer.Streamer) (
 			confluence.Inlet[streamer.Config],
 			confluence.Outlet[streamer.Response],
