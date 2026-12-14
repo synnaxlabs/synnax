@@ -74,8 +74,8 @@ func (b *Backups) checkVersion(cfg LayerConfig) (*Update, error) {
 	}
 	if !hasMetadata {
 		// Exists is false too for a link to a disk that is not mounted. Sub fails on
-		// it,
-		// so the recorded version stays, and a later start still backs up the metadata.
+		// the link, so the recorded version stays and a later start still backs up the
+		// metadata.
 		if _, err = b.fs.Sub(kvDir); err != nil {
 			return nil, errors.Wrap(
 				err,
