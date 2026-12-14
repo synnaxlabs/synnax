@@ -94,10 +94,12 @@ A temporary error (§2.4) retries at once, up to `retries` times. A socket error
 the connection, and the next attempt reconnects. A timeout or a bad CRC does not close
 it, because other units on the connection still answer. The next request flushes the
 connection first, so a late reply cannot answer it. After three attempts in a row time
-out waiting for a reply, a unit is demoted for 10 s: its requests fail at once with a
-temporary error, so it cannot slow the other units. A connect that times out does not
-count, because a server that is down says nothing about the unit. `delay_ms` counts from
-the end of the last request on the connection, for any unit.
+out waiting for a reply, a unit that shares its connection with another unit is demoted
+for 10 s: its requests fail at once with a temporary error, so it cannot slow the other
+units. A unit alone on its connection is never demoted, so a command reaches it as soon
+as it answers (RFC 0093 §5.7). A connect that times out does not count, because a server
+that is down says nothing about the unit. `delay_ms` counts from the end of the last
+request on the connection, for any unit.
 
 ### 2.2 Reads
 
