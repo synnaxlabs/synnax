@@ -54,9 +54,12 @@ import { CSS } from "@/platform/css";
 import { Modals } from "@/platform/modals";
 import { Tree } from "@/platform/tree";
 
+/** A change that the dialog can plan: every change but the import of a file. */
+export type Change = Exclude<impact.Change, impact.ImportChange>;
+
 /** The inputs of the dialog: the change to plan, and the names of what it names. */
 export interface DialogParams {
-  change: impact.Change;
+  change: Change;
   /** names are the names of the records of the change, in the order of its keys. */
   names: string[];
   /** to is the path of the group that a move goes to. Absent moves out of any group. */
@@ -140,7 +143,6 @@ const keptOf = (count: number, plural: boolean): string => {
     : `${count} more records keep a link and show ${channel} as deleted.`;
 };
 
-/** Returns `${one} ${name}` for one name, or `${verb} ${count} ${plural}` for more. */
 const nameOrCount = (names: string[], one: string, verb: string, plural: string) =>
   names.length === 1 ? `${one} ${names[0]}` : `${verb} ${names.length} ${plural}`;
 
@@ -219,11 +221,10 @@ const pathGroups = (
 const pathGroupOf = (e: impact.Entry): impact.Effect =>
   e.choices.includes("retarget") ? "retarget" : e.effect;
 
-/** Returns the description of a rename or move, which text says what it does. */
 const pathDescription = (text: string, changes: boolean): string =>
   changes ? `${text} ${CHANGES_BELOW}` : text;
 
-const CHANGE_SPECS: Partial<Record<impact.ChangeType, ChangeSpec>> = {
+const CHANGE_SPECS: Record<Change["type"], ChangeSpec> = {
   delete: {
     icon: <Icon.Channel />,
     breadcrumb: "Channel.Delete",
@@ -439,7 +440,7 @@ const CHANGE_SPECS: Partial<Record<impact.ChangeType, ChangeSpec>> = {
  * Returns the new name of a rename, or the path of the group that a move goes to, which
  * the caller gives.
  */
-const toOf = (change: impact.Change, to: string | undefined): string | undefined =>
+const toOf = (change: Change, to: string | undefined): string | undefined =>
   "name" in change ? change.name : to;
 
 /** The names that the title gives the records of a change and the group of a move. */
@@ -450,7 +451,7 @@ interface Heading {
 }
 
 /** Returns the records that change deletes, moves, or renames, in key order. */
-const subjectsOf = (change: impact.Change): resource.ID[] => {
+const subjectsOf = (change: Change): resource.ID[] => {
   switch (change.type) {
     case "delete":
       return change.records;
@@ -468,7 +469,7 @@ const subjectsOf = (change: impact.Change): resource.ID[] => {
 };
 
 /** Returns the group that change moves its records into, when it is a move into one. */
-const intoOf = (change: impact.Change): group.Key | undefined => {
+const intoOf = (change: Change): group.Key | undefined => {
   if (change.type === "move_channels") return change.group;
   if (change.type === "move_groups") return change.parent;
   return undefined;
@@ -539,7 +540,7 @@ const retrievePath = async (
  */
 const retrieveHeading = async (
   client: Client,
-  change: impact.Change,
+  change: Change,
   opened: Heading,
 ): Promise<Heading> => {
   const ids = subjectsOf(change);
@@ -552,14 +553,6 @@ const retrieveHeading = async (
     names: ids.map((id, i) => names.get(resource.idToString(id)) ?? opened.names[i]),
     to: to ?? opened.to,
   };
-};
-
-/** Returns the spec of change. The dialog plans only the types in CHANGE_SPECS. */
-const specOf = (change: impact.Change): ChangeSpec => {
-  const spec = CHANGE_SPECS[change.type];
-  if (spec == null)
-    throw new Error(`the impact dialog cannot plan a ${change.type} change`);
-  return spec;
 };
 
 /** Picks maps the text form of the record of each picked entry to its pick. */
@@ -678,7 +671,7 @@ interface View {
  */
 const createView = async (
   client: Client,
-  change: impact.Change,
+  change: Change,
   plan: impact.Plan,
   previous: impact.Plan | null,
   opened: Heading,
@@ -1387,7 +1380,6 @@ const updateSelection = (s: Selection, action: SelectionAction): Selection => {
   }
 };
 
-/** Reports whether plan touches nothing. */
 const touchesNothing = (plan: impact.Plan): boolean =>
   plan.entries.length === 0 && plan.kept === 0;
 
@@ -1400,7 +1392,7 @@ const Dialog = ({
 }: Modals.ContentProps<DialogParams, boolean>): ReactElement => {
   const client = Synnax.use();
   const addStatus = Status.useAdder();
-  const spec = specOf(change);
+  const spec = CHANGE_SPECS[change.type];
   const [selection, dispatch] = useReducer(updateSelection, INITIAL_SELECTION);
   const { picks, request } = selection;
   // shownPlan is the plan that the user saw when the Core refused a stale token, which

@@ -340,7 +340,8 @@ private:
     }
 
     /// @brief writes the frame's values. A value that the Driver cannot convert, or
-    /// that the server rejects, is not written, and the other values still are.
+    /// that the server rejects, is not written, and the other values still are. The
+    /// task then warns and does not wait, since the connection works.
     x::errors::Error perform_write(const ::x::telem::Frame &frame) {
         std::vector<std::string> problems;
         auto [res, send_err] = this->send(frame, problems);
@@ -354,8 +355,12 @@ private:
             const auto &ch = this->cfg.channels.at(this->written_keys[i]);
             problems.push_back(errors::channel_status(ch->ch.name, status));
         }
-        if (problems.empty()) return x::errors::NIL;
-        return {errors::COMMAND_REJECTED, x::strings::join(problems, " ")};
+        if (!problems.empty())
+            this->warn({
+                .message = "Failed to write commands",
+                .description = x::strings::join(problems, " "),
+            });
+        return x::errors::NIL;
     }
 };
 }
