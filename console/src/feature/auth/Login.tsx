@@ -271,9 +271,13 @@ export const Login = (): ReactElement => {
   // with no password form, no login can start until the providers load
   const providersFailed =
     providersError != null && (loginMessage == null || !passwordAccepted);
-  const message = providersFailed
+  // a card with no password form shows the failure in place of the form
+  const providersFailedNote = providersFailed && passwordAccepted;
+  const message = providersFailedNote
     ? "Failed to retrieve the login providers."
-    : loginMessage;
+    : providersFailed
+      ? undefined
+      : loginMessage;
   const providers = loadedProviders ?? [];
   // a provider list that is still loading, or failed to load, says nothing yet
   const noLogin = !passwordAccepted && (!oidcAccepted || loadedProviders?.length === 0);
@@ -474,10 +478,10 @@ export const Login = (): ReactElement => {
       gap="small"
       className={CSS.cls(CSS.BE("login", "error"), message == null && CSS.M("ghost"))}
     >
-      <Text.Text level="small" weight={providersFailed ? 500 : undefined}>
+      <Text.Text level="small" weight={providersFailedNote ? 500 : undefined}>
         {message ?? "\u00a0"}
       </Text.Text>
-      {providersFailed && (
+      {providersFailedNote && (
         <>
           <Text.Text level="small">{providersError?.message}</Text.Text>
           <Button.Button
@@ -598,6 +602,29 @@ export const Login = (): ReactElement => {
                     >
                       {inviteRevealed ? "Redeem invite" : "Log in"}
                       <Icon.Arrow.Right />
+                    </Button.Button>
+                  </Flex.Box>
+                ) : !passwordAccepted && providersFailed ? (
+                  <Flex.Box y align="center" gap="medium" full="x">
+                    <Flex.Box y align="center" gap="small">
+                      <Text.Text level="h4" status="error">
+                        <Status.Indicator variant="error" />
+                        Failed to retrieve the login providers
+                      </Text.Text>
+                      <Text.Text level="p" color={9} style={{ textAlign: "center" }}>
+                        {providersError?.message}
+                      </Text.Text>
+                    </Flex.Box>
+                    <Button.Button
+                      onClick={retryProviders}
+                      status={providersPending ? "loading" : undefined}
+                      variant="outlined"
+                      size="large"
+                      full="x"
+                      justify="center"
+                    >
+                      <Icon.Refresh />
+                      Try again
                     </Button.Button>
                   </Flex.Box>
                 ) : (

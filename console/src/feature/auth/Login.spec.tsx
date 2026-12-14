@@ -169,6 +169,7 @@ const rejected = (error: Error): connection.Status => ({
 
 const INVITE_CONTROL = "I have an invite code";
 const PROVIDERS_FAILED = "Failed to retrieve the login providers.";
+const PROVIDERS_FAILED_HEADING = "Failed to retrieve the login providers";
 const TRY_AGAIN = "Try again";
 const INVITE_LABEL = "Invite code";
 const BACK_TO_LOG_IN = "Back to log in";
@@ -492,12 +493,13 @@ describe("Auth login", () => {
     expect(await screen.findByText("No way to log in")).toBeTruthy();
   });
 
-  it("should show a failed providers request on the card with a retry", async () => {
+  it("should show a failed providers request in place of the form", async () => {
     const { statuses } = await renderLogin(await serveAuth(["oidc"], null));
     fireEvent.click(await screen.findByText(ALPHA.name));
-    expect(await screen.findByText(PROVIDERS_FAILED)).toBeTruthy();
+    expect(await screen.findByText(PROVIDERS_FAILED_HEADING)).toBeTruthy();
     const reason = screen.getByText(/HTTP 404 from .*\/auth\/methods/);
-    expect(reason.closest(ERROR)).toBe(getBySelector(document.body, ERROR));
+    expect(reason.closest(ERROR)).toBeNull();
+    expect(getBySelector(document.body, ERROR).classList).toContain(GHOST);
     expect(screen.getByRole("button", { name: TRY_AGAIN })).toBeTruthy();
     expect(screen.queryByText("No way to log in")).toBeNull();
     expect(statuses()).toEqual([]);
@@ -511,7 +513,7 @@ describe("Auth login", () => {
     providers = [PROVIDER];
     fireEvent.click(retry);
     expect(await screen.findByText(`Log in with ${PROVIDER.provider}`)).toBeTruthy();
-    expect(screen.queryByText(PROVIDERS_FAILED)).toBeNull();
+    expect(screen.queryByText(PROVIDERS_FAILED_HEADING)).toBeNull();
     expect(screen.queryByRole("button", { name: TRY_AGAIN })).toBeNull();
   });
 
@@ -564,7 +566,7 @@ describe("Auth login", () => {
         },
       },
     });
-    expect(await screen.findByText(PROVIDERS_FAILED)).toBeTruthy();
+    expect(await screen.findByText(PROVIDERS_FAILED_HEADING)).toBeTruthy();
     expect(screen.getByRole("button", { name: TRY_AGAIN })).toBeTruthy();
     expect(screen.queryByText("invalid client secret")).toBeNull();
   });
@@ -585,7 +587,7 @@ describe("Auth login", () => {
     await vi.waitFor(() => expect(retry.getAttribute("aria-disabled")).toBe("true"));
     expect(retry.isConnected).toBe(true);
     expect(document.activeElement).toBe(retry);
-    expect(screen.getByText(PROVIDERS_FAILED)).toBeTruthy();
+    expect(screen.getByText(PROVIDERS_FAILED_HEADING)).toBeTruthy();
     expect(screen.queryByText(INVITE_CONTROL)).toBeNull();
     release();
     await vi.waitFor(() => expect(retry.getAttribute("aria-disabled")).toBeNull());
@@ -595,7 +597,7 @@ describe("Auth login", () => {
   it("should offer no invite code once the providers fail to load", async () => {
     await renderLogin(await serveAuth(["oidc"], null));
     fireEvent.click(await screen.findByText(ALPHA.name));
-    await screen.findByText(PROVIDERS_FAILED);
+    await screen.findByText(PROVIDERS_FAILED_HEADING);
     await expectAlways(() => expect(screen.queryByText(INVITE_CONTROL)).toBeNull());
   });
 
@@ -610,7 +612,7 @@ describe("Auth login", () => {
     fireEvent.click(await screen.findByText(INVITE_CONTROL));
     await screen.findByLabelText(INVITE_LABEL);
     release();
-    await screen.findByText(PROVIDERS_FAILED);
+    await screen.findByText(PROVIDERS_FAILED_HEADING);
     expect(screen.queryByLabelText(INVITE_LABEL)).toBeNull();
     fireEvent.click(getBySelector(container, BACK));
     expect(await screen.findByText(BETA.name)).toBeTruthy();
