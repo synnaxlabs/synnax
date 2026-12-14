@@ -115,7 +115,7 @@ const Base = ({ item, loading, ...rest }: ListItemProps): ReactElement | null =>
           <Flex.Box y gap="tiny">
             <Text.Text level="h5">{status?.message}</Text.Text>
             {reason != null ? (
-              <Text.Text level="small" color={9}>
+              <Text.Text level="small" color={9} flow>
                 <ProxyReason parts={reason} />
               </Text.Text>
             ) : (

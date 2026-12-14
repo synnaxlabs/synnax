@@ -277,7 +277,7 @@ export const Login = (): ReactElement => {
         message == null && proxyReason == null && CSS.M("ghost"),
       )}
     >
-      <Text.Text level="small">
+      <Text.Text level="small" flow>
         {proxyReason != null ? (
           <Core.ProxyReason parts={proxyReason} />
         ) : (
