@@ -758,9 +758,9 @@ describe("Select.Single", () => {
           </Haul.Provider>
         );
       };
-      const c = await renderThemed(<Pair />);
-      const single = c.getByRole("button", { name: /^Source/ });
-      fireEvent.dragStart(c.getByRole("button", { name: "Pair drag" }), {
+      await renderThemed(<Pair />);
+      const single = screen.getByRole("button", { name: /^Source/ });
+      fireEvent.dragStart(screen.getByRole("button", { name: "Pair drag" }), {
         dataTransfer: new DataTransfer(),
       });
       expect(dropHighlight(single)).toBe("light");
