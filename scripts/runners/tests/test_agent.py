@@ -10,7 +10,10 @@
 import argparse
 import json
 import sys
+import urllib.error
+import urllib.request
 from collections.abc import Callable, Iterable
+from email.message import Message
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -27,6 +30,7 @@ import common
 import conftest
 from agent import (
     API_KEY_PARAMETER,
+    IMDS,
     NOTICE_INTERVAL,
     NOTICES,
     REGISTER_RETRY,
@@ -39,6 +43,7 @@ from agent import (
     close_quietly,
     connect,
     deprioritize,
+    posted,
     run,
     runner_name,
 )
@@ -638,6 +643,64 @@ def running() -> Control:
     c = Control()
     c.state = True
     return c
+
+
+class Response:
+    def __init__(self, body: bytes) -> None:
+        self.body = body
+
+    def __enter__(self) -> "Response":
+        return self
+
+    def __exit__(self, *args: object) -> None:
+        pass
+
+    def read(self) -> bytes:
+        return self.body
+
+
+class Imds:
+    """Stands in for urlopen on the instance metadata: mints a token, then answers
+    the paths in posted and 404 for the rest, or fails reads with code."""
+
+    def __init__(self, *posted: str, code: int = 404) -> None:
+        self.posted = set(posted)
+        self.code = code
+        self.requests: list[urllib.request.Request] = []
+
+    def __call__(self, req: urllib.request.Request, timeout: float) -> Response:
+        self.requests.append(req)
+        if req.full_url == f"{IMDS}/api/token":
+            assert req.get_method() == "PUT"
+            return Response(b"token")
+        path = req.full_url.removeprefix(f"{IMDS}/meta-data/")
+        assert req.get_header("X-aws-ec2-metadata-token") == "token"
+        if path in self.posted:
+            return Response(b"{}")
+        raise urllib.error.HTTPError(req.full_url, self.code, "no", Message(), None)
+
+
+class TestPosted:
+    """Tests for reading a path of the instance metadata."""
+
+    def test_should_find_a_posted_path(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        imds = Imds(REBALANCE)
+        monkeypatch.setattr(agent.urllib.request, "urlopen", imds)
+        assert posted(REBALANCE)
+        assert len(imds.requests) == 2
+
+    def test_should_miss_a_path_that_is_not_posted(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(agent.urllib.request, "urlopen", Imds())
+        assert not posted(INTERRUPTION)
+
+    def test_should_raise_any_other_error(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(agent.urllib.request, "urlopen", Imds(code=500))
+        with pytest.raises(urllib.error.HTTPError):
+            posted(INTERRUPTION)
 
 
 class TestNotices:
