@@ -41,12 +41,6 @@
 #include "driver/task/task.h"
 
 namespace driver::common {
-/// @brief the longest time from the arrival of a command at the Driver to its write. A
-/// write task sends the newest command of each channel again for this long after a
-/// temporary hardware error, then drops it, so that an old command never moves
-/// hardware after an outage. The HTTP sink uses the same time for its own retries.
-inline const x::telem::TimeSpan MAX_COMMAND_AGE = 10 * x::telem::SECOND;
-
 class Sink : public pipeline::Sink, public pipeline::Source {
 public:
     /// @brief an output of a write task.
@@ -359,27 +353,58 @@ class WriteTask final : public driver::task::Task {
         x::errors::Error last_err;
         /// @brief the value of last_err when the pipeline last dropped a command.
         x::errors::Error dropped_err;
+        /// @brief the name of each channel whose newest command replaced others that
+        /// the hardware may have missed, until it takes a later command of the channel.
+        std::map<synnax::channel::Key, std::string> skipped_names;
 
-        /// @returns the warning that holds with no write: the dropped commands, or else
-        /// the held warning of the internal sink. Requires logged_mu.
-        [[nodiscard]] Warning standing_locked() const {
-            if (this->dropped_names.empty()) return this->internal->held_warning();
+        /// @returns the names in by_channel, joined for a sentence.
+        static std::string
+        join(const std::map<synnax::channel::Key, std::string> &by_channel) {
             std::vector<std::string> names;
-            for (const auto &[_, name]: this->dropped_names)
+            for (const auto &[_, name]: by_channel)
                 names.push_back(name);
-            const bool one = names.size() == 1;
+            return x::strings::join(names, ", ");
+        }
+
+        /// @brief adds the name of each command channel in channels to by_channel.
+        void add_names(
+            std::map<synnax::channel::Key, std::string> &by_channel,
+            const std::vector<synnax::channel::Key> &channels
+        ) const {
+            for (const auto key: channels)
+                if (auto name = this->internal->command_name(key))
+                    by_channel.emplace(key, std::move(*name));
+        }
+
+        /// @returns the warning that holds with no write: the dropped and skipped
+        /// commands, or else the held warning of the internal sink. Requires logged_mu.
+        [[nodiscard]] Warning standing_locked() const {
+            std::string skips;
+            if (!this->skipped_names.empty())
+                skips = "The hardware took the last command on " +
+                        join(this->skipped_names) +
+                        ", but may have missed the earlier ones, which came while it "
+                        "took no commands. Check its state, and send them again if you "
+                        "need them.";
+            if (this->dropped_names.empty()) {
+                if (this->skipped_names.empty()) return this->internal->held_warning();
+                return {.message = "Skipped earlier commands", .description = skips};
+            }
+            const bool one = this->dropped_names.size() == 1;
             auto description = std::format(
                 "The hardware did not take the last {} on {} within {:g} s.",
                 one ? "command" : "commands",
-                x::strings::join(names, ", "),
+                join(this->dropped_names),
                 this->p.max_command_age.seconds()
             );
             if (this->dropped_err)
                 description += " " + error_sentence(this->dropped_err);
+            description += std::string(" Check the hardware, then send the ") +
+                           (one ? "command" : "commands") + " again.";
+            if (!skips.empty()) description += " " + skips;
             return {
                 .message = one ? "Dropped command" : "Dropped commands",
-                .description = description + " Check the hardware, then send the " +
-                               (one ? "command" : "commands") + " again.",
+                .description = std::move(description),
             };
         }
 
@@ -412,6 +437,7 @@ class WriteTask final : public driver::task::Task {
             this->write_warned = false;
             this->missed_shown = false;
             this->dropped_names.clear();
+            this->skipped_names.clear();
             this->last_err = x::errors::NIL;
         }
 
@@ -456,12 +482,17 @@ class WriteTask final : public driver::task::Task {
 
         void dropped(const std::vector<synnax::channel::Key> &channels) override {
             std::lock_guard lock(this->logged_mu);
-            for (const auto key: channels)
-                if (auto name = this->internal->command_name(key))
-                    this->dropped_names.emplace(key, std::move(*name));
+            this->add_names(this->dropped_names, channels);
             this->dropped_err = this->last_err;
             this->write_warned = false;
             this->show_locked(this->standing_locked());
+        }
+
+        void skipped(const std::vector<synnax::channel::Key> &channels) override {
+            std::lock_guard lock(this->logged_mu);
+            this->add_names(this->skipped_names, channels);
+            // The write that took the newest command can hold a warning of its own.
+            if (!this->write_warned) this->show_locked(this->standing_locked());
         }
 
         void waiting_for_core(const x::errors::Error &err) override {
@@ -489,8 +520,10 @@ class WriteTask final : public driver::task::Task {
                     this->p.state.send_warning("Failed to write commands", err.data());
                 return err;
             }
-            for (const auto &[key, _]: frame)
+            for (const auto &[key, _]: frame) {
                 this->dropped_names.erase(key);
+                this->skipped_names.erase(key);
+            }
             this->write_warned = !warning.empty();
             this->show_locked(this->write_warned ? warning : this->standing_locked());
             return x::errors::NIL;

@@ -132,9 +132,15 @@ inline x::breaker::Config unlimited_retry_config(const std::string &name) {
     };
 }
 
+/// @brief the longest time from the arrival of a command at the Driver to the start of
+/// its write. After a temporary hardware error, a write task sends the newest command
+/// of each channel again until it gets this old, then drops it, so that an old command
+/// never moves hardware after an outage.
+inline const x::telem::TimeSpan MAX_COMMAND_AGE = 5 * x::telem::SECOND;
+
 /// @brief returns a breaker configuration for a write task, which retries without a
-/// limit, at most 1 s apart. A command then gets several tries before the task drops
-/// it, and hardware that returns gets the newest command within about 1 s.
+/// limit, at most 1 s apart. A command then gets several tries within MAX_COMMAND_AGE,
+/// and hardware that returns gets the newest command within about 1 s.
 inline x::breaker::Config write_retry_config(const std::string &name) {
     return x::breaker::Config{
         .name = name,

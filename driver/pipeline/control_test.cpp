@@ -874,6 +874,24 @@ TEST(ControlPipeline, WritesNewestCommandAfterOutage) {
     ASSERT_EVENTUALLY_EQ(t.sink->writes->size(), 3);
     EXPECT_EQ(t.value(2, 1), 6);
     EXPECT_EQ(t.sink->drops.size(), 0);
+    ASSERT_EQ(t.sink->skips.size(), 1);
+    EXPECT_EQ(t.sink->skips.at(0), std::vector<synnax::channel::Key>{1});
+}
+
+/// @brief it should report no skipped command when each one had the same value, such as
+/// an abort that an Arc sends again each second.
+TEST(ControlPipeline, ReportsNoSkipOfTheSameCommand) {
+    OutageTest t(1, x::telem::MINUTE);
+    ASSERT_TRUE(t.control.start());
+    x::defer::defer stop([&] { t.control.stop(); });
+    t.backlog->push({{1, 1}});
+    ASSERT_EVENTUALLY_EQ(t.sink->writes->size(), 1);
+    for (int i = 0; i < 3; i++)
+        t.backlog->push({{1, 1}});
+    ASSERT_EVENTUALLY_EQ(t.sink->writes->size(), 2);
+    t.backlog->push({{1, 1}});
+    ASSERT_EVENTUALLY_EQ(t.sink->writes->size(), 3);
+    EXPECT_EQ(t.sink->skips.size(), 0);
 }
 
 /// @brief it should write the failed command again when no newer one came, such as an

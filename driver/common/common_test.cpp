@@ -44,6 +44,11 @@ TEST(WriteRetryConfig, RetriesSeveralTimesWithinMaxCommandAge) {
     EXPECT_EQ(cfg.name, "task");
     EXPECT_EQ(cfg.max_retries, x::breaker::RETRY_INFINITELY);
     EXPECT_EQ(cfg.interval(100), x::telem::SECOND);
+    auto waited = x::telem::TimeSpan::ZERO();
+    std::size_t tries = 1;
+    for (; waited + cfg.interval(tries) < MAX_COMMAND_AGE; tries++)
+        waited = waited + cfg.interval(tries);
+    EXPECT_GE(tries, 5);
 }
 
 /// @brief it should show a license warning at once.

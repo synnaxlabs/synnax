@@ -25,9 +25,17 @@ class Held {
         synnax::channel::Key channel;
         x::telem::Series series;
         std::chrono::steady_clock::time_point at;
+        /// @brief true once the command replaced one with another value.
+        bool skips = false;
     };
     /// @brief the held commands, oldest first.
     std::vector<Command> commands;
+
+    /// @returns whether a and b end in the same command.
+    static bool same(const x::telem::Series &a, const x::telem::Series &b) {
+        if (a.empty() || b.empty()) return a.empty() == b.empty();
+        return a.at(-1) == b.at(-1);
+    }
 
 public:
     [[nodiscard]] bool empty() const { return this->commands.empty(); }
@@ -36,11 +44,22 @@ public:
 
     void add(const Arrival &arrival) {
         for (const auto &[key, series]: arrival.frame) {
-            std::erase_if(this->commands, [&](const Command &c) {
-                return c.channel == key;
-            });
-            this->commands.push_back({key, series.shallow_copy(), arrival.at});
+            bool skips = false;
+            const auto it = std::ranges::find(this->commands, key, &Command::channel);
+            if (it != this->commands.end()) {
+                skips = it->skips || !same(it->series, series);
+                this->commands.erase(it);
+            }
+            this->commands.push_back({key, series.shallow_copy(), arrival.at, skips});
         }
+    }
+
+    /// @returns the channels whose held command replaced one with another value.
+    [[nodiscard]] std::vector<synnax::channel::Key> skipped() const {
+        std::vector<synnax::channel::Key> channels;
+        for (const auto &c: this->commands)
+            if (c.skips) channels.push_back(c.channel);
+        return channels;
     }
 
     /// @brief removes the commands that arrived before oldest.
@@ -208,6 +227,8 @@ bool Control::run_once() {
             sink_err = err;
             break;
         }
+        if (const auto skipped = held.skipped(); !skipped.empty())
+            this->sink->skipped(skipped);
         held.clear();
         this->breaker.reset();
     }

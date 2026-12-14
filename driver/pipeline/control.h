@@ -41,6 +41,11 @@ public:
     /// writes these commands.
     virtual void dropped(const std::vector<synnax::channel::Key> &channels) {}
 
+    /// @brief called on the pipeline thread after a write that took the newest command
+    /// of channels, whose earlier commands with another value waited with it. The
+    /// pipeline never writes the earlier ones.
+    virtual void skipped(const std::vector<synnax::channel::Key> &channels) {}
+
     /// @brief communicates an error encountered by the control pipeline that occurred
     /// during shut down or occurred during a commanded shutdown.
     ///

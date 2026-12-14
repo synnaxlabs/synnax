@@ -809,10 +809,11 @@ TEST(TestCommonWriteTask, SendsOnlyTheNewestCommandAfterAnOutage) {
     ASSERT_EVENTUALLY_EQ(t.writes->size(), 1);
     for (const uint8_t v: {2, 3, 4, 5})
         t.send(1, v);
-    t.wait_for("Task running");
+    t.wait_for("Skipped earlier commands");
     // A command after the outage shows that no other command follows the newest one.
     t.send(1, 6);
-    ASSERT_EVENTUALLY_GE(t.writes->size(), 3);
+    t.wait_for("Task running");
+    ASSERT_EQ(t.writes->size(), 3);
     EXPECT_EQ(t.writes->at(1).at<uint8_t>(1, 0), 5);
     EXPECT_EQ(t.writes->at(2).at<uint8_t>(1, 0), 6);
 }
@@ -836,6 +837,28 @@ TEST(TestCommonWriteTask, NamesADroppedCommandUntilItsChannelWorks) {
     ASSERT_EVENTUALLY_EQ(t.writes->size(), 2);
     t.wait_for("Dropped command");
     EXPECT_EQ(t.ctx->snapshot().back().description, status.description);
+    t.send(4, 1);
+    t.wait_for("Task running");
+}
+
+/// @brief it should say that the hardware may have missed the first part of a pulse,
+/// until the hardware takes a later command of that channel.
+TEST(TestCommonWriteTask, NamesAChannelWhosePulseWasSkipped) {
+    BusTest t(1, 500 * x::telem::MILLISECOND);
+    t.start();
+    t.send(4, 1);
+    ASSERT_EVENTUALLY_EQ(t.writes->size(), 1);
+    t.send(4, 0);
+    t.wait_for("Skipped earlier commands");
+    const auto status = t.ctx->snapshot().back();
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_WARNING);
+    EXPECT_EQ(
+        status.description,
+        "The hardware took the last command on valve, but may have missed the earlier "
+        "ones, which came while it took no commands. Check its state, and send them "
+        "again if you need them."
+    );
+    EXPECT_EQ(t.writes->at(1).at<uint8_t>(4, 0), 0);
     t.send(4, 1);
     t.wait_for("Task running");
 }
