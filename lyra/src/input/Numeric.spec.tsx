@@ -386,26 +386,84 @@ describe("Input.Numeric", () => {
   });
 
   describe("expression", () => {
-    it("should commit an expression through the latest onChange", async () => {
+    const KEYS = ["a", "b", "c"];
+
+    // Types the expression into a row of an Input.Table, then runs the action while
+    // the expression evaluates. Returns the rows after the commit.
+    const commitInTable = async (
+      typedRow: number,
+      act: (c: RenderResult) => void,
+      keyed = false,
+    ): Promise<number[][] | undefined> => {
       const rows: number[][][] = [];
       const Rows = (): ReactElement => {
-        const [value, setValue] = useState<number[][]>([[1], [2]]);
-        rows.push(value);
+        const [value, setValue] = useState<[string, number][]>([
+          ["a", 1],
+          ["b", 2],
+          ["c", 3],
+        ]);
+        rows.push(value.map(([, v]) => [v]));
         return (
-          <Input.Table value={value} onChange={(v) => setValue(v as number[][])}>
+          <Input.Table
+            value={value.map(([, v]) => [v])}
+            onChange={(next) =>
+              setValue(next.map(([v], i) => [value[i]?.[0] ?? KEYS[i], v as number]))
+            }
+            onRemove={(i) => setValue(value.filter((_, j) => j !== i))}
+            rowKey={keyed ? (i) => value[i][0] : undefined}
+          >
             <Input.TableColumn name="Value" />
           </Input.Table>
         );
       };
       const c = render(<Rows />);
-      const [input] = c.getAllByRole("textbox") as HTMLInputElement[];
+      const input = c.getAllByRole("textbox")[typedRow] as HTMLInputElement;
       input.focus();
       fireEvent.change(input, { target: { value: "2 * 3" } });
-      // The add lands while the expression evaluates.
       fireEvent.blur(input);
-      fireEvent.click(c.getByText(/Add row/));
+      act(c);
       await settle();
-      expect(rows.at(-1)).toEqual([[6], [2], [0]]);
+      return rows.at(-1);
+    };
+
+    const remove = (row: number) => (c: RenderResult) =>
+      fireEvent.click(c.getAllByRole("row")[row + 1].querySelector("button")!);
+
+    it("should keep a row that an add appends while the expression evaluates", async () => {
+      const rows = await commitInTable(0, (c) =>
+        fireEvent.click(c.getByText(/Add row/)),
+      );
+      expect(rows).toEqual([[6], [2], [3], [0]]);
+    });
+
+    it("should commit into the typed row when a keyed row above it is removed", async () => {
+      expect(await commitInTable(1, remove(0), true)).toEqual([[6], [3]]);
+    });
+
+    it("should drop the commit when the typed keyed row is removed", async () => {
+      expect(await commitInTable(1, remove(1), true)).toEqual([[1], [3]]);
+    });
+
+    it("should drop the commit when a remove shifts rows that have no key", async () => {
+      expect(await commitInTable(1, remove(0))).toEqual([[2], [3]]);
+    });
+
+    it("should drop the commit when the typed row with no key is removed", async () => {
+      expect(await commitInTable(2, remove(2))).toEqual([[1], [2]]);
+    });
+
+    it("should commit to the onChange of the render where the edit ended", async () => {
+      const first = vi.fn();
+      const second = vi.fn();
+      const c = render(<Input.Numeric value={1} onChange={first} />);
+      const input = c.getByRole("textbox") as HTMLInputElement;
+      input.focus();
+      fireEvent.change(input, { target: { value: "50 + 50" } });
+      fireEvent.blur(input);
+      c.rerender(<Input.Numeric value={1} onChange={second} />);
+      await settle();
+      expect(first).toHaveBeenCalledExactlyOnceWith(100);
+      expect(second).not.toHaveBeenCalled();
     });
   });
 

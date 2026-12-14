@@ -135,8 +135,6 @@ export const Numeric = ({
   const [isValueValid, setIsValueValid, isValueValidRef] =
     useCombinedStateAndRef<boolean>(true);
   const valueRef = useSyncedRef(value);
-  // An expression commits after later events, which may have replaced the handler.
-  const onChangeRef = useSyncedRef(onChange);
   const boundsRef = useSyncedRef(propsBounds);
   // A later commit or an Esc supersedes an expression that is still evaluating.
   const evaluation = useRef(0);
@@ -158,9 +156,7 @@ export const Numeric = ({
     }
     const commit = (v: number | null): void => {
       if (v != null)
-        onChangeRef.current?.(
-          bounds.clamp(boundsRef.current, integer ? Math.round(v) : v),
-        );
+        onChange?.(bounds.clamp(boundsRef.current, integer ? Math.round(v) : v));
       else
         setInternalValue(
           valueRef.current == null || Object.is(valueRef.current, emptyValue)

@@ -30,6 +30,7 @@ import { Button } from "@/button";
 import type { Component } from "@/component";
 import { CSS } from "@/css";
 import { Haul } from "@/haul";
+import { useSyncedRef } from "@/hooks";
 import { Icon } from "@/icon";
 import { Checkbox } from "@/input/Checkbox";
 import { Numeric } from "@/input/Numeric";
@@ -416,6 +417,14 @@ interface Rejection {
   kept: TableCell | undefined;
 }
 
+// Returns a stable function that calls the latest render's version of func.
+const useLatest = <Args extends unknown[]>(
+  func: (...args: Args) => void,
+): ((...args: Args) => void) => {
+  const ref = useSyncedRef(func);
+  return (...args) => ref.current(...args);
+};
+
 /**
  * An editable grid. The value is row-major: one entry per row, holding one value per
  * column. Enter and the down arrow move down a cell, and Shift+Enter and the up arrow
@@ -465,6 +474,8 @@ export const Table = ({
   // The key of the row whose handle a keyboard move left.
   const movedRow = useRef<string | null>(null);
   const [rejections, setRejections] = useState<Rejection[]>([]);
+  // Counts the removes, which shift the rows that have no key.
+  const [removes, setRemoves] = useState(0);
   const keys = value.map((_, i) => rowKey?.(i) ?? String(i));
   const keyAt = (y: number): string | number =>
     rowKey != null && y < value.length ? keys[y] : y;
@@ -507,6 +518,18 @@ export const Table = ({
       ),
     );
   };
+
+  // A cell can commit after the rows change, such as when an expression evaluates. The
+  // commit goes to the row that held the cell when it rendered, and drops when that row
+  // is gone, or when a remove shifted the rows and the row has no key to follow.
+  const commitCell = useLatest(
+    (x: number, row: string | number, removesAtRender: number, next: TableCell) => {
+      let y = -1;
+      if (typeof row === "string") y = keys.indexOf(row);
+      else if (removesAtRender === removes) y = row;
+      if (y !== -1 && y < value.length) handleCellChange({ x, y }, next);
+    },
+  );
 
   const handlePaste = (e: ClipboardEvent) => {
     if (preview || !inTable(e)) return;
@@ -585,6 +608,7 @@ export const Table = ({
 
   const handleRemove = (index: number) => {
     pendingFocus.current = { y: index, select: false };
+    setRemoves((r) => r + 1);
     // Marks below the row move up with their rows, unless a key holds them.
     setRejections(
       marks.flatMap((mark) => {
@@ -762,7 +786,7 @@ export const Table = ({
                           column,
                           {
                             value: row[j] ?? emptyCell(column),
-                            onChange: (next) => handleCellChange({ x: j, y: i }, next),
+                            onChange: (next) => commitCell(j, keyAt(i), removes, next),
                             preview,
                             variant: "shadow",
                             "aria-label":
