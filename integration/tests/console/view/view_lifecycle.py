@@ -7,6 +7,7 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -216,20 +217,27 @@ class ViewLifecycle(ConsoleCase):
             hidden=[explorer.labeled_a, explorer.unlabeled],
         )
 
-        saved = [
-            v
-            for v in self.client.views.retrieve(search_term=view_b)
-            if v.name == view_b
-        ]
-        where = saved[0].where if len(saved) == 1 else None
-        assert not isinstance(where, sy.channel.Where), (
-            f"'{view_b}' should be a {explorer.name} view, not a channel view"
-        )
-        # Each chip saves its condition as one node under a top-level and.
-        nodes = where.and_ if where is not None else None
-        assert nodes is not None and any(node.labels for node in nodes), (
-            f"'{view_b}' should be saved to the server with its label filter"
-        )
+        # The list shows the filter of the chips at once, and the Console saves it to
+        # the Core after a short wait.
+        deadline = time.monotonic() + 5
+        while True:
+            saved = [
+                v
+                for v in self.client.views.retrieve(search_term=view_b)
+                if v.name == view_b
+            ]
+            where = saved[0].where if len(saved) == 1 else None
+            assert not isinstance(where, sy.channel.Where), (
+                f"'{view_b}' should be a {explorer.name} view, not a channel view"
+            )
+            # Each chip saves its condition as one node under a top-level and.
+            nodes = where.and_ if where is not None else None
+            if nodes is not None and any(node.labels for node in nodes):
+                break
+            assert time.monotonic() < deadline, (
+                f"'{view_b}' should be saved to the server with its label filter"
+            )
+            self.page.wait_for_timeout(100)
 
     def test_switch_between_views(
         self, explorer: _Explorer, *, view_a: str, view_b: str
