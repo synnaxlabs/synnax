@@ -72,10 +72,33 @@ until that retrieve succeeds. For the outage, Arc pairs those series with synthe
 timestamps, and the clocks change when the Core returns. Only local pairing is affected:
 the Core sets the clocks of stored data. SY-7139 tracks a fix.
 
-After a transient or interrupted Core error (§3.8), the forwarder closes the live
-writer, spools the queued frames in order, and reopens the live writer only after the
-queue is empty. Every spooled frame therefore comes before the next live session, as RFC
-0095 §4.4 requires.
+After a transient or interrupted Core error (§3.8), the forwarder closes the live writer
+and stores its queue in held spool segments, which the drainer does not take. A task
+authority change during the outage closes the open segment and goes after it. When the
+next Core writer opens, the forwarder sends the held segments, oldest first, and applies
+each authority change in its place, before any new frame. Every spooled frame therefore
+comes before the next live session, as RFC 0095 §4.4 requires. New frames wait in the
+queue during the replay, and the replayed frames reach Core streamers.
+
+- **Writer start and authority**: The writer opens at the oldest outage frame, so its
+  claim covers the replay. For each channel, it opens at the lower of the authority last
+  sent and the newest authority of the outage, so a reconnect never takes back a channel
+  that the task let go.
+- **Restart claim**: Before its first Core open, a forwarder holds the shared segments
+  of the same cluster, task, and channels that no reader has open, such as those of a
+  run before a Driver restart, and sends them first.
+- **Commit bound**: A replay commits at least once each `commit_frames` frames, 65,536
+  by default.
+- **Frames the Core holds**: After a lost commit response or a restart, the Core can
+  hold replayed frames. An overlap at the open makes the next open start at the task
+  start. An overlap at a commit marks the frames since the last commit, and the next
+  writer commits each one alone. It finds the first frame that the Core does not hold
+  with a binary search over writer opens at authority 0, which take no channel. A marked
+  frame that the Core refuses as an overlap counts as delivered.
+- **Hand-off**: The drainer gets the held segments that are left when the task stops or
+  the drain deadline passes, and a segment that fails `read_attempts` opens or reads, 3
+  by default. The next writer then starts after that segment, so the drainer can write
+  it into the gap.
 
 gRPC finds a silent network loss only when a keepalive ping goes unanswered, so the
 Driver pings the Core every 10 s and closes a connection whose ping goes 20 s without an
@@ -176,20 +199,21 @@ or fails its CRC ends the file when it starts in the last sync size plus one lar
 record of the file start, which a crash can leave unsynced, and the writer cuts the rest
 and reports how much it cut. Damage before that fails the open as corrupt.
 
-The spool's own drainer thread sends segments whenever the Core is reachable, so a
-segment survives its task stopping, a config change, a second outage, and a restart. For
-each segment it opens a `PersistOnly` writer at the segment's first timestamp with auto
-commit off (`client/cpp/framer/framer.h:282-325`), and moves its read offset only after
-a commit succeeds (RFC 0095 §4.0 and §4.4). When segments share a channel, the drainer
-sends their frames in time order. It reads the next frame of each segment from disk, and
-where their times cross, it commits, closes the writer, and opens the writer of the
-other segment. A spill segment has a smaller key than the outage segment of its run but
-newer frames, so the drainer sends the older segment first, and a task that claims its
-run during the drain gets only the newer one. The drainer also stops before the frames
-that are later than the earliest mark of a running forwarder on the same channels. Each
-party has one key, the time of its next frame and then its owner id, with the drainer
-first. Each waits only for a strictly earlier key, so the party with the earliest key
-never waits, and crossed marks cannot stop them all.
+The spool's own drainer thread sends the segments that no forwarder holds whenever the
+Core is reachable (§3.0), so a segment survives its task stopping, a config change, a
+second outage, and a restart. For each segment it opens a `PersistOnly` writer at the
+segment's first timestamp with auto commit off (`client/cpp/framer/framer.h:282-325`),
+and moves its read offset only after a commit succeeds (RFC 0095 §4.0 and §4.4). When
+segments share a channel, the drainer sends their frames in time order. It reads the
+next frame of each segment from disk, and where their times cross, it commits, closes
+the writer, and opens the writer of the other segment. A spill segment has a smaller key
+than the outage segment of its run but newer frames, so the drainer sends the older
+segment first, and a task that claims its run during the drain gets only the newer one.
+The drainer also stops before the frames that are later than the earliest mark of a
+running forwarder on the same channels. Each party has one key, the time of its next
+frame and then its owner id, with the drainer first. Each waits only for a strictly
+earlier key, so the party with the earliest key never waits, and crossed marks cannot
+stop them all.
 
 - **Open fails with `ErrUnauthorized`**: An old live writer still holds the claim. The
   drainer retries with backoff.
