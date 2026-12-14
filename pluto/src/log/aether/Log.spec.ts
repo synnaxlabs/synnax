@@ -489,6 +489,22 @@ describe("log/aether/Log", () => {
       expect(h.component.state.newLines).toBe(3);
     });
 
+    it("should count from a filter change while paused", () => {
+      const { leaf, source, updateState } = pausedAfter(0);
+      source.streamedLines = 3;
+      source.notify();
+      expect(leaf.state.newLines).toBe(3);
+      updateState({
+        scrolling: true,
+        empty: false,
+        search: { text: "1", mode: "text", filtered: true },
+      });
+      expect(leaf.state.newLines).toBe(0);
+      source.streamedLines = 4;
+      source.notify();
+      expect(leaf.state.newLines).toBe(1);
+    });
+
     it("should count from the next pause after a resume", () => {
       const { leaf, source, updateState } = pausedAfter(0);
       source.streamedLines = 3;
@@ -900,6 +916,11 @@ describe("log/aether/Log", () => {
     it("should give a wide character two columns", () => {
       const [drawn] = highlights("日本 err", { text: "err" });
       expect(drawn).toMatchObject({ column: 5, columns: 3 });
+    });
+
+    it("should give a surrogate pair two columns", () => {
+      const [drawn] = highlights("🔥 err", { text: "err" });
+      expect(drawn).toMatchObject({ column: 3, columns: 3 });
     });
 
     it("should place a match after the sign of a negative number", () => {
