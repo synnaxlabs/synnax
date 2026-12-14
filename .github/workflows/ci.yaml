@@ -1260,7 +1260,7 @@ jobs:
       coverage_flag: freighter-py
       coverage_module: freighter
       directory: freighter/py
-      free_threaded: *full
+      free_threaded: true
       freighter_image: ${{ needs.freighter-image.outputs.image }}
       macos: *full
       ubuntu_arm: *full
@@ -1780,7 +1780,10 @@ jobs:
       free_threaded: true
       free_threaded_latest: *full
       macos: *full
+      macos_intel: *full
+      ubuntu_arm: *full
       windows: *full
+      windows_arm: *full
       windows_supported: true
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
