@@ -48,14 +48,18 @@ class Compare:
         go.chmod(0o755)
         (self.base / "core").mkdir()
         (self.head / "core").mkdir()
+        self.stderr = ""
         self.env = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}"}
 
     def run(self, surface: str = "driver") -> int:
-        return subprocess.run(
+        result = subprocess.run(
             [str(SCRIPT), surface, str(self.base), str(self.head), str(self.out)],
             env=self.env,
             capture_output=True,
-        ).returncode
+            text=True,
+        )
+        self.stderr = result.stderr
+        return result.returncode
 
     @property
     def status(self) -> str:
@@ -102,6 +106,18 @@ class TestSurface:
         diff = (compare.out / "diff").read_text()
         assert diff.startswith("The base report failed with exit status 3:\n")
         assert "no space left on device" in diff
+
+    def test_prints_a_failed_base_report_and_exits_zero_when_its_files_fail(
+        self, compare: Compare
+    ) -> None:
+        (compare.head / "affected.txt").write_text("gorp/bind.go\n")
+        (compare.head / "report.txt").write_text("a\n")
+        (compare.base / "fail.txt").write_text("no space left on device\n")
+        (compare.out / "status").mkdir(parents=True)
+        (compare.out / "diff").mkdir()
+        assert compare.run("core") == 0
+        assert "The base report failed with exit status 3:" in compare.stderr
+        assert "no space left on device" in compare.stderr
 
     def test_exits_non_zero_when_the_head_report_fails(self, compare: Compare) -> None:
         (compare.base / "report.txt").write_text("a\n")

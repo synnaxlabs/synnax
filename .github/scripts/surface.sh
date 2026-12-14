@@ -96,13 +96,13 @@ for side in head base; do
     code=0
     log=$( (cd "$dir" && report "$dir") 2>&1 > "$out/$side.txt" | tail -n 40) \
         || code=$?
+    # A full disk can fail the writes, so the message goes to stderr first.
     if [ "$code" -ne 0 ]; then
-        echo error > "$out/status"
-        {
-            echo "The $side report failed with exit status $code:"
-            echo "$log"
-        } > "$out/diff"
-        cat "$out/diff" >&2
+        msg=$(printf 'The %s report failed with exit status %s:\n%s' \
+            "$side" "$code" "$log")
+        echo "$msg" >&2
+        echo error > "$out/status" || true
+        echo "$msg" > "$out/diff" || true
         [ "$side" = base ] && exit 0
         exit 1
     fi
