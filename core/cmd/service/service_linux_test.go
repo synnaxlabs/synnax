@@ -13,8 +13,12 @@ package service_test
 
 import (
 	"bytes"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
 	"syscall"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -24,7 +28,9 @@ import (
 	"github.com/synnaxlabs/synnax/cmd/service"
 	servicetest "github.com/synnaxlabs/synnax/cmd/service/testutil"
 	cmdstart "github.com/synnaxlabs/synnax/cmd/start"
+	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
+	"golang.org/x/sync/errgroup"
 )
 
 var _ = Describe("Service", func() {
@@ -148,165 +154,189 @@ log-file-max-size: 50
 		Expect(systemctl.Calls()).To(Equal([]string{"start synnax", "stop synnax"}))
 	})
 
-	Describe("MatchOwner", func() {
+	Describe("AsOwner", func() {
+		const nobody = 65534
 		uid := func(path string) uint32 {
 			GinkgoHelper()
 			st, ok := MustSucceed(os.Stat(path)).Sys().(*syscall.Stat_t)
 			Expect(ok).To(BeTrue())
 			return st.Uid
 		}
-		It("Should change nothing when a user other than root runs it", func() {
-			if os.Geteuid() == 0 {
-				Skip("root gives its files to the owner of the directory")
-			}
-			dir := GinkgoT().TempDir()
-			file := filepath.Join(dir, "f")
-			Expect(os.WriteFile(file, nil, 0o600)).To(Succeed())
-			Expect(service.MatchOwner(dir)).To(Succeed())
-			Expect(uid(file)).To(BeEquivalentTo(os.Geteuid()))
-		})
-
-		It(
-			"Should give the owner of the directory each file of the Core's layout that "+
-				"root owns, one that an earlier command left included, and nothing else",
-			func() {
-				if os.Geteuid() != 0 {
-					Skip("only root writes files that another user must get back")
-				}
-				const nobody = 65534
-				dir := GinkgoT().TempDir()
-				Expect(os.Chown(dir, nobody, nobody)).To(Succeed())
-				// The files of an earlier root command that ended before it gave them
-				// back.
-				kv := filepath.Join(dir, "kv")
-				Expect(os.Mkdir(kv, 0o700)).To(Succeed())
-				manifest := filepath.Join(kv, "MANIFEST-000001")
-				Expect(os.WriteFile(manifest, nil, 0o600)).To(Succeed())
-				lock := filepath.Join(dir, "LOCK")
-				Expect(os.WriteFile(lock, nil, 0o600)).To(Succeed())
-				lostFound := filepath.Join(dir, "lost+found")
-				Expect(os.Mkdir(lostFound, 0o700)).To(Succeed())
-				recovered := filepath.Join(lostFound, "#1234")
-				Expect(os.WriteFile(recovered, nil, 0o600)).To(Succeed())
-				Expect(service.MatchOwner(dir)).To(Succeed())
-				for _, path := range []string{kv, manifest, lock} {
-					Expect(uid(path)).To(BeEquivalentTo(nobody), path)
-				}
-				for _, path := range []string{lostFound, recovered} {
-					Expect(uid(path)).To(BeZero(), path)
-				}
-			},
-		)
-
-		It(
-			"Should give the owner of the directory the files that root owns in a store "+
-				"that links to a directory of that owner",
-			func() {
-				if os.Geteuid() != 0 {
-					Skip("only root writes files that another user must get back")
-				}
-				const nobody = 65534
-				dir, disk := GinkgoT().TempDir(), GinkgoT().TempDir()
-				kv := filepath.Join(disk, "kv")
-				Expect(os.Mkdir(kv, 0o700)).To(Succeed())
-				for _, path := range []string{dir, kv} {
-					Expect(os.Chown(path, nobody, nobody)).To(Succeed())
-				}
-				manifest := filepath.Join(kv, "MANIFEST-000001")
-				Expect(os.WriteFile(manifest, nil, 0o600)).To(Succeed())
-				Expect(os.Symlink(kv, filepath.Join(dir, "kv"))).To(Succeed())
-				Expect(
-					os.Symlink(
-						filepath.Join(disk, "gone"),
-						filepath.Join(dir, "cesium"),
-					),
-				).
-					To(Succeed())
-				Expect(service.MatchOwner(dir)).To(Succeed())
-				Expect(uid(manifest)).To(BeEquivalentTo(nobody))
-			},
-		)
-
-		DescribeTable(
-			"Should leave each other file of root in a store as it is",
-			func(linked bool) {
-				if os.Geteuid() != 0 {
-					Skip("only root writes files that another user must get back")
-				}
-				const nobody = 65534
-				dir := GinkgoT().TempDir()
-				kv, ts := filepath.Join(dir, "kv"), filepath.Join(dir, "cesium")
-				if linked {
-					// kv is the top of a disk, and cesium a directory on it.
-					disk := GinkgoT().TempDir()
-					Expect(os.Symlink(disk, kv)).To(Succeed())
-					Expect(os.Mkdir(filepath.Join(disk, "cesium"), 0o700)).To(Succeed())
-					Expect(os.Symlink(filepath.Join(disk, "cesium"), ts)).To(Succeed())
-				} else {
-					Expect(os.Mkdir(kv, 0o700)).To(Succeed())
-					Expect(os.Mkdir(ts, 0o700)).To(Succeed())
-				}
-				for _, path := range []string{dir, kv, ts} {
-					Expect(os.Chown(path, nobody, nobody)).To(Succeed())
-				}
-				write := func(paths ...string) []string {
-					GinkgoHelper()
-					for _, path := range paths {
-						Expect(os.MkdirAll(filepath.Dir(path), 0o700)).To(Succeed())
-						Expect(os.WriteFile(path, nil, 0o600)).To(Succeed())
-					}
-					return paths
-				}
-				ours := write(
-					filepath.Join(kv, "MANIFEST-000001"),
-					filepath.Join(kv, "synnax-kv.restore", "000001.sst"),
-					filepath.Join(ts, "1", "meta.json"),
-					filepath.Join(ts, "delete-intents"),
-					filepath.Join(ts, "orphaned-1797223944", "2", "meta.json"),
-				)
-				others := write(
-					filepath.Join(kv, "notes.txt"),
-					filepath.Join(kv, "lost+found", "#1234"),
-					filepath.Join(ts, "notes.txt"),
-					filepath.Join(ts, "lost+found", "#1234"),
-				)
-				Expect(service.MatchOwner(dir)).To(Succeed())
-				for _, path := range ours {
-					Expect(uid(path)).To(BeEquivalentTo(nobody), path)
-				}
-				for _, path := range others {
-					Expect(uid(path)).To(BeZero(), path)
-				}
-				Expect(uid(filepath.Join(kv, "lost+found"))).To(BeZero())
-				Expect(uid(filepath.Join(ts, "lost+found"))).To(BeZero())
-			},
-			Entry("that is a directory", false),
-			Entry("that links to the top of a disk", true),
-		)
-
-		It("Should leave a layout name that links to a directory of another user, and "+
-			"its target, as they are", func() {
-			if os.Geteuid() != 0 {
-				Skip("only root walks the directory")
-			}
-			const nobody = 65534
+		// mkdir makes a directory that the user nobody owns and can reach.
+		mkdir := func() string {
+			GinkgoHelper()
 			dir := GinkgoT().TempDir()
 			Expect(os.Chown(dir, nobody, nobody)).To(Succeed())
-			target := GinkgoT().TempDir()
-			file := filepath.Join(target, "MANIFEST-000001")
-			Expect(os.WriteFile(file, nil, 0o600)).To(Succeed())
-			Expect(os.Symlink(target, filepath.Join(dir, "kv"))).To(Succeed())
-			Expect(service.MatchOwner(dir)).To(Succeed())
-			Expect(uid(target)).To(BeZero())
-			Expect(uid(file)).To(BeZero())
+			return dir
+		}
+		failed := errors.New("failed")
+
+		It("Should run the function and return its error", func() {
+			var euid int
+			Expect(service.AsOwner(GinkgoT().TempDir(), func() error {
+				euid = os.Geteuid()
+				return failed
+			})).To(MatchError(failed))
+			Expect(euid).To(Equal(os.Geteuid()))
 		})
 
-		It("Should do nothing for a directory that does not exist", func() {
-			if os.Geteuid() != 0 {
-				Skip("only root walks the directory")
-			}
-			Expect(service.MatchOwner(filepath.Join(GinkgoT().TempDir(), "missing"))).
-				To(Succeed())
+		Describe("As root", func() {
+			BeforeEach(func() {
+				if os.Geteuid() != 0 {
+					Skip("only root can run as another user")
+				}
+			})
+
+			It("Should give the owner of the directory each file that the function "+
+				"writes, on each of its threads", func() {
+				dir := mkdir()
+				const count = 16
+				Expect(service.AsOwner(dir, func() error {
+					var group errgroup.Group
+					for i := range count {
+						group.Go(func() error {
+							// A locked thread is the function's own, so each file
+							// comes from another thread.
+							runtime.LockOSThread()
+							return os.WriteFile(
+								filepath.Join(dir, strconv.Itoa(i)),
+								nil,
+								0o600,
+							)
+						})
+					}
+					return group.Wait()
+				})).To(Succeed())
+				for i := range count {
+					path := filepath.Join(dir, strconv.Itoa(i))
+					Expect(uid(path)).To(BeEquivalentTo(nobody), path)
+				}
+			})
+
+			It("Should run the function with the access of the owner, and run as root "+
+				"after", func() {
+				dir := mkdir()
+				file := filepath.Join(GinkgoT().TempDir(), "file")
+				write := func() error { return os.WriteFile(file, nil, 0o600) }
+				Expect(write()).To(Succeed())
+				groups := MustSucceed(os.Getgroups())
+				Expect(service.AsOwner(dir, write)).
+					To(MatchError(fs.ErrPermission))
+				Expect(write()).To(Succeed())
+				Expect(os.Geteuid()).To(BeZero())
+				Expect(os.Getegid()).To(BeZero())
+				Expect(os.Getgroups()).To(Equal(groups))
+			})
+
+			It("Should run the function with the groups of the owner", func() {
+				Expect(service.AsOwner(mkdir(), func() error {
+					Expect(os.Getegid()).ToNot(BeZero())
+					Expect(os.Getgroups()).ToNot(ContainElement(0))
+					return nil
+				})).To(Succeed())
+			})
+
+			It("Should run the function as an owner that has no account", func() {
+				const unknown = 54321
+				dir := GinkgoT().TempDir()
+				Expect(os.Chown(dir, unknown, 0)).To(Succeed())
+				Expect(service.AsOwner(dir, func() error {
+					Expect(os.Geteuid()).To(Equal(unknown))
+					Expect(os.Getegid()).To(Equal(nobody))
+					Expect(os.Getgroups()).To(Equal([]int{nobody}))
+					return nil
+				})).To(Succeed())
+			})
+
+			It("Should stay root for a directory that root owns, and for one that "+
+				"does not exist", func() {
+				dir := GinkgoT().TempDir()
+				for _, dir := range []string{dir, filepath.Join(dir, "missing")} {
+					Expect(service.AsOwner(dir, func() error {
+						Expect(os.Geteuid()).To(BeZero())
+						return failed
+					})).To(MatchError(failed))
+				}
+			})
+
+			DescribeTable(
+				"Should name the command that gives the owner what root owns",
+				func(find func(dir, disk string) (string, string)) {
+					dir, disk := mkdir(), mkdir()
+					Expect(os.Symlink(disk, filepath.Join(dir, "kv"))).To(Succeed())
+					opens, gives := find(dir, disk)
+					if opens != gives {
+						Expect(os.MkdirAll(gives, 0o700)).To(Succeed())
+					}
+					Expect(os.WriteFile(opens, nil, 0o600)).To(Succeed())
+					opens = strings.Replace(opens, disk, filepath.Join(dir, "kv"), 1)
+					Expect(service.AsOwner(dir, func() error {
+						_, err := os.ReadFile(filepath.Clean(opens))
+						return err
+					})).To(SatisfyAll(
+						MatchError(fs.ErrPermission),
+						MatchError(ContainSubstring(
+							"Run `chown -R nobody "+gives+"` as root, then",
+						)),
+					))
+				},
+				Entry("for a file", func(dir, _ string) (string, string) {
+					return filepath.Join(dir, "LOCK"), filepath.Join(dir, "LOCK")
+				}),
+				Entry(
+					"for a directory and all in it",
+					func(dir, _ string) (string, string) {
+						backups := filepath.Join(dir, "backups")
+						return filepath.Join(backups, "file"), backups
+					},
+				),
+				Entry(
+					"for a file in a directory below another directory of the owner",
+					func(dir, _ string) (string, string) {
+						data := filepath.Join(dir, "data")
+						Expect(os.Mkdir(data, 0o700)).To(Succeed())
+						Expect(os.Chown(data, nobody, nobody)).To(Succeed())
+						return filepath.Join(data, "LOCK"), data
+					},
+				),
+				Entry(
+					"for a file of a store on another disk",
+					func(_, disk string) (string, string) {
+						file := filepath.Join(disk, "CURRENT")
+						return file, file
+					},
+				),
+			)
+
+			DescribeTable(
+				"Should name no command",
+				func(leave func(dir string) string) {
+					dir := mkdir()
+					path := leave(dir)
+					err := service.AsOwner(dir, func() error {
+						_, err := os.ReadFile(filepath.Clean(path))
+						return err
+					})
+					Expect(err).To(MatchError(fs.ErrPermission))
+					Expect(err).ToNot(MatchError(ContainSubstring("chown")))
+				},
+				Entry("for a file outside the directory", func(string) string {
+					file := filepath.Join(GinkgoT().TempDir(), "file")
+					Expect(os.WriteFile(file, nil, 0o600)).To(Succeed())
+					return file
+				}),
+				Entry("for a file with another name", func(dir string) string {
+					file := filepath.Join(dir, "LOCK")
+					Expect(os.WriteFile(file, nil, 0o600)).To(Succeed())
+					Expect(os.Link(file, filepath.Join(dir, "other"))).To(Succeed())
+					return file
+				}),
+				Entry("for a path that a shell splits", func(dir string) string {
+					file := filepath.Join(dir, "a file")
+					Expect(os.WriteFile(file, nil, 0o600)).To(Succeed())
+					return file
+				}),
+			)
 		})
 	})
 

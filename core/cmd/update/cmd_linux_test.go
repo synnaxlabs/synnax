@@ -20,6 +20,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"syscall"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -379,6 +380,55 @@ var _ = Describe("Update with a Core service", func() {
 			Expect(coreAt(binary)).To(ContainSubstring("0.60.0"))
 			Expect(coreAt(binary + ".old")).To(ContainSubstring("0.61.0"))
 		})
+
+		It(
+			"Should restore the data as its owner, and put back the binary as root",
+			func() {
+				if os.Geteuid() != 0 {
+					Skip("only root runs an undo as the owner of the data directory")
+				}
+				const nobody = 65534
+				createBackup(data, "0000000001-0.60.0", "kv/CURRENT")
+				// The service directory keeps the binaries of root and the data of
+				// nobody.
+				Expect(os.Chmod(filepath.Dir(data), 0o755)).To(Succeed())
+				Expect(
+					filepath.WalkDir(
+						data,
+						func(path string, _ fs.DirEntry, err error) error {
+							if err != nil {
+								return err
+							}
+							return os.Lchown(path, nobody, nobody)
+						},
+					),
+				).To(Succeed())
+				owner := func(path string) uint32 {
+					GinkgoHelper()
+					st, ok := MustSucceed(os.Lstat(path)).Sys().(*syscall.Stat_t)
+					Expect(ok).To(BeTrue())
+					return st.Uid
+				}
+				Expect(run(
+					"undo",
+					"--log-file-path", filepath.Join(data, "logs", "synnax.log"),
+				)).To(Succeed())
+				Expect(out.String()).To(HaveSuffix(
+					"Put back Core 0.60.0 at " + binary + ". Start the Core.\n",
+				))
+				Expect(filepath.Join(data, "kv", "CURRENT")).To(BeAnExistingFile())
+				Expect(
+					filepath.WalkDir(
+						data,
+						func(path string, _ fs.DirEntry, err error) error {
+							Expect(owner(path)).To(BeEquivalentTo(nobody), path)
+							return err
+						},
+					),
+				).To(Succeed())
+				Expect(owner(binary)).To(BeZero())
+			},
+		)
 
 		It("Should put back an older binary for a backup with no version", func() {
 			createBackup(data, "0000000001-unknown")

@@ -20,6 +20,7 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/synnax/cmd/duration"
 	"github.com/synnaxlabs/synnax/cmd/instrumentation"
 	"github.com/synnaxlabs/synnax/cmd/service"
@@ -124,11 +125,11 @@ func newUndoCmd() *cobra.Command {
 			cmd.SilenceUsage = true
 			start.DisablePermissionBits()
 			ins := instrumentation.Configure()
-			backups, dir, err := openBackups(ins)
+			dir, err := service.DataDir()
 			if err != nil {
 				return err
 			}
-			return undo(cmd.Context(), cmd.OutOrStdout(), backups, dir, args)
+			return undo(cmd.Context(), cmd.OutOrStdout(), ins, dir, args)
 		},
 	}
 	addFlags(undoCmd)
@@ -149,18 +150,20 @@ func newRetryCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			cmd.SilenceUsage = true
 			ins := instrumentation.Configure()
-			backups, _, err := openBackups(ins)
+			dir, err := service.DataDir()
 			if err != nil {
 				return err
 			}
-			failed, err := backups.Retry()
-			if err != nil {
-				return err
-			}
-			return printLines(cmd.OutOrStdout(), fmt.Sprintf(
-				"Core %s updates the data again at its next start.",
-				failed,
-			))
+			return withBackups(ins, dir, func(b *storage.Backups) error {
+				failed, err := b.Retry()
+				if err != nil {
+					return err
+				}
+				return printLines(cmd.OutOrStdout(), fmt.Sprintf(
+					"Core %s updates the data again at its next start.",
+					failed,
+				))
+			})
 		},
 	}
 	addFlags(retryCmd)
@@ -179,11 +182,13 @@ func newHistoryCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			cmd.SilenceUsage = true
 			ins := instrumentation.Configure()
-			backups, _, err := openBackups(ins)
+			dir, err := service.DataDir()
 			if err != nil {
 				return err
 			}
-			return history(cmd.OutOrStdout(), backups)
+			return withBackups(ins, dir, func(b *storage.Backups) error {
+				return history(cmd.OutOrStdout(), b)
+			})
 		},
 	}
 	addFlags(historyCmd)
@@ -197,7 +202,7 @@ func bindFlags(cmd *cobra.Command, _ []string) error {
 func undo(
 	ctx context.Context,
 	w io.Writer,
-	backups *storage.Backups,
+	ins alamos.Instrumentation,
 	dir string,
 	args []string,
 ) error {
@@ -207,19 +212,40 @@ func undo(
 	}
 	// Without a Core service, or with one that uses dir, the binary belongs to dir.
 	owned := !installed || filepath.Clean(inst.Data) == dir
-	var res storage.Restored
-	if len(args) == 1 {
-		if res, err = backups.Restore(args[0]); err != nil {
-			return errors.Wrapf(err, "failed to restore backup %s", args[0])
+	var (
+		res storage.Restored
+		// restored tells that the data is back at res.Backup, and undone holds
+		// ErrUndone when an earlier undo put it there.
+		restored bool
+		undone   error
+	)
+	if err = withBackups(ins, dir, func(b *storage.Backups) (err error) {
+		if res, err = restore(b, args); errors.Is(err, storage.ErrUndone) {
+			var all []storage.Backup
+			undone = err
+			if all, err = b.List(); err == nil {
+				res.Backup = all[len(all)-1]
+			}
 		}
-	} else if res, err = backups.Undo(); errors.Is(err, storage.ErrUndone) && owned {
-		// The data is back, but the binary of the update may still be in place.
-		return putBackUndone(ctx, w, backups, inst.Binary, err)
-	} else if err != nil {
+		restored = err == nil
+		return err
+	}); err != nil {
+		if restored {
+			return errors.Newf(
+				"restored backup %s, but did not put back its Core: %s. %s",
+				res.Backup.Name,
+				err.Error(),
+				coreToRun(res.Backup),
+			)
+		}
 		return err
 	}
-	if err = service.MatchOwner(dir); err != nil {
-		return errors.Wrap(err, "failed to give the restored files to the data owner")
+	if undone != nil && !owned {
+		return undone
+	}
+	if undone != nil {
+		// The data is back, but the binary of the update may still be in place.
+		return putBackUndone(ctx, w, inst.Binary, res.Backup.Version, undone)
 	}
 	lines := []string{fmt.Sprintf("Restored backup %s.", res.Backup.Name)}
 	if res.OrphanedDir != "" {
@@ -231,11 +257,7 @@ func undo(
 	if err = printLines(w, lines...); err != nil {
 		return err
 	}
-	run := fmt.Sprintf("Run Core %s on the data.", res.Backup.Version)
-	if res.Backup.Version == storage.UnknownVersion {
-		run = "The backup does not record its Core version. Run the Core version " +
-			"that ran on the data before the update."
-	}
+	run := coreToRun(res.Backup)
 	if !owned {
 		return printLines(w, run)
 	}
@@ -256,20 +278,34 @@ func undo(
 	return printLines(w, run)
 }
 
+// restore restores the backup that args names, or undoes the last update when it names
+// none.
+func restore(backups *storage.Backups, args []string) (storage.Restored, error) {
+	if len(args) == 0 {
+		return backups.Undo()
+	}
+	res, err := backups.Restore(args[0])
+	return res, errors.Wrapf(err, "failed to restore backup %s", args[0])
+}
+
+// coreToRun tells which Core opens the data after a restore of b.
+func coreToRun(b storage.Backup) string {
+	if b.Version == storage.UnknownVersion {
+		return "The backup does not record its Core version. Run the Core version " +
+			"that ran on the data before the update."
+	}
+	return fmt.Sprintf("Run Core %s on the data.", b.Version)
+}
+
 // putBackUndone puts back the binary that an undone update replaced, as putBackFor does
-// for the newest backup. Without such a binary, it returns undone.
+// for a backup of Core v. Without such a binary, it returns undone.
 func putBackUndone(
 	ctx context.Context,
 	w io.Writer,
-	backups *storage.Backups,
-	binary string,
+	binary, v string,
 	undone error,
 ) error {
-	all, err := backups.List()
-	if err != nil {
-		return errors.Combine(undone, err)
-	}
-	back, err := putBackFor(ctx, binary, all[len(all)-1].Version)
+	back, err := putBackFor(ctx, binary, v)
 	if err != nil || back == "" {
 		return errors.Combine(undone, err)
 	}

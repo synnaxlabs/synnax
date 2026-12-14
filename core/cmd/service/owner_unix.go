@@ -15,157 +15,213 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"os/user"
 	"path/filepath"
+	"regexp"
+	"runtime"
+	"strconv"
+	"strings"
 	"syscall"
 
-	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/errors"
 )
 
-// MatchOwner gives the owner of dir each file and directory that root owns under the
-// names of the Core's layout in dir (storage.Layout), when root runs the command on a
-// directory that another user owns. A Core service that runs as that user can then open
-// the files that a root command wrote, also after an earlier root command that ended
-// early. It follows a store that links to a directory of that user. Files outside the
-// layout keep their owner, also in a store, such as lost+found at the top of a disk.
-func MatchOwner(dir string) error {
+// AsOwner runs f as the user that owns the directory dir, when root runs the command
+// and another user owns dir. f then has the access of that user, and each file that it
+// writes belongs to that user, as a file that the Core service writes does. In every
+// other case, AsOwner only runs f.
+//
+// The whole process is that user until f returns. AsOwner returns an error when the
+// process cannot become root again, also after an f that succeeds.
+func AsOwner(dir string, f func() error) error {
 	if os.Geteuid() != 0 {
-		return nil
+		return f()
 	}
 	info, err := os.Stat(dir)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil
+		return f()
 	}
 	if err != nil {
 		return err
 	}
-	owner := fileStatus(info)
-	if owner.Uid == 0 {
-		return nil
+	if fileStatus(info).Uid == 0 {
+		return f()
 	}
-	root, err := os.OpenRoot(dir)
+	o, err := lookupOwner(info)
 	if err != nil {
 		return err
 	}
-	var walkErr error
-	for _, name := range storage.Layout() {
-		walkErr = errors.Combine(walkErr, chownLayout(root, dir, name, owner))
-	}
-	return errors.Combine(walkErr, root.Close())
+	return o.advise(dir, o.run(f))
 }
 
-// chownLayout gives owner what root owns under name in root, the open dir. It skips a
-// name that does not exist, and a link that does not name a store.
-func chownLayout(root *os.Root, dir, name string, owner *syscall.Stat_t) error {
-	info, err := root.Lstat(name)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	linked := info.Mode()&fs.ModeSymlink != 0
-	inStore := storage.StoreEntries(name)
-	if inStore == nil {
-		if linked {
-			return nil
-		}
-		return chownTree(root, name, owner)
-	}
-	if !linked {
-		if err = chownFile(root, name, owner); err != nil {
-			return err
-		}
-	}
-	return chownStore(filepath.Join(dir, name), inStore, owner)
+// owner is the user that owns a data directory, with the groups that a service of that
+// user has.
+type owner struct {
+	name     string
+	uid, gid int
+	groups   []int
 }
 
-// chownStore runs chownTree on each entry of the directory at path that inStore
-// accepts, when owner owns the directory that it opened.
-func chownStore(path string, inStore func(string) bool, owner *syscall.Stat_t) error {
-	info, err := os.Stat(path)
-	if errors.Is(err, fs.ErrNotExist) || (err == nil && !info.IsDir()) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	store, err := os.OpenRoot(path)
-	if err != nil {
-		return err
-	}
-	return errors.Combine(chownEntries(store, inStore, owner), store.Close())
-}
+// noGroup is the group of the user nobody on most systems. It owns no file.
+const noGroup = 65534
 
-func chownEntries(
-	store *os.Root,
-	inStore func(string) bool,
-	owner *syscall.Stat_t,
-) error {
-	info, err := store.Stat(".")
-	if err != nil || fileStatus(info).Uid != owner.Uid {
-		return err
-	}
-	entries, err := fs.ReadDir(store.FS(), ".")
-	if err != nil {
-		return err
-	}
-	for _, entry := range entries {
-		if entry.Type()&fs.ModeSymlink != 0 || !inStore(entry.Name()) {
-			continue
-		}
-		err = errors.Combine(err, chownTree(store, entry.Name(), owner))
-	}
-	return err
-}
-
-// chownTree gives owner each directory and each regular file with one link under name
-// in root that root owns. A symlink in the walk keeps its owner. It resolves each path
-// through root, so the walk stays in that directory.
-func chownTree(root *os.Root, name string, owner *syscall.Stat_t) error {
-	var paths []string
-	if err := fs.WalkDir(
-		root.FS(),
-		name,
-		func(path string, d fs.DirEntry, err error) error {
-			if err != nil {
-				return err
-			}
-			if d.IsDir() || d.Type().IsRegular() {
-				paths = append(paths, path)
-			}
-			return nil
-		},
-	); err != nil {
-		return err
-	}
-	for _, path := range paths {
-		if err := chownFile(root, path, owner); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// chownFile gives owner the directory or the regular file with one link at path in root
-// when root owns it. It opens path through root and checks and changes the inode that
-// it opened, so the owner of dir cannot swap in a symlink or a hard link to a file
-// outside dir between the two.
-func chownFile(root *os.Root, path string, owner *syscall.Stat_t) error {
-	f, err := root.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
-	if err != nil {
-		return err
-	}
-	info, err := f.Stat()
-	if err != nil {
-		return errors.Combine(err, f.Close())
-	}
+func lookupOwner(info fs.FileInfo) (owner, error) {
 	st := fileStatus(info)
-	sole := info.IsDir() || (info.Mode().IsRegular() && st.Nlink == 1)
-	if st.Uid != 0 || !sole {
-		return f.Close()
+	id := strconv.FormatUint(uint64(st.Uid), 10)
+	account, err := user.LookupId(id)
+	if _, unknown := errors.AsType[user.UnknownUserIdError](err); unknown {
+		// A container can run the Core as a user with no account. It then takes the
+		// group of the directory, unless that is root.
+		gid := int(st.Gid)
+		if gid == 0 {
+			gid = noGroup
+		}
+		return owner{name: id, uid: int(st.Uid), gid: gid, groups: []int{gid}}, nil
 	}
-	return errors.Combine(f.Chown(int(owner.Uid), int(owner.Gid)), f.Close())
+	if err != nil {
+		return owner{}, err
+	}
+	o := owner{name: account.Username, uid: int(st.Uid)}
+	if o.gid, err = strconv.Atoi(account.Gid); err != nil {
+		return owner{}, err
+	}
+	ids, err := account.GroupIds()
+	if err != nil {
+		return owner{}, err
+	}
+	for _, id := range ids {
+		group, err := strconv.Atoi(id)
+		if err != nil {
+			return owner{}, err
+		}
+		o.groups = append(o.groups, group)
+	}
+	// macOS refuses more groups.
+	if runtime.GOOS == "darwin" {
+		o.groups = o.groups[:min(len(o.groups), 16)]
+	}
+	return o, nil
+}
+
+// run runs f as o and returns its error. It returns an error when the process cannot
+// become o, and then does not run f, or when it cannot become root again.
+func (o owner) run(f func() error) (err error) {
+	gid := os.Getegid()
+	groups, err := syscall.Getgroups()
+	if err != nil {
+		return err
+	}
+	// Only root can set the groups, so the user changes last, and back first. The saved
+	// user ID stays root, which lets the process become root again.
+	if err = syscall.Setgroups(o.groups); err != nil {
+		return errors.Wrapf(err, "failed to take the groups of %s", o.name)
+	}
+	defer func() {
+		err = errors.Join(err, errors.Wrap(
+			errors.Join(
+				syscall.Seteuid(0),
+				syscall.Setegid(gid),
+				syscall.Setgroups(groups),
+			),
+			"failed to run as root again",
+		))
+	}()
+	if err = syscall.Setegid(o.gid); err != nil {
+		return errors.Wrapf(err, "failed to take the group of %s", o.name)
+	}
+	if err = syscall.Seteuid(o.uid); err != nil {
+		return errors.Wrapf(err, "failed to run as %s", o.name)
+	}
+	return f()
+}
+
+// plainWord matches a user name or a path that a shell reads as one word.
+var plainWord = regexp.MustCompile(`^[\w./+-]+$`)
+
+// advise adds to err, an error of a function that ran as o on the data directory dir,
+// the command that gives o the files that o could not open. An earlier command that ran
+// as root can leave such files, and they stop the Core too.
+func (o owner) advise(dir string, err error) error {
+	path, ok := deniedPath(err)
+	if !ok {
+		return err
+	}
+	if path, ok = o.foreign(dir, path); !ok {
+		return err
+	}
+	return errors.Wrapf(
+		err,
+		"%s does not own all of %s. Run `chown -R %s %s` as root, then run this "+
+			"command again",
+		o.name,
+		path,
+		o.name,
+		path,
+	)
+}
+
+// foreign returns the highest file or directory on the way to path that is directly in
+// a directory of o, when another user owns path or a directory that holds it. One
+// command then gives o all of it. It returns false when there is none, when the result
+// holds more than the data directory dir, or when a plain command cannot give it to o
+// alone, as for a file with several names.
+func (o owner) foreign(dir, path string) (string, bool) {
+	// chown -R follows no link, so the result names the real place of the file.
+	dir, dirErr := filepath.EvalSymlinks(dir)
+	path, err := filepath.EvalSymlinks(path)
+	if err = errors.Join(dirErr, err); err != nil {
+		return "", false
+	}
+	st, err := ownerOf(path)
+	if err != nil || (st.Mode&syscall.S_IFMT != syscall.S_IFDIR && st.Nlink > 1) {
+		return "", false
+	}
+	var (
+		found string
+		other bool
+	)
+	for parent := filepath.Dir(path); parent != path; parent = filepath.Dir(path) {
+		in, err := ownerOf(parent)
+		if err != nil {
+			return "", false
+		}
+		other = other || int(st.Uid) != o.uid
+		if other && int(in.Uid) == o.uid {
+			found = path
+		}
+		path, st = parent, in
+	}
+	plain := plainWord.MatchString(o.name) && plainWord.MatchString(found)
+	return found, plain && !strings.HasPrefix(dir, found+"/")
+}
+
+// deniedPath returns the path of the file that err says the process may not open or
+// move, or of its directory when the file does not exist.
+func deniedPath(err error) (string, bool) {
+	if !errors.Is(err, fs.ErrPermission) {
+		return "", false
+	}
+	var path string
+	if pathErr, ok := errors.AsType[*fs.PathError](err); ok {
+		path = pathErr.Path
+	} else if linkErr, ok := errors.AsType[*os.LinkError](err); ok {
+		path = linkErr.Old
+	}
+	if !filepath.IsAbs(path) {
+		return "", false
+	}
+	if _, err = os.Lstat(path); errors.Is(err, fs.ErrNotExist) {
+		path = filepath.Dir(path)
+	}
+	return path, true
+}
+
+func ownerOf(path string) (*syscall.Stat_t, error) {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return nil, err
+	}
+	return fileStatus(info), nil
 }
 
 func fileStatus(info fs.FileInfo) *syscall.Stat_t {
