@@ -199,6 +199,19 @@ var _ = Describe("GeneratedGate", func() {
 			))
 		})
 
+		It("Should skip a symlink that leads out of the repository", func(
+			ctx SpecContext,
+		) {
+			outside := filepath.Join(GinkgoT().TempDir(), "outside.gen.go")
+			Expect(os.WriteFile(outside, []byte(goHeader), 0o644)).To(Succeed())
+			Expect(os.MkdirAll(filepath.Join(repoRoot, "out"), 0o755)).To(Succeed())
+			Expect(os.Symlink(outside, filepath.Join(repoRoot, "out", "link.gen.go"))).
+				To(Succeed())
+			report := check.NewGeneratedGate(formatters, 1).
+				Run(ctx, resultWith(nil), check.Env{RepoRoot: repoRoot})
+			Expect(report.Findings).To(BeEmpty())
+		})
+
 		It("Should pass a hand-written file and the outputs of a schema", func(
 			ctx SpecContext,
 		) {
