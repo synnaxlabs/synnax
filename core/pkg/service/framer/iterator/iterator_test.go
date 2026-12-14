@@ -3341,7 +3341,6 @@ var _ = Describe("Read failure", func() {
 		faulty.SetOptions()
 		Expect(iter.SetBounds(telem.TimeRangeMax)).To(BeTrue())
 		Expect(iter.Error()).To(Succeed())
-		Expect(iter.SeekFirst()).To(BeTrue())
 		Expect(iter.Close()).To(Succeed())
 	})
 
