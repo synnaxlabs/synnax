@@ -42,8 +42,13 @@ fn main() {
         let out_dir = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR is set"));
         let manifest = out_dir.join("common-controls.manifest");
         fs::write(&manifest, COMMON_CONTROLS_MANIFEST).expect("write the manifest");
-        println!("cargo:rustc-link-arg=/MANIFEST:EMBED");
-        println!("cargo:rustc-link-arg=/MANIFESTINPUT:{}", manifest.display());
+        let resource = out_dir.join("common-controls.rc");
+        let manifest_path = manifest.display().to_string().replace('\\', "\\\\");
+        fs::write(&resource, format!("1 24 \"{manifest_path}\"\n"))
+            .expect("write the manifest resource");
+        embed_resource::compile_for_everything(&resource, embed_resource::NONE)
+            .manifest_required()
+            .expect("compile the manifest resource");
     }
     if let Err(error) = tauri_build::try_build(attributes) {
         println!("{error:#}");
