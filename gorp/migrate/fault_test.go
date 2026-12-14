@@ -26,34 +26,76 @@ import (
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
 
-var errExhausted = errors.New("iterator failed after the last row")
+var (
+	errExhausted = errors.New("iterator failed after the last row")
+	errOpen      = errors.New("iterator failed to open")
+	errSet       = errors.New("set failed")
+	errDelete    = errors.New("delete failed")
+)
 
-// exhaustFailDB is a kv.DB whose iterators over prefix report errExhausted once they
-// pass the last row.
-type exhaustFailDB struct {
+// faults holds, for each fault, the key prefix that a faultDB fails on. A nil prefix
+// injects no fault.
+type faults struct {
+	// exhausted makes an iterator report errExhausted once it passes the last row.
+	exhausted []byte
+	// open makes OpenIterator return errOpen.
+	open []byte
+	// set makes Set return errSet.
+	set []byte
+	// delete makes Delete return errDelete.
+	delete []byte
+}
+
+func hits(prefix, k []byte) bool { return prefix != nil && bytes.HasPrefix(k, prefix) }
+
+// faultDB is a kv.DB that injects the faults of f into itself and its transactions.
+type faultDB struct {
 	kv.DB
-	prefix []byte
+	f faults
 }
 
-func (d exhaustFailDB) OpenTx() kv.Tx {
-	return exhaustFailTx{Tx: d.DB.OpenTx(), prefix: d.prefix}
+func (d faultDB) OpenTx() kv.Tx { return faultTx{Tx: d.DB.OpenTx(), f: d.f} }
+
+func (d faultDB) OpenIterator(opts kv.IteratorOptions) (kv.Iterator, error) {
+	return faultTx{Tx: d.DB, f: d.f}.OpenIterator(opts)
 }
 
-func (d exhaustFailDB) OpenIterator(opts kv.IteratorOptions) (kv.Iterator, error) {
-	return exhaustFailTx{Tx: d.DB, prefix: d.prefix}.OpenIterator(opts)
+func (d faultDB) Set(ctx context.Context, k, v []byte) error {
+	return faultTx{Tx: d.DB, f: d.f}.Set(ctx, k, v)
 }
 
-type exhaustFailTx struct {
+func (d faultDB) Delete(ctx context.Context, k []byte) error {
+	return faultTx{Tx: d.DB, f: d.f}.Delete(ctx, k)
+}
+
+type faultTx struct {
 	kv.Tx
-	prefix []byte
+	f faults
 }
 
-func (t exhaustFailTx) OpenIterator(opts kv.IteratorOptions) (kv.Iterator, error) {
+func (t faultTx) OpenIterator(opts kv.IteratorOptions) (kv.Iterator, error) {
+	if hits(t.f.open, opts.LowerBound) {
+		return nil, errOpen
+	}
 	iter, err := t.Tx.OpenIterator(opts)
-	if err != nil || !bytes.HasPrefix(opts.LowerBound, t.prefix) {
+	if err != nil || !hits(t.f.exhausted, opts.LowerBound) {
 		return iter, err
 	}
 	return exhaustFailIterator{Iterator: iter}, nil
+}
+
+func (t faultTx) Set(ctx context.Context, k, v []byte) error {
+	if hits(t.f.set, k) {
+		return errSet
+	}
+	return t.Tx.Set(ctx, k, v)
+}
+
+func (t faultTx) Delete(ctx context.Context, k []byte) error {
+	if hits(t.f.delete, k) {
+		return errDelete
+	}
+	return t.Tx.Delete(ctx, k)
 }
 
 type exhaustFailIterator struct{ kv.Iterator }
@@ -65,17 +107,35 @@ func (i exhaustFailIterator) Error() error {
 	return i.Iterator.Error()
 }
 
-var _ = Describe("Iterator errors", func() {
-	DescribeTable("Should return an iterator error that comes after the last row",
+var _ = Describe("Storage faults", func() {
+	var (
+		tablePrefix  = []byte("gorp.entryV1")
+		legacyPrefix = MustSucceed(key.LegacyPrefix("entryV1"))
+		newEntry     = func() gorp.Migration {
+			return migrate.NewEntry(
+				"entry_fault",
+				func(_ context.Context, old entryV1) (entryV1, error) {
+					return old, nil
+				},
+			)
+		}
+		codec = func() gorp.Migration {
+			return migrate.Codec[int32, entryV1]("codec_fault")
+		}
+		normalizeKeys = func() gorp.Migration {
+			return migrate.NormalizeKeys[int32, entryV1]("entryV1")
+		}
+	)
+	DescribeTable("Should return the fault and record no migration",
 		func(
 			ctx SpecContext,
-			migration gorp.Migration,
+			migration func() gorp.Migration,
 			legacy bool,
+			f faults,
+			expected error,
 		) {
 			kvs := memkv.New()
-			prefix := []byte("gorp.entryV1")
 			if legacy {
-				prefix = MustSucceed(key.LegacyPrefix("entryV1"))
 				SetPreV54Row(
 					ctx,
 					kvs,
@@ -83,32 +143,52 @@ var _ = Describe("Iterator errors", func() {
 					int32(1),
 					&entryV1{ID: 1, Data: "one"},
 				)
+			} else {
+				Expect(gorp.WrapWriter[int32, *entryV1](
+					gorp.Wrap(kvs, gorp.WithCodec(msgpack.Codec)),
+				).Set(ctx, &entryV1{ID: 1, Data: "one"})).To(Succeed())
 			}
-			db := gorp.Wrap(
-				exhaustFailDB{DB: kvs, prefix: prefix},
-				gorp.WithCodec(msgpack.Codec),
-			)
+			db := gorp.Wrap(faultDB{DB: kvs, f: f}, gorp.WithCodec(msgpack.Codec))
 			defer func() { Expect(db.Close()).To(Succeed()) }()
-			if !legacy {
-				Expect(gorp.WrapWriter[int32, *entryV1](db).
-					Set(ctx, &entryV1{ID: 1, Data: "one"})).To(Succeed())
-			}
+			m := migration()
 			Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 				DB:         db,
 				Namespace:  testNamespace,
-				Migrations: []gorp.Migration{migration},
-			})).To(MatchError(errExhausted))
-			Expect(gorp.Applied(db, testNamespace, migration.Key())).To(BeFalse())
+				Migrations: []gorp.Migration{m},
+			})).To(MatchError(expected))
+			Expect(gorp.Applied(db, testNamespace, m.Key())).To(BeFalse())
 		},
-		Entry("NewEntry", migrate.NewEntry(
-			"entry_iterator_error",
-			func(_ context.Context, old entryV1) (entryV1, error) { return old, nil },
-		), false),
-		Entry("Codec", migrate.Codec[int32, entryV1]("codec_iterator_error"), false),
 		Entry(
-			"NormalizeKeys",
-			migrate.NormalizeKeys[int32, entryV1]("entryV1"),
-			true,
+			"NewEntry: an iterator error after the last row",
+			newEntry, false, faults{exhausted: tablePrefix}, errExhausted,
+		),
+		Entry(
+			"Codec: an iterator error after the last row",
+			codec, false, faults{exhausted: tablePrefix}, errExhausted,
+		),
+		Entry(
+			"NormalizeKeys: an iterator error after the last row",
+			normalizeKeys, true, faults{exhausted: legacyPrefix}, errExhausted,
+		),
+		Entry(
+			"NewEntry: an iterator that fails to open",
+			newEntry, false, faults{open: tablePrefix}, errOpen,
+		),
+		Entry(
+			"NormalizeKeys: an iterator that fails to open",
+			normalizeKeys, true, faults{open: legacyPrefix}, errOpen,
+		),
+		Entry(
+			"NewEntry: a failed write",
+			newEntry, false, faults{set: tablePrefix}, errSet,
+		),
+		Entry(
+			"NormalizeKeys: a failed write",
+			normalizeKeys, true, faults{set: tablePrefix}, errSet,
+		),
+		Entry(
+			"NormalizeKeys: a failed delete",
+			normalizeKeys, true, faults{delete: legacyPrefix}, errDelete,
 		),
 	)
 })
