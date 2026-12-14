@@ -329,6 +329,81 @@ describe("rack groups", () => {
   });
 });
 
+describe("rack NI devices", () => {
+  it("should list an NI module under its chassis, not on the rack", async () => {
+    const r = await createRack();
+    const chassis = await client.ni.chassis.create({
+      rack: r.key,
+      name: uniqueName("chassis"),
+      resourceName: uniqueName("res"),
+      model: "cDAQ-9178",
+    });
+    const createDevice = async (holder?: ni.chassis.Key) =>
+      await client.ni.devices.create({
+        rack: r.key,
+        name: uniqueName("ni_device"),
+        resourceName: uniqueName("res"),
+        model: "NI 9205",
+        chassis: holder,
+      });
+    const mod = await createDevice(chassis.key);
+    const standalone = await createDevice();
+    await renderLiveTree({
+      client,
+      root: Device.SCOPE_RESOURCE_ID,
+      items: { ...Rack.TREE_ITEMS, ...NI.Chassis.TREE_ITEMS, ...NI.TREE_ITEMS },
+      listRoot: (c) => [
+        Tree.createSource(c.racks, { key: [r.key] }, (rk) =>
+          Tree.toResource("rack")(rk.payload),
+        ),
+      ],
+    });
+    await findTreeRow(r.name);
+    expandTreeRow(r.name);
+    await findTreeRow(standalone.name);
+    await findTreeRow(chassis.name);
+    expect(screen.queryByText(mod.name)).toBeNull();
+    expandTreeRow(chassis.name);
+    expect(await findTreeRow(mod.name)).not.toBeNull();
+  });
+
+  it("should move an NI module under the rack when it leaves its chassis", async () => {
+    const r = await createRack();
+    const chassis = await client.ni.chassis.create({
+      rack: r.key,
+      name: uniqueName("chassis"),
+      resourceName: uniqueName("res"),
+      model: "cDAQ-9178",
+    });
+    const mod = await client.ni.devices.create({
+      rack: r.key,
+      name: uniqueName("ni_device"),
+      resourceName: uniqueName("res"),
+      model: "NI 9205",
+      chassis: chassis.key,
+    });
+    await renderLiveTree({
+      client,
+      root: Device.SCOPE_RESOURCE_ID,
+      items: { ...Rack.TREE_ITEMS, ...NI.Chassis.TREE_ITEMS, ...NI.TREE_ITEMS },
+      listRoot: (c) => [
+        Tree.createSource(c.racks, { key: [r.key] }, (rk) =>
+          Tree.toResource("rack")(rk.payload),
+        ),
+      ],
+    });
+    await findTreeRow(r.name);
+    expandTreeRow(r.name);
+    await findTreeRow(chassis.name);
+    expect(screen.queryByText(mod.name)).toBeNull();
+    await createTestClient().ni.devices.dispatch(
+      mod.key,
+      ni.device.set({ path: ["chassis"], value: null }),
+    );
+    expect(await findTreeRow(mod.name)).not.toBeNull();
+  });
+});
+
 describe("copy properties", () => {
   it("should copy the stored rack as JSON", async () => {
     const writeText = stubClipboardWriteText();
