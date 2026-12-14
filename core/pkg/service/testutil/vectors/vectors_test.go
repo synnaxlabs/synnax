@@ -10,6 +10,10 @@
 package vectors_test
 
 import (
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -35,6 +39,40 @@ var _ = Describe("Read", func() {
 		v := MustSucceed(Read[ranger.Range, ranger.Where]("ranges"))
 		Expect(v.Records).ToNot(BeEmpty())
 		Expect(v.Cases).ToNot(BeEmpty())
+	})
+
+	It("Should read the file of the nearest parent of the working directory", func() {
+		root := GinkgoT().TempDir()
+		writeFile := func(dir, name string) {
+			GinkgoHelper()
+			dir = filepath.Join(dir, "testdata", "filter")
+			Expect(os.MkdirAll(dir, 0o750)).To(Succeed())
+			Expect(os.WriteFile(
+				filepath.Join(dir, "vectors.json"),
+				fmt.Appendf(nil, `{"pets": {"cases": [{"name": %q}]}}`, name),
+				0o600,
+			)).To(Succeed())
+		}
+		nearest := filepath.Join(root, "core")
+		wd := filepath.Join(nearest, "pkg", "service")
+		Expect(os.MkdirAll(wd, 0o750)).To(Succeed())
+		writeFile(root, "far")
+		writeFile(nearest, "near")
+		GinkgoT().Chdir(wd)
+		v := MustSucceed(Read[pet, string]("pets"))
+		Expect(v.Cases).To(Equal([]Case[string]{{Name: "near"}}))
+	})
+
+	It("Should return an error in a folder with no file in it or a parent", func() {
+		GinkgoT().Chdir(GinkgoT().TempDir())
+		wd := MustSucceed(os.Getwd())
+		Expect(Read[ranger.Range, ranger.Where]("ranges")).Error().To(SatisfyAll(
+			MatchError(fs.ErrNotExist),
+			MatchError(ContainSubstring(
+				"no testdata/filter/vectors.json in %s or a parent",
+				wd,
+			)),
+		))
 	})
 
 	It("Should return an error for an entity with no vectors", func() {
