@@ -715,6 +715,32 @@ var _ = Describe("Text", func() {
 			},
 		)
 
+		It(
+			"Should convert from the unit of the last node in a routed chain",
+			func(ctx SpecContext) {
+				inter := mustAnalyze(ctx, `
+			func split() {v i64} (hi i64 s, lo i64) {
+			    hi = v
+			    lo = v
+			}
+			func to_min() {x i64 s} i64 min {
+			    return i64 min(x)
+			}
+			sequence main {
+			    d i64 ms := 0
+			    stage s1 {
+			        count_ch -> split() -> { hi: to_min() -> d }
+			    }
+			}`+runMain, varResolver...)
+				scale := findNodeByKey(inter.Nodes, "scale_0")
+				Expect(scale.Inputs[0].Type.Unit.Name).To(Equal("min"))
+				Expect(scale.Outputs[0].Type.Unit.Name).To(Equal("ms"))
+				Expect(hasEdge(inter, "split_0", "to_min_0")).To(BeTrue())
+				Expect(hasEdge(inter, "to_min_0", "scale_0")).To(BeTrue())
+				Expect(hasEdge(inter, "scale_0", "var_d_0")).To(BeTrue())
+			},
+		)
+
 		DescribeTable("Should warn when a converted write truncates an integer",
 			func(ctx SpecContext, declarations, write string, warns bool) {
 				source := "sequence main {\n" + declarations + "\nstage s1 {\n" + write +
