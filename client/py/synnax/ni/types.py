@@ -7,6 +7,7 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+from abc import abstractmethod
 from collections.abc import Sequence
 from typing import Protocol, override
 
@@ -77,9 +78,10 @@ class _ReadTask[C: BaseModel, Ch: _Keyed](
         )
         task.assign_keys(self._channels())
 
+    @abstractmethod
     def _channels(self) -> Sequence[Ch]:
         """Returns the channels of the validated config."""
-        raise NotImplementedError
+        ...
 
 
 class _WriteTask[C: BaseModel, Ch: _Keyed](
@@ -116,9 +118,10 @@ class _WriteTask[C: BaseModel, Ch: _Keyed](
         )
         task.assign_keys(self._channels())
 
+    @abstractmethod
     def _channels(self) -> Sequence[Ch]:
         """Returns the channels of the validated config."""
-        raise NotImplementedError
+        ...
 
 
 class AnalogReadTask(_ReadTask[AnalogReadConfig, AIChannel]):
