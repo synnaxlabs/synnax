@@ -645,8 +645,7 @@ TEST_F(RackConfigTest, LoadArcConfigFromFile) {
     ASSERT_EQ(cfg.arc.calculation_reload_delay, 500 * x::telem::MILLISECOND);
 }
 
-/// @brief it should fail on an integration in the config file that this build does not
-/// run.
+/// @brief it should fail on a value in the config file that is no integration.
 TEST_F(RackConfigTest, RejectUnknownIntegrationInConfigFile) {
     const std::string config_path = DIR + "/integrations-config.json";
     std::ofstream config_file(config_path);
