@@ -11,6 +11,7 @@ from synnax.rack.client import Client
 from synnax.rack.types_gen import (
     TYPE_RESOURCE_ID,
     Cursor,
+    Integration,
     Key,
     Order,
     Rack,
@@ -25,6 +26,7 @@ __all__ = [
     "TYPE_RESOURCE_ID",
     "Client",
     "Cursor",
+    "Integration",
     "Key",
     "Order",
     "Rack",
