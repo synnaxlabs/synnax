@@ -494,8 +494,7 @@ var _ = Describe("Check: a session of data that ends the domain of its clock", f
 	}
 	// callInClose closes the session of the clock, and runs call from the session of
 	// data while that close holds in hold. The close of the writer holds a lock of the
-	// clock, so call goes on right after it. It returns the errors of the close and of
-	// call.
+	// clock, so call waits for it. It returns the errors of the close and of call.
 	callInClose := func(
 		hold *syncHold,
 		g *endGate,
@@ -649,12 +648,12 @@ var _ = Describe("Check: a session of data that ends the domain of its clock", f
 		),
 	)
 
-	// The first take of a session that only persists locks the clock twice: to join its
-	// control, and to take it. A close that the first lock waits for can end before the
-	// second one, and the take then comes after the close.
+	// A session that only persists joins the clock and takes it in one write, under two
+	// locks. The close that the first lock waits for can end before the second one, and
+	// the take then comes after the close.
 	It(
-		"Should give a take of a session that only persists the fault of the close "+
-			"of the other session that it waits for, or report each loss",
+		"Should give the fault of the close, or report each loss, when a take of a "+
+			"session that only persists waits for it",
 		func(ctx SpecContext) {
 			fs, hold, reports := xfs.NewMem(), newSyncHold(), &endGateReports{}
 			hold.fault = errEndGateFault
