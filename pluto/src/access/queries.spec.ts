@@ -10,11 +10,11 @@
 import {
   access,
   channel,
-  device,
   framer,
   InvalidCredentialsError,
   label,
   query,
+  rack,
   ranger,
   type resource,
   type Synnax,
@@ -396,7 +396,7 @@ describe("Access Queries", () => {
       const ids = [
         ranger.TYPE_RESOURCE_ID,
         label.TYPE_RESOURCE_ID,
-        device.TYPE_RESOURCE_ID,
+        rack.TYPE_RESOURCE_ID,
       ];
       const { result } = renderHook(() => Access.useUpdatable(ids), {
         wrapper: await createAsyncSynnaxWrapper({ client: userClient }),

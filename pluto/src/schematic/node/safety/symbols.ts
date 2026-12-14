@@ -27,13 +27,13 @@ const LINE = {
  * given outer width. */
 export const PARTS = Part.sized(LINE);
 
-/** BUILTINS maps the name of each built-in symbol to its spec. */
+/** BUILTINS maps the name of each built-in safety symbol to its spec. */
 export const BUILTINS = Part.specs(LINE) satisfies Record<
   string,
   schematic.symbol.Spec
 >;
 
-/** NAMES maps the name of each built-in symbol to its names. */
+/** NAMES maps the name of each built-in safety symbol to its names. */
 export const NAMES = {
   burst_disc: { name: "Burst disc", label: "Burst disc" },
   flame_arrestor: { name: "Standard", label: "Flame arrestor" },

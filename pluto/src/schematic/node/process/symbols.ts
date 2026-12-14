@@ -22,11 +22,11 @@ const LINE = {
  * given outer width. */
 export const PARTS = Part.sized(LINE);
 
-/** BUILTINS maps the name of each built-in symbol to its spec. */
+/** BUILTINS maps the name of each built-in process symbol to its spec. */
 export const BUILTINS: Record<keyof typeof LINE, schematic.symbol.Spec> =
   Part.specs(LINE);
 
-/** NAMES maps the name of each built-in symbol to its names. */
+/** NAMES maps the name of each built-in process symbol to its names. */
 export const NAMES = {
   static_mixer: { name: "Static mixer", label: "Static mixer" },
 } as const satisfies Record<keyof typeof BUILTINS, Names>;

@@ -20,7 +20,7 @@ export const REGISTRY = {
   tank: Tank.spec,
 } as const satisfies Partial<Record<schematic.NodeConfigType, unknown>>;
 
-/** BUILTINS maps the name of each built-in symbol to its spec. */
+/** BUILTINS maps the name of each built-in vessel symbol to its spec. */
 export const BUILTINS = {
   block_tee: CrossJunction.SYMBOL,
   cross_junction: CrossJunction.SYMBOL,
@@ -39,7 +39,7 @@ export const TEE_BODIES: ReadonlyMap<string, TeeBody> = new Map(
   } as const satisfies Partial<Record<keyof typeof BUILTINS, TeeBody>>),
 );
 
-/** NAMES maps the name of each built-in symbol to its names. */
+/** NAMES maps the name of each built-in vessel symbol to its names. */
 export const NAMES = {
   block_tee: { name: "Block tee", label: "" },
   cross_junction: { name: "Cross junction", label: "" },

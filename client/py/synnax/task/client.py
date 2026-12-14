@@ -14,6 +14,7 @@ from collections.abc import Generator, Iterable, Mapping, Sequence
 from contextlib import contextmanager
 from typing import (
     Any,
+    ClassVar,
     Literal,
     Protocol as BaseProtocol,
     TypeVar,
@@ -357,8 +358,20 @@ class StarterStopperMixin:
 
 
 class JSONConfigMixin[C: BaseModel](Protocol):
+    TYPE: ClassVar[str]
     _internal: Task
     config: C
+
+    def _wrap(self, internal: Task | None, name: str, config_t: type[C]) -> bool:
+        """Wraps internal and parses its config when given, else starts a new task with
+        the name. Returns whether it wrapped internal, which leaves no config to build.
+        """
+        if internal is None:
+            self._internal = Task(name=name, type=self.TYPE)
+            return False
+        self._internal = internal
+        self.config = config_t.model_validate(internal.config)
+        return True
 
     @property
     def name(self) -> str:

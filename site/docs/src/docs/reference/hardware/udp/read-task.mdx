@@ -44,9 +44,10 @@ A task holds entries. An entry reads the messages of one ICD.
   a task must have one format.
 - **Timestamps** -> the task stamps each message with the time that its bytes arrived. A
   JSON message can instead take its time from a timestamp field.
-- **Bad values** -> a field that fails to decode drops the values of its index channel
-  for that message. The other fields still write, and the task shows the warning "Failed
-  to decode message".
+- **Bad values** -> when a field of a message fails to decode, the task writes no sample
+  for that message to the index channel of the field, or to any channel on that index. A
+  virtual channel loses only its own sample. The task shows the warning "Failed to
+  decode message".
 - **One read task** -> a UDP device runs one read task at a time. To read more messages,
   add entries to that task.
 

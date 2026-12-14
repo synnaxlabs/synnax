@@ -473,7 +473,7 @@ func (t *Table[K, E]) Uses(ctx context.Context, snap Snapshot, k K) ([]Target, e
 	}
 	var (
 		out  []Target
-		seen = set.Set[Target]{}
+		seen = make(set.Set[Target], len(deps))
 	)
 	for _, d := range deps {
 		if d.Kind == Use && !seen.Contains(d.Holder) {

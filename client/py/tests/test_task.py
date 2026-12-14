@@ -968,8 +968,8 @@ class TestConfigBases:
         assert isinstance(cfg.key, UUID)
         assert hash(cfg) == hash(cfg.key)
 
-    def test_write_config_mints_a_record_key(self) -> None:
-        """Should give a write config a record key it can hash on."""
-        cfg = sy.task.WriteConfig()
+    def test_persist_config_mints_a_record_key(self) -> None:
+        """Should give a persist config a record key it can hash on."""
+        cfg = sy.task.PersistConfig()
         assert isinstance(cfg.key, UUID)
         assert hash(cfg) == hash(cfg.key)

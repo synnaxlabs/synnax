@@ -11,6 +11,7 @@ package project_test
 
 import (
 	"context"
+	"time"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -24,6 +25,7 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
@@ -32,6 +34,7 @@ import (
 	"github.com/synnaxlabs/x/encoding/zip"
 	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -210,7 +213,7 @@ var _ = Describe("Import", func() {
 		}()
 		Eventually(errs).Should(Receive(MatchError(validate.ErrValidation)))
 	})
-	It("Should migrate each member before it waits for the write lock", func(
+	It("Should migrate each member once an open transaction ends", func(
 		ctx SpecContext,
 	) {
 		u := createUser(ctx)
@@ -218,16 +221,40 @@ var _ = Describe("Import", func() {
 		files["Metrics.json"] = []byte(
 			`{"version":99,"type":"log","name":"Metrics","channels":[]}`,
 		)
-		DeferCleanup(db.OpenTx().Close)
+		writing := DeferClose(db.OpenTx())
 		errs := make(chan error, 1)
 		go func() {
 			_, err := importBundle(importCtx(ctx, u), files)
 			errs <- err
 		}()
+		Consistently(errs).WithTimeout(50 * time.Millisecond).ShouldNot(Receive())
+		Expect(writing.Close()).To(Succeed())
 		Eventually(errs).Should(Receive(SatisfyAll(
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring("newer than this Core supports")),
 		)))
+	})
+	It("Should not resolve a path to a channel the importer cannot retrieve", func(
+		ctx SpecContext,
+	) {
+		ch := channel.Channel{
+			Name:     "hidden_" + uuid.New().String()[:8],
+			DataType: telem.Float32T,
+			Virtual:  true,
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return channelSvc.NewWriter(tx).Create(ctx, &ch)
+		})).To(Succeed())
+		u := createUser(ctx)
+		grantOn(ctx, u.ResourceID(), access.ActionCreate, projectType, logType)
+		files := newBundle("Hidden")
+		files["Metrics.json"] = []byte(`{"version":2,"type":"log","name":"Metrics",` +
+			`"channels":[{"channel":"` + ch.Name + `"}]}`)
+		Expect(importBundle(importCtx(ctx, u), files)).Error().To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("no channel is at %q", ch.Name)),
+			Not(MatchError(access.ErrDenied)),
+		))
 	})
 })
 

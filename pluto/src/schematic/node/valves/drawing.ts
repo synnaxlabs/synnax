@@ -587,12 +587,19 @@ const SHUT_PART: schematic.symbol.Part = {
 
 const ACTIVE = "active";
 
-const hiddenAt = (part: string, value: number): schematic.symbol.Look => ({
-  key: part,
-  part,
-  when: { type: "equals", state: ACTIVE, values: [value] },
-  hidden: true,
-});
+/**
+ * travelLooks shows one of the two parts that mark the ends of an actuator's travel,
+ * such as the two places of a piston: rest while the valve is at rest or has no state,
+ * and driven while it is driven.
+ */
+const travelLooks = (rest: string, driven: string): schematic.symbol.Look[] => {
+  const driving = { type: "equals" as const, state: ACTIVE, values: [1] };
+  return [
+    { key: driven, part: driven, hidden: true },
+    { key: `${driven}_driven`, part: driven, when: driving, hidden: false },
+    { key: rest, part: rest, when: driving, hidden: true },
+  ];
+};
 
 /**
  * looksOf returns the parts and looks of a valve. The body fills while the valve is
@@ -641,7 +648,9 @@ const looksOf = (
           ]
         : []),
       ...(travel
-        ? [hiddenAt(OPEN_PART.key, 1 - open), hiddenAt(SHUT_PART.key, open)]
+        ? open === 1
+          ? travelLooks(SHUT_PART.key, OPEN_PART.key)
+          : travelLooks(OPEN_PART.key, SHUT_PART.key)
         : []),
     ],
   };
