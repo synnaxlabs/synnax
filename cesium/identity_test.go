@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/cesium/testutil/oldlayout"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -344,22 +345,24 @@ var _ = Describe("Database identity", func() {
 
 	It("Should not report the directory of a deleted channel that the conversion "+
 		"skipped", func(ctx SpecContext) {
-		disk := xfs.NewMem()
-		db := openDBOnFS(ctx, disk)
-		Expect(db.CreateChannel(ctx, cesium.Channel{
-			Key: 1, IsIndex: true, DataType: telem.TimestampT,
-		})).To(Succeed())
-		writeSamples(ctx, db, 1, 1)
-		// The iterator holds the files of the channel, so its delete stays unfinished.
-		i := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
-			Bounds:   telem.TimeRangeMax,
-			Channels: []cesium.ChannelKey{1},
-		}))
+		disk := WrapFaultyFS(xfs.NewMem(), WithFailRemove())
+		errs := make(chan error, 1)
+		db := openDBOnFS(
+			ctx,
+			disk,
+			cesium.WithErrorHandler(func(err error) { errs <- err }),
+		)
+		for _, key := range []cesium.ChannelKey{1, 2} {
+			Expect(db.CreateChannel(ctx, cesium.Channel{
+				Key: key, IsIndex: true, DataType: telem.TimestampT,
+			})).To(Succeed())
+			writeSamples(ctx, db, 1, key)
+		}
 		Expect(db.Delete([]cesium.ChannelKey{1})).To(Succeed())
-		Expect(db.Close(ctx)).To(MatchError(cesium.ErrOpen))
-		Expect(i.Close()).To(Succeed())
 		Expect(db.Close(ctx)).To(Succeed())
-		// A removal that a stop cut short can leave the directory part gone.
+		Expect(errs).To(Receive(beMarked(cesium.ErrRemoveFailed)))
+		disk.SetOptions()
+		// A stop can cut a removal short with part of the directory gone.
 		Expect(disk.Remove("1/meta.json")).To(Succeed())
 		Expect(disk.Exists("1/1.domain")).To(BeTrue())
 		db, closeDB := openConverted(ctx, disk)
