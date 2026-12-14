@@ -1455,7 +1455,7 @@ WriteTaskConfig heater_pump() {
     )
                      .key;
     pump.channel = 2;
-    ep.message->bindings.emplace_back(pump);
+    ep.message.value().bindings.emplace_back(pump);
     return write_config({ep});
 }
 
