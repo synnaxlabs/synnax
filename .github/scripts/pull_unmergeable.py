@@ -46,6 +46,7 @@ import subprocess
 import sys
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from functools import cache
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -71,15 +72,24 @@ QUERY = """query($owner: String!, $name: String!) {
           state
           enqueuedAt
           pullRequest { id number mergeable baseRefName headRefName }
-          headCommit {
-            oid
-            status { context(name: "Review gate") { state } }
-            checkSuites(first: 50) {
-              nodes {
-                checkRuns(first: 1, filterBy: {checkName: "CodeQL gate"}) {
-                  nodes { conclusion }
-                }
-              }
+          headCommit { oid }
+        }
+      }
+    }
+  }
+}"""
+# The gates of one merge group commit. Read for each entry in the queue query, the
+# filtered check runs of every check suite exceed the resource limits of GitHub once
+# the queue holds about 40 entries.
+GATES = """query($owner: String!, $name: String!, $oid: GitObjectID!) {
+  repository(owner: $owner, name: $name) {
+    object(oid: $oid) {
+      ... on Commit {
+        status { context(name: "Review gate") { state } }
+        checkSuites(first: 50) {
+          nodes {
+            checkRuns(first: 1, filterBy: {checkName: "CodeQL gate"}) {
+              nodes { conclusion }
             }
           }
         }
@@ -114,10 +124,12 @@ class Line(NamedTuple):
     act: bool
 
 
-def failed_gates(commit: dict[str, Any]) -> list[str]:
-    """Returns the required gates that failed on the merge group commit: the Review
-    gate commit status and the CodeQL gate check run. Each is read by name, since a
-    merge group commit has more checks than a page holds."""
+def failed_gates(commit: dict[str, Any] | None) -> list[str]:
+    """Returns the required gates that failed on a merge group commit read with GATES:
+    the Review gate commit status and the CodeQL gate check run. Each is read by name,
+    since a merge group commit has more checks than a page holds."""
+    if commit is None:
+        return []
     failed = []
     review = ((commit.get("status") or {}).get("context") or {}).get("state")
     if review in GATE_FAILED:
@@ -212,10 +224,14 @@ def _flag_stack(read: Api, write: Api, repo: str, entry: Entry) -> Line | None:
 
 
 def choose(
-    entries: list[Entry], run_of: Callable[[str], Run | None], now: datetime
+    entries: list[Entry],
+    run_of: Callable[[str], Run | None],
+    gates_of: Callable[[str], list[str]],
+    now: datetime,
 ) -> tuple[Entry, Run | None] | None:
     """Returns the entry to remove and the CI run of its merge group, or None. run_of
-    returns the newest CI run of a commit, or None when it has none."""
+    returns the newest CI run of a commit, or None when it has none. gates_of returns
+    the required gates that failed on a commit."""
     for entry in sorted(entries, key=lambda e: e["position"]):
         if entry["state"] != "UNMERGEABLE":
             continue
@@ -225,7 +241,7 @@ def choose(
         commit = entry["headCommit"]
         if entry["pullRequest"]["mergeable"] == "CONFLICTING" or commit is None:
             return entry, None
-        if failed_gates(commit):
+        if gates_of(commit["oid"]):
             return entry, None
         run = run_of(commit["oid"])
         if run is None or run["status"] != "completed":
@@ -269,10 +285,9 @@ def _named(failed: list[str]) -> str:
     return f"`{failed[0]}` failed{more}"
 
 
-def reason(entry: Entry, run: Run | None, failed: list[str]) -> str:
-    """Returns the reason to post for the removal of an entry, as a short clause."""
-    commit = entry["headCommit"]
-    gates = failed_gates(commit) if commit else []
+def reason(run: Run | None, gates: list[str], failed: list[str]) -> str:
+    """Returns the reason to post for the removal of an entry, as a short clause. gates
+    holds the required gates that failed on its merge group commit."""
     if run is None and gates:
         return f"{' and '.join(f'`{g}`' for g in gates)} failed"
     if run is None:
@@ -348,6 +363,15 @@ def sweep(read: Api, write: Api, rerun: Api, repo: str, now: datetime) -> Line |
         )
         return json.loads(runs) if runs.strip() not in ("", "null") else None
 
+    @cache
+    def gates_of(sha: str) -> list[str]:
+        out = read(
+            "graphql",
+            *("-f", f"query={GATES}", "-f", f"owner={owner}", "-f", f"name={name}"),
+            *("-f", f"oid={sha}"),
+        )
+        return failed_gates(json.loads(out)["data"]["repository"]["object"])
+
     stack = stalled_stack(entries, run_of, now)
     if stack is not None:
         entry, orphan = stack
@@ -360,7 +384,7 @@ def sweep(read: Api, write: Api, rerun: Api, repo: str, now: datetime) -> Line |
                     file=sys.stderr,
                 )
         return _flag_stack(read, write, repo, entry)
-    chosen = choose(entries, run_of, now)
+    chosen = choose(entries, run_of, gates_of, now)
     if chosen is None:
         return None
     entry, run = chosen
@@ -383,7 +407,9 @@ def sweep(read: Api, write: Api, rerun: Api, repo: str, now: datetime) -> Line |
                 f"{run['html_url']}",
                 act=False,
             )
-    why = reason(entry, run, failed)
+    commit = entry["headCommit"]
+    gates = gates_of(commit["oid"]) if commit and run is None else []
+    why = reason(run, gates, failed)
     url = run["html_url"] if run else f"https://github.com/{repo}/pull/{pull['number']}"
     line = f"Removed #{pull['number']}: {why}. {url}"
     names = ", ".join(f"`{j}`" for j in failed)

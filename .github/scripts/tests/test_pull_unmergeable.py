@@ -19,9 +19,11 @@ from scripts_common import FakeGH
 
 import pull_unmergeable
 from pull_unmergeable import (
+    QUERY,
     CommentFailed,
     Line,
     choose,
+    failed_gates,
     failed_jobs,
     infra_only,
     reason,
@@ -58,16 +60,18 @@ def entry(
     }
 
 
-def gate(e: dict[str, Any], name: str, state: str) -> dict[str, Any]:
-    """Returns e with one required gate of its merge group in state."""
-    commit = dict(e["headCommit"])
+def gate(name: str, state: str) -> dict[str, Any]:
+    """Returns a merge group commit, as GATES reads it, with one required gate in
+    state."""
     if name == "Review gate":
-        commit["status"] = {"context": {"state": state}}
-    else:
-        runs = {"nodes": [{"conclusion": state}]}
-        other: dict[str, Any] = {"checkRuns": {"nodes": []}}
-        commit["checkSuites"] = {"nodes": [other, {"checkRuns": runs}]}
-    return {**e, "headCommit": commit}
+        return {"status": {"context": {"state": state}}, "checkSuites": {"nodes": []}}
+    runs = {"nodes": [{"conclusion": state}]}
+    other: dict[str, Any] = {"checkRuns": {"nodes": []}}
+    return {"status": None, "checkSuites": {"nodes": [other, {"checkRuns": runs}]}}
+
+
+def no_gates(_: str) -> list[str]:
+    return []
 
 
 RUN_URL = "https://github.com/synnaxlabs/synnax/actions/runs/"
@@ -98,108 +102,142 @@ class TestChoose:
 
     def test_should_pick_nothing_when_every_entry_can_merge(self) -> None:
         entries = [entry(1, "AWAITING_CHECKS"), entry(2, "MERGEABLE")]
-        assert choose(entries, lambda _: run(), NOW) is None
+        assert choose(entries, lambda _: run(), no_gates, NOW) is None
 
     def test_should_pick_a_conflicting_entry_without_a_run(self) -> None:
         conflict = entry(2, "UNMERGEABLE", mergeable="CONFLICTING")
-        assert choose([entry(1, "MERGEABLE"), conflict], lambda _: None, NOW) == (
+        assert choose(
+            [entry(1, "MERGEABLE"), conflict], lambda _: None, no_gates, NOW
+        ) == (
             conflict,
             None,
         )
 
     def test_should_pick_an_entry_with_no_merge_group(self) -> None:
         orphan = {**entry(1, "UNMERGEABLE"), "headCommit": None}
-        assert choose([orphan], lambda _: None, NOW) == (orphan, None)
+        assert choose([orphan], lambda _: None, no_gates, NOW) == (orphan, None)
 
     def test_should_leave_a_stacked_entry_and_the_entries_behind_it(self) -> None:
         child = {**entry(2, "UNMERGEABLE", base="parent"), "headCommit": None}
         entries = [entry(1, "MERGEABLE"), child, entry(3, "UNMERGEABLE")]
-        assert choose(entries, lambda _: run(), NOW) is None
+        assert choose(entries, lambda _: run(), no_gates, NOW) is None
 
     def test_should_pick_the_lowest_position_first(self) -> None:
         first, second = entry(3, "UNMERGEABLE"), entry(5, "UNMERGEABLE")
-        chosen = choose([second, first], lambda _: run(), NOW)
+        chosen = choose([second, first], lambda _: run(), no_gates, NOW)
         assert chosen is not None
         assert chosen[0] is first
 
     def test_should_wait_while_the_run_is_in_progress(self) -> None:
         behind = entry(5, "UNMERGEABLE")
         runs = {"sha3": run(status="in_progress"), "sha5": run()}
-        assert choose([entry(3, "UNMERGEABLE"), behind], runs.get, NOW) is None
+        assert (
+            choose([entry(3, "UNMERGEABLE"), behind], runs.get, no_gates, NOW) is None
+        )
 
     def test_should_wait_for_a_rerun_of_a_recent_first_attempt(self) -> None:
         recent = run(attempt=1, updated_at=RECENT)
-        assert choose([entry(1, "UNMERGEABLE")], lambda _: recent, NOW) is None
+        assert (
+            choose([entry(1, "UNMERGEABLE")], lambda _: recent, no_gates, NOW) is None
+        )
 
     def test_should_pick_a_first_attempt_that_was_not_rerun(self) -> None:
         stale = run(attempt=1, updated_at=OLD)
-        assert choose([entry(1, "UNMERGEABLE")], lambda _: stale, NOW) is not None
+        assert (
+            choose([entry(1, "UNMERGEABLE")], lambda _: stale, no_gates, NOW)
+            is not None
+        )
 
     def test_should_pick_an_entry_whose_run_passed_long_ago(self) -> None:
         passed = run(conclusion="success", attempt=1, updated_at=OLD)
-        assert choose([entry(1, "UNMERGEABLE")], lambda _: passed, NOW) is not None
+        assert (
+            choose([entry(1, "UNMERGEABLE")], lambda _: passed, no_gates, NOW)
+            is not None
+        )
 
     def test_should_wait_after_a_rerun_that_just_passed(self) -> None:
         passed = run(conclusion="success", attempt=2, updated_at=RECENT)
-        assert choose([entry(1, "UNMERGEABLE")], lambda _: passed, NOW) is None
+        assert (
+            choose([entry(1, "UNMERGEABLE")], lambda _: passed, no_gates, NOW) is None
+        )
 
     def test_should_pick_a_recent_failed_rerun(self) -> None:
         failed = run(attempt=2, updated_at=RECENT)
-        assert choose([entry(1, "UNMERGEABLE")], lambda _: failed, NOW) is not None
+        assert (
+            choose([entry(1, "UNMERGEABLE")], lambda _: failed, no_gates, NOW)
+            is not None
+        )
 
-    @pytest.mark.parametrize(
-        ("name", "state"), [("Review gate", "FAILURE"), ("CodeQL gate", "FAILURE")]
-    )
-    def test_should_pick_a_failed_gate_while_ci_runs(
-        self, name: str, state: str
-    ) -> None:
-        held = gate(entry(1, "UNMERGEABLE"), name, state)
+    def test_should_pick_a_failed_gate_while_ci_runs(self) -> None:
+        held = entry(1, "UNMERGEABLE")
         running = run(status="in_progress")
-        assert choose([held], lambda _: running, NOW) == (held, None)
+        gates = {"sha1": ["CodeQL gate"]}.__getitem__
+        assert choose([held], lambda _: running, gates, NOW) == (held, None)
 
-    def test_should_wait_for_a_review_gate_without_a_status(self) -> None:
-        held = {**entry(1, "UNMERGEABLE")}
-        held["headCommit"] = {"oid": "sha1", "status": None, "checkSuites": None}
-        assert choose([held], lambda _: run(status="in_progress"), NOW) is None
+    def test_should_read_the_gates_of_only_the_first_unmergeable_entry(self) -> None:
+        read: list[str] = []
 
-    def test_should_wait_for_a_gate_that_passed(self) -> None:
-        held = gate(entry(1, "UNMERGEABLE"), "Review gate", "SUCCESS")
-        running = run(status="in_progress")
-        assert choose([held], lambda _: running, NOW) is None
+        def gates_of(sha: str) -> list[str]:
+            read.append(sha)
+            return []
+
+        entries = [entry(i, "MERGEABLE" if i < 3 else "UNMERGEABLE") for i in range(9)]
+        choose(entries, lambda _: run(status="in_progress"), gates_of, NOW)
+        assert read == ["sha3"]
+
+
+class TestFailedGates:
+    """Tests the gates read from a merge group commit."""
+
+    @pytest.mark.parametrize("name", ["Review gate", "CodeQL gate"])
+    def test_should_name_a_failed_gate(self, name: str) -> None:
+        assert failed_gates(gate(name, "FAILURE")) == [name]
+
+    def test_should_name_no_gate_without_a_status(self) -> None:
+        assert failed_gates({"status": None, "checkSuites": None}) == []
+
+    def test_should_name_no_gate_that_passed(self) -> None:
+        assert failed_gates(gate("Review gate", "SUCCESS")) == []
+
+    def test_should_name_no_gate_of_a_missing_commit(self) -> None:
+        assert failed_gates(None) == []
+
+
+class TestChooseRun:
+    """Tests the choice of an entry by the CI run of its merge group."""
 
     def test_should_wait_for_an_entry_without_a_run(self) -> None:
-        assert choose([entry(1, "UNMERGEABLE")], lambda _: None, NOW) is None
+        assert choose([entry(1, "UNMERGEABLE")], lambda _: None, no_gates, NOW) is None
 
 
 class TestReason:
     """Tests the reason the line and the comment give."""
 
     def test_should_name_a_conflict(self) -> None:
-        text = reason(entry(1, "UNMERGEABLE"), None, [])
+        text = reason(None, [], [])
         assert text == "conflicts with main or an entry ahead"
 
     def test_should_name_a_failed_gate(self) -> None:
-        held = gate(entry(1, "UNMERGEABLE"), "CodeQL gate", "FAILURE")
-        assert reason(held, None, []) == "`CodeQL gate` failed"
+        assert reason(None, ["CodeQL gate"], []) == "`CodeQL gate` failed"
 
     def test_should_name_one_failed_job(self) -> None:
-        text = reason(entry(1, "UNMERGEABLE"), run(), ["Console / Test (1/3)"])
+        text = reason(run(), [], ["Console / Test (1/3)"])
         assert text == "`Console / Test (1/3)` failed"
 
     def test_should_count_the_other_failed_jobs(self) -> None:
-        text = reason(entry(1, "UNMERGEABLE"), run(), ["A", "B", "C"])
+        text = reason(run(), [], ["A", "B", "C"])
         assert text == "`A` failed (+2 more)"
 
     def test_should_name_the_job_of_a_run_cancelled_after_it_failed(self) -> None:
-        text = reason(entry(1, "UNMERGEABLE"), run(conclusion="cancelled"), ["A"])
+        text = reason(run(conclusion="cancelled"), [], ["A"])
         assert text == "`A` failed"
 
     def test_should_give_the_real_conclusion_without_failed_jobs(self) -> None:
-        text = reason(entry(1, "UNMERGEABLE"), run(conclusion="startup_failure"), [])
+        text = reason(run(conclusion="startup_failure"), [], [])
         assert text == "CI ended `startup_failure`"
 
     def test_should_name_another_check_when_ci_passed(self) -> None:
-        text = reason(entry(1, "UNMERGEABLE"), run(conclusion="success"), [])
+        text = reason(run(conclusion="success"), [], [])
         assert "another required check" in text
 
 
@@ -280,9 +318,16 @@ class FakeAPI:
         self.queued = False
         self.refuse: set[str] = set()
         self.comments: list[str] = []
+        self.gates: dict[str, dict[str, Any]] = {}
+        self.gate_reads: list[str] = []
 
     def read(self, *args: str) -> str:
         path = args[0]
+        if path == "graphql" and "object(oid" in args[2]:
+            sha = args[-1].removeprefix("oid=")
+            self.gate_reads.append(sha)
+            commit = self.gates.get(sha, gate("Review gate", "SUCCESS"))
+            return json.dumps({"data": {"repository": {"object": commit}}})
         if path == "graphql" and "mergeQueueEntry" in args[2]:
             pull = {"mergeQueueEntry": {"position": 1} if self.queued else None}
             return json.dumps({"data": {"repository": {"pullRequest": pull}}})
@@ -388,6 +433,23 @@ class TestSweep:
         assert line.text.startswith("Removed #10001:")
         dequeue, _ = api.writes
         assert dequeue[-1] == "id=PR_1"
+
+    def test_should_remove_an_entry_whose_gate_failed(self) -> None:
+        api = FakeAPI([entry(1, "MERGEABLE"), entry(2, "UNMERGEABLE")], {})
+        api.gates["sha2"] = gate("CodeQL gate", "FAILURE")
+        line = sweep(api.read, api.write, api.write, REPO, NOW)
+        assert line == Line(
+            "Removed #10002: `CodeQL gate` failed. "
+            f"https://github.com/{REPO}/pull/10002",
+            act=False,
+        )
+        assert api.gate_reads == ["sha2"]
+
+    def test_should_read_the_gates_of_only_the_entry_it_checks(self) -> None:
+        entries = [entry(i, "AWAITING_CHECKS") for i in range(1, 60)]
+        api = FakeAPI([*entries, entry(60, "UNMERGEABLE")], {"sha60": run()})
+        assert sweep(api.read, api.write, api.write, REPO, NOW) is not None
+        assert api.gate_reads == ["sha60"]
 
     def test_should_comment_after_a_failed_dequeue_that_landed(self) -> None:
         api = FakeAPI([entry(4, "UNMERGEABLE")], {"sha4": run()})
@@ -551,6 +613,7 @@ class TestSweep:
         assert dequeue[-1] == "id=PR_2"
         assert comment[0] == f"repos/{REPO}/issues/10002/comments"
         assert comment[-1] == ORPHAN_BODY
+        assert api.gate_reads == []
 
     def test_should_remove_an_orphan_that_also_conflicts(self) -> None:
         orphan = entry(2, "UNMERGEABLE", base="a", mergeable="CONFLICTING")
@@ -626,6 +689,7 @@ class TestSweep:
         assert api.writes == [
             (f"repos/{REPO}/actions/runs/7/rerun-failed-jobs", "-X", "POST")
         ]
+        assert api.gate_reads == ["sha4"]
 
     def test_should_remove_after_the_last_infrastructure_rerun(self) -> None:
         jobs = [job(TURN, "failure", OLD)]
@@ -693,7 +757,7 @@ class TestMain:
         out = capsys.readouterr()
         assert out.out == ""
         assert out.err.startswith("Removed #10001")
-        assert calls == [(True, None), (False, None), (False, None)]
+        assert calls == [(True, None), (True, None), (False, None), (False, None)]
 
     def test_should_print_a_stacked_entry_that_holds_the_queue_for_slack(
         self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
@@ -738,3 +802,11 @@ def test_gh_should_call_gh_api_without_retries(
     monkeypatch.setenv("PATH", f"{gh.bin_dir}:{os.environ['PATH']}")
     assert json.loads(pull_unmergeable._gh("graphql", retry=False)) == {"ok": True}
     assert gh.calls() == [["api", "graphql"]]
+
+
+def test_queue_query_should_read_no_checks_of_each_entry() -> None:
+    """The checks of each entry exceed the resource limits of GitHub in a long
+    queue."""
+    assert "checkSuites" not in QUERY
+    assert "checkRuns" not in QUERY
+    assert "status" not in QUERY

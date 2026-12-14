@@ -27,7 +27,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/filter"
-	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -36,11 +35,6 @@ var (
 	chassisType = resource.ID{Type: resource.TypeNIChassis}
 	deviceType  = resource.ID{Type: resource.TypeNIDevice}
 	statusType  = resource.ID{Type: resource.TypeStatus}
-	allWrites   = []access.Action{
-		access.ActionCreate,
-		access.ActionUpdate,
-		access.ActionDelete,
-	}
 )
 
 var _ = Describe("Service", func() {
@@ -50,7 +44,7 @@ var _ = Describe("Service", func() {
 	// grantWrites lets u write any NI chassis, its status, and the rack it sits on.
 	grantWrites := func(ctx SpecContext, r rack.Key) {
 		GinkgoHelper()
-		testutil.Grant(ctx, db, svc, u, allWrites, chassisType, statusType)
+		testutil.Grant(ctx, db, svc, u, testutil.Writes(), chassisType, statusType)
 		testutil.Grant(
 			ctx,
 			db,
@@ -159,16 +153,7 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Create", func() {
-		It("Should fail a replay of a record that no longer exists", func(
-			ctx SpecContext,
-		) {
-			tx := DeferClose(db.OpenTx())
-			Expect(apiSvc.Replay().Retrieve(
-				ctx,
-				tx,
-				gorp.IdempotencyRecord[uuid.UUID]{Keys: []uuid.UUID{uuid.New()}},
-			)).Error().To(MatchError(query.ErrNotFound))
-		})
+		testutil.ItFailsMissingReplay(&db, &apiSvc)
 
 		It(
 			"Should replay a create that carries an idempotency key",

@@ -34,11 +34,6 @@ import (
 var (
 	deviceType = resource.ID{Type: resource.TypeLabjackDevice}
 	statusType = resource.ID{Type: resource.TypeStatus}
-	allWrites  = []access.Action{
-		access.ActionCreate,
-		access.ActionUpdate,
-		access.ActionDelete,
-	}
 )
 
 var _ = Describe("Service", func() {
@@ -70,7 +65,7 @@ var _ = Describe("Service", func() {
 	// grantWrites lets u write any LabJack device, its status, and the rack it sits on.
 	grantWrites := func(ctx SpecContext, r rack.Key) {
 		GinkgoHelper()
-		testutil.Grant(ctx, db, svc, u, allWrites, deviceType, statusType)
+		testutil.Grant(ctx, db, svc, u, testutil.Writes(), deviceType, statusType)
 		testutil.Grant(
 			ctx,
 			db,
@@ -148,16 +143,7 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Create", func() {
-		It("Should fail a replay of a record that no longer exists", func(
-			ctx SpecContext,
-		) {
-			tx := DeferClose(db.OpenTx())
-			Expect(apiSvc.Replay().Retrieve(
-				ctx,
-				tx,
-				gorp.IdempotencyRecord[uuid.UUID]{Keys: []uuid.UUID{uuid.New()}},
-			)).Error().To(MatchError(query.ErrNotFound))
-		})
+		testutil.ItFailsMissingReplay(&db, &apiSvc)
 
 		It(
 			"Should replay a create that carries an idempotency key",

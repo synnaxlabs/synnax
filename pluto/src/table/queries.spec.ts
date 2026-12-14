@@ -382,6 +382,22 @@ describe("table queries", () => {
       });
     };
 
+    // Renders a new table with its dispatch, undo, and redo hooks, and waits for it.
+    const renderDispatch = async () => {
+      const created = await createTable();
+      const { result } = await renderHookSuspended(
+        () => ({
+          retrieve: Table.use({ key: created.key }),
+          dispatch: Table.useDispatch(),
+          undo: Table.useUndo({ key: created.key }),
+          redo: Table.useRedo({ key: created.key }),
+        }),
+        { wrapper },
+      );
+      await waitFor(() => expect(result.current.retrieve).not.toBeNull());
+      return { created, result };
+    };
+
     it("should apply a dispatched action and update the cached table", async () => {
       const created = await createTable();
       const { result } = await renderHookSuspended(
@@ -404,16 +420,7 @@ describe("table queries", () => {
     });
 
     it("should restore prior state after a set_cell dispatch is undone", async () => {
-      const created = await createTable();
-      const { result } = await renderHookSuspended(
-        () => ({
-          retrieve: Table.use({ key: created.key }),
-          dispatch: Table.useDispatch(),
-          undo: Table.useUndo({ key: created.key }),
-        }),
-        { wrapper },
-      );
-      await waitFor(() => expect(result.current.retrieve).not.toBeNull());
+      const { created, result } = await renderDispatch();
       await act(async () => {
         await result.current.dispatch.dispatchAsync({
           key: created.key,
@@ -437,17 +444,7 @@ describe("table queries", () => {
     });
 
     it("should re-apply a set_cell dispatch after undo and redo", async () => {
-      const created = await createTable();
-      const { result } = await renderHookSuspended(
-        () => ({
-          retrieve: Table.use({ key: created.key }),
-          dispatch: Table.useDispatch(),
-          undo: Table.useUndo({ key: created.key }),
-          redo: Table.useRedo({ key: created.key }),
-        }),
-        { wrapper },
-      );
-      await waitFor(() => expect(result.current.retrieve).not.toBeNull());
+      const { created, result } = await renderDispatch();
       await act(async () => {
         await result.current.dispatch.dispatchAsync({
           key: created.key,
@@ -475,16 +472,7 @@ describe("table queries", () => {
     });
 
     it("should coalesce successive set_cell dispatches on the same cell into one undo step", async () => {
-      const created = await createTable();
-      const { result } = await renderHookSuspended(
-        () => ({
-          retrieve: Table.use({ key: created.key }),
-          dispatch: Table.useDispatch(),
-          undo: Table.useUndo({ key: created.key }),
-        }),
-        { wrapper },
-      );
-      await waitFor(() => expect(result.current.retrieve).not.toBeNull());
+      const { created, result } = await renderDispatch();
       // Sent at once: a wait for each round trip can outlast the coalesce window.
       await act(async () => {
         await Promise.all(
@@ -506,16 +494,7 @@ describe("table queries", () => {
     });
 
     it("should not coalesce set_cell dispatches across different cells", async () => {
-      const created = await createTable();
-      const { result } = await renderHookSuspended(
-        () => ({
-          retrieve: Table.use({ key: created.key }),
-          dispatch: Table.useDispatch(),
-          undo: Table.useUndo({ key: created.key }),
-        }),
-        { wrapper },
-      );
-      await waitFor(() => expect(result.current.retrieve).not.toBeNull());
+      const { created, result } = await renderDispatch();
       await act(async () => {
         await result.current.dispatch.dispatchAsync({
           key: created.key,
@@ -548,16 +527,7 @@ describe("table queries", () => {
     });
 
     it("should coalesce successive resize_row dispatches under the resize kind", async () => {
-      const created = await createTable();
-      const { result } = await renderHookSuspended(
-        () => ({
-          retrieve: Table.use({ key: created.key }),
-          dispatch: Table.useDispatch(),
-          undo: Table.useUndo({ key: created.key }),
-        }),
-        { wrapper },
-      );
-      await waitFor(() => expect(result.current.retrieve).not.toBeNull());
+      const { created, result } = await renderDispatch();
       // Sent at once: a wait for each round trip can outlast the coalesce window.
       await act(async () => {
         await Promise.all(

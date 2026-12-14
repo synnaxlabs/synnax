@@ -1035,7 +1035,7 @@ var _ = Describe("Compiler", func() {
 			debug := mod.ExportedFunction("debug")
 			Expect(debug).ToNot(BeNil())
 
-			Expect(debug.Call(ctx, 10, 3)).ToNot(BeNil())
+			Expect(debug.Call(ctx, 10, 3)).To(BeEmpty())
 
 			mem := mod.Memory()
 			dirtyFlags, ok := mem.ReadUint64Le(0x1000)
@@ -1119,7 +1119,7 @@ var _ = Describe("Compiler", func() {
 
 			// Call with value > 50 - should set high output
 			results := MustSucceed(classifier.Call(ctx, 75))
-			Expect(results).ToNot(BeNil())
+			Expect(results).To(BeEmpty())
 
 			// Read memory to check outputs
 			// Memory layout: [dirty_flags:i64][high:i64][low:i64]
@@ -1134,7 +1134,7 @@ var _ = Describe("Compiler", func() {
 
 			// Call with value <= 50 - should set low output
 			results = MustSucceed(classifier.Call(ctx, 25))
-			Expect(results).ToNot(BeNil())
+			Expect(results).To(BeEmpty())
 
 			dirtyFlags, ok = mem.ReadUint64Le(0x1000)
 			Expect(ok).To(BeTrue())
@@ -1165,7 +1165,7 @@ var _ = Describe("Compiler", func() {
 
 			// Test x > y case
 			results := MustSucceed(router.Call(ctx, 10, 3))
-			Expect(results).ToNot(BeNil())
+			Expect(results).To(BeEmpty())
 
 			mem := mod.Memory()
 			dirtyFlags, ok := mem.ReadUint64Le(0x1000)
@@ -1184,7 +1184,7 @@ var _ = Describe("Compiler", func() {
 
 			// Test x == y case
 			results = MustSucceed(router.Call(ctx, 5, 5))
-			Expect(results).ToNot(BeNil())
+			Expect(results).To(BeEmpty())
 
 			dirtyFlags, ok = mem.ReadUint64Le(0x1000)
 			Expect(ok).To(BeTrue())
@@ -1211,7 +1211,7 @@ var _ = Describe("Compiler", func() {
 			Expect(converter).ToNot(BeNil())
 
 			results := MustSucceed(converter.Call(ctx, 100))
-			Expect(results).ToNot(BeNil())
+			Expect(results).To(BeEmpty())
 
 			mem := mod.Memory()
 			dirtyFlags, ok := mem.ReadUint64Le(0x1000)
@@ -1244,7 +1244,7 @@ var _ = Describe("Compiler", func() {
 			divMod := mod.ExportedFunction("divMod")
 			Expect(divMod).ToNot(BeNil())
 			results := MustSucceed(divMod.Call(ctx, 17, 5))
-			Expect(results).ToNot(BeNil())
+			Expect(results).To(BeEmpty())
 
 			mem := mod.Memory()
 			dirtyFlags := MustBeOk(mem.ReadUint64Le(0x1000))
