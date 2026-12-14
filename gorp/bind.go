@@ -223,8 +223,6 @@ type sink[K Key, E Entry[K]] struct {
 	// values is the slice that BindValues bound or the value that BindValue bound, or
 	// nil.
 	values valueBind[E]
-	// one is true when values is one value.
-	one bool
 	// cur points to the last candidate.
 	cur *E
 	// scratch holds the pointer to the last candidate.
@@ -243,6 +241,8 @@ type sink[K Key, E Entry[K]] struct {
 	kept int
 	// direct is true when the candidate decodes straight into the bound value.
 	direct bool
+	// one is true when values is one value.
+	one bool
 }
 
 // bind sets a zero sink to keep candidates in the binding of entries. A direct sink
