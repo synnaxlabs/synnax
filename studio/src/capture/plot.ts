@@ -42,8 +42,9 @@ export interface AddChannelsOptions {
 }
 
 /**
- * addChannels opens the plot's Data tab and selects channels onto an axis, as
- * recorded input. Mirrors `add_channels` in `integration/console/plot.py`.
+ * addChannels opens the visualization toolbar and selects channels onto an axis, as
+ * recorded input. Mirrors `add_channels` in `integration/console/plot.py`, but opens
+ * the toolbar drawer instead of clicking the Data tab.
  */
 export const addChannels = async (
   session: CaptureSession,
