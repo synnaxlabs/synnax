@@ -47,7 +47,7 @@ func openStretchEngine(
 	ack crash.Ack,
 ) func(context.Context, xfs.FS) (crash.Engine, error) {
 	return func(ctx context.Context, fs xfs.FS) (crash.Engine, error) {
-		e, err := newTakeoverEngine(ctx, fs, ack, smallLog)
+		e, err := newTakeoverEngine(ctx, fs, ack)
 		if err != nil {
 			return nil, err
 		}
@@ -172,8 +172,8 @@ func seconds(secs ...int) []telem.TimeStamp {
 	return stamps
 }
 
-// span returns a stamp at each second from first to last.
-func span(first, last int) []telem.TimeStamp {
+// everySecond returns a stamp at each second from first to last.
+func everySecond(first, last int) []telem.TimeStamp {
 	secs := make([]int, 0, last-first+1)
 	for s := first; s <= last; s++ {
 		secs = append(secs, s)
@@ -260,7 +260,7 @@ func writeSpan(
 	first, last int,
 ) []telem.Alignment {
 	GinkgoHelper()
-	stamps := span(first, last)
+	stamps := everySecond(first, last)
 	fr := stretchFrame(stamps, make([]byte, len(stamps)))
 	live, _ := MustSucceed2(w.Write(ctx, fr, nil))
 	return aligned(live)
@@ -293,10 +293,12 @@ var _ = Describe("Stretch check", func() {
 	It("Should continue the stretch of a clean session in the next session on its "+
 		"clock, in one read series per channel", func(ctx SpecContext) {
 		e := open(ctx)
-		first := stretchSession(ctx, e.db, span(1, 10))
+		first := stretchSession(ctx, e.db, everySecond(1, 10))
 		n := first[0].DomainIndex()
 		Expect(first).To(Equal(stretch(n, 0, 10)))
-		Expect(stretchSession(ctx, e.db, span(13, 15))).To(Equal(stretch(n, 10, 3)))
+		Expect(
+			stretchSession(ctx, e.db, everySecond(13, 15)),
+		).To(Equal(stretch(n, 10, 3)))
 		fr := MustSucceed(e.db.Read(ctx, telem.TimeRangeMax, takeoverKeys...))
 		Expect(aligned(fr)).To(Equal(stretch(n, 0, 13)))
 		for _, key := range takeoverKeys {
@@ -304,8 +306,9 @@ var _ = Describe("Stretch check", func() {
 		}
 	})
 
-	DescribeTable("Should continue a stretch only in a session that starts within 3 "+
-		"of its last steps after its last stamp",
+	DescribeTable(
+		"Should continue a stretch only in a session that starts within 3 "+
+			"of its last steps after its last stamp",
 		func(
 			ctx SpecContext,
 			stamps []telem.TimeStamp,
@@ -323,9 +326,14 @@ var _ = Describe("Stretch check", func() {
 			}
 			Expect(stored(ctx, e.db)).To(Equal(append(first, second...)))
 		},
-		Entry("1 step after", span(1, 10), 11*telem.SecondTS, true),
-		Entry("3 steps after", span(1, 10), 13*telem.SecondTS, true),
-		Entry("3 steps and a tick after", span(1, 10), 13*telem.SecondTS+1, false),
+		Entry("1 step after", everySecond(1, 10), 11*telem.SecondTS, true),
+		Entry("3 steps after", everySecond(1, 10), 13*telem.SecondTS, true),
+		Entry(
+			"3 steps and a tick after",
+			everySecond(1, 10),
+			13*telem.SecondTS+1,
+			false,
+		),
 		Entry("3 long last steps after", seconds(1, 2, 3, 10), 31*telem.SecondTS, true),
 		Entry(
 			"3 short last steps and a tick after",
@@ -343,7 +351,7 @@ var _ = Describe("Stretch check", func() {
 		MustSucceed2(w.Commit(ctx, nil))
 		writeSpan(ctx, w, 11, 12)
 		Expect(w.Close()).To(Succeed())
-		second := stretchSession(ctx, e.db, span(13, 14))
+		second := stretchSession(ctx, e.db, everySecond(13, 14))
 		started(second, first[0].DomainIndex())
 		Expect(stored(ctx, e.db)).To(Equal(append(first, second...)))
 	})
@@ -355,7 +363,7 @@ var _ = Describe("Stretch check", func() {
 			first := writeSpan(ctx, w, 1, 10)
 			Expect(w.EndDomain(ctx, nil)).To(BeFalse())
 			Expect(w.Close()).To(Succeed())
-			second := stretchSession(ctx, e.db, span(11, 12))
+			second := stretchSession(ctx, e.db, everySecond(11, 12))
 			started(second, first[0].DomainIndex())
 			Expect(stored(ctx, e.db)).To(Equal(append(first, second...)))
 		})
@@ -372,7 +380,7 @@ var _ = Describe("Stretch check", func() {
 		MustSucceed2(w.Commit(ctx, nil))
 		Expect(w.Close()).To(Succeed())
 		n := second[0].DomainIndex()
-		third := stretchSession(ctx, e.db, span(11, 12))
+		third := stretchSession(ctx, e.db, everySecond(11, 12))
 		Expect(third).To(Equal(stretch(n, 5, 2)))
 		Expect(stored(ctx, e.db)).To(Equal(slices.Concat(first, second, third)))
 	})
@@ -380,11 +388,11 @@ var _ = Describe("Stretch check", func() {
 	It("Should take a new number at the first session after a reopen, and continue it "+
 		"in the next session", func(ctx SpecContext) {
 		e := open(ctx)
-		first := stretchSession(ctx, e.db, span(1, 10))
+		first := stretchSession(ctx, e.db, everySecond(1, 10))
 		Expect(e.reopen(ctx)).To(Succeed())
-		second := stretchSession(ctx, e.db, span(11, 12))
+		second := stretchSession(ctx, e.db, everySecond(11, 12))
 		started(second, first[0].DomainIndex())
-		third := stretchSession(ctx, e.db, span(13, 14))
+		third := stretchSession(ctx, e.db, everySecond(13, 14))
 		Expect(third).To(Equal(stretch(second[0].DomainIndex(), 2, 2)))
 		Expect(stored(ctx, e.db)).To(Equal(slices.Concat(first, second, third)))
 	})
@@ -392,10 +400,10 @@ var _ = Describe("Stretch check", func() {
 	It("Should take a new number in a session before the last stamp of the clock, and "+
 		"in the session after it at the end of the clock", func(ctx SpecContext) {
 		e := open(ctx)
-		first := stretchSession(ctx, e.db, span(100, 110))
-		back := stretchSession(ctx, e.db, span(10, 20))
+		first := stretchSession(ctx, e.db, everySecond(100, 110))
+		back := stretchSession(ctx, e.db, everySecond(10, 20))
 		started(back, first[0].DomainIndex())
-		next := stretchSession(ctx, e.db, span(111, 112))
+		next := stretchSession(ctx, e.db, everySecond(111, 112))
 		started(next, first[0].DomainIndex(), back[0].DomainIndex())
 		Expect(stored(ctx, e.db)).To(Equal(slices.Concat(back, first, next)))
 	})
@@ -425,7 +433,7 @@ var _ = Describe("Stretch check", func() {
 			failing.Store(true)
 			Expect(w.Close()).To(MatchError(syscall.EIO))
 			failing.Store(false)
-			second := stretchSession(ctx, e.db, span(11, 12))
+			second := stretchSession(ctx, e.db, everySecond(11, 12))
 			started(second, first[0].DomainIndex())
 			Expect(stored(ctx, e.db)).To(Equal(second))
 		})
@@ -436,14 +444,14 @@ var _ = Describe("Stretch check", func() {
 		fs := segSyncFS{FS: xfs.NewMem(), failing: failing}
 		e := MustSucceed(newTakeoverEngine(ctx, fs, crash.Durable))
 		DeferCleanup(e.Close)
-		first := stretchSession(ctx, e.db, span(1, 10))
+		first := stretchSession(ctx, e.db, everySecond(1, 10))
 		w := openAt(ctx, e.db, 50)
 		writeSpan(ctx, w, 50, 60)
 		MustSucceed2(w.Commit(ctx, nil))
 		failing.Store(true)
 		Expect(w.Close()).To(MatchError(syscall.EIO))
 		failing.Store(false)
-		third := stretchSession(ctx, e.db, span(11, 12))
+		third := stretchSession(ctx, e.db, everySecond(11, 12))
 		started(third, first[0].DomainIndex())
 		Expect(stored(ctx, e.db)).To(Equal(append(first, third...)))
 	})
@@ -461,8 +469,28 @@ var _ = Describe("Stretch check", func() {
 		Expect(w.Sync(ctx)).To(MatchError(syscall.EIO))
 		failing.Store(false)
 		Expect(w.Close()).To(MatchError(syscall.EIO))
-		second := stretchSession(ctx, e.db, span(11, 12))
+		second := stretchSession(ctx, e.db, everySecond(11, 12))
 		started(second, first[0].DomainIndex())
+		Expect(stored(ctx, e.db)).To(Equal(second))
+	})
+
+	It("Should take a stored number in the session after an unstored one", func(
+		ctx SpecContext,
+	) {
+		e := open(ctx)
+		w := MustSucceed(e.db.OpenWriter(ctx, cesium.WriterConfig{
+			Start:    telem.SecondTS,
+			Channels: takeoverKeys,
+			Clock:    takeoverClock,
+			Unstored: true,
+		}))
+		streamed := writeSpan(ctx, w, 1, 10)
+		MustSucceed2(w.Commit(ctx, nil))
+		Expect(w.Close()).To(Succeed())
+		Expect(streamed[0].DomainIndex()).To(BeNumerically(">=", telem.LeadingDomain))
+		second := stretchSession(ctx, e.db, everySecond(11, 12))
+		started(second, streamed[0].DomainIndex())
+		Expect(second[0].DomainIndex()).To(BeNumerically("<", telem.LeadingDomain))
 		Expect(stored(ctx, e.db)).To(Equal(second))
 	})
 
@@ -476,7 +504,7 @@ var _ = Describe("Stretch check", func() {
 		text := strings.Repeat("x", 200_000)
 		// The first session passes the cap, so the second starts a new text segment.
 		live := make([]telem.Alignment, 0, 8)
-		for _, stamps := range [][]telem.TimeStamp{span(1, 6), span(7, 8)} {
+		for _, stamps := range [][]telem.TimeStamp{everySecond(1, 6), everySecond(7, 8)} {
 			column := make([]string, len(stamps))
 			for i := range column {
 				column[i] = text

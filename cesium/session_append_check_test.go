@@ -11,8 +11,6 @@ package cesium_test
 
 import (
 	"math/rand/v2"
-	"strconv"
-	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -22,49 +20,21 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-// sessionSegments returns the names of the segment files of key on fs.
-func sessionSegments(fs xfs.FS, key cesium.ChannelKey) []string {
-	GinkgoHelper()
-	var names []string
-	for _, info := range MustSucceed(fs.List(strconv.FormatUint(uint64(key), 10))) {
-		if strings.HasSuffix(info.Name(), ".seg") {
-			names = append(names, info.Name())
-		}
-	}
-	return names
-}
-
 var _ = Describe("Check: writer sessions on one clock on the pointer log", func() {
 	It("Should append each session to the open segments that the one before left",
 		func(ctx SpecContext) {
 			const idx, data = cesium.ChannelKey(1), cesium.ChannelKey(2)
 			keys := []cesium.ChannelKey{idx, data}
 			fs := xfs.NewMem()
-			db := MustSucceed(cesium.Open(
+			db := MustOpen(cesium.Open(
 				ctx,
 				"",
 				cesium.WithFS(fs),
 				cesium.WithPointerLog(),
 				cesium.WithRandom(rand.NewPCG(1, 2)),
 			))
-			stop := StartRun(db.Run)
-			DeferCleanup(func() {
-				stop()
-				Expect(db.Close()).To(Succeed())
-			})
-			Expect(db.CreateChannel(
-				ctx,
-				cesium.Channel{
-					Key:      idx,
-					IsIndex:  true,
-					DataType: telem.TimestampT,
-				},
-				cesium.Channel{
-					Key:      data,
-					Index:    idx,
-					DataType: telem.Int64T,
-				},
-			)).To(Succeed())
+			StartRun(db.Run)
+			createWithIndex(ctx, db, idx, data, telem.Int64T)
 			for _, s := range []telem.TimeStamp{10, 20, 30} {
 				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 					Channels: keys,
@@ -80,7 +50,7 @@ var _ = Describe("Check: writer sessions on one clock on the pointer log", func(
 			}
 			Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).Get(data).Len()).
 				To(Equal(int64(6)))
-			Expect(sessionSegments(fs, idx)).To(HaveLen(1))
-			Expect(sessionSegments(fs, data)).To(HaveLen(1))
+			Expect(segments(fs, idx)).To(HaveLen(1))
+			Expect(segments(fs, data)).To(HaveLen(1))
 		})
 })
