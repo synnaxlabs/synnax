@@ -29,15 +29,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import type { FC, PropsWithChildren, ReactElement } from "react";
-import {
-  afterEach,
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  onTestFinished,
-} from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, onTestFinished } from "vitest";
 
 import { Errors } from "@/errors";
 import { Panel } from "@/panel";
@@ -79,7 +71,6 @@ const newResourceTab = (id: resource.ID): panel.ResourceTab => ({
 });
 
 describe("Panel queries", () => {
-  let controller: AbortController;
   let wrapper: FC<PropsWithChildren>;
   // Panel creation requires a parent; panels whose project is irrelevant to the
   // test at hand share this one.
@@ -89,11 +80,7 @@ describe("Panel queries", () => {
     defaultProject = await createPanelProject(client);
   });
   beforeEach(async () => {
-    controller = new AbortController();
     wrapper = await createAsyncSynnaxWrapper({ client });
-  });
-  afterEach(() => {
-    controller.abort();
   });
 
   const createPanel = async (): Promise<panel.Panel> =>
