@@ -54,6 +54,7 @@ const Search = (): ReactElement => {
       </Button.Button>
     );
   const invalid = Base.search.invalid(search);
+  const searchedTo = Base.useSearchedTo();
   return (
     <Flex.Box
       y
@@ -112,6 +113,11 @@ const Search = (): ReactElement => {
         </Button.Button>
       </Flex.Box>
       {invalid && <Input.HelpText variant="error">Invalid regex</Input.HelpText>}
+      {searchedTo !== "" && (
+        <Text.Text level="small" color={9}>
+          Searched back to {searchedTo}
+        </Text.Text>
+      )}
     </Flex.Box>
   );
 };
@@ -125,7 +131,7 @@ export const Controls = (): ReactElement => {
     dispatch(Session.Log.setHold({ key, hold }));
   };
   return (
-    <Vis.Controls>
+    <Vis.Controls x align="start">
       <Search />
       <Button.Toggle
         value={hold}

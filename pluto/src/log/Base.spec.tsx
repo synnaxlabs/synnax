@@ -89,14 +89,19 @@ describe("log/Base", () => {
       expect(screen.getByText("No log entries")).toBeDefined();
     });
 
-    it("should show how far back a filtered log has searched", () => {
+    it("should give its children how far back a filtered log has searched", () => {
+      const SearchedTo = (): ReactElement => <span>to {Log.useSearchedTo()}.</span>;
       setupAether({ empty: false, searchedTo: "86400000000000" });
-      const { rerender } = renderLog({ timeZone: "UTC" });
+      const { rerender } = renderLog({ timeZone: "UTC", children: <SearchedTo /> });
       const time = new TimeStamp(86400000000000n).toString("dateTime", "UTC");
-      expect(screen.getByText(/Searched back to/).textContent).toContain(time);
+      expect(screen.getByText(/^to /).textContent).toBe(`to ${time}.`);
       setupAether({ empty: false, searchedTo: "" });
-      rerender(<Log.Base />);
-      expect(screen.queryByText(/Searched back to/)).toBeNull();
+      rerender(
+        <Log.Base timeZone="UTC">
+          <SearchedTo />
+        </Log.Base>,
+      );
+      expect(screen.getByText(/^to /).textContent).toBe("to .");
     });
 
     it("should expose the log role", () => {
