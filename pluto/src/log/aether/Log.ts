@@ -13,7 +13,6 @@ import { array, box, color, deep, type destructor, text, xy } from "@synnaxlabs/
 import * as z from "zod";
 
 import { aether } from "@/aether/aether";
-import { formatsOf } from "@/log/aether/format";
 import {
   drawRows,
   drawScrollbar,
@@ -22,6 +21,7 @@ import {
   type Paint,
   paletteOf,
 } from "@/log/aether/draw";
+import { formatsOf } from "@/log/aether/format";
 import {
   type Anchors,
   anchorsOf,

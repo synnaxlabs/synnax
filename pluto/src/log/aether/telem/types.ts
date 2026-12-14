@@ -10,8 +10,8 @@
 import type { channel, TimeRange, TimeStamp } from "@synnaxlabs/client";
 import * as z from "zod";
 
-import { type Format } from "@/log/aether/format";
-import { type Search } from "@/log/aether/search";
+import type { Format } from "@/log/aether/format";
+import type { Search } from "@/log/aether/search";
 import { telem } from "@/telem/aether";
 
 export interface LogEntry {
