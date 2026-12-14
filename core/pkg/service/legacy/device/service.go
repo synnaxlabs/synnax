@@ -123,7 +123,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			ctx,
 			signals.TableConfig[Key, Device]{
 				Changes:  s.table.Changes,
-				Resource: ResourceID,
+				Resource: resourceID,
 			},
 		); !ok(err, nil) {
 			return nil, err
