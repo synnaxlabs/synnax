@@ -681,6 +681,7 @@ var _ = Describe("Run", func() {
 			Task:             taskSvc,
 			MatchTasks:       arcTaskSvc.MatchArcs,
 			Status:           statusSvc,
+			Calculation:      calculationSvc,
 			ImEx:             imex.NewService(),
 			TaskSyncDebounce: 5 * telem.Millisecond,
 		}))
