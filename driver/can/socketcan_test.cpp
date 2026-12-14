@@ -675,8 +675,8 @@ TEST_F(KernelTest, RecoversWhenKernelKeepsState) {
 /// counters, because it then keeps the state itself.
 TEST_F(KernelTest, KeepsStateWithNoSignOfRecovery) {
     struct Case {
-        ErrorState state;
-        std::uint32_t bus_errors;
+        ErrorState state = ErrorState::ACTIVE;
+        std::uint32_t bus_errors = 0;
         std::optional<ErrorCounters> errors;
     };
     for (const auto &c: {
