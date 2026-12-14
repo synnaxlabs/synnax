@@ -1636,13 +1636,23 @@ read over that range, and the next conversion drops the samples of each pointer 
 file is gone, with a warning that names it. An index pointer stays as a mark with no
 stamps, so the data of another key in its range is cut too, and no sample takes the
 stamps of a later pointer. No delete and no start removes `.undone` files: a person
-deletes them by hand once their telemetry is not needed. The undo of an update that has
-not committed leaves no `.undone` file of its own conversion: no client reached the
-data, and a first start that fails or is stopped again and again would leave up to 1.5
-GB each time. Such an undo removes the new files in place of the rename, only when the
-metadata backup holds no database identity and the live metadata store holds that of the
-newest head, which proves that this update converted. In each other case, and in the
-undo of 0.63, it renames.
+deletes them by hand once their telemetry is not needed. A first start that fails or is
+stopped again and again would leave up to 1.5 GB of `.undone` files each time, from a
+conversion that no client used. So the undo of the new binary removes the new files in
+place of the rename, in the same order, in two cases:
+
+- The conversion did not reach its commit point. The root holds no head but head 1,
+  whose header sector is missing or zeros, and no log but 1 and 2, neither with a frame,
+  and no channel directory holds a segment file. Steps 5 and 6 of §9 leave exactly that,
+  and it holds no acked byte (§5.5 step 2).
+- The update wrote its database identity and has not committed. The metadata backup
+  holds no identity, and the live metadata store holds that of the newest head, which
+  proves that this update converted.
+
+A stop between the two, after the commit point and before the identity write, still
+renames and leaves one set of `.undone` files: a root with acked samples under a
+restored metadata store looks the same. Each other undo renames too, and so does every
+undo of 0.63.
 
 ### 9.1 What is owed
 
