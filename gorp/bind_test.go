@@ -43,16 +43,16 @@ func optionalEntries(n int) []optionalEntry {
 	return entries
 }
 
-func evenID[E interface{ GorpKey() int32 }](_ gorp.Context, e *E) (bool, error) {
-	return (*e).GorpKey()%2 == 0, nil
+func evenID[E interface{ GorpKey() int32 }](_ gorp.Context, e E) (bool, error) {
+	return e.GorpKey()%2 == 0, nil
 }
 
-func hasNoOptional(_ gorp.Context, e *optionalEntry) (bool, error) {
+func hasNoOptional(_ gorp.Context, e optionalEntry) (bool, error) {
 	return e.Optional == "", nil
 }
 
-func pointerHasNoOptional(_ gorp.Context, e **optionalEntry) (bool, error) {
-	return (*e).Optional == "", nil
+func pointerHasNoOptional(_ gorp.Context, e *optionalEntry) (bool, error) {
+	return e.Optional == "", nil
 }
 
 var _ = Describe("Decoding into the caller's values", func() {
@@ -71,7 +71,7 @@ var _ = Describe("Decoding into the caller's values", func() {
 			Exec(ctx, db)).To(Succeed())
 		score = gorp.NewSortedIndex(
 			"score",
-			func(e **optionalEntry) int64 { return (*e).Score },
+			func(e *optionalEntry) int64 { return e.Score },
 		)
 		pointers = MustOpen(gorp.OpenTable(
 			ctx,
@@ -195,8 +195,8 @@ var _ = Describe("Decoding into the caller's values", func() {
 				var e *optionalEntry
 				Expect(pointers.NewRetrieve().
 					Where(keys(1, 2, 3)).
-					Where(gorp.Match(func(_ gorp.Context, e **optionalEntry) (bool, error) {
-						return (*e).ID != 3, nil
+					Where(gorp.Match(func(_ gorp.Context, e *optionalEntry) (bool, error) {
+						return e.ID != 3, nil
 					})).
 					Entry(&e).
 					Exec(ctx, db)).To(Succeed())
@@ -271,12 +271,12 @@ var _ = Describe("Decoding into the caller's values", func() {
 
 		It("Should report whether a scan finds an entry", func(ctx SpecContext) {
 			Expect(gorp.NewRetrieve[int32, optionalEntry]().
-				Where(gorp.Match(func(_ gorp.Context, e *optionalEntry) (bool, error) {
+				Where(gorp.Match(func(_ gorp.Context, e optionalEntry) (bool, error) {
 					return e.ID > 40, nil
 				})).
 				Exists(ctx, db)).To(BeFalse())
 			Expect(gorp.NewRetrieve[int32, optionalEntry]().
-				Where(gorp.Match(func(_ gorp.Context, e *optionalEntry) (bool, error) {
+				Where(gorp.Match(func(_ gorp.Context, e optionalEntry) (bool, error) {
 					return e.ID == 40, nil
 				})).
 				Exists(ctx, db)).To(BeTrue())
@@ -401,7 +401,7 @@ var _ = Describe("Decoding into the caller's values", func() {
 	Describe("Create", func() {
 		It("Should create one bound entry", func(ctx SpecContext) {
 			Expect(pointers.NewCreate().
-				Entry(new(&optionalEntry{ID: 41})).
+				Entry(&optionalEntry{ID: 41}).
 				Exec(ctx, db)).To(Succeed())
 			var e optionalEntry
 			Expect(gorp.NewRetrieve[int32, optionalEntry]().
@@ -413,7 +413,7 @@ var _ = Describe("Decoding into the caller's values", func() {
 
 		It("Should refuse one nil bound entry", func(ctx SpecContext) {
 			Expect(pointers.NewCreate().
-				Entry(new(*optionalEntry)).
+				Entry(nil).
 				Exec(ctx, db)).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("entry 0 is nil")),

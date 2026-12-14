@@ -134,10 +134,10 @@ func loadOrcTable(b *testing.B, db *gorp.DB) *orcTable {
 	t := &orcTable{
 		db: db,
 		name: gorp.NewLookupIndex(
-			"name", func(e *orcEntry) string { return e.Name },
+			"name", func(e orcEntry) string { return e.Name },
 		),
 		score: gorp.NewSortedIndex(
-			"score", func(e *orcEntry) int64 { return e.Score },
+			"score", func(e orcEntry) int64 { return e.Score },
 		),
 	}
 	var err error
@@ -272,7 +272,7 @@ func benchOrcKeyReads(b *testing.B, t, small *orcTable) {
 	})
 	benchOrc(b, "filter/n=10000", func(ctx context.Context) error {
 		return orcEntries(ctx, t, t.table.NewRetrieve().Where(gorp.Match(
-			func(_ gorp.Context, e *orcEntry) (bool, error) { return e.Group == 0, nil },
+			func(_ gorp.Context, e orcEntry) (bool, error) { return e.Group == 0, nil },
 		)), orcTableSize/10)
 	})
 }
@@ -321,7 +321,7 @@ const orcWindow = 10_000
 func createOrc(ctx context.Context, t *orcTable, entries []orcEntry) error {
 	q := t.table.NewCreate()
 	if len(entries) == 1 {
-		q = q.Entry(&entries[0])
+		q = q.Entry(entries[0])
 	} else {
 		q = q.Entries(&entries)
 	}

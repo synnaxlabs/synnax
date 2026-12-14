@@ -51,8 +51,8 @@ func newItemIndex() *gorp.UniqueIndex[uint32, *uniqueItem, uniqueSibling] {
 	return gorp.NewUniqueIndex(
 		"sibling",
 		uniqueSpaceName,
-		func(i **uniqueItem) (uniqueSibling, bool) {
-			return uniqueSibling{Parent: (*i).Folder, Name: (*i).Name}, !(*i).Exempt
+		func(i *uniqueItem) (uniqueSibling, bool) {
+			return uniqueSibling{Parent: i.Folder, Name: i.Name}, !i.Exempt
 		},
 	)
 }
@@ -61,8 +61,8 @@ func newFolderIndex() *gorp.UniqueIndex[string, *uniqueFolder, uniqueSibling] {
 	return gorp.NewUniqueIndex(
 		"sibling",
 		uniqueSpaceName,
-		func(f **uniqueFolder) (uniqueSibling, bool) {
-			return uniqueSibling{Parent: (*f).Parent, Name: (*f).Name}, true
+		func(f *uniqueFolder) (uniqueSibling, bool) {
+			return uniqueSibling{Parent: f.Parent, Name: f.Name}, true
 		},
 	)
 }
@@ -73,13 +73,13 @@ func newItemFolderRef() *gorp.KeyReference[uint32, *uniqueItem, string] {
 		Table:    "folder",
 		OnDelete: gorp.Detach,
 		Kind:     gorp.Place,
-		Targets: func(i **uniqueItem) []string {
-			if (*i).Folder == "" {
+		Targets: func(i *uniqueItem) []string {
+			if i.Folder == "" {
 				return nil
 			}
-			return []string{(*i).Folder}
+			return []string{i.Folder}
 		},
-		Detach: func(i **uniqueItem, _ string) { (*i).Folder = "" },
+		Detach: func(i *uniqueItem, _ string) { i.Folder = "" },
 	})
 }
 
@@ -126,10 +126,10 @@ var _ = Describe("UniqueIndex", func() {
 			}))
 		}
 		createItem = func(ctx context.Context, tx gorp.Tx, i *uniqueItem) error {
-			return items.NewCreate().Entry(&i).Exec(ctx, tx)
+			return items.NewCreate().Entry(i).Exec(ctx, tx)
 		}
 		createFolder = func(ctx context.Context, tx gorp.Tx, f *uniqueFolder) error {
-			return folders.NewCreate().Entry(&f).Exec(ctx, tx)
+			return folders.NewCreate().Entry(f).Exec(ctx, tx)
 		}
 		itemTarget = func(k uint32) gorp.Target { return gorp.NewTarget("item", k) }
 	)
@@ -694,7 +694,7 @@ var _ = Describe("UniqueIndex", func() {
 					gorp.NewUniqueIndex(
 						"name",
 						uniqueSpaceName,
-						func(i **uniqueItem) (string, bool) { return (*i).Name, true },
+						func(i *uniqueItem) (string, bool) { return i.Name, true },
 					),
 				},
 			})).Error().To(MatchError(ContainSubstring(
@@ -717,7 +717,7 @@ var _ = Describe("UniqueIndex", func() {
 
 		It("Should fail when a populate failed", func(ctx SpecContext) {
 			Expect(gorp.NewCreate[uint32, *uniqueItem]().
-				Entry(new(&uniqueItem{Key: 1, Name: "pt"})).
+				Entry(&uniqueItem{Key: 1, Name: "pt"}).
 				Exec(ctx, db)).To(Succeed())
 			corrupt[uint32, *uniqueItem](ctx, db, 1)
 			openFolders(ctx)

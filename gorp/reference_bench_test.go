@@ -34,8 +34,8 @@ func newRefBenchReference() *gorp.KeyReference[int32, refBenchHolder, int32] {
 		Table:    "ref_target",
 		OnDelete: gorp.Detach,
 		Kind:     gorp.Use,
-		Targets:  func(h *refBenchHolder) []int32 { return h.Targets },
-		Detach: func(h *refBenchHolder, t int32) {
+		Targets:  func(h refBenchHolder) []int32 { return h.Targets },
+		Detach: func(h refBenchHolder, t int32) {
 			h.Targets = slices.DeleteFunc(slices.Clone(h.Targets), func(k int32) bool {
 				return k == t
 			})
@@ -83,7 +83,7 @@ func openRefBench(
 	for i := range h.Targets {
 		h.Targets[i] = int32(i)
 	}
-	if err = holders.NewCreate().Entry(&h).Exec(ctx, db); err != nil {
+	if err = holders.NewCreate().Entry(h).Exec(ctx, db); err != nil {
 		b.Fatal(err)
 	}
 	return db, holders, h
@@ -109,7 +109,7 @@ func BenchmarkReferenceWrite(b *testing.B) {
 					case "shift":
 						h.Targets = all[(i+1)%2:]
 					}
-					if err := holders.NewCreate().Entry(&h).Exec(ctx, db); err != nil {
+					if err := holders.NewCreate().Entry(h).Exec(ctx, db); err != nil {
 						b.Fatal(err)
 					}
 				}
