@@ -34,4 +34,5 @@ export * from "@/schematic/node/spec";
 export * from "@/schematic/node/Thumbnail";
 export * from "@/schematic/node/valves";
 export { Junction, JUNCTION_SIZE } from "@/schematic/node/vessels/Junction";
+export { Tank } from "@/schematic/node/vessels/tank";
 export { vesselBox } from "@/schematic/node/vessels/tank/shape";

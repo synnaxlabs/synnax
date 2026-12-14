@@ -543,38 +543,44 @@ NodeConfig union on variant extends v13.NodeConfig {
         }
     }
     tank {
-        ends          Ends?           {
+        ends          Ends?               {
             @doc value """
                 is how pipes join the tank's nozzles. Absent takes the schematic's ends.
             """
         }
-        stroke_color  color.Ref?      {
+        stroke_color  color.Ref?          {
             @doc value """
                 is the color of the tank's wall, a named color or a fixed color.
             """
         }
-        fill_color    color.Ref?      {
+        fill_color    color.Ref?          {
             @doc value """
                 is the fill color of the tank body, a named color or a fixed color.
             """
         }
-        border_radius border.Radius?  {
+        border_radius border.Radius?      {
             @doc value """
                 is the corner radius of the tank, drawn while it has no heads. Absent
                 draws 50 by 10 percent.
             """
         }
-        shape         VesselShape?    {
+        shape         VesselShape?        {
             @doc value "is how the tank stands. Absent stands it up."
         }
-        heads         VesselHeads?    {
+        heads         VesselHeads?        {
             @doc value """
                 is how the ends of the tank close. Absent draws its corners from its
                 border radius.
             """
         }
-        supports      VesselSupports? {
+        supports      VesselSupports?     {
             @doc value "is what the tank stands or hangs on. Absent draws none."
+        }
+        nozzles       map<string, Nozzle> = {} {
+            @doc value """
+                are the places on the tank's wall where pipes connect, by handle key.
+                Empty places the eight default points, keyed "1" to "8".
+            """
         }
     }
     cylinder {
@@ -615,6 +621,32 @@ Ends enum {
     }
 
     @doc value "is how a pipe joins a part, as drawn where they meet."
+}
+
+Nozzle struct {
+    edge  spatial.OuterLocation {
+        @doc value "is the side of the tank that the nozzle leaves from."
+    }
+    at    float64               {
+        @doc value    """
+            is where the nozzle sits along its edge, as a share of the tank's width on
+            the top or bottom, or of its height on the left or right, from the top left.
+        """
+        @validate max 1
+        @validate min 0
+    }
+    blind bool = false {
+        @doc value """
+            is true when a blind flange closes the nozzle, so it stays when no pipe
+            holds it.
+        """
+    }
+    ends  Ends?                 {
+        @doc value "is how a pipe joins the nozzle. Absent takes the tank's ends."
+    }
+
+    @doc value  "is a short pipe in the wall of a tank, where a pipe connects."
+    @go marshal
 }
 
 VesselShape enum {

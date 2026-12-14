@@ -20,6 +20,13 @@
     pointer-events: none;
 }
 
+/* A preview's drawing sizes to its box, which a host can bound. Block, so no line box
+   adds room below it. */
+.pluto-tank__drawing {
+    display: block;
+    overflow: visible;
+}
+
 .pluto-tank__ring {
     fill: var(--pluto-symbol-display);
     stroke: none;
@@ -28,6 +35,7 @@
 /* The schematic fills the tint while the tank is selected. */
 .pluto-tank__tint {
     fill: none;
+    stroke: none;
 }
 
 /* Supports are solid steel in the theme's grays: members in front of the vessel stand

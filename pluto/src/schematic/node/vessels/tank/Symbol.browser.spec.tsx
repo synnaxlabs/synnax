@@ -13,7 +13,7 @@ import "@xyflow/react/dist/base.css";
 import type { schematic } from "@synnaxlabs/client";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { renderThemed } from "@synnaxlabs/lyra/styletest";
-import { box, type dimensions, type location, type xy } from "@synnaxlabs/x";
+import { box, type dimensions, type location, xy } from "@synnaxlabs/x";
 import {
   type Node as RFNode,
   type NodeTypes,
@@ -479,6 +479,92 @@ describe("Tank supports", () => {
       expect(box.left(lugs[0])).toBeLessThan(AT.x - 12);
       set(undefined);
       await reported(store, 0);
+    });
+  });
+});
+
+describe("Tank preview", () => {
+  /** TOLERANCE is how far, in pixels, a drawing may sit from where a spec wants it. */
+  const TOLERANCE = 1;
+
+  const CASES: Array<[string, Input]> = [
+    ...(["vertical", "horizontal", "sphere"] as const).flatMap((shape) =>
+      (["flat", "dished", "round", "cone"] as const).map((heads): [string, Input] => [
+        `a ${shape} tank with ${heads} heads`,
+        { shape, heads },
+      ]),
+    ),
+    ...(
+      [
+        ["vertical", "legs"],
+        ["vertical", "skirt"],
+        ["vertical", "lugs"],
+        ["horizontal", "saddles"],
+        ["sphere", "legs"],
+        ["sphere", "skirt"],
+      ] as const
+    ).map(([shape, supports]): [string, Input] => [
+      `a ${shape} tank on ${supports}`,
+      { shape, supports },
+    ]),
+    [
+      "a tank with a blind nozzle",
+      { nozzles: { n: { edge: "left", at: 0.5, blind: true } } },
+    ],
+  ];
+
+  /** drawingOf returns the box on the screen that every path of the drawing fills. */
+  const drawingOf = (root: Element): DOMRect => {
+    // A mask is not drawn, and the stand's mask reaches far past the tank.
+    const rects = [...root.querySelectorAll("path")]
+      .filter((p) => p.closest("defs") == null)
+      .map((p) => p.getBoundingClientRect())
+      .filter((r) => r.width > 0 || r.height > 0);
+    if (rects.length === 0) throw new Error("no drawing");
+    const left = Math.min(...rects.map((r) => r.left));
+    const top = Math.min(...rects.map((r) => r.top));
+    const right = Math.max(...rects.map((r) => r.right));
+    const bottom = Math.max(...rects.map((r) => r.bottom));
+    return new DOMRect(left, top, right - left, bottom - top);
+  };
+
+  const center = (r: DOMRect): xy.XY => ({
+    x: r.left + r.width / 2,
+    y: r.top + r.height / 2,
+  });
+
+  describe.each([
+    [
+      "a thumbnail",
+      `.${CSS.B("symbol-thumbnail")}`,
+      (config: Node.ConfigOf<"tank">) => <Node.Thumbnail config={config} />,
+    ],
+    [
+      "its own box",
+      `.${CSS.B("tank")}`,
+      (config: Node.ConfigOf<"tank">) => (
+        <div style={{ display: "flex", padding: 40 }}>
+          <Node.REGISTRY.tank.Preview {...config} scale={1} />
+        </div>
+      ),
+    ],
+  ])("in %s", (_, selector, host) => {
+    it.each(CASES)("should draw %s whole at the center", async (_, input) => {
+      const config = Node.createConfig({ variant: "tank", ...input });
+      const { container } = await renderThemed(
+        <SynnaxWrapper>{host(config)}</SynnaxWrapper>,
+      );
+      const root = container.querySelector(selector);
+      if (root == null) throw new Error(`no ${selector}`);
+      await vi.waitFor(() => {
+        const b = root.getBoundingClientRect();
+        const drawing = drawingOf(root);
+        expect(drawing.left).toBeGreaterThanOrEqual(b.left - TOLERANCE);
+        expect(drawing.right).toBeLessThanOrEqual(b.right + TOLERANCE);
+        expect(drawing.top).toBeGreaterThanOrEqual(b.top - TOLERANCE);
+        expect(drawing.bottom).toBeLessThanOrEqual(b.bottom + TOLERANCE);
+        expect(xy.distance(center(drawing), center(b))).toBeLessThan(TOLERANCE);
+      });
     });
   });
 });

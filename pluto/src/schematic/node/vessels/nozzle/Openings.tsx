@@ -33,8 +33,8 @@ export interface OpeningsProps {
 
 /**
  * Openings draws where pipes enter a vessel: its wall cut open across each pipe, then
- * the covers in the ground and the vessel's fill, then the fillets in the vessel's
- * color.
+ * the covers in the ground and the vessel's fill, then the fillets and the necks in the
+ * vessel's color, then the flanges.
  */
 export const Openings = ({
   openings,
@@ -45,6 +45,7 @@ export const Openings = ({
 }: OpeningsProps): ReactElement => {
   const id = useId().replaceAll(":", "");
   const covers = openings.flatMap(({ covers }) => covers);
+  const necks = openings.map(({ necks }) => necks).join("");
   if (covers.length === 0) return <>{children}</>;
   const paths = covers.map((d) => <path key={d} d={d} />);
   const [cut, outside] = [`${id}-cut`, `${id}-outside`];
@@ -52,6 +53,8 @@ export const Openings = ({
     <>
       <defs>
         {children != null && (
+          // A mask's shapes take the stroke of the symbol around it, and a light stroke
+          // in a mask shows the wall along the edge of each cut.
           <mask
             id={cut}
             maskUnits="userSpaceOnUse"
@@ -59,6 +62,7 @@ export const Openings = ({
             y={-FAR}
             width={2 * FAR}
             height={2 * FAR}
+            stroke="none"
           >
             <path d={EVERYWHERE} fill="white" />
             <g fill="black">{paths}</g>
@@ -86,6 +90,14 @@ export const Openings = ({
           strokeWidth={strokeWidth}
           vectorEffect="non-scaling-stroke"
         />
+        {necks !== "" && (
+          <path
+            className={CSS.BE("nozzle", "neck")}
+            d={necks}
+            strokeWidth={strokeWidth}
+            vectorEffect="non-scaling-stroke"
+          />
+        )}
         {openings.map(({ flange }) =>
           flange == null ? null : (
             <g key={flange.transform} transform={flange.transform}>

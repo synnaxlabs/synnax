@@ -225,6 +225,64 @@ export const level = (
   strokeWidth: number,
 ): string => edge(c, dims, strokeWidth / 2, strokeWidth / 2);
 
+/** isFlat returns true for the top and the bottom, which run across the vessel. */
+const isFlat = (side: location.Outer): boolean => side === "top" || side === "bottom";
+
+/**
+ * ends returns the two corners at the ends of side, each with its run along the side
+ * as x and its run into the vessel as y: the top or left corner first.
+ */
+const ends = (c: Corners, side: location.Outer): [Corner, Corner] => {
+  const { topLeft: tl, topRight: tr, bottomLeft: bl, bottomRight: br } = c;
+  const pair = { top: [tl, tr], bottom: [bl, br], left: [tl, bl], right: [tr, br] }[
+    side
+  ];
+  if (isFlat(side)) return [pair[0], pair[1]];
+  const [first, last] = pair.map((k) => ({ ...xy.swap(k), cone: k.cone }));
+  return [first, last];
+};
+
+/** length returns how far side runs, from the top or left end of the box. */
+export const length = (dims: dimensions.Dimensions, side: location.Outer): number =>
+  isFlat(side) ? dims.width : dims.height;
+
+/**
+ * sag returns how far inside the edge of its box the outline c sits on side, at along
+ * pixels from the top or left end of that side.
+ */
+export const sag = (
+  dims: dimensions.Dimensions,
+  c: Corners,
+  side: location.Outer,
+  along: number,
+): number => {
+  const [first, last] = ends(c, side);
+  return Math.max(depth(first, along), depth(last, length(dims, side) - along));
+};
+
+/**
+ * onWall returns the point of the outline c on side at along pixels from the top or
+ * left end of that side, in pixels from the box's top left.
+ */
+export const onWall = (
+  dims: dimensions.Dimensions,
+  c: Corners,
+  side: location.Outer,
+  along: number,
+): xy.XY => {
+  const inward = sag(dims, c, side, along);
+  switch (side) {
+    case "top":
+      return { x: along, y: inward };
+    case "bottom":
+      return { x: along, y: dims.height - inward };
+    case "left":
+      return { x: inward, y: along };
+    case "right":
+      return { x: dims.width - inward, y: along };
+  }
+};
+
 /**
  * frame returns where a pipe that leaves the wall on side meets the wall, at the
  * point along that side, and how far the side runs each way from it. c holds the
@@ -238,20 +296,12 @@ export const frame = (
   along: number,
 ): Nozzle.Frame => {
   const h = strokeWidth / 2;
-  const { topLeft: tl, topRight: tr, bottomLeft: bl, bottomRight: br } = c;
-  const flat = side === "top" || side === "bottom";
+  const flat = isFlat(side);
   const [lo, hi] = flat ? [h, dims.width - h] : [h, dims.height - h];
-  const [first, last] = {
-    top: [tl, tr],
-    bottom: [bl, br],
-    left: [tl, bl],
-    right: [tr, br],
-  }[side];
-  // A corner with its run along the side as x, and its run into the tank as y.
-  const sized = (k: Corner): Corner => (flat ? k : { ...xy.swap(k), cone: k.cone });
+  const [first, last] = ends(c, side);
   // dip is how far into the tank the wall sits at t along the side.
   const dip = (t: number): number =>
-    Math.max(depth(sized(first), t - lo), depth(sized(last), hi - t));
+    Math.max(depth(first, t - lo), depth(last, hi - t));
   const inward = side === "top" || side === "left" ? 1 : -1;
   const base = { top: h, left: h, bottom: dims.height - h, right: dims.width - h }[
     side

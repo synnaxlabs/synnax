@@ -31,7 +31,10 @@ import (
 // tankCfg constructs a tank node config with its defaults. hex is optional.
 func tankCfg(label, hex string) schematic.NodeConfig {
 	GinkgoHelper()
-	cfg := schematic.TankNodeConfig{Label: schematic.LabelConfig{Label: label}}
+	cfg := schematic.TankNodeConfig{
+		Label:   schematic.LabelConfig{Label: label},
+		Nozzles: map[string]schematic.Nozzle{},
+	}
 	if hex != "" {
 		cfg.StrokeColor = fixedColor(hex)
 	}
