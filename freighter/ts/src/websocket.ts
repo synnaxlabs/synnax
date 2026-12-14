@@ -591,7 +591,7 @@ export class WebSocketClient extends MiddlewareCollector implements StreamClient
         const cause = eventCause(ev);
         if (isAnswered(cause))
           reject(
-            asTLSFailure(cause, endpoint, this.connector.missingGroups) ??
+            asTLSFailure(cause, endpoint, false, this.connector.missingGroups) ??
               eventError(ev),
           );
         else unreachable(cause);

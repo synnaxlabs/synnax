@@ -47,6 +47,7 @@ cpp: &cpp
 go: &go
   - .github/scripts/go_mod_download.sh
   - .github/scripts/go_compile_cpu.py
+  - .github/scripts/go_build_suites.py
   - .github/scripts/go_shard_suites.sh
   - .github/workflows/test.go.yaml
   - .golangci.yaml

@@ -98,6 +98,12 @@ export class KeyExchangeRefused
 /** Thrown when a client that uses TLS reaches a target that does not. */
 export class NoTLS extends /* @__PURE__ */ FreighterError.sub("no_tls") {}
 
+/**
+ * Thrown when a client without TLS reaches a target that uses TLS. Its cause is an
+ * UntrustedCertificate when the runtime does not trust the certificate of the target.
+ */
+export class RequiresTLS extends /* @__PURE__ */ FreighterError.sub("requires_tls") {}
+
 // Node and Bun give an OpenSSL code. Deno gives only a message.
 const UNTRUSTED_CODES = new Set([
   "CERT_UNTRUSTED",
@@ -142,23 +148,34 @@ const isHandshakeFailure = (err: object): boolean =>
   HANDSHAKE_FAILURE_CODES.has(err.code);
 
 /**
+ * @param proxied - True when a proxy can open the connection, so a certificate error
+ * can be the proxy's.
  * @param missingGroups - Why the client offers none of the groups of a Core in cnsa2
  * mode, if it does not.
  * @returns an UntrustedCertificate for the target when the error, or a cause of it, is
  * a certificate that the runtime does not trust, a NoTLS when it is a target that does
  * not use TLS, or a KeyExchangeRefused when it is a refused handshake and missingGroups
- * is set. Otherwise null.
+ * is set. A certificate error for a target without TLS is a RequiresTLS caused by an
+ * UntrustedCertificate, because only a redirect to HTTPS can cause it. Otherwise null.
  */
 export const asTLSFailure = (
   err: unknown,
   target: url.URL,
+  proxied: boolean = false,
   missingGroups?: string,
-): UntrustedCertificate | NoTLS | KeyExchangeRefused | null => {
-  if (causedBy(err, isUntrusted))
-    return new UntrustedCertificate(
-      `The certificate of ${target.toString()} is not trusted`,
+): UntrustedCertificate | NoTLS | RequiresTLS | KeyExchangeRefused | null => {
+  if (causedBy(err, isUntrusted)) {
+    // A WebSocket does not follow redirects, so only an http target was redirected.
+    // Through a proxy, the certificate can be the proxy's.
+    const redirected = target.protocol === "http" && !proxied;
+    const secure = redirected ? target.replace({ protocol: "https" }) : target;
+    const untrusted = new UntrustedCertificate(
+      `The certificate of ${secure.toString()} is not trusted`,
       { cause: err },
     );
+    if (!redirected) return untrusted;
+    return new RequiresTLS(`${target.toString()} uses TLS`, { cause: untrusted });
+  }
   if (causedBy(err, isNoTLS))
     return new NoTLS(`${target.toString()} does not use TLS`, { cause: err });
   if (missingGroups != null && causedBy(err, isHandshakeFailure))
@@ -182,6 +199,8 @@ const freighterErrorEncoder: errors.Encoder = (error: errors.Typed) => {
   if (NoTLS.matches(error)) return { type: NoTLS.TYPE, data: error.message };
   if (KeyExchangeRefused.matches(error))
     return { type: KeyExchangeRefused.TYPE, data: error.message };
+  if (RequiresTLS.matches(error))
+    return { type: RequiresTLS.TYPE, data: error.message };
   if (ReceiveOverflow.matches(error))
     return { type: ReceiveOverflow.TYPE, data: error.message };
   if (Timeout.matches(error)) return { type: Timeout.TYPE, data: error.message };
@@ -205,6 +224,8 @@ const freighterErrorDecoder: errors.Decoder = (encoded: errors.Payload) => {
       return new NoTLS(encoded.data);
     case KeyExchangeRefused.TYPE:
       return new KeyExchangeRefused(encoded.data);
+    case RequiresTLS.TYPE:
+      return new RequiresTLS(encoded.data);
     case ReceiveOverflow.TYPE:
       return new ReceiveOverflow(encoded.data);
     case Timeout.TYPE:

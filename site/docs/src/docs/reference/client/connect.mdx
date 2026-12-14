@@ -476,8 +476,15 @@ Both clients connect with TLS by default. For how to give the Core a certificate
 [Set up TLS](/reference/enterprise/tls). A Core that runs with `--insecure` does not
 serve TLS. To connect to it, set `insecure` to `True` in Python or `true` in TypeScript.
 When a client uses TLS and the Core does not, the Python client and the TypeScript
-client in Node.js raise `NoTLS`, which names the fix. In Python, it is `sy.NoTLS`, a
-subclass of `Unreachable`.
+client raise `NoTLS`, which names the fix. In Python, it is `sy.NoTLS`, a subclass of
+`Unreachable`. When the TypeScript client connects without TLS to a Core with TLS, it
+throws `RequiresTLS`: in Node.js only when it does not trust the certificate of the
+Core, and in a browser when two more requests find the mismatch. Its cause is an
+`UntrustedCertificate` when the runtime does not trust the certificate. In a browser, a
+client with TLS throws `UntrustedCertificate` when the Core uses TLS and the browser
+does not trust its certificate. A Core older than 0.63 does not let the browser see
+that, so the `Unreachable` error then names the mismatch as a possible cause. No extra
+request goes through a `tlsProxy`.
 
 <Client.Tabs exclude={["console"]}>
 
@@ -628,7 +635,9 @@ group. With `--key-exchange=cnsa2`, a client must offer SecP384r1MLKEM1024 or ML
 and the TLS_AES_256_GCM_SHA384 cipher suite. Most runtimes offer only X25519MLKEM768 by
 default, so check each runtime first. The Driver and the C++ client offer MLKEM1024 from
 version 0.63. See
-[Choose the key exchange](/reference/enterprise/tls#choose-the-key-exchange).
+[Choose the key exchange](/reference/enterprise/tls#choose-the-key-exchange). The
+desktop Console reaches a `cnsa2` Core through a proxy of its own. See
+[Connect the Console to a CNSA 2.0 Core](/reference/enterprise/tls#connect-the-console-to-a-cnsa-20-core).
 
 The Python client offers SecP384r1MLKEM1024 and MLKEM1024 with Python 3.15 or later and
 OpenSSL 3.5 or later. When an OpenSSL configuration sets the groups, the client keeps

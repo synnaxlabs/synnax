@@ -139,10 +139,10 @@ Each operation is a method on the client.
 
 ## Languages
 
-| Language   | Package                                                                         | Runs on                                                |
-| ---------- | ------------------------------------------------------------------------------- | ------------------------------------------------------ |
-| Python     | [`synnax`](https://pypi.org/project/synnax/) on PyPI                            | Python 3.13 or later on Linux, macOS, or Windows       |
-| TypeScript | [`@synnaxlabs/client`](https://www.npmjs.com/package/@synnaxlabs/client) on npm | Node.js 22.20, 24.5, or later, a browser, Deno, or Bun |
+| Language   | Package                                                                         | Runs on                                                    |
+| ---------- | ------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| Python     | [`synnax`](https://pypi.org/project/synnax/) on PyPI                            | Python 3.13 or later on Linux, macOS, or Windows           |
+| TypeScript | [`@synnaxlabs/client`](https://www.npmjs.com/package/@synnaxlabs/client) on npm | Node.js 22.20, 24.5, 26, or later, a browser, Deno, or Bun |
 
 The TypeScript client is an ES module only. It works the same in Node.js and in a
 browser.
@@ -207,6 +207,15 @@ The TypeScript client supports:
   `--allow-env=NODE_ENV` flags, and the flags in
   [connect to Synnax Desktop](/reference/client/connect#connect-to-synnax-desktop) to
   find Synnax Desktop.
+- **Electron** -> Electron 39 or later, which bundles Node.js 22.20 or later. In the
+  main process, the client works as it does in Node.js: it trusts the operating system
+  certificate store, reads the proxy variables, and accepts `caCert`. In a renderer, the
+  client sends requests as a browser does, with the certificates and proxy that Chromium
+  uses. To trust a CA certificate of your own, connect from the main process. Do not set
+  `caCert` in a renderer. With `nodeIntegration`, a renderer also reads the
+  [environment variables](/reference/client/connect#connect-with-environment-variables)
+  of the main process. To skip `SYNNAX_CLIENT_CA_CERT` and keep TLS, give its client
+  `insecure: false`.
 
 The TypeScript client does not support:
 

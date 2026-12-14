@@ -16,6 +16,7 @@ import {
   Interrupted,
   KeyExchangeRefused,
   NoTLS,
+  RequiresTLS,
   StreamClosed,
   Timeout,
   Unreachable,
@@ -52,6 +53,7 @@ describe("errors", () => {
       new UntrustedCertificate("not trusted"),
       new NoTLS("no TLS"),
       new KeyExchangeRefused("refused"),
+      new RequiresTLS("uses TLS"),
       new Interrupted("stopped"),
     ].forEach((error) => {
       const encoded = errors.encode(error);

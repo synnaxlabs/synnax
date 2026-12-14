@@ -14,7 +14,7 @@ import * as z from "zod";
 
 import { writeToken } from "@/platform/core/token";
 import { Runtime } from "@/platform/runtime";
-import type { Session } from "@/session";
+import { Session } from "@/session";
 
 /** The scopes a login asks the provider for: the ID token, with the `name` claim. */
 const SCOPES = "openid profile";
@@ -135,11 +135,12 @@ export const authorizeDesktop = async (
  * returns another error, or the Core rejects the code.
  */
 export const logInDesktop = async (
-  core: Pick<Session.Core.Core, "key" | "host" | "port" | "insecure">,
+  core: Pick<Session.Core.Core, "key"> & Session.Core.Reach,
   login: auth.OIDCLogin,
 ): Promise<void> => {
   const credentials = await authorizeDesktop(login);
-  const { token } = await auth.createSession(auth.createTokenlessClient(core), {
+  const client = auth.createTokenlessClient(Session.Core.reachParamsOf(core));
+  const { token } = await auth.createSession(client, {
     method: "oidc",
     ...credentials,
   });

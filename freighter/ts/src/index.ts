@@ -26,6 +26,7 @@ export {
   KeyExchangeRefused,
   NoTLS,
   ReceiveOverflow,
+  RequiresTLS,
   StreamClosed,
   Timeout,
   Unreachable,

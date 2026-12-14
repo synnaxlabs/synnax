@@ -18,12 +18,17 @@ import { type Mock, type MockInstance, vi } from "vitest";
 
 import { Modals } from "@/platform/modals";
 import { Version } from "@/platform/version";
+import type { Core } from "@/session/core/slice";
 import {
   CONNECTION_PARAMS,
   createCore,
   createCoreState,
 } from "@/session/core/testutil";
-import { createStatusConsoleWrapper, renderWithStatus } from "@/testutil";
+import {
+  createStatusConsoleWrapper,
+  renderWithStatus,
+  type TestStore,
+} from "@/testutil";
 
 /** The object whose update action lets a user take the Console past its Core. */
 export const RESOURCE_ID: resource.ID = { type: "builtin", key: "version" };
@@ -154,20 +159,30 @@ export interface CreateWrapperParams {
   installMiddleware?: Version.InstallMiddleware;
   /** True when the Console connects to the selected Core over TLS. */
   secure?: boolean;
+  /** True when the Console reaches the selected Core through the CNSA 2.0 proxy. */
+  cnsa2?: boolean;
+}
+
+export interface Harness {
+  wrapper: FC<PropsWithChildren>;
+  store: TestStore;
+  core: Core;
 }
 
 /**
  * Creates a wrapper with a selected Core that reports coreVersion, a version Provider,
  * and a modal stack after its children.
+ * @returns the wrapper, its store, and the selected Core.
  */
-export const createWrapper = async ({
+export const createHarness = async ({
   coreVersion = "1.5.0",
   client = null,
   installMiddleware,
   secure = false,
-}: CreateWrapperParams = {}): Promise<FC<PropsWithChildren>> => {
-  const core = createCore("Local", { insecure: !secure });
-  const { wrapper: Console } = await createStatusConsoleWrapper({
+  cnsa2 = false,
+}: CreateWrapperParams = {}): Promise<Harness> => {
+  const core = createCore("Local", { insecure: !secure, cnsa2 });
+  const { wrapper: Console, store } = await createStatusConsoleWrapper({
     client,
     status: coreVersion == null ? undefined : createStatus(coreVersion),
     preloadedState: createCoreState([core], core.key),
@@ -180,8 +195,13 @@ export const createWrapper = async ({
       </Version.Provider>
     </Console>
   );
-  return Wrapper;
+  return { wrapper: Wrapper, store, core };
 };
+
+/** Creates the wrapper of {@link createHarness}. */
+export const createWrapper = async (
+  params?: CreateWrapperParams,
+): Promise<FC<PropsWithChildren>> => (await createHarness(params)).wrapper;
 
 /**
  * Renders ui in a Provider with a selected Core that reports 1.5.0.
