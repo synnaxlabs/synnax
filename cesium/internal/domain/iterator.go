@@ -42,7 +42,6 @@ func IterRange(tr telem.TimeRange) IteratorConfig { return IteratorConfig{Bounds
 // An Iterator does not iterate over a snapshot of the DB, and is not isolated from
 // writes that commit during its lifetime, so its position may shift unexpectedly.
 type Iterator struct {
-	// db is the DB that the iterator is iterating over.
 	db *DB
 	// idx is the index that the iterator moves over: the index of db, or a Version of
 	// it.
@@ -59,10 +58,8 @@ type Iterator struct {
 	readRange telem.TimeRange
 	// rewrites is the GC rewrite count of currPtr's file when the iterator reached it.
 	rewrites uint64
-	// valid stores whether the iterator is currently valid.
-	valid bool
-	// closed is true once the iterator is closed.
-	closed bool
+	valid    bool
+	closed   bool
 	// moved is the last move of the iterator, and movedAt the stamp it started from,
 	// which reload repeats.
 	moved   move
@@ -191,8 +188,7 @@ func (i *Iterator) reload(ctx context.Context) bool {
 	return false
 }
 
-// Valid returns true if the iterator is currently pointing to a valid domain and has
-// not accumulated an error. Returns false otherwise.
+// Valid returns true if the iterator points to a domain within its bounds.
 func (i *Iterator) Valid() bool { return i.valid }
 
 // TimeRange returns the time interval occupied by current domain.

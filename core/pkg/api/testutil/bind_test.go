@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
+	apilabel "github.com/synnaxlabs/synnax/pkg/api/label"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
@@ -116,4 +117,20 @@ var _ = Describe("KeyedCtx", func() {
 		Expect(keyed.Params).To(HaveKeyWithValue("other", "value"))
 		Expect(params).ToNot(HaveKey(idempotency.Header))
 	})
+})
+
+var _ = Describe("ItFailsMissingReplay", func() {
+	var (
+		db     *gorp.DB
+		apiSvc *apilabel.Service
+	)
+	BeforeEach(func(ctx SpecContext) {
+		node := testutil.NewNode(ctx)
+		db = node.DB
+		svc := layer.Start(ctx, node)
+		apiSvc = MustSucceed(apilabel.NewService(apilabel.ServiceConfig{
+			Label: svc.Label,
+		}))
+	})
+	ItFailsMissingReplay(&db, &apiSvc)
 })
