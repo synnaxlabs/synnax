@@ -186,7 +186,7 @@ TEST(WriterStream, ReturnsPermanentErrorOfEndedStream) {
 TEST(WriterStream, WaitLeavesFinishingToClose) {
     auto transport = std::make_unique<WatchedStreamClient>();
     auto *watched = transport.get();
-    const Client client{nullptr, std::move(transport), channel::Client()};
+    const Client client{nullptr, std::move(transport), nullptr, channel::Client()};
     auto writer = ASSERT_NIL_P(client.open_writer(WriterConfig{}));
     std::thread waiter([&writer] { writer.wait(); });
     ASSERT_NIL(writer.set_authority({}, {100}, false));
@@ -204,7 +204,7 @@ TEST(WriterStream, WaitLeavesFinishingToClose) {
 TEST(WriterStream, WaitEndsOnAnErrorResponse) {
     auto transport = std::make_unique<WatchedStreamClient>();
     auto *watched = transport.get();
-    const Client client{nullptr, std::move(transport), channel::Client()};
+    const Client client{nullptr, std::move(transport), nullptr, channel::Client()};
     auto writer = ASSERT_NIL_P(client.open_writer(WriterConfig{}));
     std::thread waiter([&writer] { writer.wait(); });
     watched->opened->respond(x::errors::VALIDATION);
@@ -218,7 +218,7 @@ TEST(WriterStream, WaitEndsOnAnErrorResponse) {
 TEST(WriterStream, WriteReturnsAnErrorResponseThatAWaitRead) {
     auto transport = std::make_unique<WatchedStreamClient>();
     auto *watched = transport.get();
-    const Client client{nullptr, std::move(transport), channel::Client()};
+    const Client client{nullptr, std::move(transport), nullptr, channel::Client()};
     auto writer = ASSERT_NIL_P(client.open_writer(WriterConfig{}));
     std::thread waiter([&writer] { writer.wait(); });
     watched->opened->respond(x::errors::VALIDATION);
