@@ -814,7 +814,7 @@ var _ = Describe("Type Inference", func() {
 			It("should infer series with expression as series", func(bCtx SpecContext) {
 				t := inferExprType(bCtx, testResolver, "[1 + 2, 3 * 4]")
 				Expect(t.Kind).To(Equal(types.KindSeries))
-				Expect(t.Elem).ToNot(BeNil())
+				Expect(t.Elem.Kind).To(Equal(types.KindVariable))
 			})
 
 			It("should infer series with variable expression", func(bCtx SpecContext) {
@@ -890,7 +890,7 @@ var _ = Describe("Type Inference", func() {
 			It("should infer series with negated literals", func(bCtx SpecContext) {
 				t := inferExprType(bCtx, testResolver, "[-1, -2, -3]")
 				Expect(t.Kind).To(Equal(types.KindSeries))
-				Expect(t.Elem).ToNot(BeNil())
+				Expect(t.Elem.Kind).To(Equal(types.KindVariable))
 			})
 
 			It(
