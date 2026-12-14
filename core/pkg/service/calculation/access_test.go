@@ -161,7 +161,7 @@ var _ = Describe("Access", func() {
 			ctx SpecContext,
 		) {
 			input := virtual(ctx, "readable_input")
-			check := svc.Readable(new(calculate(ctx, input)))
+			check := svc.Readable(calculate(ctx, input))
 			Expect(check(except())).To(BeTrue())
 			Expect(check(except(channel.ResourceID(input.Key())))).To(BeFalse())
 		})

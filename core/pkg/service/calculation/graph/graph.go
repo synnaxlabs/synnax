@@ -49,6 +49,22 @@ type channelChange struct {
 	Kind  gorp.ChangeKind
 }
 
+// entryChanges returns batch as the changes that the Graph sends to its observers. A
+// delete keeps the channel that batch holds for it, such as its name.
+func entryChanges(batch []channelChange) Changes {
+	return func(yield func(gorp.EntryChange[channel.Key, *channel.Channel]) bool) {
+		for i := range batch {
+			if !yield(gorp.EntryChange[channel.Key, *channel.Channel]{
+				Key:   batch[i].Key,
+				Value: &batch[i].Value,
+				Kind:  batch[i].Kind,
+			}) {
+				return
+			}
+		}
+	}
+}
+
 // changeOf returns the channelChange of ch.
 func changeOf(ch gorp.EntryChange[channel.Key, *channel.Channel]) channelChange {
 	c := channelChange{Key: ch.Key, Kind: ch.Kind}
@@ -793,7 +809,7 @@ func (g *Graph) reconcile(
 			Kind:  gorp.ChangeUpdate,
 		})
 	}
-	g.obs.Notify(ctx, slices.Values(batch))
+	g.obs.Notify(ctx, entryChanges(batch))
 	g.changeDataTypes(ctx, updates)
 }
 

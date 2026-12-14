@@ -242,10 +242,10 @@ func (s *Service) Denied(
 // Readable returns whether a subject reads c, given whether it can retrieve each
 // resource. It finds the channels of c once, so a check of many subjects reads them
 // once.
-func (s *Service) Readable(c *Calculation) func(allowed func(resource.ID) bool) bool {
-	channels := s.Channels(*c)
+func (s *Service) Readable(c Calculation) func(allowed func(resource.ID) bool) bool {
+	channels := s.Channels(c)
 	return func(allowed func(resource.ID) bool) bool {
-		_, refused := s.denied(*c, channels, allowed)
+		_, refused := s.denied(c, channels, allowed)
 		return !refused
 	}
 }

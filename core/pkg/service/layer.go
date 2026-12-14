@@ -805,11 +805,15 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	if err = l.Signals.PublishTable(
 		ctx,
 		signals.TableConfig[calculation.Key, *calculation.Calculation]{
-			SetName:      "sy_calculation_set",
-			DeleteName:   "sy_calculation_delete",
-			Changes:      l.Calculation.Changes,
-			Resource:     calculation.ResourceID,
-			SetCheck:     l.Calculation.Readable,
+			SetName:    "sy_calculation_set",
+			DeleteName: "sy_calculation_delete",
+			Changes:    l.Calculation.Changes,
+			Resource:   calculation.ResourceID,
+			SetCheck: func(
+				c *calculation.Calculation,
+			) func(allowed func(resource.ID) bool) bool {
+				return l.Calculation.Readable(*c)
+			},
 			DeleteChecks: l.Calculation.DeleteChecks,
 		},
 	); !ok(err, nil) {
