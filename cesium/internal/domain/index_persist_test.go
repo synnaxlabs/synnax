@@ -13,12 +13,14 @@ import (
 	"context"
 	"os"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium/internal/domain"
 	"github.com/synnaxlabs/cesium/internal/testutil"
@@ -1028,28 +1030,43 @@ var _ = Describe("Index replace", func() {
 	)
 
 	Describe("A data file that does not exist", func() {
+		const (
+			second = "data file 2.domain does not exist, with the samples of " +
+				"[1970-01-01T00:00:20Z - :21 (1s)]"
+			third = "data file 3.domain does not exist, with the samples of " +
+				"[1970-01-01T00:00:30Z - :31 (1s)]"
+		)
 		// Each domain fills a data file of its own.
 		var (
-			fs      *FaultyFS
-			missing []string
+			fs   *FaultyFS
+			errs []error
 		)
+		// beMissing matches the report of the lost files, with text for each of them.
+		beMissing := func(text ...string) types.GomegaMatcher {
+			return SatisfyAll(
+				Satisfy(func(err error) bool {
+					return errors.Is(err, domain.ErrFileMissing)
+				}),
+				HaveField("Error()", Equal(strings.Join(text, "\n"))),
+			)
+		}
 		openFull := func() *domain.DB {
 			GinkgoHelper()
 			return MustSucceed(domain.Open(domain.Config{
 				FS:              fs,
 				FileSize:        telem.Byte,
 				Instrumentation: PanicLogger(),
-				OnFileMissing:   func(name string) { missing = append(missing, name) },
+				ErrorHandler:    func(err error) { errs = append(errs, err) },
 			}))
 		}
 		BeforeEach(func(ctx SpecContext) {
-			fs, missing = WrapFaultyFS(xfs.NewMem()), nil
+			fs, errs = WrapFaultyFS(xfs.NewMem()), nil
 			db := openFull()
 			for _, start := range []telem.TimeStamp{10, 20, 30} {
 				write(ctx, db, start*telem.SecondTS)
 			}
 			Expect(db.Close()).To(Succeed())
-			Expect(missing).To(BeEmpty())
+			Expect(errs).To(BeEmpty())
 		})
 
 		It("Should not stop the writes of the whole index, and report it once", func(
@@ -1060,7 +1077,7 @@ var _ = Describe("Index replace", func() {
 			write(ctx, db, 15*telem.SecondTS)
 			write(ctx, db, 25*telem.SecondTS)
 			write(ctx, db, 40*telem.SecondTS)
-			Expect(missing).To(Equal([]string{"2.domain"}))
+			Expect(errs).To(ConsistOf(beMissing(second)))
 			Expect(db.Close()).To(Succeed())
 
 			db = DeferClose(openFull())
@@ -1072,6 +1089,21 @@ var _ = Describe("Index replace", func() {
 				30 * telem.SecondTS,
 				40 * telem.SecondTS,
 			}))
+		})
+
+		It("Should report each lost file again when another one is lost", func(
+			ctx SpecContext,
+		) {
+			db := DeferClose(openFull())
+			Expect(fs.Remove("2.domain")).To(Succeed())
+			write(ctx, db, 15*telem.SecondTS)
+			Expect(fs.Remove("3.domain")).To(Succeed())
+			write(ctx, db, 16*telem.SecondTS)
+			write(ctx, db, 17*telem.SecondTS)
+			Expect(errs).To(HaveExactElements(
+				beMissing(second),
+				beMissing(second, third),
+			))
 		})
 
 		It("Should not need a handler", func(ctx SpecContext) {
@@ -1096,7 +1128,7 @@ var _ = Describe("Index replace", func() {
 				(15 * telem.SecondTS).SpanRange(telem.Second),
 				[]byte{1},
 			)).To(MatchError(ErrFault))
-			Expect(missing).To(BeEmpty())
+			Expect(errs).To(BeEmpty())
 			fs.SetOptions()
 		})
 	})

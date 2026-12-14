@@ -28,14 +28,15 @@ import (
 )
 
 // The status keys of the kinds of storage fault. A repeat of a kind updates its status
-// in place. The keys of a metadata, a torn, a place, and a truncate fault end in the
-// key of the channel.
+// in place. The keys of a metadata, a torn, a missing file, a place, and a truncate
+// fault end in the key of the channel.
 const (
 	removeKey   = "storage_fault/remove"
 	cleanKey    = "storage_fault/clean"
 	deletesKey  = "storage_fault/deletes"
 	metadataKey = "storage_fault/metadata"
 	tornKey     = "storage_fault/torn"
+	missingKey  = "storage_fault/missing_file"
 	placeKey    = "storage_fault/place"
 	truncateKey = "storage_fault/truncate"
 	logSyncKey  = "storage_fault/log_sync"
@@ -53,10 +54,10 @@ type Config struct {
 }
 
 // Reporter raises a Core status for each storage error that the Core survives, with one
-// status for each kind of fault, and for each channel of a metadata, torn, place, or
-// truncate fault. A repeat updates its status in place. It logs each error, and it
-// raises the statuses once Bind gives it the status service. A Reporter is safe for
-// concurrent use.
+// status for each kind of fault, and for each channel of a metadata, torn, missing
+// file, place, or truncate fault. A repeat updates its status in place. It logs each
+// error, and it raises the statuses once Bind gives it the status service. A Reporter
+// is safe for concurrent use.
 type Reporter struct {
 	ins  alamos.Instrumentation
 	wake chan struct{}
@@ -107,9 +108,9 @@ func (r *Reporter) signal() {
 // reports a failed removal, a failed clean, damaged deletes, a skipped channel, a
 // failed place, and a failed truncation again at each open while they last, so in its
 // first pass after Bind, Run also deletes each status of those kinds that this start
-// did not report. A status of any other kind, such as torn domains, stays until a
-// person deletes it. A pass whose write fails keeps its statuses and runs again after
-// retryInterval. It returns nil when ctx ends.
+// did not report. A status of any other kind, such as torn domains or a missing file,
+// stays until a person deletes it. A pass whose write fails keeps its statuses and runs
+// again after retryInterval. It returns nil when ctx ends.
 func (r *Reporter) Run(ctx context.Context) error {
 	var (
 		cleared bool
@@ -246,6 +247,19 @@ func build(err error) status.Status[any] {
 		st.Description = fmt.Sprintf(
 			"Storage opened channel %s without the data of the writes that a crash "+
 				"left incomplete. %s",
+			key,
+			err.Error(),
+		)
+	case errors.Is(err, cesium.ErrFileMissing):
+		key := channelKey(err)
+		st.Key = missingKey + "/" + key
+		st.Message = "Data file missing"
+		st.Description = fmt.Sprintf(
+			"Storage has no data file for part of the data of channel %s. New data "+
+				"is still stored, but reads of the time ranges in that file fail. "+
+				"Stop the Core and put the file back from a backup, or delete those "+
+				"time ranges. Then delete this status, which does not clear by "+
+				"itself. %s",
 			key,
 			err.Error(),
 		)

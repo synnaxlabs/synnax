@@ -11,6 +11,7 @@ package domain
 
 import (
 	"encoding/binary"
+	"fmt"
 	"os"
 	"slices"
 	"sync"
@@ -18,7 +19,6 @@ import (
 
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io/fs"
-	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 )
 
@@ -38,7 +38,7 @@ func openIndexPersist(idx *index, cfg Config) (*indexPersist, error) {
 	if err != nil {
 		return nil, err
 	}
-	p.onFileMissing = cfg.OnFileMissing
+	p.errorHandler = cfg.ErrorHandler
 	return &indexPersist{p: p, idx: idx}, nil
 }
 
@@ -201,10 +201,10 @@ type pointerPersist struct {
 	held     int
 	heldLast telem.TimeStamp
 	fs       fs.FS
-	// missing holds the key of each data file that onFileMissing received. Guarded by
-	// Mutex.
-	missing       set.Set[uint16]
-	onFileMissing func(name string)
+	// missing holds the key of each data file that did not exist at the last replace.
+	// Guarded by Mutex.
+	missing      []uint16
+	errorHandler func(error)
 }
 
 // inPlace reports whether a write of entries from position start of the file can run in
@@ -259,16 +259,23 @@ func (p *pointerPersist) hold(start int, entries []pointer) {
 // replace holds no handle from the close of the old file until the open of the new one
 // succeeds.
 func (p *pointerPersist) replace(b []byte, files []uint16) error {
+	var missing []uint16
 	for _, key := range files {
 		err := p.syncData(key)
 		if errors.Is(err, os.ErrNotExist) {
-			p.reportMissing(key)
+			missing = append(missing, key)
 			continue
 		}
 		if err != nil {
 			return err
 		}
 	}
+	if slices.ContainsFunc(missing, func(key uint16) bool {
+		return !slices.Contains(p.missing, key)
+	}) {
+		p.errorHandler(missingError(p.decode(b), missing))
+	}
+	p.missing = missing
 	if err := p.Close(); err != nil {
 		return err
 	}
@@ -278,12 +285,35 @@ func (p *pointerPersist) replace(b []byte, files []uint16) error {
 	return p.open()
 }
 
-func (p *pointerPersist) reportMissing(key uint16) {
-	if p.onFileMissing == nil || p.missing.Contains(key) {
-		return
+// missingError returns the report of the data files that do not exist, with the time
+// ranges that ptrs, the entries of the index file, hold in each.
+func missingError(ptrs []pointer, missing []uint16) error {
+	const maxRanges = 8
+	var errs error
+	for _, key := range missing {
+		var ranges []telem.TimeRange
+		for _, ptr := range ptrs {
+			if ptr.fileKey != key || ptr.lostBound() {
+				continue
+			}
+			if n := len(ranges); n > 0 && ranges[n-1].End == ptr.Start {
+				ranges[n-1].End = ptr.End
+			} else {
+				ranges = append(ranges, ptr.TimeRange)
+			}
+		}
+		more := ""
+		if n := len(ranges) - maxRanges; n > 0 {
+			ranges, more = ranges[:maxRanges], fmt.Sprintf(" and %d more", n)
+		}
+		errs = errors.Join(errs, errors.Newf(
+			"data file %s does not exist, with the samples of %v%s",
+			fileKeyToName(key),
+			ranges,
+			more,
+		))
 	}
-	p.missing.Add(key)
-	p.onFileMissing(fileKeyToName(key))
+	return errors.Mark(errs, ErrFileMissing)
 }
 
 // open opens the index file when a replace left no handle.
@@ -322,7 +352,7 @@ func openPointerPersist(fsys fs.FS) (*pointerPersist, error) {
 	if err != nil {
 		return nil, err
 	}
-	p := &pointerPersist{File: f, fs: fsys, missing: make(set.Set[uint16])}
+	p := &pointerPersist{File: f, fs: fsys}
 	p.ticketDone.L = &p.Mutex
 	return p, nil
 }

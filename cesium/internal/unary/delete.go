@@ -79,12 +79,16 @@ func (db *DB) GarbageCollect(ctx context.Context) error {
 // resolveByteOffset opens a short-lived domain iterator at domainStart and asks
 // the resolver for the byte offset of the given sample index. Used by the
 // delete path, where calculateStart/EndOffset are invoked as closures without
-// access to an existing iterator.
+// access to an existing iterator. Offset 0 needs no data, so a delete that starts at a
+// domain with no data file works.
 func (db *DB) resolveByteOffset(
 	ctx context.Context,
 	domainStart telem.TimeStamp,
 	sampleOffset int64,
 ) (off telem.Size, err error) {
+	if sampleOffset == 0 {
+		return 0, nil
+	}
 	iter := db.domain.OpenCursor(
 		domain.IterRange(domainStart.SpanRange(telem.TimeSpanMax)),
 	)

@@ -97,6 +97,7 @@ var _ = Describe("Reporter", func() {
 				"storage_fault/metadata/7",
 				"storage_fault/place/9",
 				"storage_fault/torn/9",
+				"storage_fault/missing_file/9",
 				"storage_fault/log_sync",
 				"storage_fault/other",
 				"channel_kept_data",
@@ -129,6 +130,8 @@ var _ = Describe("Reporter", func() {
 			To(HaveField("Message", Not(Equal("From an earlier run"))))
 		MustSucceed(raised(ctx, "channel_kept_data"))
 		Expect(raised(ctx, "storage_fault/torn/9")).
+			To(HaveField("Message", "From an earlier run"))
+		Expect(raised(ctx, "storage_fault/missing_file/9")).
 			To(HaveField("Message", "From an earlier run"))
 		Expect(raised(ctx, "storage_fault/log_sync")).
 			To(HaveField("Message", "From an earlier run"))
@@ -251,6 +254,26 @@ var _ = Describe("Reporter", func() {
 			SatisfyAll(
 				ContainSubstring("channel 7 without the data"),
 				ContainSubstring("dropped 1 of 2 domain pointers"),
+			),
+		),
+		Entry(
+			"a data file that does not exist",
+			cesium.ChannelError{
+				Key: 7,
+				Err: errors.Mark(
+					errors.New("data file 2.domain does not exist"),
+					cesium.ErrFileMissing,
+				),
+			},
+			"storage_fault/missing_file/7",
+			"Data file missing",
+			SatisfyAll(
+				ContainSubstring("part of the data of channel 7"),
+				ContainSubstring("New data is still stored"),
+				ContainSubstring("reads of the time ranges in that file fail"),
+				ContainSubstring("put the file back from a backup, or delete those"),
+				ContainSubstring("Then delete this status"),
+				ContainSubstring("data file 2.domain does not exist"),
 			),
 		),
 		Entry(

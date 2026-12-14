@@ -96,12 +96,8 @@ type Config struct {
 	//
 	// [OPTIONAL]
 	OnHistoryChange func(context.Context, telem.TimeRange)
-	// OnFileMissing receives the name of each data file that does not exist, once, when
-	// a write of the whole index goes on without it. It must not call the DB.
-	//
-	// [OPTIONAL]
-	OnFileMissing func(name string)
-	// ErrorHandler receives each error that Open survives and does not return.
+	// ErrorHandler receives each error that Open or a write of the index survives and
+	// does not return. It must not block or call the DB.
 	//
 	// [OPTIONAL] Default: logs the error as a warning.
 	ErrorHandler func(error)
@@ -140,7 +136,6 @@ func (c Config) Override(other Config) Config {
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	c.GCThreshold = override.Numeric(c.GCThreshold, other.GCThreshold)
 	c.OnHistoryChange = override.Nil(c.OnHistoryChange, other.OnHistoryChange)
-	c.OnFileMissing = override.Nil(c.OnFileMissing, other.OnFileMissing)
 	c.ErrorHandler = override.Nil(c.ErrorHandler, other.ErrorHandler)
 	c.Clock = override.Nil(c.Clock, other.Clock)
 	// Store 80% of the desired maximum file size as file size since we must leave some
@@ -163,7 +158,7 @@ func Open(configs ...Config) (*DB, error) {
 	}
 	if cfg.ErrorHandler == nil {
 		cfg.ErrorHandler = func(err error) {
-			cfg.L.Warn("domain open error", zap.Error(err))
+			cfg.L.Warn("domain storage error", zap.Error(err))
 		}
 	}
 	idx := &index{onHistoryChange: cfg.OnHistoryChange}
