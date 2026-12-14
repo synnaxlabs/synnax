@@ -4097,8 +4097,7 @@ TEST_F(ForwarderSpoolTest, SharesTheRestOfAReplayAtTheDrainDeadline) {
              .on_create =
                  [segments](const std::filesystem::path &path) {
                      // The spool creates a segment under a temporary name.
-                     if (path.filename().string().find(".seg") != std::string::npos)
-                         ++*segments;
+                     if (path.filename().string().contains(".seg")) ++*segments;
                      return x::errors::NIL;
                  },
              .disk = FREE_DISK}
