@@ -15,6 +15,7 @@ cc_library(
     name = "pipeline",
     hdrs = [
         "factory.h",
+        "forwarder.h",
         "streamer.h",
         "writer.h",
     ],
@@ -28,7 +29,20 @@ cc_library(
         "//driver/task",
         "//x/cpp/breaker",
         "//x/cpp/control",
+        "//x/cpp/defer",
         "//x/cpp/telem",
+        "//x/cpp/thread",
+    ],
+)
+
+cc_binary(
+    name = "factory_bench",
+    srcs = ["factory_bench.cpp"],
+    deps = [
+        ":pipeline",
+        "//driver/bypass",
+        "//driver/control",
+        "@google_benchmark//:benchmark_main",
     ],
 )
 
@@ -59,6 +73,7 @@ cc_binary(
 cc_test(
     name = "bypass_test",
     srcs = [
+        "forwarder_test.cpp",
         "streamer_test.cpp",
         "writer_test.cpp",
     ],
@@ -67,6 +82,7 @@ cc_test(
         "//driver/bypass/pipeline",
         "//driver/pipeline",
         "//driver/pipeline/testutil",
+        "//freighter/cpp:freighter",
         "//x/cpp/breaker",
         "//x/cpp/defer",
         "//x/cpp/sync",
@@ -87,5 +103,22 @@ cc_test(
         "//driver/task",
         "//x/cpp/testutil",
         "@googletest//:gtest_main",
+    ],
+)
+
+cc_binary(
+    name = "e2e_bench",
+    srcs = ["e2e_bench.cpp"],
+    # Takes its own arguments, not Google Benchmark flags, so the C++ benchmark job
+    # must not run it.
+    tags = ["manual"],
+    deps = [
+        ":pipeline",
+        "//client/cpp:synnax",
+        "//client/cpp/testutil",
+        "//driver/bypass",
+        "//driver/control",
+        "//driver/pipeline",
+        "//x/cpp/telem",
     ],
 )

@@ -9,7 +9,6 @@
 
 import asyncio
 import os
-import platform
 import socket
 import ssl
 import subprocess
@@ -22,6 +21,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 import pytest
+import trustme
 from urllib3 import HTTPConnectionPool
 from urllib3.connection import HTTPConnection
 from urllib3.exceptions import MaxRetryError, NewConnectionError, ProxyError
@@ -81,16 +81,10 @@ async def _open_ack(ws: async_server.ServerConnection) -> None:
     await ws.recv()
 
 
-# trustme needs cryptography, which has no Windows ARM wheel.
-_WINDOWS_ARM = sys.platform == "win32" and platform.machine() == "ARM64"
-
-
 @pytest.fixture(scope="module")
 def certs(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, Path]:
     """Writes a CA certificate, and a server certificate chain and key that the CA
     signs. Returns the two paths."""
-    import trustme
-
     ca = trustme.CA()
     directory = tmp_path_factory.mktemp("certs")
     ca_path, server_path = directory / "ca.crt", directory / "server.pem"
@@ -259,7 +253,6 @@ class TestKeepAlive:
 
 
 @pytest.mark.asyncio
-@pytest.mark.skipif(_WINDOWS_ARM, reason="trustme does not install on Windows ARM")
 class TestTLS:
     async def test_ca_cert(self, tls_endpoints: tuple[URL, URL], ca_cert: str) -> None:
         """Should trust a Core certificate that ca_cert signs."""
