@@ -5182,6 +5182,68 @@ TEST_F(ForwarderSpoolTest, KeepsADecreaseOfItsTurnWaitLiveWhenTheWaitSpools) {
     );
 }
 
+/// @brief it should keep a replayed decrease of its turn wait live when the Core
+/// refuses a frame before it as an overlap, so the decrease does not cap the reopen.
+TEST_F(ForwarderSpoolTest, KeepsAReplayedDecreaseOfItsTurnWaitLiveAfterAnOverlap) {
+    const auto base = x::telem::Timestamp::now() - x::telem::SECOND * 10;
+    {
+        Forwarder high(
+            factory(std::vector<x::errors::Error>(1000, freighter::UNREACHABLE)),
+            {.channels = {1}, .subject = {.key = "high", .name = "high"}},
+            {.drain_timeout = x::telem::TimeSpan(0),
+             .breaker = {.base_interval = x::telem::HOUR},
+             .spool = this->spool,
+             .segment_header = header_of({1})}
+        );
+        ASSERT_NIL(high.write(at(1, base)));
+        static_cast<void>(high.close());
+    }
+    const auto shared = this->spool->segments();
+    ASSERT_FALSE(shared.empty());
+    const auto server = std::make_shared<GatedFactory>();
+    // The Core holds the frame of the turn wait, so its replay ends in an overlap.
+    server->hold({2}, x::telem::Timestamp(0));
+    server->allow(1000);
+    const auto warnings = std::make_shared<Warnings>();
+    Forwarder low(
+        server,
+        {.channels = {1},
+         .authorities = {200},
+         .subject = {.key = "low", .name = "low"}},
+        {.warn = record(warnings),
+         .breaker = {.base_interval = x::telem::MILLISECOND},
+         .spool = this->spool,
+         .segment_header = header_of({1})}
+    );
+    ASSERT_NIL(low.opened());
+    ASSERT_EVENTUALLY_TRUE(warned(*warnings, TURN_WARNING));
+    const auto written = x::telem::Timestamp::now();
+    ASSERT_NIL(low.write(at(2, written)));
+    ASSERT_NIL(low.set_authority({.authorities = {50}}));
+    auto &order = this->spool->order();
+    const auto probe = order.owner();
+    order.set_open(probe, {});
+    order.set_closed(probe);
+    ASSERT_EVENTUALLY_TRUE(
+        order.blocked(probe, {1}, written + x::telem::SECOND, false)
+    );
+    for (const auto key: shared)
+        ASSERT_NIL(this->spool->remove(key));
+    const auto opens = [&server] {
+        std::vector<std::vector<x::control::Authority>> main;
+        for (auto &a: server->authorities())
+            if (a != std::vector<x::control::Authority>{0}) main.push_back(a);
+        return main;
+    };
+    ASSERT_EVENTUALLY_GE(opens().size(), 2);
+    ASSERT_NIL(low.close());
+    const auto all = opens();
+    for (const auto &a: all)
+        ASSERT_EQ(a, (std::vector<x::control::Authority>{200}));
+    const auto values = server->written_values();
+    ASSERT_EQ(std::ranges::count(values, GatedFactory::AUTHORITY_MARK), 1);
+}
+
 /// @brief it should spool and mark a change of its turn wait and the frames after it,
 /// so the other writers wait for them, and still open at the authority from before
 /// the change.

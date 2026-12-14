@@ -348,6 +348,9 @@ class Forwarder {
         Held held = Held::UNCHECKED;
         /// @brief true for an authority change of an outage that a replay queued.
         bool replayed = false;
+        /// @brief true for an authority change that the task made while the
+        /// forwarder waited for its turn to open, which a replay queued.
+        bool live = false;
 
         [[nodiscard]] const Filter *before() const {
             return this->extra != nullptr && this->extra->before ? &this->extra->before
@@ -1010,7 +1013,8 @@ class Forwarder {
                     );
                 this->outage.emplace_back(auth);
                 this->outage_changes.push_back(mark);
-                this->live_changes = this->turn_waiting ? this->live_changes + 1 : 0;
+                const bool live = entry.live || (this->turn_waiting && !entry.replayed);
+                this->live_changes = live ? this->live_changes + 1 : 0;
             }
             if (refused) {
                 this->batch.erase(
@@ -1201,6 +1205,7 @@ class Forwarder {
     ) {
         if (this->outage.empty()) return;
         size_t capping = this->outage_changes.size() - this->live_changes;
+        size_t live = this->live_changes;
         this->live_changes = 0;
         for (auto &op: this->outage) {
             auto *auth = std::get_if<::driver::pipeline::Authorities>(&op);
@@ -1230,7 +1235,10 @@ class Forwarder {
                     std::move(this->outage.back()),
                     0
                 );
-                entry.replayed = change;
+                // The live changes are the last ones, so a requeue keeps them live.
+                entry.live = change && live > 0;
+                entry.replayed = change && !entry.live;
+                if (entry.live) live--;
                 if (mark != 0)
                     entry.extra = std::make_unique<Extra>(Extra{.mark = mark});
                 this->outage.pop_back();
