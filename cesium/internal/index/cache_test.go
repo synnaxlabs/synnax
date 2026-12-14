@@ -300,7 +300,11 @@ var _ = Describe("Cache", func() {
 					idx.Deletes(),
 					found.Range(found+telem.SecondTS),
 					index.MustBeContinuous,
-				)).ToNot(BeZero())
+				)).To(Equal(index.DistanceApproximation{
+					Approximation: index.Exactly[int64](1),
+					StartExact:    true,
+					EndExact:      true,
+				}))
 			},
 		}
 		stamp = lookup{
@@ -324,7 +328,7 @@ var _ = Describe("Cache", func() {
 				Expect(
 					c.Stamp(ctx, idx, idx.Deletes(), found, 1, index.MustBeContinuous),
 				).
-					ToNot(BeZero())
+					To(Equal(index.Exactly(3 * telem.SecondTS)))
 			},
 		}
 		segments = lookup{
@@ -336,7 +340,14 @@ var _ = Describe("Cache", func() {
 			found: func(ctx SpecContext, c *index.Cache) {
 				GinkgoHelper()
 				Expect(c.AppendSegments(ctx, idx, idx.Deletes(), nil, found, 0, 1)).
-					ToNot(BeZero())
+					To(Equal([]index.Segment{{
+						TimeRange: telem.TimeRange{
+							Start: telem.SecondTS,
+							End:   9*telem.SecondTS + 1,
+						},
+						Alignment: 1,
+						Len:       1,
+					}}))
 			},
 		}
 	)
