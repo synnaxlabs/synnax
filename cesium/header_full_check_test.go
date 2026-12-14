@@ -338,14 +338,16 @@ var headerChannel = cesium.Channel{
 	DataType: telem.TimestampT,
 }
 
-// steadyExecutor runs the steps of a DB, and lets a caller wait until none runs. The
-// log writes a mark after an entry only when no other entry waits, so the number of
-// entries that fit in a log depends on time. A caller that waits after each entry gives
-// the same number to each process.
+// steadyExecutor runs the steps of a DB one at a time, in order, and lets a caller wait
+// until none waits or runs. The log writes a mark after an entry only when no other
+// entry waits, so the number of entries that fit in a log depends on time. One step at
+// a time keeps another owner from queuing an entry while a step of the log runs, and a
+// caller that waits after each entry gives the same number to each process.
 type steadyExecutor struct {
-	mu      sync.Mutex
-	ended   *sync.Cond
-	running int
+	mu    sync.Mutex
+	ended *sync.Cond
+	queue []func()
+	busy  bool
 }
 
 func newSteadyExecutor() *steadyExecutor {
@@ -356,21 +358,34 @@ func newSteadyExecutor() *steadyExecutor {
 
 func (e *steadyExecutor) run(f func()) {
 	e.mu.Lock()
-	e.running++
-	e.mu.Unlock()
-	go func() {
-		f()
+	defer e.mu.Unlock()
+	e.queue = append(e.queue, f)
+	if !e.busy {
+		e.busy = true
+		go e.drain()
+	}
+}
+
+func (e *steadyExecutor) drain() {
+	for {
 		e.mu.Lock()
-		defer e.mu.Unlock()
-		e.running--
-		e.ended.Broadcast()
-	}()
+		if len(e.queue) == 0 {
+			e.busy = false
+			e.ended.Broadcast()
+			e.mu.Unlock()
+			return
+		}
+		f := e.queue[0]
+		e.queue = e.queue[1:]
+		e.mu.Unlock()
+		f()
+	}
 }
 
 func (e *steadyExecutor) wait() {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	for e.running > 0 {
+	for e.busy {
 		e.ended.Wait()
 	}
 }
