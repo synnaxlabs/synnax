@@ -79,9 +79,6 @@ class Environment:
     python: str
     platform: Platform
 
-    def __str__(self) -> str:
-        return f"Python {self.python} on {self.platform.name}"
-
     def markers(self) -> dict[str, str]:
         system = {"linux": "Linux", "darwin": "Darwin", "win32": "Windows"}
         return {
