@@ -167,6 +167,32 @@ TEST_F(XEnvTest, LoadBooleanFalseDefault) {
     EXPECT_EQ(load("TEST_BOOL_FALSE", false), false);
 }
 
+/// @brief it should read a bool in any case.
+TEST_F(XEnvTest, LoadBooleanAnyCase) {
+    Parser parser;
+    set("TEST_BOOL_CASE", "FALSE");
+    EXPECT_EQ(parser.field("TEST_BOOL_CASE", true), false);
+    set("TEST_BOOL_CASE", "True");
+    EXPECT_EQ(parser.field("TEST_BOOL_CASE", false), true);
+    unset("TEST_BOOL_CASE");
+    ASSERT_NIL(parser.error());
+}
+
+/// @brief it should reject a bool that is not true, false, 1, or 0, not read it as the
+/// opposite of the default.
+TEST_F(XEnvTest, RejectInvalidBoolean) {
+    set("TEST_BOOL_INVALID", "no");
+    Parser parser;
+    EXPECT_EQ(parser.field("TEST_BOOL_INVALID", true), true);
+    ASSERT_OCCURRED_AS(parser.error(), errors::VALIDATION);
+    EXPECT_EQ(
+        parser.error().data(),
+        "TEST_BOOL_INVALID: failed to convert TEST_BOOL_INVALID: must be true, false, "
+        "1, or 0"
+    );
+    unset("TEST_BOOL_INVALID");
+}
+
 /// @brief it should automatically convert variable names to screaming case.
 TEST_F(XEnvTest, AutomaticCaseConversion) {
     set("HELLO_WORLD", "test_value");

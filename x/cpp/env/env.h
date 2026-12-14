@@ -36,10 +36,15 @@ class Parser {
     std::string prefix;
 
     template<typename T>
-    static T convert_value(const std::string &value, const T &default_value) {
+    static T convert_value(const std::string &value) {
         if constexpr (std::is_same_v<T, bool>) {
-            if (!default_value) return (value == "true" || value == "1");
-            return !(value == "false" || value == "0");
+            std::string lower(value);
+            std::ranges::transform(lower, lower.begin(), [](const unsigned char c) {
+                return static_cast<char>(std::tolower(c));
+            });
+            if (lower == "true" || lower == "1") return true;
+            if (lower == "false" || lower == "0") return false;
+            throw std::invalid_argument("must be true, false, 1, or 0");
         } else if constexpr (std::is_same_v<T, std::string>) {
             return value;
         } else if constexpr (std::is_floating_point_v<T>) {
@@ -72,7 +77,7 @@ public:
 
         VLOG(1) << "Loaded " << screaming_name << " from environment variable.";
         try {
-            return convert_value(std::string(value), default_value);
+            return convert_value<T>(std::string(value));
         } catch (const std::exception &e) {
             LOG(WARNING) << "Failed to convert environment variable " << screaming_name
                          << " to type " << typeid(T).name() << ": " << e.what();
@@ -96,14 +101,12 @@ public:
         if (value == nullptr) return default_value;
         using T = O::value_type;
         if constexpr (std::is_same_v<T, bool>) {
-            std::string lower(value);
-            std::ranges::transform(lower, lower.begin(), [](const unsigned char c) {
-                return static_cast<char>(std::tolower(c));
-            });
-            if (lower == "true" || lower == "1") return true;
-            if (lower == "false" || lower == "0") return false;
-            this->field_err(name, screaming_name + " must be true, false, 1, or 0");
-            return default_value;
+            try {
+                return convert_value<bool>(std::string(value));
+            } catch (const std::invalid_argument &) {
+                this->field_err(name, screaming_name + " must be true, false, 1, or 0");
+                return default_value;
+            }
         } else
             return this->field<T>(name, T{});
     }
