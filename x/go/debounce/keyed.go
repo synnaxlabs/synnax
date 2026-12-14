@@ -61,7 +61,7 @@ func (c KeyedConfig[K]) Override(other KeyedConfig[K]) KeyedConfig[K] {
 
 // Validate returns an error if c contains invalid values.
 func (c KeyedConfig[K]) Validate() error {
-	v := validate.New("debounce.keyed")
+	v := validate.New()
 	v.GreaterThan("delay", c.Delay, 0)
 	v.GreaterThanEq("max_delay", c.MaxDelay, 0)
 	v.NotNil("clock", c.Clock)
