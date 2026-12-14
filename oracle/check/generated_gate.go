@@ -177,7 +177,7 @@ func findOrphans(
 	ctx context.Context,
 	repoRoot string,
 	owned set.Set[string],
-) ([]Finding, error) {
+) (findings []Finding, err error) {
 	out, err := exec.CommandContext(
 		ctx, "git", "-C", repoRoot, "ls-files", "-z", "--cached", "--others",
 		"--exclude-standard",
@@ -185,7 +185,11 @@ func findOrphans(
 	if err != nil {
 		return nil, errors.Wrap(err, "list repository files")
 	}
-	var findings []Finding
+	root, err := os.OpenRoot(repoRoot)
+	if err != nil {
+		return nil, errors.Wrap(err, "open repository root")
+	}
+	defer func() { err = errors.Combine(err, root.Close()) }()
 	for rel := range strings.SplitSeq(string(out), "\x00") {
 		if rel == "" || strings.HasSuffix(rel, "/") {
 			continue
@@ -195,18 +199,20 @@ func findOrphans(
 			owned.Contains(strings.TrimSuffix(path, ".pb.go")+".proto") {
 			continue
 		}
-		info, err := os.Stat(path)
+		info, err := root.Lstat(rel)
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
 		if err != nil {
-			return nil, errors.Wrapf(err, "stat %s", path)
+			return nil, errors.Wrapf(err, "stat %s", rel)
 		}
-		// A submodule is a directory that git lists as one path.
+		// A submodule is a directory that git lists as one path, and a symlink may lead
+		// out
+		// of the root.
 		if !info.Mode().IsRegular() {
 			continue
 		}
-		generated, err := hasGeneratedHeader(path)
+		generated, err := hasGeneratedHeader(root, rel)
 		if err != nil {
 			return nil, err
 		}
@@ -223,10 +229,10 @@ func findOrphans(
 	return findings, nil
 }
 
-// hasGeneratedHeader reports whether one of the first lines of the file at path is an
-// Oracle header.
-func hasGeneratedHeader(path string) (generated bool, err error) {
-	f, err := os.Open(path)
+// hasGeneratedHeader reports whether one of the first lines of the file at path in
+// root is an Oracle header.
+func hasGeneratedHeader(root *os.Root, path string) (generated bool, err error) {
+	f, err := root.Open(path)
 	if err != nil {
 		return false, errors.Wrapf(err, "open %s", path)
 	}
