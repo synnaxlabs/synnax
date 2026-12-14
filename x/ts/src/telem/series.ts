@@ -22,7 +22,7 @@ import { strings } from "@/strings";
 import { type CrudeDataType, DataType } from "@/telem/dataType";
 import { Size } from "@/telem/size";
 import { type CrudeTimeStamp, TimeRange, TimeSpan, TimeStamp } from "@/telem/time";
-import type { NumberArray, TypedArray } from "@/telem/typedArray";
+import type { TypedArray } from "@/telem/typedArray";
 import type { TelemValue } from "@/telem/value";
 import { uuid } from "@/uuid";
 
