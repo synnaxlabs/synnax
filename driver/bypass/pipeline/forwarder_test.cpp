@@ -4530,7 +4530,7 @@ TEST_F(ForwarderSpoolTest, CountsAnUncontrolledReplayCommitAsDropped) {
 #ifndef _WIN32
 // Windows has no file permission that keeps the replay from reading the segment.
 /// @brief it should keep a spill that a Core error stops, and send the rest of it
-/// through the next live writer before newer frames.
+/// through the backlog writer of the next open.
 TEST_F(ForwarderSpoolTest, ReplaysTheRestOfASpillThroughTheNextWriter) {
     this->spool = nullptr;
     this->spool = ASSERT_NIL_P(

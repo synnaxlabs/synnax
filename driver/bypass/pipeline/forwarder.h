@@ -237,9 +237,11 @@ struct ForwarderConfig {
     /// and leaves the final count when the forwarder closes. Called from the
     /// forwarder thread only.
     Warn warn;
-    /// @brief called from the forwarder thread once the Core writer opens with the
-    /// newest authorities: at the open, or once it sends the authority changes queued
-    /// before the open. The writer opens at the newest authority of an outage.
+    /// @brief called from the forwarder thread once the live Core writer opens with
+    /// the newest authorities: at the open, or once it sends the authority changes
+    /// that the task queued before the open. The writer opens at the newest authority
+    /// of an outage, and sends no authority change of the outage, so the backlog of the
+    /// outage does not hold back the call.
     std::function<void()> on_open;
     /// @brief called from the forwarder thread each time a Core writer fails to open,
     /// and each time an open one closes, fails, or loses its stream.
@@ -294,8 +296,10 @@ struct ForwarderConfig {
 /// reopens the Core writer after a transient Core error, also when the stream of an
 /// idle writer fails, and for up to ForwarderConfig::subject_wait while the Core
 /// refuses it for its control subject. While it backs off, it stores what the Core did
-/// not take in held spool segments, and the next Core writer sends them before newer
-/// frames. When it stops, the drainer gets those segments. While the queue is full,
+/// not take in held spool segments. After the next open, a persist-only backlog writer
+/// sends them beside the live writer, so newer frames do not wait for them, and the
+/// live writer opens at the newest authority of the outage. When it stops, the drainer
+/// gets those segments. While the queue is full,
 /// writes go to the spool, and the forwarder sends them to the Core in their place in
 /// the queue. Without a spool, or while the spool refuses frames, a task also waits on
 /// the Core while the queue is full and the Core writer is open. Once the spool
@@ -1000,7 +1004,8 @@ class Forwarder {
                 }
                 if (!refused) this->spill_refused = false;
             } else {
-                // The next writer sends the change after the frames before it.
+                // The next live writer opens at the authority of the change, and the
+                // backlog writer sends the frames before it.
                 this->close_segment();
                 this->outage.emplace_back(
                     std::get<::driver::pipeline::Authorities>(entry.op)
@@ -2068,8 +2073,8 @@ class Forwarder {
 
     /// @brief waits out the backoff after a Core error, or until retry(), and reports
     /// the queue while it waits. When spooled, it spools the queue and returns true
-    /// with the queue spooled and synced, so the next live writer sends the outage
-    /// before newer frames. Returns false once close() begins, so a stop never waits it
+    /// with the queue spooled and synced, so the backlog writer of the next open sends
+    /// the outage. Returns false once close() begins, so a stop never waits it
     /// out.
     bool back_off(const x::errors::Error &err, const bool spooled) {
         this->failures++;
