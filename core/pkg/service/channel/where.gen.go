@@ -141,6 +141,9 @@ func MatchWhere(w Where) (Filter, error) {
 	if l := w.Groups; l != nil {
 		fs = append(fs, MatchGroups(l...))
 	}
+	if l := w.Within; l != nil {
+		fs = append(fs, MatchWithin(l...))
+	}
 	if l := w.Grouped; l != nil {
 		fs = append(fs, MatchGrouped(*l))
 	}
