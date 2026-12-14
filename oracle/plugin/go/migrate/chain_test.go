@@ -120,6 +120,48 @@ Channel struct {
 		Expect(content).To(ContainSubstring("Name: old.Name"))
 	})
 
+	It("Should drop unknown values of a string list typed as an enum", func() {
+		files := generateChain("rack", `
+Rack struct {
+	key  uint32 @key
+	tags string[]
+
+	@go marshal
+	@go migrate
+}
+`, `
+Tag enum {
+	a = "a"
+
+	@unknown drop
+}
+
+Rack struct {
+	key  uint32 @key
+	tags Tag[]
+
+	@go marshal
+	@go migrate
+}
+`, `
+Tag enum {
+	a = "a"
+
+	@unknown drop
+}
+
+Rack struct {
+	key  uint32 @key
+	tags Tag[]
+}
+`)
+		Expect(files["core/pkg/service/rack/versions/v1/migrate.gen.go"]).To(
+			ContainSubstring(
+				"lo.FilterMap(old.Tags, func(v string, _ int) (Tag, bool) {",
+			),
+		)
+	})
+
 	It("Should leave a field re-keyed across primitive kinds to the hand migration",
 		func() {
 			root := GinkgoT().TempDir()

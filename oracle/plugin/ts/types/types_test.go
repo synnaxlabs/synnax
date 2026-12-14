@@ -74,6 +74,27 @@ var _ = Describe("TS Types Plugin", func() {
 				ToNotContain("z.number().array()")
 		})
 
+		It("Should drop unknown values of an enum list", func() {
+			resp := MustGenerate(`
+				@ts output "out"
+
+				Tag enum {
+					a = "a"
+
+					@unknown drop
+				}
+
+				Doc struct {
+					tags Tag[] = []
+					more Tag[]?
+				}
+			`, "doc", loader, typesPlugin)
+			ExpectContent(resp, "types.gen.ts").ToContain(
+				"tags: zod.dropUnknown(tagZ).default(() => [])",
+				"more: zod.nullToUndefined(zod.dropUnknown(tagZ))",
+			)
+		})
+
 		It("Should generate the recursive Where of a filter", func() {
 			AddFilterSchema(loader)
 			resp := MustGenerate(ThingFilter, "thing", loader, typesPlugin)

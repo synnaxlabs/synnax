@@ -304,8 +304,9 @@ type Layer struct {
 // did not commit, and checks the version recorded in the directory against
 // LayerConfig.Version. Before a newer Core first opens the directory, OpenLayer backs
 // up the metadata and starts a Layer.Update, which it undoes if it fails after that. It
-// returns an error when a newer Core last opened the directory, when a Restore on it
-// did not finish, or when an update to LayerConfig.Version failed before.
+// returns an error when a newer Core last opened the directory, when its time-series
+// data is in a layout that only a newer Core reads, when a Restore on it did not
+// finish, or when an update to LayerConfig.Version failed before.
 //
 // If the returned error is nil, then the Layer must be closed after use. None of the
 // services in the Layer should be used after Close is called. It is the caller's
@@ -510,9 +511,9 @@ Failed to acquire lock on storage directory
 Is there another Synnax node using the same directory?
 `
 
-// checkData refuses data that a Restore did not finish, that a newer Core opened, or
-// that cfg.Version failed to update. It undoes an update that did not commit, and
-// starts an update of data that an older Core opened.
+// checkData refuses data that a Restore did not finish, that a newer Core opened or
+// wrote, or that cfg.Version failed to update. It undoes an update that did not commit,
+// and starts an update of data that an older Core opened.
 func checkData(cfg LayerConfig, lockFS vfs.FS, fs xfs.FS) (*Update, error) {
 	backups, err := NewBackups(BackupsConfig{
 		Instrumentation: cfg.Child("backups"),
@@ -532,7 +533,7 @@ func checkData(cfg LayerConfig, lockFS vfs.FS, fs xfs.FS) (*Update, error) {
 	if err = backups.checkUpdate(cfg.Version); err != nil {
 		return nil, err
 	}
-	return backups.checkVersion(cfg.Version, *cfg.UpdateBackupDisabled)
+	return backups.checkVersion(cfg)
 }
 
 // ErrLocked is returned when another process holds the data directory. An open after
