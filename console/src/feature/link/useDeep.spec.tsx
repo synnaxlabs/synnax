@@ -313,10 +313,7 @@ describe("useDeep", () => {
       const { deps, openURL, store, statuses } = await setupSettled();
       await waitFor(() => expect(deps.onOpenURL).toHaveBeenCalled());
       const cores = Object.keys(store.getState()[Session.Core.SLICE_NAME].cores);
-      const link = PlatformCore.createInviteLinks(
-        { host: "invited.example.com", port: 9443, insecure: false },
-        CODE,
-      ).desktop;
+      const link = `${PlatformCore.DESKTOP_INVITE_PREFIX}?host=invited.example.com&port=9443#invite=${CODE}`;
       openURL([link]);
       await waitFor(() =>
         expect(statuses()).toContainEqual(
@@ -337,9 +334,9 @@ describe("useDeep", () => {
       const { deps, openURL, store } = await setupSettled();
       await waitFor(() => expect(deps.onOpenURL).toHaveBeenCalled());
       const cores = Object.keys(store.getState()[Session.Core.SLICE_NAME].cores);
+      const { host, port } = testCoreAddress();
       openURL([
-        PlatformCore.createInviteLinks({ ...testCoreAddress(), insecure: true }, CODE)
-          .desktop,
+        `${PlatformCore.DESKTOP_INVITE_PREFIX}?host=${host}&port=${port}&insecure=true#invite=${CODE}`,
       ]);
       await waitFor(() =>
         expect(store.getState()[Session.Link.SLICE_NAME].invite).toEqual({

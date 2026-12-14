@@ -280,7 +280,7 @@ describe("OIDC section", () => {
       expect(screen.queryByText(token)).toBeNull();
     });
 
-    it("should copy links that carry the new code", async () => {
+    it("should copy a link that carries the new code", async () => {
       const writeText = stubClipboardWriteText();
       const { client, server } = await open({ userActions: ALL });
       const remote = createCore("remote", {
@@ -291,34 +291,25 @@ describe("OIDC section", () => {
       fireEvent.click(await screen.findByText(CREATE));
       await waitFor(() => expect(server.invites).toHaveLength(1));
       const token = `syi_${server.invites[0].key}`;
-      const links = Core.createInviteLinks(remote, token);
-      fireEvent.click(await screen.findByText("Copy browser link"));
-      await waitFor(() => expect(writeText).toHaveBeenCalledWith(links.browser));
-      fireEvent.click(screen.getByText("Copy desktop link"));
-      await waitFor(() => expect(writeText).toHaveBeenCalledWith(links.desktop));
+      fireEvent.click(await screen.findByText("Copy link"));
+      await waitFor(() =>
+        expect(writeText).toHaveBeenCalledWith(Core.createInviteLink(remote, token)),
+      );
     });
 
-    it("should offer only the desktop link to a Core without TLS", async () => {
-      const writeText = stubClipboardWriteText();
+    it("should offer no link to a Core without TLS", async () => {
       const { client, server } = await open({ userActions: ALL });
       const remote = createCore("remote", { host: "core.example.com", insecure: true });
       await renderLocal(client, OTHER_USER, undefined, remote);
       fireEvent.click(await screen.findByText(CREATE));
       await waitFor(() => expect(server.invites).toHaveLength(1));
       expect(
-        await screen.findByText("A browser link needs a Core with TLS."),
+        await screen.findByText("A link needs a Core with TLS, so share the code."),
       ).toBeTruthy();
-      expect(screen.queryByText("Copy browser link")).toBeNull();
-      const token = `syi_${server.invites[0].key}`;
-      fireEvent.click(screen.getByText("Copy desktop link"));
-      await waitFor(() =>
-        expect(writeText).toHaveBeenCalledWith(
-          Core.createInviteLinks(remote, token).desktop,
-        ),
-      );
+      expect(screen.queryByText("Copy link")).toBeNull();
     });
 
-    it("should offer no links to a Core at a loopback address", async () => {
+    it("should offer no link to a Core at a loopback address", async () => {
       const { client, server } = await open({ userActions: ALL });
       await renderLocal(client, OTHER_USER);
       fireEvent.click(await screen.findByText(CREATE));
@@ -328,7 +319,7 @@ describe("OIDC section", () => {
           "This Core's address works only on this computer, so share the code.",
         ),
       ).toBeTruthy();
-      expect(screen.queryByText("Copy browser link")).toBeNull();
+      expect(screen.queryByText("Copy link")).toBeNull();
     });
 
     it("should revoke a live invite and hide its code", async () => {

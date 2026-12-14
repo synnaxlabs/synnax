@@ -88,33 +88,31 @@ const Live = ({
   );
 };
 
-interface CopyLinksProps {
-  links: Core.InviteLinks;
-  // A browser logs in through a provider only over HTTPS.
-  insecure: boolean;
+interface LinkProps {
+  core: Session.Core.Core;
+  token: string;
 }
 
-const CopyLinks = ({ links, insecure }: CopyLinksProps): ReactElement => (
-  <Flex.Box y gap="tiny">
-    <Flex.Box x gap="small">
-      {!insecure && (
-        <Button.Copy text={links.browser} variant="text" size="small">
-          Copy browser link
-        </Button.Copy>
-      )}
-      {!Session.Runtime.LINKS_DISABLED && (
-        <Button.Copy text={links.desktop} variant="text" size="small">
-          Copy desktop link
-        </Button.Copy>
-      )}
-    </Flex.Box>
-    {insecure && (
+const Link = ({ core, token }: LinkProps): ReactElement => {
+  if (Core.isLoopback(core.host))
+    return (
       <Text.Text level="small" color={9}>
-        A browser link needs a Core with TLS.
+        This Core's address works only on this computer, so share the code.
       </Text.Text>
-    )}
-  </Flex.Box>
-);
+    );
+  // A browser logs in through a provider only over HTTPS.
+  if (core.insecure)
+    return (
+      <Text.Text level="small" color={9}>
+        A link needs a Core with TLS, so share the code.
+      </Text.Text>
+    );
+  return (
+    <Button.Copy text={Core.createInviteLink(core, token)} variant="text" size="small">
+      Copy link
+    </Button.Copy>
+  );
+};
 
 export interface InviteProps {
   /** The user to invite. */
@@ -179,17 +177,7 @@ export const Invite = ({ subject, grants, onMessage }: InviteProps): ReactElemen
             Copy this invite code now. You won't see it again.
           </Text.Text>
           <Code.Snippet label="Invite code" code={[[token]]} plain />
-          {core != null &&
-            (Core.isLoopback(core.host) ? (
-              <Text.Text level="small" color={9}>
-                This Core's address works only on this computer, so share the code.
-              </Text.Text>
-            ) : (
-              <CopyLinks
-                links={Core.createInviteLinks(core, token)}
-                insecure={core.insecure}
-              />
-            ))}
+          {core != null && <Link core={core} token={token} />}
         </Flex.Box>
       )}
     </Flex.Box>

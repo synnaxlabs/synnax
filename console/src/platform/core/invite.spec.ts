@@ -32,33 +32,33 @@ describe("invite links", () => {
   );
 
   it("should put the code in the fragment of the Core's own page", () => {
-    const { browser } = Core.createInviteLinks(ADDRESS, CODE);
-    expect(browser).toBe(`https://core.example.com:9090/#invite=${CODE}`);
-    const url = new URL(browser);
+    const link = Core.createInviteLink(ADDRESS, CODE);
+    expect(link).toBe(`https://core.example.com:9090/#invite=${CODE}`);
+    const url = new URL(link);
     expect(url.pathname + url.search).not.toContain(CODE);
     open(`/${url.hash}`);
     expect(Core.takeBrowserInvite()?.code).toBe(CODE);
   });
 
   it("should put an IPv6 host in brackets", () => {
-    const { browser } = Core.createInviteLinks({ ...ADDRESS, host: "::1" }, CODE);
-    expect(new URL(browser).hostname).toBe("[::1]");
+    const link = Core.createInviteLink({ ...ADDRESS, host: "::1" }, CODE);
+    expect(new URL(link).hostname).toBe("[::1]");
   });
 
-  it("should use http for an insecure Core", () => {
-    const { browser } = Core.createInviteLinks({ ...ADDRESS, insecure: true }, CODE);
-    expect(browser.startsWith("http://core.example.com:9090/#")).toBe(true);
-  });
-
-  it("should carry the Core's address and the code in a desktop link", () => {
-    const { desktop } = Core.createInviteLinks(ADDRESS, CODE);
-    expect(desktop.startsWith(Core.DESKTOP_INVITE_PREFIX)).toBe(true);
-    expect(Core.parseDesktopInvite(desktop)).toEqual({ ...ADDRESS, code: CODE });
+  it("should read the Core's address and the code from a desktop link", () => {
+    expect(
+      Core.parseDesktopInvite(
+        `${Core.DESKTOP_INVITE_PREFIX}?host=core.example.com&port=9090#invite=${CODE}`,
+      ),
+    ).toEqual({ ...ADDRESS, code: CODE });
   });
 
   it("should read an insecure Core from a desktop link", () => {
-    const { desktop } = Core.createInviteLinks({ ...ADDRESS, insecure: true }, CODE);
-    expect(Core.parseDesktopInvite(desktop).insecure).toBe(true);
+    expect(
+      Core.parseDesktopInvite(
+        `${Core.DESKTOP_INVITE_PREFIX}?host=a&port=1&insecure=true#invite=${CODE}`,
+      ).insecure,
+    ).toBe(true);
   });
 
   it("should take no code from a fragment with a blank one", () => {

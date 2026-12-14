@@ -38,29 +38,14 @@ export const isLoopback = (host: string): boolean => {
   );
 };
 
-/** Links that open a Console on the Core with an invite code filled in. */
-export interface InviteLinks {
-  /** Opens the web Console that the Core serves. */
-  browser: string;
-  /** Opens the desktop Console on the saved Core at the link's address. */
-  desktop: string;
-}
-
 /**
- * Returns the links that carry the invite code. The code is in the fragment of each,
- * which a browser never sends to a server.
+ * Returns the link that opens the web Console the Core serves, with the invite code
+ * filled in. The code is in the fragment, which a browser never sends to a server.
  */
-export const createInviteLinks = (
-  { host, port, insecure }: Address,
+export const createInviteLink = (
+  { host, port }: Pick<Address, "host" | "port">,
   code: string,
-): InviteLinks => {
-  const address = new URLSearchParams({ host, port: port.toString() });
-  if (insecure) address.set("insecure", "true");
-  return {
-    browser: `${insecure ? "http" : "https"}://${urlHost(host)}:${port}/${fragment(code)}`,
-    desktop: `${DESKTOP_INVITE_PREFIX}?${address.toString()}${fragment(code)}`,
-  };
-};
+): string => `https://${urlHost(host)}:${port}/${fragment(code)}`;
 
 const parseInviteFragment = (hash: string): string | undefined => {
   const code = new URLSearchParams(hash.replace(/^#/, "")).get(FRAGMENT_KEY)?.trim();
@@ -73,7 +58,8 @@ export interface DesktopInvite extends Address {
 }
 
 /**
- * Reads a link from {@link createInviteLinks}.
+ * Reads a desktop invite link:
+ * `synnax://invite?host=<host>&port=<port>[&insecure=true]#invite=<code>`.
  * @throws {Error} when the link has no Core address or no invite code.
  */
 export const parseDesktopInvite = (link: string): DesktopInvite => {
