@@ -74,7 +74,7 @@ func (c Config) Override(other Config) Config {
 }
 
 func (c Config) Validate() error {
-	v := validate.New("calculation.graph")
+	v := validate.New()
 	v.NotNil("channel", c.Channel)
 	v.NotNil("calculation", c.Calculation)
 	v.NotNil("db", c.DB)

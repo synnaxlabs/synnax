@@ -263,7 +263,7 @@ func (c Config) Override(other Config) Config {
 
 // Validate implements [config.Config.Validate].
 func (c Config) Validate() error {
-	v := validate.New("driver.embedded")
+	v := validate.New()
 	v.NotNil("enabled", c.Enabled)
 	v.NotNil("insecure", c.Insecure)
 	if v.Error() != nil {

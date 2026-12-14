@@ -125,7 +125,7 @@ func DriverTrustAnchors(insecure bool, lc cert.LoaderConfig) ([]byte, error) {
 }
 
 func (c CoreConfig) Validate() error {
-	v := validate.New("core.config")
+	v := validate.New()
 	v.NotNil("insecure", c.insecure)
 	v.NotNil("fips", c.fips)
 	v.Ternaryf(

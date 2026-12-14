@@ -88,7 +88,7 @@ func (cfg BackupsConfig) Override(other BackupsConfig) BackupsConfig {
 
 // Validate implements config.Config.
 func (cfg BackupsConfig) Validate() error {
-	v := validate.New("storage.backups")
+	v := validate.New()
 	v.NotEmptyString("dirname", cfg.Dirname)
 	v.NotNil("fs", cfg.FS)
 	v.NotNil("lock_fs", cfg.LockFS)

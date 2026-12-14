@@ -231,7 +231,7 @@ func (cfg LayerConfig) Override(other LayerConfig) LayerConfig {
 
 // Validate implements config.Config.
 func (cfg LayerConfig) Validate() error {
-	v := validate.New("storage")
+	v := validate.New()
 	v.Ternaryf("dirname", !*cfg.InMemory && cfg.Dirname == "", "dirname must be set")
 	v.Ternaryf(
 		"kv_engine",

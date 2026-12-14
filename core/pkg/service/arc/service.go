@@ -181,7 +181,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("arc")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("table", c.Table)
 	v.NotNil("channel", c.Channel)
@@ -318,7 +318,7 @@ type LSPConfig struct {
 
 // Validate returns a validation error if Allowed or Rename is nil.
 func (c LSPConfig) Validate() error {
-	v := validate.New("arc.lsp")
+	v := validate.New()
 	v.NotNil("allowed", c.Allowed)
 	v.NotNil("rename", c.Rename)
 	return v.Error()

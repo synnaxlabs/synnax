@@ -48,7 +48,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("api.mqtt.broker")
+	v := validate.New()
 	v.NotNil("broker", c.Broker)
 	v.NotNil("status", c.Status)
 	return v.Error()
