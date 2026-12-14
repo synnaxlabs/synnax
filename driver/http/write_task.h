@@ -58,56 +58,55 @@ struct RetryConfig {
 class WriteTaskSink final : public common::Sink {
     using Clock = std::chrono::steady_clock;
 
-    /// @brief the latest command of an endpoint that failed with a temporary error.
+    /// @brief a message of an endpoint.
+    struct Message {
+        Request request;
+        /// @brief the fields of the writer once the endpoint accepts request.
+        driver::icd::Writer::Fields fields;
+        /// @brief the channels whose commands the endpoint has not accepted.
+        std::set<synnax::channel::Key> channels;
+    };
+
+    /// @brief a message that failed with a temporary error.
     struct Retry {
-        /// @brief the request to send again. Empty when nothing waits.
-        std::optional<Request> request;
-        /// @brief the error of the last send of request.
+        Message message;
+        /// @brief the error of the last send of message.
         x::errors::Error err;
         Clock::time_point next;
         Clock::time_point deadline;
         x::telem::TimeSpan wait;
-        /// @brief true while the retry thread sends request.
-        bool sending = false;
-        /// @brief true while a write holds a newer command for the endpoint, so that
-        /// request does not go out again.
-        bool paused = false;
-        /// @brief the error of the last command that the task dropped, until lost is
-        /// empty.
-        x::errors::Error dropped;
-        /// @brief the fields of request.
-        driver::icd::Writer::Fields fields;
-        /// @brief the channels whose commands request holds and the endpoint has not
-        /// accepted.
-        std::set<synnax::channel::Key> waiting;
-        /// @brief the channels whose last command the task dropped.
-        std::set<synnax::channel::Key> lost;
-        /// @brief whether the writer holds commands that the endpoint has not accepted.
-        bool ahead = false;
-        /// @brief the fields of the writer without those commands.
-        driver::icd::Writer::Fields before;
+    };
 
-        /// @brief drops request after it failed with err.
-        void drop(const x::errors::Error &err);
-        /// @brief records that the endpoint accepted the message that holds fields.
-        void accept(driver::icd::Writer::Fields fields);
-        /// @brief forgets that the task dropped a command of channel, which has a newer
-        /// one.
-        void replace(synnax::channel::Key channel);
+    struct Endpoint {
+        /// @brief the request of each message, with no body.
+        Request request;
+        /// @brief holds only commands that the endpoint accepted, or that wait for the
+        /// first command of another field. So a message that fails leaves nothing
+        /// behind.
+        driver::icd::Writer writer;
+        /// @brief the latest message, while the endpoint has not accepted it.
+        std::optional<Retry> retry;
+        /// @brief the channels whose last command the task dropped.
+        std::set<synnax::channel::Key> dropped;
+        /// @brief the error of the last drop.
+        x::errors::Error drop_err;
+        /// @brief true while a write or a stop uses the endpoint, so that no retry
+        /// starts.
+        bool claimed = false;
+
+        /// @brief drops the commands of retry.
+        void drop();
     };
 
     std::shared_ptr<Processor> processor;
-    /// @brief the request of each enabled endpoint, parallel to writers.
-    std::vector<Request> requests;
-    /// @brief the message writer of each enabled endpoint.
-    std::vector<driver::icd::Writer> writers;
     RetryConfig retry_cfg;
-    /// @brief guards retries and stopping.
+    /// @brief guards the members below.
     std::mutex mu;
-    /// @brief wakes the retry thread and a write that waits for a retry to finish.
+    /// @brief wakes the retry thread, and a write or a stop that waits for retrying.
     std::condition_variable cv;
-    /// @brief the retry of each enabled endpoint, parallel to writers.
-    std::vector<Retry> retries;
+    std::vector<Endpoint> endpoints;
+    /// @brief the endpoint whose retry is on the wire, or null.
+    Endpoint *retrying = nullptr;
     /// @brief the error of a retry that failed for a reason that is not temporary,
     /// until write() or flush() returns it.
     x::errors::Error held_err;

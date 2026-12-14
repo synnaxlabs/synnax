@@ -14,6 +14,7 @@
 #include <functional>
 #include <map>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <utility>
@@ -50,12 +51,12 @@ private:
     /// @brief channels holds the command channel of each binding.
     std::vector<synnax::channel::Key> channels;
     Fields last;
-    /// @brief previous holds the command that last held before the current row, for
-    /// each binding in applied.
+    /// @brief previous holds what last held before the latest row, so that a failed
+    /// send goes back to it without a copy of each command.
     Fields previous;
-    /// @brief applied is scratch space for the bindings with a good command in the
-    /// current row.
-    std::vector<std::size_t> applied;
+    /// @brief updated holds whether last and previous can differ at each binding: the
+    /// latest row has a good command for it.
+    std::vector<bool> updated;
     /// @brief commands is scratch space that holds the series of each binding in a
     /// frame, in frame order.
     std::vector<std::vector<const x::telem::Series *>> commands;
@@ -128,10 +129,14 @@ public:
 
     /// @brief sets the last good command of each field to fields, which an earlier
     /// fields() of this writer returned.
-    void restore(const Fields &fields);
+    void restore(Fields fields);
 
-    /// @returns whether a field takes its commands from channel.
-    [[nodiscard]] bool binds(synnax::channel::Key channel) const;
+    /// @returns the channels with a new command in the last payload of a write. The
+    /// other fields of that payload repeat an earlier command or send a default.
+    [[nodiscard]] std::set<synnax::channel::Key> commanded() const;
+
+    /// @returns whether a field takes its commands from a channel in fr.
+    [[nodiscard]] bool binds(const x::telem::Frame &fr) const;
 
     /// @brief drops the last good command of each field, so that each field sends its
     /// default again.

@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <tuple>
 #include <type_traits>
@@ -273,6 +274,7 @@ std::pair<Writer, x::errors::Error> Writer::create(
     if (problem) return refuse(*problem);
     if (err) return {Writer{}, err};
     w.commands.resize(w.channels.size());
+    w.updated.resize(w.channels.size());
     return {std::move(w), x::errors::NIL};
 }
 
@@ -302,34 +304,35 @@ std::size_t Writer::gather(const x::telem::Frame &fr) {
 }
 
 bool Writer::apply(const std::size_t row, x::errors::Error &refused) {
-    this->applied.clear();
+    std::swap(this->last, this->previous);
+    bool good = false;
     for (std::size_t b = 0; b < this->channels.size(); b++) {
-        const auto cmd = this->command(b, row);
-        if (!cmd.has_value()) continue;
-        if (auto err = std::visit(
+        if (const auto cmd = this->command(b, row); cmd.has_value()) {
+            const auto err = std::visit(
                 [&](auto &e) { return e.check(b, *cmd->series, cmd->index); },
                 this->encoder
-            )) {
+            );
+            if (!err) {
+                set_last(this->last[b], *cmd->series, cmd->index);
+                this->updated[b] = true;
+                good = true;
+                continue;
+            }
             if (!refused) refused = err;
-            continue;
         }
-        std::swap(this->last[b], this->previous[b]);
-        set_last(this->last[b], *cmd->series, cmd->index);
-        this->applied.push_back(b);
+        if (this->updated[b]) this->last[b].copy_from(this->previous[b]);
+        this->updated[b] = false;
     }
-    return !this->applied.empty();
+    return good;
 }
 
 Writer::Result Writer::write(const x::telem::Frame &fr, const Send &send) {
     const auto rows = this->gather(fr);
     Result result;
-    for (std::size_t row = 0; row < rows; row++) {
+    for (std::size_t row = 0; row < rows && !result.error; row++) {
         if (!this->apply(row, result.refused)) continue;
         result.error = this->encode(send);
-        if (!result.error) continue;
-        for (const auto b: this->applied)
-            std::swap(this->last[b], this->previous[b]);
-        break;
+        if (result.error) std::swap(this->last, this->previous);
     }
     return result;
 }
@@ -350,18 +353,28 @@ Writer::Fields Writer::fields() const {
     return fields;
 }
 
-void Writer::restore(const Fields &fields) {
-    for (std::size_t b = 0; b < this->last.size(); b++)
-        this->last[b] = fields[b].deep_copy();
+std::set<synnax::channel::Key> Writer::commanded() const {
+    std::set<synnax::channel::Key> keys;
+    for (std::size_t b = 0; b < this->channels.size(); b++)
+        if (this->updated[b]) keys.insert(this->channels[b]);
+    return keys;
 }
 
-bool Writer::binds(const synnax::channel::Key channel) const {
-    return std::ranges::contains(this->channels, channel);
+bool Writer::binds(const x::telem::Frame &fr) const {
+    return std::ranges::any_of(this->channels, [&fr](const auto channel) {
+        return fr.contains(channel);
+    });
+}
+
+void Writer::restore(Fields fields) {
+    this->last = std::move(fields);
+    this->updated.assign(this->updated.size(), true);
 }
 
 void Writer::reset() {
     for (auto &l: this->last)
         l.clear();
+    this->updated.assign(this->updated.size(), true);
 }
 
 x::errors::Error Writer::encode(const Send &send) {

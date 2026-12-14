@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <limits>
 #include <map>
+#include <set>
 #include <span>
 #include <string>
 #include <utility>
@@ -388,8 +389,8 @@ TEST(Writer, StopOnSendError) {
     );
 }
 
-/// @brief a field whose only command failed to send should send its default again, or
-/// with no default, the message should wait for a new command of the field.
+/// @brief it should send the default of a field whose only command failed to send, or
+/// with no default, wait for a new command of the field.
 TEST(Writer, DropOnlyCommandOfField) {
     const auto fail = [](std::span<const std::uint8_t>) {
         return x::errors::Error(x::errors::VALIDATION, "closed");
@@ -417,6 +418,19 @@ TEST(Writer, DropOnlyCommandOfField) {
     EXPECT_EQ(
         sent(w, frame(3, x::telem::Series(5.0))),
         (std::vector<std::string>{"7,5"})
+    );
+}
+
+/// @brief it should forget every command on a reset, the older ones included.
+TEST(Writer, ForgetCommandsOnReset) {
+    auto w = ASSERT_NIL_P(setpoints().create());
+    ASSERT_NIL(w.keep(frame(2, x::telem::Series(1.0))));
+    ASSERT_NIL(w.keep(frame(3, x::telem::Series(2.0))));
+    w.reset();
+    EXPECT_TRUE(sent(w, frame(3, x::telem::Series(5.0))).empty());
+    EXPECT_EQ(
+        sent(w, frame(2, x::telem::Series(6.0))),
+        (std::vector<std::string>{"6,5"})
     );
 }
 
@@ -448,21 +462,46 @@ TEST(Writer, GoBackToLastSentRow) {
 TEST(Writer, RestoreFields) {
     auto w = ASSERT_NIL_P(setpoints().create());
     ASSERT_NIL(w.keep(frame(2, x::telem::Series(1.0), 3, x::telem::Series(2.0))));
-    const auto fields = w.fields();
+    auto fields = w.fields();
     ASSERT_NIL(w.keep(frame(2, x::telem::Series(7.0), 3, x::telem::Series(8.0))));
-    w.restore(fields);
+    w.restore(std::move(fields));
     EXPECT_EQ(
         sent(w, frame(3, x::telem::Series(5.0))),
         (std::vector<std::string>{"1,5"})
     );
 }
 
-/// @brief it should tell the channels of its fields from others.
+/// @brief it should tell a frame with a channel of its fields from one with none.
 TEST(Writer, BindsItsChannels) {
     const auto w = ASSERT_NIL_P(setpoints().create());
-    EXPECT_TRUE(w.binds(2));
-    EXPECT_TRUE(w.binds(3));
-    EXPECT_FALSE(w.binds(4));
+    EXPECT_TRUE(w.binds(frame(3, x::telem::Series(1.0))));
+    EXPECT_TRUE(w.binds(frame(4, x::telem::Series(1.0), 2, x::telem::Series(1.0))));
+    EXPECT_FALSE(w.binds(frame(4, x::telem::Series(1.0))));
+}
+
+/// @brief it should give the channels with a new command in the last payload, without a
+/// channel whose command it refused.
+TEST(Writer, CommandedChannelsOfLastPayload) {
+    auto w = ASSERT_NIL_P(setpoints().create());
+    std::vector<std::set<synnax::channel::Key>> commanded;
+    const auto [error, refused] = w.write(
+        frame(
+            2,
+            x::telem::Series(std::vector<double>{1, 2, NAN}),
+            3,
+            x::telem::Series(std::vector<double>{5, NAN, 7})
+        ),
+        [&](std::span<const std::uint8_t>) {
+            commanded.push_back(w.commanded());
+            return x::errors::NIL;
+        }
+    );
+    EXPECT_NIL(error);
+    ASSERT_OCCURRED_AS(refused, x::errors::VALIDATION);
+    EXPECT_EQ(
+        commanded,
+        (std::vector<std::set<synnax::channel::Key>>{{2, 3}, {2}, {3}})
+    );
 }
 
 /// @brief it should keep the last good command of each field with no send, and drop a
