@@ -2024,4 +2024,5 @@ the handle budget of readers and background passes (1,024); the pointers before 
 segment seals (4,096); the part threshold (8 MiB) and the part cache budget (64 MiB);
 the Reserve blocks (16, then 1,024); the dead share that starts a compaction (20%, as
 today); the rate limits; the pauses before a move (64, with its files made at three
-quarters) and the gap of a continued stretch (1.5 steps), both RFC 0120 §8's.
+quarters) and the bound on the gap of a continued stretch (1.5 steps), both RFC 0120
+§8's.

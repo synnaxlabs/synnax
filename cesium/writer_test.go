@@ -474,9 +474,8 @@ var _ = Describe("Writer Behavior", func() {
 										mustCommit(ctx, w)
 										Expect(w.Close()).To(Succeed())
 									}
-									// A gap of 1.5 steps or more breaks the
-									// stretch, so the second session starts a new
-									// one.
+									// A gap of 1.5 steps or more breaks the stretch,
+									// so the second session starts a new one.
 									if crossing {
 										stamps(10, 11)
 										stamps(20, 21)

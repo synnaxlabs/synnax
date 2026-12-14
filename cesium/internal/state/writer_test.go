@@ -2388,6 +2388,21 @@ var _ = Describe("Writer", func() {
 			Entry("before the last stamp", int64(125), int64(110), false),
 		)
 
+		DescribeTable("Should go on with a kept stretch of an odd step only when the "+
+			"first stamp comes less than 1.5 steps after its last stamp", func(
+			first int64,
+			continues bool,
+		) {
+			odd := state.Stretch{Number: 2, Next: 3, Last: 120, Step: 3}
+			keep(odd)
+			st, ok := next(first)
+			Expect(st).To(Equal(odd))
+			Expect(ok).To(Equal(continues))
+		},
+			Entry("4/3 steps after", int64(124), true),
+			Entry("5/3 steps after", int64(125), false),
+		)
+
 		It("Should never go on with a kept stretch whose end no stored pointer holds",
 			func() {
 				Expect(

@@ -104,7 +104,7 @@ writer opens. No channel record, task config, or client library keeps it.
   (RFC 0121 §5.8). At a handoff on one clock the new holder takes over at once, with the
   old holder's records that are not yet queued ahead of its own, so nothing waits.
 - **Stretches**: A session takes one alignment number per clock. A clean next session
-  whose first stamp comes within 1.5 steps of the clock's last stamp continues the
+  whose first stamp comes less than 1.5 steps after the clock's last stamp continues the
   stretch of its clock (RFC 0121 §5.7). So a loop of sessions draws one line and takes
   no new number, and a task stop still breaks the line, as it does today
   (`pluto/src/vis/line/aether/draw.ts:117-123`).
@@ -1696,10 +1696,10 @@ a failed gate. Decisions 10, 13, 19, 29, 32, and 35 to 44 settle them.
 42. **Line time's clock rules, as one set**: Storage names each clock at open, and no
     producer, config, or record names one. A clock ends with its last user, with no note
     at its making and no sweep. A clock with no record at start is accounted for, never
-    warned. The handoff commits first (decision 22). A stretch continues within 1.5
-    steps. A declared group is whole, and only the adaptive group takes any subset. No
-    `Line` flag marks a clock (decision 25). One database counter gives the alignment
-    numbers.
+    warned. The handoff commits first (decision 22). A stretch continues across a gap of
+    less than 1.5 steps. A declared group is whole, and only the adaptive group takes
+    any subset. No `Line` flag marks a clock (decision 25). One database counter gives
+    the alignment numbers.
 43. **Authority per channel from Phase 50**: Rejected: authority per clock, which would
     hang on a key that no user sees.
 44. **A clock with a record raises a status at start, never a refused start**: The
@@ -1715,6 +1715,6 @@ a failed gate. Decisions 10, 13, 19, 29, 32, and 35 to 44 settle them.
 
 Each is a parameter with a default: P, the pauses per open segment before a move (64,
 measured by §4.13); the clock keys per lease (256); the rare-path read bar (2 times);
-the gap, in steps, across which a stretch continues (1.5); and the step between the
+the gap, in steps, below which a stretch continues (1.5); and the step between the
 arrival stamps of one frame (the samples of a frame spread evenly from the last frame's
 arrival to this one, and 1 ns apart in a first frame).

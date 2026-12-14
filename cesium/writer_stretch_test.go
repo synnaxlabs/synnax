@@ -121,8 +121,7 @@ var _ = Describe("Writer stretches on the pointer log", func() {
 		Expect(of[at].DomainIndex()).ToNot(Equal(of[before].DomainIndex()))
 	}
 	// expectGoesOn expects the stamp at to go on with the stretch of the stamp last
-	// when
-	// goesOn is true, and to start a new stretch when it is false.
+	// when goesOn is true, and to start a new stretch when it is false.
 	expectGoesOn := func(
 		of map[telem.TimeStamp]telem.Alignment,
 		last, at telem.TimeStamp,
@@ -167,6 +166,43 @@ var _ = Describe("Writer stretches on the pointer log", func() {
 			false,
 		),
 	)
+
+	DescribeTable("Should keep the smallest step of an earlier write of the session",
+		func(ctx SpecContext, first telem.TimeStamp, goesOn bool) {
+			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: keys,
+				Clock:    idx,
+				Start:    second(10),
+			}))
+			write(ctx, w, second(10), second(11))
+			write(ctx, w, second(13), second(15))
+			MustSucceed2(w.Commit(ctx, nil))
+			Expect(w.Close()).To(Succeed())
+			session(ctx, first)
+			expectGoesOn(alignments(ctx), second(15), first, goesOn)
+		},
+		Entry("so a session one smallest step after goes on", second(16), true),
+		Entry(
+			"and a session one last step after takes a new number",
+			second(17),
+			false,
+		),
+	)
+
+	It("Should take no step back to a kept stretch that a session starts before",
+		func(ctx SpecContext) {
+			session(ctx, second(20))
+			for _, stamps := range [][]telem.TimeStamp{
+				{second(10), second(11)},
+				{second(12)},
+			} {
+				w := bounded(ctx, stamps[0])
+				write(ctx, w, stamps...)
+				MustSucceed2(w.Commit(ctx, nil))
+				Expect(w.Close()).To(Succeed())
+			}
+			expectGoesOn(alignments(ctx), second(11), second(12), true)
+		})
 
 	It("Should take the gap that a session goes on over as a step", func(
 		ctx SpecContext,
