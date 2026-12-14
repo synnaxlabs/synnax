@@ -226,7 +226,7 @@ func uint32FromInt[T int | int64](val T) (uint32, error) {
 }
 
 func uint32FromFloat[T float32 | float64](val T) (uint32, error) {
-	if val < 0 || val > math.MaxUint32 || math.IsNaN(float64(val)) {
+	if val < 0 || float64(val) >= 1<<32 || math.IsNaN(float64(val)) {
 		return 0, errors.Newf("value %f out of uint32 range", val)
 	}
 	return uint32(val), nil

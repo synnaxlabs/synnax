@@ -426,6 +426,8 @@ var _ = Describe("UnmarshalUint32", func() {
 		Entry("uint64 overflow", uint64(5000000000)),
 		Entry("int64 overflow", int64(5000000000)),
 		Entry("float64 overflow", float64(5000000000)),
+		Entry("float64 at 2^32", float64(1<<32)),
+		Entry("float32 at 2^32", float32(1<<32)),
 		Entry("float64 positive infinity", math.Inf(1)),
 		Entry("float32 positive infinity", float32(math.Inf(1))),
 	)
