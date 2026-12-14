@@ -356,6 +356,34 @@ var _ = Describe("Writer on the pointer log", func() {
 			))
 		})
 
+		It("Should report each record of one commit from its own start", func(
+			ctx SpecContext,
+		) {
+			w := openWriter(ctx, 20*telem.SecondTS)
+			MustSucceed2(w.Write(ctx, frame(20, 21), nil))
+			MustSucceed2(w.Commit(ctx, nil))
+			Expect(w.Close()).To(Succeed())
+			w = openWriter(ctx, 10*telem.SecondTS)
+			MustSucceed2(w.Write(ctx, frame(10, 11), nil))
+			MustSucceed2(w.Commit(ctx, func(k cesium.ChannelKey) bool {
+				return k == data
+			}))
+			var changes []cesium.HistoryChange
+			DeferCleanup(db.OnHistoryChange(
+				func(_ context.Context, c cesium.HistoryChange) {
+					changes = append(changes, c)
+				},
+			))
+			MustSucceed2(w.Write(ctx, frame(12), nil))
+			MustSucceed2(w.Commit(ctx, nil))
+			Expect(w.Close()).To(Succeed())
+			end := 12*telem.SecondTS + 1
+			Expect(changes).To(ConsistOf(
+				historyChange(data, 10*telem.SecondTS, end),
+				historyChange(idx, 11*telem.SecondTS+1, end),
+			))
+		})
+
 		It("Should report the first commit of a new stretch from its first stamp",
 			func(ctx SpecContext) {
 				w := openWriter(ctx, 20*telem.SecondTS)
