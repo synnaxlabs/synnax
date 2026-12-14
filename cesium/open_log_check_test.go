@@ -139,8 +139,10 @@ type images struct {
 // the spec also calls, ends the takes, waits for the checker, and returns the number of
 // images and a line for each image that did not open and close.
 func (im *images) check(ctx context.Context) (stop func() (int, []string)) {
+	im.mu.Lock()
 	im.images = make(chan *fault.FS)
 	im.taking = true
+	im.mu.Unlock()
 	var (
 		checker sync.WaitGroup
 		checked int
