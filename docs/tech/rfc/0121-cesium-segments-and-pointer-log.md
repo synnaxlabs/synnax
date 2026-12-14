@@ -625,8 +625,9 @@ bytes from 4,096 to its own start, the section table included. Both tables end t
 side by side, so one bad disk sector can take both, and no byte of the body can be used
 without them. So the front of the file holds a copy of each. Only the repair of a part
 reads them, when the tables at the end fail (§6.0 step 1). A copied checksum needs no
-check of its own, since a chunk that matches it proves both. In a file of more than 56
-MiB, the chunks past the copy have the table at the end only.
+check of its own, since a chunk that matches it proves both. When the chunk table starts
+more than 56 MiB past byte 4,096, the chunks past the copy have the table at the end
+only.
 
 | Offset | Size | Type          | Header sector                                                                                  |
 | ------ | ---- | ------------- | ---------------------------------------------------------------------------------------------- |
@@ -869,25 +870,31 @@ to a writer, and the Core and its other writers go on.
 7. **Torn tail rule**: If not, read log `h` from `X` to its end twice, and scan the
    8-byte grid for a frame whose magic, bounds, and `crc` pass at its own offset. Its
    link and sequence cannot pass after a bad frame, so the scan does not check them.
-   When no header copy of log `h + 1` passes, scan that log in the same way. A frame
-   found, or a header of log `h + 1` that passes with another link, proves that synced
-   bytes are bad: refuse to open with `ErrCorrupt` that names the generation, offset,
-   and sequence. With nothing found, the bytes from `X` on are a torn tail: cut them.
+   When no header copy of log `h + 1` passes, read that log twice too: its headers are
+   durable before its first frame, so it must hold only zeros after them. A frame found
+   in log `h`, another byte in log `h + 1`, or a header there that passes with another
+   link, proves that synced bytes are bad: refuse to open with `ErrCorrupt` that names
+   the generation, offset, and sequence. With nothing found, the bytes from `X` on are a
+   torn tail: cut them.
 8. Write again, with the same bytes, and sync what recovery read and will build on: the
    last valid frame, both header copies of the newest log, and the header sector of the
    head in use. A failed sync before the stop can leave them only in the page cache. The
-   bytes are equal, so a torn write of them changes nothing (principle 3).
-9. Unless the last valid frame is a clean mark, write one frame with a Restart at the
-   next 4 KiB boundary and sync. When the log is past three quarters and the file of the
-   next log exists at its full size, write its header first and put the Restart there;
-   when it is missing, open makes it first, and when it cannot, the Restart goes in the
-   live log's room. When neither holds it, open marks the open segments unappendable in
-   memory, and every commit entry is refused until the next log is ready, whose first
-   frame then holds the Restart. Until then a close writes no clean mark, so the next
-   start writes the Restart. When the clean mark leaves no room for a plain mark, open
-   writes a Restart in its place and checks as after an unclean stop. No Reserve is
-   written at open: the log reserves a block when a writer first needs a value, 16
-   values at first and 1,024 after that.
+   bytes are equal, so a torn write of them changes nothing (principle 3). A new root
+   has nothing to write again: its log 1 holds only zeros. There, once head 1 is
+   complete, open writes both header copies of log 1 and syncs them before the first
+   frame of that log, as a switch does for each later log. It writes no Restart, since
+   no segment is open. The first open after a conversion (§9) does the same.
+9. Unless the last valid frame is a clean mark or the root is new, write one frame with
+   a Restart at the next 4 KiB boundary and sync. When the log is past three quarters
+   and the file of the next log exists at its full size, write its header first and put
+   the Restart there; when it is missing, open makes it first, and when it cannot, the
+   Restart goes in the live log's room. When neither holds it, open marks the open
+   segments unappendable in memory, and every commit entry is refused until the next log
+   is ready, whose first frame then holds the Restart. Until then a close writes no
+   clean mark, so the next start writes the Restart. When the clean mark leaves no room
+   for a plain mark, open writes a Restart in its place and checks as after an unclean
+   stop. No Reserve is written at open: the log reserves a block when a writer first
+   needs a value, 16 values at first and 1,024 after that.
 10. Open. The orphan pass runs once, on the listing taken at open. It removes every
     `.seg` and `.chk` file in that listing that the state does not name, at any
     identity, and no old file (§5.1). A writer that would create a name from the listing
@@ -1408,15 +1415,22 @@ since a lost record can be all that named it.
    a Restart. Sync each file and the root. An unused log of zeros can have that name,
    and repair makes it again: above it, a repaired log would make it look lost (§5.5
    step 4). The header sector of the new head is the commit point. Only after it, rename
-   each damaged log, head, and part with the suffix `.damaged`, and sync the root. A
-   rename never replaces a file: when the name is in use, as after an undo that started
-   the generations again, it adds the next free `.<k>`. A crash before the commit point
-   leaves the old heads and logs, and repair runs again and reads a file that it renamed
-   under its new name; the orphan pass keeps `.damaged`, `.undone`, and `.unrecovered`
-   files. The Core's repair at start asks nobody. Its status names at most 20 of the
-   files, and each channel whose deleted samples can be back. The Core's log holds the
-   whole list, written before the first write of the repair. The orphan pass removes a
-   `<S>.seg` that a person puts back after a repair, so the status says to keep a copy.
+   each damaged log, head, and part with the suffix `.damaged`, and sync the root. When
+   such a rename fails, or a crash comes before it, the file keeps its name, and a later
+   switch or orphan pass removes it. That costs no sample: a log, a head, and a part
+   hold none, and each segment file that repair sets aside has its new name before the
+   commit point. The list, which the Core's log already holds, has each record of a bad
+   frame that decodes. A copy of the file before the commit point would close this, but
+   it needs the size of each bad log again on a disk that can be full, and a failed copy
+   would then stop the start. A rename never replaces a file: when the name is in use,
+   as after an undo that started the generations again, it adds the next free `.<k>`. A
+   crash before the commit point leaves the old heads and logs, and repair runs again
+   and reads a file that it renamed under its new name; the orphan pass keeps
+   `.damaged`, `.undone`, and `.unrecovered` files. The Core's repair at start asks
+   nobody. Its status names at most 20 of the files, and each channel whose deleted
+   samples can be back. The Core's log holds the whole list, written before the first
+   write of the repair. The orphan pass removes a `<S>.seg` that a person puts back
+   after a repair, so the status says to keep a copy.
 
 So repair loses the commit boundaries and the alignments of one frame, the unchecked
 tail block of a segment whose last commit was in it, and the deletes and compactions in
@@ -1483,19 +1497,19 @@ holds. The flag's description says that without it a damaged block returns wrong
 with no error. Writes do not change, so the flag can change at any start with no stored
 change. Phase 8 builds the flag.
 
-| Path                                           | Target                                                                                                                                                                                                                                                                                                                                                                     | Napkin sketch                                                                                                                                                                                                                                                                                 |
-| ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Append and visible commit                      | `BenchmarkWrite`: at most its time on `main` + bytes / `F_crc` + 5%. A series of 1 MiB or more: at least 0.6 × `F_cpu`                                                                                                                                                                                                                                                     | One copy and one CRC pass per byte, and one request to the state owner per commit. A 25 kHz card writes 17,000 B in 33 series: 1.6 µs of CRC at 10 GiB/s                                                                                                                                      |
-| `Sync`, one writer                             | p50 at most 2 × (`F_sync(data)` + `F_sync(4 KiB)`), p99 at most 5 ×                                                                                                                                                                                                                                                                                                        | Segment syncs in parallel, then one log write of 32 + 16k bytes and one sync. An isolated commit and its mark use one 4 KiB block of log                                                                                                                                                      |
-| Durable interval, 1,000 dirty segments         | At most 1.5 × `F_files(32)` + `F_sync(4 KiB)`, and at most 10% of 1 s on the bench host                                                                                                                                                                                                                                                                                    | §8.0                                                                                                                                                                                                                                                                                          |
-| Bulk load of 1 GB                              | At least 0.5 × min(`F_write`, `F_cpu`)                                                                                                                                                                                                                                                                                                                                     | 15,259 blocks, one segment sync, one entry                                                                                                                                                                                                                                                    |
-| Warm scan, memory file system                  | CPU per byte at most 1.25 × (1/`F_copy` + 1/`F_crc`)                                                                                                                                                                                                                                                                                                                       | A read is the copy and one CRC pass                                                                                                                                                                                                                                                           |
-| Point read, wide-stride read, time to position | At most 1.25 × `F_block` per block read                                                                                                                                                                                                                                                                                                                                    | A wide-stride read checks one block per kept sample (`cesium/internal/unary/iterator.go:1872-1909`), and Phase 7 adds its benchmark. A time lookup reads one block of a version 2 clock and at most two of a version 1 clock                                                                  |
-| Cold scan                                      | At least 0.5 × min(`F_read`, `F_crc`)                                                                                                                                                                                                                                                                                                                                      | One sequential stream per segment                                                                                                                                                                                                                                                             |
-| Recovery                                       | At most 3 × bytes read / min(`F_read`, `F_crc`), plus, after an unclean stop, open segments × `F_page` / 32, the width of the pool                                                                                                                                                                                                                                         | A head of a few MB (after a conversion, up to its 1.5 GB until the first switch commits) and at most 64 MiB of log, plus 64 MiB for each head since the last good one that failed or that a stop cut short. Replay keeps the last slot list of each clock, so a slot is a compare and a store |
-| Switch                                         | At most 3 × (bytes written and read: new parts, the head, and the heads that `Clean` reads) / min(`F_write`, `F_crc`)                                                                                                                                                                                                                                                      | One walk over the sorted records of the parts and the state, with no map per record. About 26 MB, so about 50 ms, at 100,000 keys of 5 segments each                                                                                                                                          |
-| Conversion                                     | At most 2 × (old metadata bytes / `F_read` + (head bytes + 2 × log size) / `F_write` + old files × `F_files(32)` / 1,000 + stamp reads × `F_page`), measured in Phase 8. Stamp reads: 2 per old index pointer, up to 27 per data piece that starts inside an index pointer, and 1 per piece that ends inside one. 10,000 channels convert in under a minute on a real disk | 40 million old pointers are 1 GB to read and a head of 1.5 GB. The first switch then writes them once more, as one part. One sync per old file through the pool, most of them clean                                                                                                           |
-| Compaction, progression encoding               | `BenchmarkCommit` p99 with a rewrite running: at most 1.2 × its value alone                                                                                                                                                                                                                                                                                                | A background copy under a rate limit                                                                                                                                                                                                                                                          |
+| Path                                           | Target                                                                                                                                                                                                                                                                                                                                                                 | Napkin sketch                                                                                                                                                                                                                                                                                 |
+| ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Append and visible commit                      | `BenchmarkWrite`: at most its time on `main` + bytes / `F_crc` + 5%. A series of 1 MiB or more: at least 0.6 × `F_cpu`                                                                                                                                                                                                                                                 | One copy and one CRC pass per byte, and one request to the state owner per commit. A 25 kHz card writes 17,000 B in 33 series: 1.6 µs of CRC at 10 GiB/s                                                                                                                                      |
+| `Sync`, one writer                             | p50 at most 2 × (`F_sync(data)` + `F_sync(4 KiB)`), p99 at most 5 ×                                                                                                                                                                                                                                                                                                    | Segment syncs in parallel, then one log write of 32 + 16k bytes and one sync. An isolated commit and its mark use one 4 KiB block of log                                                                                                                                                      |
+| Durable interval, 1,000 dirty segments         | At most 1.5 × `F_files(32)` + `F_sync(4 KiB)`, and at most 10% of 1 s on the bench host                                                                                                                                                                                                                                                                                | §8.0                                                                                                                                                                                                                                                                                          |
+| Bulk load of 1 GB                              | At least 0.5 × min(`F_write`, `F_cpu`)                                                                                                                                                                                                                                                                                                                                 | 15,259 blocks, one segment sync, one entry                                                                                                                                                                                                                                                    |
+| Warm scan, memory file system                  | CPU per byte at most 1.25 × (1/`F_copy` + 1/`F_crc`)                                                                                                                                                                                                                                                                                                                   | A read is the copy and one CRC pass                                                                                                                                                                                                                                                           |
+| Point read, wide-stride read, time to position | At most 1.25 × `F_block` per block read                                                                                                                                                                                                                                                                                                                                | A wide-stride read checks one block per kept sample (`cesium/internal/unary/iterator.go:1872-1909`), and Phase 7 adds its benchmark. A time lookup reads one block of a version 2 clock and at most two of a version 1 clock                                                                  |
+| Cold scan                                      | At least 0.5 × min(`F_read`, `F_crc`)                                                                                                                                                                                                                                                                                                                                  | One sequential stream per segment                                                                                                                                                                                                                                                             |
+| Recovery                                       | At most 3 × bytes read / min(`F_read`, `F_crc`), plus, after an unclean stop, open segments × `F_page` / 32, the width of the pool                                                                                                                                                                                                                                     | A head of a few MB (after a conversion, up to its 1.5 GB until the first switch commits) and at most 64 MiB of log, plus 64 MiB for each head since the last good one that failed or that a stop cut short. Replay keeps the last slot list of each clock, so a slot is a compare and a store |
+| Switch                                         | At most 3 × (bytes written and read: new parts, the head, and the heads that `Clean` reads) / min(`F_write`, `F_crc`)                                                                                                                                                                                                                                                  | One walk over the sorted records of the parts and the state, with no map per record. About 26 MB, so about 50 ms, at 100,000 keys of 5 segments each                                                                                                                                          |
+| Conversion                                     | At most 2 × (old metadata bytes / `F_read` + (head bytes + log size) / `F_write` + old files × `F_files(32)` / 1,000 + stamp reads × `F_page`), measured in Phase 8. Stamp reads: 2 per old index pointer, up to 27 per data piece that starts inside an index pointer, and 1 per piece that ends inside one. 10,000 channels convert in under a minute on a real disk | 40 million old pointers are 1 GB to read and a head of 1.5 GB. The first switch then writes them once more, as one part. One sync per old file through the pool, most of them clean                                                                                                           |
+| Compaction, progression encoding               | `BenchmarkCommit` p99 with a rewrite running: at most 1.2 × its value alone                                                                                                                                                                                                                                                                                            | A background copy under a rate limit                                                                                                                                                                                                                                                          |
 
 ### 8.0 1,000 dirty files per interval
 
@@ -1561,10 +1575,11 @@ update backup of RFC 0102.
    - A delete of `core/v0.62.0` or older can store a lost bound: a start of 0, or an end
      of 1 ns. A clock record then takes that bound from its own first or last stamp. A
      data record with a start of 0 and more stamps than samples takes the last stamps
-     before its end. A data record with an end of 1 ns is one sample, at the first stamp
-     at or after its start, when the index lacks no stamp before that one. 0.63 places
-     such records at its open by the same rule, and keeps each that it cannot place, so
-     the conversion can meet both kinds.
+     before its end, when the index reaches that end: it is a stamp, 1 ns after one, or
+     the end of an index record. A data record with an end of 1 ns is one sample, at the
+     first stamp at or after its start, when the index lacks no stamp before that one.
+     0.63 places such records at its open by the same rule, and keeps each that it
+     cannot place, so the conversion can meet both kinds.
    - A crossing record of a clock cut in its start has its place, size, and end from one
      write, so it keeps every stamp there that is before its end. Any other keeps the
      stamps that lie in its time range.
@@ -1589,22 +1604,23 @@ update backup of RFC 0102.
      puts the stamp of each sample in the clock file, so a file that no tear touched
      shows the third sign only after a write out of time order or a compaction of the
      clock file. A whole record can then go, with its log line: one did in 1,000 roots
-     that `core/v0.62.0` wrote whole, 247 of them with a compacted clock file. With
-     another count it goes, unless it is the last record and no unused bytes lie right
-     before it, as when a write made it longer: it then keeps the samples that have
-     stamps.
+     that `core/v0.62.0` wrote whole, 247 of them with a compacted clock file. After a
+     write out of time order, those unused samples lie elsewhere. So the record also
+     goes when the unused stamps right after it lie in the clock file where its samples
+     lie in the data file, and unused samples lie where its stamps do. With another
+     count it goes, unless it is the last record and no unused bytes lie right before
+     it, as when a write made it longer: it then keeps the samples that have stamps.
 
    Three classes stay. The first is a crossing record with the times of one record and
-   the bytes of another, where a write out of time order put the unused bytes elsewhere,
-   or a stretch with no data, or a second clock file, hides the third sign. Every field
-   looks right, so the conversion keeps it, as `core/v0.62.0` reads it. The second is a
-   record cut inside its start, from before a delete that took its last stamps too: its
-   samples take the stamps before that delete. No test of its end is safe. A delete that
-   starts on a stamp ends a record there, not 1 ns after its last stamp, and can leave
-   no stamp and no index record at that time. So such a test would drop good samples of
-   a database with no tear. The third is a crossing record that is the first of its data
-   file: the third sign needs a record before it, so the conversion keeps it also when
-   the two other signs meet.
+   the bytes of another, where a stretch with no data, or a second clock file, hides the
+   third sign. Every field looks right, so the conversion keeps it, as `core/v0.62.0`
+   reads it. The second is a record cut inside its start, from before a delete that took
+   its last stamps too: its samples take the stamps before that delete. No test of its
+   end is safe. A delete that starts on a stamp ends a record there, not 1 ns after its
+   last stamp, and can leave no stamp and no index record at that time. So such a test
+   would drop good samples of a database with no tear. The third is a crossing record
+   that is the first of its data file: the third sign needs a record before it, so the
+   conversion keeps it also when the two other signs meet.
 
 3. Apply the rule of `TruncateToIndex` once, in memory: a data pointer keeps the samples
    that its clock has stamps for. Log each cut. The cut of step 2 runs first, so a
@@ -1623,7 +1639,9 @@ update backup of RFC 0102.
      the clock, the keys, the file, and the time range of the samples cut.
    - Below that range, a torn area that reads as zeros: when no later stamp in its range
      is good, the pointer becomes empty, and a warning names the file. Those samples
-     were never durable.
+     were never durable. When a later stamp is good, the pointer starts at the first
+     good one. The samples before it go, of the clock and of each key that it times, and
+     a warning names the clock, the keys, the file, and the number of samples.
    - At or past the end of its own range: the pointer becomes empty, with the data that
      it times, and `DB.Identity` returns the file and the time range for the Core's
      status. So does a pointer whose own range starts at or below the stamps before it.
