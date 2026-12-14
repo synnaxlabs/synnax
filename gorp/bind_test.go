@@ -233,9 +233,9 @@ var _ = Describe("Decoding into the caller's values", func() {
 	Describe("Updates and deletes", func() {
 		var all []int32
 		BeforeEach(func() {
-			all = make([]int32, 40)
-			for i := range all {
-				all[i] = int32(i + 1)
+			all = make([]int32, 0, 41)
+			for i := range 40 {
+				all = append(all, int32(i+1))
 			}
 		})
 
