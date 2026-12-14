@@ -140,7 +140,7 @@ def files(project: str, count: int) -> list[str]:
 
 
 class Harness:
-    """Runs the step script with stub pnpm, node, pgrep, ps, free, and sleep."""
+    """Runs the step script with stub pnpm, node, pgrep, ps, free, sleep, and date."""
 
     def __init__(self, path: Path) -> None:
         bin_dir = path / "bin"
