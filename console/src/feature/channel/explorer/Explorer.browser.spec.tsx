@@ -7,7 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, DataType, group, type Synnax, view } from "@synnaxlabs/client";
+import {
+  AccessDeniedError,
+  type channel,
+  DataType,
+  group,
+  type Synnax,
+  view,
+} from "@synnaxlabs/client";
 import {
   createChannelGroup,
   createTestClient,
@@ -220,12 +227,13 @@ describe("channel explorer", () => {
       const viewer = createTestClient();
       await viewer.connect();
       // A frame from another spec makes the viewer fetch the group it names, and that
-      // fetch must not fail.
+      // fetch must not fail. The table joins group reads into one request, and only a
+      // denied request makes it read each caller's keys alone.
       failRequests(
         viewer,
         (target, req) =>
           target === "/group/retrieve" && JSON.stringify(req).includes(inner.key),
-        new Error("the Core is unreachable"),
+        new AccessDeniedError("the viewer cannot read the group"),
       );
       await renderExplorer(shown, { viewer });
       expect(await screen.findByText("Unavailable group")).toBeTruthy();
