@@ -712,6 +712,56 @@ describe("Select.Single", () => {
       expect(onSingleChange).toHaveBeenCalledExactlyOnceWith("3", expect.anything());
     });
 
+    it("should select a dropped entry that is not already selected", () => {
+      const Source = () => {
+        const { startDrag } = Haul.useDrag({ type: HAUL_TYPE, key: "pair" });
+        return (
+          <button
+            aria-label="Pair drag"
+            onDragStart={(event) =>
+              startDrag({
+                event,
+                items: [
+                  { type: HAUL_TYPE, key: "2" },
+                  { type: HAUL_TYPE, key: "3" },
+                ],
+                preview: null,
+              })
+            }
+          />
+        );
+      };
+      const onChange = vi.fn();
+      const Pair = () => {
+        const { data, getItem } = List.useStaticData<string, TestEntry>({
+          data: testData,
+        });
+        return (
+          <Haul.Provider>
+            <Select.Single<string, TestEntry>
+              getItem={getItem}
+              data={data}
+              value="2"
+              onChange={onChange}
+              resourceName="Source"
+              haulType={HAUL_TYPE}
+            >
+              {listItemRenderProp}
+            </Select.Single>
+            <Source />
+          </Haul.Provider>
+        );
+      };
+      const c = render(<Pair />);
+      const single = c.getByRole("button", { name: /^Source/ });
+      fireEvent.dragStart(c.getByRole("button", { name: "Pair drag" }), {
+        dataTransfer: new DataTransfer(),
+      });
+      expect(single.classList).toContain(DROP_REGION_CLASS);
+      fireEvent.drop(single, { dataTransfer: new DataTransfer() });
+      expect(onChange).toHaveBeenCalledExactlyOnceWith("3", expect.anything());
+    });
+
     it("should drop only the entries of its own type on a multiple select", () => {
       const { target, mixed, onMultipleChange } = renderPair();
       fireEvent.dragStart(mixed, { dataTransfer: new DataTransfer() });
