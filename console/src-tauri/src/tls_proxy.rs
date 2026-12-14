@@ -39,7 +39,7 @@ use hyper_util::rt::TokioIo;
 use rustls::ClientConfig;
 use rustls::client::danger::ServerCertVerifier;
 use rustls::crypto::{CryptoProvider, aws_lc_rs};
-use rustls::pki_types::pem::PemObject;
+use rustls::pki_types::pem::{self, PemObject};
 use rustls::pki_types::{CertificateDer, ServerName};
 use rustls_platform_verifier::Verifier;
 use tokio::net::{TcpListener, TcpStream};
@@ -52,7 +52,13 @@ type Body = BoxBody<Bytes, hyper::Error>;
 /// The name of the global that holds the base URL of the proxy in each webview.
 pub const GLOBAL: &str = "__SYNNAX_TLS_PROXY__";
 
-/// The name of the global that holds why the proxy did not start, in each webview.
+/// The name of the global that holds why the proxy did not start, in each webview. Its
+/// value is an object, so the page can style the path and the variable:
+///
+/// - `kind`: `"missing"`, `"unreadable"`, or `"no_certificate"` for a bad CA file, else
+///   `"other"`.
+/// - `path`, `variable`: the CA file and the variable that names it. A bad CA file only.
+/// - `error`: the text of the cause. Absent for `"no_certificate"`.
 pub const ERROR_GLOBAL: &str = "__SYNNAX_TLS_PROXY_ERROR__";
 
 /// The buffer of each direction of a WebSocket, sized to carry a frame of telemetry in
@@ -115,27 +121,90 @@ pub fn config(ca: Option<&OsStr>) -> io::Result<ClientConfig> {
     config_with(provider, Arc::new(verifier)).map_err(io::Error::other)
 }
 
+/// What is wrong with the CA file that [`CA_CERT_VAR`] names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CaErrorKind {
+    Missing,
+    Unreadable,
+    NoCertificate,
+}
+
+/// Why the proxy cannot trust the CA file that [`CA_CERT_VAR`] names.
+#[derive(Debug)]
+pub struct CaError {
+    pub kind: CaErrorKind,
+    pub path: PathBuf,
+    /// The text of the cause. None for [`CaErrorKind::NoCertificate`].
+    pub cause: Option<String>,
+}
+
+impl std::fmt::Display for CaError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let path = self.path.display();
+        match &self.cause {
+            Some(cause) => write!(f, "cannot read {path}, which {CA_CERT_VAR} names: {cause}"),
+            None => write!(
+                f,
+                "{path}, which {CA_CERT_VAR} names, holds no PEM certificate"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for CaError {}
+
 /// Returns the certificates in the PEM file at path. A file with no certificate is an
 /// error, so a wrong file never leaves the user's CA out with no word.
 fn ca_roots(path: &Path) -> io::Result<Vec<CertificateDer<'static>>> {
+    let fail = |io_kind: io::ErrorKind, kind: CaErrorKind, cause: Option<String>| {
+        io::Error::new(
+            io_kind,
+            CaError {
+                kind,
+                path: path.to_path_buf(),
+                cause,
+            },
+        )
+    };
     let certs = CertificateDer::pem_file_iter(path)
         .and_then(|certs| certs.collect::<Result<Vec<_>, _>>())
-        .map_err(|e| {
-            io::Error::other(format!(
-                "cannot read {}, which {CA_CERT_VAR} names: {e}",
-                path.display()
-            ))
+        .map_err(|e| match e {
+            pem::Error::Io(e) if e.kind() == io::ErrorKind::NotFound => {
+                fail(e.kind(), CaErrorKind::Missing, Some(e.to_string()))
+            }
+            e => fail(
+                io::ErrorKind::Other,
+                CaErrorKind::Unreadable,
+                Some(e.to_string()),
+            ),
         })?;
     if certs.is_empty() {
-        return Err(io::Error::new(
+        return Err(fail(
             io::ErrorKind::InvalidData,
-            format!(
-                "{}, which {CA_CERT_VAR} names, holds no PEM certificate",
-                path.display()
-            ),
+            CaErrorKind::NoCertificate,
+            None,
         ));
     }
     Ok(certs)
+}
+
+/// Returns the value of [`ERROR_GLOBAL`] for an error from [`start`].
+fn error_value(error: &io::Error) -> serde_json::Value {
+    match error.get_ref().and_then(|e| e.downcast_ref::<CaError>()) {
+        Some(ca) => {
+            let mut value = serde_json::json!({
+                "kind": ca.kind,
+                "path": ca.path.display().to_string(),
+                "variable": CA_CERT_VAR,
+            });
+            if let Some(cause) = &ca.cause {
+                value["error"] = cause.as_str().into();
+            }
+            value
+        }
+        None => serde_json::json!({ "kind": "other", "error": error.to_string() }),
+    }
 }
 
 fn config_with(
@@ -171,20 +240,15 @@ pub fn plugin<R: tauri::Runtime>(
     started: &io::Result<(Proxy, String)>,
 ) -> tauri::plugin::TauriPlugin<R> {
     let script = match started {
-        Ok((_, url)) => script(Ok(url)),
-        Err(e) => script(Err(&e.to_string())),
+        Ok((_, url)) => script(GLOBAL, url.as_str().into()),
+        Err(e) => script(ERROR_GLOBAL, error_value(e)),
     };
     tauri::plugin::Builder::new("tls-proxy")
         .js_init_script(script)
         .build()
 }
 
-fn script(started: Result<&str, &str>) -> String {
-    let (global, value) = match started {
-        Ok(url) => (GLOBAL, url),
-        Err(error) => (ERROR_GLOBAL, error),
-    };
-    let value = serde_json::Value::from(value);
+fn script(global: &str, value: serde_json::Value) -> String {
     format!("Object.defineProperty(window, \"{global}\", {{ value: {value} }});")
 }
 
@@ -1020,7 +1084,48 @@ mod tests {
                     ca.display()
                 )
             );
+            assert_eq!(
+                error_value(&err),
+                serde_json::json!({
+                    "kind": "no_certificate",
+                    "path": ca.display().to_string(),
+                    "variable": CA_CERT_VAR,
+                })
+            );
         }
+    }
+
+    #[test]
+    fn describes_a_missing_ca_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let ca = dir.path().join("missing.pem");
+        let err = config(Some(ca.as_os_str())).unwrap_err();
+        let value = error_value(&err);
+        assert_eq!(value["kind"], "missing");
+        assert_eq!(value["path"], ca.display().to_string());
+        assert_eq!(value["variable"], CA_CERT_VAR);
+        assert!(!value["error"].as_str().unwrap().is_empty(), "{value}");
+    }
+
+    #[test]
+    fn describes_a_damaged_ca_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let ca = dir.path().join("damaged.pem");
+        std::fs::write(&ca, "-----BEGIN CERTIFICATE-----\n!!!!\n").unwrap();
+        let err = config(Some(ca.as_os_str())).unwrap_err();
+        let value = error_value(&err);
+        assert_eq!(value["kind"], "unreadable", "{value}");
+        assert_eq!(value["path"], ca.display().to_string());
+        assert!(value["error"].is_string(), "{value}");
+    }
+
+    #[test]
+    fn describes_another_start_error() {
+        let err = io::Error::other("address in use");
+        assert_eq!(
+            error_value(&err),
+            serde_json::json!({ "kind": "other", "error": "address in use" })
+        );
     }
 
     #[test]
@@ -1038,7 +1143,7 @@ mod tests {
     #[test]
     fn sets_a_read_only_global_to_the_url() {
         assert_eq!(
-            script(Ok("http://127.0.0.1:1/a\"b")),
+            script(GLOBAL, "http://127.0.0.1:1/a\"b".into()),
             "Object.defineProperty(window, \"__SYNNAX_TLS_PROXY__\", \
              { value: \"http://127.0.0.1:1/a\\\"b\" });"
         );
@@ -1047,9 +1152,12 @@ mod tests {
     #[test]
     fn sets_a_read_only_global_to_the_start_error() {
         assert_eq!(
-            script(Err("cannot read \"/ca.pem\"")),
+            script(
+                ERROR_GLOBAL,
+                serde_json::json!({ "kind": "other", "error": "a\"b" })
+            ),
             "Object.defineProperty(window, \"__SYNNAX_TLS_PROXY_ERROR__\", \
-             { value: \"cannot read \\\"/ca.pem\\\"\" });"
+             { value: {\"error\":\"a\\\"b\",\"kind\":\"other\"} });"
         );
     }
 
