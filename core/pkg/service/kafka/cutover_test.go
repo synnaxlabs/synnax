@@ -113,6 +113,14 @@ var _ = Describe("DeviceMigration", func() {
 		Expect(c.Auth.Variant).To(Equal(kcluster.NoneAuth{}))
 	})
 
+	It("Should move a bracketed IPv6 broker with no port", func(ctx SpecContext) {
+		c := move(ctx, map[string]any{"brokers": []any{"[::1]", "[2001:db8::10]"}})
+		Expect(c.Brokers).To(Equal([]net.Address{
+			{Host: "::1"},
+			{Host: "2001:db8::10"},
+		}))
+	})
+
 	It("Should trust the system roots over TLS", func(ctx SpecContext) {
 		c := move(ctx, map[string]any{"brokers": []any{"a:9092"}, "secure": true})
 		t, ok := c.Transport.Variant.(kcluster.TLSTransport)
