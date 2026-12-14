@@ -1134,6 +1134,21 @@ describe("StreamMultiChannelLog", () => {
       expectRun(core, a, log);
     });
 
+    it("should read a held channel again after a fill evicts past it", async () => {
+      const core = createCore();
+      const [a, b] = core.data.map((c) => c.key);
+      // Only a writes the newest 2,000 samples, so the fill evicts past the oldest of
+      // them before it takes any sample of b.
+      core.pause([b], TimeSpan.seconds(200));
+      const log = open(core, connect(core), { channels: [a, b] }, undefined, 800);
+      await expect.poll(() => entriesOf(log).length, POLL).toBeGreaterThan(0);
+      const [newest] = textOf(core, b, 1);
+      await until(
+        () => log.loadOlder(),
+        () => valuesOf(entriesOf(log), b).includes(newest),
+      );
+    });
+
     it("should read back to the newest samples, then go live", async () => {
       const core = deep();
       const [a] = core.data.map((c) => c.key);

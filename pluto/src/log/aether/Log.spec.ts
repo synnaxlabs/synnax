@@ -486,6 +486,22 @@ describe("log/aether/Log", () => {
       expect(h.component.state.newLines).toBe(3);
     });
 
+    it("should count from a filter change while paused", () => {
+      const { leaf, source, updateState } = pausedAfter(0);
+      source.streamedLines = 3;
+      source.notify();
+      expect(leaf.state.newLines).toBe(3);
+      updateState({
+        scrolling: true,
+        empty: false,
+        search: { text: "1", mode: "text", filtered: true },
+      });
+      expect(leaf.state.newLines).toBe(0);
+      source.streamedLines = 4;
+      source.notify();
+      expect(leaf.state.newLines).toBe(1);
+    });
+
     it("should count from the next pause after a resume", () => {
       const { leaf, source, updateState } = pausedAfter(0);
       source.streamedLines = 3;
