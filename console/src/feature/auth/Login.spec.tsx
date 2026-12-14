@@ -524,6 +524,34 @@ describe("Auth login", () => {
     expect(screen.queryByRole("button", { name: TRY_AGAIN })).toBeNull();
   });
 
+  it("should focus the first provider once a retry succeeds", async () => {
+    let providers: auth.OIDCLogin[] | null = null;
+    await renderLogin(await serveAuth(["oidc"], () => providers));
+    fireEvent.click(await screen.findByText(ALPHA.name));
+    const retry = await screen.findByRole("button", { name: TRY_AGAIN });
+    providers = [PROVIDER];
+    retry.focus();
+    fireEvent.click(retry);
+    const login = await screen.findByRole("button", {
+      name: `Log in with ${PROVIDER.provider}`,
+    });
+    await vi.waitFor(() => expect(document.activeElement).toBe(login));
+  });
+
+  it("should focus the username once a retry succeeds on a password card", async () => {
+    let providers: auth.OIDCLogin[] | null = null;
+    await renderLogin(await serveAuth(["password", "oidc"], () => providers));
+    fireEvent.click(await screen.findByText(ALPHA.name));
+    const retry = await screen.findByRole("button", { name: TRY_AGAIN });
+    providers = [PROVIDER];
+    retry.focus();
+    fireEvent.click(retry);
+    await screen.findByText(`Log in with ${PROVIDER.provider}`);
+    await vi.waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByLabelText(USERNAME_LABEL)),
+    );
+  });
+
   it("should show a failed providers request under the password form", async () => {
     const { container } = await renderLogin(
       await serveAuth(["password", "oidc"], null),

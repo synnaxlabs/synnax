@@ -306,13 +306,29 @@ export const Login = (): ReactElement => {
     retry: retryProviders,
   } = Core.useProviders(target, oidcAccepted);
   const loginMessage = redeemRefusal ?? (left ? undefined : errorMessage(status));
+  const passwordFormRef = useRef<HTMLFormElement>(null);
+  const providersRef = useRef<HTMLDivElement>(null);
+  // a retry that succeeds unmounts the focused Try again button
+  const retried = useRef(false);
+  const handleRetry = (): void => {
+    retried.current = true;
+    retryProviders();
+  };
+  useEffect(() => {
+    if (!retried.current || providersPending || providersError != null) return;
+    retried.current = false;
+    const next = passwordAccepted
+      ? passwordFormRef.current?.querySelector("input")
+      : providersRef.current?.querySelector("button");
+    next?.focus();
+  }, [providersPending, providersError]);
   // with no password form, no login can start until the providers load
   const providersFailure =
     providersError != null && (loginMessage == null || !passwordAccepted) ? (
       <ProvidersFailure
         error={providersError}
         pending={providersPending}
-        onRetry={retryProviders}
+        onRetry={handleRetry}
       />
     ) : undefined;
   const providersFailed = providersFailure != null;
@@ -598,6 +614,7 @@ export const Login = (): ReactElement => {
                   // A form, so Enter in either field logs in.
                   <Flex.Box
                     el="form"
+                    ref={passwordFormRef}
                     y
                     align="center"
                     gap="medium"
@@ -666,6 +683,7 @@ export const Login = (): ReactElement => {
                 )}
                 {providersShown && (
                   <Flex.Box
+                    ref={providersRef}
                     y
                     gap="small"
                     full="x"
