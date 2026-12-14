@@ -12,9 +12,7 @@
 import * as z from "zod";
 
 import { colorZ } from "@/color/color";
-
-/** Band is a colored range of values starting at a threshold. */
-export const bandZ = z.object({
+const bandZSchema = z.object({
   /** key is the unique identifier for the band. */
   key: z.string(),
   /** threshold is the lowest value, in the value's units, that the band paints. */
@@ -24,10 +22,12 @@ export const bandZ = z.object({
   /** flashing is true when the fill blinks while the value is in the band. */
   flashing: z.boolean().default(false),
 });
+type BandZSchema = typeof bandZSchema;
+export interface BandZ extends BandZSchema {}
+/** Band is a colored range of values starting at a threshold. */
+export const bandZ: BandZ = bandZSchema;
 export interface Band extends z.infer<typeof bandZ> {}
-
-/** Scale maps a value to a color through threshold bands. */
-export const scaleZ = z.object({
+const scaleZSchema = z.object({
   /**
    * bands is the list of threshold bands. A band paints values at or above its
    * threshold and below the next higher threshold.
@@ -36,4 +36,8 @@ export const scaleZ = z.object({
   /** smooth is true when the fill interpolates between band colors. */
   smooth: z.boolean().default(false),
 });
+type ScaleZSchema = typeof scaleZSchema;
+export interface ScaleZ extends ScaleZSchema {}
+/** Scale maps a value to a color through threshold bands. */
+export const scaleZ: ScaleZ = scaleZSchema;
 export interface Scale extends z.infer<typeof scaleZ> {}

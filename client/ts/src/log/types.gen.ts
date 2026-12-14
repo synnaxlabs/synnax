@@ -19,27 +19,32 @@ import { project } from "@/project";
 import { resource } from "@/resource";
 
 export const ORDER_FIELDS = ["name"] as const;
-export const orderFieldZ = z.enum(ORDER_FIELDS);
+const orderFieldZSchema = z.enum(ORDER_FIELDS);
+type OrderFieldZSchema = typeof orderFieldZSchema;
+export interface OrderFieldZ extends OrderFieldZSchema {}
+export const orderFieldZ: OrderFieldZ = orderFieldZSchema;
 export type OrderField = z.infer<typeof orderFieldZ>;
-
-/** TimestampConfig is how a timestamp channel shows its values. */
-export const timestampConfigZ = z.object({
+const timestampConfigZSchema = z.object({
   /** format is the format of the values of a timestamp channel. */
   format: telem.timestampFormatZ,
   /** timeZone is the time zone of the values of a timestamp channel. */
   timeZone: telem.timeZoneZ,
 });
+type TimestampConfigZSchema = typeof timestampConfigZSchema;
+export interface TimestampConfigZ extends TimestampConfigZSchema {}
+/** TimestampConfig is how a timestamp channel shows its values. */
+export const timestampConfigZ: TimestampConfigZ = timestampConfigZSchema;
 export interface TimestampConfig extends z.infer<typeof timestampConfigZ> {}
-
+const orderZSchema = /* @__PURE__ */ filter.orderZ(orderFieldZ);
+type OrderZSchema = typeof orderZSchema;
+export interface OrderZ extends OrderZSchema {}
 /** Order is a sort of logs. */
-export const orderZ = /* @__PURE__ */ filter.orderZ(orderFieldZ);
+export const orderZ: OrderZ = orderZSchema;
 export interface Order extends z.infer<typeof orderZ> {}
 
 export const keyZ = z.uuid();
 export type Key = z.infer<typeof keyZ>;
-
-/** ChannelEntry is a per-channel display configuration entry within a log. */
-export const channelEntryZ = z.object({
+const channelEntryZSchema = z.object({
   /** channel is the channel this entry references. */
   channel: channel.keyZ.refine((v) => v !== 0, "Channel is required"),
   /**
@@ -68,6 +73,10 @@ export const channelEntryZ = z.object({
     timeZone: "local",
   }),
 });
+type ChannelEntryZSchema = typeof channelEntryZSchema;
+export interface ChannelEntryZ extends ChannelEntryZSchema {}
+/** ChannelEntry is a per-channel display configuration entry within a log. */
+export const channelEntryZ: ChannelEntryZ = channelEntryZSchema;
 export interface ChannelEntry extends z.infer<typeof channelEntryZ> {}
 
 /** Where is a filter that selects logs. */
@@ -93,21 +102,18 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
   },
   () => whereZ,
 );
-
-/** Cursor is a position in an order of logs: the sort value and the key of a log. */
-export const cursorZ = z.object({
+const cursorZSchema = z.object({
   /** key is the key of the log at the position. */
   key: keyZ,
   /** name is the name of the log at the position, when the order sorts by it. */
   name: z.string().optional(),
 });
+type CursorZSchema = typeof cursorZSchema;
+export interface CursorZ extends CursorZSchema {}
+/** Cursor is a position in an order of logs: the sort value and the key of a log. */
+export const cursorZ: CursorZ = cursorZSchema;
 export interface Cursor extends z.infer<typeof cursorZ> {}
-
-/**
- * Log is a visualization that shows the samples of its channels as text, one line per
- * sample, in time order.
- */
-export const logZ = z.object({
+const logZSchema = z.object({
   /** key is the unique identifier for this log. */
   key: keyZ.default(uuid.create),
   /** name is a human-readable name for the log. */
@@ -127,10 +133,15 @@ export const logZ = z.object({
   /** project is the project that holds the log. */
   project: project.keyZ.optional(),
 });
+type LogZSchema = typeof logZSchema;
+export interface LogZ extends LogZSchema {}
+/**
+ * Log is a visualization that shows the samples of its channels as text, one line per
+ * sample, in time order.
+ */
+export const logZ: LogZ = logZSchema;
 export interface Log extends z.infer<typeof logZ> {}
-
-/** RetrieveRequest is a request to retrieve logs. */
-export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
+const retrieveRequestZSchema = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   /** searchTerm keeps the logs that match the term, closest match first. */
   searchTerm: z.string().optional(),
   /** order sorts the logs. An absent order returns them in no set order. */
@@ -138,14 +149,20 @@ export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, 
   /** after starts the logs strictly past this position in their order. */
   after: cursorZ.optional(),
 });
+type RetrieveRequestZSchema = typeof retrieveRequestZSchema;
+export interface RetrieveRequestZ extends RetrieveRequestZSchema {}
+/** RetrieveRequest is a request to retrieve logs. */
+export const retrieveRequestZ: RetrieveRequestZ = retrieveRequestZSchema;
 export type RetrieveRequest = z.infer<typeof retrieveRequestZ>;
 export interface New extends z.input<typeof logZ> {}
-
-/** RetrieveResponse holds the logs a RetrieveRequest selects. */
-export const retrieveResponseZ = /* @__PURE__ */ filter.retrieveResponseZ({
+const retrieveResponseZSchema = /* @__PURE__ */ filter.retrieveResponseZ({
   /** logs are the logs the request selects. */
   logs: logZ.array().default(() => []),
 });
+type RetrieveResponseZSchema = typeof retrieveResponseZSchema;
+export interface RetrieveResponseZ extends RetrieveResponseZSchema {}
+/** RetrieveResponse holds the logs a RetrieveRequest selects. */
+export const retrieveResponseZ: RetrieveResponseZ = retrieveResponseZSchema;
 export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
 
 export const resourceID = resource.createIDFactory<Key>("log");

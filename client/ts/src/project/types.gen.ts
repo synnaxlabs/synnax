@@ -16,21 +16,21 @@ import { group } from "@/group";
 import { resource } from "@/resource";
 
 export const ORDER_FIELDS = ["name"] as const;
-export const orderFieldZ = z.enum(ORDER_FIELDS);
+const orderFieldZSchema = z.enum(ORDER_FIELDS);
+type OrderFieldZSchema = typeof orderFieldZSchema;
+export interface OrderFieldZ extends OrderFieldZSchema {}
+export const orderFieldZ: OrderFieldZ = orderFieldZSchema;
 export type OrderField = z.infer<typeof orderFieldZ>;
-
+const orderZSchema = /* @__PURE__ */ filter.orderZ(orderFieldZ);
+type OrderZSchema = typeof orderZSchema;
+export interface OrderZ extends OrderZSchema {}
 /** Order is a sort of projects. */
-export const orderZ = /* @__PURE__ */ filter.orderZ(orderFieldZ);
+export const orderZ: OrderZ = orderZSchema;
 export interface Order extends z.infer<typeof orderZ> {}
 
 export const keyZ = z.uuid();
 export type Key = z.infer<typeof keyZ>;
-
-/**
- * Project is a named, persistable container that groups the panels of the Console
- * application.
- */
-export const projectZ = z.object({
+const projectZSchema = z.object({
   /** key is the unique identifier for this project. */
   key: keyZ.default(uuid.create),
   /** name is a human-readable name for the project. */
@@ -38,6 +38,13 @@ export const projectZ = z.object({
   /** group is the group the project sits in, if any. */
   group: group.keyZ.optional(),
 });
+type ProjectZSchema = typeof projectZSchema;
+export interface ProjectZ extends ProjectZSchema {}
+/**
+ * Project is a named, persistable container that groups the panels of the Console
+ * application.
+ */
+export const projectZ: ProjectZ = projectZSchema;
 export interface Project extends z.infer<typeof projectZ> {}
 
 /** Where is a filter that selects projects. */
@@ -60,29 +67,31 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
   },
   () => whereZ,
 );
-
-/**
- * Cursor is a position in an order of projects: the sort value and the key of a
- * project.
- */
-export const cursorZ = z.object({
+const cursorZSchema = z.object({
   /** key is the key of the project at the position. */
   key: keyZ,
   /** name is the name of the project at the position, when the order sorts by it. */
   name: z.string().optional(),
 });
+type CursorZSchema = typeof cursorZSchema;
+export interface CursorZ extends CursorZSchema {}
+/**
+ * Cursor is a position in an order of projects: the sort value and the key of a
+ * project.
+ */
+export const cursorZ: CursorZ = cursorZSchema;
 export interface Cursor extends z.infer<typeof cursorZ> {}
 export interface New extends z.input<typeof projectZ> {}
-
-/** RetrieveResponse holds the projects a RetrieveRequest selects. */
-export const retrieveResponseZ = /* @__PURE__ */ filter.retrieveResponseZ({
+const retrieveResponseZSchema = /* @__PURE__ */ filter.retrieveResponseZ({
   /** projects are the projects the request selects. */
   projects: projectZ.array().default(() => []),
 });
+type RetrieveResponseZSchema = typeof retrieveResponseZSchema;
+export interface RetrieveResponseZ extends RetrieveResponseZSchema {}
+/** RetrieveResponse holds the projects a RetrieveRequest selects. */
+export const retrieveResponseZ: RetrieveResponseZ = retrieveResponseZSchema;
 export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
-
-/** RetrieveRequest is a request to retrieve projects. */
-export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
+const retrieveRequestZSchema = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   /** searchTerm keeps the projects that match the term, closest match first. */
   searchTerm: z.string().optional(),
   /** order sorts the projects. An absent order returns them in no set order. */
@@ -90,6 +99,10 @@ export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, 
   /** after starts the projects strictly past this position in their order. */
   after: cursorZ.optional(),
 });
+type RetrieveRequestZSchema = typeof retrieveRequestZSchema;
+export interface RetrieveRequestZ extends RetrieveRequestZSchema {}
+/** RetrieveRequest is a request to retrieve projects. */
+export const retrieveRequestZ: RetrieveRequestZ = retrieveRequestZSchema;
 export type RetrieveRequest = z.infer<typeof retrieveRequestZ>;
 
 export const resourceID = resource.createIDFactory<Key>("project");

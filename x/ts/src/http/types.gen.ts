@@ -21,25 +21,32 @@ export const METHODS = [
   "OPTIONS",
   "QUERY",
 ] as const;
-export const methodZ = z.enum(METHODS);
+const methodZSchema = z.enum(METHODS);
+type MethodZSchema = typeof methodZSchema;
+export interface MethodZ extends MethodZSchema {}
+export const methodZ: MethodZ = methodZSchema;
 export type Method = z.infer<typeof methodZ>;
-
-/** Header is a single HTTP header sent with a request. */
-export const headerZ = z.object({
+const headerZSchema = z.object({
   /** name is the header name. */
   name: z.string().min(1, "Name is required"),
   /** value is the header value. */
   value: z.string().default(""),
 });
+type HeaderZSchema = typeof headerZSchema;
+export interface HeaderZ extends HeaderZSchema {}
+/** Header is a single HTTP header sent with a request. */
+export const headerZ: HeaderZ = headerZSchema;
 export interface Header extends z.infer<typeof headerZ> {}
-
-/** QueryParam is a single URL query parameter sent with a request. */
-export const queryParamZ = z.object({
+const queryParamZSchema = z.object({
   /** parameter is the parameter name. */
   parameter: z.string().min(1, "Parameter is required"),
   /** value is the parameter value. */
   value: z.string().default(""),
 });
+type QueryParamZSchema = typeof queryParamZSchema;
+export interface QueryParamZ extends QueryParamZSchema {}
+/** QueryParam is a single URL query parameter sent with a request. */
+export const queryParamZ: QueryParamZ = queryParamZSchema;
 export interface QueryParam extends z.infer<typeof queryParamZ> {}
 
 export const pathZ = z.string();

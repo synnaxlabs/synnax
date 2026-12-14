@@ -16,22 +16,28 @@ import { rack } from "@/rack";
 import { resource } from "@/resource";
 
 export const SOURCES = ["stored", "file"] as const;
-export const sourceZ = z.enum(SOURCES);
+const sourceZSchema = z.enum(SOURCES);
+type SourceZSchema = typeof sourceZSchema;
+export interface SourceZ extends SourceZSchema {}
+export const sourceZ: SourceZ = sourceZSchema;
 export type Source = z.infer<typeof sourceZ>;
 
 export const ORDER_FIELDS = ["name"] as const;
-export const orderFieldZ = z.enum(ORDER_FIELDS);
+const orderFieldZSchema = z.enum(ORDER_FIELDS);
+type OrderFieldZSchema = typeof orderFieldZSchema;
+export interface OrderFieldZ extends OrderFieldZSchema {}
+export const orderFieldZ: OrderFieldZ = orderFieldZSchema;
 export type OrderField = z.infer<typeof orderFieldZ>;
-
+const orderZSchema = /* @__PURE__ */ filter.orderZ(orderFieldZ);
+type OrderZSchema = typeof orderZSchema;
+export interface OrderZ extends OrderZSchema {}
 /** Order is a sort of secrets. */
-export const orderZ = /* @__PURE__ */ filter.orderZ(orderFieldZ);
+export const orderZ: OrderZ = orderZSchema;
 export interface Order extends z.infer<typeof orderZ> {}
 
 export const keyZ = z.uuid();
 export type Key = z.infer<typeof keyZ>;
-
-/** Base carries the fields shared by every secret. */
-export const baseZ = z.object({
+const baseZSchema = z.object({
   /** key is the unique identifier for this secret. */
   key: keyZ.default(uuid.create),
   /** name is a human-readable name for the secret. */
@@ -44,6 +50,10 @@ export const baseZ = z.object({
    */
   uses: zod.nullToUndefined(resource.idZ.array()),
 });
+type BaseZSchema = typeof baseZSchema;
+export interface BaseZ extends BaseZSchema {}
+/** Base carries the fields shared by every secret. */
+export const baseZ: BaseZ = baseZSchema;
 export interface Base extends z.infer<typeof baseZ> {}
 
 /** Where is a filter that selects secrets. */
@@ -69,42 +79,53 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
   },
   () => whereZ,
 );
-
-/**
- * Cursor is a position in an order of secrets: the sort value and the key of a secret.
- */
-export const cursorZ = z.object({
+const cursorZSchema = z.object({
   /** key is the key of the secret at the position. */
   key: keyZ,
   /** name is the name of the secret at the position, when the order sorts by it. */
   name: z.string().optional(),
 });
+type CursorZSchema = typeof cursorZSchema;
+export interface CursorZ extends CursorZSchema {}
+/**
+ * Cursor is a position in an order of secrets: the sort value and the key of a secret.
+ */
+export const cursorZ: CursorZ = cursorZSchema;
 export interface Cursor extends z.infer<typeof cursorZ> {}
 
-/** StoredSecret is a secret whose value the Core stores. */
-export const storedSecretZ = baseZ.extend({
+const storedSecretZSchema = baseZ.extend({
   source: z.literal("stored"),
 });
+type StoredSecretZSchema = typeof storedSecretZSchema;
+export interface StoredSecretZ extends StoredSecretZSchema {}
+/** StoredSecret is a secret whose value the Core stores. */
+export const storedSecretZ: StoredSecretZ = storedSecretZSchema;
 export interface StoredSecret extends z.infer<typeof storedSecretZ> {}
 
-/**
- * FileSecret is a secret whose value is a file in the secrets folder that an admin sets
- * on the rack that uses it.
- */
-export const fileSecretZ = baseZ.extend({
+const fileSecretZSchema = baseZ.extend({
   source: z.literal("file"),
   /** filename is the name of the file in the secrets folder of the rack. */
   filename: z.string(),
   /** rack is the rack that reads the file. */
   rack: rack.keyZ.refine((v) => v !== 0, "Rack is required"),
 });
+type FileSecretZSchema = typeof fileSecretZSchema;
+export interface FileSecretZ extends FileSecretZSchema {}
+/**
+ * FileSecret is a secret whose value is a file in the secrets folder that an admin sets
+ * on the rack that uses it.
+ */
+export const fileSecretZ: FileSecretZ = fileSecretZSchema;
 export interface FileSecret extends z.infer<typeof fileSecretZ> {}
 
+const secretZSchema = z.discriminatedUnion("source", [storedSecretZ, fileSecretZ]);
+type SecretZSchema = typeof secretZSchema;
+export interface SecretZ extends SecretZSchema {}
 /**
  * Secret is a hidden value that a device or task uses to connect, such as a password, a
  * token, an API key, or a private key. Only the program that connects reads it.
  */
-export const secretZ = z.discriminatedUnion("source", [storedSecretZ, fileSecretZ]);
+export const secretZ: SecretZ = secretZSchema;
 export type Secret = StoredSecret | FileSecret;
 
 export const SECRET_SCHEMAS: {
@@ -113,9 +134,7 @@ export const SECRET_SCHEMAS: {
   stored: storedSecretZ,
   file: fileSecretZ,
 };
-
-/** RetrieveRequest is a request to retrieve secrets. */
-export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
+const retrieveRequestZSchema = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   /** searchTerm keeps the secrets that match the term, closest match first. */
   searchTerm: z.string().optional(),
   /** order sorts the secrets. An absent order returns them in no set order. */
@@ -125,13 +144,19 @@ export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, 
   /** includeUses includes the uses of each record. */
   includeUses: z.boolean().optional(),
 });
+type RetrieveRequestZSchema = typeof retrieveRequestZSchema;
+export interface RetrieveRequestZ extends RetrieveRequestZSchema {}
+/** RetrieveRequest is a request to retrieve secrets. */
+export const retrieveRequestZ: RetrieveRequestZ = retrieveRequestZSchema;
 export type RetrieveRequest = z.infer<typeof retrieveRequestZ>;
-
-/** RetrieveResponse holds the secrets a RetrieveRequest selects. */
-export const retrieveResponseZ = /* @__PURE__ */ filter.retrieveResponseZ({
+const retrieveResponseZSchema = /* @__PURE__ */ filter.retrieveResponseZ({
   /** secrets are the secrets the request selects. */
   secrets: secretZ.array().default(() => []),
 });
+type RetrieveResponseZSchema = typeof retrieveResponseZSchema;
+export interface RetrieveResponseZ extends RetrieveResponseZSchema {}
+/** RetrieveResponse holds the secrets a RetrieveRequest selects. */
+export const retrieveResponseZ: RetrieveResponseZ = retrieveResponseZSchema;
 export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
 
 export const resourceID = resource.createIDFactory<Key>("secret");

@@ -18,14 +18,12 @@ import { resource } from "@/resource";
 import { status } from "@/status";
 
 export const ORDER_FIELDS = ["name"] as const;
-export const orderFieldZ = z.enum(ORDER_FIELDS);
+const orderFieldZSchema = z.enum(ORDER_FIELDS);
+type OrderFieldZSchema = typeof orderFieldZSchema;
+export interface OrderFieldZ extends OrderFieldZSchema {}
+export const orderFieldZ: OrderFieldZ = orderFieldZSchema;
 export type OrderField = z.infer<typeof orderFieldZ>;
-
-/**
- * StatusDetails contains device-specific status details, including the rack the device
- * belongs to.
- */
-export const statusDetailsZ = z.object({
+const statusDetailsZSchema = z.object({
   /** rack is the key of the rack this device belongs to. */
   rack: rack.keyZ,
   /**
@@ -36,10 +34,19 @@ export const statusDetailsZ = z.object({
   /** data contains device-specific status data. */
   data: zod.nullToUndefined(record.unknownZ()),
 });
+type StatusDetailsZSchema = typeof statusDetailsZSchema;
+export interface StatusDetailsZ extends StatusDetailsZSchema {}
+/**
+ * StatusDetails contains device-specific status details, including the rack the device
+ * belongs to.
+ */
+export const statusDetailsZ: StatusDetailsZ = statusDetailsZSchema;
 export interface StatusDetails extends z.infer<typeof statusDetailsZ> {}
-
+const orderZSchema = /* @__PURE__ */ filter.orderZ(orderFieldZ);
+type OrderZSchema = typeof orderZSchema;
+export interface OrderZ extends OrderZSchema {}
 /** Order is a sort of devices. */
-export const orderZ = /* @__PURE__ */ filter.orderZ(orderFieldZ);
+export const orderZ: OrderZ = orderZSchema;
 export interface Order extends z.infer<typeof orderZ> {}
 
 export const keyZ = z.string();
@@ -92,16 +99,18 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
   },
   () => whereZ,
 );
-
-/**
- * Cursor is a position in an order of devices: the sort value and the key of a device.
- */
-export const cursorZ = z.object({
+const cursorZSchema = z.object({
   /** key is the key of the device at the position. */
   key: keyZ,
   /** name is the name of the device at the position, when the order sorts by it. */
   name: z.string().optional(),
 });
+type CursorZSchema = typeof cursorZSchema;
+export interface CursorZ extends CursorZSchema {}
+/**
+ * Cursor is a position in an order of devices: the sort value and the key of a device.
+ */
+export const cursorZ: CursorZ = cursorZSchema;
 export interface Cursor extends z.infer<typeof cursorZ> {}
 
 export interface DeviceSchemas<
@@ -150,9 +159,7 @@ export interface Device<
   group?: group.Key;
   parent?: Key;
 }
-
-/** RetrieveRequest is a request to retrieve devices. */
-export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
+const retrieveRequestZSchema = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   /** searchTerm keeps the devices that match the term, closest match first. */
   searchTerm: z.string().optional(),
   /** order sorts the devices. An absent order returns them in no set order. */
@@ -162,6 +169,10 @@ export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, 
   /** includeStatus includes the status of each record. */
   includeStatus: z.boolean().optional(),
 });
+type RetrieveRequestZSchema = typeof retrieveRequestZSchema;
+export interface RetrieveRequestZ extends RetrieveRequestZSchema {}
+/** RetrieveRequest is a request to retrieve devices. */
+export const retrieveRequestZ: RetrieveRequestZ = retrieveRequestZSchema;
 export type RetrieveRequest = z.infer<typeof retrieveRequestZ>;
 export type New<
   Properties extends z.ZodType<record.Unknown> = z.ZodType<record.Unknown>,
@@ -170,14 +181,16 @@ export type New<
 > = optional.Optional<Omit<Device<Properties, Make, Model>, "status">, "configured"> & {
   status?: status.New<typeof statusDetailsZ>;
 };
-
-/** RetrieveResponse holds the devices a RetrieveRequest selects. */
-export const retrieveResponseZ = /* @__PURE__ */ filter.retrieveResponseZ({
+const retrieveResponseZSchema = /* @__PURE__ */ filter.retrieveResponseZ({
   /** devices are the devices the request selects. */
   devices: deviceZ()
     .array()
     .default(() => []),
 });
+type RetrieveResponseZSchema = typeof retrieveResponseZSchema;
+export interface RetrieveResponseZ extends RetrieveResponseZSchema {}
+/** RetrieveResponse holds the devices a RetrieveRequest selects. */
+export const retrieveResponseZ: RetrieveResponseZ = retrieveResponseZSchema;
 export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
 
 export const resourceID = resource.createIDFactory<Key>("device");

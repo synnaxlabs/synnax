@@ -17,22 +17,21 @@ import { role } from "@/access/role";
 import { resource } from "@/resource";
 
 export const ORDER_FIELDS = ["name"] as const;
-export const orderFieldZ = z.enum(ORDER_FIELDS);
+const orderFieldZSchema = z.enum(ORDER_FIELDS);
+type OrderFieldZSchema = typeof orderFieldZSchema;
+export interface OrderFieldZ extends OrderFieldZSchema {}
+export const orderFieldZ: OrderFieldZ = orderFieldZSchema;
 export type OrderField = z.infer<typeof orderFieldZ>;
-
+const orderZSchema = /* @__PURE__ */ filter.orderZ(orderFieldZ);
+type OrderZSchema = typeof orderZSchema;
+export interface OrderZ extends OrderZSchema {}
 /** Order is a sort of policies. */
-export const orderZ = /* @__PURE__ */ filter.orderZ(orderFieldZ);
+export const orderZ: OrderZ = orderZSchema;
 export interface Order extends z.infer<typeof orderZ> {}
 
 export const keyZ = z.uuid();
 export type Key = z.infer<typeof keyZ>;
-
-/**
- * Policy is an access control policy that defines which actions are permitted on which
- * resources. Each policy belongs to one role, and a subject holds the policies of each
- * role in its roles.
- */
-export const policyZ = z.object({
+const policyZSchema = z.object({
   /** key is the unique identifier for this policy. */
   key: keyZ.default(uuid.create),
   /** name is a human-readable name for the policy. */
@@ -46,6 +45,14 @@ export const policyZ = z.object({
   /** role is the role that grants this policy to its subjects. */
   role: role.keyZ,
 });
+type PolicyZSchema = typeof policyZSchema;
+export interface PolicyZ extends PolicyZSchema {}
+/**
+ * Policy is an access control policy that defines which actions are permitted on which
+ * resources. Each policy belongs to one role, and a subject holds the policies of each
+ * role in its roles.
+ */
+export const policyZ: PolicyZ = policyZSchema;
 export interface Policy extends z.infer<typeof policyZ> {}
 
 /** Where is a filter that selects policies. */
@@ -73,28 +80,30 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
   },
   () => whereZ,
 );
-
-/**
- * Cursor is a position in an order of policies: the sort value and the key of a policy.
- */
-export const cursorZ = z.object({
+const cursorZSchema = z.object({
   /** key is the key of the policy at the position. */
   key: keyZ,
   /** name is the name of the policy at the position, when the order sorts by it. */
   name: z.string().optional(),
 });
+type CursorZSchema = typeof cursorZSchema;
+export interface CursorZ extends CursorZSchema {}
+/**
+ * Cursor is a position in an order of policies: the sort value and the key of a policy.
+ */
+export const cursorZ: CursorZ = cursorZSchema;
 export interface Cursor extends z.infer<typeof cursorZ> {}
 export interface New extends z.input<typeof policyZ> {}
-
-/** RetrieveResponse holds the policies a RetrieveRequest selects. */
-export const retrieveResponseZ = /* @__PURE__ */ filter.retrieveResponseZ({
+const retrieveResponseZSchema = /* @__PURE__ */ filter.retrieveResponseZ({
   /** policies are the policies the request selects. */
   policies: policyZ.array().default(() => []),
 });
+type RetrieveResponseZSchema = typeof retrieveResponseZSchema;
+export interface RetrieveResponseZ extends RetrieveResponseZSchema {}
+/** RetrieveResponse holds the policies a RetrieveRequest selects. */
+export const retrieveResponseZ: RetrieveResponseZ = retrieveResponseZSchema;
 export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
-
-/** RetrieveRequest is a request to retrieve policies. */
-export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
+const retrieveRequestZSchema = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   /** searchTerm keeps the policies that match the term, closest match first. */
   searchTerm: z.string().optional(),
   /** order sorts the policies. An absent order returns them in no set order. */
@@ -102,6 +111,10 @@ export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, 
   /** after starts the policies strictly past this position in their order. */
   after: cursorZ.optional(),
 });
+type RetrieveRequestZSchema = typeof retrieveRequestZSchema;
+export interface RetrieveRequestZ extends RetrieveRequestZSchema {}
+/** RetrieveRequest is a request to retrieve policies. */
+export const retrieveRequestZ: RetrieveRequestZ = retrieveRequestZSchema;
 export type RetrieveRequest = z.infer<typeof retrieveRequestZ>;
 
 export const resourceID = resource.createIDFactory<Key>("policy");

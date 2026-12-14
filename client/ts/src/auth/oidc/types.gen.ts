@@ -16,12 +16,7 @@ import { user } from "@/user";
 
 export const linkKeyZ = z.uuid();
 export type LinkKey = z.infer<typeof linkKeyZ>;
-
-/**
- * Link links an OpenID Connect provider account to a user. A user holds one link per
- * issuer.
- */
-export const linkZ = z.object({
+const linkZSchema = z.object({
   /** key is the unique identifier for this link. */
   key: linkKeyZ.default(uuid.create),
   /** user is the user the provider account logs in as. */
@@ -39,4 +34,11 @@ export const linkZ = z.object({
    */
   label: z.string(),
 });
+type LinkZSchema = typeof linkZSchema;
+export interface LinkZ extends LinkZSchema {}
+/**
+ * Link links an OpenID Connect provider account to a user. A user holds one link per
+ * issuer.
+ */
+export const linkZ: LinkZ = linkZSchema;
 export interface Link extends z.infer<typeof linkZ> {}

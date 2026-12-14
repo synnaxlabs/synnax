@@ -15,9 +15,7 @@ import * as z from "zod";
 import { secret } from "@/secret";
 import { status } from "@/status";
 import { task } from "@/task";
-
-/** Alert maps a Synnax status to a PagerDuty event routing rule. */
-export const alertZ = z.object({
+const alertZSchema = z.object({
   /** key uniquely identifies the alert within the task. */
   key: z.string().default(id.create),
   /** status is the key of the Synnax status the alert watches. */
@@ -33,10 +31,17 @@ export const alertZ = z.object({
   /** disabled is true when the alert is excluded from the task. */
   disabled: z.boolean().default(false),
 });
+type AlertZSchema = typeof alertZSchema;
+export interface AlertZ extends AlertZSchema {}
+/** Alert maps a Synnax status to a PagerDuty event routing rule. */
+export const alertZ: AlertZ = alertZSchema;
 export interface Alert extends z.infer<typeof alertZ> {}
 
-export const taskConfigZ = task.startConfigZ.extend({
+const taskConfigZSchema = task.startConfigZ.extend({
   routingKey: secret.keyZ.optional(),
   alerts: alertZ.array().default(() => []),
 });
+type TaskConfigZSchema = typeof taskConfigZSchema;
+export interface TaskConfigZ extends TaskConfigZSchema {}
+export const taskConfigZ: TaskConfigZ = taskConfigZSchema;
 export interface TaskConfig extends z.infer<typeof taskConfigZ> {}

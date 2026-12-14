@@ -12,9 +12,7 @@
 import * as z from "zod";
 
 import { zod } from "@/zod";
-
-/** String selects string values. A value must match every operator that is set. */
-export const stringZ = z.strictObject({
+const stringZSchema = z.strictObject({
   /** eq matches a value equal to eq. */
   eq: z.string().optional(),
   /** in matches a value equal to an element of in. */
@@ -28,13 +26,19 @@ export const stringZ = z.strictObject({
   /** caseInsensitive makes every operator on the slot ignore case. */
   caseInsensitive: z.boolean().optional(),
 });
+type StringZSchema = typeof stringZSchema;
+export interface StringZ extends StringZSchema {}
+/** String selects string values. A value must match every operator that is set. */
+export const stringZ: StringZ = stringZSchema;
 export interface String extends z.infer<typeof stringZ> {}
-
-/** Bool selects boolean values. */
-export const boolZ = z.strictObject({
+const boolZSchema = z.strictObject({
   /** eq matches a value equal to eq. */
   eq: z.boolean().optional(),
 });
+type BoolZSchema = typeof boolZSchema;
+export interface BoolZ extends BoolZSchema {}
+/** Bool selects boolean values. */
+export const boolZ: BoolZ = boolZSchema;
 export interface Bool extends z.infer<typeof boolZ> {}
 
 export const setZ = <T extends z.ZodType>(t: T) =>

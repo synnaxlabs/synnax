@@ -51,7 +51,7 @@ export const matches: (lines: Lines, record: Group, where?: Where) => boolean =
 export const serverComputed: (lines: Lines, where?: Where) => boolean =
   matcher.serverComputed;
 
-const inputs = {
+const inputsShape = {
   /** key selects by key. */
   key: filter.setInputZ(keyZ).exactOptional(),
   /** name selects by name. */
@@ -68,6 +68,9 @@ const inputs = {
    */
   ancestorsOf: filter.listInputZ(keyZ).exactOptional(),
 };
+type InputsShape = typeof inputsShape;
+interface Inputs extends InputsShape {}
+const inputs: Inputs = inputsShape;
 
 /** WhereInput is a Where that takes a value or a list in place of an operator. */
 export type WhereInput = filter.Input<typeof inputs> & {
@@ -81,6 +84,8 @@ const whereInputZ: z.ZodType<Where, WhereInput> = /* @__PURE__ */ filter.whereIn
   () => whereInputZ,
 );
 
+type TreeInputShape = ReturnType<typeof filter.treeInputShape<Where, WhereInput>>;
+
 /**
  * retrieveInputZ reads the fields of a WhereInput and the given options, side by side,
  * into a request whose where holds the fields. A field set to undefined throws, since
@@ -88,7 +93,11 @@ const whereInputZ: z.ZodType<Where, WhereInput> = /* @__PURE__ */ filter.whereIn
  */
 export const retrieveInputZ = <O extends z.core.$ZodShape>(options: O) =>
   z
-    .strictObject({ ...filter.treeInputShape(whereInputZ), ...inputs, ...options })
+    .strictObject<TreeInputShape & Inputs & O>({
+      ...filter.treeInputShape(whereInputZ),
+      ...inputs,
+      ...options,
+    })
     .transform((input) =>
       filter.split(input, [
         "and",

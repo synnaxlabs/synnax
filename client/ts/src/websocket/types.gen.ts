@@ -15,14 +15,20 @@ import { bus } from "@/bus";
 import { task } from "@/task";
 import { websocketServer } from "@/websocket/server";
 
-export const readConfigZ = task.persistConfigZ.extend({
+const readConfigZSchema = task.persistConfigZ.extend({
   device: websocketServer.keyZ.optional(),
   entries: bus.readEntryZ.array().default(() => []),
 });
+type ReadConfigZSchema = typeof readConfigZSchema;
+export interface ReadConfigZ extends ReadConfigZSchema {}
+export const readConfigZ: ReadConfigZ = readConfigZSchema;
 export interface ReadConfig extends z.infer<typeof readConfigZ> {}
 
-export const writeConfigZ = task.startConfigZ.extend({
+const writeConfigZSchema = task.startConfigZ.extend({
   device: websocketServer.keyZ.optional(),
   targets: bus.writeTargetZ.array().default(() => []),
 });
+type WriteConfigZSchema = typeof writeConfigZSchema;
+export interface WriteConfigZ extends WriteConfigZSchema {}
+export const writeConfigZ: WriteConfigZ = writeConfigZSchema;
 export interface WriteConfig extends z.infer<typeof writeConfigZ> {}
