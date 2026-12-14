@@ -136,6 +136,7 @@ jobs:
     with:
       directory: ${{ matrix.directory }}
       newest: true
+      windows: true
 
   newest-python-freighter:
     name: Test Freighter on the newest dependencies
@@ -149,6 +150,7 @@ jobs:
       directory: freighter/py
       freighter_image: ${{ needs.ci.outputs.freighter_image }}
       newest: true
+      windows: true
 
   newest-python-client:
     name: Test the Python client on the newest dependencies
@@ -163,6 +165,7 @@ jobs:
       directory: client/py
       newest: true
       type_check_dir: ./synnax ./examples ./tests
+      windows: true
     secrets:
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
 
