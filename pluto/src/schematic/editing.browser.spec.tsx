@@ -1856,6 +1856,40 @@ describe("Schematic editing", () => {
       });
     });
 
+    it("should put a symbol dropped from the Symbols toolbar inside a container in it", async () => {
+      const s = await renderSchematic([CONTAINER]);
+      await s.haul(
+        [
+          Schematic.createHaulItem({
+            key: "dropped",
+            config: { variant: "symbol", spec: { type: "builtin", name: "valve" } },
+          }),
+        ],
+        center(query('.react-flow__node[data-id="c"]')),
+      );
+      await waitFor(async () => {
+        const { nodes } = await s.stored();
+        expect(nodes).toHaveLength(2);
+        expect(nodes.find((n) => n.key !== "c")?.parent).toBe("c");
+      });
+    });
+
+    it("should write the size a container is resized to into its wall", async () => {
+      const s = await renderSchematic([CONTAINER], [], ["c"]);
+      const from = center(
+        query(
+          '.react-flow__node[data-id="c"] .react-flow__resize-control.bottom.right',
+        ),
+      );
+      await drag(from, xy.translate(from, { x: 60, y: 40 }));
+      await waitFor(async () => {
+        const c = (await s.stored()).nodes.find((n) => n.key === "c");
+        const wall = schematic.groupBoxNodeConfigZ.parse(c?.config).wall;
+        expect(wall?.dimensions.width).toBeGreaterThan(330);
+        expect(wall?.dimensions.height).toBeGreaterThan(220);
+      });
+    });
+
     it("should take a symbol dragged out of its container out of it", async () => {
       const s = await renderSchematic([
         CONTAINER,
