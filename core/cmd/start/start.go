@@ -18,7 +18,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -615,40 +614,29 @@ func BootupCore(
 
 	licenseInfo := serviceLayer.License.Retrieve()
 	covered := licenseInfo.State == license.StateOk
-	integrations, ignored := driver.ResolveIntegrations(
-		runtime.GOOS,
-		cfg.enabledIntegrations,
-		cfg.disabledIntegrations,
-	)
-	for _, i := range ignored {
-		cfg.L.Warn(
-			"integration is not available on this platform, ignoring",
-			zap.String("integration", i),
-			zap.String("platform", runtime.GOOS),
-		)
-	}
 	if embeddedDriver, err := driver.Open(
 		stop,
 		driver.Config{
-			Enabled:             new(!*cfg.noDriver),
-			Insecure:            cfg.insecure,
-			License:             serviceLayer.License,
-			Integrations:        integrations,
-			Instrumentation:     cfg.Child("driver"),
-			Address:             advertised,
-			RackKey:             serviceLayer.Rack.EmbeddedKey,
-			Keys:                serviceLayer.APIKey,
-			DB:                  distributionLayer.DB,
-			KeyDirname:          lo.Ternary(*cfg.memBacked, "", cfg.dataPath),
-			SecretsDir:          cfg.secretsDir,
-			Debug:               cfg.debug,
-			TrustAnchorsPEM:     driverTrustAnchors,
-			ParentDirname:       workDir,
-			BinaryDirname:       filepath.Join(cacheDir, "driver"),
-			TaskWorkerCount:     cfg.taskWorkerCount,
-			TaskShutdownTimeout: cfg.taskShutdownTimeout,
-			TaskPollInterval:    cfg.taskPollInterval,
-			TaskOpTimeout:       cfg.taskOpTimeout,
+			Enabled:              new(!*cfg.noDriver),
+			Insecure:             cfg.insecure,
+			License:              serviceLayer.License,
+			EnabledIntegrations:  cfg.enabledIntegrations,
+			DisabledIntegrations: cfg.disabledIntegrations,
+			Instrumentation:      cfg.Child("driver"),
+			Address:              advertised,
+			RackKey:              serviceLayer.Rack.EmbeddedKey,
+			Keys:                 serviceLayer.APIKey,
+			DB:                   distributionLayer.DB,
+			KeyDirname:           lo.Ternary(*cfg.memBacked, "", cfg.dataPath),
+			SecretsDir:           cfg.secretsDir,
+			Debug:                cfg.debug,
+			TrustAnchorsPEM:      driverTrustAnchors,
+			ParentDirname:        workDir,
+			BinaryDirname:        filepath.Join(cacheDir, "driver"),
+			TaskWorkerCount:      cfg.taskWorkerCount,
+			TaskShutdownTimeout:  cfg.taskShutdownTimeout,
+			TaskPollInterval:     cfg.taskPollInterval,
+			TaskOpTimeout:        cfg.taskOpTimeout,
 		},
 	); !ok(err, embeddedDriver) {
 		return err

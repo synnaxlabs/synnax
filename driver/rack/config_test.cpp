@@ -656,7 +656,8 @@ TEST_F(RackConfigTest, RejectUnknownIntegrationInConfigFile) {
     auto config_args = core_args({"--config", config_path});
     const auto err = Config::load(config_args, brk).second;
     ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
-    EXPECT_NE(err.data().find("\"nope\" is not an integration"), std::string::npos);
+    EXPECT_NE(err.data().find("nope"), std::string::npos);
+    EXPECT_NE(err.data().find("is not an integration"), std::string::npos);
 }
 
 /// @brief it should ignore an integration in the config file that this build does not
