@@ -180,7 +180,6 @@ func errNilEntries[E any]() error {
 	)
 }
 
-// isPointer reports whether E is a pointer type.
 func isPointer[E any]() bool { return reflect.TypeFor[E]().Kind() == reflect.Pointer }
 
 // isNil reports whether e, of a pointer type E, is nil.

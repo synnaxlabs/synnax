@@ -58,8 +58,7 @@ type logWriter struct {
 	against int
 	// pinned is true from the switch to the clock until the first sync that succeeds,
 	// which releases the pin of the clock.
-	pinned bool
-	// syncClock is the SyncClock of the writer's config.
+	pinned    bool
 	syncClock func(context.Context) error
 	// whole and cuts hold the series of the frame in writeData and the byte offset that
 	// each has written, or -1 for a series that it skips.
