@@ -102,9 +102,11 @@ void Connection::open() {
 }
 
 void Connection::failed(const x::errors::Error &err) {
+    const auto longest = err.matches(REJECTED_ERROR) ? this->cfg.max_rejected_backoff
+                                                     : this->cfg.max_backoff;
     this->err = err;
-    this->next_open = this->cfg.now() + this->backoff.chrono();
-    this->backoff = std::min(this->backoff * 2, this->cfg.max_backoff);
+    this->next_open = this->cfg.now() + std::min(this->backoff, longest).chrono();
+    this->backoff = std::min(this->backoff * 2, longest);
 }
 
 void Connection::report(const Reach reach, const x::errors::Error &err) {

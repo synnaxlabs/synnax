@@ -390,7 +390,7 @@ TEST(Client, FailsOnRefusedUpgrade) {
     testutil::Server server;
     server.start();
     const auto err = Client::connect(config(server.url("/missing"))).second;
-    ASSERT_OCCURRED_AS(err, transport::UNREACHABLE_ERROR);
+    ASSERT_OCCURRED_AS(err, transport::REJECTED_ERROR);
     EXPECT_TRUE(err.data().contains("Refused WebSocket upgrade: 404")) << err;
 }
 

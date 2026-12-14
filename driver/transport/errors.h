@@ -27,6 +27,10 @@ namespace driver::transport {
 /// connection that dropped. Reopening the device can fix it.
 inline const x::errors::Error
     UNREACHABLE_ERROR = driver::errors::TEMPORARY_HARDWARE_ERROR.sub("unreachable");
+/// @brief REJECTED_ERROR is a device that answered and rejected the connection, such as
+/// for a wrong password. The next open waits longer, so that the Driver does not lock
+/// an account or break a rate limit.
+inline const x::errors::Error REJECTED_ERROR = UNREACHABLE_ERROR.sub("rejected");
 /// @brief CONFIG_ERROR is device properties that are invalid or that the platform
 /// cannot apply.
 inline const x::errors::Error CONFIG_ERROR = driver::errors::CONFIGURATION_ERROR.sub(
