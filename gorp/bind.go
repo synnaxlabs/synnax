@@ -25,6 +25,7 @@ func BindValues[K Key, T any, E interface {
 	Entry[K]
 }](r Retrieve[K, E], values *[]T) Retrieve[K, E] {
 	r.entries.bindValues(valueSlice[T, E]{values: values})
+	r.nilEntries = false
 	return r
 }
 
@@ -175,12 +176,10 @@ func (s *sink[K, E]) bind(entries *Entries[K, E], direct bool) {
 	switch {
 	case entries.values != nil:
 		s.values = entries.values
-	case entries.isMultiple:
+	case entries.entries != nil:
 		s.entries = entries.entries
 		s.owned = entries.owned
-		if s.entries != nil {
-			s.buf = *s.entries
-		}
+		s.buf = *s.entries
 	default:
 		s.entry = entries.entry
 		s.direct = direct && !s.pointer && s.entry != nil

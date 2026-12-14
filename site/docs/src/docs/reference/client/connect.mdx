@@ -586,7 +586,8 @@ export SYNNAX_CLIENT_CA_CERT="$HOME/ca.crt"
 export DENO_CERT="$SYNNAX_CLIENT_CA_CERT"
 ```
 
-A browser cannot use `caCert`.
+A browser or an Electron renderer cannot use `caCert`, and the client throws a
+`ValidationError` there.
 [Install the CA certificate](/reference/enterprise/certificates) on the computer
 instead.
 
@@ -660,6 +661,13 @@ Groups = DEFAULT:?SecP384r1MLKEM1024:?MLKEM1024
 
 Then run Python with `OPENSSL_CONF=cnsa2.cnf`. Without the groups, the client raises
 `Unreachable` with the cause when a Core in `cnsa2` mode refuses the connection.
+
+The TypeScript client offers SecP384r1MLKEM1024 and MLKEM1024 in Node.js with OpenSSL
+3.5 or later. When you set `tls.DEFAULT_ECDH_CURVE` or an OpenSSL configuration sets the
+groups, the client keeps them. In Node.js with an older OpenSSL, a request throws
+`KeyExchangeRefused` with the cause when a Core in `cnsa2` mode refuses the connection.
+In Bun, it offers MLKEM1024 when the Bun build has it, as Bun 1.4.5 does. Deno and
+browsers cannot choose the groups, so they cannot connect to a Core in `cnsa2` mode.
 
 <Divider.Divider x />
 
