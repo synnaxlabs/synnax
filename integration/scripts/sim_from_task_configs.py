@@ -199,7 +199,6 @@ class SimDAQ:
     def _create_analog_outputs(
         self, channels: list[_ChannelConfig], filename: str
     ) -> None:
-        """Create analog output channels."""
         print(f"[{filename}] Analog outputs")
 
         state_idx = self.get_index("daq_time")
@@ -259,7 +258,6 @@ class SimDAQ:
     def _generate_sensor_name(
         self, ch: _ChannelConfig, port: int | str, ch_type: str, index: int
     ) -> str:
-        """Generate a descriptive sensor name."""
         if ch_type == "ai_voltage":
             return f"voltage_{port}"
 

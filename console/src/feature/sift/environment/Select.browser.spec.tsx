@@ -7,13 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { device, sift, type Synnax } from "@synnaxlabs/client";
+import { sift, type Synnax } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Sift } from "@/feature/sift";
 import { createSiftEnvironment } from "@/feature/sift/testutil";
+import { Device } from "@/platform/device";
 import { renderWithDeviceForm } from "@/platform/device/testutil";
 import { Modals } from "@/platform/modals";
 import {
@@ -66,9 +67,9 @@ describe("Sift.Environment.Select", () => {
   it("should not offer the connect form to a user who may create only devices", async () => {
     const restricted = await createTestClientWithGrants(client, {
       retrieve: [sift.environment.TYPE_RESOURCE_ID],
-      create: [device.TYPE_RESOURCE_ID],
+      create: [Device.SCOPE_RESOURCE_ID],
     });
-    await awaitGranted(restricted, device.TYPE_RESOURCE_ID);
+    await awaitGranted(restricted, Device.SCOPE_RESOURCE_ID);
     await renderSelect("", restricted);
     fireEvent.click(await findDialogTrigger());
     expect(await screen.findByPlaceholderText("Search environments...")).toBeTruthy();

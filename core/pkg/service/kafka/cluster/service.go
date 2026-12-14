@@ -156,6 +156,9 @@ func (s *Service) Observe() observe.Observable[gorp.TxReader[Key, Cluster]] {
 	return s.table.Observe()
 }
 
+// Idempotency returns the idempotency index of Kafka clusters.
+func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] { return s.table.Idempotency() }
+
 // NewRetrieve opens a query over the stored clusters.
 func (s *Service) NewRetrieve() Retrieve {
 	return Retrieve{

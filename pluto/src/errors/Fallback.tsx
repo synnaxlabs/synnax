@@ -35,7 +35,7 @@ export interface FallbackProps extends PropsWithChildren {
   resetErrorBoundary: () => void;
   /** Not read. The fallback always shows the Synnax logo. */
   showLogo?: boolean;
-  /** Extra information to copying to the clipboard when the user clicks the "Copy"
+  /** Extra information to copy to the clipboard when the user clicks the "Copy"
    * button. */
   extraInfo?: record.Unknown;
 }

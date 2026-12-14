@@ -7,13 +7,19 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { defaultConnector, type Middleware, trustCA } from "@synnaxlabs/freighter";
+import {
+  defaultConnector,
+  type Middleware,
+  trustCA,
+  viaTLSProxy,
+} from "@synnaxlabs/freighter";
 import {
   breaker,
   type CrudeTimeSpan,
   disposable,
   observe,
   record,
+  runtime,
   sleep,
   TimeSpan,
   TimeStamp,
@@ -33,10 +39,14 @@ import { channel } from "@/channel";
 import { color } from "@/color";
 import { connection } from "@/connection";
 import { control } from "@/control";
-import { device } from "@/device";
 import { enumeration } from "@/enumeration";
 import { env } from "@/env";
-import { createErrorsMiddleware, isConnectionError } from "@/errors";
+import {
+  createErrorsMiddleware,
+  isConnectionError,
+  UnsupportedRuntimeError,
+  ValidationError,
+} from "@/errors";
 import { ethercat } from "@/ethercat";
 import { framer } from "@/framer";
 import { group } from "@/group";
@@ -72,6 +82,7 @@ import { Transport } from "@/transport";
 import { udp } from "@/udp";
 import { user } from "@/user";
 import { view } from "@/view";
+import { websocket } from "@/websocket";
 
 export const synnaxParamsZ = z.object({
   host: z.string({ error: "Host is required" }).min(1, "Host is required"),
@@ -114,6 +125,14 @@ export const synnaxParamsZ = z.object({
       message: "The CA certificate must be PEM text, not a file path",
     })
     .optional(),
+  /**
+   * The base URL of a TLS proxy that opens the TLS connection to the Core and checks
+   * its certificate, such as the CNSA 2.0 proxy of the Console. The client sends each
+   * request to <tlsProxy>/<host>/<port>/<path>. It requires TLS, and caCert does not
+   * apply. With it, the client reads no TLS setting from the environment or Synnax
+   * Desktop.
+   */
+  tlsProxy: z.url({ protocol: /^https?$/ }).optional(),
   name: z.string().optional(),
   retry: breaker.configZ.optional(),
   /**
@@ -144,8 +163,9 @@ export const synnaxParamsZ = z.object({
     .function({ input: z.tuple([z.instanceof(Error)]), output: z.unknown() })
     .optional(),
   /**
-   * Receives each failed attempt the client retries: a request to an unreachable Core,
-   * or a stream reconnect. Defaults to console.warn.
+   * Receives each failed attempt the client retries: a request that did not reach the
+   * Core, a request that the Core lists as safe to send again, or a stream reconnect.
+   * Defaults to console.warn.
    */
   onRetry: z
     .function({ input: z.tuple([z.instanceof(Error)]), output: z.unknown() })
@@ -188,6 +208,10 @@ const constructorParamsZ = synnaxParamsZ
   .refine((p) => p.caCert == null || !p.insecure, {
     message: "caCert requires TLS; leave insecure out or set it to false",
     path: ["insecure"],
+  })
+  .refine((p) => p.tlsProxy == null || p.caCert == null, {
+    message: "The TLS proxy checks the certificate; leave caCert out with tlsProxy",
+    path: ["caCert"],
   });
 
 export interface SynnaxParams extends z.input<typeof synnaxParamsZ> {}
@@ -206,12 +230,35 @@ interface ClientParams extends Omit<
  * SYNNAX_CLIENT_API_KEY, SYNNAX_CLIENT_INSECURE, and SYNNAX_CLIENT_CA_CERT environment
  * variables fill the fields left out, and so do their deprecated names without
  * SYNNAX_CLIENT_ (with SYNNAX_SECURE for SYNNAX_CLIENT_INSECURE) when the new name is
- * unset. With no host from either, Synnax Desktop on this computer fills them.
+ * unset. With no host from either, Synnax Desktop on this computer fills them. A page,
+ * such as a browser or an Electron renderer, reads neither.
  */
 export interface ConstructorParams extends Omit<SynnaxParams, "host" | "port"> {
   host?: string;
   port?: number | string;
 }
+
+const SUPPORT_DOCS =
+  "https://docs.synnaxlabs.com/reference/client#typescript-client-support";
+
+// Cloudflare's nodejs_compat sets process.versions.node, so the check comes before the
+// client picks a connector.
+const edgeRuntime = (): string | undefined => {
+  if ("EdgeRuntime" in globalThis) return "The Vercel Edge runtime";
+  if (typeof navigator !== "undefined" && navigator.userAgent === "Cloudflare-Workers")
+    return "Cloudflare Workers";
+  return undefined;
+};
+
+const checkRuntime = (): void => {
+  const edge = edgeRuntime();
+  if (edge == null) return;
+  throw new UnsupportedRuntimeError(
+    `${edge} cannot run the Synnax client. The client keeps a connection open after ` +
+      "a request ends, and this runtime stops that work. Run the client in Node.js, " +
+      `Bun, Deno, or a browser. See ${SUPPORT_DOCS}`,
+  );
+};
 
 /**
  * The authority a client logs in with: its credentials when both are given, its API
@@ -246,6 +293,7 @@ const RESOURCE_CHANNELS: Record<resource.Type, resource.Channels | null> = {
     arc.directory.DELETE_CHANNEL_NAME,
   ),
   builtin: null,
+  calculation: null,
   can_bus: changes(can.bus.SET_CHANNEL_NAME, can.bus.DELETE_CHANNEL_NAME),
   certificate: changes(
     certificate.ACTION_CHANNEL_NAME,
@@ -253,7 +301,7 @@ const RESOURCE_CHANNELS: Record<resource.Type, resource.Channels | null> = {
   ),
   channel: changes(channel.ACTION_CHANNEL_NAME, channel.DELETE_CHANNEL_NAME),
   color: changes(color.ACTION_CHANNEL_NAME, color.DELETE_CHANNEL_NAME),
-  device: changes(device.ACTION_CHANNEL_NAME, device.DELETE_CHANNEL_NAME),
+  device: null,
   enumeration: changes(
     enumeration.ACTION_CHANNEL_NAME,
     enumeration.DELETE_CHANNEL_NAME,
@@ -317,6 +365,10 @@ const RESOURCE_CHANNELS: Record<resource.Type, resource.Channels | null> = {
   udp_socket: changes(udp.socket.SET_CHANNEL_NAME, udp.socket.DELETE_CHANNEL_NAME),
   user: changes(user.ACTION_CHANNEL_NAME, user.DELETE_CHANNEL_NAME),
   view: changes(view.ACTION_CHANNEL_NAME, view.DELETE_CHANNEL_NAME),
+  websocket_server: changes(
+    websocket.server.SET_CHANNEL_NAME,
+    websocket.server.DELETE_CHANNEL_NAME,
+  ),
 };
 
 /**
@@ -351,7 +403,6 @@ export default class Synnax extends framer.Client {
   readonly statuses: status.Client;
   readonly tasks: task.Client;
   readonly racks: rack.Client;
-  readonly devices: device.Client;
   readonly ethercat: ethercat.Client;
   readonly http: http.Client;
   readonly kafka: kafka.Client;
@@ -365,6 +416,7 @@ export default class Synnax extends framer.Client {
   readonly sift: sift.Client;
   readonly tcp: tcp.Client;
   readonly udp: udp.Client;
+  readonly websocket: websocket.Client;
   readonly control: control.Client;
   readonly arcs: arc.Client;
   readonly views: view.Client;
@@ -425,22 +477,33 @@ export default class Synnax extends framer.Client {
    * DENO_CERT fills. The key helper of Synnax Desktop runs before the first login. If
    * it is gone or fails, that login rejects with an APIKeyUnavailableError, and the
    * connection status gives the reason "auth".
+   * @param props.tlsProxy - The base URL of a TLS proxy that opens the TLS connection
+   * to the Core and checks its certificate. The client sends each request to
+   * <tlsProxy>/<host>/<port>/<path>. With it, insecure defaults to false, and
+   * SYNNAX_CLIENT_INSECURE, SYNNAX_CLIENT_CA_CERT, their deprecated names, and Synnax
+   * Desktop do not set insecure or the CA.
+   * @throws {UnsupportedRuntimeError} In Cloudflare Workers or the Vercel Edge runtime.
    * @throws {ValidationError} If no host is given, set, or saved by Synnax Desktop, if
    * SYNNAX_CLIENT_PORT, SYNNAX_CLIENT_INSECURE, or a deprecated name it reads is not
    * valid, if insecure and secure disagree, if SYNNAX_CLIENT_CA_CERT is set with
    * SYNNAX_CLIENT_INSECURE true, if the SYNNAX_CLIENT_CA_CERT file is missing, empty,
    * not PEM text, or cannot be read, if the desktop.json of Synnax Desktop cannot be
-   * read, or if Synnax Desktop is too old.
-   * @throws {Error} if props.caCert is set with props.insecure true, in a browser, or
-   * in Deno.
+   * read, if Synnax Desktop is too old, if props.tlsProxy is set with props.insecure
+   * true or props.secure false, or if props.caCert is set in Deno or in a page, such as
+   * a browser or an Electron renderer.
+   * @throws {Error} if props.caCert is set with props.insecure true or with
+   * props.tlsProxy, or if props.tlsProxy is not an http or https URL.
    * @throws {Error} in Node, if HTTP_PROXY or HTTPS_PROXY is set to a value that is not
    * an http or https URL.
    */
   constructor(params: ConstructorParams = {}) {
+    checkRuntime();
+    // A page, such as an Electron renderer with nodeIntegration, reads no variables.
+    const node = runtime.usesNodeNetwork();
     const system = env.nodeSystem();
     const { loadAPIKey, ...resolved } = env.resolveParams(
       params,
-      globalThis.process?.env,
+      node ? globalThis.process?.env : undefined,
       system,
     );
     const parsedParams = zod.parse(constructorParamsZ, resolved);
@@ -454,17 +517,27 @@ export default class Synnax extends framer.Client {
     } = parsedParams;
     const address = new url.URL({ host, port: Number(port) });
     const { caCert } = parsedParams;
+    if (caCert != null && !node)
+      throw new ValidationError(
+        "A page, such as a browser or an Electron renderer, cannot use caCert. Add " +
+          "the CA certificate to the operating system certificate store, or connect " +
+          "from the Electron main process.",
+      );
     // Deno's WebSocket cannot use the CA, so the client's change stream never opens.
     if (caCert != null && system?.caCertUnsupported === true)
-      throw new Error(
+      throw new ValidationError(
         "Deno cannot use caCert. Leave it out and start Deno with --cert <file>.",
       );
-    const connector = caCert == null ? defaultConnector() : trustCA(caCert);
+    const { tlsProxy } = parsedParams;
+    let connector = caCert == null ? defaultConnector() : trustCA(caCert);
+    if (tlsProxy != null) connector = viaTLSProxy(tlsProxy, connector);
     const transport = new Transport({
       url: address,
       retry,
       insecure,
       onRetry: parsedParams.onRetry,
+      // The arrow reads this.conn only when called, after construction completes.
+      replayable: (target, error, params) => this.conn.retries(target, error, params),
       connector,
       streamOpenTimeout: parsedParams.streamOpenTimeout,
       streamKeepAlive: parsedParams.streamKeepAlive,
@@ -576,16 +649,34 @@ export default class Synnax extends framer.Client {
       setGroup: {
         channel: (keys, to) => this.channels.setGroupRequest(keys.map(Number), to),
         color: (keys, to) => this.colors.setGroupRequest(keys, to),
-        device: (keys, to) => this.devices.setGroupRequest(keys, to),
+        device: () => {
+          throw new Error("a legacy device cannot move");
+        },
+        ethercat_master: (keys, to) => this.ethercat.masters.setGroupRequest(keys, to),
+        http_server: (keys, to) => this.http.servers.setGroupRequest(keys, to),
+        kafka_cluster: (keys, to) => this.kafka.clusters.setGroupRequest(keys, to),
+        labjack_device: (keys, to) => this.labjack.devices.setGroupRequest(keys, to),
         lineplot: (keys, to) => this.lineplots.setGroupRequest(keys, to),
         log: (keys, to) => this.logs.setGroupRequest(keys, to),
+        modbus_server: (keys, to) => this.modbus.servers.setGroupRequest(keys, to),
+        mqtt_broker: (keys, to) => this.mqtt.brokers.setGroupRequest(keys, to),
+        ni_chassis: (keys, to) => this.ni.chassis.setGroupRequest(keys, to),
+        ni_device: (keys, to) => this.ni.devices.setGroupRequest(keys, to),
+        opcua_server: (keys, to) => this.opcua.servers.setGroupRequest(keys, to),
         panel: (keys, to) => this.panels.setGroupRequest(keys, to),
         project: (keys, to) => this.projects.setGroupRequest(keys, to),
         rack: (keys, to) => this.racks.setGroupRequest(keys.map(Number), to),
         schematic: (keys, to) => this.schematics.setGroupRequest(keys, to),
         schematic_symbol: (keys, to) =>
           this.schematics.symbols.setGroupRequest(keys, to),
+        serial_port: (keys, to) => this.serial.ports.setGroupRequest(keys, to),
+        sift_environment: (keys, to) =>
+          this.sift.environments.setGroupRequest(keys, to),
         table: (keys, to) => this.tables.setGroupRequest(keys, to),
+        tcp_server: (keys, to) => this.tcp.servers.setGroupRequest(keys, to),
+        udp_socket: (keys, to) => this.udp.sockets.setGroupRequest(keys, to),
+        websocket_server: (keys, to) =>
+          this.websocket.servers.setGroupRequest(keys, to),
       },
     });
     this.channels = new channel.Client({
@@ -628,11 +719,6 @@ export default class Synnax extends framer.Client {
       cache,
       statuses: this.statuses,
     });
-    this.devices = new device.Client({
-      unary,
-      cache,
-      statuses: this.statuses,
-    });
     this.ethercat = new ethercat.Client({ unary, cache, statuses: this.statuses });
     this.http = new http.Client({ unary, cache, statuses: this.statuses });
     this.kafka = new kafka.Client({ unary, cache, statuses: this.statuses });
@@ -646,6 +732,7 @@ export default class Synnax extends framer.Client {
     this.can = new can.Client({ unary, cache, statuses: this.statuses });
     this.tcp = new tcp.Client({ unary, cache, statuses: this.statuses });
     this.udp = new udp.Client({ unary, cache, statuses: this.statuses });
+    this.websocket = new websocket.Client({ unary, cache, statuses: this.statuses });
     this.arcs = new arc.Client({
       unary,
       stream: this.transport.stream,

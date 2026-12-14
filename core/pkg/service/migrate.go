@@ -20,7 +20,6 @@ import (
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/stl"
 	"github.com/synnaxlabs/arc/symbol"
-	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
@@ -88,7 +87,7 @@ func newGroupRemovalReport(
 					ids = append(ids, r.Member)
 				}
 			}
-			found, err := res.Retrieve(ctx, tx, ids...)
+			found, err := res.Retrieve(ctx, tx, everyRecord, ids...)
 			if err != nil {
 				return err
 			}
@@ -158,7 +157,16 @@ func newArcTextMigration(cfg parser.Config) gorp.Migration {
 			var changed []arc.Arc
 			for _, a := range arcs {
 				b := a.Base()
-				renamed, err := renameSource(ctx, tx, w, a.ResourceID(), &b.Source)
+				stage := func(src channelv1.Source, res channelv1.Result) error {
+					return channelv1.StageKept(
+						ctx,
+						tx,
+						a.ResourceID(),
+						src.Function,
+						res,
+					)
+				}
+				renamed, err := arc.RewriteSource(ctx, w, a.Type(), &b.Source, stage)
 				if err != nil {
 					return err
 				}
@@ -286,7 +294,7 @@ func moduleReads(
 	ambient := storedArcSymbols()
 	reads := make(map[string]set.Set[string])
 	for _, a := range arcs {
-		for _, src := range storedTexts(a.Base().Source) {
+		for _, src := range storedTexts(a.Type(), a.Base().Source) {
 			names, err := channelv1.ModuleReads(src, cfg, ambient)
 			if err != nil {
 				return nil, err
@@ -303,12 +311,12 @@ func moduleReads(
 	return reads, nil
 }
 
-// storedTexts returns each stored text of src.
-func storedTexts(src arc.Source) []channelv1.Source {
+// storedTexts returns each stored text of src, the source of an Arc of type t.
+func storedTexts(t arc.Type, src arc.Source) []channelv1.Source {
 	switch v := src.Variant.(type) {
 	case arc.TextSource:
 		return []channelv1.Source{
-			{Text: v.Text.Materialize().Raw, Form: channelv1.FormProgram},
+			{Text: v.Text.Materialize().Raw, Form: arc.TextForm(t)},
 		}
 	case arc.GraphSource:
 		texts := make([]channelv1.Source, len(v.Graph.Functions))
@@ -318,62 +326,6 @@ func storedTexts(src arc.Source) []channelv1.Source {
 		return texts
 	}
 	return nil
-}
-
-// renameSource rewrites each stored text of src with w, stages each reference that the
-// rewrite kept on an old name as a text site of holder, and reports whether it changed
-// src.
-func renameSource(
-	ctx context.Context,
-	tx gorp.Tx,
-	w channelv1.Rewriter,
-	holder resource.ID,
-	src *arc.Source,
-) (bool, error) {
-	rewrite := func(source channelv1.Source) (string, error) {
-		res, err := w.Rewrite(ctx, source)
-		if err != nil {
-			return "", err
-		}
-		return res.Text, channelv1.StageKept(ctx, tx, holder, source.Function, res)
-	}
-	changed := false
-	switch v := src.Variant.(type) {
-	case arc.TextSource:
-		raw := v.Text.Materialize().Raw
-		out, err := rewrite(channelv1.Source{Text: raw, Form: channelv1.FormProgram})
-		if err != nil {
-			return false, err
-		}
-		if out != raw {
-			v.Text = text.Text{Doc: text.Create(out)}
-			src.Variant, changed = v, true
-		}
-	case arc.GraphSource:
-		fns := make([]channelv1.GraphFunction, len(v.Graph.Functions))
-		for i, f := range v.Graph.Functions {
-			fns[i] = channelv1.GraphFunction{Key: f.Key, Bodiless: f.Body.Raw == ""}
-		}
-		for i, f := range v.Graph.Functions {
-			out, err := rewrite(channelv1.Source{
-				Text:      f.Body.Raw,
-				Form:      channelv1.FormBody,
-				Function:  f.Key,
-				Inputs:    f.Inputs,
-				Outputs:   f.Outputs,
-				Functions: fns,
-				Index:     i,
-			})
-			if err != nil {
-				return false, err
-			}
-			if out != f.Body.Raw {
-				v.Graph.Functions[i].Body.Raw = out
-				src.Variant, changed = v, true
-			}
-		}
-	}
-	return changed, nil
 }
 
 // newRenameReport returns a migration that writes a warning status for each rename that
@@ -427,7 +379,7 @@ func reportTextSites(
 	for i, site := range sites {
 		ids[i] = site.Holder
 	}
-	found, err := res.Retrieve(ctx, tx, ids...)
+	found, err := res.Retrieve(ctx, tx, everyRecord, ids...)
 	if err != nil {
 		return err
 	}
@@ -505,7 +457,7 @@ func renamedNames(
 		}
 		ids[i] = r.ID
 	}
-	found, err := res.Retrieve(ctx, tx, ids...)
+	found, err := res.Retrieve(ctx, tx, everyRecord, ids...)
 	if err != nil {
 		return nil, err
 	}
@@ -561,7 +513,10 @@ func renameReason(r channelv1.StagedRename, noun string) (string, error) {
 		if noun == "folder" {
 			return "another folder beside it held the same name", nil
 		}
-		return "another channel in the same folder held the same name", nil
+		return "another channel in the same folder held the same name. Of those " +
+			"channels, the one with the highest key kept the name, and text in Synnax " +
+			"reads it. An older Core read any one of them by the name, in no fixed " +
+			"order", nil
 	case channelv1.ReasonClash:
 		if noun == "folder" {
 			return "a channel beside it held the same name", nil
@@ -609,8 +564,8 @@ func taskNames(
 	}
 }
 
-// retiredChannelNames are the internal channels the Core announced ontology and range
-// alias changes on.
+// retiredChannelNames are the internal channels the Core announced ontology, range
+// alias, and legacy device changes on.
 var retiredChannelNames = []string{
 	"sy_ontology_resource_set",
 	"sy_ontology_resource_delete",
@@ -619,6 +574,7 @@ var retiredChannelNames = []string{
 	"sy_range_alias_set",
 	"sy_range_alias_delete",
 	"sy_range_alias_action_set",
+	"sy_device_action_set",
 }
 
 // deleteRetiredChannels deletes the retired channels an upgraded store still holds. It
@@ -633,3 +589,7 @@ func deleteRetiredChannels(
 			DeleteManyByNames(ctx, retiredChannelNames, true)
 	})
 }
+
+// everyRecord admits each resource. A start migration has no subject, so it reads every
+// record.
+func everyRecord(resource.ID) bool { return true }

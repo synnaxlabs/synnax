@@ -177,6 +177,8 @@ type aligner struct {
 	// index.
 	alignments map[channel.Key]telem.Alignment
 	stamper    *unindexedStamper[channel.Key]
+	// kept is true when the aligner keeps the alignment of each series.
+	kept bool
 }
 
 // newAligner returns the aligner of keys. indexes maps each key with an index to that
@@ -206,6 +208,9 @@ func newAligner(
 
 func (a *aligner) align(fr frame.Frame) frame.Frame {
 	a.stamper.stamp(fr.Frame)
+	if a.kept {
+		return fr
+	}
 	var (
 		idx channel.Key
 		ok  bool

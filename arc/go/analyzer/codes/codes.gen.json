@@ -395,6 +395,12 @@
     "problem": "The code uses a name that has a replacement.",
     "example": "sensor -> avg() -> sensor_avg"
   },
+  "W4002": {
+    "severity": "warning",
+    "message": "a channel of the same name cannot be read",
+    "problem": "A bare name reads the channel of that name that is not in a folder. Another channel of the name is in a folder, and the code cannot read its path.",
+    "example": "pressure -> sensor_avg"
+  },
   "W5000": {
     "severity": "warning",
     "message": "declare variables at the top of a stage or sequence",

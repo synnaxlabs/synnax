@@ -165,6 +165,9 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 	return Writer{tx: tx, table: s.table, dispatcher: s.state.Dispatcher()}
 }
 
+// Idempotency returns the idempotency index of ICDs.
+func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] { return s.table.Idempotency() }
+
 // NewRetrieve opens a query for ICDs.
 func (s *Service) NewRetrieve() Retrieve {
 	return Retrieve{gorp: s.table.NewRetrieve(), indexes: s.indexes}

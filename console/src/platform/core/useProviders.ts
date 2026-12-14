@@ -13,6 +13,11 @@ import { Status } from "@synnaxlabs/lyra/status";
 import { errors } from "@synnaxlabs/x";
 import { useState } from "react";
 
+import { Session } from "@/session";
+
+/** The address of a Core, which may name the CNSA 2.0 proxy or ask for it. */
+type Target = auth.TokenlessParams & { cnsa2?: boolean };
+
 /**
  * Reads where to log in through each provider of a Core, without a session.
  * @param core - The address of the Core.
@@ -21,14 +26,17 @@ import { useState } from "react";
  * A failed read reports an error status.
  */
 export const useProviders = (
-  core: auth.TokenlessParams | undefined,
+  core: Target | undefined,
   enabled: boolean,
 ): auth.OIDCLogin[] | null | undefined => {
   const host = core?.host;
   const port = core?.port;
   const insecure = core?.insecure;
+  const tlsProxy = core?.tlsProxy ?? Session.Core.tlsProxyOf(core?.cnsa2);
   const key =
-    !enabled || host == null || port == null ? null : `${host}:${port}:${insecure}`;
+    !enabled || host == null || port == null
+      ? null
+      : `${host}:${port}:${insecure}:${tlsProxy}`;
   const [found, setFound] = useState<{
     key: string;
     providers: auth.OIDCLogin[] | null;
@@ -37,7 +45,7 @@ export const useProviders = (
   useAsyncEffect(
     async (signal) => {
       if (key == null || host == null || port == null) return;
-      const tokenless = auth.createTokenlessClient({ host, port, insecure });
+      const tokenless = auth.createTokenlessClient({ host, port, insecure, tlsProxy });
       handleError(async () => {
         let providers: auth.OIDCLogin[];
         try {

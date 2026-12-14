@@ -20,7 +20,11 @@ import type { z } from "zod";
 import { HTTP } from "@/feature/http";
 import { createHTTPServer } from "@/feature/http/testutil";
 import { ICD } from "@/platform/icd";
-import { createICDReaderClient, pickMessageFormat } from "@/platform/icd/testutil";
+import {
+  createICDReaderClient,
+  createTextFormat,
+  pickMessageFormat,
+} from "@/platform/icd/testutil";
 import {
   clickListButton,
   deployAndAwaitTask,
@@ -51,7 +55,7 @@ const storedWrite = (
 const retrieveWrites = async (key: string) =>
   (await client.http.servers.retrieve({ key })).writes;
 
-preloadForms(HTTP.Task.FORMS);
+await preloadForms(HTTP.Task.FORMS);
 
 type WriteConfig = z.infer<HTTP.Task.WriteSchemas["config"]>;
 
@@ -619,19 +623,7 @@ describe("Write", () => {
   it("should send a text message picked in the pane of an endpoint", async () => {
     const value = createField("value", "float");
     const { ic, message } = await createFormat([value]);
-    const level = icd.textFieldZ.parse({
-      name: "level",
-      encoding: "delimited",
-      position: 1,
-    });
-    const text = icd.messageZ.parse({
-      name: uniqueName("line"),
-      payload: { format: "text", fields: [level] },
-    });
-    const textICD = await client.icds.create({
-      name: uniqueName("line"),
-      messages: [text],
-    });
+    const { level, message: text, ic: textICD } = await createTextFormat(client);
     const { draft } = await renderWrite([
       createEndpoint("ep1", "/setpoint", ic, message, [value]),
     ]);
@@ -650,19 +642,7 @@ describe("Write", () => {
   });
 
   it("should send a text message picked for an endpoint that sends none", async () => {
-    const level = icd.textFieldZ.parse({
-      name: "level",
-      encoding: "delimited",
-      position: 1,
-    });
-    const text = icd.messageZ.parse({
-      name: uniqueName("line"),
-      payload: { format: "text", fields: [level] },
-    });
-    const textICD = await client.icds.create({
-      name: uniqueName("line"),
-      messages: [text],
-    });
+    const { message: text, ic: textICD } = await createTextFormat(client);
     const { draft } = await renderWrite([
       { ...http.writeEndpointZ.parse({}), key: "ep1", path: "/setpoint" },
     ]);

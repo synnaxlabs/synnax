@@ -861,3 +861,35 @@ describe("Custom.Drawing size", () => {
     },
   );
 });
+
+describe("Custom.Drawing view box", () => {
+  it("should draw the area of a view box that does not start at zero", async () => {
+    const spec = createSpec(
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="50 50 100 100"><rect x="50" y="50" width="100" height="100" fill="blue"/></svg>',
+    );
+    const { container } = await render(<Custom.Drawing spec={spec} />);
+    const svg = container.querySelector("svg");
+    const rect = container.querySelector("rect");
+    if (svg == null || rect == null) throw new Error("custom symbol not mounted");
+    const outer = svg.getBoundingClientRect();
+    const inner = rect.getBoundingClientRect();
+    expect(inner.x).toBeCloseTo(outer.x, 3);
+    expect(inner.y).toBeCloseTo(outer.y, 3);
+    expect(inner.width).toBeCloseTo(outer.width, 3);
+  });
+
+  it("should move the view box before the transform of the root", async () => {
+    const spec = createSpec(
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="50 50 100 100" transform="scale(2)"><rect x="50" y="50" width="50" height="50" fill="blue"/></svg>',
+    );
+    const { container } = await render(<Custom.Drawing spec={spec} />);
+    const svg = container.querySelector("svg");
+    const rect = container.querySelector("rect");
+    if (svg == null || rect == null) throw new Error("custom symbol not mounted");
+    const outer = svg.getBoundingClientRect();
+    const inner = rect.getBoundingClientRect();
+    expect(inner.x).toBeCloseTo(outer.x, 3);
+    expect(inner.y).toBeCloseTo(outer.y, 3);
+    expect(inner.width).toBeCloseTo(outer.width, 3);
+  });
+});

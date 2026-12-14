@@ -138,6 +138,11 @@ inline ir::Scope parallel_scope(std::string key, std::vector<ir::Members> strata
     return s;
 }
 
+/// @brief builds a gated parallel scope with the given key that runs only node_key.
+inline ir::Scope node_scope(std::string key, const std::string &node_key) {
+    return parallel_scope(std::move(key), {stratum_of({ir::node_member(node_key)})});
+}
+
 inline ir::Scope always_scope(std::string key, std::vector<ir::Members> strata) {
     ir::Scope s;
     s.key = std::move(key);
@@ -237,6 +242,15 @@ inline ir::Transition done_transition(const std::string &node_key, ir::Target ta
     return t;
 }
 
+/// @brief builds a transition to target on the output of node_key.
+inline ir::Transition
+output_transition(const std::string &node_key, ir::Target target) {
+    ir::Transition t;
+    t.on = ir::Handle{node_key, "output"};
+    t.target = std::move(target);
+    return t;
+}
+
 /// @brief builds an IR program from the given nodes, edges, and root
 /// scope. Output names are declared per node via ir_node — the
 /// scheduler reads them exclusively from ir::Node::outputs.
@@ -252,6 +266,18 @@ inline ir::IR program_of(
         ir.edges.push_back(e);
     ir.root = std::move(root);
     return ir;
+}
+
+/// @brief builds a program of node A, with one output, in the first stratum and node B
+/// in the second, which edge joins.
+inline ir::IR two_strata_program(const ir::Edge &edge) {
+    return program_of(
+        {ir_node("A", {"output"}), ir_node("B")},
+        {edge},
+        root_with_strata(
+            {stratum_of({ir::node_member("A")}), stratum_of({ir::node_member("B")})}
+        )
+    );
 }
 
 /// @brief builds an IR program whose root runs the node trigger and the scope main, and
@@ -270,10 +296,37 @@ inline ir::IR triggered_program(std::initializer_list<ir::Node> nodes, ir::Scope
     return ir;
 }
 
+/// @brief builds a sequence of one step that runs only_node, a node without outputs,
+/// and exits once only_node is done.
+inline ir::IR terminal_step_program() {
+    return triggered_program(
+        {reader_node("only_node")},
+        sequential_scope(
+            "main",
+            {ir::scope_member(node_scope("only", "only_node"))},
+            {done_transition("only_node", exit_target())}
+        )
+    );
+}
+
+/// @brief builds a sequence that steps from first_node to second_node once first_node
+/// is done.
+inline ir::IR two_step_program() {
+    return triggered_program(
+        {ir_node("first_node"), ir_node("second_node")},
+        sequential_scope(
+            "main",
+            {ir::scope_member(node_scope("first", "first_node")),
+             ir::scope_member(node_scope("second", "second_node"))},
+            {done_transition("first_node", step_key_target("second"))}
+        )
+    );
+}
+
 /// @brief builds a top-level stage of stage_node that trigger's output activates with
 /// the given kind.
 inline ir::IR gated_stage(const ir::EdgeKind kind = ir::EdgeKind::Conditional) {
-    auto gated = parallel_scope("stage", {stratum_of({ir::node_member("stage_node")})});
+    auto gated = node_scope("stage", "stage_node");
     gated.activations = {{.on = ir::Handle{"trigger", "output"}, .kind = kind}};
     return program_of(
         {ir_node("trigger", {"output"}), ir_node("stage_node")},

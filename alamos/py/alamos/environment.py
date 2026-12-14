@@ -14,7 +14,6 @@ Environment = Literal["bench", "debug", "prod"]
 
 
 _ENVIRONMENTS: list[Environment] = ["bench", "debug", "prod"]
-"""List of valid environments."""
 
 
 EnvironmentFilter = Callable[[Environment], bool]

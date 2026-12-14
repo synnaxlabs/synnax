@@ -25,6 +25,7 @@ import {
   createTestClient,
   expectDeleted,
   expectLive,
+  expectUsesFetchOnlyOnMatch,
   holdResponses,
   PushStreamer,
   RECONCILE_RETRY,
@@ -559,49 +560,18 @@ describe("Secret", () => {
       "should fetch a list that reads uses again only for a foreign secret it matches",
       { retry: RECONCILE_RETRY },
       async () => {
-        const prefix = id.create();
-        const otherName = id.create();
-        const client = createTestClient();
+        const [prefix, otherName] = [id.create(), id.create()];
         const writer = createTestClient();
-        await waitForStreamLive(client.connection);
-        const list = client.secrets.watch({
-          name: { startsWith: prefix },
-          includeUses: true,
+        const create = async (name: string) =>
+          (await writer.secrets.create({ name, source: "stored", value: "abc" })).key;
+        await expectUsesFetchOnlyOnMatch({
+          route: "/secret/retrieve",
+          watchMatched: (c) =>
+            c.secrets.watch({ name: { startsWith: prefix }, includeUses: true }),
+          watchForeign: (c) => c.secrets.watch({ name: { eq: otherName } }),
+          createMatched: async () => await create(`${prefix}-0`),
+          createForeign: async () => await create(otherName),
         });
-        // Lists the foreign secret that the list with uses does not match.
-        const others = client.secrets.watch({ name: { eq: otherName } });
-        const offs = [list.onChange(() => {}), others.onChange(() => {})];
-        try {
-          await list.retrieve();
-          await others.retrieve();
-          const count = await countRequests(client);
-          const other = await writer.secrets.create({
-            name: otherName,
-            source: "stored",
-            value: "abc",
-          });
-          await expect
-            .poll(() => others.getCached()?.records.map(({ key }) => key))
-            .toEqual([other.key]);
-          // Past the debounce of a refetch that the secret could start.
-          await sleep.sleep(TimeSpan.milliseconds(250));
-          const listFetches = count
-            .to("/secret/retrieve")
-            .filter((req) => (req as { includeUses?: boolean }).includeUses === true);
-          expect(listFetches).toHaveLength(0);
-          const matched = await writer.secrets.create({
-            name: `${prefix}-0`,
-            source: "stored",
-            value: "abc",
-          });
-          await expect
-            .poll(() =>
-              list.getCached()?.records.map(({ key, uses }) => ({ key, uses })),
-            )
-            .toEqual([{ key: matched.key, uses: [] }]);
-        } finally {
-          offs.forEach((off) => off());
-        }
       },
     );
 

@@ -82,15 +82,8 @@ class Size(int):
         return int(self)
 
     def trunc(self, size: CrudeSize) -> Size:
-        """Truncates the Size to an integer multiple of the given size, toward zero.
-
-        For example,
-
-        (Size.GB + Size.MB).trunc(Size.GB)
-
-        would return
-
-        Size.GB
+        """Truncates the Size to an integer multiple of the given size, toward zero. For
+        example, (Size.GB + Size.MB).trunc(Size.GB) returns Size.GB.
 
         :param size: The Size to truncate by.
         """

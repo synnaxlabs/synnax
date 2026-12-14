@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/x/filter"
 	filterpb "github.com/synnaxlabs/x/filter/pb"
 	xpb "github.com/synnaxlabs/x/pb"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // FDToPB converts FD to FD.
@@ -133,18 +134,17 @@ func StatusDetailsListFromPB(pbs []*StatusDetails) ([]bus.StatusDetails, error) 
 
 // BusToPB converts Bus to Bus.
 func BusToPB(r bus.Bus) (*Bus, error) {
-	backendVal, err := BackendToPB(r.Backend)
+	adapterVal, err := AdapterToPB(r.Adapter)
 	if err != nil {
 		return nil, err
 	}
 	pb := &Bus{
 		Rack:       uint32(r.Rack),
 		Name:       r.Name,
-		Interface:  r.Interface,
 		Bitrate:    r.Bitrate,
 		ListenOnly: r.ListenOnly,
 		Key:        r.Key.String(),
-		Backend:    backendVal,
+		Adapter:    adapterVal,
 	}
 	if r.Fd != nil {
 		var err error
@@ -178,13 +178,14 @@ func BusFromPB(pb *Bus) (bus.Bus, error) {
 	if err != nil {
 		return bus.Bus{}, err
 	}
-	r.Backend, err = BackendFromPB(pb.Backend)
-	if err != nil {
-		return bus.Bus{}, err
+	if pb.Adapter != nil {
+		r.Adapter, err = AdapterFromPB(pb.Adapter)
+		if err != nil {
+			return bus.Bus{}, err
+		}
 	}
 	r.Rack = rack.Key(pb.Rack)
 	r.Name = pb.Name
-	r.Interface = pb.Interface
 	r.Bitrate = pb.Bitrate
 	r.ListenOnly = pb.ListenOnly
 	if pb.Fd != nil {
@@ -476,6 +477,115 @@ func WheresFromPB(pbs []*Where) ([]bus.Where, error) {
 	for i, pb := range pbs {
 		var err error
 		result[i], err = WhereFromPB(pb)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// SocketcanAdapterToPB converts SocketcanAdapter to AdapterSocketcanPayload.
+func SocketcanAdapterToPB(r bus.SocketcanAdapter) (*AdapterSocketcanPayload, error) {
+	pb := &AdapterSocketcanPayload{
+		Interface: r.Interface,
+	}
+	return pb, nil
+}
+
+// SocketcanAdapterFromPB converts AdapterSocketcanPayload to SocketcanAdapter.
+func SocketcanAdapterFromPB(pb *AdapterSocketcanPayload) (bus.SocketcanAdapter, error) {
+	var r bus.SocketcanAdapter
+	if pb == nil {
+		return r, nil
+	}
+	r.Interface = pb.Interface
+	return r, nil
+}
+
+// SocketcanAdaptersToPB converts a slice of SocketcanAdapter to AdapterSocketcanPayload.
+func SocketcanAdaptersToPB(rs []bus.SocketcanAdapter) ([]*AdapterSocketcanPayload, error) {
+	result := make([]*AdapterSocketcanPayload, len(rs))
+	for i := range rs {
+		var err error
+		result[i], err = SocketcanAdapterToPB(rs[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// SocketcanAdaptersFromPB converts a slice of AdapterSocketcanPayload to SocketcanAdapter.
+func SocketcanAdaptersFromPB(pbs []*AdapterSocketcanPayload) ([]bus.SocketcanAdapter, error) {
+	result := make([]bus.SocketcanAdapter, len(pbs))
+	for i, pb := range pbs {
+		var err error
+		result[i], err = SocketcanAdapterFromPB(pb)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// AdapterToPB converts Adapter to Adapter.
+func AdapterToPB(r bus.Adapter) (*Adapter, error) {
+	if r.Variant == nil {
+		return nil, nil
+	}
+	pb := &Adapter{}
+	switch v := r.Variant.(type) {
+	case bus.SocketcanAdapter:
+		inner, err := SocketcanAdapterToPB(v)
+		if err != nil {
+			return nil, err
+		}
+		pb.Variant = &Adapter_Socketcan{Socketcan: inner}
+	default:
+		return nil, errors.Newf("Adapter: unknown variant %T", r.Variant)
+	}
+	return pb, nil
+}
+
+// AdapterFromPB converts Adapter to Adapter.
+func AdapterFromPB(pb *Adapter) (bus.Adapter, error) {
+	var r bus.Adapter
+	if pb == nil {
+		return r, nil
+	}
+	switch v := pb.Variant.(type) {
+	case *Adapter_Socketcan:
+		inner, err := SocketcanAdapterFromPB(v.Socketcan)
+		if err != nil {
+			return r, err
+		}
+		m := inner
+		r.Variant = m
+	default:
+		return r, errors.Wrap(validate.ErrValidation, "Adapter: no variant set")
+	}
+	return r, nil
+}
+
+// AdaptersToPB converts a slice of Adapter to Adapter.
+func AdaptersToPB(rs []bus.Adapter) ([]*Adapter, error) {
+	result := make([]*Adapter, len(rs))
+	for i := range rs {
+		var err error
+		result[i], err = AdapterToPB(rs[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// AdaptersFromPB converts a slice of Adapter to Adapter.
+func AdaptersFromPB(pbs []*Adapter) ([]bus.Adapter, error) {
+	result := make([]bus.Adapter, len(pbs))
+	for i, pb := range pbs {
+		var err error
+		result[i], err = AdapterFromPB(pb)
 		if err != nil {
 			return nil, err
 		}

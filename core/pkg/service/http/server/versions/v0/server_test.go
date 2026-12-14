@@ -16,6 +16,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	auth "github.com/synnaxlabs/synnax/pkg/service/http/auth/versions/v0"
 	v0 "github.com/synnaxlabs/synnax/pkg/service/http/server/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	tlsv0 "github.com/synnaxlabs/synnax/pkg/service/tls/versions/v0"
@@ -42,7 +43,7 @@ var _ = Describe("Server", func() {
 			Address:               net.Address{Host: "api.example.com"},
 			Timeout:               telem.Second,
 			MaxConcurrentRequests: 6,
-			Auth:                  v0.Auth{Variant: v0.NoneAuth{}},
+			Auth:                  auth.Auth{Variant: auth.NoneAuth{}},
 			HealthCheck:           v0.HealthCheck{Method: http.MethodGet},
 		}
 	}
@@ -83,9 +84,9 @@ var _ = Describe("Server", func() {
 	})
 
 	DescribeTable("Should round trip a server through JSON",
-		func(auth v0.AuthVariant, response *v0.Response) {
+		func(a auth.AuthVariant, response *v0.Response) {
 			s := server()
-			s.Auth = v0.Auth{Variant: auth}
+			s.Auth = auth.Auth{Variant: a}
 			s.HealthCheck.Response = response
 			s.HealthCheck.Headers = []http.Header{{Name: "Accept", Value: "json"}}
 			s.HealthCheck.QueryParams = []http.QueryParam{{Parameter: "q", Value: "1"}}
@@ -113,10 +114,10 @@ var _ = Describe("Server", func() {
 			Expect(json.Unmarshal(MustSucceed(json.Marshal(s)), &decoded)).To(Succeed())
 			Expect(decoded).To(Equal(s))
 		},
-		Entry("bearer", v0.BearerAuth{Token: uuid.New()}, nil),
+		Entry("bearer", auth.BearerAuth{Token: uuid.New()}, nil),
 		Entry(
 			"basic",
-			v0.BasicAuth{Username: "admin", Password: uuid.New()},
+			auth.BasicAuth{Username: "admin", Password: uuid.New()},
 			&v0.Response{Variant: v0.NumberResponse{
 				Pointer:       "/code",
 				ExpectedValue: 200,
@@ -124,7 +125,7 @@ var _ = Describe("Server", func() {
 		),
 		Entry(
 			"API key",
-			v0.APIKeyQueryParamAuth{Key: uuid.New(), Parameter: "key"},
+			auth.APIKeyQueryParamAuth{Key: uuid.New(), Parameter: "key"},
 			&v0.Response{Variant: v0.NullResponse{Pointer: "/error"}},
 		),
 	)
@@ -218,37 +219,10 @@ var _ = Describe("Server", func() {
 				Variant: v0.NullResponse{Pointer: "/a~"},
 			}
 		}, "pointer"),
-		Entry("no auth", func(s *v0.Server) { s.Auth = v0.Auth{} }, "type"),
+		Entry("no auth", func(s *v0.Server) { s.Auth = auth.Auth{} }, "auth"),
 		Entry("a bearer token with no secret", func(s *v0.Server) {
-			s.Auth = v0.Auth{Variant: v0.BearerAuth{}}
-		}, "token"),
-		Entry("basic auth with no password secret", func(s *v0.Server) {
-			s.Auth = v0.Auth{Variant: v0.BasicAuth{Username: "admin"}}
-		}, "password"),
-		Entry("an API key with no secret", func(s *v0.Server) {
-			s.Auth = v0.Auth{Variant: v0.APIKeyHeaderAuth{Header: "k"}}
-		}, "key"),
-		Entry("basic auth with no user name", func(s *v0.Server) {
-			s.Auth = v0.Auth{Variant: v0.BasicAuth{Password: uuid.New()}}
-		}, "username"),
-		Entry("basic auth with a colon in the user name", func(s *v0.Server) {
-			s.Auth = v0.Auth{Variant: v0.BasicAuth{
-				Username: "ad:min",
-				Password: uuid.New(),
-			}}
-		}, "username"),
-		Entry("an API key with no header", func(s *v0.Server) {
-			s.Auth = v0.Auth{Variant: v0.APIKeyHeaderAuth{Key: uuid.New()}}
-		}, "header"),
-		Entry("an API key header that is not a token", func(s *v0.Server) {
-			s.Auth = v0.Auth{Variant: v0.APIKeyHeaderAuth{
-				Key:    uuid.New(),
-				Header: "X API Key",
-			}}
-		}, "header"),
-		Entry("an API key with no parameter", func(s *v0.Server) {
-			s.Auth = v0.Auth{Variant: v0.APIKeyQueryParamAuth{Key: uuid.New()}}
-		}, "parameter"),
+			s.Auth = auth.Auth{Variant: auth.BearerAuth{}}
+		}, "auth.token"),
 		Entry("an unknown health check method", func(s *v0.Server) {
 			s.HealthCheck.Method = "FETCH"
 		}, "method"),
@@ -308,30 +282,6 @@ var _ = Describe("Server", func() {
 })
 
 var _ = Describe("msgpack", func() {
-	DescribeTable("Should round trip an auth",
-		func(a v0.Auth) {
-			var decoded v0.Auth
-			Expect(msgpack.Unmarshal(MustSucceed(msgpack.Marshal(a)), &decoded)).
-				To(Succeed())
-			Expect(decoded).To(Equal(a))
-		},
-		Entry("none", v0.Auth{Variant: v0.NoneAuth{}}),
-		Entry("bearer", v0.Auth{Variant: v0.BearerAuth{Token: uuid.New()}}),
-		Entry("basic", v0.Auth{Variant: v0.BasicAuth{
-			Username: "admin",
-			Password: uuid.New(),
-		}}),
-		Entry("API key header", v0.Auth{Variant: v0.APIKeyHeaderAuth{
-			Key:    uuid.New(),
-			Header: "X-Key",
-		}}),
-		Entry("API key query parameter", v0.Auth{Variant: v0.APIKeyQueryParamAuth{
-			Key:       uuid.New(),
-			Parameter: "key",
-		}}),
-		Entry("no variant", v0.Auth{}),
-	)
-
 	DescribeTable("Should round trip a response",
 		func(r v0.Response) {
 			var decoded v0.Response
@@ -354,13 +304,6 @@ var _ = Describe("msgpack", func() {
 		Entry("null", v0.Response{Variant: v0.NullResponse{Pointer: "/error"}}),
 	)
 
-	It("Should reject an unknown auth type", func() {
-		raw := MustSucceed(msgpack.Marshal(map[string]any{"type": "oauth"}))
-		var decoded v0.Auth
-		Expect(msgpack.Unmarshal(raw, &decoded)).
-			To(MatchError(validate.ErrValidation))
-	})
-
 	It("Should reject an unknown expected value type", func() {
 		raw := MustSucceed(msgpack.Marshal(map[string]any{
 			"expected_value_type": "date",
@@ -371,46 +314,32 @@ var _ = Describe("msgpack", func() {
 	})
 
 	DescribeTable("Should reject a variant whose fields have the wrong type",
-		func(target any, fields map[string]any) {
+		func(fields map[string]any) {
 			raw := MustSucceed(msgpack.Marshal(fields))
-			Expect(msgpack.Unmarshal(raw, target)).
+			var decoded v0.Response
+			Expect(msgpack.Unmarshal(raw, &decoded)).
 				To(MatchError(ContainSubstring("msgpack: ")))
 		},
-		Entry("bearer", &v0.Auth{}, map[string]any{"type": "bearer", "token": 1}),
-		Entry("basic", &v0.Auth{}, map[string]any{"type": "basic", "username": 1}),
-		Entry("API key header", &v0.Auth{}, map[string]any{
-			"type":   "api_key_header",
-			"header": 1,
-		}),
-		Entry("API key query parameter", &v0.Auth{}, map[string]any{
-			"type":      "api_key_query_param",
-			"parameter": 1,
-		}),
-		Entry("none", &v0.Auth{}, map[string]any{"type": []int{1}}),
-		Entry("string", &v0.Response{}, map[string]any{
+		Entry("string", map[string]any{
 			"expected_value_type": "string",
 			"expected_value":      1,
 		}),
-		Entry("number", &v0.Response{}, map[string]any{
+		Entry("number", map[string]any{
 			"expected_value_type": "number",
 			"expected_value":      "one",
 		}),
-		Entry("boolean", &v0.Response{}, map[string]any{
+		Entry("boolean", map[string]any{
 			"expected_value_type": "boolean",
 			"expected_value":      "yes",
 		}),
-		Entry("null", &v0.Response{}, map[string]any{
+		Entry("null", map[string]any{
 			"expected_value_type": "null",
 			"pointer":             1,
 		}),
 	)
 
-	DescribeTable("Should reject truncated input",
-		func(target any) {
-			Expect(msgpack.Unmarshal([]byte{0x81}, target)).
-				To(MatchError(io.EOF))
-		},
-		Entry("auth", &v0.Auth{}),
-		Entry("response", &v0.Response{}),
-	)
+	It("Should reject truncated input", func() {
+		var decoded v0.Response
+		Expect(msgpack.Unmarshal([]byte{0x81}, &decoded)).To(MatchError(io.EOF))
+	})
 })

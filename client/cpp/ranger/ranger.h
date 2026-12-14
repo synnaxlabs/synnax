@@ -28,15 +28,15 @@
 #include "core/pkg/transport/grpc/ranger/ranger.pb.h"
 
 namespace synnax::ranger {
-/// @brief type alias for the transport used to retrieve ranges.
+/// @brief the transport used to retrieve ranges.
 using RetrieveClient = freighter::
     UnaryClient<grpc::ranger::RetrieveRequest, ::api::ranger::pb::RetrieveResponse>;
 
-/// @brief type alias for the transport used to create ranges.
+/// @brief the transport used to create ranges.
 using CreateClient = freighter::
     UnaryClient<grpc::ranger::CreateRequest, grpc::ranger::CreateResponse>;
 
-/// @brief type alias for the transport used to dispatch actions to a range.
+/// @brief the transport used to dispatch actions to a range.
 using DispatchClient = freighter::
     UnaryClient<grpc::ranger::DispatchRequest, google::protobuf::Empty>;
 
@@ -157,11 +157,8 @@ public:
     ) const;
 
 private:
-    /// @brief range retrieval transport.
     std::shared_ptr<RetrieveClient> retrieve_client;
-    /// @brief create retrieval transport.
     std::shared_ptr<CreateClient> create_client;
-    /// @brief range dispatch transport.
     std::shared_ptr<DispatchClient> dispatch_client;
 };
 }

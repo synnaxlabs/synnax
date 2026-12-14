@@ -32,7 +32,7 @@ import { findDialogTriggerByText, pickOption } from "@/testutil";
 
 const client = createTestClient();
 
-preloadForms(Sift.Task.FORMS);
+await preloadForms(Sift.Task.FORMS);
 
 const ZERO_DRAFT: task.New<Sift.Task.StreamSchemas> = {
   name: "Sift stream task",

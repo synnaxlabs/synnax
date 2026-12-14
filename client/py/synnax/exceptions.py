@@ -146,6 +146,12 @@ class MultipleFoundError(QueryError):
     TYPE = _FREIGHTER_EXCEPTION_PREFIX + "query.multiple_results"
 
 
+class InProgressError(Error):
+    """Raised by a keyed create while an earlier create with the same key still runs."""
+
+    TYPE = _FREIGHTER_EXCEPTION_PREFIX + "idempotency.in_progress"
+
+
 class RouteError(Error):
     """Raised when an API routing error occurs, such as a 404."""
 
@@ -219,6 +225,9 @@ def _decode(registry: Registry, encoded: ExceptionPayload) -> Exception | None:
         if encoded.type.startswith(MultipleFoundError.TYPE):
             return MultipleFoundError(encoded.data)
         return QueryError(encoded.data)
+
+    if encoded.type == InProgressError.TYPE:
+        return InProgressError(encoded.data)
 
     if encoded.type.startswith(RouteError.TYPE):
         if encoded.data is None:
