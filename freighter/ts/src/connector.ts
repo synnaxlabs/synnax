@@ -147,20 +147,64 @@ const missingGroups = (): string | undefined => {
   );
 };
 
-// The connector keeps groups that the user set in tls.DEFAULT_ECDH_CURVE.
-const ecdhCurve = (): string | undefined => {
+// The type of the supported_groups extension of a ClientHello.
+const SUPPORTED_GROUPS = 10;
+
+// Returns the supported_groups extension of the ClientHello that a context with the
+// ecdhCurve sends, as hex.
+const offeredGroups = async (ecdhCurve?: string): Promise<string> => {
+  const { connect, createSecureContext } = process.getBuiltinModule("node:tls");
+  const { Duplex } = process.getBuiltinModule("node:stream");
+  const secureContext = createSecureContext(ecdhCurve == null ? {} : { ecdhCurve });
+  // The socket keeps the first write, the ClientHello, and then closes.
+  const hello = await new Promise<Buffer>((resolve) => {
+    const socket = new Duplex({
+      read: () => {},
+      write: (chunk: Buffer, _, done) => {
+        resolve(chunk);
+        done();
+        socket.destroy();
+      },
+    });
+    connect({ socket, secureContext, servername: "localhost" }).on("error", () => {});
+  });
+  // Skips the record and handshake headers, the version, the random, the session ID,
+  // the cipher suites, and the compression methods.
+  let i = 5 + 4 + 2 + 32;
+  i += 1 + hello[i];
+  i += 2 + hello.readUInt16BE(i);
+  i += 1 + hello[i];
+  const end = i + 2 + hello.readUInt16BE(i);
+  i += 2;
+  while (i < end) {
+    const size = hello.readUInt16BE(i + 2);
+    if (hello.readUInt16BE(i) === SUPPORTED_GROUPS)
+      return hello.subarray(i + 4, i + 4 + size).toString("hex");
+    i += 4 + size;
+  }
+  return "";
+};
+
+// Returns the groups that the connector offers, or undefined to keep the groups of
+// the runtime: those of an OpenSSL before 3.5, of tls.DEFAULT_ECDH_CURVE, or of an
+// OpenSSL configuration.
+const ecdhCurve = async (): Promise<string | undefined> => {
   const { DEFAULT_ECDH_CURVE } = process.getBuiltinModule("node:tls");
   if (DEFAULT_ECDH_CURVE !== "auto" || !hasMLKEM(process.versions.openssl))
     return undefined;
-  return OPENSSL_GROUPS;
+  const [configured, builtin] = await Promise.all([
+    offeredGroups(),
+    offeredGroups("DEFAULT"),
+  ]);
+  return configured === builtin ? OPENSSL_GROUPS : undefined;
 };
 
 // A CA list in the TLS options makes Node parse every CA again for each connection,
 // so the connector builds each context once.
-const secureContext = (ca?: string) => {
+const secureContext = (ca: string | undefined, groups: string | undefined) => {
   const { createSecureContext } = process.getBuiltinModule("node:tls");
   return {
-    secureContext: createSecureContext({ ca: trustedCAs(ca), ecdhCurve: ecdhCurve() }),
+    secureContext: createSecureContext({ ca: trustedCAs(ca), ecdhCurve: groups }),
   };
 };
 
@@ -169,11 +213,12 @@ const loadUndici = async (ca?: string) => {
   // The agent uses connect for a direct connection, requestTls for the Core through a
   // proxy, and proxyTls for an HTTPS proxy. The CA certificate signs the Core, not the
   // proxy.
-  const tls = secureContext(ca);
+  const groups = await ecdhCurve();
+  const tls = secureContext(ca, groups);
   const dispatcher = new EnvHttpProxyAgent({
     connect: tls,
     requestTls: tls,
-    proxyTls: ca == null ? tls : secureContext(),
+    proxyTls: ca == null ? tls : secureContext(undefined, groups),
     // Undici's WebSocket over HTTP/2 is experimental.
     allowH2: false,
     // A proxy forwards a plain HTTP request without a tunnel, and many proxies do not
