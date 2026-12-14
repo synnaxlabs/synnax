@@ -45,8 +45,10 @@ class WorkerStub
     ranges(this.state.range);
   }
 
+  // Like the worker, a seek pauses the log.
   seek(time: string): void {
     seeks(time);
+    this.setState((p) => ({ ...p, scrolling: true }));
   }
 }
 
