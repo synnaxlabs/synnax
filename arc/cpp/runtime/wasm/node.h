@@ -316,6 +316,8 @@ private:
             const auto count = static_cast<size_t>(max_length);
             const auto [ran, err] = batch->call(series, count, *this->state.output(0));
             batched = ran;
+            // A slice that ran before a trap has already written output 0.
+            this->written[0] = ran;
             if (err.matches(errors::INTERRUPTED)) return x::errors::NIL;
             if (err) {
                 ctx.report_error(
@@ -338,7 +340,6 @@ private:
                                         ->at<x::telem::Timestamp>(static_cast<int>(i))
                                         .nanoseconds();
                 this->offsets[0] = static_cast<int>(count);
-                this->written[0] = true;
             }
         }
         if (!batched) {
