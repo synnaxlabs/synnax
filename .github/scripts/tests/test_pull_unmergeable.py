@@ -804,6 +804,32 @@ def test_gh_should_call_gh_api_without_retries(
     assert gh.calls() == [["api", "graphql"]]
 
 
+@pytest.mark.parametrize(
+    ("token", "seen"), [("rerun-token", "rerun-token"), (None, "job-token")]
+)
+def test_gh_should_send_the_given_token_as_gh_token(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, token: str | None, seen: str
+) -> None:
+    gh = FakeGH(tmp_path)
+    gh.serve("api */rerun-failed-jobs", {})
+    # A shim in front of the fake gh records the GH_TOKEN of each call.
+    shim = tmp_path / "shim"
+    shim.mkdir()
+    tokens = tmp_path / "tokens"
+    (shim / "gh").write_text(
+        f'#!/usr/bin/env bash\nprintf "%s\\n" "$GH_TOKEN" >> "{tokens}"\n'
+        f'exec "{gh.bin_dir}/gh" "$@"\n'
+    )
+    (shim / "gh").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{shim}:{os.environ['PATH']}")
+    monkeypatch.setenv("GH_TOKEN", "job-token")
+    pull_unmergeable._gh(
+        "repos/o/r/actions/runs/7/rerun-failed-jobs", retry=False, token=token
+    )
+    assert tokens.read_text().splitlines() == [seen]
+    assert gh.calls() == [["api", "repos/o/r/actions/runs/7/rerun-failed-jobs"]]
+
+
 def test_queue_query_should_read_no_checks_of_each_entry() -> None:
     """The checks of each entry exceed the resource limits of GitHub in a long
     queue."""
