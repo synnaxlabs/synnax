@@ -18,10 +18,12 @@ looks at the UNMERGEABLE entry with the lowest position. An entry behind it can 
 only because of it, so the script never looks further. A stacked pull request, one
 whose base is not main, is UNMERGEABLE while its parents wait ahead of it, so the
 script skips it then, unless it conflicts with its parent or the CI run of its root
-started STACK_WAIT ago. When no entry ahead of it has its base as head, its parent
-left the queue and it can never merge, so the script removes it. When any other
-stacked entry is first, the script comments on it once each time it enters the queue,
-prints one line, and removes nothing. Otherwise it removes the entry when:
+started STACK_WAIT ago. When no entry ahead of it has its base as head, it is
+orphaned and can never merge, so the script removes it. The API removes the lowest
+layer of a stack alone, with the layers stacked on it, but can refuse a higher layer.
+When it refuses, or any other stacked entry is first, the script comments on the entry
+once each time it enters the queue, prints one line, and removes nothing. Otherwise it
+removes the entry when:
 
 - its pull request conflicts, or the queue could build no merge group for it, or
 - the Review gate or the CodeQL gate of its merge group failed, or
@@ -313,13 +315,14 @@ def _remove(
 def _remove_orphan(read: Api, write: Api, repo: str, entry: Entry) -> Line:
     pull = entry["pullRequest"]
     url = f"https://github.com/{repo}/pull/{pull['number']}"
-    line = f"Removed #{pull['number']}: its parent left the queue. {url}"
+    line = f"Removed #{pull['number']}: no parent ahead of it in the queue. {url}"
     body = (
         "<!-- queue:pull -->\nRemoved from the merge queue at position "
         f"{entry['position']}: it is stacked on `{pull['baseRefName']}`, and no "
         "pull request ahead of it in the queue has that branch, so it cannot merge. "
-        "Its parent left the queue, so retarget it to `main` and add it to the queue "
-        "again."
+        "The pull requests stacked on it left the queue with it. If its parent "
+        "merged, retarget it to `main`. If not, add its parent to the queue first. "
+        "Then add it to the queue again."
     )
     return _remove(read, write, repo, entry, line, body)
 
@@ -349,7 +352,13 @@ def sweep(read: Api, write: Api, rerun: Api, repo: str, now: datetime) -> Line |
     if stack is not None:
         entry, orphan = stack
         if orphan:
-            return _remove_orphan(read, write, repo, entry)
+            try:
+                return _remove_orphan(read, write, repo, entry)
+            except subprocess.CalledProcessError:
+                print(
+                    f"The dequeue of #{entry['pullRequest']['number']} failed.",
+                    file=sys.stderr,
+                )
         return _flag_stack(read, write, repo, entry)
     chosen = choose(entries, run_of, now)
     if chosen is None:

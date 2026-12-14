@@ -325,8 +325,9 @@ def held() -> list[dict[str, Any]]:
 ORPHAN_BODY = (
     "body=<!-- queue:pull -->\nRemoved from the merge queue at position 2: it is "
     "stacked on `a`, and no pull request ahead of it in the queue has that branch, so "
-    "it cannot merge. Its parent left the queue, so retarget it to `main` and add it "
-    "to the queue again."
+    "it cannot merge. The pull requests stacked on it left the queue with it. If its "
+    "parent merged, retarget it to `main`. If not, add its parent to the queue first. "
+    "Then add it to the queue again."
 )
 
 
@@ -529,7 +530,9 @@ class TestSweep:
         api = FakeAPI([parent, child, broken], {})
         line = sweep(api.read, api.write, api.write, REPO, NOW)
         assert line is not None
-        assert line.text.startswith("Removed #10003: its parent left the queue.")
+        assert line.text.startswith(
+            "Removed #10003: no parent ahead of it in the queue."
+        )
         dequeue, _ = api.writes
         assert dequeue[-1] == "id=PR_3"
 
@@ -539,7 +542,7 @@ class TestSweep:
         api = FakeAPI([entry(1, "MERGEABLE"), entry(2, "UNMERGEABLE", base="a")], {})
         line = sweep(api.read, api.write, api.write, REPO, NOW)
         assert line == Line(
-            "Removed #10002: its parent left the queue. "
+            "Removed #10002: no parent ahead of it in the queue. "
             f"https://github.com/{REPO}/pull/10002",
             act=False,
         )
@@ -554,7 +557,9 @@ class TestSweep:
         api = FakeAPI([orphan], {})
         line = sweep(api.read, api.write, api.write, REPO, NOW)
         assert line is not None
-        assert line.text.startswith("Removed #10002: its parent left the queue.")
+        assert line.text.startswith(
+            "Removed #10002: no parent ahead of it in the queue."
+        )
 
     def test_should_remove_a_stacked_entry_whose_parent_is_behind_it(self) -> None:
         child = entry(2, "UNMERGEABLE", base="a")
@@ -562,17 +567,41 @@ class TestSweep:
         api = FakeAPI([child, parent], {})
         line = sweep(api.read, api.write, api.write, REPO, NOW)
         assert line is not None
-        assert line.text.startswith("Removed #10002: its parent left the queue.")
+        assert line.text.startswith(
+            "Removed #10002: no parent ahead of it in the queue."
+        )
 
-    def test_should_raise_after_a_failed_orphan_dequeue_that_did_not_land(
-        self,
-    ) -> None:
+    def test_should_flag_an_orphan_whose_dequeue_is_refused(self) -> None:
         api = FakeAPI([entry(2, "UNMERGEABLE", base="a")], {})
         api.refuse = {"dequeue"}
         api.queued = True
-        with pytest.raises(subprocess.CalledProcessError):
-            sweep(api.read, api.write, api.write, REPO, NOW)
-        assert len(api.writes) == 1
+        line = sweep(api.read, api.write, api.write, REPO, NOW)
+        assert line is not None
+        assert line.act
+        assert line.text.startswith("#10002 holds the merge queue at position 2.")
+        dequeue, comment = api.writes
+        assert dequeue[-1] == "id=PR_2"
+        assert comment[-1].startswith(f"body=<!-- queue:stacked {OLD} -->")
+
+    def test_should_stay_quiet_on_a_refused_orphan_it_already_flagged(self) -> None:
+        api = FakeAPI([entry(2, "UNMERGEABLE", base="a")], {})
+        api.refuse = {"dequeue"}
+        api.queued = True
+        assert sweep(api.read, api.write, api.write, REPO, NOW) is not None
+        assert sweep(api.read, api.write, api.write, REPO, NOW) is None
+        assert [w[0] for w in api.writes] == [
+            "graphql",
+            f"repos/{REPO}/issues/10002/comments",
+            "graphql",
+        ]
+
+    def test_should_comment_on_an_orphan_whose_failed_dequeue_landed(self) -> None:
+        api = FakeAPI([entry(2, "UNMERGEABLE", base="a")], {})
+        api.refuse = {"dequeue"}
+        line = sweep(api.read, api.write, api.write, REPO, NOW)
+        assert line is not None
+        assert not line.act
+        assert api.comments[-1] == ORPHAN_BODY.removeprefix("body=")
 
     def test_should_flag_a_stacked_entry_whose_grandparent_left(self) -> None:
         parent = entry(1, "AWAITING_CHECKS", base="gone", head="a")
