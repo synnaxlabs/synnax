@@ -1385,12 +1385,15 @@ var _ = Describe("Garbage Collection", Ordered, func() {
 						faulty.SetOptions(
 							WithFailWrite("index.domain", "index.domain.tmp"),
 						)
-						Expect(db.Delete(
+						deleted := (30 * telem.SecondTS).Range(39*telem.SecondTS + 1)
+						changes, err := db.Delete(
 							ctx,
-							(30 * telem.SecondTS).Range(39*telem.SecondTS+1),
+							deleted,
 							fixedOffset(0),
 							fixedOffset(10),
-						)).Error().To(MatchError(ErrFault))
+						)
+						Expect(err).To(MatchError(ErrFault))
+						Expect(changes).To(Equal([]telem.TimeRange{deleted}))
 						faulty.SetOptions()
 						Expect(db.Close()).To(Succeed())
 						db = MustOpen(domain.Open(domain.Config{
