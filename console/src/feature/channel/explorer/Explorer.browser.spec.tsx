@@ -219,7 +219,14 @@ describe("channel explorer", () => {
       const shown = await createView("list", { within: [inner.key] });
       const viewer = createTestClient();
       await viewer.connect();
-      failRequests(viewer, "/group/retrieve", new Error("the Core is unreachable"));
+      // Other specs create groups on the same Core, and the viewer reads each one
+      // in the background, so only the reads of the chip fail.
+      failRequests(
+        viewer,
+        (target, req) =>
+          target === "/group/retrieve" && JSON.stringify(req).includes(inner.key),
+        new Error("group read failed"),
+      );
       await renderExplorer(shown, { viewer });
       expect(await screen.findByText("Unavailable group")).toBeTruthy();
       expect(screen.queryByText("Deleted group")).toBeNull();
