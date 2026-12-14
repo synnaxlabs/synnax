@@ -7,8 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// Package framer serves the frame writer and frame streamer over gRPC. It encodes and
-// decodes frames with the frame codec.
+// Package framer serves the frame writer, iterator, and streamer over gRPC. It encodes
+// and decodes frames with the frame codec.
 package framer
 
 import (
@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api"
 	"github.com/synnaxlabs/synnax/pkg/api/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/codec"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/iterator"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	controlpb "github.com/synnaxlabs/x/control/pb"
 	"github.com/synnaxlabs/x/errors"
@@ -27,8 +28,13 @@ import (
 )
 
 type (
-	frameWriterRequestTranslator   struct{ codec *codec.Codec }
-	frameWriterResponseTranslator  struct{}
+	frameWriterRequestTranslator    struct{ codec *codec.Codec }
+	frameWriterResponseTranslator   struct{}
+	frameIteratorRequestTranslator  struct{ codec *codec.Codec }
+	frameIteratorResponseTranslator struct {
+		codec *codec.Codec
+		errs  *errors.Codec
+	}
 	frameStreamerRequestTranslator struct {
 		codec *codec.Codec
 		// opened is true once the open request of the stream has passed.
@@ -40,6 +46,12 @@ type (
 		*WriterRequest,
 		framer.WriterResponse,
 		*WriterResponse,
+	]
+	frameIteratorServerCore = fgrpc.StreamServerCore[
+		framer.IteratorRequest,
+		*IteratorRequest,
+		framer.IteratorResponse,
+		*IteratorResponse,
 	]
 	frameStreamerServerCore = fgrpc.StreamServerCore[
 		framer.StreamerRequest,
@@ -54,6 +66,12 @@ var (
 		nil,
 	)
 	_ fgrpc.ForwardTranslator[framer.WriterResponse, *WriterResponse] = (*frameWriterResponseTranslator)(
+		nil,
+	)
+	_ fgrpc.BackwardTranslator[framer.IteratorRequest, *IteratorRequest] = (*frameIteratorRequestTranslator)(
+		nil,
+	)
+	_ fgrpc.ForwardTranslator[framer.IteratorResponse, *IteratorResponse] = (*frameIteratorResponseTranslator)(
 		nil,
 	)
 	_ fgrpc.BackwardTranslator[framer.StreamerRequest, *StreamerRequest] = (*frameStreamerRequestTranslator)(
@@ -120,6 +138,62 @@ func (frameWriterResponseTranslator) Forward(
 		Error:        errors.TranslatePayloadForward(msg.Err),
 		Unauthorized: !msg.Authorized,
 	}, nil
+}
+
+func (t frameIteratorRequestTranslator) Backward(
+	ctx context.Context,
+	msg *IteratorRequest,
+) (framer.IteratorRequest, error) {
+	bounds, err := telempb.TimeRangeFromPB(msg.Bounds)
+	if err != nil {
+		return framer.IteratorRequest{}, err
+	}
+	keys := channel.KeysFromUint32(msg.Keys)
+	// Only the open request names keys, so the codec state never changes after it.
+	if len(keys) > 0 {
+		if err = t.codec.Update(ctx, keys); err != nil {
+			return framer.IteratorRequest{}, err
+		}
+	}
+	return framer.IteratorRequest{
+		Command:   iterator.Command(msg.Command),
+		Span:      telem.TimeSpan(msg.Span),
+		Bounds:    bounds,
+		Stamp:     telem.TimeStamp(msg.Stamp),
+		Keys:      keys,
+		ChunkSize: msg.ChunkSize,
+	}, nil
+}
+
+func (t frameIteratorResponseTranslator) Forward(
+	ctx context.Context,
+	msg framer.IteratorResponse,
+) (*IteratorResponse, error) {
+	res := &IteratorResponse{
+		Variant: int32(msg.Variant),
+		Command: int32(msg.Command),
+		Ack:     msg.Ack,
+	}
+	if msg.Error != nil {
+		res.Error = errors.TranslatePayloadForward(t.errs.Encode(msg.Error, false))
+	}
+	if msg.Variant != framer.IteratorResponseVariantData || msg.Frame.Empty() {
+		return res, nil
+	}
+	if t.codec.Initialized() {
+		buf, err := t.codec.Encode(ctx, msg.Frame)
+		if err != nil {
+			return nil, err
+		}
+		res.Buffer = buf
+		return res, nil
+	}
+	frm, err := telempb.FrameToPB(msg.Frame.Frame)
+	if err != nil {
+		return nil, err
+	}
+	res.Frame = frm
+	return res, nil
 }
 
 func (t frameStreamerRequestTranslator) Backward(
@@ -190,6 +264,16 @@ func (f *writerServer) BindTo(reg grpc.ServiceRegistrar) {
 	RegisterFrameWriterServiceServer(reg, f)
 }
 
+type iteratorServer struct{ *frameIteratorServerCore }
+
+func (f *iteratorServer) Exec(stream FrameIteratorService_ExecServer) error {
+	return f.Handler(stream.Context(), stream)
+}
+
+func (f *iteratorServer) BindTo(reg grpc.ServiceRegistrar) {
+	RegisterFrameIteratorServiceServer(reg, f)
+}
+
 type streamerServer struct{ *frameStreamerServerCore }
 
 func (f *streamerServer) Exec(stream FrameStreamerService_ExecServer) error {
@@ -220,6 +304,20 @@ func New(
 				Errors:      errs,
 			},
 		}
+		is = &iteratorServer{
+			frameIteratorServerCore: &frameIteratorServerCore{
+				CreateTranslators: func() (
+					fgrpc.BackwardTranslator[framer.IteratorRequest, *IteratorRequest],
+					fgrpc.ForwardTranslator[framer.IteratorResponse, *IteratorResponse],
+				) {
+					codec := codec.NewDynamic(channelResolver)
+					return frameIteratorRequestTranslator{codec: codec},
+						frameIteratorResponseTranslator{codec: codec, errs: errs}
+				},
+				ServiceDesc: &FrameIteratorService_ServiceDesc,
+				Errors:      errs,
+			},
+		}
 		ss = &streamerServer{
 			frameStreamerServerCore: &frameStreamerServerCore{
 				CreateTranslators: func() (
@@ -242,5 +340,6 @@ func New(
 	)
 	t.FrameStreamer = ss
 	t.FrameWriter = ws
-	return fgrpc.CompoundBindableTransport{ws, ss}
+	t.FrameIterator = is
+	return fgrpc.CompoundBindableTransport{ws, is, ss}
 }

@@ -43,6 +43,7 @@ synnax::framer::Client unauthenticated_framer_client(const uint16_t port) {
     return {
         std::move(t.frame_stream),
         std::move(t.frame_write),
+        std::move(t.frame_iterate),
         synnax::channel::Client(t.chan_retrieve, t.chan_create)
     };
 }
