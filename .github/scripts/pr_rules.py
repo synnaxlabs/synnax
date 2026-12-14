@@ -44,9 +44,24 @@ REVIEWS = re.compile(
 )
 HEADING = re.compile(r"^#{1,2}\s")
 COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
-QUEUE_QUERY = """query($owner: String!, $name: String!, $number: Int!) {
+# The REST API returns no stack, so the stack comes from GraphQL.
+STACK_QUERY = """query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
-    pullRequest(number: $number) { isInMergeQueue }
+    pullRequest(number: $number) { stack { id } }
+  }
+}"""
+PARENT_QUERY = """query($owner: String!, $name: String!, $head: String!) {
+  repository(owner: $owner, name: $name) {
+    pullRequests(headRefName: $head, states: OPEN, first: 10) {
+      nodes {
+        number
+        headRepositoryOwner { login }
+        isInMergeQueue
+        autoMergeRequest { enabledAt }
+        stack { size }
+        stackEntry { position }
+      }
+    }
   }
 }"""
 
@@ -164,38 +179,43 @@ def gh(*args: str) -> str:
     ).stdout
 
 
-def read_pull(repo: str, number: int) -> dict[str, Any]:
-    pull: dict[str, Any] = json.loads(gh("api", f"repos/{repo}/pulls/{number}"))
-    return pull
-
-
-def in_merge_queue(repo: str, number: int) -> bool:
+def graphql(repo: str, query: str, *fields: str) -> dict[str, Any]:
     owner, name = repo.split("/")
-    return (
-        gh(
-            "api",
-            "graphql",
-            *("-f", f"query={QUEUE_QUERY}"),
-            *("-f", f"owner={owner}", "-f", f"name={name}", "-F", f"number={number}"),
-            *("--jq", ".data.repository.pullRequest.isInMergeQueue"),
-        ).strip()
-        == "true"
+    out = gh(
+        "api",
+        "graphql",
+        *("-f", f"query={query}", "-f", f"owner={owner}", "-f", f"name={name}"),
+        *fields,
     )
+    repository: dict[str, Any] = json.loads(out)["data"]["repository"]
+    return repository
+
+
+def read_pull(repo: str, number: int) -> dict[str, Any]:
+    """Reads the pull request through REST, with its native stack from GraphQL."""
+    pull: dict[str, Any] = json.loads(gh("api", f"repos/{repo}/pulls/{number}"))
+    found = graphql(repo, STACK_QUERY, "-F", f"number={number}")
+    pull["stack"] = found["pullRequest"]["stack"]
+    return pull
 
 
 def find_parent(repo: str, pull: dict[str, Any]) -> Parent | None:
     owner = repo.split("/", 1)[0]
-    found: list[dict[str, Any]] = json.loads(
-        gh("api", f"repos/{repo}/pulls?state=open&head={owner}:{pull['base']['ref']}")
-    )
-    if not found:
+    head = pull["base"]["ref"]
+    found = graphql(repo, PARENT_QUERY, "-f", f"head={head}")["pullRequests"]
+    nodes = [
+        n
+        for n in found["nodes"]
+        if (n["headRepositoryOwner"] or {}).get("login") == owner
+    ]
+    if not nodes:
         return None
-    number = found[0]["number"]
-    stack: dict[str, Any] = found[0].get("stack") or {}
+    node = nodes[0]
+    stack, entry = node["stack"], node["stackEntry"]
     return Parent(
-        number=number,
-        queued=bool(found[0].get("auto_merge")) or in_merge_queue(repo, number),
-        stacked_child=bool(stack) and stack["position"] < stack["size"],
+        number=node["number"],
+        queued=node["isInMergeQueue"] or node["autoMergeRequest"] is not None,
+        stacked_child=bool(stack and entry) and entry["position"] < stack["size"],
     )
 
 

@@ -214,28 +214,40 @@ class TestMain:
         *argv: str,
         base_changes: str = "",
         parent: dict[str, Any] | None = None,
-        queued: bool = False,
         orphan: bool = False,
     ) -> None:
         self.paths = []
-        parent = {"number": 3, "auto_merge": None, "stack": None, **(parent or {})}
-        parents = [] if orphan else [parent]
+        node = {
+            "number": 3,
+            "headRepositoryOwner": {"login": "synnaxlabs"},
+            "isInMergeQueue": False,
+            "autoMergeRequest": None,
+            "stack": None,
+            "stackEntry": None,
+            **(parent or {}),
+        }
+        fork = {**node, "number": 4, "headRepositoryOwner": {"login": "fork"}}
+        nodes = [fork] if orphan else [fork, node]
+        current: dict[str, Any] = {}
 
         def gh(*args: str) -> str:
             if "graphql" in args:
-                assert "number=3" in args
                 self.paths.append("graphql")
-                return "true\n" if queued else "false\n"
+                if "head=sy-1-parent" in args:
+                    pulls = {"pullRequests": {"nodes": nodes}}
+                    return json.dumps({"data": {"repository": pulls}})
+                assert "number=12" in args
+                stack = {"pullRequest": {"stack": current.get("stack")}}
+                return json.dumps({"data": {"repository": stack}})
             self.paths.append(args[-3] if "--jq" in args else args[-1])
             path = self.paths[-1].split("?")[0]
             if path.endswith("/files"):
                 return "core/a.go\n"
             if path.endswith("/timeline"):
                 return base_changes
-            if "head=" in self.paths[-1]:
-                assert self.paths[-1].endswith("head=synnaxlabs:sy-1-parent")
-                return json.dumps(parents)
-            return json.dumps(reads.pop(0) if len(reads) > 1 else reads[0])
+            current.clear()
+            current.update(reads.pop(0) if len(reads) > 1 else reads[0])
+            return json.dumps({k: v for k, v in current.items() if k != "stack"})
 
         monkeypatch.setattr(pr_rules, "gh", gh)
         monkeypatch.setattr(pr_rules, "STACK_POLL_SECONDS", 0)
@@ -270,7 +282,8 @@ class TestMain:
     def test_passes_a_child_of_a_parent_in_the_merge_queue(
         self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        self.run(monkeypatch, [pull(base="sy-1-parent")], queued=True)
+        queued = {"isInMergeQueue": True}
+        self.run(monkeypatch, [pull(base="sy-1-parent")], parent=queued)
         out = capsys.readouterr().out
         assert "::notice::The parent #3" in out
         assert "::error::" not in out
@@ -279,17 +292,16 @@ class TestMain:
     def test_passes_a_child_of_a_parent_on_auto_merge(
         self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        auto = {"auto_merge": {"merge_method": "squash"}}
+        auto = {"autoMergeRequest": {"enabledAt": OLD}}
         self.run(monkeypatch, [pull(base="sy-1-parent")], parent=auto)
         out = capsys.readouterr().out
         assert "::notice::The parent #3" in out
         assert "#12 follows" in out
-        assert "graphql" not in self.paths
 
     def test_fails_a_second_child_of_a_stacked_parent(
         self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        stacked = {"stack": {"id": 1, "position": 1, "size": 2}}
+        stacked = {"stack": {"size": 2}, "stackEntry": {"position": 1}}
         with pytest.raises(SystemExit):
             self.run(monkeypatch, [pull(base="sy-1-parent")], parent=stacked)
         assert "does not branch" in capsys.readouterr().out
@@ -297,10 +309,16 @@ class TestMain:
     def test_names_the_link_for_the_top_of_a_stack(
         self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        top = {"stack": {"id": 1, "position": 2, "size": 2}}
+        top = {"stack": {"size": 2}, "stackEntry": {"position": 2}}
         with pytest.raises(SystemExit):
             self.run(monkeypatch, [pull(base="sy-1-parent")], parent=top)
         assert "gh stack link 3 12" in capsys.readouterr().out
+
+    def test_passes_a_stack_that_only_graphql_returns(
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        self.run(monkeypatch, [pull(base="sy-1-parent", stack={"id": "PRS_1"})])
+        assert "#12 follows" in capsys.readouterr().out
 
     def test_fails_without_an_open_parent(
         self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
@@ -309,7 +327,6 @@ class TestMain:
             self.run(monkeypatch, [pull(base="sy-1-parent")], orphan=True)
         out = capsys.readouterr().out
         assert "Link it to its parent: `gh stack link`." in out
-        assert "graphql" not in self.paths
 
     def test_reads_again_until_the_stack_is_linked(
         self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
