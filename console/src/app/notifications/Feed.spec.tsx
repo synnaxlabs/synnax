@@ -250,7 +250,7 @@ describe("Notifications.useForward", () => {
     const b = await client.can.buses.create({
       rack: r.key,
       name: uniqueName("bus"),
-      interface: "can0",
+      adapter: { backend: "socketcan", interface: "can0" },
     });
     await settleWrites(client);
     const message = await writeStatus(client, can.bus.resourceID(b.key), "warning");
