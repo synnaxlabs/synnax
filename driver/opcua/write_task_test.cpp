@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <algorithm>
+#include <chrono>
 #include <string>
 #include <thread>
 
@@ -608,6 +610,69 @@ TEST_F(TestWriteTask, testRejectedNodeWritesOthers) {
     );
     EXPECT_EQ(result.at<uint32_t>(0), 4321);
     ASSERT_NIL(sink->stop());
+}
+
+/// @brief it should write a good command at once after one that the server rejects, and
+/// warn until then.
+TEST_F(TestWriteTask, testRejectedNodeDelaysNoCommand) {
+    x::json::Parser p(x::json::json{{"node_id", "NS=99;I=99999"}});
+    this->cfg->channels.at(this->float_cmd_channel.key)->node = types::NodeId::parse(
+        "node_id",
+        p
+    );
+    const auto reads = std::make_shared<std::vector<x::telem::Frame>>();
+    reads->emplace_back(this->float_cmd_channel.key, x::telem::Series(1.0f));
+    reads->emplace_back(
+        this->uint32_cmd_channel.key,
+        x::telem::Series(static_cast<uint32_t>(8642))
+    );
+    // A breaker wait would outlast the timeout below.
+    common::WriteTask wt(
+        task,
+        ctx,
+        x::breaker::Config{.name = "test", .base_interval = 30 * x::telem::SECOND},
+        std::make_unique<WriteTaskSink>(
+            ctx->client,
+            conn_pool,
+            reader,
+            std::move(*cfg)
+        ),
+        nullptr,
+        driver::pipeline::testutil::simple_streamer_factory(
+            {this->float_cmd_channel.key, this->uint32_cmd_channel.key},
+            reads
+        )
+    );
+    ASSERT_TRUE(wt.start("start_cmd", this->cancel));
+    x::defer::defer stop([&] { wt.stop("stop_cmd", true); });
+    const auto client = ASSERT_NIL_P(connection::connect(conn_cfg, {}, "[test.late] "));
+    ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
+        read_value<uint32_t>(client, "NS=1;S=TestUInt32"),
+        8642,
+        std::chrono::seconds(5),
+        std::chrono::milliseconds(10)
+    );
+    ASSERT_EVENTUALLY_EQ_F_WITH_TIMEOUT(
+        [&] { return ctx->last_status().message; },
+        std::string("Task running"),
+        std::chrono::seconds(5),
+        std::chrono::milliseconds(10)
+    );
+    const auto statuses = ctx->snapshot();
+    const auto warning = std::ranges::find(
+        statuses,
+        synnax::status::VARIANT_WARNING,
+        &synnax::task::Status::variant
+    );
+    ASSERT_NE(warning, statuses.end());
+    EXPECT_EQ(warning->message, "Failed to write commands");
+    EXPECT_EQ(
+        warning->description,
+        this->float_cmd_channel.name +
+            " returned BadNodeIdUnknown. The node id refers to a node that does not "
+            "exist in the server address space."
+    );
+    EXPECT_TRUE(warning->details.running);
 }
 
 /// @returns a sink that writes cmd_channel to node_id on device.
