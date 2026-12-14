@@ -28,9 +28,9 @@ const (
 )
 
 // OldFS opens old data files of FS. Where N.domain is missing, it uses N.domain_temp,
-// the only copy that a cut-short old compaction left. A later open moves that file to
-// N.domain at any time, so each call tries N.domain, then N.domain_temp, then N.domain
-// once more, and finds the file under either name.
+// the only copy that a cut-short old compaction left. The next open moves that file to
+// N.domain while reads run, so Open and Stat try N.domain, then N.domain_temp, then
+// N.domain once more, and find the file under either name.
 type OldFS struct{ xfs.FS }
 
 // Open opens the old data file name, or the file of its compaction that holds its
@@ -59,13 +59,17 @@ func (f OldFS) Stat(name string) (xfs.FileInfo, error) {
 	return f.FS.Stat(name)
 }
 
-// Remove removes old data file N under both names, N.domain_temp first, so a move into
-// place that lands before or after it leaves no file. The caller removes N only once a
-// delete has freed every segment of N, and each byte of N.domain_temp then belongs to a
-// sample that a delete removed. Remove keeps N.domain_gc, which no read of N opens.
+// Remove removes the file that Open opens for name. It keeps N.domain_temp beside
+// N.domain, and N.domain_gc: each can hold the only good copy of samples that the
+// conversion cut, which no delete removed. The move into place takes only a file that a
+// live segment names, so it never races a Remove.
 func (f OldFS) Remove(name string) error {
-	if err := f.FS.Remove(name + TempSuffix); err != nil {
+	exists, err := f.FS.Exists(name)
+	if err != nil {
 		return err
+	}
+	if !exists {
+		name += TempSuffix
 	}
 	return f.FS.Remove(name)
 }

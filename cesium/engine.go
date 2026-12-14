@@ -115,10 +115,6 @@ type engine struct {
 	orphanHead *state.Snapshot
 	// converted is true when the open converted the old layout.
 	converted bool
-	// loaded is true when the open loaded a head, so no later open converts the old
-	// layout again unless an undo comes first. The orphan pass then removes leftovers
-	// that the old layout never reads, so an undo after it loses no sample.
-	loaded bool
 	// unread holds the old files and directories that the conversion left unread.
 	unread []UnreadFile
 	// ready is closed once the orphan pass is done. A writer waits for it before its
@@ -196,7 +192,7 @@ func openEngine(o *options) (*engine, *state.Snapshot, error) {
 			return nil, nil, err
 		}
 	}
-	e.db, e.converted, e.loaded = r.db, created && old, !created
+	e.db, e.converted = r.db, created && old
 	e.stored = set.New[ChannelKey]()
 	for _, ch := range snapshot.Channels {
 		e.stored.Add(ch.Key)
@@ -867,10 +863,11 @@ func segmentFile(name string) bool {
 // orphans removes each segment and check file of a channel directory that neither
 // snapshot nor a live record in a part names, and cuts each named segment file to its
 // committed length. It leaves the directory of a key that a part it cannot read can
-// hold, and sends the error of each such part to the error handler. On an open that
-// loaded a head, it also removes the directories that a delete of the old layout
-// renamed, and handles the leftovers of the old layout in the directory of each channel
-// of snapshot through leftover. The checkpointer cleans the root.
+// hold, and sends the error of each such part to the error handler. It handles the
+// leftovers of the old layout in each channel directory through leftover. Last, unless
+// the open converted, it removes the directories that an old delete renamed. The old
+// layout reads no file that goes, so an undo after the pass loses no sample. The
+// checkpointer cleans the root.
 func (e *engine) orphans(snapshot *state.Snapshot) error {
 	named := make(map[uint64]int64)
 	keep := func(key ChannelKey, seg state.Segment) {
@@ -909,16 +906,13 @@ func (e *engine) orphans(snapshot *state.Snapshot) error {
 	if err != nil {
 		return err
 	}
-	removed := false
+	var detached []string
 	for _, info := range infos {
 		if !info.IsDir() {
 			continue
 		}
-		if e.loaded && strings.Contains(info.Name(), deletedDirInfix) {
-			if err = e.fs.Remove(info.Name()); err != nil {
-				return err
-			}
-			removed = true
+		if strings.Contains(info.Name(), deletedDirInfix) {
+			detached = append(detached, info.Name())
 			continue
 		}
 		key, err := dirNameToKey(info.Name())
@@ -930,10 +924,15 @@ func (e *engine) orphans(snapshot *state.Snapshot) error {
 			return err
 		}
 	}
-	if removed {
-		return e.fs.SyncDir("")
+	if e.converted || len(detached) == 0 {
+		return nil
 	}
-	return nil
+	for _, name := range detached {
+		if err = e.fs.Remove(name); err != nil {
+			return err
+		}
+	}
+	return e.fs.SyncDir("")
 }
 
 // scanSegments calls f with each live record of keys in one load. A switch can move
@@ -992,9 +991,10 @@ func (e *engine) scanSegments(
 
 // orphansOf runs the orphan pass in the directory of key. It removes each segment and
 // check file that named does not name, and cuts each other segment file to the size
-// that named gives its identity. stored is true when the head holds the channel of key,
-// and olds holds the old data files that a live segment names. The pass changes no
-// leftover of the old layout in a directory that the conversion skipped.
+// that named gives its identity. stored is true when the head holds a segment of key,
+// and olds holds the old data files that a live segment names. The conversion skipped
+// the directory of any other key, or found no sample in it, so the pass changes no
+// leftover there, and only the open that converts logs them.
 func (e *engine) orphansOf(
 	key ChannelKey,
 	stored bool,
@@ -1009,15 +1009,12 @@ func (e *engine) orphansOf(
 	changed := false
 	for _, info := range infos {
 		name := dir + "/" + info.Name()
-		if stored {
-			left, moved, err := e.leftover(name, infos, olds)
+		if stored || e.converted {
+			moved, err := e.leftover(name, infos, olds)
 			if err != nil {
 				return err
 			}
 			changed = changed || moved
-			if left {
-				continue
-			}
 		}
 		if !segmentFile(name) {
 			continue
@@ -1050,31 +1047,28 @@ func (e *engine) orphansOf(
 const truncatedTmpSuffix = ".truncated.tmp"
 
 // leftover handles name, a file of a channel directory among infos, when it is a
-// leftover of the old layout. It reports whether name is one, and whether it changed
-// the directory. On an open that loaded a head, it removes the copy of an old truncate.
-// It never removes a file of an old compaction.
+// leftover of the old layout, and reports whether it changed the directory. Unless the
+// open converted, it removes the copy of an old truncate. It never removes a file of an
+// old compaction.
 func (e *engine) leftover(
 	name string,
 	infos []xfs.FileInfo,
 	olds set.Set[string],
-) (bool, bool, error) {
+) (bool, error) {
 	switch {
-	case strings.HasSuffix(name, truncatedTmpSuffix):
-		if !e.loaded {
-			return true, false, nil
-		}
-		return true, true, e.fs.Remove(name)
+	case !e.converted && strings.HasSuffix(name, truncatedTmpSuffix):
+		return true, e.fs.Remove(name)
 	case strings.HasSuffix(name, convert.TempSuffix),
 		strings.HasSuffix(name, convert.GCSuffix):
-		return true, e.oldCompaction(name, infos, olds), nil
+		return e.oldCompaction(name, infos, olds), nil
 	}
-	return false, false, nil
+	return false, nil
 }
 
 // oldCompaction handles name, a file of an old compaction among infos, the files of its
-// directory. The open that converts logs it. An open that loaded a head moves
-// N.domain_temp to N.domain when N.domain is missing and a live segment names it, and
-// reports whether it did.
+// directory. The open that converts logs it. Any other open moves N.domain_temp to
+// N.domain when N.domain is missing and a live segment names it, and reports whether it
+// did.
 func (e *engine) oldCompaction(
 	name string,
 	infos []xfs.FileInfo,
@@ -1094,7 +1088,7 @@ func (e *engine) oldCompaction(
 		)
 		return false
 	}
-	if !e.loaded || !read {
+	if !read {
 		return false
 	}
 	// A reader can hold the file open, and Windows then refuses the rename. OldFS finds

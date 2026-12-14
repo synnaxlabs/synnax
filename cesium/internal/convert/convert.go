@@ -8,8 +8,9 @@
 // included in the file licenses/APL.txt.
 
 // Package convert reads a root of the old layout and builds the state of its first
-// head. It reads only numbered .domain files and the metadata files. It writes nothing,
-// and uses the bytes of an old file only when two reads of them agree.
+// head. It reads only the metadata files, the numbered .domain files, and the
+// N.domain_temp of an N.domain that is missing. It writes nothing, and uses the bytes
+// of an old file only when two reads of them agree.
 package convert
 
 import (

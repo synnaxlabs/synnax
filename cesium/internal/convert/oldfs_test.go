@@ -21,8 +21,7 @@ import (
 )
 
 // movingFS renames 1.domain_temp to 1.domain right after its first open or stat that
-// misses 1.domain, or right before its first removal, as an open that moves the file
-// into place does between two tries.
+// misses 1.domain, as an open that moves the file into place does between two tries.
 type movingFS struct {
 	xfs.FS
 	moved *bool
@@ -50,11 +49,6 @@ func (f movingFS) Stat(name string) (xfs.FileInfo, error) {
 		f.move(err)
 	}
 	return info, err
-}
-
-func (f movingFS) Remove(name string) error {
-	f.move(os.ErrNotExist)
-	return f.FS.Remove(name)
 }
 
 var _ = Describe("OldFS", func() {
@@ -93,7 +87,7 @@ var _ = Describe("OldFS", func() {
 		Expect(old.Stat("1.domain")).Error().To(MatchError(os.ErrNotExist))
 	})
 
-	DescribeTable("Should remove the data file under both names, and keep the copy "+
+	DescribeTable("Should remove the file that Open opens, and keep each other file "+
 		"of a compaction", func(files, left []string) {
 		for _, name := range files {
 			write(name, []byte(name))
@@ -106,10 +100,10 @@ var _ = Describe("OldFS", func() {
 	},
 		Entry("the data file", []string{"1.domain"}, nil),
 		Entry("the file of a compaction", []string{"1.domain_temp"}, nil),
-		Entry("both", []string{"1.domain", "1.domain_temp"}, nil),
+		Entry("both", []string{"1.domain", "1.domain_temp"}, []string{"1.domain_temp"}),
 		Entry("the copy of a compaction",
 			[]string{"1.domain", "1.domain_temp", "1.domain_gc"},
-			[]string{"1.domain_gc"},
+			[]string{"1.domain_temp", "1.domain_gc"},
 		),
 		Entry("neither", nil, nil),
 	)
@@ -127,11 +121,6 @@ var _ = Describe("OldFS", func() {
 
 		It("Should stat the moved file", func() {
 			Expect(MustSucceed(old.Stat("1.domain")).Size()).To(Equal(int64(13)))
-		})
-
-		It("Should remove the moved file", func() {
-			Expect(old.Remove("1.domain")).To(Succeed())
-			Expect(fs.List("")).To(BeEmpty())
 		})
 	})
 })

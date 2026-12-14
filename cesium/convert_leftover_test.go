@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/cesium/testutil/oldlayout"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -80,6 +81,8 @@ var _ = Describe("Leftovers of the old layout", func() {
 			"data file"
 		moved = "moved the file that the conversion read for a missing old data file " +
 			"into place"
+		unmoved = "failed to move the file that the conversion read for a missing " +
+			"old data file into place"
 	)
 	// removable holds the leftovers that an open that holds the identity removes: a
 	// directory that an old delete renamed, and the copy that an old truncate was
@@ -155,6 +158,54 @@ var _ = Describe("Leftovers of the old layout", func() {
 				ContainElement(HaveField("String", "3/1.domain_temp")),
 			),
 		))
+	})
+
+	It("Should log the files of an old compaction in the directory of a channel that "+
+		"converts with no samples, and in one that the conversion skips",
+		func(ctx SpecContext) {
+			root := xfs.NewMem()
+			Expect(oldlayout.Write(root, oldRootOf("three-samples")...)).To(Succeed())
+			// A power loss can keep the renames of a compaction and lose its copy.
+			Expect(root.Rename("2/1.domain", "2/1.domain_temp")).To(Succeed())
+			writeInPlace(root, "2/1.domain", nil)
+			writeInPlace(root, "50/1.domain_gc", []byte{1})
+			ins, logs := ObservedInstrumentation(zapcore.WarnLevel)
+			db, closeDB := openConverted(ctx, root, cesium.WithInstrumentation(ins))
+			Expect(afterOrphans(ctx, db)).To(Succeed())
+			Expect(bytesOf(ctx, db, []cesium.ChannelKey{2})[2]).To(BeEmpty())
+			closeDB()
+			Expect(logs.FilterMessage(kept).AllUntimed()).To(ConsistOf(
+				HaveField(
+					"Context",
+					ContainElement(HaveField("String", "2/1.domain_temp")),
+				),
+				HaveField(
+					"Context",
+					ContainElement(HaveField("String", "50/1.domain_gc")),
+				),
+			))
+		})
+
+	It("Should clean every channel directory when the removal of a renamed directory "+
+		"fails, and remove that directory at the next open", func(ctx SpecContext) {
+		// 1-DELETE-7 sorts before the directory of key 2 in a listing of the root.
+		writeInPlace(disk, "1-DELETE-7/meta.json", []byte{1})
+		id := convert(ctx)
+		const orphan = "2/00000000000000ff.seg"
+		writeInPlace(disk, orphan, []byte{1})
+		errs := make(chan error, 1)
+		db, closeDB := openConverted(
+			ctx,
+			WrapFaultyFS(disk, WithFailRemove("1-DELETE-7")),
+			cesium.WithIdentity(id),
+			cesium.WithErrorHandler(func(err error) { errs <- err }),
+		)
+		Expect(afterOrphans(ctx, db)).To(Succeed())
+		Expect(errs).To(Receive(beMarked(cesium.ErrCleanFailed)))
+		Expect(disk.Exists(orphan)).To(BeFalse())
+		closeDB()
+		reopen(ctx, id)
+		Expect(disk.Exists("1-DELETE-7")).To(BeFalse())
 	})
 
 	It("Should remove the renamed directories and the truncate copies at an open "+
@@ -249,9 +300,54 @@ var _ = Describe("Leftovers of the old layout", func() {
 			Expect(logs.FilterMessage(moved).Len()).To(Equal(1))
 		})
 
+	It("Should read a file that it fails to move into place, and move it at the next "+
+		"open", func(ctx SpecContext) {
+		Expect(disk.Rename("2/1.domain", "2/1.domain_temp")).To(Succeed())
+		id := convert(ctx)
+		ins, logs := ObservedInstrumentation(zapcore.WarnLevel)
+		db, closeDB := openConverted(
+			ctx,
+			WrapFaultyFS(disk, WithFailRename("2/1.domain_temp")),
+			cesium.WithIdentity(id),
+			cesium.WithInstrumentation(ins),
+		)
+		Expect(afterOrphans(ctx, db)).To(Succeed())
+		Expect(bytesOf(ctx, db, keys)).To(Equal(want))
+		closeDB()
+		Expect(logs.FilterMessage(unmoved).Len()).To(Equal(1))
+		Expect(disk.Exists("2/1.domain_temp")).To(BeTrue())
+		reopen(ctx, id)
+		Expect(disk.Exists("2/1.domain")).To(BeTrue())
+		Expect(disk.Exists("2/1.domain_temp")).To(BeFalse())
+	})
+
+	It("Should delete a time range inside old data files that only the files of their "+
+		"compactions hold, as the old layout does", func(ctx SpecContext) {
+		// One delete inside a pointer reads the stamps of key 1 and walks the strings
+		// of key 3.
+		stamps := telem.Series{DataType: telem.TimestampT, Data: want[1]}
+		tr := telem.TimeRange{
+			Start: stamps.ValueAt[telem.TimeStamp](3),
+			End:   stamps.ValueAt[telem.TimeStamp](6),
+		}
+		mem := xfs.NewMem()
+		Expect(oldlayout.Write(mem, oldRootOf("one-writer")...)).To(Succeed())
+		old := openDBOnFS(ctx, mem)
+		Expect(old.DeleteTimeRange(ctx, keys[1:], tr)).To(Succeed())
+		want = bytesOf(ctx, old, keys)
+		Expect(old.Close(ctx)).To(Succeed())
+		for _, key := range []string{"1", "3"} {
+			Expect(disk.Rename(key+"/1.domain", key+"/1.domain_temp")).To(Succeed())
+		}
+		db, closeDB := openConverted(ctx, disk)
+		Expect(db.DeleteTimeRange(ctx, keys[1:], tr)).To(Succeed())
+		Expect(bytesOf(ctx, db, keys)).To(Equal(want))
+		closeDB()
+	})
+
 	It("Should remove the file of an old compaction that holds the only copy of an "+
-		"old data file once a delete frees its last segment, and one beside its data "+
-		"file, and keep the copy of a compaction", func(ctx SpecContext) {
+		"old data file once a delete frees its last segment, and keep one beside its "+
+		"data file and the copy of a compaction", func(ctx SpecContext) {
 		Expect(disk.Rename("2/1.domain", "2/1.domain_temp")).To(Succeed())
 		db, closeDB := openConverted(ctx, disk)
 		id := db.Identity().DB
@@ -272,7 +368,7 @@ var _ = Describe("Leftovers of the old layout", func() {
 			}
 			return left
 			// v0.62 made 3/5.domain with no samples, and no segment names it.
-		}).Should(ConsistOf("2/2.domain_gc", "3/5.domain"))
+		}).Should(ConsistOf("2/2.domain_gc", "3/1.domain_temp", "3/5.domain"))
 		closeDB()
 		want[2], want[3] = []byte{}, []byte{}
 		reopen(ctx, id)
