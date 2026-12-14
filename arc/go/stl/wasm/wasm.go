@@ -115,6 +115,7 @@ func (w *Module) Create(cfg node.Config) (node.Node, error) {
 		selIdx:        selIdx,
 		nodeKeySetter: w.NodeKeySetter,
 		stringInputs:  kindFlags(irFn.Inputs, types.KindString),
+		stringSamples: make([][][]byte, len(irFn.Inputs)),
 		chanInputs:    kindFlags(irFn.Inputs, types.KindChan),
 		varInputs:     varInputs,
 		stringOutputs: kindFlags(irFn.Outputs, types.KindString),

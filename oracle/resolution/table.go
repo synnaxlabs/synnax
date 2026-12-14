@@ -262,7 +262,6 @@ func (t *Table) collectDependencies(typ Type) []string {
 			}
 			return
 		}
-		// Look up the qualified name first, then the name in the namespace of typ.
 		resolved, ok := t.Get(ref.Name)
 		if !ok {
 			resolved, ok = t.Lookup(typ.Namespace, ref.Name)

@@ -32,10 +32,9 @@ inline const std::string false_param = "false";
 inline constexpr size_t TRUE_OUTPUT_IDX = 0;
 inline constexpr size_t FALSE_OUTPUT_IDX = 1;
 
-/// @brief Select gates the "true" or "false" branch of a routing table: true
-/// input samples fire the true output, false samples fire the false output.
-/// Each fired output emits 1 so truthy-gated transitions fire on either
-/// branch.
+/// @brief Select gates the "true" or "false" branch of a routing table: true input
+/// samples fire the true output, false samples fire the false output. Each fired output
+/// emits 1 so truthy-gated transitions fire on either branch.
 class Select : public runtime::node::Node {
     runtime::state::Node state;
     size_t input_idx;
