@@ -37,18 +37,20 @@ struct Config {
     template<typename Parser>
     void override(Parser &p) {
         this->renew_lead = p.field("renew_lead", this->renew_lead);
-        this->retry_base_interval = x::telem::SECOND *
-                                    p.field(
-                                        "renew_retry_base_interval",
-                                        this->retry_base_interval.seconds()
-                                    );
-        this->retry_max_interval = x::telem::SECOND *
-                                   p.field(
-                                       "renew_retry_max_interval",
-                                       this->retry_max_interval.seconds()
-                                   );
-        if (this->renew_lead <= 0 || this->renew_lead >= 1)
-            p.field_err("renew_lead", "must be between 0 and 1");
+        this->retry_base_interval = x::telem::span_field(
+            p,
+            "renew_retry_base_interval",
+            this->retry_base_interval,
+            x::telem::SECOND
+        );
+        this->retry_max_interval = x::telem::span_field(
+            p,
+            "renew_retry_max_interval",
+            this->retry_max_interval,
+            x::telem::SECOND
+        );
+        if (!(this->renew_lead > 0 && this->renew_lead < 1))
+            p.field_err("renew_lead", "must be greater than 0 and less than 1");
         if (this->retry_base_interval <= x::telem::TimeSpan(0))
             p.field_err("renew_retry_base_interval", "must be positive");
         if (this->retry_max_interval < this->retry_base_interval)

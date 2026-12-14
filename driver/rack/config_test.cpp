@@ -999,8 +999,8 @@ TEST_F(RackConfigTest, LoadKeyRenewalFromFile) {
     std::ofstream config_file(config_path);
     config_file << R"({"api_key_renewal": {
         "renew_lead": 0.5,
-        "renew_retry_base_interval": 3,
-        "renew_retry_max_interval": 30
+        "renew_retry_base_interval": "3s",
+        "renew_retry_max_interval": "30s"
     }})";
     config_file.close();
     x::defer::defer cleanup([&] { std::remove(config_path.c_str()); });
@@ -1017,8 +1017,8 @@ TEST_F(RackConfigTest, LoadKeyRenewalFromFile) {
 /// @brief it should load the API key renewal settings from environment variables.
 TEST_F(RackConfigTest, LoadKeyRenewalFromEnvironmentVariables) {
     x::env::set("SYNNAX_DRIVER_RENEW_LEAD", "0.5");
-    x::env::set("SYNNAX_DRIVER_RENEW_RETRY_BASE_INTERVAL", "3");
-    x::env::set("SYNNAX_DRIVER_RENEW_RETRY_MAX_INTERVAL", "30");
+    x::env::set("SYNNAX_DRIVER_RENEW_RETRY_BASE_INTERVAL", "3s");
+    x::env::set("SYNNAX_DRIVER_RENEW_RETRY_MAX_INTERVAL", "30s");
     x::defer::defer unset_env([] {
         x::env::unset("SYNNAX_DRIVER_RENEW_LEAD");
         x::env::unset("SYNNAX_DRIVER_RENEW_RETRY_BASE_INTERVAL");
@@ -1028,6 +1028,15 @@ TEST_F(RackConfigTest, LoadKeyRenewalFromEnvironmentVariables) {
     ASSERT_EQ(cfg.key_renewal.renew_lead, 0.5);
     ASSERT_EQ(cfg.key_renewal.retry_base_interval, 3 * x::telem::SECOND);
     ASSERT_EQ(cfg.key_renewal.retry_max_interval, 30 * x::telem::SECOND);
+}
+
+/// @brief it should reject a renewal lead that is not a fraction from the environment.
+TEST_F(RackConfigTest, RejectsNaNKeyRenewalLeadFromEnvironment) {
+    x::env::set("SYNNAX_DRIVER_RENEW_LEAD", "nan");
+    x::defer::defer unset_env([] { x::env::unset("SYNNAX_DRIVER_RENEW_LEAD"); });
+    const auto [cfg, err] = Config::resolve(args, brk);
+    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+    EXPECT_NE(err.data().find("renew_lead"), std::string::npos);
 }
 
 /// @brief it should use the default outage config when no source sets it.

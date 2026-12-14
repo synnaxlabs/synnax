@@ -174,7 +174,7 @@ TEST(ArgsTest, ReadsKeyRenewal) {
          "--renew-retry-base-interval",
          "2",
          "--renew-retry-max-interval",
-         "30"},
+         "30s"},
         err
     );
     ASSERT_NIL(err);
@@ -188,8 +188,13 @@ TEST(ArgsTest, RejectsBadKeyRenewal) {
     for (const auto &flags: std::vector<std::vector<std::string>>{
              {"--renew-lead", "1"},
              {"--renew-lead", "0"},
+             {"--renew-lead", "nan"},
+             {"--renew-lead", "-0.1"},
+             {"--renew-lead", "1.5"},
              {"--renew-retry-base-interval", "0"},
              {"--renew-retry-base-interval", "60", "--renew-retry-max-interval", "30"},
+             {"--renew-retry-base-interval", "1m", "--renew-retry-max-interval", "30s"},
+             {"--renew-retry-base-interval", "soon"},
          }) {
         x::errors::Error err;
         load(flags, err);

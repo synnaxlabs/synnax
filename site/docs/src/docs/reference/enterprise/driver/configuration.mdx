@@ -148,8 +148,8 @@ SYNNAX_DRIVER_WORKER_COUNT=4
 SYNNAX_DRIVER_CORE_WARNING_DELAY=30
 SYNNAX_DRIVER_STARTUP_TIMEOUT=10800
 SYNNAX_DRIVER_RENEW_LEAD=0.2
-SYNNAX_DRIVER_RENEW_RETRY_BASE_INTERVAL=10
-SYNNAX_DRIVER_RENEW_RETRY_MAX_INTERVAL=600
+SYNNAX_DRIVER_RENEW_RETRY_BASE_INTERVAL=10s
+SYNNAX_DRIVER_RENEW_RETRY_MAX_INTERVAL=10m
 SYNNAX_DRIVER_QUEUE_SIZE=268435456
 SYNNAX_DRIVER_DRAIN_TIMEOUT=5
 SYNNAX_DRIVER_DROP_REPORT_INTERVAL=5
@@ -245,8 +245,8 @@ The file cannot hold comments.
   },
   "api_key_renewal": {
     "renew_lead": 0.2,
-    "renew_retry_base_interval": 10,
-    "renew_retry_max_interval": 600
+    "renew_retry_base_interval": "10s",
+    "renew_retry_max_interval": "10m"
   },
   "integrations": [
     "arc",
@@ -476,18 +476,20 @@ names.
 </Field.Item>
 
 <Field.Item name="renew_lead" default="0.2">
-  The part of the API key's lifetime that is left when the Driver renews the key. Use a
-  value between 0 and 1. In the configuration file, it goes in `api_key_renewal`.
+  The part of the API key's lifetime that is left when the Driver renews the key. It
+  must be greater than 0 and less than 1. In the configuration file, it goes in
+  `api_key_renewal`.
 </Field.Item>
 
-<Field.Item name="renew_retry_base_interval" default="10">
-  The number of seconds that the Driver waits after the first failed renewal. Each next
-  wait is two times as long. In the configuration file, it goes in `api_key_renewal`.
+<Field.Item name="renew_retry_base_interval" default="10s">
+  How long, or how many seconds, the Driver waits after the first failed renewal. Each
+  next wait is two times as long. In the configuration file, it goes in
+  `api_key_renewal`.
 </Field.Item>
 
-<Field.Item name="renew_retry_max_interval" default="600">
-  The maximum number of seconds between two renewal attempts. In the configuration file,
-  it goes in `api_key_renewal`.
+<Field.Item name="renew_retry_max_interval" default="10m">
+  How long, or how many seconds, the Driver waits at most between two renewal attempts.
+  In the configuration file, it goes in `api_key_renewal`.
 </Field.Item>
 
 <Field.Item name="queue_size" default="268435456">
