@@ -1018,6 +1018,19 @@ describe("auth", () => {
       await owner.apiKeys.delete(rotated.key.key);
     });
 
+    it("should keep the token that the second rotation was sent with", async () => {
+      const owner = createTestClient().auth;
+      const { token } = await owner.apiKeys.create({ name: "rotated twice" });
+      const keyed = createTestAuthClient({ apiKey: token });
+      const second = await keyed.rotateAPIKey();
+      const third = await keyed.rotateAPIKey();
+      const first = createTestAuthClient({ apiKey: token });
+      await expect(first.sessions.retrieve()).rejects.toThrow(InvalidCredentialsError);
+      await createTestAuthClient({ apiKey: second.token }).sessions.retrieve();
+      await createTestAuthClient({ apiKey: third.token }).sessions.retrieve();
+      await owner.apiKeys.delete(third.key.key);
+    });
+
     it("should keep the lifetime of the old key", async () => {
       const owner = createTestClient().auth;
       const lifetime = TimeSpan.days(30);

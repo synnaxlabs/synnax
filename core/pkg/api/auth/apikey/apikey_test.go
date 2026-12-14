@@ -745,13 +745,19 @@ var _ = Describe("API keys", func() {
 			Expect(rotate(ctx, keyToken, other.Token)).Error().
 				To(MatchError(auth.ErrInvalidCredentials))
 		})
-		It("Should refuse a token that the key no longer has", func(ctx SpecContext) {
+		It("Should keep the sent token and refuse the first after two rotations", func(
+			ctx SpecContext,
+		) {
 			old := MustSucceed(create(ctx, bobToken, resource.ID{}))
 			keyToken := logIn(ctx, keyProof(old.Token))
-			res := MustSucceed(rotate(ctx, keyToken, old.Token))
-			MustSucceed(rotate(ctx, keyToken, res.Token))
-			Expect(rotate(ctx, keyToken, res.Token)).Error().
+			second := MustSucceed(rotate(ctx, keyToken, old.Token))
+			third := MustSucceed(rotate(ctx, keyToken, second.Token))
+			Expect(rotate(ctx, keyToken, old.Token)).Error().
 				To(MatchError(auth.ErrInvalidCredentials))
+			Expect(authSvc.LogIn(ctx, keyProof(old.Token))).Error().
+				To(MatchError(auth.ErrInvalidCredentials))
+			logIn(ctx, keyProof(second.Token))
+			logIn(ctx, keyProof(third.Token))
 		})
 		It("Should end a rotated key when the key is deleted", func(ctx SpecContext) {
 			old := MustSucceed(create(ctx, bobToken, resource.ID{}))

@@ -444,9 +444,7 @@ class TestAPIKeys:
         keyed.close()
 
     def test_rotate(self, login_info: tuple[str, int, str, str]) -> None:
-        """Should give the key a new secret and keep the session. The old token should
-        log in until the new token does.
-        """
+        """Should give the key a new secret, and keep the session and the lifetime."""
         host, port, username, password = login_info
         admin = sy.Synnax(
             host=host, port=port, username=username, password=password, insecure=True
@@ -471,11 +469,28 @@ class TestAPIKeys:
         keyed.auth.sessions.retrieve()
         assert keyed.auth.session is not None
         assert keyed.auth.session.key == session
-        sy.Synnax(host=host, port=port, api_key=token, insecure=True).close()
         sy.Synnax(host=host, port=port, api_key=new_token, insecure=True).close()
-        with pytest.raises(sy.AuthError):
-            sy.Synnax(host=host, port=port, api_key=token, insecure=True)
         admin.auth.api_keys.delete(new_key.key)
+        keyed.close()
+        admin.close()
+
+    def test_rotate_twice(self, login_info: tuple[str, int, str, str]) -> None:
+        """Should keep the token that the second rotation was sent with, and refuse the
+        first token.
+        """
+        host, port, username, password = login_info
+        admin = sy.Synnax(
+            host=host, port=port, username=username, password=password, insecure=True
+        )
+        first, _ = admin.auth.api_keys.create("rotated twice")
+        keyed = sy.Synnax(host=host, port=port, api_key=first, insecure=True)
+        second, _ = keyed.auth.rotate_api_key()
+        third, key = keyed.auth.rotate_api_key()
+        with pytest.raises(sy.AuthError):
+            sy.Synnax(host=host, port=port, api_key=first, insecure=True)
+        sy.Synnax(host=host, port=port, api_key=second, insecure=True).close()
+        sy.Synnax(host=host, port=port, api_key=third, insecure=True).close()
+        admin.auth.api_keys.delete(key.key)
         keyed.close()
         admin.close()
 
