@@ -9,7 +9,6 @@
 
 import {
   arc,
-  device,
   ethercat,
   group,
   ni,
@@ -141,7 +140,9 @@ describe("rack tree item", () => {
     });
 
     it("should refuse a legacy device", () => {
-      expect(canDrop(device.resourceID("d"), [rack.resourceID(1), root])).toBe(false);
+      expect(canDrop({ type: "device", key: "d" }, [rack.resourceID(1), root])).toBe(
+        false,
+      );
     });
 
     it("should accept a typed device of its own rack out of a group", () => {

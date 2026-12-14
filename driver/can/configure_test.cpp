@@ -7,11 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <algorithm>
 #include <cstdint>
 #include <memory>
 #include <optional>
 #include <string>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "gtest/gtest.h"
@@ -43,20 +45,24 @@ namespace {
 class CANConfigure : public ::testing::Test {
 protected:
     x::breaker::Breaker cancel;
-    testutil::Bus bus;
+    std::shared_ptr<testutil::Backend> backend = std::make_shared<testutil::Backend>();
     std::shared_ptr<synnax::Synnax> client = std::make_shared<synnax::Synnax>(
         new_test_client()
     );
     std::shared_ptr<task::MockContext> ctx = std::make_shared<task::MockContext>(
         this->client
     );
-    std::unique_ptr<task::Factory> factory = create_factory(this->bus.open());
+    std::unique_ptr<task::Factory> factory = create_factory(this->backend);
     synnax::rack::Key rack = 0;
     synnax::can::bus::Bus dev;
 
     void SetUp() override {
         this->rack = ASSERT_NIL_P(this->client->racks.create("can_configure")).key;
-        this->set(synnax::can::bus::Bus{.interface = "can0"});
+        this->set(
+            synnax::can::bus::Bus{
+                .adapter = synnax::can::bus::SocketcanAdapter{.interface = "can0"},
+            }
+        );
     }
 
     /// @brief creates the bus b on the rack of the test, and makes it the bus of the
@@ -211,21 +217,18 @@ TEST_F(CANConfigure, OpensReadSocketWithFilterOfEachMessage) {
     synnax::task::Command start{.type = "start", .key = "start"};
     tsk->exec(start, this->cancel);
     tsk->stop(false);
-    const auto opens = this->bus.opens();
-    ASSERT_FALSE(opens.empty());
-    ASSERT_EQ(
-        opens.back(),
-        (std::vector{
-            filter(synnax::icd::CANIdentifier{.id = 0x123}),
-            filter(
-                synnax::icd::CANIdentifier{
-                    .id = 0x18FF0000,
-                    .extended = true,
-                    .mask = 0xFFFF0000,
-                }
-            ),
-        })
-    );
+    const std::vector expected{
+        filter(synnax::icd::CANIdentifier{.id = 0x123}),
+        filter(
+            synnax::icd::CANIdentifier{
+                .id = 0x18FF0000,
+                .extended = true,
+                .mask = 0xFFFF0000,
+            }
+        ),
+    };
+    const auto filters = this->backend->filters();
+    ASSERT_NE(std::ranges::find(filters, expected), filters.end());
 }
 
 /// @brief it should open the bus with the interface, bitrate, CAN FD, and listen-only
@@ -233,7 +236,7 @@ TEST_F(CANConfigure, OpensReadSocketWithFilterOfEachMessage) {
 TEST_F(CANConfigure, OpensBusWithSettingsOfStoredBus) {
     this->set(
         synnax::can::bus::Bus{
-            .interface = "can1",
+            .adapter = synnax::can::bus::SocketcanAdapter{.interface = "can1"},
             .bitrate = 250000,
             .fd = synnax::can::bus::FD{.data_bitrate = 4000000},
             .listen_only = true,
@@ -248,12 +251,15 @@ TEST_F(CANConfigure, OpensBusWithSettingsOfStoredBus) {
     synnax::task::Command start{.type = "start", .key = "start"};
     tsk->exec(start, this->cancel);
     tsk->stop(false);
-    const auto buses = this->bus.buses();
+    const auto buses = this->backend->buses();
     ASSERT_FALSE(buses.empty());
     const auto &b = buses.back();
     ASSERT_EQ(b.name, this->dev.name);
     ASSERT_EQ(b.rack, this->dev.rack);
-    ASSERT_EQ(b.interface, "can1");
+    ASSERT_EQ(
+        std::get<synnax::can::bus::SocketcanAdapter>(b.adapter).interface,
+        "can1"
+    );
     ASSERT_EQ(b.bitrate, 250000);
     ASSERT_EQ(b.fd.value_or(synnax::can::bus::FD{}).data_bitrate, 4000000);
     ASSERT_TRUE(b.listen_only);
@@ -299,14 +305,19 @@ TEST_F(CANConfigure, SendsFrameOfTargetWithPeriod) {
     ASSERT_NE(tsk, nullptr);
     synnax::task::Command start{.type = "start", .key = "start"};
     tsk->exec(start, this->cancel);
-    ASSERT_EVENTUALLY_GE(this->bus.socket->writes().size(), 2U);
+    ASSERT_EVENTUALLY_GE(this->backend->sent().size(), 2U);
     tsk->stop(false);
-    ASSERT_EQ(this->bus.socket->writes()[0], testutil::frame(0x321, {9}));
+    ASSERT_EQ(this->backend->sent()[0], testutil::data_frame(0x321, {9}));
 }
 
 /// @brief it should refuse a write task on a listen-only bus, and name the bus.
 TEST_F(CANConfigure, RefusesWriteOnListenOnlyBus) {
-    this->set(synnax::can::bus::Bus{.interface = "can0", .listen_only = true});
+    this->set(
+        synnax::can::bus::Bus{
+            .adapter = synnax::can::bus::SocketcanAdapter{.interface = "can0"},
+            .listen_only = true,
+        }
+    );
     const auto ic = this->create_icd({synnax::icd::CANIdentifier{.id = 0x123}});
     ASSERT_EQ(
         this->configure(WRITE_TASK_TYPE, this->write(ic, ic.messages[0]).to_json()),

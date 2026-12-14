@@ -74,13 +74,6 @@ const STUB = 12;
  * pipe holds it. */
 export const BLIND: Handle.Tube = { width: 10, wall: 1.5 };
 
-/** STUB_REACH is how far a blind stub reaches out of the middle of the wall, to the
- * outer face of its flange. */
-export const STUB_REACH = STUB + Part.FLANGE / 2;
-
-/** STUB_WIDTH is the width of a blind stub across its flange. */
-export const STUB_WIDTH = BLIND.width + 2 * Part.OUT;
-
 /** Flange is the flange of a nozzle, drawn in the frame that transform sets. */
 export interface Flange extends Part.Flange {
   /** transform is the SVG transform from the flange's frame, in screen pixels along the
@@ -119,6 +112,10 @@ export interface Opening {
   /** start is how far out of the frame's point, along the pipe, in screen pixels, the
    * face of a neck stands, clear of the fillets. The pipe and its look begin there. */
   start: number;
+  /** stub is how far a blind stub stands out of the frame's point, to the outer face of
+   * its blind flange or the outer edge of its cap, and how wide it is there, in screen
+   * pixels. Absent for an opening that a pipe holds. */
+  stub?: { reach: number; width: number };
 }
 
 const round = (v: number): number => Math.round(v * 100) / 100;
@@ -262,12 +259,20 @@ export const opening = (
   const k = 1 / scale;
   const axes = [out.x * k, out.y * k, across.x * k, across.y * k, at.x, at.y];
   const transform = `matrix(${axes.map(round).join(" ")})`;
-  if (!flanged) return { covers, fillets, necks, start };
+  const stub =
+    nozzle?.blind === true
+      ? {
+          reach: capped ? (end + half) * scale : face * scale + Part.FLANGE,
+          width: tube.width + (flanged ? 2 * Part.OUT : 0),
+        }
+      : undefined;
+  if (!flanged) return { covers, fillets, necks, start, stub };
   return {
     covers,
     fillets,
     necks,
     start,
+    stub,
     flange: { ...Part.flange(face * scale, tube.width / 2), transform },
   };
 };

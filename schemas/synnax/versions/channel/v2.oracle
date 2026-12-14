@@ -10,6 +10,7 @@
 import "schemas/synnax/versions/group/v1"
 import "schemas/synnax/versions/node/v0"
 import "schemas/x/versions/control/v0"
+import "schemas/x/versions/filter/v0"
 import "schemas/x/versions/telem/v0"
 
 Key = v0.Key
@@ -27,6 +28,47 @@ Channel struct extends v1.Channel {
     description string = "" {
         @doc value "is free text that says what the channel holds."
     }
+
+    @retrieve key "Key"
+}
+
+Where filter Channel {
+    key
+    name
+    leaseholder
+    data_type
+    is_index    {
+        @doc value "matches the index channels, or every other channel when false."
+    }
+    builtin     filter.Bool        {
+        @doc value "matches the built-in channels, or every other channel when false."
+    }
+    virtual     bool               {
+        @doc value """
+            matches virtual channels, or every other channel when false. The channel API
+            counts the output of a calculation as not virtual.
+        """
+    }
+    path        filter.Set<string> {
+        @doc value """
+            matches the channels at full paths: the names of the folders from the top,
+            then the channel's name, joined by '.'.
+        """
+    }
+    groups      group.Key[]        {
+        @doc value "matches the channels in any of the given groups."
+    }
+    within      group.Key[]        {
+        @doc value """
+            matches the channels in any of the given groups or in any group under them.
+        """
+    }
+    grouped     bool               {
+        @doc value "matches the channels in a group, or in no group when false."
+    }
+
+    @doc value  "is a filter that selects channels."
+    @go marshal
 }
 
 Tombstone struct {

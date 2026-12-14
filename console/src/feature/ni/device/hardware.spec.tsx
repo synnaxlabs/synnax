@@ -21,14 +21,14 @@ import { createResource, createSelection } from "@/platform/tree/testutil";
 
 const client = createTestClient();
 
-const ConfigureMenuItem = Device.createConfigureMenuItem(NI.Device.TYPED_ADAPTER);
+const ConfigureMenuItem = Device.createConfigureMenuItem(NI.Device.ADAPTER);
 const ChangeIdentifierMenuItem = Device.createChangeIdentifierMenuItem({
-  adapter: NI.Device.TYPED_ADAPTER,
+  adapter: NI.Device.ADAPTER,
   icon: "Logo.NI",
 });
 
 const Suggestions = ({ deviceKey }: { deviceKey: string }) => {
-  const dev = NI.Device.TYPED_ADAPTER.use(deviceKey);
+  const dev = NI.Device.ADAPTER.use(deviceKey);
   return <span>{dev.suggestIdentifiers("Thermo Couples").join(",")}</span>;
 };
 
@@ -53,7 +53,7 @@ const renderItems = async (identifier?: string): Promise<void> => {
   );
 };
 
-describe("TYPED_ADAPTER", () => {
+describe("ADAPTER", () => {
   it("should offer to configure a device without an identifier", async () => {
     await renderItems();
     await screen.findByText("Configure");
@@ -67,7 +67,7 @@ describe("TYPED_ADAPTER", () => {
   });
 });
 
-describe("TYPED_ADAPTER.use", () => {
+describe("ADAPTER.use", () => {
   it("should suggest identifiers from the stored alias and the name", async () => {
     const rack = await client.racks.create({ name: uniqueName("ni_rack") });
     const dev = await client.ni.devices.create({
