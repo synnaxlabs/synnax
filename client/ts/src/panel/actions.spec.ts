@@ -538,6 +538,19 @@ describe("reduceAll", () => {
         ]);
         expect(tabKeys(next.root)).toEqual([b, a]);
       });
+      it("should collapse a split whose sides both empty when its tabs move out", () => {
+        const { next } = panel.reduceAll(
+          state(split("x", 0.5, leaf(c), split("y", 0.5, leaf(a), leaf(b)))),
+          [
+            panel.insertTabs({
+              tabs: [viewTab(a), viewTab(b)],
+              targetLeaf: 2,
+            }),
+          ],
+        );
+        expect(next.root.variant).toEqual("leaf");
+        expect(tabKeys(next.root)).toEqual([c, a, b]);
+      });
     });
   });
 
