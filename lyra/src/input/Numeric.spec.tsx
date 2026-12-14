@@ -9,6 +9,7 @@
 
 import { scheduler } from "@synnaxlabs/x";
 import { act, fireEvent, render, type RenderResult } from "@testing-library/react";
+import { type ReactElement, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { CSS } from "@/css";
@@ -381,6 +382,30 @@ describe("Input.Numeric", () => {
       fireEvent.keyDown(input, { key: "Escape" });
       expect(onChange).not.toHaveBeenCalled();
       expect(input.value).toEqual("5");
+    });
+  });
+
+  describe("expression", () => {
+    it("should commit an expression through the latest onChange", async () => {
+      const rows: number[][][] = [];
+      const Rows = (): ReactElement => {
+        const [value, setValue] = useState<number[][]>([[1], [2]]);
+        rows.push(value);
+        return (
+          <Input.Table value={value} onChange={(v) => setValue(v as number[][])}>
+            <Input.TableColumn name="Value" />
+          </Input.Table>
+        );
+      };
+      const c = render(<Rows />);
+      const [input] = c.getAllByRole("textbox") as HTMLInputElement[];
+      input.focus();
+      fireEvent.change(input, { target: { value: "2 * 3" } });
+      // The add lands while the expression evaluates.
+      fireEvent.blur(input);
+      fireEvent.click(c.getByText(/Add row/));
+      await settle();
+      expect(rows.at(-1)).toEqual([[6], [2], [0]]);
     });
   });
 
