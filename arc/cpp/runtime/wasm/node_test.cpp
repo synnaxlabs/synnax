@@ -3677,4 +3677,176 @@ func labeler() {x i64} (label str, value i64) {
     EXPECT_EQ(held->at<std::string>(0), "high");
     ASSERT_EQ(held_time->size(), 1);
 }
+
+/// @brief it should keep the values and stamps of each output when a call traps on a
+/// sample after the first.
+TEST(NodeTest, TrapAfterFirstSampleKeepsOutputs) {
+    const auto client = new_test_client();
+    auto [index_ch, input_ch] = create_indexed_pair(client, "input");
+    auto [high_idx, high_ch] = create_indexed_pair(client, "high");
+    auto [low_idx, low_ch] = create_indexed_pair(client, "low");
+    const std::string source = R"(
+func split() {x i64} (high i64, low i64) {
+    high = 10 / x
+    low = x
+}
+)" + input_ch.name +
+                               " -> split() -> {high: " + high_ch.name +
+                               ", low: " + low_ch.name + "}";
+    auto mod = testutil::compile_text(client, source);
+    auto wasm_mod = ASSERT_NIL_P(wasm::Module::open({.program = mod}));
+    const auto *func_node = find_node_by_type(mod, "split");
+    ASSERT_NE(func_node, nullptr);
+    const auto state = ASSERT_NIL_P(
+        state::State::open(
+            state::Config{
+                .ir = static_cast<const arc::ir::IR &>(mod),
+                .channels =
+                    {{index_ch.key, x::telem::TIMESTAMP_T, 0},
+                     {input_ch.key, x::telem::INT64_T, index_ch.key},
+                     {high_idx.key, x::telem::TIMESTAMP_T, 0},
+                     {high_ch.key, x::telem::INT64_T, high_idx.key},
+                     {low_idx.key, x::telem::TIMESTAMP_T, 0},
+                     {low_ch.key, x::telem::INT64_T, low_idx.key}}
+            },
+            arc::runtime::errors::noop_handler
+        )
+    );
+    const auto *on_node = find_node_by_type(mod, "on");
+    ASSERT_NE(on_node, nullptr);
+    const auto on_state = ASSERT_NIL_P(state->node(on_node->key));
+    auto func = ASSERT_NIL_P(wasm_mod->func("split", func_node->inputs));
+    wasm::Node node(
+        mod,
+        *func_node,
+        ASSERT_NIL_P(state->node(func_node->key)),
+        func,
+        wasm_mod->strings()
+    );
+    size_t high = 0;
+    size_t low = 0;
+    for (size_t i = 0; i < func_node->outputs.size(); i++) {
+        if (func_node->outputs[i].name == "high") high = i;
+        if (func_node->outputs[i].name == "low") low = i;
+    }
+    const auto node_state = ASSERT_NIL_P(state->node(func_node->key));
+    auto ctx = make_context();
+    std::vector<x::errors::Error> errors;
+    ctx.report_error = [&](const x::errors::Error &err) { errors.push_back(err); };
+
+    write_output(
+        on_state,
+        x::telem::Series(std::vector<int64_t>{1, 2}),
+        {x::telem::SECOND, 2 * x::telem::SECOND}
+    );
+    ASSERT_NIL(node.next(ctx));
+    // NOLINTNEXTLINE(performance-unnecessary-copy-initialization): shares ownership.
+    const auto held_high = node_state.output(high);
+    // NOLINTNEXTLINE(performance-unnecessary-copy-initialization): shares ownership.
+    const auto held_low = node_state.output(low);
+    // NOLINTNEXTLINE(performance-unnecessary-copy-initialization): shares ownership.
+    const auto held_time = node_state.output_time(high);
+    EXPECT_EQ(held_high->values<int64_t>(), (std::vector<int64_t>{10, 5}));
+
+    write_output(
+        on_state,
+        x::telem::Series(std::vector<int64_t>{5, 0}),
+        {3 * x::telem::SECOND, 4 * x::telem::SECOND}
+    );
+    ASSERT_NIL(node.next(ctx));
+    ASSERT_EQ(errors.size(), 1);
+    EXPECT_NE(errors[0].message().find("at sample 1/2"), std::string::npos);
+    EXPECT_EQ(held_high->values<int64_t>(), (std::vector<int64_t>{10, 5}));
+    EXPECT_EQ(held_low->values<int64_t>(), (std::vector<int64_t>{1, 2}));
+    EXPECT_EQ(
+        held_time->values<int64_t>(),
+        (std::vector<int64_t>{
+            x::telem::SECOND.nanoseconds(),
+            (2 * x::telem::SECOND).nanoseconds()
+        })
+    );
+}
+
+/// @brief it should keep the values and stamps of an output when a batch traps in a
+/// slice after the first.
+TEST(NodeTest, BatchTrapAfterFirstSliceKeepsOutput) {
+    const auto client = new_test_client();
+    auto [index_ch, input_ch] = create_indexed_pair(client, "input");
+    auto [out_idx, out_ch] = create_indexed_pair(client, "output");
+    const std::string source = R"(
+func reciprocal() {x i64} i64 {
+    return 10 / x
+}
+)" + input_ch.name + " -> reciprocal() -> " +
+                               out_ch.name;
+    auto mod = testutil::compile_text(client, source);
+    // Holds two samples of one i64 input and one i64 output, so a batch runs in
+    // slices of two.
+    auto wasm_mod = ASSERT_NIL_P(
+        wasm::Module::open({.program = mod, .batch_capacity = 48})
+    );
+    const auto *func_node = find_node_by_type(mod, "reciprocal");
+    ASSERT_NE(func_node, nullptr);
+    const auto state = ASSERT_NIL_P(
+        state::State::open(
+            state::Config{
+                .ir = static_cast<const arc::ir::IR &>(mod),
+                .channels =
+                    {{index_ch.key, x::telem::TIMESTAMP_T, 0},
+                     {input_ch.key, x::telem::INT64_T, index_ch.key},
+                     {out_idx.key, x::telem::TIMESTAMP_T, 0},
+                     {out_ch.key, x::telem::INT64_T, out_idx.key}}
+            },
+            arc::runtime::errors::noop_handler
+        )
+    );
+    const auto *on_node = find_node_by_type(mod, "on");
+    ASSERT_NE(on_node, nullptr);
+    const auto on_state = ASSERT_NIL_P(state->node(on_node->key));
+    auto func = ASSERT_NIL_P(wasm_mod->func("reciprocal"));
+    ASSERT_NE(func.batch(), nullptr);
+    wasm::Node node(
+        mod,
+        *func_node,
+        ASSERT_NIL_P(state->node(func_node->key)),
+        func,
+        wasm_mod->strings()
+    );
+    const auto node_state = ASSERT_NIL_P(state->node(func_node->key));
+    auto ctx = make_context();
+    std::vector<x::errors::Error> errors;
+    ctx.report_error = [&](const x::errors::Error &err) { errors.push_back(err); };
+
+    write_output(
+        on_state,
+        x::telem::Series(std::vector<int64_t>{1, 2}),
+        {x::telem::SECOND, 2 * x::telem::SECOND}
+    );
+    ASSERT_NIL(node.next(ctx));
+    // NOLINTNEXTLINE(performance-unnecessary-copy-initialization): shares ownership.
+    const auto held = node_state.output(0);
+    // NOLINTNEXTLINE(performance-unnecessary-copy-initialization): shares ownership.
+    const auto held_time = node_state.output_time(0);
+    EXPECT_EQ(held->values<int64_t>(), (std::vector<int64_t>{10, 5}));
+
+    write_output(
+        on_state,
+        x::telem::Series(std::vector<int64_t>{5, 2, 0, 5}),
+        {3 * x::telem::SECOND,
+         4 * x::telem::SECOND,
+         5 * x::telem::SECOND,
+         6 * x::telem::SECOND}
+    );
+    ASSERT_NIL(node.next(ctx));
+    ASSERT_EQ(errors.size(), 1);
+    EXPECT_NE(errors[0].message().find("over 4 samples"), std::string::npos);
+    EXPECT_EQ(held->values<int64_t>(), (std::vector<int64_t>{10, 5}));
+    EXPECT_EQ(
+        held_time->values<int64_t>(),
+        (std::vector<int64_t>{
+            x::telem::SECOND.nanoseconds(),
+            (2 * x::telem::SECOND).nanoseconds()
+        })
+    );
+}
 }
