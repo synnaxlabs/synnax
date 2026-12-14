@@ -61,7 +61,7 @@ export const Summary = ({
       {children}
     </BaseText.Text>
   );
-  if (!hasDescription) return baseText;
+  if (description == null || !hasDescription) return baseText;
   const descriptionNodes = renderDescription(description);
   const descriptionText = (
     <BaseText.Text
