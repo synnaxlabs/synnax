@@ -232,6 +232,48 @@ var _ = Describe("Analyzer", func() {
 			))
 		})
 
+		It("Should merge different expressions on two lines of an enum member", func() {
+			source := `
+				State enum {
+					pending = 0 {
+						@doc description "Waiting"
+						@doc example "queued"
+					}
+				}
+			`
+			table, diag := Analyze(source, "test", loader)
+			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			form, ok := table.MustGet("test.State").Form.(resolution.EnumForm)
+			Expect(ok).To(BeTrue())
+			Expect(form.Values[0].Domains["doc"].Expressions).To(HaveExactElements(
+				HaveField("Name", "description"),
+				HaveField("Name", "example"),
+			))
+		})
+
+		It("Should merge different expressions on two lines of a variant", func() {
+			source := `
+				Valve struct {
+					open bool
+				}
+				Node union on variant {
+					valve Valve {
+						@go output "a"
+						@go name "B"
+					}
+				}
+			`
+			table, diag := Analyze(source, "test", loader)
+			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			form, ok := table.MustGet("test.Node").Form.(resolution.UnionForm)
+			Expect(ok).To(BeTrue())
+			valve := MustBeOk(form.Variant("valve"))
+			Expect(valve.Domains["go"].Expressions).To(HaveExactElements(
+				HaveField("Name", "output"),
+				HaveField("Name", "name"),
+			))
+		})
+
 		DescribeTable("Should keep a unique rule for each key",
 			func(items string) {
 				source := `
