@@ -5627,45 +5627,6 @@ TEST_F(ForwarderSpoolTest, SpoolsTheWritesOfAWaitForTheMarksOfAnother) {
     ASSERT_NIL(a.close());
 }
 
-/// @brief it should send a live frame while another forwarder in its backoff has
-/// earlier marks only on a channel that the task does not hold, as the Core ignores
-/// that channel of the frame.
-TEST_F(ForwarderSpoolTest, SendsALiveFrameWithoutWaitingForMarksOfAChannelItLacks) {
-    const auto server = std::make_shared<GatedFactory>();
-    server->allow(1000);
-    Forwarder b(
-        server,
-        {.channels = {1, 2}, .subject = {.key = "b", .name = "b"}},
-        {.breaker = {.base_interval = x::telem::HOUR},
-         .spool = this->spool,
-         .segment_header = header_of({1, 2})}
-    );
-    ASSERT_NIL(b.opened());
-    const auto base = x::telem::Timestamp::now() - x::telem::SECOND * 10;
-    Forwarder a(
-        factory(std::vector<x::errors::Error>(1000, freighter::UNREACHABLE)),
-        {.channels = {1}, .subject = {.key = "a", .name = "a"}},
-        {.breaker = {.base_interval = x::telem::HOUR},
-         .spool = this->spool,
-         .segment_header = header_of({1})}
-    );
-    ASSERT_NIL(a.write(at(1, base)));
-    ASSERT_EVENTUALLY_TRUE(marked(*this->spool, 1));
-    const auto now = x::telem::Timestamp::now();
-    auto fr = at(5, now, 2);
-    // The task holds channel 2 but not channel 1.
-    x::telem::Frame kept;
-    auto series = x::telem::Series(5.0F);
-    series.time_range = {now, now + x::telem::TimeSpan(1)};
-    kept.emplace(2, std::move(series));
-    ASSERT_NIL(
-        b.write(fr, ::driver::control::Routed{.checked = true, .kept = std::move(kept)})
-    );
-    ASSERT_EVENTUALLY_EQ(server->written.load(), 1);
-    ASSERT_NIL(b.close());
-    static_cast<void>(a.close());
-}
-
 /// @brief it should open a forwarder whose earliest frame comes before the marks of
 /// another forwarder on a channel that it has not written, so neither waits for good.
 TEST_F(ForwarderSpoolTest, OpensBeforeLaterMarksOnAnUnwrittenChannel) {
@@ -5913,6 +5874,149 @@ public:
         return this->left_out;
     }
 };
+
+/// @brief opens the writers of core and counts the frames that they write. While
+/// down, each open fails as unreachable.
+class CountingFactory final : public ::driver::pipeline::WriterFactory {
+    std::shared_ptr<::driver::pipeline::WriterFactory> core;
+
+    class Writer final : public ::driver::pipeline::Writer {
+        std::unique_ptr<::driver::pipeline::Writer> inner;
+        std::atomic<size_t> &writes;
+
+    public:
+        Writer(
+            std::unique_ptr<::driver::pipeline::Writer> inner,
+            std::atomic<size_t> &writes
+        ):
+            inner(std::move(inner)), writes(writes) {}
+
+        x::errors::Error write(const x::telem::Frame &fr) override {
+            const auto err = this->inner->write(fr);
+            ++this->writes;
+            return err;
+        }
+
+        [[nodiscard]] x::errors::Error
+        set_authority(const ::driver::pipeline::Authorities &auth) override {
+            return this->inner->set_authority(auth);
+        }
+
+        [[nodiscard]] x::errors::Error commit() override {
+            return this->inner->commit();
+        }
+
+        [[nodiscard]] bool wait() override { return this->inner->wait(); }
+
+        x::errors::Error close() override { return this->inner->close(); }
+    };
+
+public:
+    std::atomic<size_t> writes = 0;
+    std::atomic<bool> down = false;
+
+    explicit CountingFactory(std::shared_ptr<::driver::pipeline::WriterFactory> core):
+        core(std::move(core)) {}
+
+    std::pair<std::unique_ptr<::driver::pipeline::Writer>, x::errors::Error>
+    open_writer(
+        const synnax::framer::WriterConfig &config,
+        const std::shared_ptr<freighter::Canceler> &canceler
+    ) override {
+        if (this->down) return {nullptr, freighter::UNREACHABLE};
+        auto [w, err] = this->core->open_writer(config, canceler);
+        if (err) return {nullptr, err};
+        return {std::make_unique<Writer>(std::move(w), this->writes), x::errors::NIL};
+    }
+};
+
+/// @brief it should leave a channel that the task does not hold out of a live frame
+/// while the local holder of the channel is in its backoff with earlier frames of it,
+/// so the Core takes the frames of the holder in order.
+TEST_F(ForwarderSpoolTest, LeavesOutAChannelItLacksWhileItsHolderIsInBackoff) {
+    const auto core = std::make_shared<ControlCore>();
+    const auto a_server = std::make_shared<CountingFactory>(core);
+    const auto b_server = std::make_shared<CountingFactory>(core);
+    Forwarder b(
+        b_server,
+        {.channels = {1, 2},
+         .authorities = {100},
+         .subject = {.key = "b", .name = "b"}},
+        {.breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = header_of({1, 2})}
+    );
+    ASSERT_NIL(b.opened());
+    // A holds channel 1 at a higher authority, but stays in its backoff.
+    a_server->down = true;
+    Forwarder a(
+        a_server,
+        {.channels = {1}, .authorities = {200}, .subject = {.key = "a", .name = "a"}},
+        {.breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = header_of({1})}
+    );
+    const auto base = x::telem::Timestamp::now() - x::telem::SECOND * 10;
+    ASSERT_NIL(a.write(at(1, base)));
+    ASSERT_EVENTUALLY_TRUE(marked(*this->spool, 1));
+    // B holds channel 2, but not channel 1.
+    const auto now = x::telem::Timestamp::now();
+    x::telem::Frame kept;
+    auto series = x::telem::Series(5.0F);
+    series.time_range = {now, now + x::telem::TimeSpan(1)};
+    kept.emplace(2, std::move(series));
+    ASSERT_NIL(b.write(
+        at(5, now, 2),
+        ::driver::control::Routed{.checked = true, .kept = std::move(kept)}
+    ));
+    ASSERT_EVENTUALLY_EQ(b_server->writes.load(), 1);
+    a_server->down = false;
+    a.retry();
+    ASSERT_EVENTUALLY_TRUE(std::ranges::contains(core->taken(), 1.0F));
+    ASSERT_NIL(a.close());
+    ASSERT_NIL(b.close());
+    ASSERT_EQ(core->taken(), (std::vector<float>{1}));
+    ASSERT_EQ(a.dropped().total(), 0);
+}
+
+/// @brief it should send a live frame while another forwarder in its backoff has
+/// earlier marks only on a channel that the task does not hold.
+TEST_F(ForwarderSpoolTest, SendsALiveFrameWithoutWaitingForMarksOfAChannelItLacks) {
+    const auto server = std::make_shared<CountingFactory>(
+        std::make_shared<ControlCore>()
+    );
+    Forwarder b(
+        server,
+        {.channels = {1, 2}, .subject = {.key = "b", .name = "b"}},
+        {.breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = header_of({1, 2})}
+    );
+    ASSERT_NIL(b.opened());
+    const auto base = x::telem::Timestamp::now() - x::telem::SECOND * 10;
+    Forwarder a(
+        factory(std::vector<x::errors::Error>(1000, freighter::UNREACHABLE)),
+        {.channels = {1}, .subject = {.key = "a", .name = "a"}},
+        {.breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = header_of({1})}
+    );
+    ASSERT_NIL(a.write(at(1, base)));
+    ASSERT_EVENTUALLY_TRUE(marked(*this->spool, 1));
+    const auto now = x::telem::Timestamp::now();
+    // The task holds channel 2 but not channel 1.
+    x::telem::Frame kept;
+    auto series = x::telem::Series(5.0F);
+    series.time_range = {now, now + x::telem::TimeSpan(1)};
+    kept.emplace(2, std::move(series));
+    ASSERT_NIL(b.write(
+        at(5, now, 2),
+        ::driver::control::Routed{.checked = true, .kept = std::move(kept)}
+    ));
+    ASSERT_EVENTUALLY_EQ(server->writes.load(), 1);
+    ASSERT_NIL(b.close());
+    static_cast<void>(a.close());
+}
 
 /// @brief it should deliver the frames of a task that took a channel from a lower
 /// authority task during an outage, whichever of the two opens first after it.
