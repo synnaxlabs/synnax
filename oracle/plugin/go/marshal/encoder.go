@@ -1031,6 +1031,13 @@ func (b *encoderBuilder) processArray(
 
 	b.encodeLines = append(b.encodeLines, ind+"\t}")
 	b.decodeLines = append(b.decodeLines, ind+"\t}")
+	if _, drops := resolution.DropUnknownElem(f.Type, b.table); drops {
+		b.imports["slices"] = ""
+		b.decodeLines = append(b.decodeLines, ind+fmt.Sprintf(
+			"\t%s = slices.DeleteFunc(%s, func(v %s) bool { return !v.IsValid() })",
+			setPath, setPath, goType,
+		))
+	}
 	b.closeNilable(ind, known)
 	return nil
 }

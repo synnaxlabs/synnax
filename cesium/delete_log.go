@@ -425,7 +425,7 @@ func (e *engine) cutPointer(
 	left bool,
 ) (*log.Cut, error) {
 	p := edge.Pointer
-	c := e.openStamps(rd, ch.Clock(), edge)
+	c := e.openStamps(rd, edge.Segment.Clock, edge)
 	k, stamp, err := c.search(at, left)
 	if err = errors.Join(err, c.close()); err != nil {
 		return nil, err

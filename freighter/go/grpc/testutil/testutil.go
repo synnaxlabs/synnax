@@ -106,3 +106,18 @@ func StartServer(
 	gomega.Eventually(began.Load).Should(gomega.BeTrue())
 	return addr
 }
+
+// Connect starts a server with StartServer, lets bind register the transports under
+// test, and returns a connection to the server from its pool. The connection goes back
+// to the pool when the current spec or container completes.
+func Connect(bind func(grpc.ServiceRegistrar)) *fgrpc.ClientConn {
+	ginkgo.GinkgoHelper()
+	var pool *fgrpc.Pool
+	addr := StartServer(func(reg grpc.ServiceRegistrar, p *fgrpc.Pool) {
+		bind(reg)
+		pool = p
+	})
+	conn := testutil.MustSucceed(pool.Acquire(addr))
+	ginkgo.DeferCleanup(conn.Release)
+	return conn
+}

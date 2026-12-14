@@ -12,6 +12,7 @@
 #include <variant>
 #include <vector>
 
+#include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
 #include "client/cpp/bus/types.gen.h"
@@ -309,7 +310,10 @@ TEST_F(WebSocketConfigure, WarnsDeviceUnreachableWhileReadTaskCannotConnect) {
     EXPECT_FALSE(status.details.connected);
     EXPECT_EQ(status.variant, synnax::status::VARIANT_WARNING);
     EXPECT_EQ(status.message, "Failed to reach device");
-    EXPECT_FALSE(status.description.empty());
+    EXPECT_THAT(
+        status.description,
+        ::testing::StartsWith("failed to connect to ws://127.0.0.1:1/: ")
+    );
 }
 
 /// @brief it should refuse a second read task on a WebSocket server and name the first,

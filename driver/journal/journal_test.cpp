@@ -260,7 +260,7 @@ TEST_F(JournalTest, DropsTheBufferOfAFailedWrite) {
     ASSERT_EQ(writer->buffered(), 0);
     ASSERT_EQ(std::filesystem::file_size(this->path), flushed);
     ASSERT_NIL(writer->write({.type = 1, .payload = std::string(100, 'b')}));
-    ASSERT_GT(writer->buffered(), 0);
+    ASSERT_EQ(writer->buffered(), 109);
     x::errors::Error err;
     {
         FileSizeLimit limit(flushed);
@@ -311,7 +311,7 @@ TEST_F(JournalTest, WritesItsBufferAtAClose) {
         Writer::open({.path = this->path, .magic = SEGMENT, .buffer_bytes = 256})
     );
     ASSERT_NIL(writer->write({.type = 1, .payload = std::string(10, 'a')}));
-    ASSERT_GT(writer->buffered(), 0);
+    ASSERT_EQ(writer->buffered(), 19);
     ASSERT_NIL(writer->close());
     const auto records = read_all(*this->open_reader());
     ASSERT_EQ(records.size(), 1);
@@ -369,7 +369,7 @@ TEST_F(JournalTest, WritesItsBufferAtASync) {
     const auto start = std::filesystem::file_size(this->path);
     ASSERT_NIL(writer->write({.type = 1, .payload = std::string(10, 'a')}));
     ASSERT_NIL(writer->write({.type = 1, .payload = std::string(20, 'b')}));
-    EXPECT_GT(writer->buffered(), 0);
+    EXPECT_EQ(writer->buffered(), 48);
     EXPECT_GT(writer->pos(), start);
     EXPECT_EQ(std::filesystem::file_size(this->path), start);
     ASSERT_NIL(writer->sync());
@@ -482,7 +482,7 @@ TEST_F(JournalTest, RecordFromAnotherFileFailsChecksum) {
     append_file(this->path, read_file(other).substr(HEADER_SIZE));
     const auto reader = this->open_reader();
     EXPECT_EQ(read_all(*reader).size(), 1);
-    EXPECT_GT(reader->cut(), 0);
+    EXPECT_EQ(reader->cut(), 15);
 }
 
 /// @brief it should return CORRUPT for a file start with a flipped bit.
