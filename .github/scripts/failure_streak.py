@@ -11,26 +11,35 @@
 
     python3 failure_streak.py <run>
 
-<run> is a file with the JSON of the run, as the REST API gives it. The script reads
-the earlier scheduled runs of the same workflow on the same branch, oldest first, and
-posts only at a change of state:
+<run> is a file with the JSON of the run attempt, as the REST API gives it. The script
+reads the earlier scheduled runs of the same workflow on the same branch. Only runs
+that passed or failed count: a cancelled, skipped, or unfinished run is neither.
 
-- A failed run posts when no post for the workflow is younger than QUIET, or when
-  the run before it is older than QUIET. Later failures stay silent until a run passes.
-- The first run that passes after a failed run that posted posts once, with the count
-  of the failed runs since the last pass.
+Each decision uses only facts about the runs, so it does not depend on how far back the
+script reads:
 
-So a workflow that fails and passes in turn posts at most two times in QUIET, and a
-workflow that runs once a day posts each failure. A cancelled or skipped run is neither
-a pass nor a failure.
+- A streak is a series of failed runs with less than QUIET between each two. A pass or
+  a gap of QUIET or more ends it.
+- Time divides into windows of QUIET, aligned to the UTC epoch. A streak posts at its
+  first run when no earlier run in that window failed. Else it posts at its first run
+  in the next window, if it lasts that long. So each streak posts at most one time, and
+  a workflow posts at most one failure in each window.
+- The first pass after a streak that posted posts once, with the count of the failed
+  runs since the last pass.
+
+A workflow that runs once a day posts each failure, since each failure starts a streak.
+
+When a later attempt of a run decides, the earlier attempt stands just before it. A
+later attempt that fails after a failed attempt does not post again. A later attempt
+that passes posts the recovery, unless a newer run already decided.
 """
 
 import json
 import os
 import sys
-from collections.abc import Callable, Iterable
+from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -41,8 +50,9 @@ Api = Callable[..., str]
 FAILED = frozenset({"failure", "timed_out"})
 PASSED = "success"
 QUIET = timedelta(hours=6)
-# One page holds 100 runs: about 17 hours of a workflow that runs each 10 minutes.
-HISTORY = 100
+PAGE = 100
+# Ten pages hold about a week of a workflow that runs each 10 minutes.
+PAGES = 10
 
 
 @dataclass(frozen=True)
@@ -50,42 +60,98 @@ class Run:
     created: datetime
     conclusion: str
 
+    @property
+    def failed(self) -> bool:
+        return self.conclusion in FAILED
+
+    @property
+    def decided(self) -> bool:
+        return self.failed or self.conclusion == PASSED
+
 
 def parse(run: dict[str, Any]) -> Run:
-    created = datetime.fromisoformat(run["created_at"])
-    return Run(created, run.get("conclusion") or "")
+    return Run(datetime.fromisoformat(run["created_at"]), run.get("conclusion") or "")
 
 
-def decide(name: str, url: str, runs: Iterable[Run]) -> str:
-    """Returns the message for the last of runs, which go oldest first, or no text."""
-    announced = False
-    failed = 0
-    last: datetime | None = None
-    previous: datetime | None = None
-    text = ""
-    for run in runs:
-        text = ""
-        if run.conclusion in FAILED:
-            failed += 1
-            quiet = last is None or run.created - last >= QUIET
-            spaced = previous is None or run.created - previous >= QUIET
-            if spaced or (not announced and quiet):
-                announced, last = True, run.created
-                text = f"Scheduled run of {name} ended in {run.conclusion}: {url}"
-        elif run.conclusion == PASSED:
-            if announced:
-                last = run.created
-                runs_word = "run" if failed == 1 else "runs"
-                text = f"{name} passes again after {failed} failed {runs_word}: {url}"
-            announced, failed = False, 0
-        else:
-            continue
-        previous = run.created
-    return text
+def window(t: datetime) -> int:
+    return int(t.timestamp() // QUIET.total_seconds())
 
 
-def earlier(api: Api, repo: str, run: dict[str, Any]) -> list[Run]:
-    """Returns the scheduled runs of the workflow before run, oldest first."""
+def window_start(t: datetime) -> datetime:
+    return datetime.fromtimestamp(window(t) * QUIET.total_seconds(), UTC)
+
+
+def streak_start(runs: list[Run], i: int) -> int:
+    """Returns the index of the first run of the streak of the failed run i."""
+    while (
+        i > 0 and runs[i - 1].failed and runs[i].created - runs[i - 1].created < QUIET
+    ):
+        i -= 1
+    return i
+
+
+def first_in_window(runs: list[Run], i: int) -> bool:
+    """Returns True if no run before i in the window of i failed."""
+    w = window(runs[i].created)
+    j = i - 1
+    while j >= 0 and window(runs[j].created) == w:
+        if runs[j].failed:
+            return False
+        j -= 1
+    return True
+
+
+def posts_failure(runs: list[Run], i: int) -> bool:
+    """Returns True if the failed run i is the run at which its streak posts."""
+    s = streak_start(runs, i)
+    if first_in_window(runs, s):
+        return i == s
+    return window(runs[i].created) != window(runs[s].created) and window(
+        runs[i - 1].created
+    ) == window(runs[s].created)
+
+
+def streak_posted(runs: list[Run], i: int) -> bool:
+    """Returns True if the streak of the failed run i posted at i or before it."""
+    s = streak_start(runs, i)
+    return first_in_window(runs, s) or window(runs[i].created) != window(
+        runs[s].created
+    )
+
+
+def decide(name: str, url: str, runs: list[Run], complete: bool = True) -> str:
+    """Returns the message for the last of runs, which go oldest first, or no text.
+    complete is False when the runs may not reach back to the last pass."""
+    if not runs or not runs[-1].decided:
+        return ""
+    runs = [r for r in runs if r.decided]
+    i = len(runs) - 1
+    if runs[i].failed:
+        if posts_failure(runs, i):
+            return f"Scheduled run of {name} ended in {runs[i].conclusion}: {url}"
+        return ""
+    if i == 0 or not runs[i - 1].failed or not streak_posted(runs, i - 1):
+        return ""
+    failed = i - next((j for j in range(i - 1, -1, -1) if not runs[j].failed), -1) - 1
+    count = f"{failed}" if complete or failed < i else f"at least {failed}"
+    noun = "run" if failed == 1 else "runs"
+    return f"{name} passes again after {count} failed {noun}: {url}"
+
+
+def enough(runs: list[Run]) -> bool:
+    """Returns True if runs, oldest first and ending at the current run, reach back
+    past the last pass and the start of the window of the streak after it."""
+    body = [r for r in runs[:-1] if r.decided]
+    j = len(body)
+    while j > 0 and body[j - 1].failed:
+        j -= 1
+    if j == 0:
+        return False
+    anchor = body[j].created if j < len(body) else runs[-1].created
+    return body[0].created < window_start(anchor)
+
+
+def listing(api: Api, repo: str, run: dict[str, Any], created: str, page: int) -> Any:
     path = f"repos/{repo}/actions/workflows/{run['workflow_id']}/runs"
     out = api(
         path,
@@ -96,18 +162,47 @@ def earlier(api: Api, repo: str, run: dict[str, Any]) -> list[Run]:
         "-f",
         f"branch={run['head_branch']}",
         "-f",
-        f"created=<{run['created_at']}",
+        f"created={created}",
         "-F",
-        f"per_page={HISTORY}",
+        f"per_page={PAGE}",
+        "-F",
+        f"page={page}",
     )
-    runs = [parse(r) for r in json.loads(out)["workflow_runs"]]
-    return sorted(runs, key=lambda r: r.created)
+    return json.loads(out)["workflow_runs"]
+
+
+def history(
+    api: Api, repo: str, run: dict[str, Any], tail: list[Run]
+) -> tuple[list[Run], bool]:
+    """Returns the earlier runs, oldest first, then tail, and True if the runs reach
+    back far enough to decide."""
+    runs = tail
+    for page in range(1, PAGES + 1):
+        listed = listing(api, repo, run, f"<{run['created_at']}", page)
+        runs = sorted((parse(r) for r in listed), key=lambda r: r.created) + runs
+        if len(listed) < PAGE or enough(runs):
+            return runs, True
+    return runs, False
 
 
 def message(api: Api, repo: str, run: dict[str, Any]) -> str:
-    """Returns the message for run, or no text."""
-    runs = [*earlier(api, repo, run), parse(run)]
-    return decide(run["name"], run["html_url"], runs)
+    """Returns the message for the run attempt, or no text."""
+    current = parse(run)
+    tail = [current]
+    attempt = int(run.get("run_attempt") or 1)
+    if attempt > 1:
+        newer = listing(api, repo, run, f">{run['created_at']}", 1)
+        if any(parse(r).decided for r in newer):
+            return ""
+        prior = json.loads(
+            api(f"repos/{repo}/actions/runs/{run['id']}/attempts/{attempt - 1}")
+        )
+        if prior.get("conclusion") in FAILED:
+            if current.failed:
+                return ""
+            tail = [Run(current.created, prior["conclusion"]), current]
+    runs, complete = history(api, repo, run, tail)
+    return decide(run["name"], run["html_url"], runs, complete)
 
 
 def main(argv: list[str]) -> None:

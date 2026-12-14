@@ -13,22 +13,36 @@ from typing import Any
 
 import pytest
 
-from failure_streak import Run, decide, message, parse
+from failure_streak import PAGE, PAGES, Run, decide, enough, message, parse
 
 URL = "https://github.com/o/r/actions/runs/9"
+# The start of a window, so the window of a run is its minutes over 360.
 START = datetime(2026, 12, 10, tzinfo=UTC)
+TEN = timedelta(minutes=10)
 FAILED = f"Scheduled run of Relay - Queue ended in failure: {URL}"
+LETTERS = {"F": "failure", "T": "timed_out", "P": "success", "C": "cancelled"}
 
 
-def runs(conclusions: str, every: timedelta = timedelta(minutes=10)) -> list[Run]:
+def passes(n: int, noun: str = "runs") -> str:
+    return f"Relay - Queue passes again after {n} failed {noun}: {URL}"
+
+
+def runs(conclusions: str, every: timedelta = TEN) -> list[Run]:
     """Returns one run per letter, oldest first: F failed, T timed out, P passed, and
     C cancelled."""
-    names = {"F": "failure", "T": "timed_out", "P": "success", "C": "cancelled"}
-    return [Run(START + i * every, names[c]) for i, c in enumerate(conclusions)]
+    return [Run(START + i * every, LETTERS[c]) for i, c in enumerate(conclusions)]
 
 
-def last(conclusions: str, every: timedelta = timedelta(minutes=10)) -> str:
+def last(conclusions: str, every: timedelta = TEN) -> str:
     return decide("Relay - Queue", URL, runs(conclusions, every))
+
+
+def posts(series: list[Run]) -> list[tuple[int, str]]:
+    """Returns the index and the message of each run of series that posts."""
+    out = [
+        (i, decide("Relay - Queue", URL, series[: i + 1])) for i in range(len(series))
+    ]
+    return [(i, m) for i, m in out if m]
 
 
 class TestDecide:
@@ -47,18 +61,14 @@ class TestDecide:
         assert last("PFF") == ""
         assert last("PF" + "F" * 50) == ""
 
-    def test_a_streak_of_a_day_posts_once(self) -> None:
-        series = runs("P" + "F" * 144)
-        posts = [decide("Relay - Queue", URL, series[: i + 1]) for i in range(145)]
-        assert [p for p in posts if p] == [FAILED]
+    def test_a_streak_of_a_week_posts_once(self) -> None:
+        assert posts(runs("P" + "F" * 1008)) == [(1, FAILED)]
 
     def test_the_first_pass_after_a_streak_posts_the_count(self) -> None:
-        want = f"Relay - Queue passes again after 6 failed runs: {URL}"
-        assert last("PFFFFFFP") == want
+        assert last("PFFFFFFP") == passes(6)
 
     def test_one_failed_run_is_singular(self) -> None:
-        want = f"Relay - Queue passes again after 1 failed run: {URL}"
-        assert last("PFP") == want
+        assert last("PFP") == passes(1, "run")
 
     def test_a_second_pass_stays_silent(self) -> None:
         assert last("PFPP") == ""
@@ -68,34 +78,30 @@ class TestDecide:
 
     def test_a_cancelled_run_does_not_end_a_streak(self) -> None:
         assert last("PFCF") == ""
-        assert last("PFCP") == (f"Relay - Queue passes again after 1 failed run: {URL}")
+        assert last("PFCP") == passes(1, "run")
 
     def test_a_cancelled_run_does_not_post(self) -> None:
         assert last("PFC") == ""
 
-    def test_a_flapping_workflow_posts_two_times_in_the_quiet_time(self) -> None:
-        series = runs("PF" * 18)  # Six hours of runs each 10 minutes.
-        posts = [decide("Relay - Queue", URL, series[: i + 1]) for i in range(36)]
-        assert [p for p in posts if p] == [
-            FAILED,
-            f"Relay - Queue passes again after 1 failed run: {URL}",
-        ]
+    def test_a_flapping_workflow_posts_two_times_in_a_window(self) -> None:
+        # Six hours of runs each 10 minutes.
+        assert posts(runs("PF" * 18)) == [(1, FAILED), (2, passes(1, "run"))]
 
-    def test_a_flapping_workflow_posts_again_after_the_quiet_time(self) -> None:
-        series = runs("PF" * 40)
-        posts = [decide("Relay - Queue", URL, series[: i + 1]) for i in range(80)]
-        minutes = [10 * i for i, p in enumerate(posts) if p]
-        # Each failure that posts comes six hours after the pass that posted.
-        assert minutes == [10, 20, 390, 400, 770, 780]
+    def test_a_flapping_workflow_never_goes_silent(self) -> None:
+        # Five days, past any one page of history.
+        found = [i for i, _ in posts(runs("PF" * 360))]
+        assert found == [i for w in range(20) for i in (36 * w + 1, 36 * w + 2)]
 
-    def test_a_streak_that_starts_in_the_quiet_time_posts_when_it_ends(self) -> None:
-        # A short failure posts, then a long streak starts 20 minutes later.
+    def test_a_streak_after_a_short_failure_posts_in_the_next_window(self) -> None:
         series = runs("PFP" + "F" * 40)
-        posts = [decide("Relay - Queue", URL, series[: i + 1]) for i in range(43)]
-        failures = [i for i, p in enumerate(posts) if p == FAILED]
-        assert failures[0] == 1
-        # The pass at 20 minutes posts, so the streak posts six hours after it.
-        assert series[failures[1]].created - series[2].created == timedelta(hours=6)
+        assert posts(series) == [(1, FAILED), (2, passes(1, "run")), (36, FAILED)]
+        assert series[36].created == START + timedelta(hours=6)
+
+    def test_a_streak_that_posts_late_posts_its_recovery(self) -> None:
+        assert last("PFP" + "F" * 40 + "P") == passes(40)
+
+    def test_a_streak_that_never_posts_does_not_post_its_recovery(self) -> None:
+        assert last("PFPFFP") == ""
 
     def test_a_daily_workflow_posts_each_failure(self) -> None:
         day = timedelta(days=1)
@@ -104,71 +110,149 @@ class TestDecide:
         assert last("PFFF", day) == FAILED
 
     def test_a_daily_workflow_posts_when_it_passes_again(self) -> None:
-        want = f"Relay - Queue passes again after 3 failed runs: {URL}"
-        assert last("PFFFP", timedelta(days=1)) == want
+        assert last("PFFFP", timedelta(days=1)) == passes(3)
+
+    def test_a_count_without_its_start_is_a_floor(self) -> None:
+        series = runs("FFFFFP")
+        assert decide("Relay - Queue", URL, series, complete=False) == (
+            f"Relay - Queue passes again after at least 5 failed runs: {URL}"
+        )
+
+    @pytest.mark.parametrize("conclusion", ["skipped", "neutral", "action_required"])
+    def test_other_conclusions_do_not_post(self, conclusion: str) -> None:
+        assert decide("X", URL, [Run(START, conclusion)]) == ""
+
+    @pytest.mark.parametrize(
+        "pattern", ["PF", "PFF", "PFFFFFFFFP", "PFPPFFP", "FFFFFFFFFFFFFFFFFFFFFFFFFP"]
+    )
+    def test_a_decision_does_not_depend_on_how_far_back_it_reads(
+        self, pattern: str
+    ) -> None:
+        series = runs(pattern * 60)
+        for i in range(0, len(series), 7):
+            whole = decide("Relay - Queue", URL, series[: i + 1])
+            for k in range(i, -1, -1):
+                if enough(series[k : i + 1]):
+                    assert decide("Relay - Queue", URL, series[k : i + 1]) == whole
+                    break
+
+
+def stamp(t: datetime) -> str:
+    return t.isoformat().replace("+00:00", "Z")
+
+
+def created(call: tuple[str, ...]) -> str:
+    return next(a for a in call if a.startswith("created="))[len("created=") :]
 
 
 class FakeApi:
-    """Answers the run listing with runs, newest first, and records each call."""
+    """Answers the run listings and the attempt reads from a series of runs, and
+    records each call."""
 
-    def __init__(self, conclusions: list[str]) -> None:
-        self.conclusions = conclusions
+    def __init__(self, series: list[Run], prior: str = "") -> None:
+        self.series = series
+        self.prior = prior
         self.calls: list[tuple[str, ...]] = []
 
     def __call__(self, *args: str) -> str:
         self.calls.append(args)
-        listed = [
-            {
-                "created_at": (START + i * timedelta(minutes=10)).isoformat(),
-                "conclusion": c,
-            }
-            for i, c in enumerate(self.conclusions)
+        if "/attempts/" in args[0]:
+            return json.dumps({"conclusion": self.prior})
+        bound = created(args)
+        page = int(next(a for a in args if a.startswith("page="))[5:])
+        t = datetime.fromisoformat(bound[1:])
+        if bound[0] == "<":
+            match = [r for r in self.series if r.created < t]
+        else:
+            match = [r for r in self.series if r.created > t]
+        match.sort(key=lambda r: r.created, reverse=True)
+        listed = match[(page - 1) * PAGE : page * PAGE]
+        out = [
+            {"created_at": stamp(r.created), "conclusion": r.conclusion} for r in listed
         ]
-        return json.dumps({"workflow_runs": listed[::-1]})
+        return json.dumps({"workflow_runs": out})
 
 
-def current(conclusion: str, minutes: int) -> dict[str, Any]:
-    created = START + timedelta(minutes=minutes)
+def attempt(conclusion: str, at: int, n: int = 1) -> dict[str, Any]:
     return {
+        "id": 9,
+        "run_attempt": n,
         "name": "Relay - Queue",
         "html_url": URL,
         "workflow_id": 42,
         "head_branch": "main",
-        "created_at": created.isoformat().replace("+00:00", "Z"),
+        "created_at": stamp(START + at * TEN),
         "conclusion": conclusion,
     }
 
 
 class TestMessage:
-    """Tests reading the earlier runs through the API."""
+    """Tests reading the earlier runs and attempts through the API."""
 
     def test_it_lists_earlier_scheduled_runs_of_the_branch(self) -> None:
-        api = FakeApi(["success"])
-        message(api, "o/r", current("failure", 10))
+        api = FakeApi(runs("P"))
+        message(api, "o/r", attempt("failure", 1))
         [call] = api.calls
         assert call[0] == "repos/o/r/actions/workflows/42/runs"
         assert "event=schedule" in call
         assert "branch=main" in call
         assert "created=<2026-12-10T00:10:00Z" in call
-        assert "per_page=100" in call
-
-    def test_it_sorts_the_listing_oldest_first(self) -> None:
-        api = FakeApi(["success", "failure", "failure"])
-        want = f"Relay - Queue passes again after 2 failed runs: {URL}"
-        assert message(api, "o/r", current("success", 30)) == want
+        assert f"per_page={PAGE}" in call
 
     def test_a_failure_after_a_pass_posts(self) -> None:
-        assert message(FakeApi(["success"]), "o/r", current("failure", 10)) == FAILED
+        assert message(FakeApi(runs("P")), "o/r", attempt("failure", 1)) == FAILED
 
     def test_a_failure_in_a_streak_stays_silent(self) -> None:
-        api = FakeApi(["success", "failure"])
-        assert message(api, "o/r", current("failure", 20)) == ""
+        assert message(FakeApi(runs("PF")), "o/r", attempt("failure", 2)) == ""
+
+    def test_it_pages_back_to_the_last_pass(self) -> None:
+        api = FakeApi(runs("P" + "F" * 250))
+        assert message(api, "o/r", attempt("success", 251)) == passes(250)
+        assert len(api.calls) == 3
+
+    def test_it_stops_at_the_page_limit(self) -> None:
+        n = PAGE * PAGES + 50
+        api = FakeApi(runs("F" * n))
+        want = f"Relay - Queue passes again after at least {PAGE * PAGES} failed runs"
+        assert message(api, "o/r", attempt("success", n)).startswith(want)
+        assert len(api.calls) == PAGES
 
     def test_a_run_still_in_progress_counts_as_neither(self) -> None:
         run = parse({"created_at": "2026-12-10T00:00:00Z", "conclusion": None})
         assert run == Run(START, "")
 
 
-@pytest.mark.parametrize("conclusion", ["skipped", "neutral", "action_required"])
-def test_other_conclusions_do_not_post(conclusion: str) -> None:
-    assert decide("X", URL, [Run(START, conclusion)]) == ""
+class TestRerun:
+    """Tests a later attempt of a scheduled run."""
+
+    def test_a_pass_after_a_failed_attempt_that_posted_posts(self) -> None:
+        api = FakeApi(runs("P"), prior="failure")
+        assert message(api, "o/r", attempt("success", 1, n=2)) == passes(1, "run")
+        assert "repos/o/r/actions/runs/9/attempts/1" in [c[0] for c in api.calls]
+
+    def test_a_pass_after_a_failed_attempt_that_did_not_post_stays_silent(
+        self,
+    ) -> None:
+        api = FakeApi(runs("PFP"), prior="failure")
+        assert message(api, "o/r", attempt("success", 3, n=2)) == ""
+
+    def test_a_pass_counts_the_streak_before_the_failed_attempt(self) -> None:
+        api = FakeApi(runs("PFF"), prior="failure")
+        assert message(api, "o/r", attempt("success", 3, n=2)) == passes(3)
+
+    def test_a_failure_after_a_failed_attempt_does_not_post_again(self) -> None:
+        api = FakeApi(runs("P"), prior="failure")
+        assert message(api, "o/r", attempt("failure", 1, n=2)) == ""
+
+    def test_a_failure_after_a_passed_attempt_decides_as_a_new_failure(self) -> None:
+        api = FakeApi(runs("P"), prior="success")
+        assert message(api, "o/r", attempt("failure", 1, n=2)) == FAILED
+
+    def test_a_rerun_with_a_newer_decided_run_stays_silent(self) -> None:
+        api = FakeApi(runs("PFFP"), prior="failure")
+        assert message(api, "o/r", attempt("success", 2, n=2)) == ""
+        assert created(api.calls[0]) == ">2026-12-10T00:20:00Z"
+
+    def test_a_newer_run_in_progress_does_not_stop_the_rerun(self) -> None:
+        api = FakeApi([*runs("P"), Run(START + 2 * TEN, "")], prior="failure")
+        assert message(api, "o/r", attempt("success", 1, n=2)) == passes(1, "run")
