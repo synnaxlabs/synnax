@@ -104,6 +104,7 @@ cc_library(
     ],
     visibility = ["//visibility:public"],
     deps = [
+        "//client/cpp/rack",
         ":slaves",
         ":store",
         "//client/cpp:synnax",

@@ -11,11 +11,13 @@
 
 #include <string>
 
+#include "client/cpp/rack/types.gen.h"
+
 namespace driver::labjack {
 /// @brief make of LabJack devices.
 const std::string MAKE = "LabJack";
 /// @brief LabJack integration name.
-const std::string INTEGRATION_NAME = "labjack";
+const std::string INTEGRATION_NAME = ::synnax::rack::INTEGRATION_LABJACK;
 const std::string SCAN_TASK_TYPE = "labjack_scan";
 const std::string READ_TASK_TYPE = "labjack_read";
 const std::string WRITE_TASK_TYPE = "labjack_write";

@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "client/cpp/can/bus/types.gen.h"
+#include "client/cpp/rack/types.gen.h"
 #include "x/cpp/errors/errors.h"
 
 #include "driver/can/frame.h"
@@ -24,7 +25,7 @@
 
 namespace driver::can {
 /// @brief INTEGRATION_NAME is the name of the CAN integration.
-const std::string INTEGRATION_NAME = "can";
+const std::string INTEGRATION_NAME = ::synnax::rack::INTEGRATION_CAN;
 
 /// @brief READ_TASK_TYPE is the type of the task that reads ICD messages from the
 /// frames of a CAN bus.

@@ -16,6 +16,7 @@
 #include <utility>
 #include <vector>
 
+#include "client/cpp/rack/types.gen.h"
 #include "client/cpp/task/task.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/telem/telem.h"
@@ -27,7 +28,7 @@
 
 namespace driver::arc {
 /// @brief integration name for arc runtime.
-const std::string INTEGRATION_NAME = "arc";
+const std::string INTEGRATION_NAME = ::synnax::rack::INTEGRATION_ARC;
 /// @brief task type for arc runtime tasks.
 const std::string TASK_TYPE = "arc";
 

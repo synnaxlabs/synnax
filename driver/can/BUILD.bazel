@@ -121,6 +121,7 @@ cc_library(
     ],
     visibility = ["//visibility:public"],
     deps = [
+        "//client/cpp/rack",
         ":frame",
         "//client/cpp/bus",
         "//client/cpp/can",

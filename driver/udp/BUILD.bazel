@@ -53,6 +53,7 @@ cc_library(
     hdrs = ["udp.h"],
     visibility = ["//visibility:public"],
     deps = [
+        "//client/cpp/rack",
         ":udp",
         "//client/cpp:synnax",
         "//client/cpp/udp",

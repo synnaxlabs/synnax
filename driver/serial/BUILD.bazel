@@ -92,6 +92,7 @@ cc_library(
     hdrs = ["serial.h"],
     visibility = ["//visibility:public"],
     deps = [
+        "//client/cpp/rack",
         ":ports",
         ":serial",
         "//client/cpp:synnax",

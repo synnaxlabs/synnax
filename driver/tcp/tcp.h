@@ -13,6 +13,7 @@
 #include <string>
 #include <utility>
 
+#include "client/cpp/rack/types.gen.h"
 #include "client/cpp/synnax.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/net/json.gen.h"
@@ -25,7 +26,7 @@
 
 namespace driver::tcp {
 /// @brief INTEGRATION_NAME is the name of the TCP integration.
-const std::string INTEGRATION_NAME = "tcp";
+const std::string INTEGRATION_NAME = ::synnax::rack::INTEGRATION_TCP;
 
 /// @brief READ_TASK_TYPE is the type of the task that reads ICD messages from a TCP
 /// device.

@@ -77,6 +77,22 @@ TEST(ArgsTest, RejectBothIntegrationFlags) {
     );
 }
 
+/// @brief it should fail on a value of --enable-integrations that is no integration.
+TEST(ArgsTest, RejectUnknownEnabledIntegration) {
+    x::errors::Error err;
+    load({"--enable-integrations", "http,nope"}, err);
+    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+    EXPECT_NE(err.data().find("\"nope\" is not an integration"), std::string::npos);
+}
+
+/// @brief it should fail on a value of --disable-integrations that is no integration.
+TEST(ArgsTest, RejectUnknownDisabledIntegration) {
+    x::errors::Error err;
+    load({"--disable-integrations", "nope"}, err);
+    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+    EXPECT_NE(err.data().find("\"nope\" is not an integration"), std::string::npos);
+}
+
 /// @brief it should wait for the Core for three hours before its first run by default.
 TEST(ArgsTest, StartupTimeoutDefault) {
     EXPECT_EQ(Config{}.retry.startup_timeout, 3 * x::telem::HOUR);
