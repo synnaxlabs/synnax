@@ -19,7 +19,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api"
 	grpcport "github.com/synnaxlabs/synnax/pkg/transport/grpc/serial/port"
 	. "github.com/synnaxlabs/x/testutil"
-	"google.golang.org/grpc"
 )
 
 var (
@@ -34,13 +33,7 @@ func TestPort(t *testing.T) {
 
 var _ = BeforeSuite(func() {
 	ShouldNotLeakGoroutines()
-	var pool *fgrpc.Pool
-	addr := StartServer(func(reg grpc.ServiceRegistrar, p *fgrpc.Pool) {
-		grpcport.New(&transport, api.NewErrorCodec()).BindTo(reg)
-		pool = p
-	})
-	conn = MustSucceed(pool.Acquire(addr))
-	DeferCleanup(conn.Release)
+	conn = Connect(grpcport.New(&transport, api.NewErrorCodec()).BindTo)
 })
 
 var _ = ShouldNotLeakGoroutinesPerSpec()

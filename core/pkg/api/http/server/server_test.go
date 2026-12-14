@@ -31,7 +31,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/http"
-	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -40,11 +39,6 @@ import (
 var (
 	serverType = resource.ID{Type: resource.TypeHTTPServer}
 	statusType = resource.ID{Type: resource.TypeStatus}
-	allWrites  = []access.Action{
-		access.ActionCreate,
-		access.ActionUpdate,
-		access.ActionDelete,
-	}
 )
 
 var _ = Describe("Service", func() {
@@ -77,7 +71,7 @@ var _ = Describe("Service", func() {
 	// grantWrites lets u write any HTTP server, its status, and the rack it sits on.
 	grantWrites := func(ctx SpecContext, r rack.Key) {
 		GinkgoHelper()
-		testutil.Grant(ctx, db, svc, u, allWrites, serverType, statusType)
+		testutil.Grant(ctx, db, svc, u, testutil.Writes(), serverType, statusType)
 		testutil.Grant(
 			ctx,
 			db,
@@ -428,16 +422,7 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Create", func() {
-		It("Should fail a replay of a record that no longer exists", func(
-			ctx SpecContext,
-		) {
-			tx := DeferClose(db.OpenTx())
-			Expect(apiSvc.Replay().Retrieve(
-				ctx,
-				tx,
-				gorp.IdempotencyRecord[uuid.UUID]{Keys: []uuid.UUID{uuid.New()}},
-			)).Error().To(MatchError(query.ErrNotFound))
-		})
+		testutil.ItFailsMissingReplay(&db, &apiSvc)
 
 		It(
 			"Should replay a create that carries an idempotency key",
@@ -500,7 +485,7 @@ var _ = Describe("Service", func() {
 		It("Should reject the request without update access on the rack", func(
 			ctx SpecContext,
 		) {
-			testutil.Grant(ctx, db, svc, u, allWrites, serverType, statusType)
+			testutil.Grant(ctx, db, svc, u, testutil.Writes(), serverType, statusType)
 			s := newServer()
 			Expect(create(
 				testutil.AuthedCtx(ctx, u),

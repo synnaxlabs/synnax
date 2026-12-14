@@ -144,12 +144,14 @@ Each operation is a method on the client.
 | Python     | [`synnax`](https://pypi.org/project/synnax/) on PyPI                            | Python 3.13 or later on Linux, macOS, or Windows           |
 | TypeScript | [`@synnaxlabs/client`](https://www.npmjs.com/package/@synnaxlabs/client) on npm | Node.js 22.20, 24.5, 26, or later, a browser, Deno, or Bun |
 
-The TypeScript client is an ES module only. It works the same in Node.js and in a
-browser.
+The TypeScript client is an ES module only. In the supported Node.js versions,
+`require()` also loads it. It works the same in Node.js and in a browser.
 
 The Python client follows [SPEC 0](https://scientific-python.org/specs/spec-0000/), the
 support schedule of NumPy, pandas, and SciPy. Each Python version gets support for three
-years after its first release. The client supports Python 3.13, 3.14, and 3.15.
+years after its first release. The client supports Python 3.13, 3.14, and 3.15. It also
+supports each minor release of NumPy and pandas from the last two years that has wheels
+for your Python version and platform.
 
 Use a client with the same major and minor version as your Core. The patch version can
 differ. For example, use client <Releases.Version train /> with Core <Releases.Version
@@ -201,8 +203,8 @@ The TypeScript client supports:
 - **TypeScript** -> each version less than two years old. Set `moduleResolution` to
   `bundler` or `nodenext`, and set `lib` and `target` to `ES2024` or later.
 - **Browsers** -> each version that is
-  [Baseline Widely available](https://web.dev/baseline), and at least Chrome 122,
-  Firefox 127, or Safari 17.4.
+  [Baseline Widely available](https://web.dev/baseline), and at least Chrome, Chrome for
+  Android, or Edge 122, Firefox 127, or Safari or iOS Safari 17.4.
 - **Deno and Bun** -> the latest stable release. Deno needs the `--allow-net` and
   `--allow-env=NODE_ENV` flags, and the flags in
   [connect to Synnax Desktop](/reference/client/connect#connect-to-synnax-desktop) to
@@ -215,6 +217,22 @@ The TypeScript client supports:
   [environment variables](/reference/client/connect#connect-with-environment-variables)
   or find Synnax Desktop. `caCert` in a renderer throws a `ValidationError`. To trust a
   CA certificate of your own, connect from the main process.
+
+We test the client on these platforms. Each pull request that changes the client or the
+Core runs the tests in the second column. A nightly run also runs the tests in the third
+column. Only Linux x64 runs the tests that connect to a Core.
+
+| Platform               | Each pull request                                               | Nightly                                               |
+| ---------------------- | --------------------------------------------------------------- | ----------------------------------------------------- |
+| Linux x64              | Node.js 22, 24, and 26, Deno, Bun, Electron, and three browsers | The latest Deno, Bun, and Electron                    |
+| Linux ARM64            | None                                                            | Node.js 26 and three browsers                         |
+| macOS on Apple silicon | None                                                            | Node.js 22, 24, and 26, Deno, Bun, and three browsers |
+| Windows x64            | None                                                            | Node.js 22, 24, and 26, Deno, Bun, and three browsers |
+| Windows ARM64          | None                                                            | Node.js 26 and three browsers                         |
+
+The Node.js tests include the oldest supported releases, 22.20 and 24.5. The Electron
+test on each pull request uses Electron 39. The browsers are Chromium, Firefox, and
+WebKit.
 
 The TypeScript client does not support:
 

@@ -42,7 +42,11 @@ var _ = Describe("CAN cut", func() {
 	It("Should point a policy on a legacy CAN device at the moved bus", func(
 		ctx SpecContext,
 	) {
-		policyKey := storeRetrievePolicy(ctx, node.DB, device.ResourceID(key.String()))
+		policyKey := storeRetrievePolicy(
+			ctx,
+			node.DB,
+			device.Device{Key: key.String()}.ResourceID(),
+		)
 		layer := MustOpenContext(svclayer.Open(ctx, node))
 		Expect(policyObjects(ctx, layer, node.DB, policyKey)).To(Equal([]resource.ID{
 			canbus.ResourceID(key),

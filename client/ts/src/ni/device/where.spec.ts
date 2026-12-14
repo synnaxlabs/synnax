@@ -23,6 +23,7 @@ describe("Where", () => {
       let racks = new Map<number, number>();
       const keys = new Map<string, string>();
       const serials = new Map<string, string>();
+      const chassis = new Map<string, string>();
       return {
         client,
         target: "/ni/device/retrieve",
@@ -38,11 +39,29 @@ describe("Where", () => {
           records.forEach(([, { serial }]) => {
             if (serial != null) serials.set(serial, `${serial}_${run}`);
           });
+          const holders = new Map<string, number>();
+          records.forEach(([, d]) => {
+            if (d.chassis != null) holders.set(d.chassis, racks.get(d.rack) ?? d.rack);
+          });
+          const created = await client.ni.chassis.create(
+            [...holders].map(([key, rack]) => ({
+              rack,
+              name: `where-chassis-${key}`,
+              resourceName: uuid.create(),
+              model: "cDAQ-9178",
+            })),
+          );
+          [...holders.keys()].forEach((key, i) => chassis.set(key, created[i].key));
           return {
             keys: new Map(
               records.map(([alias, d]) => [alias, keys.get(d.key) ?? d.key]),
             ),
-            values: new Map<unknown, unknown>([...racks, ...keys, ...serials]),
+            values: new Map<unknown, unknown>([
+              ...racks,
+              ...keys,
+              ...serials,
+              ...chassis,
+            ]),
           };
         },
         write: async (records) => {
@@ -51,6 +70,7 @@ describe("Where", () => {
               ...d,
               key: keys.get(d.key),
               rack: racks.get(d.rack) ?? d.rack,
+              ...(d.chassis != null && { chassis: chassis.get(d.chassis) }),
               ...(d.serial != null && { serial: serials.get(d.serial) }),
             })),
           );

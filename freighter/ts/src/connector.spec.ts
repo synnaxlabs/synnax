@@ -1032,7 +1032,7 @@ describe("viaTLSProxy", () => {
     const init = { method: "POST", body: new Uint8Array(), headers: {} };
     await expect(
       proxied.fetch("https://core.lan:9090/api/v1/x?a=1", init),
-    ).rejects.toThrow();
+    ).rejects.toThrow("Failed to fetch");
     expect(targets).toEqual([
       "http://127.0.0.1:5000/secret/core.lan/9090/api/v1/x?a=1",
     ]);
@@ -1042,7 +1042,7 @@ describe("viaTLSProxy", () => {
     const { connector, targets } = recorder();
     await expect(
       viaTLSProxy(`${PROXY}/`, connector).dial("wss://[::1]/api/v1/stream", {}),
-    ).rejects.toThrow();
+    ).rejects.toThrow("closed");
     expect(targets).toEqual([
       "ws://127.0.0.1:5000/secret/%5B%3A%3A1%5D/443/api/v1/stream",
     ]);
@@ -1051,7 +1051,7 @@ describe("viaTLSProxy", () => {
   it("should send through an https proxy as wss", async () => {
     const { connector, targets } = recorder();
     const proxied = viaTLSProxy("https://proxy.lan/p", connector);
-    await expect(proxied.dial("wss://core:9090/s", {})).rejects.toThrow();
+    await expect(proxied.dial("wss://core:9090/s", {})).rejects.toThrow("closed");
     expect(targets).toEqual(["wss://proxy.lan/p/core/9090/s"]);
   });
 

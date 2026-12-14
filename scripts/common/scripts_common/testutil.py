@@ -7,13 +7,15 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-"""Fakes of `gh` and Vercel Blob for tests that run repository scripts."""
+"""Fakes of `gh` and Vercel Blob, and scratch Git repositories, for tests that run
+repository scripts."""
 
 import json
 import subprocess
 import sys
 import threading
 import urllib.parse
+from collections.abc import Mapping
 from dataclasses import dataclass
 from fnmatch import fnmatchcase
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -26,6 +28,20 @@ _FAILURES = "failures.json"
 _INPUTS = "inputs.jsonl"
 _SEQUENCES = "sequences.json"
 _FAIL = "__fake_gh_fail__"
+
+
+def git(cwd: Path, *args: str, env: Mapping[str, str] | None = None) -> str:
+    """Runs git in cwd, checks that it succeeds, and returns its stripped output."""
+    return subprocess.run(
+        ["git", *args], cwd=cwd, env=env, check=True, capture_output=True, text=True
+    ).stdout.strip()
+
+
+def init_repo(path: Path) -> None:
+    """Makes path a Git repository on main with a commit identity."""
+    git(path, "init", "-q", "-b", "main")
+    git(path, "config", "user.email", "ci@synnaxlabs.com")
+    git(path, "config", "user.name", "ci")
 
 
 class FakeGH:

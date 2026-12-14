@@ -67,6 +67,19 @@ protected:
     void TearDown() override { std::filesystem::remove_all(this->dir); }
 };
 
+/// @brief it should keep a directory with files through the default directory sync
+/// of a Disk, and remove a file through its default remove.
+TEST_F(FileTest, DiskSyncsADirectoryAndRemovesAFile) {
+    const auto path = this->dir / "file";
+    std::ofstream(path) << "data";
+    const x::fs::Disk disk;
+    ASSERT_NIL(disk.sync_dir(this->dir));
+    ASSERT_TRUE(std::filesystem::exists(path));
+    ASSERT_NIL(disk.remove(path));
+    ASSERT_FALSE(std::filesystem::exists(path));
+    ASSERT_TRUE(std::filesystem::exists(this->dir));
+}
+
 /// @brief it should append data after the data already in the file.
 TEST_F(FileTest, AppendsAndSyncs) {
     const auto path = this->dir / "a";

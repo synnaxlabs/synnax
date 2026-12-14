@@ -198,6 +198,26 @@ var _ = Describe("Plugin", func() {
 			},
 		)
 
+		It("Should hold an enum that drops unknown values as strings", func() {
+			resp := MustGenerate(`
+				@go output "core/pkg/service/thing"
+				@pb
+
+				Port enum {
+					dio0 = "DIO0"
+
+					@unknown drop
+				}
+
+				Thing struct {
+					ports Port[]
+				}
+			`, "thing", loader, p)
+			ExpectContent(resp, "thing/pb/thing.proto").
+				ToContain("repeated string ports = 1;").
+				ToNotContain("enum Port")
+		})
+
 		It("Should key a map by a string for a string enum key", func() {
 			resp := MustGenerate(`
 				@go output "core/pkg/service/thing"
