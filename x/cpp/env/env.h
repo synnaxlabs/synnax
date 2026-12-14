@@ -45,6 +45,9 @@ class Parser {
         } else if constexpr (std::is_floating_point_v<T>) {
             std::size_t end = 0;
             const auto parsed = std::stold(value, &end);
+            while (end < value.size() &&
+                   std::isspace(static_cast<unsigned char>(value[end])))
+                ++end;
             if (end != value.size())
                 throw std::invalid_argument("value is not a number");
             return static_cast<T>(parsed);

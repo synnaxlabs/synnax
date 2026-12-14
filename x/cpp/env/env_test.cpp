@@ -69,6 +69,15 @@ TEST_F(XEnvTest, RejectFloatWithTrailingText) {
     unset("TEST_TRAILING_FLOAT");
 }
 
+/// @brief it should read a float followed by whitespace.
+TEST_F(XEnvTest, LoadFloatWithTrailingWhitespace) {
+    set("TEST_TRAILING_SPACE_FLOAT", "30 \r");
+    Parser parser;
+    EXPECT_EQ(parser.field("TEST_TRAILING_SPACE_FLOAT", 10.0), 30.0);
+    ASSERT_NIL(parser.error());
+    unset("TEST_TRAILING_SPACE_FLOAT");
+}
+
 /// @brief it should tell an unset variable from one set to the default.
 TEST_F(XEnvTest, LoadOptional) {
     Parser parser;
