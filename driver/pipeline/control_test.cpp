@@ -216,7 +216,8 @@ TEST(ControlPipeline, SetChannelsWhileWaitingForCore) {
         }
     );
     control.start();
-    ASSERT_EVENTUALLY_NIL(control.set_channels({2}));
+    ASSERT_EVENTUALLY_GE(sink->core_waits.load(), 1);
+    ASSERT_NIL(control.set_channels({2}));
     const auto opens = factory->streamer_opens.load();
     ASSERT_EVENTUALLY_GE(factory->streamer_opens.load(), opens + 1);
     control.stop();
