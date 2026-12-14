@@ -58,11 +58,12 @@ if [ ${#peers[@]} -gt 0 ]; then
 fi
 pnpm --dir "$work" add --reporter=silent "typescript@$oldest"
 
-# Wildcard exports such as ./dist/* name files, not entry points.
+# Wildcard exports such as ./dist/* and the ./package.json export name files, not entry
+# points.
 node -e '
 const [manifest, name] = process.argv.slice(1);
 Object.keys(require(manifest).exports)
-  .filter((key) => !key.includes("*"))
+  .filter((key) => !key.includes("*") && !key.endsWith(".json"))
   .forEach((key, i) =>
     console.log("export * as e" + i + " from " + JSON.stringify(name + key.slice(1))),
   );

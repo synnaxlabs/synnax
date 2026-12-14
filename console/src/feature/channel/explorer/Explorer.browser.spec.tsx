@@ -228,6 +228,7 @@ describe("channel explorer", () => {
     it.each(view.CHANNEL_LAYOUTS)(
       "should say in the %s layout that no channels match a filter of a deleted group, and clear it",
       async (layout) => {
+        await createGrouped();
         const gone = await createChannelGroup(client);
         const shown = await createView(layout, { within: [gone.key] });
         await client.groups.delete(gone.key);
@@ -236,6 +237,11 @@ describe("channel explorer", () => {
         await screen.findByText("No channels match the filter");
         fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
         await waitFor(() => expect(screen.queryByText("Deleted group")).toBeNull());
+        await waitFor(() => expect(screen.queryByText(/^No channels/)).toBeNull());
+        await waitFor(async () => {
+          const stored = await createTestClient().views.retrieve(shown.key);
+          expect(stored.where).toBeUndefined();
+        });
       },
     );
   });
