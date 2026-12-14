@@ -10,6 +10,7 @@
 package auth_test
 
 import (
+	"slices"
 	"testing"
 	"time"
 	"uuid"
@@ -25,17 +26,19 @@ import (
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
 
-// BenchmarkAuthenticate measures the check of a session token that each request runs.
-func BenchmarkAuthenticate(b *testing.B) {
+// openAuthBench opens a session service over a new database, and logs in a user whose
+// password is "secret" and username is "bench".
+func openAuthBench(b *testing.B) *auth.Service {
+	b.Helper()
 	msgpack.RegisterUUID()
 	ctx := b.Context()
 	db := gorp.Wrap(memkv.New())
-	stop := testutil.GoRun(ctx, db.Run)
-	closers := []func() error{db.Close, stop}
+	closers := make([]func() error, 0, 5)
+	closers = append(closers, db.Close, testutil.GoRun(ctx, db.Run))
 	b.Cleanup(func() {
 		errs := make([]error, 0, len(closers))
-		for i := len(closers) - 1; i >= 0; i-- {
-			errs = append(errs, closers[i]())
+		for _, c := range slices.Backward(closers) {
+			errs = append(errs, c())
 		}
 		if err := errors.Join(errs...); err != nil {
 			b.Error(err)
@@ -79,6 +82,13 @@ func BenchmarkAuthenticate(b *testing.B) {
 	}); err != nil {
 		b.Fatal(err)
 	}
+	return svc
+}
+
+// BenchmarkAuthenticate measures the check of a session token that each request runs.
+func BenchmarkAuthenticate(b *testing.B) {
+	svc := openAuthBench(b)
+	ctx := b.Context()
 	_, token, err := svc.LogIn(ctx, auth.Proof{Variant: auth.PasswordProof{
 		Credentials: auth.Credentials{Username: "bench", Password: "secret"},
 	}})
