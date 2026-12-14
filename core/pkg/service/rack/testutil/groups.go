@@ -30,7 +30,7 @@ type Groups[K, A any] struct {
 	// Racks creates the rack that the specs move entries to.
 	Racks *rack.Service
 	// Create creates an entry in the group g, or in no group when g is nil, and returns
-	// its key and its rack.
+	// its key and its rack. It returns zero values with an error.
 	Create func(ctx context.Context, g *group.Key) (K, rack.Key, error)
 	// Apply applies acts to the entry with the given key.
 	Apply func(ctx context.Context, key K, acts ...A) error
@@ -65,8 +65,7 @@ func (g Groups[K, A]) keepUnderRack(ctx context.Context) {
 	gomega.Expect(g.Group(ctx, key)).To(gomega.Equal(&under))
 	notUnder := gomega.MatchError(gomega.ContainSubstring("does not sit under rack"))
 	gomega.Expect(g.Apply(ctx, key, g.Set("group", top))).To(notUnder)
-	_, _, err := g.Create(ctx, &top)
-	gomega.Expect(err).To(notUnder)
+	gomega.Expect(g.Create(ctx, &top)).Error().To(notUnder)
 }
 
 func (g Groups[K, A]) leaveOnRackMove(ctx context.Context) {
