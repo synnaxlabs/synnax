@@ -33,7 +33,7 @@ class Process:
         stop_timeout: float = _STOP_TIMEOUT,
         outage: Mapping[str, str | int | float] | None = None,
     ) -> None:
-        """Starts a Driver that runs its default integrations, except NI where it runs NI.
+        """Starts a Driver that runs its default integrations except NI.
 
         :param stop_timeout: Seconds stop waits for the Driver before it kills it.
         :param outage: The outage section of the Driver config, such as
