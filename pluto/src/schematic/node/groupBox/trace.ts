@@ -72,15 +72,35 @@ TraceContext.displayName = "GroupBox.TraceContext";
 /** WALL is the width of the wall along a shape that draws no stroke. */
 const WALL = 1.5;
 
+/** CLOSED are the shapes whose edge always closes on itself. */
+const CLOSED = new Set(["rect", "circle", "ellipse", "polygon"]);
+
 /**
- * traceOf follows the edge of each shape that svg draws, in the units of its view box:
- * a ring for each part of a shape that its path draws without a jump. A ring keeps
- * half the width of its shape's stroke as its wall, since a custom outline keeps the
- * width of its strokes when it stretches.
+ * walls returns whether el draws a wall: a shape whose edge closes on itself, as each
+ * subpath of a path that ends in a close does, and that paints its fill or its stroke.
+ * A line or an open path has no inside, so it bounds nothing.
+ */
+const walls = (el: SVGGeometryElement): boolean => {
+  const style = getComputedStyle(el);
+  if (style.fill === "none" && style.stroke === "none") return false;
+  if (CLOSED.has(el.tagName)) return true;
+  if (el.tagName !== "path") return false;
+  const subpaths = (el.getAttribute("d") ?? "")
+    .split(/(?=[Mm])/)
+    .map((sub) => sub.trim())
+    .filter((sub) => sub !== "");
+  return subpaths.length > 0 && subpaths.every((sub) => /[Zz]$/.test(sub));
+};
+
+/**
+ * traceOf follows the edge of each shape of svg that draws a wall, in the units of its
+ * view box: a ring for each part of a shape that its path draws without a jump. A ring
+ * keeps half the width of its shape's stroke as its wall, since a custom outline keeps
+ * the width of its strokes when it stretches.
  * @returns the trace, or null when svg is not on the page or has no view box.
  */
 export const traceOf = (svg: SVGSVGElement): Trace | null => {
-  const drawn = shapesOf(svg);
+  const drawn = shapesOf(svg, { keep: walls });
   if (drawn == null) return null;
   const rings = drawn.shapes.flatMap(({ el, runs }): Ring[] => {
     const style = getComputedStyle(el);
