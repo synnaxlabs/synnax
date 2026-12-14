@@ -12,6 +12,7 @@ package cesium_test
 import (
 	"context"
 	"fmt"
+	"math"
 	"math/rand/v2"
 	"os"
 	"sync"
@@ -199,6 +200,86 @@ func (f noRootSyncFS) SyncDir(name string) error {
 	return f.FS.SyncDir(name)
 }
 
+// fillingDisk is full from the write number from of its process on. The first write
+// that
+// fails keeps half of its bytes.
+type fillingDisk struct {
+	mu           sync.Mutex
+	from, writes int
+}
+
+// write returns how many of n bytes the next write keeps, and whether it fails.
+func (d *fillingDisk) write(n int) (kept int, full bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.writes++
+	if d.writes < d.from {
+		return n, false
+	}
+	if d.writes == d.from {
+		return n / 2, true
+	}
+	return 0, true
+}
+
+// full reports whether a write failed.
+func (d *fillingDisk) full() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.writes >= d.from
+}
+
+// makeRoom lets each later write pass.
+func (d *fillingDisk) makeRoom() {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.from = math.MaxInt
+}
+
+type fillingFS struct {
+	xfs.FS
+	d *fillingDisk
+}
+
+func (f fillingFS) Open(name string, flag int) (xfs.File, error) {
+	file, err := f.FS.Open(name, flag)
+	if err != nil {
+		return nil, err
+	}
+	return fillingFile{File: file, d: f.d}, nil
+}
+
+func (f fillingFS) Sub(name string) (xfs.FS, error) {
+	sub, err := f.FS.Sub(name)
+	if err != nil {
+		return nil, err
+	}
+	return fillingFS{FS: sub, d: f.d}, nil
+}
+
+type fillingFile struct {
+	xfs.File
+	d *fillingDisk
+}
+
+func (f fillingFile) Write(b []byte) (int, error) {
+	kept, full := f.d.write(len(b))
+	n, err := f.File.Write(b[:kept])
+	if full {
+		err = errors.Join(err, syscall.ENOSPC)
+	}
+	return n, err
+}
+
+func (f fillingFile) WriteAt(b []byte, off int64) (int, error) {
+	kept, full := f.d.write(len(b))
+	n, err := f.File.WriteAt(b[:kept], off)
+	if full {
+		err = errors.Join(err, syscall.ENOSPC)
+	}
+	return n, err
+}
+
 // headerImage is the disk after a power loss, and the samples that were acked before.
 type headerImage struct {
 	disk  *fault.FS
@@ -258,17 +339,56 @@ var headerChannel = cesium.Channel{
 	DataType: telem.TimestampT,
 }
 
-func openHeaderDB(ctx context.Context, fs xfs.FS) (*cesium.DB, error) {
-	return cesium.Open(
-		ctx,
-		"",
+// steadyExecutor runs the steps of a DB, and lets a caller wait until none runs. The
+// log writes a mark after an entry only when no other entry waits, so the number of
+// entries that fit in a log depends on time. A caller that waits after each entry gives
+// the same number to each process.
+type steadyExecutor struct {
+	mu      sync.Mutex
+	ended   *sync.Cond
+	running int
+}
+
+func newSteadyExecutor() *steadyExecutor {
+	e := &steadyExecutor{}
+	e.ended = sync.NewCond(&e.mu)
+	return e
+}
+
+func (e *steadyExecutor) run(f func()) {
+	e.mu.Lock()
+	e.running++
+	e.mu.Unlock()
+	go func() {
+		f()
+		e.mu.Lock()
+		defer e.mu.Unlock()
+		e.running--
+		e.ended.Broadcast()
+	}()
+}
+
+func (e *steadyExecutor) wait() {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for e.running > 0 {
+		e.ended.Wait()
+	}
+}
+
+func openHeaderDB(
+	ctx context.Context,
+	fs xfs.FS,
+	opts ...cesium.Option,
+) (*cesium.DB, error) {
+	return cesium.Open(ctx, "", append([]cesium.Option{
 		cesium.WithFS(fs),
 		cesium.WithPointerLog(),
 		cesium.WithRandom(rand.NewPCG(1, 2)),
 		cesium.WithLogDeleteReserve(log.MinDeleteReserve),
 		cesium.WithLogFileSize(telem.Size(log.MinFileSizeAt(log.MinDeleteReserve))),
 		cesium.WithErrorHandler(func(error) {}),
-	)
+	}, opts...)...)
 }
 
 // commitHeaderClock opens a writer of the clock, then commits and syncs one sample for
@@ -325,6 +445,60 @@ func storedSeconds(ctx context.Context, db *cesium.DB) (int64, error) {
 	return n, nil
 }
 
+// steadyDisk returns the disk of a process that committed count samples and then
+// stopped
+// clean or lost its power.
+func steadyDisk(ctx context.Context, count int64, clean bool) *fault.FS {
+	GinkgoHelper()
+	var (
+		disk  = MustSucceed(fault.New(fault.Config{}))
+		e     = newSteadyExecutor()
+		db    = MustSucceed(openHeaderDB(ctx, disk, cesium.WithExecutor(e.run)))
+		stop  = GoRun(ctx, db.Run)
+		acked int64
+	)
+	Expect(db.CreateChannel(ctx, headerChannel)).To(Succeed())
+	Expect(commitHeaderClock(ctx, db, 1, func() bool {
+		return acked == count
+	}, func(n int64) {
+		acked = n
+		e.wait()
+	})).To(Succeed())
+	lost := MustSucceed(disk.Crash(fault.CrashConfig{}))
+	Expect(errors.Join(stop(), db.Close())).To(Succeed())
+	if clean {
+		return disk
+	}
+	return lost
+}
+
+// nextLogLive reports whether log 2 on disk has a header.
+func nextLogLive(disk xfs.FS) bool {
+	GinkgoHelper()
+	if !MustSucceed(disk.Exists(log.Name(2))) {
+		return false
+	}
+	db, ok := log.HeaderDB(MustSucceed(xfs.ReadFile(disk, log.Name(2))))
+	return ok && db != 0
+}
+
+// goesOn opens the DB on disk, which must hold acked samples, commits three more, and
+// opens it again.
+func goesOn(ctx context.Context, disk xfs.FS, acked int64) {
+	GinkgoHelper()
+	db := MustSucceed(openHeaderDB(ctx, disk))
+	Expect(storedSeconds(ctx, db)).To(Equal(acked))
+	stop := GoRun(ctx, db.Run)
+	end := acked + 3
+	Expect(commitHeaderClock(ctx, db, acked+1, func() bool {
+		return acked == end
+	}, func(n int64) { acked = n })).To(Succeed())
+	Expect(errors.Join(stop(), db.Close())).To(Succeed())
+	db = MustSucceed(openHeaderDB(ctx, disk))
+	Expect(storedSeconds(ctx, db)).To(Equal(end))
+	Expect(db.Close()).To(Succeed())
+}
+
 // failure returns why the DB on the image is wrong, or no text.
 func (i headerImage) failure(ctx context.Context) string {
 	GinkgoHelper()
@@ -359,6 +533,13 @@ type headerCase struct {
 	// noSync makes each sync of the root fail for the next process, which can then
 	// refuse to open.
 	noSync bool
+	// steady gives the process the same number of entries in log 1 as each other steady
+	// process. An earlier process is always steady.
+	steady bool
+	// switched is true when the earlier process leaves log 2 live. The process that
+	// finds the full disk then refuses to open, since an open writes the header of the
+	// live log again.
+	switched bool
 }
 
 // headerResult is what the images of a headerCase show.
@@ -418,31 +599,40 @@ func (c headerCase) reopen(
 
 func (c headerCase) run(ctx context.Context) headerResult {
 	GinkgoHelper()
+	disk := MustSucceed(fault.New(fault.Config{}))
+	if c.before > 0 {
+		disk = steadyDisk(ctx, c.before, true)
+	}
 	var (
-		disk = MustSucceed(fault.New(fault.Config{}))
 		h    = &headerFault{at: c.at, kept: c.kept, kill: c.kill, dir: c.dir}
 		im   = &headerImages{disk: disk, armed: h.hasFailed, phase: "first"}
 		out  = headerResult{acked: c.before}
+		opts []cesium.Option
+		wait = func() {}
 	)
-	if c.before > 0 {
-		db := MustSucceed(openHeaderDB(ctx, disk))
-		stop := GoRun(ctx, db.Run)
-		Expect(db.CreateChannel(ctx, headerChannel)).To(Succeed())
-		Expect(commitHeaderClock(ctx, db, 1, func() bool {
-			return im.acked.Load() == c.before
-		}, im.acked.Store)).To(Succeed())
-		Expect(errors.Join(stop(), db.Close())).To(Succeed())
+	if c.steady {
+		e := newSteadyExecutor()
+		opts, wait = append(opts, cesium.WithExecutor(e.run)), e.wait
 	}
-	db := MustSucceed(openHeaderDB(ctx, headerFaultFS{
+	im.acked.Store(c.before)
+	db, err := openHeaderDB(ctx, headerFaultFS{
 		FS: &snapFS{inner: disk, onEvent: im.take},
 		h:  h,
-	}))
+	}, opts...)
+	if c.switched {
+		Expect(err).To(MatchError(syscall.ENOSPC))
+		out.full = true
+		list := c.reopen(ctx, disk, im)
+		out.images, out.failures = len(list), c.failures(ctx, list)
+		return out
+	}
+	Expect(err).ToNot(HaveOccurred())
 	stop := GoRun(ctx, db.Run)
 	if c.before == 0 {
 		Expect(db.CreateChannel(ctx, headerChannel)).To(Succeed())
 	}
 	after, commits := 0, 0
-	err := commitHeaderClock(ctx, db, c.before+1, func() bool {
+	err = commitHeaderClock(ctx, db, c.before+1, func() bool {
 		commits++
 		if h.hasFailed() {
 			after++
@@ -453,6 +643,7 @@ func (c headerCase) run(ctx context.Context) headerResult {
 			out.acked = n
 		}
 		im.acked.Store(n)
+		wait()
 	})
 	out.full = h.hasFailed()
 	// A dead process, or a log whose directory sync failed, closes with its error.
@@ -560,7 +751,9 @@ var _ = Describe("Check: a full disk at the header of the next log", func() {
 	DescribeTable("Should do so when the process that finds the full disk writes no "+
 		"frame after the clean stop of the one before it",
 		func(ctx SpecContext, dir, noSync bool) {
-			full := headerCase{at: log.HeaderCopy, kill: 1}.run(ctx).acked
+			full := headerCase{
+				at: log.HeaderCopy, kill: 1, steady: true,
+			}.run(ctx).acked
 			var (
 				failures []string
 				first    int
@@ -573,9 +766,9 @@ var _ = Describe("Check: a full disk at the header of the next log", func() {
 						dir:    dir,
 						before: before,
 						noSync: noSync,
+						steady: true,
 					}
 					r := c.run(ctx)
-					// An earlier process that switched leaves no header to fail.
 					if r.full && r.acked == before {
 						first++
 					}
@@ -592,5 +785,68 @@ var _ = Describe("Check: a full disk at the header of the next log", func() {
 		Entry("and its directory sync fails", true, false),
 		Entry("and dies, and the next process cannot sync the root", false, true),
 		Entry("and its directory sync fails, as for the next process", true, true),
+	)
+
+	DescribeTable(
+		"Should refuse to open on a full disk once the next log is live, and "+
+			"keep every acked sample when the power fails",
+		func(ctx SpecContext, at int64, kept int) {
+			full := headerCase{
+				at: log.HeaderCopy, kill: 1, steady: true,
+			}.run(ctx).acked
+			r := headerCase{
+				at:       at,
+				kept:     kept,
+				kill:     1,
+				before:   full + 2,
+				steady:   true,
+				switched: true,
+			}.run(ctx)
+			Expect(r.images).To(BeNumerically(">", 10))
+			Expect(r.failures).To(BeEmpty(), "%d images", r.images)
+		},
+		Entry("before the first copy of its header", int64(0), 0),
+		Entry("in the first copy", int64(0), 40),
+		Entry("before the second copy", int64(log.HeaderCopy), 0),
+		Entry("in the second copy", int64(log.HeaderCopy), 40),
+	)
+
+	DescribeTable("Should open with every acked sample once the disk works again, "+
+		"after each open on a broken disk refused",
+		func(ctx SpecContext, clean, next bool) {
+			count := int64(10)
+			if next {
+				count = headerCase{
+					at: log.HeaderCopy, kill: 1, steady: true,
+				}.run(ctx).acked + 2
+			}
+			disk := steadyDisk(ctx, count, clean)
+			Expect(nextLogLive(disk)).To(Equal(next))
+			// Each image is the disk of a service that starts again after a refusal.
+			all := fault.CrashConfig{DataSurvivalRate: 1, EntrySurvivalRate: 1}
+			Expect(openHeaderDB(ctx, noRootSyncFS{FS: disk})).Error().
+				To(MatchError(syscall.EIO))
+			goesOn(ctx, MustSucceed(disk.Crash(all)), count)
+			refused := 0
+			for from := 1; ; from++ {
+				d := &fillingDisk{from: from}
+				db, err := openHeaderDB(ctx, fillingFS{FS: disk, d: d})
+				if err == nil {
+					Expect(d.full()).To(BeFalse(), "an open past a failed write")
+					d.makeRoom()
+					Expect(db.Close()).To(Succeed())
+					break
+				}
+				Expect(err).To(MatchError(syscall.ENOSPC))
+				refused++
+				goesOn(ctx, MustSucceed(disk.Crash(all)), count)
+			}
+			Expect(refused).To(BeNumerically(">=", 3), "the writes of an open")
+			goesOn(ctx, disk, count)
+		},
+		Entry("with the first log live after a clean stop", true, false),
+		Entry("with the first log live after a power loss", false, false),
+		Entry("with the next log live after a clean stop", true, true),
+		Entry("with the next log live after a power loss", false, true),
 	)
 })
