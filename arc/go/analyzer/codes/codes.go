@@ -382,8 +382,8 @@ func b() {
 		Problem: "A struct value does not give each field of its struct one time, " +
 			"or a struct is in a place that does not accept it.",
 		Example: `struct tank {
-    pt    chan f32
-    limit f32
+    pt    chan f32,
+    limit f32,
 }
 
 tank_a := tank{pt = tank_pt}`,

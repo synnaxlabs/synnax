@@ -142,10 +142,10 @@ bodyType
 //   3. A channel folder as the value of a struct.
 //   4. A struct variable below the top level, where a variable can change.
 
-// struct tank { pt chan f32   limit f32 }
+// struct tank { pt chan f32, limit f32 }
 structDeclaration
     : {p.StructAhead()}? EXPORT? IDENTIFIER name=IDENTIFIER
-      LBRACE (structField (COMMA? structField)* COMMA?)? RBRACE
+      LBRACE (structField (COMMA structField)* COMMA?)? RBRACE
     ;
 
 structField

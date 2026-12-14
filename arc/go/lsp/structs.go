@@ -59,7 +59,7 @@ func structSource(decl *symbol.Symbol) string {
 	var b strings.Builder
 	b.WriteString("struct " + decl.Name + " {\n")
 	for _, field := range decl.Type.Inputs {
-		b.WriteString("    " + field.Name + " " + field.Type.String() + "\n")
+		b.WriteString("    " + field.Name + " " + field.Type.String() + ",\n")
 	}
 	b.WriteString("}")
 	return b.String()

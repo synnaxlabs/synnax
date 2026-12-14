@@ -171,7 +171,7 @@
     "severity": "error",
     "message": "invalid struct",
     "problem": "A struct value does not give each field of its struct one time, or a struct is in a place that does not accept it.",
-    "example": "struct tank {\n    pt    chan f32\n    limit f32\n}\n\ntank_a := tank{pt = tank_pt}"
+    "example": "struct tank {\n    pt    chan f32,\n    limit f32,\n}\n\ntank_a := tank{pt = tank_pt}"
   },
   "E4000": {
     "severity": "error",

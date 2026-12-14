@@ -303,9 +303,9 @@ or a sequence all that it needs of one system as one argument.
 
 ```arc channels="a_pt, a_vlv, start_a" bodies="fill, open, a_run"
 struct tank {
-    pt    chan f32
-    vlv   chan bool
-    limit f32
+    pt    chan f32,
+    vlv   chan bool,
+    limit f32,
 }
 
 tank_a := tank{pt = a_pt, vlv = a_vlv, limit = 300}   // each field by name

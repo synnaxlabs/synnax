@@ -16,10 +16,10 @@ ARC_STRUCTS_SOURCE = """
 authority 200
 
 struct tank {
-    level chan f32
-    valve chan u8
-    echo  chan f32
-    limit f32
+    level chan f32,
+    valve chan u8,
+    echo  chan f32,
+    limit f32,
 }
 
 // ──── a struct variable and a struct value ────

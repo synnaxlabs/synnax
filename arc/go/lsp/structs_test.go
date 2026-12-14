@@ -22,8 +22,8 @@ import (
 
 var _ = Describe("Structs", func() {
 	const source = "struct tank {\n" +
-		"    pt chan f32\n" +
-		"    limit f32\n" +
+		"    pt chan f32,\n" +
+		"    limit f32,\n" +
 		"}\n" +
 		"tank_a := tank{pt = a_pt, limit = 300}\n" +
 		"func level(t tank) f32 {\n" +
@@ -84,7 +84,7 @@ var _ = Describe("Structs", func() {
 				Expect(HoverContents(hover)).To(ContainSubstring(text))
 			}
 		},
-		Entry("a struct with its fields", 0, 8, "Struct", "pt chan f32", "limit f32"),
+		Entry("a struct with its fields", 0, 8, "Struct", "pt chan f32,", "limit f32,"),
 		Entry(
 			"a struct variable with its fields",
 			4,

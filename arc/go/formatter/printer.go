@@ -82,6 +82,8 @@ type printer struct {
 	structValues set.Set[int]
 	// inlineStructValues holds, for each open struct value, if it is on one line.
 	inlineStructValues []bool
+	// inlineStructDecl holds if the open struct declaration is on one line.
+	inlineStructDecl bool
 }
 
 const maxCachedIndentLevel = 16
@@ -151,10 +153,30 @@ func (p *printer) structValueFits(idx int, tokens []antlr.Token) bool {
 	return length <= maxLineLength
 }
 
-// startsStructField reports whether the token at idx is the name of a struct field.
-func (p *printer) startsStructField(idx int, tokens []antlr.Token) bool {
-	return tokens[idx].GetTokenType() == parser.ArcLexerIDENTIFIER &&
-		idx+1 < len(tokens) && p.isType(tokens[idx+1].GetTokenType())
+// structDeclFits reports whether the declaration that opens at idx stays on one line.
+func (p *printer) structDeclFits(idx int, tokens []antlr.Token) bool {
+	end := p.blockEndIdx(idx, tokens)
+	if end == -1 || tokens[end].GetLine() != tokens[idx].GetLine() ||
+		p.hasCommentsInBlock(idx, tokens) {
+		return false
+	}
+	length := p.linePos + len(" {}")
+	for i := idx + 1; i < end; i++ {
+		isComma := tokens[i].GetTokenType() == parser.ArcLexerCOMMA
+		if isComma && i == end-1 {
+			continue
+		}
+		if !isComma && i > idx+1 {
+			length++
+		}
+		length += len(tokens[i].GetText())
+	}
+	return length <= maxLineLength
+}
+
+// inStructDecl reports whether the innermost open delimiter is of a struct declaration.
+func (p *printer) inStructDecl() bool {
+	return p.innermostBrace() == braceContextStructDecl
 }
 
 func (p *printer) print(tokens []antlr.Token) string {
@@ -276,6 +298,9 @@ func (p *printer) shouldAddTrailingComma(
 		!p.inInlineStructValue() {
 		return true
 	}
+	if nextType == parser.ArcLexerRBRACE && p.inStructDecl() && !p.inlineStructDecl {
+		return true
+	}
 
 	if nextType == parser.ArcLexerRPAREN {
 		depth := len(p.parenContextStack)
@@ -371,6 +396,15 @@ func (p *printer) emitToken(
 					p.writeNewline()
 				}
 			}
+		}
+	}
+
+	// A blank line between two fields of a struct stays.
+	if p.atLineStart && p.lastTokenType == parser.ArcLexerCOMMA &&
+		!hasLeadingComments &&
+		(p.inStructDecl() || p.inStructValue()) {
+		for range min(tokLine-p.prevLine-1, maxBlankLines) {
+			p.writeNewline()
 		}
 	}
 
@@ -693,6 +727,14 @@ func (p *printer) handleOpenBrace(idx int, tokens []antlr.Token) {
 		return
 	}
 
+	if ctx == braceContextStructDecl && p.structDeclFits(idx, tokens) {
+		p.inlineStructDecl = true
+		p.writeSpace()
+		p.emitChar("{")
+		p.needsSpace = false
+		return
+	}
+
 	if ctx == braceContextTriggerList {
 		p.writeSpace()
 		if p.shouldInlineTriggerList(idx, tokens) {
@@ -734,6 +776,12 @@ func (p *printer) handleCloseBrace(idx int, tokens []antlr.Token) {
 	if ctx == braceContextTriggerList && p.inlineTriggerList {
 		p.emitChar("}")
 		p.inlineTriggerList = false
+		return
+	}
+
+	if ctx == braceContextStructDecl && p.inlineStructDecl {
+		p.inlineStructDecl = false
+		p.emitChar("}")
 		return
 	}
 
@@ -1112,7 +1160,7 @@ func (p *printer) handleComma(idx int, tokens []antlr.Token) {
 	// Stage and stageless sequence bodies always format multi-line with
 	// newline separators. Any comma the user wrote between items is dropped
 	// and replaced with a pending line break.
-	if p.inReactiveBodyContext() || p.innermostBrace() == braceContextStructDecl {
+	if p.inReactiveBodyContext() {
 		p.pendingBreak = true
 		return
 	}
@@ -1130,7 +1178,7 @@ func (p *printer) handleComma(idx int, tokens []antlr.Token) {
 func (p *printer) isTrailingCommaInInlinedBlock(idx int, tokens []antlr.Token) bool {
 	var closing int
 	switch {
-	case p.inInlineStructValue():
+	case p.inInlineStructValue(), p.inStructDecl() && p.inlineStructDecl:
 		closing = parser.ArcLexerRBRACE
 	case p.inStructValue():
 		return false
@@ -1189,11 +1237,6 @@ func (p *printer) handleDefault(tok antlr.Token, idx int, tokens []antlr.Token) 
 		!p.atLineStart &&
 		p.lastTokenType == parser.ArcLexerIDENTIFIER &&
 		(tokType == parser.ArcLexerIDENTIFIER || tokType == parser.ArcLexerAUTHORITY) {
-		p.writeNewline()
-	}
-
-	if p.innermostBrace() == braceContextStructDecl && !p.atLineStart &&
-		p.startsStructField(idx, tokens) {
 		p.writeNewline()
 	}
 
@@ -1466,6 +1509,9 @@ func (p *printer) shouldBreakAfterComma() bool {
 	}
 	if p.inStructValue() {
 		return !p.inInlineStructValue()
+	}
+	if p.inStructDecl() {
+		return !p.inlineStructDecl
 	}
 	// Break after comma in multiline paren lists
 	if p.multilineParens.Contains(len(p.parenContextStack)) {

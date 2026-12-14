@@ -49,9 +49,9 @@ var _ = Describe("Structs", func() {
 	}
 	const tank = `
 struct tank {
-    pt    chan f32
-    out   chan i64
-    limit f32
+    pt    chan f32,
+    out   chan i64,
+    limit f32,
 }
 `
 	// settle runs the program until it has nothing more to do and returns what it
@@ -232,9 +232,9 @@ var _ = Describe("Struct parameters", func() {
 	}
 	const tank = `
 struct tank {
-    pt    chan f32
-    out   chan i64
-    limit f32
+    pt    chan f32,
+    out   chan i64,
+    limit f32,
 }
 `
 	// run starts the program with a pressure for each tank and returns what it wrote.
@@ -391,7 +391,7 @@ trig => b_run
 		decl.WriteString("struct rig {\n")
 		value.WriteString("rig{")
 		for i := range 120 {
-			fmt.Fprintf(&decl, "    v%d f32\n", i)
+			fmt.Fprintf(&decl, "    v%d f32,\n", i)
 			fmt.Fprintf(&value, "v%d = %d, ", i, i)
 		}
 		prog := compileWithModules(ctx, decl.String()+`    out chan i64
@@ -433,9 +433,9 @@ trig => run
 	) {
 		prog := compileWithModules(ctx, `
 struct tank {
-    pt    chan f32
-    vlv   chan bool
-    limit f32
+    pt    chan f32,
+    vlv   chan bool,
+    limit f32,
 }
 
 tank_a := tank{pt = a_pt, vlv = a_vlv, limit = 300}
@@ -515,7 +515,7 @@ export sequence fill(t tank) {
 		func(ctx SpecContext, source, want string) {
 			const fill = `
 struct pump {
-    pt chan f32
+    pt chan f32,
 }
 
 sequence fill(t tank) {

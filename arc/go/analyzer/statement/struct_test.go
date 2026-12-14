@@ -23,9 +23,9 @@ import (
 
 const tankDecl = `
 struct tank {
-    log   chan str
-    pt    chan f32
-    limit f32
+    log   chan str,
+    pt    chan f32,
+    limit f32,
 }
 `
 

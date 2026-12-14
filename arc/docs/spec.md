@@ -735,7 +735,8 @@ channels and the values of one system as one argument. A struct exists only at c
 time, so the compiled program holds only its fields.
 
 ```
-StructDeclaration ::= 'export'? 'struct' Identifier '{' (StructField ','?)* '}'
+StructDeclaration ::= 'export'? 'struct' Identifier
+                      '{' (StructField (',' StructField)* ','?)? '}'
 StructField       ::= Identifier Type
 StructValue       ::= Identifier ('.' Identifier)?
                       '{' (FieldValue (',' FieldValue)* ','?)? '}'
@@ -744,9 +745,9 @@ FieldValue        ::= Identifier '=' Expression
 
 ```arc
 struct tank {
-    pt    chan f32
-    vlv   chan bool
-    limit f32
+    pt    chan f32,
+    vlv   chan bool,
+    limit f32,
 }
 
 tank_a := tank{pt = a_pt, vlv = a_vlv, limit = 300}

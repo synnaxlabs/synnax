@@ -29,14 +29,14 @@ var _ = Describe("Alignment", func() {
 		Entry("the types of the fields of a struct declaration",
 			lines(
 				"struct tank {",
-				"    pt chan f32",
-				"    limit f32",
+				"    pt chan f32,",
+				"    limit f32,",
 				"}",
 			),
 			lines(
 				"struct tank {",
-				"    pt    chan f32",
-				"    limit f32",
+				"    pt    chan f32,",
+				"    limit f32,",
 				"}",
 			),
 		),
@@ -73,14 +73,14 @@ var _ = Describe("Alignment", func() {
 		Entry("the comments of the fields of a struct declaration",
 			lines(
 				"struct tank {",
-				"    pt chan f32 // the pressure",
+				"    pt chan f32, // the pressure",
 				"    limit f32 psi // the limit",
 				"}",
 			),
 			lines(
 				"struct tank {",
-				"    pt    chan f32 // the pressure",
-				"    limit f32 psi  // the limit",
+				"    pt    chan f32, // the pressure",
+				"    limit f32 psi,  // the limit",
 				"}",
 			),
 		),
@@ -143,7 +143,10 @@ var _ = Describe("Alignment", func() {
 			"a := 1", "a -> out", "total := 2",
 		)),
 		Entry("a blank line between the fields of a struct", lines(
-			"struct tank {", "    pt chan f32", "", "    limit f32", "}",
+			"struct tank {", "    pt chan f32,", "", "    limit f32,", "}",
+		)),
+		Entry("a blank line between the fields of a struct value", lines(
+			"tank_a := tank{", "    pt = a_pt,", "", "    limit = 300,", "}",
 		)),
 	)
 
@@ -164,13 +167,31 @@ var _ = Describe("Struct formatting", func() {
 			Expect(formatter.Format(input)).To(Equal(expected + "\n"))
 			Expect(formatter.Format(expected + "\n")).To(Equal(expected + "\n"))
 		},
-		Entry("one field for each line of a declaration",
-			"export struct tank {pt chan f32, limit   f32 psi vlv chan bool}",
+		Entry("a declaration that fits on its line",
+			"export struct tank {pt chan f32, limit   f32 psi,vlv chan bool , }",
+			"export struct tank {pt chan f32, limit f32 psi, vlv chan bool}",
+		),
+		Entry("a declaration on several lines",
+			lines(
+				"export struct tank {pt chan f32,",
+				"  limit   f32 psi, vlv chan bool}",
+			),
 			lines(
 				"export struct tank {",
-				"    pt    chan f32",
-				"    limit f32 psi",
-				"    vlv   chan bool",
+				"    pt    chan f32,",
+				"    limit f32 psi,",
+				"    vlv   chan bool,",
+				"}",
+			),
+		),
+		Entry("a declaration that is longer than a line",
+			"struct tank {a_long_pressure_channel chan f32, a_long_valve_channel chan "+
+				"bool, limit f32}",
+			lines(
+				"struct tank {",
+				"    a_long_pressure_channel chan f32,",
+				"    a_long_valve_channel    chan bool,",
+				"    limit                   f32,",
 				"}",
 			),
 		),

@@ -2523,9 +2523,9 @@ sequence main {
 			It("Should parse a declaration with one field for each line", func() {
 				prog := mustParseProgram(`
 struct tank {
-    log chan str
-    pt chan f32
-    limit f32
+    log chan str,
+    pt chan f32,
+    limit f32,
 }`)
 				decl := prog.TopLevelItem(0).StructDeclaration()
 				Expect(decl.GetName().GetText()).To(Equal("tank"))
@@ -2545,17 +2545,6 @@ struct tank {
 				Expect(fields[0].Type_().UnitSuffix().GetText()).To(Equal("psi"))
 				Expect(fields[1].IDENTIFIER().GetText()).To(Equal("pt"))
 			})
-
-			It(
-				"Should take a name after a field with no unit as the next field",
-				func() {
-					prog := mustParseProgram("struct tank {\n limit f32\n count i32\n}")
-					fields := prog.TopLevelItem(0).StructDeclaration().AllStructField()
-					Expect(fields).To(HaveLen(2))
-					Expect(fields[0].Type_().UnitSuffix()).To(BeNil())
-					Expect(fields[1].IDENTIFIER().GetText()).To(Equal("count"))
-				},
-			)
 
 			It("Should parse a declaration with no fields", func() {
 				prog := mustParseProgram(`struct tank {}`)
@@ -2613,6 +2602,11 @@ struct tank {
 					"no viable alternative at input 'export'",
 				),
 				Entry("a field with no type", `struct tank { pt }`, "'}'"),
+				Entry(
+					"two fields with no comma between them",
+					"struct tank {\n pt chan f32\n limit f32\n}",
+					"expecting {'}', ','}",
+				),
 				Entry(
 					"a default for a field",
 					`struct tank { limit f32 = 300 }`,
