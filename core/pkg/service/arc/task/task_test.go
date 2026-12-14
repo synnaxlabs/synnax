@@ -1399,6 +1399,64 @@ var _ = Describe("Task", func() {
 			},
 		)
 
+		DescribeTable("Should stop a program that writes an index by name in the "+
+			"cycle that a flow writes its channel",
+			func(ctx SpecContext, program string) {
+				srcIdx, src := createIndexed(ctx, "flow_named_src")
+				outIdx, out := createIndexed(ctx, "flow_named_out")
+				svcTask := task.Task{
+					Key:    uuid.New(),
+					Name:   "test-flow-named-index",
+					Type:   arctask.Type,
+					Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
+				}
+				createTask(ctx, svcTask)
+				prog := arc.Text{Raw: strings.NewReplacer(
+					"SRC_TIME", srcIdx.Name,
+					"SRC", src.Name,
+					"OUT_TIME", outIdx.Name,
+					"OUT", out.Name,
+				).Replace(program)}
+				t := MustSucceed(newTextFactory(ctx, prog).
+					ConfigureTask(ctx, svcTask, "cmd-1"))
+				Expect(t.Exec(ctx, task.Command{Type: "start", Key: "cmd-start"})).
+					To(Succeed())
+				const refused = "frame must have the same length for all series"
+				DeferCleanup(func() {
+					Expect(t.Stop()).To(MatchError(ContainSubstring(refused)))
+				})
+				stamp := telem.Now().Add(telem.Hour)
+				keys := []channel.Key{srcIdx.Key(), src.Key()}
+				w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+					Keys:           keys,
+					Start:          stamp,
+					ControlSubject: testSubject,
+				}))
+				Expect(w.Write(frame.NewMulti(keys, []telem.Series{
+					telem.NewSeriesV(stamp),
+					telem.NewSeriesV[uint8](1),
+				}))).To(BeTrue())
+				Expect(w.Close()).To(Succeed())
+				Eventually(func(g Gomega) {
+					stat := retrieve(ctx, svcTask)
+					g.Expect(stat.Message).To(Equal("Failed to write channel data"))
+					g.Expect(stat.Description).To(SatisfyAll(
+						HavePrefix(fmt.Sprintf("channel %q: ", out.Name)),
+						ContainSubstring(refused),
+					))
+				}).Should(Succeed())
+				values, stamps := readStored(ctx, outIdx, out)
+				Expect(values).To(BeEmpty())
+				Expect(stamps).To(BeEmpty())
+			},
+			Entry("func line first",
+				"func vent() {\n    OUT_TIME = SRC_TIME + 5\n    OUT = 2\n}\n"+
+					"SRC -> vent()\nSRC -> OUT\n"),
+			Entry("flow line first",
+				"func vent() {\n    OUT_TIME = SRC_TIME + 5\n    OUT = 2\n}\n"+
+					"SRC -> OUT\nSRC -> vent()\n"),
+		)
+
 		It("Should name the channel of a storage error that an exit returns",
 			func(ctx SpecContext) {
 				t, svcTask, idx, out := startFailedWrite(

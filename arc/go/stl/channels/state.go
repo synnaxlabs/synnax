@@ -407,12 +407,18 @@ func (ps *ProgramState) activate(key uint32) {
 	}
 }
 
+// appendFixedWriteSample buffers a value that a function body writes to key. A value
+// of another type than the channel's goes through writeValue, which converts it.
 func appendFixedWriteSample[T telem.FixedSample](
 	ps *ProgramState,
 	key uint32,
 	value T,
 ) {
 	dt := telem.InferDataType[T]()
+	if want, ok := ps.dataTypes[key]; ok && want != dt {
+		ps.writeValue(key, telem.NewSeriesV(value))
+		return
+	}
 	buf := ps.bodyWrites(key)
 	acc := buf[key]
 	if len(acc.Data) == 0 {

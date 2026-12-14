@@ -692,34 +692,6 @@ var _ = Describe("ProgramState", func() {
 		})
 	})
 
-	Describe("A function that writes the index", func() {
-		DescribeTable(
-			"Should not move a sample when the index holds more timestamps",
-			func(value telem.Series) {
-				s = channels.NewProgramState([]channels.Digest{
-					{Key: 1, DataType: value.DataType, Index: 2},
-					{Key: 2, DataType: telem.TimestampT, Index: 2},
-				})
-				rt, _ := openHost(s)
-				later := stltest.I64(int64(flushNow + 5*telem.SecondTS))
-				rt.CallVoid(
-					context.Background(),
-					channels.Name,
-					"write_i64",
-					stltest.U32(2),
-					later,
-				)
-				writeValue(s, 1, value)
-				fr, _, _ := s.Flush(telem.Frame[uint32]{}, flushNow)
-				Expect(fr.Get(1).Series[0]).To(MatchSeries(value))
-				Expect(fr.Get(2).Series[0].Len()).To(BeEquivalentTo(2))
-			},
-			Entry("float32", telem.NewSeriesV[float32](1)),
-			Entry("float64", telem.NewSeriesV(1.0)),
-			Entry("string", telem.NewSeriesV("a")),
-		)
-	})
-
 	Describe("Stamp invariants", func() {
 		// Each order mixes body writes (b) with supplied writes stamped behind now (l),
 		// at now (n), and ahead of now (a). A second cycle, 1ns later, makes one body
@@ -1068,3 +1040,161 @@ func writeOrders() []TableEntry {
 	}
 	return entries
 }
+
+var _ = Describe("A function that writes the index", func() {
+	const (
+		data uint32 = 1
+		idx  uint32 = 2
+	)
+	var (
+		later    = flushNow + 5*telem.SecondTS
+		supplied = flushNow - 5*telem.SecondTS
+	)
+	newState := func(dt telem.DataType) *channels.ProgramState {
+		return channels.NewProgramState([]channels.Digest{
+			{Key: data, DataType: dt, Index: idx},
+			{Key: idx, DataType: telem.TimestampT, Index: idx},
+		})
+	}
+	writeIndex := func(s *channels.ProgramState, ts telem.TimeStamp) {
+		GinkgoHelper()
+		rt, _ := openHost(s)
+		rt.CallVoid(
+			context.Background(),
+			channels.Name,
+			"write_i64",
+			stltest.U32(idx),
+			stltest.I64(int64(ts)),
+		)
+	}
+	call := func(s *channels.ProgramState, fn string, arg uint64) {
+		GinkgoHelper()
+		rt, _ := openHost(s)
+		rt.CallVoid(context.Background(), channels.Name, fn, stltest.U32(data), arg)
+	}
+
+	DescribeTable(
+		"Should leave every type's sample in place when the index is longer",
+		func(dt telem.DataType, fn string, arg uint64, want telem.Series) {
+			s := newState(dt)
+			writeIndex(s, later)
+			if dt == telem.StringT {
+				writeValue(s, data, want)
+			} else {
+				call(s, fn, arg)
+			}
+			fr, _, _ := s.Flush(telem.Frame[uint32]{}, flushNow)
+			Expect(fr.Get(data).Series[0]).To(MatchSeries(want))
+			Expect(fr.Get(idx).Series[0].Len()).To(BeEquivalentTo(2))
+		},
+		Entry("uint8", telem.Uint8T, "write_u8", uint64(7), telem.NewSeriesV[uint8](7)),
+		Entry(
+			"int8",
+			telem.Int8T,
+			"write_i8",
+			stltest.I32(-7),
+			telem.NewSeriesV[int8](-7),
+		),
+		Entry("uint16", telem.Uint16T, "write_u16", uint64(700),
+			telem.NewSeriesV[uint16](700)),
+		Entry("int16", telem.Int16T, "write_i16", stltest.I32(-700),
+			telem.NewSeriesV[int16](-700)),
+		Entry("uint32", telem.Uint32T, "write_u32", uint64(70000),
+			telem.NewSeriesV[uint32](70000)),
+		Entry("int32", telem.Int32T, "write_i32", stltest.I32(-70000),
+			telem.NewSeriesV[int32](-70000)),
+		Entry("uint64", telem.Uint64T, "write_u64", uint64(1<<40),
+			telem.NewSeriesV[uint64](1<<40)),
+		Entry("int64", telem.Int64T, "write_i64", stltest.I64(-1<<40),
+			telem.NewSeriesV[int64](-1<<40)),
+		Entry("float32", telem.Float32T, "write_f32", stltest.F32(1.5),
+			telem.NewSeriesV[float32](1.5)),
+		Entry("float64", telem.Float64T, "write_f64", stltest.F64(2.5),
+			telem.NewSeriesV(2.5)),
+		Entry("bool", telem.BooleanT, "write_bool", uint64(1),
+			telem.NewSeriesV(true)),
+		Entry("string", telem.StringT, "", uint64(0), telem.NewSeriesV("a")),
+	)
+
+	It("Should leave two samples in place when the index has four timestamps", func() {
+		s := newState(telem.Float64T)
+		writeIndex(s, later)
+		writeIndex(s, supplied)
+		writeValue(s, data, telem.NewSeriesV(1.0, 2.0))
+		fr, _, _ := s.Flush(telem.Frame[uint32]{}, flushNow)
+		Expect(fr.Get(data).Series[0]).To(MatchSeries(telem.NewSeriesV(1.0, 2.0)))
+		Expect(fr.Get(idx).Series[0].Len()).To(BeEquivalentTo(4))
+	})
+
+	It("Should leave two channels on one index with different counts", func() {
+		s := channels.NewProgramState([]channels.Digest{
+			{Key: data, DataType: telem.Float64T, Index: idx},
+			{Key: 3, DataType: telem.Float64T, Index: idx},
+			{Key: idx, DataType: telem.TimestampT, Index: idx},
+		})
+		writeIndex(s, later)
+		writeValue(s, data, telem.NewSeriesV(1.0, 2.0))
+		writeValue(s, 3, telem.NewSeriesV(3.0))
+		fr, _, _ := s.Flush(telem.Frame[uint32]{}, flushNow)
+		Expect(fr.Get(data).Series[0]).To(MatchSeries(telem.NewSeriesV(1.0, 2.0)))
+		Expect(fr.Get(3).Series[0]).To(MatchSeries(telem.NewSeriesV(3.0)))
+		Expect(fr.Get(idx).Series[0].Len()).To(BeEquivalentTo(1))
+	})
+
+	It("Should still sort a frame whose counts match", func() {
+		s := newState(telem.Float64T)
+		writeChannel(s, data, telem.NewSeriesV(1.0), telem.NewSeriesV(later))
+		writeValue(s, data, telem.NewSeriesV(2.0))
+		fr, _, _ := s.Flush(telem.Frame[uint32]{}, flushNow)
+		Expect(fr.Get(data).Series[0]).To(MatchSeries(telem.NewSeriesV(2.0, 1.0)))
+		Expect(fr.Get(idx).Series[0]).To(
+			MatchSeries(telem.NewSeriesV(flushNow, later)),
+		)
+	})
+
+	// Each entry writes more timestamps to the index than samples to the channel. The
+	// flushed frame must keep the counts apart, so that the writer refuses it, as the
+	// C++
+	// runtime's frame does.
+	DescribeTable(
+		"Should keep the counts apart when a flow write and a named write share a cycle",
+		func(steps func(s *channels.ProgramState), stamps, samples int) {
+			s := newState(telem.Float64T)
+			steps(s)
+			fr, _, _ := s.Flush(telem.Frame[uint32]{}, flushNow)
+			d, t := fr.Get(data).Series[0], fr.Get(idx).Series[0]
+			Expect(t.Len()).To(BeEquivalentTo(stamps))
+			Expect(d.Len()).To(BeEquivalentTo(samples))
+		},
+		Entry("flow, then named, then body", func(s *channels.ProgramState) {
+			writeChannel(s, data, telem.NewSeriesV(1.0), telem.NewSeriesV(supplied))
+			writeIndex(s, later)
+			writeValue(s, data, telem.NewSeriesV(2.0))
+		}, 3, 2),
+		Entry("flow, then named", func(s *channels.ProgramState) {
+			writeChannel(s, data, telem.NewSeriesV(1.0), telem.NewSeriesV(supplied))
+			writeIndex(s, later)
+		}, 2, 1),
+		Entry("named, then flow, then body", func(s *channels.ProgramState) {
+			writeIndex(s, later)
+			writeChannel(s, data, telem.NewSeriesV(1.0), telem.NewSeriesV(supplied))
+			writeValue(s, data, telem.NewSeriesV(2.0))
+		}, 3, 2),
+	)
+
+	It("Should not read past the index when body and flow writes mix with a "+
+		"named write", func() {
+		s := newState(telem.Float64T)
+		writeValue(s, data, telem.NewSeriesV(1.0))
+		writeChannel(
+			s,
+			data,
+			telem.NewSeriesV(2.0, 3.0, 4.0, 5.0, 6.0),
+			telem.NewSeriesV(supplied, supplied+1, supplied+2, supplied+3, supplied+4),
+		)
+		writeValue(s, data, telem.NewSeriesV(7.0))
+		writeChannel(s, data, telem.NewSeriesV(8.0), telem.NewSeriesV(supplied+5))
+		writeIndex(s, later)
+		Expect(func() { s.Flush(telem.Frame[uint32]{}, flushNow) }).ToNot(Panic())
+	})
+})
