@@ -976,7 +976,7 @@ describe("log/aether/Log", () => {
       }));
 
     it("should move the view to the newest match before it", () => {
-      const { leaf, updateState } = setup(lines(1_000, [20, 150]), REGION_500, SEARCH);
+      const { leaf } = setup(lines(1_000, [20, 150]), REGION_500, SEARCH);
       leaf.jump("previous");
       leaf.render();
       expect(rowEntries(leaf)).toContain(150);
@@ -987,7 +987,7 @@ describe("log/aether/Log", () => {
       const wrapped = lines(1_000, [150]).map((entry, i) =>
         i > 150 ? { ...entry, value: "ok ".repeat(80) } : entry,
       );
-      const { leaf, updateState } = setup(wrapped, REGION_500, SEARCH);
+      const { leaf } = setup(wrapped, REGION_500, SEARCH);
       leaf.jump("previous");
       leaf.render();
       expect(rowEntries(leaf)).toContain(150);
@@ -997,7 +997,7 @@ describe("log/aether/Log", () => {
       const tall = lines(1_000, [150]).map((entry, i) =>
         i === 150 ? { ...entry, value: `err ${"x".repeat(1_500)}` } : entry,
       );
-      const { leaf, updateState } = setup(tall, REGION_500, SEARCH);
+      const { leaf } = setup(tall, REGION_500, SEARCH);
       leaf.jump("previous");
       leaf.render();
       expect(rowEntries(leaf)).toContain(149);
@@ -1008,7 +1008,7 @@ describe("log/aether/Log", () => {
       const tall = lines(1_000, [150]).map((entry, i) =>
         i === 150 ? { ...entry, value: `err ${"x".repeat(20_000)}` } : entry,
       );
-      const { leaf, updateState } = setup(tall, REGION_500, SEARCH);
+      const { leaf } = setup(tall, REGION_500, SEARCH);
       leaf.jump("previous");
       leaf.render();
       expect(
@@ -1020,14 +1020,14 @@ describe("log/aether/Log", () => {
 
     it("should show a match in a view of one row", () => {
       const oneRow = box.construct({ x: 0, y: 0 }, { width: 500, height: 30 });
-      const { leaf, updateState } = setup(lines(1_000, [150]), oneRow, SEARCH);
+      const { leaf } = setup(lines(1_000, [150]), oneRow, SEARCH);
       leaf.jump("previous");
       leaf.render();
       expect(rowEntries(leaf)).toEqual([150]);
     });
 
     it("should move from the last match in either direction", () => {
-      const { leaf, updateState } = setup(lines(1_000, [20, 150]), REGION_500, SEARCH);
+      const { leaf } = setup(lines(1_000, [20, 150]), REGION_500, SEARCH);
       leaf.jump("previous");
       leaf.jump("previous");
       leaf.render();
@@ -1049,7 +1049,7 @@ describe("log/aether/Log", () => {
         channels: [clientLog.channelEntryZ.parse({ channel: 1, precision: 2 })],
         channelDataTypes: { "1": "float64" },
       };
-      const { leaf, updateState } = setup(numbers, REGION_500, drawn);
+      const { leaf } = setup(numbers, REGION_500, drawn);
       leaf.jump("previous");
       leaf.render();
       expect(rowEntries(leaf)).toContain(150);
@@ -1067,7 +1067,7 @@ describe("log/aether/Log", () => {
           },
         });
       });
-      const { leaf, source, updateState } = setup(counted, REGION_500, SEARCH);
+      const { leaf, source } = setup(counted, REGION_500, SEARCH);
       leaf.jump("previous");
       expect(leaf.state.jumpStatus).toBe("reading");
       reads = 0;
@@ -1079,7 +1079,7 @@ describe("log/aether/Log", () => {
 
     it("should find a match that a read inserts among the held lines", () => {
       const held = lines(1_000, []);
-      const { leaf, source, updateState } = setup(held, REGION_500, SEARCH);
+      const { leaf, source } = setup(held, REGION_500, SEARCH);
       leaf.jump("previous");
       expect(leaf.state.jumpStatus).toBe("reading");
       // Another channel's older page lands between the oldest held line and the view.
@@ -1126,7 +1126,7 @@ describe("log/aether/Log", () => {
     });
 
     it("should read older lines until it finds a match", () => {
-      const { leaf, source, updateState } = setup(lines(1_000, []), REGION_500, SEARCH);
+      const { leaf, source } = setup(lines(1_000, []), REGION_500, SEARCH);
       leaf.jump("previous");
       expect(source.loadOlderCalls).toBeGreaterThan(0);
       expect(leaf.state.jumpStatus).toBe("reading");
@@ -1140,7 +1140,7 @@ describe("log/aether/Log", () => {
 
     it("should scan an older page whole when the read evicts the view", () => {
       const held = lines(1_000, []);
-      const { leaf, source, updateState } = setup(held, REGION_500, SEARCH);
+      const { leaf, source } = setup(held, REGION_500, SEARCH);
       leaf.jump("previous");
       expect(leaf.state.jumpStatus).toBe("reading");
       const older = Array.from({ length: 1_000 }, (_, i) => ({
@@ -1157,7 +1157,7 @@ describe("log/aether/Log", () => {
 
     it("should not jump back to a line that arrives while it reads", () => {
       const held = lines(1_000, []);
-      const { leaf, source, updateState } = setup(held, REGION_500, SEARCH);
+      const { leaf, source } = setup(held, REGION_500, SEARCH);
       leaf.jump("previous");
       expect(leaf.state.jumpStatus).toBe("reading");
       source.setEntries([...held, { ...makeEntry(1_000), value: "err live" }]);
@@ -1166,7 +1166,7 @@ describe("log/aether/Log", () => {
     });
 
     it("should report no more matches once the stored lines run out", () => {
-      const { leaf, source, updateState } = setup(lines(1_000, []), REGION_500, SEARCH);
+      const { leaf, source } = setup(lines(1_000, []), REGION_500, SEARCH);
       source.exhausted = true;
       leaf.jump("previous");
       expect(leaf.state.jumpStatus).toBe("none");
@@ -1176,7 +1176,7 @@ describe("log/aether/Log", () => {
 
     it("should read newer lines until it finds a match", () => {
       const held = lines(1_000, [20]);
-      const { leaf, source, updateState } = setup(held, REGION_500, SEARCH);
+      const { leaf, source } = setup(held, REGION_500, SEARCH);
       source.live = false;
       leaf.jump("previous");
       leaf.jump("next");
@@ -1190,7 +1190,7 @@ describe("log/aether/Log", () => {
     });
 
     it("should stay paused after a jump to a match near the newest line", () => {
-      const { leaf, updateState } = setup(lines(1_000, [998]), REGION_500, SEARCH);
+      const { leaf } = setup(lines(1_000, [998]), REGION_500, SEARCH);
       leaf.jump("previous");
       expect(leaf.state.scrolling).toBe(true);
     });
