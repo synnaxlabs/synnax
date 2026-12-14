@@ -410,8 +410,8 @@ func benchOrcIndexReads(b *testing.B, t *orcTable) {
 // resets its table with the timer stopped.
 const orcWindow = 10_000
 
-// orcWarmWindows is the number of windows that a create or delete benchmark writes
-// before the timer starts.
+// orcWarmWindows is the number of windows or migrations that a benchmark writes before
+// the timer starts.
 const orcWarmWindows = 8
 
 // createOrc creates entries in t, through Entry when there is one.
@@ -532,17 +532,32 @@ func benchOrcUpdate(b *testing.B, keys []int32, description int) {
 }
 
 // benchOrcMigrate runs and commits m, a typed migration that rewrites each entry of a
-// table of 10,000.
+// table of 10,000, and settles the store with the timer stopped after each run.
 func benchOrcMigrate(b *testing.B, description int, m gorp.Migration) {
 	b.Helper()
-	db := openOrcDB(b, orcTableSize, description)
-	b.ReportAllocs()
-	for b.Loop() {
+	db, store := openOrcStore(b, orcTableSize, description)
+	run := func() {
 		if err := db.WithTx(b.Context(), func(tx gorp.Tx) error {
 			return m.Run(b.Context(), tx, alamos.Instrumentation{})
 		}); err != nil {
 			b.Fatal(err)
 		}
+	}
+	settle := func() {
+		if err := settleOrcStore(b.Context(), store); err != nil {
+			b.Fatal(err)
+		}
+	}
+	for range orcWarmWindows {
+		run()
+		settle()
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		run()
+		b.StopTimer()
+		settle()
+		b.StartTimer()
 	}
 }
 
