@@ -98,10 +98,10 @@ const GUARDED = (
 // null providers fail that second request, and null methods fail both, as a Core older
 // than the methods endpoint does. A token opens a session for any code, and without one
 // the server rejects every code. A held promise delays the answer to the providers
-// request until it resolves.
+// request until it resolves, and a function gives the providers of each request.
 const serveAuth = async (
   methods: string[] | null,
-  providers: auth.OIDCLogin[] | null = [],
+  providersOf: auth.OIDCLogin[] | null | (() => auth.OIDCLogin[] | null) = [],
   onServed?: () => void,
   token?: string,
   held?: Promise<void>,
@@ -121,6 +121,8 @@ const serveAuth = async (
       if (isMethods) methodsRequests += 1;
       const providersRequest = isMethods && methodsRequests > 1;
       const answer = (): void => {
+        const providers =
+          typeof providersOf === "function" ? providersOf() : providersOf;
         if (methods == null || !isMethods || (providers == null && providersRequest)) {
           res.statusCode = 404;
           res.end(onServed);
@@ -164,6 +166,8 @@ const rejected = (error: Error): connection.Status => ({
 });
 
 const INVITE_CONTROL = "I have an invite code";
+const PROVIDERS_FAILED = "Failed to retrieve the login providers.";
+const TRY_AGAIN = "Try again";
 const INVITE_LABEL = "Invite code";
 const BACK_TO_LOG_IN = "Back to log in";
 const INVITE_CODE = "syi_code";
@@ -486,25 +490,31 @@ describe("Auth login", () => {
     expect(await screen.findByText("No way to log in")).toBeTruthy();
   });
 
-  it("should report a providers request that fails", async () => {
+  it("should show a failed providers request on the card with a retry", async () => {
     const { statuses } = await renderLogin(await serveAuth(["oidc"], null));
     fireEvent.click(await screen.findByText(ALPHA.name));
-    await vi.waitFor(() =>
-      expect(statuses().map((s) => s.message)).toContain(
-        "Failed to retrieve the login providers",
-      ),
-    );
+    expect(await screen.findByText(PROVIDERS_FAILED)).toBeTruthy();
+    expect(screen.getByRole("button", { name: TRY_AGAIN })).toBeTruthy();
     expect(screen.queryByText("No way to log in")).toBeNull();
+    expect(statuses()).toEqual([]);
+  });
+
+  it("should show the providers once a retry reaches a recovered Core", async () => {
+    let providers: auth.OIDCLogin[] | null = null;
+    await renderLogin(await serveAuth(["oidc"], () => providers));
+    fireEvent.click(await screen.findByText(ALPHA.name));
+    const retry = await screen.findByRole("button", { name: TRY_AGAIN });
+    providers = [PROVIDER];
+    fireEvent.click(retry);
+    expect(await screen.findByText(`Log in with ${PROVIDER.provider}`)).toBeTruthy();
+    expect(screen.queryByText(PROVIDERS_FAILED)).toBeNull();
+    expect(screen.queryByRole("button", { name: TRY_AGAIN })).toBeNull();
   });
 
   it("should offer no invite code once the providers fail to load", async () => {
-    const { statuses } = await renderLogin(await serveAuth(["oidc"], null));
+    await renderLogin(await serveAuth(["oidc"], null));
     fireEvent.click(await screen.findByText(ALPHA.name));
-    await vi.waitFor(() =>
-      expect(statuses().map((s) => s.message)).toContain(
-        "Failed to retrieve the login providers",
-      ),
-    );
+    await screen.findByText(PROVIDERS_FAILED);
     await expectAlways(() => expect(screen.queryByText(INVITE_CONTROL)).toBeNull());
   });
 
@@ -514,16 +524,12 @@ describe("Auth login", () => {
       release = resolve;
     });
     const core = await serveAuth(["oidc"], null, undefined, undefined, held);
-    const { container, statuses } = await renderLogin(core);
+    const { container } = await renderLogin(core);
     fireEvent.click(await screen.findByText(ALPHA.name));
     fireEvent.click(await screen.findByText(INVITE_CONTROL));
     await screen.findByLabelText(INVITE_LABEL);
     release();
-    await vi.waitFor(() =>
-      expect(statuses().map((s) => s.message)).toContain(
-        "Failed to retrieve the login providers",
-      ),
-    );
+    await screen.findByText(PROVIDERS_FAILED);
     expect(screen.queryByLabelText(INVITE_LABEL)).toBeNull();
     fireEvent.click(getBySelector(container, BACK));
     expect(await screen.findByText(BETA.name)).toBeTruthy();

@@ -36,7 +36,7 @@ describe("useProviders", () => {
     const { result } = await renderHookWithConsole(() =>
       Core.useProviders({ ...CORE, cnsa2: true }, true),
     );
-    await waitFor(() => expect(result.current).toEqual([]));
+    await waitFor(() => expect(result.current.providers).toEqual([]));
     expect(fetchURLsOf(answered)).toEqual([
       `${TLS_PROXY}/127.0.0.1/9098/api/v1/auth/methods`,
     ]);
@@ -48,7 +48,7 @@ describe("useProviders", () => {
     const { result } = await renderHookWithConsole(() =>
       Core.useProviders({ ...CORE, tlsProxy: TLS_PROXY }, true),
     );
-    await waitFor(() => expect(result.current).toEqual([]));
+    await waitFor(() => expect(result.current.providers).toEqual([]));
     expect(fetchURLsOf(answered)).toEqual([
       `${TLS_PROXY}/127.0.0.1/9098/api/v1/auth/methods`,
     ]);
@@ -59,7 +59,7 @@ describe("useProviders", () => {
     const { result } = await renderHookWithConsole(() =>
       Core.useProviders({ ...CORE, cnsa2: false }, true),
     );
-    await waitFor(() => expect(result.current).toEqual([]));
+    await waitFor(() => expect(result.current.providers).toEqual([]));
     expect(fetchURLsOf(answered)).toEqual([
       "https://127.0.0.1:9098/api/v1/auth/methods",
     ]);

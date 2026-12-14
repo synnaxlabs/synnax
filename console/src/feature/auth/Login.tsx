@@ -259,10 +259,17 @@ export const Login = (): ReactElement => {
   const target = servingCore ?? selectedCore;
   // leaving the form ends the attempt the status reports on
   const [left, setLeft] = useState(false);
-  const message = redeemRefusal ?? (left ? undefined : errorMessage(status));
   const { password: passwordAccepted, oidc: oidcAccepted } =
     Core.useAcceptedMethods(target);
-  const loadedProviders = Core.useProviders(target, oidcAccepted);
+  const {
+    providers: loadedProviders,
+    error: providersError,
+    retry: retryProviders,
+  } = Core.useProviders(target, oidcAccepted);
+  const message =
+    redeemRefusal ??
+    (left ? undefined : errorMessage(status)) ??
+    (providersError == null ? undefined : "Failed to retrieve the login providers.");
   const providers = loadedProviders ?? [];
   // a provider list that is still loading, or failed to load, says nothing yet
   const noLogin = !passwordAccepted && (!oidcAccepted || loadedProviders?.length === 0);
@@ -274,7 +281,7 @@ export const Login = (): ReactElement => {
   const providersUsable =
     oidcAccepted &&
     window.isSecureContext &&
-    loadedProviders !== null &&
+    providersError == null &&
     loadedProviders?.length !== 0;
   const inviteOffered = passwordAccepted || providersUsable || linked != null;
   const reportUnfinished = Core.useReportUnfinished();
@@ -626,6 +633,22 @@ export const Login = (): ReactElement => {
                         );
                       })}
                     </Icon.Colored>
+                  </Flex.Box>
+                )}
+                {providersError != null && (
+                  <Flex.Box y align="center" gap="small" full="x">
+                    <Text.Text level="small" color={9} style={{ textAlign: "center" }}>
+                      {providersError.message}
+                    </Text.Text>
+                    <Button.Button
+                      onClick={retryProviders}
+                      variant="outlined"
+                      size="large"
+                      full="x"
+                      justify="center"
+                    >
+                      Try again
+                    </Button.Button>
                   </Flex.Box>
                 )}
                 {inviteOffered &&
