@@ -25,8 +25,8 @@ var _ = Describe("Check: a writer of data whose start the clock wrote and did no
 	"commit yet", func() {
 	// Every client commits each write of the clock by default, so the stamps are
 	// visible before the write returns. With no such commit, the data takes the stamps
-	// after the
-	// written ones, so a commit finds another stamp at its start and stores nothing.
+	// after the written ones, so a commit finds another stamp at its start and stores
+	// nothing.
 	DescribeTable("Should store the samples when each write of the clock commits, and "+
 		"otherwise drop them with one report", func(
 		ctx SpecContext,
@@ -77,6 +77,19 @@ var _ = Describe("Check: a writer of data whose start the clock wrote and did no
 		Expect(clock.Close()).To(Succeed())
 		Expect(w.Close()).To(Succeed())
 		Expect(waitCheckValues(ctx, db, data)).To(Equal(want))
+		// Each stored sample is at the stamp of its own write.
+		for _, v := range want {
+			at := telem.TimeStamp(v) * telem.SecondTS
+			var got []int64
+			for _, s := range MustSucceed(db.Read(
+				ctx,
+				at.SpanRange(telem.Second),
+				data,
+			)).Get(data).Series {
+				got = append(got, s.Unmarshal[int64]()...)
+			}
+			Expect(got).To(Equal([]int64{v}))
+		}
 		Expect(reports).To(reported)
 	},
 		Entry("old layout, no commit", false, []int64{10, 11, 12, 13}, BeEmpty()),

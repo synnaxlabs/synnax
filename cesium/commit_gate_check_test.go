@@ -172,10 +172,15 @@ var _ = Describe("Check: writers that fill a segment at each commit", func() {
 			}
 			ends <- nil
 		}()
+		// The first log goes once the log switches files and a checkpoint covers it.
+		// Run removes it, so the stop waits for that.
+		firstLog := func() bool { return MustSucceed(fs.Exists(log.Name(1))) }
 		end := BeNil()
 		if stops {
 			Eventually(clock.synced.Load).WithTimeout(30 * time.Second).
 				Should(BeNumerically(">=", gateBatches))
+			Eventually(firstLog).WithTimeout(30 * time.Second).
+				WithPolling(time.Millisecond).Should(BeFalse())
 			stop()
 			end = SatisfyAny(
 				BeNil(),
@@ -189,12 +194,10 @@ var _ = Describe("Check: writers that fill a segment at each commit", func() {
 		if !stops {
 			Expect(clock.synced.Load()).To(BeEquivalentTo(gateBatches * gateBatch))
 			Expect(deleted.Load()).To(BeEquivalentTo(gateOlds / 2))
+			Eventually(firstLog).WithTimeout(30 * time.Second).Should(BeFalse())
 			stop()
 		}
 		Expect(db.Close()).To(Succeed())
-
-		// The first log goes once the log switches files and a checkpoint covers it.
-		Expect(MustSucceed(fs.Exists(log.Name(1)))).To(BeFalse())
 
 		db = open()
 		stop = StartRun(db.Run)
