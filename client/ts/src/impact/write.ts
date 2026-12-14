@@ -11,9 +11,9 @@ import { deep, type record } from "@synnaxlabs/x";
 
 import type { channel } from "@/channel";
 import { group } from "@/group";
-import type { Change, Entry } from "@/impact/types.gen";
+import type { Change, Entry, Plan } from "@/impact/types.gen";
 import type { query } from "@/query";
-import type { resource } from "@/resource";
+import { resource } from "@/resource";
 import type { task } from "@/task";
 
 /** The clients whose cached records an apply writes. */
@@ -130,21 +130,28 @@ const createChangeWrite = (cached: Cached, change: Change): (() => void) => {
 /**
  * Returns the write of change, and of each delete that picks ask for, to the cached
  * records. Call createWrite before the Core gets the change, and the write once the
- * Core commits it. The write edits only a record whose field still holds the value from
- * before the change, so it keeps a later change of another client. An ungroup moves
- * only the members of cached folders, since the parent of another is not known.
+ * Core commits it, with the plan that the Core applied. The write edits only a record
+ * whose field still holds the value from before the change, so it keeps a later change
+ * of another client. It keeps a picked record that the plan does not hold, as the Core
+ * does. An ungroup moves only the members of cached folders, since the parent of
+ * another is not known.
  */
 export const createWrite = (
   cached: Cached,
   change: Change,
   picks: Array<Pick<Entry, "record" | "effect">>,
-): (() => void) => {
+): ((applied: Plan) => void) => {
   const write = createChangeWrite(cached, change);
   const picked = picks
     .filter(({ effect }) => effect === "delete")
     .map(({ record }) => record);
-  return () => {
+  return ({ entries }) => {
     write();
-    drop(cached, picked);
+    // The entry of a deleted record keeps the effect that it had before the pick.
+    const held = new Set(entries.map(({ record }) => resource.idToString(record)));
+    drop(
+      cached,
+      picked.filter((id) => held.has(resource.idToString(id))),
+    );
   };
 };

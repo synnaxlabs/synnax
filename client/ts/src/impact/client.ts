@@ -115,7 +115,8 @@ export class Client {
    * attempt, so a caller waits for at most one request. Throws a
    * {@link ValidationError} when two picks name one record, and an `AccessDeniedError`
    * that names no record, and writes nothing, when the plan holds a record that the
-   * caller cannot retrieve.
+   * caller cannot retrieve. A pick for a record that the plan does not hold has no
+   * effect.
    *
    * Once apply resolves, the cached records that change and picks name show the change.
    * What the Core changes with them, such as the text of a calculation, and the record
@@ -130,7 +131,7 @@ export class Client {
       applyRequestZ,
       responseZ,
     );
-    write?.();
+    write?.(plan);
     return plan;
   }
 }

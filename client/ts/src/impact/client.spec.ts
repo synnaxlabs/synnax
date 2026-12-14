@@ -147,6 +147,23 @@ describe("impact", () => {
     );
   });
 
+  it("should keep a task that a pick deletes when the plan does not hold it", async () => {
+    const ch = await createChannel();
+    const tsk = await createReadTask((await createChannel()).key);
+    const viewer = createTestClient();
+    await waitForCacheCurrent(viewer);
+    await viewer.tasks.retrieve({ key: tsk.key });
+    const applied = await viewer.impact.apply(deleteOf(ch.key), {
+      picks: [{ record: task.resourceID(tsk.key), effect: "delete" }],
+    });
+    expect(applied.entries).toEqual([]);
+    const nameOf = async () => (await viewer.tasks.retrieve({ key: tsk.key })).name;
+    expect(await nameOf()).toEqual(tsk.name);
+    const name = id.create();
+    await client.tasks.rename(tsk.key, name);
+    await expect.poll(nameOf).toEqual(name);
+  });
+
   it("should refuse a plan that holds a record that the caller cannot retrieve", async () => {
     const ch = await createChannel();
     const t = await createReadTask(ch.key);
