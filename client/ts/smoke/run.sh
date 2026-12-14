@@ -40,7 +40,8 @@ node --eval '
 for (const name of require("node:fs").readdirSync("node_modules/@synnaxlabs"))
     console.log(require(`@synnaxlabs/${name}/package.json`).name);
 '
-cp "$smoke/smoke.mjs" "$smoke/index.html" "$smoke/importmap.html" .
+cp "$smoke/smoke.mjs" "$smoke/index.html" "$smoke/importmap.html" \
+    "$smoke/worker.mjs" "$smoke/worker.html" .
 require='require("@synnaxlabs/client")'
 echo "Node.js $(node --version)"
 node smoke.mjs

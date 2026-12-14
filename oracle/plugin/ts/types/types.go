@@ -2009,13 +2009,21 @@ func (p *Plugin) wrapArray(
 		}
 	}
 	array := b.String()
+	arraySchema := fmt.Sprintf("z.ZodArray<%s>", fd.ZodSchemaType)
+	if _, drops := resolution.DropUnknownElem(field.Type, table); drops {
+		// dropUnknown builds the array itself, so only the checks after .array() stay.
+		addXImport(data, xImport{name: "zod", submodule: "zod"})
+		fd.ZodType = fmt.Sprintf("zod.dropUnknown(%s)", fd.ZodType)
+		arraySchema = fmt.Sprintf("zod.DropUnknown<%s>", fd.ZodSchemaType)
+		array = strings.TrimPrefix(array, ".array()")
+	}
 	switch {
 	case field.Optional:
 		addXImport(data, xImport{name: "zod", submodule: "zod"})
 		fd.ZodType = fmt.Sprintf("zod.nullToUndefined(%s%s)", fd.ZodType, array)
 		fd.ZodSchemaType = fmt.Sprintf(
-			"ReturnType<typeof zod.nullToUndefined<z.ZodArray<%s>>>",
-			fd.ZodSchemaType,
+			"ReturnType<typeof zod.nullToUndefined<%s>>",
+			arraySchema,
 		)
 	case validation.NonEmpty(field):
 		// The analyzer refuses a default here, so a missing list fails too.
@@ -2026,15 +2034,12 @@ func (p *Plugin) wrapArray(
 				tsStringLiteral(label+" is required"),
 			)
 		}
-		fd.ZodSchemaType = fmt.Sprintf("z.ZodArray<%s>", fd.ZodSchemaType)
+		fd.ZodSchemaType = arraySchema
 	default:
 		// The server omits a nil ("not loaded") array, so a missing array defaults to
 		// []; an allocated empty array still arrives as [].
 		arrayZod := fd.ZodType + array
-		fd.ZodSchemaType = fmt.Sprintf(
-			"z.ZodDefault<z.ZodArray<%s>>",
-			fd.ZodSchemaType,
-		)
+		fd.ZodSchemaType = fmt.Sprintf("z.ZodDefault<%s>", arraySchema)
 		if field.Default != nil &&
 			field.Default.Kind == resolution.ValueKindArray &&
 			len(field.Default.Elements) > 0 {
