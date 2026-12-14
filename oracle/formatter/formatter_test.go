@@ -413,10 +413,12 @@ var _ = Describe("Format", func() {
 				loader := testutil.NewMockFileLoader().Add("t", source)
 				table, diag := analyzer.Analyze([]string{"t"}, loader, nil)
 				Expect(diag.Ok()).To(BeTrue(), diag.String())
-				form := table.MustGet("t.A").Form.(resolution.EnumForm)
+				form, ok := table.MustGet("t.A").Form.(resolution.EnumForm)
+				Expect(ok).To(BeTrue())
 				dom := form.Values[0].Domains["go"]
-				var out []string
-				for _, name := range []string{"output", "name"} {
+				names := []string{"output", "name"}
+				out := make([]string, 0, len(names))
+				for _, name := range names {
 					expr := MustBeOk(dom.Expressions.Find(name))
 					out = append(out, expr.Values[0].StringValue)
 				}
