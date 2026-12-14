@@ -86,6 +86,30 @@ func (i Integration) IsValid() bool {
 	}
 }
 
+// IntegrationValues returns each Integration member. A reader drops a value that the
+// list does not hold.
+func IntegrationValues() []Integration {
+	return []Integration{
+		IntegrationArc,
+		IntegrationCAN,
+		IntegrationEtherCAT,
+		IntegrationFile,
+		IntegrationHTTP,
+		IntegrationKafka,
+		IntegrationLabjack,
+		IntegrationModbus,
+		IntegrationMqtt,
+		IntegrationNI,
+		IntegrationOpc,
+		IntegrationPagerduty,
+		IntegrationSerial,
+		IntegrationSift,
+		IntegrationTCP,
+		IntegrationUDP,
+		IntegrationWebsocket,
+	}
+}
+
 // Rack is a collection container for hardware devices and tasks running on a specific
 // Core. Racks are the integration point between the Core and physical hardware through
 // the Driver.
