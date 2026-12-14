@@ -1390,6 +1390,51 @@ class Forwarder {
         std::uint64_t end = 0;
     };
 
+    /// @brief a replay that the Core refused as an overlap, which waits for the
+    /// search of skip_held.
+    struct Search {
+        std::unique_ptr<spool::Reader> reader;
+        std::vector<Sent> sent;
+        bool marked = false;
+        std::uint64_t key = 0;
+        x::errors::Error err;
+    };
+
+    /// @brief the replay that waits for its search. The search runs once the replay
+    /// writer closes, as the Core checks no open for an overlap while the claim of
+    /// another writer of the channels covers it.
+    std::optional<Search> search;
+
+    /// @brief keeps the search of a replay that the Core refused as an overlap for
+    /// after the replay writer closes.
+    /// @returns SPILL_STORED, so the writer closes.
+    x::errors::Error defer_held(
+        std::unique_ptr<spool::Reader> reader,
+        std::vector<Sent> sent,
+        const bool marked,
+        const std::uint64_t key,
+        const x::errors::Error &err
+    ) {
+        this->search = Search{
+            .reader = std::move(reader),
+            .sent = std::move(sent),
+            .marked = marked,
+            .key = key,
+            .err = err,
+        };
+        return x::errors::Error(SPILL_STORED, err.message());
+    }
+
+    /// @brief runs the search of the replay that waits for it, once no writer of the
+    /// forwarder is open.
+    /// @returns err, or the result of the search.
+    x::errors::Error search_held(const x::errors::Error &err) {
+        if (!this->search) return err;
+        auto h = std::move(*this->search);
+        this->search.reset();
+        return this->skip_held(*h.reader, h.sent, h.marked, h.key, h.err);
+    }
+
     /// @returns true when the Core refuses a writer that starts at start as an overlap,
     /// so it holds a frame at start, and any other open error.
     std::pair<bool, x::errors::Error> held_at(const x::telem::Timestamp start) {
@@ -1552,7 +1597,13 @@ class Forwarder {
                                 {spool::first_timestamp(reader->header, *fr),
                                  reader->offset()}
                             );
-                            return this->skip_held(*reader, sent, marked, key, w_err);
+                            return this->defer_held(
+                                std::move(reader),
+                                std::move(sent),
+                                marked,
+                                key,
+                                w_err
+                            );
                         }
                         reader->mark_sent();
                         return w_err;
@@ -1570,7 +1621,13 @@ class Forwarder {
                 const auto c_err = writer.commit();
                 if (c_err) {
                     if (c_err.matches(x::errors::OVERLAP))
-                        return this->skip_held(*reader, sent, marked, key, c_err);
+                        return this->defer_held(
+                            std::move(reader),
+                            std::move(sent),
+                            marked,
+                            key,
+                            c_err
+                        );
                     if (!c_err.matches(x::errors::UNAUTHORIZED)) {
                         reader->mark_sent();
                         return c_err;
@@ -1974,6 +2031,7 @@ class Forwarder {
                 std::lock_guard lock(this->mu);
                 this->lost = false;
             }
+            op_err = this->search_held(op_err);
             // A spill error tells wait how to go on. The writer closes with the commit
             // error that caused it, so that close error must not replace it.
             const bool spill_err = op_err.matches(SPILL_STORED) ||
