@@ -632,7 +632,7 @@ export const Login = (): ReactElement => {
                       disabled={redeeming}
                       onClick={handleCancelInvite}
                     >
-                      Back to log in
+                      Back to login
                     </Button.Button>
                   ) : (
                     <Button.Button
