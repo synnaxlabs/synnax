@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	legacydevicev2 "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -131,7 +132,7 @@ var _ = Describe("Cutover", func() {
 	dropped := func(ctx SpecContext, d device.Device) {
 		GinkgoHelper()
 		Expect(devices.NewRetrieve().
-			Where(device.MatchKeys(d.Key)).
+			Where(gorp.MatchKeys[device.Key, device.Device](d.Key)).
 			Exists(ctx, cdb)).To(BeFalse())
 	}
 
@@ -432,7 +433,7 @@ var _ = Describe("Cutover", func() {
 
 	It("Should carry the status of a slave", func(ctx SpecContext) {
 		d := create(ctx, "ethercat", map[string]any{"network": "eth0"})
-		prev := device.Status{
+		prev := legacydevicev2.Status{
 			Owner:   new(d.ResourceID()),
 			Name:    d.Name,
 			Time:    telem.TimeStamp(42),
@@ -440,7 +441,7 @@ var _ = Describe("Cutover", func() {
 			Message: "Connected",
 		}
 		Expect(cdb.WithTx(ctx, func(tx gorp.Tx) error {
-			return statuses.NewWriter(tx).Set(ctx, &prev)
+			return statuses.NewMigrationWriter(tx).Set(ctx, prev.ToAny())
 		})).To(Succeed())
 		open(ctx)
 		var got slave.Status
@@ -499,7 +500,7 @@ var _ = Describe("Cutover", func() {
 		other := create(ctx, "NI", map[string]any{})
 		open(ctx)
 		Expect(devices.NewRetrieve().
-			Where(device.MatchKeys(other.Key)).
+			Where(gorp.MatchKeys[device.Key, device.Device](other.Key)).
 			Exists(ctx, cdb)).To(BeTrue())
 	})
 

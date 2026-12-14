@@ -91,9 +91,9 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 // Close implements io.Closer.
 func (s *Service) Close() error { return s.table.Close() }
 
-// NewRetrieve opens a new Retrieve query to fetch devices from the database.
-func (s *Service) NewRetrieve() Retrieve {
-	return Retrieve{gorp: s.table.NewRetrieve()}
+// NewRetrieve opens a query that reads legacy devices.
+func (s *Service) NewRetrieve() gorp.Retrieve[Key, Device] {
+	return s.table.NewRetrieve()
 }
 
 // Delete deletes the devices with keys from tx, with every device they hold and the

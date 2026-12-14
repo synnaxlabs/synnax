@@ -69,7 +69,7 @@ var _ = Describe("Service", func() {
 	exists := func(ctx SpecContext, key device.Key) bool {
 		GinkgoHelper()
 		return MustSucceed(svc.NewRetrieve().
-			Where(device.MatchKeys(key)).
+			Where(gorp.MatchKeys[device.Key, device.Device](key)).
 			Exists(ctx, tx))
 	}
 
@@ -84,9 +84,11 @@ var _ = Describe("Service", func() {
 			store(ctx, other)
 			var res []device.Device
 			Expect(svc.NewRetrieve().
-				Where(device.And(
-					device.MatchMakes("Test Make"),
-					device.MatchRacks(rackSvc.EmbeddedKey),
+				Where(gorp.Match[device.Key, device.Device](
+					func(_ gorp.Context, d *device.Device) (bool, error) {
+						return d.Make == "Test Make" &&
+							d.Rack == rackSvc.EmbeddedKey, nil
+					},
 				)).
 				Entries(&res).
 				Exec(ctx, tx)).To(Succeed())
@@ -111,16 +113,33 @@ var _ = Describe("Service", func() {
 				Exec(ctx, tx)).To(MatchError(query.ErrNotFound))
 		})
 
-		It("Should delete the devices that a deleted device holds", func(
-			ctx SpecContext,
-		) {
-			chassis := store(ctx, newDevice("chassis", rackSvc.EmbeddedKey))
-			module := newDevice("module", rackSvc.EmbeddedKey)
-			module.Parent = &chassis.Key
-			store(ctx, module)
-			Expect(svc.Delete(ctx, tx, chassis.Key)).To(Succeed())
-			Expect(exists(ctx, module.Key)).To(BeFalse())
-		})
+		It("Should delete the devices that a deleted device holds, with their statuses",
+			func(ctx SpecContext) {
+				chassis := store(ctx, newDevice("chassis", rackSvc.EmbeddedKey))
+				module := newDevice("module", rackSvc.EmbeddedKey)
+				module.Parent = &chassis.Key
+				store(ctx, module)
+				other := store(ctx, newDevice("other", rackSvc.EmbeddedKey))
+				for _, d := range []device.Device{module, other} {
+					Expect(stat.NewMigrationWriter(tx).Set(ctx, status.Status[any]{
+						Key:     d.Key + "-status",
+						Owner:   new(d.ResourceID()),
+						Name:    d.Name,
+						Variant: status.VariantSuccess,
+					})).To(Succeed())
+				}
+				Expect(svc.Delete(ctx, tx, chassis.Key)).To(Succeed())
+				Expect(exists(ctx, module.Key)).To(BeFalse())
+				Expect(stat.NewRetrieve[any]().
+					Where(status.MatchOwners[any](module.ResourceID())).
+					Entry(new(status.Status[any])).
+					Exec(ctx, tx)).To(MatchError(query.ErrNotFound))
+				Expect(stat.NewRetrieve[any]().
+					Where(status.MatchOwners[any](other.ResourceID())).
+					Entry(new(status.Status[any])).
+					Exec(ctx, tx)).To(Succeed())
+			},
+		)
 
 		It("Should do nothing for a key that names no device", func(ctx SpecContext) {
 			Expect(svc.Delete(ctx, tx, "missing")).To(Succeed())

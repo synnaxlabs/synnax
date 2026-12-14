@@ -97,9 +97,8 @@ func (s *Service) legacyMigration(cfg ServiceConfig) gorp.Migration {
 		func(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) error {
 			var rows []device.Device
 			if err := cfg.Legacy.NewRetrieve().
-				Where(device.Match(func(
+				Where(gorp.Match[device.Key, device.Device](func(
 					_ gorp.Context,
-					_ device.Retrieve,
 					d *device.Device,
 				) (bool, error) {
 					return strings.EqualFold(d.Make, legacyMake), nil

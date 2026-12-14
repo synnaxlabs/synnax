@@ -14,11 +14,5 @@ import v2 "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions/v2"
 // Key is the key of a legacy device.
 type Key = v2.Key
 
-// StatusDetails holds the details of the status of a legacy device.
-type StatusDetails = v2.StatusDetails
-
-// Status is the status of a legacy device.
-type Status = v2.Status
-
 // Device is a legacy device, as the last version of the device table stores it.
 type Device = v2.Device

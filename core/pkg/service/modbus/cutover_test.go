@@ -23,6 +23,7 @@ import (
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	legacydevicev2 "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus/server"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/modbus/versions/v1"
@@ -262,7 +263,7 @@ var _ = Describe("Cutover", func() {
 			dev := create(ctx, "modbus", map[string]any{
 				"connection": map[string]any{"host": "10.0.0.5", "port": 502},
 			})
-			prev := device.Status{
+			prev := legacydevicev2.Status{
 				Owner:   new(dev.ResourceID()),
 				Name:    dev.Name,
 				Time:    telem.TimeStamp(42),
@@ -270,7 +271,7 @@ var _ = Describe("Cutover", func() {
 				Message: "Connected",
 			}
 			Expect(cdb.WithTx(ctx, func(tx gorp.Tx) error {
-				return statuses.NewWriter(tx).Set(ctx, &prev)
+				return statuses.NewMigrationWriter(tx).Set(ctx, prev.ToAny())
 			})).To(Succeed())
 			s := retrieve(ctx, open(ctx), dev)
 			var got server.Status
@@ -1077,7 +1078,7 @@ var _ = Describe("Cutover", func() {
 		other := create(ctx, "NI", map[string]any{})
 		open(ctx)
 		Expect(devices.NewRetrieve().
-			Where(device.MatchKeys(other.Key)).
+			Where(gorp.MatchKeys[device.Key, device.Device](other.Key)).
 			Exists(ctx, cdb)).To(BeTrue())
 	})
 })

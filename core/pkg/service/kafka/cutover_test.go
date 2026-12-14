@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/kafka"
 	kcluster "github.com/synnaxlabs/synnax/pkg/service/kafka/cluster"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	legacydevicev2 "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -178,7 +179,7 @@ var _ = Describe("DeviceMigration", func() {
 
 	It("Should carry the status of a device", func(ctx SpecContext) {
 		dev := create(ctx, "kafka", map[string]any{"brokers": []any{"a:9092"}})
-		prev := device.Status{
+		prev := legacydevicev2.Status{
 			Owner:   new(dev.ResourceID()),
 			Name:    dev.Name,
 			Time:    telem.TimeStamp(42),
@@ -186,7 +187,7 @@ var _ = Describe("DeviceMigration", func() {
 			Message: "Connected",
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return statusSvc.NewWriter(tx).Set(ctx, &prev)
+			return statusSvc.NewMigrationWriter(tx).Set(ctx, prev.ToAny())
 		})).To(Succeed())
 		run(ctx)
 		var got kcluster.Status
@@ -208,7 +209,7 @@ var _ = Describe("DeviceMigration", func() {
 			run(ctx)
 			Expect(retrieve(ctx, dev)).Error().To(MatchError(query.ErrNotFound))
 			Expect(deviceSvc.NewRetrieve().
-				Where(device.MatchKeys(dev.Key)).
+				Where(gorp.MatchKeys[device.Key, device.Device](dev.Key)).
 				Exists(ctx, db)).To(BeFalse())
 			Expect(secretSvc.NewRetrieve().Count(ctx, db)).To(Equal(secrets))
 			Expect(certSvc.NewRetrieve().Count(ctx, db)).To(Equal(certs))
@@ -280,7 +281,7 @@ var _ = Describe("DeviceMigration", func() {
 		Expect(db.Get([]byte("sy_device_quarantine/" + dev.Key))).Error().
 			To(MatchError(query.ErrNotFound))
 		Expect(deviceSvc.NewRetrieve().
-			Where(device.MatchKeys(dev.Key)).
+			Where(gorp.MatchKeys[device.Key, device.Device](dev.Key)).
 			Exists(ctx, db)).To(BeTrue())
 	})
 
@@ -289,7 +290,7 @@ var _ = Describe("DeviceMigration", func() {
 		run(ctx)
 		MustSucceed(retrieve(ctx, dev))
 		Expect(deviceSvc.NewRetrieve().
-			Where(device.MatchKeys(dev.Key)).
+			Where(gorp.MatchKeys[device.Key, device.Device](dev.Key)).
 			Exists(ctx, db)).To(BeFalse())
 	})
 

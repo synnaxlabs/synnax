@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	legacy "github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	legacydevicev2 "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/ni"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/chassis"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/device"
@@ -134,7 +135,7 @@ var _ = Describe("Cutover", func() {
 		GinkgoHelper()
 		Expect(svc.Devices.NewRetrieve().Count(ctx, node.DB)).To(BeZero())
 		Expect(devices.NewRetrieve().
-			Where(legacy.MatchKeys(key)).
+			Where(gorp.MatchKeys[legacy.Key, legacy.Device](key)).
 			Exists(ctx, node.DB)).To(BeFalse())
 	}
 
@@ -237,7 +238,7 @@ var _ = Describe("Cutover", func() {
 			Make:       "NI",
 			Properties: msgpack.EncodedJSON{"resource_name": "Dev1"},
 		})
-		s := legacy.Status{
+		s := legacydevicev2.Status{
 			Owner:   new(d.ResourceID()),
 			Name:    d.Name,
 			Time:    telem.TimeStamp(42),
@@ -245,7 +246,7 @@ var _ = Describe("Cutover", func() {
 			Message: "Device present",
 		}
 		inTx(ctx, func(tx gorp.Tx) error {
-			return stat.NewWriter(tx).Set(ctx, &s)
+			return stat.NewMigrationWriter(tx).Set(ctx, s.ToAny())
 		})
 		svc := openNI(ctx)
 		typed := retrieveDevice(ctx, svc, d.Key)
@@ -425,7 +426,7 @@ var _ = Describe("Cutover", func() {
 		})
 		openNI(ctx)
 		Expect(devices.NewRetrieve().
-			Where(legacy.MatchKeys("lj")).
+			Where(gorp.MatchKeys[legacy.Key, legacy.Device]("lj")).
 			Exists(ctx, node.DB)).To(BeTrue())
 	})
 
@@ -480,7 +481,7 @@ var _ = Describe("Cutover", func() {
 		})
 		openNI(ctx)
 		Expect(devices.NewRetrieve().
-			Where(legacy.MatchKeys("01BB4F2B")).
+			Where(gorp.MatchKeys[legacy.Key, legacy.Device]("01BB4F2B")).
 			Exists(ctx, node.DB)).To(BeTrue())
 	})
 	It("Should match the make without regard to case", func(ctx SpecContext) {
@@ -505,7 +506,7 @@ var _ = Describe("Cutover", func() {
 				"resource_name": "cDAQ1",
 			},
 		})
-		s := legacy.Status{
+		s := legacydevicev2.Status{
 			Owner:   new(d.ResourceID()),
 			Name:    d.Name,
 			Time:    telem.TimeStamp(42),
@@ -513,7 +514,7 @@ var _ = Describe("Cutover", func() {
 			Message: "Device present",
 		}
 		inTx(ctx, func(tx gorp.Tx) error {
-			return stat.NewWriter(tx).Set(ctx, &s)
+			return stat.NewMigrationWriter(tx).Set(ctx, s.ToAny())
 		})
 		openNI(ctx)
 		var got chassis.Status

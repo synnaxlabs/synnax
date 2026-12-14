@@ -11,19 +11,28 @@ package service_test
 
 import (
 	"context"
+	"slices"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka/cluster"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	deviceversions "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions"
+	devicev2 "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/sift/environment"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
+	statusversions "github.com/synnaxlabs/synnax/pkg/service/status/versions"
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/types"
 )
 
 // The spec seeds the device table as a v0.62 Core stores it, with a device of every
@@ -47,7 +56,8 @@ var _ = Describe("Legacy device upgrade", func() {
 		}
 		Expect(gorp.WrapWriter[rack.Key, rack.Rack](node.DB).Set(ctx, coreRack)).
 			To(Succeed())
-		storeLegacyDevices(ctx, node.DB, coreRack.Key, legacyDevicesOfEveryMake()...)
+		devices := legacyDevicesOfEveryMake()
+		storeReleasedDevices(ctx, node.DB, coreRack.Key, devices)
 
 		layer := MustOpenContext(svclayer.Open(ctx, node))
 
@@ -56,8 +66,56 @@ var _ = Describe("Legacy device upgrade", func() {
 		for name, count := range typedCounts(ctx, layer, node.DB) {
 			Expect(count).To(Equal(1), "%s", name)
 		}
+		Expect(MustSucceed(layer.Status.NewRetrieve[any]().
+			Where(status.MatchOwners[any](lo.Map(
+				devices,
+				func(d device.Device, _ int) resource.ID { return d.ResourceID() },
+			)...)).
+			Count(ctx, node.DB))).To(BeZero())
 	})
 })
+
+// storeReleasedDevices stores devices on rackKey as a v0.62 Core leaves them: the
+// device chain applied up to the make and model migration, and each device with the
+// default status that the Core gave it.
+func storeReleasedDevices(
+	ctx context.Context,
+	db *gorp.DB,
+	rackKey rack.Key,
+	devices []device.Device,
+) {
+	GinkgoHelper()
+	chain := lo.Map(
+		deviceversions.NewMigrations(deviceversions.MigrationsConfig{}),
+		func(m gorp.Migration, _ int) string { return m.Key() },
+	)
+	shipped := slices.Index(chain, devicev2.MakeModelMigration.Key())
+	Expect(shipped).To(BeNumerically(">", 0))
+	markApplied(ctx, db, types.Name[device.Device](), chain[:shipped+1]...)
+	markChainApplied(
+		ctx,
+		db,
+		types.Name[status.Status[any]](),
+		statusversions.Migrations,
+	)
+	for _, d := range devices {
+		d.Rack = rackKey
+		Expect(gorp.WrapWriter[device.Key, device.Device](db).Set(ctx, d)).
+			To(Succeed())
+		Expect(gorp.WrapWriter[status.Key, status.Status[any]](db).Set(
+			ctx,
+			status.Status[any]{
+				Key:     uuid.New().String(),
+				Owner:   new(d.ResourceID()),
+				Name:    d.Name,
+				Variant: status.VariantWarning,
+				Message: d.Name + " state unknown",
+				Time:    telem.Now(),
+				Details: map[string]any{"rack": rackKey, "device": d.Key},
+			},
+		)).To(Succeed())
+	}
+}
 
 // legacyDevicesOfEveryMake returns one legacy device of each make that a typed table
 // took over, and one of a make that none did.
