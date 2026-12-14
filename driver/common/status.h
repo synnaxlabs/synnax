@@ -417,8 +417,9 @@ private:
     }
 
     /// @brief records status as the last one sent, and returns it stamped with the
-    /// time. The caller then writes it to ctx under write_mu. Requires mu. A window
-    /// starts after the stamp, so two stamps are always a full window apart.
+    /// time. The caller then writes it to ctx under write_mu. Requires mu. A windowed
+    /// send starts its window after the stamp, so two windowed stamps are a full window
+    /// apart. Command answers start no window.
     synnax::task::Status take(synnax::task::Status status) {
         status.time = x::telem::Timestamp::now();
         this->sent = status;
