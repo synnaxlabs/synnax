@@ -226,6 +226,7 @@ std::pair<Writer, x::errors::Error> Writer::create(
             return refuse("channel " + std::to_string(cb->channel) + " does not exist");
         w.channels.push_back(cb->channel);
         w.last.emplace_back(ch->second.data_type, 1);
+        w.previous.emplace_back(ch->second.data_type, 1);
         bindings.push_back({.field = cb->field, .data_type = ch->second.data_type});
     }
     std::optional<std::string> problem;
@@ -301,7 +302,7 @@ std::size_t Writer::gather(const x::telem::Frame &fr) {
 }
 
 bool Writer::apply(const std::size_t row, x::errors::Error &refused) {
-    bool good = false;
+    this->applied.clear();
     for (std::size_t b = 0; b < this->channels.size(); b++) {
         const auto cmd = this->command(b, row);
         if (!cmd.has_value()) continue;
@@ -312,18 +313,24 @@ bool Writer::apply(const std::size_t row, x::errors::Error &refused) {
             if (!refused) refused = err;
             continue;
         }
+        std::swap(this->last[b], this->previous[b]);
         set_last(this->last[b], *cmd->series, cmd->index);
-        good = true;
+        this->applied.push_back(b);
     }
-    return good;
+    return !this->applied.empty();
 }
 
 Writer::Result Writer::write(const x::telem::Frame &fr, const Send &send) {
     const auto rows = this->gather(fr);
     Result result;
-    for (std::size_t row = 0; row < rows; row++)
-        if (this->apply(row, result.refused) && !result.error)
-            result.error = this->encode(send);
+    for (std::size_t row = 0; row < rows; row++) {
+        if (!this->apply(row, result.refused)) continue;
+        result.error = this->encode(send);
+        if (!result.error) continue;
+        for (const auto b: this->applied)
+            std::swap(this->last[b], this->previous[b]);
+        break;
+    }
     return result;
 }
 
@@ -333,6 +340,23 @@ x::errors::Error Writer::keep(const x::telem::Frame &fr) {
     for (std::size_t row = 0; row < rows; row++)
         this->apply(row, refused);
     return refused;
+}
+
+Writer::Fields Writer::fields() const {
+    Fields fields;
+    fields.reserve(this->last.size());
+    for (const auto &l: this->last)
+        fields.push_back(l.deep_copy());
+    return fields;
+}
+
+void Writer::restore(const Fields &fields) {
+    for (std::size_t b = 0; b < this->last.size(); b++)
+        this->last[b] = fields[b].deep_copy();
+}
+
+bool Writer::binds(const synnax::channel::Key channel) const {
+    return std::ranges::contains(this->channels, channel);
 }
 
 void Writer::reset() {

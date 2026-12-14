@@ -37,7 +37,7 @@ command from a command channel, a fixed value, or its
 - **Commands** -> request 1 holds the first new command of each channel of the message,
   request 2 holds the second, and so on, in order. So commands to two fields in one
   write go in one request. A field with no new command sends the last command of its
-  channel.
+  channel, but never one that the task dropped.
 - **First commands** -> the endpoint sends nothing until each field with a channel and
   no default has a command.
 - **Dropped commands** -> the task drops a command that its field cannot hold, such as
@@ -299,7 +299,8 @@ keeps running.
 <Problem.Fix>
 
 Make sure that the server is running and that the Driver can reach it. Then send the
-command again. The warning clears when the endpoint accepts a later command.
+command again. The warning clears when the endpoint accepts a new command of each
+channel that the task dropped.
 
 </Problem.Fix>
 </Problem.Item>

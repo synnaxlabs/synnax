@@ -36,14 +36,26 @@ namespace driver::icd {
 /// last good command of a channel with fewer. A field with no command yet sends its
 /// default, and the writer encodes nothing until each field that the multiplexors
 /// select has a command or a default. A command that its field refuses is dropped, and
-/// the field keeps its last good command. It is not safe for concurrent use.
+/// the field keeps its last good command. A command that send fails to send is dropped
+/// too, so that it never goes out later in the message of another command. It is not
+/// safe for concurrent use.
 class Writer {
+public:
+    /// @brief Fields holds the last good command of each binding in the data type of
+    /// its series, or no sample before its first.
+    using Fields = std::vector<x::telem::Series>;
+
+private:
     std::variant<codec::BinaryEncoder, codec::TextEncoder, codec::JSONEncoder> encoder;
     /// @brief channels holds the command channel of each binding.
     std::vector<synnax::channel::Key> channels;
-    /// @brief last holds the last good command of each binding in the data type of its
-    /// series, or no sample before its first.
-    std::vector<x::telem::Series> last;
+    Fields last;
+    /// @brief previous holds the command that last held before the current row, for
+    /// each binding in applied.
+    Fields previous;
+    /// @brief applied is scratch space for the bindings with a good command in the
+    /// current row.
+    std::vector<std::size_t> applied;
     /// @brief commands is scratch space that holds the series of each binding in a
     /// frame, in frame order.
     std::vector<std::vector<const x::telem::Series *>> commands;
@@ -103,14 +115,23 @@ public:
     /// and row i holds command i of each bound channel that has one. Each field reads a
     /// command by the data type of its series. A command that its field cannot hold, or
     /// a command outside the min and max of its field, is dropped. A row with no good
-    /// command sends nothing. After an error, the write sends nothing more, but each
-    /// field still keeps its last good command in fr.
+    /// command sends nothing. After an error, the write sends nothing more, and each
+    /// field goes back to its command before the row that failed.
     [[nodiscard]] Result write(const x::telem::Frame &fr, const Send &send);
 
-    /// @brief keeps the last good command of each field in fr, as write does, and sends
-    /// nothing.
+    /// @brief keeps the last good command of each field in fr and sends nothing.
     /// @returns the VALIDATION error of the first command that it dropped.
     [[nodiscard]] x::errors::Error keep(const x::telem::Frame &fr);
+
+    /// @brief returns a copy of the last good command of each field.
+    [[nodiscard]] Fields fields() const;
+
+    /// @brief sets the last good command of each field to fields, which an earlier
+    /// fields() of this writer returned.
+    void restore(const Fields &fields);
+
+    /// @returns whether a field takes its commands from channel.
+    [[nodiscard]] bool binds(synnax::channel::Key channel) const;
 
     /// @brief drops the last good command of each field, so that each field sends its
     /// default again.

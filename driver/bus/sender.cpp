@@ -121,9 +121,9 @@ std::pair<common::Warning, x::errors::Error> Sender::write(
     x::errors::Error refused;
     for (auto &d: this->deliveries) {
         icd::Writer::Result res;
-        if (d.period.has_value() || transport_err)
+        if (d.period.has_value())
             res.refused = d.writer.keep(fr);
-        else
+        else if (!transport_err)
             res = d.writer.write(fr, [&](const auto payload) {
                 if (closed) return closed;
                 const auto [bytes, err] = this->frame(d, payload);

@@ -361,10 +361,15 @@ TEST(Writer, DropRefusedCommands) {
     );
 }
 
-/// @brief it should send nothing after the first error of send, and keep the last good
-/// command of each field for the next write.
+/// @brief it should send nothing after the first error of send, and send the last
+/// command that went out, not the one that failed, with a later command of another
+/// field.
 TEST(Writer, StopOnSendError) {
     auto w = ASSERT_NIL_P(setpoints().create());
+    EXPECT_EQ(
+        sent(w, frame(2, x::telem::Series(0.0), 3, x::telem::Series(0.0))),
+        (std::vector<std::string>{"0,0"})
+    );
     int calls = 0;
     const auto [error, refused] = w.write(
         frame(2, x::telem::Series(std::vector<double>{1, 2}), 3, x::telem::Series(1.0)),
@@ -379,8 +384,53 @@ TEST(Writer, StopOnSendError) {
     EXPECT_EQ(calls, 1);
     EXPECT_EQ(
         sent(w, frame(3, x::telem::Series(5.0))),
+        (std::vector<std::string>{"0,5"})
+    );
+}
+
+/// @brief it should go back to the row that went out before the row that failed.
+TEST(Writer, GoBackToLastSentRow) {
+    auto w = ASSERT_NIL_P(setpoints().create());
+    int calls = 0;
+    const auto [error, refused] = w.write(
+        frame(
+            2,
+            x::telem::Series(std::vector<double>{1, 2, 3}),
+            3,
+            x::telem::Series(1.0)
+        ),
+        [&](std::span<const std::uint8_t>) {
+            return ++calls == 3 ? x::errors::Error(x::errors::VALIDATION, "closed")
+                                : x::errors::NIL;
+        }
+    );
+    ASSERT_OCCURRED_AS(error, x::errors::VALIDATION);
+    EXPECT_EQ(
+        sent(w, frame(3, x::telem::Series(5.0))),
         (std::vector<std::string>{"2,5"})
     );
+}
+
+/// @brief it should send the commands that it restores, and keep them apart from later
+/// ones.
+TEST(Writer, RestoreFields) {
+    auto w = ASSERT_NIL_P(setpoints().create());
+    ASSERT_NIL(w.keep(frame(2, x::telem::Series(1.0), 3, x::telem::Series(2.0))));
+    const auto fields = w.fields();
+    ASSERT_NIL(w.keep(frame(2, x::telem::Series(7.0), 3, x::telem::Series(8.0))));
+    w.restore(fields);
+    EXPECT_EQ(
+        sent(w, frame(3, x::telem::Series(5.0))),
+        (std::vector<std::string>{"1,5"})
+    );
+}
+
+/// @brief it should tell the channels of its fields from others.
+TEST(Writer, BindsItsChannels) {
+    const auto w = ASSERT_NIL_P(setpoints().create());
+    EXPECT_TRUE(w.binds(2));
+    EXPECT_TRUE(w.binds(3));
+    EXPECT_FALSE(w.binds(4));
 }
 
 /// @brief it should keep the last good command of each field with no send, and drop a

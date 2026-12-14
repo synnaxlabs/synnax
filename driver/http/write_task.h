@@ -14,6 +14,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <string>
 #include <thread>
 #include <utility>
@@ -68,9 +69,28 @@ class WriteTaskSink final : public common::Sink {
         x::telem::TimeSpan wait;
         /// @brief true while the retry thread sends request.
         bool sending = false;
-        /// @brief the error of the last command that the task dropped, until the
-        /// endpoint accepts a later one.
+        /// @brief the error of the last command that the task dropped, until lost is
+        /// empty.
         x::errors::Error dropped;
+        /// @brief the fields of request.
+        driver::icd::Writer::Fields fields;
+        /// @brief the channels whose commands request holds and the endpoint has not
+        /// accepted.
+        std::set<synnax::channel::Key> waiting;
+        /// @brief the channels whose last command the task dropped.
+        std::set<synnax::channel::Key> lost;
+        /// @brief whether the writer holds commands that the endpoint has not accepted.
+        bool ahead = false;
+        /// @brief the fields of the writer without those commands.
+        driver::icd::Writer::Fields before;
+
+        /// @brief drops request after it failed with err.
+        void drop(const x::errors::Error &err);
+        /// @brief records that the endpoint accepted the message that holds fields.
+        void accept(driver::icd::Writer::Fields fields);
+        /// @brief forgets that the task dropped a command of channel, which has a newer
+        /// one.
+        void replace(synnax::channel::Key channel);
     };
 
     std::shared_ptr<Processor> processor;
@@ -122,7 +142,9 @@ public:
     /// frame, and the other endpoints still send theirs. After a temporary failure,
     /// the sink sends the latest command of the endpoint again in the background, with
     /// backoff, until the endpoint accepts it, a later write sends the endpoint a newer
-    /// command, or the retry window ends.
+    /// command, or the retry window ends. A newer message that still holds the command
+    /// of another field keeps the end of that window. After a drop, each field goes
+    /// back to its command before the dropped one.
     /// @param frame the frame containing command channel values.
     /// @returns nil when each failure is temporary, or an error that joins each
     /// failure. Its type is that of the first failure that is not temporary. When a

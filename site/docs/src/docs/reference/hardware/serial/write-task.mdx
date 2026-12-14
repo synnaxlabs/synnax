@@ -38,7 +38,7 @@ Each field of the message sends a command from a command channel, a fixed value,
 
 - **On command** -> a target with no period sends one message for each command. Commands
   written at the same time go out in one message. A field with no new command sends the
-  last command of its channel.
+  last command of its channel, but never one that the task dropped.
 - **On a period** -> a target with a period sends the message once each period, with the
   last command of each field. After a stall, it sends one message, not one for each
   period that it missed.

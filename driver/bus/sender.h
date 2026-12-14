@@ -109,7 +109,7 @@ public:
     /// of a target with a period.
     /// @param t the open transport, or the error that closed it, as
     /// transport::Connection::Guard::transport returns them. A closed transport sends
-    /// nothing, and each field still keeps its last good command in fr.
+    /// nothing, and a target with no period then keeps no command of fr.
     /// @returns a warning about the first command that a field refused, and the error
     /// that closes t, after which the write sends nothing more, or else the first error
     /// of an encode, of the transport bytes, or of a write that t refuses. The error of

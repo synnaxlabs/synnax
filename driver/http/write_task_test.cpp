@@ -122,12 +122,12 @@ std::pair<std::unique_ptr<WriteTaskSink>, std::shared_ptr<Processor>> make_sink(
     for (const auto &ep: cfg.endpoints) {
         if (ep.disabled) continue;
         const auto &wm = ep.message.value();
-        const auto ch = std::get<synnax::icd::ChannelWriteBinding>(wm.bindings[0])
-                            .channel;
-        cmd_keys.push_back(ch);
-        std::map<synnax::channel::Key, synnax::channel::Channel> channels{
-            {ch, synnax::channel::Channel{.key = ch, .data_type = x::telem::FLOAT64_T}},
-        };
+        std::map<synnax::channel::Key, synnax::channel::Channel> channels;
+        for (const auto &b: wm.bindings) {
+            const auto ch = std::get<synnax::icd::ChannelWriteBinding>(b).channel;
+            cmd_keys.push_back(ch);
+            channels[ch] = {.key = ch, .data_type = x::telem::FLOAT64_T};
+        }
         writers.push_back(
             ASSERT_NIL_P(driver::icd::Writer::create(wm, ic, channels, {}))
         );
@@ -1423,6 +1423,171 @@ TEST(HTTPWriteTask, AcceptedCommandClearsDroppedCommand) {
     second.emplace(synnax::channel::Key(1), x::telem::Series(std::vector{2.0}));
     ASSERT_NIL(sink->write(second));
     EXPECT_TRUE(sink->held_warning().empty());
+}
+
+/// @brief the ICD of heater_pump. Its one message holds a heater and a pump, which send
+/// 0 before their first command.
+const synnax::icd::ICD &heater_pump_icd() {
+    static const synnax::icd::ICD ic = [] {
+        synnax::icd::JSONPayload payload;
+        for (const std::string name: {"heater", "pump"}) {
+            synnax::icd::FloatJSONField f;
+            f.key = x::uuid::create();
+            f.name = name;
+            f.pointer = "/" + name;
+            f.default_ = 0;
+            payload.fields.emplace_back(f);
+        }
+        return create_icd(payload);
+    }();
+    return ic;
+}
+
+/// @returns the config of an endpoint at /api/control whose message holds a heater on
+/// channel 1 and a pump on channel 2.
+WriteTaskConfig heater_pump() {
+    const auto &ic = heater_pump_icd();
+    auto ep = endpoint("POST", "/api/control", 1, ic);
+    synnax::icd::ChannelWriteBinding pump;
+    pump.field = synnax::icd::base(
+                     std::get<synnax::icd::JSONPayload>(ic.messages[0].payload)
+                         .fields[1]
+    )
+                     .key;
+    pump.channel = 2;
+    ep.message->bindings.emplace_back(pump);
+    return write_config({ep});
+}
+
+/// @brief sends v on channel ch.
+void send(WriteTaskSink &sink, const synnax::channel::Key ch, const double v) {
+    x::telem::Frame fr(ch, x::telem::Series(v));
+    ASSERT_NIL(sink.write(fr));
+}
+
+/// @brief a later message of an endpoint should not hold a command that the task
+/// dropped, and the drop should show until the endpoint accepts a new command of that
+/// channel.
+TEST(HTTPWriteTask, DroppedCommandStaysOutOfLaterMessages) {
+    testutil::Server server(
+        testutil::ServerConfig{
+            .routes = {{
+                .method = Method::POST,
+                .path = "/api/control",
+                .status_code = 503,
+                .remaining_failures = 2,
+            }},
+        }
+    );
+    ASSERT_NIL(server.start());
+    x::defer::defer stop_server([&server] { server.stop(); });
+    auto cfg = heater_pump();
+    auto [sink, processor] = make_sink(
+        cfg,
+        server.base_url(),
+        heater_pump_icd(),
+        SHORT_WINDOW
+    );
+
+    send(*sink, 1, 1);
+    ASSERT_EVENTUALLY_EQ_F_WITH_TIMEOUT(
+        [&] { return sink->held_warning().message; },
+        std::string("Dropped command"),
+        std::chrono::seconds(5),
+        std::chrono::milliseconds(1)
+    );
+    send(*sink, 2, 5);
+    EXPECT_EQ(
+        bodies_for_path(server.received_requests(), "/api/control").back(),
+        R"({"heater":0,"pump":5})"
+    );
+    EXPECT_EQ(sink->held_warning().message, "Dropped command");
+    send(*sink, 1, 2);
+    EXPECT_EQ(
+        bodies_for_path(server.received_requests(), "/api/control").back(),
+        R"({"heater":2,"pump":5})"
+    );
+    EXPECT_TRUE(sink->held_warning().empty());
+}
+
+/// @brief a command should wait for the first command of the other fields of its
+/// message, and stay in the message after a drop.
+TEST(HTTPWriteTask, KeepsCommandUntilMessageIsComplete) {
+    testutil::Server server(
+        testutil::ServerConfig{
+            .routes = {{
+                .method = Method::POST,
+                .path = "/api/control",
+                .status_code = 503,
+                .remaining_failures = 2,
+            }},
+        }
+    );
+    ASSERT_NIL(server.start());
+    x::defer::defer stop_server([&server] { server.stop(); });
+    auto ic = heater_pump_icd();
+    for (auto &f: std::get<synnax::icd::JSONPayload>(ic.messages[0].payload).fields)
+        std::get<synnax::icd::FloatJSONField>(f).default_ = std::nullopt;
+    auto cfg = heater_pump();
+    auto [sink, processor] = make_sink(cfg, server.base_url(), ic, SHORT_WINDOW);
+
+    send(*sink, 1, 1);
+    EXPECT_TRUE(server.received_requests().empty());
+    send(*sink, 2, 5);
+    ASSERT_EVENTUALLY_EQ_F_WITH_TIMEOUT(
+        [&] { return sink->held_warning().message; },
+        std::string("Dropped command"),
+        std::chrono::seconds(5),
+        std::chrono::milliseconds(1)
+    );
+    send(*sink, 2, 6);
+    EXPECT_EQ(
+        bodies_for_path(server.received_requests(), "/api/control"),
+        (std::vector<std::string>{
+            R"({"heater":1,"pump":5})",
+            R"({"heater":1,"pump":5})",
+            R"({"heater":1,"pump":6})",
+        })
+    );
+}
+
+/// @brief newer commands of another channel should not keep a command that waits for a
+/// retry past its window.
+TEST(HTTPWriteTask, NewerMessageKeepsWindowOfWaitingCommand) {
+    testutil::Server server(
+        testutil::ServerConfig{
+            .routes = {{
+                .method = Method::POST,
+                .path = "/api/control",
+                .status_code = 503,
+                .remaining_failures = 1000,
+            }},
+        }
+    );
+    ASSERT_NIL(server.start());
+    x::defer::defer stop_server([&server] { server.stop(); });
+    auto cfg = heater_pump();
+    auto [sink, processor] = make_sink(
+        cfg,
+        server.base_url(),
+        heater_pump_icd(),
+        {
+            .initial_wait = 3600 * x::telem::SECOND,
+            .window = x::telem::SECOND,
+        }
+    );
+
+    const auto last = [&] {
+        return bodies_for_path(server.received_requests(), "/api/control").back();
+    };
+    send(*sink, 1, 1);
+    send(*sink, 2, 5);
+    EXPECT_EQ(last(), R"({"heater":1,"pump":5})");
+    EXPECT_EQ(sink->held_warning().message, "Retrying command");
+    std::this_thread::sleep_for(std::chrono::milliseconds(1010));
+    send(*sink, 2, 6);
+    EXPECT_EQ(last(), R"({"heater":0,"pump":6})");
+    EXPECT_EQ(sink->held_warning().message, "Dropped command");
 }
 
 /// @brief a start should clear the dropped command of the last run.
