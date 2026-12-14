@@ -20,13 +20,12 @@ import { gzipSync } from "node:zlib";
 
 import { build } from "esbuild";
 
-// About 10% above the bundle on 2026-12-09 and the declarations on 2026-12-13. The memory
-// budget is about 15% above, because the memory of a check changes from run to run.
+// About 10% above the bundle on 2026-12-09 and the declaration cost on 2026-12-13.
 // Raise a budget only for growth that is worth it.
 const BUNDLE_BUDGET = 258_000;
 const DECLARATION_BYTES_BUDGET = 8_800_000;
 // The memory that the consumer check uses, in KB. The value is for CONSUMER_TYPESCRIPT.
-const CHECK_MEMORY_BUDGET = 2_950_000;
+const CHECK_MEMORY_BUDGET = 2_620_000;
 const CONSUMER_TYPESCRIPT = "5.8.3";
 
 const work = process.argv[2];
@@ -105,10 +104,13 @@ writeFileSync(
   }),
 );
 // The heap limit lets the check pass the budget and report it, not stop with no heap.
+// With --expose-gc, tsc collects garbage before it reads the memory, so the measure is
+// the memory that the check keeps.
 const diagnostics = execFileSync(
   process.execPath,
   [
     "--max-old-space-size=8192",
+    "--expose-gc",
     require.resolve("typescript/lib/tsc.js"),
     "--project",
     consumer,
