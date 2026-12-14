@@ -840,6 +840,12 @@ func (c *logCursor) Clock() uint32 {
 	return c.cur.Segment.Clock
 }
 
+// Samples implements domain.Ranges.
+func (c *logCursor) Samples() int64 {
+	c.live()
+	return int64(c.cur.Pointer.Samples)
+}
+
 // Size implements domain.Ranges.
 func (c *logCursor) Size() telem.Size {
 	c.live()

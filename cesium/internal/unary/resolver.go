@@ -45,7 +45,7 @@ type offsetTable struct {
 	deletes     uint64
 	offsets     []uint32
 	sampleCount int64
-	// size is the bytes of the range that a table at a location covers.
+	// size is the bytes of the range that the table covers.
 	size telem.Size
 }
 
@@ -287,7 +287,7 @@ func (r *offsetResolver) byteOffset(
 		return 0, err
 	}
 	if sampleIdx >= t.sampleCount {
-		return iter.Size(), nil
+		return t.size, nil
 	}
 	return t.byteOffsetAt(sampleIdx), nil
 }
@@ -345,6 +345,18 @@ func (r *offsetResolver) tableFor(
 	if loc, ok := iter.Location(); ok {
 		return r.tableAt(ctx, iter, loc)
 	}
+	t, err := r.scannedTable(ctx, iter, at)
+	t.size = iter.Size()
+	return t, err
+}
+
+// scannedTable returns the offsets of the samples of the domain of iter, which has no
+// location, from its bytes or from the cache.
+func (r *offsetResolver) scannedTable(
+	ctx context.Context,
+	iter *domain.Cursor,
+	at deleteCount,
+) (offsetTable, error) {
 	tr := iter.TimeRange()
 	if !at.known {
 		t, err := scanTable(ctx, r.ins, iter, tr)
@@ -412,7 +424,8 @@ func scanTable(
 }
 
 // tableAt returns the offsets of the samples of the range of iter, which starts at loc,
-// from the table of loc, which it first grows to the size of the range.
+// from the table of loc, which it first grows to the size of the range. It gives no
+// more samples than the range stores.
 func (r *offsetResolver) tableAt(
 	ctx context.Context,
 	iter *domain.Cursor,
@@ -428,7 +441,11 @@ func (r *offsetResolver) tableAt(
 		}
 	}
 	n, _ := slices.BinarySearch(t.offsets, uint32(size))
-	return offsetTable{offsets: t.offsets[:n], sampleCount: int64(n)}, nil
+	// A converted range keeps the bytes of samples that its clock has no stamps for.
+	if s := iter.Samples(); s > 0 && s < int64(n) {
+		n, size = int(s), telem.Size(t.offsets[s])
+	}
+	return offsetTable{offsets: t.offsets[:n], sampleCount: int64(n), size: size}, nil
 }
 
 // grow scans the bytes of the range of iter from the end of the table to size, and

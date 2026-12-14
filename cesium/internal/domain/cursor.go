@@ -55,6 +55,10 @@ type currentRange interface {
 	// or 0 when the layout names no clock per range. With a clock, the Alignment of the
 	// range is that of the sample of the clock that times its first sample.
 	Clock() uint32
+	// Samples returns the count of samples of the current range, or 0 when the layout
+	// stores no count. The range holds no sample past this count, whatever its bytes
+	// hold.
+	Samples() int64
 	// Location returns the location of the current range, and false when the layout
 	// gives its ranges no location.
 	Location() (Location, bool)
@@ -252,6 +256,15 @@ func (c *Cursor) Clock() uint32 {
 	return c.ranges.Clock()
 }
 
+// Samples returns the count of samples of the current range, or 0 when its layout
+// stores no count.
+func (c *Cursor) Samples() int64 {
+	if c.ranges == nil {
+		return c.it.Samples()
+	}
+	return c.ranges.Samples()
+}
+
 // Location returns the location of the current range, and false when its layout gives
 // its ranges none.
 func (c *Cursor) Location() (Location, bool) {
@@ -304,3 +317,6 @@ func (*Iterator) Location() (Location, bool) { return Location{}, false }
 
 // Clock implements Ranges. The layout names no clock per range.
 func (*Iterator) Clock() uint32 { return 0 }
+
+// Samples implements Ranges. The layout stores no count of samples.
+func (*Iterator) Samples() int64 { return 0 }

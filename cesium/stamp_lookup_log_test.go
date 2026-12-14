@@ -51,21 +51,15 @@ func ownStamps(fr cesium.Frame, index, data cesium.ChannelKey) map[int32]int64 {
 var _ = Describe("Stamps of a read on the pointer log", func() {
 	const index, data cesium.ChannelKey = 1, 2
 
-	// openFallen opens a converted DB whose index holds stamps in the pointers of
-	// clock, and whose data channel holds the values from 1 in the pointers of values.
-	// It holds the check pass until a call of check, which waits for its end.
-	openFallen := func(
+	// openKeys opens a converted DB of the old keys. It holds the check pass until a
+	// call of check, which waits for its end.
+	openKeys := func(
 		ctx SpecContext,
-		stamps []int64,
-		clock, values [][2]int,
+		keys ...oldlayout.Key,
 	) (db *cesium.DB, check func()) {
 		GinkgoHelper()
 		disk := xfs.NewMem()
-		Expect(oldlayout.Write(
-			disk,
-			fallenKey(index, index, stamps, clock...),
-			fallenKey(data, index, stamps, values...),
-		)).To(Succeed())
+		Expect(oldlayout.Write(disk, keys...)).To(Succeed())
 		gate := newGateFS(disk)
 		ins, logs := ObservedInstrumentation(zapcore.DebugLevel)
 		db, _ = startPass(
@@ -80,6 +74,20 @@ var _ = Describe("Stamps of a read on the pointer log", func() {
 			close(gate.release)
 			Eventually(counted(logs, roundDone)).Should(Equal(1))
 		}
+	}
+	// openFallen opens a converted DB whose index holds stamps in the pointers of
+	// clock, and whose data channel holds the values from 1 in the pointers of values.
+	openFallen := func(
+		ctx SpecContext,
+		stamps []int64,
+		clock, values [][2]int,
+	) (db *cesium.DB, check func()) {
+		GinkgoHelper()
+		return openKeys(
+			ctx,
+			fallenKey(index, index, stamps, clock...),
+			fallenKey(data, index, stamps, values...),
+		)
 	}
 
 	DescribeTable("Should give each value of a converted clock that fell back its own "+
@@ -135,6 +143,83 @@ var _ = Describe("Stamps of a read on the pointer log", func() {
 		Expect(SeriesAt(fr, 0)).To(MatchSeriesDataV[int32](2, 3))
 		check()
 	})
+
+	DescribeTable("Should give a read that starts or ends inside a group of repeated "+
+		"stamps the whole group",
+		func(ctx SpecContext, tr telem.TimeRange, want map[int32]int64) {
+			db, check := openFallen(
+				ctx,
+				[]int64{1, 2, 3, 3, 3, 6, 7},
+				[][2]int{{0, 7}},
+				[][2]int{{0, 7}},
+			)
+			fr := MustSucceed(db.Read(ctx, tr, index, data))
+			Expect(ownStamps(fr, index, data)).To(Equal(want))
+			check()
+		},
+		Entry("in a read of the stamp of the group",
+			(3*telem.SecondTS).Range(4*telem.SecondTS),
+			map[int32]int64{3: 3, 4: 3, 5: 3},
+		),
+		Entry("in a read that ends 1 ns after the group",
+			(2*telem.SecondTS).Range(3*telem.SecondTS+1),
+			map[int32]int64{2: 2, 3: 3, 4: 3, 5: 3},
+		),
+		Entry("in a read that ends after the group",
+			(3*telem.SecondTS).Range(7*telem.SecondTS),
+			map[int32]int64{3: 3, 4: 3, 5: 3, 6: 6},
+		),
+		Entry("in a read that ends at the group",
+			(2*telem.SecondTS).Range(3*telem.SecondTS),
+			map[int32]int64{2: 2},
+		),
+	)
+
+	DescribeTable("Should give no more strings of a converted pointer than it stores, "+
+		"each at its own stamp",
+		func(ctx SpecContext, tr telem.TimeRange, want ...string) {
+			const text cesium.ChannelKey = 3
+			// The pointer has two stamps and three strings.
+			stored := telem.NewSeriesV("a", "b", "cc").Data
+			db, check := openKeys(
+				ctx,
+				fallenKey(index, index, []int64{5, 6}, [2]int{0, 2}),
+				oldlayout.Key{
+					Channel: oldlayout.Channel{
+						Name:     "text",
+						DataType: telem.StringT,
+						Key:      text,
+						Index:    index,
+						Version:  3,
+					},
+					Counter: 1,
+					Files:   map[uint16][]byte{1: stored},
+					Pointers: []oldlayout.Pointer{{
+						TimeRange: (5 * telem.SecondTS).Range(6*telem.SecondTS + 1),
+						File:      1,
+						Size:      uint32(len(stored)),
+					}},
+				},
+			)
+			fr := MustSucceed(db.Read(ctx, tr, index, text))
+			Expect(fr.Get(text).Series).To(HaveLen(1))
+			Expect(fr.Get(index).Series).To(HaveLen(1))
+			stamps, values := fr.Get(index).Series[0], fr.Get(text).Series[0]
+			Expect(values).To(MatchSeriesDataV(want...))
+			Expect(values.Alignment).To(Equal(stamps.Alignment))
+			Expect(values.Len()).To(Equal(stamps.Len()))
+			check()
+		},
+		Entry("in a whole read", telem.TimeRangeMax, "a", "b"),
+		Entry("in a read of the first stamp",
+			telem.TimeStamp(0).Range(6*telem.SecondTS),
+			"a",
+		),
+		Entry("in a read of the last stamp",
+			(6*telem.SecondTS).Range(20*telem.SecondTS),
+			"b",
+		),
+	)
 
 	It(
 		"Should search the clock for the bounds of a read, and for no pointer "+
