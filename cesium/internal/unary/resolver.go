@@ -475,13 +475,12 @@ type offsetTracker struct {
 	// when the first domain starts, then updated to commitEnd on rollover so subsequent
 	// publishes target the new domain. Unused for fixed-density.
 	currentStart telem.TimeStamp
-	// domainBytes is the byte count written to the current domain since the last
-	// rollover. Used as the base offset for the next write so per-sample offsets are
-	// relative to the start of the current file. Reset on rollover. Unused for
-	// fixed-density.
+	// domainBytes is the byte count written to the current domain. Used as the base
+	// offset for the next write so per-sample offsets are relative to the start of the
+	// current domain. Unused for fixed-density.
 	domainBytes int64
 	// domainOffsets is the running list of per-sample byte offsets within the current
-	// domain for variable-length trackers; nil for fixed-density. Reset on rollover.
+	// domain for variable-length trackers; nil for fixed-density.
 	domainOffsets []uint32
 	// sessionSamples is the cumulative sample count for variable-length trackers across
 	// every domain in the shared resource's lifetime. Used for alignment math and the
@@ -566,13 +565,21 @@ func (t *offsetTracker) reset() {
 	t.sessionSamples = 0
 }
 
-// rollover is the OnRollover hook the tracker installs on its underlying
-// domain.Writer. It publishes the just-finished domain's accumulated offsets to the
-// cache, resets the per-domain fields, and advances currentStart to the new
-// domain's start. Cumulative session state (sessionSamples) is preserved.
-func (t *offsetTracker) rollover(commitEnd telem.TimeStamp) {
-	t.publish(commitEnd, t.sessionSamples)
+// rollover is the OnRollover hook the tracker installs on its underlying domain.Writer.
+// It publishes the offsets of the samples in the first size bytes of the finished
+// domain, and moves the offsets of the samples past them to the new domain, which
+// starts at commitEnd. Cumulative session state (sessionSamples) is preserved.
+func (t *offsetTracker) rollover(commitEnd telem.TimeStamp, size int64) {
+	if t.density != 0 {
+		return
+	}
+	n, _ := slices.BinarySearch(t.domainOffsets, uint32(size))
+	t.publish(commitEnd, t.sessionSamples-int64(len(t.domainOffsets)-n))
+	carried := t.domainOffsets[n:]
+	for i := range carried {
+		carried[i] -= uint32(size)
+	}
 	t.currentStart = commitEnd
-	t.domainBytes = 0
-	t.domainOffsets = nil
+	t.domainBytes -= size
+	t.domainOffsets = carried
 }

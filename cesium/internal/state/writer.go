@@ -193,17 +193,17 @@ func (r *openRequest) run(s *State) {
 
 // OpenWriter opens a writer of cfg. It returns an error that wraps channel.ErrNotFound
 // when one of its keys or its clock has a live delete intent, or when a Drop after
-// cfg.Drops dropped one of its keys. When the claim of a key it writes reaches the
-// claim of a delete, it waits until the delete releases it and tries again. It returns
-// an error that wraps validate.ErrValidation when the start lies in stored data of one
-// of its keys, and a claim.HeldError of the key when a bounded claim starts inside the
-// claim of another writer, or when the writer is not bounded and another writer that is
-// not bounded holds the key. An inheriting writer gets no claim on such a key instead,
-// and Unclaimed returns the refusal of its writes of that key. The writer takes over
-// each open segment of its claimed keys that no writer holds, when it has the same
-// clock, type, and version, and every commit of it is durable. The open queues until
-// Run runs it: when ctx ends first, or during a wait, OpenWriter returns the error of
-// ctx, and the writer never opens.
+// cfg.Drops dropped one of its keys. When its claim of a key it writes or of its clock
+// reaches the claim of a delete, it waits until the delete releases it and tries again.
+// It returns an error that wraps validate.ErrValidation when the start lies in stored
+// data of one of its keys, and a claim.HeldError of the key when a bounded claim starts
+// inside the claim of another writer, or when the writer is not bounded and another
+// writer that is not bounded holds the key. An inheriting writer gets no claim on such a
+// key instead, and Unclaimed returns the refusal of its writes of that key. The writer
+// takes over each open segment of its claimed keys that no writer holds, when it has the
+// same clock, type, and version, and every commit of it is durable. The open queues
+// until Run runs it: when ctx ends first, or during a wait, OpenWriter returns the error
+// of ctx, and the writer never opens.
 func (s *State) OpenWriter(ctx context.Context, cfg WriterConfig) (*Writer, error) {
 	w := &Writer{
 		s:         s,
@@ -287,7 +287,7 @@ func (s *State) admit(w *Writer, start, end telem.TimeStamp) (<-chan struct{}, e
 	if err := s.core.liveIntent(keys); err != nil {
 		return nil, err
 	}
-	for key := range w.types {
+	for _, key := range keys {
 		if released := s.deleting(key, start, end); released != nil {
 			return released, nil
 		}
@@ -728,8 +728,9 @@ func (r *commitRequest) run(s *State) { r.w.done <- s.commitVisible(r.w, r.commi
 // samples of all of them visible, or of none. The caller logs them at its next sync. It
 // returns an error that wraps validate.ErrValidation when a record overlaps stored data
 // of a key, a claim.HeldError of the key, which also wraps validate.ErrValidation, when
-// a record reaches the claim of another writer or a delete, and another error when a
-// record breaks a value rule.
+// a record reaches the claim of another writer or a delete, or when the stamps that it
+// needs of the clock reach the claim of a delete, and another error when a record
+// breaks a value rule.
 func (w *Writer) Commit(commits ...*log.Commit) error {
 	w.commit = commitRequest{w: w, commits: commits}
 	err := w.call(&w.commit)
@@ -815,10 +816,26 @@ func (s *State) checkVisible(w *Writer, c *log.Commit) error {
 		g.ptrs, g.span, _ = growView(g.ptrs, g.span, g.length, c, slot)
 		g.length, g.tailCRC, g.changed = slot.Length, slot.TailCRC, true
 	}
-	if _, written := w.types[w.cfg.Clock]; written {
+	clock := w.cfg.Clock
+	if _, written := w.types[clock]; written {
 		return nil
 	}
-	return s.checkStamps(w.cfg.Clock, c)
+	// The pin of the clock keeps a delete from the stamps of the commit only when it
+	// reaches them before the delete claims them.
+	for _, o := range s.core.channels[clock].claims {
+		if o.w == nil && o.reaches(telem.TimeStamp(c.First), last) {
+			return errors.Wrapf(
+				o.held(clock, claimed(telem.TimeStamp(c.First), last), true),
+				"commit against the stamps of clock %d from %d to %d reaches the "+
+					"claim of a delete from %d",
+				clock,
+				c.First,
+				last,
+				o.start,
+			)
+		}
+	}
+	return s.checkStamps(clock, c)
 }
 
 // checkStamps refuses c, a commit of data against the stored stamps of clock, unless

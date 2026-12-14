@@ -81,7 +81,7 @@ describe("CAN bus queries", async () => {
   });
 
   describe("useRename", () => {
-    it("should rename the bus and keep its interface", async () => {
+    it("should rename the bus and keep its adapter", async () => {
       const bus = await createBus(client, rack.key);
       const wrapper = await createAsyncSynnaxWrapper({ client });
       const { result } = renderHook(() => CAN.Bus.useRename(), { wrapper });
@@ -91,7 +91,7 @@ describe("CAN bus queries", async () => {
       });
       const stored = await client.can.buses.retrieve({ key: bus.key });
       expect(stored.name).toBe(name);
-      expect(stored.interface).toBe(bus.interface);
+      expect(stored.adapter).toEqual(bus.adapter);
     });
   });
 
@@ -107,7 +107,7 @@ describe("CAN bus queries", async () => {
             initialValues: {
               ...CAN.Bus.INITIAL_VALUES,
               name,
-              interface: "can0",
+              adapter: { backend: "socketcan", interface: "can0" },
               rack: missingRack,
             },
           }),

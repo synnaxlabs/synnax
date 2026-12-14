@@ -213,7 +213,7 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 			closed := make(chan error, 1)
 			go func() { closed <- clock.Close() }()
 			Expect(d.Close()).To(Succeed())
-			Eventually(closed).Should(Receive(BeNil()))
+			Expect(receive(ctx, closed)).To(Succeed())
 			Expect(read(ctx, data)).To(ConsistOf(MatchSeriesDataV[int64](1, 2)))
 		}
 	})

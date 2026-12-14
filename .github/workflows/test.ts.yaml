@@ -53,8 +53,8 @@ on:
         default: ""
       latest_runtimes:
         description:
-          Whether the smoke test uses the latest stable Deno and Bun instead of the
-          pinned versions
+          Whether the smoke test uses the latest stable Deno, Bun, and Electron instead
+          of the pinned versions
         required: false
         type: boolean
         default: false
@@ -75,6 +75,13 @@ on:
         required: false
         type: boolean
         default: false
+      newest:
+        description:
+          Whether to update the runtime dependencies of the published packages to the
+          newest versions their ranges allow
+        required: false
+        type: boolean
+        default: false
       node_projects:
         description:
           The Vitest projects the Node.js LTS variants run, split by spaces, or empty
@@ -89,7 +96,7 @@ on:
       packed:
         description:
           Whether to check the types of the packed package with attw and a strict tsc,
-          and its browser bundle size when the package has a size script
+          and its bundle and declaration cost when the package has a size script
         required: false
         type: boolean
         default: false
@@ -116,8 +123,8 @@ on:
         default: 20
       runtimes:
         description:
-          Whether to smoke-test the packed package in Deno, Bun, and three browsers, and
-          with no Core on macOS and Windows
+          Whether to smoke-test the packed package in Deno, Bun, Electron, and three
+          browsers, and with no Core on macOS and Windows
         required: false
         type: boolean
         default: false
@@ -290,6 +297,18 @@ jobs:
         with:
           node: ${{ matrix.node }}
 
+      # A user who installs a published package gets the newest version in range of
+      # each runtime dependency, not the locked one. The update keeps each range. It
+      # takes no --no-runtime, so an install with the flag links the new lock.
+      - name: Update the runtime dependencies
+        if: inputs.newest
+        shell: bash
+        run: |
+          pnpm update --lockfile-only --recursive --prod --filter ./alamos/ts \
+            --filter ./client/ts --filter ./freighter/ts --filter ./x/ts
+          git diff --unified=0 pnpm-workspace.yaml
+          pnpm install --no-runtime
+
       - name: Check types
         if: matrix.lint && inputs.lint
         shell: bash
@@ -314,7 +333,8 @@ jobs:
         run: pnpm lint:"$PACKAGE"
 
       # The packages are ES modules only, so the profile skips CommonJS and node10. A
-      # package with a size script also holds its browser bundle to a budget.
+      # package with a size script also holds its browser bundle and its declarations to
+      # a budget, with the TypeScript that check_declarations_ts.sh adds.
       - name: Check the packed package
         if: matrix.lint && inputs.packed
         shell: bash
@@ -599,6 +619,30 @@ jobs:
           SYNNAX_TEST_TLS_PORT: 9091
         run: pnpm --filter "@synnaxlabs/$PACKAGE" smoke
 
+      # The Electron test needs no Core, so it runs for a fork too. CI tests the floor,
+      # and the nightly run tests the latest release.
+      - name: Smoke-test the packed package in Electron
+        if: inputs.runtimes && matrix.lint
+        shell: bash
+        timeout-minutes: 5
+        env:
+          LATEST: ${{ inputs.latest_runtimes }}
+          PACKAGE: ${{ inputs.package }}
+        run: |
+          args=()
+          if [ "$LATEST" = true ]; then args=(latest); fi
+          pnpm --filter "@synnaxlabs/$PACKAGE" run --if-present smoke:electron "${args[@]}"
+
+      # npm, Yarn with Plug'n'Play, and Bun each lay out the packed package in their own
+      # way. The test needs no Core, so it runs for a fork too.
+      - name: Smoke-test the packed package with other package managers
+        if: inputs.runtimes && matrix.lint
+        shell: bash
+        timeout-minutes: 5
+        env:
+          PACKAGE: ${{ inputs.package }}
+        run: pnpm --filter "@synnaxlabs/$PACKAGE" run --if-present smoke:install
+
       # Synnax Desktop discovery and the spawn of its key helper differ by OS.
       - name: Smoke-test the packed package with no Core
         if: env.OFFLINE_SMOKE == 'true'
@@ -609,8 +653,10 @@ jobs:
         run: bash "$DIRECTORY/smoke/offline.sh"
 
       # Vitest saves a screenshot of each failed browser test in .vitest/attachments.
+      # A dying runner can hang sudo or Docker, and a hung step holds the merge queue.
       - name: Collect the failure diagnostics
         if: failure()
+        timeout-minutes: 5
         shell: bash
         env:
           ATTACHMENTS: ${{ inputs.directory }}/.vitest/attachments
@@ -618,7 +664,8 @@ jobs:
           mkdir -p "$RUNNER_TEMP/diagnostics"
           if [ "$RUNNER_OS" = Linux ]; then
             echo "Kernel OOM, kill, segfault, and trap lines:"
-            { sudo dmesg 2> /dev/null || sudo journalctl -k --no-pager; } \
+            { timeout 30 sudo -n dmesg 2> /dev/null ||
+              timeout 30 sudo -n journalctl -k --no-pager; } \
               | grep -iE 'oom|killed process|segfault|traps' | tail -50 || true
           fi
           if [ -f "$RUNNER_TEMP/diagnostics/webkit-memory.log" ]; then
@@ -628,14 +675,17 @@ jobs:
             echo "Failed dev server requests in WebKit and Firefox:"
             tail -n 200 "$RUNNER_TEMP/diagnostics/webkit-requests.log"
           fi
-          if [ "$RUNNER_OS" = Linux ] && docker inspect synnax &> /dev/null; then
-            docker logs synnax &> "$RUNNER_TEMP/diagnostics/core.log"
+          if [ "$RUNNER_OS" = Linux ] && timeout 30 docker inspect synnax &> /dev/null
+          then
+            timeout 60 docker logs synnax &> "$RUNNER_TEMP/diagnostics/core.log" || true
             # The tail in the job output shows the Core side of a failure without the
             # artifact.
             tail -n 2000 "$RUNNER_TEMP/diagnostics/core.log"
           fi
-          if [ "$RUNNER_OS" = Linux ] && docker inspect synnax-tls &> /dev/null; then
-            docker logs synnax-tls &> "$RUNNER_TEMP/diagnostics/core-tls.log"
+          if [ "$RUNNER_OS" = Linux ] &&
+            timeout 30 docker inspect synnax-tls &> /dev/null; then
+            timeout 60 docker logs synnax-tls &> \
+              "$RUNNER_TEMP/diagnostics/core-tls.log" || true
           fi
           if [ -d "$ATTACHMENTS" ]; then
             cp -R "$ATTACHMENTS" "$RUNNER_TEMP/diagnostics/attachments"

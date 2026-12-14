@@ -497,6 +497,26 @@ var _ = Describe("Python Types Plugin", func() {
 			},
 		)
 
+		It("Should drop unknown values of an enum list", func() {
+			resp := MustGenerate(`
+				@py output "out"
+
+				Tag enum {
+					a = "a"
+
+					@unknown drop
+				}
+
+				Doc struct {
+					tags Tag[] = []
+				}
+			`, "doc", loader, typesPlugin)
+			ExpectContent(resp, "types_gen.py").ToContain(
+				"tags: Annotated[list[Tag], BeforeValidator(validate.drop_unknown(Tag))]",
+				"BeforeValidator",
+			)
+		})
+
 		It("Should check a pattern with a Field constraint", func() {
 			source := `
 				@py output "out"

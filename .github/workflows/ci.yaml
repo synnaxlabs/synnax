@@ -12,13 +12,15 @@
 # full, which runs every job whatever changed, on every OS the job supports. A pull
 # request and a merge group skip the macOS C++ tests, because the two macOS bots cannot
 # keep up with them. They also skip the WebKit and Firefox tests, which add six minutes
-# to the Console and client jobs. A merge group also skips the Windows C++ tests,
-# because the Windows bots cannot keep up with the queue. The pull request already ran
-# them, unless it came from a fork, which runs no C++ job. It skips Go lint, go fix,
-# and clang-tidy too, which the pull request already ran, unless a lint input changed
-# on main after the pull request branched.
+# to the Console and client jobs. A merge group also skips the Windows C++ tests other
+# than the Driver's, because the Windows bots cannot keep up with the queue. The pull
+# request already ran them, unless it came from a fork, which runs no C++ job. It skips
+# Go lint, go fix, and clang-tidy too, which the pull request already ran, unless a lint
+# input changed on main after the pull request branched.
 # A Core change starts the Arc, client, and Driver C++ tests in a merge group, and in a
-# pull request only when it targets a release branch, which has no merge queue.
+# pull request only when it targets a release branch, which has no merge queue. A
+# Driver change starts the Windows Driver tests on the same events, because the Windows
+# bots cost the most.
 
 name: CI
 
@@ -87,15 +89,18 @@ on:
         type: boolean
         default: false
 
-# A new push to a pull request cancels the run it replaces. A merge group run is
-# cancelled only by cancel.merge-group.yaml. Its key is its commit, since a rebuilt
-# group can reuse the branch name of the group it replaces. A called run takes the
-# caller's workflow name, so Nightly and Release never share a group.
+# A new push to a pull request, or a new dispatch on a branch, cancels the run it
+# replaces. A merge group run is cancelled only by cancel.merge-group.yaml. Its key is
+# its commit, since a rebuilt group can reuse the branch name of the group it replaces.
+# A called run takes the caller's workflow name and event, so Nightly and Release never
+# share a group and are never cancelled by a dispatch.
 concurrency:
   group:
     ci-${{ github.event.pull_request.number || github.event.merge_group.head_sha ||
     format('{0}-{1}', github.workflow, github.ref) }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress:
+    ${{ github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+    && github.workflow == 'CI' }}
 
 # The test jobs pull the Core and Freighter images from GHCR.
 permissions:
@@ -311,8 +316,11 @@ jobs:
       coverage_flag: alamos-py
       coverage_module: alamos
       directory: alamos/py
+      free_threaded: *full
       macos: *full
+      ubuntu_arm: *full
       windows: *full
+      windows_arm: *full
       windows_supported: true
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
@@ -495,6 +503,7 @@ jobs:
       coverage_module: synnax
       directory: client/py
       free_threaded: true
+      free_threaded_latest: *full
       macos: *full
       macos_intel: *full
       type_check_dir: ./synnax ./examples ./tests
@@ -942,8 +951,8 @@ jobs:
       test_tags: -hardware
       vcan: true
       windows:
-        ${{ github.event_name != 'merge_group' && (inputs.full ||
-        needs.changes.outputs.driver == 'true') }}
+        ${{ inputs.full || (needs.changes.outputs.driver == 'true' && (github.event_name
+        != 'pull_request' || github.base_ref != 'main')) }}
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
@@ -1251,9 +1260,12 @@ jobs:
       coverage_flag: freighter-py
       coverage_module: freighter
       directory: freighter/py
+      free_threaded: true
       freighter_image: ${{ needs.freighter-image.outputs.image }}
       macos: *full
+      ubuntu_arm: *full
       windows: *full
+      windows_arm: *full
       windows_supported: true
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
@@ -1766,8 +1778,12 @@ jobs:
       coverage_module: x
       directory: x/py
       free_threaded: true
+      free_threaded_latest: *full
       macos: *full
+      macos_intel: *full
+      ubuntu_arm: *full
       windows: *full
+      windows_arm: *full
       windows_supported: true
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}

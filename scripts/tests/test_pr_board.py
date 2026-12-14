@@ -164,6 +164,21 @@ class TestSummarize:
         assert s["screenshots"] is False
         assert s["blockers"] == ["screenshots"]
 
+    @pytest.mark.parametrize(
+        ("path", "ui"),
+        [
+            ("pluto/src/telem/aether/remote.bench.ts", False),
+            ("console/src/schematic/Schematic.spec.tsx", False),
+            ("lyra/src/testutil/render.tsx", False),
+            ("console/src/app/settings/testutil.tsx", False),
+            ("pluto/src/button/Button.tsx", True),
+        ],
+    )
+    def test_only_a_file_that_ships_to_a_user_is_ui(self, path: str, ui: bool) -> None:
+        pr = raw()[4335]
+        pr["files"]["nodes"] = [{"path": path}]
+        assert pr_board.summarize(pr)["ui"] is ui
+
     def test_a_score_of_an_older_commit_is_not_on_the_head(self) -> None:
         pr = raw()[10758]
         pr["headRefOid"] = "f" * 40
@@ -639,38 +654,28 @@ class TestGhQuery:
 class TestMain:
     """Tests for the command line."""
 
-    def test_it_prints_the_board_as_json(
-        self,
-        tmp_path: Path,
-        monkeypatch: pytest.MonkeyPatch,
-        capsys: pytest.CaptureFixture[str],
-    ) -> None:
+    @pytest.fixture(autouse=True)
+    def cache(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Caches #10758 in a cache of its own."""
         monkeypatch.setenv("SYNNAX_AGENT_CACHE", str(tmp_path))
         Cache().put(pr_board.summarize(raw()[10758]))
+
+    def test_it_prints_the_board_as_json(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
         assert pr_board.main(["10758", "--format", "json"]) == 0
         [s] = json.loads(capsys.readouterr().out)
         assert s["ready"] is True
 
     def test_it_prints_the_markdown_board(
-        self,
-        tmp_path: Path,
-        monkeypatch: pytest.MonkeyPatch,
-        capsys: pytest.CaptureFixture[str],
+        self, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        monkeypatch.setenv("SYNNAX_AGENT_CACHE", str(tmp_path))
-        Cache().put(pr_board.summarize(raw()[10758]))
         pr_board.main(["10758", "--format", "markdown"])
         assert "[#10758]" in capsys.readouterr().out
 
     def test_a_failed_search_still_prints_the_given_pull_requests(
-        self,
-        tmp_path: Path,
-        monkeypatch: pytest.MonkeyPatch,
-        capsys: pytest.CaptureFixture[str],
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        monkeypatch.setenv("SYNNAX_AGENT_CACHE", str(tmp_path))
-        Cache().put(pr_board.summarize(raw()[10758]))
-
         def down(_: Any) -> list[int]:
             raise Transient("API rate limit exceeded")
 
@@ -685,21 +690,13 @@ class TestMain:
             pr_board.main([])
 
     def test_it_reads_the_prs_of_a_fleet(
-        self,
-        tmp_path: Path,
-        monkeypatch: pytest.MonkeyPatch,
-        capsys: pytest.CaptureFixture[str],
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        monkeypatch.setenv("SYNNAX_AGENT_CACHE", str(tmp_path))
-        Cache().put(pr_board.summarize(raw()[10758]))
         (tmp_path / "fleet").mkdir()
         (tmp_path / "fleet" / "s1.json").write_text('{"prs": [10758]}')
         pr_board.main(["--fleet", "s1", "--format", "json"])
         assert json.loads(capsys.readouterr().out)[0]["number"] == 10758
 
-    def test_a_missing_fleet_fails(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        monkeypatch.setenv("SYNNAX_AGENT_CACHE", str(tmp_path))
+    def test_a_missing_fleet_fails(self) -> None:
         with pytest.raises(SystemExit):
             pr_board.main(["--fleet", "nope"])

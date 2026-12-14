@@ -10,6 +10,7 @@
 import { type location, xy } from "@synnaxlabs/x";
 
 import type { Handle } from "@/schematic/node/common/handle";
+import { Part } from "@/schematic/node/common/part";
 
 /** FILLET is the radius of the curve that joins each pipe wall to a vessel wall. */
 const FILLET = 5;
@@ -59,14 +60,30 @@ export const frame = (
   reach,
 });
 
+/** CLEAR is the length of pipe between the end of the fillets and a nozzle's flange. */
+const CLEAR = 2.5;
+
+/** Flange is the flange of a nozzle, drawn in the frame that transform sets. */
+export interface Flange extends Part.Flange {
+  /** transform is the SVG transform from the flange's frame, in screen pixels along the
+   * pipe and across it, to the vessel's drawing. */
+  transform: string;
+}
+
 /** Opening is what a vessel draws where a pipe enters it. */
 export interface Opening {
-  /** covers hide the vessel wall across the pipe, and the pipe walls where the fillets
-   * replace them. Fill them with the ground, then with the vessel's fill. */
+  /** covers are where the vessel wall opens across the pipe, and where the fillets
+   * replace the pipe walls. Cut them from the wall. Outside what the vessel holds, fill
+   * them with the ground, then with the vessel's fill. */
   covers: string[];
   /** fillets are the two curves that join the pipe walls to the vessel wall. Stroke
    * them in the vessel's color. */
   fillets: string;
+  /** flange is the nozzle's flange, in the vessel's color. Absent when it has none. */
+  flange?: Flange;
+  /** start is how far out of the frame's point, along the pipe, in screen pixels, the
+   * flange stands, clear of the fillets. A pipe's other looks start there too. */
+  start: number;
 }
 
 const round = (v: number): number => Math.round(v * 100) / 100;
@@ -107,14 +124,16 @@ const extent = (
  * it. The wall opens between the pipe walls, and each pipe wall turns into the vessel
  * wall through a curve that meets the vessel wall along its tangent. The curve's two
  * arms are as long as each other and no longer than a fillet, so a steep wall gets a
- * short curve, and the curve never runs past the end of the wall's side. The frame is
- * in the units of the vessel's drawing, and scale is the screen pixels in one unit.
+ * short curve, and the curve never runs past the end of the wall's side. A flanged
+ * nozzle also draws a flange pair clear of the curves. The frame is in the units of the
+ * vessel's drawing, and scale is the screen pixels in one unit.
  */
 export const opening = (
   { at, out, across, wall, reach }: Frame,
   tube: Handle.Tube,
   strokeWidth: number,
   scale: number = 1,
+  flanged: boolean = false,
 ): Opening => {
   const P = (s: number, v: number): xy.XY =>
     xy.translate(at, xy.scale(across, s), xy.scale(out, v));
@@ -175,5 +194,18 @@ export const opening = (
     );
     fillets += `M${pt(Q(sp, start))}Q${pt(Q(sp, vc))} ${pt(Q(se, ve))}`;
   }
-  return { covers, fillets };
+  // The flange stands clear of the fillets, as on a real nozzle.
+  const start = neck * scale + CLEAR;
+  if (!flanged) return { covers, fillets, start };
+  const k = 1 / scale;
+  const axes = [out.x * k, out.y * k, across.x * k, across.y * k, at.x, at.y];
+  return {
+    covers,
+    fillets,
+    start,
+    flange: {
+      ...Part.flange(start, tube.width / 2),
+      transform: `matrix(${axes.map(round).join(" ")})`,
+    },
+  };
 };

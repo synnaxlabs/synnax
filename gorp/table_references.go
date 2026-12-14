@@ -464,15 +464,20 @@ func (t *Table[K, E]) Dependents(
 }
 
 // Uses returns the entries of every open table that hold a Use reference to the entry
-// with key k, as seen by snap. It waits and fails as Dependents does.
+// with key k, as seen by snap, once each, even when an entry holds it through several
+// references. It waits and fails as Dependents does.
 func (t *Table[K, E]) Uses(ctx context.Context, snap Snapshot, k K) ([]Target, error) {
 	deps, err := t.Dependents(ctx, snap, k)
 	if err != nil {
 		return nil, err
 	}
-	var out []Target
+	var (
+		out  []Target
+		seen = make(set.Set[Target], len(deps))
+	)
 	for _, d := range deps {
-		if d.Kind == Use {
+		if d.Kind == Use && !seen.Contains(d.Holder) {
+			seen.Add(d.Holder)
 			out = append(out, d.Holder)
 		}
 	}

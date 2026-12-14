@@ -22,6 +22,7 @@ import type {
   Placement,
   Search,
   SearchAnswer,
+  SearchInput,
   SearchLayout,
   UseSearch,
 } from "@/platform/tree/search";
@@ -40,17 +41,26 @@ const isFound = (matches: Matches): matches is FoundMatches =>
 const isFailed = (matches: Matches): matches is FailedMatches =>
   matches.variant === "error";
 
+// Puts the folders of each level first. With names, it also sorts each level by name,
+// as the tree does.
 const foldersFirst = (
   nodes: Base.Node<string>[],
   resolveItem: (type: resource.Type) => Item,
+  names?: Map<string, string>,
 ): Base.Node<string>[] => {
   const isFolder = ({ key }: Base.Node<string>): boolean =>
     resolveItem(resource.parseID(key).type).folder;
-  return [...nodes.filter(isFolder), ...nodes.filter((node) => !isFolder(node))].map(
+  const sorted =
+    names == null
+      ? nodes
+      : nodes.toSorted((a, b) =>
+          (names.get(a.key) ?? "").localeCompare(names.get(b.key) ?? ""),
+        );
+  return [...sorted.filter(isFolder), ...sorted.filter((node) => !isFolder(node))].map(
     (node) =>
       node.children == null
         ? node
-        : { ...node, children: foldersFirst(node.children, resolveItem) },
+        : { ...node, children: foldersFirst(node.children, resolveItem, names) },
   );
 };
 
@@ -59,6 +69,8 @@ interface BuildResultsParams {
   placement: Placement;
   layout: SearchLayout;
   resolveItem: (type: resource.Type) => Item;
+  /** Sorts the results by name, for a search with no term to rank them. */
+  byName: boolean;
 }
 
 interface Built {
@@ -71,6 +83,7 @@ const buildResults = ({
   placement: { resources, paths },
   layout,
   resolveItem,
+  byName,
 }: BuildResultsParams): Built => {
   const names = new Map(resources.map(({ key, name }) => [key, name]));
   const ids = matches.map(({ id }) => id);
@@ -118,7 +131,13 @@ const buildResults = ({
   });
   return {
     results: {
-      nodes: foldersFirst(nodes, resolveItem),
+      nodes: foldersFirst(
+        nodes,
+        resolveItem,
+        byName
+          ? new Map([...resources, ...matches].map(({ key, name }) => [key, name]))
+          : undefined,
+      ),
       fixed,
       expanded: [...expanded],
       paths: above,
@@ -140,9 +159,15 @@ interface Held {
 const nameKey = ({ key, name }: Resource): string => `${key}\t${name}`;
 
 // Names what the results show, so a change to it rebuilds them.
-const keyOf = (term: string, matches: Resource[], placement: Placement): string =>
+const keyOf = (
+  term: string,
+  filter: unknown,
+  matches: Resource[],
+  placement: Placement,
+): string =>
   JSON.stringify([
     term,
+    filter ?? null,
     matches.map(nameKey),
     placement.resources.map(nameKey),
     placement.paths,
@@ -161,25 +186,29 @@ const useDebounced = (value: string): string => {
  * Declares the search of a tree. Call it at module scope, and call the hook it returns
  * where both the search field and the tree can read its state.
  */
-export const createSearch = ({
+export const createSearch = <F = never>({
   noun,
   useMatches,
   usePlacement,
-}: CreateSearchParams): UseSearch => {
-  const useSearch = (root: resource.ID | null): Search => {
+}: CreateSearchParams<F>): UseSearch<F> => {
+  const useSearch = (root: resource.ID | null, input?: SearchInput<F>): Search => {
     const items = useItems();
-    const [open, setOpen] = useState(false);
-    const [term, setTerm] = useState("");
-    const [layout, setLayout] = useState<SearchLayout>("flat");
+    const [fieldOpen, setOpen] = useState(false);
+    const [fieldTerm, setTerm] = useState("");
+    const [fieldLayout, setLayout] = useState<SearchLayout>("flat");
     const fieldRef = useRef<HTMLInputElement>(null);
     const resultsRef = useRef<HTMLDivElement>(null);
     const treeRef = useRef<HTMLDivElement>(null);
-    const searching = open && term.trim() !== "";
+    const term = input?.term ?? fieldTerm;
+    const filter = input?.filter;
+    const layout = input?.layout ?? fieldLayout;
+    const open = input != null || fieldOpen;
+    const searching = open && (term.trim() !== "" || filter != null);
     const trimmed = useDebounced(term).trim();
     const sources = useMatches(
-      !open || root == null || trimmed === ""
+      !open || root == null || (trimmed === "" && filter == null)
         ? null
-        : { term: trimmed, root, limit: LIMIT + 1 },
+        : { term: trimmed, root, limit: LIMIT + 1, filter },
     );
     const found = sources.every(isFound)
       ? unique.by(
@@ -193,7 +222,9 @@ export const createSearch = ({
     );
     const placement = placed.variant === "success" ? placed.placement : null;
     const key =
-      shown == null || placement == null ? null : keyOf(trimmed, shown, placement);
+      shown == null || placement == null
+        ? null
+        : keyOf(trimmed, filter, shown, placement);
     const more = found != null && found.length > LIMIT;
 
     // The last answer shows until the next one is placed, so the results never blank
@@ -212,6 +243,7 @@ export const createSearch = ({
         placement,
         layout,
         resolveItem: (type) => items[type] ?? DefaultItem,
+        byName: trimmed === "",
       });
       setHeld({
         key,

@@ -57,6 +57,9 @@ inline const x::errors::Error CORRUPT = BASE_ERROR.sub("corrupt");
 /// @brief a frame is larger than the max_payload or the cap of the spool, so the spool
 /// can never store it.
 inline const x::errors::Error TOO_LARGE = BASE_ERROR.sub("too_large");
+/// @brief a frame has a channel that is not in the header of its segment, or a data
+/// type that differs from the header.
+inline const x::errors::Error MISMATCH = BASE_ERROR.sub("mismatch");
 /// @brief a setting of the config is out of its range.
 inline const x::errors::Error INVALID_CONFIG = BASE_ERROR.sub("invalid_config");
 
@@ -150,6 +153,8 @@ class Writer {
     std::uint64_t size = 0;
     bool refused = false;
     bool closed = false;
+    /// @brief true when the last write put its frame in the segment.
+    bool kept = false;
     x::errors::Error failed;
     /// @brief the error of the last segment end, which close returns.
     x::errors::Error end_err;
@@ -170,16 +175,28 @@ public:
     /// @param frame the frame to append. Each of its channels must be in the header,
     /// with the data type of the header.
     /// @returns FULL when the spool has no room for the frame now. TOO_LARGE when the
-    /// encoded frame is larger than Config::max_payload or Config::cap. BASE_ERROR when
-    /// the frame does not match the header or the writer is closed. After a write fails
-    /// to store a valid frame, the writer returns the same error for every later frame.
-    /// Spool::refused counts each of these frames. When only the sync after the frame
-    /// fails, the frame stays in the segment, and readers can read it.
+    /// encoded frame is larger than Config::max_payload or Config::cap. MISMATCH when
+    /// the frame does not match the header. BASE_ERROR when the writer is closed or the
+    /// disk fails. After a write fails to store a valid frame, the writer returns the
+    /// same error for every later frame. Spool::refused counts each of these frames.
+    /// When only the sync after the frame fails, the frame stays in the segment, and
+    /// readers can read it.
     x::errors::Error write(const x::telem::Frame &frame);
 
-    /// @brief syncs the segment when a sync is due. Call it when no frames come, so the
-    /// last frames reach the disk in one second.
+    /// @returns true when the last write put its frame in the segment, also when it
+    /// returned the error of the sync after the frame.
+    [[nodiscard]] bool kept_last() const { return this->kept; }
+
+    /// @brief syncs the segment when a sync is due. Call it at least once per
+    /// sync_interval() when no frames come, so the last frames reach the disk in time.
     x::errors::Error sync_if_due();
+
+    /// @brief syncs the segment now.
+    x::errors::Error sync();
+
+    /// @returns the longest time between a write and the sync after it,
+    /// Config::sync_interval.
+    [[nodiscard]] x::telem::TimeSpan sync_interval() const;
 
     /// @brief ends the segment with a close record, then syncs and closes it, so
     /// readers can open it. Readers then treat any damage in the segment as CORRUPT.
@@ -220,6 +237,15 @@ public:
     /// later starts from it.
     /// @returns BASE_ERROR when the spool removed the segment.
     x::errors::Error commit();
+
+    /// @brief persists offset as the read offset, so a reader opened later starts from
+    /// it.
+    /// @param offset a value of offset() of this reader.
+    /// @returns BASE_ERROR when the spool removed the segment.
+    x::errors::Error commit(std::uint64_t offset);
+
+    /// @returns the read offset after the last frame read.
+    [[nodiscard]] std::uint64_t offset() const;
 };
 
 /// @brief stores frames that a Driver cannot deliver to the Core in segments on disk,

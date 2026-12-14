@@ -1353,6 +1353,82 @@ var _ = Describe("Writer", func() {
 			_, taken = MustSucceed2(data.TakeBack())
 			Expect(taken).To(BeEmpty())
 		})
+
+		Context("When a delete claims stamps of the clock", func() {
+			var d *state.Delete
+			BeforeEach(func() {
+				durable(create(clockID, 5, 5), clockStamp)
+				Expect(clock.Close()).To(Succeed())
+				Expect(data.Close()).To(Succeed())
+				d = MustSucceed(s.BeginDelete([]uint32{5}, s.Drops(), 110, 121))
+			})
+
+			// tombstone logs the delete of the stamps from 110 to 121.
+			tombstone := func() {
+				GinkgoHelper()
+				Expect(d.Log([]*log.Tombstone{{
+					Key:   5,
+					Start: 110,
+					End:   121,
+					Left: &log.Cut{
+						Segment:   clockID,
+						Offset:    8,
+						Alignment: uint64(telem.NewAlignment(n, 1)),
+						Stamp:     100,
+					},
+				}})).To(Succeed())
+			}
+
+			dataWriter := func(bounded bool) state.WriterConfig {
+				return state.WriterConfig{
+					Keys:    []state.WriterKey{{Key: 6, DataType: 4}},
+					Clock:   5,
+					Start:   100,
+					Bounded: bounded,
+				}
+			}
+
+			It("Should refuse a commit of a bounded writer, so no visible sample "+
+				"loses its stamps to the delete", func() {
+				data = open(dataWriter(true))
+				id = MustSucceed(data.NewSegment(6))
+				deleted := telem.TimeRange{Start: 110, End: 121}
+				Expect(data.Commit(commit(2, n, 1, 110, 120, slot(id, 16)))).Error().
+					To(held(5, deleted, deleted, true))
+				tombstone()
+				_, visible := s.Channel(6).At(0)
+				Expect(visible).To(BeFalse())
+			})
+
+			It("Should wait to open a writer that is not bounded until the delete "+
+				"ends", func(ctx SpecContext) {
+				opened := make(chan error, 1)
+				go func() {
+					defer GinkgoRecover()
+					_, err := s.OpenWriter(ctx, dataWriter(false))
+					opened <- err
+				}()
+				Consistently(opened, 50*time.Millisecond).ShouldNot(Receive())
+				tombstone()
+				Eventually(opened).Should(Receive(BeNil()))
+			})
+
+			It("Should wait to open the next writer of a handoff at a start that the "+
+				"delete reaches until the delete ends", func(ctx SpecContext) {
+				data = open(dataWriter(true))
+				next := dataWriter(true)
+				next.Start, next.Inheriting = 115, true
+				opened := make(chan error, 1)
+				go func() {
+					defer GinkgoRecover()
+					_, err := s.OpenWriter(ctx, next)
+					opened <- err
+				}()
+				Consistently(opened, 50*time.Millisecond).ShouldNot(Receive())
+				tombstone()
+				Eventually(opened).Should(Receive(BeNil()))
+			})
+		})
 	})
 
 	Describe("HandTo", func() {

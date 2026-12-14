@@ -63,15 +63,6 @@ var _ = Describe("One clock check", func() {
 		}
 		return out
 	}
-	open := func(ctx SpecContext, cfg storageConfig) *storageWriter {
-		GinkgoHelper()
-		w := MustSucceed(db.OpenWriter(ctx, cfg))
-		// A writer that a spec fails closes with its validation error.
-		DeferCleanup(func() {
-			Expect(w.Close()).To(Or(Succeed(), MatchError(validate.ErrValidation)))
-		})
-		return w
-	}
 	openFramer := func(ctx SpecContext, cfg writer.Config) *writer.Writer {
 		GinkgoHelper()
 		w := MustSucceed(db.svc.Open(ctx, cfg))
@@ -99,7 +90,7 @@ var _ = Describe("One clock check", func() {
 	It(
 		"Should not give a stream-only write the alignment of a persisted live write",
 		func(ctx SpecContext) {
-			p := open(
+			p := db.mustOpenWriter(
 				ctx,
 				storageConfig{
 					ControlSubject: testSubject,
@@ -110,7 +101,7 @@ var _ = Describe("One clock check", func() {
 			persisted := MustSucceed(p.Write(ctx, fr(secs(10, 11, 12), 1, 2, 3)))
 			MustSucceed(p.Commit(ctx))
 			Expect(p.Close()).To(Succeed())
-			s := open(ctx, storageConfig{
+			s := db.mustOpenWriter(ctx, storageConfig{
 				ControlSubject: testSubject,
 				Channels:       keys,
 				Start:          20 * telem.SecondTS,
@@ -132,7 +123,7 @@ var _ = Describe("One clock check", func() {
 		"Should report a stream-only end of domain over an index that another writer "+
 			"controls as not authorized",
 		func(ctx SpecContext) {
-			open(ctx, storageConfig{
+			db.mustOpenWriter(ctx, storageConfig{
 				ControlSubject: control.Subject{Key: "holder", Name: "holder"},
 				Channels:       keys,
 				Start:          10 * telem.SecondTS,
@@ -155,13 +146,13 @@ var _ = Describe("One clock check", func() {
 		"Should stream nothing of a group whose index a stream-only writer does not "+
 			"control",
 		func(ctx SpecContext) {
-			open(ctx, storageConfig{
+			db.mustOpenWriter(ctx, storageConfig{
 				ControlSubject: control.Subject{Key: "holder", Name: "holder"},
 				Channels:       keys,
 				Start:          10 * telem.SecondTS,
 				Authorities:    []control.Authority{100},
 			})
-			s := open(ctx, storageConfig{
+			s := db.mustOpenWriter(ctx, storageConfig{
 				ControlSubject: control.Subject{Key: "data_only", Name: "data_only"},
 				Channels:       keys,
 				Start:          10 * telem.SecondTS,
@@ -181,7 +172,7 @@ var _ = Describe("One clock check", func() {
 	DescribeTable(
 		"Should refuse an invalid frame of stored channels in stream-only mode",
 		func(ctx SpecContext, bad func() cesium.Frame, msg string) {
-			s := open(ctx, storageConfig{
+			s := db.mustOpenWriter(ctx, storageConfig{
 				ControlSubject: testSubject,
 				Channels:       keys,
 				Start:          10 * telem.SecondTS,
@@ -223,7 +214,7 @@ var _ = Describe("One clock check", func() {
 	It(
 		"Should refuse a stream-only writer whose start lies in stored data",
 		func(ctx SpecContext) {
-			p := open(
+			p := db.mustOpenWriter(
 				ctx,
 				storageConfig{
 					ControlSubject: testSubject,
@@ -248,7 +239,7 @@ var _ = Describe("One clock check", func() {
 
 	It("Should keep the first write error through a set authority, and hand off "+
 		"control once the writer closes", func(ctx SpecContext) {
-		waiting := open(ctx, storageConfig{
+		waiting := db.mustOpenWriter(ctx, storageConfig{
 			ControlSubject: control.Subject{Key: "waiting", Name: "waiting"},
 			Channels:       keys,
 			Start:          10 * telem.SecondTS,
@@ -271,18 +262,18 @@ var _ = Describe("One clock check", func() {
 			Frame:   frame.NewFromStorage(fr(secs(12, 11), 1, 2)),
 		}
 		var r writer.Response
-		Eventually(res.Outlet()).Should(Receive(&r))
+		Eventually(ctx, res.Outlet()).Should(Receive(&r))
 		Expect(r.Err).To(MatchError(ContainSubstring("index out of order")))
 		// The first error sticks, so the set authority does not run.
 		req.Inlet() <- writer.Request{
 			Command: writer.CommandSetAuthority,
 			Config:  writer.Config{Authorities: []control.Authority{0}},
 		}
-		Eventually(res.Outlet()).Should(Receive(&r))
+		Eventually(ctx, res.Outlet()).Should(Receive(&r))
 		Expect(r.Command).To(Equal(writer.CommandSetAuthority))
 		Expect(r.Err).To(MatchError(ContainSubstring("index out of order")))
 		req.Close()
-		Eventually(res.Outlet()).Should(BeClosed())
+		Eventually(ctx, res.Outlet()).Should(BeClosed())
 		written := MustSucceed(waiting.Write(ctx, fr(secs(20, 21), 1, 2)))
 		Expect(written.Get(data).Len()).To(Equal(int64(2)))
 	})

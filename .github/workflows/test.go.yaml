@@ -678,26 +678,52 @@ jobs:
 
       # Ginkgo adds cover counters only to the package of each suite, so it reuses
       # these builds of the packages that the suites import, test helpers included.
+      # go list -export compiles them and links nothing. go test links every test
+      # binary, and the binaries wait on disk for their turn to run, which fills it.
       - name: Build the packages that the Ginkgo suites import
         if: inputs.warm
         shell: bash
         env:
-          GRAPH:
-            ${{ inputs.actiongraph && format('-debug-actiongraph={0}/actiongraph.json',
-            runner.temp) || '' }}
+          GRAPH: ${{ inputs.actiongraph && runner.temp || '' }}
+          RACE: ${{ runner.os != 'macOS' && '-race' || '' }}
         run: |
-          read -ra graph <<< "$GRAPH"
-          go test ${{ runner.os != 'macOS' && '-race' || '' }} "${graph[@]}" \
-            -exec=true -run='^$' ./...
+          go list ${RACE:+"$RACE"} \
+            ${GRAPH:+"-debug-actiongraph=$GRAPH/actiongraph-0.json"} \
+            -test -deps -export ./... > /dev/null
+        working-directory: ${{ inputs.directory }}
+
+      # go test vets the packages that a suite imports, and it caches their vet facts
+      # only under the flags and the import graph of a test build. One go test per
+      # package caches the facts of each package that some test imports. go vet adds
+      # -json to its flags, and a package that go test names keeps full vet results,
+      # so neither caches the same entries. The linker rejects the flag, so no test
+      # binary links. The step before reports compile errors, and Ginkgo reports vet
+      # errors.
+      - name: Vet the packages that the Ginkgo suites import
+        if: inputs.warm
+        shell: bash
+        env:
+          RACE: ${{ runner.os != 'macOS' && '-race' || '' }}
+        run: |
+          # The linker rejects -nolink for each package that reaches the link. Any
+          # other failure means the vet did not run, so the step shows it.
+          # shellcheck disable=SC2016 # sh -c expands the script.
+          go list ./... | xargs -P 4 -I {} sh -c '
+            out=$(go test $RACE -c -ldflags=-nolink "$1" 2>&1) && exit 0
+            case $out in
+              *"flag provided but not defined: -nolink"*) ;;
+              *) printf "::warning title=Vet warm::%s did not reach the link\n%s\n" \
+                   "$1" "$out" ;;
+            esac' sh {}
         working-directory: ${{ inputs.directory }}
 
       - name: Report the compile CPU
         if: ${{ !cancelled() && inputs.warm && inputs.actiongraph }}
         shell: bash
         env:
-          GRAPH: ${{ runner.temp }}/actiongraph.json
+          GRAPH: ${{ runner.temp }}
         run: |
-          python3 -I .github/scripts/go_compile_cpu.py "$GRAPH" \
+          python3 -I .github/scripts/go_compile_cpu.py "$GRAPH"/actiongraph-*.json \
             >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload the action graph
@@ -705,7 +731,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: actiongraph-${{ runner.os }}
-          path: ${{ runner.temp }}/actiongraph.json
+          path: ${{ runner.temp }}/actiongraph-*.json
 
       # A run that restores the warm cache takes a run of suites in path order, split by
       # build weight, so suites that import the same changed packages share one build of
@@ -714,7 +740,9 @@ jobs:
       # others import. On Linux and Windows, one link per CPU of a --race --cover Core
       # suite runs the runner out of memory. The suites build before Ginkgo runs them,
       # so its timeout does not count a slow build. ginkgo run strips the symbols of
-      # the binaries it builds, but ginkgo build keeps them unless told.
+      # the binaries it builds, but ginkgo build keeps them unless told. On Linux, a
+      # script runs the same go test -c builds as ginkgo build and records the time of
+      # each, so the shards can later split by measured build time.
       - name: Build the Ginkgo suites
         id: build
         if: ${{ !inputs.warm }}
@@ -726,6 +754,7 @@ jobs:
             --race' }}
           SHARD: ${{ matrix.shard }}
           SHARDS: ${{ inputs.shards }}
+          TIMES: ${{ runner.temp }}/build-times/${{ matrix.shard }}.tsv
           WARMED: ${{ inputs.warmed && runner.os == 'Linux' }}
         run: |
           if [[ $WARMED == true ]]; then
@@ -738,8 +767,27 @@ jobs:
           echo "suites=${suites//$'\n'/ }" >> "$GITHUB_OUTPUT"
           read -ra flags <<< "$FLAGS"
           read -ra suites <<< "${suites//$'\n'/ }"
-          go tool ginkgo build "${flags[@]}" '--ldflags=-s -w' "${suites[@]}"
+          if [[ $RUNNER_OS == Linux ]]; then
+            python3 -I "$GITHUB_WORKSPACE/.github/scripts/go_build_suites.py" \
+              --jobs=2 --times="$TIMES" --flag=-cover --flag=-race \
+              '--flag=-ldflags=-s -w' "${suites[@]}"
+          else
+            go tool ginkgo build "${flags[@]}" '--ldflags=-s -w' "${suites[@]}"
+          fi
         working-directory: ${{ inputs.directory }}
+
+      # A run on main or in the merge queue builds the code that main holds, so only
+      # those runs keep the times.
+      - name: Upload the build times
+        if: >-
+          ${{ !cancelled() && runner.os == 'Linux' && steps.build.outputs.suites != ''
+          && (github.ref == 'refs/heads/main' || github.event_name == 'merge_group') }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: build-times-${{ inputs.coverage_flag }}-${{ matrix.shard }}
+          path: ${{ runner.temp }}/build-times
+          if-no-files-found: ignore
+          retention-days: 30
 
       # A suite that fails to build fails the job, and the suites that built still run.
       - name: Test
@@ -774,7 +822,9 @@ jobs:
             "${suites[@]}"
           [[ $FILTERED == true ]] || exit 0
           mkdir -p "$(dirname "$COUNT")"
-          jq '[.[].PreRunStats.SpecsThatWillRun] | add // 0' "$REPORT" > "$COUNT"
+          # On Windows, jq ends its line with CRLF, and the specs job adds the counts.
+          jq '[.[].PreRunStats.SpecsThatWillRun] | add // 0' "$REPORT" |
+            tr -d '\r' > "$COUNT"
         working-directory: ${{ inputs.directory }}
 
       - name: Upload the spec count
