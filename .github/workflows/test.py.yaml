@@ -263,13 +263,22 @@ jobs:
           uv run ruff format --check --diff . ||
             { echo "::error::Run scripts/fix.sh to format the changed files."; exit 1; }
 
+      # Another workspace member with a higher floor lifts the lowest resolution, and
+      # then the job does not test the floors.
+      - name: Check floors
+        if: inputs.lowest
+        run: uv run python "$GITHUB_WORKSPACE/.github/scripts/check_floors_py.py"
+
       # Windows and macOS rows exist only in full runs (nightly and release), so mypy
       # checks each OS's stubs there and the Linux stubs on other runs. Both Windows
       # rows use the same stubs, and a Windows ARM row can lack dev dependencies that
-      # have no wheel for it, so only the x64 row checks them when both run.
+      # have no wheel for it, so only the x64 row checks them when both run. The stubs
+      # of a floor can type an API in a different way, so a lowest run does not check.
       - name: Check types
         id: types
-        if: runner.os != 'Windows' || runner.arch != 'ARM64' || !inputs.windows
+        if:
+          (runner.os != 'Windows' || runner.arch != 'ARM64' || !inputs.windows) &&
+          !inputs.lowest
         shell: bash
         env:
           TYPE_CHECK_DIR: ${{ inputs.type_check_dir }}
@@ -280,7 +289,9 @@ jobs:
       # A run with no Windows rows checks the Windows stubs on Linux, so an error that
       # only Windows shows fails the PR and not the nightly run.
       - name: Check types for Windows
-        if: inputs.windows_supported && !inputs.windows && runner.os == 'Linux'
+        if:
+          inputs.windows_supported && !inputs.windows && !inputs.lowest && runner.os ==
+          'Linux'
         shell: bash
         env:
           TYPE_CHECK_DIR: ${{ inputs.type_check_dir }}

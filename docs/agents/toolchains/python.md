@@ -11,6 +11,19 @@ The workspace and CI run the Python in `.python-version`. Published packages sup
 3.13+ (SPEC 0): Ruff `target-version` and mypy `python_version` reject newer syntax and
 APIs.
 
+## Dependency floors
+
+The runtime floors of `synnax`, `synnax-freighter`, `synnax-x`, and `alamos` follow SPEC
+0: a floor is the oldest minor release of the last 24 months.
+
+- A dependency upgrade changes `uv.lock` only. Do not raise a floor in it.
+- Raise a floor only when the code needs a newer release. Write why in a comment above
+  the line.
+- When a floor has no wheel for a supported Python or for Windows ARM, add a marker line
+  with the first release that has one.
+- Another workspace member must not set a higher floor for the same dependency, because
+  that lifts the `*-lowest` CI jobs above the floors. Those jobs fail when it does.
+
 ## Commands
 
 ```bash
