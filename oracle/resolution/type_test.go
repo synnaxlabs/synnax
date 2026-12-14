@@ -967,3 +967,71 @@ var _ = Describe("EnumForm", func() {
 		})
 	})
 })
+
+var _ = Describe("DropsUnknown", func() {
+	drop := resolution.Type{Domains: map[string]resolution.Domain{"unknown": {
+		Name:        "unknown",
+		Expressions: resolution.Expressions{{Name: "drop"}},
+	}}}
+
+	It("Should report an enum with @unknown drop", func() {
+		Expect(resolution.DropsUnknown(drop)).To(BeTrue())
+	})
+
+	It("Should not report a type with no @unknown domain", func() {
+		Expect(resolution.DropsUnknown(resolution.Type{})).To(BeFalse())
+	})
+})
+
+var _ = Describe("DropUnknownElem", func() {
+	var table *resolution.Table
+	BeforeEach(func() {
+		table = resolution.NewTable()
+		add := tableAdder(table)
+		add("Plain", resolution.EnumForm{})
+		Expect(table.Add(resolution.Type{
+			Name:          "Tag",
+			QualifiedName: "t.Tag",
+			Namespace:     "t",
+			Form:          resolution.EnumForm{},
+			Domains: map[string]resolution.Domain{"unknown": {
+				Name:        "unknown",
+				Expressions: resolution.Expressions{{Name: "drop"}},
+			}},
+		})).To(Succeed())
+		add("Alias", resolution.AliasForm{Target: resolution.TypeRef{Name: "t.Tag"}})
+	})
+	list := func(elem string) resolution.TypeRef {
+		return resolution.TypeRef{
+			Name:     "Array",
+			TypeArgs: []resolution.TypeRef{{Name: elem}},
+		}
+	}
+
+	It("Should return the enum of a list of it", func() {
+		Expect(MustBeOk(resolution.DropUnknownElem(list("t.Tag"), table)).Name).
+			To(Equal("Tag"))
+	})
+
+	It("Should return the enum through an alias of the element", func() {
+		Expect(MustBeOk(resolution.DropUnknownElem(list("t.Alias"), table)).Name).
+			To(Equal("Tag"))
+	})
+
+	It("Should not report a list of an enum that keeps unknown values", func() {
+		_, ok := resolution.DropUnknownElem(list("t.Plain"), table)
+		Expect(ok).To(BeFalse())
+	})
+
+	It("Should not report a fixed-size list", func() {
+		ref := list("t.Tag")
+		ref.ArraySize = new(int64(2))
+		_, ok := resolution.DropUnknownElem(ref, table)
+		Expect(ok).To(BeFalse())
+	})
+
+	It("Should not report a single value", func() {
+		_, ok := resolution.DropUnknownElem(resolution.TypeRef{Name: "t.Tag"}, table)
+		Expect(ok).To(BeFalse())
+	})
+})
