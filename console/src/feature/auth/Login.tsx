@@ -176,7 +176,11 @@ export const Login = (): ReactElement => {
   const target = servingCore ?? selectedCore;
   // leaving the form ends the attempt the status reports on
   const [left, setLeft] = useState(false);
-  const message = left ? undefined : errorMessage(status);
+  // A page that a Core serves reaches it through the browser, never the proxy.
+  const proxyError = Session.Core.proxyErrorOf(
+    servingCore == null ? selectedCore?.cnsa2 : undefined,
+  );
+  const message = left ? undefined : (proxyError ?? errorMessage(status));
   const { password: passwordAccepted, oidc: oidcAccepted } =
     Core.useAcceptedMethods(target);
   const loadedProviders = Core.useProviders(target, oidcAccepted);

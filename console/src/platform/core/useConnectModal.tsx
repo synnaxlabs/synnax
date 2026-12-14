@@ -74,27 +74,18 @@ interface SecurityFieldProps {
   storedCNSA2: boolean;
 }
 
+// The field sits in a row, so its control shows the status and the reason shows on
+// hover.
 const proxyStoppedProps = (
   reason: string | undefined,
   security: Security | null,
-): Pick<Form.FieldProps<Security>, "helpText" | "status"> =>
+): Pick<Form.FieldProps<Security>, "helpText" | "status" | "showHelpText"> =>
   reason == null
     ? {}
     : {
-        helpText: Session.Core.PROXY_STOPPED_MESSAGE,
+        helpText: reason,
         status: security === "cnsa2" ? "error" : "warning",
-      };
-
-const triggerPropsOf = (reason: string | undefined): Select.SingleTriggerProps =>
-  reason == null
-    ? SECURITY_TRIGGER_PROPS
-    : {
-        ...SECURITY_TRIGGER_PROPS,
-        tooltip: (
-          <Text.Text level="small" color={11} flow style={{ maxWidth: "50rem" }}>
-            {reason}
-          </Text.Text>
-        ),
+        showHelpText: false,
       };
 
 /**
@@ -116,7 +107,7 @@ const SecurityField = ({ storedCNSA2 }: SecurityFieldProps): ReactElement => {
         <Select.Simple<Security>
           resourceName="security"
           searchHidden
-          triggerProps={triggerPropsOf(reason)}
+          triggerProps={SECURITY_TRIGGER_PROPS}
           dialogProps={SECURITY_DIALOG_PROPS}
           {...p}
         >

@@ -42,7 +42,9 @@ vi.mock("@/platform/core/detectConnection", () => ({
   detectConnection: () => null,
 }));
 
-const runtime = vi.hoisted((): { engine: "web" | "tauri" } => ({ engine: "web" }));
+const runtime = vi.hoisted((): { engine: "web" | "tauri"; tlsProxyError?: string } => ({
+  engine: "web",
+}));
 
 vi.mock("@/session/runtime", async (importOriginal) => {
   const { mockRuntimeEngine } = await import("@/testutil/runtime");
@@ -60,6 +62,7 @@ import {
   disableActEnvironment,
   getBySelector,
   renderWithStatus,
+  TLS_PROXY_ERROR,
 } from "@/testutil";
 
 const client = createTestClient();
@@ -581,6 +584,20 @@ describe("Auth login", () => {
     fireEvent.click(await screen.findByText(ALPHA.name));
     await screen.findByDisplayValue("ada");
     expect(note().classList).toContain(GHOST);
+  });
+
+  it("should give why the CNSA 2.0 proxy did not start on a cnsa2 Core's form", async () => {
+    runtime.tlsProxyError = TLS_PROXY_ERROR;
+    onTestFinished(() => {
+      runtime.tlsProxyError = undefined;
+    });
+    await renderLogin({ ...ALPHA, insecure: false, cnsa2: true });
+    fireEvent.click(await screen.findByText(ALPHA.name));
+    await screen.findByLabelText(USERNAME_LABEL);
+    expect(getBySelector(document.body, ERROR).textContent).toBe(
+      `The Console's CNSA 2.0 proxy did not start: ${TLS_PROXY_ERROR}. ` +
+        "Restart the Console after you fix it.",
+    );
   });
 
   it("should keep the error space empty before any login", async () => {

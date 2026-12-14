@@ -334,6 +334,26 @@ describe("Core List with a CNSA 2.0 Core", () => {
     ).toBeTruthy();
     expect(urls().filter((url) => url.includes("connectivity/check"))).toEqual([]);
   });
+
+  it("should report why the proxy did not start on a refresh", async () => {
+    mocks.tlsProxyError = TLS_PROXY_ERROR;
+    onTestFinished(() => {
+      mocks.tlsProxyError = undefined;
+    });
+    const core = { ...BRAVO, insecure: false, cnsa2: true };
+    const statuses = await renderListWithStatuses([core], core);
+    fireEvent.contextMenu(await screen.findByText("Bravo"));
+    fireEvent.click(await screen.findByText("Refresh connection"));
+    await waitFor(() =>
+      expect(statuses()).toContainEqual(
+        expect.objectContaining({
+          variant: "error",
+          name: "Bravo",
+          message: "CNSA 2.0 proxy not running",
+        }),
+      ),
+    );
+  });
 });
 
 describe("Core List against a live Core", () => {

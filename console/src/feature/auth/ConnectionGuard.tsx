@@ -142,6 +142,7 @@ const Splash = ({ status }: SplashProps): ReactElement => {
 
 const Trouble = (): ReactElement => {
   const activeKey = Session.Core.useSelectSelectedKey();
+  const stopped = Session.Core.proxyStatusOf(Session.Core.useSelectSelected()?.cnsa2);
   const logOut = Core.useLogOut();
   const openConnect = Core.useConnectModal();
   // a pinned dev Console logs in to its pinned Core, which would undo an edit
@@ -152,6 +153,7 @@ const Trouble = (): ReactElement => {
   return (
     <Flex.Box y gap="large" full="x">
       <Connection.Target />
+      {stopped != null && <Status.Summary status={stopped} />}
       <Flex.Box y gap="small" full="x">
         <Connection.Retry variant="filled" size="large" full="x" justify="center" />
         <Flex.Box x gap="small" full="x" className={CSS.BE("connection", "actions")}>

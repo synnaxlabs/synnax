@@ -181,7 +181,6 @@ describe("useConnectModal", () => {
       mocks.engine = "tauri";
       mocks.tlsProxyError = TLS_PROXY_ERROR;
       await openConnect([]);
-      expect(await screen.findByText("CNSA 2.0 proxy not running")).toBeTruthy();
       const trigger = await findDialogTriggerByText("None");
       expect(trigger.getAttribute("aria-invalid")).toBeNull();
       fireEvent.pointerOver(trigger, { pointerType: "mouse" });
@@ -200,7 +199,6 @@ describe("useConnectModal", () => {
       await openConnect([{ coreKey: alpha.key }], createCoreState([alpha]));
       const trigger = await findDialogTriggerByText("TLS (CNSA 2.0)");
       expect(trigger.getAttribute("aria-invalid")).toEqual("true");
-      expect(screen.getByText("CNSA 2.0 proxy not running")).toBeTruthy();
     });
 
     it("should let the user pick CNSA 2.0 again for an edited CNSA 2.0 Core", async () => {
