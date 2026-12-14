@@ -470,33 +470,41 @@ func (p *pacer) run(
 	req Request,
 	send func(framer.Frame) error,
 ) (bool, error) {
-	if p.err != nil && req.Command != CommandSetBounds {
-		return false, nil
-	}
 	var (
 		ok  bool
 		err error
 	)
 	switch req.Command {
 	case CommandSeekFirst:
+		p.err = nil
 		ok, err = p.seek(p.bounds.Start, true)
 	case CommandSeekGE:
+		p.err = nil
 		ok, err = p.seek(max(req.Stamp, p.bounds.Start), true)
 	case CommandSeekLast:
+		p.err = nil
 		ok, err = p.seek(p.bounds.End, false)
 	case CommandSeekLE:
+		p.err = nil
 		ok, err = p.seek(min(req.Stamp, p.bounds.End-1)+1, false)
 	case CommandNext:
+		if p.err != nil {
+			return false, p.err
+		}
 		ok, err = p.next(ctx, req.Span, send)
 	case CommandPrev:
+		if p.err != nil {
+			return false, p.err
+		}
 		ok, err = p.prev(ctx, req.Span, send)
 	case CommandSetBounds:
+		p.err = nil
 		p.bounds, p.positioned, p.pass, p.pending = req.Bounds, false, pass{}, framer.Frame{}
 		ok = true
 	case CommandValid:
 		return p.positioned && p.valid, nil
 	case CommandError:
-		return true, nil
+		return p.err == nil, nil
 	default:
 		return false, errors.Newf("unknown iterator command %v", req.Command)
 	}
