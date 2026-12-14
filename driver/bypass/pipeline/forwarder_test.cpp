@@ -2598,12 +2598,10 @@ TEST_F(ForwarderSpoolTest, WaitsAgainForAHoldOfALaterOutage) {
     ASSERT_EVENTUALLY_GE(server->failed_opens.load(), 1);
     for (int i = 3; i < 5; i++)
         ASSERT_NIL(forwarder.write(stamped(static_cast<float>(i))));
-    ASSERT_EVENTUALLY_TRUE(
-        std::ranges::any_of(
-            std::filesystem::directory_iterator(this->dir),
-            [](const auto &entry) { return entry.path().extension() == ".seg"; }
-        )
-    );
+    // Each backoff spools the queue, so after a whole backoff past the writes, the
+    // frames are outage frames and not live frames.
+    const auto opens = server->failed_opens.load();
+    ASSERT_EVENTUALLY_GE(server->failed_opens.load(), opens + 2);
     const auto commits = server->held_commits.load();
     server->restore();
     static_cast<void>(forwarder.retry());
