@@ -1256,6 +1256,63 @@ describe("Vessel symbols", () => {
           expect(offBlend(c, ground, LEVEL), `${c.join(",")} at ${i}`).toBeLessThan(24),
         );
       });
+
+      it.each([
+        ["capped", undefined],
+        ["flanged", "flanged" as const],
+      ])(
+        "should hide a tank's rear leg behind a %s blind stub only as far as the stub reaches",
+        async (_, ends) => {
+          const zoom = 3;
+          const { container } = await render(
+            <Theming.Provider theme={Theming.SYNNAX_DARK}>
+              {heldFlow(
+                "dished",
+                null,
+                undefined,
+                {
+                  dimensions: { width: 140, height: 290 },
+                  supports: "legs",
+                  ends,
+                  // The rear leg stands 24% of the width right of the middle.
+                  nozzles: { n: nozzle("bottom", 0.74, { blind: true }) },
+                },
+                zoom,
+                { x: -500, y: -700 },
+              )}
+            </Theming.Provider>,
+          );
+          const node = await vi.waitFor(() => {
+            const found = container.querySelector(".react-flow__node");
+            if (found == null) throw new Error("no node");
+            expect(getComputedStyle(found).visibility).toBe("visible");
+            return found;
+          });
+          const flow = container.querySelector<HTMLElement>(".react-flow");
+          const port = node.querySelector(`.${CSS.BE("handle", "n")}`);
+          if (flow == null || port == null) throw new Error("no tank");
+          flow.style.background = `rgb(${LEVEL.join(",")})`;
+          const f = flow.getBoundingClientRect();
+          const h = port.getBoundingClientRect();
+          // Down the rear leg from the wall, a quarter pixel at a time: the stub, then
+          // the leg, which runs on to its base plate.
+          const step = zoom / 4;
+          const down = Array.from({ length: 80 }, (_, i) => ({
+            x: h.x + h.width / 2 - f.x,
+            y: h.y + h.height / 2 - f.y + i * step,
+          }));
+          const seen = await pixels(flow, down);
+          // The stub's end is the last light pixel, of its cap or of its blind flange.
+          const tip = seen.findLastIndex((c) => Math.min(...c) > 140);
+          expect(tip).toBeGreaterThan(0);
+          // Past the end, at most the half pixel a band leaves to spare shows the
+          // level, not the leg.
+          const level = seen
+            .slice(tip + 1, tip + 17)
+            .filter((c) => Math.hypot(...c.map((v, i) => v - LEVEL[i])) < 100);
+          expect(level.length, seen.map((c) => c.join(",")).join(" ")).toBeLessThan(4);
+        },
+      );
     });
 
     it.each(["1", "9", "10"])(
