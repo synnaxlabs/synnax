@@ -308,13 +308,14 @@ describe("useDeep", () => {
 
   describe("an invite link", () => {
     const CODE = "syi_code";
+    const createLink = (address: string): string =>
+      `${PlatformCore.DESKTOP_INVITE_PREFIX}?${address}#invite=${CODE}`;
 
     it("should refuse a Core that no saved record has", async () => {
       const { deps, openURL, store, statuses } = await setupSettled();
       await waitFor(() => expect(deps.onOpenURL).toHaveBeenCalled());
       const cores = Object.keys(store.getState()[Session.Core.SLICE_NAME].cores);
-      const link = `${PlatformCore.DESKTOP_INVITE_PREFIX}?host=invited.example.com&port=9443#invite=${CODE}`;
-      openURL([link]);
+      openURL([createLink("host=invited.example.com&port=9443")]);
       await waitFor(() =>
         expect(statuses()).toContainEqual(
           expect.objectContaining({
@@ -335,9 +336,7 @@ describe("useDeep", () => {
       await waitFor(() => expect(deps.onOpenURL).toHaveBeenCalled());
       const cores = Object.keys(store.getState()[Session.Core.SLICE_NAME].cores);
       const { host, port } = testCoreAddress();
-      openURL([
-        `${PlatformCore.DESKTOP_INVITE_PREFIX}?host=${host}&port=${port}&insecure=true#invite=${CODE}`,
-      ]);
+      openURL([createLink(`host=${host}&port=${port}&insecure=true`)]);
       await waitFor(() =>
         expect(store.getState()[Session.Link.SLICE_NAME].invite).toEqual({
           core: CORE_KEY,
