@@ -185,6 +185,30 @@ keeps the data in a Docker volume named `synnax-data`. The license is bound to t
 `--mac-address`, so keep the same address when you recreate or upgrade the container. To
 start the same container again later, run `docker start synnax`.
 
+To use Docker Compose instead, put this in a `docker-compose.yml` file:
+
+```yaml
+services:
+  synnax:
+    image: synnaxlabs/synnax
+    container_name: synnax
+    mac_address: 02:5a:00:00:00:01
+    ports:
+      - 9090:9090
+    volumes:
+      - synnax-data:/synnax/synnax-data
+    command: ["--listen=localhost:9090", "--insecure"]
+
+volumes:
+  synnax-data:
+    name: synnax-data
+```
+
+Then run `docker compose up` in the same folder. The `name` key keeps the volume name
+`synnax-data`, so the volume is the same as with `docker run`. To start the Core again
+when Docker starts, add `restart: unless-stopped`. See
+[Run the Core as a service](/reference/enterprise/service).
+
 </Fragment>
 
 <Fragment slot="Linux">
