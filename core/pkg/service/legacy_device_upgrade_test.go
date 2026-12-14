@@ -28,6 +28,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/secret"
+	secretversions "github.com/synnaxlabs/synnax/pkg/service/secret/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/sift/environment"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	statusversions "github.com/synnaxlabs/synnax/pkg/service/status/versions"
@@ -61,7 +63,23 @@ var _ = Describe("Legacy device upgrade", func() {
 		}
 		Expect(gorp.WrapWriter[rack.Key, rack.Rack](node.DB).Set(ctx, coreRack)).
 			To(Succeed())
+		markChainApplied(
+			ctx,
+			node.DB,
+			types.Name[secret.Secret](),
+			secretversions.NewMigrations(coreRack.Key),
+		)
+		apiKey := secret.Secret{Variant: secret.StoredSecret{
+			Base: secret.Base{Key: uuid.New(), Name: "Sift API key"},
+		}}
+		Expect(gorp.WrapWriter[secret.Key, secret.Secret](node.DB).Set(ctx, apiKey)).
+			To(Succeed())
 		devices := legacyDevicesOfEveryMake()
+		for _, d := range devices {
+			if d.Make == "sift" {
+				d.Properties["api_key"] = apiKey.Base().Key.String()
+			}
+		}
 		store(ctx, node.DB, coreRack.Key, devices)
 
 		layer := MustOpenContext(svclayer.Open(ctx, node))
