@@ -604,6 +604,8 @@ public:
 private:
     /// @brief the state of one unit behind the endpoint.
     struct Unit {
+        /// @brief the live devices that address the unit.
+        std::size_t devices = 0;
         /// @brief the timed-out attempts since the unit last answered.
         std::size_t timeouts = 0;
         /// @brief requests to the unit fail at once until this time.
@@ -985,13 +987,16 @@ private:
     }
 
     /// @brief records a timed-out attempt and demotes the unit after DEMOTE_AFTER in a
-    /// row. A demotion protects the other units on the connection, so a unit that is
-    /// alone on it is never demoted.
+    /// row. A demotion protects the other units that live devices address, so a unit
+    /// that is alone on the connection is never demoted.
     /// @returns true if the unit is now demoted.
     bool timed_out(const std::uint8_t unit_id) {
         std::lock_guard lock(this->mu);
         auto &unit = this->units[unit_id];
-        if (++unit.timeouts < DEMOTE_AFTER || this->units.size() < 2) return false;
+        const auto used = std::ranges::count_if(this->units, [](const auto &entry) {
+            return entry.second.devices > 0;
+        });
+        if (++unit.timeouts < DEMOTE_AFTER || used < 2) return false;
         unit.timeouts = 0;
         unit.demoted_until = Clock::now() + this->demotion.chrono();
         return true;
@@ -1026,9 +1031,12 @@ private:
         }
         if (auto err = this->demoted(cfg.unit_id)) return {{}, err};
         const auto gap = std::max(delay, this->frame_gap);
+        x::errors::Error err;
         for (std::size_t i = 0;; i++) {
             if (!pause(this->last_request + gap.chrono(), interrupted))
                 return {{}, INTERRUPTED};
+            // Another connect would only hold the connection.
+            if (Clock::now() > latest) return {{}, err ? err : classify(ETIMEDOUT)};
             auto result = this->attempt(cfg, request, latest, interrupted);
             this->last_request = Clock::now();
             this->record(cfg.unit_id, i > 0, result);
@@ -1037,7 +1045,7 @@ private:
             if (result.sent && result.errnum == ETIMEDOUT &&
                 this->timed_out(cfg.unit_id))
                 return {{}, this->demoted(cfg.unit_id)};
-            auto err = classify(result.errnum);
+            err = classify(result.errnum);
             if (!err.matches(TEMPORARY_ERROR) || i >= cfg.retries) return {{}, err};
         }
     }
@@ -1140,6 +1148,18 @@ public:
         this->released.notify_all();
     }
 
+    /// @brief counts a live device that addresses the unit, until release.
+    void hold(const std::uint8_t unit_id) {
+        std::lock_guard lock(this->mu);
+        this->units[unit_id].devices++;
+    }
+
+    /// @brief ends one hold of the unit.
+    void release(const std::uint8_t unit_id) {
+        std::lock_guard lock(this->mu);
+        this->units[unit_id].devices--;
+    }
+
     /// @returns when the unit last answered a request, an exception included.
     Clock::time_point last_reply(const std::uint8_t unit_id) {
         std::lock_guard lock(this->mu);
@@ -1185,13 +1205,21 @@ class Device {
     }
 
 public:
-    /// @brief creates a device that sends its requests on a shared connection.
+    /// @brief creates a device that sends its requests on a shared connection, and
+    /// counts as a user of its unit until it is destroyed.
     Device(
         std::shared_ptr<Connection> conn,
         ConnectionConfig cfg,
         RequestConfig requests
     ):
-        conn(std::move(conn)), cfg(std::move(cfg)), requests(requests) {}
+        conn(std::move(conn)), cfg(std::move(cfg)), requests(requests) {
+        this->conn->hold(this->cfg.unit_id);
+    }
+
+    ~Device() { this->conn->release(this->cfg.unit_id); }
+
+    Device(const Device &) = delete;
+    Device &operator=(const Device &) = delete;
 
     /// @brief reads from the bit-address space of the device.
     /// @param type the table to read from.

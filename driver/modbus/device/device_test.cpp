@@ -1041,6 +1041,33 @@ TEST(DeviceTest, KeepsTryingALoneUnit) {
     slave.stop();
 }
 
+/// @brief it should count only the units that devices use now, so a unit is alone again
+/// once the other one left the connection, as after a change of the unit ID.
+TEST(DeviceTest, KeepsTryingAUnitWhoseNeighborLeft) {
+    testutil::SlaveConfig slave_config;
+    slave_config.port = 1797;
+    testutil::Slave slave(slave_config);
+    ASSERT_NIL(slave.start());
+    Manager manager;
+    auto cfg = unit(1797, 6);
+    cfg.timeout = TOGGLED_TIMEOUT;
+    cfg.retries = 0;
+    auto dev = ASSERT_NIL_P(manager.acquire(cfg));
+    auto other = ASSERT_NIL_P(manager.acquire(unit(1797, 7)));
+    const uint16_t reg = 1;
+    ASSERT_NIL(other->write_registers(0, 1, &reg));
+    other.reset();
+
+    slave.set_silent(6, true);
+    for (std::size_t i = 0; i <= DEMOTE_AFTER; i++) {
+        const auto err = dev->write_registers(0, 1, &reg);
+        ASSERT_OCCURRED_AS(err, UNREACHABLE);
+        EXPECT_EQ(err.data(), modbus_strerror(ETIMEDOUT));
+    }
+    EXPECT_EQ(slave.unit_requests(6), DEMOTE_AFTER + 1);
+    slave.stop();
+}
+
 /// @brief it should close the connection after a write times out, so that the request
 /// cannot arrive later, and keep it open after a read times out.
 TEST(DeviceTest, ClosesConnectionAfterTimedOutWrite) {
@@ -1065,8 +1092,9 @@ TEST(DeviceTest, ClosesConnectionAfterTimedOutWrite) {
     slave.stop();
 }
 
-/// @brief it should not send a write again once MAX_WRITE_DELAY passes, although its
-/// retries are not used up, so that a command never goes out long after it came.
+/// @brief it should end a write once MAX_WRITE_DELAY passes, although its retries are
+/// not used up, so that a command never goes out long after it came and the write does
+/// not hold the connection.
 TEST(DeviceTest, StopsSendingALateWrite) {
     testutil::SlaveConfig slave_config;
     slave_config.port = 1795;
@@ -1086,8 +1114,11 @@ TEST(DeviceTest, StopsSendingALateWrite) {
     ASSERT_OCCURRED_AS(err, UNREACHABLE);
     EXPECT_EQ(err.data(), modbus_strerror(ETIMEDOUT));
     EXPECT_LT(took, (MAX_WRITE_DELAY + cfg.timeout * 2).chrono());
-    EXPECT_GE(slave.unit_requests(6), 2);
-    EXPECT_LE(slave.unit_requests(6), 4);
+    const auto sent = slave.unit_requests(6);
+    EXPECT_GE(sent, 2);
+    EXPECT_LE(sent, 4);
+    // The limit can pass during the connect of one more attempt.
+    EXPECT_LE(dev->stats().requests, sent + 1);
     slave.stop();
 }
 

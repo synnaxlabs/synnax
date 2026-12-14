@@ -101,7 +101,8 @@ reason, a write sends nothing more than 3 s after its call, whatever `timeout` a
 shares its connection with another unit is demoted for 10 s: its requests fail at once
 with a temporary error, so it cannot slow the other units. A unit alone on its
 connection is never demoted, so a command reaches it as soon as it answers (RFC 0093
-§5.7). A connect that times out does not count, because a server that is down says
+§5.7). Only the units that a task, a health check, or a connection test uses at that
+time count. A connect that times out does not count, because a server that is down says
 nothing about the unit. `delay_ms` counts from the end of the last request on the
 connection, for any unit.
 
