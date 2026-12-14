@@ -201,8 +201,7 @@ func (f noRootSyncFS) SyncDir(name string) error {
 }
 
 // fillingDisk is full from the write number from of its process on. The first write
-// that
-// fails keeps half of its bytes.
+// that fails keeps half of its bytes.
 type fillingDisk struct {
 	mu           sync.Mutex
 	from, writes int
@@ -446,8 +445,7 @@ func storedSeconds(ctx context.Context, db *cesium.DB) (int64, error) {
 }
 
 // steadyDisk returns the disk of a process that committed count samples and then
-// stopped
-// clean or lost its power.
+// stopped clean or lost its power.
 func steadyDisk(ctx context.Context, count int64, clean bool) *fault.FS {
 	GinkgoHelper()
 	var (
