@@ -613,6 +613,16 @@ jobs:
           if [ "$LATEST" = true ]; then args=(latest); fi
           pnpm --filter "@synnaxlabs/$PACKAGE" run --if-present smoke:electron "${args[@]}"
 
+      # npm, Yarn with Plug'n'Play, and Bun each lay out the packed package in their own
+      # way. The test needs no Core, so it runs for a fork too.
+      - name: Smoke-test the packed package with other package managers
+        if: inputs.runtimes && matrix.lint
+        shell: bash
+        timeout-minutes: 5
+        env:
+          PACKAGE: ${{ inputs.package }}
+        run: pnpm --filter "@synnaxlabs/$PACKAGE" run --if-present smoke:install
+
       # Synnax Desktop discovery and the spawn of its key helper differ by OS.
       - name: Smoke-test the packed package with no Core
         if: env.OFFLINE_SMOKE == 'true'
