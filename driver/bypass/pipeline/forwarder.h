@@ -66,6 +66,16 @@ constexpr size_t AUTHORITIES_OVERHEAD = sizeof(::driver::pipeline::Authorities) 
 /// Called from the forwarder thread and from spill threads, at the same time.
 using Filter = std::function<x::telem::Frame(const x::telem::Frame &)>;
 
+/// @returns the later of a and b, or the one that holds a value.
+inline std::optional<x::telem::Timestamp> latest(
+    const std::optional<x::telem::Timestamp> a,
+    const std::optional<x::telem::Timestamp> b
+) {
+    if (!a) return b;
+    if (!b) return a;
+    return std::max(*a, *b);
+}
+
 /// @brief the frames that a full queue sent to the spool. They go to the Core at the
 /// place of their Spill in the queue.
 struct Spill {
@@ -103,6 +113,8 @@ struct Spill {
     x::errors::Error close_err;
     /// @brief the held segments of the closed writer that are not yet sent.
     std::deque<std::uint64_t> keys;
+    /// @brief the end of the newest frame in keys, when the forwarder knows it.
+    std::optional<x::telem::Timestamp> end;
     /// @brief the frames after keys that the spool refused. They go to the Core after
     /// keys.
     std::deque<x::telem::Frame> unstored;
@@ -971,7 +983,7 @@ class Forwarder {
             ) {
                 this->close_segment();
                 this->end_spill(**run);
-                this->hold((*run)->keys);
+                this->hold((*run)->keys, (*run)->end);
                 (*run)->keys.clear();
                 // The frames that the spool refused for the Core go after the keys.
                 auto &unstored = (*run)->unstored;
@@ -1017,7 +1029,7 @@ class Forwarder {
             this->failed_sync(err);
         else if (!this->segment_failed)
             this->sync_err = x::errors::NIL;
-        this->hold(this->segment->segments());
+        this->hold(this->segment->segments(), this->segment->end());
         this->segment = nullptr;
         this->segment_failed = false;
     }
@@ -1063,6 +1075,7 @@ class Forwarder {
         if (keys.empty()) return false;
         auto run = std::make_shared<Spill>();
         run->keys.assign(keys.begin(), keys.end());
+        run->end = this->newest_end(run->keys);
         this->outage.emplace_front(std::move(run));
         return true;
     }
@@ -1078,9 +1091,10 @@ class Forwarder {
             .value_or(x::telem::Timestamp(0));
     }
 
-    /// @brief adds the held segments keys to the end of the outage.
+    /// @brief adds the held segments keys, whose newest frame ends at end, to the end
+    /// of the outage.
     template<typename Keys>
-    void hold(const Keys &keys) {
+    void hold(const Keys &keys, const std::optional<x::telem::Timestamp> end) {
         if (keys.empty()) return;
         auto *last = this->outage.empty()
                        ? nullptr
@@ -1090,6 +1104,7 @@ class Forwarder {
             last = std::get_if<std::shared_ptr<Spill>>(&this->outage.back());
         }
         (*last)->keys.insert((*last)->keys.end(), keys.begin(), keys.end());
+        (*last)->end = latest((*last)->end, end);
     }
 
     /// @returns the end of the newest frame in the segments keys, read from the newest
@@ -1126,11 +1141,11 @@ class Forwarder {
             const auto &run = std::get<std::shared_ptr<Spill>>(op);
             this->end_spill(*run);
             if (run->keys.empty()) continue;
-            // Without a frame to read, the live writer opens now, after every frame of
+            // Without a frame time, the live writer opens now, after every frame of
             // the outage.
             this->backlog_end = std::max(
                 this->backlog_end,
-                this->newest_end(run->keys).value_or(x::telem::Timestamp::now())
+                run->end.value_or(x::telem::Timestamp::now())
             );
             if (this->backlog == nullptr) this->backlog = std::make_shared<Spill>();
             this->backlog->keys
@@ -1355,6 +1370,7 @@ class Forwarder {
             run.writer->segments().begin(),
             run.writer->segments().end()
         );
+        run.end = latest(run.end, run.writer->end());
         const auto lost = static_cast<size_t>(run.writer->lost());
         run.writer = nullptr;
         return lost;

@@ -696,6 +696,14 @@ std::uint64_t Writer::lost() const {
 }
 
 x::errors::Error Writer::write(const x::telem::Frame &frame) {
+    const auto err = this->put(frame);
+    if (this->kept)
+        if (const auto e = end_timestamp(this->header, frame))
+            this->newest_end = std::max(this->newest_end.value_or(*e), *e);
+    return err;
+}
+
+x::errors::Error Writer::put(const x::telem::Frame &frame) {
     this->kept = false;
     if (this->closed) return x::errors::Error(BASE_ERROR, "writer is closed");
     if (this->failed) {

@@ -515,6 +515,28 @@ TEST_F(SpoolTest, RefusesAndCountsFramesPastCap) {
     ASSERT_EQ(spool->refused(), 2);
 }
 
+/// @brief it should give the latest end of the frames that it kept, and leave out a
+/// refused frame.
+TEST_F(SpoolTest, GivesTheEndOfTheFramesItKept) {
+    const auto spool = this->open_spool(300);
+    const auto writer = ASSERT_NIL_P(spool->open_writer(header_of(1)));
+    ASSERT_FALSE(writer->end().has_value());
+    const auto ranged = [](const float value, const std::int64_t end) {
+        auto series = x::telem::Series(value);
+        series.time_range = {x::telem::Timestamp(end - 1), x::telem::Timestamp(end)};
+        return x::telem::Frame(1, std::move(series));
+    };
+    ASSERT_NIL(writer->write(ranged(1, 30)));
+    ASSERT_NIL(writer->write(ranged(2, 20)));
+    ASSERT_EQ(writer->end(), x::telem::Timestamp(30));
+    x::errors::Error err;
+    while (!err)
+        err = writer->write(ranged(3, 50));
+    ASSERT_MATCHES(err, FULL);
+    ASSERT_MATCHES(writer->write(ranged(4, 90)), FULL);
+    ASSERT_EQ(writer->end(), x::telem::Timestamp(50));
+}
+
 /// @brief it should refuse a frame larger than the cap as too large, not as full.
 TEST_F(SpoolTest, RefusesFrameLargerThanCap) {
     const auto spool = this->open_spool(300);
