@@ -43,14 +43,19 @@ export const integrationZ = z.enum(INTEGRATIONS);
 export type Integration = z.infer<typeof integrationZ>;
 
 export const ORDER_FIELDS = ["name"] as const;
-export const orderFieldZ = z.enum(ORDER_FIELDS);
+const orderFieldZSchema = z.enum(ORDER_FIELDS);
+type OrderFieldZSchema = typeof orderFieldZSchema;
+export interface OrderFieldZ extends OrderFieldZSchema {}
+export const orderFieldZ: OrderFieldZ = orderFieldZSchema;
 export type OrderField = z.infer<typeof orderFieldZ>;
-
-/** StatusDetails contains rack-specific status details. */
-export const statusDetailsZ = z.object({
+const statusDetailsZSchema = z.object({
   /** running is true when the status comes from a running Driver. */
   running: z.boolean().default(false),
 });
+type StatusDetailsZSchema = typeof statusDetailsZSchema;
+export interface StatusDetailsZ extends StatusDetailsZSchema {}
+/** StatusDetails contains rack-specific status details. */
+export const statusDetailsZ: StatusDetailsZ = statusDetailsZSchema;
 export interface StatusDetails extends z.infer<typeof statusDetailsZ> {}
 
 /** Where is a filter that selects racks. */
@@ -82,25 +87,27 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
   },
   () => whereZ,
 );
-
-/** Cursor is a position in an order of racks: the sort value and the key of a rack. */
-export const cursorZ = z.object({
+const cursorZSchema = z.object({
   /** key is the key of the rack at the position. */
   key: keyZ,
   /** name is the name of the rack at the position, when the order sorts by it. */
   name: z.string().optional(),
 });
+type CursorZSchema = typeof cursorZSchema;
+export interface CursorZ extends CursorZSchema {}
+/** Cursor is a position in an order of racks: the sort value and the key of a rack. */
+export const cursorZ: CursorZ = cursorZSchema;
 export interface Cursor extends z.infer<typeof cursorZ> {}
-
+const orderZSchema = /* @__PURE__ */ filter.orderZ(orderFieldZ);
+type OrderZSchema = typeof orderZSchema;
+export interface OrderZ extends OrderZSchema {}
 /** Order is a sort of racks. */
-export const orderZ = /* @__PURE__ */ filter.orderZ(orderFieldZ);
+export const orderZ: OrderZ = orderZSchema;
 export interface Order extends z.infer<typeof orderZ> {}
 
 export const statusZ = status.statusZ({ details: statusDetailsZ });
 export type Status = z.infer<typeof statusZ>;
-
-/** RetrieveRequest is a request to retrieve racks. */
-export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
+const retrieveRequestZSchema = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   /** searchTerm keeps the racks that match the term, closest match first. */
   searchTerm: z.string().optional(),
   /** order sorts the racks. An absent order returns them in no set order. */
@@ -110,14 +117,12 @@ export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, 
   /** includeStatus includes the status of each record. */
   includeStatus: z.boolean().optional(),
 });
+type RetrieveRequestZSchema = typeof retrieveRequestZSchema;
+export interface RetrieveRequestZ extends RetrieveRequestZSchema {}
+/** RetrieveRequest is a request to retrieve racks. */
+export const retrieveRequestZ: RetrieveRequestZ = retrieveRequestZSchema;
 export type RetrieveRequest = z.infer<typeof retrieveRequestZ>;
-
-/**
- * Payload is a collection container for hardware devices and tasks running on a
- * specific Core. Racks are the integration point between the Core and physical hardware
- * through the Driver.
- */
-export const payloadZ = z.object({
+const payloadZSchema = z.object({
   /** key is the composite identifier for this rack. */
   key: keyZ.refine((v) => v !== 0, "Key is required"),
   /** name is a human-readable name for the rack. */
@@ -141,18 +146,31 @@ export const payloadZ = z.object({
   /** role is the role that grants the rack its permissions. */
   role: role.keyZ,
 });
+type PayloadZSchema = typeof payloadZSchema;
+export interface PayloadZ extends PayloadZSchema {}
+/**
+ * Payload is a collection container for hardware devices and tasks running on a
+ * specific Core. Racks are the integration point between the Core and physical hardware
+ * through the Driver.
+ */
+export const payloadZ: PayloadZ = payloadZSchema;
 export interface Payload extends z.infer<typeof payloadZ> {}
 
-export const newZ = payloadZ.omit({ embedded: true, role: true, key: true }).extend({
+const newZSchema = payloadZ.omit({ embedded: true, role: true, key: true }).extend({
   key: keyZ.refine((v) => v !== 0, "Key is required").default(0),
 });
+type NewZSchema = typeof newZSchema;
+export interface NewZ extends NewZSchema {}
+export const newZ: NewZ = newZSchema;
 export interface New extends z.input<typeof newZ> {}
-
-/** RetrieveResponse holds the racks a RetrieveRequest selects. */
-export const retrieveResponseZ = /* @__PURE__ */ filter.retrieveResponseZ({
+const retrieveResponseZSchema = /* @__PURE__ */ filter.retrieveResponseZ({
   /** racks are the racks the request selects. */
   racks: payloadZ.array().default(() => []),
 });
+type RetrieveResponseZSchema = typeof retrieveResponseZSchema;
+export interface RetrieveResponseZ extends RetrieveResponseZSchema {}
+/** RetrieveResponse holds the racks a RetrieveRequest selects. */
+export const retrieveResponseZ: RetrieveResponseZ = retrieveResponseZSchema;
 export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
 
 export const resourceID = resource.createIDFactory<Key>("rack");

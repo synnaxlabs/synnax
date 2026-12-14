@@ -1538,8 +1538,7 @@ start_cmd == 1 => fill
 
 		It("should handle file with only comments gracefully", func() {
 			input := "// comment 1\n// comment 2\n/* multi\nline */"
-			result := formatter.Format(input)
-			Expect(result).ToNot(BeEmpty())
+			Expect(formatter.Format(input)).To(Equal(input + "\n"))
 		})
 
 		It("should handle large file with many statements", func() {
@@ -1548,7 +1547,7 @@ start_cmd == 1 => fill
 				input.WriteString("x := 1\n")
 			}
 			result := formatter.Format(input.String())
-			Expect(result).ToNot(BeEmpty())
+			Expect(result).To(Equal(input.String()))
 		})
 	})
 

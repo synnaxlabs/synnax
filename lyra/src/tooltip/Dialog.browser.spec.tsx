@@ -377,5 +377,30 @@ describe("Tooltip.Dialog", () => {
       act(() => btn.blur());
       expect(getTooltip()).toBeNull();
     });
+
+    it("should wait the delay on hover while a focused tooltip is open", () => {
+      const c = render(
+        <>
+          <Tooltip.Dialog>
+            Focus tip
+            <button>Focused</button>
+          </Tooltip.Dialog>
+          <Tooltip.Dialog>
+            Hover tip
+            <button>Hovered</button>
+          </Tooltip.Dialog>
+        </>,
+        { wrapper: Wrapper },
+      );
+      const focused = c.getByText("Focused");
+      const hovered = c.getByText("Hovered");
+      mockRect(focused);
+      mockRect(hovered);
+      act(() => focused.focus());
+      hover(hovered);
+      expect(getTooltip()?.textContent).toBe("Focus tip");
+      advance(PAST_DELAY);
+      expect(getTooltip()?.textContent).toBe("Hover tip");
+    });
   });
 });
