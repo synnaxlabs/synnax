@@ -10,6 +10,7 @@
 import json
 import subprocess
 import sys
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -87,6 +88,14 @@ class TestParsePRs:
         """Should treat a null body as empty and fall back to the branch."""
         prs = parse_prs([raw(1) | {"body": None}], "7", THEMES, SINCE)
         assert prs[0].theme == "slop"
+
+    def test_should_read_the_creation_time_and_state(self) -> None:
+        merged = {**raw(1), "state": "MERGED"}
+        prs = parse_prs([merged, raw(2)], "7", THEMES, SINCE)
+        assert [(p.created, p.open) for p in prs] == [
+            ("2026-12-04T07:30:00Z", False),
+            ("2026-12-04T07:30:00Z", True),
+        ]
 
     def test_should_drop_prs_that_are_not_of_the_run(self) -> None:
         """Should drop the PRs of another run, another branch, or an earlier time,
@@ -228,6 +237,74 @@ class TestSlackMessage:
         themes = [f"theme-{n:04}" for n in range(400)]
         text = slack_message([], themes, {}, RUN, "success")
         assert text.endswith("theme-0399: did not run")
+
+    SEARCH = (
+        "https://github.com/o/r/pulls?q=is%3Apr+is%3Aopen+label%3Areview%2Fhuman"
+        "+%22Nightly+run+7%22+in%3Abody"
+    )
+
+    def dated(
+        self,
+        number: int,
+        created: str,
+        *,
+        tier: str = "review/human",
+        is_open: bool = True,
+    ) -> PR:
+        return replace(pr(number, tier=tier), created=created, open=is_open)
+
+    def test_should_count_the_human_prs_an_earlier_post_listed(self) -> None:
+        """Should list only the PRs opened after the earlier post, and count the open
+        ones from before it with a search link."""
+        prs = [
+            self.dated(1, "2026-12-12T06:00:00Z"),
+            self.dated(2, "2026-12-12T06:10:00Z"),
+            self.dated(3, "2026-12-12T06:20:00Z", is_open=False),
+            self.dated(4, "2026-12-12T08:00:00Z"),
+            self.dated(5, "2026-12-12T06:00:00Z", tier=""),
+        ]
+        text = slack_message(
+            prs,
+            ["slop"],
+            {"slop": "success"},
+            RUN,
+            "success",
+            "7",
+            "2026-12-12T07:00:00Z",
+        )
+        assert text.split("\n")[1:] == [
+            "",
+            "*Needs your review*",
+            "• <https://github.com/o/r/pull/4|#4> [core] Fix 4 — slop",
+            f"2 more from an earlier post still wait: <{self.SEARCH}|List>",
+            "",
+            "*No tier label*",
+            "• <https://github.com/o/r/pull/5|#5> [core] Fix 5 — slop",
+        ]
+
+    def test_should_keep_the_section_when_only_earlier_prs_wait(self) -> None:
+        prs = [self.dated(1, "2026-12-12T06:00:00Z")]
+        text = slack_message(
+            prs,
+            ["slop"],
+            {"slop": "success"},
+            RUN,
+            "success",
+            "7",
+            "2026-12-12T07:00:00Z",
+        )
+        assert text.split("\n")[1:] == [
+            "",
+            "*Needs your review*",
+            f"1 more from an earlier post still waits: <{self.SEARCH}|List>",
+        ]
+
+    def test_should_list_every_pr_with_no_earlier_post(self) -> None:
+        prs = [self.dated(1, "2026-12-12T06:00:00Z")]
+        text = slack_message(prs, ["slop"], {"slop": "success"}, RUN, "success", "7")
+        assert text.split("\n")[-1] == (
+            "• <https://github.com/o/r/pull/1|#1> [core] Fix 1 — slop"
+        )
 
 
 class TestSummary:

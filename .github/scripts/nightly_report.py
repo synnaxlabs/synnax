@@ -11,16 +11,20 @@
 
 The Slack message has one line per PR the run opened that needs a person, grouped by
 review tier, one line that counts the review/bot PRs, and one line per theme that
-opened no PR or did not finish. The step summary holds the full report of each theme.
+opened no PR or did not finish. An earlier attempt of the run that posted at
+`--listed-before` listed the review/human PRs opened before then, so the message counts
+the open ones in place of listing them again. The step summary holds the full report of
+each theme.
 
 Usage: nightly_report.py --run-id <id> --run-url <url> --themes <json> --prs <json>
-       --reports <dir> --prompt-result <result> [--since <time>] [--summary <file>]
+       --reports <dir> --prompt-result <result> [--since <time>]
+       [--listed-before <time>] [--summary <file>]
 
 The PRs file is the output of `gh pr list --json number,title,url,labels,body,
-headRefName,createdAt` with no search, since the search index lags new PRs. A PR belongs
-to the run when its body has the run line. A PR with no run line at all belongs to the
-run when its branch is `agent/nightly-*` and it opened at or after `--since`. The
-reports folder holds `<theme>.md` and `<theme>.result` for each theme that ran. The
+headRefName,createdAt,state` with no search, since the search index lags new PRs. A PR
+belongs to the run when its body has the run line. A PR with no run line at all belongs
+to the run when its branch is `agent/nightly-*` and it opened at or after `--since`.
+The reports folder holds `<theme>.md` and `<theme>.result` for each theme that ran. The
 Slack payload goes to stdout.
 """
 
@@ -30,6 +34,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote_plus
 
 # Slack splits a message of more than about 4,000 characters into several posts.
 MAX_LENGTH = 3_500
@@ -55,6 +60,8 @@ class PR:
     url: str
     tier: str
     theme: str
+    created: str = ""
+    open: bool = True
 
 
 _BRANCH = "agent/nightly-"
@@ -90,7 +97,15 @@ def parse_prs(
     """Returns the PRs of the run, in theme order and then by number. `since` is an ISO
     8601 UTC time, or empty to keep only the PRs with the run line."""
     prs = [
-        PR(number=p["number"], title=p["title"], url=p["url"], tier=_tier(p), theme=t)
+        PR(
+            number=p["number"],
+            title=p["title"],
+            url=p["url"],
+            tier=_tier(p),
+            theme=t,
+            created=p["createdAt"],
+            open=p.get("state", "OPEN") == "OPEN",
+        )
         for p in raw
         if (t := _theme(p, run_id, themes, since))
     ]
@@ -104,6 +119,16 @@ def _escape(text: str) -> str:
 
 def _line(pr: PR) -> str:
     return f"• <{pr.url}|#{pr.number}> {_escape(pr.title)} — {pr.theme}"
+
+
+def waiting_line(count: int, run_url: str, run_id: str) -> str:
+    """Returns the line that counts the review/human PRs an earlier post listed that
+    are still open, with a link to search for them by the run line in their bodies."""
+    query = f'is:pr is:open label:review/human "Nightly run {run_id}" in:body'
+    repo = run_url.rstrip("/").partition("/actions/runs/")[0]
+    verb = "waits" if count == 1 else "wait"
+    url = f"{repo}/pulls?q={quote_plus(query)}"
+    return f"{count} more from an earlier post still {verb}: <{url}|List>"
 
 
 def theme_status(theme: str, result: str | None, opened: int) -> str | None:
@@ -128,13 +153,21 @@ def slack_message(
     results: dict[str, str],
     run_url: str,
     prompt_result: str,
+    run_id: str = "",
+    listed_before: str = "",
 ) -> str:
     """Returns the text of the one Slack message for the run. `prompt_result` is the
-    result of the job that lists the themes."""
+    result of the job that lists the themes. An earlier post of the run listed the
+    review/human PRs opened before `listed_before`, an ISO 8601 UTC time."""
     head = f"*Nightly agents*: {len(prs)} PRs opened. <{run_url}|Run>"
+    listed = [p for p in prs if listed_before and p.created < listed_before]
+    waiting = sum(p.open for p in listed if p.tier == "review/human")
     groups: list[list[str]] = []
     for tier, title in _TIERS:
-        lines = [_line(p) for p in prs if p.tier == tier]
+        mine = [p for p in prs if p.tier == tier]
+        lines = [_line(p) for p in mine if tier == "" or p not in listed]
+        if tier and waiting:
+            lines.append(waiting_line(waiting, run_url, run_id))
         if lines:
             groups.append(["", title, *lines])
     bots = sum(p.tier == _BOT for p in prs)
@@ -204,6 +237,7 @@ def main() -> None:
     parser.add_argument("--reports", required=True, type=Path)
     parser.add_argument("--prompt-result", required=True)
     parser.add_argument("--since", default="", help="ISO 8601 UTC run start")
+    parser.add_argument("--listed-before", default="", help="ISO 8601 UTC time")
     parser.add_argument("--summary", type=Path)
     args = parser.parse_args()
     themes: list[str] = json.loads(args.themes)
@@ -214,7 +248,15 @@ def main() -> None:
     if args.summary:
         with args.summary.open("a") as f:
             f.write(summary(prs, themes, results, reports, args.prompt_result))
-    text = slack_message(prs, themes, results, args.run_url, args.prompt_result)
+    text = slack_message(
+        prs,
+        themes,
+        results,
+        args.run_url,
+        args.prompt_result,
+        args.run_id,
+        args.listed_before,
+    )
     print(json.dumps({"text": text}))
 
 

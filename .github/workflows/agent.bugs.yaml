@@ -174,7 +174,9 @@ jobs:
       # The agents open their own PRs, so the run finds them by the run ID each PR body
       # ends with. Every attempt of the run lists them all. The plan and progress of
       # the run show the units left for the next run, apart from the jobs that failed.
-      # When the plan or progress cannot be downloaded, the post says so.
+      # When the plan or progress cannot be downloaded, the post says so. An earlier
+      # attempt that posted listed the PRs opened before its post started, so this
+      # post only counts the ones that still wait.
       - name: Post the PRs the run opened
         if: env.SLACK_WEBHOOK_URL != '' && steps.last.outputs.last == 'true'
         env:
@@ -186,7 +188,16 @@ jobs:
           set -euo pipefail
           gh pr list --repo "$GITHUB_REPOSITORY" --state all --limit 500 \
             --search "\"Bug hunt run $GITHUB_RUN_ID\" in:body" \
-            --json number,title,url,labels > "$RUNNER_TEMP/prs.json"
+            --json number,title,url,labels,state,createdAt > "$RUNNER_TEMP/prs.json"
+          listed=""
+          step="Post the PRs the run opened"
+          if [ "$GITHUB_RUN_ATTEMPT" -gt 1 ]; then
+            all="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=all"
+            listed=$(gh api --paginate "$all&per_page=100" --jq ".jobs[]
+              | select(.run_attempt < $GITHUB_RUN_ATTEMPT) | .steps[]?
+              | select(.name == \"$step\" and .conclusion == \"success\")
+              | .started_at" | sort | tail -n 1) || listed=""
+          fi
           jobs="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs"
           gh api --paginate "$jobs?filter=latest&per_page=100" --jq '.jobs[]' |
             jq --slurp . > "$RUNNER_TEMP/jobs.json"
@@ -197,7 +208,8 @@ jobs:
           fi
           python3 -I .github/scripts/agent_progress.py summary --dir "$RUNNER_TEMP/run" \
             --prs "$RUNNER_TEMP/prs.json" --jobs "$RUNNER_TEMP/jobs.json" \
-            --run-url "$RUN_URL" --summary "$GITHUB_STEP_SUMMARY" |
+            --run-url "$RUN_URL" --listed-before "$listed" \
+            --summary "$GITHUB_STEP_SUMMARY" |
             jq --raw-input --slurp '{text: .}' |
             curl --fail --silent --show-error \
               --header "Content-Type: application/json" \

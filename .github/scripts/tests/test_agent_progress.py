@@ -506,6 +506,74 @@ class TestSummary:
         assert text.split("\n")[-1] == "24 review/bot PRs merge on their own."
         assert "• " not in text
 
+    RUN_URL = "https://github.com/o/r/actions/runs/7"
+    SEARCH = (
+        "https://github.com/o/r/pulls?q=is%3Apr+is%3Aopen+label%3Areview%2Fhuman"
+        "+%22Bug+hunt+run+7%22+in%3Abody"
+    )
+
+    def dated(
+        self, number: int, created: str, state: str = "OPEN", *labels: str
+    ) -> dict[str, Any]:
+        return {
+            **_pr(number, f"Fix {number}", *(labels or ("review/human",))),
+            "createdAt": created,
+            "state": state,
+        }
+
+    def test_should_count_the_human_prs_an_earlier_post_listed(self) -> None:
+        """Should list only the PRs opened after the earlier post, and count the open
+        ones from before it with a search link."""
+        prs = [
+            self.dated(1, "2026-12-12T06:00:00Z"),
+            self.dated(2, "2026-12-12T06:10:00Z"),
+            self.dated(3, "2026-12-12T06:20:00Z", "MERGED"),
+            self.dated(4, "2026-12-12T08:00:00Z"),
+        ]
+        text = summary(
+            self.SAVED, self.DONE, prs, [], self.RUN_URL, "2026-12-12T07:00:00Z"
+        )
+        assert text.split("\n")[2:] == [
+            "",
+            "*Needs your review*",
+            "• <https://pr/4|#4> Fix 4",
+            f"2 more from an earlier post still wait: <{self.SEARCH}|List>",
+        ]
+
+    def test_should_keep_the_section_when_only_earlier_prs_wait(self) -> None:
+        prs = [self.dated(1, "2026-12-12T06:00:00Z")]
+        text = summary(
+            self.SAVED, self.DONE, prs, [], self.RUN_URL, "2026-12-12T07:00:00Z"
+        )
+        assert text.split("\n")[2:] == [
+            "",
+            "*Needs your review*",
+            f"1 more from an earlier post still waits: <{self.SEARCH}|List>",
+        ]
+
+    def test_should_drop_the_section_when_no_earlier_pr_waits(self) -> None:
+        prs = [self.dated(1, "2026-12-12T06:00:00Z", "MERGED")]
+        text = summary(
+            self.SAVED, self.DONE, prs, [], self.RUN_URL, "2026-12-12T07:00:00Z"
+        )
+        assert "*Needs your review*" not in text
+
+    def test_should_still_list_the_prs_with_no_tier(self) -> None:
+        prs = [self.dated(1, "2026-12-12T06:00:00Z", "OPEN", "cpp-client")]
+        text = summary(
+            self.SAVED, self.DONE, prs, [], self.RUN_URL, "2026-12-12T07:00:00Z"
+        )
+        assert text.split("\n")[2:] == [
+            "",
+            "*No tier label*",
+            "• <https://pr/1|#1> Fix 1",
+        ]
+
+    def test_should_list_every_pr_with_no_earlier_post(self) -> None:
+        prs = [self.dated(1, "2026-12-12T06:00:00Z")]
+        text = summary(self.SAVED, self.DONE, prs, [], self.RUN_URL)
+        assert text.split("\n")[-1] == "• <https://pr/1|#1> Fix 1"
+
 
 class TestStepSummary:
     """Tests for the step summary of a bug hunt run."""

@@ -19,7 +19,7 @@ Usage: agent_progress.py fetch <artifact> <dir>
        [--previous <dir>] [--run <id>] [--out <plan.json>] [--max-lines <n>]
        [--root <dir>]
        agent_progress.py summary --dir <dir> --prs <prs.json> --jobs <jobs.json>
-       --run-url <url> [--summary <file>]
+       --run-url <url> [--listed-before <time>] [--summary <file>]
 
 A progress file is the JSON object `{"done": [...], "not_reached": [...]}`. Each entry
 is a path from the repository root. An entry `<dir>/*` means the files directly in
@@ -59,10 +59,12 @@ for the next run, and fails when the limit is over the 256 jobs of a matrix.
 
 `summary` prints the Slack text of a bug hunt run from the directory of its plan and
 progress (laid out as for `plan --previous`), its PRs (`gh pr list --json
-number,title,url,labels`), and its jobs (the `jobs` of the GitHub API). It names the
-slices that left units for the next run and, apart from them, the jobs that failed
-and the step that failed in each. With `--summary`, it adds every PR, with its tier, to
-that file in Markdown.
+number,title,url,labels,state,createdAt`), and its jobs (the `jobs` of the GitHub API).
+It names the slices that left units for the next run and, apart from them, the jobs
+that failed and the step that failed in each. `--listed-before` is the time an earlier
+attempt of the run posted: the text lists only the review/human PRs opened since then,
+and counts the open ones from before. With `--summary`, it adds every PR, with its
+tier, to that file in Markdown.
 """
 
 import argparse
@@ -78,6 +80,7 @@ from datetime import date, timedelta
 from fnmatch import fnmatch
 from pathlib import Path, PurePosixPath
 from typing import Any
+from urllib.parse import quote_plus
 
 SOURCE = {".go", ".ts", ".tsx", ".py", ".cpp", ".h", ".astro", ".rs"}
 GENERATED = (
@@ -478,6 +481,15 @@ def bot_line(count: int) -> str:
     return f"{count} review/bot PRs merge on their own."
 
 
+def waiting_line(count: int, repo_url: str, run_line: str) -> str:
+    """Returns the line that counts the review/human PRs an earlier post listed that
+    are still open, with a link to search for them by the run line in their bodies."""
+    query = f'is:pr is:open label:review/human "{run_line}" in:body'
+    verb = "waits" if count == 1 else "wait"
+    url = f"{repo_url}/pulls?q={quote_plus(query)}"
+    return f"{count} more from an earlier post still {verb}: <{url}|List>"
+
+
 def _esc(text: str) -> str:
     return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
@@ -520,10 +532,13 @@ def summary(
     prs: list[dict[str, Any]],
     jobs: list[dict[str, Any]],
     run_url: str,
+    listed_before: str = "",
 ) -> str:
     """Returns the Slack text of a bug hunt run: what it left for the next run, the
     jobs that failed, one line per PR it opened that needs a person, by review tier,
-    and one line that counts its review/bot PRs."""
+    and one line that counts its review/bot PRs. An earlier post of the run listed the
+    PRs opened before `listed_before`, an ISO 8601 UTC time, so the text only counts
+    the ones that still wait for a review."""
     notes = (
         []
         if saved is not None
@@ -557,15 +572,21 @@ def summary(
         return {lb["name"] for lb in pr.get("labels", [])}
 
     human = [p for p in prs if "review/human" in tiers(p)]
+    new = [p for p in human if not listed_before or p["createdAt"] >= listed_before]
+    waiting = [p for p in human if p not in new and p.get("state") == "OPEN"]
     bot = [p for p in prs if "review/bot" in tiers(p)]
     none = [p for p in prs if not any(t.startswith("review/") for t in tiers(p))]
     out = [
         f"*Bug hunt*: {_plural(len(prs), 'PR')} opened. {status} <{run_url}|Run>",
         "Label - Classify can still raise a tier and request a review.",
     ]
-    for title, group in (("*Needs your review*", human), ("*No tier label*", none)):
-        if group:
-            out += ["", title, *map(line, group)]
+    if new or waiting:
+        out += ["", "*Needs your review*", *map(line, new)]
+    if waiting:
+        repo, _, run = run_url.rstrip("/").partition("/actions/runs/")
+        out.append(waiting_line(len(waiting), repo, f"Bug hunt run {run}"))
+    if none:
+        out += ["", "*No tier label*", *map(line, none)]
     if bot:
         out += ["", bot_line(len(bot))]
     return "\n".join(out)
@@ -623,13 +644,14 @@ def main() -> None:
     summary_parser.add_argument("--prs", type=Path, required=True)
     summary_parser.add_argument("--jobs", type=Path, required=True)
     summary_parser.add_argument("--run-url", required=True)
+    summary_parser.add_argument("--listed-before", default="")
     summary_parser.add_argument("--summary", type=Path)
     args = parser.parse_args()
     if args.command == "summary":
         saved, progress = read_run(args.dir)
         prs = json.loads(args.prs.read_text())
         jobs = json.loads(args.jobs.read_text())
-        print(summary(saved, progress, prs, jobs, args.run_url))
+        print(summary(saved, progress, prs, jobs, args.run_url, args.listed_before))
         if args.summary:
             with args.summary.open("a") as f:
                 f.write(step_summary(prs))
