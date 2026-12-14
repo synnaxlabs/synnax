@@ -109,9 +109,12 @@ has_supported_extension() {
 # Resolve per-extension header properties into globals:
 # - HEADER and HEADER_LINES: the canonical new header. The size of an existing header is
 #   detected on its own.
-# - LEADING_LINE_RE: when the first line of a file matches it, the line stays above the
-#   header: a shebang, the cmd `@echo off` that must stay first, or the astro `---`
-#   fence, with the header inside the frontmatter as a // comment.
+# - LEADING_LINE_RE: when non-empty and the first line of a file matches it, the line
+#   stays above the header: a shebang, the cmd `@echo off` that must stay first, the
+#   glsl `#version`, or the astro `---` fence, with the header inside the frontmatter
+#   as a // comment.
+# - HOIST_LEADING: 1 when a line that matches LEADING_LINE_RE below the first line moves
+#   to the top. Glsl sets it, because WebGL rejects a `#version` that is not first.
 # - LEADING_BLANK: 1 when a blank line separates the leading line from the header. Astro
 #   sets 0, because prettier strips blank lines next to the frontmatter fences.
 # - TRAILING_BLANK: 1 when a blank line separates the header from the file body.
