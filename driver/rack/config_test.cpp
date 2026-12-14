@@ -687,6 +687,7 @@ TEST_F(RackConfigTest, IgnoreUnbuiltIntegrationWarnsOnce) {
         x::breaker::Config{.base_interval = x::telem::TimeSpan(0)}
     );
     retried.start();
+    x::defer::defer stop([&] { retried.stop(); });
     ASSERT_TRUE(retried.wait());
     driver::common::WarningSink warnings;
     const auto cfg = ASSERT_NIL_P(Config::load(config_args, retried));
