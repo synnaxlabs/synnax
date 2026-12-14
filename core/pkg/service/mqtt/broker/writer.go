@@ -132,7 +132,7 @@ func (w Writer) update(
 			prev = *b
 			updated, err := change(*b)
 			if err != nil {
-				return &Broker{}, err
+				return nil, err
 			}
 			if group.KeptOnMove(
 				b.Rack.ResourceID(),
@@ -144,7 +144,7 @@ func (w Writer) update(
 			}
 			updated.Key = key
 			if err = w.prepare(ctx, updated); err != nil {
-				return &Broker{}, err
+				return nil, err
 			}
 			next = updated
 			return &updated, nil

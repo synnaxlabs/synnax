@@ -90,7 +90,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 			prev = *e
 			updated, err := Reduce(*e, acts...)
 			if err != nil {
-				return &Environment{}, err
+				return nil, err
 			}
 			if group.KeptOnMove(
 				e.Rack.ResourceID(),
@@ -102,7 +102,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 			}
 			updated.Key = key
 			if err = w.prepare(ctx, updated); err != nil {
-				return &Environment{}, err
+				return nil, err
 			}
 			next = updated
 			return &updated, nil

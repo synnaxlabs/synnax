@@ -74,19 +74,19 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 		ChangeErr(func(ctx gorp.Context, p *Policy) (*Policy, error) {
 			if !w.allowInternal {
 				if err := w.checkRole(ctx, p.Role); err != nil {
-					return &Policy{}, err
+					return nil, err
 				}
 			}
 			next, err := Reduce(*p, acts...)
 			if err != nil {
-				return &Policy{}, err
+				return nil, err
 			}
 			if err = next.Validate(); err != nil {
-				return &Policy{}, err
+				return nil, err
 			}
 			if !w.allowInternal && next.Role != p.Role {
 				if err = w.checkRole(ctx, next.Role); err != nil {
-					return &Policy{}, err
+					return nil, err
 				}
 			}
 			return &next, nil

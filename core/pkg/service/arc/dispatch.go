@@ -51,12 +51,13 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 				dead = w.sweeper.forgettable(src.Text.Doc)
 			}
 			prev := a.Base()
-			a, err := Reduce(*a, acts...)
+			reduced, err := Reduce(*a, acts...)
 			if err != nil {
-				return a, err
+				return nil, err
 			}
+			*a = reduced
 			if err = a.Validate(); err != nil {
-				return &Arc{}, err
+				return nil, err
 			}
 			module = a.Type() == TypeModule
 			next := a.Base()
@@ -66,16 +67,17 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 				if err = w.validateEntry(
 					ctx, *next.Directory, ResourceID(key), next.Name, module,
 				); err != nil {
-					return &Arc{}, err
+					return nil, err
 				}
 			}
 			if len(dead) > 0 {
 				sweep = []Action{
 					NewForgetCharsAction(ForgetCharsPayload{IDs: dead}),
 				}
-				if a, err = Reduce(*a, sweep...); err != nil {
-					return a, err
+				if reduced, err = Reduce(*a, sweep...); err != nil {
+					return nil, err
 				}
+				*a = reduced
 			}
 			return a, nil
 		}).Exec(ctx, w.tx); err != nil {

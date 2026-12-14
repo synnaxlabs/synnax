@@ -73,10 +73,10 @@ func (w Writer) apply(ctx context.Context, key Key, acts []Action) error {
 		ChangeErr(func(_ gorp.Context, l *Label) (*Label, error) {
 			next, err := Reduce(*l, acts...)
 			if err != nil {
-				return &Label{}, err
+				return nil, err
 			}
 			if err = next.Validate(); err != nil {
-				return &Label{}, err
+				return nil, err
 			}
 			return &next, nil
 		}).

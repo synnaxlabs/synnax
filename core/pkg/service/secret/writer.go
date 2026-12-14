@@ -83,25 +83,30 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 	if err := w.table.NewUpdate().
 		Where(gorp.MatchKeys[Key, *Secret](key)).
 		ChangeErr(func(_ gorp.Context, s *Secret) (*Secret, error) {
-			var err error
+			var (
+				next Secret
+				err  error
+			)
 			added = nil
 			for i, a := range acts {
 				if a.Type == ActionTypeReplaceValue && a.ReplaceValue != nil {
-					if s, err = w.replaceValue(*s, *a.ReplaceValue); err != nil {
-						return &Secret{}, err
+					if next, err = w.replaceValue(*s, *a.ReplaceValue); err != nil {
+						return nil, err
 					}
+					*s = next
 					broadcast[i] = NewValueChangedAction(
 						ValueChangedPayload{Updated: s.Base().Updated},
 					)
 					added = append(added, broadcast[i])
 					continue
 				}
-				if s, err = Reduce(*s, a); err != nil {
-					return &Secret{}, err
+				if next, err = Reduce(*s, a); err != nil {
+					return nil, err
 				}
+				*s = next
 			}
 			if err = s.Validate(); err != nil {
-				return &Secret{}, err
+				return nil, err
 			}
 			return s, nil
 		}).

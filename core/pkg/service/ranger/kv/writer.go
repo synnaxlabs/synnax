@@ -55,7 +55,7 @@ func (w Writer) Apply(ctx context.Context, key string, acts ...Action) error {
 		ChangeErr(func(_ gorp.Context, p *Pair) (*Pair, error) {
 			next, err := Reduce(*p, acts...)
 			if err != nil {
-				return &Pair{}, err
+				return nil, err
 			}
 			return &next, nil
 		}).

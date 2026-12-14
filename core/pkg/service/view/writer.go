@@ -67,10 +67,10 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 		ChangeErr(func(_ gorp.Context, v *View) (*View, error) {
 			next, err := Reduce(*v, acts...)
 			if err != nil {
-				return &View{}, err
+				return nil, err
 			}
 			if err = w.validate(next); err != nil {
-				return &View{}, err
+				return nil, err
 			}
 			return &next, nil
 		}).

@@ -136,7 +136,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 		ChangeErr(func(_ gorp.Context, prev *Panel) (*Panel, error) {
 			next, err := Reduce(*prev, acts...)
 			if err != nil {
-				return &Panel{}, err
+				return nil, err
 			}
 			var placed project.Placement
 			if placed, added, err = project.Place(
@@ -148,14 +148,14 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 				newSetAction,
 				newRemoveAction,
 			); err != nil {
-				return &Panel{}, err
+				return nil, err
 			}
 			next.Group, next.Project = placed.Group, placed.Project
 			if err = validateTree(next.Root); err != nil {
-				return &Panel{}, err
+				return nil, err
 			}
 			if err = next.Validate(); err != nil {
-				return &Panel{}, err
+				return nil, err
 			}
 			return &next, project.CheckMember(next.Project)
 		}).Exec(ctx, w.tx); err != nil {

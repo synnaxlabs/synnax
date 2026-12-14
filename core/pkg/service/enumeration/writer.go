@@ -102,10 +102,10 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 		ChangeErr(func(_ gorp.Context, e *Enumeration) (*Enumeration, error) {
 			next, err := Reduce(*e, acts...)
 			if err != nil {
-				return &Enumeration{}, err
+				return nil, err
 			}
 			if err = check(next); err != nil {
-				return &Enumeration{}, err
+				return nil, err
 			}
 			return &next, nil
 		}).

@@ -117,14 +117,14 @@ func (w Writer) Update(
 			prev = *d
 			updated, err := change(*d)
 			if err != nil {
-				return &Device{}, err
+				return nil, err
 			}
 			if group.KeptOnMove(holder(*d), holder(updated), d.Group, updated.Group) {
 				updated.Group, left = nil, true
 			}
 			updated.Key = key
 			if err = updated.Validate(); err != nil {
-				return &Device{}, err
+				return nil, err
 			}
 			next = updated
 			return &updated, nil

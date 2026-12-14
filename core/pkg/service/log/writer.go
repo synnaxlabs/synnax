@@ -151,7 +151,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 		ChangeErr(func(_ gorp.Context, prev *Log) (*Log, error) {
 			next, err := Reduce(*prev, acts...)
 			if err != nil {
-				return &Log{}, err
+				return nil, err
 			}
 			var placed project.Placement
 			if placed, added, err = project.Place(
@@ -163,11 +163,11 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 				newSetAction,
 				newRemoveAction,
 			); err != nil {
-				return &Log{}, err
+				return nil, err
 			}
 			next.Group, next.Project = placed.Group, placed.Project
 			if err = validateWrite(next); err != nil {
-				return &Log{}, err
+				return nil, err
 			}
 			return &next, project.CheckMember(next.Project)
 		}).Exec(ctx, w.tx); err != nil {

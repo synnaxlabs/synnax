@@ -169,11 +169,11 @@ func (w Writer) update(
 			prev = *s
 			updated, err := change(*s)
 			if err != nil {
-				return &Slave{}, err
+				return nil, err
 			}
 			updated.Key = key
 			if err = validateSlave(updated); err != nil {
-				return &Slave{}, err
+				return nil, err
 			}
 			next = updated
 			return &updated, nil

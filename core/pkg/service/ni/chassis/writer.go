@@ -115,7 +115,7 @@ func (w Writer) Update(
 			prev = *c
 			updated, err := change(*c)
 			if err != nil {
-				return &Chassis{}, err
+				return nil, err
 			}
 			if group.KeptOnMove(
 				c.Rack.ResourceID(),
@@ -127,7 +127,7 @@ func (w Writer) Update(
 			}
 			updated.Key = key
 			if err = updated.Validate(); err != nil {
-				return &Chassis{}, err
+				return nil, err
 			}
 			next = updated
 			return &updated, nil

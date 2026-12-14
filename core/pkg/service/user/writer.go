@@ -73,7 +73,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 		ChangeErr(func(_ gorp.Context, u *User) (*User, error) {
 			next, err := Reduce(*u, acts...)
 			if err != nil {
-				return &User{}, err
+				return nil, err
 			}
 			if u.RootUser && next.Role != u.Role {
 				return &User{}, errors.Wrapf(
@@ -83,7 +83,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 				)
 			}
 			if err = next.Validate(); err != nil {
-				return &User{}, err
+				return nil, err
 			}
 			return &next, nil
 		}).

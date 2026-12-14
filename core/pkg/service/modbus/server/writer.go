@@ -333,7 +333,7 @@ func (w Writer) update(
 			prev = *s
 			updated, err := change(*s)
 			if err != nil {
-				return &Server{}, err
+				return nil, err
 			}
 			if group.KeptOnMove(
 				s.Rack.ResourceID(),
@@ -345,7 +345,7 @@ func (w Writer) update(
 			}
 			updated.Key = key
 			if err = validateServer(updated); err != nil {
-				return &Server{}, err
+				return nil, err
 			}
 			next = updated
 			return &updated, nil

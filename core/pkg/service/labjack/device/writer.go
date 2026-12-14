@@ -207,7 +207,7 @@ func (w Writer) update(
 			prev = *d
 			updated, err := change(*d)
 			if err != nil {
-				return &Device{}, err
+				return nil, err
 			}
 			if group.KeptOnMove(
 				d.Rack.ResourceID(),
@@ -218,11 +218,11 @@ func (w Writer) update(
 				updated.Group, left = nil, true
 			}
 			if err = refuseModelChange(d.Model, updated.Model); err != nil {
-				return &Device{}, err
+				return nil, err
 			}
 			updated.Key = key
 			if err = validateDevice(updated); err != nil {
-				return &Device{}, err
+				return nil, err
 			}
 			next = updated
 			return &updated, nil

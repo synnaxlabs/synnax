@@ -291,7 +291,7 @@ func (w Writer) ChangeDataType(
 			}
 			c.DataType = dataType
 			if err := c.Validate(); err != nil {
-				return &Channel{}, err
+				return nil, err
 			}
 			return c, nil
 		}).

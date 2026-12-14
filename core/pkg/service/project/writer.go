@@ -70,10 +70,10 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 		ChangeErr(func(_ gorp.Context, p *Project) (*Project, error) {
 			next, err := Reduce(*p, acts...)
 			if err != nil {
-				return &Project{}, err
+				return nil, err
 			}
 			if err = next.Validate(); err != nil {
-				return &Project{}, err
+				return nil, err
 			}
 			if lo.FromPtr(next.Group) == lo.FromPtr(p.Group) {
 				return &next, nil
@@ -85,7 +85,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 				resource.TypeProject,
 				nil,
 			); err != nil {
-				return &Project{}, err
+				return nil, err
 			}
 			return &next, nil
 		}).

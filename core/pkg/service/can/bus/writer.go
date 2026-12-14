@@ -91,11 +91,11 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 			prev = *s
 			updated, err := Reduce(*s, acts...)
 			if err != nil {
-				return &Bus{}, err
+				return nil, err
 			}
 			updated.Key = key
 			if err = updated.Validate(); err != nil {
-				return &Bus{}, err
+				return nil, err
 			}
 			next = updated
 			return &updated, nil

@@ -97,7 +97,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 			prev = *s
 			updated, err := Reduce(*s, acts...)
 			if err != nil {
-				return &Port{}, err
+				return nil, err
 			}
 			if group.KeptOnMove(
 				s.Rack.ResourceID(),
@@ -109,7 +109,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 			}
 			updated.Key = key
 			if err = updated.Validate(); err != nil {
-				return &Port{}, err
+				return nil, err
 			}
 			next = updated
 			return &updated, nil

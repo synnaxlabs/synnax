@@ -154,11 +154,11 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 		ChangeErr(func(_ gorp.Context, prev *Schematic) (*Schematic, error) {
 			next, err := Reduce(*prev, acts...)
 			if err != nil {
-				return &Schematic{}, err
+				return nil, err
 			}
 			only, err := rebound(acts)
 			if err != nil {
-				return &Schematic{}, err
+				return nil, err
 			}
 			var placed project.Placement
 			if placed, added, err = project.Place(
@@ -170,20 +170,20 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 				newSetAction,
 				newRemoveAction,
 			); err != nil {
-				return &Schematic{}, err
+				return nil, err
 			}
 			next.Group, next.Project = placed.Group, placed.Project
 			if err = next.Validate(); err != nil {
-				return &Schematic{}, err
+				return nil, err
 			}
 			if err = validateKeys(next); err != nil {
-				return &Schematic{}, err
+				return nil, err
 			}
 			if err = validateParents(next); err != nil {
-				return &Schematic{}, err
+				return nil, err
 			}
 			if err = w.checkBindings(ctx, next, only); err != nil {
-				return &Schematic{}, err
+				return nil, err
 			}
 			return &next, project.CheckMember(next.Project)
 		}).Exec(ctx, w.tx); err != nil {

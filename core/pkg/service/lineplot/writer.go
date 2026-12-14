@@ -143,14 +143,14 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 		ChangeErr(func(_ gorp.Context, prev *LinePlot) (*LinePlot, error) {
 			next, err := Reduce(*prev, acts...)
 			if err != nil {
-				return &LinePlot{}, err
+				return nil, err
 			}
 			colored, err := w.fillColors(ctx, next)
 			if err != nil {
-				return &LinePlot{}, err
+				return nil, err
 			}
 			if next, err = Reduce(next, colored...); err != nil {
-				return &LinePlot{}, err
+				return nil, err
 			}
 			added = colored
 			var placed project.Placement
@@ -164,12 +164,12 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 				newSetAction,
 				newRemoveAction,
 			); err != nil {
-				return &LinePlot{}, err
+				return nil, err
 			}
 			added = append(added, moved...)
 			next.Group, next.Project = placed.Group, placed.Project
 			if err = next.Validate(); err != nil {
-				return &LinePlot{}, err
+				return nil, err
 			}
 			return &next, project.CheckMember(next.Project)
 		}).Exec(ctx, w.tx); err != nil {

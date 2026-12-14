@@ -133,7 +133,7 @@ func (w Writer) update(
 			prev = *c
 			updated, err := change(*c)
 			if err != nil {
-				return &Cluster{}, err
+				return nil, err
 			}
 			if group.KeptOnMove(
 				c.Rack.ResourceID(),
@@ -145,7 +145,7 @@ func (w Writer) update(
 			}
 			updated.Key = key
 			if err = w.prepare(ctx, updated); err != nil {
-				return &Cluster{}, err
+				return nil, err
 			}
 			next = updated
 			return &updated, nil

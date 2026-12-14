@@ -181,7 +181,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 		ChangeErr(func(_ gorp.Context, prev *Table) (*Table, error) {
 			next, err := Reduce(*prev, acts...)
 			if err != nil {
-				return &Table{}, err
+				return nil, err
 			}
 			var placed project.Placement
 			if placed, added, err = project.Place(
@@ -193,17 +193,17 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 				newSetAction,
 				newRemoveAction,
 			); err != nil {
-				return &Table{}, err
+				return nil, err
 			}
 			next.Group, next.Project = placed.Group, placed.Project
 			if err = next.Validate(); err != nil {
-				return &Table{}, err
+				return nil, err
 			}
 			if err = validateUniqueKeys(next); err != nil {
-				return &Table{}, err
+				return nil, err
 			}
 			if err = validateRowLengths(next); err != nil {
-				return &Table{}, err
+				return nil, err
 			}
 			return &next, project.CheckMember(next.Project)
 		}).Exec(ctx, w.tx); err != nil {

@@ -147,13 +147,14 @@ func (w Writer) Update(
 	return w.table.NewUpdate().
 		Where(gorp.MatchKeys[Key, *Directory](key)).
 		ChangeErr(func(_ gorp.Context, d *Directory) (*Directory, error) {
-			d, err := change(*d)
+			next, err := change(*d)
 			if err != nil {
-				return &Directory{}, err
+				return nil, err
 			}
-			if err = d.Validate(); err != nil {
-				return &Directory{}, err
+			if err = next.Validate(); err != nil {
+				return nil, err
 			}
+			*d = next
 			return d, nil
 		}).
 		Exec(ctx, w.tx)

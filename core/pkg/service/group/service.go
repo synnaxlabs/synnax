@@ -316,17 +316,17 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 		ChangeErr(func(ctx gorp.Context, g *Group) (*Group, error) {
 			next, err := Reduce(*g, acts...)
 			if err != nil {
-				return &Group{}, err
+				return nil, err
 			}
 			// A name that the upgrade kept stays writable while it does not change.
 			if next.Name != g.Name {
 				if err = w.checkName(&next); err != nil {
-					return &Group{}, err
+					return nil, err
 				}
 			}
 			stored = next.Name
 			if err = next.Validate(); err != nil {
-				return &Group{}, err
+				return nil, err
 			}
 			if sameID(g.Parent, next.Parent) {
 				return &next, nil
@@ -334,15 +334,15 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 			var scope resource.Type
 			if next.Parent != nil {
 				if scope, err = w.parentScope(ctx, *next.Parent); err != nil {
-					return &Group{}, err
+					return nil, err
 				}
 			}
 			if top, moved, err = w.checkMove(ctx, *g, next.Parent); err != nil {
-				return &Group{}, err
+				return nil, err
 			}
 			if next.Parent != nil {
 				if err = checkScope(next, scope); err != nil {
-					return &Group{}, err
+					return nil, err
 				}
 			}
 			return &next, nil

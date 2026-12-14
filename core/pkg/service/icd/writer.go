@@ -89,7 +89,7 @@ func (w Writer) Import(
 			ic = merge(*existing, messages)
 			assignKeys(&ic)
 			if err := ic.Validate(); err != nil {
-				return &ICD{}, err
+				return nil, err
 			}
 			return &ic, nil
 		}).
@@ -142,10 +142,10 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 		ChangeErr(func(_ gorp.Context, ic *ICD) (*ICD, error) {
 			next, err := Reduce(*ic, acts...)
 			if err != nil {
-				return &ICD{}, err
+				return nil, err
 			}
 			if err = next.Validate(); err != nil {
-				return &ICD{}, err
+				return nil, err
 			}
 			return &next, requireKeys(next)
 		}).

@@ -86,17 +86,17 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 		ChangeErr(func(_ gorp.Context, s *Symbol) (*Symbol, error) {
 			next, err := Reduce(*s, acts...)
 			if err != nil {
-				return &Symbol{}, err
+				return nil, err
 			}
 			saved = next
 			if err = next.Validate(); err != nil {
-				return &Symbol{}, err
+				return nil, err
 			}
-			if err = validateScale(&s, next); err != nil {
-				return &Symbol{}, err
+			if err = validateScale(s, next); err != nil {
+				return nil, err
 			}
 			if err = checkSpec(next.Data); err != nil {
-				return &Symbol{}, err
+				return nil, err
 			}
 			if lo.FromPtr(next.Group) == lo.FromPtr(s.Group) {
 				return &next, nil
@@ -108,7 +108,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 				resource.TypeSchematicSymbol,
 				nil,
 			); err != nil {
-				return &Symbol{}, err
+				return nil, err
 			}
 			return &next, nil
 		}).

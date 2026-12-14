@@ -210,7 +210,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 			prev, next, added = *c, *c, nil
 			for i, a := range acts {
 				if next, err = Reduce(next, a); err != nil {
-					return &Certificate{}, err
+					return nil, err
 				}
 				if a.Type == ActionTypeReplacePem {
 					s, ok := next.Variant.(StoredCertificate)
@@ -227,7 +227,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 				}
 			}
 			if err = next.Validate(); err != nil {
-				return &Certificate{}, err
+				return nil, err
 			}
 			return &next, nil
 		}).

@@ -103,10 +103,10 @@ func (w Writer) apply(ctx context.Context, key Key, acts []Action) error {
 		ChangeErr(func(_ gorp.Context, n *Named) (*Named, error) {
 			next, err := Reduce(*n, acts...)
 			if err != nil {
-				return &Named{}, err
+				return nil, err
 			}
 			if err = check(next); err != nil {
-				return &Named{}, err
+				return nil, err
 			}
 			if lo.FromPtr(next.Group) == lo.FromPtr(n.Group) {
 				return &next, nil
@@ -125,7 +125,7 @@ func (w Writer) apply(ctx context.Context, key Key, acts []Action) error {
 				resource.TypeColor,
 				nil,
 			); err != nil {
-				return &Named{}, err
+				return nil, err
 			}
 			return &next, nil
 		}).
