@@ -48,6 +48,13 @@ repo=$(cd "$(dirname "$0")/.." && pwd)
 
 manifest=$work/node_modules/@synnaxlabs/$package/package.json
 
+# The Node.js types of the oldest Node.js line that the package supports.
+node=$(node -p 'require(process.argv[1]).engines.node.match(/\d+/)[0]' "$manifest")
+# The Node.js 22 types need an old major of undici-types that predates provenance on
+# the package, as with the excludes in the repo's pnpm-workspace.yaml.
+grep -q '^trustPolicyExclude:' "$work/pnpm-workspace.yaml" \
+    || printf 'trustPolicyExclude:\n  - "undici-types@6.21.0"\n' >> "$work/pnpm-workspace.yaml"
+
 # The testutil entry points need the optional peers, such as vitest.
 read -ra peers < <(node -e '
 const peers = require(process.argv[1]).peerDependencies ?? {};
@@ -56,7 +63,8 @@ console.log(Object.entries(peers).map(([name, range]) => name + "@" + range).joi
 if [ ${#peers[@]} -gt 0 ]; then
     pnpm --dir "$work" add --reporter=silent "${peers[@]}"
 fi
-pnpm --dir "$work" add --reporter=silent "typescript@$oldest" @types/node
+pnpm --dir "$work" add --reporter=silent "typescript@$oldest" \
+    "@types/node@$node"
 
 # Wildcard exports such as ./dist/* name files, not entry points.
 node -e '
