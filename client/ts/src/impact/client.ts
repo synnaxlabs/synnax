@@ -30,7 +30,7 @@ import {
   responseZ,
   type UngroupGroupsChange,
 } from "@/impact/types.gen";
-import { type Cached, createWrite } from "@/impact/write";
+import { type Cached, sendAndWrite } from "@/impact/write";
 import { resource } from "@/resource";
 
 /** A pick for the record of an entry of a plan. */
@@ -118,21 +118,25 @@ export class Client {
    * caller cannot retrieve. A pick for a record that the plan does not hold has no
    * effect.
    *
-   * Once apply resolves, the cached records that change and picks name show the change.
-   * What the Core changes with them, such as the text of a calculation, and the record
-   * that an import makes reach the cache through the change stream.
+   * Once apply resolves, the cached records that change and picks name show the change,
+   * unless the change stream or this client wrote one of them while apply was in
+   * flight. The cache keeps that write, and when it is a change that the Core committed
+   * before this one, the change stream brings this one after it. What the Core changes
+   * with the records, such as the text of a calculation, and the record that an import
+   * makes reach the cache through the change stream.
    */
   async apply(change: Change, { token, picks = [] }: ApplyOptions = {}): Promise<Plan> {
-    const write =
-      this.cached == null ? undefined : createWrite(this.cached, change, picks);
-    const { plan } = await this.unaryNoRetry.send(
-      "/impact/apply",
-      { change, token, picks: wirePicks(picks) },
-      applyRequestZ,
-      responseZ,
-    );
-    write?.(plan);
-    return plan;
+    const send = async (): Promise<Plan> => {
+      const { plan } = await this.unaryNoRetry.send(
+        "/impact/apply",
+        { change, token, picks: wirePicks(picks) },
+        applyRequestZ,
+        responseZ,
+      );
+      return plan;
+    };
+    if (this.cached == null) return await send();
+    return await sendAndWrite(this.cached, change, picks, send);
   }
 }
 
