@@ -12,6 +12,7 @@ import * as z from "zod";
 import { array } from "@/array";
 import { binary } from "@/binary";
 import { caseconv } from "@/caseconv";
+import type { destructor } from "@/destructor";
 import { id } from "@/id";
 import { math } from "@/math";
 import type { numeric } from "@/numeric";
@@ -181,6 +182,8 @@ export class Series<T extends TelemValue = TelemValue> {
   private writePos: number = FULL_BUFFER;
   /** Tracks the number of entities currently using this array. */
   private _refCount: number = 0;
+  /** Called once when the last reference is released. */
+  private releaseHandlers?: Set<() => void>;
   /** Caches the length of the array for variable length data types. */
   private cachedLength?: number;
   /** Caches the indexes of the array for variable length data types. */
@@ -449,8 +452,24 @@ export class Series<T extends TelemValue = TelemValue> {
       if (this.gl.control != null) this.maybeGarbageCollectGLBuffer(this.gl.control);
       this.gl.copy = null;
       this.gl.copied = 0;
+      const handlers = this.releaseHandlers;
+      this.releaseHandlers = undefined;
+      handlers?.forEach((f) => f());
     } else if (this.refCount < 0)
       console.warn("cannot release a series with a negative reference count");
+  }
+
+  /**
+   * Calls f once, when the next release drops the reference count to 0. Use it to free
+   * resources made for the series, such as a GPU buffer.
+   * @returns a function that stops the call.
+   */
+  onRelease(f: () => void): destructor.Destructor {
+    this.releaseHandlers ??= new Set();
+    this.releaseHandlers.add(f);
+    return () => {
+      this.releaseHandlers?.delete(f);
+    };
   }
 
   /**

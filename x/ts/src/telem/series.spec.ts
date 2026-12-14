@@ -1431,6 +1431,41 @@ describe("Series", () => {
     });
   });
 
+  describe("onRelease", () => {
+    it("should call the handler when the last reference is released", () => {
+      const s = new Series({ data: new Float32Array([1]) });
+      const f = vi.fn();
+      s.onRelease(f);
+      s.acquire();
+      s.acquire();
+      s.release();
+      expect(f).not.toHaveBeenCalled();
+      s.release();
+      expect(f).toHaveBeenCalledOnce();
+    });
+
+    it("should call the handler only once", () => {
+      const s = new Series({ data: new Float32Array([1]) });
+      const f = vi.fn();
+      s.onRelease(f);
+      s.acquire();
+      s.release();
+      s.acquire();
+      s.release();
+      expect(f).toHaveBeenCalledOnce();
+    });
+
+    it("should not call a handler that was stopped", () => {
+      const s = new Series({ data: new Float32Array([1]) });
+      const f = vi.fn();
+      const stop = s.onRelease(f);
+      stop();
+      s.acquire();
+      s.release();
+      expect(f).not.toHaveBeenCalled();
+    });
+  });
+
   describe("acquire", () => {
     it("should increase the reference count and buffer gl data", () => {
       const s = new Series({ data: new Float32Array([1, 2, 3]) });
