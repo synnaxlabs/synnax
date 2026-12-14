@@ -997,7 +997,7 @@ TEST_F(RackConfigTest, RefuseNonPositiveOutboxSetting) {
 TEST_F(RackConfigTest, LoadKeyRenewalFromFile) {
     const std::string config_path = DIR + "/renewal-config.json";
     std::ofstream config_file(config_path);
-    config_file << R"({"api_key_renewal": {
+    config_file << R"({"api_key": {
         "renew_lead": 0.5,
         "renew_retry_base_interval": "3s",
         "renew_retry_max_interval": "30s"

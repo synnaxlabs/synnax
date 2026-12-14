@@ -243,7 +243,7 @@ The file cannot hold comments.
     "worker_count": 4,
     "core_warning_delay": 30
   },
-  "api_key_renewal": {
+  "api_key": {
     "renew_lead": 0.2,
     "renew_retry_base_interval": "10s",
     "renew_retry_max_interval": "10m"
@@ -478,18 +478,17 @@ names.
 <Field.Item name="renew_lead" default="0.2">
   The part of the API key's lifetime that is left when the Driver renews the key. It
   must be greater than 0 and less than 1. In the configuration file, it goes in
-  `api_key_renewal`.
+  `api_key`.
 </Field.Item>
 
 <Field.Item name="renew_retry_base_interval" default="10s">
   How long, or how many seconds, the Driver waits after the first failed renewal. Each
-  next wait is two times as long. In the configuration file, it goes in
-  `api_key_renewal`.
+  next wait is two times as long. In the configuration file, it goes in `api_key`.
 </Field.Item>
 
 <Field.Item name="renew_retry_max_interval" default="10m">
   How long, or how many seconds, the Driver waits at most between two renewal attempts.
-  In the configuration file, it goes in `api_key_renewal`.
+  In the configuration file, it goes in `api_key`.
 </Field.Item>
 
 <Field.Item name="queue_size" default="268435456">
