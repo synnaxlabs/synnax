@@ -31,7 +31,7 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-var _ = Describe("Check: a based save by a subject that cannot read the calculation",
+var _ = Describe("Check: a save by a subject that cannot read the calculation",
 	func() {
 		var (
 			u       user.User
@@ -67,11 +67,11 @@ var _ = Describe("Check: a based save by a subject that cannot read the calculat
 		output := func() channel.Channel { return out }
 
 		DescribeTable(
-			"Should deny the save before it compares the base, and keep the expression",
+			"Should deny the save, and keep the expression",
 			func(
 				ctx SpecContext,
 				hidden func() channel.Channel,
-				base, expression func() string,
+				expression func() string,
 			) {
 				h, visible := hidden(), in
 				if h.Key() == in.Key() {
@@ -86,7 +86,6 @@ var _ = Describe("Check: a based save by a subject that cannot read the calculat
 						channel.ResourceID(visible.Key()),
 					)...,
 				)
-				b := base()
 				Expect(dispatchCalculation(
 					AuthedCtx(ctx, u),
 					apicalculation.DispatchRequest{
@@ -95,7 +94,6 @@ var _ = Describe("Check: a based save by a subject that cannot read the calculat
 							calculation.NewSetExpressionAction(
 								calculation.SetExpressionPayload{
 									Expression: expression(),
-									Base:       &b,
 								},
 							),
 						},
@@ -108,28 +106,10 @@ var _ = Describe("Check: a based save by a subject that cannot read the calculat
 				))
 				Expect(expressionOf(ctx, out.Key())).To(Equal(c.Expression))
 			},
+			Entry("when the saved text reads a hidden channel", input, stored),
 			Entry(
-				"on a base that matches, when the calculation reads a hidden channel",
-				input,
-				stored,
-				text("return 4"),
-			),
-			Entry(
-				"on a stale base, when the calculation reads a hidden channel",
-				input,
-				text("return 1"),
-				text("return 4"),
-			),
-			Entry(
-				"on a stale base and the stored text, when it reads a hidden channel",
-				input,
-				text("return 1"),
-				stored,
-			),
-			Entry(
-				"on a base that matches, when the calculation writes a hidden channel",
+				"when the saved text changes the data type of a hidden output",
 				output,
-				stored,
 				text("return 4"),
 			),
 		)
