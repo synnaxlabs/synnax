@@ -179,9 +179,14 @@ them:
 | Skipped earlier commands | The hardware took the last command, but may have missed earlier ones. For a pulse of 1 and then 0, it may have gotten only the 0. |
 
 These rules apply to LabJack, Modbus, NI, OPC UA, serial, TCP, UDP, and WebSocket write
-tasks. A target with a period works differently: it sends its newest values again at its
-next period. An NI write task stops with an error after about 50 failed tries in a row,
-and you must start it again.
+tasks, with these limits:
+
+- A target with a period sends its newest values again at its next period.
+- An NI write task stops with an error after about 17 minutes of failed tries. Start it
+  again.
+- A command can arrive twice when the connection is lost before the hardware answers.
+- When a cable is pulled, a TCP or WebSocket connection can look healthy for a time. The
+  commands of that time can arrive late, with no warning, when the link returns.
 
 <Note.Note variant="warning">
   No command reaches hardware that has no connection, an abort included. Set each device

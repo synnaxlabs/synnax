@@ -343,15 +343,26 @@ that is slower than its commands:
   writes it again at most 1 s apart.
 - **Too old**: A command older than 5 s is dropped before its write starts. A connect
   inside the write can add to the age: up to 2 s for a TCP, UDP, or WebSocket device,
-  and up to the timeout and retries of a Modbus server. An OPC UA connect that takes
-  more than 1 s sends nothing, so the pipeline checks the age again.
+  and up to 3 s for a Modbus server. An OPC UA connect that takes more than 1 s sends
+  nothing, so the pipeline checks the age again.
 - **Status**: "Dropped command" names each channel whose last command was dropped.
   "Skipped earlier commands" names each channel whose newest command replaced one with
   another value, such as the 1 of a pulse of 1 then 0. Each stays until the hardware
   takes a later command of the channel.
 
-HTTP write tasks keep their own 10 s window, because they send in the background. A bus
-target with a period sends its newest values at each period.
+HTTP write tasks keep their own 10 s window, because they send in the background. The
+window starts at the first failure, after up to 10 s behind a slow request. A bus target
+with a period sends its newest values at each period.
+
+The limit ends where the Driver hands a command to the operating system. When a link
+goes silent with no error, such as with a pulled cable, the system keeps what the Driver
+wrote and delivers it when the link returns:
+
+- **Modbus**: A write with no reply closes its connection and discards the request, so
+  none arrives late.
+- **OPC UA**: The one write that was on the wire can still arrive.
+- **TCP and WebSocket**: No reply tells the Driver that the link is silent. Each command
+  arrives late until the system or the ping closes the connection. This is open work.
 
 The limit also drops an abort that a program sends once, so it is not a safety function.
 A device must go to its safe state by itself when it loses its controller, as the
