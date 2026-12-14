@@ -129,8 +129,10 @@ class StatusDetails(BaseModel):
             the adapter is closed, and when the adapter does not report it.
         rx_errors: Is the receive error counter of the controller. It is unset while the
             adapter is closed, and when the adapter does not report it.
-        error_frames: Is the number of error frames that the adapter reported since the
-            first task on the bus started.
+        error_frames: Is the number of error frames on the bus since the first task on
+            the bus started. Each protocol error, such as a bad checksum or a frame that
+            no node acknowledged, puts one error frame on the bus. A change of the state
+            of the controller is not an error frame.
         dropped: Is the number of frames that the host lost since the first task on the
             bus started.
         overruns: Is the number of frames that the adapter lost since the first task on

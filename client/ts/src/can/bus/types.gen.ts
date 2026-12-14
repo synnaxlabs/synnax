@@ -118,8 +118,10 @@ export const statusDetailsZ = z.object({
    */
   rxErrors: zod.uint16.optional(),
   /**
-   * errorFrames is the number of error frames that the adapter reported since the first
-   * task on the bus started.
+   * errorFrames is the number of error frames on the bus since the first task on the
+   * bus started. Each protocol error, such as a bad checksum or a frame that no node
+   * acknowledged, puts one error frame on the bus. A change of the state of the
+   * controller is not an error frame.
    */
   errorFrames: z.int().nonnegative().default(0),
   /**

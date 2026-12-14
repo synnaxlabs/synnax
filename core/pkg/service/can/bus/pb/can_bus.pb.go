@@ -208,8 +208,10 @@ type StatusDetails struct {
 	// rx_errors is the receive error counter of the controller. It is unset while the
 	// adapter is closed, and when the adapter does not report it.
 	RxErrors *uint32 `protobuf:"varint,6,opt,name=rx_errors,json=rxErrors,proto3,oneof" json:"rx_errors,omitempty"`
-	// error_frames is the number of error frames that the adapter reported since the
-	// first task on the bus started.
+	// error_frames is the number of error frames on the bus since the first task on the
+	// bus started. Each protocol error, such as a bad checksum or a frame that no node
+	// acknowledged, puts one error frame on the bus. A change of the state of the
+	// controller is not an error frame.
 	ErrorFrames uint64 `protobuf:"varint,7,opt,name=error_frames,json=errorFrames,proto3" json:"error_frames,omitempty"`
 	// dropped is the number of frames that the host lost since the first task on the bus
 	// started.

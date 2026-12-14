@@ -252,8 +252,10 @@ type StatusDetails struct {
 	// RxErrors is the receive error counter of the controller. It is unset while the
 	// adapter is closed, and when the adapter does not report it.
 	RxErrors *uint16 `json:"rx_errors,omitzero" msgpack:"rx_errors,omitempty"`
-	// ErrorFrames is the number of error frames that the adapter reported since the
-	// first task on the bus started.
+	// ErrorFrames is the number of error frames on the bus since the first task on the
+	// bus started. Each protocol error, such as a bad checksum or a frame that no node
+	// acknowledged, puts one error frame on the bus. A change of the state of the
+	// controller is not an error frame.
 	ErrorFrames uint64 `json:"error_frames" msgpack:"error_frames"`
 	// Dropped is the number of frames that the host lost since the first task on the
 	// bus started.

@@ -185,8 +185,10 @@ struct StatusDetails {
     /// @brief rx_errors is the receive error counter of the controller. It is unset
     /// while the adapter is closed, and when the adapter does not report it.
     std::optional<std::uint16_t> rx_errors;
-    /// @brief error_frames is the number of error frames that the adapter reported
-    /// since the first task on the bus started.
+    /// @brief error_frames is the number of error frames on the bus since the first
+    /// task on the bus started. Each protocol error, such as a bad checksum or a frame
+    /// that no node acknowledged, puts one error frame on the bus. A change of the
+    /// state of the controller is not an error frame.
     std::uint64_t error_frames = 0;
     /// @brief dropped is the number of frames that the host lost since the first task
     /// on the bus started.

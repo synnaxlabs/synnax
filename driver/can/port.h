@@ -75,8 +75,8 @@ struct Batch {
     /// @brief overruns is the number of frames that the adapter lost since the last
     /// read. An adapter that reports a loss with no count adds 1.
     std::size_t overruns = 0;
-    /// @brief error_frames is the number of error frames that the adapter reported
-    /// since the last read.
+    /// @brief error_frames is the number of error frames on the bus since the last
+    /// read, one for each protocol error.
     std::size_t error_frames = 0;
     /// @brief health is the health of the port at the end of the read.
     Health health;
