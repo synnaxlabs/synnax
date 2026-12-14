@@ -18,11 +18,12 @@ import {
   drawRows,
   drawScrollbar,
   drawSelection,
+  type Matches,
   inkOffsetY,
   type Paint,
   paletteOf,
 } from "@/log/aether/draw";
-import { formatsOf, textOf } from "@/log/aether/format";
+import { type Columns, formatsOf, searchedText } from "@/log/aether/format";
 import {
   type Anchors,
   anchorsOf,
@@ -66,6 +67,7 @@ import {
   type LogEntry,
   type LogSource,
   logSourceSpecZ,
+  ZERO_FILTER,
 } from "@/log/aether/telem/types";
 import { status } from "@/status/aether";
 import { telem } from "@/telem/aether";
@@ -188,6 +190,8 @@ interface InternalState extends Paint {
   handleError: status.ErrorHandler;
   telem: telem.MemoizedSource<LogEntry[], LogSource>;
   formats: Lines["formats"];
+  // The name column each channel draws, which a search matches with the value.
+  names: Columns["names"];
   // Matches the search everywhere in a value, or null when there is no valid search.
   pattern: RegExp | null;
   // Display name per channel (alias if set, otherwise server name).
@@ -200,16 +204,28 @@ interface InternalState extends Paint {
   stopListeningRestore?: destructor.Destructor;
 }
 
-// Returns the filter of the source. An invalid regex filters nothing. A search matches
-// the text the log draws, so it holds the format of each channel.
-const filterOf = ({
+// Returns the name column each channel draws, or none when the log hides the names.
+const nameColumnsOf = ({
   channels,
-  channelDataTypes,
-  search: { text, mode, filtered },
-}: z.infer<typeof logStateZ>): Filter => {
+  channelNames,
+  channelNamesHidden,
+}: z.infer<typeof logStateZ>): Columns["names"] => {
+  const names: Columns["names"] = {};
+  if (channelNamesHidden) return names;
+  const { displayNames, namePadding } = namesOf(channels, channelNames);
+  for (const [key, name] of Object.entries(displayNames))
+    names[key] = name + namePadding[key];
+  return names;
+};
+
+// Returns the filter of the source. An invalid regex filters nothing. A search matches
+// the name and value the log draws, so it holds the columns of each channel.
+const filterOf = (s: z.infer<typeof logStateZ>): Filter => {
+  const { text, mode, filtered } = s.search;
   const search = { text, mode };
-  if (!filtered || compile(search) == null) return { search: null, formats: {} };
-  return { search, formats: formatsOf(channels, channelDataTypes) };
+  if (!filtered || compile(search) == null) return ZERO_FILTER;
+  const formats = formatsOf(s.channels, s.channelDataTypes);
+  return { search, formats, names: nameColumnsOf(s) };
 };
 
 const WHOLE = { selectionStartChar: -1, selectionEndChar: -1 };
@@ -246,10 +262,7 @@ export class Log
   // The source and its streamed line count when the log paused. Null while live.
   private pausedAt: { source: LogSource; streamed: number } | null = null;
   private readonly wideRows: Lines["wideRows"] = new WeakMap();
-  private readonly matches = new WeakMap<
-    LogEntry,
-    { pattern: RegExp; value: string; spans: Array<[number, number]> }
-  >();
+  private readonly matches = new WeakMap<LogEntry, Matches & { pattern: RegExp }>();
   // Whether a press drags the end of the selection.
   private dragging = false;
   // The character a click pressed, while its drag selects characters.
@@ -329,9 +342,13 @@ export class Log
     // Keeps the pattern while the search holds, so its cached matches stay valid.
     if (String(pattern) !== String(i.pattern)) i.pattern = pattern;
     const formats = formatsOf(s.channels, s.channelDataTypes);
-    // A new format changes the text a jump matches, so its verdicts go stale.
-    if (!deep.equal(formats, i.formats)) this.unmatched = new WeakSet();
+    const names = nameColumnsOf(s);
+    // A new format or name column changes the text a jump matches, so its verdicts go
+    // stale.
+    if (!deep.equal(formats, i.formats) || !deep.equal(names, i.names))
+      this.unmatched = new WeakSet();
     i.formats = formats;
+    i.names = names;
     if (!deep.equal(s.search, prev.search)) {
       this.cursor = null;
       this.endJump("");
@@ -487,7 +504,7 @@ export class Log
   private findMatch(): void {
     const direction = this.jumping;
     if (direction == null) return;
-    const { pattern, formats, telem } = this.internal;
+    const { pattern, telem } = this.internal;
     if (pattern == null) return this.endJump("");
     const { entries, origin, unmatched } = this;
     const step = direction === "next" ? 1 : -1;
@@ -496,8 +513,7 @@ export class Log
     const from = located < 0 ? edge : located - (origin?.passed === true ? 0 : step);
     const matches = (entry: LogEntry): boolean => {
       if (unmatched.has(entry)) return false;
-      if (find(pattern, textOf(entry.value, formats[entry.channelKey])).length > 0)
-        return true;
+      if (find(pattern, searchedText(entry, this.internal)).length > 0) return true;
       unmatched.add(entry);
       return false;
     };
@@ -743,14 +759,15 @@ export class Log
     if (scrollbar != null) drawScrollbar(canvas, lines, paint, scrollbar);
   }
 
-  // Returns the matches of the pattern in the value of a row's entry.
-  private matchesOf({ entry, whole }: Row, pattern: RegExp): Array<[number, number]> {
+  // Returns the matches of the pattern in the name and value of a row's entry.
+  private matchesOf({ entry }: Row, pattern: RegExp): Matches {
     const key = this.entries[entry];
+    const text = searchedText(key, this.internal);
     const held = this.matches.get(key);
-    if (held?.pattern === pattern && held.value === whole) return held.spans;
-    const spans = find(pattern, whole);
-    this.matches.set(key, { pattern, value: whole, spans });
-    return spans;
+    if (held?.pattern === pattern && held.text === text) return held;
+    const matches = { pattern, text, spans: find(pattern, text) };
+    this.matches.set(key, matches);
+    return matches;
   }
 
   afterDraw({ rows, position }: Layout): void {

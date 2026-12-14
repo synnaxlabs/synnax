@@ -134,27 +134,31 @@ export const drawSelection = (
   flush(rows.length);
 };
 
+/** The matches of a search in the name and value of a line, as start and end indices. */
+export interface Matches {
+  text: string;
+  spans: Array<[number, number]>;
+}
+
 /**
- * Draws a box behind each match in the rows. spansOf returns the matches of a row's
- * whole value, as start and end indices.
+ * Draws a box behind each match in the rows. A row's text ends with its whole value,
+ * after the name column when the row draws one.
  */
 export const drawMatches = (
   canvas: draw2d.Canvas,
   { region, lineHeight: lh, charWidth }: Lines,
   { matchColor, selectionOffsetY }: Paint,
   rows: Row[],
-  spansOf: (row: Row) => Array<[number, number]>,
+  matchesOf: (row: Row) => Matches,
 ): void => {
   const x = box.left(region) + CONTENT_PADDING;
   rows.forEach((row, i) => {
-    if (row.day === true || row.value.length === 0) return;
+    if (row.day === true) return;
+    const { text, spans } = matchesOf(row);
+    const name = text.length - row.whole.length;
     const end = row.start + row.value.length;
     const y = box.top(region) + i * lh + CONTENT_PADDING + selectionOffsetY;
-    for (const [from, to] of spansOf(row)) {
-      // An empty match has nothing to draw.
-      if (from === to || to <= row.start || from >= end) continue;
-      const a = columnOf(row, Math.max(from, row.start) - row.start);
-      const b = columnOf(row, Math.min(to, end) - row.start);
+    const fill = (a: number, b: number): void =>
       canvas.box({
         region: box.construct(
           { x: x + a * charWidth, y },
@@ -162,6 +166,20 @@ export const drawMatches = (
         ),
         fill: matchColor,
       });
+    for (const [from, to] of spans) {
+      // An empty match has nothing to draw.
+      if (from === to) continue;
+      // The name column ends the prefix of the first row.
+      if (row.first && from < name) {
+        const at = row.prefix.length - name;
+        fill(at + from, at + Math.min(to, name));
+      }
+      const [start, stop] = [
+        Math.max(from - name, row.start),
+        Math.min(to - name, end),
+      ];
+      if (start < stop)
+        fill(columnOf(row, start - row.start), columnOf(row, stop - row.start));
     }
   });
 };

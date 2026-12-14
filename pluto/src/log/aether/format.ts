@@ -11,6 +11,8 @@ import { log } from "@synnaxlabs/client";
 import { DataType, notation, TimeStamp } from "@synnaxlabs/x";
 import * as z from "zod";
 
+import type { LogEntry } from "@/log/aether/telem/types";
+
 const formatZ = log.channelEntryZ
   .pick({ notation: true, precision: true, timestampConfig: true })
   .extend({ dataType: z.string().optional() });
@@ -75,4 +77,29 @@ export const textOf = (raw: string, format: Format | undefined): string => {
   }
   if (format.precision == null && format.notation === "standard") return raw;
   return formatNumber(raw, format);
+};
+
+/** The gap the log draws between the name column and the value. */
+export const NAME_GAP = "   ";
+
+/** The columns of a line that a search matches. */
+export interface Columns {
+  /** The format of each channel. */
+  formats: Record<string, Format>;
+  /**
+   * The name column of each channel as the log draws it, padding included. Empty when
+   * the log hides the names.
+   */
+  names: Record<string, string>;
+}
+
+/**
+ * Returns the text of a line that a search matches: the name column, when the log
+ * draws one, and the value. The line the log draws ends with it.
+ */
+export const searchedText = (entry: LogEntry, { formats, names }: Columns): string => {
+  const value = textOf(entry.value, formats[entry.channelKey]);
+  const name = names[entry.channelKey];
+  if (name == null || entry.continuation === true) return value;
+  return `${name}${NAME_GAP}${value}`;
 };
