@@ -141,6 +141,30 @@ var _ = Describe("Service", func() {
 			},
 		)
 
+		It("Should delete the devices held through another held device",
+			func(ctx SpecContext) {
+				chassis := store(ctx, newDevice("chassis", rackSvc.EmbeddedKey))
+				module := newDevice("module", rackSvc.EmbeddedKey)
+				module.Parent = &chassis.Key
+				store(ctx, module)
+				channel := newDevice("channel", rackSvc.EmbeddedKey)
+				channel.Parent = &module.Key
+				store(ctx, channel)
+				Expect(stat.NewMigrationWriter(tx).Set(ctx, status.Status[any]{
+					Key:     "channel-status",
+					Owner:   new(channel.ResourceID()),
+					Name:    channel.Name,
+					Variant: status.VariantSuccess,
+				})).To(Succeed())
+				Expect(svc.Delete(ctx, tx, chassis.Key)).To(Succeed())
+				Expect(exists(ctx, channel.Key)).To(BeFalse())
+				Expect(stat.NewRetrieve[any]().
+					Where(status.MatchOwners[any](channel.ResourceID())).
+					Entry(new(status.Status[any])).
+					Exec(ctx, tx)).To(MatchError(query.ErrNotFound))
+			},
+		)
+
 		It("Should do nothing for a key that names no device", func(ctx SpecContext) {
 			Expect(svc.Delete(ctx, tx, "missing")).To(Succeed())
 		})

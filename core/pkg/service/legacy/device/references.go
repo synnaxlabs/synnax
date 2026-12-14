@@ -20,8 +20,10 @@ import (
 const tableName = "device"
 
 // references keeps a device on its rack, detaches it from a deleted group, and deletes
-// it with the device that holds it.
-func references() []gorp.Reference[Key, Device] {
+// it with the device that holds it through parent.
+func references(
+	parent *gorp.KeyReference[Key, Device, Key],
+) []gorp.Reference[Key, Device] {
 	return []gorp.Reference[Key, Device]{
 		gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Device, rack.Key]{
 			Name:     "rack",
@@ -42,16 +44,21 @@ func references() []gorp.Reference[Key, Device] {
 			Detach:   func(e *Device, _ group.Key) { e.Group = nil },
 			Retarget: retarget(func(e *Device) *group.Key { return e.Group }),
 		}),
-		gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Device, Key]{
-			Name:     "parent",
-			Table:    tableName,
-			OnDelete: gorp.Cascade,
-			Kind:     gorp.Place,
-			Acyclic:  true,
-			Targets:  optional[Key](func(e *Device) *Key { return e.Parent }),
-			Retarget: retarget(func(e *Device) *Key { return e.Parent }),
-		}),
+		parent,
 	}
+}
+
+// newParentReference returns the reference from a device to the device that holds it.
+func newParentReference() *gorp.KeyReference[Key, Device, Key] {
+	return gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Device, Key]{
+		Name:     "parent",
+		Table:    tableName,
+		OnDelete: gorp.Cascade,
+		Kind:     gorp.Place,
+		Acyclic:  true,
+		Targets:  optional[Key](func(e *Device) *Key { return e.Parent }),
+		Retarget: retarget(func(e *Device) *Key { return e.Parent }),
+	})
 }
 
 func optional[T any](field func(*Device) *T) func(*Device) []T {

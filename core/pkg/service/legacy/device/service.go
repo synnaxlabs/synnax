@@ -63,6 +63,7 @@ func (c ServiceConfig) Validate() error {
 // Service opens the device table, runs its migrations, and reads and deletes its rows.
 type Service struct {
 	table  *gorp.Table[Key, Device]
+	parent *gorp.KeyReference[Key, Device, Key]
 	status *status.Service
 }
 
@@ -73,11 +74,11 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Service{status: cfg.Status}
+	s := &Service{status: cfg.Status, parent: newParentReference()}
 	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, Device]{
 		DB:         cfg.DB,
 		Name:       tableName,
-		References: references(),
+		References: references(s.parent),
 		Migrations: versions.NewMigrations(
 			versions.MigrationsConfig{Status: cfg.Status},
 		),
@@ -99,32 +100,39 @@ func (s *Service) NewRetrieve() gorp.Retrieve[Key, Device] {
 // Delete deletes the devices with keys from tx, with every device they hold and the
 // statuses of all of them.
 func (s *Service) Delete(ctx context.Context, tx gorp.Tx, keys ...Key) error {
-	var all []Device
-	if err := s.table.NewRetrieve().Entries(&all).Exec(ctx, tx); err != nil {
+	all, err := s.held(ctx, tx, keys)
+	if err != nil {
 		return err
 	}
-	owners := make([]resource.ID, 0, len(keys))
-	for _, k := range held(all, keys) {
+	owners := make([]resource.ID, 0, len(all))
+	for _, k := range all {
 		owners = append(owners, Device{Key: k}.ResourceID())
 	}
-	if err := s.status.NewWriter(tx).DeleteOwned(ctx, owners...); err != nil {
+	if err = s.status.NewWriter(tx).DeleteOwned(ctx, owners...); err != nil {
 		return err
 	}
 	return s.table.NewDelete().Where(gorp.MatchKeys[Key, Device](keys...)).Exec(ctx, tx)
 }
 
-// held returns keys and the keys of every device in all that they hold, directly or
-// through another device.
-func held(all []Device, keys []Key) []Key {
+// held returns keys and the keys of every device that they hold, directly or through
+// another device. It reads only the devices it returns.
+func (s *Service) held(ctx context.Context, tx gorp.Tx, keys []Key) ([]Key, error) {
 	out := set.New(keys...)
-	for grew := true; grew; {
-		grew = false
-		for _, d := range all {
-			if d.Parent != nil && out.Contains(*d.Parent) && !out.Contains(d.Key) {
-				out.Add(d.Key)
-				grew = true
+	for level := keys; len(level) > 0; {
+		var children []Device
+		if err := s.table.NewRetrieve().
+			Where(s.parent.Filter(level...)).
+			Entries(&children).
+			Exec(ctx, tx); err != nil {
+			return nil, err
+		}
+		level = level[:0:0]
+		for _, c := range children {
+			if !out.Contains(c.Key) {
+				out.Add(c.Key)
+				level = append(level, c.Key)
 			}
 		}
 	}
-	return out.Slice()
+	return out.Slice(), nil
 }
