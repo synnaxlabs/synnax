@@ -540,10 +540,21 @@ class TestSeries:
         assert s.data_type == telem.DataType.TIMESTAMP
         assert list(s) == [telem.Timestamp(10**9), telem.Timestamp(2 * 10**9)]
 
-    def test_construction_from_datetime64_out_of_range(self) -> None:
+    @pytest.mark.parametrize(
+        ("value", "unit"),
+        [("3000-01-01", "s"), ("1000-01-01", "D"), ("3000", "Y"), ("3000-01", "M")],
+    )
+    def test_construction_from_datetime64_out_of_range(
+        self, value: str, unit: str
+    ) -> None:
         """Should reject a datetime64 that does not fit in nanoseconds"""
         with pytest.raises(OverflowError):
-            telem.Series(np.array(["3000-01-01"], dtype="datetime64[s]"))
+            telem.Series(np.array([value], dtype=f"datetime64[{unit}]"))
+
+    def test_construction_from_datetime64_with_nat(self) -> None:
+        """Should keep a NaT beside an in-range datetime64 of a coarse unit"""
+        s = telem.Series(np.array(["1970-01-02", "NaT"], dtype="datetime64[D]"))
+        assert s[0] == telem.Timestamp(86_400 * 10**9)
 
     def test_construction_from_datetime64_list(self) -> None:
         """Should build a timestamp series from a list of datetime64"""

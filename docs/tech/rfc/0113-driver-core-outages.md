@@ -171,7 +171,10 @@ The spool's own drainer thread sends segments whenever the Core is reachable, so
 segment survives its task stopping, a config change, a second outage, and a restart. For
 each segment it opens a `PersistOnly` writer at the segment's first timestamp with auto
 commit off (`client/cpp/framer/framer.h:282-325`), and moves its read offset only after
-a commit succeeds (RFC 0095 §4.0 and §4.4).
+a commit succeeds (RFC 0095 §4.0 and §4.4). It sends the segments in the order of their
+next frames. A spill segment has a smaller key than the outage segment of its run but
+newer frames, so the drainer sends the older segment first, and a task that claims its
+run during the drain gets only the newer one.
 
 - **Open fails with `ErrUnauthorized`**: An old live writer still holds the claim. The
   drainer retries with backoff.
