@@ -537,13 +537,12 @@ jobs:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
 
-  # Runs when core-cross is skipped too, as for the Python client.
+  # Runs when core-cross is skipped or fails, as for the Python client.
   client-ts:
     name: TypeScript client
     needs: [changes, core-cross, core-image]
     if:
-      ${{ !cancelled() && needs.core-image.result == 'success' &&
-      needs.core-cross.result != 'failure' && (inputs.full ||
+      ${{ !cancelled() && needs.core-image.result == 'success' && (inputs.full ||
       needs.changes.outputs.client_ts == 'true' || needs.changes.outputs.core == 'true'
       || contains(fromJSON(needs.changes.outputs.ci), 'client-ts')) }}
     uses: ./.github/workflows/test.ts.yaml

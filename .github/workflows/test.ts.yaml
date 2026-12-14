@@ -637,8 +637,8 @@ jobs:
           echo "The TLS Core did not start" >&2
           exit 1
 
-      # The smoke test needs the Core, which only the Linux runner has, and not for a
-      # fork.
+      # The smoke test needs the TLS Core from the image, which only the Linux runner
+      # starts, and not for a fork.
       - name: Smoke-test the packed package
         if: inputs.runtimes && matrix.lint && env.FORK != 'true'
         shell: bash
