@@ -122,13 +122,10 @@ type logWriter struct {
 	pendingSeals []log.Seal
 }
 
-// logRecord is a commit record in progress, with the keys of its slots.
+// logRecord is a commit record in progress.
 type logRecord struct {
 	frame  int
 	commit log.Commit
-	keys   []ChannelKey
-	// backfilled holds the keys of the record that readers see data of after it.
-	backfilled []ChannelKey
 }
 
 // logKey is the open segment of one key of a logWriter.
@@ -976,7 +973,6 @@ func (w *logWriter) commitRanges(ctx context.Context) error {
 	add := func(lk *logKey, r *keyRange) {
 		rec := w.record(r)
 		rec.commit.Slots = append(rec.commit.Slots, r.slot)
-		rec.keys = append(rec.keys, lk.ch.Key)
 	}
 	for _, lk := range w.batch {
 		for i := range lk.whole {
@@ -1005,16 +1001,10 @@ func (w *logWriter) commitRanges(ctx context.Context) error {
 		slices.SortFunc(rec.commit.Slots, func(a, b log.Slot) int {
 			return cmp.Compare(a.Segment, b.Segment)
 		})
-		c := w.commitOf(&rec.commit)
-		rec.backfilled = rec.backfilled[:0]
-		for _, key := range rec.keys {
-			if w.e.storedAfter(key, telem.TimeStamp(c.Last)) {
-				rec.backfilled = append(rec.backfilled, key)
-			}
-		}
-		w.commits = append(w.commits, c)
+		w.commits = append(w.commits, w.commitOf(&rec.commit))
 	}
-	if err := w.st.Commit(w.withheld, w.commits...); err != nil {
+	backfills, err := w.st.Commit(w.withheld, w.commits...)
+	if err != nil {
 		return err
 	}
 	w.reclaim()
@@ -1025,11 +1015,12 @@ func (w *logWriter) commitRanges(ctx context.Context) error {
 		if w.stamps == nil && w.samples > 0 && start == w.first && w.since != 0 {
 			start = w.since
 		}
-		for _, key := range w.records[i].backfilled {
+		for len(backfills) > 0 && backfills[0].Commit == i {
 			w.history(ctx, HistoryChange{
-				Key:       key,
+				Key:       backfills[0].Key,
 				TimeRange: start.Range(telem.TimeStamp(c.Last) + 1),
 			})
+			backfills = backfills[1:]
 		}
 		w.entry.Add(c)
 		w.logged = append(w.logged, c)
@@ -1101,7 +1092,6 @@ func (w *logWriter) record(r *keyRange) *logRecord {
 		Last:      int64(r.last),
 		Slots:     rec.commit.Slots[:0],
 	}
-	rec.keys = rec.keys[:0]
 	return rec
 }
 
