@@ -104,7 +104,7 @@ do not reach Core streamers. A Core error on either writer closes both.
   drainer, as the Core refuses the drainer while the live writer holds the channels.
 - **Restart claim**: Before its first Core open, a forwarder holds the shared segments
   of the same cluster, task, and channels that no reader has open, such as those of a
-  run before a Driver restart, and sends them first.
+  run before a Driver restart, and sends them through its backlog writer.
 - **Commit bound**: A replay commits at least once each `commit_frames` frames, 65,536
   by default.
 - **Frames the Core holds**: After a lost commit response or a restart, the Core can

@@ -2667,8 +2667,8 @@ TEST_F(ForwarderSpoolTest, StartsAnOutageReplayAtItsFirstFrame) {
     ASSERT_EQ(forwarder.dropped().total(), 0);
 }
 
-/// @brief it should keep the rest of an outage replay that a Core error stops ahead of
-/// newer frames, and send it first through the next writer.
+/// @brief it should keep the rest of an outage replay that a Core error stops, and send
+/// it in order through the backlog writer of the next open.
 TEST_F(ForwarderSpoolTest, KeepsTheRestOfAStoppedOutageReplayFirst) {
     this->spool = nullptr;
     this->spool = ASSERT_NIL_P(
