@@ -296,6 +296,9 @@ func parseWithContext[T any](
 	if exceeded := checkNesting(stream); exceeded != nil {
 		return zeroT, &diagnostics.Diagnostics{exceeded.diagnostic()}
 	}
+	if gaps := parenGaps(stream.GetAllTokens()); len(gaps) > 0 {
+		return zeroT, &gaps
+	}
 	MarkCallParens(stream.GetAllTokens())
 	limit := &depthLimit{}
 	result, exceeded, ok := parseFast(stream, limit, parseFn)
@@ -529,6 +532,59 @@ func (p *ArcParser) CalleeTouchesParen() bool {
 	}
 	return paren.GetTokenType() == ArcLexerLPAREN ||
 		paren.GetTokenType() == ArcParserCALL_LPAREN
+}
+
+// parenGaps returns an error for each '(' that has a gap after the name before it.
+func parenGaps(tokens []antlr.Token) diagnostics.Diagnostics {
+	var (
+		gaps    diagnostics.Diagnostics
+		visible []antlr.Token
+	)
+	for _, t := range tokens {
+		if t.GetChannel() == antlr.TokenDefaultChannel {
+			visible = append(visible, t)
+		}
+	}
+	for i := 2; i+1 < len(visible); i++ {
+		name, paren := visible[i-1], visible[i]
+		before := visible[i-2].GetTokenType()
+		isName := name.GetTokenType() == ArcLexerIDENTIFIER ||
+			(name.GetTokenType() == ArcLexerFOR && before == ArcLexerDOT)
+		if paren.GetTokenType() != ArcLexerLPAREN || !isName ||
+			name.GetStop()+1 == paren.GetStart() {
+			continue
+		}
+		body := before == ArcLexerSTAGE || before == ArcLexerSEQUENCE
+		// The analyzer reports an empty list of a stage or sequence with its own fix.
+		if body && visible[i+1].GetTokenType() == ArcLexerRPAREN {
+			continue
+		}
+		if !body && before != ArcLexerFUNC && name.GetLine() != paren.GetLine() {
+			continue
+		}
+		gap := protocol.Range{
+			Start: protocol.Position{
+				Line: uint32(name.GetLine() - 1),
+				Character: uint32(
+					name.GetColumn() + utf8.RuneCountInString(name.GetText()),
+				),
+			},
+			End: protocol.Position{
+				Line:      uint32(paren.GetLine() - 1),
+				Character: uint32(paren.GetColumn()),
+			},
+		}
+		d := codes.ParenSpacing.At(nil).WithRange(gap.Start, gap.End)
+		text := name.GetInputStream().GetText(name.GetStop()+1, paren.GetStart()-1)
+		if strings.TrimSpace(text) == "" {
+			d = d.WithEdits(
+				"Remove the space before `(`",
+				protocol.TextEdit{Range: gap},
+			)
+		}
+		gaps = append(gaps, d)
+	}
+	return gaps
 }
 
 // MarkCallParens gives the type CALL_LPAREN to each '(' that touches its operand.

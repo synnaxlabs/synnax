@@ -194,9 +194,9 @@ start => main`),
 			"x := 1 + len(ch)\nsensor -> scale(factor=len(ch)) -> out"),
 		Entry("expression call inside an index is unchanged",
 			"x := arr[len(ch)]", "x := arr[len(ch)]"),
-		Entry("name apart from its paren is unchanged",
-			"sensor -> filter (50.0) -> out\nsensor -> filter\n(50.0) -> out",
-			"sensor -> filter (50.0) -> out\nsensor -> filter\n(50.0) -> out"),
+		Entry("name with its paren on the next line is unchanged",
+			"sensor -> filter\n(50.0) -> out",
+			"sensor -> filter\n(50.0) -> out"),
 		Entry("import and authority blocks are unchanged",
 			`import (
     time
@@ -232,6 +232,11 @@ time.interval(1s) -> valve`),
 			"// température — ok\nsensor -> scale(factor=2.0) -> out"),
 		Entry("empty", "", ""),
 	)
+
+	It("Should leave a space that the user wrote before a paren", func() {
+		old := "sensor -> filter (50.0) -> out"
+		Expect(v4.SwapBrackets(old)).To(Equal(old))
+	})
 
 	It("Should rewrite a function call in a flow to a program that compiles",
 		func(ctx SpecContext) {

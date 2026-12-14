@@ -27,6 +27,7 @@ import (
 	"github.com/antlr4-go/antlr/v4"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/arc/analyzer/codes"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/set"
@@ -277,6 +278,10 @@ func expectSameAsExact(e entry, src string) {
 	GinkgoHelper()
 	want, wantErrs := exactParse(src, e.parser)
 	tree, diag := e.parse(src)
+	// A space before a paren ends the parse before the fast parse and the exact one.
+	if diag != nil && (*diag)[0].Code == codes.ParenSpacing.Code {
+		return
+	}
 	if diag != nil {
 		Expect(diagnosticStrings(diag)).To(
 			Equal(append([]string{}, wantErrs...)),
