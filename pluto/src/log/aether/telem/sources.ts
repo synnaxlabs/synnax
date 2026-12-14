@@ -1015,6 +1015,15 @@ export class StreamMultiChannelLog
       groups.forEach((g) => append(this.entries, g));
       return;
     }
+    // Lines older than every entry go in front with one native copy.
+    const end = groups[groups.length - 1][0].timestamp.valueOf();
+    const oldest = this.entries[0]?.timestamp.valueOf();
+    if (oldest != null && (prepended ? end <= oldest : end < oldest)) {
+      const lines: LogEntry[] = [];
+      groups.forEach((g) => append(lines, g));
+      this.entries = lines.concat(this.entries);
+      return;
+    }
     const after = (t: bigint, e: LogEntry): boolean =>
       prepended ? e.timestamp.valueOf() < t : e.timestamp.valueOf() <= t;
     let i = bound(this.entries, first, prepended);
