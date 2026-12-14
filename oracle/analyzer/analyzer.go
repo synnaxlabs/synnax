@@ -3057,7 +3057,13 @@ func validateUnknownDropFields(c *analysisCtx, typ resolution.Type) {
 		}
 	}
 	for _, f := range fields {
-		if _, ok := resolution.DropUnknownElem(f.Type, c.table); ok {
+		if enum, ok := resolution.DropUnknownElem(f.Type, c.table); ok {
+			if len(f.Domains["validate"].Expressions) > 0 {
+				c.report(diagnostics.Errorf(ruleCtx(f.AST),
+					"field %s of %s is a list of enum %s, which has @unknown drop; "+
+						"it cannot have @validate rules, since a reader can drop "+
+						"elements", f.Name, typ.Name, enum.Name))
+			}
 			continue
 		}
 		enum, ok := reachUnknownDrop(f.Type, c.table, make(set.Set[string]))
