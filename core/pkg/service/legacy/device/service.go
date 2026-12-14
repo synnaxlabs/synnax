@@ -138,15 +138,11 @@ func (s *Service) Close() error { return s.closer.Close() }
 // NewWriter opens a new Writer to create, update, and delete devices in tx.
 func (s *Service) NewWriter(tx gorp.Tx) Writer {
 	return Writer{
-		tx:       tx,
-		status:   s.cfg.Status.NewWriter(tx),
-		statuses: s.cfg.Status,
-		table:    s.table,
+		tx:     tx,
+		status: s.cfg.Status.NewWriter(tx),
+		table:  s.table,
 	}
 }
-
-// Idempotency returns the idempotency index of devices.
-func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] { return s.table.Idempotency() }
 
 // NewRetrieve opens a new Retrieve query to fetch devices from the database.
 func (s *Service) NewRetrieve() Retrieve {

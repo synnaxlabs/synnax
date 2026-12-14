@@ -16,8 +16,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
-	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 )
 
@@ -25,10 +23,9 @@ import (
 // executes all operations within the transaction provided to the Service.NewWriter
 // method.
 type Writer struct {
-	tx       gorp.Tx
-	status   status.Writer
-	statuses *status.Service
-	table    *gorp.Table[Key, Device]
+	tx     gorp.Tx
+	status status.Writer
+	table  *gorp.Table[Key, Device]
 }
 
 // resolveStatus returns the status to persist for d. The owner selects the status, so a
@@ -50,29 +47,6 @@ func resolveStatus(d *Device, provided *Status) *Status {
 	stat.Name = d.Name
 	stat.Details.Rack = d.Rack
 	return &stat
-}
-
-// writeStatus sets d.Status to the status that d now has in the DB. The stored status
-// takes the name and rack of d. It writes the default status only when d has no stored
-// status, because the Driver may have stored a live one.
-func (w Writer) writeStatus(ctx context.Context, d *Device) error {
-	var stored Status
-	err := w.statuses.NewRetrieve[StatusDetails]().
-		Where(status.MatchOwners[StatusDetails](d.ResourceID())).
-		Entry(&stored).
-		Exec(ctx, w.tx)
-	if errors.Is(err, query.ErrNotFound) {
-		d.Status = resolveStatus(d, nil)
-		return w.status.Set(ctx, d.Status)
-	}
-	if err != nil {
-		return err
-	}
-	d.Status = resolveStatus(d, &stored)
-	if stored.Name == d.Name && stored.Details.Rack == d.Rack {
-		return nil
-	}
-	return w.status.Set(ctx, d.Status)
 }
 
 // Create creates the given device. A device
@@ -103,22 +77,10 @@ func (w Writer) Create(ctx context.Context, device *Device) error {
 	return nil
 }
 
-// CreateMany creates the given devices. It returns an error wrapping
-// validate.ErrValidation when a device fails to validate, or when a device with one of
-// their keys exists.
-func (w Writer) CreateMany(ctx context.Context, devices *[]Device) error {
-	for i := range *devices {
-		if err := w.Create(ctx, &(*devices)[i]); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 func (w Writer) checkGroup(ctx context.Context, key *group.Key, d Device) error {
 	holder := d.Rack.ResourceID()
 	if d.Parent != nil {
-		holder = ResourceID(*d.Parent)
+		holder = resourceID(*d.Parent)
 	}
 	return group.CheckMember(ctx, w.tx, key, resource.TypeDevice, &holder)
 }
