@@ -269,9 +269,11 @@
   hold it. On a node scaled below that, about 83% on a default pipe, the tube narrows to
   its bends, so it never folds over one or leaves its housing. A venturi is the pipe
   itself, narrowing to a throat.
-- A rotameter always stands upright. Its pipe runs in at the bottom, at handles 1 and 4,
-  and out at the top, at handles 2 and 3. Its float rises 22 px from its seat over the
-  range of the flow. A variable area meter's cone moves 7 px downstream over that range.
+- A rotameter stands upright at the default orientation. Its pipe runs in at the bottom,
+  at handles 1 and 4, and out at the top, at handles 2 and 3. A rotation turns it as it
+  turns every symbol, so a float sensor stored with a rotation lies on its side until it
+  is turned back. Its float rises 22 px from its seat over the range of the flow. A
+  variable area meter's cone moves 7 px downstream over that range.
 - Rotors, gears, the ring piston, vortices, sound pulses, and flow in a meter stay still
   until a rate state turns them.
 - A meter keeps the box it had before, 71 by 36 units, or 72 by 36 for the oval gear and
