@@ -64,6 +64,8 @@ class _Loopback(CXCase, ReadTaskCase[sy.ethercat.ReadTask]):
     connect to."""
     levels: list[tuple[int, ...]]
     """The raw values to write to the outputs, in turn."""
+    on: tuple[int, ...]
+    """A raw value other than 0 for each output, which the exit writes before 0."""
     tolerance: float
     """How far the mean of a frame of an input can be from its level."""
     slaves: dict[int, sy.ethercat.slave.Slave]
@@ -109,6 +111,7 @@ class _Loopback(CXCase, ReadTaskCase[sy.ethercat.ReadTask]):
             write.config.channels,
             inputs=self._channel_keys(self.tsk),
             levels=self.levels,
+            on=self.on,
             tolerance=self.tolerance,
             input_name=SLAVES[self.input_slave],
             output_name=SLAVES[self.output_slave],
@@ -164,6 +167,7 @@ class CXDigitalLoopback(_Loopback):
     levels = [
         tuple(int(i == on) for i in range(len(_WIRED))) for on in range(len(_WIRED))
     ]
+    on = (1,) * len(_WIRED)
     # Every sample of the frame must read the level.
     tolerance = 0.01
 
@@ -179,4 +183,5 @@ class CXAnalogLoopback(_Loopback):
     output_slave = EL4002
     output_entries = [(f"AO RxPDO-Map Outputs Ch.{n}", "Analog output") for n in (1, 2)]
     levels = [(_raw(a), _raw(b)) for a, b in [(3.0, 7.0), (8.5, 1.5), (0.5, 5.0)]]
+    on = levels[0]
     tolerance = float(_raw(0.05))
