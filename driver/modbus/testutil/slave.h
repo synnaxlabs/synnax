@@ -14,7 +14,9 @@
 #include <chrono>
 #include <condition_variable>
 #include <map>
+#include <memory>
 #include <mutex>
+#include <random>
 #include <set>
 #include <thread>
 #include <unordered_map>
@@ -668,4 +670,26 @@ public:
             std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
 };
+
+/// @brief the first port that an OS can give to a client socket. Linux starts its
+/// ephemeral range at 32768, and macOS and Windows start theirs at 49152.
+constexpr int EPHEMERAL_PORT_START = 32768;
+
+/// @brief starts a slave on a random port below the ephemeral range of every OS and
+/// writes that port to config.port. No client socket can take such a port, so a spec
+/// can stop the slave and start a new one from config on the same port. Tries other
+/// ports when a port is in use.
+inline std::pair<std::unique_ptr<Slave>, x::errors::Error>
+start_restartable(SlaveConfig &config) {
+    std::mt19937 rng(std::random_device{}());
+    std::uniform_int_distribution pick(20000, EPHEMERAL_PORT_START - 1);
+    x::errors::Error err;
+    for (int attempt = 0; attempt < 100; attempt++) {
+        config.port = pick(rng);
+        auto slave = std::make_unique<Slave>(config);
+        err = slave->start();
+        if (!err) return {std::move(slave), x::errors::NIL};
+    }
+    return {nullptr, err};
+}
 }

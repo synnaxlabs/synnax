@@ -54,16 +54,12 @@ TEST(Slave, ServesNewClientAfterClientDisconnects) {
 /// @brief it should listen on the same port again after a stop.
 TEST(Slave, RestartsOnTheSamePortAfterStop) {
     SlaveConfig config;
-    config.port = 0;
     config.coils[0] = 1;
-    Slave free_port(config);
-    ASSERT_NIL(free_port.start());
-    config.port = free_port.port();
-    free_port.stop();
-    Slave slave(config);
-    ASSERT_NIL(slave.start());
-    slave.stop();
-    ASSERT_NIL(slave.start());
+    const auto slave = ASSERT_NIL_P(start_restartable(config));
+    EXPECT_EQ(slave->port(), config.port);
+    EXPECT_LT(config.port, EPHEMERAL_PORT_START);
+    slave->stop();
+    ASSERT_NIL(slave->start());
 
     const auto client = connect(config.port);
     expect_coil_set(client);

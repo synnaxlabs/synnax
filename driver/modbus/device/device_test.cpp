@@ -340,18 +340,14 @@ TEST(DeviceTest, ServerStopsWhileConnected) {
 TEST(DeviceTest, ReconnectAfterServerRestart) {
     testutil::SlaveConfig slave_config;
     slave_config.host = "127.0.0.1";
-    slave_config.port = 0;
     slave_config.coils[0] = 1;
 
     Manager manager;
     ConnectionConfig config{"127.0.0.1", 0};
 
     {
-        testutil::Slave slave(slave_config);
-        ASSERT_NIL(slave.start());
-        config.port = slave.port();
-        slave_config.port = slave.port();
-        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        const auto slave = ASSERT_NIL_P(testutil::start_restartable(slave_config));
+        config.port = slave->port();
 
         auto dev = ASSERT_NIL_P(manager.acquire(config));
 
@@ -359,16 +355,13 @@ TEST(DeviceTest, ReconnectAfterServerRestart) {
         ASSERT_NIL(dev->read_bits(Coil, 0, 1, bits));
         EXPECT_EQ(bits[0], 1);
 
-        slave.stop();
+        slave->stop();
     }
-
-    std::this_thread::sleep_for(std::chrono::milliseconds(100));
 
     {
         slave_config.coils[0] = 0;
         testutil::Slave slave(slave_config);
         ASSERT_NIL(slave.start());
-        std::this_thread::sleep_for(std::chrono::milliseconds(100));
 
         auto dev = ASSERT_NIL_P(manager.acquire(config));
 
@@ -471,12 +464,9 @@ TEST(DeviceTest, ReconnectsOnNextRequestWithoutRetries) {
 /// once it is back.
 TEST(DeviceTest, ReusesDeviceAcrossServerRestart) {
     testutil::SlaveConfig slave_config;
-    slave_config.port = 0;
     slave_config.coils[0] = 1;
-    auto slave = std::make_unique<testutil::Slave>(slave_config);
-    ASSERT_NIL(slave->start());
+    auto slave = ASSERT_NIL_P(testutil::start_restartable(slave_config));
     Manager manager;
-    slave_config.port = slave->port();
     auto dev = ASSERT_NIL_P(manager.acquire({"127.0.0.1", slave->port()}));
     slave->stop();
     slave.reset();
