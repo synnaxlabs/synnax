@@ -48,21 +48,14 @@ repo=$(cd "$(dirname "$0")/.." && pwd)
 
 manifest=$work/node_modules/@synnaxlabs/$package/package.json
 
-# The testutil entry points need the optional peers, such as vitest.
-read -ra peers < <(node -e '
-const peers = require(process.argv[1]).peerDependencies ?? {};
-console.log(Object.entries(peers).map(([name, range]) => name + "@" + range).join(" "));
-' "$manifest")
-if [ ${#peers[@]} -gt 0 ]; then
-    pnpm --dir "$work" add --reporter=silent "${peers[@]}"
-fi
 pnpm --dir "$work" add --reporter=silent "typescript@$oldest"
 
-# Wildcard exports such as ./dist/* name files, not entry points.
+# Wildcard exports such as ./dist/* and the ./package.json export name files, not entry
+# points.
 node -e '
 const [manifest, name] = process.argv.slice(1);
 Object.keys(require(manifest).exports)
-  .filter((key) => !key.includes("*"))
+  .filter((key) => !key.includes("*") && !key.endsWith(".json"))
   .forEach((key, i) =>
     console.log("export * as e" + i + " from " + JSON.stringify(name + key.slice(1))),
   );

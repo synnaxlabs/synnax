@@ -106,7 +106,8 @@ var _ = Describe("Cutover", func() {
 			if err := e.groups.NewWriter(tx).Create(ctx, &g); err != nil {
 				return err
 			}
-			return e.devices.NewWriter(tx).SetGroup(ctx, &g.Key, dev.Key)
+			dev.Group = &g.Key
+			return gorp.WrapWriter[device.Key, device.Device](tx).Set(ctx, dev)
 		})).To(Succeed())
 		var s server.Server
 		Expect(open(ctx).Servers.NewRetrieve().

@@ -12,6 +12,7 @@ import { compare, filter } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { group } from "@/group";
+import { niChassis } from "@/ni/chassis";
 import {
   type Cursor,
   type Device,
@@ -25,12 +26,12 @@ import { rack } from "@/rack";
  * Lines checks the typed lines of a Where against a record. A null entry marks a line
  * that only the Core can check.
  */
-export type Lines = filter.Lines<Device, Where, "groups" | "grouped">;
+export type Lines = filter.Lines<Device, Where, "nested" | "groups" | "grouped">;
 
 const matcher = /* @__PURE__ */ filter.createMatcher<
   Device,
   Where,
-  "key" | "name" | "serial" | "resourceName" | "alias" | "model" | "rack",
+  "key" | "name" | "serial" | "resourceName" | "alias" | "model" | "rack" | "chassis",
   keyof Lines
 >({
   key: filter.matchesSet,
@@ -40,6 +41,7 @@ const matcher = /* @__PURE__ */ filter.createMatcher<
   alias: filter.matchesString,
   model: filter.matchesString,
   rack: filter.matchesSet,
+  chassis: filter.matchesSet,
 });
 
 /**
@@ -71,6 +73,10 @@ const inputs = {
   model: filter.stringInputZ.exactOptional(),
   /** rack selects by rack. */
   rack: filter.setInputZ(rack.keyZ).exactOptional(),
+  /** chassis selects by chassis. */
+  chassis: filter.setInputZ(niChassis.keyZ).exactOptional(),
+  /** nested matches the devices in a chassis, or standalone devices when false. */
+  nested: z.boolean().exactOptional(),
   /** groups matches the devices in any of the given groups. */
   groups: filter.listInputZ(group.keyZ).exactOptional(),
   /** grouped matches the devices in a group, or in no group when false. */
@@ -109,6 +115,8 @@ export const retrieveInputZ = <O extends z.core.$ZodShape>(options: O) =>
         "alias",
         "model",
         "rack",
+        "chassis",
+        "nested",
         "groups",
         "grouped",
       ]),
