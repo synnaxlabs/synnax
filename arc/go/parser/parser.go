@@ -299,7 +299,7 @@ func parseWithContext[T any](
 	if gaps := parenGaps(stream.GetAllTokens()); len(gaps) > 0 {
 		return zeroT, &gaps
 	}
-	MarkCallParens(stream.GetAllTokens())
+	markCallParens(stream.GetAllTokens())
 	limit := &depthLimit{}
 	result, exceeded, ok := parseFast(stream, limit, parseFn)
 	if !ok {
@@ -545,9 +545,12 @@ func parenGaps(tokens []antlr.Token) diagnostics.Diagnostics {
 			visible = append(visible, t)
 		}
 	}
-	for i := 2; i+1 < len(visible); i++ {
+	for i := 1; i+1 < len(visible); i++ {
 		name, paren := visible[i-1], visible[i]
-		before := visible[i-2].GetTokenType()
+		before := antlr.TokenInvalidType
+		if i >= 2 {
+			before = visible[i-2].GetTokenType()
+		}
 		isName := name.GetTokenType() == ArcLexerIDENTIFIER ||
 			(name.GetTokenType() == ArcLexerFOR && before == ArcLexerDOT)
 		if paren.GetTokenType() != ArcLexerLPAREN || !isName ||
@@ -587,8 +590,8 @@ func parenGaps(tokens []antlr.Token) diagnostics.Diagnostics {
 	return gaps
 }
 
-// MarkCallParens gives the type CALL_LPAREN to each '(' that touches its operand.
-func MarkCallParens(tokens []antlr.Token) {
+// markCallParens gives the type CALL_LPAREN to each '(' that touches its operand.
+func markCallParens(tokens []antlr.Token) {
 	var back [2]int
 	var prev antlr.Token
 	for i, t := range tokens {

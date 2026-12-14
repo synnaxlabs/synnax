@@ -3313,15 +3313,6 @@ func (p *inputParser) parseName(
 		value, typ, ok = p.parseVariable(expr, sym, rn, paramType)
 		return value, typ, ok, true
 	}
-	if sym.Type.Kind == types.KindChan {
-		// SY-5823: This error goes away when the fix lands, so it has no code.
-		p.ctx.Diagnostics.Add(diagnostics.Errorf(
-			expr,
-			"input value for '%s' cannot be a channel",
-			paramName,
-		))
-		return nil, paramType, false, true
-	}
 	return nil, paramType, false, false
 }
 

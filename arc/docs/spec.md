@@ -471,8 +471,8 @@ func clamp() {value f64, min f64 = 0.0, max f64 = 1.0} f64 {
   `average(10ms, 100)` sets the first and second. Trailing inputs with defaults may be
   omitted.
 - With any expression: `trigger -> f(time.now())` passes the value computed when the
-  call fires. A channel name is not an input value; read it in an expression or pass it
-  to a `chan` input.
+  call fires. A channel name passes the value of the channel at that time, or the
+  channel itself to a `chan` input.
 
 ### Triggers
 

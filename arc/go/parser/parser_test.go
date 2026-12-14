@@ -16,6 +16,7 @@ import (
 	"github.com/antlr4-go/antlr/v4"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/arc/analyzer/codes"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/x/diagnostics"
 	. "github.com/synnaxlabs/x/testutil"
@@ -121,6 +122,14 @@ var _ = Describe("Parser", func() {
 			Expect(*diags).ToNot(BeEmpty())
 			Expect((*diags)[0].Range.Start.Line).To(Equal(uint32(2)))
 			Expect((*diags)[0].Range.Start.Character).To(Equal(uint32(15)))
+		})
+
+		It("Should reject a space after a name that starts the expression", func() {
+			_, diags := parser.ParseExpressionAt("len (ch)", at)
+			Expect(*diags).To(HaveLen(1))
+			Expect((*diags)[0].Code).To(Equal(codes.ParenSpacing.Code))
+			Expect((*diags)[0].Range.End.Line).To(Equal(uint32(2)))
+			Expect((*diags)[0].Range.End.Character).To(Equal(uint32(15)))
 		})
 	})
 
@@ -806,6 +815,11 @@ any(ox_pt_1, ox_pt_2) -> average() -> ox_pt_avg`)
 			Entry("call of a module member",
 				"func f() f64 {\n    return math.abs (x)\n}", "2:19"),
 			Entry("function in a flow", `tick -> greet ("hello") -> log`, "1:13"),
+			Entry(
+				"function at the start of a program",
+				`greet ("hello") -> log`,
+				"1:5",
+			),
 			Entry("function with a named value in a flow",
 				"time.interval (period=1s) -> tick", "1:13"),
 			Entry("member named as a keyword in a flow",

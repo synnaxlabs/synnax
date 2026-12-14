@@ -87,22 +87,52 @@ func analyzeComputedExpression(ctx acontext.Context[parser.IExpressionContext]) 
 }
 
 // AnalyzeComputedArgs registers a synthetic function for each instance argument
-// that is not a constant literal, a float constant, or a bare name, so lowering can
-// sample it per fire.
+// that is not a constant literal, a float constant, or a bare name other than a
+// channel that an input reads, so lowering can sample it per fire.
 func AnalyzeComputedArgs[T antlr.ParserRuleContext](
 	ctx acontext.Context[T],
 	args []symbol.Argument,
+	fnType types.Type,
+	trigger string,
 ) {
+	positional := fnType.Inputs.Positional(trigger)
 	for _, arg := range args {
-		named := parser.ExpressionName(arg.Expr).Head != ""
-		if named || literal.IsConstant(arg.Expr) {
+		if literal.IsConstant(arg.Expr) {
 			continue
 		}
-		if _, ok := ctx.FloatConstant(arg.Expr); ok {
+		if n := parser.ExpressionName(arg.Expr); n.Head != "" {
+			if !readsChannel(ctx, n, arg, fnType, positional) {
+				continue
+			}
+		} else if _, ok := ctx.FloatConstant(arg.Expr); ok {
 			continue
 		}
 		AnalyzeSingleExpression(ctx.Child(arg.Expr))
 	}
+}
+
+// readsChannel reports whether n, the bare name of arg, passes a channel as a value.
+func readsChannel[T antlr.ParserRuleContext](
+	ctx acontext.Context[T],
+	n parser.Name,
+	arg symbol.Argument,
+	fnType types.Type,
+	positional types.Params,
+) bool {
+	var (
+		param types.Param
+		ok    bool
+	)
+	if arg.Name != "" {
+		param, ok = fnType.Inputs.Get(arg.Name)
+	} else if ok = arg.Index < len(positional); ok {
+		param = positional[arg.Index]
+	}
+	if !ok || param.Type.Kind == types.KindChan {
+		return false
+	}
+	sym, err := ctx.Scope.ResolveName(ctx, n)
+	return err == nil && sym.Type.Kind == types.KindChan
 }
 
 // analyzeWASMCall registers a WASM-only call in a flow as a synthetic expression node.

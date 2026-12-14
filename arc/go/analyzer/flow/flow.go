@@ -60,7 +60,7 @@ func AnalyzeSingleFunction(ctx context.Context[parser.IFunctionContext]) {
 	}
 	freshType := types.Freshen(funcType.Type, freshenKey(ctx.AST, name))
 	args := inputArguments(ctx, ctx.AST, freshType, funcType.Trigger.Target)
-	AnalyzeComputedArgs(ctx, args)
+	AnalyzeComputedArgs(ctx, args, freshType, funcType.Trigger.Target)
 	expression.AnalyzeCall(
 		ctx,
 		"func",
@@ -232,7 +232,7 @@ func parseFunction(
 
 	freshType := types.Freshen(funcType.Type, freshenKey(ctx.AST, name))
 	args := inputArguments(ctx, ctx.AST, freshType, funcType.Trigger.Target)
-	AnalyzeComputedArgs(ctx, args)
+	AnalyzeComputedArgs(ctx, args, freshType, funcType.Trigger.Target)
 
 	var externallySatisfied []string
 	if prevNode != nil && funcType.Trigger.Target != "" {
@@ -1180,7 +1180,7 @@ func analyzeRoutingTargetWithParam(
 
 		freshType := types.Freshen(fnType.Type, freshenKey(fn, fnName))
 		args := inputArguments(ctx, fn, freshType, fnType.Trigger.Target)
-		AnalyzeComputedArgs(ctx, args)
+		AnalyzeComputedArgs(ctx, args, freshType, fnType.Trigger.Target)
 		var externallySatisfied []string
 		if fnType.Trigger.Target != "" {
 			externallySatisfied = append(externallySatisfied, fnType.Trigger.Target)
