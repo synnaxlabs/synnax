@@ -360,6 +360,13 @@ py_packages:
   - scripts/check_wheels_py.sh
   - "*/py/hatch_build.py"
 
+spec0_py:
+  - .github/scripts/check_spec0_py.py
+  - alamos/py/pyproject.toml
+  - client/py/pyproject.toml
+  - freighter/py/pyproject.toml
+  - x/py/pyproject.toml
+
 lint_integration:
   - *client_py
   - *py

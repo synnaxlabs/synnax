@@ -187,7 +187,6 @@ const keptOf = (count: number, plural: boolean): string => {
     : `${count} more records keep a link and show ${channel} as deleted.`;
 };
 
-/** Returns `${one} ${name}` for one name, or `${verb} ${count} ${plural}` for more. */
 const nameOrCount = (names: string[], one: string, verb: string, plural: string) =>
   names.length === 1 ? `${one} ${names[0]}` : `${verb} ${names.length} ${plural}`;
 
@@ -259,7 +258,6 @@ const pathGroups = (
   ];
 };
 
-/** Returns the description of a rename or move, which text says what it does. */
 const pathDescription = (text: string, changes: boolean): string =>
   changes ? `${text} ${CHANGES_BELOW}` : text;
 
@@ -1525,7 +1523,6 @@ const updateSelection = (s: Selection, action: SelectionAction): Selection => {
   }
 };
 
-/** Reports whether plan touches nothing. */
 const touchesNothing = (plan: impact.Plan): boolean =>
   plan.entries.length === 0 && plan.kept === 0;
 

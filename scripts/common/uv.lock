@@ -1,0 +1,8 @@
+version = 1
+revision = 5
+requires-python = ">=3.13, <4"
+
+[[package]]
+name = "synnax-scripts-common"
+version = "0.0.0"
+source = { editable = "." }

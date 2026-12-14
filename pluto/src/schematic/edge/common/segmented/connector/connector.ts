@@ -756,9 +756,11 @@ export interface BuildProps extends BuildNew {
   middleSegments: Segment[];
 }
 
-/// @brief routes an edge's full segment list: a fresh orthogonal connector when there
-/// are no middle segments, otherwise the user's middle segments stitched to the
-/// endpoints.
+/**
+ * @brief routes an edge's full segment list: a fresh orthogonal connector when there
+ * are no middle segments, otherwise the user's middle segments stitched to the
+ * endpoints.
+ */
 export const build = ({ middleSegments, ...endpoints }: BuildProps): Segment[] =>
   middleSegments.length === 0
     ? createConnector(endpoints)

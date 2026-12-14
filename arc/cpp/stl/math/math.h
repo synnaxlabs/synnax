@@ -706,12 +706,12 @@ public:
         bind_int<int16_t>(linker, "i16");
         bind_int<int32_t>(linker, "i32");
         bind_int<int64_t>(linker, "i64");
-        bind_signed_unary<int8_t>(linker, "i8");
-        bind_signed_unary<int16_t>(linker, "i16");
-        bind_signed_unary<int32_t>(linker, "i32");
-        bind_signed_unary<int64_t>(linker, "i64");
-        bind_float_unary<float>(linker, "f32");
-        bind_float_unary<double>(linker, "f64");
+        bind_neg<int8_t>(linker, "i8");
+        bind_neg<int16_t>(linker, "i16");
+        bind_neg<int32_t>(linker, "i32");
+        bind_neg<int64_t>(linker, "i64");
+        bind_neg<float>(linker, "f32");
+        bind_neg<double>(linker, "f64");
     }
 
     [[nodiscard]] bool handles(const std::string &node_type) const override {
@@ -845,19 +845,7 @@ private:
     }
 
     template<typename T>
-    static void bind_signed_unary(wasmtime::Linker &linker, const std::string &suffix) {
-        using W = WasmType<T>::type;
-        linker
-            .func_wrap(
-                MODULE_NAME,
-                "neg_" + suffix,
-                [](W a) -> W { return static_cast<W>(-static_cast<T>(a)); }
-            )
-            .unwrap();
-    }
-
-    template<typename T>
-    static void bind_float_unary(wasmtime::Linker &linker, const std::string &suffix) {
+    static void bind_neg(wasmtime::Linker &linker, const std::string &suffix) {
         using W = WasmType<T>::type;
         linker
             .func_wrap(

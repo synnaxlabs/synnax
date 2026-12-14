@@ -147,7 +147,8 @@ class TimeSpan(int):
         this conversion, so a bare number is seconds. The TimeSpan constructor reads a
         bare number as nanoseconds instead.
         """
-        if isinstance(span, (TimeSpan, Timestamp)):
+        # np.timedelta64 is an np.integer, so it must convert by its unit first.
+        if isinstance(span, (TimeSpan, Timestamp, np.timedelta64)):
             return TimeSpan(span)
         if isinstance(span, telem.Rate):
             return span.period

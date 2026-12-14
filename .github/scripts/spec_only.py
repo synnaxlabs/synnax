@@ -17,9 +17,10 @@ group that changes only unit tests skips integration. An empty base or an empty 
 prints false.
 """
 
-import subprocess
 import sys
 from pathlib import PurePosixPath
+
+import git
 
 SUFFIXES = ("_test.go", "_test.cpp", ".spec.ts", ".spec.tsx")
 
@@ -39,25 +40,12 @@ def spec_only(paths: list[str]) -> bool:
     return len(paths) > 0 and all(is_spec(p) for p in paths)
 
 
-def changed(base: str) -> list[str]:
-    """Returns the files changed between base and HEAD. A rename lists both names."""
-    return subprocess.run(
-        ["git", "diff", "--name-only", "--no-renames", base, "HEAD"],
-        capture_output=True,
-        text=True,
-        check=True,
-    ).stdout.splitlines()
-
-
 def main(argv: list[str]) -> None:
     base = argv[1]
     if not base:
         print("false")
         return
-    subprocess.run(
-        ["git", "fetch", "--no-tags", "--depth=1", "origin", base], check=True
-    )
-    print(str(spec_only(changed(base))).lower())
+    print(str(spec_only(git.changed(base, "HEAD"))).lower())
 
 
 if __name__ == "__main__":
