@@ -200,11 +200,13 @@ func (e *clockEntry) release(ctx context.Context) error {
 	return e.syncOwn(ctx)
 }
 
-// syncOwn syncs each own writer of the clock of e. The caller holds e.mu.
+// syncOwn syncs each own writer of the clock of e. It skips one that closed with no
+// error, which is synced and stays in e.own until its session removes it. One whose
+// close failed returns the error of that close. The caller holds e.mu.
 func (e *clockEntry) syncOwn(ctx context.Context) error {
 	var err error
 	for _, w := range e.own {
-		err = errors.Join(err, w.Sync(ctx))
+		err = errors.Join(err, errors.Skip(w.Sync(ctx), cesium.ErrWriterClosed))
 	}
 	return err
 }
@@ -547,6 +549,7 @@ func (c *clockWriter) takeClock(
 	}
 	// The stamps of the clock turn durable before c.own writes: its Write can sync
 	// under e.mu, and a sync that waits for stamps calls SyncClock, which takes e.mu.
+	// For the stamps of a session that failed to close, the sync fails with no call.
 	var err error
 	switch mode {
 	case ModePersistStream:

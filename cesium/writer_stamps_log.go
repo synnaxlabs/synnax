@@ -34,8 +34,9 @@ func refOf(r state.Range) state.Ref {
 
 // placer places the samples of a writer that does not write its clock on the stored
 // stamps of the clock, one per sample, from the stamp that equals start on. Samples
-// that reach the end of a run of stamps go on in the next run in time. A stored writer
-// places the samples past the visible stamps where the writer of the clock stamps next.
+// that reach the end of a run of stamps go on in the next run in time. Those of a
+// stored writer do so only once the clock can stamp nothing between the runs, and until
+// then go on where the writer of the clock stamps next.
 type placer struct {
 	e     *engine
 	clock ChannelKey
@@ -51,12 +52,12 @@ type placer struct {
 	from    telem.TimeStamp
 	placed  int64
 	started bool
-	// ahead is true once the samples go past the visible stamps of the clock, on the
+	// ahead is true while the samples go past the visible stamps of the clock, on the
 	// alignments that follow next in its stretch.
 	ahead bool
 	// anchor is the alignment of the first sample when it took the next alignment of
-	// the writer of the clock, until a commit finds start there. misplaced is true once
-	// a commit found another stamp there, so no sample of the writer stores.
+	// the writer of the clock, until a write or a commit finds start there. misplaced
+	// is true once one found another stamp there, so no sample of the writer stores.
 	anchor    telem.Alignment
 	misplaced bool
 	// unplaced counts the samples of a stored writer that it wrote before its first
@@ -90,28 +91,67 @@ type piece struct {
 func (p *placer) place(ctx context.Context, n uint32) ([]piece, error) {
 	p.pieces = p.pieces[:0]
 	if !p.started && !p.stopped {
-		if err := p.locate(ctx); err != nil {
+		if err := p.begin(ctx); err != nil {
 			return nil, err
 		}
-		if !p.started {
-			if !p.stopped {
-				p.unplaced += n
-			}
-			return p.pieces, nil
-		}
-		p.fill(p.unplaced)
-		p.pieces = p.pieces[:0]
 	}
-	p.fill(n)
+	if !p.started && !p.stopped {
+		p.unplaced += n
+		return p.pieces, nil
+	}
+	if err := p.rejoin(); err != nil {
+		return nil, err
+	}
+	if err := p.fill(n); err != nil {
+		return nil, err
+	}
 	return p.pieces, nil
 }
 
+// begin locates start, and then moves next past the samples of earlier calls, which get
+// no piece.
+func (p *placer) begin(ctx context.Context) error {
+	if err := p.locate(ctx); err != nil || !p.started {
+		return err
+	}
+	err := p.fill(p.unplaced)
+	p.pieces = p.pieces[:0]
+	return err
+}
+
+// rejoin moves cur to the last visible pointer of the stretch of samples that are
+// ahead. Once the stamp of the last sample is visible, the samples are no longer ahead,
+// and the next one can go on in the next stretch of the clock.
+func (p *placer) rejoin() error {
+	if !p.ahead {
+		return nil
+	}
+	ch := p.e.state.Channel(p.clock)
+	if ch == nil {
+		return nil
+	}
+	for i := ch.SearchGE(p.from); ; i++ {
+		r, ok := ch.At(i)
+		if !ok || r.Pointer.Alignment.DomainIndex() != p.next.DomainIndex() {
+			return nil
+		}
+		p.cur, p.from = refOf(r), r.Pointer.First
+		if holds(r.Pointer, p.next-1) {
+			anchored, err := p.anchored()
+			p.ahead = !anchored
+			return err
+		}
+	}
+}
+
 // fill places n samples from next on.
-func (p *placer) fill(n uint32) {
+func (p *placer) fill(n uint32) error {
 	for n > 0 && !p.stopped {
 		left := p.left()
 		if left == 0 {
-			p.advance()
+			if err := p.advance(); err != nil {
+				return err
+			}
 			continue
 		}
 		k := min(n, left)
@@ -120,6 +160,7 @@ func (p *placer) fill(n uint32) {
 		p.placed += int64(k)
 		n -= k
 	}
+	return nil
 }
 
 // extend adds k samples from next to the last piece when they touch it, as after the
@@ -153,31 +194,60 @@ func (p *placer) left() uint32 {
 }
 
 // advance moves cur to the pointer that holds the next stamp: cur again when its writer
-// extended it, and otherwise the next pointer in time. With no such pointer, a stored
-// writer goes ahead in the stretch of cur. It stops the samples when they cannot go on.
-func (p *placer) advance() {
+// extended it, and otherwise the next pointer in time. A stored writer goes ahead in
+// the stretch of cur when there is no such pointer. It also does when that pointer is
+// in another stretch, and the clock can still stamp the stretch of cur or a time before
+// the pointer. advance stops the samples when they cannot go on.
+func (p *placer) advance() error {
+	if p.ahead {
+		p.stop(index.NewDiscontinuousOffsetError(p.placed, p.placed))
+		return nil
+	}
+	r, ok := p.following()
+	if ok && p.stored && r.Pointer.Alignment.DomainIndex() != p.next.DomainIndex() {
+		ended, err := p.st.Ended(p.next.DomainIndex(), telem.TimeRange{
+			Start: p.cur.Pointer.Last + 1,
+			End:   r.Pointer.First,
+		})
+		if err != nil {
+			return err
+		}
+		if !ended {
+			p.ahead = true
+			return nil
+		}
+		// The clock can stamp next and end the stretch between the read of r and the
+		// answer of Ended. Without this second read, the sample at next would go to a
+		// later stamp, with no error.
+		r, ok = p.following()
+	}
+	switch {
+	case ok:
+		p.cur, p.from = refOf(r), r.Pointer.First
+		if !holds(r.Pointer, p.next) {
+			p.next = r.Pointer.Alignment
+		}
+	case p.stored:
+		p.ahead = true
+	default:
+		p.stop(index.NewDiscontinuousOffsetError(p.placed, p.placed))
+	}
+	return nil
+}
+
+// following returns the visible pointer of the clock that holds next, and otherwise the
+// first one after cur in time.
+func (p *placer) following() (state.Range, bool) {
 	ch := p.e.state.Channel(p.clock)
-	if ch != nil && !p.ahead {
-		for i := ch.SearchGE(p.cur.Pointer.Last); ; i++ {
-			r, ok := ch.At(i)
-			if !ok {
-				break
-			}
-			if holds(r.Pointer, p.next) {
-				p.cur = refOf(r)
-				return
-			}
-			if r.Pointer.First > p.cur.Pointer.Last {
-				p.cur, p.next, p.from = refOf(r), r.Pointer.Alignment, r.Pointer.First
-				return
-			}
+	if ch == nil {
+		return state.Range{}, false
+	}
+	for i := ch.SearchGE(p.cur.Pointer.Last); ; i++ {
+		r, ok := ch.At(i)
+		if !ok || holds(r.Pointer, p.next) || r.Pointer.First > p.cur.Pointer.Last {
+			return r, ok
 		}
 	}
-	if p.stored && !p.ahead {
-		p.ahead = true
-		return
-	}
-	p.stop(index.NewDiscontinuousOffsetError(p.placed, p.placed))
 }
 
 // stop places no later sample on a stamp. It records err for a stored writer, whose
@@ -228,17 +298,13 @@ func (p *placer) locate(ctx context.Context) error {
 	return nil
 }
 
-// final returns true when no held sample can store: a commit found another stamp at
-// the anchor, or the samples are ahead on a stretch that no writer of the clock can
-// stamp again.
-func (p *placer) final() (bool, error) {
-	if p.misplaced {
-		return true, nil
-	}
-	if !p.ahead {
+// ended returns true when the samples are ahead on a stretch that no writer of the
+// clock can stamp again. Every stamp of that stretch is then visible.
+func (p *placer) ended() (bool, error) {
+	if !p.ahead || p.misplaced {
 		return false, nil
 	}
-	return p.st.Ended(p.next.DomainIndex())
+	return p.st.Ended(p.next.DomainIndex(), telem.TimeRangeZero)
 }
 
 // anchored reports whether the clock stamps start at the anchor of the first sample,
@@ -427,16 +493,22 @@ func (w *logWriter) cut(fr Frame, skip func(ChannelKey) bool) []telem.Series {
 // count of the stamped samples of the next range. It holds every sample until the clock
 // stamps start at the anchor of the first sample, and for good when the clock stamps
 // another time there. An unstored writer skips a range that the clock does not stamp
-// whole, as it stores nothing that needs its stamps.
-func (w *logWriter) stampBatch() error {
+// whole, as it stores nothing that needs its stamps. stampBatch returns true when no
+// later commit can store the samples that it finds no stamp for.
+func (w *logWriter) stampBatch() (final bool, err error) {
 	if w.stamps == nil {
-		return nil
+		return false, nil
 	}
-	hold := false
+	ended, hold := false, false
 	if !w.unstored {
+		// The end comes before every read of a stamp: a stretch gets no stamp after it,
+		// so a sample with no stamp in those reads never gets one.
+		if ended, err = w.stamps.ended(); err != nil {
+			return false, err
+		}
 		anchored, err := w.stamps.anchored()
 		if err != nil {
-			return err
+			return false, err
 		}
 		hold = !anchored
 	}
@@ -450,13 +522,10 @@ func (w *logWriter) stampBatch() error {
 		}
 		for i := range lk.ranges {
 			r := &lk.ranges[i]
-			var (
-				o   keyRange
-				err error
-			)
+			var o keyRange
 			if read, o, err = w.readStamps(read, r); err != nil {
 				w.read = read
-				return err
+				return false, err
 			}
 			if w.unstored {
 				if o.stamped == r.samples {
@@ -478,7 +547,7 @@ func (w *logWriter) stampBatch() error {
 		}
 	}
 	w.read = read
-	return nil
+	return ended || w.stamps.misplaced, nil
 }
 
 // readStamps returns the stamps of r from read, which holds the ranges whose stamps
