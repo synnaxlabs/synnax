@@ -970,13 +970,13 @@ func (w *logWriter) keep(lk *logKey) uint32 {
 // takes them only once it does.
 func (w *logWriter) commitRanges(ctx context.Context) error {
 	w.records = w.records[:0]
-	add := func(lk *logKey, r *keyRange) {
+	add := func(r *keyRange) {
 		rec := w.record(r)
 		rec.commit.Slots = append(rec.commit.Slots, r.slot)
 	}
 	for _, lk := range w.batch {
 		for i := range lk.whole {
-			add(lk, &lk.ranges[i])
+			add(&lk.ranges[i])
 		}
 		if lk.split > 0 {
 			head := lk.ranges[lk.whole]
@@ -986,7 +986,7 @@ func (w *logWriter) commitRanges(ctx context.Context) error {
 				Length:  lk.point.Length,
 				TailCRC: lk.point.TailCRC,
 			}
-			add(lk, &head)
+			add(&head)
 		}
 	}
 	slices.SortStableFunc(w.records, func(a, b logRecord) int {
@@ -1008,20 +1008,20 @@ func (w *logWriter) commitRanges(ctx context.Context) error {
 		return err
 	}
 	w.reclaim()
-	for i, c := range w.commits {
+	for _, b := range backfills {
+		c := w.commits[b.Commit]
 		// A commit that goes on in a stretch changes the time from the end of the
 		// commit before it, as the domain of the old layout does.
 		start := telem.TimeStamp(c.First)
 		if w.stamps == nil && w.samples > 0 && start == w.first && w.since != 0 {
 			start = w.since
 		}
-		for len(backfills) > 0 && backfills[0].Commit == i {
-			w.history(ctx, HistoryChange{
-				Key:       backfills[0].Key,
-				TimeRange: start.Range(telem.TimeStamp(c.Last) + 1),
-			})
-			backfills = backfills[1:]
-		}
+		w.history(ctx, HistoryChange{
+			Key:       b.Key,
+			TimeRange: start.Range(telem.TimeStamp(c.Last) + 1),
+		})
+	}
+	for _, c := range w.commits {
 		w.entry.Add(c)
 		w.logged = append(w.logged, c)
 	}

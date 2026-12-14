@@ -753,9 +753,9 @@ func (r *commitRequest) run(s *State) {
 // delete, or when the stamps that it needs of the clock reach the claim of a delete,
 // and another error when a record breaks a value rule.
 //
-// It returns each channel of a record that held a sample after the record when the
-// commit became visible, in the order of commits and of their slots. A later sample of
-// the same call does not count. The result is valid until the next Commit.
+// For each record, Commit returns the channels that already held a sample after its
+// last stamp, in the order of commits and of their slots. A later sample of the same
+// call does not count. The result is valid until the next Commit.
 func (w *Writer) Commit(
 	withheld []uint32,
 	commits ...*log.Commit,
@@ -764,7 +764,7 @@ func (w *Writer) Commit(
 		w:         w,
 		withheld:  withheld,
 		commits:   commits,
-		backfills: w.commit.backfills[:0],
+		backfills: w.commit.backfills,
 	}
 	err := w.call(&w.commit)
 	w.commit.withheld, w.commit.commits = nil, nil
@@ -934,7 +934,7 @@ func (s *State) checkStamps(clock uint32, c *log.Commit) error {
 // the backfills of r. It changes nothing when one fails.
 func (s *State) commitVisible(r *commitRequest) error {
 	w, commits := r.w, r.commits
-	s.grown = s.grown[:0]
+	s.grown, r.backfills = s.grown[:0], r.backfills[:0]
 	last := telem.TimeStampMin
 	for _, c := range commits {
 		if err := s.checkVisible(w, c); err != nil {
@@ -942,7 +942,6 @@ func (s *State) commitVisible(r *commitRequest) error {
 		}
 		last = max(last, telem.TimeStamp(c.Last))
 	}
-	r.backfills = s.appendBackfills(r.backfills[:0], commits)
 	// entered is the start of the earliest stretch that the commits go into.
 	entered := telem.TimeStampMax
 	// The first commit of each stretch frees the time before it for another writer, as
@@ -967,7 +966,8 @@ func (s *State) commitVisible(r *commitRequest) error {
 			cl.end = max(cl.end, last)
 		}
 	}
-	for _, c := range commits {
+	// The spans of the channels do not cover the samples of the call yet.
+	for i, c := range commits {
 		start := commitStart{
 			alignment: telem.Alignment(c.Alignment),
 			first:     telem.TimeStamp(c.First),
@@ -975,6 +975,9 @@ func (s *State) commitVisible(r *commitRequest) error {
 		for _, slot := range c.Slots {
 			seg := s.core.segments[slot.Segment]
 			seg.commits = append(seg.commits, start)
+			if s.core.channels[seg.key].visSpan.last > telem.TimeStamp(c.Last) {
+				r.backfills = append(r.backfills, Backfill{Commit: i, Key: seg.key})
+			}
 		}
 	}
 	for _, g := range s.grown {
@@ -989,20 +992,6 @@ func (s *State) commitVisible(r *commitRequest) error {
 		ch.publish()
 	}
 	return nil
-}
-
-// appendBackfills appends to out each channel of commits that holds a sample after the
-// commit.
-func (s *State) appendBackfills(out []Backfill, commits []*log.Commit) []Backfill {
-	for i, c := range commits {
-		for _, slot := range c.Slots {
-			key := s.core.segments[slot.Segment].key
-			if s.core.channels[key].visSpan.last > telem.TimeStamp(c.Last) {
-				out = append(out, Backfill{Commit: i, Key: key})
-			}
-		}
-	}
-	return out
 }
 
 type sealRequest struct {

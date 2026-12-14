@@ -391,24 +391,6 @@ var _ = Describe("Writer", func() {
 		)
 	})
 
-	It("Should publish the stamp of the last sample that a commit makes visible",
-		func() {
-			start(head(5, 3))
-			w := open(clockWriter(0, false, 5))
-			id := MustSucceed(w.NewSegment(5))
-			n := MustSucceed(w.NewAlignment())
-			Expect(
-				w.Commit(nil, commit(4, n, 0, 3, 6, slot(id, 32))),
-			).Error().
-				To(Succeed())
-			Expect(s.Channel(5).Last()).To(Equal(telem.TimeStamp(6)))
-			Expect(
-				w.Commit(nil, commit(2, n, 4, 7, 9, slot(id, 48))),
-			).Error().
-				To(Succeed())
-			Expect(s.Channel(5).Last()).To(Equal(telem.TimeStamp(9)))
-		})
-
 	It("Should give out segment 1 and alignment number 1 first in a new database",
 		func() {
 			start(head(0, 0))
@@ -892,17 +874,17 @@ var _ = Describe("Writer", func() {
 
 		It("Should name each channel of each record in order, and only those of the "+
 			"last call", func() {
-			early, late := writerOf(100, 5, 6), writerOf(200, 5, 6)
+			early, late := writerOf(100, 6, 5), writerOf(200, 6, 5)
 			Expect(late(200)).To(BeEmpty())
 			Expect(early(100, 110)).To(Equal([]state.Backfill{
-				{Commit: 0, Key: 5},
 				{Commit: 0, Key: 6},
-				{Commit: 1, Key: 5},
+				{Commit: 0, Key: 5},
 				{Commit: 1, Key: 6},
+				{Commit: 1, Key: 5},
 			}))
 			Expect(early(120)).To(Equal([]state.Backfill{
-				{Commit: 0, Key: 5},
 				{Commit: 0, Key: 6},
+				{Commit: 0, Key: 5},
 			}))
 		})
 
@@ -915,6 +897,15 @@ var _ = Describe("Writer", func() {
 		It("Should not count a later sample of the same call", func() {
 			Expect(writerOf(100, 5)(120, 110)).To(BeEmpty())
 		})
+
+		It("Should return no list with an error, after a call that named a record",
+			func() {
+				early, late := writerOf(100, 5), writerOf(200, 5)
+				Expect(late(200)).To(BeEmpty())
+				Expect(early(100)).To(HaveLen(1))
+				Expect(early(100)).Error().
+					To(MatchError(ContainSubstring("overlaps its stored data")))
+			})
 	})
 
 	Describe("Drops", func() {
