@@ -543,7 +543,7 @@ func (s *Service) resolve(
 ) {
 	var (
 		unresolved channel.Keys
-		notFound   map[channel.Key]error
+		unstored   map[channel.Key]error
 	)
 	stored = make([]cesium.Channel, 0, len(keys))
 	for _, k := range keys {
@@ -552,12 +552,15 @@ func (s *Service) resolve(
 			continue
 		}
 		ch, err := s.cfg.TS.RetrieveChannel(ctx, uint32(k))
-		if errors.Is(err, cesium.ErrChannelNotFound) {
-			if notFound == nil {
-				notFound = make(map[channel.Key]error)
+		// Storage reads no channel from a directory that it skipped, so the record of
+		// the key decides, as it does for a key with no directory.
+		if errors.Is(err, cesium.ErrChannelNotFound) ||
+			errors.Is(err, cesium.ErrMetaInvalid) {
+			if unstored == nil {
+				unstored = make(map[channel.Key]error)
 			}
 			unresolved = append(unresolved, k)
-			notFound[k] = err
+			unstored[k] = err
 			continue
 		}
 		if err != nil {
@@ -584,7 +587,7 @@ func (s *Service) resolve(
 		}
 		r, ok := records[k]
 		if !ok || !r.LeasedVirtual() {
-			return nil, nil, nil, notFound[k]
+			return nil, nil, nil, unstored[k]
 		}
 		virtual = append(virtual, cesium.Channel{Key: uint32(k), Virtual: true})
 	}
