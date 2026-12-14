@@ -441,6 +441,49 @@ func (c *keyEntry) overlaps(
 	return Pointer{}, false
 }
 
+// at returns the visible pointer at position i of the time order of c.
+func (c *keyEntry) at(i int) Pointer {
+	r := c.order[i]
+	j, _ := slices.BinarySearchFunc(c.segs, r.seg, byID)
+	return c.segs[j].vis.Pointers.At(int(r.ptr))
+}
+
+// occupied returns the stored data of c that shares a stamp with [first, last], and
+// false when there is none. The time between two samples that follow each other in one
+// stretch counts as stored, also when a full file puts them in two segments: a pointer
+// of data on the clock c can span both.
+func (c *keyEntry) occupied(first, last telem.TimeStamp) (Pointer, bool) {
+	if p, ok := c.overlaps(first, last, false); ok || !c.visSpan.overlaps(first, last) {
+		return p, ok
+	}
+	// The span reaches past both ends of a range that no pointer shares, so a pointer
+	// lies on each side.
+	i, _ := slices.BinarySearchFunc(c.order, first, byFirst)
+	p, next := c.at(i-1), c.at(i)
+	if p.Alignment.AddSamples(p.Samples) != next.Alignment {
+		return Pointer{}, false
+	}
+	p.Last = next.Last
+	return p, true
+}
+
+// before returns the visible pointer of c that starts before first and ends right
+// before the sample at a, and false when there is none.
+func (c *keyEntry) before(a telem.Alignment, first telem.TimeStamp) (Pointer, bool) {
+	if a.SampleIndex() == 0 {
+		return Pointer{}, false
+	}
+	i, _ := slices.BinarySearchFunc(c.order, first, byFirst)
+	for i--; i >= 0; i-- {
+		// The time order of the pointers of one stretch is their sample order, so only
+		// the last one can end at a.
+		if p := c.at(i); p.Alignment.DomainIndex() == a.DomainIndex() {
+			return p, p.Alignment.AddSamples(p.Samples) == a
+		}
+	}
+	return Pointer{}, false
+}
+
 // overlapping returns the first pointer of ptrs, whose span is sp, that shares a stamp
 // with [first, last], and false when there is none.
 func overlapping(ptrs Pointers, sp span, first, last telem.TimeStamp) (Pointer, bool) {
