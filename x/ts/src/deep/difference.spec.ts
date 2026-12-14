@@ -44,4 +44,17 @@ describe("deep/difference", () => {
   it("should report a null value against an object", () => {
     expect(deep.difference({ a: null }, { a: {} })).toEqual({ a: [null, {}] });
   });
+  it("should report two dates with different times", () => {
+    const a = new Date(1);
+    const b = new Date(2);
+    expect(deep.difference({ t: a }, { t: b })).toEqual({ t: [a, b] });
+  });
+
+  it("should not report two dates with the same time", () => {
+    expect(deep.difference({ t: new Date(1) }, { t: new Date(1) })).toEqual({});
+  });
+
+  it("should report an array against an object", () => {
+    expect(deep.difference({ a: [] }, { a: {} })).toEqual({ a: [[], {}] });
+  });
 });
