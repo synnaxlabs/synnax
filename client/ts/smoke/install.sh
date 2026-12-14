@@ -48,7 +48,9 @@ JSON
 
 echo "npm $npm"
 project npm overrides
-pnpm --reporter=silent --package="npm@$npm" dlx npm install --no-audit --no-fund --loglevel=error
+# npm checks optional peers strictly, so a Vitest peer of another major fails here.
+pnpm --reporter=silent --package="npm@$npm" dlx npm install --no-audit --no-fund \
+    --loglevel=error vitest@4
 node install.mjs "npm, Node.js"
 
 echo "Yarn $yarn"

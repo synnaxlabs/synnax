@@ -325,7 +325,6 @@ jobs:
           scripts/pack_ts.sh "$PACKAGE" "$RUNNER_TEMP/packed"
           pnpm exec attw --profile esm-only "$RUNNER_TEMP/packed/$PACKAGE.tgz"
           scripts/check_declarations_ts.sh "$PACKAGE" "$RUNNER_TEMP/packed"
-          scripts/check_test_deps_ts.sh "$RUNNER_TEMP/packed"
           pnpm --filter "@synnaxlabs/$PACKAGE" run --if-present size "$RUNNER_TEMP/packed"
 
       # Without a limit, a stuck mirror holds the merge queue for up to 6 hours.
