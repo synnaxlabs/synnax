@@ -346,8 +346,11 @@ func (r *offsetResolver) tableFor(
 		return r.tableAt(ctx, iter, loc)
 	}
 	t, err := r.scannedTable(ctx, iter, at)
+	if err != nil {
+		return offsetTable{}, err
+	}
 	t.size = iter.Size()
-	return t, err
+	return t, nil
 }
 
 // scannedTable returns the offsets of the samples of the domain of iter, which has no
