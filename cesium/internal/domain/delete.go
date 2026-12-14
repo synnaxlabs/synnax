@@ -12,6 +12,7 @@ package domain
 import (
 	"context"
 	"os"
+	"slices"
 
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
@@ -396,6 +397,14 @@ func (db *DB) garbageCollectFile(key uint16, size int64) (bool, error) {
 	// Find all pointers using the file. There can be fewer pointers than the file's
 	// data accounts for due to deletion (these gaps are tombstones).
 	db.idx.mu.RLock()
+	if slices.ContainsFunc(
+		db.idx.mu.unplaced,
+		func(p pointer) bool { return p.fileKey == key },
+	) {
+		db.idx.mu.RUnlock()
+		restore()
+		return false, nil
+	}
 	for _, ptr := range db.idx.mu.pointers {
 		if ptr.fileKey == key {
 			ptrs = append(ptrs, ptr)

@@ -754,6 +754,153 @@ var _ = Describe("Domain", func() {
 				)
 			})
 
+			// openCut opens a domain DB like the one of openRolledOver, with three more
+			// domains whose ends lie past 1 ns after their last sample, as a delete
+			// from a later timestamp leaves them: [40 41] to 44, the continuous [44 45]
+			// to 48, and [50] to 54.
+			openCut := func(ctx SpecContext) *domain.DB {
+				GinkgoHelper()
+				db := openRolledOver(ctx)
+				for _, d := range []struct {
+					end    telem.TimeStamp
+					stamps []telem.TimeStamp
+				}{
+					{end: 44, stamps: []telem.TimeStamp{40, 41}},
+					{end: 48, stamps: []telem.TimeStamp{44, 45}},
+					{end: 54, stamps: []telem.TimeStamp{50}},
+				} {
+					Expect(testutil.WriteDomain(
+						ctx,
+						db,
+						(d.stamps[0] * telem.SecondTS).Range(d.end*telem.SecondTS),
+						telem.NewSeriesSecondsTSV(d.stamps...).Data,
+					)).To(Succeed())
+				}
+				return db
+			}
+
+			Describe("FirstStamp", func() {
+				var cut *index.Domain
+				BeforeEach(func(ctx SpecContext) {
+					cut = &index.Domain{DB: openCut(ctx)}
+				})
+				DescribeTable(
+					"Finding the first timestamp at or after a stamp",
+					func(ctx SpecContext, ts, expected telem.TimeStamp) {
+						stamp, ok := MustSucceed2(cut.FirstStamp(ctx, ts))
+						Expect(ok).To(BeTrue())
+						Expect(stamp).To(Equal(expected))
+					},
+					Entry("Should return the stamp when the index holds it",
+						11*telem.SecondTS, 11*telem.SecondTS,
+					),
+					Entry("Should return the next timestamp of the domain",
+						11*telem.SecondTS+1, 16*telem.SecondTS,
+					),
+					Entry(
+						"Should return the first timestamp of a domain from its start",
+						17*telem.SecondTS+1,
+						18*telem.SecondTS,
+					),
+					Entry("Should go on into the next continuous domain",
+						42*telem.SecondTS, 44*telem.SecondTS,
+					),
+				)
+				DescribeTable(
+					"Finding no timestamp",
+					func(ctx SpecContext, ts telem.TimeStamp) {
+						stamp, ok := MustSucceed2(cut.FirstStamp(ctx, ts))
+						Expect(ok).To(BeFalse())
+						Expect(stamp).To(BeZero())
+					},
+					Entry("Should return false in a gap", 28*telem.SecondTS),
+					Entry("Should return false past the last timestamp of a run",
+						46*telem.SecondTS,
+					),
+					Entry("Should return false past the last timestamp of the index",
+						51*telem.SecondTS,
+					),
+					Entry("Should return false after every domain", 60*telem.SecondTS),
+				)
+			})
+
+			Describe("StampBefore", func() {
+				var cut *index.Domain
+				BeforeEach(func(ctx SpecContext) {
+					cut = &index.Domain{DB: openCut(ctx)}
+				})
+				DescribeTable(
+					"Finding the first of the last samples before an end",
+					func(ctx SpecContext, end telem.TimeStamp, n, expected int64) {
+						stamp, ok := MustSucceed2(cut.StampBefore(ctx, end, n))
+						Expect(ok).To(BeTrue())
+						Expect(
+							stamp,
+						).To(Equal(telem.TimeStamp(expected) * telem.SecondTS))
+					},
+					Entry("Should count from the end of a domain",
+						17*telem.SecondTS+1, int64(1), int64(17),
+					),
+					Entry("Should count all samples of a run",
+						26*telem.SecondTS+1, int64(10), int64(10),
+					),
+					Entry("Should count through continuous domains",
+						22*telem.SecondTS+1, int64(6), int64(16),
+					),
+					Entry("Should count from 1 ns after a timestamp",
+						11*telem.SecondTS+1, int64(2), int64(10),
+					),
+					Entry("Should not count the sample at an end that is a timestamp",
+						26*telem.SecondTS, int64(2), int64(22),
+					),
+					Entry("Should count from the first timestamp of a domain",
+						18*telem.SecondTS, int64(2), int64(16),
+					),
+					Entry("Should count from a domain end that is no timestamp",
+						54*telem.SecondTS, int64(1), int64(50),
+					),
+					Entry(
+						"Should count from a domain end with a continuous domain after",
+						44*telem.SecondTS,
+						int64(2),
+						int64(40),
+					),
+				)
+				DescribeTable(
+					"Finding no place for the samples",
+					func(ctx SpecContext, end telem.TimeStamp, n int64) {
+						stamp, ok := MustSucceed2(cut.StampBefore(ctx, end, n))
+						Expect(ok).To(BeFalse())
+						Expect(stamp).To(BeZero())
+					},
+					Entry(
+						"Should return false for one sample more than the index holds",
+						26*telem.SecondTS+1,
+						int64(11),
+					),
+					Entry("Should return false for samples that cross a gap",
+						33*telem.SecondTS+1, int64(4),
+					),
+					Entry("Should return false for an end between two timestamps",
+						14*telem.SecondTS, int64(1),
+					),
+					Entry(
+						"Should return false for an end before the first timestamp",
+						17*telem.SecondTS+2,
+						int64(1),
+					),
+					Entry("Should return false for an end in a gap",
+						28*telem.SecondTS, int64(1),
+					),
+					Entry("Should return false for an end after every domain",
+						60*telem.SecondTS, int64(1),
+					),
+					Entry("Should return false for an end before every domain",
+						5*telem.SecondTS, int64(1),
+					),
+				)
+			})
+
 			Describe("Stamp", func() {
 				// writeAdjacent writes three domains that touch end to end.
 				writeAdjacent := func(ctx SpecContext) {
@@ -1518,6 +1665,33 @@ var _ = Describe("Domain lookup errors", func() {
 		Expect(idx.Stamp(ctx, 1*telem.SecondTS, 1, index.MustBeContinuous)).
 			Error().To(MatchError(ErrFault))
 	})
+
+	DescribeTable("Should return no stamp when its first or its last read fails",
+		func(
+			ctx SpecContext,
+			find func(ctx SpecContext) (telem.TimeStamp, bool, error),
+		) {
+			_, ok := MustSucceed2(find(ctx))
+			Expect(ok).To(BeTrue())
+			last := fs.reads.Load()
+			Expect(last).To(BeNumerically(">", 1))
+			fs.failAt = last + 1
+			Expect(find(ctx)).Error().To(MatchError(ErrFault))
+			fs.reads.Store(0)
+			fs.failAt = last
+			Expect(find(ctx)).Error().To(MatchError(ErrFault))
+		},
+		Entry("for FirstStamp",
+			func(ctx SpecContext) (telem.TimeStamp, bool, error) {
+				return idx.FirstStamp(ctx, 1*telem.SecondTS+1)
+			},
+		),
+		Entry("for StampBefore",
+			func(ctx SpecContext) (telem.TimeStamp, bool, error) {
+				return idx.StampBefore(ctx, 2*telem.SecondTS, 1)
+			},
+		),
+	)
 
 	It(
 		"Should return the error of a failed search for a zero offset",

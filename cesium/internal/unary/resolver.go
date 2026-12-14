@@ -307,6 +307,29 @@ func (r *offsetResolver) domainSampleCount(
 	return t.sampleCount, nil
 }
 
+// count returns the number of samples in rd, the bytes of the domain tr. It returns
+// false when the last of them does not end where rd does, as when the file lost its
+// end.
+func (r *offsetResolver) count(
+	rd domain.RangeReader,
+	tr telem.TimeRange,
+) (int64, bool, error) {
+	if r.cache == nil {
+		n := r.density.SampleCount(rd.Size())
+		return n, r.density.Size(n) == rd.Size(), nil
+	}
+	t, err := buildOffsetTable(r.ins, rd, rd.Size(), tr)
+	if err != nil || t.sampleCount == 0 {
+		return 0, false, err
+	}
+	last, prefix := t.byteOffsetAt(t.sampleCount-1), make([]byte, 4)
+	if _, err = rd.ReadAt(prefix, int64(last)); err != nil {
+		return 0, false, err
+	}
+	end := last + telem.Size(len(prefix)) + telem.Size(telem.ByteOrder.Uint32(prefix))
+	return t.sampleCount, end == rd.Size(), nil
+}
+
 func (r *offsetResolver) invalidate() {
 	r.cuts.Add(1)
 	if r.cache != nil {
