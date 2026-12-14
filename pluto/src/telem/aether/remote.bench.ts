@@ -16,7 +16,7 @@ import {
   TimeSpan,
   TimeStamp,
 } from "@synnaxlabs/x";
-import { allocSuite } from "@synnaxlabs/x/bench";
+import { allocSuite } from "@synnaxlabs/bench";
 import { afterAll, test } from "vitest";
 
 import { telem } from "@/telem/aether";

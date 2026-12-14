@@ -1,0 +1,5 @@
+{
+  "extends": "@synnaxlabs/tsconfig/base.json",
+  "compilerOptions": { "types": ["node"] },
+  "include": ["bench.ts", "eslint.config.ts"]
+}

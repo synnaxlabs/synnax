@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { DataType, MultiSeries, Series, TimeRange, TimeSpan } from "@synnaxlabs/x";
-import { allocSuite } from "@synnaxlabs/x/bench";
+import { allocSuite } from "@synnaxlabs/bench";
 import { test } from "vitest";
 
 import { dynamic as cacheDynamic } from "@/framer/cache/dynamic";

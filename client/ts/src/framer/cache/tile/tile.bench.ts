@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { scheduler, Size, TimeSpan, TimeStamp } from "@synnaxlabs/x";
-import { allocSuiteAsync } from "@synnaxlabs/x/bench";
+import { allocSuiteAsync } from "@synnaxlabs/bench";
 import { test } from "vitest";
 
 import type { channel } from "@/channel";
