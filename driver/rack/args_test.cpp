@@ -102,6 +102,15 @@ TEST(ArgsTest, IgnoreUnbuiltEnabledIntegration) {
     EXPECT_EQ(cfg.integrations, (std::vector<std::string>{"http"}));
 }
 
+/// @brief it should run no integration when --enable-integrations names only ones that
+/// no Driver build runs.
+TEST(ArgsTest, EnableOnlyUnbuiltIntegrationsRunsNone) {
+    x::errors::Error err;
+    const auto cfg = load({"--enable-integrations", "kafka"}, err);
+    ASSERT_NIL(err);
+    EXPECT_TRUE(cfg.integrations.empty());
+}
+
 /// @brief it should ignore an integration that no Driver build runs in
 /// --disable-integrations.
 TEST(ArgsTest, IgnoreUnbuiltDisabledIntegration) {
