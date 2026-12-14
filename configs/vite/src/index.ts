@@ -12,7 +12,7 @@ import type { PluginOption } from "vite";
 
 import { reactCompiler } from "./compiler.js";
 import { declarations } from "./declarations.js";
-import { checkExports, packageExports } from "./modules.js";
+import { checkExports, checkPublishedExports, packageExports } from "./modules.js";
 import { namespaceExports, namespaceImports } from "./namespaces.js";
 import { ENTRY, transpile } from "./transpile.js";
 
@@ -109,6 +109,7 @@ export const lib = ({
               namespaceExports(config.root, directories),
               "the namespaces of src/index.ts",
             );
+          checkPublishedExports(config.root);
         },
       },
       transpile(modules, reactCompiled),

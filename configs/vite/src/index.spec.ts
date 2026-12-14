@@ -559,7 +559,7 @@ describe("lib", () => {
 
     it("should build a package whose exports match its namespaces", async () => {
       const root = createPackage(SOURCE, {
-        manifest: { exports: EXPORTS },
+        manifest: { private: true, exports: EXPORTS },
         transpiled: true,
       });
       await buildPackage(root, {
@@ -618,7 +618,17 @@ describe("lib", () => {
           namespaces: true,
           directories: ["testutil"],
         }),
-      ).rejects.toThrow("package.json exports do not match the namespaces");
+      ).rejects.toThrow("publishConfig.exports in");
+    });
+
+    it("should reject a package that would publish its test utilities", async () => {
+      const root = createPackage(SOURCE, {
+        manifest: { exports: EXPORTS },
+        transpiled: true,
+      });
+      await expect(
+        buildPackage(root, { name: "pkg", transpiled: true }),
+      ).rejects.toThrow("publishConfig.exports in");
     });
   });
 
