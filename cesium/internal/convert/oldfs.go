@@ -64,7 +64,7 @@ func (f OldFS) Stat(name string) (xfs.FileInfo, error) {
 // conversion cut, which no delete removed. The move into place takes only a file that a
 // live segment names, so it never races a Remove.
 func (f OldFS) Remove(name string) error {
-	exists, err := f.FS.Exists(name)
+	exists, err := f.Exists(name)
 	if err != nil {
 		return err
 	}
