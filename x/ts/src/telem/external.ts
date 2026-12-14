@@ -11,7 +11,6 @@ export * from "@/telem/aggregation";
 export * from "@/telem/clockSkew";
 export * from "@/telem/dataType";
 export * from "@/telem/density";
-export type { GLBufferController } from "@/telem/gl";
 export * from "@/telem/series";
 export * from "@/telem/size";
 export * from "@/telem/time";

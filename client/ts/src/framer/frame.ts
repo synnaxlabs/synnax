@@ -557,7 +557,6 @@ export const seriesFromPayload = (series: SeriesPayload): Series => {
     data,
     dataType,
     timeRange,
-    glBufferUsage: "static",
     alignment,
     alignmentMultiple,
     clock,
