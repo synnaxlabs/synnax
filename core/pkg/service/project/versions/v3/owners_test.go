@@ -56,10 +56,17 @@ func visID(k uuid.UUID) resource.ID {
 	return resource.ID{Type: resource.TypeSchematic, Key: k.String()}
 }
 
-func retrieveAll[K gorp.Key, E gorp.Entry[K]](ctx context.Context, db *gorp.DB) []E {
+func retrieveAll[
+	K gorp.Key,
+	T any,
+	E interface {
+		*T
+		gorp.Entry[K]
+	},
+](ctx context.Context, db *gorp.DB) []T {
 	GinkgoHelper()
-	var out []E
-	Expect(gorp.NewRetrieve[K, E]().Entries(&out).Exec(ctx, db)).
+	var out []T
+	Expect(gorp.BindValues(gorp.NewRetrieve[K, E](), &out).Exec(ctx, db)).
 		To(Or(Succeed(), MatchError(query.ErrNotFound)))
 	return out
 }
@@ -170,8 +177,8 @@ var _ = Describe("OwnersMigration", func() {
 	byKey := func(ctx context.Context) map[uuid.UUID]vis {
 		GinkgoHelper()
 		out := make(map[uuid.UUID]vis)
-		for _, v := range retrieveAll[uuid.UUID, *vis](ctx, db) {
-			out[v.Key] = *v
+		for _, v := range retrieveAll[uuid.UUID, vis](ctx, db) {
+			out[v.Key] = v
 		}
 		return out
 	}
@@ -229,7 +236,7 @@ var _ = Describe("OwnersMigration", func() {
 	It("Should delete the ontology resource of a deleted visualization", func(
 		ctx SpecContext,
 	) {
-		Expect(retrieveAll[string, *ontology.Resource](ctx, db)).To(ConsistOf(
+		Expect(retrieveAll[string, ontology.Resource](ctx, db)).To(ConsistOf(
 			ontology.Resource{ID: visID(owned)},
 		))
 	})
@@ -237,7 +244,7 @@ var _ = Describe("OwnersMigration", func() {
 	It(
 		"Should delete the converted edges and the edges of deleted visualizations",
 		func(ctx SpecContext) {
-			Expect(retrieveAll[string, *ontology.Relationship](ctx, db)).To(ConsistOf(
+			Expect(retrieveAll[string, ontology.Relationship](ctx, db)).To(ConsistOf(
 				parentOf(projID, logID),
 			))
 		},

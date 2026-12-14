@@ -31,7 +31,7 @@ var _ = Describe("NewDeleteMigration", func() {
 		logs    *observer.ObservedLogs
 		kept    = vis{Key: uuid.New(), Name: "Kept"}
 		deleted = vis{Key: uuid.New(), Name: "Deleted"}
-		stored  []*vis
+		stored  []vis
 	)
 	BeforeEach(func(ctx SpecContext) {
 		db := DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec)))
@@ -62,7 +62,7 @@ var _ = Describe("NewDeleteMigration", func() {
 				}),
 			},
 		})).To(Succeed())
-		stored = retrieveAll[uuid.UUID, *vis](ctx, db)
+		stored = retrieveAll[uuid.UUID, vis](ctx, db)
 	})
 
 	It("Should delete each visualization with a reason", func() {
