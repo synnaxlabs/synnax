@@ -45,7 +45,7 @@ export const BUILTINS: Record<string, schematic.symbol.Spec> = record.map(SIZED,
   s.draw(),
 );
 
-/** NAMES maps the name of each built-in symbol to its names. */
+/** NAMES maps the name of each built-in pump symbol to its names. */
 export const NAMES = {
   cavity_pump: { name: "Cavity", label: "Cavity pump" },
   centrifugal_compressor: {
