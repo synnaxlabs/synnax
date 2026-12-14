@@ -1008,9 +1008,7 @@ TEST(TestStatusWindow, testCloseDropsPending) {
 TEST(TestStatusWindow, testKeepsWindowWhenAnotherThreadSends) {
     const auto ctx = create_context();
     const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
-    // A wide window absorbs a loaded host pausing a writer between starting the window
-    // and stamping the status.
-    const auto window = 100 * x::telem::MILLISECOND;
+    const auto window = 20 * x::telem::MILLISECOND;
     auto handler = StatusHandler(ctx, task, window);
     // A tight loop of changes often takes the lock at the end of a window before the
     // flusher does, then queues the next change.
@@ -1022,7 +1020,12 @@ TEST(TestStatusWindow, testKeepsWindowWhenAnotherThreadSends) {
     const auto statuses = ctx->snapshot();
     ASSERT_GE(statuses.size(), 2);
     for (size_t i = 1; i < statuses.size(); i++)
-        EXPECT_GE(statuses[i].time - statuses[i - 1].time, window / 2) << i;
+        // The stamps use the system clock and the window the steady clock, so allow
+        // for the drift between the two.
+        EXPECT_GE(
+            statuses[i].time - statuses[i - 1].time,
+            window - x::telem::MILLISECOND
+        ) << i;
 }
 
 /// @brief it should send a warning and then an error with the same message, as the

@@ -28,6 +28,7 @@ import (
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/observe"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -207,20 +208,31 @@ var _ = Describe("ScanTask", func() {
 		return st
 	}
 
-	// writeDevices runs write in one transaction, as the API does, so a device and its
-	// status change together.
-	writeDevices := func(ctx context.Context, write func(device.Writer) error) {
-		GinkgoHelper()
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return write(deviceSvc.NewWriter(tx))
-		})).To(Succeed())
-	}
-
 	// setDevice stores dev with no change to its status.
 	setDevice := func(ctx context.Context, dev device.Device) {
 		GinkgoHelper()
 		Expect(gorp.WrapWriter[device.Key, device.Device](db).Set(ctx, dev)).
 			To(Succeed())
+	}
+
+	// storeDevice stores dev with the unknown status that a v0.62 Core gave a new
+	// device.
+	storeDevice := func(ctx context.Context, dev device.Device) {
+		GinkgoHelper()
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := gorp.WrapWriter[device.Key, device.Device](tx).
+				Set(ctx, dev); err != nil {
+				return err
+			}
+			return statusSvc.NewWriter(tx).Set(ctx, &device.Status{
+				Owner:   new(dev.ResourceID()),
+				Name:    dev.Name,
+				Time:    telem.Now(),
+				Variant: status.VariantDisabled,
+				Message: "Device status unknown",
+				Details: device.StatusDetails{Rack: dev.Rack},
+			})
+		})).To(Succeed())
 	}
 
 	createDevice := func(ctx context.Context, deviceMake string) device.Device {
@@ -233,7 +245,7 @@ var _ = Describe("ScanTask", func() {
 			Make:     deviceMake,
 			Model:    "broker",
 		}
-		writeDevices(ctx, func(w device.Writer) error { return w.Create(ctx, &dev) })
+		storeDevice(ctx, dev)
 		return dev
 	}
 
@@ -446,18 +458,16 @@ var _ = Describe("ScanTask", func() {
 					g.Expect(deviceStatus(ctx, dev).Message).
 						To(Equal("Broker connected"))
 				}).Should(Succeed())
-				writeDevices(ctx, func(w device.Writer) error {
-					return w.Delete(ctx, dev.Key)
-				})
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return deviceSvc.Delete(ctx, tx, dev.Key)
+				})).To(Succeed())
 				Expect(deviceStatus(ctx, dev).Message).To(BeEmpty())
 				// The second check of witness belongs to a scan that began after the
 				// delete, so that scan forgets dev.
 				checks := scanner.checkCount(witness.Key)
 				Eventually(func() int { return scanner.checkCount(witness.Key) }).
 					Should(BeNumerically(">", checks+1))
-				writeDevices(ctx, func(w device.Writer) error {
-					return w.Create(ctx, &dev)
-				})
+				storeDevice(ctx, dev)
 				Eventually(func(g Gomega) {
 					g.Expect(deviceStatus(ctx, dev).Message).
 						To(Equal("Broker connected"))
