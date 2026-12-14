@@ -166,14 +166,17 @@ func (m *move) run(ctx context.Context) error {
 func (m *move) dropDevice(reason error) { device.Drop(m.ins, m.d, reason.Error()) }
 
 // parseBrokers splits each host:port at its last colon and drops repeats. An IPv6
-// address with no brackets is a host with no port.
+// address with or without brackets and no port is a host with no port.
 func parseBrokers(brokers []string) ([]net.Address, error) {
 	addrs := make([]net.Address, 0, len(brokers))
 	keys := make(set.Set[cluster.BrokerKey], len(brokers))
 	for _, b := range brokers {
 		addr := net.Address{Host: b}
+		bracketed := strings.HasPrefix(b, "[") && strings.HasSuffix(b, "]")
 		bare := !strings.HasPrefix(b, "[") && strings.Count(b, ":") > 1
-		if host, p, ok := strings.CutLast(b, ":"); ok && !bare {
+		if bracketed {
+			addr.Host = strings.Trim(b, "[]")
+		} else if host, p, ok := strings.CutLast(b, ":"); ok && !bare {
 			port, err := strconv.ParseUint(p, 10, 16)
 			if err != nil || port == 0 {
 				return nil, errors.Newf("broker %q has a bad port", b)
