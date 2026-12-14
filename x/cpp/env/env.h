@@ -44,7 +44,14 @@ class Parser {
         } else if constexpr (std::is_same_v<T, std::string>) {
             return value;
         } else if constexpr (std::is_floating_point_v<T>) {
-            return static_cast<T>(std::stold(value));
+            std::size_t end = 0;
+            const auto parsed = std::stold(value, &end);
+            while (end < value.size() &&
+                   std::isspace(static_cast<unsigned char>(value[end])))
+                ++end;
+            if (end != value.size())
+                throw std::invalid_argument("value is not a number");
+            return static_cast<T>(parsed);
         } else if constexpr (std::is_integral_v<T>) {
             T parsed{};
             const char *end = value.data() + value.size();

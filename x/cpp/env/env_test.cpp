@@ -59,6 +59,25 @@ TEST_F(XEnvTest, RejectIntegerWithTrailingText) {
     unset("TEST_TRAILING");
 }
 
+/// @brief it should reject a float followed by other text, not read the number before
+/// it.
+TEST_F(XEnvTest, RejectFloatWithTrailingText) {
+    set("TEST_TRAILING_FLOAT", "3h");
+    Parser parser;
+    EXPECT_EQ(parser.field("TEST_TRAILING_FLOAT", 10800.0), 10800.0);
+    ASSERT_OCCURRED_AS(parser.error(), errors::VALIDATION);
+    unset("TEST_TRAILING_FLOAT");
+}
+
+/// @brief it should read a float followed by whitespace.
+TEST_F(XEnvTest, LoadFloatWithTrailingWhitespace) {
+    set("TEST_TRAILING_SPACE_FLOAT", "30 \r");
+    Parser parser;
+    EXPECT_EQ(parser.field("TEST_TRAILING_SPACE_FLOAT", 10.0), 30.0);
+    ASSERT_NIL(parser.error());
+    unset("TEST_TRAILING_SPACE_FLOAT");
+}
+
 /// @brief it should tell an unset variable from one set to the default.
 TEST_F(XEnvTest, LoadOptional) {
     Parser parser;
