@@ -28,7 +28,7 @@ import {
   within,
 } from "@testing-library/react";
 import { type FC, type PropsWithChildren, type ReactElement, useEffect } from "react";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, onTestFailed } from "vitest";
 import * as z from "zod";
 
 import { Access } from "@/access";
@@ -135,9 +135,13 @@ describe("Color.Field", () => {
     passes: (stored: color.Named) => boolean,
   ): Promise<void> => {
     const live = other.colors.watch(key);
+    // The wait has no timer, so a failure shows the stored color in the log.
+    onTestFailed(() => {
+      console.error(`last stored color: ${JSON.stringify(live.getCached())}`);
+    });
     // A read is the only way back from an invalidated answer.
-    const stop = live.onChange((stored) => {
-      if (stored == null) void live.retrieve();
+    const stop = live.onChange((stored, error) => {
+      if (stored == null && error == null) live.retrieve().catch(() => {});
     });
     try {
       await live.retrieve();
