@@ -226,7 +226,7 @@ export const bodiesFor = (pairs: Pair[]): GridBody[] => {
   return record.keys(GRID_BODIES).filter((body) => PORTS[body] === shared);
 };
 
-/** NAMES maps the name of each built-in symbol to its names. */
+/** NAMES maps the name of each built-in valve symbol to its names. */
 export const NAMES: Record<string, Names> = {
   ...GRID_NAMES,
   angled_relief_valve: { name: "Angled relief", label: "Angled relief valve" },

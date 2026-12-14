@@ -27,9 +27,8 @@ const CANVASES: render.CanvasVariant[] = ["gl", "lower2d", "upper2d"];
 const drawNothing = (): void => {};
 
 /**
- * Erases its region from the canvases on lifecycle changes, while it is enabled. When
- * no canvas render context exists (a canvas-less mount), there is nothing to erase and
- * Eraser no-ops.
+ * Erases its region from the canvases on lifecycle changes, while it is enabled. It
+ * does nothing with no render context.
  */
 export class Eraser extends aether.Leaf<typeof eraserStateZ, InternalState> {
   static readonly TYPE = "eraser";
