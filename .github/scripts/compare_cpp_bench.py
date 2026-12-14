@@ -20,17 +20,18 @@ modulo N, so each round sees a different code layout, and a change that only mov
 does not make one build slower in every round. A binary with the same content in both
 builds of layout 0 does not run, as the change cannot affect it, unless --identical is
 set to measure the noise of the job. In each round, every other binary runs once per
-build from a new copy, and the build that runs first alternates. Each run repeats each case in a random order and takes the median, as the
-speed of a case depends on the cases that ran before it. A latency case also reports the
-p50_ns, p99_ns and p100_ns counters of x::bench::Latency, and each counter takes the
-same median, so P100 is the median of the maxima of the repetitions. A case regresses
-when the median time or P50 of head is more than budget percent over the median of base,
-or its P99 or P100 is more than tail budget percent over, and every head value of that
-metric is over every base value. A binary with a regressed case then runs the same
-number of rounds again, and each of its cases is judged on all of its rounds. A binary
-that exits non-zero or reports a case error stops running for that build. The script
-prints a Markdown table and appends it to $GITHUB_STEP_SUMMARY when set. It exits 1 on a
-regression, unless advisory, or on a head failure. A base failure is a warning.
+build from a new copy, and the build that runs first alternates. Each run repeats each
+case in a random order and takes the median, as the speed of a case depends on the cases
+that ran before it. A latency case also reports the p50_ns, p99_ns and p100_ns counters
+of x::bench::Latency, and each counter takes the same median, so P100 is the median of
+the maxima of the repetitions. A case regresses when the median time or P50 of head is
+more than budget percent over the median of base, or its P99 or P100 is more than tail
+budget percent over, and every head value of that metric is over every base value. A
+binary with a regressed case then runs the same number of rounds again, and each of its
+cases is judged on all of its rounds. A binary that exits non-zero or reports a case
+error stops running for that build. The script prints a Markdown table and appends it to
+$GITHUB_STEP_SUMMARY when set. It exits 1 on a regression, unless advisory, or on a head
+failure. A base failure is a warning.
 """
 
 import argparse
