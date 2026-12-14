@@ -204,12 +204,14 @@ struct Drops {
 /// forwarder thread, and from a writing thread while the queue is full.
 using SegmentHeader = std::function<std::pair<spool::Header, x::errors::Error>()>;
 
-/// @brief reads the time range of the stored data of channels that holds time.
+/// @brief reads the time range of the stored data of channels that holds time. A
+/// cancel of canceler ends the read with an error.
 /// @returns none when no stored data holds time, or an error when the read fails.
 using ReadStored = std::function<
     std::pair<std::optional<x::telem::TimeRange>, x::errors::Error>(
         const std::vector<std::uint32_t> &channels,
-        x::telem::Timestamp time
+        x::telem::Timestamp time,
+        const std::shared_ptr<freighter::Canceler> &canceler
     )>;
 
 /// @brief configures a Forwarder.
@@ -1429,7 +1431,18 @@ class Forwarder {
         const auto time = spool::first_timestamp(reader.header, fr);
         if (this->read_stored == nullptr || groups.size() != 1 || !time)
             return {0, reader.commit()};
-        const auto [range, err] = this->read_stored(groups, *time);
+        // The close cancels a read that outlasts the drain deadline, as for an open.
+        auto canceler = std::make_shared<freighter::Canceler>();
+        {
+            std::lock_guard lock(this->mu);
+            if (this->closing && this->expired()) canceler->cancel();
+            this->opening = canceler;
+        }
+        const auto [range, err] = this->read_stored(groups, *time, canceler);
+        {
+            std::lock_guard lock(this->mu);
+            this->opening = nullptr;
+        }
         if (err)
             LOG(WARNING) << "[bypass.forwarder] " << this->config.subject.name
                          << " failed to read the stored data of a refused frame: "

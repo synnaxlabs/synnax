@@ -5716,8 +5716,11 @@ TEST_F(ForwarderSpoolTest, SkipsTheRefusedFramesOfAStoredRangeWithOneReopen) {
          .spool = this->spool,
          .segment_header = header_of({1}),
          .read_stored =
-             [reads, held](const std::vector<std::uint32_t> &, x::telem::Timestamp t)
-             -> std::pair<std::optional<x::telem::TimeRange>, x::errors::Error> {
+             [reads, held](
+                 const std::vector<std::uint32_t> &,
+                 x::telem::Timestamp t,
+                 const std::shared_ptr<freighter::Canceler> &
+             ) -> std::pair<std::optional<x::telem::TimeRange>, x::errors::Error> {
              ++*reads;
              return {x::telem::TimeRange{t, held}, x::errors::NIL};
          }}
@@ -5751,7 +5754,9 @@ TEST_F(ForwarderSpoolTest, SkipsRefusedFramesOneByOneWhenTheStoredReadFails) {
         {.breaker = {.base_interval = x::telem::HOUR},
          .spool = this->spool,
          .segment_header = header_of({1}),
-         .read_stored = [](const std::vector<std::uint32_t> &, x::telem::Timestamp)
+         .read_stored = [](const std::vector<std::uint32_t> &,
+                           x::telem::Timestamp,
+                           const std::shared_ptr<freighter::Canceler> &)
              -> std::pair<std::optional<x::telem::TimeRange>, x::errors::Error> {
              return {std::nullopt, freighter::UNREACHABLE};
          }}

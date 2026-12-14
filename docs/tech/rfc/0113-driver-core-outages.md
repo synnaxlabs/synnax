@@ -98,6 +98,10 @@ do not reach Core streamers. A Core error on either writer closes both.
   `sy.validation.held` at a commit. The backlog waits for at most `held_wait`, 5 min by
   default, with the task status "Waiting for another writer", then drops and counts its
   frames.
+- **Order across tasks**: When another task spooled earlier frames of a channel, the
+  backlog writer waits for them, with the task status "Waiting for frames from another
+  task". The live writer never waits. The drainer's frames do not count while the live
+  writer holds the channels, as the Core refuses the drainer then.
 - **Restart claim**: Before its first Core open, a forwarder holds the shared segments
   of the same cluster, task, and channels that no reader has open, such as those of a
   run before a Driver restart, and sends them first.
