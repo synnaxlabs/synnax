@@ -275,7 +275,8 @@ class TestStreamer:
                             assert d[0] == (ts if channel == idx.name else value)
 
     # The upper bound only catches a read that ignores its timeout. A loaded CI runner
-    # can wake a 0.1 s wait 0.15 s late, so a tight bound tests the scheduler.
+    # can wake a 0.1 s wait 0.15 s late, so a tight bound tests the scheduler. Windows
+    # can end a timed wait up to one 15.6 ms timer tick early.
     def test_timeout_seconds(self, client: sy.Synnax) -> None:
         """Should return None once the timeout elapses"""
         with client.open_streamer([]) as s:
@@ -283,7 +284,7 @@ class TestStreamer:
             f = s.read(timeout=0.1)
             elapsed = time.monotonic() - start
             assert f is None
-            assert 0.1 <= elapsed < 1
+            assert 0.1 - 0.016 <= elapsed < 1
 
     def test_timeout_timespan(self, client: sy.Synnax) -> None:
         """Should return None once a TimeSpan timeout elapses"""
@@ -292,7 +293,7 @@ class TestStreamer:
             f = s.read(timeout=100 * sy.TimeSpan.MILLISECOND)
             elapsed = time.monotonic() - start
             assert f is None
-            assert 0.1 <= elapsed < 1
+            assert 0.1 - 0.016 <= elapsed < 1
 
     @pytest.mark.parametrize(
         ("downsample_factor", "expected"),

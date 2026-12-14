@@ -167,6 +167,10 @@ type Where struct {
 	Model *filter.String `json:"model,omitzero" msgpack:"model,omitempty"`
 	// Rack selects by rack.
 	Rack *filter.Set[rack.Key] `json:"rack,omitzero" msgpack:"rack,omitempty"`
+	// Chassis selects by chassis.
+	Chassis *filter.Set[chassis.Key] `json:"chassis,omitzero" msgpack:"chassis,omitempty"`
+	// Nested matches the devices in a chassis, or standalone devices when false.
+	Nested *bool `json:"nested,omitzero" msgpack:"nested,omitempty"`
 	// Groups matches the devices in any of the given groups.
 	Groups []group.Key `json:"groups,omitzero" msgpack:"groups,omitempty"`
 	// Grouped matches the devices in a group, or in no group when false.
