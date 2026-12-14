@@ -175,11 +175,11 @@ export const Wall = ({ wall, nodeKey, position }: WallProps): ReactElement => {
   const [read, setRead] = useState<Read>(NO_READ);
   const { width, height } = wall.dimensions;
   // A custom outline's face is read as the page resolves its fills, once for each
-  // drawing and theme, and stretches with the container.
+  // drawing, paint, and theme, and stretches with the container.
   useLayoutEffect(() => {
     if (backed && !builtin && svgRef.current != null) setRead(readFace(svgRef.current));
     else setRead(NO_READ);
-  }, [backed, builtin, spec, theme]);
+  }, [backed, builtin, spec, paints, theme]);
   const shapes = builtin
     ? face.map(({ fill, runs }) => ({ fill: inkOf(fill, theme), runs }))
     : stretch(read.shapes, read.size, wall.dimensions);

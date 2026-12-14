@@ -9,6 +9,8 @@
 
 import type { dimensions, xy } from "@synnaxlabs/x";
 
+import { Region } from "@/schematic/node/common/region";
+
 /** SHAPES are the elements of a drawing that draw an edge. */
 const SHAPES = "path, rect, circle, ellipse, polygon, polyline, line";
 
@@ -67,6 +69,9 @@ export const shapesOf = (
   );
   const shapes: Shape[] = [];
   for (const el of svg.querySelectorAll<SVGGeometryElement>(SHAPES)) {
+    // A shape in a clip path, a mask, or defs, or one that a look hides, draws nothing.
+    // Its visibility is no sign, as a node stays hidden until the page measures it.
+    if (!Region.isRendered(el) || !el.checkVisibility()) continue;
     if (keep != null && !keep(el)) continue;
     const ctm = el.getScreenCTM();
     const length = el.getTotalLength();
