@@ -15,9 +15,9 @@ interface WaitConfig extends Config {
 }
 
 /**
- * Returns a `getElementError` for the `configure` of Testing Library that prints the DOM
- * only outside a wait. A wait builds an error on each failed try, and a print of a large
- * DOM on each try can use up the wait. A wait that times out prints the DOM once.
+ * Returns a `getElementError` for the `configure` of Testing Library that prints the
+ * DOM only outside a wait. A wait builds an error on each failed try, and a print of a
+ * large DOM on each try can use up the wait. A wait that times out prints the DOM once.
  * @param maxLength - The most characters of the DOM to print. Defaults to the limit of
  * Testing Library.
  */

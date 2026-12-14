@@ -10,7 +10,7 @@
 import { configure, getConfig, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { createElementError } from "@/testutil/query";
+import { createElementError } from "@/testutil";
 
 const MARKER = "query-spec-marker";
 
@@ -43,21 +43,20 @@ describe("createElementError", () => {
 
   it("should print no DOM for a failed try of a wait", async () => {
     const messages: string[] = [];
+    const build = createElementError();
+    configure({
+      getElementError: (message, container) => {
+        const error = build(message, container);
+        messages.push(error.message);
+        return error;
+      },
+    });
     await expect(
-      waitFor(
-        () => {
-          try {
-            screen.getByText("absent");
-          } catch (e) {
-            if (e instanceof Error) messages.push(e.message);
-            throw e;
-          }
-        },
-        { timeout: 100 },
-      ),
-    ).rejects.toThrow();
-    expect(messages.length).toBeGreaterThan(0);
-    messages.forEach((message) => expect(message).not.toContain(MARKER));
+      waitFor(() => screen.getByText("absent"), { timeout: 100 }),
+    ).rejects.toThrow(MARKER);
+    const tries = messages.slice(0, -1);
+    expect(tries.length).toBeGreaterThan(0);
+    tries.forEach((message) => expect(message).not.toContain(MARKER));
   });
 
   it("should print the DOM once when a find times out", async () => {

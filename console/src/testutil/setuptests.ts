@@ -11,8 +11,8 @@ import "zod/compile";
 import "fake-indexeddb/auto";
 
 import {
-  installDragEvent,
   createElementError,
+  installDragEvent,
   installInnerText,
   preloadTimeLanguage,
 } from "@synnaxlabs/lyra/testutil";
