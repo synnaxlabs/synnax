@@ -108,7 +108,7 @@ integration_contains_from_proto(const ::service::rack::pb::IntegrationContains &
     if (pb.has_any()) {
         cpp.any.emplace();
         for (const auto &item: pb.any().values()) {
-            if (INTEGRATION_VALUES.contains(item)) cpp.any->push_back(item);
+            if (is_integration(item)) cpp.any->push_back(item);
         }
     }
     return {cpp, x::errors::NIL};
@@ -157,7 +157,7 @@ Rack::from_proto(const ::service::rack::pb::Rack &pb) {
         cpp.status = v;
     }
     for (const auto &item: pb.integrations()) {
-        if (INTEGRATION_VALUES.contains(item)) cpp.integrations.push_back(item);
+        if (is_integration(item)) cpp.integrations.push_back(item);
     }
     if (pb.has_version()) cpp.version = pb.version();
     return {cpp, x::errors::NIL};

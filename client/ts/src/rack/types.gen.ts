@@ -39,7 +39,10 @@ export const INTEGRATIONS = [
   "udp",
   "websocket",
 ] as const;
-export const integrationZ = z.enum(INTEGRATIONS);
+const integrationZSchema = z.enum(INTEGRATIONS);
+type IntegrationZSchema = typeof integrationZSchema;
+export interface IntegrationZ extends IntegrationZSchema {}
+export const integrationZ: IntegrationZ = integrationZSchema;
 export type Integration = z.infer<typeof integrationZ>;
 
 export const ORDER_FIELDS = ["name"] as const;

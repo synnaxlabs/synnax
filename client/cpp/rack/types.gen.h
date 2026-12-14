@@ -11,10 +11,11 @@
 
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <optional>
-#include <set>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -57,9 +58,8 @@ constexpr const char *INTEGRATION_SIFT = "sift";
 constexpr const char *INTEGRATION_TCP = "tcp";
 constexpr const char *INTEGRATION_UDP = "udp";
 constexpr const char *INTEGRATION_WEBSOCKET = "websocket";
-/// @brief INTEGRATION_VALUES holds the value of each Integration member. A
-/// reader drops a value that the set does not hold.
-inline const std::set<std::string> INTEGRATION_VALUES = {
+/// @brief INTEGRATION_VALUES holds the value of each Integration member.
+inline constexpr std::array<std::string_view, 17> INTEGRATION_VALUES = {
     INTEGRATION_ARC,
     INTEGRATION_CAN,
     INTEGRATION_ETHERCAT,
@@ -78,6 +78,33 @@ inline const std::set<std::string> INTEGRATION_VALUES = {
     INTEGRATION_UDP,
     INTEGRATION_WEBSOCKET,
 };
+
+/// @brief is_integration returns true when v is the value of one of the
+/// Integration members. A reader drops a value for which it returns false.
+constexpr bool is_integration(const std::string_view v) {
+    switch (v.size()) {
+        case 2:
+            return v == INTEGRATION_NI;
+        case 3:
+            return v == INTEGRATION_ARC || v == INTEGRATION_CAN ||
+                   v == INTEGRATION_OPC || v == INTEGRATION_TCP || v == INTEGRATION_UDP;
+        case 4:
+            return v == INTEGRATION_FILE || v == INTEGRATION_HTTP ||
+                   v == INTEGRATION_MQTT || v == INTEGRATION_SIFT;
+        case 5:
+            return v == INTEGRATION_KAFKA;
+        case 6:
+            return v == INTEGRATION_MODBUS || v == INTEGRATION_SERIAL;
+        case 7:
+            return v == INTEGRATION_LABJACK;
+        case 8:
+            return v == INTEGRATION_ETHERCAT;
+        case 9:
+            return v == INTEGRATION_PAGERDUTY || v == INTEGRATION_WEBSOCKET;
+        default:
+            return false;
+    }
+}
 
 constexpr const char *ORDER_FIELD_NAME = "name";
 
