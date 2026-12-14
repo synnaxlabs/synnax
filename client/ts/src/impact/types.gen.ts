@@ -51,8 +51,9 @@ export const entryZ = z.object({
   /** default is the pick that applies when the caller makes none. */
   default: effectZ.optional(),
   /**
-   * path is the path of the deleted channel of a tombstone entry, with its segments
-   * joined by a dot. Absent on other entries.
+   * path is the path of the channel that a tombstone entry or an import entry names,
+   * with its segments joined by a dot. Absent on other entries, and on an import entry
+   * whose path passes a group that the caller cannot retrieve.
    */
   path: z.string().optional(),
   /** notes are what the plan notes about the record, empty when none. */
@@ -136,6 +137,23 @@ export const moveGroupsChangeZ = z.object({
 });
 export interface MoveGroupsChange extends z.infer<typeof moveGroupsChangeZ> {}
 
+/** ImportChange imports one file, and plans each raw channel key that it holds. */
+export const importChangeZ = z.object({
+  type: z.literal("import"),
+  /** file is the text of the file to import, as the import route takes it. */
+  file: z.string(),
+  /**
+   * filename is the name of the file, which names the imported record when the file
+   * holds no name.
+   */
+  filename: z.string(),
+  /** parent is the record to create the imported record under. */
+  parent: resource.idZ.optional(),
+  /** group is the group to put the imported record in. */
+  group: group.keyZ.optional(),
+});
+export interface ImportChange extends z.infer<typeof importChangeZ> {}
+
 export const CHANGE_TYPES = [
   "delete",
   "delete_groups",
@@ -144,6 +162,7 @@ export const CHANGE_TYPES = [
   "rename_channel",
   "rename_group",
   "move_groups",
+  "import",
 ] as const;
 export const changeTypeZ = z.enum(CHANGE_TYPES);
 export type ChangeType = z.infer<typeof changeTypeZ>;
@@ -157,6 +176,7 @@ export const changeZ = z.discriminatedUnion("type", [
   renameChannelChangeZ,
   renameGroupChangeZ,
   moveGroupsChangeZ,
+  importChangeZ,
 ]);
 export type Change =
   | DeleteChange
@@ -165,7 +185,8 @@ export type Change =
   | MoveChannelsChange
   | RenameChannelChange
   | RenameGroupChange
-  | MoveGroupsChange;
+  | MoveGroupsChange
+  | ImportChange;
 
 export const CHANGE_SCHEMAS: {
   [K in ChangeType]: z.ZodType<Extract<Change, { type: K }>>;
@@ -177,6 +198,7 @@ export const CHANGE_SCHEMAS: {
   rename_channel: renameChannelChangeZ,
   rename_group: renameGroupChangeZ,
   move_groups: moveGroupsChangeZ,
+  import: importChangeZ,
 };
 
 /** Plan is every record that a change touches, with the picks for each. */
@@ -193,7 +215,10 @@ export const planZ = z.object({
    * picks. Apply refuses a token that no longer matches.
    */
   token: z.string(),
-  /** records are the records that the change names. */
+  /**
+   * records are the records that the change names, and after the apply of an import,
+   * the record that it made.
+   */
   records: resource.idZ.array().default(() => []),
 });
 export interface Plan extends z.infer<typeof planZ> {}
@@ -274,6 +299,14 @@ export const moveGroupsResponseZ = z.object({
 });
 export interface MoveGroupsResponse extends z.infer<typeof moveGroupsResponseZ> {}
 
+/** ImportResponse answers an import of a file. */
+export const importResponseZ = z.object({
+  type: z.literal("import"),
+  /** plan is the plan of the import. */
+  plan: planZ,
+});
+export interface ImportResponse extends z.infer<typeof importResponseZ> {}
+
 export const RESPONSE_TYPES = [
   "delete",
   "delete_groups",
@@ -282,6 +315,7 @@ export const RESPONSE_TYPES = [
   "rename_channel",
   "rename_group",
   "move_groups",
+  "import",
 ] as const;
 export const responseTypeZ = z.enum(RESPONSE_TYPES);
 export type ResponseType = z.infer<typeof responseTypeZ>;
@@ -295,6 +329,7 @@ export const responseZ = z.discriminatedUnion("type", [
   renameChannelResponseZ,
   renameGroupResponseZ,
   moveGroupsResponseZ,
+  importResponseZ,
 ]);
 export type Response =
   | DeleteResponse
@@ -303,7 +338,8 @@ export type Response =
   | MoveChannelsResponse
   | RenameChannelResponse
   | RenameGroupResponse
-  | MoveGroupsResponse;
+  | MoveGroupsResponse
+  | ImportResponse;
 
 export const RESPONSE_SCHEMAS: {
   [K in ResponseType]: z.ZodType<Extract<Response, { type: K }>>;
@@ -315,4 +351,5 @@ export const RESPONSE_SCHEMAS: {
   rename_channel: renameChannelResponseZ,
   rename_group: renameGroupResponseZ,
   move_groups: moveGroupsResponseZ,
+  import: importResponseZ,
 };

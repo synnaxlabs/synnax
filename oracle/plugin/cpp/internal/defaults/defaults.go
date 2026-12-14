@@ -22,6 +22,7 @@ import (
 	cppnaming "github.com/synnaxlabs/oracle/plugin/cpp/naming"
 	"github.com/synnaxlabs/oracle/plugin/domain"
 	"github.com/synnaxlabs/oracle/plugin/enum"
+	"github.com/synnaxlabs/oracle/plugin/internal/arrays"
 	"github.com/synnaxlabs/oracle/plugin/internal/literal"
 	"github.com/synnaxlabs/oracle/plugin/internal/telem"
 	"github.com/synnaxlabs/oracle/resolution"
@@ -87,12 +88,18 @@ func (r Renderer) Literal(
 		}
 		return ""
 	case resolution.ValueKindArray:
-		elem := arrayElementType(typeRef)
+		elem := arrayElementType(typeRef, r.Table)
 		parts := make([]string, 0, len(val.Elements))
 		for _, el := range val.Elements {
 			parts = append(parts, r.Literal(elem, el))
 		}
-		return "{" + strings.Join(parts, ", ") + "}"
+		lit := "{" + strings.Join(parts, ", ") + "}"
+		if r.isFixedSizeWrapper(typeRef) {
+			// The wrapper is not an aggregate. The outer braces call its constructor
+			// from std::array, and the middle braces open the array's inner C array.
+			return "{{" + lit + "}}"
+		}
+		return lit
 	case resolution.ValueKindStruct:
 		return r.structLiteral(typeRef, val)
 	default:
@@ -171,6 +178,21 @@ func (r Renderer) wrapDistinct(typeRef resolution.TypeRef, literal string) strin
 	return fmt.Sprintf("%s(%s)", r.TypeName(typeRef), literal)
 }
 
+// isFixedSizeWrapper reports whether typeRef generates as a distinct type that wraps a
+// fixed-size std::array.
+func (r Renderer) isFixedSizeWrapper(typeRef resolution.TypeRef) bool {
+	resolved, _, ok := resolution.Dealias(typeRef, r.Table)
+	if !ok {
+		return false
+	}
+	form, ok := resolved.Form.(resolution.DistinctForm)
+	if !ok {
+		return false
+	}
+	base, ok := arrays.Wrapped(form, r.Table)
+	return ok && base.ArraySize != nil
+}
+
 func fieldName(field resolution.Field) string {
 	name := domain.GetFieldName(field, "cpp")
 	if name == field.Name {
@@ -179,9 +201,12 @@ func fieldName(field resolution.Field) string {
 	return keywords.Escape(name)
 }
 
-func arrayElementType(typeRef resolution.TypeRef) resolution.TypeRef {
-	if typeRef.Name == "Array" && len(typeRef.TypeArgs) > 0 {
-		return typeRef.TypeArgs[0]
+func arrayElementType(
+	typeRef resolution.TypeRef,
+	table *resolution.Table,
+) resolution.TypeRef {
+	if elem, ok := resolution.ArrayElement(typeRef, table); ok {
+		return elem
 	}
 	return typeRef
 }

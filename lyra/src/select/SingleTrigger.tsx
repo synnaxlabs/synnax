@@ -127,7 +127,8 @@ export const SingleTrigger = <K extends record.Key>({
       const dropped = Haul.filterByType(haulType, items).filter(
         (h) => canDropItem?.(h) !== false,
       );
-      if (dropped.length !== 0) setSelected([dropped[0].key as K]);
+      const next = dropped.find((h) => !allSelected.includes(h.key as K));
+      if (next != null) setSelected([next.key as K]);
       return dropped;
     },
   });

@@ -19,6 +19,7 @@
 #include <variant>
 #include <vector>
 
+#include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
 #include "client/cpp/http/json.gen.h"
@@ -1485,7 +1486,8 @@ TEST(HTTPReadTask, FailedRequestWritesNothingWhenFilled) {
         cfg.nan_fill_enabled = true;
         const auto [fr, res] = read_once(client, std::move(cfg), server.base_url());
         ASSERT_NIL(res.error);
-        EXPECT_FALSE(res.warning.empty());
+        EXPECT_EQ(res.warning.message, "Failed to read some data");
+        EXPECT_THAT(res.warning.description, ::testing::HasSubstr("/api/down"));
         EXPECT_FALSE(fr.contains(down.channels[0].key));
         EXPECT_FALSE(fr.contains(down.index.key));
         EXPECT_EQ(fr.at<double>(up.channels[0].key, 0), 1.5);

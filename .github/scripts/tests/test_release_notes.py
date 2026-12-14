@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from scripts_common import FakeGH
+from scripts_common import FakeGH, git, init_repo
 
 SCRIPT = Path(__file__).resolve().parents[1] / "release_notes.sh"
 PULL = "https://github.com/synnaxlabs/synnax/pull"
@@ -36,9 +36,7 @@ class Harness:
     def __init__(self, *, path: Path, body: str = GENERATED) -> None:
         self.path = path / "repo"
         self.path.mkdir()
-        self.git("init", "-q", "-b", "main")
-        self.git("config", "user.email", "ci@synnaxlabs.com")
-        self.git("config", "user.name", "ci")
+        init_repo(self.path)
         self.files = 0
         self.commit("root")
         self.gh = FakeGH(path)
@@ -50,9 +48,7 @@ class Harness:
         }
 
     def git(self, *args: str) -> str:
-        return subprocess.run(
-            ["git", *args], cwd=self.path, check=True, capture_output=True, text=True
-        ).stdout.strip()
+        return git(self.path, *args)
 
     def commit(self, message: str) -> str:
         """Commits a new file and returns the commit's SHA."""
