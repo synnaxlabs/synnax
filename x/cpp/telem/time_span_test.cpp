@@ -15,6 +15,7 @@
 #include "gtest/gtest.h"
 
 #include "x/cpp/args/args.h"
+#include "x/cpp/telem/file_constants.h"
 #include "x/cpp/telem/time_span.h"
 #include "x/cpp/testutil/testutil.h"
 
@@ -23,6 +24,22 @@ namespace x::telem {
 TEST(TimeSpanTests, testConstructor) {
     const auto ts = TimeSpan(5);
     ASSERT_EQ(ts.nanoseconds(), 5);
+}
+
+/// @brief it should define each unit at compile time.
+TEST(TimeSpanTests, testUnits) {
+    static_assert(NANOSECOND.nanoseconds() == 1);
+    static_assert(MICROSECOND.nanoseconds() == 1'000);
+    static_assert(MILLISECOND.nanoseconds() == 1'000'000);
+    static_assert(SECOND.nanoseconds() == 1'000'000'000);
+    static_assert(MINUTE.nanoseconds() == 60'000'000'000);
+    static_assert(HOUR.nanoseconds() == 3'600'000'000'000);
+    static_assert(DAY.nanoseconds() == 86'400'000'000'000);
+}
+
+/// @brief it should keep the value of a file constant made from a unit.
+TEST(TimeSpanTests, testFileConstant) {
+    ASSERT_EQ(file_constants::span().nanoseconds(), 100'000'000);
 }
 
 /// @brief it should add two timespans together.
