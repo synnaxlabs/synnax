@@ -35,6 +35,7 @@ class Harness:
             **os.environ,
             "PATH": f"{self.gh.bin_dir}:{os.environ['PATH']}",
             "GITHUB_REPOSITORY": "synnaxlabs/synnax",
+            "GH_API_RETRY_DELAY": "0",
         }
 
     def serve(self, *pages: list[dict[str, Any]]) -> None:

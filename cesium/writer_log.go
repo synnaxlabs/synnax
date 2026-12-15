@@ -105,11 +105,13 @@ type logWriter struct {
 	entry    log.Entry
 	excluded []ChannelKey
 	sealed   []*segment.Handle
-	// batch holds the keys of the commit in progress, records its records, and
-	// commits the copies of the records that the state commits and the entry logs.
-	batch   []*logKey
-	records []logRecord
-	commits []*log.Commit
+	// batch holds the keys of the commit in progress, withheld the keys with samples
+	// that skip keeps out of it, records its records, and commits the copies of the
+	// records that the state commits and the entry logs.
+	batch    []*logKey
+	withheld []ChannelKey
+	records  []logRecord
+	commits  []*log.Commit
 	// logged holds the Commits of entry. spent holds those of the entries since the
 	// last state commit that succeeded, which the state may still read: the log hands
 	// it the records of an entry before it answers the Append. free holds the Commits
@@ -120,13 +122,10 @@ type logWriter struct {
 	pendingSeals []log.Seal
 }
 
-// logRecord is a commit record in progress, with the keys of its slots.
+// logRecord is a commit record in progress.
 type logRecord struct {
 	frame  int
 	commit log.Commit
-	keys   []ChannelKey
-	// backfilled holds the keys of the record that readers see data of after it.
-	backfilled []ChannelKey
 }
 
 // logKey is the open segment of one key of a logWriter.
@@ -870,20 +869,19 @@ func (w *logWriter) commitWith(
 // open range of each. It does not ask skip for clock. It returns true when skip holds a
 // key with samples.
 func (w *logWriter) fillBatch(clock *logKey, skip func(ChannelKey) bool) bool {
-	held := false
-	w.batch = w.batch[:0]
+	w.batch, w.withheld = w.batch[:0], w.withheld[:0]
 	for _, lk := range w.keys {
 		if len(lk.ranges) == 0 {
 			continue
 		}
 		if lk != clock && skip != nil && skip(lk.ch.Key) {
-			held = true
+			w.withheld = append(w.withheld, lk.ch.Key)
 			continue
 		}
 		lk.closeRange()
 		w.batch = append(w.batch, lk)
 	}
-	return held
+	return len(w.withheld) > 0
 }
 
 // prefix sets the samples of each key of batch that the commit stores: every range of a
@@ -972,14 +970,13 @@ func (w *logWriter) keep(lk *logKey) uint32 {
 // takes them only once it does.
 func (w *logWriter) commitRanges(ctx context.Context) error {
 	w.records = w.records[:0]
-	add := func(lk *logKey, r *keyRange) {
+	add := func(r *keyRange) {
 		rec := w.record(r)
 		rec.commit.Slots = append(rec.commit.Slots, r.slot)
-		rec.keys = append(rec.keys, lk.ch.Key)
 	}
 	for _, lk := range w.batch {
 		for i := range lk.whole {
-			add(lk, &lk.ranges[i])
+			add(&lk.ranges[i])
 		}
 		if lk.split > 0 {
 			head := lk.ranges[lk.whole]
@@ -989,7 +986,7 @@ func (w *logWriter) commitRanges(ctx context.Context) error {
 				Length:  lk.point.Length,
 				TailCRC: lk.point.TailCRC,
 			}
-			add(lk, &head)
+			add(&head)
 		}
 	}
 	slices.SortStableFunc(w.records, func(a, b logRecord) int {
@@ -1004,32 +1001,27 @@ func (w *logWriter) commitRanges(ctx context.Context) error {
 		slices.SortFunc(rec.commit.Slots, func(a, b log.Slot) int {
 			return cmp.Compare(a.Segment, b.Segment)
 		})
-		c := w.commitOf(&rec.commit)
-		rec.backfilled = rec.backfilled[:0]
-		for _, key := range rec.keys {
-			if w.e.storedAfter(key, telem.TimeStamp(c.Last)) {
-				rec.backfilled = append(rec.backfilled, key)
-			}
-		}
-		w.commits = append(w.commits, c)
+		w.commits = append(w.commits, w.commitOf(&rec.commit))
 	}
-	if err := w.st.Commit(w.commits...); err != nil {
+	backfills, err := w.st.Commit(w.withheld, w.commits...)
+	if err != nil {
 		return err
 	}
 	w.reclaim()
-	for i, c := range w.commits {
+	for _, b := range backfills {
+		c := w.commits[b.Commit]
 		// A commit that goes on in a stretch changes the time from the end of the
 		// commit before it, as the domain of the old layout does.
 		start := telem.TimeStamp(c.First)
 		if w.stamps == nil && w.samples > 0 && start == w.first && w.since != 0 {
 			start = w.since
 		}
-		for _, key := range w.records[i].backfilled {
-			w.history(ctx, HistoryChange{
-				Key:       key,
-				TimeRange: start.Range(telem.TimeStamp(c.Last) + 1),
-			})
-		}
+		w.history(ctx, HistoryChange{
+			Key:       b.Key,
+			TimeRange: start.Range(telem.TimeStamp(c.Last) + 1),
+		})
+	}
+	for _, c := range w.commits {
 		w.entry.Add(c)
 		w.logged = append(w.logged, c)
 	}
@@ -1100,7 +1092,6 @@ func (w *logWriter) record(r *keyRange) *logRecord {
 		Last:      int64(r.last),
 		Slots:     rec.commit.Slots[:0],
 	}
-	rec.keys = rec.keys[:0]
 	return rec
 }
 

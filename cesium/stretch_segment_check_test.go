@@ -221,37 +221,91 @@ var _ = Describe("Check: the open segment that a session goes on with", func() {
 		Expect(alignments(ctx)).To(Equal(of))
 	})
 
-	It("Should go on with the stretch when a file size cap sealed the segment of a "+
-		"data channel and not the segment of the clock, and refuse a writer of the "+
-		"data channel alone that starts in its gap, where the clock has no stamp",
-		func(ctx SpecContext) {
-			// Two stamps fill 16 bytes of the clock's segment, and two samples of wide
-			// fill 32 bytes of its segment.
+	// Two stamps fill 16 bytes of the clock's segment, and two samples of wide fill 32
+	// bytes of its segment, so the cap seals only the segment of wide.
+	DescribeTable("Should go on with the stretch of a clock in its open segment, and "+
+		"refuse a writer of a data channel alone that starts between two samples "+
+		"where the clock has no stamp",
+		func(ctx SpecContext, opts ...cesium.Option) {
+			create(ctx, opts...)
+			keys := []cesium.ChannelKey{idx, wide}
+			session(ctx, keys, second(10), second(20))
+			session(ctx, keys, second(34), second(44))
+			of := alignments(ctx)
+			Expect(of).To(HaveLen(4))
+			Expect(of[second(34)]).To(Equal(of[second(10)].AddSamples(2)))
+			Expect(of[second(44)]).To(Equal(of[second(10)].AddSamples(3)))
+			refuse := func() {
+				GinkgoHelper()
+				Expect(db.OpenWriter(ctx, cesium.WriterConfig{
+					Channels: []cesium.ChannelKey{wide},
+					Clock:    idx,
+					Start:    second(27),
+					Bounded:  true,
+				})).Error().To(SatisfyAll(
+					MatchError(domain.ErrWriteConflict),
+					MatchError(ContainSubstring(
+						"writer of key %d starts at %d, inside its stored data",
+						wide,
+						second(27),
+					)),
+				))
+				Expect(alignments(ctx)).To(Equal(of))
+			}
+			refuse()
+			reopen(ctx, opts...)
+			refuse()
+		},
+		Entry("when one segment holds both samples"),
+		Entry(
+			"when a file size cap sealed the segment of the first one",
+			cesium.WithFileSizeCap(32),
+		),
+	)
+
+	DescribeTable("Should store the sample of a data channel alone between two others "+
+		"when the clock has its stamp, and a file size cap sealed the segment of the "+
+		"first one",
+		func(ctx SpecContext, deleted bool) {
 			capped := cesium.WithFileSizeCap(32)
 			create(ctx, capped)
 			keys := []cesium.ChannelKey{idx, wide}
-			session(ctx, keys, second(10), second(11))
-			session(ctx, keys, second(13), second(14))
+			session(ctx, keys, second(10), second(20))
+			if deleted {
+				session(ctx, keys, second(30), second(40))
+				Expect(db.DeleteTimeRange(
+					ctx,
+					[]cesium.ChannelKey{wide},
+					second(30).SpanRange(telem.Second),
+				)).To(Succeed())
+			} else {
+				session(ctx, []cesium.ChannelKey{idx}, second(30))
+				session(ctx, keys, second(40))
+			}
+			seconds := func() []byte {
+				GinkgoHelper()
+				var out []byte
+				for _, s := range MustSucceed(
+					db.Read(ctx, telem.TimeRangeMax, wide),
+				).Get(wide).Series {
+					for i := range int(s.Len()) {
+						out = append(out, s.Data[16*i])
+					}
+				}
+				return out
+			}
+			Expect(seconds()).To(Equal([]byte{10, 20, 40}))
 			of := alignments(ctx)
-			Expect(of).To(HaveLen(4))
-			Expect(of[second(13)]).To(Equal(of[second(10)].AddSamples(2)))
-			Expect(of[second(14)]).To(Equal(of[second(10)].AddSamples(3)))
-			// The data pointer of wide reaches over the gap.
-			Expect(db.OpenWriter(ctx, cesium.WriterConfig{
-				Channels: []cesium.ChannelKey{wide},
-				Clock:    idx,
-				Start:    second(12),
-				Bounded:  true,
-			})).Error().To(SatisfyAll(
-				MatchError(domain.ErrWriteConflict),
-				MatchError(ContainSubstring(
-					"writer of key %d starts at %d, inside its stored data",
-					wide,
-					second(12),
-				)),
-			))
+			w := writerAt(ctx, []cesium.ChannelKey{wide}, second(30), true)
+			commit(ctx, w, []cesium.ChannelKey{wide}, second(30))
+			Expect(w.Close()).To(Succeed())
+			Expect(seconds()).To(Equal([]byte{10, 20, 30, 40}))
 			Expect(alignments(ctx)).To(Equal(of))
 			reopen(ctx, capped)
+			Expect(seconds()).To(Equal([]byte{10, 20, 30, 40}))
 			Expect(alignments(ctx)).To(Equal(of))
-		})
+		},
+		Entry("after a delete of it", true),
+		Entry("after a session of the clock alone", false),
+	)
 })
