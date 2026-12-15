@@ -589,8 +589,9 @@ export class HTTPClient
       decoded = errors.decode(this.encoder.decode(data, errors.payloadZ));
     } catch (e) {
       const err = errors.fromUnknown(e);
-      return new Error(
+      return new HTTPStatusError(
         `[freighter] - failed to decode error: ${httpRes.statusText}: ${err.message}`,
+        httpRes.status,
         { cause: e },
       );
     }

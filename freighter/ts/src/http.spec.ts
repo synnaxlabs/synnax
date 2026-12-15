@@ -20,6 +20,7 @@ import {
   type FetchResponse,
   HTTPClient,
   HTTPStatusError,
+  Interrupted,
   NoTLS,
   REQUEST_SIZE_LIMIT,
   RequestTooLarge,
@@ -60,7 +61,10 @@ const answering = (status: number, statusText: string, body: unknown): HTTPClien
         status,
         statusText,
         body: null,
-        arrayBuffer: async () => encodeJSON(body).buffer,
+        arrayBuffer: async () =>
+          typeof body === "string"
+            ? new TextEncoder().encode(body).buffer
+            : encodeJSON(body).buffer,
       }),
       dial: async () => {
         throw new Error("no dial");
@@ -85,7 +89,29 @@ describe("http", () => {
     await expect(send).rejects.toMatchObject({ status: 404 });
   });
 
+  test("keeps the service error of HTTP 400", async () => {
+    const c = answering(400, "Bad Request", {
+      type: "freighter.interrupted",
+      data: "stopped",
+    });
+    await expect(c.send("/echo", {}, messageZ, messageZ)).rejects.toBeInstanceOf(
+      Interrupted,
+    );
+  });
+
   describe("an HTTP status with no error that the client decodes", () => {
+    test.each(["", "<html>Bad Request</html>", "{", { message: "Invalid input" }])(
+      "keeps HTTP 400 and the decode error for %j",
+      async (body) => {
+        const c = answering(400, "Bad Request", body);
+        const err = await c
+          .upload("/echo", encodeJSON({}), { encoding: "JSON" }, messageZ)
+          .catch((e: unknown) => e);
+        expect(err).toBeInstanceOf(HTTPStatusError);
+        expect(err).toMatchObject({ status: 400, cause: expect.any(Error) });
+      },
+    );
+
     test.each([
       [500, "Internal Server Error", {}],
       [400, "Bad Request", { type: "nil", data: "" }],

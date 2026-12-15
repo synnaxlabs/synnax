@@ -158,17 +158,20 @@ def _answering(host: str, res: bytes) -> Generator[tuple[URL, list[int]]]:
     listener.close()
 
 
+def _bad_request(body: bytes) -> bytes:
+    return (
+        b"HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\n"
+        + f"Content-Length: {len(body)}\r\nConnection: close\r\n\r\n".encode()
+        + body
+    )
+
+
 @pytest.fixture
 def interrupting_server(host: str) -> Generator[tuple[URL, list[int]]]:
     """A server that answers each request with an interrupted error. The list counts
     the requests it receives."""
     body = json.dumps({"type": "freighter.interrupted", "data": "stopped"}).encode()
-    res = (
-        b"HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\n"
-        + f"Content-Length: {len(body)}\r\nConnection: close\r\n\r\n".encode()
-        + body
-    )
-    with _answering(host, res) as served:
+    with _answering(host, _bad_request(body)) as served:
         yield served
 
 
@@ -182,7 +185,7 @@ def status_server(host: str, request: pytest.FixtureRequest) -> Generator[URL]:
         yield url
 
 
-@pytest.mark.parametrize("status_server", [500], indirect=True)
+@pytest.mark.parametrize("status_server", [400, 500], indirect=True)
 class TestStatus:
     def test_send(self, status_server: URL, request: pytest.FixtureRequest) -> None:
         """Should raise HTTPStatusError with the status of an answer that holds no
@@ -202,6 +205,19 @@ class TestStatus:
         with pytest.raises(freighter.HTTPStatusError) as exc:
             client.upload("/upload", path, Message)
         assert exc.value.status == request.node.callspec.params["status_server"]
+
+
+@pytest.mark.parametrize(
+    "body", [b"<html>Bad Request</html>", b"{", b'{"type":"nil","data":""}']
+)
+def test_bad_request_without_service_error(host: str, body: bytes) -> None:
+    """Should keep HTTP 400 when the response carries no service error."""
+    with _answering(host, _bad_request(body)) as (url, received):
+        client = create_http_client(url)
+        with pytest.raises(freighter.HTTPStatusError) as exc:
+            client.send("/echo", Message(id=1, message="hello"), Message)
+        assert exc.value.status == 400
+        assert len(received) == 1
 
 
 @pytest.mark.parametrize("status_server", [413], indirect=True)
