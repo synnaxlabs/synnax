@@ -444,7 +444,7 @@ func (c *keyEntry) overlaps(
 	if durableView {
 		return Pointer{}, false
 	}
-	i := c.after(last)
+	i := after(c.order, last)
 	if i == 0 || i == len(c.order) {
 		return Pointer{}, false
 	}
@@ -454,16 +454,6 @@ func (c *keyEntry) overlaps(
 	}
 	p.First = prev.Last + 1
 	return p, true
-}
-
-// after returns the position in the visible time order of c of the first pointer whose
-// First is after t.
-func (c *keyEntry) after(t telem.TimeStamp) int {
-	i, found := slices.BinarySearchFunc(c.order, t, byFirst)
-	if found {
-		i++
-	}
-	return i
 }
 
 // visible returns the visible pointer that r names.
@@ -496,7 +486,7 @@ func grow(
 	from, to, samples uint32,
 ) (Pointer, bool) {
 	if p, ok := ptrs.Last(); ok {
-		if p.Alignment.AddSamples(p.Samples) == alignment && p.Offset+p.Length == from {
+		if p.next() == alignment && p.Offset+p.Length == from {
 			p.Last = last
 			p.Length += to - from
 			p.Samples += samples

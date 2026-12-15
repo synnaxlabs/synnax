@@ -410,7 +410,7 @@ func (s *State) takeOverKey(w *Writer, key uint32, t uint8, start telem.TimeStam
 // endsAt returns true when the last pointer of seg ends right before the alignment a.
 func endsAt(seg Segment, a telem.Alignment) bool {
 	p, ok := seg.Pointers.Last()
-	return ok && p.Alignment.AddSamples(p.Samples) == a
+	return ok && p.next() == a
 }
 
 // endsBefore returns true when the last stamp of seg is before at, or seg has none.
