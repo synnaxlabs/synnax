@@ -159,44 +159,47 @@ var _ = Describe("Calculation status checks", func() {
 	// The output of a calculation is virtual. A subject that cannot read the
 	// calculation must get the same answer from each filter as one that can, or the
 	// filters tell it what the access check hides.
-	It("Should filter a hidden calculation's output as it does for its owner", func(
-		ctx SpecContext,
-	) {
-		owner := newUser(ctx, "virtual-owner-", access.AllActions, ownerObjects...)
-		input := createChannel(ctx, telem.Float32T)
-		c := createAs(ctx, owner, input)
-		reader := newUser(
-			ctx,
-			"virtual-reader-",
-			[]access.Action{access.ActionRetrieve},
-			resource.ID{Type: resource.TypeChannel},
-		)
-		keys := func(subject user.User, where channel.Where) []channel.Key {
-			GinkgoHelper()
+	DescribeTable(
+		"Should filter a hidden calculation's output as it does for its owner",
+		func(ctx SpecContext, where channel.Where, matches bool) {
+			owner := newUser(ctx, "virtual-owner-", access.AllActions, ownerObjects...)
+			input := createChannel(ctx, telem.Float32T)
+			c := createAs(ctx, owner, input)
+			reader := newUser(
+				ctx,
+				"virtual-reader-",
+				[]access.Action{access.ActionRetrieve},
+				resource.ID{Type: resource.TypeChannel},
+			)
 			where.Key = &filter.Set[channel.Key]{Eq: &c.Output}
-			res := MustSucceed(retrieveChannels(
-				AuthedCtx(ctx, subject),
-				apichannel.RetrieveRequest{Where: &where},
-			))
-			out := make([]channel.Key, len(res.Channels))
-			for i, ch := range res.Channels {
-				out[i] = ch.Key
+			keys := func(subject user.User) []channel.Key {
+				GinkgoHelper()
+				res := MustSucceed(retrieveChannels(
+					AuthedCtx(ctx, subject),
+					apichannel.RetrieveRequest{Where: &where},
+				))
+				out := make([]channel.Key, len(res.Channels))
+				for i, ch := range res.Channels {
+					out[i] = ch.Key
+				}
+				return out
 			}
-			return out
-		}
-		for _, f := range []struct {
-			where channel.Where
-			want  []channel.Key
-		}{
-			{channel.Where{Virtual: new(true)}, []channel.Key{c.Output}},
-			{channel.Where{Virtual: new(false)}, []channel.Key{}},
-			{channel.Where{Calculated: new(true)}, []channel.Key{c.Output}},
-			{channel.Where{Calculated: new(false)}, []channel.Key{}},
-		} {
-			Expect(keys(owner, f.where)).To(Equal(f.want), "%+v", f.where)
-			Expect(keys(reader, f.where)).To(Equal(f.want), "%+v", f.where)
-		}
-	})
+			want := []channel.Key{}
+			if matches {
+				want = []channel.Key{c.Output}
+			}
+			Expect(keys(owner)).To(Equal(want), "the owner")
+			Expect(keys(reader)).To(Equal(want), "a subject that cannot read it")
+		},
+		Entry("when it asks for virtual channels",
+			channel.Where{Virtual: new(true)}, true),
+		Entry("when it asks for channels that are not virtual",
+			channel.Where{Virtual: new(false)}, false),
+		Entry("when it asks for calculated channels",
+			channel.Where{Calculated: new(true)}, true),
+		Entry("when it asks for channels that are not calculated",
+			channel.Where{Calculated: new(false)}, false),
+	)
 })
 
 // retrieveChannelAs retrieves the channel with key through the channel API as subject.
