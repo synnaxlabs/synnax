@@ -414,9 +414,11 @@ void Rack::run(x::args::Parser &args, const std::function<void()> &on_shutdown) 
     const auto rt_manager = std::make_shared<x::thread::rt::Manager>();
     const auto gate = cfg.hold.gate;
     cfg.hold.client = cfg.new_client();
+    // One login, so a renewed API key reaches both clients.
     const auto client = std::make_shared<synnax::Synnax>(
         cfg.connection,
-        std::vector<std::shared_ptr<freighter::Middleware>>{gate}
+        std::vector<std::shared_ptr<freighter::Middleware>>{gate},
+        cfg.hold.client->auth
     );
     auto outbox = open_outbox(cfg, client);
     // A Driver that logs in with a password has no key to renew.
@@ -428,9 +430,10 @@ void Rack::run(x::args::Parser &args, const std::function<void()> &on_shutdown) 
                 conn.api_key = token;
                 return Config::save_api_key(args, conn);
             };
+        // The gate can hold calls for days, so the renewer uses the client without it.
         renewer = std::make_shared<key::Renewer>(
             cfg.key_renewal,
-            client,
+            cfg.hold.client,
             std::move(save),
             cfg.api_key_alert
         );
