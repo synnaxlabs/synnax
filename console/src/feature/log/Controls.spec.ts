@@ -11,7 +11,7 @@ import { DataType, log } from "@synnaxlabs/client";
 import { RoleClients } from "@synnaxlabs/client/testutil";
 import { MAIN_WINDOW } from "@synnaxlabs/drift";
 import { aether } from "@synnaxlabs/pluto/ether";
-import { id, sleep, TimeSpan } from "@synnaxlabs/x";
+import { id } from "@synnaxlabs/x";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { createElement, type ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -192,10 +192,16 @@ describe("log/Controls search", () => {
     }
     await renderLog(Content, { additionalRegistry: { [Reading.TYPE]: Reading } });
     await openSearch("err");
-    fireEvent.keyDown(screen.getByLabelText("Search text"), { key: "Enter" });
-    await sleep.sleep(TimeSpan.milliseconds(100));
-    expect(screen.queryByText("Reading stored lines")).toBeNull();
-    expect(await screen.findByText("Reading stored lines")).toBeDefined();
+    vi.useFakeTimers();
+    try {
+      fireEvent.keyDown(screen.getByLabelText("Search text"), { key: "Enter" });
+      await act(async () => await vi.advanceTimersByTimeAsync(150));
+      expect(screen.queryByText("Reading stored lines")).toBeNull();
+      await act(async () => await vi.advanceTimersByTimeAsync(100));
+      expect(screen.queryByText("Reading stored lines")).not.toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("should show while a jump reads stored lines", async () => {
