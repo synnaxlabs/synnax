@@ -17,7 +17,6 @@ import (
 	"github.com/antlr4-go/antlr/v4"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
-	"github.com/synnaxlabs/x/set"
 	"go.lsp.dev/protocol"
 )
 
@@ -41,9 +40,17 @@ func fieldDeclaration(sym *symbol.Symbol) parser.IStructFieldContext {
 	}
 	head, name, _ := strings.Cut(sym.Name, ".")
 	decl := sym.Parent.FindChild(head).Struct
-	ast, ok := decl.AST.(parser.IStructDeclarationContext)
 	// The declaration of a struct of a module is in the text of the module.
-	if !ok || decl.Root() != sym.Root() {
+	if decl.Root() != sym.Root() {
+		return nil
+	}
+	return structFieldNode(decl, name)
+}
+
+// structFieldNode returns the node that declares the field name of the struct decl.
+func structFieldNode(decl *symbol.Symbol, name string) parser.IStructFieldContext {
+	ast, ok := decl.AST.(parser.IStructDeclarationContext)
+	if !ok {
 		return nil
 	}
 	for _, field := range ast.AllStructField() {
@@ -52,6 +59,36 @@ func fieldDeclaration(sym *symbol.Symbol) parser.IStructFieldContext {
 		}
 	}
 	return nil
+}
+
+// valueField returns the struct and the field that the name at pos gives a value.
+func (d *document) valueField(
+	ctx context.Context,
+	pos protocol.Position,
+) (*symbol.Symbol, string) {
+	if d.IR.Symbols == nil {
+		return nil, ""
+	}
+	scope := d.findScopeAtPosition(pos)
+	if scope == nil {
+		return nil, ""
+	}
+	tokens := d.tokens.of(d.displayContent()).tokens
+	for idx, name := range structIdents(tokens) {
+		if name.Head == "" || !holds(tokenRange(tokens[idx]), pos) {
+			continue
+		}
+		field := tokens[idx].GetText()
+		decl, err := scope.ResolveName(ctx, name, symbol.WithoutUsageTracking)
+		if err != nil || decl.Kind != symbol.KindStruct {
+			return nil, ""
+		}
+		if _, ok := decl.Type.Inputs.Get(field); !ok {
+			return nil, ""
+		}
+		return decl, field
+	}
+	return nil, ""
 }
 
 // structSource returns the declaration of the struct decl, one field for each line.
@@ -122,14 +159,18 @@ func structTypeCompletions(
 	return items
 }
 
-// structIdents returns the index of each field name of a struct in tokens.
-func structIdents(tokens []antlr.Token) set.Set[int] {
+// structIdents maps the index of each field name in tokens to the struct of its value.
+func structIdents(tokens []antlr.Token) map[int]parser.Name {
 	const (
 		other = iota
 		declaration
 		value
 	)
-	fields := make(set.Set[int])
+	type brace struct {
+		kind int
+		name parser.Name
+	}
+	fields := make(map[int]parser.Name)
 	marked := slices.Clone(tokens)
 	parser.MarkStructBraces(marked)
 	// visible holds the index of each token that the parser reads.
@@ -145,20 +186,29 @@ func structIdents(tokens []antlr.Token) set.Set[int] {
 		}
 		return tokens[visible[v]].GetTokenType()
 	}
-	var open []int
+	var open []brace
 	for v, idx := range visible {
 		switch tokens[idx].GetTokenType() {
 		case parser.ArcLexerLBRACE:
-			kind := other
+			b := brace{kind: other}
 			if marked[idx].GetTokenType() == parser.ArcParserSTRUCT_LBRACE {
-				kind = value
+				segments := []string{tokens[visible[v-1]].GetText()}
+				for i := v - 2; typeOf(i) == parser.ArcLexerDOT &&
+					typeOf(i-1) == parser.ArcLexerIDENTIFIER; i -= 2 {
+					segments = append(
+						[]string{tokens[visible[i-1]].GetText()}, segments...,
+					)
+				}
+				b = brace{kind: value, name: parser.Name{
+					Head: segments[0], Tail: strings.Join(segments[1:], "."),
+				}}
 			} else if typeOf(v-1) == parser.ArcLexerIDENTIFIER &&
 				typeOf(v-2) == parser.ArcLexerSTRUCT {
-				kind = declaration
+				b.kind = declaration
 			}
-			open = append(open, kind)
+			open = append(open, b)
 		case parser.ArcLexerLPAREN, parser.ArcLexerLBRACKET:
-			open = append(open, other)
+			open = append(open, brace{kind: other})
 		case parser.ArcLexerRBRACE, parser.ArcLexerRPAREN, parser.ArcLexerRBRACKET:
 			if len(open) > 0 {
 				open = open[:len(open)-1]
@@ -167,14 +217,14 @@ func structIdents(tokens []antlr.Token) set.Set[int] {
 			if len(open) == 0 {
 				continue
 			}
-			inValue := open[len(open)-1] == value &&
+			top := open[len(open)-1]
+			inValue := top.kind == value &&
 				typeOf(v+1) == parser.ArcLexerASSIGN &&
 				(typeOf(v-1) == parser.ArcLexerLBRACE ||
 					typeOf(v-1) == parser.ArcLexerCOMMA)
-			inDeclaration := open[len(open)-1] == declaration &&
-				isTypeToken(typeOf(v+1))
+			inDeclaration := top.kind == declaration && isTypeToken(typeOf(v+1))
 			if inValue || inDeclaration {
-				fields.Add(idx)
+				fields[idx] = top.name
 			}
 		}
 	}

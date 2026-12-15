@@ -59,6 +59,18 @@ func (s *Server) Hover(
 	}
 
 	displayContent := d.displayContent()
+	if decl, field := d.valueField(ctx, params.Position); decl != nil {
+		param, _ := decl.Type.Inputs.Get(field)
+		return &protocol.Hover{
+			Contents: &protocol.MarkupContent{
+				Kind: protocol.MarkupKindMarkdown,
+				Value: doc.New(
+					doc.TitleWithKind(field, "Field"),
+					doc.Detail("Type", param.Type.String(), true),
+				).Render(),
+			},
+		}, nil
+	}
 	// A dotted name is a channel or a member of an imported module, which the word
 	// hovers. A segment alone names neither.
 	if p, ok := d.pathAt(params.Position); ok {

@@ -102,6 +102,7 @@ var _ = Describe("Structs", func() {
 		Entry("a struct parameter in a field path", 6, 11, "Struct Parameter"),
 		Entry("a field of a struct parameter", 6, 14, "t.limit", "Field", "f32"),
 		Entry("a field of a struct variable", 8, 14, "tank_a.limit", "Field", "f32"),
+		Entry("a field name in a struct value", 4, 27, "limit", "Field", "f32"),
 	)
 
 	DescribeTable("Should go to",
@@ -123,6 +124,10 @@ var _ = Describe("Structs", func() {
 			End:   protocol.Position{Line: 2, Character: 9},
 		}),
 		Entry("the field from a field of a struct variable", 8, 14, protocol.Range{
+			Start: protocol.Position{Line: 2, Character: 4},
+			End:   protocol.Position{Line: 2, Character: 9},
+		}),
+		Entry("the field from a field name in a struct value", 4, 27, protocol.Range{
 			Start: protocol.Position{Line: 2, Character: 4},
 			End:   protocol.Position{Line: 2, Character: 9},
 		}),

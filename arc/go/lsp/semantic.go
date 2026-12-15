@@ -128,7 +128,7 @@ func extractSemanticTokens(
 		if isRoutingKey(allTokens, i) {
 			continue
 		}
-		if structFields.Contains(i) {
+		if _, isField := structFields[i]; isField {
 			tokens = appendTokenPerLine(tokens, t, semanticTokenTypeParameter)
 			continue
 		}
