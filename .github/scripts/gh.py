@@ -21,3 +21,6 @@ def api(*args: str, retry: bool = True) -> str:
     return subprocess.run(
         [*cmd, *args], check=True, stdout=subprocess.PIPE, text=True
     ).stdout
+
+
+# Throwaway probe of #11777.
