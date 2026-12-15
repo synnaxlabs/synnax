@@ -111,10 +111,10 @@ type Config struct {
 	//
 	// [OPTIONAL]
 	OnCovered func(sequence uint64)
-	// OnFailed gets the error that fails the log, once, when the log fails, such as a
-	// failed sync or the end of the context of Run. It also gets a failure that no
-	// entry waits for. It runs on the step of the owner or on Run, and must return at
-	// once. A nil OnFailed gets nothing.
+	// OnFailed gets the fault that fails the log, such as a failed sync, once, when the
+	// log fails, also when no entry waits for it. The end of the context of Run fails
+	// the log without it. It runs on the step of the owner, and must return at once. A
+	// nil OnFailed gets nothing.
 	//
 	// [OPTIONAL]
 	OnFailed func(err error)
@@ -468,7 +468,7 @@ func (l *Log) Run(ctx context.Context) error {
 	for {
 		select {
 		case <-ctx.Done():
-			l.fail(ctx.Err())
+			l.stop(ctx.Err())
 			return ctx.Err()
 		case <-l.wake:
 		}
@@ -668,9 +668,17 @@ func (l *Log) failure() error {
 	return l.mu.err
 }
 
-// fail fails the log with err and every queued entry. Only the first failure reaches
-// OnFailed.
+// fail fails the log with err, a fault of its storage, and every queued entry. The
+// first failure of the log goes to OnFailed.
 func (l *Log) fail(err error) {
+	if l.stop(err) && l.cfg.OnFailed != nil {
+		l.cfg.OnFailed(l.failure())
+	}
+}
+
+// stop fails the log with err and every queued entry, and reports whether err is the
+// first failure of the log.
+func (l *Log) stop(err error) bool {
 	l.mu.Lock()
 	first := l.mu.err == nil
 	if first {
@@ -683,12 +691,10 @@ func (l *Log) fail(err error) {
 	failed, queue := l.mu.err, l.mu.queue
 	l.mu.queue = nil
 	l.mu.Unlock()
-	if first && l.cfg.OnFailed != nil {
-		l.cfg.OnFailed(failed)
-	}
 	for _, p := range queue {
 		l.refuse(p, failed)
 	}
+	return first
 }
 
 // Close refuses new entries, waits for Run to write the queued ones and a mark, and

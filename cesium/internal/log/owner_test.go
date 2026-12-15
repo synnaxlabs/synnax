@@ -962,7 +962,7 @@ var _ = Describe("Log", func() {
 				go func() { ran <- l.Run(ctx) }()
 				cancel()
 				Eventually(ran).Should(Receive(MatchError(context.Canceled)))
-				Expect(hook.failures()).To(ConsistOf(MatchError(context.Canceled)))
+				Expect(hook.failures()).To(BeEmpty())
 				Expect(l.Append(of(&log.Drop{Key: 1})).Wait()).Error().
 					To(MatchError(context.Canceled))
 				Expect(l.Close()).To(MatchError(context.Canceled))
