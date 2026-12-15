@@ -108,11 +108,15 @@ type Config struct {
 	// after it is durable and shares no block with it, so no crash cuts it. It gets a
 	// sequence after each sync, on the step of the owner, and must not block on the
 	// log. A nil OnCovered gets nothing.
+	//
+	// [OPTIONAL]
 	OnCovered func(sequence uint64)
-	// OnFailed gets the error that fails the log, once, when the log fails: a failed
-	// sync, or the end of the context of Run. It also gets a failure that no entry
-	// waits for. It runs on the step of the owner or on Run, and must return at once. A
-	// nil OnFailed gets nothing.
+	// OnFailed gets the error that fails the log, once, when the log fails, such as a
+	// failed sync or the end of the context of Run. It also gets a failure that no
+	// entry waits for. It runs on the step of the owner or on Run, and must return at
+	// once. A nil OnFailed gets nothing.
+	//
+	// [OPTIONAL]
 	OnFailed func(err error)
 	// Prepare asks for the file of the log of generation next and returns at once. The
 	// hook later answers with Log.Prepared.

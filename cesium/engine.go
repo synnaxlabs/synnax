@@ -352,8 +352,8 @@ func (e *engine) durable(sequence uint64, records []log.Record) {
 	}
 }
 
-// logFailed hands a failed sync of the log to the error handler when the sync fails,
-// also when no entry waits for it, since no write is durable after it until a restart.
+// logFailed hands a failed sync of the log to the error handler, since no write is
+// durable after it until a restart.
 func (e *engine) logFailed(err error) {
 	if errors.Is(err, log.ErrSyncFailed) {
 		e.errorHandler(errors.Wrap(

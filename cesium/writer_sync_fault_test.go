@@ -596,12 +596,12 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 })
 
 // syncFaults are the faults that a syncFaultFS injects while each is set: a failed
-// SyncDir, a failed Sync of a log file, which also zeros the writes since the last sync
-// when lose is set, a failed Sync of a segment or head file, a full disk for writes of
-// segment files or log files, and a failed Remove of a segment file or a log file.
-// synced counts each SyncDir that passes. segmentHold holds each Sync of a segment
-// file, before its fault, while it holds an armed syncHold. logHold does the same for
-// the first log file.
+// SyncDir, a failed Sync of a log file or of the marks alone in it, which also zeros
+// the writes since the last sync when lose is set, a failed Sync of a segment or head
+// file, a full disk for writes of segment files or log files, and a failed Remove of a
+// segment file or a log file. synced counts each SyncDir that passes. segmentHold holds
+// each Sync of a segment file, before its fault, while it holds an armed syncHold.
+// logHold does the same for the first log file.
 type syncFaults struct {
 	dirs, logSyncs, markSyncs, segmentSyncs, headSyncs, lose atomic.Bool
 	segmentsFull, logFull, segmentRemoves, logRemoves        atomic.Bool
