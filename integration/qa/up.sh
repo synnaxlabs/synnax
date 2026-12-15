@@ -87,8 +87,13 @@ with p() as pw: print(pw.chromium.executable_path)")
 flags=(--headless=new --remote-debugging-port="$QA_CDP_PORT"
     --user-data-dir="$QA_DIR/chromium" "--window-size=1440,900"
     --enable-unsafe-swiftshader --no-first-run --no-default-browser-check)
-# Chromium refuses to start its sandbox as root.
-if [ "$(id -u)" = 0 ]; then flags+=(--no-sandbox); fi
+# Chromium aborts when it cannot make its sandbox: as root, and where AppArmor refuses
+# user namespaces to programs without a profile, as Ubuntu 24.04 does. This browser opens
+# only the local Console, so it runs without the sandbox there.
+userns=/proc/sys/kernel/apparmor_restrict_unprivileged_userns
+if [ "$(id -u)" = 0 ] || [ "$(cat "$userns" 2> /dev/null)" = 1 ]; then
+    flags+=(--no-sandbox)
+fi
 nohup "$chromium" "${flags[@]}" > "$QA_DIR/chromium.log" 2>&1 &
 echo $! >> "$QA_DIR/pids"
 wait_port "$QA_CDP_PORT" || {
