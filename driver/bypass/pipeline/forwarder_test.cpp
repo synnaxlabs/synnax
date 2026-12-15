@@ -2054,6 +2054,8 @@ class ForwarderSpoolTest : public ::testing::Test {
 protected:
     std::filesystem::path dir;
     std::shared_ptr<spool::Spool> spool;
+    /// @brief a budget that each queued frame holds until the spool has it.
+    const std::shared_ptr<Budget> budget = std::make_shared<Budget>(1 << 20);
 
     void SetUp() override {
         this->dir = std::filesystem::temp_directory_path() /
@@ -2500,7 +2502,8 @@ TEST_F(ForwarderSpoolTest, WaitsForAnotherWriterThatHoldsTheRangeOfAnOutage) {
     Forwarder forwarder(
         server,
         {.channels = {1}},
-        {.held_wait = x::telem::HOUR,
+        {.budget = this->budget,
+         .held_wait = x::telem::HOUR,
          .warn = record(warnings),
          .breaker = {.base_interval = x::telem::MILLISECOND},
          .spool = this->spool,
@@ -2509,7 +2512,7 @@ TEST_F(ForwarderSpoolTest, WaitsForAnotherWriterThatHoldsTheRangeOfAnOutage) {
     x::defer::defer release([&server] { server->allow(1000); });
     for (int i = 0; i < 3; i++)
         ASSERT_NIL(forwarder.write(stamped(static_cast<float>(i))));
-    ASSERT_EVENTUALLY_TRUE(std::filesystem::exists(this->dir / "0.seg"));
+    ASSERT_EVENTUALLY_EQ(this->budget->used(), 0);
     server->held_range = true;
     server->allow(1000);
     server->restore();
@@ -2534,7 +2537,8 @@ TEST_F(ForwarderSpoolTest, DropsOnlyTheHeldFramesOfAnOutage) {
     Forwarder forwarder(
         server,
         {.channels = {1}},
-        {.drop_report_interval = x::telem::HOUR,
+        {.budget = this->budget,
+         .drop_report_interval = x::telem::HOUR,
          .held_wait = x::telem::MINUTE,
          .warn = record(warnings),
          .breaker = {.base_interval = x::telem::MILLISECOND},
@@ -2545,7 +2549,7 @@ TEST_F(ForwarderSpoolTest, DropsOnlyTheHeldFramesOfAnOutage) {
     x::defer::defer release([&server] { server->allow(1000); });
     for (int i = 0; i < 6; i++)
         ASSERT_NIL(forwarder.write(stamped(static_cast<float>(i))));
-    ASSERT_EVENTUALLY_TRUE(std::filesystem::exists(this->dir / "0.seg"));
+    ASSERT_EVENTUALLY_EQ(this->budget->used(), 0);
     server->held_values = {2, 3};
     server->allow(1000);
     server->restore();
@@ -2609,7 +2613,8 @@ TEST_F(ForwarderSpoolTest, WaitsAgainForAHoldOfALaterOutage) {
     Forwarder forwarder(
         server,
         {.channels = {1}},
-        {.drop_report_interval = x::telem::HOUR,
+        {.budget = this->budget,
+         .drop_report_interval = x::telem::HOUR,
          .held_wait = x::telem::MINUTE,
          .warn = record(warnings),
          .breaker = {.base_interval = x::telem::MILLISECOND},
@@ -2620,7 +2625,7 @@ TEST_F(ForwarderSpoolTest, WaitsAgainForAHoldOfALaterOutage) {
     x::defer::defer release([&server] { server->allow(1000); });
     for (int i = 0; i < 3; i++)
         ASSERT_NIL(forwarder.write(stamped(static_cast<float>(i))));
-    ASSERT_EVENTUALLY_TRUE(std::filesystem::exists(this->dir / "0.seg"));
+    ASSERT_EVENTUALLY_EQ(this->budget->used(), 0);
     server->held_range = true;
     server->allow(1000);
     server->restore();
@@ -2687,14 +2692,15 @@ TEST_F(ForwarderSpoolTest, StartsAnOutageReplayAtItsFirstFrame) {
     Forwarder forwarder(
         server,
         {.channels = {1}},
-        {.breaker = {.base_interval = x::telem::MILLISECOND},
+        {.budget = this->budget,
+         .breaker = {.base_interval = x::telem::MILLISECOND},
          .spool = this->spool,
          .segment_header = segment_header()}
     );
     x::defer::defer release([&server] { server->allow(1000); });
     for (int i = 0; i < 3; i++)
         ASSERT_NIL(forwarder.write(stamped(static_cast<float>(i))));
-    ASSERT_EVENTUALLY_TRUE(std::filesystem::exists(this->dir / "0.seg"));
+    ASSERT_EVENTUALLY_EQ(this->budget->used(), 0);
     server->restore();
     server->allow(1000);
     ASSERT_EVENTUALLY_EQ(server->written.load(), 3);
@@ -6812,7 +6818,8 @@ TEST_F(ForwarderSpoolTest, SkipsTheFrameOfAReplayWhoseCommitTheCoreRefuses) {
     Forwarder forwarder(
         core,
         {.channels = {1}, .subject = {.key = "task", .name = "task"}},
-        {.warn = record(warnings),
+        {.budget = this->budget,
+         .warn = record(warnings),
          .breaker = {.base_interval = x::telem::HOUR},
          .spool = this->spool,
          .segment_header = header_of({1})}
@@ -6822,17 +6829,18 @@ TEST_F(ForwarderSpoolTest, SkipsTheFrameOfAReplayWhoseCommitTheCoreRefuses) {
         ASSERT_NIL(
             forwarder.write(at(static_cast<float>(i), base + x::telem::MILLISECOND * i))
         );
-    ASSERT_EVENTUALLY_TRUE(marked(*this->spool, 1));
+    ASSERT_EVENTUALLY_EQ(this->budget->used(), 0);
     // The commit of the replay, then the commit of its first frame alone.
     core->refuse_commits = 2;
     core->down = false;
     ASSERT_TRUE(forwarder.retry());
-    ASSERT_EVENTUALLY_EQ(core->taken().size(), 2);
+    // The first replay also takes frames before the Core refuses its commit.
+    ASSERT_EVENTUALLY_TRUE((core->taken() == std::vector<float>{2, 3}));
     ASSERT_NIL(forwarder.write(at(4, x::telem::Timestamp::now())));
     ASSERT_EVENTUALLY_EQ(core->taken().size(), 3);
     ASSERT_EQ(core->taken(), (std::vector<float>{2, 3, 4}));
     ASSERT_EQ(forwarder.dropped().refused, 1);
-    ASSERT_TRUE(warned(*warnings, "The Core refused frames"));
+    ASSERT_EVENTUALLY_TRUE(warned(*warnings, "The Core refused frames"));
     ASSERT_NIL(forwarder.close());
 }
 
