@@ -956,7 +956,8 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
   }
 
   /**
-   * Removes the pending entries with the dispatch keys, which the Core did not apply.
+   * Removes the pending entries with the dispatch keys, which the Core did not apply,
+   * and releases the doc when none are left.
    */
   private discard(key: Key, ...dispatchKeys: string[]): void {
     if (
@@ -966,8 +967,8 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
       this.release(key);
   }
 
-  // Removes the pending entries as discard does, and keeps the doc pending when none
-  // are left. Returns whether it removed an entry.
+  // Removes the pending entries with the dispatch keys, but keeps the doc pending when
+  // none are left. Returns whether it removed an entry.
   private withdraw(key: Key, ...dispatchKeys: string[]): boolean {
     const r = this.rebases.get(key);
     if (r == null) return false;
