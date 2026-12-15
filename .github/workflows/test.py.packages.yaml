@@ -228,6 +228,7 @@ jobs:
           docker exec pi useradd --create-home --uid "$(id -u)" pi
 
       - name: Install the client from wheels
+        id: install
         run: |
           docker exec --user pi pi sh -euc '
             python3 -m venv ~/venv
@@ -241,17 +242,26 @@ jobs:
           docker exec --user pi --workdir /synnax/alamos/py pi /home/pi/venv/bin/pytest
 
       - name: Test X
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: docker exec --user pi --workdir /synnax/x/py pi /home/pi/venv/bin/pytest
 
+      # The keep-alive specs race a server thread against a wall clock, and QEMU can
+      # slow the thread down too much.
       - name: Test Freighter
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        env:
+          NATIVE: ${{ steps.cpu.outputs.native }}
         run: |
+          args=(-m "not http and not ws")
+          if [ "$NATIVE" != true ]; then
+            echo "::notice::QEMU runs this job, so it leaves out the keep-alive specs."
+            args+=(--ignore tests/test_keep_alive.py)
+          fi
           docker exec --user pi --workdir /synnax/freighter/py pi \
-            /home/pi/venv/bin/pytest -m "not http and not ws"
+            /home/pi/venv/bin/pytest "${args[@]}"
 
       - name: Test the client
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: |
           docker exec --user pi --workdir /synnax/client/py pi \
             /home/pi/venv/bin/pytest -m "not core"
