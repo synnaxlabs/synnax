@@ -287,8 +287,10 @@ var _ = Describe("Sender", func() {
 				sender.InFrom(senderStream)
 				sender.Flow(sCtx)
 				senderStream.Inlet() <- 2
-				Expect(<-receiverStreams["localhost:2"].Outlet()).To(Equal(2))
-				Expect(<-receiverStreams["localhost:3"].Outlet()).To(Equal(3))
+				Eventually(receiverStreams["localhost:2"].Outlet()).
+					Should(Receive(Equal(2)))
+				Eventually(receiverStreams["localhost:3"].Outlet()).
+					Should(Receive(Equal(3)))
 				senderStream.Close()
 				Expect(sCtx.Wait()).To(Succeed())
 			})
