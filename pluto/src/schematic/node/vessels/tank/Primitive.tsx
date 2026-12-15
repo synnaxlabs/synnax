@@ -50,6 +50,7 @@ import {
   length,
   ring,
 } from "@/schematic/node/vessels/tank/wall";
+import { port } from "@/schematic/port";
 
 interface RenderProps extends Partial<
   Pick<
@@ -196,9 +197,13 @@ export const Tank = ({
   );
   const middle = inset(outer, strokeWidth / 2);
   const drawn = vessel
-    ? ports.flatMap(({ id, nozzle }) => {
+    ? ports.flatMap(({ id, nozzle, at: point }) => {
         const line = held.get(id);
-        const blind = line == null && nozzle.blind;
+        const blind =
+          line == null &&
+          nozzle.blind &&
+          (held.size === 0 ||
+            !ports.some((p) => held.has(p.id) && port.samePoint(p.at, point)));
         if (line?.tube == null && !blind) return [];
         const { edge, at } = nozzle;
         const along = at * length(dimensions, edge);

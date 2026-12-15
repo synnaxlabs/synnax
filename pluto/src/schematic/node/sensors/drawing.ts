@@ -10,6 +10,7 @@
 import type { schematic } from "@synnaxlabs/client";
 import type { location } from "@synnaxlabs/x";
 
+import { Custom } from "@/schematic/node/common/custom";
 import { Part } from "@/schematic/node/common/part";
 import { Sketch } from "@/schematic/node/common/sketch";
 
@@ -27,14 +28,6 @@ const WIRE = 2;
 /** TRAVEL is how far a displacement sensor's core moves each way from its middle. */
 const TRAVEL = 4;
 
-const GROUND = "var(--pluto-gray-l0)";
-const COLOR = "var(--pluto-symbol-display)";
-/** KEY is the brightest ink of the theme, which a lit mark draws in. */
-const KEY = "var(--pluto-gray-l11)";
-/** REST is the ink of a mark that reads, but less than a lit one. */
-const REST = "var(--pluto-gray-l9)";
-/** QUIET is the ink of a display with nothing on it. */
-const QUIET = "var(--pluto-gray-l7)";
 /** GRILLE is the color of a sintered filter or a sensing face. */
 const GRILLE = "var(--pluto-gray-l8)";
 
@@ -63,8 +56,6 @@ const CLOSED = "pluto-sensor__closed";
 /** LIGHT marks the light of a position switch, which is lit while the switch is
  * made. */
 const LIGHT = "pluto-sensor__light";
-/** SOLID marks the fittings a sensor stands on, which fill in the node's color. */
-const SOLID = "pluto--solid";
 
 const n = (v: number): number => Math.round(v * 100) / 100;
 const rad = (deg: number): number => (deg * Math.PI) / 180;
@@ -134,17 +125,17 @@ const square = (y: number): string => {
     Sketch.stroke(
       `M${n(x0)} ${n(yc)}L${n(x0 + L * Math.cos(rad(deg)))} ` +
         `${n(yc + L * Math.sin(rad(deg)))}`,
-      COLOR,
+      Sketch.COLOR,
       1.2,
       { className: `${CONTACT} ${className}` },
     );
   return (
     F(Sketch.plate(-2.5, y - 4.6, 5, 5, 0.5)) +
     F({ d: Sketch.rounded(0, cy, 15, 15, 3.5), lit: `M-4 ${n(cy - 6.9)}H4` }) +
-    Sketch.fill(Sketch.rounded(0, cy, 10, 10, 2), GROUND) +
+    Sketch.fill(Sketch.rounded(0, cy, 10, 10, 2), Sketch.GROUND) +
     Sketch.stroke(
       `M-4 ${n(yc)}H${n(x0)}M${n(x1)} ${n(yc)}H4M${n(x1)} ${n(yc)}V${n(yc - 2)}`,
-      COLOR,
+      Sketch.COLOR,
       1,
       { className: CONTACT },
     ) +
@@ -165,8 +156,8 @@ const impulse = (a: number, legs: Point[][]): string => {
     .map(([[x], ...rest]) => Sketch.curve([[x, -a + 1.3], ...rest], 3))
     .join("");
   return (
-    Sketch.stroke(walls, COLOR, 3.4, { cap: "butt", className: TUBE_CLASS }) +
-    Sketch.stroke(bores, GROUND, 1.2, { cap: "butt" })
+    Sketch.stroke(walls, Sketch.COLOR, 3.4, { cap: "butt", className: TUBE_CLASS }) +
+    Sketch.stroke(bores, Sketch.GROUND, 1.2, { cap: "butt" })
   );
 };
 
@@ -239,7 +230,7 @@ const LINE = {
       shapes:
         F(Sketch.plate(-1.8, top, 3.6, tip - top - 2, 0.6)) +
         Sketch.fill(Sketch.rounded(0, tip - 2.6, 4.6, 5.6, 1.4), GRILLE) +
-        Sketch.stroke(slots, GROUND, 0.7, { cap: "butt" }) +
+        Sketch.stroke(slots, Sketch.GROUND, 0.7, { cap: "butt" }) +
         F(Sketch.plate(-4.5, -a - 3.2, 9, 3.4, 0.8)) +
         Sketch.head(0, top, READING),
       x0: -8,
@@ -298,7 +289,7 @@ const analyzer = (): Sketch.Sketch => {
         d: Sketch.rounded(0, 0, w, h, 2.5),
         lit: `M${n(-w / 2 + 2)} ${n(-h / 2 + 0.6)}H${n(w / 2 - 2)}`,
       }) +
-      Sketch.fill(Sketch.rounded(-1, -4.6, 34, 16, 2), GROUND) +
+      Sketch.fill(Sketch.rounded(-1, -4.6, 34, 16, 2), Sketch.GROUND) +
       Sketch.display(bars, 1.6, READING),
     x0: -w / 2 - 0.5,
     x1: w / 2 + 0.5,
@@ -333,7 +324,7 @@ const proximity = (): Sketch.Sketch => {
       Sketch.stroke(threads, Sketch.STEEL.edge, 0.8, { cap: "butt" }) +
       Sketch.fill(Sketch.rounded(1.6, 0, 3.2, h - 1, 1), GRILLE) +
       F(Sketch.plate(13, -5.2, 3, 10.4, 0.6), Sketch.plate(24, -5.2, 3, 10.4, 0.6)) +
-      Sketch.fill(Sketch.rounded(31.6, 0, 2.4, 5, 0.8), QUIET, LIGHT),
+      Sketch.fill(Sketch.rounded(31.6, 0, 2.4, 5, 0.8), Sketch.QUIET, LIGHT),
     x0: -46.5,
     x1: 33,
     y0: -18.5,
@@ -361,7 +352,7 @@ const gas = (): Sketch.Sketch => {
         Sketch.plate(x - 3.6, 4, 7.2, 10.4, 1),
       ) +
       Sketch.fill(Sketch.rounded(x, 15.4, 8.6, 3.8, 1.2), GRILLE) +
-      Sketch.stroke(slots, GROUND, 0.8, { cap: "butt" }) +
+      Sketch.stroke(slots, Sketch.GROUND, 0.8, { cap: "butt" }) +
       Sketch.housing(x, 0, READING),
     x0: -10.5,
     x1: x + 8,
@@ -398,14 +389,14 @@ const flame = (): Sketch.Sketch => {
       F(Sketch.plate(2.5, -2, 9, 4, 0.5)) +
       Sketch.group(
         ` transform="translate(13 0) rotate(${TILT})"`,
-        Sketch.stroke(edge(-24) + edge(24), REST, 0.8, {
+        Sketch.stroke(edge(-24) + edge(24), Sketch.REST, 0.8, {
           extra: ' stroke-dasharray="1.5 2.5" opacity="0.6"',
         }) +
           F(Sketch.plate(6.2, 8.6, 5.6, 3.2, 0.6)) +
           F({ d: Sketch.rounded(9.5, 0, 15, 18, 3), lit: "M4.5 -8.4H14.5" }) +
           F(Sketch.plate(16, -10.4, 3.4, 20.8, 1)) +
           Sketch.fill("M19.4 -5.6A2.4 5.6 0 0 1 19.4 5.6Z", GRILLE) +
-          Sketch.stroke("M20.1 -3.4A1.6 4 0 0 1 20.9 -1", KEY, 0.9),
+          Sketch.stroke("M20.1 -3.4A1.6 4 0 0 1 20.9 -1", Sketch.KEY, 0.9),
       ) +
       circle(13, 0, 3.4, solid(Sketch.STEEL)) +
       circle(13, 0, 1.1, ` fill="${Sketch.STEEL.lit}" stroke="none"`),
@@ -444,7 +435,7 @@ const load = (): Sketch.Sketch => {
         d: Sketch.rounded(0, 0, w, h, 2),
         lit: `M${n(-w / 2 + 1.6)} ${n(-h / 2 + 0.6)}H${n(w / 2 - 1.6)}`,
       }) +
-      Sketch.fill(slot(1) + slot(-1), GROUND),
+      Sketch.fill(slot(1) + slot(-1), Sketch.GROUND),
     x0: -26.5,
     x1: 26.5,
     y0: -h / 2 - r - 14.5,
@@ -466,11 +457,11 @@ const strain = (): Sketch.Sketch => {
       B(stub(-24, -20, 24, 20, ["left", "right"])) +
       path(
         Sketch.rounded(0, 0, 28, 14, 1.5),
-        ` fill="${GROUND}" stroke="${BODY.lit}" stroke-width="0.8"`,
+        ` fill="${Sketch.GROUND}" stroke="${BODY.lit}" stroke-width="0.8"`,
       ) +
-      Sketch.stroke(grid, KEY, 0.8) +
-      Sketch.fill(tabs, KEY) +
-      Sketch.stroke("M11.6 0H24", REST, 1, { cap: "butt" }),
+      Sketch.stroke(grid, Sketch.KEY, 0.8) +
+      Sketch.fill(tabs, Sketch.KEY) +
+      Sketch.stroke("M11.6 0H24", Sketch.REST, 1, { cap: "butt" }),
     x0: -24.5,
     x1: 24.5,
     y0: -20.5,
@@ -492,7 +483,7 @@ const accel = (): Sketch.Sketch => ({
     }) +
     F(Sketch.plate(5, -12.2, 4.6, 4.6, 0.8)) +
     F({ d: Sketch.rounded(0, -10, 11, 14, 2), lit: "M-3.6 -16.4H3.6" }) +
-    Sketch.stroke("M0 -5.4V-13.4M-1.9 -11.4L0 -13.4L1.9 -11.4", REST, 1),
+    Sketch.stroke("M0 -5.4V-13.4M-1.9 -11.4L0 -13.4L1.9 -11.4", Sketch.REST, 1),
   x0: -20.5,
   x1: 20.5,
   y0: -17.5,
@@ -549,9 +540,9 @@ const drum = (count: number, r: number, len: number, width: number): string => {
     else back += d;
   }
   return (
-    Sketch.fill(back, KEY, undefined, ' opacity="0.65"') +
+    Sketch.fill(back, Sketch.KEY, undefined, ' opacity="0.65"') +
     path(Sketch.rounded(0, 0, width, 2 * r, 1), solid(Sketch.STEEL)) +
-    Sketch.fill(front, KEY)
+    Sketch.fill(front, Sketch.KEY)
   );
 };
 
@@ -617,7 +608,7 @@ const current = (): Sketch.Sketch => {
   const wire: Sketch.StrokeOptions = { cap: "butt", className: WIRE_CLASS };
   return {
     shapes:
-      Sketch.stroke(`M${-reach} 0H${reach}`, COLOR, WIRE, wire) +
+      Sketch.stroke(`M${-reach} 0H${reach}`, Sketch.COLOR, WIRE, wire) +
       F(Sketch.plate(-4.2, -ry - 5.4, 8.4, 6.4, 1.2)) +
       path(core, `${solid(Sketch.STEEL)} fill-rule="evenodd"`) +
       Sketch.stroke(
@@ -627,9 +618,9 @@ const current = (): Sketch.Sketch => {
       ) +
       Sketch.fill(
         `M${n(ix - 0.4)} ${n(-gap)}H${n(rx + 0.8)}V${n(gap)}H${n(ix - 0.4)}Z`,
-        GROUND,
+        Sketch.GROUND,
       ) +
-      Sketch.stroke(`M${n(ix - 1)} 0H${reach}`, COLOR, WIRE, wire),
+      Sketch.stroke(`M${n(ix - 1)} 0H${reach}`, Sketch.COLOR, WIRE, wire),
     x0: -reach,
     x1: reach,
     y0: -ry - 5.9,
@@ -659,7 +650,7 @@ const voltage = (): Sketch.Sketch => {
         d: Sketch.rounded(0, 0, w, h, 2),
         lit: `M${n(-w / 2 + 2)} ${n(-h / 2 + 0.6)}H${n(w / 2 - 2)}`,
       }) +
-      Sketch.stroke("M-7.5 -4.5H-3.5M-5.5 -6.5V-2.5M-7.5 4.5H-3.5", REST, 1, {
+      Sketch.stroke("M-7.5 -4.5H-3.5M-5.5 -6.5V-2.5M-7.5 4.5H-3.5", Sketch.REST, 1, {
         cap: "butt",
       }),
     x0: -w / 2 - 0.5,
@@ -755,8 +746,8 @@ const bubble = (host: keyof typeof HOSTS) => (): Sketch.Sketch => {
   return {
     shapes:
       F(h.housing) +
-      Sketch.fill(h.face, GROUND) +
-      (h.line == null ? "" : Sketch.stroke(h.line, REST, 1, { cap: "butt" })),
+      Sketch.fill(h.face, Sketch.GROUND) +
+      (h.line == null ? "" : Sketch.stroke(h.line, Sketch.REST, 1, { cap: "butt" })),
     x0: -w - 0.5,
     x1: w + 0.5,
     y0: -v - 0.5,
@@ -803,9 +794,6 @@ const READING_STATES: schematic.symbol.State[] = [
   { type: "number", key: VALUE, name: "Value", bounds: { lower: 0, upper: 100 } },
 ];
 
-const NODE: schematic.symbol.Paint = { type: "node" };
-const ENTRY: schematic.symbol.Paint = { type: "entry", state: "active" };
-
 const when = (value: number): schematic.symbol.Condition => ({
   type: "equals",
   state: "active",
@@ -831,24 +819,24 @@ const looksOf = (
   const parts: schematic.symbol.Part[] = [];
   const looks: schematic.symbol.Look[] = [];
   const has = (className: string): boolean => shapes.includes(className);
-  if (has(SOLID)) {
-    parts.push(part("solid", "Solid", SOLID));
-    looks.push({ key: "solid", part: "solid", fill: NODE });
+  if (has(Custom.SOLID)) {
+    parts.push(part("solid", "Solid", Custom.SOLID));
+    looks.push({ key: "solid", part: "solid", fill: Custom.NODE });
   }
   if (has(TUBE_CLASS)) {
     parts.push(part("tube", "Impulse tubes", TUBE_CLASS));
-    looks.push({ key: "tube", part: "tube", stroke: NODE });
+    looks.push({ key: "tube", part: "tube", stroke: Custom.NODE });
   }
   if (has(WIRE_CLASS)) {
     parts.push(part("wire", "Wire", WIRE_CLASS));
-    looks.push({ key: "wire", part: "wire", stroke: NODE });
+    looks.push({ key: "wire", part: "wire", stroke: Custom.NODE });
   }
   if (has(READING)) {
     parts.push(part("reading", "Reading", READING));
     looks.push({
       key: "reading",
       part: "reading",
-      stroke: NODE,
+      stroke: Custom.NODE,
       motion: { type: "level", state: VALUE, side: "left" },
     });
   }
@@ -873,14 +861,14 @@ const looksOf = (
       part("closed", "Closed blade", CLOSED),
     );
     looks.push(
-      { key: "contact", part: "contact", stroke: ENTRY },
+      { key: "contact", part: "contact", stroke: Custom.ENTRY },
       { key: "open", part: "open", when: when(1), hidden: true },
       { key: "closed", part: "closed", when: when(0), hidden: true },
     );
   }
   if (has(LIGHT)) {
     parts.push(part("light", "Light", LIGHT));
-    looks.push({ key: "light", part: "light", when: when(1), fill: ENTRY });
+    looks.push({ key: "light", part: "light", when: when(1), fill: Custom.ENTRY });
   }
   return { parts, looks };
 };

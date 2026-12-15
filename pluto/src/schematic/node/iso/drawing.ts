@@ -12,14 +12,12 @@ import { color } from "@synnaxlabs/x";
 
 import { Custom } from "@/schematic/node/common/custom";
 import { Primitive } from "@/schematic/node/common/primitive";
+import { Sketch } from "@/schematic/node/common/sketch";
 
-/** GROUND is the color of the canvas, which the shapes of an ISO drawing fill with. */
-const GROUND = "var(--pluto-gray-l0)";
 /** LIQUID is the gray that fills a vessel up to its level. */
 const LIQUID = "var(--pluto-gray-l4)";
 const BODY = "pluto-iso__body";
 const LEVEL = "pluto-iso__level";
-const SOLID = "pluto--solid";
 const DETAIL = "pluto--detail";
 const ACTIVE = "active";
 const VALUE = "value";
@@ -34,8 +32,6 @@ const GRAY: schematic.symbol.Paint = {
   value: { type: "fixed", value: color.construct("#ffffff8c") },
 };
 
-const NODE: schematic.symbol.Paint = { type: "node" };
-
 const BODY_PART: schematic.symbol.Part = {
   key: "body",
   name: "Body",
@@ -45,7 +41,7 @@ const BODY_PART: schematic.symbol.Part = {
 const SOLID_PART: schematic.symbol.Part = {
   key: "solid",
   name: "Solid",
-  selectors: [`.${SOLID}`],
+  selectors: [`.${Custom.SOLID}`],
 };
 
 const DETAIL_PART: schematic.symbol.Part = {
@@ -54,7 +50,11 @@ const DETAIL_PART: schematic.symbol.Part = {
   selectors: [`.${DETAIL}`],
 };
 
-const SOLID_LOOK: schematic.symbol.Look = { key: "solid", part: "solid", fill: NODE };
+const SOLID_LOOK: schematic.symbol.Look = {
+  key: "solid",
+  part: "solid",
+  fill: Custom.NODE,
+};
 
 const SHAPE = /<(path|rect|circle|ellipse|polygon|polyline)\b([^>]*?)\s*(\/?)>/g;
 
@@ -100,7 +100,7 @@ const fill = (tag: string, attrs: string, end: string): string => {
   const classed = /\sclass="/.test(attrs)
     ? attrs.replace(/\sclass="/, ` class="${BODY} `)
     : `${attrs} class="${BODY}"`;
-  return `<${tag}${classed} fill="${GROUND}"${end === "/" ? " /" : ""}>`;
+  return `<${tag}${classed} fill="${Sketch.GROUND}"${end === "/" ? " /" : ""}>`;
 };
 
 /**
@@ -174,7 +174,7 @@ export const create = ({
   ...rest
 }: CreateParams): schematic.symbol.Spec => {
   const markup = restyle(svg);
-  const solid = markup.includes(SOLID);
+  const solid = markup.includes(Custom.SOLID);
   const shows = family != null;
   const body = markup.includes(BODY);
   return Custom.createBuiltin({
@@ -282,9 +282,9 @@ export const createVessel = (v: Vessel): schematic.symbol.Spec => {
   const [bw, bh] = [v.width + 2 * MARGIN, v.height + 2 * MARGIN];
   const svg =
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n(bw)} ${n(bh)}">` +
-    `<path d="${d}" fill="${GROUND}" stroke="none" />` +
-    `<path class="${LEVEL} ${SOLID}" d="${d}" ` +
-    `transform="translate(0 -${n(SURFACE)})" fill="var(--pluto-symbol-display)" ` +
+    `<path d="${d}" fill="${Sketch.GROUND}" stroke="none" />` +
+    `<path class="${LEVEL} ${Custom.SOLID}" d="${d}" ` +
+    `transform="translate(0 -${n(SURFACE)})" fill="${Sketch.COLOR}" ` +
     `stroke="none" />` +
     `<path class="${LEVEL}" d="${d}" fill="${LIQUID}" stroke="none" />` +
     `<path d="${d}" />` +
