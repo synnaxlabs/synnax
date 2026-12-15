@@ -10,21 +10,22 @@
 import { actions, rack, resource, udp } from "@synnaxlabs/client";
 import { Flux } from "@synnaxlabs/pluto";
 import { deep, net, primitive, uuid, zod } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
+
+import { Address } from "@/platform/address";
 
 /**
- * The fields of the connect form of a socket. They keep the shape of the legacy UDP
- * device form: an empty local address binds every interface, and local port 0 lets the
- * operating system pick one.
+ * The fields of the connect form of a socket. An empty local address binds every
+ * interface, and local port 0 lets the operating system pick one.
  */
 export const formSchema = z
   .object({
     key: udp.socket.keyZ.or(z.literal("")),
-    rack: rack.keyZ.refine((v) => v !== 0, "Rack is required"),
+    rack: rack.keyZ.refine((v) => v !== 0, "Driver is required"),
     name: z.string().min(1, "Name is required"),
     localAddress: z.string(),
     localPort: zod.uint16,
-    remote: z.object({ host: z.string(), port: zod.uint16.min(1) }).optional(),
+    remote: z.object({ host: z.string(), port: Address.portZ }).optional(),
     status: udp.socket.statusZ.optional(),
   })
   .superRefine(({ localAddress, localPort, remote }, ctx) => {

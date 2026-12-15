@@ -7,9 +7,15 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { Context, Middleware, Next, UnaryClient } from "@synnaxlabs/freighter";
+import {
+  type Context,
+  type Middleware,
+  type Next,
+  type UnaryClient,
+  viaTLSProxy,
+} from "@synnaxlabs/freighter";
 import { errors, url } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { apiKey } from "@/auth/apikey";
 import { oidc } from "@/auth/oidc";
@@ -20,16 +26,18 @@ import {
   type Method,
   methodZ,
   type OIDCCredentials,
+  oidcCredentialsZ,
   type Proof,
   proofZ,
   type Session,
   type SessionKey,
   sessionZ,
 } from "@/auth/types.gen";
+import { env } from "@/env";
 import {
   APIKeyUnavailableError,
   AuthError,
-  errorsMiddleware,
+  createErrorsMiddleware,
   ExpiredTokenError,
   InvalidTokenError,
   MissingCredentialsError,
@@ -44,6 +52,11 @@ const createResZ = z.object({
   token: z.string(),
   session: sessionZ,
   user: user.userZ.optional(),
+});
+const redeemInviteReqZ = z.object({
+  token: z.string(),
+  credentials: oidcCredentialsZ,
+  cookie: z.boolean().optional(),
 });
 const renewResZ = z.object({ session: sessionZ, user: user.userZ.optional() });
 
@@ -73,7 +86,11 @@ export const SESSION_ENDPOINTS = [
 ] as const;
 
 // routes the Core serves without a token, so a request to one never logs in
-const TOKENLESS_ENDPOINTS = [METHODS_ENDPOINT, SESSION_CREATE_ENDPOINT];
+const TOKENLESS_ENDPOINTS = [
+  METHODS_ENDPOINT,
+  SESSION_CREATE_ENDPOINT,
+  oidc.invite.REDEEM_ENDPOINT,
+];
 
 // a newer Core may accept methods this client does not know, so they are dropped, and
 // a Core older than OpenID Connect sends no providers
@@ -94,23 +111,30 @@ const methodsResZ = z.object({
 export interface TokenlessParams {
   host: string;
   port: number | string;
+  /** Whether to connect without TLS, to a Core that runs with --insecure. */
+  insecure?: boolean;
+  /** @deprecated Use insecure. Removed in 0.64. */
   secure?: boolean;
+  /** The base URL of a TLS proxy to the Core. See the tlsProxy of the Synnax client. */
+  tlsProxy?: string;
 }
 
 /**
  * Creates a client for the routes a Core serves without a session. Create one per Core
  * address and reuse it across requests.
+ * @throws {ValidationError} if insecure and the deprecated secure disagree.
  */
-export const createTokenlessClient = ({
-  host,
-  port,
-  secure = true,
-}: TokenlessParams): UnaryClient => {
+export const createTokenlessClient = (params: TokenlessParams): UnaryClient => {
+  const { host, port } = params;
+  const address = new url.URL({ host, port: Number(port) });
   const transport = new Transport({
-    url: new url.URL({ host, port: Number(port) }),
-    secure,
+    url: address,
+    insecure: env.resolveInsecure(params) ?? false,
+    connector: params.tlsProxy == null ? undefined : viaTLSProxy(params.tlsProxy),
   });
-  transport.use(errorsMiddleware);
+  transport.use(
+    createErrorsMiddleware(address, env.nodeSystem()?.caCertUnsupported === true),
+  );
   return transport.unaryNoRetry;
 };
 
@@ -159,6 +183,38 @@ export const createSession = async (
     createResZ,
   );
   return { token, session };
+};
+
+export interface RedeemInviteParams {
+  /** The token of the invite. */
+  token: string;
+  /** The proof of the provider account to link to the invited user. */
+  credentials: OIDCCredentials;
+  /** Whether the Core keeps the session's token in a cookie the client never sees. */
+  cookie?: boolean;
+}
+
+/**
+ * Links a provider account to the invited user and opens a session, without a logged-in
+ * client. An invite works once. With cookie set, the returned token is empty.
+ * @param client - A client from {@link createTokenlessClient}.
+ * @throws {InvalidCredentialsError} when the token is unknown, used, or expired, or
+ * the provider rejects the credentials.
+ * @throws {ValidationError} when the Core does not accept the oidc method, the account
+ * is already linked, or the user already has a link for the provider.
+ * @throws {Unreachable} if the Core cannot be reached.
+ */
+export const redeemInvite = async (
+  client: UnaryClient,
+  { token, credentials, cookie }: RedeemInviteParams,
+): Promise<CreateSessionResult> => {
+  const res = await client.send(
+    oidc.invite.REDEEM_ENDPOINT,
+    { token, credentials, cookie },
+    redeemInviteReqZ,
+    createResZ,
+  );
+  return { token: res.token, session: res.session };
 };
 
 const MAX_RETRIES = 3;
@@ -262,6 +318,7 @@ export class Client {
       credential: () => this.session?.credential,
       onChange: (subject, change) => this.updateOwnCredentials(subject, change),
       onSession: (token, replacement) => this.replaceSession(token, replacement),
+      endSession: async (token, stale) => await this.endSession(token, stale.key),
     });
     this.oidc = new oidc.Client(client);
   }
@@ -281,6 +338,21 @@ export class Client {
     this.authState = { authenticated: true, token, session: replacement };
     if (this.resumeToken != null) this.resumeToken = token;
     this.observer.onSuccess?.(replacement.key);
+  }
+
+  /** Ends a session with its own token; one the Core already ended counts as ended. */
+  private async endSession(token: string, key: string): Promise<void> {
+    try {
+      await this.sendAs(
+        token,
+        session.DELETE_ENDPOINT,
+        { keys: [key] },
+        session.deleteReqZ,
+        session.deleteResZ,
+      );
+    } catch (err) {
+      if (!RETRY_ON.some((e) => e.matches(err))) throw errors.fromUnknown(err);
+    }
   }
 
   /** Replaces the stored credentials and clears auth state for a fresh login. */
@@ -377,15 +449,7 @@ export class Client {
     // a request that fails on the ended session must not log in again mid-delete
     this.forget();
     try {
-      await this.sendAs(
-        authState.token,
-        session.DELETE_ENDPOINT,
-        { keys: [key] },
-        session.deleteReqZ,
-        session.deleteResZ,
-      );
-    } catch (err) {
-      if (!RETRY_ON.some((e) => e.matches(err))) throw errors.fromUnknown(err);
+      await this.endSession(authState.token, key);
     } finally {
       // new credentials set during the delete may have opened a session this logout
       // did not end
@@ -402,11 +466,13 @@ export class Client {
   }
 
   private forget(): void {
+    this.generation += 1;
     this.credentials = undefined;
     this.apiKey = undefined;
     this.oidcCredentials = undefined;
     this.loadAPIKey = undefined;
     this.resumeToken = undefined;
+    this.authenticating = undefined;
   }
 
   /**

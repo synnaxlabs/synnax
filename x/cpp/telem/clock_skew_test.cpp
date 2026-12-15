@@ -14,17 +14,17 @@
 namespace x::telem {
 /// @brief it should correctly calculate clock skew from a single measurement.
 TEST(ClockSkewCalculatorTest, SingleMeasurement) {
-    auto now = TimeStamp(0);
+    auto now = Timestamp(0);
     ClockSkewCalculator calc([&now] { return now; });
 
     // Local system starts measuring.
     calc.start(); // local_start_t = 0
 
     // Advance the local clock by 10 ns.
-    now = TimeStamp(10);
+    now = Timestamp(10);
 
     // Suppose the remote system's midpoint was 3 ns at the same "real" point in time.
-    const TimeStamp remoteMidpoint(3);
+    const Timestamp remoteMidpoint(3);
 
     // Complete measurement. The local midpoint = 0 + (10 - 0)/2 = 5.
     // skew = local_midpoint - remote_midpoint = 5 - 3 = 2 ns.
@@ -39,16 +39,16 @@ TEST(ClockSkewCalculatorTest, SingleMeasurement) {
 
 /// @brief it should report zero skew when local and remote times match perfectly.
 TEST(ClockSkewCalculatorTest, ZeroSkewScenario) {
-    auto now = TimeStamp(0);
+    auto now = Timestamp(0);
     ClockSkewCalculator calc([&now] { return now; });
 
     // Pretend local and remote times match perfectly.
     calc.start();
     // Move local time forward by 1000.
-    now = TimeStamp(1000);
+    now = Timestamp(1000);
     // If remote time is exactly the same midpoint (500 behind us from the start),
     // that forces the skew to be zero.
-    calc.end(TimeStamp(500));
+    calc.end(Timestamp(500));
 
     // Confirm zero skew.
     EXPECT_EQ(calc.skew().nanoseconds(), 0);

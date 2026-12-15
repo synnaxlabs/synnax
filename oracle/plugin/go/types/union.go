@@ -312,7 +312,7 @@ func processVariant(
 		validateRule,
 	)
 	vd.Receiver = receiverName(
-		vd.TypeName, hasLoops(vd.ValidateRecurse, vd.ConstraintChecks),
+		vd.TypeName, loopIndexes(vd.ValidateRecurse, vd.ConstraintChecks),
 	)
 	vd.NeedsValidate = len(vd.ValidateRecurse) > 0 ||
 		len(vd.EnumChecks) > 0 || len(vd.ConstraintChecks) > 0

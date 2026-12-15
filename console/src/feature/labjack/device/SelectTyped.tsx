@@ -10,89 +10,28 @@
 import "@/feature/labjack/device/SelectTyped.css";
 
 import { labjack } from "@synnaxlabs/client";
-import { Flex } from "@synnaxlabs/lyra/flex";
-import { List } from "@synnaxlabs/lyra/list";
-import { Select } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Device as PDevice, Flux, Status } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
 import { useMultiple } from "@/feature/labjack/device/queries";
-import { CSS } from "@/platform/css";
-import type { Device } from "@/platform/device";
+import { Device } from "@/platform/device";
 
-const ListItem = (props: List.ItemRenderProps<labjack.device.Key>) => {
-  const { itemKey } = props;
-  const item = List.useItem<labjack.device.Key, labjack.device.Device>(itemKey);
-  if (item == null) return null;
-  const { name, model, connection, status } = item;
-  return (
-    <Select.Item
-      {...props}
-      className={CSS.BE("labjack-device-select", "item")}
-      align="center"
-    >
-      <Flex.Box y grow className={CSS.BE("labjack-device-select", "item-text")}>
-        <Text.Text el="span" overflow="fade">
-          {name}
-        </Text.Text>
-        <Text.Text el="span" level="small" color={9} overflow="fade">
-          {`${model.toUpperCase()} · ${connection}`}
-        </Text.Text>
-      </Flex.Box>
-      <Status.Indicator status={status} tooltipLocation="left" />
-    </Select.Item>
-  );
-};
-
-const ITEM_HEIGHT = 48;
-
-const DIALOG_PROPS = { className: CSS.BE("labjack-device-select", "dialog") };
-
-const renderStatus = (entry: unknown): ReactElement | undefined => {
-  const parsed = labjack.device.deviceZ.safeParse(entry);
-  return parsed.success ? (
-    <PDevice.StatusBadge status={parsed.data.status} />
-  ) : undefined;
-};
-
-const BASE_QUERY = { includeStatus: true } as const;
-
-const SelectList = ({
-  value,
-  onChange,
-  resourceName = "LabJack device",
-  ...rest
-}: Device.SelectListProps): ReactElement => {
-  const { data, getItem, subscribe, status, more, search } = Flux.useList<
-    labjack.device.RetrieveRequest,
-    labjack.device.Device,
-    labjack.device.RetrieveSingleParams
-  >((client) => client.labjack.devices, {
-    name: "LabJack devices",
-    query: BASE_QUERY,
-    itemQuery: (key: labjack.device.Key) => ({ ...BASE_QUERY, key }),
-  });
-  return (
-    <Select.Single<labjack.device.Key, labjack.device.Device | undefined>
-      {...rest}
-      resourceName={resourceName}
-      value={value}
-      onChange={onChange}
-      data={data}
-      getItem={getItem}
-      subscribe={subscribe}
-      onFetchMore={more}
-      onSearch={search}
-      status={status}
-      itemHeight={ITEM_HEIGHT}
-      dialogProps={DIALOG_PROPS}
-      triggerProps={{ renderEndContent: renderStatus }}
-    >
-      {({ key, ...p }) => <ListItem key={key} {...p} />}
-    </Select.Single>
-  );
-};
+const SelectList = Device.createTypedList<
+  labjack.device.RetrieveRequest,
+  labjack.device.Device,
+  labjack.device.RetrieveSingleParams
+>({
+  source: (client) => client.labjack.devices,
+  name: "LabJack devices",
+  resourceName: "LabJack device",
+  schema: labjack.device.deviceZ,
+  block: "labjack-device-select",
+  detail: ({ model, connection }) => (
+    <Text.Text el="span" level="small" color={9} overflow="fade">
+      {`${model.toUpperCase()} · ${connection}`}
+    </Text.Text>
+  ),
+});
 
 /** Lists and reads LabJack devices from the typed device table. */
 export const TYPED_SOURCE: Device.SelectSource = {

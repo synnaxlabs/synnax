@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/chassis"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/device"
@@ -117,6 +118,17 @@ var _ = Describe("Service", func() {
 				func(c *chassis.ServiceConfig) { c.Status = nil },
 			),
 		)
+	})
+
+	Describe("Idempotency", func() {
+		It("Should record the keys of a create in the index", func(ctx SpecContext) {
+			rec := gorp.IdempotencyRecord[chassis.Key]{
+				Keys: []chassis.Key{uuid.New()},
+				Hash: []byte{1},
+			}
+			Expect(svc.Idempotency().Set(ctx, tx, "user", "a", rec)).To(Succeed())
+			Expect(svc.Idempotency().Get(tx, "user", "a")).To(Equal(rec))
+		})
 	})
 
 	Describe("Create", func() {
@@ -432,4 +444,34 @@ var _ = Describe("Service", func() {
 			Expect(got.Message).To(Equal("Waiting for the Driver"))
 		})
 	})
+
+	racktestutil.DescribeGroups(
+		"chassis",
+		func() racktestutil.Groups[chassis.Key, chassis.Action] {
+			return racktestutil.Groups[chassis.Key, chassis.Action]{
+				Tx:    tx,
+				Racks: env.Rack,
+				Create: func(
+					ctx context.Context,
+					g *group.Key,
+				) (chassis.Key, rack.Key, error) {
+					e := newChassis()
+					e.Group = g
+					if err := svc.NewWriter(tx).Create(ctx, &e); err != nil {
+						return uuid.Nil(), 0, err
+					}
+					return e.Key, e.Rack, nil
+				},
+				Apply: svc.NewWriter(tx).Apply,
+				Set: func(path string, value any) chassis.Action {
+					return chassis.NewSetAction(
+						chassis.SetPayload{Path: []string{path}, Value: value},
+					)
+				},
+				Group: func(ctx context.Context, key chassis.Key) *group.Key {
+					return retrieve(ctx, key).Group
+				},
+			}
+		},
+	)
 })

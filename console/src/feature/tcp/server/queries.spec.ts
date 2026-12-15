@@ -36,6 +36,19 @@ describe("TCP server queries", async () => {
     });
   });
 
+  describe("useRename", () => {
+    it("should rename the server", async () => {
+      const server = await createServer(client, rack.key);
+      const wrapper = await createAsyncSynnaxWrapper({ client });
+      const { result } = renderHook(() => TCP.Server.useRename(), { wrapper });
+      const name = uniqueName("renamed");
+      await act(async () => {
+        await result.current.updateAsync({ key: server.key, name });
+      });
+      expect((await client.tcp.servers.retrieve({ key: server.key })).name).toBe(name);
+    });
+  });
+
   describe("useDelete", () => {
     it("should delete the server", async () => {
       const server = await createServer(client, rack.key);

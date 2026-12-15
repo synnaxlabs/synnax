@@ -16,6 +16,7 @@ import { ranger } from "@/ranger";
 import {
   countRequests,
   createTestClient,
+  dispatchesTo,
   expectDeleted,
   expectLive,
   holdResponses,
@@ -1184,6 +1185,26 @@ describe("cached reads", () => {
         off();
       }
     });
+
+    it("delivers a remote delete of a key that holds the pair key separator", async () => {
+      const rng = await createRange();
+      await rng.kv.create("a<--->b", "c");
+      const off = client.ranges.kv.watch(rng.key).onChange(() => {});
+      try {
+        const pairs = await client.ranges.kv.retrieve(rng.key);
+        expect(pairs).toEqual([{ range: rng.key, key: "a<--->b", value: "c" }]);
+        const remoteRng = await remote.ranges.retrieve(rng.key);
+        await remoteRng.kv.delete("a<--->b");
+        await expect
+          .poll(() => {
+            const cached = client.ranges.kv.watch(rng.key).getCached();
+            return query.isLive(cached) && cached.length === 0;
+          })
+          .toBe(true);
+      } finally {
+        off();
+      }
+    });
   });
 });
 
@@ -1278,7 +1299,7 @@ describe("dispatch", () => {
     await expect(
       client.ranges.dispatch(rng.key, ranger.set({ path: ["key"], value: "k" })),
     ).rejects.toThrow("Failed to parse range");
-    expect(requestsTo(send, "/range/dispatch")).toEqual([]);
+    expect(dispatchesTo(send, "/range/dispatch", rng.key)).toEqual([]);
     expect(expectLive(client.ranges.watch(rng.key).getCached()).name).toBe(rng.name);
   });
 
@@ -1306,9 +1327,7 @@ describe("dispatch", () => {
     tx.add(ranger.set({ path: ["color"], value: { type: "fixed", value: "#ff0000" } }));
     expect(expectLive(client.ranges.watch(rng.key).getCached()).name).toBe("Cold flow");
     expect(await tx.commit()).toBe(true);
-    expect(
-      send.mock.calls.filter(([target]) => target === "/range/dispatch"),
-    ).toHaveLength(1);
+    expect(dispatchesTo(send, "/range/dispatch", rng.key)).toHaveLength(1);
     const stored = await createTestClient().ranges.retrieve(rng.key);
     expect(stored.name).toBe("Cold flow");
     expect(stored.color).toEqual({ type: "fixed", value: color.construct("#ff0000") });

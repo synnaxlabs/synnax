@@ -9,7 +9,7 @@
 
 import { type query, rack, task } from "@synnaxlabs/client";
 import { array, type optional, verbs } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Flux } from "@/flux";
 import { flux } from "@/flux/aether";

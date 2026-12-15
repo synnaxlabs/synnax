@@ -46,7 +46,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("view.service")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	return v.Error()
 }
@@ -120,6 +120,9 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 
 // Actions returns the action batches that Writer attaches to its transactions.
 func (s *Service) Actions() *actions.State[Key, Action] { return s.state }
+
+// Idempotency returns the idempotency index of views.
+func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] { return s.table.Idempotency() }
 
 // NewRetrieve opens a new Retrieve query to fetch views from the database.
 func (s *Service) NewRetrieve() Retrieve {

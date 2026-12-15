@@ -12,7 +12,16 @@ import { mockBoundingClientRect } from "@synnaxlabs/lyra/testutil";
 import { type bounds, box, location, xy } from "@synnaxlabs/x";
 import { act, fireEvent, renderHook } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement, RefObject } from "react";
-import { afterEach, assert, describe, expect, it, type Mock, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  type Mock,
+  vi,
+} from "vitest";
 
 import { Viewport } from "@/viewport";
 
@@ -49,7 +58,13 @@ interface Handle {
 
 const canvases: HTMLElement[] = [];
 
+// A drag sends its moves once per frame, so each move below runs the next frame.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
+});
+
 afterEach(() => {
+  vi.useRealTimers();
   canvases.forEach((c) => c.remove());
   canvases.length = 0;
 });
@@ -103,8 +118,12 @@ const press = (canvas: HTMLElement, at: xy.XY, button = LEFT_BUTTON, held: Held 
   fireEvent.pointerDown(canvas, pointer(at, button, held));
 
 // The canvas captures the pointer of a drag, so each move goes to the canvas.
-const move = (canvas: HTMLElement, to: xy.XY, held: Held = {}) =>
+const move = (canvas: HTMLElement, to: xy.XY, held: Held = {}): void => {
   fireEvent.pointerMove(canvas, pointer(to, NO_BUTTON, held));
+  act(() => {
+    vi.advanceTimersToNextFrame();
+  });
+};
 
 const release = (
   canvas: HTMLElement,
@@ -450,17 +469,16 @@ describe("viewport/use", () => {
     const bounded = () => {
       const starts: number[] = [];
       let resolve = (): void => {};
-      const h = setup({
-        selectBound: async (x) => {
-          starts.push(x);
-          await new Promise<void>((r) => (resolve = r));
-          return BOUND;
-        },
-      });
+      const selectBound = async (x: number): Promise<bounds.Bounds> => {
+        starts.push(x);
+        await new Promise<void>((r) => (resolve = r));
+        return BOUND;
+      };
+      const h = setup({ selectBound });
       const settle = async () => {
         await act(async () => resolve());
       };
-      return { h, starts, settle };
+      return { h, starts, settle, selectBound };
     };
 
     it("should report the x where a select drag starts", () => {
@@ -538,6 +556,62 @@ describe("viewport/use", () => {
       drag(h.canvas, { x: 10, y: 20 }, { x: 30, y: 80 }, { held: ALT });
       expect(starts).toHaveLength(2);
       expect(starts[1]).toBeCloseTo(0.1);
+    });
+
+    it("should not commit a select drag that a cancel ended before its bound", async () => {
+      const { h, settle } = bounded();
+      drag(h.canvas, { x: 40, y: 20 }, { x: 80, y: 80 }, { held: ALT });
+      act(() => h.result.current.cancel());
+      await settle();
+      expect(lastEvent(h.onChange).mode).toEqual("cancel");
+      expect(box.areaIsZero(h.result.current.maskBox)).toBe(true);
+    });
+
+    it("should not commit a select drag that a reset ended before its bound", async () => {
+      const { h, settle } = bounded();
+      drag(h.canvas, { x: 40, y: 20 }, { x: 80, y: 80 }, { held: ALT });
+      act(() => h.ref.current?.reset());
+      await settle();
+      expect(lastEvent(h.onChange).mode).toEqual("zoomReset");
+      expect(box.areaIsZero(h.result.current.maskBox)).toBe(true);
+    });
+
+    it("should not commit a select drag that a zoom reset gesture ended before its bound", async () => {
+      const { h, settle } = bounded();
+      drag(h.canvas, { x: 40, y: 20 }, { x: 80, y: 80 }, { held: ALT });
+      drag(h.canvas, { x: 10, y: 20 }, { x: 30, y: 80 }, { held: CONTROL });
+      await settle();
+      expect(lastEvent(h.onChange).mode).toEqual("zoomReset");
+      expect(box.areaIsZero(h.result.current.maskBox)).toBe(true);
+    });
+
+    it("should not commit a select drag that a wheel zoom ended before its bound", async () => {
+      const { h, settle } = bounded();
+      drag(h.canvas, { x: 40, y: 20 }, { x: 80, y: 80 }, { held: ALT });
+      act(() => {
+        fireEvent.wheel(h.canvas, { deltaY: -100, ...client({ x: 50, y: 50 }) });
+      });
+      await settle();
+      expect(lastEvent(h.onChange).mode).toEqual("zoom");
+      expect(box.areaIsZero(h.result.current.maskBox)).toBe(true);
+    });
+
+    it("should not commit a select drag that a sync ended before its bound", async () => {
+      const { h, settle } = bounded();
+      drag(h.canvas, { x: 40, y: 20 }, { x: 80, y: 80 }, { held: ALT });
+      act(() => h.ref.current?.sync(box.DECIMAL));
+      await settle();
+      expect(h.onChange).not.toHaveBeenCalled();
+      expect(box.areaIsZero(h.result.current.maskBox)).toBe(true);
+    });
+
+    it("should not commit a select drag that a new initial view ended before its bound", async () => {
+      const { h, settle, selectBound } = bounded();
+      drag(h.canvas, { x: 40, y: 20 }, { x: 80, y: 80 }, { held: ALT });
+      h.rerender({ selectBound, initial: box.DECIMAL });
+      await settle();
+      expect(h.onChange).not.toHaveBeenCalled();
+      expect(box.areaIsZero(h.result.current.maskBox)).toBe(true);
     });
 
     it("should not keep the bound of a select drag that a zoom reset ended", () => {
@@ -725,9 +799,8 @@ describe("viewport/use", () => {
   });
 
   describe("wheel zoom", () => {
-    // Regression: the window-level wheel handler measured the canvas before checking
-    // that the event targeted it, forcing a layout read per mounted viewport on every
-    // wheel event anywhere in the app.
+    // The wheel handler listens on the window, so a measure per event would force a
+    // layout read per mounted viewport.
     it("should not measure the canvas for wheel events outside it", () => {
       const h = setup();
       const outside = document.createElement("div");

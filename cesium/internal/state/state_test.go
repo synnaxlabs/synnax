@@ -45,13 +45,28 @@ var _ = Describe("Channel", func() {
 		// 13.
 		ch := state.NewChannel(
 			5,
-			state.Segment{ID: 1, Sealed: true, Pointers: []state.Pointer{
-				{First: 10, Last: 12, Alignment: telem.NewAlignment(1, 0), Samples: 3},
-			}},
-			state.Segment{ID: 2, Pointers: []state.Pointer{
-				{First: 20, Last: 22, Alignment: telem.NewAlignment(1, 3), Samples: 3},
-				{First: 40, Last: 41, Alignment: telem.NewAlignment(2, 0), Samples: 2},
-			}},
+			state.Segment{ID: 1, Sealed: true, Pointers: state.NewPointers(
+				state.Pointer{
+					First:     10,
+					Last:      12,
+					Alignment: telem.NewAlignment(1, 0),
+					Samples:   3,
+				},
+			)},
+			state.Segment{ID: 2, Pointers: state.NewPointers(
+				state.Pointer{
+					First:     20,
+					Last:      22,
+					Alignment: telem.NewAlignment(1, 3),
+					Samples:   3,
+				},
+				state.Pointer{
+					First:     40,
+					Last:      41,
+					Alignment: telem.NewAlignment(2, 0),
+					Samples:   2,
+				},
+			)},
 		)
 		DescribeTable(
 			"Should find the first pointer whose Last is at or after a stamp",
@@ -105,31 +120,68 @@ var _ = Describe("Channel", func() {
 		ch := state.NewChannel(5)
 		Expect(ch.Len()).To(BeZero())
 		Expect(segments(ch)).To(BeEmpty())
+		Expect(ch.Clocks()).To(BeEmpty())
 	})
 
-	DescribeTable("Should give the stamp of the last sample of its pointers", func(
-		segs []state.Segment,
-		last telem.TimeStamp,
-	) {
-		Expect(state.NewChannel(5, segs...).Last()).To(Equal(last))
+	It("Should give each clock that its segments name once, in rising order", func() {
+		ch := state.NewChannel(
+			5,
+			state.Segment{ID: 1, Clock: 8, Sealed: true},
+			state.Segment{ID: 2, Clock: 3, Sealed: true},
+			state.Segment{ID: 3, Clock: 8},
+		)
+		Expect(ch.Clocks()).To(Equal([]uint32{3, 8}))
+	})
+})
+
+var _ = Describe("Open segment", func() {
+	ch := state.NewChannel(
+		5,
+		state.Segment{ID: 1, Sealed: true},
+		state.Segment{ID: 2, Length: 8},
+		state.Segment{ID: 6, Length: 4},
+	)
+
+	It("Should find an open segment by its identity", func() {
+		Expect(MustBeOk(ch.OpenSegment(2))).To(Equal(state.Segment{ID: 2, Length: 8}))
+		Expect(MustBeOk(ch.OpenSegment(6))).To(Equal(state.Segment{ID: 6, Length: 4}))
+	})
+
+	DescribeTable("Should find no open segment", func(id uint64) {
+		Expect(ch.OpenSegment(id)).To(BeZero())
 	},
-		Entry("no segment", nil, telem.TimeStampMin),
+		Entry("for a sealed segment", uint64(1)),
+		Entry("for an identity between two open segments", uint64(4)),
+		Entry("for an identity past the last segment", uint64(7)),
+	)
+})
+
+var _ = Describe("Bounds", func() {
+	b := state.Bounds{Length: 200, Pointers: 3, Span: 50}
+	// seg returns a segment of length bytes with one pointer at each stamp of firsts.
+	seg := func(length uint32, firsts ...telem.TimeStamp) state.Segment {
+		ps := make([]state.Pointer, len(firsts))
+		for i, f := range firsts {
+			ps[i] = state.Pointer{First: f, Last: f}
+		}
+		return state.Segment{Length: length, Pointers: state.NewPointers(ps...)}
+	}
+	DescribeTable(
+		"Should tell whether a segment is at a bound at a stamp",
+		func(s state.Segment, at telem.TimeStamp, reached bool) {
+			Expect(b.Reached(s, at)).To(Equal(reached))
+		},
+		Entry("below every bound", seg(100, 10, 20), telem.TimeStamp(59), false),
+		Entry("at the length", seg(200, 10), telem.TimeStamp(10), true),
+		Entry("past the length", seg(201, 10), telem.TimeStamp(10), true),
+		Entry("at the pointer count", seg(100, 10, 20, 30), telem.TimeStamp(30), true),
 		Entry(
-			"segments with no pointer",
-			[]state.Segment{{ID: 1, Sealed: true}, {ID: 2}},
-			telem.TimeStampMin,
+			"at the span from the first stamp",
+			seg(100, 10),
+			telem.TimeStamp(60),
+			true,
 		),
-		Entry(
-			"the greatest Last across sealed and open segments",
-			[]state.Segment{
-				{ID: 1, Sealed: true, Pointers: []state.Pointer{{First: 1, Last: 9}}},
-				{ID: 2, Pointers: []state.Pointer{
-					{First: 10, Last: 12},
-					{First: 3, Last: 4},
-				}},
-			},
-			telem.TimeStamp(12),
-		),
+		Entry("with no pointer, at any stamp", seg(100), telem.TimeStamp(1000), false),
 	)
 })
 

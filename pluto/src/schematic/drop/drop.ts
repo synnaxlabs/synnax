@@ -17,7 +17,7 @@ export type Channel = Pick<channel.Channel, "key" | "name" | "dataType" | "isInd
 
 const COMMAND = "_cmd";
 const STATE = "_state";
-const VALVE = "valve";
+const VALVE = "gate_valve";
 
 // The slots of each variant that read or write text. Every other slot takes numbers.
 const TEXT_SLOTS: Partial<Record<Node.Variant, readonly Node.Slot[]>> = {
@@ -83,10 +83,10 @@ const configOfPair = ({ base, state, command }: Pair): Node.Config => {
 /**
  * @returns the config of each symbol that a drop of the channels makes, in their
  * order. A numeric channel makes a value, and a string, JSON, or bytes channel makes a
- * string display. A <base>_cmd and a <base>_state channel of one numeric data type
- * make one symbol, at the place of the first of the two: a valve for uint8, else a
- * setpoint. Index channels and UUID channels make none. Each symbol takes the channel
- * name as its label, and a pair takes its base.
+ * string display. A <base>_cmd and a <base>_state channel of one numeric data type make
+ * one symbol, at the place of the first of the two: a valve for uint8, else a setpoint.
+ * Index channels and UUID channels make none. Each symbol takes the channel name as its
+ * label, and a pair takes its base.
  */
 export const configsOf = (channels: Channel[]): Node.Config[] => {
   const used = new Set<channel.Key>();

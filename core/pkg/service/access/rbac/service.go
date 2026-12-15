@@ -67,7 +67,7 @@ func (c RolesConfig) Override(other RolesConfig) RolesConfig {
 
 // Validate implements [config.Config].
 func (c RolesConfig) Validate() error {
-	v := validate.New("rbac.roles")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	return v.Error()
 }
@@ -155,7 +155,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements [config.Config].
 func (c ServiceConfig) Validate() error {
-	v := validate.New("rbac")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("roles", c.Roles)
 	v.NotNil("user", c.User)
@@ -248,7 +248,7 @@ func (s *Service) roleOf(
 		resource.TypeDevice, resource.TypeFramer, resource.TypeGroup,
 		resource.TypeLabel, resource.TypeLineplot, resource.TypeLog, resource.TypeNode,
 		resource.TypePanel, resource.TypePolicy, resource.TypeProject,
-		resource.TypeRange, resource.TypeRangeAlias, resource.TypeRole,
+		resource.TypeRange, resource.TypeRole,
 		resource.TypeSchematic, resource.TypeSchematicSymbol, resource.TypeStatus,
 		resource.TypeTable, resource.TypeTask, resource.TypeView,
 		resource.TypeEtherCATMaster, resource.TypeEtherCATSlave,
@@ -261,13 +261,18 @@ func (s *Service) roleOf(
 		resource.TypeKafkaCluster,
 		resource.TypeTCPServer,
 		resource.TypeUDPSocket,
-		resource.TypeSerialPort:
+		resource.TypeSerialPort,
+		resource.TypeCANBus,
+		resource.TypeWebsocketServer,
+		resource.TypeCalculation:
+		fallthrough
+	default:
+		return uuid.Nil(), errors.Wrapf(
+			validate.ErrValidation,
+			"%s cannot hold roles",
+			subject,
+		)
 	}
-	return uuid.Nil(), errors.Wrapf(
-		validate.ErrValidation,
-		"%s cannot hold roles",
-		subject,
-	)
 }
 
 // NewPolicyRetrieve opens a policy retrieve whose [policy.MatchSubjects] filters read

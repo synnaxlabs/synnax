@@ -8,8 +8,8 @@
 // included in the file licenses/APL.txt.
 
 import type { UnaryClient } from "@synnaxlabs/freighter";
-import { filter, zod } from "@synnaxlabs/x";
-import { z } from "zod";
+import { zod } from "@synnaxlabs/x";
+import * as z from "zod";
 
 import { createOf, reduceAll } from "@/access/role/actions";
 import { type Action, scopedActionZ } from "@/access/role/actions.gen";
@@ -34,14 +34,12 @@ import {
 } from "@/access/role/where.gen";
 import { actions } from "@/actions";
 import { query } from "@/query";
+import { util } from "@/util";
 
 export const ACTION_CHANNEL_NAME = "sy_role_action_set";
 export const DELETE_CHANNEL_NAME = "sy_role_delete";
 
-const retrieveMultiParamsZ = filter.requestInputZ(
-  retrieveRequestZ,
-  retrieveInputZ(retrieveRequestZ.omit({ where: true }).shape),
-);
+const retrieveMultiParamsZ = util.requestInputZ(retrieveRequestZ, retrieveInputZ);
 
 const singleCreateParamsZ = roleZ.transform((r) => ({ roles: [r] }));
 export type SingleCreateParams = z.input<typeof singleCreateParamsZ>;
@@ -87,10 +85,7 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Ro
     const dispatcher = new actions.Controller<Key, Role, Action>({
       store,
       listed: (action) => actions.changesField(action, LIST_FIELDS),
-      onError: cache.onError,
-      onEpoch: (callback) => cache.onEpoch(callback),
-      onStreamDown: (callback) => cache.onStreamDown(callback),
-      applied: async () => await cache.applied(),
+      ...actions.cacheHooks(cache),
       reduce: reduceAll,
       createOf,
     });

@@ -65,7 +65,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("icd")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("imex", c.ImEx)
 	v.NotNil("enumeration", c.Enumeration)
@@ -164,6 +164,9 @@ func (s *Service) OnAction(
 func (s *Service) NewWriter(tx gorp.Tx) Writer {
 	return Writer{tx: tx, table: s.table, dispatcher: s.state.Dispatcher()}
 }
+
+// Idempotency returns the idempotency index of ICDs.
+func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] { return s.table.Idempotency() }
 
 // NewRetrieve opens a query for ICDs.
 func (s *Service) NewRetrieve() Retrieve {

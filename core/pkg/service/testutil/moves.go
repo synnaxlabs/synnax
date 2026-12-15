@@ -26,8 +26,8 @@ import (
 	"github.com/synnaxlabs/x/testutil"
 )
 
-// MoveWriter writes the entries of a service whose entries sit in a project and can
-// sit in a group of that project.
+// MoveWriter writes the entries of a service whose entries sit in a project and can sit
+// in a group of that project.
 type MoveWriter[K gorp.Key, E gorp.Entry[K], A any] interface {
 	// Create creates e and sets its key.
 	Create(ctx context.Context, e *E) error
@@ -92,8 +92,8 @@ type Moves[K gorp.Key, E gorp.Entry[K], A any, W MoveWriter[K, E, A]] struct {
 	RemoveProject A
 }
 
-// ItKeepsConcurrentMoves adds the specs of moves in concurrent transactions. noun
-// names one entry in the spec text. moves runs in each spec, after the suite setup.
+// ItKeepsConcurrentMoves adds the specs of moves in concurrent transactions. noun names
+// one entry in the spec text. moves runs in each spec, after the suite setup.
 func ItKeepsConcurrentMoves[K gorp.Key, E gorp.Entry[K], A any, W MoveWriter[K, E, A]](
 	noun string,
 	moves func() Moves[K, E, A, W],

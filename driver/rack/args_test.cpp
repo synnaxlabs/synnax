@@ -21,7 +21,7 @@
 
 namespace driver::rack {
 namespace {
-const std::vector<std::string> DEFAULTS = {"http", "modbus", "opc"};
+const std::vector<std::string> DEFAULTS = {"http", "file", "opc"};
 
 Config load(const std::vector<std::string> &flags, x::errors::Error &err) {
     std::vector<std::string> argv = {"program"};
@@ -45,23 +45,23 @@ TEST(ArgsTest, KeepIntegrationsWithoutFlags) {
 /// @brief it should run only the integrations that --enable-integrations names.
 TEST(ArgsTest, EnableIntegrationsRunsOnlyThose) {
     x::errors::Error err;
-    const auto cfg = load({"--enable-integrations", "http,ni"}, err);
+    const auto cfg = load({"--enable-integrations", "http,serial"}, err);
     ASSERT_NIL(err);
-    EXPECT_EQ(cfg.integrations, (std::vector<std::string>{"http", "ni"}));
+    EXPECT_EQ(cfg.integrations, (std::vector<std::string>{"http", "serial"}));
 }
 
 /// @brief it should run each integration once when --enable-integrations repeats it.
 TEST(ArgsTest, EnableIntegrationsDropsRepeats) {
     x::errors::Error err;
-    const auto cfg = load({"--enable-integrations", "http,ni,http"}, err);
+    const auto cfg = load({"--enable-integrations", "http,serial,http"}, err);
     ASSERT_NIL(err);
-    EXPECT_EQ(cfg.integrations, (std::vector<std::string>{"http", "ni"}));
+    EXPECT_EQ(cfg.integrations, (std::vector<std::string>{"http", "serial"}));
 }
 
 /// @brief it should remove the integrations that --disable-integrations names.
 TEST(ArgsTest, DisableIntegrationsRemovesThose) {
     x::errors::Error err;
-    const auto cfg = load({"--disable-integrations", "modbus,ni"}, err);
+    const auto cfg = load({"--disable-integrations", "file,serial"}, err);
     ASSERT_NIL(err);
     EXPECT_EQ(cfg.integrations, (std::vector<std::string>{"http", "opc"}));
 }
@@ -69,10 +69,51 @@ TEST(ArgsTest, DisableIntegrationsRemovesThose) {
 /// @brief it should fail when both integration flags are given.
 TEST(ArgsTest, RejectBothIntegrationFlags) {
     x::errors::Error err;
-    load({"--enable-integrations", "http", "--disable-integrations", "ni"}, err);
+    load({"--enable-integrations", "http", "--disable-integrations", "serial"}, err);
     ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
     EXPECT_NE(
         err.data().find("cannot be used with --disable-integrations"),
+        std::string::npos
+    );
+}
+
+/// @brief it should fail on a value of --enable-integrations that is no integration.
+TEST(ArgsTest, RejectUnknownEnabledIntegration) {
+    x::errors::Error err;
+    load({"--enable-integrations", "http,nope"}, err);
+    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+    EXPECT_NE(err.data().find("\"nope\" is not an integration"), std::string::npos);
+}
+
+/// @brief it should fail on a value of --disable-integrations that is no integration.
+TEST(ArgsTest, RejectUnknownDisabledIntegration) {
+    x::errors::Error err;
+    load({"--disable-integrations", "nope"}, err);
+    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+    EXPECT_NE(err.data().find("\"nope\" is not an integration"), std::string::npos);
+}
+
+/// @brief it should fail on a value of --enable-integrations that this build does
+/// not run.
+TEST(ArgsTest, RejectUnbuiltEnabledIntegration) {
+    x::errors::Error err;
+    load({"--enable-integrations", "http,kafka"}, err);
+    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+    EXPECT_NE(
+        err.data().find("this Driver does not support the \"kafka\" integration"),
+        std::string::npos
+    );
+    EXPECT_NE(err.data().find("Supported: opc, arc,"), std::string::npos);
+}
+
+/// @brief it should fail on a value of --disable-integrations that this build does
+/// not run.
+TEST(ArgsTest, RejectUnbuiltDisabledIntegration) {
+    x::errors::Error err;
+    load({"--disable-integrations", "kafka"}, err);
+    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+    EXPECT_NE(
+        err.data().find("this Driver does not support the \"kafka\" integration"),
         std::string::npos
     );
 }
@@ -136,6 +177,22 @@ TEST(ArgsTest, StartupTimeoutEnv) {
     x::env::unset("SYNNAX_DRIVER_STARTUP_TIMEOUT");
     ASSERT_NIL(err);
     EXPECT_EQ(cfg.retry.startup_timeout, x::telem::TimeSpan::ZERO());
+}
+
+/// @brief it should read duration settings with units from the environment.
+TEST(ArgsTest, DurationsWithUnitsEnv) {
+    x::env::set("SYNNAX_DRIVER_STARTUP_TIMEOUT", "3h");
+    x::env::set("SYNNAX_DRIVER_CORE_WARNING_DELAY", "1m");
+    x::env::set("SYNNAX_DRIVER_CALCULATION_RELOAD_DELAY", "250ms");
+    Config cfg;
+    const auto err = cfg.load_env();
+    x::env::unset("SYNNAX_DRIVER_STARTUP_TIMEOUT");
+    x::env::unset("SYNNAX_DRIVER_CORE_WARNING_DELAY");
+    x::env::unset("SYNNAX_DRIVER_CALCULATION_RELOAD_DELAY");
+    ASSERT_NIL(err);
+    EXPECT_EQ(cfg.retry.startup_timeout, 3 * x::telem::HOUR);
+    EXPECT_EQ(cfg.manager.core_warning_delay, x::telem::MINUTE);
+    EXPECT_EQ(cfg.arc.calculation_reload_delay, 250 * x::telem::MILLISECOND);
 }
 
 /// @brief it should read the Core warning delay from --core-warning-delay.

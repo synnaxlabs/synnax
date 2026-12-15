@@ -69,7 +69,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements xconfig.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("ni.service")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("status", c.Status)
 	return v.Error()
@@ -98,7 +98,7 @@ type Service struct {
 }
 
 // danglingDevices clears each config reference to a device that did not move into the
-// typed device table, such as a quarantined device.
+// typed device table, such as a dropped device.
 const danglingDevices = "v63_ni_config_dangling_devices"
 
 // OpenService opens the NI service with the provided configuration. If error is nil,
@@ -158,7 +158,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			PatchEntry:      (*AnalogReadConfig).Patch,
 			HashEntry:       (*AnalogReadConfig).HashContent,
 			ValidateEntry: func(c *AnalogReadConfig) error {
-				v := validate.New("ni.AnalogReadConfig")
+				v := validate.New()
 				v.Exec(c.Validate)
 				v.GreaterThan("stream_rate", c.StreamRate, 0)
 				return v.Error()
@@ -207,7 +207,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			PatchEntry:      (*CounterReadConfig).Patch,
 			HashEntry:       (*CounterReadConfig).HashContent,
 			ValidateEntry: func(c *CounterReadConfig) error {
-				v := validate.New("ni.CounterReadConfig")
+				v := validate.New()
 				v.Exec(c.Validate)
 				v.GreaterThan("stream_rate", c.StreamRate, 0)
 				return v.Error()
@@ -234,7 +234,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			PatchEntry:      (*DigitalReadConfig).Patch,
 			HashEntry:       (*DigitalReadConfig).HashContent,
 			ValidateEntry: func(c *DigitalReadConfig) error {
-				v := validate.New("ni.DigitalReadConfig")
+				v := validate.New()
 				v.Exec(c.Validate)
 				v.GreaterThan("stream_rate", c.StreamRate, 0)
 				return v.Error()

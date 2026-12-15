@@ -38,8 +38,11 @@ If your Core runs on this computer on port 9090, skip to [log in](#log-in).
 1. In the **Cores** list, click **Add a Core**.
 2. Enter a name for the Core.
 3. Enter the **Host** and the **Port** of the Core. The default port is 9090.
-4. If the Core uses TLS, turn on **Secure**. For a Core with a self-signed certificate,
-   first [install its certificate](/reference/enterprise/certificates) on this computer.
+4. Set **Security** to the TLS of the Core: **None** for a Core that runs with
+   `--insecure`, **TLS** for a Core with TLS, or **TLS (CNSA 2.0)** in the desktop
+   Console for a Core that runs with `--key-exchange=cnsa2`. For a Core with a
+   self-signed certificate, first
+   [install its certificate](/reference/enterprise/certificates) on this computer.
 5. Click **Connect**.
 
 The Core shows in the list. **Connected** means the Core answered. **Unreachable** means

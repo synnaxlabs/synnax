@@ -41,7 +41,7 @@ type Budget struct {
 // least 1, that runs each sync on exec. exec must run every function it gets, at once
 // or on another goroutine.
 func NewBudget(limit, width int, exec func(f func())) (*Budget, error) {
-	v := validate.New("segment.Budget")
+	v := validate.New()
 	v.Positive("limit", limit)
 	v.Positive("width", width)
 	v.NotNil("executor", exec)
@@ -77,8 +77,21 @@ func (b *Budget) CreateHeld(fs xfs.FS, name string) (*Handle, error) {
 	return h, nil
 }
 
+// OpenHeld opens the file name in fs, which exists, and returns its handle, which stays
+// open outside the limit of b until Close. When the file is missing, it returns the
+// error of the file system marked with place.ErrCorrupt.
+func (b *Budget) OpenHeld(fs xfs.FS, name string) (*Handle, error) {
+	h := &Handle{b: b, fs: fs, name: name, flag: openFlag, held: true}
+	if _, err := h.acquire(false); err != nil {
+		return nil, err
+	}
+	h.release(false)
+	return h, nil
+}
+
 // Open returns the handle of the file name in fs, which exists. The file opens on the
-// first call that uses it.
+// first call that uses it. When the file is missing, that call returns the error of the
+// file system marked with place.ErrCorrupt.
 func (b *Budget) Open(fs xfs.FS, name string) *Handle {
 	return &Handle{b: b, fs: fs, name: name, flag: openFlag}
 }

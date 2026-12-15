@@ -17,7 +17,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
-	"github.com/synnaxlabs/cesium/internal/log"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -33,7 +32,7 @@ var _ = Describe("Pointer log roll breaker", func() {
 			"",
 			cesium.WithFS(fs),
 			cesium.WithPointerLog(),
-			cesium.WithLogFileSize(log.MinFileSize),
+			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithFileSizeCap(1<<20),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 		))
@@ -44,13 +43,7 @@ var _ = Describe("Pointer log roll breaker", func() {
 		}()
 		idx, data := cesium.ChannelKey(1), cesium.ChannelKey(2)
 		keys := []cesium.ChannelKey{idx, data}
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{
-				Key: idx, IsIndex: true, DataType: telem.TimestampT,
-			},
-			cesium.Channel{Key: data, Index: idx, DataType: telem.Uint8T},
-		)).To(Succeed())
+		createWithIndex(ctx, db, idx, data, telem.Uint8T)
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: keys,
 			Clock:    idx,
@@ -120,7 +113,7 @@ var _ = Describe("Pointer log seek breaker", func() {
 				append([]cesium.Option{
 					cesium.WithFS(xfs.NewMem()),
 					cesium.WithRandom(rand.NewPCG(1, 2)),
-					cesium.WithLogFileSize(log.MinFileSize),
+					cesium.WithLogFileSize(minLogFileSize),
 				}, opts...)...,
 			))
 			stop := StartRun(db.Run)
@@ -130,15 +123,7 @@ var _ = Describe("Pointer log seek breaker", func() {
 			}()
 			idx, data := cesium.ChannelKey(1), cesium.ChannelKey(2)
 			keys := []cesium.ChannelKey{idx, data}
-			Expect(db.CreateChannel(
-				ctx,
-				cesium.Channel{
-					Key: idx, IsIndex: true, DataType: telem.TimestampT,
-				},
-				cesium.Channel{
-					Key: data, Index: idx, DataType: telem.Int64T,
-				},
-			)).To(Succeed())
+			createWithIndex(ctx, db, idx, data, telem.Int64T)
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: keys,
 				Clock:    idx,

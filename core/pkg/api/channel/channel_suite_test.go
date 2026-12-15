@@ -19,6 +19,7 @@ import (
 	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
+	apitestutil "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
@@ -28,7 +29,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
@@ -80,31 +81,43 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	dist = testutil.NewNode(ctx)
 	db = dist.DB
-	layer = MustOpenContext(svctestutil.OpenLayer(ctx, dist))
+	layer = MustOpenContext(svclayer.Open(ctx, dist))
+	// The announcement specs read the channel action channel, which Run writes.
+	StartRun(layer.Signals.Run)
 	channelSvc, groupSvc, statusSvc, rbacSvc = layer.Channel, layer.Group, layer.Status,
 		layer.RBAC
 	userSvc = layer.User
 	apiSvc = MustSucceed(apichannel.NewService(apichannel.ServiceConfig{
-		Holders: layer.TaskHolders,
-		DB:      db,
-		RBAC:    rbacSvc,
-		Channel: channelSvc,
-		Status:  statusSvc,
-		Impact:  layer.Impact,
-		Tree:    layer.Tree,
+		DB:          db,
+		RBAC:        rbacSvc,
+		Channel:     channelSvc,
+		Status:      statusSvc,
+		Calculation: layer.Calculation,
+		Holders:     layer.TaskHolders,
+		Impact:      layer.Impact,
+		Tree:        layer.Tree,
 	}))
 	binder := MustSucceed(
 		bind.NewService(bind.ServiceConfig{
-			Holders: layer.TaskHolders,
-			DB:      db,
-			RBAC:    rbacSvc,
-			Held:    apiauth.HeldTables(),
-			Mirrors: channel.MirrorTables(),
+			IdempotencySecret: []byte("secret"),
+			Holders:           layer.TaskHolders,
+			DB:                db,
+			RBAC:              rbacSvc,
+			Held:              apiauth.HeldTables(),
+			Mirrors:           channel.MirrorTables(),
 		}),
 	)
-	createChannels = bind.Write(binder, apiSvc.Create)
+	createChannels = apitestutil.BindCreateRetrievable(
+		binder,
+		apiSvc.Create,
+		apiSvc.Replay(),
+	)
 	deleteChannels = bind.Write(binder, apiSvc.Delete)
-	dispatch = bind.Write(binder, apiSvc.Dispatch)
+	dispatch = bind.WritePrepared(
+		binder,
+		apiSvc.PrepareDispatch,
+		apiSvc.DispatchPrepared,
+	)
 	retrieveChannels = bind.Read(binder, apiSvc.Retrieve)
 	countLimited = bind.Read(binder, apiSvc.CountLimited)
 	author = MustSucceed(

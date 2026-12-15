@@ -32,7 +32,7 @@ from synnax import mqtt
 
 client = sy.Synnax()
 
-dev = client.devices.retrieve(name="MQTT Broker")
+broker = client.mqtt.brokers.retrieve(name="MQTT Broker")
 
 edge_time = client.channels.create(
     name="edge_time",
@@ -68,7 +68,7 @@ setpoint_cmd = client.channels.create(
 
 tsk = mqtt.EdgeTask(
     name="MQTT Py - Sparkplug Edge Node",
-    device=dev.key,
+    device=broker.key,
     group="Synnax",
     edge_node="Example",
     authority=200,
@@ -89,7 +89,7 @@ print("Task configured. Publishing Synnax/Example. Press Ctrl+C to stop.")
 try:
     with tsk.run():
         with client.open_writer(
-            start=sy.TimeStamp.now(),
+            start=sy.Timestamp.now(),
             channels=[edge_time.key, temperature.key, setpoint.key],
         ) as writer:
             with client.open_streamer([setpoint_cmd.key]) as streamer:
@@ -101,7 +101,7 @@ try:
                         current_setpoint = frame[setpoint_cmd.key].to_numpy()[-1]
                     writer.write(
                         {
-                            edge_time.key: sy.TimeStamp.now(),
+                            edge_time.key: sy.Timestamp.now(),
                             temperature.key: 23.5 + 5 * math.sin(t),
                             setpoint.key: current_setpoint,
                         }

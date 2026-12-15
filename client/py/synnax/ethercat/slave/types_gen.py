@@ -592,7 +592,7 @@ class Slave(BaseModel):
     master: master_.Key
     pdos: PDOs = Field(default_factory=lambda: PDOs())
     op_modes: list[OpMode] = Field(default_factory=list)
-    switched_at: telem.TimeStamp | None = Field(
+    switched_at: telem.Timestamp | None = Field(
         default=None, ge=-9223372036854775808, le=9223372036854775807
     )
     settings: Settings | None = None
@@ -637,7 +637,7 @@ class Identity(BaseModel):
     pdos: PDOs = Field(default_factory=lambda: PDOs())
     op_modes: list[OpMode] = Field(default_factory=list)
     settings: Settings | None = None
-    switched_at: telem.TimeStamp | None = Field(
+    switched_at: telem.Timestamp | None = Field(
         default=None, ge=-9223372036854775808, le=9223372036854775807
     )
 

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { alamos } from "@synnaxlabs/alamos";
+import type { alamos } from "@synnaxlabs/alamos";
 import {
   type destructor,
   map,
@@ -19,7 +19,7 @@ import {
   TimeStamp,
 } from "@synnaxlabs/x";
 
-import { channel } from "@/channel";
+import type { channel } from "@/channel";
 import { UnexpectedError } from "@/errors";
 import { block as cacheBlock } from "@/framer/cache/block";
 import { dynamic } from "@/framer/cache/dynamic";
@@ -88,6 +88,9 @@ interface Live {
 interface Mark {
   time: TimeStamp;
   alignment: bigint;
+  // pending is true while history refills the block of the mark, whose stamps then find
+  // the alignment of the mark by its time.
+  pending?: boolean;
 }
 
 /** Where the raw samples of a streamed clock start, in every channel on it. */
@@ -114,7 +117,7 @@ export type InvalidateHandler = (
  * channel and the virtual index of one.
  */
 export const calculated = (p: channel.Payload): boolean =>
-  channel.isCalculated(p) || (p.virtual && p.isIndex);
+  p.calculated || (p.virtual && p.isIndex);
 
 /**
  * Caches blocks of channel samples under one byte budget. The least recently used block
@@ -130,7 +133,7 @@ export class Store {
   private readonly budget: number;
   private readonly staleThreshold: TimeSpan;
   private readonly dynamicBufferSize: number | TimeSpan;
-  private readonly instrumentation: alamos.Instrumentation;
+  private readonly instrumentation?: alamos.Instrumentation;
   private readonly now: () => TimeStamp;
   private readonly node: () => number | undefined;
   // Map order is recency order: a get moves its entry to the end.
@@ -144,19 +147,28 @@ export class Store {
   // streamed holds the newest streamed series of each channel with no stored samples.
   private readonly streamed = new Map<channel.Key, Series>();
   private bytes = 0;
-  private readonly calculated = new Set<channel.Key>();
+  // The count of blocks that hold each shared buffer.
+  private readonly holders = new Map<ArrayBuffer, number>();
   private readonly names = new Map<channel.Key, string>();
   // leaseholders holds the node of each stored channel.
   private readonly leaseholders = new Map<channel.Key, number>();
   private readonly liveSamples: number;
-  // indexOf holds the index of each known channel, an index itself included, for the
+  // clockOf holds the clock of each known channel, an index itself included, for the
   // streamer.
-  private readonly indexOf = new Map<channel.Key, channel.Key>();
+  private readonly clockOf = new Map<channel.Key, number>();
   // floors holds the raw sample floor of each trimmed clock, and the floor before it.
   private readonly floors = new Map<number, { start: Mark; kept?: Mark }>();
   // channelsOf holds the channels whose raw blocks hold a series or a stamp count of
   // each clock.
   private readonly channelsOf = new Map<number, Set<channel.Key>>();
+  // calculations holds the clocks of calculated channels: the index each calculation
+  // writes with its samples.
+  private readonly calculations = new Set<number>();
+  // historyless holds the channels that have no history to read.
+  private readonly historyless = new Set<channel.Key>();
+  // streamedTiles holds the raw tiles of each calculation clock whose blocks hold
+  // samples that the stream left and that history has not replaced.
+  private readonly streamedTiles = new Map<number, Set<number>>();
   private signalKey: channel.Key | null = null;
   // signalsSince is when the stream last acked the history signals, or null when it
   // does not carry them.
@@ -168,7 +180,7 @@ export class Store {
     staleThreshold = DEFAULT_STALE_THRESHOLD,
     dynamicBufferSize = grid.tileSpan(cacheBlock.RAW_LEVEL),
     liveSamples = DEFAULT_LIVE_SAMPLES,
-    instrumentation = alamos.NOOP,
+    instrumentation,
     now = () => TimeStamp.now(),
     node = () => undefined,
   }: Props = {}) {
@@ -200,6 +212,7 @@ export class Store {
     if (block instanceof cacheBlock.Raw) {
       for (const clock of block.clocks)
         map.getOrInsert(this.channelsOf, clock, () => new Set()).add(block.channel);
+      this.resolveFloor(block);
       this.applyFloor(block);
       this.changed(block.channel);
       if (block.counted)
@@ -209,7 +222,10 @@ export class Store {
         );
     }
     const bytes = block.bytes + ENTRY_OVERHEAD;
-    this.bytes += bytes - (this.entries.get(key)?.bytes ?? 0);
+    const prev = this.entries.get(key);
+    this.bytes += bytes - (prev?.bytes ?? 0);
+    this.retain(block);
+    if (prev != null) this.release(prev.block);
     this.entries.delete(key);
     this.entries.set(key, { block, bytes });
     this.evict(key);
@@ -269,6 +285,30 @@ export class Store {
     if (entry.block instanceof cacheBlock.Raw) this.changed(entry.block.channel);
     this.entries.delete(key);
     this.bytes -= entry.bytes;
+    this.release(entry.block);
+  }
+
+  // Counts the block as a holder of each of its shared buffers, and a buffer's bytes
+  // when the block is its first holder.
+  private retain(block: cacheBlock.Block): void {
+    block.shared?.forEach(({ buffer }) => {
+      const holders = this.holders.get(buffer) ?? 0;
+      if (holders === 0) this.bytes += buffer.byteLength;
+      this.holders.set(buffer, holders + 1);
+    });
+  }
+
+  // Removes the block as a holder of each of its shared buffers, and a buffer's bytes
+  // when the block was its last holder.
+  private release(block: cacheBlock.Block): void {
+    block.shared?.forEach(({ buffer }) => {
+      const holders = this.holders.get(buffer) ?? 0;
+      if (holders > 1) this.holders.set(buffer, holders - 1);
+      else {
+        this.holders.delete(buffer);
+        this.bytes -= buffer.byteLength;
+      }
+    });
   }
 
   /**
@@ -316,26 +356,35 @@ export class Store {
     if (this.signalsSince != null) this.signalsSince = this.now();
   }
 
-  /** @returns true when the channel is calculated. */
-  isCalculated(ch: channel.Key): boolean {
-    return this.calculated.has(ch);
-  }
-
   /**
-   * Records the channel, which decides whether history signals name it, and which index
+   * Records the channel, which decides whether history signals name it, and which clock
    * the streamer groups its missed spans under.
    */
   setChannel(p: channel.Payload): void {
     this.names.set(p.key, p.name);
     const index = p.isIndex ? p.key : p.index;
     if (index !== 0) {
-      this.indexOf.set(p.key, index);
-      this.indexOf.set(index, index);
+      this.clockOf.set(p.key, index);
+      this.clockOf.set(index, index);
     }
-    if (calculated(p)) this.calculated.add(p.key);
-    else this.calculated.delete(p.key);
     if (p.virtual) this.leaseholders.delete(p.key);
     else this.leaseholders.set(p.key, p.leaseholder);
+    if (p.calculated && index !== 0) this.calculations.add(index);
+  }
+
+  /**
+   * Records whether the channel has history to read. A calculated channel with history
+   * gives the samples of each raw block that the stream leaves to its history, so a
+   * read fetches the block again. One with none keeps them.
+   */
+  setHistoryless(ch: channel.Key, historyless: boolean): void {
+    if (historyless) this.historyless.add(ch);
+    else this.historyless.delete(ch);
+  }
+
+  /** @returns true when the channel has no history to read. */
+  isHistoryless(ch: channel.Key): boolean {
+    return this.historyless.has(ch);
   }
 
   /** Sets the channel that carries the history signals. */
@@ -401,9 +450,13 @@ export class Store {
     return true;
   }
 
-  /** @returns the index of the channel, or the channel for an index, when known. */
-  index(ch: channel.Key): channel.Key | undefined {
-    return this.indexOf.get(ch);
+  /**
+   * @returns the clock of the channel: the clock of its stream's buffer, else the one
+   * that setChannel recorded. Undefined when neither is known.
+   */
+  clock(ch: channel.Key): number | undefined {
+    const streamed = this.live.get(ch)?.buffer.leadingBuffer?.clock;
+    return streamed != null && streamed !== 0 ? streamed : this.clockOf.get(ch);
   }
 
   /**
@@ -482,8 +535,9 @@ export class Store {
 
   /**
    * Opens the block for the stream's block-aligned samples of its channel. The block it
-   * replaces closes, complete when the stream moved past it. The store keeps an open
-   * block.
+   * replaces closes. It is complete when the stream moved past it and each clock's
+   * stamp block covers its tile. Otherwise its coverage stays where its streamed
+   * samples end. The store keeps an open block.
    */
   join(block: cacheBlock.Raw): void {
     const live = this.liveOf(block.channel);
@@ -498,7 +552,8 @@ export class Store {
    * Appends a block-aligned piece to the stream's buffer of the block's channel, and
    * extends the block's coverage to the end of the piece. The block opens as by
    * {@link join}. The series of one run touch in time, as a read's series do, and the
-   * series of two runs do not.
+   * series of two runs do not. A piece that the block marks with another stretch than
+   * the buffer's starts a new series.
    * @param block - The block that holds the piece.
    * @param p - The piece.
    * @param newRun - True when the piece holds the first sample a writer wrote.
@@ -510,10 +565,15 @@ export class Store {
     if (newRun) {
       flushInto(block, live.buffer);
       live.buffer.startRun();
-    } else if (live.buffer.leadingBuffer == null) {
-      if (block.fetchedOf(p.clock).length === 0)
-        this.findRaw(block.channel, block.tile - 1)?.cutNewest(p.clock);
-      p = block.continued(p);
+    } else {
+      const leading = live.buffer.leadingBuffer;
+      if (leading != null && block.stretchOf(leading) !== block.stretchOf(p))
+        flushInto(block, live.buffer);
+      if (live.buffer.leadingBuffer == null) {
+        if (block.fetchedOf(p.clock).length === 0)
+          this.findRaw(block.channel, block.tile - 1)?.cutNewest(p.clock);
+        p = block.continued(p);
+      }
     }
     const res = live.buffer.write(new MultiSeries([p]));
     const flushed = res.flushed.series.length > 0;
@@ -542,22 +602,100 @@ export class Store {
     this.entries.clear();
     this.newest.clear();
     this.streamed.clear();
-    this.indexOf.clear();
+    this.clockOf.clear();
     this.floors.clear();
     this.channelsOf.clear();
+    this.streamedTiles.clear();
+    this.holders.clear();
     this.bytes = 0;
   }
 
   // Closes the open block. It keeps its streamed samples as fetched ones, and is
-  // complete when the stream moved past it.
+  // complete when the stream moved past it and each clock's stamp block covers it.
   private seal(live: Live, complete = false): void {
     const { block } = live;
     if (block == null) return;
     flushInto(block, live.buffer);
-    if (complete) block.extend(block.range.end);
+    const counts = complete ? this.stampCounts(block) : null;
+    if (counts != null) {
+      block.fill([], block.range.end, counts);
+      block.extend(block.range.end);
+    }
     block.buffer = null;
     live.block = null;
     this.set(cacheBlock.rawKey(block.channel, block.tile), block);
+    const clock = this.clockOf.get(block.channel);
+    if (
+      clock != null &&
+      this.calculations.has(clock) &&
+      !this.historyless.has(block.channel)
+    )
+      map.getOrInsert(this.streamedTiles, clock, () => new Set()).add(block.tile);
+  }
+
+  /**
+   * Drops the streamed samples of the raw blocks of a calculation at the tile once the
+   * stream has left each of them and the commit point has passed the tile, so a read
+   * fetches them again from history. The data and its stamps go together, and each
+   * floor mark of the tile then finds its alignment in the stamps of the read. A
+   * calculation with no history keeps them, and so does a block that history already
+   * replaced.
+   * @param ch - The calculated channel, or its index.
+   * @param tile - The raw tile of the blocks.
+   */
+  yieldToHistory(ch: channel.Key, tile: number): void {
+    const clock = this.clockOf.get(ch);
+    const tiles = clock == null ? undefined : this.streamedTiles.get(clock);
+    if (clock == null || tiles?.has(tile) !== true) return;
+    // The reader trusts history only up to the commit point.
+    const { end } = grid.tileRange({ level: cacheBlock.RAW_LEVEL, tile });
+    if (end.after(this.now().sub(reader.COMMIT_MARGIN))) return;
+    const blocks: cacheBlock.Raw[] = [];
+    for (const key of this.channelsOf.get(clock) ?? []) {
+      const b = this.peekRaw(key, tile);
+      if (b == null) continue;
+      if (b.joined || this.historyless.has(key)) return;
+      blocks.push(b);
+    }
+    tiles.delete(tile);
+    const floor = this.floors.get(clock);
+    if (floor != null) {
+      const domain = BigInt(tile);
+      const pend = (m: Mark): Mark =>
+        cacheBlock.domainOf(m.alignment) === domain ? { ...m, pending: true } : m;
+      this.floors.set(clock, {
+        start: pend(floor.start),
+        kept: floor.kept == null ? undefined : pend(floor.kept),
+      });
+    }
+    for (const b of blocks)
+      if (b.expire()) this.set(cacheBlock.rawKey(b.channel, b.tile), b);
+  }
+
+  // Finds the alignment of each pending floor mark in the tile of block by its time,
+  // once block holds the stamps of the mark's clock again. Each block of the clock's
+  // channels at the tile then takes the floor.
+  private resolveFloor(block: cacheBlock.Raw): void {
+    const floor = this.floors.get(block.channel);
+    if (floor == null) return;
+    const tile = BigInt(block.tile);
+    const resolve = (m: Mark): Mark => {
+      if (m.pending !== true || cacheBlock.domainOf(m.alignment) !== tile) return m;
+      // Block offsets count from the block start, and indexOffset gives null until the
+      // stamps reach the mark.
+      const offset = m.time.equals(block.range.start) ? 0 : block.indexOffset(m.time);
+      if (offset == null) return m;
+      return { time: m.time, alignment: cacheBlock.alignmentOf(block.tile, offset) };
+    };
+    const start = resolve(floor.start);
+    const kept = floor.kept == null ? undefined : resolve(floor.kept);
+    if (start === floor.start && kept === floor.kept) return;
+    this.floors.set(block.channel, { start, kept });
+    for (const ch of this.channelsOf.get(block.channel) ?? []) {
+      if (ch === block.channel) continue;
+      const b = this.peekRaw(ch, block.tile);
+      if (b != null) this.set(cacheBlock.rawKey(ch, block.tile), b);
+    }
   }
 
   // Moves the clock's floor once more than half the sample limit streamed past it. The
@@ -613,13 +751,32 @@ export class Store {
       const floor = this.floors.get(clock);
       if (floor == null) continue;
       const { start, kept } = floor;
-      if (cacheBlock.domainOf(start.alignment) === tile)
+      if (start.pending !== true && cacheBlock.domainOf(start.alignment) === tile)
         block.split(clock, start.alignment, start.time);
-      if (kept != null && cacheBlock.domainOf(kept.alignment) === tile) {
+      if (
+        kept != null &&
+        kept.pending !== true &&
+        cacheBlock.domainOf(kept.alignment) === tile
+      ) {
         block.split(clock, kept.alignment, kept.time);
         block.trim(clock, kept.alignment, kept.time);
       }
     }
+  }
+
+  // Returns the stamps in the whole tile of each clock that times the block from
+  // another channel's stamp block, or null when one does not cover the tile. A channel
+  // that paused at the block's end holds fewer samples than its clock has stamps. Clock
+  // 0 has no stamps.
+  private stampCounts(block: cacheBlock.Raw): Map<number, number> | null {
+    const counts = new Map<number, number>();
+    for (const clock of block.clocks) {
+      if (clock === 0 || clock === block.channel) continue;
+      const stamps = this.peekRaw(clock, block.tile);
+      if (stamps == null || stamps.coveredEnd.before(block.range.end)) return null;
+      counts.set(clock, stamps.count(clock));
+    }
+    return counts;
   }
 
   // Returns the cached raw block, leaving its recency alone.
@@ -637,7 +794,7 @@ export class Store {
       buffer: new dynamic.Dynamic({
         dynamicBufferSize: this.dynamicBufferSize,
         maxBufferSize: this.liveSamples / 16,
-        instrumentation: this.instrumentation.child(`live-${ch}`),
+        instrumentation: this.instrumentation?.child(`live-${ch}`),
         now: this.now,
       }),
       block: null,

@@ -96,7 +96,7 @@ first.
 import synnax as sy
 from synnax import http
 
-server = client.devices.retrieve(name="Pump controller")
+server = client.http.servers.retrieve(name="Pump controller")
 cmd_time = client.channels.create(
     name="pump_setpoint_cmd_time", is_index=True, data_type=sy.DataType.TIMESTAMP
 )
@@ -145,9 +145,7 @@ first.
 ```typescript
 import { http, icd } from "@synnaxlabs/client";
 
-const [server] = await client.devices.retrieve({
-  where: { name: { eq: "Pump controller" } },
-});
+const server = await client.http.servers.retrieve({ name: "Pump controller" });
 const cmdTime = await client.channels.create({
   name: "pump_setpoint_cmd_time",
   isIndex: true,
@@ -257,11 +255,11 @@ request, and the status code and the response body if the server answered. The t
 drops the later commands of that endpoint in the same write. The other endpoints still
 send their commands.
 
-- **No answer, or 408, 429, or a 5xx code** -> the task waits, then goes on with the
-  next write. The wait pauses all endpoints of the task. After 50 failures in a row, the
-  task stops.
+- **No answer, or 408, 429, or a 5xx code** -> the task keeps running and shows
+  **Retrying command**. See the next items.
 - **Other codes, such as a 4xx code** -> the task stops after the other endpoints send
-  their commands.
+  their commands. When a retry gets such a code, the task shows the error and stops at
+  the next command or at a stop.
 
 </Problem.Cause>
 <Problem.Fix>
@@ -269,6 +267,39 @@ send their commands.
 Make sure that the server is running and that the Driver can reach it. For a 4xx code,
 check the path, the message, and the authentication of the server. Then start the task
 again.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"Retrying command"}>
+<Problem.Cause>
+
+A request got no answer, or a 408, 429, or 5xx code. The task keeps the latest command
+of that endpoint and sends it again, first after 100 ms, then with a wait that doubles
+up to 2 s. A newer command for the endpoint replaces it. The other endpoints still send
+their commands. A stop of the task drops the command.
+
+</Problem.Cause>
+<Problem.Fix>
+
+No action is necessary if the device recovers. The warning clears when the device
+accepts the command.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"Dropped command"}>
+<Problem.Cause>
+
+The device did not accept a command within 10 s of its first failure, so the task
+stopped sending it. The description shows the endpoint and the last error. The task
+keeps running.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Make sure that the server is running and that the Driver can reach it. Then send the
+command again. The warning clears when the endpoint accepts a later command.
 
 </Problem.Fix>
 </Problem.Item>

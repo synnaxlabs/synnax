@@ -65,7 +65,7 @@ func (w Writer) write(ctx context.Context, k *APIKey) error {
 	if err := k.Validate(); err != nil {
 		return err
 	}
-	v := validate.New("api_key")
+	v := validate.New()
 	v.Ternary("expires", k.Expires <= k.Created, "must be in the future")
 	if err := v.Error(); err != nil {
 		return err
@@ -73,7 +73,8 @@ func (w Writer) write(ctx context.Context, k *APIKey) error {
 	return w.svc.table.NewCreate().Entry(k).Exec(ctx, w.tx)
 }
 
-// Delete removes the API keys with the given keys. Unknown keys are ignored.
+// Delete removes the API keys with the given keys, and the sealed tokens that a keyed
+// create of each stored to replay it. Unknown keys are ignored.
 func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 	return w.svc.table.NewDelete().
 		Where(gorp.MatchKeys[Key, APIKey](keys...)).

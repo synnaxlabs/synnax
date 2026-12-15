@@ -26,21 +26,25 @@ var _ = Describe("Check: state", func() {
 	var (
 		a *appended
 		s *state.State
+		// now is the time of the clock of the state that start opens.
+		now telem.TimeStamp
 	)
+	BeforeEach(func() { now = 0 })
 
 	// start opens and runs a state on h whose Reserves become durable as it appends
 	// them, as a log does.
 	start := func(h *state.Snapshot) {
 		GinkgoHelper()
 		a = &appended{}
-		s = MustSucceed(state.Open(config(a), h))
+		cfg := config(a)
+		cfg.Now = func() telem.TimeStamp { return now }
+		s = MustSucceed(state.Open(cfg, h))
 		a.s, a.seq = s, h.Sequence
 		run(s)
 	}
 
 	// logged hands the state an entry of records as durable, as the log owner does
-	// after
-	// its frame is synced.
+	// after its frame is synced.
 	logged := func(records ...log.Record) {
 		GinkgoHelper()
 		Expect(a.durable(records)).To(Succeed())
@@ -78,15 +82,22 @@ var _ = Describe("Check: state", func() {
 		w := MustSucceed(s.OpenWriter(context.Background(), live(100, false)))
 		id := MustSucceed(w.NewSegment(5))
 		n1 := MustSucceed(w.NewAlignment())
-		Expect(w.Commit(commit(2, n1, 0, 100, 110, slot(id, 16)))).To(Succeed())
+		Expect(
+			w.Commit(nil, commit(2, n1, 0, 100, 110, slot(id, 16))),
+		).Error().
+			To(Succeed())
 		n2 := MustSucceed(w.NewAlignment())
-		Expect(w.Commit(commit(2, n2, 0, 50, 60, slot(id, 32)))).To(Succeed())
+		Expect(MustSucceed(w.Commit(nil, commit(2, n2, 0, 50, 60, slot(id, 32))))).
+			To(Equal([]state.Backfill{{Key: 5}}))
 		n3 := MustSucceed(w.NewAlignment())
-		Expect(w.Commit(commit(2, n3, 0, 55, 58, slot(id, 48)))).To(SatisfyAll(
-			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring("overlaps its stored data from 50 to 60")),
-			MatchError(ContainSubstring("write conflict")),
-		))
+		Expect(
+			w.Commit(nil, commit(2, n3, 0, 55, 58, slot(id, 48))),
+		).Error().
+			To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("overlaps its stored data from 50 to 60")),
+				MatchError(ContainSubstring("write conflict")),
+			))
 	})
 
 	It("Should refuse a writer that starts inside stored data that a backfill wrote",
@@ -96,10 +107,11 @@ var _ = Describe("Check: state", func() {
 			id := MustSucceed(w.NewSegment(5))
 			n1 := MustSucceed(w.NewAlignment())
 			c1 := commit(2, n1, 0, 100, 110, slot(id, 16))
-			Expect(w.Commit(c1)).To(Succeed())
+			Expect(w.Commit(nil, c1)).Error().To(Succeed())
 			n2 := MustSucceed(w.NewAlignment())
 			c2 := commit(2, n2, 0, 50, 60, slot(id, 32))
-			Expect(w.Commit(c2)).To(Succeed())
+			Expect(MustSucceed(w.Commit(nil, c2))).
+				To(Equal([]state.Backfill{{Key: 5}}))
 			logged(create(id, 5, 5), c1, c2)
 			Expect(w.Close()).To(Succeed())
 			Expect(
@@ -119,15 +131,21 @@ var _ = Describe("Check: state", func() {
 		w := MustSucceed(s.OpenWriter(context.Background(), live(100, false)))
 		id := MustSucceed(w.NewSegment(5))
 		n := MustSucceed(w.NewAlignment())
-		Expect(w.Commit(commit(2, n, 0, 100, 110, slot(id, 16)))).To(Succeed())
-		Expect(w.Commit(commit(1, n, 2, 50, 50, slot(id, 24)))).To(SatisfyAny(
-			SatisfyAll(
-				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("write conflict")),
-			),
-			MatchError(ContainSubstring("refused by the state")),
-		))
-		Expect(segments(s.Channel(5))[0].Pointers).To(HaveEach(
+		Expect(
+			w.Commit(nil, commit(2, n, 0, 100, 110, slot(id, 16))),
+		).Error().
+			To(Succeed())
+		Expect(
+			w.Commit(nil, commit(1, n, 2, 50, 50, slot(id, 24))),
+		).Error().
+			To(SatisfyAny(
+				SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("write conflict")),
+				),
+				MatchError(ContainSubstring("refused by the state")),
+			))
+		Expect(pointerList(segments(s.Channel(5))[0].Pointers)).To(HaveEach(
 			Satisfy(func(p state.Pointer) bool { return p.First <= p.Last }),
 		))
 	})
@@ -158,17 +176,20 @@ var _ = Describe("Check: state", func() {
 
 	It("Should release every open segment that a writer took over at its Close",
 		func() {
+			// The clock is more than 7 days past both segments, so a switch seals each
+			// one that no writer holds.
+			now = 100 + telem.TimeStamp(7*telem.Day) + 1
 			start(head(5, 3))
 			first := MustSucceed(s.OpenWriter(context.Background(), live(10, true)))
 			idA := MustSucceed(first.NewSegment(5))
 			nA := MustSucceed(first.NewAlignment())
 			cA := commit(2, nA, 0, 10, 20, slot(idA, 16))
-			Expect(first.Commit(cA)).To(Succeed())
+			Expect(first.Commit(nil, cA)).Error().To(Succeed())
 			second := MustSucceed(s.OpenWriter(context.Background(), live(100, true)))
 			idB := MustSucceed(second.NewSegment(5))
 			nB := MustSucceed(second.NewAlignment())
 			cB := commit(2, nB, 0, 100, 110, slot(idB, 16))
-			Expect(second.Commit(cB)).To(Succeed())
+			Expect(second.Commit(nil, cB)).Error().To(Succeed())
 			logged(create(idA, 5, 5), create(idB, 5, 5), cA, cB)
 			Expect(first.Close()).To(Succeed())
 			Expect(second.Close()).To(Succeed())
@@ -184,7 +205,7 @@ var _ = Describe("Check: state", func() {
 		b := MustSucceed(s.OpenWriter(context.Background(), live(50, true)))
 		id := MustSucceed(b.NewSegment(5))
 		n := MustSucceed(b.NewAlignment())
-		Expect(b.Commit(commit(2, n, 0, 60, 120, slot(id, 16)))).
+		Expect(b.Commit(nil, commit(2, n, 0, 60, 120, slot(id, 16)))).Error().
 			To(SatisfyAll(
 				MatchError(claim.ErrHeld),
 				MatchError(validate.ErrValidation),
@@ -212,7 +233,10 @@ var _ = Describe("Check: state", func() {
 		w := MustSucceed(s.OpenWriter(context.Background(), live(100, false)))
 		id := MustSucceed(w.NewSegment(5))
 		n := MustSucceed(w.NewAlignment())
-		Expect(w.Commit(commit(2, n, 0, 100, 110, slot(id, 16)))).To(Succeed())
+		Expect(
+			w.Commit(nil, commit(2, n, 0, 100, 110, slot(id, 16))),
+		).Error().
+			To(Succeed())
 		// The sync of the segment fails: the writer sends no Commit, takes its samples
 		// back, and logs the Seals that TakeBack returns.
 		seals, taken := MustSucceed2(w.TakeBack())

@@ -7,21 +7,21 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { id, sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
+import { id, TimeStamp, uuid } from "@synnaxlabs/x";
 import { assert, describe, expect, it, vi } from "vitest";
 
 import { certificate } from "@/certificate";
-import { device } from "@/device";
 import { NotFoundError, PathError, ValidationError } from "@/index";
+import { opcua } from "@/opcua";
 import { query } from "@/query";
 import { rack } from "@/rack";
 import {
   CERTIFICATE,
-  countRequests,
   createTestClient,
+  dispatchesTo,
   expectLive,
+  expectUsesFetchOnlyOnMatch,
   RECONCILE_RETRY,
-  requestsTo,
   spyOnSend,
   waitForStreamLive,
 } from "@/testutil";
@@ -151,14 +151,14 @@ describe("Certificate", () => {
       const c = await client.certificates.create({
         name: "On disk",
         source: "file",
-        certificatePath: "/etc/synnax/client.crt",
+        path: "/etc/synnax/client.crt",
         privateKeyFile: "client.key",
         rack: r.key,
       });
       expect(c).toMatchObject({
         name: "On disk",
         source: "file",
-        certificatePath: "/etc/synnax/client.crt",
+        path: "/etc/synnax/client.crt",
         privateKeyFile: "client.key",
         rack: r.key,
       });
@@ -174,7 +174,7 @@ describe("Certificate", () => {
         {
           name: "Retrieve 2",
           source: "file",
-          certificatePath: "/tmp/a.crt",
+          path: "/tmp/a.crt",
           rack: r.key,
         },
       ]);
@@ -194,24 +194,27 @@ describe("Certificate", () => {
         pem: PEM,
       });
       const r = await client.racks.create({ name: "Uses" });
-      const dev = await client.devices.create({
-        key: id.create(),
+      const server = await client.opcua.servers.create({
         rack: r.key,
-        location: "opc.tcp://localhost:4840",
-        make: "opc",
-        model: "OPC UA",
         name: "Uses server",
-        properties: { connection: { server_certificate: c.key } },
+        connection: {
+          endpoint: "opc.tcp://localhost:4840",
+          security: {
+            mode: "sign",
+            policy: "Basic256Sha256",
+            serverTrust: { type: "pinned", certificate: c.key },
+          },
+        },
       });
       const withUses = await client.certificates.retrieve({
         key: c.key,
         includeUses: true,
       });
-      expect(withUses.uses).toEqual([device.resourceID(dev.key)]);
+      expect(withUses.uses).toEqual([opcua.server.resourceID(server.key)]);
       const cached = client.certificates.watch(c.key).getCached();
       assert(query.isLive(cached));
       expect(cached.uses).toBeUndefined();
-      await client.devices.delete(dev.key);
+      await client.opcua.servers.delete(server.key);
       const after = await client.certificates.retrieve({
         key: c.key,
         includeUses: true,
@@ -225,7 +228,7 @@ describe("Certificate", () => {
       const c = await client.certificates.create({
         name: "Kept",
         source: "file",
-        certificatePath: "/tmp/kept.crt",
+        path: "/tmp/kept.crt",
         rack: r.key,
       });
       const retrieved = await createTestClient().certificates.retrieve({
@@ -241,11 +244,11 @@ describe("Certificate", () => {
         client.racks.create({ name: "Other" }),
       ]);
       const [kept] = await client.certificates.create([
-        { name: "On rack", source: "file", certificatePath: "/a.crt", rack: r.key },
+        { name: "On rack", source: "file", path: "/a.crt", rack: r.key },
         {
           name: "On other rack",
           source: "file",
-          certificatePath: "/b.crt",
+          path: "/b.crt",
           rack: other.key,
         },
         { name: "Stored", source: "stored", pem: PEM },
@@ -266,11 +269,11 @@ describe("Certificate", () => {
       try {
         expect((await list.retrieve()).records).toEqual([]);
         const [added] = await client.certificates.create([
-          { name: "Watched", source: "file", certificatePath: "/a.crt", rack: r.key },
+          { name: "Watched", source: "file", path: "/a.crt", rack: r.key },
           {
             name: "Unwatched",
             source: "file",
-            certificatePath: "/b.crt",
+            path: "/b.crt",
             rack: other.key,
           },
         ]);
@@ -291,11 +294,11 @@ describe("Certificate", () => {
         {
           name: "Keyed file",
           source: "file",
-          certificatePath: "/a.crt",
+          path: "/a.crt",
           privateKeyFile: "client.pem",
           rack: r.key,
         },
-        { name: "Bare file", source: "file", certificatePath: "/b.crt", rack: r.key },
+        { name: "Bare file", source: "file", path: "/b.crt", rack: r.key },
       ]);
       const key = created.map((c) => c.key);
       const retrieve = async (keyed: boolean) =>
@@ -329,7 +332,7 @@ describe("Certificate", () => {
             key: key[2],
             name: "Keyed file",
             source: "file",
-            certificatePath: "/a.crt",
+            path: "/a.crt",
             privateKeyFile: "client.pem",
             rack: r.key,
           },
@@ -337,7 +340,7 @@ describe("Certificate", () => {
             key: key[3],
             name: "Bare file",
             source: "file",
-            certificatePath: "/b.crt",
+            path: "/b.crt",
             rack: r.key,
           },
         ]);
@@ -355,49 +358,18 @@ describe("Certificate", () => {
       "should fetch a list that reads uses again only for a foreign certificate it matches",
       { retry: RECONCILE_RETRY },
       async () => {
-        const prefix = id.create();
-        const otherName = id.create();
-        const client = createTestClient();
+        const [prefix, otherName] = [id.create(), id.create()];
         const writer = createTestClient();
-        await waitForStreamLive(client.connection);
-        const list = client.certificates.watch({
-          name: { startsWith: prefix },
-          includeUses: true,
+        const create = async (name: string) =>
+          (await writer.certificates.create({ name, source: "stored", pem: PEM })).key;
+        await expectUsesFetchOnlyOnMatch({
+          route: "/certificate/retrieve",
+          watchMatched: (c) =>
+            c.certificates.watch({ name: { startsWith: prefix }, includeUses: true }),
+          watchForeign: (c) => c.certificates.watch({ name: { eq: otherName } }),
+          createMatched: async () => await create(`${prefix}-0`),
+          createForeign: async () => await create(otherName),
         });
-        // Lists the foreign certificate that the list with uses does not match.
-        const others = client.certificates.watch({ name: { eq: otherName } });
-        const offs = [list.onChange(() => {}), others.onChange(() => {})];
-        try {
-          await list.retrieve();
-          await others.retrieve();
-          const count = await countRequests(client);
-          const other = await writer.certificates.create({
-            name: otherName,
-            source: "stored",
-            pem: PEM,
-          });
-          await expect
-            .poll(() => others.getCached()?.records.map(({ key }) => key))
-            .toEqual([other.key]);
-          // Past the debounce of a refetch that the certificate could start.
-          await sleep.sleep(TimeSpan.milliseconds(250));
-          const listFetches = count
-            .to("/certificate/retrieve")
-            .filter((req) => (req as { includeUses?: boolean }).includeUses === true);
-          expect(listFetches).toHaveLength(0);
-          const matched = await writer.certificates.create({
-            name: `${prefix}-0`,
-            source: "stored",
-            pem: PEM,
-          });
-          await expect
-            .poll(() =>
-              list.getCached()?.records.map(({ key, uses }) => ({ key, uses })),
-            )
-            .toEqual([{ key: matched.key, uses: [] }]);
-        } finally {
-          offs.forEach((off) => off());
-        }
       },
     );
 
@@ -494,7 +466,7 @@ describe("Certificate", () => {
           certificate.set({ path: ["pem"], value: "x" }),
         ),
       ).rejects.toThrow('no editable field at "pem"');
-      expect(requestsTo(send, "/certificate/dispatch")).toEqual([]);
+      expect(dispatchesTo(send, "/certificate/dispatch", c.key)).toEqual([]);
     });
   });
 

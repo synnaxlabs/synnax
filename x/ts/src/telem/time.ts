@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { z } from "zod";
+import * as z from "zod";
 
 import { math } from "@/math";
 import type { numeric } from "@/numeric";
@@ -355,14 +355,14 @@ export class TimeStamp
     return this.date().getHours();
   }
 
-  /** @returns a copy of the timestamp with the hour changed. */
+  /** @returns a copy of the timestamp with the hour changed in local time. */
   setLocalHour(hour: number): TimeStamp {
     const d = this.date();
     d.setHours(hour);
     return this.withSubMillisecond(d);
   }
 
-  /** @returns a copy of the timestamp with the hour changed. */
+  /** @returns a copy of the timestamp with the hour changed in UTC. */
   setHour(hour: number): TimeStamp {
     const d = this.date();
     d.setUTCHours(hour);
@@ -674,7 +674,7 @@ export class TimeStamp
   /**
    * @returns a positive number when a is after b, negative when before, 0 when equal.
    */
-  static sort(a: TimeStamp, b: TimeStamp): number {
+  static sort(this: void, a: TimeStamp, b: TimeStamp): number {
     return Number(a.valueOf() - b.valueOf());
   }
 }
@@ -917,7 +917,7 @@ export class TimeSpan
     return new TimeSpan(this.valueOf() + new TimeSpan(other).valueOf());
   }
 
-  /** Creates a TimeSpan representing the duration between the two timestamps. */
+  /** @returns a copy with other subtracted. The result can be negative. */
   sub(other: CrudeTimeSpan): TimeSpan {
     return new TimeSpan(this.valueOf() - new TimeSpan(other).valueOf());
   }
@@ -1074,7 +1074,7 @@ export class Rate
     return `${this.valueOf()} Hz`;
   }
 
-  /** @returns The number of seconds in the Rate. */
+  /** @returns true if the two rates have the same value in Hz. */
   equals(other: CrudeRate): boolean {
     return this.valueOf() === new Rate(other).valueOf();
   }
@@ -1157,10 +1157,7 @@ export class TimeRange implements primitive.Stringer, primitive.Hashable {
     return new TimeSpan(this.end.valueOf() - this.start.valueOf());
   }
 
-  /**
-   * Checks if the timestamp is valid i.e. the start is before the end.
-   * @returns True if the TimeRange is valid.
-   */
+  /** @returns true if the start is at or before the end. */
   get isValid(): boolean {
     return this.start.valueOf() <= this.end.valueOf();
   }
@@ -1231,7 +1228,6 @@ export class TimeRange implements primitive.Stringer, primitive.Hashable {
     const bEnd = b0 <= b1 ? b1 : b0;
     const min = delta.valueOf();
     if (aStart === bStart && aEnd === bEnd) return aEnd - aStart >= min;
-    // If the ranges touch at their boundaries, they do not overlap.
     if (bEnd === aStart || aEnd === bStart) return false;
     // The shared span stays within TimeStamp.MIN and TimeStamp.MAX.
     let start = TimeStamp.MIN.valueOf();
@@ -1295,8 +1291,8 @@ export class TimeRange implements primitive.Stringer, primitive.Hashable {
   ]);
 
   /**
-   * A zod schema that validates time ranges with bounds checking.
-   * Ensures the range is valid (start <= end) and within int64 bounds.
+   * A zod schema that validates time ranges with bounds checking. Ensures the range is
+   * valid (start <= end) and within int64 bounds.
    */
   static readonly boundedZ = TimeRange.z
     .refine(({ isValid }) => isValid, {
@@ -1320,10 +1316,10 @@ export class TimeRange implements primitive.Stringer, primitive.Hashable {
    * @param a - The first time range.
    * @param b - The second time range.
    * @returns A number indicating the order of the two time ranges. This number is
-   * positive if a is earlier than b, negative if a is later than b, and 0 if they are
+   * negative if a is earlier than b, positive if a is later than b, and 0 if they are
    * equal.
    */
-  static sort(a: TimeRange, b: TimeRange): number {
+  static sort(this: void, a: TimeRange, b: TimeRange): number {
     return TimeStamp.sort(a.start, b.start) || TimeStamp.sort(a.end, b.end);
   }
 
@@ -1366,8 +1362,8 @@ export const numericTimeRangeZ = z.object({
 });
 
 /**
- * A time range backed by numbers instead of TimeStamps/BigInts.
- * Involves a loss of precision, but can be useful for serialization.
+ * A time range backed by numbers instead of TimeStamps/BigInts. Involves a loss of
+ * precision, but can be useful for serialization.
  */
 export interface NumericTimeRange extends z.infer<typeof numericTimeRangeZ> {}
 
@@ -1377,8 +1373,8 @@ const wireInt64Z = z.union([z.number(), z.string().transform(Number)]);
 export const numericTimeSpanZ = wireInt64Z;
 
 /**
- * A time span backed by a number instead of a TimeSpan/BigInt.
- * Involves a loss of precision, but can be useful for serialization.
+ * A time span backed by a number instead of a TimeSpan/BigInt. Involves a loss of
+ * precision, but can be useful for serialization.
  */
 export type NumericTimeSpan = z.infer<typeof numericTimeSpanZ>;
 
@@ -1388,8 +1384,8 @@ export const stringTimeStampZ = z.preprocess(
 );
 
 /**
- * A timestamp backed by a decimal string instead of a TimeStamp/BigInt.
- * Keeps int64 precision in plain-data document state.
+ * A timestamp backed by a decimal string instead of a TimeStamp/BigInt. Keeps int64
+ * precision in plain-data document state.
  */
 export type StringTimeStamp = z.infer<typeof stringTimeStampZ>;
 

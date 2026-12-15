@@ -37,19 +37,6 @@ SETTLED_VARIANTS: tuple[sy.status.Variant, ...] = (
 )
 
 
-def _keys_in(value: JsonValue) -> set[int]:
-    """Collect every integer nested in a device property subtree."""
-    if isinstance(value, bool):
-        return set()
-    if isinstance(value, int):
-        return {value}
-    if isinstance(value, dict):
-        return set().union(*(_keys_in(v) for v in value.values()))
-    if isinstance(value, list):
-        return set().union(*(_keys_in(v) for v in value))
-    return set()
-
-
 class ConsoleTaskCase(SimulatorCase, ConsoleCase):
     """ConsoleCase against a simulated device. Tracks the tasks a test creates
     through the Console and deletes them, plus the channels deploy created, in
@@ -248,12 +235,29 @@ class ConsoleTaskCase(SimulatorCase, ConsoleCase):
             for task in tasks:
                 keys.update(self.channel_keys(task))
                 self.client.tasks.delete(task.key)
-        # Deploy records every channel it creates on the device, including ones a
-        # later config edit no longer references.
-        try:
-            device = self.client.devices.retrieve(name=self.sim_classes[0].device_name)
-            for group in ("read", "write"):
-                keys.update(_keys_in(device.properties.get(group, {})))
-        except sy.NotFoundError:
-            pass
+        keys.update(self.recorded_channel_keys())
+        name = self.sim_classes[0].device_name
+        for server in self.client.opcua.servers.retrieve(name=[name]):
+            bindings = [*server.reads, *server.writes, *server.unresolved]
+            keys.update(b.channel for b in bindings)
+            keys.update(
+                b.index for b in bindings if isinstance(b, sy.opcua.server.Read)
+            )
+        for modbus_server in self.client.modbus.servers.retrieve(name=[name]):
+            keys.update(r.channel for r in modbus_server.reads)
+            keys.update(r.index for r in modbus_server.reads)
+            keys.update(w.channel for w in modbus_server.writes)
+        self.delete_test_servers()
+        for tcp_server in self.client.tcp.servers.retrieve(name=[name]):
+            for read in tcp_server.reads.values():
+                keys.add(read.index)
+                keys.update(read.channels.values())
+            keys.update(w.channel for w in tcp_server.writes.values())
+        keys.discard(0)
         delete_channels(self.client, list(keys))
+
+    def recorded_channel_keys(self) -> set[int]:
+        """Return every channel that deploy recorded on the resource and that the
+        cleanup does not read from it, including ones a later config edit no longer
+        references. The default returns none."""
+        return set()

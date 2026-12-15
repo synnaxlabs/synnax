@@ -8,24 +8,38 @@
 // included in the file licenses/APL.txt.
 
 import { table } from "@synnaxlabs/client";
-import { createTestClient, spyOnSend } from "@synnaxlabs/client/testutil";
+import { createTestClient, dispatchesTo, spyOnSend } from "@synnaxlabs/client/testutil";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { mockBoundingClientRect } from "@synnaxlabs/lyra/testutil";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { type border, box, type scale, scheduler, xy } from "@synnaxlabs/x";
+import { type border, box, scheduler, xy } from "@synnaxlabs/x";
 import { act, fireEvent, render, renderHook, waitFor } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { Errors } from "@/errors";
 import { Table } from "@/table";
 import { table as aetherTable } from "@/table/aether";
 import { Indicator } from "@/table/indicator";
-import { createAsyncSynnaxWrapper } from "@/testutil";
+import { telem } from "@/telem/aether";
+import { telemTest } from "@/telem/aether/testutil";
+import { createAsyncSynnaxWrapper, renderResolved } from "@/testutil";
 import { canvasTest } from "@/vis/render/testutil";
 import { value } from "@/vis/value/aether";
 
 const client = createTestClient();
+
+const STREAM_VALUE_TYPE = telem.streamChannelValue({ channel: 0 }).type;
+
+// Serves each channel a value, so a value cell shows text. A cell with no text draws
+// nothing.
+class ValueFactory implements telem.Factory {
+  type = "remote";
+
+  create(spec: telem.Spec): telem.Telem | null {
+    if (spec.type !== STREAM_VALUE_TYPE) return null;
+    return telemTest.source<number>(1);
+  }
+}
 
 const SURFACE_WIDTH = 1000;
 const SURFACE_HEIGHT = 600;
@@ -56,28 +70,11 @@ const offsetOf = (transform: string | undefined): xy.XY => {
 const THEME = Theming.themeZ.parse(Theming.SYNNAX_THEMES.synnaxLight);
 const RADIUS = THEME.sizes.border.radius.small * THEME.sizes.base;
 
-// Single-hook bootstrap so the suspending useEnsure is not followed by other
-// hooks, which trips a React 19 concurrent replay warning (same pattern as
-// table queries.spec.tsx).
 const loadTable = async (
   wrapper: React.FC<PropsWithChildren>,
   key: table.Key,
 ): Promise<void> => {
-  const testID = `loaded-${key}`;
-  const Bootstrap = (): ReactElement => {
-    Table.useEnsure({ key });
-    return <div data-testid={testID} />;
-  };
-  let utils!: ReturnType<typeof render>;
-  await act(async () => {
-    utils = render(
-      <Errors.SuspenseBoundary loading={null}>
-        <Bootstrap />
-      </Errors.SuspenseBoundary>,
-      { wrapper },
-    );
-  });
-  await utils.findByTestId(testID);
+  await renderResolved(() => Table.useEnsure({ key }), wrapper);
 };
 
 // The @juggle polyfill reads computed styles, which jsdom leaves empty, so it
@@ -109,7 +106,7 @@ describe("Table", () => {
       client,
       additionalRegistry: { ...aetherTable.REGISTRY, ...value.REGISTRY },
       renderContext: recorder,
-      telemFactories: [],
+      telemFactories: [new ValueFactory()],
     });
     const project = await client.projects.create({ name: "center" });
     // A value cell, not a text cell: value is the variant that draws on the
@@ -211,11 +208,13 @@ describe("Table", () => {
 
     it("clamps to zero on an axis the table overflows", async () => {
       const { frame } = renderTable(true);
-      await resizeRow(SURFACE_HEIGHT * 2);
+      // The indicators push a row as tall as the surface past its bottom, and the cell
+      // centers its text, so the text stays in view.
+      await resizeRow(SURFACE_HEIGHT);
       await expectPlacement(
         frame,
-        { ...expectedOffset(COL_SIZE, SURFACE_HEIGHT * 2), y: 0 },
-        SURFACE_HEIGHT * 2,
+        { ...expectedOffset(COL_SIZE, SURFACE_HEIGHT), y: 0 },
+        SURFACE_HEIGHT,
       );
     });
 
@@ -253,9 +252,12 @@ describe("Table", () => {
     const ORIGIN: xy.XY = { x: Indicator.SIZE, y: Indicator.SIZE };
 
     const drawnAt = (): xy.XY => {
-      const applied = recorder.upper2d.calls.findLast((c) => c.op === "applyScale");
-      if (applied == null) throw new Error("no cell draw was recorded");
-      return (applied.args[0] as scale.XY).pos(box.topLeft(lastCellBox()));
+      const set = recorder.upper2d.raw.calls.findLast((c) => c.op === "setTransform");
+      if (set == null) throw new Error("no cell draw was recorded");
+      // The recorder's device pixel ratio is 1, so the matrix maps drawing units.
+      const [kx, , , ky, tx, ty] = set.args as number[];
+      const { x, y } = box.topLeft(lastCellBox());
+      return { x: kx * x + tx, y: ky * y + ty };
     };
 
     const scrollTo = (scroller: () => HTMLElement, to: xy.XY): void => {
@@ -331,9 +333,7 @@ describe("Table", () => {
       text.innerText = "after";
       fireEvent.keyDown(text, { key: "Enter" });
       await waitFor(() =>
-        expect(
-          send.mock.calls.find(([target]) => target === "/table/dispatch")?.[1],
-        ).toMatchObject({
+        expect(dispatchesTo(send, "/table/dispatch", textKey)[0]).toMatchObject({
           actions: [
             {
               type: "set",
@@ -415,6 +415,70 @@ describe("Table", () => {
       act(() => tableEl.focus());
       act(pressDelete);
       await waitFor(() => expect(c.queryByText("before")).toBeNull());
+    });
+
+    // renderLeftRight renders an editable table of one row: cell a holds "left", and
+    // cell b holds "right".
+    const renderLeftRight = async (name: string) => {
+      const project = await client.projects.create({ name });
+      const created = await client.tables.create({
+        project: project.key,
+        name: `${name}_table`,
+        rows: [
+          {
+            key: "r0",
+            size: ROW_SIZE,
+            cells: [
+              { key: "a", config: { variant: "text", value: "left" } },
+              { key: "b", config: { variant: "text", value: "right" } },
+            ],
+          },
+        ],
+        columns: [{ size: COL_SIZE }, { size: COL_SIZE }],
+      });
+      await loadTable(wrapper, created.key);
+      const onSelectionChange = vi.fn();
+      const c = render(
+        <Table.Suspended tableKey={created.key}>
+          <Table.Table editable visible onSelectionChange={onSelectionChange} />
+        </Table.Suspended>,
+        { wrapper },
+      );
+      return {
+        c,
+        key: created.key,
+        onSelectionChange,
+        text: await c.findByText("left"),
+      };
+    };
+
+    it("should leave arrow keys to the text of a cell under edit", async () => {
+      const { onSelectionChange, text } = await renderLeftRight("arrows");
+      fireEvent.click(text);
+      expect(onSelectionChange).toHaveBeenLastCalledWith(["a"]);
+      fireEvent.dblClick(text);
+      onSelectionChange.mockClear();
+      const notPrevented = fireEvent.keyDown(text, { key: "ArrowRight" });
+      expect(notPrevented).toBe(true);
+      expect(onSelectionChange).not.toHaveBeenCalled();
+    });
+
+    it("should move to the next cell on Tab from the text of a cell under edit", async () => {
+      const { c, key, onSelectionChange, text } = await renderLeftRight("tab");
+      fireEvent.click(text);
+      fireEvent.dblClick(text);
+      await waitFor(() => expect(text.getAttribute("contenteditable")).toBe("true"));
+      const send = spyOnSend(client);
+      text.innerText = "edited";
+      const notPrevented = fireEvent.keyDown(text, { key: "Tab" });
+      expect(notPrevented).toBe(false);
+      expect(onSelectionChange).toHaveBeenLastCalledWith(["b"]);
+      expect(document.activeElement).toBe(c.container.querySelector("table"));
+      await waitFor(() =>
+        expect(dispatchesTo(send, "/table/dispatch", key)[0]).toMatchObject({
+          actions: [{ type: "set", set: { value: "edited" } }],
+        }),
+      );
     });
 
     it("should leave the cells alone on Delete while the focus is elsewhere", async () => {

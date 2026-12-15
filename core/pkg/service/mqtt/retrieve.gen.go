@@ -20,37 +20,39 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	"github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
 )
 
 // readConfigReferences returns the references of ReadConfig.
 func readConfigReferences() []gorp.Reference[uuid.UUID, ReadConfig] {
 	return []gorp.Reference[uuid.UUID, ReadConfig]{
-		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, ReadConfig, device.Key]{
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, ReadConfig, broker.Key]{
 			Name:     "device",
-			Table:    "device",
+			Table:    "mqtt_broker",
 			OnDelete: gorp.Restrict,
 			Kind:     gorp.Use,
-			Targets: func(e *ReadConfig) []device.Key {
-				var targets []device.Key
-				if e.Device != "" {
-					targets = append(targets, e.Device)
+			Targets: func(e *ReadConfig) []broker.Key {
+				var targets []broker.Key
+				if e.Device != nil {
+					targets = append(targets, *e.Device)
 				}
 				return targets
 			},
-			Detach: func(e *ReadConfig, t device.Key) {
-				if e.Device == t {
-					e.Device = ""
+			Detach: func(e *ReadConfig, t broker.Key) {
+				if e.Device != nil && *e.Device == t {
+					e.Device = nil
 				}
 			},
 			Retarget: func(
 				_ context.Context,
 				_ gorp.Tx,
 				e *ReadConfig,
-				to map[device.Key]device.Key,
+				to map[broker.Key]broker.Key,
 			) error {
-				if t, ok := to[e.Device]; ok {
-					e.Device = t
+				if e.Device != nil {
+					if t, ok := to[*e.Device]; ok {
+						*e.Device = t
+					}
 				}
 				return nil
 			},
@@ -295,31 +297,33 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, ReadConfig] {
 // writeConfigReferences returns the references of WriteConfig.
 func writeConfigReferences() []gorp.Reference[uuid.UUID, WriteConfig] {
 	return []gorp.Reference[uuid.UUID, WriteConfig]{
-		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, WriteConfig, device.Key]{
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, WriteConfig, broker.Key]{
 			Name:     "device",
-			Table:    "device",
+			Table:    "mqtt_broker",
 			OnDelete: gorp.Restrict,
 			Kind:     gorp.Use,
-			Targets: func(e *WriteConfig) []device.Key {
-				var targets []device.Key
-				if e.Device != "" {
-					targets = append(targets, e.Device)
+			Targets: func(e *WriteConfig) []broker.Key {
+				var targets []broker.Key
+				if e.Device != nil {
+					targets = append(targets, *e.Device)
 				}
 				return targets
 			},
-			Detach: func(e *WriteConfig, t device.Key) {
-				if e.Device == t {
-					e.Device = ""
+			Detach: func(e *WriteConfig, t broker.Key) {
+				if e.Device != nil && *e.Device == t {
+					e.Device = nil
 				}
 			},
 			Retarget: func(
 				_ context.Context,
 				_ gorp.Tx,
 				e *WriteConfig,
-				to map[device.Key]device.Key,
+				to map[broker.Key]broker.Key,
 			) error {
-				if t, ok := to[e.Device]; ok {
-					e.Device = t
+				if e.Device != nil {
+					if t, ok := to[*e.Device]; ok {
+						*e.Device = t
+					}
 				}
 				return nil
 			},
@@ -571,31 +575,33 @@ func writeConfigReferences() []gorp.Reference[uuid.UUID, WriteConfig] {
 // edgeConfigReferences returns the references of EdgeConfig.
 func edgeConfigReferences() []gorp.Reference[uuid.UUID, EdgeConfig] {
 	return []gorp.Reference[uuid.UUID, EdgeConfig]{
-		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, EdgeConfig, device.Key]{
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, EdgeConfig, broker.Key]{
 			Name:     "device",
-			Table:    "device",
+			Table:    "mqtt_broker",
 			OnDelete: gorp.Restrict,
 			Kind:     gorp.Use,
-			Targets: func(e *EdgeConfig) []device.Key {
-				var targets []device.Key
-				if e.Device != "" {
-					targets = append(targets, e.Device)
+			Targets: func(e *EdgeConfig) []broker.Key {
+				var targets []broker.Key
+				if e.Device != nil {
+					targets = append(targets, *e.Device)
 				}
 				return targets
 			},
-			Detach: func(e *EdgeConfig, t device.Key) {
-				if e.Device == t {
-					e.Device = ""
+			Detach: func(e *EdgeConfig, t broker.Key) {
+				if e.Device != nil && *e.Device == t {
+					e.Device = nil
 				}
 			},
 			Retarget: func(
 				_ context.Context,
 				_ gorp.Tx,
 				e *EdgeConfig,
-				to map[device.Key]device.Key,
+				to map[broker.Key]broker.Key,
 			) error {
-				if t, ok := to[e.Device]; ok {
-					e.Device = t
+				if e.Device != nil {
+					if t, ok := to[*e.Device]; ok {
+						*e.Device = t
+					}
 				}
 				return nil
 			},

@@ -26,7 +26,7 @@ const newSpace = (
   fetch: (query: SearchQ) => Promise<string[]>,
   hooks: space.Hooks = {},
 ) => {
-  const table = new query.Table<string, Rec>({ onError: () => {} });
+  const table = new query.Table<string, Rec>({ name: "documents", onError: () => {} });
   table.set([rec("a", 1), rec("b", 2), rec("c", 3)]);
   const answers = new space.Space<SearchQ, Rec[], string, Rec>(
     {

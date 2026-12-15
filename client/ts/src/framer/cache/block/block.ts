@@ -7,7 +7,15 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { array, map, math, Series, TimeRange, TimeStamp } from "@synnaxlabs/x";
+import {
+  array,
+  DataType,
+  map,
+  math,
+  Series,
+  TimeRange,
+  TimeStamp,
+} from "@synnaxlabs/x";
 
 import type { channel } from "@/channel";
 import { UnexpectedError } from "@/errors";
@@ -25,8 +33,13 @@ export interface Block {
   readonly range: TimeRange;
   /** When the oldest fetch the block answers reads with landed. */
   readonly fetchedAt: TimeStamp;
-  /** The bytes of the block's samples. */
+  /** The bytes of the samples that only the block holds. */
   readonly bytes: number;
+  /**
+   * The series whose buffers other blocks can hold too. The store counts each such
+   * buffer once, while any block holds it.
+   */
+  readonly shared?: readonly Series[];
   /** True while the block must stay cached, as when a subscription serves it. */
   readonly held: boolean;
   /**
@@ -73,6 +86,12 @@ const derive = (
     clock: s.clock,
   });
 
+/** A series in block alignment, with its stretch: the domain of its Core alignment. */
+export interface Placed {
+  series: Series;
+  stretch: bigint;
+}
+
 // A run of index samples with consecutive Core alignments.
 interface Segment {
   start: bigint;
@@ -96,7 +115,7 @@ export const align = (
   base: number,
   timestamps: Series[],
   series: Series[],
-): Series[] => {
+): Placed[] => {
   const segments: Segment[] = [];
   let offset = base;
   for (const s of timestamps) {
@@ -129,9 +148,12 @@ export const align = (
       cursor = g;
       taken = upper;
       const seg = segments[g];
-      return derive(s, {
-        alignment: alignmentOf(tile, seg.offset + Number(lower - seg.start)),
-      });
+      return {
+        series: derive(s, {
+          alignment: alignmentOf(tile, seg.offset + Number(lower - seg.start)),
+        }),
+        stretch: domainOf(s.alignment),
+      };
     });
 };
 
@@ -237,6 +259,16 @@ const sumBytes = (series: Series[]): number =>
 
 const NO_SERIES: readonly Series[] = [];
 
+// The offset at which the samples of a clock start a stretch.
+interface Mark {
+  offset: number;
+  stretch: bigint;
+}
+
+// Returns the stretch of the sample at the offset.
+const stretchAt = (marks: Mark[], offset: number): bigint | undefined =>
+  marks.findLast((m) => m.offset <= offset)?.stretch;
+
 const byStart = (a: Series, b: Series): number => {
   const x = a.timeRange.start.valueOf();
   const y = b.timeRange.start.valueOf();
@@ -265,8 +297,14 @@ export class Raw implements Block {
   // counts holds the stamps of each clock in [range.start, coveredEnd), with an entry
   // for every clock the block holds a series or a count of.
   private readonly counts = new Map<number, number>();
-  /** The channel's live buffer while a stream writes into the block. */
-  buffer: dynamic.Dynamic | null = null;
+  // marks holds the offsets at which each clock's stretches start, in offset order.
+  // Each write marks the offsets it covers, so a cut keeps its samples' stretches.
+  private readonly marks = new Map<number, Mark[]>();
+  private _buffer: dynamic.Dynamic | null = null;
+  // liveStamps holds the stamps of the live buffer when no one series of the clock
+  // holds them. It grows with the buffer, so a reader that caches by series keeps its
+  // cache while the buffer grows.
+  private liveStamps: { of: Series; stamps: Series } | null = null;
   /** Settles when the fetch that fills the block lands. */
   pending: Promise<void> | null = null;
 
@@ -278,6 +316,16 @@ export class Raw implements Block {
     this.range = grid.tileRange({ level: RAW_LEVEL, tile });
     this.coveredStart = this.range.start;
     this.coveredEnd = this.range.start;
+  }
+
+  /** The channel's live buffer while a stream writes into the block. */
+  get buffer(): dynamic.Dynamic | null {
+    return this._buffer;
+  }
+
+  set buffer(buffer: dynamic.Dynamic | null) {
+    this._buffer = buffer;
+    this.liveStamps = null;
   }
 
   /** The fetched series of every clock, in time order. */
@@ -310,7 +358,7 @@ export class Raw implements Block {
 
   get bytes(): number {
     const live = this.buffer?.leadingBuffer?.byteCapacity.valueOf() ?? 0;
-    let bytes = live;
+    let bytes = live + (this.liveStamps?.stamps.byteCapacity.valueOf() ?? 0);
     for (const series of this._fetched.values()) bytes += sumBytes(series);
     return bytes;
   }
@@ -501,6 +549,108 @@ export class Raw implements Block {
         const { start } = s.timeRange;
         return [derive(s.sub(0, count), { timeRange: new TimeRange(start, tr.end) })];
       });
+  }
+
+  /**
+   * @returns the stamps of the block's channel at the block offsets of the series, or
+   * undefined when the block does not hold each of them. Call it only on a block of the
+   * series' clock.
+   */
+  stampsOf(s: Series): Series | undefined {
+    const from = offsetOf(s.alignment);
+    const to = from + s.length;
+    const live = this.buffer?.leadingBuffer;
+    const own = this.fetchedOf(this.channel);
+    const parts: Series[] = [];
+    let at = from;
+    for (const t of live == null ? own : [...own, live]) {
+      const lo = offsetOf(t.alignment);
+      if (lo > at) break;
+      const hi = lo + t.length;
+      if (hi <= at) continue;
+      const end = Math.min(hi, to);
+      parts.push(t.sub(at - lo, end - lo));
+      at = end;
+      if (at === to) break;
+    }
+    if (at !== to) return undefined;
+    if (parts.length === 1) return parts[0];
+    const data = new BigInt64Array(s.length);
+    let i = 0;
+    for (const p of parts) {
+      data.set(p.data as BigInt64Array, i);
+      i += p.length;
+    }
+    return new Series({
+      data,
+      dataType: DataType.TIMESTAMP,
+      timeRange: s.timeRange,
+      alignment: s.alignment,
+      clock: this.channel,
+    });
+  }
+
+  /**
+   * @param s - A series of the block's channel.
+   * @param clock - The block of the series' clock in the same tile.
+   * @returns the stamps of the series' samples, or undefined when the clock block does
+   * not hold a stamp of each sample. The stamps of the live buffer stay one series
+   * while the buffer grows.
+   */
+  timeOf(s: Series, clock: Raw): Series | undefined {
+    // A variable-length buffer counts its capacity in bytes, not samples.
+    if (s !== this.buffer?.leadingBuffer || s.dataType.isVariable)
+      return clock.stampsOf(s);
+    if (this.liveStamps?.of !== s) {
+      this.liveStamps = null;
+      const all = clock.stampsOf(s);
+      if (all == null || clock.owns(all)) return all;
+      const stamps = Series.alloc({
+        capacity: s.capacity,
+        dataType: DataType.TIMESTAMP,
+        timeRange: s.timeRange,
+        alignment: s.alignment,
+        clock: clock.channel,
+      });
+      stamps.write(all);
+      this.liveStamps = { of: s, stamps };
+      return stamps;
+    }
+    const { stamps } = this.liveStamps;
+    if (stamps.length < s.length) {
+      const rest = clock.stampsOf(s.sub(stamps.length));
+      if (rest == null) return undefined;
+      stamps.write(rest);
+    }
+    return stamps;
+  }
+
+  // Returns true when s is one of the series the block holds of its own channel.
+  private owns(s: Series): boolean {
+    return s === this.buffer?.leadingBuffer || this.fetchedOf(this.channel).includes(s);
+  }
+
+  /** Records the stretch of the placed series' samples. */
+  mark({ series: s, stretch }: Placed): void {
+    if (s.length === 0) return;
+    const from = offsetOf(s.alignment);
+    const to = from + s.length;
+    const marks = this.marks.get(s.clock) ?? [];
+    const after = stretchAt(marks, to);
+    const next = marks.filter((m) => m.offset < from);
+    const add = (offset: number, stretch: bigint): void => {
+      if (next.at(-1)?.stretch !== stretch) next.push({ offset, stretch });
+    };
+    add(from, stretch);
+    if (after != null) add(to, after);
+    marks.filter((m) => m.offset > to).forEach((m) => add(m.offset, m.stretch));
+    this.marks.set(s.clock, next);
+  }
+
+  /** @returns the stretch of the series' first sample, or undefined when unknown. */
+  stretchOf(s: Series): bigint | undefined {
+    const marks = this.marks.get(s.clock);
+    return marks == null ? undefined : stretchAt(marks, offsetOf(s.alignment));
   }
 
   /** @returns the block offset of the first index sample stamped at or after t. */

@@ -7,8 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// Package server serves the TCP server routes that the C++ client calls over gRPC.
-// It translates requests and responses between protobuf and API types.
+// Package server serves the TCP server routes that the C++ client calls over gRPC. It
+// translates requests and responses between protobuf and API types.
 package server
 
 import (
@@ -73,8 +73,8 @@ func (createResponseTranslator) Forward(
 	return &CreateResponse{Servers: servers}, nil
 }
 
-// New binds the TCP server routes that the C++ client calls to t and returns their
-// gRPC transport.
+// New binds the TCP server routes that the C++ client calls to t and returns their gRPC
+// transport.
 func New(t *api.Transport, errs *errors.Codec) grpc.BindableTransport {
 	create := &createServer{
 		RequestTranslator:  createRequestTranslator{},

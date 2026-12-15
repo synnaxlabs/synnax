@@ -17,6 +17,7 @@ import (
 	"reflect"
 	"uuid"
 
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
 	secret "github.com/synnaxlabs/synnax/pkg/service/secret/versions/v1"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
@@ -193,10 +194,12 @@ type Environment struct {
 	Address net.Address `json:"address" msgpack:"address"`
 	// Transport is the transport that the Core connects to the Sift API over.
 	Transport Transport `json:"transport" msgpack:"transport"`
-	// APIKey is the secret that holds the Sift API key.
-	APIKey secret.Key `json:"api_key" msgpack:"api_key"`
+	// APIKey is the secret that holds the Sift API key, if any.
+	APIKey *secret.Key `json:"api_key,omitzero" msgpack:"api_key,omitempty"`
 	// Status is the current connection status of the environment.
 	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`
+	// Group is the group the environment sits in, if any.
+	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -232,7 +235,6 @@ func (e *Environment) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 func (e Environment) Validate() error {
 	v := validate.New("Environment")
 	v.NotEmptyString("name", e.Name)
-	v.NonZero("api_key", e.APIKey)
 	v.Exec(func() error { return validate.PathedError(e.Address.Validate(), "address") })
 	v.Exec(func() error { return validate.PathedError(e.Transport.Validate(), "transport") })
 	return v.Error()

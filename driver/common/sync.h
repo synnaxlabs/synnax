@@ -112,7 +112,7 @@ class Sync {
     std::uint64_t epoch = 0;
     /// @brief the last status time that another rack reported for each match key, and
     /// the local time this Sync first saw it. Requires scan_mu.
-    std::unordered_map<std::string, std::pair<x::telem::TimeStamp, x::telem::TimeStamp>>
+    std::unordered_map<std::string, std::pair<x::telem::Timestamp, x::telem::Timestamp>>
         reports;
 
     /// @brief a found resource and what the scan decided for it.
@@ -129,7 +129,7 @@ class Sync {
     [[nodiscard]] bool can_take_over(const std::string &match, const D &stored) {
         if (stored.rack == this->rack) return true;
         if (!stored.status.has_value()) return true;
-        const auto now = x::telem::TimeStamp::now();
+        const auto now = x::telem::Timestamp::now();
         auto [it, inserted] = this->reports
                                   .try_emplace(match, stored.status->time, now);
         if (inserted || it->second.first != stored.status->time) {
@@ -158,7 +158,7 @@ class Sync {
             present.status->description = "";
         }
         present.status->name = present.name;
-        present.status->time = x::telem::TimeStamp::now();
+        present.status->time = x::telem::Timestamp::now();
         set_connected(present, true);
     }
 

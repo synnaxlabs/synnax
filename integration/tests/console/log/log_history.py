@@ -70,7 +70,7 @@ class LogHistory(ConsoleCase):
             data_type=sy.DataType.STRING,
             index_key=index_ch.key,
         )
-        start = sy.TimeStamp.now() - sy.TimeSpan.SECOND * 5
+        start = sy.Timestamp.now() - sy.TimeSpan.SECOND * 5
         timestamps = int(start) + np.arange(ENTRY_COUNT, dtype=np.int64) * int(
             sy.TimeSpan.MILLISECOND
         )
@@ -131,7 +131,7 @@ class LogHistory(ConsoleCase):
         """Test that a value wider than the log copies as one whole entry."""
         self.log("Testing log entry wrap")
 
-        now = sy.TimeStamp.now()
+        now = sy.Timestamp.now()
         with self.client.open_writer(
             start=now, channels=[self.idx_name, self.data_name]
         ) as writer:

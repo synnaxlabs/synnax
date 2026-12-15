@@ -12,7 +12,7 @@ import { act, fireEvent, render, renderHook, screen } from "@testing-library/rea
 import type { PropsWithChildren, ReactElement } from "react";
 import { renderToString } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Form } from "@/form";
 import { createLocalStore } from "@/form/testutil";
@@ -45,9 +45,18 @@ const initialFormValues: z.infer<typeof basicFormSchema> = {
 };
 
 /** Renders a form of a copy of initialFormValues under basicFormSchema. */
-const renderBasicForm = () =>
+const renderBasicForm = (
+  params: Pick<
+    Form.UseParams<typeof basicFormSchema>,
+    "onChange" | "onHasTouched"
+  > = {},
+) =>
   renderHook(() =>
-    Form.use({ values: deep.copy(initialFormValues), schema: basicFormSchema }),
+    Form.use({
+      values: deep.copy(initialFormValues),
+      schema: basicFormSchema,
+      ...params,
+    }),
   );
 
 const FormContainer = (props: PropsWithChildren): ReactElement => {
@@ -824,7 +833,7 @@ describe("Form", () => {
       const c = render(<Form.Field path={loose.absent} visible={false} />, { wrapper });
       expect(c.container.innerHTML).toBe("");
     });
-    it("should render help text if validation on the field fails", () => {
+    it("should render help text if validation on the field fails", async () => {
       const c = render(
         <Form.Field path={path.age}>{(p) => <Input.Numeric {...p} />}</Form.Field>,
         { wrapper },
@@ -832,8 +841,7 @@ describe("Form", () => {
       const input = c.getByDisplayValue("42");
       fireEvent.change(input, { target: { value: 1 } });
       fireEvent.blur(input);
-      // we're executing an async parse so we need to wait for the error to show up
-      expect(c.findByText("You must be at least 5 years old.")).toBeTruthy();
+      expect(await c.findByText("You must be at least 5 years old.")).toBeTruthy();
     });
     describe("required mark", () => {
       it("should mark the default text input when the schema refuses it empty", () => {
@@ -906,13 +914,12 @@ describe("Form", () => {
       fireEvent.change(input, { target: { value: 43 } });
       expect(c.getByDisplayValue("43")).toBeTruthy();
     });
-    it("should render help text if validation on the field fails", () => {
+    it("should render help text if validation on the field fails", async () => {
       const c = render(<Form.NumericField path={path.age} />, { wrapper });
       const input = c.getByDisplayValue("42");
       fireEvent.change(input, { target: { value: 1 } });
       fireEvent.blur(input);
-      // we're executing an async parse so we need to wait for the error to show up
-      expect(c.findByText("You must be at least 5 years old.")).toBeTruthy();
+      expect(await c.findByText("You must be at least 5 years old.")).toBeTruthy();
     });
   });
 
@@ -1010,6 +1017,14 @@ describe("Form", () => {
   });
 
   describe("useFieldListUtils", () => {
+    const renderListUtils = () =>
+      renderHook(
+        () => ({
+          utils: Form.useFieldListUtils(path.array),
+          field: Form.useFieldValue(path.array),
+        }),
+        { wrapper },
+      );
     it("should return current array values", () => {
       const { result } = renderHook(() => Form.useFieldListUtils(path.array), {
         wrapper,
@@ -1017,28 +1032,14 @@ describe("Form", () => {
       expect(result.current.value()).toEqual([{ key: "key1", name: "John Doe" }]);
     });
     it("should push items to array", () => {
-      const { result, rerender } = renderHook(
-        () => {
-          const utils = Form.useFieldListUtils(path.array);
-          const field = Form.useFieldValue(path.array);
-          return { utils, field };
-        },
-        { wrapper },
-      );
+      const { result, rerender } = renderListUtils();
       act(() => result.current.utils.push({ key: "key2", name: "Jane Doe" }));
       rerender();
       expect(result.current.field).toHaveLength(2);
       expect(result.current.field?.[1]).toEqual({ key: "key2", name: "Jane Doe" });
     });
     it("should add items at specific index", () => {
-      const { result, rerender } = renderHook(
-        () => {
-          const utils = Form.useFieldListUtils(path.array);
-          const field = Form.useFieldValue(path.array);
-          return { utils, field };
-        },
-        { wrapper },
-      );
+      const { result, rerender } = renderListUtils();
       act(() => {
         result.current.utils.push({ key: "key2", name: "Jane Doe" });
         result.current.utils.add({ key: "key3", name: "Bob Smith" }, 1);
@@ -1048,14 +1049,7 @@ describe("Form", () => {
       expect(result.current.field?.[1]).toEqual({ key: "key3", name: "Bob Smith" });
     });
     it("should remove items by key", () => {
-      const { result, rerender } = renderHook(
-        () => {
-          const utils = Form.useFieldListUtils(path.array);
-          const field = Form.useFieldValue(path.array);
-          return { utils, field };
-        },
-        { wrapper },
-      );
+      const { result, rerender } = renderListUtils();
       act(() => {
         result.current.utils.push([
           { key: "key2", name: "Jane Doe" },
@@ -1071,14 +1065,7 @@ describe("Form", () => {
       expect(result.current.field?.[0]).toEqual({ key: "key2", name: "Jane Doe" });
     });
     it("should keep only specified items", () => {
-      const { result, rerender } = renderHook(
-        () => {
-          const utils = Form.useFieldListUtils(path.array);
-          const field = Form.useFieldValue(path.array);
-          return { utils, field };
-        },
-        { wrapper },
-      );
+      const { result, rerender } = renderListUtils();
       act(() => {
         result.current.utils.push([
           { key: "key2", name: "Jane Doe" },
@@ -1094,14 +1081,7 @@ describe("Form", () => {
       expect(result.current.field?.[0]).toEqual({ key: "key2", name: "Jane Doe" });
     });
     it("should sort array items", () => {
-      const { result, rerender } = renderHook(
-        () => {
-          const utils = Form.useFieldListUtils(path.array);
-          const field = Form.useFieldValue(path.array);
-          return { utils, field };
-        },
-        { wrapper },
-      );
+      const { result, rerender } = renderListUtils();
       act(() => {
         result.current.utils.push([
           { key: "key2", name: "Zara" },
@@ -1464,13 +1444,7 @@ describe("Form", () => {
 
       it("should call onChange handler when resetting", () => {
         const onChange = vi.fn();
-        const { result } = renderHook(() =>
-          Form.use({
-            values: deep.copy(initialFormValues),
-            schema: basicFormSchema,
-            onChange,
-          }),
-        );
+        const { result } = renderBasicForm({ onChange });
 
         result.current.set(path.name, "Jane Doe");
         onChange.mockClear();
@@ -1482,13 +1456,7 @@ describe("Form", () => {
 
       it("should call onHasTouched with false when resetting from touched state", () => {
         const onHasTouched = vi.fn();
-        const { result } = renderHook(() =>
-          Form.use({
-            values: deep.copy(initialFormValues),
-            schema: basicFormSchema,
-            onHasTouched,
-          }),
-        );
+        const { result } = renderBasicForm({ onHasTouched });
         result.current.set(path.name, "Jane Doe");
         expect(onHasTouched).toHaveBeenLastCalledWith(true);
         result.current.reset();
@@ -1553,13 +1521,7 @@ describe("Form", () => {
 
       it("should call onHasTouched with false when setting current state as initial", () => {
         const onHasTouched = vi.fn();
-        const { result } = renderHook(() =>
-          Form.use({
-            values: deep.copy(initialFormValues),
-            schema: basicFormSchema,
-            onHasTouched,
-          }),
-        );
+        const { result } = renderBasicForm({ onHasTouched });
 
         result.current.set(path.name, "Jane Doe");
         expect(onHasTouched).toHaveBeenLastCalledWith(true);
@@ -1614,26 +1576,14 @@ describe("Form", () => {
 
       it("should not trigger onHasTouched when markTouched is false", () => {
         const onHasTouched = vi.fn();
-        const { result } = renderHook(() =>
-          Form.use({
-            values: deep.copy(initialFormValues),
-            schema: basicFormSchema,
-            onHasTouched,
-          }),
-        );
+        const { result } = renderBasicForm({ onHasTouched });
         result.current.set(path.name, "Jane Doe", { markTouched: false });
         expect(onHasTouched).not.toHaveBeenCalled();
       });
 
       it("should trigger onHasTouched when markTouched is true", () => {
         const onHasTouched = vi.fn();
-        const { result } = renderHook(() =>
-          Form.use({
-            values: deep.copy(initialFormValues),
-            schema: basicFormSchema,
-            onHasTouched,
-          }),
-        );
+        const { result } = renderBasicForm({ onHasTouched });
         result.current.set(path.name, "Jane Doe", { markTouched: true });
         expect(onHasTouched).toHaveBeenCalledWith(true);
       });
@@ -1729,13 +1679,7 @@ describe("Form", () => {
 
     it("should call onHasTouched when form touched state changes", () => {
       const onHasTouched = vi.fn();
-      const { result } = renderHook(() =>
-        Form.use({
-          values: deep.copy(initialFormValues),
-          schema: basicFormSchema,
-          onHasTouched,
-        }),
-      );
+      const { result } = renderBasicForm({ onHasTouched });
       result.current.set(path.name, "Jane Doe");
       expect(onHasTouched).toHaveBeenLastCalledWith(true);
       result.current.set(path.age, 25);

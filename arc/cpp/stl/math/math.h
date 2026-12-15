@@ -15,6 +15,7 @@
 #include <limits>
 #include <optional>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 #include "wasmtime.hh"
@@ -69,10 +70,15 @@ private:
     types::Kind kind;
     Op op;
     int64_t sample_count = 0;
-    /// @brief the running sum of an average, cleared when the count restarts.
+    /// @brief the running sum of a float average, cleared when the count restarts.
     double sum = 0;
-    x::telem::TimeStamp start_time{0};
-    x::telem::TimeStamp last_reset_time{0};
+    /// @brief the high and low words of the exact 128-bit running sum of an integer
+    /// average. Each sample is XORed with a bias that maps signed values onto unsigned
+    /// ones in order.
+    uint64_t sum_hi = 0;
+    uint64_t sum_lo = 0;
+    x::telem::Timestamp start_time{0};
+    x::telem::Timestamp last_reset_time{0};
     size_t input_idx;
     std::optional<size_t> reset_idx;
 
@@ -93,8 +99,8 @@ public:
     x::errors::Error next(runtime::node::Context &ctx) override {
         if (!this->state.refresh_inputs()) return x::errors::NIL;
         const auto &input_time = this->state.input_time(this->input_idx);
-        if (this->start_time == x::telem::TimeStamp(0) && !input_time->empty())
-            this->start_time = x::telem::TimeStamp(input_time->at<int64_t>(0));
+        if (this->start_time == x::telem::Timestamp(0) && !input_time->empty())
+            this->start_time = x::telem::Timestamp(input_time->at<int64_t>(0));
 
         bool should_reset = false;
 
@@ -102,71 +108,56 @@ public:
             const auto &reset_data = this->state.input(*this->reset_idx);
             const auto &reset_time = this->state.input_time(*this->reset_idx);
             for (size_t i = 0; i < reset_data->size(); i++) {
-                auto ts = x::telem::TimeStamp(reset_time->at<int64_t>(i));
+                auto ts = x::telem::Timestamp(reset_time->at<int64_t>(i));
                 if (ts > this->last_reset_time && reset_data->at<bool>(i))
                     should_reset = true;
             }
             if (!reset_time->empty())
-                this->last_reset_time = x::telem::TimeStamp(
+                this->last_reset_time = x::telem::Timestamp(
                     reset_time->at<int64_t>(-1)
                 );
         }
 
-        const auto duration = x::telem::TimeSpan(
-            this->state.numeric_input<int64_t>("duration")
-        );
-        if (duration > x::telem::TimeSpan(0) && !input_time->empty()) {
-            auto current_time = x::telem::TimeStamp(input_time->at<int64_t>(-1));
-            if (x::telem::TimeSpan(current_time - this->start_time) >= duration) {
-                should_reset = true;
-                this->start_time = current_time;
-            }
-        }
-
-        const auto count = this->state.numeric_input<int64_t>("count");
-        if (count > 0 && this->sample_count >= count) should_reset = true;
-
-        if (should_reset) {
-            this->sample_count = 0;
-            this->state.output(0)->resize(0);
-        }
+        if (should_reset) this->restart();
+        // A pass with no new sample and no true reset folds nothing.
+        else if (this->state.input_stale(this->input_idx))
+            return x::errors::NIL;
 
         const auto &input_data = this->state.input(this->input_idx);
         if (input_data->empty()) return x::errors::NIL;
 
-        switch (this->kind) {
-            case types::Kind::F64:
-                this->reduce<double>(input_data);
-                break;
-            case types::Kind::F32:
-                this->reduce<float>(input_data);
-                break;
-            case types::Kind::I64:
-                this->reduce<int64_t>(input_data);
-                break;
-            case types::Kind::I32:
-                this->reduce<int32_t>(input_data);
-                break;
-            case types::Kind::I16:
-                this->reduce<int16_t>(input_data);
-                break;
-            case types::Kind::I8:
-                this->reduce<int8_t>(input_data);
-                break;
-            case types::Kind::U64:
-                this->reduce<uint64_t>(input_data);
-                break;
-            case types::Kind::U32:
-                this->reduce<uint32_t>(input_data);
-                break;
-            case types::Kind::U16:
-                this->reduce<uint16_t>(input_data);
-                break;
-            case types::Kind::U8:
-                this->reduce<uint8_t>(input_data);
-                break;
-            default:
-                break;
+        const auto duration = x::telem::TimeSpan(
+            this->state.numeric_input<int64_t>("duration")
+        );
+        const auto count = this->state.numeric_input<int64_t>("count");
+        const bool windowed = duration > x::telem::TimeSpan(0) && !input_time->empty();
+        const auto n = static_cast<int64_t>(input_data->size());
+        for (int64_t first = 0; first < n;) {
+            auto end = n;
+            if (windowed) {
+                const auto stamp = x::telem::Timestamp(
+                    input_time->at<int64_t>(static_cast<int>(first))
+                );
+                // A window that starts at the first stamp ends at the first sample a
+                // duration or more after its start, and the next window starts there.
+                if (x::telem::TimeSpan(stamp - this->start_time) >= duration) {
+                    this->restart();
+                    this->start_time = stamp;
+                }
+                const auto boundary = this->start_time + duration;
+                end = first + 1;
+                while (end < n && x::telem::Timestamp(
+                                      input_time->at<int64_t>(static_cast<int>(end))
+                                  ) < boundary)
+                    end++;
+            }
+            if (count > 0) {
+                if (this->sample_count >= count) this->restart();
+                if (const auto rem = count - this->sample_count; rem < end - first)
+                    end = first + rem;
+            }
+            this->fold(input_data, first, end);
+            first = end;
         }
 
         if (this->state.has_time(this->input_idx))
@@ -183,8 +174,8 @@ public:
         if (this->reset_idx.has_value()) {
             const auto &reset_data = this->state.input(*this->reset_idx);
             alignment += reset_data->alignment;
-            if (reset_data->time_range.start != x::telem::TimeStamp(0) &&
-                (time_range.start == x::telem::TimeStamp(0) ||
+            if (reset_data->time_range.start != x::telem::Timestamp(0) &&
+                (time_range.start == x::telem::Timestamp(0) ||
                  reset_data->time_range.start < time_range.start))
                 time_range.start = reset_data->time_range.start;
             if (reset_data->time_range.end > time_range.end)
@@ -201,8 +192,8 @@ public:
     void reset(runtime::node::Context &) override {
         this->state.reset();
         this->sample_count = 0;
-        this->start_time = x::telem::TimeStamp(0);
-        this->last_reset_time = x::telem::TimeStamp(0);
+        this->start_time = x::telem::Timestamp(0);
+        this->last_reset_time = x::telem::Timestamp(0);
     }
 
     [[nodiscard]] bool is_output_truthy(size_t output_idx) const override {
@@ -210,39 +201,133 @@ public:
     }
 
 private:
+    /// @brief clears the reduction, so the next sample starts a new one.
+    void restart() {
+        this->sample_count = 0;
+        this->state.output(0)->resize(0);
+    }
+
+    /// @brief folds the samples of input_data from first up to end into the reduction.
+    void fold(const runtime::state::Series &input_data, int64_t first, int64_t end) {
+        switch (this->kind) {
+            case types::Kind::F64:
+                this->reduce<double>(input_data, first, end);
+                break;
+            case types::Kind::F32:
+                this->reduce<float>(input_data, first, end);
+                break;
+            case types::Kind::I64:
+                this->reduce<int64_t>(input_data, first, end);
+                break;
+            case types::Kind::I32:
+                this->reduce<int32_t>(input_data, first, end);
+                break;
+            case types::Kind::I16:
+                this->reduce<int16_t>(input_data, first, end);
+                break;
+            case types::Kind::I8:
+                this->reduce<int8_t>(input_data, first, end);
+                break;
+            case types::Kind::U64:
+                this->reduce<uint64_t>(input_data, first, end);
+                break;
+            case types::Kind::U32:
+                this->reduce<uint32_t>(input_data, first, end);
+                break;
+            case types::Kind::U16:
+                this->reduce<uint16_t>(input_data, first, end);
+                break;
+            case types::Kind::U8:
+                this->reduce<uint8_t>(input_data, first, end);
+                break;
+            default:
+                break;
+        }
+    }
+
     template<typename T>
-    void reduce(const runtime::state::Series &input_data) {
-        const auto n = static_cast<int64_t>(input_data->size());
+    void reduce(const runtime::state::Series &input_data, int64_t first, int64_t end) {
         const bool fresh = this->sample_count == 0;
         switch (this->op) {
             case Op::Avg:
-                this->reduce_avg<T>(input_data, n, fresh);
+                this->reduce_avg<T>(input_data, first, end, fresh);
                 break;
             case Op::Min:
-                this->reduce_min<T>(input_data, n, fresh);
+                this->reduce_min<T>(input_data, first, end, fresh);
                 break;
             case Op::Max:
-                this->reduce_max<T>(input_data, n, fresh);
+                this->reduce_max<T>(input_data, first, end, fresh);
                 break;
         }
-        this->sample_count += n;
+        this->sample_count += end - first;
     }
 
     template<typename T>
-    void reduce_avg(const runtime::state::Series &input_data, int64_t n, bool fresh) {
-        if (fresh) this->sum = 0;
-        for (int64_t i = 0; i < n; i++)
-            this->sum += static_cast<double>(input_data->at<T>(i));
-        const auto total = this->sample_count + n;
-        *this->state.output(0) = x::telem::Series(
-            static_cast<T>(this->sum / static_cast<double>(total))
-        );
+    void reduce_avg(
+        const runtime::state::Series &input_data,
+        int64_t first,
+        int64_t end,
+        bool fresh
+    ) {
+        const auto total = this->sample_count + (end - first);
+        if constexpr (std::is_floating_point_v<T>) {
+            if (fresh) this->sum = 0;
+            for (auto i = first; i < end; i++)
+                this->sum += static_cast<double>(input_data->at<T>(i));
+            *this->state.output(0) = x::telem::Series(
+                static_cast<T>(this->sum / static_cast<double>(total))
+            );
+        } else {
+            constexpr uint64_t bias = std::is_signed_v<T> ? uint64_t{1} << 63 : 0;
+            if (fresh) this->sum_hi = this->sum_lo = 0;
+            for (auto i = first; i < end; i++) {
+                const auto v = static_cast<uint64_t>(input_data->at<T>(i)) ^ bias;
+                this->sum_lo += v;
+                if (this->sum_lo < v) this->sum_hi++;
+            }
+            auto [quo, rem] = div_128(
+                this->sum_hi,
+                this->sum_lo,
+                static_cast<uint64_t>(total)
+            );
+            if constexpr (std::is_signed_v<T>) {
+                // The quotient is the floor of the mean, so a negative mean with a
+                // remainder moves up to truncate toward zero.
+                auto avg = static_cast<int64_t>(quo ^ bias);
+                if (avg < 0 && rem != 0) avg++;
+                *this->state.output(0) = x::telem::Series(static_cast<T>(avg));
+            } else
+                *this->state.output(0) = x::telem::Series(static_cast<T>(quo));
+        }
+    }
+
+    /// @brief divides the 128-bit value hi:lo by d, where hi < d.
+    /// @returns the quotient and the remainder.
+    static std::pair<uint64_t, uint64_t>
+    div_128(const uint64_t hi, const uint64_t lo, const uint64_t d) {
+        uint64_t quo = 0;
+        uint64_t rem = hi;
+        for (int i = 63; i >= 0; i--) {
+            const bool carry = (rem >> 63) != 0;
+            rem = (rem << 1) | ((lo >> i) & 1U);
+            quo <<= 1;
+            if (carry || rem >= d) {
+                rem -= d;
+                quo |= 1U;
+            }
+        }
+        return {quo, rem};
     }
 
     template<typename T>
-    void reduce_min(const runtime::state::Series &input_data, int64_t n, bool fresh) {
-        T new_min = input_data->at<T>(0);
-        for (int64_t i = 1; i < n; i++) {
+    void reduce_min(
+        const runtime::state::Series &input_data,
+        int64_t first,
+        int64_t end,
+        bool fresh
+    ) {
+        T new_min = input_data->at<T>(first);
+        for (auto i = first + 1; i < end; i++) {
             auto val = input_data->at<T>(i);
             if (val < new_min) new_min = val;
         }
@@ -251,9 +336,14 @@ private:
     }
 
     template<typename T>
-    void reduce_max(const runtime::state::Series &input_data, int64_t n, bool fresh) {
-        T new_max = input_data->at<T>(0);
-        for (int64_t i = 1; i < n; i++) {
+    void reduce_max(
+        const runtime::state::Series &input_data,
+        int64_t first,
+        int64_t end,
+        bool fresh
+    ) {
+        T new_max = input_data->at<T>(first);
+        for (auto i = first + 1; i < end; i++) {
             auto val = input_data->at<T>(i);
             if (val > new_max) new_max = val;
         }
@@ -616,12 +706,12 @@ public:
         bind_int<int16_t>(linker, "i16");
         bind_int<int32_t>(linker, "i32");
         bind_int<int64_t>(linker, "i64");
-        bind_signed_unary<int8_t>(linker, "i8");
-        bind_signed_unary<int16_t>(linker, "i16");
-        bind_signed_unary<int32_t>(linker, "i32");
-        bind_signed_unary<int64_t>(linker, "i64");
-        bind_float_unary<float>(linker, "f32");
-        bind_float_unary<double>(linker, "f64");
+        bind_neg<int8_t>(linker, "i8");
+        bind_neg<int16_t>(linker, "i16");
+        bind_neg<int32_t>(linker, "i32");
+        bind_neg<int64_t>(linker, "i64");
+        bind_neg<float>(linker, "f32");
+        bind_neg<double>(linker, "f64");
     }
 
     [[nodiscard]] bool handles(const std::string &node_type) const override {
@@ -707,7 +797,7 @@ public:
             cfg.state.init_input(
                 ri,
                 x::mem::make_local_shared<x::telem::Series>(false),
-                x::mem::make_local_shared<x::telem::Series>(x::telem::TimeStamp(1))
+                x::mem::make_local_shared<x::telem::Series>(x::telem::Timestamp(1))
             );
         }
 
@@ -755,19 +845,7 @@ private:
     }
 
     template<typename T>
-    static void bind_signed_unary(wasmtime::Linker &linker, const std::string &suffix) {
-        using W = WasmType<T>::type;
-        linker
-            .func_wrap(
-                MODULE_NAME,
-                "neg_" + suffix,
-                [](W a) -> W { return static_cast<W>(-static_cast<T>(a)); }
-            )
-            .unwrap();
-    }
-
-    template<typename T>
-    static void bind_float_unary(wasmtime::Linker &linker, const std::string &suffix) {
+    static void bind_neg(wasmtime::Linker &linker, const std::string &suffix) {
         using W = WasmType<T>::type;
         linker
             .func_wrap(

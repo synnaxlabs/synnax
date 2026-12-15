@@ -46,10 +46,10 @@ x::telem::SampleValue read_sample(const x::telem::Series &series, const size_t i
 
 template<>
 inline x::telem::SampleValue
-read_sample<x::telem::TimeStamp>(const x::telem::Series &series, const size_t i) {
+read_sample<x::telem::Timestamp>(const x::telem::Series &series, const size_t i) {
     int64_t value = 0;
     std::memcpy(&value, series.data() + (i * sizeof(value)), sizeof(value));
-    return x::telem::TimeStamp(value);
+    return x::telem::Timestamp(value);
 }
 
 /// @brief returns the reader of a series of data_type, or nullptr when it has none.
@@ -65,7 +65,7 @@ inline SampleReader reader_for(const x::telem::DataType &data_type) {
     if (data_type == x::telem::UINT16_T) return &read_sample<uint16_t>;
     if (data_type == x::telem::UINT8_T || data_type == x::telem::BOOLEAN_T)
         return &read_sample<uint8_t>;
-    if (data_type == x::telem::TIMESTAMP_T) return &read_sample<x::telem::TimeStamp>;
+    if (data_type == x::telem::TIMESTAMP_T) return &read_sample<x::telem::Timestamp>;
     return nullptr;
 }
 
@@ -84,7 +84,7 @@ void write_sample(
                 throw std::runtime_error(
                     "cannot set string value on non-string series"
                 );
-            else if constexpr (std::is_same_v<V, x::telem::TimeStamp>)
+            else if constexpr (std::is_same_v<V, x::telem::Timestamp>)
                 return Bool ? T(v.nanoseconds() != 0) : static_cast<T>(v.nanoseconds());
             else
                 return Bool ? T(v != 0) : static_cast<T>(v);
@@ -118,6 +118,12 @@ class Node : public node::Node {
     std::vector<x::telem::SampleValue> inputs;
     std::vector<Module::Function::Result> results;
     std::vector<int> offsets;
+    /// @brief a run writes each output and its time here, and swaps them into the
+    /// state only when it ends without a trap. Downstream nodes share the state
+    /// outputs, so an output that a run does not write keeps its last value. The
+    /// swap gives the old buffers back for the next run.
+    std::vector<x::telem::Series> scratch;
+    std::vector<x::telem::Series> scratch_time;
     std::vector<bool> string_inputs;
     std::vector<bool> chan_inputs;
     std::vector<bool> var_inputs;
@@ -155,6 +161,12 @@ public:
         const auto &func_ir = prog.function(node.type);
         this->inputs.resize(node.inputs.size());
         this->offsets.resize(node.outputs.size());
+        this->scratch.reserve(node.outputs.size());
+        this->scratch_time.reserve(node.outputs.size());
+        for (size_t i = 0; i < node.outputs.size(); i++) {
+            this->scratch.emplace_back(x::telem::TIMESTAMP_T, 0);
+            this->scratch_time.emplace_back(x::telem::TIMESTAMP_T, 0);
+        }
         this->var_inputs.resize(node.inputs.size());
         for (size_t i = 0; i < node.inputs.size(); i++)
             this->var_inputs[i] = node.inputs[i].type.kind == types::Kind::VarRef;
@@ -172,7 +184,26 @@ public:
             this->sel_idx = idx;
     }
 
+    /// @brief runs the function over its fresh inputs, then reports the first body
+    /// write that did not convert to its channel's data type.
     x::errors::Error next(node::Context &ctx) override {
+        const auto err = this->run(ctx);
+        if (const auto write_err = this->state.take_write_error())
+            ctx.report_error(write_err);
+        return err;
+    }
+
+    void reset(node::Context &) override {
+        this->state.reset();
+        this->state.clear_node(this->ir.key);
+    }
+
+    [[nodiscard]] bool is_output_truthy(size_t output_idx) const override {
+        return state.is_output_truthy(output_idx);
+    }
+
+private:
+    x::errors::Error run(node::Context &ctx) {
         // A $sel-only change re-points without emitting; the value fires on the
         // next input.
         if (this->sel_idx != NO_SEL && !this->data_fresh()) {
@@ -238,33 +269,31 @@ public:
                     string_results.resize(this->ir.outputs.size());
                 string_results[i].reserve(max_length);
             } else {
-                this->state.output(i)->resize(max_length);
+                size_scratch(this->scratch[i], *this->state.output(i), max_length);
             }
-            this->state.output_time(i)->resize(max_length);
+            size_scratch(
+                this->scratch_time[i],
+                *this->state.output_time(i),
+                max_length
+            );
         }
 
-        // Copy alignment and time range from inputs to outputs.
-        // Alignments are summed to guarantee uniqueness across different input
-        // sources.
+        // Copy alignment and time range from inputs to outputs. The output alignment is
+        // the sum of the input alignments. It rises while every input rises, and a
+        // change of domain in one input can step it down.
         x::telem::Alignment alignment_sum;
-        x::telem::TimeRange time_range{x::telem::TimeStamp(0), x::telem::TimeStamp(0)};
+        x::telem::TimeRange time_range{x::telem::Timestamp(0), x::telem::Timestamp(0)};
         for (size_t i = 0; i < this->ir.inputs.size(); i++) {
             if (!this->ir.inputs[i].value.is_null() || this->chan_inputs[i] ||
                 this->var_inputs[i])
                 continue;
             const auto &input = this->state.input(i);
             alignment_sum += input->alignment;
-            if (time_range.start == x::telem::TimeStamp(0) ||
+            if (time_range.start == x::telem::Timestamp(0) ||
                 input->time_range.start < time_range.start)
                 time_range.start = input->time_range.start;
             if (input->time_range.end > time_range.end)
                 time_range.end = input->time_range.end;
-        }
-        for (size_t i = 0; i < this->ir.outputs.size(); i++) {
-            this->state.output(i)->alignment = alignment_sum;
-            this->state.output(i)->time_range = time_range;
-            this->state.output_time(i)->alignment = alignment_sum;
-            this->state.output_time(i)->time_range = time_range;
         }
 
         state::Series longest_input_time;
@@ -274,7 +303,7 @@ public:
         // Dispatcher drivers alternate; no input's time is honest, so stamp the
         // clock.
         const bool clock_stamp = longest_input_idx < 0 || this->sel_idx != NO_SEL;
-        auto clock_first = x::telem::TimeStamp(0);
+        auto clock_first = x::telem::Timestamp(0);
         if (clock_stamp)
             clock_first = ctx.reserve_stamps(static_cast<size_t>(max_length));
 
@@ -289,7 +318,7 @@ public:
                 if (this->ir.inputs[j].value.is_null())
                     series[j] = this->state.input(j).get();
             const auto count = static_cast<size_t>(max_length);
-            const auto [ran, err] = batch->call(series, count, *this->state.output(0));
+            const auto [ran, err] = batch->call(series, count, this->scratch[0]);
             batched = ran;
             if (err.matches(errors::INTERRUPTED)) return x::errors::NIL;
             if (err) {
@@ -301,16 +330,16 @@ public:
                     )
                 );
                 trapped = true;
-            } else if (ran) {
+            } else if (batched) {
                 auto *stamps = reinterpret_cast<int64_t *>(
-                    this->state.output_time(0)->data()
+                    this->scratch_time[0].data()
                 );
                 for (size_t i = 0; i < count; i++)
                     stamps[i] = clock_stamp
                                   ? (clock_first + static_cast<int64_t>(i))
                                         .nanoseconds()
                                   : longest_input_time
-                                        ->at<x::telem::TimeStamp>(static_cast<int>(i))
+                                        ->at<x::telem::Timestamp>(static_cast<int>(i))
                                         .nanoseconds();
                 this->offsets[0] = static_cast<int>(count);
             }
@@ -356,20 +385,15 @@ public:
                             std::to_string(max_length) + ": " + err.data()
                     )
                 );
-                // A trap drops the cycle, so output never depends on where it landed.
-                for (auto &offset: this->offsets)
-                    offset = 0;
-                for (auto &strings: string_results)
-                    strings.clear();
                 trapped = true;
                 break;
             }
 
-            x::telem::TimeStamp ts{};
+            x::telem::Timestamp ts{};
             if (clock_stamp)
                 ts = clock_first + static_cast<int64_t>(i);
             else
-                ts = longest_input_time->at<x::telem::TimeStamp>(i);
+                ts = longest_input_time->at<x::telem::Timestamp>(i);
 
             for (size_t j = 0; j < results.size(); j++) {
                 const auto &[value, changed] = results[j];
@@ -381,13 +405,13 @@ public:
                     const auto handle = static_cast<uint32_t>(std::get<int32_t>(value));
                     string_results[j].push_back(this->str_state->get(handle));
                 } else if (this->writers[j] != nullptr) {
-                    this->writers[j](*this->state.output(j), this->offsets[j], value);
+                    this->writers[j](this->scratch[j], this->offsets[j], value);
                 } else {
-                    this->state.output(j)->set(this->offsets[j], value);
+                    this->scratch[j].set(this->offsets[j], value);
                 }
                 const auto stamp = ts.nanoseconds();
                 std::memcpy(
-                    this->state.output_time(j)->data() +
+                    this->scratch_time[j].data() +
                         (static_cast<size_t>(this->offsets[j]) * sizeof(stamp)),
                     &stamp,
                     sizeof(stamp)
@@ -396,28 +420,38 @@ public:
             }
         }
 
+        // A trap drops the cycle, so output never depends on where it landed.
+        if (trapped) return x::errors::NIL;
         for (size_t j = 0; j < this->ir.outputs.size(); j++) {
             const auto off = this->offsets[j];
+            if (off == 0) continue;
             auto &out = this->state.output(j);
-            if (this->string_outputs[j])
+            auto &out_time = this->state.output_time(j);
+            if (this->string_outputs[j]) {
                 *out = x::telem::Series(string_results[j], x::telem::STRING_T);
-            else
-                out->resize(off);
-            this->state.output_time(j)->resize(off);
-            if (off > 0) this->state.emit(ctx.mark_changed, j);
+            } else {
+                this->scratch[j].resize(off);
+                std::swap(*out, this->scratch[j]);
+            }
+            this->scratch_time[j].resize(off);
+            std::swap(*out_time, this->scratch_time[j]);
+            out->alignment = alignment_sum;
+            out->time_range = time_range;
+            out_time->alignment = alignment_sum;
+            out_time->time_range = time_range;
+            this->state.emit(ctx.mark_changed, j);
         }
-        if (!trapped) ctx.mark_done();
+        ctx.mark_done();
 
         return x::errors::NIL;
     }
 
-    void reset(node::Context &) override {
-        this->state.reset();
-        this->state.clear_node(this->ir.key);
-    }
-
-    [[nodiscard]] bool is_output_truthy(size_t output_idx) const override {
-        return state.is_output_truthy(output_idx);
+    /// @brief sizes scratch to n samples of the data type of out.
+    static void
+    size_scratch(x::telem::Series &scratch, const x::telem::Series &out, size_t n) {
+        if (scratch.data_type() != out.data_type())
+            scratch = x::telem::Series(out.data_type(), n);
+        scratch.resize(n);
     }
 };
 }

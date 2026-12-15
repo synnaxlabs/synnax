@@ -16,7 +16,7 @@ import {
   scheduler,
   TimeSpan,
 } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { type Entry, openSugaredKV, type SugaredKV } from "@/session/persist/kv";
 import { Runtime } from "@/session/runtime";
@@ -726,8 +726,10 @@ const PERSIST_DEBOUNCE = TimeSpan.milliseconds(250);
 /**
  * Saves every change dispatched so far without waiting out the debounce, and resolves
  * once storage holds them. During a session swap it saves nothing and resolves once the
- * swap is done. After a failed swap it saves only the global slices. Only the main
- * window persists: elsewhere, and in a store without persistence, it resolves at once.
+ * swap is done. After a failed swap it saves only the global slices. From a revert or
+ * clear to the reload it saves nothing, and resolves once the revert or clear is done.
+ * Only the main window persists: elsewhere, and in a store without persistence, it
+ * resolves at once.
  * @throws {Error} if the write fails.
  */
 export const flush = async (dispatch: (action: Action) => unknown): Promise<void> => {
@@ -741,7 +743,9 @@ export const flush = async (dispatch: (action: Action) => unknown): Promise<void
  * project) context changes: the outgoing context flushes under its own keys, the
  * target's partitions load, and a single hydrate action applies them. Nothing else is
  * saved while the swap is in flight, so a change made then is lost. A failed swap stays
- * in flight, and until a later swap hydrates only the global slices are saved.
+ * in flight, and until a later swap hydrates only the global slices are saved. A revert
+ * or clear runs behind every queued write, and nothing is saved after it until the
+ * reload, or until it fails.
  */
 const createMiddleware = <S extends object>(
   engine: Engine<S>,
@@ -765,6 +769,9 @@ const createMiddleware = <S extends object>(
   // Everything the store writes runs in turn. A swap flushes the partition it leaves,
   // so a purge of that partition has to wait behind it or the keys come back.
   let queue: Promise<unknown> = Promise.resolve();
+  // A revert or clear ends the session in a reload. A save after it starts would undo
+  // it, so nothing is saved until the reload, or until the revert or clear fails.
+  let ending = false;
   return (store) => {
     // Redux forbids dispatching while middleware is constructed, so an engine that
     // could not open its storage announces it on the first action instead.
@@ -795,25 +802,34 @@ const createMiddleware = <S extends object>(
       // A failed save dispatches this, so saving on it would retry the failure forever.
       if (type === storeUnavailable.type) return result;
       const state = store.getState() as S;
-      if (type === revertState.type)
+      if (type === revertState.type || type === clearState.type) {
+        if (ending) return result;
+        ending = true;
+        debouncedPersist.cancel();
+        const reverting = type === revertState.type;
+        const context = current;
         // Mid-swap, no partition holds what the store shows. The swap's flush already
         // selected the target, so the reload alone composes it.
-        (swap == null ? engine.revert(current, state) : queue)
-          .then(() => engine.reload())
+        const swapping = swap != null;
+        queue = queue
+          .then(async () => {
+            if (!reverting) await engine.clear();
+            else if (!swapping) await engine.revert(context, state);
+            engine.reload();
+          })
           .catch((err: unknown) => {
-            engine.onError(new Error("failed to revert state", { cause: err }));
+            ending = false;
+            debouncedPersist();
+            engine.onError(
+              new Error(`failed to ${reverting ? "revert" : "clear"} state`, {
+                cause: err,
+              }),
+            );
           });
-      else if (type === clearState.type)
-        engine
-          .clear()
-          .then(() => engine.reload())
-          .catch((err: unknown) => {
-            engine.onError(new Error("failed to clear state", { cause: err }));
-          });
-      else if (type === flushState.type) {
+      } else if (type === flushState.type) {
         const context = saveContext();
         // Mid-swap, the swap's own flush is the last save before the hydrate.
-        if (context == null) return queue;
+        if (context == null || ending) return queue;
         debouncedPersist.cancel();
         return persist(state, context);
       } else if (type === purge.type) {
@@ -828,7 +844,7 @@ const createMiddleware = <S extends object>(
       } else if (type === hydrate.type) {
         swap = null;
         current = getContext(state);
-        debouncedPersist();
+        if (!ending) debouncedPersist();
       } else {
         const ctx = getContext(state);
         if (!contextsEqual(ctx, current)) {
@@ -840,6 +856,8 @@ const createMiddleware = <S extends object>(
           // The Core stayed, so the user picked this project during a Core swap.
           const projectPicked =
             includeCore && ctx.core === old.core && ctx.project != null;
+          // Once a revert or clear starts, the store's slices must not be written back.
+          const flushOld = superseded == null && !ending;
           const started = { includeCore, failed: false };
           swap = started;
           debouncedPersist.cancel();
@@ -848,7 +866,7 @@ const createMiddleware = <S extends object>(
           store.dispatch(beginSwap());
           queue = queue
             .then(async () => {
-              if (superseded == null) await engine.persist(state, old);
+              if (flushOld) await engine.persist(state, old);
               if (gen !== swapGen) return;
               const loaded = await engine.loadSwap(
                 state,
@@ -868,7 +886,7 @@ const createMiddleware = <S extends object>(
                 new Error("failed to swap session context", { cause: err }),
               );
             });
-        } else if (saveContext() != null) debouncedPersist();
+        } else if (!ending && saveContext() != null) debouncedPersist();
       }
       return result;
     };

@@ -21,6 +21,8 @@ from synnax.impact.types_gen import (
     DeleteGroupsResponse,
     DeleteResponse,
     Effect,
+    ImportChange,
+    ImportResponse,
     MoveChannelsChange,
     MoveChannelsResponse,
     MoveGroupsChange,
@@ -37,7 +39,7 @@ from synnax.impact.types_gen import (
 
 
 class Pick(BaseModel):
-    """A pick for the record of a visible entry of a plan.
+    """A pick for the record of an entry of a plan.
 
     Attributes:
         record: Is the record of the entry.
@@ -107,6 +109,21 @@ def move_groups(
     return MoveGroupsChange(groups=keys, parent=parent)
 
 
+def import_file(
+    file: str,
+    filename: str,
+    parent: resource.ID | None = None,
+    group: group.Key | None = None,
+) -> ImportChange:
+    """Returns the change that imports the file whose text is file. Its plan holds one
+    entry for each raw channel key in the file: the entry of a live channel keeps the
+    link, or drops it when the file's type can drop a link, and shows the path of the
+    channel; the entry of a key of no channel drops the link, or detaches it for a
+    task.
+    """
+    return ImportChange(file=file, filename=filename, parent=parent, group=group)
+
+
 def _response_type(
     change: Change,
 ) -> (
@@ -117,6 +134,7 @@ def _response_type(
     | type[RenameChannelResponse]
     | type[RenameGroupResponse]
     | type[MoveGroupsResponse]
+    | type[ImportResponse]
 ):
     """Returns the type of the response to change."""
     if isinstance(change, DeleteGroupsChange):
@@ -131,6 +149,8 @@ def _response_type(
         return RenameGroupResponse
     if isinstance(change, MoveGroupsChange):
         return MoveGroupsResponse
+    if isinstance(change, ImportChange):
+        return ImportResponse
     return DeleteResponse
 
 
@@ -149,14 +169,14 @@ class Client:
         change: Change,
         *,
         picks: list[Pick] | None = None,
-        hidden: Effect | None = None,
     ) -> Plan:
-        """Returns the plan of every record that change touches with the picks: an
-        entry for each record that the caller can see, a count of the others, and the
+        """Returns the plan of every record that change touches with the picks, and the
         token that apply checks. A delete pick on a channel adds the records that hold
-        it. Writes nothing. Raises ValidationError when two picks name one record.
+        it. Writes nothing. Raises ValidationError when two picks name one record, and
+        AccessDenied, which names no record, when the plan holds a record that the
+        caller cannot retrieve.
         """
-        req = PlanRequest(change=change, picks=_wire_picks(picks), hidden=hidden)
+        req = PlanRequest(change=change, picks=_wire_picks(picks))
         return self._client.send("/impact/plan", req, _response_type(change)).plan
 
     def apply(
@@ -165,14 +185,12 @@ class Client:
         *,
         token: str = "",
         picks: list[Pick] | None = None,
-        hidden: Effect | None = None,
     ) -> Plan:
         """Carries out change with the picks and returns the plan of the entries that
         it applied. With a token, it raises PlanChangedError before any write when the
         plan is no longer the one that the token names. Raises ValidationError when two
-        picks name one record.
+        picks name one record, and AccessDenied, which names no record, with no write
+        when the plan holds a record that the caller cannot retrieve.
         """
-        req = ApplyRequest(
-            change=change, token=token, picks=_wire_picks(picks), hidden=hidden
-        )
+        req = ApplyRequest(change=change, token=token, picks=_wire_picks(picks))
         return self._client.send("/impact/apply", req, _response_type(change)).plan

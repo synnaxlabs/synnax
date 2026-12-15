@@ -68,6 +68,14 @@ export interface FrameProps extends Omit<
   maxHeight?: Component.Size | number;
   modalPosition?: ModalPosition;
   /**
+   * Keeps an open modal unseen while true, for content that waits for its first data.
+   * The modal holds the page and the cancel command, but it draws nothing and assistive
+   * technology skips it. A click anywhere closes it, as the cancel command does. It
+   * takes the focus once pending turns false. The page is blocked while it is true, so
+   * keep it short.
+   */
+  pending?: boolean;
+  /**
    * Places the dialog against this element instead of the frame's own box, for a dialog
    * that opens on an element it does not wrap. The frame then takes no space.
    */
@@ -132,6 +140,7 @@ interface InternalContextValue extends Pick<
   State,
   "targetCorner" | "dialogCorner" | "style" | "modalPosition"
 > {
+  pending: boolean;
   ref: RefCallback<HTMLDivElement>;
   /** Ties the portaled dialog back to this frame for click-outside checks. */
   id: string;
@@ -248,6 +257,7 @@ export const Frame = ({
   visible: propsVisible,
   onVisibleChange: propsOnVisibleChange,
   modalPosition: propsModalPosition = "base",
+  pending = false,
   anchor,
   ...rest
 }: FrameProps): ReactElement => {
@@ -297,6 +307,13 @@ export const Frame = ({
 
   const [{ targetCorner, dialogCorner, style, modalPosition }, setState] =
     useState<State>({ ...ZERO_STATE, modalPosition: propsModalPosition });
+  const modalFrame = useRef<number | null>(null);
+  useEffect(
+    () => () => {
+      if (modalFrame.current != null) cancelAnimationFrame(modalFrame.current);
+    },
+    [],
+  );
 
   const calculatePosition = () => {
     const targetEl = anchorEl ?? targetRef.current;
@@ -323,16 +340,23 @@ export const Frame = ({
         box.height(dialog),
         box.height(windowBox),
       );
+      if (modalFrame.current != null) cancelAnimationFrame(modalFrame.current);
+      modalFrame.current = null;
       const classes = dialogRef.current.classList;
       const position = modalPositionClass(modalPosition);
       if (classes.contains(position)) return;
-      // A render here would commit every pending update, which can resize the dialog
-      // inside its own resize callback and loop the observer. The class moves the
-      // dialog in the frame of its new size instead, and the next render keeps it. The
-      // CSS then eases the top to the new position.
-      MODAL_POSITIONS.forEach((p) => classes.remove(modalPositionClass(p)));
-      classes.add(position);
-      return setState((prev) => ({ ...prev, modalPosition }));
+      // A move can resize the dialog: WebKit lays out a scrollbar of the body again on
+      // a restyle. A resize inside this callback loops the observer, so the move waits
+      // for the next frame. The class moves the dialog at once, and the render that
+      // follows keeps it, so no render commits other updates early. The CSS then eases
+      // the top to the new position.
+      modalFrame.current = requestAnimationFrame(() => {
+        modalFrame.current = null;
+        MODAL_POSITIONS.forEach((p) => classes.remove(modalPositionClass(p)));
+        classes.add(position);
+        setState((prev) => ({ ...prev, modalPosition }));
+      });
+      return;
     }
     let prefer = PREFERENCES;
     if (prevLocationPreference.current != null)
@@ -348,8 +372,6 @@ export const Frame = ({
       if (roomAbove !== roomBelow)
         prefer = [...(roomAbove > roomBelow ? ABOVE : BELOW), ...prefer];
     }
-    // In the connected or floating case, we use a more sophisticated positioning
-    // algorithm.
     const { adjustedDialog, ...locations } = position.position({
       target,
       dialog,
@@ -497,6 +519,7 @@ export const Frame = ({
     dialogCorner,
     style,
     modalPosition,
+    pending,
   };
 
   const ctxValue = {

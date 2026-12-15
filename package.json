@@ -176,6 +176,7 @@
   "devDependencies": {
     "@arethetypeswrong/cli": "catalog:",
     "@prettier/plugin-xml": "catalog:",
+    "es-check": "catalog:",
     "knip": "catalog:",
     "prettier": "catalog:",
     "prettier-plugin-astro": "catalog:",

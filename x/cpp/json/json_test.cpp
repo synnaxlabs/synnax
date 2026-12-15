@@ -468,7 +468,6 @@ TEST(testConfig, testParseFromFileSuccess) {
         float value{};
     };
 
-    // Create a temporary test file
     std::string test_file = "test_config.json";
     std::ofstream file(test_file);
     file << R"({
@@ -486,7 +485,6 @@ TEST(testConfig, testParseFromFileSuccess) {
     ASSERT_EQ(v.name, "test");
     ASSERT_EQ(v.value, 42.5);
 
-    // Clean up
     std::remove(test_file.c_str());
 }
 
@@ -502,7 +500,6 @@ TEST(testConfig, testParseFromFileFailure) {
 
 /// @brief it should report error when parsing file with invalid JSON.
 TEST(testConfig, testParseFromFileInvalidJSON) {
-    // Create a temporary test file with invalid JSON
     std::string test_file = "invalid_config.json";
     std::ofstream file(test_file);
     file << R"({
@@ -518,7 +515,6 @@ TEST(testConfig, testParseFromFileInvalidJSON) {
     EXPECT_EQ(err["path"], "");
     EXPECT_TRUE(err["message"].get<std::string>().contains("parse error"));
 
-    // Clean up
     std::remove(test_file.c_str());
 }
 
@@ -732,7 +728,6 @@ TEST(testConfig, testConstructibleTypeWithInvalidType) {
 
 /// @brief it should report nested error path for constructible type errors.
 TEST(testConfig, testConstructibleTypeWithNestedError) {
-    // Create an empty JSON object explicitly
     json empty_obj = json::object();
     const json j = {{"config", {{"name", "outer"}, {"inner", empty_obj}}}};
 

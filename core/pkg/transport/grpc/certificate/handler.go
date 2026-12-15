@@ -82,13 +82,13 @@ var (
 
 func inputFromPB(in *Input) (certificate.Input, error) {
 	out := certificate.Input{
-		Name:            in.Name,
-		Source:          secret.Source(in.Source),
-		Pem:             in.Pem,
-		PrivateKeyPem:   in.PrivateKeyPem,
-		CertificatePath: in.CertificatePath,
-		PrivateKeyFile:  in.PrivateKeyFile,
-		Rack:            rack.Key(in.Rack),
+		Name:           in.Name,
+		Source:         secret.Source(in.Source),
+		Pem:            in.Pem,
+		PrivateKeyPem:  in.PrivateKeyPem,
+		Path:           in.Path,
+		PrivateKeyFile: in.PrivateKeyFile,
+		Rack:           rack.Key(in.Rack),
 	}
 	if in.Key != "" {
 		key, err := uuid.Parse(in.Key)

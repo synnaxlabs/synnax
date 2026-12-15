@@ -7,14 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { device, NotFoundError, rack, type Synnax, task } from "@synnaxlabs/client";
+import { NotFoundError, rack, type Synnax, task } from "@synnaxlabs/client";
 import {
   createTestClient,
   createTestClientWithRole,
 } from "@synnaxlabs/client/testutil";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
 import type { Status } from "@synnaxlabs/lyra/status";
-import { deep, sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
+import { deep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import {
   act,
@@ -26,7 +26,7 @@ import {
 } from "@testing-library/react";
 import type { FC } from "react";
 import { beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { createTestSink } from "@/platform/analytics/testutil";
 import { Task } from "@/platform/task";
@@ -47,7 +47,7 @@ const path = deep.path<Task.Values<typeof schemas>>();
 const schemas = {
   type: z.literal("opc_read"),
   config: z.object({
-    device: z.string().default(""),
+    device: z.string().optional(),
     channels: z.array(z.object({ key: z.string(), disabled: z.boolean() })).default([]),
   }),
   statusData: z.object({ running: z.boolean() }).nullish(),
@@ -77,7 +77,7 @@ interface MakeRendererParams {
 const INITIAL_VALUES = {
   name: "New Test Task",
   type: "opc_read",
-  config: { device: "", channels: [] },
+  config: { channels: [] },
 };
 
 const createRenderer = ({
@@ -99,7 +99,7 @@ const createTask = async (client: Synnax) =>
   await client.tasks.create({
     name: "New Test Task",
     type: "opc_read",
-    config: { device: "", channels: [] },
+    config: { channels: [] },
   });
 
 const findNameInput = (): HTMLInputElement => {
@@ -110,12 +110,12 @@ const findNameInput = (): HTMLInputElement => {
   return input;
 };
 
-// Unique keys, since the Core keeps the devices of an earlier run.
+// An OPC UA read config names a typed server, so each device key also keys a server.
 const DEVICES = {
-  dev: uniqueName("dev"),
-  valid: uniqueName("valid"),
-  filled: uniqueName("filled"),
-  remote: uniqueName("remote"),
+  dev: uuid.create(),
+  valid: uuid.create(),
+  filled: uuid.create(),
+  remote: uuid.create(),
 };
 
 const DeviceStatusProbe: FC = () => {
@@ -128,22 +128,22 @@ const DeviceStatusProbe: FC = () => {
 };
 DeviceStatusProbe.displayName = "DeviceStatusProbe";
 
+const createServers = async (client: Synnax, rack: rack.Key, keys: string[]) =>
+  await client.opcua.servers.create(
+    keys.map((key) => ({
+      key,
+      rack,
+      name: uniqueName("server"),
+      connection: { endpoint: "opc.tcp://localhost:4840" },
+    })),
+  );
+
 describe("wrapForm", () => {
   // The Core refuses a config that names a device it does not hold.
   beforeAll(async () => {
     const client = createTestClient();
     const rack = await client.racks.create({ name: uniqueName("rack") });
-    await client.devices.create(
-      Object.values(DEVICES).map((key) => ({
-        key,
-        name: key,
-        rack: rack.key,
-        location: "test",
-        make: "test",
-        model: "test",
-        properties: {},
-      })),
-    );
+    await createServers(client, rack.key, Object.values(DEVICES));
   });
 
   it("should produce a renderer whose displayName references the child form", () => {
@@ -232,7 +232,7 @@ describe("wrapForm", () => {
       const tsk = await rack.createTask({
         name: uniqueName("tsk"),
         type: "opc_read",
-        config: { device: "", channels: [] },
+        config: { channels: [] },
       });
       const Renderer = createRenderer({ Form: RackProbe });
       await renderTaskFormTab(Renderer, { client, taskKey: tsk.key });
@@ -250,11 +250,13 @@ describe("wrapForm", () => {
 
   describe("deploy validation gate", () => {
     const requiredDeviceZ = schemas.config.extend({
-      device: z.string().min(1, "Device is required"),
+      device: z.string({ error: "Device is required" }).min(1, "Device is required"),
     });
 
     const noPortZ = schemas.config.extend({
-      device: z.string().min(1, "The device has no such port"),
+      device: z
+        .string({ error: "The device has no such port" })
+        .min(1, "The device has no such port"),
     });
 
     const PortCheckProbe: FC = () => {
@@ -625,57 +627,6 @@ describe("wrapForm", () => {
       await clickDeploy(container);
       await waitFor(() => expect(configured).toBe(true));
       expect(screen.getByText("device-status:")).toBeTruthy();
-    });
-  });
-
-  describe("device rack sync", () => {
-    it("should not re-render the form when the device's status changes", async () => {
-      const client = createTestClient();
-      const rack = await client.racks.create({ name: uniqueName("rack") });
-      const deviceKey = uniqueName("dev");
-      await client.devices.create({
-        key: deviceKey,
-        rack: rack.key,
-        location: "dev",
-        name: uniqueName("device"),
-        make: "ni",
-        model: "test",
-        properties: {},
-      });
-      const tsk = await client.tasks.create({
-        ...INITIAL_VALUES,
-        rack: rack.key,
-        config: { device: deviceKey, channels: [] },
-      });
-      let renders = 0;
-      const CountingForm: FC = () => {
-        renders++;
-        return <div>{`rack:${PForm.useFieldValue(path.rack)}`}</div>;
-      };
-      CountingForm.displayName = "CountingForm";
-      const Renderer = createRenderer({ Form: CountingForm });
-      await renderTaskFormTab(Renderer, { client, taskKey: tsk.key });
-      await waitFor(() => expect(screen.getByText(`rack:${rack.key}`)).toBeTruthy());
-      const seen = vi.fn();
-      const off = client.devices
-        .watch({ key: deviceKey, includeStatus: true })
-        .onChange(seen);
-      // Let the one-time setup renders settle, the permission grant among them, so the
-      // count reflects only what the status change causes.
-      await act(async () => await sleep.sleep(TimeSpan.milliseconds(30)));
-      const before = renders;
-      await client.statuses.set({
-        owner: device.resourceID(deviceKey),
-        name: "",
-        variant: "warning",
-        message: "device degraded",
-        time: TimeStamp.now(),
-        details: { rack: rack.key },
-      });
-      await waitFor(() => expect(seen).toHaveBeenCalled());
-      await act(async () => await sleep.sleep(TimeSpan.milliseconds(30)));
-      expect(renders).toBe(before);
-      off();
     });
   });
 

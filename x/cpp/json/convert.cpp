@@ -150,7 +150,7 @@ telem::SampleValue parse_rfc3339(const std::string &input) {
         (whole == MAX_SECONDS && part > MAX_FRAC_NS) ||
         (whole == MIN_SECONDS && part < MIN_FRAC_NS))
         iso_err("outside the range of a timestamp");
-    return telem::SampleValue(telem::TimeStamp(whole * NS + part));
+    return telem::SampleValue(telem::Timestamp(whole * NS + part));
 }
 
 template<typename T>
@@ -269,7 +269,7 @@ enum_to_sample(const telem::SampleValue &sample, const telem::DataType &target) 
             if constexpr (std::is_same_v<T, std::string>) {
                 if (target == telem::STRING_T) return telem::SampleValue(v);
                 throw std::runtime_error("a string enum value is not a number");
-            } else if constexpr (std::is_same_v<T, telem::TimeStamp>) {
+            } else if constexpr (std::is_same_v<T, telem::Timestamp>) {
                 throw std::runtime_error("a timestamp enum value is not a number");
             } else {
                 if (target == telem::STRING_T)
@@ -365,7 +365,7 @@ telem::SampleValue number_to_timestamp(const double v, TimeFormat time_format) {
     const double ns = v * static_cast<double>(nanoseconds_per_unit(time_format));
     if (std::isnan(ns) || ns < -std::ldexp(1.0, 63) || ns >= std::ldexp(1.0, 63))
         throw std::runtime_error("value is out of bounds");
-    return telem::SampleValue(telem::TimeStamp(static_cast<int64_t>(ns)));
+    return telem::SampleValue(telem::Timestamp(static_cast<int64_t>(ns)));
 }
 
 telem::SampleValue integer_to_timestamp(const int64_t v, TimeFormat time_format) {
@@ -373,7 +373,7 @@ telem::SampleValue integer_to_timestamp(const int64_t v, TimeFormat time_format)
     if (v > std::numeric_limits<int64_t>::max() / unit ||
         v < std::numeric_limits<int64_t>::min() / unit)
         throw std::runtime_error("value is out of bounds");
-    return telem::SampleValue(telem::TimeStamp(v * unit));
+    return telem::SampleValue(telem::Timestamp(v * unit));
 }
 
 /// @brief performs the actual conversion, throwing on failure.
@@ -481,7 +481,7 @@ std::pair<telem::SampleValue, errors::Error> to_sample_value(
 }
 
 std::pair<int64_t, int64_t>
-details::split_unix(const telem::TimeStamp ts, const TimeFormat format) {
+details::split_unix(const telem::Timestamp ts, const TimeFormat format) {
     const int64_t unit = nanoseconds_per_unit(format);
     const int64_t ns = ts.nanoseconds();
     int64_t whole = ns / unit;

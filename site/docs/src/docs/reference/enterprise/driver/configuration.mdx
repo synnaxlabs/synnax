@@ -126,6 +126,8 @@ SYNNAX_DRIVER_PORT=9090
 SYNNAX_DRIVER_API_KEY=syk_...
 SYNNAX_DRIVER_SECURE=false
 SYNNAX_DRIVER_CORRECT_SKEW=true
+SYNNAX_DRIVER_KEEPALIVE_TIME=10
+SYNNAX_DRIVER_KEEPALIVE_TIMEOUT=20
 SYNNAX_DRIVER_OUTBOX_SIZE=67108864
 SYNNAX_DRIVER_OUTBOX_MAX_CALLS=200000
 SYNNAX_DRIVER_OUTBOX_MAX_OPEN_RANGES=10000
@@ -145,6 +147,18 @@ SYNNAX_DRIVER_SHUTDOWN_TIMEOUT=30
 SYNNAX_DRIVER_WORKER_COUNT=4
 SYNNAX_DRIVER_CORE_WARNING_DELAY=30
 SYNNAX_DRIVER_STARTUP_TIMEOUT=10800
+SYNNAX_DRIVER_QUEUE_SIZE=268435456
+SYNNAX_DRIVER_DRAIN_TIMEOUT=5
+SYNNAX_DRIVER_DROP_REPORT_INTERVAL=5
+SYNNAX_DRIVER_REOPEN_INTERVAL=1
+SYNNAX_DRIVER_MAX_REOPEN_INTERVAL=60
+SYNNAX_DRIVER_SPOOL_SIZE=10GB
+SYNNAX_DRIVER_SPOOL_MIN_FREE=1GB
+SYNNAX_DRIVER_SPOOL_SEGMENT_SIZE=1GiB
+SYNNAX_DRIVER_SPOOL_SYNC_SIZE=64MB
+SYNNAX_DRIVER_SPOOL_SYNC_INTERVAL=1
+SYNNAX_DRIVER_SPOOL_COMMIT_SIZE=4MB
+SYNNAX_DRIVER_SPILL_SIZE=67108864
 ```
 
 To learn what each parameter does, see [Parameters](#parameters).
@@ -191,6 +205,8 @@ The file cannot hold comments.
     "startup_timeout": 10800
   },
   "outage": {
+    "keepalive_time": 10,
+    "keepalive_timeout": 20,
     "outbox_size": "64MiB",
     "outbox_max_calls": 200000,
     "outbox_max_open_ranges": 10000,
@@ -203,7 +219,19 @@ The file cannot hold comments.
     "outbox_max_retry_interval": 5,
     "outbox_sync_interval": 1,
     "outbox_stuck_after": 300,
-    "outbox_status_keys": 1024
+    "outbox_status_keys": 1024,
+    "queue_size": 268435456,
+    "drain_timeout": 5,
+    "drop_report_interval": 5,
+    "reopen_interval": 1,
+    "max_reopen_interval": 60,
+    "spill_size": 67108864,
+    "spool_size": "10GB",
+    "spool_min_free": "1GB",
+    "spool_segment_size": "1GiB",
+    "spool_sync_size": "64MB",
+    "spool_sync_interval": 1,
+    "spool_commit_size": "4MB"
   },
   "manager": {
     "op_timeout": 60,
@@ -217,19 +245,19 @@ The file cannot hold comments.
     "ethercat",
     "file",
     "http",
-    "labjack",
-    "modbus",
-    "ni",
     "opc",
     "serial",
     "tcp",
-    "udp"
+    "udp",
+    "websocket"
   ],
   "secrets_dir": "/etc/synnax/secrets"
 }
 ```
 
-The `integrations` list replaces the default list.
+The `integrations` list replaces the default list. The Driver does not start when the
+list names a value that is not an integration. It logs a warning for, and skips, an
+integration that the Driver for your platform does not have.
 
 A Driver with no API key logs in once with `username` and `password`, registers itself
 in the Core, creates its API key, and saves the key in the state file. An upgraded
@@ -296,6 +324,20 @@ names.
   the Driver status shows the warning [Clock out of sync with the
   Core](/reference/enterprise/troubleshooting#clock-out-of-sync-with-the-core). A plain
   number is in nanoseconds. In the configuration file, it goes in `connection`.
+</Field.Item>
+
+<Field.Item name="keepalive_time" default="10">
+  The time, or number of seconds, that the Driver gets nothing from the Core before it
+  pings the Core. Use a value from 5 seconds to 24 days, as the Core closes a connection
+  that pings more often. In the configuration file, it goes in `outage`.
+</Field.Item>
+
+<Field.Item name="keepalive_timeout" default="20">
+  The time, or number of seconds, that the Driver waits for the Core to answer a ping
+  before it treats the Core as unreachable. With `keepalive_time`, it sets how fast the
+  Driver finds a silent network loss: about 30 seconds by default. A ping waits behind
+  data that the Driver sends, so a slow link needs a longer time. Use a value from 1ms
+  to 24 days. In the configuration file, it goes in `outage`.
 </Field.Item>
 
 <Field.Item name="outbox_size" default="64MiB">
@@ -399,25 +441,105 @@ names.
 </Field.Item>
 
 <Field.Item name="core_warning_delay" default="30">
-  The number of seconds that a task or the Driver retries a Core error before its status
-  warns "Failed to reach the Core". That warning clears once the Core has answered for
-  that long again. A missing or expired license warns "Waiting for a license" at once,
-  but the Core accepts the status only after a license is active. Use a value more than
-  0 and at most 3600. In the configuration file, it goes in `manager`.
+  The time, or number of seconds, that a task or the Driver retries a Core error before
+  its status warns "Failed to reach the Core". That warning clears once the Core has
+  answered for that long again. A missing or expired license warns "Waiting for a
+  license" at once, but the Core accepts the status only after a license is active. Use
+  a value more than 0 and at most 3600 seconds. In the configuration file, it goes in
+  `manager`.
 </Field.Item>
 
 <Field.Item name="startup_timeout" default="10800">
-  The number of seconds that the Driver retries before its first run when the Core is
-  unreachable, has no valid license, or drops the connection. It then exits. Set it to
-  `0` to retry with no limit. After its first run, the Driver waits for the Core with no
-  limit. In the configuration file, it goes in `retry`.
+  The time, or number of seconds, that the Driver retries before its first run when the
+  Core is unreachable, has no valid license, or drops the connection. It then exits. Set
+  it to `0` to retry with no limit. After its first run, the Driver waits for the Core
+  with no limit. In the configuration file, it goes in `retry`.
+</Field.Item>
+
+<Field.Item name="queue_size" default="268435456">
+  The number of bytes of frames that wait for the Core while it is slow or unreachable,
+  for all tasks together. When it is full, new frames go to the spool on the disk, and
+  reach the Core in order after the frames before them. Without a spool, tasks wait for
+  the Core while it is reachable, and drop new frames and show the count on their status
+  while it is unreachable. While the spool refuses frames, such as when it is full,
+  tasks also wait for a reachable Core. A task also waits, for a few milliseconds at
+  most, while the Core still sends the frames queued since the Core was last reached. In
+  the configuration file, it goes in `outage`.
+</Field.Item>
+
+<Field.Item name="drain_timeout" default="5">
+  The number of seconds that a stopping task sends the frames that wait for the Core.
+  The task drops the rest. In the configuration file, it goes in `outage`.
+</Field.Item>
+
+<Field.Item name="drop_report_interval" default="5">
+  The smallest number of seconds between two task status reports of a new count of
+  dropped frames. In the configuration file, it goes in `outage`.
+</Field.Item>
+
+<Field.Item name="reopen_interval" default="1">
+  The number of seconds that a task waits before it first tries again to reach an
+  unreachable Core. Each next wait is 1.1 times longer. In the configuration file, it
+  goes in `outage`.
+</Field.Item>
+
+<Field.Item name="max_reopen_interval" default="60">
+  The largest number of seconds that a task waits between two tries to reach an
+  unreachable Core. In the configuration file, it goes in `outage`.
+</Field.Item>
+
+<Field.Item name="spill_size" default="67108864">
+  The number of bytes of frames that each task holds in memory on their way to the spool
+  while `queue_size` is full. Past it, the task waits for the disk. Use a value greater
+  than 0. In the configuration file, it goes in `outage`.
+</Field.Item>
+
+<Field.Item name="spool_size" default="10GB">
+  The number of bytes of frames that the Driver keeps on the disk while the Core is
+  unreachable. It sends them to the Core when the Core is reachable again. When the
+  spool is full, tasks drop new frames and show the count on their status. Use a value
+  greater than 0. In the configuration file, it goes in `outage`.
+</Field.Item>
+
+<Field.Item name="spool_min_free" default="1GB">
+  The number of bytes that the spool leaves free on its disk. The spool is full when a
+  frame would leave less, also below `spool_size`. Use a value greater than 0. In the
+  configuration file, it goes in `outage`.
+</Field.Item>
+
+<Field.Item name="spool_segment_size" default="1GiB">
+  The largest number of bytes in one spool file. The Driver starts a new file when a
+  frame would make the file larger, so it frees space as files reach the Core. Use a
+  value greater than 0. In the configuration file, it goes in `outage`.
+</Field.Item>
+
+<Field.Item name="spool_sync_size" default="64MB">
+  The number of bytes of frames that the Driver writes to a spool file before it writes
+  them to the disk. Use a value greater than 0. In the configuration file, it goes in
+  `outage`.
+</Field.Item>
+
+<Field.Item name="spool_sync_interval" default="1">
+  The longest time, or number of seconds, between a frame that goes to the spool and the
+  time the Driver writes it to the disk. A power loss can lose the frames of this time.
+  Use a value greater than 0. In the configuration file, it goes in `outage`.
+</Field.Item>
+
+<Field.Item name="spool_commit_size" default="4MB">
+  The number of bytes of spooled frames that the Driver sends to the Core before it
+  marks them as sent. After a restart, the Driver can send these bytes again. Use a
+  value greater than 0. In the configuration file, it goes in `outage`.
 </Field.Item>
 
 <Field.Item name="integrations" default="all">
-  The device integrations to run: `arc`, `ethercat`, `file`, `http`, `labjack`,
-  `modbus`, `ni`, `opc`, `serial`, `tcp`, and `udp`. The default is every integration
-  that the Driver for your platform has. macOS has no `ni`, and NI Linux Real-Time has
-  no `labjack` or `modbus`.
+  The device integrations to run: `arc`, `can`, `ethercat`, `file`, `http`, `labjack`,
+  `modbus`, `ni`, `opc`, `serial`, `tcp`, `udp`, and `websocket`. The default is every
+  integration that the Driver for your platform has. Only Linux and NI Linux Real-Time
+  have `can`. macOS has no `ni`, and NI Linux Real-Time has no `labjack` or `modbus`.
+  The Driver does not start when the list names a value that is not an integration. It
+  logs a warning for, and skips, an integration that it does not have. The
+  `--enable-integrations` and `--disable-integrations` flags are stricter: the Driver
+  does not start when they name an integration that it does not have.
 </Field.Item>
 
 <Field.Item name="secrets_dir">

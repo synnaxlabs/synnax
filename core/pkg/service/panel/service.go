@@ -50,7 +50,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("panel")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	return v.Error()
 }
@@ -148,6 +148,9 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 		dispatcher: s.state.Dispatcher(),
 	}
 }
+
+// Idempotency returns the idempotency index of panels.
+func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] { return s.table.Idempotency() }
 
 func (s *Service) NewRetrieve() Retrieve {
 	return Retrieve{

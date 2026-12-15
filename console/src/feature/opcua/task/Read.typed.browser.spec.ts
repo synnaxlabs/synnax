@@ -10,10 +10,10 @@
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { OPCUA } from "@/feature/opcua";
-import { createOPCDevice, dragNode } from "@/feature/opcua/testutil";
+import { dragNode } from "@/feature/opcua/testutil";
 import { createRunningRack } from "@/platform/device/testutil";
 import {
   answerNextCommand,
@@ -24,14 +24,9 @@ import {
   reportTaskStopped,
 } from "@/platform/task/testutil";
 
-vi.mock("@/flags", async (importOriginal) => {
-  const { FLAGS } = await importOriginal<{ FLAGS: object }>();
-  return { FLAGS: { ...FLAGS, typedOPCUAServers: true } };
-});
-
 const client = createTestClient();
 
-preloadForms(OPCUA.Task.FORMS);
+await preloadForms(OPCUA.Task.FORMS);
 
 const createReadChannel = (): OPCUA.Task.ReadChannel => {
   const nodeName = uniqueName("node").replace(/_/g, "");
@@ -49,17 +44,12 @@ const createReadChannel = (): OPCUA.Task.ReadChannel => {
   };
 };
 
-// Task configs still reference the generic device table, so the server keeps a legacy
-// device under its key, as a migrated server does.
-const createServer = async (rack: number, endpoint: string) => {
-  const server = await client.opcua.servers.create({
+const createServer = async (rack: number, endpoint: string) =>
+  await client.opcua.servers.create({
     rack,
     name: uniqueName("opcua_server"),
     connection: { endpoint },
   });
-  await createOPCDevice(client, { rack, key: server.key });
-  return server;
-};
 
 const createDraft = async (device: string, channels: OPCUA.Task.ReadChannel[]) =>
   await client.tasks.create(

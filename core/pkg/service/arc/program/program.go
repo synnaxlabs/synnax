@@ -50,8 +50,8 @@ var (
 	)
 )
 
-// NewSymbols returns a fresh slice of ambient prelude symbols this package
-// contributes: the program module with its sole program.exit member.
+// NewSymbols returns a fresh slice of ambient prelude symbols this package contributes:
+// the program module with its sole program.exit member.
 func NewSymbols() []*symbol.Symbol {
 	mod := &symbol.Symbol{Name: moduleName, Kind: symbol.KindModule, Doc: moduleDoc}
 	mod.AddChild(&symbol.Symbol{
@@ -71,7 +71,6 @@ func NewSymbols() []*symbol.Symbol {
 	return []*symbol.Symbol{mod}
 }
 
-// exitVariantIndex is the position of variant among the exit arguments.
 const exitVariantIndex = 1
 
 func analyzeExitArguments(diags *diagnostics.Diagnostics, args []symbol.Argument) {
@@ -127,7 +126,7 @@ type module struct{ exit *ExitState }
 
 // NewModule returns the node factory of the program module.
 func NewModule(cfg ModuleConfig) (node.Factory, error) {
-	v := validate.New("arc.program")
+	v := validate.New()
 	v.NotNil("exit", cfg.Exit)
 	if err := v.Error(); err != nil {
 		return nil, err

@@ -13,6 +13,7 @@ package user
 import (
 	"context"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
@@ -54,22 +55,21 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("api.user")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("rbac", c.RBAC)
 	v.NotNil("user", c.User)
 	return v.Error()
 }
 
-// Service is the core authentication service for the Synnax API.
+// Service is the API that creates, changes, retrieves, and deletes users.
 type Service struct {
 	db       *gorp.DB
 	access   *rbac.Service
 	internal *user.Service
 }
 
-// NewService creates a new Service that allows for registering, updating, and removing
-// users.
+// NewService opens a Service with the given configurations.
 func NewService(cfgs ...ServiceConfig) (*Service, error) {
 	cfg, err := config.New(ServiceConfig{}, cfgs...)
 	if err != nil {
@@ -93,6 +93,39 @@ type (
 		Users []user.User `json:"users"`
 	}
 )
+
+var _ bind.Returns = CreateResponse{}
+
+// Returned implements bind.Returns.
+func (r CreateResponse) Returned() []resource.ID {
+	return lo.Map(r.Users, func(e user.User, _ int) resource.ID {
+		return user.ResourceID(e.Key)
+	})
+}
+
+// Replay reads back the users of a create that carried an idempotency key.
+func (s *Service) Replay() bind.Replay[CreateResponse, user.Key] {
+	return bind.Replay[CreateResponse, user.Key]{
+		Index: s.internal.Idempotency(),
+		Keys: func(res CreateResponse) []user.Key {
+			return lo.Map(res.Users, func(e user.User, _ int) user.Key { return e.Key })
+		},
+		Retrieve: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			rec gorp.IdempotencyRecord[user.Key],
+		) (CreateResponse, error) {
+			var res CreateResponse
+			if err := s.internal.NewRetrieve().
+				Where(user.MatchKeys(rec.Keys...)).
+				Entries(&res.Users).
+				Exec(ctx, tx); err != nil {
+				return CreateResponse{}, err
+			}
+			return res, nil
+		},
+	}
+}
 
 // Create creates users and returns them. A user with a zero key gets a new one. It
 // returns a validation error for a root user, a missing role, or a key that already
@@ -179,7 +212,7 @@ type DeleteRequest struct {
 
 // Delete deletes the users with the provided keys, with their passwords, API keys, and
 // sessions. It returns access.ErrDenied when the subject cannot delete the users, and
-// an error when a user is a root user.
+// a validation error when a user is a root user.
 func (s *Service) Delete(
 	ctx context.Context,
 	tx gorp.Tx,

@@ -59,6 +59,31 @@ describe("channel", () => {
       expect(retrieved.dataType.equals(randomChannel.dataType)).toBe(true);
     });
 
+    it("should make a calculation readable only to a caller who can retrieve it", async () => {
+      const calculated = await client.channels.create({
+        name: id.create(),
+        dataType: DataType.FLOAT32,
+        virtual: true,
+        expression: "return 1",
+      });
+      const userClient = await createTestClientWithPolicy(client, {
+        name: "test",
+        objects: [channel.resourceID(0)],
+        actions: ["retrieve"],
+      });
+      const hidden = await userClient.channels.retrieve(calculated.key);
+      expect(hidden.calculated).toBe(true);
+      expect(channel.isCalculationReadable(hidden.payload)).toBe(false);
+      expect(
+        await userClient.calculations.retrieve({
+          output: calculated.key,
+          includeStatus: true,
+        }),
+      ).toEqual([]);
+      const shown = await client.channels.retrieve(calculated.key);
+      expect(channel.isCalculationReadable(shown.payload)).toBe(true);
+    });
+
     it("should allow the caller to create channels with the correct policy", async () => {
       const userClient = await createTestClientWithPolicy(client, {
         name: "test",
@@ -128,14 +153,10 @@ describe("channel", () => {
         dataType: DataType.FLOAT32,
       });
       const rack = await client.racks.create({ name: "test" });
-      const device = await client.devices.create({
-        key: id.create(),
+      const device = await client.modbus.servers.create({
         rack: rack.key,
-        location: "127.0.0.1:502",
         name: "plc",
-        make: "modbus",
-        model: "modbus",
-        properties: {},
+        connection: { transport: "tcp", address: { host: "127.0.0.1" } },
       });
       const task = await rack.createTask({
         name: "read",

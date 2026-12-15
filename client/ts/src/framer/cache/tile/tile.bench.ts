@@ -7,8 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { allocSuiteAsync } from "@synnaxlabs/bench";
 import { scheduler, Size, TimeSpan, TimeStamp } from "@synnaxlabs/x";
-import { allocSuiteAsync } from "@synnaxlabs/x/bench";
 import { test } from "vitest";
 
 import type { channel } from "@/channel";
@@ -110,7 +110,10 @@ const insertPastBudget = async (held: number): Promise<() => Promise<void>> => {
   const sizer = createReader(core);
   const sizes = await Promise.all(
     heldSpecs.map(async (s) =>
-      (await sizer.read(s)).series.reduce((sum, x) => sum + x.byteLength.valueOf(), 0),
+      (await sizer.read(s)).series.series.reduce(
+        (sum, x) => sum + x.byteLength.valueOf(),
+        0,
+      ),
     ),
   );
   sizer.close();

@@ -123,8 +123,8 @@ const searchInput = (): HTMLInputElement => {
   return input;
 };
 
-// The details pane also shows the name of the highlighted result, so a spec looks for
-// a result's name only in the list.
+// The details pane also shows the name of the highlighted result, so a spec looks for a
+// result's name only in the list.
 const findListed = async (name: string): Promise<void> => {
   await waitFor(() => {
     const items = document.querySelectorAll(".console-palette__list .lyra-list__item");

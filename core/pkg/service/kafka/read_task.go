@@ -346,6 +346,7 @@ func (t *readTask) consumerOpts() []kgo.Opt {
 		kgo.ConsumeResetOffset(resetOffset(t.cfg.StartOffset)),
 		kgo.AutoCommitMarks(),
 		kgo.FetchMaxWait(t.factoryCfg.FetchMaxWait.Duration()),
+		kgo.MetadataMinAge(t.factoryCfg.MetadataMinAge.Duration()),
 		kgo.OnPartitionsAssigned(
 			func(context.Context, *kgo.Client, map[string][]int32) {
 				t.reassigned.Store(true)

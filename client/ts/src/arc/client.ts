@@ -8,8 +8,8 @@
 // included in the file licenses/APL.txt.
 
 import type { Stream, StreamClient, UnaryClient } from "@synnaxlabs/freighter";
-import { array, deep, type destructor, filter, zod } from "@synnaxlabs/x";
-import { z } from "zod";
+import { array, deep, type destructor, zod } from "@synnaxlabs/x";
+import * as z from "zod";
 
 import { actions } from "@/actions";
 import { createOf, encode, isUndoable, kindOf, reduceAll } from "@/arc/actions";
@@ -64,10 +64,7 @@ const cachedRequestZ = retrieveRequestZ.omit({
   includeChanges: true,
 });
 export type RetrieveMultipleParams = z.infer<typeof cachedRequestZ>;
-const retrieveMultiParamsZ = filter.requestInputZ(
-  cachedRequestZ,
-  retrieveInputZ(cachedRequestZ.omit({ where: true }).shape),
-);
+const retrieveMultiParamsZ = util.requestInputZ(cachedRequestZ, retrieveInputZ);
 const createReqZ = z.object({ dispatchKey: z.string(), arcs: arcZ.array() });
 const deleteReqZ = z.object({ keys: keyZ.array() });
 
@@ -162,10 +159,7 @@ export class Client extends query.Retriever<
     const dispatcher = new actions.Controller<Key, Arc, Action>({
       store,
       listed: (action) => actions.changesField(action, LIST_FIELDS),
-      onError: cache.onError,
-      onEpoch: (callback) => cache.onEpoch(callback),
-      onStreamDown: (callback) => cache.onStreamDown(callback),
-      applied: async () => await cache.applied(),
+      ...actions.cacheHooks(cache),
       reduce: reduceAll,
       send: actions.sender(cfg.unary, "/arc/dispatch", dispatchReqZ, dispatchResZ),
       encode,
@@ -209,7 +203,7 @@ export class Client extends query.Retriever<
     this.store = store;
     this.dispatcher = dispatcher;
     const composedTasks = cache.derive<task.Key, Omit<task.Task, "status">, task.Task>({
-      name: "arc.task.composed",
+      name: "Arc tasks",
       source: this.cfg.tasks.store,
       compose: (record) => this.composeTask(record),
       equal: (a, b) => deep.equal(a.payload, b.payload),

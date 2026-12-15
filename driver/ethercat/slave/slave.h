@@ -495,7 +495,7 @@ struct DiscoveryResult {
     Status status;
     /// @brief when the Engine last saw the slave restart, or std::nullopt when its
     /// master cannot see a restart. The first scan of the Engine counts as one.
-    std::optional<x::telem::TimeStamp> restarted_at;
+    std::optional<x::telem::Timestamp> restarted_at;
 
     /// @brief whether the serial number of the slave is not known: its SII serial
     /// number is 0, and the master did not read its CoE serial number.

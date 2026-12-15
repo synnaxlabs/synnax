@@ -119,7 +119,7 @@ var _ = Describe("Segment", func() {
 			create := func(c segment.Config) *segment.Writer {
 				GinkgoHelper()
 				h = MustSucceed(budget.Create(fs, "3.seg"))
-				return segment.NewWriter(h, c)
+				return MustSucceed(segment.NewWriter(h, c))
 			}
 
 			fileBytes := func() []byte {
@@ -227,7 +227,7 @@ var _ = Describe("Segment", func() {
 
 			It("Should copy nothing of a write that fills no block", func() {
 				h = MustSucceed(budget.Create(nullFS{FS: fs}, "3.seg"))
-				w := segment.NewWriter(h, cfg)
+				w := MustSucceed(segment.NewWriter(h, cfg))
 				data := pattern(segment.BlockSize - 10)
 				var before, after runtime.MemStats
 				runtime.ReadMemStats(&before)
@@ -244,7 +244,7 @@ var _ = Describe("Segment", func() {
 					ops := opfs.New(fs)
 					budget2 := MustSucceed(segment.NewBudget(1, 1, goExec))
 					h2 := MustSucceed(budget2.Create(ops, "4.seg"))
-					w := segment.NewWriter(h2, cfg)
+					w := MustSucceed(segment.NewWriter(h2, cfg))
 					Expect(w.Write(pattern(100))).To(Succeed())
 					Expect(w.Write(pattern(3*segment.BlockSize + 50))).To(Succeed())
 					Expect(w.Write(pattern(segment.BlockSize - 100))).To(Succeed())
@@ -363,24 +363,59 @@ var _ = Describe("Segment", func() {
 		})
 	}
 
-	It("Should refuse a write that grows the stream past 4 GiB", func() {
+	// newWriter returns the writer of a new segment with a stream limit of limit.
+	newWriter := func(limit int64) (*segment.Writer, error) {
+		GinkgoHelper()
+		budget := MustSucceed(segment.NewBudget(1, 1, goExec))
+		h := MustSucceed(budget.Create(xfs.NewMem(), "1.seg"))
+		DeferCleanup(func() { Expect(h.Close()).To(Succeed()) })
+		c := cfg
+		c.MaxLength = limit
+		return segment.NewWriter(h, c)
+	}
+
+	It("Should take a stream limit of 4 GiB less one byte, the most that a 32-bit "+
+		"length holds", func() {
+		MustSucceed(newWriter(1<<32 - 1))
+	})
+
+	DescribeTable("Should refuse a stream limit that is negative or past 4 GiB less "+
+		"one byte", func(limit int64) {
+		Expect(newWriter(limit)).Error().To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("max_length")),
+		))
+	},
+		Entry("negative", int64(-1)),
+		Entry("4 GiB", int64(1<<32)),
+	)
+
+	It("Should take a write that ends one byte under the stream limit, and refuse "+
+		"one that ends one byte past it", func() {
+		const limit = 3 << 20
 		budget := MustSucceed(segment.NewBudget(1, 1, goExec))
 		h := MustSucceed(budget.Create(nullFS{FS: xfs.NewMem()}, "1.seg"))
-		w := segment.NewWriter(h, cfg)
+		c := cfg
+		c.MaxLength = limit
+		w := MustSucceed(segment.NewWriter(h, c))
 		chunk := make([]byte, 1<<20)
-		for range 4095 {
+		for range 2 {
 			Expect(w.Write(chunk)).To(Succeed())
 		}
-		Expect(w.Write(chunk)).To(SatisfyAll(
+		Expect(w.Write(chunk[:1<<20-1])).To(Succeed())
+		Expect(w.Len()).To(Equal(int64(limit - 1)))
+		Expect(w.Write(chunk[:2])).To(SatisfyAll(
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring(
-				"segment of 4293918720 stream bytes cannot grow by 1048576 past 4 GiB",
+				"segment of 3145727 stream bytes cannot grow by 2 past its limit of "+
+					"3145728",
 			)),
 		))
-		Expect(w.Len()).To(Equal(int64(4293918720)))
-		Expect(w.Write(chunk[:1<<20-1])).To(Succeed())
+		Expect(w.Len()).To(Equal(int64(limit - 1)))
+		Expect(w.Write(chunk[:1])).To(Succeed())
 		length, _ := w.Commit()
-		Expect(length).To(Equal(uint32(1<<32 - 1)))
+		Expect(length).To(Equal(uint32(limit)))
+		Expect(w.Write(chunk[:1])).To(MatchError(validate.ErrValidation))
 		Expect(h.Close()).To(Succeed())
 	})
 
@@ -391,7 +426,7 @@ var _ = Describe("Segment", func() {
 		func(c segment.Config, data []byte) {
 			budget := MustSucceed(segment.NewBudget(1, 1, goExec))
 			h := MustSucceed(budget.Create(nullFS{FS: xfs.NewMem()}, "1.seg"))
-			w := segment.NewWriter(h, c)
+			w := MustSucceed(segment.NewWriter(h, c))
 			Expect(w.Write(data)).To(Succeed())
 			w.PutBack()
 			var err error

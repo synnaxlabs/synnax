@@ -10,6 +10,7 @@
 import "@/code/Editor.css";
 
 import type { ILanguageFeaturesService } from "@codingame/monaco-vscode-api/services";
+import { resource } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
@@ -28,7 +29,7 @@ import {
 } from "react";
 
 import type { EditorExtension } from "@/code/language";
-import { type Monaco, useLanguage, useMonaco } from "@/code/Provider";
+import { type Monaco, useLanguage, useMonaco, useRetry } from "@/code/Provider";
 import { text } from "@/code/text";
 import { useTheme } from "@/code/theme";
 import { CSS } from "@/css";
@@ -88,7 +89,8 @@ const applyMinimalEdit = (model: Monaco.editor.ITextModel, next: string): void =
 export interface EditorHandle {
   /** setValue reconciles the editor's model to next as a minimal edit, preserving the
    * local cursor and selection. It is a no-op when the model already holds next, and
-   * does not fire onChange, since the edit did not originate from the user. */
+   * does not call onValueChange or onEdit, since the edit did not come from the user.
+   */
   setValue: (next: string) => void;
 }
 
@@ -100,6 +102,17 @@ interface UseProps {
   isBlock?: boolean;
   /** isModule marks the document as an Arc module for the language server. */
   isModule?: boolean;
+  /**
+   * resource is the stored record that the document edits, so that the language server
+   * can check the document as it checks the record. Read when the editor is created.
+   */
+  resource?: resource.ID;
+  /**
+   * stored marks the document as the live text of a stored record, such as an Arc or a
+   * calculation. The language server gives it no edits of a channel rename, since the
+   * Core edits the stored text.
+   */
+  stored?: boolean;
   scrollBeyondLastLine?: boolean;
   openContextMenu?: Menu.ContextMenuProps["open"];
   extensions?: EditorExtension[];
@@ -251,13 +264,21 @@ const BLOCK_FRAGMENT = binary.encodeBase64(
   { alphabet: "base64url" },
 );
 
-const createBlockURI = (): string => `arc://block/${id.create()}#${BLOCK_FRAGMENT}`;
+const createURI = (kind: string, res?: resource.ID): string => {
+  const path = res == null ? id.create() : `${resource.idToString(res)}/${id.create()}`;
+  return `arc://${kind}/${path}`;
+};
 
-const createModuleURI = (): string => `arc://module/${id.create()}`;
-
-const createCustomURI = (isBlock: boolean, isModule: boolean): string | undefined => {
-  if (isBlock) return createBlockURI();
-  if (isModule) return createModuleURI();
+const createCustomURI = (
+  isBlock: boolean,
+  isModule: boolean,
+  stored: boolean,
+  res?: resource.ID,
+): string | undefined => {
+  const query = stored ? "?stored" : "";
+  if (isBlock) return `${createURI("block", res)}${query}#${BLOCK_FRAGMENT}`;
+  if (isModule) return `${createURI("module", res)}${query}`;
+  if (stored || res != null) return `${createURI("automation", res)}${query}`;
   return undefined;
 };
 
@@ -344,6 +365,8 @@ const use = ({
   language,
   isBlock = false,
   isModule = false,
+  resource,
+  stored = false,
   scrollBeyondLastLine = false,
   openContextMenu,
   extensions,
@@ -367,7 +390,9 @@ const use = ({
   );
   const cursorRenameable = useRenameAvailable(editor, monaco);
 
-  const [customURI] = useState(() => createCustomURI(isBlock, isModule));
+  const [customURI] = useState(() =>
+    createCustomURI(isBlock, isModule, stored, resource),
+  );
 
   useEffect(() => {
     if (containerRef.current == null) return;
@@ -449,7 +474,7 @@ const Blur = (): null => {
 };
 
 export interface EditorProps
-  extends Omit<Flex.BoxProps, "value" | "onChange" | "ref">, UseProps {
+  extends Omit<Flex.BoxProps, "value" | "onChange" | "ref" | "resource">, UseProps {
   ref?: Ref<EditorHandle>;
   loading?: ReactNode;
   /** extraMenuItems are appended to the context menu, so a consumer can add
@@ -474,6 +499,8 @@ const EditorInternal = ({
   language,
   isBlock,
   isModule,
+  resource,
+  stored,
   scrollBeyondLastLine,
   extensions,
   placeholder,
@@ -490,6 +517,8 @@ const EditorInternal = ({
     language,
     isBlock,
     isModule,
+    resource,
+    stored,
     scrollBeyondLastLine,
     openContextMenu: menuProps.open,
     extensions,
@@ -616,8 +645,11 @@ const LOADING = (
 /** Editor is a Monaco-backed code editor. It suspends while the Monaco runtime
  * initializes on first use, rendering `loading` until ready, and surfaces an
  * initialization failure to the boundary it provides. */
-export const Editor = ({ loading = LOADING, ...props }: EditorProps) => (
-  <Errors.SuspenseBoundary loading={loading}>
-    <EditorInternal {...props} />
-  </Errors.SuspenseBoundary>
-);
+export const Editor = ({ loading = LOADING, ...props }: EditorProps) => {
+  const retry = useRetry();
+  return (
+    <Errors.SuspenseBoundary loading={loading} onReset={retry}>
+      <EditorInternal {...props} />
+    </Errors.SuspenseBoundary>
+  );
+};

@@ -154,7 +154,7 @@ TEST(Store, PrefersMostRecentlyReportedRow) {
     older.status = synnax::labjack::device::Status{
         .variant = synnax::status::VARIANT_SUCCESS,
         .message = "Device present",
-        .time = x::telem::TimeStamp::now(),
+        .time = x::telem::Timestamp::now(),
     };
     ASSERT_NIL(store.set_statuses({older}));
     const auto got = ASSERT_NIL_P(store.find(found_device(env.rack.key, serial)));

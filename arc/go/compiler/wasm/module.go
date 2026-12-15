@@ -147,8 +147,14 @@ func (m *Module) EnableMemory() {
 	m.memory = true
 }
 
-// AddData adds a data segment to the module and returns its offset in linear memory.
-// The data will be placed at the current dataOffset, which is then incremented.
+// Reserve keeps the first size bytes of linear memory free of data segments. Call it
+// before AddData.
+func (m *Module) Reserve(size uint32) {
+	m.dataOffset = max(m.dataOffset, size)
+}
+
+// AddData adds a data segment after the last segment of the module, and returns its
+// offset in linear memory.
 func (m *Module) AddData(bytes []byte) uint32 {
 	offset := m.dataOffset
 	m.data = append(m.data, dataSegment{
@@ -239,12 +245,15 @@ func (m *Module) writeFunctionSection() {
 // to.
 const MaxMemoryPages = 4096
 
+const pageSize = 1 << 16
+
 func (m *Module) writeMemorySection() {
 	var section bytes.Buffer
 	// Number of memories (1)
 	section.WriteByte(1)
 	section.WriteByte(1) // limits carry a max
-	writeUnsignedLEB128(&section, 1)
+	minPages := max((uint64(m.dataOffset)+pageSize-1)/pageSize, 1)
+	writeUnsignedLEB128(&section, minPages)
 	writeUnsignedLEB128(&section, MaxMemoryPages)
 	m.writeSection(sectionMemory, section.Bytes())
 }
@@ -283,9 +292,7 @@ func (m *Module) writeCodeSection() {
 	writeUnsignedLEB128(&section, uint64(len(m.functions)))
 	for _, fn := range m.functions {
 		var code bytes.Buffer
-		// Write local declarations
 		if len(fn.Locals) > 0 {
-			// Group locals by type for efficiency
 			grouped := groupLocalsByType(fn.Locals)
 			writeUnsignedLEB128(&code, uint64(len(grouped)))
 			for _, group := range grouped {
@@ -305,7 +312,6 @@ func (m *Module) writeCodeSection() {
 
 func (m *Module) writeDataSection() {
 	var section bytes.Buffer
-	// Number of data segments
 	writeUnsignedLEB128(&section, uint64(len(m.data)))
 	for _, seg := range m.data {
 		// Memory index (always 0 for single memory)
@@ -314,7 +320,6 @@ func (m *Module) writeDataSection() {
 		section.WriteByte(byte(OpI32Const))
 		writeSignedLEB128(&section, int64(seg.Offset))
 		section.WriteByte(byte(OpEnd))
-		// Data length and bytes
 		writeUnsignedLEB128(&section, uint64(len(seg.Bytes)))
 		section.Write(seg.Bytes)
 	}

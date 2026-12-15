@@ -15,14 +15,15 @@
 #include <utility>
 #include <vector>
 
+#include "client/cpp/status/json.gen.h"
 #include "client/cpp/status/status.h"
 #include "client/cpp/task/actions.gen.h"
 #include "client/cpp/task/json.gen.h"
-#include "client/cpp/task/proto.gen.h"
 #include "client/cpp/task/types.gen.h"
 #include "freighter/cpp/freighter.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/filter/field.h"
+#include "x/cpp/filter/json.gen.h"
 #include "x/cpp/json/json.h"
 
 #include "core/pkg/api/task/pb/task.pb.h"
@@ -169,15 +170,10 @@ public:
     }
 
 private:
-    /// @brief Key of rack that this client belongs to.
     rack::Key rack{};
-    /// @brief Task creation transport.
     std::shared_ptr<CreateClient> task_create_client;
-    /// @brief Task retrieval transport.
     std::shared_ptr<RetrieveClient> task_retrieve_client;
-    /// @brief Task deletion transport.
     std::shared_ptr<DeleteClient> task_delete_client;
-    /// @brief Task dispatch transport.
     std::shared_ptr<DispatchClient> task_dispatch_client;
 };
 }

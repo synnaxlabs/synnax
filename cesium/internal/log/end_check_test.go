@@ -52,12 +52,13 @@ var _ = Describe("Log end check", func() {
 				Prepare: func(next uint64) {
 					go l.Prepared(next, errors.New("no space for the next log"))
 				},
-				OnDurable:  noDurable,
-				OnRefused:  func([]log.Record, error) {},
-				OnSwitched: func(uint64) {},
-				DB:         db,
-				Generation: generation,
-				Sequence:   5,
+				OnDurable:     noDurable,
+				OnRefused:     func([]log.Record, error) {},
+				OnSwitched:    func(uint64) {},
+				DB:            db,
+				Generation:    generation,
+				Sequence:      5,
+				DeleteReserve: reserve,
 			}))
 			ctx, cancel := context.WithCancel(context.Background())
 			DeferCleanup(cancel)
@@ -72,11 +73,12 @@ var _ = Describe("Log end check", func() {
 				Eventually(func() int { return len(walk(fileBytes(fs))) }).
 					Should(Equal(2))
 			} else {
-				Expect(err).To(MatchError(fmt.Sprintf(
+				// The error of the next log follows when it came before the entry.
+				Expect(err).To(MatchError(ContainSubstring(fmt.Sprintf(
 					"an entry of %d bytes does not fit in log %d: log file is full",
 					8+16*n,
 					generation,
-				)))
+				))))
 			}
 			Expect(l.Close()).To(Succeed())
 			Eventually(ran).Should(Receive(BeNil()))

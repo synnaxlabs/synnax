@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"syscall"
 
 	"github.com/synnaxlabs/synnax/pkg/storage"
@@ -25,7 +26,8 @@ import (
 // names of the Core's layout in dir (storage.Layout), when root runs the command on a
 // directory that another user owns. A Core service that runs as that user can then open
 // the files that a root command wrote, also after an earlier root command that ended
-// early. Files outside the layout, such as lost+found, keep their owner.
+// early. It follows a store that links to a directory of that user. Files outside the
+// layout keep their owner, also in a store, such as lost+found at the top of a disk.
 func MatchOwner(dir string) error {
 	if os.Geteuid() != 0 {
 		return nil
@@ -47,17 +49,14 @@ func MatchOwner(dir string) error {
 	}
 	var walkErr error
 	for _, name := range storage.Layout() {
-		walkErr = errors.Combine(walkErr, chownTree(root, name, owner))
+		walkErr = errors.Combine(walkErr, chownLayout(root, dir, name, owner))
 	}
 	return errors.Combine(walkErr, root.Close())
 }
 
-// chownTree gives owner each directory and each regular file with one link under name
-// in root that root owns. It skips a name that does not exist, and a name that is a
-// symlink, such as a store on another disk, which keeps its owner as each symlink in
-// the walk does. It walks through root, so a symlink that the owner of dir adds during
-// the walk cannot send it outside dir.
-func chownTree(root *os.Root, name string, owner *syscall.Stat_t) error {
+// chownLayout gives owner what root owns under name in root, the open dir. It skips a
+// name that does not exist, and a link that does not name a store.
+func chownLayout(root *os.Root, dir, name string, owner *syscall.Stat_t) error {
 	info, err := root.Lstat(name)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
@@ -65,9 +64,65 @@ func chownTree(root *os.Root, name string, owner *syscall.Stat_t) error {
 	if err != nil {
 		return err
 	}
-	if info.Mode()&fs.ModeSymlink != 0 {
+	linked := info.Mode()&fs.ModeSymlink != 0
+	inStore := storage.StoreEntries(name)
+	if inStore == nil {
+		if linked {
+			return nil
+		}
+		return chownTree(root, name, owner)
+	}
+	if !linked {
+		if err = chownFile(root, name, owner); err != nil {
+			return err
+		}
+	}
+	return chownStore(filepath.Join(dir, name), inStore, owner)
+}
+
+// chownStore runs chownTree on each entry of the directory at path that inStore
+// accepts, when owner owns the directory that it opened.
+func chownStore(path string, inStore func(string) bool, owner *syscall.Stat_t) error {
+	info, err := os.Stat(path)
+	if errors.Is(err, fs.ErrNotExist) || (err == nil && !info.IsDir()) {
 		return nil
 	}
+	if err != nil {
+		return err
+	}
+	store, err := os.OpenRoot(path)
+	if err != nil {
+		return err
+	}
+	return errors.Combine(chownEntries(store, inStore, owner), store.Close())
+}
+
+func chownEntries(
+	store *os.Root,
+	inStore func(string) bool,
+	owner *syscall.Stat_t,
+) error {
+	info, err := store.Stat(".")
+	if err != nil || fileStatus(info).Uid != owner.Uid {
+		return err
+	}
+	entries, err := fs.ReadDir(store.FS(), ".")
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if entry.Type()&fs.ModeSymlink != 0 || !inStore(entry.Name()) {
+			continue
+		}
+		err = errors.Combine(err, chownTree(store, entry.Name(), owner))
+	}
+	return err
+}
+
+// chownTree gives owner each directory and each regular file with one link under name
+// in root that root owns. A symlink in the walk keeps its owner. It resolves each path
+// through root, so the walk stays in that directory.
+func chownTree(root *os.Root, name string, owner *syscall.Stat_t) error {
 	var paths []string
 	if err := fs.WalkDir(
 		root.FS(),
@@ -92,9 +147,9 @@ func chownTree(root *os.Root, name string, owner *syscall.Stat_t) error {
 	return nil
 }
 
-// chownFile gives owner the directory or the regular file with one link at path in
-// root when root owns it. It opens path through root and checks and changes the inode
-// that it opened, so the owner of dir cannot swap in a symlink or a hard link to a file
+// chownFile gives owner the directory or the regular file with one link at path in root
+// when root owns it. It opens path through root and checks and changes the inode that
+// it opened, so the owner of dir cannot swap in a symlink or a hard link to a file
 // outside dir between the two.
 func chownFile(root *os.Root, path string, owner *syscall.Stat_t) error {
 	f, err := root.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)

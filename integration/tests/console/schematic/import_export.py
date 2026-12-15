@@ -15,7 +15,7 @@ from pydantic import JsonValue
 
 import synnax as sy
 from console.case import ConsoleCase
-from console.schematic import Schematic
+from console.schematic import Schematic, stored_node
 from console.schematic.symbol import edit_toggle
 from framework.utils import (
     assert_envelope,
@@ -36,13 +36,6 @@ HANDLES = {
     ("drain_a", "2"),
     ("drain_b", "1"),
 }
-
-
-def _node(stored: sy.Schematic, key: str) -> sy.schematic.Node:
-    node = next((n for n in stored.nodes if n.key == key), None)
-    if node is None:
-        raise AssertionError(f"No node {key}")
-    return node
 
 
 def _tees(stored: sy.Schematic) -> list[str]:
@@ -106,10 +99,10 @@ class ImportExport(ConsoleCase):
         schematic = self._import("locked_groups.json", name)
         schematic.wait_for_stored(
             lambda s: (
-                _node(s, "locked").locked
-                and not _node(s, "open").locked
-                and _node(s, "valve").parent == "locked"
-                and _node(s, "pump").parent == "open"
+                stored_node(s, "locked").locked
+                and not stored_node(s, "open").locked
+                and stored_node(s, "valve").parent == "locked"
+                and stored_node(s, "pump").parent == "open"
             ),
             what="the lock on the group node",
         )
@@ -122,7 +115,9 @@ class ImportExport(ConsoleCase):
         group_name = f"group_{random_name()}"
         self.console.layout.rename_in_place(layers.item("open"), group_name)
         schematic.wait_for_stored(
-            lambda s: getattr(_node(s, "open").config, "name", None) == group_name,
+            lambda s: (
+                getattr(stored_node(s, "open").config, "name", None) == group_name
+            ),
             what="the group name",
         )
         box = schematic.node("pump").bounding_box()
@@ -133,7 +128,7 @@ class ImportExport(ConsoleCase):
         schematic.wait_for_selection({"pump"})
         schematic.press("Shift+H")
         schematic.wait_for_stored(
-            lambda s: bool(getattr(_node(s, "pump").config, "mirrored", False)),
+            lambda s: bool(getattr(stored_node(s, "pump").config, "mirrored", False)),
             what="the flipped pump",
         )
 
@@ -175,17 +170,18 @@ class ImportExport(ConsoleCase):
         )
         tees = sorted(_tees(stored))
 
-        start = _node(stored, "vent_c").position
+        start = stored_node(stored, "vent_c").position
         schematic.node("vent_c").click()
         schematic.wait_for_selection({"vent_c"})
         schematic.node("vent_c").focus()
         schematic.page.keyboard.press("ArrowRight")
         schematic.wait_for_stored(
-            lambda s: _node(s, "vent_c").position != start, what="the nudge"
+            lambda s: stored_node(s, "vent_c").position != start, what="the nudge"
         )
         schematic.press("ControlOrMeta+Z")
         schematic.wait_for_stored(
-            lambda s: _node(s, "vent_c").position == start, what="the nudge undone"
+            lambda s: stored_node(s, "vent_c").position == start,
+            what="the nudge undone",
         )
         schematic.press("ControlOrMeta+Z")
         changed = sy.poll(

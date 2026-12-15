@@ -10,9 +10,9 @@
 import { getCurrent, onOpenUrl } from "@tauri-apps/plugin-deep-link";
 
 import { Arc } from "@/feature/arc";
+import { CAN } from "@/feature/can";
 import { Channel } from "@/feature/channel";
 import { Core } from "@/feature/core";
-import { Device } from "@/feature/device";
 import { EtherCAT } from "@/feature/ethercat";
 import { HTTP } from "@/feature/http";
 import { ICD } from "@/feature/icd";
@@ -29,22 +29,9 @@ import { Serial } from "@/feature/serial";
 import { Table } from "@/feature/table";
 import { Task } from "@/feature/task";
 import { TCP } from "@/feature/tcp";
-import { FLAGS } from "@/flags";
+import { UDP } from "@/feature/udp";
+import { WebSocket } from "@/feature/websocket";
 import { Session } from "@/session";
-
-const useNoLinks = () => ({});
-const useTypedLabJackDeviceLinks = () => ({ labjack_device: LabJack.Device.useLink() });
-const useLabJackDeviceLinks = FLAGS.typedLabJackDevices
-  ? useTypedLabJackDeviceLinks
-  : useNoLinks;
-const useTypedHTTPLinks = () => ({ http_server: HTTP.Server.useLink() });
-const useHTTPLinks = FLAGS.typedHTTPServers ? useTypedHTTPLinks : useNoLinks;
-const useTypedModbusLinks = () => ({ modbus_server: Modbus.Server.useLink() });
-const useModbusLinks = FLAGS.typedModbusServers ? useTypedModbusLinks : useNoLinks;
-const useTypedSerialLinks = () => ({ serial_port: Serial.Port.useLink() });
-const useSerialLinks = FLAGS.typedSerialPorts ? useTypedSerialLinks : useNoLinks;
-const useTypedTCPLinks = () => ({ tcp_server: TCP.Server.useLink() });
-const useTCPLinks = FLAGS.typedTCPServers ? useTypedTCPLinks : useNoLinks;
 
 const DEPS =
   Session.Runtime.ENGINE === "tauri"
@@ -57,22 +44,24 @@ const useLinks = (): void => {
     {
       arc: Arc.useLink(),
       channel: Channel.useLink(),
-      device: Device.useLink(),
       ethercat_slave: EtherCAT.Slave.useLink(),
-      ...useHTTPLinks(),
+      http_server: HTTP.Server.useLink(),
       icd: ICD.useLink(),
-      ...useLabJackDeviceLinks(),
+      labjack_device: LabJack.Device.useLink(),
       lineplot: LinePlot.useLink(),
       log: Log.useLink(),
-      ...useModbusLinks(),
+      modbus_server: Modbus.Server.useLink(),
       ni_device: NI.Device.useLink(),
       project: Project.useLink(),
       range: Range.useLink(),
       schematic: Schematic.useLink(),
-      ...useSerialLinks(),
+      serial_port: Serial.Port.useLink(),
       table: Table.useLink(),
       task: Task.useLink(),
-      ...useTCPLinks(),
+      tcp_server: TCP.Server.useLink(),
+      udp_socket: UDP.Socket.useLink(),
+      websocket_server: WebSocket.Server.useLink(),
+      can_bus: CAN.Bus.useLink(),
     },
     DEPS,
   );

@@ -19,8 +19,9 @@ import (
 )
 
 // Effect is what a change does to a record that it touches, and what a pick asks it to
-// do. Restrict, cascade, detach, and rename are only effects. Cancel, which stops the
-// whole change, is only a pick. Delete, drop, retarget, keep, and update_text are both.
+// do. Restrict, cascade, detach, rename, and update_text are only effects. Cancel,
+// which stops the whole change, is only a pick. Delete, drop, retarget, and keep are
+// both.
 type Effect string
 
 const (
@@ -47,6 +48,34 @@ func (e Effect) IsValid() bool {
 	}
 }
 
+// Note is what a plan notes about a record that it touches. A note does not set the
+// effect. Clients word each kind.
+type Note string
+
+const (
+	// NoteUnreadablePath is a site whose edit Arc cannot read, so the plan does not
+	// edit it.
+	NoteUnreadablePath Note = "unreadable_path"
+	// NoteBareRebind is a bare name of a channel at a path Arc cannot read, which can
+	// bind another channel at the next compile.
+	NoteBareRebind Note = "bare_rebind"
+	// NoteFormatSplit is a site whose edit would break the split of its format string.
+	NoteFormatSplit Note = "format_split"
+	// NoteUnparsed is text that does not parse, which the plan edits by lexer tokens.
+	NoteUnparsed Note = "unparsed"
+)
+
+// IsValid reports whether n is one of the defined Note
+// values.
+func (n Note) IsValid() bool {
+	switch n {
+	case NoteUnreadablePath, NoteBareRebind, NoteFormatSplit, NoteUnparsed:
+		return true
+	default:
+		return false
+	}
+}
+
 // Entry is one record that a change touches.
 type Entry struct {
 	// Record is the record that the change touches. A pick names it in text form.
@@ -57,9 +86,12 @@ type Entry struct {
 	Choices []Effect `json:"choices" msgpack:"choices"`
 	// Default is the pick that applies when the caller makes none.
 	Default *Effect `json:"default,omitzero" msgpack:"default,omitempty"`
-	// Path is the path of the deleted channel of a tombstone entry, with its segments
-	// joined by a dot. Absent on other entries.
+	// Path is the path of the channel that a tombstone entry or an import entry names,
+	// with its segments joined by a dot. Absent on other entries, and on an import
+	// entry whose path passes a group that the caller cannot retrieve.
 	Path *string `json:"path,omitzero" msgpack:"path,omitempty"`
+	// Notes are what the plan notes about the record, empty when none.
+	Notes []Note `json:"notes" msgpack:"notes"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -74,29 +106,6 @@ func (e Entry) Validate() error {
 	return v.Error()
 }
 
-// Hidden counts, by effect, the entries that the caller cannot see: their records, or a
-// folder on their paths. Counts name no record.
-type Hidden struct {
-	// Restrict is the number of hidden entries that stop the change.
-	Restrict uint32 `json:"restrict" msgpack:"restrict"`
-	// Cascade is the number of hidden entries that the change deletes.
-	Cascade uint32 `json:"cascade" msgpack:"cascade"`
-	// Detach is the number of hidden entries that lose a record.
-	Detach uint32 `json:"detach" msgpack:"detach"`
-	// Rename is the number of hidden entries that the change renames.
-	Rename uint32 `json:"rename" msgpack:"rename"`
-	// Delete is the number of hidden entries whose effect is delete.
-	Delete uint32 `json:"delete" msgpack:"delete"`
-	// Drop is the number of hidden entries whose effect is drop.
-	Drop uint32 `json:"drop" msgpack:"drop"`
-	// Retarget is the number of hidden entries whose effect is retarget.
-	Retarget uint32 `json:"retarget" msgpack:"retarget"`
-	// Keep is the number of hidden entries whose effect is keep.
-	Keep uint32 `json:"keep" msgpack:"keep"`
-	// UpdateText is the number of hidden entries whose effect is update_text.
-	UpdateText uint32 `json:"update_text" msgpack:"update_text"`
-}
-
 // Plan is every record that a change touches, with the picks for each.
 type Plan struct {
 	// Entries are the records that the change touches, sorted by record.
@@ -104,13 +113,11 @@ type Plan struct {
 	// Kept is the number of records that hold a deleted record and keep it with no
 	// change. They need no pick, so they are not entries.
 	Kept uint32 `json:"kept" msgpack:"kept"`
-	// Hidden counts the entries that the caller cannot see: their records, or a folder
-	// on their paths. One pick covers each of them that offers it.
-	Hidden Hidden `json:"hidden" msgpack:"hidden"`
-	// Token is the hex form of a hash of the change, each visible entry, and the hidden
-	// counts, with the caller's picks. Apply refuses a token that no longer matches.
+	// Token is the hex form of a hash of the change and each entry, with the caller's
+	// picks. Apply refuses a token that no longer matches.
 	Token string `json:"token" msgpack:"token"`
-	// Records are the records that the change names.
+	// Records are the records that the change names, and after the apply of an import,
+	// the record that it made.
 	Records []resource.ID `json:"records" msgpack:"records"`
 }
 

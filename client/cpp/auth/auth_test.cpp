@@ -64,17 +64,19 @@ logout_client(const x::errors::Error &err = x::errors::NIL) {
 
 /// @brief a login transport whose first login waits for release.
 class HeldCreateClient final : public SessionCreateClient {
-    std::atomic<int> logins = 0;
-
 public:
+    std::atomic<int> logins = 0;
     std::promise<void> entered;
     std::promise<void> released;
     std::shared_future<void> release = released.get_future().share();
 
     void use(std::shared_ptr<freighter::Middleware>) override {}
 
-    std::pair<grpc::auth::SessionCreateResponse, x::errors::Error>
-    send(const std::string &, grpc::auth::SessionCreateRequest &) override {
+    std::pair<grpc::auth::SessionCreateResponse, x::errors::Error> send_with(
+        const std::string &,
+        grpc::auth::SessionCreateRequest &,
+        const freighter::SendOptions &
+    ) override {
         if (this->logins++ == 0) {
             this->entered.set_value();
             this->release.wait();
@@ -161,6 +163,35 @@ TEST(TestAuth, LoginCancelledWhileOtherLoginRuns) {
     ASSERT_NIL(first.get());
 }
 
+/// @brief it should open one session for requests that start while a login runs.
+TEST(TestAuth, ConcurrentRequestsShareLogin) {
+    auto create = std::make_unique<HeldCreateClient>();
+    auto *held = create.get();
+    auto entered = held->entered.get_future();
+    const auto mw = middleware_with(std::move(create));
+    auto first_client = freighter::testutil::UnaryClient<int, int>{1, x::errors::NIL};
+    auto second_client = freighter::testutil::UnaryClient<int, int>{1, x::errors::NIL};
+    first_client.use(mw);
+    second_client.use(mw);
+    auto first = std::async(std::launch::async, [&] {
+        auto v = 1;
+        return first_client.send("", v);
+    });
+    entered.wait();
+    auto second = std::async(std::launch::async, [&] {
+        auto v = 1;
+        return second_client.send("", v);
+    });
+    EXPECT_EQ(
+        second.wait_for(std::chrono::milliseconds(50)),
+        std::future_status::timeout
+    );
+    held->released.set_value();
+    ASSERT_EQ(ASSERT_NIL_P(first.get()), 1);
+    ASSERT_EQ(ASSERT_NIL_P(second.get()), 1);
+    ASSERT_EQ(held->logins, 1);
+}
+
 /// @brief it should send a password proof when logging in.
 TEST(TestAuth, LoginSendsPasswordProof) {
     auto mock_create_client = login_client();
@@ -209,6 +240,35 @@ TEST(TestAuth, LoginRetry) {
     auto v = 1;
     const auto r = ASSERT_NIL_P(mock_client.send("", v));
     ASSERT_EQ(r, 1);
+}
+
+/// @brief fails every request with an invalid-token error.
+class RejectAll final : public freighter::PassthroughMiddleware {
+public:
+    std::pair<freighter::Context, x::errors::Error>
+    operator()(freighter::Context context, freighter::Next &) override {
+        return {context, x::errors::Error(ERR_INVALID_TOKEN, "")};
+    }
+};
+
+/// @brief it should return the token error after a bounded number of logins when the
+/// Core rejects every fresh session.
+TEST(TestAuth, LoginRetryGivesUp) {
+    auto mock_create_client = std::make_unique<MockCreateClient>(
+        std::vector(10, session_response("abc")),
+        std::vector(10, x::errors::NIL)
+    );
+    auto *create = mock_create_client.get();
+    const auto mw = middleware_with(std::move(mock_create_client));
+    auto mock_client = freighter::testutil::UnaryClient<int, int>{
+        {1},
+        {x::errors::NIL}
+    };
+    mock_client.use(mw);
+    mock_client.use(std::make_shared<RejectAll>());
+    auto v = 1;
+    ASSERT_OCCURRED_AS_P(mock_client.send("", v), ERR_INVALID_TOKEN);
+    ASSERT_EQ(create->requests.size(), 4);
 }
 
 /// @brief it should return a session-ended error instead of retrying, and log in again

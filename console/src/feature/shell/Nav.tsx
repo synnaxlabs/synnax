@@ -28,8 +28,8 @@ export interface NavProps {
 
 /**
  * Floating chrome for pre-workspace surfaces: islands along the top edge for
- * window controls, version, and connection state. Web builds and child windows
- * show only the connection island.
+ * window controls, version, connection state, and theme. Only the main desktop window
+ * shows the version badge.
  */
 export const Nav = ({
   connection,

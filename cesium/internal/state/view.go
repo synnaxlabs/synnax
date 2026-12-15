@@ -24,15 +24,27 @@ import (
 // durable log record covers. Visible data that is not durable is always a suffix of
 // vis.
 type segEntry struct {
-	key     uint32
-	vis     Segment
-	visSpan span
-	dur     durable
+	key uint32
+	// sealDue is true while the segment is sealed in view and no durable or queued
+	// entry holds its Seal, after the log refused the entry that held it.
+	sealDue bool
+	// sealRetried is true once the state logged the Seal of the segment again at once
+	// after a refusal, so a later refusal of it waits for the next log.
+	sealRetried bool
+	vis         Segment
+	visSpan     span
+	dur         durable
 	// holder is the writer that holds the open segment, or nil.
 	holder *Writer
 	// commits holds the alignment and first stamp of each commit of the segment that no
 	// durable record covers, in commit order. A durable Seal frees it.
 	commits []commitStart
+}
+
+// unused reports whether no writer holds s and no visible pointer uses it, after a
+// durable Create, so a durable Seal of s frees its file.
+func (s *segEntry) unused() bool {
+	return s.holder == nil && s.dur.created && s.vis.Pointers.Len() == 0
 }
 
 // trimCommits drops the commits of s that start below end, the alignment after the
@@ -57,9 +69,9 @@ type durable struct {
 	sealed  bool
 	length  uint32
 	tailCRC uint32
-	// pointers belong to the owner, which changes the last one in place. A sealed
-	// segment whose visible data is all durable shares vis.Pointers.
-	pointers []Pointer
+	// pointers can share an array with vis.Pointers. Until both views are sealed, at
+	// most one of the two has room in it.
+	pointers Pointers
 	span     span
 }
 
@@ -70,9 +82,9 @@ type span struct{ first, last telem.TimeStamp }
 // noSpan returns the span of no pointer, which overlaps nothing.
 func noSpan() span { return span{first: telem.TimeStampMax, last: telem.TimeStampMin} }
 
-func spanOf(ptrs []Pointer) span {
+func spanOf(ptrs Pointers) span {
 	s := noSpan()
-	for _, p := range ptrs {
+	for _, p := range ptrs.All() {
 		s = s.cover(p)
 	}
 	return s
@@ -103,10 +115,15 @@ type keyEntry struct {
 	sealed []Segment
 	// order names each visible pointer in time order. Published Channels share it: only
 	// an append writes into its array, and every other change makes a new array.
-	order  []ref
+	order []ref
+	// clocks holds the clocks that segs name, in rising order. Published Channels share
+	// it: every change makes a new array.
+	clocks []uint32
 	claims []*claim
-	pub    atomic.Pointer[Channel]
-	count  *pubCount
+	// pub is the visible Channel that readers load. Each change of the visible pointers
+	// publishes it, so the owner reads them from it too.
+	pub   atomic.Pointer[Channel]
+	count *pubCount
 	// visSpan and durSpan join the spans of every segment in each view.
 	visSpan, durSpan span
 	// cuts is the Cuts of the next Channel that the owner publishes.
@@ -145,6 +162,7 @@ func (c *keyEntry) insert(s *segEntry) {
 	c.segs = slices.Insert(c.segs, i, s)
 	i, _ = slices.BinarySearchFunc(c.open, s.vis.ID, byID)
 	c.open = slices.Insert(c.open, i, s)
+	c.clocks = addClock(c.clocks, s.vis.Clock)
 }
 
 // seal seals the visible view of s, and moves it from the open segments of c to the
@@ -167,8 +185,8 @@ func (c *keyEntry) seal(s *segEntry) {
 
 // place adds the visible pointers of s from index from to the time order of c.
 func (c *keyEntry) place(s *segEntry, from int) {
-	for i := from; i < len(s.vis.Pointers); i++ {
-		r := ref{first: s.vis.Pointers[i].First, seg: s.vis.ID, ptr: uint32(i)}
+	for i := from; i < s.vis.Pointers.Len(); i++ {
+		r := ref{first: s.vis.Pointers.At(i).First, seg: s.vis.ID, ptr: uint32(i)}
 		n := len(c.order)
 		if n == 0 || c.order[n-1].first < r.first {
 			c.order = append(c.order, r)
@@ -192,6 +210,14 @@ func (c *keyEntry) cut(s *segEntry, from int) {
 	}
 }
 
+// toDurable takes the visible view of s, a segment of c, back to its durable view.
+func (c *keyEntry) toDurable(s *segEntry) {
+	c.cut(s, s.dur.pointers.Len())
+	s.vis.Pointers, s.visSpan = s.dur.pointers.clip(), s.dur.span
+	s.vis.Length, s.vis.TailCRC = s.dur.length, s.dur.tailCRC
+	c.respan()
+}
+
 // remove takes s out of c. A sealed s leaves the sealed views in a new array, as
 // published Channels share the old one.
 func (c *keyEntry) remove(s *segEntry) {
@@ -205,6 +231,14 @@ func (c *keyEntry) remove(s *segEntry) {
 	} else {
 		c.open = slices.DeleteFunc(c.open, func(o *segEntry) bool { return o == s })
 	}
+	if !slices.ContainsFunc(c.segs, func(o *segEntry) bool {
+		return o.vis.Clock == s.vis.Clock
+	}) {
+		c.clocks = slices.DeleteFunc(
+			slices.Clone(c.clocks),
+			func(clock uint32) bool { return clock == s.vis.Clock },
+		)
+	}
 	c.respan()
 }
 
@@ -212,7 +246,7 @@ func (c *keyEntry) remove(s *segEntry) {
 // segments, in new arrays.
 func (c *keyEntry) split() {
 	c.open, c.sealed = nil, nil
-	c.order = c.orderOf()
+	c.order, c.clocks = c.orderOf(), c.clocksOf()
 	for _, s := range c.segs {
 		if s.vis.Sealed {
 			c.sealed = append(c.sealed, s.vis)
@@ -230,6 +264,16 @@ func (c *keyEntry) orderOf() []ref {
 	}
 	sortRefs(order)
 	return order
+}
+
+// clocksOf returns the clocks that the segments of c name, in rising order, or nil when
+// c has no segment.
+func (c *keyEntry) clocksOf() []uint32 {
+	var clocks []uint32
+	for _, s := range c.segs {
+		clocks = addClock(clocks, s.vis.Clock)
+	}
+	return clocks
 }
 
 // respan sets the spans of c from the spans of its segments.
@@ -254,7 +298,7 @@ func (c *keyEntry) checkViews() {
 	)
 	visSpan, durSpan := noSpan(), noSpan()
 	for _, s := range c.segs {
-		if s.dur.length > s.vis.Length || len(s.dur.pointers) > len(s.vis.Pointers) {
+		if s.dur.length > s.vis.Length || s.dur.pointers.Len() > s.vis.Pointers.Len() {
 			panic(errors.Newf("state: durable view of segment %d runs past its "+
 				"visible view", s.vis.ID))
 		}
@@ -269,9 +313,15 @@ func (c *keyEntry) checkViews() {
 		}
 		vis = append(vis, s.vis)
 		dur = append(dur, Segment{ID: s.vis.ID, Pointers: s.dur.pointers})
-		for _, ptrs := range [][]Pointer{s.vis.Pointers, s.dur.pointers} {
-			for i := 1; i < len(ptrs); i++ {
-				if ptrs[i].Offset < ptrs[i-1].Offset+ptrs[i-1].Length {
+		if (!s.vis.Sealed || !s.dur.sealed) &&
+			shareRoom(s.vis.Pointers.head, s.dur.pointers.head) {
+			panic(errors.Newf("state: views of segment %d can add to one array",
+				s.vis.ID))
+		}
+		for _, ptrs := range []Pointers{s.vis.Pointers, s.dur.pointers} {
+			for i := 1; i < ptrs.Len(); i++ {
+				prev := ptrs.At(i - 1)
+				if ptrs.At(i).Offset < prev.Offset+prev.Length {
 					panic(errors.Newf("state: pointers of segment %d are out of "+
 						"stream order", s.vis.ID))
 				}
@@ -289,6 +339,9 @@ func (c *keyEntry) checkViews() {
 	if !slices.Equal(c.order, c.orderOf()) {
 		panic(errors.Newf("state: time order of key %d is stale", c.key))
 	}
+	if !slices.Equal(c.clocks, c.clocksOf()) {
+		panic(errors.Newf("state: clocks of key %d are stale", c.key))
+	}
 	for _, segs := range [][]Segment{vis, dur} {
 		if err := checkApart(NewChannel(c.key, segs...)); err != nil {
 			panic(err)
@@ -302,10 +355,17 @@ func (c *keyEntry) publishCut() {
 	c.publish()
 }
 
-// samples returns the samples of ptrs.
-func samples(ptrs []Pointer) uint64 {
+// shareRoom reports whether a and b both have room in one array, so that an add to
+// each writes the same slot.
+func shareRoom(a, b []Pointer) bool {
+	ca, cb := cap(a), cap(b)
+	return ca > len(a) && cb > len(b) && &a[:ca][ca-1] == &b[:cb][cb-1]
+}
+
+// samples returns the number of samples that ptrs hold.
+func samples(ptrs Pointers) uint64 {
 	var n uint64
-	for _, p := range ptrs {
+	for _, p := range ptrs.All() {
 		n += uint64(p.Samples)
 	}
 	return n
@@ -335,7 +395,7 @@ func (c *keyEntry) checkHolders() {
 func sameSegment(a, b Segment) bool {
 	return a.ID == b.ID && a.Clock == b.Clock && a.Version == b.Version &&
 		a.DataType == b.DataType && a.Sealed == b.Sealed && a.Length == b.Length &&
-		a.TailCRC == b.TailCRC && slices.Equal(a.Pointers, b.Pointers)
+		a.TailCRC == b.TailCRC && slices.Equal(a.Pointers.slice(), b.Pointers.slice())
 }
 
 // publish stores a new visible Channel of c for readers, which holds no segment when c
@@ -346,7 +406,7 @@ func (c *keyEntry) publish() {
 		Cuts:   c.cuts,
 		sealed: c.sealed,
 		order:  c.order,
-		last:   c.visSpan.last,
+		clocks: c.clocks,
 	}
 	ch.open = make([]Segment, 0, len(c.open))
 	for _, s := range c.open {
@@ -357,8 +417,11 @@ func (c *keyEntry) publish() {
 }
 
 // overlaps returns the first pointer of c, in the durable view or the visible one, that
-// shares a stamp with [first, last], and false when there is none. It reads no segment
-// when the span of c misses, and every pointer of each segment whose span overlaps.
+// shares a stamp with [first, last], and false when there is none. In the visible view,
+// a pointer also holds the time after the pointer that it goes on with, as Channel.At
+// gives it, and overlaps then returns it with First at the start of that time. It reads
+// no segment when the span of c misses, and every pointer of each segment whose span
+// overlaps.
 func (c *keyEntry) overlaps(
 	first, last telem.TimeStamp,
 	durableView bool,
@@ -379,16 +442,46 @@ func (c *keyEntry) overlaps(
 			return p, true
 		}
 	}
-	return Pointer{}, false
+	if durableView {
+		return Pointer{}, false
+	}
+	i := after(c.order, last)
+	if i == 0 || i == len(c.order) {
+		return Pointer{}, false
+	}
+	prev, p := c.visible(c.order[i-1]), c.visible(c.order[i])
+	if prev.next() != p.Alignment {
+		return Pointer{}, false
+	}
+	p.First = prev.Last + 1
+	return p, true
+}
+
+// visible returns the visible pointer that r names.
+func (c *keyEntry) visible(r ref) Pointer {
+	i, _ := slices.BinarySearchFunc(c.segs, r.seg, byID)
+	return c.segs[i].vis.Pointers.At(int(r.ptr))
+}
+
+// occupied returns the first visible Range of c that shares a stamp with [first, last],
+// and false when there is none. The time between two samples that follow each other in
+// one stretch counts as stored, also over two segments, as it does for a read.
+func (c *keyEntry) occupied(first, last telem.TimeStamp) (Range, bool) {
+	if !c.visSpan.overlaps(first, last) {
+		return Range{}, false
+	}
+	ch := c.pub.Load()
+	r, ok := ch.At(ch.SearchGE(first))
+	return r, ok && r.Start <= last
 }
 
 // overlapping returns the first pointer of ptrs, whose span is sp, that shares a stamp
 // with [first, last], and false when there is none.
-func overlapping(ptrs []Pointer, sp span, first, last telem.TimeStamp) (Pointer, bool) {
+func overlapping(ptrs Pointers, sp span, first, last telem.TimeStamp) (Pointer, bool) {
 	if !sp.overlaps(first, last) {
 		return Pointer{}, false
 	}
-	for _, p := range ptrs {
+	for _, p := range ptrs.All() {
 		if p.First <= last && first <= p.Last {
 			return p, true
 		}
@@ -400,14 +493,13 @@ func overlapping(ptrs []Pointer, sp span, first, last telem.TimeStamp) (Pointer,
 // over the stream range [from, to) leaves last in ptrs, and true when it extends the
 // last pointer, which it does when the alignment and the range follow it.
 func grow(
-	ptrs []Pointer,
+	ptrs Pointers,
 	alignment telem.Alignment,
 	first, last telem.TimeStamp,
 	from, to, samples uint32,
 ) (Pointer, bool) {
-	if n := len(ptrs); n > 0 {
-		p := ptrs[n-1]
-		if p.Alignment.AddSamples(p.Samples) == alignment && p.Offset+p.Length == from {
+	if p, ok := ptrs.Last(); ok {
+		if p.next() == alignment && p.Offset+p.Length == from {
 			p.Last = last
 			p.Length += to - from
 			p.Samples += samples
@@ -442,7 +534,7 @@ func checkGrow(
 	c *log.Commit,
 	slot log.Slot,
 	key uint32,
-	ptrs []Pointer,
+	ptrs Pointers,
 	length uint32,
 ) (telem.TimeStamp, error) {
 	if slot.Length <= length {
@@ -453,7 +545,8 @@ func checkGrow(
 	p, extended := grow(ptrs, telem.Alignment(c.Alignment), first,
 		telem.TimeStamp(c.Last), length, slot.Length, c.Samples)
 	if extended {
-		reach := ptrs[len(ptrs)-1].Last
+		last, _ := ptrs.Last()
+		reach := last.Last
 		if first <= reach {
 			return 0, refuse("commit of key %d at %d goes back inside its stretch, "+
 				"which reaches %d", key, first, reach)
@@ -467,19 +560,17 @@ func checkGrow(
 }
 
 // growView returns the pointers ptrs and span sp of one view of a segment, which ends
-// at length, after slot of c, with the pointer that c leaves last. It changes the last
-// pointer of ptrs in place only when inPlace is true.
+// at length, after slot of c, with the pointer that c leaves last.
 func growView(
-	ptrs []Pointer,
+	ptrs Pointers,
 	sp span,
 	length uint32,
 	c *log.Commit,
 	slot log.Slot,
-	inPlace bool,
-) ([]Pointer, span, Pointer) {
+) (Pointers, span, Pointer) {
 	p, extended := grow(ptrs, telem.Alignment(c.Alignment), telem.TimeStamp(c.First),
 		telem.TimeStamp(c.Last), length, slot.Length, c.Samples)
-	return extend(ptrs, p, extended, inPlace), sp.cover(p), p
+	return extend(ptrs, p, extended), sp.cover(p), p
 }
 
 // checkShape checks that pointer p of segment id of key holds at least one byte for
@@ -494,18 +585,10 @@ func checkShape(id uint64, key uint32, p Pointer) error {
 }
 
 // extend returns ptrs with the pointer p that grow returned, which replaces the last
-// pointer when extended is true. It changes the last pointer in place only when inPlace
-// is true.
-func extend(ptrs []Pointer, p Pointer, extended, inPlace bool) []Pointer {
+// pointer when extended is true.
+func extend(ptrs Pointers, p Pointer, extended bool) Pointers {
 	if extended {
-		if !inPlace {
-			ptrs = slices.Clone(ptrs)
-		}
-		ptrs[len(ptrs)-1] = p
-		return ptrs
+		return ptrs.extend(p)
 	}
-	if !inPlace {
-		return append(slices.Clip(ptrs), p)
-	}
-	return append(ptrs, p)
+	return ptrs.add(p)
 }

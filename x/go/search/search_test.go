@@ -47,12 +47,11 @@ func oracleTokens(text string) []string {
 
 func distance(a, b string) int {
 	ra, rb := []rune(a), []rune(b)
-	prev := make([]int, len(rb)+1)
+	prev, cur := make([]int, len(rb)+1), make([]int, len(rb)+1)
 	for j := range prev {
 		prev[j] = j
 	}
 	for i := range ra {
-		cur := make([]int, len(rb)+1)
 		cur[0] = i + 1
 		for j := range rb {
 			sub := prev[j]
@@ -61,21 +60,33 @@ func distance(a, b string) int {
 			}
 			cur[j+1] = min(prev[j+1]+1, cur[j]+1, sub)
 		}
-		prev = cur
+		prev, cur = cur, prev
 	}
 	return prev[len(rb)]
 }
 
 func weight(word, token string) int {
+	n := utf8.RuneCountInString(word)
 	switch {
 	case token == word:
 		return 100
 	case strings.HasPrefix(token, word):
 		return 10
-	case utf8.RuneCountInString(word) >= 3 && distance(word, token) <= 1:
+	// The distance is at least the difference in length.
+	case n >= 3 && abs(n-utf8.RuneCountInString(token)) <= 1 &&
+		distance(word, token) <= 1:
 		return 1
 	}
 	return 0
+}
+
+func abs(n int) int { return max(n, -n) }
+
+// expectSameKeys asserts that keys and expected hold the same keys in any order.
+func expectSameKeys(keys, expected []int, term string) {
+	GinkgoHelper()
+	Expect(slices.Sorted(slices.Values(keys))).
+		To(Equal(slices.Sorted(slices.Values(expected))), "term %q", term)
 }
 
 // score returns the score of key for words, and how many words it matches.
@@ -115,7 +126,7 @@ func (o oracle) search(term string) []int {
 // order the oracle accepts.
 func (o oracle) expectRanked(keys []int, term string) {
 	GinkgoHelper()
-	Expect(keys).To(ConsistOf(o.search(term)), "term %q", term)
+	expectSameKeys(keys, o.search(term), term)
 	words := oracleWords(term)
 	for i := 1; i < len(keys); i++ {
 		prev, _ := o.score(keys[i-1], words)

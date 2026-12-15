@@ -153,3 +153,52 @@ func integerOf(n xjson.ParsedNumber) (integer, bool) {
 	v, ok := n.Uint64()
 	return integer{bits: v}, ok
 }
+
+// CANClaims maps the CAN identifiers of messages, under their masks, to the messages,
+// as the Driver matches frames. The zero value holds no identifier.
+type CANClaims struct {
+	claims []canClaim
+}
+
+// canClaim is a CAN identifier under its mask.
+type canClaim struct {
+	id, mask uint32
+	extended bool
+	message  int
+}
+
+// Claim maps the frames that id meets to message. It returns the earliest message whose
+// identifier meets a frame that id also meets, and the identifier of such a frame. ok
+// is false when there is no such message. An id that exceeds the maximum of its kind
+// claims nothing.
+func (c *CANClaims) Claim(
+	id CANIdentifier,
+	message int,
+) (taken int, shared uint32, ok bool) {
+	limit := uint32(maxStandardCANID)
+	if id.Extended {
+		limit = maxExtendedCANID
+	}
+	if id.ID > limit {
+		return 0, 0, false
+	}
+	mask := limit
+	if id.Mask != nil {
+		mask = *id.Mask & limit
+	}
+	rule := canClaim{
+		id:       id.ID & mask,
+		mask:     mask,
+		extended: id.Extended,
+		message:  message,
+	}
+	for _, other := range c.claims {
+		if other.extended == rule.extended &&
+			(other.id^rule.id)&other.mask&rule.mask == 0 {
+			taken, shared, ok = other.message, other.id&other.mask|rule.id&rule.mask, true
+			break
+		}
+	}
+	c.claims = append(c.claims, rule)
+	return taken, shared, ok
+}

@@ -27,6 +27,7 @@ import (
 	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/arc"
+	"github.com/synnaxlabs/arc/analyzer/codes"
 	"github.com/synnaxlabs/arc/graph"
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/stl"
@@ -43,8 +44,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/arc/ranges"
 	arcstatus "github.com/synnaxlabs/synnax/pkg/service/arc/status"
 	arctask "github.com/synnaxlabs/synnax/pkg/service/arc/task"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	calcgraph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
@@ -59,7 +62,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/synnax/pkg/storage"
-	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/confluence"
 	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/control"
@@ -111,23 +113,106 @@ func moduleNotFoundGetter(
 
 var errCommit = errors.New("commit failed")
 
-var _ = Describe("Task", Ordered, func() {
-	var (
-		db         *gorp.DB
-		statusSvc  *status.Service
-		channelSvc *channel.Service
-		framerSvc  *framer.Service
-		rangerSvc  *ranger.Service
-		taskSvc    *task.Service
-		// storageTS stores the samples of the channels in faultyFS, so a spec can drop
-		// a channel from storage alone or fail its writes.
-		storageTS  *cesium.DB
-		faultyFS   *fstestutil.FaultyFS
-		controlSvc *dcontrol.Service
-		// hookedKV stores every key of db, so a spec can fail the commit of one key.
-		hookedKV *hookkv.DB
-	)
+var (
+	db         *gorp.DB
+	statusSvc  *status.Service
+	channelSvc *channel.Service
+	calcSvc    *calculation.Service
+	framerSvc  *framer.Service
+	rangerSvc  *ranger.Service
+	taskSvc    *task.Service
+	// storageTS stores the samples of the channels in faultyFS, so a spec can drop
+	// a channel from storage alone or fail its writes.
+	storageTS  *cesium.DB
+	faultyFS   *fstestutil.FaultyFS
+	controlSvc *dcontrol.Service
+	// hookedKV stores every key of db, so a spec can fail the commit of one key.
+	hookedKV *hookkv.DB
+)
 
+var _ = BeforeSuite(func(ctx SpecContext) {
+	ShouldNotLeakGoroutines()
+	faultyFS = fstestutil.WrapFaultyFS(xfs.NewMem())
+	storageTS = DeferClose(MustSucceed(
+		cesium.Open(ctx, "", cesium.WithFS(faultyFS)),
+	))
+	StartRun(storageTS.Run)
+	hookedKV = DeferClose(hookkv.New())
+	hookedDB := gorp.Wrap(hookedKV)
+	StartRun(hookedDB.Run)
+	node := testutil.NewNode(ctx, distribution.LayerConfig{
+		Storage: &storage.Layer{KV: hookedKV, TS: storageTS, Gorp: hookedDB},
+	})
+	db = node.DB
+	controlSvc = node.Control
+	groupSvc := MustOpen(group.OpenService(ctx, group.ServiceConfig{
+		NameRules: channeltestutil.NameRules(),
+		DB:        node.DB,
+	}))
+	MustOpen(label.OpenService(ctx, label.ServiceConfig{
+		DB: node.DB,
+	}))
+	statusSvc = MustOpen(status.OpenService(ctx, status.ServiceConfig{
+		DB: node.DB,
+	}))
+	channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
+		Channel: node.Channel,
+		TS:      node.Storage.TS,
+		Framer:  node.Framer,
+		DB:      node.DB,
+		HostKey: node.Identity.HostKey,
+		Status:  statusSvc,
+		Group:   groupSvc,
+	}))
+	calcSvc = MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
+		DB:      node.DB,
+		Channel: channelSvc,
+		Framer:  node.Framer,
+	}))
+	channelGraph := MustOpen(calcgraph.Open(ctx, calcgraph.Config{
+		DB:          node.DB,
+		Calculation: calcSvc,
+		Channel:     channelSvc,
+		Status:      statusSvc,
+		Group:       groupSvc,
+	}))
+	framerSvc = MustOpen(framer.OpenService(ctx, framer.ServiceConfig{
+		DB:           node.DB,
+		Framer:       node.Framer,
+		Channel:      channelSvc,
+		Calculation:  calcSvc,
+		ChannelGraph: channelGraph,
+	}))
+	StartRun(framerSvc.Run)
+	rangerSvc = MustOpen(ranger.OpenService(ctx, ranger.ServiceConfig{
+		DB:    node.DB,
+		Group: groupSvc,
+	}))
+	roleSvc := MustOpen(role.OpenService(ctx, role.ServiceConfig{
+		DB: node.DB,
+	}))
+	rackSvc := MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
+		DB:         node.DB,
+		HostKey:    node.Identity.HostKey,
+		Status:     statusSvc,
+		DriverRole: MustSucceed(racktestutil.CreateDriverRole(ctx, db, roleSvc)),
+		// No Driver reports for the rack, so a check would overwrite task statuses.
+		HealthCheckInterval: telem.Hour,
+	}))
+	arcTaskSvc := MustOpen(arctask.OpenService(ctx, arctask.ServiceConfig{
+		DB: node.DB,
+	}))
+	taskSvc = MustOpen(task.OpenService(ctx, task.ServiceConfig{
+		DB:      node.DB,
+		Rack:    rackSvc,
+		Status:  statusSvc,
+		Channel: channelSvc,
+		ImEx:    imex.NewService(),
+		Configs: MustSucceed(taskconfig.NewRegistry(arcTaskSvc.Stores()...)),
+	}))
+})
+
+var _ = Describe("Task", func() {
 	oneStatusRow := func(ctx context.Context, name string) func(Gomega) {
 		return func(g Gomega) {
 			GinkgoHelper()
@@ -161,82 +246,6 @@ var _ = Describe("Task", Ordered, func() {
 		Expect(w.Close()).To(Succeed())
 		Consistently(oneRow).Should(Succeed())
 	}
-
-	BeforeAll(func(ctx SpecContext) {
-		ShouldNotLeakGoroutines()
-		st := DeferClose(storagetestutil.OpenLayer(GinkgoT().Context()))
-		faultyFS = fstestutil.WrapFaultyFS(xfs.NewMem())
-		storageTS = DeferClose(MustSucceed(
-			cesium.Open(ctx, "", cesium.WithFS(faultyFS)),
-		))
-		StartRun(storageTS.Run)
-		hookedKV = hookkv.Wrap(st.KV)
-		hookedDB := gorp.Wrap(hookedKV)
-		StartRun(hookedDB.Run)
-		node := testutil.NewNode(ctx, distribution.LayerConfig{
-			Storage: &storage.Layer{KV: hookedKV, TS: storageTS, Gorp: hookedDB},
-		})
-		db = node.DB
-		controlSvc = node.Control
-		groupSvc := MustOpen(group.OpenService(ctx, group.ServiceConfig{
-			NameRules: channeltestutil.NameRules(),
-			DB:        node.DB,
-		}))
-		MustOpen(label.OpenService(ctx, label.ServiceConfig{
-			DB: node.DB,
-		}))
-		statusSvc = MustOpen(status.OpenService(ctx, status.ServiceConfig{
-			DB: node.DB,
-		}))
-		channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
-			Channel: node.Channel,
-			TS:      node.Storage.TS,
-			Framer:  node.Framer,
-			DB:      node.DB,
-			HostKey: node.Identity.HostKey,
-			Status:  statusSvc,
-			Group:   groupSvc,
-		}))
-		channelGraph := MustOpen(calcgraph.Open(ctx, calcgraph.Config{
-			DB:      node.DB,
-			Channel: channelSvc,
-			Status:  statusSvc,
-			Group:   groupSvc,
-		}))
-		framerSvc = MustOpen(framer.OpenService(ctx, framer.ServiceConfig{
-			DB:           node.DB,
-			Framer:       node.Framer,
-			Channel:      channelSvc,
-			ChannelGraph: channelGraph,
-		}))
-		StartRun(framerSvc.Run)
-		rangerSvc = MustOpen(ranger.OpenService(ctx, ranger.ServiceConfig{
-			DB:    node.DB,
-			Group: groupSvc,
-		}))
-		roleSvc := MustOpen(role.OpenService(ctx, role.ServiceConfig{
-			DB: node.DB,
-		}))
-		rackSvc := MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
-			DB:         node.DB,
-			HostKey:    node.Identity.HostKey,
-			Status:     statusSvc,
-			DriverRole: MustSucceed(racktestutil.CreateDriverRole(ctx, db, roleSvc)),
-			// No Driver reports for the rack, so a check would overwrite task statuses.
-			HealthCheckInterval: telem.Hour,
-		}))
-		arcTaskSvc := MustOpen(arctask.OpenService(ctx, arctask.ServiceConfig{
-			DB: node.DB,
-		}))
-		taskSvc = MustOpen(task.OpenService(ctx, task.ServiceConfig{
-			DB:      node.DB,
-			Rack:    rackSvc,
-			Status:  statusSvc,
-			Channel: channelSvc,
-			ImEx:    imex.NewService(),
-			Configs: MustSucceed(taskconfig.NewRegistry(arcTaskSvc.Stores()...)),
-		}))
-	})
 
 	// createTask stores t so that it can own a status. It skips task.Writer, which
 	// writes a status of its own, so a spec sees only the statuses the factory writes.
@@ -278,9 +287,9 @@ var _ = Describe("Task", Ordered, func() {
 				key uuid.UUID,
 				_ rack.Key,
 			) (svcarc.AutomationArc, error) {
-				resolver := channelSvc.NewArcSymbolResolver(db)
+				symbols := resolver.New(channelSvc, db)
 				root := symbol.NewRoot(
-					resolver,
+					symbols,
 					slices.Concat(stl.NewSymbols(), arcstatus.NewSymbols()),
 				)
 				module, err := arc.CompileGraph(ctx, g, root)
@@ -310,8 +319,8 @@ var _ = Describe("Task", Ordered, func() {
 				_ uuid.UUID,
 				_ rack.Key,
 			) (svcarc.AutomationArc, error) {
-				resolver := channelSvc.NewArcSymbolResolver(db)
-				root := symbol.NewRoot(resolver, slices.Concat(
+				symbols := resolver.New(channelSvc, db)
+				root := symbol.NewRoot(symbols, slices.Concat(
 					stl.NewSymbols(),
 					arcstatus.NewSymbols(),
 					program.NewSymbols(),
@@ -671,8 +680,8 @@ var _ = Describe("Task", Ordered, func() {
 			Expect(stat.Details.Running).To(BeFalse())
 		})
 
-		Describe("channel.ErrLookupsChanged", func() {
-			// changingGetter returns channel.ErrLookupsChanged for the first changes
+		Describe("resolver.ErrLookupsChanged", func() {
+			// changingGetter returns resolver.ErrLookupsChanged for the first changes
 			// calls, and counts each call in calls.
 			changingGetter := func(changes int, calls *int) arctask.GetProgramFunc {
 				return func(
@@ -682,7 +691,7 @@ var _ = Describe("Task", Ordered, func() {
 				) (svcarc.AutomationArc, error) {
 					*calls++
 					if *calls <= changes {
-						return svcarc.AutomationArc{}, channel.ErrLookupsChanged
+						return svcarc.AutomationArc{}, resolver.ErrLookupsChanged
 					}
 					return svcarc.AutomationArc{Key: key}, nil
 				}
@@ -701,7 +710,7 @@ var _ = Describe("Task", Ordered, func() {
 				}
 				createTask(ctx, svcTask)
 				Expect(factory.ConfigureTask(ctx, svcTask, "cmd-1")).Error().
-					To(MatchError(channel.ErrLookupsChanged))
+					To(MatchError(resolver.ErrLookupsChanged))
 				// The program fetch compiles again itself, so the configure asks once.
 				Expect(calls).To(Equal(1))
 			})
@@ -1334,6 +1343,71 @@ var _ = Describe("Task", Ordered, func() {
 			},
 		)
 
+		DescribeTable("Should stop a program that writes more timestamps to an index "+
+			"than samples to its channel, and name the channel",
+			func(ctx SpecContext, program string) {
+				srcIdx, src := createIndexed(ctx, "flow_named_src")
+				outIdx, out := createIndexed(ctx, "flow_named_out")
+				svcTask := task.Task{
+					Key:    uuid.New(),
+					Name:   "test-flow-named-index",
+					Type:   arctask.Type,
+					Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
+				}
+				createTask(ctx, svcTask)
+				prog := arc.Text{Raw: strings.NewReplacer(
+					"SRC_TIME", srcIdx.Name,
+					"SRC", src.Name,
+					"OUT_TIME", outIdx.Name,
+					"OUT", out.Name,
+				).Replace(program)}
+				t := MustSucceed(newTextFactory(ctx, prog).
+					ConfigureTask(ctx, svcTask, "cmd-1"))
+				Expect(t.Exec(ctx, task.Command{Type: "start", Key: "cmd-start"})).
+					To(Succeed())
+				const refused = "frame must have the same length for all series"
+				DeferCleanup(func() {
+					Expect(t.Stop()).To(MatchError(ContainSubstring(refused)))
+				})
+				// A time later than now makes the flush sort the index.
+				stamp := telem.Now().Add(telem.Hour)
+				keys := []channel.Key{srcIdx.Key(), src.Key()}
+				w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+					Keys:           keys,
+					Start:          stamp,
+					ControlSubject: testSubject,
+				}))
+				Expect(w.Write(frame.NewMulti(keys, []telem.Series{
+					telem.NewSeriesV(stamp),
+					telem.NewSeriesV[uint8](1),
+				}))).To(BeTrue())
+				Expect(w.Close()).To(Succeed())
+				Eventually(func(g Gomega) {
+					stat := retrieve(ctx, svcTask)
+					g.Expect(stat.Message).To(Equal("Failed to write channel data"))
+					g.Expect(stat.Description).To(SatisfyAll(
+						Or(
+							HavePrefix(fmt.Sprintf("channel %q: ", outIdx.Name)),
+							HavePrefix(fmt.Sprintf("channel %q: ", out.Name)),
+						),
+						ContainSubstring(refused),
+					))
+				}).Should(Succeed())
+				values, stamps := readStored(ctx, outIdx, out)
+				Expect(values).To(BeEmpty())
+				Expect(stamps).To(BeEmpty())
+			},
+			Entry("no flow write",
+				"func f() {x u8} {\n    OUT_TIME = SRC_TIME + 5\n    OUT = x\n}\n"+
+					"SRC -> f()\n"),
+			Entry("a flow write, function line first",
+				"func vent() {\n    OUT_TIME = SRC_TIME + 5\n    OUT = 2\n}\n"+
+					"SRC -> vent()\nSRC -> OUT\n"),
+			Entry("a flow write, flow line first",
+				"func vent() {\n    OUT_TIME = SRC_TIME + 5\n    OUT = 2\n}\n"+
+					"SRC -> OUT\nSRC -> vent()\n"),
+		)
+
 		It("Should name the channel of a storage error that an exit returns",
 			func(ctx SpecContext) {
 				t, svcTask, idx, out := startFailedWrite(
@@ -1389,7 +1463,7 @@ var _ = Describe("Task", Ordered, func() {
 		)
 
 		It(
-			"Should report a flow over a bytes channel as a failed start",
+			"Should report a flow over a bytes channel as a failed configure",
 			func(ctx SpecContext) {
 				in := createVirtualCh(ctx, "bytes_flow_in", telem.BytesT)
 				out := createVirtualCh(ctx, "bytes_flow_out", telem.BytesT)
@@ -1401,11 +1475,12 @@ var _ = Describe("Task", Ordered, func() {
 				}
 				createTask(ctx, svcTask)
 				prog := arc.Text{Raw: in.Name + " -> " + out.Name}
-				t := MustSucceed(
-					newTextFactory(ctx, prog).ConfigureTask(ctx, svcTask, "cmd-1"),
+				unreadable := SatisfyAll(
+					ContainSubstring(string(codes.UnsupportedChannel.Code)),
+					ContainSubstring("'"+in.Name+"'"),
 				)
-				Expect(t.Exec(ctx, task.Command{Type: "start", Key: "cmd-start"})).
-					To(Succeed())
+				Expect(newTextFactory(ctx, prog).ConfigureTask(ctx, svcTask, "cmd-1")).
+					Error().To(MatchError(unreadable))
 				var stat task.Status
 				Expect(statusSvc.NewRetrieve[task.StatusDetails]().
 					Where(status.MatchOwners[task.StatusDetails](
@@ -1413,12 +1488,8 @@ var _ = Describe("Task", Ordered, func() {
 					)).
 					Entry(&stat).Exec(ctx, db)).To(Succeed())
 				Expect(stat.Variant).To(Equal(status.VariantError))
-				Expect(stat.Message).To(Equal("Failed to start task"))
-				Expect(stat.Description).To(SatisfyAll(
-					ContainSubstring("on_"+in.Name+"_0"),
-					ContainSubstring("invalid"),
-				))
-				Expect(stat.Details.Cmd).To(Equal("cmd-start"))
+				Expect(stat.Message).To(Equal("Failed to configure task"))
+				Expect(stat.Description).To(unreadable)
 				Expect(stat.Details.Running).To(BeFalse())
 			},
 		)
@@ -2923,9 +2994,10 @@ var _ = Describe("Task", Ordered, func() {
 				}
 				Eventually(oneRange).Should(Succeed())
 
+				// A false value runs a cycle and does not start main again.
 				for range 3 {
 					Expect(
-						w.Write(frame.NewUnary(trig.Key(), telem.NewSeriesV[uint8](1))),
+						w.Write(frame.NewUnary(trig.Key(), telem.NewSeriesV[uint8](0))),
 					).To(BeTrue())
 					time.Sleep(20 * time.Millisecond)
 				}
@@ -2975,7 +3047,7 @@ var _ = Describe("Task", Ordered, func() {
 					)
 					a := "da" + "y"
 
-					true => sequence {
+					true => inline sequence {
 					    key := ranges.create(f"%s ({time.format(time.now(), a)})")
 					    time.wait(5s)
 					}
@@ -5205,13 +5277,20 @@ var _ = Describe("Task", Ordered, func() {
 			func(ctx SpecContext) {
 				input := createVirtualCh(ctx, "oor_input", telem.Float64T)
 				output := createVirtualCh(ctx, "oor_output", telem.Int8T)
-				calc := &channel.Channel{
-					Name:       "oor_calc_" + uuid.New().String()[:8],
-					Virtual:    true,
+				record := calculation.Calculation{
 					Expression: fmt.Sprintf("return i8(%s)", input.Name),
 				}
+				var calc channel.Channel
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, calc)
+					created, err := calcSvc.NewWriter(tx).CreateOutput(
+						ctx,
+						&record,
+						channel.Channel{Name: "oor_calc_" + uuid.New().String()[:8]},
+					)
+					if err == nil {
+						calc = created[0]
+					}
+					return err
 				})).To(Succeed())
 				Expect(calc.DataType).To(Equal(telem.Int8T))
 				prog := arc.Text{Raw: fmt.Sprintf("%s -> %s", calc.Name, output.Name)}
@@ -5219,13 +5298,10 @@ var _ = Describe("Task", Ordered, func() {
 				// The task compiled the channel as int8, and a channel change does not
 				// recompile it.
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					_, err := channelSvc.NewWriter(tx).Apply(
+					_, err := calcSvc.NewWriter(tx).Apply(
 						ctx,
-						calc.Key(),
-						channel.NewSetAction(channel.SetPayload{
-							Path:  []string{"expression"},
-							Value: "return " + input.Name,
-						}),
+						record.Key,
+						calculation.NewSetExpressionAction(calculation.SetExpressionPayload{Expression: "return " + input.Name}),
 					)
 					return err
 				})).To(Succeed())
@@ -5816,7 +5892,7 @@ var _ = Describe("Task", Ordered, func() {
 				"func vent() {\n    OUT = 2\n}\n"+
 					"sequence main {\n    stage a {\n        1 -> OUT\n    }\n}\n"+
 					"SRC -> vent()\nSRC => main\n",
-				[]uint8{1, 2},
+				[]uint8{2, 1},
 			),
 		)
 

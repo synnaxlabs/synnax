@@ -129,7 +129,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements xconfig.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("task")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("rack", c.Rack)
 	v.NotNil("status", c.Status)
@@ -359,6 +359,9 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 		rackOf:     s.cfg.RackOf,
 	}
 }
+
+// Idempotency returns the idempotency index of tasks.
+func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] { return s.table.Idempotency() }
 
 func (s *Service) NewRetrieve() Retrieve {
 	return Retrieve{

@@ -58,7 +58,7 @@ map_channel_keys(const std::vector<Channel> &channels) {
     return map;
 }
 
-/// @brief ChannelClient for creating and retrieving channels from a Synnax cluster.
+/// @brief creates and retrieves channels in a Synnax cluster.
 class Client {
 public:
     Client() = default;

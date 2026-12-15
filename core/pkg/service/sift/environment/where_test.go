@@ -14,7 +14,6 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
@@ -35,12 +34,6 @@ var _ = Describe("Where", Ordered, func() {
 	v = MustSucceed(
 		vectors.Read[environment.Environment, environment.Where]("sift_environments"),
 	)
-	aliases := lo.MapEntries(v.Records, func(
-		alias string,
-		d environment.Environment,
-	) (environment.Key, string) {
-		return d.Key, alias
-	})
 
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
@@ -54,14 +47,12 @@ var _ = Describe("Where", Ordered, func() {
 		Expect(whereDB.WithTx(ctx, func(tx gorp.Tx) error {
 			return secrets.NewWriter(tx).Create(ctx, &apiKey, []byte("key"))
 		})).To(Succeed())
-		env.CreateRacks(ctx, lo.Uniq(lo.MapToSlice(v.Records, func(
-			_ string,
-			d environment.Environment,
-		) rack.Key {
+		racks := vectors.Distinct(v, func(d environment.Environment) rack.Key {
 			return d.Rack
-		}))...)
+		})
+		env.CreateRacks(ctx, racks...)
 		for _, d := range v.Records {
-			d.APIKey = apiKey.Base().Key
+			d.APIKey = new(apiKey.Base().Key)
 			Expect(whereDB.WithTx(ctx, func(tx gorp.Tx) error {
 				return gorp.NewCreate[environment.Key, environment.Environment]().
 					Entry(&d).
@@ -70,23 +61,11 @@ var _ = Describe("Where", Ordered, func() {
 		}
 	})
 
-	DescribeTable(
-		"Should match the case",
-		func(ctx SpecContext, c vectors.Case[environment.Where]) {
-			f := MustSucceed(environment.MatchWhere(c.Where))
-			var res []environment.Environment
-			Expect(svc.NewRetrieve().
-				SkipMissingKeys().
-				Where(f).
-				Entries(&res).
-				Exec(ctx, whereDB)).To(Succeed())
-			Expect(lo.Map(res, func(d environment.Environment, _ int) string {
-				return aliases[d.Key]
-			})).To(ConsistOf(c.Expected))
-		},
-		lo.Map(v.Cases, func(c vectors.Case[environment.Where], _ int) TableEntry {
-			return Entry(c.Name, c)
-		}),
+	vectors.DescribeCases(
+		v,
+		environment.MatchWhere,
+		func() environment.Retrieve { return svc.NewRetrieve() },
+		func() gorp.Snapshot { return whereDB },
 	)
 
 	It("Should return a path error for an invalid regex", func() {

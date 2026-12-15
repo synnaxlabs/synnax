@@ -9,9 +9,12 @@
 
 import synnax as sy
 from console.case import ConsoleCase
-from console.schematic import Schematic, Select, StateIndicator
-from framework.utils import create_indexed_channel, create_time_index
+from console.schematic import Schematic, StateIndicator
 from synnax import enumeration
+from tests.console.schematic.select_state_indicator import (
+    create_select_and_indicator,
+    create_state_channel,
+)
 from x import random_name
 
 
@@ -42,14 +45,9 @@ class SelectStateIndicatorEnumeration(ConsoleCase):
     def run(self) -> None:
         console = self.console
         client = self.client
-        CHANNEL_NAME = f"state_channel_{random_name()}"
-        INDEX_NAME = f"idx_channel_{random_name()}"
 
         self.log("Creating channels")
-        index_ch = create_time_index(client, INDEX_NAME)
-        create_indexed_channel(
-            client, CHANNEL_NAME, data_type=sy.DataType.FLOAT64, index_key=index_ch.key
-        )
+        CHANNEL_NAME = create_state_channel(client)
 
         self.log("Creating enumeration")
         self.created.append(f"valve_state_{random_name()}")
@@ -67,23 +65,10 @@ class SelectStateIndicatorEnumeration(ConsoleCase):
         )
         self._cleanup_pages.append(schematic.page_name)
 
-        self.log("Creating Select symbol")
-        select = Select(
-            label="State Control",
-            channel_name=CHANNEL_NAME,
-            enumeration=valve.name,
+        self.log("Creating Select and State Indicator symbols")
+        select, indicator = create_select_and_indicator(
+            schematic, CHANNEL_NAME, valve.name
         )
-        schematic.create_symbol(select)
-        select.move(delta_x=-200, delta_y=0)
-
-        self.log("Creating State Indicator symbol")
-        indicator = StateIndicator(
-            label="State Display",
-            channel_name=CHANNEL_NAME,
-            enumeration=valve.name,
-        )
-        schematic.create_symbol(indicator)
-        indicator.move(delta_x=200, delta_y=0)
 
         self.log("Sending 'Open' via Select")
         select.send("Open")

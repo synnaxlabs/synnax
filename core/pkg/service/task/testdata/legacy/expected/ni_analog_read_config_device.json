@@ -86,7 +86,7 @@
     {
       "channel": 2040,
       "cjc": {
-        "source": "built_in"
+        "source": "builtin"
       },
       "device": "76095c99-e8c0-567f-9c0f-d4a6628f1bd6",
       "disabled": false,

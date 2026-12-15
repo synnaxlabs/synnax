@@ -525,11 +525,7 @@ func BenchmarkComposeOrIndexedShared(b *testing.B) {
 	}
 }
 
-// BenchmarkComposeNestedAnd exercises the membership-propagation path that
-// previously dropped every key: an inner And produces a Filter whose Keys
-// must be re-wrapped in a typed membership predicate so the outer And can
-// probe it. Without rebuildMembership, this benchmark would either return
-// no results or fall through to execFilter and scale linearly with N.
+// BenchmarkComposeNestedAnd measures an outer And that probes the keys of an inner And.
 func BenchmarkComposeNestedAnd(b *testing.B) {
 	for _, size := range indexSizes {
 		b.Run(fmt.Sprintf("n=%d", size), func(b *testing.B) {

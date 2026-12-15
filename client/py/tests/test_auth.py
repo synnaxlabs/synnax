@@ -31,7 +31,7 @@ def _log_in(
 ) -> sy.Synnax:
     host, port, _, _ = login_info
     return sy.Synnax(
-        host=host, port=port, username=username, password=password, secure=False
+        host=host, port=port, username=username, password=password, insecure=True
     )
 
 
@@ -48,7 +48,7 @@ class TestClusterAuth:
                 port=port,
                 username=username,
                 password="wrong",
-                secure=False,
+                insecure=True,
             )
 
     def test_no_password_provided(self, login_info: tuple[str, int, str, str]) -> None:
@@ -61,7 +61,7 @@ class TestClusterAuth:
                 host=host,
                 port=port,
                 username=username,
-                secure=False,
+                insecure=True,
             )
 
 
@@ -78,7 +78,7 @@ class TestAuthRetry:
                 key=uuid4(),
                 subject=sy.resource.ID(key=str(user_key), type="user"),
                 credential=uuid4(),
-                last_active=sy.TimeStamp(0),
+                last_active=sy.Timestamp(0),
             ),
             user=sy.User(key=user_key, name="Synnax Labs", role=uuid4()),
         )
@@ -139,7 +139,7 @@ class TestAuthRetry:
             key=uuid4(),
             subject=sy.resource.ID(key=str(uuid4()), type="user"),
             credential=uuid4(),
-            last_active=sy.TimeStamp(0),
+            last_active=sy.Timestamp(0),
         )
         login = MockUnaryClient(
             responses=[
@@ -168,6 +168,60 @@ class TestAuthRetry:
         assert len(login.requests) == 2
 
 
+def _rejecting_auth(count: int) -> tuple[sy.auth.Client, MockUnaryClient]:
+    """Returns an auth client that can log in count times, and the transport its
+    logins go through.
+    """
+    session = sy.auth.Session(
+        key=uuid4(),
+        subject=sy.resource.ID(key=str(uuid4()), type="user"),
+        credential=uuid4(),
+        last_active=sy.Timestamp(0),
+    )
+    login = MockUnaryClient(
+        responses=[_SessionCreateResponse(token="abc", session=session)] * count
+    )
+    auth = sy.auth.Client(
+        transport=login,
+        proof=sy.auth.PasswordProof(username="synnax", password="seldon"),
+    )
+    return auth, login
+
+
+@pytest.mark.auth
+class TestAuthRetryLimit:
+    def test_sync_gives_up_when_every_session_is_rejected(self) -> None:
+        """Should raise the token error after a bounded number of logins when the
+        Core rejects every fresh session.
+        """
+        auth, login = _rejecting_auth(10)
+        mock_client = MockUnaryClient(responses=[Empty()])
+
+        def reject(_ctx: Context, _next: Next) -> Context:
+            raise sy.InvalidToken("rejected")
+
+        mock_client.use(auth.middleware())
+        mock_client.use(reject)
+        with pytest.raises(sy.InvalidToken):
+            mock_client.send("/channel/retrieve", Empty(), Empty)
+        assert len(login.requests) == 4
+
+    @pytest.mark.asyncio
+    async def test_async_gives_up_when_every_session_is_rejected(self) -> None:
+        """Should raise the token error after a bounded number of logins when the
+        Core rejects every fresh session on an async request.
+        """
+        auth, login = _rejecting_auth(10)
+
+        async def reject(_ctx: Context) -> Context:
+            raise sy.ExpiredToken("rejected")
+
+        ctx = Context(protocol="mock", target="/frame/stream", role="client")
+        with pytest.raises(sy.ExpiredToken):
+            await auth.async_middleware()(ctx, reject)
+        assert len(login.requests) == 4
+
+
 def _slow_login(count: int) -> tuple[sy.auth.Client, MockUnaryClient]:
     """Returns an auth client whose logins each block for half a second, and the
     transport they go through.
@@ -176,7 +230,7 @@ def _slow_login(count: int) -> tuple[sy.auth.Client, MockUnaryClient]:
         key=uuid4(),
         subject=sy.resource.ID(key=str(uuid4()), type="user"),
         credential=uuid4(),
-        last_active=sy.TimeStamp(0),
+        last_active=sy.Timestamp(0),
     )
     login = MockUnaryClient(
         responses=[_SessionCreateResponse(token="abc", session=session)] * count
@@ -349,12 +403,12 @@ class TestSessions:
         """Should close without error when logout gets no response in time."""
         _, _, username, password = login_info
         client = sy.Synnax(
-            host="localhost",
+            host=proxy.host,
             port=proxy.port,
             username=username,
             password=password,
             read_timeout=0.5,
-            secure=False,
+            insecure=True,
         )
         assert proxy.blackhole() > 0
         client.close()
@@ -372,7 +426,7 @@ class TestAPIKeys:
                 username=username,
                 password=password,
                 api_key="syk_key",
-                secure=False,
+                insecure=True,
             )
 
     def test_lifecycle(
@@ -390,7 +444,7 @@ class TestAPIKeys:
         assert token.startswith("syk_")
         assert key.name == "script"
         assert key.subject == owner.auth.subject
-        keyed = sy.Synnax(host=host, port=port, api_key=token, secure=False)
+        keyed = sy.Synnax(host=host, port=port, api_key=token, insecure=True)
         assert keyed.auth.subject == owner.auth.subject
         assert keyed.auth.session is not None
         assert keyed.auth.session.credential == key.key
@@ -406,7 +460,7 @@ class TestAPIKeys:
         """Should fail the next request of a client whose key was deleted."""
         host, port, _, _ = login_info
         token, key = fresh_client.auth.api_keys.create("deleted")
-        keyed = sy.Synnax(host=host, port=port, api_key=token, secure=False)
+        keyed = sy.Synnax(host=host, port=port, api_key=token, insecure=True)
         fresh_client.auth.api_keys.delete(key.key)
         with pytest.raises(sy.AuthError):
             keyed.auth.sessions.retrieve()
@@ -418,19 +472,29 @@ class TestAPIKeys:
         """Should store a key's expiry and fail requests once it passes."""
         host, port, _, _ = login_info
         _, never = fresh_client.auth.api_keys.create("never")
-        assert never.expires == sy.TimeStamp.MAX
-        expires = sy.TimeStamp.now() + sy.TimeSpan.SECOND
-        token, key = fresh_client.auth.api_keys.create("short", expires=expires)
+        assert never.expires == sy.Timestamp.MAX
+        expires = sy.Timestamp.now() + sy.TimeSpan.SECOND
+        token, key = fresh_client.auth.api_keys.create("short", expiry=expires)
         assert key.expires == expires
-        keyed = sy.Synnax(host=host, port=port, api_key=token, secure=False)
+        before = sy.Timestamp.now()
+        _, day = fresh_client.auth.api_keys.create("day", expiry=sy.TimeSpan.DAY)
+        # The Core sets the expiry from its own clock, which on Windows can read behind
+        # the clock of the client.
+        tick = 16 * sy.TimeSpan.MILLISECOND
+        assert before + sy.TimeSpan.DAY - tick <= day.expires
+        assert day.expires <= sy.Timestamp.now() + sy.TimeSpan.DAY
+        keyed = sy.Synnax(host=host, port=port, api_key=token, insecure=True)
         time.sleep(1.5)
         with pytest.raises(sy.AuthError):
             keyed.auth.sessions.retrieve()
         with pytest.raises(sy.ValidationError):
             fresh_client.auth.api_keys.create(
-                "past", expires=sy.TimeStamp.now() - sy.TimeSpan.SECOND
+                "past",
+                expiry=sy.auth.apikey.AtExpiry(
+                    value=sy.Timestamp.now() - sy.TimeSpan.SECOND
+                ),
             )
-        fresh_client.auth.api_keys.delete(never.key, key.key)
+        fresh_client.auth.api_keys.delete(never.key, key.key, day.key)
         keyed.close()
 
     def test_wrong_key(self, login_info: tuple[str, int, str, str]) -> None:
@@ -438,7 +502,7 @@ class TestAPIKeys:
         host, port, _, _ = login_info
         with pytest.raises(sy.AuthError):
             sy.Synnax(
-                host=host, port=port, api_key=f"syk_{uuid4()}secret", secure=False
+                host=host, port=port, api_key=f"syk_{uuid4()}secret", insecure=True
             )
 
 

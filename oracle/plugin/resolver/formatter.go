@@ -73,7 +73,6 @@ func (f *configurableFormatter) FormatFixedArray(elemType string, size int64) st
 	if f.config.FixedArrayFormat != nil {
 		return f.config.FixedArrayFormat(elemType, size)
 	}
-	// Fall back to regular array if not specified
 	return f.FormatArray(elemType)
 }
 

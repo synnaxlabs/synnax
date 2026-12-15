@@ -72,7 +72,7 @@ var _ = Describe("SwapBrackets", func() {
 			"func threshold(limit f64){value f64}u8{return u8(0)}"),
 		Entry("declaration with a gap before the input block",
 			"func average {} (first chan f64) chan f64 {\n    return first\n}",
-			"func average () {first chan f64} chan f64 {\n    return first\n}"),
+			"func average() {first chan f64} chan f64 {\n    return first\n}"),
 		Entry("declaration with a gap before the trigger parens",
 			"func tick (n u8) {}",
 			"func tick() {n u8} {}"),
@@ -142,7 +142,7 @@ start => main`,
     }
 }
 start => main`),
-		Entry("routing table and inline stage keep their braces",
+		Entry("routing table and anonymous stage keep their braces",
 			`sequence s {
     stage a {
         flag -> select{} -> {
@@ -194,9 +194,9 @@ start => main`),
 			"x := 1 + len(ch)\nsensor -> scale(factor=len(ch)) -> out"),
 		Entry("expression call inside an index is unchanged",
 			"x := arr[len(ch)]", "x := arr[len(ch)]"),
-		Entry("name apart from its paren is unchanged",
-			"sensor -> filter (50.0) -> out\nsensor -> filter\n(50.0) -> out",
-			"sensor -> filter (50.0) -> out\nsensor -> filter\n(50.0) -> out"),
+		Entry("name with its paren on the next line is unchanged",
+			"sensor -> filter\n(50.0) -> out",
+			"sensor -> filter\n(50.0) -> out"),
 		Entry("import and authority blocks are unchanged",
 			`import (
     time
@@ -232,6 +232,11 @@ time.interval(1s) -> valve`),
 			"// température — ok\nsensor -> scale(factor=2.0) -> out"),
 		Entry("empty", "", ""),
 	)
+
+	It("Should leave a space that the user wrote before a paren", func() {
+		old := "sensor -> filter (50.0) -> out"
+		Expect(v4.SwapBrackets(old)).To(Equal(old))
+	})
 
 	It("Should rewrite a function call in a flow to a program that compiles",
 		func(ctx SpecContext) {
@@ -270,9 +275,9 @@ median3(pt_1, pt_2, pt_3) -> tank_pt`)
 			got := v4.SwapBrackets(old)
 			Expect(got).To(Equal(want))
 			prog := MustSucceed(parser.Parse(got))
-			stage := prog.TopLevelItem(0).SequenceDeclaration().SequenceItem(0).
+			stage := prog.TopLevelItem(0).SequenceDeclaration().Body().BodyItem(0).
 				StageDeclaration()
-			Expect(stage.StageBody().AllStageItem()).To(HaveLen(2))
+			Expect(stage.Body().AllBodyItem()).To(HaveLen(2))
 		},
 		Entry(
 			"after a declaration",
@@ -301,19 +306,19 @@ median3(pt_1, pt_2, pt_3) -> tank_pt`)
 			"count = 0\n(len(ch)) -> out"),
 		Entry("after a flow that ends in an expression",
 			"a -> b + 1\nlen(ch) -> out",
-			"a -> b + 1\nlen (ch) -> out"),
+			"a -> b + 1\n(len(ch)) -> out"),
 		Entry("after a flow that ends in a channel",
 			"a -> b\nmath.abs(x) -> out",
-			"a -> b\nmath.abs (x) -> out"),
+			"a -> b\n(math.abs(x)) -> out"),
 		Entry("after a flow that ends in a stage",
 			"a => stage {\n  0 -> b\n} -> b + 1\nlen(ch) -> out",
-			"a => stage {\n  0 -> b\n} -> b + 1\nlen (ch) -> out"),
+			"a => stage {\n  0 -> b\n} -> b + 1\n(len(ch)) -> out"),
 	)
 
 	It("Should split a call from a top-level flow before it with the same graph",
 		func(ctx SpecContext) {
 			got := v4.SwapBrackets("a -> b + 1\nlen(ch) -> out")
-			Expect(got).To(Equal("a -> b + 1\nlen (ch) -> out"))
+			Expect(got).To(Equal("a -> b + 1\n(len(ch)) -> out"))
 			// An unused declaration ends the flow without adding to the graph.
 			want := analyzeAndCompile(
 				ctx,

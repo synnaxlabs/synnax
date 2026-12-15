@@ -18,7 +18,7 @@ import {
   url,
 } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { batch } from "@/batch";
 import { channel } from "@/channel";
@@ -26,7 +26,6 @@ import { framer } from "@/framer";
 import { group } from "@/group";
 import { ValidationError } from "@/index";
 import { query } from "@/query";
-import { status } from "@/status";
 import { PushStreamer, testCoreAddress } from "@/testutil";
 
 const RENAMED: channel.Payload = {
@@ -40,6 +39,7 @@ const RENAMED: channel.Payload = {
   builtin: false,
   expression: "",
   operations: [],
+  calculated: false,
   concurrency: control.Concurrency.exclusive,
   description: "",
 };
@@ -147,7 +147,6 @@ const createStreamedClient = async ({
     framer: frames,
     unary,
     writer: new channel.Writer(unary),
-    statuses: new status.Client({ unary, cache }),
     cache,
     batch: batches,
     groups: new group.Client({
@@ -243,10 +242,7 @@ describe("channel.Client", () => {
       const { channels } = await createStreamedClient({
         added: [channel.set({ path: ["dataType"], value: DataType.INT64.toString() })],
       });
-      await channels.dispatch(
-        RENAMED.key,
-        channel.set({ path: ["expression"], value: "return 1" }),
-      );
+      await channels.dispatch(RENAMED.key, channel.rename({ name: "second" }));
       expect(channels.store.get(RENAMED.key)?.dataType).toEqual(DataType.INT64);
     });
   });
@@ -269,6 +265,100 @@ describe("channel.Client", () => {
       );
       await expect.poll(() => usesRetrieves.length).toBe(2);
       expect(usesRetrieves[1]).toEqual([RENAMED.key]);
+    });
+  });
+
+  describe("the calculated flag", () => {
+    const RENAMED_STORED: channel.Stored = {
+      ...CREATED,
+      name: RENAMED.name,
+      leaseholder: 0,
+      localKey: RENAMED.key,
+      localIndex: 0,
+      virtual: true,
+    };
+    // pushActions pushes acts as another client's dispatch on key, then a rename of
+    // OTHER that it waits for, since frames apply in order.
+    let seq = 0;
+    const pushActions = async (
+      { stream, channels }: Awaited<ReturnType<typeof createStreamedClient>>,
+      key: channel.Key,
+      ...acts: channel.Action[]
+    ) => {
+      seq++;
+      const mark = `mark-${seq}`;
+      stream.push(
+        new framer.Frame({
+          [channel.ACTION_CHANNEL_NAME]: new Series([
+            { key, dispatchKey: `other-${seq}`, seq, actions: acts },
+            {
+              key: OTHER.key,
+              dispatchKey: `other-${seq}`,
+              seq,
+              actions: [channel.rename({ name: mark })],
+            },
+          ]),
+        }),
+      );
+      await expect.poll(() => channels.store.get(OTHER.key)?.name).toEqual(mark);
+    };
+    const setOf = (path: string, value: unknown): channel.Action =>
+      channel.set({ path: [path], value });
+
+    it("should not mark a channel calculated by its expression", async () => {
+      const client = await createStreamedClient();
+      await pushActions(client, RENAMED.key, setOf("expression", "return 1"));
+      const edited = client.channels.store.get(RENAMED.key);
+      expect(edited?.expression).toEqual("return 1");
+      expect(edited?.calculated).toBe(false);
+      await pushActions(client, CREATED_KEY, {
+        type: "create",
+        create: { channel: { ...CREATED, virtual: true, expression: "return 1" } },
+      });
+      const created = client.channels.store.get(CREATED_KEY);
+      expect(created?.calculated).toBe(false);
+    });
+
+    it("should mark and unmark a channel only when the Core sets calculated", async () => {
+      const client = await createStreamedClient();
+      const calculated = () => client.channels.store.get(RENAMED.key)?.calculated;
+      await pushActions(
+        client,
+        RENAMED.key,
+        setOf("calculated", true),
+        setOf("expression", "return 1"),
+      );
+      expect(calculated()).toBe(true);
+      await pushActions(client, RENAMED.key, setOf("expression", ""));
+      expect(calculated()).toBe(true);
+      await pushActions(client, RENAMED.key, setOf("calculated", false));
+      expect(calculated()).toBe(false);
+    });
+
+    it("should keep the calculation fields through other sets and a create", async () => {
+      const client = await createStreamedClient();
+      const calculation = "9d3e4f5a-6b7c-4d8e-9f0a-1b2c3d4e5f60";
+      await pushActions(
+        client,
+        RENAMED.key,
+        setOf("calculated", true),
+        setOf("expression", "return 1"),
+        setOf("calculation", calculation),
+      );
+      await pushActions(
+        client,
+        RENAMED.key,
+        setOf("group", G1),
+        setOf("data_type", "float64"),
+        setOf("operations", [
+          { type: "max", reset_channel: 0, duration: "1000000000" },
+        ]),
+        { type: "create", create: { channel: RENAMED_STORED } },
+      );
+      const next = client.channels.store.get(RENAMED.key);
+      expect(next?.expression).toEqual("return 1");
+      expect(next?.payload.calculation).toEqual(calculation);
+      expect(next?.calculated).toBe(true);
     });
   });
 
@@ -310,10 +400,7 @@ describe("channel.Client", () => {
       stream.push(createdFrame(1));
       await expect.poll(() => channels.store.has(CREATED_KEY)).toBe(true);
       const before = channels.store.get(CREATED_KEY);
-      const sent = channels.dispatch(
-        CREATED_KEY,
-        channel.set({ path: ["expression"], value: "return 1" }),
-      );
+      const sent = channels.dispatch(CREATED_KEY, channel.rename({ name: "second" }));
       stream.push(createdFrame(2));
       stream.push(
         new framer.Frame({

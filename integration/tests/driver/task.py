@@ -65,10 +65,6 @@ class DriverTask[ConfigT: sy.task.StartConfig](Protocol):
 
     def set_internal(self, task: sy.Task) -> None: ...
 
-    def update_device_properties(
-        self, device_client: sy.device.Client
-    ) -> sy.Device | None: ...
-
     def write_bindings(self, client: UnaryClient) -> None: ...
 
 
@@ -256,6 +252,7 @@ def send_and_verify_commands(
     timeout_per_round: sy.TimeSpan = 10 * sy.TimeSpan.SECOND,
     command_values: list[list[float]] | None = None,
     state_keys: list[int] | None = None,
+    state_values: list[list[float]] | None = None,
 ) -> None:
     """Open a streamer/writer pair, send two rounds of commands, and verify.
 
@@ -272,12 +269,16 @@ def send_and_verify_commands(
     :param state_keys: The state channels of the commands, in the same order. If set,
         each round also waits until every state reports its command. Each round must
         change every value, because a Driver sends its last state again and again.
+    :param state_values: The states that each round of ``command_values`` sets, when
+        they differ from the commands. If None, each state reports its command.
     """
     if command_values is None:
         command_values = [
             [42.0 + i for i in range(len(cmd_keys))],
             [100.0 + i for i in range(len(cmd_keys))],
         ]
+    if state_values is None:
+        state_values = command_values
 
     channels = client.channels.retrieve(cmd_keys)
     index_keys = list({ch.index for ch in channels if ch.index != 0})
@@ -297,19 +298,21 @@ def send_and_verify_commands(
                         client.open_streamer([_STATUS_CHANNEL])
                     )
                 writer = client.open_writer(
-                    start=sy.TimeStamp.now(),
+                    start=sy.Timestamp.now(),
                     channels=all_writer_keys,
                     name=writer_name,
                     enable_auto_commit=True,
                 )
                 try:
-                    for values in command_values:
+                    for values, states in zip(
+                        command_values, state_values, strict=True
+                    ):
                         expected = {
                             key: float(v)
                             for key, v in zip(cmd_keys, values, strict=True)
                         }
-                        sent = sy.TimeStamp.now()
-                        frame: dict[int, float | sy.TimeStamp] = {
+                        sent = sy.Timestamp.now()
+                        frame: dict[int, float | sy.Timestamp] = {
                             **expected,
                             **dict.fromkeys(index_keys, sent),
                         }
@@ -325,7 +328,7 @@ def send_and_verify_commands(
                             _assert_states(
                                 client,
                                 states=state_keys,
-                                expected=values,
+                                expected=states,
                                 since=sent,
                                 timeout=timeout_per_round,
                                 task_name=task_name,
@@ -364,7 +367,7 @@ def _assert_states(
     *,
     states: list[int],
     expected: list[float],
-    since: sy.TimeStamp,
+    since: sy.Timestamp,
     timeout: sy.TimeSpan,
     task_name: str,
 ) -> None:
@@ -377,7 +380,7 @@ def _assert_states(
     last: dict[int, float] = {}
 
     def written() -> bool | None:
-        frame = client.read(sy.TimeRange(since, sy.TimeStamp.MAX), states)
+        frame = client.read(sy.TimeRange(since, sy.Timestamp.MAX), states)
         last.update({k: to_float(frame[k][-1]) for k in states if len(frame[k]) > 0})
         done = all(last.get(k) == v for k, v in zip(states, expected, strict=True))
         return True if done else None
@@ -492,6 +495,30 @@ def assert_create_refused(client: sy.Synnax, task: sy.task.Protocol, label: str)
     raise AssertionError(f"Core did not refuse {label}")
 
 
+def assert_configure_not_found(
+    case: TestCase, task: sy.task.Protocol, label: str
+) -> str:
+    """Save a task and fail the case unless the Core refuses it because a record that
+    it names does not exist. Returns the refusal message."""
+    try:
+        case.client.tasks.configure(task)
+    except sy.NotFoundError as e:
+        message = str(e)
+    else:
+        cleanup_task(case.client, task)
+        case.fail(f"Configure did not refuse {label}")
+    case.log(f"  Correctly refused ({label}): {message}")
+    return message
+
+
+def assert_deploy_fails(
+    case: TestCase, task: DriverTask[sy.task.StartConfig], label: str
+) -> None:
+    """Save a task and assert the Driver rejects it on start."""
+    message = assert_start_rejected(case.client, task, label)
+    case.log(f"  Correctly rejected ({label}): {message}")
+
+
 def assert_start_rejected(
     client: sy.Synnax,
     task: DriverTask[sy.task.StartConfig],
@@ -590,6 +617,26 @@ class StatusWatch:
                     f"Expected {expected} within {timeout}, but saw {self.texts()}"
                 )
             self._read(remaining)
+
+    def wait_started(self, *, timeout: sy.TimeSpan) -> None:
+        """Waits for the next "Started task" status and checks that it is a plain
+        success of a running task.
+
+        :raises AssertionError: If the status differs.
+        :raises TimeoutError: If no such status arrives within timeout.
+        """
+        started = self.wait(
+            lambda s: s.message == "Started task",
+            timeout=timeout,
+            expected='"Started task"',
+        )
+        expect_status(
+            started,
+            variant="success",
+            message="Started task",
+            description="",
+            running=True,
+        )
 
     def answer(self, key: str, *, timeout: sy.TimeSpan) -> sy.task.Status:
         """Returns the final status that answers the command key."""
@@ -722,7 +769,7 @@ def collect_samples(
     *,
     duration: sy.TimeSpan,
     frame_size: int,
-) -> sy.TimeStamp:
+) -> sy.Timestamp:
     """Wait until a running task streams two consecutive frames of ``frame_size``
     samples, then hold for ``duration``.
 
@@ -743,7 +790,7 @@ def collect_samples(
                     f"Task never streamed two consecutive frames of {frame_size} "
                     f"samples, last frame had {batch}"
                 )
-    start = sy.TimeStamp.now()
+    start = sy.Timestamp.now()
     hold(duration.seconds, reason="fixed sample window")
     return start
 
@@ -752,7 +799,7 @@ def assert_sample_rate(
     client: sy.Synnax,
     *,
     channel_keys: list[int],
-    start: sy.TimeStamp,
+    start: sy.Timestamp,
     sample_rate: float,
     strict: bool = True,
     task_name: str = "",
@@ -763,9 +810,9 @@ def assert_sample_rate(
     hold the same number of samples. Non-strict only requires samples to exist.
     Logs the measured rate and its error for each channel."""
     prefix = f"{task_name}: " if task_name else ""
-    time_range = sy.TimeRange(start, sy.TimeStamp.now())
+    time_range = sy.TimeRange(start, sy.Timestamp.now())
     counts: list[int] = []
-    timestamps: dict[int, sy.MultiSeries[sy.TimeStamp]] = {}
+    timestamps: dict[int, sy.MultiSeries[sy.Timestamp]] = {}
     for key in channel_keys:
         ch = client.channels.retrieve(key)
         count = len(ch.read(time_range))
@@ -778,7 +825,7 @@ def assert_sample_rate(
             continue
         if ch.index not in timestamps:
             index = client.channels.retrieve(ch.index)
-            timestamps[ch.index] = index.read(time_range).as_(sy.TimeStamp)
+            timestamps[ch.index] = index.read(time_range).as_(sy.Timestamp)
         times = timestamps[ch.index]
         span = times[-1] - times[0]
         measured = (count - 1) / span.seconds
@@ -818,9 +865,7 @@ class TaskCase[TaskT: Task](TestCase):
     """Base class for driver task lifecycle tests.
 
     Provides setup/cleanup, channel key extraction, and generic assertions.
-    Subclasses must set task_name, and device_name unless they override
-    retrieve_device. They implement create, or create_task when the task reads no
-    device.
+    Subclasses set task_name and implement create_task.
     """
 
     task_name: str
@@ -832,31 +877,9 @@ class TaskCase[TaskT: Task](TestCase):
     COMMAND_TIMEOUT: sy.TimeSpan = 5 * sy.TimeSpan.SECOND
     """How long a start or stop waits for the Driver to acknowledge it."""
 
-    def create(
-        self,
-        *,
-        device: sy.Device,
-        task_name: str,
-        sample_rate: sy.Rate,
-        stream_rate: sy.Rate,
-    ) -> TaskT:
-        """Create the protocol-specific task on device. A subclass overrides this or
-        create_task."""
-        raise NotImplementedError
-
+    @abstractmethod
     def create_task(self) -> TaskT:
-        """Create the task that the test runs, through create with the device that
-        retrieve_device returns."""
-        return self.create(
-            device=self.retrieve_device(),
-            task_name=self.task_name,
-            sample_rate=self.SAMPLE_RATE,
-            stream_rate=self.STREAM_RATE,
-        )
-
-    def retrieve_device(self) -> sy.Device:
-        """Return the device that the task reads from or writes to."""
-        return self.client.devices.retrieve(name=self.device_name)
+        """Create the task that the test runs."""
 
     def setup(self) -> None:
         """Create and configure task."""
@@ -878,12 +901,20 @@ class TaskCase[TaskT: Task](TestCase):
             except sy.NotFoundError:
                 self.log(f"Task '{self.task_name}' already deleted")
             with self._try_to("delete task channels"):
-                delete_channels(self.client, self._channel_keys(self.tsk))
+                self.release_channels()
+                delete_channels(self.client, self._keys_to_delete(self.tsk))
         super().teardown()
+
+    def release_channels(self) -> None:
+        """Remove what keeps the task channels from deletion once the task is gone."""
 
     @abstractmethod
     def _channel_keys(self, task: TaskT) -> list[int]:
         """Extract channel keys from task config."""
+
+    def _keys_to_delete(self, task: TaskT) -> list[int]:
+        """Return the channels that teardown deletes with the task."""
+        return self._channel_keys(task)
 
     def test_task_exists(self) -> None:
         """Verify the task exists and has the expected channels."""
@@ -929,21 +960,6 @@ class TaskCase[TaskT: Task](TestCase):
         except sy.NotFoundError:
             return
         raise AssertionError(f"Task {task_key} still exists after deletion")
-
-    def assert_device_exists(self, *, device_key: str) -> sy.Device:
-        """Assert that a device exists in Synnax."""
-        try:
-            return self.client.devices.retrieve(key=device_key)
-        except sy.NotFoundError as e:
-            raise AssertionError(f"Device {device_key} does not exist") from e
-
-    def assert_device_deleted(self, *, device_key: str) -> None:
-        """Assert that a device has been deleted from Synnax."""
-        try:
-            device = self.client.devices.retrieve(key=device_key)
-        except sy.NotFoundError:
-            return
-        raise AssertionError(f"Device '{device.name}' still exists after deletion")
 
 
 class ReadTaskCase[ReadTaskT: ReadTask](TaskCase[ReadTaskT]):
@@ -1078,10 +1094,10 @@ class ReadTaskCase[ReadTaskT: ReadTask](TaskCase[ReadTaskT]):
                     raise AssertionError(
                         "Task is not streaming data with data_saving disabled"
                     )
-            start_time = sy.TimeStamp.now()
+            start_time = sy.Timestamp.now()
             hold(duration.seconds * 1.25, reason="fixed sample window")
 
-        end_time = sy.TimeStamp.now()
+        end_time = sy.Timestamp.now()
         time_range = sy.TimeRange(start_time, end_time)
 
         for key in channel_keys:
@@ -1100,10 +1116,15 @@ class WriteTaskCase[TaskT: Task](TaskCase[TaskT]):
     Adds command sending and task reconfiguration testing.
 
     Subclasses can override ``command_values`` to provide two rounds of
-    values appropriate for the channel type (e.g. [0, 1] for digital).
+    values appropriate for the channel type (e.g. [0, 1] for digital), and
+    ``state_values`` when the states differ from the commands.
     """
 
     command_values: list[list[float]] | None = None
+    state_values: list[list[float]] | None = None
+
+    def _keys_to_delete(self, task: TaskT) -> list[int]:
+        return [*self._channel_keys(task), *self._state_keys(task)]
 
     def run(self) -> None:
         """Execute the standard write task lifecycle test."""
@@ -1136,6 +1157,7 @@ class WriteTaskCase[TaskT: Task](TaskCase[TaskT]):
                 task_key=self.tsk.key,
                 command_values=self.command_values,
                 state_keys=self._state_keys(self.tsk),
+                state_values=self.state_values,
             )
             self.assert_written()
 
@@ -1165,5 +1187,6 @@ class WriteTaskCase[TaskT: Task](TaskCase[TaskT]):
                 task_key=self.tsk.key,
                 command_values=self.command_values,
                 state_keys=self._state_keys(self.tsk),
+                state_values=self.state_values,
             )
             self.assert_written()

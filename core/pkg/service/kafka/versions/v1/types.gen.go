@@ -18,8 +18,8 @@ import (
 	"strconv"
 
 	icd "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
+	cluster "github.com/synnaxlabs/synnax/pkg/service/kafka/cluster/versions/v0"
 	v0 "github.com/synnaxlabs/synnax/pkg/service/kafka/versions/v0"
-	device "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions/v1"
 	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v4"
 	"github.com/synnaxlabs/x/validate"
 	vmsgpack "github.com/vmihailenco/msgpack/v5"
@@ -124,8 +124,8 @@ func (in InlineRead) Validate() error {
 // of ICD messages into channels.
 type ReadConfig struct {
 	task.PersistConfig
-	// Device is the key of the Kafka cluster device to consume from.
-	Device device.Key `json:"device" msgpack:"device"`
+	// Device is the key of the Kafka cluster to consume from, if any.
+	Device *cluster.Key `json:"device,omitzero" msgpack:"device,omitempty"`
 	// Group is the consumer group the task joins. Empty derives the group from the task
 	// key.
 	Group string `json:"group" msgpack:"group"`
@@ -258,8 +258,8 @@ func (in InlineWrite) Validate() error {
 // target to its topic.
 type WriteConfig struct {
 	task.StartConfig
-	// Device is the key of the Kafka cluster device to produce to.
-	Device device.Key `json:"device" msgpack:"device"`
+	// Device is the key of the Kafka cluster to produce to, if any.
+	Device *cluster.Key `json:"device,omitzero" msgpack:"device,omitempty"`
 	// Targets contains the topics and ICD messages to produce.
 	Targets []WriteTarget `json:"targets" msgpack:"targets"`
 	// Inline holds the channels of a config from before ICDs. A write moves them into a

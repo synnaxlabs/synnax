@@ -7,13 +7,15 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-"""Fakes of `gh` and Vercel Blob for tests that run repository scripts."""
+"""Fakes of `gh` and Vercel Blob, and scratch Git repositories, for tests that run
+repository scripts."""
 
 import json
 import subprocess
 import sys
 import threading
 import urllib.parse
+from collections.abc import Mapping
 from dataclasses import dataclass
 from fnmatch import fnmatchcase
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -24,6 +26,22 @@ _ROUTES = "routes.json"
 _CALLS = "calls.jsonl"
 _FAILURES = "failures.json"
 _INPUTS = "inputs.jsonl"
+_SEQUENCES = "sequences.json"
+_FAIL = "__fake_gh_fail__"
+
+
+def git(cwd: Path, *args: str, env: Mapping[str, str] | None = None) -> str:
+    """Runs git in cwd, checks that it succeeds, and returns its stripped output."""
+    return subprocess.run(
+        ["git", *args], cwd=cwd, env=env, check=True, capture_output=True, text=True
+    ).stdout.strip()
+
+
+def init_repo(path: Path) -> None:
+    """Makes path a Git repository on main with a commit identity."""
+    git(path, "init", "-q", "-b", "main")
+    git(path, "config", "user.email", "ci@synnaxlabs.com")
+    git(path, "config", "user.name", "ci")
 
 
 class FakeGH:
@@ -39,11 +57,14 @@ class FakeGH:
         self._routes: dict[str, list[Any]] = {}
         (self.bin_dir / _ROUTES).write_text("{}")
         (self.bin_dir / _FAILURES).write_text("{}")
+        (self.bin_dir / _SEQUENCES).write_text("{}")
         (self.bin_dir / _CALLS).touch()
         (self.bin_dir / _INPUTS).touch()
         gh = self.bin_dir / "gh"
+        # -I -S skips site-packages, which cuts the start of each call several times
+        # and keeps coverage out of the fake.
         gh.write_text(
-            f'#!/usr/bin/env bash\nexec "{sys.executable}" "{__file__}" '
+            f'#!/usr/bin/env bash\nexec "{sys.executable}" -I -S "{__file__}" '
             f'"{self.bin_dir}" "$@"\n'
         )
         gh.chmod(0o755)
@@ -58,6 +79,21 @@ class FakeGH:
         """
         self._routes[pattern] = list(pages)
         (self.bin_dir / _ROUTES).write_text(json.dumps(self._routes))
+
+    def serve_each(self, pattern: str, *answers: Any) -> None:
+        """Answers each call that matches `pattern` with the next of `answers`, a JSON
+        page or a `FakeGH.failure`. The last answer repeats. A sequence comes before
+        any served route, so calls with the same first two arguments, such as two
+        GraphQL queries, can get different answers.
+        """
+        sequences = json.loads((self.bin_dir / _SEQUENCES).read_text())
+        sequences[pattern] = list(answers)
+        (self.bin_dir / _SEQUENCES).write_text(json.dumps(sequences))
+
+    @staticmethod
+    def failure(message: str) -> dict[str, str]:
+        """An answer for `serve_each` that fails the call, printing `message`."""
+        return {_FAIL: message}
 
     def fail(self, pattern: str, message: str, *, times: int = 1) -> None:
         """Fails the next `times` calls that match `pattern`, printing `message` to
@@ -129,7 +165,10 @@ class FakeBlob:
 
         self._server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.url = f"http://127.0.0.1:{self._server.server_port}"
-        threading.Thread(target=self._server.serve_forever, daemon=True).start()
+        # shutdown waits for the next poll, which comes every 0.5 s by default.
+        threading.Thread(
+            target=self._server.serve_forever, args=(0.01,), daemon=True
+        ).start()
 
     def close(self) -> None:
         self._server.shutdown()
@@ -148,6 +187,21 @@ def _answer(bin_dir: Path, args: list[str]) -> None:
             failures[pattern][1] = times - 1
             (bin_dir / _FAILURES).write_text(json.dumps(failures))
             sys.exit(message)
+    sequences = json.loads((bin_dir / _SEQUENCES).read_text())
+    for pattern, answers in sequences.items():
+        if answers and fnmatchcase(call, pattern):
+            answer = answers[0] if len(answers) == 1 else answers.pop(0)
+            (bin_dir / _SEQUENCES).write_text(json.dumps(sequences))
+            if isinstance(answer, dict) and _FAIL in answer:
+                sys.exit(answer[_FAIL])
+            expression = args[args.index("--jq") + 1] if "--jq" in args else "."
+            subprocess.run(
+                ["jq", "-r", expression],
+                input=json.dumps(answer),
+                text=True,
+                check=True,
+            )
+            return
     for pattern, pages in json.loads((bin_dir / _ROUTES).read_text()).items():
         if fnmatchcase(call, pattern):
             expression = args[args.index("--jq") + 1] if "--jq" in args else "."

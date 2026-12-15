@@ -97,6 +97,8 @@ func (s *Schematic) Patch(c patch.Cursor) error {
 		return patch.OptionalValue(&s.Group, c.Next())
 	case "project":
 		return patch.OptionalValue(&s.Project, c.Next())
+	case "ends":
+		return patch.OptionalValue(&s.Ends, c.Next())
 	default:
 		return c.UnknownField()
 	}
@@ -146,6 +148,26 @@ func (sb *StateBinding) Patch(c patch.Cursor) error {
 
 // PatchKey returns the key that paths name the value by in a list.
 func (sb *StateBinding) PatchKey() string { return sb.Key }
+
+// Patch applies the path action at c, which is not done, to the value.
+func (w *Wall) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "kind":
+		return patch.Value(&w.Kind, c.Next())
+	case "outline":
+		if c = c.Next(); c.Done() {
+			return patch.Value(&w.Outline, c)
+		}
+		return w.Outline.Patch(c)
+	case "dimensions":
+		if c = c.Next(); c.Done() {
+			return patch.Value(&w.Dimensions, c)
+		}
+		return w.Dimensions.Patch(c)
+	default:
+		return c.UnknownField()
+	}
+}
 
 // Patch applies the path action at c, which is not done, to the value.
 func (ec *EdgeConfig) Patch(c patch.Cursor) error {
@@ -1872,6 +1894,19 @@ func (tnc *TankNodeConfig) Patch(c patch.Cursor) error {
 		return tnc.Dimensions.Patch(c)
 	case "border_radius":
 		return patch.OptionalValue(&tnc.BorderRadius, c.Next())
+	case "shape":
+		return patch.OptionalValue(&tnc.Shape, c.Next())
+	case "heads":
+		return patch.OptionalValue(&tnc.Heads, c.Next())
+	case "supports":
+		return patch.OptionalValue(&tnc.Supports, c.Next())
+	case "nozzles":
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&tnc.Nozzles, c, func(def *TankNodeConfig) {
+				tnc.Nozzles = def.Nozzles
+			})
+		}
+		return patch.Map(&tnc.Nozzles, c)
 	case "caret_visible":
 		return patch.Value(&tnc.CaretVisible, c.Next())
 	case "scale_visible":
@@ -1880,6 +1915,8 @@ func (tnc *TankNodeConfig) Patch(c patch.Cursor) error {
 		return patch.Defaulted(&tnc.Side, c.Next(), func(def *TankNodeConfig) {
 			tnc.Side = def.Side
 		})
+	case "ends":
+		return patch.OptionalValue(&tnc.Ends, c.Next())
 	default:
 		return c.UnknownField()
 	}
@@ -1890,6 +1927,16 @@ func (gbnc *GroupBoxNodeConfig) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "name":
 		return patch.Value(&gbnc.Name, c.Next())
+	case "wall":
+		if c = c.Next(); c.Done() || gbnc.Wall == nil {
+			return patch.OptionalValue(&gbnc.Wall, c)
+		}
+		next := *gbnc.Wall
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		gbnc.Wall = &next
+		return nil
 	default:
 		return c.UnknownField()
 	}
@@ -1922,6 +1969,8 @@ func (snc *SymbolNodeConfig) Patch(c patch.Cursor) error {
 			return patch.Value(&snc.Spec, c)
 		}
 		return snc.Spec.Patch(c)
+	case "ends":
+		return patch.OptionalValue(&snc.Ends, c.Next())
 	case "color":
 		if c = c.Next(); c.Done() || snc.Color == nil {
 			return patch.OptionalValue(&snc.Color, c)

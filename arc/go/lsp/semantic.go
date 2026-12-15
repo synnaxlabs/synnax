@@ -11,6 +11,8 @@ package lsp
 
 import (
 	"context"
+	"strings"
+	"unicode/utf16"
 	"unicode/utf8"
 
 	"github.com/antlr4-go/antlr/v4"
@@ -18,6 +20,8 @@ import (
 	"github.com/synnaxlabs/arc/literal"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
+	"github.com/synnaxlabs/arc/text"
+	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/lsp"
 	"github.com/synnaxlabs/x/set"
 	"go.lsp.dev/protocol"
@@ -87,6 +91,7 @@ func (s *Server) SemanticTokensFull(
 	}
 	tokens := extractSemanticTokens(
 		ctx,
+		doc.Content,
 		doc.tokens.of(doc.Content).tokens,
 		doc.IR,
 		s.parserConfig(),
@@ -94,13 +99,16 @@ func (s *Server) SemanticTokensFull(
 	return &protocol.SemanticTokens{Data: tokens}, nil
 }
 
+// extractSemanticTokens returns the encoded semantic tokens of allTokens, the tokens of
+// content.
 func extractSemanticTokens(
 	ctx context.Context,
+	content string,
 	allTokens []antlr.Token,
 	docIR ir.IR,
 	cfg parser.Config,
 ) []uint32 {
-	importIdents := importContextIdents(allTokens)
+	importIdents := text.ImportNames(allTokens)
 	channels := pathChannelIdents(ctx, allTokens, importIdents, docIR)
 	var tokens []lsp.Token
 	// Track prev/next token types so classifyToken can handle qualified names (e.g.,
@@ -115,6 +123,10 @@ func extractSemanticTokens(
 			continue
 		}
 		if isRoutingKey(allTokens, i) {
+			continue
+		}
+		if isArgumentName(allTokens, i) {
+			tokens = appendTokenPerLine(tokens, t, semanticTokenTypeParameter)
 			continue
 		}
 		if channels.Contains(i) {
@@ -137,7 +149,7 @@ func extractSemanticTokens(
 			t,
 			prevType,
 			nextType,
-			calleeAt(allTokens, i),
+			text.CalleeAt(allTokens, i),
 			importIdents.Contains(i),
 			docIR,
 			qualifier,
@@ -147,7 +159,39 @@ func extractSemanticTokens(
 		}
 		tokens = appendTokenPerLine(tokens, t, *tokenType)
 	}
+	toUTF16(tokens, content)
 	return lsp.EncodeSemanticTokens(tokens)
+}
+
+// toUTF16 converts the columns and lengths of tokens from the runes of content, as
+// ANTLR counts them, to the UTF-16 units that LSP clients count.
+func toUTF16(tokens []lsp.Token, content string) {
+	var (
+		lines = strings.Split(content, "\n")
+		line  = -1
+		runes []rune
+	)
+	for i := range tokens {
+		t := &tokens[i]
+		if int(t.Line) >= len(lines) {
+			continue
+		}
+		if int(t.Line) != line {
+			line, runes = int(t.Line), []rune(lines[t.Line])
+		}
+		start := min(int(t.StartChar), len(runes))
+		end := min(start+int(t.Length), len(runes))
+		t.StartChar = utf16Len(runes[:start])
+		t.Length = utf16Len(runes[start:end])
+	}
+}
+
+func utf16Len(runes []rune) uint32 {
+	var n uint32
+	for _, r := range runes {
+		n += uint32(utf16.RuneLen(r))
+	}
+	return n
 }
 
 // pathChannelIdents returns the index of each identifier of a dotted name in tokens
@@ -162,17 +206,17 @@ func pathChannelIdents(
 		return nil
 	}
 	var out set.Set[int]
-	for _, p := range barePaths(tokens, imports) {
-		first := tokens[p.idents[0]]
+	for _, p := range text.Paths(tokens, imports) {
+		first := tokens[p.Idents[0]]
 		scope := symbol.ScopeAt(docIR.Symbols, first.GetLine(), first.GetColumn())
-		sym, err := scope.ResolveName(ctx, p.name, symbol.WithoutUsageTracking)
+		sym, err := scope.ResolveName(ctx, p.Name, symbol.WithoutUsageTracking)
 		if err != nil || sym.Kind != symbol.KindChannel {
 			continue
 		}
 		if out == nil {
 			out = make(set.Set[int])
 		}
-		out.Add(p.idents...)
+		out.Add(p.Idents...)
 	}
 	return out
 }
@@ -194,110 +238,43 @@ func isRoutingKey(tokens []antlr.Token, i int) bool {
 	return false
 }
 
-// importContextIdents returns the token indexes that name modules inside an
-// `import` statement (path heads, dotted path tails, and aliases — in both
-// bare and parenthesized block form). The IMPORT keyword itself is excluded.
-// Indexes are into the original tokens slice; the scan skips hidden-channel
-// tokens (whitespace, comments) so it isn't fooled by the WS that separates
-// `import` from the first module name.
-func importContextIdents(tokens []antlr.Token) set.Set[int] {
-	out := make(set.Set[int])
-	visible := defaultChannelTokens(tokens)
-	for vi := 0; vi < len(visible); vi++ {
-		if visible[vi].tt != parser.ArcLexerIMPORT {
-			continue
-		}
-		vi++
-		if vi >= len(visible) {
-			break
-		}
-		if visible[vi].tt == parser.ArcLexerLPAREN {
-			vi = addImportBlockIdents(visible, vi+1, out) - 1
-			continue
-		}
-		vi = addBareImportIdents(visible, vi, out) - 1
+// isArgumentName reports whether the token at i names an argument of a call, as
+// `period` in `interval(period=1s)`.
+func isArgumentName(tokens []antlr.Token, i int) bool {
+	if tokens[i].GetTokenType() != parser.ArcLexerIDENTIFIER {
+		return false
 	}
-	return out
-}
-
-// indexedToken is the type of a token and its index into the full token slice.
-type indexedToken struct {
-	idx int
-	tt  int
-}
-
-func defaultChannelTokens(tokens []antlr.Token) []indexedToken {
-	visible := make([]indexedToken, 0, len(tokens))
-	for i, t := range tokens {
-		if t.GetChannel() != antlr.TokenDefaultChannel {
+	next := -1
+	for j := i + 1; j < len(tokens) && next < 0; j++ {
+		if tokens[j].GetChannel() == antlr.TokenDefaultChannel {
+			next = tokens[j].GetTokenType()
+		}
+	}
+	if next != parser.ArcLexerASSIGN {
+		return false
+	}
+	// A comma also separates stage items, so require the parentheses of a call.
+	depth, first := 0, true
+	for j := i - 1; j >= 0; j-- {
+		if tokens[j].GetChannel() != antlr.TokenDefaultChannel {
 			continue
 		}
-		visible = append(visible, indexedToken{i, t.GetTokenType()})
-	}
-	return visible
-}
-
-// addImportBlockIdents adds the module names of the parenthesized import block whose
-// contents start at vi, and returns the index after its closing paren.
-func addImportBlockIdents(visible []indexedToken, vi int, out set.Set[int]) int {
-	depth := 1
-	for vi < len(visible) && depth > 0 {
-		switch visible[vi].tt {
-		case parser.ArcLexerLPAREN:
+		tt := tokens[j].GetTokenType()
+		if first && tt != parser.ArcLexerLPAREN && tt != parser.ArcLexerCOMMA {
+			return false
+		}
+		first = false
+		switch tt {
+		case parser.ArcLexerRPAREN, parser.ArcLexerRBRACE, parser.ArcLexerRBRACKET:
 			depth++
-		case parser.ArcLexerRPAREN:
+		case parser.ArcLexerLPAREN, parser.ArcLexerLBRACE, parser.ArcLexerLBRACKET:
+			if depth == 0 {
+				return tt == parser.ArcLexerLPAREN
+			}
 			depth--
-		case parser.ArcLexerIDENTIFIER, parser.ArcLexerAUTHORITY:
-			out.Add(visible[vi].idx)
-		}
-		vi++
-	}
-	return vi
-}
-
-// addBareImportIdents adds the module names of the bare import that starts at vi,
-// IDENT|AUTHORITY (DOT IDENT)* (AS IDENT)?, and returns the index after it.
-func addBareImportIdents(visible []indexedToken, vi int, out set.Set[int]) int {
-	const (
-		expectHead = iota
-		afterHead
-		expectTail
-		expectAlias
-	)
-	state := expectHead
-	for ; vi < len(visible); vi++ {
-		tt := visible[vi].tt
-		switch state {
-		case expectHead:
-			if tt != parser.ArcLexerIDENTIFIER && tt != parser.ArcLexerAUTHORITY {
-				return vi
-			}
-			out.Add(visible[vi].idx)
-			state = afterHead
-		case afterHead:
-			switch tt {
-			case parser.ArcLexerDOT:
-				state = expectTail
-			case parser.ArcLexerAS:
-				state = expectAlias
-			default:
-				return vi
-			}
-		case expectTail:
-			if tt != parser.ArcLexerIDENTIFIER {
-				return vi
-			}
-			out.Add(visible[vi].idx)
-			state = afterHead
-		case expectAlias:
-			if tt != parser.ArcLexerIDENTIFIER {
-				return vi
-			}
-			out.Add(visible[vi].idx)
-			return vi + 1
 		}
 	}
-	return vi
+	return false
 }
 
 // isImportAlias reports whether name is bound as a module alias in the
@@ -321,11 +298,12 @@ func appendTokenPerLine(
 	t antlr.Token,
 	tokenType uint32,
 ) []lsp.Token {
+	start := diagnostics.TokenStart(t)
 	return appendTextTokenPerLine(
 		tokens,
 		t.GetText(),
-		uint32(t.GetLine()-1),
-		uint32(t.GetColumn()),
+		start.Line,
+		start.Character,
 		tokenType,
 	)
 }
@@ -504,11 +482,10 @@ func mapSymbolKind(kind symbol.Kind) *uint32 {
 		tokenType = semanticTokenTypeOutput
 	case symbol.KindChannel:
 		tokenType = SemanticTokenTypeChannel
-	case symbol.KindSequence, symbol.KindStage:
-		// Sequence and stage names share the function highlight: they are
-		// declarations of named, callable scopes, and using the function
-		// color keeps them visually consistent with `func` declarations.
-		tokenType = SemanticTokenTypeFunction
+	case symbol.KindSequence:
+		tokenType = semanticTokenTypeSequence
+	case symbol.KindStage:
+		tokenType = semanticTokenTypeStage
 	case symbol.KindBlock, symbol.KindLoop:
 		tokenType = semanticTokenTypeBlock
 	case symbol.KindLoopVariable, symbol.KindModule, symbol.KindModuleAlias,
@@ -527,7 +504,7 @@ func mapLexerTokenType(antlrType int) *uint32 {
 		parser.ArcLexerELSE, parser.ArcLexerRETURN,
 		parser.ArcLexerFOR, parser.ArcLexerBREAK, parser.ArcLexerCONTINUE,
 		parser.ArcLexerSEQUENCE, parser.ArcLexerSTAGE,
-		parser.ArcLexerNEXT, parser.ArcLexerAND, parser.ArcLexerOR,
+		parser.ArcLexerNEXT, parser.ArcLexerINLINE, parser.ArcLexerAND, parser.ArcLexerOR,
 		parser.ArcLexerNOT, parser.ArcLexerAUTHORITY,
 		parser.ArcLexerIMPORT, parser.ArcLexerEXPORT, parser.ArcLexerAS:
 		tokenType = SemanticTokenTypeKeyword
@@ -580,7 +557,6 @@ func expandStringToken(
 		return plainStringTokens(t, prefixLen)
 	}
 	e := fmtStrEmitter{
-		ctx:     ctx,
 		docIR:   docIR,
 		cfg:     cfg,
 		text:    text,
@@ -602,7 +578,7 @@ func expandStringToken(
 			textStart+e.bodyOff,
 			semanticTokenTypeStringPlaceholder,
 		)
-		e.emitInner(seg)
+		e.emitInner(ctx, seg)
 		e.emit(textEnd+e.bodyOff, seg.End+e.bodyOff, semanticTokenTypeStringPlaceholder)
 	}
 	e.emit(len(text)-fmtStrDelimLen, len(text), SemanticTokenTypeString)
@@ -633,17 +609,15 @@ func fmtStrSegments(text string) (int, []literal.FmtStrSegment, bool) {
 
 // tokenPositions returns the position of each byte of the text of t, and of its end.
 func tokenPositions(t antlr.Token) []protocol.Position {
-	return textPositions(protocol.Position{
-		Line:      uint32(t.GetLine() - 1),
-		Character: uint32(t.GetColumn()),
-	}, t.GetText())
+	return textPositions(diagnostics.TokenStart(t), t.GetText())
 }
 
 // plainStringTokens colors the prefix of t as a function and the rest as a string.
 func plainStringTokens(t antlr.Token, prefixLen int) []lsp.Token {
 	text := t.GetText()
 	var out []lsp.Token
-	line, col := uint32(t.GetLine()-1), uint32(t.GetColumn())
+	start := diagnostics.TokenStart(t)
+	line, col := start.Line, start.Character
 	if prefixLen > 0 {
 		out = appendTextTokenPerLine(
 			out,
@@ -666,7 +640,6 @@ func plainStringTokens(t antlr.Token, prefixLen int) []lsp.Token {
 // fmtStrEmitter emits the semantic tokens of a format string literal. at holds the
 // source position of each byte of text, and bodyOff is the offset of the body in text.
 type fmtStrEmitter struct {
-	ctx     context.Context
 	docIR   ir.IR
 	cfg     parser.Config
 	text    string
@@ -691,7 +664,7 @@ func (e *fmtStrEmitter) emit(a, b int, tt uint32) {
 // emitInner emits the classified tokens of a placeholder. The placeholder's text has
 // its escapes applied, as the compiler parses it, and Offsets maps each of its bytes
 // back to the source.
-func (e *fmtStrEmitter) emitInner(seg literal.FmtStrSegment) {
+func (e *fmtStrEmitter) emitInner(ctx context.Context, seg literal.FmtStrSegment) {
 	inner := tokenizeContent(seg.Text, e.cfg)
 	runeStart := make([]int, 0, len(seg.Text)+1)
 	for i := range seg.Text {
@@ -716,11 +689,11 @@ func (e *fmtStrEmitter) emitInner(seg literal.FmtStrSegment) {
 		a := e.bodyOff + seg.Offsets[runeStart[it.GetStart()]]
 		b := e.bodyOff + seg.Offsets[runeStart[it.GetStop()+1]]
 		tt := classifyTokenAt(
-			e.ctx,
+			ctx,
 			it,
 			prev,
 			next,
-			calleeAt(inner, i),
+			text.CalleeAt(inner, i),
 			false,
 			e.docIR,
 			int(e.at[a].Line)+1,

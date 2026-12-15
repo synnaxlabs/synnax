@@ -11,6 +11,8 @@ package auth_test
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
 	"sync"
 	"time"
 	"uuid"
@@ -59,11 +61,14 @@ func (c changingPassword) Authenticate(
 var _ = Describe("ServiceConfig", func() {
 	var (
 		cfg   auth.ServiceConfig
-		auths map[auth.Method]auth.Authenticator
+		auths auth.Authenticators
 	)
 	BeforeEach(func(ctx SpecContext) {
-		pw := MustOpen(password.OpenService(ctx, password.ServiceConfig{DB: db}))
-		auths = map[auth.Method]auth.Authenticator{auth.MethodPassword: pw}
+		pw := MustOpen(password.OpenService(ctx, password.ServiceConfig{
+			DB:         db,
+			WeakHashes: new(true),
+		}))
+		auths = auth.Authenticators{Password: pw}
 		cfg = auth.ServiceConfig{
 			DB:                db,
 			Authenticators:    auths,
@@ -107,7 +112,7 @@ var _ = Describe("ServiceConfig", func() {
 			),
 			Entry(
 				"authenticators",
-				func(c *auth.ServiceConfig) { c.Authenticators = nil },
+				func(c *auth.ServiceConfig) { c.Authenticators = auth.Authenticators{} },
 				"authenticators: must not be empty",
 			),
 			Entry(
@@ -129,7 +134,7 @@ var _ = Describe("Service", func() {
 	const idle = time.Hour
 	var (
 		svc            *auth.Service
-		authenticators map[auth.Method]auth.Authenticator
+		authenticators auth.Authenticators
 		pw             *password.Service
 		clock          *timetestutil.Clock
 		idleTimeout    time.Duration
@@ -147,11 +152,14 @@ var _ = Describe("Service", func() {
 		})
 	}
 	BeforeEach(func(ctx SpecContext) {
-		pw = MustOpen(password.OpenService(ctx, password.ServiceConfig{DB: db}))
+		pw = MustOpen(password.OpenService(ctx, password.ServiceConfig{
+			DB:         db,
+			WeakHashes: new(true),
+		}))
 		clock = timetestutil.NewClock(time.Unix(1_700_000_000, 0))
 		idleTimeout = idle
 		holdCheck = 30 * time.Second
-		authenticators = map[auth.Method]auth.Authenticator{auth.MethodPassword: pw}
+		authenticators = auth.Authenticators{Password: pw}
 		alice = subject()
 		username = uuid.New().String()
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -199,7 +207,7 @@ var _ = Describe("Service", func() {
 				svc.NewRetrieve().Where(auth.MatchKeys(session.Key)).Entry(&stored).
 					Exec(ctx, db),
 			).To(Succeed())
-			Expect(stored.Hash).To(HaveLen(32))
+			Expect(stored.Hash).To(HaveLen(49))
 			Expect(stored.Hash).To(Equal(session.Hash))
 			Expect(string(stored.Hash)).ToNot(ContainSubstring(token))
 		})
@@ -213,7 +221,7 @@ var _ = Describe("Service", func() {
 		})
 		Describe("With no authenticator for the method", func() {
 			BeforeEach(func() {
-				authenticators = map[auth.Method]auth.Authenticator{"other": pw}
+				authenticators = auth.Authenticators{APIKey: pw}
 			})
 			It("Should reject the proof", func(ctx SpecContext) {
 				Expect(svc.LogIn(ctx, proof(username, "secret"))).Error().
@@ -225,7 +233,7 @@ var _ = Describe("Service", func() {
 		})
 	})
 	Describe("Methods", func() {
-		BeforeEach(func() { authenticators[auth.MethodAPIKey] = pw })
+		BeforeEach(func() { authenticators.APIKey = pw })
 		It("Should list the accepted methods in order", func() {
 			Expect(svc.Methods()).To(Equal([]auth.Method{
 				auth.MethodAPIKey,
@@ -247,6 +255,47 @@ var _ = Describe("Service", func() {
 			session, token := logIn(ctx)
 			Expect(svc.Authenticate(ctx, token)).To(Equal(session))
 		})
+		Describe("With a SHA-256 hash from an earlier release", func() {
+			var (
+				session auth.Session
+				token   string
+				legacy  []byte
+			)
+			JustBeforeEach(func(ctx SpecContext) {
+				session, token = logIn(ctx)
+				_, secret := MustSucceed2(auth.ParseToken("sys_", token))
+				sum := sha256.Sum256(secret)
+				legacy = sum[:]
+				session.Hash = legacy
+				Expect(gorp.WrapWriter[auth.SessionKey, auth.Session](db).
+					Set(ctx, session)).To(Succeed())
+			})
+			storedHash := func(ctx SpecContext) []byte {
+				GinkgoHelper()
+				var stored auth.Session
+				Expect(svc.NewRetrieve().Where(auth.MatchKeys(session.Key)).
+					Entry(&stored).Exec(ctx, db)).To(Succeed())
+				return stored.Hash
+			}
+			It(
+				"Should accept the token and store its SHA-384 hash",
+				func(ctx SpecContext) {
+					_, secret := MustSucceed2(auth.ParseToken("sys_", token))
+					got := MustSucceed(svc.Authenticate(ctx, token))
+					Expect(got.Hash).To(Equal(auth.HashSecret(secret)))
+					Expect(storedHash(ctx)).To(Equal(auth.HashSecret(secret)))
+					Expect(svc.Authenticate(ctx, token)).To(Equal(got))
+				},
+			)
+			It("Should reject a wrong secret and keep the hash", func(ctx SpecContext) {
+				raw := MustSucceed(base64.RawURLEncoding.DecodeString(token[4:]))
+				raw[len(raw)-1] ^= 1
+				wrong := "sys_" + base64.RawURLEncoding.EncodeToString(raw)
+				Expect(svc.Authenticate(ctx, wrong)).Error().
+					To(MatchError(auth.ErrInvalidToken))
+				Expect(storedHash(ctx)).To(Equal(legacy))
+			})
+		})
 		It("Should end a session whose method is turned off", func(ctx SpecContext) {
 			other := DeferClose(gorp.Wrap(memkv.New()))
 			StartRun(other.Run)
@@ -260,7 +309,8 @@ var _ = Describe("Service", func() {
 			u := user.User{Key: uuid.New(), Name: "subject"}
 			Expect(otherUsers.NewCreate().Entry(&u).Exec(ctx, other)).To(Succeed())
 			otherPw := MustOpen(password.OpenService(ctx, password.ServiceConfig{
-				DB: other,
+				DB:         other,
+				WeakHashes: new(true),
 			}))
 			Expect(other.WithTx(ctx, func(tx gorp.Tx) error {
 				return otherPw.NewWriter(tx).
@@ -268,16 +318,16 @@ var _ = Describe("Service", func() {
 			})).To(Succeed())
 			on := MustSucceed(auth.OpenService(ctx, auth.ServiceConfig{
 				DB: other,
-				Authenticators: map[auth.Method]auth.Authenticator{
-					auth.MethodPassword: otherPw,
+				Authenticators: auth.Authenticators{
+					Password: otherPw,
 				},
 			}))
 			session, token := MustSucceed2(on.LogIn(ctx, proof(username, "secret")))
 			Expect(on.Close()).To(Succeed())
 			off := MustOpen(auth.OpenService(ctx, auth.ServiceConfig{
 				DB: other,
-				Authenticators: map[auth.Method]auth.Authenticator{
-					auth.MethodAPIKey: MustOpen(apikey.OpenService(
+				Authenticators: auth.Authenticators{
+					APIKey: MustOpen(apikey.OpenService(
 						ctx,
 						apikey.ServiceConfig{DB: other},
 					)),
@@ -316,8 +366,8 @@ var _ = Describe("Service", func() {
 		)
 		Describe("With a password that changes during its login", func() {
 			BeforeEach(func() {
-				authenticators = map[auth.Method]auth.Authenticator{
-					auth.MethodPassword: changingPassword{
+				authenticators = auth.Authenticators{
+					Password: changingPassword{
 						Service: pw,
 						change: func(ctx context.Context) {
 							GinkgoHelper()
@@ -492,7 +542,7 @@ var _ = Describe("Service", func() {
 					DB:    db,
 					Clock: clock,
 				}))
-				authenticators[auth.MethodAPIKey] = keys
+				authenticators.APIKey = keys
 			})
 			It("Should end its sessions once the key expires", func(ctx SpecContext) {
 				expires := telem.NewTimeStamp(clock.Now().Add(idle / 2))

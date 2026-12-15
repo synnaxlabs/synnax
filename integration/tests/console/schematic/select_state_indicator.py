@@ -15,6 +15,33 @@ from synnax import enumeration
 from x import random_name
 
 
+def create_state_channel(client: sy.Synnax) -> str:
+    """Creates an indexed channel for a state and returns its name."""
+    name = f"state_channel_{random_name()}"
+    index_ch = create_time_index(client, f"idx_channel_{random_name()}")
+    create_indexed_channel(
+        client, name, data_type=sy.DataType.FLOAT64, index_key=index_ch.key
+    )
+    return name
+
+
+def create_select_and_indicator(
+    schematic: Schematic, channel_name: str, enumeration_name: str
+) -> tuple[Select, StateIndicator]:
+    """Places a Select left of a State Indicator on one channel and enumeration."""
+    select = Select(
+        label="State Control", channel_name=channel_name, enumeration=enumeration_name
+    )
+    schematic.create_symbol(select)
+    select.move(delta_x=-200, delta_y=0)
+    indicator = StateIndicator(
+        label="State Display", channel_name=channel_name, enumeration=enumeration_name
+    )
+    schematic.create_symbol(indicator)
+    indicator.move(delta_x=200, delta_y=0)
+    return select, indicator
+
+
 class SelectStateIndicator(ConsoleCase):
     """Test Select and State Indicator symbols together.
 
@@ -35,14 +62,9 @@ class SelectStateIndicator(ConsoleCase):
     def run(self) -> None:
         console = self.console
         client = self.client
-        CHANNEL_NAME = f"state_channel_{random_name()}"
-        INDEX_NAME = f"idx_channel_{random_name()}"
 
         self.log("Creating channels")
-        index_ch = create_time_index(client, INDEX_NAME)
-        create_indexed_channel(
-            client, CHANNEL_NAME, data_type=sy.DataType.FLOAT64, index_key=index_ch.key
-        )
+        CHANNEL_NAME = create_state_channel(client)
 
         self.states = client.enumerations.create(
             name=f"state_{random_name()}",
@@ -57,23 +79,10 @@ class SelectStateIndicator(ConsoleCase):
         schematic = console.pages.create(Schematic, "select_state_indicator")
         self._cleanup_pages.append(schematic.page_name)
 
-        self.log("Creating Select symbol")
-        select = Select(
-            label="State Control",
-            channel_name=CHANNEL_NAME,
-            enumeration=self.states.name,
+        self.log("Creating Select and State Indicator symbols")
+        select, indicator = create_select_and_indicator(
+            schematic, CHANNEL_NAME, self.states.name
         )
-        schematic.create_symbol(select)
-        select.move(delta_x=-200, delta_y=0)
-
-        self.log("Creating State Indicator symbol")
-        indicator = StateIndicator(
-            label="State Display",
-            channel_name=CHANNEL_NAME,
-            enumeration=self.states.name,
-        )
-        schematic.create_symbol(indicator)
-        indicator.move(delta_x=200, delta_y=0)
 
         schematic.connect_symbols(
             source_symbol=select,

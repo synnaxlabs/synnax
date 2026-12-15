@@ -107,21 +107,18 @@ var _ = Describe("Create and removal overlap", func() {
 		Expect(stop()).To(Succeed())
 		Expect(db.Close()).To(Succeed())
 
-		imageDB, err := cesium.Open(
+		imageDB := MustSucceed(cesium.Open(
 			ctx,
 			"",
 			cesium.WithFS(image),
 			cesium.WithInstrumentation(PanicLogger()),
-		)
-		Expect(err).ToNot(HaveOccurred())
+		))
 		Expect(imageDB.RetrieveChannel(ctx, deleted)).Error().
 			To(MatchError(cesium.ErrChannelNotFound))
-		// The create had not returned, so the channel is whole or absent.
-		if ch, err := imageDB.RetrieveChannel(ctx, created); err == nil {
-			Expect(ch.DataType).To(Equal(telem.TimestampT))
-		} else {
-			Expect(err).To(MatchError(cesium.ErrChannelNotFound))
-		}
+		// The root sync made the directory of the create durable before its metadata,
+		// so Open skips it.
+		Expect(imageDB.RetrieveChannel(ctx, created)).Error().
+			To(MatchError(cesium.ErrMetaInvalid))
 		Expect(imageDB.Close()).To(Succeed())
 	})
 })

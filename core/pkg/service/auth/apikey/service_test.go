@@ -11,6 +11,7 @@ package apikey_test
 
 import (
 	"context"
+	"crypto/sha256"
 	"strings"
 	"time"
 	"uuid"
@@ -25,6 +26,7 @@ import (
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/testutil/memkv"
 	xtime "github.com/synnaxlabs/x/time"
 	timetestutil "github.com/synnaxlabs/x/time/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -106,7 +108,7 @@ var _ = Describe("Service", func() {
 			var stored apikey.APIKey
 			Expect(svc.NewRetrieve().Where(apikey.MatchKeys(k.Key)).Entry(&stored).
 				Exec(ctx, db)).To(Succeed())
-			Expect(stored.Hash).To(HaveLen(32))
+			Expect(stored.Hash).To(Equal(k.Hash))
 		})
 		It("Should reject an invalid subject", func(ctx SpecContext) {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -126,6 +128,39 @@ var _ = Describe("Service", func() {
 			))
 		})
 	})
+	Describe("Idempotency", func() {
+		It("Should record the keys of a create in the API key index", func(
+			ctx SpecContext,
+		) {
+			rec := gorp.IdempotencyRecord[apikey.Key]{
+				Keys: []apikey.Key{uuid.New()},
+				Hash: []byte{1},
+			}
+			tx := DeferClose(db.OpenTx())
+			Expect(svc.Idempotency().Set(ctx, tx, "user", "a", rec)).To(Succeed())
+			Expect(svc.Idempotency().Get(tx, "user", "a")).To(Equal(rec))
+		})
+	})
+
+	Describe("Delete", func() {
+		It("Should remove the data that a keyed create stored", func(ctx SpecContext) {
+			k, _ := create(ctx, svc, subject(), "ci")
+			rec := gorp.IdempotencyRecord[apikey.Key]{
+				Keys: []apikey.Key{k.Key},
+				Hash: []byte{1},
+				Data: []byte("sealed"),
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Idempotency().Set(ctx, tx, "user", "a", rec)
+			})).To(Succeed())
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Delete(ctx, k.Key)
+			})).To(Succeed())
+			rec.Data = nil
+			Expect(svc.Idempotency().Get(db, "user", "a")).To(Equal(rec))
+		})
+	})
+
 	Describe("Authenticate", func() {
 		It("Should prove the key's subject and credential", func(ctx SpecContext) {
 			sub := subject()
@@ -141,6 +176,49 @@ var _ = Describe("Service", func() {
 			wrong, _ := MustSucceed2(auth.NewToken("syk_", k.Key))
 			Expect(svc.Authenticate(ctx, proof(wrong))).Error().
 				To(MatchError(auth.ErrInvalidCredentials))
+		})
+		It("Should store the SHA-384 hash of the secret", func(ctx SpecContext) {
+			k, token := create(ctx, svc, subject(), "ci")
+			_, secret := MustSucceed2(auth.ParseToken("syk_", token))
+			Expect(k.Hash).To(Equal(auth.HashSecret(secret)))
+		})
+		Describe("With a SHA-256 hash from an earlier release", func() {
+			var (
+				k      apikey.APIKey
+				token  string
+				legacy []byte
+			)
+			BeforeEach(func(ctx SpecContext) {
+				k, token = create(ctx, svc, subject(), "ci")
+				_, secret := MustSucceed2(auth.ParseToken("syk_", token))
+				sum := sha256.Sum256(secret)
+				legacy = sum[:]
+				k.Hash = legacy
+				Expect(gorp.WrapWriter[apikey.Key, apikey.APIKey](db).Set(ctx, k)).
+					To(Succeed())
+			})
+			storedHash := func(ctx SpecContext) []byte {
+				GinkgoHelper()
+				var stored apikey.APIKey
+				Expect(svc.NewRetrieve().Where(apikey.MatchKeys(k.Key)).
+					Entry(&stored).Exec(ctx, db)).To(Succeed())
+				return stored.Hash
+			}
+			It(
+				"Should accept the key and store its SHA-384 hash",
+				func(ctx SpecContext) {
+					_, secret := MustSucceed2(auth.ParseToken("syk_", token))
+					MustSucceed(svc.Authenticate(ctx, proof(token)))
+					Expect(storedHash(ctx)).To(Equal(auth.HashSecret(secret)))
+					MustSucceed(svc.Authenticate(ctx, proof(token)))
+				},
+			)
+			It("Should reject a wrong secret and keep the hash", func(ctx SpecContext) {
+				wrong, _ := MustSucceed2(auth.NewToken("syk_", k.Key))
+				Expect(svc.Authenticate(ctx, proof(wrong))).Error().
+					To(MatchError(auth.ErrInvalidCredentials))
+				Expect(storedHash(ctx)).To(Equal(legacy))
+			})
 		})
 		It("Should reject an unknown key", func(ctx SpecContext) {
 			token, _ := MustSucceed2(auth.NewToken("syk_", uuid.New()))
@@ -215,6 +293,14 @@ var _ = Describe("Service", func() {
 			MustSucceed(svc.Authenticate(ctx, proof(token)))
 			Expect(svc.Version(ctx, db, k.Key)).To(Equal(k.Created))
 		})
+		It("Should not report a key expired before its expiry", func() {
+			clock.Advance(time.Hour - time.Second)
+			Expect(svc.Expired(k)).To(BeFalse())
+		})
+		It("Should report a key expired at its expiry", func() {
+			clock.Advance(time.Hour)
+			Expect(svc.Expired(k)).To(BeTrue())
+		})
 		It("Should reject an expired key", func(ctx SpecContext) {
 			clock.Advance(time.Hour)
 			Expect(svc.Authenticate(ctx, proof(token))).Error().
@@ -253,6 +339,104 @@ var _ = Describe("Service", func() {
 			MustSucceed(svc.Authenticate(ctx, proof(never)))
 		})
 	})
+	Describe("Expires", func() {
+		var now telem.TimeStamp
+		BeforeEach(func() { now = telem.NewTimeStamp(clock.Now()) })
+		Describe("Without a maximum lifetime", func() {
+			It("Should never expire the longest key", func() {
+				Expect(svc.MaxLifetime()).To(Equal(telem.TimeSpan(0)))
+				Expect(svc.Expires(apikey.Expiry{Variant: apikey.LongestExpiry{}})).
+					To(Equal(telem.TimeStampMax))
+			})
+			It("Should read a missing expiry as the longest", func() {
+				Expect(svc.Expires(apikey.Expiry{})).To(Equal(telem.TimeStampMax))
+			})
+			It("Should end a lifetime after it passes", func() {
+				Expect(svc.Expires(apikey.Expiry{
+					Variant: apikey.LifetimeExpiry{Value: 1000 * telem.Day},
+				})).To(Equal(now.Add(1000 * telem.Day)))
+			})
+			It("Should keep a time in the future", func() {
+				at := now.Add(telem.Hour)
+				Expect(svc.Expires(apikey.Expiry{Variant: apikey.AtExpiry{Value: at}})).
+					To(Equal(at))
+			})
+			DescribeTable("Should reject an expiry that is not in the future",
+				func(expiry apikey.Expiry, msg string) {
+					Expect(svc.Expires(expiry)).Error().
+						To(MatchError(ContainSubstring(msg)))
+				},
+				Entry(
+					"a zero lifetime",
+					apikey.Expiry{
+						Variant: apikey.LifetimeExpiry{},
+					},
+					"must be positive",
+				),
+				Entry("a negative lifetime",
+					apikey.Expiry{Variant: apikey.LifetimeExpiry{Value: -telem.Second}},
+					"must be positive",
+				),
+				Entry("a zero time",
+					apikey.Expiry{Variant: apikey.AtExpiry{}}, "must be in the future"),
+			)
+			It("Should reject a time of now", func() {
+				Expect(
+					svc.Expires(apikey.Expiry{Variant: apikey.AtExpiry{Value: now}}),
+				).
+					Error().
+					To(MatchError(ContainSubstring("must be in the future")))
+			})
+		})
+		Describe("With a maximum lifetime", func() {
+			var capped *apikey.Service
+			BeforeEach(func(ctx SpecContext) {
+				other := DeferClose(gorp.Wrap(memkv.New()))
+				StartRun(other.Run)
+				capped = MustOpen(apikey.OpenService(ctx, apikey.ServiceConfig{
+					DB:          other,
+					Clock:       clock,
+					MaxLifetime: telem.Day,
+				}))
+			})
+			It("Should report the maximum lifetime", func() {
+				Expect(capped.MaxLifetime()).To(Equal(telem.Day))
+			})
+			It("Should end the longest key at the maximum lifetime", func() {
+				Expect(capped.Expires(apikey.Expiry{Variant: apikey.LongestExpiry{}})).
+					To(Equal(now.Add(telem.Day)))
+			})
+			It(
+				"Should end a key with a missing expiry at the maximum lifetime",
+				func() {
+					Expect(
+						capped.Expires(apikey.Expiry{}),
+					).To(Equal(now.Add(telem.Day)))
+				},
+			)
+			It("Should accept a lifetime equal to the maximum", func() {
+				Expect(capped.Expires(apikey.Expiry{
+					Variant: apikey.LifetimeExpiry{Value: telem.Day},
+				})).To(Equal(now.Add(telem.Day)))
+			})
+			It("Should reject a lifetime one nanosecond past the maximum", func() {
+				Expect(capped.Expires(apikey.Expiry{
+					Variant: apikey.LifetimeExpiry{Value: telem.Day + 1},
+				})).Error().To(MatchError(ContainSubstring("must be at most")))
+			})
+			It("Should accept a time at the maximum lifetime from now", func() {
+				at := now.Add(telem.Day)
+				Expect(capped.Expires(apikey.Expiry{
+					Variant: apikey.AtExpiry{Value: at},
+				})).To(Equal(at))
+			})
+			It("Should reject a time one nanosecond past the maximum lifetime", func() {
+				Expect(capped.Expires(apikey.Expiry{
+					Variant: apikey.AtExpiry{Value: now.Add(telem.Day + 1)},
+				})).Error().To(MatchError(ContainSubstring("must be at most")))
+			})
+		})
+	})
 	Describe("Subject", func() {
 		It("Should delete every key of a subject when the subject is deleted", func(
 			ctx SpecContext,
@@ -267,6 +451,24 @@ var _ = Describe("Service", func() {
 				Entries(&keys).Exec(ctx, db)).To(Succeed())
 			Expect(keys).To(HaveLen(1))
 			Expect(keys[0].Subject).To(Equal(kept))
+		})
+
+		It("Should remove the data of a key that the subject delete removes", func(
+			ctx SpecContext,
+		) {
+			gone := subject()
+			k, _ := create(ctx, svc, gone, "a")
+			rec := gorp.IdempotencyRecord[apikey.Key]{
+				Keys: []apikey.Key{k.Key},
+				Hash: []byte{1},
+				Data: []byte("sealed"),
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Idempotency().Set(ctx, tx, "user", "a", rec)
+			})).To(Succeed())
+			deleteSubject(ctx, gone)
+			rec.Data = nil
+			Expect(svc.Idempotency().Get(db, "user", "a")).To(Equal(rec))
 		})
 	})
 })

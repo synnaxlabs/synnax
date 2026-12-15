@@ -7,9 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { control, DataType, id, sleep, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { control, DataType, id, sleep, TimeSpan } from "@synnaxlabs/x";
 import { beforeAll, describe, expect, it, test, vi } from "vitest";
 
+import { calculation } from "@/calculation";
 import { channel } from "@/channel";
 import { NotFoundError, PathError, ValidationError } from "@/index";
 import { query } from "@/query";
@@ -505,14 +506,10 @@ describe("Channel", () => {
         dataType: DataType.FLOAT32,
       });
       const rack = await client.racks.create({ name: "test" });
-      const device = await client.devices.create({
-        key: id.create(),
+      const device = await client.modbus.servers.create({
         rack: rack.key,
-        location: "127.0.0.1:502",
         name: "plc",
-        make: "modbus",
-        model: "modbus",
-        properties: {},
+        connection: { transport: "tcp", address: { host: "127.0.0.1" } },
       });
       const task = await rack.createTask({
         name: "read",
@@ -623,25 +620,7 @@ describe("Channel", () => {
       });
     });
 
-    it("should cache the channel as the Core holds it before it resolves", async () => {
-      // A client with no change stream gets no echo of the dispatch.
-      const unstreamed = createTestClient({ cache: false });
-      const ch = await unstreamed.channels.create({
-        name: id.create(),
-        dataType: DataType.INT64,
-        virtual: true,
-        expression: "return 1",
-      });
-      await unstreamed.channels.dispatch(
-        ch.key,
-        channel.set({ path: ["expression"], value: "return 1.5" }),
-      );
-      const cached = unstreamed.channels.store.get(ch.key);
-      expect(cached?.expression).toEqual("return 1.5");
-      expect(cached?.dataType).toEqual(DataType.FLOAT64);
-    });
-
-    it("should keep the cached channel when the Core rejects the actions", async () => {
+    it("should refuse a set of the expression and keep the cached channel", async () => {
       const ch = await client.channels.create({
         name: id.create(),
         dataType: DataType.INT64,
@@ -652,10 +631,13 @@ describe("Channel", () => {
       await expect(
         client.channels.dispatch(
           ch.key,
-          channel.set({ path: ["expression"], value: "" }),
+          channel.set({ path: ["expression"], value: "return 2" }),
         ),
-      ).rejects.toThrow("its expression cannot be empty");
+      ).rejects.toThrow(/expression/);
       expect(client.channels.store.get(ch.key)).toBe(before);
+      expect((await createTestClient().channels.retrieve(ch.key)).expression).toEqual(
+        "return 1",
+      );
     });
   });
   describe("update calculations", () => {
@@ -666,9 +648,11 @@ describe("Channel", () => {
         dataType: DataType.INT64,
         expression: "return 1",
       });
-      await client.channels.dispatch(
-        ch.key,
-        channel.set({ path: ["expression"], value: "return 2" }),
+      const key = ch.payload.calculation;
+      if (key == null) throw new Error("the Core sent no calculation key");
+      await client.calculations.dispatch(
+        key,
+        calculation.setExpression({ expression: "return 2" }),
       );
       const fresh = createTestClient();
       const channelsWithName = await fresh.channels.retrieve([ch.name]);
@@ -716,28 +700,6 @@ describe("Channel", () => {
       }).operations;
       expect(op.resetChannel).toEqual(0);
       expect(op.duration).toEqual(TimeSpan.ZERO);
-    });
-
-    it("parses a crude status time into a TimeStamp", () => {
-      const date = new Date("2026-08-10T00:00:00.000Z");
-      const ch = new channel.Channel({
-        name: "stat",
-        dataType: DataType.FLOAT32,
-        status: { variant: "error", message: "boom", time: date },
-      });
-      expect(ch.status?.time).toBeInstanceOf(TimeStamp);
-      expect(ch.status?.time).toEqual(new TimeStamp(date));
-    });
-
-    it("throws when the status is malformed", () => {
-      expect(
-        () =>
-          new channel.Channel({
-            name: "bad",
-            dataType: DataType.FLOAT32,
-            status: { variant: "not_a_variant" } as never,
-          }),
-      ).toThrow();
     });
   });
 });
@@ -828,7 +790,7 @@ describe("cached reads", () => {
     );
 
     it(
-      "coalesces the status lookups of concurrent calculated retrieves",
+      "reads no status for concurrent calculated retrieves",
       { retry: RECONCILE_RETRY },
       async () => {
         const source = await createVirtual();
@@ -846,20 +808,6 @@ describe("cached reads", () => {
             expression: `return ${source.name} + 1`,
           }),
         ]);
-        // One status request needs both statuses to exist: the calculation
-        // engine only writes them once data flows, so create them directly.
-        await Promise.all(
-          created.map(
-            async ({ key }) =>
-              await client.statuses.set({
-                owner: channel.resourceID(key),
-                name: "Calculation Status",
-                variant: "info",
-                message: "calculating",
-                time: TimeStamp.now(),
-              }),
-          ),
-        );
         const keys = created.map(({ key }) => key);
         const local = createTestClient();
         const count = await countRequests(local);
@@ -868,7 +816,7 @@ describe("cached reads", () => {
         );
         expect(res.map(({ key }) => key)).toEqual(keys);
         expect(retrievesOf(count, keys)).toHaveLength(1);
-        expect(count.to("/status/retrieve")).toHaveLength(1);
+        expect(count.to("/status/retrieve")).toHaveLength(0);
       },
     );
 
@@ -1119,244 +1067,46 @@ describe("cached reads", () => {
       },
     );
   });
+});
 
-  describe("calculated channel cached without a status", () => {
-    // Outlasts the query layer's refetch debounce.
-    const REFETCH_WINDOW = 150;
-    const createCalculated = async () => {
-      const source = await createVirtual();
-      const calc = await client.channels.create({
-        name: `qry_${id.create()}`,
-        dataType: DataType.FLOAT32,
-        virtual: true,
-        expression: `return ${source.name} * 2`,
-      });
-      // The Core clears a new calculated channel's status: let that settle.
-      await sleep.sleep(TimeSpan.milliseconds(500));
-      return calc;
-    };
-
-    const setStatus = async (calc: channel.Channel, message: string) =>
-      await client.statuses.set({
-        owner: channel.resourceID(calc.key),
-        name: calc.name,
-        variant: "error",
-        message,
-        time: TimeStamp.now(),
-      });
-
-    const createCalculatedWithStatus = async () => {
-      const calc = await createCalculated();
-      await setStatus(calc, "invalid expression");
-      return calc;
-    };
-
-    const createCalculatedWithoutStatus = async () => {
-      const calc = await createCalculated();
-      const held = await client.statuses.retrieve({
-        owners: [channel.resourceID(calc.key)],
-      });
-      await client.statuses.delete(held.map((s) => s.key));
-      return calc;
-    };
-
-    it("should fetch the status after a status-free fetch", async () => {
-      const calc = await createCalculatedWithStatus();
-      const local = createTestClient();
-      await local.channels.retrieve([calc.key]);
-      expect(local.channels.watch(calc.key).getCached()).toBeUndefined();
-      const retrieved = await local.channels.retrieve(calc.key);
-      expect(retrieved.status?.message).toBe("invalid expression");
-      expect(
-        expectLive(local.channels.watch(calc.key).getCached()).status?.message,
-      ).toBe("invalid expression");
+describe("calculation edits of a calculated channel", () => {
+  it("should reach a client that holds the channel in its cache", async () => {
+    const local = createTestClient();
+    // The local client must stream before the edit, or it misses the edit's broadcast.
+    await local.connect();
+    await waitForStreamLive(local.connection);
+    const source = await local.channels.create({
+      name: id.create(),
+      dataType: DataType.FLOAT32,
+      virtual: true,
     });
-
-    it("should fetch the status after a channel arrives on the stream", async () => {
-      const calc = await createCalculatedWithStatus();
-      const local = createTestClient();
-      await local.connect();
-      await waitForStreamLive(local.connection);
-      const seen: (channel.Status | undefined)[] = [];
-      const stop = local.channels.watch(calc.key).onChange((cached) => {
-        if (query.isLive(cached)) seen.push(cached.status);
-      });
-      try {
-        await client.channels.rename(calc.key, `qry_${id.create()}`);
-        await expect.poll(() => seen.at(-1)?.message).toBe("invalid expression");
-        expect(seen.every((st) => st != null)).toBe(true);
-      } finally {
-        stop();
-      }
+    const ch = await local.channels.create({
+      name: id.create(),
+      dataType: DataType.FLOAT32,
+      virtual: true,
+      expression: `return ${source.name} * 2`,
     });
-
-    it("should fetch the status for a subscriber with no fetch", async () => {
-      const calc = await createCalculatedWithStatus();
-      const local = createTestClient();
-      await local.channels.retrieve([calc.key]);
-      const seen: (channel.Status | undefined)[] = [];
-      const stop = local.channels.watch(calc.key).onChange((cached) => {
-        if (query.isLive(cached)) seen.push(cached.status);
-      });
-      try {
-        await expect.poll(() => seen.at(-1)?.message).toBe("invalid expression");
-        expect(seen.every((st) => st != null)).toBe(true);
-      } finally {
-        stop();
-      }
-    });
-
-    it("should hold the status through the grace window", async () => {
-      const calc = await createCalculatedWithStatus();
-      const local = createTestClient();
-      await local.channels.retrieve([calc.key]);
-      const stop = local.channels.watch(calc.key).onChange(() => {});
+    // A watch makes the cache hold the calculated channel.
+    const stop = local.channels.watch(ch.key).onChange(() => {});
+    try {
+      await local.channels.retrieve(ch.key);
+      const operations: channel.Operation[] = [
+        { type: "avg", resetChannel: 0, duration: TimeSpan.seconds(5) },
+      ];
+      const key = ch.payload.calculation;
+      if (key == null) throw new Error("the Core sent no calculation key");
+      await remote.calculations.dispatch(
+        key,
+        calculation.set({
+          path: ["operations"],
+          value: [{ type: "avg", duration: TimeSpan.seconds(5) }],
+        }),
+      );
+      await expect
+        .poll(() => expectLive(local.channels.watch(ch.key).getCached()).operations)
+        .toEqual(operations);
+    } finally {
       stop();
-      const retrieved = await local.channels.retrieve(calc.key);
-      expect(retrieved.status?.message).toBe("invalid expression");
-    });
-
-    it(
-      "should cost one fetch for a query with no status row",
-      { retry: RECONCILE_RETRY },
-      async () => {
-        const calc = await createCalculatedWithoutStatus();
-        const local = createTestClient();
-        await local.channels.retrieve([calc.key]);
-        const count = await countRequests(local);
-        const stop = local.channels.watch(calc.key).onChange(() => {});
-        try {
-          const retrieved = await local.channels.retrieve(calc.key);
-          expect(retrieved.status).toBeUndefined();
-          await local.channels.retrieve(calc.key);
-          const cached = expectLive(local.channels.watch(calc.key).getCached());
-          expect(cached.key).toBe(calc.key);
-          expect(cached.status).toBeUndefined();
-          await sleep.sleep(TimeSpan.milliseconds(REFETCH_WINDOW));
-          expect(count.to("/status/retrieve")).toHaveLength(1);
-          expect(retrievesOf(count, [calc.key])).toEqual([]);
-        } finally {
-          stop();
-        }
-      },
-    );
-
-    it("should cost one fetch for a list", { retry: RECONCILE_RETRY }, async () => {
-      const calcs = await Promise.all([
-        createCalculatedWithoutStatus(),
-        createCalculatedWithoutStatus(),
-        createCalculatedWithoutStatus(),
-      ]);
-      const keys = calcs.map(({ key }) => key);
-      const local = createTestClient();
-      await local.channels.retrieve(keys);
-      const count = await countRequests(local);
-      const stops = keys.map((key) => local.channels.watch(key).onChange(() => {}));
-      try {
-        await Promise.all(keys.map(async (key) => await local.channels.retrieve(key)));
-        await sleep.sleep(TimeSpan.milliseconds(REFETCH_WINDOW));
-        expect(count.to("/status/retrieve")).toHaveLength(1);
-      } finally {
-        stops.forEach((stop) => stop());
-      }
-    });
-
-    it("should deliver a status written after a fetch found none", async () => {
-      const calc = await createCalculatedWithoutStatus();
-      const local = createTestClient();
-      await local.channels.retrieve([calc.key]);
-      const seen: (channel.Status | undefined)[] = [];
-      const stop = local.channels.watch(calc.key).onChange((cached) => {
-        if (query.isLive(cached)) seen.push(cached.status);
-      });
-      await waitForStreamLive(local.connection);
-      try {
-        await local.channels.retrieve(calc.key);
-        await setStatus(calc, "broken expression");
-        await expect.poll(() => seen.at(-1)?.message).toBe("broken expression");
-      } finally {
-        stop();
-      }
-    });
-
-    it(
-      "should never fetch for a list of plain channels",
-      { retry: RECONCILE_RETRY },
-      async () => {
-        const keys = (
-          await Promise.all([createVirtual(), createVirtual(), createVirtual()])
-        ).map(({ key }) => key);
-        const local = createTestClient();
-        await local.channels.retrieve(keys);
-        const count = await countRequests(local);
-        const stops = keys.map((key) => local.channels.watch(key).onChange(() => {}));
-        try {
-          for (const key of keys) {
-            expect(expectLive(local.channels.watch(key).getCached()).key).toBe(key);
-            await local.channels.retrieve(key);
-          }
-          await sleep.sleep(TimeSpan.milliseconds(REFETCH_WINDOW));
-          expect(count.to("/status/retrieve")).toHaveLength(0);
-          expect(retrievesOf(count, keys)).toEqual([]);
-        } finally {
-          stops.forEach((stop) => stop());
-        }
-      },
-    );
-  });
-
-  describe("statuses", () => {
-    const createCalculated = async (): Promise<channel.Channel> => {
-      const source = await createVirtual();
-      const ch = await client.channels.create({
-        name: `qry_${id.create()}`,
-        dataType: DataType.FLOAT32,
-        virtual: true,
-        expression: `return ${source.name} * 2`,
-      });
-      await setStatus(ch.key, "calculating");
-      return ch;
-    };
-
-    const setStatus = async (key: number, message: string): Promise<void> => {
-      await remote.statuses.set({
-        owner: channel.resourceID(key),
-        name: "Calculation Status",
-        variant: "info",
-        message,
-        time: TimeStamp.now(),
-      });
-    };
-
-    it("composes statuses only for a request that includes them", async () => {
-      const ch = await createCalculated();
-      const local = createTestClient();
-      await local.connect();
-      const where = { key: { in: [ch.key] } };
-      const [bare] = await local.channels.retrieve({ where });
-      expect(bare.status).toBeUndefined();
-      const [withStatus] = await local.channels.retrieve({
-        where,
-        includeStatus: true,
-      });
-      expect(withStatus.status?.message).toEqual("calculating");
-    });
-
-    it("delivers a remote status change to a request that includes them", async () => {
-      const ch = await createCalculated();
-      const list = client.channels.watch({
-        where: { key: { in: [ch.key] } },
-        includeStatus: true,
-      });
-      const results: Array<channel.Channel[] | undefined> = [];
-      const off = list.onChange((w) => results.push(w?.records));
-      try {
-        await list.retrieve();
-        await setStatus(ch.key, "done");
-        await expect.poll(() => results.at(-1)?.[0]?.status?.message).toEqual("done");
-      } finally {
-        off();
-      }
-    });
+    }
   });
 });

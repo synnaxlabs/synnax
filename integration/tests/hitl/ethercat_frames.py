@@ -54,9 +54,9 @@ class _Read(TestCase):
         assert self.tsk is not None
         with StatusWatch(self.client, [self.tsk.key]) as watch:
             with self.tsk.run(timeout=START_TIMEOUT):
-                start = sy.TimeStamp.now()
+                start = sy.Timestamp.now()
                 watch.collect(self.DURATION)
-                end = sy.TimeStamp.now()
+                end = sy.Timestamp.now()
         first = self.client.channels.retrieve(self.tsk.config.channels[0].channel)
         index = self.client.channels.retrieve(first.index)
         times = index.read(sy.TimeRange(start, end)).to_numpy()

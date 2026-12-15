@@ -43,7 +43,7 @@ import {
 
 const client = createTestClient();
 
-preloadForms(NI.Task.FORMS);
+await preloadForms(NI.Task.FORMS);
 
 type CreateChannelOverrides = Partial<NI.Task.AIChannel>;
 
@@ -382,7 +382,7 @@ describe("AnalogRead", () => {
     expect(c0.channel).not.toBe(0);
     expect(c1.channel).not.toBe(0);
 
-    const identifier = dev.properties.identifier;
+    const identifier = dev.identifier;
     const dataChannel = await client.channels.retrieve(c0.channel);
     expect(dataChannel.name).toBe(`${identifier}_ai_0`);
     const named = await client.channels.retrieve(c1.channel);
@@ -535,13 +535,13 @@ describe("AnalogRead", () => {
       ],
     });
     const first = await createNIDevice(client, {
-      properties: { hardware: hardware(5) },
+      hardware: hardware(5),
     });
     const devices = [
       first,
       await createNIDevice(client, {
         rack: first.rack,
-        properties: { hardware: hardware(60) },
+        hardware: hardware(60),
       }),
     ];
     const tsk = await createWithHook(
@@ -578,7 +578,7 @@ describe("AnalogRead ports", () => {
   const createDevice = async (rackKey?: rack.Key) =>
     await createNIDevice(client, {
       rack: rackKey,
-      properties: { hardware: createHardware() },
+      hardware: createHardware(),
     });
 
   const renderWith = async (channels: NI.Task.AIChannel[]) =>
@@ -598,7 +598,7 @@ describe("AnalogRead ports", () => {
   const cell = (grid: HTMLElement, name: string) =>
     within(grid).getByRole("button", { name });
 
-  const openPorts = async (dev: NI.Device.Device) => {
+  const openPorts = async (dev: ni.device.Device) => {
     fireEvent.click(await screen.findByText("Ports"));
     return await screen.findByRole("group", { name: `${dev.name} ports` });
   };
@@ -607,7 +607,7 @@ describe("AnalogRead ports", () => {
     const dev = await createDevice();
     await renderWith([createChannel("ai_voltage", 0, { device: dev.key })]);
     await openPorts(dev);
-    const { fontFamily } = getComputedStyle(screen.getByText(dev.location));
+    const { fontFamily } = getComputedStyle(screen.getByText(dev.alias));
     expect(fontFamily).toMatch(/^"?Inter/);
   });
 
@@ -831,6 +831,87 @@ describe("AnalogRead ports", () => {
     expect(fieldInvalid("Minimum value")).toBe(false);
   });
 
+  it("should set the range from a range of the device", async () => {
+    const dev = await createDevice();
+    await renderWith([
+      createChannel("ai_voltage", 0, {
+        device: dev.key,
+        name: "chan_ranged",
+        range: { lower: -10, upper: 10 },
+      }),
+    ]);
+    fireEvent.click(await findChannelListItem("chan_ranged"));
+    await selectFromDropdown("±10 V", "±1 V");
+    const min = screen.getByLabelText<HTMLInputElement>("Minimum value");
+    await waitFor(() => expect(min.value).toBe("-1"));
+    expect(screen.getByLabelText<HTMLInputElement>("Maximum value").value).toBe("1");
+  });
+
+  it("should end a held range with a range of the device", async () => {
+    const dev = await createDevice();
+    const { draft } = await renderWith([
+      createChannel("ai_voltage", 0, {
+        device: dev.key,
+        name: "chan_ranged",
+        range: { lower: -10, upper: 10 },
+      }),
+    ]);
+    // A second client reads the Core, not the cache the form writes to.
+    const reader = createTestClient();
+    const savedRange = async () => {
+      const saved = await reader.tasks.retrieve({
+        key: draft.key,
+        schemas: NI.Task.ANALOG_READ_SCHEMAS,
+      });
+      const [c] = saved.config.channels;
+      assert("range" in c);
+      return [c.range.lower, c.range.upper];
+    };
+    fireEvent.click(await findChannelListItem("chan_ranged"));
+    commitFieldInput(screen.getByLabelText("Minimum value"), "20");
+    await waitFor(() => expect(fieldInvalid("Minimum value")).toBe(true));
+    await selectFromDropdown("Custom", "±1 V");
+    await waitFor(async () => expect(await savedRange()).toEqual([-1, 1]));
+    expect(fieldInvalid("Minimum value")).toBe(false);
+  });
+
+  it("should offer no range of the device to a channel with a custom scale", async () => {
+    const dev = await createDevice();
+    await renderWith([
+      createChannel("ai_voltage", 0, {
+        device: dev.key,
+        name: "chan_scaled",
+        range: { lower: -10, upper: 10 },
+        customScale: {
+          type: "linear",
+          slope: 10,
+          yIntercept: 0,
+          preScaledUnits: "Volts",
+          scaledUnits: "psi",
+        },
+      }),
+    ]);
+    fireEvent.click(await findChannelListItem("chan_scaled"));
+    await screen.findByLabelText("Minimum value");
+    expect(screen.queryByText("Custom")).toBeNull();
+    expect(screen.queryByText("±10 psi")).toBeNull();
+  });
+
+  it("should offer no range of the device to a current through an external shunt", async () => {
+    const dev = await createDevice();
+    await renderWith([
+      createChannel("ai_current", 0, {
+        device: dev.key,
+        name: "chan_shunt",
+        range: { lower: 0, upper: 0.5 },
+        shuntResistorLoc: "External",
+      }),
+    ]);
+    fireEvent.click(await findChannelListItem("chan_shunt"));
+    await screen.findByLabelText("Minimum value");
+    expect(screen.queryByText("Custom")).toBeNull();
+  });
+
   it("should name the values that fit in no range", async () => {
     const dev = await createDevice();
     await renderWith([
@@ -940,7 +1021,7 @@ describe("AnalogRead ports", () => {
       },
     ],
   ])("should not mark a channel %s", async (_, hardware, values) => {
-    const dev = await createNIDevice(client, { properties: { hardware: hardware() } });
+    const dev = await createNIDevice(client, { hardware: hardware() });
     await renderWith([
       createChannel("ai_voltage", 0, {
         device: dev.key,
@@ -958,7 +1039,7 @@ describe("AnalogRead ports", () => {
     const hardware = createHardware();
     const [ai0] = hardware.analogInputs;
     hardware.analogInputs[0] = { ...ai0, types: [...ai0.types, "ai_current"] };
-    return await createNIDevice(client, { properties: { hardware } });
+    return await createNIDevice(client, { hardware });
   };
 
   it("should give a channel switched to current the device's current range", async () => {
@@ -977,7 +1058,7 @@ describe("AnalogRead ports", () => {
 
   it("should give a channel switched to thermocouple a range of 0 to 100", async () => {
     const dev = await createNIDevice(client, {
-      properties: { hardware: createHardware() },
+      hardware: createHardware(),
     });
     await renderWith([
       createChannel("ai_voltage", 0, { device: dev.key, name: "chan_ranged" }),
@@ -1119,7 +1200,7 @@ describe("AnalogRead ports", () => {
   it("should not mark a low sample rate on a device with no minimum", async () => {
     const hardware = createHardware();
     hardware.aiMinRate = undefined;
-    const dev = await createNIDevice(client, { properties: { hardware } });
+    const dev = await createNIDevice(client, { hardware });
     await renderAnalogRead({
       ...NI.Task.ANALOG_READ_SCHEMAS.config.parse({}),
       sampleRate: 0.5,
@@ -1132,7 +1213,7 @@ describe("AnalogRead ports", () => {
   it("should round the displayed minimum rate up to a rate that passes", async () => {
     const hardware = createHardware();
     hardware.aiMinRate = 20e6 / 2 ** 32;
-    const dev = await createNIDevice(client, { properties: { hardware } });
+    const dev = await createNIDevice(client, { hardware });
     await renderAnalogRead({
       ...NI.Task.ANALOG_READ_SCHEMAS.config.parse({}),
       sampleRate: 0.00465661,
@@ -1146,7 +1227,7 @@ describe("AnalogRead ports", () => {
     hardware.aiMinRate = undefined;
     hardware.aiMaxSingleChannelRate = undefined;
     hardware.aiMaxMultiChannelRate = undefined;
-    const dev = await createNIDevice(client, { properties: { hardware } });
+    const dev = await createNIDevice(client, { hardware });
     await renderAnalogRead({
       ...NI.Task.ANALOG_READ_SCHEMAS.config.parse({}),
       sampleRate: 10_000_000,
@@ -1185,7 +1266,7 @@ describe("AnalogRead ports", () => {
         terminalConfigs: [],
         types: [],
       };
-    const dev = await createNIDevice(client, { properties: { hardware } });
+    const dev = await createNIDevice(client, { hardware });
     const { container, draft } = await renderWith([
       createChannel("ai_thermocouple", 8, { device: dev.key }),
       createChannel("ai_voltage", 9, { device: dev.key, terminalConfig: "Diff" }),
@@ -1222,7 +1303,7 @@ describe("AnalogRead ports", () => {
       ...p,
       negative: undefined,
     }));
-    const dev = await createNIDevice(client, { properties: { hardware } });
+    const dev = await createNIDevice(client, { hardware });
     await renderWith([createChannel("ai_voltage", 1, { device: dev.key })]);
     const grid = await openPorts(dev);
     expect(within(grid).getByRole("button", { name: "ai0" })).toBeTruthy();
@@ -1420,7 +1501,7 @@ describe("AnalogRead ports", () => {
       terminalConfigs: [],
       types: [],
     };
-    const dev = await createNIDevice(client, { properties: { hardware } });
+    const dev = await createNIDevice(client, { hardware });
     await renderWith([createChannel("ai_voltage", 8, { device: dev.key })]);
     fireEvent.click(await findDialogTriggerByText("Voltage"));
     expect(await screen.findByText("Thermocouple")).toBeTruthy();
@@ -1442,7 +1523,7 @@ describe("AnalogRead ports", () => {
       ...hardware.analogInputs[8],
       defaultTerminalConfig: undefined,
     };
-    const dev = await createNIDevice(client, { properties: { hardware } });
+    const dev = await createNIDevice(client, { hardware });
     await renderWith([createChannel("ai_voltage", 8, { device: dev.key })]);
     expect(await findDialogTriggerByText("Default")).toBeTruthy();
   });
@@ -1455,7 +1536,7 @@ describe("AnalogRead ports", () => {
       defaultTerminalConfig: "Diff",
       types: ["ai_current"],
     };
-    const dev = await createNIDevice(client, { properties: { hardware } });
+    const dev = await createNIDevice(client, { hardware });
     await renderWith([
       createChannel("ai_current", 0, { device: dev.key }),
       createChannel("ai_voltage", 8, { device: dev.key }),
@@ -1544,7 +1625,7 @@ describe("AnalogRead ports", () => {
 
 describe("AnalogRead disabled channels", () => {
   const createDevice = async () =>
-    await createNIDevice(client, { properties: { hardware: createHardware() } });
+    await createNIDevice(client, { hardware: createHardware() });
 
   const renderWith = async (channels: NI.Task.AIChannel[]) =>
     await renderAnalogRead({
@@ -1552,7 +1633,7 @@ describe("AnalogRead disabled channels", () => {
       channels,
     });
 
-  const openPorts = async (dev: NI.Device.Device) => {
+  const openPorts = async (dev: ni.device.Device) => {
     fireEvent.click(await screen.findByText("Ports"));
     return await screen.findByRole("group", { name: `${dev.name} ports` });
   };
@@ -1677,7 +1758,7 @@ describe("AnalogRead channel names", () => {
       ...NI.Task.ANALOG_READ_SCHEMAS.config.parse({}),
       channels: [createChannel("ai_voltage", 2, { device: dev.key })],
     });
-    const item = await findChannelListItem(`${dev.properties.identifier}_ai_2`);
+    const item = await findChannelListItem(`${dev.identifier}_ai_2`);
     expect(within(item).queryByText("No channel")).toBeNull();
   });
 });

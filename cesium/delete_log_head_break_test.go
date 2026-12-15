@@ -46,12 +46,18 @@ func headComplete(fs xfs.FS) (bool, error) {
 // switchLog commits synced samples of clock in db until the head of log 2 is complete
 // in fs. It commits at once to three quarters of log 1, where the log switches, then
 // one sample per poll, as commits on a memory file system outrun the write of the head.
-// The logs of db must be log.FileSize bytes.
-func switchLog(ctx context.Context, db *cesium.DB, fs xfs.FS, clock cesium.ChannelKey) {
+// The logs of db must be size bytes.
+func switchLog(
+	ctx context.Context,
+	db *cesium.DB,
+	fs xfs.FS,
+	clock cesium.ChannelKey,
+	size int64,
+) {
 	GinkgoHelper()
 	w, commit := openClock(ctx, db, clock)
 	second := telem.TimeStamp(1)
-	for ; second < log.FileSize/4*3/log.BlockSize; second++ {
+	for ; int64(second) < size/4*3/log.BlockSize; second++ {
 		Expect(commit(second)).To(Succeed())
 	}
 	Eventually(func() (bool, error) {
@@ -68,26 +74,18 @@ var _ = Describe("Delete on the pointer log, broken by a head", func() {
 	It("Should close a writer after a reopen that replays a Tombstone over a sealed "+
 		"segment of the head", func(ctx SpecContext) {
 		fs := xfs.NewMem()
-		db, closeDB := breakOpen(ctx, fs, cesium.WithLogFileSize(log.FileSize))
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{
-				Key: breakIdx, IsIndex: true, DataType: telem.TimestampT,
-			},
-			cesium.Channel{
-				Key: breakData, Index: breakIdx, DataType: telem.Int64T,
-			},
-		)).To(Succeed())
+		db, closeDB := breakOpen(ctx, fs)
+		createWithIndex(ctx, db, breakIdx, breakData, telem.Int64T)
 		breakWrite(ctx, db, 10, 11)
 		breakWrite(ctx, db, 20, 21, 22)
-		switchLog(ctx, db, fs, 1_000)
+		switchLog(ctx, db, fs, 1_000, minLogFileSize)
 		Expect(db.DeleteTimeRange(
 			ctx,
 			[]cesium.ChannelKey{breakData},
 			(0 * telem.SecondTS).Range(15*telem.SecondTS),
 		)).To(Succeed())
 		closeDB()
-		db, closeDB = breakOpen(ctx, fs, cesium.WithLogFileSize(log.FileSize))
+		db, closeDB = breakOpen(ctx, fs)
 		Expect(breakValues(ctx, db)).To(Equal([]int64{20, 21, 22}))
 		keys := []cesium.ChannelKey{breakIdx, breakData}
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
@@ -108,18 +106,8 @@ var _ = Describe("Delete on the pointer log, broken by a head", func() {
 	It("Should keep the cuts of a Tombstone that the head of the next log covers",
 		func(ctx SpecContext) {
 			fs := xfs.NewMem()
-			db, closeDB := breakOpen(ctx, fs, cesium.WithLogFileSize(log.FileSize))
-			Expect(db.CreateChannel(
-				ctx,
-				cesium.Channel{
-					Key: breakIdx, IsIndex: true,
-					DataType: telem.TimestampT,
-				},
-				cesium.Channel{
-					Key: breakData, Index: breakIdx,
-					DataType: telem.Int64T,
-				},
-			)).To(Succeed())
+			db, closeDB := breakOpen(ctx, fs)
+			createWithIndex(ctx, db, breakIdx, breakData, telem.Int64T)
 			breakWrite(ctx, db, 10, 11, 12, 13, 14, 15, 16)
 			breakWrite(ctx, db, 20, 21, 22)
 			keys := []cesium.ChannelKey{breakIdx, breakData}
@@ -131,9 +119,9 @@ var _ = Describe("Delete on the pointer log, broken by a head", func() {
 				[]cesium.ChannelKey{breakData},
 				(21 * telem.SecondTS).Range(22*telem.SecondTS),
 			)).To(Succeed())
-			switchLog(ctx, db, fs, 1_000)
+			switchLog(ctx, db, fs, 1_000, minLogFileSize)
 			closeDB()
-			db, closeDB = breakOpen(ctx, fs, cesium.WithLogFileSize(log.FileSize))
+			db, closeDB = breakOpen(ctx, fs)
 			Expect(breakValues(ctx, db)).
 				To(Equal([]int64{10, 11, 15, 16, 20, 22}))
 			Expect(db.DeleteTimeRange(
@@ -143,7 +131,7 @@ var _ = Describe("Delete on the pointer log, broken by a head", func() {
 			Expect(breakValues(ctx, db)).
 				To(Equal([]int64{10, 12, 13, 16, 20, 22}))
 			closeDB()
-			db, closeDB = breakOpen(ctx, fs, cesium.WithLogFileSize(log.FileSize))
+			db, closeDB = breakOpen(ctx, fs)
 			Expect(breakValues(ctx, db)).
 				To(Equal([]int64{10, 12, 13, 16, 20, 22}))
 			closeDB()

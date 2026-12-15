@@ -17,6 +17,7 @@
 
 #include "client/cpp/synnax.h"
 #include "client/cpp/testutil/testutil.h"
+#include "x/cpp/telem/convert.h"
 #include "x/cpp/telem/data_type.h"
 #include "x/cpp/telem/telem.h"
 #include "x/cpp/testutil/testutil.h"
@@ -62,6 +63,26 @@ node::Context make_context() {
         .report_error = [](const x::errors::Error &) {},
         .reserve_stamps = testutil::reserve_stamps(),
     };
+}
+
+/// @brief writes data to the first output of node in alignment domain, stamped at the
+/// offsets from the epoch, and marks the output fresh.
+void write_output(
+    const state::Node &node,
+    x::telem::Series data,
+    const std::vector<x::telem::TimeSpan> &offsets,
+    const std::uint32_t domain = 1
+) {
+    std::vector<x::telem::Timestamp> stamps;
+    stamps.reserve(offsets.size());
+    for (const auto &offset: offsets)
+        stamps.emplace_back(offset);
+    auto time = x::telem::Series(stamps);
+    data.alignment = x::telem::Alignment(domain, 0);
+    time.alignment = x::telem::Alignment(domain, 0);
+    node.output(0) = x::mem::make_local_shared<x::telem::Series>(std::move(data));
+    node.output_time(0) = x::mem::make_local_shared<x::telem::Series>(std::move(time));
+    node.mark_fresh(0);
 }
 
 /// @brief creates an index channel and a channel of the data type that it indexes,
@@ -321,23 +342,13 @@ func double() {val f32} f32 {
     const auto *on_node = find_node_by_type(mod, "on");
     ASSERT_NE(on_node, nullptr);
     auto on_node_state = ASSERT_NIL_P(state->node(on_node->key));
-    auto on_data = x::telem::Series(std::vector{5.0f, 10.0f, 15.0f});
-    on_data.alignment = x::telem::Alignment(1, 0);
-    on_node_state.output(0) = x::mem::make_local_shared<x::telem::Series>(
-        std::move(on_data)
+    write_output(
+        on_node_state,
+        x::telem::Series(std::vector{5.0f, 10.0f, 15.0f}),
+        {1 * x::telem::MICROSECOND,
+         2 * x::telem::MICROSECOND,
+         3 * x::telem::MICROSECOND}
     );
-    auto on_time = x::telem::Series(
-        std::vector{
-            x::telem::TimeStamp(1 * x::telem::MICROSECOND),
-            x::telem::TimeStamp(2 * x::telem::MICROSECOND),
-            x::telem::TimeStamp(3 * x::telem::MICROSECOND)
-        }
-    );
-    on_time.alignment = x::telem::Alignment(1, 0);
-    on_node_state.output_time(0) = x::mem::make_local_shared<x::telem::Series>(
-        std::move(on_time)
-    );
-    on_node_state.mark_fresh(0);
 
     auto node_state = ASSERT_NIL_P(state->node(func_node->key));
     auto func = ASSERT_NIL_P(wasm_mod->func("double"));
@@ -366,7 +377,7 @@ func double() {val f32} f32 {
         std::vector{20.0f}
     );
     on_node_state.output_time(0) = x::mem::make_local_shared<x::telem::Series>(
-        std::vector{x::telem::TimeStamp(4 * x::telem::MICROSECOND)}
+        std::vector{x::telem::Timestamp(4 * x::telem::MICROSECOND)}
     );
     on_node_state.mark_fresh(0);
     ASSERT_NIL(node.next(ctx));
@@ -432,9 +443,9 @@ func double() {val f32} f32 {
 
     auto on_time = x::telem::Series(
         std::vector{
-            x::telem::TimeStamp(1 * x::telem::MICROSECOND),
-            x::telem::TimeStamp(2 * x::telem::MICROSECOND),
-            x::telem::TimeStamp(3 * x::telem::MICROSECOND)
+            x::telem::Timestamp(1 * x::telem::MICROSECOND),
+            x::telem::Timestamp(2 * x::telem::MICROSECOND),
+            x::telem::Timestamp(3 * x::telem::MICROSECOND)
         }
     );
     on_time.alignment = x::telem::Alignment(1, 0);
@@ -532,7 +543,7 @@ struct AddProgram {
     void feed(
         const std::string &source,
         const std::uint32_t domain,
-        const std::vector<x::telem::TimeStamp> &stamps,
+        const std::vector<x::telem::Timestamp> &stamps,
         const std::vector<float> &values
     ) const {
         auto [src, err] = state->node(source);
@@ -573,8 +584,8 @@ struct AddProgram {
     }
 };
 
-std::vector<x::telem::TimeStamp> seconds(const std::vector<int64_t> &values) {
-    std::vector<x::telem::TimeStamp> out;
+std::vector<x::telem::Timestamp> seconds(const std::vector<int64_t> &values) {
+    std::vector<x::telem::Timestamp> out;
     out.reserve(values.size());
     for (const auto v: values)
         out.emplace_back(v * x::telem::SECOND);
@@ -598,8 +609,8 @@ TEST(NodeTest, OmittedChannelHoldsItsLastSample) {
     EXPECT_FLOAT_EQ(p.output()->at<float>(0), 60.0f);
     ASSERT_EQ(p.output_time()->size(), 1);
     EXPECT_EQ(
-        p.output_time()->at<x::telem::TimeStamp>(0),
-        x::telem::TimeStamp(40 * x::telem::SECOND)
+        p.output_time()->at<x::telem::Timestamp>(0),
+        x::telem::Timestamp(40 * x::telem::SECOND)
     );
 }
 
@@ -624,8 +635,8 @@ TEST(NodeTest, OmittedChannelHoldsThroughTwoOmissions) {
     ASSERT_EQ(p.output()->size(), 1);
     EXPECT_FLOAT_EQ(p.output()->at<float>(0), 30.0f);
     EXPECT_EQ(
-        p.output_time()->at<x::telem::TimeStamp>(0),
-        x::telem::TimeStamp(20 * x::telem::SECOND)
+        p.output_time()->at<x::telem::Timestamp>(0),
+        x::telem::Timestamp(20 * x::telem::SECOND)
     );
 
     p.feed("a", 7, seconds({30}), {35});
@@ -633,8 +644,8 @@ TEST(NodeTest, OmittedChannelHoldsThroughTwoOmissions) {
     ASSERT_EQ(p.output()->size(), 1);
     EXPECT_FLOAT_EQ(p.output()->at<float>(0), 40.0f);
     EXPECT_EQ(
-        p.output_time()->at<x::telem::TimeStamp>(0),
-        x::telem::TimeStamp(30 * x::telem::SECOND)
+        p.output_time()->at<x::telem::Timestamp>(0),
+        x::telem::Timestamp(30 * x::telem::SECOND)
     );
 }
 
@@ -696,17 +707,11 @@ func divide_by_zero() {val i32} i32 {
     ASSERT_NE(on_node, nullptr);
 
     auto on_node_state = ASSERT_NIL_P(state->node(on_node->key));
-    auto on_data = x::telem::Series(static_cast<int32_t>(42));
-    on_data.alignment = x::telem::Alignment(1, 0);
-    on_node_state.output(0) = x::mem::make_local_shared<x::telem::Series>(
-        std::move(on_data)
+    write_output(
+        on_node_state,
+        x::telem::Series(static_cast<int32_t>(42)),
+        {1 * x::telem::MICROSECOND}
     );
-    auto on_time = x::telem::Series(x::telem::TimeStamp(1 * x::telem::MICROSECOND));
-    on_time.alignment = x::telem::Alignment(1, 0);
-    on_node_state.output_time(0) = x::mem::make_local_shared<x::telem::Series>(
-        std::move(on_time)
-    );
-    on_node_state.mark_fresh(0);
 
     auto node_state = ASSERT_NIL_P(state->node(func_node->key));
     auto func = ASSERT_NIL_P(wasm_mod->func("divide_by_zero"));
@@ -779,23 +784,13 @@ func reciprocal() {val i32} i32 {
     ASSERT_NE(on_node, nullptr);
 
     auto on_node_state = ASSERT_NIL_P(state->node(on_node->key));
-    auto on_data = x::telem::Series(std::vector<int32_t>{5, 0, 2});
-    on_data.alignment = x::telem::Alignment(1, 0);
-    on_node_state.output(0) = x::mem::make_local_shared<x::telem::Series>(
-        std::move(on_data)
+    write_output(
+        on_node_state,
+        x::telem::Series(std::vector<int32_t>{5, 0, 2}),
+        {1 * x::telem::MICROSECOND,
+         2 * x::telem::MICROSECOND,
+         3 * x::telem::MICROSECOND}
     );
-    auto on_time = x::telem::Series(
-        std::vector{
-            x::telem::TimeStamp(1 * x::telem::MICROSECOND),
-            x::telem::TimeStamp(2 * x::telem::MICROSECOND),
-            x::telem::TimeStamp(3 * x::telem::MICROSECOND),
-        }
-    );
-    on_time.alignment = x::telem::Alignment(1, 0);
-    on_node_state.output_time(0) = x::mem::make_local_shared<x::telem::Series>(
-        std::move(on_time)
-    );
-    on_node_state.mark_fresh(0);
 
     auto node_state = ASSERT_NIL_P(state->node(func_node->key));
     auto func = ASSERT_NIL_P(wasm_mod->func("reciprocal"));
@@ -906,17 +901,7 @@ func passthrough() {val f32} f32 {
     ASSERT_NE(on_node, nullptr);
 
     auto on_node_state = ASSERT_NIL_P(state->node(on_node->key));
-    auto on_data = x::telem::Series(42.0f);
-    on_data.alignment = x::telem::Alignment(1, 0);
-    on_node_state.output(0) = x::mem::make_local_shared<x::telem::Series>(
-        std::move(on_data)
-    );
-    auto on_time = x::telem::Series(x::telem::TimeStamp(1 * x::telem::MICROSECOND));
-    on_time.alignment = x::telem::Alignment(1, 0);
-    on_node_state.output_time(0) = x::mem::make_local_shared<x::telem::Series>(
-        std::move(on_time)
-    );
-    on_node_state.mark_fresh(0);
+    write_output(on_node_state, x::telem::Series(42.0f), {1 * x::telem::MICROSECOND});
 
     auto node_state = ASSERT_NIL_P(state->node(func_node->key));
     auto func = ASSERT_NIL_P(wasm_mod->func("passthrough"));
@@ -1004,7 +989,8 @@ TEST(NodeTest, DispatcherStampsEachSampleOfABatch) {
     ASSERT_NIL(client.channels.create(count_ch));
 
     const std::string source = "sequence main {\n    r := " + count_ch.name +
-                               " + 1\n    r = " + count_ch.name + " + 2\n}";
+                               " + 1\n    r = " + count_ch.name +
+                               " + 2\n}\ntrue => main";
     auto mod = testutil::compile_text(client, source);
     auto str_st = std::make_shared<stl::strings::State>();
     auto channel_st = std::make_shared<stl::channels::State>(
@@ -1063,7 +1049,7 @@ TEST(NodeTest, DispatcherStampsEachSampleOfABatch) {
     auto func = ASSERT_NIL_P(wasm_mod->func(disp_node->type, disp_node->inputs));
     wasm::Node node(mod, *disp_node, std::move(node_state), func, wasm_mod->strings());
 
-    const auto now = x::telem::TimeStamp(50 * sec);
+    const auto now = x::telem::Timestamp(50 * sec);
     auto ctx = make_context();
     ctx.cycle.now = now;
     ctx.reserve_stamps = testutil::reserve_stamps(now);
@@ -1073,9 +1059,9 @@ TEST(NodeTest, DispatcherStampsEachSampleOfABatch) {
     ASSERT_EQ(checker.output(0)->size(), 3);
     const auto &times = checker.output_time(0);
     ASSERT_EQ(times->size(), 3);
-    EXPECT_EQ(times->at<x::telem::TimeStamp>(0), now);
-    EXPECT_EQ(times->at<x::telem::TimeStamp>(1), now + int64_t{1});
-    EXPECT_EQ(times->at<x::telem::TimeStamp>(2), now + int64_t{2});
+    EXPECT_EQ(times->at<x::telem::Timestamp>(0), now);
+    EXPECT_EQ(times->at<x::telem::Timestamp>(1), now + int64_t{1});
+    EXPECT_EQ(times->at<x::telem::Timestamp>(2), now + int64_t{2});
 }
 
 /// @brief nodes with inputs execute on every call to next().
@@ -1117,17 +1103,11 @@ func double() {val i64} i64 {
     ASSERT_NE(on_node, nullptr);
 
     auto on_node_state = ASSERT_NIL_P(state->node(on_node->key));
-    auto on_data = x::telem::Series(static_cast<int64_t>(5));
-    on_data.alignment = x::telem::Alignment(1, 0);
-    on_node_state.output(0) = x::mem::make_local_shared<x::telem::Series>(
-        std::move(on_data)
+    write_output(
+        on_node_state,
+        x::telem::Series(static_cast<int64_t>(5)),
+        {1 * x::telem::MICROSECOND}
     );
-    auto on_time = x::telem::Series(x::telem::TimeStamp(1 * x::telem::MICROSECOND));
-    on_time.alignment = x::telem::Alignment(1, 0);
-    on_node_state.output_time(0) = x::mem::make_local_shared<x::telem::Series>(
-        std::move(on_time)
-    );
-    on_node_state.mark_fresh(0);
 
     auto node_state = ASSERT_NIL_P(state->node(func_node->key));
     auto func = ASSERT_NIL_P(wasm_mod->func("double"));
@@ -1144,17 +1124,12 @@ func double() {val i64} i64 {
     EXPECT_EQ(changed_outputs.size(), 1);
 
     auto on_node_state2 = ASSERT_NIL_P(state->node(on_node->key));
-    auto on_data2 = x::telem::Series(static_cast<int64_t>(10));
-    on_data2.alignment = x::telem::Alignment(2, 0);
-    on_node_state2.output(0) = x::mem::make_local_shared<x::telem::Series>(
-        std::move(on_data2)
+    write_output(
+        on_node_state2,
+        x::telem::Series(static_cast<int64_t>(10)),
+        {2 * x::telem::MICROSECOND},
+        2
     );
-    auto on_time2 = x::telem::Series(x::telem::TimeStamp(2 * x::telem::MICROSECOND));
-    on_time2.alignment = x::telem::Alignment(2, 0);
-    on_node_state2.output_time(0) = x::mem::make_local_shared<x::telem::Series>(
-        std::move(on_time2)
-    );
-    on_node_state2.mark_fresh(0);
 
     changed_outputs.clear();
     ASSERT_NIL(node.next(ctx));
@@ -1327,19 +1302,11 @@ func add_config(x i32){y i32} i32 {
     ASSERT_NE(on_node, nullptr);
 
     auto on_node_state = ASSERT_NIL_P(state->node(on_node->key));
-    auto on_data = x::telem::Series(std::vector<int32_t>{5});
-    on_data.alignment = x::telem::Alignment(1, 0);
-    on_node_state.output(0) = x::mem::make_local_shared<x::telem::Series>(
-        std::move(on_data)
+    write_output(
+        on_node_state,
+        x::telem::Series(std::vector<int32_t>{5}),
+        {1 * x::telem::MICROSECOND}
     );
-    auto on_time = x::telem::Series(
-        std::vector{x::telem::TimeStamp(1 * x::telem::MICROSECOND)}
-    );
-    on_time.alignment = x::telem::Alignment(1, 0);
-    on_node_state.output_time(0) = x::mem::make_local_shared<x::telem::Series>(
-        std::move(on_time)
-    );
-    on_node_state.mark_fresh(0);
 
     auto node_state = ASSERT_NIL_P(state->node(func_node->key));
     auto func = ASSERT_NIL_P(wasm_mod->func("add_config", func_node->inputs));
@@ -1404,19 +1371,11 @@ func multi_config(a i32, b i32){c i32} i32 {
     ASSERT_NE(on_node, nullptr);
 
     auto on_node_state = ASSERT_NIL_P(state->node(on_node->key));
-    auto on_data = x::telem::Series(std::vector<int32_t>{3});
-    on_data.alignment = x::telem::Alignment(1, 0);
-    on_node_state.output(0) = x::mem::make_local_shared<x::telem::Series>(
-        std::move(on_data)
+    write_output(
+        on_node_state,
+        x::telem::Series(std::vector<int32_t>{3}),
+        {1 * x::telem::MICROSECOND}
     );
-    auto on_time = x::telem::Series(
-        std::vector{x::telem::TimeStamp(1 * x::telem::MICROSECOND)}
-    );
-    on_time.alignment = x::telem::Alignment(1, 0);
-    on_node_state.output_time(0) = x::mem::make_local_shared<x::telem::Series>(
-        std::move(on_time)
-    );
-    on_node_state.mark_fresh(0);
 
     auto node_state = ASSERT_NIL_P(state->node(func_node->key));
     auto func = ASSERT_NIL_P(wasm_mod->func("multi_config", func_node->inputs));
@@ -1531,19 +1490,11 @@ func counter() {trigger i64} i64 {
     for (const auto &node: mod.nodes) {
         if (node.type != "on") continue;
         auto on_node_state = ASSERT_NIL_P(state->node(node.key));
-        auto on_data = x::telem::Series(std::vector<int64_t>{1});
-        on_data.alignment = x::telem::Alignment(1, 0);
-        on_node_state.output(0) = x::mem::make_local_shared<x::telem::Series>(
-            std::move(on_data)
+        write_output(
+            on_node_state,
+            x::telem::Series(std::vector<int64_t>{1}),
+            {1 * x::telem::MICROSECOND}
         );
-        auto on_time = x::telem::Series(
-            std::vector{x::telem::TimeStamp(1 * x::telem::MICROSECOND)}
-        );
-        on_time.alignment = x::telem::Alignment(1, 0);
-        on_node_state.output_time(0) = x::mem::make_local_shared<x::telem::Series>(
-            std::move(on_time)
-        );
-        on_node_state.mark_fresh(0);
     }
 
     // Create state and function objects for both counter nodes
@@ -1863,19 +1814,11 @@ func read_chan(ch chan f32){trigger u8} f32 {
     ASSERT_NE(on_node, nullptr);
 
     auto on_node_state = ASSERT_NIL_P(state->node(on_node->key));
-    auto on_data = x::telem::Series(std::vector<uint8_t>{1});
-    on_data.alignment = x::telem::Alignment(1, 0);
-    on_node_state.output(0) = x::mem::make_local_shared<x::telem::Series>(
-        std::move(on_data)
+    write_output(
+        on_node_state,
+        x::telem::Series(std::vector<uint8_t>{1}),
+        {1 * x::telem::MICROSECOND}
     );
-    auto on_time = x::telem::Series(
-        std::vector{x::telem::TimeStamp(1 * x::telem::MICROSECOND)}
-    );
-    on_time.alignment = x::telem::Alignment(1, 0);
-    on_node_state.output_time(0) = x::mem::make_local_shared<x::telem::Series>(
-        std::move(on_time)
-    );
-    on_node_state.mark_fresh(0);
 
     // Set up the function node with config param.
     auto node_state = ASSERT_NIL_P(state->node(func_node->key));
@@ -1906,7 +1849,6 @@ TEST(NodeTest, StringChannelInputConvertedToHandles) {
 
     auto idx_name = make_unique_channel_name("time");
     auto input_name = make_unique_channel_name("str_input");
-    auto output_name = make_unique_channel_name("len_output");
 
     auto index_ch = synnax::channel::Channel{
         .name = idx_name,
@@ -1922,19 +1864,8 @@ TEST(NodeTest, StringChannelInputConvertedToHandles) {
     };
     ASSERT_NIL(client.channels.create(input_ch));
 
-    auto output_idx = synnax::channel::Channel{
-        .name = make_unique_channel_name("out_idx"),
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-    };
-    ASSERT_NIL(client.channels.create(output_idx));
-
-    auto output_ch = synnax::channel::Channel{
-        .name = output_name,
-        .data_type = x::telem::INT64_T,
-        .index = output_idx.key,
-    };
-    ASSERT_NIL(client.channels.create(output_ch));
+    const auto [output_idx, output_ch] = create_indexed_pair(client, "len_output");
+    const auto &output_name = output_ch.name;
 
     const std::string source = R"(
 func str_len() {s str} i64 {
@@ -1968,23 +1899,11 @@ func str_len() {s str} i64 {
     ASSERT_NE(on_node, nullptr);
 
     auto on_node_state = ASSERT_NIL_P(state->node(on_node->key));
-    auto on_data = x::telem::Series(std::vector<std::string>{"hello", "world!", ""});
-    on_data.alignment = x::telem::Alignment(1, 0);
-    on_node_state.output(0) = x::mem::make_local_shared<x::telem::Series>(
-        std::move(on_data)
+    write_output(
+        on_node_state,
+        x::telem::Series(std::vector<std::string>{"hello", "world!", ""}),
+        {1 * x::telem::SECOND, 2 * x::telem::SECOND, 3 * x::telem::SECOND}
     );
-    auto on_time = x::telem::Series(
-        std::vector{
-            x::telem::TimeStamp(1 * x::telem::SECOND),
-            x::telem::TimeStamp(2 * x::telem::SECOND),
-            x::telem::TimeStamp(3 * x::telem::SECOND)
-        }
-    );
-    on_time.alignment = x::telem::Alignment(1, 0);
-    on_node_state.output_time(0) = x::mem::make_local_shared<x::telem::Series>(
-        std::move(on_time)
-    );
-    on_node_state.mark_fresh(0);
 
     auto node_state = ASSERT_NIL_P(state->node(func_node->key));
     auto func = ASSERT_NIL_P(wasm_mod->func("str_len"));
@@ -2059,8 +1978,8 @@ func labeler() {x i64} (label str, value i64) {
     value = x * 2
 }
 )arc" + input_name +
-        " -> labeler() -> {label: \"ok\" -> " + label_out_name + ", value: 0 -> " +
-        value_out_name + "}";
+        " -> labeler() -> {label: " + label_out_name + ", value: " + value_out_name +
+        "}";
 
     auto mod = testutil::compile_text(client, source);
     auto wasm_mod = open_with_stl(mod);
@@ -2087,17 +2006,11 @@ func labeler() {x i64} (label str, value i64) {
     ASSERT_NE(on_node, nullptr);
 
     auto on_node_state = ASSERT_NIL_P(state->node(on_node->key));
-    auto on_data = x::telem::Series(static_cast<int64_t>(5));
-    on_data.alignment = x::telem::Alignment(1, 0);
-    on_node_state.output(0) = x::mem::make_local_shared<x::telem::Series>(
-        std::move(on_data)
+    write_output(
+        on_node_state,
+        x::telem::Series(static_cast<int64_t>(5)),
+        {1 * x::telem::SECOND}
     );
-    auto on_time = x::telem::Series(x::telem::TimeStamp(1 * x::telem::SECOND));
-    on_time.alignment = x::telem::Alignment(1, 0);
-    on_node_state.output_time(0) = x::mem::make_local_shared<x::telem::Series>(
-        std::move(on_time)
-    );
-    on_node_state.mark_fresh(0);
 
     auto node_state = ASSERT_NIL_P(state->node(func_node->key));
     auto func = ASSERT_NIL_P(wasm_mod->func("labeler"));
@@ -2133,7 +2046,6 @@ TEST(NodeTest, StringChannelInputWithQualifiedStringLen) {
 
     auto idx_name = make_unique_channel_name("time");
     auto input_name = make_unique_channel_name("str_input");
-    auto output_name = make_unique_channel_name("len_output");
 
     auto index_ch = synnax::channel::Channel{
         .name = idx_name,
@@ -2149,19 +2061,8 @@ TEST(NodeTest, StringChannelInputWithQualifiedStringLen) {
     };
     ASSERT_NIL(client.channels.create(input_ch));
 
-    auto output_idx = synnax::channel::Channel{
-        .name = make_unique_channel_name("out_idx"),
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-    };
-    ASSERT_NIL(client.channels.create(output_idx));
-
-    auto output_ch = synnax::channel::Channel{
-        .name = output_name,
-        .data_type = x::telem::INT64_T,
-        .index = output_idx.key,
-    };
-    ASSERT_NIL(client.channels.create(output_ch));
+    const auto [output_idx, output_ch] = create_indexed_pair(client, "len_output");
+    const auto &output_name = output_ch.name;
 
     const std::string source = R"(
 func qstr_len() {s str} i64 {
@@ -2194,23 +2095,11 @@ func qstr_len() {s str} i64 {
     ASSERT_NE(on_node, nullptr);
 
     auto on_node_state = ASSERT_NIL_P(state->node(on_node->key));
-    auto on_data = x::telem::Series(std::vector<std::string>{"hello", "world!", ""});
-    on_data.alignment = x::telem::Alignment(1, 0);
-    on_node_state.output(0) = x::mem::make_local_shared<x::telem::Series>(
-        std::move(on_data)
+    write_output(
+        on_node_state,
+        x::telem::Series(std::vector<std::string>{"hello", "world!", ""}),
+        {1 * x::telem::SECOND, 2 * x::telem::SECOND, 3 * x::telem::SECOND}
     );
-    auto on_time = x::telem::Series(
-        std::vector{
-            x::telem::TimeStamp(1 * x::telem::SECOND),
-            x::telem::TimeStamp(2 * x::telem::SECOND),
-            x::telem::TimeStamp(3 * x::telem::SECOND)
-        }
-    );
-    on_time.alignment = x::telem::Alignment(1, 0);
-    on_node_state.output_time(0) = x::mem::make_local_shared<x::telem::Series>(
-        std::move(on_time)
-    );
-    on_node_state.mark_fresh(0);
 
     auto node_state = ASSERT_NIL_P(state->node(func_node->key));
     auto func = ASSERT_NIL_P(wasm_mod->func("qstr_len"));
@@ -2315,7 +2204,6 @@ TEST(NodeTest, DISABLED_StringConcatWithChannelData) {
     auto idx_name = make_unique_channel_name("time");
     auto input_a_name = make_unique_channel_name("str_a");
     auto input_b_name = make_unique_channel_name("str_b");
-    auto output_name = make_unique_channel_name("len_output");
 
     auto index_ch = synnax::channel::Channel{
         .name = idx_name,
@@ -2335,18 +2223,8 @@ TEST(NodeTest, DISABLED_StringConcatWithChannelData) {
         .is_virtual = true,
     };
     ASSERT_NIL(client.channels.create(input_b_ch));
-    auto output_idx = synnax::channel::Channel{
-        .name = make_unique_channel_name("out_idx"),
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-    };
-    ASSERT_NIL(client.channels.create(output_idx));
-    auto output_ch = synnax::channel::Channel{
-        .name = output_name,
-        .data_type = x::telem::INT64_T,
-        .index = output_idx.key,
-    };
-    ASSERT_NIL(client.channels.create(output_ch));
+    const auto [output_idx, output_ch] = create_indexed_pair(client, "len_output");
+    const auto &output_name = output_ch.name;
 
     const std::string source = R"(
 func concat_len() {a str, b str} i64 {
@@ -2382,30 +2260,18 @@ func concat_len() {a str, b str} i64 {
     ASSERT_GE(on_keys.size(), 2);
 
     auto on_a_state = ASSERT_NIL_P(state->node(on_keys[0]));
-    auto on_a_data = x::telem::Series(std::vector<std::string>{"hello"});
-    on_a_data.alignment = x::telem::Alignment(1, 0);
-    on_a_state.output(0) = x::mem::make_local_shared<x::telem::Series>(
-        std::move(on_a_data)
+    write_output(
+        on_a_state,
+        x::telem::Series(std::vector<std::string>{"hello"}),
+        {1 * x::telem::SECOND}
     );
-    auto on_a_time = x::telem::Series(x::telem::TimeStamp(1 * x::telem::SECOND));
-    on_a_time.alignment = x::telem::Alignment(1, 0);
-    on_a_state.output_time(0) = x::mem::make_local_shared<x::telem::Series>(
-        std::move(on_a_time)
-    );
-    on_a_state.mark_fresh(0);
 
     auto on_b_state = ASSERT_NIL_P(state->node(on_keys[1]));
-    auto on_b_data = x::telem::Series(std::vector<std::string>{" world"});
-    on_b_data.alignment = x::telem::Alignment(1, 0);
-    on_b_state.output(0) = x::mem::make_local_shared<x::telem::Series>(
-        std::move(on_b_data)
+    write_output(
+        on_b_state,
+        x::telem::Series(std::vector<std::string>{" world"}),
+        {1 * x::telem::SECOND}
     );
-    auto on_b_time = x::telem::Series(x::telem::TimeStamp(1 * x::telem::SECOND));
-    on_b_time.alignment = x::telem::Alignment(1, 0);
-    on_b_state.output_time(0) = x::mem::make_local_shared<x::telem::Series>(
-        std::move(on_b_time)
-    );
-    on_b_state.mark_fresh(0);
 
     auto node_state = ASSERT_NIL_P(state->node(func_node->key));
     auto func = ASSERT_NIL_P(wasm_mod->func("concat_len"));
@@ -2926,7 +2792,6 @@ TEST(ForLoopTest, DISABLED_StatefulAccumulationAcrossCalls) {
 
     auto idx_name = make_unique_channel_name("time");
     auto trigger_name = make_unique_channel_name("trigger");
-    auto output_name = make_unique_channel_name("output");
 
     auto index_ch = synnax::channel::Channel{
         .name = idx_name,
@@ -2940,18 +2805,8 @@ TEST(ForLoopTest, DISABLED_StatefulAccumulationAcrossCalls) {
         .index = index_ch.key,
     };
     ASSERT_NIL(client.channels.create(trigger_ch));
-    auto output_idx = synnax::channel::Channel{
-        .name = make_unique_channel_name("out_idx"),
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-    };
-    ASSERT_NIL(client.channels.create(output_idx));
-    auto output_ch = synnax::channel::Channel{
-        .name = output_name,
-        .data_type = x::telem::INT64_T,
-        .index = output_idx.key,
-    };
-    ASSERT_NIL(client.channels.create(output_ch));
+    const auto [output_idx, output_ch] = create_indexed_pair(client, "output");
+    const auto &output_name = output_ch.name;
 
     const std::string source = R"(
 func loop_state() {trigger i64} i64 {
@@ -3010,17 +2865,11 @@ func loop_state() {trigger i64} i64 {
     for (const auto &n: mod.nodes) {
         if (n.type != "on") continue;
         auto on_state = ASSERT_NIL_P(state->node(n.key));
-        auto on_data = x::telem::Series(std::vector<int64_t>{1});
-        on_data.alignment = x::telem::Alignment(1, 0);
-        on_state.output(0) = x::mem::make_local_shared<x::telem::Series>(
-            std::move(on_data)
+        write_output(
+            on_state,
+            x::telem::Series(std::vector<int64_t>{1}),
+            {1 * x::telem::MICROSECOND}
         );
-        auto on_time = x::telem::Series(x::telem::TimeStamp(1 * x::telem::MICROSECOND));
-        on_time.alignment = x::telem::Alignment(1, 0);
-        on_state.output_time(0) = x::mem::make_local_shared<x::telem::Series>(
-            std::move(on_time)
-        );
-        on_state.mark_fresh(0);
     }
 
     auto node_state = ASSERT_NIL_P(state->node(func_node->key));
@@ -3033,15 +2882,12 @@ func loop_state() {trigger i64} i64 {
         for (const auto &n: mod.nodes) {
             if (n.type != "on") continue;
             auto on_st = ASSERT_NIL_P(state->node(n.key));
-            auto d = x::telem::Series(std::vector<int64_t>{1});
-            d.alignment = x::telem::Alignment(alignment, 0);
-            on_st.output(0) = x::mem::make_local_shared<x::telem::Series>(std::move(d));
-            auto t = x::telem::Series(x::telem::TimeStamp(1 * x::telem::MICROSECOND));
-            t.alignment = x::telem::Alignment(alignment, 0);
-            on_st.output_time(0) = x::mem::make_local_shared<x::telem::Series>(
-                std::move(t)
+            write_output(
+                on_st,
+                x::telem::Series(std::vector<int64_t>{1}),
+                {1 * x::telem::MICROSECOND},
+                alignment
             );
-            on_st.mark_fresh(0);
         }
     };
 
@@ -3209,7 +3055,7 @@ UnaryRun run_unary(
     ctx.report_error = [&](const x::errors::Error &err) { run.errors.push_back(err); };
     int64_t stamp = 1;
     for (const auto &frame: frames) {
-        std::vector<x::telem::TimeStamp> stamps;
+        std::vector<x::telem::Timestamp> stamps;
         stamps.reserve(frame.size());
         for (size_t i = 0; i < frame.size(); i++)
             stamps.emplace_back(stamp++ * x::telem::MICROSECOND);
@@ -3407,7 +3253,7 @@ const std::vector<x::telem::SampleValue> SAMPLE_VALUES = {
     uint32_t{200},
     uint16_t{300},
     uint8_t{255},
-    x::telem::TimeStamp(42),
+    x::telem::Timestamp(42),
 };
 
 /// @brief it should read each sample of every fixed-width type as Series::at does.
@@ -3459,5 +3305,548 @@ TEST(SampleWriterTest, RefusesAString) {
 TEST(SampleReaderTest, HasNoneForAVariableType) {
     EXPECT_EQ(wasm::reader_for(x::telem::STRING_T), nullptr);
     EXPECT_EQ(wasm::writer_for(x::telem::STRING_T), nullptr);
+}
+
+/// @brief it should report a channel write in a function body that no longer converts
+/// to the data type of its channel, as after the type of the channel changes, and keep
+/// running.
+TEST(NodeTest, NextReportsBodyWriteThatDoesNotConvert) {
+    const auto client = new_test_client();
+    auto index_ch = synnax::channel::Channel{
+        .name = make_unique_channel_name("time"),
+        .data_type = x::telem::TIMESTAMP_T,
+        .is_index = true,
+    };
+    ASSERT_NIL(client.channels.create(index_ch));
+    auto trigger_ch = synnax::channel::Channel{
+        .name = make_unique_channel_name("trigger"),
+        .data_type = x::telem::INT64_T,
+        .index = index_ch.key,
+    };
+    ASSERT_NIL(client.channels.create(trigger_ch));
+    auto valve_ch = synnax::channel::Channel{
+        .name = make_unique_channel_name("valve"),
+        .data_type = x::telem::INT64_T,
+        .index = index_ch.key,
+    };
+    ASSERT_NIL(client.channels.create(valve_ch));
+    const std::string source = "func set_valve() {val i64} {\n    " + valve_ch.name +
+                               " = val\n}\n" + trigger_ch.name + " -> set_valve()";
+    auto mod = testutil::compile_text(client, source);
+    const std::vector<state::ChannelDigest> digests{
+        {index_ch.key, x::telem::TIMESTAMP_T, 0},
+        {trigger_ch.key, x::telem::INT64_T, index_ch.key},
+        {valve_ch.key, x::telem::UINT8_T, index_ch.key, valve_ch.name},
+    };
+    auto channel_st = std::make_shared<stl::channels::State>(digests);
+    auto str_st = std::make_shared<stl::strings::State>();
+    auto series_st = std::make_shared<stl::series::State>();
+    auto var_st = std::make_shared<stl::stateful::Variables>();
+    const auto state = ASSERT_NIL_P(
+        state::State::open(
+            state::Config{
+                .ir = static_cast<const arc::ir::IR &>(mod),
+                .channels = digests,
+            },
+            channel_st,
+            str_st,
+            series_st,
+            var_st
+        )
+    );
+    auto wasm_mod = ASSERT_NIL_P(
+        wasm::Module::open(
+            {.program = mod,
+             .modules = build_stl_modules(channel_st, str_st, series_st, var_st)}
+        )
+    );
+    const auto *on_node = find_node_by_type(mod, "on");
+    ASSERT_NE(on_node, nullptr);
+    auto on_state = ASSERT_NIL_P(state->node(on_node->key));
+    write_output(
+        on_state,
+        x::telem::Series(std::vector<int64_t>{300}),
+        {1 * x::telem::MICROSECOND}
+    );
+    const auto *func_node = find_node_by_type(mod, "set_valve");
+    ASSERT_NE(func_node, nullptr);
+    wasm::Node node(
+        mod,
+        *func_node,
+        ASSERT_NIL_P(state->node(func_node->key)),
+        ASSERT_NIL_P(wasm_mod->func("set_valve")),
+        wasm_mod->strings()
+    );
+    auto ctx = make_context();
+    std::vector<x::errors::Error> errors;
+    ctx.report_error = [&](const x::errors::Error &err) { errors.push_back(err); };
+    ASSERT_NIL(node.next(ctx));
+    ASSERT_EQ(errors.size(), 1);
+    ASSERT_OCCURRED_AS(errors[0], x::telem::OUT_OF_RANGE);
+    EXPECT_EQ(
+        errors[0].data(),
+        "write to channel " + valve_ch.name + " (" + std::to_string(valve_ch.key) +
+            "): value 300 of an int64 series is out of range of uint8"
+    );
+    x::telem::Frame out;
+    state->flush_into(out, x::telem::Timestamp(1000LL * 1000 * 1000 * 1000));
+    EXPECT_FALSE(out.contains(valve_ch.key));
+}
+
+/// @brief it should keep the last value of an output that a call does not write, for
+/// downstream nodes that read it.
+TEST(NodeTest, UnwrittenOutputKeepsItsLastValue) {
+    const auto client = new_test_client();
+    auto [index_ch, input_ch] = create_indexed_pair(client, "input");
+    auto [high_idx, high_ch] = create_indexed_pair(client, "high");
+    auto [low_idx, low_ch] = create_indexed_pair(client, "low");
+    const std::string source = R"(
+func split() {x i64} (high i64, low i64) {
+    if x > 5 {
+        high = x
+    } else {
+        low = x
+    }
+}
+)" + input_ch.name +
+                               " -> split() -> {high: " + high_ch.name +
+                               ", low: " + low_ch.name + "}";
+    auto mod = testutil::compile_text(client, source);
+    auto wasm_mod = ASSERT_NIL_P(wasm::Module::open({.program = mod}));
+    const auto *func_node = find_node_by_type(mod, "split");
+    ASSERT_NE(func_node, nullptr);
+    const auto state = ASSERT_NIL_P(
+        state::State::open(
+            state::Config{
+                .ir = static_cast<const arc::ir::IR &>(mod),
+                .channels =
+                    {{index_ch.key, x::telem::TIMESTAMP_T, 0},
+                     {input_ch.key, x::telem::INT64_T, index_ch.key},
+                     {high_idx.key, x::telem::TIMESTAMP_T, 0},
+                     {high_ch.key, x::telem::INT64_T, high_idx.key},
+                     {low_idx.key, x::telem::TIMESTAMP_T, 0},
+                     {low_ch.key, x::telem::INT64_T, low_idx.key}}
+            },
+            arc::runtime::errors::noop_handler
+        )
+    );
+    const auto *on_node = find_node_by_type(mod, "on");
+    ASSERT_NE(on_node, nullptr);
+    const auto on_state = ASSERT_NIL_P(state->node(on_node->key));
+    auto func = ASSERT_NIL_P(wasm_mod->func("split", func_node->inputs));
+    wasm::Node node(
+        mod,
+        *func_node,
+        ASSERT_NIL_P(state->node(func_node->key)),
+        func,
+        wasm_mod->strings()
+    );
+    size_t high = 0;
+    for (size_t i = 0; i < func_node->outputs.size(); i++)
+        if (func_node->outputs[i].name == "high") high = i;
+    const auto node_state = ASSERT_NIL_P(state->node(func_node->key));
+    auto ctx = make_context();
+
+    write_output(on_state, x::telem::Series(int64_t{7}), {x::telem::SECOND});
+    ASSERT_NIL(node.next(ctx));
+    // A downstream node holds the series it last read.
+    // NOLINTNEXTLINE(performance-unnecessary-copy-initialization): shares ownership.
+    const auto held = node_state.output(high);
+    // NOLINTNEXTLINE(performance-unnecessary-copy-initialization): shares ownership.
+    const auto held_time = node_state.output_time(high);
+    ASSERT_EQ(held->size(), 1);
+
+    write_output(on_state, x::telem::Series(int64_t{2}), {2 * x::telem::SECOND});
+    ASSERT_NIL(node.next(ctx));
+    ASSERT_EQ(held->size(), 1);
+    EXPECT_EQ(held->at<int64_t>(0), 7);
+    ASSERT_EQ(held_time->size(), 1);
+    EXPECT_EQ(
+        held_time->at<x::telem::Timestamp>(0),
+        x::telem::Timestamp(x::telem::SECOND)
+    );
+}
+
+/// @brief it should keep the last value of an output when a call traps on its first
+/// sample.
+TEST(NodeTest, TrapOnFirstSampleKeepsOutputLastValue) {
+    const auto client = new_test_client();
+    auto [index_ch, input_ch] = create_indexed_pair(client, "input");
+    auto [out_idx, out_ch] = create_indexed_pair(client, "output");
+    const std::string source = R"(
+func reciprocal() {x i64} i64 {
+    return 10 / x
+}
+)" + input_ch.name + " -> reciprocal() -> " +
+                               out_ch.name;
+    auto mod = testutil::compile_text(client, source);
+    auto wasm_mod = ASSERT_NIL_P(wasm::Module::open({.program = mod}));
+    const auto *func_node = find_node_by_type(mod, "reciprocal");
+    ASSERT_NE(func_node, nullptr);
+    const auto state = ASSERT_NIL_P(
+        state::State::open(
+            state::Config{
+                .ir = static_cast<const arc::ir::IR &>(mod),
+                .channels =
+                    {{index_ch.key, x::telem::TIMESTAMP_T, 0},
+                     {input_ch.key, x::telem::INT64_T, index_ch.key},
+                     {out_idx.key, x::telem::TIMESTAMP_T, 0},
+                     {out_ch.key, x::telem::INT64_T, out_idx.key}}
+            },
+            arc::runtime::errors::noop_handler
+        )
+    );
+    const auto *on_node = find_node_by_type(mod, "on");
+    ASSERT_NE(on_node, nullptr);
+    const auto on_state = ASSERT_NIL_P(state->node(on_node->key));
+    auto func = ASSERT_NIL_P(wasm_mod->func("reciprocal"));
+    wasm::Node node(
+        mod,
+        *func_node,
+        ASSERT_NIL_P(state->node(func_node->key)),
+        func,
+        wasm_mod->strings()
+    );
+    const auto node_state = ASSERT_NIL_P(state->node(func_node->key));
+    auto ctx = make_context();
+    std::vector<x::errors::Error> errors;
+    ctx.report_error = [&](const x::errors::Error &err) { errors.push_back(err); };
+
+    write_output(on_state, x::telem::Series(int64_t{5}), {x::telem::SECOND});
+    ASSERT_NIL(node.next(ctx));
+    // NOLINTNEXTLINE(performance-unnecessary-copy-initialization): shares ownership.
+    const auto held = node_state.output(0);
+    // NOLINTNEXTLINE(performance-unnecessary-copy-initialization): shares ownership.
+    const auto held_time = node_state.output_time(0);
+    ASSERT_EQ(held->size(), 1);
+
+    write_output(on_state, x::telem::Series(int64_t{0}), {2 * x::telem::SECOND});
+    ASSERT_NIL(node.next(ctx));
+    ASSERT_EQ(errors.size(), 1);
+    ASSERT_EQ(held->size(), 1);
+    EXPECT_EQ(held->at<int64_t>(0), 2);
+    ASSERT_EQ(held_time->size(), 1);
+    EXPECT_EQ(
+        held_time->at<x::telem::Timestamp>(0),
+        x::telem::Timestamp(x::telem::SECOND)
+    );
+}
+
+/// @brief it should keep the last value of an output when the first slice of a batch
+/// traps.
+TEST(NodeTest, BatchTrapInFirstSliceKeepsOutputLastValue) {
+    const auto client = new_test_client();
+    auto [index_ch, input_ch] = create_indexed_pair(client, "input");
+    auto [out_idx, out_ch] = create_indexed_pair(client, "output");
+    const std::string source = R"(
+func reciprocal() {x i64} i64 {
+    return 10 / x
+}
+)" + input_ch.name + " -> reciprocal() -> " +
+                               out_ch.name;
+    auto mod = testutil::compile_text(client, source);
+    auto wasm_mod = ASSERT_NIL_P(wasm::Module::open({.program = mod}));
+    const auto *func_node = find_node_by_type(mod, "reciprocal");
+    ASSERT_NE(func_node, nullptr);
+    const auto state = ASSERT_NIL_P(
+        state::State::open(
+            state::Config{
+                .ir = static_cast<const arc::ir::IR &>(mod),
+                .channels =
+                    {{index_ch.key, x::telem::TIMESTAMP_T, 0},
+                     {input_ch.key, x::telem::INT64_T, index_ch.key},
+                     {out_idx.key, x::telem::TIMESTAMP_T, 0},
+                     {out_ch.key, x::telem::INT64_T, out_idx.key}}
+            },
+            arc::runtime::errors::noop_handler
+        )
+    );
+    const auto *on_node = find_node_by_type(mod, "on");
+    ASSERT_NE(on_node, nullptr);
+    const auto on_state = ASSERT_NIL_P(state->node(on_node->key));
+    auto func = ASSERT_NIL_P(wasm_mod->func("reciprocal"));
+    ASSERT_NE(func.batch(), nullptr);
+    wasm::Node node(
+        mod,
+        *func_node,
+        ASSERT_NIL_P(state->node(func_node->key)),
+        func,
+        wasm_mod->strings()
+    );
+    const auto node_state = ASSERT_NIL_P(state->node(func_node->key));
+    auto ctx = make_context();
+    std::vector<x::errors::Error> errors;
+    ctx.report_error = [&](const x::errors::Error &err) { errors.push_back(err); };
+
+    write_output(
+        on_state,
+        x::telem::Series(std::vector<int64_t>{5, 2}),
+        {x::telem::SECOND, 2 * x::telem::SECOND}
+    );
+    ASSERT_NIL(node.next(ctx));
+    // NOLINTNEXTLINE(performance-unnecessary-copy-initialization): shares ownership.
+    const auto held = node_state.output(0);
+    // NOLINTNEXTLINE(performance-unnecessary-copy-initialization): shares ownership.
+    const auto held_time = node_state.output_time(0);
+    ASSERT_EQ(held->size(), 2);
+
+    write_output(
+        on_state,
+        x::telem::Series(std::vector<int64_t>{0, 5}),
+        {3 * x::telem::SECOND, 4 * x::telem::SECOND}
+    );
+    ASSERT_NIL(node.next(ctx));
+    ASSERT_EQ(errors.size(), 1);
+    EXPECT_EQ(held->values<int64_t>(), (std::vector<int64_t>{2, 5}));
+    ASSERT_EQ(held_time->size(), 2);
+    EXPECT_EQ(
+        held_time->at<x::telem::Timestamp>(1),
+        x::telem::Timestamp(2 * x::telem::SECOND)
+    );
+}
+
+/// @brief it should keep the last value of a string output that a call does not
+/// write.
+TEST(NodeTest, UnwrittenStringOutputKeepsItsLastValue) {
+    const auto client = new_test_client();
+    auto [index_ch, input_ch] = create_indexed_pair(client, "input");
+    auto [out_idx, value_ch] = create_indexed_pair(client, "value");
+    auto label_ch = synnax::channel::Channel{
+        .name = make_unique_channel_name("label"),
+        .data_type = x::telem::STRING_T,
+        .is_virtual = true,
+    };
+    ASSERT_NIL(client.channels.create(label_ch));
+    const std::string source = R"arc(
+func labeler() {x i64} (label str, value i64) {
+    if x > 5 {
+        label = "high"
+    } else {
+        value = x
+    }
+}
+)arc" + input_ch.name +
+                               " -> labeler() -> {label: " + label_ch.name +
+                               ", value: " + value_ch.name + "}";
+    auto mod = testutil::compile_text(client, source);
+    auto wasm_mod = open_with_stl(mod);
+    const auto *func_node = find_node_by_type(mod, "labeler");
+    ASSERT_NE(func_node, nullptr);
+    const auto state = ASSERT_NIL_P(
+        state::State::open(
+            state::Config{
+                .ir = static_cast<const arc::ir::IR &>(mod),
+                .channels =
+                    {{index_ch.key, x::telem::TIMESTAMP_T, 0},
+                     {input_ch.key, x::telem::INT64_T, index_ch.key},
+                     {out_idx.key, x::telem::TIMESTAMP_T, 0},
+                     {label_ch.key, x::telem::STRING_T, 0},
+                     {value_ch.key, x::telem::INT64_T, out_idx.key}}
+            },
+            arc::runtime::errors::noop_handler
+        )
+    );
+    const auto *on_node = find_node_by_type(mod, "on");
+    ASSERT_NE(on_node, nullptr);
+    const auto on_state = ASSERT_NIL_P(state->node(on_node->key));
+    auto func = ASSERT_NIL_P(wasm_mod->func("labeler"));
+    wasm::Node node(
+        mod,
+        *func_node,
+        ASSERT_NIL_P(state->node(func_node->key)),
+        func,
+        wasm_mod->strings()
+    );
+    size_t label = 0;
+    for (size_t i = 0; i < func_node->outputs.size(); i++)
+        if (func_node->outputs[i].name == "label") label = i;
+    const auto node_state = ASSERT_NIL_P(state->node(func_node->key));
+    auto ctx = make_context();
+
+    write_output(on_state, x::telem::Series(int64_t{7}), {x::telem::SECOND});
+    ASSERT_NIL(node.next(ctx));
+    // NOLINTNEXTLINE(performance-unnecessary-copy-initialization): shares ownership.
+    const auto held = node_state.output(label);
+    // NOLINTNEXTLINE(performance-unnecessary-copy-initialization): shares ownership.
+    const auto held_time = node_state.output_time(label);
+    ASSERT_EQ(held->size(), 1);
+
+    write_output(on_state, x::telem::Series(int64_t{2}), {2 * x::telem::SECOND});
+    ASSERT_NIL(node.next(ctx));
+    ASSERT_EQ(held->size(), 1);
+    EXPECT_EQ(held->at<std::string>(0), "high");
+    ASSERT_EQ(held_time->size(), 1);
+}
+
+/// @brief it should keep the values and stamps of each output when a call traps on a
+/// sample after the first.
+TEST(NodeTest, TrapAfterFirstSampleKeepsOutputs) {
+    const auto client = new_test_client();
+    auto [index_ch, input_ch] = create_indexed_pair(client, "input");
+    auto [high_idx, high_ch] = create_indexed_pair(client, "high");
+    auto [low_idx, low_ch] = create_indexed_pair(client, "low");
+    const std::string source = R"(
+func split() {x i64} (high i64, low i64) {
+    high = 10 / x
+    low = x
+}
+)" + input_ch.name +
+                               " -> split() -> {high: " + high_ch.name +
+                               ", low: " + low_ch.name + "}";
+    auto mod = testutil::compile_text(client, source);
+    auto wasm_mod = ASSERT_NIL_P(wasm::Module::open({.program = mod}));
+    const auto *func_node = find_node_by_type(mod, "split");
+    ASSERT_NE(func_node, nullptr);
+    const auto state = ASSERT_NIL_P(
+        state::State::open(
+            state::Config{
+                .ir = static_cast<const arc::ir::IR &>(mod),
+                .channels =
+                    {{index_ch.key, x::telem::TIMESTAMP_T, 0},
+                     {input_ch.key, x::telem::INT64_T, index_ch.key},
+                     {high_idx.key, x::telem::TIMESTAMP_T, 0},
+                     {high_ch.key, x::telem::INT64_T, high_idx.key},
+                     {low_idx.key, x::telem::TIMESTAMP_T, 0},
+                     {low_ch.key, x::telem::INT64_T, low_idx.key}}
+            },
+            arc::runtime::errors::noop_handler
+        )
+    );
+    const auto *on_node = find_node_by_type(mod, "on");
+    ASSERT_NE(on_node, nullptr);
+    const auto on_state = ASSERT_NIL_P(state->node(on_node->key));
+    auto func = ASSERT_NIL_P(wasm_mod->func("split", func_node->inputs));
+    wasm::Node node(
+        mod,
+        *func_node,
+        ASSERT_NIL_P(state->node(func_node->key)),
+        func,
+        wasm_mod->strings()
+    );
+    size_t high = 0;
+    size_t low = 0;
+    for (size_t i = 0; i < func_node->outputs.size(); i++) {
+        if (func_node->outputs[i].name == "high") high = i;
+        if (func_node->outputs[i].name == "low") low = i;
+    }
+    const auto node_state = ASSERT_NIL_P(state->node(func_node->key));
+    auto ctx = make_context();
+    std::vector<x::errors::Error> errors;
+    ctx.report_error = [&](const x::errors::Error &err) { errors.push_back(err); };
+
+    write_output(
+        on_state,
+        x::telem::Series(std::vector<int64_t>{1, 2}),
+        {x::telem::SECOND, 2 * x::telem::SECOND}
+    );
+    ASSERT_NIL(node.next(ctx));
+    // NOLINTNEXTLINE(performance-unnecessary-copy-initialization): shares ownership.
+    const auto held_high = node_state.output(high);
+    // NOLINTNEXTLINE(performance-unnecessary-copy-initialization): shares ownership.
+    const auto held_low = node_state.output(low);
+    // NOLINTNEXTLINE(performance-unnecessary-copy-initialization): shares ownership.
+    const auto held_time = node_state.output_time(high);
+    EXPECT_EQ(held_high->values<int64_t>(), (std::vector<int64_t>{10, 5}));
+
+    write_output(
+        on_state,
+        x::telem::Series(std::vector<int64_t>{5, 0}),
+        {3 * x::telem::SECOND, 4 * x::telem::SECOND}
+    );
+    ASSERT_NIL(node.next(ctx));
+    ASSERT_EQ(errors.size(), 1);
+    EXPECT_NE(errors[0].message().find("at sample 1/2"), std::string::npos);
+    EXPECT_EQ(held_high->values<int64_t>(), (std::vector<int64_t>{10, 5}));
+    EXPECT_EQ(held_low->values<int64_t>(), (std::vector<int64_t>{1, 2}));
+    EXPECT_EQ(
+        held_time->values<int64_t>(),
+        (std::vector<int64_t>{
+            x::telem::SECOND.nanoseconds(),
+            (2 * x::telem::SECOND).nanoseconds()
+        })
+    );
+}
+
+/// @brief it should keep the values and stamps of an output when a batch traps in a
+/// slice after the first.
+TEST(NodeTest, BatchTrapAfterFirstSliceKeepsOutput) {
+    const auto client = new_test_client();
+    auto [index_ch, input_ch] = create_indexed_pair(client, "input");
+    auto [out_idx, out_ch] = create_indexed_pair(client, "output");
+    const std::string source = R"(
+func reciprocal() {x i64} i64 {
+    return 10 / x
+}
+)" + input_ch.name + " -> reciprocal() -> " +
+                               out_ch.name;
+    auto mod = testutil::compile_text(client, source);
+    // Holds two samples of one i64 input and one i64 output, so a batch runs in
+    // slices of two.
+    auto wasm_mod = ASSERT_NIL_P(
+        wasm::Module::open({.program = mod, .batch_capacity = 48})
+    );
+    const auto *func_node = find_node_by_type(mod, "reciprocal");
+    ASSERT_NE(func_node, nullptr);
+    const auto state = ASSERT_NIL_P(
+        state::State::open(
+            state::Config{
+                .ir = static_cast<const arc::ir::IR &>(mod),
+                .channels =
+                    {{index_ch.key, x::telem::TIMESTAMP_T, 0},
+                     {input_ch.key, x::telem::INT64_T, index_ch.key},
+                     {out_idx.key, x::telem::TIMESTAMP_T, 0},
+                     {out_ch.key, x::telem::INT64_T, out_idx.key}}
+            },
+            arc::runtime::errors::noop_handler
+        )
+    );
+    const auto *on_node = find_node_by_type(mod, "on");
+    ASSERT_NE(on_node, nullptr);
+    const auto on_state = ASSERT_NIL_P(state->node(on_node->key));
+    auto func = ASSERT_NIL_P(wasm_mod->func("reciprocal"));
+    ASSERT_NE(func.batch(), nullptr);
+    wasm::Node node(
+        mod,
+        *func_node,
+        ASSERT_NIL_P(state->node(func_node->key)),
+        func,
+        wasm_mod->strings()
+    );
+    const auto node_state = ASSERT_NIL_P(state->node(func_node->key));
+    auto ctx = make_context();
+    std::vector<x::errors::Error> errors;
+    ctx.report_error = [&](const x::errors::Error &err) { errors.push_back(err); };
+
+    write_output(
+        on_state,
+        x::telem::Series(std::vector<int64_t>{1, 2}),
+        {x::telem::SECOND, 2 * x::telem::SECOND}
+    );
+    ASSERT_NIL(node.next(ctx));
+    // NOLINTNEXTLINE(performance-unnecessary-copy-initialization): shares ownership.
+    const auto held = node_state.output(0);
+    // NOLINTNEXTLINE(performance-unnecessary-copy-initialization): shares ownership.
+    const auto held_time = node_state.output_time(0);
+    EXPECT_EQ(held->values<int64_t>(), (std::vector<int64_t>{10, 5}));
+
+    write_output(
+        on_state,
+        x::telem::Series(std::vector<int64_t>{5, 2, 0, 5}),
+        {3 * x::telem::SECOND,
+         4 * x::telem::SECOND,
+         5 * x::telem::SECOND,
+         6 * x::telem::SECOND}
+    );
+    ASSERT_NIL(node.next(ctx));
+    ASSERT_EQ(errors.size(), 1);
+    EXPECT_NE(errors[0].message().find("over 4 samples"), std::string::npos);
+    EXPECT_EQ(held->values<int64_t>(), (std::vector<int64_t>{10, 5}));
+    EXPECT_EQ(
+        held_time->values<int64_t>(),
+        (std::vector<int64_t>{
+            x::telem::SECOND.nanoseconds(),
+            (2 * x::telem::SECOND).nanoseconds()
+        })
+    );
 }
 }

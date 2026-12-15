@@ -58,7 +58,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("udp.socket")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("status", c.Status)
 	return v.Error()
@@ -95,23 +95,14 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}); !ok(err, s.table) {
 		return nil, err
 	}
-	if cfg.Signals != nil {
-		if err = cfg.Signals.PublishTable(
-			ctx,
-			signals.TableConfig[Key, Socket]{
-				Changes:  s.table.Changes,
-				Resource: ResourceID,
-			},
-		); !ok(err, nil) {
-			return nil, err
-		}
-		if err = cfg.Signals.PublishActions(ctx, signals.ActionConfig[Key, Action]{
-			Name:     "sy_udp_socket_action_set",
-			Actions:  s.state,
-			Resource: ResourceID,
-		}); !ok(err, nil) {
-			return nil, err
-		}
+	if err = cfg.Signals.PublishEntries(
+		ctx,
+		"sy_udp_socket_action_set",
+		s.table.Changes,
+		s.state,
+		ResourceID,
+	); !ok(err, nil) {
+		return nil, err
 	}
 	return s, nil
 }
@@ -130,6 +121,9 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 		dispatcher: s.state.Dispatcher(),
 	}
 }
+
+// Idempotency returns the idempotency index of UDP sockets.
+func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] { return s.table.Idempotency() }
 
 // NewRetrieve opens a query over the stored sockets.
 func (s *Service) NewRetrieve() Retrieve {

@@ -68,7 +68,7 @@ type ServiceConfig struct {
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
 
-// Override implements ServiceConfig.
+// Override implements config.Config.
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	c.DB = override.Nil(c.DB, other.DB)
@@ -78,9 +78,9 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	return c
 }
 
-// Validate implements ServiceConfig.
+// Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("group")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	for _, scope := range slices.Sorted(maps.Keys(memberRules)) {
 		if memberRules[scope].namespaced {
@@ -192,6 +192,9 @@ func (s *Service) retrieveTop(
 	}
 	return err == nil, err
 }
+
+// Idempotency returns the idempotency index of groups.
+func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] { return s.table.Idempotency() }
 
 // Changes returns the changes that c made to groups.
 func (s *Service) Changes(c gorp.Commit) gorp.TxReader[Key, Group] {
@@ -437,8 +440,8 @@ func (w Writer) parentScope(
 	case resource.TypeArc, resource.TypeBuiltin, resource.TypeChannel,
 		resource.TypeDevice, resource.TypeFramer, resource.TypeLabel,
 		resource.TypeLineplot, resource.TypeLog, resource.TypeNode, resource.TypePanel,
-		resource.TypePolicy, resource.TypeRange, resource.TypeRangeAlias,
-		resource.TypeRole, resource.TypeSchematic, resource.TypeSchematicSymbol,
+		resource.TypePolicy, resource.TypeRange, resource.TypeRole,
+		resource.TypeSchematic, resource.TypeSchematicSymbol,
 		resource.TypeStatus, resource.TypeTable, resource.TypeTask, resource.TypeUser,
 		resource.TypeView, resource.TypeEtherCATMaster, resource.TypeEtherCATSlave,
 		resource.TypeHTTPServer, resource.TypeLabjackDevice, resource.TypeModbusServer,
@@ -450,13 +453,18 @@ func (w Writer) parentScope(
 		resource.TypeKafkaCluster,
 		resource.TypeTCPServer,
 		resource.TypeUDPSocket,
-		resource.TypeSerialPort:
+		resource.TypeSerialPort,
+		resource.TypeCANBus,
+		resource.TypeWebsocketServer,
+		resource.TypeCalculation:
+		fallthrough
+	default:
+		return "", validate.PathedError(errors.Wrapf(
+			validate.ErrValidation,
+			"must be a group, project, or rack, got %q",
+			parent.Type,
+		), "parent")
 	}
-	return "", validate.PathedError(errors.Wrapf(
-		validate.ErrValidation,
-		"must be a group, project, or rack, got %q",
-		parent.Type,
-	), "parent")
 }
 
 func checkScope(g Group, parentScope resource.Type) error {

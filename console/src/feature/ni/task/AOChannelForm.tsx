@@ -20,7 +20,7 @@ import { CustomScaleSection } from "@/feature/ni/task/CustomScaleForm";
 import { MinMaxValueFields } from "@/feature/ni/task/MinMaxValueFields";
 import { PortField } from "@/feature/ni/task/PortField";
 import { ANALOG_OUTPUT } from "@/feature/ni/task/ports";
-import { aoRangeUnits } from "@/feature/ni/task/rangeUnits";
+import { aoDeviceRanges, aoRangeUnits } from "@/feature/ni/task/rangeUnits";
 import {
   channelTypeItems,
   SelectAOChannelTypeField,
@@ -65,13 +65,29 @@ interface FormProps<K extends AOChannelType = AOChannelType> {
   path: deep.Path<Variant<K>>;
 }
 
-const CurrentRangeFields: FC<FormProps<typeof AO_CURRENT_CHAN_TYPE>> = ({ path }) => (
-  <MinMaxValueFields path={path} {...aoRangeUnits(Form.useFieldValue(path))} />
-);
+const CurrentRangeFields: FC<FormProps<typeof AO_CURRENT_CHAN_TYPE>> = ({ path }) => {
+  const channel = Form.useFieldValue(path);
+  const device = useChannelDevice(path);
+  return (
+    <MinMaxValueFields
+      path={path}
+      {...aoRangeUnits(channel)}
+      ranges={aoDeviceRanges(channel, device?.hardware)}
+    />
+  );
+};
 
-const VoltageRangeFields: FC<FormProps<typeof AO_VOLTAGE_CHAN_TYPE>> = ({ path }) => (
-  <MinMaxValueFields path={path} {...aoRangeUnits(Form.useFieldValue(path))} />
-);
+const VoltageRangeFields: FC<FormProps<typeof AO_VOLTAGE_CHAN_TYPE>> = ({ path }) => {
+  const channel = Form.useFieldValue(path);
+  const device = useChannelDevice(path);
+  return (
+    <MinMaxValueFields
+      path={path}
+      {...aoRangeUnits(channel)}
+      ranges={aoDeviceRanges(channel, device?.hardware)}
+    />
+  );
+};
 
 const CHANNEL_FORMS: { [K in AOChannelType]: FC<FormProps<K>> } = {
   [AO_CURRENT_CHAN_TYPE]: CurrentRangeFields,

@@ -93,9 +93,12 @@ export default async (session: capture.CaptureSession): Promise<void> => {
   await session.click(critical);
   await session.hold(600);
 
-  // Each incident field's placeholder is the value the docs enter.
-  for (const value of ["engine-1", "engines", "engine-failure"]) {
-    const field = form.getByPlaceholder(value, { exact: true }).first();
+  for (const [label, value] of [
+    ["Component", "engine-1"],
+    ["Group", "engines"],
+    ["Class", "engine-failure"],
+  ]) {
+    const field = form.getByLabel(label, { exact: true }).first();
     // The lower fields start below the visible part of the form.
     await field.scrollIntoViewIfNeeded();
     await session.click(field);

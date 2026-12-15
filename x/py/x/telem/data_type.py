@@ -19,7 +19,7 @@ from pydantic import GetCoreSchemaHandler
 from pydantic_core import core_schema
 
 from x.telem.density import Density
-from x.telem.timestamp import TimeStamp
+from x.telem.timestamp import Timestamp
 from x.telem.types_gen import (
     DATA_TYPE_NAME_BOOLEAN,
     DATA_TYPE_NAME_BYTES,
@@ -100,6 +100,9 @@ class DataType(StrEnum):
                 return types.pop()
             return DataType._promote(types, value)
 
+        # NumPy maps int to a 32-bit integer on a 32-bit platform.
+        if value is int:
+            return DataType.INT64
         return DataType._from_dtype(np.dtype(value))
 
     @staticmethod
@@ -121,7 +124,7 @@ class DataType(StrEnum):
             return DataType.BYTES
         if isinstance(value, dict):
             return DataType.JSON
-        if isinstance(value, TimeStamp):
+        if isinstance(value, Timestamp):
             return DataType.TIMESTAMP
         if isinstance(value, (bool, np.bool_)):
             return DataType.BOOLEAN
@@ -177,8 +180,9 @@ class DataType(StrEnum):
 
     @property
     def np(self) -> np.dtype:
-        """Converts a built-in DataType to a numpy type Scalar Type
-        :returns: The numpy type
+        """Returns the numpy dtype of the DataType.
+
+        :raises TypeError: If the DataType has no numpy type.
         """
         npt = _TO_NUMPY.get(self)
         if not isinstance(npt, np.dtype):

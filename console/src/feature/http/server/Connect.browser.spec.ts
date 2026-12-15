@@ -61,7 +61,7 @@ describe("HTTP.Server.useConnectModal", () => {
       [{ rack: rack.key }],
       { client },
     );
-    fireEvent.change(await screen.findByPlaceholderText("www.example.com"), {
+    fireEvent.change(await screen.findByLabelText(/^Host/), {
       target: { value: "weather.example.com" },
     });
     pressSubmit();
@@ -148,6 +148,17 @@ describe("HTTP.Server.useConnectModal", () => {
     expect(await screen.findByPlaceholderText("80")).toBeTruthy();
   });
 
+  it("should show what an empty field gets in place of an example", async () => {
+    const rack = await createRunningRack(client, "http");
+    await renderModalOpener(HTTP.Server.useConnectModal, [{ rack: rack.key }], {
+      client,
+    });
+    const host = await screen.findByLabelText<HTMLInputElement>(/^Host/);
+    expect(host.placeholder).toBe("");
+    const basePath = screen.getByLabelText<HTMLInputElement>(/^Base path/);
+    expect(basePath.placeholder).toBe("None");
+  });
+
   it("should clear the port back to the transport default", async () => {
     const server = await createServer();
     const { result } = await renderModalOpener(
@@ -174,7 +185,7 @@ describe("HTTP.Server.useConnectModal", () => {
     );
     await screen.findByDisplayValue("X-API-Key");
     fireEvent.click(screen.getByText("Query parameter"));
-    fireEvent.change(await screen.findByPlaceholderText("key"), {
+    fireEvent.change(await screen.findByLabelText(/^Parameter/), {
       target: { value: "api_key" },
     });
     pressSubmit();
@@ -231,7 +242,7 @@ describe("HTTP.Server.useConnectModal", () => {
   it("should ask for a username and password secret for basic auth", async () => {
     await renderModalOpener(HTTP.Server.useConnectModal, [{}], { client });
     fireEvent.click(await screen.findByText("Basic"));
-    expect(await screen.findByPlaceholderText("user@example.com")).toBeTruthy();
+    expect(await screen.findByLabelText(/^Username/)).toBeTruthy();
     expect(screen.getByText("Password")).toBeTruthy();
   });
 
@@ -265,10 +276,12 @@ describe("HTTP.Server.useConnectModal", () => {
     );
     await screen.findByDisplayValue(server.name);
     fireEvent.click(screen.getByText("Expected value"));
-    fireEvent.change(await screen.findByPlaceholderText("/status"), {
+    fireEvent.change(await screen.findByLabelText(/^JSON pointer/), {
       target: { value: "/state" },
     });
-    fireEvent.change(screen.getByPlaceholderText("ok"), { target: { value: "up" } });
+    fireEvent.change(screen.getByLabelText(/^Expected value/), {
+      target: { value: "up" },
+    });
     pressSubmit();
     expect(await result()).toBe(server.key);
     const stored = await client.http.servers.retrieve({ key: server.key });
@@ -282,9 +295,12 @@ describe("HTTP.Server.useConnectModal", () => {
   it("should accept any successful response again", async () => {
     await renderModalOpener(HTTP.Server.useConnectModal, [{}], { client });
     fireEvent.click(await screen.findByText("Expected value"));
-    expect(await screen.findByPlaceholderText("/status")).toBeTruthy();
+    expect(await screen.findByLabelText(/^JSON pointer/)).toHaveProperty(
+      "placeholder",
+      "Whole body",
+    );
     fireEvent.click(screen.getByText("Any success"));
-    await waitFor(() => expect(screen.queryByPlaceholderText("/status")).toBeNull());
+    await waitFor(() => expect(screen.queryByLabelText(/^JSON pointer/)).toBeNull());
   });
 
   it("should save a number and a boolean as the expected value", async () => {
@@ -322,7 +338,7 @@ describe("HTTP.Server.useConnectModal", () => {
     fireEvent.change(await screen.findByDisplayValue("text/plain"), {
       target: { value: "application/json" },
     });
-    fireEvent.change(screen.getByPlaceholderText("/health"), {
+    fireEvent.change(screen.getByLabelText(/^Path/), {
       target: { value: "/ready" },
     });
     await selectFromDropdown("GET", "HEAD");
@@ -338,10 +354,10 @@ describe("HTTP.Server.useConnectModal", () => {
 
   it("should show the body only for a method that sends one", async () => {
     await renderModalOpener(HTTP.Server.useConnectModal, [{}], { client });
-    await screen.findByPlaceholderText("/health");
-    expect(screen.queryByPlaceholderText('{"check": "ping"}')).toBeNull();
+    await screen.findByLabelText(/^Path/);
+    expect(screen.queryByLabelText(/^Body/)).toBeNull();
     await selectFromDropdown("GET", "POST");
-    expect(await screen.findByPlaceholderText('{"check": "ping"}')).toBeTruthy();
+    expect(await screen.findByLabelText(/^Body/)).toBeTruthy();
   });
 
   it("should clear the body and expected value for HEAD", async () => {
@@ -431,7 +447,7 @@ describe("HTTP.Server.useConnectModal", () => {
     fireEvent.change(await screen.findByDisplayValue("shallow"), {
       target: { value: "deep" },
     });
-    fireEvent.change(screen.getByPlaceholderText('{"check": "ping"}'), {
+    fireEvent.change(screen.getByLabelText(/^Body/), {
       target: { value: '{"check": "all"}' },
     });
     pressSubmit();

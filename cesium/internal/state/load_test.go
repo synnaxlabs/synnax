@@ -24,7 +24,7 @@ var _ = Describe("Load", func() {
 	It("Should report a publish after the loads", func() {
 		s := MustSucceed(state.Open(config(&appended{}), sample()))
 		run(s)
-		Eventually(func() *state.Channel { return s.Channel(5) }).ShouldNot(BeNil())
+		Expect(s.Settle()).To(Succeed())
 		chs := make([]*state.Channel, 2)
 		count := s.Load([]uint32{6, 5}, chs)
 		Expect(chs[0].Key).To(Equal(uint32(6)))
@@ -37,7 +37,8 @@ var _ = Describe("Load", func() {
 	It("Should set the Channel of a key with no segment to nil", func() {
 		s := MustSucceed(state.Open(config(&appended{}), sample()))
 		run(s)
-		Eventually(func() *state.Channel { return s.Channel(6) }).ShouldNot(BeNil())
+		Eventually(func() *state.Channel { return s.Channel(6) }).
+			Should(HaveField("Key", uint32(6)))
 		chs := []*state.Channel{nil, {Key: 9}}
 		s.Load([]uint32{6, 9}, chs)
 		Expect(chs[0].Key).To(Equal(uint32(6)))
@@ -91,8 +92,8 @@ var _ = Describe("Cuts", func() {
 			GinkgoHelper()
 			n := MustSucceed(w.NewAlignment())
 			c := commit(1, n, 0, 100, 100, slot(id, 8))
-			Expect(w.Commit(c)).To(Succeed())
-			Expect(segments(s.Channel(9))[0].Pointers).To(HaveLen(1))
+			Expect(w.Commit(nil, c)).Error().To(Succeed())
+			Expect(pointerList(segments(s.Channel(9))[0].Pointers)).To(HaveLen(1))
 			return c
 		}
 
@@ -111,7 +112,7 @@ var _ = Describe("Cuts", func() {
 				seals, taken := MustSucceed2(w.TakeBack())
 				Expect(seals).To(HaveLen(1))
 				Expect(taken).To(Equal(taken100))
-				Expect(segments(s.Channel(9))[0].Pointers).To(BeEmpty())
+				Expect(pointerList(segments(s.Channel(9))[0].Pointers)).To(BeEmpty())
 			}, uint64(1)),
 			Entry("a take back of a segment with no durable Create", func() {
 				commitOne()
@@ -123,13 +124,13 @@ var _ = Describe("Cuts", func() {
 			Entry("an unknown take back of a segment with no durable Create", func() {
 				commitOne()
 				Expect(w.TakeBackUnknown()).To(Equal(taken100))
-				Expect(segments(s.Channel(9))[0].Pointers).To(BeEmpty())
+				Expect(pointerList(segments(s.Channel(9))[0].Pointers)).To(BeEmpty())
 			}, uint64(1)),
 			Entry("a take back of a segment whose commits are all durable", func() {
 				c := commitOne()
 				Expect(a.durable([]log.Record{create(id, 9, 9), c})).To(Succeed())
 				Expect(w.TakeBack()).To(HaveLen(1))
-				Expect(segments(s.Channel(9))[0].Pointers).To(HaveLen(1))
+				Expect(pointerList(segments(s.Channel(9))[0].Pointers)).To(HaveLen(1))
 			}, uint64(0)),
 			Entry("a take back of a segment with no durable Create and no sample",
 				func() {

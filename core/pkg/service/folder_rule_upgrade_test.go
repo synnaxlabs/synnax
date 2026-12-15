@@ -16,7 +16,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -26,7 +26,7 @@ var _ = Describe("Folder rule upgrade", func() {
 			n := testutil.NewNode(ctx)
 			f, rigs := folder(stored), folder("Rigs")
 			storeV062(ctx, n, nil, func([]channelv1.Channel) {}, f, rigs)
-			l := MustOpenContext(svctestutil.OpenLayer(ctx, n))
+			l := MustOpenContext(layer.Open(ctx, n))
 			Expect(folderName(ctx, n, f.Key)).To(Equal(upgraded))
 			parent := group.ResourceID(rigs.Key)
 			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {

@@ -241,7 +241,6 @@ class Overview(Surface):
         )
 
     def close_csv_download_modal(self) -> None:
-        """Close the CSV download modal."""
         close_btn = self.layout.page.locator("button:has(svg.lyra-icon--close)").first
         close_btn.click(timeout=2000)
         self.layout.page.get_by_text("Download data for").wait_for(
@@ -265,12 +264,9 @@ class Overview(Surface):
 
         download_button = self.layout.page.get_by_role("button", name="Download").last
 
-        with self.layout.page.expect_download() as download_info:
-            click_past(download_button)
-
-        download = download_info.value
-        save_path = str(self.layout.results_dir / f"{range_name}.csv")
-        download.save_as(save_path)
+        save_path = self.layout.download(
+            lambda: click_past(download_button), f"{range_name}.csv", timeout=30000
+        )
         with open(save_path, encoding="utf-8") as f:
             return f.read()
 
@@ -475,13 +471,7 @@ class Overview(Surface):
         :param name: The name of the child range to favorite.
         """
         item = self.get_child_range(name)
-        item.wait_for(state="visible", timeout=5000)
-        self.ctx_menu.open_on(item)
-        menu = self.layout.page.get_by_role("menu")
-        add_btn = self._any_text_locator(menu, FAVORITE_ACTIONS)
-        remove_btn = self._any_text_locator(menu, UNFAVORITE_ACTIONS)
-        add_btn.or_(remove_btn).wait_for(state="visible", timeout=2000)
-        if remove_btn.is_visible():
+        if self._open_favorite_menu(item):
             self._click_visible_option(UNFAVORITE_ACTIONS)
             self.ctx_menu.open_on(item)
         self._click_visible_option(FAVORITE_ACTIONS)
@@ -529,14 +519,11 @@ class Overview(Surface):
         item.wait_for(state="hidden", timeout=5000)
 
     def _deselect_all_child_ranges(self) -> None:
-        """Deselect all child ranges by dispatching click on their checkbox
-        labels."""
         self.layout.deselect_all_items(
             self._get_child_ranges_section(), item_selector="[role='listitem']"
         )
 
     def _select_child_ranges(self, names: list[str]) -> Locator:
-        """Select multiple child ranges via their checkbox labels."""
         return self.layout.select_items(names, get_item_fn=self.get_child_range)
 
     def delete_child_ranges(self, names: list[str]) -> None:

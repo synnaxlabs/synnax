@@ -39,7 +39,6 @@ func ChannelToPB(r channel.Channel) (*Channel, error) {
 	pb := &Channel{
 		Key:         uint32(r.Key),
 		Name:        r.Name,
-		Leaseholder: uint32(r.Leaseholder),
 		DataType:    string(r.DataType),
 		IsIndex:     r.IsIndex,
 		Index:       uint32(r.Index),
@@ -47,6 +46,8 @@ func ChannelToPB(r channel.Channel) (*Channel, error) {
 		Builtin:     r.Builtin,
 		Expression:  r.Expression,
 		Description: r.Description,
+		Calculated:  r.Calculated,
+		Leaseholder: uint32(r.Leaseholder),
 		Operations:  operationsVal,
 		Concurrency: concurrencyVal,
 	}
@@ -64,6 +65,10 @@ func ChannelToPB(r channel.Channel) (*Channel, error) {
 	if r.Path != nil {
 		pb.Path = r.Path
 	}
+	if r.Calculation != nil {
+		v := r.Calculation.String()
+		pb.Calculation = &v
+	}
 	return pb, nil
 }
 
@@ -78,6 +83,10 @@ func ChannelFromPB(pb *Channel) (channel.Channel, error) {
 	}
 	defaults.Prefill(&r)
 	var err error
+	r.Leaseholder, err = xpb.Narrow[node.Key](pb.Leaseholder)
+	if err != nil {
+		return channel.Channel{}, err
+	}
 	r.Operations, err = channelpb.OperationsFromPB(pb.Operations)
 	if err != nil {
 		return channel.Channel{}, err
@@ -88,7 +97,6 @@ func ChannelFromPB(pb *Channel) (channel.Channel, error) {
 	}
 	r.Key = servicechannel.Key(pb.Key)
 	r.Name = pb.Name
-	r.Leaseholder = node.Key(pb.Leaseholder)
 	r.DataType = telem.DataType(pb.DataType)
 	r.IsIndex = pb.IsIndex
 	r.Index = servicechannel.Key(pb.Index)
@@ -96,6 +104,7 @@ func ChannelFromPB(pb *Channel) (channel.Channel, error) {
 	r.Builtin = pb.Builtin
 	r.Expression = pb.Expression
 	r.Description = pb.Description
+	r.Calculated = pb.Calculated
 	if pb.Status != nil {
 		val, err := statuspb.StatusFromPB(pb.Status, xpb.NilFromPBAny)
 		if err != nil {
@@ -112,6 +121,13 @@ func ChannelFromPB(pb *Channel) (channel.Channel, error) {
 	}
 	if pb.Path != nil {
 		r.Path = pb.Path
+	}
+	if pb.Calculation != nil {
+		v, err := uuid.Parse(*pb.Calculation)
+		if err != nil {
+			return channel.Channel{}, err
+		}
+		r.Calculation = &v
 	}
 	defaults.FillGroups(&r)
 	return r, nil

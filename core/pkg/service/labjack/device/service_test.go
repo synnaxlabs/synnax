@@ -44,10 +44,7 @@ var _ = Describe("Service", func() {
 		rackKey    rack.Key
 	)
 	BeforeEach(func(ctx SpecContext) {
-		groups := MustOpen(group.OpenService(
-			ctx,
-			group.ServiceConfig{DB: db, NameRules: channeltestutil.NameRules()},
-		))
+		groups := channeltestutil.OpenGroups(ctx, db)
 		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
 		stat = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
 		roleSvc := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
@@ -238,6 +235,17 @@ var _ = Describe("Service", func() {
 			Expect(cfg.DB).To(BeIdenticalTo(db))
 			Expect(cfg.Status).To(BeIdenticalTo(stat))
 			Expect(cfg.Validate()).To(Succeed())
+		})
+	})
+
+	Describe("Idempotency", func() {
+		It("Should record the keys of a create in the index", func(ctx SpecContext) {
+			rec := gorp.IdempotencyRecord[device.Key]{
+				Keys: []device.Key{uuid.New()},
+				Hash: []byte{1},
+			}
+			Expect(svc.Idempotency().Set(ctx, tx, "user", "a", rec)).To(Succeed())
+			Expect(svc.Idempotency().Get(tx, "user", "a")).To(Equal(rec))
 		})
 	})
 
@@ -772,6 +780,38 @@ var _ = Describe("Service", func() {
 		})
 	})
 
+	Describe("DropDangling", func() {
+		It("Should drop channels that do not exist and keep the rest", func(
+			ctx SpecContext,
+		) {
+			kept := createChannels(ctx, 1)[0]
+			d := device.Device{
+				Rack:   rackKey,
+				Name:   "T7-0003",
+				Serial: nextSerial(),
+				Ports: device.Ports{Variant: device.T7Ports{
+					AnalogInput: map[device.T7AnalogInputPort]channel.Key{
+						device.T7AnalogInputPortAin0: kept,
+						device.T7AnalogInputPortAin1: 999999,
+					},
+				}},
+			}
+			Expect(svc.DropDangling(ctx, tx, &d)).To(BeTrue())
+			ports, ok := d.Ports.Variant.(device.T7Ports)
+			Expect(ok).To(BeTrue())
+			Expect(ports.AnalogInput).To(Equal(
+				map[device.T7AnalogInputPort]channel.Key{
+					device.T7AnalogInputPortAin0: kept,
+				},
+			))
+		})
+
+		It("Should report false when every channel exists", func(ctx SpecContext) {
+			d := create(ctx)
+			Expect(svc.DropDangling(ctx, tx, &d)).To(BeFalse())
+		})
+	})
+
 	Describe("Delete", func() {
 		It("Should remove the device and its status", func(ctx SpecContext) {
 			d := create(ctx)
@@ -862,4 +902,34 @@ var _ = Describe("Service", func() {
 			Expect(res.Keys).To(ContainElement(d.ResourceID()))
 		})
 	})
+
+	racktestutil.DescribeGroups(
+		"device",
+		func() racktestutil.Groups[device.Key, device.Action] {
+			return racktestutil.Groups[device.Key, device.Action]{
+				Tx:    tx,
+				Racks: rackSvc,
+				Create: func(
+					ctx context.Context,
+					g *group.Key,
+				) (device.Key, rack.Key, error) {
+					e := newModel(device.ModelT7, device.T7Ports{})
+					e.Group = g
+					if err := svc.NewWriter(tx).Create(ctx, &e); err != nil {
+						return device.Key{}, 0, err
+					}
+					return e.Key, e.Rack, nil
+				},
+				Apply: svc.NewWriter(tx).Apply,
+				Set: func(path string, value any) device.Action {
+					return device.NewSetAction(
+						device.SetPayload{Path: []string{path}, Value: value},
+					)
+				},
+				Group: func(ctx context.Context, key device.Key) *group.Key {
+					return retrieve(ctx, key).Group
+				},
+			}
+		},
+	)
 })

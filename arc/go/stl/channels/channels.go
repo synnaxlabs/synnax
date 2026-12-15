@@ -209,8 +209,14 @@ type source struct {
 	// channelIdx is the channel ref input's index; -1 when not alias-bound.
 	channelIdx int
 	// dataType is the type of the output, which each series converts to.
-	dataType      telem.DataType
-	highWaterMark telem.Alignment
+	dataType telem.DataType
+	// cursor is the ingest number after the last series of the bound channel that the
+	// source took or dropped. Only a series at or after it can fire.
+	cursor uint64
+	// mark is the highest end alignment that the source took or dropped in its current
+	// stretch, the high 32 bits of mark. A series in that stretch can fire only from
+	// mark on.
+	mark telem.Alignment
 	// entryStamp is the cycle stamp of the last Reset. Samples stamped earlier were
 	// taken before the stage was entered and are dropped.
 	entryStamp telem.TimeStamp
@@ -250,24 +256,37 @@ func (s *source) Init(node.Context) {}
 // only values arriving afterward fire.
 func (s *source) rebindTo(key uint32) {
 	s.currKey = key
-	s.highWaterMark = 0
-	s.raiseWaterMark()
+	s.mark = 0
+	s.skipBuffered()
 }
 
-// raiseWaterMark advances the mark past all buffered data on the bound channel.
-func (s *source) raiseWaterMark() {
-	data, _, ok := s.state.readSeries(s.currKey)
-	if !ok || len(data.Series) == 0 {
-		return
-	}
-	if ab := data.Series[len(data.Series)-1].AlignmentBounds(); ab.Upper > s.highWaterMark {
-		s.highWaterMark = ab.Upper
+// skipBuffered moves the cursor and the mark past every buffered series of the bound
+// channel.
+func (s *source) skipBuffered() {
+	b := s.state.reads[s.currKey]
+	s.cursor = b.ingested
+	if len(b.Series) > 0 {
+		s.raise(b.Series[len(b.Series)-1].AlignmentBounds().Upper)
 	}
 }
 
-// Reset advances the high water mark to the current channel alignment and the entry
-// stamp to the current cycle, so a (re-)activated stage only responds to samples
-// taken and arriving after activation.
+// raise moves the mark to end when end is in another stretch or after the mark.
+func (s *source) raise(end telem.Alignment) {
+	if end.DomainIndex() != s.mark.DomainIndex() || end > s.mark {
+		s.mark = end
+	}
+}
+
+// take moves the cursor past the series of the given ingest number and raises the mark
+// to end.
+func (s *source) take(number uint64, end telem.Alignment) {
+	s.cursor = number + 1
+	s.raise(end)
+}
+
+// Reset moves the cursor past every buffered series and the entry stamp to the current
+// cycle, so a (re-)activated stage only responds to samples taken and arriving after
+// activation.
 func (s *source) Reset(ctx node.Context) {
 	s.State.Reset(ctx)
 	s.entryStamp = ctx.Now
@@ -275,7 +294,7 @@ func (s *source) Reset(ctx node.Context) {
 		s.rebindTo(key)
 		return
 	}
-	s.raiseWaterMark()
+	s.skipBuffered()
 }
 
 func (s *source) Next(ctx node.Context) {
@@ -287,9 +306,15 @@ func (s *source) Next(ctx node.Context) {
 	if !ok {
 		return
 	}
-	for _, ser := range data.Series {
+	first := data.first()
+	for i, ser := range data.Series {
+		number := first + uint64(i)
+		if number < s.cursor {
+			continue
+		}
 		ab := ser.AlignmentBounds()
-		if ab.Lower < s.highWaterMark {
+		if ab.Lower.DomainIndex() == s.mark.DomainIndex() && ab.Lower < s.mark {
+			s.take(number, ab.Upper)
 			continue
 		}
 		var timeSeries telem.Series
@@ -297,28 +322,29 @@ func (s *source) Next(ctx node.Context) {
 			n := int(ser.Len())
 			timeSeries = telem.Arrange(ctx.ReserveStamps(n), n, 1*telem.NanosecondTS)
 			timeSeries.Alignment = ser.Alignment
-		} else if ser, timeSeries, ok = s.alignToIndex(ser, indexData); !ok {
+		} else if ser, timeSeries, ok = s.alignToIndex(number, ser, indexData); !ok {
 			continue
 		}
 		var err error
 		if ser, err = telem.Convert(ser, s.dataType); err != nil {
 			ctx.ReportError(s.state.readError(s.currKey, err))
-			s.highWaterMark = ab.Upper
+			s.take(number, ab.Upper)
 			continue
 		}
 		*s.Output(0) = ser
 		*s.OutputTime(0) = timeSeries
-		s.highWaterMark = ab.Upper
+		s.take(number, ab.Upper)
 		s.Emit(ctx, 0)
 		return
 	}
 }
 
-// alignToIndex returns ser and its timestamps from the index series that holds it,
-// trimmed to the samples at or after the entry stamp. It returns false when no index
-// series holds ser, or when no sample is at or after the entry stamp; then it also
-// moves the high water mark past ser.
+// alignToIndex returns ser, whose ingest number is number, and its timestamps from the
+// index series that holds it, trimmed to the samples at or after the entry stamp. It
+// returns false when no index series holds ser. It also returns false, and takes ser,
+// when no sample is at or after the entry stamp.
 func (s *source) alignToIndex(
+	number uint64,
 	ser telem.Series,
 	indexData telem.MultiSeries,
 ) (telem.Series, telem.Series, bool) {
@@ -345,7 +371,7 @@ func (s *source) alignToIndex(
 	}
 	first := firstAtOrAfter(timeSeries, s.entryStamp)
 	if first == int(ser.Len()) {
-		s.highWaterMark = ab.Upper
+		s.take(number, ab.Upper)
 		return telem.Series{}, telem.Series{}, false
 	}
 	if first > 0 {

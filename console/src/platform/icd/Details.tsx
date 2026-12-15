@@ -18,7 +18,14 @@ import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Channel, ICD as PICD } from "@synnaxlabs/pluto";
 import { deep, type payload } from "@synnaxlabs/x";
-import type { FC, ReactElement, ReactNode } from "react";
+import {
+  createContext,
+  type FC,
+  type PropsWithChildren,
+  type ReactElement,
+  type ReactNode,
+  useContext,
+} from "react";
 
 import { CSS } from "@/platform/css";
 import { keptChannels, type MessagePlan } from "@/platform/icd/configure";
@@ -387,14 +394,56 @@ const ONLY_IDENTIFIER: Problem = {
     "A write task sets the identifier field itself. Add another field to the message.",
 };
 
-/** @returns what is wrong with the message, or null when nothing is. */
-const problemOf = ({ message, written = false }: MessageErrorProps): Problem | null => {
-  if (message == null) return MISSING;
-  if (message.payload.fields.length === 0) return NO_FIELDS;
-  return written && writeFields(message).length === 0 ? ONLY_IDENTIFIER : null;
+const NO_IDENTIFIER: Record<icd.IdentifierType, Problem> = {
+  can: {
+    message: "Message has no CAN identifier",
+    description:
+      "A CAN task tells frames apart by their CAN ID. Set the identifier of the message to CAN.",
+  },
+  field: {
+    message: "Message has no field identifier",
+    description:
+      "The task tells frames apart by a field value. Set the identifier of the message to a field value.",
+  },
 };
 
-const errorOf = (props: MessageErrorProps): ReactElement | null => {
+const IdentifierContext = createContext<icd.IdentifierType | undefined>(undefined);
+IdentifierContext.displayName = "ICD.IdentifierContext";
+
+export interface RequireIdentifierProps extends PropsWithChildren {
+  /** The type of identifier that each message needs. None when undefined. */
+  type?: icd.IdentifierType;
+}
+
+/** Marks each message in children with no identifier of type, as a task needs one. */
+export const RequireIdentifier = ({
+  type,
+  children,
+}: RequireIdentifierProps): ReactElement => (
+  <IdentifierContext value={type}>{children}</IdentifierContext>
+);
+
+interface ProblemArgs extends MessageErrorProps {
+  /** The type of identifier that the message needs. */
+  identifier?: icd.IdentifierType;
+}
+
+/** @returns what is wrong with the message, or null when nothing is. */
+const problemOf = ({
+  message,
+  written = false,
+  identifier,
+}: ProblemArgs): Problem | null => {
+  if (message == null) return MISSING;
+  if (message.payload.fields.length === 0) return NO_FIELDS;
+  if (written && writeFields(message).length === 0) return ONLY_IDENTIFIER;
+  if (identifier == null) return null;
+  const { payload } = message;
+  const has = payload.format === "binary" && payload.identifier?.type === identifier;
+  return has ? null : NO_IDENTIFIER[identifier];
+};
+
+const errorOf = (props: ProblemArgs): ReactElement | null => {
   const problem = problemOf(props);
   return problem == null ? null : (
     <Status.Summary variant="error" {...problem} center={false} />
@@ -402,12 +451,14 @@ const errorOf = (props: MessageErrorProps): ReactElement | null => {
 };
 
 /**
- * Shows an error when the ICD has no such message, or when it has no fields that the
- * task fills, as the task cannot deploy it. Place it in the section that holds the
- * message.
+ * Shows an error when the ICD has no such message, when it has no fields that the task
+ * fills, or when it has no identifier that an enclosing RequireIdentifier needs, as the
+ * task cannot deploy it. Place it in the section that holds the message.
  */
-export const MessageError = (props: MessageErrorProps): ReactElement | null =>
-  errorOf(props);
+export const MessageError = (props: MessageErrorProps): ReactElement | null => {
+  const identifier = useContext(IdentifierContext);
+  return errorOf({ ...props, identifier });
+};
 
 export interface MessageMarkProps {
   icdKey: icd.Key;
@@ -418,14 +469,15 @@ export interface MessageMarkProps {
 }
 
 /**
- * Marks a tree item with an error when the ICD has no such message, or when it has no
- * fields that the task fills. Its tooltip says which.
+ * Marks a tree item with an error for the problems that {@link MessageError} shows. Its
+ * tooltip says which.
  */
 export const MessageMark = ({
   icdKey,
   messages,
   written = false,
 }: MessageMarkProps): ReactElement | null => {
+  const identifier = useContext(IdentifierContext);
   const held = PForm.useFieldValue(PICD.formPath.messages, {
     optional: true,
     ctx: useFormats().get(icdKey),
@@ -433,7 +485,11 @@ export const MessageMark = ({
   const problem =
     messages
       .map((key) =>
-        problemOf({ message: held?.find((m) => m.key === key) ?? null, written }),
+        problemOf({
+          message: held?.find((m) => m.key === key) ?? null,
+          written,
+          identifier,
+        }),
       )
       .find((p) => p != null) ?? null;
   return problem == null ? null : <Task.Views.TreeError {...problem} />;
@@ -441,7 +497,8 @@ export const MessageMark = ({
 
 /** Shows the error of {@link MessageError} in a section of its own. */
 const MessageStatus = (props: MessageErrorProps): ReactElement | null => {
-  const error = errorOf(props);
+  const identifier = useContext(IdentifierContext);
+  const error = errorOf({ ...props, identifier });
   return error == null ? null : <PForm.Section title="Message">{error}</PForm.Section>;
 };
 
@@ -509,7 +566,7 @@ export const MessageFrame = ({ format, message }: MessageFrameProps): ReactEleme
   </PForm.Form>
 );
 
-/** The timestamp of a message that a source reads, and the problems of its format. */
+/** The problems, frame, timestamp, and fields of a message that a source reads. */
 export const MessageSections: FC<MessageSectionsProps> = ({ format, ...rest }) => {
   const { path, read } = rest;
   const plan = usePlan(path, read);

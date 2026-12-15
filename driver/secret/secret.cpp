@@ -207,7 +207,7 @@ std::pair<std::string, x::errors::Error> Reader::read_file_chain(
     const synnax::certificate::Key &key,
     const synnax::certificate::FileCertificate &file
 ) const {
-    auto [data, read_err] = x::fs::read_file(file.certificate_path);
+    auto [data, read_err] = x::fs::read_file(file.path);
     if (read_err)
         return {
             "",

@@ -14,6 +14,7 @@ package certificate
 import (
 	"context"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
@@ -52,7 +53,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("api.certificate")
+	v := validate.New()
 	v.NotNil("certificate", c.Certificate)
 	return v.Error()
 }
@@ -94,8 +95,8 @@ type Input struct {
 	// PrivateKeyPem is the PEM private key of a stored certificate. The Core saves it
 	// as a secret, and no endpoint returns it.
 	PrivateKeyPem string `json:"private_key_pem"`
-	// CertificatePath is the path of a file certificate on the computer that uses it.
-	CertificatePath string `json:"certificate_path"`
+	// Path is the path of a file certificate on the computer that uses it.
+	Path string `json:"path"`
 	// Key is the key of the new certificate, and create fails when it exists. A zero
 	// key gives the certificate a new one.
 	Key Key `json:"key"`
@@ -105,23 +106,23 @@ type Input struct {
 
 func (in Input) certificate() (Certificate, error) {
 	base := certificate.Base{Key: in.Key, Name: in.Name}
-	v := validate.New("certificate")
+	v := validate.New()
 	var c Certificate
 	switch in.Source {
 	case secret.SourceStored:
 		const msg = "must be empty for a stored certificate"
-		v.Ternary("certificate_path", in.CertificatePath != "", msg)
+		v.Ternary("path", in.Path != "", msg)
 		v.Ternary("private_key_file", in.PrivateKeyFile != nil, msg)
 		v.Ternary("rack", in.Rack != 0, msg)
 		c.Variant = certificate.StoredCertificate{Base: base, Pem: in.Pem}
 	case secret.SourceFile:
 		v.Ternary("pem", in.Pem != "", "must be empty for a file certificate")
 		c.Variant = certificate.FileCertificate{
-			Base:            base,
-			CertificatePath: in.CertificatePath,
-			PrivateKeyFile:  in.PrivateKeyFile,
-			Details:         in.Details,
-			Rack:            in.Rack,
+			Base:           base,
+			Path:           in.Path,
+			PrivateKeyFile: in.PrivateKeyFile,
+			Details:        in.Details,
+			Rack:           in.Rack,
 		}
 	default:
 		v.Ternaryf("source", true, "must be stored or file, not %q", in.Source)
@@ -142,6 +143,42 @@ type CreateRequest struct {
 type CreateResponse struct {
 	// Certificates are the created certificates, with their keys.
 	Certificates []Certificate `json:"certificates"`
+}
+
+var _ bind.Returns = CreateResponse{}
+
+// Returned implements bind.Returns.
+func (r CreateResponse) Returned() []resource.ID {
+	return lo.Map(r.Certificates, func(e certificate.Certificate, _ int) resource.ID {
+		return e.ResourceID()
+	})
+}
+
+// Replay reads back the certificates of a create that carried an idempotency key.
+func (s *Service) Replay() bind.Replay[CreateResponse, certificate.Key] {
+	return bind.Replay[CreateResponse, certificate.Key]{
+		Index: s.internal.Idempotency(),
+		Keys: func(res CreateResponse) []certificate.Key {
+			return lo.Map(
+				res.Certificates,
+				func(e certificate.Certificate, _ int) certificate.Key { return e.GorpKey() },
+			)
+		},
+		Retrieve: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			rec gorp.IdempotencyRecord[certificate.Key],
+		) (CreateResponse, error) {
+			var res CreateResponse
+			if err := s.internal.NewRetrieve().
+				Where(certificate.MatchKeys(rec.Keys...)).
+				Entries(&res.Certificates).
+				Exec(ctx, tx); err != nil {
+				return CreateResponse{}, err
+			}
+			return res, nil
+		},
+	}
 }
 
 // Create creates the certificates. A private key is saved as a secret that the

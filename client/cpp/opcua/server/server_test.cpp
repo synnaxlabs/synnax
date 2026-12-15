@@ -139,16 +139,14 @@ TEST(Server, RoundTripsProto) {
         Read{.node = "nsu=urn:plc;s=Temp", .field = "a.b", .index = 3, .channel = 4}
     );
     server.writes.push_back(Write{.node = "i=2258", .channel = 5});
-    const auto pb = ASSERT_NIL_P(server.to_proto());
-    const auto parsed = ASSERT_NIL_P(Server::from_proto(pb));
-    ASSERT_EQ(parsed.to_json(), server.to_json());
+    x::testutil::expect_proto_round_trip(server);
 }
 
 /// @brief it should reject a login with no variant set.
 TEST(Auth, RejectsProtoWithoutVariant) {
     ASSERT_OCCURRED_AS_P(
         auth_from_proto(::service::opcua_server::pb::Auth{}),
-        x::errors::VALIDATION
+        x::errors::DECODE
     );
 }
 
@@ -164,7 +162,7 @@ TEST(SecuredChannel, RejectsUnknownPolicy) {
 TEST(SecuredChannel, RejectsProtoWithoutPolicy) {
     const ::service::opcua_server::pb::SecuredChannel pb;
     const auto err = SecuredChannel::from_proto(pb).second;
-    ASSERT_EQ(err.type(), "unrecognized SecurityPolicy protobuf value");
+    ASSERT_EQ(err.data(), "unrecognized SecurityPolicy protobuf value");
 }
 
 /// @brief it should round trip a filter tree through protobuf.
@@ -179,20 +177,18 @@ TEST(Where, RoundTripsProto) {
     );
     const auto where = Where::parse(parser);
     ASSERT_NIL(parser.error());
-    const auto pb = ASSERT_NIL_P(where.to_proto());
-    const auto parsed = ASSERT_NIL_P(Where::from_proto(pb));
-    ASSERT_EQ(parsed.to_json(), where.to_json());
+    x::testutil::expect_proto_round_trip(where);
 }
 
 /// @brief it should reject a security or server trust with no variant set.
 TEST(Union, RejectsProtoWithoutVariant) {
     ASSERT_OCCURRED_AS_P(
         security_from_proto(::service::opcua_server::pb::Security{}),
-        x::errors::VALIDATION
+        x::errors::DECODE
     );
     ASSERT_OCCURRED_AS_P(
         trust_from_proto(::service::opcua_server::pb::Trust{}),
-        x::errors::VALIDATION
+        x::errors::DECODE
     );
 }
 
@@ -212,9 +208,7 @@ TEST(RetrieveRequest, RoundTripsProto) {
             .include_status = true,
         }
     );
-    const auto pb = ASSERT_NIL_P(req.to_proto());
-    const auto parsed = ASSERT_NIL_P(RetrieveRequest::from_proto(pb));
-    ASSERT_EQ(parsed.to_json(), req.to_json());
+    x::testutil::expect_proto_round_trip(req);
 }
 
 /// @brief it should reject an order field that it does not know.
@@ -222,7 +216,7 @@ TEST(Order, RejectsUnknownField) {
     const auto err = Order{.field = "rack"}.to_proto().second;
     ASSERT_EQ(err.type(), "unrecognized OrderField value: rack");
     ASSERT_EQ(
-        Order::from_proto(::api::opcua_server::pb::Order{}).second.type(),
+        Order::from_proto(::api::opcua_server::pb::Order{}).second.data(),
         "unrecognized OrderField protobuf value"
     );
 }
@@ -251,9 +245,7 @@ TEST(RetrieveResponse, RoundTripsProto) {
     status.details = StatusDetails{.rack = 1, .server = server.key, .connected = true};
     server.status = status;
     const RetrieveResponse res{.servers = {server}};
-    const auto pb = ASSERT_NIL_P(res.to_proto());
-    const auto parsed = ASSERT_NIL_P(RetrieveResponse::from_proto(pb));
-    ASSERT_EQ(parsed.to_json(), res.to_json());
+    x::testutil::expect_proto_round_trip(res);
 }
 
 /// @brief it should reject two writes that bind the same channel.

@@ -35,7 +35,8 @@ func compileIdentifier[ASTNode antlr.ParserRuleContext](
 		}
 	}
 	switch scope.Kind {
-	case symbol.KindVariable, symbol.KindInput, symbol.KindLoopVariable:
+	case symbol.KindVariable, symbol.KindInput, symbol.KindLoopVariable,
+		symbol.KindOutput:
 		return compileVariableRead(ctx, scope, name)
 	case symbol.KindStatefulVariable:
 		// Reassigned is only tracked at flow level; a never-written $= there is
@@ -53,9 +54,8 @@ func compileIdentifier[ASTNode antlr.ParserRuleContext](
 		return compileChannelRead(ctx, scope), nil
 	case symbol.KindConstant:
 		return compileFloatConstant(ctx, scope)
-	case symbol.KindFunction, symbol.KindBlock, symbol.KindOutput, symbol.KindSequence,
-		symbol.KindStage, symbol.KindLoop, symbol.KindModule, symbol.KindModuleAlias,
-		symbol.KindAmbient:
+	case symbol.KindFunction, symbol.KindBlock, symbol.KindSequence, symbol.KindStage,
+		symbol.KindLoop, symbol.KindModule, symbol.KindModuleAlias, symbol.KindAmbient:
 	default:
 		panic("unknown symbol kind " + scope.Kind.String())
 	}
@@ -219,8 +219,8 @@ func castAndEmitConst[ASTNode antlr.ParserRuleContext](
 	return t, nil
 }
 
-// foldI32 returns v as the WASM i32 that holds an N, or nil if v is not an integer
-// that fits in N.
+// foldI32 returns v as the WASM i32 that holds an N, or nil if v is not an integer that
+// fits in N.
 func foldI32[N int8 | int16 | int32 | uint8 | uint16 | uint32](v any) any {
 	n, ok := asInt64(v)
 	if !ok {

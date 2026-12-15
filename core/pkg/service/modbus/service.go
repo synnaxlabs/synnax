@@ -13,6 +13,7 @@ package modbus
 
 import (
 	"context"
+	"slices"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
@@ -23,6 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/modbus/versions/legacy"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/modbus/versions/v2"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/modbus/versions/v3"
+	v4 "github.com/synnaxlabs/synnax/pkg/service/modbus/versions/v4"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
@@ -78,7 +80,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements xconfig.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("modbus.service")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("status", c.Status)
 	if c.Legacy != nil {
@@ -102,14 +104,27 @@ type Service struct {
 }
 
 var (
-	readMigrations  = []gorp.Migration{v2.ReadMigration, v3.ReadMigration}
-	writeMigrations = []gorp.Migration{v2.WriteMigration, v3.WriteMigration}
+	readMigrations = []gorp.Migration{
+		v2.ReadMigration,
+		v3.ReadMigration,
+		v4.ReadMigration,
+	}
+	writeMigrations = []gorp.Migration{
+		v2.WriteMigration,
+		v3.WriteMigration,
+		v4.WriteMigration,
+	}
 )
+
+// danglingServers clears each config reference to a server that did not move into the
+// server table, such as a dropped device.
+const danglingServers = "v63_modbus_config_dangling_servers"
 
 // cutover moves the legacy devices into the server table. It first brings the stored
 // read and write configs to their current shape, and the stored tasks to the shape
 // that holds configs inline, since the move reads them before their tables open. The
-// tables then skip those migrations.
+// tables then skip those migrations, and clear the references to servers that did not
+// move.
 func (s *Service) cutover(ctx context.Context, cfg ServiceConfig) error {
 	for ns, migrations := range map[string][]gorp.Migration{
 		types.Name[ReadConfig]():  readMigrations,
@@ -135,9 +150,9 @@ func (s *Service) cutover(ctx context.Context, cfg ServiceConfig) error {
 	})
 }
 
-// OpenService opens the Modbus service with the provided configuration.
-// If error is nil, the service is ready for use and must be closed by calling Close
-// to prevent resource leaks.
+// OpenService opens the Modbus service with the provided configuration. If error is
+// nil, the service is ready for use and must be closed by calling Close to prevent
+// resource leaks.
 func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err error) {
 	cfg, err := xconfig.New(ServiceConfig{}, cfgs...)
 	if err != nil {
@@ -168,11 +183,14 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			LegacyVersion:   legacy.LastVersion,
 			Ladder:          versions.ReadConfigLadder,
 			Legacy:          &legacy.Read,
-			Migrations:      readMigrations,
-			SetEntryKey:     (*ReadConfig).SetKey,
-			PatchEntry:      (*ReadConfig).Patch,
-			HashEntry:       (*ReadConfig).HashContent,
-			ValidateEntry:   validateReadConfig,
+			Migrations: append(
+				slices.Clip(readMigrations),
+				gorp.DanglingMigration(danglingServers),
+			),
+			SetEntryKey:   (*ReadConfig).SetKey,
+			PatchEntry:    (*ReadConfig).Patch,
+			HashEntry:     (*ReadConfig).HashContent,
+			ValidateEntry: validateReadConfig,
 		},
 	); !ok(err, s.Read) {
 		return nil, err
@@ -186,11 +204,14 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			LegacyVersion:   legacy.LastVersion,
 			Ladder:          versions.WriteConfigLadder,
 			Legacy:          &legacy.Write,
-			Migrations:      writeMigrations,
-			SetEntryKey:     (*WriteConfig).SetKey,
-			PatchEntry:      (*WriteConfig).Patch,
-			HashEntry:       (*WriteConfig).HashContent,
-			ValidateEntry:   validateWriteConfig,
+			Migrations: append(
+				slices.Clip(writeMigrations),
+				gorp.DanglingMigration(danglingServers),
+			),
+			SetEntryKey:   (*WriteConfig).SetKey,
+			PatchEntry:    (*WriteConfig).Patch,
+			HashEntry:     (*WriteConfig).HashContent,
+			ValidateEntry: validateWriteConfig,
 		},
 	); !ok(err, s.Write) {
 		return nil, err

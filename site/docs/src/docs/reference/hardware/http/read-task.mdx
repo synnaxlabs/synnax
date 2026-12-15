@@ -92,7 +92,7 @@ Python does not create channels. Create the channels and the ICD first.
 import synnax as sy
 from synnax import http
 
-server = client.devices.retrieve(name="Weather station")
+server = client.http.servers.retrieve(name="Weather station")
 time = client.channels.create(
     name="weather_time", is_index=True, data_type=sy.DataType.TIMESTAMP
 )
@@ -144,9 +144,7 @@ TypeScript does not create channels. Create the channels and the ICD first.
 ```typescript
 import { http, icd } from "@synnaxlabs/client";
 
-const [server] = await client.devices.retrieve({
-  where: { name: { eq: "Weather station" } },
-});
+const server = await client.http.servers.retrieve({ name: "Weather station" });
 const time = await client.channels.create({
   name: "weather_time",
   isIndex: true,
@@ -384,7 +382,7 @@ The requests take longer than one period.
 </Problem.Cause>
 <Problem.Fix>
 
-Lower **Rate**, or increase **Concurrent requests** on the
+Lower **Rate**, or increase **Max concurrent requests** on the
 [server](/reference/hardware/http/connect-server#connection-options).
 
 </Problem.Fix>

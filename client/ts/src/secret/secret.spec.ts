@@ -25,6 +25,7 @@ import {
   createTestClient,
   expectDeleted,
   expectLive,
+  expectUsesFetchOnlyOnMatch,
   holdResponses,
   PushStreamer,
   RECONCILE_RETRY,
@@ -46,13 +47,15 @@ interface Request {
   where?: { key?: { eq?: secret.Key; in?: secret.Key[] } };
   includeUses?: boolean;
   secrets?: Array<{ key: secret.Key; name: string }>;
+  command?: { args?: unknown };
 }
 
 /**
  * Creates a secret client on a fake transport and a pushed change stream. Each secret
  * that the transport returns has the uses of `core.usesOf`. A retrieve that asks for
  * uses waits in `core.held` while `core.holding` is set, then throws `core.failure` if
- * set. A create waits for `core.create`. A retrieve that selects by no key is a list
+ * set. A create waits for `core.create`. A grant create puts its command args in
+ * `core.grantArgs`. A retrieve that selects by no key is a list
  * fetch: it counts in `listFetches` and returns no secrets. The cache reports errors to
  * `errors`, and a spec fails on each error that it does not take out. With `closed`,
  * the stream opens only once `open` is called. With `streamless`, the cache has no
@@ -79,6 +82,7 @@ const createFakeSecrets = async ({
     held: [] as Array<() => void>,
     create: Promise.resolve(),
     failure: undefined as Error | undefined,
+    grantArgs: [] as unknown[],
   };
   const send = async (target: string, req: Request, _: z.ZodType, res: z.ZodType) => {
     if (target === "/secret/create") {
@@ -94,6 +98,10 @@ const createFakeSecrets = async ({
       });
     }
     if (target === "/secret/delete") return res.parse({});
+    if (target === "/secret/grant/create") {
+      core.grantArgs.push(req.command?.args);
+      return res.parse({ grant: uuid.create() });
+    }
     if (target !== "/secret/retrieve")
       throw new Error(`unexpected request to ${target}`);
     if (req.where?.key == null) {
@@ -552,49 +560,18 @@ describe("Secret", () => {
       "should fetch a list that reads uses again only for a foreign secret it matches",
       { retry: RECONCILE_RETRY },
       async () => {
-        const prefix = id.create();
-        const otherName = id.create();
-        const client = createTestClient();
+        const [prefix, otherName] = [id.create(), id.create()];
         const writer = createTestClient();
-        await waitForStreamLive(client.connection);
-        const list = client.secrets.watch({
-          name: { startsWith: prefix },
-          includeUses: true,
+        const create = async (name: string) =>
+          (await writer.secrets.create({ name, source: "stored", value: "abc" })).key;
+        await expectUsesFetchOnlyOnMatch({
+          route: "/secret/retrieve",
+          watchMatched: (c) =>
+            c.secrets.watch({ name: { startsWith: prefix }, includeUses: true }),
+          watchForeign: (c) => c.secrets.watch({ name: { eq: otherName } }),
+          createMatched: async () => await create(`${prefix}-0`),
+          createForeign: async () => await create(otherName),
         });
-        // Lists the foreign secret that the list with uses does not match.
-        const others = client.secrets.watch({ name: { eq: otherName } });
-        const offs = [list.onChange(() => {}), others.onChange(() => {})];
-        try {
-          await list.retrieve();
-          await others.retrieve();
-          const count = await countRequests(client);
-          const other = await writer.secrets.create({
-            name: otherName,
-            source: "stored",
-            value: "abc",
-          });
-          await expect
-            .poll(() => others.getCached()?.records.map(({ key }) => key))
-            .toEqual([other.key]);
-          // Past the debounce of a refetch that the secret could start.
-          await sleep.sleep(TimeSpan.milliseconds(250));
-          const listFetches = count
-            .to("/secret/retrieve")
-            .filter((req) => (req as { includeUses?: boolean }).includeUses === true);
-          expect(listFetches).toHaveLength(0);
-          const matched = await writer.secrets.create({
-            name: `${prefix}-0`,
-            source: "stored",
-            value: "abc",
-          });
-          await expect
-            .poll(() =>
-              list.getCached()?.records.map(({ key, uses }) => ({ key, uses })),
-            )
-            .toEqual([{ key: matched.key, uses: [] }]);
-        } finally {
-          offs.forEach((off) => off());
-        }
       },
     );
 
@@ -1043,16 +1020,35 @@ describe("Secret", () => {
       expect(second).not.toEqual(first);
     });
 
-    it("should store command args in snake case, as a task reads them", async () => {
+    it("should send command args in snake case, as a task reads them", async () => {
+      const { secrets, core } = await createFakeSecrets({ streamless: true });
+      await secrets.grant({
+        subject: rack.resourceID(1),
+        secrets: [uuid.create()],
+        command: {
+          task: uuid.create(),
+          type: "test_connection",
+          args: { connection: { apiKey: "k", recordKey: "r" } },
+        },
+      });
+      expect(core.grantArgs).toEqual([
+        { connection: { api_key: "k", record_key: "r" } },
+      ]);
+    });
+
+    it("should run the command that a grant holds with its secrets", async () => {
       const client = createTestClient();
-      const [r] = await client.racks.retrieve({ embedded: true, integrations: "sift" });
+      const [r] = await client.racks.retrieve({
+        embedded: true,
+        integrations: "kafka",
+      });
       const scan = await client.tasks.retrieve({
-        type: "sift_scan",
+        type: "kafka_scan",
         rack: r.key,
         one: true,
       });
       const s = await client.secrets.create({
-        name: "Sift API key",
+        name: "Kafka password",
         source: "stored",
         value: "abc",
       });
@@ -1062,7 +1058,16 @@ describe("Secret", () => {
         command: {
           task: scan.key,
           type: "test_connection",
-          args: { connection: { uri: "127.0.0.1:1", apiKey: s.key } },
+          args: {
+            cluster: {
+              key: uuid.create(),
+              name: "Unreachable",
+              rack: r.key,
+              brokers: [{ host: "127.0.0.1", port: 1 }],
+              auth: { mechanism: "plain", username: "user", password: s.key },
+              reads: [],
+            },
+          },
         },
       });
       const state = await scan.executeCommandSync({
@@ -1070,7 +1075,7 @@ describe("Secret", () => {
         timeout: TimeSpan.seconds(10),
         args: { grant },
       });
-      expect(state.message).toBe("Failed to reach Sift");
+      expect(state.message).toBe("Failed to reach broker");
     });
 
     it("should throw a NotFoundError for a missing secret", async () => {
@@ -1113,7 +1118,7 @@ describe("Secret", () => {
       const c = await client.certificates.create({
         name: "Grant certificate",
         source: "file",
-        certificatePath: "/etc/synnax/client.crt",
+        path: "/etc/synnax/client.crt",
         rack: r.key,
       });
       const grant = await client.secrets.grant({
@@ -1132,7 +1137,7 @@ describe("Secret", () => {
       const c = await client.certificates.create({
         name: "Other certificate",
         source: "file",
-        certificatePath: "/etc/synnax/client.crt",
+        path: "/etc/synnax/client.crt",
         rack: other.key,
       });
       const grant = client.secrets.grant({
@@ -1337,7 +1342,11 @@ describe("Secret", () => {
     };
 
     const reported = (cause: Error) =>
-      expect.objectContaining({ message: "failed to maintain secret answers", cause });
+      expect.objectContaining({
+        message: "Failed to keep a view current",
+        subject: "Secrets",
+        cause,
+      });
 
     it("should report a failed refetch of uses that a new subscriber lacks", async () => {
       useFakeTimers();
@@ -1467,7 +1476,8 @@ describe("Secret", () => {
       expect(list.getCached()).toBeUndefined();
       expect(errors.splice(0)).toEqual([
         expect.objectContaining({
-          message: "failed to maintain secret lists",
+          message: "Failed to keep a view current",
+          subject: "Secrets",
           cause: core.failure,
         }),
       ]);

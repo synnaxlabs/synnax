@@ -154,7 +154,6 @@ class TestAccessClient:
         )
         assert created.key is not None
 
-        # Retrieve only internal policies (built-in system policies)
         internal_policies = client.access.policies.retrieve(internal=True)
         assert len(internal_policies) > 0
         assert all(p.internal is True for p in internal_policies)
@@ -343,7 +342,6 @@ class TestRoleClient:
         )
         assert created.key is not None
 
-        # Retrieve only internal roles (built-in system roles)
         internal_roles = client.access.roles.retrieve(internal=True)
         assert {r.name for r in internal_roles} >= {"Owner", "Engineer", "Driver"}
         assert all(r.internal is True for r in internal_roles)
@@ -372,7 +370,7 @@ class TestAccessAuthClient:
             port=port,
             username=username,
             password="pwd2",
-            secure=False,
+            insecure=True,
         )
 
         with pytest.raises(sy.AccessDenied):

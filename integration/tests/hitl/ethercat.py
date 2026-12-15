@@ -112,12 +112,16 @@ def prepare_bus(case: TestCase) -> dict[int, sy.ethercat.slave.Slave]:
 
 
 def wait_for_slaves(
-    client: sy.Synnax, rack: int, names: dict[int, str]
+    client: sy.Synnax,
+    rack: int,
+    names: dict[int, str],
+    *,
+    timeout: sy.CrudeTimeSpan = _SCAN_TIMEOUT,
 ) -> dict[int, sy.ethercat.slave.Slave]:
     """Returns the slaves on the bus of a master of a rack by position, once its Driver
     reports the slave of each name in names present at its position.
 
-    :raises TimeoutError: If the Driver does not report the slaves within 30 seconds.
+    :raises TimeoutError: If the Driver does not report the slaves within timeout.
     """
     found: dict[int, sy.ethercat.slave.Slave] = {}
 
@@ -140,7 +144,7 @@ def wait_for_slaves(
                 return found
         return None
 
-    slaves = sy.poll(complete, timeout=_SCAN_TIMEOUT, interval=0.5)
+    slaves = sy.poll(complete, timeout=timeout, interval=0.5)
     if slaves is None:
         got = {p: s.name for p, s in sorted(found.items())}
         raise TimeoutError(f"Expected the slaves {names} present, but found {got}")
@@ -274,12 +278,12 @@ class EtherCATRead(ReadTaskCase[sy.ethercat.ReadTask]):
         gives no data for a slave whose PDO layout it reads wrong."""
         assert self.tsk is not None
         self.log("Testing: Cycle counters advance")
-        start = sy.TimeStamp.now()
+        start = sy.Timestamp.now()
         with self.tsk.run(timeout=self.COMMAND_TIMEOUT):
             hold(self.COUNTER_DURATION, reason="acquire for a fixed time")
         for pos in STGS:
             counter = self.client.channels.retrieve(f"hitl_ethercat_bufcounter_{pos}")
-            counts = counter.read(sy.TimeRange(start, sy.TimeStamp.MAX)).to_numpy()
+            counts = counter.read(sy.TimeRange(start, sy.Timestamp.MAX)).to_numpy()
             if len(set(counts)) < self.MIN_COUNTS:
                 raise AssertionError(
                     f"Expected the cycle counter of the 6xSTG at position {pos} to "

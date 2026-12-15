@@ -46,7 +46,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("project")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	return v.Error()
 }
@@ -128,6 +128,9 @@ func (s *Service) Children(
 ) ([]resource.ID, error) {
 	return resource.Dependents(ctx, snap, s.table, key)
 }
+
+// Idempotency returns the idempotency index of projects.
+func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] { return s.table.Idempotency() }
 
 func (s *Service) NewRetrieve() Retrieve {
 	return Retrieve{

@@ -28,7 +28,7 @@ func keys(s *index.Search[*scope, int], scope *scope, term string) []int {
 var _ = Describe("Search", func() {
 	var s *index.Search[*scope, int]
 	BeforeEach(func() {
-		s = index.NewSearch[*scope, int]()
+		s = index.NewSearch[*scope, int](index.DefaultRetained)
 		insert, finish := s.Populate()
 		insert(1, search.Text{Primary: []string{"pressure"}})
 		insert(2, search.Text{Primary: []string{"pressure feed"}})
@@ -44,7 +44,7 @@ var _ = Describe("Search", func() {
 		})
 
 		It("Should block reads until the load finishes", func() {
-			loading := index.NewSearch[*scope, int]()
+			loading := index.NewSearch[*scope, int](index.DefaultRetained)
 			insert, finish := loading.Populate()
 			insert(1, search.Text{Primary: []string{"valve"}})
 			read := make(chan []int)
@@ -55,7 +55,7 @@ var _ = Describe("Search", func() {
 		})
 
 		It("Should return ctx.Err from Wait when ctx ends first", func() {
-			loading := index.NewSearch[*scope, int]()
+			loading := index.NewSearch[*scope, int](index.DefaultRetained)
 			_, finish := loading.Populate()
 			defer finish(nil)
 			ctx, cancel := context.WithCancel(context.Background())
@@ -64,7 +64,7 @@ var _ = Describe("Search", func() {
 		})
 
 		It("Should return the load error from every read", func(ctx SpecContext) {
-			failed := index.NewSearch[*scope, int]()
+			failed := index.NewSearch[*scope, int](index.DefaultRetained)
 			insert, finish := failed.Populate()
 			insert(1, search.Text{Primary: []string{"valve"}})
 			finish(errLoad)
@@ -266,7 +266,7 @@ var _ = Describe("Search", func() {
 		})
 
 		It("Should return the load error", func() {
-			failed := index.NewSearch[*scope, int]()
+			failed := index.NewSearch[*scope, int](index.DefaultRetained)
 			_, finish := failed.Populate()
 			finish(errLoad)
 			Expect(failed.Tiers(nil, "valve")).Error().To(MatchError(errLoad))

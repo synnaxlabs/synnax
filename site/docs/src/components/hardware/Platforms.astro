@@ -34,6 +34,18 @@ interface Integration {
 }
 
 const INTEGRATIONS = {
+    can: {
+        name: "CAN",
+        href: "/reference/hardware/can/connect-bus",
+        connects: "CAN and CAN FD buses on a SocketCAN interface",
+        platforms: {
+            windows: false,
+            macos: false,
+            linux: true,
+            nilinuxrt: true,
+            docker: false,
+        },
+    },
     ethercat: {
         name: "EtherCAT",
         href: "/reference/hardware/ethercat/configure-device",
@@ -49,7 +61,7 @@ const INTEGRATIONS = {
     http: {
         name: "HTTP",
         href: "/reference/hardware/http/connect-server",
-        connects: "Devices and services with an HTTP JSON API",
+        connects: "Devices and services with an HTTP API",
         platforms: {
             windows: true,
             macos: true,
@@ -158,6 +170,18 @@ const INTEGRATIONS = {
         name: "UDP",
         href: "/reference/hardware/udp/connect-socket",
         connects: "Devices that send messages in UDP datagrams",
+        platforms: {
+            windows: true,
+            macos: true,
+            linux: true,
+            nilinuxrt: true,
+            docker: true,
+        },
+    },
+    websocket: {
+        name: "WebSocket",
+        href: "/reference/hardware/websocket/connect-server",
+        connects: "Servers that send and receive messages on a WebSocket connection",
         platforms: {
             windows: true,
             macos: true,

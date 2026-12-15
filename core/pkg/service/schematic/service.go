@@ -32,6 +32,7 @@ import (
 	"github.com/synnaxlabs/x/observe"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/service"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -79,7 +80,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("schematic")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("group", c.Group)
 	v.NotNil("imex", c.ImEx)
@@ -92,6 +93,7 @@ type Service struct {
 	cfg      ServiceConfig
 	Symbol   *symbol.Service
 	builtins map[string]symbol.Builtin
+	outlines set.Set[string]
 	closer   io.MultiCloser
 	table    *gorp.Table[Key, Schematic]
 	indexes  indexes
@@ -100,7 +102,7 @@ type Service struct {
 
 // OpenService instantiates a new schematic service using the provided configurations.
 // Each configuration will be used as an override for the previous configuration in the
-// list. See the Config struct for information on which fields should be set.
+// list. See ServiceConfig for the fields to set.
 func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err error) {
 	cfg, err := config.New(ServiceConfig{}, cfgs...)
 	if err != nil {
@@ -114,6 +116,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			symbol.Builtins(),
 			func(b symbol.Builtin) string { return b.Name },
 		),
+		outlines: set.New(symbol.Outlines()...),
 	}
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
@@ -193,9 +196,13 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 		table:      s.table,
 		symbols:    s.Symbol,
 		builtins:   s.builtins,
+		outlines:   s.outlines,
 		dispatcher: s.state.Dispatcher(),
 	}
 }
+
+// Idempotency returns the idempotency index of schematics.
+func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] { return s.table.Idempotency() }
 
 // NewRetrieve opens a new query build for retrieving schematics from Synnax.
 func (s *Service) NewRetrieve() Retrieve {

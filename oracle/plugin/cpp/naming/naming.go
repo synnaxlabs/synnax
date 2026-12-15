@@ -43,11 +43,6 @@ func QualifiedVariantTypeName(unionCppName, variantValue string) string {
 // its JSON codec, and its proto translators cannot disagree.
 func Namespace(outputPath string) string {
 	parts := strings.Split(outputPath, "/")
-	if len(parts) == 0 {
-		return "synnax"
-	}
-
-	// Determine the top-level namespace based on the path prefix
 	var topLevel string
 	rest := parts[len(parts)-1:]
 	switch {
@@ -136,4 +131,18 @@ func screamingSnake(s string) string { return strings.ToUpper(lo.SnakeCase(s)) }
 // EnumConstant renders the name of the constant for a value of a string enum.
 func EnumConstant(enum, value string) string {
 	return keywords.Escape(screamingSnake(enum) + "_" + screamingSnake(value))
+}
+
+// EnumValues returns the name of the array that holds the value of each member of the
+// string enum enum, such as INTEGRATION_VALUES for Integration.
+func EnumValues(enum string) string {
+	return keywords.Escape(screamingSnake(enum) + "_VALUES")
+}
+
+// EnumIs returns the name of the function that reports whether a string is the value
+// of a member of the string enum enum, such as is_integration for Integration.
+func EnumIs(
+	enum string,
+) string {
+	return keywords.Escape("is_" + casing.TypeSnake(enum))
 }

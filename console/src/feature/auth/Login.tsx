@@ -24,7 +24,7 @@ import { Divider } from "@synnaxlabs/lyra/divider";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import type { Input } from "@synnaxlabs/lyra/input";
+import { Input } from "@synnaxlabs/lyra/input";
 import { Note } from "@synnaxlabs/lyra/note";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
@@ -37,7 +37,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Shell } from "@/feature/shell";
 import { Core } from "@/platform/core";
@@ -80,10 +80,30 @@ const errorMessage = (status: connection.Status): string | undefined => {
   return error.message;
 };
 
+const FAILURE_MESSAGES: Record<Core.Purpose, string> = {
+  login: "Failed to log in",
+  link: "Failed to link account",
+  invite: "Failed to redeem invite code",
+};
+
+type ProviderCore = Parameters<typeof Core.logInDesktop>[0];
+
+const assertAddressKept = (core: ProviderCore, current?: ProviderCore): void => {
+  if (
+    current?.host !== core.host ||
+    current.port !== core.port ||
+    current.insecure !== core.insecure
+  )
+    throw new Error(
+      "The Core was removed or its address changed during the login. Log in again.",
+    );
+};
+
 /**
  * Finishes a provider redirect, before any guard chooses between the login surface and
  * a session the browser already holds. A login replaces the session. A link keeps it,
- * and waits for the client to link the account to the logged-in user.
+ * and waits for the client to link the account to the logged-in user. An invite
+ * replaces the session once the Core accepts the code.
  */
 export const useCompleteBrowserLogin = (): void => {
   const client = Synnax.use();
@@ -91,6 +111,7 @@ export const useCompleteBrowserLogin = (): void => {
   const selected = Session.Core.useSelectSelectedKey();
   const servingCore = Core.detectConnection();
   const dispatch = Session.useDispatch();
+  const store = Session.useStore();
   const handleError = Status.useErrorHandler();
   const addStatus = Status.useAdder();
   const reportUnfinished = Core.useReportUnfinished();
@@ -124,13 +145,39 @@ export const useCompleteBrowserLogin = (): void => {
           pendingLink.current = completed;
           return;
         }
-        const core = cores.find((c) => c.key === completed.core) ?? servingCore;
+        const saved = cores.find((c) => c.key === completed.core);
+        const core = saved ?? servingCore;
         if (core == null) return;
-        const oidc = completed.credentials;
-        dispatch(Session.Core.set({ ...core, username: "", password: "", oidc }));
-        dispatch(Session.Core.select(core.key));
+        const { invite, credentials } = completed;
+        const cleared = {
+          username: "",
+          password: "",
+          oidc: undefined,
+          token: undefined,
+        };
+        if (invite == null) {
+          dispatch(Session.Core.set({ ...core, ...cleared, oidc: credentials }));
+          dispatch(Session.Core.select(core.key));
+          return;
+        }
+        handleError(async () => {
+          const cookie = Core.servesPage(core, window.location.origin);
+          const token = await Core.redeemInvite(core, invite, credentials, cookie);
+          const current = Session.Core.selectState(store.getState(), core.key);
+          // a serving Core has no record until this login makes one
+          if (saved != null) assertAddressKept(saved, current);
+          dispatch(
+            Session.Core.set({
+              ...(current ?? core),
+              ...cleared,
+              token: cookie ? undefined : token,
+              lastLogin: Date.now(),
+            }),
+          );
+          dispatch(Session.Core.select(core.key));
+        }, FAILURE_MESSAGES.invite);
       },
-      purpose === "link" ? "Failed to link account" : "Failed to log in",
+      FAILURE_MESSAGES[purpose ?? "login"],
     );
   }, []);
   useEffect(() => {
@@ -157,6 +204,18 @@ export const useCompleteBrowserLogin = (): void => {
   }, [client]);
 };
 
+const startProviderLogin = async (
+  core: ProviderCore,
+  login: auth.OIDCLogin,
+  invite: string | undefined,
+  signal: AbortSignal,
+): Promise<void> => {
+  if (Session.Runtime.ENGINE === "tauri")
+    await Core.logInDesktop(core, login, invite, signal);
+  else if (invite == null) await Core.beginBrowserLogin(core.key, login);
+  else await Core.beginBrowserInvite(core.key, login, invite);
+};
+
 /**
  * Full-screen login surface. Serves both initial login and credential re-entry after
  * the active Core rejects auth. Each submit is a new login, with a new client.
@@ -166,16 +225,23 @@ export const Login = (): ReactElement => {
   const servingCore = Core.detectConnection();
   const cores = Session.Core.useSelectMany();
   const activeKey = Session.Core.useSelectSelectedKey();
-  const [selectedKey, setSelectedKey] = useState<string | undefined>(activeKey);
+  const linked = Session.Link.useSelectInvite();
+  const [selectedKey, setSelectedKey] = useState<string | undefined>(
+    linked?.core ?? activeKey,
+  );
   const selectedCore = Session.Core.useSelectState(selectedKey);
   const dispatch = Session.useDispatch();
   const store = Session.useStore();
   const [step, setStep] = useState<Step>(() =>
-    servingCore != null || activeKey != null ? "login" : "cores",
+    servingCore != null || activeKey != null || linked != null ? "login" : "cores",
   );
   const target = servingCore ?? selectedCore;
   // leaving the form ends the attempt the status reports on
   const [left, setLeft] = useState(false);
+  // A page that a Core serves reaches it through the browser, never the proxy.
+  const proxyReason = Session.Core.proxyReasonOf(
+    servingCore == null ? selectedCore?.cnsa2 : undefined,
+  );
   const message = left ? undefined : errorMessage(status);
   const { password: passwordAccepted, oidc: oidcAccepted } =
     Core.useAcceptedMethods(target);
@@ -184,28 +250,46 @@ export const Login = (): ReactElement => {
   // a provider list that is still loading, or failed to load, says nothing yet
   const noLogin = !passwordAccepted && (!oidcAccepted || loadedProviders?.length === 0);
   const handleError = Status.useErrorHandler();
+  const providersShown = providers.length > 0 && window.isSecureContext;
+  // a linked invite keeps its field, so the person can cancel it on any Core
+  const inviteOffered = providersShown || linked != null;
   const reportUnfinished = Core.useReportUnfinished();
-  // a newer provider login replaces an older one, which then ends unreported
+  // A newer provider login replaces an older one, which then ends unreported. Leaving
+  // the login surface ends one too, before it can save a token over an open session.
   const attempts = useRef(0);
+  const unfinished = useRef<AbortController | null>(null);
+  const endProviderLogin = (): void => {
+    attempts.current++;
+    unfinished.current?.abort();
+    unfinished.current = null;
+  };
+  const [inviteRevealed, setInviteRevealed] = useState(linked != null);
+  // only a provider redeems an invite, so the password form steps aside
+  const passwordShown = passwordAccepted && !inviteRevealed;
+  const [inviteCode, setInviteCode] = useState(linked?.code ?? "");
   const mounted = useRef(false);
   useEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
+      endProviderLogin();
     };
   }, []);
 
   const handleProvider = (login: auth.OIDCLogin): void => {
     const core = servingCore ?? selectedCore;
     if (core == null) return;
-    const attempt = ++attempts.current;
+    endProviderLogin();
+    const attempt = attempts.current;
+    const controller = new AbortController();
+    unfinished.current = controller;
+    const trimmed = inviteCode.trim();
+    const invite = trimmed === "" ? undefined : trimmed;
     handleError(
       async () => {
         let failure: Error | undefined;
         try {
-          if (Session.Runtime.ENGINE !== "tauri")
-            await Core.beginBrowserLogin(core.key, login);
-          else await Core.logInDesktop(core, login);
+          await startProviderLogin(core, login, invite, controller.signal);
         } catch (e) {
           failure = errors.fromUnknown(e);
         }
@@ -217,18 +301,16 @@ export const Login = (): ReactElement => {
         if (Session.Runtime.ENGINE !== "tauri") return;
         const current = Session.Core.selectState(store.getState(), core.key);
         // the token is saved under the address the login started with
-        if (
-          current?.host !== core.host ||
-          current.port !== core.port ||
-          current.secure !== core.secure
-        )
-          throw new Error("The Core's address changed during the login. Log in again.");
+        assertAddressKept(core, current);
         // a user who left the login surface has moved on
         if (!mounted.current) return;
         setLeft(false);
         dispatch(Session.Core.recordLogin({ key: core.key, at: Date.now() }));
+        dispatch(Session.Link.clearInvite());
       },
-      `Failed to log in with ${OIDC.display(login).label}`,
+      invite == null
+        ? `Failed to log in with ${OIDC.display(login).label}`
+        : FAILURE_MESSAGES.invite,
     );
   };
 
@@ -250,9 +332,11 @@ export const Login = (): ReactElement => {
         ...credentials,
         oidc: undefined,
         lastLogin: Date.now(),
+        token: undefined,
       }),
     );
     dispatch(Session.Core.select(key));
+    dispatch(Session.Link.clearInvite());
   };
 
   const handleSelectedCoreChange = (key?: string) => {
@@ -260,17 +344,37 @@ export const Login = (): ReactElement => {
     const next = cores.find((c) => c.key === key);
     if (next == null) return;
     methods.reset({ username: next.username ?? "", password: "" });
+    endProviderLogin();
+    setInviteRevealed(false);
+    setInviteCode("");
+    dispatch(Session.Link.clearInvite());
     setSelectedKey(key);
     setStep("login");
+  };
+
+  const handleCancelInvite = (): void => {
+    endProviderLogin();
+    setInviteRevealed(false);
+    setInviteCode("");
+    dispatch(Session.Link.clearInvite());
   };
 
   const errorNote = (
     <Note.Note
       variant="error"
       full="x"
-      className={CSS.cls(CSS.BE("login", "error"), message == null && CSS.M("ghost"))}
+      className={CSS.cls(
+        CSS.BE("login", "error"),
+        message == null && proxyReason == null && CSS.M("ghost"),
+      )}
     >
-      <Text.Text level="small">{message ?? "\u00a0"}</Text.Text>
+      <Text.Text level="small" flow>
+        {proxyReason != null ? (
+          <Core.ProxyReason parts={proxyReason} />
+        ) : (
+          (message ?? "\u00a0")
+        )}
+      </Text.Text>
     </Note.Note>
   );
   return (
@@ -294,7 +398,8 @@ export const Login = (): ReactElement => {
         />
       ) : (
         <Flex.Box y gap="huge" className={CSS.BE("login", "form")} grow>
-          {servingCore == null && (
+          {/* an invite has its own way back */}
+          {servingCore == null && !inviteRevealed && (
             <Button.Button
               variant="text"
               className={CSS.BE("login", "back")}
@@ -317,7 +422,30 @@ export const Login = (): ReactElement => {
             >
               <PlatformShell.Mark />
               <Flex.Box y align="center" gap="medium" full="x">
-                {passwordAccepted ? (
+                {inviteOffered && inviteRevealed && (
+                  <Input.Item label="Invite code" full="x" padHelpText>
+                    {linked == null ? (
+                      <Input.Text
+                        value={inviteCode}
+                        onChange={setInviteCode}
+                        size="large"
+                        full="x"
+                        autoFocus
+                      />
+                    ) : (
+                      <Input.Text
+                        value={linked.code}
+                        onChange={() => {}}
+                        size="large"
+                        full="x"
+                        area
+                        readOnly
+                        className={CSS.BE("login", "invite")}
+                      />
+                    )}
+                  </Input.Item>
+                )}
+                {passwordShown ? (
                   // A form, so Enter in either field logs in.
                   <Flex.Box
                     el="form"
@@ -364,7 +492,7 @@ export const Login = (): ReactElement => {
                     </Flex.Box>
                   )
                 )}
-                {passwordAccepted && providers.length > 0 && (
+                {passwordShown && providers.length > 0 && (
                   <Flex.Box x align="center" gap="small" full="x">
                     <Divider.Divider x grow />
                     <Text.Text level="small" color={8}>
@@ -380,7 +508,7 @@ export const Login = (): ReactElement => {
                     description="The browser can only log in through a provider on a page served over HTTPS. Open the Console over HTTPS, or use the desktop Console."
                   />
                 )}
-                {providers.length > 0 && window.isSecureContext && (
+                {providersShown && (
                   <Flex.Box
                     y
                     gap="small"
@@ -407,6 +535,28 @@ export const Login = (): ReactElement => {
                     </Icon.Colored>
                   </Flex.Box>
                 )}
+                {inviteOffered &&
+                  (inviteRevealed ? (
+                    <Button.Button
+                      variant="text"
+                      size="large"
+                      full="x"
+                      justify="center"
+                      onClick={handleCancelInvite}
+                    >
+                      Back to login
+                    </Button.Button>
+                  ) : (
+                    <Button.Button
+                      variant="text"
+                      size="large"
+                      full="x"
+                      justify="center"
+                      onClick={() => setInviteRevealed(true)}
+                    >
+                      I have an invite code
+                    </Button.Button>
+                  ))}
                 {errorNote}
               </Flex.Box>
             </Flex.Box>

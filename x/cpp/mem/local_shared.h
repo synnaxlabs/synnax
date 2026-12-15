@@ -100,7 +100,6 @@ public:
         return *this;
     }
 
-    /// @brief Destructor - releases ownership
     ~local_shared() { this->release(); }
 
     /// @brief Returns a pointer to the managed object
@@ -109,7 +108,7 @@ public:
     /// @brief Dereferences pointer to the managed object
     T &operator*() const { return this->ptr->value; }
 
-    /// @brief Dereferences pointer to the managed object
+    /// @brief returns a pointer to the managed object.
     T *operator->() const { return &this->ptr->value; }
 
     /// @brief Checks whether the local_shared manages an object

@@ -50,7 +50,7 @@ export const SSOCallback = ({ target }: SSOCallbackProps): ReactElement => {
             variant="link"
             href={withTarget("/login", target)}
           >
-            Back to log in
+            Back to login
           </Text.Text>
         )
       }

@@ -89,7 +89,7 @@ class TestPositionalArguments:
             untyped(s.read)(0)
         with deprecated():
             untyped(s.close)(1)
-        start = sy.TimeStamp.now()
+        start = sy.Timestamp.now()
         with deprecated():
             w = untyped(client.open_writer)(start, [idx.key, data.key], 200)
         with w, deprecated():
@@ -202,8 +202,22 @@ class TestRangeMetaData:
     def test_meta_data(self, client: sy.Synnax) -> None:
         rng = client.ranges.create(
             name="meta_data",
-            time_range=sy.TimeStamp.now().span_range(sy.TimeSpan.SECOND),
+            time_range=sy.Timestamp.now().span_range(sy.TimeSpan.SECOND),
         )
         rng.metadata["key"] = "value"
         with pytest.warns(DeprecationWarning, match="Use Range.metadata"):
             assert rng.meta_data["key"] == "value"
+
+
+@pytest.mark.deprecation
+class TestRenamedTimestamp:
+    """The old spellings of Timestamp names should still work."""
+
+    def test_time_stamp(self) -> None:
+        assert sy.TimeStamp is sy.Timestamp
+        assert sy.telem.TimeStamp is sy.Timestamp
+
+    def test_crude_time_stamp(self) -> None:
+        value: sy.CrudeTimeStamp = 5
+        telem_value: sy.telem.CrudeTimeStamp = 5
+        assert sy.Timestamp(value) == sy.Timestamp(telem_value)

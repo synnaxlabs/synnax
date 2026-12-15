@@ -23,12 +23,17 @@ import (
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	legacydevicev2 "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus/server"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/modbus/versions/v1"
+	v2 "github.com/synnaxlabs/synnax/pkg/service/modbus/versions/v2"
+	v3 "github.com/synnaxlabs/synnax/pkg/service/modbus/versions/v3"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/task/config"
+	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
 	taskversions "github.com/synnaxlabs/synnax/pkg/service/task/versions"
 	taskv2 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
 	taskv3 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v3"
@@ -38,6 +43,8 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
+	"github.com/synnaxlabs/x/types"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // variant returns v as a T, and fails the spec when v is not one.
@@ -55,6 +62,7 @@ var _ = Describe("Cutover", func() {
 		statuses *status.Service
 		devices  *device.Service
 		channels *svcchannel.Service
+		groups   *group.Service
 		// released is true when the config tables migrate before the cut, as on a
 		// released Core.
 		released bool
@@ -73,10 +81,7 @@ var _ = Describe("Cutover", func() {
 			// No Driver reports for the rack, so a check would overwrite statuses.
 			HealthCheckInterval: telem.Hour,
 		}))
-		groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{
-			DB:        cdb,
-			NameRules: channeltestutil.NameRules(),
-		}))
+		groups = channeltestutil.OpenGroups(ctx, cdb)
 		channels = MustOpen(svcchannel.OpenService(ctx, svcchannel.ServiceConfig{
 			Channel: node.Channel,
 			TS:      node.Storage.TS,
@@ -89,15 +94,21 @@ var _ = Describe("Cutover", func() {
 		devices = MustOpen(device.OpenService(ctx, device.ServiceConfig{
 			DB:     cdb,
 			Status: statuses,
-			Rack:   racks,
 		}))
 	})
 	JustBeforeEach(func(ctx SpecContext) {
-		if released {
-			Expect(MustSucceed(modbus.OpenService(ctx, modbus.ServiceConfig{
-				DB:     cdb,
-				Status: statuses,
-			})).Close()).To(Succeed())
+		if !released {
+			return
+		}
+		for ns, migrations := range map[string][]gorp.Migration{
+			types.Name[v3.ReadConfig]():  {v2.ReadMigration, v3.ReadMigration},
+			types.Name[v3.WriteConfig](): {v2.WriteMigration, v3.WriteMigration},
+		} {
+			Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
+				DB:         cdb,
+				Namespace:  ns,
+				Migrations: migrations,
+			})).To(Succeed())
 		}
 	})
 
@@ -123,7 +134,7 @@ var _ = Describe("Cutover", func() {
 			Properties: props,
 		}
 		Expect(cdb.WithTx(ctx, func(tx gorp.Tx) error {
-			return devices.NewWriter(tx).Create(ctx, &dev)
+			return gorp.WrapWriter[device.Key, device.Device](tx).Set(ctx, dev)
 		})).To(Succeed())
 		return dev
 	}
@@ -150,13 +161,10 @@ var _ = Describe("Cutover", func() {
 		return s
 	}
 
-	quarantined := func(ctx SpecContext, props map[string]any) {
+	dropped := func(ctx SpecContext, props map[string]any) {
 		GinkgoHelper()
-		dev := create(ctx, "Modbus", props)
+		create(ctx, "Modbus", props)
 		svc := open(ctx)
-		b, closer := MustSucceed2(cdb.Get([]byte("sy_device_quarantine/" + dev.Key)))
-		DeferClose(closer)
-		Expect(string(b)).To(ContainSubstring(dev.Key))
 		Expect(svc.Servers.NewRetrieve().Count(ctx, cdb)).To(BeZero())
 	}
 
@@ -179,6 +187,21 @@ var _ = Describe("Cutover", func() {
 			Expect(tcp.WordsSwapped).To(BeFalse())
 			Expect(tcp.Timeout).To(Equal(250 * telem.Millisecond))
 			Expect(tcp.Retries).To(Equal(uint8(1)))
+		})
+
+		It("Should keep the group of a device", func(ctx SpecContext) {
+			dev := create(ctx, "Modbus", map[string]any{
+				"connection": map[string]any{"host": "10.0.0.5", "port": 502},
+			})
+			g := group.Group{Name: "Pumps", Parent: new(racks.EmbeddedKey.ResourceID())}
+			Expect(cdb.WithTx(ctx, func(tx gorp.Tx) error {
+				if err := groups.NewWriter(tx).Create(ctx, &g); err != nil {
+					return err
+				}
+				dev.Group = &g.Key
+				return gorp.WrapWriter[device.Key, device.Device](tx).Set(ctx, dev)
+			})).To(Succeed())
+			Expect(retrieve(ctx, open(ctx), dev).Group).To(Equal(&g.Key))
 		})
 
 		It("Should keep a port other than 502", func(ctx SpecContext) {
@@ -237,7 +260,7 @@ var _ = Describe("Cutover", func() {
 			dev := create(ctx, "modbus", map[string]any{
 				"connection": map[string]any{"host": "10.0.0.5", "port": 502},
 			})
-			prev := device.Status{
+			prev := legacydevicev2.Status{
 				Owner:   new(dev.ResourceID()),
 				Name:    dev.Name,
 				Time:    telem.TimeStamp(42),
@@ -245,7 +268,7 @@ var _ = Describe("Cutover", func() {
 				Message: "Connected",
 			}
 			Expect(cdb.WithTx(ctx, func(tx gorp.Tx) error {
-				return statuses.NewWriter(tx).Set(ctx, &prev)
+				return statuses.NewMigrationWriter(tx).Set(ctx, prev.ToAny())
 			})).To(Succeed())
 			s := retrieve(ctx, open(ctx), dev)
 			var got server.Status
@@ -257,11 +280,11 @@ var _ = Describe("Cutover", func() {
 			Expect(got.Message).To(Equal("Connected"))
 		})
 
-		DescribeTable("Should quarantine a device", func(
+		DescribeTable("Should drop a device", func(
 			ctx SpecContext,
 			props map[string]any,
 		) {
-			quarantined(ctx, props)
+			dropped(ctx, props)
 		},
 			Entry("with an empty host", map[string]any{
 				"connection": map[string]any{"host": "", "port": 502},
@@ -347,16 +370,20 @@ var _ = Describe("Cutover", func() {
 					var err error
 					switch c := c.(type) {
 					case modbus.ReadConfig:
-						c.Key, c.Device = uuid.New(), dev.Key
-						err = gorp.NewCreate[uuid.UUID, modbus.ReadConfig]().
-							Entry(&c).Exec(ctx, tx)
+						var old v3.ReadConfig
+						old.Key, old.Device = uuid.New(), dev.Key
+						old.Channels = c.Channels
+						err = gorp.NewCreate[uuid.UUID, v3.ReadConfig]().
+							Entry(&old).Exec(ctx, tx)
 					case modbus.WriteConfig:
-						if c.Key == (uuid.UUID{}) {
-							c.Key = uuid.New()
+						var old v3.WriteConfig
+						old.Key, old.Device = c.Key, dev.Key
+						old.Channels = c.Channels
+						if old.Key == (uuid.UUID{}) {
+							old.Key = uuid.New()
 						}
-						c.Device = dev.Key
-						err = gorp.NewCreate[uuid.UUID, modbus.WriteConfig]().
-							Entry(&c).Exec(ctx, tx)
+						err = gorp.NewCreate[uuid.UUID, v3.WriteConfig]().
+							Entry(&old).Exec(ctx, tx)
 					case taskv2.Task:
 						if c.Key == (uuid.UUID{}) {
 							c.Key = uuid.New()
@@ -977,11 +1004,78 @@ var _ = Describe("Cutover", func() {
 		})
 	})
 
+	Describe("Task configs", func() {
+		storeWrite := func(ctx SpecContext, dev device.Key) uuid.UUID {
+			GinkgoHelper()
+			var old v3.WriteConfig
+			old.Key, old.Device = uuid.New(), dev
+			Expect(gorp.NewCreate[uuid.UUID, v3.WriteConfig]().
+				Entry(&old).
+				Exec(ctx, cdb)).To(Succeed())
+			return old.Key
+		}
+
+		It("Should key a stored config by the server that its device moves to", func(
+			ctx SpecContext,
+		) {
+			dev := create(ctx, "Modbus", map[string]any{
+				"connection": map[string]any{"host": "10.0.0.5", "port": 502},
+			})
+			key := storeWrite(ctx, dev.Key)
+			svc := open(ctx)
+			Expect(MustSucceed(svc.Write.Read(ctx, cdb, key))["device"]).
+				To(Equal(device.TypedKey(dev.Key).String()))
+		})
+
+		It("Should clear the server of a stored config whose device did not move", func(
+			ctx SpecContext,
+		) {
+			bad := create(ctx, "Modbus", map[string]any{
+				"connection": map[string]any{"host": "", "port": 502},
+			})
+			droppedKey := storeWrite(ctx, bad.Key)
+			missingKey := storeWrite(ctx, "missing")
+			svc := open(ctx)
+			Expect(MustSucceed(svc.Write.Read(ctx, cdb, droppedKey))["device"]).
+				To(BeNil())
+			Expect(MustSucceed(svc.Write.Read(ctx, cdb, missingKey))["device"]).
+				To(BeNil())
+		})
+
+		DescribeTable("Should refuse to delete a moved server that a task config uses",
+			func(ctx SpecContext, store func(*modbus.Service) config.Store) {
+				dev := create(ctx, "Modbus", map[string]any{
+					"connection": map[string]any{"host": "10.0.0.5", "port": 502},
+				})
+				svc := open(ctx)
+				key := device.TypedKey(dev.Key)
+				tasks := MustOpen(tasktestutil.OpenTasks(ctx, tasktestutil.TasksConfig{
+					DB:     cdb,
+					Status: statuses,
+					Rack:   racks,
+					Device: devices,
+					Stores: svc.Stores(),
+				}))
+				MustSucceed(tasks.Create(ctx, store(svc), msgpack.EncodedJSON{
+					"device": key.String(),
+				}))
+				Expect(cdb.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.Servers.NewWriter(tx).Delete(ctx, key)
+				})).To(MatchError(validate.ErrValidation))
+				Expect(svc.Servers.NewRetrieve().
+					Where(server.MatchKeys(key)).
+					Exists(ctx, cdb)).To(BeTrue())
+			},
+			Entry("read", func(s *modbus.Service) config.Store { return s.Read }),
+			Entry("write", func(s *modbus.Service) config.Store { return s.Write }),
+		)
+	})
+
 	It("Should skip devices of other makes", func(ctx SpecContext) {
 		other := create(ctx, "NI", map[string]any{})
 		open(ctx)
 		Expect(devices.NewRetrieve().
-			Where(device.MatchKeys(other.Key)).
+			Where(gorp.MatchKeys[device.Key, device.Device](other.Key)).
 			Exists(ctx, cdb)).To(BeTrue())
 	})
 })

@@ -9,13 +9,15 @@
 
 import {
   channel,
-  device,
   type framer,
   group,
+  mqtt,
   panel,
   project,
   query,
   rack,
+  type resource,
+  sift,
   type Synnax as Client,
   task,
 } from "@synnaxlabs/client";
@@ -28,7 +30,7 @@ import { Drift } from "@synnaxlabs/drift";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import type { Status } from "@synnaxlabs/lyra/status";
-import { Errors, Panel as PlutoPanel } from "@synnaxlabs/pluto";
+import { Panel as PlutoPanel } from "@synnaxlabs/pluto";
 import { id, sync, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import {
@@ -46,10 +48,11 @@ import {
   type ReactElement,
   useImperativeHandle,
 } from "react";
-import { beforeAll, expect, onTestFailed, onTestFinished, TestRunner } from "vitest";
+import { expect, onTestFailed, onTestFinished, TestRunner } from "vitest";
 import type { z } from "zod";
 
 import { Analytics } from "@/platform/analytics";
+import { Device } from "@/platform/device";
 import { Modals } from "@/platform/modals";
 import type { Notifications } from "@/platform/notifications";
 import { Forward } from "@/platform/notifications/testutil";
@@ -81,30 +84,42 @@ const defaultClient = createTestClient();
 
 const TASK_FORM_READS = [
   task.TYPE_RESOURCE_ID,
-  device.TYPE_RESOURCE_ID,
+  Device.SCOPE_RESOURCE_ID,
   rack.TYPE_RESOURCE_ID,
   channel.TYPE_RESOURCE_ID,
   panel.TYPE_RESOURCE_ID,
   project.TYPE_RESOURCE_ID,
   group.TYPE_RESOURCE_ID,
+  mqtt.broker.TYPE_RESOURCE_ID,
+  sift.environment.TYPE_RESOURCE_ID,
 ];
 
 /**
  * Creates a client that may read and update tasks but only read channels, so specs can
  * check the channel-rename gates on task context menus.
+ * @param reads - Further types the client may read, such as the servers of the task.
  */
-export const createChannelReadOnlyClient = async (client: Client): Promise<Client> =>
+export const createChannelReadOnlyClient = async (
+  client: Client,
+  reads: resource.ID[] = [],
+): Promise<Client> =>
   await createTestClientWithGrants(client, {
-    retrieve: TASK_FORM_READS,
+    retrieve: [...TASK_FORM_READS, ...reads],
     update: [task.TYPE_RESOURCE_ID],
   });
 
 /**
  * Creates a client that may read but not update tasks, so a task form stays in
  * preview mode.
+ * @param reads - Further types the client may read, such as the servers of the task.
  */
-export const createTaskReadOnlyClient = async (client: Client): Promise<Client> =>
-  await createTestClientWithGrants(client, { retrieve: TASK_FORM_READS });
+export const createTaskReadOnlyClient = async (
+  client: Client,
+  reads: resource.ID[] = [],
+): Promise<Client> =>
+  await createTestClientWithGrants(client, {
+    retrieve: [...TASK_FORM_READS, ...reads],
+  });
 
 export type TaskFormValues = Record<string, unknown>;
 
@@ -576,28 +591,13 @@ const renderTaskFormTabSteps = async (
   return { ...result, ...created, store, tabKey: tab.key };
 };
 
-// The default fallback resolves source maps, which outlasts the warm-up.
-const NoFallback = (): null => null;
-
 /**
- * Loads the modules of a domain's lazy task forms before the specs of a file run, so a
- * cold load counts against the hook timeout and not the first spec that renders a form.
+ * Loads the modules of a domain's lazy task forms. Await it at the top level of a spec
+ * file, so the cold load runs while the file imports, which no timeout bounds.
  */
-export const preloadForms = (forms: Forms): void =>
-  beforeAll(async () => {
-    // The forms render outside a panel tab, so each one fails once its module loads.
-    const { unmount } = await renderLazy(
-      <>
-        {Object.entries(forms).map(([type, Form]) => (
-          <Errors.Boundary key={type} FallbackComponent={NoFallback}>
-            <Form taskKey="" />
-          </Errors.Boundary>
-        ))}
-      </>,
-      { onCaughtError: () => {} },
-    );
-    unmount();
-  });
+export const preloadForms = async (forms: Forms): Promise<void> => {
+  await Promise.all(Object.values(forms).map(async (Form) => await Form.preload()));
+};
 
 /**
  * Waits for a wrapForm task form to leave preview mode. The form renders read-only
@@ -685,6 +685,17 @@ export const findListButton = async (name: string): Promise<HTMLElement> => {
   return await within(list).findByRole("button", { name });
 };
 
+/**
+ * Clicks the button with name under the list of a task form's panes once it is
+ * enabled. A form can disable it while a query loads, and a disabled button swallows
+ * the click.
+ */
+export const clickListButton = async (name: string): Promise<void> => {
+  const button = await findListButton(name);
+  await waitFor(() => expect(button.getAttribute("aria-disabled")).toBeNull());
+  fireEvent.click(button);
+};
+
 /** Finds the details pane of a task form's panes. */
 export const findDetailsPane = async (): Promise<HTMLElement> =>
   await waitFor(() => getBySelector<HTMLElement>(document, ".console-panes__details"));
@@ -719,17 +730,38 @@ export const getChannelItemStatus = (
  * Opens the dialog select whose trigger currently shows triggerText and clicks the
  * option showing optionText. Options are queried inside the open dialog, since the
  * option's text may also appear on other closed triggers in the form.
+ *
+ * @param search - The placeholder of the dialog's search field. Other specs share the
+ * Core, so the first page of a list of Core records can leave the option out. With it,
+ * the option is searched for and clicked once the search answers.
  */
 export const selectFromDropdown = async (
   triggerText: string,
   optionText: string,
+  search?: string,
 ): Promise<void> => {
-  fireEvent.click(await findDialogTriggerByText(triggerText));
-  const option = await waitFor(() => {
+  const trigger = await findDialogTriggerByText(triggerText);
+  // Opening the list and searching it render parts that can suspend on a query.
+  await act(async () => fireEvent.click(trigger));
+  const dialog = await waitFor(() => {
     const dialogs = screen.getAllByRole("dialog");
-    return within(dialogs[dialogs.length - 1]).getByText(optionText);
+    return dialogs[dialogs.length - 1];
   });
-  fireEvent.click(option);
+  if (search != null) {
+    const input = within(dialog).getByPlaceholderText(search);
+    await act(async () => fireEvent.change(input, { target: { value: optionText } }));
+  }
+  const option = await waitFor(() => {
+    if (search == null) return within(dialog).getByText(optionText);
+    const [first, ...rest] = within(within(dialog).getByRole("listbox")).queryAllByRole(
+      "option",
+    );
+    if (first?.textContent?.includes(optionText) !== true || rest.length > 0)
+      throw new Error(`the search for ${optionText} has not answered`);
+    return first;
+  });
+  // A new value can re-render form parts that suspend on their first query.
+  await act(async () => fireEvent.click(option));
 };
 
 /**

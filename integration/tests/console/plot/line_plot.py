@@ -123,7 +123,7 @@ class LinePlot(ConsoleCase):
         )
 
         num_samples = 100
-        now = sy.TimeStamp.now()
+        now = sy.Timestamp.now()
         start_time = now - sy.TimeSpan.SECOND * 30
 
         timestamps = np.linspace(int(start_time), int(now), num_samples, dtype=np.int64)
@@ -246,7 +246,7 @@ class LinePlot(ConsoleCase):
         The strip hides a range with no color, such as one made from a selection. A
         start a day back sorts the range first, so it takes the strip's first lane.
         """
-        now = sy.TimeStamp.now()
+        now = sy.Timestamp.now()
         return self.client.ranges.create(
             name=f"Annotation Range {suffix}",
             time_range=sy.TimeRange(now - sy.TimeSpan.DAY, now + sy.TimeSpan.DAY),
@@ -333,11 +333,11 @@ class LinePlot(ConsoleCase):
         assert_envelope(
             exported, envelope_type="lineplot", min_version=1, name=plot.page_name
         )
-        channels = sy.lineplot.Channels.model_validate(exported.get("channels"))
-
-        data_channel = self.client.channels.retrieve(data_name)
-        assert data_channel.key in channels.y1, (
-            f"Y1 should contain channel key {data_channel.key}"
+        channels = exported.get("channels")
+        assert isinstance(channels, dict), "Exported plot should hold its channels"
+        y1 = channels.get("y1")
+        assert isinstance(y1, list) and data_name in y1, (
+            f"Y1 should name channel {data_name} by its path, got {y1}"
         )
 
     def test_open_plot_from_resources(

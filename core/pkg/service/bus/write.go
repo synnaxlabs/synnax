@@ -18,11 +18,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/icd/write"
 )
 
-// framedWrites returns the framed write of each enabled target of targets, at targets.i
-// of a config.
-func framedWrites(targets []WriteTarget) []write.Write {
+// writesOf returns the write of each enabled target of cfg, at targets.i of cfg.
+func (s *Service[R, W]) writesOf(cfg *W) []write.Write {
 	var writes []write.Write
-	for i, t := range targets {
+	for i, t := range s.targets(cfg) {
 		if t.Disabled {
 			continue
 		}
@@ -30,7 +29,7 @@ func framedWrites(targets []WriteTarget) []write.Write {
 			Path:    []string{"targets", strconv.Itoa(i)},
 			ICD:     t.ICD,
 			Message: t.Message,
-			Framed:  true,
+			Framed:  s.framed,
 		})
 	}
 	return writes

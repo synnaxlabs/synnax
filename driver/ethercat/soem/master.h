@@ -229,7 +229,7 @@ public:
     std::pair<uint32_t, x::errors::Error>
     read(uint16_t position, uint16_t index, uint8_t sub_index) override;
 
-    std::optional<x::telem::TimeStamp> dc_time() const override;
+    std::optional<x::telem::Timestamp> dc_time() const override;
 
     [[nodiscard]] std::optional<uint32_t> shortfall() const override;
 
@@ -377,7 +377,7 @@ private:
 
     /// @brief clears hasdc on each slave that refuses a read of its DC activation
     /// (0x0980), so that configdc leaves it out of the clock chain.
-    /// @returns errors::ACTIVATION_ERROR when a slave does not reply to the read.
+    /// @returns errors::ACTIVATION_ERROR when the frame of a read does not come back.
     x::errors::Error check_sync_units();
 
     /// @brief writes zero to the DC activation registers (0x0980 and 0x0981) of every

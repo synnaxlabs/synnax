@@ -294,6 +294,9 @@ func (p *printer) emitToken(
 		case (p.inlineTriggerList && p.inTriggerListContext()) ||
 			p.inInlineParenList():
 			// Skip - inline contexts don't break on original line positions.
+		case tokType == parser.ArcLexerLPAREN && !hasLeadingComments &&
+			p.isInputListParen(idx, tokens):
+			// The parameters of a declaration stay on the line of its name.
 		case tokType != parser.ArcLexerRBRACE || hasLeadingComments:
 			p.writeNewline()
 			if !hasLeadingComments {
@@ -340,14 +343,14 @@ func lastLine(tok antlr.Token) int {
 }
 
 func (p *printer) detectBraceContext(idx int, tokens []antlr.Token) braceContext {
+	switch p.headerKeyword(idx, tokens) {
+	case parser.ArcLexerSTAGE:
+		return braceContextStageBody
+	case parser.ArcLexerSEQUENCE:
+		return braceContextSequenceBody
+	}
 	if p.isTriggerList(idx, tokens) {
 		return braceContextTriggerList
-	}
-	if p.isStageBody(idx, tokens) {
-		return braceContextStageBody
-	}
-	if p.isSequenceBody(idx, tokens) {
-		return braceContextSequenceBody
 	}
 	if p.inFuncHeader {
 		return braceContextFuncBody
@@ -355,36 +358,30 @@ func (p *printer) detectBraceContext(idx int, tokens []antlr.Token) braceContext
 	return braceContextBlock
 }
 
-func (p *printer) isStageBody(idx int, tokens []antlr.Token) bool {
-	if idx < 1 {
-		return false
+// headerKeyword returns the token type that starts the header before the brace at idx.
+func (p *printer) headerKeyword(idx int, tokens []antlr.Token) int {
+	i := idx - 1
+	if i >= 0 && tokens[i].GetTokenType() == parser.ArcLexerRPAREN {
+		for depth := 0; i >= 0; i-- {
+			switch tokens[i].GetTokenType() {
+			case parser.ArcLexerRPAREN:
+				depth++
+			case parser.ArcLexerLPAREN:
+				depth--
+			}
+			if depth == 0 {
+				break
+			}
+		}
+		i--
 	}
-	// stage { ... }  or  stage IDENT { ... }
-	if tokens[idx-1].GetTokenType() == parser.ArcLexerSTAGE {
-		return true
+	if i >= 0 && tokens[i].GetTokenType() == parser.ArcLexerIDENTIFIER {
+		i--
 	}
-	if idx >= 2 &&
-		tokens[idx-1].GetTokenType() == parser.ArcLexerIDENTIFIER &&
-		tokens[idx-2].GetTokenType() == parser.ArcLexerSTAGE {
-		return true
+	if i < 0 {
+		return antlr.TokenInvalidType
 	}
-	return false
-}
-
-func (p *printer) isSequenceBody(idx int, tokens []antlr.Token) bool {
-	if idx < 1 {
-		return false
-	}
-	// sequence { ... }  or  sequence IDENT { ... }
-	if tokens[idx-1].GetTokenType() == parser.ArcLexerSEQUENCE {
-		return true
-	}
-	if idx >= 2 &&
-		tokens[idx-1].GetTokenType() == parser.ArcLexerIDENTIFIER &&
-		tokens[idx-2].GetTokenType() == parser.ArcLexerSEQUENCE {
-		return true
-	}
-	return false
+	return tokens[i].GetTokenType()
 }
 
 // isTriggerList matches the brace after the input list when a body follows it.
@@ -627,7 +624,7 @@ func (p *printer) handleOpenBrace(idx int, tokens []antlr.Token) {
 		p.writeSpace()
 		p.emitChar("{")
 		if multiline {
-			p.writeNewline()
+			p.pendingBreak = true
 			p.indentLevel++
 		}
 		return
@@ -637,10 +634,10 @@ func (p *printer) handleOpenBrace(idx int, tokens []antlr.Token) {
 		p.writeSpace()
 	}
 	p.emitChar("{")
-	if p.isEmptyBlock(idx, tokens) {
+	if p.isEmptyBlock(idx, tokens) && !p.commentOnOpenLine(idx, tokens) {
 		return
 	}
-	p.writeNewline()
+	p.pendingBreak = true
 	p.indentLevel++
 }
 
@@ -673,7 +670,8 @@ func (p *printer) handleCloseBrace(idx int, tokens []antlr.Token) {
 		return
 	}
 
-	isEmptyBlock := idx > 0 && tokens[idx-1].GetTokenType() == parser.ArcLexerLBRACE
+	isEmptyBlock := idx > 0 && tokens[idx-1].GetTokenType() == parser.ArcLexerLBRACE &&
+		!p.commentOnOpenLine(idx-1, tokens)
 	if !isEmptyBlock {
 		p.flushPendingTrailingComment()
 		p.indentLevel--
@@ -715,7 +713,7 @@ func (p *printer) handleOpenParen(idx int, tokens []antlr.Token) {
 		items := countImportItems(idx, tokens)
 		p.parenContextStack = append(p.parenContextStack, ctx)
 		depth := len(p.parenContextStack)
-		if items == 1 {
+		if items == 1 && !p.hasCommentsInBlock(idx, tokens) {
 			p.importCollapseDepths.Add(depth)
 			p.delimiterStack = append(p.delimiterStack, parser.ArcLexerLPAREN)
 			// The suppressed LPAREN would otherwise leave the next token
@@ -734,7 +732,7 @@ func (p *printer) handleOpenParen(idx int, tokens []antlr.Token) {
 		}
 		p.multilineParens.Add(depth)
 		p.emitChar("(")
-		p.writeNewline()
+		p.pendingBreak = true
 		p.indentLevel++
 		p.delimiterStack = append(p.delimiterStack, parser.ArcLexerLPAREN)
 		return
@@ -747,7 +745,7 @@ func (p *printer) handleOpenParen(idx int, tokens []antlr.Token) {
 		p.writeIndent()
 	case p.prevToken != nil && p.isBinaryOperator(p.lastTokenType):
 		p.writeSpace()
-	case p.needsSpaceBeforeParen(tokens[idx]):
+	case ctx != parenContextInputList && p.needsSpaceBeforeParen(tokens[idx]):
 		p.writeSpace()
 	}
 
@@ -755,7 +753,7 @@ func (p *printer) handleOpenParen(idx int, tokens []antlr.Token) {
 		p.multilineParens.Add(len(p.parenContextStack))
 		p.emitChar("(")
 		if !p.isEmptyParenList(idx, tokens) {
-			p.writeNewline()
+			p.pendingBreak = true
 			p.indentLevel++
 		}
 		p.delimiterStack = append(p.delimiterStack, parser.ArcLexerLPAREN)
@@ -768,7 +766,7 @@ func (p *printer) handleOpenParen(idx int, tokens []antlr.Token) {
 		p.multilineParens.Add(depth)
 		p.emitChar("(")
 		if !p.isEmptyParenList(idx, tokens) {
-			p.writeNewline()
+			p.pendingBreak = true
 			p.indentLevel++
 		}
 		p.delimiterStack = append(p.delimiterStack, parser.ArcLexerLPAREN)
@@ -783,7 +781,7 @@ func (p *printer) handleOpenParen(idx int, tokens []antlr.Token) {
 			p.multilineParens.Add(depth)
 			p.emitChar("(")
 			if !p.isEmptyParenList(idx, tokens) {
-				p.writeNewline()
+				p.pendingBreak = true
 				p.indentLevel++
 			}
 			p.delimiterStack = append(p.delimiterStack, parser.ArcLexerLPAREN)
@@ -826,7 +824,9 @@ func (p *printer) handleCloseParen(idx int, tokens []antlr.Token) {
 
 	if p.multilineParens.Contains(depth) {
 		p.multilineParens.Remove(depth)
-		isEmptyList := idx > 0 && tokens[idx-1].GetTokenType() == parser.ArcLexerLPAREN
+		isEmptyList := idx > 0 &&
+			tokens[idx-1].GetTokenType() == parser.ArcLexerLPAREN &&
+			!p.commentOnOpenLine(idx-1, tokens)
 		if !isEmptyList {
 			p.flushPendingTrailingComment()
 			p.indentLevel--
@@ -862,9 +862,14 @@ func (p *printer) detectParenContext(idx int, tokens []antlr.Token) parenContext
 }
 
 func (p *printer) isInputListParen(idx int, tokens []antlr.Token) bool {
-	return idx >= 2 &&
-		tokens[idx-1].GetTokenType() == parser.ArcLexerIDENTIFIER &&
-		tokens[idx-2].GetTokenType() == parser.ArcLexerFUNC
+	if idx < 2 || tokens[idx-1].GetTokenType() != parser.ArcLexerIDENTIFIER {
+		return false
+	}
+	switch tokens[idx-2].GetTokenType() {
+	case parser.ArcLexerFUNC, parser.ArcLexerSTAGE, parser.ArcLexerSEQUENCE:
+		return true
+	}
+	return false
 }
 
 // isMultiOutputParen matches the `(` right after the input list or the trigger list.
@@ -989,7 +994,8 @@ func (p *printer) isEmptyParenList(idx int, tokens []antlr.Token) bool {
 	if idx+1 >= len(tokens) {
 		return false
 	}
-	return tokens[idx+1].GetTokenType() == parser.ArcLexerRPAREN
+	return tokens[idx+1].GetTokenType() == parser.ArcLexerRPAREN &&
+		!p.commentOnOpenLine(idx, tokens)
 }
 
 func (p *printer) handleOpenBracket() {
@@ -1105,7 +1111,8 @@ func (p *printer) handleDefault(tok antlr.Token, idx int, tokens []antlr.Token) 
 }
 
 func (p *printer) needsNewlineBefore(tokType int) bool {
-	if p.lastTokenType == parser.ArcLexerEXPORT {
+	if p.lastTokenType == parser.ArcLexerEXPORT ||
+		p.lastTokenType == parser.ArcLexerINLINE {
 		return false
 	}
 	switch tokType {
@@ -1266,8 +1273,9 @@ func (p *printer) isKeyword(tokType int) bool {
 	case parser.ArcLexerFUNC, parser.ArcLexerIF, parser.ArcLexerELSE,
 		parser.ArcLexerFOR, parser.ArcLexerRETURN,
 		parser.ArcLexerSEQUENCE, parser.ArcLexerSTAGE,
-		parser.ArcLexerNEXT, parser.ArcLexerNOT, parser.ArcLexerAUTHORITY,
-		parser.ArcLexerIMPORT, parser.ArcLexerEXPORT, parser.ArcLexerAS:
+		parser.ArcLexerNEXT, parser.ArcLexerINLINE, parser.ArcLexerNOT,
+		parser.ArcLexerAUTHORITY, parser.ArcLexerIMPORT, parser.ArcLexerEXPORT,
+		parser.ArcLexerAS:
 		return true
 	}
 	return false
@@ -1309,7 +1317,7 @@ func (p *printer) needsSpaceBeforeParen(tok antlr.Token) bool {
 	}
 	switch p.lastTokenType {
 	case parser.ArcLexerIDENTIFIER:
-		// A gap before `(` makes the name a bare flow node, so the gap is kept.
+		// A gap before `(` is an error that only the user can resolve, so it is kept.
 		return !p.tokensAdjacent(p.prevToken, tok)
 	case parser.ArcLexerIF, parser.ArcLexerAUTHORITY, parser.ArcLexerIMPORT:
 		return true
@@ -1319,6 +1327,14 @@ func (p *printer) needsSpaceBeforeParen(tok antlr.Token) bool {
 		return true
 	}
 	return false
+}
+
+// commentOnOpenLine reports whether the empty block or list that opens at idx has a
+// comment after its delimiter and closes on a later line, so the comment needs a line
+// of its own.
+func (p *printer) commentOnOpenLine(idx int, tokens []antlr.Token) bool {
+	return p.hasCommentsInBlock(idx, tokens) &&
+		tokens[idx+1].GetLine() > lastLine(tokens[idx])
 }
 
 func (p *printer) isEmptyBlock(idx int, tokens []antlr.Token) bool {
@@ -1404,27 +1420,21 @@ func reorderAuthorityEntries(tokens []antlr.Token) []antlr.Token {
 			tokens[i+1].GetTokenType() == parser.ArcLexerLPAREN {
 			result = append(result, tokens[i], tokens[i+1])
 			i += 2
-			var entries []authorityEntry
+			var (
+				entries []authorityEntry
+				entry   authorityEntry
+			)
 			for i < len(tokens) && tokens[i].GetTokenType() != parser.ArcLexerRPAREN {
-				switch tokens[i].GetTokenType() {
-				case parser.ArcLexerINTEGER_LITERAL:
-					entries = append(entries, authorityEntry{
-						tokens:    []antlr.Token{tokens[i]},
-						isDefault: true,
-					})
-					i++
-				case parser.ArcLexerIDENTIFIER:
-					entry := authorityEntry{tokens: []antlr.Token{tokens[i]}}
-					i++
-					if i < len(tokens) &&
-						tokens[i].GetTokenType() == parser.ArcLexerINTEGER_LITERAL {
-						entry.tokens = append(entry.tokens, tokens[i])
-						i++
-					}
+				entry.tokens = append(entry.tokens, tokens[i])
+				if tokens[i].GetTokenType() == parser.ArcLexerINTEGER_LITERAL {
+					entry.isDefault = len(entry.tokens) == 1
 					entries = append(entries, entry)
-				default:
-					i++
+					entry = authorityEntry{}
 				}
+				i++
+			}
+			if len(entry.tokens) > 0 {
+				entries = append(entries, entry)
 			}
 			for _, e := range entries {
 				if e.isDefault {

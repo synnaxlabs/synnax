@@ -30,7 +30,7 @@ class BenchReport(Latency):
 
         self.subscribe(["bench_state", "bench_command"])
 
-        self.loop_start = sy.TimeStamp.now()
+        self.loop_start = sy.Timestamp.now()
 
     def run(self) -> None:
         """
@@ -39,20 +39,20 @@ class BenchReport(Latency):
 
         cycles: int = 0
         times: deque[sy.TimeSpan] = deque()
-        loop_start: sy.TimeStamp = sy.TimeStamp.now()
+        loop_start: sy.Timestamp = sy.Timestamp.now()
         state_channel: str = "bench_state"
         cmd_channel: str = "bench_command"
         bench_time: sy.TimeSpan = sy.TimeSpan.SECOND * 3
 
         with self.report_client.open_streamer(state_channel) as stream:
             with self.report_client.open_writer(
-                sy.TimeStamp.now(), cmd_channel
+                sy.Timestamp.now(), cmd_channel
             ) as writer:
-                while sy.TimeStamp.since(loop_start) < bench_time:
-                    start = sy.TimeStamp.now()
+                while sy.Timestamp.since(loop_start) < bench_time:
+                    start = sy.Timestamp.now()
                     writer.write(cmd_channel, True)
                     stream.read()
-                    times.append(sy.TimeStamp.since(start))
+                    times.append(sy.Timestamp.since(start))
                     cycles += 1
 
         self.log(f"Cycles/second: {cycles / bench_time.seconds:.2f}")

@@ -74,6 +74,7 @@ var _ = Describe("Write config", func() {
 			Enumeration: enumerationSvc,
 			Status:      statusSvc,
 			Secret:      secretSvc,
+			Certificate: certSvc,
 		}))
 		tasks = MustOpen(tasktestutil.OpenTasks(ctx, tasktestutil.TasksConfig{
 			DB:     db,

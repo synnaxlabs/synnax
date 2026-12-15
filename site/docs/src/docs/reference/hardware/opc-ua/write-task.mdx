@@ -57,7 +57,7 @@ Python does not create channels. Create the command channel and its index first.
 import synnax as sy
 from synnax import opcua
 
-server = client.devices.retrieve(name="Line 1 PLC")
+server = client.opcua.servers.retrieve(name="Line 1 PLC")
 cmd_time = client.channels.create(
     name="pump_setpoint_cmd_time", is_index=True, data_type=sy.DataType.TIMESTAMP
 )
@@ -84,9 +84,7 @@ TypeScript does not create channels. Create the command channel and its index fi
 ```typescript
 import { opcua } from "@synnaxlabs/client";
 
-const [server] = await client.devices.retrieve({
-  where: { name: { eq: "Line 1 PLC" } },
-});
+const server = await client.opcua.servers.retrieve({ name: "Line 1 PLC" });
 const cmdTime = await client.channels.create({
   name: "pump_setpoint_cmd_time",
   isIndex: true,

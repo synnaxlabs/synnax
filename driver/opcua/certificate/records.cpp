@@ -47,10 +47,10 @@ x::errors::Error Records::sync(const std::string &rack_name) {
     for (std::size_t i = 0; i < ids.size(); i++) {
         synnax::certificate::FileCertificate file;
         file.name = rack_name + (i == 0 ? CURRENT_SUFFIX : NEXT_SUFFIX);
-        file.certificate_path = this->store->cert_path(ids[i]).string();
+        file.path = this->store->cert_path(ids[i]).string();
         file.details = details_of(ids[i].certificate);
         file.rack = this->rack;
-        state.emplace_back(file.name, file.certificate_path);
+        state.emplace_back(file.name, file.path);
         wanted.push_back(std::move(file));
     }
     if (this->synced == state) return x::errors::NIL;
@@ -64,11 +64,11 @@ x::errors::Error Records::sync(const std::string &rack_name) {
         const auto &file = std::get<synnax::certificate::FileCertificate>(record);
         // A match by filename, not by folder, also finds the records of an earlier
         // state directory.
-        if (!Store::is_cert_file(file.certificate_path)) continue;
+        if (!Store::is_cert_file(file.path)) continue;
         const auto match = std::ranges::find(
             wanted,
-            file.certificate_path,
-            &synnax::certificate::FileCertificate::certificate_path
+            file.path,
+            &synnax::certificate::FileCertificate::path
         );
         // A second record of one file, such as one from a save whose reply was lost,
         // is stale.

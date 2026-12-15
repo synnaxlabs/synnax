@@ -44,7 +44,8 @@ func NewCmd(cfg release.Config) *cobra.Command {
 		Use:   "update [version]",
 		Short: "Update the Core, or undo an update",
 		Long: "Replaces the installed Core with Core <version>, which the command " +
-			"downloads from the Synnax releases and checks against its signature, " +
+			"downloads from the Synnax releases and checks against its minisign " +
+			"and ML-DSA signatures, " +
 			"or with the Core binary that --file names. For a Core service, the " +
 			"command stops the service, replaces the binary, starts the service, " +
 			"and waits until the new Core commits the update. If the new Core fails " +
@@ -113,7 +114,7 @@ func newUndoCmd() *cobra.Command {
 			"finishes that undo instead, so it can put back an older backup and " +
 			"print an older Core version. Telemetry stays, but the telemetry of " +
 			"channels created after the backup moves to an orphaned directory in " +
-			"the backups directory. When the binary that synnax update replaced is " +
+			"the cesium directory. When the binary that synnax update replaced is " +
 			"the Core version to run, the command puts it back.",
 		Example: "synnax update undo --data /mnt/ssd1\n" +
 			"synnax update undo 1793000000-0.60.1 --data /mnt/ssd1",

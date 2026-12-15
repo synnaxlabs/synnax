@@ -18,7 +18,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
-	"github.com/synnaxlabs/cesium/internal/log"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -34,7 +33,7 @@ var _ = Describe("Orphan pass before a delete", func() {
 				"",
 				cesium.WithFS(fs),
 				cesium.WithPointerLog(),
-				cesium.WithLogFileSize(telem.Size(log.MinFileSize)),
+				cesium.WithLogFileSize(minLogFileSize),
 			))
 		}
 		keys := []cesium.ChannelKey{1, 2}
@@ -63,15 +62,7 @@ var _ = Describe("Orphan pass before a delete", func() {
 		disk := xfs.NewMem()
 		db := open(disk)
 		stop := GoRun(ctx, db.Run)
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{
-				Key:      1,
-				IsIndex:  true,
-				DataType: telem.TimestampT,
-			},
-			cesium.Channel{Key: 2, Index: 1, DataType: telem.Int64T},
-		)).To(Succeed())
+		createWithIndex(ctx, db, 1, 2, telem.Int64T)
 		write(ctx, db, 1)
 		write(ctx, db, 10)
 		Expect(stop()).To(Succeed())

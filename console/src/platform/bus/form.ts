@@ -7,10 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { device, Synnax, task } from "@synnaxlabs/client";
+import type { Synnax, task } from "@synnaxlabs/client";
 import { deep, type record } from "@synnaxlabs/x";
 import type { FC } from "react";
-import { z } from "zod";
+import * as z from "zod";
 
 import type { DeviceModule, Holder } from "@/platform/bus/device";
 import { Device } from "@/platform/device";
@@ -18,7 +18,8 @@ import { Task } from "@/platform/task";
 
 /** The config of a task that runs on one device. */
 interface Config extends record.Unknown {
-  device: device.Key;
+  /** Absent for a typed device until the user picks one. */
+  device?: string;
 }
 
 /** The config schema of a task on one device that a form can edit. */
@@ -36,7 +37,11 @@ export const createSchemas = <Type extends string, C extends z.ZodType<Config>>(
   }) as const satisfies task.Schemas;
 
 /** A device that a task form renders against. */
-export type FormDevice = Pick<device.Device, "key" | "name" | "configured">;
+export interface FormDevice {
+  key: string;
+  name: string;
+  configured: boolean;
+}
 
 interface CreateFormParams<D extends FormDevice, C extends ConfigZ> {
   device: DeviceModule<D>;
@@ -58,7 +63,7 @@ interface CreateFormParams<D extends FormDevice, C extends ConfigZ> {
  * channels that configure keeps on it, so the next deploy reuses them.
  */
 export const createForm = <D extends FormDevice, C extends ConfigZ>({
-  device: { channels, use, useConnectModal, useNoneSelected, Select },
+  device: { channels, use, resourceID, useConnectModal, useNoneSelected, Select },
   schemas,
   Content,
   configure,
@@ -66,11 +71,13 @@ export const createForm = <D extends FormDevice, C extends ConfigZ>({
 }: CreateFormParams<D, C>) => {
   const Form = Device.wrapTaskForm({
     use,
+    resourceID,
     useConfigure: useConnectModal,
     useNoneSelected,
     Content,
   });
   const onConfigure: Task.OnConfigure<C> = async (client, config, _, key) => {
+    if (config.device == null) throw new Error("Device is required");
     const holder = await channels.retrieve(client, config.device);
     // A deploy that fails partway keeps the channels it made for the next one.
     const before = deep.copy({ read: holder.read, write: holder.write });

@@ -17,7 +17,7 @@ import {
   TimeSpan,
 } from "@synnaxlabs/x";
 import { describe, expect, it, vi } from "vitest";
-import z from "zod";
+import * as z from "zod";
 
 import type { channel } from "@/channel";
 import { framer } from "@/framer";
@@ -95,6 +95,25 @@ const makeEngine = (openStreamer?: framer.StreamOpener, retry?: breaker.Config) 
     breaker: { baseInterval: TimeSpan.milliseconds(1), ...retry },
     onError: vi.fn(),
   });
+
+// Builds a single-doc query whose fetch stores the doc under the name in source.
+const createNamedDocs = (cache: query.Cache) => {
+  const table = cache.createTable<string, Doc>({ name: "docs" });
+  const source = { name: "first" };
+  const fetch = vi.fn(async (key: string) => {
+    table.set(key, { key, name: source.name });
+    return [key];
+  });
+  const space = cache.queries<string, Doc, string, Doc>({
+    name: "docs",
+    table,
+    fetch,
+    compose: (records) => records[0],
+    keyOf: (query) => query,
+    single: true,
+  });
+  return { source, fetch, space };
+};
 
 // Fails on every read with a non-EOF error, forcing a reopen.
 const failingStreamer = (): framer.Streamer => ({
@@ -180,23 +199,10 @@ describe("Cache", () => {
 
     it("refetches subscribed answers, as nothing keeps them current", async () => {
       const cache = new query.Cache({ openStreamer: null, onError: vi.fn() });
-      const table = cache.createTable<string, Doc>({ name: "docs" });
-      let name = "first";
-      const fetch = vi.fn(async (key: string) => {
-        table.set(key, { key, name });
-        return [key];
-      });
-      const space = cache.queries<string, Doc, string, Doc>({
-        name: "docs",
-        table,
-        fetch,
-        compose: (records) => records[0],
-        keyOf: (query) => query,
-        single: true,
-      });
+      const { source, fetch, space } = createNamedDocs(cache);
       const detach = space.onChange("k1", vi.fn());
       await expect(space.retrieve("k1")).resolves.toEqual({ key: "k1", name: "first" });
-      name = "second";
+      source.name = "second";
       await expect(space.retrieve("k1")).resolves.toEqual({
         key: "k1",
         name: "second",
@@ -228,7 +234,12 @@ describe("Cache", () => {
       cache.createTable({ name: "docs" });
       await cache.ensureStreaming();
       expect(() =>
-        cache.listen({ channel: "late", schema: z.string(), onChange: vi.fn() }),
+        cache.listen({
+          channel: "late",
+          records: "documents",
+          schema: z.string(),
+          onChange: vi.fn(),
+        }),
       ).toThrow("after streaming");
       await cache.close();
     });
@@ -427,7 +438,11 @@ describe("Cache", () => {
         held.reject(new Error("connection dropped"));
         await expect.poll(() => onError.mock.calls.length).toBe(1);
         expect(onError.mock.calls[0][0]).toMatchObject({
-          message: "failed to maintain docs answers",
+          message: "Failed to keep a view current",
+          subject: "Docs",
+          description:
+            "Views of docs may show old data until it changes again. Reload the " +
+            "window to fetch it again.",
         });
         await cache.close();
       });
@@ -633,7 +648,12 @@ describe("Cache", () => {
         new MockStreamer([new framer.Frame({ commands: new Series(["start"]) })]);
       const cache = makeEngine(opener);
       const onChange = vi.fn();
-      cache.listen({ channel: "commands", schema: z.string(), onChange });
+      cache.listen({
+        channel: "commands",
+        records: "documents",
+        schema: z.string(),
+        onChange,
+      });
       await cache.ensureStreaming();
       await expect.poll(() => onChange.mock.calls.length).toBe(1);
       expect(onChange).toHaveBeenCalledWith(["start"]);
@@ -864,24 +884,11 @@ describe("Cache", () => {
     it("refetches subscribed answers until the stream is allowed", async () => {
       const { state, opener } = deniedOpener();
       const cache = makeEngine(opener);
-      const table = cache.createTable<string, Doc>({ name: "docs" });
-      let name = "first";
-      const fetch = vi.fn(async (key: string) => {
-        table.set(key, { key, name });
-        return [key];
-      });
-      const space = cache.queries<string, Doc, string, Doc>({
-        name: "docs",
-        table,
-        fetch,
-        compose: (records) => records[0],
-        keyOf: (query) => query,
-        single: true,
-      });
+      const { source, fetch, space } = createNamedDocs(cache);
       const detach = space.onChange("k1", vi.fn());
       await space.retrieve("k1");
       await expect.poll(() => state.opens).toBeGreaterThan(0);
-      name = "second";
+      source.name = "second";
       // denied: the subscribed answer has nothing keeping it current
       await expect(space.retrieve("k1")).resolves.toEqual({
         key: "k1",
@@ -894,7 +901,7 @@ describe("Cache", () => {
       // measuring what the next read costs
       await expect.poll(() => fetch.mock.calls.length).toBeGreaterThan(2);
       const reconfirmed = fetch.mock.calls.length;
-      name = "third";
+      source.name = "third";
       // live again: maintenance is trustworthy, so the read serves the cache
       await expect(space.retrieve("k1")).resolves.toEqual({
         key: "k1",
@@ -913,25 +920,12 @@ describe("Cache", () => {
         throw new AccessDeniedError("access revoked");
       };
       const cache = makeEngine(opener);
-      const table = cache.createTable<string, Doc>({ name: "docs" });
-      let name = "first";
-      const fetch = vi.fn(async (key: string) => {
-        table.set(key, { key, name });
-        return [key];
-      });
-      const space = cache.queries<string, Doc, string, Doc>({
-        name: "docs",
-        table,
-        fetch,
-        compose: (records) => records[0],
-        keyOf: (query) => query,
-        single: true,
-      });
+      const { source, space } = createNamedDocs(cache);
       const detach = space.onChange("k1", vi.fn());
       await cache.ensureStreaming();
       await space.retrieve("k1");
       await expect.poll(() => state.opens).toBeGreaterThan(1);
-      name = "second";
+      source.name = "second";
       await expect(space.retrieve("k1")).resolves.toEqual({
         key: "k1",
         name: "second",
@@ -1148,24 +1142,11 @@ describe("Cache", () => {
   describe("dead change stream", () => {
     it("stops maintaining answers once reconnects run out", async () => {
       const cache = makeEngine(async () => failingStreamer(), { maxRetries: 1 });
-      const table = cache.createTable<string, Doc>({ name: "docs" });
-      let name = "first";
-      const fetch = vi.fn(async (key: string) => {
-        table.set(key, { key, name });
-        return [key];
-      });
-      const space = cache.queries<string, Doc, string, Doc>({
-        name: "docs",
-        table,
-        fetch,
-        compose: (records) => records[0],
-        keyOf: (query) => query,
-        single: true,
-      });
+      const { source, space } = createNamedDocs(cache);
       const detach = space.onChange("k1", vi.fn());
       await cache.ensureStreaming();
       await space.retrieve("k1");
-      name = "second";
+      source.name = "second";
       // the cached answer stands until the stream gives up reconnecting
       await expect
         .poll(async () => (await space.retrieve("k1")).name)
@@ -1334,7 +1315,7 @@ describe("Cache", () => {
       await cache.ensureStreaming();
       await expect.poll(() => onError.mock.calls.length).toBe(1);
       const error = onError.mock.calls[0][0] as Error;
-      expect(error.message).toContain("failed to reconcile docs cache");
+      expect(error.message).toBe("Failed to refresh cached data");
       expect(table.get("a")).toEqual({ key: "a", name: "one" });
       expect(table.get("b")).toEqual({ key: "b", name: "two" });
       await cache.close();
@@ -1552,7 +1533,12 @@ describe("Cache", () => {
         name: "docs",
         listen: [query.createSetListener("docs_set", schema)],
       });
-      cache.listen({ channel: "docs_set", schema, onChange: delivered });
+      cache.listen({
+        channel: "docs_set",
+        records: "documents",
+        schema,
+        onChange: delivered,
+      });
       await cache.ensureStreaming();
       await cache.reset();
       await expect.poll(() => delivered.mock.calls.length).toBe(1);
@@ -1561,29 +1547,29 @@ describe("Cache", () => {
     });
 
     it("completes the reset when closing the retired stream fails", async () => {
-      const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
-      try {
-        const cache = new query.Cache({
-          openStreamer: async () => {
-            const streamer = new MockStreamer();
-            streamer.close = () => {
-              throw new Error("socket already dead");
-            };
-            return streamer;
-          },
-          onError: vi.fn(),
-        });
-        const table = cache.createTable<string, Doc>({ name: "docs" });
-        table.set("k1", { key: "k1", name: "a" });
-        await cache.ensureStreaming();
-        expect(cache.epoch).toBe(1);
-        await cache.reset();
-        expect(cache.epoch).toBe(0);
-        expect(table.get()).toEqual([]);
-        expect(consoleError).toHaveBeenCalled();
-      } finally {
-        consoleError.mockRestore();
-      }
+      const onError = vi.fn();
+      const cache = new query.Cache({
+        openStreamer: async () => {
+          const streamer = new MockStreamer();
+          streamer.close = () => {
+            throw new Error("socket already dead");
+          };
+          return streamer;
+        },
+        onError,
+      });
+      const table = cache.createTable<string, Doc>({ name: "docs" });
+      table.set("k1", { key: "k1", name: "a" });
+      await cache.ensureStreaming();
+      expect(cache.epoch).toBe(1);
+      await cache.reset();
+      expect(cache.epoch).toBe(0);
+      expect(table.get()).toEqual([]);
+      expect(onError).toHaveBeenCalledWith(
+        new Error("failed to close retired stream", {
+          cause: new Error("socket already dead"),
+        }),
+      );
     });
   });
 });

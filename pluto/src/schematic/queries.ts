@@ -21,6 +21,7 @@ import { Edge } from "@/schematic/edge";
 import { type ElementConfig, elementConfigZ } from "@/schematic/element";
 import { Group } from "@/schematic/group";
 import { Layers } from "@/schematic/layers";
+import { Node } from "@/schematic/node";
 import { Order } from "@/schematic/order";
 import { Scope } from "@/schematic/scope";
 import { tee } from "@/schematic/tee";
@@ -136,30 +137,6 @@ const useField = Scope.bindHook(
   }),
 );
 
-interface FieldConfigParams extends ConfigParams {
-  field: schematic.ElementField;
-}
-
-const useDocumentConfigForm = Flux.createDocumentForm<
-  schematic.Key,
-  schematic.Schematic,
-  typeof elementConfigZ,
-  FieldConfigParams
->({
-  name: "schematic element",
-  schema: elementConfigZ,
-  domain: (client) => client.schematics,
-  useEnsure,
-  toValues: (s, { elKey }) => configOf(s, elKey),
-  pathOf: ({ field, elKey }) => [field, elKey, "config"],
-});
-
-const useConfigFormBase = (query: ConfigParams) =>
-  useDocumentConfigForm({ query: { ...query, field: useField(query) } });
-
-/** A form over one element's config in the cached schematic. */
-export const useConfigForm = Scope.bindHook(useConfigFormBase);
-
 export interface ConfigsParams extends KeyParams {
   keys: string[];
 }
@@ -192,6 +169,9 @@ export const useNodes = Scope.bindHook(
 );
 
 export const useName = Scope.bindHook(createSelector(({ name }) => name));
+
+/** useEnds returns how pipes join a symbol or tank that sets no ends of its own. */
+export const useEnds = Scope.bindHook(createSelector(({ ends }) => ends));
 
 export type DeleteParams = schematic.Key | schematic.Key[];
 
@@ -305,18 +285,20 @@ const inheritEdgeColor = (
   });
 };
 
-export const {
-  useDispatch,
-  useUndo: useUndoBase,
-  useRedo: useRedoBase,
-  useSingleDispatch: useSingleDispatchBase,
-} = Flux.createDispatch<schematic.Key, schematic.Schematic, schematic.Action>({
-  domain: (client) => client.schematics,
-  // Group fan-out runs before the edge paths so member moves also get edge path
-  // updates, and heal runs last so it sees every pipe the batch removes. Still moves
-  // drop after the fan-out, so a member that the batch holds in place stays there,
-  // and box refits run after them, so a still frame refits nothing.
-  preprocess: (current, actions) =>
+/**
+ * preprocess rewrites a batch of actions on the schematic before it applies. Group
+ * fan-out runs before the edge paths so member moves also get edge path updates, and
+ * heal runs after them so it sees every pipe the batch removes. Still moves drop after
+ * the fan-out, so a member that the batch holds in place stays there, and box refits
+ * run after them, so a still frame refits nothing. A nozzle leaves with its pipe last,
+ * once heal has settled which pipes stay.
+ */
+const preprocess = (
+  current: schematic.Schematic,
+  actions: schematic.Action[],
+): schematic.Action[] =>
+  Node.Tank.release(
+    current,
     tee.heal(
       current,
       inheritEdgeColor(
@@ -333,11 +315,47 @@ export const {
         ),
       ),
     ),
+  );
+
+export const {
+  useDispatch,
+  useUndo: useUndoBase,
+  useRedo: useRedoBase,
+  useSingleDispatch: useSingleDispatchBase,
+} = Flux.createDispatch<schematic.Key, schematic.Schematic, schematic.Action>({
+  domain: (client) => client.schematics,
+  preprocess,
 });
 
 export const useSingleDispatch = Scope.bindHook(useSingleDispatchBase);
 export const useUndo = Scope.bindHook(useUndoBase);
 export const useRedo = Scope.bindHook(useRedoBase);
+
+interface FieldConfigParams extends ConfigParams {
+  field: schematic.ElementField;
+}
+
+const useDocumentConfigForm = Flux.createDocumentForm<
+  schematic.Key,
+  schematic.Schematic,
+  typeof elementConfigZ,
+  FieldConfigParams,
+  schematic.Action
+>({
+  name: "schematic element",
+  schema: elementConfigZ,
+  domain: (client) => client.schematics,
+  useEnsure,
+  toValues: (s, { elKey }) => configOf(s, elKey),
+  pathOf: ({ field, elKey }) => [field, elKey, "config"],
+  preprocess,
+});
+
+const useConfigFormBase = (query: ConfigParams) =>
+  useDocumentConfigForm({ query: { ...query, field: useField(query) } });
+
+/** A form over one element's config in the cached schematic. */
+export const useConfigForm = Scope.bindHook(useConfigFormBase);
 
 export interface RenameParams extends Pick<schematic.Schematic, "key" | "name"> {}
 

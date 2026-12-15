@@ -27,7 +27,7 @@ export const testClientParams = (): SynnaxParams => ({
   ...testCoreAddress(),
   ...TEST_CREDENTIALS,
   // The test Core runs with --insecure.
-  secure: false,
+  insecure: true,
   retry: {
     maxRetries: 4,
     baseInterval: TimeSpan.seconds(1),
@@ -61,8 +61,8 @@ const logAllButDenials = (err: Error): void => {
   if (!isDenial(err)) console.error(err);
 };
 
-// The Core refuses a restricted user by design, and the refusal of its change stream
-// logs at any time, even after teardown. Root is never refused, so only a client of
+// The Core refuses a restricted user by design, and work the client runs on its own
+// reports each refusal as an internal error. Root is never refused, so only a client of
 // another user drops denials.
 const createClient = ({
   onInternalError,
@@ -132,6 +132,10 @@ export const createProxiedTestClient = async (
 export const spyOnSend = (client: Synnax, field: "transport" = "transport") =>
   vi.spyOn(client[field].unary, "send");
 
+/** Spies on the downloads of client, such as the requests of a read. */
+export const spyOnDownload = (client: Synnax, field: "transport" = "transport") =>
+  vi.spyOn(client[field].file, "download");
+
 /**
  * @returns the request bodies that send carried to target. The client sends requests
  * of its own in the background, so specs check one target, not every call.
@@ -140,6 +144,21 @@ export const requestsTo = (
   send: ReturnType<typeof spyOnSend>,
   target: string,
 ): unknown[] => send.mock.calls.filter(([t]) => t === target).map(([, req]) => req);
+
+/**
+ * @returns the request bodies that send carried to target for the document with the
+ * key. The client sends a document's dispatch after the Core answers the one before
+ * it, so a dispatch that an earlier spec made can go out while a later spec runs. A
+ * spec reads only the dispatches to its own documents.
+ */
+export const dispatchesTo = (
+  send: ReturnType<typeof spyOnSend>,
+  target: string,
+  key: string | number,
+): unknown[] =>
+  requestsTo(send, target).filter(
+    (req) => typeof req === "object" && req != null && "key" in req && req.key === key,
+  );
 
 /** Records each response to target from now on, as the promise the caller awaits. */
 export const recordResponses = (

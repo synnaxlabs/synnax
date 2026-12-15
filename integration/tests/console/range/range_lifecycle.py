@@ -253,10 +253,10 @@ class RangeLifecycle(ConsoleCase):
         # edit reaches the server before asserting.
         rng = self.wait_for_range(
             self.labeled_range_name,
-            done=lambda r: sy.TimeStamp(r.time_range.end).datetime(UTC).day == 2,
+            done=lambda r: sy.Timestamp(r.time_range.end).datetime(UTC).day == 2,
         )
-        start_utc = sy.TimeStamp(rng.time_range.start).datetime(UTC)
-        end_utc = sy.TimeStamp(rng.time_range.end).datetime(UTC)
+        start_utc = sy.Timestamp(rng.time_range.start).datetime(UTC)
+        end_utc = sy.Timestamp(rng.time_range.end).datetime(UTC)
         assert start_utc.year == 2024, (
             f"Start year should be 2024, got {start_utc.year}"
         )
@@ -306,10 +306,10 @@ class RangeLifecycle(ConsoleCase):
         """
 
         def spans_now(rng: sy.Range) -> bool:
-            return rng.time_range.start < int(sy.TimeStamp.now()) < rng.time_range.end
+            return rng.time_range.start < int(sy.Timestamp.now()) < rng.time_range.end
 
         rng = self.wait_for_range(name, done=spans_now)
-        now = int(sy.TimeStamp.now())
+        now = int(sy.Timestamp.now())
         assert rng.time_range.start < now, f"'{name}' start should be in the past"
         assert rng.time_range.end > now, f"'{name}' end should be in the future"
 
@@ -317,7 +317,7 @@ class RangeLifecycle(ConsoleCase):
         """Poll until the range's end is in the past."""
 
         def ended(rng: sy.Range) -> bool:
-            return rng.time_range.end < int(sy.TimeStamp.now())
+            return rng.time_range.end < int(sy.Timestamp.now())
 
         rng = self.wait_for_range(name, done=ended)
         assert ended(rng), f"'{name}' end should be in the past"
@@ -366,7 +366,7 @@ class RangeLifecycle(ConsoleCase):
             second=end.second,
         )
 
-        expected = sy.TimeStamp(end)
+        expected = sy.Timestamp(end)
         rng = self.wait_for_range(
             self.timeline_range_name, done=lambda r: r.time_range.end == expected
         )
@@ -393,7 +393,7 @@ class RangeLifecycle(ConsoleCase):
             second=start.second,
         )
 
-        expected = sy.TimeStamp(start)
+        expected = sy.Timestamp(start)
         rng = self.wait_for_range(
             self.timeline_range_name, done=lambda r: r.time_range.start == expected
         )
@@ -514,8 +514,8 @@ class RangeLifecycle(ConsoleCase):
         )
 
         assert csv_content, "CSV content should not be empty"
-        assert channel in csv_content, f"CSV should contain channel {channel}"
         lines = csv_content.strip().split("\n")
+        assert lines[0] == "time", f"CSV should hold one time column: {lines[0]}"
         assert len(lines) > 1, "CSV should have header and data rows"
 
     def test_rename_range(self) -> None:

@@ -138,8 +138,7 @@ func compileStatefulVariable(
 	}
 	varType := scope.Type
 
-	// Emit state load-or-initialize operation
-	// Push state key (variable ID)
+	// The variable ID is the state key.
 	ctx.Writer.WriteI32Const(xmath.MustNarrow[int32](scope.ID))
 
 	// Compile the initialization expression (analyzer guarantees type correctness)
@@ -159,7 +158,6 @@ func compileStatefulVariable(
 	}
 
 	// Stack is now: [varID, initValue/initHandle]
-	// Call appropriate state load function based on type
 	if varType.Kind == types.KindSeries {
 		ctx.Resolver.EmitStateLoadSeries(ctx.Writer, ctx.WriterID, *varType.Elem)
 	} else {
@@ -167,7 +165,6 @@ func compileStatefulVariable(
 	}
 
 	// Stack is now: [value/handle]
-	// Store in local variable
 	ctx.Writer.WriteLocalSet(scope.ID)
 	return nil
 }
@@ -180,16 +177,13 @@ func compileIndexedAssignment(
 ) error {
 	elemType := scope.Type.Unwrap()
 
-	// Step 1: Push series handle onto stack
 	emitSetElementTarget(ctx, scope)
 
-	// Step 2: Compile and push index expression
 	indexExpressions := indexOrSlice.AllExpression()
 	if err := expression.CompileIndex(ctx, indexExpressions[0]); err != nil {
 		return errors.Wrap(err, "failed to compile index expression")
 	}
 
-	// Step 3: Compile and push value expression
 	exprType, err := expression.Compile(
 		ctx.Child(ctx.AST.Expression()).WithHint(elemType),
 	)
@@ -203,13 +197,12 @@ func compileIndexedAssignment(
 	}
 
 	// Stack is now: [series_handle, index, value]
-	// Step 4: Call series_set_element_<type>(handle, index, value) -> handle
 	emitSetElement(ctx, scope, elemType)
 	return nil
 }
 
-// emitSetElementTarget pushes the series handle of an indexed write, after the state
-// ID when the series is stateful.
+// emitSetElementTarget pushes the series handle of an indexed write, after the state ID
+// when the series is stateful.
 func emitSetElementTarget(
 	ctx context.Context[parser.IAssignmentContext],
 	scope *symbol.Symbol,
@@ -277,15 +270,15 @@ func compileIndexedCompoundAssignment(
 	indexExprs := indexOrSlice.AllExpression()
 	op := compoundOpToString(compoundOp)
 
-	// Step 1: Push handle and index for eventual set_element call
+	// Push the handle and the index for the set_element call at the end.
 	emitSetElementTarget(ctx, scope)
 	if err := expression.CompileIndex(ctx, indexExprs[0]); err != nil {
 		return errors.Wrap(err, "failed to compile index expression")
 	}
 	// Stack: [handle, index]
 
-	// Step 2: Read current value via series_index(handle, index)
-	// We compile the index expression again (safe since index expressions are pure)
+	// Read the current value with series_index. An index expression is pure, so a
+	// second compile of it is safe.
 	ctx.Writer.WriteLocalGet(scope.ID)
 	if err := expression.CompileIndex(ctx, indexExprs[0]); err != nil {
 		return errors.Wrap(err, "failed to compile index expression")
@@ -293,14 +286,12 @@ func compileIndexedCompoundAssignment(
 	ctx.Resolver.EmitSeriesIndex(ctx.Writer, ctx.WriterID, elemType)
 	// Stack: [handle, index, current_value]
 
-	// Step 3: Compile RHS expression
 	_, err := compileCompoundValue(ctx, op, elemType)
 	if err != nil {
 		return errors.Wrap(err, "failed to compile value expression")
 	}
 	// Stack: [handle, index, current_value, expr_value]
 
-	// Step 4: Apply binary operation
 	if elemType.Kind == types.KindString && op == "+" {
 		ctx.Resolver.EmitStringConcat(ctx.Writer, ctx.WriterID)
 	} else {
@@ -372,7 +363,6 @@ func compileCompoundAssignment(
 	scope *symbol.Symbol,
 	compoundOp parser.ICompoundOpContext,
 ) error {
-	// Handle indexed compound assignment (arr[i] += value)
 	if indexOrSlice := ctx.AST.IndexOrSlice(); indexOrSlice != nil {
 		return compileIndexedCompoundAssignment(ctx, scope, indexOrSlice, compoundOp)
 	}
@@ -380,7 +370,6 @@ func compileCompoundAssignment(
 	sym := *scope
 	varType := sym.Type
 
-	// Handle whole-series compound assignment
 	if varType.Kind == types.KindSeries {
 		return compileSeriesCompoundAssignment(ctx, scope, compoundOp)
 	}
@@ -556,10 +545,8 @@ func compileOutputAssignment(
 ) error {
 	// Value is already on stack from expression compilation
 
-	// Step 1: Store in local variable
 	ctx.Writer.WriteLocalSet(scope.ID)
 
-	// Step 2: Find the output index
 	outputIndex := slices.IndexFunc(ctx.Outputs, func(p types.Param) bool {
 		return p.Name == outputName
 	})
@@ -567,25 +554,19 @@ func compileOutputAssignment(
 		return errors.Newf("output '%s' not found in outputs list", outputName)
 	}
 
-	// Step 3: Calculate memory offset for this output
 	offset := outputOffset(ctx.Outputs, ctx.OutputMemoryBase, outputIndex)
 
-	// Step 4: Write value to output memory
 	// Store instruction needs: [address, value]
 	ctx.Writer.WriteI32Const(xmath.Reinterpret[int32](offset))
 	ctx.Writer.WriteLocalGet(scope.ID)
 	// Stack: [address, value]
 
-	// Write the appropriate store instruction based on type
 	if err := emitOutputStore(ctx.Writer, scope.Type); err != nil {
 		return err
 	}
 
-	// Step 5: Set the dirty flag bit
 	// dirty_flags |= (1 << outputIndex)
-	// Store instruction needs: [address, value]
 	ctx.Writer.WriteI32Const(xmath.Reinterpret[int32](ctx.OutputMemoryBase))
-	// Load current flags, compute new value, store
 	ctx.Writer.WriteI32Const(xmath.Reinterpret[int32](ctx.OutputMemoryBase))
 	ctx.Writer.WriteMemoryOp(wasm.OpI64Load, 3, 0)
 	ctx.Writer.WriteI64Const(1)

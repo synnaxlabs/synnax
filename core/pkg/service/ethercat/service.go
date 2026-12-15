@@ -72,7 +72,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements xconfig.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("ethercat.service")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("status", c.Status)
 	return v.Error()
@@ -95,12 +95,12 @@ type Service struct {
 }
 
 // danglingSlaves clears each config reference to a slave that did not move into the
-// typed slave table, such as a quarantined device.
+// typed slave table, such as a dropped device.
 const danglingSlaves = "v63_ethercat_config_dangling_slaves"
 
-// OpenService opens the EtherCAT service with the provided configuration.
-// If error is nil, the service is ready for use and must be closed by calling Close
-// to prevent resource leaks.
+// OpenService opens the EtherCAT service with the provided configuration. If error is
+// nil, the service is ready for use and must be closed by calling Close to prevent
+// resource leaks.
 func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err error) {
 	cfg, err := xconfig.New(ServiceConfig{}, cfgs...)
 	if err != nil {
@@ -163,7 +163,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 				return nil, v4.ResolveReadConfig(ctx, snap, slaves, c)
 			},
 			ValidateEntry: func(c *ReadConfig) error {
-				v := validate.New("ethercat.ReadConfig")
+				v := validate.New()
 				v.Exec(c.Validate)
 				v.GreaterThan("stream_rate", c.StreamRate, 0)
 				return v.Error()
@@ -271,8 +271,8 @@ func entry(e slave.PDOEntry) v2.Entry {
 	}
 }
 
-// legacySlavesOf reads the slaves of slaves by legacy device key, through the key
-// that the device cutover gives each slave.
+// legacySlavesOf reads the slaves of slaves by legacy device key, through the key that
+// the device cutover gives each slave.
 func legacySlavesOf(slaves v2.Slaves[slave.Key]) v2.Slaves[string] {
 	return func(
 		ctx context.Context,

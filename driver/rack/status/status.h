@@ -119,6 +119,21 @@ with_alerts(const Health &health, const std::vector<std::shared_ptr<Alert>> &ale
     return health;
 }
 
+/// @brief returns the health that the first raised notice of notices raised when health
+/// is a success. An error health gets the description of each raised notice, so the
+/// error cannot hide it. Other healths are returned unchanged.
+inline Health
+with_notices(const Health &health, const std::vector<std::shared_ptr<Alert>> &notices) {
+    if (health.variant == ::synnax::status::VARIANT_SUCCESS)
+        return with_alerts(health, notices);
+    if (health.variant != ::synnax::status::VARIANT_ERROR) return health;
+    auto out = health;
+    for (const auto &notice: notices)
+        if (const auto raised = notice->get())
+            out.description += " " + raised->description;
+    return out;
+}
+
 class Source final : public driver::pipeline::Base {
     /// @brief the key of the rack the heartbeat is for.
     const synnax::rack::Key rack_key;
@@ -128,6 +143,7 @@ class Source final : public driver::pipeline::Base {
     std::shared_ptr<task::Context> ctx;
     const Health health;
     std::vector<std::shared_ptr<Alert>> alerts;
+    std::vector<std::shared_ptr<Alert>> notices;
 
 public:
     Source(
@@ -135,7 +151,8 @@ public:
         synnax::task::Task task,
         const std::shared_ptr<task::Context> &ctx,
         Health health,
-        std::vector<std::shared_ptr<Alert>> alerts
+        std::vector<std::shared_ptr<Alert>> alerts,
+        std::vector<std::shared_ptr<Alert>> notices
     ):
         Base(
             x::breaker::Config{
@@ -152,7 +169,8 @@ public:
         loop(x::loop::Timer(EMISSION_RATE)),
         ctx(ctx),
         health(std::move(health)),
-        alerts(std::move(alerts)) {}
+        alerts(std::move(alerts)),
+        notices(std::move(notices)) {}
 
     /// @brief writes the started status, then starts the heartbeat. The status is in
     /// place when this returns, so a status that the last run left is never kept.
@@ -164,22 +182,25 @@ public:
 
     void run() override {
         bool resend_pending = false;
-        auto last_beat = x::telem::TimeStamp::now();
+        auto last_beat = x::telem::Timestamp::now();
         while (breaker.running()) {
             this->loop.wait(breaker);
-            const auto health = with_clock_skew(
-                with_warning(
-                    with_alerts(this->health, this->alerts),
-                    this->ctx->rack_warning()
+            const auto health = with_notices(
+                with_clock_skew(
+                    with_warning(
+                        with_alerts(this->health, this->alerts),
+                        this->ctx->rack_warning()
+                    ),
+                    this->ctx->client->connectivity->state()
                 ),
-                this->ctx->client->connectivity->state()
+                this->notices
             );
             synnax::rack::Status status{
                 .name = this->ctx->rack_name(),
                 .variant = health.variant,
                 .message = health.message,
                 .description = health.description,
-                .time = x::telem::TimeStamp::now(),
+                .time = x::telem::Timestamp::now(),
                 .details = synnax::rack::StatusDetails{.running = true},
                 .owner = synnax::rack::resource_id(this->rack_key),
             };
@@ -192,7 +213,7 @@ public:
             VLOG(1) << "[rack_status] successfully set status for rack "
                     << this->rack_key;
             // A sleep or a slow write leaves a gap without a failed write.
-            const auto now = x::telem::TimeStamp::now();
+            const auto now = x::telem::Timestamp::now();
             if (now - last_beat > LATE_GAP) resend_pending = true;
             last_beat = now;
             // A re-send also writes the device statuses that changed.
@@ -219,7 +240,7 @@ public:
             .variant = ::synnax::status::VARIANT_ERROR,
             .message = "Failed to report Driver status",
             .description = err.data(),
-            .time = x::telem::TimeStamp::now(),
+            .time = x::telem::Timestamp::now(),
             .details =
                 synnax::task::StatusDetails{
                     .running = false,
@@ -237,7 +258,7 @@ private:
             .name = this->task.name,
             .variant = ::synnax::status::VARIANT_SUCCESS,
             .message = message,
-            .time = x::telem::TimeStamp::now(),
+            .time = x::telem::Timestamp::now(),
             .details =
                 synnax::task::StatusDetails{
                     .running = running,
@@ -259,9 +280,17 @@ public:
         const synnax::task::Task &task,
         const std::shared_ptr<task::Context> &ctx,
         Health health = {},
-        std::vector<std::shared_ptr<Alert>> alerts = {}
+        std::vector<std::shared_ptr<Alert>> alerts = {},
+        std::vector<std::shared_ptr<Alert>> notices = {}
     ):
-        pipe(rack, task, ctx, std::move(health), std::move(alerts)) {
+        pipe(
+            rack,
+            task,
+            ctx,
+            std::move(health),
+            std::move(alerts),
+            std::move(notices)
+        ) {
         this->pipe.start();
     }
 
@@ -276,7 +305,8 @@ public:
         const std::shared_ptr<task::Context> &ctx,
         const synnax::task::Task &task,
         Health health = {},
-        std::vector<std::shared_ptr<Alert>> alerts = {}
+        std::vector<std::shared_ptr<Alert>> alerts = {},
+        std::vector<std::shared_ptr<Alert>> notices = {}
     ) {
         auto rack_key = task.rack;
         auto [rack, rack_err] = ctx->client->racks.retrieve(rack_key);
@@ -296,7 +326,8 @@ public:
             task,
             ctx,
             std::move(health),
-            std::move(alerts)
+            std::move(alerts),
+            std::move(notices)
         );
     }
 };
@@ -307,12 +338,18 @@ struct Factory final : task::Factory {
     /// @brief the healths that the heartbeat reports over a health that is a success,
     /// the first raised one first.
     const std::vector<std::shared_ptr<Alert>> alerts;
+    /// @brief the healths that the heartbeat reports only when nothing else, the clock
+    /// skew included, makes it report another health. An error adds their descriptions.
+    const std::vector<std::shared_ptr<Alert>> notices;
 
     explicit Factory(
         Health health = {},
-        std::vector<std::shared_ptr<Alert>> alerts = {}
+        std::vector<std::shared_ptr<Alert>> alerts = {},
+        std::vector<std::shared_ptr<Alert>> notices = {}
     ):
-        health(std::move(health)), alerts(std::move(alerts)) {}
+        health(std::move(health)),
+        alerts(std::move(alerts)),
+        notices(std::move(notices)) {}
 
     std::pair<std::unique_ptr<task::Task>, bool> configure_task(
         const std::shared_ptr<task::Context> &ctx,
@@ -321,7 +358,10 @@ struct Factory final : task::Factory {
         x::breaker::Breaker &cancel
     ) override {
         if (task.type == TASK_TYPE)
-            return {Task::configure(ctx, task, this->health, this->alerts), true};
+            return {
+                Task::configure(ctx, task, this->health, this->alerts, this->notices),
+                true
+            };
         return {nullptr, false};
     }
 

@@ -11,6 +11,8 @@ package config_test
 
 import (
 	"context"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"fmt"
 	"uuid"
 
@@ -27,6 +29,7 @@ import (
 	"github.com/synnaxlabs/x/content"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/kv"
 	"github.com/synnaxlabs/x/patch"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
@@ -37,6 +40,18 @@ import (
 // testType is the task type the suite registers its store under. The record type
 // is the Arc task config, picked because it has schema defaults and validation.
 const testType = "arc_task"
+
+// keysWithPrefix returns the keys in the suite's DB that start with prefix.
+func keysWithPrefix(prefix string) []string {
+	GinkgoHelper()
+	iter := MustSucceed(db.OpenIterator(kv.IterPrefix([]byte(prefix))))
+	var keys []string
+	for ok := iter.First(); ok; ok = iter.Next() {
+		keys = append(keys, string(iter.Key()))
+	}
+	Expect(iter.Close()).To(Succeed())
+	return keys
+}
 
 var _ = Describe("Service", func() {
 	var (
@@ -69,6 +84,15 @@ var _ = Describe("Service", func() {
 	}
 
 	Describe("OpenService", func() {
+		It("Should store records and migrations under the name of the record type",
+			func(ctx SpecContext) {
+				createTask(ctx)
+				Expect(keysWithPrefix("gorp.arc_config")).
+					To(HaveEach(HaveLen(len("gorp.arc_config") + len(uuid.UUID{}))))
+				Expect(keysWithPrefix("gorp.migration.arc_config")).
+					To(Equal([]string{"gorp.migration.arc_config"}))
+			})
+
 		It("Should reject a config missing the DB", func(ctx SpecContext) {
 			Expect(config.OpenService(
 				ctx,
@@ -641,6 +665,38 @@ var _ = Describe("Service", func() {
 		})
 	})
 
+	Describe("Export", func() {
+		It("Should return the stored record with its Go types", func(ctx SpecContext) {
+			arcKey := uuid.New()
+			key := MustSucceed(tasks.Create(ctx, svc, msgpack.EncodedJSON{
+				"arc_key": arcKey.String(),
+			}))
+			body := MustSucceed(svc.Export(ctx, db, key))
+			cfg, ok := body.(arctask.Config)
+			Expect(ok).To(BeTrue(), "expected an Arc task config, got %T", body)
+			Expect(cfg.ArcKey).To(Equal(arcKey))
+		})
+
+		It("Should let an export's encoder options reach the record's fields", func(
+			ctx SpecContext,
+		) {
+			key := createTask(ctx)
+			body := MustSucceed(svc.Export(ctx, db, key))
+			rename := json.WithMarshalers(json.MarshalToFunc(
+				func(enc *jsontext.Encoder, _ uuid.UUID) error {
+					return enc.WriteToken(jsontext.String("renamed"))
+				},
+			))
+			Expect(string(MustSucceed(json.Marshal(body, rename)))).
+				To(ContainSubstring(`"arc_key":"renamed"`))
+		})
+
+		It("Should return not found for a missing record", func(ctx SpecContext) {
+			Expect(svc.Export(ctx, db, uuid.New())).Error().
+				To(MatchError(query.ErrNotFound))
+		})
+	})
+
 	Describe("Read", func() {
 		It("Should return not found for a missing record", func(ctx SpecContext) {
 			Expect(svc.Read(ctx, db, uuid.New())).Error().
@@ -1007,6 +1063,30 @@ var _ = Describe("Service", func() {
 			out := MustSucceed(decoded.Normalize(ctx, db))
 			Expect(out).To(HaveKeyWithValue("arc_key", arcKey.String()))
 			Expect(out).To(HaveKeyWithValue("performance", "high"))
+		})
+
+		It("Should decode the record's fields with the given options", func(
+			ctx SpecContext,
+		) {
+			arcKey := uuid.New()
+			swap := json.WithUnmarshalers(json.UnmarshalFromFunc(
+				func(dec *jsontext.Decoder, key *uuid.UUID) error {
+					if _, err := dec.ReadToken(); err != nil {
+						return err
+					}
+					*key = arcKey
+					return nil
+				},
+			))
+			decoded := MustSucceed(decoding.Decode(
+				ctx,
+				arcversions.Latest,
+				msgpack.EncodedJSON{"arc_key": uuid.New().String()},
+				swap,
+			))
+			reconcile = infallible(func(*arctask.Config) {})
+			Expect(MustSucceed(decoded.Normalize(ctx, db))).
+				To(HaveKeyWithValue("arc_key", arcKey.String()))
 		})
 
 		It("Should reject a version above the ladder's latest", func(ctx SpecContext) {

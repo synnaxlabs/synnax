@@ -108,8 +108,8 @@ const hasPreserveKeysMarker = (schema: unknown): boolean =>
   schema != null && typeof schema === "object" && PRESERVE_KEYS_SYMBOL in schema;
 
 /**
- * Extracts the value schema from a Zod record schema, traversing wrappers
- * (optional, nullable, default, pipe) and unions to find the inner record.
+ * Extracts the value schema from a Zod record schema, traversing wrappers (optional,
+ * nullable, default, pipe) and unions to find the inner record.
  */
 const getRecordValueSchema = (
   schema: z.ZodType | z.core.SomeType | undefined,
@@ -280,8 +280,7 @@ const createConverter = (
         if (!isPreservedType(v)) return converter(v, elemOpt);
       } else if (Array.isArray(v)) {
         if (encode != null) return encode(v);
-        const temp: record.Unknown = converter({ key: v }, elemOpt);
-        return temp.key;
+        return mapArray(v, { schema: getArrayElementSchema(elemOpt.schema) });
       }
       return v;
     });
@@ -295,7 +294,7 @@ const createConverter = (
       const elemOpt: Options = { schema: getArrayElementSchema(opt.schema) };
       return obj.map((v) => converter(v, elemOpt)) as V;
     }
-    if (!isValidObject(obj)) return obj;
+    if (!isValidObject(obj) || isPreservedType(obj)) return obj;
 
     if (opt.schema != null && hasPreserveCaseMarker(opt.schema)) return obj;
 
@@ -314,12 +313,10 @@ const createConverter = (
         } else if (Array.isArray(value)) {
           const encode = encoderOf(valueSchema);
           if (encode != null) value = encode(value);
-          else {
-            const elemOpt: Options = { schema: getArrayElementSchema(valueSchema) };
-            value = (value as unknown[]).map((v) =>
-              isValidObject(v) && !isPreservedType(v) ? converter(v, elemOpt) : v,
-            );
-          }
+          else
+            value = mapArray(value as unknown[], {
+              schema: getArrayElementSchema(valueSchema),
+            });
         }
         res[key] = value;
       }
@@ -341,11 +338,8 @@ const createConverter = (
       let value = anyObj[key];
       const nkey = f(key);
 
-      // Look up schema using BOTH original key and converted key since:
-      // - For snakeToCamel: schema has camelCase keys, input has snake_case, nkey is
-      //   camelCase (matches)
-      // - For camelToSnake: schema has camelCase keys, input has camelCase, nkey is
-      //   snake_case (key matches)
+      // The schema keys are camelCase, so key matches in camelToSnake and nkey matches
+      // in snakeToCamel.
       const propSchema: z.ZodType | undefined =
         shape != null ? (shape[key] ?? shape[nkey] ?? undefined) : undefined;
       const decode = decoderOf(
@@ -583,4 +577,4 @@ const isValidObject = (obj: unknown): boolean =>
   obj != null && typeof obj === "object" && !Array.isArray(obj);
 
 const isPreservedType = (obj: unknown): boolean =>
-  obj instanceof Uint8Array || obj instanceof Number || obj instanceof String;
+  ArrayBuffer.isView(obj) || obj instanceof Number || obj instanceof String;

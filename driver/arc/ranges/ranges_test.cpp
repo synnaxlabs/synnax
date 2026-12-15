@@ -11,12 +11,12 @@
 #include <cstdint>
 #include <filesystem>
 #include <memory>
-#include <mutex>
 #include <string>
 #include <utility>
 #include <variant>
 #include <vector>
 
+#include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
 #include "client/cpp/synnax.h"
@@ -28,28 +28,18 @@
 #include "arc/cpp/runtime/node/factory.h"
 #include "arc/cpp/stl/testutil/testutil.h"
 #include "driver/arc/ranges/ranges.h"
+#include "driver/arc/testutil/testutil.h"
 
 namespace driver::arc::ranges {
 namespace {
 
-::arc::runtime::node::Context make_context() {
-    return ::arc::runtime::node::Context{
-        .cycle =
-            {.elapsed = x::telem::TimeSpan(0),
-             .reason = ::arc::runtime::node::RunReason::TimerTick},
-        .mark_changed = [](size_t) {},
-        .mark_self_changed = [] {},
-        .set_deadline = [](x::telem::TimeSpan, x::telem::TimeSpan) {},
-        .report_error = [](const x::errors::Error &) {},
-    };
-}
-
-::arc::types::Param str_input(const std::string &name) {
-    ::arc::types::Param p;
-    p.name = name;
-    p.type = ::arc::types::Type{.kind = ::arc::types::Kind::String};
-    return p;
-}
+using ::arc::stl::testutil::make_context;
+using ::arc::stl::testutil::str_input;
+using testutil::noopReporter;
+using testutil::recordingReporter;
+using testutil::Report;
+using testutil::Reports;
+using testutil::unique_name;
 
 ::arc::stl::testutil::NodeSpec
 spec_of(const std::string &type, const std::vector<std::string> &inputs) {
@@ -75,41 +65,6 @@ spec_of(const std::string &type, const std::vector<std::string> &inputs) {
 /// @brief the byte cap of an outbox that holds one range create and no more, with or
 /// without the header of its spare segment.
 constexpr std::uint64_t ONE_CREATE_BYTES = 180;
-
-/// @brief a report captured by recordingReporter.
-struct Report {
-    std::string message;
-    std::string description;
-};
-
-/// @brief the reports of a recording reporter, which the outbox thread writes.
-struct Reports {
-    std::mutex mu;
-    std::vector<Report> reports;
-
-    std::vector<Report> snapshot() {
-        std::lock_guard lock(this->mu);
-        return this->reports;
-    }
-};
-
-/// @brief returns a reporter that appends each report to out.
-Reporter recordingReporter(const std::shared_ptr<Reports> &out) {
-    return [out](const std::string &message, const std::string &description) {
-        std::lock_guard lock(out->mu);
-        out->reports.push_back({message, description});
-    };
-}
-
-Reporter noopReporter() {
-    return [](const std::string &, const std::string &) {};
-}
-
-std::string unique_name(const std::string &prefix) {
-    return prefix + std::to_string(
-                        static_cast<unsigned>(x::telem::TimeStamp::now().nanoseconds())
-                    );
-}
 
 std::string output_of(const ::arc::stl::testutil::Fixture &f) {
     return std::get<std::string>((*f.make_node().output(0)).at(0));
@@ -248,7 +203,7 @@ TEST_F(RangesTest, CreatesOpenRange) {
     this->wait_sent();
     const auto r = this->retrieve(key);
     EXPECT_EQ(r.name, name);
-    EXPECT_EQ(r.time_range.end, x::telem::TIME_STAMP_MAX);
+    EXPECT_EQ(r.time_range.end, x::telem::TIMESTAMP_MAX);
 }
 
 /// @brief it should create the range with the color it parses.
@@ -270,8 +225,8 @@ TEST_F(RangesTest, CreatesRangeUnderParent) {
     synnax::ranger::Range parent;
     parent.name = unique_name("cpp_parent_");
     parent.time_range = x::telem::TimeRange{
-        x::telem::TimeStamp::now(),
-        x::telem::TIME_STAMP_MAX
+        x::telem::Timestamp::now(),
+        x::telem::TIMESTAMP_MAX
     };
     ASSERT_NIL(this->client->ranges.create(parent));
     const auto f = create_spec().config(
@@ -312,9 +267,8 @@ TEST_F(RangesTest, WarnsOnBlankName) {
 /// @brief it should warn and drop a create the Core rejects.
 TEST_F(RangesTest, WarnsWhenCoreRejectsCreate) {
     const auto reports = std::make_shared<Reports>();
-    const auto f = create_spec().config(
-        {unique_name("cpp_orphan_"), x::uuid::create().to_string(), ""}
-    );
+    const auto parent = x::uuid::create().to_string();
+    const auto f = create_spec().config({unique_name("cpp_orphan_"), parent, ""});
     Module module(this->outbox, recordingReporter(reports));
     auto node = ASSERT_NIL_P(module.create(f.make_config()));
     auto ctx = make_context();
@@ -324,7 +278,10 @@ TEST_F(RangesTest, WarnsWhenCoreRejectsCreate) {
     const auto calls = reports->snapshot();
     ASSERT_EQ(calls.size(), 1u);
     EXPECT_EQ(calls[0].message, "Failed to create range");
-    EXPECT_FALSE(calls[0].description.empty());
+    EXPECT_THAT(
+        calls[0].description,
+        ::testing::HasSubstr("range " + parent + " does not exist")
+    );
 }
 
 /// @brief it should read a var-bound parent when the node runs.
@@ -354,8 +311,8 @@ TEST_F(RangesTest, CountsAnExistingRangeAsCreated) {
     r.key = x::uuid::create();
     r.name = unique_name("cpp_exists_");
     r.time_range = x::telem::TimeRange{
-        x::telem::TimeStamp::now(),
-        x::telem::TIME_STAMP_MAX
+        x::telem::Timestamp::now(),
+        x::telem::TIMESTAMP_MAX
     };
     ASSERT_NIL(this->client->ranges.create(r));
     ASSERT_NIL(this->outbox->create_range(r, nullptr));
@@ -368,14 +325,14 @@ TEST_F(RangesTest, EndsRangeAtTimeOfRun) {
     synnax::ranger::Range r;
     r.name = unique_name("cpp_end_");
     r.time_range = x::telem::TimeRange{
-        x::telem::TimeStamp::now(),
-        x::telem::TIME_STAMP_MAX
+        x::telem::Timestamp::now(),
+        x::telem::TIMESTAMP_MAX
     };
     ASSERT_NIL(this->client->ranges.create(r));
     const auto f = end_spec().config({r.key.to_string()});
-    const auto before = x::telem::TimeStamp::now();
+    const auto before = x::telem::Timestamp::now();
     this->run(f);
-    const auto after = x::telem::TimeStamp::now();
+    const auto after = x::telem::Timestamp::now();
     EXPECT_EQ(output_of(f), r.key.to_string());
     this->wait_sent();
     const auto updated = this->retrieve(r.key.to_string());
@@ -386,7 +343,8 @@ TEST_F(RangesTest, EndsRangeAtTimeOfRun) {
 /// @brief it should warn and drop the end of a range that does not exist.
 TEST_F(RangesTest, WarnsWhenEndedRangeDoesNotExist) {
     const auto reports = std::make_shared<Reports>();
-    const auto f = end_spec().config({x::uuid::create().to_string()});
+    const auto key = x::uuid::create().to_string();
+    const auto f = end_spec().config({key});
     Module module(this->outbox, recordingReporter(reports));
     auto node = ASSERT_NIL_P(module.create(f.make_config()));
     auto ctx = make_context();
@@ -396,7 +354,10 @@ TEST_F(RangesTest, WarnsWhenEndedRangeDoesNotExist) {
     const auto calls = reports->snapshot();
     ASSERT_EQ(calls.size(), 1u);
     EXPECT_EQ(calls[0].message, "Failed to end range");
-    EXPECT_FALSE(calls[0].description.empty());
+    EXPECT_THAT(
+        calls[0].description,
+        ::testing::StartsWith("Ranges with keys [" + key + "] not found")
+    );
 }
 
 /// @brief it should warn and queue nothing for a key that is not valid.
@@ -456,7 +417,10 @@ TEST_F(RangesTest, WarnsOnRefusedEndWhileCoreUnreachable) {
     ASSERT_EVENTUALLY_EQ(reports->snapshot().size(), 1u);
     const auto calls = reports->snapshot();
     EXPECT_EQ(calls[0].message, "Failed to end range");
-    EXPECT_FALSE(calls[0].description.empty());
+    EXPECT_THAT(
+        calls[0].description,
+        ::testing::EndsWith("Check the connection to the Core. Dropped 1 range change.")
+    );
 }
 
 /// @brief it should report the refused calls of each message once, with their count
@@ -507,17 +471,17 @@ TEST_F(RangesTest, CreatesAndEndsRangeWhileCoreUnreachable) {
     const auto name = unique_name("cpp_outage_");
     const auto create = create_spec().config({name, "", ""});
     auto create_node = ASSERT_NIL_P(module.create(create.make_config()));
-    const auto created_from = x::telem::TimeStamp::now();
+    const auto created_from = x::telem::Timestamp::now();
     ASSERT_NIL(create_node->next(ctx));
-    const auto created_to = x::telem::TimeStamp::now();
+    const auto created_to = x::telem::Timestamp::now();
     const auto key = output_of(create);
     ASSERT_FALSE(key.empty());
 
     const auto end = end_spec().config({key});
     auto end_node = ASSERT_NIL_P(module.create(end.make_config()));
-    const auto ended_from = x::telem::TimeStamp::now();
+    const auto ended_from = x::telem::Timestamp::now();
     ASSERT_NIL(end_node->next(ctx));
-    const auto ended_to = x::telem::TimeStamp::now();
+    const auto ended_to = x::telem::Timestamp::now();
     EXPECT_EQ(output_of(end), key);
     EXPECT_LT(ended_to - created_from, x::telem::SECOND);
     EXPECT_EQ(this->outbox->size(), 2);
@@ -549,7 +513,8 @@ TEST_F(RangesTest, ReportsRefusedCreatesOnceSent) {
     const auto reports = std::make_shared<Reports>();
     Module module(this->outbox, recordingReporter(reports));
     auto ctx = make_context();
-    const auto first = create_spec().config({unique_name("cpp_drain_"), "", ""});
+    const auto first_name = unique_name("cpp_drain_");
+    const auto first = create_spec().config({first_name, "", ""});
     auto first_node = ASSERT_NIL_P(module.create(first.make_config()));
     const auto second = create_spec().config({unique_name("cpp_drain_"), "", ""});
     auto second_node = ASSERT_NIL_P(module.create(second.make_config()));
@@ -563,7 +528,7 @@ TEST_F(RangesTest, ReportsRefusedCreatesOnceSent) {
     const auto calls = reports->snapshot();
     EXPECT_EQ(calls[0].message, "Failed to create range");
     EXPECT_TRUE(calls[0].description.ends_with(" Dropped 1 range change."));
-    EXPECT_FALSE(this->retrieve(output_of(first)).name.empty());
+    EXPECT_EQ(this->retrieve(output_of(first)).name, first_name);
     this->outbox.reset();
 }
 #endif

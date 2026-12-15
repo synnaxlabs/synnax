@@ -16,7 +16,8 @@ from uuid import uuid4
 
 from pydantic import BaseModel, Field
 
-from synnax import channel as channel_, device as device_, icd as icd_, task
+from synnax import channel as channel_, icd as icd_, task
+from synnax.mqtt import broker
 from x import control, telem
 
 SPARKPLUG_DATA_TYPE_INT8: Literal["int8"] = "int8"
@@ -210,7 +211,7 @@ class EdgeConfig(task.StartConfig):
     tags of one edge node and writes inbound tag commands to Synnax channels.
 
     Attributes:
-        device: Is the key of the broker device to publish to.
+        device: Is the key of the MQTT broker to publish to, if any.
         group: Is the Sparkplug group ID of the edge node.
         edge_node: Is the Sparkplug edge node ID.
         authority: Is the control authority, from 0 to 255, of the writes that inbound
@@ -218,7 +219,7 @@ class EdgeConfig(task.StartConfig):
         tags: Contains the tags the edge node publishes.
     """
 
-    device: device_.Key = ""
+    device: broker.Key | None = None
     group: str = ""
     edge_node: str = ""
     authority: control.Authority = Field(default=control.Authority(0), ge=0, le=255)
@@ -234,11 +235,11 @@ class ReadConfig(task.PersistConfig):
     a broker device and writes their values to Synnax channels.
 
     Attributes:
-        device: Is the key of the broker device to read from.
+        device: Is the key of the MQTT broker to read from, if any.
         entries: Contains the topics and tags to read.
     """
 
-    device: device_.Key = ""
+    device: broker.Key | None = None
     entries: list[ReadEntry] = Field(default_factory=list)
 
     @_override
@@ -251,11 +252,11 @@ class WriteConfig(task.StartConfig):
     written to the command channel of a target.
 
     Attributes:
-        device: Is the key of the broker device to write to.
+        device: Is the key of the MQTT broker to write to, if any.
         targets: Contains the topics and tags to write to.
     """
 
-    device: device_.Key = ""
+    device: broker.Key | None = None
     targets: list[WriteTarget] = Field(default_factory=list)
 
     @_override

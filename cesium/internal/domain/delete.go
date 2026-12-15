@@ -12,6 +12,7 @@ package domain
 import (
 	"context"
 	"os"
+	"slices"
 
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
@@ -115,14 +116,11 @@ func (db *DB) Delete(
 	start.ptr.offset = db.idx.mu.pointers[start.position].offset
 	end.ptr.offset = db.idx.mu.pointers[end.position].offset
 
+	db.unprotectedCountDelete()
 	changes = db.idx.unprotectedSplice(start, end, tr)
 
-	write := db.idx.indexPersist.prepare(start.position)
 	// We choose to keep the mutex locked while persisting to index.
-	err = write.run()
-	if errors.Is(err, errUncovered) {
-		err = db.idx.indexPersist.prepare(0).run()
-	}
+	err = db.idx.unprotectedPersist(start.position)
 	return append(changes, tr), span.Error(err)
 }
 
@@ -224,7 +222,6 @@ func (idx *index) unprotectedSplice(
 	tr telem.TimeRange,
 ) (revealed []telem.TimeRange) {
 	newPointers := make([]pointer, 0)
-	// Calculate size of removed pointers.
 	var removedSize int64
 	for i := start.position; i <= end.position; i++ {
 		removedSize += int64(idx.mu.pointers[i].size)
@@ -235,7 +232,6 @@ func (idx *index) unprotectedSplice(
 		}
 	}
 
-	// Remove old pointers.
 	idx.mu.pointers = append(
 		idx.mu.pointers[:start.position],
 		idx.mu.pointers[end.position+1:]...,
@@ -263,7 +259,6 @@ func (idx *index) unprotectedSplice(
 		})
 	}
 
-	// Calculate size of new partial pointers and update totalSize.
 	var addedSize int64
 	for _, p := range newPointers {
 		addedSize += int64(p.size)
@@ -347,11 +342,10 @@ func (db *DB) GarbageCollect(ctx context.Context) error {
 
 	db.idx.mu.Lock()
 	defer db.idx.mu.Unlock()
-	write := db.idx.indexPersist.prepare(0)
 	// We choose to keep the mutex locked while persisting pointers: the time sacrifice
 	// should not be substantial, and this ensures that the order of index persists are
 	// in order of garbage collect so that the index does reflect the correct indexes.
-	return write.run()
+	return db.idx.unprotectedPersist(0)
 }
 
 // garbageCollectFile rewrites key's file to drop its tombstones, reporting whether it
@@ -398,6 +392,7 @@ func (db *DB) garbageCollectFile(key uint16, size int64) (bool, error) {
 	// Find all pointers using the file. There can be fewer pointers than the file's
 	// data accounts for due to deletion (these gaps are tombstones).
 	db.idx.mu.RLock()
+	unplaced := slices.Contains(dataFiles(db.idx.mu.unplaced), key)
 	for _, ptr := range db.idx.mu.pointers {
 		if ptr.fileKey == key {
 			ptrs = append(ptrs, ptr)
@@ -407,8 +402,8 @@ func (db *DB) garbageCollectFile(key uint16, size int64) (bool, error) {
 	db.idx.mu.RUnlock()
 
 	// Decide whether we should GC. A file without tombstones has nothing to reclaim, so
-	// rewriting it is pure churn.
-	if tombstoneSize <= 0 ||
+	// rewriting it is pure churn. A rewrite would drop the bytes of an unplaced domain.
+	if unplaced || tombstoneSize <= 0 ||
 		tombstoneSize < int64(db.cfg.GCThreshold*float32(db.cfg.FileSize)) {
 		restore()
 		return false, nil
@@ -533,8 +528,8 @@ func resolvePointerOffset(
 	return 0, false
 }
 
-// validateDelete returns an error if the deletion request is invalid. In addition, it
-// returns true if there is some data to be deleted (i.e. deleting nothing).
+// validateDelete returns an error if the deletion request is invalid, and false when it
+// deletes no data.
 func validateDelete(start, end *deleteBound, idx *index) (bool, error) {
 	var (
 		startPosition, endPosition = start.position, end.position

@@ -40,7 +40,7 @@ var (
 		doc.Code("arc", "control.set_authority(value=255, channel=valve_cmd)"),
 		doc.Divider(),
 		doc.Paragraph(
-			"Authority is a u8 (0-255). Higher values take priority. Setting authority to 0 releases control of the channel.",
+			"Authority is a u8 (0-255). Higher values take priority. Setting authority to 0 does not release control of the channel.",
 		),
 	)
 	moduleDoc = doc.New(

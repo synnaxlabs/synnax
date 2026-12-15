@@ -1689,6 +1689,7 @@ func (awc AnalogWriteConfig) EncodeOrc(w *orc.Writer) error {
 	w.Bool(awc.AutoStart)
 	w.Bool(awc.DataSavingDisabled)
 	w.Float64(float64(awc.StateRate))
+	w.Float64(float64(awc.ExecutionRate))
 	w.Bool(awc.Channels != nil)
 	if awc.Channels != nil {
 		w.Uint32(uint32(len(awc.Channels)))
@@ -1719,6 +1720,13 @@ func (awc *AnalogWriteConfig) DecodeOrc(r *orc.Reader) error {
 			return err
 		}
 		awc.StateRate = telem.Rate(rawV)
+	}
+	{
+		rawV, err := r.Float64()
+		if err != nil {
+			return err
+		}
+		awc.ExecutionRate = telem.Rate(rawV)
 	}
 	{
 		present, err := r.Bool()
@@ -2457,8 +2465,8 @@ func (cic *CIChannel) DecodeOrc(r *orc.Reader) error {
 // EncodeOrc writes the value to w in the Orc binary format.
 func (cjc CJC) EncodeOrc(w *orc.Writer) error {
 	switch v := cjc.Variant.(type) {
-	case BuiltInCJC:
-		w.String("built_in")
+	case BuiltinCJC:
+		w.String("builtin")
 	case ConstValCJC:
 		w.String("const_val")
 		w.Float64(float64(v.Val))
@@ -2478,8 +2486,8 @@ func (cjc *CJC) DecodeOrc(r *orc.Reader) error {
 		return err
 	}
 	switch string(tag) {
-	case "built_in":
-		var v BuiltInCJC
+	case "builtin":
+		var v BuiltinCJC
 		cjc.Variant = v
 	case "const_val":
 		var v ConstValCJC
@@ -2765,6 +2773,7 @@ func (dwc DigitalWriteConfig) EncodeOrc(w *orc.Writer) error {
 	w.Bool(dwc.AutoStart)
 	w.Bool(dwc.DataSavingDisabled)
 	w.Float64(float64(dwc.StateRate))
+	w.Float64(float64(dwc.ExecutionRate))
 	w.Bool(dwc.Channels != nil)
 	if dwc.Channels != nil {
 		w.Uint32(uint32(len(dwc.Channels)))
@@ -2795,6 +2804,13 @@ func (dwc *DigitalWriteConfig) DecodeOrc(r *orc.Reader) error {
 			return err
 		}
 		dwc.StateRate = telem.Rate(rawV)
+	}
+	{
+		rawV, err := r.Float64()
+		if err != nil {
+			return err
+		}
+		dwc.ExecutionRate = telem.Rate(rawV)
 	}
 	{
 		present, err := r.Bool()
@@ -2860,6 +2876,7 @@ func (wc WriteConfig) EncodeOrc(w *orc.Writer) error {
 	w.Bool(wc.AutoStart)
 	w.Bool(wc.DataSavingDisabled)
 	w.Float64(float64(wc.StateRate))
+	w.Float64(float64(wc.ExecutionRate))
 	return nil
 }
 
@@ -2881,6 +2898,13 @@ func (wc *WriteConfig) DecodeOrc(r *orc.Reader) error {
 			return err
 		}
 		wc.StateRate = telem.Rate(rawV)
+	}
+	{
+		rawV, err := r.Float64()
+		if err != nil {
+			return err
+		}
+		wc.ExecutionRate = telem.Rate(rawV)
 	}
 	return nil
 }

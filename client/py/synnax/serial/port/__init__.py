@@ -32,6 +32,7 @@ from synnax.serial.port.types_gen import (
     OrderField,
     Parity,
     Port,
+    ReadChannels,
     RetrieveRequest,
     RetrieveResponse,
     Status,
@@ -39,6 +40,7 @@ from synnax.serial.port.types_gen import (
     StopBits,
     Where,
     WhereInput,
+    WriteChannel,
     resource_id,
 )
 
@@ -58,6 +60,7 @@ __all__ = [
     "OrderField",
     "Parity",
     "Port",
+    "ReadChannels",
     "RemovePayload",
     "RetrieveRequest",
     "RetrieveResponse",
@@ -67,6 +70,7 @@ __all__ = [
     "StopBits",
     "Where",
     "WhereInput",
+    "WriteChannel",
     "create",
     "insert",
     "move",

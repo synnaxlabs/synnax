@@ -61,6 +61,60 @@ describe("Schematic.Node.isConfig", () => {
   });
 });
 
+const createBuiltin = (
+  name: string,
+  ends?: schematic.Ends,
+): schematic.SymbolNodeConfig =>
+  schematic.symbolNodeConfigZ.parse({
+    variant: "symbol",
+    spec: { type: "builtin", name },
+    ends,
+  });
+
+describe("Schematic.Node.teeLookOf", () => {
+  it.each([
+    ["olet_tee", "olet"],
+    ["block_tee", "block"],
+  ])("should draw the body of %s over its own ends", (name, body) => {
+    expect(Node.teeLookOf(createBuiltin(name, "flanged"), "welded")).toBe(body);
+  });
+
+  it("should draw the ends look of the tee", () => {
+    expect(Node.teeLookOf(createBuiltin("t_junction", "flanged"), "welded")).toBe(
+      "flanged",
+    );
+  });
+
+  it("should draw the schematic's ends look at a tee with none", () => {
+    expect(Node.teeLookOf(createBuiltin("cross_junction"), "welded")).toBe("welded");
+  });
+});
+
+describe("Schematic.Node.takesEnds", () => {
+  it.each(["t_junction", "valve", "rotary_mixer"])("should take ends on %s", (name) => {
+    expect(Node.takesEnds(createBuiltin(name))).toBe(true);
+  });
+
+  it.each([
+    "olet_tee",
+    "block_tee",
+    "union",
+    "agitator",
+    "side_entry_agitator",
+    "heat_exchanger_plate",
+  ])("should take no ends on %s, which draws its own", (name) =>
+    expect(Node.takesEnds(createBuiltin(name))).toBe(false),
+  );
+
+  it("should take ends on a tank", () => {
+    expect(Node.takesEnds(Node.createConfig({ variant: "tank" }))).toBe(true);
+  });
+
+  it("should take no ends on a variant that pipes do not join", () => {
+    expect(Node.takesEnds(createSetpoint())).toBe(false);
+  });
+});
+
 describe("Schematic.Node.createConfig", () => {
   it("should fill the schema defaults for the variant", () => {
     const config = Node.createConfig({ variant: "value" });

@@ -13,6 +13,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"encoding/json"
 	"fmt"
 	"math/rand/v2"
 	"os"
@@ -27,7 +28,8 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
-	"github.com/synnaxlabs/cesium/internal/log"
+	"github.com/synnaxlabs/cesium/internal/checkpoint"
+	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/internal/segment"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/x/errors"
@@ -44,6 +46,25 @@ func deleteKeys(db *cesium.DB, keys ...cesium.ChannelKey) {
 	GinkgoHelper()
 	Expect(db.Delete(keys)).To(Succeed())
 	Eventually(db.Keys).ShouldNot(ContainElement(HaveField("Key", BeElementOf(keys))))
+}
+
+// setIndex makes index the index channel of key in fs, the files of a closed database
+// on the pointer log that never switched its log.
+func setIndex(fs xfs.FS, key, index cesium.ChannelKey) {
+	GinkgoHelper()
+	head, _ := MustSucceed2(checkpoint.Read(fs, 1))
+	dir := MustSucceed(fs.Sub(strconv.Itoa(int(key))))
+	var ch cesium.Channel
+	Expect(json.Unmarshal(MustSucceed(xfs.ReadFile(dir, "channel"))[8:], &ch)).
+		To(Succeed())
+	ch.Index = index
+	body := MustSucceed(json.Marshal(ch))
+	length := binary.LittleEndian.AppendUint32(nil, uint32(len(body)))
+	sum := place.Update(place.Channel(head.DB, key).Start(), length)
+	b := binary.LittleEndian.AppendUint32(length, place.Update(sum, body))
+	f := MustSucceed(dir.Open("channel", os.O_RDWR|os.O_TRUNC))
+	MustSucceed(f.WriteAt(append(b, body...), 0))
+	Expect(f.Close()).To(Succeed())
 }
 
 // holdFS holds the write of a log frame that holds marker, until unhold.
@@ -104,14 +125,15 @@ func (f *holdFile) WriteAt(p []byte, off int64) (int, error) {
 	return f.File.WriteAt(p, off)
 }
 
-// errRootSyncRefused is the error of a sync of the root that syncRefuseFS refuses.
-var errRootSyncRefused = errors.New("root sync refused")
+// errSyncRefused is the error of a sync that syncRefuseFS refuses.
+var errSyncRefused = errors.New("sync refused")
 
-// syncRefuseFS refuses the first sync of its root after the removal of target.
+// syncRefuseFS refuses the first sync of the directory synced after the removal of
+// target. A zero synced is the root.
 type syncRefuseFS struct {
 	xfs.FS
-	dir, target string
-	removed     *atomic.Bool
+	dir, target, synced string
+	removed             *atomic.Bool
 }
 
 func (f syncRefuseFS) Sub(name string) (xfs.FS, error) {
@@ -132,8 +154,8 @@ func (f syncRefuseFS) Remove(name string) error {
 }
 
 func (f syncRefuseFS) SyncDir(name string) error {
-	if path.Join(f.dir, name) == "" && f.removed.Swap(false) {
-		return errRootSyncRefused
+	if path.Join(f.dir, name) == f.synced && f.removed.Swap(false) {
+		return errSyncRefused
 	}
 	return f.FS.SyncDir(name)
 }
@@ -150,16 +172,15 @@ var _ = Describe("Delete on the pointer log", func() {
 		// once.
 		changesMu sync.Mutex
 	)
-	open := func(ctx context.Context) {
+	BeforeEach(func() { DeferCleanup(func() { fs, db, stop = nil, nil, nil }) })
+	open := func(ctx context.Context, opts ...cesium.Option) {
 		GinkgoHelper()
-		db = MustOpen(cesium.Open(
-			ctx,
-			"",
+		db = MustOpen(cesium.Open(ctx, "", append([]cesium.Option{
 			cesium.WithFS(fs),
 			cesium.WithPointerLog(),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
-			cesium.WithLogFileSize(telem.Size(log.MinFileSize)),
-		))
+			cesium.WithLogFileSize(minLogFileSize),
+		}, opts...)...))
 		stop = StartRun(db.Run)
 		db.OnHistoryChange(func(_ context.Context, c cesium.HistoryChange) {
 			changesMu.Lock()
@@ -229,6 +250,7 @@ var _ = Describe("Delete on the pointer log", func() {
 			all  []cesium.ChannelKey
 			iter *cesium.Iterator
 		)
+		BeforeEach(func() { DeferCleanup(func() { iter = nil }) })
 		// writeOn writes the stamps from second from, ten of them, to idx, and the
 		// seconds as values to each key of on after idx, its first.
 		writeOn := func(ctx context.Context, from int, on ...cesium.ChannelKey) {
@@ -438,6 +460,25 @@ var _ = Describe("Delete on the pointer log", func() {
 			Expect(values(ctx, idx)).To(Equal([]int64{10, 13, 14}))
 		})
 
+	It("Should delete over segments whose stamps two index channels hold", func(
+		ctx SpecContext,
+	) {
+		write(ctx, 10, 11, 12)
+		second := GenerateChannelKey()
+		Expect(db.CreateChannel(ctx, cesium.Channel{
+			Key: second, IsIndex: true, DataType: telem.TimestampT,
+		})).To(Succeed())
+		stop()
+		Expect(db.Close()).To(Succeed())
+		setIndex(fs, data, second)
+		open(ctx)
+		idx, keys = second, []cesium.ChannelKey{second, data}
+		write(ctx, 20, 21, 22)
+		Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{data}, span(11, 22))).
+			To(Succeed())
+		Expect(values(ctx, data)).To(Equal([]int64{10, 22}))
+	})
+
 	DescribeTable("Should refuse a delete of samples that a live writer committed and "+
 		"has not synced, and delete them once they are durable",
 		func(ctx SpecContext, synced bool, held telem.TimeRange) {
@@ -449,7 +490,7 @@ var _ = Describe("Delete on the pointer log", func() {
 			if synced {
 				MustSucceed2(w.Write(ctx, frame(10), nil))
 				MustSucceed2(w.Commit(ctx, nil))
-				Expect(w.Sync()).To(Succeed())
+				Expect(w.Sync(ctx)).To(Succeed())
 				MustSucceed2(w.Write(ctx, frame(11), nil))
 			} else {
 				MustSucceed2(w.Write(ctx, frame(10, 11), nil))
@@ -466,7 +507,7 @@ var _ = Describe("Delete on the pointer log", func() {
 					Not(MatchError(validate.ErrValidation)),
 				))
 			Expect(changes).To(BeEmpty())
-			Expect(w.Sync()).To(Succeed())
+			Expect(w.Sync(ctx)).To(Succeed())
 			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{data}, span(10, 12))).
 				To(Succeed())
 			Expect(w.Close()).To(Succeed())
@@ -628,12 +669,17 @@ var _ = Describe("Delete on the pointer log", func() {
 		})
 	})
 
-	It("Should refuse a delete after Close", func(ctx SpecContext) {
+	DescribeTable("Should refuse a delete", func(ctx SpecContext, closed bool) {
 		stop()
-		Expect(db.Close()).To(Succeed())
+		if closed {
+			Expect(db.Close()).To(Succeed())
+		}
 		Expect(db.DeleteTimeRange(ctx, keys, span(0, 1))).
 			To(MatchError(cesium.ErrDBClosed))
-	})
+	},
+		Entry("after the stop of Run", false),
+		Entry("after Close", true),
+	)
 
 	DescribeTable(
 		"Should change nothing for a range with no data",
@@ -784,9 +830,18 @@ var _ = Describe("Delete on the pointer log", func() {
 		}
 		return n
 	}
+	// reopenCapped reopens db with a segment cap of two samples, so that each
+	// two-sample session writes its own segment instead of taking over the last one.
+	reopenCapped := func(ctx context.Context) {
+		GinkgoHelper()
+		stop()
+		Expect(db.Close()).To(Succeed())
+		open(ctx, cesium.WithFileSizeCap(16*telem.Byte))
+	}
 
 	Describe("An open read across a delete of one key", func() {
 		var iter *cesium.Iterator
+		BeforeEach(func() { DeferCleanup(func() { iter = nil }) })
 		BeforeEach(func(ctx SpecContext) {
 			write(ctx, 10, 11, 12, 13)
 			iter = MustOpen(db.OpenIterator(cesium.IteratorConfig{
@@ -825,6 +880,7 @@ var _ = Describe("Delete on the pointer log", func() {
 
 	It("Should unlink a segment that a delete leaves empty once no read may use it",
 		func(ctx SpecContext) {
+			reopenCapped(ctx)
 			write(ctx, 10, 11)
 			write(ctx, 20, 21)
 			Expect(segments()).To(Equal(2))
@@ -844,6 +900,7 @@ var _ = Describe("Delete on the pointer log", func() {
 		"its last seek, and unlink it once the read seeks again", func(
 		ctx SpecContext,
 	) {
+		reopenCapped(ctx)
 		write(ctx, 10, 11)
 		write(ctx, 20, 21)
 		iter := MustOpen(db.OpenIterator(cesium.IteratorConfig{
@@ -1036,6 +1093,7 @@ var _ = Describe("Delete on the pointer log", func() {
 			iter *cesium.Iterator
 			dir  string
 		)
+		BeforeEach(func() { DeferCleanup(func() { iter = nil }) })
 		BeforeEach(func(ctx SpecContext) {
 			write(ctx, 10, 11)
 			iter = MustSucceed(db.OpenIterator(cesium.IteratorConfig{
@@ -1114,7 +1172,7 @@ var _ = Describe("Delete on the pointer log", func() {
 				cesium.WithErrorHandler(func(err error) { errs <- err }),
 			))
 			Eventually(errs).Should(Receive(SatisfyAll(
-				MatchError(errRootSyncRefused),
+				MatchError(errSyncRefused),
 				beMarked(cesium.ErrRemoveFailed),
 			)))
 			Expect(fs.Exists(dir)).To(BeFalse())
@@ -1179,7 +1237,8 @@ var _ = Describe("Delete on the pointer log", func() {
 	)
 
 	It("Should refuse a delete of a missing channel", func(ctx SpecContext) {
-		Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{9_999}, span(0, 1))).
+		missing := GenerateChannelKey()
+		Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{missing}, span(0, 1))).
 			To(MatchError(cesium.ErrChannelNotFound))
 	})
 })
@@ -1283,5 +1342,30 @@ var _ = Describe("Range deletes across clock segments on the pointer log", func(
 			got = append(got, s.Unmarshal[uint8]()...)
 		}
 		Expect(got).To(Equal(want))
+	})
+})
+
+var _ = Describe("Delete on the pointer log of a key whose directory is gone", func() {
+	It("Should take the key out of the list with no error", func(ctx SpecContext) {
+		var (
+			mem    = xfs.NewMem()
+			key    = GenerateChannelKey()
+			failed = make(chan error, 8)
+		)
+		db := mustOpenDBOnFS(
+			ctx,
+			mem,
+			cesium.WithPointerLog(),
+			cesium.WithErrorHandler(func(err error) { failed <- err }),
+		)
+		Expect(db.CreateChannel(ctx, cesium.Channel{
+			Key: key, IsIndex: true, DataType: telem.TimestampT,
+		})).To(Succeed())
+		Expect(mem.Remove(strconv.Itoa(int(key)))).To(Succeed())
+		Expect(db.Delete([]cesium.ChannelKey{key})).To(Succeed())
+		// Run would mark the key torn on its next pass after a failed removal.
+		Eventually(db.Keys).Should(BeEmpty())
+		Consistently(db.Keys).Should(BeEmpty())
+		Expect(failed).ToNot(Receive())
 	})
 })

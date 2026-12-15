@@ -37,7 +37,7 @@ from synnax.resource import ID
 from synnax.telem import (
     CrudeDataType,
     CrudeSeries,
-    CrudeTimeStamp,
+    CrudeTimestamp,
     DataType,
     MultiSeries,
     TimeRange,
@@ -72,6 +72,7 @@ class Channel(Payload):
         status: Status | None = None,
         group: group_.Key | None = None,
         uses: list[Use] | None = None,
+        calculated: bool = False,
         path: str | None = None,
         description: str = "",
         _frame_client: framer.Client | None = None,
@@ -85,13 +86,13 @@ class Channel(Payload):
         :param data_type: The data type of the samples in the channel. For example,
             `"float32"`.
         :param is_index: Boolean indicating whether the channel is an index. Index
-        channels should have a data type of synnax.TIMESTAMP.
+        channels should have a data type of sy.DataType.TIMESTAMP.
         :param index: The key of the channel that indexes this channel.
         :param leaseholder: The node that holds the lease for this channel. If you don't
         know what this is, leave it at the default value of 0.
         :param virtual: Boolean indicating whether the channel is virtual. Virtual
         channels do not store any data, and are used for streaming purposes only.
-        :param expression: An optional Lua expression that defines the channel as a
+        :param expression: An optional Arc expression that defines the channel as a
         calculation of another channel. If this is set, the channel will be
         automatically configured as virtual.
         :param operations: A list of operations to apply to the channel. Operations
@@ -100,6 +101,7 @@ class Channel(Payload):
         :param group: The group the channel sits in, if any.
         :param uses: The records that read or write the channel, set only when a
             retrieve asks for them.
+        :param calculated: Whether a calculation writes the channel. The Core sets it.
         :param path: The names of the channel's folders from the top, then its name,
             joined by '.', set only when a retrieve asks for it.
         :param description: Free text that says what the channel holds, at most 1,024
@@ -127,6 +129,7 @@ class Channel(Payload):
             status=status,
             group=group,
             uses=uses,
+            calculated=calculated,
             path=path,
             description=description,
         )
@@ -142,14 +145,14 @@ class Channel(Payload):
     @overload
     def read(
         self,
-        start_or_range: CrudeTimeStamp,
-        end: CrudeTimeStamp,
+        start_or_range: CrudeTimestamp,
+        end: CrudeTimestamp,
     ) -> MultiSeries: ...
 
     def read(
         self,
-        start_or_range: CrudeTimeStamp | TimeRange,
-        end: CrudeTimeStamp | None = None,
+        start_or_range: CrudeTimestamp | TimeRange,
+        end: CrudeTimestamp | None = None,
     ) -> MultiSeries:
         """Reads telemetry from the channel between the two timestamps.
 
@@ -164,7 +167,7 @@ class Channel(Payload):
         tr = TimeRange(start_or_range, end)
         return self._frame_client.read(tr, self.key)
 
-    def write(self, start: CrudeTimeStamp, data: CrudeSeries) -> None:
+    def write(self, start: CrudeTimestamp, data: CrudeSeries) -> None:
         """Writes telemetry to the channel starting at the given timestamp.
 
         :param start: The starting timestamp of the first sample in data.
@@ -221,6 +224,7 @@ class Channel(Payload):
             concurrency=self.concurrency,
             group=self.group,
             description=self.description,
+            calculated=self.calculated,
         )
 
     def _to_new(self) -> New:
@@ -310,11 +314,12 @@ class Client:
 
         Overload 1:
         :param data_type: The data type of the samples in the channel. For example,
-            `"float32"`. An index channel defaults to synnax.TIMESTAMP. A calculated
-            channel leaves it out, and the Core derives it from the expression.
+            `"float32"`. An index channel defaults to sy.DataType.TIMESTAMP. A
+            calculated channel leaves it out, and the Core derives it from the
+            expression.
         :param name: A name for the channel.
         :param is_index: Boolean indicating whether the channel is an index. Index
-        channels should have a data type of synnax.TIMESTAMP.
+        channels should have a data type of sy.DataType.TIMESTAMP.
         :param index: The key of the channel that indexes this channel.
         :param leaseholder: The node that holds the lease for this channel. If you don't
         know what this is, leave it at the default value of 0.
@@ -323,26 +328,24 @@ class Client:
         :param expression: An optional expression that defines the channel as a
         calculation of another channel. If this is set, the channel will be
         automatically configured as virtual.
-        set if expression is not an empty string. If expression is not an empty string,
-        this should have at least one channel.
         :param group: The group to create the channel in, if any.
         :param description: Free text that says what the channel holds.
-        :param retrieve_if_name_exists: Boolean indicating whether to retrieve channels
-        with the same name if they already exist in the cluster.
+        :param retrieve_if_name_exists: Boolean indicating whether to retrieve the
+        channel with the same name in the same folder, if one exists.
         :returns: The created channel.
 
         Overload 2:
 
         :param channels: A single channel to create.
-        :param retrieve_if_name_exists: Boolean indicating whether to retrieve channels
-        with the same name if they already exist in the cluster.
+        :param retrieve_if_name_exists: Boolean indicating whether to retrieve the
+        channel with the same name in the same folder, if one exists.
         :returns: The created channel.
 
         Overload 3:
 
         :param channels: A list of channels to create.
-        :param retrieve_if_name_exists: Boolean indicating whether to retrieve channels
-        with the same name if they already exist in the cluster.
+        :param retrieve_if_name_exists: Boolean indicating whether to retrieve each
+        channel with the same name in the same folder, if one exists.
         :returns: The created channels.
         """
 
@@ -386,6 +389,7 @@ class Client:
         virtual: bool = ...,
         path: filter.SetInput[str] = ...,
         groups: group_.Key | list[group_.Key] = ...,
+        within: group_.Key | list[group_.Key] = ...,
         grouped: bool = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
@@ -414,6 +418,7 @@ class Client:
         virtual: bool = ...,
         path: filter.SetInput[str] = ...,
         groups: group_.Key | list[group_.Key] = ...,
+        within: group_.Key | list[group_.Key] = ...,
         grouped: bool = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
@@ -439,6 +444,7 @@ class Client:
         virtual: bool = ...,
         path: filter.SetInput[str] = ...,
         groups: group_.Key | list[group_.Key] = ...,
+        within: group_.Key | list[group_.Key] = ...,
         grouped: bool = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
@@ -469,6 +475,7 @@ class Client:
         virtual: bool = ...,
         path: filter.SetInput[str] = ...,
         groups: group_.Key | list[group_.Key] = ...,
+        within: group_.Key | list[group_.Key] = ...,
         grouped: bool = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
@@ -502,6 +509,7 @@ class Client:
         virtual: bool = ...,
         path: filter.SetInput[str] = ...,
         groups: group_.Key | list[group_.Key] = ...,
+        within: group_.Key | list[group_.Key] = ...,
         grouped: bool = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
@@ -563,6 +571,8 @@ class Client:
             folders from the top, then its name, joined by '.', such as
             ``"stand.pt_01"``. Takes a path, a list of paths, or an operator.
         :param groups: Keeps channels in any of these groups.
+        :param within: Keeps channels in any of these groups or in any group under
+            them.
         :param grouped: Keeps only channels in a group when True, and only channels in
             no group when False.
         :param and_: Keeps channels that match every filter in the list.
@@ -695,17 +705,6 @@ class Client:
         :param group: The key of the group to move the channels into.
         """
         self._creator.set_group(normalize(keys), group)
-
-    def set_expression(self, key: Key, expression: str) -> None:
-        """Sets the expression of a calculated channel. The Core infers the data type
-        of the channel from the new expression.
-
-        :param key: The key of the calculated channel.
-        :param expression: The new expression.
-        :raises NotFoundError: If no channel has the given key.
-        :raises ValidationError: If the channel is not calculated.
-        """
-        self._creator.set_expression(key, expression)
 
     def _sugar(self, channels: list[Payload]) -> list[Channel]:
         sugared: list[Channel] = []

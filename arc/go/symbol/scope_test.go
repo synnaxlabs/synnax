@@ -73,6 +73,37 @@ var _ = Describe("Scope", func() {
 				Expect(MustSucceed(fn.Search(bCtx, "shared"))).ToNot(BeEmpty())
 			},
 		)
+
+		It("Should hide channel names from the hints of each scope of a root that "+
+			"hides them", func(bCtx SpecContext) {
+			root := symbol.NewRoot(
+				StaticResolver{{Name: "pressure", Kind: symbol.KindChannel}},
+				nil,
+				symbol.WithChannelNamesHidden(true),
+			)
+			child := MustSucceed(root.Add(bCtx, symbol.Symbol{
+				Name: "f",
+				Kind: symbol.KindFunction,
+			}))
+			Expect(MustBeOk(errors.AsType[*symbol.UndefinedSymbolError](
+				resolveErr(bCtx, child, "pressur"),
+			)).GetHint()).To(Equal(
+				`no channel has the name "pressur". open it in the editor to see ` +
+					`similar names`,
+			))
+		})
+
+		It("Should report channel names hidden from each scope of a root that hides "+
+			"them", func(bCtx SpecContext) {
+			root := symbol.NewRoot(nil, nil, symbol.WithChannelNamesHidden(true))
+			child := MustSucceed(root.Add(bCtx, symbol.Symbol{
+				Name: "f",
+				Kind: symbol.KindFunction,
+			}))
+			Expect(root.ChannelNamesHidden()).To(BeTrue())
+			Expect(child.ChannelNamesHidden()).To(BeTrue())
+			Expect(symbol.NewRoot(nil, nil).ChannelNamesHidden()).To(BeFalse())
+		})
 	})
 
 	Describe("Add", func() {
@@ -94,22 +125,41 @@ var _ = Describe("Scope", func() {
 		It(
 			"Should stop a program at the limit of local channels",
 			func(bCtx SpecContext) {
-				rootScope := symbol.NewRoot(nil, nil)
-				var err error
-				for range 1<<20 + 1 {
-					_, err = rootScope.Add(
+				rootScope := symbol.NewRoot(nil, nil, symbol.WithLocalChannelLimit(4))
+				for range 4 {
+					MustSucceed(rootScope.Add(
 						bCtx,
 						symbol.Symbol{Kind: symbol.KindVariable},
-					)
-					if err != nil {
-						break
-					}
+					))
 				}
-				Expect(err).To(MatchError(ContainSubstring("program-local channels")))
-				Expect(
-					diagnostics.Error(err, nil).Code,
-				).To(Equal(codes.ChannelLimit.Code))
+				Expect(rootScope.Add(
+					bCtx,
+					symbol.Symbol{Kind: symbol.KindVariable},
+				)).Error().To(SatisfyAll(
+					MatchError(ContainSubstring(
+						"program exceeds the maximum of 4 program-local channels",
+					)),
+					WithTransform(func(err error) diagnostics.ErrorCode {
+						return diagnostics.Error(err, nil).Code
+					}, Equal(codes.ChannelLimit.Code)),
+				))
 			},
+		)
+
+		It("Should limit a program to 2^20 local channels by default", func() {
+			Expect(symbol.DefaultLocalChannelLimit).To(Equal(1 << 20))
+		})
+
+		DescribeTable(
+			"Should panic on a local channel limit out of bounds",
+			func(limit int) {
+				Expect(func() { symbol.WithLocalChannelLimit(limit) }).To(PanicWith(
+					ContainSubstring("is not in (0, 1048576]"),
+				))
+			},
+			Entry("zero", 0),
+			Entry("negative", -1),
+			Entry("above the default", symbol.DefaultLocalChannelLimit+1),
 		)
 
 		It("Should add a new variable scope", func(bCtx SpecContext) {
@@ -176,6 +226,53 @@ var _ = Describe("Scope", func() {
 			))
 			Expect(inner.ID).To(Equal(0))
 		})
+
+		It(
+			"Should give a top-level KindStage its own ID space",
+			func(bCtx SpecContext) {
+				rootScope := symbol.NewRoot(nil, nil)
+				MustSucceed(rootScope.Add(
+					bCtx,
+					symbol.Symbol{
+						Name: "a",
+						Kind: symbol.KindVariable,
+						Type: types.I32(),
+					},
+				))
+				stageScope := MustSucceed(rootScope.Add(
+					bCtx,
+					symbol.Symbol{Name: "my_stage", Kind: symbol.KindStage},
+				))
+				inner := MustSucceed(stageScope.Add(
+					bCtx,
+					symbol.Symbol{Name: "x", Kind: symbol.KindInput, Type: types.I32()},
+				))
+				Expect(inner.ID).To(Equal(0))
+			},
+		)
+
+		It("Should give a KindStage in a sequence the ID space of the sequence",
+			func(bCtx SpecContext) {
+				rootScope := symbol.NewRoot(nil, nil)
+				seqScope := MustSucceed(rootScope.Add(
+					bCtx,
+					symbol.Symbol{Name: "my_seq", Kind: symbol.KindSequence},
+				))
+				MustSucceed(seqScope.Add(
+					bCtx,
+					symbol.Symbol{Name: "a", Kind: symbol.KindInput, Type: types.I32()},
+				))
+				stageScope := MustSucceed(seqScope.Add(
+					bCtx,
+					symbol.Symbol{Name: "my_stage", Kind: symbol.KindStage},
+				))
+				inner := MustSucceed(stageScope.Add(
+					bCtx,
+					symbol.Symbol{Name: "x", Kind: symbol.KindInput, Type: types.I32()},
+				))
+				Expect(inner.ID).To(Equal(1))
+			},
+		)
 
 		It("Should give KindFunction a Channels container", func(bCtx SpecContext) {
 			rootScope := symbol.NewRoot(nil, nil)

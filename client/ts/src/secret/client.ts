@@ -8,8 +8,8 @@
 // included in the file licenses/APL.txt.
 
 import type { UnaryClient } from "@synnaxlabs/freighter";
-import { array, caseconv, filter, id, uuid } from "@synnaxlabs/x";
-import { z } from "zod";
+import { array, caseconv, id, uuid } from "@synnaxlabs/x";
+import * as z from "zod";
 
 import { actions } from "@/actions";
 import { query } from "@/query";
@@ -46,6 +46,7 @@ import {
   shortcutZ,
 } from "@/secret/where.gen";
 import { task } from "@/task";
+import { util } from "@/util";
 
 export const ACTION_CHANNEL_NAME = "sy_secret_action_set";
 export const DELETE_CHANNEL_NAME = "sy_secret_delete";
@@ -101,10 +102,7 @@ export interface GrantParams {
 }
 const grantCreateResZ = z.object({ grant: grantKeyZ });
 
-const retrieveMultiParamsZ = filter.requestInputZ(
-  retrieveRequestZ,
-  retrieveInputZ(retrieveRequestZ.omit({ where: true }).shape),
-);
+const retrieveMultiParamsZ = util.requestInputZ(retrieveRequestZ, retrieveInputZ);
 
 export type RetrieveSingleParams = {
   key: Key;
@@ -153,10 +151,7 @@ export class Client extends query.Retriever<
     const dispatcher = new actions.Controller<Key, Secret, Action>({
       store,
       listed: (action) => actions.changesField(action, LIST_FIELDS),
-      onError: cache.onError,
-      onEpoch: (callback) => cache.onEpoch(callback),
-      onStreamDown: (callback) => cache.onStreamDown(callback),
-      applied: async () => await cache.applied(),
+      ...actions.cacheHooks(cache),
       send: actions.sender(cfg.unary, "/secret/dispatch", dispatchReqZ, dispatchResZ),
       reduce: reduceAll,
       createOf,

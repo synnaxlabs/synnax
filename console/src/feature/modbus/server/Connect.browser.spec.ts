@@ -7,18 +7,39 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { modbus, status, TimeSpan } from "@synnaxlabs/client";
+import { modbus, status, type task, TimeSpan } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Modbus } from "@/feature/modbus";
+import { expectNarrowPort } from "@/platform/address/testutil";
 import { createRunningRack } from "@/platform/device/testutil";
 import { pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
-import { commitFieldInput } from "@/platform/task/testutil";
+import { answerNextCommand, commitFieldInput } from "@/platform/task/testutil";
 
 const client = createTestClient();
+
+const TEST_CONNECTION = { type: Modbus.Device.TEST_CONNECTION_COMMAND_TYPE };
+
+/** Creates a running rack with a Modbus scan task. */
+const createScanRack = async () => {
+  const rack = await createRunningRack(client, "modbus");
+  const scan = await rack.createTask({
+    name: uniqueName("modbus_scan"),
+    type: Modbus.Device.SCAN_TYPE,
+    config: {},
+  });
+  return { rack, scan };
+};
+
+/** Passes the next connection test on the scan task, then submits the form. */
+const testAndSubmit = async (scan: task.Task): Promise<task.Command> => {
+  const { answered } = await answerNextCommand(client, scan, TEST_CONNECTION);
+  pressSubmit();
+  return await answered;
+};
 
 describe("Modbus.Server.useConnectModal", () => {
   const createServer = async (
@@ -28,17 +49,18 @@ describe("Modbus.Server.useConnectModal", () => {
       unitId: 7,
       bytesSwapped: true,
     },
-  ): Promise<modbus.server.Server> => {
-    const rack = await createRunningRack(client, "modbus");
-    return await client.modbus.servers.create({
+  ) => {
+    const { rack, scan } = await createScanRack();
+    const server = await client.modbus.servers.create({
       rack: rack.key,
       name: uniqueName("modbus_server"),
       connection,
     });
+    return { server, scan };
   };
 
   it("should populate the form from an existing server", async () => {
-    const server = await createServer();
+    const { server } = await createServer();
     await renderModalOpener(
       Modbus.Server.useConnectModal,
       [{ deviceKey: server.key }],
@@ -52,7 +74,7 @@ describe("Modbus.Server.useConnectModal", () => {
   });
 
   it("should create a server in the typed table", async () => {
-    const rack = await createRunningRack(client, "modbus");
+    const { rack, scan } = await createScanRack();
     const { result } = await renderModalOpener(
       Modbus.Server.useConnectModal,
       [{ rack: rack.key }],
@@ -62,7 +84,7 @@ describe("Modbus.Server.useConnectModal", () => {
       target: { value: "gateway.local" },
     });
     commitFieldInput(screen.getByDisplayValue<HTMLInputElement>("255"), "12");
-    pressSubmit();
+    await testAndSubmit(scan);
     const key = await result();
     if (key == null) throw new Error("the modal closed without a server");
     const server = await client.modbus.servers.retrieve({ key });
@@ -75,7 +97,7 @@ describe("Modbus.Server.useConnectModal", () => {
   });
 
   it("should write only the changed fields of an existing server", async () => {
-    const server = await createServer();
+    const { server, scan } = await createServer();
     const { result } = await renderModalOpener(
       Modbus.Server.useConnectModal,
       [{ deviceKey: server.key }],
@@ -85,7 +107,7 @@ describe("Modbus.Server.useConnectModal", () => {
     fireEvent.change(await screen.findByDisplayValue(server.name), {
       target: { value: name },
     });
-    pressSubmit();
+    await testAndSubmit(scan);
     expect(await result()).toBe(server.key);
     const stored = await client.modbus.servers.retrieve({ key: server.key });
     expect(stored.name).toBe(name);
@@ -93,7 +115,7 @@ describe("Modbus.Server.useConnectModal", () => {
   });
 
   it("should keep a concurrent edit to another field", async () => {
-    const server = await createServer();
+    const { server, scan } = await createServer();
     const { result } = await renderModalOpener(
       Modbus.Server.useConnectModal,
       [{ deviceKey: server.key }],
@@ -108,7 +130,7 @@ describe("Modbus.Server.useConnectModal", () => {
       modbus.server.set({ path: ["name"], value: renamed }),
     );
     await screen.findByDisplayValue(renamed);
-    pressSubmit();
+    await testAndSubmit(scan);
     expect(await result()).toBe(server.key);
     const stored = await client.modbus.servers.retrieve({ key: server.key });
     expect(stored.name).toBe(renamed);
@@ -116,7 +138,7 @@ describe("Modbus.Server.useConnectModal", () => {
   });
 
   it("should read a timeout typed alone as milliseconds", async () => {
-    const server = await createServer();
+    const { server, scan } = await createServer();
     const { result } = await renderModalOpener(
       Modbus.Server.useConnectModal,
       [{ deviceKey: server.key }],
@@ -124,14 +146,14 @@ describe("Modbus.Server.useConnectModal", () => {
     );
     await screen.findByDisplayValue(server.name);
     commitFieldInput(screen.getByLabelText<HTMLInputElement>("Timeout"), "500");
-    pressSubmit();
+    await testAndSubmit(scan);
     expect(await result()).toBe(server.key);
     const stored = await client.modbus.servers.retrieve({ key: server.key });
     expect(stored.connection.timeout).toBe(TimeSpan.milliseconds(500).nanoseconds);
   });
 
   it("should start the serial settings over on a new transport", async () => {
-    const server = await createServer();
+    const { server } = await createServer();
     await renderModalOpener(
       Modbus.Server.useConnectModal,
       [{ deviceKey: server.key }],
@@ -147,7 +169,7 @@ describe("Modbus.Server.useConnectModal", () => {
   });
 
   it("should show the request counters that the Driver reports", async () => {
-    const server = await createServer();
+    const { server } = await createServer();
     await client.statuses.set(
       status.create<typeof modbus.server.statusDetailsZ>({
         owner: modbus.server.resourceID(server.key),
@@ -179,7 +201,7 @@ describe("Modbus.Server.useConnectModal", () => {
   });
 
   it("should show request counters that arrive while the form is open", async () => {
-    const server = await createServer();
+    const { server } = await createServer();
     await renderModalOpener(
       Modbus.Server.useConnectModal,
       [{ deviceKey: server.key }],
@@ -209,9 +231,111 @@ describe("Modbus.Server.useConnectModal", () => {
     expect(await screen.findByText("17")).toBeTruthy();
   });
 
+  it("should test the connection and request policy before it saves", async () => {
+    const { rack, scan } = await createScanRack();
+    const { result } = await renderModalOpener(
+      Modbus.Server.useConnectModal,
+      [{ rack: rack.key }],
+      { client },
+    );
+    fireEvent.change(await screen.findByPlaceholderText("localhost"), {
+      target: { value: "tested.local" },
+    });
+    const cmd = await testAndSubmit(scan);
+    expect(cmd.args).toMatchObject({
+      serverConnection: {
+        transport: "tcp",
+        address: { host: "tested.local", port: 502 },
+      },
+      requestPolicy: { maxReadRegisters: 125, writeFunction: "multiple" },
+    });
+    const key = await result();
+    if (key == null) throw new Error("the modal closed without a server");
+    const server = await client.modbus.servers.retrieve({ key });
+    expect(server.rack).toBe(rack.key);
+    expect(server.connection).toMatchObject({
+      transport: "tcp",
+      address: { host: "tested.local", port: 502 },
+    });
+  });
+
+  it("should not save a server that fails the connection test", async () => {
+    const { rack, scan } = await createScanRack();
+    await renderModalOpener(Modbus.Server.useConnectModal, [{ rack: rack.key }], {
+      client,
+    });
+    const name = uniqueName("unreachable");
+    fireEvent.change(await screen.findByLabelText("Name"), {
+      target: { value: name },
+    });
+    fireEvent.change(screen.getByPlaceholderText("localhost"), {
+      target: { value: "unreachable.local" },
+    });
+    const { answered } = await answerNextCommand(client, scan, {
+      ...TEST_CONNECTION,
+      variant: "error",
+      message: "Failed to connect to device",
+    });
+    pressSubmit();
+    await answered;
+    await screen.findByText("Failed to connect to device");
+    expect(
+      await client.modbus.servers.retrieve({ where: { name: { eq: name } } }),
+    ).toEqual([]);
+  });
+
   it("should not show diagnostics for a new server", async () => {
     await renderModalOpener(Modbus.Server.useConnectModal, [{}], { client });
     await screen.findByText("Timing");
     expect(screen.queryByText("Diagnostics")).toBeNull();
+  });
+
+  it("should hold a typed port to the TCP port range", async () => {
+    const { server, scan } = await createServer();
+    const { result } = await renderModalOpener(
+      Modbus.Server.useConnectModal,
+      [{ deviceKey: server.key }],
+      { client },
+    );
+    const input = await screen.findByDisplayValue<HTMLInputElement>("1502");
+    commitFieldInput(input, "70000");
+    await waitFor(() => expect(input.value).toBe("65535"));
+    await testAndSubmit(scan);
+    expect(await result()).toBe(server.key);
+    const stored = await client.modbus.servers.retrieve({ key: server.key });
+    expect(stored.connection).toMatchObject({ address: { port: 65535 } });
+  });
+
+  it("should store no port when the port is cleared", async () => {
+    const { server, scan } = await createServer();
+    const { result } = await renderModalOpener(
+      Modbus.Server.useConnectModal,
+      [{ deviceKey: server.key }],
+      { client },
+    );
+    commitFieldInput(await screen.findByDisplayValue<HTMLInputElement>("1502"), "");
+    expect(screen.getByPlaceholderText("502")).toBeTruthy();
+    await testAndSubmit(scan);
+    expect(await result()).toBe(server.key);
+    const stored = await client.modbus.servers.retrieve({ key: server.key });
+    expect(stored.connection).toMatchObject({
+      address: { host: "modbus-existing.local" },
+    });
+    expect(stored.connection).not.toHaveProperty("address.port");
+  });
+
+  it("should make the port field only as wide as the top port", async () => {
+    const { server } = await createServer();
+    await renderModalOpener(
+      Modbus.Server.useConnectModal,
+      [{ deviceKey: server.key }],
+      {
+        client,
+      },
+    );
+    const input = await screen.findByDisplayValue<HTMLInputElement>("1502");
+    commitFieldInput(input, "65535");
+    await waitFor(() => expect(input.value).toBe("65535"));
+    expectNarrowPort(input);
   });
 });

@@ -9,11 +9,10 @@
 
 /// <reference types="vitest/config" />
 
-import { isProd, lib, testCore } from "@synnaxlabs/vite-plugin";
+import { lib, testCore } from "@synnaxlabs/vite-plugin";
 import { playwright } from "@vitest/browser-playwright";
 import { globSync } from "node:fs";
-import path from "path";
-import { defineConfig, type Plugin } from "vite";
+import { defineConfig } from "vite";
 import type { TestProjectInlineConfiguration } from "vitest/config";
 
 import packageJSON from "./package.json" with { type: "json" };
@@ -83,47 +82,9 @@ const browserProject = (
   },
 });
 
-// Browsers with no bundler have no `process`, so the browser entry must not read it.
-const noProcess = (): Plugin => ({
-  name: "no-process",
-  generateBundle(_, bundle) {
-    for (const chunk of Object.values(bundle))
-      if (
-        chunk.type === "chunk" &&
-        chunk.name !== "testutil" &&
-        /(?<![.\w$])process(\??\.[\w$]|\[)/.test(chunk.code)
-      )
-        this.error(`${chunk.fileName} reads process`);
-  },
-});
-
 export default defineConfig({
-  define: {
-    __VERSION__: JSON.stringify(packageJSON.version),
-    // The bundled Immer reads this at load, and browsers with no bundler have no
-    // `process`.
-    "process.env.NODE_ENV": JSON.stringify(isProd() ? "production" : "development"),
-  },
-  plugins: [lib({ name: "client" }), noProcess()],
-  build: {
-    lib: {
-      entry: {
-        index: path.resolve(".", "src/index.ts"),
-        testutil: path.resolve(".", "src/testutil/index.ts"),
-      },
-    },
-    rolldownOptions: {
-      external: [
-        /^zod(\/|$)/,
-        "vitest",
-        /^@vitest\//,
-        /^node:/,
-        "@synnaxlabs/alamos",
-        "@synnaxlabs/freighter",
-        "@synnaxlabs/x",
-      ],
-    },
-  },
+  define: { __VERSION__: JSON.stringify(packageJSON.version) },
+  plugins: [lib({ name: "client", transpiled: true })],
   test: {
     globals: true,
     provide: testCore(),

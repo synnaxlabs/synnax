@@ -43,6 +43,21 @@ describe("Modbus server queries", async () => {
     });
   });
 
+  describe("useRename", () => {
+    it("should rename the server", async () => {
+      const server = await createServer();
+      const wrapper = await createAsyncSynnaxWrapper({ client });
+      const { result } = renderHook(() => Modbus.Server.useRename(), { wrapper });
+      const name = uniqueName("renamed");
+      await act(async () => {
+        await result.current.updateAsync({ key: server.key, name });
+      });
+      expect((await client.modbus.servers.retrieve({ key: server.key })).name).toBe(
+        name,
+      );
+    });
+  });
+
   describe("useDelete", () => {
     it("should delete the server", async () => {
       const server = await createServer();

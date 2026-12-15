@@ -223,10 +223,9 @@ describe("Primitive.SVG", () => {
       expect(svg.style.aspectRatio).toBe("10 / 10");
     });
 
-    it("should let user-supplied style override the computed width", () => {
+    it("should override a user-supplied width with the computed width", () => {
       // The component spreads { ...style, aspectRatio, width }, so width and
-      // aspectRatio overwrite anything the caller set under those keys. This
-      // test pins that ordering so a future refactor that flips it is caught.
+      // aspectRatio overwrite anything the caller set under those keys.
       const { container } = render(
         <Primitive.SVG dimensions={{ width: 10, height: 10 }} style={{ width: 999 }} />,
       );

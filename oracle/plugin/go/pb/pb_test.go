@@ -108,8 +108,8 @@ var _ = Describe("Go PB Plugin", func() {
 					ToContain(
 						"lo.Map(r.Ports, func(v types.Uint12, _ int) uint32 { "+
 							"return uint32(v) })",
-						"lo.Map(pb.Ports, func(v uint32, _ int) types.Uint12 { "+
-							"return types.Uint12(v) })",
+						"if result[i], err = xpb.Narrow[types.Uint12](v); "+
+							"err != nil {",
 						"lo.Map(r.Sizes, func(v types.Uint20, _ int) uint32 { "+
 							"return uint32(v) })",
 						"lo.Map(pb.Sizes, func(v uint32, _ int) types.Uint20 { "+
@@ -298,6 +298,39 @@ var _ = Describe("Go PB Plugin", func() {
 			)
 		})
 
+		Context("protoc Go names", func() {
+			It("Should keep an underscore that a digit follows", func() {
+				resp := MustGenerate(`
+					@go output "core/pkg/service/thing"
+					@pb
+
+					Body struct {
+						r float64
+					}
+
+					Auth union on mechanism {
+						scram_sha_256 Body
+					}
+
+					Thing struct {
+						a_1 string
+						ai0_value string
+						auth Auth
+					}
+				`, "thing", loader, pbPlugin)
+				ExpectContent(resp, "translator.gen.go").
+					ToBeValidGoSource().
+					ToContain(
+						"A_1: r.A1,",
+						"r.A1 = pb.A_1",
+						"Ai0Value: r.AI0Value,",
+						"pb.Variant = &Auth_ScramSha_256{ScramSha_256: inner}",
+						"case *Auth_ScramSha_256:",
+						"inner, err := BodyFromPB(v.ScramSha_256)",
+					)
+			})
+		})
+
 		Context("union translation", func() {
 			It(
 				"Should generate oneof translators for a discriminated union",
@@ -332,6 +365,34 @@ var _ = Describe("Go PB Plugin", func() {
 						)
 				},
 			)
+
+			It("Should translate an optional union field of a generic struct", func() {
+				resp := MustGenerate(`
+					@go output "core/pkg/service/schematic"
+					@pb
+
+					Spec struct {
+						type string
+					}
+
+					Source union on value_type {
+						boolean Spec
+					}
+
+					Box struct<T> {
+						value  T
+						source Source?
+					}
+				`, "schematic", loader, pbPlugin)
+				ExpectContent(resp, "translator.gen.go").
+					ToBeValidGoSource().
+					ToContain(
+						"pb.Source, err = SourceToPB(*r.Source)",
+						"val, err := SourceFromPB(pb.Source)",
+						"r.Source = &val",
+					).
+					ToNotContain("r.Source = SourceFromPB(pb.Source)")
+			})
 
 			It("Should refuse a union message with no variant set", func() {
 				resp := MustGenerate(`
@@ -755,6 +816,58 @@ var _ = Describe("Go PB Plugin", func() {
 			)
 
 			DescribeTable(
+				"Should refuse a proto integer that overflows a uint12",
+				func(field string, expected ...string) {
+					resp := MustGenerate(`
+						@go output "core/test"
+						@pb
+
+						Node uint12
+
+						Test struct {
+							`+field+`
+						}
+					`, "test", loader, pbPlugin)
+					ExpectContent(resp, "translator.gen.go").
+						ToBeValidGoSource().
+						ToContain(expected...)
+				},
+				Entry("a scalar", "port uint12",
+					"Port: uint32(r.Port),",
+					"r.Port, err = xpb.Narrow[types.Uint12](pb.Port)",
+				),
+				Entry("an optional scalar", "port uint12?",
+					"v, err := xpb.Narrow[types.Uint12](*pb.Port)",
+				),
+				Entry("a distinct type", "node Node",
+					"Node: uint32(r.Node),",
+					"r.Node, err = xpb.Narrow[test.Node](pb.Node)",
+				),
+				Entry("an optional distinct type", "node Node?",
+					"v, err := xpb.Narrow[test.Node](*pb.Node)",
+				),
+				Entry("an array", "ports uint12[]",
+					"r.Ports, err = func() ([]types.Uint12, error) {",
+					"if result[i], err = xpb.Narrow[types.Uint12](v); err != nil {",
+				),
+				Entry("an array of a distinct type", "nodes Node[]",
+					"r.Nodes, err = func() ([]test.Node, error) {",
+					"if result[i], err = xpb.Narrow[test.Node](v); err != nil {",
+				),
+				Entry("a map value", "items map<string, uint12>",
+					"r.Items = make(map[string]types.Uint12, len(pb.Items))",
+					"converted, err := xpb.Narrow[types.Uint12](v)",
+				),
+				Entry("a map value of a distinct type", "items map<string, Node>",
+					"converted, err := xpb.Narrow[test.Node](v)",
+				),
+				Entry("a map key", "items map<uint12, uint32>",
+					"r.Items = make(map[types.Uint12]uint32, len(pb.Items))",
+					"key, err := xpb.Narrow[types.Uint12](k)",
+				),
+			)
+
+			DescribeTable(
 				"should convert primitive types correctly",
 				func(fieldDecl, expectedForward, expectedBackward string) {
 					source := `
@@ -886,6 +999,33 @@ var _ = Describe("Go PB Plugin", func() {
 							"lo.MapErr(pb.Variants, func(v Variant, _ int) (test.Variant, error) { return VariantFromPB(v) })",
 							"func VariantToPB(",
 						)
+				},
+			)
+
+			It(
+				"Should hold an enum that drops unknown values as strings",
+				func() {
+					source := `
+					@go output "core/test"
+					@pb
+
+					Variant enum {
+						success = "success"
+
+						@unknown drop
+					}
+
+					Test struct {
+						variants Variant[]
+					}
+				`
+					resp := MustGenerate(source, "test", loader, pbPlugin)
+					ExpectContent(resp, "translator.gen.go").
+						ToContain(
+							"lo.Map(r.Variants, func(v test.Variant, _ int) string { return string(v) })",
+							"xpb.KnownEnums[test.Variant](pb.Variants)",
+						).
+						ToNotContain("func VariantToPB(")
 				},
 			)
 
@@ -1612,6 +1752,152 @@ var _ = Describe("Go PB Plugin", func() {
 						)
 				},
 			)
+		})
+
+		Context("nested array of primitive", func() {
+			It("Should map each inner array as its own Go type", func() {
+				resp := MustGenerate(`
+					@go output "core/pkg/service/thing"
+					@pb
+
+					Row = float64[]
+					Col int32[]
+
+					Thing struct {
+						key uuid
+						rows Row[]
+						cols Col[]
+					}
+				`, "thing", loader, pbPlugin)
+				ExpectContent(resp, "translator.gen.go").
+					ToBeValidGoSource().
+					ToContain(
+						"lo.Map(r.Rows, func(inner thing.Row, _ int) *RowWrapper {",
+						"lo.Map(pb.Rows, func(w *RowWrapper, _ int) thing.Row {",
+						"lo.Map(r.Cols, func(inner thing.Col, _ int) *ColWrapper {",
+						"lo.Map(pb.Cols, func(w *ColWrapper, _ int) thing.Col {",
+					).
+					ToNotContain("[]string")
+			})
+
+			It(
+				"Should narrow each element of a nested array of a narrow integer",
+				func() {
+					resp := MustGenerate(`
+					@go output "core/pkg/service/thing"
+					@pb
+
+					Row = int16[]
+
+					Thing struct {
+						key uuid
+						rows Row[]
+					}
+				`, "thing", loader, pbPlugin)
+					ExpectContent(resp, "translator.gen.go").
+						ToBeValidGoSource().
+						ToContain(
+							"lo.Map(r.Rows, func(inner thing.Row, _ int) *RowWrapper {",
+							"return &RowWrapper{Values: lo.Map(inner, func(v int16, _ int) int32",
+							"func() ([]thing.Row, error) {",
+							"for i, w := range pb.Rows {",
+							"xpb.Narrow[int16](v)",
+						)
+				},
+			)
+
+			It("Should parse each element of a nested array of uuid", func() {
+				resp := MustGenerate(`
+					@go output "core/pkg/service/thing"
+					@pb
+
+					Row = uuid[]
+
+					Thing struct {
+						key uuid
+						rows Row[]
+					}
+				`, "thing", loader, pbPlugin)
+				ExpectContent(resp, "translator.gen.go").
+					ToBeValidGoSource().
+					ToContain(
+						"func(u uuid.UUID, _ int) string { return uuid.UUID(u).String() }",
+						"uuid.Parse(s)",
+						"func() ([]thing.Row, error) {",
+					)
+			})
+
+			It("Should cast each element of a nested array of a distinct type", func() {
+				resp := MustGenerate(`
+					@go output "core/pkg/service/thing"
+					@pb
+
+					Key uint32
+					Row = Key[]
+
+					Thing struct {
+						key uuid
+						rows Row[]
+					}
+				`, "thing", loader, pbPlugin)
+				ExpectContent(resp, "translator.gen.go").
+					ToBeValidGoSource().
+					ToContain(
+						"lo.Map(inner, func(v thing.Key, _ int) uint32 { return uint32(v) })",
+						"lo.Map(w.Values, func(v uint32, _ int) thing.Key { return thing.Key(v) })",
+					)
+			})
+
+			It(
+				"Should return the error of each element of a nested enum array",
+				func() {
+					resp := MustGenerate(`
+					@go output "core/pkg/service/thing"
+					@pb
+
+					Status enum {
+						success = "success"
+						error = "error"
+					}
+					Row = Status[]
+
+					Thing struct {
+						key uuid
+						rows Row[]
+					}
+				`, "thing", loader, pbPlugin)
+					ExpectContent(resp, "translator.gen.go").
+						ToBeValidGoSource().
+						ToContain(
+							"func() ([]*RowWrapper, error) {",
+							"func() ([]thing.Row, error) {",
+							"lo.MapErr(inner, func(v thing.Status, _ int) (Status, error) { return StatusToPB(v) })",
+							"lo.MapErr(w.Values, func(v Status, _ int) (thing.Status, error) { return StatusFromPB(v) })",
+							"result[i] = &RowWrapper{Values: vals}",
+							"result[i] = vals",
+						)
+				},
+			)
+
+			It("Should keep the type arguments of a generic inner array", func() {
+				resp := MustGenerate(`
+					@go output "core/pkg/service/thing"
+					@pb
+
+					Row<T> = T[]
+
+					Thing struct {
+						key uuid
+						rows Row<string>[]
+					}
+				`, "thing", loader, pbPlugin)
+				ExpectContent(resp, "translator.gen.go").
+					ToBeValidGoSource().
+					ToContain(
+						"func(inner thing.Row[string], _ int) *",
+						"_ int) thing.Row[string] { return w.Values }",
+					)
+			})
 		})
 
 		Context("generic struct translation", func() {
@@ -2442,19 +2728,6 @@ var _ = Describe("Go PB Plugin", func() {
 			),
 		)
 
-		It("Should not range-check a uint12 key", func() {
-			source := `
-				@go output "core/test"
-				@pb
-
-				Test struct {
-					items map<uint12, uint32>
-				}
-			`
-			resp := MustGenerate(source, "test", loader, pbPlugin)
-			ExpectContent(resp, "translator.gen.go").ToNotContain("xpb.Narrow")
-		})
-
 		It("Should not cast a map value of a distinct record", func() {
 			source := `
 				@go output "core/test"
@@ -2522,7 +2795,7 @@ var _ = Describe("Go PB Plugin", func() {
 
 			ExpectContent(resp, "translator.gen.go").
 				ToContain("uint32(r.Value)").
-				ToContain("types.Uint12(pb.Value)")
+				ToContain("r.Value, err = xpb.Narrow[types.Uint12](pb.Value)")
 		})
 
 		It("Should convert uint20 with types import", func() {

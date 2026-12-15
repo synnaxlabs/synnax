@@ -15,7 +15,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -32,7 +32,7 @@ var _ = Describe("Folder built-in name upgrade", func() {
 			func(cs []channelv1.Channel) { cs[0].Group = &held.Key },
 			held,
 		)
-		l := MustOpenContext(svctestutil.OpenLayer(ctx, n))
+		l := MustOpenContext(layer.Open(ctx, n))
 		var ch channel.Channel
 		Expect(l.Channel.NewRetrieve().
 			Where(channel.MatchNames(builtin)).

@@ -18,6 +18,7 @@ import (
 	"uuid"
 
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
 	"github.com/synnaxlabs/x/errors"
@@ -375,8 +376,7 @@ type StatusDetails struct {
 	Rack rack.Key `json:"rack" msgpack:"rack"`
 	// Device is the key of the device.
 	Device Key `json:"device" msgpack:"device"`
-	// Connected is true while the Driver confirms that it can reach the device. A
-	// device whose state is unknown is not connected.
+	// Connected is true when the latest Driver scan found the device.
 	Connected bool `json:"connected" msgpack:"connected"`
 }
 
@@ -651,6 +651,8 @@ type Device struct {
 	Model Model `json:"model" msgpack:"model"`
 	// Ports holds the channel maps and the accessories of the device's model.
 	Ports Ports `json:"ports" msgpack:"ports"`
+	// Group is the group the device sits in, if any.
+	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

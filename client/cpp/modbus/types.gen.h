@@ -18,7 +18,7 @@
 #include <vector>
 
 #include "client/cpp/channel/types.gen.h"
-#include "client/cpp/device/key.h"
+#include "client/cpp/modbus/server/types.gen.h"
 #include "client/cpp/task/types.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/telem/data_type.h"
@@ -249,7 +249,9 @@ ReadChannel parse_read_channel(x::json::Parser parser);
 }
 
 /// @brief WriteConfig configures a Modbus write task.
-struct WriteConfig : public ::synnax::task::WriteConfig {
+struct WriteConfig : public ::synnax::task::PersistConfig {
+    /// @brief device is the key of the Modbus server the task writes to, if any.
+    std::optional<::synnax::modbus::server::Key> device;
     /// @brief channels are the channels the task drives.
     std::vector<WriteChannel> channels;
 
@@ -259,8 +261,8 @@ struct WriteConfig : public ::synnax::task::WriteConfig {
 
 /// @brief ReadConfig configures a Modbus read task.
 struct ReadConfig : public ::synnax::task::ReadConfig {
-    /// @brief device is the key of the device the task acquires from.
-    ::synnax::device::Key device = "";
+    /// @brief device is the key of the Modbus server the task reads from, if any.
+    std::optional<::synnax::modbus::server::Key> device;
     /// @brief channels are the channels the task acquires.
     std::vector<ReadChannel> channels;
 

@@ -13,147 +13,105 @@
 
 #include "asio/io_context.hpp"
 #include "asio/ip/tcp.hpp"
+#include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
 #include "client/cpp/bus/types.gen.h"
 #include "client/cpp/channel/types.gen.h"
-#include "client/cpp/device/types.gen.h"
 #include "client/cpp/icd/types.gen.h"
 #include "client/cpp/status/types.gen.h"
 #include "client/cpp/task/types.gen.h"
 #include "client/cpp/tcp/json.gen.h"
+#include "client/cpp/tcp/server/json.gen.h"
+#include "client/cpp/tcp/server/types.gen.h"
 #include "client/cpp/tcp/types.gen.h"
 #include "client/cpp/testutil/testutil.h"
 #include "x/cpp/breaker/breaker.h"
+#include "x/cpp/errors/errors.h"
+#include "x/cpp/json/json.h"
 #include "x/cpp/telem/data_type.h"
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
+#include "driver/bus/testutil/configure.h"
 #include "driver/bus/testutil/testutil.h"
+#include "driver/task/status_cache.h"
 #include "driver/task/task.h"
 #include "driver/tcp/tcp.h"
+#include "driver/transport/connection.h"
 
 namespace driver::tcp {
 namespace {
 using bus::testutil::create_lines;
 using bus::testutil::create_setpoints;
 
-/// @brief TCPConfigure configures TCP tasks on a device of a live Core.
-class TCPConfigure : public ::testing::Test {
+/// @brief TCPConfigure configures TCP tasks on a TCP server of a live Core.
+class TCPConfigure
+    : public bus::testutil::
+          ConfigureFixture<synnax::tcp::ReadConfig, synnax::tcp::WriteConfig> {
 protected:
-    x::breaker::Breaker cancel;
-    std::shared_ptr<synnax::Synnax> client = std::make_shared<synnax::Synnax>(
-        new_test_client()
-    );
-    std::shared_ptr<task::MockContext> ctx = std::make_shared<task::MockContext>(
-        this->client
-    );
-    std::unique_ptr<task::Factory> factory = create_factory();
-    synnax::device::Device dev;
+    synnax::tcp::server::Server server;
+
+    TCPConfigure():
+        ConfigureFixture("tcp", READ_TASK_TYPE, WRITE_TASK_TYPE, create_factory()) {}
 
     void SetUp() override {
         const auto rack = ASSERT_NIL_P(this->client->racks.create("tcp_configure"));
-        synnax::tcp::Properties props;
-        props.host = "127.0.0.1";
-        props.port = 1;
-        this->dev = synnax::device::Device{
-            .key = make_unique_channel_name("tcp_device"),
+        this->server = synnax::tcp::server::Server{
             .rack = rack.key,
-            .location = "127.0.0.1:1",
-            .make = "tcp",
-            .model = "tcp",
-            .name = "tcp device",
+            .name = "tcp server",
+            .address = {.host = "127.0.0.1", .port = 1},
         };
-        this->dev.properties = props.to_json();
-        ASSERT_NIL(this->client->devices.create(this->dev));
+        ASSERT_NIL(this->client->tcp.servers.create(this->server));
     }
 
-    /// @returns the task of a commanded configure of a read task named name with entry,
-    /// or nullptr when the configure fails.
-    std::unique_ptr<task::Task> configure_task(
-        const synnax::bus::ReadEntry &entry,
-        const std::string &name = "tcp read"
-    ) {
-        synnax::tcp::ReadConfig cfg;
-        cfg.device = this->dev.key;
-        cfg.entries = {entry};
-        return bus::testutil::configure(
-            *this->factory,
-            this->ctx,
-            this->cancel,
-            synnax::task::Task{
-                .key = x::uuid::create(),
-                .name = name,
-                .type = READ_TASK_TYPE,
-                .config = cfg.to_json(),
-            }
-        );
+    [[nodiscard]] x::uuid::UUID device() const override { return this->server.key; }
+
+    /// @brief creates the TCP server again with the address of acceptor.
+    void serve(const asio::ip::tcp::acceptor &acceptor) {
+        this->server.key = x::uuid::UUID{};
+        this->server.address.port = acceptor.local_endpoint().port();
+        ASSERT_NIL(this->client->tcp.servers.create(this->server));
     }
 
-    /// @returns the task of a commanded configure of a write task with target, or
-    /// nullptr when the configure fails.
-    std::unique_ptr<task::Task>
-    configure_write_task(const synnax::bus::WriteTarget &target) {
-        synnax::tcp::WriteConfig cfg;
-        cfg.device = this->dev.key;
-        cfg.targets = {target};
-        return bus::testutil::configure(
-            *this->factory,
-            this->ctx,
-            this->cancel,
-            synnax::task::Task{
-                .key = x::uuid::create(),
-                .name = "tcp write",
-                .type = WRITE_TASK_TYPE,
-                .config = cfg.to_json(),
-            }
-        );
-    }
-
-    /// @brief creates the device again with the address of server.
-    void serve(const asio::ip::tcp::acceptor &server) {
-        synnax::tcp::Properties props;
-        props.host = "127.0.0.1";
-        props.port = server.local_endpoint().port();
-        this->dev.key = make_unique_channel_name("tcp_device");
-        this->dev.properties = props.to_json();
-        ASSERT_NIL(this->client->devices.create(this->dev));
-    }
-
-    /// @returns the status of a commanded configure of a read task with entry that
-    /// fails.
-    synnax::task::Status configure(const synnax::bus::ReadEntry &entry) {
-        EXPECT_EQ(this->configure_task(entry), nullptr);
-        const auto statuses = this->ctx->snapshot();
-        EXPECT_FALSE(statuses.empty());
-        return statuses.empty() ? synnax::task::Status{} : statuses.back();
-    }
-
-    /// @returns a virtual float64 channel that it creates.
-    synnax::channel::Channel channel() {
-        synnax::channel::Channel ch{
-            .name = make_unique_channel_name("tcp_value"),
-            .data_type = x::telem::FLOAT64_T,
-            .is_virtual = true,
-        };
-        EXPECT_NIL(this->client->channels.create(ch));
-        return ch;
-    }
-
-    /// @returns the last status that the tasks set on the device.
-    synnax::device::Status status() {
+    /// @returns the last status that the tasks set on the TCP server.
+    synnax::tcp::server::Status status() {
         const auto statuses = this->ctx->device_snapshot();
         EXPECT_FALSE(statuses.empty());
-        if (statuses.empty()) return synnax::device::Status{};
-        EXPECT_EQ(statuses.back().owner, synnax::device::resource_id(this->dev.key));
-        return statuses.back();
+        if (statuses.empty()) return synnax::tcp::server::Status{};
+        EXPECT_EQ(
+            statuses.back().owner,
+            synnax::tcp::server::resource_id(this->server.key)
+        );
+        auto status = synnax::tcp::server::Status::parse(
+            x::json::Parser(statuses.back().to_json())
+        );
+        EXPECT_EQ(status.details.server, this->server.key);
+        return status;
+    }
+
+    /// @brief starts tsk, and expects the server connected while tsk runs and not
+    /// connected once it stops.
+    void expect_connected_while_running(const std::unique_ptr<task::Task> &tsk) {
+        ASSERT_NE(tsk, nullptr);
+        synnax::task::Command start{.type = "start", .key = "start"};
+        tsk->exec(start, this->cancel);
+        auto status = this->status();
+        EXPECT_TRUE(status.details.connected);
+        EXPECT_EQ(status.variant, synnax::status::VARIANT_SUCCESS);
+        EXPECT_EQ(status.message, "Device connected");
+        tsk->stop(false);
+        status = this->status();
+        EXPECT_FALSE(status.details.connected);
+        EXPECT_EQ(status.variant, synnax::status::VARIANT_DISABLED);
+        EXPECT_EQ(status.message, "Device not connected");
     }
 };
 }
 
-/// @brief it should mark the device connected while its read task reads, and not
+/// @brief it should mark the TCP server connected while its read task reads, and not
 /// connected once the task stops.
-TEST_F(TCPConfigure, MarksDeviceConnectedWhileReadTaskReads) {
+TEST_F(TCPConfigure, MarksServerConnectedWhileReadTaskReads) {
     asio::io_context io;
     asio::ip::tcp::acceptor server(
         io,
@@ -163,23 +121,12 @@ TEST_F(TCPConfigure, MarksDeviceConnectedWhileReadTaskReads) {
     const auto tsk = this->configure_task(
         create_lines(*this->client, this->channel().key)
     );
-    ASSERT_NE(tsk, nullptr);
-    synnax::task::Command start{.type = "start", .key = "start"};
-    tsk->exec(start, this->cancel);
-    auto status = this->status();
-    EXPECT_TRUE(status.details.connected);
-    EXPECT_EQ(status.variant, synnax::status::VARIANT_SUCCESS);
-    EXPECT_EQ(status.message, "Device connected");
-    tsk->stop(false);
-    status = this->status();
-    EXPECT_FALSE(status.details.connected);
-    EXPECT_EQ(status.variant, synnax::status::VARIANT_DISABLED);
-    EXPECT_EQ(status.message, "Device not connected");
+    this->expect_connected_while_running(tsk);
 }
 
-/// @brief it should mark the device connected while its write task writes, and not
+/// @brief it should mark the TCP server connected while its write task writes, and not
 /// connected once the task stops.
-TEST_F(TCPConfigure, MarksDeviceConnectedWhileWriteTaskWrites) {
+TEST_F(TCPConfigure, MarksServerConnectedWhileWriteTaskWrites) {
     asio::io_context io;
     asio::ip::tcp::acceptor server(
         io,
@@ -189,18 +136,7 @@ TEST_F(TCPConfigure, MarksDeviceConnectedWhileWriteTaskWrites) {
     const auto tsk = this->configure_write_task(
         create_setpoints(*this->client, this->channel().key)
     );
-    ASSERT_NE(tsk, nullptr);
-    synnax::task::Command start{.type = "start", .key = "start"};
-    tsk->exec(start, this->cancel);
-    auto status = this->status();
-    EXPECT_TRUE(status.details.connected);
-    EXPECT_EQ(status.variant, synnax::status::VARIANT_SUCCESS);
-    EXPECT_EQ(status.message, "Device connected");
-    tsk->stop(false);
-    status = this->status();
-    EXPECT_FALSE(status.details.connected);
-    EXPECT_EQ(status.variant, synnax::status::VARIANT_DISABLED);
-    EXPECT_EQ(status.message, "Device not connected");
+    this->expect_connected_while_running(tsk);
 }
 
 /// @brief it should warn that the device cannot be reached, with the error, while its
@@ -217,10 +153,13 @@ TEST_F(TCPConfigure, WarnsDeviceUnreachableWhileReadTaskCannotConnect) {
     EXPECT_FALSE(status.details.connected);
     EXPECT_EQ(status.variant, synnax::status::VARIANT_WARNING);
     EXPECT_EQ(status.message, "Failed to reach device");
-    EXPECT_FALSE(status.description.empty());
+    EXPECT_THAT(
+        status.description,
+        ::testing::StartsWith("failed to connect to 127.0.0.1:1: ")
+    );
 }
 
-/// @brief it should refuse a second read task on a device and name the first, and
+/// @brief it should refuse a second read task on a TCP server and name the first, and
 /// configure the second once the first is gone.
 TEST_F(TCPConfigure, RefusesSecondReadTaskOnDevice) {
     const auto entry = create_lines(*this->client, this->channel().key);
@@ -235,5 +174,70 @@ TEST_F(TCPConfigure, RefusesSecondReadTaskOnDevice) {
     );
     first.reset();
     EXPECT_NE(this->configure_task(entry), nullptr);
+}
+
+/// @brief it should fail to configure a task on a TCP server that the Core does not
+/// hold.
+TEST_F(TCPConfigure, FailsOnMissingServer) {
+    this->server.key = x::uuid::create();
+    const auto status = this->configure(
+        create_lines(*this->client, this->channel().key)
+    );
+    EXPECT_EQ(status.message, "Failed to configure task");
+    EXPECT_NE(status.description.find("TCP server"), std::string::npos)
+        << status.description;
+}
+
+/// @brief it should read the name, rack, and address of a TCP server.
+TEST_F(TCPConfigure, RetrievesServer) {
+    const auto dev = ASSERT_NIL_P(
+        retrieve(*this->client, this->server.key.to_string())
+    );
+    EXPECT_EQ(dev.key, this->server.key.to_string());
+    EXPECT_EQ(dev.name, "tcp server");
+    EXPECT_EQ(dev.rack, this->server.rack);
+    EXPECT_EQ(dev.props.host, "127.0.0.1");
+    EXPECT_EQ(dev.props.port, 1);
+}
+
+/// @brief it should fail to read a TCP server that the Core does not hold.
+TEST_F(TCPConfigure, RetrieveFailsOnMissingServer) {
+    ASSERT_OCCURRED_AS_P(
+        retrieve(*this->client, x::uuid::create().to_string()),
+        x::errors::NOT_FOUND
+    );
+}
+
+/// @brief it should fail to read a TCP server with a key that is not a UUID.
+TEST_F(TCPConfigure, RetrieveFailsOnInvalidKey) {
+    const auto [dev, err] = retrieve(*this->client, "oven");
+    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+    EXPECT_EQ(err.data(), "the TCP server key 'oven' is not a valid UUID");
+}
+
+/// @brief it should write the status that a task reports on a TCP server to the Core,
+/// with the name and rack of the server.
+TEST_F(TCPConfigure, WritesServerStatusToCore) {
+    const auto report = report_status(
+        this->ctx,
+        ASSERT_NIL_P(retrieve(*this->client, this->server.key.to_string()))
+    );
+    report(transport::Reach::REACHED, x::errors::NIL);
+    const auto reported = this->ctx->device_snapshot();
+    ASSERT_EQ(reported.size(), 1);
+    task::DeviceStatusCache cache(this->client, this->server.rack);
+    cache.set(reported[0]);
+    ASSERT_NIL(cache.flush());
+    const auto stored = ASSERT_NIL_P(this->client->tcp.servers.retrieve(
+        this->server.key,
+        synnax::tcp::server::RetrieveOptions{.include_status = true}
+    ));
+    ASSERT_TRUE(stored.status.has_value());
+    EXPECT_EQ(stored.status.value().name, "tcp server");
+    EXPECT_EQ(stored.status.value().variant, synnax::status::VARIANT_SUCCESS);
+    EXPECT_EQ(stored.status.value().message, "Device connected");
+    EXPECT_EQ(stored.status.value().details.server, this->server.key);
+    EXPECT_EQ(stored.status.value().details.rack, this->server.rack);
+    EXPECT_TRUE(stored.status.value().details.connected);
 }
 }

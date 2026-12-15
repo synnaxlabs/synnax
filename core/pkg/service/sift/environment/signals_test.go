@@ -10,7 +10,6 @@
 package environment_test
 
 import (
-	"time"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -68,7 +67,7 @@ var _ = Describe("Signals", Ordered, func() {
 			Name:      "Boiler Environment",
 			Transport: environment.Transport{Variant: environment.PlaintextTransport{}},
 			Address:   net.Address{Host: "boiler.example.com"},
-			APIKey:    apiKey.Base().Key,
+			APIKey:    new(apiKey.Base().Key),
 		}
 		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return gorp.NewCreate[environment.Key, environment.Environment]().Entry(&s).
@@ -98,7 +97,7 @@ var _ = Describe("Signals", Ordered, func() {
 			Name:      "Pump Environment",
 			Transport: environment.Transport{Variant: environment.PlaintextTransport{}},
 			Address:   net.Address{Host: "pump.example.com"},
-			APIKey:    apiKey.Base().Key,
+			APIKey:    new(apiKey.Base().Key),
 		}
 		acts := env.OpenStreamer(ctx, "sy_sift_environment_action_set")
 		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
@@ -109,22 +108,7 @@ var _ = Describe("Signals", Ordered, func() {
 				return svc.NewWriter(tx).Delete(ctx, e.Key)
 			})).To(Succeed())
 		})
-		type scopedFrame struct {
-			Key         uuid.UUID `json:"key"`
-			DispatchKey string    `json:"dispatch_key"`
-			Actions     []struct {
-				Type string `json:"type"`
-			} `json:"actions"`
-		}
-		receive := func() scopedFrame {
-			GinkgoHelper()
-			return svctestutil.ReceiveJSON[scopedFrame](acts)
-		}
-		created := receive()
-		Expect(created.Key).To(Equal(e.Key))
-		Expect(created.Actions).To(HaveLen(1))
-		Expect(created.Actions[0].Type).To(Equal("create"))
-		apply := func(name string) error {
+		svctestutil.ExpectDispatchedActions(acts, e.Key, func(name string) error {
 			return env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).WithDispatchKey("dk-1").Apply(
 					ctx,
@@ -135,12 +119,6 @@ var _ = Describe("Signals", Ordered, func() {
 					}),
 				)
 			})
-		}
-		Expect(apply("")).To(MatchError(ContainSubstring("name")))
-		Consistently(acts.Outlet(), 500*time.Millisecond).ShouldNot(Receive())
-		Expect(apply("Renamed")).To(Succeed())
-		applied := receive()
-		Expect(applied.Key).To(Equal(e.Key))
-		Expect(applied.DispatchKey).To(Equal("dk-1"))
+		})
 	})
 })

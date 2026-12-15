@@ -27,6 +27,8 @@ export interface TreeItemContentProps extends Omit<Tree.ContentProps, "icon"> {
   /** Where the device sits. Hidden when empty. */
   location: string;
   locationFormat?: Location.Format;
+  /** Whether a rename can edit the name in the row. */
+  renamable?: boolean;
 }
 
 /** The row of a device in the resource tree: logo, name, location, and status. */
@@ -37,6 +39,7 @@ export const TreeItemContent = ({
   deviceStatus,
   location,
   locationFormat,
+  renamable = false,
   ...rest
 }: TreeItemContentProps): ReactElement => {
   const highlight = Tree.useHighlight();
@@ -49,7 +52,7 @@ export const TreeItemContent = ({
           className={CSS.B("name")}
           allowDoubleClick={false}
           value={resource.name}
-          onChange
+          onChange={renamable}
           overflow="fade"
           status={status.keepVariants(deviceStatus?.variant, "disabled")}
           highlight={highlight}

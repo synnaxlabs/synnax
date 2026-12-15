@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
+	"github.com/synnaxlabs/x/diagnostics"
 	lsp "github.com/synnaxlabs/x/lsp"
 	"github.com/synnaxlabs/x/lsp/doc"
 	"go.lsp.dev/protocol"
@@ -294,6 +295,12 @@ var keywordDocs = map[string]string{
 		doc.Divider(),
 		doc.Code("arc", "stage first {\n    pressure > 500 => next\n}"),
 	).Render(),
+	parser.LiteralINLINE: doc.New(
+		doc.TitleWithKind(parser.LiteralINLINE, "Keyword"),
+		doc.Paragraph("Runs a copy of a stage or sequence in this place."),
+		doc.Divider(),
+		doc.Code("arc", "stage main {\n    inline watch(500)\n}"),
+	).Render(),
 	parser.LiteralI8: intTypeDoc(
 		parser.LiteralI8,
 		"Signed 8-bit integer.",
@@ -464,7 +471,7 @@ func (s *Server) extractDocComment(sym *symbol.Symbol) string {
 
 		if tokenType == parser.ArcLexerSINGLE_LINE_COMMENT ||
 			tokenType == parser.ArcLexerMULTI_LINE_COMMENT {
-			if hasCodeBetween(tokens, i, symLine) {
+			if hasCodeBetween(tokens, i, symLine) || trailsCode(tokens, i) {
 				break
 			}
 			commentTokens = append([]string{t.GetText()}, commentTokens...)
@@ -478,6 +485,20 @@ func (s *Server) extractDocComment(sym *symbol.Symbol) string {
 	}
 
 	return cleanDocComment(commentTokens)
+}
+
+// trailsCode reports whether the comment at i ends a line of code.
+func trailsCode(tokens []antlr.Token, i int) bool {
+	for _, t := range slices.Backward(tokens[:i]) {
+		switch t.GetTokenType() {
+		case parser.ArcLexerWS,
+			parser.ArcLexerSINGLE_LINE_COMMENT,
+			parser.ArcLexerMULTI_LINE_COMMENT:
+			continue
+		}
+		return diagnostics.TokenEnd(t).Line == diagnostics.TokenStart(tokens[i]).Line
+	}
+	return false
 }
 
 func hasCodeBetween(tokens []antlr.Token, fromIndex, targetLine int) bool {
@@ -671,18 +692,32 @@ func kindDoc(sym *symbol.Symbol, displayName string) doc.Doc {
 	case symbol.KindChannel:
 		d = doc.New(doc.TitleWithKind(displayName, "Channel"))
 		d = d.With(doc.Detail("Type", sym.Type.String(), true))
-	case symbol.KindSequence:
-		d = doc.New(doc.TitleWithKind(displayName, "Sequence"))
-		if stages := formatSequenceStagesList(sym); len(stages) > 0 {
-			d = d.With(doc.Paragraph("Stages: " + strings.Join(stages, ", ")))
-		}
-	case symbol.KindStage:
-		d = doc.New(doc.TitleWithKind(displayName, "Stage"))
+	case symbol.KindSequence, symbol.KindStage:
+		d = bodyDoc(sym, displayName)
 	case symbol.KindBlock, symbol.KindLoop, symbol.KindLoopVariable, symbol.KindAmbient:
 		d = doc.New(doc.Title(displayName))
 		d = d.With(doc.Detail("Type", sym.Type.String(), true))
 	default:
 		panic("unknown symbol kind " + sym.Kind.String())
+	}
+	return d
+}
+
+// bodyDoc returns the hover of the stage or sequence sym, titled displayName.
+func bodyDoc(sym *symbol.Symbol, displayName string) doc.Doc {
+	kind := "Stage"
+	if sym.Kind == symbol.KindSequence {
+		kind = "Sequence"
+	}
+	d := doc.New(doc.TitleWithKind(displayName, kind))
+	if sym.IsParameterized() {
+		d = d.With(doc.Divider(), doc.Code("arc", formatParameterSignature(sym)))
+	}
+	if sym.Kind != symbol.KindSequence {
+		return d
+	}
+	if stages := formatSequenceStagesList(sym); len(stages) > 0 {
+		d = d.With(doc.Paragraph("Stages: " + strings.Join(stages, ", ")))
 	}
 	return d
 }
@@ -736,6 +771,14 @@ func formatFunctionSignatureContent(sym *symbol.Symbol) string {
 	return sig.String()
 }
 
+// formatParameterSignature returns the header of a sequence or stage with parameters.
+func formatParameterSignature(sym *symbol.Symbol) string {
+	var sig strings.Builder
+	sig.WriteString(sym.AST.GetStart().GetText() + " " + sym.Name)
+	writeParams(&sig, "(", sym.Type.Inputs, ")")
+	return sig.String()
+}
+
 func writeParams(sig *strings.Builder, start string, params types.Params, end string) {
 	sig.WriteString(start)
 	for i, param := range params {
@@ -767,11 +810,16 @@ func formatSequenceStagesList(sym *symbol.Symbol) []string {
 
 // formatModuleMembersList returns a list of formatted user-visible member
 // names for a module symbol (or a module alias, which dispatches to its
-// target's children). Internal members are skipped.
+// target's children). Internal members and the unexported members of a user
+// module are skipped.
 func formatModuleMembersList(sym *symbol.Symbol) []string {
+	mod := sym
+	if sym.Kind == symbol.KindModuleAlias && sym.Target != nil {
+		mod = sym.Target
+	}
 	var members []string
 	for _, child := range sym.Children() {
-		if child.Internal || child.Name == "" {
+		if child.Internal || child.Name == "" || (mod.UserDefined && !child.Exported) {
 			continue
 		}
 		members = append(members, "`"+child.Name+"`")
@@ -787,20 +835,28 @@ func (s *Server) symbolToLocation(
 	if sym.AST == nil {
 		return nil
 	}
-	start := sym.AST.GetStart()
-	if start == nil {
+	tok := nameToken(sym.AST, sym.Name)
+	if tok == nil {
+		if tok = sym.AST.GetStart(); tok == nil {
+			return nil
+		}
+	}
+	return &protocol.Location{URI: docURI, Range: tokenRange(tok)}
+}
+
+// nameToken returns the first identifier in tree that reads name.
+func nameToken(tree antlr.Tree, name string) antlr.Token {
+	if t, ok := tree.(antlr.TerminalNode); ok {
+		tok := t.GetSymbol()
+		if tok.GetTokenType() == parser.ArcLexerIDENTIFIER && tok.GetText() == name {
+			return tok
+		}
 		return nil
 	}
-	line := uint32(start.GetLine() - 1)
-	col := uint32(start.GetColumn())
-	return &protocol.Location{
-		URI: docURI,
-		Range: protocol.Range{
-			Start: protocol.Position{Line: line, Character: col},
-			End: protocol.Position{
-				Line:      line,
-				Character: col + uint32(len(sym.Name)),
-			},
-		},
+	for _, child := range tree.GetChildren() {
+		if tok := nameToken(child, name); tok != nil {
+			return tok
+		}
 	}
+	return nil
 }

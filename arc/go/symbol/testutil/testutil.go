@@ -84,6 +84,8 @@ func FirstChildOfKind(s *symbol.Symbol, kind symbol.Kind) (*symbol.Symbol, error
 // must not be imported from production packages.
 type StaticResolver []symbol.Symbol
 
+var _ symbol.Resolver = StaticResolver(nil)
+
 // With returns a copy of the resolver with s appended. It does not change r.
 func (r StaticResolver) With(s symbol.Symbol) StaticResolver {
 	return append(slices.Clip(r), s)
@@ -129,8 +131,9 @@ func (r StaticResolver) ResolveKey(
 	return nil, errors.Wrapf(query.ErrNotFound, "symbol with key %d not found", key)
 }
 
-// Search returns entries whose name has the given prefix or is within a
-// Levenshtein distance of 2 from the term.
+// Search returns entries whose name, or the last segment of whose path, has the given
+// prefix, as a search of channels by name does, or whose name is within a Levenshtein
+// distance of 2 from the term.
 func (r StaticResolver) Search(
 	_ context.Context,
 	term string,
@@ -138,7 +141,8 @@ func (r StaticResolver) Search(
 	var results []*symbol.Symbol
 	for i := range r {
 		name := r[i].Name
-		if strings.HasPrefix(name, term) {
+		last := name[strings.LastIndexByte(name, '.')+1:]
+		if strings.HasPrefix(name, term) || strings.HasPrefix(last, term) {
 			s := r[i]
 			results = append(results, &s)
 			continue

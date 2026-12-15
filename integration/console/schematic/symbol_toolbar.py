@@ -47,7 +47,6 @@ class SymbolToolbar:
         click_past(tab)
 
     def _group_tab(self, name: str) -> Locator:
-        """A symbol group's tab in the group list."""
         return self.group_list.locator("[role='tab']").filter(has_text=name)
 
     def select_group(self, name: str) -> None:
@@ -170,7 +169,6 @@ class SymbolToolbar:
             return False
 
     def wait_for_symbol_removed(self, name: str) -> None:
-        """Wait for a symbol to be hidden/removed."""
         symbol = self.get_symbol(name)
         symbol.wait_for(state="hidden", timeout=5000)
 
@@ -238,23 +236,20 @@ class SymbolToolbar:
         group_btn = self._group_tab(name)
         self.layout.wait_for_visible(group_btn)
         self.ctx_menu.open_on(group_btn)
-        with self.page.expect_download(timeout=10000) as download_info:
-            self.ctx_menu.click_option("Export")
-        zip_path = str(self.layout.results_dir / f"{name}_export.zip")
-        download_info.value.save_as(zip_path)
-        return zip_path
+        return self.layout.download(
+            lambda: self.ctx_menu.click_option("Export"),
+            f"{name}_export.zip",
+            timeout=10000,
+        )
 
     def export_symbol(self, name: str) -> dict[str, JsonValue]:
         """Export a symbol via context menu and return the JSON content."""
         symbol = self.get_symbol(name)
         self.ctx_menu.open_on(symbol)
 
-        with self.page.expect_download(timeout=5000) as download_info:
-            self.ctx_menu.click_option("Export")
-
-        download = download_info.value
-        save_path = str(self.layout.results_dir / f"{name}_export.json")
-        download.save_as(save_path)
+        save_path = self.layout.download(
+            lambda: self.ctx_menu.click_option("Export"), f"{name}_export.json"
+        )
 
         return read_json_object(save_path)
 

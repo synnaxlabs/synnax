@@ -10,21 +10,16 @@
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { Device } from "@/feature/device";
 import { createRunningRack } from "@/platform/device/testutil";
 import { pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
 import { commitFieldInput } from "@/platform/task/testutil";
 
-vi.mock("@/flags", async (importOriginal) => {
-  const { FLAGS } = await importOriginal<{ FLAGS: object }>();
-  return { FLAGS: { ...FLAGS, typedTCPServers: true } };
-});
-
 const client = createTestClient();
 
-describe("Device.useConnectModal with typed TCP servers", () => {
+describe("Device.useConnectModal for TCP", () => {
   it("should create a typed TCP server from the picker", async () => {
     const rack = await createRunningRack(client, "tcp");
     const name = uniqueName("tcp");
@@ -39,7 +34,7 @@ describe("Device.useConnectModal with typed TCP servers", () => {
     fireEvent.change(screen.getByPlaceholderText("192.168.1.20"), {
       target: { value: "10.0.0.9" },
     });
-    commitFieldInput(screen.getByDisplayValue<HTMLInputElement>("0"), "5030");
+    commitFieldInput(screen.getAllByLabelText<HTMLInputElement>(/^Port/)[0], "5030");
     pressSubmit();
     await waitFor(async () => {
       const servers = await client.tcp.servers.retrieve({ rack: rack.key });

@@ -10,7 +10,7 @@
 import { channel, mqtt } from "@synnaxlabs/client";
 import { json } from "@synnaxlabs/x";
 
-import type { Device } from "@/feature/mqtt/device";
+import type { Broker } from "@/feature/mqtt/broker";
 import { createLeaves, createRawLeaf, type Leaf } from "@/feature/mqtt/task/leaves";
 import {
   fromSparkplugDataType,
@@ -63,7 +63,7 @@ export interface Shape {
  * @returns the shapes of the messages of a browsed topic. A topic with no JSON message
  * offers its last payload as one string.
  */
-export const shapesOf = ({ payload, shapes }: Device.BrowsedTopic): Shape[] => {
+export const shapesOf = ({ payload, shapes }: Broker.BrowsedTopic): Shape[] => {
   if (shapes.length === 0)
     return payload === ""
       ? []

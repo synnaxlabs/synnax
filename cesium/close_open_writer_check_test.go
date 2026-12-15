@@ -26,19 +26,7 @@ var _ = Describe("Check: a DB.Close that an open writer refuses", func() {
 		db := openDBOnFS(ctx, fs)
 		stop := GoRun(ctx, db.Run)
 		const index, data cesium.ChannelKey = 1, 2
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{
-				Key:      index,
-				IsIndex:  true,
-				DataType: telem.TimestampT,
-			},
-			cesium.Channel{
-				Key:      data,
-				Index:    index,
-				DataType: telem.Int64T,
-			},
-		)).To(Succeed())
+		createWithIndex(ctx, db, index, data, telem.Int64T)
 		stamps := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: []cesium.ChannelKey{index},
 			Clock:    index,

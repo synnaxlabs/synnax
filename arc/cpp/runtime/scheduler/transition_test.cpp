@@ -26,11 +26,9 @@ namespace {
 /// trigger activates main, which runs worker_a in step a, then moves to step b, which
 /// runs worker_b, when the output of latch fires.
 ir::IR latched_steps_program() {
-    auto a = parallel_scope("a", {stratum_of({ir::node_member("worker_a")})});
-    auto b = parallel_scope("b", {stratum_of({ir::node_member("worker_b")})});
-    ir::Transition t_ab;
-    t_ab.on = ir::Handle{"latch", "output"};
-    t_ab.target = step_key_target("b");
+    auto a = node_scope("a", "worker_a");
+    auto b = node_scope("b", "worker_b");
+    const auto t_ab = output_transition("latch", step_key_target("b"));
     auto main = sequential_scope(
         "main",
         {ir::scope_member(std::move(a)), ir::scope_member(std::move(b))},
@@ -62,43 +60,26 @@ TEST_F(SchedulerTest, AdvancesOnTransitionFire) {
     first.on_next = [](node::Context &ctx) { ctx.mark_self_changed(); };
     auto &second = mock("second_node");
 
-    auto first_scope = parallel_scope(
-        "first",
-        {stratum_of({ir::node_member("first_node")})}
-    );
-    auto second_scope = parallel_scope(
-        "second",
-        {stratum_of({ir::node_member("second_node")})}
-    );
-    ir::Transition t;
-    t.on = ir::Handle{"first_node", "output"};
-    t.target = step_key_target("second");
+    auto first_scope = node_scope("first", "first_node");
+    auto second_scope = node_scope("second", "second_node");
+    const auto t = output_transition("first_node", step_key_target("second"));
     auto main = sequential_scope(
         "main",
         {ir::scope_member(std::move(first_scope)),
          ir::scope_member(std::move(second_scope))},
         {t}
     );
-    main.activations = {
-        {.on = ir::Handle{"trigger", "output"}, .kind = ir::EdgeKind::Conditional}
-    };
-
-    auto ir = program_of(
-        {ir_node("trigger", {"output"}),
-         ir_node("first_node", {"output"}),
-         ir_node("second_node")},
-        {},
-        root_scope({ir::node_member("trigger"), ir::scope_member(std::move(main))})
+    auto ir = triggered_program(
+        {ir_node("first_node", {"output"}), ir_node("second_node")},
+        std::move(main)
     );
     const auto s = build(std::move(ir));
-    s->next({.elapsed = x::telem::MILLISECOND, .reason = node::RunReason::TimerTick});
+    s->next(tick(x::telem::MILLISECOND));
     EXPECT_EQ(first.next_called, 1);
     EXPECT_EQ(second.next_called, 0);
 
     first.set_truthy(0);
-    s->next(
-        {.elapsed = 2 * x::telem::MILLISECOND, .reason = node::RunReason::TimerTick}
-    );
+    s->next(tick(2 * x::telem::MILLISECOND));
     EXPECT_EQ(second.next_called, 1);
     EXPECT_EQ(second.reset_called, 1);
 }
@@ -108,37 +89,21 @@ TEST_F(SchedulerTest, ExitTargetDeactivatesSequence) {
     auto &first = mock("first_node");
     first.on_next = [](node::Context &ctx) { ctx.mark_self_changed(); };
 
-    auto first_scope = parallel_scope(
-        "first",
-        {stratum_of({ir::node_member("first_node")})}
-    );
-    ir::Transition t;
-    t.on = ir::Handle{"first_node", "output"};
-    t.target = exit_target();
+    auto first_scope = node_scope("first", "first_node");
+    const auto t = output_transition("first_node", exit_target());
     auto main = sequential_scope(
         "main",
         {ir::scope_member(std::move(first_scope))},
         {t}
     );
-    main.activations = {
-        {.on = ir::Handle{"trigger", "output"}, .kind = ir::EdgeKind::Conditional}
-    };
-    auto ir = program_of(
-        {ir_node("trigger", {"output"}), ir_node("first_node", {"output"})},
-        {},
-        root_scope({ir::node_member("trigger"), ir::scope_member(std::move(main))})
-    );
+    auto ir = triggered_program({ir_node("first_node", {"output"})}, std::move(main));
     const auto s = build(std::move(ir));
-    s->next({.elapsed = x::telem::MILLISECOND, .reason = node::RunReason::TimerTick});
+    s->next(tick(x::telem::MILLISECOND));
     // The exit trips on cycle 2; the one-shot trigger cannot re-activate main.
     first.set_truthy(0);
-    s->next(
-        {.elapsed = 2 * x::telem::MILLISECOND, .reason = node::RunReason::TimerTick}
-    );
+    s->next(tick(2 * x::telem::MILLISECOND));
     const int count_at_exit = first.next_called;
-    s->next(
-        {.elapsed = 3 * x::telem::MILLISECOND, .reason = node::RunReason::TimerTick}
-    );
+    s->next(tick(3 * x::telem::MILLISECOND));
     EXPECT_EQ(first.next_called, count_at_exit);
 }
 
@@ -149,18 +114,11 @@ TEST_F(SchedulerTest, FirstMatchWinsWhenMultipleTransitionsTruthy) {
     auto &a = mock("a_node");
     auto &b = mock("b_node");
 
-    auto first_scope = parallel_scope(
-        "first",
-        {stratum_of({ir::node_member("first_node")})}
-    );
-    auto a_scope = parallel_scope("a", {stratum_of({ir::node_member("a_node")})});
-    auto b_scope = parallel_scope("b", {stratum_of({ir::node_member("b_node")})});
-    ir::Transition t1;
-    t1.on = ir::Handle{"first_node", "output"};
-    t1.target = step_key_target("a");
-    ir::Transition t2;
-    t2.on = ir::Handle{"first_node", "output"};
-    t2.target = step_key_target("b");
+    auto first_scope = node_scope("first", "first_node");
+    auto a_scope = node_scope("a", "a_node");
+    auto b_scope = node_scope("b", "b_node");
+    const auto t1 = output_transition("first_node", step_key_target("a"));
+    const auto t2 = output_transition("first_node", step_key_target("b"));
     auto main = sequential_scope(
         "main",
         {ir::scope_member(std::move(first_scope)),
@@ -168,23 +126,14 @@ TEST_F(SchedulerTest, FirstMatchWinsWhenMultipleTransitionsTruthy) {
          ir::scope_member(std::move(b_scope))},
         {t1, t2}
     );
-    main.activations = {
-        {.on = ir::Handle{"trigger", "output"}, .kind = ir::EdgeKind::Conditional}
-    };
-    auto ir = program_of(
-        {ir_node("trigger", {"output"}),
-         ir_node("first_node", {"output"}),
-         ir_node("a_node"),
-         ir_node("b_node")},
-        {},
-        root_scope({ir::node_member("trigger"), ir::scope_member(std::move(main))})
+    auto ir = triggered_program(
+        {ir_node("first_node", {"output"}), ir_node("a_node"), ir_node("b_node")},
+        std::move(main)
     );
     const auto s = build(std::move(ir));
-    s->next({.elapsed = x::telem::MILLISECOND, .reason = node::RunReason::TimerTick});
+    s->next(tick(x::telem::MILLISECOND));
     first.set_truthy(0);
-    s->next(
-        {.elapsed = 2 * x::telem::MILLISECOND, .reason = node::RunReason::TimerTick}
-    );
+    s->next(tick(2 * x::telem::MILLISECOND));
     EXPECT_EQ(a.next_called, 1);
     EXPECT_EQ(b.next_called, 0);
 }
@@ -201,12 +150,8 @@ TEST_F(SchedulerTest, CascadesMultipleTransitionsInOneCycle) {
     auto sc1 = mk_step("s1", "s1");
     auto sc2 = mk_step("s2", "s2");
     auto sc3 = mk_step("s3", "s3");
-    ir::Transition t1;
-    t1.on = ir::Handle{"s1", "output"};
-    t1.target = step_key_target("s2");
-    ir::Transition t2;
-    t2.on = ir::Handle{"s2", "output"};
-    t2.target = step_key_target("s3");
+    const auto t1 = output_transition("s1", step_key_target("s2"));
+    const auto t2 = output_transition("s2", step_key_target("s3"));
     auto main = sequential_scope(
         "main",
         {ir::scope_member(std::move(sc1)),
@@ -214,19 +159,12 @@ TEST_F(SchedulerTest, CascadesMultipleTransitionsInOneCycle) {
          ir::scope_member(std::move(sc3))},
         {t1, t2}
     );
-    main.activations = {
-        {.on = ir::Handle{"trigger", "output"}, .kind = ir::EdgeKind::Conditional}
-    };
-    auto ir = program_of(
-        {ir_node("trigger", {"output"}),
-         ir_node("s1", {"output"}),
-         ir_node("s2", {"output"}),
-         ir_node("s3")},
-        {},
-        root_scope({ir::node_member("trigger"), ir::scope_member(std::move(main))})
+    auto ir = triggered_program(
+        {ir_node("s1", {"output"}), ir_node("s2", {"output"}), ir_node("s3")},
+        std::move(main)
     );
     const auto s = build(std::move(ir));
-    s->next({.elapsed = x::telem::MILLISECOND, .reason = node::RunReason::TimerTick});
+    s->next(tick(x::telem::MILLISECOND));
     EXPECT_EQ(s1.next_called, 1);
     EXPECT_EQ(s2.next_called, 1);
     EXPECT_EQ(s3.next_called, 1);
@@ -237,31 +175,12 @@ TEST_F(SchedulerTest, AdvancesTheStepInTheCycleItsNodeWithoutOutputsRuns) {
     auto &first = mock("first_node");
     auto &second = mock("second_node");
     second.on_next = [](node::Context &ctx) { ctx.mark_self_changed(); };
-    auto first_scope = parallel_scope(
-        "first",
-        {stratum_of({ir::node_member("first_node")})}
-    );
-    auto second_scope = parallel_scope(
-        "second",
-        {stratum_of({ir::node_member("second_node")})}
-    );
-    auto main = sequential_scope(
-        "main",
-        {ir::scope_member(std::move(first_scope)),
-         ir::scope_member(std::move(second_scope))},
-        {done_transition("first_node", step_key_target("second"))}
-    );
-    const auto s = build(triggered_program(
-        {ir_node("first_node"), ir_node("second_node")},
-        std::move(main)
-    ));
-    s->next({.elapsed = x::telem::MICROSECOND, .reason = node::RunReason::TimerTick});
+    const auto s = build(two_step_program());
+    s->next(tick(x::telem::MICROSECOND));
     EXPECT_EQ(first.next_called, 1);
     EXPECT_EQ(second.next_called, 1);
     EXPECT_EQ(second.reset_called, 1);
-    s->next(
-        {.elapsed = 2 * x::telem::MICROSECOND, .reason = node::RunReason::TimerTick}
-    );
+    s->next(tick(2 * x::telem::MICROSECOND));
     EXPECT_EQ(first.next_called, 1);
     EXPECT_EQ(second.next_called, 2);
 }
@@ -269,23 +188,10 @@ TEST_F(SchedulerTest, AdvancesTheStepInTheCycleItsNodeWithoutOutputsRuns) {
 TEST_F(SchedulerTest, ExitsTheSequenceWhenItsTerminalNodeWithoutOutputsRuns) {
     mock("trigger", {true});
     auto &only = mock("only_node");
-    auto only_scope = parallel_scope(
-        "only",
-        {stratum_of({ir::node_member("only_node")})}
-    );
-    auto main = sequential_scope(
-        "main",
-        {ir::scope_member(std::move(only_scope))},
-        {done_transition("only_node", exit_target())}
-    );
-    const auto s = build(
-        triggered_program({reader_node("only_node")}, std::move(main))
-    );
-    s->next({.elapsed = x::telem::MICROSECOND, .reason = node::RunReason::TimerTick});
+    const auto s = build(terminal_step_program());
+    s->next(tick(x::telem::MICROSECOND));
     EXPECT_EQ(only.next_called, 1);
-    s->next(
-        {.elapsed = 2 * x::telem::MICROSECOND, .reason = node::RunReason::TimerTick}
-    );
+    s->next(tick(2 * x::telem::MICROSECOND));
     EXPECT_EQ(only.next_called, 1);
 }
 
@@ -293,12 +199,9 @@ TEST_F(SchedulerTest, AdvancesTheParentWhenANestedSequenceEndsInANodeWithoutOutp
     mock("trigger", {true});
     auto &sink = mock("sink");
     auto &after = mock("after_node");
-    auto body = parallel_scope("body", {stratum_of({ir::node_member("sink")})});
+    auto body = node_scope("body", "sink");
     auto inner = sequential_scope("inner", {ir::scope_member(std::move(body))});
-    auto after_scope = parallel_scope(
-        "after",
-        {stratum_of({ir::node_member("after_node")})}
-    );
+    auto after_scope = node_scope("after", "after_node");
     auto main = sequential_scope(
         "main",
         {ir::scope_member(std::move(inner)), ir::scope_member(std::move(after_scope))},
@@ -307,12 +210,10 @@ TEST_F(SchedulerTest, AdvancesTheParentWhenANestedSequenceEndsInANodeWithoutOutp
     const auto s = build(
         triggered_program({reader_node("sink"), ir_node("after_node")}, std::move(main))
     );
-    s->next({.elapsed = x::telem::MICROSECOND, .reason = node::RunReason::TimerTick});
+    s->next(tick(x::telem::MICROSECOND));
     EXPECT_EQ(sink.next_called, 1);
     EXPECT_EQ(after.next_called, 1);
-    s->next(
-        {.elapsed = 2 * x::telem::MICROSECOND, .reason = node::RunReason::TimerTick}
-    );
+    s->next(tick(2 * x::telem::MICROSECOND));
     EXPECT_EQ(sink.next_called, 1);
 }
 
@@ -321,9 +222,9 @@ TEST_F(SchedulerTest, CascadesThroughConsecutiveNodesWithoutOutputsInOneCycle) {
     auto &a = mock("a_node");
     auto &b = mock("b_node");
     auto &c = mock("c_node");
-    auto a_scope = parallel_scope("a", {stratum_of({ir::node_member("a_node")})});
-    auto b_scope = parallel_scope("b", {stratum_of({ir::node_member("b_node")})});
-    auto c_scope = parallel_scope("c", {stratum_of({ir::node_member("c_node")})});
+    auto a_scope = node_scope("a", "a_node");
+    auto b_scope = node_scope("b", "b_node");
+    auto c_scope = node_scope("c", "c_node");
     auto main = sequential_scope(
         "main",
         {ir::scope_member(std::move(a_scope)),
@@ -337,13 +238,11 @@ TEST_F(SchedulerTest, CascadesThroughConsecutiveNodesWithoutOutputsInOneCycle) {
         {ir_node("a_node"), ir_node("b_node"), reader_node("c_node")},
         std::move(main)
     ));
-    s->next({.elapsed = x::telem::MICROSECOND, .reason = node::RunReason::TimerTick});
+    s->next(tick(x::telem::MICROSECOND));
     EXPECT_EQ(a.next_called, 1);
     EXPECT_EQ(b.next_called, 1);
     EXPECT_EQ(c.next_called, 1);
-    s->next(
-        {.elapsed = 2 * x::telem::MICROSECOND, .reason = node::RunReason::TimerTick}
-    );
+    s->next(tick(2 * x::telem::MICROSECOND));
     EXPECT_EQ(c.next_called, 1);
 }
 
@@ -356,30 +255,11 @@ TEST_F(SchedulerTest, HoldsTheStepUntilItsNodeWithoutOutputsMarksDone) {
         if (first.next_called == 2) ctx.mark_done();
     };
     auto &second = mock("second_node");
-    auto first_scope = parallel_scope(
-        "first",
-        {stratum_of({ir::node_member("first_node")})}
-    );
-    auto second_scope = parallel_scope(
-        "second",
-        {stratum_of({ir::node_member("second_node")})}
-    );
-    auto main = sequential_scope(
-        "main",
-        {ir::scope_member(std::move(first_scope)),
-         ir::scope_member(std::move(second_scope))},
-        {done_transition("first_node", step_key_target("second"))}
-    );
-    const auto s = build(triggered_program(
-        {ir_node("first_node"), ir_node("second_node")},
-        std::move(main)
-    ));
-    s->next({.elapsed = x::telem::MICROSECOND, .reason = node::RunReason::TimerTick});
+    const auto s = build(two_step_program());
+    s->next(tick(x::telem::MICROSECOND));
     EXPECT_EQ(first.next_called, 1);
     EXPECT_EQ(second.next_called, 0);
-    s->next(
-        {.elapsed = 2 * x::telem::MICROSECOND, .reason = node::RunReason::TimerTick}
-    );
+    s->next(tick(2 * x::telem::MICROSECOND));
     EXPECT_EQ(first.next_called, 2);
     EXPECT_EQ(second.next_called, 1);
 }
@@ -394,15 +274,9 @@ TEST_F(SchedulerTest, InterleavesDoneAndOutputTransitions) {
         ctx.mark_changed(0);
     };
     auto &last = mock("last_node");
-    auto first_scope = parallel_scope(
-        "first",
-        {stratum_of({ir::node_member("first_node")})}
-    );
-    auto wait_scope = parallel_scope("wait", {stratum_of({ir::node_member("waiter")})});
-    auto last_scope = parallel_scope(
-        "last",
-        {stratum_of({ir::node_member("last_node")})}
-    );
+    auto first_scope = node_scope("first", "first_node");
+    auto wait_scope = node_scope("wait", "waiter");
+    auto last_scope = node_scope("last", "last_node");
     ir::Transition t_wait;
     t_wait.on = ir::Handle{"waiter", "output"};
     t_wait.kind = ir::EdgeKind::Conditional;
@@ -420,19 +294,15 @@ TEST_F(SchedulerTest, InterleavesDoneAndOutputTransitions) {
         {ir_node("first_node"), ir_node("waiter", {"output"}), ir_node("last_node")},
         std::move(main)
     ));
-    s->next({.elapsed = x::telem::MICROSECOND, .reason = node::RunReason::TimerTick});
+    s->next(tick(x::telem::MICROSECOND));
     EXPECT_EQ(first.next_called, 1);
     EXPECT_EQ(waiter.next_called, 1);
     EXPECT_EQ(last.next_called, 0);
     waiter.set_truthy(0);
-    s->next(
-        {.elapsed = 2 * x::telem::MICROSECOND, .reason = node::RunReason::TimerTick}
-    );
+    s->next(tick(2 * x::telem::MICROSECOND));
     EXPECT_EQ(waiter.next_called, 2);
     EXPECT_EQ(last.next_called, 1);
-    s->next(
-        {.elapsed = 3 * x::telem::MICROSECOND, .reason = node::RunReason::TimerTick}
-    );
+    s->next(tick(3 * x::telem::MICROSECOND));
     EXPECT_EQ(waiter.next_called, 2);
     EXPECT_EQ(last.next_called, 1);
 }
@@ -454,10 +324,8 @@ TEST_F(
     auto &worker = mock("worker");
     worker.on_next = [](node::Context &ctx) { ctx.mark_self_changed(); };
 
-    auto body = parallel_scope("body", {stratum_of({ir::node_member("worker")})});
-    ir::Transition t_exit;
-    t_exit.on = ir::Handle{"latch", "output"};
-    t_exit.target = exit_target();
+    auto body = node_scope("body", "worker");
+    const auto t_exit = output_transition("latch", exit_target());
     auto main = sequential_scope("main", {ir::scope_member(std::move(body))}, {t_exit});
     main.activations = {
         {.on = ir::Handle{"trigger", "output"}, .kind = ir::EdgeKind::Conditional}
@@ -475,12 +343,10 @@ TEST_F(
         )
     );
     const auto s = build(std::move(program));
-    s->next({.elapsed = x::telem::MICROSECOND, .reason = node::RunReason::TimerTick});
+    s->next(tick(x::telem::MICROSECOND));
     EXPECT_EQ(mocks["worker"]->next_called, 1);
     EXPECT_EQ(mocks["worker"]->reset_called, 1);
-    s->next(
-        {.elapsed = 2 * x::telem::MICROSECOND, .reason = node::RunReason::TimerTick}
-    );
+    s->next(tick(2 * x::telem::MICROSECOND));
     EXPECT_EQ(mocks["worker"]->next_called, 2);
     EXPECT_EQ(mocks["worker"]->reset_called, 1);
 }
@@ -504,19 +370,15 @@ TEST_F(
 
     const auto s = build(latched_steps_program());
 
-    s->next({.elapsed = x::telem::MICROSECOND, .reason = node::RunReason::TimerTick});
+    s->next(tick(x::telem::MICROSECOND));
     EXPECT_EQ(mocks["worker_a"]->next_called, 1);
     EXPECT_EQ(mocks["worker_b"]->next_called, 1);
 
-    s->next(
-        {.elapsed = 2 * x::telem::MICROSECOND, .reason = node::RunReason::TimerTick}
-    );
+    s->next(tick(2 * x::telem::MICROSECOND));
     EXPECT_EQ(mocks["worker_a"]->next_called, 1);
     EXPECT_EQ(mocks["worker_b"]->next_called, 2);
 
-    s->next(
-        {.elapsed = 3 * x::telem::MICROSECOND, .reason = node::RunReason::TimerTick}
-    );
+    s->next(tick(3 * x::telem::MICROSECOND));
     EXPECT_EQ(mocks["worker_a"]->next_called, 1);
     EXPECT_EQ(mocks["worker_b"]->next_called, 3);
 }
@@ -538,11 +400,9 @@ TEST_F(SchedulerTest, FiresTransitionAgainWhenSourceFreshlyMarksChangedOnLaterCy
     mock("worker_b");
 
     const auto s = build(latched_steps_program());
-    s->next({.elapsed = x::telem::MICROSECOND, .reason = node::RunReason::TimerTick});
+    s->next(tick(x::telem::MICROSECOND));
     EXPECT_EQ(mocks["worker_b"]->next_called, 0);
-    s->next(
-        {.elapsed = 2 * x::telem::MICROSECOND, .reason = node::RunReason::TimerTick}
-    );
+    s->next(tick(2 * x::telem::MICROSECOND));
     EXPECT_EQ(mocks["worker_b"]->next_called, 1);
 }
 
@@ -550,26 +410,21 @@ TEST_F(SchedulerTest, ResetsASequentialScopesStrataMembersOnActivation) {
     mock("trigger", {true});
     auto &v = mock("V");
     auto &stage_node = mock("M");
-    auto stage = parallel_scope("stage", {stratum_of({ir::node_member("M")})});
+    auto stage = node_scope("stage", "M");
     auto main = sequential_scope("main", {ir::scope_member(std::move(stage))});
     main.strata.push_back(stratum_of({ir::node_member("V")}));
     const auto s = build(
         triggered_program({ir_node("V"), ir_node("M")}, std::move(main))
     );
     const int base = v.reset_called;
-    s->next({.elapsed = x::telem::MICROSECOND, .reason = node::RunReason::TimerTick});
+    s->next(tick(x::telem::MICROSECOND));
     EXPECT_EQ(v.reset_called, base + 1);
     EXPECT_EQ(stage_node.reset_called, 1);
 }
 
 TEST_F(SchedulerTest, ClearsAPendingSelfChangeAndReResetsOnScopeReEntry) {
     auto &trigger = mock("trigger", {true});
-    trigger.suppress_auto_mark = true;
-    // Activate main on cycles 1 and 3; self-marks keep the entry trigger running.
-    trigger.on_next = [&trigger](node::Context &ctx) {
-        ctx.mark_self_changed();
-        if (trigger.next_called == 1 || trigger.next_called == 3) ctx.mark_changed(0);
-    };
+    fire_on_cycles(trigger, {1, 3});
     auto &src = mock("src");
     src.on_next = [&src](node::Context &ctx) {
         if (src.next_called == 1) ctx.mark_changed(0);
@@ -582,9 +437,7 @@ TEST_F(SchedulerTest, ClearsAPendingSelfChangeAndReResetsOnScopeReEntry) {
         "first",
         {stratum_of({ir::node_member("A")}), stratum_of({ir::node_member("V")})}
     );
-    ir::Transition t;
-    t.on = ir::Handle{"A", "output"};
-    t.target = exit_target();
+    const auto t = output_transition("A", exit_target());
     auto main = sequential_scope("main", {ir::scope_member(std::move(first))}, {t});
     main.activations = {
         {.on = ir::Handle{"trigger", "output"}, .kind = ir::EdgeKind::Conditional}
@@ -603,17 +456,13 @@ TEST_F(SchedulerTest, ClearsAPendingSelfChangeAndReResetsOnScopeReEntry) {
     );
     const auto s = build(std::move(program));
     const int base = v.reset_called;
-    s->next({.elapsed = x::telem::MICROSECOND, .reason = node::RunReason::TimerTick});
+    s->next(tick(x::telem::MICROSECOND));
     EXPECT_EQ(v.reset_called, base + 1);
     EXPECT_EQ(v.next_called, 1);
     stage_node.set_truthy(0);
-    s->next(
-        {.elapsed = 2 * x::telem::MICROSECOND, .reason = node::RunReason::TimerTick}
-    );
+    s->next(tick(2 * x::telem::MICROSECOND));
     EXPECT_EQ(v.next_called, 2);
-    s->next(
-        {.elapsed = 3 * x::telem::MICROSECOND, .reason = node::RunReason::TimerTick}
-    );
+    s->next(tick(3 * x::telem::MICROSECOND));
     EXPECT_EQ(v.reset_called, base + 2);
     EXPECT_EQ(v.next_called, 2);
 }
@@ -621,13 +470,11 @@ TEST_F(SchedulerTest, ClearsAPendingSelfChangeAndReResetsOnScopeReEntry) {
 TEST_F(SchedulerTest, IgnoresAStrataVariableMemberWithNoMatchingNode) {
     mock("trigger", {true});
     auto &m = mock("M");
-    auto stage = parallel_scope("stage", {stratum_of({ir::node_member("M")})});
+    auto stage = node_scope("stage", "M");
     auto main = sequential_scope("main", {ir::scope_member(std::move(stage))});
     main.strata.push_back(stratum_of({ir::node_member("ghost")}));
     const auto s = build(triggered_program({ir_node("M")}, std::move(main)));
-    EXPECT_NO_THROW(s->next(
-        {.elapsed = x::telem::MICROSECOND, .reason = node::RunReason::TimerTick}
-    ));
+    EXPECT_NO_THROW(s->next(tick(x::telem::MICROSECOND)));
     EXPECT_EQ(m.next_called, 1);
 }
 }

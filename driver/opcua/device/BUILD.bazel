@@ -20,10 +20,9 @@ cc_library(
         "//client/cpp:synnax",
         "//client/cpp/errors",
         "//driver/opcua/connection",
-        "//driver/opcua/types",
         "//driver/secret",
         "//x/cpp/errors",
-        "//x/cpp/json",
+        "//x/cpp/uuid",
     ],
 )
 
@@ -39,6 +38,7 @@ cc_test(
         "//freighter/cpp:freighter",
         "//x/cpp/errors",
         "//x/cpp/testutil",
+        "//x/cpp/uuid",
         "@googletest//:gtest_main",
     ],
 )

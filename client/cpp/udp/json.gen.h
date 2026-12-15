@@ -11,59 +11,22 @@
 
 #pragma once
 
-#include <cstdint>
-#include <string>
 #include <vector>
 
 #include "client/cpp/bus/json.gen.h"
-#include "client/cpp/device/key.h"
 #include "client/cpp/task/json.gen.h"
+#include "client/cpp/udp/socket/json.gen.h"
 #include "client/cpp/udp/types.gen.h"
 #include "x/cpp/json/json.h"
 
 namespace synnax::udp {
-
-inline Remote Remote::parse(x::json::Parser parser) {
-    Remote result{
-        .host = parser.field<std::string>("host"),
-        .port = parser.field<std::uint16_t>("port"),
-    };
-    if (!parser.field_has_err("port") && result.port < 1)
-        parser.field_err("port", "must be greater than or equal to 1");
-    if (!parser.field_has_err("host") && result.host.empty())
-        parser.field_err("host", "This field is required");
-    return result;
-}
-
-inline x::json::json Remote::to_json() const {
-    x::json::json j = x::json::json::object();
-    j["host"] = this->host;
-    j["port"] = this->port;
-    return j;
-}
-
-inline Properties Properties::parse(x::json::Parser parser) {
-    return Properties{
-        .local_address = parser.field<std::string>("local_address", ""),
-        .local_port = parser.field<std::uint16_t>("local_port", 0),
-        .remote = parser.field<std::optional<Remote>>("remote"),
-    };
-}
-
-inline x::json::json Properties::to_json() const {
-    x::json::json j = x::json::json::object();
-    j["local_address"] = this->local_address;
-    j["local_port"] = this->local_port;
-    if (this->remote.has_value()) j["remote"] = this->remote->to_json();
-    return j;
-}
 
 inline ReadConfig ReadConfig::parse(x::json::Parser parser) {
     ReadConfig result;
     static_cast<::synnax::task::PersistConfig &>(
         result
     ) = ::synnax::task::PersistConfig::parse(parser);
-    result.device = parser.field<::synnax::device::Key>("device", "");
+    result.device = parser.field<std::optional<::synnax::udp::socket::Key>>("device");
     result.entries = parser.field<std::vector<::synnax::bus::ReadEntry>>(
         "entries",
         std::vector<::synnax::bus::ReadEntry>{}
@@ -76,7 +39,7 @@ inline x::json::json ReadConfig::to_json() const {
     if (const auto parent = ::synnax::task::PersistConfig::to_json();
         parent.is_object())
         j.update(parent);
-    j["device"] = this->device;
+    if (this->device.has_value()) j["device"] = this->device->to_json();
     j["entries"] = x::json::to_array(this->entries);
     return j;
 }
@@ -86,7 +49,7 @@ inline WriteConfig WriteConfig::parse(x::json::Parser parser) {
     static_cast<::synnax::task::StartConfig &>(
         result
     ) = ::synnax::task::StartConfig::parse(parser);
-    result.device = parser.field<::synnax::device::Key>("device", "");
+    result.device = parser.field<std::optional<::synnax::udp::socket::Key>>("device");
     result.targets = parser.field<std::vector<::synnax::bus::WriteTarget>>(
         "targets",
         std::vector<::synnax::bus::WriteTarget>{}
@@ -98,7 +61,7 @@ inline x::json::json WriteConfig::to_json() const {
     x::json::json j = x::json::json::object();
     if (const auto parent = ::synnax::task::StartConfig::to_json(); parent.is_object())
         j.update(parent);
-    j["device"] = this->device;
+    if (this->device.has_value()) j["device"] = this->device->to_json();
     j["targets"] = x::json::to_array(this->targets);
     return j;
 }

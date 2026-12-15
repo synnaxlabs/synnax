@@ -225,6 +225,32 @@ describe("table clipboard", () => {
       expect(configOf(result.current.retrieve, "a")).toMatchObject(valueCfg("A"));
     });
 
+    it("leaves a paste into the text of a cell under edit to the text", async () => {
+      const result = await renderClipboard(["d"]);
+      const editor = document.createElement("div");
+      editor.setAttribute("contenteditable", "true");
+      const ev = Object.assign(pasteEvent([{ row: 0, col: 0, config: textCfg("X") }]), {
+        target: editor,
+      });
+      await act(async () => result.current.clipboard.onPaste(ev));
+      expect(ev.defaultPrevented).toBe(false);
+      expect(configOf(result.current.retrieve, "d")).toMatchObject(textCfg("D"));
+    });
+
+    it("leaves a paste into markup inside the text of a cell under edit to the text", async () => {
+      const result = await renderClipboard(["d"]);
+      const editor = document.createElement("div");
+      editor.setAttribute("contenteditable", "true");
+      const bold = document.createElement("b");
+      editor.appendChild(bold);
+      const ev = Object.assign(pasteEvent([{ row: 0, col: 0, config: textCfg("X") }]), {
+        target: bold,
+      });
+      await act(async () => result.current.clipboard.onPaste(ev));
+      expect(ev.defaultPrevented).toBe(false);
+      expect(configOf(result.current.retrieve, "d")).toMatchObject(textCfg("D"));
+    });
+
     it("is a no-op when the payload version is unknown", async () => {
       const result = await renderClipboard(["a"]);
       const ev = pasteEvent([{ row: 0, col: 0, config: valueCfg("X") }], 99);

@@ -43,7 +43,7 @@ var _ config.Config[ServiceConfig] = ServiceConfig{}
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("label")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	return v.Error()
 }
@@ -65,9 +65,8 @@ type Service struct {
 	state   *actions.State[Key, Action]
 }
 
-// OpenService opens a new label service using the provided configuration. If error
-// is nil, the service is ready for use and must be closed by calling Close in order
-// to prevent resource leaks.
+// OpenService opens a label service. If error is nil, the caller must close the service
+// with Close.
 func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err error) {
 	cfg, err := config.New(ServiceConfig{}, cfgs...)
 	if err != nil {
@@ -103,7 +102,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	return s, nil
 }
 
-// Close releases the resources of the service. Call it when the service is done.
+// Close releases the resources of the service.
 func (s *Service) Close() error { return s.closer.Close() }
 
 // Changes returns the changes that c made to labels.
@@ -114,6 +113,9 @@ func (s *Service) Changes(c gorp.Commit) gorp.TxReader[Key, Label] {
 // Actions returns the action batches that Dispatch and Writer attach to their
 // transactions.
 func (s *Service) Actions() *actions.State[Key, Action] { return s.state }
+
+// Idempotency returns the idempotency index of labels.
+func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] { return s.table.Idempotency() }
 
 // NewRetrieve opens a new Retrieve query to fetch labels.
 func (s *Service) NewRetrieve() Retrieve {

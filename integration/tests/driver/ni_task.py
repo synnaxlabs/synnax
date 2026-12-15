@@ -50,14 +50,16 @@ def _ensure_ni_max_config(log: Callable[[str], None]) -> None:
 _PRESENT_TIMEOUT = 30 * sy.TimeSpan.SECOND
 
 
-def retrieve_present_device(client: sy.Synnax, alias: str) -> sy.ni.device.Device:
+def retrieve_present_device(
+    client: sy.Synnax, alias: str, *, timeout: sy.CrudeTimeSpan = _PRESENT_TIMEOUT
+) -> sy.ni.device.Device:
     """Return the NI device with an NI MAX alias that the Driver reports as present.
 
     The Driver keeps a device that it no longer sees, so after an NI MAX change an
     alias can name a disconnected device next to the present one.
 
     :raises TimeoutError: If the alias does not name exactly one present device within
-        30 seconds.
+        timeout.
     """
     found = ""
 
@@ -70,7 +72,7 @@ def retrieve_present_device(client: sy.Synnax, alias: str) -> sy.ni.device.Devic
         found = f"{len(matches)} of {len(devices)}"
         return matches[0] if len(matches) == 1 else None
 
-    device = sy.poll(present, timeout=_PRESENT_TIMEOUT, interval=0.5)
+    device = sy.poll(present, timeout=timeout, interval=0.5)
     if device is None:
         raise TimeoutError(f"Expected one present device at {alias}, but found {found}")
     return device

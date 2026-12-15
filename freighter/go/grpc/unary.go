@@ -31,16 +31,15 @@ var (
 //  2. That RPC method must be named Exec for UnaryClient to properly implement the
 //     interface.
 type UnaryClient[RQ, RQT, RS, RST freighter.Payload] struct {
-	// RequestTranslator translates the given Go request into a gRPC payload.
-	// See Translator for more information.
+	// RequestTranslator translates the given Go request into a gRPC payload. See
+	// Translator for more information.
 	RequestTranslator Translator[RQ, RQT]
-	// ResponseTranslator translates the given gRPC response into a Go type.
-	// See Translator for more information.
+	// ResponseTranslator translates the given gRPC response into a Go type. See
+	// Translator for more information.
 	ResponseTranslator Translator[RS, RST]
 	// Pool is the pool of gRPC connections the transport will use to make requests.
 	Pool *Pool
-	// ServiceDesc is the gRPC service description that the transport will use to bind
-	// to a gRPC service registrar.
+	// ServiceDesc names the gRPC service that requests target.
 	ServiceDesc *grpc.ServiceDesc
 	// Exec is a function that executes the gRPC request.
 	Exec func(context.Context, grpc.ClientConnInterface, RQT) (RST, error)
@@ -50,8 +49,8 @@ type UnaryClient[RQ, RQT, RS, RST freighter.Payload] struct {
 }
 
 type UnaryServer[RQ, RQT, RS, RST freighter.Payload] struct {
-	// RequestTranslator translates the given gRPC request into a Go type.
-	// See BackwardTranslator for more information.
+	// RequestTranslator translates the given gRPC request into a Go type. See
+	// BackwardTranslator for more information.
 	RequestTranslator BackwardTranslator[RQ, RQT]
 	// ResponseTranslator translates the given Go response into a gRPC payload.
 	// See ForwardTranslator for more information.
@@ -59,8 +58,7 @@ type UnaryServer[RQ, RQT, RS, RST freighter.Payload] struct {
 	// ServiceDesc is the gRPC service description that the transport will use to bind
 	// to a gRPC service registrar.
 	ServiceDesc *grpc.ServiceDesc
-	// handler is the handler that will be called when a request is received.
-	handler func(context.Context, RQ) (RS, error)
+	handler     func(context.Context, RQ) (RS, error)
 	// Errors encodes the errors that the handler returns.
 	Errors *errors.Codec
 	freighter.MiddlewareCollector

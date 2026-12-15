@@ -30,10 +30,36 @@ import (
 	"go.uber.org/zap"
 )
 
+// CheckOldLayout returns the error with which Open, without WithPointerLog, refuses the
+// database in root when it is on the pointer log layout, and nil for any other root.
+// The error matches errors.ErrUnsupported. CheckOldLayout changes nothing in root.
+func CheckOldLayout(root fs.FS) error {
+	info, err := root.List("")
+	if err != nil {
+		return err
+	}
+	return checkOldLayout(info)
+}
+
+func checkOldLayout(info []fs.FileInfo) error {
+	for _, i := range info {
+		_, head := generationOf(i.Name(), ".head")
+		_, log := generationOf(i.Name(), ".log")
+		if !i.IsDir() && (head || log) {
+			return errors.Mark(errors.New(
+				"a newer version of Synnax wrote this data, and this version cannot "+
+					"read it, so start the newer version",
+			), errors.ErrUnsupported)
+		}
+	}
+	return nil
+}
+
 // Open opens a Cesium database on the specified directory. If the directory is not
 // empty, Open attempts to parse its subdirectories into Cesium channels. Open skips a
 // channel directory whose metadata is missing or invalid, reports it to the error
-// handler, and continues. Open finishes each delete that a crash or a Close cut short.
+// handler, and continues. It does not report a directory that holds only files that
+// RestoreMeta renamed. Open finishes each delete that a crash or a Close cut short.
 // Open refuses a root of the other layout with errors.ErrUnsupported, and writes
 // nothing to it. ctx covers only the open.
 func Open(ctx context.Context, dirname string, opts ...Option) (_ *DB, err error) {
@@ -54,25 +80,13 @@ func Open(ctx context.Context, dirname string, opts ...Option) (_ *DB, err error
 	if err != nil {
 		return nil, err
 	}
-	for _, i := range info {
-		_, head := generationOf(i.Name(), ".head")
-		_, log := generationOf(i.Name(), ".log")
-		if !i.IsDir() && (head || log) {
-			return nil, errors.Wrap(
-				errors.ErrUnsupported,
-				"the old layout cannot open a root of the pointer log",
-			)
-		}
+	if err = checkOldLayout(info); err != nil {
+		return nil, err
 	}
 	in, corrupt, err := openIntents(o.fs)
 	if err != nil {
 		return nil, err
 	}
-	defer func() {
-		if err != nil {
-			err = errors.Join(err, in.Close())
-		}
-	}()
 	if corrupt > 0 {
 		o.errorHandler(errors.Wrapf(
 			ErrDeletesDamaged,
@@ -94,7 +108,7 @@ func Open(ctx context.Context, dirname string, opts ...Option) (_ *DB, err error
 	db.mu.creating = make(set.Set[channel.Key])
 	db.mu.skippedDirs = set.New[channel.Key]()
 	if err = db.openChannels(ctx, info); err != nil {
-		return nil, err
+		return nil, errors.Join(err, db.Close())
 	}
 	return db, nil
 }
@@ -143,6 +157,9 @@ func (db *DB) openChannels(ctx context.Context, info []fs.FileInfo) error {
 			detached = append(detached, i.Name())
 			continue
 		}
+		if isOrphansDir(i.Name()) {
+			continue
+		}
 		key, err := dirNameToKey(i.Name())
 		if err != nil {
 			db.L.Error(fmt.Sprintf(
@@ -163,6 +180,15 @@ func (db *DB) openChannels(ctx context.Context, info []fs.FileInfo) error {
 			// A crash can leave the directory of a create with no metadata.
 			if !errors.Is(err, meta.ErrInvalid) {
 				return err
+			}
+			// A delete keeps the directory of a key with the files of an undone pointer
+			// log layout, which holds no channel.
+			undone, listErr := undoneOnly(db.fs, i.Name())
+			if listErr != nil {
+				return listErr
+			}
+			if undone {
+				continue
 			}
 			db.mu.skippedDirs.Add(key)
 			db.errorHandler(channel.Wrap(key, errors.Wrap(
@@ -275,6 +301,17 @@ func (db *DB) openUnary(
 			err = errors.Combine(err, u.Close())
 		}
 	}()
+	// A failed place or truncation does not stop the DB from opening. The channel opens
+	// untruncated, as a crash leaves it, or changed in memory when only the save
+	// failed.
+	report := func(err, mark error) {
+		if err != nil {
+			db.errorHandler(errors.Mark(errors.Wrap(err, mark.Error()), mark))
+		}
+	}
+	if u.Channel().IsIndex {
+		report(u.Place(ctx), ErrPlaceFailed)
+	}
 	// For non-index channels, resolve the index DB. The index DB is always a
 	// fixed-density unary DB (index channels are TimestampT with IsIndex=true).
 	if u.Channel().Index != 0 && !u.Channel().IsIndex {
@@ -283,18 +320,11 @@ func (db *DB) openUnary(
 			return err
 		}
 		u.SetIndex(idxDB.Index())
-		// A failed truncation does not stop the DB from opening. The channel opens
-		// untruncated, as a crash leaves it, or cut in memory when only the save of
-		// the cut failed.
-		if truncErr := u.TruncateToIndex(ctx); truncErr != nil {
-			db.errorHandler(errors.Mark(
-				errors.Wrap(
-					truncErr,
-					"failed to truncate a channel to the samples its index has stamps "+
-						"for",
-				),
-				ErrTruncateFailed,
-			))
+		report(u.Place(ctx), ErrPlaceFailed)
+		// The timestamps of an unplaced domain of the index can fit the samples that a
+		// truncation would cut.
+		if !idxDB.HasUnplaced() {
+			report(u.TruncateToIndex(ctx), ErrTruncateFailed)
 		}
 		var release func()
 		if release, err = idxDB.Retain(); err != nil {

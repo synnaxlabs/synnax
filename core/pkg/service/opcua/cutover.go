@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua/server"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/opcua/versions/v2"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	taskversions "github.com/synnaxlabs/synnax/pkg/service/task/versions"
 	taskv2 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
@@ -98,16 +99,15 @@ func (s *Service) cutover(ctx context.Context, cfg ServiceConfig) error {
 // table, under device.TypedKey of its key. Its password becomes a secret, its
 // certificates become certificates, and its channels become bindings. Each moved
 // device keeps its status. A device whose properties do not decode or whose server is
-// invalid is quarantined. Every OPC UA device leaves the legacy table.
+// invalid is dropped. Every OPC UA device leaves the legacy table.
 func (s *Service) legacyMigration(cfg ServiceConfig) gorp.Migration {
 	return migrate.New(
 		"v63_opcua_typed_servers",
 		func(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) error {
 			var rows []device.Device
 			if err := cfg.Legacy.NewRetrieve().
-				Where(device.Match(func(
+				Where(gorp.Match[device.Key, device.Device](func(
 					_ gorp.Context,
-					_ device.Retrieve,
 					d *device.Device,
 				) (bool, error) {
 					return strings.EqualFold(d.Make, deviceMake), nil
@@ -121,12 +121,11 @@ func (s *Service) legacyMigration(cfg ServiceConfig) gorp.Migration {
 				return err
 			}
 			m := move{cfg: cfg, svc: s, tx: tx, ins: ins, nodes: nodes}
-			w := cfg.Legacy.NewWriter(tx)
 			for _, d := range rows {
 				if err = m.run(ctx, d); err != nil {
 					return err
 				}
-				if err = w.Delete(ctx, d.Key); err != nil {
+				if err = cfg.Legacy.Delete(ctx, tx, d.Key); err != nil {
 					return err
 				}
 			}
@@ -140,7 +139,7 @@ type move struct {
 	svc   *Service
 	tx    gorp.Tx
 	ins   alamos.Instrumentation
-	nodes map[device.Key]map[slot][]string
+	nodes map[server.Key]map[slot][]string
 }
 
 func (m move) run(ctx context.Context, d device.Device) error {
@@ -151,9 +150,15 @@ func (m move) run(ctx context.Context, d device.Device) error {
 	}
 	if err != nil {
 		reason := errors.Wrap(err, "properties do not decode").Error()
-		return device.Quarantine(ctx, m.tx, m.ins, d, reason)
+		device.Drop(m.ins, d, reason)
+		return nil
 	}
 	next := m.server(d, p.Connection)
+	if next.Group, err = device.KeepGroup(
+		ctx, m.tx, m.ins, d, resource.TypeOPCUAServer, next.Rack.ResourceID(),
+	); err != nil {
+		return err
+	}
 	if err = m.credentials(ctx, d, p.Connection, &next); err != nil {
 		return err
 	}
@@ -164,14 +169,8 @@ func (m move) run(ctx context.Context, d device.Device) error {
 		if discardErr := m.discard(ctx, next); discardErr != nil {
 			return discardErr
 		}
-		return device.Quarantine(ctx, m.tx, m.ins, d, err.Error())
-	}
-	if d.Group != nil {
-		m.ins.L.Warn(
-			"an OPC UA device left its group because typed devices have no groups",
-			zap.String("key", d.Key),
-			zap.String("name", d.Name),
-		)
+		device.Drop(m.ins, d, err.Error())
+		return nil
 	}
 	if err = device.CarryStatus[server.StatusDetails](
 		ctx, m.tx, m.cfg.Status, d.Key, next.ResourceID(),

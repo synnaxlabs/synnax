@@ -420,6 +420,23 @@ describe("ICD.Write.configureChannels", () => {
     });
   });
 
+  it("should keep the channel of an earlier write when a later one fails", async () => {
+    const prefix = uniqueName("pump");
+    const valve = await createWrite(prefix, "T");
+    const pump = await createWrite(prefix, "U");
+    // The Core refuses a channel with no name.
+    pump.write.naming.name = () => "";
+    const record: Record<string, channel.Key> = {};
+    await expect(
+      ICD.Write.configureChannels(client, record, [valve.write, pump.write], []),
+    ).rejects.toThrow();
+    const [binding] = valve.write.message.bindings;
+    if (binding.type !== "channel") throw new Error("expected a channel binding");
+    expect(binding.channel).not.toBe(0);
+    expect(record).toEqual({ [`T#${valve.x.key}`]: binding.channel });
+    expect(pump.write.message.bindings).toEqual([onChannel(pump.x)]);
+  });
+
   it("should give the channel of a removed field to the first write that takes it", async () => {
     const prefix = uniqueName("pump");
     const valve = await createWrite(prefix, "T");

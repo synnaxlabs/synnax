@@ -27,8 +27,9 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-// openLog opens and runs Cesium on the pointer log in fs, with opts, and returns its
-// close.
+// openLog opens and runs Cesium on the pointer log in fs, with the smallest log and
+// opts, and returns its close. The smallest log keeps each crash image small: an open
+// writes its whole log file as zeros.
 func openLog(
 	ctx context.Context,
 	fs xfs.FS,
@@ -37,7 +38,9 @@ func openLog(
 	db, err := cesium.Open(ctx, "", append([]cesium.Option{
 		cesium.WithFS(fs),
 		cesium.WithPointerLog(),
+		cesium.WithLogFileSize(minLogFileSize),
 		cesium.WithRandom(rand.NewPCG(1, 2)),
+		cesium.WithLogFileSize(minLogFileSize),
 	}, opts...)...)
 	if err != nil {
 		return nil, nil, err
@@ -118,50 +121,72 @@ func (f durableFile) Sync() error {
 	return f.File.Sync()
 }
 
-// images opens a crash image of disk at each call of take while taking holds, then lets
-// it go, so one image is alive at a time. The owners of a DB take them from their own
-// goroutines, so one lock orders the takes.
+// images hands a crash image of disk to its checker at each call of take while taking
+// holds. The checker opens and closes each image on the ctx of check. The channel holds
+// none, so a take waits while the checker has an image. The owners of a DB take them
+// from their own goroutines, so one lock orders the takes.
 type images struct {
-	mu     sync.Mutex
-	ctx    context.Context
 	disk   *fault.FS
 	runKey uint64
-	taking atomic.Bool
-	// taken counts the images, and failed holds a line for each image that does not
-	// open and close.
+	images chan *fault.FS
+	// mu guards taking, taken, and the close of images.
+	mu     sync.Mutex
+	taking bool
 	taken  int
-	failed []string
+}
+
+// check starts the checker of im on ctx and starts the takes. stop, which a cleanup of
+// the spec also calls, ends the takes, waits for the checker, and returns the number of
+// images and a line for each image that did not open and close.
+func (im *images) check(ctx context.Context) (stop func() (int, []string)) {
+	im.mu.Lock()
+	im.images = make(chan *fault.FS)
+	im.taking = true
+	im.mu.Unlock()
+	var (
+		checker sync.WaitGroup
+		checked int
+		failed  []string
+	)
+	checker.Go(func() {
+		for image := range im.images {
+			_, closeImage, err := openLog(ctx, image)
+			if err == nil {
+				err = closeImage()
+			}
+			if err != nil {
+				failed = append(
+					failed,
+					fmt.Sprintf("run key %d, image %d: %v", im.runKey, checked, err),
+				)
+			}
+			checked++
+		}
+	})
+	stop = sync.OnceValues(func() (int, []string) {
+		im.mu.Lock()
+		im.taking = false
+		close(im.images)
+		im.mu.Unlock()
+		checker.Wait()
+		return checked, failed
+	})
+	DeferCleanup(func() { stop() })
+	return stop
 }
 
 func (im *images) take() {
-	if !im.taking.Load() {
-		return
-	}
 	im.mu.Lock()
 	defer im.mu.Unlock()
-	image := MustSucceed(im.disk.Crash(fault.CrashConfig{
+	if !im.taking {
+		return
+	}
+	im.images <- MustSucceed(im.disk.Crash(fault.CrashConfig{
 		RunKey:            im.runKey*1_000 + uint64(im.taken),
 		EntrySurvivalRate: 0.5,
 		DataSurvivalRate:  0.5,
 	}))
-	_, closeImage, err := openLog(im.ctx, image)
-	if err == nil {
-		err = closeImage()
-	}
-	if err != nil {
-		im.failed = append(
-			im.failed,
-			fmt.Sprintf("run key %d, image %d: %v", im.runKey, im.taken, err),
-		)
-	}
 	im.taken++
-}
-
-// failures returns the number of images, and a line for each image that failed.
-func (im *images) failures() (int, []string) {
-	im.mu.Lock()
-	defer im.mu.Unlock()
-	return im.taken, im.failed
 }
 
 // plainChannel prints each field of a channel, which the String of cesium.Channel does
@@ -175,17 +200,15 @@ var _ = Describe("Pointer log open check", func() {
 		failures := make([]string, 0, 4)
 		for runKey := range uint64(4) {
 			im := &images{
-				ctx:    ctx,
 				disk:   MustSucceed(fault.New(fault.Config{})),
 				runKey: runKey,
 			}
-			im.taking.Store(true)
+			stop := im.check(ctx)
 			_, closeDB := MustSucceed2(
 				openLog(ctx, durableFS{FS: im.disk, onEvent: im.take}),
 			)
 			Expect(closeDB()).To(Succeed())
-			im.taking.Store(false)
-			taken, failed := im.failures()
+			taken, failed := stop()
 			Expect(taken).To(BeNumerically(">", 0))
 			failures = append(failures, failed...)
 		}
@@ -196,7 +219,6 @@ var _ = Describe("Pointer log open check", func() {
 		failures := make([]string, 0, 4)
 		for runKey := range uint64(4) {
 			im := &images{
-				ctx:    ctx,
 				disk:   MustSucceed(fault.New(fault.Config{})),
 				runKey: runKey,
 			}
@@ -205,13 +227,12 @@ var _ = Describe("Pointer log open check", func() {
 				onEvent: im.take,
 				onWrite: im.take,
 			}))
-			im.taking.Store(true)
+			stop := im.check(ctx)
 			Expect(db.CreateChannel(ctx, cesium.Channel{
 				Key: 1, IsIndex: true, DataType: telem.TimestampT,
 			})).To(Succeed())
-			im.taking.Store(false)
+			taken, failed := stop()
 			Expect(closeDB()).To(Succeed())
-			taken, failed := im.failures()
 			Expect(taken).To(BeNumerically(">", 0))
 			failures = append(failures, failed...)
 		}
@@ -254,7 +275,7 @@ var _ = Describe("Pointer log open check", func() {
 
 	It("Should put the Restart in log 1 when a crash past three quarters of it finds "+
 		"no room for log 2", func(ctx SpecContext) {
-		const size = log.MinFileSize
+		const size = minLogFileSize
 		small := cesium.WithLogFileSize(telem.Size(size))
 		disk := MustSucceed(fault.New(fault.Config{}))
 		end := &atomic.Int64{}
@@ -276,12 +297,15 @@ var _ = Describe("Pointer log open check", func() {
 
 	It("Should create a channel on a disk with room for it but not for the next log",
 		func(ctx SpecContext) {
-			disk := MustSucceed(fault.New(fault.Config{Capacity: log.FileSize + 1<<20}))
+			disk := MustSucceed(
+				fault.New(fault.Config{Capacity: minLogFileSize + 1<<20}),
+			)
 			db, closeDB := MustSucceed2(openLog(ctx, disk))
 			Expect(db.CreateChannel(ctx, cesium.Channel{
 				Key: 1, IsIndex: true, DataType: telem.TimestampT,
 			})).To(Succeed())
 			Expect(closeDB()).To(Succeed())
+			Expect(disk.Stat(log.Name(2))).Error().To(MatchError(os.ErrNotExist))
 		},
 	)
 })

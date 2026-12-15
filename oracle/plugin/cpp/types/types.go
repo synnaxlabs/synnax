@@ -82,19 +82,27 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 		return nil, err
 	}
 
+	unionCollector := framework.NewCollector("cpp", req)
+	if err := unionCollector.AddAll(req.Resolutions.UnionTypes()); err != nil {
+		return nil, err
+	}
+
 	combinedOrder, enumOutputPaths := outputOrder(
 		structCollector,
 		aliasCollector,
 		typeDefCollector,
+		unionCollector,
 		req.Resolutions,
 	)
 	for _, outputPath := range combinedOrder {
 		structs := structCollector.Get(outputPath)
 		standalone, hasStandalone := enumOutputPaths[outputPath]
+		unions := unionCollector.Get(outputPath)
 		enums := outputEnums(
 			outputPath,
 			structs,
 			aliasCollector.Get(outputPath),
+			unions,
 			standalone,
 			hasStandalone,
 			req.Resolutions,
@@ -110,6 +118,7 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 			enums,
 			typeDefs,
 			aliases,
+			unions,
 			req.Resolutions,
 		)
 		if err != nil {
@@ -127,17 +136,24 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 }
 
 // outputOrder returns the output paths to generate, in order, and the enums that get a
-// standalone file because no struct, alias, or distinct type shares their path.
+// standalone file because no struct, alias, union, or distinct type shares their path.
+// A path that holds only unions gets a file of its own.
 func outputOrder(
 	structs *framework.Collector,
 	aliases *framework.Collector,
 	typeDefs *framework.Collector,
+	unions *framework.Collector,
 	table *resolution.Table,
 ) ([]string, map[string][]resolution.Type) {
 	var order []string
 	order = append(order, structs.Paths()...)
 	for _, path := range aliases.Paths() {
 		if !structs.Has(path) && !typeDefs.Has(path) {
+			order = append(order, path)
+		}
+	}
+	for _, path := range unions.Paths() {
+		if !structs.Has(path) && !typeDefs.Has(path) && !aliases.Has(path) {
 			order = append(order, path)
 		}
 	}
@@ -150,7 +166,9 @@ func outputOrder(
 		if enumPath == "" {
 			continue
 		}
-		if !structs.Has(enumPath) && !aliases.Has(enumPath) && !typeDefs.Has(enumPath) {
+		if !structs.Has(enumPath) && !aliases.Has(enumPath) &&
+			!typeDefs.Has(enumPath) &&
+			!unions.Has(enumPath) {
 			standalone[enumPath] = append(standalone[enumPath], e)
 		}
 	}
@@ -180,7 +198,15 @@ func (p *Plugin) generateTypeDefFiles(
 					nil,
 				)
 			}
-			content, err := p.generateFile(outputPath, nil, enums, defs, nil, table)
+			content, err := p.generateFile(
+				outputPath,
+				nil,
+				enums,
+				defs,
+				nil,
+				nil,
+				table,
+			)
 			if err != nil {
 				return errors.Wrapf(err, "failed to generate %s", outputPath)
 			}
@@ -206,6 +232,7 @@ func outputEnums(
 	outputPath string,
 	structs []resolution.Type,
 	aliases []resolution.Type,
+	unions []resolution.Type,
 	standalone []resolution.Type,
 	hasStandalone bool,
 	table *resolution.Table,
@@ -219,6 +246,8 @@ func outputEnums(
 		return framework.MergeTypes(enums, standalone)
 	case len(aliases) > 0 && aliases[0].Namespace != "":
 		namespace = aliases[0].Namespace
+	case len(unions) > 0:
+		namespace = unions[0].Namespace
 	default:
 		return enums
 	}
@@ -234,9 +263,10 @@ func (p *Plugin) generateFile(
 	enums []resolution.Type,
 	typeDefs []resolution.Type,
 	aliases []resolution.Type,
+	unions []resolution.Type,
 	table *resolution.Table,
 ) ([]byte, error) {
-	namespace, filePath := fileOrigin(structs, typeDefs, aliases, enums)
+	namespace, filePath := fileOrigin(structs, typeDefs, aliases, enums, unions)
 	data := &templateData{
 		OutputPath:  outputPath,
 		Namespace:   cppnaming.Namespace(outputPath),
@@ -290,11 +320,11 @@ func (p *Plugin) generateFile(
 }
 
 // fileOrigin returns the namespace and schema file of the first of structs, typeDefs,
-// aliases, and enums that is not empty.
+// aliases, enums, and unions that is not empty.
 func fileOrigin(
-	structs, typeDefs, aliases, enums []resolution.Type,
+	structs, typeDefs, aliases, enums, unions []resolution.Type,
 ) (namespace, filePath string) {
-	for _, types := range [][]resolution.Type{structs, typeDefs, aliases, enums} {
+	for _, types := range [][]resolution.Type{structs, typeDefs, aliases, enums, unions} {
 		if len(types) > 0 {
 			return types[0].Namespace, types[0].FilePath
 		}
@@ -399,12 +429,39 @@ func (p *Plugin) processEnum(e resolution.Type, data *templateData) enumData {
 			IntValue: v.IntValue(),
 		})
 	}
-	return enumData{
-		Name:      e.Name,
-		Values:    values,
-		IsIntEnum: form.IsIntEnum,
-		Base:      "std::" + form.IntBase() + "_t",
+	dropsUnknown := resolution.DropsUnknown(e)
+	var sizes []enumSizeData
+	if dropsUnknown {
+		data.AddSystem("array")
+		data.AddSystem("string_view")
+		sizes = groupBySize(values)
 	}
+	return enumData{
+		Name:         e.Name,
+		Values:       values,
+		IsIntEnum:    form.IsIntEnum,
+		Base:         "std::" + form.IntBase() + "_t",
+		DropsUnknown: dropsUnknown,
+		Sizes:        sizes,
+	}
+}
+
+// groupBySize groups the values of a string enum by their length in bytes, shortest
+// first, so the member check compares a string only with values of its length.
+func groupBySize(values []enumValueData) []enumSizeData {
+	var sizes []enumSizeData
+	for _, v := range values {
+		i := slices.IndexFunc(sizes, func(s enumSizeData) bool {
+			return s.Size == len(v.Value)
+		})
+		if i < 0 {
+			sizes = append(sizes, enumSizeData{Size: len(v.Value)})
+			i = len(sizes) - 1
+		}
+		sizes[i].Values = append(sizes[i].Values, v)
+	}
+	slices.SortFunc(sizes, func(a, b enumSizeData) int { return a.Size - b.Size })
+	return sizes
 }
 
 func (p *Plugin) processTypeDef(td resolution.Type, data *templateData) typeDefData {
@@ -809,8 +866,8 @@ func (p *Plugin) processTypeParam(
 // Returns empty string if no explicit default is needed (e.g., for types with
 // proper default constructors like std::string, std::vector, std::optional).
 func cppDefaultValue(cppType, underlyingPrimitive string) string {
-	if strings.Contains(cppType, "::telem::TimeStamp") {
-		return "x::telem::TimeStamp(0)"
+	if strings.Contains(cppType, "::telem::Timestamp") {
+		return "x::telem::Timestamp(0)"
 	}
 	if strings.Contains(cppType, "::telem::TimeSpan") {
 		return "x::telem::TimeSpan(0)"
@@ -836,8 +893,8 @@ func cppDefaultValue(cppType, underlyingPrimitive string) string {
 
 	if strings.HasPrefix(cppType, "x::telem::") {
 		switch cppType {
-		case "x::telem::TimeStamp":
-			return "x::telem::TimeStamp(0)"
+		case "x::telem::Timestamp":
+			return "x::telem::Timestamp(0)"
 		case "x::telem::TimeSpan":
 			return "x::telem::TimeSpan(0)"
 		case "x::telem::TimeRange":
@@ -863,7 +920,7 @@ func primitiveDefaultValue(primitive string) string {
 	case "uint8", "uint12", "uint16", "uint20", "uint32", "uint64":
 		return "0"
 	case "timestamp":
-		return "x::telem::TimeStamp(0)"
+		return "x::telem::Timestamp(0)"
 	case "timespan":
 		return "x::telem::TimeSpan(0)"
 	case "time_range", "time_range_bounded":
@@ -1284,18 +1341,9 @@ func (p *Plugin) buildGenericType(
 	return fmt.Sprintf("%s<%s>", baseName, strings.Join(args, ", "))
 }
 
-// isCppTemplateWithAllDefaults returns true if the type would be generated as a C++
-// template AND all of its C++ template parameters have defaults.
-//
-// A struct is a C++ template only if it has type params without explicit defaults.
-// Params with explicit defaults are substituted at code generation and don't become
-// template params. Optional params (without explicit defaults) DO become template
-// params with implicit std::monostate default.
-//
-// This function returns true when:
-//   - The type has at least one type param without explicit default (making it a C++
-//     template)
-//   - All such params are optional (giving them implicit defaults)
+// isCppTemplateWithAllDefaults reports whether t is a C++ template whose params all
+// have defaults. A type param with an explicit default is substituted at generation, so
+// it is not a template param, and an optional param gets a std::monostate default.
 func isCppTemplateWithAllDefaults(t resolution.Type) bool {
 	form, ok := t.Form.(resolution.StructForm)
 	if !ok {
@@ -1305,16 +1353,14 @@ func isCppTemplateWithAllDefaults(t resolution.Type) bool {
 	hasCppTemplateParams := false
 	for _, tp := range form.TypeParams {
 		if tp.HasDefault() {
-			continue // This param is NOT part of C++ template (substituted)
+			continue
 		}
-		// This param IS part of the C++ template
 		hasCppTemplateParams = true
-		// Check if it has a default in C++ (only optional params get implicit defaults)
 		if !tp.Optional {
-			return false // Has a C++ template param without default
+			return false
 		}
 	}
-	return hasCppTemplateParams // True only if has template params AND all have defaults
+	return hasCppTemplateParams
 }
 
 type templateData struct {
@@ -1428,6 +1474,16 @@ type enumData struct {
 	IsIntEnum bool
 	// Base is the underlying type of an integer enum class.
 	Base string
+	// DropsUnknown is true when readers drop a value that no member has, so the enum
+	// also gets an array of its member values and a member check.
+	DropsUnknown bool
+	// Sizes groups the values of an enum that drops unknown values by length.
+	Sizes []enumSizeData
+}
+
+type enumSizeData struct {
+	Size   int
+	Values []enumValueData
 }
 
 type enumValueData struct {
@@ -1464,20 +1520,15 @@ func (p *Plugin) resolveExtendsType(
 ) string {
 	name := domain.GetName(parent, "cpp")
 
-	// Check for cross-namespace reference
 	if parent.FilePath != data.filePath {
 		targetOutputPath := output.GetPath(parent, "cpp")
 		if targetOutputPath != "" {
-			// Add include for the parent's header
 			includePath := fmt.Sprintf("%s/%s", targetOutputPath, "types.gen.h")
 			data.AddInternal(includePath)
-			// Use namespace-qualified name with :: prefix for absolute resolution
 			ns := cppnaming.Namespace(targetOutputPath)
 			name = fmt.Sprintf("::%s::%s", ns, name)
 		}
 	}
-
-	// Handle generic parents with type arguments
 	return p.buildGenericType(name, extendsRef.TypeArgs, &parent, data)
 }
 
@@ -1505,22 +1556,17 @@ func (p *Plugin) extractResource(
 	}
 	keyType := p.typeRefToCpp(resData.KeyField.Type, data)
 
-	// Determine key conversion based on the underlying primitive type
 	primitive := resData.KeyField.Primitive
 	var keyConversion string
 	switch primitive {
 	case "string":
-		// String types don't need conversion
 		keyConversion = "key"
 	case "uuid":
-		// UUID has a to_string() method
 		keyConversion = "key.to_string()"
 	default:
-		// Numeric types need std::to_string
 		keyConversion = "std::to_string(key)"
 	}
 
-	// Add the resource ID include
 	data.AddInternal("client/cpp/resource/id.h")
 
 	return &resourceData{
@@ -1534,6 +1580,8 @@ var templateFuncs = template.FuncMap{
 	"join":         strings.Join,
 	"toUpper":      strings.ToUpper,
 	"enumConstant": cppnaming.EnumConstant,
+	"enumValues":   cppnaming.EnumValues,
+	"enumIs":       cppnaming.EnumIs,
 	"toSnakeCase":  casing.FieldSnake,
 	"formatDoc":    doc.FormatCpp,
 }
@@ -1573,6 +1621,27 @@ enum class {{$enum.Name}} : {{$enum.Base}} {
 {{- range $enum.Values}}
 constexpr const char* {{enumConstant $enum.Name .Name}} = "{{.Value}}";
 {{- end}}
+{{- if $enum.DropsUnknown}}
+/// @brief {{enumValues $enum.Name}} holds the value of each {{$enum.Name}} member.
+inline constexpr std::array<std::string_view, {{len $enum.Values}}> {{enumValues $enum.Name}} = {
+{{- range $enum.Values}}
+    {{enumConstant $enum.Name .Name}},
+{{- end}}
+};
+
+/// @brief {{enumIs $enum.Name}} returns true when v is the value of one of the
+/// {{$enum.Name}} members. A reader drops a value for which it returns false.
+constexpr bool {{enumIs $enum.Name}}(const std::string_view v) {
+    switch (v.size()) {
+{{- range $enum.Sizes}}
+        case {{.Size}}:
+            return {{range $j, $v := .Values}}{{if $j}} || {{end}}v == {{enumConstant $enum.Name $v.Name}}{{end}};
+{{- end}}
+        default:
+            return false;
+    }
+}
+{{- end}}
 {{- end}}
 {{- end}}
 {{- range $i, $d := .SortedDecls}}
@@ -1591,6 +1660,7 @@ struct {{$td.Name}} : private std::array<{{$td.ElementType}}, {{$td.ArraySize}}>
     // Inherit constructors
     using Base::Base;
     {{$td.Name}}() = default;
+    {{$td.Name}}(const Base& init) : Base(init) {}
 
     // Container interface
     using Base::value_type;

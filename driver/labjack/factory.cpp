@@ -11,6 +11,7 @@
 #include "driver/labjack/labjack.h"
 #include "driver/labjack/read_task.h"
 #include "driver/labjack/scan_task.h"
+#include "driver/labjack/store.h"
 #include "driver/labjack/write_task.h"
 
 namespace driver::labjack {
@@ -66,7 +67,12 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_scan(
     const synnax::task::Task &task
 ) {
     return common::configure_scan<ScanTaskConfig>(ctx, task, [&](const auto &cfg) {
-        return std::make_unique<Scanner>(task, cfg, devs);
+        return std::make_unique<Scanner>(
+            task,
+            cfg,
+            devs,
+            std::make_unique<Store>(ctx->client)
+        );
     });
 }
 

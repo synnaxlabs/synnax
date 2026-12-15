@@ -10,8 +10,8 @@
 package auth
 
 import (
+	"bytes"
 	"context"
-	"crypto/subtle"
 	"maps"
 	"runtime/pprof"
 	"slices"
@@ -45,7 +45,7 @@ type ServiceConfig struct {
 	// Authenticators checks proofs, one per accepted method.
 	//
 	// [REQUIRED]
-	Authenticators map[Method]Authenticator
+	Authenticators Authenticators
 	// IdleTimeout ends a session that no request has used for this long.
 	//
 	// [OPTIONAL] - Defaults to [DefaultIdleTimeout].
@@ -74,7 +74,11 @@ const DefaultIdleTimeout = 7 * 24 * time.Hour
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	c.DB = override.Nil(c.DB, other.DB)
-	c.Authenticators = override.Nil(c.Authenticators, other.Authenticators)
+	c.Authenticators = override.If(
+		c.Authenticators,
+		other.Authenticators,
+		len(other.Authenticators.Methods()) > 0,
+	)
 	c.IdleTimeout = override.Numeric(c.IdleTimeout, other.IdleTimeout)
 	c.Clock = override.Nil(c.Clock, other.Clock)
 	c.HoldCheckInterval = override.Numeric(c.HoldCheckInterval, other.HoldCheckInterval)
@@ -83,9 +87,13 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("auth")
+	v := validate.New()
 	v.NotNil("db", c.DB)
-	v.Ternary("authenticators", len(c.Authenticators) == 0, "must not be empty")
+	v.Ternary(
+		"authenticators",
+		len(c.Authenticators.Methods()) == 0,
+		"must not be empty",
+	)
 	v.Positive("idle_timeout", c.IdleTimeout)
 	v.NotNil("clock", c.Clock)
 	v.Positive("hold_check_interval", c.HoldCheckInterval)
@@ -306,8 +314,8 @@ func (s *Service) version(
 	snap gorp.Snapshot,
 	credential uuid.UUID,
 ) (telem.TimeStamp, error) {
-	for _, a := range s.cfg.Authenticators {
-		v, err := a.Version(ctx, snap, credential)
+	for _, m := range s.cfg.Authenticators.Methods() {
+		v, err := s.cfg.Authenticators.get(m).Version(ctx, snap, credential)
 		if !errors.Is(err, query.ErrNotFound) {
 			return v, err
 		}
@@ -381,12 +389,12 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 
 // Methods returns the methods the Service accepts, sorted.
 func (s *Service) Methods() []Method {
-	return slices.Sorted(maps.Keys(s.cfg.Authenticators))
+	return s.cfg.Authenticators.Methods()
 }
 
 // Accepts returns a validation error when the Service does not accept method.
 func (s *Service) Accepts(method Method) error {
-	if _, ok := s.cfg.Authenticators[method]; !ok {
+	if s.cfg.Authenticators.get(method) == nil {
 		return errors.Wrapf(validate.ErrValidation, "method %s is not accepted", method)
 	}
 	return nil
@@ -406,7 +414,7 @@ func (s *Service) LogIn(
 	if err = s.Accepts(method); err != nil {
 		return Session{}, "", err
 	}
-	identity, err := s.cfg.Authenticators[method].Authenticate(ctx, proof)
+	identity, err := s.cfg.Authenticators.get(method).Authenticate(ctx, proof)
 	if err != nil {
 		return Session{}, "", err
 	}
@@ -428,15 +436,17 @@ func (s *Service) LogIn(
 // session's credential changed since login or no longer logs in, or its method is off,
 // and [ErrExpiredToken] when the session has been idle for the idle timeout. Both of
 // the latter delete the session. It reads two records under the shared read lock, so
-// it waits for a write that is in progress.
+// it waits for a write that is in progress. It stores the SHA-384 hash in place of a
+// SHA-256 hash from an earlier release.
 func (s *Service) Authenticate(ctx context.Context, token string) (Session, error) {
-	key, hash, err := ParseToken(tokenPrefix, token)
+	key, secret, err := ParseToken(tokenPrefix, token)
 	if err != nil {
 		return Session{}, err
 	}
 	var (
-		session Session
-		current bool
+		session      Session
+		current      bool
+		match, stale bool
 	)
 	if err = s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
 		if err := s.NewRetrieve().
@@ -448,7 +458,7 @@ func (s *Service) Authenticate(ctx context.Context, token string) (Session, erro
 			}
 			return err
 		}
-		if subtle.ConstantTimeCompare(session.Hash, hash) != 1 {
+		if match, stale = MatchSecret(session.Hash, secret); !match {
 			return ErrInvalidToken
 		}
 		current, err = s.current(ctx, snap, session)
@@ -468,6 +478,11 @@ func (s *Service) Authenticate(ctx context.Context, token string) (Session, erro
 			return Session{}, err
 		}
 		return Session{}, ErrExpiredToken
+	}
+	if stale {
+		if session.Hash, err = s.rehash(ctx, key, session.Hash, secret); err != nil {
+			return Session{}, err
+		}
 	}
 	if time.Duration(now-session.LastActive) > s.cfg.IdleTimeout/4 {
 		if err = s.touch(ctx, map[SessionKey]telem.TimeStamp{key: now}); err != nil {
@@ -571,6 +586,27 @@ func (s *Service) Sweep(ctx context.Context) error {
 }
 
 func (s *Service) now() telem.TimeStamp { return telem.NewTimeStamp(s.cfg.Clock.Now()) }
+
+// rehash stores and returns the current hash of secret for the session. It leaves the
+// session alone when its hash changed after the check.
+func (s *Service) rehash(
+	ctx context.Context,
+	key SessionKey,
+	checked, secret []byte,
+) ([]byte, error) {
+	hash := HashSecret(secret)
+	return hash, s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
+		return s.table.NewUpdate().
+			Where(gorp.MatchKeys[SessionKey, Session](key)).
+			Change(func(_ gorp.Context, session Session) Session {
+				if bytes.Equal(session.Hash, checked) {
+					session.Hash = hash
+				}
+				return session
+			}).
+			Exec(ctx, tx)
+	})
+}
 
 func (s *Service) touch(
 	ctx context.Context,

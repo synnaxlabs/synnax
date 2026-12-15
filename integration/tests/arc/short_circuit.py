@@ -182,7 +182,7 @@ class ShortCircuit(ArcCase):
         collector = ChannelCollector(client=self.client, channels=stream_channels)
         with collector as collected:
             with self.client.open_writer(
-                start=sy.TimeStamp.now(),
+                start=sy.Timestamp.now(),
                 channels=["ss_sensor_time", "ss_temp_a", "ss_temp_b"],
                 name="Short Circuit Sensor Writer",
             ) as self._sensor_writer:
@@ -200,7 +200,7 @@ class ShortCircuit(ArcCase):
         self._assert_loop_writes(collected)
 
     def _write_sensors(self) -> None:
-        now = sy.TimeStamp.now()
+        now = sy.Timestamp.now()
         self._sensor_writer.write(
             {
                 "ss_sensor_time": now,

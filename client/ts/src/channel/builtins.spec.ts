@@ -10,7 +10,7 @@
 import { id, sleep, TimeSpan } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished } from "vitest";
 
-import { DisconnectedError, type Synnax } from "@/index";
+import { DisconnectedError, InternalError, type Synnax } from "@/index";
 import {
   builtinsFetches,
   createProxiedTestClient,
@@ -201,5 +201,35 @@ describe("Losing the session with the built-in key fetch in flight", () => {
 
   it("should not report the fetch when it fails after a logout", async () => {
     expect(await loseSession(async (client) => await client.auth.logOut())).toEqual([]);
+  });
+});
+
+describe("A failed fetch of the built-in keys", () => {
+  it("should report that some records failed to load", async () => {
+    const internal: Error[] = [];
+    const client = createTestClient({ onInternalError: (e) => internal.push(e) });
+    const rejected = rejectRequests(client, isBuiltinsFetch, new Error("boom"));
+    onTestFinished(async () => {
+      rejected.mockRestore();
+      await client.close();
+    });
+    await client.connect();
+    await expect.poll(() => internal.length).toBeGreaterThan(0);
+    expect(internal).toHaveLength(1);
+    const [err] = internal;
+    expect(InternalError.matches(err)).toBe(true);
+    expect(err).toEqual(
+      expect.objectContaining({
+        message: "Failed to load some records",
+        subject: "Channels",
+        description:
+          "Views of channels may leave out records that they should show. Reload " +
+          "the window to fetch them again.",
+        cause: expect.objectContaining({
+          message: "failed to fetch built-in channels",
+          cause: expect.objectContaining({ message: "boom" }),
+        }),
+      }),
+    );
   });
 });

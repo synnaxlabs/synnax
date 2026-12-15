@@ -9,27 +9,52 @@
 
 import type { schematic } from "@synnaxlabs/client";
 
-import { BUILTINS } from "@/schematic/node/builtins";
+import { BUILTINS, FRAMED, PARTS } from "@/schematic/node/builtins";
 import { Custom } from "@/schematic/node/common/custom";
+import { Region } from "@/schematic/node/common/region";
 import { Symbol } from "@/schematic/symbol";
 
 /** The symbol that a node draws, before the node's bindings apply. */
 export interface Resolved {
   spec?: schematic.symbol.Spec;
+  /** frame is the box the symbol keeps when its spec draws at another size than its
+   * box: for its pipe, or larger than the box it had before, as the thruster does. */
+  frame?: Custom.Frame;
   builtin: boolean;
   missing: boolean;
   failed: boolean;
   invalid: boolean;
 }
 
-/** Resolves a symbol reference to its spec, reading a custom symbol from the Core. */
-export const useResolved = (ref: schematic.symbol.Ref): Resolved => {
+/**
+ * Resolves a symbol reference to its spec, reading a custom symbol from the Core.
+ * tubes holds the outer width of the pipe on each handle. A line part draws for the
+ * widest of them, and a valve or a pump draws for them at the scale of its node.
+ */
+export const useResolved = (
+  ref: schematic.symbol.Ref,
+  tubes?: Custom.Tubes,
+  scale?: number,
+): Resolved => {
   const custom = Symbol.useResolved(ref.type === "custom" ? ref.key : null);
   switch (ref.type) {
     case "builtin": {
-      const spec = BUILTINS.get(ref.name);
+      const framed = FRAMED.get(ref.name);
+      const base = BUILTINS.get(ref.name);
+      const tube = Custom.widest(tubes);
+      const sized = tube == null ? undefined : PARTS.get(ref.name);
+      let spec = sized == null || tube == null ? base : sized(tube);
+      let frame: Custom.Frame | undefined;
+      if (framed != null) {
+        spec = framed.draw(tubes, scale);
+        frame = framed.frame;
+      } else if (spec !== base && base != null) {
+        const dimensions = Region.measure(base.drawing.markup);
+        if (dimensions != null) frame = { dimensions };
+      }
       return {
         spec,
+        ...(frame == null ? {} : { frame }),
         builtin: true,
         missing: spec == null,
         failed: false,

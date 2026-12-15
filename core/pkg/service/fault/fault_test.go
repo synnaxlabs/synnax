@@ -21,11 +21,8 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/fault"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/x/encoding"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/encoding/orc"
@@ -38,23 +35,21 @@ import (
 
 var _ = Describe("Reporter", func() {
 	var (
-		node     testutil.Node
-		layer    *service.Layer
+		store    statusStore
 		reporter *fault.Reporter
 	)
 	BeforeEach(func(ctx SpecContext) {
-		node = testutil.NewNode(ctx)
-		layer = MustOpenContext(svctestutil.OpenLayer(ctx, node))
+		store = openStore(ctx)
 		reporter = fault.New(fault.Config{})
 		DeferCleanup(StartRun(reporter.Run))
 	})
 	// raised returns the status of key.
 	raised := func(ctx context.Context, key string) (status.Status[any], error) {
 		var st status.Status[any]
-		err := layer.Status.NewRetrieve[any]().
+		err := store.statuses.NewRetrieve[any]().
 			Where(status.MatchKeys[any](key)).
 			Entry(&st).
-			Exec(ctx, node.DB)
+			Exec(ctx, store.db)
 		return st, err
 	}
 
@@ -66,7 +61,7 @@ var _ = Describe("Reporter", func() {
 			_, err := raised(ctx, "storage_fault/other")
 			return err
 		}).Should(MatchError(query.ErrNotFound))
-		reporter.Bind(node.DB, layer.Status)
+		reporter.Bind(store.db, store.statuses)
 		Eventually(raised).WithArguments(ctx, "storage_fault/other").Should(SatisfyAll(
 			HaveField("Variant", status.VariantError),
 			HaveField("Message", "Storage fault"),
@@ -77,16 +72,16 @@ var _ = Describe("Reporter", func() {
 	It("Should update the status of a kind in place on a repeat", func(
 		ctx SpecContext,
 	) {
-		reporter.Bind(node.DB, layer.Status)
+		reporter.Bind(store.db, store.statuses)
 		for i := range 100 {
 			reporter.Handle(errors.Wrapf(cesium.ErrDeletesDamaged, "try %d", i))
 		}
 		Eventually(raised).WithArguments(ctx, "storage_fault/deletes").
 			Should(HaveField("Description", ContainSubstring("try 99")))
 		var found []status.Status[any]
-		Expect(layer.Status.NewRetrieve[any]().
+		Expect(store.statuses.NewRetrieve[any]().
 			Entries(&found).
-			Exec(ctx, node.DB)).To(Succeed())
+			Exec(ctx, store.db)).To(Succeed())
 		Expect(lo.Filter(found, func(st status.Status[any], _ int) bool {
 			return strings.HasPrefix(st.Key, "storage_fault")
 		})).To(HaveLen(1))
@@ -94,13 +89,15 @@ var _ = Describe("Reporter", func() {
 
 	It("Should delete in its first pass each condition status that this start did not "+
 		"report, and keep the rest", func(ctx SpecContext) {
-		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			w := layer.Status.NewWriter(tx)
+		Expect(store.db.WithTx(ctx, func(tx gorp.Tx) error {
+			w := store.statuses.NewWriter(tx)
 			for _, key := range []string{
 				"storage_fault/remove",
 				"storage_fault/clean",
 				"storage_fault/metadata/7",
+				"storage_fault/place/9",
 				"storage_fault/torn/9",
+				"storage_fault/missing_file/9",
 				"storage_fault/log_sync",
 				"storage_fault/other",
 				"channel_kept_data",
@@ -120,17 +117,21 @@ var _ = Describe("Reporter", func() {
 			Key: 7,
 			Err: errors.Wrap(cesium.ErrMetaInvalid, "no metadata file"),
 		})
-		reporter.Bind(node.DB, layer.Status)
+		reporter.Bind(store.db, store.statuses)
 		Eventually(func() error {
 			_, err := raised(ctx, "storage_fault/remove")
 			return err
 		}).Should(MatchError(query.ErrNotFound))
 		Expect(raised(ctx, "storage_fault/clean")).Error().
 			To(MatchError(query.ErrNotFound))
+		Expect(raised(ctx, "storage_fault/place/9")).Error().
+			To(MatchError(query.ErrNotFound))
 		Expect(raised(ctx, "storage_fault/metadata/7")).
 			To(HaveField("Message", Not(Equal("From an earlier run"))))
 		MustSucceed(raised(ctx, "channel_kept_data"))
 		Expect(raised(ctx, "storage_fault/torn/9")).
+			To(HaveField("Message", "From an earlier run"))
+		Expect(raised(ctx, "storage_fault/missing_file/9")).
 			To(HaveField("Message", "From an earlier run"))
 		Expect(raised(ctx, "storage_fault/log_sync")).
 			To(HaveField("Message", "From an earlier run"))
@@ -144,7 +145,7 @@ var _ = Describe("Reporter", func() {
 
 	It("Should raise one status for each channel whose truncation failed, and delete "+
 		"them at a start that reports none", func(ctx SpecContext) {
-		reporter.Bind(node.DB, layer.Status)
+		reporter.Bind(store.db, store.statuses)
 		reporter.Handle(truncateFailed(7))
 		reporter.Handle(truncateFailed(9))
 		Eventually(raised).WithArguments(ctx, "storage_fault/truncate/7").
@@ -153,7 +154,7 @@ var _ = Describe("Reporter", func() {
 			Should(HaveField("Description", ContainSubstring("channel 9")))
 		next := fault.New(fault.Config{})
 		DeferCleanup(StartRun(next.Run))
-		next.Bind(node.DB, layer.Status)
+		next.Bind(store.db, store.statuses)
 		gone := func(ctx context.Context, key string) error {
 			_, err := raised(ctx, key)
 			return err
@@ -167,12 +168,12 @@ var _ = Describe("Reporter", func() {
 	It("Should raise the statuses of a pass whose write failed at a later pass", func(
 		ctx SpecContext,
 	) {
-		flaky := &failingKV{DB: node.Storage.KV}
+		flaky := &failingKV{DB: store.kv}
 		flaky.fail.Store(true)
 		reporter.Bind(gorp.Wrap(
 			flaky,
 			gorp.WithCodec(encoding.NewDecodeFallbackCodec(orc.Codec, msgpack.Codec)),
-		), layer.Status)
+		), store.statuses)
 		reporter.Handle(cesium.ChannelError{
 			Key: 7,
 			Err: errors.Wrap(cesium.ErrMetaInvalid, "no metadata file"),
@@ -191,7 +192,7 @@ var _ = Describe("Reporter", func() {
 		key, message string,
 		description types.GomegaMatcher,
 	) {
-		reporter.Bind(node.DB, layer.Status)
+		reporter.Bind(store.db, store.statuses)
 		reporter.Handle(err)
 		Eventually(raised).WithArguments(ctx, key).Should(SatisfyAll(
 			HaveField("Variant", status.VariantError),
@@ -256,6 +257,27 @@ var _ = Describe("Reporter", func() {
 			),
 		),
 		Entry(
+			"a data file that does not exist",
+			cesium.ChannelError{
+				Key: 7,
+				Err: errors.Mark(
+					errors.New("data file 2.domain does not exist"),
+					cesium.ErrFileMissing,
+				),
+			},
+			"storage_fault/missing_file/7",
+			"Data file missing",
+			SatisfyAll(
+				ContainSubstring("part of the data of channel 7"),
+				ContainSubstring("reads of the time ranges below fail"),
+				ContainSubstring("a backup made after the last delete on this channel"),
+				ContainSubstring("or delete those time ranges"),
+				ContainSubstring("also restart the Core"),
+				ContainSubstring("Then delete this status"),
+				ContainSubstring("data file 2.domain does not exist"),
+			),
+		),
+		Entry(
 			"a failed truncation of a channel to its index",
 			truncateFailed(7),
 			"storage_fault/truncate/7",
@@ -264,6 +286,24 @@ var _ = Describe("Reporter", func() {
 				ContainSubstring("cut channel 7 to the samples"),
 				ContainSubstring("tries again at each start"),
 				ContainSubstring("disk failed a copy"),
+			),
+		),
+		Entry(
+			"a failed place of the domains of a channel",
+			errors.Mark(
+				errors.Wrap(
+					cesium.ChannelError{Key: 7, Err: errors.New("disk failed a read")},
+					"failed to place the domains of a channel",
+				),
+				cesium.ErrPlaceFailed,
+			),
+			"storage_fault/place/7",
+			"Failed to recover data that an old delete hid",
+			SatisfyAll(
+				ContainSubstring("read such data of channel 7"),
+				ContainSubstring("tries again at each start"),
+				ContainSubstring("then restart the Core"),
+				ContainSubstring("disk failed a read"),
 			),
 		),
 		Entry(

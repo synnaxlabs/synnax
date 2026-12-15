@@ -11,7 +11,7 @@ from playwright.sync_api import expect
 
 import synnax as sy
 from console.case import ConsoleCase
-from console.schematic import Schematic, Symbol, Valve
+from console.schematic import Schematic, Symbol, Valve, stored_node
 from x import random_name
 
 
@@ -24,9 +24,7 @@ def _groups(stored: sy.Schematic) -> list[sy.schematic.Node]:
 
 
 def _z(stored: sy.Schematic, key: str) -> int:
-    node = _node(stored, key)
-    if node is None:
-        raise AssertionError(f"No node {key}")
+    node = stored_node(stored, key)
     return node.z_index
 
 
@@ -37,16 +35,12 @@ def _drawn_z(schematic: Schematic, key: str) -> int:
 
 
 def _name(stored: sy.Schematic, key: str) -> str | None:
-    node = _node(stored, key)
-    if node is None:
-        raise AssertionError(f"No node {key}")
+    node = stored_node(stored, key)
     return getattr(node.config, "name", None)
 
 
 def _mirrored(stored: sy.Schematic, key: str) -> bool:
-    node = _node(stored, key)
-    if node is None:
-        raise AssertionError(f"No node {key}")
+    node = stored_node(stored, key)
     return bool(getattr(node.config, "mirrored", False))
 
 

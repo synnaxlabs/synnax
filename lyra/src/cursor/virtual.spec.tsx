@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { box } from "@synnaxlabs/x";
+import { box, scheduler } from "@synnaxlabs/x";
 import { fireEvent, render } from "@testing-library/react";
 import { type ReactElement, useRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -159,16 +159,69 @@ describe("Cursor.useVirtualDrag", () => {
     expect(el.hasPointerCapture(9)).toBe(true);
   });
 
-  it("should report a box spanning the press to the current location on move", () => {
+  it("should report a box spanning the press to the current location on move", async () => {
     const onMove = vi.fn();
     const { el } = renderTarget({ onMove });
     down(el, 100, 100);
     move(el, 160, 140);
+    await scheduler.nextFrame();
     const b = onMove.mock.lastCall?.[0] as box.Box;
     expect(box.left(b)).toEqual(100);
     expect(box.top(b)).toEqual(100);
     expect(box.width(b)).toEqual(60);
     expect(box.height(b)).toEqual(40);
+  });
+
+  describe("merging moves", () => {
+    it("should call onMove once per frame with the latest move", async () => {
+      const onMove = vi.fn();
+      const { el } = renderTarget({ onMove });
+      down(el, 0, 0);
+      for (let x = 1; x <= 10; x++) move(el, x * 10, 0);
+      expect(onMove).not.toHaveBeenCalled();
+      await scheduler.nextFrame();
+      expect(onMove).toHaveBeenCalledTimes(1);
+      expect(box.width(onMove.mock.lastCall?.[0] as box.Box)).toEqual(100);
+      move(el, 120, 0);
+      await scheduler.nextFrame();
+      expect(onMove).toHaveBeenCalledTimes(2);
+    });
+
+    it("should call onMove with the pending move before onEnd on up", async () => {
+      const calls: string[] = [];
+      const onMove = vi.fn((b: box.Box) => calls.push(`move ${box.width(b)}`));
+      const onEnd = vi.fn((b: box.Box) => calls.push(`end ${box.width(b)}`));
+      const { el } = renderTarget({ onMove, onEnd });
+      down(el, 0, 0);
+      move(el, 40, 0);
+      up(el, 50, 0);
+      expect(calls).toEqual(["move 40", "end 50"]);
+      await scheduler.nextFrame();
+      expect(onMove).toHaveBeenCalledTimes(1);
+    });
+
+    it("should call onMove with the pending move before onEnd on cancel", async () => {
+      const calls: string[] = [];
+      const onMove = vi.fn((b: box.Box) => calls.push(`move ${box.width(b)}`));
+      const onEnd = vi.fn((b: box.Box) => calls.push(`end ${box.width(b)}`));
+      const { el } = renderTarget({ onMove, onEnd });
+      down(el, 0, 0);
+      move(el, 40, 0);
+      fireEvent.pointerCancel(el, pointerInit(0, 0));
+      expect(calls).toEqual(["move 40", "end 40"]);
+      await scheduler.nextFrame();
+      expect(onMove).toHaveBeenCalledTimes(1);
+    });
+
+    it("should drop a pending move when the element unmounts", async () => {
+      const onMove = vi.fn();
+      const { el, unmount } = renderTarget({ onMove });
+      down(el, 0, 0);
+      move(el, 40, 0);
+      unmount();
+      await scheduler.nextFrame();
+      expect(onMove).not.toHaveBeenCalled();
+    });
   });
 
   it("should report the final box to onEnd on pointer up", () => {

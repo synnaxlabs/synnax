@@ -65,11 +65,13 @@ public:
     /// @returns the first URI in the subject alternative name, or an empty string.
     [[nodiscard]] const std::string &uri() const { return this->san_uri; }
     /// @returns the start of the validity period.
-    [[nodiscard]] telem::TimeStamp not_before() const { return this->valid_from; }
+    [[nodiscard]] telem::Timestamp not_before() const { return this->valid_from; }
     /// @returns the end of the validity period.
-    [[nodiscard]] telem::TimeStamp not_after() const { return this->valid_to; }
+    [[nodiscard]] telem::Timestamp not_after() const { return this->valid_to; }
+    /// @returns the size of the public key in bits, such as 3072 for RSA-3072.
+    [[nodiscard]] size_t key_bits() const { return this->public_key_bits; }
     /// @returns true if the time is inside the validity period.
-    [[nodiscard]] bool valid_at(telem::TimeStamp time) const;
+    [[nodiscard]] bool valid_at(telem::Timestamp time) const;
 
     /// @brief checks that a private key parses without a password and matches the
     /// certificate.
@@ -86,8 +88,9 @@ private:
     std::string subject_name;
     std::string issuer_name;
     std::string san_uri;
-    telem::TimeStamp valid_from;
-    telem::TimeStamp valid_to;
+    telem::Timestamp valid_from;
+    telem::Timestamp valid_to;
+    size_t public_key_bits = 0;
 
     [[nodiscard]] std::array<unsigned char, 20> sha1_hash() const;
 };

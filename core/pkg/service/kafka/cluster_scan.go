@@ -183,7 +183,7 @@ func checkClientCertificate(
 
 // validateClusterConnection validates the fields of c that a connection uses.
 func validateClusterConnection(c cluster.Cluster) error {
-	v := validate.New("cluster")
+	v := validate.New()
 	v.NotEmptySlice("brokers", c.Brokers)
 	for i := range c.Brokers {
 		v.Exec(func() error {
@@ -406,7 +406,7 @@ func (s clusterScanner) connection(
 	ctx context.Context,
 	get func(gorp.Snapshot) (cluster.Cluster, error),
 	password func(gorp.Snapshot) passwords,
-) (connection, error) {
+) (probeConnection, error) {
 	var conn connection
 	err := s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
 		c, err := get(snap)
@@ -419,5 +419,8 @@ func (s clusterScanner) connection(
 		}
 		return err
 	})
-	return conn, err
+	if err != nil {
+		return probeConnection{}, err
+	}
+	return s.cfg.probing(conn), nil
 }

@@ -15,7 +15,11 @@ std::vector<std::string> platform_integrations() {
     return {};
 }
 
-void configure_ni(const Config &, FactoryList &factories) {
+void configure_ni(
+    const Config &,
+    FactoryList &factories,
+    const std::shared_ptr<x::thread::rt::Manager> &
+) {
     factories.push_back(
         std::make_unique<UnavailableFactory>(
             ni::INTEGRATION_NAME,
@@ -25,4 +29,6 @@ void configure_ni(const Config &, FactoryList &factories) {
         )
     );
 }
+
+void configure_can(const Config &, FactoryList &) {}
 }

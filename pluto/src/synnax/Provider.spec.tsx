@@ -15,11 +15,11 @@ import {
 import { createSeverableProxy, testClientParams } from "@synnaxlabs/client/testutil";
 import { Status as Base } from "@synnaxlabs/lyra/status";
 import { disableActEnvironment } from "@synnaxlabs/lyra/testutil";
-import { TimeSpan } from "@synnaxlabs/x";
+import { id, TimeSpan } from "@synnaxlabs/x";
 import { act, render, renderHook, waitFor } from "@testing-library/react";
 import { type PropsWithChildren, type ReactElement, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Aether } from "@/aether";
 import { aether } from "@/aether/aether";
@@ -73,7 +73,7 @@ describe("Synnax.Provider", () => {
     let page: Client | null = null;
     const connParams = testClientParams();
     const Tree = (): ReactElement => (
-      <Aether.Provider worker={mainSide}>
+      <Aether.Provider worker={mainSide} strictWriters>
         <Status.Aggregator log={() => {}}>
           <Synnax.Provider connParams={connParams}>
             <PageClient onClient={(c) => (page = c)} />
@@ -93,6 +93,41 @@ describe("Synnax.Provider", () => {
     unmount();
   });
 
+  it("should share the session with a page client built with secure false", async () => {
+    disableActEnvironment();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const seen: Array<Client | null> = [];
+    const { mainSide } = aetherTest.createDriver({
+      ...synnax.REGISTRY,
+      ...status.REGISTRY,
+      [PROBE_TYPE]: createProbe(seen),
+    });
+    let page: Client | null = null;
+    const { insecure: _, ...address } = testClientParams();
+    const connParams = { ...address, secure: false };
+    const Tree = (): ReactElement => (
+      <Aether.Provider worker={mainSide}>
+        <Status.Aggregator log={() => {}}>
+          <Synnax.Provider connParams={connParams}>
+            <PageClient onClient={(c) => (page = c)} />
+            <ProbeComponent />
+          </Synnax.Provider>
+        </Status.Aggregator>
+      </Aether.Provider>
+    );
+    const { unmount } = render(<Tree />);
+    await waitFor(() => expect(seen.at(-1)).toBeDefined());
+    await waitFor(() => expect(seen.at(-1)).not.toBeNull());
+    const worker = seen.at(-1);
+    if (worker == null || page == null) throw new Error("expected both clients");
+    const pageClient: Client = page;
+    expect(worker.params.insecure).toBe(true);
+    await worker.connect();
+    expect(worker.auth.session?.key).toEqual(pageClient.auth.session?.key);
+    unmount();
+    warn.mockRestore();
+  });
+
   it("should not hand the worker one Core's token for another Core", async () => {
     disableActEnvironment();
     const seen: Array<Client | null> = [];
@@ -104,7 +139,7 @@ describe("Synnax.Provider", () => {
     const pages: Client[] = [];
     const connParams = testClientParams();
     const Tree = ({ host }: { host: string }): ReactElement => (
-      <Aether.Provider worker={mainSide}>
+      <Aether.Provider worker={mainSide} strictWriters>
         <Status.Aggregator log={() => {}}>
           <Synnax.Provider connParams={{ ...connParams, host }}>
             <PageClient onClient={(c) => c != null && pages.push(c)} />
@@ -310,6 +345,80 @@ describe("Synnax.Provider", () => {
       unmount();
     });
 
+    const authFailures = (
+      notifications: ReturnType<
+        typeof renderLive
+      >["result"]["current"]["notifications"],
+    ) => notifications.filter(({ message }) => message === "Failed to authenticate");
+
+    const waitForAuthError = async (
+      result: ReturnType<typeof renderLive>["result"],
+    ): Promise<void> => {
+      await waitFor(
+        () => {
+          const { status } = result.current;
+          expect(status.variant === "error" && status.details.reason).toEqual("auth");
+        },
+        { timeout: 10000 },
+      );
+    };
+
+    it("should not add a status for a cookie client with no session cookie", async () => {
+      disableActEnvironment();
+      const { username: _, password: __, ...params } = testClientParams();
+      const { result, unmount } = renderLive({ ...params, sessionCookie: true });
+      await waitForAuthError(result);
+      expect(authFailures(result.current.notifications)).toEqual([]);
+      unmount();
+    });
+
+    it("should clear a shown failure when a cookie client turns out logged out", async () => {
+      disableActEnvironment();
+      const proxy = await createSeverableProxy();
+      await proxy.sever();
+      const { username: _, password: __, ...params } = testClientParams();
+      const { connected, result, unmount } = renderLive({
+        ...params,
+        sessionCookie: true,
+        // The proxy listens on this machine, even when the Core runs on another.
+        host: "localhost",
+        port: proxy.port,
+        connectivityPollFrequency: TimeSpan.milliseconds(20),
+        retry: {
+          baseInterval: TimeSpan.milliseconds(10),
+          maxInterval: TimeSpan.milliseconds(50),
+          scale: 1.5,
+        },
+      });
+      try {
+        await waitFor(() => expect(result.current.status.variant).toEqual("error"), {
+          timeout: 10000,
+        });
+        await proxy.restore();
+        await waitForAuthError(result);
+        await waitFor(() => expect(connected()).toHaveLength(1));
+        expect(
+          result.current.notifications.filter(({ variant }) => variant !== "success"),
+        ).toEqual([]);
+      } finally {
+        unmount();
+        await proxy.close();
+      }
+    }, 30000);
+
+    it("should add a status when the Core refuses a password", async () => {
+      disableActEnvironment();
+      const { result, unmount } = renderLive({
+        ...testClientParams(),
+        password: `wrong-${id.create()}`,
+      });
+      await waitForAuthError(result);
+      await waitFor(() =>
+        expect(authFailures(result.current.notifications)).toHaveLength(1),
+      );
+      unmount();
+    });
+
     it("should add one status when a first connection clears an error", async () => {
       disableActEnvironment();
       const proxy = await createSeverableProxy();
@@ -368,5 +477,30 @@ describe("Synnax.Provider", () => {
         await proxy.close();
       }
     }, 30000);
+  });
+
+  it("should replace its client after a login that changes no other parameter", () => {
+    let lastLogin = 1;
+    const wrapper = ({ children }: PropsWithChildren): ReactElement => (
+      <AetherProvider>
+        <Status.Aggregator log={() => {}}>
+          <Synnax.Provider
+            connParams={{ host: "127.0.0.1", port: 1, sessionCookie: true, lastLogin }}
+          >
+            {children}
+          </Synnax.Provider>
+        </Status.Aggregator>
+      </AetherProvider>
+    );
+    const { result, rerender, unmount } = renderHook(Synnax.use, { wrapper });
+    const client = result.current;
+    expect(client).not.toBeNull();
+    rerender();
+    expect(result.current).toBe(client);
+    lastLogin = 2;
+    rerender();
+    expect(result.current).not.toBeNull();
+    expect(result.current).not.toBe(client);
+    unmount();
   });
 });

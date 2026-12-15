@@ -51,6 +51,17 @@ Effect = Literal[
     "update_text",
 ]
 
+NOTE_UNREADABLE_PATH: Literal["unreadable_path"] = "unreadable_path"
+
+NOTE_BARE_REBIND: Literal["bare_rebind"] = "bare_rebind"
+
+NOTE_FORMAT_SPLIT: Literal["format_split"] = "format_split"
+
+NOTE_UNPARSED: Literal["unparsed"] = "unparsed"
+
+
+Note = Literal["unreadable_path", "bare_rebind", "format_split", "unparsed"]
+
 
 class Entry(BaseModel):
     """Is one record that a change touches.
@@ -60,8 +71,10 @@ class Entry(BaseModel):
         effect: Is what the change does to the record.
         choices: Are the picks the caller may make, empty when it has none.
         default: Is the pick that applies when the caller makes none.
-        path: Is the path of the deleted channel of a tombstone entry, with its segments
-            joined by a dot. Absent on other entries.
+        path: Is the path of the channel that a tombstone entry or an import entry
+            names, with its segments joined by a dot. Absent on other entries, and on an
+            import entry whose path passes a group that the caller cannot retrieve.
+        notes: Are what the plan notes about the record, empty when none.
     """
 
     record: resource.ID
@@ -69,33 +82,7 @@ class Entry(BaseModel):
     choices: list[Effect] = Field(default_factory=list)
     default: Effect | None = None
     path: str | None = None
-
-
-class Hidden(BaseModel):
-    """Counts, by effect, the entries that the caller cannot see: their records, or a
-    folder on their paths. Counts name no record.
-
-    Attributes:
-        restrict: Is the number of hidden entries that stop the change.
-        cascade: Is the number of hidden entries that the change deletes.
-        detach: Is the number of hidden entries that lose a record.
-        rename: Is the number of hidden entries that the change renames.
-        delete: Is the number of hidden entries whose effect is delete.
-        drop: Is the number of hidden entries whose effect is drop.
-        retarget: Is the number of hidden entries whose effect is retarget.
-        keep: Is the number of hidden entries whose effect is keep.
-        update_text: Is the number of hidden entries whose effect is update_text.
-    """
-
-    restrict: int = Field(ge=0, le=4294967295)
-    cascade: int = Field(ge=0, le=4294967295)
-    detach: int = Field(ge=0, le=4294967295)
-    rename: int = Field(ge=0, le=4294967295)
-    delete: int = Field(ge=0, le=4294967295)
-    drop: int = Field(ge=0, le=4294967295)
-    retarget: int = Field(ge=0, le=4294967295)
-    keep: int = Field(ge=0, le=4294967295)
-    update_text: int = Field(ge=0, le=4294967295)
+    notes: list[Note] = Field(default_factory=list)
 
 
 class DeleteChange(BaseModel):
@@ -155,6 +142,16 @@ class MoveGroupsChange(BaseModel):
     parent: group_.Key | None = None
 
 
+class ImportChange(BaseModel):
+    """Imports one file, and plans each raw channel key that it holds."""
+
+    type: Literal["import"] = "import"
+    file: str
+    filename: str
+    parent: resource.ID | None = None
+    group: group_.Key | None = None
+
+
 # Is a change that a plan covers.
 Change = Annotated[
     DeleteChange
@@ -163,7 +160,8 @@ Change = Annotated[
     | MoveChannelsChange
     | RenameChannelChange
     | RenameGroupChange
-    | MoveGroupsChange,
+    | MoveGroupsChange
+    | ImportChange,
     Field(discriminator="type"),
 ]
 
@@ -175,17 +173,14 @@ class Plan(BaseModel):
         entries: Are the records that the change touches, sorted by record.
         kept: Is the number of records that hold a deleted record and keep it with no
             change. They need no pick, so they are not entries.
-        hidden: Counts the entries that the caller cannot see: their records, or a
-            folder on their paths. One pick covers each of them that offers it.
-        token: Is the hex form of a hash of the change, each visible entry, and the
-            hidden counts, with the caller's picks. Apply refuses a token that no longer
-            matches.
-        records: Are the records that the change names.
+        token: Is the hex form of a hash of the change and each entry, with the caller's
+            picks. Apply refuses a token that no longer matches.
+        records: Are the records that the change names, and after the apply of an
+            import, the record that it made.
     """
 
     entries: list[Entry] = Field(default_factory=list)
     kept: int = Field(ge=0, le=4294967295)
-    hidden: Hidden
     token: str
     records: list[resource.ID] = Field(default_factory=list)
 
@@ -195,13 +190,11 @@ class PlanRequest(BaseModel):
 
     Attributes:
         change: Is the change to plan.
-        picks: Maps the text form of the record of a visible entry to the pick for it.
-        hidden: Is the pick for every hidden entry that offers it.
+        picks: Maps the text form of the record of an entry to the pick for it.
     """
 
     change: Change
     picks: dict[str, Effect] = Field(default_factory=dict)
-    hidden: Effect | None = None
 
 
 class ApplyRequest(BaseModel):
@@ -210,14 +203,12 @@ class ApplyRequest(BaseModel):
     Attributes:
         change: Is the change to apply.
         token: Is the token of the plan that the caller saw. Empty skips the check.
-        picks: Maps the text form of the record of a visible entry to the pick for it.
-        hidden: Is the pick for every hidden entry that offers it.
+        picks: Maps the text form of the record of an entry to the pick for it.
     """
 
     change: Change
     token: str = ""
     picks: dict[str, Effect] = Field(default_factory=dict)
-    hidden: Effect | None = None
 
 
 class DeleteResponse(BaseModel):
@@ -269,6 +260,13 @@ class MoveGroupsResponse(BaseModel):
     plan: Plan
 
 
+class ImportResponse(BaseModel):
+    """Answers an import of a file."""
+
+    type: Literal["import"] = "import"
+    plan: Plan
+
+
 # Is the plan of a change, under the type of the change.
 Response = Annotated[
     DeleteResponse
@@ -277,6 +275,7 @@ Response = Annotated[
     | MoveChannelsResponse
     | RenameChannelResponse
     | RenameGroupResponse
-    | MoveGroupsResponse,
+    | MoveGroupsResponse
+    | ImportResponse,
     Field(discriminator="type"),
 ]

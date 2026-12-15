@@ -84,7 +84,10 @@ public:
     }
 
     void close() {
-        this->closed.store(true);
+        {
+            std::lock_guard lock(this->mu);
+            this->closed.store(true);
+        }
         this->cv.notify_all();
     }
 
@@ -210,6 +213,16 @@ public:
             auto &stamp = this->stamps[ch.key];
             if (stamp == nullptr) stamp = std::make_unique<Stamp>();
             stamp->clock = ch.is_index ? ch.key : ch.index;
+        }
+    }
+
+    /// @brief registers an alignment counter for each key that has none, with clock
+    /// zero until register_channels gives its clock.
+    void register_keys(const std::vector<synnax::channel::Key> &keys) {
+        std::unique_lock lock(this->stamps_mu);
+        for (const auto key: keys) {
+            auto &stamp = this->stamps[key];
+            if (stamp == nullptr) stamp = std::make_unique<Stamp>();
         }
     }
 

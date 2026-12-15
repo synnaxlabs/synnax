@@ -8,8 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { channel, NotFoundError, type Synnax as Client } from "@synnaxlabs/client";
-import { caseconv, DataType, deep, errors, primitive } from "@synnaxlabs/x";
-import { z } from "zod";
+import { DataType, deep, errors, primitive } from "@synnaxlabs/x";
 
 /** @returns the channel with the given key, or null when it does not exist or is 0. */
 const retrieveChannel = async (
@@ -44,25 +43,11 @@ const createChannelWithIndex = async (
   return await client.channels.create({ name, dataType, index: index.key });
 };
 
-// Anything that is not a channel key reads as no index.
-const storedIndexZ = z.preprocess(
-  (v) => (channel.keyZ.safeParse(v).success ? v : 0),
-  channel.keyZ,
-);
-
-// Pointers and source keys are values, not property names, so they keep their case.
-const readChannelPropsZ = z.object({
-  index: storedIndexZ,
-  channels: caseconv.preserveCase(z.record(z.string(), channel.keyZ)),
-});
-
 /** The channels of one read source, as the properties of a device store them. */
-export interface ReadChannelProps extends z.infer<typeof readChannelPropsZ> {}
-
-/** The channels that the read sources of a device made, by source key. */
-export const readPropertiesZ = caseconv.preserveKeys(
-  z.record(z.string(), readChannelPropsZ).default({}),
-);
+export interface ReadChannelProps {
+  index: channel.Key;
+  channels: Record<string, channel.Key>;
+}
 
 /** A field of a read source that gets a channel. */
 export interface ReadChannelField {
@@ -368,8 +353,8 @@ export const planReadChannels = <F extends ReadChannelField>({
 
 /**
  * Renames and creates the channels of plan, gives each enabled field its channel, and
- * stores the props of plan in stored. Stores each new channel as it creates it, so a
- * failure keeps the channels created before it.
+ * stores the props of plan in stored. Gives and stores each new channel as it creates
+ * it, so a failure keeps the channels created before it.
  *
  * @param fields - The fields that plan was made for. Each enabled one gets its channel
  * in place.
@@ -394,7 +379,10 @@ export const applyReadChannels = async (
     });
     props.index = index.key;
   }
-  const created = new Map<string, channel.Key>();
+  for (const field of fields) {
+    const ch = field.key === plan.indexField ? props.index : plan.channels[field.key];
+    if (ch != null) field.channel = ch;
+  }
   for (const { key, name, indexed } of plan.creates) {
     const field = fields.find((f) => f.key === key);
     if (field == null) throw new Error(`no field has the key ${key}`);
@@ -403,16 +391,9 @@ export const applyReadChannels = async (
       dataType: field.dataType,
       ...(indexed ? { index: props.index } : { virtual: true }),
     });
-    created.set(key, ch.key);
+    field.channel = ch.key;
     props.channels[field.pointer] = ch.key;
     save();
-  }
-  for (const field of fields) {
-    const ch =
-      field.key === plan.indexField
-        ? props.index
-        : (plan.channels[field.key] ?? created.get(field.key));
-    if (ch != null) field.channel = ch;
   }
 };
 
@@ -572,19 +553,23 @@ export const configureCommandChannel = async (
  * A former channel that an earlier target keeps is not free for a later one.
  *
  * @param write - The write properties of the device. Updated in place.
+ * @param onConfigured - Called with the index and channel of each target as it gets
+ * the channel, so a failure keeps the channels of the targets before it.
  * @returns the command channel of each target.
  */
 export const configureCommandChannels = async (
   client: Client,
   write: Record<string, channel.Key>,
   specs: CommandChannelSpec[],
+  onConfigured?: (i: number, key: channel.Key) => void,
 ): Promise<channel.Key[]> => {
   const kept = new Set<channel.Key>();
   const keys: channel.Key[] = [];
-  for (const spec of specs) {
+  for (const [i, spec] of specs.entries()) {
     const key = await configure(client, write, spec, kept);
     kept.add(key);
     keys.push(key);
+    onConfigured?.(i, key);
   }
   return keys;
 };

@@ -7,14 +7,17 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { Device } from "@/feature/serial/device";
-import { Bus } from "@/platform/bus";
+import { serial } from "@synnaxlabs/client";
 
-/** What the bus task forms need from the serial device module. */
-export const DEVICE = {
-  channels: Bus.createDeviceChannels(Device.SCHEMAS),
-  use: Device.use,
-  useConnectModal: Device.useConnectModal,
-  useNoneSelected: Device.useNoneSelected,
-  Select: Device.Select,
+import { Port } from "@/feature/serial/port";
+import type { Bus } from "@/platform/bus";
+
+/** What the bus task forms need from the serial port module. */
+export const DEVICE: Bus.DeviceModule<ReturnType<typeof Port.useConfigured>> = {
+  channels: Port.CHANNELS,
+  use: Port.useConfigured,
+  resourceID: serial.port.resourceID,
+  useConnectModal: Port.useConnectModal,
+  useNoneSelected: Port.useNoneSelected,
+  Select: Port.Select,
 };

@@ -583,7 +583,7 @@ var _ = Describe("Time", func() {
 						"%Y-%m-%d %H:%M:%S %j %a %b %p %z %Z %c",
 					)
 					zone := stringState.Create("America/Denver")
-					denver := MustSucceed(MustSucceed(tz.Open()).Load("America/Denver"))
+					denver := MustSucceed(tz.Open().Load("America/Denver"))
 					// The sweep samples days across the range an i64 ns timestamp can
 					// hold, from local mean time through the daylight rules of today.
 					first := stdtime.Date(

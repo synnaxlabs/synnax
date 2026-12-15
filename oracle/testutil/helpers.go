@@ -59,7 +59,7 @@ func generateRequest(
 	}, nil
 }
 
-// MustGenerateRequest is like GenerateRequest but fails the test if analysis fails.
+// MustGenerateRequest is like generateRequest but fails the test if analysis fails.
 func MustGenerateRequest(
 	source string,
 	namespace string,
@@ -120,7 +120,7 @@ func contentOf(resp *plugin.Response, pathSuffix string) string {
 	return ""
 }
 
-// MustContentOf is like ContentOf but fails the test if no matching file is found.
+// MustContentOf is like contentOf but fails the test if no matching file is found.
 func MustContentOf(resp *plugin.Response, pathSuffix string) string {
 	ginkgo.GinkgoHelper()
 	content := contentOf(resp, pathSuffix)

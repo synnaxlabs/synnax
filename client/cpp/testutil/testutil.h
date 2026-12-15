@@ -65,7 +65,7 @@ create_indexed_pair(synnax::Synnax &client);
 /// absolute authority on each key, under a subject with the given name.
 synnax::framer::WriterConfig absolute_writer_config(
     const std::vector<synnax::channel::Key> &keys,
-    x::telem::TimeStamp start,
+    x::telem::Timestamp start,
     const std::string &subject = "test_writer"
 );
 

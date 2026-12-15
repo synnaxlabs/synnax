@@ -7,12 +7,13 @@
 # License, use of this software will be governed by the Apache License, Version 2.0,
 # included in the file licenses/APL.txt.
 
-# The change map behind CI. Each key is a filter dorny/paths-filter reports as an output
-# of the changes job. A module lists its toolchain, every module its manifest depends on
-# directly, and its own sources, so a change to any of them runs its tests. YAML
-# resolves an alias only after its anchor, so entries sit in dependency order. A test
-# that needs a running Core also keys on core in ci.yaml rather than here, which keeps
-# the *_build keys free of server dependencies.
+# The change map behind CI. Each key is a filter, and the changes job reports each as an
+# output. A module lists its toolchain, every module its manifest depends on directly,
+# and its own sources, so a change to any of them runs its tests. YAML resolves an alias
+# only after its anchor, so entries sit in dependency order. A test that needs a running
+# Core also keys on core in ci.yaml rather than here, which keeps the *_build keys free
+# of server dependencies. The tls key is the exception: it lists the Core paths that
+# serve TLS, so other Core changes do not run it.
 
 actionlint:
   - .github/actionlint.yaml
@@ -33,7 +34,9 @@ cpp: &cpp
   - .clang-format-ignore
   - .clang-tidy
   - .github/actions/setup-uv/**
+  - .github/scripts/apt_drop_microsoft.sh
   - .github/scripts/apt_install.sh
+  - .github/scripts/apt_lock_timeout.sh
   - .github/workflows/test.cpp.yaml
   - BUILD.bazel
   - scripts/check_clang_format.sh
@@ -44,7 +47,9 @@ cpp: &cpp
 
 go: &go
   - .github/scripts/go_mod_download.sh
-  - .github/scripts/pin_mtimes.py
+  - .github/scripts/go_compile_cpu.py
+  - .github/scripts/go_build_suites.py
+  - .github/scripts/go_shard_suites.sh
   - .github/workflows/test.go.yaml
   - .golangci.yaml
   - scripts/check_go_generate.sh
@@ -59,12 +64,17 @@ py: &py
 ts: &ts
   - .github/actions/setup-browsers/**
   - .github/actions/setup-pnpm/**
+  - .github/scripts/apt_drop_microsoft.sh
+  - .github/scripts/apt_lock_timeout.sh
+  - .github/scripts/specs_without_core.sh
   - .github/workflows/test.ts.yaml
   - configs/**
   - knip.json
   - package.json
   - pnpm-lock.yaml
   - pnpm-workspace.yaml
+  - scripts/check_declarations_ts.sh
+  - scripts/pack_ts.sh
   - turbo.json
 
 eslint_config:
@@ -131,6 +141,8 @@ arc_go_module: &arc_go_module
 arc_go:
   - *arc_go_module
   - "**/*.arc"
+  # The join specs read the hold vectors that pluto shares.
+  - x/testdata/hold/**
 
 freighter_integration: &freighter_integration
   - *alamos_go
@@ -206,6 +218,8 @@ pluto: &pluto
   - *ts
   - *x_ts
   - pluto/**
+  # The hold specs read the hold vectors that arc_go shares.
+  - x/testdata/hold/**
 
 portal:
   - *client_ts
@@ -230,7 +244,9 @@ console: &console
 
 desktop_shell:
   - *console
+  - .github/scripts/apt_drop_microsoft.sh
   - .github/scripts/apt_install.sh
+  - .github/scripts/apt_lock_timeout.sh
 
 site_common: &site_common
   - *lyra
@@ -328,6 +344,7 @@ exports_go:
   - *freighter_integration
   - *oracle
   - .github/exports-go.json
+  - .github/exports-go/**
   - .github/scripts/go_affected.py
 
 exports_py:
@@ -343,6 +360,14 @@ py_packages:
   - .github/scripts/pin_internal_deps.sh
   - .github/workflows/test.py.packages.yaml
   - scripts/check_wheels_py.sh
+  - "*/py/hatch_build.py"
+
+spec0_py:
+  - .github/scripts/check_spec0_py.py
+  - alamos/py/pyproject.toml
+  - client/py/pyproject.toml
+  - freighter/py/pyproject.toml
+  - x/py/pyproject.toml
 
 lint_integration:
   - *client_py
@@ -404,6 +429,7 @@ driver: &driver
 # Every path that changes a C++ CodeQL analysis.
 codeql_cpp:
   - *driver
+  - .github/codeql/c-cpp.yaml
   - .github/workflows/codeql.yaml
 
 # Every path that changes a Go CodeQL analysis.
@@ -503,9 +529,12 @@ ci_scripts:
   - *py
   - .agents/skills/**
   - .github/agents/**
+  - .github/filters.yaml
+  - .github/flakes.json
   - .github/scripts/**
   - .github/workflows/**
   - deploy/preview/**
+  - integration/scripts/download_artifacts.sh
   - scripts/agent/**
   - scripts/common/**
 
@@ -521,13 +550,44 @@ suppressions_py:
 
 runners:
   - *py
+  - integration/scripts/clean_build_caches.sh
   - scripts/runners/**
 
+# Only the code that serves TLS from the Core or trusts its CA in a client, and the
+# toolchains and pins that code runs on. Nightly runs the tests on every change.
 tls:
-  - *client_py
-  - *client_ts
+  - .github/actions/setup-pnpm/**
+  - .github/actions/setup-uv/**
   - .github/workflows/build.core.cross.yaml
   - .github/workflows/test.tls.yaml
+  - .python-version
+  - client/py/pyproject.toml
+  - client/py/synnax/config/**
+  - client/py/synnax/options.py
+  - client/py/synnax/synnax.py
+  - client/py/synnax/transport.py
+  - client/ts/smoke/smoke.mjs
+  - client/ts/src/client.ts
+  - client/ts/src/env/**
+  - client/ts/src/transport/**
+  - core/cmd/cert/**
+  - core/cmd/listener/**
+  - core/cmd/start/**
+  - core/go.mod
+  - core/go.sum
+  - core/pkg/security/**
+  - core/pkg/server/**
+  - freighter/go/http/http.go
+  - freighter/py/freighter/http.py
+  - freighter/py/freighter/websocket.py
+  - freighter/ts/src/connector.ts
+  - freighter/ts/src/errors.ts
+  - freighter/ts/src/http.ts
+  - freighter/ts/src/websocket.ts
+  - package.json
+  - pnpm-lock.yaml
+  - pnpm-workspace.yaml
+  - uv.lock
 
 console_deps:
   - console/src-tauri/.cargo/audit.toml
@@ -551,7 +611,9 @@ integration:
   - *driver_build
   - *py
   - *x_py
+  - .github/scripts/apt_drop_microsoft.sh
   - .github/scripts/apt_install.sh
+  - .github/scripts/apt_lock_timeout.sh
   - .github/scripts/check_artifact_cache.sh
   - .github/workflows/build.synnax.yaml
   - .github/workflows/test.integration.worker.yaml
@@ -563,6 +625,25 @@ cpp_bench:
   - .github/scripts/compare_cpp_bench.py
   - .github/workflows/bench.cpp.yaml
 
+go_bench:
+  - .github/bench-go-nightly.json
+  - .github/bench-go.json
+  - .github/scripts/compare_go_bench.py
+  - .github/workflows/bench.go.yaml
+  - core/**/retrieve.gen.go
+  - core/pkg/api/channel/*_bench_test.go
+  - core/pkg/service/access/rbac/*_bench_test.go
+  - core/pkg/service/channel/*_bench_test.go
+  - core/pkg/service/framer/iterator/*_bench_test.go
+  - core/pkg/service/framer/writer/*_bench_test.go
+  - core/pkg/service/resource/*_bench_test.go
+  - gorp/*.go
+  - gorp/**/!(*_test).go
+  - gorp/go.mod
+  - gorp/go.sum
+  - x/go/encoding/orc/**/!(*_test).go
+  - x/go/types/**/!(*_test).go
+
 core_image:
   - *arc_cpp
   - *client_cpp
@@ -572,7 +653,9 @@ core_image:
   - *core
   - *driver
   - *pluto
+  - .github/scripts/compare_cpp_bench.py
   - .github/scripts/docker_source_tag.sh
+  - .github/workflows/bench.cpp.yaml
   - .github/workflows/build.docker.yaml
 
 freighter_image:

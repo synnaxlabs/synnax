@@ -53,6 +53,8 @@ inline const x::errors::Error ERR_INVALID_CREDENTIALS = ERR.sub("invalid-credent
 inline const x::errors::Error ERR_ACCESS_DENIED = ERR.sub("access_denied");
 /// @brief errors after which a request logs in again and retries.
 const std::vector RETRY_ON_ERRORS = {ERR_INVALID_TOKEN, ERR_EXPIRED_TOKEN};
+/// @brief the most times a request logs in again after a token error.
+constexpr int MAX_RETRIES = 3;
 /// @brief errors meaning the Core no longer holds the session.
 const std::vector ENDED_ERRORS = {
     ERR_INVALID_TOKEN,
@@ -102,15 +104,15 @@ session_from_pb(const grpc::auth::Session &pb) {
             .key = key,
             .subject = subject_from_pb(pb.subject()),
             .credential = credential,
-            .last_active = x::telem::TimeStamp(pb.last_active()),
+            .last_active = x::telem::Timestamp(pb.last_active()),
         },
         x::errors::NIL,
     };
 }
 
-/// @brief auth::Middleware logs in with a username and password, holds the session,
-/// and attaches its token to every request. Middleware has no preference on order when
-/// provided to use. It is safe to use concurrently.
+/// @brief auth::Middleware logs in with its proof, a password or an API key, holds the
+/// session, and attaches its token to every request. Middleware has no preference on
+/// order when provided to use. It is safe to use concurrently.
 class Middleware final : public freighter::PassthroughMiddleware {
     /// @brief how long a logout waits for the Core before giving up. The client's
     /// destructor logs out, so an unanswered request must not hang it.
@@ -201,6 +203,41 @@ class Middleware final : public freighter::PassthroughMiddleware {
         return x::errors::NIL;
     }
 
+    /// Logs in. When only_if_needed is set, it first waits for a login in flight and
+    /// does not log in again if that login opened a session.
+    x::errors::Error log_in(
+        const std::optional<std::chrono::system_clock::time_point> deadline,
+        const std::shared_ptr<freighter::Canceler> &canceler,
+        const bool only_if_needed
+    ) {
+        // Guarded by login_mu. The hold comes before login_mu is locked, as cancel
+        // calls the held function under the canceler's own lock.
+        bool cancelled = false;
+        std::optional<freighter::Canceler::Hold> held;
+        if (canceler != nullptr) {
+            held = canceler->hold([this, &cancelled] {
+                std::lock_guard lock(this->login_mu);
+                cancelled = true;
+                this->login_cv.notify_all();
+            });
+            if (!held.has_value()) return x::errors::CANCELLED;
+        }
+        std::unique_lock lock(this->login_mu);
+        this->login_cv.wait(lock, [&] { return !this->logging_in || cancelled; });
+        const auto was_cancelled = cancelled;
+        const auto skip = !was_cancelled && only_if_needed && this->authenticated;
+        if (!was_cancelled && !skip) this->logging_in = true;
+        lock.unlock();
+        held.reset();
+        if (was_cancelled) return x::errors::CANCELLED;
+        if (skip) return x::errors::NIL;
+        const auto err = this->create_session(deadline, canceler);
+        lock.lock();
+        this->logging_in = false;
+        this->login_cv.notify_all();
+        return err;
+    }
+
 public:
     Middleware(
         std::unique_ptr<SessionCreateClient> create_client,
@@ -228,30 +265,7 @@ public:
         const std::optional<std::chrono::system_clock::time_point> deadline = {},
         const std::shared_ptr<freighter::Canceler> &canceler = nullptr
     ) {
-        // Guarded by login_mu. The hold comes before login_mu is locked, as cancel
-        // calls the held function under the canceler's own lock.
-        bool cancelled = false;
-        std::optional<freighter::Canceler::Hold> held;
-        if (canceler != nullptr) {
-            held = canceler->hold([this, &cancelled] {
-                std::lock_guard lock(this->login_mu);
-                cancelled = true;
-                this->login_cv.notify_all();
-            });
-            if (!held.has_value()) return x::errors::CANCELLED;
-        }
-        std::unique_lock lock(this->login_mu);
-        this->login_cv.wait(lock, [&] { return !this->logging_in || cancelled; });
-        const auto was_cancelled = cancelled;
-        if (!was_cancelled) this->logging_in = true;
-        lock.unlock();
-        held.reset();
-        if (was_cancelled) return x::errors::CANCELLED;
-        const auto err = this->create_session(deadline, canceler);
-        lock.lock();
-        this->logging_in = false;
-        this->login_cv.notify_all();
-        return err;
+        return this->log_in(deadline, canceler, false);
     }
 
     /// @brief returns the session the client holds. Only valid once authenticated.
@@ -260,12 +274,12 @@ public:
         return this->session;
     }
 
-    /// @brief ends the given sessions. Unknown keys are ignored. Returns an
-    /// access-denied error when the client may not end another subject's sessions.
-    /// Ending the client's own session forgets it, and a later request logs in again.
-    x::errors::Error delete_sessions(const std::vector<SessionKey> &keys) {
+    /// @brief deprecated: use Synnax::sessions.del. Removed in 0.64. Ends the given
+    /// sessions. Ending the client's own session forgets it.
+    [[deprecated("Use Synnax::sessions.del. Removed in 0.64.")]] x::errors::Error
+    delete_sessions(const std::vector<SessionKey> &keys) {
         if (!this->authenticated)
-            if (const auto err = this->authenticate()) return err;
+            if (const auto err = this->log_in({}, nullptr, true)) return err;
         const auto sent = this->current_token();
         const auto own = this->current_session().key;
         grpc::auth::SessionDeleteRequest req;
@@ -299,8 +313,14 @@ public:
     /// Synnax Core are appropriately authenticated.
     std::pair<freighter::Context, x::errors::Error>
     operator()(freighter::Context context, freighter::Next &next) override {
+        return this->attempt(context, next, 0);
+    }
+
+private:
+    std::pair<freighter::Context, x::errors::Error>
+    attempt(freighter::Context context, freighter::Next &next, const int retries) {
         if (!this->authenticated)
-            if (const auto err = this->authenticate(context.deadline, context.canceler))
+            if (const auto err = this->log_in(context.deadline, context.canceler, true))
                 return {context, err};
         const auto sent = this->current_token();
         context.set(HEADER_KEY, HEADER_VALUE_PREFIX + sent);
@@ -311,9 +331,9 @@ public:
             this->forget(sent);
             return {res_ctx, err};
         }
-        if (err.matches(RETRY_ON_ERRORS)) {
+        if (err.matches(RETRY_ON_ERRORS) && retries < MAX_RETRIES) {
             this->forget(sent);
-            return this->operator()(context, next);
+            return this->attempt(context, next, retries + 1);
         }
         return {res_ctx, err};
     }

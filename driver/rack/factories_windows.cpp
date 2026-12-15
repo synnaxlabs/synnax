@@ -15,9 +15,20 @@ std::vector<std::string> platform_integrations() {
     return {ni::INTEGRATION_NAME};
 }
 
-void configure_ni(const Config &config, FactoryList &factories) {
-    configure_integration(config, factories, ni::INTEGRATION_NAME, [&config]() {
-        return ni::Factory::create(config.timing);
-    });
+void configure_ni(
+    const Config &config,
+    FactoryList &factories,
+    const std::shared_ptr<x::thread::rt::Manager> &rt_manager
+) {
+    configure_integration(
+        config,
+        factories,
+        ni::INTEGRATION_NAME,
+        [&config, &rt_manager]() {
+            return ni::Factory::create(rt_manager, config.timing);
+        }
+    );
 }
+
+void configure_can(const Config &, FactoryList &) {}
 }

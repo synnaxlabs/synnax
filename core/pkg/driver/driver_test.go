@@ -121,6 +121,12 @@ func countStarts(buffer *syncBuffer) func() int {
 	return func() int { return strings.Count(buffer.String(), "started successfully") }
 }
 
+// countRestartRequests counts the restarts that license changes asked for. A license
+// change asks before Activate or Deactivate returns.
+func countRestartRequests(buffer *syncBuffer) int {
+	return strings.Count(buffer.String(), "license activated, restarting")
+}
+
 func openMockDriver(
 	ctx context.Context,
 	logger *alamos.Logger,
@@ -150,21 +156,12 @@ func (r racingFS) Rename(oldPath, newPath string) error {
 	return fstestutil.ErrFault
 }
 
-var _ = Describe("AllIntegrations", func() {
-	It("Should hold every integration that a Driver build can run", func() {
-		Expect(driver.AllIntegrations).To(ConsistOf(
-			"arc",
-			"ethercat",
-			"file",
-			"http",
-			"labjack",
-			"modbus",
-			"ni",
-			"opc",
-			"serial",
-			"tcp",
-			"udp",
-		))
+var _ = Describe("Integrations", func() {
+	It("Should hold each integration that the Driver runs on some platform", func() {
+		Expect(driver.Integrations()).To(Equal([]string{
+			"arc", "can", "ethercat", "file", "http", "labjack", "modbus", "ni", "opc",
+			"serial", "tcp", "udp", "websocket",
+		}))
 	})
 })
 
@@ -496,6 +493,32 @@ var _ = Describe("Open", func() {
 			Expect(buffer.String()).To(ContainSubstring("debug mode enabled"))
 		})
 
+		It("Should log the time of each launch stage", func(ctx SpecContext) {
+			logger, buffer := newTestLogger()
+			d := openMockDriver(ctx, logger)
+			Expect(d.Close()).To(Succeed())
+			Expect(buffer.String()).To(And(
+				MatchRegexp(`"extracted Driver binary".*"size":\d+,"reused":false`),
+				MatchRegexp(`"started Driver process","pid":\d+,"duration"`),
+				ContainSubstring(`"Driver wrote its first output","since_start"`),
+			))
+		})
+
+		It("Should log the first output when it is a loader message", func(
+			ctx SpecContext,
+		) {
+			Expect(os.Setenv("MOCK_LOADER_ERROR", "1")).To(Succeed())
+			defer func() { Expect(os.Unsetenv("MOCK_LOADER_ERROR")).To(Succeed()) }()
+			logger, buffer := newTestLogger()
+			Expect(driver.Open(ctx, mockConfig(logger), driver.Config{
+				License:     openUnlicensed(ctx),
+				StopTimeout: 500 * time.Millisecond,
+			})).Error().To(MatchError(notLoaded, "driver.ErrNotLoaded"))
+			Expect(buffer.String()).To(
+				ContainSubstring(`"Driver wrote its first output","since_start"`),
+			)
+		})
+
 		It("Should point the Driver at the trust anchors it is given", func(
 			ctx SpecContext,
 		) {
@@ -534,6 +557,50 @@ var _ = Describe("Open", func() {
 			cfg := readDriverConfig(dir)
 			Expect(d.Close()).To(Succeed())
 			Expect(cfg).To(HaveKeyWithValue("secrets_dir", secrets))
+		})
+
+		It("Should give the Driver each integration of the platform by default", func(
+			ctx SpecContext,
+		) {
+			logger, _ := newTestLogger()
+			dir := GinkgoT().TempDir()
+			d := openMockDriver(ctx, logger, driver.Config{ParentDirname: dir})
+			cfg := readDriverConfig(dir)
+			Expect(d.Close()).To(Succeed())
+			Expect(cfg["integrations"]).To(ContainElements("arc", "http", "opc"))
+			Expect(cfg["integrations"]).ToNot(ContainElement("kafka"))
+		})
+
+		It("Should give the Driver each enabled integration once", func(
+			ctx SpecContext,
+		) {
+			logger, buffer := newTestLogger()
+			dir := GinkgoT().TempDir()
+			d := openMockDriver(ctx, logger, driver.Config{
+				ParentDirname:       dir,
+				EnabledIntegrations: []string{"http", "kafka", "http"},
+			})
+			cfg := readDriverConfig(dir)
+			Expect(d.Close()).To(Succeed())
+			Expect(cfg["integrations"]).To(Equal([]any{"http"}))
+			Expect(buffer.String()).To(SatisfyAll(
+				ContainSubstring("integration is not available on this platform"),
+				ContainSubstring(`"integration":"kafka"`),
+			))
+		})
+
+		It("Should leave out each disabled integration", func(ctx SpecContext) {
+			logger, buffer := newTestLogger()
+			dir := GinkgoT().TempDir()
+			d := openMockDriver(ctx, logger, driver.Config{
+				ParentDirname:        dir,
+				DisabledIntegrations: []string{"http", "sift"},
+			})
+			cfg := readDriverConfig(dir)
+			Expect(d.Close()).To(Succeed())
+			Expect(cfg["integrations"]).To(ContainElement("arc"))
+			Expect(cfg["integrations"]).ToNot(ContainElement("http"))
+			Expect(buffer.String()).To(ContainSubstring(`"integration":"sift"`))
 		})
 
 		It("Should give the Driver no secrets folder when none is set", func(
@@ -810,7 +877,8 @@ var _ = Describe("license", func() {
 			activate(ctx, svc)
 			Eventually(countStarts(buffer)).Should(Equal(2))
 			activate(ctx, svc)
-			Consistently(countStarts(buffer), 500*time.Millisecond).Should(Equal(2))
+			Expect(countRestartRequests(buffer)).To(Equal(1))
+			Consistently(countStarts(buffer), 100*time.Millisecond).Should(Equal(2))
 			Expect(buffer.String()).ToNot(ContainSubstring("exited unexpectedly"))
 			Expect(d.Close()).To(Succeed())
 		},
@@ -825,7 +893,8 @@ var _ = Describe("license", func() {
 			d := openMockDriver(ctx, logger, driver.Config{License: svc})
 			activate(ctx, svc)
 			Eventually(countStarts(buffer)).Should(Equal(1))
-			Consistently(countStarts(buffer), 500*time.Millisecond).Should(Equal(1))
+			Expect(countRestartRequests(buffer)).To(BeZero())
+			Consistently(countStarts(buffer), 100*time.Millisecond).Should(Equal(1))
 			Expect(d.Close()).To(Succeed())
 		},
 	)
@@ -840,7 +909,8 @@ var _ = Describe("license", func() {
 			Eventually(countStarts(buffer)).Should(Equal(1))
 			Expect(svc.Deactivate(ctx, jti)).
 				ToNot(HaveField("State", license.StateOk))
-			Consistently(countStarts(buffer), 500*time.Millisecond).Should(Equal(1))
+			Expect(countRestartRequests(buffer)).To(BeZero())
+			Consistently(countStarts(buffer), 100*time.Millisecond).Should(Equal(1))
 			activate(ctx, svc)
 			Eventually(countStarts(buffer)).Should(Equal(2))
 			Expect(d.Close()).To(Succeed())

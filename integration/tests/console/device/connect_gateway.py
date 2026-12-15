@@ -10,7 +10,6 @@
 import re
 
 from examples.modbus import ModbusGatewaySim
-from pydantic import JsonValue
 
 import synnax as sy
 from tests.console.device.connect_network import NETWORK
@@ -21,7 +20,7 @@ from x import random_name
 class ConnectGateway(ModbusCase):
     """Connect a unit behind a Modbus gateway with the unit, byte order, and timing
     settings of the connect form. The Driver checks the unit before the Console saves
-    the device, then counts its requests in the diagnostics tab."""
+    the server, then counts its requests in the diagnostics tab."""
 
     sim_classes = [ModbusGatewaySim]
 
@@ -49,7 +48,7 @@ class ConnectGateway(ModbusCase):
         self.assert_connect_failed(name)
 
     def test_connect_unit(self, name: str) -> None:
-        """Unit 2 answers, and the device keeps the unit, byte order, and timeout."""
+        """Unit 2 answers, and the server keeps the unit, byte order, and timeout."""
         self.log("Testing: Connect unit 2 with its settings")
         devices = self.console.devices
         layout = self.console.layout
@@ -61,16 +60,17 @@ class ConnectGateway(ModbusCase):
             name=name, host=ModbusGatewaySim.host, port=ModbusGatewaySim.port
         )
         devices.modal.wait_for(state="hidden", timeout=15000)
-        dev = self.client.devices.retrieve(name=name)
-        self.track_test_devices([dev])
-        connection = sy.device.ensure_object(dev.properties, "connection")
-        expected: dict[str, JsonValue] = {
+        server = self.client.modbus.servers.retrieve(name=name)
+        self.track_test_modbus_servers([server.key])
+        connection = server.connection
+        assert isinstance(connection, sy.modbus.server.TCPConnection), connection
+        expected: dict[str, object] = {
             "unit_id": 2,
-            "swap_bytes": False,
-            "swap_words": True,
-            "timeout_ms": 300,
+            "bytes_swapped": False,
+            "words_swapped": True,
+            "timeout": 300 * sy.TimeSpan.MILLISECOND,
         }
-        stored = {k: connection.get(k) for k in expected}
+        stored = {k: getattr(connection, k) for k in expected}
         assert stored == expected, f"'{name}' should store {expected}, got {stored}"
 
     def test_diagnostics(self, name: str) -> None:
@@ -91,12 +91,12 @@ class ConnectGateway(ModbusCase):
         layout.close_modal(layout.MODAL_SELECTOR)
 
     def wait_for_stats(self, name: str) -> None:
-        """Wait for the Driver to report the counters of a device in its status."""
+        """Wait for the Driver to report the counters of a server in its status."""
 
         def reported() -> bool | None:
-            dev = self.client.devices.retrieve(name=name, include_status=True)
-            details = None if dev.status is None else dev.status.details
-            return True if details is not None and details.data is not None else None
+            server = self.client.modbus.servers.retrieve(name=name, include_status=True)
+            details = None if server.status is None else server.status.details
+            return True if details is not None and details.stats is not None else None
 
         if sy.poll(reported, timeout=15, interval=0.5) is None:
             raise AssertionError(f"'{name}' should report its request counters")

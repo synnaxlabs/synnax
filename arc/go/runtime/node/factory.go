@@ -40,8 +40,8 @@ type Factory interface {
 }
 
 // moduleNamer is an optional interface for a factory that belongs to a module (e.g.
-// "time"). The CompoundFactory gives such a factory only the node types that the
-// module qualifies, such as "time.interval", with the module prefix removed.
+// "time"). The CompoundFactory gives such a factory only the node types that the module
+// qualifies, such as "time.interval", with the module prefix removed.
 type moduleNamer interface{ ModuleName() string }
 
 // bareNamer is an optional interface for a module factory that also creates nodes of

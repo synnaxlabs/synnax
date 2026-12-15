@@ -19,6 +19,7 @@ import (
 	"github.com/onsi/gomega"
 	disttestutil "github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	calcgraph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
@@ -32,6 +33,7 @@ import (
 	"github.com/synnaxlabs/x/confluence"
 	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/signal"
+	telemtestutil "github.com/synnaxlabs/x/telem/testutil"
 	"github.com/synnaxlabs/x/testutil"
 )
 
@@ -48,8 +50,8 @@ type Signals struct {
 	Channel *channel.Service
 	// Framer streams the change channels.
 	Framer *framer.Service
-	// Provider publishes the changes of the service under test. It writes nothing
-	// until Run.
+	// Provider publishes the changes of the service under test. It writes nothing until
+	// Run.
 	Provider *signals.Provider
 }
 
@@ -84,16 +86,26 @@ func OpenSignals(ctx context.Context) *Signals {
 		Status:  stat,
 		Group:   groups,
 	}))
+	calcSvc := testutil.MustOpen(calculation.OpenService(
+		ctx,
+		calculation.ServiceConfig{
+			DB:      node.DB,
+			Channel: channelSvc,
+			Framer:  node.Framer,
+		},
+	))
 	graph := testutil.MustOpen(calcgraph.Open(ctx, calcgraph.Config{
-		DB:      node.DB,
-		Channel: channelSvc,
-		Status:  stat,
-		Group:   groups,
+		DB:          node.DB,
+		Calculation: calcSvc,
+		Channel:     channelSvc,
+		Status:      stat,
+		Group:       groups,
 	}))
 	framerSvc := testutil.MustOpen(framer.OpenService(ctx, framer.ServiceConfig{
 		DB:           node.DB,
 		Framer:       node.Framer,
 		Channel:      channelSvc,
+		Calculation:  calcSvc,
 		ChannelGraph: graph,
 	}))
 	provider := testutil.MustSucceed(signals.New(signals.Config{
@@ -154,7 +166,7 @@ func ReceiveJSON[T any](responses confluence.Outlet[framer.StreamerResponse]) T 
 	var res framer.StreamerResponse
 	gomega.Eventually(responses.Outlet(), 5*time.Second).Should(gomega.Receive(&res))
 	var v T
-	for sample := range res.Frame.SeriesAt(0).Samples() {
+	for sample := range telemtestutil.SeriesAt(res.Frame, 0).Samples() {
 		gomega.Expect(json.Unmarshal(sample, &v)).To(gomega.Succeed())
 	}
 	return v
@@ -178,8 +190,38 @@ func ReceiveDeletedKeys(
 	var res framer.StreamerResponse
 	gomega.Eventually(responses.Outlet(), 5*time.Second).Should(gomega.Receive(&res))
 	var keys []uuid.UUID
-	for sample := range res.Frame.SeriesAt(0).Samples() {
+	for sample := range telemtestutil.SeriesAt(res.Frame, 0).Samples() {
 		keys = append(keys, uuid.UUID(sample))
 	}
 	return keys
+}
+
+// ExpectDispatchedActions expects acts, an action channel, to carry the create of the
+// entry with key, nothing for a rename to an empty name, and the batch of a valid
+// rename with the dispatch key dk-1. rename sets the name of the entry with the
+// dispatch key dk-1.
+func ExpectDispatchedActions(
+	acts confluence.Outlet[framer.StreamerResponse],
+	key uuid.UUID,
+	rename func(name string) error,
+) {
+	ginkgo.GinkgoHelper()
+	type batch struct {
+		Key         uuid.UUID `json:"key"`
+		DispatchKey string    `json:"dispatch_key"`
+		Actions     []struct {
+			Type string `json:"type"`
+		} `json:"actions"`
+	}
+	created := ReceiveJSON[batch](acts)
+	gomega.Expect(created.Key).To(gomega.Equal(key))
+	gomega.Expect(created.Actions).To(gomega.HaveLen(1))
+	gomega.Expect(created.Actions[0].Type).To(gomega.Equal("create"))
+	gomega.Expect(rename("")).To(gomega.MatchError(gomega.ContainSubstring("name")))
+	gomega.Consistently(acts.Outlet(), 500*time.Millisecond).
+		ShouldNot(gomega.Receive())
+	gomega.Expect(rename("Renamed")).To(gomega.Succeed())
+	applied := ReceiveJSON[batch](acts)
+	gomega.Expect(applied.Key).To(gomega.Equal(key))
+	gomega.Expect(applied.DispatchKey).To(gomega.Equal("dk-1"))
 }

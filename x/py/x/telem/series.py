@@ -49,12 +49,19 @@ from x.telem.data_type import CrudeDataType, DataType
 from x.telem.size import Size
 from x.telem.time_range import TimeRange
 from x.telem.time_span import TimeSpan
-from x.telem.timestamp import TimeStamp
+from x.telem.timestamp import Timestamp
 
 _VARIABLE_LENGTH_PREFIX_SIZE = 4
+# NumPy wraps a datetime64 of these units that overflows nanoseconds instead of raising:
+# years and months in every release, and each unit coarser than nanoseconds before 2.5.
+_WRAPPING_UNITS = (
+    {"Y", "M"}
+    if np.lib.NumpyVersion(np.__version__) >= "2.5.0"
+    else {"Y", "M", "W", "D", "h", "m", "s", "ms", "us"}
+)
 
 SampleValue: TypeAlias = (
-    np.number | np.bool_ | uuid.UUID | TimeStamp | bytes | JsonValue
+    np.number | np.bool_ | uuid.UUID | Timestamp | bytes | JsonValue
 )
 """A sample of a series whose data type is known only at runtime."""
 
@@ -72,7 +79,7 @@ def _encode_samples(samples: list[Any], data_type: DataType) -> bytes:
     if data_type == DataType.STRING:
         return _encode_variable([str(d).encode("utf-8") for d in samples])
     if data_type == DataType.TIMESTAMP:
-        return np.array([TimeStamp(d) for d in samples], dtype=np.int64).tobytes()
+        return np.array([Timestamp(d) for d in samples], dtype=np.int64).tobytes()
     if data_type == DataType.UUID:
         uuids = [d for d in samples if isinstance(d, uuid.UUID)]
         if len(uuids) != len(samples):
@@ -125,15 +132,15 @@ class _NumericCodec[N: np.number | np.bool_]:
         return iter(samples)
 
 
-class _TimeStampCodec:
-    def get(self, data: bytes, index: int) -> TimeStamp:
-        return TimeStamp(np.frombuffer(data, np.int64)[index])
+class _TimestampCodec:
+    def get(self, data: bytes, index: int) -> Timestamp:
+        return Timestamp(np.frombuffer(data, np.int64)[index])
 
-    def iter(self, data: bytes) -> Iterator[TimeStamp]:
+    def iter(self, data: bytes) -> Iterator[Timestamp]:
         samples: np.ndarray[tuple[int], np.dtype[np.int64]] = np.frombuffer(
             data, np.int64
         )
-        return (TimeStamp(s) for s in samples)
+        return (Timestamp(s) for s in samples)
 
 
 class _UUIDCodec:
@@ -185,7 +192,7 @@ _CODECS: dict[DataType, _Codec[SampleValue]] = {
     DataType.UINT16: _NumericCodec(np.uint16),
     DataType.UINT8: _NumericCodec(np.uint8),
     DataType.BOOLEAN: _NumericCodec(np.bool_),
-    DataType.TIMESTAMP: _TimeStampCodec(),
+    DataType.TIMESTAMP: _TimestampCodec(),
     DataType.UUID: _UUIDCodec(),
     DataType.STRING: _VariableCodec(_decode_string),
     DataType.JSON: _VariableCodec(_JSON.validate_json),
@@ -204,7 +211,7 @@ _SAMPLE_TYPES: dict[DataType, type] = {
     DataType.UINT16: np.uint16,
     DataType.UINT8: np.uint8,
     DataType.BOOLEAN: np.bool_,
-    DataType.TIMESTAMP: TimeStamp,
+    DataType.TIMESTAMP: Timestamp,
     DataType.UUID: uuid.UUID,
     DataType.STRING: str,
     DataType.BYTES: bytes,
@@ -322,7 +329,7 @@ class Series[T: SampleValue = SampleValue](ArrayOperators):
             data_type = DataType(data_type)
         align = None if alignment is None else Alignment(alignment)
         if isinstance(
-            data, (TimeStamp, int, float, np.number, np.bool_, np.datetime64)
+            data, (Timestamp, int, float, np.number, np.bool_, np.datetime64)
         ):
             data_type = data_type or DataType(data)
             data_ = _encode_samples([data], data_type)
@@ -372,7 +379,7 @@ class Series[T: SampleValue = SampleValue](ArrayOperators):
             else:
                 data_type = data_type or DataType(arr.dtype)
                 if arr.dtype.kind == "M":
-                    arr = arr.astype("datetime64[ns]")
+                    arr = _to_nanoseconds(arr)
                 if data_type.has_np:
                     data_ = arr.astype(data_type.np).tobytes()
                 else:
@@ -436,7 +443,7 @@ class Series[T: SampleValue = SampleValue](ArrayOperators):
     def as_[U: SampleValue](self, sample_type: type[U]) -> Series[U]:
         """Narrows the sample type of the Series.
 
-        :param sample_type: The type of each sample, such as np.float64, TimeStamp,
+        :param sample_type: The type of each sample, such as np.float64, Timestamp,
             str, bytes, or uuid.UUID.
         :returns: The same Series, typed to hold samples of sample_type.
         :raises TypeError: If the data type of the Series does not hold samples of
@@ -617,6 +624,15 @@ def _from_pandas(data: pd.Series) -> tuple[np.ndarray, DataType | None]:
     return data.to_numpy(dtype=object), None
 
 
+def _to_nanoseconds(arr: np.ndarray) -> np.ndarray:
+    out = arr.astype("datetime64[ns]")
+    if np.datetime_data(arr.dtype)[0] in _WRAPPING_UNITS:
+        present = ~np.isnat(arr)
+        if (out[present].astype(arr.dtype) != arr[present]).any():
+            raise OverflowError("Overflow when converting between datetime64 units")
+    return out
+
+
 def _missing_values(data: object) -> ValueError:
     if not _is_pandas_series(data):
         return ValueError("[Series] - array has missing values")
@@ -662,7 +678,7 @@ CrudeSample: TypeAlias = (
     | dict[str, Any]
     | float
     | int
-    | TimeStamp
+    | Timestamp
 )
 """A single sample that a Series can be built from."""
 
@@ -674,8 +690,22 @@ _CrudeSampleList: TypeAlias = (
     | list[bytes]
     | list[dict[str, Any]]
     | list[uuid.UUID]
-    | list[TimeStamp]
+    | list[Timestamp]
     | list[np.datetime64]
+    # list is invariant, so each NumPy scalar type that DataType supports needs its
+    # own member. list[np.number] takes a typed list that mixes them.
+    | list[np.float64]
+    | list[np.float32]
+    | list[np.int64]
+    | list[np.int32]
+    | list[np.int16]
+    | list[np.int8]
+    | list[np.uint64]
+    | list[np.uint32]
+    | list[np.uint16]
+    | list[np.uint8]
+    | list[np.bool_]
+    | list[np.number[Any]]
 )
 
 type CrudeSeries = (
@@ -727,7 +757,7 @@ class MultiSeries[T: SampleValue = SampleValue](ArrayOperators):
     def as_[U: SampleValue](self, sample_type: type[U]) -> MultiSeries[U]:
         """Narrows the sample type of the MultiSeries.
 
-        :param sample_type: The type of each sample, such as np.float64, TimeStamp,
+        :param sample_type: The type of each sample, such as np.float64, Timestamp,
             str, bytes, or uuid.UUID.
         :returns: A MultiSeries of the same series, typed to hold samples of
             sample_type.
@@ -752,7 +782,7 @@ class MultiSeries[T: SampleValue = SampleValue](ArrayOperators):
             end = start + len(s)
             pre_alloc[start:end] = s.__array__(dtype=target_dtype)
             start = end
-        # copy is implicitly handled since we're creating a new array
+        # The result is a new array, so it is always a copy.
         return pre_alloc
 
     @deprecate_positional("copy")

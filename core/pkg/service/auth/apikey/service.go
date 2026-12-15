@@ -13,8 +13,8 @@
 package apikey
 
 import (
+	"bytes"
 	"context"
-	"crypto/subtle"
 	"uuid"
 
 	"github.com/synnaxlabs/alamos"
@@ -42,6 +42,10 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL] - Defaults to the system clock.
 	Clock xtime.Clock
+	// MaxLifetime is the longest lifetime of a key that a client creates.
+	//
+	// [OPTIONAL] - Defaults to zero, which means no limit.
+	MaxLifetime telem.TimeSpan
 	// Instrumentation is for logging, tracing, metrics, etc.
 	//
 	// [OPTIONAL] - Defaults to noop instrumentation.
@@ -55,12 +59,13 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	c.DB = override.Nil(c.DB, other.DB)
 	c.Clock = override.Nil(c.Clock, other.Clock)
+	c.MaxLifetime = override.Numeric(c.MaxLifetime, other.MaxLifetime)
 	return c
 }
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("apikey")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("clock", c.Clock)
 	return v.Error()
@@ -87,6 +92,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 		Indexes:         s.indexes.all(),
 		References:      s.indexes.references(),
 		Migrations:      versions.Migrations,
+		IdempotencyData: true,
 		Instrumentation: cfg.Instrumentation,
 	}); err != nil {
 		return nil, err
@@ -96,6 +102,9 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 
 // Close closes the service and releases its resources.
 func (s *Service) Close() error { return s.table.Close() }
+
+// Idempotency returns the idempotency index of API keys.
+func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] { return s.table.Idempotency() }
 
 // NewRetrieve opens a query for stored API keys.
 func (s *Service) NewRetrieve() Retrieve {
@@ -109,12 +118,61 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 
 func (s *Service) now() telem.TimeStamp { return telem.NewTimeStamp(s.cfg.Clock.Now()) }
 
-func (s *Service) expired(k APIKey) bool {
+// MaxLifetime returns the longest lifetime of a key that a client creates, or zero when
+// there is no limit.
+func (s *Service) MaxLifetime() telem.TimeSpan { return s.cfg.MaxLifetime }
+
+// Expires returns when a key created now with expiry stops logging in. An expiry with
+// no variant is the longest one. It returns a validation error when a lifetime is not
+// positive, a time is not in the future, or either is past the maximum lifetime.
+func (s *Service) Expires(expiry Expiry) (telem.TimeStamp, error) {
+	now := s.now()
+	maxLifetime := s.cfg.MaxLifetime
+	capped := maxLifetime > 0
+	v := validate.New()
+	switch e := expiry.Variant.(type) {
+	case nil, LongestExpiry:
+		if !capped {
+			return telem.TimeStampMax, nil
+		}
+		return now.Add(maxLifetime), nil
+	case LifetimeExpiry:
+		v.Ternary("expiry.value", e.Value <= 0, "must be positive")
+		v.Ternaryf(
+			"expiry.value",
+			capped && e.Value > maxLifetime,
+			"must be at most %s",
+			maxLifetime,
+		)
+		if err := v.Error(); err != nil {
+			return 0, err
+		}
+		return now.Add(e.Value), nil
+	case AtExpiry:
+		v.Ternary("expiry.value", e.Value <= now, "must be in the future")
+		v.Ternaryf(
+			"expiry.value",
+			capped && e.Value > now.Add(maxLifetime),
+			"must be at most %s from now",
+			maxLifetime,
+		)
+		if err := v.Error(); err != nil {
+			return 0, err
+		}
+		return e.Value, nil
+	default:
+		panic(errors.Newf("api_key: unknown expiry %T", e))
+	}
+}
+
+// Expired reports whether k has expired by the clock of the service.
+func (s *Service) Expired(k APIKey) bool {
 	return s.now() >= k.Expires
 }
 
 // Authenticate implements [auth.Authenticator]. A malformed key, an unknown key, a
-// wrong secret, and an expired key all return [auth.ErrInvalidCredentials].
+// wrong secret, and an expired key all return [auth.ErrInvalidCredentials]. It stores
+// the SHA-384 hash in place of a SHA-256 hash from an earlier release.
 func (s *Service) Authenticate(
 	ctx context.Context,
 	proof auth.Proof,
@@ -130,7 +188,7 @@ func (s *Service) Authenticate(
 	if err := creds.Validate(); err != nil {
 		return auth.Identity{}, err
 	}
-	key, hash, err := auth.ParseToken(prefix, creds.Key)
+	key, secret, err := auth.ParseToken(prefix, creds.Key)
 	if err != nil {
 		return auth.Identity{}, auth.ErrInvalidCredentials
 	}
@@ -143,20 +201,43 @@ func (s *Service) Authenticate(
 		}
 		return auth.Identity{}, err
 	}
-	if subtle.ConstantTimeCompare(k.Hash, hash) != 1 {
+	match, stale := auth.MatchSecret(k.Hash, secret)
+	if !match {
 		return auth.Identity{}, auth.ErrInvalidCredentials
 	}
-	if s.expired(k) {
+	if s.Expired(k) {
 		return auth.Identity{}, errors.Wrap(
 			auth.ErrInvalidCredentials,
 			"API key expired",
 		)
+	}
+	if stale {
+		if err = s.rehash(ctx, key, k.Hash, secret); err != nil {
+			return auth.Identity{}, err
+		}
 	}
 	return auth.Identity{
 		Subject:    k.Subject,
 		Credential: k.Key,
 		Version:    k.Created,
 	}, nil
+}
+
+// rehash stores the current hash of secret for the key, unless its hash changed after
+// the check.
+func (s *Service) rehash(ctx context.Context, key Key, checked, secret []byte) error {
+	hash := auth.HashSecret(secret)
+	return s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
+		return s.table.NewUpdate().
+			Where(gorp.MatchKeys[Key, APIKey](key)).
+			Change(func(_ gorp.Context, k APIKey) APIKey {
+				if bytes.Equal(k.Hash, checked) {
+					k.Hash = hash
+				}
+				return k
+			}).
+			Exec(ctx, tx)
+	})
 }
 
 // Version implements [auth.Authenticator]. An API key keeps one version for life. An
@@ -173,7 +254,7 @@ func (s *Service) Version(
 		Exec(ctx, snap); err != nil {
 		return 0, err
 	}
-	if s.expired(k) {
+	if s.Expired(k) {
 		return 0, errors.Wrapf(auth.ErrInvalidCredentials, "API key %s expired", k.Key)
 	}
 	return k.Created, nil

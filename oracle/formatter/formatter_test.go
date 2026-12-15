@@ -14,7 +14,10 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/oracle/analyzer"
 	"github.com/synnaxlabs/oracle/formatter"
+	"github.com/synnaxlabs/oracle/resolution"
+	"github.com/synnaxlabs/oracle/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -384,6 +387,62 @@ var _ = Describe("Format", func() {
 			marshalIdx := strings.Index(result, "@go marshal")
 			Expect(migrateIdx).To(BeNumerically("<", marshalIdx))
 		})
+
+		It("should keep the value that the later of two lines sets", func() {
+			source := "A struct {\n    key uuid @key\n\n    @go output \"a\"\n" +
+				"    @go {\n        name \"B\"\n        output \"b\"\n    }\n}\n"
+			output := func(source string) string {
+				GinkgoHelper()
+				loader := testutil.NewMockFileLoader().Add("t", source)
+				table, diag := analyzer.Analyze([]string{"t"}, loader, nil)
+				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				expr := MustBeOk(
+					table.MustGet("t.A").Domains["go"].Expressions.Find("output"),
+				)
+				return expr.Values[0].StringValue
+			}
+			Expect(output(source)).To(Equal("b"))
+			Expect(output(format(source))).To(Equal("b"))
+		})
+
+		It("should keep both values of two enum member lines of one domain", func() {
+			source := "A enum {\n    x = 1 {\n        @go output \"a\"\n" +
+				"        @go {\n            name \"B\"\n        }\n    }\n}\n"
+			values := func(source string) []string {
+				GinkgoHelper()
+				loader := testutil.NewMockFileLoader().Add("t", source)
+				table, diag := analyzer.Analyze([]string{"t"}, loader, nil)
+				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				form, ok := table.MustGet("t.A").Form.(resolution.EnumForm)
+				Expect(ok).To(BeTrue())
+				dom := form.Values[0].Domains["go"]
+				names := []string{"output", "name"}
+				out := make([]string, 0, len(names))
+				for _, name := range names {
+					expr := MustBeOk(dom.Expressions.Find(name))
+					out = append(out, expr.Values[0].StringValue)
+				}
+				return out
+			}
+			Expect(values(source)).To(Equal([]string{"a", "B"}))
+			Expect(values(format(source))).To(Equal([]string{"a", "B"}))
+		})
+
+		DescribeTable("should keep source order when two lines set one expression",
+			func(source string) {
+				Expect(format(source)).To(Equal(source))
+			},
+			Entry(
+				"of a struct",
+				"A struct {\n    @go output \"a\"\n    @go {\n        name \"B\"\n"+
+					"        output \"b\"\n    }\n}\n",
+			),
+			Entry(
+				"of a field",
+				"A struct {\n    x int32 {\n        @doc value \"a\"\n        @doc {\n"+
+					"            name \"B\"\n            value \"b\"\n        }\n    }\n}\n",
+			),
+		)
 	})
 
 	Describe("Type Definitions", func() {
@@ -483,6 +542,52 @@ var _ = Describe("Format", func() {
 			))
 		})
 
+		DescribeTable("should keep a comment inside a list",
+			func(source string) {
+				Expect(format(source)).To(Equal(source))
+			},
+			Entry("type parameters", "A struct<\n    // k\n    K,\n    V\n> {}\n"),
+			Entry(
+				"type parameters before the closing bracket",
+				"A struct<\n    K,\n    V\n    // v\n> {}\n",
+			),
+			Entry("struct extends", "A struct extends B,\n    // c\n    C {}\n"),
+			Entry("enum extends", "A enum extends B,\n    // c\n    C {}\n"),
+			Entry(
+				"union extends",
+				"A union on type extends B,\n    // c\n    C {\n    b B\n}\n",
+			),
+			Entry(
+				"action extends",
+				"A struct {\n    action Run extends B,\n        // c\n        C {}\n}\n",
+			),
+			Entry(
+				"inline variant extends",
+				"A union on type {\n    b extends B,\n        // c\n        C {}\n}\n",
+			),
+			Entry(
+				"array default",
+				"A struct {\n    x int32[] = [\n        1,\n        // two\n        2\n    ]\n}\n",
+			),
+			Entry(
+				"array default before the closing bracket",
+				"A struct {\n    x int32[] = [\n        1\n        // end\n    ]\n}\n",
+			),
+			Entry(
+				"struct default",
+				"A struct {\n    p P = {\n        // x\n        x = 1,\n        y = 2\n    }\n}\n",
+			),
+			Entry(
+				"struct default before the closing brace",
+				"A struct {\n    p P = {\n        x = 1\n        // end\n    }\n}\n",
+			),
+			Entry(
+				"nested default",
+				"A struct {\n    p P[] = [\n        {\n            // x\n            x = 1\n"+
+					"        }\n    ]\n}\n",
+			),
+		)
+
 		DescribeTable("should keep a comment before a closing brace",
 			func(source string) {
 				Expect(format(source)).To(Equal(source))
@@ -532,6 +637,47 @@ var _ = Describe("Format", func() {
 			),
 			Entry("empty filter", "A filter B {\n    // c\n}\n"),
 		)
+
+		DescribeTable(
+			"should keep a comment inside a domain block",
+			func(source string) {
+				Expect(format(source)).To(Equal(source))
+			},
+			Entry(
+				"before an expression",
+				"A struct {\n    @go {\n        output \"x\"\n        // c\n"+
+					"        omit\n    }\n}\n",
+			),
+			Entry(
+				"before the closing brace",
+				"A struct {\n    @go {\n        output \"x\"\n        omit\n"+
+					"        // c\n    }\n}\n",
+			),
+			Entry(
+				"of one expression",
+				"A struct {\n    @go {\n        // c\n        output \"x\"\n    }\n}\n",
+			),
+			Entry(
+				"with no expressions",
+				"A struct {\n    @go {\n        // c\n    }\n}\n",
+			),
+			Entry("of a file domain", "@go {\n    // c\n    output \"x\"\n}\n"),
+			Entry(
+				"of an inline field domain",
+				"A struct {\n    x int32 {\n        @validate {\n            // c\n"+
+					"            required\n        }\n    }\n}\n",
+			),
+		)
+
+		It("should keep a comment in an inline field domain block", func() {
+			Expect(format(
+				"A struct {\n    x int32 @validate {\n        // c\n" +
+					"        required\n    }\n}\n",
+			)).To(Equal(
+				"A struct {\n    x int32 {\n        @validate {\n            // c\n" +
+					"            required\n        }\n    }\n}\n",
+			))
+		})
 
 		It("should keep a comment at the end of the file", func() {
 			source := "A struct {}\n\n// c\n"

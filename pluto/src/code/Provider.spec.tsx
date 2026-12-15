@@ -21,9 +21,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Code } from "@/code";
 
-const { initialize, registerLinkOpener } = vi.hoisted(() => ({
+const { initialize, registerLinkOpener, registerExtension } = vi.hoisted(() => ({
   initialize: vi.fn(),
   registerLinkOpener: vi.fn(),
+  registerExtension: vi.fn((_: { name: string }) => ({
+    registerFileUrl: () => {},
+    whenReady: async () => {},
+  })),
 }));
 
 // The real runtime does not load in jsdom, so each module the bootstrap imports is a
@@ -37,12 +41,30 @@ vi.mock("@codingame/monaco-vscode-api", () => ({
 }));
 vi.mock("@codingame/monaco-vscode-api/extensions", () => ({
   ExtensionHostKind: { LocalProcess: 1 },
-  registerExtension: () => ({ registerFileUrl: () => {}, whenReady: async () => {} }),
+  registerExtension,
 }));
+// An editor with only the surface that Code.Editor drives when it opens.
+const createEditor = (container: HTMLElement) => {
+  const widgets = document.createElement("div");
+  widgets.className = "overflowingContentWidgets";
+  container.append(widgets);
+  const disposable = { dispose: () => {} };
+  return {
+    getDomNode: () => container,
+    getModel: () => null,
+    getPosition: () => null,
+    onDidChangeModelContent: () => disposable,
+    onDidChangeCursorPosition: () => disposable,
+    onContextMenu: () => disposable,
+    dispose: () => {},
+  };
+};
 vi.mock("@codingame/monaco-vscode-editor-api", () => ({
   editor: {
     registerLinkOpener,
     addKeybindingRules: () => ({ dispose: () => {} }),
+    create: createEditor,
+    setTheme: () => {},
   },
 }));
 vi.mock("@codingame/monaco-vscode-extension-api/localExtensionHost", () => ({}));
@@ -79,6 +101,7 @@ describe("Code", () => {
     vi.resetModules();
     initialize.mockClear();
     registerLinkOpener.mockClear();
+    registerExtension.mockClear();
   });
 
   afterEach(() => {
@@ -168,6 +191,65 @@ describe("Code", () => {
         ),
       );
       await waitFor(() => expect(languageServer).toHaveBeenCalledOnce());
+    });
+
+    it("should start Monaco again when an editor reloads after a failed start", async () => {
+      // The boundary logs the failed start.
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      initialize.mockRejectedValueOnce(new Error("failed to load a chunk"));
+      const { Provider, Editor } = await loadProvider();
+      await act(async () =>
+        render(
+          <Provider>
+            <Editor language="test" />
+          </Provider>,
+        ),
+      );
+      const reload = await screen.findByText("Reload");
+      expect(initialize).toHaveBeenCalledOnce();
+      await act(async () => reload.click());
+      await waitFor(() => expect(initialize).toHaveBeenCalledTimes(2));
+      expect(await screen.findByRole("textbox")).toBeDefined();
+    });
+
+    it("should run only the failed steps when an editor reloads after a failed start", async () => {
+      // The boundary logs the failed start.
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const language: Code.Language = {
+        name: "test",
+        configuration: "{}",
+        grammar: { scopeName: "source.test", raw: "{}" },
+      };
+      const other: Code.Language = { ...language, name: "other" };
+      registerExtension
+        .mockImplementationOnce(() => ({
+          registerFileUrl: () => {},
+          whenReady: async () => {},
+        }))
+        .mockImplementationOnce(() => ({
+          registerFileUrl: () => {},
+          whenReady: async () => {
+            throw new Error("failed to register a language");
+          },
+        }));
+      const { Provider, Editor } = await loadProvider();
+      await act(async () =>
+        render(
+          <Provider languages={[language, other]}>
+            <Editor language="test" />
+          </Provider>,
+        ),
+      );
+      const reload = await screen.findByText("Reload");
+      await act(async () => reload.click());
+      expect(await screen.findByRole("textbox")).toBeDefined();
+      expect(initialize).toHaveBeenCalledOnce();
+      expect(registerExtension).toHaveBeenCalledTimes(3);
+      expect(registerExtension.mock.calls.map(([e]) => e.name)).toEqual([
+        "test-language",
+        "other-language",
+        "other-language",
+      ]);
     });
 
     describe("openLink", () => {

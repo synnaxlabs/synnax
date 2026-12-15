@@ -176,6 +176,107 @@ var _ = Describe("@ref", func() {
 		},
 	)
 
+	It("Should alias two referenced packages that share one name", func() {
+		loader.Add("schemas/bus", `
+			@go output "core/pkg/service/bus"
+
+			Key = uuid
+
+			Bus struct {
+				key Key {
+					@key
+				}
+				@resource type "bus"
+			}
+		`)
+		loader.Add("schemas/can_bus", `
+			@go output "core/pkg/service/can/bus"
+
+			Key = uuid
+
+			Bus struct {
+				key Key {
+					@key
+				}
+				@resource type "can_bus"
+			}
+		`)
+		resp := MustGenerate(`
+			import "schemas/bus"
+			import "schemas/can_bus"
+
+			@go output "core/pkg/service/can"
+
+			Key = uuid
+
+			Config struct {
+				key    Key {
+					@key
+				}
+				shared bus.Key @ref on_delete restrict @ref kind use
+				can    can_bus.Key @ref on_delete restrict @ref kind use
+				@resource type "can_config"
+				@retrieve
+			}
+		`, "can", loader, p)
+		ExpectContent(resp, "retrieve.gen.go").
+			ToContain(
+				`servicebus "github.com/synnaxlabs/synnax/core/pkg/service/bus"`,
+				`canbus "github.com/synnaxlabs/synnax/core/pkg/service/can/bus"`,
+				"gorp.KeyReferenceConfig[Key, Config, servicebus.Key]",
+				"gorp.KeyReferenceConfig[Key, Config, canbus.Key]",
+			)
+	})
+
+	It("Should refuse two referenced packages that share their name and their "+
+		"parent's name", func() {
+		loader.Add("schemas/one_bus", `
+			@go output "core/pkg/service/one/bus"
+
+			Key = uuid
+
+			Bus struct {
+				key Key {
+					@key
+				}
+				@resource type "one_bus"
+			}
+		`)
+		loader.Add("schemas/other_bus", `
+			@go output "core/pkg/distribution/one/bus"
+
+			Key = uuid
+
+			Bus struct {
+				key Key {
+					@key
+				}
+				@resource type "other_bus"
+			}
+		`)
+		req := MustGenerateRequest(`
+			import "schemas/one_bus"
+			import "schemas/other_bus"
+
+			@go output "core/pkg/service/can"
+
+			Key = uuid
+
+			Config struct {
+				key   Key {
+					@key
+				}
+				one   one_bus.Key @ref on_delete restrict @ref kind use
+				other other_bus.Key @ref on_delete restrict @ref kind use
+				@resource type "can_config"
+				@retrieve
+			}
+		`, "can", loader)
+		Expect(p.Generate(req)).Error().To(MatchError(ContainSubstring(
+			"unresolvable import alias conflicts",
+		)))
+	})
+
 	DescribeTable(
 		"Should declare the kind of a reference",
 		func(field, kind string) {
@@ -1639,6 +1740,28 @@ var _ = Describe("@ref", func() {
 				ToContain(
 					"if (gorp.Target{Table: string(v3.Type), Key: v3.Key}) == t {",
 					"delete(e.Inner.Owners, k2)",
+				)
+		})
+
+		It("Should detach a nested optional resource ID with code that parses", func() {
+			generate(`
+				Inner struct {
+					owner resource.ID? {
+						@ref {
+							on_delete detach
+							kind      use
+							types     rack
+						}
+					}
+				}
+			`, `
+				inner Inner
+				rack  rack.Key = 0 @ref on_delete restrict @ref kind use
+			`).
+				ToBeValidGoSource().
+				ToContain(
+					"if e.Inner.Owner != nil && (gorp.Target{Table: string((*e.Inner." +
+						"Owner).Type), Key: (*e.Inner.Owner).Key}) == t {",
 				)
 		})
 

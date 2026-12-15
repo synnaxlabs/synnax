@@ -76,6 +76,7 @@ from review import (
     actions,
     authority,
     carry,
+    comments,
     dismiss,
     dismiss_by_title,
     dismissals,
@@ -103,7 +104,8 @@ _HUNK = re.compile(r"(?m)^@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@")
 def claude(args: list[str], stdin: str, cwd: Path) -> Iterator[str]:
     with tempfile.TemporaryDirectory() as home, tempfile.TemporaryDirectory() as tools:
         mcp = Path(tools) / "mcp.json"
-        actions.config(mcp, os.environ)
+        record = Path(tools) / "calls"
+        actions.config(mcp, os.environ, record)
         args = [*args, "--mcp-config", str(mcp)]
         env = {
             "PATH": os.environ["PATH"],
@@ -131,6 +133,8 @@ def claude(args: list[str], stdin: str, cwd: Path) -> Iterator[str]:
             with contextlib.suppress(BrokenPipeError):
                 proc.stdin.close()
             yield from proc.stdout
+        calls = record.read_text() if record.exists() else "0"
+        print(f"The actions MCP server made {calls} gh calls.", file=sys.stderr)
         if proc.returncode:
             raise subprocess.CalledProcessError(proc.returncode, args)
 
@@ -181,7 +185,8 @@ def review(target: Target, path: Path, *, replay: bool) -> None:
     )
     # A replay of an old commit must not see the threads that came after it.
     found = [] if replay else threads(target, gh)
-    held = set() if replay else outside_findings(target, gh)
+    said = [] if replay else comments(target, gh)
+    held = set() if replay else outside_findings(target, gh, said=said)
     can = authority(target, gh)
     pr = PullRequest(
         number=target.pr,
@@ -190,8 +195,8 @@ def review(target: Target, path: Path, *, replay: bool) -> None:
         head=head,
         diff=diff,
         open={(th.path, th.title) for th in found if not th.resolved} | held,
-        dismissed=[] if replay else dismissals(target, gh, found, can),
-        replies=[] if replay else replies(target, gh, can),
+        dismissed=[] if replay else dismissals(target, gh, found, can, said=said),
+        replies=[] if replay else replies(target, gh, can, said=said),
         new=new,
         dropped=dropped,
         reviewed=since is not None or rewritten,

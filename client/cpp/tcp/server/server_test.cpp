@@ -58,18 +58,14 @@ TEST(Server, RoundTripsProto) {
     s.rack = 1;
     s.name = "Telemetry feed";
     s.address = x::net::Endpoint{.host = "10.0.0.5", .port = 5020};
-    const auto pb = ASSERT_NIL_P(s.to_proto());
-    const auto parsed = ASSERT_NIL_P(Server::from_proto(pb));
-    ASSERT_EQ(parsed.to_json(), s.to_json());
+    x::testutil::expect_proto_round_trip(s);
 }
 
 /// @brief it should round trip a filter tree through protobuf.
 TEST(Where, RoundTripsProto) {
     const auto where = (Where{.name = "Scale"} && Where{.rack = 1}) ||
                        !Where{.key = x::uuid::create()};
-    const auto pb = ASSERT_NIL_P(where.to_proto());
-    const auto parsed = ASSERT_NIL_P(Where::from_proto(pb));
-    ASSERT_EQ(parsed.to_json(), where.to_json());
+    x::testutil::expect_proto_round_trip(where);
 }
 
 /// @brief it should round trip a retrieve request with every option through protobuf.
@@ -84,9 +80,7 @@ TEST(RetrieveRequest, RoundTripsProto) {
             .include_status = true,
         }
     );
-    const auto pb = ASSERT_NIL_P(req.to_proto());
-    const auto parsed = ASSERT_NIL_P(RetrieveRequest::from_proto(pb));
-    ASSERT_EQ(parsed.to_json(), req.to_json());
+    x::testutil::expect_proto_round_trip(req);
 }
 
 /// @brief it should round trip a retrieve response with a status through protobuf.
@@ -103,9 +97,7 @@ TEST(RetrieveResponse, RoundTripsProto) {
     status.details = StatusDetails{.rack = 1, .server = s.key};
     s.status = status;
     const RetrieveResponse res{.servers = {s}, .seq = 7};
-    const auto pb = ASSERT_NIL_P(res.to_proto());
-    const auto parsed = ASSERT_NIL_P(RetrieveResponse::from_proto(pb));
-    ASSERT_EQ(parsed.to_json(), res.to_json());
+    x::testutil::expect_proto_round_trip(res);
 }
 
 /// @brief it should round trip a connected status through JSON and protobuf.

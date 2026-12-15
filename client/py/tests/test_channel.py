@@ -21,7 +21,7 @@ from synnax import schematic
 from synnax.channel.types_gen import RetrieveRequest, RetrieveResponse
 from tests.conftest import HOST, PORT
 from tests.user import create_user
-from x import control, filter, spatial
+from x import control, filter, net, spatial
 from x.strings import random_name
 from x.telem import seconds_linspace
 from x.testutil import assert_eventually, untyped
@@ -57,7 +57,7 @@ class TestChannel:
             )
 
     def test_create_index_no_data_type_provided(self, client: sy.Synnax) -> None:
-        """Should infer the data type as TimeStamp when creating an index channel
+        """Should infer the data type as Timestamp when creating an index channel
         without a data type
         """
         ch = client.channels.create(name=channel_name(), is_index=True)
@@ -257,6 +257,35 @@ class TestChannel:
         res = client.channels.retrieve(channel.key)
         assert res.expression == "return 1 + 1"
 
+    def test_retrieve_calculated(self, client: sy.Synnax) -> None:
+        """Should read a channel that a calculation writes as calculated, and a plain
+        virtual channel as not calculated."""
+        calculated = client.channels.create(
+            name=channel_name(),
+            data_type=sy.DataType.FLOAT32,
+            expression="return 1 + 1",
+        )
+        plain = client.channels.create(
+            name=channel_name(), data_type=sy.DataType.FLOAT32, virtual=True
+        )
+        assert client.channels.retrieve(calculated.key).calculated is True
+        assert client.channels.retrieve(plain.key).calculated is False
+        assert calculated.to_payload().calculated is True
+
+    def test_retrieve_calculated_without_calculation_key(
+        self, client: sy.Synnax
+    ) -> None:
+        """Should retrieve a calculated channel whose response holds the key of its
+        calculation, and keep the key off the channel."""
+        created = client.channels.create(
+            name=channel_name(),
+            data_type=sy.DataType.FLOAT32,
+            expression="return 1 + 1",
+        )
+        channel = client.channels.retrieve(created.key)
+        assert channel.calculated is True
+        assert not hasattr(channel, "calculation")
+
     def test_create_calculation_without_data_type(self, client: sy.Synnax) -> None:
         """Should derive the data type of a calculated channel created without one."""
         channel = client.channels.create(
@@ -271,30 +300,6 @@ class TestChannel:
         timestamp."""
         channel = client.channels.create(name=channel_name(), is_index=True)
         assert channel.data_type == sy.DataType.TIMESTAMP
-
-    def test_set_expression(self, client: sy.Synnax) -> None:
-        """Should set the expression of a calculated channel and infer its new data
-        type."""
-        ch = client.channels.create(
-            name=channel_name(),
-            data_type=sy.DataType.INT64,
-            expression="return 1 + 1",
-        )
-        client.channels.set_expression(ch.key, "return 1.5 * 2.0")
-        res = client.channels.retrieve(ch.key)
-        assert res.expression == "return 1.5 * 2.0"
-        assert res.data_type == sy.DataType.FLOAT64
-
-    def test_set_expression_not_calculated(self, client: sy.Synnax) -> None:
-        """Should refuse an expression for a channel that is not calculated."""
-        ch = client.channels.create(
-            name=channel_name(), data_type=sy.DataType.TIMESTAMP, is_index=True
-        )
-        with pytest.raises(
-            sy.ValidationError, match="only a calculated channel can change"
-        ):
-            client.channels.set_expression(ch.key, "return 1")
-        assert client.channels.retrieve(ch.key).expression == ""
 
     @pytest.mark.multi_node
     def test_create_with_leaseholder(self, client: sy.Synnax) -> None:
@@ -495,14 +500,13 @@ class TestChannel:
     ) -> None:
         """Should refuse deleting a channel that a task config names"""
         rack = client.racks.create(name=channel_name())
-        device = client.devices.create(
-            sy.Device(
-                key=channel_name(),
-                name="plc",
+        device = client.modbus.servers.create(
+            sy.modbus.server.Server(
                 rack=rack.key,
-                location="127.0.0.1:502",
-                make="modbus",
-                model="modbus",
+                name="plc",
+                connection=sy.modbus.server.TCPConnection(
+                    address=net.Address(host="127.0.0.1")
+                ),
             )
         )
         task = client.tasks.create(
@@ -510,7 +514,7 @@ class TestChannel:
             type="modbus_read",
             rack=rack.key,
             config={
-                "device": device.key,
+                "device": str(device.key),
                 "channels": [
                     {"type": "coil", "key": "coil", "channel": virtual_channel.key}
                 ],
@@ -742,7 +746,7 @@ class TestChannel:
         )
         reset_channel = client.channels.create(
             name=channel_name(),
-            data_type=sy.DataType.UINT8,
+            data_type=sy.DataType.BOOLEAN,
             index=idx_ch.key,
         )
 
@@ -1159,7 +1163,7 @@ class TestChannelRetrieveAccess:
         username = str(uuid4())
         create_user(client, username, "retrieve", role.key)
         return sy.Synnax(
-            host=HOST, port=PORT, username=username, password="retrieve", secure=False
+            host=HOST, port=PORT, username=username, password="retrieve", insecure=True
         )
 
     @pytest.mark.parametrize("hidden_by", ["key", "path"])
@@ -1221,6 +1225,27 @@ class TestChannelGroup:
         )
         assert ch.group == g.key
         assert [c.key for c in client.channels.retrieve(groups=[g.key])] == [ch.key]
+
+    def test_retrieve_within(self, client: sy.Synnax) -> None:
+        """Should retrieve the channels in a group and in the groups under it, and
+        leave out the channels beside it."""
+        top = client.groups.create(channel_name(), scope="channel")
+        child = client.groups.create(
+            channel_name(), parent=sy.group.resource_id(top.key)
+        )
+        beside = client.groups.create(channel_name(), scope="channel")
+        direct, nested, _ = (
+            client.channels.create(
+                name=channel_name(),
+                data_type=sy.DataType.FLOAT32,
+                virtual=True,
+                group=g.key,
+            )
+            for g in (top, child, beside)
+        )
+        got = client.channels.retrieve(within=top.key)
+        assert sorted(c.key for c in got) == sorted([direct.key, nested.key])
+        assert [c.key for c in client.channels.retrieve(groups=top.key)] == [direct.key]
 
     def test_set_group(self, client: sy.Synnax) -> None:
         """Should move a channel into a group and back out of it."""
@@ -1319,7 +1344,7 @@ class TestChannelGroup:
             group=g.key,
         )
         idx_path, data_path = f"{g.name}.{idx.name}", f"{g.name}.{data.name}"
-        start = sy.TimeStamp.now()
+        start = sy.Timestamp.now()
         with client.open_writer(start=start, channels=[idx_path, data_path]) as w:
             w.write({idx_path: [start], data_path: [1.5]})
         frame = client.read(

@@ -30,15 +30,16 @@ var _ = Describe("Log refusal check", func() {
 		fs := xfs.NewMem()
 		Expect(log.Prepare(fs, generation, logSize)).To(Succeed())
 		l := MustSucceed(log.Start(log.Config{
-			FS:         fs,
-			Executor:   goExec,
-			OnDurable:  noDurable,
-			OnRefused:  func([]log.Record, error) {},
-			Prepare:    func(uint64) {},
-			OnSwitched: func(uint64) {},
-			DB:         db,
-			Generation: generation,
-			Sequence:   5,
+			FS:            fs,
+			Executor:      goExec,
+			OnDurable:     noDurable,
+			OnRefused:     func([]log.Record, error) {},
+			Prepare:       func(uint64) {},
+			OnSwitched:    func(uint64) {},
+			DB:            db,
+			Generation:    generation,
+			Sequence:      5,
+			DeleteReserve: reserve,
 		}))
 		ctx, cancel := context.WithCancel(context.Background())
 		DeferCleanup(cancel)

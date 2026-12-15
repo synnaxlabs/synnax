@@ -20,37 +20,17 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = Describe("Compile keys check 2", Ordered, func() {
 	var in, out channel.Channel
-	newChannel := func(ctx SpecContext, name string) channel.Channel {
-		GinkgoHelper()
-		ch := channel.Channel{Name: name, Virtual: true, DataType: telem.Float64T}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
-		return ch
-	}
-	write := func(ctx context.Context, fn func(arc.Writer) error) error {
-		return db.WithTx(ctx, func(tx gorp.Tx) error { return fn(svc.NewWriter(tx)) })
-	}
 	createArc := func(ctx SpecContext, name, raw string) arc.Key {
 		GinkgoHelper()
-		a := newAutomation(arc.Base{
+		return createDeleted(ctx, newAutomation(arc.Base{
 			Name:   name,
 			Source: arc.Source{Variant: arc.TextSource{Text: text.Text{Raw: raw}}},
-		})
-		Expect(write(ctx, func(w arc.Writer) error { return w.Create(ctx, &a) })).
-			To(Succeed())
-		DeferCleanup(func(ctx SpecContext) {
-			Expect(write(ctx, func(w arc.Writer) error {
-				return w.Delete(ctx, a.Base().Key)
-			})).To(Succeed())
-		})
-		return a.Base().Key
+		})).Base().Key
 	}
 	lists := func(ctx context.Context, key arc.Key) func() [2][]channel.Key {
 		return func() [2][]channel.Key {

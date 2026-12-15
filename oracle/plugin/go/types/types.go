@@ -791,11 +791,12 @@ func processEnum(e resolution.Type) (enumData, error) {
 		values = append(values, value)
 	}
 	ed := enumData{
-		Name:      name,
-		Doc:       doc.Get(e.Domains),
-		Values:    values,
-		IsIntEnum: form.IsIntEnum,
-		Tagged:    dirs != nil,
+		Name:         name,
+		Doc:          doc.Get(e.Domains),
+		Values:       values,
+		IsIntEnum:    form.IsIntEnum,
+		Tagged:       dirs != nil,
+		DropsUnknown: !form.IsIntEnum && resolution.DropsUnknown(e),
 	}
 	if form.IsIntEnum {
 		ed.Base = form.IntBase()
@@ -887,7 +888,7 @@ func processStruct(entry resolution.Type, data *templateData) (structData, error
 	if len(sd.Name) > 0 {
 		sd.Receiver = receiverName(
 			sd.Name,
-			hasLoops(sd.ValidateRecurse, sd.ConstraintChecks),
+			loopIndexes(sd.ValidateRecurse, sd.ConstraintChecks),
 		)
 	}
 
@@ -1088,10 +1089,10 @@ func holdsTypeParam(ref resolution.TypeRef) bool {
 
 // receiverName derives a method receiver from the type name. It widens to two letters
 // when the first would be "v", which generated Validate bodies use for their validator,
-// or "i" when the methods loop over a slice with that index.
-func receiverName(name string, loops bool) string {
+// or an index name that the methods declare.
+func receiverName(name string, indexes []string) string {
 	r := strings.ToLower(name[:1])
-	if r != "v" && (r != "i" || !loops) {
+	if r != "v" && !slices.Contains(indexes, r) {
 		return r
 	}
 	if len(name) > 1 {
@@ -1438,6 +1439,9 @@ type enumData struct {
 	// Tagged is true for an enum of reference directions, whose values get the Tag
 	// that a generated reference of each direction carries.
 	Tagged bool
+	// DropsUnknown is true when readers drop a value that no member has, so the enum
+	// gets a function that lists its members.
+	DropsUnknown bool
 }
 
 // Receiver returns the single-letter, lowercased method receiver name for the enum type
@@ -1504,6 +1508,11 @@ const (
 	{{.Name}} {{.Type}} = {{.Target}}
 {{- end}}
 )
+{{- end}}
+{{- with .Values}}
+
+{{formatDoc .Name .Doc}}
+func {{.Name}}() []{{.Type}} { return {{.Target}}() }
 {{- end}}
 {{- end}}
 {{- with .TypeDef}}
@@ -1583,6 +1592,17 @@ func ({{$enum.Receiver}} {{$enum.Name}}) IsValid() bool {
 		return true
 	default:
 		return false
+	}
+}
+{{- end}}
+{{- if $enum.DropsUnknown}}
+
+{{formatDoc (printf "%sValues" $enum.Name) (printf "returns each %s member. A reader drops a value that the list does not hold." $enum.Name)}}
+func {{$enum.Name}}Values() []{{$enum.Name}} {
+	return []{{$enum.Name}}{
+{{- range $enum.Values}}
+		{{$enum.Name}}{{.Name}},
+{{- end}}
 	}
 }
 {{- end}}

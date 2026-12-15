@@ -13,6 +13,7 @@ package opcua
 
 import (
 	"context"
+	"slices"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
@@ -22,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/opcua/server"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua/versions/legacy"
+	v3 "github.com/synnaxlabs/synnax/pkg/service/opcua/versions/v3"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -40,12 +42,15 @@ type ServiceConfig struct {
 	// [REQUIRED]
 	DB *gorp.DB
 	// Status stores the status of each server.
+	//
 	// [REQUIRED]
 	Status *status.Service
 	// Secret holds the password of each server.
+	//
 	// [REQUIRED]
 	Secret *secret.Service
 	// Certificate holds the certificates of each server.
+	//
 	// [REQUIRED]
 	Certificate *certificate.Service
 	// Signals publishes server changes.
@@ -81,7 +86,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements xconfig.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("opcua.service")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("status", c.Status)
 	v.NotNil("secret", c.Secret)
@@ -106,9 +111,13 @@ type Service struct {
 	closer xio.MultiCloser
 }
 
-// OpenService opens the OPC UA service with the provided configuration.
-// If error is nil, the service is ready for use and must be closed by calling Close
-// to prevent resource leaks.
+// danglingServers clears each config reference to a server that did not move into the
+// typed server table, such as a dropped device.
+const danglingServers = "v63_opcua_config_dangling_servers"
+
+// OpenService opens the OPC UA service with the provided configuration. If error is
+// nil, the service is ready for use and must be closed by calling Close to prevent
+// resource leaks.
 func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err error) {
 	cfg, err := xconfig.New(ServiceConfig{}, cfgs...)
 	if err != nil {
@@ -138,14 +147,17 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			References:      readConfigReferences(),
 			Instrumentation: cfg.Instrumentation,
 			Type:            "opc_read",
-			Migrations:      readMigrations,
-			LegacyVersion:   legacy.LastVersion,
-			Ladder:          versions.ReadConfigLadder,
-			Legacy:          &legacy.Read,
-			SetEntryKey:     (*ReadConfig).SetKey,
-			PatchEntry:      (*ReadConfig).Patch,
-			HashEntry:       (*ReadConfig).HashContent,
-			ValidateEntry:   validateReadConfig,
+			Migrations: slices.Concat(readMigrations, []gorp.Migration{
+				v3.ReadMigration,
+				gorp.DanglingMigration(danglingServers),
+			}),
+			LegacyVersion: legacy.LastVersion,
+			Ladder:        versions.ReadConfigLadder,
+			Legacy:        &legacy.Read,
+			SetEntryKey:   (*ReadConfig).SetKey,
+			PatchEntry:    (*ReadConfig).Patch,
+			HashEntry:     (*ReadConfig).HashContent,
+			ValidateEntry: validateReadConfig,
 		},
 	); !ok(err, s.Read) {
 		return nil, err
@@ -156,11 +168,15 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			References:      writeConfigReferences(),
 			Instrumentation: cfg.Instrumentation,
 			Type:            "opc_write",
-			LegacyVersion:   legacy.LastVersion,
-			Ladder:          versions.WriteConfigLadder,
-			SetEntryKey:     (*WriteConfig).SetKey,
-			PatchEntry:      (*WriteConfig).Patch,
-			HashEntry:       (*WriteConfig).HashContent,
+			Migrations: []gorp.Migration{
+				v3.WriteMigration,
+				gorp.DanglingMigration(danglingServers),
+			},
+			LegacyVersion: legacy.LastVersion,
+			Ladder:        versions.WriteConfigLadder,
+			SetEntryKey:   (*WriteConfig).SetKey,
+			PatchEntry:    (*WriteConfig).Patch,
+			HashEntry:     (*WriteConfig).HashContent,
 		},
 	); !ok(err, s.Write) {
 		return nil, err
@@ -196,7 +212,7 @@ func (s *Service) Stores() []config.Store {
 // validateReadConfig skips the stream rate rule under array sampling, which reads at
 // the sample rate alone.
 func validateReadConfig(c *ReadConfig) error {
-	v := validate.New("opcua.ReadConfig")
+	v := validate.New()
 	v.Exec(c.Validate)
 	if _, array := c.Sampling.Variant.(ArraySampling); !array {
 		v.GreaterThan("stream_rate", c.StreamRate, 0)

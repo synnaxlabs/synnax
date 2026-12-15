@@ -11,7 +11,13 @@ import { type channel, NotFoundError, schematic } from "@synnaxlabs/client";
 import { deep, record, unique } from "@synnaxlabs/x";
 import type { z } from "zod";
 
-import { NAMES } from "@/schematic/node/builtins";
+import {
+  fixedEnds,
+  type Inside,
+  labelInside,
+  NAMES,
+  PARTS,
+} from "@/schematic/node/builtins";
 import { withCommand } from "@/schematic/node/command";
 import { General } from "@/schematic/node/general";
 import { GroupBox } from "@/schematic/node/groupBox";
@@ -93,7 +99,6 @@ export const channelsOf = (config: Config): channel.Key[] => {
   return unique.unique(keys.filter((key) => key !== 0));
 };
 
-// The channels that the symbol the config draws writes commands to.
 const commandChannelsOf = (config: Config): channel.Key[] => {
   if (config.variant !== SYMBOL_VARIANT)
     return "commandChannel" in config ? [config.commandChannel] : [];
@@ -252,12 +257,65 @@ export const changeConfig = <V extends Variant>(
   ) as ConfigOf<V>;
 };
 
+/**
+ * insideOf returns whether the node that the config draws starts its label inside its
+ * drawing, as a built-in instrument bubble does, and whether it can hold it there, as a
+ * tank or a box can.
+ */
+export const insideOf = (config: Config): Inside => {
+  if (config.variant !== SYMBOL_VARIANT) {
+    const holds = resolveSpec(config.variant).labelInside === true;
+    return { starts: false, holds };
+  }
+  const inside = config.spec.type === "builtin" && labelInside(config.spec.name);
+  return { starts: inside, holds: inside };
+};
+
 /** @returns whether the config draws a junction, where lines meet at the center. */
 export const isJunction = (config: Config): config is schematic.SymbolNodeConfig =>
   config.variant === SYMBOL_VARIANT &&
   config.spec.type === "builtin" &&
   Vessels.JUNCTIONS.has(config.spec.name);
 
+/** @returns whether the junction that the config draws joins its last two pipes into
+ * one when the rest go, as a T, a cross, or an olet tee does. A block tee is a body, so
+ * it stays while any pipe meets it. */
+export const heals = (config: Config): boolean =>
+  isJunction(config) &&
+  config.spec.type === "builtin" &&
+  Vessels.TEE_BODIES.get(config.spec.name) !== "block";
+
+/**
+ * teeLookOf returns what the lines draw at a tee: the body of an olet or block tee, or
+ * its ends look, else the schematic's.
+ */
+export const teeLookOf = (
+  config: schematic.SymbolNodeConfig,
+  ends: schematic.Ends | undefined,
+): schematic.Ends | Vessels.TeeBody | undefined => {
+  const { spec } = config;
+  const body = spec.type === "builtin" ? Vessels.TEE_BODIES.get(spec.name) : undefined;
+  return body ?? config.ends ?? ends;
+};
+
+/** @returns whether a person sets the ends look of the tank or symbol that the config
+ * draws. A built-in that draws its own ends takes none: a line part, an olet or block
+ * tee, or a plate exchanger, which flanges its ports. */
+export const takesEnds = (config: Config): boolean =>
+  config.variant === "tank" ||
+  (config.variant === SYMBOL_VARIANT &&
+    !(config.spec.type === "builtin" && fixedEnds(config.spec.name)));
+
+/** isPart returns true when the config draws a line part, which takes its pipe to its
+ * center. */
+const isPart = (config: Config): boolean =>
+  config.variant === SYMBOL_VARIANT &&
+  config.spec.type === "builtin" &&
+  PARTS.has(config.spec.name);
+
 /** @returns how lines treat the symbol that the config draws. */
-export const routingOf = (config: Config): Routing =>
-  isJunction(config) ? "center" : (resolveSpec(config.variant).routing ?? "around");
+export const routingOf = (config: Config): Routing => {
+  if (isJunction(config)) return "center";
+  if (isPart(config)) return "under";
+  return resolveSpec(config.variant).routing ?? "around";
+};

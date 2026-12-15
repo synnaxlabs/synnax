@@ -256,7 +256,7 @@ class TestSecret:
         def file(name: str, rack_key: int) -> certificate.Certificate:
             return client.certificates.create(
                 certificate.FileCertificate(
-                    name=name, certificate_path="/etc/synnax/client.crt", rack=rack_key
+                    name=name, path="/etc/synnax/client.crt", rack=rack_key
                 )
             )
 

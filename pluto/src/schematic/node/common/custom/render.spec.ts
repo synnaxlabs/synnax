@@ -326,25 +326,15 @@ describe("Custom.useRender", () => {
       const container = document.createElement("div");
       const spec = createMockSpec();
 
-      const { result, rerender } = renderHook(
-        ({ paints }) =>
-          Custom.useRender({
-            paints,
-            spec,
-          }),
-        {
-          initialProps: { paints: OFF },
-        },
-      );
-      result.current(container);
+      const { rerender } = renderAttached({ paints: OFF, spec }, container);
 
       const rect = container.querySelector(".main") as SVGRectElement;
       expect(strokeColor(rect)).toBe(css("#333333"));
 
-      rerender({ paints: ON });
+      rerender({ paints: ON, spec });
       expect(strokeColor(rect)).toBe(css("#00ff00"));
 
-      rerender({ paints: OFF });
+      rerender({ paints: OFF, spec });
       expect(strokeColor(rect)).toBe(css("#333333"));
     });
 
@@ -764,25 +754,15 @@ describe("Custom.useRender", () => {
         svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect class="main" width="50" height="50" stroke="black" fill="blue"/></svg>',
       });
 
-      const { result, rerender } = renderHook(
-        ({ paints }) =>
-          Custom.useRender({
-            paints,
-            spec,
-          }),
-        {
-          initialProps: { paints: off },
-        },
-      );
-      result.current(container);
+      const { rerender } = renderAttached({ paints: off, spec }, container);
 
       const rect = container.querySelector(".main") as SVGRectElement;
       expect(rect.getAttribute("fill")).toBe("blue");
 
-      rerender({ paints: on });
+      rerender({ paints: on, spec });
       expect(rect.getAttribute("fill")).toBe("#ff0000");
 
-      rerender({ paints: off });
+      rerender({ paints: off, spec });
       expect(rect.getAttribute("fill")).toBe("blue");
     });
 
@@ -811,17 +791,7 @@ describe("Custom.useRender", () => {
         svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect class="main" width="50" height="50" stroke="black" fill="white"/><circle class="secondary" r="10" stroke="blue" fill="yellow"/></svg>',
       });
 
-      const { result, rerender } = renderHook(
-        ({ paints }) =>
-          Custom.useRender({
-            paints,
-            spec,
-          }),
-        {
-          initialProps: { paints: off },
-        },
-      );
-      result.current(container);
+      const { rerender } = renderAttached({ paints: off, spec }, container);
 
       const rect = container.querySelector(".main") as SVGRectElement;
       const circle = container.querySelector(".secondary") as SVGCircleElement;
@@ -832,13 +802,13 @@ describe("Custom.useRender", () => {
       expect(strokeColor(circle)).toBe("");
       expect(circle.getAttribute("fill")).toBe("yellow");
 
-      rerender({ paints: on });
+      rerender({ paints: on, spec });
       expect(strokeColor(rect)).toBe(css("#ff0000"));
       expect(rect.getAttribute("fill")).toBe("#ff0000");
       expect(strokeColor(circle)).toBe(css("#ff0000"));
       expect(circle.getAttribute("fill")).toBe("#ff0000");
 
-      rerender({ paints: off });
+      rerender({ paints: off, spec });
       expect(strokeColor(rect)).toBe(css("#333333"));
       expect(rect.getAttribute("fill")).toBe("#cccccc");
       expect(circle.getAttribute("stroke")).toBe("blue");
@@ -856,28 +826,18 @@ describe("Custom.useRender", () => {
         svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect class="main" width="50" height="50" stroke="black" fill="white"/></svg>',
       });
 
-      const { result, rerender } = renderHook(
-        ({ paints }) =>
-          Custom.useRender({
-            paints,
-            spec,
-          }),
-        {
-          initialProps: { paints: off },
-        },
-      );
-      result.current(container);
+      const { rerender } = renderAttached({ paints: off, spec }, container);
 
       const rect = container.querySelector(".main") as SVGRectElement;
 
       expect(rect.getAttribute("fill")).toBe("#ff0000");
       expect(rect.getAttribute("data-original-fill")).toBe("white");
 
-      rerender({ paints: on });
+      rerender({ paints: on, spec });
       expect(rect.getAttribute("fill")).toBe("#00ff00");
       expect(rect.getAttribute("data-original-fill")).toBe("white");
 
-      rerender({ paints: off });
+      rerender({ paints: off, spec });
       expect(rect.getAttribute("fill")).toBe("#ff0000");
     });
   });

@@ -160,7 +160,7 @@ type referenceSpec struct {
 }
 
 func (s *referenceSpec) validate(table string, targets bool) error {
-	v := validate.New("gorp.reference")
+	v := validate.New()
 	v.NotEmptyString("name", s.name)
 	v.Ternary(
 		s.tablesField,
@@ -334,7 +334,7 @@ func NewKeyReference[K Key, E Entry[K], T Key](
 			t, err := key.Parse[T](target.Key)
 			return t, err == nil
 		},
-		store: index.NewMulti[*txState, K, T](),
+		store: index.NewMulti[*txState, K, T](index.DefaultRetained),
 	}
 }
 
@@ -414,7 +414,7 @@ func NewTargetReference[K Key, E Entry[K]](
 		retarget:    cfg.Retarget,
 		format:      func(t Target) Target { return t },
 		parse:       func(t Target) (Target, bool) { return t, true },
-		store:       index.NewMulti[*txState, K, Target](),
+		store:       index.NewMulti[*txState, K, Target](index.DefaultRetained),
 	}
 }
 
@@ -582,13 +582,14 @@ func (r *reference[K, E, T]) Referenced(
 	} else if err != nil {
 		return nil, err
 	}
+	committing := r.store.CommittingEach(targets)
 	held, err := r.store.HeldValues(scopeOf(snap), targets, in)
 	if err != nil {
 		return nil, err
 	}
-	for _, t := range targets {
-		if !held.Contains(t) && slices.ContainsFunc(r.store.Committing(t), in) {
-			held.Add(t)
+	for i, keys := range committing {
+		if !held.Contains(targets[i]) && slices.ContainsFunc(keys, in) {
+			held.Add(targets[i])
 		}
 	}
 	return held, nil
@@ -626,9 +627,24 @@ func (r *reference[K, E, T]) scanReferenced(
 // Filter returns a Filter matching entries that hold any of targets. It sees the
 // changes staged in the transaction it runs in.
 func (r *reference[K, E, T]) Filter(targets ...T) Filter[K, E] {
-	return indexFilter[K, E](r.store, func(e *E, in func(T) bool) bool {
-		return slices.ContainsFunc(r.targetsOf(e), in)
-	}, targets)
+	return indexFilter[K, E](r.store, r.holds, targets)
+}
+
+// FilterFunc returns a Filter matching entries that hold any of the targets that f
+// returns when the query runs. It matches as Filter does: it probes r for the holders
+// of the targets, with the changes staged against the query's snapshot and the keys
+// of each commit in flight, and checks the targets of each entry that the query
+// decodes. When r failed to populate, the filter checks every entry.
+func (r *reference[K, E, T]) FilterFunc(f func(ctx Context) ([]T, error)) Filter[K, E] {
+	return indexFilterFunc[K, E, T](r, f)
+}
+
+// readSide implements funcIndex.
+func (r *reference[K, E, T]) readSide() indexStore[K, T] { return r.store }
+
+// holds reports whether e holds a target that in accepts.
+func (r *reference[K, E, T]) holds(e *E, in func(T) bool) bool {
+	return slices.ContainsFunc(r.targetsOf(e), in)
 }
 
 // FilterHolding returns a Filter matching entries that hold at least one target when

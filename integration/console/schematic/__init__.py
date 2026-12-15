@@ -16,6 +16,7 @@ from console.schematic.schematic import (
     AlignmentType,
     DistributionType,
     Schematic,
+    stored_node,
 )
 from console.schematic.select import Select
 from console.schematic.setpoint import Setpoint
@@ -40,4 +41,5 @@ __all__ = [
     "Symbol",
     "Value",
     "Valve",
+    "stored_node",
 ]

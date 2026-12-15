@@ -30,6 +30,7 @@
 
 #include "client/cpp/auth/auth.h"
 #include "client/cpp/errors/errors.h"
+#include "client/cpp/rack/types.gen.h"
 #include "x/cpp/args/args.h"
 #include "x/cpp/log/log.h"
 #include "x/cpp/telem/size.h"
@@ -41,6 +42,7 @@
 #include "driver/modbus/modbus.h"
 #endif
 
+#include "driver/bypass/outage.h"
 #include "driver/common/common.h"
 #include "driver/common/sample_clock.h"
 #include "driver/ethercat/ethercat.h"
@@ -50,9 +52,12 @@
 #include "driver/opcua/opcua.h"
 #include "driver/rack/status/status.h"
 #include "driver/serial/serial.h"
+#include "driver/spool/drainer.h"
+#include "driver/spool/spool.h"
 #include "driver/task/task.h"
 #include "driver/tcp/tcp.h"
 #include "driver/udp/udp.h"
+#include "driver/websocket/websocket.h"
 
 namespace driver::rack {
 /// @brief the persisted state file or its directory cannot be used safely, such as
@@ -75,11 +80,38 @@ const std::string DATA_DIR = "data";
 /// @brief the directory in the data directory that holds the outbox.
 const std::string OUTBOX_DIR = "outbox";
 
+/// @brief the directory in the data directory that holds the spool.
+const std::string SPOOL_DIR = "spool";
+
+/// @brief the message of the rack status when the spool cannot open.
+const std::string SPOOL_FAILURE_MSG = "Failed to open spool";
+
+/// @brief returns the warning of a spool in dir that err kept from opening.
+status::Health
+spool_failure(const std::filesystem::path &dir, const x::errors::Error &err);
+
+/// @brief returns the warning of a spool in dir whose drainer lost frames or segments,
+/// or whose segments the spool set aside. It also describes the cut bytes of segments
+/// that a crash or a power loss damaged, so this warning keeps them.
+status::Health spool_lost(
+    const std::filesystem::path &dir,
+    const spool::Losses &lost,
+    const std::vector<spool::BadSegment> &bad,
+    std::uint64_t cut
+);
+
+/// @brief returns the warning of a spool in dir that cut bytes of segments that a
+/// crash or a power loss damaged.
+status::Health spool_cut(const std::filesystem::path &dir, std::uint64_t bytes);
+
 /// @brief the message of the rack status when the outbox cannot open.
 const std::string OUTBOX_FAILURE_MSG = "Failed to open outbox";
 
 /// @brief the message of the rack status when the outbox cannot send.
 const std::string OUTBOX_STUCK_MSG = "Outbox stuck";
+
+/// @brief the message of the rack status when the outbox fails to write to its disk.
+const std::string OUTBOX_WRITE_MSG = "Failed to write to outbox";
 
 /// @brief the message of the rack status when the Arc status keys file has a fault.
 const std::string KEYS_WARNING_MSG = "Fault in Arc status keys file";
@@ -97,6 +129,11 @@ status::Health outbox_stuck(
     const x::errors::Error &err
 );
 
+/// @brief returns the warning of an outbox in dir that failed to write a call to its
+/// disk with err.
+status::Health
+outbox_write_failed(const std::filesystem::path &dir, const x::errors::Error &err);
+
 /// @brief returns the error that tells the user why the outbox in dir cannot open and
 /// what to do. It matches err.
 x::errors::Error
@@ -105,6 +142,14 @@ outbox_failure(const std::filesystem::path &dir, const x::errors::Error &err);
 /// @brief the flag that selects the state of the computer, which the Driver service
 /// reads, over the state of the user.
 const std::string MACHINE_STATE_FLAG = "--machine-state";
+
+/// @brief the shortest keepalive time that a Core accepts. A Core closes a connection
+/// that pings more often.
+const x::telem::TimeSpan MIN_KEEPALIVE_TIME = 5 * x::telem::SECOND;
+
+/// @brief the longest keepalive time or timeout. gRPC takes them as an int of
+/// milliseconds.
+const x::telem::TimeSpan MAX_KEEPALIVE = 24 * x::telem::DAY;
 
 struct RemoteInfo {
     /// @brief a saved rack that still needs enrollment. It is saved again only while
@@ -140,20 +185,16 @@ struct RetryConfig {
 
     template<typename Parser>
     void override(Parser &p) {
-        const auto startup_timeout_s = p.field(
+        const auto startup_timeout = x::telem::span_field(
+            p,
             "startup_timeout",
-            this->startup_timeout.seconds()
+            this->startup_timeout,
+            x::telem::SECOND
         );
-        // The cast is undefined for NaN or a value out of range, so check first.
-        const auto startup_timeout_ns = startup_timeout_s * 1e9;
-        if (!(startup_timeout_ns >= 0 &&
-              startup_timeout_ns <
-                  static_cast<double>(x::telem::TimeSpan::max().nanoseconds())))
+        if (startup_timeout < x::telem::TimeSpan::ZERO())
             p.field_err("startup_timeout", "must be zero or more seconds");
         else
-            this->startup_timeout = x::telem::TimeSpan(
-                static_cast<int64_t>(startup_timeout_ns)
-            );
+            this->startup_timeout = startup_timeout;
     }
 };
 
@@ -172,7 +213,8 @@ inline std::vector<std::string> built_integrations() {
         file::INTEGRATION_NAME,
         serial::INTEGRATION_NAME,
         tcp::INTEGRATION_NAME,
-        udp::INTEGRATION_NAME
+        udp::INTEGRATION_NAME,
+        websocket::INTEGRATION_NAME
     };
     std::ranges::copy(platform_integrations(), std::back_inserter(integrations));
 #ifndef SYNNAX_NILINUXRT
@@ -182,17 +224,53 @@ inline std::vector<std::string> built_integrations() {
     return integrations;
 }
 
-/// @brief the configuration information necessary for running the driver. The
-/// driver gets this configuration information from 3 places, in increasing order of
-/// priority.
-///
-/// 1. Reasonable defaults.
-/// 2. Persisted state. The driver maintains a persisted state file (used by both
-/// the 'login' command and the task manager ot save rack information). Cached rack,
-/// cluster, and connection information will be kept in this file.
-/// 3. Configuration file. The driver can be provided with a configuration file
-/// using the --config flag followed by a path to a configuration file. This file
-/// can override the values in the persisted state file.
+/// @brief checks the integrations that field of parser names. A value that is no
+/// integration binds an error that lists the valid values. An integration that this
+/// build does not run binds an error that lists the supported ones, unless
+/// ignore_unbuilt is true: then it is left out, with a warning if warn is true. Returns
+/// the values that this build runs.
+template<typename Parser>
+std::vector<std::string> check_integrations(
+    Parser &parser,
+    const std::string &field,
+    const std::vector<std::string> &values,
+    const bool ignore_unbuilt = false,
+    const bool warn = true
+) {
+    const auto built = built_integrations();
+    const auto join = [](const auto &list) {
+        std::string joined;
+        for (const auto &i: list) {
+            if (!joined.empty()) joined += ", ";
+            joined += i;
+        }
+        return joined;
+    };
+    std::vector<std::string> runs;
+    for (const auto &v: values)
+        if (!::synnax::rack::is_integration(v))
+            parser.field_err(
+                field,
+                "\"" + v + "\" is not an integration. Valid: " +
+                    join(::synnax::rack::INTEGRATION_VALUES)
+            );
+        else if (std::ranges::find(built, v) != built.end())
+            runs.push_back(v);
+        else if (ignore_unbuilt) {
+            if (warn)
+                LOG(WARNING) << "[driver] ignoring the " << v << " integration in "
+                             << field << ", which this Driver does not support";
+        } else
+            parser.field_err(
+                field,
+                "this Driver does not support the \"" + v +
+                    "\" integration. Supported: " + join(built)
+            );
+    return runs;
+}
+
+/// @brief the configuration information necessary for running the driver. See
+/// resolve for the sources it loads, in increasing order of priority.
 struct Config {
     /// @brief the rack the driver runs as. It is the subject of the driver's API key.
     synnax::rack::Rack rack;
@@ -206,12 +284,19 @@ struct Config {
     task::ManagerConfig manager;
     /// @brief how the Driver retries a transient Core error.
     RetryConfig retry;
+    /// @brief how tasks hold frames for the Core while it is slow or unreachable.
+    bypass::OutageConfig outage;
     /// @brief settings of the Arc integration.
     arc::Config arc;
     /// @brief connection parameters to the Synnax cluster.
     synnax::Config connection;
     /// @brief the settings of the outbox. The rack sets its directory and client.
     outbox::Config outbox;
+    /// @brief the settings of the spool. The rack sets its directory.
+    spool::Config spool;
+    /// @brief the encoded frame bytes that the drainer of the spool sends to the Core
+    /// before each commit.
+    std::uint64_t spool_commit_size = spool::DEFAULT_COMMIT_BYTES;
     /// @brief the most status names whose key the Driver keeps across restarts.
     std::size_t status_keys = arc::status::DEFAULT_MAX_KEYS;
     /// @brief the list of integrations enabled for the driver.
@@ -228,8 +313,15 @@ struct Config {
     /// @brief the error that kept the outbox from opening, from outbox_failure. The
     /// rack status reports it. Set by Rack::run.
     x::errors::Error outbox_err;
+    /// @brief the warning of a spool that failed to open or lost frames, which the
+    /// rack status reports.
+    std::shared_ptr<status::Alert> spool_alert = std::make_shared<status::Alert>();
     /// @brief the warning of a stuck outbox, which the rack status reports.
     std::shared_ptr<status::Alert> outbox_alert = std::make_shared<status::Alert>();
+    /// @brief the warning of an outbox that holds calls a failed write left only in
+    /// memory, which the rack status reports.
+    std::shared_ptr<status::Alert>
+        outbox_write_alert = std::make_shared<status::Alert>();
     /// @brief the warning of a fault in the status keys file, which the rack status
     /// reports until a key saves.
     std::shared_ptr<status::Alert> keys_alert = std::make_shared<status::Alert>();
@@ -260,12 +352,19 @@ struct Config {
            << cfg.connection << "\n"
            << cfg.timing << "\n"
            << cfg.manager << "\n"
+           << "  " << x::log::SHALE() << "keepalive time" << x::log::RESET() << ": "
+           << x::telem::TimeSpan(cfg.connection.keepalive.time).seconds() << "s\n"
+           << "  " << x::log::SHALE() << "keepalive timeout" << x::log::RESET() << ": "
+           << x::telem::TimeSpan(cfg.connection.keepalive.timeout).seconds() << "s\n"
            << "  " << x::log::SHALE() << "outbox size" << x::log::RESET() << ": "
            << cfg.outbox.max_bytes << " bytes\n"
            << "  " << x::log::SHALE() << "outbox send timeout" << x::log::RESET()
            << ": " << cfg.outbox.send_timeout.seconds() << "s\n"
            << "  " << x::log::SHALE() << "outbox stuck after" << x::log::RESET() << ": "
            << cfg.outbox.stuck_after.seconds() << "s\n"
+           << "  " << x::log::SHALE() << "spool size" << x::log::RESET() << ": "
+           << cfg.spool.cap << " bytes\n"
+           << cfg.outage << "\n"
            << "  " << x::log::SHALE() << "enabled integrations" << x::log::RESET()
            << ": ";
         for (size_t i = 0; i < cfg.integrations.size(); ++i) {
@@ -384,8 +483,8 @@ struct Config {
     /// Linux or with a --state-file argument. Requires admin rights.
     static x::errors::Error move_user_state(x::args::Parser &args);
 
-    /// @brief loads the configuration from the provided command line arguments.
-    /// Looks for a "--config" flag followed by a configuration file path.
+    /// @brief loads the persisted state file, at the --state-file path or the default
+    /// state path.
     [[nodiscard]] x::errors::Error load_persisted_state(x::args::Parser &args);
 
     [[nodiscard]] x::errors::Error
@@ -418,6 +517,35 @@ struct Config {
             if (n <= 0) p.field_err(name, "must be greater than 0");
             return static_cast<std::size_t>(n);
         };
+        const auto keepalive = [&p, &span](
+                                   const std::string &name,
+                                   std::chrono::milliseconds &value,
+                                   const x::telem::TimeSpan min,
+                                   const std::string &min_err
+                               ) {
+            const auto v = span(name, x::telem::TimeSpan(value));
+            if (v < min)
+                p.field_err(name, min_err);
+            else if (v > MAX_KEEPALIVE)
+                p.field_err(name, "must be at most 24 days");
+            else
+                value = std::chrono::duration_cast<std::chrono::milliseconds>(
+                    v.chrono()
+                );
+        };
+        keepalive(
+            "keepalive_time",
+            this->connection.keepalive.time,
+            MIN_KEEPALIVE_TIME,
+            "must be at least 5s, as the Core closes a connection that pings more "
+            "often"
+        );
+        keepalive(
+            "keepalive_timeout",
+            this->connection.keepalive.timeout,
+            x::telem::MILLISECOND,
+            "must be at least 1ms"
+        );
         this->outbox.max_bytes = size("outbox_size", this->outbox.max_bytes);
         this->outbox.max_calls = count("outbox_max_calls", this->outbox.max_calls);
         this->outbox.max_open_ranges = count(
@@ -467,6 +595,18 @@ struct Config {
         );
         this->outbox.stuck_after = span("outbox_stuck_after", this->outbox.stuck_after);
         this->status_keys = count("outbox_status_keys", this->status_keys);
+        this->spool.cap = size("spool_size", this->spool.cap);
+        this->spool.min_free = size("spool_min_free", this->spool.min_free);
+        this->spool.segment_bytes = size(
+            "spool_segment_size",
+            this->spool.segment_bytes
+        );
+        this->spool.sync_bytes = size("spool_sync_size", this->spool.sync_bytes);
+        this->spool.sync_interval = span(
+            "spool_sync_interval",
+            this->spool.sync_interval
+        );
+        this->spool_commit_size = size("spool_commit_size", this->spool_commit_size);
     }
 
     [[nodiscard]] x::errors::Error load_args(x::args::Parser &args);
@@ -544,7 +684,7 @@ public:
     /// @returns the warning to show after a run of the task manager failed with err at
     /// now.
     task::RackWarning
-    failed(const x::errors::Error &err, const x::telem::TimeStamp now) {
+    failed(const x::errors::Error &err, const x::telem::Timestamp now) {
         const auto w = this->wait.failed(err, now);
         this->warning = {.message = w.message, .description = w.description};
         return this->warning;
@@ -553,12 +693,18 @@ public:
     /// @returns the warning to show after a run reached the Core at now. It clears once
     /// the run lasts the delay, so a run that fails sooner keeps it without a flicker.
     /// A license warning clears at once.
-    task::RackWarning reached(const x::telem::TimeStamp now) {
+    task::RackWarning reached(const x::telem::Timestamp now) {
         this->wait.opened(now);
         this->warning.clears_at = this->wait.ends_at();
         return this->warning;
     }
 };
+
+/// @brief opens the spool in the data directory of cfg. Raises cfg.spool_alert when it
+/// cannot open.
+/// @returns the spool, or null when it cannot open. Tasks then drop the frames that the
+/// Core cannot take.
+std::shared_ptr<spool::Spool> open_spool(const Config &cfg);
 
 /// @brief rack is the entry point for driver operation. It is responsible for
 /// communicating its identity to the Synnax cluster and managing the lifecycle

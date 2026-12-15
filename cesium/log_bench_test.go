@@ -12,12 +12,18 @@ package cesium_test
 import (
 	"fmt"
 	"math/rand/v2"
+	"os"
+	"slices"
 	"sync"
 	"testing"
 
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/internal/checkpoint"
+	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/x/errors"
+	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/testutil"
 )
 
 // BenchmarkCommitPointerLog writes one frame of float32 samples and commits it per
@@ -40,6 +46,235 @@ func BenchmarkCommitPointerLog(b *testing.B) {
 			benchmarkCommit(b, db, c.indexes, c.channels, c.samples)
 		})
 	}
+}
+
+// BenchmarkCommitDataPointerLog writes one frame of float32 samples from a writer that
+// does not write its clock, on stamps that a writer of the clock stores in the same
+// iteration, and commits it, on the pointer log on an in-memory file system. The clock
+// first holds sealed segments of earlier stamps. The write and commit of the clock are
+// outside the timer. A commit of data that syncs calls the SyncClock of its writer,
+// which syncs the clock inside the timer.
+func BenchmarkCommitDataPointerLog(b *testing.B) {
+	const samples = 125
+	for _, c := range []struct{ channels, sealed int }{
+		{channels: 1},
+		{channels: 32},
+		{channels: 1, sealed: 10_000},
+	} {
+		b.Run(fmt.Sprintf(
+			"channels=%d/samples=%d/sealed=%d",
+			c.channels,
+			samples,
+			c.sealed,
+		), func(b *testing.B) {
+			benchmarkCommitData(b, c.channels, samples, c.sealed, false)
+		})
+	}
+}
+
+// BenchmarkCommitEarlyDataPointerLog is BenchmarkCommitDataPointerLog on one channel,
+// whose writer writes each frame one frame before its stamps, never or always.
+func BenchmarkCommitEarlyDataPointerLog(b *testing.B) {
+	b.Run("early=never", func(b *testing.B) {
+		benchmarkCommitData(b, 1, 125, 0, false)
+	})
+	b.Run("early=always", func(b *testing.B) {
+		benchmarkCommitData(b, 1, 125, 0, true)
+	})
+}
+
+func benchmarkCommitData(b *testing.B, channels, samples, sealed int, early bool) {
+	b.Helper()
+	db := openBenchDB(b, true, cesium.WithPointerLog())
+	keys := createIndexedChannels(b, db, 1, channels)
+	clock := openBenchClock(b, db, keys[:1])
+	start := sealClock(b, clock, keys[0], sealed)
+	data, err := db.OpenWriter(b.Context(), cesium.WriterConfig{
+		Channels:  keys[1:],
+		Clock:     1,
+		Start:     start,
+		SyncClock: clock.Sync,
+	})
+	if err != nil {
+		b.Fatal(err)
+	}
+	values := telem.NewSeries(make([]float32, samples))
+	stamps := make([]telem.TimeStamp, samples)
+	stamp := func() {
+		for i := range stamps {
+			stamps[i] = start + telem.TimeStamp(i)
+		}
+		writeAndCommit(b, clock, telem.UnaryFrame(keys[0], telem.NewSeries(stamps)))
+		start += telem.TimeStamp(samples)
+	}
+	frame := func() cesium.Frame {
+		series := make([]telem.Series, channels)
+		for i := range series {
+			series[i] = values
+		}
+		return telem.MultiFrame(keys[1:], series)
+	}
+	if early {
+		stamp()
+		writeAndCommit(b, data, frame())
+		writeAndCommit(b, data, frame())
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		b.StopTimer()
+		stamp()
+		f := frame()
+		b.StartTimer()
+		writeAndCommit(b, data, f)
+	}
+	b.StopTimer()
+	if early {
+		stamp()
+		if _, _, err = data.Commit(b.Context(), nil); err != nil {
+			b.Error(err)
+		}
+	}
+	// The close of the clock syncs the stamps that the last commits of data need.
+	for _, w := range []*cesium.Writer{clock, data} {
+		if err := w.Close(); err != nil {
+			b.Error(err)
+		}
+	}
+}
+
+// sealClock writes n segments of the clock key through w from the first second, which
+// the span bound of a segment seals at their second stamp, and returns the stamp after
+// the last.
+func sealClock(
+	b *testing.B,
+	w *cesium.Writer,
+	key cesium.ChannelKey,
+	n int,
+) telem.TimeStamp {
+	b.Helper()
+	start := telem.SecondTS
+	for range n {
+		writeAndCommit(b, w, telem.UnaryFrame(
+			key,
+			telem.NewSeriesV(start, start.Add(7*telem.Day)),
+		))
+		start = start.Add(7*telem.Day + 1)
+	}
+	return start
+}
+
+// openBenchClock opens a writer of channels, timed by the first of the channels that
+// createIndexedChannels makes, from the first second.
+func openBenchClock(
+	b *testing.B,
+	db *cesium.DB,
+	channels []cesium.ChannelKey,
+) *cesium.Writer {
+	b.Helper()
+	w, err := db.OpenWriter(b.Context(), cesium.WriterConfig{
+		Channels: channels,
+		Clock:    1,
+		Start:    telem.SecondTS,
+	})
+	if err != nil {
+		b.Fatal(err)
+	}
+	return w
+}
+
+func writeAndCommit(b *testing.B, w *cesium.Writer, fr cesium.Frame) {
+	b.Helper()
+	if _, _, err := w.Write(b.Context(), fr, nil); err != nil {
+		b.Fatal(err)
+	}
+	if _, _, err := w.Commit(b.Context(), nil); err != nil {
+		b.Fatal(err)
+	}
+}
+
+// BenchmarkOpenPointerLog opens and closes a database on disk whose head names its
+// first log, which holds frames of one commit each up to 1 MiB before the switch to the
+// next log at three quarters of the file. So the recovery of the longest log that an
+// open replays is what it measures.
+func BenchmarkOpenPointerLog(b *testing.B) {
+	mem := xfs.NewMem()
+	const at = log.FileSize/4*3 - 1<<20
+	commits := fillBenchLog(b, mem, at)
+	dir := b.TempDir()
+	disk, err := xfs.Default.Sub(dir)
+	if err != nil {
+		b.Fatal(err)
+	}
+	if err = xfs.CopyDir(mem, disk, ""); err != nil {
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		db, err := cesium.Open(b.Context(), dir, cesium.WithPointerLog())
+		if err != nil {
+			b.Fatal(err)
+		}
+		if err = db.Close(); err != nil {
+			b.Fatal(err)
+		}
+	}
+	b.ReportMetric(float64(commits), "commits")
+}
+
+// fillBenchLog commits and syncs one stamp of an index channel at a time to a database
+// in fsys until its first log holds data in the block at offset at, and returns the
+// number of commits. It fails b when the database switched to its second log.
+func fillBenchLog(b *testing.B, fsys xfs.FS, at int64) int {
+	b.Helper()
+	db, err := cesium.Open(
+		b.Context(),
+		"",
+		cesium.WithFS(fsys),
+		cesium.WithPointerLog(),
+	)
+	if err != nil {
+		b.Fatal(err)
+	}
+	stop := testutil.GoRun(b.Context(), db.Run)
+	keys := createIndexedChannels(b, db, 1, 0)
+	w := openClockWriters(b, db, keys, 1, 0)[0]
+	file, err := fsys.Open(log.Name(1), os.O_RDONLY)
+	if err != nil {
+		b.Fatal(err)
+	}
+	block := make([]byte, log.BlockSize)
+	reached := func() bool {
+		if _, err = file.ReadAt(block, at); err != nil {
+			b.Fatal(err)
+		}
+		return slices.ContainsFunc(block, func(c byte) bool { return c != 0 })
+	}
+	i := 0
+	for ; !reached(); i++ {
+		if _, _, err = w.Write(b.Context(), telem.MultiFrame(
+			keys,
+			[]telem.Series{telem.NewSeriesV(telem.SecondTS + telem.TimeStamp(i))},
+		), nil); err != nil {
+			b.Fatal(err)
+		}
+		if _, _, err = w.Commit(b.Context(), nil); err != nil {
+			b.Fatal(err)
+		}
+		if err = w.Sync(b.Context()); err != nil {
+			b.Fatal(err)
+		}
+	}
+	if err = errors.Join(file.Close(), w.Close(), stop(), db.Close()); err != nil {
+		b.Fatal(err)
+	}
+	switched, err := fsys.Exists(checkpoint.Name(2))
+	if err != nil {
+		b.Fatal(err)
+	}
+	if switched {
+		b.Fatal("the database switched to its second log")
+	}
+	return i
 }
 
 // openClockWriters opens one writer for each clock of keys, in which the keys of each
@@ -106,7 +341,7 @@ func benchmarkCommit(b *testing.B, db *cesium.DB, indexes, channels, samples int
 			}
 		}
 		for _, w := range writers {
-			if err := w.Sync(); err != nil {
+			if err := w.Sync(b.Context()); err != nil {
 				b.Fatal(err)
 			}
 		}

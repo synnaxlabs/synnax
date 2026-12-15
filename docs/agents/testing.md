@@ -45,7 +45,7 @@ SYNNAX_TEST_PORT=9190 bazel test //client/cpp/channel:all
   `license active` in its log.
 - A Core older than your branch fails specs in ways that look like regressions. Rebuild
   it after a merge.
-- `channel/calc_type_cascade` needs a Core on 9090. It ignores `SYNNAX_TEST_PORT`.
+- `uv run tc` does not read `SYNNAX_TEST_PORT`. Give it the Core's port with `--port`.
 - A Pluto spec that changes a built-in record, such as a series color, goes in a
   `*.builtins.spec.ts` or `*.builtins.spec.tsx` file. The `builtins` project runs these
   files one at a time, after every other spec, because every spec file shares the
@@ -75,7 +75,7 @@ TS/Python/C++ clients. Console UI tests use Playwright.
 Integration tests need a running Synnax server with the embedded Console:
 
 ```bash
-VITE_FLAGS_ENABLED=true pnpm build:console-vite                         # 1. build Console web assets
+pnpm build:console-vite                                                 # 1. build Console web assets
 cp -r console/dist/* core/pkg/console/dist/                             # 2. copy into Core's embed dir
 cd core && go build -tags=console -ldflags="-w -s" -o synnax . && cd .. # 3.
 mkdir -p ~/synnax-data && cd ~/synnax-data                              # 4. start server (in-memory)

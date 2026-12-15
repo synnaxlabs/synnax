@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { describe, expect, it } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Modbus } from "@/feature/modbus";
 
@@ -208,7 +208,7 @@ describe("deploy configs", () => {
   it("should reject a stream rate above the sample rate", () => {
     const result = Modbus.Task.deployReadConfigZ.safeParse({
       ...Modbus.Task.READ_SCHEMAS.config.parse({}),
-      device: "my_device",
+      device: "3e8b1c5a-6d2f-4a7e-9b0c-8f1d2e3a4b5c",
       sampleRate: 5,
       streamRate: 10,
     });
@@ -223,9 +223,15 @@ describe("deploy configs", () => {
   });
 
   const readConfig = (channels: object[]) =>
-    Modbus.Task.READ_SCHEMAS.config.parse({ device: "my_device", channels });
+    Modbus.Task.READ_SCHEMAS.config.parse({
+      device: "3e8b1c5a-6d2f-4a7e-9b0c-8f1d2e3a4b5c",
+      channels,
+    });
   const writeConfig = (channels: object[]) =>
-    Modbus.Task.WRITE_SCHEMAS.config.parse({ device: "my_device", channels });
+    Modbus.Task.WRITE_SCHEMAS.config.parse({
+      device: "3e8b1c5a-6d2f-4a7e-9b0c-8f1d2e3a4b5c",
+      channels,
+    });
   const issues = (result: z.ZodSafeParseResult<unknown>) =>
     result.error?.issues.map(({ path, message }) => ({ path, message }));
 
@@ -246,7 +252,7 @@ describe("deploy configs", () => {
 
   it.each([0, 251])("should reject a string of %d characters", (length) => {
     const result = Modbus.Task.READ_SCHEMAS.config.safeParse({
-      device: "my_device",
+      device: "3e8b1c5a-6d2f-4a7e-9b0c-8f1d2e3a4b5c",
       channels: [{ type: "input_register_string", address: 0, length }],
     });
     expect(result.error?.issues.map(({ path }) => path)).toEqual([

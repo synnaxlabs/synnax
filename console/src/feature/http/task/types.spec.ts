@@ -8,9 +8,11 @@
 // included in the file licenses/APL.txt.
 
 import { describe, expect, it } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { HTTP } from "@/feature/http";
+
+const SERVER = "3b9d7c1e-2f4a-4e6b-8c0d-5a7f9e1b3c2d";
 
 /** The ICD and message of a write endpoint that sends one. */
 const SENDS = {
@@ -28,7 +30,7 @@ describe("HTTP Task Types", () => {
 
     it("should validate a config with a GET endpoint", () => {
       const config = {
-        device: "dev-001",
+        device: SERVER,
         dataSavingDisabled: false,
         autoStart: false,
         rate: 1,
@@ -47,7 +49,7 @@ describe("HTTP Task Types", () => {
 
     it("should validate a config with a POST endpoint and body", () => {
       const config = {
-        device: "dev-001",
+        device: SERVER,
         rate: 1,
         endpoints: [
           {
@@ -64,7 +66,7 @@ describe("HTTP Task Types", () => {
 
     it("should default an endpoint without a body to an empty body", () => {
       const config = {
-        device: "dev-001",
+        device: SERVER,
         rate: 1,
         endpoints: [
           {
@@ -80,7 +82,7 @@ describe("HTTP Task Types", () => {
 
     it("should validate a config with endpoint headers and query params", () => {
       const config = {
-        device: "dev-001",
+        device: SERVER,
         rate: 1,
         endpoints: [
           {
@@ -103,7 +105,7 @@ describe("HTTP Task Types", () => {
 
     it("should reject a non-positive rate", () => {
       const config = {
-        device: "dev-001",
+        device: SERVER,
         rate: 0,
         endpoints: [],
       };
@@ -112,7 +114,7 @@ describe("HTTP Task Types", () => {
 
     it("should reject a negative rate", () => {
       const config = {
-        device: "dev-001",
+        device: SERVER,
         rate: -1,
         endpoints: [],
       };
@@ -137,7 +139,7 @@ describe("HTTP Task Types", () => {
   describe("read endpoint", () => {
     it("should drop the fields and index of an endpoint from before ICDs", () => {
       const config = {
-        device: "dev-001",
+        device: SERVER,
         rate: 1,
         endpoints: [
           {
@@ -156,7 +158,7 @@ describe("HTTP Task Types", () => {
 
     it("should reject duplicate header names on an endpoint at deploy", () => {
       const config = {
-        device: "dev-001",
+        device: SERVER,
         rate: 1,
         endpoints: [
           {
@@ -175,7 +177,7 @@ describe("HTTP Task Types", () => {
 
     it("should reject each header and query parameter the Driver refuses at deploy", () => {
       const config = {
-        device: "dev-001",
+        device: SERVER,
         rate: 1,
         endpoints: [
           {
@@ -208,7 +210,7 @@ describe("HTTP Task Types", () => {
 
     it("should accept a header with an empty value on a disabled endpoint at deploy", () => {
       const config = {
-        device: "dev-001",
+        device: SERVER,
         rate: 1,
         endpoints: [
           { key: "ep1", method: "GET", path: "/api" },
@@ -228,7 +230,7 @@ describe("HTTP Task Types", () => {
 
     it("should reject duplicate query parameter names on an endpoint at deploy", () => {
       const config = {
-        device: "dev-001",
+        device: SERVER,
         rate: 1,
         endpoints: [
           {
@@ -248,7 +250,7 @@ describe("HTTP Task Types", () => {
     it("should not migrate a v0 header record on an endpoint", () => {
       // The Core migrates stored configs; the console only speaks generated shapes.
       const config = {
-        device: "dev-001",
+        device: SERVER,
         rate: 1,
         endpoints: [
           {
@@ -264,7 +266,7 @@ describe("HTTP Task Types", () => {
 
     it("should not migrate a v0 query param record on an endpoint", () => {
       const config = {
-        device: "dev-001",
+        device: SERVER,
         rate: 1,
         endpoints: [
           {
@@ -288,7 +290,7 @@ describe("HTTP Task Types", () => {
 
     it("should validate a config with a POST endpoint", () => {
       const config = {
-        device: "dev-001",
+        device: SERVER,
         autoStart: false,
         endpoints: [
           {
@@ -306,7 +308,7 @@ describe("HTTP Task Types", () => {
     it("should validate PUT and PATCH methods", () => {
       for (const method of ["PUT", "PATCH"] as const) {
         const config = {
-          device: "dev-001",
+          device: SERVER,
           endpoints: [
             {
               key: "ep1",
@@ -322,7 +324,7 @@ describe("HTTP Task Types", () => {
 
     it("should reject a read-only method at deploy", () => {
       const config = {
-        device: "dev-001",
+        device: SERVER,
         endpoints: [
           {
             key: "ep1",
@@ -337,7 +339,7 @@ describe("HTTP Task Types", () => {
 
     it("should default disabled to false", () => {
       const config = {
-        device: "dev-001",
+        device: SERVER,
         endpoints: [
           {
             key: "ep1",
@@ -352,7 +354,7 @@ describe("HTTP Task Types", () => {
 
     it("should validate endpoint with headers and query params", () => {
       const config = {
-        device: "dev-001",
+        device: SERVER,
         endpoints: [
           {
             key: "ep1",
@@ -372,7 +374,7 @@ describe("HTTP Task Types", () => {
 
     it("should reject duplicate header names on a write endpoint at deploy", () => {
       const config = {
-        device: "dev-001",
+        device: SERVER,
         endpoints: [
           {
             key: "ep1",
@@ -391,7 +393,7 @@ describe("HTTP Task Types", () => {
 
     it("should reject a header the Driver refuses on a disabled write endpoint", () => {
       const config = {
-        device: "dev-001",
+        device: SERVER,
         endpoints: [
           {
             key: "ep1",
@@ -413,7 +415,7 @@ describe("HTTP Task Types", () => {
 
     it("should reject duplicate query parameters on a write endpoint at deploy", () => {
       const config = {
-        device: "dev-001",
+        device: SERVER,
         endpoints: [
           {
             key: "ep1",
@@ -432,7 +434,7 @@ describe("HTTP Task Types", () => {
 
     it("should reject an enabled endpoint that sends no message at deploy", () => {
       const result = HTTP.Task.deployWriteConfigZ.safeParse({
-        device: "dev-001",
+        device: SERVER,
         endpoints: [
           { key: "ep1", method: "POST", path: "/api", ...SENDS },
           { key: "ep2", method: "POST", path: "/off", disabled: true },
@@ -449,7 +451,7 @@ describe("HTTP Task Types", () => {
     it("should not migrate a v0 header record on a write endpoint", () => {
       // The Core migrates stored configs; the console only speaks generated shapes.
       const config = {
-        device: "dev-001",
+        device: SERVER,
         endpoints: [
           {
             key: "ep1",
@@ -464,7 +466,7 @@ describe("HTTP Task Types", () => {
 
     it("should not migrate a v0 query param record on a write endpoint", () => {
       const config = {
-        device: "dev-001",
+        device: SERVER,
         endpoints: [
           {
             key: "ep1",

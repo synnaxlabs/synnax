@@ -7,7 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { connection, Synnax, type SynnaxParams } from "@synnaxlabs/client";
+import {
+  connection,
+  MissingCredentialsError,
+  Synnax,
+  type SynnaxParams,
+} from "@synnaxlabs/client";
 import { context } from "@synnaxlabs/lyra/context";
 import { useCombinedStateAndRef, useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { useMemoDeepEqual } from "@synnaxlabs/lyra/memo";
@@ -20,7 +25,7 @@ import {
   useRef,
   useState,
 } from "react";
-import z from "zod";
+import * as z from "zod";
 
 import { Aether } from "@/aether";
 import { Errors } from "@/errors";
@@ -28,10 +33,16 @@ import { synnax } from "@/synnax/aether";
 
 interface State {
   client: Synnax | null;
+  /** The params that the client was built from. */
+  params: SynnaxParams | null;
   status: connection.Status;
 }
 
-const ZERO_STATE: State = { client: null, status: connection.DEFAULT_STATUS };
+const ZERO_STATE: State = {
+  client: null,
+  params: null,
+  status: connection.DEFAULT_STATUS,
+};
 
 // The status changes on each connection check. Its own context keeps that change from
 // re-rendering every reader of the client.
@@ -49,8 +60,16 @@ export const use = (): Synnax | null => useClientContext();
 
 export const useConnectionStatus = (): connection.Status => useStatusContext();
 
+export interface ConnParams extends SynnaxParams {
+  /**
+   * When a login last opened a session. A new value replaces the client, because a
+   * session cookie changes hands without changing any other parameter.
+   */
+  lastLogin?: number;
+}
+
 export interface ProviderProps extends PropsWithChildren {
-  connParams?: SynnaxParams;
+  connParams?: ConnParams;
 }
 
 export const CLOCK_SKEW_EXCEEDED = "clockSkewExceeded";
@@ -98,6 +117,11 @@ const addClockSkewStatus = (
 const reasonOf = (status: connection.Status): connection.Reason | undefined =>
   status.variant === "error" ? status.details.reason : undefined;
 
+// A client with nothing to log in with, such as a first visit with no session cookie,
+// is logged out. The login surface shows that state, so it is not a failure to report.
+const loggedOut = (status: connection.Status): boolean =>
+  reasonOf(status) === "auth" && MissingCredentialsError.matches(status.details.error);
+
 interface TestProviderProps extends PropsWithChildren {
   client: Synnax | null;
   status?: connection.Status;
@@ -139,16 +163,24 @@ export const Provider = ({
   const { client: pageClient } = state;
   // for a moment after a switch, the page client still belongs to the previous Core
   const current =
-    pageClient != null &&
-    connParams != null &&
-    pageClient.params.host === connParams.host &&
-    Number(pageClient.params.port) === Number(connParams.port) &&
-    pageClient.params.secure === (connParams.secure ?? true);
+    pageClient != null && connParams != null && state.params === connParams;
   const token =
     current && state.status.details.authenticated ? pageClient.auth.token : undefined;
   let workerParams: SynnaxParams | null = null;
-  if (connParams != null && token != null) {
-    const shared = record.omit(connParams, "username", "password", "oidc", "token");
+  if (current && token != null) {
+    const shared = {
+      ...record.omit(
+        connParams,
+        "username",
+        "password",
+        "oidc",
+        "token",
+        "secure",
+        "lastLogin",
+      ),
+      // resolved, so the worker joins over the same TLS choice as the page client
+      insecure: pageClient.params.insecure,
+    };
     workerParams =
       token === "" ? { ...shared, sessionCookie: true } : { ...shared, token };
   }
@@ -171,7 +203,20 @@ export const Provider = ({
       prev.variant !== connStatus.variant ||
       prev.message !== connStatus.message ||
       reasonOf(prev) !== reasonOf(connStatus);
-    if (changed && (connStatus.variant !== "success" || failureShownRef.current)) {
+    if (changed && loggedOut(connStatus)) {
+      // the Core answered, so a failure on screen gives way to the login surface
+      if (failureShownRef.current)
+        addStatus({
+          key: connStatus.key,
+          name: connStatus.name,
+          variant: "success",
+          message: "Connected",
+        });
+      failureShownRef.current = false;
+    } else if (
+      changed &&
+      (connStatus.variant !== "success" || failureShownRef.current)
+    ) {
       addStatus(connStatus);
       failureShownRef.current = connStatus.variant !== "success";
     }
@@ -188,15 +233,13 @@ export const Provider = ({
       setState(ZERO_STATE);
       return;
     }
-    const heading = {
-      message: "Failed to sync with Core",
-      name: connParams.name ?? "",
-    };
+    const name = connParams.name ?? "";
     const client = new Synnax({
       ...connParams,
-      onInternalError: (e) => handleErrorRef.current(e, heading),
+      onInternalError: (e) =>
+        synnax.handleInternalError(handleErrorRef.current, e, name),
     });
-    setState({ client, status: client.connection.status });
+    setState({ client, params: connParams, status: client.connection.status });
     setResetKey((key) => key + 1);
     failureShownRef.current = false;
     const detach = client.connection.onChange((connStatus) =>

@@ -13,11 +13,16 @@
 #include <utility>
 #include <vector>
 
-#include "client/cpp/http/server/proto.gen.h"
+#include "client/cpp/http/server/json.gen.h"
 #include "client/cpp/http/server/types.gen.h"
+#include "client/cpp/status/json.gen.h"
+#include "client/cpp/tls/json.gen.h"
 #include "freighter/cpp/freighter.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/filter/field.h"
+#include "x/cpp/filter/json.gen.h"
+#include "x/cpp/http/json.gen.h"
+#include "x/cpp/net/json.gen.h"
 
 #include "core/pkg/api/http/server/pb/http_server.pb.h"
 #include "core/pkg/transport/grpc/http/server/server.pb.h"

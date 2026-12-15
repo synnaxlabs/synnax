@@ -8,16 +8,24 @@
 // included in the file licenses/APL.txt.
 
 import {
+  access,
   AccessDeniedError,
-  type channel,
+  channel,
   DataType,
   framer,
   type status as cstatus,
+  type Synnax,
   UnsupportedError,
+  user,
 } from "@synnaxlabs/client";
-import { SyntheticCore, type SyntheticCoreProps } from "@synnaxlabs/client/testutil";
+import {
+  createTestClient,
+  createTestClientWithPolicy,
+  SyntheticCore,
+  type SyntheticCoreProps,
+} from "@synnaxlabs/client/testutil";
 import { Unreachable } from "@synnaxlabs/freighter";
-import { Rate, Series, sleep, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { id, Rate, Series, sleep, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { afterEach, assert, describe, expect, it, vi } from "vitest";
 
 import {
@@ -279,7 +287,7 @@ describe("StreamMultiChannelLog", () => {
     );
     log.value();
     await expect.poll(() => core.reads, POLL).toBeGreaterThan(1);
-    core.advance(PAST_WAIT_LIMIT, false);
+    core.pause([a], PAST_WAIT_LIMIT);
     await expect.poll(() => statuses.length, POLL).toBe(1);
     expect(statuses[0]).toMatchObject({
       variant: "warning",
@@ -622,7 +630,8 @@ describe("StreamMultiChannelLog", () => {
       const [a] = core.data.map((c) => c.key);
       const log = open(core, connect(core), { channels: [a] });
       await settle(log, HISTORY);
-      core.advance(TimeSpan.days(8), false);
+      // The Core writes nothing for 8 days.
+      core.pause([core.index.key, ...core.data.map((c) => c.key)], TimeSpan.days(8));
       core.advance(TimeSpan.seconds(1));
       await settle(log, HISTORY + 10);
     });
@@ -1035,12 +1044,12 @@ describe("StreamMultiChannelLog", () => {
       const [a] = core.data.map((c) => c.key);
       let failed = true;
       const client = connect(core, {
-        readFirst: async (keys) => {
+        readEarliest: async (keys, count, tr) => {
           if (failed) {
             failed = false;
             throw new Unreachable();
           }
-          return core.readFirst(keys);
+          return core.readEarliest(keys, count, tr);
         },
       });
       const log = open(core, client, { channels: [a] });
@@ -1055,7 +1064,8 @@ describe("StreamMultiChannelLog", () => {
       const [a] = core.data.map((c) => c.key);
       let empty = true;
       const client = connect(core, {
-        readFirst: async (keys) => (empty ? new framer.Frame() : core.readFirst(keys)),
+        readEarliest: async (keys, count, tr) =>
+          empty ? new framer.Frame() : core.readEarliest(keys, count, tr),
       });
       const log = open(core, client, { channels: [a] });
       await settle(log, PAGE);
@@ -1080,7 +1090,7 @@ describe("StreamMultiChannelLog", () => {
       const core = deep();
       const [a] = core.data.map((c) => c.key);
       const client = connect(core, {
-        readFirst: async (keys) => core.readLatest(keys, 1),
+        readEarliest: async (keys) => core.readLatest(keys, 1),
       });
       const log = open(core, client, { channels: [a] });
       await settle(log, PAGE);
@@ -1113,7 +1123,7 @@ describe("StreamMultiChannelLog", () => {
       const [a] = core.data.map((c) => c.key);
       let reads = 0;
       const client = connect(core, {
-        readFirst: async () => {
+        readEarliest: async () => {
           reads++;
           return new framer.Frame();
         },
@@ -1136,10 +1146,10 @@ describe("StreamMultiChannelLog", () => {
       const { promise: released, resolve: release } = Promise.withResolvers<void>();
       let reads = 0;
       const client = connect(core, {
-        readFirst: async (keys) => {
+        readEarliest: async (keys, count, tr) => {
           if (++reads === 1) {
             await released;
-            return core.readFirst(keys);
+            return core.readEarliest(keys, count, tr);
           }
           throw new AccessDeniedError("no access");
         },
@@ -1159,9 +1169,9 @@ describe("StreamMultiChannelLog", () => {
       const [a, b] = core.data.map((c) => c.key);
       let denied = false;
       const client = connect(core, {
-        readFirst: async (keys) => {
+        readEarliest: async (keys, count, tr) => {
           if (denied) throw new AccessDeniedError("no access");
-          return core.readFirst(keys);
+          return core.readEarliest(keys, count, tr);
         },
       });
       const log = open(core, client, { channels: [a] });
@@ -1177,7 +1187,7 @@ describe("StreamMultiChannelLog", () => {
       const [a] = core.data.map((c) => c.key);
       let reads = 0;
       const client = connect(core, {
-        readFirst: async () => {
+        readEarliest: async () => {
           reads++;
           throw new AccessDeniedError("no access");
         },
@@ -1752,5 +1762,68 @@ describe("StreamMultiChannelLog", () => {
     expect(entriesOf(log)).toEqual([]);
     expect(entriesOf(log)).toEqual([]);
     expect(statuses).toEqual([telem.DISCONNECTED_STATUS]);
+  });
+});
+
+describe("StreamMultiChannelLog with a Core", () => {
+  const admin = createTestClient();
+  const closers: Array<() => Promise<void> | void> = [];
+  afterEach(async () => {
+    for (const close of closers.splice(0).reverse()) await close();
+  });
+
+  const open = (c: Synnax, keys: channel.Key[]): StreamMultiChannelLog => {
+    const feed = c.openFeed();
+    closers.push(async () => await feed.close());
+    const log = new StreamMultiChannelLog(
+      { feed, channels: c.channels, now: () => TimeStamp.now() },
+      { channels: keys },
+    );
+    closers.push(() => log.cleanup());
+    log.value();
+    return log;
+  };
+
+  it("should show the history of a calculated channel to a reader that cannot read its calculation", async () => {
+    const time = await admin.channels.create({
+      name: id.create(),
+      dataType: DataType.TIMESTAMP,
+      isIndex: true,
+    });
+    const data = await admin.channels.create({
+      name: id.create(),
+      dataType: DataType.FLOAT64,
+      index: time.key,
+    });
+    const output = await admin.channels.create({
+      name: id.create(),
+      dataType: DataType.FLOAT64,
+      virtual: true,
+      expression: `return ${data.name} * 2`,
+    });
+    const start = TimeStamp.now().sub(TimeSpan.seconds(10));
+    const stamps = [0, 1, 2].map((i) => start.add(TimeSpan.milliseconds(i)));
+    await admin.write(start, { [time.key]: stamps, [data.key]: [1, 2, 3] });
+    const reader = await createTestClientWithPolicy(admin, {
+      name: id.create(),
+      objects: [
+        channel.resourceID(time.key),
+        channel.resourceID(data.key),
+        channel.resourceID(output.key),
+        channel.resourceID(output.index),
+        framer.TYPE_RESOURCE_ID,
+        user.TYPE_RESOURCE_ID,
+        access.role.TYPE_RESOURCE_ID,
+        access.policy.TYPE_RESOURCE_ID,
+      ],
+      actions: ["retrieve"],
+    });
+    const seen = await reader.channels.retrieve(output.key);
+    expect(seen.expression).toBe("");
+    expect(seen.calculated).toBe(true);
+    const log = open(reader, [output.key]);
+    await expect
+      .poll(() => log.timeRange?.start.valueOf(), { timeout: 10_000, interval: 20 })
+      .toBe(start.valueOf());
   });
 });

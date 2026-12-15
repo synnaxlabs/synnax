@@ -32,7 +32,7 @@ func history(n uint32) *state.Snapshot {
 			DataType: 4,
 			Sealed:   true,
 			Length:   8,
-			Pointers: []state.Pointer{pointer(id, 0, at, at, 0, 8, 1)},
+			Pointers: state.NewPointers(pointer(id, 0, at, at, 0, 8, 1)),
 		})
 	}
 	open := uint64(n) + 1
@@ -111,7 +111,7 @@ func commitWriter(b *testing.B, n uint32) {
 	b.ReportAllocs()
 	for b.Loop() {
 		extendOpen(c, n, i)
-		if err = w.Commit(c); err != nil {
+		if _, err = w.Commit(nil, c); err != nil {
 			b.Fatal(err)
 		}
 		i++

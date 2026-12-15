@@ -11,6 +11,7 @@ package cmd_test
 
 import (
 	"bytes"
+	"io"
 	"os"
 	"path/filepath"
 
@@ -19,23 +20,43 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/synnaxlabs/synnax/cmd"
 	"github.com/synnaxlabs/synnax/cmd/exit"
+	"github.com/synnaxlabs/synnax/cmd/start"
 	"github.com/synnaxlabs/synnax/pkg/version"
 	"github.com/synnaxlabs/x/errors"
+	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Cmd", func() {
 	It("Should print the version when using the --version flag", func() {
 		var buf bytes.Buffer
-		root := cmd.NewCmd()
+		root := cmd.NewCmd(start.Options{})
 		root.SetArgs([]string{"--version"})
 		root.SetOut(&buf)
 		Expect(root.Execute()).To(Succeed())
 		Expect(buf.String()).To(Equal("Synnax " + version.Full() + "\n"))
 	})
 
+	It("Should run the command named by the process arguments", func() {
+		args, stdout := os.Args, os.Stdout
+		dir := GinkgoT().TempDir()
+		cfg := filepath.Join(dir, "empty.yaml")
+		Expect(os.WriteFile(cfg, nil, 0o600)).To(Succeed())
+		out := MustSucceed(os.CreateTemp(dir, "out"))
+		DeferCleanup(func() {
+			os.Args, os.Stdout = args, stdout
+			Expect(out.Close()).To(Succeed())
+		})
+		os.Args = []string{"synnax", "--version", "--config", cfg}
+		os.Stdout = out
+		cmd.RunMain(start.Options{})
+		MustSucceed(out.Seek(0, io.SeekStart))
+		Expect(io.ReadAll(out)).
+			To(BeEquivalentTo("Synnax " + version.Full() + "\n"))
+	})
+
 	It("Should report a flag that does not parse as a validation error", func() {
-		root := cmd.NewCmd()
+		root := cmd.NewCmd(start.Options{})
 		root.SetArgs([]string{"version", "--bogus"})
 		root.SetOut(new(bytes.Buffer))
 		root.SetErr(new(bytes.Buffer))
@@ -51,7 +72,7 @@ var _ = Describe("Cmd", func() {
 	Describe("Config file", func() {
 		var root *cobra.Command
 		BeforeEach(func() {
-			root = cmd.NewCmd()
+			root = cmd.NewCmd(start.Options{})
 			root.SetOut(new(bytes.Buffer))
 			root.SetErr(new(bytes.Buffer))
 		})

@@ -70,12 +70,9 @@ protected:
         };
         server_cfg.sensor = std::vector<UA_Double>{1.5, 2.5};
         this->server = std::make_unique<testutil::Server>(server_cfg);
-        this->server->start();
-        ASSERT_TRUE(this->server->wait_until_ready());
+        ASSERT_TRUE(this->server->start_and_wait());
         connection::Config cfg;
         cfg.endpoint = server->endpoint();
-        cfg.security_mode = "None";
-        cfg.security_policy = "None";
         this->pool = std::make_unique<connection::Pool>(testutil::create_store());
         this->conn = ASSERT_NIL_P(this->pool->acquire(cfg, "[test] "));
     }

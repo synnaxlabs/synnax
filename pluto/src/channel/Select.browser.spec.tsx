@@ -18,11 +18,12 @@ import {
 } from "@synnaxlabs/client/testutil";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Icon } from "@synnaxlabs/lyra/icon";
+import { clickInPage, fillInPage } from "@synnaxlabs/lyra/testutil";
 import { id } from "@synnaxlabs/x";
 import { fireEvent } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
-import { page, userEvent } from "vitest/browser";
+import { page } from "vitest/browser";
 import { render } from "vitest-browser-react";
 
 import { Channel } from "@/channel";
@@ -108,7 +109,7 @@ describe("Channel select", () => {
         <Channel.SelectSingle value={0} onChange={vi.fn()} query={query} />,
         { wrapper: Wrapper },
       );
-      await c.getByRole("button").click();
+      await clickInPage(c.getByRole("button"));
       await expect.element(page.getByText(top.name, { exact: true })).toBeVisible();
       await expectFolder(`${outer.name}.${inner.name}`);
       await expectFolder(other.name);
@@ -162,7 +163,7 @@ describe("Channel select", () => {
       );
       const trigger = c.container.querySelector<HTMLElement>(`.${TRIGGER_CLASS}`);
       if (trigger == null) throw new Error("the select has no trigger");
-      await userEvent.click(trigger);
+      await clickInPage(trigger);
       await expect.element(page.getByText(other.name, { exact: true })).toBeVisible();
       const row = page.getByRole("option", { name: new RegExp(ch.name) });
       await expect.element(row.getByText(folder.name, { exact: true })).toBeVisible();
@@ -253,7 +254,7 @@ describe("Channel select", () => {
         />,
         { wrapper: Wrapper },
       );
-      await c.getByRole("button").click();
+      await clickInPage(c.getByRole("button"));
       await expectFolder(folder.name);
     });
   });
@@ -279,9 +280,9 @@ describe("Channel select", () => {
         <Channel.SelectSingle {...props} query={excluding(first.key)} />,
         { wrapper: Wrapper },
       );
-      await c.getByRole("button").click();
+      await clickInPage(c.getByRole("button"));
       const search = page.getByPlaceholder(/search/i);
-      await userEvent.fill(search, term);
+      await fillInPage(search, term);
       const searchElement = search.element();
       const text = (name: string) => page.getByText(name, { exact: true });
       await expect.element(text(second.name)).toBeInTheDocument();
@@ -300,7 +301,6 @@ describe("Channel select", () => {
   });
 
   describe("drops", () => {
-    const DROP_REGION_CLASS = "lyra-haul-drop-region";
     const TARGET = "Target";
     // Like a line plot axis, the select hides the channels that a plot cannot draw.
     const NUMERIC: Channel.ListQuery = {
@@ -308,7 +308,7 @@ describe("Channel select", () => {
     };
     const isNumeric = (ch: channel.Channel): boolean => !ch.dataType.isVariable;
     // Like the Sift selects, the select hides calculated channels.
-    const isStored = (ch: channel.Channel): boolean => !ch.isCalculated;
+    const isStored = (ch: channel.Channel): boolean => !ch.calculated;
 
     // The client checks a list query from its cache once it holds the keys of the
     // built-in channels, which it reads after it connects.
@@ -366,7 +366,7 @@ describe("Channel select", () => {
       const drag = async (keys: channel.Key[]): Promise<void> => {
         dragged = keys;
         fireEvent.dragStart(source.element(), { dataTransfer: new DataTransfer() });
-        await expect.element(every).toHaveClass(DROP_REGION_CLASS);
+        await expect.element(every).toHaveAttribute("data-droppable");
       };
       const element = page.getByRole("button", { name: TARGET }).element();
       const drop = () => fireEvent.drop(element, { dataTransfer: new DataTransfer() });
@@ -384,7 +384,7 @@ describe("Channel select", () => {
         />,
       );
       await drag([text.key]);
-      expect(element).not.toHaveClass(DROP_REGION_CLASS);
+      expect(element).not.toHaveAttribute("data-droppable");
       drop();
       expect(onChange).not.toHaveBeenCalled();
     });
@@ -400,7 +400,7 @@ describe("Channel select", () => {
         />,
       );
       await drag([numeric.key, text.key]);
-      expect(element).toHaveClass(DROP_REGION_CLASS);
+      expect(element).toHaveAttribute("data-droppable");
       drop();
       expect(onChange).toHaveBeenCalledExactlyOnceWith(
         [numeric.key],
@@ -419,7 +419,7 @@ describe("Channel select", () => {
         />,
       );
       await drag([text.key]);
-      expect(element).not.toHaveClass(DROP_REGION_CLASS);
+      expect(element).not.toHaveAttribute("data-droppable");
       drop();
       expect(onChange).not.toHaveBeenCalled();
     });
@@ -435,7 +435,7 @@ describe("Channel select", () => {
         />,
       );
       await drag([text.key]);
-      expect(element).not.toHaveClass(DROP_REGION_CLASS);
+      expect(element).not.toHaveAttribute("data-droppable");
       drop();
       expect(onChange).not.toHaveBeenCalled();
     });
@@ -465,7 +465,7 @@ describe("Channel select", () => {
       // A fetch without statuses caches a calculated channel with no status.
       await client.channels.retrieve([calculated.key]);
       await drag([calculated.key]);
-      expect(element).not.toHaveClass(DROP_REGION_CLASS);
+      expect(element).not.toHaveAttribute("data-droppable");
       drop();
       expect(onChange).not.toHaveBeenCalled();
     });
@@ -481,7 +481,7 @@ describe("Channel select", () => {
         />,
       );
       await drag([text.key]);
-      expect(element).toHaveClass(DROP_REGION_CLASS);
+      expect(element).toHaveAttribute("data-droppable");
       drop();
       expect(onChange).toHaveBeenCalledExactlyOnceWith([text.key], expect.anything());
     });

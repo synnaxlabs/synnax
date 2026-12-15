@@ -10,83 +10,26 @@
 package tcp_test
 
 import (
-	"uuid"
+	"context"
 
-	. "github.com/onsi/ginkgo/v2"
-	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/icd"
+	"github.com/synnaxlabs/synnax/pkg/service/bus"
+	bustestutil "github.com/synnaxlabs/synnax/pkg/service/bus/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/tcp"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/validate"
 )
 
-var _ = Describe("Service", func() {
-	var (
-		svc *tcp.Service
-		ic  icd.ICD
-	)
-	BeforeEach(func(ctx SpecContext) {
-		svc = MustOpen(tcp.OpenService(ctx, tcp.ServiceConfig{
-			DB:      db,
-			Channel: channelSvc,
-			ICD:     icdSvc,
-			Status:  statusSvc,
-		}))
-		ic = icd.ICD{Name: "Pump"}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return icdSvc.NewWriter(tx).Create(ctx, &ic)
-		})).To(Succeed())
-	})
-
-	It("Should store the configs of TCP read and write tasks", func() {
-		Expect(svc.Read.Type()).To(Equal("tcp_read"))
-		Expect(svc.Write.Type()).To(Equal("tcp_write"))
-		Expect(svc.Stores()).To(HaveExactElements(svc.Read, svc.Write))
-	})
-
-	It("Should reference the ICD of each read entry and write target", func() {
-		Expect(db.References("icd")).To(ContainElements(
-			HaveField("ID", gorp.ReferenceID{
-				Table: "tcp_read_config", Name: "entries.icd",
-			}),
-			HaveField("ID", gorp.ReferenceID{
-				Table: "tcp_write_config", Name: "targets.icd",
-			}),
-		))
-	})
-
-	It("Should check each entry of a read task config against its ICD", func(
-		ctx SpecContext,
-	) {
-		gone := uuid.New()
-		Expect(svc.Read.Prepare(ctx, db, uuid.New(), "Pump", msgpack.EncodedJSON{
-			"entries": []any{map[string]any{
-				"icd":      ic.Key,
-				"messages": []any{map[string]any{"message": gone}},
-			}},
-		})).Error().To(SatisfyAll(
-			MatchError(validate.ErrValidation),
-			MatchError("entries.0.messages.0.message: the ICD Pump does not have "+
-				"the message"),
-		))
-	})
-
-	It("Should check each target of a write task config against its ICD", func(
-		ctx SpecContext,
-	) {
-		gone := uuid.New()
-		Expect(svc.Write.Prepare(ctx, db, uuid.New(), "Pump", msgpack.EncodedJSON{
-			"targets": []any{map[string]any{
-				"icd":     ic.Key,
-				"message": map[string]any{"message": gone},
-			}},
-		})).Error().To(SatisfyAll(
-			MatchError(validate.ErrValidation),
-			MatchError(
-				"targets.0.message.message: the ICD Pump does not have the message",
-			),
-		))
-	})
-})
+var _ = bustestutil.DescribeService(
+	"tcp",
+	func() bustestutil.Services { return services },
+	func(
+		ctx context.Context,
+		s bustestutil.Services,
+	) *bus.Service[tcp.ReadConfig, tcp.WriteConfig] {
+		return MustOpen(tcp.OpenService(ctx, tcp.ServiceConfig{
+			DB:      s.DB,
+			Channel: s.Channel,
+			ICD:     s.ICD,
+			Status:  s.Status,
+		})).Service
+	},
+)

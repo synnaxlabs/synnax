@@ -54,7 +54,7 @@ struct Base {
     /// @brief name is a human-readable name for the secret.
     std::string name;
     /// @brief updated is when the value or file name of the secret last changed.
-    ::x::telem::TimeStamp updated = x::telem::TimeStamp(0);
+    ::x::telem::Timestamp updated = x::telem::Timestamp(0);
     /// @brief uses are the resources that use the secret and that the caller can read,
     /// filled only when a retrieve request asks for them.
     std::optional<std::vector<::synnax::resource::ID>> uses;

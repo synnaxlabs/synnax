@@ -8,9 +8,10 @@
 // included in the file licenses/APL.txt.
 
 import type { connection, Synnax as Client } from "@synnaxlabs/client";
+import { type Clock, ClockProvider } from "@synnaxlabs/lyra/hooks";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import type { aether } from "@synnaxlabs/pluto/ether";
-import { deep } from "@synnaxlabs/x";
+import { deep, TimeStamp } from "@synnaxlabs/x";
 import {
   act,
   fireEvent,
@@ -20,15 +21,19 @@ import {
   type RenderOptions,
   type RenderResult,
   screen,
+  waitFor,
+  within,
 } from "@testing-library/react";
 import type { FC, PropsWithChildren, ReactElement, ReactNode } from "react";
 import { Provider } from "react-redux";
+import { expect } from "vitest";
 
 import { Analytics } from "@/platform/analytics";
 import { Command } from "@/platform/command";
 import { Modals } from "@/platform/modals";
 import { Portal } from "@/platform/portal";
 import { createTestPortal } from "@/platform/portal/testutil";
+import { Tree } from "@/platform/tree";
 import { Session } from "@/session";
 import {
   type ConsolePreloadedState,
@@ -130,9 +135,10 @@ export const renderModalHook = <T,>(
  * press, which the browser sends from wherever the focus is.
  */
 export const pressEscape = async (): Promise<void> => {
-  // jsdom specs import this file too, and vitest/browser loads only in a browser.
-  const { userEvent } = await import("vitest/browser");
   await act(async () => {
+    // jsdom specs import this file too, and vitest/browser loads only in a browser.
+    // The import yields to timers, so it runs inside the act scope.
+    const { userEvent } = await import("vitest/browser");
     await userEvent.keyboard("{Escape}");
   });
 };
@@ -163,6 +169,8 @@ export interface RenderModalOpenerOptions extends Pick<RenderOptions, "onCaughtE
   createWrapper?: typeof createConsoleWrapper;
   /** The keys of the commands the modal provides, for its Shortcut.Provider. */
   bindings?: Record<string, string[]>;
+  /** The clock that the hook and the modals read; the real clock by default. */
+  clock?: Clock;
 }
 
 export interface ModalOpenerHandle<R> {
@@ -197,6 +205,7 @@ export const renderModalOpener = async <Args extends unknown[], R>(
     provider: HookProvider,
     createWrapper = createConsoleWrapper,
     bindings,
+    clock = () => TimeStamp.now(),
   } = options;
   const { wrapper: Console, store: resolvedStore } = await createWrapper({
     client,
@@ -205,13 +214,19 @@ export const renderModalOpener = async <Args extends unknown[], R>(
     additionalRegistry,
     bindings,
   });
+  // The Console draws its modals under the tree provider of its root, which the change
+  // dialog reads.
   const wrapper = ({ children }: PropsWithChildren): ReactElement => (
     <Console>
-      <Analytics.Provider sink={analytics}>
-        {HookProvider == null ? children : <HookProvider>{children}</HookProvider>}
-        <Modals.Stack />
-        {extra}
-      </Analytics.Provider>
+      <ClockProvider value={clock}>
+        <Analytics.Provider sink={analytics}>
+          <Tree.Provider items={{}}>
+            {HookProvider == null ? children : <HookProvider>{children}</HookProvider>}
+            <Modals.Stack />
+            {extra}
+          </Tree.Provider>
+        </Analytics.Provider>
+      </ClockProvider>
     </Console>
   );
   const { result, unmount } = renderHook(useOpen, { wrapper, onCaughtError });
@@ -237,7 +252,7 @@ export const renderModalOpener = async <Args extends unknown[], R>(
 
 export interface OpenModalOptions<P> extends Pick<
   RenderModalOpenerOptions,
-  "extra" | "createWrapper"
+  "extra" | "createWrapper" | "clock"
 > {
   client?: Client | null;
   params?: P;
@@ -251,12 +266,13 @@ export interface OpenModalOptions<P> extends Pick<
  */
 export const openModal = async <P,>(
   useOpen: () => Modals.Opener<P>,
-  { client = null, params, extra, createWrapper }: OpenModalOptions<P> = {},
+  { client = null, params, extra, createWrapper, clock }: OpenModalOptions<P> = {},
 ): Promise<ModalOpenerHandle<void>> =>
   await renderModalOpener(useOpen as () => (params?: P) => void, [params], {
     client,
     extra,
     createWrapper,
+    clock,
   });
 
 /**
@@ -285,6 +301,21 @@ export const findButton = (text: string): HTMLButtonElement => {
 };
 
 /**
+ * Finds the button with the given text in the smallest element that holds both the
+ * button and the given item text. Use when a list shows the same button on each item.
+ */
+export const findItemButton = async (
+  item: string,
+  text: string,
+): Promise<HTMLButtonElement> => {
+  let el: HTMLElement | null = await screen.findByText(item);
+  while (el != null && within(el).queryByText(text) == null) el = el.parentElement;
+  const btn = el == null ? null : within(el).getByText(text).closest("button");
+  if (btn == null) throw new Error(`button with text ${text} not found for ${item}`);
+  return btn;
+};
+
+/**
  * Like {@link findButton}, but returns the last matching button in document order. Use
  * when a modal's button label also appears in UI mounted before the modal (e.g. a
  * statically rendered context menu item with the same text).
@@ -299,6 +330,14 @@ export const findLastButton = (text: string): HTMLButtonElement => {
   return btn;
 };
 
+/** Waits until the last button with the text takes a click, then returns it. */
+export const findLastEnabledButton = async (text: string): Promise<HTMLButtonElement> =>
+  await waitFor(() => {
+    const btn = findLastButton(text);
+    expect(btn.getAttribute("aria-disabled")).toBeNull();
+    return btn;
+  });
+
 /**
  * Finds the surface of the open modal: the box inside its native dialog that holds the
  * modal's content and class names.
@@ -308,6 +347,17 @@ export const findSurface = (): HTMLElement => {
   const surface = dialog.querySelector<HTMLElement>(":scope > .lyra--modal");
   if (surface == null) throw new Error("modal surface not found");
   return surface;
+};
+
+/**
+ * Whether the top open modal draws. A pending modal holds the page but draws nothing. A
+ * dropdown open in the modal does not count as a second modal.
+ */
+export const isModalDrawn = (): boolean => {
+  const modals = document.querySelectorAll("dialog[open]");
+  const top = modals.item(modals.length - 1);
+  if (top == null) throw new Error("no open modal");
+  return getComputedStyle(top).visibility === "visible";
 };
 
 /** Finds the icon-only dismiss button a modal Header renders. */

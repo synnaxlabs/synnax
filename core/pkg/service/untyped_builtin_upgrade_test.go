@@ -16,7 +16,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -44,7 +44,7 @@ var _ = Describe("Untyped built-in name upgrade", func() {
 				[]string{builtin},
 				func(cs []channelv1.Channel) { cs[0].DataType = "" },
 			)
-			l := MustOpenContext(svctestutil.OpenLayer(ctx, n))
+			l := MustOpenContext(layer.Open(ctx, n))
 			expectBuiltin(ctx, n, l)
 			// The upgrade deletes each channel with no data type that nothing holds.
 			Expect(l.Channel.NewRetrieve().
@@ -64,7 +64,7 @@ var _ = Describe("Untyped built-in name upgrade", func() {
 				cs[0].Expression = "x f32 := 1.0"
 			},
 		)
-		l := MustOpenContext(svctestutil.OpenLayer(ctx, n))
+		l := MustOpenContext(layer.Open(ctx, n))
 		expectBuiltin(ctx, n, l)
 		// The upgrade keeps a calculation with no data type, under a free name.
 		Expect(namesOf(ctx, n, stored)).

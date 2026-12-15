@@ -11,6 +11,7 @@ package lsp
 
 import (
 	"context"
+	"net/url"
 	"sort"
 	"strings"
 	"sync"
@@ -19,6 +20,7 @@ import (
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
+	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/x/debounce"
 	"github.com/synnaxlabs/x/diagnostics"
 	lsp "github.com/synnaxlabs/x/lsp"
@@ -29,13 +31,18 @@ import (
 type documentMetadata struct {
 	isFunctionBlock bool
 	isModule        bool
+	// stored is true when the document is the live text of a stored record, which the
+	// host edits when it renames a channel. A URI marks it with a stored query.
+	stored bool
 }
 
 func extractMetadataFromURI(docURI uri.URI) *documentMetadata {
 	uriStr := string(docURI)
+	u, err := url.Parse(uriStr)
 	return &documentMetadata{
 		isFunctionBlock: strings.HasPrefix(uriStr, "arc://block/"),
 		isModule:        strings.HasPrefix(uriStr, "arc://module/"),
+		stored:          err == nil && u.Query().Has("stored"),
 	}
 }
 
@@ -81,7 +88,7 @@ func (c *tokenCache) of(content string) contentTokens {
 	defer c.mu.Unlock()
 	if !c.lexed || c.content != content {
 		tokens := tokenizeContent(content, c.cfg)
-		placeholders := placeholderTokens(tokens, c.cfg)
+		placeholders := text.Placeholders(tokens, c.cfg)
 		placeholderPaths := make([]pathToken, 0, len(placeholders))
 		for _, inner := range placeholders {
 			placeholderPaths = append(placeholderPaths, linePaths(inner)...)
@@ -132,6 +139,10 @@ func (d *document) isBlock() bool {
 	return d.metadata != nil && d.metadata.isFunctionBlock
 }
 
+func (d *document) stored() bool {
+	return d.metadata != nil && d.metadata.stored
+}
+
 func (d *document) displayContent() string {
 	return d.Content
 }
@@ -140,37 +151,7 @@ func (d *document) toDocPosition(pos protocol.Position) protocol.Position {
 	if !d.isBlock() {
 		return pos
 	}
-	return unwrapPosition(pos)
-}
-
-// unwrapPosition moves a position in a parsed block to its place in the document.
-func unwrapPosition(pos protocol.Position) protocol.Position {
-	if pos.Line == 0 && pos.Character > 0 {
-		pos.Character--
-	}
-	return pos
-}
-
-func unwrapPositions(r protocol.Range) protocol.Range {
-	return protocol.Range{Start: unwrapPosition(r.Start), End: unwrapPosition(r.End)}
-}
-
-// unwrapDiagnostics moves the positions of diags, from analysis of a parsed block, to
-// their places in the document. It modifies diags in place.
-func unwrapDiagnostics(diags diagnostics.Diagnostics) diagnostics.Diagnostics {
-	for i := range diags {
-		d := &diags[i]
-		d.Range = unwrapPositions(d.Range)
-		for j := range d.Notes {
-			d.Notes[j].Location.Range = unwrapPositions(d.Notes[j].Location.Range)
-		}
-		for _, fix := range d.Fixes {
-			for k := range fix.Edits {
-				fix.Edits[k].Range = unwrapPositions(fix.Edits[k].Range)
-			}
-		}
-	}
-	return diags
+	return parser.UnwrapPosition(pos, d.Content)
 }
 
 func (d *document) toDocRange(r protocol.Range) protocol.Range {
@@ -268,6 +249,41 @@ func (d *document) resolveSymbolAtPosition(
 	)
 }
 
+// channelReads returns the range of each token of lexed, in code and in the
+// placeholders of format strings, that reads a channel by the bare name. analysis is
+// the analysis of the content of lexed, a block when block is true.
+func channelReads(
+	ctx context.Context,
+	lexed contentTokens,
+	analysis ir.IR,
+	block bool,
+	name string,
+) []protocol.Range {
+	var ranges []protocol.Range
+	for _, tokens := range append([][]antlr.Token{lexed.tokens}, lexed.placeholders...) {
+		paths := pathChannelIdents(ctx, tokens, text.ImportNames(tokens), analysis)
+		for i, t := range tokens {
+			if t.GetTokenType() != parser.ArcLexerIDENTIFIER || t.GetText() != name ||
+				paths.Contains(i) {
+				continue
+			}
+			start := diagnostics.TokenStart(t)
+			sym, err := findScopeAt(analysis.Symbols, block, start).ResolveName(
+				ctx,
+				parser.Name{Head: name, Callee: text.CalleeAt(tokens, i)},
+				symbol.WithoutUsageTracking,
+			)
+			if err == nil && sym.Kind == symbol.KindChannel {
+				ranges = append(
+					ranges,
+					protocol.Range{Start: start, End: diagnostics.TokenEnd(t)},
+				)
+			}
+		}
+	}
+	return ranges
+}
+
 // calleeAt reports whether a call follows the name of code that holds pos.
 func (d *document) calleeAt(pos protocol.Position) bool {
 	tokens := d.tokens.of(d.displayContent()).tokens
@@ -275,10 +291,10 @@ func (d *document) calleeAt(pos protocol.Position) bool {
 		if t.GetTokenType() != parser.ArcLexerIDENTIFIER {
 			continue
 		}
-		col := uint32(t.GetColumn())
-		if uint32(t.GetLine()-1) == pos.Line && col <= pos.Character &&
-			pos.Character <= col+uint32(len(t.GetText())) {
-			return calleeAt(tokens, i)
+		start, end := diagnostics.TokenStart(t), diagnostics.TokenEnd(t)
+		if start.Line == pos.Line && start.Character <= pos.Character &&
+			pos.Character <= end.Character {
+			return text.CalleeAt(tokens, i)
 		}
 	}
 	return false

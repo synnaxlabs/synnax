@@ -316,6 +316,88 @@ var _ = Describe("SetDefaults and Validate generation", func() {
 	)
 
 	It(
+		"Should widen the receiver when the type name would collide with a check index",
+		func() {
+			source := `
+			@go output "core/pkg/service/x"
+
+			Point struct {
+				x float64
+			}
+
+			Index struct {
+				points Point[] { @validate increasing x }
+			}
+
+			Inventory struct {
+				points Point[] { @validate unique x }
+			}
+		`
+			resp := MustGenerate(source, "x", loader, goPlugin)
+			ExpectContent(resp, "types.gen.go").ToContain(
+				"func (in Index) Validate() error {",
+				"return in.Points[i-1].X < in.Points[i].X",
+				"func (in Inventory) Validate() error {",
+				"return in.Points[i].X",
+			)
+		},
+	)
+
+	It(
+		"Should widen the receiver when the type name would collide with a nested loop index",
+		func() {
+			source := `
+			@go output "core/pkg/service/x"
+
+			Level enum {
+				h1 = "h1"
+			}
+
+			Item struct {
+				level Level
+			}
+
+			Items = Item[]
+
+			Joint struct {
+				grid Items[]
+			}
+		`
+			resp := MustGenerate(source, "x", loader, goPlugin)
+			ExpectContent(resp, "types.gen.go").ToContain(
+				"func (jo Joint) Validate() error {",
+				"jo.Grid[i][j].Validate()",
+			)
+		},
+	)
+
+	It(
+		"Should keep a one-letter j receiver when only a single loop declares an index",
+		func() {
+			source := `
+			@go output "core/pkg/service/x"
+
+			Level enum {
+				h1 = "h1"
+			}
+
+			Item struct {
+				level Level
+			}
+
+			Job struct {
+				items Item[]
+			}
+		`
+			resp := MustGenerate(source, "x", loader, goPlugin)
+			ExpectContent(resp, "types.gen.go").ToContain(
+				"func (j Job) Validate() error {",
+				"j.Items[i].Validate()",
+			)
+		},
+	)
+
+	It(
 		"Should generate SetDefaults on a struct that extends a base",
 		func() {
 			source := `
@@ -537,6 +619,27 @@ var _ = Describe("SetDefaults and Validate generation", func() {
 			resp := MustGenerate(source, "x", loader, goPlugin)
 			ExpectContent(resp, "types.gen.go").ToContain(
 				"c.Levels = []Level{LevelH2, LevelH1}",
+			)
+		})
+
+		It("Should fill an array default through an alias", func() {
+			source := `
+				@go output "core/pkg/service/x"
+
+				Level enum {
+					h1 = "h1"
+					h2 = "h2"
+				}
+
+				Levels = Level[]
+
+				Cfg struct {
+					levels Levels = [h2, h1]
+				}
+			`
+			resp := MustGenerate(source, "x", loader, goPlugin)
+			ExpectContent(resp, "types.gen.go").ToContain(
+				"c.Levels = Levels{LevelH2, LevelH1}",
 			)
 		})
 

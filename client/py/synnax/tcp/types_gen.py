@@ -11,33 +11,12 @@
 
 from __future__ import annotations
 
-from typing import Annotated, override as _override
+from typing import override as _override
 
-from pydantic import BaseModel, Field
+from pydantic import Field
 
-from synnax import bus, channel, device as device_, task
-
-
-class Properties(BaseModel):
-    """Configures the server that a TCP device connects to.
-
-    Attributes:
-        host: Is the host name or IP address of the server.
-        port: Is the TCP port of the server.
-        read: Holds the channels that deploying read tasks made for each message, keyed
-            by the key of the read entry and the key of the message joined as
-            <entry>#<message>. The next deploy reuses them.
-        write: Holds the command channel that deploying write tasks made for each bound
-            field, keyed by the key of the write target and the key of the field joined
-            as <target>#<field>. The next deploy reuses them.
-    """
-
-    host: str = Field(min_length=1)
-    port: int = Field(ge=1, le=65535)
-    read: dict[str, bus.ReadChannels] = Field(default_factory=dict)
-    write: dict[str, Annotated[channel.Key, Field(ge=0, le=4294967295)]] = Field(
-        default_factory=dict
-    )
+from synnax import bus, task
+from synnax.tcp import server
 
 
 class ReadConfig(task.PersistConfig):
@@ -45,11 +24,11 @@ class ReadConfig(task.PersistConfig):
     messages and writes their fields to channels.
 
     Attributes:
-        device: Is the key of the TCP device to read from.
+        device: Is the key of the TCP server to read from, if any.
         entries: Contains the devices on the connection and the messages they send.
     """
 
-    device: device_.Key = ""
+    device: server.Key | None = None
     entries: list[bus.ReadEntry] = Field(default_factory=list)
 
     @_override
@@ -62,11 +41,11 @@ class WriteConfig(task.StartConfig):
     the commands of channels.
 
     Attributes:
-        device: Is the key of the TCP device to write to.
+        device: Is the key of the TCP server to write to, if any.
         targets: Contains the messages the task sends on the connection.
     """
 
-    device: device_.Key = ""
+    device: server.Key | None = None
     targets: list[bus.WriteTarget] = Field(default_factory=list)
 
     @_override

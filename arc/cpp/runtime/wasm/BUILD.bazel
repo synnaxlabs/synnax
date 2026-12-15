@@ -47,6 +47,8 @@ cc_test(
         "//arc/cpp/stl/strings",
         "//client/cpp:synnax",
         "//client/cpp/testutil",
+        "//x/cpp/errors",
+        "//x/cpp/json",
         "//x/cpp/telem",
         "//x/cpp/testutil",
         "@googletest//:gtest_main",

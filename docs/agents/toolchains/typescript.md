@@ -73,7 +73,12 @@ Where a package exposes subpath entries (`@synnaxlabs/pluto/testutil`), exports-
 and vite `lib.entry` keys use real slash paths
 (`"telem/aether": "src/telem/aether/index.ts"`) so `dist/` mirrors the subpath. Lyra has
 no root barrel: its exports map is generated from `src/*/index.ts` by `pnpm exports` in
-`lyra/`, and the build fails when the map is stale.
+`lyra/`, and the build fails when the map is stale. X also exports each namespace of its
+root barrel at a subpath named after it (`@synnaxlabs/x/xy`), which built packages
+import. `pnpm exports` in `x/ts/` generates those entries, and the build fails when they
+are stale. A published package keeps its `./testutil` entries for the workspace only:
+`publishConfig.exports` leaves them out, `files` drops the files, and it declares no
+Vitest peer. npm checks optional peers strictly, so a Vitest peer breaks installs.
 
 ### Rule 4: Alias only to resolve a name collision
 

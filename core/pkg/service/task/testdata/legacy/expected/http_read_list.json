@@ -1,7 +1,7 @@
 {
   "auto_start": true,
   "data_saving_disabled": true,
-  "device": "fixture-http-device",
+  "device": "c3b9901b-8448-58f0-a15c-432daabfca0d",
   "endpoints": [
     {
       "body": "",

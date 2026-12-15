@@ -45,7 +45,7 @@ var _ config.Config[ServiceConfig] = ServiceConfig{}
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("color")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("group", c.Group)
 	return v.Error()
@@ -97,6 +97,9 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 
 // Close releases the resources of the service.
 func (s *Service) Close() error { return s.closer.Close() }
+
+// Idempotency returns the idempotency index of named colors.
+func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] { return s.table.Idempotency() }
 
 // Changes returns the changes that c made to named colors.
 func (s *Service) Changes(c gorp.Commit) gorp.TxReader[Key, Named] {

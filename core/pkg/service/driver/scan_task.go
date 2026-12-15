@@ -19,8 +19,6 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
-	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
@@ -117,43 +115,6 @@ type Resources[K gorp.Key, R Resource[K], D any] struct {
 	Connected func(details D) bool
 }
 
-// DeviceScanTaskConfig is the configuration of a ScanTask that checks devices.
-type DeviceScanTaskConfig = ScanTaskConfig[
-	device.Key,
-	device.Device,
-	device.StatusDetails,
-]
-
-// DeviceResources returns the Resources of the devices of deviceMake on rackKey.
-func DeviceResources(
-	devices *device.Service,
-	deviceMake string,
-	rackKey rack.Key,
-) Resources[device.Key, device.Device, device.StatusDetails] {
-	return Resources[device.Key, device.Device, device.StatusDetails]{
-		Observe: devices.Observe(),
-		Retrieve: func(ctx context.Context, snap gorp.Snapshot) ([]device.Device, error) {
-			var devs []device.Device
-			err := devices.NewRetrieve().
-				Where(device.And(
-					device.MatchMakes(deviceMake),
-					device.MatchRacks(rackKey),
-				)).
-				Entries(&devs).
-				Exec(ctx, snap)
-			return devs, err
-		},
-		Owns: func(d device.Device) bool {
-			return d.Make == deviceMake && d.Rack == rackKey
-		},
-		Name: func(d device.Device) string { return d.Name },
-		Details: func(d device.Device, connected bool) device.StatusDetails {
-			return device.StatusDetails{Rack: d.Rack, Connected: connected}
-		},
-		Connected: func(d device.StatusDetails) bool { return d.Connected },
-	}
-}
-
 // ScanTaskConfig is the configuration for a ScanTask that checks resources of type R,
 // keyed by K, with status details D.
 type ScanTaskConfig[K gorp.Key, R Resource[K], D any] struct {
@@ -238,7 +199,7 @@ func (c ScanTaskConfig[K, R, D]) Override(
 
 // Validate implements config.Config.
 func (c ScanTaskConfig[K, R, D]) Validate() error {
-	v := validate.New("driver.scan_task")
+	v := validate.New()
 	v.NotNil("scanner", c.Scanner)
 	v.NotNil("db", c.DB)
 	v.NotNil("status", c.Status)

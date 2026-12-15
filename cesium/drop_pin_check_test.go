@@ -18,7 +18,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
-	"github.com/synnaxlabs/cesium/internal/log"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
@@ -34,6 +33,8 @@ var _ = Describe("Check: a read across the Delete of its key and its index", fun
 		idx, data cesium.ChannelKey
 		keys      []cesium.ChannelKey
 	)
+	// Ginkgo keeps these vars until the suite ends, with the files of the last DB.
+	BeforeEach(func() { DeferCleanup(func() { fs, db = nil, nil }) })
 	BeforeEach(func(ctx SpecContext) {
 		fs = xfs.NewMem()
 		db = MustOpen(cesium.Open(
@@ -41,19 +42,13 @@ var _ = Describe("Check: a read across the Delete of its key and its index", fun
 			"",
 			cesium.WithFS(fs),
 			cesium.WithPointerLog(),
-			cesium.WithLogFileSize(log.MinFileSize),
+			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 		))
 		StartRun(db.Run)
 		idx, data = GenerateChannelKey(), GenerateChannelKey()
 		keys = []cesium.ChannelKey{idx, data}
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{
-				Key: idx, IsIndex: true, DataType: telem.TimestampT,
-			},
-			cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
-		)).To(Succeed())
+		createWithIndex(ctx, db, idx, data, telem.Int64T)
 	})
 	// write writes the samples of seconds to both keys in one writer, so each key gets
 	// one segment for each call.
@@ -144,11 +139,7 @@ var _ = Describe("Check: a read across the Delete of its key and its index", fun
 		write(ctx, 10, 11, 12)
 		idx2, other := GenerateChannelKey(), GenerateChannelKey()
 		others := []cesium.ChannelKey{idx2, other}
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: idx2, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: other, Index: idx2, DataType: telem.Int64T},
-		)).To(Succeed())
+		createWithIndex(ctx, db, idx2, other, telem.Int64T)
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: others,
 			Clock:    idx2,
@@ -197,7 +188,7 @@ var _ = Describe("Check: the directory of a key a read holds at its Delete", fun
 			"",
 			cesium.WithFS(fs),
 			cesium.WithPointerLog(),
-			cesium.WithLogFileSize(log.MinFileSize),
+			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 		))
 		return db, StartRun(db.Run)

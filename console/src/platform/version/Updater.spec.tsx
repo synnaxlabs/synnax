@@ -34,6 +34,7 @@ import { Version } from "@/platform/version";
 import {
   callsOf,
   clearUpdater,
+  createHarness,
   createStatus,
   createWrapper,
   type CreateWrapperParams,
@@ -43,6 +44,7 @@ import {
   renderProvider,
   RESOURCE_ID,
 } from "@/platform/version/testutil";
+import { Session } from "@/session";
 import { awaitGranted, createTestClientWithGrants, getIconButton } from "@/testutil";
 
 const client = createTestClient();
@@ -106,7 +108,47 @@ describe("version Provider", () => {
     await renderCheck({ coreVersion: "1.4.2" });
     await waitFor(() =>
       expect(callsOf(ipc, "updater_check")).toEqual([
-        ["updater_check", { endpoint: ENDPOINT, coreVersion: "1.4.2", secure: false }],
+        [
+          "updater_check",
+          { endpoint: ENDPOINT, coreVersion: "1.4.2", secure: false, cnsa2: false },
+        ],
+      ]),
+    );
+  });
+
+  it("should check the manifest of a CNSA 2.0 Core through the proxy", async () => {
+    const ipc = mockUpdater({ served: "1.4.0" });
+    await renderCheck({ coreVersion: "1.4.2", secure: true, cnsa2: true });
+    await waitFor(() =>
+      expect(callsOf(ipc, "updater_check")).toEqual([
+        [
+          "updater_check",
+          {
+            endpoint: ENDPOINT.replace("http:", "https:"),
+            coreVersion: "1.4.2",
+            secure: true,
+            cnsa2: true,
+          },
+        ],
+      ]),
+    );
+  });
+
+  it("should check again when CNSA 2.0 turns on for the same address", async () => {
+    const ipc = mockUpdater({ served: "1.4.0" });
+    const { wrapper, store, core } = await createHarness({
+      coreVersion: "1.4.2",
+      secure: true,
+    });
+    renderHook(() => Version.useCheck(), { wrapper });
+    await waitFor(() => expect(callsOf(ipc, "updater_check")).toHaveLength(1));
+    act(() => {
+      store.dispatch(Session.Core.set({ ...core, cnsa2: true }));
+    });
+    await waitFor(() =>
+      expect(callsOf(ipc, "updater_check").map(([, args]) => args)).toEqual([
+        expect.objectContaining({ cnsa2: false }),
+        expect.objectContaining({ cnsa2: true }),
       ]),
     );
   });
@@ -125,6 +167,22 @@ describe("version Provider", () => {
     expect(result.current).toMatchObject({ available: { variant: "downgrade" } });
   });
 
+  it("should block a release with no ML-DSA signature", async () => {
+    const ipc = mockUpdater({ version: "1.5.0", served: "1.4.2", unsigned: true });
+    const { result } = await renderCheck({ coreVersion: "1.4.1", secure: true });
+    await waitFor(() =>
+      expect(result.current).toMatchObject({
+        variant: "blocked",
+        status: {
+          variant: "warning",
+          name: "Console",
+          message: "Cannot install Console 1.4.2 automatically",
+        },
+      }),
+    );
+    expect(callsOf(ipc, "plugin:resources|close")).toHaveLength(1);
+  });
+
   it("should block a downgrade over an insecure connection", async () => {
     const ipc = mockUpdater({ version: "1.5.0", served: "1.4.2" });
     const { result } = await renderCheck({ coreVersion: "1.4.1" });
@@ -139,7 +197,10 @@ describe("version Provider", () => {
       }),
     );
     expect(callsOf(ipc, "updater_check")).toEqual([
-      ["updater_check", { endpoint: ENDPOINT, coreVersion: "1.4.1", secure: false }],
+      [
+        "updater_check",
+        { endpoint: ENDPOINT, coreVersion: "1.4.1", secure: false, cnsa2: false },
+      ],
     ]);
   });
 

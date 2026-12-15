@@ -13,18 +13,19 @@ import {
   type lineplot,
   NotFoundError,
   query,
+  type resource,
   type Synnax,
   type task,
 } from "@synnaxlabs/client";
-import { uuid } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { expect } from "vitest";
 
 import { Channel } from "@/feature/channel";
+import { createTestCalculatedChannel } from "@/platform/channel/testutil";
 import { CSS } from "@/platform/css";
-import { findLastButton } from "@/platform/modals/testutil";
+import { findLastButton, isModalDrawn } from "@/platform/modals/testutil";
 import { Tree } from "@/platform/tree";
 import {
   createHostItems,
@@ -40,26 +41,29 @@ export const createVirtualChannel = async (client: Synnax): Promise<channel.Chan
     virtual: true,
   });
 
-/** Creates a Modbus read task, on a rack and device of its own, that reads channels. */
+/** Creates a calculated channel, and returns the ID of its calculation. */
+export const createCalculation = async (client: Synnax): Promise<resource.ID> => {
+  const { calculation } = (await createTestCalculatedChannel(client)).payload;
+  assertDefined(calculation);
+  return { type: "calculation", key: calculation };
+};
+
+/** Creates a Modbus read task, on a rack and server of its own, that reads channels. */
 export const createReadTask = async (
   client: Synnax,
   channels: channel.Key[],
 ): Promise<task.Task> => {
   const rack = await client.racks.create({ name: uniqueName("rack") });
-  const device = await client.devices.create({
-    key: uuid.create(),
+  const server = await client.modbus.servers.create({
     rack: rack.key,
-    location: "127.0.0.1:502",
     name: uniqueName("plc"),
-    make: "modbus",
-    model: "modbus",
-    properties: {},
+    connection: { transport: "tcp", address: { host: "127.0.0.1", port: 502 } },
   });
   return await rack.createTask({
     name: uniqueName("read"),
     type: "modbus_read",
     config: {
-      device: device.key,
+      device: server.key,
       channels: channels.map((ch, i) => ({
         type: "coil",
         key: `coil-${i}`,
@@ -94,7 +98,7 @@ const waitForShown = async (): Promise<void> =>
   await waitFor(() => {
     const frame = document.querySelector<HTMLElement>(`.${CSS.B("impact")}`);
     assertDefined(frame);
-    expect(frame).not.toHaveClass(CSS.BM("impact", "unpainted"));
+    expect(isModalDrawn()).toBe(true);
     // A slow first plan shows the dialog with this spinner and no pick yet.
     expect(within(frame).queryByText(LISTING)).toBeNull();
     const first = frame.querySelector(
@@ -143,11 +147,18 @@ export const entryEndOf = (el: Element): number => {
   );
 };
 
-/** Finds the selector of the pick for the record named name in the delete dialog. */
-export const findChoiceOf = async (name: string): Promise<HTMLElement> =>
-  await screen.findByRole("button", {
+/**
+ * Finds the selector of the pick for the record named name in the delete dialog, once
+ * the dialog shows. The dialog focuses its first pick control when it shows, which
+ * closes a selector opened before.
+ */
+export const findChoiceOf = async (name: string): Promise<HTMLElement> => {
+  const choice = await screen.findByRole("button", {
     name: (accessible) => accessible.startsWith(`${name} `),
   });
+  await waitFor(() => expect(isModalDrawn()).toBe(true));
+  return choice;
+};
 
 /** Picks option, by its name, in the selector of the record named name. */
 export const pickChoice = async (name: string, option: string): Promise<void> => {
@@ -159,11 +170,12 @@ export const pickChoice = async (name: string, option: string): Promise<void> =>
   );
 };
 
-/** Waits until the dialog's Delete button takes a click. */
+/** Waits until the dialog draws and its Delete button takes a click. */
 export const waitForDelete = async (): Promise<void> =>
-  await waitFor(() =>
-    expect(findLastButton("Delete").getAttribute("aria-disabled")).toBeNull(),
-  );
+  await waitFor(() => {
+    expect(isModalDrawn()).toBe(true);
+    expect(findLastButton("Delete").getAttribute("aria-disabled")).toBeNull();
+  });
 
 /** Waits until retrieve rejects with a not-found error. */
 export const expectGone = async (retrieve: () => Promise<unknown>): Promise<void> =>

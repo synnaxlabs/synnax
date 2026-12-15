@@ -31,19 +31,19 @@ import (
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
 
-// markReleased marks each device migration before the HTTP blank header migration as
+// markReleased marks each device migration up to the make and model migration as
 // applied, as a v0.62.0 Core leaves them.
 func markReleased(ctx SpecContext, db *gorp.DB) {
 	GinkgoHelper()
 	var applied []gorp.Migration
 	for _, m := range versions.NewMigrations(versions.MigrationsConfig{}) {
-		if m.Key() == v2.HTTPBlankHeaderMigration.Key() {
-			break
-		}
 		applied = append(applied, migrate.New(
 			m.Key(),
 			func(context.Context, gorp.Tx, alamos.Instrumentation) error { return nil },
 		))
+		if m.Key() == v2.MakeModelMigration.Key() {
+			break
+		}
 	}
 	Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 		DB:         db,
@@ -57,7 +57,7 @@ func markReleased(ctx SpecContext, db *gorp.DB) {
 func openDevices(ctx SpecContext, db *gorp.DB, stat *status.Service) *device.Service {
 	GinkgoHelper()
 	roleSvc := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
-	rackSvc := MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
+	MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
 		DB:      db,
 		HostKey: 1,
 		Status:  stat,
@@ -68,7 +68,6 @@ func openDevices(ctx SpecContext, db *gorp.DB, stat *status.Service) *device.Ser
 	return MustOpen(device.OpenService(ctx, device.ServiceConfig{
 		DB:     db,
 		Status: stat,
-		Rack:   rackSvc,
 	}))
 }
 
@@ -102,7 +101,7 @@ var _ = Describe("Migrations", func() {
 		svc := openDevices(ctx, db, stat)
 		var got device.Device
 		Expect(svc.NewRetrieve().
-			Where(device.MatchKeys(server.Key)).
+			Where(gorp.MatchKeys[device.Key, device.Device](server.Key)).
 			Entry(&got).
 			Exec(ctx, db)).To(Succeed())
 		Expect(got.Properties["health_check"]).To(HaveKeyWithValue(
@@ -128,7 +127,7 @@ var _ = Describe("Migrations", func() {
 			Entry(&server).Exec(ctx, db)).To(Succeed())
 		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
 		stat := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
-		stored := device.Status{
+		stored := v2.Status{
 			Key:     "server-status",
 			Owner:   new(server.ResourceID()),
 			Name:    server.Name,
@@ -141,9 +140,9 @@ var _ = Describe("Migrations", func() {
 			return stat.NewMigrationWriter(tx).Set(ctx, stored.ToAny())
 		})).To(Succeed())
 		openDevices(ctx, db, stat)
-		var got device.Status
-		Expect(stat.NewRetrieve[device.StatusDetails]().
-			Where(status.MatchOwners[device.StatusDetails](server.ResourceID())).
+		var got v2.Status
+		Expect(stat.NewRetrieve[v2.StatusDetails]().
+			Where(status.MatchOwners[v2.StatusDetails](server.ResourceID())).
 			Entry(&got).
 			Exec(ctx, db)).To(Succeed())
 		Expect(got.Variant).To(Equal(status.VariantDisabled))

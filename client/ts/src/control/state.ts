@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { control } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { channel } from "@/channel";
 

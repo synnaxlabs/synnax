@@ -35,7 +35,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
   const modal = await openCredentials(session, item);
   await createKey(session, modal, "Test stand scripts");
 
-  await session.click(modal.getByPlaceholder("New password", { exact: true }));
+  await session.click(modal.getByLabel(/^New password/));
   await session.type("correct-horse", 70);
   await session.hold(400);
   await session.click(modal.getByRole("button", { name: "Set password", exact: true }));

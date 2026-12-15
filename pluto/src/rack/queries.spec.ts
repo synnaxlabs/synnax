@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { rack, status } from "@synnaxlabs/client";
+import { rack, status, TimeStamp } from "@synnaxlabs/client";
 import { createTestClient, spyOnSend } from "@synnaxlabs/client/testutil";
 import { id } from "@synnaxlabs/x";
 import { act, renderHook, waitFor } from "@testing-library/react";
@@ -168,14 +168,14 @@ describe("queries", () => {
 
   describe("useMultiple", () => {
     it("should retrieve only the racks with the integration", async () => {
-      const integration = id.create();
-      const match = await client.racks.create({
-        name: "match",
-        integrations: [integration],
-      });
-      await client.racks.create({ name: "other" });
+      const name = id.create();
+      const match = await client.racks.create({ name, integrations: ["ni"] });
+      await client.racks.create({ name });
       const { result } = await renderHookSuspended(
-        () => Rack.useMultiple({ where: { integrations: { any: [integration] } } }),
+        () =>
+          Rack.useMultiple({
+            where: { name: { eq: name }, integrations: { any: ["ni"] } },
+          }),
         { wrapper },
       );
       await waitFor(() =>
@@ -184,20 +184,17 @@ describe("queries", () => {
     });
 
     it("should add a matching rack created after the query resolves", async () => {
-      const integration = id.create();
-      const first = await client.racks.create({
-        name: "first",
-        integrations: [integration],
-      });
+      const name = id.create();
+      const first = await client.racks.create({ name, integrations: ["ni"] });
       const { result } = await renderHookSuspended(
-        () => Rack.useMultiple({ where: { integrations: { any: [integration] } } }),
+        () =>
+          Rack.useMultiple({
+            where: { name: { eq: name }, integrations: { any: ["ni"] } },
+          }),
         { wrapper },
       );
       await waitFor(() => expect(result.current).toHaveLength(1));
-      const second = await client.racks.create({
-        name: "second",
-        integrations: [integration],
-      });
+      const second = await client.racks.create({ name, integrations: ["ni"] });
       await waitFor(() =>
         expect(result.current?.map((r) => r.key).sort()).toEqual(
           [first.key, second.key].sort(),
@@ -341,6 +338,7 @@ describe("queries", () => {
       const created = await client.racks.retrieve({ name });
       const keys = await client.auth.apiKeys.retrieve([rack.resourceID(created.key)]);
       expect(keys).toHaveLength(1);
+      expect(keys[0].expires.equals(TimeStamp.MAX)).toBe(true);
       expect(token?.startsWith("syk_")).toBe(true);
     });
 

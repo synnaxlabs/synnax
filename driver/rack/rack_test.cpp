@@ -385,6 +385,73 @@ TEST_F(RackTest, RunsWithoutDataDirectory) {
     expect_outbox_failure("Make sure that the Driver can write to");
 }
 
+/// @brief it should drain its spool to the Core, and report the spooled frames that
+/// the Core refuses in the rack status.
+TEST_F(RackTest, DrainsItsSpoolAndReportsRefusedFrames) {
+    auto client = new_test_client();
+    const auto rack = ASSERT_NIL_P(client.racks.create("spool rack"));
+    const auto [index, data] = create_indexed_pair(client);
+    const auto cluster_key = client.connectivity->check().cluster_key;
+    const auto cluster = ASSERT_NIL_P(x::uuid::UUID::parse(cluster_key));
+    auto args = core_args();
+    const auto kv = ASSERT_NIL_P(
+        x::kv::JSONFile::open_file({
+            .path = RACK_STATE_PATH,
+            .dir_mode = std::filesystem::perms::owner_all,
+            .file_mode = std::filesystem::perms::owner_read |
+                         std::filesystem::perms::owner_write,
+        })
+    );
+    ASSERT_NIL(kv->set(
+        "remote_info",
+        x::json::json{{"rack_key", rack.key}, {"cluster_key", cluster_key}}.dump()
+    ));
+    const auto dir = std::filesystem::path(RACK_STATE_PATH).parent_path() / DATA_DIR /
+                     SPOOL_DIR;
+    constexpr size_t frames = 5;
+    {
+        std::filesystem::create_directories(dir);
+        const auto spool = ASSERT_NIL_P(spool::Spool::open({.dir = dir}));
+        const auto start = x::telem::Timestamp::now() - x::telem::HOUR;
+        // The Core stores the first segment and refuses the second as an overlap.
+        for (int segment = 0; segment < 2; segment++) {
+            const auto writer = ASSERT_NIL_P(spool->open_writer({
+                .cluster = cluster,
+                .channels = {index.key, data.key},
+                .indexes = {index.key, index.key},
+                .data_types = {x::telem::TIMESTAMP_T, x::telem::FLOAT32_T},
+                .subject = {.key = "rack_test", .name = "rack_test"},
+            }));
+            for (size_t i = 0; i < frames; i++) {
+                x::telem::Frame fr;
+                fr.emplace(index.key, x::telem::Series(start + i * x::telem::SECOND));
+                fr.emplace(data.key, x::telem::Series(1.5f));
+                ASSERT_NIL(writer->write(fr));
+            }
+            ASSERT_NIL(writer->close());
+        }
+    }
+    Rack r;
+    r.start(args);
+    const auto reported = [&] {
+        const synnax::rack::RetrieveOptions opts{.include_status = true};
+        const auto [remote, err] = client.racks.retrieve(rack.key, opts);
+        return !err && remote.status.has_value() &&
+               remote.status->message == "Dropped spooled frames" &&
+               remote.status->description.starts_with(
+                   "The Core refused " + std::to_string(frames) + " spooled frames"
+               );
+    };
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
+        reported(),
+        std::chrono::seconds(30),
+        std::chrono::milliseconds(100)
+    );
+    ASSERT_NIL(r.stop());
+    for (const auto &entry: std::filesystem::directory_iterator(dir))
+        ASSERT_NE(entry.path().extension(), ".seg");
+}
+
 /// @brief returns a config for the test Core whose state directory is new.
 Config open_outbox_config() {
     Config cfg;
@@ -428,10 +495,44 @@ TEST(OpenOutboxTest, WarnsOfADamagedKeysFile) {
     req.set_key_or_name("open_outbox_" + x::uuid::create().to_string());
     req.set_message("msg");
     req.set_variant("info");
-    req.set_time(x::telem::TimeStamp::now().nanoseconds());
+    req.set_time(x::telem::Timestamp::now().nanoseconds());
     ASSERT_NIL(outbox->set_status(req, nullptr));
     ASSERT_EVENTUALLY_FALSE(cfg.keys_alert->get().has_value());
     EXPECT_TRUE(std::filesystem::exists(arc::status::damaged_path(path)));
+}
+
+/// @brief it should warn once the outbox fails to write a call to its disk.
+TEST(OpenOutboxTest, WarnsOfAFailedWrite) {
+    auto cfg = open_outbox_config();
+    x::defer::defer cleanup([&] { std::filesystem::remove_all(cfg.state_dir); });
+    std::atomic<bool> failing = false;
+    std::atomic<int> failed_syncs = 0;
+    cfg.outbox.sync_interval = 10 * x::telem::MILLISECOND;
+    cfg.outbox.on_sync = [&](const x::errors::Error &err) {
+        if (!failing) return err;
+        ++failed_syncs;
+        return x::errors::Error(journal::BASE_ERROR, "disk failed");
+    };
+    const auto outbox = open_outbox(cfg, cfg.new_client());
+    ASSERT_NE(outbox, nullptr);
+    const auto set_of = [](const std::string &message) {
+        ::grpc::status::SetByKeyOrNameRequest req;
+        req.set_key_or_name("open_outbox_" + x::uuid::create().to_string());
+        req.set_message(message);
+        req.set_variant("info");
+        req.set_time(x::telem::Timestamp::now().nanoseconds());
+        return req;
+    };
+    failing = true;
+    ASSERT_NIL(outbox->set_status(set_of("first"), nullptr));
+    ASSERT_EVENTUALLY_GE(failed_syncs.load(), 1);
+    ASSERT_NIL(outbox->set_status(set_of("second"), nullptr));
+    ASSERT_EVENTUALLY_TRUE(cfg.outbox_write_alert->get().has_value());
+    const auto health = cfg.outbox_write_alert->get().value_or(status::Health{});
+    EXPECT_EQ(health.variant, synnax::status::VARIANT_WARNING);
+    EXPECT_EQ(health.message, OUTBOX_WRITE_MSG);
+    EXPECT_TRUE(health.description.contains("disk failed")) << health.description;
+    failing = false;
 }
 
 /// @brief it should run without an outbox when the data directory cannot exist.
@@ -480,7 +581,7 @@ TEST(OpenOutboxTest, SavesTheKeyOfAResolvedSet) {
     req.set_key_or_name(name);
     req.set_message("msg");
     req.set_variant("info");
-    req.set_time(x::telem::TimeStamp::now().nanoseconds());
+    req.set_time(x::telem::Timestamp::now().nanoseconds());
     ASSERT_NIL(outbox->set_status(req, nullptr));
     ASSERT_EVENTUALLY_FALSE(keys->get(name).empty());
 }
@@ -489,7 +590,7 @@ TEST(OpenOutboxTest, SavesTheKeyOfAResolvedSet) {
 /// warning through a run that fails again soon, and clear it after a run that lasts.
 TEST(WaitWarningTest, WarnsAfterTheDelayAndClearsAfterALongRun) {
     WaitWarning w(x::telem::SECOND);
-    const auto t0 = x::telem::TimeStamp(x::telem::SECOND);
+    const auto t0 = x::telem::Timestamp(x::telem::SECOND);
     ASSERT_TRUE(w.failed(freighter::TRANSPORT, t0).empty());
     const auto shown = w.failed(freighter::TRANSPORT, t0 + x::telem::SECOND);
     ASSERT_EQ(shown.message, "Failed to reach the Core");
@@ -506,7 +607,7 @@ TEST(WaitWarningTest, WarnsAfterTheDelayAndClearsAfterALongRun) {
 TEST(WaitWarningTest, WarnsAtOnceForALicense) {
     WaitWarning w(x::telem::SECOND);
     ASSERT_EQ(
-        w.failed(synnax::errors::LICENSE_MISSING, x::telem::TimeStamp(x::telem::SECOND))
+        w.failed(synnax::errors::LICENSE_MISSING, x::telem::Timestamp(x::telem::SECOND))
             .message,
         "Waiting for a license"
     );
@@ -515,7 +616,7 @@ TEST(WaitWarningTest, WarnsAtOnceForALicense) {
 /// @brief it should clear a license warning as soon as a run reaches the Core.
 TEST(WaitWarningTest, ClearsALicenseWarningOnReach) {
     WaitWarning w(x::telem::SECOND * 30);
-    const auto t0 = x::telem::TimeStamp(x::telem::SECOND);
+    const auto t0 = x::telem::Timestamp(x::telem::SECOND);
     ASSERT_FALSE(w.failed(synnax::errors::LICENSE_MISSING, t0).empty());
     const auto reached = t0 + x::telem::MILLISECOND;
     ASSERT_TRUE(w.reached(reached).at(reached).empty());

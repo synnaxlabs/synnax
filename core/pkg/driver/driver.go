@@ -23,12 +23,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/driver/internal/log"
@@ -108,8 +110,12 @@ type Config struct {
 	BinaryDirname string `json:"-"`
 	// BinaryFS is the file system that holds BinaryDirname.
 	BinaryFS xfs.FS `json:"-"`
-	// Integrations define which device integrations are enabled.
-	Integrations []string `json:"integrations"`
+	// EnabledIntegrations are the only integrations that the Driver runs, when it holds
+	// any. Open leaves out, with a warning, one that the Driver does not run on this
+	// platform.
+	EnabledIntegrations []string `json:"enabled_integrations"`
+	// DisabledIntegrations are integrations that the Driver does not run.
+	DisabledIntegrations []string `json:"disabled_integrations"`
 	// StartTimeout sets the maximum acceptable time to wait for the Driver to bootup
 	// successfully before timing out and returning a failed startup error.
 	StartTimeout time.Duration `json:"start_timeout"`
@@ -149,7 +155,7 @@ type Config struct {
 	TaskWorkerCount uint8 `json:"task_worker_count"`
 }
 
-func (c Config) format(apiKey string) map[string]any {
+func (c Config) format(apiKey string, integrations []string) map[string]any {
 	formatted := map[string]any{
 		"connection": map[string]any{
 			"host":    c.Address.Host(),
@@ -168,7 +174,7 @@ func (c Config) format(apiKey string) map[string]any {
 			"shutdown_timeout": c.TaskShutdownTimeout.Seconds(),
 			"worker_count":     c.TaskWorkerCount,
 		},
-		"integrations": c.Integrations,
+		"integrations": integrations,
 		"debug":        *c.Debug,
 	}
 	if c.SecretsDir != "" {
@@ -182,27 +188,67 @@ func (c Config) format(apiKey string) map[string]any {
 // restart cannot fix it.
 var ErrNotLoaded = errors.New("embedded Driver did not load")
 
-var (
-	_ config.Config[Config] = Config{}
-	// AllIntegrations are the integrations that the embedded Driver runs by default.
-	AllIntegrations = []string{
-		"arc",
-		"ethercat",
-		"file",
-		"http",
-		"labjack",
-		"modbus",
-		"ni",
-		"opc",
-		"serial",
-		"tcp",
-		"udp",
+var _ config.Config[Config] = Config{}
+
+// integrations returns the integrations that the embedded Driver runs on the platform
+// goos, which takes the values of runtime.GOOS.
+func integrations(goos string) []string {
+	runs := []rack.Integration{
+		rack.IntegrationArc,
+		rack.IntegrationEtherCAT,
+		rack.IntegrationFile,
+		rack.IntegrationHTTP,
+		rack.IntegrationLabjack,
+		rack.IntegrationModbus,
+		rack.IntegrationOpc,
+		rack.IntegrationSerial,
+		rack.IntegrationTCP,
+		rack.IntegrationUDP,
+		rack.IntegrationWebsocket,
 	}
-)
+	switch goos {
+	case "linux":
+		runs = append(runs, rack.IntegrationCAN, rack.IntegrationNI)
+	case "windows":
+		runs = append(runs, rack.IntegrationNI)
+	}
+	names := lo.Map(runs, func(i rack.Integration, _ int) string { return string(i) })
+	slices.Sort(names)
+	return names
+}
+
+// Integrations returns each integration that the embedded Driver runs on some
+// platform.
+func Integrations() []string {
+	all := lo.Uniq(append(integrations("linux"), integrations("windows")...))
+	slices.Sort(all)
+	return all
+}
+
+// resolveIntegrations returns the integrations that the embedded Driver runs on goos:
+// each one that enabled holds when it holds any, and otherwise each one that disabled
+// does not hold. It also returns the names in enabled or disabled that the Driver does
+// not run on goos, which it ignores.
+func resolveIntegrations(
+	goos string,
+	enabled, disabled []string,
+) (runs, ignored []string) {
+	available := integrations(goos)
+	ignored = lo.Uniq(lo.Reject(append(slices.Clone(enabled), disabled...),
+		func(i string, _ int) bool { return lo.Contains(available, i) },
+	))
+	if len(enabled) > 0 {
+		return lo.Filter(lo.Uniq(enabled), func(i string, _ int) bool {
+			return lo.Contains(available, i)
+		}), ignored
+	}
+	return lo.Filter(available, func(i string, _ int) bool {
+		return !lo.Contains(disabled, i)
+	}), ignored
+}
 
 func defaultConfig() Config {
 	return Config{
-		Integrations:         []string{},
 		BinaryFS:             xfs.Default,
 		Enabled:              new(true),
 		Debug:                new(false),
@@ -230,7 +276,14 @@ func (c Config) Override(other Config) Config {
 	c.License = override.Nil(c.License, other.License)
 	c.KeyDirname = override.String(c.KeyDirname, other.KeyDirname)
 	c.SecretsDir = override.String(c.SecretsDir, other.SecretsDir)
-	c.Integrations = override.Slice(c.Integrations, other.Integrations)
+	c.EnabledIntegrations = override.Slice(
+		c.EnabledIntegrations,
+		other.EnabledIntegrations,
+	)
+	c.DisabledIntegrations = override.Slice(
+		c.DisabledIntegrations,
+		other.DisabledIntegrations,
+	)
 	c.Insecure = override.Nil(c.Insecure, other.Insecure)
 	c.TrustAnchorsPEM = override.Slice(c.TrustAnchorsPEM, other.TrustAnchorsPEM)
 	c.Debug = override.Nil(c.Debug, other.Debug)
@@ -261,7 +314,7 @@ func (c Config) Override(other Config) Config {
 
 // Validate implements [config.Config.Validate].
 func (c Config) Validate() error {
-	v := validate.New("driver.embedded")
+	v := validate.New()
 	v.NotNil("enabled", c.Enabled)
 	v.NotNil("insecure", c.Insecure)
 	if v.Error() != nil {
@@ -316,6 +369,8 @@ const restartScale = 1.1
 // methods are no-ops.
 type Driver struct {
 	cfg Config
+	// integrations are the integrations that the Driver runs.
+	integrations []string
 	// apiKey is the key the Driver logs in with. It is set once Open starts the Driver.
 	apiKey string
 	// started is closed once the subprocess prints "started successfully". Open blocks
@@ -373,6 +428,19 @@ func Open(ctx context.Context, cfgs ...Config) (*Driver, error) {
 			cfg.L.Info("Core built without embedded Driver")
 		}
 		return d, nil
+	}
+	var ignored []string
+	d.integrations, ignored = resolveIntegrations(
+		runtime.GOOS,
+		cfg.EnabledIntegrations,
+		cfg.DisabledIntegrations,
+	)
+	for _, i := range ignored {
+		cfg.L.Warn(
+			"integration is not available on this platform, ignoring",
+			zap.String("integration", i),
+			zap.String("platform", runtime.GOOS),
+		)
 	}
 	ctx, cancel := context.WithTimeout(ctx, cfg.StartTimeout)
 	defer cancel()
@@ -543,11 +611,17 @@ func (d *Driver) runOnce(
 	if err != nil {
 		return restart.Stop, err
 	}
+	launchedAt := time.Now()
 	stdoutPipe, stderrPipe, err := startCmd(cmd)
 	if err != nil {
 		return restart.Stop, err
 	}
 	startedAt := time.Now()
+	d.cfg.L.Info(
+		"started Driver process",
+		zap.Int("pid", cmd.Process.Pid),
+		zap.Duration("duration", startedAt.Sub(launchedAt)),
+	)
 
 	internalSCtx, cancel := signal.Isolated(
 		signal.WithInstrumentation(d.cfg.Instrumentation),
@@ -557,7 +631,7 @@ func (d *Driver) runOnce(
 	// Wait closes the pipes, so it runs only after both readers reach EOF, or a
 	// loader error written just before the exit can be lost. Cancel and the kill
 	// after WaitDelay do not depend on Wait.
-	out := d.pipeOutput(internalSCtx, stdoutPipe, stderrPipe, startedOnce)
+	out := d.pipeOutput(internalSCtx, stdoutPipe, stderrPipe, startedOnce, startedAt)
 	exited := make(chan struct{})
 	restarted := d.watchRestart(internalSCtx, stopRun, exited)
 	internalSCtx.Go(func(context.Context) error {
@@ -621,8 +695,18 @@ func (d *Driver) pipeOutput(
 	sCtx signal.Context,
 	stdout, stderr io.ReadCloser,
 	startedOnce *sync.Once,
+	startedAt time.Time,
 ) *output {
 	out := &output{}
+	var firstOutput sync.Once
+	onRead := func() {
+		firstOutput.Do(func() {
+			d.cfg.L.Info(
+				"Driver wrote its first output",
+				zap.Duration("since_start", time.Since(startedAt)),
+			)
+		})
+	}
 	onLoaded := func(crash bool) {
 		if crash {
 			out.crashed.Store(true)
@@ -632,7 +716,13 @@ func (d *Driver) pipeOutput(
 	}
 	pipe := func(key string, r io.ReadCloser, lastErr *string) {
 		sCtx.Go(func(context.Context) error {
-			*lastErr = log.PipeToLogger(r, d.cfg.L, d.started, startedOnce, onLoaded)
+			*lastErr = log.PipeToLogger(
+				readNotifier{ReadCloser: r, onRead: onRead},
+				d.cfg.L,
+				d.started,
+				startedOnce,
+				onLoaded,
+			)
 			out.reads.Done()
 			return nil
 		},
@@ -646,6 +736,21 @@ func (d *Driver) pipeOutput(
 	pipe("stdout_pipe", stdout, &out.stdoutErr)
 	pipe("stderr_pipe", stderr, &out.stderrErr)
 	return out
+}
+
+// readNotifier calls onRead after each read that returns data. It sees output
+// that PipeToLogger does not count as loaded, such as a loader message on stderr.
+type readNotifier struct {
+	io.ReadCloser
+	onRead func()
+}
+
+func (r readNotifier) Read(p []byte) (int, error) {
+	n, err := r.ReadCloser.Read(p)
+	if n > 0 {
+		r.onRead()
+	}
+	return n, err
 }
 
 // watchRestart calls stopRun in a goroutine of sCtx when a restart request arrives
@@ -831,7 +936,7 @@ func (d *Driver) setupCmd(
 		}
 		tempFiles = append(tempFiles, trustAnchorFile)
 	}
-	b, err := json.Marshal(d.cfg.format(d.apiKey))
+	b, err := json.Marshal(d.cfg.format(d.apiKey, d.integrations))
 	if err != nil {
 		return nil, tempFiles, err
 	}
@@ -890,17 +995,28 @@ func (d *Driver) extractBinary() (string, error) {
 	if err != nil {
 		return "", err
 	}
+	begin := time.Now()
 	sum := sha256.Sum256(data)
 	name := binaryPrefix + hex.EncodeToString(sum[:])[:binaryHashLen] +
 		filepath.Ext(driverName)
+	reused := true
 	if _, err = binFS.Stat(name); errors.Is(err, fs.ErrNotExist) {
+		reused = false
 		err = writeBinary(binFS, name, data)
 	}
 	if err != nil {
 		return "", err
 	}
+	path := filepath.Join(d.cfg.BinaryDirname, name)
+	d.cfg.L.Info(
+		"extracted Driver binary",
+		zap.String("path", path),
+		zap.Int("size", len(data)),
+		zap.Bool("reused", reused),
+		zap.Duration("duration", time.Since(begin)),
+	)
 	d.removeOldBinaries(binFS, name)
-	return filepath.Join(d.cfg.BinaryDirname, name), nil
+	return path, nil
 }
 
 // writeBinary writes data to name through a uniquely named temp file, so concurrent

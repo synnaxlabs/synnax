@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	calcgraph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
@@ -140,30 +141,30 @@ func openFolder(ctx context.Context) metrics.ServiceConfig {
 	)
 	MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: node.DB}))
 	statuses := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: node.DB}))
-	channels := MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
-		Channel: node.Channel,
-		TS:      node.Storage.TS,
+	channels := channeltestutil.OpenService(ctx, node, statuses, groups)
+	calcs := MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
 		DB:      node.DB,
-		HostKey: node.Identity.HostKey,
-		Status:  statuses,
-		Group:   groups,
+		Channel: channels,
 		Framer:  node.Framer,
 	}))
 	graph := MustOpen(calcgraph.Open(ctx, calcgraph.Config{
-		DB:      node.DB,
-		Channel: channels,
-		Status:  statuses,
-		Group:   groups,
+		DB:          node.DB,
+		Calculation: calcs,
+		Channel:     channels,
+		Status:      statuses,
+		Group:       groups,
 	}))
 	framers := MustOpen(framer.OpenService(ctx, framer.ServiceConfig{
 		DB:           node.DB,
 		Framer:       node.Framer,
 		Channel:      channels,
+		Calculation:  calcs,
 		ChannelGraph: graph,
 	}))
 	cfg := metrics.ServiceConfig{
 		Status:             statuses,
 		Channel:            channels,
+		Calculation:        calcs,
 		Group:              groups,
 		Framer:             framers,
 		DB:                 node.DB,

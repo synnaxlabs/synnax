@@ -37,11 +37,11 @@ export type Settled<Data> = { data: Data } | { error: Error };
 
 /**
  * Fetch dedup and settled answers for queries the domain client does not cache. Entries
- * persist until the next fetch of the same query replaces them; an answer the cache
- * serves never populates `settled`. Scoped per client so a settled error never outlives
- * the client whose fetch produced it, and settled errors are dropped when the
- * connection epoch advances. Capped: write through {@link setSettled}, which evicts the
- * oldest entry past the cap.
+ * persist until the next fetch of the same query replaces them, or until the cache
+ * serves the query; an answer the cache serves never populates `settled`. Scoped per
+ * client so a settled error never outlives the client whose fetch produced it, and
+ * settled errors are dropped when the connection epoch advances. Capped: write through
+ * {@link setSettled}, which evicts the oldest entry past the cap.
  */
 export interface LocalCache<Data> {
   epoch: number;
@@ -113,6 +113,14 @@ const discardFetch = <Data>(local: LocalCache<Data>, hash: string): void => {
 export const invalidate = <Data>(local: LocalCache<Data>, hash: string): void => {
   local.settled.delete(hash);
   discardFetch(local, hash);
+};
+
+/**
+ * Drops the settled answer of a query that the domain cache serves. A gap in the cache
+ * then fetches again, instead of reading an older answer or error.
+ */
+export const dropServed = <Data>(local: LocalCache<Data>, hash: string): void => {
+  local.settled.delete(hash);
 };
 
 const holdGeneration = <Data>(local: LocalCache<Data>, hash: string): (() => void) => {
@@ -225,7 +233,10 @@ export const ensureFetch = <Query extends query.Params, Data extends query.Data>
       // An answer the domain cache serves is read from there; one that never
       // reaches it is kept locally instead.
       if (getCached?.(params) === undefined) setSettled(local, hash, { data });
-      else notifyReaders(local, hash);
+      else {
+        dropServed(local, hash);
+        notifyReaders(local, hash);
+      }
       local.inFlight.delete(hash);
       return data;
     };
@@ -236,9 +247,16 @@ export const ensureFetch = <Query extends query.Params, Data extends query.Data>
         local.inFlight.delete(hash);
         return await ensureFetch(params, fetchParams);
       }
+      // A push can fill the cache while the fetch runs. The cache then answers, and an
+      // error settled here would show again at the next gap in the cache.
+      if (getCached?.(params) !== undefined) {
+        dropServed(local, hash);
+        local.inFlight.delete(hash);
+        notifyReaders(local, hash);
+        throw error;
+      }
       // A failed fetch writes nothing getCached can serve, so the error must
-      // settle locally or the next render refetches forever. A later cache
-      // hit short-circuits before this entry is read.
+      // settle locally or the next render refetches forever.
       setSettled(local, hash, { error });
       local.inFlight.delete(hash);
       throw error;

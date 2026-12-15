@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DataType, icd, mqtt } from "@synnaxlabs/client";
+import { DataType, icd, mqtt, type Synnax } from "@synnaxlabs/client";
 import { createTestClient, holdRequests } from "@synnaxlabs/client/testutil";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
 import type { Tree } from "@synnaxlabs/lyra/tree";
@@ -16,7 +16,7 @@ import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { type FC, useRef, useState } from "react";
 import { describe, expect, it } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { ICD } from "@/platform/icd";
 import { Task } from "@/platform/task";
@@ -114,6 +114,33 @@ const Renderer = Task.wrapForm<typeof schemas>({
   type: "mqtt_read",
   onConfigure: async (_client, config) => [config, 0],
 });
+
+/** Renders a source that reads one message of payload. @returns its ICD. */
+const renderSource = async (client: Synnax, payload: icd.Payload): Promise<icd.ICD> => {
+  const message: icd.Message = { key: uuid.create(), name: "Status", payload };
+  const ic = await client.icds.create({
+    name: uniqueName("icd"),
+    messages: [message],
+  });
+  const entry = mqtt.plainReadEntryZ.parse({
+    type: "plain",
+    key: "s0",
+    topic: "plant/oven",
+    icd: ic.key,
+    messages: [icd.readMessageZ.parse({ message: message.key })],
+  });
+  const rack = await client.racks.create({ name: uniqueName("rack") });
+  const tsk = await rack.createTask({
+    name: uniqueName("tsk"),
+    type: "mqtt_read",
+    config: mqtt.readConfigZ.parse({ entries: [entry] }),
+  });
+  await renderTaskFormTab(Renderer, { client, taskKey: tsk.key });
+  // The Core reads only JSON messages over MQTT, so it would undo the read of each new
+  // message. Held saves keep the reads in the form.
+  holdRequests(client, "/task/create");
+  return ic;
+};
 
 describe("ICD.Tree.use", () => {
   describe("tare", () => {
@@ -465,33 +492,6 @@ describe("ICD.Tree.use", () => {
   describe("addMessage", () => {
     const client = createTestClient();
 
-    /** Renders a source that reads one message of payload. @returns its ICD. */
-    const renderSource = async (payload: icd.Payload): Promise<icd.Key> => {
-      const message: icd.Message = { key: uuid.create(), name: "Status", payload };
-      const ic = await client.icds.create({
-        name: uniqueName("icd"),
-        messages: [message],
-      });
-      const entry = mqtt.plainReadEntryZ.parse({
-        type: "plain",
-        key: "s0",
-        topic: "plant/oven",
-        icd: ic.key,
-        messages: [icd.readMessageZ.parse({ message: message.key })],
-      });
-      const rack = await client.racks.create({ name: uniqueName("rack") });
-      const tsk = await rack.createTask({
-        name: uniqueName("tsk"),
-        type: "mqtt_read",
-        config: mqtt.readConfigZ.parse({ entries: [entry] }),
-      });
-      await renderTaskFormTab(Renderer, { client, taskKey: tsk.key });
-      // The Core reads only JSON messages over MQTT, so it would undo the read of each
-      // new message. Held saves keep the reads in the form.
-      holdRequests(client, "/task/create");
-      return ic.key;
-    };
-
     const addMessage = async () => {
       fireEvent.contextMenu(await screen.findByRole("treeitem", { name: /^s0/ }));
       fireEvent.click(await screen.findByText("Add message"));
@@ -503,7 +503,10 @@ describe("ICD.Tree.use", () => {
       );
 
     it("should add a text message to a source that reads a text message", async () => {
-      const key = await renderSource(icd.textPayloadZ.parse({ format: "text" }));
+      const { key } = await renderSource(
+        client,
+        icd.textPayloadZ.parse({ format: "text" }),
+      );
       await addMessage();
       await waitFor(async () =>
         expect(await retrieveFormats(key)).toEqual(["text", "text"]),
@@ -511,7 +514,8 @@ describe("ICD.Tree.use", () => {
     });
 
     it("should split a text message added to a source on the delimiter of its text messages", async () => {
-      const key = await renderSource(
+      const { key } = await renderSource(
+        client,
         icd.textPayloadZ.parse({ format: "text", delimiter: ";", prefix: "$T" }),
       );
       await addMessage();
@@ -526,7 +530,10 @@ describe("ICD.Tree.use", () => {
     });
 
     it("should add a binary message to a source that reads a binary message", async () => {
-      const key = await renderSource(icd.binaryPayloadZ.parse({ format: "binary" }));
+      const { key } = await renderSource(
+        client,
+        icd.binaryPayloadZ.parse({ format: "binary" }),
+      );
       await addMessage();
       await waitFor(async () =>
         expect(await retrieveFormats(key)).toEqual(["binary", "binary"]),
@@ -538,32 +545,8 @@ describe("ICD.Tree.use", () => {
     const client = createTestClient();
 
     it("should delete an empty message of any format that the task made when the source reads a new one", async () => {
-      const message: icd.Message = {
-        key: uuid.create(),
-        name: "Status",
-        payload: { format: "json", fields: [] },
-      };
-      const ic = await client.icds.create({
-        name: uniqueName("icd"),
-        messages: [message],
-      });
-      const entry = mqtt.plainReadEntryZ.parse({
-        type: "plain",
-        key: "s0",
-        topic: "plant/oven",
-        icd: ic.key,
-        messages: [icd.readMessageZ.parse({ message: message.key })],
-      });
-      const rack = await client.racks.create({ name: uniqueName("rack") });
-      const tsk = await rack.createTask({
-        name: uniqueName("tsk"),
-        type: "mqtt_read",
-        config: mqtt.readConfigZ.parse({ entries: [entry] }),
-      });
-      await renderTaskFormTab(Renderer, { client, taskKey: tsk.key });
-      // The Core reads only JSON messages over MQTT, so it would undo the read of each
-      // new message. Held saves keep the reads in the form.
-      holdRequests(client, "/task/create");
+      const ic = await renderSource(client, { format: "json", fields: [] });
+      const [message] = ic.messages;
       const retrieveMessages = async () =>
         (await client.icds.retrieve({ key: ic.key })).messages;
       fireEvent.click(await screen.findByRole("button", { name: "New text message" }));

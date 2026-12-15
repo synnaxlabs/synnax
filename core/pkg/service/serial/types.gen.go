@@ -11,17 +11,7 @@
 
 package serial
 
-import (
-	"encoding/json/jsontext"
-	"encoding/json/v2"
-	"github.com/synnaxlabs/synnax/pkg/service/bus"
-	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	"github.com/synnaxlabs/synnax/pkg/service/serial/port"
-	"github.com/synnaxlabs/synnax/pkg/service/serial/versions"
-	"github.com/synnaxlabs/x/validate"
-	vmsgpack "github.com/vmihailenco/msgpack/v5"
-	"reflect"
-)
+import "github.com/synnaxlabs/synnax/pkg/service/serial/versions"
 
 // ReadConfig configures a serial read task, which reads the frames of a serial port as
 // ICD messages and writes their fields to channels.
@@ -30,51 +20,3 @@ type ReadConfig = versions.ReadConfig
 // WriteConfig configures a serial write task, which sends ICD messages on a serial port
 // from the commands of channels.
 type WriteConfig = versions.WriteConfig
-
-// Properties configures the serial port of a serial device.
-type Properties struct {
-	port.Line
-	// Port is the path of the port, such as /dev/ttyUSB0 or COM3.
-	Port string `json:"port" msgpack:"port"`
-	// Read holds the channels that deploying read tasks made for each message, keyed by
-	// the key of the read entry and the key of the message joined as <entry>#<message>.
-	// The next deploy reuses them.
-	Read map[string]bus.ReadChannels `json:"read" msgpack:"read"`
-	// Write holds the command channel that deploying write tasks made for each bound
-	// field, keyed by the key of the write target and the key of the field joined as
-	// <target>#<field>. The next deploy reuses them.
-	Write map[string]channel.Key `json:"write" msgpack:"write"`
-}
-
-// SetDefaults sets every field that has a schema default to that default.
-func (p *Properties) SetDefaults() {
-	p.Line.SetDefaults()
-}
-
-// UnmarshalJSONFrom decodes the input over the value. A zero value first takes the
-// schema defaults, so an omitted member takes its default and a zero stays.
-func (p *Properties) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
-	type plain Properties
-	if reflect.ValueOf(*p).IsZero() {
-		p.SetDefaults()
-	}
-	return json.UnmarshalDecode(dec, (*plain)(p))
-}
-
-// DecodeMsgpack decodes the input over the value, as UnmarshalJSONFrom does.
-func (p *Properties) DecodeMsgpack(dec *vmsgpack.Decoder) error {
-	type plain Properties
-	if reflect.ValueOf(*p).IsZero() {
-		p.SetDefaults()
-	}
-	return dec.Decode((*plain)(p))
-}
-
-// Validate returns an error wrapping validate.ErrValidation if any field violates its
-// schema constraints.
-func (p Properties) Validate() error {
-	v := validate.New("Properties")
-	v.NotEmptyString("port", p.Port)
-	v.Exec(p.Line.Validate)
-	return v.Error()
-}

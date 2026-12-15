@@ -69,7 +69,12 @@ toolbar and click **Release control and enable editing**.
 1. Turn on editing.
 2. Press **V** to open the component toolbar, then select the **Symbols** tab.
 3. Search for a symbol, or select a group: **General**, **Vessels**, **Valves**,
-   **Pumps**, **Flowmeters**, **Process**, **Safety**, or **Fittings**.
+   **Pumps**, **Flowmeters**, **Sensors**, **Control**, **Test stands**, **Vacuum and
+   cryogenics**, **Power**, **Heat exchangers**, **Agitators**, **Process**, **Safety**,
+   or **Fittings**. To use ISO symbols, click **ISO**. The toolbar then shows
+   **General** and the ISO groups: **Vessels**, **Valves**, **Pumps**, **Process**,
+   **Flowmeters**, **Fittings**, and **Safety**. Click **Full** to show all the groups
+   again.
 4. Click a symbol to add it at the center of the view, or drag it to a position.
 
 A symbol that you click is selected, and the **Symbols** tab stays open. The next click
@@ -427,14 +432,15 @@ These work while the schematic has the focus, with editing on or off. As in a br
 
 The **Properties** tab shows different tabs for each kind of symbol.
 
-| Tabs                             | Symbols                                                                                                                                                                                                           |
-| -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Telemetry, Control, Style, Label | Valves other than check valves and regulators, pumps, compressors, agitators, rotary mixers, switches, the thruster, and custom symbols with a click or a command                                                 |
-| Telemetry, Style, Label, Redline | Value                                                                                                                                                                                                             |
-| Telemetry, Style, Label          | Gauge, state indicator, text display, scale, lights, check valves, regulators, flowmeters, heat exchangers, static mixers, junctions, safety symbols, other fittings, and custom symbols with no click or command |
-| Control, Style, Label            | Buttons, setpoints, text inputs, selects                                                                                                                                                                          |
-| Style, Label, Fill               | Tanks                                                                                                                                                                                                             |
-| No tabs                          | Shapes, such as lines and text boxes                                                                                                                                                                              |
+| Tabs                             | Symbols                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Telemetry, Control, Style, Label | Valves other than check valves, regulators, and the mass flow controller, pumps, compressors, agitators, rotary mixers, switches, the thruster, igniters, gas generators, solid and hybrid motors, turbopumps, axial fans, environmental chambers, temperature baths, chillers, electric machines, dynamometers, cryopumps, ion pumps, residual gas analyzers, leak detectors, bake-out heaters, cold heads, temperature stages, heat switches, dilution units, air coolers, and custom symbols with a state and a click or a command |
+| Telemetry, Style, Label, Redline | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| Telemetry, Style, Label          | Gauge, state indicator, text display, scale, lights, flowmeters, transmitters, instrument bubbles, gas analyzers, gas and flame detectors, load cells, strain gauges, accelerometers, displacement, speed, torque, current, and voltage sensors, vacuum gauges, process and position switches, quick disconnects, flare stacks, superconducting magnets, linear actuators, and custom symbols with a state and no click or command                                                                                                    |
+| Control, Style, Label            | Buttons, setpoints, text inputs, selects, and custom symbols with a click or a command and no state                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| Style, Label, Fill               | Tanks                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| Style, Label                     | Check valves, regulators, the mass flow controller, static mixers, junctions, safety symbols, other fittings, injectors, bottles, vent stacks, vacuum chambers, cold traps, radiation shields, dewars, phase separators, heat exchangers other than air coolers, and custom symbols with no state, click, or command                                                                                                                                                                                                                  |
+| No tabs                          | Shapes, such as lines and text boxes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 
 ### Style tab
 
@@ -601,10 +607,10 @@ also work while editing is off.
 Right-click a symbol, a line, or the empty schematic for a menu of the actions that
 apply to it. A symbol that reads a numeric channel has **Open line plot** at the top, in
 view mode too. **Duplicate** copies the selected symbols to their right. **Align** holds
-the align and space evenly actions, and **Arrange** holds the rotate actions. On a
-symbol or a line, **Select connected** adds the line joined to it, and a second click
-adds every symbol and line joined to that. **Select same kind** adds each symbol and
-line of the same kind.
+the align and space evenly actions. **Arrange** holds **Straighten lines** and the
+rotate, flip, and order actions. On a symbol or a line, **Select connected** adds the
+line joined to it, and a second click adds every symbol and line joined to that.
+**Select same kind** adds each symbol and line of the same kind.
 
 **Arrange** > **Straighten lines** straightens each selected line and each line that
 leaves the selection. It moves a selected symbol to the symbol at the other end of the

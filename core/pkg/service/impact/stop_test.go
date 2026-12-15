@@ -97,6 +97,7 @@ var _ = Describe("Stop", func() {
 			RecordOf: func(t gorp.Target) resource.ID {
 				return resource.ID{Type: resource.Type(t.Table), Key: t.Key}
 			},
+			Names: noNames,
 		}))
 	})
 
@@ -141,6 +142,16 @@ var _ = Describe("Stop", func() {
 					To(BeEmpty())
 			},
 		)
+
+		It("Should list the records of a delete whose token is current", func(
+			ctx SpecContext,
+		) {
+			ids := []resource.ID{rangeOf("1")}
+			current := MustSucceed(svc.Plan(ctx, db, ids, impact.PlanOptions{}))
+			Expect(svc.Stopping(ctx, db, ids, impact.ApplyOptions{
+				Token: current.Token,
+			})).To(Equal(ids))
+		})
 
 		It("Should list nothing for the token of another plan", func(ctx SpecContext) {
 			Expect(
@@ -202,6 +213,7 @@ var _ = Describe("Stop", func() {
 				RecordOf: func(t gorp.Target) resource.ID {
 					return resource.ID{Type: resource.Type(t.Table), Key: t.Key}
 				},
+				Names: noNames,
 			}))
 		})
 		dropPick := impact.ApplyOptions{
@@ -327,6 +339,7 @@ var _ = Describe("Stop", func() {
 					RecordOf: func(t gorp.Target) resource.ID {
 						return resource.ID{Type: resource.Type(t.Table), Key: t.Key}
 					},
+					Names: noNames,
 				}))
 				Expect(gorp.NewCreate[string, linkedLabel]().
 					Entry(&linkedLabel{Key: "1"}).

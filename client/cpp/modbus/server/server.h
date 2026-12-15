@@ -13,11 +13,14 @@
 #include <utility>
 #include <vector>
 
-#include "client/cpp/modbus/server/proto.gen.h"
+#include "client/cpp/modbus/server/json.gen.h"
 #include "client/cpp/modbus/server/types.gen.h"
+#include "client/cpp/status/json.gen.h"
 #include "freighter/cpp/freighter.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/filter/field.h"
+#include "x/cpp/filter/json.gen.h"
+#include "x/cpp/net/json.gen.h"
 
 #include "core/pkg/api/modbus/server/pb/modbus_server.pb.h"
 #include "core/pkg/transport/grpc/modbus/server/server.pb.h"

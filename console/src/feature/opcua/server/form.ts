@@ -9,14 +9,24 @@
 
 import { opcua } from "@synnaxlabs/client";
 import { Flux } from "@synnaxlabs/pluto";
-import { deep, patch } from "@synnaxlabs/x";
+import { deep, patch, zod } from "@synnaxlabs/x";
 import type { z } from "zod";
 
 /** The fields of a server that the connect form edits. The key is absent until the
  * form creates the server. */
-export const formSchema = opcua.server.serverZ
-  .pick({ rack: true, name: true, connection: true })
-  .extend({ key: opcua.server.keyZ.optional() });
+export const formSchema = opcua.server.serverZ.pick({ rack: true, name: true }).extend({
+  key: opcua.server.keyZ.optional(),
+  connection: opcua.server.connectionZ.extend({
+    endpoint: opcua.server.connectionZ.shape.endpoint.refine(
+      (endpoint) => /^opc\.tcp:\/\/[^/\s]+/.test(endpoint),
+      {
+        error:
+          "Endpoint must be opc.tcp://host:port, for example opc.tcp://localhost:4840",
+        when: zod.filled,
+      },
+    ),
+  }),
+});
 
 export interface FormValues extends z.infer<typeof formSchema> {}
 
@@ -26,7 +36,7 @@ export const ZERO_FORM_VALUES: FormValues = {
   rack: 0,
   name: "OPC UA server",
   connection: {
-    endpoint: "",
+    endpoint: "opc.tcp://",
     auth: { type: "anonymous" },
     security: { mode: "none" },
     clientTimeout: 5_000_000_000,

@@ -11,13 +11,14 @@
 # exports, so `import synnax` loads only what a script uses. Older versions ignore
 # this list.
 __lazy_modules__ = [
+    "freighter.exceptions",
     "synnax",
     "synnax.access.policy",
     "synnax.access.role",
     "synnax.arc",
+    "synnax.calculation",
     "synnax.channel",
     "synnax.control",
-    "synnax.device",
     "synnax.enumeration",
     "synnax.exceptions",
     "synnax.framer",
@@ -45,8 +46,11 @@ __lazy_modules__ = [
     "x.exceptions",
 ]
 
+from freighter.exceptions import NoTLS, Timeout, Unreachable
 from synnax import (
     bus,
+    calculation,
+    can,
     color,
     enumeration,
     ethercat,
@@ -72,6 +76,7 @@ from synnax import (
     tcp,
     tls,
     udp,
+    websocket,
 )
 from synnax.access.policy import Policy
 from synnax.access.role import Role
@@ -87,7 +92,6 @@ from synnax.arc import (
 )
 from synnax.channel import Channel
 from synnax.control import Controller
-from synnax.device import Device
 from synnax.exceptions import (
     AccessDenied,
     AuthError,
@@ -95,6 +99,7 @@ from synnax.exceptions import (
     ControlError,
     ExpiredLicense,
     ExpiredToken,
+    InProgressError,
     InvalidLicense,
     InvalidToken,
     LicenseEditionMismatch,
@@ -149,6 +154,7 @@ from synnax.telem import (
     CrudeSeries,
     CrudeTimeSpan,
     CrudeTimeStamp,
+    CrudeTimestamp,
     DataType,
     Density,
     LimitReduction,
@@ -163,6 +169,7 @@ from synnax.telem import (
     TimeSpan,
     TimeSpanUnits,
     TimeStamp,
+    Timestamp,
     convert_time_units,
     elapsed_seconds,
 )
@@ -202,9 +209,9 @@ __all__ = [
     "CrudeSeries",
     "CrudeTimeSpan",
     "CrudeTimeStamp",
+    "CrudeTimestamp",
     "DataType",
     "Density",
-    "Device",
     "Edge",
     "Error",
     "ExpiredLicense",
@@ -214,6 +221,7 @@ __all__ = [
     "GraphEdge",
     "GraphNode",
     "Handle",
+    "InProgressError",
     "InvalidLicense",
     "InvalidToken",
     "Iterator",
@@ -229,6 +237,7 @@ __all__ = [
     "MissingLicense",
     "MultiSeries",
     "MultipleFoundError",
+    "NoTLS",
     "NotFoundError",
     "Options",
     "Panel",
@@ -260,9 +269,12 @@ __all__ = [
     "TimeSpan",
     "TimeSpanUnits",
     "TimeStamp",
+    "Timeout",
     "Timer",
+    "Timestamp",
     "UnauthorizedError",
     "UnexpectedError",
+    "Unreachable",
     "User",
     "ValidationError",
     "View",
@@ -270,6 +282,8 @@ __all__ = [
     "WriterClosed",
     "WriterMode",
     "bus",
+    "calculation",
+    "can",
     "color",
     "convert_time_units",
     "elapsed_seconds",
@@ -299,4 +313,5 @@ __all__ = [
     "tcp",
     "tls",
     "udp",
+    "websocket",
 ]
