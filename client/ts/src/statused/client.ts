@@ -50,7 +50,7 @@ type Request = query.Params & { includeStatus?: boolean };
  * the schemas of {@link util.createStatusRetrieveSchemas}, and multiZ, which reads keys
  * or a request.
  * @param filter - Builds the schema of the filter fields that a request may hold at its
- * top from the fields of the request but where.
+ * top from the members of request but where.
  */
 export const createSchemas = <
   Shape extends z.ZodRawShape & { where: z.ZodType },
@@ -61,12 +61,7 @@ export const createSchemas = <
   request: z.ZodObject<Shape>,
   filter: (fields: Omit<Shape, "where">) => z.ZodType<FilterOut, FilterIn>,
 ) => {
-  const { where: _, ...fields } = request.shape;
-  const schemas = util.createStatusRetrieveSchemas({
-    key,
-    request,
-    filter: filter(fields),
-  });
+  const schemas = util.createStatusRetrieveSchemas({ key, request, filter });
   return {
     ...schemas,
     multiZ: z.union([query.keysRequestZ(key), schemas.requestParamsZ]),
