@@ -193,11 +193,6 @@ func (s *Symbol) CopyOrigin() *Symbol {
 	return s
 }
 
-// IsParameterized reports whether s is a sequence or a top-level stage with parameters.
-func (s *Symbol) IsParameterized() bool {
-	return s.isBody() && len(s.Type.Inputs) > 0
-}
-
 // IsSequenceInput reports whether s is a parameter of a sequence or a top-level stage.
 func (s *Symbol) IsSequenceInput() bool {
 	return s.Kind == KindInput && s.Parent != nil && s.Parent.isBody()

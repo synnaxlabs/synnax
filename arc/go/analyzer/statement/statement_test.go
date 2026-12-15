@@ -406,19 +406,19 @@ var _ = Describe("Statement", func() {
 				},
 				Entry(
 					"bare channel in a sequence",
-					"sequence main {\n    bad %s sensor\n    stage s {\n    }\n}\n",
+					"sequence main() {\n    bad %s sensor\n    stage s {\n    }\n}\n",
 				),
 				Entry(
 					"channel-read expression in a sequence",
-					"sequence main {\n    bad %s sensor + 1\n    stage s {\n    }\n}\n",
+					"sequence main() {\n    bad %s sensor + 1\n    stage s {\n    }\n}\n",
 				),
 				Entry(
 					"bare channel in a stage",
-					"sequence main {\n    stage s {\n        bad %s sensor\n    }\n}\n",
+					"sequence main() {\n    stage s {\n        bad %s sensor\n    }\n}\n",
 				),
 				Entry(
 					"declaration with a type",
-					"sequence main {\n    bad f64 %s sensor\n    stage s {\n    }\n}\n",
+					"sequence main() {\n    bad f64 %s sensor\n    stage s {\n    }\n}\n",
 				),
 			)
 
@@ -3333,9 +3333,9 @@ var _ = Describe("Module constants in declarations", func() {
 				Type: types.Chan(types.F64()),
 				ID:   1,
 			}))
-			ast := MustSucceed(parser.Parse("import math\nsequence main {\n" +
+			ast := MustSucceed(parser.Parse("import math\nsequence main() {\n" +
 				"limit f32 $= " + value + "\nstage a {\nx > 1.0 => next\n}\n" +
-				"stage b {\n}\n}\nx => main\nunused := math.inf * x"))
+				"stage b {\n}\n}\nx => main()\nunused := math.inf * x"))
 			ctx := context.NewRoot(bCtx, ast, root)
 			analyzer.AnalyzeProgram(ctx)
 			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
@@ -3364,7 +3364,7 @@ var _ = Describe("Module constants in declarations", func() {
 				ID:   1,
 			}))
 			ast := MustSucceed(parser.Parse(`import math
-sequence main {
+sequence main() {
 	limit f64 ` + op + ` math.inf
 	stage a {
 		x > limit => b
@@ -3372,7 +3372,7 @@ sequence main {
 	stage b {
 	}
 }
-x => main`))
+x => main()`))
 			ctx := context.NewRoot(bCtx, ast, root)
 			analyzer.AnalyzeProgram(ctx)
 			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
@@ -3405,7 +3405,7 @@ var _ = Describe("Flow variables from module constants", func() {
 		Entry("an expression on a constant", "limit := math.inf * 2.0"),
 		Entry(
 			"a sequence variable",
-			"sequence main {\n limit := math.nan\n stage a {\n }\n}\nx => main",
+			"sequence main() {\n limit := math.nan\n stage a {\n }\n}\nx => main()",
 		),
 		Entry("a channel read", "limit := x * math.inf"),
 		Entry(
@@ -3419,7 +3419,7 @@ var _ = Describe("CollectBodyCopies", func() {
 	// collect returns the root scope with the variables of source collected.
 	collect := func(bCtx SpecContext, source string) *symbol.Symbol {
 		GinkgoHelper()
-		ast := MustSucceed(parser.Parse("stage hold {\n}\n" + source))
+		ast := MustSucceed(parser.Parse("stage hold() {\n}\n" + source))
 		ctx := context.NewRoot(bCtx, ast, NewRoot(nil))
 		body.CollectDeclarations(ctx)
 		statement.CollectBodyCopies(ctx)
@@ -3472,7 +3472,7 @@ var _ = Describe("CollectBodyCopies", func() {
 	) {
 		scope := collect(
 			bCtx,
-			"sequence run {\n stage open {\n }\n}\na := run\nb := a.open",
+			"sequence run() {\n stage open {\n }\n}\na := run()\nb := a.open",
 		)
 		a := MustSucceed(scope.Resolve(bCtx, "a"))
 		Expect(MustSucceed(scope.Resolve(bCtx, "b")).CopyOrigin()).To(BeIdenticalTo(a))
@@ -3506,7 +3506,7 @@ var _ = Describe("A variable that names a member of a copy of a body", func() {
 			}
 		}
 		ast := MustSucceed(parser.Parse(
-			"sequence run {\n stage open {\n }\n stage close {\n }\n}\n" + source,
+			"sequence run() {\n stage open {\n }\n stage close {\n }\n}\n" + source,
 		))
 		ctx := context.NewRoot(bCtx, ast, NewRoot(
 			nil,
@@ -3519,7 +3519,8 @@ var _ = Describe("A variable that names a member of a copy of a body", func() {
 		return ctx
 	}
 
-	DescribeTable("Should report the declaration one time",
+	DescribeTable(
+		"Should report the declaration one time",
 		func(bCtx SpecContext, source, name string, line int) {
 			ctx := analyze(bCtx, source)
 			Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
@@ -3535,13 +3536,23 @@ var _ = Describe("A variable that names a member of a copy of a body", func() {
 			))
 			Expect(d.Range.Start.Line).To(BeEquivalentTo(line))
 		},
-		Entry("at the top level", "a := run\nb := a.open", "a.open", 7),
-		Entry("above the variable that it names", "b := a.open\na := run", "a.open", 6),
+		Entry("at the top level", "a := run()\nb := a.open", "a.open", 7),
+		Entry(
+			"above the variable that it names",
+			"b := a.open\na := run()",
+			"a.open",
+			6,
+		),
 		Entry("with a flow that names the variable",
-			"a := run\nb := a.open\nstart => b", "a.open", 7),
-		Entry("in a stage", "a := run\nstage holder {\n b := a.open\n}", "a.open", 8),
+			"a := run()\nb := a.open\nstart => b", "a.open", 7),
+		Entry(
+			"in a stage",
+			"a := run()\nstage holder() {\n b := a.open\n}",
+			"a.open",
+			8,
+		),
 		Entry("through a second variable",
-			"a := run\nc := a\nb := c.open", "c.open", 8),
+			"a := run()\nc := a\nb := c.open", "c.open", 8),
 	)
 
 	DescribeTable(
@@ -3550,8 +3561,8 @@ var _ = Describe("A variable that names a member of a copy of a body", func() {
 			ctx := analyze(bCtx, source)
 			Expect(*ctx.Diagnostics).To(BeEmpty(), ctx.Diagnostics.String())
 		},
-		Entry("at the top level", "a := run\nt := a.trig\nt -> out"),
-		Entry("in a stage", "a := run\nstage holder {\n t := a.trig\n t -> out\n}"),
+		Entry("at the top level", "a := run()\nt := a.trig\nt -> out"),
+		Entry("in a stage", "a := run()\nstage holder() {\n t := a.trig\n t -> out\n}"),
 	)
 
 	DescribeTable("Should keep the error of a name that is no member of the body",
@@ -3562,9 +3573,9 @@ var _ = Describe("A variable that names a member of a copy of a body", func() {
 			Expect(d.Code).To(Equal(kind.Code))
 			Expect(d.Message).To(ContainSubstring(message))
 		},
-		Entry("a name that does not exist", "a := run\nb := a.nope",
+		Entry("a name that does not exist", "a := run()\nb := a.nope",
 			codes.ChannelUndefined, "a.nope does not exist"),
-		Entry("a stage that is also a channel", "a := run\nb := a.close",
+		Entry("a stage that is also a channel", "a := run()\nb := a.close",
 			codes.PathClash, "a.close (variable a)"),
 	)
 })
@@ -3577,8 +3588,8 @@ var _ = Describe("Computed initializers", func() {
 			Name: "go", Kind: symbol.KindChannel, Type: types.Chan(types.U8()), ID: 1,
 		}))
 		ast := MustSucceed(parser.Parse(
-			"sequence main {\n v u8 $= 2 + 3\n w f32 := 1.5 * 2.0\n stage a {\n }\n}\n" +
-				"go => main",
+			"sequence main() {\n v u8 $= 2 + 3\n w f32 := 1.5 * 2.0\n stage a {\n }\n}\n" +
+				"go => main()",
 		))
 		ctx := context.NewRoot(bCtx, ast, root)
 		analyzer.AnalyzeProgram(ctx)

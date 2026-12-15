@@ -189,14 +189,14 @@ var _ = Describe("Paths", func() {
 					AST:  item.SequenceDeclaration(),
 				}
 			}
-			inner := body("inner", "sequence inner {}")
-			inner.AddChild(body("low", "stage low {}"))
-			open := body("open", "stage open {}")
+			inner := body("inner", "sequence inner() {}")
+			inner.AddChild(body("low", "stage low() {}"))
+			open := body("open", "stage open() {}")
 			open.AddChild(inner)
-			fill := body("fill", "sequence fill {}")
+			fill := body("fill", "sequence fill() {}")
 			fill.AddChild(
 				open,
-				body("shared", "stage shared {}"),
+				body("shared", "stage shared() {}"),
 				body("stage_0", "stage {}"),
 				&symbol.Symbol{Name: "count", Kind: symbol.KindVariable},
 			)

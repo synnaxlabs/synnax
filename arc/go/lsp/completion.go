@@ -1020,7 +1020,7 @@ func readImportPath(tokens []antlr.Token, start int) (string, int) {
 // which insert their bare name. The suffix is appended to TextEdit.NewText when set,
 // otherwise to InsertText (falling back to Label when InsertText is empty).
 func applyInvocationSuffix(item *protocol.CompletionItem, sym *symbol.Symbol) {
-	if sym.Kind != symbol.KindFunction && !sym.IsParameterized() {
+	if sym.Kind != symbol.KindFunction && !sym.IsTemplate() {
 		return
 	}
 	suffix := "($0)"
@@ -1211,7 +1211,7 @@ func (s *Server) resolveFunctionType(
 		}
 		sym, err := scope.ResolveCallee(ctx, name, "", symbol.WithoutUsageTracking)
 		if err == nil &&
-			(sym.Type.Kind == types.KindFunction || sym.IsParameterized()) {
+			(sym.Type.Kind == types.KindFunction || sym.IsTemplate()) {
 			return sym.Type, true
 		}
 	}

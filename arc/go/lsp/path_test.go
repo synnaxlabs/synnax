@@ -139,7 +139,7 @@ var _ = Describe("A member of the body that a variable names in the LSP", func()
 		declaration = "tank_a := pressurize(press_a_cmd, vent_a_cmd)\n"
 		local       = body + declaration + `start_cmd == 1 => tank_a
 vent_cmd == 1 => tank_a.vent
-stage safe {
+stage safe() {
     inline tank_a.vent
 }
 `
@@ -267,7 +267,7 @@ vent_cmd == 1 => lib.tank_a.vent
 	DescribeTable(
 		"Should complete no member inside a stage",
 		func(ctx SpecContext, declared, typed string) {
-			content := `sequence outer {
+			content := `sequence outer() {
     stage hold {
         sequence inner {
             stage low {
@@ -276,7 +276,7 @@ vent_cmd == 1 => lib.tank_a.vent
         }
     }
 }
-stage monitor {
+stage monitor() {
     stage watch {
         1 -> vent_a_cmd
     }
@@ -288,11 +288,11 @@ stage monitor {
 				Expect(HasCompletion(items, label)).To(BeFalse(), label)
 			}
 		},
-		Entry("of the body of the variable", "m := monitor", "vent_cmd == 1 => m."),
-		Entry("of a stage of a sequence", "a := outer", "vent_cmd == 1 => a.hold."),
+		Entry("of the body of the variable", "m := monitor()", "vent_cmd == 1 => m."),
+		Entry("of a stage of a sequence", "a := outer()", "vent_cmd == 1 => a.hold."),
 		Entry(
 			"two bodies into a stage",
-			"a := outer",
+			"a := outer()",
 			"vent_cmd == 1 => a.hold.inner.",
 		),
 	)

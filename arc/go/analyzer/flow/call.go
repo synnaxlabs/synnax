@@ -45,11 +45,10 @@ func checkBodyCall[T antlr.ParserRuleContext](
 	name string,
 	args []symbol.Argument,
 ) {
-	if !body.IsParameterized() {
-		ctx.Diagnostics.Add(
-			codes.TransitionTarget.Atf(ctx.AST, "%s has no parameters", name).
-				WithNote("use " + name + " with no parentheses"),
-		)
+	if !body.IsTemplate() {
+		ctx.Diagnostics.Add(codes.TransitionTarget.Atf(
+			ctx.AST, "%s is not a top-level stage or sequence", name,
+		).WithNote("use " + name + " with no parentheses"))
 		return
 	}
 	var (
@@ -101,9 +100,7 @@ func AnalyzeBodyCopy(ctx context.Context[parser.IExpressionContext]) *symbol.Sym
 		return nil
 	}
 	if call == nil {
-		if body.IsParameterized() {
-			ctx.Diagnostics.Add(needsCall(ctx.AST, name.String()))
-		}
+		ctx.Diagnostics.Add(needsCall(ctx.AST, name.String()))
 		return body
 	}
 	args := symbol.CallArguments(call)
@@ -178,10 +175,8 @@ func AnalyzeBodyName(ctx context.Context[parser.IExpressionContext]) bool {
 		return true
 	}
 	diag := MissingInline(ctx.AST, "'%s' needs a trigger or inline", name)
-	if body.IsParameterized() {
-		// A body with parameters needs a call, so the fix writes it too.
-		diag.Fixes[0].Edits[0] = formatter.Replace(ctx.AST, "inline "+name+"()")
-	}
+	// A top-level body needs a call, so the fix writes it too.
+	diag.Fixes[0].Edits[0] = formatter.Replace(ctx.AST, "inline "+name+"()")
 	ctx.Diagnostics.Add(diag)
 	return true
 }
@@ -220,7 +215,7 @@ func AnalyzeInline(ctx context.Context[parser.IInlineBodyContext]) {
 		return
 	}
 	name := parser.IdentifierName(id).String()
-	if body := inlineTarget(ctx, id, name); body != nil && body.IsParameterized() {
+	if body := inlineTarget(ctx, id, name); body != nil {
 		ctx.Diagnostics.Add(needsCall(id, name))
 	}
 }
@@ -384,10 +379,18 @@ func InlinedBody[T antlr.ParserRuleContext](
 	return variable.Target, variable, start
 }
 
-// needsCall returns the diagnostic for the bare name of a body with parameters.
+// needsCall returns the diagnostic for the bare name of a top-level body.
 func needsCall(node antlr.ParserRuleContext, name string) diagnostics.Diagnostic {
-	return codes.TransitionTarget.Atf(node, "%s has parameters", name).
-		WithNote("use " + name + "()")
+	end := diagnostics.TokenEnd(node.GetStop())
+	return codes.TransitionTarget.Atf(node, "%s needs parentheses", name).
+		WithNote("use "+name+"()").
+		WithEdits(
+			"Add the parentheses",
+			protocol.TextEdit{
+				Range:   protocol.Range{Start: end, End: end},
+				NewText: "()",
+			},
+		)
 }
 
 // BodyNoun returns the word that names body in a diagnostic: "stage" or "sequence".

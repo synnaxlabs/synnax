@@ -398,7 +398,7 @@ sensor_chan -> transform(2.5, "bad") -> sink()`))
 			"Should bind a positional value to the first non-trigger param on a standalone node",
 			func(bCtx SpecContext) {
 				ast := MustSucceed(parser.Parse(`
-sequence main {
+sequence main() {
     stage done {
         set_auth(0)
     }
@@ -423,7 +423,7 @@ sequence main {
 			"Should count only non-trigger params when rejecting too many positional values",
 			func(bCtx SpecContext) {
 				ast := MustSucceed(parser.Parse(`
-sequence main {
+sequence main() {
     stage done {
         set_auth(0, 1, 2)
     }
@@ -541,7 +541,7 @@ compute(src_chan) -> gate() -> flag`)
 			"Should register a stage node as an expression node",
 			func(bCtx SpecContext) {
 				ctx := analyze(bCtx, `
-sequence main {
+sequence main() {
     stage start {
         compute(src_chan)
     }
@@ -1168,7 +1168,7 @@ func demux() {value f64} (high f64, low f64) {
     low = value
 }
 
-sequence main {
+sequence main() {
     stage first {
         v := false
         sensor_chan -> demux() -> {
@@ -1203,7 +1203,7 @@ func demux() {value f64} (high f64, low f64) {
     low = value
 }
 
-sequence main {
+sequence main() {
     stage first {
         sink := out_chan
         sensor_chan -> demux() -> {
@@ -1233,7 +1233,7 @@ func demux() {value f64} (high f64, low f64) {
     low = value
 }
 
-sequence main {
+sequence main() {
     stage first {
         v := sensor_chan * 2.0
         sensor_chan -> demux() -> {
@@ -1268,7 +1268,7 @@ func demux() {value f64} (high f64, low f64) {
     low = value
 }
 
-sequence main {
+sequence main() {
     stage first {
         v u8 := 0
         sensor_chan -> demux() -> {
@@ -1297,7 +1297,7 @@ func router() {value f64} (high u8, low u8) {
     }
 }
 
-sequence main {
+sequence main() {
     stage first {
         sensor_chan -> router() -> {
             high: opt_1,
@@ -1918,7 +1918,7 @@ sequence main {
 			    }
 			}
 
-			sequence main {
+			sequence main() {
 			    stage hold {
 			        flag -> gate() -> {
 			            yes: inline stage {
@@ -1952,7 +1952,7 @@ sequence main {
 			    }
 			}
 
-			sequence main {
+			sequence main() {
 			    stage hold {
 			        flag -> gate() -> {
 			            yes: inline sequence {
@@ -1986,7 +1986,7 @@ sequence main {
 			    }
 			}
 
-			stage main {
+			stage main() {
 			    flag -> gate() -> {
 			        yes: inline stage { "yes_branch" -> log_str },
 			        no: inline stage { "no_branch" -> log_str }
@@ -2021,7 +2021,7 @@ sequence main {
 			    }
 			}
 
-			stage main {
+			stage main() {
 			    flag -> gate() -> {
 			        yes: inline sequence {
 			            "yes_a" -> log_str
@@ -2068,7 +2068,7 @@ sequence main {
 			    }
 			}
 
-			sequence main {
+			sequence main() {
 			    stage owner {
 			        flag -> gate() -> {
 			            yes: stage my_step { "yes_branch" -> log_str },
@@ -2112,7 +2112,7 @@ sequence main {
 			    }
 			}
 
-			sequence main {
+			sequence main() {
 			    stage owner {
 			        flag -> gate() -> {
 			            yes: sequence my_seq { "yes_branch" -> log_str },
@@ -2162,7 +2162,7 @@ sequence main {
 			    }
 			}
 
-			sequence main {
+			sequence main() {
 			    stage owner {
 			        flag -> gate() -> {
 			            yes: stage child { "took_yes" -> log_str },
@@ -2193,7 +2193,7 @@ sequence main {
 			    }
 			}
 
-			sequence main {
+			sequence main() {
 			    stage hold {
 			        flag -> gate() -> {
 			            yes: inline stage {
@@ -2222,7 +2222,7 @@ sequence main {
 			    }
 			}
 
-			sequence main {
+			sequence main() {
 			    stage hold {
 			        flag -> gate() -> {
 			            yes: inline stage {
@@ -2252,7 +2252,7 @@ sequence main {
 			    }
 			}
 
-			sequence main {
+			sequence main() {
 			    stage hold {
 			        flag -> gate() -> {
 			            yes: inline sequence {
@@ -2282,7 +2282,7 @@ sequence main {
 			    }
 			}
 
-			sequence main {
+			sequence main() {
 			    stage hold {
 			        flag -> gate() -> {
 			            yes: inline stage {
@@ -2336,7 +2336,7 @@ sequence main {
 			    }
 			}
 
-			sequence main {
+			sequence main() {
 			    stage hold {
 			        pressure -> decide(low=30.0, high=80.0) -> {
 			            vent: inline stage { "vent" -> vent_log },
@@ -2383,7 +2383,7 @@ sequence main {
 			    }
 			}
 
-			sequence main {
+			sequence main() {
 			    stage hold {
 			        outer_flag -> gate() -> {
 			            yes: inline stage {
@@ -2570,7 +2570,7 @@ sequence main {
 					},
 				}
 				ast := MustSucceed(parser.Parse(`
-			sequence main {
+			sequence main() {
 			    stage owner {
 			        flag => stage child { "took" -> log_str }
 			    }
@@ -3120,7 +3120,7 @@ sequence main {
 			// Do something
 			}
 
-			sequence main {
+			sequence main() {
 			    stage start {
 			        setup()
 			    }
@@ -3139,7 +3139,7 @@ sequence main {
 			// value is required but has no source
 			}
 
-			sequence main {
+			sequence main() {
 			    stage start {
 			        process()
 			    }
@@ -3162,7 +3162,7 @@ sequence main {
 			// count has a default value, so this is valid
 			}
 
-			sequence main {
+			sequence main() {
 			    stage start {
 			        greet()
 			    }
@@ -3175,7 +3175,7 @@ sequence main {
 
 		It("Should allow standalone expression in stage", func(bCtx SpecContext) {
 			ast := MustSucceed(parser.Parse(`
-			sequence main {
+			sequence main() {
 			    stage start {
 			        1 + 1
 			    }
@@ -3194,7 +3194,7 @@ sequence main {
 			    return 1
 			}
 
-			sequence main {
+			sequence main() {
 			    stage start {
 			        setup()
 			        sensor -> process() => next
@@ -3228,7 +3228,7 @@ sequence main {
 			    return 1
 			}
 
-			sequence main {
+			sequence main() {
 			    stage initialization {
 			        sensor -> prepare() => next
 			    }
@@ -3243,7 +3243,7 @@ sequence main {
 			    }
 			}
 
-			start_cmd => main`))
+			start_cmd => main()`))
 				ctx := context.NewRoot(bCtx, ast, NewRoot(nil, resolver...))
 				analyzer.AnalyzeProgram(ctx)
 				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
@@ -3287,7 +3287,7 @@ sequence main {
 			},
 			Entry(
 				"nonzero literal gate",
-				`sequence main {
+				`sequence main() {
 					stage first { 1 => next }
 					stage second {}
 				}`,
@@ -3295,7 +3295,7 @@ sequence main {
 			),
 			Entry(
 				"string literal gate",
-				`sequence main {
+				`sequence main() {
 					stage first { "hello" => next }
 					stage second {}
 				}`,
@@ -3303,7 +3303,7 @@ sequence main {
 			),
 			Entry(
 				"zero literal gate",
-				`sequence main {
+				`sequence main() {
 					stage first { 0 => next }
 					stage second {}
 				}`,
@@ -3311,7 +3311,7 @@ sequence main {
 			),
 			Entry(
 				"numeric channel gate",
-				`sequence main {
+				`sequence main() {
 					stage first { u8_gate => next }
 					stage second {}
 				}`,
@@ -3319,22 +3319,22 @@ sequence main {
 			),
 			Entry(
 				"bool channel gate",
-				`sequence main {
+				`sequence main() {
 					stage first { bool_gate => next }
 					stage second {}
 				}`,
 			),
 			Entry(
 				"comparison gate",
-				`sequence main {
+				`sequence main() {
 					stage first { u8_gate > 1 => next }
 					stage second {}
 				}`,
 			),
 			Entry(
 				"numeric top-level entry",
-				`u8_gate => main
-				sequence main { stage first {} }`,
+				`u8_gate => main()
+				sequence main() { stage first {} }`,
 				"u8_gate != 0",
 			),
 			Entry(
@@ -3343,7 +3343,7 @@ sequence main {
 					a = v
 					b = v
 				}
-				sequence main {
+				sequence main() {
 					stage first {
 						u8_gate -> split() -> {
 							a: u8_gate * 2 => next
@@ -3518,24 +3518,24 @@ var _ = Describe("Routing entry strictness", func() {
 			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
 		},
 		Entry("bare next", `
-			sequence main {
+			sequence main() {
 			    stage first {
 			        flag -> select() -> { true: next }
 			    }
 			    stage second {}
 			}`),
 		Entry("bare stage", `
-			sequence main {
+			sequence main() {
 			    stage first {
 			        flag -> select() -> { true: second }
 			    }
 			    stage second {}
 			}`),
 		Entry("bare sequence", `
-			sequence alarm {
+			sequence alarm() {
 			    stage active {}
 			}
-			flag -> select() -> { true: alarm }`),
+			flag -> select() -> { true: alarm() }`),
 		Entry("bare channel", `
 			flag -> select() -> { false: vlv_u8 }`),
 		Entry("bare func invocation", `
@@ -3553,10 +3553,10 @@ var _ = Describe("Routing entry strictness", func() {
 			func logger() {value f64} {}
 			sensor_chan -> demux() -> { high: alarm(), low: logger() }`),
 		Entry("bare targets beside a full flow statement", `
-			sequence alarm {
+			sequence alarm() {
 			    stage active {}
 			}
-			flag -> select() -> { true: alarm, false: false -> vlv_cmd }`),
+			flag -> select() -> { true: alarm(), false: false -> vlv_cmd }`),
 	)
 
 	DescribeTable("Should reject a bare routing entry target of the wrong type",
@@ -3615,7 +3615,7 @@ var _ = Describe("Routing entry strictness", func() {
 			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
 		},
 		Entry("boolean transition to next", `
-			sequence main {
+			sequence main() {
 			    stage first {
 			        flag -> select() -> { true: true => next }
 			    }
@@ -3627,10 +3627,10 @@ var _ = Describe("Routing entry strictness", func() {
 			    false: false -> vlv_cmd
 			}`),
 		Entry("boolean transition to a sequence", `
-			sequence alarm {
+			sequence alarm() {
 			    stage active {}
 			}
-			flag -> select() -> { true: true => alarm }`),
+			flag -> select() -> { true: true => alarm() }`),
 	)
 
 	DescribeTable("Should reject '=>' feeding a routing table",
@@ -3654,7 +3654,7 @@ var _ = Describe("Routing entry strictness", func() {
 			    false: false -> vlv_cmd
 			}`),
 		Entry("select inside a stage", `
-			sequence main {
+			sequence main() {
 			    stage first {
 			        flag -> select() => { true: true => next }
 			    }
@@ -3706,7 +3706,7 @@ var _ = Describe("Routing entry strictness", func() {
 			    false: false -> vlv_cmd
 			}`),
 		Entry("inside a stage", `
-			sequence main {
+			sequence main() {
 			    stage first {
 			        flag => select() -> { true: true => next }
 			    }
@@ -3808,8 +3808,8 @@ var _ = Describe("Routing entry strictness", func() {
 		),
 		Entry(
 			"the name of a sequence",
-			"sequence main {\n    stage a {}\n}\nflag -> main",
-			"sequence main {\n    stage a {}\n}\nflag => main",
+			"sequence main() {\n    stage a {}\n}\nflag -> main()",
+			"sequence main() {\n    stage a {}\n}\nflag => main()",
 		),
 		Entry(
 			"a call of a stage",
@@ -3818,32 +3818,32 @@ var _ = Describe("Routing entry strictness", func() {
 		),
 		Entry(
 			"an inline copy of a stage",
-			"stage hold {\n    true -> vlv_cmd\n}\nflag -> inline hold",
-			"stage hold {\n    true -> vlv_cmd\n}\nflag => inline hold",
+			"stage hold() {\n    true -> vlv_cmd\n}\nflag -> inline hold()",
+			"stage hold() {\n    true -> vlv_cmd\n}\nflag => inline hold()",
 		),
 		Entry(
 			"a sibling stage",
-			"sequence main {\n    stage a {\n        flag -> b\n    }\n"+
-				"    stage b {}\n}\nflag => main",
-			"sequence main {\n    stage a {\n        flag => b\n    }\n"+
-				"    stage b {}\n}\nflag => main",
+			"sequence main() {\n    stage a {\n        flag -> b\n    }\n"+
+				"    stage b {}\n}\nflag => main()",
+			"sequence main() {\n    stage a {\n        flag => b\n    }\n"+
+				"    stage b {}\n}\nflag => main()",
 		),
 		Entry(
 			"a sequence in a routing entry",
-			"sequence alarm {\n    stage active {}\n}\n"+
-				"flag -> select() -> { true: true -> alarm }",
-			"sequence alarm {\n    stage active {}\n}\n"+
-				"flag -> select() -> { true: true => alarm }",
+			"sequence alarm() {\n    stage active {}\n}\n"+
+				"flag -> select() -> { true: true -> alarm() }",
+			"sequence alarm() {\n    stage active {}\n}\n"+
+				"flag -> select() -> { true: true => alarm() }",
 		),
 		Entry(
 			"a variable that names a copy of a sequence",
-			"sequence main {\n    stage a {}\n}\nm := main\nflag -> m",
-			"sequence main {\n    stage a {}\n}\nm := main\nflag => m",
+			"sequence main() {\n    stage a {}\n}\nm := main()\nflag -> m",
+			"sequence main() {\n    stage a {}\n}\nm := main()\nflag => m",
 		),
 		Entry(
 			"a stage of a variable that names a copy of a sequence",
-			"sequence main {\n    stage a {}\n}\nm := main\nflag -> m.a",
-			"sequence main {\n    stage a {}\n}\nm := main\nflag => m.a",
+			"sequence main() {\n    stage a {}\n}\nm := main()\nflag -> m.a",
+			"sequence main() {\n    stage a {}\n}\nm := main()\nflag => m.a",
 		),
 	)
 
@@ -3858,8 +3858,8 @@ var _ = Describe("Routing entry strictness", func() {
 				}
 			}
 			ast := MustSucceed(parser.Parse(
-				"sequence main {\n    stage a {}\n}\nstage hold {}\n" +
-					"m := main\nh := hold\n" + line,
+				"sequence main() {\n    stage a {}\n}\nstage hold() {}\n" +
+					"m := main()\nh := hold()\n" + line,
 			))
 			ctx := context.NewRoot(bCtx, ast, NewRoot(
 				routingResolver, channel("m.cmd"), channel("m.a.cmd"), channel("h.cmd"),
@@ -3870,15 +3870,15 @@ var _ = Describe("Routing entry strictness", func() {
 		Entry("a write under a variable of a sequence", "flag -> m.cmd"),
 		Entry("a write under a variable of a stage", "flag -> h.cmd"),
 		Entry("a read under a variable of a stage", "h.cmd -> vlv_cmd"),
-		Entry("a trigger under a variable of a stage", "h.cmd => main"),
+		Entry("a trigger under a variable of a stage", "h.cmd => main()"),
 		Entry("a write below the name of a stage of the sequence", "flag -> m.a.cmd"),
 		Entry("a read below the name of a stage of the sequence", "m.a.cmd -> vlv_cmd"),
-		Entry("a write in a stage", "stage holder {\n    flag -> m.cmd\n}"),
+		Entry("a write in a stage", "stage holder() {\n    flag -> m.cmd\n}"),
 	)
 
 	It("Should reject '->' in front of next, with a fix", func(bCtx SpecContext) {
-		source := "sequence main {\n    stage a {\n        flag -> next\n    }\n" +
-			"    stage b {}\n}\nflag => main"
+		source := "sequence main() {\n    stage a {\n        flag -> next\n    }\n" +
+			"    stage b {}\n}\nflag => main()"
 		ast := MustSucceed(parser.Parse(source))
 		ctx := context.NewRoot(bCtx, ast, NewRoot(routingResolver))
 		analyzer.AnalyzeProgram(ctx)
@@ -3890,8 +3890,8 @@ var _ = Describe("Routing entry strictness", func() {
 		Expect(errs[0].Fixes).To(HaveLen(1))
 		Expect(errs[0].Fixes[0].Title).To(Equal("Change to `=>`"))
 		Expect(testutil.ApplyFix(source, errs[0].Fixes[0])).To(Equal(
-			"sequence main {\n    stage a {\n        flag => next\n    }\n" +
-				"    stage b {}\n}\nflag => main",
+			"sequence main() {\n    stage a {\n        flag => next\n    }\n" +
+				"    stage b {}\n}\nflag => main()",
 		))
 	})
 
@@ -4043,7 +4043,7 @@ var _ = Describe("Flow Sink Type Compatibility", func() {
 			},
 		}),
 		Entry("channel into a channel alias", mismatchCase{
-			source: "sequence main {\n    vlv := num_u8\n    num_f64 -> vlv\n}",
+			source: "sequence main() {\n    vlv := num_u8\n    num_f64 -> vlv\n}",
 			line:   2,
 			substrings: []string{
 				"num_f64 value type f64",
@@ -4156,14 +4156,14 @@ var _ = Describe("Module constants in flows", func() {
 			high: math.inf -> amplify() -> y
 		}`, types.F32()),
 		Entry("a transition", `
-		sequence main {
+		sequence main() {
 			stage a {
 				x -> math.inf => b
 			}
 			stage b {
 			}
 		}
-		x => main`, types.F64()),
+		x => main()`, types.F64()),
 	)
 
 	It("Should reject an unknown member in a routing entry", func(bCtx SpecContext) {

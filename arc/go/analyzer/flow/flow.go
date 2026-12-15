@@ -499,7 +499,7 @@ func analyzeIdentifier(
 		constantType(ctx, ctx.AST, sym)
 		return
 	}
-	if sym.IsParameterized() {
+	if sym.IsTemplate() {
 		ctx.Diagnostics.Add(needsCall(ctx.AST, name))
 		return
 	}

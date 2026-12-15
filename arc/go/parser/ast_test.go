@@ -626,7 +626,7 @@ var _ = Describe("AST Utilities", func() {
 	Describe("BodyItems", func() {
 		It("Should return the items of a stage and of a sequence", func() {
 			prog := MustSucceed(parser.Parse(`
-			sequence main {
+			sequence main() {
 				stage first {
 					1 -> a
 					stage {}
@@ -649,7 +649,7 @@ var _ = Describe("AST Utilities", func() {
 		// items returns the items of the stage that source declares.
 		items := func(source string) []parser.IBodyItemContext {
 			GinkgoHelper()
-			prog := MustSucceed(parser.Parse("stage main {\n" + source + "\n}"))
+			prog := MustSucceed(parser.Parse("stage main() {\n" + source + "\n}"))
 			return parser.BodyItems(prog.TopLevelItem(0).StageDeclaration().Body())
 		}
 
