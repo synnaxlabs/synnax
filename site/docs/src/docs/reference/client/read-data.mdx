@@ -416,7 +416,7 @@ position of the iterator is unknown, so each later call raises a `RuntimeError`.
 the iterator and open a new one.
 
 Another task can close the iterator while a loop reads it. The loop then raises
-`freighter.StreamClosed`, so it never looks complete when it is not.
+`sy.StreamClosed`, so it never looks complete when it is not.
 
 ### Iterator options
 
