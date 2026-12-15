@@ -3333,6 +3333,31 @@ Kind enum {
 						ToPreserveOrder("Kind = ", "Position: TypeAlias")
 				},
 			)
+			It(
+				"Should emit model_rebuild() for a struct that names itself only through a type argument",
+				func() {
+					loader.Add("schemas/other", `
+@py output "client/py/synnax/other"
+
+Box struct<T> {
+    value T
+}
+`)
+					source := `
+import "schemas/other"
+
+@py output "client/py/synnax/tree"
+
+Tree struct {
+    box other.Box<Tree>?
+}
+`
+					resp := MustGenerate(source, "tree", loader, typesPlugin)
+					ExpectContent(resp, "tree/types_gen.py").
+						ToContain("Tree.model_rebuild()").
+						ToPreserveOrder("class Tree(BaseModel):", "Tree.model_rebuild()")
+				},
+			)
 		})
 
 		Context("generic alias with nil type argument", func() {
