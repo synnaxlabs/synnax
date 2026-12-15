@@ -915,13 +915,13 @@ const shield = (): Sketch.Sketch => {
   );
   return {
     shapes:
-      tube(coolant, 6, LIQUID) +
+      tube(coolant, Tube.SMALL, LIQUID) +
       shell(can(-hw, hw, top + 6, floor, 10)) +
       F(plate(-hw - 1, top, 2 * hw + 2, 7, 1.5)),
     x0: -out,
     x1: out,
-    y0: end - 3,
-    y1: low + 3,
+    y0: end - Tube.SMALL / 2,
+    y1: low + Tube.SMALL / 2,
     handles: [
       ["1", "left", [-out, end]],
       ["2", "right", [out, end]],

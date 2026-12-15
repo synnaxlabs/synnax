@@ -11,6 +11,7 @@ import "@/schematic/Schematic.css";
 import "@xyflow/react/dist/base.css";
 
 import { renderThemed } from "@synnaxlabs/lyra/styletest";
+import type { location } from "@synnaxlabs/x";
 import { type NodeTypes, ReactFlow, ReactFlowProvider } from "@xyflow/react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -25,7 +26,7 @@ const Wrapper = createSynnaxWrapper({
   additionalRegistry: symbolNode.REGISTRY,
 });
 const SymbolNode = Node.REGISTRY.symbol.Node;
-const TYPES: NodeTypes = {
+const createTypes = (side?: location.Outer): NodeTypes => ({
   symbol: ({ id, data }) => (
     <SymbolNode
       nodeKey={id}
@@ -34,11 +35,17 @@ const TYPES: NodeTypes = {
         variant: "symbol",
         spec: { type: "builtin", name: id },
         scale: Number(data.scale),
+        ...(side == null
+          ? {}
+          : {
+              label: { label: "Unit 1", orientation: side },
+              states: [{ key: "active", source: { type: "local", value: 1 } }],
+            }),
       })}
       onConfigChange={() => {}}
     />
   ),
-};
+});
 
 // The grip stays clear of the moving part at both limits of its travel.
 const TRAVEL: Record<string, number> = {
@@ -109,52 +116,98 @@ const measure = (node: Element, scale: number, width: number): void => {
     expect.soft(gap, `${name} ${side}`).toBeLessThan(1.1 + 4 * scale);
 };
 
+const renderSymbols = async (
+  names: string[],
+  scale: number,
+  width: number,
+  side?: location.Outer,
+) => {
+  const occupied = Node.Handle.occupiedOf(
+    width === 0
+      ? []
+      : names.flatMap((node) =>
+          ["1", "2"].map((param) => ({
+            key: node + param,
+            source: { node, param },
+            target: { node: `other${node}`, param },
+            tube: { width },
+          })),
+        ),
+  );
+  const nodes = names.map((id) => ({
+    id,
+    type: "symbol",
+    selected: true,
+    position: { x: 300, y: 300 },
+    data: { scale },
+  }));
+  const { container, unmount } = await renderThemed(
+    <Wrapper>
+      <div style={{ width: 800, height: 800 }}>
+        <ReactFlowProvider>
+          <Node.Handle.OccupiedProvider value={occupied}>
+            <ReactFlow
+              className={CSS.B("schematic")}
+              nodes={nodes}
+              nodeTypes={createTypes(side)}
+              defaultViewport={{ x: 0, y: 0, zoom: 1 }}
+            />
+          </Node.Handle.OccupiedProvider>
+        </ReactFlowProvider>
+      </div>
+    </Wrapper>,
+  );
+  await vi.waitFor(() =>
+    expect(
+      container.querySelectorAll(".react-flow__node .pluto-symbol__drawing > g"),
+    ).toHaveLength(nodes.length),
+  );
+
+  return { container, unmount };
+};
+
 describe("Built-in symbol bounds", () => {
+  it.each([
+    ["horn", "right", ".pluto-control__on"],
+    ["flare_stack", "top", ".pluto-stand__fire"],
+    ["superconducting_magnet", "bottom", ".pluto-cryogenic__field"],
+  ] as const)(
+    "should keep the label beyond the active %s effect and the grip on the equipment",
+    async (name, side, selector) => {
+      const { container, unmount } = await renderSymbols([name], 2, 0, side);
+      const node = container.querySelector(".react-flow__node")!;
+      const effect = await vi.waitUntil(() => {
+        const rect = node.querySelector(selector)?.getBoundingClientRect();
+        return rect != null && rect.width > 0 && rect.height > 0 ? rect : null;
+      });
+      const label = node.querySelector(".pluto-symbol__label")!.getBoundingClientRect();
+      const bounds = node.querySelector(".pluto-grid__bounds")!.getBoundingClientRect();
+      const corner = side === "top" ? "top.right" : "bottom.right";
+      const grip = node
+        .querySelector(`.react-flow__resize-control.handle.${corner}`)!
+        .getBoundingClientRect();
+      const at =
+        side === "right" ? grip.left + grip.width / 2 : grip.top + grip.height / 2;
+      const gap = {
+        right: label.left - effect.right,
+        top: effect.top - label.bottom,
+        bottom: label.top - effect.bottom,
+      }[side];
+      expect(label.width).toBeGreaterThan(0);
+      expect(label.height).toBeGreaterThan(0);
+      expect(gap).toBeGreaterThan(0);
+      expect(Math.abs(at - bounds[side])).toBeLessThan(1.1);
+      expect((effect[side] - at) * (side === "top" ? -1 : 1)).toBeGreaterThan(0);
+      await unmount();
+    },
+  );
+
   it.each([0, 6, 10, 14, 20])(
     "should fit the grips to each drawing with pipe width %i",
     async (width) => {
       const names = width === 0 || width === 14 ? CASES : SIZED;
       const scale = width === 14 ? 2 : 1;
-      const occupied = Node.Handle.occupiedOf(
-        width === 0
-          ? []
-          : names.flatMap((node) =>
-              ["1", "2"].map((param) => ({
-                key: node + param,
-                source: { node, param },
-                target: { node: `other${node}`, param },
-                tube: { width },
-              })),
-            ),
-      );
-      const nodes = names.map((id) => ({
-        id,
-        type: "symbol",
-        selected: true,
-        position: { x: 300, y: 300 },
-        data: { scale },
-      }));
-      const { container, unmount } = await renderThemed(
-        <Wrapper>
-          <div style={{ width: 800, height: 800 }}>
-            <ReactFlowProvider>
-              <Node.Handle.OccupiedProvider value={occupied}>
-                <ReactFlow
-                  className={CSS.B("schematic")}
-                  nodes={nodes}
-                  nodeTypes={TYPES}
-                  defaultViewport={{ x: 0, y: 0, zoom: 1 }}
-                />
-              </Node.Handle.OccupiedProvider>
-            </ReactFlowProvider>
-          </div>
-        </Wrapper>,
-      );
-      await vi.waitFor(() =>
-        expect(
-          container.querySelectorAll(".react-flow__node .pluto-symbol__drawing > g"),
-        ).toHaveLength(nodes.length),
-      );
+      const { container, unmount } = await renderSymbols(names, scale, width);
       container
         .querySelectorAll(".react-flow__node")
         .forEach((node) => measure(node, scale, width));

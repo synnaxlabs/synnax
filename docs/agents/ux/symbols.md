@@ -45,10 +45,10 @@
 - Line widths 1 to 4 draw pipes 6, 10, 14, and 20 px wide.
 - The pipe, tank, cylinder and nozzle share one wall thickness of 1.5 px. Scaling a
   symbol leaves the connected pipe's width and wall thickness alone.
-- A symbol with no pipe uses size 2 for its default port. The differential pressure
-  transmitter and the meters that use it draw their impulse tubes at size 1. If the
-  mounting block is too small, the bore and walls narrow together. Each pipe still meets
-  the port at its full width.
+- A port defaults to size 2. The dilution unit's condensing line, the radiation shield's
+  coolant line and the impulse tubes on differential pressure transmitters and meters
+  use size 1. If the mounting block is too small, the impulse tube's bore and walls
+  narrow together. Each pipe still meets the transmitter at its full width.
 - Where a pipe meets a tank or a cylinder, the wall opens between the pipe walls, and
   each pipe wall turns into the vessel wall through a 5 px fillet in the vessel's color.
   A box, a wire, and the valve of a cylinder never open a wall. A jacketed pipe opens
