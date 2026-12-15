@@ -23,6 +23,7 @@ from framework.utils import create_indexed_pair
 from synnax.arc.task import Performance
 from tests.arc.arc import ArcCase
 from tests.arc.wait_accuracy_samples import _WaitSamples
+from tests.hitl.sched_trace import SchedTrace
 from tests.hitl.server2_case import Server2Case
 
 SPACING = "hitl_arc_spacing_us"
@@ -58,6 +59,10 @@ class Bound:
     """The limit on the furthest stray."""
     p99_us: float | None = None
     """The limit on the 99th percentile of the strays, or None for no limit."""
+
+    def strays(self, spacing_us: np.ndarray) -> np.ndarray:
+        """Returns how far each spacing is from the period."""
+        return np.abs(spacing_us - float(self.rate.period / sy.TimeSpan.MICROSECOND))
 
     def check(self, strays_us: np.ndarray) -> str | None:
         """Returns what is over a limit, or None if strays_us is within both."""
@@ -108,21 +113,29 @@ class _TimerSpacing(ArcCase):
         """Returns the lines of the Driver log that say a level could not take hold."""
         return []
 
+    def on_late_fire(self) -> None:
+        """Runs as soon as the test sees the first fire of a measurement that strays
+        over the worst limit of its bound."""
+
+    def on_measured(self, key: str) -> None:
+        """Runs after each measurement. The key names its level and rate."""
+
     def _measure(self, bound: Bound) -> str | None:
-        period_us = float(bound.rate.period / sy.TimeSpan.MICROSECOND)
+        period_us = int(bound.rate.period / sy.TimeSpan.MICROSECOND)
         name = self.load_arc(
-            _SOURCE.format(period_us=int(period_us), channel=SPACING),
+            _SOURCE.format(period_us=period_us, channel=SPACING),
             name_prefix=f"{self.arc_name_prefix}_{bound.performance}",
             performance=bound.performance,
         )
         warmup = int(bound.rate * _WARMUP.seconds)
         count = warmup + int(bound.rate * _DURATION.seconds)
-        spacing = self._collect(count)
+        spacing = self._collect(bound, warmup, count)
         self.stop_arc_task(self._arc(name).task)
-        strays = np.abs(spacing[warmup:count] - period_us)
+        strays = bound.strays(spacing[warmup:count])
         p99, p999 = np.percentile(strays, [99, 99.9])
         worst = strays.max()
         key = f"{bound.performance}_{int(bound.rate)}hz"
+        self.on_measured(key)
         self.metrics[f"{key}_p99_us"] = float(p99)
         self.metrics[f"{key}_p999_us"] = float(p999)
         self.metrics[f"{key}_max_us"] = float(worst)
@@ -134,9 +147,10 @@ class _TimerSpacing(ArcCase):
         )
         return failure
 
-    def _collect(self, count: int) -> np.ndarray:
+    def _collect(self, bound: Bound, warmup: int, count: int) -> np.ndarray:
         values: list[np.ndarray] = []
         got = 0
+        late = False
         timer = sy.Timer()
         with self.client.open_streamer(SPACING) as streamer:
             while got < count:
@@ -147,7 +161,11 @@ class _TimerSpacing(ArcCase):
                     continue
                 series = frame[SPACING].to_numpy()
                 values.append(series)
+                judged = series[max(warmup - got, 0) : count - got]
                 got += len(series)
+                if not late and (bound.strays(judged) > bound.max_us).any():
+                    late = True
+                    self.on_late_fire()
         return np.concatenate(values)
 
 
@@ -206,9 +224,22 @@ class Server2ArcTimer(_OnServer2, _TimerSpacing):
 
 class Server2ArcTimerLoaded(_OnServer2, _TimerSpacing):
     """An Arc timer at 100 Hz, 1 kHz, and 10 kHz while stress-ng keeps every core of
-    server-2 busy."""
+    server-2 busy. A fire over the worst limit saves a scheduler trace, which shows what
+    ran in place of the timer or what it waited for."""
 
     bounds = _RT_LOADED
+    trace: SchedTrace
+
+    def on_late_fire(self) -> None:
+        with self._try_to("freeze the scheduler trace"):
+            self.trace.freeze()
+
+    def on_measured(self, key: str) -> None:
+        if not self.trace.frozen:
+            return
+        with self._try_to("save the scheduler trace"):
+            path = self.trace.save(self.results_dir, key)
+            self.log(f"Saved the scheduler trace of the late fire to {path.name}")
 
     @contextlib.contextmanager
     def background_load(self) -> Iterator[None]:
@@ -220,10 +251,14 @@ class Server2ArcTimerLoaded(_OnServer2, _TimerSpacing):
             "pgrep -x stress-ng > /dev/null || "
             "{ echo 'stress-ng did not start'; exit 1; }"
         )
+        self.trace = SchedTrace(self.driver.ssh, self.driver.fetch)
         try:
+            self.trace.start()
             yield
         finally:
             self.driver.ssh("pkill -x stress-ng; true")
+            with self._try_to("remove the scheduler trace"):
+                self.trace.stop()
 
 
 class Server2WaitSamples(Server2Case, _WaitSamples):
