@@ -297,7 +297,7 @@ var _ = Describe("Stretch check", func() {
 		n := first[0].DomainIndex()
 		Expect(first).To(Equal(stretch(n, 0, 10)))
 		Expect(
-			stretchSession(ctx, e.db, everySecond(13, 15)),
+			stretchSession(ctx, e.db, everySecond(11, 13)),
 		).To(Equal(stretch(n, 10, 3)))
 		fr := MustSucceed(e.db.Read(ctx, telem.TimeRangeMax, takeoverKeys...))
 		Expect(aligned(fr)).To(Equal(stretch(n, 0, 13)))
@@ -307,8 +307,8 @@ var _ = Describe("Stretch check", func() {
 	})
 
 	DescribeTable(
-		"Should continue a stretch only in a session that starts within 3 "+
-			"of its last steps after its last stamp",
+		"Should continue a stretch only in a session that starts less than 1.5 of "+
+			"its smallest steps after its last stamp",
 		func(
 			ctx SpecContext,
 			stamps []telem.TimeStamp,
@@ -326,19 +326,26 @@ var _ = Describe("Stretch check", func() {
 			}
 			Expect(stored(ctx, e.db)).To(Equal(append(first, second...)))
 		},
+		Entry("half a step after", everySecond(1, 10), 10500*telem.MillisecondTS, true),
 		Entry("1 step after", everySecond(1, 10), 11*telem.SecondTS, true),
-		Entry("3 steps after", everySecond(1, 10), 13*telem.SecondTS, true),
 		Entry(
-			"3 steps and a tick after",
+			"a tick less than 1.5 steps after",
 			everySecond(1, 10),
-			13*telem.SecondTS+1,
-			false,
+			11500*telem.MillisecondTS-1,
+			true,
 		),
-		Entry("3 long last steps after", seconds(1, 2, 3, 10), 31*telem.SecondTS, true),
+		Entry("1.5 steps after", everySecond(1, 10), 11500*telem.MillisecondTS, false),
 		Entry(
-			"3 short last steps and a tick after",
+			"a short step after a long last step",
+			seconds(1, 2, 3, 10),
+			11*telem.SecondTS,
+			true,
+		),
+		Entry("a long last step after", seconds(1, 2, 3, 10), 17*telem.SecondTS, false),
+		Entry(
+			"a long step after a short last step",
 			seconds(2, 4, 6, 9, 10),
-			13*telem.SecondTS+1,
+			12*telem.SecondTS,
 			false,
 		),
 	)

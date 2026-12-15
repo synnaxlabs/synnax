@@ -197,10 +197,10 @@ The GitHub App needs actions write for the rerun. On a spot interruption notice 
 rebalance recommendation in the instance metadata, `agent.py` stops the GitHub runner
 after its job, so no new job starts on the instance.
 
-`seats.py` starts a stopped agent or review seat (`infra/agent-runner`) when a job that
-asks for its labels queues. It finds a seat by its instance tags, because the seat
-runners belong to the organization. A seat stops itself when it is idle. Each seat it
-starts gets a usable Claude login from `logins.py`, the shared pool of subscription
+`seats.py` starts a stopped agent, review, or issue seat (`infra/agent-runner`) when a
+job that asks for its labels queues. It finds a seat by its instance tags, because the
+seat runners belong to the organization. A seat stops itself when it is idle. Each seat
+it starts gets a usable Claude login from `logins.py`, the shared pool of subscription
 tokens in Secrets Manager.
 
 The Core on the box stores the scaler log in `runner_scaler_history`, one line per

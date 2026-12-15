@@ -280,7 +280,7 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 	})
 
 	It("Should drop the held samples at Close when the clock starts another stretch "+
-		"past three steps", func(ctx SpecContext) {
+		"past 1.5 steps", func(ctx SpecContext) {
 		writeClock(ctx, 10, 11)
 		w := openData(ctx, 10*telem.SecondTS)
 		MustSucceed2(w.Write(ctx, values(1, 2, 3, 4), nil))
@@ -294,7 +294,7 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 	})
 
 	It("Should keep no bytes of the held samples past a commit once the clock starts "+
-		"another stretch past three steps, and drop them at Close with one report",
+		"another stretch past 1.5 steps, and drop them at Close with one report",
 		func(ctx SpecContext) {
 			writeClock(ctx, 10, 11)
 			w := openData(ctx, 10*telem.SecondTS)

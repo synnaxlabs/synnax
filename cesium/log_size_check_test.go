@@ -207,5 +207,7 @@ var _ = Describe("Check: the next log of a recovery past three quarters of a sma
 				Expect(b).To(HaveLen(int(size)))
 				// The switch writes the header of log 2.
 				Expect(b[:log.HeaderSize]).ToNot(Equal(make([]byte, log.HeaderSize)))
+				// The head of log 2 must not hold the Restart that log 2 holds.
+				Expect(recovered(ctx, image)).To(HaveLen(int(size)))
 			})
 	})

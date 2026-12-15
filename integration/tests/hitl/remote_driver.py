@@ -146,7 +146,11 @@ class RemoteDriver(ABC):
         while log.exists():
             attempt += 1
             log = results_dir / f"{self.rack_name}-driver-{attempt}.log"
-        self._scp([f"{self.host}:hitl/driver.log", str(log)])
+        self.fetch("hitl/driver.log", log)
+
+    def fetch(self, source: str, dest: pathlib.Path) -> None:
+        """Copies source, a path from the home directory of the machine, to dest."""
+        self._scp([f"{self.host}:{source}", str(dest)])
 
     def ssh(self, command: str) -> str:
         """Runs a shell command on the machine and returns its output.
