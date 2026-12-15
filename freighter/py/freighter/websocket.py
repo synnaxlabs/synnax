@@ -234,7 +234,11 @@ class AsyncWebsocketStream(AsyncStream[RQ, RS]):
     @override
     async def close(self) -> None:
         """Implements the AsyncStream protocol."""
-        await self._internal.close()
+        try:
+            await self._internal.close()
+        except asyncio.CancelledError:
+            self._internal.transport.abort()
+            raise
 
     async def _close_server(self, exc_pld: ExceptionPayload | None) -> Exception:
         if self._server_closed is not None:
@@ -243,7 +247,7 @@ class AsyncWebsocketStream(AsyncStream[RQ, RS]):
             self._server_closed = _decode_close_exception(self._registry, exc_pld)
             return self._server_closed
         finally:
-            await self._internal.close()
+            await self.close()
 
     async def _next(self, end: float | None) -> bytes:
         while True:

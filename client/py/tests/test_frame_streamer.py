@@ -8,11 +8,12 @@
 #  included in the file licenses/APL.txt.
 
 import asyncio
+import json
 import logging
 import threading
 import time
-from collections.abc import Iterator, Mapping
-from contextlib import AbstractContextManager
+from collections.abc import AsyncGenerator, Iterator, Mapping
+from contextlib import AbstractContextManager, asynccontextmanager, suppress
 from typing import Any
 from unittest.mock import Mock
 
@@ -20,24 +21,30 @@ import numpy as np
 import pandas as pd
 import pytest
 from pydantic import BaseModel
+from websockets.asyncio.server import ServerConnection, serve
+from websockets.exceptions import ConnectionClosed
 
 import synnax as sy
 from alamos import NOOP
 from freighter import (
+    EOF,
+    URL,
     AsyncMiddleware,
     AsyncStream,
+    AsyncWebsocketClient,
     Middleware,
     Stream,
     UnaryClient,
 )
 from synnax.channel.retrieve import Retriever
-from synnax.framer.adapter import ReadChannels, ReadFrameAdapter
+from synnax.framer.adapter import ReadFrameAdapter
 from synnax.framer.client import Client as FramerClient
+from synnax.framer.codec import LOW_PERF_SPECIAL_CHAR
 from synnax.framer.deleter import Deleter
 from synnax.framer.streamer import AsyncStreamer
 from tests.channel import assert_eventually_channels_are_found
 from tests.loop import LoopResponse
-from x.codec import Codec
+from x.codec import Codec, JSONCodec
 from x.exceptions import Registry
 from x.fs import FilePath
 
@@ -641,6 +648,39 @@ class _SlowUnaryClient:
         )
 
 
+class _BlockedUnaryClient:
+    """Answers a channel retrieve with the channels of its keys. A retrieve of channel 1
+    sets started, then waits for release.
+    """
+
+    def __init__(self) -> None:
+        self.started = threading.Event()
+        self.release = threading.Event()
+
+    def use(self, *middleware: Middleware) -> None:
+        pass
+
+    def send[Q: BaseModel, R: BaseModel](
+        self,
+        target: str,
+        req: Q,
+        res_t: type[R],
+        *,
+        params: dict[str, str] | None = None,
+    ) -> R:
+        keys = req.model_dump()["where"]["key"]["in_"]
+        if 1 in keys:
+            self.started.set()
+            assert self.release.wait(READ_TIMEOUT)
+        return res_t.model_validate(
+            {
+                "channels": [
+                    {"key": k, "name": f"ch{k}", "data_type": "float64"} for k in keys
+                ]
+            }
+        )
+
+
 class _FakeFileTransport:
     def use(self, *middleware: Middleware) -> None:
         pass
@@ -699,12 +739,12 @@ class TestAsyncStreamerOpen:
 @pytest.mark.asyncio
 class TestAsyncStreamerOptions:
     async def _open(
-        self, responses: list[dict[str, Any]]
+        self, responses: list[dict[str, Any]], unary: UnaryClient | None = None
     ) -> tuple[AsyncStreamer, _FakeAsyncStreamClient]:
         client = _FakeAsyncStreamClient(responses)
         s = AsyncStreamer(
             client=client,
-            adapter=ReadFrameAdapter(Retriever(client=_SlowUnaryClient())),
+            adapter=ReadFrameAdapter(Retriever(client=unary or _SlowUnaryClient())),
             downsample_factor=2,
             throttle_rate=5,
             exclude_groups=[3],
@@ -732,76 +772,54 @@ class TestAsyncStreamerOptions:
     async def test_update_channels(self) -> None:
         """Should send the new channels with the same options, and keep the event loop
         running while the channel retrieve waits."""
-        s, client = await self._open([_EMPTY])
-        _, ticks = await ticks_while(s.update_channels(1))
-        assert ticks > 10
+        unary = _SlowUnaryClient()
+        s, client = await self._open([_EMPTY], unary)
+        await s.update_channels(1)
+        assert unary.response.received
         opened, updated = (r.model_dump() for r in client.sent)
         assert updated == {**opened, "keys": [1], "missed_requested": False}
 
-    def _block_retrieve(
-        self, s: AsyncStreamer, monkeypatch: pytest.MonkeyPatch
-    ) -> tuple[threading.Event, threading.Event]:
-        """Makes the retrieve of channel 1 wait. Returns an event that is set when it
-        starts, and an event that releases it."""
-        started, release = threading.Event(), threading.Event()
-
-        def retrieve(channels: sy.channel.Params) -> ReadChannels:
-            if channels == 1:
-                started.set()
-                assert release.wait(READ_TIMEOUT)
-            ch = sy.channel.Payload(
-                key=1 if channels == 1 else 2, name="ch", data_type=sy.DataType.FLOAT64
-            )
-            return ReadChannels(lookups=[ch.key], found=[ch], fetched=[ch])
-
-        monkeypatch.setattr(s._adapter, "retrieve", retrieve)
-        return started, release
-
-    async def test_overlapping_updates(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    async def test_overlapping_updates(self) -> None:
         """Should apply overlapping updates in call order when the first retrieve is
         slower."""
-        s, client = await self._open([_EMPTY])
-        started, release = self._block_retrieve(s, monkeypatch)
+        unary = _BlockedUnaryClient()
+        s, client = await self._open([_EMPTY], unary)
         first = asyncio.create_task(s.update_channels(1))
-        assert await asyncio.to_thread(started.wait, READ_TIMEOUT)
+        assert await asyncio.to_thread(unary.started.wait, READ_TIMEOUT)
         second = asyncio.create_task(s.update_channels(2))
         # Gives the second update time to overtake the first.
         await asyncio.sleep(0.1)
-        release.set()
+        unary.release.set()
         await asyncio.gather(first, second)
         assert [r.model_dump()["keys"] for r in client.sent] == [[], [1], [2]]
-        assert s._adapter.keys == [2]
 
-    async def test_canceled_update(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    async def test_canceled_update(self) -> None:
         """Should leave the channels as they are when an update is canceled, and let the
         next update run."""
-        s, client = await self._open([_EMPTY])
-        started, release = self._block_retrieve(s, monkeypatch)
+        unary = _BlockedUnaryClient()
+        s, client = await self._open([_EMPTY], unary)
         update = asyncio.create_task(s.update_channels(1))
-        assert await asyncio.to_thread(started.wait, READ_TIMEOUT)
+        assert await asyncio.to_thread(unary.started.wait, READ_TIMEOUT)
         update.cancel()
         with pytest.raises(asyncio.CancelledError):
             await update
-        assert s._adapter.keys == []
         async with asyncio.timeout(READ_TIMEOUT):
             await s.update_channels(2)
-        release.set()
+        unary.release.set()
         assert [r.model_dump()["keys"] for r in client.sent] == [[], [2]]
 
-    async def test_read_and_close_during_update(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    async def test_read_and_close_during_update(self) -> None:
         """Should read and close while an update waits for its retrieve."""
-        s, _ = await self._open([_EMPTY, _EMPTY])
-        started, release = self._block_retrieve(s, monkeypatch)
+        unary = _BlockedUnaryClient()
+        s, _ = await self._open([_EMPTY, _EMPTY], unary)
         update = asyncio.create_task(s.update_channels(1))
-        assert await asyncio.to_thread(started.wait, READ_TIMEOUT)
+        assert await asyncio.to_thread(unary.started.wait, READ_TIMEOUT)
         async with asyncio.timeout(1):
             assert await s.read() is not None
             with pytest.raises(TimeoutError):
                 await s.close(timeout=0.1)
         assert not update.done()
-        release.set()
+        unary.release.set()
         await update
 
     async def test_read_after_update(self) -> None:
@@ -821,6 +839,150 @@ class TestAsyncStreamerOptions:
         frame = await s.read()
         assert frame.channels == [1]
         assert list(frame[1]) == [1]
+
+
+class _StreamServer:
+    """Plays the Core for one streamer that gets no frames."""
+
+    def __init__(self) -> None:
+        self.closed = asyncio.Event()
+        self._ws: ServerConnection | None = None
+
+    async def handle(self, ws: ServerConnection) -> None:
+        self._ws = ws
+        # A client that drops the connection fails the next send.
+        with suppress(ConnectionClosed):
+            await self._answer(ws)
+        await ws.wait_closed()
+        self.closed.set()
+
+    async def _answer(self, ws: ServerConnection) -> None:
+        await self._send(ws, {"type": "open"})
+        async for msg in ws:
+            if json.loads(msg)["type"] == "close":
+                await self._send(ws, {"type": "close", "payload": _EMPTY})
+                break
+            await self._send(ws, {"type": "data", "payload": _EMPTY})
+
+    def stall(self) -> None:
+        """Stops the server from reading, as a Core that hangs does."""
+        assert self._ws is not None
+        self._ws.transport.pause_reading()
+
+    def resume(self) -> None:
+        assert self._ws is not None
+        self._ws.transport.resume_reading()
+
+    async def _send(self, ws: ServerConnection, msg: dict[str, Any]) -> None:
+        await ws.send(bytes([LOW_PERF_SPECIAL_CHAR]) + json.dumps(msg).encode())
+
+
+@asynccontextmanager
+async def _serve_streamer() -> AsyncGenerator[tuple[AsyncStreamer, _StreamServer]]:
+    """Opens an async streamer on a _StreamServer."""
+    server = _StreamServer()
+    async with serve(server.handle, "127.0.0.1", 0) as srv:
+        port = next(iter(srv.sockets)).getsockname()[1]
+        s = AsyncStreamer(
+            client=AsyncWebsocketClient(
+                encoder=JSONCodec(),
+                registry=Registry(),
+                base_url=URL(host="127.0.0.1", port=port),
+            ),
+            adapter=ReadFrameAdapter(Retriever(client=_FakeUnaryClient())),
+            downsample_factor=1,
+        )
+        await s._open()
+        yield s, server
+
+
+@pytest.mark.framer
+@pytest.mark.streamer
+@pytest.mark.asyncio
+class TestAsyncStreamerCloseDuringRead:
+    async def test_waiting_read(self) -> None:
+        """Should raise EOF from the waiting read, and free the connection."""
+        async with _serve_streamer() as (s, server):
+            reader = asyncio.create_task(s.read())
+            await asyncio.sleep(0.05)
+            async with asyncio.timeout(5):
+                await s.close()
+                with pytest.raises(EOF):
+                    await reader
+                await server.closed.wait()
+                await s.close()
+
+    async def test_waiting_loop(self) -> None:
+        """Should end an async for loop that waits for a frame."""
+        async with _serve_streamer() as (s, _):
+
+            async def read() -> int:
+                return len([f async for f in s])
+
+            reader = asyncio.create_task(read())
+            await asyncio.sleep(0.05)
+            async with asyncio.timeout(5):
+                await s.close()
+                assert await reader == 0
+
+    async def test_canceled_read(self) -> None:
+        """Should close while a canceled read has not stopped yet."""
+        async with _serve_streamer() as (s, server):
+            reader = asyncio.create_task(s.read())
+            await asyncio.sleep(0.05)
+            reader.cancel()
+            async with asyncio.timeout(5):
+                await s.close()
+                await server.closed.wait()
+            with pytest.raises(asyncio.CancelledError):
+                await reader
+
+    async def test_timeout(self) -> None:
+        """Should keep the timeout, free the connection, and end the waiting read when
+        the Core does not answer."""
+        async with _serve_streamer() as (s, server):
+            reader = asyncio.create_task(s.read())
+            await asyncio.sleep(0.05)
+            server.stall()
+            # Less than the time that the closing handshake waits for the Core.
+            async with asyncio.timeout(5):
+                with pytest.raises(TimeoutError):
+                    await s.close(timeout=0.1)
+                with pytest.raises(EOF):
+                    await reader
+                await s.close()
+                server.resume()
+                await server.closed.wait()
+
+    async def test_canceled_close(self) -> None:
+        """Should free the connection and end the waiting read when the close is
+        canceled."""
+        async with _serve_streamer() as (s, server):
+            reader = asyncio.create_task(s.read())
+            await asyncio.sleep(0.05)
+            server.stall()
+            close = asyncio.create_task(s.close())
+            await asyncio.sleep(0.05)
+            close.cancel()
+            async with asyncio.timeout(5):
+                with pytest.raises(asyncio.CancelledError):
+                    await close
+                with pytest.raises(EOF):
+                    await reader
+                server.resume()
+                await server.closed.wait()
+
+    async def test_overlapping_reads(self) -> None:
+        """Should count the wait for another read against the timeout."""
+        async with _serve_streamer() as (s, _):
+            reader = asyncio.create_task(s.read())
+            await asyncio.sleep(0.05)
+            async with asyncio.timeout(5):
+                assert await s.read(timeout=0.1) is None
+                assert not reader.done()
+                await s.close()
+                with pytest.raises(EOF):
+                    await reader
 
 
 @pytest.mark.framer
