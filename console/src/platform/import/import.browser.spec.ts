@@ -11,10 +11,12 @@ import {
   type channel,
   DataType,
   type group,
+  imex,
   impact,
   log,
   type panel,
-  type project,
+  project,
+  schematic,
 } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { REQUEST_SIZE_LIMIT } from "@synnaxlabs/freighter";
@@ -79,6 +81,53 @@ const logChannelsIn = async (proj: project.Project): Promise<channel.Key[][]> =>
 
 const findGroupOf = async (title: string): Promise<HTMLElement> =>
   await screen.findByRole("region", { name: title });
+
+/**
+ * Returns the text of a schematic file of about size bytes, as an export of a schematic
+ * with many text boxes writes it, under the name name.
+ */
+const largeSchematicFile = async (
+  proj: project.Project,
+  name: string,
+  size: number,
+): Promise<string> => {
+  const one = await client.schematics.create({
+    project: proj.key,
+    name: uniqueName("template"),
+    nodes: [
+      {
+        key: "node-0",
+        position: { x: 0, y: 0 },
+        config: { variant: "text_box", value: "PT-101 discharge pressure" },
+      },
+    ],
+  });
+  const stream = await client.imex.export(schematic.resourceID(one.key), {
+    encoding: "JSON",
+  });
+  const exported = JSON.parse(await new Response(stream).text()) as {
+    name: string;
+    nodes: { key: string; position: { x: number; y: number } }[];
+  };
+  const [node] = exported.nodes;
+  const withNodes = (count: number): string =>
+    JSON.stringify(
+      {
+        ...exported,
+        name,
+        nodes: Array.from({ length: count }, (_, i) => ({
+          ...node,
+          key: `node-${i}`,
+          position: { x: (i % 100) * 150, y: Math.floor(i / 100) * 60 },
+        })),
+      },
+      null,
+      2,
+    );
+  const base = withNodes(1).length;
+  const perNode = withNodes(2).length - base;
+  return withNodes(1 + Math.floor((size - base) / perNode));
+};
 
 /** Deletes the channel with key through the other Console. */
 const deleteChannel = async (key: channel.Key): Promise<void> => {
@@ -318,6 +367,45 @@ describe("import through the change dialog", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(await logChannelsIn(proj)).toEqual([]);
   });
+
+  it(
+    "should import a schematic file that the import route takes",
+    { timeout: 60_000 },
+    async () => {
+      const control = await createProject();
+      const proj = await createProject();
+      const name = uniqueName("large");
+      const text = await largeSchematicFile(control, name, 3_900_000);
+      const bytes = new TextEncoder().encode(text);
+      // The file is under the Core's request limit, so the import route that the
+      // Console used before takes it as it is.
+      expect(bytes.byteLength).toBeLessThan(REQUEST_SIZE_LIMIT);
+      await client.imex.import(bytes, {
+        ...imex.JSON_OPTIONS,
+        filename: "Large.json",
+        parent: project.resourceID(control.key),
+      });
+      expect(
+        (await client.schematics.retrieve({ projects: [control.key] })).filter(
+          (s) => s.name === name,
+        ),
+      ).toHaveLength(1);
+      // The file names no channel, so the Console imports it with no question.
+      await pickFiles(client, proj, [{ name: "Large.json", text }]);
+      await waitFor(
+        async () => {
+          const dialog = screen.queryByRole("dialog");
+          expect(dialog?.textContent ?? "").not.toContain("Failed");
+          expect(
+            (await client.schematics.retrieve({ projects: [proj.key] })).map(
+              (s) => s.name,
+            ),
+          ).toEqual([name]);
+        },
+        { timeout: 30_000 },
+      );
+    },
+  );
 
   it("should show why the plan failed for a path that names no channel", async () => {
     const proj = await createProject();
