@@ -10,6 +10,7 @@
 import {
   type Context,
   Interrupted,
+  KeyExchangeRefused,
   type Middleware,
   NoTLS,
   RequiresTLS,
@@ -1976,6 +1977,28 @@ describe("connection", () => {
       await expect(
         client.middleware()(createUnaryContext("/channel/retrieve"), next),
       ).rejects.toThrow(DisconnectedError);
+      expect(next).not.toHaveBeenCalled();
+      await client.close();
+    });
+
+    it.each([
+      new NoTLS("no TLS"),
+      new RequiresTLS("uses TLS"),
+      new UntrustedCertificate("not trusted"),
+      new KeyExchangeRefused("refused"),
+    ])("should short-circuit with the TLS failure: $type", async (error) => {
+      const unary = createScriptedUnary();
+      vi.mocked(unary.send).mockRejectedValue(error);
+      const client = createClient(unary, { escalateAfter: 1 });
+      await observe.until(
+        client,
+        () => client.status,
+        (s) => s.variant === "error" && s.details.reason === "unreachable",
+      );
+      const next = vi.fn(async (ctx: Context) => ctx);
+      await expect(
+        client.middleware()(createUnaryContext("/channel/retrieve"), next),
+      ).rejects.toBe(error);
       expect(next).not.toHaveBeenCalled();
       await client.close();
     });

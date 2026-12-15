@@ -47,6 +47,7 @@ import {
   InProgressError,
   InternalError,
   isConnectionError,
+  isTLSError,
 } from "@/errors";
 import { license } from "@/license";
 import { Transport } from "@/transport";
@@ -418,9 +419,10 @@ export class Client implements Handle {
 
   /**
    * Rejects unary requests instantly while the cluster is known unreachable or
-   * unlicensed, instead of burning the transport's retry budget per call. The
-   * check, session, and license targets are exempt so the connection can heal and a
-   * session stays maintained.
+   * unlicensed, instead of burning the transport's retry budget per call. A TLS
+   * failure rejects with its own error, which says what to fix. The check, session, and
+   * license targets are exempt so the connection can heal and a session stays
+   * maintained.
    */
   middleware(): Middleware {
     const EXEMPT = [
@@ -437,7 +439,9 @@ export class Client implements Handle {
         !EXEMPT.some((target) => ctx.target.endsWith(target))
       ) {
         if (details.reason === "unreachable")
-          throw new DisconnectedError(`Cannot reach Core at ${this.address}`);
+          throw isTLSError(details.error)
+            ? details.error
+            : new DisconnectedError(`Cannot reach Core at ${this.address}`);
         if (details.reason === "unlicensed") throw details.error;
       }
       return await next(ctx);

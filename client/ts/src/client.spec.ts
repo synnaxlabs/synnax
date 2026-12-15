@@ -550,6 +550,21 @@ describe("caCert", () => {
     await client.close();
   });
 
+  it("should name the certificate in a request after the connection failed", async () => {
+    const client = new Synnax({
+      host: "127.0.0.1",
+      port,
+      ...TEST_CREDENTIALS,
+      retry: { maxRetries: 0 },
+      onInternalError: () => {},
+    });
+    await expect(client.connect()).rejects.toThrow();
+    const err = await client.channels.retrieve(["ch"]).catch((e: unknown) => e);
+    expect(UntrustedCertificate.matches(err)).toBe(true);
+    expect(err).toHaveProperty("message", expect.stringContaining("Set caCert"));
+    await client.close();
+  });
+
   it("should name the Core and caCert when the certificate is not trusted", async () => {
     const client = new Synnax({
       host: "127.0.0.1",

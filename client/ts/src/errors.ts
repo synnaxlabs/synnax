@@ -162,6 +162,13 @@ export class DisconnectedError extends /* @__PURE__ */ SynnaxError.sub("disconne
   }
 }
 
+/** Whether the error means the TLS setting or certificate of the Core does not fit. */
+export const isTLSError = (err: unknown): boolean =>
+  NoTLS.matches(err) ||
+  RequiresTLS.matches(err) ||
+  KeyExchangeRefused.matches(err) ||
+  UntrustedCertificate.matches(err);
+
 /**
  * Whether the error means the Core could not be reached: a request that failed on the
  * wire, failed on the TLS setting or certificate of the Core, or got no response in
@@ -169,10 +176,7 @@ export class DisconnectedError extends /* @__PURE__ */ SynnaxError.sub("disconne
  */
 export const isConnectionError = (err: unknown): boolean =>
   Unreachable.matches(err) ||
-  NoTLS.matches(err) ||
-  RequiresTLS.matches(err) ||
-  KeyExchangeRefused.matches(err) ||
-  UntrustedCertificate.matches(err) ||
+  isTLSError(err) ||
   Timeout.matches(err) ||
   DisconnectedError.matches(err);
 
