@@ -17,8 +17,6 @@ type Point = [x: number, y: number];
 
 /** TYPE is the ink of a word printed on a face. */
 const TYPE = "var(--pluto-gray-l10)";
-const SANS = "var(--pluto-font-family)";
-const MONO = "var(--pluto-code-font-family)";
 
 /** LAMPS are the colors of lit lamps: green, amber, and red, as IEC 60073 sets. */
 const LAMPS = {
@@ -121,8 +119,8 @@ const word = (
   { size, color, anchor = "start", mono = true }: WordOptions,
 ): string => {
   const face = mono
-    ? `font-family: ${MONO}; font-variant-numeric: tabular-nums`
-    : `font-family: ${SANS}; letter-spacing: 0.08em`;
+    ? `font-family: ${Sketch.MONO}; font-variant-numeric: tabular-nums`
+    : `font-family: ${Sketch.SANS}; letter-spacing: 0.08em`;
   const style =
     `fill: ${color}; font-size: ${size}px; font-weight: ${mono ? 500 : 600}; ` +
     `line-height: 1; ${face}`;
@@ -801,7 +799,6 @@ const KINDS = {
 export type KindName = keyof typeof KINDS;
 
 const ACTIVE = "active";
-const ENTRY: schematic.symbol.Paint = { type: "entry", state: ACTIVE };
 
 const whenAt = (state: string, value: number): schematic.symbol.Condition => ({
   type: "equals",
@@ -829,11 +826,11 @@ const looksOf = (
   const has = (className: string): boolean => shapes.includes(className);
   if (has(GLASS)) {
     parts.push(part("glass", "Glass", GLASS));
-    looks.push({ key: "glass", part: "glass", fill: ENTRY });
+    looks.push({ key: "glass", part: "glass", fill: Custom.ENTRY });
   }
   if (has(GLOW)) {
     parts.push(part("glow", "Glow", GLOW));
-    looks.push({ key: "glow", part: "glow", fill: ENTRY });
+    looks.push({ key: "glow", part: "glow", fill: Custom.ENTRY });
   }
   if (has(ON)) {
     parts.push(part("on", on, ON));

@@ -49,6 +49,9 @@ export const DEAD = "var(--pluto-gray-l6)";
 /** WHITE is white in both themes, as light is. */
 export const WHITE = "var(--pluto-white)";
 
+export const SANS = "var(--pluto-font-family)";
+export const MONO = "var(--pluto-code-font-family)";
+
 const n = (v: number): number => Math.round(v * 100) / 100;
 const xy = ([x, y]: Point): string => `${n(x)} ${n(y)}`;
 

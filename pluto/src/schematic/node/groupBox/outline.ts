@@ -37,8 +37,6 @@ export const KIND_OUTLINES: Record<schematic.WallKind, Outline> = {
   scope: "outline_box",
 };
 
-// The back of a cabinet: its mounting plate, a step behind the steel of its wall.
-
 /** BOX_RADIUS is the corner radius of the box outline. */
 const BOX_RADIUS = 10;
 /** BOX_WALL is the width of the steel wall of the box outline. */

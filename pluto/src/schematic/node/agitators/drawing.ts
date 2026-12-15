@@ -8,7 +8,6 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
-import { color } from "@synnaxlabs/x";
 
 import { Custom } from "@/schematic/node/common/custom";
 import { Part } from "@/schematic/node/common/part";
@@ -56,8 +55,6 @@ const MARGIN = 2;
  * on a liquid in both themes and stays dimmer than its impeller. */
 const STEM = 0.8;
 
-/** SOLID marks the flange of a mount, which takes the node's color. */
-const SOLID = "pluto--solid";
 /** IMPELLER marks the filled parts of an impeller, lit while it runs. */
 const IMPELLER = "pluto-agitator__impeller";
 /** ARMS marks the stroked parts of an impeller, lit while it runs. */
@@ -462,7 +459,7 @@ const flange = (half: number): string => {
   const w = 2 * (half + Part.OUT);
   const ring = (y0: number): string => Sketch.rounded(0, y0 - FACE / 2, w, FACE, 0.75);
   return (
-    Sketch.fill(ring(0) + ring(-2 * FACE), Sketch.COLOR, SOLID) +
+    Sketch.fill(ring(0) + ring(-2 * FACE), Sketch.COLOR, Custom.SOLID) +
     Sketch.fill(Sketch.rounded(0, -1.5 * FACE, w, FACE, 0), Sketch.GROUND)
   );
 };
@@ -705,13 +702,6 @@ const RUNNING: schematic.symbol.Condition = {
   state: ACTIVE,
   values: [1],
 };
-const NODE: schematic.symbol.Paint = { type: "node" };
-/** LIT is the ink of a running impeller: the theme draws white as its brightest mark,
- * so it is white on a dark theme and black on a light one. */
-const LIT: schematic.symbol.Paint = {
-  type: "color",
-  value: { type: "fixed", value: color.construct("#ffffff") },
-};
 
 const part = (key: string, name: string, className: string): schematic.symbol.Part => ({
   key,
@@ -724,15 +714,17 @@ const part = (key: string, name: string, className: string): schematic.symbol.Pa
  * flange takes the node's color, and its impeller is lit while it runs.
  */
 const looksOf = (shapes: string): Pick<schematic.symbol.Spec, "parts" | "looks"> => {
-  const parts = [part("solid", "Flange", SOLID)];
-  const looks: schematic.symbol.Look[] = [{ key: "solid", part: "solid", fill: NODE }];
+  const parts = [part("solid", "Flange", Custom.SOLID)];
+  const looks: schematic.symbol.Look[] = [
+    { key: "solid", part: "solid", fill: Custom.NODE },
+  ];
   if (shapes.includes(IMPELLER)) {
     parts.push(part("impeller", "Impeller", IMPELLER));
-    looks.push({ key: "impeller", part: "impeller", when: RUNNING, fill: LIT });
+    looks.push({ key: "impeller", part: "impeller", when: RUNNING, fill: Custom.LIT });
   }
   if (shapes.includes(ARMS)) {
     parts.push(part("arms", "Arms", ARMS));
-    looks.push({ key: "arms", part: "arms", when: RUNNING, stroke: LIT });
+    looks.push({ key: "arms", part: "arms", when: RUNNING, stroke: Custom.LIT });
   }
   return { parts, looks };
 };
@@ -744,7 +736,7 @@ const MIXER: Pick<schematic.symbol.Spec, "parts" | "looks"> = {
   looks: [
     Custom.STROKE_LOOK,
     Custom.createFillLook(1, "casing"),
-    { key: "running", part: "rotor", when: RUNNING, stroke: LIT },
+    { key: "running", part: "rotor", when: RUNNING, stroke: Custom.LIT },
   ],
 };
 

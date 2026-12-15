@@ -8,9 +8,10 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
-import { color, type location } from "@synnaxlabs/x";
+import type { location } from "@synnaxlabs/x";
 
 import { Part } from "@/schematic/node/common/part";
+import { Custom } from "@/schematic/node/common/custom";
 import { Sketch } from "@/schematic/node/common/sketch";
 
 type Point = Sketch.Point;
@@ -41,8 +42,6 @@ const HALF = Part.FLANGE / 2;
 /** LINE is the gray of a part that holds no medium, such as a core's frame. */
 const LINE = "var(--pluto-gray-l8)";
 
-/** SOLID marks the fills in the node's color: the media that an exchanger holds. */
-const SOLID = "pluto--solid";
 /** WALL_CLASS marks the walls that hold a medium, and the other strokes in the node's
  * color. */
 const WALL_CLASS = "pluto-exchanger__wall";
@@ -77,7 +76,9 @@ const ground = (d: string): string => (d === "" ? "" : Sketch.fill(d, Sketch.GRO
 
 /** tint fills d in the node's color at opacity, as a medium fills what holds it. */
 const tint = (d: string, opacity: number): string =>
-  d === "" ? "" : Sketch.fill(d, Sketch.COLOR, SOLID, ` fill-opacity="${opacity}"`);
+  d === ""
+    ? ""
+    : Sketch.fill(d, Sketch.COLOR, Custom.SOLID, ` fill-opacity="${opacity}"`);
 
 /** passage draws a passage w wide along d that a medium fills: its walls, the ground,
  * and the medium's tint at opacity. */
@@ -100,7 +101,7 @@ const flanges = (x: number, a: number, y: number = 0): Part.Flange =>
 const flanged = (pairs: Part.Flange[]): string =>
   pairs.length === 0
     ? ""
-    : Sketch.fill(pairs.flatMap((f) => f.rings).join(""), Sketch.COLOR, SOLID) +
+    : Sketch.fill(pairs.flatMap((f) => f.rings).join(""), Sketch.COLOR, Custom.SOLID) +
       Sketch.fill(pairs.map((f) => f.seam).join(""), Sketch.GROUND);
 
 /** Nozzle is a pipe that leaves a vessel square to one side. */
@@ -605,7 +606,7 @@ const tapers = (
       })
       .join("");
   return (
-    Sketch.fill(shape(0), Sketch.COLOR, SOLID) +
+    Sketch.fill(shape(0), Sketch.COLOR, Custom.SOLID) +
     ground(shape(WALL)) +
     tint(shape(WALL), BORE)
   );
@@ -1009,13 +1010,6 @@ export type KindName = keyof typeof KINDS;
 export type Behavior = "machine" | "still";
 
 const ACTIVE = "active";
-const NODE: schematic.symbol.Paint = { type: "node" };
-/** LIT is the ink of a running fan: the theme draws white as its brightest mark, so it
- * is white on a dark theme and black on a light one. */
-const LIT: schematic.symbol.Paint = {
-  type: "color",
-  value: { type: "fixed", value: color.construct("#ffffff") },
-};
 
 const part = (key: string, name: string, className: string): schematic.symbol.Part => ({
   key,
@@ -1031,19 +1025,19 @@ const part = (key: string, name: string, className: string): schematic.symbol.Pa
 const looksOf = (shapes: string): Pick<schematic.symbol.Spec, "parts" | "looks"> => {
   const parts: schematic.symbol.Part[] = [];
   const looks: schematic.symbol.Look[] = [];
-  if (shapes.includes(SOLID)) {
-    parts.push(part("solid", "Medium", SOLID));
-    looks.push({ key: "solid", part: "solid", fill: NODE });
+  if (shapes.includes(Custom.SOLID)) {
+    parts.push(part("solid", "Medium", Custom.SOLID));
+    looks.push({ key: "solid", part: "solid", fill: Custom.NODE });
   }
   parts.push(part("wall", "Walls", WALL_CLASS));
-  looks.push({ key: "wall", part: "wall", stroke: NODE });
+  looks.push({ key: "wall", part: "wall", stroke: Custom.NODE });
   if (shapes.includes(ROTOR)) {
     parts.push(part("rotor", "Rotor", ROTOR));
     looks.push({
       key: "rotor",
       part: "rotor",
       when: { type: "equals", state: ACTIVE, values: [1] },
-      stroke: LIT,
+      stroke: Custom.LIT,
     });
   }
   return { parts, looks };

@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
-import { color, type location } from "@synnaxlabs/x";
+import type { location } from "@synnaxlabs/x";
 
 import { Custom } from "@/schematic/node/common/custom";
 import { Primitive } from "@/schematic/node/common/primitive";
@@ -703,13 +703,6 @@ const RUNNING: schematic.symbol.Condition = {
   values: [1],
 };
 
-/** KEY is the ink of a running rotor: the theme draws white as its brightest mark, so
- * it is white on a dark theme and black on a light one. */
-const KEY: schematic.symbol.Paint = {
-  type: "color",
-  value: { type: "fixed", value: color.construct("#ffffff") },
-};
-
 const CASING_PART: schematic.symbol.Part = {
   key: "casing",
   name: "Casing",
@@ -768,7 +761,7 @@ const layout = (kind: Kind, m: Mouths): schematic.symbol.Spec => {
         key: "running",
         part: rotor.key,
         when: RUNNING,
-        stroke: KEY,
+        stroke: Custom.LIT,
         ...(jet ? { hidden: false } : {}),
       },
     ],

@@ -111,7 +111,6 @@ const armBox = (l: number, a: number): Box => {
 
 const BODY = "pluto-valve__body";
 const ACTUATOR = "pluto-valve__actuator";
-const SOLID = "pluto--solid";
 /** OPEN_CLASS and SHUT_CLASS mark the parts of an actuator that show only while its
  * valve is open, or only while it is shut, such as a piston at each end of its
  * stroke. */
@@ -129,7 +128,7 @@ const actuated = (d: string): string =>
   `<path class="${ACTUATOR}" d="${d}" fill-opacity="${OPEN}" />`;
 const line = (d: string): string => `<path d="${d}" fill="none" />`;
 const ink = (d: string, className?: string): string =>
-  `<path class="${className == null ? SOLID : `${SOLID} ${className}`}" d="${d}" ` +
+  `<path class="${className == null ? Custom.SOLID : `${Custom.SOLID} ${className}`}" d="${d}" ` +
   `fill="${Sketch.COLOR}" stroke="none" />`;
 const inset = (d: string): string => `<path d="${d}" fill="${Sketch.GROUND}" />`;
 /** tint fills d while the actuator is driven, at opacity, with no stroke. */
@@ -137,7 +136,7 @@ const tint = (d: string, opacity: number): string =>
   `<path class="${ACTUATOR}" d="${d}" fill-opacity="${opacity}" stroke="none" />`;
 /** track fills d faintly in the valve's color at all times, with no stroke. */
 const track = (d: string): string =>
-  `<path class="${SOLID}" d="${d}" fill="${Sketch.COLOR}" fill-opacity="0.18" ` +
+  `<path class="${Custom.SOLID}" d="${d}" fill="${Sketch.COLOR}" fill-opacity="0.18" ` +
   `stroke="none" />`;
 
 /** Mark is what sits at a valve body's center and names its type. */
@@ -568,7 +567,7 @@ const ACTUATOR_PART: schematic.symbol.Part = {
 const SOLID_PART: schematic.symbol.Part = {
   key: "solid",
   name: "Solid",
-  selectors: [`.${SOLID}`],
+  selectors: [`.${Custom.SOLID}`],
 };
 
 const OPEN_PART: schematic.symbol.Part = {
@@ -610,7 +609,7 @@ const looksOf = (
   markup: string,
 ): Pick<schematic.symbol.Spec, "parts" | "looks"> => {
   const actuator = markup.includes(ACTUATOR);
-  const solid = markup.includes(SOLID);
+  const solid = markup.includes(Custom.SOLID);
   const travel = markup.includes(OPEN_CLASS);
   const parts = [
     BODY_PART,
@@ -623,9 +622,7 @@ const looksOf = (
       parts,
       looks: [
         Custom.NODE_STROKE_LOOK,
-        ...(solid
-          ? [{ key: "solid", part: SOLID_PART.key, fill: { type: "node" } } as const]
-          : []),
+        ...(solid ? [{ key: "solid", part: SOLID_PART.key, fill: Custom.NODE }] : []),
         ...(travel ? [{ key: OPEN_PART.key, part: OPEN_PART.key, hidden: true }] : []),
       ],
     };
@@ -641,8 +638,8 @@ const looksOf = (
             {
               key: "solid",
               part: SOLID_PART.key,
-              fill: { type: "entry", state: ACTIVE },
-            } as const,
+              fill: Custom.ENTRY,
+            },
           ]
         : []),
       ...(travel

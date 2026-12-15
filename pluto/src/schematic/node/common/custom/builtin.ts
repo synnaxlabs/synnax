@@ -9,6 +9,8 @@
 
 import type { enumeration, schematic } from "@synnaxlabs/client";
 
+import { color } from "@synnaxlabs/x";
+
 import type { Frame } from "@/schematic/node/common/custom/Drawing";
 import { Primitive } from "@/schematic/node/common/primitive";
 
@@ -70,7 +72,15 @@ export const VALVES: ReadonlySet<string> = new Set([
 /** FamilyKey names the states and commands that one kind of equipment shares. */
 export type FamilyKey = keyof typeof FAMILIES;
 
-const ENTRY: schematic.symbol.Paint = { type: "entry", state: ACTIVE };
+/** NODE paints a part in the color of its symbol. */
+export const NODE: schematic.symbol.Paint = { type: "node" };
+/** ENTRY paints a part in the color of the active state's current entry. */
+export const ENTRY: schematic.symbol.Paint = { type: "entry", state: ACTIVE };
+/** LIT paints a lit mark white in the dark theme and black in the light theme. */
+export const LIT: schematic.symbol.Paint = {
+  type: "color",
+  value: { type: "fixed", value: color.construct("#ffffff") },
+};
 
 /** STROKE_LOOK strokes the whole drawing with the color of the active entry. */
 export const STROKE_LOOK: schematic.symbol.Look = { key: "stroke", stroke: ENTRY };
@@ -108,10 +118,13 @@ export const DETAIL_LINES: Pick<schematic.symbol.Spec, "parts" | "looks"> = {
   ],
 };
 
+/** SOLID marks shapes that fill with the symbol or entry color. */
+export const SOLID = "pluto--solid";
+
 const SOLID_PART: schematic.symbol.Part = {
   key: "solid",
   name: "Solid",
-  selectors: [".pluto--solid"],
+  selectors: [`.${SOLID}`],
 };
 
 const createSolidLook = (fill: schematic.symbol.Paint): schematic.symbol.Look => ({
@@ -119,8 +132,6 @@ const createSolidLook = (fill: schematic.symbol.Paint): schematic.symbol.Look =>
   part: SOLID_PART.key,
   fill,
 });
-
-const NODE: schematic.symbol.Paint = { type: "node" };
 
 /** NODE_STROKE_LOOK strokes the whole drawing with the node color. */
 export const NODE_STROKE_LOOK: schematic.symbol.Look = { key: "stroke", stroke: NODE };

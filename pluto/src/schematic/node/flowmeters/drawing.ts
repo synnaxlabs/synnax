@@ -35,9 +35,6 @@ const LAP = 1;
 /** KEPT is how many drawings each meter keeps. */
 const KEPT = 32;
 
-/** SOLID marks the fills in the node's color: the medium, and the solid parts that
- * stand in it. */
-const SOLID = "pluto--solid";
 /** WALL_CLASS marks the walls that hold the medium, and the other strokes in the node's
  * color. */
 const WALL_CLASS = "pluto-meter__wall";
@@ -70,11 +67,11 @@ const walls = (
 ): string => Sketch.stroke(d, Sketch.COLOR, w, { cap, className: WALL_CLASS, extra });
 
 /** solid fills d in the node's color. */
-const solid = (d: string): string => Sketch.fill(d, Sketch.COLOR, SOLID);
+const solid = (d: string): string => Sketch.fill(d, Sketch.COLOR, Custom.SOLID);
 
 /** tint fills d with the medium, as it tints a pipe's bore. */
 const tint = (d: string): string =>
-  Sketch.fill(d, Sketch.COLOR, SOLID, ` fill-opacity="${BORE}"`);
+  Sketch.fill(d, Sketch.COLOR, Custom.SOLID, ` fill-opacity="${BORE}"`);
 
 /** casing paints the inside of a body that its pipe opens with the ground, then the
  * medium, and strokes its walls. */
@@ -606,8 +603,6 @@ const STATES: schematic.symbol.State[] = [
   { type: "number", key: VALUE, name: "Value", bounds: { lower: 0, upper: 100 } },
 ];
 
-const NODE: schematic.symbol.Paint = { type: "node" };
-
 const part = (key: string, name: string, className: string): schematic.symbol.Part => ({
   key,
   name,
@@ -627,18 +622,18 @@ const looksOf = (
 ): Pick<schematic.symbol.Spec, "parts" | "looks"> => {
   const parts: schematic.symbol.Part[] = [];
   const looks: schematic.symbol.Look[] = [];
-  if (shapes.includes(SOLID)) {
-    parts.push(part("solid", "Medium", SOLID));
-    looks.push({ key: "solid", part: "solid", fill: NODE });
+  if (shapes.includes(Custom.SOLID)) {
+    parts.push(part("solid", "Medium", Custom.SOLID));
+    looks.push({ key: "solid", part: "solid", fill: Custom.NODE });
   }
   parts.push(part("wall", "Walls", WALL_CLASS));
-  looks.push({ key: "wall", part: "wall", stroke: NODE });
+  looks.push({ key: "wall", part: "wall", stroke: Custom.NODE });
   if (shapes.includes(READING)) {
     parts.push(part("reading", "Reading", READING));
     looks.push({
       key: "reading",
       part: "reading",
-      stroke: NODE,
+      stroke: Custom.NODE,
       motion: { type: "level", state: VALUE, side: "left" },
     });
   }

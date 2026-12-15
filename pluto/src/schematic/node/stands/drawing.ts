@@ -8,9 +8,9 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
-import { color } from "@synnaxlabs/x";
 
 import { Part } from "@/schematic/node/common/part";
+import { Custom } from "@/schematic/node/common/custom";
 import { Sketch } from "@/schematic/node/common/sketch";
 
 type Point = [x: number, y: number];
@@ -37,8 +37,6 @@ const GLOW = "var(--pluto-gray-l10)";
 /** SHAFT is the gray of a shaft or a rod, with a lighter line along its lit edge. */
 const SHAFT = { fill: "var(--pluto-gray-l8)", lit: "var(--pluto-gray-l10)" };
 
-/** SOLID marks the fills in the node's color: the medium that a body holds. */
-const SOLID = "pluto--solid";
 /** WALL_CLASS marks the walls and marks in the node's color. */
 const WALL_CLASS = "pluto-stand__wall";
 /** CASING marks the walls of a machine whose casing is its pipe. They take the color
@@ -110,7 +108,7 @@ const wall = (d: string, w: number = WALL, opacity: number = 1): string =>
  * fills what holds it. */
 const tint = (d: string, opacity: number): string =>
   Sketch.fill(d, Sketch.GROUND) +
-  Sketch.fill(d, Sketch.COLOR, SOLID, ` fill-opacity="${opacity}"`);
+  Sketch.fill(d, Sketch.COLOR, Custom.SOLID, ` fill-opacity="${opacity}"`);
 
 /** casingFill is the inside of a casing that is its pipe. It has no fill until its
  * machine runs. */
@@ -691,7 +689,7 @@ const motor = ({ hybrid = false }: MotorOptions): Sketch.Sketch => {
     Sketch.fill(gas, Sketch.GROUND) +
     burning(gas) +
     Sketch.fill(grains, Sketch.GROUND) +
-    Sketch.fill(grains, Sketch.COLOR, SOLID, ` fill-opacity="${GRAIN}"`) +
+    Sketch.fill(grains, Sketch.COLOR, Custom.SOLID, ` fill-opacity="${GRAIN}"`) +
     Sketch.stroke(faces, GLOW, 1, {
       cap: "butt",
       className: FIRE,
@@ -1033,7 +1031,7 @@ const climate = (): Sketch.Sketch => {
       Sketch.fill(
         `M${nx + 4} ${ny - 3}H${nx - 2}L${nx - 5} ${ny}L${nx - 2} ${ny + 3}H${nx + 4}Z`,
         Sketch.COLOR,
-        SOLID,
+        Custom.SOLID,
       ) +
       gland,
     x0: -12.5,
@@ -1091,7 +1089,7 @@ const bath = (): Sketch.Sketch => {
         Sketch.plate(42, 44, 8, 4, 1),
       ) +
       Sketch.fill(tank, Sketch.GROUND) +
-      Sketch.fill(liquid, Sketch.COLOR, SOLID, ` fill-opacity="${LIQUID}"`) +
+      Sketch.fill(liquid, Sketch.COLOR, Custom.SOLID, ` fill-opacity="${LIQUID}"`) +
       wall(`M${-w / 2 + 1.5} ${n(level)}H${w / 2 - 1.5}`) +
       wall(tank) +
       F(
@@ -1338,7 +1336,7 @@ const disconnect: LineKind = (a) => {
       Sketch.fill(
         sleeve(l(-22), l(-12), R1) + sleeve(r(5), r(12), R2),
         Sketch.COLOR,
-        SOLID,
+        Custom.SOLID,
       )
     );
   };
@@ -1383,7 +1381,11 @@ const fan: LineKind = (a) => {
       blades(8, 0, 8, { upright: true }) +
       F(Sketch.plate(5.5, -3.5, 5, 7, 2)) +
       Sketch.stroke(side(-1) + side(1), Sketch.COLOR, WALL, { className: CASING }) +
-      Sketch.fill([...left.rings, ...right.rings].join(""), Sketch.COLOR, SOLID) +
+      Sketch.fill(
+        [...left.rings, ...right.rings].join(""),
+        Sketch.COLOR,
+        Custom.SOLID,
+      ) +
       Sketch.fill(left.seam + right.seam, Sketch.GROUND),
     x0: -e - half - 0.5,
     x1: e + half + 0.5,
@@ -1436,15 +1438,6 @@ const POSITION_STATES: schematic.symbol.State[] = [
   { type: "number", key: VALUE, name: "Value", bounds: { lower: 0, upper: 100 } },
 ];
 
-const NODE: schematic.symbol.Paint = { type: "node" };
-const ENTRY: schematic.symbol.Paint = { type: "entry", state: ACTIVE };
-/** LIT is the ink of a running rotor: the theme draws white as its brightest mark, so
- * it is white on a dark theme and black on a light one. */
-const LIT: schematic.symbol.Paint = {
-  type: "color",
-  value: { type: "fixed", value: color.construct("#ffffff") },
-};
-
 const when = (value: number): schematic.symbol.Condition => ({
   type: "equals",
   state: ACTIVE,
@@ -1471,28 +1464,28 @@ const looksOf = (
   const parts: schematic.symbol.Part[] = [];
   const looks: schematic.symbol.Look[] = [];
   const has = (className: string): boolean => shapes.includes(className);
-  if (has(SOLID)) {
-    parts.push(part("solid", "Medium", SOLID));
-    looks.push({ key: "solid", part: "solid", fill: NODE });
+  if (has(Custom.SOLID)) {
+    parts.push(part("solid", "Medium", Custom.SOLID));
+    looks.push({ key: "solid", part: "solid", fill: Custom.NODE });
   }
   if (has(WALL_CLASS)) {
     parts.push(part("wall", "Walls", WALL_CLASS));
-    looks.push({ key: "wall", part: "wall", stroke: NODE });
+    looks.push({ key: "wall", part: "wall", stroke: Custom.NODE });
   }
   if (has(CASING)) {
     parts.push(part("casing", "Casing", CASING), part("fill", "Fill", FILL));
     looks.push(
-      { key: "casing", part: "casing", stroke: ENTRY },
-      { key: "fill", part: "fill", when: when(1), fill: ENTRY },
+      { key: "casing", part: "casing", stroke: Custom.ENTRY },
+      { key: "fill", part: "fill", when: when(1), fill: Custom.ENTRY },
     );
   }
   if (has(ROTOR)) {
     parts.push(part("rotor", "Rotor", ROTOR));
-    looks.push({ key: "rotor", part: "rotor", when: when(1), stroke: LIT });
+    looks.push({ key: "rotor", part: "rotor", when: when(1), stroke: Custom.LIT });
   }
   if (has(HEATER)) {
     parts.push(part("heater", "Heater", HEATER));
-    looks.push({ key: "heater", part: "heater", when: when(1), stroke: LIT });
+    looks.push({ key: "heater", part: "heater", when: when(1), stroke: Custom.LIT });
   }
   if (has(FIRE)) {
     parts.push(part("fire", "Fire", FIRE));

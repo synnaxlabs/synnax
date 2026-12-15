@@ -8,8 +8,8 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
-import { color } from "@synnaxlabs/x";
 
+import { Custom } from "@/schematic/node/common/custom";
 import { Sketch } from "@/schematic/node/common/sketch";
 
 type Point = [x: number, y: number];
@@ -24,15 +24,10 @@ const CHARGE = 0.3;
 
 /** EDGE is the edge of a window cut into the steel. */
 const EDGE = "var(--pluto-gray-l4)";
-const SANS = "var(--pluto-font-family)";
-const MONO = "var(--pluto-code-font-family)";
 
 /** CONDUCTOR marks the strokes in the node's color: a conductor, a winding, and a mark
  * that always carries power. */
 const CONDUCTOR = "pluto-power__conductor";
-/** SOLID marks the fills in the node's color: a conductor, a charge, and a winding's
- * medium. */
-const SOLID = "pluto--solid";
 /** LIT marks the strokes that are quiet while their device is off, and take the color
  * of its state while on: the marks in a window, and a conductor that only carries
  * power while the device is on. */
@@ -283,11 +278,16 @@ const battery = (): Sketch.Sketch => {
   ).join("");
   const shapes =
     Sketch.fill(d, Sketch.GROUND) +
-    Sketch.fill(d, Sketch.COLOR, `${SOLID} ${CHARGED}`, ` fill-opacity="${CHARGE}"`) +
+    Sketch.fill(
+      d,
+      Sketch.COLOR,
+      `${Custom.SOLID} ${CHARGED}`,
+      ` fill-opacity="${CHARGE}"`,
+    ) +
     ink(`M${-w / 2} ${-h / 2}V${h / 2}`, 1.2, { cap: "butt", className: FRONT }) +
     ink(seams, 1, { cap: "butt", extra: ' opacity="0.5"' }) +
     ink(d, 1.5) +
-    Sketch.fill(Sketch.rounded(w / 2 + 2.5, 0, 5, 10, 1.2), Sketch.COLOR, SOLID);
+    Sketch.fill(Sketch.rounded(w / 2 + 2.5, 0, 5, 10, 1.2), Sketch.COLOR, Custom.SOLID);
   return sketch(
     shapes,
     [-w / 2 - 0.75, -h / 2 - 0.75, w / 2 + 5, h / 2 + 0.75],
@@ -640,7 +640,7 @@ const fuse = (): Sketch.Sketch => {
     `${polyline([[s * e, -t], [s * x, -t], ...jag, [s * x, t], [s * e, t]])}Z`;
   const shapes =
     path(Sketch.rounded(0, 0, 2 * e + 2, 2 * r, 2.5), Sketch.GROUND, Sketch.QUIET, 1) +
-    Sketch.fill(half(-1) + half(1), Sketch.COLOR, `${SOLID} ${OFF}`) +
+    Sketch.fill(half(-1) + half(1), Sketch.COLOR, `${Custom.SOLID} ${OFF}`) +
     Sketch.fill(
       parted(-1, 3.6, [
         [-2.6, -0.55 * t],
@@ -648,7 +648,7 @@ const fuse = (): Sketch.Sketch => {
         [-2.4, 0.65 * t],
       ]),
       Sketch.COLOR,
-      `${SOLID} ${ON}`,
+      `${Custom.SOLID} ${ON}`,
     ) +
     Sketch.fill(
       parted(1, 3.8, [
@@ -683,8 +683,8 @@ const transformer = (): Sketch.Sketch => {
   const tint = ` fill-opacity="${TINT}"`;
   const shapes =
     Sketch.fill(disc(-d) + disc(d), Sketch.GROUND) +
-    Sketch.fill(disc(-d), Sketch.COLOR, SOLID, tint) +
-    Sketch.fill(disc(d), Sketch.COLOR, SOLID, tint) +
+    Sketch.fill(disc(-d), Sketch.COLOR, Custom.SOLID, tint) +
+    Sketch.fill(disc(d), Sketch.COLOR, Custom.SOLID, tint) +
     ink(disc(-d) + disc(d), 2) +
     ink(delta(-d - 5) + wye(d + 5), 1.3);
   const reach = d + r;
@@ -700,7 +700,7 @@ const BUS = { len: 270, h: 7, feed: -70, taps: [-105, -35, 35, 105] };
 const bus = (): Sketch.Sketch => {
   const { len, h, feed, taps } = BUS;
   const shapes =
-    Sketch.fill(Sketch.rounded(0, 0, len, h, 2), Sketch.COLOR, SOLID) +
+    Sketch.fill(Sketch.rounded(0, 0, len, h, 2), Sketch.COLOR, Custom.SOLID) +
     Sketch.stroke(`M${-len / 2 + 2} ${-h / 2 + 1.2}H${len / 2 - 2}`, Sketch.WHITE, 1, {
       extra: ' stroke-opacity="0.3"',
     });
@@ -780,7 +780,7 @@ const meter = (): Sketch.Sketch => {
       1,
     ) +
     Sketch.fill(dot(0, cy, 9.2), Sketch.GROUND) +
-    word(0, cy + 0.6, "kW", { size: 8.5, weight: 500, family: MONO });
+    word(0, cy + 0.6, "kW", { size: 8.5, weight: 500, family: Sketch.MONO });
   return sketch(shapes, [-r - 0.5, cy - r - 0.5, r + 0.5, 9.5], across(reach));
 };
 
@@ -857,7 +857,7 @@ const imd = (): Sketch.Sketch => {
     F(Sketch.plate(-w / 2 + 2, -11, w - 4, 22, 2)) +
     path(screws, Sketch.GROUND, Sketch.STEEL.edge, 0.8) +
     pane(0, -3, 16, 11, 1.5) +
-    word(0, -2.4, "Ω", { size: 9, weight: 600, family: SANS }) +
+    word(0, -2.4, "Ω", { size: 9, weight: 600, family: Sketch.SANS }) +
     lit("M-5 6.5H5", 1.6);
   return sketch(
     shapes,
@@ -926,16 +926,6 @@ const CHARGE_STATES: schematic.symbol.State[] = [
   { type: "number", key: VALUE, name: "Value", bounds: { lower: 0, upper: 100 } },
 ];
 
-const NODE: schematic.symbol.Paint = { type: "node" };
-const ENTRY: schematic.symbol.Paint = { type: "entry", state: ACTIVE };
-/** BRIGHT is the brightest ink of the theme, which a running fan's blades draw in. The
- * theme shows white as its brightest mark: white on a dark theme, black on a light
- * one. */
-const BRIGHT: schematic.symbol.Paint = {
-  type: "color",
-  value: { type: "fixed", value: color.construct("#ffffff") },
-};
-
 const when = (value: number): schematic.symbol.Condition => ({
   type: "equals",
   state: ACTIVE,
@@ -965,23 +955,23 @@ const looksOf = (
   const has = (className: string): boolean => shapes.includes(className);
   if (has(CONDUCTOR)) {
     parts.push(part("conductor", "Conductor", CONDUCTOR));
-    looks.push({ key: "conductor", part: "conductor", stroke: NODE });
+    looks.push({ key: "conductor", part: "conductor", stroke: Custom.NODE });
   }
-  if (has(SOLID)) {
-    parts.push(part("solid", "Solid", SOLID));
-    looks.push({ key: "solid", part: "solid", fill: NODE });
+  if (has(Custom.SOLID)) {
+    parts.push(part("solid", "Solid", Custom.SOLID));
+    looks.push({ key: "solid", part: "solid", fill: Custom.NODE });
   }
   if (has(LIT)) {
     parts.push(part("lit", "Lit", LIT));
-    looks.push({ key: "lit", part: "lit", when: when(1), stroke: ENTRY });
+    looks.push({ key: "lit", part: "lit", when: when(1), stroke: Custom.ENTRY });
   }
   if (has(GLOW)) {
     parts.push(part("glow", "Glow", GLOW));
-    looks.push({ key: "glow", part: "glow", when: when(1), fill: ENTRY });
+    looks.push({ key: "glow", part: "glow", when: when(1), fill: Custom.ENTRY });
   }
   if (has(FAN)) {
     parts.push(part("fan", "Fan", FAN));
-    looks.push({ key: "fan", part: "fan", when: when(1), stroke: BRIGHT });
+    looks.push({ key: "fan", part: "fan", when: when(1), stroke: Custom.LIT });
   }
   if (has(ON)) {
     parts.push(part("on", on, ON));

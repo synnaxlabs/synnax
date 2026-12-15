@@ -8,9 +8,10 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
-import { color, type location } from "@synnaxlabs/x";
+import type { location } from "@synnaxlabs/x";
 
 import { Part } from "@/schematic/node/common/part";
+import { Custom } from "@/schematic/node/common/custom";
 import { Sketch } from "@/schematic/node/common/sketch";
 
 type Point = [x: number, y: number];
@@ -40,8 +41,6 @@ const GLOW = 0.28;
  * since a vacuum has no color. */
 const VACUUM = "var(--pluto-gray-l1)";
 
-/** SOLID marks the fills in the node's color: the medium that a part holds. */
-const SOLID = "pluto--solid";
 /** WALL_CLASS marks the walls of what holds a medium, in the node's color. */
 const WALL_CLASS = "pluto-cryogenic__wall";
 /** ROTOR marks the part of a machine that moves, which is lit while it runs. */
@@ -98,7 +97,7 @@ const walls = (d: string, w: number = WALL, cap: "round" | "butt" = "round"): st
   Sketch.stroke(d, Sketch.COLOR, w, { cap, className: WALL_CLASS });
 
 /** tint fills d in the node's color at opacity, as a medium fills what holds it. */
-const tint = (d: string, opacity: number, className: string = SOLID): string =>
+const tint = (d: string, opacity: number, className: string = Custom.SOLID): string =>
   Sketch.fill(d, Sketch.COLOR, className, ` fill-opacity="${opacity}"`);
 
 /** tube draws a passage w wide along d that a medium fills: its walls, the ground, and
@@ -734,7 +733,7 @@ const heatSwitch = (): Sketch.Sketch => {
   return {
     shapes:
       Sketch.fill(gap, Sketch.GROUND) +
-      tint(gap, LIQUID, `${SOLID} ${GAS_CLASS}`) +
+      tint(gap, LIQUID, `${Custom.SOLID} ${GAS_CLASS}`) +
       Sketch.stroke(`${fins}M-10 -30V30M10 -30V30`, Sketch.REST, WALL, {
         cap: "butt",
       }) +
@@ -1045,14 +1044,6 @@ const READING_STATES: schematic.symbol.State[] = [
   { type: "number", key: VALUE, name: "Value", bounds: { lower: 0, upper: 100 } },
 ];
 
-const NODE: schematic.symbol.Paint = { type: "node" };
-/** LIT is the ink of a lit mark: the theme draws white as its brightest mark, so it is
- * white on a dark theme and black on a light one. */
-const LIT: schematic.symbol.Paint = {
-  type: "color",
-  value: { type: "fixed", value: color.construct("#ffffff") },
-};
-
 const when = (value: number): schematic.symbol.Condition => ({
   type: "equals",
   state: ACTIVE,
@@ -1089,22 +1080,22 @@ const looksOf = (shapes: string): Pick<schematic.symbol.Spec, "parts" | "looks">
   const parts: schematic.symbol.Part[] = [];
   const looks: schematic.symbol.Look[] = [];
   const has = (className: string): boolean => shapes.includes(className);
-  if (has(SOLID)) {
-    parts.push(part("solid", "Medium", SOLID));
-    looks.push({ key: "solid", part: "solid", fill: NODE });
+  if (has(Custom.SOLID)) {
+    parts.push(part("solid", "Medium", Custom.SOLID));
+    looks.push({ key: "solid", part: "solid", fill: Custom.NODE });
   }
   if (has(WALL_CLASS)) {
     parts.push(part("wall", "Walls", WALL_CLASS));
-    looks.push({ key: "wall", part: "wall", stroke: NODE });
+    looks.push({ key: "wall", part: "wall", stroke: Custom.NODE });
   }
   for (const [className, key, name] of LIT_WHILE_ON)
     if (has(className)) {
       parts.push(part(key, name, className));
-      looks.push({ key, part: key, when: when(1), stroke: LIT });
+      looks.push({ key, part: key, when: when(1), stroke: Custom.LIT });
     }
   if (has(LAMP)) {
     parts.push(part("display", "Display", LAMP));
-    looks.push({ key: "display", part: "display", when: when(1), fill: LIT });
+    looks.push({ key: "display", part: "display", when: when(1), fill: Custom.LIT });
   }
   for (const [className, key, name] of SHOWN_WHILE_ON)
     if (has(className)) {

@@ -11,6 +11,7 @@ import type { schematic } from "@synnaxlabs/client";
 import type { location } from "@synnaxlabs/x";
 
 import { Part } from "@/schematic/node/common/part";
+import { Custom } from "@/schematic/node/common/custom";
 import { Sketch } from "@/schematic/node/common/sketch";
 
 type Point = [x: number, y: number];
@@ -55,8 +56,6 @@ const CLOSED = "pluto-sensor__closed";
 /** LIGHT marks the light of a position switch, which is lit while the switch is
  * made. */
 const LIGHT = "pluto-sensor__light";
-/** SOLID marks the fittings a sensor stands on, which fill in the node's color. */
-const SOLID = "pluto--solid";
 
 const n = (v: number): number => Math.round(v * 100) / 100;
 const rad = (deg: number): number => (deg * Math.PI) / 180;
@@ -795,9 +794,6 @@ const READING_STATES: schematic.symbol.State[] = [
   { type: "number", key: VALUE, name: "Value", bounds: { lower: 0, upper: 100 } },
 ];
 
-const NODE: schematic.symbol.Paint = { type: "node" };
-const ENTRY: schematic.symbol.Paint = { type: "entry", state: "active" };
-
 const when = (value: number): schematic.symbol.Condition => ({
   type: "equals",
   state: "active",
@@ -823,24 +819,24 @@ const looksOf = (
   const parts: schematic.symbol.Part[] = [];
   const looks: schematic.symbol.Look[] = [];
   const has = (className: string): boolean => shapes.includes(className);
-  if (has(SOLID)) {
-    parts.push(part("solid", "Solid", SOLID));
-    looks.push({ key: "solid", part: "solid", fill: NODE });
+  if (has(Custom.SOLID)) {
+    parts.push(part("solid", "Solid", Custom.SOLID));
+    looks.push({ key: "solid", part: "solid", fill: Custom.NODE });
   }
   if (has(TUBE_CLASS)) {
     parts.push(part("tube", "Impulse tubes", TUBE_CLASS));
-    looks.push({ key: "tube", part: "tube", stroke: NODE });
+    looks.push({ key: "tube", part: "tube", stroke: Custom.NODE });
   }
   if (has(WIRE_CLASS)) {
     parts.push(part("wire", "Wire", WIRE_CLASS));
-    looks.push({ key: "wire", part: "wire", stroke: NODE });
+    looks.push({ key: "wire", part: "wire", stroke: Custom.NODE });
   }
   if (has(READING)) {
     parts.push(part("reading", "Reading", READING));
     looks.push({
       key: "reading",
       part: "reading",
-      stroke: NODE,
+      stroke: Custom.NODE,
       motion: { type: "level", state: VALUE, side: "left" },
     });
   }
@@ -865,14 +861,14 @@ const looksOf = (
       part("closed", "Closed blade", CLOSED),
     );
     looks.push(
-      { key: "contact", part: "contact", stroke: ENTRY },
+      { key: "contact", part: "contact", stroke: Custom.ENTRY },
       { key: "open", part: "open", when: when(1), hidden: true },
       { key: "closed", part: "closed", when: when(0), hidden: true },
     );
   }
   if (has(LIGHT)) {
     parts.push(part("light", "Light", LIGHT));
-    looks.push({ key: "light", part: "light", when: when(1), fill: ENTRY });
+    looks.push({ key: "light", part: "light", when: when(1), fill: Custom.ENTRY });
   }
   return { parts, looks };
 };

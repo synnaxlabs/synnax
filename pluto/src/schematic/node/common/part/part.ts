@@ -71,7 +71,7 @@ const dot = (x: number, y: number, r: number): string =>
 const fill = (d: string, ground: boolean = false): string =>
   ground
     ? `<path d="${d}" fill="${Sketch.GROUND}" stroke="none" />`
-    : `<path class="pluto--solid" d="${d}" fill="${Sketch.COLOR}" stroke="none" />`;
+    : `<path class="${Custom.SOLID}" d="${d}" fill="${Sketch.COLOR}" stroke="none" />`;
 
 interface StrokeOptions {
   /** light draws the stroke at the strength of a part's lighter marks. */
@@ -485,7 +485,7 @@ const PARTS = {
 
 function spectacle(a: number, closed: boolean): Drawn {
   const y = -a - 10;
-  const solid = closed ? "" : ' class="pluto--solid"';
+  const solid = closed ? "" : ` class="${Custom.SOLID}"`;
   const paddle =
     `<circle cx="0" cy="${n(y)}" r="4.25" ` +
     `fill="${closed ? Sketch.GROUND : Sketch.COLOR}" ` +
@@ -544,7 +544,7 @@ const draw = (
       orientation: side,
     })),
     scale: PIXELS,
-    ...(shapes.includes("pluto--solid") ? Custom.SOLID_SHAPES : {}),
+    ...(shapes.includes(Custom.SOLID) ? Custom.SOLID_SHAPES : {}),
   });
 };
 
