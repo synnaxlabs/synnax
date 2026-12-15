@@ -316,27 +316,15 @@ export class State<Z extends z.ZodType> implements observe.Observable<void> {
 
   private checkTouched(path: string, value: unknown, options: SetValueOptions = {}) {
     const { markTouched = true } = options;
-    const initialValue = deep.get(this.initialValues, path);
-    const equalsInitial = deep.equal(initialValue, value);
-    if (equalsInitial) {
-      this.clearTouched(path);
-      this.clearOrphanedTouchedPaths(path);
-    } else if (markTouched) this.setTouched(path);
-  }
-
-  private clearOrphanedTouchedPaths(parentPath: string) {
-    const pathsToRemove = new Set<string>();
-    this.touched.forEach((touchedPath) => {
-      if (
-        deep.pathsMatch(touchedPath, parentPath) &&
-        touchedPath !== parentPath &&
-        !deep.has(this.values, touchedPath)
-      )
-        pathsToRemove.add(touchedPath);
-    });
-    pathsToRemove.forEach((path) => {
-      this.touched.delete(path);
-      this.cachedRefs.delete(path);
+    if (deep.equal(deep.get(this.initialValues, path), value)) this.clearTouched(path);
+    else if (markTouched) this.setTouched(path);
+    // A write can restore a touched path above or below its own.
+    this.touched.forEach((touched) => {
+      if (touched === path) return;
+      if (!deep.pathsMatch(touched, path) && !deep.pathsMatch(path, touched)) return;
+      const initial = deep.get(this.initialValues, touched);
+      if (deep.equal(initial, deep.get(this.values, touched)))
+        this.clearTouched(touched);
     });
   }
 

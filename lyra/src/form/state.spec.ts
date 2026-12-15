@@ -566,6 +566,30 @@ describe("State", () => {
       form.set(basic.email, "john@example.com");
       expect(hasTouched()).toBe(false);
     });
+
+    it("should clear the touched flag of a field when a write restores its parent", () => {
+      const { form, hasTouched } = createBasic();
+      form.set(basic.profile.bio, "Writer");
+      form.set(basic.profile, { ...initialValues.profile });
+      expect(form.get(basic.profile.bio).touched).toBe(false);
+      expect(hasTouched()).toBe(false);
+    });
+
+    it("should clear the touched flag of a parent when a write restores its child", () => {
+      const { form, hasTouched } = createBasic();
+      form.set(basic.profile, { ...initialValues.profile, bio: "Writer" });
+      form.set(basic.profile.bio, initialValues.profile.bio);
+      expect(form.get(basic.profile).touched).toBe(false);
+      expect(hasTouched()).toBe(false);
+    });
+
+    it("should keep the touched flag of a parent whose child a write leaves changed", () => {
+      const { form, hasTouched } = createBasic();
+      form.set(basic.profile, { bio: "Writer", website: "https://jane.com" });
+      form.set(basic.profile.bio, initialValues.profile.bio);
+      expect(form.get(basic.profile).touched).toBe(true);
+      expect(hasTouched()).toBe(true);
+    });
   });
 
   describe("reset", () => {
