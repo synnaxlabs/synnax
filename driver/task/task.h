@@ -612,12 +612,11 @@ struct ManagerConfig {
             this->shutdown_timeout,
             x::telem::SECOND
         );
-        this->worker_count = p.field(
-            "worker_count",
-            static_cast<int>(this->worker_count)
+        this->worker_count = std::clamp(
+            p.field("worker_count", static_cast<int>(this->worker_count)),
+            1,
+            64
         );
-        this->worker_count = std::max<size_t>(this->worker_count, 1);
-        this->worker_count = std::min<size_t>(this->worker_count, 64);
         const auto core_warning_delay = x::telem::span_field(
             p,
             "core_warning_delay",

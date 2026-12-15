@@ -756,6 +756,13 @@ export class Space<
     );
   }
 
+  // A key that the table does not hold after the fetch was deleted or dropped while the
+  // fetch was in flight, so only a new fetch can answer.
+  private missedWhileFetched(keys: K[]): boolean {
+    const { table, single } = this.config;
+    return single === true && keys.length === 1 && table.status(keys[0]) === "unknown";
+  }
+
   private fetch(query: Query<P, K, D, V>, options?: FetchOptions): Promise<D> {
     // This fetch covers what a pending refetch would confirm, and a refetch that fails
     // during this fetch would replace its loading state.
@@ -772,6 +779,10 @@ export class Space<
         if (this.deletedWhileFetched(keys)) {
           this.settle(query, loading, { variant: "deleted", key: keys[0] }, basis);
           throw new NotFoundError(`${this.config.name} was deleted`);
+        }
+        if (query.state === loading && this.missedWhileFetched(keys)) {
+          query.state = { variant: "unfetched" };
+          return this.fetch(query, options);
         }
         this.settle(query, loading, { variant: "ready", keys }, basis);
         // The settle drains membership changes that raced the fetch, so the answer
@@ -865,6 +876,10 @@ export class Space<
     }
     if (query.refetchRechecks === rechecks) query.refetchRechecks = undefined;
     if (query.generation !== generation) return;
+    if (this.missedWhileFetched(keys)) {
+      await this.refetch(query);
+      return;
+    }
     this.confirm(
       query,
       this.deletedWhileFetched(keys)

@@ -76,7 +76,6 @@ const ring = (x: number, y: number, r: number): string =>
 /** path draws d with attrs, each of which has a leading space. */
 const path = (d: string, attrs: string): string => `<path d="${d}"${attrs} />`;
 
-/** circle draws a circle of radius r at (x, y) with attrs. */
 const circle = (x: number, y: number, r: number, attrs: string): string =>
   `<circle cx="${n(x)}" cy="${n(y)}" r="${n(r)}"${attrs} />`;
 
@@ -123,8 +122,6 @@ const stub = (
 /** B paints pieces of the bodies that sensors sit on. */
 const B = (...shapes: Sketch.Shape[]): string => Sketch.paint(BODY, ...shapes);
 
-// ---- Heads
-
 /**
  * square draws a switch's head on a neck from y up: a square housing whose window
  * shows the contact, open while the switch is normal and closed when it trips.
@@ -155,8 +152,6 @@ const square = (y: number): string => {
     blade(0, CLOSED)
   );
 };
-
-// ---- On a line
 
 /** LineKind draws a sensor that stands on a pipe of half width a, along x, with the
  * pipe meeting it at the origin. */
@@ -289,8 +284,6 @@ const LINE = {
 
 /** LineKindName names a kind of sensor that stands on a line. */
 export type LineKindName = keyof typeof LINE;
-
-// ---- On a cabinet, a wall, a body, or a wire
 
 /**
  * analyzer draws an analyzer cabinet fed by a sample tube from below and vented above.
@@ -681,8 +674,6 @@ const voltage = (): Sketch.Sketch => {
   };
 };
 
-// ---- The bubble
-
 /**
  * TAG is the radius of the face of a round bubble, where the node's label sits: room
  * for a tag such as "PT 101" at the default label size.
@@ -801,8 +792,6 @@ const FIXED = {
 
 /** FixedKindName names a kind of sensor that keeps one size. */
 export type FixedKindName = keyof typeof FIXED;
-
-// ---- Specs
 
 /** Behavior names what a sensor shows: the value it reads, or its contact. */
 export type Behavior = "reading" | "contact";

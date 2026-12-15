@@ -27,9 +27,11 @@ import {
 import { END, INK, Signal, TEXT } from "@/schematic/edge/common/lines/signal";
 import { DRAFT } from "@/schematic/edge/common/lines/store";
 import { Strokes } from "@/schematic/edge/common/lines/strokes";
+import type { walls } from "@/schematic/edge/common/lines/walls";
 import type { Pen } from "@/schematic/edge/common/pen";
 import { type Draw, tubular } from "@/schematic/edge/spec";
 import { Part } from "@/schematic/node/common/part";
+import { GroupBox } from "@/schematic/node/groupBox";
 
 /** TINT is the opacity of the medium's color inside a tube. */
 const TINT = 0.28;
@@ -149,6 +151,39 @@ export interface DrawingProps extends LayerProps {
 }
 
 const NONE = new Set<string>();
+
+interface WallMarkProps {
+  crossing: walls.Crossing;
+  /** half is half the width of the line. */
+  half: number;
+  pins: number[];
+}
+
+/** WallMark draws the mark of a wall where a line passes through it, in a frame along
+ * the line out of the container. */
+const WallMark = ({
+  crossing: { mark, at, out, depth },
+  half,
+  pins,
+}: WallMarkProps): ReactElement => (
+  <g
+    className={CSS.BE("lines", "mark")}
+    data-mark={mark}
+    transform={`matrix(${out.x} ${out.y} ${-out.y} ${out.x} ${at.x} ${at.y})`}
+  >
+    {GroupBox.drawMark(mark, { half, depth, pins }).map((shape, i) => (
+      <path
+        key={i}
+        d={shape.d}
+        fill={shape.fill ?? "none"}
+        stroke={shape.stroke}
+        strokeWidth={shape.width}
+        strokeLinecap={shape.cap}
+        strokeLinejoin="round"
+      />
+    ))}
+  </g>
+);
 
 /** Shaped is a fillet or taper of a line, as a piece that joins with others. */
 type Shaped = Part.Piece<"shape">;
@@ -345,6 +380,19 @@ export const Drawing = ({
     const d = joints.centerline(ln.drawn ?? ln.points, radius, ln.joint?.ends);
     const passes = newPasses();
     drawInto(passes, ln, draw, look, d, radius, ln.key);
+    // A line draws the marks of the walls it passes through over every line, and a
+    // wire whose mark another wire draws draws none.
+    ln.wallCrossings?.forEach((crossing, i) => {
+      if (crossing.pins == null) return;
+      passes.over.push(
+        <WallMark
+          key={`${ln.key}:wall:${i}`}
+          crossing={crossing}
+          half={ln.width / 2}
+          pins={crossing.pins}
+        />,
+      );
+    });
     const labels = ln.labels.map((label, i) => (
       <text
         key={`${ln.key}:${i}`}

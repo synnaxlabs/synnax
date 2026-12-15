@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/confluence/plumber"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
@@ -233,7 +234,7 @@ func (s *Service) newCalculationUpdaterTransform(
 	}
 	ut.Transform = ut.transform
 	if err := ut.calcManager.Set(ctx, cfg.Keys); err != nil {
-		return nil, err
+		return nil, errors.Join(err, ut.calcManager.Close())
 	}
 	return ut, nil
 }
