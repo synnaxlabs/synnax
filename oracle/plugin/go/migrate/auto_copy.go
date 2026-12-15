@@ -113,7 +113,7 @@ type funcData struct {
 	NewTypeName    string
 	UsesCtx        bool
 	ZeroValue      string
-	Kind           string // "struct", "slice", "cast", "union"
+	Kind           string // "struct", "slice", "cast", "union", "hand"
 	Preamble       []step
 	Fields         []field
 	SliceElemExpr  string
@@ -123,6 +123,10 @@ type funcData struct {
 	// SliceFixed marks a "slice" function over a fixed-size Go array, which the lo
 	// helpers cannot map.
 	SliceFixed bool
+	// HandCall is the hand-written step a "hand" function returns, and HandValue
+	// marks a step that returns no error.
+	HandCall  string
+	HandValue bool
 	// Cases holds one conversion per variant a "union" function carries across.
 	Cases []unionCase
 	// recv is the identifier the function reads old fields through. No preamble
@@ -270,6 +274,14 @@ import (
 {{- if eq $fn.Kind "cast"}}
 func autoMigrate{{$fn.GoName}}{{$fn.TypeParamsDecl}}({{- if $fn.UsesCtx}}ctx{{else}}_{{end}} context.Context, old {{$fn.OldTypeName}}) ({{$fn.NewTypeName}}, error) {
 	return {{$fn.NewTypeName}}(old), nil
+}
+{{else if eq $fn.Kind "hand"}}
+func autoMigrate{{$fn.GoName}}{{$fn.TypeParamsDecl}}(ctx context.Context, old {{$fn.OldTypeName}}) ({{$fn.NewTypeName}}, error) {
+{{- if $fn.HandValue}}
+	return {{$fn.HandCall}}(ctx, old), nil
+{{- else}}
+	return {{$fn.HandCall}}(ctx, old)
+{{- end}}
 }
 {{else if eq $fn.Kind "slice"}}
 func autoMigrate{{$fn.GoName}}{{$fn.TypeParamsDecl}}({{- if $fn.UsesCtx}}ctx{{else}}_{{end}} context.Context, old {{$fn.OldTypeName}}) ({{$fn.NewTypeName}}, error) {
@@ -1215,12 +1227,14 @@ func (c *collector) sliceFunc(
 	if newT, ok := c.newCounterpart(typ); ok {
 		newSize = typeArraySize(newT, c.newTable)
 	}
-	// Go cannot convert a fixed-size array to another size or to a slice, so the
-	// cast fails the build instead of a copy that panics or pads with zero values.
+	// Go cannot convert a fixed-size array to another size or to a slice, and a copy
+	// would panic or pad with zero values, so a hand-written step that the build
+	// requires carries it.
 	if oldSize != nil && !equalSize(oldSize, newSize) {
+		call := "migrate" + goName
 		return funcData{
 			GoName: goName, OldTypeName: oldTypeName, NewTypeName: newTypeName,
-			Kind: "cast",
+			Kind: "hand", HandCall: call, HandValue: c.valueSteps.Contains(call),
 		}
 	}
 	td, hasDiff := c.diff[elemResolved.QualifiedName]

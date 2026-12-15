@@ -1691,7 +1691,8 @@ Board struct {
 			},
 			[]string{"lo.", "nv, err := Mode"},
 		),
-		Entry("casts an alias of a fixed-size array whose size changes",
+		Entry("routes an alias of a fixed-size array whose size changes to a "+
+			"hand-written step",
 			"member",
 			`Member struct {
 	name string
@@ -1715,8 +1716,66 @@ Members = Member[2]
 Members = Member[2]
 `,
 			true,
-			[]string{"return Members(old), nil"},
-			[]string{"migrated[i]", "lo."},
+			[]string{
+				"func autoMigrateMembers(ctx context.Context",
+				"return migrateMembers(ctx, old)",
+			},
+			[]string{"Members(old)", "migrated[i]", "lo."},
+		),
+		Entry("routes a map value of a resized fixed-size array to a hand-written "+
+			"step",
+			"board",
+			`Member struct {
+	name string
+
+	@go marshal
+}
+
+Members = Member[3]
+
+Board struct {
+	key uuid @key
+	crews map<string, Members>
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Member struct {
+	name string
+	role string
+
+	@go marshal
+}
+
+Members = Member[2]
+
+Board struct {
+	key uuid @key
+	crews map<string, Members>
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Member struct {
+	name string
+	role string
+}
+
+Members = Member[2]
+
+Board struct {
+	key uuid @key
+	crews map<string, Members>
+}
+`,
+			true,
+			[]string{
+				"nv, err := autoMigrateMembers(ctx, v)",
+				"return migrateMembers(ctx, old)",
+			},
+			[]string{"Members(old)"},
 		),
 		Entry("leaves a fixed-size array field whose size changes to the hand-written "+
 			"migration",
@@ -1774,7 +1833,7 @@ Board struct {
 `,
 			true,
 			[]string{"func autoMigrateBoard("},
-			[]string{"old.Items", "old.Pair"},
+			[]string{"old.Items", "old.Pair", "Pair(old)"},
 		),
 		Entry("migrates the union elements of an alias-of-array element-wise",
 			"board",
