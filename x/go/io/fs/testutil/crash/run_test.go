@@ -416,12 +416,13 @@ func runAudited(
 	return result, calls, runErr
 }
 
-// workloadCause runs the harness on an engine that loses its first record in each
-// recovery, and returns the cause of the ctx of the workload when the workload closes.
+// workloadCause runs the harness on an engine whose audit fails in each recovery, and
+// returns the cause of the ctx of the workload when the workload closes.
 func workloadCause(ctx context.Context, exhaustive bool) error {
 	GinkgoHelper()
 	var (
 		opened bool
+		calls  int
 		cause  error
 	)
 	_, err := crash.Run(ctx, crash.Config{
@@ -431,7 +432,12 @@ func workloadCause(ctx context.Context, exhaustive bool) error {
 				return nil, err
 			}
 			if opened {
-				return dropFirst{Engine: e}, nil
+				return audited{
+					Engine: e,
+					err:    errors.New("taco"),
+					fails:  always,
+					calls:  &calls,
+				}, nil
 			}
 			opened = true
 			return watched{Engine: e, ctx: ctx, cause: &cause}, nil
