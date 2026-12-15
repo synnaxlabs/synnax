@@ -576,6 +576,12 @@ var _ = Describe("Upload", func() {
 		stopCtx, cancel := context.WithCancelCause(ctx)
 		cancel(errLimit)
 		Expect(dt.Stop(stopCtx)).To(MatchError(errLimit))
+		By("Holding the rack until the stop ends")
+		scan := newTask(ctx, sift.ScanTaskType, msgpack.EncodedJSON{"rate": 1})
+		claimCtx, cancelClaim := context.WithTimeout(ctx, 50*time.Millisecond)
+		defer cancelClaim()
+		Expect(f.ConfigureTask(claimCtx, scan, driver.NoCommand)).Error().
+			To(MatchError(context.DeadlineExceeded))
 		returned := make(chan error, 1)
 		go func() { returned <- stopRun() }()
 		Consistently(returned, 50*time.Millisecond).ShouldNot(Receive())
