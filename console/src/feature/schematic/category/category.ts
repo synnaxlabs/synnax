@@ -105,10 +105,15 @@ const writes = (
     if (from != null && to != null) {
       const lines = Schematic.Edge.isConfig(source) || Schematic.Edge.isConfig(target);
       const keys = lines ? LINE_LABEL : SYMBOL_LABEL;
-      out.push([
-        "label",
-        { ...to, ...Object.fromEntries(keys.map((k) => [k, from[k]])) },
-      ]);
+      const label = { ...to, ...Object.fromEntries(keys.map((k) => [k, from[k]])) };
+      // A label inside its node moves above a node that cannot hold it.
+      if (!Schematic.Edge.isConfig(target) && label.orientation === "center")
+        label.orientation = Schematic.Node.placeLabel(
+          "center",
+          false,
+          Schematic.Node.insideOf(target),
+        );
+      out.push(["label", label]);
     }
   }
   return out;

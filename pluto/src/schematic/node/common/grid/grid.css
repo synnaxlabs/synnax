@@ -49,16 +49,6 @@
             2
     );
 
-    &.lyra-haul-drop-region {
-        background: var(--haul-background);
-        border-color: var(--haul-border-color);
-        border-radius: var(--pluto-border-radius);
-    }
-
-    &.pluto-dragging-over {
-        border-color: var(--pluto-primary-z);
-    }
-
     &.lyra--direction-y {
         min-width: 100%;
         min-height: 3rem;
@@ -93,12 +83,15 @@
         transform: translate(calc(100% + var(--offset)), -50%);
     }
 
+    /* A label inside a drawing paints over its face, also when the drawing makes its
+       own stacking context, as it does while a person edits. */
     &.lyra--location-center {
         left: var(--pluto-grid-center-x);
         top: var(--pluto-grid-center-y);
         transform: translate(-50%, -50%);
         min-height: 5rem;
         min-width: 5rem;
+        z-index: 1;
     }
 }
 

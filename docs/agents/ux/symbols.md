@@ -73,7 +73,8 @@
 
 - A line part sits on its pipe and takes the width of the widest pipe at its ports. It
   draws for a 10 px pipe when no pipe holds it. The pipe runs on under it from each
-  handle to its center, with no seam.
+  handle to its center, with no seam. Only a tube runs on: a line with no tube, such as
+  a signal or connection line, stops at the part's handle.
 - A part draws in the symbol's color. A closed body, such as a filter, fills its inside
   with the ground, so no flow shows in it.
 - A flange is two solid rings 2.5 px thick, with a 2.5 px seam in the ground between
@@ -153,6 +154,41 @@
   theme's brightest ink: white on the dark theme. A stopped pump draws in the theme's
   line gray with an empty casing, unless its stopped state has a color of its own. An
   ejector's jet shows only while it runs.
+
+## Sensors
+
+- A transmitter is the flowmeters' round steel head, on what it really sits on: a tap, a
+  thermowell, a probe through a gland, two impulse tubes, or the flange on a top nozzle.
+  A switch has a square head, and its window shows the contact.
+- A sensor on a pipe is a line part: it draws at its own size on the wall of a pipe of
+  any width, and the pipe runs under it. Every other sensor keeps one size.
+- A sensor on a body (a beam, a shaft, a wall, a valve stem) draws a short stub of the
+  body, in a darker steel than the sensor, with wavy ends where it breaks off.
+- Steel is in the theme's grays: gray l4 with a gray l6 edge and a gray l8 lit line, and
+  gray l2 with a gray l5 edge and a gray l7 lit line for a body.
+- A sensor that measures a value holds it in a number state. Its display bar fills from
+  the left over the state's range, in the node's color, over a quiet gray track. With no
+  value, only the track shows. A displacement sensor's core moves 4 px each way from its
+  middle with the value.
+- A process or position switch reads the switch enumeration and takes no command. A
+  process switch's contact is open while normal and closed when tripped. A position
+  switch's light is lit while made. Both take the color of the state's entry.
+- Impulse tubes, a current sensor's wire, the fitting under a sensor, and the display
+  bar take the node's color. Nothing else on a sensor does.
+- An instrument bubble is the tag form of ISA 5.1: the head's housing grown to hold the
+  tag, shaped by where its function lives. A circle is in the field, a circle with a
+  line is on the main panel, a circle in a square is in a DCS or PLC, a hexagon is in a
+  computer, and a diamond in a square is in a safety system. Each host is its own
+  built-in.
+- The node's label is the tag, on the bubble's face, on one line. A new bubble starts
+  with its label inside and a tag such as PT 101. The face holds a tag of that size at
+  the default label size. The panel bubble's line runs under the tag.
+- A built-in opts in to a label inside its drawing, as a tank and a box hold theirs.
+  Change symbol moves a label that reads the old symbol's label inside a bubble, and
+  moves a label inside a node that cannot hold it, such as a tank's changed to a valve,
+  above the node.
+- A field bubble joins its process through a connection line to the top of an instrument
+  tap, the tap's handle 3, and the line stops at the top of the tap.
 
 ## Vessels
 

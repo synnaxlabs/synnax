@@ -7,7 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { Log as Base, Panel as PPanel } from "@synnaxlabs/pluto";
+import { log } from "@synnaxlabs/client";
+import { Access, Log as Base, Panel as PPanel } from "@synnaxlabs/pluto";
 
 import { Controls } from "@/feature/log/Controls";
 import { ContextMenu } from "@/platform/context-menu";
@@ -26,6 +27,7 @@ const Internal: Panel.Content = () => {
   const hold = Session.Log.useSelectHold();
   const position = Session.Log.useSelectPosition();
   const search = Session.Log.useSelectSearch();
+  const editable = Access.useUpdateGranted(log.resourceID(key));
 
   const handleDoubleClick = () => {
     dispatch(Session.Nav.showBottom({}));
@@ -43,6 +45,7 @@ const Internal: Panel.Content = () => {
   return (
     <Base.Log
       onDoubleClick={handleDoubleClick}
+      editable={editable}
       hold={hold}
       onHold={handleHold}
       position={position}
