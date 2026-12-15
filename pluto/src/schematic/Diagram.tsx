@@ -350,11 +350,12 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
     const carried = new Map(Edge.Pen.carry(full, deltas).map((c) => [c.key, c.bends]));
     // A pipe draws the ends look of the symbol it meets at a handle. A line part takes
     // the pipe to its center and draws its own look, and a tee's look draws on its
-    // arms. Where the symbol draws the faces of its flanges, a flanged pipe draws only
-    // its own ring. A tank draws the neck of its nozzle and the flange on its face in
-    // its own color, and the pipe and any other look begin at the face, which the tank
-    // reports. A jacketed pipe's inner tube runs on into the tank, so it still draws
-    // from its handle.
+    // arms. A symbol that draws its own ends, as a plate exchanger flanges its ports,
+    // takes none. Where the symbol draws the faces of its flanges, a flanged pipe draws
+    // only its own ring. A tank draws the neck of its nozzle and the flange on its face
+    // in its own color, and the pipe and any other look begin at the face, which the
+    // tank reports. A jacketed pipe's inner tube runs on into the tank, so it still
+    // draws from its handle.
     const fittingOf = (
       node: string,
       port: string,
@@ -373,6 +374,7 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
       }
       if (config?.variant !== "symbol" || bodies.get(node)?.routing !== "around")
         return {};
+      if (!Node.takesEnds(config)) return {};
       const look = config.ends ?? ends;
       const { spec } = config;
       const faced = spec.type === "builtin" && Node.flangeFaced(spec.name);

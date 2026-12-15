@@ -11,6 +11,7 @@ import { NotFoundError, schematic } from "@synnaxlabs/client";
 
 import type { Custom } from "@/schematic/node/common/custom";
 import { Cryogenics } from "@/schematic/node/cryogenics";
+import { Exchangers } from "@/schematic/node/exchangers";
 import { Fittings } from "@/schematic/node/fittings";
 import { Flowmeters } from "@/schematic/node/flowmeters";
 import { General } from "@/schematic/node/general";
@@ -26,6 +27,7 @@ import { Vessels } from "@/schematic/node/vessels";
 export const BUILTINS: ReadonlyMap<string, schematic.symbol.Spec> = new Map(
   Object.entries({
     ...Cryogenics.BUILTINS,
+    ...Exchangers.BUILTINS,
     ...Fittings.BUILTINS,
     ...Flowmeters.BUILTINS,
     ...General.BUILTINS,
@@ -67,10 +69,12 @@ export const PARTS: ReadonlyMap<string, (tube: number) => schematic.symbol.Spec>
 /**
  * FRAMED maps the name of each built-in that draws inside a box of a fixed size to how
  * it draws: each valve, pump, and flowmeter, which draws for the width of its pipe,
- * and the thruster, whose redrawn engine is larger than the box it had.
+ * and the thruster and the heat exchangers, whose redrawn drawings are larger than the
+ * boxes they had.
  */
 export const FRAMED: ReadonlyMap<string, Custom.Sized> = new Map(
   Object.entries({
+    ...Exchangers.SIZED,
     ...Flowmeters.SIZED,
     ...Pumps.SIZED,
     ...Stands.SIZED,
@@ -88,11 +92,11 @@ export const frameOf = (name: string): Custom.Frame | undefined =>
 
 /**
  * fixedEnds returns whether the drawing of the built-in symbol with the given name sets
- * its ends: a line part draws its own, and an olet or block tee draws a body in their
- * place.
+ * its ends: a line part draws its own, an olet or block tee draws a body in their
+ * place, and a plate exchanger flanges its own ports.
  */
 export const fixedEnds = (name: string): boolean =>
-  PARTS.has(name) || Vessels.TEE_BODIES.has(name);
+  PARTS.has(name) || Vessels.TEE_BODIES.has(name) || Exchangers.FIXED_ENDS.has(name);
 
 /**
  * flangeFaced returns whether the ends of the built-in symbol with the given name are
@@ -144,6 +148,7 @@ export interface Names {
 export const NAMES: ReadonlyMap<string, Names> = new Map(
   Object.entries({
     ...Cryogenics.NAMES,
+    ...Exchangers.NAMES,
     ...Fittings.NAMES,
     ...Flowmeters.NAMES,
     ...General.NAMES,

@@ -11,6 +11,7 @@ import type { group } from "@synnaxlabs/client";
 import type { Icon } from "@synnaxlabs/lyra/icon";
 
 import { Cryogenics } from "@/schematic/node/cryogenics";
+import { Exchangers } from "@/schematic/node/exchangers";
 import { Fittings } from "@/schematic/node/fittings";
 import { Flowmeters } from "@/schematic/node/flowmeters";
 import { General } from "@/schematic/node/general";
@@ -37,6 +38,7 @@ export const GROUPS: Group[] = [
   Sensors.GROUP,
   Stands.GROUP,
   Cryogenics.GROUP,
+  Exchangers.GROUP,
   Process.GROUP,
   Safety.GROUP,
   Fittings.GROUP,

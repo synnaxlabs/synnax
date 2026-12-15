@@ -3974,6 +3974,26 @@ describe("Schematic editing", () => {
       await waitFor(() => expect(flanges()).toHaveLength(1));
     });
 
+    it("should draw no pipe look at the ports a plate exchanger flanges", async () => {
+      const plate = (key: string, position: xy.XY): NewNode => ({
+        key,
+        position,
+        config: {
+          variant: "symbol",
+          spec: { type: "builtin", name: "heat_exchanger_plate" },
+        },
+      });
+      const s = await renderSchematic(
+        [valve("a", { x: 100, y: 100 }), plate("b", { x: 400, y: 40 })],
+        [pipe("ab", ["a", "2"], ["b", "1"])],
+      );
+      await setEnds(s.key, "flanged");
+      // The valve shows that the look has drawn: it mates its own ring. flanges() adds
+      // and removes nodes, so a waitFor that fails on it calls it again on each change.
+      await waitFor(() => expect(flanges().length).toBeGreaterThan(0));
+      expect(flanges()).toHaveLength(1);
+    });
+
     /** flangeAt returns the count of rings and the width of the seam of the flange
      * that a pipe draws at a port, and where its seam and its first ring start on the
      * screen. */

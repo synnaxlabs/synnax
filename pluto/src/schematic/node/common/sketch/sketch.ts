@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
-import type { location } from "@synnaxlabs/x";
+import type { direction, location } from "@synnaxlabs/x";
 
 import { Custom } from "@/schematic/node/common/custom";
 import { Primitive } from "@/schematic/node/common/primitive";
@@ -165,7 +165,7 @@ export const boxPoints = (
 // ---- Openings
 
 /** OUT is the way out of a body through each of its sides. */
-export const OUT: Record<location.Outer, Point> = {
+const OUT: Record<location.Outer, Point> = {
   left: [-1, 0],
   right: [1, 0],
   top: [0, -1],
@@ -333,6 +333,51 @@ export const open = (pts: Point[], openings: Opening[]): Opened => {
     ports: cuts.map((c) => c.port),
     points,
   };
+};
+
+/**
+ * reachTo returns how far past the closed outline pts the walls of an opening run to
+ * meet a line at `at` along its axis, such as the wall of a jacket around the outline.
+ */
+export const reachTo = (pts: Point[], opening: Opening, at: number): number => {
+  const [port] = open(pts, [{ ...opening, reach: 0 }]).ports;
+  const [dx, dy] = OUT[opening.side];
+  return (dx + dy) * (at - (dx === 0 ? port[1] : port[0]));
+};
+
+/**
+ * cut keeps the part of the closed outline pts on one side of the line across it at
+ * `at` along axis: at or past it when side is 1, and at or before it when side is -1.
+ */
+export const cut = (
+  pts: Point[],
+  axis: direction.Direction,
+  at: number,
+  side: 1 | -1 = 1,
+): Point[] => {
+  const k = axis === "x" ? 0 : 1;
+  const keeps = (p: Point): boolean => side * (p[k] - at) >= 0;
+  return pts.flatMap((p, i): Point[] => {
+    const q = pts[(i + 1) % pts.length];
+    const out: Point[] = keeps(p) ? [p] : [];
+    if (keeps(p) !== keeps(q)) {
+      const t = (at - p[k]) / (q[k] - p[k]);
+      out.push(
+        axis === "x" ? [at, p[1] + (q[1] - p[1]) * t] : [p[0] + (q[0] - p[0]) * t, at],
+      );
+    }
+    return out;
+  });
+};
+
+/** chord is the line across the closed outline pts at y. */
+export const chord = (pts: Point[], y: number): string => {
+  const xs = pts.flatMap((p, i) => {
+    const q = pts[(i + 1) % pts.length];
+    if (p[1] >= y === q[1] >= y) return [];
+    return [p[0] + ((q[0] - p[0]) * (y - p[1])) / (q[1] - p[1])];
+  });
+  return `M${n(Math.min(...xs))} ${n(y)}H${n(Math.max(...xs))}`;
 };
 
 /** Steel paints a solid part: its fill, its edge, and the line on its lit edge. */

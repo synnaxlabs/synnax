@@ -294,6 +294,42 @@
   keep their names and draw a vortex, an oval gear, and a rotameter meter. The toolbar
   calls them Vortex, Oval gear, and Rotameter, and calls the nozzle Flow nozzle.
 
+## Heat exchangers
+
+- An exchanger is cut open: one medium sits inside the other, and the outline names the
+  kind. Thirteen kinds, in their own toolbar group: general, U tube, fixed tube sheet,
+  floating head, plate and frame, plate fin, spiral, kettle reboiler, coil in a bath,
+  jacketed vessel, pipe in pipe, air cooler, and ambient vaporizer.
+- A shell and tube exchanger is a channel head of the tube side, flanged to a shell of
+  the shell side, with three U tubes or six straight tubes and four baffles inside. The
+  tube side's nozzles leave the head's barrel, and the shell side's leave the shell.
+- Shells, heads, baths, jackets, and headers are vessels: a port opens the wall through
+  5 px fillets, as a tank's does. Liquid tints a vessel at 30% up to a level line, and
+  gas at 10%. A passage that carries a medium (a tube, a coil, a plate's channel, a
+  spiral's winding) tints its bore at 28%, as a pipe does.
+- Both media take the node's color, as a part with two media does elsewhere. The pipes
+  on the nozzles show which medium is on which side.
+- A plate and frame exchanger flanges its four ports itself, as the board draws them.
+  Its pipes draw no ends look there, and its node takes no ends.
+- A kettle's weir holds its liquid over the tubes, and the liquid past the weir stands
+  lower. Condensate fills the lower half of its steam head. Bubbles stay out until a
+  state shows it boiling.
+- A spiral's two pipes to the center pass over the windings, which stop 3 px short of
+  each side of them. Each outer winding widens from 8 px to its 10 px pipe over 6 px.
+- A vaporizer's line is liquid up to the bend between its second and third legs, and gas
+  past it. Frost, the theme's brightest ink at 20%, covers the first leg and the top
+  half of the second.
+- An air cooler reads the pump enumeration and clicks to start and stop. While it runs,
+  its fan's blades draw in the brightest ink. Every other exchanger shows no state.
+- Steel is in the sensors' grays, and a part that holds no medium, such as a plate fin's
+  core or a spiral's rim, is Line gray.
+- `heat_exchanger_general`, `heat_exchanger_m`, and `heat_exchanger_straight_tube` keep
+  their handle keys and the boxes they had, 66 by 66 and 199 by 48 units, with the
+  center of the drawing in the middle of the box. `heat_exchanger_m` draws the U tube
+  with its head on the right, where the M's tubes met their pipes. A kept handle with no
+  nozzle on the drawing sits at the apex of a head, on its axis. The toolbar calls them
+  General, U tube, and Fixed tube sheet.
+
 ## Vessels
 
 - A tank stands up, lies down, or is a sphere. A sphere fills its box, so it is a circle
