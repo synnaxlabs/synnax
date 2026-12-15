@@ -76,7 +76,8 @@ you approve a run.
 The author picks the tier. `Label - Classify` raises a PR to `review/human` when a
 report that `Check - Classify` compares changes or fails, and lowers it again when a
 later run passes. A reviewer can raise it by swapping the label, and the classifier
-never lowers a tier that a person set. To keep a tier the classifier raised, remove
+never lowers a tier that a person set. It also raises each PR that an agent opened for
+an issue with the `agent/start` label. To keep a tier the classifier raised, remove
 `review/human` and add it again.
 
 | Label          | Review                          | Covers                                                                                                                                                                                                                                                                                                                                 |
