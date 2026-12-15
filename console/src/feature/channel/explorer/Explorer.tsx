@@ -204,9 +204,14 @@ const ListItem = (props: List.ItemProps<channel.Key>): ReactElement | null => {
     <>
       {statusVariant != null && (
         <Tooltip.Dialog location="left">
-          <Status.Summary variant={statusVariant} hideIcon level="small" weight={450}>
-            {calcStatus?.message ?? ""}
-          </Status.Summary>
+          <Status.Summary
+            variant={statusVariant}
+            message={calcStatus?.message}
+            description={calcStatus?.description}
+            hideIcon
+            level="small"
+            weight={450}
+          />
           <Status.Indicator variant={statusVariant} />
         </Tooltip.Dialog>
       )}
