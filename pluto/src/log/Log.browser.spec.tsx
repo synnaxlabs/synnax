@@ -7,20 +7,21 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, DataType, log as clientLog } from "@synnaxlabs/client";
+import { DataType, log as clientLog } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { dropHighlight, renderThemed } from "@synnaxlabs/lyra/styletest";
-import { id, uuid } from "@synnaxlabs/x";
+import { id, TimeRange, TimeStamp, uuid } from "@synnaxlabs/x";
 import { expectAlways } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { type FC, type PropsWithChildren, type ReactElement, Suspense } from "react";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { aether } from "@/aether/aether";
 import { Channel } from "@/channel";
 import { Log } from "@/log";
 import { log } from "@/log/aether";
+import { Ranger } from "@/ranger";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 
 // Stands in for the worker-side log and keeps each state the Log sends it.
@@ -43,13 +44,11 @@ const DRAG_HANDLE = "Drag channel";
 
 const DRAG = { dataTransfer: new DataTransfer() };
 
-const DragSource = ({ channelKey }: { channelKey: channel.Key }): ReactElement => {
+const DragSource = ({ items }: { items: Haul.Item[] }): ReactElement => {
   const { startDrag, onDragEnd } = Haul.useDrag({ type: "test-source" });
   return (
     <button
-      onDragStart={(event) =>
-        startDrag({ event, items: [Channel.createHaulItem(channelKey)], preview: null })
-      }
+      onDragStart={(event) => startDrag({ event, items, preview: null })}
       onDragEnd={onDragEnd}
     >
       {DRAG_HANDLE}
@@ -119,7 +118,7 @@ describe("Log", () => {
       await renderThemed(
         <Wrapper>
           <Suspense>
-            <DragSource channelKey={ch.key} />
+            <DragSource items={[Channel.createHaulItem(ch.key)]} />
             <Log.Suspended logKey={created.key}>
               <Log.Log editable={editable} />
             </Log.Suspended>
@@ -177,6 +176,52 @@ describe("Log", () => {
       await expectAlways(async () => {
         expect((await client.logs.retrieve(key)).channels).toEqual([]);
       });
+    });
+  });
+
+  describe("range drop", () => {
+    const RANGE_ITEM: Ranger.HaulItem = {
+      type: Ranger.HAUL_TYPE,
+      key: "range",
+      data: {
+        key: "range",
+        name: "Range",
+        timeRange: new TimeRange(TimeStamp.seconds(10), TimeStamp.seconds(20)).numeric,
+      },
+    };
+
+    const renderLog = async (props: Log.LogProps) => {
+      const project = await client.projects.create({ name: `log_${uuid.create()}` });
+      const created = await client.logs.create({ project: project.key, name: "range" });
+      const Wrapper = wrapper;
+      await renderThemed(
+        <Wrapper>
+          <Suspense>
+            <DragSource items={[RANGE_ITEM]} />
+            <Log.Suspended logKey={created.key}>
+              <Log.Log {...props} />
+            </Log.Suspended>
+          </Suspense>
+        </Wrapper>,
+      );
+      const area = await screen.findByRole("log");
+      fireEvent.dragStart(screen.getByText(DRAG_HANDLE), DRAG);
+      return area;
+    };
+
+    it("should highlight the log during a range drag and strongly under it", async () => {
+      const area = await renderLog({ onDropRange: vi.fn() });
+      expect(dropHighlight(area)).toBe("light");
+      fireEvent.dragEnter(area, DRAG);
+      expect(dropHighlight(area)).toBe("strong");
+      fireEvent.dragLeave(area, DRAG);
+      expect(dropHighlight(area)).toBe("light");
+    });
+
+    it("should not highlight a log that takes no range", async () => {
+      const area = await renderLog({});
+      fireEvent.dragEnter(area, DRAG);
+      expect(dropHighlight(area)).toBe("none");
     });
   });
 });

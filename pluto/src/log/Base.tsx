@@ -108,6 +108,8 @@ export interface BaseProps extends UseProps, Omit<Flex.BoxProps, "color"> {
   /** When set, a range dropped on the log pauses it at the range start, then calls
    * this with the range. */
   onDropRange?: (range: TimeRange) => void;
+  /** Takes the items of a drop on the log that are not ranges. */
+  drop?: Pick<Haul.UseDropProps, "canDrop" | "onDrop">;
 }
 
 export const Base = ({
@@ -131,6 +133,7 @@ export const Base = ({
   onLeave,
   range,
   onDropRange,
+  drop,
   children,
   ...rest
 }: BaseProps): ReactElement | null => {
@@ -157,21 +160,21 @@ export const Base = ({
 
   const seek = (time: TimeStamp) => methods.seek(time.valueOf().toString());
 
-  const canDrop: Haul.CanDrop = ({ items }) =>
+  const canDropRange: Haul.CanDrop = ({ items }) =>
     onDropRange != null && startedRanges(items).length > 0;
-  const dropProps = Haul.useDrop({
+  const dropProps = Haul.useDropTarget({
     type: "log",
-    canDrop,
-    onDrop: ({ items }) => {
-      const [dropped] = startedRanges(items);
-      if (dropped == null || onDropRange == null) return [];
-      const timeRange = new TimeRange(dropped.data.timeRange);
+    canDrop: (state) => canDropRange(state) || (drop?.canDrop(state) ?? false),
+    onDrop: (props) => {
+      const taken = drop?.canDrop(props) === true ? drop.onDrop(props) : [];
+      const [range] = startedRanges(props.items);
+      if (range == null || onDropRange == null) return taken;
+      const timeRange = new TimeRange(range.data.timeRange);
       seek(timeRange.start);
       onDropRange(timeRange);
-      return [dropped];
+      return [...taken, range];
     },
   });
-  const dragging = Haul.useDraggingState();
 
   const resizeRef = Canvas.useRegion((b) => setState((s) => ({ ...s, region: b })));
   const containerRef = useRef<HTMLDivElement>(null);
@@ -354,11 +357,7 @@ export const Base = ({
         ref={combinedRef}
         role="log"
         tabIndex={-1}
-        className={CSS.cls(
-          CSS.B("log"),
-          onDropRange != null && CSS.dropRegion(canDrop(dragging)),
-          className,
-        )}
+        className={CSS.cls(CSS.B("log"), className)}
         {...dropProps}
         onWheel={(e) => methods.wheel(e.deltaY)}
         onMouseDown={handleMouseDown}
