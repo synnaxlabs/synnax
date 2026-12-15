@@ -20,6 +20,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/samber/lo"
@@ -57,6 +58,10 @@ import (
 )
 
 type CoreConfig struct {
+	// Version is the version that the Core reports, and that it updates its data to.
+	//
+	// [OPTIONAL] - Defaults to version.Get()
+	Version              string
 	insecure             *bool
 	fips                 *bool
 	weakPasswordHashes   *bool
@@ -95,6 +100,7 @@ var _ config.Config[CoreConfig] = CoreConfig{}
 
 func defaultCoreConfig() CoreConfig {
 	return CoreConfig{
+		Version:            version.Get(),
 		certFactoryConfig:  cert.DefaultFactoryConfig(),
 		weakPasswordHashes: new(false),
 		// a Core installed before these flags existed starts without them
@@ -208,6 +214,7 @@ func checkIntegrations(v *validate.Validator, field string, values []string) {
 
 func (c CoreConfig) Override(other CoreConfig) CoreConfig {
 	return CoreConfig{
+		Version:         override.String(c.Version, other.Version),
 		Instrumentation: override.Zero(c.Instrumentation, other.Instrumentation),
 		insecure:        override.Nil(c.insecure, other.insecure),
 		fips:            override.Nil(c.fips, other.fips),
@@ -310,23 +317,83 @@ func (c CoreConfig) resolveSecretsKey() (secret.EncryptionKey, error) {
 // each Run to return and for each Close.
 const stopTimeout = 20 * time.Second
 
-// BootupCore contains the most important Core startup logic. It does and should not
-// read any variables from viper, and instead should be called with  fully configured
-// CoreConfigs.
-//
-// The Core opens under stop and runs until stop ends or a component fails. It then
-// closes its components, and stops the storage layer last. The lifetime of the storage
-// layer derives from root, so it outlives stop.
-func BootupCore(
-	root context.Context,
-	stop context.Context,
-	onServerStarted chan struct{},
-	cfgs ...CoreConfig,
-) (err error) {
+// errStopped is the cause of the end of a Core that Stop ended.
+var errStopped = errors.Wrap(context.Canceled, "the Core stopped")
+
+// Core is a Synnax Core. Run opens its components and runs them. Core is safe for
+// concurrent use.
+type Core struct {
+	cfg   CoreConfig
+	guard lifetime.Guard
+	ready chan struct{}
+	mu    struct {
+		sync.Mutex
+		stopped bool
+		// stop ends the ctx that a running Run opens its components on.
+		stop context.CancelCauseFunc
+	}
+}
+
+// New returns a Core for cfgs over the default CoreConfig. It opens nothing, and
+// returns an error when the configuration is not valid.
+func New(cfgs ...CoreConfig) (*Core, error) {
 	cfg, err := config.New(defaultCoreConfig(), cfgs...)
 	if err != nil {
+		return nil, err
+	}
+	return &Core{cfg: cfg, ready: make(chan struct{})}, nil
+}
+
+// Ready returns a channel that closes once the Core serves clients. A Core that fails
+// or stops before then never closes it, so a caller selects on Ready and on the return
+// of Run.
+func (c *Core) Ready() <-chan struct{} { return c.ready }
+
+// Stop makes Run close the components of the Core and return. It also ends a start in
+// progress, and a Run that has not started returns before it opens any data. Stop does
+// not wait for Run. Calls after the first do nothing.
+func (c *Core) Stop() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.mu.stopped = true
+	if c.mu.stop != nil {
+		c.mu.stop(errStopped)
+	}
+}
+
+// begin marks the Core running, and stores stop for Stop to call. It calls stop when
+// Stop came first. When begin returns no error, the caller must end the guard.
+func (c *Core) begin(stop context.CancelCauseFunc) error {
+	if err := c.guard.Begin(); err != nil {
 		return err
 	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.mu.stop = stop
+	if c.mu.stopped {
+		stop(errStopped)
+	}
+	return nil
+}
+
+// Run opens the components of the Core, and runs them until Stop, until a component
+// fails, or until ctx ends. It then closes them, the storage layer last, and returns
+// the first failure. The components stay live on ctx while they stop, for up to 20
+// seconds. When ctx ends first, Run does not wait for them.
+//
+// Run returns nil after Stop, or an error that wraps context.Canceled when the stop
+// came before the Core committed an update of its data. Run then puts the data back,
+// and the next start updates it again. A second Run returns an error.
+func (c *Core) Run(ctx context.Context) (err error) {
+	// The components open on runCtx, so that Stop ends a slow start. Their lifetimes
+	// nest in ctx, which outlives Stop.
+	runCtx, stop := context.WithCancelCause(ctx)
+	defer stop(nil)
+	if err = c.begin(stop); err != nil {
+		return err
+	}
+	defer c.guard.End()
+	cfg := c.cfg
 
 	if *cfg.autoCert {
 		if err = cmdcert.GenerateAuto(cfg.certFactoryConfig); err != nil {
@@ -334,12 +401,10 @@ func BootupCore(
 		}
 	}
 
-	vsn := version.Get()
-
-	cfg.L.Zap().Sugar().Infof("\033[34mSynnax version %s starting\033[0m", vsn)
+	cfg.L.Zap().Sugar().Infof("\033[34mSynnax version %s starting\033[0m", cfg.Version)
 	cfg.L.Info(
 		"starting synnax node",
-		zap.String("version", vsn),
+		zap.String("version", cfg.Version),
 		zap.String("commit", version.Commit()),
 		zap.Time("build", version.Time()),
 	)
@@ -360,21 +425,22 @@ func BootupCore(
 		if c != nil {
 			closer = append(closer, c)
 		}
-		return stop.Err() == nil
+		return runCtx.Err() == nil
 	}
 	defer func() {
 		err = errors.Combine(err, closer.Close())
-		ctx, cancel := context.WithTimeout(root, stopTimeout)
+		stopCtx, cancel := context.WithTimeout(ctx, stopTimeout)
 		defer cancel()
-		stopErr := lifetimes.Stop(ctx)
+		stopErr := lifetimes.Stop(stopCtx)
 		// A failed run is the cause of the errors it leads to, so it comes first.
 		err = errors.Combine(stopErr, err)
 		// A storage layer that did not close stays as it is, and the next start undoes
 		// the update.
 		if update != nil &&
 			lifetimes.Closed("storage") &&
-			(err != nil || stop.Err() != nil) {
-			err = update.Undo(stop, errors.Combine(err, stop.Err()))
+			(err != nil || runCtx.Err() != nil) {
+			// An ended runCtx tells Undo that the update did not fail.
+			err = update.Undo(runCtx, errors.Combine(err, runCtx.Err()))
 		}
 	}()
 
@@ -435,18 +501,18 @@ func BootupCore(
 	// the reporter holds them until the service layer binds it.
 	faults := fault.New(fault.Config{Instrumentation: cfg.Child("fault")})
 	var storageLife context.Context
-	storageLayer, err := storage.OpenLayer(stop, storage.LayerConfig{
+	storageLayer, err := storage.OpenLayer(runCtx, storage.LayerConfig{
 		Instrumentation:      cfg.Child("storage"),
 		InMemory:             cfg.memBacked,
 		Dirname:              cfg.dataPath,
-		Version:              vsn,
+		Version:              cfg.Version,
 		UpdateBackupDisabled: cfg.updateBackupDisabled,
 		ErrorHandler:         faults.Handle,
 	})
 	if err == nil {
 		update = storageLayer.Update
 		storageLife = lifetimes.Go(
-			root,
+			ctx,
 			"storage",
 			storageLayer.Run,
 			storageLayer.Close,
@@ -456,7 +522,7 @@ func BootupCore(
 		return err
 	}
 
-	distributionLayer, err := distribution.OpenLayer(stop, distribution.LayerConfig{
+	distributionLayer, err := distribution.OpenLayer(runCtx, distribution.LayerConfig{
 		Instrumentation:  cfg.Child("distribution"),
 		AdvertiseAddress: cfg.listeners.AdvertiseAddress(),
 		Storage:          storageLayer,
@@ -479,7 +545,7 @@ func BootupCore(
 		return err
 	}
 
-	serviceLayer, err := service.OpenLayer(stop, service.LayerConfig{
+	serviceLayer, err := service.OpenLayer(runCtx, service.LayerConfig{
 		Instrumentation:    cfg.Child("service"),
 		Distribution:       distributionLayer,
 		Security:           securityProvider,
@@ -497,7 +563,7 @@ func BootupCore(
 		OIDCProviders:      cfg.oidcProviders,
 		License: license.ServiceConfig{
 			Key:      cfg.licenseKey,
-			Version:  version.Get(),
+			Version:  cfg.Version,
 			Loopback: new(cfg.listeners.Loopback()),
 		},
 		ValidateChannelNames:   cfg.validateChannelNames,
@@ -546,8 +612,8 @@ func BootupCore(
 	}
 
 	var r *http.Router
-	// stop ends when shutdown starts, before the server drains in-flight requests.
-	if r, err = http.NewRouter(context.WithoutCancel(stop), http.RouterConfig{
+	// runCtx ends when shutdown starts, before the server drains in-flight requests.
+	if r, err = http.NewRouter(context.WithoutCancel(runCtx), http.RouterConfig{
 		Instrumentation:     cfg.Instrumentation,
 		Errors:              errs,
 		StreamWriteDeadline: cfg.slowConsumerTimeout,
@@ -574,7 +640,7 @@ func BootupCore(
 	// The framer drops a command sent before the Driver takes commands, and a change
 	// committed before the signals writer opens publishes nothing.
 	if !lifetimes.Await(
-		stop,
+		runCtx,
 		serviceLayer.Driver.Ready(),
 		serviceLayer.Signals.Ready(),
 	) {
@@ -611,7 +677,7 @@ func BootupCore(
 	licenseInfo := serviceLayer.License.Retrieve()
 	covered := licenseInfo.State == license.StateOk
 	if embeddedDriver, err := driver.Open(
-		stop,
+		runCtx,
 		driver.Config{
 			Enabled:  new(!*cfg.noDriver),
 			Insecure: cfg.insecure,
@@ -674,11 +740,9 @@ func BootupCore(
 		}
 	}
 
-	if onServerStarted != nil {
-		onServerStarted <- struct{}{}
-	}
+	close(c.ready)
 	select {
-	case <-stop.Done():
+	case <-runCtx.Done():
 	case <-lifetimes.Failed():
 	}
 	return nil
