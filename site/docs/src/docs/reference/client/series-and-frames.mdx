@@ -321,6 +321,7 @@ The type of value that `at` returns depends on the data type of the series:
 | --------------------------------------- | ------------------------------------------ |
 | Floats, and integers of 32 bits or less | A `number`.                                |
 | `int64`, `uint64`, and `timestamp`      | A `bigint`. A timestamp is in nanoseconds. |
+| `bytes`                                 | A `Uint8Array`.                            |
 | `boolean`                               | A `boolean`.                               |
 | `string` and `uuid`                     | A `string`.                                |
 | `json`                                  | An object. Its keys change to `camelCase`. |
