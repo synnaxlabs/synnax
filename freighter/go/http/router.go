@@ -62,7 +62,7 @@ var _ config.Config[RouterConfig] = RouterConfig{}
 
 // Validate implements config.Config.
 func (r RouterConfig) Validate() error {
-	v := validate.New("http.router")
+	v := validate.New()
 	v.NotNil("errors", r.Errors)
 	v.Positive("stream_part_size", r.StreamPartSize)
 	v.Positive("request_size_limit", r.RequestSizeLimit)

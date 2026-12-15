@@ -70,7 +70,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("api.project")
+	v := validate.New()
 	v.NotNil("project", c.Project)
 	v.NotNil("bundle", c.Bundle)
 	v.NotNil("db", c.DB)
