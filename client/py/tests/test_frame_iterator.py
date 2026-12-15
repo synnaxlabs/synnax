@@ -603,9 +603,25 @@ class _IteratorServer:
         self._silent_open = silent_open
         self._codec = Codec()
         self._codec.update(keys=[1], data_types=[sy.DataType.FLOAT64])
+        self.opened = asyncio.Event()
         self.closed = asyncio.Event()
+        self._running = asyncio.Event()
+        self._running.set()
+        self._ws: ServerConnection | None = None
+
+    def stall(self) -> None:
+        """Stops the server from reading and answering, as a Core that hangs does."""
+        assert self._ws is not None
+        self._running.clear()
+        self._ws.transport.pause_reading()
+
+    def resume(self) -> None:
+        assert self._ws is not None
+        self._ws.transport.resume_reading()
+        self._running.set()
 
     async def handle(self, ws: ServerConnection) -> None:
+        self._ws = ws
         # A client that drops the connection fails the next send.
         with suppress(ConnectionClosed):
             await self._answer(ws)
@@ -621,6 +637,8 @@ class _IteratorServer:
                 await self._send(ws, {"type": "close", "payload": _ack(0, ok=False)})
                 break
             command = req["payload"]["command"]
+            if command == 0:
+                self.opened.set()
             if command == 0 and self._silent_open:
                 continue
             if command == 3:
@@ -628,6 +646,7 @@ class _IteratorServer:
             ack = True
             if command == 1:
                 await asyncio.sleep(self._delay)
+                await self._running.wait()
                 chunk = next(chunks, None)
                 ack = chunk is not None
                 if chunk is not None:
@@ -805,4 +824,45 @@ class TestAsyncIteratorLoop:
             async with asyncio.timeout(5):
                 with pytest.raises(StreamClosed):
                     await reader
+                await server.closed.wait()
+
+    @pytest.mark.asyncio
+    async def test_canceled_close_stalled_core(self) -> None:
+        """Should not wait for a Core that hangs when the close is canceled."""
+        async with _serve_iterator(delay=0.2) as (client, server):
+            i = await client.open_async_iterator(sy.TimeRange.MAX, 1)
+            await i.seek_first()
+            reader = asyncio.create_task(i.next(sy.framer.AUTO_SPAN))
+            await asyncio.sleep(0.05)
+            server.stall()
+            closes = [asyncio.create_task(i.close()) for _ in range(2)]
+            await asyncio.sleep(0.05)
+            closes[0].cancel()
+            # Less than the time that the closing handshake waits for the Core.
+            _, waiting = await asyncio.wait([*closes, reader], timeout=5)
+            server.resume()
+            assert not waiting
+            assert closes[0].cancelled()
+            assert closes[1].exception() is None
+            assert isinstance(reader.exception(), StreamClosed)
+            async with asyncio.timeout(5):
+                await server.closed.wait()
+
+    @pytest.mark.asyncio
+    async def test_canceled_open_stalled_core(self) -> None:
+        """Should not wait for a Core that hangs when the open is canceled."""
+        async with _serve_iterator(silent_open=True) as (client, server):
+            opening = asyncio.create_task(
+                client.open_async_iterator(sy.TimeRange.MAX, 1)
+            )
+            async with asyncio.timeout(5):
+                await server.opened.wait()
+            server.stall()
+            opening.cancel()
+            # Less than the time that the closing handshake waits for the Core.
+            _, waiting = await asyncio.wait([opening], timeout=5)
+            server.resume()
+            assert not waiting
+            assert opening.cancelled()
+            async with asyncio.timeout(5):
                 await server.closed.wait()

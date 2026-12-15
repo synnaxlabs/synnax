@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncGenerator
+from contextlib import suppress
 from enum import Enum
 from typing import override
 
@@ -309,6 +310,8 @@ class AsyncIterator:
     # True, because the next command would read the responses of the canceled one.
     _busy: bool
     _closed: bool
+    # _dropped is True once the iterator dropped the connection with no handshake.
+    _dropped: bool
     # _reading is held by the one task that reads the stream: a command or the close.
     _reading: asyncio.Lock
 
@@ -332,6 +335,7 @@ class AsyncIterator:
         self._reduction = reduction
         self._busy = False
         self._closed = False
+        self._dropped = False
         self._reading = asyncio.Lock()
 
     async def _open(self) -> None:
@@ -346,6 +350,9 @@ class AsyncIterator:
                     reduction=self._reduction,
                 )
             )
+        except asyncio.CancelledError:
+            await self._drop()
+            raise
         except BaseException:
             await self._stream.close()
             raise
@@ -429,8 +436,8 @@ class AsyncIterator:
         ensure that it is closed properly.
 
         It is safe to close while another task waits in a call: the close waits until
-        that call ends. The connection is always freed, also when the close raises or is
-        canceled.
+        that call ends. The connection is always freed, also when the close raises. A
+        canceled close drops the connection at once, and does not wait for the Core.
 
         :raises Exception: the error that stopped the iterator, if a read failed.
         """
@@ -442,8 +449,23 @@ class AsyncIterator:
                     await self._stream.receive()
         except EOF:
             pass
+        except asyncio.CancelledError:
+            await self._drop()
+            raise
+        except Exception:
+            # The connection that another close dropped has nothing left to close.
+            if not self._dropped:
+                raise
         finally:
             await self._stream.close()
+
+    async def _drop(self) -> None:
+        # The caller stopped waiting, so this skips the wait for the closing handshake,
+        # which a Core that does not answer makes long.
+        self._dropped = True
+        with suppress(TimeoutError):
+            async with asyncio.timeout(0):
+                await self._stream.close()
 
     async def __aiter__(self) -> AsyncGenerator[Frame]:
         """Reads the whole time range from its start, one chunk at a time."""
@@ -483,7 +505,7 @@ class AsyncIterator:
                     self.value.append(_adapt(self._adapter, r))
         except Exception as e:
             self._busy = False
-            if isinstance(e, EOF):
+            if self._dropped or isinstance(e, EOF):
                 self._check_open()
             raise
 
