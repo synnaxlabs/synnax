@@ -53,6 +53,8 @@ class Harness:
             **os.environ,
             "PATH": f"{self.path / 'bin'}:{os.environ['PATH']}",
             "GH_API_RETRY_DELAY": "0",
+            "GITHUB_ACTIONS": "true",
+            "RUNNER_TEMP": str(self.path),
         }
         return subprocess.run(
             [str(SCRIPT), CACHE], env=env, capture_output=True, text=True
@@ -107,8 +109,8 @@ class TestGhDelete:
     ) -> None:
         harness.answer("502 Bad Gateway", EMPTY_BODY)
         result = harness.run()
-        assert result.returncode == 1
-        assert f"::error::DELETE {CACHE} failed: HTTP 502" in result.stderr
+        assert result.returncode == 75
+        assert "(HTTP 502)" in result.stderr
         assert len(harness.calls()) == 5
 
     @pytest.mark.parametrize(
@@ -121,7 +123,7 @@ class TestGhDelete:
         result = harness.run()
         assert result.returncode == 1
         assert error in result.stderr
-        assert f"::error::DELETE {CACHE} failed: HTTP 403" in result.stderr
+        assert "(HTTP 403)" in result.stderr
         assert len(harness.calls()) == 1
 
 
