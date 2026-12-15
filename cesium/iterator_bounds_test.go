@@ -107,7 +107,7 @@ var _ = Describe("Empty iterator bounds", func() {
 				Entry("SeekLast on inverted bounds", 17*s, (*cesium.Iterator).SeekLast),
 			)
 
-			var entries []TableEntry
+			entries := make([]TableEntry, 0, 24)
 			for _, b := range []struct {
 				name string
 				tr   telem.TimeRange
