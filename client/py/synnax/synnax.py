@@ -16,7 +16,7 @@ import ssl
 import threading
 import weakref
 from collections.abc import Callable
-from typing import Self, overload
+from typing import Any, Self, overload, override
 
 from urllib3.exceptions import MaxRetryError, SSLError
 
@@ -204,6 +204,10 @@ class Synnax(framer.Client):
 
     With an API key::
         client = sy.Synnax(host="synnax.example.com", port=9090, api_key="syk_...")
+
+    A client can go to a worker process. The worker gets a new client with the same
+    options, which logs in on its first use. The pickled client holds the password or
+    API key, so do not save it or send it to another computer.
     """
 
     connectivity: connection.Checker
@@ -294,6 +298,17 @@ class Synnax(framer.Client):
             ca_cert=ca_cert,
             api_key=api_key,
         )
+        self._arguments: dict[str, Any] = {
+            **opts.model_dump(),
+            # A worker process can have another working directory.
+            "ca_cert": os.path.abspath(opts.ca_cert) if opts.ca_cert else None,
+            "open_timeout": open_timeout,
+            "read_timeout": read_timeout,
+            "keep_alive": keep_alive,
+            "keep_alive_timeout": keep_alive_timeout,
+            "max_retries": max_retries,
+            "clock_skew_threshold": clock_skew_threshold,
+        }
         registry = exceptions.create_registry(impact_.EXCEPTION_PROVIDER)
         self._registry = registry
         replayable = connection.Replayable()
@@ -578,6 +593,24 @@ class Synnax(framer.Client):
     def schematics(self) -> schematic.Client:
         return schematic.Client(client=self._transport.unary)
 
+    @override
+    def __reduce__(self) -> tuple[Any, ...]:
+        if type(self) is not Synnax:
+            raise TypeError(
+                f"cannot pickle {type(self).__name__}: only sy.Synnax itself can go to "
+                "another process. Create the client in that process."
+            )
+        if self._instrumentation is not NOOP:
+            raise TypeError(
+                "cannot pickle a Synnax client that has an instrumentation argument. "
+                "Create the client in the other process."
+            )
+        arguments = self._arguments
+        # The proof follows a change of the client's own username.
+        if isinstance(self.auth.proof, auth.PasswordProof):
+            arguments = {**arguments, "username": self.auth.proof.username}
+        return _Unconnected, (arguments,)
+
     def close(self) -> None:
         """Logs out, shuts down the client, and closes all connections. All open
         iterators or writers must be closed before calling this method. When the Core
@@ -591,6 +624,50 @@ class Synnax(framer.Client):
             self.auth.log_out()
         except (Unreachable, Timeout):
             pass
+
+
+class _Unconnected(Synnax):
+    """A client that came from a pickle. It becomes a Synnax on its first use. It does
+    not connect while it unpickles, because a multiprocessing.Pool hangs when an
+    argument raises there.
+    """
+
+    def __init__(self, arguments: dict[str, Any]) -> None:
+        self._arguments = arguments
+        self._connect_lock = threading.RLock()
+
+    def __getattr__(self, name: str) -> Any:
+        # Python looks up special names on its own, such as in copy.
+        if name.startswith("__"):
+            raise AttributeError(
+                f"{type(self).__name__!r} object has no attribute {name!r}"
+            )
+        with self._connect_lock:
+            if type(self) is _Unconnected:
+                self._connect()
+        return getattr(self, name)
+
+    def _connect(self) -> None:
+        before = dict(self.__dict__)
+        try:
+            Synnax.__init__(self, **self._arguments)
+        except BaseException:
+            # The next use must connect again, not find a half-built client.
+            self.__dict__.clear()
+            self.__dict__.update(before)
+            raise
+        object.__setattr__(self, "__class__", Synnax)
+
+    @override
+    def __reduce__(self) -> tuple[Any, ...]:
+        return _Unconnected, (self._arguments,)
+
+    @override
+    def close(self) -> None:
+        with self._connect_lock:
+            if type(self) is _Unconnected:
+                return
+        Synnax.close(self)
 
 
 def _configure_transport(
