@@ -81,7 +81,9 @@ class TestMultiprocessing:
     ) -> None:
         """Should refuse to pickle a record from a retrieve, and say to pass its key."""
         rng = client.ranges.create(name="pickled", time_range=sy.TimeRange(0, 1))
-        task = client.tasks.create(name="pickled", type="pickled", rack=rack.key)
+        task = client.tasks.create(
+            name="pickled", type="pagerduty_alert", rack=rack.key
+        )
         for record in (
             client.channels.retrieve(virtual_channel.key),
             client.ranges.retrieve(key=rng.key),
