@@ -9,7 +9,7 @@
 
 import type { Middleware } from "@synnaxlabs/freighter";
 import { sleep, TimeSpan } from "@synnaxlabs/x";
-import { afterAll, expect, onTestFinished, TestRunner, vi } from "vitest";
+import { afterAll, onTestFinished, TestRunner, vi } from "vitest";
 
 import Synnax, { type SynnaxParams } from "@/client";
 import { AccessDeniedError } from "@/errors";
@@ -285,6 +285,8 @@ export const trackRequests = (client: Synnax, field: "transport" = "transport") 
   return { idle: () => waiting === 0 };
 };
 
+const CURRENT_POLL_INTERVAL = TimeSpan.milliseconds(20);
+
 /**
  * Waits until the client's cache is current: its change stream is live and a reconcile
  * succeeded after the stream last went live or missed changes, so a lookup that the
@@ -294,7 +296,12 @@ export const waitForCacheCurrent = async (
   client: Synnax,
   field: "cache" = "cache",
 ): Promise<void> => {
-  await expect.poll(() => client[field].current).toBe(true);
+  // The test timeout is the only limit, since a browser can stall for several seconds.
+  while (!client[field].current) {
+    if (client.connection.status.variant === "disabled")
+      throw new Error("the client closed before its cache was current");
+    await sleep.sleep(CURRENT_POLL_INTERVAL);
+  }
 };
 
 const RECONCILED =
