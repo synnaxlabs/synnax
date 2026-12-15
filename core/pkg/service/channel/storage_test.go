@@ -210,18 +210,21 @@ var _ = Describe("Storage", func() {
 		It("Should raise no warning for an empty channel directory with no channel "+
 			"record", func(ctx SpecContext) {
 			key := distchannel.NewKey(1, 950)
-			tsFS := xfs.NewMem()
-			MustSucceed(tsFS.Sub(path.Join(
+			cfg := storage.LayerConfig{
+				Dirname: "data",
+				Version: "0.0.0",
+				KVFS:    vfs.NewMem(),
+				TSFS:    xfs.NewMem(),
+			}
+			// Without a store, the directory would stand for data that lost its
+			// metadata.
+			Expect(MustSucceed(storage.OpenLayer(ctx, cfg)).Close(ctx)).To(Succeed())
+			MustSucceed(cfg.TSFS.Sub(path.Join(
 				"data",
 				"cesium",
 				strconv.FormatUint(uint64(key), 10),
 			)))
-			store := MustOpenContext(storage.OpenLayer(ctx, storage.LayerConfig{
-				Dirname: "data",
-				Version: "0.0.0",
-				KVFS:    vfs.NewMem(),
-				TSFS:    tsFS,
-			}))
+			store := MustOpenContext(storage.OpenLayer(ctx, cfg))
 			StartRun(store.Run)
 			node = testutil.NewNode(ctx, distribution.LayerConfig{Storage: store})
 			Expect(node.Storage.TS.Keys()).To(ContainElement(SatisfyAll(
@@ -229,8 +232,8 @@ var _ = Describe("Storage", func() {
 				HaveField("Size", BeZero()),
 				HaveField("Deleted", BeFalse()),
 			)))
-			cfg, _ := serviceConfig(ctx, node, node.DB)
-			Expect(MustSucceed(channel.OpenService(ctx, cfg)).Close()).To(Succeed())
+			svcCfg, _ := serviceConfig(ctx, node, node.DB)
+			Expect(MustSucceed(channel.OpenService(ctx, svcCfg)).Close()).To(Succeed())
 			Expect(keptData(ctx)).Error().To(MatchError(query.ErrNotFound))
 		})
 	})

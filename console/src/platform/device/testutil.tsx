@@ -200,7 +200,7 @@ export const startRackHeartbeat = async (
  */
 export const createRunningRack = async (
   client: Synnax,
-  integration: string,
+  integration: rack.Integration,
 ): Promise<rack.Rack> => {
   const r = await client.racks.create({
     name: uniqueName("rack"),

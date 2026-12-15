@@ -408,7 +408,7 @@ const ChannelList = <C extends Channel>({
     return [...variables, ...folders];
   };
 
-  const haulProps = Haul.useDrop({
+  const haulProps = Haul.useDropTarget({
     type: Device.HAUL_TYPE,
     canDrop,
     onDrop: handleDrop,
@@ -417,8 +417,6 @@ const ChannelList = <C extends Channel>({
   // The browser hides in preview, but a second opcua tab's browser can still source
   // drags, so the drop target goes inert too.
   const isPreview = Task.useIsPreview();
-  const draggingState = Haul.useDraggingState();
-  const isDragging = !isPreview && Device.canDropHaulItem(draggingState);
 
   const [selected, setSelected] = useState(data.length > 0 ? [data[0]] : []);
   const listItem = ({ key, ...p }: Task.ChannelListItemProps) => (
@@ -444,7 +442,6 @@ const ChannelList = <C extends Channel>({
         />
       }
       selected={selected}
-      isDragging={isDragging}
       listItem={listItem}
       grow
       {...rest}

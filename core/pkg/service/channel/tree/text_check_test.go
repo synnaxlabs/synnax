@@ -43,6 +43,7 @@ var _ = Describe("Check: text pass", Ordered, func() {
 		node := testutil.NewNode(ctx)
 		db = node.DB
 		layer = MustOpenContext(svclayer.Open(ctx, node))
+		StartRun(layer.Arc.Run)
 		svc = layer.Tree
 		proj = project.Project{Name: "Check text pass"}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
