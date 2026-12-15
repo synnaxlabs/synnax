@@ -9,7 +9,7 @@
 
 from typing import Any
 
-from login_check import JOB, STEP, check, last_kind, recovers
+from login_check import FEW, JOB, LOW, LOW_STEP, OUTAGE, STEP, check, last_kind, starts
 from logins import MAX_HOLDERS, Login
 
 # 2027-01-15 08:00 UTC.
@@ -35,52 +35,73 @@ def seat(name: str, *, pool: str, agent: str = "claude") -> dict:
 SEATS = {"i-1": seat("review-1", pool="review"), "i-2": seat("claude-1", pool="agent")}
 
 
-class TestRecovers:
-    """Tests for when a seat of an agent can next start on one of its logins."""
+class TestStarts:
+    """Tests for when a seat of an agent can next start on each of its logins."""
 
     def test_should_be_now_when_a_login_is_usable(self) -> None:
         found = logins(login("claude-1", expires=NOW + YEAR))
-        assert recovers(found, agent="claude", now=NOW) == NOW
+        assert starts(found, agent="claude", now=NOW) == [NOW]
 
-    def test_should_be_the_earliest_reset_when_every_login_is_limited(self) -> None:
+    def test_should_be_each_reset_earliest_first_when_every_login_is_limited(
+        self,
+    ) -> None:
         found = logins(
             login("claude-1", expires=NOW + YEAR, limited_until=NOW + 3 * HOUR),
             login("claude-2", expires=NOW + YEAR, limited_until=RESET),
         )
-        assert recovers(found, agent="claude", now=NOW) == RESET
+        assert starts(found, agent="claude", now=NOW) == [RESET, NOW + 3 * HOUR]
 
     def test_should_skip_a_reset_after_the_login_expires(self) -> None:
         found = logins(
             login("claude-1", expires=RESET, limited_until=RESET),
             login("claude-2", expires=NOW + YEAR, limited_until=NOW + 2 * HOUR),
         )
-        assert recovers(found, agent="claude", now=NOW) == NOW + 2 * HOUR
+        assert starts(found, agent="claude", now=NOW) == [NOW + 2 * HOUR]
 
-    def test_should_be_none_when_every_login_is_expired_or_broken(self) -> None:
+    def test_should_be_empty_when_every_login_is_expired_or_broken(self) -> None:
         found = logins(
             login("claude-1", expires=NOW),
             login("claude-2", expires=NOW + YEAR, broken=True),
         )
-        assert recovers(found, agent="claude", now=NOW) is None
+        assert starts(found, agent="claude", now=NOW) == []
 
-    def test_should_be_none_when_only_another_agent_has_a_login(self) -> None:
+    def test_should_be_empty_when_only_another_agent_has_a_login(self) -> None:
         found = logins(login("codex-1", agent="codex", expires=NOW + YEAR))
-        assert recovers(found, agent="claude", now=NOW) is None
+        assert starts(found, agent="claude", now=NOW) == []
 
     def test_should_count_a_login_with_the_most_holders_as_usable(self) -> None:
         full = login("claude-1", expires=NOW + YEAR, holders=["h"] * MAX_HOLDERS)
-        assert recovers(logins(full), agent="claude", now=NOW) == NOW
+        assert starts(logins(full), agent="claude", now=NOW) == [NOW]
 
 
 class TestCheck:
     """Tests for the alert when no login can start a seat."""
 
-    def test_should_pass_when_one_login_is_usable(self) -> None:
+    def test_should_pass_when_more_than_a_few_logins_are_usable(self) -> None:
+        free = [login(f"claude-{i}", expires=NOW + YEAR) for i in range(FEW + 1)]
+        limited = login("limited", expires=NOW + YEAR, limited_until=RESET)
+        found = logins(*free, limited)
+        assert check(found, seats=SEATS, now=NOW) == (0, ["claude logins: usable"])
+
+    def test_should_warn_when_limits_leave_a_few_logins_usable(self) -> None:
+        free = [login(f"claude-{i}", expires=NOW + YEAR) for i in range(FEW)]
         found = logins(
-            login("claude-1", expires=NOW + YEAR, limited_until=RESET),
-            login("claude-2", expires=NOW + YEAR),
+            *free,
+            login("limited-1", expires=NOW + YEAR, limited_until=NOW + 3 * HOUR),
+            login("limited-2", expires=NOW + YEAR, limited_until=RESET),
+            login("broken", expires=NOW + YEAR, broken=True),
         )
-        assert check(found, seats=SEATS, now=NOW) == (True, ["claude logins: usable"])
+        assert check(found, seats=SEATS, now=NOW) == (
+            LOW,
+            [
+                "claude logins: only 2 of 4 usable. The next usage limit resets"
+                " 2027-01-15 09:00 UTC"
+            ],
+        )
+
+    def test_should_pass_when_no_login_is_at_a_limit(self) -> None:
+        found = logins(login("claude-1", expires=NOW + YEAR))
+        assert check(found, seats=SEATS, now=NOW) == (0, ["claude logins: usable"])
 
     def test_should_fail_with_the_earliest_reset_when_all_are_limited(self) -> None:
         found = logins(
@@ -88,7 +109,7 @@ class TestCheck:
             login("claude-2", expires=NOW + YEAR, limited_until=RESET),
         )
         assert check(found, seats=SEATS, now=NOW) == (
-            False,
+            OUTAGE,
             [
                 "claude logins: none usable, so agent and review seats stay stopped."
                 " The first usage limit resets 2027-01-15 09:00 UTC"
@@ -100,13 +121,13 @@ class TestCheck:
             login("claude-1", expires=NOW),
             login("claude-2", expires=NOW + YEAR, limited_until=RESET),
         )
-        passed, lines = check(found, seats=SEATS, now=NOW)
-        assert not passed
+        code, lines = check(found, seats=SEATS, now=NOW)
+        assert code == OUTAGE
         assert lines[0].endswith("resets 2027-01-15 09:00 UTC")
 
     def test_should_pass_and_ask_for_a_token_when_no_login_is_stored(self) -> None:
         assert check({}, seats=SEATS, now=NOW) == (
-            True,
+            0,
             [
                 "claude logins: none usable, so agent and review seats stay stopped."
                 " Each is expired or broken, or none is stored: store a new token"
@@ -121,15 +142,15 @@ class TestCheck:
         assert lines[0].startswith("claude logins: none usable, so review seats ")
 
     def test_should_pass_with_no_seat_of_a_shared_agent(self) -> None:
-        assert check({}, seats={}, now=NOW) == (True, [])
+        assert check({}, seats={}, now=NOW) == (0, [])
 
     def test_should_pass_when_every_login_is_expired_or_broken(self) -> None:
         found = logins(
             login("claude-1", expires=NOW),
             login("claude-2", expires=NOW + YEAR, broken=True),
         )
-        passed, _ = check(found, seats=SEATS, now=NOW)
-        assert passed
+        code, _ = check(found, seats=SEATS, now=NOW)
+        assert code == 0
 
 
 def api(*runs: list[dict]) -> dict[str, dict]:
@@ -146,9 +167,12 @@ def api(*runs: list[dict]) -> dict[str, dict]:
     return bodies
 
 
-def usage(conclusion: str, outage: str = "skipped") -> dict:
-    """A usage check job with the given conclusion and outage step conclusion."""
-    steps = [{"name": STEP, "conclusion": outage}]
+def usage(conclusion: str, outage: str = "skipped", low: str = "skipped") -> dict:
+    """A usage check job with the given conclusion and step conclusions."""
+    steps = [
+        {"name": STEP, "conclusion": outage},
+        {"name": LOW_STEP, "conclusion": low},
+    ]
     return {"name": JOB, "conclusion": conclusion, "steps": steps}
 
 
@@ -156,6 +180,9 @@ OUTAGE_RUN = [usage("failure", outage="failure")]
 # A run that could not read the logins, so the outage step was skipped.
 ERROR_RUN = [usage("failure")]
 PASSED_RUN = [usage("success")]
+LOW_RUN = [usage("success", low="success")]
+# A run that could not post the warning to Slack.
+UNPOSTED_RUN = [usage("failure", low="success")]
 
 
 def posts(now: str, *runs: list[dict]) -> bool:
@@ -181,6 +208,15 @@ class TestLastKind:
 
     def test_should_post_an_outage_after_a_passed_check(self) -> None:
         assert posts("outage", PASSED_RUN, OUTAGE_RUN)
+
+    def test_should_be_low_after_a_check_with_few_usable_logins(self) -> None:
+        assert last_kind(api(LOW_RUN, PASSED_RUN).__getitem__) == "low"
+
+    def test_should_post_an_outage_after_a_low_check(self) -> None:
+        assert posts("outage", LOW_RUN)
+
+    def test_should_post_a_warning_again_when_its_post_failed(self) -> None:
+        assert posts("low", UNPOSTED_RUN, LOW_RUN)
 
     def test_should_look_past_a_run_that_skipped_the_check(self) -> None:
         daily = [
