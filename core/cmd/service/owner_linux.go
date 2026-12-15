@@ -12,6 +12,11 @@
 package service
 
 import (
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
 	"syscall"
 
 	"github.com/synnaxlabs/x/errors"
@@ -21,8 +26,12 @@ import (
 // become makes o the real and effective user and group of the process, and gives it the
 // groups of o, so a process that it starts runs as o too. The saved user stays root,
 // which lets back make the process root again with the ids it had. Each change applies
-// to all threads of the process.
+// to all threads of the process. become returns an error, and changes no id, when a
+// thread of the process holds an ambient capability.
 func (o owner) become() (back func() error, err error) {
+	if err = o.checkAmbient(); err != nil {
+		return nil, err
+	}
 	ruid, euid, suid := unix.Getresuid()
 	rgid, egid, sgid := unix.Getresgid()
 	groups, err := syscall.Getgroups()
@@ -59,4 +68,48 @@ func (o owner) become() (back func() error, err error) {
 		)
 	}
 	return back, nil
+}
+
+// tasks holds a directory for each thread of the process.
+const tasks = "/proc/self/task"
+
+// checkAmbient returns an error when a thread of the process holds an ambient
+// capability. A process that a thread starts keeps the ambient capabilities of the
+// thread while the saved user is root, also when it runs as o.
+func (o owner) checkAmbient() error {
+	threads, err := os.ReadDir(tasks)
+	if err != nil {
+		return errors.Wrap(err, "failed to read the threads of the process")
+	}
+	for _, thread := range threads {
+		status, err := os.ReadFile(filepath.Join(tasks, thread.Name(), "status"))
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return errors.Wrap(err, "failed to read the capabilities of the process")
+		}
+		for line := range strings.Lines(string(status)) {
+			value, ok := strings.CutPrefix(line, "CapAmb:")
+			if !ok {
+				continue
+			}
+			ambient, err := strconv.ParseUint(strings.TrimSpace(value), 16, 64)
+			if err != nil {
+				return errors.Wrapf(
+					err,
+					"failed to read the ambient capabilities %q",
+					value,
+				)
+			}
+			if ambient != 0 {
+				return errors.Newf(
+					"the command holds ambient capabilities, which a process that it "+
+						"starts as %s would keep. Run it with no ambient capabilities",
+					o.name,
+				)
+			}
+		}
+	}
+	return nil
 }

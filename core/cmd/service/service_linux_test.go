@@ -282,6 +282,50 @@ log-file-max-size: 50
 				Expect(ids(unix.Getresgid)).To(Equal([]int{user, gids[1], gids[2]}))
 			})
 
+			It("Should run no function while a thread of the process holds an ambient "+
+				"capability", func() {
+				dir := mkdir()
+				uids := ids(unix.Getresuid)
+				ran := false
+				result := make(chan error, 1)
+				go func() {
+					// The thread ends with this goroutine, and its capabilities with
+					// it.
+					runtime.LockOSThread()
+					result <- func() error {
+						header := unix.CapUserHeader{
+							Version: unix.LINUX_CAPABILITY_VERSION_3,
+						}
+						var data [2]unix.CapUserData
+						if err := unix.Capget(&header, &data[0]); err != nil {
+							return err
+						}
+						data[0].Inheritable |= 1 << unix.CAP_DAC_OVERRIDE
+						if err := unix.Capset(&header, &data[0]); err != nil {
+							return err
+						}
+						if err := unix.Prctl(
+							unix.PR_CAP_AMBIENT,
+							unix.PR_CAP_AMBIENT_RAISE,
+							unix.CAP_DAC_OVERRIDE,
+							0,
+							0,
+						); err != nil {
+							return err
+						}
+						return service.AsOwner(dir, func() error {
+							ran = true
+							return nil
+						})
+					}()
+				}()
+				Eventually(result).Should(Receive(
+					MatchError(ContainSubstring("holds ambient capabilities")),
+				))
+				Expect(ran).To(BeFalse())
+				Expect(ids(unix.Getresuid)).To(Equal(uids))
+			})
+
 			It("Should run the function with the groups of the owner", func() {
 				Expect(service.AsOwner(mkdir(), func() error {
 					Expect(os.Getegid()).ToNot(BeZero())

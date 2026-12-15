@@ -44,8 +44,10 @@ import (
 // On other systems, only the mode bits count.
 //
 // On Linux, AsOwner switches the real and effective ids, so a process that f starts
-// also runs as that user. On macOS and other systems, it switches only the effective
-// ids, and a process that f starts keeps root as its real user.
+// also runs as that user. It returns an error and does not run f when a thread of the
+// process holds an ambient capability, which such a process would keep. On macOS and
+// other systems, it switches only the effective ids, and a process that f starts keeps
+// root as its real user.
 //
 // The whole process is that user until f returns, so AsOwner returns an error, and does
 // not run f, while another call has not returned, as inside the function of that call.
