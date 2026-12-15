@@ -903,13 +903,17 @@ to a writer, and the Core and its other writers go on.
    last valid frame when it is in the newest log, and both header copies of the newest
    log. A failed sync before the stop can leave them only in the page cache. A frame in
    an older log is durable, since the headers of the next log were synced after it. The
-   bytes are equal, so a torn write of them changes nothing (principle 3). Then sync the
-   head in use, and write nothing to it: a crash can zero a disk block that a write
-   touches, and head 1 has no older copy until the first switch. When head 1 passes and
-   log 1 never started (step 4), only head 1 is there to sync. Open then writes both
-   header copies of log 1 and syncs them before the first frame of that log, as a switch
-   does for each later log. A new root, the first open after a conversion (§9), and a
-   first start that a crash stopped before those headers all take this path.
+   bytes are equal, so a torn sector of them changes nothing (principle 3). A crash can
+   still zero a disk block that a write touches (§6, fault 2). So the header copy that
+   fails its check goes first, else the copy at 0, with a sync before the other. The
+   last frame takes the risk of one more append: without its rewrite, one failed sync, a
+   restart, and a power cut lose that frame and each frame after it. Then sync the head
+   in use, and write nothing to it, since head 1 has no older copy until the first
+   switch. When head 1 passes and log 1 never started (step 4), only head 1 is there to
+   sync. Open then writes both header copies of log 1 and syncs them before the first
+   frame of that log, as a switch does for each later log. A new root, the first open
+   after a conversion (§9), and a first start that a crash stopped before those headers
+   all take this path.
 9. Unless the last valid frame is a clean mark or log 1 never started (step 4), where no
    segment is open, write one frame with a Restart at the next 4 KiB boundary and sync.
    When the log is past three quarters and the file of the next log exists at its full
