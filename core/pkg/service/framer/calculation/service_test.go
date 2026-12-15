@@ -446,9 +446,8 @@ var _ = Describe("Calculation", Ordered, func() {
 				_, err := calcSvc.NewWriter(tx).Apply(
 					ctx,
 					record.Key,
-					calcsvc.NewSetAction(calcsvc.SetPayload{
-						Path:  []string{"expression"},
-						Value: fmt.Sprintf("return %s * 3", base.Name),
+					calcsvc.NewSetExpressionAction(calcsvc.SetExpressionPayload{
+						Expression: fmt.Sprintf("return %s * 3", base.Name),
 					}),
 				)
 				return err
@@ -1404,6 +1403,76 @@ var _ = Describe("Calculation", Ordered, func() {
 		)
 
 		It(
+			"Should keep a calculation that another request holds when a request "+
+				"that failed to start closes",
+			func(ctx SpecContext) {
+				healthyBase := createVirtual(ctx, telem.Int64T)
+				brokenBase := createVirtual(ctx, telem.Int64T)
+				healthy := createDouble(ctx, healthyBase)
+				broken := createDouble(ctx, brokenBase)
+				svc := MustSucceed(calculation.OpenService(
+					ctx,
+					calculation.ServiceConfig{
+						DB:           dist.DB,
+						Framer:       dist.Framer,
+						Writer:       writerSvc,
+						Channel:      channelSvc,
+						Calculation:  calcSvc,
+						ChannelGraph: channelGraph,
+						Compile: func(
+							compileCtx context.Context,
+							db *gorp.DB,
+							cfgs ...compiler.Config,
+						) (compiler.Module, error) {
+							mod, err := compiler.Compile(compileCtx, db, cfgs...)
+							if err == nil && cfgs[0].Channel.Key() == broken.Key() {
+								mod.WASM = []byte{1, 2, 3}
+							}
+							return mod, err
+						},
+					},
+				))
+				defer func() { Expect(svc.Close()).To(Succeed()) }()
+				stop := StartRun(svc.Run)
+				defer stop()
+				w := MustSucceed(dist.Framer.OpenWriter(ctx, framer.WriterConfig{
+					Start:          telem.Now(),
+					Keys:           channel.Keys{healthyBase.Key()},
+					ControlSubject: testSubject,
+				}))
+				defer func() { Expect(w.Close()).To(Succeed()) }()
+				s := MustSucceed(dist.Framer.NewStreamer(framer.StreamerConfig{
+					Keys:        channel.Keys{healthy.Key()},
+					SendOpenAck: new(true),
+				}))
+				sCtx, cancel := signal.WithCancel(ctx)
+				defer cancel()
+				_, outlet := confluencetestutil.Attach(s, 1)
+				s.Flow(sCtx)
+				Eventually(outlet.Outlet()).Should(Receive())
+				held := svc.OpenRequestManager()
+				Expect(held.Set(ctx, channel.Keys{healthy.Key()})).To(Succeed())
+				defer func() { Expect(held.Close()).To(Succeed()) }()
+				moved := svc.OpenRequestManager()
+				Expect(moved.Set(ctx, channel.Keys{healthy.Key()})).To(Succeed())
+				Expect(moved.Set(ctx, channel.Keys{broken.Key()})).
+					To(MatchError(ContainSubstring("failed to open calculator")))
+				Expect(moved.Close()).To(Succeed())
+				Expect(
+					w.Write(frame.NewUnary(
+						healthyBase.Key(),
+						telem.NewSeriesV[int64](1, 2),
+					)),
+				).To(BeTrue())
+				var res framer.StreamerResponse
+				Eventually(outlet.Outlet()).Should(Receive(&res))
+				Expect(
+					res.Frame.Get(healthy.Key()).Series[0],
+				).To(MatchSeriesDataV[int64](2, 4))
+			},
+		)
+
+		It(
 			"Should start the waiting request of a calculation that another "+
 				"calculation reads when the calculation is created again",
 			func(ctx SpecContext) {
@@ -1598,9 +1667,8 @@ var _ = Describe("Calculation", Ordered, func() {
 				_, err := calcSvc.NewWriter(tx).Apply(
 					ctx,
 					record.Key,
-					calcsvc.NewSetAction(calcsvc.SetPayload{
-						Path:  []string{"expression"},
-						Value: expression,
+					calcsvc.NewSetExpressionAction(calcsvc.SetExpressionPayload{
+						Expression: expression,
 					}),
 				)
 				return err
@@ -2794,9 +2862,8 @@ var _ = Describe("Calculation", Ordered, func() {
 				Expect(creator.Apply(
 					ctx,
 					calc.Key(),
-					calcsvc.NewSetAction(calcsvc.SetPayload{
-						Path:  []string{"expression"},
-						Value: fmt.Sprintf("return %s * 3", bases[0].Name),
+					calcsvc.NewSetExpressionAction(calcsvc.SetExpressionPayload{
+						Expression: fmt.Sprintf("return %s * 3", bases[0].Name),
 					}),
 				)).To(Succeed())
 				Eventually(changed).Should(Receive())
@@ -2848,9 +2915,8 @@ var _ = Describe("Calculation", Ordered, func() {
 			Expect(creator.Apply(
 				ctx,
 				calcs[0].Key(),
-				calcsvc.NewSetAction(calcsvc.SetPayload{
-					Path:  []string{"expression"},
-					Value: fmt.Sprintf("return %s * 3", bases[0].Name),
+				calcsvc.NewSetExpressionAction(calcsvc.SetExpressionPayload{
+					Expression: fmt.Sprintf("return %s * 3", bases[0].Name),
 				}),
 			)).To(Succeed())
 
@@ -2912,9 +2978,8 @@ var _ = Describe("Calculation", Ordered, func() {
 			Expect(creator.Apply(
 				ctx,
 				calcCh.Key(),
-				calcsvc.NewSetAction(calcsvc.SetPayload{
-					Path:  []string{"expression"},
-					Value: fmt.Sprintf("return %s * 3", baseCh.Name),
+				calcsvc.NewSetExpressionAction(calcsvc.SetExpressionPayload{
+					Expression: fmt.Sprintf("return %s * 3", baseCh.Name),
 				}),
 			)).To(Succeed())
 			Eventually(changed).Should(Receive())
@@ -2981,9 +3046,8 @@ var _ = Describe("Calculation", Ordered, func() {
 			Expect(creator.Apply(
 				ctx,
 				calcs[0].Key(),
-				calcsvc.NewSetAction(calcsvc.SetPayload{
-					Path:  []string{"expression"},
-					Value: fmt.Sprintf("return %s * 3", baseCh2.Name),
+				calcsvc.NewSetExpressionAction(calcsvc.SetExpressionPayload{
+					Expression: fmt.Sprintf("return %s * 3", baseCh2.Name),
 				}),
 			)).To(Succeed())
 

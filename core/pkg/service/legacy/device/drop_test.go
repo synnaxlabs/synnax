@@ -103,7 +103,7 @@ var _ = Describe("DropMigration", func() {
 	exists := func(ctx SpecContext, key device.Key) bool {
 		GinkgoHelper()
 		return MustSucceed(svc.NewRetrieve().
-			Where(device.MatchKeys(key)).
+			Where(gorp.MatchKeys[device.Key, device.Device](key)).
 			Exists(ctx, ddb))
 	}
 	objects := func(ctx SpecContext) []resource.ID {

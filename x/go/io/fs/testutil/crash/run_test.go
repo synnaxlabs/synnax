@@ -236,6 +236,17 @@ var _ = Describe("Run", func() {
 		)
 	})
 
+	Describe("Workload", func() {
+		It("Should stop the workload when a rule breaks", func(ctx SpecContext) {
+			Expect(workloadCause(ctx, false)).
+				To(MatchError(ContainSubstring("broke a rule")))
+		})
+		It("Should not stop an exhaustive workload when a rule breaks",
+			func(ctx SpecContext) {
+				Expect(workloadCause(ctx, true)).To(Succeed())
+			})
+	})
+
 	Describe("Exhaustive", func() {
 		It(
 			"Should check each crash image and list each violation",
@@ -403,6 +414,56 @@ func runAudited(
 		Profile: crash.Strict,
 	})
 	return result, calls, runErr
+}
+
+// workloadCause runs the harness on an engine whose audit fails in each recovery, and
+// returns the cause of the ctx of the workload when the workload closes.
+func workloadCause(ctx context.Context, exhaustive bool) error {
+	GinkgoHelper()
+	var (
+		opened bool
+		calls  int
+		cause  error
+	)
+	_, err := crash.Run(ctx, crash.Config{
+		Open: func(ctx context.Context, fs xfs.FS) (crash.Engine, error) {
+			// The open of the workload changes the disk, so recoveries open before it
+			// returns.
+			workload := !opened
+			opened = true
+			e, err := openPlainLog(plainOpts{})(ctx, fs)
+			if err != nil {
+				return nil, err
+			}
+			if !workload {
+				return audited{
+					Engine: e,
+					err:    errors.New("taco"),
+					fails:  always,
+					calls:  &calls,
+				}, nil
+			}
+			return watched{Engine: e, ctx: ctx, cause: &cause}, nil
+		},
+		Commits:    4,
+		Stride:     1,
+		Profile:    crash.Strict,
+		Exhaustive: exhaustive,
+	})
+	Expect(broke(err)).ToNot(BeZero())
+	return cause
+}
+
+// watched is an engine that records the cause of its ctx when it closes.
+type watched struct {
+	crash.Engine
+	ctx   context.Context
+	cause *error
+}
+
+func (w watched) Close() error {
+	*w.cause = context.Cause(w.ctx)
+	return w.Engine.Close()
 }
 
 // dropFirst is an engine whose every read loses its first record.

@@ -30,7 +30,6 @@ import (
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/control"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
-	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
@@ -79,19 +78,8 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		User:   userSvc,
 		Status: statusSvc,
 	})).RBAC
-	groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{
-		DB:        dist.DB,
-		NameRules: channeltestutil.NameRules(),
-	}))
-	channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
-		Channel: dist.Channel,
-		TS:      dist.Storage.TS,
-		Framer:  dist.Framer,
-		DB:      dist.DB,
-		HostKey: dist.Identity.HostKey,
-		Status:  statusSvc,
-		Group:   groups,
-	}))
+	groups := channeltestutil.OpenGroups(ctx, dist.DB)
+	channelSvc = channeltestutil.OpenService(ctx, dist, statusSvc, groups)
 	calcSvc := MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
 		DB:      dist.DB,
 		Channel: channelSvc,

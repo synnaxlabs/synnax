@@ -35,7 +35,7 @@ func (t *calculationUpdaterTransform) transform(
 	ctx context.Context,
 	req Request,
 ) (framer.StreamerRequest, bool, error) {
-	v := validate.New("streamer.request")
+	v := validate.New()
 	validateUntimed(v, req.Keys, req.UntimedKeys)
 	if err := v.Error(); err != nil {
 		return framer.StreamerRequest{}, false, err
