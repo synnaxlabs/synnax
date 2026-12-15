@@ -1524,8 +1524,8 @@ func (w *logWriter) flush() error {
 // starts to close, close only closes the files, and returns ErrDBClosed. After a sync
 // with every sample committed, the clock keeps the stretch of w for the next session. A
 // writer that is not broken and does not write its clock first commits the samples that
-// its last commit asked to store.
-func (w *logWriter) close(broken bool) error {
+// its last commit asked to store. It reports its history changes on ctx.
+func (w *logWriter) close(ctx context.Context, broken bool) error {
 	if !w.e.appends.enter() {
 		return errors.Join(ErrDBClosed, w.closeFiles())
 	}
@@ -1535,10 +1535,10 @@ func (w *logWriter) close(broken bool) error {
 	}
 	err := w.failed
 	if err == nil && !broken && w.stamps != nil {
-		err = w.commitAsked()
+		err = w.commitAsked(ctx)
 	}
 	err = errors.Join(err, w.sealEmpty())
-	err = errors.Join(err, w.syncWith(context.Background(), false))
+	err = errors.Join(err, w.syncWith(ctx, false))
 	// A writer that does not write its clock has no stretch to keep.
 	var kept state.Stretch
 	if err == nil && w.samples == 0 && w.stamps == nil {
@@ -1554,7 +1554,7 @@ func (w *logWriter) close(broken bool) error {
 // far as the clock stamps them, for a writer that does not write its clock. Its sync
 // does not wait for the stamps of the clock. It then drops every other sample, and
 // reports the asked samples that it drops.
-func (w *logWriter) commitAsked() error {
+func (w *logWriter) commitAsked(ctx context.Context) error {
 	asks := false
 	for _, lk := range w.keys {
 		lk.ranges = lk.ranges[:lk.asked]
@@ -1562,7 +1562,7 @@ func (w *logWriter) commitAsked() error {
 	}
 	var err error
 	if asks {
-		_, _, err = w.commitWith(context.Background(), nil, false)
+		_, _, err = w.commitWith(ctx, nil, false)
 	}
 	w.dropHeld()
 	return err

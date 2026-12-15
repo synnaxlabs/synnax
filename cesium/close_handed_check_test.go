@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	xerrors "github.com/synnaxlabs/x/errors"
+	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -147,6 +148,67 @@ var _ = Describe("Check: a history handler beside the close of the last holder o
 		})
 	}
 })
+
+var _ = DescribeTable("Check: the history change of the samples that a close stores",
+	func(ctx SpecContext, opts ...cesium.Option) {
+		db := mustOpenDBOnFS(ctx, xfs.NewMem(), opts...)
+		index, data := GenerateChannelKey(), GenerateChannelKey()
+		createWithIndex(ctx, db, index, data, telem.Int64T)
+		open := func(start telem.TimeStamp, keys ...cesium.ChannelKey) *cesium.Writer {
+			GinkgoHelper()
+			return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: keys,
+				Clock:    index,
+				Start:    start,
+			}))
+		}
+		later := []cesium.ChannelKey{index, data}
+		lw := open(30*telem.SecondTS, later...)
+		MustSucceed2(lw.Write(ctx, telem.MultiFrame(later, []telem.Series{
+			telem.NewSeriesSecondsTSV(30, 31),
+			telem.NewSeriesV[int64](8, 9),
+		}), nil))
+		MustSucceed2(lw.Commit(ctx, nil))
+		Expect(lw.Close(ctx)).To(Succeed())
+		clock := open(10*telem.SecondTS, index)
+		stamp := func(seconds ...telem.TimeStamp) {
+			GinkgoHelper()
+			MustSucceed2(clock.Write(ctx, telem.UnaryFrame(
+				index,
+				telem.NewSeriesSecondsTSV(seconds...),
+			), nil))
+			MustSucceed2(clock.Commit(ctx, nil))
+			Expect(clock.Sync(ctx)).To(Succeed())
+		}
+		stamp(10)
+		w := open(10*telem.SecondTS, data)
+		MustSucceed2(w.Write(ctx, telem.UnaryFrame(
+			data,
+			telem.NewSeriesV[int64](1, 2, 3),
+		), nil))
+		MustSucceed2(w.Commit(ctx, nil))
+		stamp(11, 12)
+		var (
+			keys    []cesium.ChannelKey
+			callers []any
+		)
+		DeferCleanup(db.OnHistoryChange(
+			func(changeCtx context.Context, c cesium.HistoryChange) {
+				keys = append(keys, c.Key)
+				callers = append(callers, changeCtx.Value(closeCaller{}))
+			},
+		))
+		Expect(w.Close(context.WithValue(ctx, closeCaller{}, "close"))).To(Succeed())
+		Expect(keys).To(Equal([]cesium.ChannelKey{data}))
+		Expect(callers).To(Equal([]any{"close"}))
+		Expect(clock.Close(ctx)).To(Succeed())
+	},
+	Entry("should arrive on the ctx of the close on the old layout"),
+	Entry(
+		"should arrive on the ctx of the close on the pointer log layout",
+		cesium.WithPointerLog(),
+	),
+)
 
 // closeCaller is the ctx key that marks the ctx of the close under test.
 type closeCaller struct{}
