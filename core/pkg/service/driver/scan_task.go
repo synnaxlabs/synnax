@@ -280,6 +280,11 @@ func (t *ScanTask) Exec(ctx context.Context, cmd task.Command) error {
 	return t.commands.Exec(ctx, cmd)
 }
 
+// Run implements Task. It also waits for the commands of a Stop that returned early.
+func (t *ScanTask) Run(ctx context.Context) error {
+	return errors.Combine(t.Runner.Run(ctx), t.commands.Run(ctx))
+}
+
 // Stop implements Task. It also cancels the commands of the Scanner and waits for them
 // to return.
 func (t *ScanTask) Stop(ctx context.Context) error {

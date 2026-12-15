@@ -92,6 +92,9 @@ type taskRun struct {
 // errTaskStopped is the cause of a task Run that the Driver stops.
 var errTaskStopped = errors.New("task stopped")
 
+// errStopTimeout is the cause of the stop of a task that takes longer than StopTimeout.
+var errStopTimeout = errors.New("the stop limit of the tasks ended")
+
 // stop stops the task of i, then cancels its Run and waits for it to return. It returns
 // the cause of ctx when ctx ends first.
 func (i instance) stop(ctx context.Context) error {
@@ -873,7 +876,9 @@ func (d *Driver) deploy(
 			return errors.Combine(err, discard(ctx, newTask))
 		}
 		if replaced {
-			if err := old.stop(ctx); err != nil {
+			// TaskTimeout limits only the build. The new instance must not start while
+			// the old one still holds its resources.
+			if err := old.stop(runCtx); err != nil {
 				d.cfg.L.Error("failed to stop replaced task",
 					zap.Stringer("task", t),
 					zap.Error(err),
@@ -963,6 +968,8 @@ func (d *Driver) release(ctx context.Context, key task.Key) bool {
 // When ctx ends first, it returns an error that names the tasks that did not stop. Call
 // it after Run returns.
 func (d *Driver) StopTasks(ctx context.Context) error {
+	ctx, cancel := context.WithTimeoutCause(ctx, d.cfg.StopTimeout, errStopTimeout)
+	defer cancel()
 	d.mu.Lock()
 	instances := d.mu.instances
 	d.mu.instances = make(map[task.Key]instance)
