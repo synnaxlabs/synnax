@@ -55,7 +55,9 @@ func newCoreRackNode(
 		Embedded:     true,
 		Integrations: []rack.Integration{integration},
 	})).To(Succeed())
-	storeLegacyDevices(ctx, node.DB, coreRack.Key, devices...)
+	if len(devices) > 0 {
+		storeLegacyDevices(ctx, node.DB, coreRack.Key, devices...)
+	}
 	return node, coreRack
 }
 

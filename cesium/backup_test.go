@@ -1004,3 +1004,47 @@ var _ = Describe("Meta backup", func() {
 		})
 	})
 })
+
+var _ = Describe("IsEntry", func() {
+	DescribeTable("Should hold for each entry of the root of a database",
+		func(ctx SpecContext, opts ...cesium.Option) {
+			fs := xfs.NewMem()
+			db := MustSucceed(cesium.Open(ctx, "", append(opts, cesium.WithFS(fs))...))
+			stop := StartRun(db.Run)
+			Expect(db.CreateChannel(ctx, metaIndexCh, metaDataCh, metaAddedCh)).
+				To(Succeed())
+			Expect(db.Delete([]cesium.ChannelKey{metaAddedCh.Key})).To(Succeed())
+			stop()
+			Expect(db.Close()).To(Succeed())
+			entries := MustSucceed(fs.List(""))
+			Expect(len(entries)).To(BeNumerically(">", 2))
+			for _, entry := range entries {
+				Expect(cesium.IsEntry(entry.Name())).To(BeTrue(), entry.Name())
+			}
+		},
+		Entry("of the old layout"),
+		Entry("of the pointer log layout", cesium.WithPointerLog()),
+	)
+
+	DescribeTable(
+		"Should hold for a name that a restore or an older Core leaves",
+		func(name string) { Expect(cesium.IsEntry(name)).To(BeTrue()) },
+		Entry("staged channels", cesium.OrphansDir),
+		Entry("channels that an undo set aside", cesium.OrphansDir+"-1797223944"),
+		Entry("a channel that waits for removal", "4-DELETE-123"),
+		Entry(
+			"a file of an undone pointer log layout",
+			"0000000000000001.head.1.undone",
+		),
+	)
+
+	DescribeTable("Should not hold for another name",
+		func(name string) { Expect(cesium.IsEntry(name)).To(BeFalse()) },
+		Entry("no name", ""),
+		Entry("a directory of the file system", "lost+found"),
+		Entry("the key-value store", "kv"),
+		Entry("a file of a person", "notes.txt"),
+		Entry("a directory that starts like a channel", "2026-photos"),
+		Entry("a directory that starts like channels set aside", "orphaned-photos"),
+	)
+})

@@ -77,7 +77,7 @@ class TestProcess:
         assert "--username admin --password pw" in args
         assert "--secure=false" in args
         assert "--state-file " in args
-        assert "--disable-integrations ni" in args
+        assert ("--disable-integrations ni" in args) == (sys.platform != "darwin")
         assert "--ca-cert" not in args
 
     def test_ca_cert(self, binary: Path, tmp_path: Path) -> None:

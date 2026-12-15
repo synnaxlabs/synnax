@@ -267,6 +267,16 @@ TEST_F(TareTests, InvalidChannelKey) {
     ASSERT_OCCURRED_AS(tare.tare(tare_args), x::errors::VALIDATION);
 }
 
+/// @brief it should tare no channel when a tare request names an invalid channel.
+TEST_F(TareTests, InvalidChannelKeyTaresNothing) {
+    Tare tare(channels);
+    x::json::json::object_t tare_args = {{"keys", {1, 999}}};
+    ASSERT_OCCURRED_AS(tare.tare(tare_args), x::errors::VALIDATION);
+    ASSERT_NIL(tare.transform(frame));
+    ASSERT_EQ(frame.at<double>(1, 0), 10.0);
+    ASSERT_EQ(frame.at<double>(1, 1), 20.0);
+}
+
 /// @brief it should correctly apply a linear scale to a channel
 TEST(ScaleTests, LinearScale) {
     Scale scale;

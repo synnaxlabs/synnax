@@ -62,8 +62,9 @@ type Config struct {
 	// [OPTIONAL]
 	Bounds Bounds
 	// OpenPointers is the number of durable pointers of the open segments that no
-	// writer holds past which a switch seals the ones with the most pointers. Zero
-	// takes 16 MiB of the 36-byte pointer records of a head.
+	// writer holds, of keys with no live delete intent, past which a switch seals the
+	// ones with the most pointers. Zero takes 16 MiB of the 36-byte pointer records of
+	// a head.
 	//
 	// [OPTIONAL]
 	OpenPointers int
@@ -114,7 +115,7 @@ func (b Bounds) orDefault() Bounds {
 // validate returns an error that wraps validate.ErrValidation when a field of c is not
 // set.
 func (c Config) validate() error {
-	v := validate.New("state.Config")
+	v := validate.New()
 	v.Ternary("versions", !c.Versions.Contains(c.Version), "must hold version")
 	v.NotNil("append", c.Append)
 	v.NotNil("executor", c.Executor)

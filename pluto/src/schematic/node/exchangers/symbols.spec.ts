@@ -1,0 +1,331 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import type { schematic } from "@synnaxlabs/client";
+import type { location } from "@synnaxlabs/x";
+import { describe, expect, it } from "vitest";
+
+import { Node } from "@/schematic/node";
+import { Exchangers } from "@/schematic/node/exchangers";
+
+/**
+ * OLD are the exchangers that drew before this family, the size of the box each had,
+ * in pixels, and each handle it had then, keyed as before, with the side its port
+ * leaves now. The tubes of the U tube leave the top and bottom of its head, not its
+ * end, as the tubes of Pluto's M exchanger did.
+ */
+const OLD: Array<
+  [
+    name: string,
+    width: number,
+    height: number,
+    handles: Array<[string, location.Outer]>,
+  ]
+> = [
+  [
+    "heat_exchanger_general",
+    52.8,
+    52.8,
+    [
+      ["1", "left"],
+      ["2", "right"],
+      ["3", "top"],
+      ["4", "bottom"],
+    ],
+  ],
+  [
+    "heat_exchanger_m",
+    52.8,
+    52.8,
+    [
+      ["1", "top"],
+      ["2", "bottom"],
+      ["3", "top"],
+      ["4", "bottom"],
+      ["5", "left"],
+    ],
+  ],
+  [
+    "heat_exchanger_straight_tube",
+    159.2,
+    38.4,
+    [
+      ["1", "top"],
+      ["2", "bottom"],
+      ["3", "top"],
+      ["4", "bottom"],
+      ["5", "left"],
+      ["6", "right"],
+    ],
+  ],
+];
+/** NEW are the exchangers this family adds. */
+const NEW = [
+  "heat_exchanger_floating_head",
+  "heat_exchanger_plate",
+  "heat_exchanger_plate_fin",
+  "heat_exchanger_spiral",
+  "heat_exchanger_kettle",
+  "heat_exchanger_coil",
+  "heat_exchanger_jacketed",
+  "heat_exchanger_pipe_in_pipe",
+  "heat_exchanger_air_cooled",
+  "heat_exchanger_ambient_vaporizer",
+];
+const NAMES = [...OLD.map(([name]) => name), ...NEW];
+/** FAN is the air cooler, the one exchanger that runs. */
+const FAN = "heat_exchanger_air_cooled";
+const STILL = NAMES.filter((name) => name !== FAN);
+/** SHAPES is the most shapes that an exchanger draws. */
+const SHAPES = 12;
+
+const specOf = (name: string): schematic.symbol.Spec => {
+  const spec = Node.BUILTINS.get(name);
+  if (spec == null) throw new Error(`expected a spec for ${name}`);
+  return spec;
+};
+
+const handle = (spec: schematic.symbol.Spec, key: string): schematic.symbol.Handle => {
+  const found = spec.handles.find((h) => h.key === key);
+  if (found == null) throw new Error(`expected handle ${key}`);
+  return found;
+};
+
+const lookOf = (spec: schematic.symbol.Spec, key: string): schematic.symbol.Look => {
+  const look = spec.looks.find((l) => l.key === key);
+  if (look == null) throw new Error(`expected the look ${key}`);
+  return look;
+};
+
+const parse = (spec: schematic.symbol.Spec): Document =>
+  new DOMParser().parseFromString(spec.drawing.markup, "image/svg+xml");
+
+describe("Exchangers", () => {
+  it("should list each exchanger in its group, in the board's order", () => {
+    expect(Exchangers.GROUP.symbols).toEqual([
+      "heat_exchanger_general",
+      "heat_exchanger_m",
+      "heat_exchanger_straight_tube",
+      "heat_exchanger_floating_head",
+      "heat_exchanger_plate",
+      "heat_exchanger_plate_fin",
+      "heat_exchanger_spiral",
+      "heat_exchanger_kettle",
+      "heat_exchanger_coil",
+      "heat_exchanger_jacketed",
+      "heat_exchanger_pipe_in_pipe",
+      "heat_exchanger_air_cooled",
+      "heat_exchanger_ambient_vaporizer",
+    ]);
+    expect(Object.keys(Exchangers.BUILTINS).sort()).toEqual([...NAMES].sort());
+    expect(Object.keys(Exchangers.NAMES).sort()).toEqual([...NAMES].sort());
+  });
+
+  it("should leave no heat exchanger in the process group", () => {
+    const process = Node.GROUPS.find((g) => g.key === "process");
+    expect(process?.symbols.filter((name) => name.startsWith("heat_"))).toEqual([]);
+  });
+
+  it.each([
+    ["heat_exchanger_general", "General", "General heat exchanger"],
+    ["heat_exchanger_m", "U tube", "U tube heat exchanger"],
+    [
+      "heat_exchanger_straight_tube",
+      "Fixed tube sheet",
+      "Fixed tube sheet heat exchanger",
+    ],
+  ] as const)("should name %s for the exchanger it draws", (key, name, label) => {
+    expect(Exchangers.NAMES[key]).toEqual({ name, label });
+  });
+
+  describe.each(NAMES)("%s", (name) => {
+    const spec = specOf(name);
+
+    it("should draw its media and the walls that hold them in the node color", () => {
+      // The vaporizer's medium fills only its passages, which are strokes.
+      if (name !== "heat_exchanger_ambient_vaporizer")
+        expect(lookOf(spec, "solid")).toEqual({
+          key: "solid",
+          part: "solid",
+          fill: { type: "node" },
+        });
+      expect(lookOf(spec, "wall")).toEqual({
+        key: "wall",
+        part: "wall",
+        stroke: { type: "node" },
+      });
+    });
+
+    it("should draw in pixels, with strokes that keep their width", () => {
+      expect(spec.scale).toBe(1);
+      expect(spec.strokeScaled).toBe(false);
+    });
+
+    it("should keep each handle on the edge of its box or inside it", () => {
+      for (const { position } of spec.handles) {
+        expect(position.x).toBeGreaterThanOrEqual(0);
+        expect(position.x).toBeLessThanOrEqual(1);
+        expect(position.y).toBeGreaterThanOrEqual(0);
+        expect(position.y).toBeLessThanOrEqual(1);
+      }
+    });
+
+    it("should keep every part still", () => {
+      expect(spec.looks.filter((l) => l.motion != null)).toEqual([]);
+    });
+
+    it(`should draw in at most ${SHAPES} shapes, with no mask or clip path`, () => {
+      const svg = parse(spec);
+      expect(svg.querySelectorAll("path, circle, rect, line, polygon")).toSatisfy(
+        (shapes: NodeListOf<Element>) => shapes.length <= SHAPES,
+      );
+      expect(svg.querySelectorAll("mask, clipPath, [mask], [clip-path]")).toHaveLength(
+        0,
+      );
+    });
+  });
+
+  describe.each(STILL)("%s", (name) => {
+    it("should show no state and take no command or click", () => {
+      const spec = specOf(name);
+      expect(spec.states).toEqual([]);
+      expect(spec.commands).toEqual([]);
+      expect(spec.interactions).toEqual([]);
+    });
+  });
+
+  describe(FAN, () => {
+    const spec = specOf(FAN);
+
+    it("should start and stop its fan as a pump does", () => {
+      expect(spec.states.map((s) => s.key)).toEqual(["active"]);
+      expect(spec.commands.map((c) => c.name)).toEqual(["Stop", "Start"]);
+      expect(spec.interactions).toEqual([
+        { type: "next", key: "click", commands: ["deactivate", "activate"] },
+      ]);
+    });
+
+    it("should light its fan's blades while it runs", () => {
+      expect(lookOf(spec, "rotor")).toEqual({
+        key: "rotor",
+        part: "rotor",
+        when: { type: "equals", state: "active", values: [1] },
+        stroke: { type: "color", value: { type: "fixed", value: expect.anything() } },
+      });
+      expect(spec.parts).toContainEqual({
+        key: "rotor",
+        name: "Rotor",
+        selectors: [".pluto-exchanger__rotor"],
+      });
+    });
+  });
+
+  describe.each(OLD)("%s", (name, width, height, handles) => {
+    const spec = specOf(name);
+    const sized = Exchangers.SIZED[name as keyof typeof Exchangers.SIZED];
+
+    it("should keep the key of each handle it had", () => {
+      expect(spec.handles.map(({ key, orientation }) => [key, orientation])).toEqual(
+        handles,
+      );
+    });
+
+    it("should keep the box it had before it drew from code", () => {
+      expect(sized.frame).toEqual({ dimensions: { width, height } });
+      expect(sized.draw()).toBe(spec);
+      expect(sized.draw(new Map([["1", 20]]), 2)).toBe(spec);
+    });
+
+    it("should keep its center where the middle of its old box was", () => {
+      const placed = Node.Custom.placeInFrame({ spec, frame: sized.frame });
+      if (placed == null)
+        throw new Error("expected the exchanger to draw in its frame");
+      const { frame, inset } = placed;
+      const drawn = {
+        width: frame.width - inset.left - inset.right,
+        height: frame.height - inset.top - inset.bottom,
+      };
+      expect(inset.left + drawn.width / 2).toBeCloseTo(width / 2, 6);
+      expect(inset.top + drawn.height / 2).toBeCloseTo(height / 2, 6);
+    });
+  });
+
+  it.each(NEW)("should draw %s at its own size, with no frame", (name) => {
+    expect(Object.hasOwn(Exchangers.SIZED, name)).toBe(false);
+  });
+
+  describe("heat_exchanger_m", () => {
+    const spec = specOf("heat_exchanger_m");
+
+    it("should take the tube side in on the right, as Pluto's M exchanger did", () => {
+      expect(handle(spec, "1").position.x).toBeGreaterThan(0.5);
+      expect(handle(spec, "2").position.x).toBe(handle(spec, "1").position.x);
+      expect(handle(spec, "1").position.y).toBe(0);
+      expect(handle(spec, "2").position.y).toBe(1);
+    });
+
+    it("should put handle 5 at the apex of the shell's far end", () => {
+      expect(handle(spec, "5").position).toEqual({ x: 0, y: 0.5 });
+    });
+  });
+
+  describe("heat_exchanger_straight_tube", () => {
+    const spec = specOf("heat_exchanger_straight_tube");
+
+    it("should put 1 on the front head, 4 on the rear one, and 2 and 3 between", () => {
+      const xs = ["1", "2", "3", "4"].map((key) => handle(spec, key).position.x);
+      expect(xs).toEqual([...xs].sort((a, b) => a - b));
+      expect(xs[0]).toBeLessThan(0.25);
+      expect(xs[3]).toBeGreaterThan(0.75);
+    });
+
+    it("should put 5 and 6 at the apex of each head, on its axis", () => {
+      expect(handle(spec, "5").position).toEqual({ x: 0, y: 0.5 });
+      expect(handle(spec, "6").position).toEqual({ x: 1, y: 0.5 });
+    });
+  });
+
+  describe("heat_exchanger_plate", () => {
+    const spec = specOf("heat_exchanger_plate");
+
+    it("should take all four ports on the frame plate, from the left", () => {
+      const ports = spec.handles.map(({ key, orientation, position }) => ({
+        key,
+        orientation,
+        x: position.x,
+      }));
+      expect(ports.map(({ key }) => key)).toEqual(["1", "2", "3", "4"]);
+      expect(new Set(ports.map(({ x }) => x)).size).toBe(1);
+      expect(ports.every(({ orientation }) => orientation === "left")).toBe(true);
+    });
+
+    it("should center a flange pair on each port", () => {
+      const { markup } = spec.drawing;
+      const grounds = parse(spec).querySelectorAll('path[fill="var(--pluto-gray-l0)"]');
+      const seams = grounds[grounds.length - 1].getAttribute("d") ?? "";
+      const height = Number(/viewBox="0 0 [\d.]+ ([\d.]+)"/.exec(markup)?.[1]);
+      const shift = Number(/translate\([\d.]+ ([\d.]+)\)/.exec(markup)?.[1]);
+      const tops = [...seams.matchAll(/M-?[\d.]+ (-?[\d.]+)/g)].map(([, y]) => +y);
+      const ports = spec.handles.map((h) => h.position.y * height - shift);
+      expect(tops).toHaveLength(4);
+      // Each seam stands 3 pixels out of each wall of its pipe, which is 10 wide.
+      tops.forEach((top, i) => expect(ports[i] - top).toBeCloseTo(8, 1));
+    });
+  });
+
+  it.each([
+    ["heat_exchanger_spiral", ["1", "2", "3", "4"]],
+    ["heat_exchanger_coil", ["1", "2", "3", "4"]],
+    ["heat_exchanger_kettle", ["1", "2", "3", "4", "5"]],
+    ["heat_exchanger_plate_fin", ["1", "2", "3", "4", "5", "6"]],
+    ["heat_exchanger_ambient_vaporizer", ["1", "2"]],
+  ])("should give %s a handle at each of its ports", (name, keys) => {
+    expect(specOf(name).handles.map((h) => h.key)).toEqual(keys);
+  });
+});

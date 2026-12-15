@@ -89,7 +89,7 @@ func (w WriterConfig) domain() telem.TimeRange {
 }
 
 func (w WriterConfig) Validate() error {
-	v := validate.New("domain.writer_config")
+	v := validate.New()
 	v.Ternary(
 		"end",
 		!w.End.IsZero() && w.End.Before(w.Start),

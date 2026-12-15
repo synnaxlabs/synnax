@@ -372,9 +372,10 @@ x::errors::Error Drainer::drain(
                      << reader->header.subject.name << " for cluster "
                      << reader->header.cluster << ", not " << this->cfg.cluster;
         reader.reset();
-        if (const auto rm_err = this->cfg.spool->remove(key)) return rm_err;
+        const auto rm_err = this->cfg.spool->remove(key);
+        if (rm_err && this->cfg.spool->is_closed(key)) return rm_err;
         this->count(&Losses::segments, 1);
-        return x::errors::NIL;
+        return rm_err;
     }
     auto header = reader->header;
     std::optional<synnax::framer::Writer> writer;
