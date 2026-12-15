@@ -32,9 +32,9 @@ extern "C" {
 /// path to a PEM file that verifies the Core's certificate, and NULL or empty uses the
 /// system trust store. A ca_cert with secure=0 is a validation error. max_retries is
 /// the most times to retry a request that fails to reach the Core, when the Core lists
-/// the request as safe to send again; 0 takes the default of 3, and the open itself is
-/// not retried. clock_skew_threshold<=0 takes the Config default. NULL host falls back
-/// to localhost, port 0 to 9090. A non-empty api_key logs in with that key, and a
+/// the request as safe to send again; 0 takes the Config default, and the open itself
+/// is not retried. clock_skew_threshold<=0 takes the Config default. NULL host falls
+/// back to localhost, port 0 to 9090. A non-empty api_key logs in with that key, and a
 /// username or password given with it is a validation error. Without a key, NULL
 /// username/password fall back to synnax/seldon. On success writes the handle to
 /// *out_client and returns 0.
