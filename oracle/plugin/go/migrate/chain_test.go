@@ -1507,7 +1507,7 @@ Board struct {
 				"var maybe *[2]Item",
 				"maybe = new([2]Item)",
 				"for i, v := range old.Maybe {",
-				"var pair [2]Item",
+				"var pair Pair",
 				"for i, v := range old.Pair {",
 			},
 			[]string{"lo.", "samber/lo"},
@@ -1544,6 +1544,237 @@ Members = Member[3]
 				"migrated[i] = nv",
 			},
 			[]string{"lo.", "samber/lo"},
+		),
+		Entry("migrates a distinct fixed-size array field through its own type",
+			"board",
+			`Item struct {
+	name string
+
+	@go marshal
+}
+
+Pair Item[2]
+
+Board struct {
+	key uuid @key
+	pair Pair
+	maybe Pair?
+
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+	color string
+
+	@go marshal
+}
+
+Pair Item[2]
+
+Board struct {
+	key uuid @key
+	pair Pair
+	maybe Pair?
+
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+	color string
+}
+
+Pair Item[2]
+
+Board struct {
+	key uuid @key
+	pair Pair
+	maybe Pair?
+
+}
+`,
+			true,
+			[]string{
+				"var pair Pair",
+				"for i, v := range old.Pair {",
+				"var maybe *Pair",
+				"maybe = new(Pair)",
+				"for i, v := range old.Maybe {",
+			},
+			[]string{"*[2]Item", "lo."},
+		),
+		Entry("migrates a distinct of a fixed-size array element-wise",
+			"member",
+			`Member struct {
+	name string
+
+	@go marshal
+}
+Members Member[3]
+`,
+			`Member struct {
+	name string
+	role string
+
+	@go marshal
+}
+Members Member[3]
+`,
+			`Member struct {
+	name string
+	role string
+}
+Members Member[3]
+`,
+			true,
+			[]string{
+				"func autoMigrateMembers",
+				"var migrated Members",
+				"nv, err := MigrateMember(ctx, v)",
+				"migrated[i] = nv",
+			},
+			[]string{"lo."},
+		),
+		Entry("converts the enum elements of a fixed-size array without an error",
+			"board",
+			`Mode enum {
+	a = "a"
+}
+
+Modes = Mode[2]
+
+Board struct {
+	key uuid @key
+	modes map<string, Modes>
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Mode enum {
+	a = "a"
+}
+
+Modes = Mode[2]
+
+Board struct {
+	key uuid @key
+	modes map<string, Modes>
+	color string
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Mode enum {
+	a = "a"
+}
+
+Modes = Mode[2]
+
+Board struct {
+	key uuid @key
+	modes map<string, Modes>
+	color string
+}
+`,
+			true,
+			[]string{
+				"func autoMigrateModes(_ context.Context",
+				"var migrated Modes",
+				"migrated[i] = Mode(v)",
+			},
+			[]string{"lo.", "nv, err := Mode"},
+		),
+		Entry("casts an alias of a fixed-size array whose size changes",
+			"member",
+			`Member struct {
+	name string
+
+	@go marshal
+}
+Members = Member[3]
+`,
+			`Member struct {
+	name string
+	role string
+
+	@go marshal
+}
+Members = Member[2]
+`,
+			`Member struct {
+	name string
+	role string
+}
+Members = Member[2]
+`,
+			true,
+			[]string{"return Members(old), nil"},
+			[]string{"migrated[i]", "lo."},
+		),
+		Entry("leaves a fixed-size array field whose size changes to the hand-written "+
+			"migration",
+			"board",
+			`Item struct {
+	name string
+
+	@go marshal
+}
+
+Pair = Item[2]
+
+Board struct {
+	key uuid @key
+	items Item[2]
+	pair Pair
+
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+	color string
+
+	@go marshal
+}
+
+Pair = Item[]
+
+Board struct {
+	key uuid @key
+	items Item[3]
+	pair Pair
+
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+	color string
+}
+
+Pair = Item[]
+
+Board struct {
+	key uuid @key
+	items Item[3]
+	pair Pair
+
+}
+`,
+			true,
+			[]string{"func autoMigrateBoard("},
+			[]string{"old.Items", "old.Pair"},
 		),
 		Entry("migrates the union elements of an alias-of-array element-wise",
 			"board",
@@ -2766,6 +2997,28 @@ Node struct {
 		))
 		Expect(content).ToNot(ContainSubstring("lo."))
 	})
+
+	It("Should require a hand-written step when a moved fixed-size array resizes",
+		func() {
+			const fixed = `
+Node struct {
+	key uuid @key
+	entries shared.Entry[3]
+`
+			content := MustSucceed(generateMove(types, types+`
+Node struct {
+	key uuid @key
+	entries Entry[2]
+
+	@go marshal
+	@go migrate
+}
+`, fixed+"\n\t@go marshal\n\t@go migrate\n}\n", fixed+"}\n"))
+			Expect(content).To(ContainSubstring(
+				"entries, err := migrateNodeEntries(ctx, old.Entries)",
+			))
+			Expect(content).ToNot(ContainSubstring("for i, v := range old.Entries"))
+		})
 
 	It("Should copy a moved type nested in a moved struct", func() {
 		content := MustSucceed(generateMove(types, nodeV0, nodeV1, live))

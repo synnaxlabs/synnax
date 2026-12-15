@@ -654,6 +654,7 @@ func (c *collector) structFuncFromForms(
 		// record, a leaf primitive Go cannot cast across — has no copy that
 		// type-checks; the hand-written migration carries it.
 		if oldField.Optional != newField.Optional ||
+			c.sizeMismatch(oldField.Type, newField.Type) ||
 			c.unionMismatch(oldField.Type, newField.Type) ||
 			c.declarationMismatch(oldField.Type, newField.Type) ||
 			c.castMismatch(oldField.Type, newField.Type) {
@@ -906,13 +907,24 @@ func (c *collector) sameShapeVisiting(
 	return false
 }
 
+// sizeMismatch reports whether a field's old and new types are arrays of different
+// fixed sizes, or a fixed-size array and a slice.
+func (c *collector) sizeMismatch(oldRef, newRef resolution.TypeRef) bool {
+	return !equalSize(arrays.Size(oldRef, c.oldTable), arrays.Size(newRef, c.newTable))
+}
+
+// equalSize reports whether two array sizes are equal, with nil for a slice.
+func equalSize(a, b *int64) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
+}
+
 // sameSize reports whether two array references have the same fixed size, or are both
 // slices.
 func sameSize(a, b resolution.TypeRef) bool {
-	if a.ArraySize == nil || b.ArraySize == nil {
-		return a.ArraySize == b.ArraySize
-	}
-	return *a.ArraySize == *b.ArraySize
+	return equalSize(a.ArraySize, b.ArraySize)
 }
 
 func sameEnumValues(a, b resolution.EnumForm) bool {
@@ -1198,9 +1210,22 @@ func (c *collector) sliceFunc(
 			Kind: "cast",
 		}
 	}
+	oldSize := typeArraySize(typ, c.oldTable)
+	var newSize *int64
+	if newT, ok := c.newCounterpart(typ); ok {
+		newSize = typeArraySize(newT, c.newTable)
+	}
+	// Go cannot convert a fixed-size array to another size or to a slice, so the
+	// cast fails the build instead of a copy that panics or pads with zero values.
+	if oldSize != nil && !equalSize(oldSize, newSize) {
+		return funcData{
+			GoName: goName, OldTypeName: oldTypeName, NewTypeName: newTypeName,
+			Kind: "cast",
+		}
+	}
 	td, hasDiff := c.diff[elemResolved.QualifiedName]
 	needsMigration := hasDiff && td.Kind != schemadiff.TypeUnchanged
-	fixed := fixedArray(typ, c.oldTable)
+	fixed := oldSize != nil
 	if needsMigration || c.hasOracleDefinedFields(elemResolved) {
 		c.usesLo = c.usesLo || !fixed
 		return funcData{
@@ -1253,9 +1278,14 @@ func (c *collector) classifyField(
 		return classification{inline: accessor}
 	}
 	if elemRef, ok := arrayBaseRef(resolved, c.oldTable); ok {
-		return c.classifySlice(
+		cls := c.classifySlice(
 			elemRef, accessor, goName, arrays.Size(ref, c.oldTable), isOptional,
 		)
+		// A pointer to a distinct type is not a pointer to its base array.
+		if cls.step.Kind == "arrayMigrate" && len(ref.TypeArgs) == 0 {
+			cls.step.Type = c.resolveNewTypeName(resolved)
+		}
+		return cls
 	}
 	if !c.isOracleDefined(resolved) {
 		return classification{inline: accessor}
@@ -1667,16 +1697,16 @@ func arrayBaseRef(
 	return arrayBaseRef(target, table)
 }
 
-// fixedArray reports whether the Go type of an alias or distinct type is a fixed-size
-// array.
-func fixedArray(typ resolution.Type, table *resolution.Table) bool {
+// typeArraySize returns the size of the fixed-size array an alias or distinct type
+// names in Go, or nil for any other type.
+func typeArraySize(typ resolution.Type, table *resolution.Table) *int64 {
 	switch form := typ.Form.(type) {
 	case resolution.AliasForm:
-		return arrays.Size(form.Target, table) != nil
+		return arrays.Size(form.Target, table)
 	case resolution.DistinctForm:
-		return arrays.Size(form.Base, table) != nil
+		return arrays.Size(form.Base, table)
 	default:
-		return false
+		return nil
 	}
 }
 
