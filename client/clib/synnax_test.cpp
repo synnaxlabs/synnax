@@ -9,16 +9,31 @@
 
 #include <cstddef>
 #include <cstring>
+#include <memory>
 #include <string>
 #include <vector>
 
+#include "google/protobuf/empty.pb.h"
 #include "gtest/gtest.h"
+#include <grpcpp/client_context.h>
+#include <grpcpp/create_channel.h>
+#include <grpcpp/security/credentials.h>
+#include <grpcpp/server.h>
+#include <grpcpp/server_builder.h>
+#include <grpcpp/server_context.h>
 
 #include "client/clib/internal.h"
 #include "client/clib/synnax.h"
 #include "client/clib/testutil/testutil.h"
+#include "client/cpp/auth/auth.h"
 #include "client/cpp/testutil/testutil.h"
+#include "freighter/cpp/freighter.h"
+#include "freighter/cpp/grpc/testutil/server.h"
+#include "x/cpp/errors/errors.h"
 #include "x/cpp/testutil/testutil.h"
+
+#include "core/pkg/transport/grpc/auth/auth.grpc.pb.h"
+#include "core/pkg/transport/grpc/connectivity/connectivity.grpc.pb.h"
 
 namespace synnax::clib {
 /// @brief it should keep the SynnaxError byte layout the LabVIEW Array Data Pointer
@@ -71,6 +86,7 @@ TEST(ClibClient, testOpenWithNullOutClientReturnsValidationError) {
         "seldon",
         nullptr,
         0,
+        nullptr,
         0,
         0,
         nullptr,
@@ -91,6 +107,7 @@ TEST(ClibClient, testOpenWithNullErrorDoesNotCrash) {
             "seldon",
             nullptr,
             1,
+            nullptr,
             0,
             0,
             nullptr,
@@ -117,6 +134,7 @@ TEST(ClibClient, testConnectsToLocalCluster) {
         "seldon",
         nullptr,
         0,
+        nullptr,
         0,
         0,
         &client,
@@ -141,6 +159,7 @@ TEST(ClibClient, ConnectsWithAPIKey) {
         nullptr,
         created.token.c_str(),
         0,
+        nullptr,
         0,
         0,
         &client,
@@ -163,6 +182,7 @@ TEST(ClibClient, OpenWithAPIKeyAndPasswordReturnsValidationError) {
         "seldon",
         "syk_key",
         0,
+        nullptr,
         0,
         0,
         &client,
@@ -185,6 +205,7 @@ TEST(ClibClient, testOpenAgainstUnreachableClusterReturnsError) {
         "seldon",
         nullptr,
         0,
+        nullptr,
         1,
         0,
         &client,
@@ -192,5 +213,186 @@ TEST(ClibClient, testOpenAgainstUnreachableClusterReturnsError) {
     );
     EXPECT_NE(code, OK);
     EXPECT_EQ(client, nullptr);
+}
+
+/// @brief it should fail with the login error when the password is wrong.
+TEST(ClibClient, OpenWithWrongPasswordReturnsLoginError) {
+    SynnaxError err;
+    SynnaxClient *client = nullptr;
+    const auto cfg = test_client_config();
+    const int32_t code = synnax_client_open(
+        cfg.host.c_str(),
+        cfg.port,
+        "synnax",
+        "wrong",
+        nullptr,
+        0,
+        nullptr,
+        0,
+        0,
+        &client,
+        &err
+    );
+    EXPECT_NE(code, OK);
+    EXPECT_EQ(err.code, code);
+    EXPECT_EQ(client, nullptr);
+    EXPECT_EQ(err.type, auth::ERR_INVALID_CREDENTIALS.type());
+    EXPECT_STRNE(err.message, "");
+    synnax_client_close(client);
+}
+
+/// @brief it should fail with a login error when the API key is wrong.
+TEST(ClibClient, OpenWithWrongAPIKeyReturnsLoginError) {
+    SynnaxError err;
+    SynnaxClient *client = nullptr;
+    const auto cfg = test_client_config();
+    const int32_t code = synnax_client_open(
+        cfg.host.c_str(),
+        cfg.port,
+        nullptr,
+        nullptr,
+        "syk_wrong",
+        0,
+        nullptr,
+        0,
+        0,
+        &client,
+        &err
+    );
+    EXPECT_NE(code, OK);
+    EXPECT_EQ(client, nullptr);
+    EXPECT_EQ(err.type, auth::ERR_INVALID_CREDENTIALS.type());
+    synnax_client_close(client);
+}
+
+/// @brief it should reject a CA certificate given with secure=0.
+TEST(ClibClient, OpenWithCACertAndNoTLSReturnsValidationError) {
+    SynnaxError err;
+    SynnaxClient *client = nullptr;
+    const int32_t code = synnax_client_open(
+        "localhost",
+        9090,
+        "synnax",
+        "seldon",
+        nullptr,
+        0,
+        "/etc/synnax/ca.pem",
+        0,
+        0,
+        &client,
+        &err
+    );
+    EXPECT_NE(code, OK);
+    EXPECT_EQ(client, nullptr);
+    EXPECT_EQ(err.type, x::errors::VALIDATION.type());
+}
+
+namespace {
+const std::string CA_CERT_PATH = "freighter/cpp/grpc/testutil/test_ca_cert.pem";
+/// A leaf certificate signed by the CA at CA_CERT_PATH.
+const std::string LEAF_CERT_PATH = "freighter/cpp/grpc/testutil/test_leaf_cert.pem";
+const std::string LEAF_KEY_PATH = "freighter/cpp/grpc/testutil/test_leaf_key.pem";
+
+/// @brief forwards each call of one unary service to the Core of the test config.
+template<typename S, typename RQ, typename RS>
+class Forward final : public S::Service {
+    std::unique_ptr<typename S::Stub> stub = S::NewStub(
+        ::grpc::CreateChannel(
+            test_client_config().address(),
+            ::grpc::InsecureChannelCredentials()
+        )
+    );
+
+    ::grpc::Status
+    Exec(::grpc::ServerContext *server_ctx, const RQ *req, RS *res) override {
+        ::grpc::ClientContext ctx;
+        const auto &metadata = server_ctx->client_metadata();
+        if (const auto it = metadata.find(auth::HEADER_KEY); it != metadata.end())
+            ctx.AddMetadata(
+                auth::HEADER_KEY,
+                std::string(it->second.data(), it->second.size())
+            );
+        return this->stub->Exec(&ctx, *req, res);
+    }
+};
+
+/// @brief serves the open and close of a client over TLS, with a certificate that only
+/// the test CA signs, and forwards them to the Core of the test config.
+class ClibTLS : public ::testing::Test {
+    Forward<
+        ::grpc::connectivity::ConnectivityService,
+        ::grpc::connectivity::CheckRequest,
+        ::grpc::connectivity::CheckResponse>
+        check;
+    Forward<
+        ::grpc::auth::AuthSessionCreateService,
+        ::grpc::auth::SessionCreateRequest,
+        ::grpc::auth::SessionCreateResponse>
+        log_in;
+    Forward<
+        ::grpc::auth::AuthSessionDeleteService,
+        ::grpc::auth::SessionDeleteRequest,
+        google::protobuf::Empty>
+        log_out;
+    int port = 0;
+    std::unique_ptr<::grpc::Server> server;
+
+protected:
+    void SetUp() override {
+        ::grpc::ServerBuilder builder;
+        builder.AddListeningPort(
+            "127.0.0.1:0",
+            freighter::grpc::testutil::tls_credentials(LEAF_CERT_PATH, LEAF_KEY_PATH),
+            &this->port
+        );
+        builder.RegisterService(&this->check);
+        builder.RegisterService(&this->log_in);
+        builder.RegisterService(&this->log_out);
+        this->server = builder.BuildAndStart();
+        ASSERT_NE(this->server, nullptr);
+    }
+
+    void TearDown() override {
+        if (this->server != nullptr) this->server->Shutdown();
+    }
+
+    /// @brief opens a client with TLS and the given CA certificate.
+    int32_t open(const char *ca_cert, SynnaxClient **client, SynnaxError *err) const {
+        return synnax_client_open(
+            "127.0.0.1",
+            static_cast<uint16_t>(this->port),
+            "synnax",
+            "seldon",
+            nullptr,
+            1,
+            ca_cert,
+            0,
+            0,
+            client,
+            err
+        );
+    }
+};
+}
+
+/// @brief it should connect and log in to a Core whose private CA is given.
+TEST_F(ClibTLS, ConnectsWithPrivateCA) {
+    SynnaxError err;
+    SynnaxClient *client = nullptr;
+    ASSERT_EQ(open(CA_CERT_PATH.c_str(), &client, &err), OK) << err.message;
+    ASSERT_NE(client, nullptr);
+    synnax_client_close(client);
+}
+
+/// @brief it should use the system trust store, which does not hold the private CA,
+/// when the CA certificate is null or empty.
+TEST_F(ClibTLS, RefusesPrivateCAWithDefaultTrust) {
+    for (const char *ca_cert: {static_cast<const char *>(nullptr), ""}) {
+        SynnaxError err;
+        SynnaxClient *client = nullptr;
+        EXPECT_NE(open(ca_cert, &client, &err), OK);
+        EXPECT_EQ(client, nullptr);
+        EXPECT_EQ(err.type, freighter::UNREACHABLE.type());
+    }
 }
 }

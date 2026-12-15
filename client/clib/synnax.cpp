@@ -23,6 +23,7 @@ int32_t synnax_client_open(
     const char *password,
     const char *api_key,
     const int32_t secure,
+    const char *ca_cert,
     const uint32_t max_retries,
     const int64_t clock_skew_threshold,
     SynnaxClient **out_client,
@@ -51,6 +52,11 @@ int32_t synnax_client_open(
             return CODE_INTERNAL;
         }
         c.secure = secure != 0;
+        c.ca_cert = str_or(ca_cert, "");
+        if (const auto tls_err = c.tls().second) {
+            set_err(err, CODE_INTERNAL, tls_err.type(), tls_err.data());
+            return CODE_INTERNAL;
+        }
         if (max_retries != 0) c.max_retries = max_retries;
         if (clock_skew_threshold > 0)
             c.clock_skew_threshold = x::telem::TimeSpan(clock_skew_threshold);
@@ -65,6 +71,10 @@ int32_t synnax_client_open(
                 has_err ? state.error.type() : std::string("sy.connection"),
                 has_err ? state.error.data() : state.message
             );
+            return CODE_ERROR;
+        }
+        if (const auto auth_err = wrapper->client.auth->authenticate()) {
+            set_err(err, CODE_ERROR, auth_err.type(), auth_err.data());
             return CODE_ERROR;
         }
         *out_client = wrapper.release();

@@ -31,6 +31,7 @@ inline SynnaxClient *open_test_client(SynnaxError *err) {
         "seldon",
         nullptr,
         0,
+        nullptr,
         0,
         0,
         &client,
