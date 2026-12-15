@@ -84,6 +84,19 @@ func copyMember(
 	return sym
 }
 
+// copyVariable returns the variable of a copy of a body that name names, or nil.
+func copyVariable(
+	ctx context.Context,
+	scope *symbol.Symbol,
+	name parser.Name,
+) *symbol.Symbol {
+	sym, err := scope.ResolveName(ctx, name, symbol.WithoutUsageTracking)
+	if err != nil || !sym.NamesBodyCopy() {
+		return nil
+	}
+	return sym
+}
+
 // listedMembers returns the member that the name at each position declares in a list.
 func listedMembers(root *symbol.Symbol) map[protocol.Position]*symbol.Symbol {
 	if root == nil {
