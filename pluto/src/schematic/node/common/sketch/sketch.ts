@@ -40,8 +40,7 @@ export const REST = "var(--pluto-gray-l9)";
 /** QUIET is the ink of a faint mark, such as a lamp that is off or a display with
  * nothing on it. */
 export const QUIET = "var(--pluto-gray-l7)";
-/** HOLLOW is the rest gray at half strength on the ground, as the wall of a vacuum
- * space is. */
+/** HOLLOW paints the walls and flanges of a vacuum space. */
 export const HOLLOW = "var(--pluto-gray-l7)";
 /** DEAD is the gray of a path that carries nothing: a conductor with no power, or a
  * passage with no gas. */
@@ -419,7 +418,7 @@ export const STEEL: Required<Steel> = {
   lit: "var(--pluto-gray-l8)",
 };
 
-/** BACK paints the steel behind, darker than the steel in front. */
+/** BACK paints steel behind the front face, such as a cabinet's mounting plate. */
 export const BACK: Steel = {
   fill: "var(--pluto-gray-l2)",
   edge: "var(--pluto-gray-l4)",

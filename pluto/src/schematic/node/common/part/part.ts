@@ -69,9 +69,7 @@ const dot = (x: number, y: number, r: number): string =>
 
 /** fill fills d in the part's color, or in the ground when ground is true. */
 const fill = (d: string, ground: boolean = false): string =>
-  ground
-    ? `<path d="${d}" fill="${Sketch.GROUND}" stroke="none" />`
-    : `<path class="${Custom.SOLID}" d="${d}" fill="${Sketch.COLOR}" stroke="none" />`;
+  ground ? Sketch.fill(d, Sketch.GROUND) : Sketch.fill(d, Sketch.COLOR, Custom.SOLID);
 
 interface StrokeOptions {
   /** light draws the stroke at the strength of a part's lighter marks. */

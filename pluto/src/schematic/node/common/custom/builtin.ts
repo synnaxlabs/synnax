@@ -8,7 +8,6 @@
 // included in the file licenses/APL.txt.
 
 import type { enumeration, schematic } from "@synnaxlabs/client";
-
 import { color } from "@synnaxlabs/x";
 
 import type { Frame } from "@/schematic/node/common/custom/Drawing";

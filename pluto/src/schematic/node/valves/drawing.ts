@@ -128,8 +128,11 @@ const actuated = (d: string): string =>
   `<path class="${ACTUATOR}" d="${d}" fill-opacity="${OPEN}" />`;
 const line = (d: string): string => `<path d="${d}" fill="none" />`;
 const ink = (d: string, className?: string): string =>
-  `<path class="${className == null ? Custom.SOLID : `${Custom.SOLID} ${className}`}" d="${d}" ` +
-  `fill="${Sketch.COLOR}" stroke="none" />`;
+  Sketch.fill(
+    d,
+    Sketch.COLOR,
+    className == null ? Custom.SOLID : `${Custom.SOLID} ${className}`,
+  );
 const inset = (d: string): string => `<path d="${d}" fill="${Sketch.GROUND}" />`;
 /** tint fills d while the actuator is driven, at opacity, with no stroke. */
 const tint = (d: string, opacity: number): string =>
