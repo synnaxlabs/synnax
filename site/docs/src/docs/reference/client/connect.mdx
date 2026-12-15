@@ -814,8 +814,9 @@ session idles out.
 - When the worker cannot connect, its first use of the client raises the error, such as
   `sy.Unreachable` or `sy.AuthError`.
 - A client with an `instrumentation` argument cannot go to a worker. Create it there.
-- Channels, ranges, writers, and streamers cannot go to a worker. Pass the key or name,
-  and retrieve or open it there.
+- Only the client itself can go to a worker. Records from the client, such as channels,
+  ranges, and tasks, and open writers and streamers cannot. Pass the key or name, and
+  retrieve or open it there.
 
 Each task that takes a client as an argument logs in again. For many tasks, create one
 client in each worker instead:

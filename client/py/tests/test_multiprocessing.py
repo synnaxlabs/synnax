@@ -27,12 +27,15 @@ import trustme
 
 import synnax as sy
 from alamos import Instrumentation
+from synnax.auth.password import SetUsernamePayload, set_username
+from synnax.synnax import _Lazy
 
 _START_METHODS = [
     m for m in ("spawn", "forkserver") if m in multiprocessing.get_all_start_methods()
 ]
 _TIMEOUT = 60
 _PASSWORD = "hunter2-secret"
+_REFUSALS = (TypeError, AttributeError, pickle.PicklingError)
 
 
 def _check(login_info: tuple[str, int, str, str]) -> str:
@@ -73,18 +76,34 @@ class TestMultiprocessing:
             assert got.get(_TIMEOUT) == ["connected", "connected"]
         assert client.connectivity.check().status == "connected"
 
-    def test_channel_and_range(
-        self, client: sy.Synnax, virtual_channel: sy.Channel
+    def test_retrieved_records(
+        self, client: sy.Synnax, rack: sy.Rack, virtual_channel: sy.Channel
     ) -> None:
-        """Should refuse to pickle a channel or a range from a retrieve, which hold
-        connections."""
+        """Should refuse to pickle a record from a retrieve, and say to pass its key."""
         rng = client.ranges.create(name="pickled", time_range=sy.TimeRange(0, 1))
+        task = client.tasks.create(name="pickled", type="pickled", rack=rack.key)
         for record in (
             client.channels.retrieve(virtual_channel.key),
             client.ranges.retrieve(key=rng.key),
+            client.tasks.retrieve(task.key),
         ):
-            with pytest.raises((TypeError, AttributeError, pickle.PicklingError)):
+            with pytest.raises(TypeError, match="Pass its key or name"):
                 pickle.dumps(record)
+
+    def test_open_streams(
+        self, client: sy.Synnax, indexed_pair: tuple[sy.Channel, sy.Channel]
+    ) -> None:
+        """Should refuse to pickle a writer, streamer, iterator, or controller."""
+        keys = [c.key for c in indexed_pair]
+        with (
+            client.open_writer(sy.Timestamp.now(), keys) as writer,
+            client.open_streamer(keys) as streamer,
+            client.open_iterator(sy.TimeRange.MAX, keys) as iterator,
+            client.control.acquire("pickled", read=keys, write=None) as controller,
+        ):
+            for stream in (writer, streamer, iterator, controller):
+                with pytest.raises(_REFUSALS):
+                    pickle.dumps(stream)
 
 
 class _FakeCore(ThreadingHTTPServer):
@@ -97,6 +116,8 @@ class _FakeCore(ThreadingHTTPServer):
         self.proofs: list[dict[str, Any]] = []
         self.logouts = 0
         self.reject = False
+        self.answer_logins = threading.Event()
+        self.answer_logins.set()
 
     def options(self) -> dict[str, Any]:
         return {"host": "127.0.0.1", "port": self.server_address[1], "max_retries": 0}
@@ -115,6 +136,7 @@ class _FakeCoreHandler(BaseHTTPRequestHandler):
         res: dict[str, Any] = {}
         if "/auth/session/create" in self.path:
             core.proofs.append(req["proof"])
+            core.answer_logins.wait(_TIMEOUT)
             session = {
                 "key": str(uuid.uuid4()),
                 "subject": {"type": "user", "key": str(uuid.uuid4())},
@@ -190,6 +212,59 @@ class TestPickle:
         assert len(got) == 8
         assert all(c is got[0] for c in got)
         assert len(core.proofs) == 2
+
+    def test_hidden_until_login(self, core: _FakeCore) -> None:
+        """Should make other threads wait for the first login, not show them a client
+        that is not logged in."""
+        received = _send(core.connect())
+        core.answer_logins.clear()
+        first = threading.Thread(target=lambda: received.connectivity)
+        first.start()
+        while len(core.proofs) < 2:
+            first.join(0.001)
+        got: list[bool] = []
+        second = threading.Thread(
+            target=lambda: got.append(received.auth.authenticated)
+        )
+        second.start()
+        second.join(0.2)
+        core.answer_logins.set()
+        first.join()
+        second.join()
+        assert got == [True]
+        assert len(core.proofs) == 2
+
+    def test_changed_username(self, core: _FakeCore) -> None:
+        """Should log in with the username that the client changed to."""
+        client = core.connect()
+        assert client.auth.session is not None
+        client.auth.passwords.dispatch(
+            client.auth.session.credential,
+            set_username(SetUsernamePayload(username="grace")),
+        )
+        assert _send(client).auth.authenticated
+        assert [p["username"] for p in core.proofs] == ["ada", "grace"]
+
+    def test_sub_clients(self, core: _FakeCore) -> None:
+        """Should refuse to pickle any sub-client."""
+        client = core.connect()
+        names = [n for n, v in vars(sy.Synnax).items() if isinstance(v, _Lazy)]
+        assert "tasks" in names
+        for name in [*names, "auth", "connectivity"]:
+            with pytest.raises(_REFUSALS):
+                pickle.dumps(getattr(client, name))
+
+    def test_tasks(self, core: _FakeCore) -> None:
+        """Should refuse to pickle a task that holds connections, and a typed task
+        around it. A task that a script built holds none."""
+        payload = sy.task.Payload(key=uuid.uuid4(), name="t", type="t", config={})
+        task = core.connect().tasks.sugar([payload])[0]
+        typed = sy.http.ReadTask(name="t")
+        assert pickle.loads(pickle.dumps(typed)).name == "t"
+        typed.set_internal(task)
+        for t in (task, typed):
+            with pytest.raises(TypeError, match="Pass its key or name"):
+                pickle.dumps(t)
 
     def test_close_before_use(self, core: _FakeCore) -> None:
         """Should not log in to close a client that was never used."""
