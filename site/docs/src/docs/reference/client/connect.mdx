@@ -816,6 +816,26 @@ The two processes share its connections, and requests fail.
 
 <Divider.Divider x />
 
+## Package a Python app with PyInstaller
+
+[PyInstaller](https://pyinstaller.org) turns a script that uses the Python client into
+an app that runs on a computer with no Python:
+
+```bash
+pip install pyinstaller
+pyinstaller app.py
+```
+
+The client needs no hidden imports, metadata flags, or hooks. Build the app on each
+operating system that it must run on.
+
+The app finds its Core in the same way as a script. On a computer with no saved login,
+set `SYNNAX_CLIENT_HOST` and `SYNNAX_CLIENT_API_KEY`, or pass the options to
+`sy.Synnax()`. Do not put an API key in the code of an app that you share: a person who
+has the app can read it.
+
+<Divider.Divider x />
+
 ## Python warnings and errors
 
 The Python client reports problems in three ways.
