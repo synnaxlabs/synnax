@@ -22,6 +22,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -393,6 +394,18 @@ log-file-max-size: 50
 					},
 					"nobody can change ",
 				),
+				Entry(
+					"of root that holds a directory of another user, after a .. after "+
+						"a missing directory",
+					func(base string) string {
+						mkdirOf(filepath.Join(base, "lib"), 0)
+						data := filepath.Join(base, "data")
+						mkdirOf(data, 0)
+						mkdirOf(filepath.Join(data, "kv"), nobody)
+						return filepath.Join(base, "lib") + "/missing/../../data"
+					},
+					"nobody can change ",
+				),
 				Entry("of root with a link to a directory of another user",
 					func(base string) string {
 						data := filepath.Join(base, "data")
@@ -401,6 +414,22 @@ log-file-max-size: 50
 						mkdirOf(disk, nobody)
 						Expect(
 							os.Symlink(disk, filepath.Join(data, "kv")),
+						).To(Succeed())
+						return data
+					},
+					"nobody can change ",
+				),
+				Entry(
+					"of root with a link to a directory of root that holds one of "+
+						"another user, after a .. after a missing directory",
+					func(base string) string {
+						data := filepath.Join(base, "data")
+						mkdirOf(data, 0)
+						disk := filepath.Join(base, "disk")
+						mkdirOf(disk, 0)
+						mkdirOf(filepath.Join(disk, "kv"), nobody)
+						Expect(
+							os.Symlink("../missing/../disk", filepath.Join(data, "kv")),
 						).To(Succeed())
 						return data
 					},
@@ -585,6 +614,24 @@ log-file-max-size: 50
 				Entry("for a relative path", true),
 			)
 
+			It("Should run the function as the owner of a directory that a .. after "+
+				"two missing directories reaches", func() {
+				base := GinkgoT().TempDir()
+				Expect(os.Chmod(base, 0o755)).To(Succeed())
+				lib := filepath.Join(base, "lib")
+				mkdirMode(lib, 0, 0o755)
+				open := filepath.Join(base, "open")
+				mkdirMode(open, 0, 0o777|os.ModeSticky)
+				mkdirOf(filepath.Join(open, "data"), nobody)
+				var euid int
+				dir := lib + "/missing/inner/../../../open/data"
+				Expect(service.AsOwner(dir, func() error {
+					euid = os.Geteuid()
+					return nil
+				})).To(Succeed())
+				Expect(euid).To(Equal(nobody))
+			})
+
 			It("Should refuse a call inside the function of another call", func() {
 				outer, inner := mkdir(), mkdir()
 				Expect(service.AsOwner(outer, func() error {
@@ -592,9 +639,59 @@ log-file-max-size: 50
 						Fail("the inner function ran")
 						return nil
 					})
-				})).To(MatchError(ContainSubstring(
-					"another call already runs this process as another user",
-				)))
+				})).To(MatchError("another call of AsOwner has not returned"))
+			})
+
+			It("Should run each function as the owner, or refuse it, when calls start "+
+				"at once", func() {
+				dir := mkdir()
+				groups := MustSucceed(os.Getgroups())
+				// Each switch of ids must reach every thread, so held threads make it
+				// slow and the calls overlap.
+				var held, start, threads, calls sync.WaitGroup
+				held.Add(1)
+				start.Add(1)
+				for range 256 {
+					threads.Go(func() {
+						runtime.LockOSThread()
+						held.Wait()
+					})
+				}
+				const count = 32
+				var (
+					euids [count]int
+					errs  [count]error
+				)
+				for i := range count {
+					euids[i] = -1
+					calls.Go(func() {
+						start.Wait()
+						errs[i] = service.AsOwner(dir, func() error {
+							euids[i] = os.Geteuid()
+							return nil
+						})
+					})
+				}
+				start.Done()
+				calls.Wait()
+				held.Done()
+				threads.Wait()
+				ran := 0
+				for i := range count {
+					if errs[i] != nil {
+						Expect(errs[i]).To(
+							MatchError("another call of AsOwner has not returned"),
+						)
+						Expect(euids[i]).To(Equal(-1))
+						continue
+					}
+					ran++
+					Expect(euids[i]).To(Equal(nobody))
+				}
+				Expect(ran).To(BeNumerically(">", 0))
+				Expect(os.Geteuid()).To(BeZero())
+				Expect(os.Getegid()).To(BeZero())
+				Expect(os.Getgroups()).To(Equal(groups))
 			})
 
 			It("Should run no function on a data directory with a link loop", func() {

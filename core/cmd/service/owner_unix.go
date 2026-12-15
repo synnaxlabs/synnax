@@ -21,6 +21,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 
 	"github.com/synnaxlabs/x/errors"
@@ -42,23 +43,24 @@ import (
 // On Linux, the access ACL and the default ACL of a directory count with its mode bits.
 // On other systems, only the mode bits count.
 //
-// The whole process is that user until f returns, so calls must not overlap. AsOwner
-// returns an error, and does not run f, when it runs as root with another effective
-// user, as inside the function of another call. It also returns an error when the
-// process cannot become root again, also after an f that succeeds.
+// The whole process is that user until f returns, so AsOwner returns an error, and does
+// not run f, while another call has not returned, as inside the function of that call.
+// It also returns an error when the process cannot become root again, also after an f
+// that succeeds.
 func AsOwner(dir string, f func() error) error {
+	if !idLock.TryLock() {
+		return errors.New("another call of AsOwner has not returned")
+	}
+	defer idLock.Unlock()
 	if os.Geteuid() != 0 {
-		if os.Getuid() == 0 {
-			return errors.New("another call already runs this process as another user")
-		}
 		return f()
 	}
-	st, err := changer(dir)
+	st, at, err := changer(dir)
 	if err != nil {
 		return err
 	}
 	if st == nil {
-		if err = rootOnly(dir); err != nil {
+		if err = rootOnly(at, dir); err != nil {
 			return err
 		}
 		return f()
@@ -73,19 +75,24 @@ func AsOwner(dir string, f func() error) error {
 	return o.advise(dir, o.run(f))
 }
 
+// idLock keeps calls of AsOwner from overlapping. The ids that AsOwner changes belong
+// to the whole process, so no instance can own the lock, as with syscall.ForkLock.
+var idLock sync.Mutex
+
 // maxLinks is the most links that a path can pass on Linux.
 const maxLinks = 40
 
 // changer returns the status of the first directory on the way to dir, or of dir, that
-// a user other than root can change, or nil when only root can change each. A user can
-// change a directory that it owns, and a file that it owns in a directory with the
-// sticky bit. changer follows each link on the way. It returns an error when a user
-// other than root can change a directory of root on the way.
-func changer(dir string) (*syscall.Stat_t, error) {
+// a user other than root can change. A user can change a directory that it owns, and a
+// file that it owns in a directory with the sticky bit. When only root can change each,
+// changer returns the path of dir with no links, or "" when dir does not exist. It
+// follows each link on the way, and returns an error when a user other than root can
+// change a directory of root on the way.
+func changer(dir string) (*syscall.Stat_t, string, error) {
 	if !filepath.IsAbs(dir) {
 		wd, err := os.Getwd()
 		if err != nil {
-			return nil, err
+			return nil, "", err
 		}
 		// A clean would drop a ".." that the walk must take from the real directory,
 		// after the link before it.
@@ -95,29 +102,37 @@ func changer(dir string) (*syscall.Stat_t, error) {
 	for {
 		info, err := os.Lstat(w.at)
 		if err != nil {
-			return nil, err
+			return nil, "", err
 		}
 		if st := fileStatus(info); st.Uid != 0 {
-			return st, nil
+			return st, "", nil
 		}
 		name, ok := w.pop()
 		if !ok {
-			return nil, checkShared(w.at, info, dir)
+			if w.missing > 0 {
+				return nil, "", nil
+			}
+			if err = checkShared(w.at, info, dir); err != nil {
+				return nil, "", err
+			}
+			return nil, w.at, nil
 		}
-		st, end, err := w.enter(info, name)
-		if st != nil || end || err != nil {
-			return st, err
+		st, err := w.enter(info, name)
+		if st != nil || err != nil {
+			return st, "", err
 		}
 	}
 }
 
 // way is a walk from the root directory to the data directory dir. at is the directory
-// that it reached, and names are the names that it still has to enter.
+// that it reached, and names are the names that it still has to enter. missing counts
+// the directories below at that do not exist yet.
 type way struct {
-	dir   string
-	at    string
-	names []string
-	links int
+	dir     string
+	at      string
+	names   []string
+	links   int
+	missing int
 }
 
 // pop returns the next name on the way, and false at its end.
@@ -134,38 +149,48 @@ func (w *way) pop() (string, bool) {
 
 // enter moves the way to name in w.at, a directory that only its owner root and the
 // users that info allows can change. It returns the status of name when a user other
-// than root can change it, and true when name does not exist.
-func (w *way) enter(info fs.FileInfo, name string) (*syscall.Stat_t, bool, error) {
+// than root can change it. A name that does not exist stands for a directory that root
+// makes, so the names after it stay in that directory until a .. leaves it.
+func (w *way) enter(info fs.FileInfo, name string) (*syscall.Stat_t, error) {
+	if w.missing > 0 {
+		if name == ".." {
+			w.missing--
+		} else {
+			w.missing++
+		}
+		return nil, nil
+	}
 	if name == ".." {
 		w.at = filepath.Dir(w.at)
-		return nil, false, nil
+		return nil, nil
 	}
 	next := filepath.Join(w.at, name)
 	entry, err := os.Lstat(next)
 	missing := errors.Is(err, fs.ErrNotExist)
 	if err != nil && !missing {
-		return nil, false, err
+		return nil, err
 	}
 	sh, err := shared(w.at, info)
 	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
 	if sh {
 		if missing || info.Mode()&fs.ModeSticky == 0 {
-			return nil, false, errShared(w.at, w.dir)
+			return nil, errShared(w.at, w.dir)
 		}
 		if st := fileStatus(entry); st.Uid != 0 {
-			return st, false, nil
+			return st, nil
 		}
 	}
 	if missing {
-		return nil, true, nil
+		w.missing = 1
+		return nil, nil
 	}
 	if entry.Mode()&fs.ModeSymlink == 0 {
 		w.at = next
-		return nil, false, nil
+		return nil, nil
 	}
-	return nil, false, w.follow(next)
+	return nil, w.follow(next)
 }
 
 // follow puts the target of the link at path in front of the names on the way.
@@ -218,22 +243,19 @@ func errShared(at, dir string) error {
 	)
 }
 
-// rootOnly returns an error when a user other than root can change a directory in dir,
-// or a directory on the way to the target of a link in dir, or in that target.
-func rootOnly(dir string) error {
+// rootOnly returns an error when a user other than root can change a directory in at,
+// the path with no links of the data directory dir, or a directory on the way to the
+// target of a link in at, or in that target. An empty path holds nothing.
+func rootOnly(at, dir string) error {
 	seen := make(set.Set[string])
 	var walk func(from string) error
 	walk = func(from string) error {
-		resolved, err := filepath.EvalSymlinks(from)
-		if errors.Is(err, fs.ErrNotExist) || seen.Contains(resolved) {
+		if from == "" || seen.Contains(from) {
 			return nil
 		}
-		if err != nil {
-			return err
-		}
-		seen.Add(resolved)
+		seen.Add(from)
 		return filepath.WalkDir(
-			resolved,
+			from,
 			func(path string, entry fs.DirEntry, err error) error {
 				if err != nil {
 					return errors.Skip(err, fs.ErrNotExist)
@@ -241,18 +263,18 @@ func rootOnly(dir string) error {
 				if entry.Type()&fs.ModeSymlink == 0 {
 					return checkEntry(entry, path, dir)
 				}
-				st, err := changer(path)
+				st, target, err := changer(path)
 				if err != nil {
 					return err
 				}
 				if st != nil {
 					return errChanger(st, path, dir)
 				}
-				return walk(path)
+				return walk(target)
 			},
 		)
 	}
-	return walk(dir)
+	return walk(at)
 }
 
 // checkEntry returns an error when entry, at path in the data directory dir of root, is
