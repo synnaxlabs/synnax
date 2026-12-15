@@ -754,12 +754,18 @@ a Core at Phase 23; clients and the Core ship in one train.
     The read task config holds the binding, which restricts. With `restrict`, a user
     could not delete a channel that no task reads, and no form edits `reads`. The trade
     is real: a deploy after such a delete makes a new channel with a new key.
-
-## 9 Open questions
-
-- Tree layout: the `Devices` root group with racks under it, or typed children directly
-  under each rack.
-- Whether `rack` on an EtherCAT slave stays a filter column or is read through the
-  master.
-- How the OPC UA connect form keeps a pin that the scanner wrote after the form loaded.
-- Binding ownership: whether the resource or the task holds each binding.
+16. **Racks at the top of the device tree**: The Console lists the device groups and the
+    racks in no group, with no `Devices` root group above them. A resource sits under
+    its group, else its chassis or master, else its rack.
+17. **A slave stores its rack**: `rack` on an EtherCAT slave is a stored reference and a
+    filter, so the Driver lists the slaves of its rack in one query. The trade is real:
+    a slave and its master both name the rack, and the scanner keeps them the same.
+18. **The connect form sends only what the user changed**: The OPC UA form dispatches
+    the fields that differ from the ones it loaded, and changes the trust only through a
+    trust action. A pin that the scanner writes after the form loads thus survives the
+    save. The trade is real: a save that changes the endpoint keeps the pin of the old
+    server until the user resets the trust.
+19. **The resource maps, the task selects**: The resource holds the channel of each
+    hardware value, and a deploy reuses that channel. The task config holds the channels
+    that the task reads or writes. The trade is real: a deploy writes two records. On a
+    bus resource the map is only a cache (decision 15).
