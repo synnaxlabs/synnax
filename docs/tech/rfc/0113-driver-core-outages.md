@@ -72,10 +72,47 @@ until that retrieve succeeds. For the outage, Arc pairs those series with synthe
 timestamps, and the clocks change when the Core returns. Only local pairing is affected:
 the Core sets the clocks of stored data. SY-7139 tracks a fix.
 
-After a transient or interrupted Core error (§3.8), the forwarder closes the live
-writer, spools the queued frames in order, and reopens the live writer only after the
-queue is empty. Every spooled frame therefore comes before the next live session, as RFC
-0095 §4.4 requires.
+After a transient or interrupted Core error (§3.8), the forwarder closes the live writer
+and stores its queue in held spool segments, which the drainer does not take. A task
+authority change during the outage closes the open segment and goes after it. The
+forwarder does not send these changes to the Core. It keeps them only to order the
+segments and to set the authority of the next open.
+
+When the Core returns, the forwarder sends the outage through two writers on its own
+thread. The live writer streams new frames at once, so they never wait behind the
+outage. A `PersistOnly` backlog writer sends the held segments, oldest first, in slices
+of `backlog_slice` (50 ms by default) between sends of the live writer. Replayed frames
+do not reach Core streamers. A Core error on either writer closes both.
+
+- **Writer start and authority**: The backlog writer opens at the oldest outage frame,
+  so its claim covers the replay. The live writer opens just after the newest outage
+  frame, as the spool writer saw it, or at the open time when no frame has a time.
+  Without an outage, it opens at the first frame of a spill at the front of the queue. A
+  writer stores frames from before its start, and its claim moves back to them, so
+  frames that the task read just before the open, or queued during a backoff, reach the
+  live writer. For each channel, the live writer opens at the lower of the authority
+  last sent and the newest authority of the outage, so a reconnect never takes back a
+  channel that the task let go.
+- **Held range**: When the claim of another writer holds the range of the outage, the
+  Core refuses the backlog writer with `sy.control.unauthorized.held` at an open, or
+  `sy.validation.held` at a commit. The backlog waits for at most `held_wait`, 5 min by
+  default, with the task status "Waiting for another writer", then drops and counts its
+  frames.
+- **Restart claim**: Before its first Core open, a forwarder holds the shared segments
+  of the same cluster, task, and channels that no reader has open, such as those of a
+  run before a Driver restart, and sends them through its backlog writer.
+- **Commit bound**: A replay commits at least once each `commit_frames` frames, 65,536
+  by default.
+- **Frames the Core holds**: After a lost commit response or a restart, the Core can
+  hold replayed frames. An overlap at the open makes the next open start at the task
+  start. An overlap at a commit marks the frames since the last commit, and the next
+  writer commits each one alone. It finds the first frame that the Core does not hold
+  with a binary search over writer opens at authority 0, which take no channel. A marked
+  frame that the Core refuses as an overlap counts as delivered.
+- **Hand-off**: The drainer gets the held segments that are left when the task stops or
+  the drain deadline passes, and a segment that fails `read_attempts` opens or reads, 3
+  by default. The next writer then starts after that segment, so the drainer can write
+  it into the gap.
 
 gRPC finds a silent network loss only when a keepalive ping goes unanswered, so the
 Driver pings the Core every 10 s and closes a connection whose ping goes 20 s without an
@@ -108,13 +145,22 @@ returns it and the task stops as today (`acquisition.cpp:162-167`).
 Today the local mirror applies only increases (`driver/control/state.h:79-92`). While
 the Core is down, `control::States` tracks each local writer's authority per channel and
 applies decreases and closes too, so two tasks on one Driver can hand off a channel. The
-forwarder opens each Core writer with the authorities in effect. While the Core is
-connected, its holder of a channel decides for the writers open on the Core. A writer
-that has not opened on the Core yet competes with that holder by the Core's rule, so a
-reconnect never hands a channel to a writer with less authority. The read of control
-state after a reconnect ends the backoff of each forwarder that still waits, one at a
-time in the order their gates opened. A forwarder whose own backoff ends first opens
-before that read, so the Core can then break a tie in a different order than the gates.
+forwarder opens each Core writer at the lower of the authority it last sent and the
+newest authority of the outage, for each channel, so a reconnect never takes back a
+channel the task let go. A change that is still in the live queue, and not in the
+outage, does not lower the open, so the frames queued before it go to the Core at the
+authority they were written with. It sends the frames of the outage through a
+`PersistOnly` writer, which takes no control, and does not send the authority changes of
+the outage (§3.0). When the claim of another writer holds the range of the outage past
+`held_wait`, the forwarder drops those frames and counts them as uncontrolled. The next
+gate opens only after the writer sends the last change it queued before the open. While
+the Core is connected, its holder of a channel decides for the writers open on the Core.
+A writer that has not opened on the Core yet competes with that holder by the Core's
+rule, so a reconnect never hands a channel to a writer with less authority. The read of
+control state after a reconnect ends the backoff of each forwarder that still waits, one
+at a time in the order their gates opened. A forwarder whose own backoff ends first
+opens before that read, so the Core can then break a tie in a different order than the
+gates.
 
 Authority changes go through the forwarder queue in order with the frames. While the
 Core is up, only an increase applies to the local mirror at once. A decrease reaches the
@@ -167,17 +213,18 @@ or fails its CRC ends the file when it starts in the last sync size plus one lar
 record of the file start, which a crash can leave unsynced, and the writer cuts the rest
 and reports how much it cut. Damage before that fails the open as corrupt.
 
-The spool's own drainer thread sends segments whenever the Core is reachable, so a
-segment survives its task stopping, a config change, a second outage, and a restart. For
-each segment it opens a `PersistOnly` writer at the segment's first timestamp with auto
-commit off (`client/cpp/framer/framer.h:282-325`), and moves its read offset only after
-a commit succeeds (RFC 0095 §4.0 and §4.4). It sends the segments in the order of their
-next frames. A spill segment has a smaller key than the outage segment of its run but
-newer frames, so the drainer sends the older segment first, and a task that claims its
-run during the drain gets only the newer one.
+The spool's own drainer thread sends the segments that no forwarder holds whenever the
+Core is reachable (§3.0), so a segment survives its task stopping, a config change, a
+second outage, and a restart. For each segment it opens a `PersistOnly` writer at the
+segment's first timestamp with auto commit off (`client/cpp/framer/framer.h:282-325`),
+and moves its read offset only after a commit succeeds (RFC 0095 §4.0 and §4.4). It
+sends the segments in the order of their next frames. A spill segment has a smaller key
+than the outage segment of its run but newer frames, so the drainer sends the older
+segment first, and a task that claims its run during the drain gets only the newer one.
 
-- **Open fails with `ErrUnauthorized`**: An old live writer still holds the claim. The
-  drainer retries with backoff.
+- **Open fails with `ErrUnauthorized`**: An old live writer still holds the claim, and
+  the Core refuses with `sy.control.unauthorized.held`. The drainer retries with
+  backoff.
 - **Commit reaches stored data**: The drainer drops the overlap and counts it.
 - **Segment from another cluster**: The drainer deletes and counts it.
 - **Segment fails its checks**: The spool renames it to `<key>.seg.bad`, keeps it, and

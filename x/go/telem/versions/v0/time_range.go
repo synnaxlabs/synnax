@@ -95,7 +95,8 @@ func (tr TimeRange) Swap() TimeRange { return TimeRange{Start: tr.End, End: tr.S
 func (tr TimeRange) Valid() bool { return tr.Span() >= 0 }
 
 // String displays the time range with both timestamps in a human-readable format,
-// omitting redundant time components between start and end times.
+// omitting redundant time components between start and end times. It shows each
+// timestamp in full, to the nanosecond.
 func (tr TimeRange) String() string {
 	start := tr.Start.Time().UTC()
 	end := tr.End.Time().UTC()
@@ -145,15 +146,16 @@ func formatNanos(nanos int) string {
 	return "." + formatSubsecond(nanos)
 }
 
+// formatSubsecond formats nanos with 3, 6, or 9 digits, the fewest that lose none.
 func formatSubsecond(nanos int) string {
-	if nanos < 1_000 {
+	switch {
+	case nanos%1_000_000 == 0:
+		return fmt.Sprintf("%03d", nanos/1_000_000)
+	case nanos%1_000 == 0:
+		return fmt.Sprintf("%06d", nanos/1_000)
+	default:
 		return fmt.Sprintf("%09d", nanos)
-	} else if nanos < 1_000_000 {
-		microseconds := nanos / 1_000
-		return fmt.Sprintf("%06d", microseconds)
 	}
-	milliseconds := nanos / 1_000_000
-	return fmt.Sprintf("%03d", milliseconds)
 }
 
 // Union returns the maximum possible union of this time range and the provided one.

@@ -272,15 +272,18 @@ const draw = async (cases: Case[], record: Record<string, Fingerprint>) => {
     position: { x: 0, y: 0 },
     data,
   }));
+  // A sensor's display and core move, so its drawing draws inside a MotionProvider.
   const { container, unmount } = await renderThemed(
-    <div style={{ width: 800, height: 800 }}>
-      <ReactFlow
-        className={CSS.B("schematic")}
-        nodes={nodes}
-        nodeTypes={NODE_TYPES}
-        defaultViewport={{ x: 0, y: 0, zoom: 1 }}
-      />
-    </div>,
+    <Node.Custom.MotionProvider>
+      <div style={{ width: 800, height: 800 }}>
+        <ReactFlow
+          className={CSS.B("schematic")}
+          nodes={nodes}
+          nodeTypes={NODE_TYPES}
+          defaultViewport={{ x: 0, y: 0, zoom: 1 }}
+        />
+      </div>
+    </Node.Custom.MotionProvider>,
   );
   const rendered = await vi.waitFor(() => {
     const els = container.querySelectorAll(".react-flow__node");
