@@ -120,9 +120,9 @@ const Base = ({ item, loading, ...rest }: ListItemProps): ReactElement | null =>
               </Text.Text>
             ) : (
               primitive.isNonZero(status?.description) && (
-                <Text.Text level="small" color={9}>
+                <Status.Description level="small" color={9}>
                   {status.description}
-                </Text.Text>
+                </Status.Description>
               )
             )}
           </Flex.Box>

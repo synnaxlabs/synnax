@@ -244,7 +244,7 @@ var _ = Describe("Driver", func() {
 					Where(rack.And(rack.MatchEmbedded(true), rack.MatchNames("Node 1"))).
 					Entry(&r).
 					Exec(ctx, db)).To(Succeed())
-				Expect(r.Integrations).To(Equal([]string{"arc", "opc"}))
+				Expect(r.Integrations).To(Equal([]rack.Integration{"arc", "opc"}))
 			},
 		)
 
@@ -295,7 +295,7 @@ var _ = Describe("Driver", func() {
 					Where(rack.And(rack.MatchEmbedded(true), rack.MatchNames("Node 1"))).
 					Entry(&r).
 					Exec(ctx, db)).To(Succeed())
-				Expect(r.Integrations).To(Equal([]string{"arc", "ni", "opc"}))
+				Expect(r.Integrations).To(Equal([]rack.Integration{"arc", "ni", "opc"}))
 			},
 		)
 

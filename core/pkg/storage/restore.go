@@ -14,6 +14,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/samber/lo"
@@ -54,16 +55,17 @@ type Restored struct {
 //
 // Restore holds the lock on the data directory, so it fails while a Core runs on it. It
 // returns query.ErrNotFound when there is no complete backup with the name, and an
-// error without changing the data when the backup lacks a part. A failed Restore can
-// run again, and OpenLayer does not open the data until one finishes. The same holds
-// after a power loss, and a Restore that returned stays whole.
+// error without changing the data when the backup lacks a part, or while the disk of a
+// store is not mounted. A failed Restore can run again, and OpenLayer does not open the
+// data until one finishes. The same holds after a power loss, and a Restore that
+// returned stays whole.
 func (b *Backups) Restore(name string) (Restored, error) {
 	return b.locked(func() (Restored, error) { return b.restore(name) })
 }
 
 // locked runs f while it holds the lock on the data directory.
 func (b *Backups) locked(f func() (Restored, error)) (res Restored, err error) {
-	lock, err := acquireLock(b.cfg.Dirname, b.cfg.LockFS)
+	lock, err := acquireLock(b.cfg.Dirname, b.cfg.KVFS)
 	if err != nil {
 		return Restored{}, err
 	}
@@ -84,6 +86,9 @@ func (b *Backups) restore(name string) (res Restored, err error) {
 	backup, ok := lo.Find(backups, func(bk Backup) bool { return bk.Name == name })
 	if !ok {
 		return Restored{}, errors.Wrapf(query.ErrNotFound, "backup %s", name)
+	}
+	if err = b.checkStores(); err != nil {
+		return Restored{}, err
 	}
 	src, err := b.extract(name)
 	defer func() { err = errors.Combine(err, b.fs.Remove(extractedDir(name))) }()
@@ -196,6 +201,28 @@ func (b *Backups) extract(name string) (xfs.FS, error) {
 	return dst, nil
 }
 
+// checkStores fails when the time-series engine is a link to nothing, or when
+// checkMounted fails. With no entry for the key-value store, a person removed it, or an
+// earlier Restore moved it aside and stopped, so a Restore makes it again.
+func (b *Backups) checkStores() error {
+	if _, err := b.openStore(cesiumDir); err != nil {
+		return err
+	}
+	// KVFS lists a link to nothing, which b.fs skips.
+	entries, err := b.cfg.KVFS.List(b.cfg.Dirname)
+	if err != nil || !slices.Contains(entries, kvDir) {
+		return err
+	}
+	if err = b.checkMounted(); errors.Is(err, errNoData) {
+		return errors.Mark(errors.Newf(
+			"%s. To make the store again from the backup, move %s away",
+			err.Error(),
+			filepath.Join(b.cfg.Dirname, kvDir),
+		), errNoData)
+	}
+	return err
+}
+
 // extractedDir returns the directory that extract unpacks the named backup into.
 func extractedDir(name string) string {
 	return path.Join(backupsDir, name+".restore")
@@ -221,7 +248,7 @@ func (b *Backups) checkRestore() error {
 // directory that holds the channels the backup does not know, or an empty string when
 // there are none.
 func (b *Backups) restoreTS(src xfs.FS) (string, error) {
-	ts, err := b.fs.Sub(cesiumDir)
+	ts, err := b.openStore(cesiumDir)
 	if err != nil {
 		return "", err
 	}
