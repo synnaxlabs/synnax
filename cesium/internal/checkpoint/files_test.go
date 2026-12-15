@@ -136,6 +136,36 @@ var _ = Describe("Files", func() {
 						Expect(s.Channels).To(HaveLen(3))
 					})
 
+				It(
+					"Should keep the header sector when its first read is wrong",
+					func() {
+						Expect(
+							checkpoint.Write(fs, db, generation, sample(2)),
+						).To(Succeed())
+						b := fileBytes(fs, name)
+						fs.Flip(30, 1)
+						Expect(checkpoint.RewriteSector(fs, generation)).To(Succeed())
+						Expect(fs.Reads(30)).To(Equal(2))
+						Expect(fileBytes(fs, name)).To(Equal(b))
+					},
+				)
+
+				It("Should write nothing when both reads are wrong", func() {
+					Expect(
+						checkpoint.Write(fs, db, generation, sample(2)),
+					).To(Succeed())
+					b := fileBytes(fs, name)
+					writes := len(fs.Ops())
+					fs.Flip(30, 2)
+					Expect(checkpoint.RewriteSector(fs, generation)).To(And(
+						MatchError(place.ErrCorrupt),
+						MatchError(ContainSubstring("header sector fails its check")),
+					))
+					Expect(fs.Reads(30)).To(Equal(2))
+					Expect(fs.Ops()).To(HaveLen(writes))
+					Expect(fileBytes(fs, name)).To(Equal(b))
+				})
+
 				It("Should return the open error of a missing head", func() {
 					Expect(checkpoint.RewriteSector(fs, generation)).
 						To(MatchError(os.ErrNotExist))
