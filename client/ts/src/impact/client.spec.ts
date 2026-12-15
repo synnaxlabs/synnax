@@ -433,12 +433,8 @@ describe("impact", () => {
     });
 
     // sized returns the text of a log of keys padded to size bytes.
-    const sized = (size: number, ...keys: channel.Key[]): Uint8Array<ArrayBuffer> => {
-      const text = logText(keys);
-      return new TextEncoder().encode(
-        text.replace("{", `{${" ".repeat(size - text.length)}`),
-      );
-    };
+    const sized = (size: number, ...keys: channel.Key[]): Uint8Array<ArrayBuffer> =>
+      new TextEncoder().encode(logText(keys, " ".repeat(size - logText(keys).length)));
 
     it("should plan a file of the most bytes that an import takes", async () => {
       const kept = await createChannel();
