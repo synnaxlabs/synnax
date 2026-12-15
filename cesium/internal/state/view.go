@@ -416,8 +416,11 @@ func (c *keyEntry) publish() {
 }
 
 // overlaps returns the first pointer of c, in the durable view or the visible one, that
-// shares a stamp with [first, last], and false when there is none. It reads no segment
-// when the span of c misses, and every pointer of each segment whose span overlaps.
+// shares a stamp with [first, last], and false when there is none. In the visible view,
+// a pointer also holds the time after the pointer that it goes on with, as Channel.At
+// gives it, and overlaps then returns it with First at the start of that time. It reads
+// no segment when the span of c misses, and every pointer of each segment whose span
+// overlaps.
 func (c *keyEntry) overlaps(
 	first, last telem.TimeStamp,
 	durableView bool,
@@ -438,7 +441,35 @@ func (c *keyEntry) overlaps(
 			return p, true
 		}
 	}
-	return Pointer{}, false
+	if durableView {
+		return Pointer{}, false
+	}
+	i := c.after(last)
+	if i == 0 || i == len(c.order) {
+		return Pointer{}, false
+	}
+	prev, p := c.visible(c.order[i-1]), c.visible(c.order[i])
+	if prev.next() != p.Alignment {
+		return Pointer{}, false
+	}
+	p.First = prev.Last + 1
+	return p, true
+}
+
+// after returns the position in the visible time order of c of the first pointer whose
+// First is after t.
+func (c *keyEntry) after(t telem.TimeStamp) int {
+	i, found := slices.BinarySearchFunc(c.order, t, byFirst)
+	if found {
+		i++
+	}
+	return i
+}
+
+// visible returns the visible pointer that r names.
+func (c *keyEntry) visible(r ref) Pointer {
+	i, _ := slices.BinarySearchFunc(c.segs, r.seg, byID)
+	return c.segs[i].vis.Pointers.At(int(r.ptr))
 }
 
 // overlapping returns the first pointer of ptrs, whose span is sp, that shares a stamp

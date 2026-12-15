@@ -148,6 +148,9 @@ type Writer struct {
 	claims map[uint32]*claim
 	held   map[uint32]*segEntry
 	types  map[uint32]uint8
+	// last holds the last pointer of the segment of each key that w sealed last. A
+	// commit in the next segment of the key can go on with it.
+	last map[uint32]Pointer
 	// pin is the pin of the clock of a writer that took its clock, which keeps the
 	// stamps of its earlier commits until Unpin or Close.
 	pin *claim
@@ -201,6 +204,7 @@ func (s *State) OpenWriter(ctx context.Context, cfg WriterConfig) (*Writer, erro
 		claims: map[uint32]*claim{},
 		held:   map[uint32]*segEntry{},
 		types:  map[uint32]uint8{},
+		last:   map[uint32]Pointer{},
 	}
 	for _, k := range cfg.Keys {
 		w.types[k.Key] = k.DataType
@@ -737,6 +741,11 @@ func (s *State) checkVisible(w *Writer, c *log.Commit) error {
 		if err != nil {
 			return err
 		}
+		// Reads join the record to the pointer that it goes on with in a sealed
+		// segment, so it holds the time between them, as an extended pointer does.
+		if p, ok := w.last[seg.key]; ok && p.next() == telem.Alignment(c.Alignment) {
+			first = min(first, p.Last+1)
+		}
 		ch := s.core.channels[seg.key]
 		// The claim of an open writer names its holder, so it comes before the stored
 		// data that the writer committed.
@@ -890,6 +899,9 @@ func (s *State) sealVisible(w *Writer, seg *segEntry) log.Seal {
 	s.core.channels[seg.key].seal(seg)
 	seg.holder = nil
 	delete(w.held, seg.key)
+	if p, ok := seg.vis.Pointers.Last(); ok {
+		w.last[seg.key] = p
+	}
 	return log.Seal{
 		Segment: seg.vis.ID,
 		Length:  seg.vis.Length,

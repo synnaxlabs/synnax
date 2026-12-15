@@ -197,13 +197,16 @@ func (c *Channel) At(i int) (Range, bool) {
 	seg, p := c.pointer(i)
 	r := Range{Segment: seg, Pointer: p, Start: p.First}
 	if i > 0 {
-		if _, prev := c.pointer(i - 1); prev.Alignment.AddSamples(prev.Samples) ==
-			p.Alignment {
+		if _, prev := c.pointer(i - 1); prev.next() == p.Alignment {
 			r.Start = prev.Last + 1
 		}
 	}
 	return r, true
 }
+
+// next returns the alignment of the sample after the last sample of p. A pointer at
+// that alignment goes on with p, and its time range starts at the stamp after p.
+func (p Pointer) next() telem.Alignment { return p.Alignment.AddSamples(p.Samples) }
 
 // SearchGE returns the position in time order of the first pointer of c whose Last is
 // at or after t, or the number of pointers of c when there is none.
