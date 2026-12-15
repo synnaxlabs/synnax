@@ -137,9 +137,11 @@ describe("project/Splash", () => {
     const openMenu = async (name: string) => {
       const { wrapper, store } = await createConsoleWrapper({ client });
       render(
-        <Tree.Provider items={{}}>
-          <Project.Splash />
-        </Tree.Provider>,
+        <Modals.Stack>
+          <Tree.Provider items={{}}>
+            <Project.Splash />
+          </Tree.Provider>
+        </Modals.Stack>,
         { wrapper },
       );
       const search = await screen.findByPlaceholderText("Search projects...");
