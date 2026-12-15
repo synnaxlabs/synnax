@@ -609,7 +609,6 @@ export class Raw implements Block {
         capacity: s.capacity,
         dataType: DataType.TIMESTAMP,
         timeRange: s.timeRange,
-        glBufferUsage: "dynamic",
         alignment: s.alignment,
         clock: clock.channel,
       });

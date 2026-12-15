@@ -58,6 +58,17 @@ var (
     return a -b
 }`,
 	}
+	// ParenSpacing is a name with a space before its paren.
+	ParenSpacing = diagnostics.Kind{
+		Code:     "E1004",
+		Severity: protocol.DiagnosticSeverityError,
+		Message:  "space before '('",
+		Problem: "A name has a space before its `(`, or a declaration has a new " +
+			"line there. The `(` of a call or of a declaration must touch the name.",
+		Example: `func greet (text str) str {
+    return text
+}`,
+	}
 
 	// DivisionByZero is a constant integer division or modulo by zero.
 	DivisionByZero = diagnostics.Kind{
@@ -810,6 +821,7 @@ var All = []diagnostics.Kind{
 	SourceLimit,
 	InvalidStringLiteral,
 	SubtractionSpacing,
+	ParenSpacing,
 	DivisionByZero,
 	TypeMismatch,
 	UnknownUnit,

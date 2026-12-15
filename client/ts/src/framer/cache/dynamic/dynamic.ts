@@ -174,7 +174,6 @@ export class Dynamic {
       capacity: dataType.isVariable ? capacity * VARIABLE_DT_MULTIPLIER : capacity,
       dataType,
       timeRange: start.range(TimeStamp.MAX),
-      glBufferUsage: "dynamic",
       alignment,
       clock: source.clock,
       key: `dynamic-${this.counter}`,

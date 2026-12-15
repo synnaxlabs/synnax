@@ -25,7 +25,6 @@ export interface MemberRule {
 export const MEMBER_RULES = {
   channel: { scope: "channel", pinned: false },
   color: { scope: "color", pinned: false },
-  device: { scope: "device", pinned: true },
   ethercat_master: { scope: "device", pinned: true },
   http_server: { scope: "device", pinned: true },
   kafka_cluster: { scope: "device", pinned: true },

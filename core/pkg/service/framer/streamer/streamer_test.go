@@ -153,7 +153,7 @@ var _ = Describe("Streamer", Ordered, func() {
 					Keys:        channel.Keys{ch.Key()},
 					SendOpenAck: true,
 				}))
-				sCtx, cancel := signal.Isolated()
+				sCtx, cancel := signal.WithCancel(ctx)
 				defer cancel()
 				inlet, outlet := confluencetestutil.Attach(s)
 				s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
@@ -189,7 +189,7 @@ var _ = Describe("Streamer", Ordered, func() {
 			s := MustSucceed(
 				streamerSvc.New(ctx, streamer.Config{Keys: keys, SendOpenAck: true}),
 			)
-			sCtx, cancel := signal.Isolated()
+			sCtx, cancel := signal.WithCancel(ctx)
 			inlet, outlet := confluencetestutil.Attach(s)
 			defer cancel()
 			s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
@@ -218,7 +218,7 @@ var _ = Describe("Streamer", Ordered, func() {
 				keys := []channel.Key{ch.Key()}
 				cfg.SendOpenAck = true
 				s := MustSucceed(streamerSvc.New(ctx, cfg))
-				sCtx, cancel := signal.Isolated()
+				sCtx, cancel := signal.WithCancel(ctx)
 				inlet, outlet := confluencetestutil.Attach(s)
 				defer cancel()
 				s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
@@ -279,7 +279,7 @@ var _ = Describe("Streamer", Ordered, func() {
 			}))
 			cfg.SendOpenAck = true
 			s := MustSucceed(streamerSvc.New(ctx, cfg))
-			sCtx, cancel := signal.Isolated()
+			sCtx, cancel := signal.WithCancel(GinkgoT().Context())
 			DeferCleanup(cancel)
 			inlet, outlet := confluencetestutil.Attach(s)
 			s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
@@ -365,13 +365,13 @@ var _ = Describe("Streamer", Ordered, func() {
 			probe  confluence.Outlet[streamer.Response]
 		}
 
-		// flow runs s on an isolated context and takes its open response.
+		// flow runs s on a context of the spec and takes its open response.
 		flow := func(s streamer.Streamer) (
 			confluence.Inlet[streamer.Config],
 			confluence.Outlet[streamer.Response],
 		) {
 			GinkgoHelper()
-			sCtx, cancel := signal.Isolated()
+			sCtx, cancel := signal.WithCancel(GinkgoT().Context())
 			DeferCleanup(cancel)
 			inlet, outlet := confluencetestutil.Attach(s)
 			s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
@@ -537,7 +537,7 @@ var _ = Describe("Streamer", Ordered, func() {
 				Keys:        []channel.Key{calculation.Key()},
 				SendOpenAck: true,
 			}))
-			sCtx, cancel := signal.Isolated()
+			sCtx, cancel := signal.WithCancel(ctx)
 			inlet, outlet := confluencetestutil.Attach(s)
 			defer cancel()
 			s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
@@ -583,7 +583,7 @@ var _ = Describe("Streamer", Ordered, func() {
 					Keys:        []channel.Key{},
 					SendOpenAck: true,
 				}))
-				sCtx, cancel := signal.Isolated()
+				sCtx, cancel := signal.WithCancel(ctx)
 				inlet, outlet := confluencetestutil.Attach(s)
 				defer cancel()
 				s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
@@ -673,7 +673,7 @@ var _ = Describe("Streamer", Ordered, func() {
 					Keys:        []channel.Key{calculation.Key()},
 					SendOpenAck: true,
 				}))
-				sCtx, cancel := signal.Isolated()
+				sCtx, cancel := signal.WithCancel(ctx)
 				inlet, outlet := confluencetestutil.Attach(s)
 				defer cancel()
 				s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
@@ -725,7 +725,7 @@ var _ = Describe("Streamer", Ordered, func() {
 				Keys:        []channel.Key{calculation.Key()},
 				SendOpenAck: true,
 			}))
-			sCtx, cancel := signal.Isolated()
+			sCtx, cancel := signal.WithCancel(ctx)
 			inlet, outlet := confluencetestutil.Attach(s)
 			defer cancel()
 			s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
@@ -773,7 +773,7 @@ var _ = Describe("Streamer", Ordered, func() {
 				SendOpenAck:      true,
 				DownsampleFactor: 2,
 			}))
-			sCtx, cancel := signal.Isolated()
+			sCtx, cancel := signal.WithCancel(ctx)
 			inlet, outlet := confluencetestutil.Attach(s)
 			defer cancel()
 			s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
@@ -813,7 +813,7 @@ var _ = Describe("Streamer", Ordered, func() {
 					SendOpenAck:      true,
 					DownsampleFactor: 2,
 				}))
-				sCtx, cancel := signal.Isolated()
+				sCtx, cancel := signal.WithCancel(ctx)
 				inlet, outlet := confluencetestutil.Attach(s)
 				defer cancel()
 				s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
@@ -890,7 +890,7 @@ var _ = Describe("Streamer", Ordered, func() {
 					DownsampleFactor: 2,
 				}))
 
-				sCtx, cancel := signal.Isolated()
+				sCtx, cancel := signal.WithCancel(ctx)
 				inlet, outlet := confluencetestutil.Attach(s)
 				defer cancel()
 				s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
@@ -968,7 +968,7 @@ var _ = Describe("Streamer", Ordered, func() {
 				SendOpenAck:      true,
 				DownsampleFactor: factor,
 			}))
-			sCtx, cancel := signal.Isolated()
+			sCtx, cancel := signal.WithCancel(GinkgoT().Context())
 			DeferCleanup(cancel)
 			inlet, outlet := confluencetestutil.Attach(s)
 			s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
@@ -1052,7 +1052,7 @@ var _ = Describe("Streamer", Ordered, func() {
 			cfg.Keys = keys
 			cfg.SendOpenAck = true
 			s := MustSucceed(streamerSvc.New(ctx, cfg))
-			sCtx, cancel := signal.Isolated()
+			sCtx, cancel := signal.WithCancel(ctx)
 			defer cancel()
 			inlet, outlet := confluencetestutil.Attach(s)
 			s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
@@ -1130,7 +1130,7 @@ var _ = Describe("Streamer", Ordered, func() {
 				ThrottleRate: throttleRate,
 			}))
 
-			sCtx, cancel := signal.Isolated()
+			sCtx, cancel := signal.WithCancel(ctx)
 			inlet, outlet := confluencetestutil.Attach(s)
 			defer cancel()
 			s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
@@ -1197,7 +1197,7 @@ var _ = Describe("Streamer", Ordered, func() {
 				ThrottleRate: 0,
 			}))
 
-			sCtx, cancel := signal.Isolated()
+			sCtx, cancel := signal.WithCancel(ctx)
 			inlet, outlet := confluencetestutil.Attach(s)
 			defer cancel()
 			s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
@@ -1238,7 +1238,7 @@ var _ = Describe("Streamer", Ordered, func() {
 				ThrottleRate:     telem.Rate(5),
 			}))
 
-			sCtx, cancel := signal.Isolated()
+			sCtx, cancel := signal.WithCancel(ctx)
 			inlet, outlet := confluencetestutil.Attach(s)
 			defer cancel()
 			s.Flow(sCtx, confluence.CloseOutputInletsOnExit())

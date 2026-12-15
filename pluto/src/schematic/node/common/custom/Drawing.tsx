@@ -54,6 +54,11 @@ export interface DrawingProps extends Primitive.SVGBasedProps {
    * to each new fraction.
    */
   motionDisabled?: boolean;
+  /**
+   * still draws the drawing as drawn and moves none of its parts, as a thumbnail does.
+   * A still drawing needs no MotionProvider.
+   */
+  still?: boolean;
   /** partClicks holds what a click on each part does, by part key. */
   partClicks?: Record<string, () => void>;
   /** onClickDelay is how long a press on a part lasts before its click runs. */
@@ -161,7 +166,7 @@ const NO_CLICKS: Record<string, () => void> = {};
 /**
  * Draws a custom symbol and its handles from a spec, inside a Primitive.Div or a
  * Toggle.Button. It draws nothing when the markup does not parse. A spec whose looks
- * move needs a MotionProvider above the drawing.
+ * move needs a MotionProvider above the drawing, unless it draws still.
  */
 export const Drawing = ({
   spec,
@@ -172,16 +177,19 @@ export const Drawing = ({
   strokeColor,
   readings = NO_READINGS,
   motionDisabled = false,
+  still = false,
   partClicks = NO_CLICKS,
   onClickDelay,
   mirrored = false,
   frame,
 }: DrawingProps): ReactElement | null => {
   const context = useMotionContext();
-  if (context == null && spec.looks.some(moves))
+  if (context == null && !still && spec.looks.some(moves))
     throw new Error("Custom.Drawing draws motion only inside a Custom.MotionProvider");
   const motion =
-    context == null ? undefined : { ...context, readings, disabled: motionDisabled };
+    context == null || still
+      ? undefined
+      : { ...context, readings, disabled: motionDisabled };
   const setDrawing = useRender({
     spec,
     paints,

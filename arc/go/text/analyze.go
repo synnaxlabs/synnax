@@ -2579,14 +2579,14 @@ func analyzeFunctionNode(
 		ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))
 		return nodeResult{}, false
 	}
-	// A WASM-only callee was registered as a synthetic expression function.
-	if sym.Exec == symbol.ExecWASM {
-		synth, err := ctx.Scope.Root().GetChildByParserRule(ctx.AST)
-		if err != nil {
-			ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))
-			return nodeResult{}, false
-		}
+	// A call that reads as an expression was registered as a synthetic function.
+	synth, err := ctx.Scope.Root().GetChildByParserRule(ctx.AST)
+	if err == nil {
 		return lowerSynthNode(ctx, synth, kg, shell, triggered)
+	}
+	if sym.Exec == symbol.ExecWASM {
+		ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))
+		return nodeResult{}, false
 	}
 	if sym.Type.Kind != types.KindFunction {
 		ctx.Diagnostics.Add(codes.NotCallable.Atf(
@@ -3680,7 +3680,7 @@ func (p *inputParser) parse(
 	// does any literal variable with no write sites in the source. Any
 	// other value variable stamps a var ref to its node instead.
 	if n := parser.ExpressionName(expr); n.Head != "" {
-		if value, typ, ok, done := p.parseName(expr, n, paramType, paramName); done {
+		if value, typ, ok, done := p.parseName(expr, n, paramType); done {
 			return value, typ, ok
 		}
 	}
@@ -3712,7 +3712,6 @@ func (p *inputParser) parseName(
 	expr parser.IExpressionContext,
 	n parser.Name,
 	paramType types.Type,
-	paramName string,
 ) (value any, typ types.Type, ok, done bool) {
 	sym, err := p.ctx.Scope.ResolveName(p.ctx, n)
 	if err != nil {
@@ -3727,15 +3726,6 @@ func (p *inputParser) parseName(
 	if rn != nil || (sym.IsLiteral() && !sym.Reassigned && sym.DefaultValue != nil) {
 		value, typ, ok = p.parseVariable(expr, sym, rn, paramType)
 		return value, typ, ok, true
-	}
-	if sym.Type.Kind == types.KindChan {
-		// SY-5823: This error goes away when the fix lands, so it has no code.
-		p.ctx.Diagnostics.Add(diagnostics.Errorf(
-			expr,
-			"input value for '%s' cannot be a channel",
-			paramName,
-		))
-		return nil, paramType, false, true
 	}
 	return nil, paramType, false, false
 }

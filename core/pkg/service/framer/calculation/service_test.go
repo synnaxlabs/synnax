@@ -123,7 +123,7 @@ var _ = Describe("Calculation", Ordered, func() {
 		}
 		// A failed assertion skips the rest of a cleanup, so the streamer is stopped
 		// in its own cleanup. A leaked streamer blocks the relay from closing.
-		sCtx, cancel := signal.Isolated()
+		sCtx, cancel := signal.WithCancel(GinkgoT().Context())
 		DeferCleanup(cancel)
 		w := MustSucceed(dist.Framer.OpenWriter(
 			ctx,
@@ -446,9 +446,8 @@ var _ = Describe("Calculation", Ordered, func() {
 				_, err := calcSvc.NewWriter(tx).Apply(
 					ctx,
 					record.Key,
-					calcsvc.NewSetAction(calcsvc.SetPayload{
-						Path:  []string{"expression"},
-						Value: fmt.Sprintf("return %s * 3", base.Name),
+					calcsvc.NewSetExpressionAction(calcsvc.SetExpressionPayload{
+						Expression: fmt.Sprintf("return %s * 3", base.Name),
 					}),
 				)
 				return err
@@ -1151,7 +1150,7 @@ var _ = Describe("Calculation", Ordered, func() {
 				GinkgoHelper()
 				rm := c.OpenRequestManager()
 				Expect(rm.Set(ctx, channel.Keys{calc.Key()})).To(Succeed())
-				sCtx, cancel := signal.Isolated()
+				sCtx, cancel := signal.WithCancel(ctx)
 				defer cancel()
 				w := MustSucceed(dist.Framer.OpenWriter(ctx, framer.WriterConfig{
 					Start:          1 * telem.SecondTS,
@@ -1280,7 +1279,7 @@ var _ = Describe("Calculation", Ordered, func() {
 					Keys:        channel.Keys{calc.Key()},
 					SendOpenAck: new(true),
 				}))
-				sCtx, cancel := signal.Isolated()
+				sCtx, cancel := signal.WithCancel(ctx)
 				defer cancel()
 				_, outlet := confluencetestutil.Attach(s, 1)
 				s.Flow(sCtx)
@@ -1315,7 +1314,7 @@ var _ = Describe("Calculation", Ordered, func() {
 					Keys:        channel.Keys{calc.Key()},
 					SendOpenAck: new(true),
 				}))
-				sCtx, cancel := signal.Isolated()
+				sCtx, cancel := signal.WithCancel(ctx)
 				defer cancel()
 				_, outlet := confluencetestutil.Attach(s, 1)
 				s.Flow(sCtx)
@@ -1380,7 +1379,7 @@ var _ = Describe("Calculation", Ordered, func() {
 					Keys:        channel.Keys{calc.Key()},
 					SendOpenAck: new(true),
 				}))
-				sCtx, cancel := signal.Isolated()
+				sCtx, cancel := signal.WithCancel(ctx)
 				defer cancel()
 				_, outlet := confluencetestutil.Attach(s, 1)
 				s.Flow(sCtx)
@@ -1598,9 +1597,8 @@ var _ = Describe("Calculation", Ordered, func() {
 				_, err := calcSvc.NewWriter(tx).Apply(
 					ctx,
 					record.Key,
-					calcsvc.NewSetAction(calcsvc.SetPayload{
-						Path:  []string{"expression"},
-						Value: expression,
+					calcsvc.NewSetExpressionAction(calcsvc.SetExpressionPayload{
+						Expression: expression,
 					}),
 				)
 				return err
@@ -1822,7 +1820,7 @@ var _ = Describe("Calculation", Ordered, func() {
 					Keys:        channel.Keys{held.Key()},
 					SendOpenAck: new(true),
 				}))
-				sCtx, cancel := signal.Isolated()
+				sCtx, cancel := signal.WithCancel(ctx)
 				defer cancel()
 				_, outlet := confluencetestutil.Attach(s, 1)
 				s.Flow(sCtx)
@@ -1898,7 +1896,7 @@ var _ = Describe("Calculation", Ordered, func() {
 					Keys:        channel.Keys{held.Key()},
 					SendOpenAck: new(true),
 				}))
-				sCtx, cancel := signal.Isolated()
+				sCtx, cancel := signal.WithCancel(ctx)
 				defer cancel()
 				_, outlet := confluencetestutil.Attach(s, 1)
 				s.Flow(sCtx)
@@ -2561,7 +2559,7 @@ var _ = Describe("Calculation", Ordered, func() {
 				ControlSubject: testSubject,
 			}))
 			DeferCleanup(func() { Expect(w.Close()).To(Succeed()) })
-			sCtx, cancel := signal.Isolated()
+			sCtx, cancel := signal.WithCancel(GinkgoT().Context())
 			DeferCleanup(cancel)
 			streamer := MustSucceed(dist.Framer.NewStreamer(framer.StreamerConfig{
 				Keys:        keys,
@@ -2766,7 +2764,7 @@ var _ = Describe("Calculation", Ordered, func() {
 					ControlSubject: testSubject,
 				}))
 				DeferCleanup(func() { Expect(w.Close()).To(Succeed()) })
-				sCtx, cancel := signal.Isolated()
+				sCtx, cancel := signal.WithCancel(GinkgoT().Context())
 				DeferCleanup(cancel)
 				streamer := MustSucceed(dist.Framer.NewStreamer(framer.StreamerConfig{
 					Keys:        channel.Keys{calc.Key()},
@@ -2794,9 +2792,8 @@ var _ = Describe("Calculation", Ordered, func() {
 				Expect(creator.Apply(
 					ctx,
 					calc.Key(),
-					calcsvc.NewSetAction(calcsvc.SetPayload{
-						Path:  []string{"expression"},
-						Value: fmt.Sprintf("return %s * 3", bases[0].Name),
+					calcsvc.NewSetExpressionAction(calcsvc.SetExpressionPayload{
+						Expression: fmt.Sprintf("return %s * 3", bases[0].Name),
 					}),
 				)).To(Succeed())
 				Eventually(changed).Should(Receive())
@@ -2848,9 +2845,8 @@ var _ = Describe("Calculation", Ordered, func() {
 			Expect(creator.Apply(
 				ctx,
 				calcs[0].Key(),
-				calcsvc.NewSetAction(calcsvc.SetPayload{
-					Path:  []string{"expression"},
-					Value: fmt.Sprintf("return %s * 3", bases[0].Name),
+				calcsvc.NewSetExpressionAction(calcsvc.SetExpressionPayload{
+					Expression: fmt.Sprintf("return %s * 3", bases[0].Name),
 				}),
 			)).To(Succeed())
 
@@ -2912,9 +2908,8 @@ var _ = Describe("Calculation", Ordered, func() {
 			Expect(creator.Apply(
 				ctx,
 				calcCh.Key(),
-				calcsvc.NewSetAction(calcsvc.SetPayload{
-					Path:  []string{"expression"},
-					Value: fmt.Sprintf("return %s * 3", baseCh.Name),
+				calcsvc.NewSetExpressionAction(calcsvc.SetExpressionPayload{
+					Expression: fmt.Sprintf("return %s * 3", baseCh.Name),
 				}),
 			)).To(Succeed())
 			Eventually(changed).Should(Receive())
@@ -2981,9 +2976,8 @@ var _ = Describe("Calculation", Ordered, func() {
 			Expect(creator.Apply(
 				ctx,
 				calcs[0].Key(),
-				calcsvc.NewSetAction(calcsvc.SetPayload{
-					Path:  []string{"expression"},
-					Value: fmt.Sprintf("return %s * 3", baseCh2.Name),
+				calcsvc.NewSetExpressionAction(calcsvc.SetExpressionPayload{
+					Expression: fmt.Sprintf("return %s * 3", baseCh2.Name),
 				}),
 			)).To(Succeed())
 

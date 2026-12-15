@@ -44,6 +44,13 @@ type logWriter struct {
 	byKey map[ChannelKey]*logKey
 	// unstored is true for a writer that stamps and commits no bytes.
 	unstored bool
+	// unclaimed counts the keys of w that another writer claims.
+	unclaimed int
+	// skip is the predicate of the running Write, which skipHeldKeys calls.
+	skip func(ChannelKey) bool
+	// skipHeldKeys is heldOrSkipped, bound at open so that a Write allocates nothing
+	// for it.
+	skipHeldKeys func(ChannelKey) bool
 	// stamps places the samples of a writer that does not write its clock, and is nil
 	// for a writer that does. failed is the error of the first Commit after the placer
 	// stopped with an error, which every later Commit and Close return.
@@ -129,8 +136,10 @@ type logKey struct {
 	h    *segment.Handle
 	w    *segment.Writer
 	id   uint64
+	// unclaimed is the refusal of a write of the key while another writer claims it.
+	unclaimed error
 	// committed is the committed stream length, and dirty is true when bytes since the
-	// last sync are unsynced.
+	// last sync are unsynced, or when the file is new.
 	committed int64
 	dirty     bool
 	// frame is the last frame that held a series of the key.
@@ -184,6 +193,7 @@ func (db *DB) openLogWriter(ctx context.Context, cfg WriterConfig) (*logWriter, 
 		fresh:      true,
 		syncClock:  cfg.SyncClock,
 	}
+	w.skipHeldKeys = w.heldOrSkipped
 	stateCfg, err := db.readLogChannels(w, cfg)
 	if err != nil {
 		return nil, err
@@ -269,6 +279,7 @@ func (w *logWriter) openState(
 		stateCfg.Start = telem.NewTimeStamp(db.clock.Now())
 	}
 	stateCfg.Bounded = cfg.Bounded
+	stateCfg.Inheriting = cfg.Inheriting
 	stateCfg.Holder = cfg.Holder
 	st, err := db.engine.state.OpenWriter(ctx, stateCfg)
 	if err != nil {
@@ -278,6 +289,7 @@ func (w *logWriter) openState(
 	if w.stamps != nil {
 		w.stamps.st = st
 	}
+	w.readUnclaimed()
 	if err = w.takeOver(stateCfg.Start); err != nil {
 		for _, lk := range w.keys {
 			if lk.h != nil {
@@ -709,6 +721,9 @@ func (w *logWriter) append(ctx context.Context, lk *logKey, p []byte) error {
 			DataType: uint8(lk.code),
 		})
 		lk.h, lk.w, lk.id, lk.committed = h, sw, id, 0
+		// The log must not name the file before its directory entry is durable, also
+		// when the write below fails.
+		lk.dirty = true
 	}
 	if err := lk.w.Write(p); err != nil {
 		return err
@@ -951,9 +966,10 @@ func (w *logWriter) keep(lk *logKey) uint32 {
 }
 
 // commitRanges commits the samples of the keys of batch that prefix set, with one
-// record for each range that keys share, in the order of the writes that started them.
-// The state makes all of the records visible or none, and the entry takes them only
-// once it does.
+// record for each range that keys share, in the order of the writes that started them,
+// and of the stamps within one write. The state takes the records of a key only in the
+// order of its bytes. The state makes all of the records visible or none, and the entry
+// takes them only once it does.
 func (w *logWriter) commitRanges(ctx context.Context) error {
 	w.records = w.records[:0]
 	add := func(lk *logKey, r *keyRange) {
@@ -977,7 +993,10 @@ func (w *logWriter) commitRanges(ctx context.Context) error {
 		}
 	}
 	slices.SortStableFunc(w.records, func(a, b logRecord) int {
-		return cmp.Compare(a.frame, b.frame)
+		return cmp.Or(
+			cmp.Compare(a.frame, b.frame),
+			cmp.Compare(a.commit.First, b.commit.First),
+		)
 	})
 	w.commits = w.commits[:0]
 	for i := range w.records {
@@ -1201,35 +1220,136 @@ func (w *logWriter) breakStretch() error {
 	return w.dropKept()
 }
 
-// writes reports whether keys, which hold no key twice, are the keys of w.
-func (w *logWriter) writes(keys []ChannelKey) bool {
-	if len(keys) != len(w.keys) {
-		return false
+// checkHandoff returns the refusal of a handoff of w to to: when w has uncommitted
+// samples or does not claim one of its keys, when to does not write a key of w, or when
+// to does not claim a key that w does not write.
+func (w *logWriter) checkHandoff(to *logWriter) error {
+	if w.samples > 0 {
+		return errors.Wrapf(
+			errors.ErrUnsupported,
+			"the pointer log layout does not move uncommitted samples, and the writer "+
+				"of clock %d holds them in %s",
+			w.clock,
+			telem.TimeRange{Start: w.first, End: w.end + 1},
+		)
 	}
-	for _, k := range keys {
-		if _, ok := w.byKey[k]; !ok {
-			return false
+	for _, lk := range w.keys {
+		if lk.unclaimed != nil {
+			return errors.Wrapf(
+				errors.ErrUnsupported,
+				"the writer of clock %d does not claim channel %d",
+				w.clock,
+				lk.ch.Key,
+			)
+		}
+		if len(lk.ranges) > 0 {
+			return errors.Wrapf(
+				errors.ErrUnsupported,
+				"the pointer log layout does not move uncommitted samples, and the writer "+
+					"of clock %d holds them for channel %d",
+				w.clock,
+				lk.ch.Key,
+			)
+		}
+		if _, ok := to.byKey[lk.ch.Key]; !ok {
+			return errors.Wrapf(
+				errors.ErrUnsupported,
+				"the next writer of clock %d does not write channel %d",
+				w.clock,
+				lk.ch.Key,
+			)
 		}
 	}
-	return true
+	for _, lk := range to.keys {
+		if _, ok := w.byKey[lk.ch.Key]; !ok && lk.unclaimed != nil {
+			return errors.Wrapf(
+				errors.ErrUnsupported,
+				"the next writer of clock %d does not claim channel %d, which the writer "+
+					"of the clock does not write",
+				w.clock,
+				lk.ch.Key,
+			)
+		}
+	}
+	return nil
 }
 
-// handOn moves w, whose stretch ended, to holder, the next holder of its clock, which
-// writes from start, as state.Writer.HandOn does. w then goes on as a writer that
-// opened at start. An unstored writer holds no claim, so it always moves.
-func (w *logWriter) handOn(
-	ctx context.Context,
-	start telem.TimeStamp,
-	holder any,
-) (bool, error) {
+// handTo starts a new stretch in w and to, then moves every key of w to to, with its
+// open segment and the records that w has not logged, after the state moves them. It
+// returns false, and moves nothing, where state.Writer.HandTo does.
+func (w *logWriter) handTo(ctx context.Context, to *logWriter) (bool, error) {
+	if err := errors.Join(w.breakStretch(), to.breakStretch()); err != nil {
+		return false, err
+	}
 	if !w.unstored {
-		if moved, err := w.st.HandOn(ctx, start, holder); err != nil || !moved {
+		if moved, err := w.st.HandTo(ctx, to.st); err != nil || !moved {
 			return moved, err
 		}
 	}
-	w.lastCommit = start
-	w.last, w.step, w.known = 0, 0, false
+	for _, lk := range w.keys {
+		dst := to.byKey[lk.ch.Key]
+		dst.h, dst.w, dst.id, dst.committed, dst.dirty =
+			lk.h, lk.w, lk.id, lk.committed, lk.dirty
+		lk.h, lk.w, lk.id, lk.committed, lk.dirty = nil, nil, 0, 0, false
+	}
+	w.readUnclaimed()
+	to.readUnclaimed()
+	to.sealed = append(to.sealed, w.sealed...)
+	w.sealed = w.sealed[:0]
+	to.entry.Prepend(&w.entry)
+	to.pendingSeals = slices.Concat(w.pendingSeals, to.pendingSeals)
+	w.pendingSeals = w.pendingSeals[:0]
+	to.logged = append(to.logged, w.logged...)
+	clear(w.logged)
+	w.logged = w.logged[:0]
 	return true, nil
+}
+
+// readUnclaimed reads the refusal of a write of each key of w that another writer
+// claims from the state.
+func (w *logWriter) readUnclaimed() {
+	w.unclaimed = 0
+	if w.unstored {
+		return
+	}
+	for _, lk := range w.keys {
+		if lk.unclaimed = w.st.Unclaimed(lk.ch.Key); lk.unclaimed != nil {
+			w.unclaimed++
+		}
+	}
+}
+
+// skipHeld asks skip once for each key of fr that another writer claims, and returns
+// the refusal of the first one that skip does not skip. Otherwise it returns a skip
+// that skips each key of w that another writer claims, and asks skip for the others,
+// until the next call.
+func (w *logWriter) skipHeld(
+	fr Frame,
+	skip func(ChannelKey) bool,
+) (func(ChannelKey) bool, error) {
+	if w.unclaimed == 0 {
+		return skip, nil
+	}
+	for i, k := range fr.RawKeys() {
+		lk, ok := w.byKey[k]
+		if !ok || lk.unclaimed == nil || fr.ShouldExcludeRaw(i) {
+			continue
+		}
+		if skip == nil || !skip(k) {
+			return nil, lk.unclaimed
+		}
+	}
+	w.skip = skip
+	return w.skipHeldKeys, nil
+}
+
+// heldOrSkipped reports whether another writer claims k, or the skip of the running
+// Write skips it.
+func (w *logWriter) heldOrSkipped(k ChannelKey) bool {
+	if lk, ok := w.byKey[k]; ok && lk.unclaimed != nil {
+		return true
+	}
+	return w.skip != nil && w.skip(k)
 }
 
 // dropKept takes the stretch that the clock kept when w has not written, so no write
@@ -1297,7 +1417,7 @@ var errWaitEnded = errors.New("the wait for stamps ended")
 // durable. The end of ctx in any other wait is not such an end.
 func waitEnded(err error) bool { return errors.Is(err, errWaitEnded) }
 
-// sync syncs every segment with unsynced bytes, then logs the records since the last
+// sync syncs every segment that is new or dirty, then logs the records since the last
 // sync and waits until they are durable. It first waits until the stamps of the commits
 // against the stored stamps of the clock are durable, so the log never holds its data
 // before the stamps. When ctx ends first, sync returns its error, and the commits stay
