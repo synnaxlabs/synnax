@@ -235,6 +235,40 @@ const startProviderLogin = async (
   else await Core.beginBrowserInvite(core.key, login, invite);
 };
 
+interface ProvidersFailureProps {
+  error: Error;
+  pending: boolean;
+  onRetry: () => void;
+}
+
+/** Says why the login providers did not load, and offers to read them again. */
+const ProvidersFailure = ({
+  error,
+  pending,
+  onRetry,
+}: ProvidersFailureProps): ReactElement => (
+  <Flex.Box y align="center" gap="small" full="x">
+    <Text.Text level="h4" status="error">
+      <Status.Indicator variant="error" />
+      Failed to retrieve the login providers
+    </Text.Text>
+    <Text.Text level="p" color={9} style={{ textAlign: "center" }}>
+      {error.message}
+    </Text.Text>
+    <Button.Button
+      onClick={onRetry}
+      status={pending ? "loading" : undefined}
+      variant="outlined"
+      size="large"
+      full="x"
+      justify="center"
+    >
+      <Icon.Refresh />
+      Try again
+    </Button.Button>
+  </Flex.Box>
+);
+
 /**
  * Full-screen login surface. Serves both initial login and credential re-entry after
  * the active Core rejects auth. Each submit is a new login, with a new client.
@@ -263,10 +297,45 @@ export const Login = (): ReactElement => {
   const proxyReason = Session.Core.proxyReasonOf(
     servingCore == null ? selectedCore?.cnsa2 : undefined,
   );
-  const message = redeemRefusal ?? (left ? undefined : errorMessage(status));
   const { password: passwordAccepted, oidc: oidcAccepted } =
     Core.useAcceptedMethods(target);
-  const loadedProviders = Core.useProviders(target, oidcAccepted);
+  const {
+    providers: loadedProviders,
+    error: providersError,
+    pending: providersPending,
+    retry: retryProviders,
+  } = Core.useProviders(target, oidcAccepted);
+  const loginMessage = redeemRefusal ?? (left ? undefined : errorMessage(status));
+  const passwordFormRef = useRef<HTMLFormElement>(null);
+  const providersRef = useRef<HTMLDivElement>(null);
+  // a retry that succeeds unmounts the focused Try again button
+  const retried = useRef(false);
+  const handleRetry = (): void => {
+    retried.current = true;
+    retryProviders();
+  };
+  useEffect(() => {
+    if (!retried.current || providersPending || providersError != null) return;
+    retried.current = false;
+    // a person who moved focus while the retry ran keeps it
+    const active = document.activeElement;
+    if (active != null && active !== document.body) return;
+    const next = passwordAccepted
+      ? passwordFormRef.current?.querySelector("input")
+      : providersRef.current?.querySelector("button");
+    next?.focus();
+  }, [providersPending, providersError]);
+  // with no password form, no login can start until the providers load
+  const providersFailure =
+    providersError != null && (loginMessage == null || !passwordAccepted) ? (
+      <ProvidersFailure
+        error={providersError}
+        pending={providersPending}
+        onRetry={handleRetry}
+      />
+    ) : undefined;
+  const providersFailed = providersFailure != null;
+  const message = providersFailed ? undefined : loginMessage;
   const providers = loadedProviders ?? [];
   // a provider list that is still loading, or failed to load, says nothing yet
   const noLogin = !passwordAccepted && (!oidcAccepted || loadedProviders?.length === 0);
@@ -278,7 +347,7 @@ export const Login = (): ReactElement => {
   const providersUsable =
     oidcAccepted &&
     window.isSecureContext &&
-    loadedProviders !== null &&
+    providersError == null &&
     loadedProviders?.length !== 0;
   const inviteOffered = passwordAccepted || providersUsable || linked != null;
   const reportUnfinished = Core.useReportUnfinished();
@@ -495,7 +564,7 @@ export const Login = (): ReactElement => {
         CSS.M(`step-${step}`),
         step === "login" &&
           passwordAccepted &&
-          (providersShown || inviteRevealed) &&
+          (providersShown || inviteRevealed || providersFailed) &&
           CSS.M("tall"),
       )}
       connection={step === "login" ? target : undefined}
@@ -557,6 +626,7 @@ export const Login = (): ReactElement => {
                   // A form, so Enter in either field logs in.
                   <Flex.Box
                     el="form"
+                    ref={passwordFormRef}
                     y
                     align="center"
                     gap="medium"
@@ -593,7 +663,8 @@ export const Login = (): ReactElement => {
                     </Button.Button>
                   </Flex.Box>
                 ) : (
-                  noLogin && (
+                  (providersFailure ??
+                  (noLogin && (
                     <Flex.Box y align="center" gap="small">
                       <Text.Text level="h4" status="warning">
                         <Status.Indicator variant="warning" />
@@ -604,7 +675,7 @@ export const Login = (): ReactElement => {
                         an administrator to turn on password login or to add a provider.
                       </Text.Text>
                     </Flex.Box>
-                  )
+                  )))
                 )}
                 {passwordAccepted && providers.length > 0 && (
                   <Flex.Box x align="center" gap="small" full="x">
@@ -624,6 +695,7 @@ export const Login = (): ReactElement => {
                 )}
                 {providersShown && (
                   <Flex.Box
+                    ref={providersRef}
                     y
                     gap="small"
                     full="x"
@@ -661,7 +733,9 @@ export const Login = (): ReactElement => {
                     I have an invite code
                   </Button.Button>
                 )}
-                {errorNote}
+                {passwordAccepted && providersFailure != null
+                  ? providersFailure
+                  : errorNote}
               </Flex.Box>
             </Flex.Box>
           </Form.Form>

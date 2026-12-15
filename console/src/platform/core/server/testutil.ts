@@ -87,6 +87,8 @@ export const createHold = (...endpoints: string[]): Hold => {
 export interface ServeOIDCParams {
   methods?: string[];
   providers?: auth.OIDCLogin[];
+  /** Fails every methods request, so no read of the providers ends. */
+  methodsFailed?: boolean;
   links?: auth.oidc.Link[];
   /** The type of the validation error that every link is refused with. */
   linkRefusal?: string;
@@ -133,6 +135,7 @@ export interface OIDCServer {
 export const serveOIDC = async ({
   methods = ["password", "oidc"],
   providers = [],
+  methodsFailed = false,
   links = [],
   linkRefusal,
   invites = [],
@@ -170,7 +173,10 @@ export const serveOIDC = async ({
     return undefined;
   };
   const answer = (path: string, body: string): { status?: number; body: unknown } => {
-    if (path.endsWith("/auth/methods")) return { body: { methods, providers } };
+    if (path.endsWith("/auth/methods"))
+      return methodsFailed
+        ? { status: 500, body: { message: "methods failed" } }
+        : { body: { methods, providers } };
     if (path.endsWith("/auth/session/create")) {
       state.sessionsCreated += 1;
       return { body: { token: "sys_local", session: SESSION, user: USER } };
