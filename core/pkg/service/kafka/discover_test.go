@@ -74,7 +74,7 @@ var _ = Describe("Discover", func() {
 	BeforeEach(func(ctx SpecContext) {
 		t = newTask(ctx, kafka.ScanTaskType, map[string]any{"disabled": true})
 		dt = MustSucceed(newFactory().ConfigureTask(ctx, t, driver.NoCommand))
-		DeferCleanup(func() { Expect(dt.Stop()).To(Succeed()) })
+		DeferCleanup(func(ctx SpecContext) { Expect(dt.Stop(ctx)).To(Succeed()) })
 		StartRun(dt.Run)
 	})
 
@@ -82,7 +82,7 @@ var _ = Describe("Discover", func() {
 	// newShortTimeoutFactory.
 	useShortTimeouts := func(ctx SpecContext) {
 		GinkgoHelper()
-		Expect(dt.Stop()).To(Succeed())
+		Expect(dt.Stop(ctx)).To(Succeed())
 		dt = MustSucceed(
 			newShortTimeoutFactory().ConfigureTask(ctx, t, driver.NoCommand),
 		)

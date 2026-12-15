@@ -81,7 +81,7 @@ func (c Config) distribution() framer.IteratorConfig {
 }
 
 func (c Config) validate() error {
-	v := validate.New("iterator.config")
+	v := validate.New()
 	// A read without a reduction keeps every sample.
 	if c.Reduction.Variant != nil {
 		v.Exec(c.Reduction.Validate)
@@ -136,7 +136,7 @@ func (cfg ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (cfg ServiceConfig) Validate() error {
-	v := validate.New("iterator")
+	v := validate.New()
 	v.NotNil("framer", cfg.Framer)
 	v.NotNil("channel", cfg.Channel)
 	v.NotNil("calculation", cfg.Calculation)

@@ -137,7 +137,7 @@ func (c ReadTaskConfig) Override(other ReadTaskConfig) ReadTaskConfig {
 
 // Validate implements config.Config.
 func (c ReadTaskConfig) Validate() error {
-	v := validate.New("driver.read_task")
+	v := validate.New()
 	v.NotNil("source", c.Source)
 	v.NotNil("db", c.DB)
 	v.NotNil("status", c.Status)

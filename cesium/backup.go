@@ -63,6 +63,34 @@ func MetaFiles(fs xfs.FS) ([]string, error) {
 	return files, nil
 }
 
+// OrphansDir is the name of a directory in the root that holds channels which a caller
+// of RestoreMeta set aside. A dash and a number can follow it. Open skips these
+// directories.
+const OrphansDir = "orphaned"
+
+func isOrphansDir(name string) bool {
+	suffix, ok := strings.CutPrefix(name, OrphansDir)
+	if !ok || suffix == "" {
+		return ok
+	}
+	number, ok := strings.CutPrefix(suffix, "-")
+	_, err := strconv.ParseUint(number, 10, 64)
+	return ok && err == nil
+}
+
+// IsEntry reports whether a database gives name to an entry of its root, the channels
+// that a restore set aside included. The root can hold other entries, for example when
+// it is the top of a disk.
+func IsEntry(name string) bool {
+	if name == intentsFile || layoutFile(name) || undoneFile(name) ||
+		isOrphansDir(name) {
+		return true
+	}
+	dir, _, _ := strings.Cut(name, deletedDirInfix)
+	_, err := dirNameToKey(dir)
+	return err == nil
+}
+
 // RestoreMeta puts the metadata files in backup, at the paths that MetaFiles returns,
 // back into the database in fs, and keeps the telemetry. It first renames each file of
 // the pointer log layout in fs to <name>.<identity>.undone, with the identity of its
@@ -310,6 +338,13 @@ func finishIntents(fs xfs.FS, keys []ChannelKey) error {
 		}
 	}
 	return fs.SyncDir("")
+}
+
+// HoldsChannels reports whether the database in fs has the directory of a channel, also
+// an empty one. No DB may be open on fs.
+func HoldsChannels(fs xfs.FS) (bool, error) {
+	keys, err := channelKeys(fs)
+	return len(keys) > 0, err
 }
 
 // channelKeys returns the keys of the channel directories in fs. It skips the

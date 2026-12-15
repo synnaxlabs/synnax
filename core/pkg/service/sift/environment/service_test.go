@@ -45,10 +45,7 @@ var _ = Describe("Service", func() {
 		tx      gorp.Tx
 	)
 	BeforeEach(func(ctx SpecContext) {
-		MustOpen(group.OpenService(
-			ctx,
-			group.ServiceConfig{DB: db, NameRules: channeltestutil.NameRules()},
-		))
+		channeltestutil.OpenGroups(ctx, db)
 		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
 		stat = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
 		roleSvc := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
@@ -70,7 +67,7 @@ var _ = Describe("Service", func() {
 		)).To(Succeed())
 	})
 
-	createRack := func(ctx context.Context, integrations ...string) rack.Key {
+	createRack := func(ctx context.Context, integrations ...rack.Integration) rack.Key {
 		GinkgoHelper()
 		r := rack.Rack{Name: "Other", Integrations: integrations}
 		Expect(rackSvc.NewWriter(tx).Create(ctx, &r)).To(Succeed())

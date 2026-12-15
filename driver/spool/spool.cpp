@@ -589,6 +589,26 @@ first_timestamp(const Header &header, const x::telem::Frame &fr) {
     return first ? first : range_start;
 }
 
+std::optional<x::telem::Timestamp>
+end_timestamp(const Header &header, const x::telem::Frame &fr) {
+    std::set<std::uint32_t> indexes;
+    for (std::size_t i = 0; i < header.channels.size(); i++)
+        if (header.indexes[i] == header.channels[i]) indexes.insert(header.channels[i]);
+    std::optional<x::telem::Timestamp> last;
+    std::optional<x::telem::Timestamp> range_end;
+    for (std::size_t i = 0; i < fr.size(); i++) {
+        const auto &series = fr.series->at(i);
+        if (indexes.contains(fr.channels->at(i)) && !series.empty()) {
+            const auto ts = x::telem::Timestamp(series.at<std::int64_t>(-1) + 1);
+            if (!last || ts > *last) last = ts;
+        }
+        const auto end = series.time_range.end;
+        if (end != x::telem::Timestamp(0) && (!range_end || end > *range_end))
+            range_end = end;
+    }
+    return last ? last : range_end;
+}
+
 std::pair<std::uint64_t, x::errors::Error>
 disk_available(const std::filesystem::path &dir) {
 #ifdef _WIN32
@@ -676,6 +696,14 @@ std::uint64_t Writer::lost() const {
 }
 
 x::errors::Error Writer::write(const x::telem::Frame &frame) {
+    const auto err = this->put(frame);
+    if (this->kept)
+        if (const auto e = end_timestamp(this->header, frame))
+            this->newest_end = std::max(this->newest_end.value_or(*e), *e);
+    return err;
+}
+
+x::errors::Error Writer::put(const x::telem::Frame &frame) {
     this->kept = false;
     if (this->closed) return x::errors::Error(BASE_ERROR, "writer is closed");
     if (this->failed) {
@@ -1101,13 +1129,14 @@ x::errors::Error Spool::set_aside_files(
     offset.replace_extension(OFFSET_EXT);
     std::error_code ec;
     const auto found = std::filesystem::exists(offset, ec);
-    if (ec) return fs_error("failed to stat read offset", ec);
-    if (found)
-        if (const auto o_err = rename_aside(offset).second) return o_err;
-    if (const auto s_err = this->cfg.disk.sync_dir(this->cfg.dir)) return s_err;
+    if (ec)
+        err = fs_error("failed to stat read offset", ec);
+    else if (found)
+        err = rename_aside(offset).second;
+    if (!err) err = this->cfg.disk.sync_dir(this->cfg.dir);
     std::lock_guard lock(this->mu);
     this->bad.push_back({.path = std::move(bad_path), .cause = cause});
-    return x::errors::NIL;
+    return err;
 }
 
 x::errors::Error Spool::remove_temp_files() const {
@@ -1277,9 +1306,15 @@ x::errors::Error Spool::remove(const std::uint64_t key) {
         );
     // Windows removes the name of a file only once every handle to it closes.
     this->offsets.erase(key);
-    if (const auto err = this->remove_files(key)) return err;
+    const auto err = this->remove_files(key);
+    if (err && this->has_file(key)) return err;
     this->forget(key);
-    return x::errors::NIL;
+    return err;
+}
+
+bool Spool::has_file(const std::uint64_t key) const {
+    std::error_code ec;
+    return std::filesystem::exists(this->segment_path(key), ec) || ec;
 }
 
 void Spool::forget(const std::uint64_t key) {
@@ -1302,10 +1337,10 @@ Spool::set_aside(const std::uint64_t key, const x::errors::Error &cause) {
             "segment " + std::to_string(key) + " is not closed"
         );
     this->offsets.erase(key);
-    if (const auto err = this->set_aside_files(this->segment_path(key), cause))
-        return err;
+    const auto err = this->set_aside_files(this->segment_path(key), cause);
+    if (err && this->has_file(key)) return err;
     this->forget(key);
-    return x::errors::NIL;
+    return err;
 }
 
 std::vector<BadSegment> Spool::bad_segments() const {

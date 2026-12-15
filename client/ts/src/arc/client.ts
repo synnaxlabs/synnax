@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { Stream, StreamClient, UnaryClient } from "@synnaxlabs/freighter";
-import { array, deep, type destructor, filter, zod } from "@synnaxlabs/x";
+import { array, deep, type destructor, zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { actions } from "@/actions";
@@ -64,10 +64,7 @@ const cachedRequestZ = retrieveRequestZ.omit({
   includeChanges: true,
 });
 export type RetrieveMultipleParams = z.infer<typeof cachedRequestZ>;
-const retrieveMultiParamsZ = filter.requestInputZ(
-  cachedRequestZ,
-  retrieveInputZ(cachedRequestZ.omit({ where: true }).shape),
-);
+const retrieveMultiParamsZ = util.requestInputZ(cachedRequestZ, retrieveInputZ);
 const createReqZ = z.object({ dispatchKey: z.string(), arcs: arcZ.array() });
 const deleteReqZ = z.object({ keys: keyZ.array() });
 

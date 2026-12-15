@@ -1317,6 +1317,67 @@ describe("Answers", () => {
       await expect.poll(() => answers.getCached(qA)).toEqual(7);
     });
 
+    it("fetches again when the record is deleted while absent during the fetch", async () => {
+      const table = newTable();
+      let deleted = false;
+      const fetch = vi.fn(
+        async (q: Q) =>
+          await table.track(async (since) => {
+            if (deleted) throw new NotFoundError("gone");
+            deleted = true;
+            table.delete(q.k);
+            table.ingest("a", rec("a", 6), { since });
+            return ["a"];
+          }),
+      );
+      const answers = new space.Space<Q, number, string, Rec>({
+        name: "thing",
+        table,
+        fetch,
+        compose: (records) => records[0].value,
+        keyOf: (q) => q.k,
+        single: true,
+      });
+      await expect(answers.retrieve(qA)).rejects.toThrow(NotFoundError);
+      expect(fetch).toHaveBeenCalledTimes(2);
+    });
+
+    it("refetches again when the record is deleted while absent during a refetch", async () => {
+      const table = newTable();
+      const foreign = newTable();
+      let calls = 0;
+      const fetch = vi.fn(
+        async (q: Q) =>
+          await table.track(async (since) => {
+            calls++;
+            if (calls === 1) return [];
+            if (calls === 2) {
+              table.delete(q.k);
+              table.ingest("a", rec("a", 6), { since });
+              return ["a"];
+            }
+            table.ingest("a", rec("a", 7), { since });
+            return ["a"];
+          }),
+      );
+      const answers = new space.Space<Q, number | undefined, string, Rec>({
+        name: "thing",
+        table,
+        fetch,
+        compose: (records) => records[0]?.value,
+        keyOf: (q) => q.k,
+        single: true,
+        triggers: [query.trigger(foreign, () => "refetch")],
+      });
+      const handler = vi.fn();
+      answers.onChange(qA, handler);
+      expect(await answers.retrieve(qA)).toBeUndefined();
+      foreign.set("f", rec("f", 1));
+      await expect.poll(() => fetch.mock.calls.length).toBe(3);
+      await expect.poll(() => answers.getCached(qA)).toEqual(7);
+      expect(handler).toHaveBeenLastCalledWith(7);
+    });
+
     it("answers deleted when the record is deleted while a refetch is in flight", async () => {
       const table = newTable();
       const foreign = newTable();

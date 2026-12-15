@@ -330,6 +330,13 @@ class TestInstructions:
         assert "title.txt" in text
         assert "description.md" in text
 
+    def test_should_ask_a_new_pr_for_a_search_by_file(self, tmp_path: Path) -> None:
+        opts = Options(prompt="p", agent="claude", output="pr")
+        search = '.path == "<file>"'
+        assert search in instructions(opts, out=tmp_path)
+        opts = Options(prompt="p", agent="claude", output="comment", pr=12)
+        assert search not in instructions(opts, out=tmp_path)
+
 
 class TestRenderBody:
     """Tests for filling the pull request template."""
@@ -596,6 +603,89 @@ class TestMain:
         assert summary.read_text() == f"{line}\n\nDone.\n"
 
     @pytest.mark.skipif(sys.platform == "win32", reason="fake agent is a script")
+    def test_should_sum_the_turns_and_tokens_of_each_result(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """Should sum the turns, seconds, and tokens of each result event of a run that
+        waits for a background task, and take the cost and final message from the
+        last."""
+        usage = {
+            "input_tokens": 10,
+            "cache_read_input_tokens": 900_000,
+            "cache_creation_input_tokens": 89_990,
+            "output_tokens": 5_000,
+        }
+        events: list[dict[str, Any]] = [
+            {"type": "system", "subtype": "init", "tools": ["Bash"]},
+            {
+                "type": "result",
+                "subtype": "success",
+                "is_error": False,
+                "num_turns": 40,
+                "duration_ms": 2_000_000,
+                "total_cost_usd": 2.0,
+                "usage": usage,
+                "result": "waiting",
+            },
+            {"type": "system", "subtype": "init", "tools": ["Bash"]},
+            {
+                "type": "result",
+                "subtype": "success",
+                "is_error": False,
+                "num_turns": 1,
+                "duration_ms": 3_000,
+                "total_cost_usd": 2.24,
+                "usage": usage,
+                "result": "Done.",
+            },
+        ]
+        monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(tmp_path / "summary"))
+        assert main([*stream_agent(tmp_path, events), "--output", "report"]) == 0
+        captured = capsys.readouterr()
+        assert captured.out == "Done.\n"
+        assert captured.err == (
+            "Claude Code ended with success after 41 turns and 2003 s. Tools: none."
+            " Denied: none. API errors: none. Cost: $2.24. Tokens: 20 input, 1,800,000"
+            " cache read, 179,980 cache write, 10,000 output, cache read 91% of input."
+            " Final message: 5 characters.\n"
+        )
+
+    @pytest.mark.skipif(sys.platform == "win32", reason="fake agent is a script")
+    def test_should_leave_out_token_counts_that_are_not_integers(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """Should leave out a token count that is not an integer, and all tokens when
+        the usage is not an object, instead of failing the summary."""
+        result = {"type": "result", "subtype": "success", "is_error": False}
+        events: list[dict[str, Any]] = [
+            {"type": "system", "subtype": "init", "tools": ["Read"]},
+            {**result, "usage": "secret", "result": "waiting"},
+            {
+                **result,
+                "usage": {
+                    "input_tokens": 0,
+                    "cache_read_input_tokens": "secret",
+                    "cache_creation_input_tokens": None,
+                    "output_tokens": True,
+                },
+                "result": "Done.",
+            },
+        ]
+        monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(tmp_path / "summary"))
+        assert main([*stream_agent(tmp_path, events), "--output", "report"]) == 0
+        assert capsys.readouterr().err == (
+            "Claude Code ended with success after 0 turns and 0 s. Tools: none."
+            " Denied: none. API errors: none. Tokens: 0 input, 0 cache read, 0 cache"
+            " write, 0 output. Final message: 5 characters.\n"
+        )
+
+    @pytest.mark.skipif(sys.platform == "win32", reason="fake agent is a script")
     def test_should_log_how_a_run_ended_at_its_time_limit(
         self,
         tmp_path: Path,
@@ -800,6 +890,32 @@ class TestMain:
         assert "The agent made no changes" in capsys.readouterr().out
         assert not output.exists()
         assert git(repo, "rev-list", "--count", "HEAD") == "1"
+
+    @pytest.mark.skipif(sys.platform == "win32", reason="fake agent is a script")
+    def test_should_open_no_pr_for_a_duplicate(
+        self,
+        repo: Path,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """Should deliver neither a commit nor an edit that the agent left."""
+        fake = tmp_path / "duplicate-agent"
+        fake.write_text(
+            "#!/bin/sh\n"
+            "echo a > a.txt && git add a.txt && git commit -qm a\n"
+            "echo b > b.txt\n"
+            'printf 12 > "$AGENT_OUT_DIR/duplicate.txt"\n'
+            f"{RESULT} 'Stopped.'\n"
+        )
+        fake.chmod(0o755)
+        output = tmp_path / "github_output"
+        monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+        argv = ["--prompt", "Fix it", "--agent", "claude", "--bin", str(fake)]
+        assert main(argv) == 0
+        assert "already makes this change: 12" in capsys.readouterr().out
+        assert not output.exists()
+        assert git(repo, "status", "--porcelain") == "?? b.txt"
 
     def test_should_let_a_report_agent_push(self, tmp_path: Path) -> None:
         text = instructions(

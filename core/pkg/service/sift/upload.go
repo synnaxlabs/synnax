@@ -58,7 +58,7 @@ type uploadArgs struct {
 }
 
 func (a uploadArgs) validate() error {
-	v := validate.New("sift.upload")
+	v := validate.New()
 	v.Ternary("environment", a.Environment == uuid.Nil(), "required")
 	hasRange, hasSpan := a.Range != nil, a.TimeRange != nil
 	v.Ternary("range", !hasRange && !hasSpan, "a range or a time range is required")

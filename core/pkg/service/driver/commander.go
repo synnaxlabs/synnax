@@ -62,7 +62,7 @@ func (c CommanderConfig) Override(other CommanderConfig) CommanderConfig {
 
 // Validate implements config.Config.
 func (c CommanderConfig) Validate() error {
-	v := validate.New("driver.commander")
+	v := validate.New()
 	v.NotNil("status", c.Status)
 	v.NotNil("exec", c.Exec)
 	v.NotEmptyString("message", c.Message)
@@ -187,7 +187,7 @@ func (c *Commander) Run(context.Context) error { return nil }
 
 // Stop implements Task. It cancels the commands and waits for them to return. It writes
 // no status.
-func (c *Commander) Stop() error {
+func (c *Commander) Stop(ctx context.Context) error {
 	c.commands.Lock()
 	sCtx, cancel := c.commands.sCtx, c.commands.cancel
 	c.commands.sCtx, c.commands.cancel = nil, nil
@@ -196,5 +196,10 @@ func (c *Commander) Stop() error {
 		return nil
 	}
 	cancel()
-	return errors.Skip(sCtx.Wait(), context.Canceled)
+	select {
+	case <-sCtx.Stopped():
+		return errors.Skip(sCtx.Wait(), context.Canceled)
+	case <-ctx.Done():
+		return context.Cause(ctx)
+	}
 }

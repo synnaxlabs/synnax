@@ -368,6 +368,66 @@ var _ = Describe("Python Actions Plugin", func() {
 				ToNotContain("secret")
 		})
 
+		It("Should import the namespace types that a payload default names", func() {
+			resp := MustGenerate(`
+				@py output "client/py/synnax/counter"
+
+				Inner struct {
+					x    int32
+					mode Mode
+				}
+
+				Outer struct {
+					inner Inner
+					scale Scale
+				}
+
+				Mode enum {
+					a = 1
+					b = 2
+				}
+
+				Item struct {
+					level Level
+				}
+
+				Level enum {
+					low = 1
+				}
+
+				Scale union on type {
+					linear {
+						slope float64
+					}
+					log {}
+					exp {}
+				}
+
+				Counter struct {
+					key uuid
+
+					action Set {
+						outer Outer  = { inner = { x = 1, mode = b }, scale = exp }
+						scale Scale  = { type = "linear", slope = 2 }
+						log   Scale  = log
+						items Item[] = [{ level = low }]
+					}
+				}
+			`, "counter", loader, p)
+			ExpectContent(resp, "actions_gen.py").ToContain(
+				"from synnax.counter.types_gen import Inner\n",
+				"from synnax.counter.types_gen import Mode\n",
+				"from synnax.counter.types_gen import LinearScale\n",
+				"from synnax.counter.types_gen import LogScale\n",
+				"from synnax.counter.types_gen import ExpScale\n",
+				"from synnax.counter.types_gen import Level\n",
+				`Outer(inner=Inner(x=1, mode=Mode.b), scale=ExpScale(type="exp"))`,
+				`LinearScale(type="linear", slope=2)`,
+				`LogScale(type="log")`,
+				"[Item(level=Level.low)]",
+			)
+		})
+
 		It("Should fail when a generated name hides a type of the namespace", func() {
 			req := MustGenerateRequest(`
 				@py output "client/py/synnax/counter"

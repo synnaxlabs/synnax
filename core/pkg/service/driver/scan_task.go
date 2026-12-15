@@ -199,7 +199,7 @@ func (c ScanTaskConfig[K, R, D]) Override(
 
 // Validate implements config.Config.
 func (c ScanTaskConfig[K, R, D]) Validate() error {
-	v := validate.New("driver.scan_task")
+	v := validate.New()
 	v.NotNil("scanner", c.Scanner)
 	v.NotNil("db", c.DB)
 	v.NotNil("status", c.Status)
@@ -282,8 +282,8 @@ func (t *ScanTask) Exec(ctx context.Context, cmd task.Command) error {
 
 // Stop implements Task. It also cancels the commands of the Scanner and waits for them
 // to return.
-func (t *ScanTask) Stop() error {
-	return errors.Combine(t.Runner.Stop(), t.commands.Stop())
+func (t *ScanTask) Stop(ctx context.Context) error {
+	return errors.Combine(t.Runner.Stop(ctx), t.commands.Stop(ctx))
 }
 
 // health is the part of a resource status that a check decides.

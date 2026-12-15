@@ -85,8 +85,8 @@ type scanner struct {
 	brokers brokers
 	// rack is the rack that each broker a command names must be on.
 	rack rack.Key
-	// operationTimeout bounds one connect, subscribe, or publish of a probe, a test, or
-	// a browse.
+	// operationTimeout bounds one connect, subscribe, or publish of a probe or a
+	// browse.
 	operationTimeout time.Duration
 }
 

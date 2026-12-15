@@ -49,7 +49,10 @@ var _ = Describe("Cluster scan", func() {
 	// createRack creates a rack that runs the Kafka integration.
 	createRack := func(ctx SpecContext) rack.Key {
 		GinkgoHelper()
-		r := rack.Rack{Name: "Kafka", Integrations: []string{kcluster.Integration}}
+		r := rack.Rack{
+			Name:         "Kafka",
+			Integrations: []rack.Integration{kcluster.Integration},
+		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return rackSvc.NewWriter(tx).Create(ctx, &r)
 		})).To(Succeed())
@@ -72,7 +75,7 @@ var _ = Describe("Cluster scan", func() {
 	start := func(ctx SpecContext) driver.Task {
 		GinkgoHelper()
 		dt := MustSucceed(f.ConfigureTask(ctx, scanTask, driver.NoCommand))
-		DeferCleanup(func() { Expect(dt.Stop()).To(Succeed()) })
+		DeferCleanup(func(ctx SpecContext) { Expect(dt.Stop(ctx)).To(Succeed()) })
 		StartRun(dt.Run)
 		return dt
 	}

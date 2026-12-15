@@ -63,11 +63,11 @@ var _ = Describe("Upload", func() {
 	// returned clock, so the spec can see or act on an upload while it waits to retry.
 	holdRetries := func(ctx context.Context) *timetestutil.Clock {
 		GinkgoHelper()
-		Expect(dt.Stop()).To(Succeed())
+		Expect(dt.Stop(ctx)).To(Succeed())
 		clock := timetestutil.NewClock(time.Now())
 		f = MustOpen(sift.OpenFactory(heldRetryConfig(clock)))
 		configure(ctx)
-		DeferCleanup(func() { Expect(dt.Stop()).To(Succeed()) })
+		DeferCleanup(func(ctx SpecContext) { Expect(dt.Stop(ctx)).To(Succeed()) })
 		return clock
 	}
 
@@ -76,7 +76,7 @@ var _ = Describe("Upload", func() {
 		server = MustOpen(fake.Open(fake.Config{APIKey: fakeKey}))
 		t = newTask(ctx, sift.ScanTaskType, msgpack.EncodedJSON{"rate": 1})
 		configure(ctx)
-		DeferCleanup(func() { Expect(dt.Stop()).To(Succeed()) })
+		DeferCleanup(func(ctx SpecContext) { Expect(dt.Stop(ctx)).To(Succeed()) })
 		dev = createEnvironment(ctx, sift.Properties{
 			URI:    server.Address(),
 			APIKey: createAPIKey(ctx, fakeKey),
@@ -111,7 +111,7 @@ var _ = Describe("Upload", func() {
 		GinkgoHelper()
 		other := rack.Rack{
 			Name:         "other",
-			Integrations: []string{environment.Integration},
+			Integrations: []rack.Integration{environment.Integration},
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return rackSvc.NewWriter(tx).Create(ctx, &other)
@@ -190,7 +190,7 @@ var _ = Describe("Upload", func() {
 	})
 
 	It("Should upload while scanning is off", func(ctx SpecContext) {
-		Expect(dt.Stop()).To(Succeed())
+		Expect(dt.Stop(ctx)).To(Succeed())
 		t = newTask(ctx, sift.ScanTaskType, msgpack.EncodedJSON{"disabled": true})
 		configure(ctx)
 		key := upload(ctx)
@@ -446,7 +446,7 @@ var _ = Describe("Upload", func() {
 		server.PauseRuns()
 		key := upload(ctx)
 		statusOf(ctx, key).Should(HaveField("Details.Samples", BeEquivalentTo(4)))
-		Expect(dt.Stop()).To(Succeed())
+		Expect(dt.Stop(ctx)).To(Succeed())
 		Expect(uploadStatus(ctx, key)).To(HaveField("Variant", status.VariantLoading))
 		server.ResumeRuns()
 		configure(ctx)
@@ -464,7 +464,7 @@ var _ = Describe("Upload", func() {
 			)
 			key := upload(ctx)
 			statusOf(ctx, key).Should(HaveField("Variant", status.VariantWarning))
-			Expect(dt.Stop()).To(Succeed())
+			Expect(dt.Stop(ctx)).To(Succeed())
 			Expect(uploadStatus(ctx, key)).To(SatisfyAll(
 				HaveField("Variant", status.VariantWarning),
 				HaveField("Details.Samples", BeEquivalentTo(4)),
@@ -514,7 +514,7 @@ var _ = Describe("Upload", func() {
 			Eventually(server.Streams).Should(Equal(1))
 			last := dt
 			stopped := make(chan error, 1)
-			go func() { stopped <- last.Stop() }()
+			go func() { stopped <- last.Stop(ctx) }()
 			// Lets the stop start before the next scan task configures.
 			Consistently(stopped, 50*time.Millisecond).ShouldNot(Receive())
 			scan := newTask(ctx, sift.ScanTaskType, msgpack.EncodedJSON{"rate": 1})
@@ -544,7 +544,7 @@ var _ = Describe("Upload", func() {
 		Eventually(server.Streams).Should(Equal(1))
 		last := dt
 		stopped := make(chan error, 1)
-		go func() { stopped <- last.Stop() }()
+		go func() { stopped <- last.Stop(ctx) }()
 		Consistently(stopped, 50*time.Millisecond).ShouldNot(Receive())
 		scan := newTask(ctx, sift.ScanTaskType, msgpack.EncodedJSON{"rate": 1})
 		claimCtx, cancel := context.WithTimeout(ctx, 100*time.Millisecond)

@@ -140,7 +140,7 @@ func (c FactoryConfig) Override(other FactoryConfig) FactoryConfig {
 
 // Validate implements config.Config.
 func (c FactoryConfig) Validate() error {
-	v := validate.New("sift.factory")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("status", c.Status)
 	v.NotNil("secret", c.Secret)
@@ -366,7 +366,7 @@ func (f *Factory) configureScanTask(
 			return nil, errors.Combine(err, f.release(t))
 		}
 	}
-	return scanTask{
+	return &scanTask{
 		ScanTask:  st,
 		releasing: func() { f.releasing(t) },
 		release:   func() error { return f.release(t) },
@@ -471,19 +471,30 @@ type scanTask struct {
 	*driver.ScanTask
 	releasing func()
 	release   func() error
+	// stops tracks the work of Stop. Run waits for it.
+	stops sync.WaitGroup
+}
+
+// Run implements driver.Task.
+func (t *scanTask) Run(ctx context.Context) error {
+	err := t.ScanTask.Run(ctx)
+	t.stops.Wait()
+	return err
 }
 
 // Stop implements driver.Task.
-func (t scanTask) Stop() error {
-	t.releasing()
-	return errors.Combine(t.ScanTask.Stop(), t.release())
+func (t *scanTask) Stop(ctx context.Context) error {
+	return driver.StopIn(ctx, &t.stops, func() error {
+		t.releasing()
+		return errors.Combine(t.ScanTask.Stop(ctx), t.release())
+	})
 }
 
 func validateScanConfig(cfg *ScanConfig) error {
 	if err := cfg.Validate(); err != nil {
 		return err
 	}
-	v := validate.New("sift.scan")
+	v := validate.New()
 	v.Ternaryf("rate", cfg.Rate.Period() <= 0, "the rate %v is too high", cfg.Rate)
 	return v.Error()
 }

@@ -96,8 +96,8 @@ const curriedClamp =
   };
 
 /**
- * Transform implements a chain of operations that transform numeric values.
- * A scale can either operate on standard JS numbers or on BigInts, but not both.
+ * Transform implements a chain of operations that transform numeric values. A scale can
+ * either operate on standard JS numbers or on BigInts, but not both.
  */
 export class Transform<T extends numeric.Value = number> {
   private readonly ops: TypedOperation<T>[];
