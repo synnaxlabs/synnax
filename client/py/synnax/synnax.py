@@ -244,11 +244,10 @@ class Synnax(framer.Client):
         api_key: str = "",
     ):
         """Creates a new client. Each option comes from the argument, then from its
-        SYNNAX_* environment variable, then from the default. When neither gives a host,
-        the Core that `sy login` saved, or else the Core of Synnax Desktop on this
-        computer, comes before the default. The credentials and the TLS options
-        (insecure, ca_cert) each come whole from the first source that sets one of
-        them.
+        SYNNAX_CLIENT_* environment variable, then from the default. When neither gives
+        a host, the Core that `sy login` saved, or else the Core of Synnax Desktop on
+        this computer, comes before the default. The credentials and the TLS options
+        (insecure, ca_cert) each come whole from the first source that sets one of them.
 
         :param host: Hostname of a Core in the Synnax cluster.
         :param port: Port of the Core.
