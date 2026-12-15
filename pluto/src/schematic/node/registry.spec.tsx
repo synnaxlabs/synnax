@@ -95,7 +95,7 @@ describe("Schematic.Node.takesEnds", () => {
     expect(Node.takesEnds(createBuiltin(name))).toBe(true);
   });
 
-  it.each(["olet_tee", "block_tee", "union"])(
+  it.each(["olet_tee", "block_tee", "union", "heat_exchanger_plate"])(
     "should take no ends on %s, which draws its own",
     (name) => expect(Node.takesEnds(createBuiltin(name))).toBe(false),
   );

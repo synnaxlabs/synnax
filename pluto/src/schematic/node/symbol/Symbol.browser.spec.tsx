@@ -523,7 +523,7 @@ describe("Symbol node", () => {
     expect(page.getByRole("menuitem").elements()).toHaveLength(0);
   });
 
-  // A shape body, and a letter in a span of a text.
+  // A shape body, and the medium in a meter's bore.
   it.each(["t_junction", "flowmeter_orifice"])(
     "should fill the solid shapes of %s with the node color",
     async (name) => {
@@ -534,11 +534,10 @@ describe("Symbol node", () => {
     },
   );
 
-  // The theme draws a body in the stroke color of the drawing, and a letter in the
-  // color of its text.
+  // The theme draws a body and a meter's medium in the stroke color of the drawing.
   it.each([
     ["t_junction", ".lyra-symbol-colored", "stroke"],
-    ["flowmeter_orifice", "text", "fill"],
+    ["flowmeter_orifice", ".lyra-symbol-colored", "stroke"],
   ] as const)(
     "should fill the solid shapes of %s as the theme draws them with no node color",
     async (name, selector, property) => {

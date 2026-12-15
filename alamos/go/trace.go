@@ -56,7 +56,7 @@ var _ config.Config[TracingConfig] = (*TracingConfig)(nil)
 
 // Validate implements config.Config.
 func (c TracingConfig) Validate() error {
-	v := validate.New("alamos.tracing_config")
+	v := validate.New()
 	v.NotNil("otel_provider", c.OtelProvider)
 	v.NotNil("otel_propagator", c.OtelPropagator)
 	v.NotNil("filter", c.Filter)
