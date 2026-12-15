@@ -381,6 +381,41 @@
 - A DAQ module draws 8 channels and a network switch 8 ports. A count of channels or
   ports would need a stored property, so each has one size.
 
+## Power
+
+- Power devices are their own toolbar group, after the cryogenic parts: battery, BMS,
+  battery cycler, DC power supply, electronic load, inverter, DC-DC converter, load
+  bank, contactor, circuit breaker, drawout breaker, disconnect switch, fuse, utility
+  source, transformer, bus, ground, UPS, drive, power meter, and insulation monitor.
+- A device is a steel case in the sensors' grays, with a dark window that holds its IEC
+  60617 mark. Its conductors, windings, and bus bar draw in the node's color, 2 px wide
+  as a line with no tube, so a wire meets them with no step. Each end of a conductor is
+  a handle.
+- Where the board tints the two sides of a converter or a transformer in two media, both
+  take the node's color until color inheritance arrives.
+- A device reads the switch enumeration, on while energized, and takes no command. While
+  on, the marks and words in its window and a converter's tint take the color of its
+  state, and a fan's blades draw in the theme's brightest ink. While off, the marks are
+  gray l7. Fans stay still until a rate state can turn them.
+- A contactor and a circuit breaker take Turn off and Turn on and a click, as a valve
+  does, and are on while closed. A disconnect switch is worked by hand and only reports.
+  Closed, a blade lies on its axis and its qualifier is lit. Open, the blade swings up
+  32° and the load side is dead, in gray l6. A contactor's coil fills in the brightest
+  ink while on, as a valve's actuator fills.
+- A fuse is on while blown: its element parts at its neck and its load side is dead.
+- A battery holds its state of charge in a number state. Its charge fills from the left
+  over the state's range, and the line along its front moves with it. Its negative end,
+  positive terminal, and sense harness are handles. A cycler has its AC side on the left
+  and the positive and negative of its DC side on the right.
+- A drawout breaker's plug-in contacts reach 11 px past its case, under the chevrons of
+  the one-line standards.
+- A utility source, a transformer, a bus, and a ground show no state.
+- A ground's earth bars draw in gray l9, as the board draws them, and do not take the
+  node's color.
+- A count or a quantity would need a stored property, so each draws one: a battery of
+  four cells, a load bank of three steps, a meter of kW, and a bus with one incomer and
+  four feeders.
+
 ## Vessels
 
 - A tank stands up, lies down, or is a sphere. A sphere fills its box, so it is a circle

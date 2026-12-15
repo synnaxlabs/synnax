@@ -137,6 +137,14 @@ var (
 		"emergency_stop", "interlock", "arm_switch", "safety_controller",
 		"guard_switch", "horn",
 	}
+	// power are the power devices that report a state of the switch enumeration and
+	// take no command. A disconnect switch is on while closed, a fuse while blown, and
+	// every other device while it is energized.
+	power = []string{
+		"bms", "battery_cycler_channel", "dc_power_supply", "electronic_load",
+		"inverter", "dc_dc_converter", "load_bank", "disconnect_switch", "fuse", "ups",
+		"drive", "power_meter", "insulation_monitor",
+	}
 	// tiers are the lamps of a stack light from the top down, each a state of its own.
 	tiers = []BaseState{
 		{Key: "red", Name: "Red"},
@@ -200,6 +208,7 @@ func Builtins() []Builtin {
 		"t_junction", "olet_tee", "block_tee",
 		"injector", "composite_bottle", "steel_bottle", "vent_stack",
 		"vacuum_chamber", "cold_trap", "radiation_shield", "dewar", "phase_separator",
+		"utility_source", "transformer", "bus", "ground",
 	} {
 		out = append(out, static(name))
 	}
@@ -227,7 +236,8 @@ func Builtins() []Builtin {
 		{switches, []string{
 			"switch", "thruster", "igniter", "gas_generator", "solid_rocket_motor",
 			"hybrid_rocket_motor", "residual_gas_analyzer", "bake_out_heater",
-			"temperature_stage", "heat_switch", "dilution_unit",
+			"temperature_stage", "heat_switch", "dilution_unit", "contactor",
+			"circuit_breaker", "circuit_breaker_drawout",
 		}},
 	} {
 		for _, name := range group.names {
@@ -239,7 +249,9 @@ func Builtins() []Builtin {
 	}
 	// A linear actuator's number state holds the position that its rod follows.
 	out = append(out, reading("linear_actuator"))
-	for _, name := range slices.Concat(contacts, reports, devices) {
+	// A battery's number state holds its state of charge.
+	out = append(out, reading("battery"))
+	for _, name := range slices.Concat(contacts, reports, devices, power) {
 		out = append(out, indicator(name, enumeration.SwitchKey))
 	}
 	lamps := make([]State, len(tiers))
