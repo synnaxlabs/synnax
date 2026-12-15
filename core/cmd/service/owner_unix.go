@@ -43,6 +43,10 @@ import (
 // On Linux, the access ACL and the default ACL of a directory count with its mode bits.
 // On other systems, only the mode bits count.
 //
+// On Linux, AsOwner switches the real and effective ids, so a process that f starts
+// also runs as that user. On macOS and other systems, it switches only the effective
+// ids, and a process that f starts keeps root as its real user.
+//
 // The whole process is that user until f returns, so AsOwner returns an error, and does
 // not run f, while another call has not returned, as inside the function of that call.
 // It also returns an error when the process cannot become root again, also after an f
@@ -387,32 +391,11 @@ func lookupOwner(st *syscall.Stat_t) (owner, error) {
 // run runs f as o and returns its error. It returns an error when the process cannot
 // become o, and then does not run f, or when it cannot become root again.
 func (o owner) run(f func() error) (err error) {
-	gid := os.Getegid()
-	groups, err := syscall.Getgroups()
+	back, err := o.become()
 	if err != nil {
 		return err
 	}
-	// Only root can set the groups, so the user changes last, and back first. The saved
-	// user ID stays root, which lets the process become root again.
-	if err = syscall.Setgroups(o.groups); err != nil {
-		return errors.Wrapf(err, "failed to take the groups of %s", o.name)
-	}
-	defer func() {
-		err = errors.Join(err, errors.Wrap(
-			errors.Join(
-				syscall.Seteuid(0),
-				syscall.Setegid(gid),
-				syscall.Setgroups(groups),
-			),
-			"failed to run as root again",
-		))
-	}()
-	if err = syscall.Setegid(o.gid); err != nil {
-		return errors.Wrapf(err, "failed to take the group of %s", o.name)
-	}
-	if err = syscall.Seteuid(o.uid); err != nil {
-		return errors.Wrapf(err, "failed to run as %s", o.name)
-	}
+	defer func() { err = errors.Join(err, back()) }()
 	return f()
 }
 

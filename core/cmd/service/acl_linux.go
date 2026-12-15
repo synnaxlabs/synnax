@@ -19,12 +19,19 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+// The names of the access ACL and the default ACL of a directory.
+const (
+	accessACL  = "system.posix_acl_access"
+	defaultACL = "system.posix_acl_default"
+)
+
 // The tags and the write bit of the entries of a POSIX ACL, as Linux stores them.
 const (
 	aclUser     = 0x02
 	aclGroupObj = 0x04
 	aclGroup    = 0x08
 	aclMask     = 0x10
+	aclOther    = 0x20
 	aclWrite    = 0x2
 	aclVersion  = 2
 )
@@ -34,16 +41,16 @@ const (
 // which each directory that root makes in it takes as its access ACL. ok is false when
 // the directory has no access ACL.
 func aclShared(path string, st *syscall.Stat_t) (shared, ok bool, err error) {
-	const def = "system.posix_acl_default"
-	if shared, _, err = readACL(path, def, st); shared || err != nil {
+	if shared, _, err = readACL(path, defaultACL, st); shared || err != nil {
 		return shared, false, err
 	}
-	return readACL(path, "system.posix_acl_access", st)
+	return readACL(path, accessACL, st)
 }
 
 // readACL reports whether the ACL name of the directory at path gives write to a user
-// other than root and st.Uid, or to a group other than root's. ok is false when the
-// directory has no such ACL.
+// other than root and st.Uid, or to a group other than root's. The other users of a
+// default ACL count too, since the mode bits hold only those of the access ACL. ok is
+// false when the directory has no such ACL.
 func readACL(path, name string, st *syscall.Stat_t) (shared, ok bool, err error) {
 	size, err := unix.Lgetxattr(path, name, nil)
 	if errors.Is(err, unix.ENODATA) || errors.Is(err, unix.ENOTSUP) {
@@ -79,16 +86,18 @@ func readACL(path, name string, st *syscall.Stat_t) (shared, ok bool, err error)
 		entries = append(entries, e)
 	}
 	for _, e := range entries {
-		if e.perm&mask&aclWrite == 0 {
-			continue
-		}
+		// The mask limits each entry but those of the owner and the other users.
+		write := e.perm&aclWrite != 0
+		masked := write && mask&aclWrite != 0
 		switch e.tag {
 		case aclUser:
-			shared = e.id != 0 && e.id != st.Uid
+			shared = masked && e.id != 0 && e.id != st.Uid
 		case aclGroup:
-			shared = e.id != 0
+			shared = masked && e.id != 0
 		case aclGroupObj:
-			shared = st.Gid != 0
+			shared = masked && st.Gid != 0
+		case aclOther:
+			shared = write && name == defaultACL
 		}
 		if shared {
 			return true, true, nil

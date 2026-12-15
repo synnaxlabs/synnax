@@ -17,6 +17,7 @@ import (
 	"encoding/binary"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -225,12 +226,44 @@ log-file-max-size: 50
 				write := func() error { return os.WriteFile(file, nil, 0o600) }
 				Expect(write()).To(Succeed())
 				groups := MustSucceed(os.Getgroups())
+				// ids returns the real, effective, and saved ids that get returns.
+				ids := func(get func() (int, int, int)) []int {
+					r, e, s := get()
+					return []int{r, e, s}
+				}
+				users, ownGroups := ids(unix.Getresuid), ids(unix.Getresgid)
 				Expect(service.AsOwner(dir, write)).
 					To(MatchError(fs.ErrPermission))
 				Expect(write()).To(Succeed())
+				Expect(ids(unix.Getresuid)).To(Equal(users))
+				Expect(ids(unix.Getresgid)).To(Equal(ownGroups))
 				Expect(os.Geteuid()).To(BeZero())
 				Expect(os.Getegid()).To(BeZero())
 				Expect(os.Getgroups()).To(Equal(groups))
+			})
+
+			It("Should run a process that the function starts as the owner", func() {
+				var status []byte
+				Expect(service.AsOwner(mkdir(), func() error {
+					var err error
+					status, err = exec.Command("cat", "/proc/self/status").Output()
+					return err
+				})).To(Succeed())
+				// field returns the values of the line of status that name starts.
+				field := func(name string) []string {
+					GinkgoHelper()
+					for line := range strings.Lines(string(status)) {
+						if values, ok := strings.CutPrefix(line, name+":"); ok {
+							return strings.Fields(values)
+						}
+					}
+					Fail("no " + name + " in the status of the process")
+					return nil
+				}
+				owner := strconv.Itoa(nobody)
+				Expect(field("Uid")).To(HaveExactElements(owner, owner, owner, owner))
+				Expect(field("Gid")).To(HaveExactElements(owner, owner, owner, owner))
+				Expect(field("CapPrm")).To(HaveExactElements("0000000000000000"))
 			})
 
 			It("Should run the function with the groups of the owner", func() {
@@ -294,12 +327,13 @@ log-file-max-size: 50
 			)
 			// setNamedACL gives the directory path the ACL name with an entry of the
 			// kind named for the user or group id, with the permissions perm, and the
-			// permissions group for the group of the directory, under the mask mask.
+			// permissions group for the group of the directory, under the mask mask,
+			// and the permissions other for the other users.
 			setNamedACL := func(
 				path, name string,
 				named uint16,
 				id int,
-				perm, group, mask uint16,
+				perm, group, mask, other uint16,
 			) {
 				GinkgoHelper()
 				const undefined = 0xffffffff
@@ -312,7 +346,7 @@ log-file-max-size: 50
 					{tag: named, perm: perm, id: uint32(id)},
 					{tag: 0x04, perm: group, id: undefined},
 					{tag: 0x10, perm: mask, id: undefined},
-					{tag: 0x20, perm: 5, id: undefined},
+					{tag: 0x20, perm: other, id: undefined},
 				}
 				// Linux refuses an ACL whose entries are not in the order of their
 				// tags.
@@ -331,7 +365,16 @@ log-file-max-size: 50
 			// no write for the group of the directory.
 			setACL := func(path string, named uint16, id int, perm, mask uint16) {
 				GinkgoHelper()
-				setNamedACL(path, "system.posix_acl_access", named, id, perm, 5, mask)
+				setNamedACL(
+					path,
+					"system.posix_acl_access",
+					named,
+					id,
+					perm,
+					5,
+					mask,
+					5,
+				)
 			}
 
 			DescribeTable(
@@ -515,6 +558,7 @@ log-file-max-size: 50
 							7,
 							5,
 							7,
+							5,
 						)
 						return filepath.Join(parent, "data")
 					},
@@ -544,6 +588,27 @@ log-file-max-size: 50
 							aclUser,
 							0,
 							7,
+							7,
+							7,
+							5,
+						)
+						return data
+					},
+					"users other than its owner can change ",
+				),
+				Entry(
+					"of root with a default ACL that lets every user change what root "+
+						"makes in it",
+					func(base string) string {
+						data := filepath.Join(base, "data")
+						mkdirMode(data, 0, 0o755)
+						setNamedACL(
+							data,
+							"system.posix_acl_default",
+							aclUser,
+							0,
+							7,
+							5,
 							7,
 							7,
 						)
