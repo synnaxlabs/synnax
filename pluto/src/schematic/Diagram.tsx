@@ -328,11 +328,9 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
       const spec = Edge.resolveSpec(config.variant);
       if (!Edge.tubular(spec.draw)) return { key, source, target };
       const width = spec.renderedWidth(config.strokeWidth);
-      const wall = Edge.Lines.joints.WALL;
-      if (spec.draw !== "jacketed")
-        return { key, source, target, tube: { width, wall } };
+      if (spec.draw !== "jacketed") return { key, source, target, tube: { width } };
       const inner = Edge.Lines.tubeWidth(config.strokeWidth);
-      return { key, source, target, tube: { width, wall, inner } };
+      return { key, source, target, tube: { width, inner } };
     }),
   );
   const occupied = Node.Handle.occupiedOf(held);

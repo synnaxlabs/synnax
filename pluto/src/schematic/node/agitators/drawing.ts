@@ -12,11 +12,11 @@ import type { schematic } from "@synnaxlabs/client";
 import { Custom } from "@/schematic/node/common/custom";
 import { Part } from "@/schematic/node/common/part";
 import { Sketch } from "@/schematic/node/common/sketch";
+import { Tube } from "@/schematic/tube";
 
 type Point = Sketch.Point;
 
-/** WALL is the width of a pipe's wall, and of the walls of a casing. */
-const WALL = 1.5;
+const { WALL } = Tube;
 /** PIPE is the outer width of the pipe an agitator draws for when none holds it. */
 const PIPE = 10;
 /** FACE is the thickness of one ring of a flange pair, a third of the pair. */

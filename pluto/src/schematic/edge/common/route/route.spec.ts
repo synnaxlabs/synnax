@@ -34,6 +34,96 @@ describe("Route.route", () => {
     ]);
   });
 
+  describe("close facing ports", () => {
+    const regulator: Route.Request = {
+      key: "pipe",
+      sourceBox: box.construct({ x: 501, y: 132 }, { width: 59, height: 97 }),
+      targetBox: box.construct({ x: 501, y: 187 }, { width: 38, height: 38 }),
+      source: { position: { x: 519.98, y: 185 }, orientation: "bottom" },
+      target: { position: { x: 520, y: 205 }, orientation: "top" },
+      width: 10,
+    };
+
+    it.each([false, true])(
+      "should join facing valves inside overlapping frames (reversed %s)",
+      (reverse) => {
+        const { source, target, sourceBox, targetBox } = regulator;
+        const req = reverse
+          ? {
+              ...regulator,
+              source: target,
+              target: source,
+              sourceBox: targetBox,
+              targetBox: sourceBox,
+            }
+          : regulator;
+        const points = Route.route({
+          requests: [req],
+          obstacles: [
+            { key: "regulator", box: sourceBox },
+            { key: "check", box: targetBox },
+          ],
+        }).get(req.key);
+        const direct = [
+          { x: 519.98, y: 183 },
+          { x: 520, y: 207 },
+        ];
+        expect(points).toEqual(reverse ? direct.reverse() : direct);
+      },
+    );
+    const horizontal: Route.Request = {
+      key: "pipe",
+      sourceBox: box.construct({ x: 132, y: 501 }, { width: 97, height: 59 }),
+      targetBox: box.construct({ x: 187, y: 501 }, { width: 38, height: 38 }),
+      source: { position: { x: 185, y: 520 }, orientation: "right" },
+      target: { position: { x: 205, y: 520 }, orientation: "left" },
+      width: 10,
+    };
+
+    it("should reconsider a short horizontal join when an obstacle moves across it", () => {
+      const cache = Route.createCache();
+      const route = (y: number) =>
+        Route.route({
+          cache,
+          requests: [horizontal],
+          obstacles: [
+            { key: "regulator", box: horizontal.sourceBox },
+            { key: "check", box: horizontal.targetBox },
+            {
+              key: "block",
+              box: box.construct({ x: 194, y }, { width: 2, height: 18 }),
+            },
+          ],
+        }).get(horizontal.key)!;
+      const direct = [
+        { x: 183, y: 520 },
+        { x: 207, y: 520 },
+      ];
+      expect(route(600)).toEqual(direct);
+      expect(corners(route(511))).toBeGreaterThan(0);
+      expect(route(600)).toEqual(direct);
+    });
+
+    it.each([
+      ["crossed", 175, 520],
+      ["offset", 205, 525],
+    ] as const)("should keep the bends between %s ports", (_, x, y) => {
+      const req: Route.Request = {
+        ...horizontal,
+        target: { ...horizontal.target, position: { x, y } },
+        targetBox: box.construct({ x: x - 18, y: 501 }, { width: 38, height: 38 }),
+      };
+      const points = Route.route({
+        requests: [req],
+        obstacles: [
+          { key: "regulator", box: req.sourceBox },
+          { key: "check", box: req.targetBox },
+        ],
+      }).get(req.key)!;
+      expect(corners(points)).toBeGreaterThan(0);
+    });
+  });
+
   describe("centered ends", () => {
     const TEE = box.construct({ x: 184, y: 84 }, { width: 32, height: 32 });
     const VALVE = box.construct({ x: 140, y: 200 }, SIZE);

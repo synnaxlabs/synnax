@@ -12,7 +12,7 @@ import "@xyflow/react/dist/base.css";
 
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { computed, renderThemed } from "@synnaxlabs/lyra/styletest";
-import { type location, xy } from "@synnaxlabs/x";
+import { location, xy } from "@synnaxlabs/x";
 import {
   type Edge,
   type EdgeProps,
@@ -400,8 +400,13 @@ describe("Valve symbols", () => {
       const { node, svg, box } = await drawn("solenoid_valve", "top", true);
       expect(box.drawing.height).toBeLessThan(box.node.height - 10);
       expect(getComputedStyle(node).outlineStyle).toBe("none");
-      expect(getComputedStyle(svg).outlineStyle).toBe("solid");
-      expect(getComputedStyle(svg).boxShadow).not.toBe("none");
+      const bounds = node.querySelector(`.${CSS.BE("grid", "bounds")}`);
+      assert(bounds != null);
+      const rect = bounds.getBoundingClientRect();
+      for (const side of location.OUTER_LOCATIONS)
+        expect(rect[side]).toBeCloseTo(box.drawing[side], 0);
+      expect(getComputedStyle(bounds).outlineStyle).toBe("solid");
+      expect(getComputedStyle(bounds).boxShadow).not.toBe("none");
       const primitive = svg.closest(".pluto-symbol-primitive");
       assert(primitive != null);
       expect(getComputedStyle(primitive).boxShadow).toBe("none");
@@ -439,7 +444,7 @@ describe("Valve symbols", () => {
           key: "p",
           source: { node: "v", param: "1" },
           target: { node: "x", param: "1" },
-          tube: { width: tube, wall: 1.5 },
+          tube: { width: tube },
         },
       ]);
       const { container } = await renderThemed(

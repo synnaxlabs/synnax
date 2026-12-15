@@ -99,9 +99,8 @@
     pointer-events: none;
 }
 
-/* While a person views, the node of a framed drawing passes presses through too, all
-   but those on its drawing, its handles, and its controls. While a person edits, the
-   node takes presses in its whole box, and none reaches the drawing's command. */
+/* While a person views, a framed drawing passes presses outside its drawing, handles,
+   and controls through to the pipe or canvas. */
 .pluto-schematic:not(.lyra--editable)
     .react-flow__node:has(.pluto-custom-drawing__frame) {
     /* stylelint-disable-next-line declaration-no-important -- outranks the
@@ -276,7 +275,8 @@
     }
 
     .lyra-btn.lyra-btn--filled {
-        border-width: 1px;
+        margin-left: 0;
+        border-width: 1px 1px 1px 0;
 
         &:not(.lyra--disabled) {
             --pluto-bg: var(--pluto-gray-l3);

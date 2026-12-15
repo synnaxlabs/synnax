@@ -12,11 +12,11 @@ import type { schematic } from "@synnaxlabs/client";
 import { Custom } from "@/schematic/node/common/custom";
 import { Part } from "@/schematic/node/common/part";
 import { Sketch } from "@/schematic/node/common/sketch";
+import { Tube } from "@/schematic/tube";
 
 type Point = [x: number, y: number];
 
-/** WALL is the width of a pipe's wall, and of the walls of a body. */
-const WALL = 1.5;
+const { WALL } = Tube;
 /** PIPE is the outer width of the pipe that a port opens for. */
 const PIPE = 10;
 /** LIQUID and GAS are how strongly a liquid and a gas tint what holds them. */

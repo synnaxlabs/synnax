@@ -13,11 +13,11 @@ import type { dimensions, location } from "@synnaxlabs/x";
 import { Custom } from "@/schematic/node/common/custom";
 import { Primitive } from "@/schematic/node/common/primitive";
 import { Sketch } from "@/schematic/node/common/sketch";
+import { Tube } from "@/schematic/tube";
 
 type Point = Sketch.Point;
 
-/** WALL is the width of a pipe's wall, and of the walls of a meter's body. */
-const WALL = 1.5;
+const { WALL } = Tube;
 /** PIPE is the outer width of the pipe a meter draws for when no pipe holds it. */
 const PIPE = 10;
 /** BODY is the spool that most kinds swell into: its half length and half height. */
@@ -687,6 +687,7 @@ const layout = (meter: Meter, k: number): schematic.symbol.Spec => {
           travel: [k * meter.mover.travel[0], k * meter.mover.travel[1]],
         };
   return Sketch.createBuiltin(laid, {
+    padding: Sketch.paddingOf(meter, k),
     states: STATES,
     interactions: [],
     ...looksOf(meter.shapes, dims, mover),

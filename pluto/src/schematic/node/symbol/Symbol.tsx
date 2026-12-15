@@ -210,11 +210,10 @@ export const Node = ({
     ),
   );
   const resolved = useResolved(config.spec, tubes, scale);
-  // The label sits around the drawing, which a frame can hold smaller than its box.
   const placed =
     resolved.spec == null
       ? null
-      : Custom.placeInFrame({
+      : Custom.bodyInFrame({
           spec: resolved.spec,
           frame: resolved.frame,
           scale,
@@ -273,7 +272,7 @@ export const Node = ({
       nodeKey={nodeKey}
       orientation={orientation}
       onRotate={onConfigChange}
-      inset={placed?.inset}
+      placement={placed ?? undefined}
       allowCenter={inside}
       {...scaleResize}
     >

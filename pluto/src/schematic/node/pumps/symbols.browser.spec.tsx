@@ -101,7 +101,7 @@ const renderPump = async (
       key: `p${handle}`,
       source: { node: "p", param: handle },
       target: { node: `x${handle}`, param: "1" },
-      tube: { width: tube, wall: WALL },
+      tube: { width: tube },
     })),
   );
   const { container } = await renderThemed(

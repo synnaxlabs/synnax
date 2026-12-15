@@ -12,12 +12,12 @@ import type { direction, location } from "@synnaxlabs/x";
 
 import { Custom } from "@/schematic/node/common/custom";
 import { Primitive } from "@/schematic/node/common/primitive";
+import { Tube } from "@/schematic/tube";
 
 /** Point is a point in a sketch, in pixels. */
 export type Point = [x: number, y: number];
 
-/** WALL is the width of a pipe's wall, and of the walls of a body. */
-const WALL = 1.5;
+const { WALL } = Tube;
 /** PIPE is the outer width of the pipe that an opening holds when it names none. */
 const PIPE = 10;
 /** FILLET is the radius where a body's wall turns into the wall of its pipe, as at a
@@ -544,7 +544,7 @@ export type Port = [key: string, side: location.Outer];
 
 /** Layout is a sketch laid out in its box: the markup of its drawing, the width of the
  * drawing, and its handles. */
-export interface Layout {
+export interface Layout extends Pick<Custom.BuiltinParams, "padding"> {
   svg: string;
   width: number;
   handles: schematic.symbol.Handle[];
@@ -577,6 +577,22 @@ const POSITIONS: Record<location.Outer, { x: number; y: number }> = {
   bottom: { x: 0.5, y: 1 },
 };
 
+/** paddingOf returns the extra space that centers a body on its pipe. */
+export const paddingOf = (
+  { x0, x1, y0, y1 }: Box,
+  k: number = 1,
+): Layout["padding"] => {
+  const x = n(k * (x1 + x0));
+  const y = n(k * (y1 + y0));
+  if (x === 0 && y === 0) return undefined;
+  return {
+    left: Math.max(0, x),
+    right: Math.max(0, -x),
+    top: Math.max(0, y),
+    bottom: Math.max(0, -y),
+  };
+};
+
 /**
  * layoutOnLine lays out a sketch of a body on a line in a box centered on the point
  * where its pipe meets it, margin past its farthest shape, so the pipe runs under the
@@ -592,6 +608,7 @@ export const layoutOnLine = (
   return {
     svg: svgOf(n(2 * X), n(2 * Y), n(X), n(Y), shapes),
     width: 2 * X,
+    padding: paddingOf({ x0, x1, y0, y1 }),
     handles: ports.map(([key, side]) => ({
       key,
       position: POSITIONS[side],
@@ -613,7 +630,7 @@ export interface BuiltinParams extends Omit<
 /** createBuiltin returns the spec of a built-in drawn from a sketch laid out in its
  * box, at one pixel to each unit of the sketch. */
 export const createBuiltin = (
-  { svg, handles }: Layout,
+  { svg, handles, padding }: Layout,
   params: BuiltinParams,
 ): schematic.symbol.Spec =>
-  Custom.createBuiltin({ svg, handles, scale: PIXELS, ...params });
+  Custom.createBuiltin({ svg, handles, padding, scale: PIXELS, ...params });

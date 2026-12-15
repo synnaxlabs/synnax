@@ -70,7 +70,7 @@ const renderPart = async (
             key: "pipe",
             source: { node: "p", param: "1" },
             target: { node: "x", param: "1" },
-            tube: { width: tube, wall: 1.5 },
+            tube: { width: tube },
           },
         ],
   );
@@ -295,7 +295,7 @@ describe("Line parts", () => {
           key: "pipe",
           source: { node: "p", param: "1" },
           target: { node: "x", param: "1" },
-          tube: { width: tube, wall: 1.5 },
+          tube: { width: tube },
         },
       ]);
       return (

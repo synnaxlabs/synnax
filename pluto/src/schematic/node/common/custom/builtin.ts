@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { enumeration, schematic } from "@synnaxlabs/client";
-import { color } from "@synnaxlabs/x";
+import { color, type location } from "@synnaxlabs/x";
 
 import type { Frame } from "@/schematic/node/common/custom/Drawing";
 import { Primitive } from "@/schematic/node/common/primitive";
@@ -233,12 +233,22 @@ export interface Sized {
   draw: (tubes?: Tubes, scale?: number) => schematic.symbol.Spec;
 }
 
+// A built-in can keep space in its view box to center a pipe. This key stays out
+// of the data when someone copies the built-in to a custom symbol.
+const PADDING = Symbol("padding");
+type Padding = Record<location.Outer, number>;
+type Builtin = schematic.symbol.Spec & { [PADDING]?: Padding };
+
+export const paddingOf = (spec: Builtin): Padding | undefined => spec[PADDING];
+
 export interface BuiltinParams
   extends
     Pick<schematic.symbol.Spec, "handles">,
     Partial<
       Pick<schematic.symbol.Spec, "parts" | "states" | "looks" | "interactions">
     > {
+  /** padding is the space in the drawing used only to center it on its pipe. */
+  padding?: Padding;
   /** svg is the markup of the drawing. */
   svg: string;
   /**
@@ -263,8 +273,10 @@ export const createBuiltin = ({
   family,
   parts = [],
   scale = 1,
+  padding,
   ...overrides
-}: BuiltinParams): schematic.symbol.Spec => ({
+}: BuiltinParams): Builtin => ({
+  ...(padding == null ? {} : { [PADDING]: padding }),
   drawing: {
     type: "svg",
     markup: svg.replace(/<svg\b/, `<svg stroke-width="${STROKE_WIDTH}"`),

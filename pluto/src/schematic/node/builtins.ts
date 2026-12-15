@@ -61,20 +61,22 @@ export const ALIASES: ReadonlyMap<string, string> = new Map(
 
 /**
  * PARTS maps the name of each line part to the function that draws it for a pipe of a
- * given outer width. A line part sits on a pipe, sizes itself to it, and takes the pipe
- * to its center. BUILTINS holds each part at the default width.
+ * given outer width. A line part takes each pipe to its center. A part with separate
+ * taps also sees the width at each handle. BUILTINS holds each part with no pipes.
  */
-export const PARTS: ReadonlyMap<string, (tube: number) => schematic.symbol.Spec> =
-  new Map(
-    Object.entries({
-      ...Cryogenics.PARTS,
-      ...Fittings.PARTS,
-      ...Process.PARTS,
-      ...Safety.PARTS,
-      ...Sensors.PARTS,
-      ...Stands.PARTS,
-    }),
-  );
+export const PARTS: ReadonlyMap<
+  string,
+  (tube: number, tubes?: Custom.Tubes, scale?: number) => schematic.symbol.Spec
+> = new Map(
+  Object.entries({
+    ...Cryogenics.PARTS,
+    ...Fittings.PARTS,
+    ...Process.PARTS,
+    ...Safety.PARTS,
+    ...Sensors.PARTS,
+    ...Stands.PARTS,
+  }),
+);
 
 /**
  * FRAMED maps the name of each built-in that draws inside a box of a fixed size to how

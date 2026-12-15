@@ -13,11 +13,11 @@ import type { location } from "@synnaxlabs/x";
 import { Custom } from "@/schematic/node/common/custom";
 import { Part } from "@/schematic/node/common/part";
 import { Sketch } from "@/schematic/node/common/sketch";
+import { Tube } from "@/schematic/tube";
 
 type Point = [x: number, y: number];
 
-/** WALL is the width of a pipe's wall, and of the walls of a body. */
-const WALL = 1.5;
+const { WALL } = Tube;
 /** PIPE is the outer width of a nozzle's pipe when it names none. */
 const PIPE = 10;
 /** STUB is how far a blind nozzle stands out of its wall, to the seam of its blind

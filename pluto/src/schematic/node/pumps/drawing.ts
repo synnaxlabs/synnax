@@ -13,14 +13,14 @@ import type { location } from "@synnaxlabs/x";
 import { Custom } from "@/schematic/node/common/custom";
 import { Primitive } from "@/schematic/node/common/primitive";
 import { Sketch } from "@/schematic/node/common/sketch";
+import { Tube } from "@/schematic/tube";
 
 type Point = [x: number, y: number];
 
 const TAU = 2 * Math.PI;
 /** FILLET is the radius where a pipe wall turns into a casing wall. */
 const FILLET = 3;
-/** WALL is the width of a casing wall, which is the width of a pipe's wall. */
-const WALL = 1.5;
+const { WALL } = Tube;
 /** SIZE is how much larger than its lines a pump draws, so it reads as a machine. */
 const SIZE = 1.1;
 /** UNIT is the size of one pixel of a pump's geometry in the units of its drawing.

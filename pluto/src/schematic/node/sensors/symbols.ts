@@ -11,6 +11,7 @@ import type { schematic } from "@synnaxlabs/client";
 import { record } from "@synnaxlabs/x";
 
 import type { Names } from "@/schematic/node/builtins";
+import type { Custom } from "@/schematic/node/common/custom";
 import type { Sketch } from "@/schematic/node/common/sketch";
 import {
   type Behavior,
@@ -64,12 +65,12 @@ const FIXED = {
  * it for a pipe of a given outer width. */
 export const PARTS: Record<
   keyof typeof ON_LINE,
-  (tube: number) => schematic.symbol.Spec
+  (tube: number, tubes?: Custom.Tubes, scale?: number) => schematic.symbol.Spec
 > = record.map(
   ON_LINE,
   ([kind, ports, behavior]) =>
-    (tube: number) =>
-      drawOnLine(kind, ports, behavior, tube),
+    (tube: number, tubes?: Custom.Tubes, scale?: number) =>
+      drawOnLine(kind, ports, behavior, tube, tubes, scale),
 );
 
 /** BUILTINS maps the name of each built-in sensor to its spec, a sensor on a line

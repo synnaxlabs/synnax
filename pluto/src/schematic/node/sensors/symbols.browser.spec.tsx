@@ -20,6 +20,7 @@ import { page } from "vitest/browser";
 import { CSS } from "@/css";
 import { Node } from "@/schematic/node";
 import { renderOnPipe } from "@/schematic/node/symboltest";
+import { Tube } from "@/schematic/tube";
 import { createSynnaxWrapper } from "@/testutil";
 import { symbolNode } from "@/vis/symbolNode/aether";
 
@@ -145,6 +146,26 @@ describe("Sensors", () => {
   });
 
   describe("on a pipe", () => {
+    it("should tap the pipe and meet the opposite handle on a resized transmitter", async () => {
+      const node = await renderOnPipe("differential_pressure_transmitter", 14, 2);
+      const tube = await vi.waitUntil(() =>
+        node.querySelector<SVGPathElement>(".pluto-sensor__tube"),
+      );
+      const right = await find(node, '.react-flow__handle[data-handleid="2"]');
+      const handle = right.getBoundingClientRect();
+      const matrix = tube.getScreenCTM();
+      if (matrix == null) throw new Error("expected the tubes on the canvas");
+      const leftTap = tube.getPointAtLength(0).matrixTransform(matrix);
+      expect(leftTap.y).toBeCloseTo(
+        handle.top + handle.height / 2 - 7 + Tube.WALL / 2,
+        0,
+      );
+      expect(tube.getBoundingClientRect().right).toBeCloseTo(
+        handle.left + handle.width / 2,
+        0,
+      );
+    });
+
     it("should move the reading of a sensor placed on the canvas", async () => {
       const node = await renderOnPipe("pressure_transmitter", 10);
       const bar = await find(node, ".pluto-sensor__reading");

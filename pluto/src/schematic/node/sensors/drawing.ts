@@ -12,7 +12,9 @@ import type { location } from "@synnaxlabs/x";
 
 import { Custom } from "@/schematic/node/common/custom";
 import { Part } from "@/schematic/node/common/part";
+import { Primitive } from "@/schematic/node/common/primitive";
 import { Sketch } from "@/schematic/node/common/sketch";
+import { Tube } from "@/schematic/tube";
 
 type Point = [x: number, y: number];
 
@@ -23,6 +25,7 @@ const WELL = 7.5;
 /** TUBE is the outer width of the pipe a sensor on a line draws for when none holds
  * it. */
 const TUBE = 10;
+const MARGIN = 1;
 /** WIRE is the width of a line with no tube, which a current sensor's wire draws at. */
 const WIRE = 2;
 /** TRAVEL is how far a displacement sensor's core moves each way from its middle. */
@@ -146,20 +149,7 @@ const square = (y: number): string => {
 
 /** LineKind draws a sensor that stands on a pipe of half width a, along x, with the
  * pipe meeting it at the origin. */
-type LineKind = (a: number) => Sketch.Sketch;
-
-/** impulse draws two impulse tubes through legs, from the pipe's wall up to a
- * transmitter, in the color of the node. Each bore opens into the pipe's. */
-const impulse = (a: number, legs: Point[][]): string => {
-  const walls = legs.map((pts) => Sketch.curve(pts, 3)).join("");
-  const bores = legs
-    .map(([[x], ...rest]) => Sketch.curve([[x, -a + 1.3], ...rest], 3))
-    .join("");
-  return (
-    Sketch.stroke(walls, Sketch.COLOR, 3.4, { cap: "butt", className: TUBE_CLASS }) +
-    Sketch.stroke(bores, Sketch.GROUND, 1.2, { cap: "butt" })
-  );
-};
+type LineKind = (a: number, tubes?: Custom.Tubes, scale?: number) => Sketch.Sketch;
 
 const LINE = {
   /** pressure draws a transmitter on an instrument tap. */
@@ -175,29 +165,45 @@ const LINE = {
     };
   },
   /**
-   * differential draws a transmitter on two impulse tubes from taps 18 either side of
-   * its center, as the flowmeters' differential pressure kinds do.
+   * A pipe passes under the sensor, so its tap opens at the wall. A connection stops
+   * at the handle, so the impulse tube turns out to meet it there.
    */
-  differential: (a) => {
+  differential: (a, tubes, scale) => {
     const [xs, xi] = [18, 6];
-    const y0 = -a - 7;
-    const y1 = y0 - (xs - xi);
+    const outer = 3.4;
+    const edge = xs + outer / 2;
+    const px = Primitive.resolveScale(scale);
+    const y1 = -a / px - 7 - (xs - xi);
     const yb = y1 - 4;
-    const leg = (s: number): Point[] => [
-      [s * xs, -a + 0.6],
-      [s * xs, y0],
-      [s * xi, y1],
-      [s * xi, yb + 1],
-    ];
+    const leg = (s: number, depth: number): string => {
+      const tube = tubes?.get(s < 0 ? "1" : "2");
+      const x = tube == null ? xs - 3 : xs;
+      const start: Point[] =
+        tube == null
+          ? [
+              [s * (edge + MARGIN), 0],
+              [s * x, 0],
+            ]
+          : [[s * x, (depth - tube / 2) / px]];
+      return Sketch.curve(
+        [...start, [s * x, y1 + x - xi], [s * xi, y1], [s * xi, yb - 1]],
+        3,
+      );
+    };
+    const legs = (depth: number): string => leg(-1, depth) + leg(1, depth);
     return {
       shapes:
-        impulse(a, [leg(-1), leg(1)]) +
+        Sketch.stroke(legs(Tube.WALL / 2), Sketch.COLOR, outer, {
+          cap: "butt",
+          className: TUBE_CLASS,
+        }) +
+        Sketch.stroke(legs(Tube.WALL), Sketch.GROUND, 1.2, { cap: "butt" }) +
         F(Sketch.plate(-xi - 3.5, yb - 5, 2 * xi + 7, 5, 1)) +
         Sketch.head(0, yb - 5, READING),
-      x0: -xs - 1.7,
-      x1: xs + 1.7,
+      x0: -edge,
+      x1: edge,
       y0: yb - 5 - Sketch.HEAD - 0.5,
-      y1: a,
+      y1: a / px,
     };
   },
   /** temperature draws a transmitter on an extension neck and a union, on a
@@ -895,9 +901,11 @@ export const drawOnLine = (
   ports: readonly Sketch.Port[],
   behavior: Behavior,
   tube: number = TUBE,
+  tubes?: Custom.Tubes,
+  scale?: number,
 ): schematic.symbol.Spec => {
-  const sketch = LINE[kind](tube / 2);
-  return build(Sketch.layoutOnLine(sketch, ports, 1), sketch.shapes, behavior);
+  const sketch = LINE[kind](tube / 2, tubes, scale);
+  return build(Sketch.layoutOnLine(sketch, ports, MARGIN), sketch.shapes, behavior);
 };
 
 /** drawFixed returns a sensor of kind, which keeps one size. */

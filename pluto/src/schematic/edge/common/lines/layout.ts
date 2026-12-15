@@ -19,6 +19,7 @@ import { Pen } from "@/schematic/edge/common/pen";
 import { Route } from "@/schematic/edge/common/route";
 import { connector } from "@/schematic/edge/common/segmented/connector";
 import type { Node } from "@/schematic/node";
+import { Tube } from "@/schematic/tube";
 import type { diagram } from "@/vis/diagram/aether";
 
 /** BORES holds the outer width of the tube for stroke widths 1 to 4. */
@@ -37,7 +38,7 @@ const JACKET_GAP = 3;
 
 /** jacketWidth maps a jacketed line's stroke width to the outer width of its jacket. */
 export const jacketWidth = (strokeWidth: number): number =>
-  tubeWidth(strokeWidth) + 2 * (JACKET_GAP + joints.WALL);
+  tubeWidth(strokeWidth) + 2 * (JACKET_GAP + Tube.WALL);
 
 /** cornerRadius is the radius of a line's corners, measured on its center, so a wider
  * line bends wider. */
@@ -520,7 +521,9 @@ export const layout = ({ bodies, pipes, cache, budget }: LayoutParams): Line[] =
     if (b.routing === "through") continue;
     if ((b.routing === "around" || b.routing === "under") && box.area(b.box) > 0)
       obstacles.push({ key: b.key, box: b.box });
-    b.keepouts.forEach((k, i) => obstacles.push({ key: `${b.key}:${i}`, box: k }));
+    b.keepouts.forEach((k, i) =>
+      obstacles.push({ key: `${b.key}:${i}`, box: k, body: b.box }),
+    );
   }
   const resolved = face(
     pipes.flatMap((pipe): Resolved[] => {

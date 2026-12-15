@@ -43,7 +43,7 @@ export const useResolved = (
       const base = BUILTINS.get(ref.name);
       const tube = Custom.widest(tubes);
       const sized = tube == null ? undefined : PARTS.get(ref.name);
-      let spec = sized == null || tube == null ? base : sized(tube);
+      let spec = sized == null || tube == null ? base : sized(tube, tubes, scale);
       let frame: Custom.Frame | undefined;
       if (framed != null) {
         spec = framed.draw(tubes, scale);

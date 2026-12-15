@@ -32,7 +32,7 @@ import { createSynnaxWrapper } from "@/testutil";
 
 const AT = { x: 100, y: 100 };
 const SIZE = { width: 125, height: 200 };
-const TUBE = { width: 10, wall: 1.5 };
+const TUBE = { width: 10 };
 const NOOP = (): void => {};
 const SynnaxWrapper = createSynnaxWrapper({ client: null });
 

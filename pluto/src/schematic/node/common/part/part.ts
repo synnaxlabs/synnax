@@ -11,11 +11,10 @@ import type { schematic } from "@synnaxlabs/client";
 import { record } from "@synnaxlabs/x";
 
 import { Custom } from "@/schematic/node/common/custom";
-import { Primitive } from "@/schematic/node/common/primitive";
 import { Sketch } from "@/schematic/node/common/sketch";
+import { Tube } from "@/schematic/tube";
 
-/** WALL is the width of a pipe's wall, and of the walls of a part's body. */
-const WALL = 1.5;
+const { WALL } = Tube;
 /** FACE is the thickness of one flange ring. */
 const FACE = 2.5;
 /** SEAM is the gap between the two rings of a flange pair, as wide as a ring. */
@@ -508,16 +507,6 @@ export const shapesOf = (kind: Kind, a: number): Drawn => PARTS[kind](a);
 /** Port places a handle of a part on one side of its drawing. */
 export type Port = [key: string, side: "left" | "right" | "top" | "bottom"];
 
-const POSITIONS = {
-  left: { x: 0, y: 0.5 },
-  right: { x: 1, y: 0.5 },
-  top: { x: 0.5, y: 0 },
-  bottom: { x: 0.5, y: 1 },
-} as const;
-
-// The drawing is in pixels, so it undoes the scale that built-in drawings take.
-const PIXELS = 1 / Primitive.BASE_SCALE;
-
 /**
  * draw returns a part of kind for a pipe of outer width tube. Its drawing centers on
  * the point where the pipe meets it, so the pipe runs under the part to its center, and
@@ -528,22 +517,11 @@ const draw = (
   ports: readonly Port[],
   tube: number = TUBE,
 ): schematic.symbol.Spec => {
-  const { shapes, x0, x1, y0, y1 } = PARTS[kind](tube / 2);
-  const X = Math.max(-x0, x1) + 1;
-  const Y = Math.max(-y0, y1) + 1;
-  const svg =
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n(2 * X)} ${n(2 * Y)}">` +
-    `<g transform="translate(${n(X)} ${n(Y)})">${shapes}</g></svg>`;
-  return Custom.createBuiltin({
-    svg,
-    handles: ports.map(([key, side]) => ({
-      key,
-      position: POSITIONS[side],
-      orientation: side,
-    })),
-    scale: PIXELS,
-    ...(shapes.includes(Custom.SOLID) ? Custom.SOLID_SHAPES : {}),
-  });
+  const sketch = PARTS[kind](tube / 2);
+  return Sketch.createBuiltin(
+    Sketch.layoutOnLine(sketch, ports, 1),
+    sketch.shapes.includes(Custom.SOLID) ? Custom.SOLID_SHAPES : {},
+  );
 };
 
 /** INLINE places a handle where the pipe enters a part and one where it leaves. */

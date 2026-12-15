@@ -574,9 +574,13 @@ const begin = (search: Search, size: number): void => {
   search.heap.clear();
 };
 
+interface Clearance extends rect.Rect {
+  body: box.Box;
+}
+
 const routeOne = (
   req: Request,
-  all: rect.Rect[],
+  all: Clearance[],
   opts: Options,
   region: rect.Rect | null,
   placed: Placed[],
@@ -602,6 +606,37 @@ const routeOne = (
     : tCentered
       ? xy.translate(t0, xy.scale(td, opts.stub))
       : stubEnd(req.target, other, opts);
+  // When the stubs pass each other, searching between them can send a short pipe
+  // backwards around its own valves. Join the ports within their shared clearance.
+  if (
+    !sFree &&
+    !tFree &&
+    !sCentered &&
+    !tCentered &&
+    sd.x === -td.x &&
+    sd.y === -td.y
+  ) {
+    const a = req.source.position;
+    const b = req.target.position;
+    const axis = sd.x !== 0 ? "x" : "y";
+    const across = axis === "x" ? "y" : "x";
+    if (
+      (b[axis] - a[axis]) * sd[axis] >= 0 &&
+      (t1[axis] - s1[axis]) * sd[axis] <= 0 &&
+      Math.abs(a[across] - b[across]) <= NEAR
+    ) {
+      const span = bounds([a, b], 0);
+      if (
+        !all.some(
+          (r) =>
+            overlaps(span, r) &&
+            !box.equals(r.body, req.sourceBox) &&
+            !box.equals(r.body, req.targetBox),
+        )
+      )
+        return [s0, t0];
+    }
+  }
   const rects = all.filter(
     (r) =>
       !strictlyInside(r, s1) &&
@@ -851,6 +886,8 @@ export const simplify = (points: xy.XY[]): xy.XY[] => {
 export interface Obstacle {
   key: string;
   box: box.Box;
+  /** body is the frame of a part that the symbol draws outside its box. */
+  body?: box.Box;
 }
 
 /** Kept is a routed path that a later pass may reuse. */
@@ -989,8 +1026,9 @@ export const route = ({
   cache = createCache(),
   budget = Infinity,
 }: Params): Map<string, xy.XY[]> => {
-  const rects = new Map<string, rect.Rect>();
-  for (const o of obstacles) rects.set(o.key, rect.construct(o.box, opts.margin));
+  const rects = new Map<string, Clearance>();
+  for (const o of obstacles)
+    rects.set(o.key, { ...rect.construct(o.box, opts.margin), body: o.body ?? o.box });
   // A path must leave what arrives on it, and may get better where something leaves.
   const taken: rect.Rect[] = [];
   const freed: rect.Rect[] = [];

@@ -12,6 +12,7 @@ import { describe, expect, it } from "vitest";
 
 import { Node } from "@/schematic/node";
 import { Sensors } from "@/schematic/node/sensors";
+import { Tube } from "@/schematic/tube";
 
 const SWITCH_ENUMERATION = "d396f0f9-46ba-45a3-b9b5-36fc8b610625";
 
@@ -301,13 +302,50 @@ describe("Sensors", () => {
     });
   });
 
-  describe.each(["differential_pressure_transmitter"])("%s", (name) => {
+  describe("differential_pressure_transmitter", () => {
+    const name = "differential_pressure_transmitter";
+
+    const taps = (spec: schematic.symbol.Spec): number[][] => {
+      const svg = new DOMParser().parseFromString(spec.drawing.markup, "image/svg+xml");
+      const path = svg.querySelector(".pluto-sensor__tube")?.getAttribute("d") ?? "";
+      return [...path.matchAll(/M(-?[\d.]+) (-?[\d.]+)/g)].map(([, x, y]) => [+x, +y]);
+    };
+
     it("should draw its impulse tubes in the node color", () => {
       expect(lookOf(specOf(name), "tube")).toEqual({
         key: "tube",
         part: "tube",
         stroke: { type: "node" },
       });
+    });
+
+    it("should meet both handles at the line even without a pipe", () => {
+      const spec = specOf(name);
+      const width = Node.Region.measure(spec.drawing.markup)?.width ?? 0;
+      expect(taps(spec)).toEqual(
+        spec.handles.map(({ position }) => [(position.x - 0.5) * width, 0]),
+      );
+    });
+
+    it.each([0.75, 1, 2])("should open into each pipe at scale %d", (scale) => {
+      const spec = Sensors.PARTS[name](
+        20,
+        new Map([
+          ["1", 6],
+          ["2", 20],
+        ]),
+        scale,
+      );
+      const [left, right] = taps(spec);
+      expect(left[1] * scale).toBeCloseTo(-3 + Tube.WALL / 2, 1);
+      expect(right[1] * scale).toBeCloseTo(-10 + Tube.WALL / 2, 1);
+    });
+
+    it.each([0, 1])("should keep the other handle open with a pipe on side %d", (i) => {
+      const bare = specOf(name);
+      const spec = Sensors.PARTS[name](14, new Map([[bare.handles[i].key, 14]]));
+      expect(taps(spec)[i][1]).toBeCloseTo(-7 + Tube.WALL / 2);
+      expect(taps(spec)[1 - i]).toEqual(taps(bare)[1 - i]);
     });
   });
 

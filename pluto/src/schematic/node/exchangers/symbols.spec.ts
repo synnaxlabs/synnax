@@ -239,7 +239,9 @@ describe("Exchangers", () => {
     it("should keep the box it had before it drew from code", () => {
       expect(sized.frame).toEqual({ dimensions: { width, height } });
       expect(sized.draw()).toBe(spec);
-      expect(sized.draw(new Map([["1", 20]]), 2)).toBe(spec);
+      const resized = sized.draw(new Map([["1", 20]]), 2);
+      expect(resized.handles).toEqual(spec.handles);
+      if (name !== "heat_exchanger_general") expect(resized).toBe(spec);
     });
 
     it("should keep its center where the middle of its old box was", () => {
@@ -256,8 +258,58 @@ describe("Exchangers", () => {
     });
   });
 
-  it.each(NEW)("should draw %s at its own size, with no frame", (name) => {
-    expect(Object.hasOwn(Exchangers.SIZED, name)).toBe(false);
+  it.each(NEW)("should draw %s at its own size", (name) => {
+    const sized = Exchangers.SIZED[name as keyof typeof Exchangers.SIZED];
+    if (sized != null)
+      expect(sized.frame.dimensions).toEqual(
+        Node.Region.measure(specOf(name).drawing.markup),
+      );
+    else expect(Node.frameOf(name)).toBeUndefined();
+  });
+
+  describe.each([
+    ["heat_exchanger_spiral", 8, 4],
+    ["heat_exchanger_coil", 6, 2],
+    ["heat_exchanger_general", 6, 2],
+  ] as const)("%s", (name, passage, count) => {
+    it.each([0.5, 0.8, 1, 2])(
+      "should taper each passage to its pipe at scale %d",
+      (scale) => {
+        const widths = [6, 14, 10, 20];
+        const tubes = new Map(widths.map((width, i) => [String(i + 1), width]));
+        const spec = Exchangers.SIZED[name].draw(tubes, scale);
+        expect(spec.handles).toEqual(specOf(name).handles);
+        const svg = parse(spec);
+        const strokes = svg.querySelectorAll(".pluto-exchanger__wall");
+        const size = Math.max(
+          ...[...strokes].map((s) => Number(s.getAttribute("stroke-width"))),
+        );
+        if (scale >= 1) expect(size).toBe(passage);
+        const walls = svg.querySelector("path.pluto--solid:not([fill-opacity])");
+        const ends = walls?.getAttribute("d")?.split("Z").filter(Boolean) ?? [];
+        expect(ends).toHaveLength(count);
+        ends.forEach((end, i) => {
+          const points = [...end.matchAll(/[ML](-?[\d.]+) (-?[\d.]+)/g)].map(
+            ([, x, y]) => [+x, +y],
+          );
+          const width = (a: number, b: number): number =>
+            scale *
+            Math.hypot(points[a][0] - points[b][0], points[a][1] - points[b][1]);
+          expect(width(0, 1)).toBeCloseTo(size, 1);
+          expect(width(2, 5)).toBeCloseTo(widths[i], 1);
+        });
+      },
+    );
+  });
+
+  it("should join both center legs to the spiral at the winding width", () => {
+    const svg = parse(specOf("heat_exchanger_spiral"));
+    const walls = svg.querySelectorAll('.pluto-exchanger__wall[stroke-width="8"]');
+    expect(walls).toHaveLength(2);
+    const [winding, cover] = [...walls].map((wall) => wall.getAttribute("d") ?? "");
+    expect(winding).toContain("L9 0L");
+    expect(winding).toContain("L-9 0L");
+    expect(cover).toContain("V0M-9 0V");
   });
 
   describe("heat_exchanger_m", () => {

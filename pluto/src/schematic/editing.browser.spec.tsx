@@ -3966,6 +3966,120 @@ describe("Schematic editing", () => {
     });
   });
 
+  describe("symbol bounds", () => {
+    const at = '.react-flow__node[data-id="a"]';
+    const control = (corner: string): Element =>
+      query(`${at} .react-flow__resize-control.${corner}`);
+    const grip = (corner: string): xy.XY => center(control(corner));
+    const symbol = (
+      name: string,
+      orientation: location.Outer = "left",
+      scale = 1,
+      mirrored = false,
+    ): NewNode => ({
+      key: "a",
+      position: { x: 200, y: 180 },
+      config: {
+        variant: "symbol",
+        spec: { type: "builtin", name },
+        orientation,
+        scale,
+        mirrored,
+      },
+    });
+
+    it.each(["pressure_transmitter", "flowmeter_turbine"])(
+      "should pass a press through the empty half below a %s",
+      async (name) => {
+        await renderSchematic([symbol(name)]);
+        const drawing = query(`${at} .pluto-symbol__drawing`).getBoundingClientRect();
+        const hit = (y: number) =>
+          document.elementFromPoint(drawing.x + drawing.width / 2, y)?.closest(at);
+        expect(hit(drawing.bottom - 5)).toBeNull();
+        expect(hit(drawing.top + 8)).toBeTruthy();
+        await tap(center(query(`${at} .pluto-grid__bounds`)));
+        expect(selectedKeys()).toEqual(["a"]);
+        expect(hit(drawing.bottom - 5)).toBeNull();
+      },
+    );
+
+    it("should keep the full box when a transmitter becomes a custom symbol", async () => {
+      const data = Schematic.Node.BUILTINS.get("pressure_transmitter");
+      assert(data != null);
+      const { key } = await client.schematics.symbols.create({
+        name: `transmitter_${uuid.create()}`,
+        data,
+      });
+      await renderSchematic(
+        [
+          {
+            key: "a",
+            position: { x: 100, y: 100 },
+            config: { variant: "symbol", spec: { type: "custom", key } },
+          },
+        ],
+        [],
+        ["a"],
+      );
+      const drawing = query(`${at} .pluto-symbol__drawing`).getBoundingClientRect();
+      expect(Math.abs(grip("bottom.right").y - drawing.bottom)).toBeLessThan(2);
+    });
+
+    it("should take a press in the valve frame while editing", async () => {
+      await renderSchematic([symbol("ball_valve_manual")]);
+      const node = query(at).getBoundingClientRect();
+      await tap({ x: node.left + 3, y: node.top + 3 });
+      expect(selectedKeys()).toEqual(["a"]);
+    });
+
+    it.each([
+      ["pressure_transmitter", "left", 1, false, "top.left", "bottom.right"],
+      ["pressure_transmitter", "bottom", 1.5, true, "bottom.left", "top.right"],
+      ["flowmeter_turbine", "top", 1.25, true, "top.right", "bottom.left"],
+      ["ball_valve_manual", "right", 0.85, false, "bottom.right", "top.left"],
+    ] as const)(
+      "should fit the grips to %s facing %s at scale %s and hold the opposite corner",
+      async (name, orientation, scale, mirrored, moving, fixed) => {
+        const node = symbol(name, orientation, scale, mirrored);
+        const s = await renderSchematic([node], [], ["a"]);
+        const rect = query(`${at} .pluto-symbol__drawing > g`).getBoundingClientRect();
+        const first = grip("top.left");
+        const last = grip("bottom.right");
+        // The tap stops at the wall, but the pipe runs through the transmitter.
+        const axis = xy.scale(xy.translate(port("a", "1"), port("a", "2")), 0.5);
+        const half = 5 * scale;
+        for (const gap of [
+          Math.min(rect.left, axis.x - half) - first.x,
+          Math.min(rect.top, axis.y - half) - first.y,
+          last.x - Math.max(rect.right, axis.x + half),
+          last.y - Math.max(rect.bottom, axis.y + half),
+        ]) {
+          expect(gap).toBeGreaterThanOrEqual(-1);
+          expect(gap).toBeLessThan(5 * scale);
+        }
+        const before = grip(fixed);
+        const from = grip(moving);
+        expect(document.elementFromPoint(from.x, from.y)).toBe(control(moving));
+        const to = xy.translate(from, { x: moving.endsWith("right") ? 24 : -24, y: 0 });
+        await step("pointerdown", from, 1);
+        await glide(from, to, 1);
+        expect(Math.abs(grip(moving).x - to.x)).toBeLessThan(1.5);
+        expect(Math.abs(grip(fixed).x - before.x)).toBeLessThan(1);
+        expect(Math.abs(grip(fixed).y - before.y)).toBeLessThan(1);
+        await step("pointerup", to, 0);
+        await waitFor(async () =>
+          expect((await s.stored()).nodes[0].config).not.toMatchObject({ scale }),
+        );
+        s.undo();
+        await waitFor(async () => {
+          const restored = (await s.stored()).nodes[0];
+          expect(restored.config).toMatchObject({ scale });
+          expect(restored.position).toEqual(node.position);
+        });
+      },
+    );
+  });
+
   describe("selection clicks", () => {
     const NODES = [valve("a", { x: 100, y: 100 }), valve("b", { x: 300, y: 100 })];
 
@@ -4390,6 +4504,26 @@ describe("Schematic editing", () => {
   });
 
   describe("pipe ends", () => {
+    it("should join a regulator straight to a nearby check valve inside their frames", async () => {
+      const vertical = (name: string, y: number): NewNode => ({
+        key: name,
+        position: { x: 74, y },
+        config: {
+          variant: "symbol",
+          spec: { type: "builtin", name },
+          orientation: "bottom",
+        },
+      });
+      await renderSchematic(
+        [vertical("regulator", 15.1), vertical("check_valve", 70.1)],
+        [pipe("short", ["regulator", "2"], ["check_valve", "1"])],
+      );
+      const points = pointsOf("short");
+      expect(points).toHaveLength(2);
+      expect(Math.abs(points[0].x - points[1].x)).toBeLessThan(0.5);
+      expect(points[0].y).toBeLessThan(points[1].y);
+    });
+
     /** Piece is one subpath of a path that pipes draw over every line, measured on the
      * screen and in the units of the diagram. */
     interface Piece {
