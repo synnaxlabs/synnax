@@ -13,12 +13,14 @@ from synnax.calculation.actions_gen import (
     InsertPayload,
     MovePayload,
     RemovePayload,
+    SetExpressionPayload,
     SetPayload,
     create,
     insert,
     move,
     remove,
     set,
+    set_expression,
 )
 from synnax.calculation.client import Client
 from synnax.calculation.types_gen import (
@@ -53,6 +55,7 @@ __all__ = [
     "MovePayload",
     "Operation",
     "RemovePayload",
+    "SetExpressionPayload",
     "SetPayload",
     "Where",
     "WhereInput",
@@ -63,4 +66,5 @@ __all__ = [
     "remove",
     "resource_id",
     "set",
+    "set_expression",
 ]
