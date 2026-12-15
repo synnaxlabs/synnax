@@ -48,9 +48,8 @@ func aclShared(path string, st *syscall.Stat_t) (shared, ok bool, err error) {
 }
 
 // readACL reports whether the ACL name of the directory at path gives write to a user
-// other than root and st.Uid, or to a group other than root's. The other users of a
-// default ACL count too, since the mode bits hold only those of the access ACL. ok is
-// false when the directory has no such ACL.
+// other than root and st.Uid, or to a group other than root's. ok is false when the
+// directory has no such ACL.
 func readACL(path, name string, st *syscall.Stat_t) (shared, ok bool, err error) {
 	size, err := unix.Lgetxattr(path, name, nil)
 	if errors.Is(err, unix.ENODATA) || errors.Is(err, unix.ENOTSUP) {
@@ -97,7 +96,7 @@ func readACL(path, name string, st *syscall.Stat_t) (shared, ok bool, err error)
 		case aclGroupObj:
 			shared = masked && st.Gid != 0
 		case aclOther:
-			shared = write && name == defaultACL
+			shared = write
 		}
 		if shared {
 			return true, true, nil

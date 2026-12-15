@@ -29,8 +29,9 @@ func (o owner) become() (back func() error, err error) {
 	if err != nil {
 		return nil, err
 	}
-	// Only root can set the groups and the group, so the user changes last, and back
-	// takes root from the saved user first.
+	// Each change goes through syscall, as unix.Setgroups changes only one thread. Only
+	// root can set the groups and the group, so the user changes last, and back takes
+	// root from the saved user first.
 	if err = syscall.Setgroups(o.groups); err != nil {
 		return nil, errors.Wrapf(err, "failed to take the groups of %s", o.name)
 	}

@@ -19,9 +19,9 @@ import (
 )
 
 // become makes o the effective user and group of the process, and gives it the groups
-// of o. The real user stays root, as these systems change the saved user with the real
-// one, and back needs a saved user of root to make the process root again. A process
-// that it starts then keeps root as its real user.
+// of o. The real user stays root, as macOS changes the saved user with the real one,
+// and back needs a saved user of root to make the process root again. A process that it
+// starts then keeps root as its real user.
 func (o owner) become() (back func() error, err error) {
 	gid := os.Getegid()
 	groups, err := syscall.Getgroups()

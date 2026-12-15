@@ -193,6 +193,12 @@ log-file-max-size: 50
 				}
 			})
 
+			// ids returns the real, effective, and saved ids that get returns.
+			ids := func(get func() (int, int, int)) []int {
+				r, e, s := get()
+				return []int{r, e, s}
+			}
+
 			It("Should give the owner of the directory each file that the function "+
 				"writes, on each of its threads", func() {
 				dir := mkdir()
@@ -226,17 +232,12 @@ log-file-max-size: 50
 				write := func() error { return os.WriteFile(file, nil, 0o600) }
 				Expect(write()).To(Succeed())
 				groups := MustSucceed(os.Getgroups())
-				// ids returns the real, effective, and saved ids that get returns.
-				ids := func(get func() (int, int, int)) []int {
-					r, e, s := get()
-					return []int{r, e, s}
-				}
-				users, ownGroups := ids(unix.Getresuid), ids(unix.Getresgid)
+				uids, gids := ids(unix.Getresuid), ids(unix.Getresgid)
 				Expect(service.AsOwner(dir, write)).
 					To(MatchError(fs.ErrPermission))
 				Expect(write()).To(Succeed())
-				Expect(ids(unix.Getresuid)).To(Equal(users))
-				Expect(ids(unix.Getresgid)).To(Equal(ownGroups))
+				Expect(ids(unix.Getresuid)).To(Equal(uids))
+				Expect(ids(unix.Getresgid)).To(Equal(gids))
 				Expect(os.Geteuid()).To(BeZero())
 				Expect(os.Getegid()).To(BeZero())
 				Expect(os.Getgroups()).To(Equal(groups))
@@ -264,6 +265,21 @@ log-file-max-size: 50
 				Expect(field("Uid")).To(HaveExactElements(owner, owner, owner, owner))
 				Expect(field("Gid")).To(HaveExactElements(owner, owner, owner, owner))
 				Expect(field("CapPrm")).To(HaveExactElements("0000000000000000"))
+			})
+
+			It("Should give the process back the ids that it had", func() {
+				// The real user is neither root nor the owner, so AsOwner must be root
+				// again before it can give it back.
+				const user = 4242
+				uids, gids := ids(unix.Getresuid), ids(unix.Getresgid)
+				Expect(syscall.Setresgid(user, gids[1], gids[2])).To(Succeed())
+				DeferCleanup(syscall.Setresgid, gids[0], gids[1], gids[2])
+				Expect(syscall.Setresuid(user, uids[1], uids[2])).To(Succeed())
+				DeferCleanup(syscall.Setresuid, uids[0], uids[1], uids[2])
+				Expect(service.AsOwner(mkdir(), func() error { return nil })).
+					To(Succeed())
+				Expect(ids(unix.Getresuid)).To(Equal([]int{user, uids[1], uids[2]}))
+				Expect(ids(unix.Getresgid)).To(Equal([]int{user, gids[1], gids[2]}))
 			})
 
 			It("Should run the function with the groups of the owner", func() {
@@ -598,7 +614,7 @@ log-file-max-size: 50
 				),
 				Entry(
 					"of root with a default ACL that lets every user change what root "+
-						"makes in it",
+						"makes in it, under a mask with no write",
 					func(base string) string {
 						data := filepath.Join(base, "data")
 						mkdirMode(data, 0, 0o755)
@@ -609,7 +625,7 @@ log-file-max-size: 50
 							0,
 							7,
 							5,
-							7,
+							5,
 							7,
 						)
 						return data
