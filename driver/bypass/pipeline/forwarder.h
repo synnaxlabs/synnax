@@ -592,6 +592,9 @@ class Forwarder {
     /// @brief ends the first open, which opened() waits on. Null after it.
     std::shared_ptr<freighter::Canceler> open_canceler;
     // The members below are off the live path, so they sit after the ones it uses.
+    /// @brief the stored range of each index group that the Core refused in a split
+    /// frame. A replay drops the group from the later frames in its range.
+    std::vector<std::pair<std::uint32_t, x::telem::TimeRange>> refused_ranges;
     const ReadStored read_stored;
     /// @brief orders the frames of an outage on each channel across the forwarders
     /// and the drainer of the spool. Null without a spool.
@@ -1415,6 +1418,75 @@ class Forwarder {
         this->dropped_total = this->drops.total();
     }
 
+    /// @returns the range of the data that the Core stores on the index groups groups
+    /// that holds time, or nullopt without read_stored, when the read fails, or when
+    /// no stored data holds time.
+    std::optional<x::telem::TimeRange> stored_range(
+        const std::vector<std::uint32_t> &groups,
+        const x::telem::Timestamp time
+    ) {
+        if (this->read_stored == nullptr) return std::nullopt;
+        // The close cancels a read that outlasts the drain deadline, as for an open.
+        auto canceler = std::make_shared<freighter::Canceler>();
+        {
+            std::lock_guard lock(this->mu);
+            if (this->closing && this->expired()) canceler->cancel();
+            this->opening = canceler;
+        }
+        const auto [range, err] = this->read_stored(groups, time, canceler);
+        {
+            std::lock_guard lock(this->mu);
+            this->opening = nullptr;
+        }
+        if (err) {
+            LOG(WARNING) << "[bypass.forwarder] " << this->config.subject.name
+                         << " failed to read the stored data of a refused frame: "
+                         << err;
+            return std::nullopt;
+        }
+        if (!range || time < range->start || time >= range->end) return std::nullopt;
+        return range;
+    }
+
+    /// @brief records the stored range of group that holds the time of fr, a frame
+    /// whose group the Core refused, so the replay drops the group from the later
+    /// frames in it.
+    void refuse_range(
+        const spool::Header &header,
+        const x::telem::Frame &fr,
+        const std::uint32_t group
+    ) {
+        const auto time = spool::first_timestamp(header, fr);
+        if (!time) return;
+        const auto range = this->stored_range({group}, *time);
+        if (!range) return;
+        std::erase_if(this->refused_ranges, [group](const auto &r) {
+            return r.first == group;
+        });
+        this->refused_ranges.emplace_back(group, *range);
+    }
+
+    /// @brief removes from fr the channels of each index group whose refused stored
+    /// range holds the time of fr, as the Core refuses them too.
+    /// @returns the groups it removed.
+    size_t strip_refused(const spool::Header &header, x::telem::Frame &fr) const {
+        const auto time = spool::first_timestamp(header, fr);
+        if (!time) return 0;
+        std::vector<std::uint32_t> refused;
+        for (const auto group: groups_of(header, fr))
+            for (const auto &[g, range]: this->refused_ranges)
+                if (g == group && *time >= range.start && *time < range.end)
+                    refused.push_back(group);
+        if (refused.empty()) return 0;
+        x::telem::Frame kept;
+        for (size_t i = 0; i < fr.size(); i++)
+            if (std::ranges::find(refused, group_of(header, fr.channels->at(i))) ==
+                refused.end())
+                kept.emplace(fr.channels->at(i), std::move(fr.series->at(i)));
+        fr = std::move(kept);
+        return refused.size();
+    }
+
     /// @brief skips the frames after fr, a frame of reader that the Core refused, that
     /// are in the stored range of its index group that holds its time, and moves the
     /// read offset to the first frame after them. Without read_stored, or when the read
@@ -1424,28 +1496,12 @@ class Forwarder {
     skip_stored(spool::Reader &reader, const x::telem::Frame &fr) {
         const auto groups = groups_of(reader.header, fr);
         const auto time = spool::first_timestamp(reader.header, fr);
-        if (this->read_stored == nullptr || groups.size() != 1 || !time)
-            return {0, reader.commit()};
-        // The close cancels a read that outlasts the drain deadline, as for an open.
-        auto canceler = std::make_shared<freighter::Canceler>();
-        {
-            std::lock_guard lock(this->mu);
-            if (this->closing && this->expired()) canceler->cancel();
-            this->opening = canceler;
-        }
-        const auto [range, err] = this->read_stored(groups, *time, canceler);
-        {
-            std::lock_guard lock(this->mu);
-            this->opening = nullptr;
-        }
-        if (err)
-            LOG(WARNING) << "[bypass.forwarder] " << this->config.subject.name
-                         << " failed to read the stored data of a refused frame: "
-                         << err;
+        if (groups.size() != 1 || !time) return {0, reader.commit()};
+        const auto range = this->stored_range(groups, *time);
+        if (!range) return {0, reader.commit()};
         const auto holds = [&range](const x::telem::Timestamp t) {
             return t >= range->start && t < range->end;
         };
-        if (err || !range || !holds(*time)) return {0, reader.commit()};
         size_t skipped = 0;
         while (true) {
             const auto before = reader.offset();
@@ -1546,7 +1602,10 @@ class Forwarder {
             if (refused(err) || err.matches(x::errors::OVERLAP)) {
                 // The Core holds a group that it refuses as an overlap.
                 done.insert(group);
-                if (refused(err)) this->note_refused(err, 1);
+                if (refused(err)) {
+                    this->note_refused(err, 1);
+                    this->refuse_range(reader->header, fr, group);
+                }
                 reader.reset();
                 return x::errors::Error(SPILL_STORED, message);
             }
@@ -2123,6 +2182,15 @@ class Forwarder {
                     sent.clear();
                     continue;
                 }
+                if (fr && !this->refused_ranges.empty())
+                    if (const auto stripped = this->strip_refused(
+                            reader->header,
+                            *fr
+                        )) {
+                        const auto refusal = this->refused_err;
+                        this->note_refused(refusal, stripped);
+                        if (fr->empty()) continue;
+                    }
                 if (fr) {
                     if (const auto w_err = writer.write(*fr)) {
                         if (w_err.matches(HELD)) {
@@ -2264,6 +2332,7 @@ class Forwarder {
     /// @brief drops backlog, which holds no frame to send, and the state of its hold.
     void end_backlog() {
         this->backlog = nullptr;
+        this->refused_ranges.clear();
         this->end_hold();
         this->end_turn_wait();
     }
