@@ -11,11 +11,13 @@
 // task thread, and the frames per second that the forwarder sends back from the spool
 // compared to frames from its queue.
 
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <filesystem>
 #include <memory>
 #include <mutex>
+#include <thread>
 #include <vector>
 
 #include "benchmark/benchmark.h"
@@ -181,8 +183,9 @@ void spool_codec(benchmark::State &state) {
     for (auto _: state) {
         const auto dir = std::filesystem::temp_directory_path() /
                          ("spool_codec_" + x::uuid::create().to_string());
-        auto [sp, err] = spool::Spool::open({.dir = dir});
+        auto [opened, err] = spool::Spool::open({.dir = dir});
         if (err) throw std::runtime_error(err.message());
+        std::shared_ptr<spool::Spool> sp = std::move(opened);
         spool::Header header{.cluster = x::uuid::create()};
         for (size_t c = 0; c < channels; c++) {
             header.channels.push_back(static_cast<std::uint32_t>(c + 1));
@@ -271,6 +274,152 @@ void claim(benchmark::State &state) {
 }
 }
 
+/// @brief opens Core writers once the Core is reachable, and notes when a frame whose
+/// first sample is LIVE reaches one.
+class OutageFactory final : public ::driver::pipeline::WriterFactory {
+public:
+    static constexpr float LIVE = 2.5f;
+
+private:
+    std::mutex mu;
+    std::condition_variable cv;
+    bool reachable = false;
+    bool live = false;
+
+    class Writer final : public ::driver::pipeline::Writer {
+        OutageFactory &factory;
+
+    public:
+        explicit Writer(OutageFactory &factory): factory(factory) {}
+
+        x::errors::Error write(const x::telem::Frame &fr) override {
+            if (fr.empty() || fr.series->front().at<float>(0) != LIVE)
+                return x::errors::NIL;
+            {
+                std::lock_guard lock(this->factory.mu);
+                this->factory.live = true;
+            }
+            this->factory.cv.notify_all();
+            return x::errors::NIL;
+        }
+
+        x::errors::Error close() override { return x::errors::NIL; }
+    };
+
+public:
+    void restore() {
+        std::lock_guard lock(this->mu);
+        this->reachable = true;
+    }
+
+    void wait_for_live() {
+        std::unique_lock lock(this->mu);
+        this->cv.wait(lock, [&] { return this->live; });
+    }
+
+    std::pair<std::unique_ptr<::driver::pipeline::Writer>, x::errors::Error>
+    open_writer(
+        const synnax::framer::WriterConfig &,
+        const std::shared_ptr<freighter::Canceler> &
+    ) override {
+        std::lock_guard lock(this->mu);
+        if (!this->reachable) return {nullptr, freighter::UNREACHABLE};
+        return {std::make_unique<Writer>(*this), x::errors::NIL};
+    }
+};
+
+/// @brief the time from the return of the Core to the first live frame that reaches
+/// it, after an outage of state.range(0) frames in the spool. The task reads the live
+/// frame once the writer opens. after_open_ms leaves out the open, whose sync of the
+/// spool depends on how much of the outage is not yet on disk.
+void first_live(benchmark::State &state) {
+    const auto frames = static_cast<size_t>(state.range(0));
+    constexpr size_t channels = 10;
+    // Each frame carries the time range of its samples, as a read of the task does.
+    const auto at = [](const size_t i, const float value) {
+        auto fr = make_frame(channels, 1);
+        for (auto &series: *fr.series) {
+            series = x::telem::Series(std::vector{value});
+            series.time_range = {
+                x::telem::Timestamp(static_cast<std::int64_t>(i) + 1),
+                x::telem::Timestamp(static_cast<std::int64_t>(i) + 2),
+            };
+        }
+        return fr;
+    };
+    double after_open = 0;
+    for (auto _: state) {
+        const auto dir = std::filesystem::temp_directory_path() /
+                         ("spill_bench_" + x::uuid::create().to_string());
+        auto [opened, err] = spool::Spool::open({.dir = dir});
+        if (err) throw std::runtime_error(err.message());
+        std::shared_ptr<spool::Spool> sp = std::move(opened);
+        spool::Header header{.cluster = x::uuid::create(), .task = x::uuid::create()};
+        for (size_t c = 0; c < channels; c++) {
+            header.channels.push_back(static_cast<std::uint32_t>(c + 1));
+            header.indexes.push_back(0);
+            header.data_types.push_back(x::telem::FLOAT32_T);
+        }
+        const auto server = std::make_shared<OutageFactory>();
+        auto stored = std::make_shared<std::atomic<size_t>>(0);
+        auto is_open = std::make_shared<std::atomic<bool>>(false);
+        auto forwarder = std::make_unique<Forwarder>(
+            server,
+            synnax::framer::WriterConfig{
+                .channels = {header.channels.begin(), header.channels.end()}
+            },
+            ForwarderConfig{
+                .on_open = [is_open] { *is_open = true; },
+                .breaker = {.base_interval = x::telem::HOUR},
+                .spool = sp,
+                .segment_header =
+                    [header] {
+                        return std::pair<spool::Header, x::errors::Error>{
+                            header,
+                            x::errors::NIL
+                        };
+                    },
+                .filter =
+                    [stored](const x::telem::Frame &f) {
+                        ++*stored;
+                        return f.shallow_copy();
+                    },
+            }
+        );
+        for (size_t i = 0; i < frames; i++) {
+            auto fr = at(i, 1.5f);
+            static_cast<void>(forwarder->write(fr));
+        }
+        while (stored->load() < frames)
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        const auto start = std::chrono::steady_clock::now();
+        server->restore();
+        forwarder->retry();
+        // A frame read before the open would join the outage.
+        while (!is_open->load())
+            std::this_thread::yield();
+        const auto open = std::chrono::steady_clock::now();
+        auto live = at(frames, OutageFactory::LIVE);
+        static_cast<void>(forwarder->write(live));
+        server->wait_for_live();
+        const auto end = std::chrono::steady_clock::now();
+        state.SetIterationTime(std::chrono::duration<double>(end - start).count());
+        after_open += std::chrono::duration<double, std::milli>(end - open).count();
+        static_cast<void>(forwarder->close());
+        forwarder = nullptr;
+        sp = nullptr;
+        std::filesystem::remove_all(dir);
+    }
+    state.counters["after_open_ms"] = after_open /
+                                      static_cast<double>(state.iterations());
+}
+
+BENCHMARK(first_live)
+    ->Arg(20000)
+    ->Arg(200000)
+    ->Unit(benchmark::kMillisecond)
+    ->UseManualTime()
+    ->Iterations(3);
 BENCHMARK(claim)->Arg(10)->Arg(100)->Arg(1000)->Unit(benchmark::kMillisecond);
 BENCHMARK(offset_commit)->Unit(benchmark::kMillisecond)->Iterations(200);
 BENCHMARK(spool_codec)

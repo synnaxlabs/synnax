@@ -113,13 +113,13 @@ unexported. The `errvar` linter enforces it.
 
 Any error for caller-provided data failing a rule, format, or completeness check wraps
 `validate.ErrValidation` (`github.com/synnaxlabs/x/validate`), never a bare
-`errors.New`. Prefer its helpers: `validate.New(scope)` returns a `*Validator` whose
-methods join multiple field failures. `Ternary`/`Ternaryf` take an arbitrary condition;
+`errors.New`. Prefer its helpers: `validate.New()` returns a `*Validator` whose methods
+join multiple field failures. `Ternary`/`Ternaryf` take an arbitrary condition;
 `NotNil`, `Positive`, `InBounds`, `NonZero`, `NotEmptySlice`, `NotEmptyString` cover
 common checks; `PathedError` prefixes a field path for nested structs.
 
 ```go
-v := validate.New("cert.SourceConfig")
+v := validate.New()
 v.NotEmptyString("address", cfg.Address)
 return v.Error()
 ```

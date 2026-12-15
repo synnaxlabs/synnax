@@ -97,6 +97,7 @@ writeFileSync(
       noEmit: true,
       target: "ES2024",
       lib: ["ES2024", "DOM"],
+      types: [],
       module: "esnext",
       moduleResolution: "bundler",
     },

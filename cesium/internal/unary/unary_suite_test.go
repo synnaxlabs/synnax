@@ -45,7 +45,7 @@ func hasDataFor(
 }
 
 func deleteRange(ctx context.Context, db *unary.DB, tr telem.TimeRange) error {
-	del, release, err := db.OpenDelete(tr)
+	del, release, err := db.OpenDelete(ctx, tr)
 	if err != nil {
 		return err
 	}
