@@ -67,23 +67,72 @@ jobs:
     if: needs.gate.outputs.run == 'true'
     permissions:
       contents: read
-    # The agent pushes, opens its PR, and comments as its GitHub App.
+    # The agent reads text from strangers, so it gets no token that can write. The next
+    # job delivers its work.
     uses: ./.github/workflows/agent.yaml
     with:
       prompt: ${{ needs.gate.outputs.prompt }}
       agent: ${{ vars.AGENT_DEFAULT || 'claude' }}
       output: report
+      handoff: issue-handoff
       setup: .github/agents/setup.sh
       timeout-minutes: 120
     secrets:
-      CLAUDE_CODE_APP_PRIVATE_KEY: ${{ secrets.CLAUDE_CODE_APP_PRIVATE_KEY }}
-      CODEX_APP_PRIVATE_KEY: ${{ secrets.CODEX_APP_PRIVATE_KEY }}
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
-      BLOB_READ_WRITE_TOKEN: ${{ secrets.BLOB_READ_WRITE_TOKEN }}
+
+  deliver:
+    name: Deliver
+    needs: agent
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 15
+    env:
+      AGENT: ${{ vars.AGENT_DEFAULT || 'claude' }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Download the handoff
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: issue-handoff
+          path: ${{ runner.temp }}/handoff
+
+      - name: Mint the GitHub App token
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id:
+            ${{ env.AGENT == 'codex' && vars.CODEX_CLIENT_ID ||
+            vars.CLAUDE_CODE_CLIENT_ID }}
+          private-key:
+            ${{ env.AGENT == 'codex' && secrets.CODEX_APP_PRIVATE_KEY ||
+            secrets.CLAUDE_CODE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-issues: write
+          permission-pull-requests: write
+
+      - name: Open the pull request or comment
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          BOT: ${{ steps.app.outputs.app-slug }}[bot]
+          BLOB_READ_WRITE_TOKEN: ${{ secrets.BLOB_READ_WRITE_TOKEN }}
+          ISSUE: ${{ github.event.issue.number }}
+          PYTHONPATH: scripts
+          RUN_URL:
+            ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{
+            github.run_id }}
+        run: |
+          python3 .github/scripts/issue_deliver.py "$RUNNER_TEMP/handoff" \
+            --issue "$ISSUE" --run-url "$RUN_URL" \
+            --branch "agent/issue-$ISSUE-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
 
   relay-failure:
     name: Relay the failure
-    needs: [gate, agent]
+    needs: [gate, agent, deliver]
     if: always() && contains(needs.*.result, 'failure')
     permissions:
       actions: write

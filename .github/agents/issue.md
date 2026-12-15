@@ -21,8 +21,7 @@ script for this task.
 
 1. Read `AGENTS.md`, `CONTRIBUTING.md`, and the guides they name for the code you touch.
 2. Look for an open PR on the same problem (`gh pr list --search "<words>"`). When one
-   exists, open no PR, and name it on the issue. Search again right before you open
-   yours.
+   exists, open no PR, and name it in your comment. Search again when you are done.
 3. Check the report against the code. `main` can hold the fix already, and the report
    can be wrong.
 4. For a bug, reproduce it with a spec that fails for the cause you found. For a
@@ -33,30 +32,33 @@ Open no PR when the issue is a question, is fixed on `main`, cannot be reproduce
 needs a decision that a maintainer must make: a new design, a stored format, a public
 interface, or a change of scope.
 
-## Opening a PR
+## Deliver your work
 
-- One PR into `main`, from a branch `agent/issue-<number>-<short-slug>`.
-- Title: `[<package>] <What changes>` in sentence case.
-- Body: fill `.github/pull_request_template.md`. Write `None` for the Linear issue. Put
-  `Fixes #<number>` on its own line, or `Refs #<number>` when the PR fixes only a part.
-- Label: always `review/human`, even for a small change. The task came from a public
-  issue, so a maintainer approves the PR before it merges.
-- Never add a co-author line or a "Generated with" footer.
-- Open it with `gh pr create --base main --title ... --body ... --label review/human`.
+Your GitHub token only reads, so you cannot push, open a PR, or comment. Leave files in
+the directory `$AGENT_HANDOFF`, and a later job delivers them.
 
-## When you open no PR
+For a PR, commit your work on the current branch. Only commits are delivered, as one
+commit on `main`. Then write:
 
-Comment once on the issue. Start the comment with the line `<!-- agent:flake-done -->`.
-Then say what you found, what you ran, and what a maintainer must decide, with your
-recommendation. Never close the issue.
+- `title.txt`: `[<package>] <What changes>` in sentence case.
+- `body.md`: `.github/pull_request_template.md`, filled in. Write `None` for the Linear
+  issue. Put `Fixes #<number>` on its own line, or `Refs #<number>` when the PR fixes
+  only a part. The PR always gets `review/human`.
+- `images/`: screenshots (PNG) of a change that a person can see.
+
+Never add a co-author line or a "Generated with" footer.
+
+For no PR, commit nothing, and write `comment.md`. The job posts it on the issue. Say
+what you found, what you ran, and what a maintainer must decide, with your
+recommendation.
 
 ## Security issues
 
 Never write about a possible security issue in a branch, commit, PR, comment, or issue.
-When you suspect one, stop work on it and push nothing for it. In your report, write
-only `Possible security issue in <area>, see the private security audit`.
+When you suspect one, stop work on it, and leave no commit or file about it. In your
+report, write only `Possible security issue in <area>, see the private security audit`.
 
 ## Report
 
-Write the report to `$AGENT_OUT_DIR/report.md`: the PR you opened, or why you opened
-none, and the comment you left. Keep it short.
+Write the report to `$AGENT_OUT_DIR/report.md`: the PR you prepared, or why you prepared
+none. Keep it short.
