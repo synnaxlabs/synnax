@@ -12,8 +12,14 @@ from itertools import product
 from string import Template
 
 import synnax as sy
-from framework.utils import create_indexed_pair, create_virtual_channels, hold
+from framework.utils import (
+    create_indexed_pair,
+    create_virtual_channel,
+    create_virtual_channels,
+    hold,
+)
 from tests.arc.arc import ArcCase
+from x import random_name
 
 # The exported sequence calls one that the module keeps private.
 LIBRARY_SOURCE = """
@@ -492,6 +498,240 @@ pb_start => follow
 
 // ──── exit to a named body ────
 $exits
+
+// ──── start by a variable ────
+tank_a := fill(10, pb_tank_level, pb_tank_valve_a, pb_tank_echo_a, pb_tank_ready_a)
+tank_b := fill(20, pb_tank_level, pb_tank_valve_b, pb_tank_echo_b, pb_tank_ready_b)
+pb_tank_go_a => tank_a
+pb_tank_go_b => tank_b
+
+// ──── start at a stage of a sequence ────
+sequence route(
+    base f32,
+    src chan f32,
+    loading chan bool,
+    seen chan f32,
+    kept chan f32,
+    out chan f32
+) {
+    held f32 := 0
+    stage load {
+        true -> loading
+        src -> held
+        held -> seen
+    }
+    stage send {
+        false -> loading
+        held -> kept
+        src + base -> out
+    }
+}
+route_run := route(
+    10,
+    pb_route_src,
+    pb_route_run_loading,
+    pb_route_run_seen,
+    pb_route_run_kept,
+    pb_route_run_out
+)
+route_stop := route(
+    20,
+    pb_route_src,
+    pb_route_stop_loading,
+    pb_route_stop_seen,
+    pb_route_stop_kept,
+    pb_route_stop_out
+)
+pb_start => route_run
+pb_route_go => route_run.send
+pb_route_go => route_stop.send
+
+// ──── go to any stage of a sequence ────
+sequence tour(at chan f32, entries chan bool) {
+    stage one {
+        1 -> at
+        true -> entries
+    }
+    stage two {
+        2 -> at
+        true -> entries
+    }
+    stage three {
+        3 -> at
+        true -> entries
+    }
+}
+tour_a := tour(pb_tour_at, pb_tour_entries)
+pb_start => tour_a
+pb_tour_one => tour_a.one
+pb_tour_two => tour_a.two
+pb_tour_three => tour_a.three
+
+// ──── inline with a variable ────
+sequence dose(limit f32, level chan f32, opened chan bool, at chan f32) {
+    stage open {
+        true -> opened
+        1 -> at
+        level > limit => next
+    }
+    stage close {
+        2 -> at
+    }
+}
+dose_top := dose(10, pb_inl_level, pb_inl_top_opened, pb_inl_top_at)
+dose_end := dose(10, pb_inl_level, pb_inl_end_opened, pb_inl_end_at)
+stage inl_top {
+    inline dose_top
+}
+stage inl_end {
+    inline dose_end.close
+}
+pb_inl_go => inl_top
+pb_inl_go => inl_end
+
+// ──── a variable that a stage declares ────
+stage own_holder {
+    pb_own_level -> pb_own_alive
+    own_dose := dose(10, pb_own_level, pb_own_opened, pb_own_at)
+    pb_own_go => own_dose
+}
+pb_start => own_holder
+
+// ──── a line before the declaration of its variable ────
+pb_start => early_holder
+early_dose := dose(10, pb_early_level, pb_early_opened, pb_early_at)
+stage early_holder {
+    pb_early_go => early_dose
+}
+
+// ──── a line in chain_first that starts chain_dose, declared after it ────
+chain_first := chain_starter
+chain_dose := dose(10, pb_chain_level, pb_chain_opened, pb_chain_at)
+sequence chain_starter {
+    stage wait {
+        pb_chain_go => chain_dose
+    }
+}
+pb_start => chain_first
+
+// ──── a line in redo_dose that starts redo_dose again ────
+redo_dose := redo(pb_redo_level, pb_redo_at)
+sequence redo(level chan f32, at chan f32) {
+    stage open {
+        1 -> at
+        level > 10 => next
+    }
+    stage close {
+        2 -> at
+        pb_redo_go => redo_dose
+    }
+}
+pb_start => redo_dose
+
+// ──── two stages of twin_main that each declare a variable p ────
+sequence twin_main {
+    stage one {
+        p := dose(10, pb_twin_level, pb_twin_opened_a, pb_twin_at_a)
+        pb_twin_go => p
+    }
+    stage two {
+        p := dose(10, pb_twin_level, pb_twin_opened_b, pb_twin_at_b)
+        pb_twin_go => p
+    }
+}
+pb_start => twin_main
+
+// ──── a line in a later stage of back_seq that goes back to hold ────
+back_seq := back_outer
+sequence back_outer {
+    stage hold {
+        sequence count {
+            stage low {
+                1 -> pb_back_at
+                pb_back_level > 10 => next
+            }
+            stage high {
+                2 -> pb_back_at
+            }
+        }
+        pb_back_next => next
+    }
+    stage finish {
+        3 -> pb_back_at
+        pb_back_go => back_seq.hold
+    }
+}
+pb_start => back_seq
+
+// ──── a line in away_wait that starts a stage of away_dose, which exits to it ────
+away_dose := away_cycle
+sequence away_cycle {
+    stage open {
+        1 -> pb_away_at
+        pb_away_next => away_wait
+    }
+    stage close {
+        2 -> pb_away_at
+    }
+}
+sequence away_wait {
+    stage wait {
+        3 -> pb_away_at
+        pb_away_go => away_dose.close
+    }
+}
+pb_start => away_dose
+
+// ──── two variables whose sequences start each other ────
+ping_var := ping
+pong_var := pong
+sequence ping {
+    stage wait {
+        1 -> pb_ping_at
+        pb_ping_go => pong_var
+    }
+}
+sequence pong {
+    stage wait {
+        2 -> pb_ping_at
+        pb_pong_go => ping_var
+    }
+}
+pb_start => ping_var
+
+// ──── a folder of channels with the name of a variable ────
+sequence fold_seq(at chan f32) {
+    stage run {
+        1 -> at
+    }
+}
+stage fold_stage(at chan f32) {
+    2 -> at
+}
+$seq_folder := fold_seq(pb_fold_seq_at)
+$stage_folder := fold_stage(pb_fold_stage_at)
+pb_start => $seq_folder
+pb_start => $stage_folder
+pb_fold_src -> $seq_folder.pb_fold_seq_relay
+$seq_folder.pb_fold_seq_relay -> $stage_folder.pb_fold_stage_relay
+$stage_folder.pb_fold_stage_relay -> pb_fold_out
+
+// ──── named arguments in the declaration of a variable ────
+sequence named_seq(at chan f32, value f32) {
+    stage run {
+        value -> at
+    }
+}
+stage named_stage(at chan f32, value f32) {
+    value -> at
+}
+named_seq_var := named_seq(
+    value=5,
+    at=pb_named_seq_at,
+)
+named_stage_var := named_stage(value=6, at=pb_named_stage_at)
+pb_start => named_seq_var
+pb_start => named_stage_var
 """)
 
 BOOL = sy.DataType.BOOLEAN
@@ -526,6 +766,34 @@ INPUTS: dict[str, sy.DataType] = {
     "pb_again_back": BOOL,
     "pb_loop_abort": BOOL,
     "pb_loop_restart": BOOL,
+    "pb_tank_go_a": BOOL,
+    "pb_tank_go_b": BOOL,
+    "pb_tank_level": F32,
+    "pb_route_go": BOOL,
+    "pb_route_src": F32,
+    "pb_tour_one": BOOL,
+    "pb_tour_two": BOOL,
+    "pb_tour_three": BOOL,
+    "pb_inl_go": BOOL,
+    "pb_inl_level": F32,
+    "pb_own_go": BOOL,
+    "pb_own_level": F32,
+    "pb_early_go": BOOL,
+    "pb_early_level": F32,
+    "pb_chain_go": BOOL,
+    "pb_chain_level": F32,
+    "pb_redo_go": BOOL,
+    "pb_redo_level": F32,
+    "pb_twin_go": BOOL,
+    "pb_twin_level": F32,
+    "pb_back_go": BOOL,
+    "pb_back_next": BOOL,
+    "pb_back_level": F32,
+    "pb_away_go": BOOL,
+    "pb_away_next": BOOL,
+    "pb_ping_go": BOOL,
+    "pb_pong_go": BOOL,
+    "pb_fold_src": F32,
 }
 
 # The automation writes these channels, and the case reads them.
@@ -595,6 +863,45 @@ OUTPUTS: dict[str, sy.DataType] = {
     "pb_follow_seen": F32,
     "pb_again_valve": BOOL,
     "pb_loop_valve": BOOL,
+    "pb_tank_ready_a": BOOL,
+    "pb_tank_ready_b": BOOL,
+    "pb_tank_valve_a": BOOL,
+    "pb_tank_valve_b": BOOL,
+    "pb_tank_echo_a": F32,
+    "pb_tank_echo_b": F32,
+    "pb_route_run_loading": BOOL,
+    "pb_route_stop_loading": BOOL,
+    "pb_route_run_seen": F32,
+    "pb_route_stop_seen": F32,
+    "pb_route_run_kept": F32,
+    "pb_route_stop_kept": F32,
+    "pb_route_run_out": F32,
+    "pb_route_stop_out": F32,
+    "pb_tour_at": F32,
+    "pb_inl_top_opened": BOOL,
+    "pb_inl_top_at": F32,
+    "pb_inl_end_opened": BOOL,
+    "pb_inl_end_at": F32,
+    "pb_own_alive": F32,
+    "pb_own_opened": BOOL,
+    "pb_own_at": F32,
+    "pb_early_opened": BOOL,
+    "pb_early_at": F32,
+    "pb_chain_opened": BOOL,
+    "pb_chain_at": F32,
+    "pb_redo_at": F32,
+    "pb_twin_opened_a": BOOL,
+    "pb_twin_at_a": F32,
+    "pb_twin_opened_b": BOOL,
+    "pb_twin_at_b": F32,
+    "pb_back_at": F32,
+    "pb_away_at": F32,
+    "pb_ping_at": F32,
+    "pb_fold_seq_at": F32,
+    "pb_fold_stage_at": F32,
+    "pb_fold_out": F32,
+    "pb_named_seq_at": F32,
+    "pb_named_stage_at": F32,
 }
 OUTPUTS |= {line.channel: BOOL for line in EXITS}
 OUTPUTS |= {line.alive: F32 for line in EXITS}
@@ -620,6 +927,7 @@ COUNTED: list[str] = [
     "pb_copy_sequence",
     "pb_again_seq",
     "pb_again_stage",
+    "pb_tour_entries",
 ]
 
 
@@ -666,6 +974,41 @@ class ParameterizedBodies(ArcCase):
         again.
     21. A sequence and a stage name each other. Control goes from one to the other
         and back.
+    22. Two variables name two copies of one sequence. A line that names a variable
+        starts that copy of the sequence, and does nothing while it runs. Each copy
+        of the sequence keeps its own arguments.
+    23. A line names a stage of a sequence through a variable. A stopped copy of the
+        sequence starts at that stage. One that runs goes to that stage and keeps
+        its variable.
+    24. Three lines name the three stages of one copy of a sequence. The copy of the
+        sequence goes ahead over a stage and goes back, and stays in its active stage.
+    25. An inline names a variable. It runs a new copy of the sequence with the
+        arguments of the variable. With a stage after the variable, the new copy of
+        the sequence starts at that stage.
+    26. A stage declares a variable, and a line of the stage names it. The stage
+        ends, and the copy of the sequence runs on.
+    27. A line starts a stage before the declaration of a variable that the stage
+        names. The line of the stage starts the copy of the sequence.
+    28. A line in the copy of a sequence of one variable starts a second variable,
+        which the text declares after the first. The copy of the sequence of the
+        second variable starts.
+    29. A line in the copy of a sequence of a variable starts that same variable.
+        The copy of the sequence starts again.
+    30. Two stages of one sequence each declare a variable of the same name. A line
+        of the first stage starts only the copy of the sequence of its own variable.
+    31. A line in a later stage of the copy of a sequence of a variable names an
+        earlier stage through the variable. The copy of the sequence goes back to
+        that stage, and the stage starts with its member.
+    32. The copy of a sequence of a variable exits to a second sequence. A line of
+        the second sequence starts a stage of the first through the variable.
+    33. Two variables name two sequences, and a line in each sequence starts the
+        other variable. Each line starts the copy of the other sequence.
+    34. A variable of a sequence and a variable of a stage each have the name of a
+        folder of channels. A line writes a channel of each folder by its path, and
+        a line reads it. Each variable still starts its copy.
+    35. A variable of a sequence and a variable of a stage each name a copy that a
+        call with named arguments declares, in an order that is not the order of
+        the parameters. Each copy gets the value of the argument with its name.
     """
 
     arc_source = AUTOMATION_SOURCE.template
@@ -673,11 +1016,27 @@ class ParameterizedBodies(ArcCase):
     start_cmd_channel = "pb_start"
     subscribe_channels = [*OUTPUTS, *STAMPED, *COUNTED]
     start: sy.TimeStamp
+    folders: dict[str, sy.group.Group]
+    relays: list[sy.Channel]
 
     def setup(self) -> None:
         create_virtual_channels(self.client, list((INPUTS | OUTPUTS).items()))
         for name in [*STAMPED, *COUNTED]:
             create_indexed_pair(self.client, name, data_type=BOOL)
+        self.folders, self.relays = {}, []
+        for body in ("seq", "stage"):
+            folder = self.client.groups.create(
+                f"pb_fold_{body}_{random_name()}", scope="channel"
+            )
+            self.folders[body] = folder
+            self.relays.append(
+                create_virtual_channel(
+                    self.client,
+                    f"pb_fold_{body}_relay",
+                    data_type=F32,
+                    group=folder.key,
+                )
+            )
         self.start = sy.TimeStamp.now()
         super().setup()
         self.set_manual_timeout(60)
@@ -686,11 +1045,28 @@ class ParameterizedBodies(ArcCase):
         self._retrieve_rack()
         library = self.load_module(LIBRARY_SOURCE, name_prefix="pb_library")
         self.arc_name = self.load_arc(
-            AUTOMATION_SOURCE.substitute(library=library, exits=_exits_source()),
+            AUTOMATION_SOURCE.substitute(
+                library=library,
+                exits=_exits_source(),
+                seq_folder=self.folders["seq"].name,
+                stage_folder=self.folders["stage"].name,
+            ),
             name_prefix=self.arc_name_prefix,
             trigger=self.start_cmd_channel,
         )
         self.verify_sequence_execution()
+
+    def teardown(self) -> None:
+        """Delete the Arcs, then the folders and the channels in them."""
+        try:
+            super().teardown()
+        finally:
+            with self._try_to("delete the channels in the folders"):
+                self.client.channels.delete([relay.key for relay in self.relays])
+            with self._try_to("delete the folders"):
+                self.client.groups.delete(
+                    [folder.key for folder in self.folders.values()]
+                )
 
     def verify_sequence_execution(self) -> None:
         # The modules compile, and the instances wait, while the other checks run.
@@ -720,6 +1096,20 @@ class ParameterizedBodies(ArcCase):
         self._verify_exits()
         self._verify_restart()
         self._verify_loop()
+        self._verify_start_by_variable()
+        self._verify_start_at_a_stage()
+        self._verify_go_to_any_stage()
+        self._verify_inline_of_a_variable()
+        self._verify_variable_in_a_stage()
+        self._verify_line_before_the_declaration()
+        self._verify_start_of_a_later_variable()
+        self._verify_restart_from_its_own_line()
+        self._verify_two_variables_of_one_name()
+        self._verify_start_in_an_earlier_stage()
+        self._verify_start_from_an_exit()
+        self._verify_two_variables_that_start_each_other()
+        self._verify_folder_with_the_name_of_a_variable()
+        self._verify_named_arguments_of_a_variable()
 
     def _wait_for_ready(self, *channels: str) -> None:
         for channel in channels:
@@ -977,3 +1367,194 @@ class ParameterizedBodies(ArcCase):
             self.log("Writing pb_loop_restart=1 for loop_abort to exit to loop_main")
             self.writer.write("pb_loop_restart", 1)
         self.wait_for_eq("pb_loop_valve", 1)
+
+    def _verify_start_by_variable(self) -> None:
+        self.log("A declaration must not start the copy of fill that it names")
+        for tank in ("a", "b"):
+            if self.read_tlm(f"pb_tank_ready_{tank}") is not None:
+                self.fail(f"tank_{tank} started before its trigger")
+        self.log("Writing pb_tank_go_a=1 to start tank_a")
+        self.writer.write("pb_tank_go_a", 1)
+        self._wait_for_ready("pb_tank_ready_a", "pb_tank_valve_a")
+        if self.read_tlm("pb_tank_ready_b") is not None:
+            self.fail("tank_b started on the trigger of tank_a")
+        self.log("Writing pb_tank_go_b=1 to start tank_b")
+        self.writer.write("pb_tank_go_b", 1)
+        self._wait_for_ready("pb_tank_ready_b", "pb_tank_valve_b")
+        self.log("Each copy of fill must add its own limit to the level")
+        self.writer.write("pb_tank_level", 5.0)
+        self.wait_for_eq("pb_tank_echo_a", 15)
+        self.wait_for_eq("pb_tank_echo_b", 25)
+        self.log("Driving the level above 10 to close only the valve of tank_a")
+        self.writer.write("pb_tank_level", 15.0)
+        self.wait_for_eq("pb_tank_valve_a", 0)
+        self.wait_for_eq("pb_tank_echo_b", 35)
+        if self.read_tlm("pb_tank_valve_b") != 1:
+            self.fail("tank_b closed its valve at the limit of tank_a")
+        self.log("Driving the level above 20 to close the valve of tank_b")
+        self.writer.write("pb_tank_level", 25.0)
+        self.wait_for_eq("pb_tank_valve_b", 0)
+        self.log("Writing pb_tank_go_a=1 again must not start the running tank_a")
+        self.writer.write("pb_tank_go_a", 1)
+        hold(0.5, reason="nothing may change")
+        for tank in ("a", "b"):
+            if self.read_tlm(f"pb_tank_valve_{tank}") != 0:
+                self.fail(f"tank_{tank} started again on the trigger of tank_a")
+
+    def _verify_start_at_a_stage(self) -> None:
+        self.log("route_run must be at its stage load, and route_stop must be stopped")
+        self.wait_for_eq("pb_route_run_loading", 1)
+        if self.read_tlm("pb_route_stop_loading") is not None:
+            self.fail("route_stop started before its trigger")
+        self.log("Writing pb_route_src=5 for route_run to hold it in its variable")
+        self.writer.write("pb_route_src", 5.0)
+        self.wait_for_eq("pb_route_run_seen", 5)
+        self.log("Writing pb_route_go=1 for each copy of route to start at send")
+        self.writer.write("pb_route_go", 1)
+        self.wait_for_eq("pb_route_run_loading", 0)
+        self.wait_for_eq("pb_route_stop_loading", 0)
+        self.log("route_run must keep its variable, and route_stop must have a new one")
+        self.wait_for_eq("pb_route_run_kept", 5)
+        self.wait_for_eq("pb_route_stop_kept", 0)
+        self.log("Writing pb_route_src=9 for each copy of route to add its own base")
+        self.writer.write("pb_route_src", 9.0)
+        self.wait_for_eq("pb_route_run_out", 19)
+        self.wait_for_eq("pb_route_stop_out", 29)
+        self.log("No copy of route can run its stage load after the start at send")
+        if self.read_tlm("pb_route_run_seen") != 5:
+            self.fail("route_run ran its stage load after it went to send")
+        if self.read_tlm("pb_route_stop_seen") is not None:
+            self.fail("route_stop ran its stage load before send")
+
+    def _verify_go_to_any_stage(self) -> None:
+        self.log("tour_a must be at its stage one")
+        self._wait_for_count("pb_tour_entries", 1, "pb_start")
+        self.wait_for_eq("pb_tour_at", 1)
+        steps = (("three", 3), ("one", 1), ("two", 2))
+        for count, (stage, at) in enumerate(steps, start=2):
+            self.log(f"Writing pb_tour_{stage}=1 for tour_a to start its stage {stage}")
+            self.writer.write(f"pb_tour_{stage}", 1)
+            self._wait_for_count("pb_tour_entries", count, f"pb_tour_{stage}")
+            self.wait_for_eq("pb_tour_at", at)
+        self.log("Writing pb_tour_two=1 again must not start the active stage two")
+        self.writer.write("pb_tour_two", 1)
+        hold(0.5, reason="nothing may change")
+        self._wait_for_count("pb_tour_entries", 4, "the second pb_tour_two")
+
+    def _verify_inline_of_a_variable(self) -> None:
+        self.log("No inline copy can run before its holder starts")
+        for name in ("pb_inl_top_at", "pb_inl_end_at"):
+            if self.read_tlm(name) is not None:
+                self.fail(f"{name} has a value before pb_inl_go")
+        self.log("Writing pb_inl_go=1 for each holder to start its inline copy")
+        self.writer.write("pb_inl_go", 1)
+        self.wait_for_eq("pb_inl_top_opened", 1)
+        self.wait_for_eq("pb_inl_top_at", 1)
+        self.wait_for_eq("pb_inl_end_at", 2)
+        if self.read_tlm("pb_inl_end_opened") is not None:
+            self.fail("The inline copy of dose_end ran its stage open")
+        self.log("Writing pb_inl_level=15 for the copy of dose_top to go to close")
+        self.writer.write("pb_inl_level", 15.0)
+        self.wait_for_eq("pb_inl_top_at", 2)
+
+    def _verify_variable_in_a_stage(self) -> None:
+        self.log("Writing pb_own_level=5 while own_holder runs")
+        self.writer.write("pb_own_level", 5.0)
+        self.wait_for_eq("pb_own_alive", 5)
+        if self.read_tlm("pb_own_at") is not None:
+            self.fail("The copy of own_dose ran before pb_own_go")
+        self.log("Writing pb_own_go=1 to start own_dose and end own_holder")
+        self.writer.write("pb_own_go", 1)
+        self.wait_for_eq("pb_own_opened", 1)
+        self.wait_for_eq("pb_own_at", 1)
+        self.log("Writing pb_own_level=15 for the copy of own_dose to go to close")
+        self.writer.write("pb_own_level", 15.0)
+        self.wait_for_eq("pb_own_at", 2)
+        if self.read_tlm("pb_own_alive") != 5:
+            self.fail("own_holder ran on after pb_own_go")
+
+    def _verify_line_before_the_declaration(self) -> None:
+        if self.read_tlm("pb_early_at") is not None:
+            self.fail("The copy of early_dose ran before pb_early_go")
+        self.log("Writing pb_early_go=1 to start early_dose")
+        self.writer.write("pb_early_go", 1)
+        self.wait_for_eq("pb_early_opened", 1)
+        self.wait_for_eq("pb_early_at", 1)
+        self.log("Writing pb_early_level=15 for the copy of early_dose to go to close")
+        self.writer.write("pb_early_level", 15.0)
+        self.wait_for_eq("pb_early_at", 2)
+
+    def _verify_start_of_a_later_variable(self) -> None:
+        if self.read_tlm("pb_chain_at") is not None:
+            self.fail("The copy of chain_dose ran before pb_chain_go")
+        self.log("Writing pb_chain_go=1 for chain_first to start chain_dose")
+        self.writer.write("pb_chain_go", 1)
+        self.wait_for_eq("pb_chain_opened", 1)
+        self.wait_for_eq("pb_chain_at", 1)
+        self.log("Writing pb_chain_level=15 for the copy of chain_dose to go to close")
+        self.writer.write("pb_chain_level", 15.0)
+        self.wait_for_eq("pb_chain_at", 2)
+
+    def _verify_restart_from_its_own_line(self) -> None:
+        self.wait_for_eq("pb_redo_at", 1)
+        self.log("Writing pb_redo_level=15 for the copy of redo_dose to go to close")
+        self.writer.write("pb_redo_level", 15.0)
+        self.wait_for_eq("pb_redo_at", 2)
+        self.log("Writing pb_redo_level=5, then pb_redo_go=1 to start redo_dose again")
+        self.writer.write("pb_redo_level", 5.0)
+        self.writer.write("pb_redo_go", 1)
+        self.wait_for_eq("pb_redo_at", 1)
+        self.log("Writing pb_redo_level=15 for the copy of redo_dose to go to close")
+        self.writer.write("pb_redo_level", 15.0)
+        self.wait_for_eq("pb_redo_at", 2)
+
+    def _verify_two_variables_of_one_name(self) -> None:
+        self.log("Writing pb_twin_go=1 for stage one to start its own p")
+        self.writer.write("pb_twin_go", 1)
+        self.wait_for_eq("pb_twin_opened_a", 1)
+        self.wait_for_eq("pb_twin_at_a", 1)
+        if self.read_tlm("pb_twin_at_b") is not None:
+            self.fail("The line of stage one started the p of stage two")
+
+    def _verify_start_in_an_earlier_stage(self) -> None:
+        self.wait_for_eq("pb_back_at", 1)
+        self.log("Writing pb_back_next=1 for back_seq to go to finish")
+        self.writer.write("pb_back_next", 1)
+        self.wait_for_eq("pb_back_at", 3)
+        self.log("Writing pb_back_go=1 for back_seq to go back to hold")
+        self.writer.write("pb_back_go", 1)
+        self.wait_for_eq("pb_back_at", 1)
+        self.log("Writing pb_back_level=15 for count to go to high")
+        self.writer.write("pb_back_level", 15.0)
+        self.wait_for_eq("pb_back_at", 2)
+
+    def _verify_start_from_an_exit(self) -> None:
+        self.wait_for_eq("pb_away_at", 1)
+        self.log("Writing pb_away_next=1 for away_dose to exit to away_wait")
+        self.writer.write("pb_away_next", 1)
+        self.wait_for_eq("pb_away_at", 3)
+        self.log("Writing pb_away_go=1 to start away_dose at close")
+        self.writer.write("pb_away_go", 1)
+        self.wait_for_eq("pb_away_at", 2)
+
+    def _verify_two_variables_that_start_each_other(self) -> None:
+        self.wait_for_eq("pb_ping_at", 1)
+        self.log("Writing pb_ping_go=1 for ping_var to start pong_var")
+        self.writer.write("pb_ping_go", 1)
+        self.wait_for_eq("pb_ping_at", 2)
+        self.log("Writing pb_pong_go=1 for pong_var to start ping_var")
+        self.writer.write("pb_pong_go", 1)
+        self.wait_for_eq("pb_ping_at", 1)
+
+    def _verify_folder_with_the_name_of_a_variable(self) -> None:
+        self.log("Each variable must start its copy")
+        self.wait_for_eq("pb_fold_seq_at", 1)
+        self.wait_for_eq("pb_fold_stage_at", 2)
+        self.log("Writing pb_fold_src=7 to go through the channel of each folder")
+        self.writer.write("pb_fold_src", 7.0)
+        self.wait_for_eq("pb_fold_out", 7)
+
+    def _verify_named_arguments_of_a_variable(self) -> None:
+        self.log("Each copy must write the value of the argument named value")
+        self.wait_for_eq("pb_named_seq_at", 5)
+        self.wait_for_eq("pb_named_stage_at", 6)

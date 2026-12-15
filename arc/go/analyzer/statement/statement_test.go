@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/analyzer"
+	"github.com/synnaxlabs/arc/analyzer/body"
 	"github.com/synnaxlabs/arc/analyzer/codes"
 	"github.com/synnaxlabs/arc/analyzer/context"
 	"github.com/synnaxlabs/arc/analyzer/statement"
@@ -2920,6 +2921,19 @@ var _ = Describe("Statement", func() {
 				Expect((*ctx.Diagnostics)[0].Code).To(Equal(codes.FuncArgMissing.Code))
 			})
 
+			It("should reject range with named arguments", func(bCtx SpecContext) {
+				stmt := MustSucceed(
+					parser.ParseStatement(`for i := range(stop=3) { x := i }`),
+				)
+				ctx := context.NewRoot(bCtx, stmt, NewRoot(nil))
+				statement.Analyze(ctx)
+				Expect(ctx.Diagnostics.Ok()).To(BeFalse())
+				Expect((*ctx.Diagnostics)[0].Message).To(ContainSubstring(
+					"function 'range' cannot take named arguments in an expression",
+				))
+				Expect((*ctx.Diagnostics)[0].Code).To(Equal(codes.NotCallable.Code))
+			})
+
 			It("should reject range with 4 arguments", func(bCtx SpecContext) {
 				stmt := MustSucceed(
 					parser.ParseStatement(`for i := range(1, 2, 3, 4) { x := i }`),
@@ -3398,6 +3412,160 @@ var _ = Describe("Flow variables from module constants", func() {
 			"a function",
 			"func f() {v f64} f64 {\n limit := math.inf\n return limit\n}",
 		),
+	)
+})
+
+var _ = Describe("CollectBodyCopies", func() {
+	// collect returns the root scope with the variables of source collected.
+	collect := func(bCtx SpecContext, source string) *symbol.Symbol {
+		GinkgoHelper()
+		ast := MustSucceed(parser.Parse("stage hold {\n}\n" + source))
+		ctx := context.NewRoot(bCtx, ast, NewRoot(nil))
+		body.CollectDeclarations(ctx)
+		statement.CollectBodyCopies(ctx)
+		Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+		return ctx.Scope
+	}
+
+	It("Should declare a variable that names a copy of a body", func(
+		bCtx SpecContext,
+	) {
+		scope := collect(bCtx, "a := hold")
+		a := MustSucceed(scope.Resolve(bCtx, "a"))
+		Expect(a.NamesBodyCopy()).To(BeTrue())
+		Expect(a.Target).To(BeIdenticalTo(MustSucceed(scope.Resolve(bCtx, "hold"))))
+		Expect(a.CopyOrigin()).To(BeIdenticalTo(a))
+	})
+
+	It("Should declare a variable that names the copy of a variable below it", func(
+		bCtx SpecContext,
+	) {
+		scope := collect(bCtx, "b := a\na := hold")
+		a := MustSucceed(scope.Resolve(bCtx, "a"))
+		b := MustSucceed(scope.Resolve(bCtx, "b"))
+		Expect(b.NamesBodyCopy()).To(BeTrue())
+		Expect(b.Target).To(BeIdenticalTo(a.Target))
+		Expect(b.CopyOrigin()).To(BeIdenticalTo(a))
+	})
+
+	It("Should declare each variable in a chain of three", func(bCtx SpecContext) {
+		scope := collect(bCtx, "c := b\nb := a\na := hold")
+		a := MustSucceed(scope.Resolve(bCtx, "a"))
+		Expect(MustSucceed(scope.Resolve(bCtx, "b")).CopyOrigin()).To(BeIdenticalTo(a))
+		Expect(MustSucceed(scope.Resolve(bCtx, "c")).CopyOrigin()).To(BeIdenticalTo(a))
+	})
+
+	It("Should declare no variable that names no copy of a body", func(
+		bCtx SpecContext,
+	) {
+		scope := collect(bCtx, "x := 5\ny := x")
+		Expect(scope.Resolve(bCtx, "x")).Error().To(
+			MatchError(ContainSubstring("undefined symbol: x")),
+		)
+		Expect(scope.Resolve(bCtx, "y")).Error().To(
+			MatchError(ContainSubstring("undefined symbol: y")),
+		)
+	})
+
+	It("Should declare a variable that names a member of the copy of a variable", func(
+		bCtx SpecContext,
+	) {
+		scope := collect(
+			bCtx,
+			"sequence run {\n stage open {\n }\n}\na := run\nb := a.open",
+		)
+		a := MustSucceed(scope.Resolve(bCtx, "a"))
+		Expect(MustSucceed(scope.Resolve(bCtx, "b")).CopyOrigin()).To(BeIdenticalTo(a))
+	})
+
+	It(
+		"Should declare no variable that names no member of the copy of a variable",
+		func(
+			bCtx SpecContext,
+		) {
+			scope := collect(bCtx, "a := hold\nb := a.watch")
+			Expect(scope.Resolve(bCtx, "b")).Error().To(
+				MatchError(ContainSubstring("undefined symbol: b")),
+			)
+		},
+	)
+})
+
+var _ = Describe("A variable that names a member of a copy of a body", func() {
+	analyze := func(
+		bCtx SpecContext,
+		source string,
+	) context.Context[parser.IProgramContext] {
+		GinkgoHelper()
+		channel := func(name string, t types.Type, id int) symbol.Symbol {
+			return symbol.Symbol{
+				Name: name,
+				Kind: symbol.KindChannel,
+				Type: types.Chan(t),
+				ID:   id,
+			}
+		}
+		ast := MustSucceed(parser.Parse(
+			"sequence run {\n stage open {\n }\n stage close {\n }\n}\n" + source,
+		))
+		ctx := context.NewRoot(bCtx, ast, NewRoot(
+			nil,
+			channel("start", types.Bool(), 1),
+			channel("out", types.U8(), 2),
+			channel("a.trig", types.U8(), 3),
+			channel("a.close", types.U8(), 4),
+		))
+		analyzer.AnalyzeProgram(ctx)
+		return ctx
+	}
+
+	DescribeTable("Should report the declaration one time",
+		func(bCtx SpecContext, source, name string, line int) {
+			ctx := analyze(bCtx, source)
+			Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
+			d := (*ctx.Diagnostics)[0]
+			Expect(d.Code).To(Equal(codes.AssignmentTarget.Code))
+			Expect(d.Message).To(Equal(
+				"invalid assignment: 'b' cannot name the member '" + name + "'",
+			))
+			Expect(d.Notes).To(HaveLen(1))
+			Expect(d.Notes[0].Message).To(Equal(
+				"a variable names a whole stage or sequence. Use " + name +
+					" in the line",
+			))
+			Expect(d.Range.Start.Line).To(BeEquivalentTo(line))
+		},
+		Entry("at the top level", "a := run\nb := a.open", "a.open", 7),
+		Entry("above the variable that it names", "b := a.open\na := run", "a.open", 6),
+		Entry("with a flow that names the variable",
+			"a := run\nb := a.open\nstart => b", "a.open", 7),
+		Entry("in a stage", "a := run\nstage holder {\n b := a.open\n}", "a.open", 8),
+		Entry("through a second variable",
+			"a := run\nc := a\nb := c.open", "c.open", 8),
+	)
+
+	DescribeTable(
+		"Should accept a channel path that starts with the name of the variable",
+		func(bCtx SpecContext, source string) {
+			ctx := analyze(bCtx, source)
+			Expect(*ctx.Diagnostics).To(BeEmpty(), ctx.Diagnostics.String())
+		},
+		Entry("at the top level", "a := run\nt := a.trig\nt -> out"),
+		Entry("in a stage", "a := run\nstage holder {\n t := a.trig\n t -> out\n}"),
+	)
+
+	DescribeTable("Should keep the error of a name that is no member of the body",
+		func(bCtx SpecContext, source string, kind diagnostics.Kind, message string) {
+			ctx := analyze(bCtx, source)
+			Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
+			d := (*ctx.Diagnostics)[0]
+			Expect(d.Code).To(Equal(kind.Code))
+			Expect(d.Message).To(ContainSubstring(message))
+		},
+		Entry("a name that does not exist", "a := run\nb := a.nope",
+			codes.ChannelUndefined, "a.nope does not exist"),
+		Entry("a stage that is also a channel", "a := run\nb := a.close",
+			codes.PathClash, "a.close (variable a)"),
 	)
 })
 

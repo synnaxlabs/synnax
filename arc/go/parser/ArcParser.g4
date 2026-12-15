@@ -437,7 +437,7 @@ indexOrSlice
     ;
 
 functionCallSuffix
-    : CALL_LPAREN argumentList? RPAREN
+    : CALL_LPAREN (namedInputValues | argumentList)? RPAREN
     ;
 
 primaryExpression

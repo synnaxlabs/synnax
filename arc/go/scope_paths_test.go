@@ -125,7 +125,8 @@ var _ = Describe("Scope paths", func() {
 	}
 	const a, b, g uint32 = 100, 101, 102
 
-	DescribeTable("Should report the label of each copy",
+	DescribeTable(
+		"Should report the label of each copy",
 		func(ctx SpecContext, source string, writes []write, expected [][][]string) {
 			copies := newRuntimeHarness(ctx, source, channelSymbols(
 				map[string]channelDef{
@@ -177,6 +178,212 @@ b == 1 => main`,
 				{{"main[9]", "first"}},
 				{{"main[9]", "first"}, {"main[10]", "first"}},
 				{{"main[9]", "second"}, {"main[10]", "second"}},
+			},
+		),
+		Entry("one variable with no name", `sequence main {
+    stage first {
+        go == 1 => next
+    }
+    stage second {
+        go == 2 => next
+    }
+}
+x := main
+a == 1 => x`,
+			[]write{{a, 1}, {g, 1}},
+			[][][]string{{{"main", "first"}}, {{"main", "second"}}},
+		),
+		Entry("two variables with the name of each", `sequence main {
+    stage first {
+        go == 1 => next
+    }
+    stage second {
+        go == 2 => next
+    }
+}
+x := main
+y := main
+a == 1 => x
+b == 1 => y`,
+			[]write{{a, 1}, {b, 1}, {g, 1}},
+			[][][]string{
+				{{"main[x]", "first"}},
+				{{"main[x]", "first"}, {"main[y]", "first"}},
+				{{"main[x]", "second"}, {"main[y]", "second"}},
+			},
+		),
+		Entry("a variable with its name and a line with its line", `sequence main {
+    stage first {
+        go == 1 => next
+    }
+    stage second {
+        go == 2 => next
+    }
+}
+x := main
+a == 1 => x
+b == 1 => main`,
+			[]write{{a, 1}, {b, 1}, {g, 1}},
+			[][][]string{
+				{{"main[x]", "first"}},
+				{{"main[x]", "first"}, {"main[11]", "first"}},
+				{{"main[x]", "second"}, {"main[11]", "second"}},
+			},
+		),
+		Entry("a variable that starts at a stage", `sequence main {
+    stage first {
+        go == 1 => next
+    }
+    stage second {
+        go == 2 => next
+    }
+}
+x := main
+a == 1 => x.second
+b == 1 => x.first`,
+			[]write{{a, 1}, {b, 1}, {g, 1}},
+			[][][]string{
+				{{"main", "second"}},
+				{{"main", "first"}},
+				{{"main", "second"}},
+			},
+		),
+		Entry("a variable that a stage declares with no name", `sequence main {
+    stage first {
+        go == 1 => next
+    }
+    stage second {
+        go == 2 => next
+    }
+}
+stage arm {
+    x := main
+    b == 1 => x
+}
+a == 1 => arm`,
+			[]write{{a, 1}, {b, 1}, {g, 1}},
+			[][][]string{{{"arm"}}, {{"main", "first"}}, {{"main", "second"}}},
+		),
+		Entry("a variable that a stage declares with its name", `sequence main {
+    stage first {
+        go == 1 => next
+    }
+    stage second {
+        go == 2 => next
+    }
+}
+y := main
+stage arm {
+    x := main
+    b == 1 => x
+}
+a == 1 => arm
+a == 1 => y`,
+			[]write{{a, 1}, {b, 1}, {g, 1}},
+			[][][]string{
+				{{"main[y]", "first"}, {"arm"}},
+				{{"main[y]", "first"}, {"main[x]", "first"}},
+				{{"main[y]", "second"}, {"main[x]", "second"}},
+			},
+		),
+		Entry("a variable in each of two copies of a stage with the line of each",
+			`sequence main {
+    stage first {
+        go == 1 => next
+    }
+    stage second {
+        go == 2 => next
+    }
+}
+stage arm(t chan u8) {
+    x := main
+    t == 1 => x
+}
+a == 1 => arm(b)
+a == 1 => arm(go)`,
+			[]write{{a, 1}, {b, 1}, {g, 1}},
+			[][][]string{
+				{{"arm[13]"}, {"arm[14]"}},
+				{{"arm[14]"}, {"main[arm[13].x]", "first"}},
+				{{"main[arm[13].x]", "second"}, {"main[arm[14].x]", "first"}},
+			},
+		),
+		Entry("a variable in each of two copies of a stage with the variable of each",
+			`sequence main {
+    stage first {
+        go == 1 => next
+    }
+    stage second {
+        go == 2 => next
+    }
+}
+stage arm(t chan u8) {
+    x := main
+    t == 1 => x
+}
+y := arm(b)
+z := arm(go)
+a == 1 => y
+a == 1 => z`,
+			[]write{{a, 1}, {b, 1}, {g, 1}},
+			[][][]string{
+				{{"arm[y]"}, {"arm[z]"}},
+				{{"arm[z]"}, {"main[arm[y].x]", "first"}},
+				{{"main[arm[y].x]", "second"}, {"main[arm[z].x]", "first"}},
+			},
+		),
+		Entry("a variable of one name in each of two stages with the stage of each",
+			`sequence main {
+    stage first {
+        go == 1 => next
+    }
+    stage second {
+        go == 2 => next
+    }
+}
+stage arm {
+    x := main
+    b == 1 => x
+}
+stage disarm {
+    x := main
+    b == 1 => x
+}
+a == 1 => arm
+a == 1 => disarm`,
+			[]write{{a, 1}, {b, 1}},
+			[][][]string{
+				{{"arm"}, {"disarm"}},
+				{{"main[arm.x]", "first"}, {"main[disarm.x]", "first"}},
+			},
+		),
+		Entry(
+			"a variable of one name in each of two stages of a sequence with its stage",
+			`sequence main {
+    stage first {
+        go == 1 => next
+    }
+    stage second {
+        go == 2 => next
+    }
+}
+sequence holder {
+    stage one {
+        x := main
+        b == 1 => x
+        b == 2 => next
+    }
+    stage two {
+        x := main
+        b == 3 => x
+    }
+}
+a == 1 => holder`,
+			[]write{{a, 1}, {b, 2}, {b, 3}},
+			[][][]string{
+				{{"holder", "one"}},
+				{{"holder", "two"}},
+				{{"main[holder.two.x]", "first"}},
 			},
 		),
 		Entry("one line that exits and comes back", `sequence main {
@@ -240,6 +447,69 @@ sequence main {
 a == 1 => main`,
 			[]write{{a, 1}, {g, 1}},
 			[][][]string{{{"main", "watch"}}, {{"main", "last"}}},
+		),
+	)
+
+	DescribeTable(
+		"Should report the label of a copy that a module declares",
+		func(ctx SpecContext, source string, writes []write, expected [][][]string) {
+			copies := newModuleRuntimeHarness(
+				ctx,
+				"import lib\n"+source,
+				map[string]string{"lib": `
+export sequence fill {
+    stage first {
+        go == 1 => next
+    }
+    stage second {
+        go == 2 => next
+    }
+}
+export x := fill
+`},
+				channelSymbols(map[string]channelDef{
+					"a":  {types.U8(), int(a)},
+					"b":  {types.U8(), int(b)},
+					"go": {types.U8(), int(g)},
+				}),
+				channels.Digest{Key: a, DataType: telem.Uint8T},
+				channels.Digest{Key: b, DataType: telem.Uint8T},
+				channels.Digest{Key: g, DataType: telem.Uint8T},
+			)
+			DeferCleanup(copies.Close)
+			var got [][][]string
+			copies.scheduler.SetScopeHandler(func(_ context.Context, p [][]string) {
+				got = append(got, p)
+			})
+			for _, w := range writes {
+				copies.Ingest(w.key, telem.NewSeriesV(w.value))
+				copies.Tick(ctx, telem.Millisecond)
+				copies.channelState.ClearReads()
+			}
+			Expect(got).To(Equal(expected))
+		},
+		Entry("with no name when it is the only copy", "a == 1 => lib.x",
+			[]write{{a, 1}, {g, 1}},
+			[][][]string{{{"lib.fill", "first"}}, {{"lib.fill", "second"}}},
+		),
+		Entry("with the name of the module and the variable", `y := lib.fill
+a == 1 => lib.x
+b == 1 => y`,
+			[]write{{a, 1}, {b, 1}},
+			[][][]string{
+				{{"lib.fill[lib.x]", "first"}},
+				{{"lib.fill[y]", "first"}, {"lib.fill[lib.x]", "first"}},
+			},
+		),
+		Entry(
+			"after a start at a stage, next to a line with its line",
+			`a == 1 => lib.x.second
+b == 1 => lib.fill`,
+			[]write{{a, 1}, {b, 1}},
+			[][][]string{
+				{{"lib.fill[lib.x]", "second"}},
+				{{"lib.fill[3]", "first"}, {"lib.fill[lib.x]", "second"}},
+			},
 		),
 	)
 })

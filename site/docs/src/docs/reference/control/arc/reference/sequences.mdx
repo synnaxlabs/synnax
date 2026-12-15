@@ -91,8 +91,8 @@ different sequence. Each flow keeps its own state. From a step, the flow stops t
 top-level sequence or stage that holds it. With `inline`, the sequence runs inside the
 step.
 
-Several flows can start the same sequence. Each flow starts the sequence again on each
-new true value of its condition.
+Several flows can start the same sequence. Each flow can activate it when its condition
+is true and the sequence is not already running.
 
 <Divider.Divider x />
 
