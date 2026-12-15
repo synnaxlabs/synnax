@@ -210,6 +210,25 @@ describe("log/Controls search", () => {
     expect(await screen.findByText("Reading stored lines")).toBeDefined();
   });
 
+  it("should hide a read once the jump finds no match", async () => {
+    class Reading extends WorkerStub {
+      override jump(): void {
+        this.setState((s) => ({
+          ...s,
+          scrolling: true,
+          jumpStatus: s.jumpStatus === "reading" ? "none" : "reading",
+        }));
+      }
+    }
+    await renderLog(Content, { additionalRegistry: { [Reading.TYPE]: Reading } });
+    await openSearch("err");
+    fireEvent.keyDown(screen.getByLabelText("Search text"), { key: "Enter" });
+    expect(await screen.findByText("Reading stored lines")).toBeDefined();
+    fireEvent.keyDown(screen.getByLabelText("Search text"), { key: "Enter" });
+    expect(await screen.findByText("No more matches")).toBeDefined();
+    expect(screen.queryByText("Reading stored lines")).toBeNull();
+  });
+
   it("should end the search when the close button is clicked", async () => {
     const { key, store } = await renderLog(Content, { additionalRegistry: REGISTRY });
     await openSearch("err");
