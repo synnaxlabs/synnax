@@ -196,8 +196,8 @@ func (d *disk) fit(n *node, size int64) int64 {
 		return size
 	}
 	grow := size - n.data.size
-	if d.capped {
-		grow = min(grow, max(d.capacity-d.used(), 0))
+	if d.cfg.Capacity > 0 {
+		grow = min(grow, max(d.cfg.Capacity-d.used(), 0))
 	}
 	if d.filled {
 		grow = min(grow, d.room)

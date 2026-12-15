@@ -45,9 +45,6 @@ type disk struct {
 	// none.
 	open map[*node]int
 	cfg  Config
-	// capacity is the size of the disk in bytes, from cfg, when capped is true.
-	capacity int64
-	capped   bool
 	// room is the bytes that the files can still grow by while filled is true: the
 	// room of a Fill, less each growth since. A remove or a shrink gives none back.
 	room   int64
@@ -256,15 +253,13 @@ type call struct {
 
 func newDisk(cfg Config, root *node, clock int64, ids ID) *disk {
 	return &disk{
-		cfg:      cfg,
-		capacity: cfg.Capacity,
-		capped:   cfg.Capacity > 0,
-		root:     root,
-		clock:    clock,
-		ids:      ids,
-		calls:    map[call]uint64{},
-		open:     map[*node]int{},
-		reads:    map[place]uint64{},
+		cfg:   cfg,
+		root:  root,
+		clock: clock,
+		ids:   ids,
+		calls: map[call]uint64{},
+		open:  map[*node]int{},
+		reads: map[place]uint64{},
 	}
 }
 

@@ -92,6 +92,16 @@ var _ = Describe("Fill", func() {
 		Expect(f.Close()).To(Succeed())
 	})
 
+	It("Should keep the Capacity of the Config under a larger room", func() {
+		disk := MustSucceed(fault.New(fault.Config{Capacity: 4}))
+		f := MustSucceed(disk.Open("a", os.O_CREATE|os.O_RDWR))
+		disk.Fill(1 << 20)
+		n, err := f.Write([]byte("abcde"))
+		Expect(err).To(MatchError(syscall.ENOSPC))
+		Expect(n).To(Equal(4))
+		Expect(f.Close()).To(Succeed())
+	})
+
 	DescribeTable("Should give no room back for space that the disk frees after it",
 		func(free func(disk *fault.FS, a xfs.File)) {
 			disk := MustSucceed(fault.New(fault.Config{}))
