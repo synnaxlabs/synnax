@@ -1262,9 +1262,11 @@ func domainCommand(content parser.IDomainContentContext) string {
 
 // sortDomainLines returns the lines ordered by domain name, then leading command
 // ("@go marshal" before "@go migrate"), with a stable sort. A group with an unwritten
-// comment keeps source order, so the comment stays beside the lines it describes.
+// comment keeps source order, so the comment stays beside the lines it describes. A
+// group with two lines of one domain that state the same expression also keeps source
+// order, since the later line wins the expression.
 func (f *formatter) sortDomainLines[T domainLine](domains []T) []T {
-	if len(domains) < 2 {
+	if len(domains) < 2 || sharesExpression(domains) {
 		return domains
 	}
 	for _, dom := range domains {
@@ -1284,6 +1286,28 @@ func (f *formatter) sortDomainLines[T domainLine](domains []T) []T {
 		)
 	})
 	return sorted
+}
+
+// sharesExpression reports whether two lines of one domain state the same expression.
+func sharesExpression[T domainLine](domains []T) bool {
+	stated := make(set.Set[string])
+	for _, dom := range domains {
+		if dom.DomainContent() == nil {
+			continue
+		}
+		line := make(set.Set[string])
+		for _, expr := range domainExpressions(dom.DomainContent()) {
+			key := dom.IDENT().GetText() + " " + expr.IDENT().GetText()
+			if stated.Contains(key) {
+				return true
+			}
+			line.Add(key)
+		}
+		for key := range line {
+			stated.Add(key)
+		}
+	}
+	return false
 }
 
 func (f *formatter) formatDomains(domains []parser.IDomainContext) {

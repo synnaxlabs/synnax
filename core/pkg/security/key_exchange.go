@@ -11,6 +11,7 @@ package security
 
 import (
 	"crypto/tls"
+	"slices"
 	"strings"
 )
 
@@ -48,18 +49,27 @@ func (k KeyExchange) IsValid() bool {
 func (k KeyExchange) groups() []tls.CurveID {
 	switch k {
 	case KeyExchangeHybrid:
-		return []tls.CurveID{
-			tls.X25519MLKEM768,
-			tls.SecP256r1MLKEM768,
-			tls.SecP384r1MLKEM1024,
-			tls.MLKEM1024,
-		}
+		return mlkemGroups
 	case KeyExchangeCNSA2:
 		return []tls.CurveID{tls.SecP384r1MLKEM1024, tls.MLKEM1024}
 	case KeyExchangeAny:
+		fallthrough
+	default:
+		return nil
 	}
-	return nil
 }
+
+// mlkemGroups are the key exchange groups that use ML-KEM, alone or in a hybrid.
+var mlkemGroups = []tls.CurveID{
+	tls.X25519MLKEM768,
+	tls.SecP256r1MLKEM768,
+	tls.SecP384r1MLKEM1024,
+	tls.MLKEM1024,
+}
+
+// isClassical reports whether g is a key exchange group without ML-KEM, which a
+// quantum computer can break.
+func isClassical(g tls.CurveID) bool { return !slices.Contains(mlkemGroups, g) }
 
 // groupNames joins the names of groups with commas.
 func groupNames(groups []tls.CurveID) string {

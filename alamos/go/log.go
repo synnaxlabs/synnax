@@ -138,7 +138,7 @@ func (l *Logger) Fatal(msg string, fields ...zap.Field) {
 	}
 }
 
-// DPanic logs a message with the given fields that  panics in development mode and logs
+// DPanic logs a message with the given fields that panics in development mode and logs
 // to the Error level in production mode.
 func (l *Logger) DPanic(msg string, fields ...zap.Field) {
 	if l != nil {

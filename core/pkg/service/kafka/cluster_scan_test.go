@@ -12,6 +12,7 @@ package kafka_test
 import (
 	xtls "crypto/tls"
 	"net"
+	"runtime"
 	"strconv"
 	"time"
 	"uuid"
@@ -48,7 +49,10 @@ var _ = Describe("Cluster scan", func() {
 	// createRack creates a rack that runs the Kafka integration.
 	createRack := func(ctx SpecContext) rack.Key {
 		GinkgoHelper()
-		r := rack.Rack{Name: "Kafka", Integrations: []string{kcluster.Integration}}
+		r := rack.Rack{
+			Name:         "Kafka",
+			Integrations: []rack.Integration{kcluster.Integration},
+		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return rackSvc.NewWriter(tx).Create(ctx, &r)
 		})).To(Succeed())
@@ -145,7 +149,16 @@ var _ = Describe("Cluster scan", func() {
 		start(ctx)
 		stat := eventualStatus(ctx, c, status.VariantWarning, false)
 		Expect(stat.Message).To(Equal("Failed to connect"))
-		Expect(stat.Description).ToNot(BeEmpty())
+		if runtime.GOOS != "windows" {
+			Expect(stat.Description).To(ContainSubstring("connection refused"))
+			return
+		}
+		// Windows says that the target machine actively refused the connection, and
+		// retries a refused dial for about as long as the ping timeout.
+		Expect(stat.Description).To(Or(
+			ContainSubstring("actively refused"),
+			ContainSubstring("context deadline exceeded"),
+		))
 	})
 
 	// createPassword stores value as a secret and returns its key.
@@ -210,7 +223,8 @@ var _ = Describe("Cluster scan", func() {
 		c = create(ctx, c)
 		start(ctx)
 		stat := eventualStatus(ctx, c, status.VariantWarning, false)
-		Expect(stat.Description).ToNot(BeEmpty())
+		Expect(stat.Description).
+			To(ContainSubstring("reads it from its own secrets folder"))
 	})
 
 	Describe("TLS", func() {
@@ -282,10 +296,25 @@ var _ = Describe("Cluster scan", func() {
 			ctx SpecContext,
 		) {
 			ca, _ := createCertificate(ctx)
-			c := tlsCluster(ctx, tls.CertificateAuthorityServerTrust{Certificate: ca})
+			certs := MustSucceed(cert.NewFactory(cert.FactoryConfig{FS: xfs.NewMem()}))
+			Expect(certs.CreateCAPair()).To(Succeed())
+			leaf := MustSucceed(certs.SignNodeCert([]address.Address{"127.0.0.1"}))
+			fake := MustSucceed(newFakeCluster(
+				kfake.NumBrokers(1),
+				kfake.TLS(&xtls.Config{Certificates: []xtls.Certificate{*leaf}}),
+			))
+			DeferCleanup(fake.Close)
+			c := newCluster(brokers(fake))
+			c.Transport = kcluster.Transport{Variant: kcluster.TLSTransport{
+				TLS: tls.TLS{ServerTrust: tls.ServerTrust{
+					Variant: tls.CertificateAuthorityServerTrust{Certificate: ca},
+				}},
+			}}
+			c = create(ctx, c)
 			start(ctx)
 			stat := eventualStatus(ctx, c, status.VariantWarning, false)
-			Expect(stat.Description).ToNot(BeEmpty())
+			Expect(stat.Description).
+				To(ContainSubstring("x509: certificate signed by unknown authority"))
 		})
 	})
 

@@ -111,7 +111,7 @@ var _ = Describe("Upload", func() {
 		GinkgoHelper()
 		other := rack.Rack{
 			Name:         "other",
-			Integrations: []string{environment.Integration},
+			Integrations: []rack.Integration{environment.Integration},
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return rackSvc.NewWriter(tx).Create(ctx, &other)
@@ -572,6 +572,23 @@ var _ = Describe("Upload", func() {
 			HaveField("Message", "Failed to upload to Sift"),
 			HaveField("Description", ContainSubstring("Sift rejected the API key")),
 		))
+	})
+
+	It("Should fail an upload to an environment with no API key", func(
+		ctx SpecContext,
+	) {
+		dev = createEnvironment(ctx, sift.Properties{URI: server.Address()})
+		key := upload(ctx)
+		statusOf(ctx, key).Should(SatisfyAll(
+			HaveField("Variant", status.VariantError),
+			HaveField("Message", "Failed to upload to Sift"),
+			HaveField("Description", Equal(
+				"Sift environment "+dev.Name+" has no API key. Set an API key on "+
+					"the environment, then try again.",
+			)),
+		))
+		Expect(server.Points("stand", ch.Name)).To(BeEmpty())
+		Expect(server.Runs()).To(BeEmpty())
 	})
 
 	It("Should reject upload arguments that do not decode", func(ctx SpecContext) {

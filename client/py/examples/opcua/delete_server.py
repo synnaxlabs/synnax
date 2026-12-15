@@ -14,7 +14,7 @@ If the device is not found, the script exits with an appropriate message.
 Otherwise, it prompts for confirmation before deleting.
 
 Before running this example:
-1. Login to Synnax (if not already logged in):
+1. Log in to Synnax (if not already logged in):
    uv run sy login
 
 2. Run this script:

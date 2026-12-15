@@ -43,7 +43,7 @@ interface Ink {
   intensity: number;
 }
 
-// Light backgrounds want darker ink.
+// Each ink is named for the theme it suits.
 const DARK_INK: Ink = { color: "#e6e6ea", intensity: 0.45 };
 const LIGHT_INK: Ink = { color: "#63666c", intensity: 0.6 };
 
