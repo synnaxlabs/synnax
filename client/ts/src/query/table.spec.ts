@@ -2789,6 +2789,21 @@ describe("a fetch against a write during it", () => {
       await expect.poll(() => table.get("k1")).toEqual(doc("six"));
     });
 
+    it("should keep the entry from a read that predates a frame and a reopen until a later read", async () => {
+      const table = new query.Table<string, Doc>(TABLE_PARAMS);
+      await table.track(async (since) => {
+        frame(table, 5);
+        table.ingest([doc("read")], { since, seq: 4 });
+        table.streamOpened();
+        table.ingest([doc("stale")], { since, seq: 5 });
+      });
+      expect(table.get("k1")).toEqual(doc("read"));
+      await table.track(async (since) => {
+        table.ingest([doc("later")], { since, seq: 1 });
+      });
+      expect(table.get("k1")).toEqual(doc("later"));
+    });
+
     it("should not store the record of a read that predates its delete", async () => {
       const { table, answers } = newHeld();
       const read = table.retrieve(["k1"]);

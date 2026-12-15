@@ -1575,12 +1575,11 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
    * another writer at the time the read reached the doc. A frame for an uncached doc
    * applies only when a create heads it. Otherwise the doc is fetched when the frame
    * changes a field that a list reads, or again when a fetch of it in flight predates
-   * the frame. A frame whose dispatch key matches a pending
-   * entry is that entry's echo: it moves into the base, and the doc changes only if
-   * other frames came first. An echo that comes after its entry settled drops. Any
-   * other frame applies to the base, under the pending entries, and marks its targets
-   * as remote-touched. A frame that fails to apply reports the error and fetches the
-   * doc again.
+   * the frame. A frame whose dispatch key matches a pending entry is that entry's echo:
+   * it moves into the base, and the doc changes only if other frames came first. An
+   * echo that comes after its entry settled drops. Any other frame applies to the base,
+   * under the pending entries, and marks its targets as remote-touched. A frame that
+   * fails to apply reports the error and fetches the doc again.
    */
   applyRemote(key: Key, seq: number, dispatchKey: string, actions: Action[]): void {
     this.markFetch(key);
