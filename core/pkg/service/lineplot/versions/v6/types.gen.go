@@ -206,7 +206,7 @@ func (u *CustomRange) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u CustomRange) Validate() error {
-	v := validate.New("CustomRange")
+	v := validate.New()
 	v.Ternary("variant", u.Variant == nil, "required")
 	return v.Error()
 }
@@ -227,7 +227,7 @@ type Ranges struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r Ranges) Validate() error {
-	v := validate.New("Ranges")
+	v := validate.New()
 	if r.Custom != nil {
 		v.Exec(func() error { return validate.PathedError(r.Custom.Validate(), "custom") })
 	}
@@ -307,7 +307,7 @@ func (l *LinePlot) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (l LinePlot) Validate() error {
-	v := validate.New("LinePlot")
+	v := validate.New()
 	v.Exec(func() error { return validate.PathedError(l.Title.Validate(), "title") })
 	v.Exec(func() error { return validate.PathedError(l.Legend.Validate(), "legend") })
 	v.Exec(func() error { return validate.PathedError(l.Ranges.Validate(), "ranges") })

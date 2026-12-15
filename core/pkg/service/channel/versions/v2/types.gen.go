@@ -74,7 +74,7 @@ type Channel struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c Channel) Validate() error {
-	v := validate.New("Channel")
+	v := validate.New()
 	v.Ternaryf("concurrency", !c.Concurrency.IsValid(), "invalid concurrency: %v", c.Concurrency)
 	v.NotEmptyString("name", c.Name)
 	v.NotEmptyString("data_type", c.DataType)
@@ -135,7 +135,7 @@ type Tombstone struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (t Tombstone) Validate() error {
-	v := validate.New("Tombstone")
+	v := validate.New()
 	v.NotEmptyString("name", t.Name)
 	return v.Error()
 }

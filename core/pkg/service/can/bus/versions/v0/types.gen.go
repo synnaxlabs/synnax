@@ -65,7 +65,7 @@ func (SocketcanAdapter) isAdapterVariant() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s SocketcanAdapter) Validate() error {
-	v := validate.New("SocketcanAdapter")
+	v := validate.New()
 	v.NotEmptyString("interface", s.Interface)
 	return v.Error()
 }
@@ -142,7 +142,7 @@ func (u Adapter) Backend() Backend {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u Adapter) Validate() error {
-	v := validate.New("Adapter")
+	v := validate.New()
 	v.Ternary("backend", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case SocketcanAdapter:
@@ -184,7 +184,7 @@ func (f *FD) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (f FD) Validate() error {
-	v := validate.New("FD")
+	v := validate.New()
 	v.GreaterThan("data_bitrate", f.DataBitrate, 0)
 	return v.Error()
 }
@@ -273,7 +273,7 @@ func (b *Bus) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (b Bus) Validate() error {
-	v := validate.New("Bus")
+	v := validate.New()
 	v.NonZero("rack", b.Rack)
 	v.NotEmptyString("name", b.Name)
 	if b.Name != "" {
