@@ -614,8 +614,8 @@ describe("Symbol label inside its drawing", () => {
 
 describe("Symbol thumbnail", () => {
   // Each draws inside a frame that keeps the box the symbol had: the U tube spills
-  // far past its frame, the thruster spills from its injector end, and the valve
-  // draws smaller than its frame.
+  // far past its frame, the thruster reaches past it downstream of its injector, and
+  // the valve draws smaller than its frame.
   it.each(["heat_exchanger_m", "thruster", "valve"])(
     "should center all of %s in its thumbnail, with no frame",
     async (name) => {
@@ -628,7 +628,9 @@ describe("Symbol thumbnail", () => {
           <Node.Thumbnail config={config} />
         </BuiltinWrapper>,
       );
-      const svg = await vi.waitUntil(() => container.querySelector("svg"));
+      const svg = await vi.waitUntil(() =>
+        container.querySelector(".pluto-symbol__drawing"),
+      );
       const thumbnail = container.querySelector(".pluto-symbol-thumbnail");
       assert(thumbnail != null);
       expect(container.querySelector(".pluto-custom-drawing__frame")).toBeNull();
