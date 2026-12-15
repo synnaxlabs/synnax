@@ -43,10 +43,9 @@ func sessionKeys() []cesium.ChannelKey {
 // payload byte, the payload, its bitwise inverse, and its length on each stamp, so a
 // read can tell a correct prefix of a record from a wrong one.
 type crashSessionEngine struct {
-	db          *cesium.DB
-	stop        func() error
-	w           *cesium.Writer
-	closeWriter func() error
+	db   *cesium.DB
+	stop func() error
+	w    *cesium.Writer
 }
 
 // openCrashSessionEngine returns an Open function of an engine whose one writer takes
@@ -75,14 +74,6 @@ func newCrashSessionEngine(
 		return nil, err
 	}
 	e := &crashSessionEngine{db: db, stop: GoRun(ctx, db.Run)}
-	// The writer closes on ctx, which outlives the stop of the run.
-	e.closeWriter = GoRun(ctx, func(runCtx context.Context) error {
-		<-runCtx.Done()
-		if e.w == nil {
-			return nil
-		}
-		return e.w.Close(ctx)
-	})
 	for _, ch := range []cesium.Channel{
 		{Key: sessionClock, IsIndex: true, DataType: telem.TimestampT},
 		{Key: sessionData, Index: sessionClock, DataType: telem.Uint8T},
@@ -102,7 +93,7 @@ func newCrashSessionEngine(
 			err = db.CreateChannel(ctx, ch)
 		}
 		if err != nil {
-			return nil, errors.Combine(err, e.Close())
+			return nil, errors.Combine(err, e.Close(ctx))
 		}
 	}
 	return e, nil
@@ -210,8 +201,12 @@ func (e *crashSessionEngine) Recovered(ctx context.Context) ([]crash.Record, err
 	return records, nil
 }
 
-func (e *crashSessionEngine) Close() error {
-	return errors.Join(e.closeWriter(), e.stop(), e.db.Close())
+func (e *crashSessionEngine) Close(ctx context.Context) error {
+	var err error
+	if e.w != nil {
+		err = e.w.Close(ctx)
+	}
+	return errors.Join(err, e.stop(), e.db.Close())
 }
 
 var _ = DescribeTable("Crash harness, pointer log, one writer",
