@@ -318,6 +318,10 @@ sequence member_main {
 }
 bt_start => member_main
 
+// ──── a member of a variable as an argument ────
+member_list_v := ox(bt_member_list)
+bt_start => inner_close(member_list_v.s3)
+
 // ──── one copy for two parameters ────
 stage share_list(v sequence { sequence s3 { stage open } }) {
     bt_again => v.s3.open
@@ -355,6 +359,9 @@ stage mod_alias(p sequence mt.press) {
 stage mod_deep(p sequence $deep_name.press) {
     bt_go => p.open
 }
+stage mod_member(v sequence { stage stop }) {
+    bt_go => v.stop
+}
 sequence drain(at chan f32) {
     sequence purge {
         stage stop {
@@ -373,6 +380,7 @@ mod_flush_v := $library.vent(bt_mod_flush)
 mod_drain_v := drain(bt_mod_drain)
 mod_relief_v := $library.vent(bt_mod_relief)
 mod_settle_v := $library.safe(bt_mod_settle)
+mod_member_v := $library.vent(bt_mod_member)
 bt_start => mod_name(mod_name_v)
 bt_start => mod_nested(mod_nested_v)
 bt_start => mod_stage(mod_stage_v)
@@ -385,6 +393,7 @@ bt_start => $library.flush(mod_drain_v)
 bt_start => $library.wake($library.held)
 bt_start => rl.relief(mod_relief_v)
 bt_start => rl.settle(mod_settle_v)
+bt_start => mod_member(mod_member_v.purge)
 
 // ──── ready ────
 stage ready {
@@ -426,6 +435,7 @@ AFTER_GO: dict[str, float] = {
     "bt_pass_member_list": 4,
     "bt_pass_member_stage": 2,
     "bt_member": 2,
+    "bt_member_list": 4,
     "bt_shared": 2,
     "bt_mixed": 3,
     "bt_mod_name": 2,
@@ -440,6 +450,7 @@ AFTER_GO: dict[str, float] = {
     "bt_mod_held": 6,
     "bt_mod_relief": 3,
     "bt_mod_settle": 9,
+    "bt_mod_member": 4,
 }
 
 # After bt_again, the copy that two stages got moves, and the last parameter starts.
@@ -505,6 +516,18 @@ bt_start => outer(f)
 """,
         "argument for parameter 'v' of stage 'only' must be a 'ox' sequence",
         "'v.s3' is no copy of a top-level stage or sequence",
+    ),
+    Rejected(
+        "NameMemberOfVariable",
+        """
+stage only(v sequence ox) {
+    bt_go => v.s2
+}
+x := ox(bt_err)
+bt_start => only(x.s3)
+""",
+        "argument for parameter 'v' of stage 'only' must be a 'ox' sequence",
+        "'x.s3' is no copy of a top-level stage or sequence",
     ),
     Rejected(
         "NameOtherParameter",
@@ -649,6 +672,18 @@ bt_start => main
         "'s3' is no copy of a top-level stage or sequence",
     ),
     Rejected(
+        "ListMemberOfVariable",
+        """
+stage skip(v sequence { stage s9 }) {
+    bt_go => v.s9
+}
+x := ox(bt_err)
+bt_start => skip(x.s3)
+""",
+        "argument for parameter 'v' of stage 'skip' must have stage 's9'",
+        "'x.s3' is no copy of a top-level stage or sequence",
+    ),
+    Rejected(
         "ListSmallerParameter",
         """
 stage skip(v sequence { stage s2 }) {
@@ -769,7 +804,7 @@ class BodyTypes(ArcCase):
     3. A sequence with a parameter that has a type. Its stage names the parameter.
     4. A stage passes its parameter to a second stage, for each pair of a name, a
        list, and no type. A stage passes a member of its parameter.
-    5. A call in a sequence passes a variable that the sequence declares.
+    5. A call passes a variable that its sequence declares, or a member of a variable.
     6. Two stages get one variable. Each line moves the one copy that runs.
     7. A call names its arguments, and one parameter is a channel.
     8. A type names an export of a module, by its path and by an alias, and one

@@ -1232,6 +1232,18 @@ var _ = Describe("A stage or sequence as a parameter", func() {
 				}
 			`, "argument for parameter 'run' of stage 'only' must be a 'hotfire' "+
 				"sequence", "'n.inner' is no copy of a top-level stage or sequence"),
+			Entry("a member of a variable", `
+				sequence nest {
+					sequence inner {
+						stage s1 {
+							0.0 -> valve
+						}
+					}
+				}
+				n := nest
+				skip => only(n.inner)
+			`, "argument for parameter 'run' of stage 'only' must be a 'hotfire' "+
+				"sequence", "'n.inner' is no copy of a top-level stage or sequence"),
 		)
 
 		DescribeTable("Should report a member that the name does not have, at its line",
@@ -1388,6 +1400,12 @@ var _ = Describe("A stage or sequence as a parameter", func() {
 				}
 				skip => outer(n)
 			`),
+			Entry("a member of a variable that has each member", `
+				stage inner(c sequence { stage close }) {
+					skip => c.close
+				}
+				skip => inner(n.s3)
+			`),
 		)
 
 		DescribeTable("Should report an argument that the list does not take",
@@ -1447,6 +1465,13 @@ var _ = Describe("A stage or sequence as a parameter", func() {
 				}
 			`, "argument for parameter 'v' of stage 'first' cannot be a step",
 				"'vent' is no copy of a top-level stage or sequence"),
+			Entry("a member of a variable that lacks a member", `
+				stage inner(c sequence { stage open }) {
+					skip => c.open
+				}
+				skip => inner(n.s3)
+			`, "argument for parameter 'c' of stage 'inner' must have stage 'open'",
+				"'n.s3' is no copy of a top-level stage or sequence"),
 			Entry("a parameter of the caller with a list that lacks a member", `
 				stage outer(r sequence { stage s1 }) {
 					vent_down(r)

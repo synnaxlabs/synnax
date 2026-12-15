@@ -531,9 +531,10 @@ func passedCopy(
 	n parser.Name,
 ) (*symbol.Symbol, *symbol.Symbol, bool) {
 	switch {
-	case sym.NamesBodyCopy():
+	case sym.NamesBodyCopy() || (!sym.IsBodyInput() && n.Tail != ""):
 		return sym, sym.CopiedBody(), false
 	case !sym.IsBodyInput():
+		// Only a name with no member is a step.
 		return sym, nil, false
 	case sym.BodyType() == nil:
 		return sym, nil, true
