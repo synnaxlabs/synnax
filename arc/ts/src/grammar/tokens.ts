@@ -88,6 +88,7 @@ export const tokens = {
   sequence: { ...COLORS.body, scopes: ["entity.name.type.sequence.arc"] },
   variable: { ...COLORS.text, scopes: ["variable.other.arc"] },
   channelVariable: { ...COLORS.channel, scopes: [] },
+  bodyVariable: { ...COLORS.body, scopes: [] },
   block: { ...COLORS.text, scopes: [] },
   parameter: { ...COLORS.text, scopes: [] },
   input: { ...COLORS.text, scopes: [] },

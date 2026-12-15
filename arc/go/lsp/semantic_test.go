@@ -10,12 +10,16 @@
 package lsp_test
 
 import (
+	"context"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/lsp"
 	. "github.com/synnaxlabs/arc/lsp/testutil"
+	"github.com/synnaxlabs/arc/stl"
 	"github.com/synnaxlabs/arc/symbol"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
+	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/arc/types"
 	. "github.com/synnaxlabs/x/lsp/testutil"
 	. "github.com/synnaxlabs/x/testutil"
@@ -44,6 +48,7 @@ const (
 	tokenTypeStringPlaceholder = uint32(21)
 	tokenTypeChannelVariable   = uint32(22)
 	tokenTypeBoolean           = uint32(23)
+	tokenTypeBodyVariable      = uint32(24)
 )
 
 // decodeSemanticTokens turns the LSP delta-encoded uint32 stream from
@@ -1034,6 +1039,50 @@ func cat() {
 		)
 
 		It(
+			"colors a channel variable that a module exports",
+			func(ctx SpecContext) {
+				channels := StaticResolver{
+					{
+						Name: "press_cmd",
+						Type: types.Chan(types.U8()),
+						Kind: symbol.KindChannel,
+						ID:   1,
+					},
+					{
+						Name: "out",
+						Type: types.Chan(types.U8()),
+						Kind: symbol.KindChannel,
+						ID:   2,
+					},
+				}
+				server, uri = SetupTestServer(lsp.Config{
+					NewRoot: func() *symbol.Symbol {
+						loader := text.NewLoader(text.LoaderConfig{
+							Source: func(context.Context, string) (text.Text, error) {
+								return text.Text{
+									Raw: "export valve := press_cmd\n",
+								}, nil
+							},
+							Channels: channels,
+							Ambient:  stl.NewSymbols,
+						})
+						return symbol.NewRoot(
+							channels, stl.NewSymbols(), symbol.WithModules(loader),
+						)
+					},
+				})
+				OpenArcDocument(server, ctx, uri, "import lib\nlib.valve -> out\n")
+				tokens := decodeSemanticTokens(SemanticTokens(server, ctx, uri).Data)
+				Expect(tokens).To(ContainElement(decodedToken{
+					Line:      1,
+					StartChar: 4,
+					Length:    5,
+					TokenType: tokenTypeChannelVariable,
+				}))
+			},
+		)
+
+		It(
 			"colors a constant reference with the constant token type",
 			func(ctx SpecContext) {
 				constants := []symbol.Symbol{
@@ -1062,8 +1111,9 @@ func cat() {
 			legend := provider.Legend
 			Expect(legend.TokenTypes).ToNot(BeEmpty())
 			n := len(legend.TokenTypes)
-			Expect(legend.TokenTypes[n-1]).To(Equal("boolean"))
-			Expect(uint32(n - 1)).To(Equal(tokenTypeBoolean))
+			Expect(legend.TokenTypes[n-1]).To(Equal("bodyVariable"))
+			Expect(uint32(n - 1)).To(Equal(tokenTypeBodyVariable))
+			Expect(legend.TokenTypes[tokenTypeBoolean]).To(Equal("boolean"))
 		})
 	})
 })

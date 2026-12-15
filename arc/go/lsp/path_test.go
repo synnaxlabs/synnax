@@ -187,6 +187,25 @@ vent_cmd == 1 => lib.tank_a.vent
 		}
 	}
 
+	DescribeTable("Should color the variable as a body variable",
+		func(ctx SpecContext, content string, line, char uint32) {
+			OpenArcDocument(server, ctx, docURI, content)
+			tokens := decodeSemanticTokens(SemanticTokens(server, ctx, docURI).Data)
+			Expect(tokens).To(ContainElement(decodedToken{
+				Line:      line,
+				StartChar: char,
+				Length:    6,
+				TokenType: tokenTypeBodyVariable,
+			}))
+		},
+		Entry("at its declaration", local, uint32(8), uint32(0)),
+		Entry("after a flow", local, uint32(9), uint32(18)),
+		Entry("before a member", local, uint32(10), uint32(17)),
+		Entry("that a module exports", imported, uint32(1), uint32(22)),
+		Entry("that a module exports, before a member",
+			imported, uint32(2), uint32(21)),
+	)
+
 	DescribeTable("Should color the member as a stage",
 		func(ctx SpecContext, content string, line, char uint32) {
 			OpenArcDocument(server, ctx, docURI, content)

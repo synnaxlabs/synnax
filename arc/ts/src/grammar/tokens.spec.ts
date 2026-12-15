@@ -21,6 +21,12 @@ describe("tokens", () => {
     });
   });
 
+  it("should give a body variable the colors of a stage and a sequence", () => {
+    const { dark, light } = tokens.bodyVariable;
+    expect(tokens.stage).toMatchObject({ dark, light });
+    expect(tokens.sequence).toMatchObject({ dark, light });
+  });
+
   it("should assign each scope to one token type only", () => {
     const scopes = Object.values(tokens).flatMap((t) => t.scopes);
     expect(new Set(scopes).size).toBe(scopes.length);
