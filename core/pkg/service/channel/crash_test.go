@@ -268,7 +268,7 @@ func (e *crashEngine) openKV(ctx context.Context, fs xfs.FS) (err error) {
 		return err
 	}
 	// Closing Gorp closes the store and Pebble under it.
-	e.store = pebblekv.Wrap(e.pebble, logger)
+	e.store = pebblekv.Wrap(e.pebble, pebblekv.Config{Logger: logger})
 	e.db = gorp.Wrap(e.store)
 	e.closers = append(e.closers, e.db.Close, goRun(ctx, e.db.Run))
 	return nil
@@ -793,5 +793,5 @@ func commitFrame(
 	if _, _, err = w.Write(ctx, fr, nil); err == nil {
 		_, _, err = w.Commit(ctx, nil)
 	}
-	return errors.Join(err, w.Close())
+	return errors.Join(err, w.Close(ctx))
 }

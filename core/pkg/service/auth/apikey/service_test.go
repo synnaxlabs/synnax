@@ -11,6 +11,7 @@ package apikey_test
 
 import (
 	"context"
+	"crypto/sha256"
 	"strings"
 	"time"
 	"uuid"
@@ -107,7 +108,7 @@ var _ = Describe("Service", func() {
 			var stored apikey.APIKey
 			Expect(svc.NewRetrieve().Where(apikey.MatchKeys(k.Key)).Entry(&stored).
 				Exec(ctx, db)).To(Succeed())
-			Expect(stored.Hash).To(HaveLen(32))
+			Expect(stored.Hash).To(Equal(k.Hash))
 		})
 		It("Should reject an invalid subject", func(ctx SpecContext) {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -175,6 +176,49 @@ var _ = Describe("Service", func() {
 			wrong, _ := MustSucceed2(auth.NewToken("syk_", k.Key))
 			Expect(svc.Authenticate(ctx, proof(wrong))).Error().
 				To(MatchError(auth.ErrInvalidCredentials))
+		})
+		It("Should store the SHA-384 hash of the secret", func(ctx SpecContext) {
+			k, token := create(ctx, svc, subject(), "ci")
+			_, secret := MustSucceed2(auth.ParseToken("syk_", token))
+			Expect(k.Hash).To(Equal(auth.HashSecret(secret)))
+		})
+		Describe("With a SHA-256 hash from an earlier release", func() {
+			var (
+				k      apikey.APIKey
+				token  string
+				legacy []byte
+			)
+			BeforeEach(func(ctx SpecContext) {
+				k, token = create(ctx, svc, subject(), "ci")
+				_, secret := MustSucceed2(auth.ParseToken("syk_", token))
+				sum := sha256.Sum256(secret)
+				legacy = sum[:]
+				k.Hash = legacy
+				Expect(gorp.WrapWriter[apikey.Key, apikey.APIKey](db).Set(ctx, k)).
+					To(Succeed())
+			})
+			storedHash := func(ctx SpecContext) []byte {
+				GinkgoHelper()
+				var stored apikey.APIKey
+				Expect(svc.NewRetrieve().Where(apikey.MatchKeys(k.Key)).
+					Entry(&stored).Exec(ctx, db)).To(Succeed())
+				return stored.Hash
+			}
+			It(
+				"Should accept the key and store its SHA-384 hash",
+				func(ctx SpecContext) {
+					_, secret := MustSucceed2(auth.ParseToken("syk_", token))
+					MustSucceed(svc.Authenticate(ctx, proof(token)))
+					Expect(storedHash(ctx)).To(Equal(auth.HashSecret(secret)))
+					MustSucceed(svc.Authenticate(ctx, proof(token)))
+				},
+			)
+			It("Should reject a wrong secret and keep the hash", func(ctx SpecContext) {
+				wrong, _ := MustSucceed2(auth.NewToken("syk_", k.Key))
+				Expect(svc.Authenticate(ctx, proof(wrong))).Error().
+					To(MatchError(auth.ErrInvalidCredentials))
+				Expect(storedHash(ctx)).To(Equal(legacy))
+			})
 		})
 		It("Should reject an unknown key", func(ctx SpecContext) {
 			token, _ := MustSucceed2(auth.NewToken("syk_", uuid.New()))

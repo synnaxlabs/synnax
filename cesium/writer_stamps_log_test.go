@@ -451,6 +451,144 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 		),
 	)
 
+	DescribeTable(
+		"Should store a write across two stretches of the clock after a commit "+
+			"that held a key",
+		func(ctx SpecContext, heldFirst bool) {
+			held := GenerateChannelKey()
+			Expect(db.CreateChannel(
+				ctx,
+				cesium.Channel{Key: held, Index: idx, DataType: telem.Int64T},
+			)).To(Succeed())
+			writeClock(ctx, 10, 11)
+			writeClock(ctx, 20, 21)
+			keys := []cesium.ChannelKey{data, held}
+			if heldFirst {
+				slices.Reverse(keys)
+			}
+			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Clock:    idx,
+				Channels: keys,
+				Start:    10 * telem.SecondTS,
+			}))
+			write := func(values ...int64) {
+				GinkgoHelper()
+				MustSucceed2(w.Write(ctx, telem.MultiFrame(
+					keys,
+					[]telem.Series{
+						telem.NewSeriesV(values...),
+						telem.NewSeriesV(values...),
+					},
+				), nil))
+			}
+			write(1)
+			_, skipped := MustSucceed2(w.Commit(
+				ctx,
+				func(key cesium.ChannelKey) bool { return key == held },
+			))
+			Expect(skipped).To(BeTrue())
+			write(2, 3)
+			Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(20*telem.SecondTS + 1))
+			Expect(w.Close(ctx)).To(Succeed())
+			Expect(reports).ToNot(Receive())
+			for _, key := range keys {
+				Expect(read(ctx, key)).To(ConsistOf(
+					MatchSeriesDataV[int64](1, 2),
+					MatchSeriesDataV[int64](3),
+				))
+			}
+		},
+		Entry("with the held key first in the writer", true),
+		Entry("with the held key last in the writer", false),
+	)
+
+	Describe("With a held key across stretches of the clock", func() {
+		var (
+			held cesium.ChannelKey
+			w    *cesium.Writer
+		)
+		hold := func(key cesium.ChannelKey) bool { return key == held }
+		// write writes v for both keys, without the ones that skip holds.
+		write := func(
+			ctx context.Context,
+			skip func(cesium.ChannelKey) bool,
+			v ...int64,
+		) {
+			GinkgoHelper()
+			MustSucceed2(w.Write(ctx, telem.MultiFrame(
+				[]cesium.ChannelKey{data, held},
+				[]telem.Series{telem.NewSeriesV(v...), telem.NewSeriesV(v...)},
+			), skip))
+		}
+		backfill := func(
+			key cesium.ChannelKey,
+			start telem.TimeStamp,
+		) cesium.WriterConfig {
+			return cesium.WriterConfig{
+				Clock:    idx,
+				Channels: []cesium.ChannelKey{key},
+				Start:    start,
+				Bounded:  true,
+			}
+		}
+		BeforeEach(func(ctx SpecContext) {
+			held = GenerateChannelKey()
+			Expect(db.CreateChannel(
+				ctx,
+				cesium.Channel{Key: held, Index: idx, DataType: telem.Int64T},
+			)).To(Succeed())
+			writeClock(ctx, 10, 11)
+			writeClock(ctx, 15)
+			writeClock(ctx, 20, 21)
+			w = MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Clock:    idx,
+				Channels: []cesium.ChannelKey{data, held},
+				Start:    10 * telem.SecondTS,
+			}))
+			write(ctx, nil, 10)
+			MustSucceed2(w.Commit(ctx, hold))
+		})
+
+		It(
+			"Should keep the time of the samples of the key from another "+
+				"writer after a commit in a later stretch",
+			func(ctx SpecContext) {
+				write(ctx, nil, 11, 15, 20)
+				end, skipped := MustSucceed2(w.Commit(ctx, hold))
+				Expect(end).To(Equal(20*telem.SecondTS + 1))
+				Expect(skipped).To(BeTrue())
+				Expect(db.OpenWriter(ctx, backfill(held, 10*telem.SecondTS))).Error().
+					To(MatchError(ContainSubstring("reaches the claim")))
+				MustSucceed2(w.Commit(ctx, nil))
+				Expect(w.Close(ctx)).To(Succeed())
+				Expect(reports).ToNot(Receive())
+				Expect(read(ctx, held)).To(ConsistOf(
+					MatchSeriesDataV[int64](10, 11),
+					MatchSeriesDataV[int64](15),
+					MatchSeriesDataV[int64](20),
+				))
+			},
+		)
+
+		It(
+			"Should leave the time before the later stretch free for another "+
+				"writer after a commit of the samples of the key in an earlier one",
+			func(ctx SpecContext) {
+				write(ctx, hold, 11, 15, 20)
+				MustSucceed2(w.Commit(ctx, hold))
+				MustSucceed2(w.Commit(ctx, nil))
+				for _, key := range []cesium.ChannelKey{data, held} {
+					b := MustSucceed(
+						db.OpenWriter(ctx, backfill(key, 12*telem.SecondTS)),
+					)
+					Expect(b.Close(ctx)).To(Succeed())
+				}
+				Expect(w.Close(ctx)).To(Succeed())
+				Expect(read(ctx, held)).To(ConsistOf(MatchSeriesDataV[int64](10)))
+			},
+		)
+	})
+
 	DescribeTable("Should store a write past the stamps in parts as the clock stamps "+
 		"it, and read it back after a reopen", func(
 		ctx SpecContext,
@@ -1730,20 +1868,22 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 		})
 
 		It("Should free the data before the switch for a delete after a sync and a "+
-			"hand on in place", func(ctx SpecContext) {
+			"handoff", func(ctx SpecContext) {
 			writeClock(ctx, 10, 11, 12)
 			w := openData(ctx, 10*telem.SecondTS)
 			MustSucceed2(w.Write(ctx, values(1, 2, 3), nil))
 			MustSucceed2(w.Write(ctx, stamped([]telem.TimeStamp{20}, 4), nil))
 			MustSucceed2(w.Commit(ctx, nil))
 			Expect(w.Sync(ctx)).To(Succeed())
-			next := MustSucceed(db.Handoff(ctx, w, cesium.WriterConfig{
-				Clock:    idx,
-				Channels: []cesium.ChannelKey{idx, data},
-				Start:    30 * telem.SecondTS,
-				Holder:   "next",
+			next := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Clock:      idx,
+				Channels:   []cesium.ChannelKey{idx, data},
+				Start:      30 * telem.SecondTS,
+				Holder:     "next",
+				Inheriting: true,
 			}))
-			Expect(next).To(BeIdenticalTo(w))
+			Expect(db.Handoff(ctx, w, next)).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 			tr := (10 * telem.SecondTS).Range(13 * telem.SecondTS)
 			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{data, idx}, tr)).
 				To(Succeed())

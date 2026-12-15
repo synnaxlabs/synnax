@@ -340,7 +340,7 @@ var _ = Describe("Engine storage faults on the pointer log", func() {
 				beMarked(cesium.ErrCleanFailed),
 				MatchError(errRemoveFault),
 				MatchError(ContainSubstring(
-					"failed to remove the heads and logs that log 3 no longer needs",
+					"failed to remove the heads, logs, and parts that log 3 no longer needs",
 				)),
 				Not(MatchError(ContainSubstring("failed to write the head"))),
 			),

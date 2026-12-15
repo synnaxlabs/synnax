@@ -814,22 +814,35 @@ var _ = Describe("Takeover check", func() {
 		MustSucceed2(w.Write(ctx, takeoverFrame(start, first.Payload), nil))
 		MustSucceed2(w.Commit(ctx, nil))
 		armed.Store(true)
+		// A failure below still frees the held log sync, so the close of w and the
+		// cleanup of e end.
+		var unhold sync.Once
+		free := func() {
+			unhold.Do(func() {
+				armed.Store(false)
+				close(release)
+			})
+		}
+		DeferCleanup(free)
 		closed := make(chan error, 1)
 		go func() { closed <- w.Close(ctx) }()
 		Eventually(entered).Should(Receive())
 		opened := make(chan error, 1)
 		go func() {
-			_, err := e.db.OpenWriter(ctx, cesium.WriterConfig{
+			defer GinkgoRecover()
+			later, err := e.db.OpenWriter(ctx, cesium.WriterConfig{
 				Start:    telem.TimeStamp(second.ID) * telem.SecondTS,
 				Channels: takeoverKeys,
 				Clock:    takeoverClock,
 			})
 			opened <- err
+			if err == nil {
+				Expect(later.Close(ctx)).To(Succeed())
+			}
 		}()
 		var err error
 		Eventually(opened).Should(Receive(&err))
-		armed.Store(false)
-		close(release)
+		free()
 		held := telem.TimeRange{Start: 2 * telem.SecondTS, End: telem.TimeStampMax}
 		Expect(err).To(SatisfyAll(
 			MatchError(MatchRegexp(`^writer of key 1[123] starting at 2000000000 `+

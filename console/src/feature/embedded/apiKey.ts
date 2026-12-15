@@ -77,12 +77,15 @@ const create = async (
  * that use it keep their sessions, and deletes the caller's expired keys for scripts.
  * @returns The saved API key.
  */
-export const ensure = async (client: Synnax): Promise<Saved> => {
+export const ensure = async (
+  client: Synnax,
+  clock: () => TimeStamp = () => TimeStamp.now(),
+): Promise<Saved> => {
   const saved = await retrieve(client);
   const savedKey = saved == null ? null : recordKey(saved);
   const keys = await client.auth.apiKeys.retrieve();
   const record = keys.find((k) => k.key === savedKey) ?? null;
-  const now = TimeStamp.now();
+  const now = clock();
   // A renewal leaves the key it replaces to expire, so expired ones are deleted here.
   const expired = keys.filter((k) => k.name === NAME && !k.expires.after(now));
   const deleteExpired = async (): Promise<void> => {
@@ -102,7 +105,7 @@ export const ensure = async (client: Synnax): Promise<Saved> => {
     }
   }
   // Another window changed the saved key between the read and the save.
-  return await ensure(client);
+  return await ensure(client, clock);
 };
 
 /**

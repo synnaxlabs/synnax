@@ -11,6 +11,11 @@
 # category main has. A pull request uploads an empty analysis for each language whose
 # inputs it does not change. Every other run scans all languages. A changed category
 # orphans the alerts filed under the old one.
+#
+# A pull request is scanned on any base, so a child has its gate before its parent
+# merges. GitHub then moves it to main and sends only an edited event. Never start this
+# on that event: each body edit sends it too, and after a newer run that skips its jobs,
+# GitHub expects the CodeQL gate check again.
 
 name: CodeQL
 
@@ -18,7 +23,6 @@ on:
   push:
     branches: [main, release/**]
   pull_request:
-    branches: [main, release/**]
   merge_group:
   schedule:
     - cron: "0 6 * * 1" # 6am UTC on Monday

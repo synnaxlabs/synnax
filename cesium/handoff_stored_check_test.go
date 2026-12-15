@@ -61,9 +61,11 @@ var _ = It(
 		Expect(other.Close(ctx)).To(Succeed())
 		w := MustSucceed(db.OpenWriter(ctx, open(10)))
 		write(w, 10, 11, 12)
-		// The new writer would start inside the data of the other writer, as an open of
-		// it refuses.
-		Expect(db.Handoff(ctx, w, open(30))).Error().To(SatisfyAll(
+		// The writer to hand w's keys to would start inside the data of the other
+		// writer, so its open refuses, though it inherits the keys that w holds.
+		next := open(30)
+		next.Inheriting = true
+		Expect(db.OpenWriter(ctx, next)).Error().To(SatisfyAll(
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring("inside its stored data from 30000000000")),
 			MatchError(ContainSubstring("write conflict")),

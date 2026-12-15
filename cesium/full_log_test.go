@@ -163,7 +163,10 @@ var _ = Describe("A full log", func() {
 		for i := 1; ; i++ {
 			Expect(i).To(BeNumerically("<", 100_000))
 			if err := write(ctx, w, key, i); err != nil {
-				refused := MatchError(ContainSubstring("log file is full"))
+				refused := And(
+					MatchError(ContainSubstring("log file is full")),
+					MatchError(syscall.ENOSPC),
+				)
 				Expect(err).To(refused)
 				Expect(w.Close(ctx)).To(refused)
 				return i

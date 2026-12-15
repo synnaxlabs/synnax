@@ -181,6 +181,10 @@ const barCenter = (
   };
 };
 
+/** subpaths returns how many subpaths the path elements els draw together. */
+const subpaths = (els: NodeListOf<Element>): number =>
+  [...els].reduce((n, el) => n + (el.getAttribute("d")?.match(/M/g)?.length ?? 0), 0);
+
 describe("Vessel symbols", () => {
   describe.each(JUNCTIONS)("$variant", ({ variant, bars }) => {
     describe.each(ORIENTATIONS)("%s", (orientation) => {
@@ -626,8 +630,9 @@ describe("Vessel symbols", () => {
       const container = await renderHeld("tank", "1", TUBE);
       const curves = fillets(container);
       expect(curves?.getAttribute("d")?.match(/M/g)).toHaveLength(2);
+      // The tank joins covers that do not touch into one path.
       const covers = container.querySelectorAll(`.${CSS.BE("nozzle", "ground")} path`);
-      expect(covers).toHaveLength(3);
+      expect(subpaths(covers)).toBe(3);
     });
 
     it("should paint the fillets in the symbol color, over the ground", async () => {
@@ -956,8 +961,10 @@ describe("Vessel symbols", () => {
         },
       );
 
+      /** flanges returns how many flange rings a tank draws, which it joins into few
+       * paths. */
       const flanges = (container: Element): number =>
-        container.querySelectorAll(`.${CSS.BE("nozzle", "ring")}`).length;
+        subpaths(container.querySelectorAll(`.${CSS.BE("nozzle", "ring")}`));
 
       it("should draw a blind nozzle that no pipe holds as a stub with a blind flange", async () => {
         const container = await renderHeld(
@@ -1003,13 +1010,33 @@ describe("Vessel symbols", () => {
         expect(fillets(container)).toBeNull();
       });
 
-      it("should draw a blind nozzle that a pipe holds as any other nozzle", async () => {
-        const container = await renderHeld("tank", "n", TUBE, {
-          nozzles: { n: nozzle("top", 0.4, { blind: true }) },
+      it.each(["a", "b"])(
+        "should leave a blind nozzle open when a pipe holds handle %s at its port",
+        async (handle) => {
+          const container = await renderHeld("tank", handle, TUBE, {
+            nozzles: {
+              a: nozzle("left", 0.25, { blind: true }),
+              b: nozzle("left", 0.25),
+            },
+          });
+          expect(handles(container)).toEqual(["a", "b"]);
+          const neck = container.querySelector(`.${CSS.BE("nozzle", "neck")}`);
+          const d = neck?.getAttribute("d");
+          expect(d).toBeTruthy();
+          expect(d).not.toContain("A");
+          expect(fillets(container)?.getAttribute("d")?.match(/M/g)).toHaveLength(2);
+        },
+      );
+
+      it("should keep a blind flange when a pipe holds a different port", async () => {
+        const container = await renderHeld("tank", "b", TUBE, {
+          nozzles: {
+            a: nozzle("left", 0.25, { blind: true, ends: "flanged" }),
+            b: nozzle("left", 0.75),
+          },
         });
-        expect(
-          container.querySelectorAll(`.${CSS.BE("nozzle", "fillets")}`),
-        ).toHaveLength(1);
+        expect(flanges(container)).toBe(2);
+        expect(fillets(container)?.getAttribute("d")?.match(/M/g)).toHaveLength(4);
       });
 
       it("should flange a nozzle whose own ends are flanged on a plain tank", async () => {

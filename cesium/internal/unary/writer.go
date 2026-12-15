@@ -90,7 +90,7 @@ var (
 
 // Validate implements config.Config.
 func (c WriterConfig) Validate() error {
-	v := validate.New("unary.writer_config")
+	v := validate.New()
 	v.NotNil("unstored", c.Unstored)
 	v.NotNil("bounded", c.Bounded)
 	v.NotNil("enable_auto_commit", c.EnableAutoCommit)
@@ -966,6 +966,8 @@ func notePlaced(dw *sharedWriter, p pairing, placed verdict) {
 	case pending:
 		dw.session.pairings = append(dw.session.pairings, p)
 	case misplaced, unpaired:
+	default:
+		panic(errors.Newf("unknown placement verdict %d", placed))
 	}
 }
 

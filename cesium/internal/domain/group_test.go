@@ -103,7 +103,17 @@ var _ = Describe("Group", func() {
 				g.Publish(context.WithValue(ctx, revealer{}, "publish"))
 				Expect(changes).To(Equal([]telem.TimeRange{seconds(10, 20)}))
 				Expect(callers).To(Equal([]any{"publish"}))
-				Expect(w.Close(ctx)).To(Succeed())
+				Expect(w.Close()).To(Succeed())
+			})
+
+		It("Should report a staged change on the ctx of a later commit that reveals it",
+			func(ctx SpecContext) {
+				var g domain.Group
+				w := stageBefore(ctx, &g)
+				commitIn(context.WithValue(ctx, revealer{}, "later"), w, 25, nil)
+				Expect(changes).To(Equal([]telem.TimeRange{seconds(10, 25)}))
+				Expect(callers).To(Equal([]any{"later"}))
+				Expect(w.Close()).To(Succeed())
 			})
 	})
 

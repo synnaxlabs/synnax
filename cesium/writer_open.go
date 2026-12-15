@@ -59,6 +59,14 @@ type WriterConfig struct {
 	//
 	// [OPTIONAL] - Defaults to false.
 	Bounded bool
+	// Inheriting opens the writer to take channels from another writer through
+	// DB.Handoff. On the pointer log layout, the writer then takes no claim on a
+	// channel that another writer that is not Bounded claims. Its writes of that
+	// channel fail until a Handoff moves the channel to it, and fail for its whole life
+	// when no Handoff does. Without Inheriting, the open fails on such a channel.
+	//
+	// [OPTIONAL] - Defaults to false.
+	Inheriting bool
 	// Unstored makes the writer check, claim, stamp, and commit its frames as any
 	// writer does, and write no sample to disk. It does not check the order of the
 	// clock's stamps. It stamps its series in an alignment domain of its own. On the
@@ -98,7 +106,7 @@ var _ config.Config[WriterConfig] = WriterConfig{}
 
 // Validate implements config.Config.
 func (c WriterConfig) Validate() error {
-	v := validate.New("cesium.writer_config")
+	v := validate.New()
 	v.NotEmptySlice("channels", c.Channels)
 	v.Ternary("clock", c.Clock == 0, "must be set")
 	v.NotNil("enable_auto_commit", c.EnableAutoCommit)
@@ -111,6 +119,7 @@ func (c WriterConfig) Override(other WriterConfig) WriterConfig {
 	c.Channels = override.Slice(c.Channels, other.Channels)
 	c.Clock = override.Numeric(c.Clock, other.Clock)
 	c.Bounded = c.Bounded || other.Bounded
+	c.Inheriting = c.Inheriting || other.Inheriting
 	c.Unstored = c.Unstored || other.Unstored
 	c.EnableAutoCommit = override.Nil(c.EnableAutoCommit, other.EnableAutoCommit)
 	c.Holder = override.Nil(c.Holder, other.Holder)

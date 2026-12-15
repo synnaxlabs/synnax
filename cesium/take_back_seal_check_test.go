@@ -25,8 +25,9 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-// limitLogFS fails each write to a log file other than log 1, as a full disk does, so
-// the log makes no next file and fills log 1 to its commit limit.
+// limitLogFS refuses to create a log file other than log 1, as a full disk does, so the
+// log makes no next file and fills log 1 to its commit limit. A file that the log made
+// and then removed would come and go in the background, under a copy of the files.
 type limitLogFS struct{ xfs.FS }
 
 func (f limitLogFS) Sub(name string) (xfs.FS, error) {
@@ -38,17 +39,11 @@ func (f limitLogFS) Sub(name string) (xfs.FS, error) {
 }
 
 func (f limitLogFS) Open(name string, flag int) (xfs.File, error) {
-	file, err := f.FS.Open(name, flag)
-	if err != nil || !strings.HasSuffix(name, ".log") ||
-		path.Base(name) == log.Name(1) {
-		return file, err
+	if strings.HasSuffix(name, ".log") && path.Base(name) != log.Name(1) {
+		return nil, syscall.ENOSPC
 	}
-	return noRoomFile{File: file}, nil
+	return f.FS.Open(name, flag)
 }
-
-type noRoomFile struct{ xfs.File }
-
-func (noRoomFile) WriteAt([]byte, int64) (int, error) { return 0, syscall.ENOSPC }
 
 // isLogFull matches the error of an entry that the log file has no room for.
 var isLogFull = MatchError(ContainSubstring("log file is full"))

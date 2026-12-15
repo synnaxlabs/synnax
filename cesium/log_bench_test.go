@@ -67,12 +67,23 @@ func BenchmarkCommitDataPointerLog(b *testing.B) {
 			samples,
 			c.sealed,
 		), func(b *testing.B) {
-			benchmarkCommitData(b, c.channels, samples, c.sealed)
+			benchmarkCommitData(b, c.channels, samples, c.sealed, false)
 		})
 	}
 }
 
-func benchmarkCommitData(b *testing.B, channels, samples, sealed int) {
+// BenchmarkCommitEarlyDataPointerLog is BenchmarkCommitDataPointerLog on one channel,
+// whose writer writes each frame one frame before its stamps, never or always.
+func BenchmarkCommitEarlyDataPointerLog(b *testing.B) {
+	b.Run("early=never", func(b *testing.B) {
+		benchmarkCommitData(b, 1, 125, 0, false)
+	})
+	b.Run("early=always", func(b *testing.B) {
+		benchmarkCommitData(b, 1, 125, 0, true)
+	})
+}
+
+func benchmarkCommitData(b *testing.B, channels, samples, sealed int, early bool) {
 	b.Helper()
 	db := openBenchDB(b, true, cesium.WithPointerLog())
 	keys := createIndexedChannels(b, db, 1, channels)
@@ -89,22 +100,40 @@ func benchmarkCommitData(b *testing.B, channels, samples, sealed int) {
 	}
 	values := telem.NewSeries(make([]float32, samples))
 	stamps := make([]telem.TimeStamp, samples)
-	b.ReportAllocs()
-	for b.Loop() {
-		b.StopTimer()
+	stamp := func() {
 		for i := range stamps {
 			stamps[i] = start + telem.TimeStamp(i)
 		}
 		writeAndCommit(b, clock, telem.UnaryFrame(keys[0], telem.NewSeries(stamps)))
+		start += telem.TimeStamp(samples)
+	}
+	frame := func() cesium.Frame {
 		series := make([]telem.Series, channels)
 		for i := range series {
 			series[i] = values
 		}
+		return telem.MultiFrame(keys[1:], series)
+	}
+	if early {
+		stamp()
+		writeAndCommit(b, data, frame())
+		writeAndCommit(b, data, frame())
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		b.StopTimer()
+		stamp()
+		f := frame()
 		b.StartTimer()
-		writeAndCommit(b, data, telem.MultiFrame(keys[1:], series))
-		start += telem.TimeStamp(samples)
+		writeAndCommit(b, data, f)
 	}
 	b.StopTimer()
+	if early {
+		stamp()
+		if _, _, err = data.Commit(b.Context(), nil); err != nil {
+			b.Error(err)
+		}
+	}
 	// The close of the clock syncs the stamps that the last commits of data need.
 	for _, w := range []*cesium.Writer{clock, data} {
 		if err := w.Close(b.Context()); err != nil {

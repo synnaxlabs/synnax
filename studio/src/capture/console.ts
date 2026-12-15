@@ -12,10 +12,9 @@ import type { Locator, Page } from "playwright";
 import { type CaptureSession, CREDENTIALS } from "@/capture/rig";
 
 /**
- * PROJECT names the project every capture works in. It is on screen in the
- * panel bar, the resources tree, and the project badge, so it reads as a real
- * user's project. Every capture gets its own empty core, so it needs no
- * uniquifier.
+ * PROJECT names the project every capture works in. It is on screen in the panel bar,
+ * the resources tree, and the project badge, so it reads as a real user's project.
+ * Every capture gets its own empty core, so it needs no uniquifier.
  */
 export const PROJECT = "Synnax";
 
@@ -58,8 +57,8 @@ export const logIn = async (
     await session.settle(1000 / 60);
   }
   if (!(await palette.isVisible().catch(() => false))) {
-    // The splash's project list loads asynchronously after the create button
-    // renders, so give the existing card time to appear before falling back.
+    // The splash's project list loads asynchronously after the create button renders,
+    // so give the existing card time to appear before falling back.
     const existing = page
       .locator(".console-project-splash__items [data-menu-key]")
       .filter({ hasText: project })
@@ -105,8 +104,8 @@ export const contextMenu = async (
 };
 
 /**
- * openToolbar opens a resource toolbar (e.g. "range", "task", "cluster") by
- * clicking its main-nav icon, as recorded input. No-op when already open.
+ * openToolbar opens a resource toolbar (e.g. "range", "task", "cluster") by clicking
+ * its main-nav icon, as recorded input. No-op when already open.
  */
 export const openToolbar = async (
   session: CaptureSession,
@@ -193,9 +192,8 @@ export const closeToolbar = async (session: CaptureSession): Promise<void> => {
 };
 
 /**
- * clickToolbarCreate clicks the "+" create action in the open toolbar's
- * header, as recorded input. The create action is always the last header
- * action.
+ * clickToolbarCreate clicks the "+" create action in the open toolbar's header, as
+ * recorded input. The create action is always the last header action.
  */
 export const clickToolbarCreate = async (session: CaptureSession): Promise<void> => {
   const action = session.page
@@ -205,8 +203,8 @@ export const clickToolbarCreate = async (session: CaptureSession): Promise<void>
 };
 
 /**
- * clearPanel closes every open mosaic tab, leaving the panel on its empty
- * state. Run before recording so a create shot starts from nothing.
+ * clearPanel closes every open mosaic tab, leaving the panel on its empty state. Run
+ * before recording so a create shot starts from nothing.
  */
 export const clearPanel = async (session: CaptureSession): Promise<void> => {
   const { page } = session;
@@ -258,9 +256,9 @@ export const createComponent = async (
 };
 
 /**
- * clearPaletteInput empties the palette input when it retains the previous
- * query; the palette keeps its text across opens, so typing without clearing
- * appends to the stale query and searches for garbage.
+ * clearPaletteInput empties the palette input when it retains the previous query; the
+ * palette keeps its text across opens, so typing without clearing appends to the stale
+ * query and searches for garbage.
  */
 const clearPaletteInput = async (
   session: CaptureSession,
@@ -365,10 +363,10 @@ export interface CommandPaletteOptions {
 }
 
 /**
- * commandPalette opens the palette and executes a command, as recorded input:
- * the palette click, query typing, and selection all land on the timeline.
- * Typing plays at `typeSpeed` and returns to natural speed before selection.
- * The camera frames the palette dialog while the query types.
+ * commandPalette opens the palette and executes a command, as recorded input: the
+ * palette click, query typing, and selection all land on the timeline. Typing plays at
+ * `typeSpeed` and returns to natural speed before selection. The camera frames the
+ * palette dialog while the query types.
  */
 export const commandPalette = async (
   session: CaptureSession,
@@ -381,9 +379,9 @@ export const commandPalette = async (
   await session.type(`>${command}`);
   session.setSpeed(1);
   await session.hold(PALETTE_READ_MS);
-  // Click the exactly-matching command: fuzzy ranking can put a different
-  // command first (e.g. "Create calculated channel" above "Create channel"),
-  // so Enter on the top result is not safe.
+  // Click the exactly-matching command: fuzzy ranking can put a different command first
+  // (e.g. "Create calculated channel" above "Create channel"), so Enter on the top
+  // result is not safe.
   const item = page
     .locator(".lyra-list__item")
     .filter({ has: page.getByText(command, { exact: true }) })

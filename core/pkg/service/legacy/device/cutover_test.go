@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	legacydevicev2 "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -104,7 +105,7 @@ var _ = Describe("Cutover", func() {
 			Expect(tx.Get([]byte("sy_device_quarantine/" + dev.Key))).Error().
 				To(MatchError(query.ErrNotFound))
 			Expect(svc.NewRetrieve().
-				Where(device.MatchKeys(dev.Key)).
+				Where(gorp.MatchKeys[device.Key, device.Device](dev.Key)).
 				Exists(ctx, tx)).To(BeTrue())
 		})
 	})
@@ -165,7 +166,7 @@ var _ = Describe("Cutover", func() {
 		It("Should copy the status of a device onto the owner's status", func(
 			ctx SpecContext,
 		) {
-			prev := device.Status{
+			prev := legacydevicev2.Status{
 				Owner:       new(dev.ResourceID()),
 				Name:        dev.Name,
 				Time:        telem.TimeStamp(42),
@@ -173,13 +174,13 @@ var _ = Describe("Cutover", func() {
 				Message:     "Device present",
 				Description: "Found on the last scan.",
 			}
-			Expect(stat.NewWriter(tx).Set(ctx, &prev)).To(Succeed())
-			Expect(device.CarryStatus[device.StatusDetails](
+			Expect(stat.NewMigrationWriter(tx).Set(ctx, prev.ToAny())).To(Succeed())
+			Expect(device.CarryStatus[legacydevicev2.StatusDetails](
 				ctx, tx, stat, dev.Key, owner.ResourceID(),
 			)).To(Succeed())
-			var got device.Status
-			Expect(stat.NewRetrieve[device.StatusDetails]().
-				Where(status.MatchOwners[device.StatusDetails](owner.ResourceID())).
+			var got legacydevicev2.Status
+			Expect(stat.NewRetrieve[legacydevicev2.StatusDetails]().
+				Where(status.MatchOwners[legacydevicev2.StatusDetails](owner.ResourceID())).
 				Entry(&got).
 				Exec(ctx, tx)).To(Succeed())
 			Expect(got.Variant).To(Equal(status.VariantSuccess))
@@ -193,17 +194,17 @@ var _ = Describe("Cutover", func() {
 			ctx SpecContext,
 		) {
 			Expect(stat.NewWriter(tx).DeleteOwned(ctx, dev.ResourceID())).To(Succeed())
-			var before device.Status
-			Expect(stat.NewRetrieve[device.StatusDetails]().
-				Where(status.MatchOwners[device.StatusDetails](owner.ResourceID())).
+			var before legacydevicev2.Status
+			Expect(stat.NewRetrieve[legacydevicev2.StatusDetails]().
+				Where(status.MatchOwners[legacydevicev2.StatusDetails](owner.ResourceID())).
 				Entry(&before).
 				Exec(ctx, tx)).To(Succeed())
-			Expect(device.CarryStatus[device.StatusDetails](
+			Expect(device.CarryStatus[legacydevicev2.StatusDetails](
 				ctx, tx, stat, dev.Key, owner.ResourceID(),
 			)).To(Succeed())
-			var after device.Status
-			Expect(stat.NewRetrieve[device.StatusDetails]().
-				Where(status.MatchOwners[device.StatusDetails](owner.ResourceID())).
+			var after legacydevicev2.Status
+			Expect(stat.NewRetrieve[legacydevicev2.StatusDetails]().
+				Where(status.MatchOwners[legacydevicev2.StatusDetails](owner.ResourceID())).
 				Entry(&after).
 				Exec(ctx, tx)).To(Succeed())
 			Expect(after).To(Equal(before))
@@ -212,7 +213,7 @@ var _ = Describe("Cutover", func() {
 		It("Should return not found when the owner holds no status", func(
 			ctx SpecContext,
 		) {
-			Expect(device.CarryStatus[device.StatusDetails](
+			Expect(device.CarryStatus[legacydevicev2.StatusDetails](
 				ctx,
 				tx,
 				stat,

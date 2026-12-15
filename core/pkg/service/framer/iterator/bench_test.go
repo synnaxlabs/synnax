@@ -10,7 +10,6 @@
 package iterator_test
 
 import (
-	"context"
 	"fmt"
 	"testing"
 
@@ -32,7 +31,6 @@ import (
 )
 
 type benchIterEnv struct {
-	ctx         context.Context
 	node        testutil.Node
 	closer      io.MultiCloser
 	channelSvc  *channel.Service
@@ -99,7 +97,6 @@ func newBenchIterEnv(b *testing.B) *benchIterEnv {
 	}
 
 	return &benchIterEnv{
-		ctx:  b.Context(),
 		node: node,
 		closer: io.MultiCloser{
 			node, groupSvc, calcSvc, channelSvc, statusSvc, labelSvc,
@@ -127,13 +124,14 @@ func (e *benchIterEnv) createChannels(
 	numDataChannels int,
 ) (*channel.Channel, []*channel.Channel) {
 	b.Helper()
+	ctx := b.Context()
 	indexCh := &channel.Channel{
 		Name:     prefix + "_time",
 		DataType: telem.TimestampT,
 		IsIndex:  true,
 	}
-	if err := e.node.DB.WithTx(e.ctx, func(tx gorp.Tx) error {
-		return e.channelSvc.NewWriter(tx).Create(e.ctx, indexCh)
+	if err := e.node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+		return e.channelSvc.NewWriter(tx).Create(ctx, indexCh)
 	}); err != nil {
 		b.Fatalf("failed to create index channel: %v", err)
 	}
@@ -144,8 +142,8 @@ func (e *benchIterEnv) createChannels(
 			DataType:   telem.Float32T,
 			LocalIndex: indexCh.LocalKey,
 		}
-		if err := e.node.DB.WithTx(e.ctx, func(tx gorp.Tx) error {
-			return e.channelSvc.NewWriter(tx).Create(e.ctx, dataChannels[i])
+		if err := e.node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return e.channelSvc.NewWriter(tx).Create(ctx, dataChannels[i])
 		}); err != nil {
 			b.Fatalf("failed to create data channel: %v", err)
 		}
@@ -160,12 +158,13 @@ func (e *benchIterEnv) writeData(
 	samplesPerChannel int,
 ) {
 	b.Helper()
+	ctx := b.Context()
 	keys := make([]channel.Key, len(dataChannels)+1)
 	keys[0] = indexCh.Key()
 	for i, ch := range dataChannels {
 		keys[i+1] = ch.Key()
 	}
-	w, err := e.node.Framer.OpenWriter(e.ctx, framer.WriterConfig{
+	w, err := e.node.Framer.OpenWriter(ctx, framer.WriterConfig{
 		Start:            telem.SecondTS,
 		Keys:             keys,
 		EnableAutoCommit: new(true),
@@ -202,7 +201,8 @@ func (e *benchIterEnv) createCalculation(
 	name, expression string,
 ) *channel.Channel {
 	b.Helper()
-	calc, err := e.creator.Create(e.ctx, calctestutil.Calculation{
+	ctx := b.Context()
+	calc, err := e.creator.Create(ctx, calctestutil.Calculation{
 		Name:       name,
 		DataType:   telem.Float32T,
 		Expression: expression,
@@ -217,7 +217,8 @@ func (e *benchIterEnv) createCalculation(
 // samples, the number of samples that one pass reads, per second.
 func (e *benchIterEnv) iterate(b *testing.B, keys []channel.Key, samples int) {
 	b.Helper()
-	iter, err := e.iteratorSvc.Open(e.ctx, iterator.Config{
+	ctx := b.Context()
+	iter, err := e.iteratorSvc.Open(ctx, iterator.Config{
 		Keys:   keys,
 		Bounds: telem.TimeRangeMax,
 	})
@@ -327,13 +328,14 @@ func BenchmarkIteratorCalc_CalculatorChain(b *testing.B) {
 // named with prefix, and returns their keys.
 func (e *benchIterEnv) createDomainChannels(b *testing.B, prefix string) []channel.Key {
 	b.Helper()
+	ctx := b.Context()
 	indexCh := &channel.Channel{
 		Name:     prefix + "_time",
 		DataType: telem.TimestampT,
 		IsIndex:  true,
 	}
-	if err := e.node.DB.WithTx(e.ctx, func(tx gorp.Tx) error {
-		return e.channelSvc.NewWriter(tx).Create(e.ctx, indexCh)
+	if err := e.node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+		return e.channelSvc.NewWriter(tx).Create(ctx, indexCh)
 	}); err != nil {
 		b.Fatalf("failed to create index channel: %v", err)
 	}
@@ -342,8 +344,8 @@ func (e *benchIterEnv) createDomainChannels(b *testing.B, prefix string) []chann
 		DataType:   telem.Float32T,
 		LocalIndex: indexCh.LocalKey,
 	}
-	if err := e.node.DB.WithTx(e.ctx, func(tx gorp.Tx) error {
-		return e.channelSvc.NewWriter(tx).Create(e.ctx, dataCh)
+	if err := e.node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+		return e.channelSvc.NewWriter(tx).Create(ctx, dataCh)
 	}); err != nil {
 		b.Fatalf("failed to create data channel: %v", err)
 	}
@@ -354,9 +356,10 @@ func (e *benchIterEnv) createDomainChannels(b *testing.B, prefix string) []chann
 // channel and its data channel.
 func (e *benchIterEnv) writeDomains(b *testing.B, keys []channel.Key, numDomains int) {
 	b.Helper()
+	ctx := b.Context()
 	for d := range numDomains {
 		startTS := telem.TimeStamp(d*1000+1) * telem.SecondTS
-		w, err := e.node.Framer.OpenWriter(e.ctx, framer.WriterConfig{
+		w, err := e.node.Framer.OpenWriter(ctx, framer.WriterConfig{
 			Start:            startTS,
 			Keys:             keys,
 			EnableAutoCommit: new(true),
@@ -487,6 +490,7 @@ func runClocksCase(
 	latest bool,
 ) {
 	b.Helper()
+	ctx := b.Context()
 	b.ReportAllocs()
 	outputs := 0
 	count := func(iter *iterator.Iterator) {
@@ -496,7 +500,7 @@ func runClocksCase(
 	}
 	b.ResetTimer()
 	for range b.N {
-		iter, err := env.iteratorSvc.Open(env.ctx, iterator.Config{
+		iter, err := env.iteratorSvc.Open(ctx, iterator.Config{
 			Keys:      keys,
 			Bounds:    telem.TimeRangeMax,
 			ChunkSize: chunk,

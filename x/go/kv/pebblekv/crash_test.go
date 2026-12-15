@@ -234,7 +234,7 @@ func openCrashEngine(
 	}
 	e := &crashEngine{
 		pebble: db,
-		kv:     pebblekv.Wrap(db, logger),
+		kv:     pebblekv.Wrap(db, pebblekv.Config{Logger: logger}),
 		halt:   h,
 		gate:   g,
 		forced: forced,

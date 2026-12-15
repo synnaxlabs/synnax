@@ -86,13 +86,15 @@ var _ = Describe("Check: a history handler beside the close of the last holder o
 				var (
 					fired, fast atomic.Bool
 					otherErr    error
+					caller      any
 					finished    = make(chan struct{})
 				)
 				disconnect := db.OnHistoryChange(
-					func(context.Context, cesium.HistoryChange) {
+					func(changeCtx context.Context, _ cesium.HistoryChange) {
 						if !fired.CompareAndSwap(false, true) {
 							return
 						}
+						caller = changeCtx.Value(closeCaller{})
 						go func() {
 							defer GinkgoRecover()
 							defer close(finished)
@@ -122,10 +124,12 @@ var _ = Describe("Check: a history handler beside the close of the last holder o
 					},
 				)
 				By("Closing the last holder, which stores the handed samples")
-				Expect(v.Close(ctx)).To(Succeed())
+				Expect(v.Close(context.WithValue(ctx, closeCaller{}, "close"))).
+					To(Succeed())
 				disconnect()
 				Expect(clock.Close(ctx)).To(Succeed())
 				Expect(fired.Load()).To(BeTrue())
+				Expect(caller).To(Equal("close"))
 				Eventually(finished).Should(BeClosed())
 				Expect(otherErr).ToNot(HaveOccurred())
 				fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data))
@@ -143,3 +147,6 @@ var _ = Describe("Check: a history handler beside the close of the last holder o
 		})
 	}
 })
+
+// closeCaller is the ctx key that marks the ctx of the close under test.
+type closeCaller struct{}

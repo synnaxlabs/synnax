@@ -515,6 +515,28 @@ TEST_F(SpoolTest, RefusesAndCountsFramesPastCap) {
     ASSERT_EQ(spool->refused(), 2);
 }
 
+/// @brief it should give the latest end of the frames that it kept, and leave out a
+/// refused frame.
+TEST_F(SpoolTest, GivesTheEndOfTheFramesItKept) {
+    const auto spool = this->open_spool(300);
+    const auto writer = ASSERT_NIL_P(spool->open_writer(header_of(1)));
+    ASSERT_FALSE(writer->end().has_value());
+    const auto ranged = [](const float value, const std::int64_t end) {
+        auto series = x::telem::Series(value);
+        series.time_range = {x::telem::Timestamp(end - 1), x::telem::Timestamp(end)};
+        return x::telem::Frame(1, std::move(series));
+    };
+    ASSERT_NIL(writer->write(ranged(1, 30)));
+    ASSERT_NIL(writer->write(ranged(2, 20)));
+    ASSERT_EQ(writer->end(), x::telem::Timestamp(30));
+    x::errors::Error err;
+    while (!err)
+        err = writer->write(ranged(3, 50));
+    ASSERT_MATCHES(err, FULL);
+    ASSERT_MATCHES(writer->write(ranged(4, 90)), FULL);
+    ASSERT_EQ(writer->end(), x::telem::Timestamp(50));
+}
+
 /// @brief it should refuse a frame larger than the cap as too large, not as full.
 TEST_F(SpoolTest, RefusesFrameLargerThanCap) {
     const auto spool = this->open_spool(300);
@@ -1377,6 +1399,68 @@ TEST_F(SpoolTest, RemovesSegment) {
     ASSERT_TRUE(this->open_spool()->segments().empty());
 }
 
+/// @brief it should stop listing a segment whose file a failed remove deleted, so no
+/// reader fails on the missing file and the bytes of the segment are free.
+TEST_F(SpoolTest, ForgetsSegmentWhoseFileAFailedRemoveDeleted) {
+    bool failing = false;
+    const auto spool = ASSERT_NIL_P(
+        Spool::open({
+            .dir = this->dir,
+            .disk = {
+                .remove = [&failing](const std::filesystem::path &path) {
+                    if (const auto err = x::fs::remove(path)) return err;
+                    if (!failing) return x::errors::NIL;
+                    return x::errors::Error(
+                        x::fs::FS_ERROR,
+                        "failed to sync directory"
+                    );
+                },
+            },
+        })
+    );
+    this->write_frames(*spool, header_of(1), 1);
+    this->write_frames(*spool, header_of(1), 1);
+    failing = true;
+    ASSERT_OCCURRED_AS(spool->remove(0), x::fs::FS_ERROR);
+    ASSERT_FALSE(std::filesystem::exists(this->dir / "0.seg"));
+    ASSERT_FALSE(spool->is_closed(0));
+    ASSERT_TRUE(spool->is_closed(1));
+    ASSERT_EQ(spool->segments(), std::vector<std::uint64_t>{1});
+    ASSERT_OCCURRED_AS_P(spool->open_reader(0), NOT_FOUND);
+}
+
+/// @brief it should stop listing a segment whose file a failed set-aside renamed, and
+/// report it as set aside.
+TEST_F(SpoolTest, ForgetsSegmentWhoseFileAFailedSetAsideRenamed) {
+    bool failing = false;
+    const auto spool = ASSERT_NIL_P(
+        Spool::open({
+            .dir = this->dir,
+            .disk = {
+                .sync_dir = [&failing](const std::filesystem::path &dir) {
+                    if (failing)
+                        return x::errors::Error(
+                            x::fs::FS_ERROR,
+                            "failed to sync directory"
+                        );
+                    return x::fs::sync_dir(dir);
+                },
+            },
+        })
+    );
+    this->write_frames(*spool, header_of(1), 1);
+    this->write_frames(*spool, header_of(1), 1);
+    failing = true;
+    ASSERT_OCCURRED_AS(spool->set_aside(0, CORRUPT), x::fs::FS_ERROR);
+    failing = false;
+    ASSERT_FALSE(std::filesystem::exists(this->dir / "0.seg"));
+    ASSERT_EQ(spool->segments(), std::vector<std::uint64_t>{1});
+    ASSERT_OCCURRED_AS_P(spool->open_reader(0), NOT_FOUND);
+    const auto bad = spool->bad_segments();
+    ASSERT_EQ(bad.size(), 1);
+    EXPECT_EQ(bad[0].path, this->dir / "0.seg.bad");
+}
+
 /// @brief it should hold the directory, so a second spool cannot open it.
 TEST_F(SpoolTest, LocksDirectory) {
     const auto spool = this->open_spool();
@@ -2048,5 +2132,30 @@ TEST(FirstTimestampTest, ReadsTheIndexOrTheTimeRange) {
     x::telem::Frame bare;
     bare.emplace(2, x::telem::Series(1.5f));
     ASSERT_FALSE(first_timestamp(header, bare).has_value());
+}
+
+/// @brief it should find one past the last timestamp of a frame in its index channels,
+/// or the end of the time ranges of its series without one.
+TEST(EndTimestampTest, ReadsTheIndexOrTheTimeRange) {
+    const Header header{
+        .channels = {1, 2},
+        .indexes = {1, 1},
+        .data_types = {x::telem::TIMESTAMP_T, x::telem::FLOAT32_T},
+    };
+    x::telem::Frame indexed;
+    indexed.emplace(
+        1,
+        x::telem::Series(std::vector{x::telem::Timestamp(30), x::telem::Timestamp(40)})
+    );
+    indexed.emplace(2, x::telem::Series(std::vector{1.5f, 2.5f}));
+    ASSERT_EQ(end_timestamp(header, indexed), x::telem::Timestamp(41));
+    x::telem::Frame unindexed;
+    auto series = x::telem::Series(1.5f);
+    series.time_range = {x::telem::Timestamp(20), x::telem::Timestamp(25)};
+    unindexed.emplace(2, std::move(series));
+    ASSERT_EQ(end_timestamp(header, unindexed), x::telem::Timestamp(25));
+    x::telem::Frame bare;
+    bare.emplace(2, x::telem::Series(1.5f));
+    ASSERT_FALSE(end_timestamp(header, bare).has_value());
 }
 }
