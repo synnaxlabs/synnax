@@ -1128,6 +1128,50 @@ describe("actions.Controller", () => {
         expect(calls).toHaveLength(2);
       });
 
+      it("sends each edit alone after the first edit is refused alone", async () => {
+        const { gate, send } = createRefusingSend();
+        const { docs, controller } = setupStore({ send });
+        prime(docs, "k", { a: 0 });
+        const one = controller.dispatch("k", [set("a", 1)]);
+        const bad = controller.dispatch("k", [set("bad", 1)]);
+        const two = controller.dispatch("k", [set("b", 2)]);
+        const three = controller.dispatch("k", [set("c", 3)]);
+        gate.resolve();
+        await expect(bad).rejects.toThrow(ValidationError);
+        expect(await Promise.all([one, two, three])).toEqual([true, true, true]);
+        expect(send.mock.calls.map(([, actions]) => actions)).toEqual([
+          [set("a", 1)],
+          [set("bad", 1), set("b", 2), set("c", 3)],
+          [set("bad", 1)],
+          [set("b", 2)],
+          [set("c", 3)],
+        ]);
+        expect(docs.get("k")).toEqual({ values: { a: 1, b: 2, c: 3 } });
+      });
+
+      it("rejects the edits still to send alone with the refusal of their batch once the doc left the cache", async () => {
+        const { send, calls } = createHeldSend();
+        const { docs, controller } = setupStore({ send });
+        prime(docs, "k", { a: 0 });
+        const one = controller.dispatch("k", [set("a", 1)]);
+        const two = controller.dispatch("k", [set("b", 2)]);
+        const three = controller.dispatch("k", [set("c", 3)]);
+        const four = controller.dispatch("k", [set("d", 4)]);
+        calls[0].resolve();
+        await expect.poll(() => calls).toHaveLength(2);
+        const refusal = new ValidationError("b and c clash");
+        calls[1].reject(refusal);
+        await expect.poll(() => calls).toHaveLength(3);
+        docs.delete("k");
+        const missing = new NotFoundError("k not found");
+        calls[2].reject(missing);
+        expect(await one).toBe(true);
+        await expect(two).rejects.toThrow(missing);
+        await expect(three).rejects.toThrow(refusal);
+        await expect(four).rejects.toThrow(refusal);
+        expect(calls).toHaveLength(3);
+      });
+
       it("sends a refused batch of one edit once", async () => {
         const { gate, send } = createRefusingSend();
         const { docs, controller } = setupStore({ send });

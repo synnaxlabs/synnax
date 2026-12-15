@@ -645,7 +645,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
    * the cached doc until their echo arrives. Unlike dispatch, it sends when the doc is
    * not cached and records no undo entry. When nothing is in flight for the document,
    * the actions go out at once. Otherwise they join the batch that goes out as one
-   * dispatch when the in-flight send settles. When the Core refuses a batch, each of
+   * dispatch after the in-flight send settles. When the Core refuses a batch, each of
    * its edits goes out again alone, so the edits of a batch land or fail one by one. A
    * transaction keeps its edits together. When the send resolves, the cached doc also
    * holds the actions that the Core added. Sends nothing for no actions.
@@ -671,7 +671,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
   }
 
   /**
-   * Adds an edit to the batch that sends next, and sends it at once when nothing is in
+   * Adds an edit to the queue of the document, and sends it at once when nothing is in
    * flight for the document.
    * @throws {Error} if the send fails.
    */
@@ -713,7 +713,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
 
   /**
    * Adds the edit of a pending entry that the cached doc already holds to the batch
-   * that sends next. With no batch waiting, the entry becomes the batch's entry.
+   * that takes new edits. With no such batch, the entry becomes the entry of a new one.
    */
   private adopt(
     key: Key,
@@ -764,9 +764,9 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
 
   // Rolls back a failed batch and the batches queued behind it, newest first, as each
   // rollback restores what came before its edit. The Core stored none of a refused
-  // batch, so each of its edits is made again into a split batch of its own, to fail
-  // only for itself. The edits of any other failed batch reject with the error. The
-  // queued edits are then made again after those, each into the queue it came from.
+  // batch, so when it holds two or more edits, each is made again into a split batch of
+  // its own, to fail only for itself. Every other failed edit rejects with the error.
+  // The queued edits are then made again after those, each back into split or next.
   private fail(
     key: Key,
     failed: Batch<State, Action>,
