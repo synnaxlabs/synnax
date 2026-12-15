@@ -690,11 +690,11 @@ const choicesOf = (plan: impact.Plan): Map<string, Set<impact.Effect>> => {
 
 /**
  * Returns the plan that plan marks its new entries against: shown, the plan of an apply
- * that the Core refused, when there is one. Else onScreen, the plan on screen, when plan
- * takes back a pick of picks that the user made on it: plan lists the record of the
- * pick, but no entry of it offers the pick, as when another client deleted a channel
- * that an import entry names. A record that plan does not list takes back nothing,
- * since the user's own picks can remove it. Else null.
+ * that the Core refused, when there is one. Else onScreen, the plan on screen, when
+ * plan takes back a pick of picks that the user made on it: plan lists the record of
+ * the pick, but no entry of it offers the pick, as when another client deleted a
+ * channel that an import entry names. A record that plan does not list takes back
+ * nothing, since the user's own picks can remove it. Else null.
  */
 const againstOf = (
   plan: impact.Plan,
