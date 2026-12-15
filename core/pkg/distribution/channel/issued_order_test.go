@@ -76,7 +76,7 @@ var _ = Describe("Issued with two concurrent Allocates", func() {
 			return done
 		}
 		firstDone := allocate()
-		<-slow.entered
+		Eventually(slow.entered).Should(BeClosed())
 		secondDone := allocate()
 		// A second Allocate that does not wait for the first writes its counter first.
 		var second []channel.Channel
@@ -85,9 +85,11 @@ var _ = Describe("Issued with two concurrent Allocates", func() {
 		case <-time.After(200 * time.Millisecond):
 		}
 		close(slow.release)
-		first := (<-firstDone)[0]
+		var allocated []channel.Channel
+		Eventually(firstDone).Should(Receive(&allocated))
+		first := allocated[0]
 		if second == nil {
-			second = <-secondDone
+			Eventually(secondDone).Should(Receive(&second))
 		}
 		last := second[0]
 		Expect(last.LocalKey).To(Equal(first.LocalKey + 1))

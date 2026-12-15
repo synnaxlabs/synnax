@@ -81,7 +81,7 @@ var _ = Describe("One clock check", func() {
 		})
 		Expect(w.Write(frame.NewFromStorage(fr(secs(10, 11, 12, 13), 1, 2, 3, 4)))).
 			To(BeTrue())
-		<-db.writes.Outlet()
+		Eventually(db.writes.Outlet()).Should(Receive())
 		end, authorized := MustSucceed2(w.Commit())
 		Expect(authorized).To(BeTrue())
 		Expect(end).To(Equal(13*telem.SecondTS + 1))
