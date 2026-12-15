@@ -532,6 +532,23 @@ describe("Lines.layout", () => {
       expect(ap.points[0]).toEqual(ap.drawn![0]);
     });
 
+    it("should stop a line with no tube at its handle, as at an instrument tap", () => {
+      const above = body("c", { x: 180, y: -200 });
+      const lines = layout(
+        [above, PART],
+        [
+          pipe("cp", end("c", 200, -160, "bottom"), end("p", 200, 4, "top"), {
+            variant: "connection",
+            tubular: false,
+            width: 1,
+          }),
+        ],
+      );
+      const cp = lines.get("cp")!;
+      expect(cp.drawn).toBeUndefined();
+      expect(cp.points.at(-1)!.y).toBeLessThan(20);
+    });
+
     it("should draw a line that meets no part along its points alone", () => {
       expect(layout([A, B, PART], [A_TO_B]).get("ab")!.drawn).toBeUndefined();
     });
