@@ -1129,13 +1129,14 @@ x::errors::Error Spool::set_aside_files(
     offset.replace_extension(OFFSET_EXT);
     std::error_code ec;
     const auto found = std::filesystem::exists(offset, ec);
-    if (ec) return fs_error("failed to stat read offset", ec);
-    if (found)
-        if (const auto o_err = rename_aside(offset).second) return o_err;
-    if (const auto s_err = this->cfg.disk.sync_dir(this->cfg.dir)) return s_err;
+    if (ec)
+        err = fs_error("failed to stat read offset", ec);
+    else if (found)
+        err = rename_aside(offset).second;
+    if (!err) err = this->cfg.disk.sync_dir(this->cfg.dir);
     std::lock_guard lock(this->mu);
     this->bad.push_back({.path = std::move(bad_path), .cause = cause});
-    return x::errors::NIL;
+    return err;
 }
 
 x::errors::Error Spool::remove_temp_files() const {
@@ -1305,9 +1306,15 @@ x::errors::Error Spool::remove(const std::uint64_t key) {
         );
     // Windows removes the name of a file only once every handle to it closes.
     this->offsets.erase(key);
-    if (const auto err = this->remove_files(key)) return err;
+    const auto err = this->remove_files(key);
+    if (err && this->has_file(key)) return err;
     this->forget(key);
-    return x::errors::NIL;
+    return err;
+}
+
+bool Spool::has_file(const std::uint64_t key) const {
+    std::error_code ec;
+    return std::filesystem::exists(this->segment_path(key), ec) || ec;
 }
 
 void Spool::forget(const std::uint64_t key) {
@@ -1330,10 +1337,10 @@ Spool::set_aside(const std::uint64_t key, const x::errors::Error &cause) {
             "segment " + std::to_string(key) + " is not closed"
         );
     this->offsets.erase(key);
-    if (const auto err = this->set_aside_files(this->segment_path(key), cause))
-        return err;
+    const auto err = this->set_aside_files(this->segment_path(key), cause);
+    if (err && this->has_file(key)) return err;
     this->forget(key);
-    return x::errors::NIL;
+    return err;
 }
 
 std::vector<BadSegment> Spool::bad_segments() const {
