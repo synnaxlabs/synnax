@@ -316,6 +316,7 @@ const LanguageServerRunner = ({
     client,
     languageID: language.name,
     open: language.languageServer!,
+    readResource: language.readResource,
     onStatus,
   });
   return null;

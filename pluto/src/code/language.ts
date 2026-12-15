@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type * as Monaco from "@codingame/monaco-vscode-editor-api";
-import type { Synnax } from "@synnaxlabs/client";
+import type { resource, Synnax } from "@synnaxlabs/client";
 
 import type { LSPStream } from "@/code/lsp";
 
@@ -73,6 +73,12 @@ export interface Language {
   /** languageServer opens an LSP message stream against the cluster. When present, the
    * provider runs a reconnecting language client for the language. */
   languageServer?: (client: Synnax) => Promise<LSPStream>;
+  /**
+   * readResource returns the text of a stored record of the language, or null when the
+   * record has no text. With it, an editor links a name to its definition in a record
+   * that no editor holds, and previews the definition.
+   */
+  readResource?: (client: Synnax, id: resource.ID) => Promise<string | null>;
 }
 
 const toDataURL = (raw: string): string =>

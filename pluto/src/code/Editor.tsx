@@ -38,6 +38,7 @@ import {
 } from "@/code/Provider";
 import { text } from "@/code/text";
 import { useTheme } from "@/code/theme";
+import { parseResource } from "@/code/uri";
 import { CSS } from "@/css";
 import { Errors } from "@/errors";
 
@@ -292,12 +293,6 @@ const createCustomURI = (
   if (isModule) return `${createURI("module", res)}${query}`;
   if (stored || res != null) return `${createURI("automation", res)}${query}`;
   return undefined;
-};
-
-// The record in a URI from createURI or from the language server, if it has one.
-const parseResource = (uri: Monaco.Uri): resource.ID | null => {
-  const parsed = resource.stringIDZ.safeParse(uri.path.split("/")[1]);
-  return parsed.success ? parsed.data : null;
 };
 
 const findEditor = (

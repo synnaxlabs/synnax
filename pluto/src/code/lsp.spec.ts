@@ -13,15 +13,20 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 
 import { Code } from "@/code";
 
-const { startMock, stopMock } = vi.hoisted(() => ({
+const { startMock, stopMock, optionsMock } = vi.hoisted(() => ({
   startMock: vi.fn(),
   stopMock: vi.fn(),
+  optionsMock: vi.fn(),
 }));
 
 // The real language client pulls in monaco; replace it with a class whose start/stop
-// are the only behaviors useLanguageServer drives.
+// are the only behaviors useLanguageServer drives. It records its options, which hold
+// the middleware.
 vi.mock("vscode-languageclient/browser", () => {
   class BaseLanguageClient {
+    constructor(_: string, __: string, options: unknown) {
+      optionsMock(options);
+    }
     start = startMock;
     stop = stopMock;
   }
@@ -33,7 +38,43 @@ vi.mock("vscode-languageclient/browser", () => {
 });
 
 const CLIENT = {} as Synnax;
-const MONACO = {} as unknown;
+
+interface FakeURI {
+  path: string;
+  toString: () => string;
+}
+
+const parseURI = (raw: string): FakeURI => ({
+  path: decodeURIComponent(new URL(raw).pathname),
+  toString: () => raw,
+});
+
+// A Monaco with only the models that the language client reads and makes.
+const createFakeMonaco = () => {
+  const models = new Map<string, { value: string; language: string }>();
+  const getModel = (uri: FakeURI) => {
+    const key = uri.toString();
+    const model = models.get(key);
+    if (model == null) return null;
+    return {
+      getValue: () => model.value,
+      setValue: (next: string) => void (model.value = next),
+      dispose: () => void models.delete(key),
+    };
+  };
+  const createModel = (value: string, language: string, uri: FakeURI) => {
+    models.set(uri.toString(), { value, language });
+    return getModel(uri);
+  };
+  return { models, Uri: { parse: parseURI }, editor: { getModel, createModel } };
+};
+
+type FakeMonaco = ReturnType<typeof createFakeMonaco>;
+
+const asMonaco = (monaco: FakeMonaco): Code.UseLanguageServerParams["monaco"] =>
+  monaco as unknown as Code.UseLanguageServerParams["monaco"];
+
+const MONACO = asMonaco(createFakeMonaco());
 
 // makeStream returns an LSPStream whose receive never settles, so a "connected" client
 // stays connected until the hook aborts it.
@@ -154,6 +195,143 @@ describe("useLanguageServer", () => {
       });
       expect(startMock).not.toHaveBeenCalled();
       expect(stream.closeSend).toHaveBeenCalled();
+    });
+  });
+
+  describe("definition targets", () => {
+    const MODULE = "arc://module/arc%3A0a8b6c3e-6f5c-4b0e-9d2a-1c7e4f3b2a10";
+    const MODULE_ID = { type: "arc", key: "0a8b6c3e-6f5c-4b0e-9d2a-1c7e4f3b2a10" };
+    const RANGE = { start: { line: 2, character: 7 }, end: { line: 2, character: 11 } };
+
+    type ReadResource = NonNullable<Code.UseLanguageServerParams["readResource"]>;
+    type Definition = { uri: FakeURI } | { targetUri: FakeURI };
+    type ProvideDefinition = (
+      document: unknown,
+      position: unknown,
+      token: unknown,
+      next: () => Promise<Definition | Definition[] | null>,
+    ) => Promise<unknown>;
+
+    /**
+     * Connects a language client, then asks it for a definition as Monaco does.
+     * @returns a function that gives the client the answer of the server.
+     */
+    const connect = async (
+      monaco: FakeMonaco,
+      readResource?: ReadResource,
+    ): Promise<{
+      define: (answer: Definition | Definition[] | null) => Promise<unknown>;
+      unmount: () => void;
+    }> => {
+      optionsMock.mockClear();
+      const { unmount } = renderLSP({ monaco: asMonaco(monaco), readResource });
+      await waitFor(() => expect(last().variant).toEqual("success"));
+      const { provideDefinition } = optionsMock.mock.calls[0][0].middleware as {
+        provideDefinition: ProvideDefinition;
+      };
+      return {
+        define: async (answer) =>
+          await provideDefinition(
+            {},
+            {},
+            {},
+            async () => await Promise.resolve(answer),
+          ),
+        unmount,
+      };
+    };
+
+    it("should hold the text of a record that a definition names", async () => {
+      const monaco = createFakeMonaco();
+      const readResource = vi.fn<ReadResource>(async () => "export stage hold {}");
+      const { define } = await connect(monaco, readResource);
+      const answer = { uri: parseURI(MODULE), range: RANGE };
+      expect(await define(answer)).toBe(answer);
+      expect(readResource).toHaveBeenCalledExactlyOnceWith(CLIENT, MODULE_ID);
+      expect(monaco.models.get(MODULE)).toEqual({
+        value: "export stage hold {}",
+        language: "plaintext",
+      });
+    });
+
+    it("should hold the text of the target of a definition link", async () => {
+      const monaco = createFakeMonaco();
+      const { define } = await connect(monaco, async () => "export stage hold {}");
+      await define([{ targetUri: parseURI(MODULE) }]);
+      expect(monaco.models.get(MODULE)?.value).toEqual("export stage hold {}");
+    });
+
+    it("should take the current text of the record on each definition", async () => {
+      const monaco = createFakeMonaco();
+      const readResource = vi
+        .fn<ReadResource>()
+        .mockResolvedValueOnce("export stage hold {}")
+        .mockResolvedValue("export stage vent {}");
+      const { define } = await connect(monaco, readResource);
+      await define({ uri: parseURI(MODULE) });
+      await define({ uri: parseURI(MODULE) });
+      expect(monaco.models.get(MODULE)?.value).toEqual("export stage vent {}");
+    });
+
+    it("should leave a document that an editor holds", async () => {
+      const monaco = createFakeMonaco();
+      monaco.editor.createModel("start_cmd => hold", "arc", parseURI(MODULE));
+      const readResource = vi.fn<ReadResource>(async () => "export stage hold {}");
+      const { define } = await connect(monaco, readResource);
+      await define({ uri: parseURI(MODULE) });
+      expect(readResource).not.toHaveBeenCalled();
+      expect(monaco.models.get(MODULE)?.value).toEqual("start_cmd => hold");
+    });
+
+    it("should read nothing for a target that names no record", async () => {
+      const monaco = createFakeMonaco();
+      const readResource = vi.fn<ReadResource>(async () => "export stage hold {}");
+      const { define } = await connect(monaco, readResource);
+      await define({ uri: parseURI("arc://automation/k3x9") });
+      expect(readResource).not.toHaveBeenCalled();
+      expect(monaco.models.size).toEqual(0);
+    });
+
+    it("should make no model for a record that has no text", async () => {
+      const monaco = createFakeMonaco();
+      const { define } = await connect(monaco, async () => null);
+      await define({ uri: parseURI(MODULE) });
+      expect(monaco.models.size).toEqual(0);
+    });
+
+    it("should make no model when the language reads no records", async () => {
+      const monaco = createFakeMonaco();
+      const { define } = await connect(monaco);
+      const answer = { uri: parseURI(MODULE) };
+      expect(await define(answer)).toBe(answer);
+      expect(monaco.models.size).toEqual(0);
+    });
+
+    it("should still give the definition when the read fails", async () => {
+      const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+      const monaco = createFakeMonaco();
+      const failure = new Error("no access");
+      const { define } = await connect(monaco, async () => {
+        throw failure;
+      });
+      const answer = { uri: parseURI(MODULE) };
+      expect(await define(answer)).toBe(answer);
+      expect(logged).toHaveBeenCalledExactlyOnceWith(
+        "failed to read the target of a definition",
+        failure,
+      );
+      logged.mockRestore();
+    });
+
+    it("should dispose its models on unmount", async () => {
+      const monaco = createFakeMonaco();
+      const { define, unmount } = await connect(
+        monaco,
+        async () => "export stage a {}",
+      );
+      await define({ uri: parseURI(MODULE) });
+      unmount();
+      expect(monaco.models.size).toEqual(0);
     });
   });
 

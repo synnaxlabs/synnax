@@ -50,4 +50,9 @@ export const LANGUAGE: Code.Language = {
   },
   editorExtensions: EXTENSIONS,
   languageServer: (client: Synnax) => client.arcs.openLSP(),
+  readResource: async (client, { type, key }) => {
+    if (type !== "arc") return null;
+    const { source } = await client.arcs.retrieve({ key });
+    return source.mode === "text" ? source.text.raw : null;
+  },
 };
