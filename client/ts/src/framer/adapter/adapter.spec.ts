@@ -7,10 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DataType, id, Series, TimeStamp } from "@synnaxlabs/x";
+import { type CrudeSeries, DataType, id, Series, TimeStamp } from "@synnaxlabs/x";
 import { beforeAll, describe, expect, it } from "vitest";
 
-import type { channel } from "@/channel";
+import { channel } from "@/channel";
 import { type ChannelRetriever, ReadAdapter, WriteAdapter } from "@/framer/adapter";
 import { Frame, NotFoundError } from "@/index";
 import { createTestClient } from "@/testutil";
@@ -292,6 +292,53 @@ describe("WriteFrameAdapter", () => {
       timeCh: () => timeCh,
       dataCh: () => dataCh,
     });
+  });
+});
+
+describe("writes to a bytes channel", () => {
+  const KEY = 1;
+  // The first sample is shorter than a length prefix and is not valid UTF-8.
+  const SAMPLES = [new Uint8Array([0xff, 0x00, 0xfe]), new Uint8Array([1, 2, 3, 4, 5])];
+  const [SAMPLE] = SAMPLES;
+  const payload = channel.payloadZ.parse({
+    key: KEY,
+    name: "blob",
+    dataType: DataType.BYTES,
+    leaseholder: 1,
+    virtual: true,
+  });
+  let adapter: WriteAdapter;
+
+  beforeAll(async () => {
+    adapter = await WriteAdapter.open(async () => [payload], [KEY]);
+  });
+
+  // Returns the samples that a reader of the encoded frame gets.
+  const decoded = (frame: Frame): unknown[] => [
+    ...new Frame(adapter.codec.decode(adapter.encode(frame))).get(KEY),
+  ];
+
+  it("should write one Uint8Array as one sample", async () => {
+    expect(decoded(await adapter.adapt(KEY, SAMPLE))).toEqual([SAMPLE]);
+    expect(decoded(await adapter.adapt([KEY], [SAMPLE]))).toEqual([SAMPLE]);
+    expect(decoded(await adapter.adapt({ [KEY]: SAMPLE }))).toEqual([SAMPLE]);
+  });
+
+  it("should write a list of Uint8Array as one sample each", async () => {
+    expect(decoded(await adapter.adapt(KEY, SAMPLES))).toEqual(SAMPLES);
+  });
+
+  it("should write back the values of latest and at", async () => {
+    const read = new Frame([KEY], [new Series(SAMPLES)]);
+    const latest = read.latest() as Record<string, CrudeSeries>;
+    expect(decoded(await adapter.adapt(latest))).toEqual([SAMPLES[1]]);
+    expect(decoded(await adapter.adapt(read.at(0, true)))).toEqual([SAMPLE]);
+  });
+
+  it("should refuse an ArrayBuffer whose encoding is malformed", async () => {
+    await expect(adapter.adapt(KEY, SAMPLE.buffer)).rejects.toThrow(
+      "the length prefixes of the samples do not cover the bytes exactly",
+    );
   });
 });
 

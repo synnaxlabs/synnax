@@ -1396,6 +1396,35 @@ describe("Series", () => {
       );
     });
 
+    describe.each([DataType.BYTES, DataType.STRING, DataType.JSON])(
+      "encoded data of a %s series",
+      (dataType) => {
+        it.each([
+          ["is shorter than a length prefix", [1, 2, 3]],
+          ["ends inside a sample", [5, 0, 0, 0, 1, 2]],
+          ["ends inside a length prefix", [1, 0, 0, 0, 1, 0, 0]],
+        ])("should throw when it %s", (_, encoded) => {
+          const data = new Uint8Array(encoded);
+          const message = `cannot construct a ${dataType.toString()} Series from ${data.byteLength} bytes: the length prefixes of the samples do not cover the bytes exactly`;
+          expect(() => new Series({ data, dataType })).toThrow(RangeError);
+          expect(() => new Series({ data, dataType })).toThrow(message);
+          expect(() => new Series({ data: data.buffer, dataType })).toThrow(message);
+        });
+      },
+    );
+
+    it("should check only the bytes that an encoded view covers", () => {
+      const data = new Uint8Array([9, ...ENCODED, 9]).subarray(1, -1);
+      const s = new Series({ data, dataType: DataType.BYTES });
+      expect(Array.from(s)).toEqual(SAMPLES);
+    });
+
+    it("should not check trusted data", () => {
+      const data = new Uint8Array([1, 2, 3]).buffer;
+      const s = new Series({ data, dataType: DataType.BYTES, trusted: true });
+      expect(s.length).toEqual(0);
+    });
+
     it("should read each sample by index without losing a byte", () => {
       const s = create();
       SAMPLES.forEach((sample, i) => expect(s.at(i)).toEqual(sample));

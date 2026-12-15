@@ -51,7 +51,12 @@ interface BaseSeriesParams {
   key?: string;
 }
 
-/** A value or set of values that a series can be constructed from. */
+/**
+ * A value or set of values that a series can be constructed from. For a STRING, JSON, or
+ * BYTES series, a Uint8Array or an ArrayBuffer holds samples that are already encoded,
+ * each after its length as a little-endian uint32. To give one BYTES sample, wrap it in
+ * a list: `[sample]`.
+ */
 export type CrudeSeries =
   | Series
   | ArrayBuffer
@@ -67,6 +72,12 @@ export type CrudeSeries =
 /** Arguments for constructing a {@link Series}. */
 export interface SeriesParams extends BaseSeriesParams {
   data?: CrudeSeries | null;
+  /**
+   * True when data comes from the Core or from another series, so the constructor does
+   * not scan an encoded variable length buffer to check it.
+   * @default false
+   */
+  trusted?: boolean;
 }
 
 // A UUID sample spans several elements of its typed array. Variable types count bytes.
@@ -116,6 +127,21 @@ const isArrayBuffer = (value: unknown): value is ArrayBuffer =>
 
 const isUint8Array = (value: unknown): value is Uint8Array<ArrayBuffer> =>
   Object.prototype.toString.call(value) === "[object Uint8Array]";
+
+/** @throws RangeError when the length prefixes do not cover the bytes exactly. */
+const checkEncoding = (dataType: DataType, data: ArrayBuffer | TypedArray): void => {
+  const { byteLength } = data;
+  const view = isArrayBuffer(data)
+    ? new DataView(data)
+    : new DataView(data.buffer, data.byteOffset, byteLength);
+  let offset = 0;
+  while (offset + UINT32_SIZE <= byteLength)
+    offset += UINT32_SIZE + view.getUint32(offset, true);
+  if (offset !== byteLength)
+    throw new RangeError(
+      `cannot construct a ${dataType.toString()} Series from ${byteLength} bytes: the length prefixes of the samples do not cover the bytes exactly`,
+    );
+};
 
 /** Joins the samples into one buffer, each after its length as a uint32. */
 const encodeVariable = (samples: Uint8Array[]): ArrayBuffer => {
@@ -222,9 +248,8 @@ export class Series<T extends TelemValue = TelemValue> {
   /**
    * Constructs a series from a {@link SeriesParams} object or a crude value: a typed
    * array, a JS array of numbers, strings, byte arrays, or objects, a single value, an
-   * ArrayBuffer, or another Series (whose properties are copied). A Uint8Array or an
-   * ArrayBuffer for a variable length data type holds samples that are already encoded,
-   * so pass one BYTES sample as a list: `[sample]`.
+   * ArrayBuffer, or another Series (whose properties are copied). See
+   * {@link CrudeSeries} for how to give one BYTES sample.
    *
    * @example new Series(new Float32Array([1, 2, 3]))
    * @example new Series({ data: [1, 2, 3], dataType: DataType.FLOAT32 })
@@ -233,7 +258,8 @@ export class Series<T extends TelemValue = TelemValue> {
    * @throws Error when the data type is neither given nor inferable, which is the case
    * for an ArrayBuffer and for an empty JS array.
    * @throws RangeError when an ArrayBuffer's byte length is not a multiple of the
-   * data type's density.
+   * data type's density, or when the length prefixes of an encoded variable length
+   * buffer do not cover its bytes exactly.
    * @throws TypeError when the data type is UUID and a string sample is not a valid
    * UUID, or when the data type is BYTES and a sample is not a Uint8Array.
    */
@@ -249,6 +275,7 @@ export class Series<T extends TelemValue = TelemValue> {
       clock = 0,
       key = id.create(),
       data,
+      trusted = false,
     } = props;
     if (isSeries(data)) {
       const data_ = data;
@@ -308,15 +335,18 @@ export class Series<T extends TelemValue = TelemValue> {
         throw new RangeError(
           `cannot construct a ${this.dataType.toString()} Series from ${data.byteLength} bytes: the byte length is not a multiple of the density ${density}`,
         );
+      if (!trusted && this.dataType.isVariable) checkEncoding(this.dataType, data);
       this._data = data;
-    } else if (data instanceof this.dataType.Array)
+    } else if (data instanceof this.dataType.Array) {
+      const variable = this.dataType.isVariable;
+      if (!trusted && variable) checkEncoding(this.dataType, data);
       // Variable-length readers scan the buffer from byte zero. A Node Buffer's slice
       // is a view, so the copy slices a plain Uint8Array.
       this._data =
-        this.dataType.isVariable && data.byteOffset > 0
+        variable && data.byteOffset > 0
           ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength).slice()
           : data;
-    else if (isArray && data.length === 0)
+    } else if (isArray && data.length === 0)
       this._data = new this.dataType.Array([]).buffer;
     else {
       let data_ = isSingle
@@ -389,7 +419,7 @@ export class Series<T extends TelemValue = TelemValue> {
       throw new Error("[Series] - cannot allocate an array of length 0");
     const dt = new DataType(dataType);
     const data = new dt.Array(capacity * elementsPerSample(dt));
-    const arr = new Series({ data: data.buffer, dataType, ...rest });
+    const arr = new Series({ data: data.buffer, dataType, trusted: true, ...rest });
     arr.writePos = 0;
     return arr;
   }
@@ -1066,6 +1096,7 @@ export class Series<T extends TelemValue = TelemValue> {
       alignment: this.alignment + BigInt(start) * this.alignmentMultiple,
       alignmentMultiple: this.alignmentMultiple,
       clock: this.clock,
+      trusted: true,
     });
   }
 
@@ -1109,6 +1140,7 @@ export class Series<T extends TelemValue = TelemValue> {
       alignment: this.alignment,
       alignmentMultiple: this.alignmentMultiple,
       clock: this.clock,
+      trusted: true,
       key: this.key,
     });
   }
@@ -1126,6 +1158,7 @@ export class Series<T extends TelemValue = TelemValue> {
       alignment,
       alignmentMultiple: this.alignmentMultiple,
       clock: this.clock,
+      trusted: true,
     });
   }
 

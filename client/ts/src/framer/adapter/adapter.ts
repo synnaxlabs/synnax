@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type CrudeSeries, errors, Series } from "@synnaxlabs/x";
+import { type CrudeSeries, DataType, errors, Series } from "@synnaxlabs/x";
 
 import { channel } from "@/channel";
 import { NotFoundError, ValidationError } from "@/errors";
@@ -138,6 +138,14 @@ export class ReadAdapter {
   }
 }
 
+// Builds the series that a user writes to a channel. Series reads a bare Uint8Array as
+// encoded samples, but a user who writes one to a bytes channel means one sample.
+const seriesOf = (data: CrudeSeries, dataType: DataType): Series =>
+  new Series({
+    data: dataType.equals(DataType.BYTES) && data instanceof Uint8Array ? [data] : data,
+    dataType,
+  });
+
 export class WriteAdapter {
   private byLookup: Map<channel.Lookup, channel.Payload>;
   private byKey: Map<channel.Key, channel.Payload>;
@@ -243,7 +251,7 @@ export class WriteAdapter {
           `);
 
       const pld = await this.fetchChannel(columnsOrData);
-      const s = new Series({ data: series, dataType: pld.dataType });
+      const s = seriesOf(series, pld.dataType);
       return new Frame(pld.key, s);
     }
 
@@ -265,10 +273,7 @@ export class WriteAdapter {
       for (let i = 0; i < columnsOrData.length; i++) {
         const pld = await this.fetchChannel(columnsOrData[i]);
 
-        const s = new Series({
-          data: series[i] as CrudeSeries,
-          dataType: pld.dataType,
-        });
+        const s = seriesOf(series[i] as CrudeSeries, pld.dataType);
         cols.push(pld.key);
         data.push(s);
       }
@@ -298,7 +303,7 @@ export class WriteAdapter {
     for (let i = 0; i < kvs.length; i++) {
       const [k, v] = kvs[i];
       const pld = await this.fetchChannel(channel.lookupOf(k));
-      const s = new Series({ data: v, dataType: pld.dataType });
+      const s = seriesOf(v, pld.dataType);
       cols.push(pld.key);
       data.push(s);
     }

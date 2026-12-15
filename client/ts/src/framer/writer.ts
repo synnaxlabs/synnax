@@ -268,6 +268,9 @@ export class Writer {
    *       channels, unless autoIndex is on.
    *    3. The values of an index channel increase monotonically.
    *
+   * A Uint8Array for a bytes channel is one sample. Give a list of them to write
+   * several samples.
+   *
    * @param series - The data of the channels in channelsOrData, when it holds channels.
    * @throws if the writer has accumulated an error. Once write throws, all subsequent
    * calls to write and commit will also throw, and the writer must be closed and
