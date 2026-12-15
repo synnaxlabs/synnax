@@ -242,8 +242,18 @@ await writer.write(
 </Client.Tabs>
 
 Channels with the `string` or `json` data type take strings and objects in the same
-writes. For more about frames, see
-[Series and frames](/reference/client/series-and-frames).
+writes. The clients keep the keys of `json` samples as you write them. For more about
+frames, see [Series and frames](/reference/client/series-and-frames).
+
+In TypeScript, a `json` sample stores `null` as `null`, and these values in another
+form:
+
+| Value                              | Stored as            |
+| ---------------------------------- | -------------------- |
+| `bigint`                           | A string.            |
+| `NaN`, `Infinity`, and `-Infinity` | A string.            |
+| `Uint8Array`                       | A string in base64.  |
+| Other typed arrays                 | An array of numbers. |
 
 ### Errors
 
