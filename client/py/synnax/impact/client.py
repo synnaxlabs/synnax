@@ -13,7 +13,7 @@ from typing import Literal
 from pydantic import BaseModel
 
 from freighter import FileTransport, UnaryClient
-from synnax import group, resource
+from synnax import group as group_, resource
 from synnax.channel import types_gen as channel
 from synnax.exceptions import ValidationError
 from synnax.impact.types_gen import (
@@ -76,7 +76,7 @@ class ImportChange(BaseModel):
     file: FilePath
     filename: str
     parent: resource.ID | None = None
-    group: group.Key | None = None
+    group: group_.Key | None = None
 
 
 def _wire_picks(picks: list[Pick] | None) -> dict[str, Effect]:
@@ -94,14 +94,14 @@ def delete_channels(keys: list[channel.Key]) -> DeleteChange:
     return DeleteChange(records=[channel.resource_id(key) for key in keys])
 
 
-def delete_groups(keys: list[group.Key]) -> DeleteGroupsChange:
+def delete_groups(keys: list[group_.Key]) -> DeleteGroupsChange:
     """Returns the change that deletes the channel folders with keys and their
     tombstones.
     """
     return DeleteGroupsChange(groups=keys)
 
 
-def ungroup_groups(keys: list[group.Key]) -> UngroupGroupsChange:
+def ungroup_groups(keys: list[group_.Key]) -> UngroupGroupsChange:
     """Returns the change that moves the channels, folders, and tombstones in the
     channel folders with keys to their parents, then deletes the folders.
     """
@@ -109,7 +109,7 @@ def ungroup_groups(keys: list[group.Key]) -> UngroupGroupsChange:
 
 
 def move_channels(
-    keys: list[channel.Key], to: group.Key | None = None
+    keys: list[channel.Key], to: group_.Key | None = None
 ) -> MoveChannelsChange:
     """Returns the change that moves the channels with keys to the channel folder to, or
     out of any folder for None, and heals each tombstone at a new path.
@@ -124,13 +124,13 @@ def rename_channel(key: channel.Key, name: str) -> RenameChannelChange:
     return RenameChannelChange(channel=key, name=name)
 
 
-def rename_group(key: group.Key, name: str) -> RenameGroupChange:
+def rename_group(key: group_.Key, name: str) -> RenameGroupChange:
     """Returns the change that renames the channel folder with key to name."""
     return RenameGroupChange(group=key, name=name)
 
 
 def move_groups(
-    keys: list[group.Key], parent: group.Key | None = None
+    keys: list[group_.Key], parent: group_.Key | None = None
 ) -> MoveGroupsChange:
     """Returns the change that moves the channel folders with keys into the channel
     folder parent, or to the top for None.
@@ -142,7 +142,7 @@ def import_file(
     file: FilePath,
     filename: str | None = None,
     parent: resource.ID | None = None,
-    group: group.Key | None = None,
+    group: group_.Key | None = None,
 ) -> ImportChange:
     """Returns the change that imports the file at the path file, named filename, or
     the base name of file for None. Its plan holds one entry for each raw channel key in
