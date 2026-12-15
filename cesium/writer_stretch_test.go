@@ -200,22 +200,23 @@ var _ = Describe("Writer stretches on the pointer log", func() {
 			session(ctx, 8, 9)
 			w := bounded(ctx, 10)
 			write(ctx, w, 10, 11)
-			var failure error
+			failure := MatchError(syscall.ENOSPC)
 			if commit {
+				failure = SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("reaches the claim of another writer")),
+				)
 				other := bounded(ctx, 12)
 				write(ctx, w, 13)
-				_, _, failure = w.Commit(ctx, nil)
-				Expect(failure).To(MatchError(validate.ErrValidation))
+				Expect(w.Commit(ctx, nil)).Error().To(failure)
 				Expect(other.Close()).To(Succeed())
 			} else {
 				faults.segmentsFull.Store(true)
-				_, _, failure = w.Write(ctx, frame(13), nil)
+				Expect(w.Write(ctx, frame(13), nil)).Error().To(failure)
 				faults.segmentsFull.Store(false)
-				Expect(failure).To(MatchError(syscall.ENOSPC))
 			}
-			_, _, err := w.Write(ctx, frame(10, 11), nil)
-			Expect(err).To(MatchError(failure))
-			Expect(w.Close()).To(MatchError(failure))
+			Expect(w.Write(ctx, frame(10, 11), nil)).Error().To(failure)
+			Expect(w.Close()).To(failure)
 			session(ctx, 10, 14)
 			session(ctx, 18)
 			of := alignments(ctx)
