@@ -45,6 +45,28 @@ export class HTTPStatusError extends /* @__PURE__ */ FreighterError.sub("http_st
   }
 }
 
+/**
+ * Thrown when a request body is larger than its target takes: by the client before it
+ * sends the request, with size and limit set, or for the target's HTTP 413, with
+ * neither set. size is the size of the body in bytes, and limit the largest body in
+ * bytes that the client sends.
+ */
+export class RequestTooLarge
+  extends /* @__PURE__ */ FreighterError.sub("request_too_large")
+{
+  readonly size?: number;
+  readonly limit?: number;
+
+  constructor(
+    message: string,
+    { size, limit }: { size?: number; limit?: number } = {},
+  ) {
+    super(message);
+    this.size = size;
+    this.limit = limit;
+  }
+}
+
 /** Thrown when a target sends no response within the timeout. */
 export class Timeout extends /* @__PURE__ */ FreighterError.sub("timeout") {}
 
@@ -204,6 +226,12 @@ export const asTLSFailure = (
 
 const httpStatusDataZ = z.object({ message: z.string(), status: z.number() });
 
+const requestTooLargeDataZ = z.object({
+  message: z.string(),
+  size: z.number().optional(),
+  limit: z.number().optional(),
+});
+
 const freighterErrorEncoder: errors.Encoder = (error: errors.Typed) => {
   if (!error.type.startsWith(FreighterError.TYPE)) return null;
   if (EOF.matches(error)) return { type: EOF.TYPE, data: "EOF" };
@@ -227,6 +255,15 @@ const freighterErrorEncoder: errors.Encoder = (error: errors.Typed) => {
     return {
       type: HTTPStatusError.TYPE,
       data: JSON.stringify({ message: error.message, status: error.status }),
+    };
+  if (error instanceof RequestTooLarge)
+    return {
+      type: RequestTooLarge.TYPE,
+      data: JSON.stringify({
+        message: error.message,
+        size: error.size,
+        limit: error.limit,
+      }),
     };
   throw new Error(`Unknown error type: ${error.type}: ${error.message}`);
 };
@@ -257,6 +294,12 @@ const freighterErrorDecoder: errors.Decoder = (encoded: errors.Payload) => {
     case HTTPStatusError.TYPE: {
       const { message, status } = httpStatusDataZ.parse(JSON.parse(encoded.data));
       return new HTTPStatusError(message, status);
+    }
+    case RequestTooLarge.TYPE: {
+      const { message, size, limit } = requestTooLargeDataZ.parse(
+        JSON.parse(encoded.data),
+      );
+      return new RequestTooLarge(message, { size, limit });
     }
     default:
       throw new errors.Unknown(`Unknown error type: ${encoded.data}`);

@@ -20,12 +20,13 @@ from freighter.exceptions import (
     HTTPStatusError,
     Interrupted,
     NoTLS,
+    RequestTooLarge,
     StreamClosed,
     Timeout,
     Unreachable,
 )
 from freighter.file import FileTransport
-from freighter.http import HTTPClient
+from freighter.http import REQUEST_SIZE_LIMIT, HTTPClient
 from freighter.keep_alive import KeepAlive
 from freighter.stream import AsyncStream, AsyncStreamClient, Stream, StreamClient
 from freighter.transport import (
@@ -51,6 +52,7 @@ from x.exceptions import ExceptionPayload
 __all__ = [
     "EOF",
     "EXCEPTION_PROVIDER",
+    "REQUEST_SIZE_LIMIT",
     "URL",
     "AsyncFinalizer",
     "AsyncMiddleware",
@@ -73,6 +75,7 @@ __all__ = [
     "MiddlewareCollector",
     "Next",
     "NoTLS",
+    "RequestTooLarge",
     "Role",
     "Stream",
     "StreamClient",

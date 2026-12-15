@@ -12,7 +12,7 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-from freighter import FileTransport, HTTPStatusError, UnaryClient
+from freighter import FileTransport, RequestTooLarge, UnaryClient
 from synnax import group as group_, resource
 from synnax.channel import types_gen as channel
 from synnax.exceptions import TooLargeError, ValidationError
@@ -58,13 +58,6 @@ class Pick(BaseModel):
 MAX_IMPORT_PICKS = 2_000
 """The most picks that the plan or apply of an import takes. The picks of an import go
 in the URL of its upload, and the Core takes at most 100 kB of request headers."""
-
-MAX_IMPORT_SIZE = 4 << 20
-"""The largest file in bytes that the plan or apply of an import sends. The file is the
-whole body of the request, and the Core takes the body that RequestSizeLimit of
-Freighter's HTTP router (freighter/go/http/router.go) allows: 4 MiB by default."""
-
-_PAYLOAD_TOO_LARGE = 413
 
 
 class ImportChange(BaseModel):
@@ -171,10 +164,14 @@ def _import_picks(picks: list[Pick] | None) -> dict[str, Effect]:
     return _wire_picks(picks)
 
 
-def _too_large(size: int) -> str:
-    return (
-        f"the file has {size:,} bytes, and an import takes at most {MAX_IMPORT_SIZE:,}"
-    )
+def _too_large(subject: Literal["change", "file"], e: RequestTooLarge) -> str:
+    """Returns the message of the TooLargeError for e, which names subject: the change,
+    or the file of an import, which is the whole body."""
+    if e.size is None or e.limit is None:
+        return f"the Core or a proxy on the way refused the {subject} as too large"
+    if subject == "change":
+        return "the change is larger than the Core takes in one request"
+    return f"the file has {e.size:,} bytes, and an import takes at most {e.limit:,}"
 
 
 type _Response = (
@@ -226,10 +223,10 @@ class Client:
         """Returns the plan of every record that change touches with the picks, and the
         token that apply checks. A delete pick on a channel adds the records that hold
         it. Writes nothing. Raises ValidationError when two picks name one record, or
-        an import has more than MAX_IMPORT_PICKS picks, TooLargeError when the file of
-        an import is larger than MAX_IMPORT_SIZE or the Core takes no request this
-        large, and AccessDenied, which names no record, when the plan holds a record
-        that the caller cannot retrieve.
+        an import has more than MAX_IMPORT_PICKS picks, TooLargeError when the request
+        is larger than Freighter's REQUEST_SIZE_LIMIT, before it sends it, or the Core
+        or a proxy on the way refuses it as too large, and AccessDenied, which names no
+        record, when the plan holds a record that the caller cannot retrieve.
         """
         if isinstance(change, ImportChange):
             params = ImportPlanParams(
@@ -253,9 +250,10 @@ class Client:
         it applied. With a token, it raises PlanChangedError before any write when the
         plan is no longer the one that the token names. Raises ValidationError when two
         picks name one record, or an import has more than MAX_IMPORT_PICKS picks,
-        TooLargeError when the file of an import is larger than MAX_IMPORT_SIZE or the
-        Core takes no request this large, and AccessDenied, which names no record, with
-        no write when the plan holds a record that the caller cannot retrieve.
+        TooLargeError when the request is larger than Freighter's REQUEST_SIZE_LIMIT,
+        before it sends it, or the Core or a proxy on the way refuses it as too large,
+        and AccessDenied, which names no record, with no write when the plan holds a
+        record that the caller cannot retrieve.
         """
         if isinstance(change, ImportChange):
             params = ImportApplyParams(
@@ -278,20 +276,11 @@ class Client:
         """Sends req to target and returns the plan of the response."""
         try:
             return self._client.send(target, req, res_t).plan
-        except HTTPStatusError as e:
-            if e.status != _PAYLOAD_TOO_LARGE:
-                raise
-            raise TooLargeError(
-                "the change is larger than the Core takes in one request"
-            ) from e
+        except RequestTooLarge as e:
+            raise TooLargeError(_too_large("change", e)) from e
 
     def _upload(self, target: str, file: FilePath, params: ImportPlanParams) -> Plan:
-        """Uploads file to target with params and returns the plan of the response. It
-        sends no file larger than MAX_IMPORT_SIZE.
-        """
-        size = os.path.getsize(file)
-        if size > MAX_IMPORT_SIZE:
-            raise TooLargeError(_too_large(size))
+        """Uploads file to target with params and returns the plan of the response."""
         try:
             return self._file_transport.upload(
                 target,
@@ -299,7 +288,5 @@ class Client:
                 ImportResponse,
                 params=params.model_dump(mode="json", exclude_none=True),
             ).plan
-        except HTTPStatusError as e:
-            if e.status != _PAYLOAD_TOO_LARGE:
-                raise
-            raise TooLargeError(_too_large(size)) from e
+        except RequestTooLarge as e:
+            raise TooLargeError(_too_large("file", e)) from e

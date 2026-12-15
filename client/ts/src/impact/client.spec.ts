@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { REQUEST_SIZE_LIMIT, RequestTooLarge } from "@synnaxlabs/freighter";
 import { DataType, id } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
@@ -429,8 +430,8 @@ describe("impact", () => {
     it("should plan a file of the most bytes that an import takes", async () => {
       const kept = await createChannel();
       const proj = await client.projects.create({ name: id.create() });
-      const file = sized(impact.MAX_IMPORT_SIZE, kept.key);
-      expect(file.byteLength).toEqual(impact.MAX_IMPORT_SIZE);
+      const file = sized(REQUEST_SIZE_LIMIT, kept.key);
+      expect(file.byteLength).toEqual(REQUEST_SIZE_LIMIT);
       const plan = await client.impact.plan(
         impact.importFile(file, {
           filename: "Pressures.json",
@@ -443,7 +444,7 @@ describe("impact", () => {
     });
 
     it("should refuse a file one byte larger than an import takes, before it sends it", async () => {
-      const file = sized(impact.MAX_IMPORT_SIZE + 1);
+      const file = sized(REQUEST_SIZE_LIMIT + 1);
       const change = impact.importFile(file, { filename: "Pressures.json" });
       for (const send of [
         async () => await client.impact.plan(change),
@@ -458,8 +459,12 @@ describe("impact", () => {
           "message",
           "the file has 4,194,305 bytes, and an import takes at most 4,194,304",
         );
-        // The Core's HTTP 413 would be the cause.
-        expect(err).not.toHaveProperty("cause");
+        // The cause of an HTTP 413 would have no size.
+        expect(err).toHaveProperty(
+          "cause",
+          expect.objectContaining({ size: 4_194_305, limit: 4_194_304 }),
+        );
+        expect((err as TooLargeError).cause).toBeInstanceOf(RequestTooLarge);
       }
     });
 

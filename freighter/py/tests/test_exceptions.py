@@ -7,6 +7,11 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import copy
+import pickle
+from collections.abc import Callable
+from concurrent.futures import ProcessPoolExecutor
+
 import pytest
 
 import freighter
@@ -66,6 +71,24 @@ class TestRoundTrip:
         assert isinstance(exc, freighter.Timeout)
         assert str(exc) == "no response"
 
+    @pytest.mark.parametrize(
+        "exc",
+        [
+            freighter.RequestTooLarge("too large", 4_194_305, 4_194_304),
+            freighter.RequestTooLarge("refused as too large"),
+        ],
+        ids=["client refusal", "http 413"],
+    )
+    def test_request_too_large(
+        self, registry: Registry, exc: freighter.RequestTooLarge
+    ) -> None:
+        """Should decode an encoded RequestTooLarge with its message and sizes."""
+        decoded = registry.decode(registry.encode(exc))
+        assert isinstance(decoded, freighter.RequestTooLarge)
+        assert str(decoded) == str(exc)
+        assert decoded.size == exc.size
+        assert decoded.limit == exc.limit
+
     def test_http_status(self, registry: Registry) -> None:
         """Should decode an encoded HTTPStatusError with its message and status."""
         pld = registry.encode(freighter.HTTPStatusError("too large", 413))
@@ -83,3 +106,49 @@ class TestRoundTrip:
         exc = registry.decode(pld)
         assert isinstance(exc, freighter.Interrupted)
         assert str(exc) == "server stopped"
+
+
+_COPIED = [
+    freighter.Unreachable(target="http://localhost:9090", message="refused"),
+    freighter.NoTLS(target="http://localhost:9090", message="no TLS"),
+    freighter.HTTPStatusError("[freighter] HTTP 502 from /x: Bad Gateway", 502),
+    freighter.RequestTooLarge("too large", 4_194_305, 4_194_304),
+    freighter.RequestTooLarge("refused as too large"),
+]
+_COPIED_IDS = [
+    "unreachable",
+    "no tls",
+    "http status",
+    "request too large",
+    "request too large for http 413",
+]
+
+
+def _raise(exc: Exception) -> None:
+    raise exc
+
+
+def _same(got: object, want: Exception) -> None:
+    assert type(got) is type(want)
+    assert str(got) == str(want)
+    assert vars(got) == vars(want)
+
+
+@pytest.mark.parametrize("exc", _COPIED, ids=_COPIED_IDS)
+class TestCopy:
+    @pytest.mark.parametrize(
+        "copied",
+        [lambda e: pickle.loads(pickle.dumps(e)), copy.copy, copy.deepcopy],
+        ids=["pickle", "copy", "deepcopy"],
+    )
+    def test_copy(self, exc: Exception, copied: Callable[[Exception], object]) -> None:
+        """Should copy the exception with its type, message, and fields."""
+        _same(copied(exc), exc)
+
+    def test_process_pool(self, exc: Exception) -> None:
+        """Should raise the exception that a process of a pool raises, with its
+        fields."""
+        with ProcessPoolExecutor(max_workers=1) as pool:
+            with pytest.raises(type(exc)) as raised:
+                pool.submit(_raise, exc).result()
+        _same(raised.value, exc)

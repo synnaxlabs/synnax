@@ -283,9 +283,9 @@ var _ = Describe("Router", func() {
 			),
 		)
 
-		// The TypeScript and Python clients refuse an import file larger than this
-		// default before they send it: MAX_IMPORT_SIZE in
-		// client/ts/src/impact/client.ts and client/py/synnax/impact/client.py.
+		// The TypeScript and Python HTTP clients refuse a body larger than this default
+		// before they send it: REQUEST_SIZE_LIMIT in freighter/ts/src/http.ts and
+		// freighter/py/freighter/http.py.
 		DescribeTable("should read a body of at most 4 MiB by default",
 			func(size int, declared bool, status int) {
 				router := MustSucceed(fhttp.NewRouter(

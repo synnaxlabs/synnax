@@ -182,7 +182,7 @@ def status_server(host: str, request: pytest.FixtureRequest) -> Generator[URL]:
         yield url
 
 
-@pytest.mark.parametrize("status_server", [413, 500], indirect=True)
+@pytest.mark.parametrize("status_server", [500], indirect=True)
 class TestStatus:
     def test_send(self, status_server: URL, request: pytest.FixtureRequest) -> None:
         """Should raise HTTPStatusError with the status of an answer that holds no
@@ -202,6 +202,78 @@ class TestStatus:
         with pytest.raises(freighter.HTTPStatusError) as exc:
             client.upload("/upload", path, Message)
         assert exc.value.status == request.node.callspec.params["status_server"]
+
+
+@pytest.mark.parametrize("status_server", [413], indirect=True)
+class TestContentTooLarge:
+    def test_send(self, status_server: URL) -> None:
+        """Should raise RequestTooLarge with no sizes for an HTTP 413."""
+        client = create_http_client(status_server)
+        with pytest.raises(freighter.RequestTooLarge) as exc:
+            client.send("/echo", Message(id=1, message="hello"), Message)
+        assert str(exc.value) == (
+            f"[freighter] {status_server.child('/echo').stringify()} refused the "
+            "request as too large: HTTP 413"
+        )
+        assert exc.value.size is None
+        assert exc.value.limit is None
+
+    def test_upload(self, status_server: URL, tmp_path: Path) -> None:
+        """Should raise RequestTooLarge with no sizes for an HTTP 413 to an
+        upload."""
+        client = create_http_client(status_server)
+        path = tmp_path / "file.json"
+        path.write_text("{}", encoding="utf-8")
+        with pytest.raises(freighter.RequestTooLarge) as exc:
+            client.upload("/upload", path, Message)
+        assert exc.value.size is None
+
+
+def _padded(size: int) -> Message:
+    """Returns the message whose JSON body has size bytes."""
+    empty = len(JSONCodec().encode(Message(id=1, message="")))
+    return Message(id=1, message="a" * (size - empty))
+
+
+class TestRequestSize:
+    def test_send_the_limit(self, client: HTTPClient, tmp_path: Path) -> None:
+        """Should send a body of exactly REQUEST_SIZE_LIMIT bytes."""
+        msg = _padded(freighter.REQUEST_SIZE_LIMIT)
+        body = JSONCodec().encode(msg)
+        assert len(body) == freighter.REQUEST_SIZE_LIMIT
+        assert client.send("/echo", msg, Message) == Message(id=2, message=msg.message)
+        path = tmp_path / "file.json"
+        path.write_bytes(body)
+        res = client.upload("/echo", path, Message)
+        assert res == Message(id=2, message=msg.message)
+
+    def test_refuse_one_byte_more(self, host: str, tmp_path: Path) -> None:
+        """Should refuse a body one byte larger than REQUEST_SIZE_LIMIT before it
+        sends it."""
+        size = freighter.REQUEST_SIZE_LIMIT + 1
+        msg = _padded(size)
+        path = tmp_path / "file.json"
+        path.write_bytes(JSONCodec().encode(msg))
+        assert path.stat().st_size == size
+        res = b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        with _answering(host, res) as (url, received):
+            client = create_http_client(url)
+            target = url.child("/echo").stringify()
+            sends: list[Callable[[], Message]] = [
+                lambda: client.send("/echo", msg, Message),
+                lambda: client.upload("/echo", path, Message),
+            ]
+            for send in sends:
+                with pytest.raises(freighter.RequestTooLarge) as exc:
+                    send()
+                assert str(exc.value).startswith(f"[freighter] the request to {target}")
+                assert str(exc.value).endswith(
+                    f" has {size} bytes, and the client sends at most "
+                    f"{freighter.REQUEST_SIZE_LIMIT}"
+                )
+                assert exc.value.size == size
+                assert exc.value.limit == freighter.REQUEST_SIZE_LIMIT
+            assert received == []
 
 
 class TestInterrupted:

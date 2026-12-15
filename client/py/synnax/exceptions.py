@@ -165,7 +165,7 @@ class RouteError(Error):
 
 class TooLargeError(ValidationError):
     """Raised when a request is larger than the Core takes: by the client before it
-    sends the request, or for the Core's HTTP 413.
+    sends the request, or for an HTTP 413 from the Core or a proxy on the way.
     """
 
     TYPE = _FREIGHTER_EXCEPTION_PREFIX + "validation.too_large"

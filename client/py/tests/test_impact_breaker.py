@@ -17,7 +17,7 @@ from typing import override
 import pytest
 
 import synnax as sy
-from freighter import HTTPClient, HTTPStatusError
+from freighter import REQUEST_SIZE_LIMIT, HTTPClient, RequestTooLarge
 from freighter.url import URL
 from synnax.exceptions import create_registry
 from x.codec import JSONCodec
@@ -127,13 +127,37 @@ def test_raise_a_validation_error_for_two_picks_on_one_record(core: FakeCore) ->
 def test_raise_too_large_for_the_core_http_413(
     core: FakeCore, send: Callable[[sy.impact.Client], object]
 ) -> None:
-    """Should raise a TooLargeError caused by the Core's HTTP 413 for a change"""
+    """Should raise a TooLargeError caused by the HTTP 413 for a change"""
     core.replies.append((413, ""))
+    with pytest.raises(
+        sy.TooLargeError,
+        match=r"^the Core or a proxy on the way refused the change as too large$",
+    ) as exc:
+        send(core.client)
+    assert isinstance(exc.value.__cause__, RequestTooLarge)
+    assert exc.value.__cause__.size is None
+    assert len(core.sent) == 1
+
+
+_LARGE = sy.impact.rename_channel(1048577, "a" * REQUEST_SIZE_LIMIT)
+
+
+@pytest.mark.impact
+@pytest.mark.parametrize(
+    "send",
+    [lambda c: c.plan(_LARGE), lambda c: c.apply(_LARGE)],
+    ids=["plan", "apply"],
+)
+def test_raise_too_large_before_a_send_of_a_large_change(
+    core: FakeCore, send: Callable[[sy.impact.Client], object]
+) -> None:
+    """Should raise a TooLargeError before it sends a change larger than the Core
+    takes"""
     with pytest.raises(
         sy.TooLargeError,
         match=r"^the change is larger than the Core takes in one request$",
     ) as exc:
         send(core.client)
-    assert isinstance(exc.value.__cause__, HTTPStatusError)
-    assert exc.value.__cause__.status == 413
-    assert len(core.sent) == 1
+    assert isinstance(exc.value.__cause__, RequestTooLarge)
+    assert exc.value.__cause__.limit == REQUEST_SIZE_LIMIT
+    assert core.sent == []

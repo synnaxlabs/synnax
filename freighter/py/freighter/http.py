@@ -7,6 +7,7 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import io
 import json
 import os
 import pathlib
@@ -21,13 +22,44 @@ from urllib3.exceptions import MaxRetryError, ProtocolError, ReadTimeoutError
 from urllib3.response import BaseHTTPResponse
 
 from freighter.context import Context
-from freighter.exceptions import HTTPStatusError, Timeout, Unreachable
+from freighter.exceptions import (
+    HTTPStatusError,
+    RequestTooLarge,
+    Timeout,
+    Unreachable,
+)
 from freighter.proxy import resolve
 from freighter.transport import RQ, RS, MiddlewareCollector
 from freighter.url import URL
 from x.codec import Codec
 from x.exceptions import ExceptionPayload, Registry
 from x.fs import FilePath, stream_to_file
+
+REQUEST_SIZE_LIMIT = 4 << 20
+"""The largest request body in bytes that an HTTPClient sends. It is the default
+RequestSizeLimit of Freighter's Go router (freighter/go/http/router.go:95), which the
+spec "should read a body of at most 4 MiB by default" in
+freighter/go/http/router_test.go pins. The router answers a larger body with HTTP 413.
+A body of another kind than bytes or a file goes out, since its size is unknown until
+it is sent."""
+
+_CONTENT_TOO_LARGE = 413
+
+
+def _body_size(body: bytes | IO[bytes] | Iterable[bytes] | None) -> int | None:
+    """Returns the size in bytes of what is left of body, or None when it is not bytes
+    or a file."""
+    if body is None:
+        return 0
+    if isinstance(body, bytes):
+        return len(body)
+    if not isinstance(body, io.IOBase):
+        return None
+    try:
+        return os.fstat(body.fileno()).st_size - body.tell()
+    except OSError:
+        return None
+
 
 _FILE_CONTENT_TYPES: dict[str, str] = {
     "json": "application/json",
@@ -296,6 +328,14 @@ class HTTPClient(MiddlewareCollector):
         pass Retry(total=0) to disable retries. Never pass False: urllib3 then raises
         the raw connection error instead of MaxRetryError.
         """
+        size = _body_size(body)
+        if size is not None and size > REQUEST_SIZE_LIMIT:
+            raise RequestTooLarge(
+                f"[freighter] the request to {url} has {size} bytes, and the client "
+                f"sends at most {REQUEST_SIZE_LIMIT}",
+                size,
+                REQUEST_SIZE_LIMIT,
+            )
         out_ctx = Context(protocol=self._endpoint.protocol, target=url, role="client")
         headers = {"Content-Type": content_type, "Accept": accept, **ctx.params}
         try:
@@ -318,11 +358,18 @@ class HTTPClient(MiddlewareCollector):
         if not 200 <= http_res.status < 300:
             try:
                 # A target encodes an error in a 400. An answer of another status that
-                # holds no error, such as the bare 413 of a body that is too large,
-                # gives its status.
-                status = HTTPStatusError(
-                    f"[freighter] HTTP {http_res.status} from {url}: {http_res.reason}",
-                    http_res.status,
+                # holds no error gives its status, and a 413 says that the body is
+                # larger than the target takes.
+                status: Exception = (
+                    RequestTooLarge(
+                        f"[freighter] {url} refused the request as too large: HTTP 413"
+                    )
+                    if http_res.status == _CONTENT_TOO_LARGE
+                    else HTTPStatusError(
+                        f"[freighter] HTTP {http_res.status} from {url}: "
+                        f"{http_res.reason}",
+                        http_res.status,
+                    )
                 )
                 try:
                     payload = self._codec.decode(http_res.data, ExceptionPayload)

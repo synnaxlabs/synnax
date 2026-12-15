@@ -16,6 +16,7 @@ import {
   type project,
 } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { REQUEST_SIZE_LIMIT } from "@synnaxlabs/freighter";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
@@ -255,7 +256,7 @@ describe("import through the change dialog", () => {
 
   it("should say that a file is larger than the Core takes, with no Try again", async () => {
     const proj = await createProject();
-    const text = `${" ".repeat(impact.MAX_IMPORT_SIZE)}${logFile([])}`;
+    const text = `${" ".repeat(REQUEST_SIZE_LIMIT)}${logFile([])}`;
     await pickFiles(client, proj, [{ name: "Large.json", text }]);
     const dialog = await screen.findByRole("dialog");
     await within(dialog).findByText("Failed to import Large.json");

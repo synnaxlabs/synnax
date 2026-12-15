@@ -10,7 +10,7 @@
 import {
   type FileOptions,
   type FileTransport,
-  HTTPStatusError,
+  RequestTooLarge,
   type UnaryClient,
 } from "@synnaxlabs/freighter";
 import { caseconv, errors } from "@synnaxlabs/x";
@@ -64,34 +64,34 @@ export interface ApplyOptions extends PlanOptions {
  */
 export const MAX_IMPORT_PICKS = 2_000;
 
+// subject is what the body of a request holds: the change, or the file of an import,
+// which is the whole body.
+type Subject = "change" | "file";
+
+const tooLargeOf = (subject: Subject, { size, limit }: RequestTooLarge): string => {
+  if (size == null || limit == null)
+    return `the Core or a proxy on the way refused the ${subject} as too large`;
+  if (subject === "change")
+    return "the change is larger than the Core takes in one request";
+  return (
+    `the file has ${size.toLocaleString("en-US")} bytes, and an import takes at most ` +
+    `${limit.toLocaleString("en-US")}`
+  );
+};
+
 /**
- * The largest file in bytes that the plan or apply of an import sends. The file is the
- * whole body of the request, and the Core takes the body that `RequestSizeLimit` of
- * Freighter's HTTP router (freighter/go/http/router.go) allows: 4 MiB by default.
+ * Returns what send returns, and throws a {@link TooLargeError} that names subject
+ * when the request is larger than the Core or a proxy on the way takes.
  */
-export const MAX_IMPORT_SIZE = 4 * 1024 * 1024;
-
-const HTTP_PAYLOAD_TOO_LARGE = 413;
-
-const tooLargeOf = (size: number): string =>
-  `the file has ${size.toLocaleString("en-US")} bytes, and an import takes at most ` +
-  `${MAX_IMPORT_SIZE.toLocaleString("en-US")}`;
-
-/**
- * Returns what send returns, and throws a {@link TooLargeError} with message for the
- * Core's HTTP 413.
- */
-const sizeChecked = async <T>(send: () => Promise<T>, message: string): Promise<T> => {
+const sizeChecked = async <T>(send: () => Promise<T>, subject: Subject): Promise<T> => {
   try {
     return await send();
   } catch (e) {
-    if (e instanceof HTTPStatusError && e.status === HTTP_PAYLOAD_TOO_LARGE)
-      throw new TooLargeError(message, { cause: e });
+    if (e instanceof RequestTooLarge)
+      throw new TooLargeError(tooLargeOf(subject, e), { cause: e });
     throw errors.fromUnknown(e);
   }
 };
-
-const TOO_LARGE_CHANGE = "the change is larger than the Core takes in one request";
 
 const wirePicks = (picks: Pick[] = []): Record<string, Effect> => {
   const byRecord: Record<string, Effect> = {};
@@ -142,10 +142,10 @@ export class Client {
    * entry for each record, and the token that {@link Client.apply} checks. A delete
    * pick on a channel adds the records that hold it. Writes nothing. Throws a
    * {@link ValidationError} when two picks name one record, or an import has more than
-   * {@link MAX_IMPORT_PICKS} picks, a {@link TooLargeError} when the file of an import
-   * is larger than {@link MAX_IMPORT_SIZE} or the Core takes no request this large,
-   * and an `AccessDeniedError` that names no record when the plan holds a record that
-   * the caller cannot retrieve.
+   * {@link MAX_IMPORT_PICKS} picks, a {@link TooLargeError} when the request is larger
+   * than Freighter's `REQUEST_SIZE_LIMIT`, before it sends it, or the Core or a proxy
+   * on the way refuses it as too large, and an `AccessDeniedError` that names no record
+   * when the plan holds a record that the caller cannot retrieve.
    */
   async plan(
     change: Change | ImportChange,
@@ -168,7 +168,7 @@ export class Client {
           planRequestZ,
           responseZ,
         ),
-      TOO_LARGE_CHANGE,
+      "change",
     );
     return res.plan;
   }
@@ -179,10 +179,11 @@ export class Client {
    * write when the plan is no longer the one that the token names. It makes one
    * attempt, so a caller waits for at most one request. Throws a
    * {@link ValidationError} when two picks name one record, or an import has more than
-   * {@link MAX_IMPORT_PICKS} picks, a {@link TooLargeError} when the file of an import
-   * is larger than {@link MAX_IMPORT_SIZE} or the Core takes no request this large,
-   * and an `AccessDeniedError` that names no record, and writes nothing, when the plan
-   * holds a record that the caller cannot retrieve.
+   * {@link MAX_IMPORT_PICKS} picks, a {@link TooLargeError} when the request is larger
+   * than Freighter's `REQUEST_SIZE_LIMIT`, before it sends it, or the Core or a proxy
+   * on the way refuses it as too large, and an `AccessDeniedError` that names no
+   * record, and writes nothing, when the plan holds a record that the caller cannot
+   * retrieve.
    */
   async apply(
     change: Change | ImportChange,
@@ -205,25 +206,20 @@ export class Client {
           applyRequestZ,
           responseZ,
         ),
-      TOO_LARGE_CHANGE,
+      "change",
     );
     return res.plan;
   }
 
-  /**
-   * Uploads file to target with options and returns the plan of the response. It
-   * sends no file larger than {@link MAX_IMPORT_SIZE}.
-   */
+  /** Uploads file to target with options and returns the plan of the response. */
   private async upload(
     target: string,
     file: Blob | Uint8Array<ArrayBuffer>,
     options: FileOptions,
   ): Promise<Plan> {
-    const size = file instanceof Blob ? file.size : file.byteLength;
-    if (size > MAX_IMPORT_SIZE) throw new TooLargeError(tooLargeOf(size));
     const res = await sizeChecked(
       async () => await this.file.upload(target, file, options, responseZ),
-      tooLargeOf(size),
+      "file",
     );
     return res.plan;
   }

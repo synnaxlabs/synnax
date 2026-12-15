@@ -14,6 +14,7 @@ import {
   EOF,
   HTTPClient,
   HTTPStatusError,
+  RequestTooLarge,
   Interrupted,
   KeyExchangeRefused,
   NoTLS,
@@ -64,6 +65,23 @@ describe("errors", () => {
     expect(decoded).toBeInstanceOf(error.constructor);
     expect(decoded?.message).toEqual(error.message);
   });
+
+  test.each([
+    ["a client refusal", { size: 4_194_305, limit: 4_194_304 }],
+    ["an HTTP 413", {}],
+  ])(
+    "encoding and decoding a request that is too large keeps %s",
+    (_, sizes: { size?: number; limit?: number }) => {
+      const error = new RequestTooLarge("[freighter] too large", sizes);
+      const decoded = errors.decode(errors.encode(error));
+      expect(decoded).toBeInstanceOf(RequestTooLarge);
+      expect(decoded).toMatchObject({
+        message: error.message,
+        size: sizes.size,
+        limit: sizes.limit,
+      });
+    },
+  );
 
   test("encoding and decoding an HTTP status keeps the status and the message", () => {
     const error = new HTTPStatusError("[freighter] HTTP 413 from /x: Too Large", 413);

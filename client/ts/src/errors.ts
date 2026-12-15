@@ -26,7 +26,7 @@ export class ValidationError extends /* @__PURE__ */ SynnaxError.sub("validation
 
 /**
  * Thrown when a request is larger than the Core takes: by the client before it sends
- * the request, or for the Core's HTTP 413.
+ * the request, or for an HTTP 413 from the Core or a proxy on the way.
  */
 export class TooLargeError extends /* @__PURE__ */ ValidationError.sub("too_large") {}
 

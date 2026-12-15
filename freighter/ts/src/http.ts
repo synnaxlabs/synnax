@@ -28,6 +28,7 @@ import {
   HTTPStatusError,
   NoTLS,
   registerErrors,
+  RequestTooLarge,
   RequiresTLS,
   Timeout,
   Unreachable,
@@ -164,6 +165,24 @@ const isRedirect = ({ type, status }: FetchResponse): boolean =>
   type === "opaqueredirect" || (status >= 300 && status < 400);
 
 const HTTP_STATUS_BAD_REQUEST = 400;
+const HTTP_STATUS_CONTENT_TOO_LARGE = 413;
+
+/**
+ * The largest request body in bytes that an {@link HTTPClient} sends. It is the default
+ * `RequestSizeLimit` of Freighter's Go router (freighter/go/http/router.go:95), which
+ * the spec "should read a body of at most 4 MiB by default" in
+ * freighter/go/http/router_test.go pins. The router answers a larger body with HTTP
+ * 413. A stream body goes out, since its size is unknown until it is sent.
+ */
+export const REQUEST_SIZE_LIMIT = 4 * 1024 * 1024;
+
+// sizeOf returns the size in bytes of body, or null for a stream.
+const sizeOf = (body: FetchInit["body"]): number | null => {
+  if (body == null) return 0;
+  if (body instanceof Blob) return body.size;
+  if (body instanceof ReadableStream) return null;
+  return body.byteLength;
+};
 
 const DEFAULT_TIMEOUT = TimeSpan.seconds(60);
 
@@ -296,6 +315,8 @@ export class HTTPClient
    * cause is an UntrustedCertificate when the runtime does not trust the certificate.
    * @throws {KeyExchangeRefused} in Node with OpenSSL before 3.5, if a Core in cnsa2
    * mode refuses the handshake.
+   * @throws {RequestTooLarge} if the body is larger than {@link REQUEST_SIZE_LIMIT},
+   * before it sends the request, or if the target answers HTTP 413.
    */
   async send<RQ extends z.ZodType, RS extends z.ZodType = RQ>(
     target: string,
@@ -462,6 +483,13 @@ export class HTTPClient
         throw await cast(e, false);
       }
     };
+    const size = sizeOf(request.body);
+    if (size != null && size > REQUEST_SIZE_LIMIT)
+      throw new RequestTooLarge(
+        `[freighter] the request to ${url.toString()} has ${size} bytes, and the ` +
+          `client sends at most ${REQUEST_SIZE_LIMIT}`,
+        { size, limit: REQUEST_SIZE_LIMIT },
+      );
     const res = await send(!(request.body instanceof ReadableStream));
     // The connection can fail after the headers arrive, while the body is read.
     return {
@@ -550,6 +578,10 @@ export class HTTPClient
       new HTTPStatusError(
         `[freighter] HTTP ${httpRes.status} from ${target}: ${httpRes.statusText}`,
         httpRes.status,
+      );
+    if (httpRes.status === HTTP_STATUS_CONTENT_TOO_LARGE)
+      return new RequestTooLarge(
+        `[freighter] ${target} refused the request as too large: HTTP 413`,
       );
     if (httpRes.status !== HTTP_STATUS_BAD_REQUEST) return statusError();
     let decoded: Error | null;
