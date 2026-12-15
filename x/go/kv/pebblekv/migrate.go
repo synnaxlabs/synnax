@@ -87,6 +87,15 @@ func Migrate(dirname string, ins alamos.Instrumentation) error {
 	if err != nil {
 		return err
 	}
+	// pebble.Open leaks a handle on dirname when it refuses a newer format, and an
+	// open handle stops the removal of dirname on Windows.
+	if uint64(format) > uint64(pebble.FormatNewest) {
+		return errors.Newf(
+			"pebble: database %q written in unknown format major version %d",
+			dirname,
+			format,
+		)
+	}
 	log := NewLogger(ins)
 	ev1 := pebblev1.MakeLoggingEventListener(log)
 	if uint64(format) < uint64(pebble.FormatMinSupported) {
