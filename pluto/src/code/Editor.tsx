@@ -300,6 +300,8 @@ const findEditor = (
   id: resource.ID,
 ): Monaco.editor.ICodeEditor | undefined =>
   monaco.editor.getEditors().find((editor) => {
+    // An editor that is not in the document is in a view that is not shown.
+    if (!editor.getContainerDomNode().isConnected) return false;
     const uri = editor.getModel()?.uri;
     const res = uri == null ? null : parseResource(uri);
     return res != null && resource.idsEqual(res, id);

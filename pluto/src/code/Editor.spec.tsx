@@ -151,7 +151,7 @@ interface Marker {
   code?: string | { value: string; target: string };
 }
 
-const createFakeEditor = (model: FakeModel) => {
+const createFakeEditor = (model: FakeModel, container: HTMLElement) => {
   const content = makeEmitter<{ changes: unknown[] }>();
   const contextMenu = makeEmitter<{
     event: {
@@ -173,6 +173,7 @@ const createFakeEditor = (model: FakeModel) => {
   const editor = {
     getModel: () => model,
     getDomNode: () => domNode,
+    getContainerDomNode: () => container,
     // Renders a marker row for each detail, as monaco's hover does. A marker with no
     // source and no code has no detail.
     showHover: (...details: (string | null)[]): HTMLElement[] =>
@@ -247,7 +248,7 @@ const createFakeMonaco = () => {
       ) => {
         const model =
           options.model ?? createFakeModel(options.value ?? "", options.language ?? "");
-        const ed = createFakeEditor(model);
+        const ed = createFakeEditor(model, container);
         (ed as FakeEditor & { options: unknown }).options = options;
         // Monaco holds keyboard focus in a hidden textarea inside the container.
         lastInputArea = document.createElement("textarea");
@@ -764,6 +765,23 @@ describe("Editor", () => {
       expect(target.revealRangeInCenter).toHaveBeenCalledExactlyOnceWith(DEFINITION);
       expect(target.focus).toHaveBeenCalledOnce();
       expect(source.getSelection()).toBeNull();
+    });
+
+    it("should show the definition in the new editor when the open one is out of the document", () => {
+      const runFrames = stubFrames();
+      renderEditor({ openResource: vi.fn() });
+      const source = monaco.editorInstance;
+      const { container } = renderEditor({ resource: MODULE, isModule: true });
+      const hidden = monaco.editorInstance;
+      container.remove();
+      monaco.openCodeEditor(source, moduleURI(), DEFINITION);
+      renderEditor({ resource: MODULE, isModule: true });
+      const target = monaco.editorInstance;
+      runFrames();
+      expect(hidden.getSelection()).toBeNull();
+      expect(hidden.focus).not.toHaveBeenCalled();
+      expect(target.getSelection()).toEqual(DEFINITION);
+      expect(target.focus).toHaveBeenCalledOnce();
     });
 
     it("should show the definition once the editor of the record opens", () => {

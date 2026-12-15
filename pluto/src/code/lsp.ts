@@ -165,7 +165,7 @@ export interface LSPClientHandle {
 
 // Monaco links a name to its definition only once it reads the text at the target, and
 // it reads only models. Targets keeps a model for each stored record that a definition
-// names and no editor holds.
+// names. An editor of that record does not serve, because its model has another URI.
 interface Targets {
   /** Makes the model of each URI hold the current text of its record. */
   load: (uris: string[]) => Promise<void>;
@@ -181,11 +181,9 @@ const createTargets = (
   const loadOne = async (raw: string): Promise<void> => {
     const uri = monaco.Uri.parse(raw);
     const id = parseResource(uri);
-    // A model that is not in models belongs to an editor.
-    const held = (): boolean => !models.has(raw) && monaco.editor.getModel(uri) != null;
-    if (id == null || held()) return;
+    if (id == null) return;
     const text = await read(id);
-    if (text == null || disposed || held()) return;
+    if (text == null || disposed) return;
     const model = models.get(raw);
     if (model == null)
       // The language client sends each model of its language to the server.

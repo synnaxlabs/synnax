@@ -13,7 +13,7 @@ import { resource, type status } from "@synnaxlabs/client";
 import { context } from "@synnaxlabs/lyra/context";
 import { useAsyncEffect } from "@synnaxlabs/lyra/hooks";
 import { Status } from "@synnaxlabs/lyra/status";
-import { errors, TimeSpan } from "@synnaxlabs/x";
+import { errors, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import {
   type PropsWithChildren,
   type ReactElement,
@@ -163,10 +163,18 @@ const doInitialize = async (
 
 /** Reveals keeps the range that the editor of a stored record shows once it opens. */
 export interface Reveals {
-  /** Keeps the range for the next editor of the record. */
+  /** Keeps the range for an editor of the record that opens soon. */
   defer: (id: resource.ID, range: monacoT.IRange) => void;
-  /** Removes and returns the range kept for the record. */
+  /** Removes the range kept for the record, and returns it unless it is too old. */
   take: (id: resource.ID) => monacoT.IRange | undefined;
+}
+
+// A tab that never opens leaves its range, so a range is good only for this long.
+const REVEAL_LIMIT = TimeSpan.seconds(5);
+
+interface Reveal {
+  range: monacoT.IRange;
+  kept: TimeStamp;
 }
 
 interface ContextValue {
@@ -222,7 +230,7 @@ export const Provider = ({
   const [keybindings, setKeybindings] = useState<IKeybindingService | null>(null);
   const initRef = useRef<Promise<Monaco> | null>(null);
   const failedRef = useRef(false);
-  const revealsRef = useRef(new Map<string, monacoT.IRange>());
+  const revealsRef = useRef(new Map<string, Reveal>());
   const addStatus = Status.useAdder();
   const handleError = Status.useErrorHandler();
 
@@ -265,12 +273,18 @@ export const Provider = ({
   const getLanguage = (name: string) => languageMap.get(name);
 
   const reveals: Reveals = {
-    defer: (id, range) => void revealsRef.current.set(resource.idToString(id), range),
+    defer: (id, range) =>
+      void revealsRef.current.set(resource.idToString(id), {
+        range,
+        kept: TimeStamp.now(),
+      }),
     take: (id) => {
       const key = resource.idToString(id);
-      const range = revealsRef.current.get(key);
+      const reveal = revealsRef.current.get(key);
       revealsRef.current.delete(key);
-      return range;
+      if (reveal == null || TimeStamp.since(reveal.kept).greaterThan(REVEAL_LIMIT))
+        return undefined;
+      return reveal.range;
     },
   };
 

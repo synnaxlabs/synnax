@@ -273,14 +273,14 @@ describe("useLanguageServer", () => {
       expect(monaco.models.get(MODULE)?.value).toEqual("export stage vent {}");
     });
 
-    it("should leave a document that an editor holds", async () => {
+    it("should keep the text of a record that an editor holds too", async () => {
       const monaco = createFakeMonaco();
-      monaco.editor.createModel("start_cmd => hold", "arc", parseURI(MODULE));
-      const readResource = vi.fn<ReadResource>(async () => "export stage hold {}");
-      const { define } = await connect(monaco, readResource);
+      const held = `${MODULE}/k3x9?stored`;
+      monaco.editor.createModel("export stage vent {}", "arc", parseURI(held));
+      const { define } = await connect(monaco, async () => "export stage hold {}");
       await define({ uri: parseURI(MODULE) });
-      expect(readResource).not.toHaveBeenCalled();
-      expect(monaco.models.get(MODULE)?.value).toEqual("start_cmd => hold");
+      expect(monaco.models.get(MODULE)?.value).toEqual("export stage hold {}");
+      expect(monaco.models.get(held)?.value).toEqual("export stage vent {}");
     });
 
     it("should read nothing for a target that names no record", async () => {
