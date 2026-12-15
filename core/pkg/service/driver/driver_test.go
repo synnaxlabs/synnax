@@ -2836,7 +2836,7 @@ var _ = Describe("Driver", func() {
 			Expect(d.StopTasks(ctx)).To(MatchError(ContainSubstring(
 				"tasks did not stop: " + t.Key.String(),
 			)))
-			Expect(ctx.Err()).ToNot(HaveOccurred())
+			Expect(ctx.Err()).To(Succeed())
 		}, NodeTimeout(10*time.Second))
 
 		It("should name a task that does not stop before ctx ends", func(
