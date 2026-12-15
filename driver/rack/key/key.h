@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include <cmath>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -49,7 +50,8 @@ struct Config {
             this->retry_max_interval,
             x::telem::SECOND
         );
-        if (!(this->renew_lead > 0 && this->renew_lead < 1))
+        if (std::isnan(this->renew_lead) || this->renew_lead <= 0 ||
+            this->renew_lead >= 1)
             p.field_err("renew_lead", "must be greater than 0 and less than 1");
         if (this->retry_base_interval <= x::telem::TimeSpan(0))
             p.field_err("renew_retry_base_interval", "must be positive");
