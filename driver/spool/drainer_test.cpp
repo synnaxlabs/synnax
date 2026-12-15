@@ -176,6 +176,36 @@ TEST_F(DrainerTest, DropsOnlyTheFramesThatReachStoredData) {
     ASSERT_EQ(drainer->lost().frames, 3);
 }
 
+/// @brief it should drain the next segments after a remove that deleted a segment file
+/// and then failed.
+TEST_F(DrainerTest, DrainsPastASegmentWhoseRemoveFailed) {
+    const auto start = x::telem::Timestamp::now() - x::telem::HOUR;
+    this->write_segment({start});
+    this->write_segment({start + x::telem::SECOND});
+    this->spool = nullptr;
+    auto failed = std::make_shared<std::atomic<bool>>(false);
+    this->spool = ASSERT_NIL_P(
+        Spool::open({
+            .dir = this->dir,
+            .disk = {
+                .remove = [failed](const std::filesystem::path &path) {
+                    if (const auto err = x::fs::remove(path)) return err;
+                    if (path.extension() != ".seg" || failed->exchange(true))
+                        return x::errors::NIL;
+                    return x::errors::Error(
+                        x::fs::FS_ERROR,
+                        "failed to sync directory"
+                    );
+                },
+            },
+        })
+    );
+    const auto drainer = this->drainer();
+    ASSERT_EVENTUALLY_TRUE(this->spool->segments().empty());
+    ASSERT_TRUE(failed->load());
+    ASSERT_EQ(drainer->lost().frames, 0);
+}
+
 /// @brief it should delete and count a segment of another cluster.
 TEST_F(DrainerTest, DeletesASegmentOfAnotherCluster) {
     this->write_segment({x::telem::Timestamp::now()}, x::uuid::create());
