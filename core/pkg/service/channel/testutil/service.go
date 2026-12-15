@@ -13,6 +13,7 @@ import (
 	"context"
 
 	"github.com/onsi/ginkgo/v2"
+	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
@@ -37,5 +38,15 @@ func OpenService(
 		HostKey: node.Identity.HostKey,
 		Status:  status,
 		Group:   groups,
+	}))
+}
+
+// OpenGroups opens a group service on db with the folder name rules of channels. The
+// service closes when the spec or the container ends.
+func OpenGroups(ctx context.Context, db *gorp.DB) *group.Service {
+	ginkgo.GinkgoHelper()
+	return xtestutil.MustOpen(group.OpenService(ctx, group.ServiceConfig{
+		DB:        db,
+		NameRules: NameRules(),
 	}))
 }
