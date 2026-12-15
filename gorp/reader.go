@@ -34,8 +34,7 @@ type Reader[K Key, E Entry[K]] struct {
 }
 
 // WrapReader wraps the given Snapshot to provide a strongly typed Reader. It panics
-// when
-// E is not a pointer type.
+// when E is not a pointer type.
 func WrapReader[K Key, E Entry[K]](snap Snapshot) Reader[K, E] {
 	return wrapReader[K, E](snap, nil)
 }
@@ -43,10 +42,11 @@ func WrapReader[K Key, E Entry[K]](snap Snapshot) Reader[K, E] {
 // wrapReader constructs a Reader that decodes keys under prefix. A nil prefix falls
 // back to the prefix of E's table.
 func wrapReader[K Key, E Entry[K]](snap Snapshot, prefix []byte) Reader[K, E] {
+	// Only a table gives a prefix, and OpenTable checked its E.
 	if prefix == nil {
+		mustBePointer[E]()
 		prefix = key.Prefix[E]()
 	}
-	mustBePointer[E]()
 	return Reader[K, E]{snap: snap, keyCodec: key.NewCodec[K](prefix)}
 }
 

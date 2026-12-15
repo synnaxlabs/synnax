@@ -70,8 +70,9 @@ func wrapWriter[K Key, E Entry[K]](
 	prefix []byte,
 	indexes []Index[K, E],
 ) Writer[K, E] {
-	mustBePointer[E]()
+	// Only a table gives a prefix, and OpenTable checked its E.
 	if prefix == nil {
+		mustBePointer[E]()
 		prefix = key.Prefix[E]()
 	}
 	if name == "" {

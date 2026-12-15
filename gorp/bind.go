@@ -311,9 +311,9 @@ func (s *sink[K, E]) decode(d encoding.Decoder, data []byte) (E, error) {
 func (s *sink[K, E]) pointee() E {
 	if s.slot.IsValid() {
 		s.slot.SetZero()
-	} else {
-		s.slot = s.nextSlot()
+		return s.scratch
 	}
+	s.slot = s.nextSlot()
 	e, ok := reflect.TypeAssert[E](s.slot.Addr())
 	if !ok {
 		panic("gorp: a block holds values of a type that E does not point to")
