@@ -48,14 +48,17 @@ const SOURCE: Device.SelectSource = {
   },
 };
 
-/** Selects the Kafka cluster of a task form, and offers one to a form with none. */
-export const { Select, useNoneSelected } = Device.createSelect({
+const select = Device.createSelect({
   source: SOURCE,
   integration: NETWORK,
   emptyContent: EMPTY_CONTENT,
+  resource: kafka.cluster.TYPE_RESOURCE_ID,
   useConnectModal,
   useMultiple,
 });
+
+/** Selects the Kafka cluster of a task form. */
+export const { Select } = select;
 
 const useCluster = (query: { key: kafka.cluster.Key }) => ({
   ...use(query),
@@ -73,6 +76,6 @@ export const wrapTaskForm = (
     use: useCluster,
     resourceID: kafka.cluster.resourceID,
     useConfigure: useConnectModal,
-    useNoneSelected,
+    useNoneSelected: select.useNoneSelected,
     Content,
   });
