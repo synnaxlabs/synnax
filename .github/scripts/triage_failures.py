@@ -42,16 +42,16 @@ a job that the pull request's CI runs. Reads go through the retrying gh_api.sh, 
 write is sent one time.
 
 Slack posts only when a person should act. From a push to main or Nightly, it posts a
-new failure of one test, with the issue it filed; a new job failure with no single
-test; and a known flake with no open issue and no open fix. From any run, it posts a
-known flake whose issue reaches RATE failures in RATE_WINDOW during this sweep. A
-Nightly with only infra faults that the sweep cannot rerun gets one line, one time. It
-does not post a failure in the merge queue, since the queue tells its author, a known
-flake with an open issue below that rate, any other infra fault, a job that an earlier
-successful sweep handled, or a run it could not read. A failure that a digest posted in
-the last REPOST is not posted again. A run with more than one job failure and no single
-test gets one line. When nothing qualifies, it does not post. Each sweep keeps the
-posted failures in an annotation for the next.
+new failure of one test, with the issue it filed; a new job failure with no single test;
+and a known flake with no open issue and no open fix. From any run, it posts a known
+flake whose issue reaches RATE failures in RATE_WINDOW during this sweep. A Nightly with
+only infra faults that the sweep cannot rerun gets one line, one time. It does not post
+a failure in the merge queue, since the queue tells its author, a known flake with an
+open issue below that rate, any other infra fault, a job that an earlier successful
+sweep handled, or a run it could not read. A failure that a digest posted in the last
+REPOST, or RUN_REPOST for a whole Nightly, is not posted again. A run with more than one
+job failure and no single test gets one line. When nothing qualifies, it does not post.
+Each sweep keeps the posted failures in an annotation for the next.
 
 It writes to <out>:
 
@@ -65,8 +65,10 @@ It writes to <out>:
 
 A failed request for one run does not stop the others, and that run does not post.
 The sweep leaves an annotation that lists it, and the next sweeps read it again, up
-to MAX_TRIES sweeps in all. Then the summary lists it as given up. --dry-run makes
-no change on GitHub. Environment: GH_TOKEN and GITHUB_REPOSITORY.
+to MAX_TRIES sweeps in all. Then the summary lists it as given up. But when only the
+rerun request of a failed Nightly still fails in the last of these sweeps, the Nightly
+posts as one that got no rerun. --dry-run makes no change on GitHub. Environment:
+GH_TOKEN and GITHUB_REPOSITORY.
 """
 
 import argparse
@@ -177,7 +179,8 @@ class Failure:
     alert: bool = False
     # The failures in RATE_WINDOW, when they reached RATE in this sweep.
     recent: int = 0
-    # The failures since a digest posted the group in the last REPOST, or 0.
+    # The failures since an earlier digest posted this one, while that post is kept,
+    # or 0.
     repeat: int = 0
 
     @property
@@ -275,7 +278,7 @@ def holds(api: Api, repo: str) -> dict[str, Hold]:
 
 def posted(api: Api, repo: str) -> dict[str, dict[str, Any]]:
     """Returns the failures that digests posted, as the last successful sweep kept
-    them: by the hash of the group, the time of the post and the failures since."""
+    them: by the key that _key returns, the time of the post and the failures since."""
     return _note(api, repo, POSTED) or {}
 
 
@@ -963,14 +966,14 @@ def _groups(shown: list[Failure]) -> list[list[Failure]]:
 @dataclass(kw_only=True)
 class Digest:
     text: str
-    # The failures of each group that text posts for the first time, by the hash of
-    # the group.
+    # The failures of each post that text makes for the first time, by the key that
+    # _key returns.
     sent: dict[str, int]
 
 
 def digest(result: Result, since: datetime, repo_url: str) -> Digest | None:
     """Returns the Slack text of the failures that a person should act on and that no
-    digest posted in the last REPOST, or None when there are none."""
+    earlier digest posted, while that post is kept, or None when there are none."""
     shown = [f for f in result.failures if f.alert and not f.repeat]
     if not shown:
         return None
