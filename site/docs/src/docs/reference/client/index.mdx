@@ -181,8 +181,13 @@ wheels for NumPy and pandas, but Raspberry Pi OS sets pip to also get wheels fro
 [piwheels](https://www.piwheels.org). Piwheels builds wheels only for the Python of each
 Raspberry Pi OS release. On the release based on Debian 13 (Trixie), pip installs the
 client and each of its dependencies from wheels for the system Python 3.13. Use pip in a
-virtual environment, not uv: uv does not read the pip setting that adds piwheels. We do
-not test the client on a 32-bit operating system.
+virtual environment, not uv: uv does not read the pip setting that adds piwheels. If
+`import synnax` fails because `libopenblas.so.0` is missing, run
+`sudo apt install libopenblas0`: the piwheels build of NumPy needs it.
+
+Each night, we install the client from wheels on 32-bit Debian 13 for ARMv7 and run the
+client tests that need no Core. We do not test on Raspberry Pi OS itself, on a Raspberry
+Pi, or on an ARMv6 board, such as the first Raspberry Pi Zero.
 
 The Python client does not support:
 
