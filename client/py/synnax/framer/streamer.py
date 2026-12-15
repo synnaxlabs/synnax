@@ -241,6 +241,7 @@ class AsyncStreamer:
     _stream: AsyncStream[_Request, _Response]
     _client: AsyncStreamClient
     _adapter: ReadFrameAdapter
+    _update_lock: asyncio.Lock
 
     def __init__(
         self,
@@ -256,6 +257,7 @@ class AsyncStreamer:
         self._on_missed = on_missed
         self._client = client
         self._adapter = adapter
+        self._update_lock = asyncio.Lock()
         self._downsample_factor = downsample_factor
         self._throttle_rate = throttle_rate
         self._exclude_groups = exclude_groups or []
@@ -326,17 +328,20 @@ class AsyncStreamer:
         :param channels: The list of channels to stream.
         :raises NotFoundError: If any of the channels in the list are not found.
         """
-        # The retrieve is a blocking request, so it runs off the event loop. The apply
-        # runs on it, so that a concurrent read never sees half an update.
-        self._adapter.apply(await asyncio.to_thread(self._adapter.retrieve, channels))
-        await self._stream.send(
-            _Request(
-                keys=self._adapter.keys,
-                downsample_factor=self._downsample_factor,
-                throttle_rate=self._throttle_rate,
-                exclude_groups=self._exclude_groups,
+        # Overlapping updates take effect in call order.
+        async with self._update_lock:
+            # The retrieve is a blocking request, so it runs off the event loop. The
+            # apply runs on it, so that a concurrent read never sees half an update.
+            found = await asyncio.to_thread(self._adapter.retrieve, channels)
+            self._adapter.apply(found)
+            await self._stream.send(
+                _Request(
+                    keys=self._adapter.keys,
+                    downsample_factor=self._downsample_factor,
+                    throttle_rate=self._throttle_rate,
+                    exclude_groups=self._exclude_groups,
+                )
             )
-        )
 
     async def close_loop(self) -> None:
         """Closes the sending end of the streamer, requiring the caller to process all

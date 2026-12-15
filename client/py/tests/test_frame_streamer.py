@@ -9,6 +9,7 @@
 
 import asyncio
 import logging
+import threading
 import time
 from collections.abc import Iterator, Mapping
 from contextlib import AbstractContextManager
@@ -30,7 +31,7 @@ from freighter import (
     UnaryClient,
 )
 from synnax.channel.retrieve import Retriever
-from synnax.framer.adapter import ReadFrameAdapter
+from synnax.framer.adapter import ReadChannels, ReadFrameAdapter
 from synnax.framer.client import Client as FramerClient
 from synnax.framer.deleter import Deleter
 from synnax.framer.streamer import AsyncStreamer
@@ -736,6 +737,72 @@ class TestAsyncStreamerOptions:
         assert ticks > 10
         opened, updated = (r.model_dump() for r in client.sent)
         assert updated == {**opened, "keys": [1], "missed_requested": False}
+
+    def _block_retrieve(
+        self, s: AsyncStreamer, monkeypatch: pytest.MonkeyPatch
+    ) -> tuple[threading.Event, threading.Event]:
+        """Makes the retrieve of channel 1 wait. Returns an event that is set when it
+        starts, and an event that releases it."""
+        started, release = threading.Event(), threading.Event()
+
+        def retrieve(channels: sy.channel.Params) -> ReadChannels:
+            if channels == 1:
+                started.set()
+                assert release.wait(READ_TIMEOUT)
+            ch = sy.channel.Payload(
+                key=1 if channels == 1 else 2, name="ch", data_type=sy.DataType.FLOAT64
+            )
+            return ReadChannels(lookups=[ch.key], found=[ch], fetched=[ch])
+
+        monkeypatch.setattr(s._adapter, "retrieve", retrieve)
+        return started, release
+
+    async def test_overlapping_updates(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Should apply overlapping updates in call order when the first retrieve is
+        slower."""
+        s, client = await self._open([_EMPTY])
+        started, release = self._block_retrieve(s, monkeypatch)
+        first = asyncio.create_task(s.update_channels(1))
+        assert await asyncio.to_thread(started.wait, READ_TIMEOUT)
+        second = asyncio.create_task(s.update_channels(2))
+        # Gives the second update time to overtake the first.
+        await asyncio.sleep(0.1)
+        release.set()
+        await asyncio.gather(first, second)
+        assert [r.model_dump()["keys"] for r in client.sent] == [[], [1], [2]]
+        assert s._adapter.keys == [2]
+
+    async def test_canceled_update(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Should leave the channels as they are when an update is canceled, and let the
+        next update run."""
+        s, client = await self._open([_EMPTY])
+        started, release = self._block_retrieve(s, monkeypatch)
+        update = asyncio.create_task(s.update_channels(1))
+        assert await asyncio.to_thread(started.wait, READ_TIMEOUT)
+        update.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await update
+        assert s._adapter.keys == []
+        async with asyncio.timeout(READ_TIMEOUT):
+            await s.update_channels(2)
+        release.set()
+        assert [r.model_dump()["keys"] for r in client.sent] == [[], [2]]
+
+    async def test_read_and_close_during_update(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Should read and close while an update waits for its retrieve."""
+        s, _ = await self._open([_EMPTY, _EMPTY])
+        started, release = self._block_retrieve(s, monkeypatch)
+        update = asyncio.create_task(s.update_channels(1))
+        assert await asyncio.to_thread(started.wait, READ_TIMEOUT)
+        async with asyncio.timeout(1):
+            assert await s.read() is not None
+            with pytest.raises(TimeoutError):
+                await s.close(timeout=0.1)
+        assert not update.done()
+        release.set()
+        await update
 
     async def test_read_after_update(self) -> None:
         """Should drop the channels of a frame that the Core sent before it applied the
