@@ -97,6 +97,8 @@ const decoder = new TextDecoder();
 type JSType = "string" | "number" | "bigint" | "boolean";
 
 const checkAsType = (jsType: JSType, dataType: DataType) => {
+  if (jsType === "string" && dataType.equals(DataType.BYTES))
+    throw new Error(`cannot convert series of type ${dataType.toString()} to string`);
   if (jsType === "number" && !dataType.isNumeric)
     throw new Error(`cannot convert series of type ${dataType.toString()} to number`);
   if (jsType === "bigint" && !dataType.usesBigInt)
@@ -111,6 +113,25 @@ const SERIES_DISCRIMINATOR = "sy_x_telem_series";
 // realm, such as the buffer of a BigInt64Array under jsdom.
 const isArrayBuffer = (value: unknown): value is ArrayBuffer =>
   Object.prototype.toString.call(value) === "[object ArrayBuffer]";
+
+const isUint8Array = (value: unknown): value is Uint8Array<ArrayBuffer> =>
+  Object.prototype.toString.call(value) === "[object Uint8Array]";
+
+/** Joins the samples into one buffer, each after its length as a uint32. */
+const encodeVariable = (samples: Uint8Array[]): ArrayBuffer => {
+  const totalBytes = samples.reduce((acc, e) => acc + UINT32_SIZE + e.byteLength, 0);
+  const buf = new ArrayBuffer(totalBytes);
+  const view = new DataView(buf);
+  const bytes = new Uint8Array(buf);
+  let offset = 0;
+  for (const e of samples) {
+    view.setUint32(offset, e.byteLength, true);
+    offset += UINT32_SIZE;
+    bytes.set(e, offset);
+    offset += e.byteLength;
+  }
+  return buf;
+};
 
 /**
  * Series is a strongly typed array of telemetry samples backed by an underlying binary
@@ -200,8 +221,10 @@ export class Series<T extends TelemValue = TelemValue> {
   static readonly z = Series.crudeZ.transform((props) => new Series(props));
   /**
    * Constructs a series from a {@link SeriesParams} object or a crude value: a typed
-   * array, a JS array of numbers, strings, or objects, a single value, an ArrayBuffer,
-   * or another Series (whose properties are copied).
+   * array, a JS array of numbers, strings, byte arrays, or objects, a single value, an
+   * ArrayBuffer, or another Series (whose properties are copied). A Uint8Array or an
+   * ArrayBuffer for a variable length data type holds samples that are already encoded,
+   * so pass one BYTES sample as a list: `[sample]`.
    *
    * @example new Series(new Float32Array([1, 2, 3]))
    * @example new Series({ data: [1, 2, 3], dataType: DataType.FLOAT32 })
@@ -212,7 +235,7 @@ export class Series<T extends TelemValue = TelemValue> {
    * @throws RangeError when an ArrayBuffer's byte length is not a multiple of the
    * data type's density.
    * @throws TypeError when the data type is UUID and a string sample is not a valid
-   * UUID.
+   * UUID, or when the data type is BYTES and a sample is not a Uint8Array.
    */
   constructor(props: SeriesParams | CrudeSeries) {
     if (isCrudeSeries(props)) props = { data: props };
@@ -271,6 +294,7 @@ export class Series<T extends TelemValue = TelemValue> {
         first instanceof TimeSpan
       )
         this.dataType = DataType.TIMESTAMP;
+      else if (isUint8Array(first)) this.dataType = DataType.BYTES;
       else if (typeof first === "object") this.dataType = DataType.JSON;
       else
         throw new Error(
@@ -311,42 +335,20 @@ export class Series<T extends TelemValue = TelemValue> {
       }
       if (this.dataType.equals(DataType.STRING)) {
         this.cachedLength = data_.length;
-        const encoded = (data_ as string[]).map((s) => new TextEncoder().encode(s));
-        const totalBytes = encoded.reduce(
-          (acc, e) => acc + UINT32_SIZE + e.byteLength,
-          0,
+        this._data = encodeVariable(
+          (data_ as string[]).map((s) => new TextEncoder().encode(s)),
         );
-        const buf = new ArrayBuffer(totalBytes);
-        const view = new DataView(buf);
-        const bytes = new Uint8Array(buf);
-        let offset = 0;
-        for (const e of encoded) {
-          view.setUint32(offset, e.byteLength, true);
-          offset += UINT32_SIZE;
-          bytes.set(e, offset);
-          offset += e.byteLength;
-        }
-        this._data = buf;
       } else if (this.dataType.equals(DataType.JSON)) {
         this.cachedLength = data_.length;
-        const encoded = data_.map((d) =>
-          new TextEncoder().encode(binary.JSON_CODEC.encodeString(d)),
+        this._data = encodeVariable(
+          data_.map((d) => new TextEncoder().encode(binary.JSON_CODEC.encodeString(d))),
         );
-        const totalBytes = encoded.reduce(
-          (acc, e) => acc + UINT32_SIZE + e.byteLength,
-          0,
-        );
-        const buf = new ArrayBuffer(totalBytes);
-        const view = new DataView(buf);
-        const bytes = new Uint8Array(buf);
-        let offset = 0;
-        for (const e of encoded) {
-          view.setUint32(offset, e.byteLength, true);
-          offset += UINT32_SIZE;
-          bytes.set(e, offset);
-          offset += e.byteLength;
-        }
-        this._data = buf;
+      } else if (this.dataType.equals(DataType.BYTES)) {
+        const samples = (data_ as unknown[]).filter(isUint8Array);
+        if (samples.length !== data_.length)
+          throw new TypeError("a bytes series accepts only Uint8Array samples");
+        this.cachedLength = samples.length;
+        this._data = encodeVariable(samples);
       } else if (this.dataType.equals(DataType.UUID) && typeof first === "string") {
         const density = this.dataType.density.valueOf();
         const bytes = new Uint8Array(data_.length * density);
@@ -520,7 +522,8 @@ export class Series<T extends TelemValue = TelemValue> {
 
   /**
    * Returns an array of the values in the series as strings. For variable length data
-   * types (like STRING or JSON), this decodes the underlying buffer.
+   * types (like STRING or JSON), this decodes the underlying buffer. A byte of a BYTES
+   * sample that is not valid UTF-8 becomes U+FFFD.
    * @returns An array of string representations of the series values.
    */
   toStrings(): string[] {
@@ -824,9 +827,12 @@ export class Series<T extends TelemValue = TelemValue> {
 
   at(index: number, required: boolean = false): T | undefined {
     if (this.dataType.isVariable) {
+      if (this.dataType.equals(DataType.STRING))
+        return this.atVariable(index, required) as T | undefined;
+      if (this.dataType.equals(DataType.BYTES))
+        return this.bytesAt(index, required)?.slice() as T | undefined;
       const str = this.atVariable(index, required);
       if (str == null) return undefined;
-      if (this.dataType.equals(DataType.STRING)) return str as T;
       return caseconv.snakeToCamel(JSON.parse(str)) as T;
     }
     if (this.dataType.equals(DataType.UUID)) return this.atUUID(index, required) as T;
@@ -874,6 +880,11 @@ export class Series<T extends TelemValue = TelemValue> {
     );
   }
 
+  /**
+   * @returns the sample at the given index as text, to show to a person. A byte of a
+   * BYTES sample that is not valid UTF-8 becomes U+FFFD. Use {@link at} to keep it.
+   * @param required - throws an error if the value is not found.
+   */
   asString(index: number, required: true): string;
 
   asString(index: number, required?: false): string | undefined;
@@ -891,6 +902,15 @@ export class Series<T extends TelemValue = TelemValue> {
   }
 
   private atVariable(index: number, required: boolean): string | undefined {
+    const bytes = this.bytesAt(index, required);
+    return bytes == null ? undefined : decoder.decode(bytes);
+  }
+
+  // Returns a view of the encoded sample, not a copy.
+  private bytesAt(
+    index: number,
+    required: boolean,
+  ): Uint8Array<ArrayBuffer> | undefined {
     const indexes = this.variableIndexes;
     if (index < 0) index = indexes.length + index;
     const start = index < 0 ? undefined : indexes[index];
@@ -900,7 +920,7 @@ export class Series<T extends TelemValue = TelemValue> {
     }
     const buf = this.buffer;
     const len = new DataView(buf).getUint32(start - UINT32_SIZE, true);
-    return decoder.decode(new Uint8Array(buf, start, len));
+    return new Uint8Array(buf, start, len);
   }
 
   /**
@@ -924,7 +944,7 @@ export class Series<T extends TelemValue = TelemValue> {
 
   /**
    * Reinterprets the series as containing strings as its JS primitive type.
-   * @throws if the series does not have a data type of STRING or JSON.
+   * @throws if the series has a data type of BYTES.
    */
   as(jsType: "string"): Series<string>;
 
@@ -995,6 +1015,8 @@ export class Series<T extends TelemValue = TelemValue> {
 
   [Symbol.iterator](): Iterator<T> {
     if (this.dataType.isVariable) {
+      if (this.dataType.equals(DataType.BYTES))
+        return new BytesSeriesIterator(this) as Iterator<T>;
       const s = new StringSeriesIterator(this);
       if (this.dataType.equals(DataType.JSON))
         return new JSONSeriesIterator(s) as Iterator<T>;
@@ -1113,15 +1135,17 @@ export class Series<T extends TelemValue = TelemValue> {
    */
   toString(): string {
     let data = `Series(${this.dataType.toString()} ${this.length} [`;
-    if (this.length <= 10) data += Array.from(this).map((v) => v.toString());
+    const bytes = this.dataType.equals(DataType.BYTES);
+    if (this.length <= 10)
+      data += bytes ? this.toStrings() : Array.from(this).map((v) => v.toString());
     else {
       for (let i = 0; i < 5; i++) {
-        data += `${this.at(i)?.toString()}`;
+        data += bytes ? this.asString(i) : this.at(i)?.toString();
         data += ",";
       }
       data += "...,";
       for (let i = -5; i < 0; i++) {
-        data += this.at(i)?.toString();
+        data += bytes ? this.asString(i) : this.at(i)?.toString();
         if (i < -1) data += ",";
       }
     }
@@ -1130,7 +1154,8 @@ export class Series<T extends TelemValue = TelemValue> {
   }
 }
 
-const isTelemValue = (value: unknown): value is TelemValue => {
+// A Uint8Array is encoded data, not one sample, so it is not a single value here.
+const isTelemValue = (value: unknown): value is Exclude<TelemValue, Uint8Array> => {
   const ot = typeof value;
   return (
     ot === "string" ||
@@ -1212,6 +1237,21 @@ class StringSeriesIterator implements Iterator<string> {
     );
     this.byteOffset += len;
     return { done: false, value: s };
+  }
+}
+
+class BytesSeriesIterator implements Iterator<Uint8Array> {
+  private readonly series: Series;
+  private index: number;
+
+  constructor(series: Series) {
+    this.series = series;
+    this.index = 0;
+  }
+
+  next(): IteratorResult<Uint8Array> {
+    if (this.index >= this.series.length) return { done: true, value: undefined };
+    return { done: false, value: this.series.at(this.index++, true) as Uint8Array };
   }
 }
 
@@ -1318,7 +1358,7 @@ export class MultiSeries<T extends TelemValue = TelemValue> implements Iterable<
 
   /**
    * Reinterprets the series as containing strings as its JS primitive type.
-   * @throws if the series does not have a data type of STRING or JSON.
+   * @throws if a series has a data type of BYTES.
    */
   as(jsType: "string"): MultiSeries<string>;
 
