@@ -260,8 +260,18 @@ jobs:
           docker exec --user pi --workdir /synnax/freighter/py pi \
             /home/pi/venv/bin/pytest "${args[@]}"
 
+      # In QEMU, a missing program gives exit code 127, not the FileNotFoundError that
+      # test_missing_helper expects.
       - name: Test the client
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        env:
+          NATIVE: ${{ steps.cpu.outputs.native }}
         run: |
+          args=(-m "not core")
+          if [ "$NATIVE" != true ]; then
+            echo "::notice::QEMU runs this job, so it leaves out test_missing_helper."
+            args+=(--deselect \
+              tests/test_config.py::TestLoadDesktopOptions::test_missing_helper)
+          fi
           docker exec --user pi --workdir /synnax/client/py pi \
-            /home/pi/venv/bin/pytest -m "not core"
+            /home/pi/venv/bin/pytest "${args[@]}"
