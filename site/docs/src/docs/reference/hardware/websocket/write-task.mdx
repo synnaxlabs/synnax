@@ -58,7 +58,7 @@ pings of the server.
 
 ## Create a WebSocket write task
 
-<Client.Tabs exclude={["typescript"]}>
+<Client.Tabs>
   <Fragment slot="console">
 
 1. In the devices toolbar, right-click the server and select **Create write task**. You
@@ -131,6 +131,70 @@ fixed value, bind the field with `sy.icd.ValueWriteBinding`, such as
 `sy.icd.ValueWriteBinding(field=unit.key, value=sy.icd.IntegerWriteValue(value=3))`.
 
   </Fragment>
+  <Fragment slot="typescript">
+
+TypeScript does not create channels. Create the command channel, its index, and the ICD
+first.
+
+```typescript
+import { icd, websocket } from "@synnaxlabs/client";
+
+const [server] = await client.websocket.servers.retrieve({
+  where: { name: { eq: "Controller" } },
+});
+const time = await client.channels.create({
+  name: "setpoint_cmd_time",
+  isIndex: true,
+  dataType: "timestamp",
+});
+const setpointCmd = await client.channels.create({
+  name: "setpoint_cmd",
+  index: time.key,
+  dataType: "float64",
+});
+
+// Sends objects such as {"setpoint": 37.25}.
+const setpoint = icd.floatJSONFieldZ.parse({
+  type: "float",
+  name: "setpoint",
+  pointer: "/setpoint",
+});
+const message = icd.messageZ.parse({
+  name: "setpoint",
+  payload: { format: "json", fields: [setpoint] },
+});
+const ic = await client.icds.create({
+  name: "Controller",
+  messages: [message],
+});
+
+const task = await client.tasks.create({
+  name: "Controller",
+  rack: server.rack,
+  type: "websocket_write",
+  config: websocket.writeConfigZ.parse({
+    device: server.key,
+    targets: [
+      {
+        icd: ic.key,
+        message: {
+          message: message.key,
+          bindings: [
+            { type: "channel", field: setpoint.key, channel: setpointCmd.key },
+          ],
+        },
+      },
+    ],
+  }),
+});
+await task.start();
+```
+
+To send on a cycle, set `period: TimeSpan.milliseconds(100).nanoseconds` on the target.
+To send a fixed value, use a binding of type `value`, such as
+`{ type: "value", field: unit.key, value: { type: "integer", value: "3" } }`.
+
+  </Fragment>
 </Client.Tabs>
 
 <Divider.Divider x />
@@ -142,6 +206,8 @@ fixed value, bind the field with `sy.icd.ValueWriteBinding`, such as
 | WebSocket server | `device`     |         | The key of the server.                       |
 | Auto start       | `auto_start` | Off     | Starts the task each time the Driver starts. |
 
+TypeScript uses the same fields in camel case, such as `autoStart`.
+
 A target has these settings:
 
 | Setting                             | Default    | Notes                                                    |
@@ -152,8 +218,9 @@ A target has these settings:
 | <small>`disabled`</small>           | Off        | A disabled target sends nothing.                         |
 
 A binding fills one field of the message. `sy.icd.ChannelWriteBinding` sends the
-commands of a `channel`, and `sy.icd.ValueWriteBinding` sends a fixed `value`. A field
-with no binding sends its default.
+commands of a `channel`, and `sy.icd.ValueWriteBinding` sends a fixed `value`. In
+TypeScript, the `type` of the binding is `"channel"` or `"value"`. A field with no
+binding sends its default.
 
 <Divider.Divider x />
 
