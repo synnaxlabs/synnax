@@ -231,6 +231,19 @@ hotfire = client.ranges.create(
 )
 ```
 
+To edit a label, call `rename`, or send actions to `dispatch`. The Core applies the
+actions in order, in one transaction:
+
+```python
+client.labels.rename(label.key, "Hotfire test")
+
+green = {"type": "fixed", "value": "#00FF00"}
+client.labels.dispatch(
+    label.key,
+    sy.label.set(sy.label.SetPayload(path=["color"], value=green)),
+)
+```
+
   </Fragment>
 
   <Fragment slot="typescript">
@@ -262,6 +275,19 @@ const hotfire = await client.ranges.create({
   timeRange: new TimeRange(start, end),
   labels: [label.key],
 });
+```
+
+To edit a label, send actions to `dispatch`. The Core applies the actions in order, in
+one transaction. The label must be in the cache of the client, so retrieve it first:
+
+```typescript
+import { label } from "@synnaxlabs/client";
+
+const hotfire = await client.labels.retrieve("Hotfire");
+await client.labels.dispatch(hotfire.key, [
+  label.set({ path: ["name"], value: "Hotfire test" }),
+  label.set({ path: ["color"], value: { type: "fixed", value: "#00FF00" } }),
+]);
 ```
 
   </Fragment>
