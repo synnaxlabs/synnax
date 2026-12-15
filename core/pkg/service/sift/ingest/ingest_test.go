@@ -670,7 +670,7 @@ var _ = Describe("Engine", func() {
 				}()
 				Eventually(server.Received).Should(BeNumerically(">", 1000))
 				e.Stop()
-				Eventually(done).Should(Receive(MatchError("the engine stopped")))
+				Eventually(done).Should(Receive(MatchError(context.Canceled)))
 				points := server.Points("stand", ch.Name)
 				Expect(len(points)).To(BeNumerically("<", count))
 				Expect(rec.samples()).To(BeEquivalentTo(len(points)))
@@ -687,7 +687,7 @@ var _ = Describe("Engine", func() {
 			e := open(ctx, channel.Keys{ch.Key()})
 			e.Stop()
 			Expect(e.Upload(ctx, telem.TimeRange{Start: at(0), End: at(2)}, nil)).
-				To(MatchError("the engine stopped"))
+				To(MatchError(context.Canceled))
 			Expect(server.Received()).To(BeZero())
 		})
 
@@ -706,7 +706,7 @@ var _ = Describe("Engine", func() {
 			}()
 			Eventually(rec.retryErrors).Should(HaveLen(1))
 			e.Stop()
-			Eventually(done).Should(Receive(MatchError("the engine stopped")))
+			Eventually(done).Should(Receive(MatchError(context.Canceled)))
 		})
 	})
 

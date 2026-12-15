@@ -207,7 +207,7 @@ const liveBuffer = 1024
 var errBehind = errors.New("fell behind the live samples")
 
 // errStopped is the error of an Upload that Stop ended.
-var errStopped = errors.New("the engine stopped")
+var errStopped = errors.Wrap(context.Canceled, "the engine stopped")
 
 // Engine sends the samples of a fixed set of channels to one Sift asset. An Engine is
 // not safe for concurrent use, except that SetRun, UpdateRun, and Stop may run during
@@ -343,9 +343,9 @@ func (e *Engine) untilStop(
 // or at the start of tr when from has none. Upload returns nil once Sift confirms
 // every sample, and retries temporary failures from the last confirmed positions.
 //
-// After Stop, Upload waits for Sift to confirm what it sent. It returns an error when
-// samples are left to send or Sift did not confirm. When ctx ends, Upload ends at once
-// and returns ctx.Err().
+// After Stop, Upload waits for Sift to confirm what it sent. It returns an error that
+// wraps context.Canceled when samples are left to send, or the error that kept Sift
+// from confirming. When ctx ends, Upload ends at once and returns ctx.Err().
 func (e *Engine) Upload(ctx context.Context, tr telem.TimeRange, from Positions) error {
 	p := e.newProgress(e.positions(from, tr.Start), nil)
 	return e.retry(ctx, p, func(ctx context.Context, r *reader) error {
