@@ -8,7 +8,7 @@
 #  included in the file licenses/APL.txt.
 
 import synnax as sy
-from framework.utils import create_virtual_channels
+from framework.utils import create_virtual_channels, hold
 from tests.arc.arc import ArcCase
 
 # st_start_cmd starts one copy of fill for each tank.
@@ -98,6 +98,7 @@ class Structs(ArcCase):
         self.writer.write("st_level_a", 15.0)
         self.wait_for_eq("st_valve_a", 0, timeout=timeout)
         self.wait_for_eq("st_echo_a", 25, timeout=timeout)
+        hold(0.5, reason="nothing may change")
         valve_b = self.read_tlm("st_valve_b")
         if valve_b != 1:
             self.fail(f"st_valve_b={valve_b} after st_level_a=15; tank B closed")
