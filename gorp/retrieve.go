@@ -366,7 +366,7 @@ func (r Retrieve[K, E]) countScan(
 		if dErr != nil {
 			return 0, dErr
 		}
-		match, fErr := r.match(gorpCtx, *v, rawKey, rawValue)
+		match, fErr := r.match(gorpCtx, v, rawKey, rawValue)
 		if fErr != nil {
 			return 0, fErr
 		}
@@ -416,13 +416,13 @@ func (f Filter[K, E]) read(
 	if match {
 		match, err = f.matchRaw(encoded, value)
 	}
-	var e *E
+	var e E
 	if match && err == nil {
 		e, err = s.decode(reader.snap, value)
 	}
 	// A direct sink returns no entry: its read has nothing that can reject one.
-	if match && err == nil && e != nil {
-		match, err = f.matchEval(ctx, *e, encoded, value)
+	if match && err == nil && !isNil(e) {
+		match, err = f.matchEval(ctx, e, encoded, value)
 	}
 	if err = errors.Combine(err, closer.Close()); err != nil {
 		return false, false, err
@@ -576,7 +576,7 @@ func (r *Retrieve[K, E]) execFilter(ctx context.Context, snap Snapshot) (err err
 			s.flush()
 			return dErr
 		}
-		match, err = r.match(gorpCtx, *v, rawKey, rawValue)
+		match, err = r.match(gorpCtx, v, rawKey, rawValue)
 		if err != nil {
 			s.flush()
 			return err
@@ -656,7 +656,7 @@ func (r *Retrieve[K, E]) execOrdered(ctx context.Context, snap Snapshot) error {
 		}
 		// A commit between the walk and the read can move the entry, so it is sorted
 		// into place at the end by the value it holds now.
-		if !holds(*s.cur) {
+		if !holds(s.cur) {
 			moved[k] = s.detach()
 			continue
 		}
