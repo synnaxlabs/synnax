@@ -581,28 +581,30 @@ var _ = Describe("Writer", func() {
 		// at 200 in new segments, which it returns.
 		sealAndGoOn := func() (uint64, uint64) {
 			GinkgoHelper()
-			Expect(w.Commit(nil, first())).To(Succeed())
+			Expect(w.Commit(nil, first())).Error().To(Succeed())
 			MustSucceed(w.Seal(5))
 			MustSucceed(w.Seal(6))
 			c5, c6 := MustSucceed(w.NewSegment(5)), MustSucceed(w.NewSegment(6))
 			Expect(
 				w.Commit(nil, commit(1, number, 2, 200, 200, slot(c5, 8), slot(c6, 4))),
-			).
+			).Error().
 				To(Succeed())
 			return c5, c6
 		}
 
 		It("Should refuse a commit in a new segment whose stretch goes on over "+
 			"stored data from the sealed segment", func() {
-			Expect(w.Commit(nil, first())).To(Succeed())
+			Expect(w.Commit(nil, first())).Error().To(Succeed())
 			MustSucceed(w.Seal(5))
 			MustSucceed(w.Seal(6))
 			c5, c6 := MustSucceed(w.NewSegment(5)), MustSucceed(w.NewSegment(6))
 			n := MustSucceed(w.NewAlignment())
-			Expect(w.Commit(nil, commit(1, n, 0, 150, 150, slot(c5, 8), slot(c6, 4)))).
+			Expect(
+				w.Commit(nil, commit(1, n, 0, 150, 150, slot(c5, 8), slot(c6, 4))),
+			).Error().
 				To(Succeed())
 			Expect(w.Commit(nil, commit(1, number, 2, 200, 200, slot(c5, 16),
-				slot(c6, 8)))).To(SatisfyAll(
+				slot(c6, 8)))).Error().To(SatisfyAll(
 				conflict(),
 				MatchError(
 					ContainSubstring("overlaps its stored data from 150 to 150"),
@@ -614,7 +616,9 @@ var _ = Describe("Writer", func() {
 			"sealed segment", func() {
 			c5, c6 := sealAndGoOn()
 			n := MustSucceed(w.NewAlignment())
-			Expect(w.Commit(nil, commit(1, n, 0, 150, 150, slot(c5, 16), slot(c6, 8)))).
+			Expect(
+				w.Commit(nil, commit(1, n, 0, 150, 150, slot(c5, 16), slot(c6, 8))),
+			).Error().
 				To(SatisfyAll(
 					conflict(),
 					MatchError(
@@ -638,9 +642,9 @@ var _ = Describe("Writer", func() {
 			},
 			Entry("in one segment", func() {
 				GinkgoHelper()
-				Expect(w.Commit(nil, first())).To(Succeed())
+				Expect(w.Commit(nil, first())).Error().To(Succeed())
 				Expect(w.Commit(nil, commit(1, number, 2, 200, 200, slot(clk, 24),
-					slot(data, 12)))).To(Succeed())
+					slot(data, 12)))).Error().To(Succeed())
 			}, "from 100 to 200"),
 			Entry("after a seal", func() { sealAndGoOn() }, "from 111 to 200"),
 		)
