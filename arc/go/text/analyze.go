@@ -3411,16 +3411,36 @@ func calleeChannelReads[T antlr.ParserRuleContext](
 			reads[id] = name
 			continue
 		}
-		expr, ok := exprs[children[i].Name]
-		if !ok {
+		n := parser.ExpressionName(exprs[children[i].Name])
+		// A field of a struct parameter reads what the struct argument gives the field.
+		if param, field, ok := strings.Cut(children[i].Name, "."); ok {
+			n = structFieldName(exprs[param], field)
+		}
+		if n.Head == "" {
 			continue
 		}
-		n := parser.ExpressionName(expr)
 		if arg, err := ctx.Scope.ResolveName(ctx, n); err == nil {
 			reads[shell.channelKey(arg)] = n.String()
 		}
 	}
 	return reads
+}
+
+// structFieldName returns the name that the struct argument expr gives field.
+func structFieldName(expr parser.IExpressionContext, field string) parser.Name {
+	if value := parser.StructValueOf(expr); value != nil {
+		for _, v := range value.AllStructFieldValue() {
+			if v.IDENTIFIER().GetText() == field {
+				return parser.ExpressionName(v.Expression())
+			}
+		}
+		return parser.Name{}
+	}
+	n := parser.ExpressionName(parser.Unparen(expr))
+	if n.Head != "" {
+		n.Tail = strings.TrimPrefix(n.Tail+"."+field, ".")
+	}
+	return n
 }
 
 func (p *flowChainProcessor) processFlowNode(flowNode parser.IFlowNodeContext) bool {

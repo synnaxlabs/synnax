@@ -308,6 +308,99 @@ trig => b_run
 		Expect(lastI64(out, bOut)).To(Equal(int64(407)))
 	})
 
+	DescribeTable(
+		"Should run a function of a stage again on a new sample of its channel",
+		func(ctx SpecContext, source string) {
+			h := newRuntimeHarness(ctx, tank+source, resolver, digests...)
+			defer h.Close(ctx)
+			h.Ingest(trig, telem.NewSeriesV[uint8](1))
+			for i, pressure := range []float32{5, 5, 9, 9} {
+				h.Ingest(aPt, telem.NewSeriesV(pressure))
+				h.Tick(ctx, telem.TimeSpan(i+1)*telem.Millisecond)
+				h.channelState.ClearReads()
+			}
+			out, _ := h.Flush()
+			Expect(lastI64(out, aOut)).To(Equal(int64(309)))
+		},
+		Entry("a chan parameter", `
+func report(pt chan f32, out chan i64, limit f32) {
+    out = i64(pt + limit)
+}
+
+sequence fill(pt chan f32, out chan i64, limit f32) {
+    stage open {
+        report(pt, out, limit)
+    }
+}
+
+a_run := fill(a_pt, a_out, 300)
+
+trig => a_run
+`),
+		Entry("a struct parameter that the stage passes on", `
+func report(t tank) {
+    t.out = i64(t.pt + t.limit)
+}
+
+sequence fill(t tank) {
+    stage open {
+        report(t)
+    }
+}
+
+a_run := fill(tank{pt = a_pt, out = a_out, limit = 300})
+
+trig => a_run
+`),
+		Entry("a struct variable", `
+tank_a := tank{pt = a_pt, out = a_out, limit = 300}
+
+func report(t tank) {
+    t.out = i64(t.pt + t.limit)
+}
+
+sequence fill {
+    stage open {
+        report(tank_a)
+    }
+}
+
+trig => fill
+`),
+		Entry("a struct value", `
+func report(t tank) {
+    t.out = i64(t.pt + t.limit)
+}
+
+sequence fill {
+    stage open {
+        report(tank{pt = a_pt, out = a_out, limit = 300})
+    }
+}
+
+trig => fill
+`),
+		Entry("a struct that a function passes on to a second function", `
+func level(t tank) f32 {
+    return t.pt + t.limit
+}
+
+func report(t tank) {
+    t.out = i64(level(t))
+}
+
+sequence fill(t tank) {
+    stage open {
+        report(t)
+    }
+}
+
+a_run := fill(tank{pt = a_pt, out = a_out, limit = 300})
+
+trig => a_run
+`),
+	)
+
 	It("Should take a struct argument in parentheses", func(ctx SpecContext) {
 		out := run(ctx, `
 tank_a := tank{pt = a_pt, out = a_out, limit = 300}

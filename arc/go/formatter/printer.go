@@ -798,6 +798,14 @@ func (p *printer) handleCloseBrace(idx int, tokens []antlr.Token) {
 			p.emitChar("}")
 			return
 		}
+		p.flushPendingTrailingComment()
+		p.indentLevel = max(p.indentLevel-1, 0)
+		if !p.atLineStart {
+			p.writeNewline()
+		}
+		p.writeIndent()
+		p.emitChar("}")
+		return
 	}
 
 	if ctx == braceContextStageBody || ctx == braceContextSequenceBody {
