@@ -61,6 +61,38 @@ func AnalyzeProgram(ctx acontext.Context[parser.IProgramContext]) {
 	}
 	constant.Check(ctx)
 	checkComputedReads(ctx)
+	warnParamMembers(ctx)
+}
+
+// warnParamMembers warns one time for each parameter that ctx.ParamMembers names.
+func warnParamMembers(ctx acontext.Context[parser.IProgramContext]) {
+	var (
+		params []*symbol.Symbol
+		named  = make(map[*symbol.Symbol]map[string][]string)
+	)
+	for _, m := range *ctx.ParamMembers {
+		if named[m.Param] == nil {
+			named[m.Param] = make(map[string][]string)
+			params = append(params, m.Param)
+		}
+		path := "'" + m.Path + "'"
+		if !slices.Contains(named[m.Param][m.Verb], path) {
+			named[m.Param][m.Verb] = append(named[m.Param][m.Verb], path)
+		}
+	}
+	for _, p := range params {
+		var uses []string
+		for _, verb := range []string{"goes to", "passes"} {
+			if paths := named[p][verb]; len(paths) > 0 {
+				uses = append(uses, verb+" "+strings.Join(paths, ", "))
+			}
+		}
+		ctx.Diagnostics.Add(codes.UntypedParam.Atf(p.AST,
+			"'%s' has no type, and '%s' %s",
+			p.Name, p.Parent.Name, strings.Join(uses, " and "),
+		).WithNote("each call must pass a " + p.Type.String() +
+			" that has these members, and a type checks them here"))
+	}
 }
 
 // checkComputedReads rejects a func that reads a computed top-level variable. It runs

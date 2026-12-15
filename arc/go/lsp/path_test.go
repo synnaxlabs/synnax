@@ -378,9 +378,14 @@ start_cmd => monitor(x)
 		}
 	}
 
-	It("Should publish no diagnostic", func(ctx SpecContext) {
+	It("Should publish only the warning for the parameter with no type", func(
+		ctx SpecContext,
+	) {
 		OpenArcDocument(server, ctx, docURI, content)
-		Expect(client.Diagnostics()).To(BeEmpty())
+		Expect(client.Diagnostics()).To(HaveExactElements(SatisfyAll(
+			HaveField("Severity", protocol.DiagnosticSeverityWarning),
+			HaveField("Message", ContainSubstring("'monitor' goes to 'hf.s1'")),
+		)))
 	})
 
 	DescribeTable("Should hover the parameter with its type",

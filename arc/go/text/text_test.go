@@ -12938,6 +12938,28 @@ start => holder`}))
 				"'x' is a 'hotfire' sequence", "x)"),
 		)
 
+		It("Should warn at the parameter and report the member at the call", func(
+			ctx SpecContext,
+		) {
+			parsed := MustSucceed(text.Parse(text.Text{Raw: `
+				sequence hotfire {
+					stage s1 {
+						1.0 -> valve
+					}
+				}
+				stage bad(hf sequence) {
+					start => hf.nope
+				}
+				x := hotfire
+				abort_cmd => bad(x)
+			`}))
+			_, diagnostics := text.Analyze(ctx, parsed, NewRoot(nil, resolver...))
+			Expect(*diagnostics).To(HaveExactElements(
+				HaveField("Code", codes.UntypedParam.Code),
+				HaveField("Code", codes.ChannelUndefined.Code),
+			), diagnostics.String())
+		})
+
 		It("Should take what a parameter with no type passes on to a name", func(
 			ctx SpecContext,
 		) {

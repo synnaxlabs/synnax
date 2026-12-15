@@ -996,6 +996,102 @@ var _ = Describe("A stage or sequence as a parameter", func() {
 		`, "member and channel share a name: q.s1 (parameter q)"),
 	)
 
+	Describe("With no type", func() {
+		const note = " that has these members, and a type checks them here"
+
+		DescribeTable("Should warn one time at the parameter",
+			func(bCtx SpecContext, source, message, kind, at string) {
+				ctx := analyze(bCtx, source)
+				Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
+				d := (*ctx.Diagnostics)[0]
+				Expect(d.Code).To(Equal(codes.UntypedParam.Code))
+				Expect(d.Message).To(Equal("parameter with no type: " + message))
+				Expect(d.Notes).To(HaveExactElements(
+					HaveField("Message", "each call must pass a "+kind+note),
+				))
+				line := strings.Split(declarations+source, "\n")[d.Range.Start.Line]
+				Expect(line[d.Range.Start.Character:]).To(HavePrefix(at))
+			},
+			Entry("for each member after an arrow, one time each", `
+				stage jump(hf sequence) {
+					skip => hf.s1
+					start => hf.s9
+					pressure > 500.0 => hf.s1
+				}
+			`, "'hf' has no type, and 'jump' goes to 'hf.s1', 'hf.s9'",
+				"sequence", "hf sequence)"),
+			Entry("for a member as an argument", `
+				stage outer(r sequence) {
+					watch(r.s2)
+				}
+			`, "'r' has no type, and 'outer' passes 'r.s2'", "sequence", "r sequence)"),
+			Entry("for a member after an arrow and a member as an argument", `
+				stage outer(r sequence) {
+					watch(r.s2)
+					skip => r.s1
+				}
+			`, "'r' has no type, and 'outer' goes to 'r.s1' and passes 'r.s2'",
+				"sequence", "r sequence)"),
+			Entry("for a member of a member", `
+				stage deep(v sequence) {
+					skip => v.s3.close
+				}
+			`, "'v' has no type, and 'deep' goes to 'v.s3.close'",
+				"sequence", "v sequence)"),
+			Entry("for a stage parameter", `
+				stage top(t stage) {
+					skip => t.inner
+				}
+			`, "'t' has no type, and 'top' goes to 't.inner'", "stage", "t stage)"),
+			Entry("with no call of the stage", `
+				stage jump(hf sequence) {
+					skip => hf.nope
+				}
+			`, "'hf' has no type, and 'jump' goes to 'hf.nope'",
+				"sequence", "hf sequence)"),
+		)
+
+		It("Should warn for each parameter", func(bCtx SpecContext) {
+			ctx := analyze(bCtx, `
+				stage both(a sequence, b sequence) {
+					skip => a.s1
+					start => b.s2
+				}
+			`)
+			Expect(*ctx.Diagnostics).To(HaveExactElements(
+				HaveField("Message", ContainSubstring("'both' goes to 'a.s1'")),
+				HaveField("Message", ContainSubstring("'both' goes to 'b.s2'")),
+			), ctx.Diagnostics.String())
+		})
+
+		DescribeTable("Should give no warning",
+			func(bCtx SpecContext, source string) {
+				ctx := analyze(bCtx, source)
+				Expect(*ctx.Diagnostics).To(BeEmpty(), ctx.Diagnostics.String())
+			},
+			Entry("for the parameter after an arrow", `
+				stage jump(hf sequence) {
+					skip => hf
+				}
+			`),
+			Entry("for the parameter as an argument", `
+				stage outer(r sequence) {
+					monitor(r)
+				}
+			`),
+			Entry("for a member of a parameter that has a name", `
+				stage jump(hf sequence hotfire) {
+					skip => hf.s1
+				}
+			`),
+			Entry("for a member of a parameter that has a list of members", `
+				stage jump(hf sequence { stage s1 }) {
+					skip => hf.s1
+				}
+			`),
+		)
+	})
+
 	Describe("With a name as its type", func() {
 		const typed = `
 			sequence purge {

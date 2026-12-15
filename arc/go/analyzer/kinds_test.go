@@ -116,6 +116,8 @@ var _ = Describe("Diagnostic kinds", func() {
 			"func a() {\n b()\n}\nfunc b() {\n a()\n}", codes.CircularCall),
 		Entry("a named output that no path sets",
 			"func f() (out i32) {\n}", codes.OutputNeverAssigned),
+		Entry("a member through a parameter with no type",
+			"stage f(v sequence) {\n sensor > 10 => v.s1\n}", codes.UntypedParam),
 		Entry("an import of a module that does not exist",
 			"import nope", codes.ImportFailed),
 		Entry("an import after a declaration",

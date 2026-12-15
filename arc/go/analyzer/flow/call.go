@@ -509,6 +509,22 @@ func missingMember(
 	return types.Type{}, "", false
 }
 
+// noteParamMember records that a body does verb with n, a member through param.
+func noteParamMember[T antlr.ParserRuleContext](
+	ctx context.Context[T],
+	param *symbol.Symbol,
+	n parser.Name,
+	verb string,
+) {
+	if n.Tail == "" || param.BodyType() != nil {
+		return
+	}
+	*ctx.ParamMembers = append(
+		*ctx.ParamMembers,
+		context.ParamMember{Param: param, Verb: verb, Path: n.String()},
+	)
+}
+
 // checkPassedBody reports an argument that is not the stage or sequence param takes.
 func checkPassedBody[T antlr.ParserRuleContext](
 	ctx context.Context[T],
@@ -553,6 +569,7 @@ func checkPassedBody[T antlr.ParserRuleContext](
 		case sym.IsBodyInput() && sym.BodyType() == nil:
 			// With no type, only a call knows the stage or sequence and its members.
 			if n.Tail != "" {
+				noteParamMember(ctx, sym, n, "passes")
 				return true
 			}
 			unknown = true
