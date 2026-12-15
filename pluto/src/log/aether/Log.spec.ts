@@ -13,7 +13,6 @@ import { box, color, TimeRange, TimeStamp } from "@synnaxlabs/x";
 import { afterAll, assert, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { log, type LogEntry } from "@/log/aether";
-import { LINE_END } from "@/log/aether/input";
 import { logTest } from "@/log/aether/testutil";
 import { telem } from "@/telem/aether";
 import { type Handle, renderAether } from "@/testutil/internal";
@@ -1260,7 +1259,8 @@ describe("log/aether/Log", () => {
       leaf.press({ x: 20, y: rowY(leaf, 0) }, false);
       leaf.drag(BELOW);
       expect(leaf.state.selectionEnd).toBe(99);
-      expect(leaf.state.selectionEndChar).toBe(LINE_END);
+      // The selection runs to the end of the line.
+      expect(leaf.state.selectionEndChar).toBe(Number.MAX_SAFE_INTEGER);
       expect(leaf.state.scrolling).toBe(false);
     });
 
