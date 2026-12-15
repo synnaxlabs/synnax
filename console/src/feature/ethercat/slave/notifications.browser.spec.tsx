@@ -9,7 +9,7 @@
 
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { EtherCAT } from "@/feature/ethercat";
@@ -40,8 +40,13 @@ describe("EtherCAT.Slave.NOTIFICATIONS", () => {
     );
     const rack = await client.racks.create({ name: uniqueName("ethercat_rack") });
     const slave = await createSlave(client, await createMaster(client, rack.key));
-    await screen.findByText("EtherCAT slave connected");
-    const configure = await screen.findByText("Configure");
+    // Other specs share the Core and can create slaves that also give a notice.
+    const notice = (await screen.findByText(slave.name)).closest<HTMLElement>(
+      "[role='status']",
+    );
+    if (notice == null) throw new Error("no notice for the slave");
+    expect(within(notice).getByText("EtherCAT slave connected")).toBeTruthy();
+    const configure = within(notice).getByText("Configure");
     await act(async () => fireEvent.click(configure));
     expect(await screen.findByDisplayValue(slave.name)).toBeTruthy();
   });
