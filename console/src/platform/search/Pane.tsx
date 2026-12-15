@@ -311,9 +311,13 @@ export const State = ({ status: s }: { status: status.Status }): ReactElement =>
   <Flex.Box y gap={0}>
     <Entry icon={<Status.Indicator variant={s.variant} />}>{s.message}</Entry>
     {primitive.isNonZero(s.description) && (
-      <Text.Text level="small" color={9} className={CSS.BE("palette", "entry-detail")}>
+      <Status.Description
+        level="small"
+        color={9}
+        className={CSS.BE("palette", "entry-detail")}
+      >
         {s.description}
-      </Text.Text>
+      </Status.Description>
     )}
   </Flex.Box>
 );

@@ -162,6 +162,12 @@ type lineData struct {
 // Has reports whether the line's operator has the member.
 func (l lineData) Has(member string) bool { return lo.Contains(l.Members, member) }
 
+// checksEnum reports whether the line checks that a value is a member of its enum. An
+// any operator matches each value as written, so it checks none.
+func (l lineData) checksEnum() bool {
+	return l.Enum && (l.Typed || (!l.Text && (l.Has("eq") || l.Has("in"))))
+}
+
 // NoOperator returns the condition that the line sets no operator, wrapped to the line
 // width of the generated file.
 func (l lineData) NoOperator() string {
@@ -640,7 +646,7 @@ func addImports(data templateData, repoRoot string) {
 	if hasBare {
 		internal("filter", "x/go/filter")
 	}
-	if lo.SomeBy(data.Lines, func(l lineData) bool { return l.Enum }) {
+	if lo.SomeBy(data.Lines, lineData.checksEnum) {
 		internal("errors", "x/go/errors")
 	}
 	if needsMatch {
@@ -866,7 +872,7 @@ func ApplyRetrieve(r RetrieveRequest, q {{$.Service}}Retrieve{{$.Args}}) ({{$.Se
 {{- end}}
 {{- if .Orders}}
 	if r.Order != nil {
-		o, err := r.order()
+		o, err := retrieveOrder(r)
 		if err != nil {
 			return {{$.Service}}Retrieve{{$.Args}}{}, err
 		}
@@ -890,9 +896,9 @@ func ApplyRetrieve(r RetrieveRequest, q {{$.Service}}Retrieve{{$.Args}}) ({{$.Se
 }
 {{- if .Orders}}
 
-// order returns the walk that the request's order selects, starting past the request's
-// cursor when it has one.
-func (r RetrieveRequest) order() ({{$.Service}}Order{{$.Args}}, error) {
+// retrieveOrder returns the walk that the order of r selects, starting past the cursor
+// of r when it has one.
+func retrieveOrder(r RetrieveRequest) ({{$.Service}}Order{{$.Args}}, error) {
 	dir := gorp.DirectionAsc
 	if r.Order.Descending {
 		dir = gorp.DirectionDesc

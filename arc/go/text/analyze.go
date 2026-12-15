@@ -2624,14 +2624,14 @@ func analyzeFunctionNode(
 		ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))
 		return nodeResult{}, false
 	}
-	// A WASM-only callee was registered as a synthetic expression function.
-	if sym.Exec == symbol.ExecWASM {
-		synth, err := ctx.Scope.Root().GetChildByParserRule(ctx.AST)
-		if err != nil {
-			ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))
-			return nodeResult{}, false
-		}
+	// A call that reads as an expression was registered as a synthetic function.
+	synth, err := ctx.Scope.Root().GetChildByParserRule(ctx.AST)
+	if err == nil {
 		return lowerSynthNode(ctx, synth, kg, shell, triggered)
+	}
+	if sym.Exec == symbol.ExecWASM {
+		ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))
+		return nodeResult{}, false
 	}
 	if sym.Type.Kind != types.KindFunction {
 		ctx.Diagnostics.Add(codes.NotCallable.Atf(
@@ -3779,7 +3779,7 @@ func (p *inputParser) parseField(
 	if paramType.Kind == types.KindChan {
 		return p.parseChannelSymbol(expr, sym, paramType, paramName)
 	}
-	value, typ, ok, done := p.parseSymbol(expr, sym, paramType, paramName)
+	value, typ, ok, done := p.parseSymbol(expr, sym, paramType)
 	if !done {
 		p.ctx.Diagnostics.Add(codes.NotConstant.Atf(
 			expr, "input value for '%s' is not fixed at compile time", paramName,
@@ -3832,7 +3832,7 @@ func (p *inputParser) parse(
 	// does any literal variable with no write sites in the source. Any
 	// other value variable stamps a var ref to its node instead.
 	if n := parser.ExpressionName(expr); n.Head != "" {
-		if value, typ, ok, done := p.parseName(expr, n, paramType, paramName); done {
+		if value, typ, ok, done := p.parseName(expr, n, paramType); done {
 			return value, typ, ok
 		}
 	}
@@ -3864,13 +3864,12 @@ func (p *inputParser) parseName(
 	expr parser.IExpressionContext,
 	n parser.Name,
 	paramType types.Type,
-	paramName string,
 ) (value any, typ types.Type, ok, done bool) {
 	sym, err := p.ctx.Scope.ResolveName(p.ctx, n)
 	if err != nil {
 		return nil, paramType, false, false
 	}
-	return p.parseSymbol(expr, sym, paramType, paramName)
+	return p.parseSymbol(expr, sym, paramType)
 }
 
 // parseSymbol parses an input that takes the value of sym, if a known form fits.
@@ -3878,7 +3877,6 @@ func (p *inputParser) parseSymbol(
 	expr parser.IExpressionContext,
 	sym *symbol.Symbol,
 	paramType types.Type,
-	paramName string,
 ) (value any, typ types.Type, ok, done bool) {
 	if arg, bound := p.shell.args[sym]; bound && sym.Type.Kind != types.KindChan {
 		value, ok = p.convertArgument(expr, sym, arg.value, paramType)
@@ -3889,15 +3887,6 @@ func (p *inputParser) parseSymbol(
 	if rn != nil || (sym.IsLiteral() && !sym.Reassigned && sym.DefaultValue != nil) {
 		value, typ, ok = p.parseVariable(expr, sym, rn, paramType)
 		return value, typ, ok, true
-	}
-	if sym.Type.Kind == types.KindChan {
-		// SY-5823: This error goes away when the fix lands, so it has no code.
-		p.ctx.Diagnostics.Add(diagnostics.Errorf(
-			expr,
-			"input value for '%s' cannot be a channel",
-			paramName,
-		))
-		return nil, paramType, false, true
 	}
 	return nil, paramType, false, false
 }

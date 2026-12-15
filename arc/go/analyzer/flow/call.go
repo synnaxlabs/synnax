@@ -71,7 +71,7 @@ func checkBodyCall[T antlr.ParserRuleContext](
 		}
 	}
 	if valid {
-		AnalyzeComputedArgs(ctx, values)
+		AnalyzeComputedArgs(ctx, values, fnType, "")
 		expression.AnalyzeCall(ctx, noun, name, fnType, args, nil, ctx.AST, "", "")
 	}
 }

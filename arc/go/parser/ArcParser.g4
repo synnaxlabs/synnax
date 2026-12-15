@@ -13,8 +13,8 @@ options {
     tokenVocab = ArcLexer;
 }
 
-// The lexer never makes these tokens. The fast parse shows a '(' or '[' after a postfix
-// expression to prediction as one of them, so prediction stops at that token.
+// The lexer never makes these tokens. The parser marks a '(' that touches its operand,
+// and the fast parse shows a '[' after a postfix expression to prediction as the other.
 tokens {
     CALL_LPAREN,
     INDEX_LBRACKET,
@@ -106,7 +106,7 @@ outputType
     ;
 
 multiOutputBlock
-    : LPAREN namedOutput (COMMA namedOutput)* COMMA? RPAREN
+    : (LPAREN | CALL_LPAREN) namedOutput (COMMA namedOutput)* COMMA? RPAREN
     ;
 
 namedOutput
@@ -262,9 +262,9 @@ qualifiedIdentifier
     ;
 
 inputValues
-    : LPAREN RPAREN                      // Empty inputs
-    | LPAREN namedInputValues RPAREN     // All named
-    | LPAREN anonymousInputValues RPAREN // All anonymous
+    : CALL_LPAREN RPAREN                      // Empty inputs
+    | CALL_LPAREN namedInputValues RPAREN     // All named
+    | CALL_LPAREN anonymousInputValues RPAREN // All anonymous
     ;
 
 namedInputValues
@@ -465,7 +465,7 @@ indexOrSlice
     ;
 
 functionCallSuffix
-    : (LPAREN | CALL_LPAREN) (namedInputValues | argumentList)? RPAREN
+    : CALL_LPAREN (namedInputValues | argumentList)? RPAREN
     ;
 
 primaryExpression
@@ -478,7 +478,7 @@ primaryExpression
     ;
 
 typeCast
-    : type LPAREN expression RPAREN
+    : type (LPAREN | CALL_LPAREN) expression RPAREN
     ;
 
 // =============================================================================

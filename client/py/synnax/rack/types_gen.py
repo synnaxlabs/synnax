@@ -11,17 +11,72 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal, TypeAlias, TypedDict, override as _override
+from typing import Annotated, Any, Literal, TypeAlias, TypedDict, override as _override
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, field_validator
 
 from synnax import group as group_, status as status_
 from synnax.access import role as role_
 from synnax.resource import ID
-from x import filter
+from x import filter, validate
 from x.filter import shorthand
 
 Key: TypeAlias = int
+
+INTEGRATION_ARC: Literal["arc"] = "arc"
+
+INTEGRATION_CAN: Literal["can"] = "can"
+
+INTEGRATION_ETHERCAT: Literal["ethercat"] = "ethercat"
+
+INTEGRATION_FILE: Literal["file"] = "file"
+
+INTEGRATION_HTTP: Literal["http"] = "http"
+
+INTEGRATION_KAFKA: Literal["kafka"] = "kafka"
+
+INTEGRATION_LABJACK: Literal["labjack"] = "labjack"
+
+INTEGRATION_MODBUS: Literal["modbus"] = "modbus"
+
+INTEGRATION_MQTT: Literal["mqtt"] = "mqtt"
+
+INTEGRATION_NI: Literal["ni"] = "ni"
+
+INTEGRATION_OPC: Literal["opc"] = "opc"
+
+INTEGRATION_PAGERDUTY: Literal["pagerduty"] = "pagerduty"
+
+INTEGRATION_SERIAL: Literal["serial"] = "serial"
+
+INTEGRATION_SIFT: Literal["sift"] = "sift"
+
+INTEGRATION_TCP: Literal["tcp"] = "tcp"
+
+INTEGRATION_UDP: Literal["udp"] = "udp"
+
+INTEGRATION_WEBSOCKET: Literal["websocket"] = "websocket"
+
+
+Integration = Literal[
+    "arc",
+    "can",
+    "ethercat",
+    "file",
+    "http",
+    "kafka",
+    "labjack",
+    "modbus",
+    "mqtt",
+    "ni",
+    "opc",
+    "pagerduty",
+    "serial",
+    "sift",
+    "tcp",
+    "udp",
+    "websocket",
+]
 
 ORDER_FIELD_NAME: Literal["name"] = "name"
 
@@ -62,7 +117,7 @@ class Where(BaseModel):
     key: filter.Set[Key] | None = None
     name: filter.String | None = None
     embedded: filter.Bool | None = None
-    integrations: filter.Contains[str] | None = None
+    integrations: filter.Contains[Integration] | None = None
     groups: list[group_.Key] | None = None
     grouped: bool | None = None
 
@@ -83,7 +138,7 @@ WhereInput = TypedDict(
         "key": filter.SetInput[Key],
         "name": filter.StringInput,
         "embedded": filter.BoolInput,
-        "integrations": filter.ContainsInput[str],
+        "integrations": filter.ContainsInput[Integration],
         "groups": group_.Key | list[group_.Key],
         "grouped": bool,
     },
@@ -150,9 +205,8 @@ class Base(BaseModel):
         name: Is a human-readable name for the rack.
         embedded: Is true if this rack is embedded within the Synnax server process.
         status: Is the current operational status of the rack.
-        integrations: Is the list of hardware integrations this rack supports (e.g.,
-            "ni", "opc", "labjack"). An empty or nil list means the rack supports no
-            integrations.
+        integrations: Is the list of hardware integrations this rack supports. An empty
+            list means the rack supports no integrations.
         version: Is the version of the Driver that runs the rack, written at each
             connect. Absent until a Driver reports it.
         group: Is the group the rack sits in, if any.
@@ -163,7 +217,9 @@ class Base(BaseModel):
     name: str = Field(min_length=1)
     embedded: bool = False
     status: Status | None = None
-    integrations: list[str] = Field(default_factory=list)
+    integrations: Annotated[
+        list[Integration], BeforeValidator(validate.drop_unknown(Integration))
+    ] = Field(default_factory=list)
     version: str | None = None
     group: group_.Key | None = None
     role: role_.Key
@@ -181,9 +237,8 @@ class Rack(BaseModel):
         name: Is a human-readable name for the rack.
         embedded: Is true if this rack is embedded within the Synnax server process.
         status: Is the current operational status of the rack.
-        integrations: Is the list of hardware integrations this rack supports (e.g.,
-            "ni", "opc", "labjack"). An empty or nil list means the rack supports no
-            integrations.
+        integrations: Is the list of hardware integrations this rack supports. An empty
+            list means the rack supports no integrations.
         version: Is the version of the Driver that runs the rack, written at each
             connect. Absent until a Driver reports it.
         group: Is the group the rack sits in, if any.
@@ -194,7 +249,9 @@ class Rack(BaseModel):
     name: str = Field(min_length=1)
     embedded: bool = Field(default=False, exclude=True)
     status: Status | None = None
-    integrations: list[str] = Field(default_factory=list)
+    integrations: Annotated[
+        list[Integration], BeforeValidator(validate.drop_unknown(Integration))
+    ] = Field(default_factory=list)
     version: str | None = None
     group: group_.Key | None = None
     role: role_.Key | None = Field(default=None, exclude=True)

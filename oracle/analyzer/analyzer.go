@@ -3055,6 +3055,9 @@ func validateUnknownDropFields(c *analysisCtx, typ resolution.Type) {
 		}
 	}
 	for _, f := range fields {
+		if typ.Filter != nil && filterOperatorOverEnum(f.Type, c.table) {
+			continue
+		}
 		if enum, ok := resolution.DropUnknownElem(f.Type, c.table); ok {
 			if len(f.Domains["validate"].Expressions) > 0 {
 				c.report(diagnostics.Errorf(ruleCtx(f.AST),
@@ -3072,6 +3075,18 @@ func validateUnknownDropFields(c *analysisCtx, typ resolution.Type) {
 			"field %s of %s holds enum %s, which has @unknown drop; only a list "+
 				"%s[] can hold it", f.Name, typ.Name, enum.Name, enum.Name))
 	}
+}
+
+// filterOperatorOverEnum reports whether ref is a filter operator over an enum with
+// `@unknown drop`. An operator holds query values, and a reader matches an unknown
+// value against nothing, so it needs no drop.
+func filterOperatorOverEnum(ref resolution.TypeRef, table *resolution.Table) bool {
+	if !strings.HasPrefix(ref.Name, resolution.FilterNamespace+".") ||
+		len(ref.TypeArgs) != 1 {
+		return false
+	}
+	enum, _, ok := resolution.Dealias(ref.TypeArgs[0], table)
+	return ok && resolution.DropsUnknown(enum)
 }
 
 // reachUnknownDrop returns the enum with `@unknown drop` that ref holds, through its
