@@ -907,6 +907,9 @@ except sy.Timeout as e:
     print(f"The Core did not answer: {e}")
 ```
 
+An async iterator raises `sy.StreamClosed` when you read from it after it closes. See
+[Iterate with asyncio in Python](/reference/client/read-data#iterate-with-asyncio-in-python).
+
 <Divider.Divider x />
 
 ## Close the client
