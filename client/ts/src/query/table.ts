@@ -362,6 +362,11 @@ export class Table<
   // The write stamps of the dropped keys. Each is forgotten once no fetch in flight
   // predates it.
   private readonly dropped = new Map<Key, Stamp>();
+  // The stamp and seq of the last write to each key that the table did not hold, kept
+  // while a fetch in flight predates it. The table cannot apply such a write, so a
+  // fetch that predates it fetches the key again. The seq is undefined when a write had
+  // none.
+  private readonly unheldWrites = new Map<Key, { stamp: Stamp; seq?: number }>();
   // The stamps of the fetches in flight, oldest first, since the write sequence only
   // grows.
   private readonly inFlight: Stamp[] = [];
@@ -746,10 +751,21 @@ export class Table<
    * @param seq - The seq of the change stream frame that carries the write. A fetch
    * that read the Core at or above it then overwrites the key. Without one, the table
    * cannot place the write in the order of the Core's commits: it skips the record of a
-   * fetch that started before the write, and tells each holder.
+   * fetch that started before the write, and tells each holder. For a key the table
+   * does not hold, a fetch in flight that read the Core below the seq ingests its
+   * record, then fetches the key again.
    */
   stampWrite(key: Key, seq?: number): void {
-    if (!this.entries.has(key)) return;
+    if (!this.entries.has(key)) {
+      if (this.inFlight.length === 0) return;
+      const prev = this.unheldWrites.get(key);
+      const unordered = seq == null || (prev != null && prev.seq == null);
+      this.unheldWrites.set(key, {
+        stamp: ++this.writeSeq,
+        seq: unordered ? undefined : Math.max(prev?.seq ?? 0, seq),
+      });
+      return;
+    }
     const stamp = ++this.writeSeq;
     const held = this.seqs.get(key);
     if (seq == null) {
@@ -831,6 +847,9 @@ export class Table<
       this.dropped.forEach((stamp, key) => {
         if (stamp <= oldest) this.dropped.delete(key);
       });
+      this.unheldWrites.forEach(({ stamp }, key) => {
+        if (stamp <= oldest) this.unheldWrites.delete(key);
+      });
     }
   }
 
@@ -893,6 +912,7 @@ export class Table<
         rollback =
           this.setOne(key, valueOrOptions as Value, "fetch", !changed) ??
           destructor.NOOP;
+        if (this.missedWrite(key, since, seq)) this.refetch([key]);
       } else if (mode === "set" && since != null) {
         const stamp = this.skipStamp(key, since, false);
         if (stamp != null) {
@@ -933,12 +953,25 @@ export class Table<
       mode === "if-absent"
         ? this.setIfAbsent(arr, !changed)
         : this.setMany(arr, "fetch", !changed);
+    this.refetch(
+      written.map(({ key }) => key).filter((key) => this.missedWrite(key, since, seq)),
+    );
     values.forEach(({ key }) => this.touch(key));
     if (skipped != null) {
       const writes = skipped;
       this.holders.forEach((holder) => holder.skipped?.(writes));
     }
     return rollback;
+  }
+
+  // Returns whether a fetch that started at since, and read the Core at seq, predates a
+  // write to the key from when the table did not hold it.
+  private missedWrite(key: Key, since?: Stamp, seq?: number): boolean {
+    const write = this.unheldWrites.get(key);
+    if (write == null || since == null || write.stamp <= since) return false;
+    // A fetch from before the stream opened can hold the seq of an earlier Core boot.
+    if (seq == null || write.seq == null || since < this.seqsClearedAt) return true;
+    return seq < write.seq;
   }
 
   // Records that the entry of the key holds the Core read at seq, even when the read
@@ -1296,6 +1329,7 @@ export class Table<
     this.sequencedStamps.clear();
     this.seqs.clear();
     this.dropped.clear();
+    this.unheldWrites.clear();
     this.meta.clear();
     for (const index of this.indexes) index.reset();
   }
