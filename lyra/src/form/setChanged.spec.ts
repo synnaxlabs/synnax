@@ -155,6 +155,25 @@ describe("setChanged", () => {
     expect(form.value().config.channels).toEqual([{ key: "a", port: 1 }]);
   });
 
+  it("should write nothing to a removed entry with a key that reads as an index", () => {
+    const values = createValues();
+    values.config.channels = [
+      { key: "0", port: 1 },
+      { key: "1", port: 2 },
+    ];
+    const { form, set } = renderForm(values);
+    const base = form.value().config.channels;
+    act(() => form.remove(path.config.channels[0]));
+    set.mockClear();
+    const next = [
+      { key: "0", port: 9 },
+      { key: "1", port: 2 },
+    ];
+    act(() => Form.setChanged(form, path.config.channels, base, next));
+    expect(set).not.toHaveBeenCalled();
+    expect(form.value().config.channels).toEqual([{ key: "1", port: 2 }]);
+  });
+
   it("should set a list without keys whole", () => {
     const { form, set } = renderForm();
     act(() => Form.setChanged(form, path.config.tags, ["x"], ["x", "y"]));
