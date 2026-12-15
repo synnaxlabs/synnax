@@ -52,7 +52,7 @@ func diskBackups(disk xfs.FS) *storage.Backups {
 	return MustSucceed(storage.NewBackups(storage.BackupsConfig{
 		Dirname: diskDir,
 		FS:      disk,
-		LockFS:  pebblefs.New(disk),
+		KVFS:    pebblefs.New(disk),
 	}))
 }
 

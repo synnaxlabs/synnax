@@ -228,6 +228,38 @@ var _ = Describe("Handoff", func() {
 		Expect(stored(ctx, data)).To(BeZero())
 	})
 
+	It("Should store the samples of a held key after an in-place handoff to a start "+
+		"before them", func(ctx SpecContext) {
+		// The commit seals the segment of the clock at the cap. Its stamps would
+		// otherwise keep the writer from a move to an earlier start.
+		db = mustOpenDBOnFS(
+			ctx,
+			fs.NewMem(),
+			cesium.WithPointerLog(),
+			cesium.WithFileSizeCap(16),
+		)
+		create(ctx)
+		w := openFirst(ctx)
+		_, skipped := MustSucceed2(w.Commit(ctx, func(k cesium.ChannelKey) bool {
+			return k == data
+		}))
+		Expect(skipped).To(BeTrue())
+		cfg := config(clock, data)
+		cfg.Start = 5 * telem.SecondTS
+		Expect(db.Handoff(ctx, w, cfg)).To(BeIdenticalTo(w))
+		mustWrite(ctx, w, telem.MultiFrame(
+			[]cesium.ChannelKey{clock, data},
+			[]telem.Series{
+				telem.NewSeriesSecondsTSV(5, 6),
+				telem.NewSeriesV[int64](5, 6),
+			},
+		))
+		MustSucceed2(w.Commit(ctx, nil))
+		Expect(w.Close()).To(Succeed())
+		Expect(stored(ctx, clock)).To(Equal(int64(6)))
+		Expect(stored(ctx, data)).To(Equal(int64(6)))
+	})
+
 	It(
 		"Should refuse a handoff that starts in data another writer stored",
 		func(ctx SpecContext) {
