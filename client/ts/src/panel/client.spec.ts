@@ -17,6 +17,7 @@ import {
   createPanelProject,
   createTestClient,
   expectLive,
+  holdRequests,
   waitForStreamLive,
 } from "@/testutil";
 import type { user } from "@/user";
@@ -155,6 +156,35 @@ describe("Panel Client", () => {
       await settled;
       expect(atSettle).toEqual("good");
       expect((await createTestClient().panels.retrieve(pan.key)).name).toEqual("good");
+    });
+
+    it("should undo a whole gesture after the Core refuses its last rename", async () => {
+      const writer = createTestClient();
+      await writer.connect();
+      await waitForStreamLive(writer.connection);
+      const { panels } = writer;
+      const { key } = await panels.create({ name: id.create(), project: proj });
+      const hold = holdRequests(writer, "/panel/dispatch");
+      const first = panels.rename(key, "before");
+      await expect.poll(hold.sent).toBe(1);
+      const gesture = panels.beginTransaction(key);
+      const rename = panels.beginTransaction(key, "first rename");
+      rename.add(panel.set({ path: ["name"], value: "middle" }));
+      const middle = rename.commit();
+      const after = panels.dispatch(key, panel.set({ path: ["name"], value: "after" }));
+      const refused = panels.rename(key, "");
+      expect(await gesture.commit({ gathers: true })).toBe(false);
+      hold.release();
+      await expect(refused).rejects.toThrow("name: required");
+      await Promise.all([first, middle, after]);
+      await panels.settled(key);
+      expect(hold.sent()).toBe(5);
+      expect((await createTestClient().panels.retrieve(key)).name).toBe("after");
+      expect(await panels.undo(key)).toBe(true);
+      await panels.settled(key);
+      expect((await createTestClient().panels.retrieve(key)).name).toBe("before");
+      expect(expectLive(panels.watch(key).getCached()).name).toBe("before");
+      expect(panels.hasUndo(key)).toBe(false);
     });
   });
 

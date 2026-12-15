@@ -107,6 +107,8 @@ interface Opened<A> {
   tick: number;
   /** below is the top entry of the stack when the transaction began. */
   below?: StackEntry<A>;
+  /** A queued undo still names this group if its last edit fails. */
+  groupKey?: string;
 }
 
 // Joins every entry pushed since the transaction opened, and next when there is one,
@@ -116,7 +118,7 @@ interface Opened<A> {
 const gatherOnto = <A>(
   stack: StackEntry<A>[],
   next: StackEntry<A> | null,
-  { tick, below }: Opened<A>,
+  { tick, below, groupKey }: Opened<A>,
   cap: number,
 ): StackEntry<A>[] => {
   let start = stack.length;
@@ -141,7 +143,10 @@ const gatherOnto = <A>(
   const gathered = next == null ? since : [...since, next];
   const last = gathered.at(-1);
   if (last == null) return stack;
-  return capped([...rest, { ...gathered.reduce(join), key: last.key }], cap);
+  return capped(
+    [...rest, { ...gathered.reduce(join), key: groupKey ?? last.key }],
+    cap,
+  );
 };
 
 export interface Reducer<State extends query.Data, Action> {
@@ -412,6 +417,8 @@ interface Made<State, Action> {
 /** A queued edit, and the result that its caller awaits. */
 interface Member<State, Action> {
   edit: Queued<State, Action>;
+  /** Empty transactions that grouped the undo stack just after this edit. */
+  gathers?: Array<Opened<Action>>;
   /**
    * Resolves to the dispatch key of the entry that sent the edit, or null when nothing
    * was sent.
@@ -432,6 +439,7 @@ interface Split<State, Action> extends Batch<State, Action> {
 }
 
 interface Queue<State, Action> {
+  sending?: Batch<State, Action>;
   /** The edits of a refused batch, each sent alone, in order, before next. */
   split: Array<Split<State, Action>>;
   /** The batch that takes new edits. */
@@ -744,6 +752,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
 
   private async drain(key: Key, queue: Queue<State, Action>): Promise<void> {
     for (let batch = take(queue); batch != null; batch = take(queue)) {
+      queue.sending = batch;
       const { entry, members } = batch;
       let sent: string | null = null;
       try {
@@ -778,6 +787,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     splittable: boolean,
   ): void {
     const { split, next } = queue;
+    queue.sending = undefined;
     queue.split = [];
     queue.next = null;
     if (next != null) revert(next);
@@ -789,11 +799,16 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
       ...split.map(({ entry }) => entry.dispatchKey),
       ...(next == null ? [] : [next.entry.dispatchKey]),
     );
-    if (splittable) failed.members.forEach((m) => this.remake(key, queue, m, error));
-    else failed.members.forEach(({ result }) => result.reject(error));
-    for (const { members, refusal } of split)
-      members.forEach((m) => this.remake(key, queue, m, refusal));
-    next?.members.forEach((m) => this.remake(key, queue, m));
+    const restore = (batch: Batch<State, Action>, refusal?: Error): void => {
+      for (const member of batch.members) {
+        if (batch === failed && !splittable) member.result.reject(error);
+        else this.remake(key, queue, member, refusal);
+        member.gathers?.forEach((opened) => this.gather(key, opened));
+      }
+    };
+    restore(failed, error);
+    for (const batch of split) restore(batch, batch.refusal);
+    if (next != null) restore(next);
     if (this.rebases.get(key)?.pending.length === 0) this.release(key);
   }
 
@@ -1500,12 +1515,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
         if (later.length > 0) await Promise.all(later.map((t) => t.closed));
         this.close(key, tx);
         if (entry.actions.length === 0) {
-          // A state written for a doc with no undo stack would pin the doc.
-          if (gathers && this.undos.has(key))
-            this.updateUndo(key, (s) => ({
-              ...s,
-              undo: gatherOnto(s.undo, null, opened, this.params.stackCap),
-            }));
+          if (gathers) this.gather(key, opened);
           return false;
         }
         // The batch that adopts the entry adds to its actions.
@@ -1546,6 +1556,21 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
         await this.params.applied();
       },
     };
+  }
+
+  // An empty transaction sends nothing. Attach its gather to the last pending edit so
+  // a rollback can restore the group before the next edit, even if the last one fails.
+  private gather(key: Key, opened: Opened<Action>): void {
+    const state = this.undos.get(key);
+    if (state == null) return;
+    const undo = gatherOnto(state.undo, null, opened, this.params.stackCap);
+    if (undo === state.undo) return;
+    const queue = this.queues.get(key);
+    const batch = queue?.next ?? queue?.split.at(-1) ?? queue?.sending;
+    const last = batch?.members.at(-1);
+    if (last != null)
+      (last.gathers ??= []).push({ ...opened, groupKey: undo.at(-1)?.key });
+    this.undos.set(key, { ...state, undo });
   }
 
   private isOpen(key: Key, entry: Pending<Action>): boolean {

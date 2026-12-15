@@ -1214,6 +1214,53 @@ describe("actions.Controller", () => {
         expect(controller.prepareUndo("k")?.actions).toEqual([set("x", 1)]);
       });
 
+      it("keeps a gesture together when it finished before a refusal", async () => {
+        const { gate, send } = createRefusingSend();
+        const { docs, controller } = setupStore({ send });
+        prime(docs, "k", { a: 0, b: 0, c: 0 });
+        const first = controller.dispatch("k", [set("a", 1)]);
+        const gesture = controller.transaction("k");
+        const b = controller.dispatch("k", [set("b", 2)]);
+        const bad = controller.dispatch("k", [set("bad", 1)]);
+        const c = controller.dispatch("k", [set("c", 3)]);
+        expect(await gesture.commit({ gathers: true })).toBe(false);
+        gate.resolve();
+        await expect(bad).rejects.toThrow(ValidationError);
+        expect(await Promise.all([first, b, c])).toEqual([true, true, true]);
+        expect(await controller.undo("k")).toBe(true);
+        expect(docs.get("k")).toEqual({ values: { a: 1, b: 0, c: 0 } });
+      });
+
+      it("keeps a queued undo of a gesture whose last edit fails", async () => {
+        const { docs, controller, send } = setupStore();
+        const reply = Promise.withResolvers<Action[]>();
+        const failure = new ValidationError("bad breaks a rule");
+        send.mockResolvedValueOnce([]).mockReturnValueOnce(reply.promise);
+        prime(docs, "k", { a: 0, b: 0, c: 0 });
+        const first = controller.dispatch("k", [set("a", 1)]);
+        const gesture = controller.transaction("k");
+        const b = controller.dispatch("k", [set("b", 2)]);
+        const c = controller.dispatch("k", [set("c", 3)]);
+        const bad = controller.dispatch("k", [set("bad", 1)]);
+        await first;
+        expect(send).toHaveBeenCalledTimes(2);
+        expect(await gesture.commit({ gathers: true })).toBe(false);
+        const undone = controller.undo("k");
+        send
+          .mockResolvedValueOnce([])
+          .mockResolvedValueOnce([])
+          .mockRejectedValueOnce(failure);
+        reply.reject(failure);
+        await expect(bad).rejects.toThrow(failure);
+        expect(await Promise.all([b, c, undone])).toEqual([true, true, true]);
+        expect(send.mock.calls.at(-1)?.[1]).toEqual([set("c", 0), set("b", 0)]);
+        expect(docs.get("k")).toEqual({ values: { a: 1, b: 0, c: 0 } });
+        expect(controller.prepareRedo("k")?.actions).toEqual([
+          set("b", 2),
+          set("c", 3),
+        ]);
+      });
+
       it("sends a refused batch of one edit once", async () => {
         const { gate, send } = createRefusingSend();
         const { docs, controller } = setupStore({ send });
