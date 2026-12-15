@@ -420,6 +420,8 @@ describe("Series", () => {
             inf: -Infinity,
             bytes: new Uint8Array([1, 2]),
             floats: new Float32Array([1.5]),
+            bigs: new BigInt64Array([2n ** 60n]),
+            unsignedBigs: new BigUint64Array([2n ** 63n]),
           },
         ],
         dataType: DataType.JSON,
@@ -429,6 +431,8 @@ describe("Series", () => {
         inf: "-Infinity",
         bytes: "AQI=",
         floats: [1.5],
+        bigs: ["1152921504606846976"],
+        unsignedBigs: ["9223372036854775808"],
       });
     });
 
