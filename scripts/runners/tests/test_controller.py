@@ -153,7 +153,10 @@ class TestStartSeats:
     ) -> None:
         aws = Instances()
         c = self.controller(client, aws=aws, webhook=webhook, gate=True)
-        found = {CLAUDE: seat("running"), CLAUDE_2: seat("stopped", name="claude-2")}
+        found = {
+            CLAUDE: seat("running"),
+            CLAUDE_2: seat("stopped", name="host-agent-2"),
+        }
         c.start_seats(found)
         assert aws.started == [CLAUDE_2]
 
@@ -162,6 +165,9 @@ class TestStartSeats:
     ) -> None:
         aws = Instances()
         c = self.controller(client, aws=aws, webhook=webhook, gate=False)
-        found = {CLAUDE: seat("running"), CLAUDE_2: seat("stopped", name="claude-2")}
+        found = {
+            CLAUDE: seat("running"),
+            CLAUDE_2: seat("stopped", name="host-agent-2"),
+        }
         c.start_seats(found)
         assert aws.started == []

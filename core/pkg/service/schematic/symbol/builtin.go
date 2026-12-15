@@ -16,6 +16,7 @@ import (
 
 const (
 	activeState = "active"
+	valueState  = "value"
 	deactivate  = "deactivate"
 	activate    = "activate"
 )
@@ -50,6 +51,25 @@ func command(key, name string, value float64) Command {
 	}
 }
 
+// indicator returns a built-in that shows the entries of enum and takes no command,
+// such as a light or a switch that reports its contact.
+func indicator(name string, enum enumeration.Key) Builtin {
+	return Builtin{Name: name, States: []State{active(enum)}, Commands: []Command{}}
+}
+
+// reading returns a built-in whose number state holds the value that it measures, such
+// as a pressure transmitter.
+func reading(name string) Builtin {
+	return Builtin{
+		Name: name,
+		States: []State{{Variant: NumberState{
+			BaseState: BaseState{Key: valueState, Name: "Value"},
+			Bounds:    spatial.ClosedBounds{Lower: 0, Upper: 100},
+		}}},
+		Commands: []Command{},
+	}
+}
+
 // toggle returns a built-in whose two commands write 0 and 1 to its active state.
 func toggle(name string, f family) Builtin {
 	return Builtin{
@@ -60,6 +80,58 @@ func toggle(name string, f family) Builtin {
 			command(activate, f.activate, 1),
 		},
 	}
+}
+
+var (
+	// gridBodies are the valve bodies that take every actuator, by the name of the
+	// body with no actuator.
+	gridBodies = []string{
+		"gate_valve", "ball_valve", "globe_valve", "butterfly_valve", "plug_valve",
+		"diaphragm_valve", "needle_valve", "angled_valve", "three_way_valve",
+		"three_way_ball_valve",
+	}
+	// gridActuators are the actuators that every grid body takes.
+	gridActuators = []string{
+		"solenoid", "pneumatic", "motor", "proportional", "cryogenic", "manual",
+	}
+	// sensors are the sensors and instrument bubbles whose number state holds the value
+	// that they measure.
+	sensors = []string{
+		"instrument_bubble", "instrument_bubble_panel", "instrument_bubble_dcs",
+		"instrument_bubble_computer", "instrument_bubble_sis", "pressure_transmitter",
+		"differential_pressure_transmitter", "temperature_transmitter",
+		"level_transmitter", "humidity_transmitter", "gas_analyzer", "gas_detector",
+		"flame_detector", "load_cell", "strain_gauge", "accelerometer",
+		"displacement_sensor", "speed_sensor", "torque_sensor", "current_sensor",
+		"voltage_sensor",
+	}
+	// contacts are the switches that report their contact and take no command.
+	contacts = []string{"process_switch", "position_switch"}
+	// gridNamed are the body and actuator pairs that kept the name of the valve they
+	// draw for.
+	gridNamed = map[string]string{
+		"butterfly_valve":     "butterfly_valve_one",
+		"gate_valve_solenoid": "solenoid_valve",
+		"gate_valve_manual":   "manual_valve",
+	}
+)
+
+// gridValves returns the name of each valve that a grid body and an actuator draw.
+func gridValves() []string {
+	named := func(name string) string {
+		if kept, ok := gridNamed[name]; ok {
+			return kept
+		}
+		return name
+	}
+	out := make([]string, 0, len(gridBodies)*(len(gridActuators)+1))
+	for _, body := range gridBodies {
+		out = append(out, named(body))
+		for _, actuator := range gridActuators {
+			out = append(out, named(body+"_"+actuator))
+		}
+	}
+	return out
 }
 
 // Builtins returns the symbols that the Core ships, by name, with their states and
@@ -73,7 +145,10 @@ func Builtins() []Builtin {
 		out               []Builtin
 	)
 	for _, name := range []string{
-		"cap", "filter", "flow_straightener", "heater_element", "iso_cap", "iso_filter",
+		"bell_nozzle", "bellows", "blind_flange", "cap", "drain", "filter", "flange",
+		"flow_straightener", "heater_element", "instrument_tap", "iso_cap", "iso_filter",
+		"quick_connect", "sight_glass", "spectacle_blind", "spectacle_blind_closed",
+		"spray_nozzle", "thermowell", "union",
 		"nozzle", "orifice", "orifice_plate", "strainer", "strainer_cone", "vent",
 		"flowmeter_general", "flowmeter_electromagnetic", "flowmeter_variable_area",
 		"flowmeter_coriolis", "flowmeter_nozzle", "flowmeter_venturi",
@@ -84,8 +159,9 @@ func Builtins() []Builtin {
 		"flame_arrestor_explosion", "flame_arrestor_fire_res",
 		"flame_arrestor_fire_res_detonation", "iso_burst_disc", "check_valve",
 		"check_valve_with_arrow", "electric_regulator", "electric_regulator_motorized",
-		"iso_check_valve", "regulator", "regulator_manual", "cross_junction",
-		"t_junction",
+		"iso_check_valve", "regulator", "regulator_manual", "back_pressure_regulator",
+		"mass_flow_controller", "cross_junction",
+		"t_junction", "olet_tee", "block_tee",
 	} {
 		out = append(out, static(name))
 	}
@@ -93,13 +169,11 @@ func Builtins() []Builtin {
 		family
 		names []string
 	}{
-		{valve, []string{
-			"valve", "angled_valve", "ball_valve", "butterfly_valve_one",
-			"butterfly_valve_two", "four_way_valve", "gate_valve", "three_way_valve",
-			"three_way_ball_valve", "solenoid_valve", "angled_relief_valve",
-			"angled_spring_loaded_relief_valve", "breather_valve", "manual_valve",
-			"needle_valve", "relief_valve", "spring_loaded_relief_valve",
-		}},
+		{valve, append([]string{
+			"valve", "butterfly_valve_two", "four_way_valve", "angled_relief_valve",
+			"angled_spring_loaded_relief_valve", "breather_valve", "relief_valve",
+			"spring_loaded_relief_valve",
+		}, gridValves()...)},
 		{normallyOpenValve, []string{"normally_open_solenoid_valve"}},
 		{pump, []string{
 			"pump", "cavity_pump", "diaphragm_pump", "ejection_pump", "piston_pump",
@@ -115,9 +189,11 @@ func Builtins() []Builtin {
 			out = append(out, toggle(name, group.family))
 		}
 	}
-	return append(out, Builtin{
-		Name:     "light",
-		States:   []State{active(enumeration.LightKey)},
-		Commands: []Command{},
-	})
+	for _, name := range sensors {
+		out = append(out, reading(name))
+	}
+	for _, name := range contacts {
+		out = append(out, indicator(name, enumeration.SwitchKey))
+	}
+	return append(out, indicator("light", enumeration.LightKey))
 }

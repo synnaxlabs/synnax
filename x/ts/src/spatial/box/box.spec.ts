@@ -70,6 +70,72 @@ describe("Box", () => {
       expect(box.bottomLeft(b)).toEqual({ x: 0, y: 10 });
       expect(box.bottomRight(b)).toEqual({ x: 10, y: 10 });
     });
+    test("from a box, as a new box", () => {
+      const b = box.construct(0, 0, 10, 10);
+      const b2 = box.construct(b);
+      expect(b2).not.toBe(b);
+      expect(box.equals(b2, b)).toBe(true);
+    });
+    test("from a box, with a new root", () => {
+      const b = box.construct(0, 0, 10, 10);
+      const b2 = box.construct(b, undefined, 0, 0, location.BOTTOM_LEFT);
+      expect(b2.root).toEqual(location.BOTTOM_LEFT);
+      expect(b.root).toEqual(location.TOP_LEFT);
+    });
+  });
+  describe("reading", () => {
+    const rect = { left: 2, top: 3, right: 12, bottom: 23 };
+    const FORMS: Array<[string, box.Crude]> = [
+      ["box", box.construct(rect)],
+      ["DOM rect", rect],
+      ["element", { getBoundingClientRect: () => rect }],
+    ];
+    describe.each(FORMS)("from a %s", (_, b) => {
+      it("should read its sides and size", () => {
+        expect(box.left(b)).toBe(2);
+        expect(box.top(b)).toBe(3);
+        expect(box.right(b)).toBe(12);
+        expect(box.bottom(b)).toBe(23);
+        expect(box.width(b)).toBe(10);
+        expect(box.height(b)).toBe(20);
+        expect(box.signedWidth(b)).toBe(10);
+        expect(box.signedHeight(b)).toBe(20);
+      });
+      it("should read its points and bounds", () => {
+        expect(box.center(b)).toEqual({ x: 7, y: 13 });
+        expect(box.topLeft(b)).toEqual({ x: 2, y: 3 });
+        expect(box.bottomRight(b)).toEqual({ x: 12, y: 23 });
+        expect(box.root(b)).toEqual({ x: 2, y: 3 });
+        expect(box.xBounds(b)).toEqual({ lower: 2, upper: 12 });
+        expect(box.yBounds(b)).toEqual({ lower: 3, upper: 23 });
+        expect(box.contains(b, { x: 7, y: 13 })).toBe(true);
+        expect(box.bound([b])).toEqual(box.construct(rect));
+      });
+    });
+    it("should read a frozen box without changing it", () => {
+      const b: box.Box = Object.freeze({
+        one: Object.freeze({ x: 0, y: 0 }),
+        two: Object.freeze({ x: 10, y: 20 }),
+        root: location.TOP_LEFT,
+      });
+      const other = box.construct(5, 5, 10, 10);
+      expect(box.dims(b)).toEqual({ width: 10, height: 20 });
+      expect(box.css(b)).toEqual({ top: 0, left: 0, width: 10, height: 20 });
+      expect(box.topRight(b)).toEqual({ x: 10, y: 0 });
+      expect(box.bottomLeft(b)).toEqual({ x: 0, y: 20 });
+      expect(box.edgePoints(b, "right")).toEqual([
+        { x: 10, y: 0 },
+        { x: 10, y: 20 },
+      ]);
+      expect(box.contains(b, other)).toBe(false);
+      expect(box.intersection(b, other)).toEqual(box.construct(5, 5, 5, 10));
+      expect(box.translate(b, { x: 1, y: 1 })).toEqual(box.construct(1, 1, 10, 20));
+      expect(box.resize(b, { width: 4, height: 4 })).toEqual(box.construct(0, 0, 4, 4));
+      expect(box.round(b)).toEqual(b);
+      expect(box.truncate(b, 0)).toEqual(b);
+      expect(box.positionInCenter(other, b)).toEqual(box.construct(0, 5, 10, 10));
+      expect(b).toEqual(box.construct(0, 0, 10, 20));
+    });
   });
   describe("zod schema", () => {
     const CASES: Array<[string, unknown]> = [

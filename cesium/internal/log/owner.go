@@ -27,11 +27,11 @@ var (
 	// errFull is the error of an entry that does not fit in the log file. Only deletes
 	// and Restarts use the delete reserve at the end of the file.
 	errFull = errors.New("log file is full")
-	// errClosed is the error of an entry appended after Close.
-	errClosed = errors.New("log is closed")
-	// ErrSyncFailed is the error of each entry after a failed sync of the log. Until
-	// the next start, it is unknown whether the log holds the entries of the failed
-	// frame.
+	// ErrClosed is the error of an entry appended after Close.
+	ErrClosed = errors.New("log is closed")
+	// ErrSyncFailed is the error of each entry after a failed sync of the log, or after
+	// the log could not remove a next log whose header failed. Until the next start, it
+	// is unknown whether the log holds the entries of the failed frame.
 	ErrSyncFailed = errors.New("log sync failed")
 )
 
@@ -114,8 +114,8 @@ type Config struct {
 	//
 	// [REQUIRED]
 	Prepare func(next uint64)
-	// PrepareRetry is the least time from a failed answer to Prepare until the log asks
-	// for the file again, on the first frame past three quarters after it.
+	// PrepareRetry is the least time after the file of the next log fails, in its
+	// Prepare or at its header, until the log asks for it again, as Prepared says.
 	//
 	// [OPTIONAL] Default: 1 second
 	PrepareRetry time.Duration
@@ -145,11 +145,10 @@ type Config struct {
 	//
 	// [OPTIONAL]
 	PrevCRC uint32
-	// DeleteReserve is the space at the end of the log file that only deletes,
-	// Restarts, and take-back Seals may use, a whole number of blocks from
-	// MinDeleteReserve to MaxDeleteReserve. Start and Resume refuse a log file smaller
-	// than MinFileSizeAt of it, so a live log smaller than that does not resume at a
-	// larger reserve.
+	// DeleteReserve is the space at the end of the log file that only deletes and
+	// Restarts may use, a whole number of blocks from MinDeleteReserve to
+	// MaxDeleteReserve. Start and Resume refuse a log file smaller than MinFileSizeAt
+	// of it, so a live log smaller than that does not resume at a larger reserve.
 	//
 	// [OPTIONAL] Default: DeleteReserve
 	DeleteReserve int64
@@ -210,7 +209,7 @@ type Log struct {
 		err     error
 		closing bool
 		// prepared is the newest generation whose file is ready, and prepareErr the
-		// error of the last Prepare that failed, answered at failedAt.
+		// last failure of the next file, in its Prepare or at its header, at failedAt.
 		prepared   uint64
 		prepareErr error
 		failedAt   time.Time
@@ -237,7 +236,8 @@ type Log struct {
 	written bool
 	// fencedFull is true once a fenced entry did not fit in this log file. The log then
 	// refuses every later fenced entry in this file, so the durable entries stay a
-	// prefix of the queue. The rule holds within one file only.
+	// prefix of the queue, and switches at the next entry once the next file is ready.
+	// The rule holds within one file only.
 	fencedFull bool
 	buf        []byte
 	wbuf       []byte
@@ -328,7 +328,8 @@ func (l *Log) openFile(generation uint64) (xfs.File, int64, error) {
 }
 
 // open opens the prepared file of the log of generation, writes and syncs both copies
-// of its header, and makes it the file that frames go to.
+// of its header, and makes it the file that frames go to. A failed sync of the header
+// returns an error that wraps ErrSyncFailed.
 func (l *Log) open(generation uint64) error {
 	file, size, err := l.openFile(generation)
 	if err != nil {
@@ -342,7 +343,9 @@ func (l *Log) open(generation uint64) error {
 		PrevCRC:    l.prevCRC,
 	}
 	if err = WriteHeader(file, h); err == nil {
-		err = file.Sync()
+		if err = file.Sync(); err != nil {
+			err = errors.Join(ErrSyncFailed, err)
+		}
 	}
 	if err != nil {
 		return errors.Join(err, file.Close())
@@ -410,15 +413,19 @@ func (l *Log) refused(records []Record, err error) {
 	l.cfg.OnRefused(records, err)
 }
 
-// refuseFit refuses p, which did not fit, with err, or with failed when the flush of
-// the entries ahead of it failed. A refused fenced entry stops every later fenced entry
-// until the next log file.
+// refuseFit refuses p, which did not fit, with err and the last failure of the next log
+// file, if any. When the flush of the entries ahead of p failed, it refuses p with
+// failed alone. A refused fenced entry stops every later fenced entry until the next
+// log file.
 func (l *Log) refuseFit(p pending, err, failed error) {
 	if failed != nil {
 		l.refuse(p, failed)
 		return
 	}
 	l.fencedFull = l.fencedFull || p.fenced
+	l.mu.Lock()
+	err = errors.Join(err, l.mu.prepareErr)
+	l.mu.Unlock()
 	l.refuse(p, err)
 }
 
@@ -428,7 +435,7 @@ func (l *Log) refusal() error {
 		return l.mu.err
 	}
 	if l.mu.closing {
-		return errClosed
+		return ErrClosed
 	}
 	return nil
 }
@@ -541,15 +548,19 @@ func (l *Log) write(queue []pending) {
 			flush()
 			size = int64(FrameHeaderSize + len(p.entry))
 		}
-		if start+size > l.size/4*3 && size <= MaxFrame {
-			switched, err := l.switchIfReady(flush)
-			if failed = err; failed != nil {
-				l.refuse(p, failed)
-				continue
+		due := l.fencedFull || start+size > l.size/4*3
+		if failed == nil && due && size <= MaxFrame {
+			if err := l.switchIfReady(flush); err != nil {
+				failed = err
 			}
-			if switched {
-				start, size = l.nextStart(), int64(FrameHeaderSize+len(p.entry))
-			}
+			start = l.nextStart()
+			size = int64(FrameHeaderSize + len(l.buf) + len(p.entry))
+		}
+		// A failed flush refuses each later entry, as one of them can commit after a
+		// refused Commit of the same segments.
+		if failed != nil {
+			l.refuse(p, failed)
+			continue
 		}
 		if err := l.fits(p, start, size); err != nil {
 			// Each entry ahead of a refusal gets its answer first.

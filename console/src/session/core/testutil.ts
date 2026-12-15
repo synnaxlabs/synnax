@@ -19,6 +19,7 @@ export const CONNECTION_PARAMS: Omit<Core, "key" | "name"> = {
   username: "synnax",
   password: "seldon",
   insecure: true,
+  cnsa2: false,
 };
 
 /** The keychain account that holds the token of a Core. */

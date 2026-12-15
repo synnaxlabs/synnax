@@ -302,7 +302,6 @@ interface LastPayloadProps extends Pick<
   claimed: readonly string[];
 }
 
-/** The last payload of a record. */
 const LastPayload = ({ name, recordKey, claimed, ...rest }: LastPayloadProps) => (
   <ICD.LastPayload
     {...rest}
@@ -343,7 +342,6 @@ const FieldDetails = ({ device, topic, lastPayload, ...rest }: FieldDetailsProps
   );
 };
 
-/** The name of a topic. */
 const TopicDetails = ({ path }: { path: deep.Path<ReadTopic> }) => (
   <Flex.Box y grow empty className={CSS.BE("details", "form")}>
     <PForm.Sections>
@@ -462,7 +460,7 @@ const RecordDetails: FC<RecordDetailsProps> = ({
 
 const NO_HOLDERS: icd.ICD[] = [];
 
-/** @returns the ICD of holders with the given key. */
+/** @throws {Error} if the form of the ICD is not open. */
 const holderOf = (holders: icd.ICD[], key: icd.Key): icd.ICD => {
   const holder = holders.find((h) => h.key === key);
   if (holder == null) throw new Error(`The form of ICD ${key} is not open`);
@@ -1051,7 +1049,6 @@ const Content = ({
 }: PlatformDevice.TaskFormContentProps<kafka.cluster.Cluster>) => {
   const topics = PForm.useFieldValue(root.config.topics);
   const records = topics.flatMap((t) => t.records);
-  // At open, the tree selects the first record. With no records, it selects nothing.
   const [selected, setSelected] = useState<string[]>(() =>
     records.length === 0 ? [] : [records[0].key],
   );

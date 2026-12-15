@@ -20,7 +20,6 @@ import (
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("One clock handoff check", func() {
@@ -57,14 +56,6 @@ var _ = Describe("One clock handoff check", func() {
 			telem.NewSeries(values),
 		})
 	}
-	open := func(ctx SpecContext, cfg storageConfig) *storageWriter {
-		GinkgoHelper()
-		w := MustSucceed(db.OpenWriter(ctx, cfg))
-		DeferCleanup(func() {
-			Expect(w.Close()).To(Or(Succeed(), MatchError(validate.ErrValidation)))
-		})
-		return w
-	}
 	stored := func(ctx SpecContext, tr telem.TimeRange) []int64 {
 		GinkgoHelper()
 		var out []int64
@@ -93,7 +84,7 @@ var _ = Describe("One clock handoff check", func() {
 		"Should give the clock back from its last commit after a stream-only writer "+
 			"held it",
 		func(ctx SpecContext, giveBack func(*storageWriter) error) {
-			a := open(ctx, storageConfig{
+			a := db.mustOpenWriter(ctx, storageConfig{
 				ControlSubject: control.Subject{Key: "a", Name: "a"},
 				Channels:       keys,
 				Start:          10 * telem.SecondTS,
@@ -133,7 +124,7 @@ var _ = Describe("One clock handoff check", func() {
 		"Should commit the samples of the holder that a handoff took the clock from, "+
 			"once the clock comes back",
 		func(ctx SpecContext, giveBack func(*storageWriter) error) {
-			a := open(ctx, storageConfig{
+			a := db.mustOpenWriter(ctx, storageConfig{
 				ControlSubject: control.Subject{Key: "a", Name: "a"},
 				Channels:       keys,
 				Start:          10 * telem.SecondTS,
@@ -163,7 +154,7 @@ var _ = Describe("One clock handoff check", func() {
 
 	It("Should commit the stamps that a handoff moves to the new holder, and the "+
 		"data of the old holder after its refused write", func(ctx SpecContext) {
-		a := open(ctx, storageConfig{
+		a := db.mustOpenWriter(ctx, storageConfig{
 			ControlSubject: control.Subject{Key: "a", Name: "a"},
 			Channels:       keys,
 			Start:          10 * telem.SecondTS,

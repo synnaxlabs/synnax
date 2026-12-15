@@ -9,15 +9,12 @@
 
 import { http, type Synnax } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { Form } from "@synnaxlabs/lyra/form";
-import { deep } from "@synnaxlabs/x";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import type { ReactElement } from "react";
 import { describe, expect, it } from "vitest";
 
 import { HTTP } from "@/feature/http";
 import { createHTTPServer } from "@/feature/http/testutil";
-import { renderWithDeviceForm } from "@/platform/device/testutil";
+import { RackProbe, renderWithDeviceForm } from "@/platform/device/testutil";
 import { Modals } from "@/platform/modals";
 import {
   awaitGranted,
@@ -25,15 +22,7 @@ import {
   findDialogTrigger,
 } from "@/testutil";
 
-const path = deep.path<{ rack: number }>();
-
 const client = createTestClient();
-
-const RackProbe = (): ReactElement => {
-  const value = Form.useFieldValue(path.rack, { optional: true });
-  return <div>{`rack:${value ?? "none"}`}</div>;
-};
-RackProbe.displayName = "RackProbe";
 
 const renderSelect = async (c: Synnax = client) =>
   await renderWithDeviceForm(
@@ -46,15 +35,18 @@ const renderSelect = async (c: Synnax = client) =>
   );
 
 // Other specs share the Core, so the first page of the list can leave the server out.
+// The first page can also show the server, but the list empties while the search runs,
+// so a click on that first option selects nothing.
 const search = async (name: string): Promise<HTMLElement> => {
   fireEvent.click(await findDialogTrigger());
   const field = await screen.findByPlaceholderText("Search HTTP servers...");
   fireEvent.change(field, { target: { value: name } });
   return await waitFor(() => {
-    const option = within(screen.getByRole("listbox"))
-      .queryAllByRole("option")
-      .find((o) => o.textContent?.includes(name));
-    if (option == null) throw new Error(`the search for ${name} has not answered`);
+    const [option, ...rest] = within(screen.getByRole("listbox")).queryAllByRole(
+      "option",
+    );
+    if (option?.textContent?.includes(name) !== true || rest.length > 0)
+      throw new Error(`the search for ${name} has not answered`);
     return option;
   });
 };
@@ -86,5 +78,14 @@ describe("HTTP.Server.Select", () => {
     fireEvent.click(option);
     await waitFor(() => expect(screen.getByText(`rack:${server.rack}`)).toBeTruthy());
     expect((await findDialogTrigger()).textContent).toContain(server.name);
+  });
+
+  it("should bracket an IPv6 host before the port", async () => {
+    const server = await createHTTPServer(client, {
+      address: { host: "fe80::1", port: 8080 },
+    });
+    await renderSelect();
+    const option = await search(server.name);
+    expect(option.textContent).toContain("[fe80::1]:8080");
   });
 });

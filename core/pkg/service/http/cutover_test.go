@@ -17,11 +17,14 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/http"
+	"github.com/synnaxlabs/synnax/pkg/service/http/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/http/server"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
@@ -53,7 +56,6 @@ var _ = Describe("DeviceMigration", func() {
 		devices = MustOpen(device.OpenService(ctx, device.ServiceConfig{
 			DB:     db,
 			Status: statusSvc,
-			Rack:   racks,
 		}))
 		svc = MustOpen(http.OpenService(ctx, http.ServiceConfig{
 			DB:          db,
@@ -82,7 +84,7 @@ var _ = Describe("DeviceMigration", func() {
 			Properties: props,
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return devices.NewWriter(tx).Create(ctx, &dev)
+			return gorp.WrapWriter[device.Key, device.Device](tx).Set(ctx, dev)
 		})).To(Succeed())
 		return dev
 	}
@@ -135,8 +137,29 @@ var _ = Describe("DeviceMigration", func() {
 		t := as[tls.TLSTransport](s.Transport.Variant)
 		Expect(t.ServerTrust.Variant).To(Equal(tls.SystemRootsServerTrust{}))
 		Expect(
-			reveal(ctx, as[server.BearerAuth](s.Auth.Variant).Token),
+			reveal(ctx, as[auth.BearerAuth](s.Auth.Variant).Token),
 		).To(Equal("tok"))
+	})
+
+	It("Should keep the group of a device", func(ctx SpecContext) {
+		dev := create(ctx, "http", "api.example.com", map[string]any{"version": 1})
+		g := group.Group{
+			Key:    uuid.New(),
+			Name:   "APIs",
+			Scope:  resource.TypeDevice,
+			Parent: new(racks.EmbeddedKey.ResourceID()),
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := gorp.NewCreate[group.Key, group.Group]().
+				Entry(&g).
+				Exec(ctx, tx); err != nil {
+				return err
+			}
+			dev.Group = &g.Key
+			return gorp.WrapWriter[device.Key, device.Device](tx).Set(ctx, dev)
+		})).To(Succeed())
+		run(ctx)
+		Expect(MustSucceed(retrieve(ctx, dev)).Group).To(Equal(&g.Key))
 	})
 
 	It("Should use plain text when secure is false", func(ctx SpecContext) {
@@ -171,7 +194,7 @@ var _ = Describe("DeviceMigration", func() {
 			"auth": map[string]any{"type": "api_key", "header": "X-Key", "key": "k"},
 		})
 		Expect(s.MaxConcurrentRequests).To(Equal(uint32(6)))
-		a := as[server.APIKeyHeaderAuth](s.Auth.Variant)
+		a := as[auth.APIKeyHeaderAuth](s.Auth.Variant)
 		Expect(a.Header).To(Equal("X-Key"))
 		Expect(reveal(ctx, a.Key)).To(Equal("k"))
 	})
@@ -181,7 +204,7 @@ var _ = Describe("DeviceMigration", func() {
 			"auth":         map[string]any{"type": "none"},
 			"query_params": map[string]any{"token": "k"},
 		})
-		a := as[server.APIKeyQueryParamAuth](s.Auth.Variant)
+		a := as[auth.APIKeyQueryParamAuth](s.Auth.Variant)
 		Expect(a.Parameter).To(Equal("token"))
 		Expect(reveal(ctx, a.Key)).To(Equal("k"))
 	})
@@ -195,7 +218,7 @@ var _ = Describe("DeviceMigration", func() {
 				"password": "pw",
 			},
 		})
-		a := as[server.BasicAuth](s.Auth.Variant)
+		a := as[auth.BasicAuth](s.Auth.Variant)
 		Expect(a.Username).To(Equal("admin"))
 		Expect(reveal(ctx, a.Password)).To(Equal("pw"))
 	})
@@ -234,7 +257,7 @@ var _ = Describe("DeviceMigration", func() {
 			"auth":         map[string]any{"type": "none"},
 			"query_params": map[string]any{"token": "k", "units": "si"},
 		})
-		Expect(s.Auth.Variant).To(Equal(server.NoneAuth{}))
+		Expect(s.Auth.Variant).To(Equal(auth.NoneAuth{}))
 	})
 
 	It("Should convert a v1 query parameter API key", func(ctx SpecContext) {
@@ -247,7 +270,7 @@ var _ = Describe("DeviceMigration", func() {
 				"key":       "k",
 			},
 		})
-		a := as[server.APIKeyQueryParamAuth](s.Auth.Variant)
+		a := as[auth.APIKeyQueryParamAuth](s.Auth.Variant)
 		Expect(a.Parameter).To(Equal("token"))
 		Expect(reveal(ctx, a.Key)).To(Equal("k"))
 	})
@@ -262,7 +285,7 @@ var _ = Describe("DeviceMigration", func() {
 				"key":     "k",
 			},
 		})
-		Expect(as[server.APIKeyHeaderAuth](s.Auth.Variant).Header).To(Equal("X-Key"))
+		Expect(as[auth.APIKeyHeaderAuth](s.Auth.Variant).Header).To(Equal("X-Key"))
 	})
 
 	DescribeTable("Should drop a health check response",
@@ -341,15 +364,12 @@ var _ = Describe("DeviceMigration", func() {
 		Expect(got.Message).To(Equal("Connected"))
 	})
 
-	DescribeTable("Should quarantine a device that cannot move",
+	DescribeTable("Should drop a device that cannot move",
 		func(ctx SpecContext, location string, props map[string]any) {
 			secrets := MustSucceed(secretSvc.NewRetrieve().Count(ctx, db))
 			dev := create(ctx, "http", location, props)
 			run(ctx)
 			Expect(retrieve(ctx, dev)).Error().To(MatchError(query.ErrNotFound))
-			b, closer := MustSucceed2(db.Get([]byte("sy_device_quarantine/" + dev.Key)))
-			DeferClose(closer)
-			Expect(string(b)).To(ContainSubstring(dev.Key))
 			Expect(devices.NewRetrieve().
 				Where(device.MatchKeys(dev.Key)).
 				Exists(ctx, db)).To(BeFalse())

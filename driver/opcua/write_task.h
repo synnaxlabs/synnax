@@ -22,6 +22,7 @@
 
 #include "client/cpp/opcua/json.gen.h"
 #include "client/cpp/synnax.h"
+#include "client/cpp/task/json.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/strings/strings.h"
 
@@ -36,11 +37,9 @@ namespace driver::opcua {
 struct OutputChan {
     /// @brief the OPC UA node id.
     types::NodeId node;
-    /// @brief the corresponding channel key to write the variable for the node
-    /// from.
+    /// @brief the channel whose commands the task writes to the node.
     const synnax::channel::Key cmd_channel;
-    /// @brief the channel fetched from the Synnax server. This does not need to
-    /// be provided via the JSON configuration.
+    /// @brief the channel of cmd_channel, which the task retrieves from the Core.
     synnax::channel::Channel ch;
 
     OutputChan(const ::synnax::opcua::WriteChannel &parsed, x::json::Parser &parser):
@@ -50,7 +49,9 @@ struct OutputChan {
     }
 };
 
-struct WriteTaskConfig : common::BaseWriteTaskConfig {
+struct WriteTaskConfig : ::synnax::task::PersistConfig {
+    /// @brief the key of the device to write to.
+    std::string device_key;
     /// @brief the enabled channels to write to the server.
     std::unordered_map<synnax::channel::Key, std::unique_ptr<OutputChan>> channels;
 
@@ -58,7 +59,10 @@ struct WriteTaskConfig : common::BaseWriteTaskConfig {
         const std::shared_ptr<synnax::Synnax> &client,
         x::json::Parser &parser
     ):
-        common::BaseWriteTaskConfig(parser) {
+        ::synnax::task::PersistConfig(::synnax::task::PersistConfig::parse(parser)),
+        device_key(parser.field<std::string>("device", "")) {
+        if (this->device_key.empty())
+            parser.field_err("device", "this field is required");
         parser.iter("channels", [&](x::json::Parser &cp) {
             const auto parsed = ::synnax::opcua::WriteChannel::parse(cp);
             if (parsed.disabled) return;
@@ -91,7 +95,8 @@ struct WriteTaskConfig : common::BaseWriteTaskConfig {
             auto it = this->channels.find(sy_ch.key);
             if (it != this->channels.end()) it->second->ch = sy_ch;
         }
-        if (const auto err = device::retrieve_connection(*client, this->device).second)
+        if (const auto err = device::retrieve_connection(*client, this->device_key)
+                                 .second)
             parser.field_err("device", common::config_err_description(err));
     }
 
@@ -179,7 +184,7 @@ public:
             std::move(client),
             std::move(pool),
             std::move(reader),
-            this->cfg.device,
+            this->cfg.device_key,
             "[opc.write] "
         ),
         connection(nullptr, nullptr, "") {}
@@ -309,7 +314,8 @@ private:
     }
 
     /// @brief writes the frame's values. A value that the Driver cannot convert, or
-    /// that the server rejects, is not written, and the other values still are.
+    /// that the server rejects, is not written, and the other values still are. The
+    /// task then warns and does not wait, since the connection works.
     x::errors::Error perform_write(const ::x::telem::Frame &frame) {
         std::vector<std::string> problems;
         auto [res, send_err] = this->send(frame, problems);
@@ -320,8 +326,12 @@ private:
             const auto &ch = this->cfg.channels.at(this->written_keys[i]);
             problems.push_back(errors::channel_status(ch->ch.name, status));
         }
-        if (problems.empty()) return x::errors::NIL;
-        return {errors::COMMAND_REJECTED, x::strings::join(problems, " ")};
+        if (!problems.empty())
+            this->warn({
+                .message = "Failed to write commands",
+                .description = x::strings::join(problems, " "),
+            });
+        return x::errors::NIL;
     }
 };
 }

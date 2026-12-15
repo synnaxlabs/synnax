@@ -63,7 +63,14 @@ const createSymbolParams = (
   label: string,
 ): Schematic.AddNodeProps<"symbol"> => ({
   key: id.create(),
-  config: { variant: "symbol", spec: ref, label: { label } },
+  config: {
+    variant: "symbol",
+    spec: ref,
+    label:
+      ref.type === "builtin" && Schematic.Node.labelInside(ref.name)
+        ? { label, orientation: "center" }
+        : { label },
+  },
 });
 
 /** A symbol of the toolbar that the Console holds: a built-in or another element. */
@@ -87,6 +94,9 @@ const STATIC_ITEMS: StaticItem[] = [
 
 const SymbolPreview = Schematic.Node.REGISTRY.symbol.Preview;
 
+// A preview reads no source, so no state draws muted and a valve draws hollow.
+const NO_VALUES: Schematic.Node.Custom.StateValues = new Map();
+
 const createSymbolPreviewConfig = (ref: schematic.symbol.Ref) =>
   Schematic.Node.createConfig({ variant: "symbol", spec: ref });
 
@@ -98,17 +108,23 @@ const StaticListItem = (props: List.ItemProps<string>): ReactElement | null => {
   const item = List.useItem<string, StaticItem>(itemKey);
   const change = use(ChangeContext);
   const builtin = Schematic.Node.BUILTINS.get(itemKey);
-  const paints = Schematic.Node.Custom.usePaints(builtin, 0, { builtin: true });
+  const paints = Schematic.Node.Custom.usePaints(builtin, NO_VALUES, { builtin: true });
   if (item == null) return null;
   const ref: schematic.symbol.Ref = { type: "builtin", name: itemKey };
   let preview: ReactElement;
   let dragPreview: ReactElement;
   if (builtin != null) {
     preview = <SymbolPreview {...createSymbolPreviewConfig(ref)} scale={0.75} />;
-    // The drag preview renders once, so it draws the spec with no symbol node.
+    // The drag preview renders once, so it draws the spec with no symbol node. A valve
+    // draws in the box its node keeps, so the drop puts it where the preview shows it.
     dragPreview = (
       <Schematic.Node.Primitive.Div orientation="left">
-        <Schematic.Node.Custom.Drawing spec={builtin} paints={paints} builtin />
+        <Schematic.Node.Custom.Drawing
+          spec={builtin}
+          paints={paints}
+          builtin
+          frame={Schematic.Node.frameOf(itemKey)}
+        />
       </Schematic.Node.Primitive.Div>
     );
   } else {
@@ -309,7 +325,7 @@ export interface RemoteListItemProps extends List.ItemProps<string> {}
 const RemoteListItem = (props: RemoteListItemProps): ReactElement | null => {
   const { itemKey } = props;
   const symbol = List.useItem<string, schematic.symbol.Symbol>(itemKey);
-  const paints = Schematic.Node.Custom.usePaints(symbol?.data, 0);
+  const paints = Schematic.Node.Custom.usePaints(symbol?.data, NO_VALUES);
   const addNode = Schematic.useAddNode();
   const { startDrag, onDragEnd } = Haul.useDrag(HAUL_DRAG_PROPS);
 

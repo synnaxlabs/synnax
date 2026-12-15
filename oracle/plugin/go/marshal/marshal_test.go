@@ -255,6 +255,29 @@ var _ = Describe("Go Marshal Plugin", func() {
 		})
 
 		Context("optional field", func() {
+			It("Should drop unknown values of an enum list on decode", func() {
+				source := `
+					@go output "core/pkg/test"
+
+					Tag enum {
+						a = "a"
+
+						@unknown drop
+					}
+
+					Test struct {
+						tags Tag[]
+
+						@go marshal
+					}
+				`
+				resp := MustGenerate(source, "test", loader, marshalPlugin)
+				ExpectContent(resp, "codec.gen.go").ToContain(
+					"w.String(string(t.Tags[i]))",
+					"t.Tags = slices.DeleteFunc(t.Tags, func(v Tag) bool { return !v.IsValid() })",
+				)
+			})
+
 			It("Should generate presence flag for pointer-based optional", func() {
 				source := `
 					@go output "core/pkg/test"
@@ -1999,9 +2022,16 @@ var _ = Describe("Version-Laid-Out Packages", func() {
 			`Expect(types.Name[v3.Entry]()).To(Equal("Entry"))`,
 		))
 		Expect(gen).To(ContainSubstring(
+			`Expect(types.Name[*v3.Entry]()).To(Equal("Entry"))`,
+		))
+		Expect(gen).To(ContainSubstring(
 			`Expect(types.Name[v3.Named]()).To(Equal("named_table"))`,
 		))
+		Expect(gen).To(ContainSubstring(
+			`Expect(types.Name[*v3.Named]()).To(Equal("named_table"))`,
+		))
 		Expect(gen).ToNot(ContainSubstring("types.Name[v3.Value]"))
+		Expect(gen).ToNot(ContainSubstring("types.Name[*v3.Value]"))
 	})
 
 	It("Should pin the stored name of a generic @go entry type", func() {
@@ -2017,10 +2047,13 @@ var _ = Describe("Version-Laid-Out Packages", func() {
 			}
 		`
 		resp := MustGenerate(source, "test", loader, marshalPlugin)
-		Expect(MustContentOf(resp, "out/versions/v3/codec_gen_test.go")).To(
-			MatchRegexp(`Expect\(types\.Name\[v3\.Entry\[\w+\]\]\(\)\)\.` +
-				`To\(Equal\("entries"\)\)`),
-		)
+		gen := MustContentOf(resp, "out/versions/v3/codec_gen_test.go")
+		Expect(gen).To(MatchRegexp(
+			`Expect\(types\.Name\[v3\.Entry\[\w+\]\]\(\)\)\.To\(Equal\("entries"\)\)`,
+		))
+		Expect(gen).To(MatchRegexp(
+			`Expect\(types\.Name\[\*v3\.Entry\[\w+\]\]\(\)\)\.To\(Equal\("entries"\)\)`,
+		))
 	})
 
 	It("Should pin the stored name of a union @go entry type", func() {
@@ -2049,8 +2082,12 @@ var _ = Describe("Version-Laid-Out Packages", func() {
 			}
 		`
 		resp := MustGenerate(source, "test", loader, marshalPlugin)
-		Expect(MustContentOf(resp, "out/versions/v3/codec_gen_test.go")).To(
+		gen := MustContentOf(resp, "out/versions/v3/codec_gen_test.go")
+		Expect(gen).To(
 			ContainSubstring(`Expect(types.Name[v3.Source]()).To(Equal("sources"))`),
+		)
+		Expect(gen).To(
+			ContainSubstring(`Expect(types.Name[*v3.Source]()).To(Equal("sources"))`),
 		)
 	})
 

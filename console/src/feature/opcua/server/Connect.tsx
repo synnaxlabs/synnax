@@ -108,7 +108,6 @@ interface Failure {
   rejection?: string;
 }
 
-/** The connect form of a typed OPC UA server. */
 const Connect = ({
   deviceKey,
   rack: defaultRack,

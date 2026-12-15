@@ -9,6 +9,7 @@
 
 import type { enumeration, schematic } from "@synnaxlabs/client";
 
+import type { Frame } from "@/schematic/node/common/custom/Drawing";
 import { Primitive } from "@/schematic/node/common/primitive";
 
 const ACTIVE = "active";
@@ -23,6 +24,8 @@ interface Family {
 }
 
 // The enumeration keys are the Core's built-in enumerations, which never change.
+const SWITCH = "d396f0f9-46ba-45a3-b9b5-36fc8b610625";
+
 const FAMILIES = {
   valve: {
     enumeration: "0fdb5bf9-8929-4839-84f4-5bc0cda63344",
@@ -36,12 +39,33 @@ const FAMILIES = {
     enumeration: "21709d6c-c7a8-41ca-89d0-6e946236491e",
     commands: ["Stop", "Start"],
   },
-  switch: {
-    enumeration: "d396f0f9-46ba-45a3-b9b5-36fc8b610625",
-    commands: ["Turn off", "Turn on"],
-  },
+  switch: { enumeration: SWITCH, commands: ["Turn off", "Turn on"] },
+  /** contact is a switch that reports its contact, such as a pressure switch, and takes
+   * no command. */
+  contact: { enumeration: SWITCH },
   light: { enumeration: "ed3c515d-10eb-468a-95bf-15b6204bb5f2" },
 } as const satisfies Record<string, Family>;
+
+/**
+ * MUTED maps the enumeration of each family of driven equipment to the value of its
+ * entry at rest: a shut valve, or a stopped pump. Equipment at rest draws muted, in the
+ * theme's line gray, unless its entry has a color of its own.
+ */
+export const MUTED: ReadonlyMap<string, number> = new Map([
+  [FAMILIES.valve.enumeration, 0],
+  [FAMILIES.normallyOpenValve.enumeration, 1],
+  [FAMILIES.pump.enumeration, 0],
+]);
+
+/**
+ * VALVES holds the enumerations of the built-in valve families. A built-in valve whose
+ * state has no source shows no state unless its node sets its default, so it draws
+ * hollow in its color.
+ */
+export const VALVES: ReadonlySet<string> = new Set([
+  FAMILIES.valve.enumeration,
+  FAMILIES.normallyOpenValve.enumeration,
+]);
 
 /** FamilyKey names the states and commands that one kind of equipment shares. */
 export type FamilyKey = keyof typeof FAMILIES;
@@ -169,17 +193,40 @@ const createBehavior = (key: FamilyKey): Behavior => {
   };
 };
 
+/** Tubes holds the outer width of the pipe on each handle of a symbol, by its key. */
+export type Tubes = ReadonlyMap<string, number>;
+
+/** @returns the outer width of the widest pipe in tubes, or undefined for none. */
+export const widest = (tubes?: Tubes): number | undefined =>
+  tubes == null || tubes.size === 0 ? undefined : Math.max(...tubes.values());
+
+/**
+ * Sized is a built-in symbol that draws for the pipes on its handles, inside a box that
+ * keeps the size the symbol had before, so the positions schematics stored keep their
+ * meaning.
+ */
+export interface Sized {
+  frame: Frame;
+  /**
+   * draw returns the spec of the symbol for the pipes on its handles, for a node drawn
+   * at scale.
+   */
+  draw: (tubes?: Tubes, scale?: number) => schematic.symbol.Spec;
+}
+
 export interface BuiltinParams
   extends
     Pick<schematic.symbol.Spec, "handles">,
-    Partial<Pick<schematic.symbol.Spec, "parts" | "looks" | "interactions">> {
+    Partial<
+      Pick<schematic.symbol.Spec, "parts" | "states" | "looks" | "interactions">
+    > {
   /** svg is the markup of the drawing. */
   svg: string;
   /**
    * family gives the symbol its active state, and the commands and click of a family
    * that clicks. Looks default to a fill of the drawing while active, and a stroke in
-   * the active entry color for a family that clicks, else in the node color. Looks and
-   * interactions in the params replace those of the family.
+   * the active entry color for a family that clicks, else in the node color. States,
+   * looks, and interactions in the params replace those of the family.
    */
   family?: FamilyKey;
   /** scale is the size of the drawing next to the other built-ins. Defaults to 1. */
@@ -188,8 +235,8 @@ export interface BuiltinParams
 
 /**
  * @returns the spec of a built-in symbol, with no states and stroked in the node color
- * unless family says otherwise. Its scale is the shrink Primitive.SVG gives a built-in
- * drawing, times the scale in the params.
+ * unless family or the params say otherwise. Its scale is the shrink Primitive.SVG
+ * gives a built-in drawing, times the scale in the params.
  */
 export const createBuiltin = ({
   svg,

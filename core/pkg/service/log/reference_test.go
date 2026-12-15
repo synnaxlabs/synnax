@@ -164,15 +164,7 @@ var _ = Describe("Channel references", func() {
 			DB:        node.DB,
 			NameRules: channeltestutil.NameRules(),
 		}))
-		channelSvc := MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
-			Channel: node.Channel,
-			TS:      node.Storage.TS,
-			Framer:  node.Framer,
-			DB:      node.DB,
-			HostKey: node.Identity.HostKey,
-			Status:  statusSvc,
-			Group:   groups,
-		}))
+		channelSvc := channeltestutil.OpenService(ctx, node, statusSvc, groups)
 		kept := MustSucceed(
 			channeltestutil.CreateVirtual(ctx, node.DB, channelSvc, 1),
 		)[0]

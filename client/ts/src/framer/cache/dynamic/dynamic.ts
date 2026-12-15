@@ -174,7 +174,6 @@ export class Dynamic {
       capacity: dataType.isVariable ? capacity * VARIABLE_DT_MULTIPLIER : capacity,
       dataType,
       timeRange: start.range(TimeStamp.MAX),
-      glBufferUsage: "dynamic",
       alignment,
       clock: source.clock,
       key: `dynamic-${this.counter}`,
@@ -254,9 +253,8 @@ export class Dynamic {
       )
         this.flushCurr(res);
       else if (series.alignment < this.curr.alignment) {
-        // The alignment counter rewound (e.g. the Core restarted and reset its
-        // in-memory counter).
-        ins?.L.warn("alignment regressed, resetting buffer", {
+        // A lower alignment starts a new stretch, such as after a stream-only handoff.
+        ins?.L.debug("alignment below the buffer, starting a new buffer", {
           buffer: this.curr.alignment.toString(),
           incoming: series.alignment.toString(),
         });

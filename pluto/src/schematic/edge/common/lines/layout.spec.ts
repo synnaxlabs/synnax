@@ -71,7 +71,44 @@ const B = body("b", { x: 400, y: 0 });
 const A_TO_B = pipe("ab", end("a", 40, 20, "right"), end("b", 400, 20, "left"));
 const WALL = box.construct({ x: 200, y: -40 }, { width: 40, height: 120 });
 
+describe("Lines.tubeWidth", () => {
+  it.each([
+    [1, 6],
+    [2, 10],
+    [3, 14],
+    [4, 20],
+    [5, 22],
+    [6, 26],
+  ])("should draw stroke width %i as a tube %i wide", (strokeWidth, width) => {
+    expect(Lines.tubeWidth(strokeWidth)).toBe(width);
+  });
+
+  it("should widen a jacket with its tube", () => {
+    expect(Lines.jacketWidth(4) - Lines.jacketWidth(3)).toBe(6);
+  });
+});
+
 describe("Lines.layout", () => {
+  it("should give a line the fitting of the part at each of its ends", () => {
+    const flanged = { ...end("a", 40, 20, "right"), fitting: "flanged" as const };
+    const laid = layout([A, B], [pipe("ab", flanged, end("b", 400, 20, "left"))]);
+    expect(laid.get("ab")?.fittings).toEqual([{ look: "flanged", at: 1 }, undefined]);
+  });
+
+  it("should start a fitting at the point its end gives, from where the line ends", () => {
+    const welded = {
+      ...end("a", 40, 20, "right"),
+      fitting: "welded" as const,
+      start: { x: 49, y: 20 },
+    };
+    const ab = layout([A, B], [pipe("ab", welded, end("b", 400, 20, "left"))]).get(
+      "ab",
+    )!;
+    // The line runs on under the symbol's outline, so the look starts further in.
+    expect(ab.points[0].y).toBe(20);
+    expect(ab.fittings?.[0]).toEqual({ look: "welded", at: 49 - ab.points[0].x });
+  });
+
   it("should draw a straight line between two facing handles", () => {
     expect(layout([A, B], [A_TO_B]).get("ab")?.points).toEqual([
       { x: 38, y: 20 },
@@ -413,6 +450,333 @@ describe("Lines.layout", () => {
     expect(aj.at(-1)).toEqual(jb[0]);
     expect(jc[0]).toEqual(jb[0]);
     expect(new Set([...aj, ...jb].map((p) => p.y))).toEqual(new Set([20]));
+  });
+
+  describe("a tank's nozzle", () => {
+    // The tank draws its nozzle's neck out to a face 12 px out of the wall.
+    const faced = {
+      ...end("a", 40, 20, "right"),
+      fitting: "welded" as const,
+      start: { x: 52, y: 20 },
+      face: { x: 52, y: 20 },
+    };
+
+    it("should draw the pipe from a tuck under the face, and keep its points at the handle", () => {
+      const ab = layout([A, B], [pipe("ab", faced, end("b", 400, 20, "left"))]).get(
+        "ab",
+      )!;
+      expect(ab.drawn?.[0]).toEqual({ x: 52 - Route.TUCK, y: 20 });
+      expect(ab.drawn?.at(-1)).toEqual(ab.points.at(-1));
+      // Tees, grips, and the look still read the line from its handle.
+      expect(ab.points[0]).toEqual({ x: 38, y: 20 });
+      expect(ab.fittings?.[0]).toEqual({ look: "welded", at: 14 });
+    });
+
+    it("should start the pipe at its handle where the end gives no face", () => {
+      const start = { ...faced, face: undefined };
+      const ab = layout([A, B], [pipe("ab", start, end("b", 400, 20, "left"))]).get(
+        "ab",
+      )!;
+      expect(ab.drawn).toBeUndefined();
+    });
+
+    it("should keep the corner past a face that lies beyond the straight run", () => {
+      const far = { ...faced, face: { x: 90, y: 20 } };
+      const below = body("b", { x: 60, y: 120 });
+      const ab = layout([A, below], [pipe("ab", far, end("b", 80, 120, "top"))]).get(
+        "ab",
+      )!;
+      const [first, corner] = ab.points;
+      const radius = Lines.cornerRadius(ab.width);
+      const run = corner.x - first.x;
+      // The corner keeps its curve, so the drawn end stops two radii short of it.
+      expect(ab.drawn?.[0].x).toBeCloseTo(
+        first.x + Math.max(0, run - 2 * Math.min(radius, run / 2)),
+      );
+      expect(ab.drawn?.[1]).toEqual(corner);
+    });
+  });
+
+  describe("a line part", () => {
+    /** PART is a 44 by 32 line part with its handles on the middle of its sides. */
+    const PART = body("p", { x: 178, y: 4 }, "under", { width: 44, height: 32 });
+
+    it("should run its lines on from its handles to meet at its center", () => {
+      const lines = layout(
+        [A, B, PART],
+        [
+          pipe("ap", end("a", 40, 20, "right"), end("p", 178, 20, "left")),
+          pipe("pb", end("p", 222, 20, "right"), end("b", 400, 20, "left")),
+        ],
+      );
+      const ap = lines.get("ap")!.drawn!;
+      const pb = lines.get("pb")!.drawn!;
+      expect(ap.at(-1)).toEqual({ x: 200, y: 20 });
+      expect(pb[0]).toEqual({ x: 200, y: 20 });
+    });
+
+    it("should end the points of its lines at its handles, where tees and grips go", () => {
+      const lines = layout(
+        [A, B, PART],
+        [
+          pipe("ap", end("a", 40, 20, "right"), end("p", 178, 20, "left")),
+          pipe("pb", end("p", 222, 20, "right"), end("b", 400, 20, "left")),
+        ],
+      );
+      const ap = lines.get("ap")!;
+      const pb = lines.get("pb")!;
+      // Each line stops a tuck under the part, where the router ends a line, and an end
+      // at another symbol stays where it is drawn.
+      expect(ap.points.at(-1)!.x).toBeCloseTo(178 + Route.TUCK);
+      expect(pb.points[0].x).toBeCloseTo(222 - Route.TUCK);
+      expect(ap.points[0]).toEqual(ap.drawn![0]);
+    });
+
+    it("should stop a line with no tube at its handle, as at an instrument tap", () => {
+      const above = body("c", { x: 180, y: -200 });
+      const lines = layout(
+        [above, PART],
+        [
+          pipe("cp", end("c", 200, -160, "bottom"), end("p", 200, 4, "top"), {
+            variant: "connection",
+            tubular: false,
+            width: 1,
+          }),
+        ],
+      );
+      const cp = lines.get("cp")!;
+      expect(cp.drawn).toBeUndefined();
+      expect(cp.points.at(-1)!.y).toBeLessThan(20);
+    });
+
+    it("should draw a line that meets no part along its points alone", () => {
+      expect(layout([A, B, PART], [A_TO_B]).get("ab")!.drawn).toBeUndefined();
+    });
+
+    it("should meet a handle off its axis outside its body, never under it", () => {
+      const offset = body("a", { x: 0, y: 5 });
+      const ap = layout(
+        [offset, PART],
+        [pipe("ap", end("a", 40, 25, "right"), end("p", 178, 20, "left"))],
+      ).get("ap")!.points;
+      const inside = ap.filter((p) => p.x > 178);
+      expect(inside.every((p) => p.y === 20)).toBe(true);
+    });
+
+    it("should keep the lines of other symbols out of its body", () => {
+      const { points } = layout([A, B, PART], [A_TO_B]).get("ab")!;
+      expect(crosses(points, PART.box)).toBe(false);
+    });
+  });
+
+  it("should round the inside corners of a tee in its branch", () => {
+    const j = body("j", { x: 215, y: 15 }, "center", { width: 10, height: 10 });
+    const below = body("c", { x: 200, y: 200 });
+    const lines = layout(
+      [A, B, j, below],
+      [
+        pipe("aj", end("a", 40, 20, "right"), end("j", 215, 20, "left")),
+        pipe("jb", end("j", 225, 20, "right"), end("b", 400, 20, "left")),
+        pipe("jc", end("j", 220, 25, "bottom"), end("c", 220, 200, "top")),
+      ],
+    );
+    const branch = lines.get("jc")!.joint!;
+    expect(branch.shapes).toHaveLength(2);
+    // The branch's medium stops at the edge of the main's bore.
+    expect(branch.ends[0].stop).toBe(Lines.tubeWidth(2) / 2 - 1.5);
+    expect(lines.get("aj")!.joint?.shapes ?? []).toEqual([]);
+    expect(lines.get("jb")!.joint?.shapes ?? []).toEqual([]);
+  });
+
+  describe("tee fittings", () => {
+    // tee lays out a run from a to b through a tee, and a branch down to c. wide sets
+    // which arms of the run draw a size wider than the branch.
+    const tee = (
+      fitting: Lines.Body["fitting"],
+      wide: "none" | "left" | "both" = "none",
+    ) => {
+      const j = {
+        ...body("j", { x: 215, y: 15 }, "center", { width: 10, height: 10 }),
+        fitting,
+      };
+      const below = body("c", { x: 200, y: 200 });
+      const sized = { width: Lines.tubeWidth(3), strokeWidth: 3 };
+      const left = wide === "none" ? {} : sized;
+      const right = wide === "both" ? sized : {};
+      return layout(
+        [A, B, j, below],
+        [
+          pipe("aj", end("a", 40, 20, "right"), end("j", 215, 20, "left"), left),
+          pipe("jb", end("j", 225, 20, "right"), end("b", 400, 20, "left"), right),
+          pipe("jc", end("j", 220, 25, "bottom"), end("c", 220, 200, "top")),
+        ],
+      );
+    };
+
+    it("should draw a tee's ends look on every arm past the fillets", () => {
+      const lines = tee("flanged");
+      const reach = Lines.tubeWidth(2) / 2;
+      const look = { look: "flanged", at: reach + 3 + 1.5 };
+      expect(lines.get("aj")!.fittings).toEqual([undefined, look]);
+      expect(lines.get("jb")!.fittings).toEqual([look, undefined]);
+      expect(lines.get("jc")!.fittings).toEqual([look, undefined]);
+    });
+
+    it("should flare an olet on the branch alone", () => {
+      const lines = tee("olet");
+      expect(lines.get("aj")!.fittings).toEqual([undefined, undefined]);
+      expect(lines.get("jc")!.fittings?.[0]?.look).toBe("olet");
+    });
+
+    it("should draw a block once, on the widest arm", () => {
+      const lines = tee("block", "both");
+      const looks = [...lines.values()].flatMap((ln) =>
+        (ln.fittings ?? []).filter((f) => f?.look === "block"),
+      );
+      expect(looks).toEqual([
+        { look: "block", at: 0, half: Lines.tubeWidth(3) / 2 + 3.5 },
+      ]);
+    });
+
+    it("should start a thin run's look past its taper, at its own size", () => {
+      const lines = tee("welded", "left");
+      const jb = lines.get("jb")!;
+      const taper = jb.joint!.ends[0].reach;
+      // Past where the look would start on a run of one size.
+      expect(taper).toBeGreaterThan(Lines.tubeWidth(3) / 2 + 2.5);
+      expect(jb.fittings?.[0]).toEqual({ look: "welded", at: taper });
+      expect(lines.get("aj")!.fittings?.[1]?.half).toBeUndefined();
+      expect(lines.get("jc")!.fittings?.[0]?.half).toBeUndefined();
+    });
+
+    // two lays out a run from a to b through a tee, with no branch.
+    const two = (fitting: Lines.Body["fitting"]) =>
+      layout(
+        [
+          A,
+          B,
+          {
+            ...body("j", { x: 215, y: 15 }, "center", { width: 10, height: 10 }),
+            fitting,
+          },
+        ],
+        [
+          pipe("aj", end("a", 40, 20, "right"), end("j", 215, 20, "left")),
+          pipe("jb", end("j", 225, 20, "right"), end("b", 400, 20, "left")),
+        ],
+      );
+
+    it("should draw a block where only two pipes meet it", () => {
+      const looks = [...two("block").values()].flatMap((ln) =>
+        (ln.fittings ?? []).filter((f) => f?.look === "block"),
+      );
+      expect(looks).toHaveLength(1);
+    });
+
+    it("should draw no ends look where only two pipes meet a tee", () => {
+      const lines = two("flanged");
+      expect(lines.get("aj")!.fittings).toEqual([undefined, undefined]);
+      expect(lines.get("jb")!.fittings).toEqual([undefined, undefined]);
+    });
+
+    // short lays out a tee whose branch runs to c, a symbol at x and y with the look
+    // at its handle: on its top below the tee, or on its left side further over.
+    const short = (x: number, y: number, fitting?: Lines.End["fitting"]) => {
+      const j = {
+        ...body("j", { x: 215, y: 15 }, "center", { width: 10, height: 10 }),
+        fitting: "grooved" as const,
+      };
+      const target =
+        x === 200
+          ? { ...end("c", 220, y, "top"), fitting }
+          : { ...end("c", x, y + 20, "left"), fitting };
+      return layout(
+        [A, B, j, body("c", { x, y })],
+        [
+          pipe("aj", end("a", 40, 20, "right"), end("j", 215, 20, "left")),
+          pipe("jb", end("j", 225, 20, "right"), end("b", 400, 20, "left")),
+          pipe("jc", end("j", 220, 25, "bottom"), target),
+        ],
+      );
+    };
+
+    it("should draw a tee's look on a branch that holds it and the part's look", () => {
+      const jc = short(200, 60, "grooved").get("jc")!;
+      expect(jc.fittings?.[0]?.look).toBe("grooved");
+      expect(jc.fittings?.[1]).toEqual({ look: "grooved", at: 1 });
+    });
+
+    it("should leave out a tee's look that would run into the part's look", () => {
+      const lines = short(200, 40, "grooved");
+      expect(lines.get("jc")!.fittings).toEqual([
+        undefined,
+        { look: "grooved", at: 1 },
+      ]);
+      expect(lines.get("aj")!.fittings?.[1]?.look).toBe("grooved");
+    });
+
+    it("should leave out a tee's look that would run into a corner", () => {
+      const jc = short(300, 20).get("jc")!;
+      expect(jc.points.slice(0, 2)).toEqual([
+        { x: 220, y: 20 },
+        { x: 220, y: 40 },
+      ]);
+      expect(jc.fittings?.[0]).toBeUndefined();
+    });
+
+    it("should draw one look on a run too short for the looks of two tees", () => {
+      // Two tees 30 px apart on one run, each with a branch down to its own symbol.
+      const tee = (key: string, x: number) => ({
+        ...body(key, { x: x - 5, y: 15 }, "center", { width: 10, height: 10 }),
+        fitting: "grooved" as const,
+      });
+      const lines = layout(
+        [
+          A,
+          B,
+          tee("j", 220),
+          tee("k", 250),
+          body("c", { x: 160, y: 200 }),
+          body("d", { x: 260, y: 200 }),
+        ],
+        [
+          pipe("aj", end("a", 40, 20, "right"), end("j", 215, 20, "left")),
+          pipe("jk", end("j", 225, 20, "right"), end("k", 245, 20, "left")),
+          pipe("kb", end("k", 255, 20, "right"), end("b", 400, 20, "left")),
+          pipe("jc", end("j", 220, 25, "bottom"), end("c", 180, 200, "top")),
+          pipe("kd", end("k", 250, 25, "bottom"), end("d", 280, 200, "top")),
+        ],
+      );
+      const jk = lines.get("jk")!;
+      expect(jk.points).toEqual([
+        { x: 220, y: 20 },
+        { x: 250, y: 20 },
+      ]);
+      expect(jk.fittings).toEqual([{ look: "grooved", at: 11 }, undefined]);
+      expect(lines.get("aj")!.fittings?.[1]?.look).toBe("grooved");
+      expect(lines.get("kb")!.fittings?.[0]?.look).toBe("grooved");
+    });
+
+    it("should draw nothing at a plain tee", () => {
+      const lines = tee("plain");
+      expect(lines.get("jc")!.fittings).toEqual([undefined, undefined]);
+    });
+  });
+
+  it("should leave signal lines out of the joints of a tee", () => {
+    const j = body("j", { x: 215, y: 15 }, "center", { width: 10, height: 10 });
+    const below = body("c", { x: 200, y: 200 });
+    const signal = { variant: "electric", tubular: false, width: 2 };
+    const lines = layout(
+      [A, B, j, below],
+      [
+        pipe("aj", end("a", 40, 20, "right"), end("j", 215, 20, "left")),
+        pipe("jb", end("j", 225, 20, "right"), end("b", 400, 20, "left")),
+        pipe("jc", end("j", 220, 25, "bottom"), end("c", 220, 200, "top"), signal),
+      ],
+    );
+    expect(lines.get("jc")!.joint).toBeUndefined();
+    expect(lines.get("aj")!.joint?.shapes ?? []).toEqual([]);
   });
 
   it("should meet signal lines at a junction as one straight tee", () => {

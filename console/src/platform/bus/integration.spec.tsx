@@ -29,15 +29,16 @@ const NETWORK = { icon: <Icon.Serial />, make: "bus_spec" };
 describe("Bus.createIntegration", () => {
   it("should return an item that creates each task for one device", () => {
     const { TASK_ITEMS } = Bus.createIntegration({
-      prefix: "bus_spec",
+      prefix: "serial",
       name: "spec",
       network: NETWORK,
+      retrieveDevices: async () => await Promise.resolve([]),
       read: READ,
       write: WRITE,
     });
     expect(TASK_ITEMS.map(({ itemKey }) => itemKey)).toEqual([
-      "bus_spec.readTask",
-      "bus_spec.writeTask",
+      "serial.readTask",
+      "serial.writeTask",
     ]);
   });
 
@@ -51,7 +52,7 @@ describe("Bus.createIntegration", () => {
     });
     const retrieveDevices = vi.fn(async () => [{ key: port.key, configured: true }]);
     const { TASK_ITEMS } = Bus.createIntegration({
-      prefix: "bus_spec",
+      prefix: "serial",
       name: "spec",
       network: NETWORK,
       retrieveDevices,

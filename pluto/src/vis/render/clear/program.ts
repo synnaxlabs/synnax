@@ -47,7 +47,6 @@ export class Program extends GLProgram {
     gl.bindVertexArray(this.vao);
     this.setAsActive();
     gl.drawArrays(gl.TRIANGLES, 0, 3);
-    // Line programs set attributes on the default vertex array.
     gl.bindVertexArray(null);
   }
 }

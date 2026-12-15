@@ -525,10 +525,10 @@ func arrayLiteral(
 	data *templateData,
 	next *int,
 ) ([]string, string, bool) {
-	if typeRef.Name != "Array" || len(typeRef.TypeArgs) != 1 {
+	elemRef, ok := resolution.ArrayElement(typeRef, data.table)
+	if !ok {
 		return nil, "", false
 	}
-	elemRef := typeRef.TypeArgs[0]
 	elemType := stripPointer(data.resolver.ResolveTypeRef(elemRef, data.ctx))
 	var setup []string
 	elems := make([]string, 0, len(v.Elements))
@@ -1203,7 +1203,6 @@ func goEnumCheck(field resolution.Field, data *templateData) (enumCheckData, boo
 	}, true
 }
 
-// stripPointer removes a leading pointer marker from a resolved Go type.
 func stripPointer(goType string) string { return strings.TrimPrefix(goType, "*") }
 
 // recurseKind describes how a generated Validate method reaches into a field whose type

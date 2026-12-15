@@ -69,15 +69,7 @@ var _ = Describe("Service", func() {
 			DB:        db,
 			NameRules: NameRules(),
 		}))
-		channels = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
-			Channel: node.Channel,
-			TS:      node.Storage.TS,
-			Framer:  node.Framer,
-			DB:      db,
-			HostKey: node.Identity.HostKey,
-			Status:  statuses,
-			Group:   groups,
-		}))
+		channels = OpenService(ctx, node, statuses, groups)
 		enumerations = MustOpen(enumeration.OpenService(
 			ctx,
 			enumeration.ServiceConfig{DB: db},
@@ -149,7 +141,10 @@ var _ = Describe("Service", func() {
 	// createBroker creates a broker with key on a new rack that runs MQTT.
 	createBroker := func(ctx context.Context, key mqttbroker.Key) mqttbroker.Broker {
 		GinkgoHelper()
-		r := rack.Rack{Name: "MQTT", Integrations: []string{mqttbroker.Integration}}
+		r := rack.Rack{
+			Name:         "MQTT",
+			Integrations: []rack.Integration{mqttbroker.Integration},
+		}
 		b := mqttbroker.Broker{Key: key, Name: "Plant"}
 		b.SetDefaults()
 		b.Address.Host = "127.0.0.1"

@@ -33,6 +33,22 @@
     outline: none;
     padding: 0.5rem;
 
+    /* An item sits around the body as drawn, which a symbol drawn smaller than the box
+       it keeps insets from the node's edges. An item beside the body centers on the
+       body above its foot. */
+    --pluto-grid-center-x: calc(
+        50% + (var(--pluto-grid-inset-left, 0px) - var(--pluto-grid-inset-right, 0px)) /
+            2
+    );
+    --pluto-grid-center-y: calc(
+        50% +
+            (
+                var(--pluto-grid-inset-top, 0px) - var(--pluto-grid-inset-bottom, 0px) -
+                    var(--pluto-grid-foot, 0px)
+            ) /
+            2
+    );
+
     &.lyra-haul-drop-region {
         background: var(--haul-background);
         border-color: var(--haul-border-color);
@@ -54,35 +70,38 @@
     }
 
     &.lyra--location-top {
-        top: 0;
-        left: 50%;
+        top: var(--pluto-grid-inset-top, 0);
+        left: var(--pluto-grid-center-x);
         transform: translate(-50%, calc(-100% - var(--offset)));
     }
 
     &.lyra--location-bottom {
-        bottom: 0;
-        left: 50%;
+        bottom: var(--pluto-grid-inset-bottom, 0);
+        left: var(--pluto-grid-center-x);
         transform: translate(-50%, calc(100% + var(--offset)));
     }
 
     &.lyra--location-left {
-        left: 0;
-        top: 50%;
+        left: var(--pluto-grid-inset-left, 0);
+        top: var(--pluto-grid-center-y);
         transform: translate(calc(-100% - var(--offset)), -50%);
     }
 
     &.lyra--location-right {
-        right: 0;
-        top: 50%;
+        right: var(--pluto-grid-inset-right, 0);
+        top: var(--pluto-grid-center-y);
         transform: translate(calc(100% + var(--offset)), -50%);
     }
 
+    /* A label inside a drawing paints over its face, also when the drawing makes its
+       own stacking context, as it does while a person edits. */
     &.lyra--location-center {
-        left: 50%;
-        top: 50%;
+        left: var(--pluto-grid-center-x);
+        top: var(--pluto-grid-center-y);
         transform: translate(-50%, -50%);
         min-height: 5rem;
         min-width: 5rem;
+        z-index: 1;
     }
 }
 

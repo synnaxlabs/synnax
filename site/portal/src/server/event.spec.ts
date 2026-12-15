@@ -7,10 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 
 import { schema } from "@/server/db";
-import { type Memory, openMemory } from "@/server/db/testutil";
+import { useMemory } from "@/server/db/testutil";
 import { list, listForLicense } from "@/server/event";
 import { HASH_A, NOW } from "@/server/license/testutil";
 import { createActivation, createLicense, createOrganization } from "@/testutil";
@@ -18,14 +18,10 @@ import { createActivation, createLicense, createOrganization } from "@/testutil"
 const MINUTE = 60 * 1000;
 
 describe("event.listForLicense", () => {
-  let store: Memory;
+  const store = useMemory();
   let lic: schema.License;
   let other: schema.License;
-  beforeAll(async () => {
-    store = await openMemory();
-  });
   beforeEach(async () => {
-    await store.clear();
     const org = await createOrganization(store, { kind: "team", clerkOrgID: "org_a" });
     lic = await createLicense(store, { organization: org.key });
     other = await createLicense(store, { organization: org.key });
@@ -71,15 +67,11 @@ describe("event.listForLicense", () => {
 });
 
 describe("event.list", () => {
-  let store: Memory;
+  const store = useMemory();
   let acme: schema.Organization;
   let globex: schema.Organization;
   let lic: schema.License;
-  beforeAll(async () => {
-    store = await openMemory();
-  });
   beforeEach(async () => {
-    await store.clear();
     acme = await createOrganization(store, {
       kind: "team",
       name: "Acme",

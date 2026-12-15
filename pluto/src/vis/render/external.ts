@@ -7,9 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+export * from "@/vis/render/buffers";
 export * from "@/vis/render/context";
 export * from "@/vis/render/controller";
+export * from "@/vis/render/damage";
+export * from "@/vis/render/element";
 export * from "@/vis/render/GLProgram";
 export * from "@/vis/render/gpu";
 export * from "@/vis/render/loop";
+export * from "@/vis/render/pointer";
 export * from "@/vis/render/stats";

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { id, sleep, TimeSpan, uuid } from "@synnaxlabs/x";
+import { id, uuid } from "@synnaxlabs/x";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
 import { group } from "@/group";
@@ -16,9 +16,9 @@ import { query } from "@/query";
 import type { resource } from "@/resource";
 import { schematic } from "@/schematic";
 import {
-  countRequests,
   createTestClient,
   expectLive,
+  expectUsesFetchOnlyOnMatch,
   RECONCILE_RETRY,
   waitForStreamLive,
 } from "@/testutil";
@@ -663,47 +663,27 @@ describe("Symbol Client", () => {
       { retry: RECONCILE_RETRY },
       async () => {
         const [key, otherKey] = [uuid.create(), uuid.create()];
-        const c = createTestClient();
-        await waitForStreamLive(c.connection);
-        const list = c.schematics.symbols.watch({
-          where: { key: { in: [key] } },
-          includeUses: true,
-        });
-        // Lists the foreign symbol that the list with uses does not match.
-        const others = c.schematics.symbols.watch({
-          where: { key: { in: [otherKey] } },
-        });
-        const offs = [list.onChange(() => {}), others.onChange(() => {})];
         const create = async (k: schematic.symbol.Key) =>
-          await client.schematics.symbols.create({
-            key: k,
-            name: id.create(),
-            data: SYMBOL_DATA,
-            group: symbolGroup.key,
-          });
-        try {
-          await list.retrieve();
-          await others.retrieve();
-          const count = await countRequests(c);
-          await create(otherKey);
-          await expect
-            .poll(() => others.getCached()?.records.map((s) => s.key))
-            .toEqual([otherKey]);
-          // Past the debounce of a refetch that the symbol could start.
-          await sleep.sleep(TimeSpan.milliseconds(250));
-          const listFetches = count
-            .to("/schematic/symbol/retrieve")
-            .filter((req) => (req as { includeUses?: boolean }).includeUses === true);
-          expect(listFetches).toHaveLength(0);
-          await create(key);
-          await expect
-            .poll(() =>
-              list.getCached()?.records.map((s) => ({ key: s.key, uses: s.uses })),
-            )
-            .toEqual([{ key, uses: [] }]);
-        } finally {
-          offs.forEach((off) => off());
-        }
+          (
+            await client.schematics.symbols.create({
+              key: k,
+              name: id.create(),
+              data: SYMBOL_DATA,
+              group: symbolGroup.key,
+            })
+          ).key;
+        await expectUsesFetchOnlyOnMatch({
+          route: "/schematic/symbol/retrieve",
+          watchMatched: (c) =>
+            c.schematics.symbols.watch({
+              where: { key: { in: [key] } },
+              includeUses: true,
+            }),
+          watchForeign: (c) =>
+            c.schematics.symbols.watch({ where: { key: { in: [otherKey] } } }),
+          createMatched: async () => await create(key),
+          createForeign: async () => await create(otherKey),
+        });
       },
     );
   });
@@ -711,7 +691,7 @@ describe("Symbol Client", () => {
   describe("retrieveBuiltins", () => {
     it("should return the symbols that the Core ships", async () => {
       const builtins = await client.schematics.symbols.retrieveBuiltins();
-      expect(builtins).toHaveLength(85);
+      expect(builtins).toHaveLength(186);
       const valve = builtins.find((b) => b.name === "valve");
       expect(valve?.states.map((s) => s.key)).toEqual(["active"]);
       expect(valve?.commands.map((c) => [c.key, c.name])).toEqual([

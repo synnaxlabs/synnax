@@ -18,12 +18,11 @@ import {
   type HandlerResult,
   type Handlers,
 } from "@/rack/actions.gen";
-import type { Payload } from "@/rack/types.gen";
+import { integrationZ, type Payload } from "@/rack/types.gen";
 
-// The fields that path actions edit, checked for shape only. The Core validates them.
 const documentZ = z.object({
   name: z.string(),
-  integrations: z.string().array(),
+  integrations: zod.dropUnknown(integrationZ),
   version: zod.nullToUndefined(z.string()),
   group: zod.nullToUndefined(z.string()),
 });

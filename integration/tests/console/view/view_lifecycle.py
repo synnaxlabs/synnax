@@ -216,15 +216,25 @@ class ViewLifecycle(ConsoleCase):
             hidden=[explorer.labeled_a, explorer.unlabeled],
         )
 
-        saved = [
-            v
-            for v in self.client.views.retrieve(search_term=view_b)
-            if v.name == view_b
-        ]
-        where = saved[0].where if len(saved) == 1 else None
-        # Each chip saves its condition as one node under a top-level and.
-        nodes = where.and_ if where is not None else None
-        assert nodes is not None and any(node.labels for node in nodes), (
+        # The list shows the filter of the chips at once, and the Console saves it to
+        # the Core after a short wait.
+        def label_saved() -> bool | None:
+            saved = [
+                v
+                for v in self.client.views.retrieve(search_term=view_b)
+                if v.name == view_b
+            ]
+            where = saved[0].where if len(saved) == 1 else None
+            assert not isinstance(where, sy.channel.Where), (
+                f"'{view_b}' should be a {explorer.name} view, not a channel view"
+            )
+            # Each chip saves its condition as one node under a top-level and.
+            nodes = where.and_ if where is not None else None
+            if nodes is not None and any(node.labels for node in nodes):
+                return True
+            return None
+
+        assert sy.poll(label_saved, timeout=5, interval=0.1), (
             f"'{view_b}' should be saved to the server with its label filter"
         )
 

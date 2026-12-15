@@ -80,10 +80,11 @@ export interface ClientConfig {
   groupStore: query.Table<group.Key, group.Group>;
 }
 
-export class Client extends query.Retriever<
+export class Client extends actions.Retriever<
   typeof retrieveMultiParamsZ,
   Key,
-  Schematic
+  Schematic,
+  Action
 > {
   readonly symbols: symbol.Client;
   private readonly cfg: ClientConfig;
@@ -95,7 +96,6 @@ export class Client extends query.Retriever<
   readonly setGroupRequest: group.MoveRequest<Key>;
   /** Builds requests that move schematics out of their group and into a project. */
   readonly setProjectRequest: project.MoveRequest<Key>;
-  private readonly dispatcher: actions.Controller<Key, Schematic, Action>;
   private readonly configs = new WeakMap<Schematic, Record<string, ElementConfig>>();
 
   constructor(cfg: ClientConfig) {
@@ -111,11 +111,7 @@ export class Client extends query.Retriever<
     const dispatcher = new actions.Controller<Key, Schematic, Action>({
       store,
       listed: (action) => actions.changesField(action, LIST_FIELDS),
-      onError: cache.onError,
-      onEpoch: (callback) => cache.onEpoch(callback),
-      onStreamDown: (callback) => cache.onStreamDown(callback),
-      onMissed: (callback) => cache.onMissed(callback),
-      applied: async () => await cache.applied(),
+      ...actions.cacheHooks(cache),
       reduce: reduceAll,
       send: actions.sender(
         cfg.unary,
@@ -128,7 +124,7 @@ export class Client extends query.Retriever<
       createOf,
     });
     cache.listen(dispatcher.listener(SET_CHANNEL_NAME, scopedActionZ));
-    super(cache, {
+    super(cache, dispatcher, {
       name: "schematic",
       table: store,
       request: {
@@ -146,7 +142,6 @@ export class Client extends query.Retriever<
       dispatcher.request("/schematic/dispatch", key, acts, dispatchResZ);
     this.setGroupRequest = group.createMoveRequest(build);
     this.setProjectRequest = project.createMoveRequest(build);
-    this.dispatcher = dispatcher;
   }
 
   /**
@@ -201,62 +196,6 @@ export class Client extends query.Retriever<
 
   async rename(key: Key, name: string): Promise<void> {
     await this.dispatcher.send(key, [set({ path: ["name"], value: name })]);
-  }
-
-  /**
-   * Applies actions to the cached document and sends them to the server, recording an
-   * undoable entry unless `opts.unrecorded` is true. Rolls back the local apply and
-   * rethrows on send failure.
-   * @throws {NotCachedError} if the document isn't cached, before any change.
-   */
-  async dispatch(
-    key: Key,
-    actions: Action | Action[],
-    opts: actions.Options<Schematic, Action> = {},
-  ): Promise<boolean> {
-    return await this.dispatcher.dispatch(key, array.toArray(actions), opts);
-  }
-
-  /**
-   * Reverts the document's most recent undoable entry. Returns false when
-   * nothing is undoable.
-   */
-  async undo(key: Key): Promise<boolean> {
-    return await this.dispatcher.undo(key);
-  }
-
-  /**
-   * Re-applies the document's most recently undone entry. Returns false when
-   * nothing is redoable.
-   */
-  async redo(key: Key): Promise<boolean> {
-    return await this.dispatcher.redo(key);
-  }
-
-  /** Whether the document has a live undo entry. */
-  hasUndo(key: Key): boolean {
-    return this.dispatcher.hasUndo(key);
-  }
-
-  /** Whether the document has a live redo entry. */
-  hasRedo(key: Key): boolean {
-    return this.dispatcher.hasRedo(key);
-  }
-
-  /**
-   * Subscribes to changes in the document's undo/redo stacks. Returns a
-   * destructor that unsubscribes.
-   */
-  onUndoStateChange(callback: () => void, key?: Key): destructor.Destructor {
-    return this.dispatcher.onUndoStateChange(callback, key);
-  }
-
-  /**
-   * Stages actions committed atomically as one undoable entry.
-   * @throws {NotCachedError} if the document is not cached.
-   */
-  beginTransaction(key: Key, kind?: string): actions.Transaction<Action> {
-    return this.dispatcher.transaction(key, kind);
   }
 
   async delete(keys: Key | Key[], opts: query.WriteOptions = {}): Promise<void> {

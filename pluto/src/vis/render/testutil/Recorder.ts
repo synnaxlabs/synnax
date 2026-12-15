@@ -7,14 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import {
-  type border,
-  box,
-  type destructor,
-  type GLBufferController,
-  scale,
-  xy,
-} from "@synnaxlabs/x";
+import { type border, box, type destructor, scale, xy } from "@synnaxlabs/x";
 
 import { text } from "@/text/aether";
 import { draw2d } from "@/vis/draw2d";
@@ -35,6 +28,7 @@ const PASSTHROUGH: Record<string, unknown> = {
   createProgram: {},
   createShader: {},
   createBuffer: {},
+  createVertexArray: {},
   getShaderParameter: true,
   getProgramParameter: true,
   getUniformLocation: {},
@@ -104,11 +98,14 @@ const recordContext = (width = 800, height = 600): RecordedContext => {
 
 /** Width of each character the recorder measures, in pixels. */
 export const GLYPH_WIDTH = 8;
-/** Height of all text the recorder measures, in pixels. */
+/** Height of the text that the recorder measures, in pixels. Empty text has none. */
 export const TEXT_HEIGHT = 12;
 const ASCENT = 9;
 
-/** @returns a measure context that gives each character {@link GLYPH_WIDTH}. */
+/**
+ * @returns a measure context that gives each character {@link GLYPH_WIDTH}. Like a
+ * canvas, it gives empty text no ink box.
+ */
 const createMeasureContext = (): text.MeasureContext => ({
   font: "",
   textBaseline: "alphabetic",
@@ -117,8 +114,8 @@ const createMeasureContext = (): text.MeasureContext => ({
       width: value.length * GLYPH_WIDTH,
       actualBoundingBoxLeft: 0,
       actualBoundingBoxRight: value.length * GLYPH_WIDTH,
-      actualBoundingBoxAscent: ASCENT,
-      actualBoundingBoxDescent: TEXT_HEIGHT - ASCENT,
+      actualBoundingBoxAscent: value.length > 0 ? ASCENT : 0,
+      actualBoundingBoxDescent: value.length > 0 ? TEXT_HEIGHT - ASCENT : 0,
     }) as TextMetrics,
 });
 
@@ -154,19 +151,22 @@ export class RecordingCanvas extends draw2d.Canvas {
     this.calls.push({ op: "scissor", args: [region, overScan, radius] });
     return () => {};
   }
+
+  override clipPath(d: string, origin: xy.XY = xy.ZERO): destructor.Destructor {
+    this.calls.push({ op: "clipPath", args: [d, origin] });
+    return () => {};
+  }
+
+  override clip(boxes: readonly box.Box[]): destructor.Destructor {
+    this.calls.push({ op: "clip", args: [boxes] });
+    return () => {};
+  }
 }
 
 /** A single `scissor()` call recorded on the recorder. */
 export interface ScissorCall {
   region: box.Box;
   overScan: xy.XY;
-  canvases: render.CanvasVariant[];
-}
-
-/** A single `erase()` call recorded on the recorder. */
-export interface EraseCall {
-  region: box.Box;
-  overScan: xy.Crude;
   canvases: render.CanvasVariant[];
 }
 
@@ -182,7 +182,7 @@ export interface LoopCall {
  * recording drawing surfaces, so components that draw work unchanged;
  * recorded data is available on the recorder for assertion afterward. */
 export class Recorder {
-  /** Measures each character as {@link GLYPH_WIDTH} wide, and all text as
+  /** Measures each character as {@link GLYPH_WIDTH} wide, and text as
    * {@link TEXT_HEIGHT} tall. */
   readonly text = new text.Service(createMeasureContext);
   readonly upper2d: RecordingCanvas;
@@ -191,10 +191,10 @@ export class Recorder {
 
   /** Calls to `Recorder.scissor` in encounter order. */
   readonly scissorCalls: ScissorCall[] = [];
-  /** Calls to `Recorder.erase` in encounter order. */
-  readonly eraseCalls: EraseCall[] = [];
   /** Calls to `Recorder.loop.set` in encounter order. */
   readonly loopCalls: LoopCall[] = [];
+  /** The keys passed to `Recorder.loop.remove`, in encounter order. */
+  readonly removeCalls: string[] = [];
 
   region: box.Box = box.ZERO;
   dpr: number = 1;
@@ -209,30 +209,38 @@ export class Recorder {
     set: (req: render.Request): void => {
       this.loopCalls.push({ args: [req] });
     },
+    remove: (key: string): void => {
+      this.removeCalls.push(key);
+    },
   };
 
   /**
-   * Runs the render of the last loop request whose key starts with prefix.
+   * Runs the render of the last loop request whose key starts with prefix, as the loop
+   * does: inside the damage of the request in its region, or in its whole region when
+   * it has no damage. A request whose damage misses its region does not draw.
    * @throws if no request has such a key.
    */
   renderLast(prefix: string): void {
     const req = this.loopCalls.findLast(({ args: [r] }) => r.key.startsWith(prefix));
     if (req == null)
       throw new Error(`no render request with a key that starts with ${prefix}`);
-    req.args[0].render();
+    const { region, damage } = req.args[0];
+    const inside =
+      damage == null
+        ? [region]
+        : damage()
+            .map((b) => box.intersection(b, region))
+            .filter((b) => !box.areaIsZero(b));
+    if (inside.length > 0) req.args[0].render(inside);
   }
 
+  /** The GL data of each series. */
+  readonly glData = new render.GLData();
   /**
    * Buffers series data on {@link gl}, and counts each buffer in {@link stats}. Each
-   * read wraps the current gl, so a spec can replace gl.
+   * call reads the current gl, so a spec can replace gl.
    */
-  get buffers(): GLBufferController {
-    return render.createBufferController(
-      this.stats,
-      this.gl as unknown as WebGL2RenderingContext,
-      () => this.generation,
-    );
-  }
+  readonly buffers: render.Buffers;
 
   /** The recorder as a render context, for code that runs outside an Aether tree. */
   get context(): render.Context {
@@ -243,6 +251,14 @@ export class Recorder {
     this.upper2d = new RecordingCanvas(this.text);
     this.lower2d = new RecordingCanvas(this.text);
     this.gl = recordContext();
+    const gl = new Proxy({} as WebGL2RenderingContext, {
+      get: (_, prop) => Reflect.get(this.gl, prop),
+    });
+    this.buffers = new render.Buffers(
+      render.createCountedGL(this.stats, gl),
+      () => this.generation,
+      this.glData,
+    );
   }
 
   onRestore(f: () => void): destructor.Destructor {
@@ -273,7 +289,7 @@ export class Recorder {
     this.restoreHandlers.forEach((f) => f());
   }
 
-  /** Resets every recording — the per-canvas calls and the scissor/erase/loop lists.
+  /** Resets every recording — the per-canvas calls and the scissor and loop lists.
    * Region and dpr are left as-is. Use between phases of a test when you only care
    * about calls made since `clear`. */
   clear(): void {
@@ -281,8 +297,8 @@ export class Recorder {
     this.lower2d.calls.length = 0;
     this.gl.calls.length = 0;
     this.scissorCalls.length = 0;
-    this.eraseCalls.length = 0;
     this.loopCalls.length = 0;
+    this.removeCalls.length = 0;
   }
 
   scissor(
@@ -292,16 +308,6 @@ export class Recorder {
   ): destructor.Destructor {
     this.scissorCalls.push({ region, overScan, canvases });
     return () => {};
-  }
-
-  erase(
-    region: box.Box,
-    overScan: xy.Crude = xy.ZERO,
-    ...canvases: render.CanvasVariant[]
-  ): void {
-    const cs: render.CanvasVariant[] =
-      canvases.length === 0 ? ["upper2d", "lower2d", "gl"] : canvases;
-    this.eraseCalls.push({ region, overScan, canvases: cs });
   }
 
   resize(region: box.Box, dpr: number): void {

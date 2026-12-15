@@ -149,10 +149,10 @@ func liveType(
 	return resolution.Type{}, false
 }
 
-// memberGoPath returns the @go output path a chain's surface members occupy
-// in the live table. An ended chain's tombstone surface is empty, so the walk
-// falls back through earlier versions: the frozen packages still anchor to
-// the live schema's output path.
+// memberGoPath returns the @go output path a chain's surface members occupy in the
+// live table. An ended chain's tombstone surface is empty, so the walk falls back
+// through earlier versions to the live schema's output path. With no live schema, the
+// tombstone's own @go output names the path.
 func memberGoPath(
 	req *plugin.Request,
 	livePath string,
@@ -177,9 +177,23 @@ func memberGoPath(
 				return p, true, nil
 			}
 		}
-		return "", false, nil
+		break
 	}
-	return "", false, nil
+	return tombstoneGoPath(req, livePath, chain)
+}
+
+// tombstoneGoPath returns the @go output path an ended chain's tombstone names. It
+// locates the frozen packages of a chain whose live schema is gone.
+func tombstoneGoPath(
+	req *plugin.Request,
+	livePath string,
+	chain versions.Chain,
+) (string, bool, error) {
+	f, err := req.Versions.File(livePath, chain.Current())
+	if err != nil || !f.Tombstone() {
+		return "", false, err
+	}
+	return f.GoOutput, f.GoOutput != "", nil
 }
 
 // chainFrozenFiles regenerates every frozen version package of every chain: for each
@@ -378,7 +392,8 @@ func dependencyGoRoot(
 	}
 	if !ok {
 		return "", errors.Newf(
-			"%s pins %s, which has no versioned Go output in the live schemas",
+			"%s pins %s, which has no versioned Go output: neither its live "+
+				"schema nor its tombstone names a @go output",
 			ownLive, livePath,
 		)
 	}
@@ -415,9 +430,9 @@ func isCurrentVersion(
 	return !ended, nil
 }
 
-// versionedGoRoot finds the @go output path a live schema file's versions
-// directories append to: the path the chain's current-surface members name,
-// or — for a chainless dependency — the file's plain output.
+// versionedGoRoot finds the @go output path a chain's versions directories append to:
+// the path the chain's current-surface members name, the tombstone's @go output for an
+// ended chain with no live schema, or the plain output of a chainless dependency.
 func versionedGoRoot(
 	req *plugin.Request, livePath string,
 ) (string, bool, error) {

@@ -16,6 +16,7 @@ import {
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Tabs } from "@synnaxlabs/lyra/tabs";
+import { clickInPage } from "@synnaxlabs/lyra/testutil";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { map, TimeSpan, uuid } from "@synnaxlabs/x";
 import {
@@ -748,25 +749,25 @@ describe("Panel.Mosaic", () => {
         </>
       );
 
-    const openMenuOn = async (utils: RenderResult, target: HTMLElement) => {
-      await userEvent.click(target, { button: "right" });
+    // Renders a panel of the tabs with the first selected, and right-clicks the last.
+    const openMenu = async (...tabs: panel.Tab[]) => {
+      const p = await createPanel(...tabs);
+      const utils = await renderMosaic({
+        panelKey: p.key,
+        selected: [tabs[0].key],
+        tabName: () => <TabKeyNameProbe />,
+        contextMenu,
+      });
+      await waitFor(() => expect(utils.getByText(contentText(tabs[0]))).toBeTruthy());
+      fireEvent.contextMenu(utils.getByText(`name:${tabs[tabs.length - 1].key}`));
       await waitFor(() => expect(utils.getByText("Close")).toBeTruthy());
+      return { p, utils };
     };
 
     it("should scope the menu to the right-clicked tab", async () => {
       const a = resourceTab();
       const b = resourceTab();
-      const p = await createPanel(a, b);
-      const tabName = vi.fn(() => <TabKeyNameProbe />);
-      const utils = await renderMosaic({
-        panelKey: p.key,
-        selected: [a.key],
-        tabName,
-        contextMenu,
-      });
-      await waitFor(() => expect(utils.getByText(contentText(a))).toBeTruthy());
-
-      await openMenuOn(utils, utils.getByText(`name:${b.key}`));
+      const { utils } = await openMenu(a, b);
 
       expect(utils.getByText(`extra:${b.key}`)).toBeTruthy();
     });
@@ -774,18 +775,9 @@ describe("Panel.Mosaic", () => {
     it("should close the right-clicked tab", async () => {
       const a = resourceTab();
       const b = resourceTab();
-      const p = await createPanel(a, b);
-      const tabName = vi.fn(() => <TabKeyNameProbe />);
-      const utils = await renderMosaic({
-        panelKey: p.key,
-        selected: [a.key],
-        tabName,
-        contextMenu,
-      });
-      await waitFor(() => expect(utils.getByText(contentText(a))).toBeTruthy());
+      const { p, utils } = await openMenu(a, b);
 
-      await openMenuOn(utils, utils.getByText(`name:${b.key}`));
-      await userEvent.click(utils.getByText("Close"));
+      await clickInPage(utils.getByText("Close"));
 
       await waitFor(async () => {
         const fetched = await client.panels.retrieve(p.key);
@@ -797,18 +789,9 @@ describe("Panel.Mosaic", () => {
     it("should split the right-clicked tab into a new leaf", async () => {
       const a = resourceTab();
       const b = resourceTab();
-      const p = await createPanel(a, b);
-      const tabName = vi.fn(() => <TabKeyNameProbe />);
-      const utils = await renderMosaic({
-        panelKey: p.key,
-        selected: [a.key],
-        tabName,
-        contextMenu,
-      });
-      await waitFor(() => expect(utils.getByText(contentText(a))).toBeTruthy());
+      const { p, utils } = await openMenu(a, b);
 
-      await openMenuOn(utils, utils.getByText(`name:${b.key}`));
-      await userEvent.click(utils.getByText("Split horizontally"));
+      await clickInPage(utils.getByText("Split horizontally"));
 
       await waitFor(async () => {
         const fetched = await client.panels.retrieve(p.key);
@@ -818,12 +801,7 @@ describe("Panel.Mosaic", () => {
 
     it("should omit split items for a tab that cannot be split", async () => {
       const a = resourceTab();
-      const p = await createPanel(a);
-      const tabName = vi.fn(() => <TabKeyNameProbe />);
-      const utils = await renderMosaic({ panelKey: p.key, tabName, contextMenu });
-      await waitFor(() => expect(utils.getByText(contentText(a))).toBeTruthy());
-
-      await openMenuOn(utils, utils.getByText(`name:${a.key}`));
+      const { utils } = await openMenu(a);
 
       expect(utils.queryByText("Split horizontally")).toBeNull();
       expect(utils.queryByText("Split vertically")).toBeNull();
@@ -1235,7 +1213,7 @@ describe("Panel.Mosaic", () => {
         ),
       });
       await waitFor(() => expect(utils.getByText(`name:${a.key}`)).toBeTruthy());
-      await userEvent.click(utils.getByText(`name:${a.key}`), { button: "right" });
+      fireEvent.contextMenu(utils.getByText(`name:${a.key}`));
       await waitFor(() =>
         expect(document.querySelector(".lyra-menu-context")).toBeTruthy(),
       );

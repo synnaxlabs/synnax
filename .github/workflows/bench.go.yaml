@@ -7,9 +7,10 @@
 # License, use of this software will be governed by the Apache License, Version 2.0,
 # included in the file licenses/APL.txt.
 
-# Runs the Go benchmarks that .github/bench-go.json lists on the base and the head in
-# one job, interleaved, and compares them with benchstat. A benchmark that regresses
-# runs again in a new job, and fails the workflow only when it regresses again.
+# Runs the Go benchmarks that a manifest lists on the base and the head in
+# one job, interleaved, and compares them with benchstat. Each round links new binaries
+# with a random function layout. A benchmark that regresses runs again in a new job,
+# with new layouts and more rounds, and fails the workflow only when it regresses again.
 
 name: Bench - Go
 
@@ -28,6 +29,13 @@ on:
         required: false
         type: string
         default: main
+      manifest:
+        description:
+          The manifest of the benchmarks, relative to the repository root. Pull requests
+          run .github/bench-go.json, and the nightly run .github/bench-go-nightly.json.
+        required: false
+        type: string
+        default: .github/bench-go.json
       benchtime:
         description: The -benchtime of each run of a benchmark
         required: false
@@ -35,6 +43,13 @@ on:
         default: 1s
       rounds:
         description: The number of interleaved runs of each benchmark per checkout
+        required: false
+        type: number
+        default: 5
+      confirm_rounds:
+        description:
+          The number of interleaved runs per checkout of each benchmark that the first
+          job flagged
         required: false
         type: number
         default: 10
@@ -111,10 +126,12 @@ jobs:
           BENCHTIME: ${{ inputs.benchtime }}
           GH_TOKEN: ${{ github.token }}
           JOB: ${{ github.job }}
+          MANIFEST: ${{ inputs.manifest }}
           PR: ${{ github.event.pull_request.number }}
-          ROUNDS: ${{ inputs.rounds }}
+          ROUNDS:
+            ${{ github.job == 'confirm' && inputs.confirm_rounds || inputs.rounds }}
         run: |
-          flags=(--manifest head/.github/bench-go.json --rounds "$ROUNDS"
+          flags=(--manifest "head/$MANIFEST" --rounds "$ROUNDS"
             --benchtime "$BENCHTIME")
           if [ "$JOB" = confirm ]; then
             flags+=(--only "$RUNNER_TEMP/only/flagged.json")

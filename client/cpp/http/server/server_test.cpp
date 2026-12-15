@@ -38,7 +38,7 @@ TEST(Server, AppliesDefaults) {
     ASSERT_EQ(server.base_path, "");
     ASSERT_EQ(server.timeout, x::telem::SECOND);
     ASSERT_EQ(server.max_concurrent_requests, 6);
-    ASSERT_TRUE(std::holds_alternative<NoneAuth>(server.auth));
+    ASSERT_TRUE(std::holds_alternative<auth::NoneAuth>(server.auth));
     ASSERT_EQ(server.health_check.method, ::x::http::METHOD_GET);
     ASSERT_FALSE(server.health_check.response.has_value());
     ASSERT_FALSE(server.status.has_value());
@@ -50,7 +50,7 @@ TEST(Server, RoundTrips) {
     auto server = Server::parse(parser);
     ASSERT_NIL(parser.error());
     const auto key = x::uuid::create();
-    server.auth = APIKeyQueryParamAuth{.key = key, .parameter = "k"};
+    server.auth = auth::APIKeyQueryParamAuth{.key = key, .parameter = "k"};
     server.transport = tls::PlaintextTransport{};
     server.address.port = 8080;
     server.reads.push_back(
@@ -77,7 +77,7 @@ TEST(Server, RoundTrips) {
     x::json::Parser round(server.to_json());
     const auto parsed = Server::parse(round);
     ASSERT_NIL(round.error());
-    const auto &auth = std::get<APIKeyQueryParamAuth>(parsed.auth);
+    const auto &auth = std::get<auth::APIKeyQueryParamAuth>(parsed.auth);
     ASSERT_EQ(auth.key, key);
     ASSERT_EQ(auth.parameter, "k");
     ASSERT_TRUE(std::holds_alternative<tls::PlaintextTransport>(parsed.transport));

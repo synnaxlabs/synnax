@@ -152,7 +152,8 @@ export const applyEntryPath = <S extends object>(
  * action holds the snake_case form that the Core stores. A field that parses to
  * undefined is removed.
  * @param document - The schema of the fields that path actions edit, which also names
- * the keys that keep their case.
+ * the keys that keep their case. It checks their shape only, since the Core validates
+ * them.
  * @throws {Error} if the path does not start at a field of the document, or if the
  * field does not parse after the action.
  */

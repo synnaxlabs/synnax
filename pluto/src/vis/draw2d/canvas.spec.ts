@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { box, color, scale, xy } from "@synnaxlabs/x";
+import { type border, box, color, scale, xy } from "@synnaxlabs/x";
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 
 import { text } from "@/text/aether";
@@ -226,6 +226,22 @@ describe("Canvas", () => {
           canvas[prop] = first;
           expect(canvas[prop]).toEqual(first);
         });
+
+        it("should keep the value across a save and its restore", () => {
+          const [canvas, fake] = create();
+          // @ts-expect-error - indexing the union of cached props
+          canvas[prop] = first;
+          canvas.save();
+          // @ts-expect-error - indexing the union of cached props
+          canvas[prop] = first;
+          // @ts-expect-error - indexing the union of cached props
+          canvas[prop] = second;
+          canvas.restore();
+          // @ts-expect-error - indexing the union of cached props
+          canvas[prop] = first;
+          expect(fake.writesTo(prop)).toEqual([first, second]);
+          expect(fake[prop as keyof FakeContext]).toEqual(first);
+        });
       });
     });
 
@@ -233,15 +249,76 @@ describe("Canvas", () => {
       const [canvas] = create();
       expect(canvas.fillStyle).toEqual("#000000");
     });
+  });
 
-    // A restore can bring back any value, so the cache cannot trust what it holds.
-    it("should write a value again after a restore", () => {
+  describe("save and restore", () => {
+    it("should write a value set inside a save again after the restore", () => {
+      const [canvas, fake] = create();
+      canvas.fillStyle = "#ff0000";
+      canvas.save();
+      canvas.fillStyle = "#0000ff";
+      canvas.restore();
+      canvas.fillStyle = "#0000ff";
+      expect(fake.writesTo("fillStyle")).toEqual(["#ff0000", "#0000ff", "#0000ff"]);
+      expect(fake.fillStyle).toEqual("#0000ff");
+    });
+
+    it("should write a value first set inside a save again after the restore", () => {
       const [canvas, fake] = create();
       canvas.save();
       canvas.fillStyle = "#ff0000";
       canvas.restore();
       canvas.fillStyle = "#ff0000";
       expect(fake.writesTo("fillStyle")).toEqual(["#ff0000", "#ff0000"]);
+    });
+
+    it("should return to the value of each depth of nested saves", () => {
+      const [canvas, fake] = create();
+      canvas.font = "10px a";
+      canvas.save();
+      canvas.font = "11px b";
+      canvas.save();
+      canvas.font = "12px c";
+      canvas.restore();
+      canvas.font = "11px b";
+      canvas.restore();
+      canvas.font = "10px a";
+      expect(fake.writesTo("font")).toEqual(["10px a", "11px b", "12px c"]);
+      canvas.font = "12px c";
+      expect(fake.writesTo("font")).toEqual(["10px a", "11px b", "12px c", "12px c"]);
+      expect(fake.font).toEqual("12px c");
+    });
+
+    it("should write a value again after a restore that matches no save", () => {
+      const [canvas, fake] = create();
+      canvas.fillStyle = "#ff0000";
+      canvas.restore();
+      canvas.fillStyle = "#ff0000";
+      expect(fake.writesTo("fillStyle")).toEqual(["#ff0000", "#ff0000"]);
+    });
+
+    it("should drop back to no saves on a reset inside nested saves", () => {
+      const [canvas, fake] = create();
+      canvas.font = "10px a";
+      canvas.save();
+      canvas.font = "11px b";
+      canvas.save();
+      canvas.font = "12px c";
+      canvas.reset(1);
+      expect(canvas.saves).toBe(0);
+      canvas.font = "12px c";
+      expect(fake.writesTo("font")).toEqual(["10px a", "11px b", "12px c", "12px c"]);
+      expect(fake.font).toEqual("12px c");
+    });
+
+    it("should start a save after a reset from the reset state", () => {
+      const [canvas, fake] = create();
+      canvas.save();
+      canvas.font = "12px serif";
+      canvas.reset(1);
+      canvas.save();
+      canvas.font = "12px serif";
+      expect(fake.writesTo("font")).toEqual(["12px serif", "12px serif"]);
     });
   });
 
@@ -274,6 +351,24 @@ describe("Canvas", () => {
       expect(fake.writesTo("font")).toHaveLength(2);
       expect(fake.writesTo("lineWidth")).toHaveLength(2);
       expect(fake.writesTo("globalAlpha")).toHaveLength(2);
+    });
+  });
+
+  describe("saves", () => {
+    it("should count the saves that no restore has matched", () => {
+      const [canvas] = create();
+      expect(canvas.saves).toBe(0);
+      canvas.save();
+      canvas.save();
+      canvas.restore();
+      expect(canvas.saves).toBe(1);
+    });
+
+    it("should count no saves after a reset", () => {
+      const [canvas] = create();
+      canvas.save();
+      canvas.reset(1);
+      expect(canvas.saves).toBe(0);
     });
   });
 
@@ -388,6 +483,13 @@ describe("Canvas", () => {
         expect(() => canvas.fillText("hello", 1, 2, { fade })).toThrow(
           "Text can fade only from a solid fill color",
         );
+      });
+
+      it("should leave no save open when a fade throws", () => {
+        const [canvas, fake] = create();
+        canvas.fillStyle = {} as CanvasGradient;
+        expect(() => canvas.fillText("hello", 1, 2, { fade })).toThrow();
+        expect(fake.save.mock.calls).toHaveLength(fake.restore.mock.calls.length);
       });
     });
 
@@ -565,8 +667,67 @@ describe("Canvas", () => {
           color: RED,
           fade: { width: 30, length: 4 },
         });
-        expect(fillText).toHaveBeenCalledWith("wide", 10, 20, { useAtlas: undefined });
+        expect(fillText).toHaveBeenCalledWith("wide", 10, 20, { useAtlas: false });
       });
+    });
+  });
+
+  describe("textBox", () => {
+    const FONT = "12px serif";
+    const AT = xy.construct(10, 20);
+
+    // Every text measures 24 wide, rises 8 above its baseline, and drops 2 below it.
+    it("should hold text on the top baseline by default", () => {
+      const [, , texts] = create();
+      expect(draw2d.textBox(texts, { text: "50", position: AT, font: FONT })).toEqual(
+        box.construct({ x: 10, y: 12 }, { x: 34, y: 22 }),
+      );
+    });
+
+    it("should hold right-justified text left of its position", () => {
+      const [, , texts] = create();
+      expect(
+        draw2d.textBox(texts, {
+          text: "50",
+          position: AT,
+          font: FONT,
+          justify: "right",
+        }),
+      ).toEqual(box.construct({ x: -14, y: 12 }, { x: 10, y: 22 }));
+    });
+
+    it("should hold centered text half the cap height below its position", () => {
+      const [, , texts] = create();
+      expect(
+        draw2d.textBox(texts, {
+          text: "50",
+          position: AT,
+          font: FONT,
+          align: "center",
+        }),
+      ).toEqual(box.construct({ x: 10, y: 16 }, { x: 34, y: 26 }));
+    });
+
+    // Each glyph cell is 26 wide and starts a pixel left of its origin. A cell is 14
+    // tall, with 10 above the baseline.
+    it("should hold the glyph cells of text drawn from an atlas", () => {
+      const [, , texts] = create();
+      expect(
+        draw2d.textBox(texts, { text: "50", position: AT, font: FONT, useAtlas: true }),
+      ).toEqual(box.construct({ x: 9, y: 10 }, { x: 59, y: 24 }));
+    });
+
+    it("should hold faded text as measured, since a fade draws without the atlas", () => {
+      const [, , texts] = create();
+      expect(
+        draw2d.textBox(texts, {
+          text: "50",
+          position: AT,
+          font: FONT,
+          useAtlas: true,
+          fade: { width: 12, length: 4 },
+        }),
+      ).toEqual(box.construct({ x: 10, y: 12 }, { x: 34, y: 22 }));
     });
   });
 
@@ -586,6 +747,40 @@ describe("Canvas", () => {
       const restore = canvas.scissor(box.construct(0, 0, 10, 10));
       expect(fake.save).toHaveBeenCalledOnce();
       expect(fake.clip).toHaveBeenCalledOnce();
+      expect(fake.restore).not.toHaveBeenCalled();
+      restore();
+      expect(fake.restore).toHaveBeenCalledOnce();
+    });
+  });
+
+  describe("clipPath", () => {
+    const paths: string[] = [];
+    beforeEach(() => {
+      paths.length = 0;
+      vi.stubGlobal(
+        "Path2D",
+        class {
+          constructor(d: string) {
+            paths.push(d);
+          }
+        },
+      );
+    });
+    afterEach(() => vi.unstubAllGlobals());
+
+    it("should clip to the path at its origin inside a save that its destructor restores", () => {
+      const [canvas, fake] = create();
+      const restore = canvas.clipPath("M0,0H10V10Z", xy.construct(3, 4));
+      expect(paths).toEqual(["M0,0H10V10Z"]);
+      expect(fake.save).toHaveBeenCalledOnce();
+      expect(fake.translate.mock.calls).toEqual([
+        [3, 4],
+        [-3, -4],
+      ]);
+      expect(fake.clip).toHaveBeenCalledOnce();
+      expect(fake.translate.mock.invocationCallOrder[0]).toBeLessThan(
+        fake.clip.mock.invocationCallOrder[0],
+      );
       expect(fake.restore).not.toHaveBeenCalled();
       restore();
       expect(fake.restore).toHaveBeenCalledOnce();
@@ -725,7 +920,27 @@ describe("Canvas", () => {
   });
 });
 
-describe("domRadii", () => {
+describe("scissor radii", () => {
+  const radii: unknown[] = [];
+  beforeEach(() => {
+    radii.length = 0;
+    vi.stubGlobal(
+      "Path2D",
+      class {
+        roundRect(...args: unknown[]): void {
+          radii.push(args[4]);
+        }
+      },
+    );
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  const scissor = (radius: border.CrudeRadius): unknown => {
+    const [canvas] = create();
+    canvas.scissor(box.construct(0, 0, 10, 10), xy.ZERO, radius);
+    return radii[0];
+  };
+
   it("should order the corners top-left, top-right, bottom-right, bottom-left", () => {
     const radius = {
       topLeft: { x: 1, y: 2 },
@@ -733,7 +948,7 @@ describe("domRadii", () => {
       bottomLeft: { x: 5, y: 6 },
       bottomRight: { x: 7, y: 8 },
     };
-    expect(draw2d.domRadii(radius)).toEqual([
+    expect(scissor(radius)).toEqual([
       radius.topLeft,
       radius.topRight,
       radius.bottomRight,
@@ -742,7 +957,7 @@ describe("domRadii", () => {
   });
 
   it("should spread a scalar over every corner", () => {
-    expect(draw2d.domRadii(4)).toEqual([
+    expect(scissor(4)).toEqual([
       { x: 4, y: 4 },
       { x: 4, y: 4 },
       { x: 4, y: 4 },
@@ -751,17 +966,13 @@ describe("domRadii", () => {
   });
 
   it("should widen per-corner numbers into pairs", () => {
-    const radii = draw2d.domRadii({
-      topLeft: 1,
-      topRight: 0,
-      bottomRight: 3,
-      bottomLeft: 0,
-    });
-    expect(radii).toEqual([
-      { x: 1, y: 1 },
-      { x: 0, y: 0 },
-      { x: 3, y: 3 },
-      { x: 0, y: 0 },
-    ]);
+    expect(scissor({ topLeft: 1, topRight: 0, bottomRight: 3, bottomLeft: 0 })).toEqual(
+      [
+        { x: 1, y: 1 },
+        { x: 0, y: 0 },
+        { x: 3, y: 3 },
+        { x: 0, y: 0 },
+      ],
+    );
   });
 });

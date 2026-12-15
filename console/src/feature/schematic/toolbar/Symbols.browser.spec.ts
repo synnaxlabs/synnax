@@ -80,7 +80,7 @@ const createRemoteSymbolGroup = async (
   return { grp, symbols };
 };
 
-preloadTab();
+await preloadTab();
 
 describe("Schematic toolbar Symbols", () => {
   it("adds a symbol with no built-in spec as its own variant node", async () => {
@@ -166,14 +166,28 @@ describe("Schematic toolbar Symbols", () => {
   it("adds a built-in symbol as a symbol node", async () => {
     const { key } = await renderSymbolsToolbar();
     fireEvent.click(await screen.findByText("Valves"));
-    fireEvent.click(await screen.findByText("Generic"));
+    fireEvent.click(await screen.findByText("Gate"));
     await waitFor(async () => {
       const retrieved = await client.schematics.retrieve(key);
       expect(retrieved.nodes).toHaveLength(1);
       expect(retrieved.nodes[0].config).toMatchObject({
         variant: "symbol",
-        spec: { type: "builtin", name: "valve" },
-        label: { label: "Valve" },
+        spec: { type: "builtin", name: "gate_valve" },
+        label: { label: "Gate valve" },
+      });
+    });
+  });
+
+  it("adds an instrument bubble with its tag inside it", async () => {
+    const { key } = await renderSymbolsToolbar();
+    fireEvent.click(await screen.findByText("Sensors"));
+    fireEvent.click(await screen.findByText("Field bubble"));
+    await waitFor(async () => {
+      const retrieved = await client.schematics.retrieve(key);
+      expect(retrieved.nodes).toHaveLength(1);
+      expect(retrieved.nodes[0].config).toMatchObject({
+        spec: { type: "builtin", name: "instrument_bubble" },
+        label: { label: "PT 101", orientation: "center" },
       });
     });
   });
@@ -453,11 +467,26 @@ describe("Schematic toolbar Symbols drag preview", () => {
   it("should picture a built-in symbol as a built-in drawing", async () => {
     await renderSchematic(DraggableToolbar, { sessionState: { editable: true } });
     fireEvent.click(await screen.findByText("Valves"));
-    fireEvent.dragStart(await screen.findByText("Generic"), {
+    fireEvent.dragStart(await screen.findByText("Gate"), {
       dataTransfer: new DataTransfer(),
     });
     expect(layer()?.querySelector(".pluto-symbol__drawing")).toBeInstanceOf(Element);
     expect(layer()?.querySelector(".pluto-custom-drawing")).toBeNull();
+  });
+
+  it("should picture a valve inside the box that its node keeps", async () => {
+    await renderSchematic(DraggableToolbar, { sessionState: { editable: true } });
+    fireEvent.click(await screen.findByText("Valves"));
+    fireEvent.dragStart(await screen.findByText("Gate"), {
+      dataTransfer: new DataTransfer(),
+    });
+    const frame = layer()?.querySelector<HTMLElement>(".pluto-custom-drawing__frame");
+    expect(frame).toBeInstanceOf(HTMLElement);
+    const box = frame!.getBoundingClientRect();
+    const svg = frame!.querySelector("svg")!.getBoundingClientRect();
+    // The drawing sits inside the box, at its anchor, as on a dropped node.
+    expect(svg.width).toBeLessThan(box.width);
+    expect(svg.left).toBeGreaterThan(box.left);
   });
 
   it("should paint the looks of a remote symbol in its picture", async () => {
@@ -505,7 +534,7 @@ describe("Schematic toolbar Symbols preview", () => {
   it("should draw a built-in symbol as a symbol node draws it", async () => {
     await renderSymbolsToolbar();
     fireEvent.click(await screen.findByText("Valves"));
-    await screen.findByText("Generic");
+    await screen.findByText("Gate");
     expect(
       document.querySelector(".pluto-symbol .pluto-symbol__drawing"),
     ).toBeInstanceOf(Element);
@@ -531,7 +560,7 @@ describe("Schematic toolbar Symbols drag", () => {
       sessionState: { editable: true },
     });
     fireEvent.click(await screen.findByText("Valves"));
-    fireEvent.dragStart(await screen.findByText("Generic"), {
+    fireEvent.dragStart(await screen.findByText("Gate"), {
       dataTransfer: new DataTransfer(),
     });
     expect(store.getState()[Session.Haul.SLICE_NAME].state.items).toMatchObject([
@@ -539,8 +568,8 @@ describe("Schematic toolbar Symbols drag", () => {
         data: {
           config: {
             variant: "symbol",
-            spec: { type: "builtin", name: "valve" },
-            label: { label: "Valve" },
+            spec: { type: "builtin", name: "gate_valve" },
+            label: { label: "Gate valve" },
           },
         },
       },

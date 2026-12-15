@@ -156,6 +156,12 @@ const TEMPERATURE = icd.textPayloadZ.parse({
 });
 
 const QUERY_ERROR = "Query must be pairs of hex digits, such as 01 03";
+
+const START_HEX_ERROR = "Start request must be pairs of hex digits, such as 01 03";
+
+const START_TEXT_ERROR =
+  "Start request must be text, with escapes such as \\n or \\x1F";
+
 const RATE_ERROR = "Rate must be greater than 0";
 
 describe("ICD.Entries", () => {
@@ -648,6 +654,86 @@ describe("ICD.Entries", () => {
       await typeText(/^Query/, "");
       await waitFor(async () => expect(await retrievePoll(key)).toBeUndefined());
       expect(screen.queryByLabelText(/^Rate/)).toBeNull();
+    });
+  });
+
+  describe("start request", () => {
+    const retrieveStart = async (key: task.Key): Promise<Uint8Array> =>
+      (await retrieveEntries(key))[0].startRequest;
+
+    /** Renders a task with one stored entry of a new text message, selected. */
+    const renderTextEntry = async (
+      rest: Partial<bus.ReadEntry> = {},
+    ): Promise<task.Key> => {
+      const payload = icd.textPayloadZ.parse({ format: "text", fields: [] });
+      const entry = await createEntry(client, payload, rest);
+      const { key } = await renderEntries({ entries: [entry] });
+      const { name } = await client.icds.retrieve(entry.icd);
+      fireEvent.click(await screen.findByRole("treeitem", { name: new RegExp(name) }));
+      return key;
+    };
+
+    it("should save a start request written in hexadecimal for an entry of binary messages", async () => {
+      const { key, device } = await renderEntries();
+      await addEntry(device);
+      await awaitEntries(key, 1);
+      const start = await typeText(/^Start request/, "0x01 0302");
+      await waitFor(async () =>
+        expect(await retrieveStart(key)).toEqual(new Uint8Array([0x01, 0x03, 0x02])),
+      );
+      expect(start.value).toBe("01 03 02");
+    });
+
+    it("should keep hexadecimal text that does not parse, with its error", async () => {
+      const { key, device } = await renderEntries();
+      await addEntry(device);
+      await awaitEntries(key, 1);
+      await expectRefused(
+        await typeText(/^Start request/, "01 0"),
+        "01 0",
+        START_HEX_ERROR,
+      );
+      expect(await retrieveStart(key)).toEqual(new Uint8Array());
+    });
+
+    it("should save a start request written as text with escapes for an entry of text messages", async () => {
+      const key = await renderTextEntry();
+      const start = await typeText(/^Start request/, "SUB temps\\r\\n");
+      await waitFor(async () =>
+        expect(await retrieveStart(key)).toEqual(
+          new TextEncoder().encode("SUB temps\r\n"),
+        ),
+      );
+      expect(start.value).toBe("SUB temps\\r\\n");
+    });
+
+    it("should keep text with an unknown escape, with its error", async () => {
+      const key = await renderTextEntry();
+      await expectRefused(
+        await typeText(/^Start request/, "a\\q"),
+        "a\\q",
+        START_TEXT_ERROR,
+      );
+      expect(await retrieveStart(key)).toEqual(new Uint8Array());
+    });
+
+    it("should show a stored start request as text for an entry of text messages", async () => {
+      await renderTextEntry({
+        startRequest: new TextEncoder().encode('{"op":"sub"}\n'),
+      });
+      expect(
+        await screen.findByLabelText<HTMLInputElement>(/^Start request/),
+      ).toHaveValue('{"op":"sub"}\\n');
+    });
+
+    it("should leave the entry with no start request when the text is cleared", async () => {
+      const key = await renderTextEntry({
+        startRequest: new TextEncoder().encode("go"),
+      });
+      await typeText(/^Start request/, "");
+      await waitFor(async () =>
+        expect(await retrieveStart(key)).toEqual(new Uint8Array()),
+      );
     });
   });
 });

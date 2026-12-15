@@ -268,6 +268,48 @@ class TestTimestamp:
         ts1 = sy.Timestamp(1645562510000000000)
         assert ts1.datetime(tz=UTC) == datetime(2022, 2, 22, 20, 41, 50, tzinfo=UTC)
 
+    @pytest.mark.parametrize(
+        ("ts", "expected"),
+        [
+            (sy.Timestamp(-sy.TimeSpan.DAY), datetime(1969, 12, 31, tzinfo=UTC)),
+            (sy.Timestamp(-1), datetime(1970, 1, 1, tzinfo=UTC)),
+            (
+                sy.Timestamp(-(2**63)),
+                datetime(1677, 9, 21, 0, 12, 43, 145224, tzinfo=UTC),
+            ),
+        ],
+    )
+    def test_datetime_before_epoch(self, ts: sy.Timestamp, expected: datetime) -> None:
+        """Should convert a timestamp before 1970 to a datetime in UTC and in local
+        time
+        """
+        assert ts.datetime(tz=UTC) == expected
+        local = ts.datetime()
+        assert local == expected
+        assert local.utcoffset() is not None
+        assert local.utcoffset() == datetime.fromisoformat(str(ts)).utcoffset()
+
+    def test_str_before_epoch(self) -> None:
+        """Should print a timestamp before 1970 in local time"""
+        ts = sy.Timestamp(-sy.TimeSpan.DAY)
+        assert datetime.fromisoformat(str(ts)) == datetime(1969, 12, 31, tzinfo=UTC)
+
+    def test_naive_datetime_before_epoch(self) -> None:
+        """Should read a naive datetime before 1970 as local time"""
+        naive = datetime(1969, 7, 20, 20, 17, 40, tzinfo=UTC).replace(tzinfo=None)
+        ts = sy.Timestamp(naive)
+        assert ts < 0
+        assert ts.datetime().replace(tzinfo=None) == naive
+
+    @pytest.mark.parametrize(
+        ("ns", "us"),
+        [(1_500, 2), (2_500, 2), (2_501, 3), (-1_500, -2), (-2_500, -2), (999, 1)],
+    )
+    def test_datetime_rounds_to_microseconds(self, ns: int, us: int) -> None:
+        """Should round nanoseconds to the nearest microsecond, ties to even"""
+        expected = datetime(1970, 1, 1, tzinfo=UTC) + timedelta(microseconds=us)
+        assert sy.Timestamp(ns).datetime(tz=UTC) == expected
+
     def test_trunc(self) -> None:
         """Should correctly return the truncation of a standard sy.TimeSpan divisor"""
         ts1 = sy.Timestamp(1 * sy.TimeSpan.DAY + 1 * sy.TimeSpan.HOUR)
@@ -551,6 +593,9 @@ class TestTimeSpan:
             (np.float64(0.5), 500 * sy.TimeSpan.MILLISECOND),
             (sy.Rate(2), 500 * sy.TimeSpan.MILLISECOND),
             (timedelta(seconds=3), 3 * sy.TimeSpan.SECOND),
+            (np.timedelta64(3, "s"), 3 * sy.TimeSpan.SECOND),
+            (np.timedelta64(250, "ms"), 250 * sy.TimeSpan.MILLISECOND),
+            (np.timedelta64(250, "ns"), 250 * sy.TimeSpan.NANOSECOND),
             (sy.Timestamp(1000), sy.TimeSpan.MICROSECOND),
         ],
     )
@@ -864,6 +909,18 @@ class TestRate:
         assert type(total) is sy.Rate
         assert total == 1001.0
 
+    @pytest.mark.parametrize(
+        ("hz", "expected"),
+        [
+            (0, "0.0 Hz"),
+            (0.5, "2s per cycle"),
+            (10, "10.0 Hz"),
+        ],
+    )
+    def test_str(self, hz: float, expected: str) -> None:
+        """Should format a rate, including a zero rate, which has no period"""
+        assert str(sy.Rate(hz)) == expected
+
 
 @pytest.mark.telem
 class TestDensity:
@@ -884,6 +941,10 @@ class TestDataType:
             (np.int16, sy.DataType.INT16),
             ("int32", sy.DataType.INT32),
             ("int64", sy.DataType.INT64),
+            (int, sy.DataType.INT64),
+            (5, sy.DataType.INT64),
+            ([1, 2], sy.DataType.INT64),
+            (float, sy.DataType.FLOAT64),
             (np.float32(1), sy.DataType.FLOAT32),
             ({"a": 1}, sy.DataType.JSON),
             (["a"], sy.DataType.STRING),
@@ -1047,6 +1108,27 @@ class TestSize:
         (np.array([1, 2, 3]), "s", "ms", 1000),
         (np.array([1, 2, 3]), "ms", "ms", 1),
         (np.array([sy.Timestamp(0).datetime().isoformat()]), "iso", "ns", 0),
+        (np.array(["1969-12-31T00:00:00+00:00"]), "iso", "ns", -sy.TimeSpan.DAY),
+        (np.array(["1969-12-31T00:00:00+00:00"]), "iso", "s", -86_400),
+        (
+            np.array([sy.Timestamp(-sy.TimeSpan.DAY).datetime().isoformat()]),
+            "iso",
+            "ns",
+            -sy.TimeSpan.DAY,
+        ),
+        (
+            np.array(
+                [
+                    sy.Timestamp(-sy.TimeSpan.DAY)
+                    .datetime()
+                    .replace(tzinfo=None)
+                    .isoformat()
+                ]
+            ),
+            "iso",
+            "ns",
+            -sy.TimeSpan.DAY,
+        ),
         (np.array([1_700_000_000_123_456_789]), "ns", "ns", 1_700_000_000_123_456_789),
     ],
 )
@@ -1390,6 +1472,23 @@ class TestTimeProperties:
             assert t == wide
             assert t <= wide
             assert not t > wide
+
+    @pytest.mark.parametrize("ftype", [np.float16, np.float32, np.longdouble])
+    def test_compare_with_narrow_numpy_float(self, ftype: type[np.floating]) -> None:
+        """Should compare with a NumPy float that is not a Python float by its exact
+        value
+        """
+        half = ftype(1.5)
+        for t in (sy.Timestamp(1), sy.TimeSpan(1)):
+            assert t < half
+            assert t != half
+            assert not t >= half
+        for t in (sy.Timestamp(2), sy.TimeSpan(2)):
+            assert t > half
+        tenth = ftype(0.1)
+        assert sy.Timestamp(0) < tenth
+        assert sy.Timestamp(1) > tenth
+        assert sy.Timestamp(0) < ftype("inf")
 
     @given(_INT64)
     def test_numpy_number_eq(self, value: int) -> None:

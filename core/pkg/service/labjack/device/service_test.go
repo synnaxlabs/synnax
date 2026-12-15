@@ -241,6 +241,17 @@ var _ = Describe("Service", func() {
 		})
 	})
 
+	Describe("Idempotency", func() {
+		It("Should record the keys of a create in the index", func(ctx SpecContext) {
+			rec := gorp.IdempotencyRecord[device.Key]{
+				Keys: []device.Key{uuid.New()},
+				Hash: []byte{1},
+			}
+			Expect(svc.Idempotency().Set(ctx, tx, "user", "a", rec)).To(Succeed())
+			Expect(svc.Idempotency().Get(tx, "user", "a")).To(Equal(rec))
+		})
+	})
+
 	Describe("Create", func() {
 		It("Should mint a key and store the device", func(ctx SpecContext) {
 			d := create(ctx)
@@ -894,4 +905,34 @@ var _ = Describe("Service", func() {
 			Expect(res.Keys).To(ContainElement(d.ResourceID()))
 		})
 	})
+
+	racktestutil.DescribeGroups(
+		"device",
+		func() racktestutil.Groups[device.Key, device.Action] {
+			return racktestutil.Groups[device.Key, device.Action]{
+				Tx:    tx,
+				Racks: rackSvc,
+				Create: func(
+					ctx context.Context,
+					g *group.Key,
+				) (device.Key, rack.Key, error) {
+					e := newModel(device.ModelT7, device.T7Ports{})
+					e.Group = g
+					if err := svc.NewWriter(tx).Create(ctx, &e); err != nil {
+						return device.Key{}, 0, err
+					}
+					return e.Key, e.Rack, nil
+				},
+				Apply: svc.NewWriter(tx).Apply,
+				Set: func(path string, value any) device.Action {
+					return device.NewSetAction(
+						device.SetPayload{Path: []string{path}, Value: value},
+					)
+				},
+				Group: func(ctx context.Context, key device.Key) *group.Key {
+					return retrieve(ctx, key).Group
+				},
+			}
+		},
+	)
 })

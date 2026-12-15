@@ -25,32 +25,36 @@ import (
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
 
-func indexedText(e *indexedEntry) []string { return []string{e.Name, e.Category} }
+func indexedText(
+	e **indexedEntry,
+) []string {
+	return []string{(*e).Name, (*e).Category}
+}
 
-func newTextIndex() *gorp.SearchIndex[int32, indexedEntry] {
+func newTextIndex() *gorp.SearchIndex[int32, *indexedEntry] {
 	return gorp.NewSearchIndex("text", indexedText)
 }
 
-func createIndexed(ctx SpecContext, tx gorp.Tx, entries ...indexedEntry) {
+func createIndexed(ctx SpecContext, tx gorp.Tx, entries ...*indexedEntry) {
 	GinkgoHelper()
-	Expect(gorp.NewCreate[int32, indexedEntry]().
+	Expect(gorp.NewCreate[int32, *indexedEntry]().
 		Entries(&entries).Exec(ctx, tx)).To(Succeed())
 }
 
 func retrieveIDs(
 	ctx SpecContext,
 	tx gorp.Tx,
-	q gorp.Retrieve[int32, indexedEntry],
+	q gorp.Retrieve[int32, *indexedEntry],
 ) []int32 {
 	GinkgoHelper()
-	var res []indexedEntry
+	var res []*indexedEntry
 	Expect(q.Entries(&res).Exec(ctx, tx)).To(Succeed())
 	return idsOf(res)
 }
 
 // searchEntries index as follows: "pressure" matches 2 then 1, because 2 has fewer
 // words; "sensor" matches 1 then 4; "analog" matches 3, then 1 and 4.
-var searchEntries = []indexedEntry{
+var searchEntries = []*indexedEntry{
 	{ID: 1, Name: "pressure sensor", Category: "analog"},
 	{ID: 2, Name: "pressure", Category: "digital"},
 	{ID: 3, Name: "valve", Category: "analog"},
@@ -60,8 +64,8 @@ var searchEntries = []indexedEntry{
 var _ = Describe("SearchIndex", func() {
 	var (
 		db    *gorp.DB
-		idx   *gorp.SearchIndex[int32, indexedEntry]
-		table *gorp.Table[int32, indexedEntry]
+		idx   *gorp.SearchIndex[int32, *indexedEntry]
+		table *gorp.Table[int32, *indexedEntry]
 	)
 	BeforeEach(func(ctx SpecContext) {
 		db = DeferClose(OpenGorpMsgpackDB())
@@ -71,7 +75,7 @@ var _ = Describe("SearchIndex", func() {
 		table = DeferClose(openIndexedTable(ctx, db, idx))
 	})
 
-	stage := func(ctx SpecContext, tx gorp.Tx, entry indexedEntry) {
+	stage := func(ctx SpecContext, tx gorp.Tx, entry *indexedEntry) {
 		GinkgoHelper()
 		Expect(table.NewCreate().Entry(&entry).Exec(ctx, tx)).To(Succeed())
 	}
@@ -120,15 +124,15 @@ var _ = Describe("SearchIndex", func() {
 
 		It("Should index entries that a committed tx writes", func(ctx SpecContext) {
 			Expect(table.NewCreate().
-				Entry(&indexedEntry{ID: 5, Name: "flow meter"}).
+				Entry(new(&indexedEntry{ID: 5, Name: "flow meter"})).
 				Exec(ctx, db)).To(Succeed())
 			Expect(find(ctx, db, "flow")).To(Equal([]int32{5}))
 			Expect(table.NewCreate().
-				Entry(&indexedEntry{ID: 5, Name: "valve"}).
+				Entry(new(&indexedEntry{ID: 5, Name: "valve"})).
 				Exec(ctx, db)).To(Succeed())
 			Expect(find(ctx, db, "flow")).To(BeEmpty())
 			Expect(table.NewDelete().
-				Where(gorp.MatchKeys[int32, indexedEntry](3)).
+				Where(gorp.MatchKeys[int32, *indexedEntry](3)).
 				Exec(ctx, db)).To(Succeed())
 			Expect(find(ctx, db, "valve")).To(Equal([]int32{5}))
 		})
@@ -152,16 +156,16 @@ var _ = Describe("SearchIndex", func() {
 			BeforeEach(func() { tx = DeferClose(db.OpenTx()) })
 
 			It("Should show writes staged in tx only to tx", func(ctx SpecContext) {
-				stage(ctx, tx, indexedEntry{ID: 5, Name: "pressure"})
+				stage(ctx, tx, &indexedEntry{ID: 5, Name: "pressure"})
 				Expect(table.NewDelete().
-					Where(gorp.MatchKeys[int32, indexedEntry](2)).
+					Where(gorp.MatchKeys[int32, *indexedEntry](2)).
 					Exec(ctx, tx)).To(Succeed())
 				Expect(find(ctx, tx, "pressure")).To(Equal([]int32{5, 1}))
 				Expect(find(ctx, db, "pressure")).To(Equal([]int32{2, 1}))
 			})
 
 			It("Should leave out staged and committed keys", func(ctx SpecContext) {
-				stage(ctx, tx, indexedEntry{
+				stage(ctx, tx, &indexedEntry{
 					ID: 5, Name: "pressure", Category: "digital",
 				})
 				Expect(MustSucceed(idx.Search(ctx, tx, search.Query[int32]{
@@ -171,13 +175,13 @@ var _ = Describe("SearchIndex", func() {
 			})
 
 			It("Should apply staged writes when tx commits", func(ctx SpecContext) {
-				stage(ctx, tx, indexedEntry{ID: 5, Name: "flow"})
+				stage(ctx, tx, &indexedEntry{ID: 5, Name: "flow"})
 				Expect(tx.Commit(ctx)).To(Succeed())
 				Expect(find(ctx, db, "flow")).To(Equal([]int32{5}))
 			})
 
 			It("Should drop staged writes when tx closes", func(ctx SpecContext) {
-				stage(ctx, tx, indexedEntry{ID: 5, Name: "flow"})
+				stage(ctx, tx, &indexedEntry{ID: 5, Name: "flow"})
 				Expect(tx.Close()).To(Succeed())
 				Expect(find(ctx, db, "flow")).To(BeEmpty())
 			})
@@ -204,7 +208,7 @@ var _ = Describe("SearchIndex", func() {
 		DescribeTable("Should keep the rank when keys narrow the matches",
 			func(ctx SpecContext, limit int, expected []int32) {
 				Expect(retrieveIDs(ctx, db, table.NewRetrieve().
-					Where(gorp.MatchKeys[int32, indexedEntry](4, 3, 2, 1)).
+					Where(gorp.MatchKeys[int32, *indexedEntry](4, 3, 2, 1)).
 					Where(idx.Filter("sensor")).
 					Limit(limit))).To(Equal(expected))
 			},
@@ -220,47 +224,47 @@ var _ = Describe("SearchIndex", func() {
 
 		It("Should see writes staged in the tx", func(ctx SpecContext) {
 			tx := DeferClose(db.OpenTx())
-			stage(ctx, tx, indexedEntry{ID: 5, Name: "valve"})
+			stage(ctx, tx, &indexedEntry{ID: 5, Name: "valve"})
 			Expect(retrieveIDs(ctx, tx, table.NewRetrieve().
 				Where(idx.Filter("valve")))).To(ConsistOf(int32(3), int32(5)))
 		})
 
 		DescribeTable(
 			"Should compose with other filters",
-			func(ctx SpecContext, filter func() gorp.Filter[int32, indexedEntry],
+			func(ctx SpecContext, filter func() gorp.Filter[int32, *indexedEntry],
 				expected []int32,
 			) {
 				Expect(retrieveIDs(ctx, db, table.NewRetrieve().
 					Where(filter()))).To(ConsistOf(expected))
 			},
-			Entry("And with a predicate", func() gorp.Filter[int32, indexedEntry] {
+			Entry("And with a predicate", func() gorp.Filter[int32, *indexedEntry] {
 				return gorp.And(idx.Filter("analog"), matchName("valve"))
 			}, []int32{3}),
-			Entry("Or with keys", func() gorp.Filter[int32, indexedEntry] {
+			Entry("Or with keys", func() gorp.Filter[int32, *indexedEntry] {
 				return gorp.Or(
 					idx.Filter("valve"),
-					gorp.MatchKeys[int32, indexedEntry](2),
+					gorp.MatchKeys[int32, *indexedEntry](2),
 				)
 			}, []int32{2, 3}),
-			Entry("Not", func() gorp.Filter[int32, indexedEntry] {
+			Entry("Not", func() gorp.Filter[int32, *indexedEntry] {
 				return gorp.Not(idx.Filter("analog"))
 			}, []int32{2}),
 			Entry("Or with a predicate inside And",
-				func() gorp.Filter[int32, indexedEntry] {
+				func() gorp.Filter[int32, *indexedEntry] {
 					return gorp.And(
 						gorp.Or(idx.Filter("valve"), matchName("pressure")),
-						gorp.MatchKeys[int32, indexedEntry](1, 2, 3, 4),
+						gorp.MatchKeys[int32, *indexedEntry](1, 2, 3, 4),
 					)
 				}, []int32{2, 3}),
-			Entry("Or with a full match", func() gorp.Filter[int32, indexedEntry] {
+			Entry("Or with a full match", func() gorp.Filter[int32, *indexedEntry] {
 				return gorp.Or(idx.Filter("pressure sensor"), matchName("valve"))
 			}, []int32{1, 3}),
-			Entry("Not with a full match", func() gorp.Filter[int32, indexedEntry] {
+			Entry("Not with a full match", func() gorp.Filter[int32, *indexedEntry] {
 				return gorp.Not(idx.Filter("pressure sensor"))
 			}, []int32{2, 3, 4}),
 			Entry(
 				"Or with a full match inside And",
-				func() gorp.Filter[int32, indexedEntry] {
+				func() gorp.Filter[int32, *indexedEntry] {
 					return gorp.And(
 						gorp.Or(idx.Filter("pressure sensor"), matchName("valve")),
 						notID(1),
@@ -274,46 +278,46 @@ var _ = Describe("SearchIndex", func() {
 			"leave out every full match",
 			func(
 				ctx SpecContext,
-				q func(gorp.Retrieve[int32, indexedEntry]) gorp.Retrieve[int32, indexedEntry],
+				q func(gorp.Retrieve[int32, *indexedEntry]) gorp.Retrieve[int32, *indexedEntry],
 				expected []int32,
 			) {
 				Expect(retrieveIDs(ctx, db, q(table.NewRetrieve()))).To(Equal(expected))
 			},
 			Entry("a predicate", func(
-				r gorp.Retrieve[int32, indexedEntry],
-			) gorp.Retrieve[int32, indexedEntry] {
+				r gorp.Retrieve[int32, *indexedEntry],
+			) gorp.Retrieve[int32, *indexedEntry] {
 				return r.Where(gorp.And(idx.Filter("pressure sensor"), notID(1)))
 			}, []int32{2, 4}),
 			Entry("keys", func(
-				r gorp.Retrieve[int32, indexedEntry],
-			) gorp.Retrieve[int32, indexedEntry] {
+				r gorp.Retrieve[int32, *indexedEntry],
+			) gorp.Retrieve[int32, *indexedEntry] {
 				return r.Where(gorp.And(
 					idx.Filter("pressure sensor"),
-					gorp.MatchKeys[int32, indexedEntry](2, 3, 4),
+					gorp.MatchKeys[int32, *indexedEntry](2, 3, 4),
 				))
 			}, []int32{2, 4}),
 			Entry("a predicate added by a later Where", func(
-				r gorp.Retrieve[int32, indexedEntry],
-			) gorp.Retrieve[int32, indexedEntry] {
-				return r.Where(gorp.MatchKeys[int32, indexedEntry](1, 2, 3, 4)).
+				r gorp.Retrieve[int32, *indexedEntry],
+			) gorp.Retrieve[int32, *indexedEntry] {
+				return r.Where(gorp.MatchKeys[int32, *indexedEntry](1, 2, 3, 4)).
 					Where(idx.Filter("pressure sensor")).
 					Where(notID(1))
 			}, []int32{2, 4}),
 			Entry("a predicate within the limit", func(
-				r gorp.Retrieve[int32, indexedEntry],
-			) gorp.Retrieve[int32, indexedEntry] {
+				r gorp.Retrieve[int32, *indexedEntry],
+			) gorp.Retrieve[int32, *indexedEntry] {
 				return r.Where(idx.Filter("pressure sensor")).Where(notID(1)).Limit(1)
 			}, []int32{2}),
 			Entry("a predicate that keeps a full match", func(
-				r gorp.Retrieve[int32, indexedEntry],
-			) gorp.Retrieve[int32, indexedEntry] {
+				r gorp.Retrieve[int32, *indexedEntry],
+			) gorp.Retrieve[int32, *indexedEntry] {
 				return r.Where(idx.Filter("pressure sensor")).Where(notID(4))
 			}, []int32{1}),
 			Entry("a raw predicate", func(
-				r gorp.Retrieve[int32, indexedEntry],
-			) gorp.Retrieve[int32, indexedEntry] {
+				r gorp.Retrieve[int32, *indexedEntry],
+			) gorp.Retrieve[int32, *indexedEntry] {
 				return r.Where(idx.Filter("pressure sensor")).Where(
-					gorp.MatchRaw[int32, indexedEntry](
+					gorp.MatchRaw[int32, *indexedEntry](
 						func(_, value []byte) (bool, error) {
 							return !bytes.Contains(
 								value,
@@ -324,8 +328,8 @@ var _ = Describe("SearchIndex", func() {
 				)
 			}, []int32{2, 4}),
 			Entry("two searches, each checked against the other filters only", func(
-				r gorp.Retrieve[int32, indexedEntry],
-			) gorp.Retrieve[int32, indexedEntry] {
+				r gorp.Retrieve[int32, *indexedEntry],
+			) gorp.Retrieve[int32, *indexedEntry] {
 				return r.Where(gorp.And(
 					idx.Filter("pressure sensor"),
 					idx.Filter("analog"),
@@ -333,8 +337,8 @@ var _ = Describe("SearchIndex", func() {
 				))
 			}, []int32{4}),
 			Entry("two searches with no other filter", func(
-				r gorp.Retrieve[int32, indexedEntry],
-			) gorp.Retrieve[int32, indexedEntry] {
+				r gorp.Retrieve[int32, *indexedEntry],
+			) gorp.Retrieve[int32, *indexedEntry] {
 				return r.Where(
 					gorp.And(idx.Filter("pressure sensor"), idx.Filter("digital")),
 				)
@@ -344,8 +348,8 @@ var _ = Describe("SearchIndex", func() {
 		It("Should read the full matches for the other filters only up to the first "+
 			"they keep", func(ctx SpecContext) {
 			var checked []int32
-			counted := gorp.Match(func(_ gorp.Context, e *indexedEntry) (bool, error) {
-				checked = append(checked, e.ID)
+			counted := gorp.Match(func(_ gorp.Context, e **indexedEntry) (bool, error) {
+				checked = append(checked, (*e).ID)
 				return true, nil
 			})
 			Expect(retrieveIDs(ctx, db, table.NewRetrieve().
@@ -367,8 +371,8 @@ var _ = Describe("SearchIndex", func() {
 			Expect(fullMatches()).To(Equal([]int32{1}))
 			var encoded []byte
 			Expect(table.NewRetrieve().
-				Where(gorp.MatchKeys[int32, indexedEntry](1)).
-				Where(gorp.MatchRaw[int32, indexedEntry](func(key, _ []byte) (bool, error) {
+				Where(gorp.MatchKeys[int32, *indexedEntry](1)).
+				Where(gorp.MatchRaw[int32, *indexedEntry](func(key, _ []byte) (bool, error) {
 					encoded = slices.Clone(key)
 					return true, nil
 				})).
@@ -384,8 +388,8 @@ var _ = Describe("SearchIndex", func() {
 			func(ctx SpecContext) {
 				errCheck := errors.New("check failed")
 				failing := gorp.Match(
-					func(_ gorp.Context, e *indexedEntry) (bool, error) {
-						if e.ID == 1 {
+					func(_ gorp.Context, e **indexedEntry) (bool, error) {
+						if (*e).ID == 1 {
 							return false, errCheck
 						}
 						return false, nil
@@ -406,7 +410,7 @@ var _ = Describe("SearchIndex", func() {
 				)
 				searching := gorp.Match(func(
 					gctx gorp.Context,
-					_ *indexedEntry,
+					_ **indexedEntry,
 				) (bool, error) {
 					if !armed {
 						return true, nil
@@ -416,7 +420,7 @@ var _ = Describe("SearchIndex", func() {
 					go func() {
 						defer GinkgoRecover()
 						defer close(committed)
-						createIndexed(ctx, db, indexedEntry{ID: 5, Name: "valve stem"})
+						createIndexed(ctx, db, &indexedEntry{ID: 5, Name: "valve stem"})
 					}()
 					Eventually(committed).Should(BeClosed())
 					res, err := idx.Search(gctx, db, search.Query[int32]{Term: "stem"})
@@ -435,19 +439,19 @@ var _ = Describe("SearchIndex", func() {
 			"a write that makes it full and refuse every full match",
 			func(ctx SpecContext) {
 				tx := DeferClose(db.OpenTx())
-				stage(ctx, tx, indexedEntry{ID: 5, Name: "valve"})
+				stage(ctx, tx, &indexedEntry{ID: 5, Name: "valve"})
 				armed := true
 				renaming := gorp.Match(
-					func(_ gorp.Context, e *indexedEntry) (bool, error) {
+					func(_ gorp.Context, e **indexedEntry) (bool, error) {
 						if armed {
 							armed = false
-							stage(ctx, tx, indexedEntry{
+							stage(ctx, tx, &indexedEntry{
 								ID:       4,
 								Name:     "pressure sensor",
 								Category: "analog",
 							})
 						}
-						return e.ID != 1, nil
+						return (*e).ID != 1, nil
 					},
 				)
 				Expect(retrieveIDs(ctx, tx, table.NewRetrieve().
@@ -460,8 +464,8 @@ var _ = Describe("SearchIndex", func() {
 	Describe("Populate failure", func() {
 		var (
 			failing    *gorp.DB
-			failed     *gorp.SearchIndex[int32, indexedEntry]
-			categories *gorp.LookupIndex[int32, indexedEntry, string]
+			failed     *gorp.SearchIndex[int32, *indexedEntry]
+			categories *gorp.LookupIndex[int32, *indexedEntry, string]
 		)
 		BeforeEach(func(ctx SpecContext) {
 			failing = gorp.Wrap(
@@ -472,7 +476,7 @@ var _ = Describe("SearchIndex", func() {
 			createIndexed(ctx, failing, searchEntries...)
 			failed = newTextIndex()
 			categories = gorp.NewLookupIndex(
-				"category", func(e *indexedEntry) string { return e.Category },
+				"category", func(e **indexedEntry) string { return (*e).Category },
 			)
 			DeferClose(openIndexedTable(ctx, failing, categories, failed))
 			Expect(categories.Get(ctx, nil, "x")).Error().
@@ -512,13 +516,13 @@ var _ = Describe("SearchIndex", func() {
 		})
 
 		It("Should retrieve the matches closest match first", func(ctx SpecContext) {
-			Expect(retrieveIDs(ctx, failing, gorp.NewRetrieve[int32, indexedEntry]().
+			Expect(retrieveIDs(ctx, failing, gorp.NewRetrieve[int32, *indexedEntry]().
 				Where(failed.Filter("analog")))).To(Equal([]int32{3, 1, 4}))
 		})
 
 		It("Should return the error of an entry the scan cannot decode",
 			func(ctx SpecContext) {
-				corrupt[int32, indexedEntry](ctx, failing, 1)
+				corrupt[int32, *indexedEntry](ctx, failing, 1)
 				Expect(
 					failed.Search(ctx, failing, search.Query[int32]{Term: "analog"}),
 				).Error().
@@ -528,12 +532,12 @@ var _ = Describe("SearchIndex", func() {
 		It("Should compose with a sibling index that falls back to a scan",
 			func(ctx SpecContext) {
 				Expect(
-					retrieveIDs(ctx, failing, gorp.NewRetrieve[int32, indexedEntry]().
+					retrieveIDs(ctx, failing, gorp.NewRetrieve[int32, *indexedEntry]().
 						Where(gorp.And(failed.Filter("sensor"), categories.Filter("analog"))),
 					),
 				).To(Equal([]int32{1, 4}))
 				Expect(
-					retrieveIDs(ctx, failing, gorp.NewRetrieve[int32, indexedEntry]().
+					retrieveIDs(ctx, failing, gorp.NewRetrieve[int32, *indexedEntry]().
 						Where(gorp.Or(failed.Filter("valve"), categories.Filter("digital"))),
 					),
 				).To(ConsistOf(int32(2), int32(3)))
@@ -541,35 +545,35 @@ var _ = Describe("SearchIndex", func() {
 	})
 })
 
-func notID(id int32) gorp.Filter[int32, indexedEntry] {
-	return gorp.Match(func(_ gorp.Context, e *indexedEntry) (bool, error) {
-		return e.ID != id, nil
+func notID(id int32) gorp.Filter[int32, *indexedEntry] {
+	return gorp.Match(func(_ gorp.Context, e **indexedEntry) (bool, error) {
+		return (*e).ID != id, nil
 	})
 }
 
-func matchName(name string) gorp.Filter[int32, indexedEntry] {
-	return gorp.Match(func(_ gorp.Context, e *indexedEntry) (bool, error) {
-		return e.Name == name, nil
+func matchName(name string) gorp.Filter[int32, *indexedEntry] {
+	return gorp.Match(func(_ gorp.Context, e **indexedEntry) (bool, error) {
+		return (*e).Name == name, nil
 	})
 }
 
 var _ = Describe("NewWeightedSearchIndex", func() {
 	// A plain index ranks 1 first, since 1 holds fewer words. A weighted index ranks 2
 	// first, since 2 holds "analog" in its name.
-	entries := []indexedEntry{
+	entries := []*indexedEntry{
 		{ID: 1, Name: "pressure", Category: "analog"},
 		{ID: 2, Name: "analog input", Category: "digital"},
 	}
-	weighted := func() *gorp.SearchIndex[int32, indexedEntry] {
+	weighted := func() *gorp.SearchIndex[int32, *indexedEntry] {
 		return gorp.NewWeightedSearchIndex(
 			"text",
-			func(e *indexedEntry) []string { return []string{e.Name} },
-			func(e *indexedEntry) []string { return []string{e.Category} },
+			func(e **indexedEntry) []string { return []string{(*e).Name} },
+			func(e **indexedEntry) []string { return []string{(*e).Category} },
 		)
 	}
 	find := func(
 		ctx SpecContext,
-		idx *gorp.SearchIndex[int32, indexedEntry],
+		idx *gorp.SearchIndex[int32, *indexedEntry],
 		tx gorp.Tx,
 	) []int32 {
 		GinkgoHelper()
@@ -610,7 +614,7 @@ var _ = Describe("NewWeightedSearchIndex", func() {
 		createIndexed(ctx, failing, entries...)
 		idx := weighted()
 		categories := gorp.NewLookupIndex(
-			"category", func(e *indexedEntry) string { return e.Category },
+			"category", func(e **indexedEntry) string { return (*e).Category },
 		)
 		DeferClose(openIndexedTable(ctx, failing, categories, idx))
 		Expect(categories.Get(ctx, nil, "x")).Error().
@@ -623,13 +627,13 @@ var _ = Describe("NewWeightedSearchIndex", func() {
 	DescribeTable(
 		"Should keep what Search keeps without the full matches that the "+
 			"other filters refuse",
-		func(ctx SpecContext, other gorp.Filter[int32, indexedEntry], expected []int32) {
+		func(ctx SpecContext, other gorp.Filter[int32, *indexedEntry], expected []int32) {
 			db := DeferClose(OpenGorpMsgpackDB())
 			StartRun(db.Run)
 			createIndexed(ctx, db,
-				indexedEntry{ID: 1, Name: "pressure sensor"},
-				indexedEntry{ID: 2, Name: "valve", Category: "pressure sensor"},
-				indexedEntry{ID: 3, Name: "pressure", Category: "digital"},
+				&indexedEntry{ID: 1, Name: "pressure sensor"},
+				&indexedEntry{ID: 2, Name: "valve", Category: "pressure sensor"},
+				&indexedEntry{ID: 3, Name: "pressure", Category: "digital"},
 			)
 			idx := weighted()
 			table := DeferClose(openIndexedTable(ctx, db, idx))

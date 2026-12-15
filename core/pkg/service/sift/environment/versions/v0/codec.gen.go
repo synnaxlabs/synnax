@@ -12,7 +12,9 @@
 package v0
 
 import (
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
+	secret "github.com/synnaxlabs/synnax/pkg/service/secret/versions/v1"
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/errors"
 )
@@ -28,7 +30,18 @@ func (e Environment) EncodeOrc(w *orc.Writer) error {
 	if err := e.Transport.EncodeOrc(w); err != nil {
 		return err
 	}
-	w.Write(e.APIKey[:])
+	if e.APIKey != nil {
+		w.Bool(true)
+		w.Write((*e.APIKey)[:])
+	} else {
+		w.Bool(false)
+	}
+	if e.Group != nil {
+		w.Bool(true)
+		w.Write((*e.Group)[:])
+	} else {
+		w.Bool(false)
+	}
 	return nil
 }
 
@@ -54,8 +67,31 @@ func (e *Environment) DecodeOrc(r *orc.Reader) error {
 	if err = e.Transport.DecodeOrc(r); err != nil {
 		return err
 	}
-	if _, err := r.Read(e.APIKey[:]); err != nil {
-		return err
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv secret.Key
+			if _, err := r.Read(hv[:]); err != nil {
+				return err
+			}
+			e.APIKey = &hv
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv group.Key
+			if _, err := r.Read(hv[:]); err != nil {
+				return err
+			}
+			e.Group = &hv
+		}
 	}
 	return nil
 }

@@ -14,7 +14,6 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/gofiber/fiber/v3"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	. "github.com/onsi/gomega/gstruct"
@@ -102,14 +101,11 @@ var _ = Describe("Methods", func() {
 })
 
 var _ = Describe("Disabled methods", func() {
-	disabled := func(ctx SpecContext, method auth.Method) *apiauth.Service {
+	accepting := func(
+		ctx SpecContext,
+		authenticators auth.Authenticators,
+	) *apiauth.Service {
 		GinkgoHelper()
-		authenticators := map[auth.Method]auth.Authenticator{
-			auth.MethodPassword: passwordSvc,
-			auth.MethodAPIKey:   apiKeySvc,
-			auth.MethodOIDC:     oidcSvc,
-		}
-		delete(authenticators, method)
 		other := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(other.Run)
 		svc := MustOpen(auth.OpenService(ctx, auth.ServiceConfig{
@@ -123,11 +119,21 @@ var _ = Describe("Disabled methods", func() {
 		}))
 	}
 	It("Should leave a disabled method out of the list", func(ctx SpecContext) {
-		Expect(disabled(ctx, auth.MethodPassword).Methods(ctx, struct{}{})).
+		Expect(
+			accepting(
+				ctx,
+				auth.Authenticators{APIKey: apiKeySvc, OIDC: oidcSvc},
+			).Methods(ctx, struct{}{}),
+		).
 			To(HaveField("Methods", []auth.Method{auth.MethodAPIKey, auth.MethodOIDC}))
 	})
 	It("Should list no providers while oidc is off", func(ctx SpecContext) {
-		Expect(disabled(ctx, auth.MethodOIDC).Methods(ctx, struct{}{})).
+		Expect(
+			accepting(
+				ctx,
+				auth.Authenticators{Password: passwordSvc, APIKey: apiKeySvc},
+			).Methods(ctx, struct{}{}),
+		).
 			To(HaveField("Providers", BeEmpty()))
 	})
 	It("Should report no maximum API key lifetime by default", func(ctx SpecContext) {
@@ -165,7 +171,7 @@ var _ = Describe("Middleware", func() {
 	withToken := func(ctx context.Context, variant freighter.Variant) freighter.Context {
 		fctx := requestCtx(ctx)
 		fctx.Variant = variant
-		fctx.Set(fiber.HeaderAuthorization, "Bearer "+token)
+		fctx.Set("Authorization", "Bearer "+token)
 		return fctx
 	}
 	exec := func(fctx freighter.Context, next freighter.Next) error {
@@ -256,8 +262,8 @@ var _ = Describe("Deliver", func() {
 		StartRun(other.Run)
 		svc := MustOpen(auth.OpenService(ctx, auth.ServiceConfig{
 			DB: other,
-			Authenticators: map[auth.Method]auth.Authenticator{
-				auth.MethodPassword: passwordSvc,
+			Authenticators: auth.Authenticators{
+				Password: passwordSvc,
 			},
 			IdleTimeout: time.Hour,
 		}))

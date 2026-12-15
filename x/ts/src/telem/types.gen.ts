@@ -50,7 +50,10 @@ export const DATA_TYPE_NAMES = [
   "json",
   "bytes",
 ] as const;
-export const dataTypeNameZ = z.enum(DATA_TYPE_NAMES);
+const dataTypeNameZSchema = z.enum(DATA_TYPE_NAMES);
+type DataTypeNameZSchema = typeof dataTypeNameZSchema;
+export interface DataTypeNameZ extends DataTypeNameZSchema {}
+export const dataTypeNameZ: DataTypeNameZ = dataTypeNameZSchema;
 export type DataTypeName = z.infer<typeof dataTypeNameZ>;
 
 export const FIXED_WIDTH_DATA_TYPES = [
@@ -68,7 +71,10 @@ export const FIXED_WIDTH_DATA_TYPES = [
   "uuid",
   "boolean",
 ] as const;
-export const fixedWidthDataTypeZ = z.enum(FIXED_WIDTH_DATA_TYPES);
+const fixedWidthDataTypeZSchema = z.enum(FIXED_WIDTH_DATA_TYPES);
+type FixedWidthDataTypeZSchema = typeof fixedWidthDataTypeZSchema;
+export interface FixedWidthDataTypeZ extends FixedWidthDataTypeZSchema {}
+export const fixedWidthDataTypeZ: FixedWidthDataTypeZ = fixedWidthDataTypeZSchema;
 export type FixedWidthDataType = z.infer<typeof fixedWidthDataTypeZ>;
 
 export const NUMERIC_DATA_TYPES = [
@@ -83,11 +89,17 @@ export const NUMERIC_DATA_TYPES = [
   "uint16",
   "uint8",
 ] as const;
-export const numericDataTypeZ = z.enum(NUMERIC_DATA_TYPES);
+const numericDataTypeZSchema = z.enum(NUMERIC_DATA_TYPES);
+type NumericDataTypeZSchema = typeof numericDataTypeZSchema;
+export interface NumericDataTypeZ extends NumericDataTypeZSchema {}
+export const numericDataTypeZ: NumericDataTypeZ = numericDataTypeZSchema;
 export type NumericDataType = z.infer<typeof numericDataTypeZ>;
 
 export const AGGREGATIONS = ["min_max", "average", "decimate"] as const;
-export const aggregationZ = z.enum(AGGREGATIONS);
+const aggregationZSchema = z.enum(AGGREGATIONS);
+type AggregationZSchema = typeof aggregationZSchema;
+export interface AggregationZ extends AggregationZSchema {}
+export const aggregationZ: AggregationZ = aggregationZSchema;
 export type Aggregation = z.infer<typeof aggregationZ>;
 
 export const TIMESTAMP_FORMATS = [
@@ -99,45 +111,63 @@ export const TIMESTAMP_FORMATS = [
   "preciseDate",
   "dateTime",
 ] as const;
-export const timestampFormatZ = z.enum(TIMESTAMP_FORMATS);
+const timestampFormatZSchema = z.enum(TIMESTAMP_FORMATS);
+type TimestampFormatZSchema = typeof timestampFormatZSchema;
+export interface TimestampFormatZ extends TimestampFormatZSchema {}
+export const timestampFormatZ: TimestampFormatZ = timestampFormatZSchema;
 export type TimestampFormat = z.infer<typeof timestampFormatZ>;
 
 export const TIME_ZONES = ["local", "UTC"] as const;
-export const timeZoneZ = z.enum(TIME_ZONES);
+const timeZoneZSchema = z.enum(TIME_ZONES);
+type TimeZoneZSchema = typeof timeZoneZSchema;
+export interface TimeZoneZ extends TimeZoneZSchema {}
+export const timeZoneZ: TimeZoneZ = timeZoneZSchema;
 export type TimeZone = z.infer<typeof timeZoneZ>;
 
-/** StrideReduction keeps every factor-th sample of each series read. */
-export const strideReductionZ = z.object({
+const strideReductionZSchema = z.object({
   variant: z.literal("stride"),
   /** factor is the stride. Values below 2 keep every sample. */
   factor: z.uint32(),
 });
+type StrideReductionZSchema = typeof strideReductionZSchema;
+export interface StrideReductionZ extends StrideReductionZSchema {}
+/** StrideReduction keeps every factor-th sample of each series read. */
+export const strideReductionZ: StrideReductionZ = strideReductionZSchema;
 export interface StrideReduction extends z.infer<typeof strideReductionZ> {}
 
-/**
- * LimitReduction reduces each group of samples so that each channel comes back as about
- * point_limit points. Channels on one index reduce over the same groups.
- */
-export const limitReductionZ = z.object({
+const limitReductionZSchema = z.object({
   variant: z.literal("limit"),
   /** aggregation selects the points each group of samples reduces to. */
   aggregation: aggregationZ.default("min_max"),
   /** pointLimit is the number of points each channel reduces to. */
   pointLimit: z.uint32().min(1),
 });
+type LimitReductionZSchema = typeof limitReductionZSchema;
+export interface LimitReductionZ extends LimitReductionZSchema {}
+/**
+ * LimitReduction reduces each group of samples so that each channel comes back as about
+ * point_limit points. Channels on one index reduce over the same groups.
+ */
+export const limitReductionZ: LimitReductionZ = limitReductionZSchema;
 export interface LimitReduction extends z.infer<typeof limitReductionZ> {}
 
 export const REDUCTION_TYPES = ["stride", "limit"] as const;
-export const reductionTypeZ = z.enum(REDUCTION_TYPES);
+const reductionTypeZSchema = z.enum(REDUCTION_TYPES);
+type ReductionTypeZSchema = typeof reductionTypeZSchema;
+export interface ReductionTypeZ extends ReductionTypeZSchema {}
+export const reductionTypeZ: ReductionTypeZ = reductionTypeZSchema;
 export type ReductionType = z.infer<typeof reductionTypeZ>;
 
-/**
- * Reduction selects how a read reduces samples. A read without one keeps every sample.
- */
-export const reductionZ = z.discriminatedUnion("variant", [
+const reductionZSchema = z.discriminatedUnion("variant", [
   strideReductionZ,
   limitReductionZ,
 ]);
+type ReductionZSchema = typeof reductionZSchema;
+export interface ReductionZ extends ReductionZSchema {}
+/**
+ * Reduction selects how a read reduces samples. A read without one keeps every sample.
+ */
+export const reductionZ: ReductionZ = reductionZSchema;
 export type Reduction = StrideReduction | LimitReduction;
 
 export const REDUCTION_SCHEMAS: {

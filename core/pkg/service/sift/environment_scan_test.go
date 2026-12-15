@@ -48,7 +48,10 @@ var _ = Describe("Environment scan", func() {
 		cfg := factoryConfig()
 		f = MustOpen(sift.OpenFactory(cfg))
 		server = MustOpen(fake.Open(fake.Config{APIKey: fakeKey}))
-		r := rack.Rack{Name: "Sift", Integrations: []string{environment.Integration}}
+		r := rack.Rack{
+			Name:         "Sift",
+			Integrations: []rack.Integration{environment.Integration},
+		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return rackSvc.NewWriter(tx).Create(ctx, &r)
 		})).To(Succeed())
@@ -89,7 +92,7 @@ var _ = Describe("Environment scan", func() {
 		e.Name = "Production"
 		e.Address = addr
 		e.Transport = environment.Transport{Variant: environment.PlaintextTransport{}}
-		e.APIKey = createAPIKey(ctx, key)
+		e.APIKey = new(createAPIKey(ctx, key))
 		return e
 	}
 	store := func(ctx SpecContext, e environment.Environment) environment.Environment {
@@ -224,7 +227,10 @@ var _ = Describe("Environment scan", func() {
 	It("Should leave an environment of another rack unchecked", func(
 		ctx SpecContext,
 	) {
-		r := rack.Rack{Name: "Other", Integrations: []string{environment.Integration}}
+		r := rack.Rack{
+			Name:         "Other",
+			Integrations: []rack.Integration{environment.Integration},
+		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return rackSvc.NewWriter(tx).Create(ctx, &r)
 		})).To(Succeed())
