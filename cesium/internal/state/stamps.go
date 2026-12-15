@@ -174,7 +174,10 @@ func (w *Writer) askStamps(
 			last:      telem.TimeStamp(c.Last),
 		}
 	}
-	return r, w.s.enqueue(r)
+	if err := w.s.enqueue(r); err != nil {
+		return nil, err
+	}
+	return r, nil
 }
 
 // pullBack cuts back to its durable view the visible data of each writer that pins the
