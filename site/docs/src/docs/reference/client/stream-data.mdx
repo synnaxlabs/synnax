@@ -155,6 +155,9 @@ keep-alive. The TypeScript streamer is always async, and detects a lost connecti
 the [`streamKeepAlive`](/reference/client/connect#typescript-stream-keep-alive) of its
 client.
 
+To read stored samples in `asyncio` code, use
+[`open_async_iterator`](/reference/client/read-data#iterate-with-asyncio-in-python).
+
 Other client calls, such as `client.channels.retrieve`, block until the Core answers. In
 `asyncio` code, run them in a thread so that they do not stop the event loop:
 

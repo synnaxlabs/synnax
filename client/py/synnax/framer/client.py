@@ -25,7 +25,7 @@ from synnax.exceptions import ValidationError
 from synnax.framer.adapter import ReadFrameAdapter, WriteFrameAdapter
 from synnax.framer.deleter import Deleter
 from synnax.framer.frame import CrudeFrame, Frame, FramePayload, K, is_dataframe
-from synnax.framer.iterator import AUTO_SPAN, Iterator
+from synnax.framer.iterator import AUTO_SPAN, AsyncIterator, Iterator
 from synnax.framer.reader import Reader
 from synnax.framer.streamer import AsyncStreamer, Streamer
 from synnax.framer.writer import CrudeWriterMode, Writer, WriterMode
@@ -226,6 +226,42 @@ class Client:
             instrumentation=self.instrumentation,
             untimed=untimed,
         )
+
+    async def open_async_iterator(
+        self,
+        tr: TimeRange,
+        channels: channel.Params,
+        *,
+        chunk_size: int = 100000,
+        reduction: Reduction | None = None,
+    ) -> AsyncIterator:
+        """Opens a new iterator for asyncio code over the given channels within the
+        provided time range.
+
+        :param tr: A time range to iterate over.
+        :param channels: The channels to iterate over. This can be a single channel
+            name, a list of channel names, a single channel key, or a list of channel
+            keys.
+        :param chunk_size: The number of samples to read in a chunk with AUTO_SPAN.
+            Defaults to 100000.
+        :param reduction: How the Core reduces the samples of each channel. A
+            StrideReduction keeps every factor-th sample. A LimitReduction reduces each
+            channel to about point_limit points. Defaults to keeping every sample.
+        :returns: An AsyncIterator over the given channels within the provided time
+            range. See the AsyncIterator documentation for more.
+        """
+        adapter = ReadFrameAdapter(self._channels, reduction=reduction)
+        # The channel retrieve is a blocking request, so it runs off the event loop.
+        await asyncio.to_thread(adapter.update, channels)
+        i = AsyncIterator(
+            tr=tr,
+            adapter=adapter,
+            client=self._async_client,
+            chunk_size=chunk_size,
+            reduction=reduction,
+        )
+        await i._open()
+        return i
 
     @overload
     def write(
