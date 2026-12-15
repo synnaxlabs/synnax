@@ -386,6 +386,7 @@ jobs:
       - name: Post the triage to Slack
         if: steps.last.outputs.last == 'true'
         env:
+          GH_TOKEN: ${{ github.token }}
           PR_URL: ${{ needs.triage.outputs.pr-url }}
           RESULT: ${{ needs.triage.result }}
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_NIGHTLY_WEBHOOK_URL }}
@@ -394,6 +395,10 @@ jobs:
             REPORT="Opened <$PR_URL|a fix> for the failed run."
           else
             REPORT="Opened no fix ($RESULT)."
+            if [ "$RESULT" != success ]; then
+              REPORT+=" $(python3 .github/scripts/failed_jobs.py "$GITHUB_RUN_ID")" ||
+                true
+            fi
           fi
           printf '*Nightly triage*\n%s\n<%s|Run>\n' "$REPORT" \
             "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" |
@@ -427,4 +432,3 @@ jobs:
     uses: ./.github/workflows/relay.failure.yaml
     with:
       requeue: true
-      report: true
