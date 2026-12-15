@@ -326,7 +326,10 @@ func updateState(dir, version string) (state storage.UpdateState, err error) {
 			return err
 		},
 	)
-	return state, err
+	if err != nil {
+		return 0, err
+	}
+	return state, nil
 }
 
 // waitForUpdate waits up to timeout for the Core to commit or undo the update of the

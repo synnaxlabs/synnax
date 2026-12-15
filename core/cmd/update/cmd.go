@@ -228,9 +228,9 @@ func undo(
 	}); err != nil {
 		if restored {
 			return errors.Newf(
-				"restored backup %s, but did not put back its Core: %s. %s",
+				"restored backup %s, but did not put back its Core: %w. %s",
 				res.Backup.Name,
-				err.Error(),
+				err,
 				coreToRun(res.Backup),
 			)
 		}
