@@ -1,3 +1,12 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
 // Loads pages in a browser binary with no automation protocol: Playwright drives only
 // its own Firefox build, and it does not support a Chrome this old.
 
@@ -80,8 +89,8 @@ export const checkPage = async (product, binary, url, nextReport) => {
   try {
     const { error, userAgent } = await Promise.race([
       nextReport,
-      exit.then(([code]) => {
-        throw new Error(`${product} exited with ${code}:\n${log}`);
+      exit.then(([code, signal]) => {
+        throw new Error(`${product} exited with ${code ?? signal}:\n${log}`);
       }),
       new Promise((_, reject) => {
         timer = setTimeout(
@@ -95,7 +104,8 @@ export const checkPage = async (product, binary, url, nextReport) => {
     if (error != null) throw new Error(`${product} failed on ${url}: ${error}`);
   } finally {
     clearTimeout(timer);
-    if (browser.exitCode == null && browser.pid != null) {
+    const running = browser.exitCode == null && browser.signalCode == null;
+    if (running && browser.pid != null) {
       process.kill(-browser.pid, "SIGKILL");
       await exit;
     }
