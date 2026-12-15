@@ -76,6 +76,22 @@ export const isBuiltinsFetch = (target: string, req: unknown): boolean =>
   (req as channel.RetrieveRequest).where?.builtin?.eq === true;
 
 /**
+ * @returns whether a request is a channel retrieve by key that names one of keys. A
+ * client fetches in one request each channel that it reads within a few milliseconds,
+ * so the request can name other keys too.
+ */
+export const isRetrieveOf = (
+  target: string,
+  req: unknown,
+  keys: channel.Key[],
+): boolean =>
+  target === "/channel/retrieve" &&
+  (channel.retrieveRequestZ
+    .parse(req)
+    .where?.key?.in?.some((key) => keys.includes(key)) ??
+    false);
+
+/**
  * @returns the response of each fetch of the built-in channel keys that send saw, in
  * the order the client sent them.
  */

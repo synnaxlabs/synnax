@@ -78,6 +78,9 @@ export default defineConfig({
       ),
     },
     testTimeout: 15_000,
+    // A Core write can take more than the 1 s default, so polls wait as long as Testing
+    // Library does.
+    expect: { poll: { timeout: 5000 } },
     // Monaco rejects a pending debounce with its CancellationError when an editor
     // closes, and leaves the rejection unhandled. VS Code drops that error as expected,
     // so the specs do too. The raw stack of a browser error can name an optimized

@@ -50,7 +50,7 @@ const createCalculated = async (n: number): Promise<channel.Channel[]> => {
       expression: `return ${base.name}`,
     })),
   );
-  return created.filter((c) => c.expression !== "");
+  return created.filter((c) => c.calculated);
 };
 
 const stored = new Map<number, channel.Key[]>();

@@ -231,3 +231,24 @@ class TestCount:
         assert result.returncode == 0
         assert result.stdout == f"api repos/a/b/pulls {' '.join(args)}\n"
         assert result.stderr == "gh-rest: job=1 remaining= used=\n"
+
+    @pytest.mark.parametrize(
+        ("status", "code", "calls"), [(404, 1, 1), (422, 1, 1), (502, 75, 5)]
+    )
+    def test_reads_the_status_of_an_empty_error(
+        self, tmp_path: Path, status: int, code: int, calls: int
+    ) -> None:
+        """Should retry only a 5xx and name the status that gh leaves out."""
+        script = (
+            f"printf 'HTTP/2.0 {status} Error\\n\\r\\n'; "
+            "echo 'unexpected end of JSON input' >&2; exit 1"
+        )
+        result = subprocess.run(
+            [str(SCRIPT), "repos/a/b/pulls/7"],
+            env=self.fake(tmp_path, script),
+            capture_output=True,
+            text=True,
+        )
+        assert result.returncode == code
+        assert result.stderr.endswith(f"gh: (HTTP {status})\n")
+        assert f"gh-rest: job={calls} " in result.stderr

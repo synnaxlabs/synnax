@@ -14,6 +14,8 @@ export { MotionProvider } from "@/schematic/node/common/custom/MotionProvider";
 export {
   applies,
   drawn,
+  GRAY_ROLE_NAMES,
+  grayOf,
   isStateless,
   matched,
   type Paint,

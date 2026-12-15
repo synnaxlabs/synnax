@@ -108,8 +108,8 @@ const hasPreserveKeysMarker = (schema: unknown): boolean =>
   schema != null && typeof schema === "object" && PRESERVE_KEYS_SYMBOL in schema;
 
 /**
- * Extracts the value schema from a Zod record schema, traversing wrappers
- * (optional, nullable, default, pipe) and unions to find the inner record.
+ * Extracts the value schema from a Zod record schema, traversing wrappers (optional,
+ * nullable, default, pipe) and unions to find the inner record.
  */
 const getRecordValueSchema = (
   schema: z.ZodType | z.core.SomeType | undefined,
