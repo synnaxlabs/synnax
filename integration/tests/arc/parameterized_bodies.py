@@ -106,16 +106,16 @@ class Exit:
     def source(self) -> str:
         """The holder, and the flow that starts it."""
         target = {
-            "named": self.body,
+            "named": f"{self.body}()",
             "call": f"mark_{self.kind}({self.channel})",
         }[self.form]
         lines = f"pb_exit_probe -> {self.alive}\npb_exit_go => {target}"
         holder = f"{self.body}_holder"
         if self.holder == "stage":
-            text = f"stage {holder} {{\n{lines}\n}}"
+            text = f"stage {holder}() {{\n{lines}\n}}"
         else:
-            text = f"sequence {holder} {{\nstage run {{\n{lines}\n}}\n}}"
-        return f"{text}\npb_start => {holder}"
+            text = f"sequence {holder}() {{\nstage run {{\n{lines}\n}}\n}}"
+        return f"{text}\npb_start => {holder}()"
 
 
 EXITS = [
@@ -135,7 +135,7 @@ def _exits_source() -> str:
         "sequence mark_sequence(out chan bool) " + _marks("sequence", "out"),
     ]
     parts += [
-        f"{line.kind} {line.body} {_marks(line.kind, line.channel)}"
+        f"{line.kind} {line.body}() {_marks(line.kind, line.channel)}"
         for line in EXITS
         if line.form == "named"
     ]
