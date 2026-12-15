@@ -49,6 +49,10 @@ export const endsAt = <P extends Pipe>(
   });
 };
 
+/** unoccupied reports whether no pipe other than the one being dragged holds a port. */
+export const unoccupied = (ends: { pipe: Pipe }[], moving?: string): boolean =>
+  ends.every(({ pipe }) => pipe.key === moving);
+
 /**
  * free returns true when a pipe from the symbol source may end on handle. ports are the
  * handles of the node of handle. A pipe never joins a symbol to itself, and a port
@@ -61,5 +65,4 @@ export const free = (
   ports: Diagram.Port[],
   moving?: string,
 ): boolean =>
-  handle.node !== source &&
-  endsAt(pipes, handle, ports).every(({ pipe }) => pipe.key === moving);
+  handle.node !== source && unoccupied(endsAt(pipes, handle, ports), moving);
