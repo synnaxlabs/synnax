@@ -309,15 +309,13 @@ the Start menu does not read the variables of your shell. On macOS, set the vari
 with `launchctl setenv`. On Windows, set it as a system variable. Other Cores keep the
 TLS of the webview.
 
-The Console shows no error for a bad file:
-
-- If the Console cannot read the file, or a PEM block in it is damaged, the proxy does
-  not start. **Security** has no **TLS (CNSA 2.0)** item for a new Core, and a `cnsa2`
-  Core that you added before cannot connect. See
-  [troubleshooting](/reference/enterprise/troubleshooting#security-has-no-tls-cnsa-20).
-- If the file has no PEM certificate, such as a DER file or an empty file, the proxy
-  starts but does not trust your CA. A Core that your CA signed then fails the
-  certificate check.
+If the Console cannot read the file, if a PEM block in it is damaged, or if the file has
+no PEM certificate, such as a DER file or an empty file, the proxy does not start.
+**Security** then has a warning border, or a red border when **TLS (CNSA 2.0)** is
+selected, and a `cnsa2` Core shows **Unreachable**. Hold the pointer on **Security**, or
+on the status of the Core, to see the reason. The login form and the startup screen of a
+`cnsa2` Core also show it. See
+[troubleshooting](/reference/enterprise/troubleshooting#cnsa-20-proxy-not-running).
 
 Make sure that the path is correct, that the Console can read the file, and that the
 file holds `-----BEGIN CERTIFICATE-----` blocks. Then restart the Console.

@@ -62,9 +62,9 @@ const UploadListItem = (props: List.ItemProps<status.Key>) => {
           )}
         </Flex.Box>
         {description != null && description !== "" && (
-          <Text.Text level="small" color={9}>
+          <Status.Description level="small" color={9}>
             {description}
-          </Text.Text>
+          </Status.Description>
         )}
       </Flex.Box>
       <Button.Button
