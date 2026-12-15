@@ -227,6 +227,8 @@ func (m *waitingModel) openGap(ctx context.Context) {
 		case sampleFree:
 			free = append(free, at)
 		case sampleStored:
+		default:
+			Fail("unknown sample state " + strconv.Itoa(int(s)))
 		}
 	}
 	places := free
