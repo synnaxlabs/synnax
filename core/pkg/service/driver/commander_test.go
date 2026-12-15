@@ -77,11 +77,13 @@ var _ = Describe("Commander", func() {
 	}
 
 	Describe("Run", func() {
-		It("Should return nil at once", func(ctx SpecContext) {
+		It("Should return nil when ctx ends", func(ctx SpecContext) {
 			c := open(func(context.Context, task.Command) (msgpack.EncodedJSON, error) {
 				return nil, nil
 			})
-			Expect(c.Run(ctx)).To(Succeed())
+			runCtx, cancel := context.WithCancel(ctx)
+			cancel()
+			Expect(c.Run(runCtx)).To(Succeed())
 		})
 	})
 
