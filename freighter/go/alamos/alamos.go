@@ -49,7 +49,7 @@ type Config struct {
 
 // Validate implements config.Config.
 func (cfg Config) Validate() error {
-	v := validate.New("falamos.config")
+	v := validate.New()
 	v.NotNil("instrumentation", cfg.Instrumentation)
 	return v.Error()
 }

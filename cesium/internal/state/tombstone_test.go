@@ -878,6 +878,15 @@ var _ = Describe("Tombstone", func() {
 			Expect(a.seals()).To(HaveExactElements(seal))
 		})
 
+		It("Should not go to the log at a switch while its key has a live delete "+
+			"intent", func() {
+			sealRefused()
+			Expect(s.Durable(10, []log.Record{&log.Intent{Key: 6}})).To(Succeed())
+			Expect(s.Switch(4)).To(Succeed())
+			Eventually(a.switched).Should(HaveLen(1))
+			Expect(a.seals()).To(BeEmpty())
+		})
+
 		It("Should go to the log at once when a delete emptied its segment while a "+
 			"writer held it, and wait for the next log when the log refuses it again",
 			func() {
@@ -905,6 +914,24 @@ var _ = Describe("Tombstone", func() {
 				Eventually(a.switched).Should(HaveLen(1))
 				Expect(a.seals()).To(HaveExactElements(seal, seal))
 			})
+
+		It("Should not go back to the log at once, nor at a switch, when a Tombstone "+
+			"emptied its segment and its key now has a live delete intent", func() {
+			a = &appended{}
+			s = MustSucceed(state.Open(config(a), sample()))
+			run(s)
+			Expect(s.Durable(10, []log.Record{
+				&log.Tombstone{Key: 6, Start: 0, End: 100},
+			})).To(Succeed())
+			seal := log.Seal{Segment: 3, Length: 12, TailCRC: 3}
+			Eventually(a.seals).Should(Equal([]log.Seal{seal}))
+			Expect(s.Durable(11, []log.Record{&log.Intent{Key: 6}})).To(Succeed())
+			Expect(s.Refused([]log.Record{&seal}, errors.New("log file is full"))).
+				To(Succeed())
+			Expect(s.Switch(4)).To(Succeed())
+			Eventually(a.switched).Should(HaveLen(1))
+			Expect(a.seals()).To(HaveExactElements(seal))
+		})
 
 		It("Should go to the log once, in the first entry of the next log", func() {
 			seal := sealRefused()

@@ -77,7 +77,7 @@ func (c RunnerConfig) Override(other RunnerConfig) RunnerConfig {
 
 // Validate implements config.Config.
 func (c RunnerConfig) Validate() error {
-	v := validate.New("driver.runner")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("status", c.Status)
 	v.NotNil("channel", c.Channel)

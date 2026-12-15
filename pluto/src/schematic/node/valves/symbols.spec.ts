@@ -126,6 +126,103 @@ describe("Valves.pairOf", () => {
   });
 });
 
+describe("piston and positioner actuators", () => {
+  const BODIES = [
+    "gate_valve",
+    "ball_valve",
+    "globe_valve",
+    "butterfly_valve",
+    "plug_valve",
+    "diaphragm_valve",
+    "needle_valve",
+    "angled_valve",
+    "three_way_valve",
+    "three_way_ball_valve",
+  ];
+
+  it.each(["piston", "positioner"])(
+    "should give each body of the grid a %s, as a built-in of its own",
+    (actuator) => {
+      const names = BODIES.map((body) => `${body}_${actuator}`);
+      expect(names.filter((name) => Valves.BUILTINS[name] == null)).toEqual([]);
+      expect(names.filter((name) => !Valves.GROUP.symbols.includes(name))).toEqual([]);
+    },
+  );
+
+  it.each<[string, Valves.Pair, string]>([
+    ["globe_valve_piston", { body: "globe", actuator: "piston" }, "Globe, piston"],
+    [
+      "butterfly_valve_positioner",
+      { body: "butterfly", actuator: "positioner" },
+      "Butterfly, positioner",
+    ],
+  ])("should give %s its pair and its name", (name, pair, shown) => {
+    expect(Valves.pairOf(name)).toEqual(pair);
+    expect(Valves.NAMES[name].name).toBe(shown);
+  });
+
+  it("should pick the positioner and the piston on the same body", () => {
+    expect(Valves.pick("globe_valve_pneumatic", { actuator: "positioner" })).toBe(
+      "globe_valve_positioner",
+    );
+    expect(Valves.pick("globe_valve_positioner", { actuator: "piston" })).toBe(
+      "globe_valve_piston",
+    );
+  });
+
+  it.each(BODIES)(
+    "should keep the handles of %s on a swap to a positioner or a piston",
+    (body) => {
+      const sides = (name: string) =>
+        Valves.BUILTINS[name].handles.map((h) => [h.key, h.orientation]);
+      const pneumatic = sides(`${body}_pneumatic`);
+      expect(sides(`${body}_positioner`)).toEqual(pneumatic);
+      expect(sides(`${body}_piston`)).toEqual(pneumatic);
+    },
+  );
+
+  it.each(["globe_valve_piston", "globe_valve_positioner"])(
+    "should take a signal on each side and the top of the actuator of %s",
+    (name) => {
+      const spec = Valves.BUILTINS[name];
+      expect(
+        Object.fromEntries(spec.handles.map((h) => [h.key, h.orientation])),
+      ).toEqual(COIL);
+    },
+  );
+
+  it("should take a positioner's signal at its box, far left of the dome", () => {
+    // Handle 3 is the signal, 4 the top of the dome, and 5 the dome's right side. The
+    // positioner's box reaches about three dome radii left of the stem.
+    const reach = (name: string): number => {
+      const x = (key: string): number =>
+        Valves.BUILTINS[name].handles.find((h) => h.key === key)?.position.x ?? NaN;
+      return (x("4") - x("3")) / (x("5") - x("4"));
+    };
+    expect(reach("globe_valve_pneumatic")).toBeCloseTo(1, 5);
+    expect(reach("globe_valve_positioner")).toBeCloseTo(50 / 16, 5);
+  });
+
+  it("should show the piston at the top of its stroke only while open", () => {
+    const spec = Valves.BUILTINS.globe_valve_piston;
+    const travel = spec.looks
+      .filter((l) => l.part === "open" || l.part === "shut")
+      .map(({ part, when, hidden }) => ({ part, when, hidden }));
+    const driven = { type: "equals", state: "active", values: [1] };
+    expect(travel).toEqual([
+      { part: "open", when: undefined, hidden: true },
+      { part: "open", when: driven, hidden: false },
+      { part: "shut", when: driven, hidden: true },
+    ]);
+    expect(spec.parts).toEqual(
+      expect.arrayContaining([
+        { key: "open", name: "Open", selectors: [".pluto-valve__open"] },
+        { key: "shut", name: "Shut", selectors: [".pluto-valve__shut"] },
+      ]),
+    );
+  });
+});
+
 describe("Valves.pick", () => {
   it.each<[string, Partial<Valves.Pair>, string]>([
     ["solenoid_valve", { body: "globe" }, "globe_valve_solenoid"],

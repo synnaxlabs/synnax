@@ -269,10 +269,11 @@ backup.
 
 The undo puts back the metadata of the backup. Telemetry stays, including telemetry
 recorded after the update. The undo moves the telemetry of channels created after the
-update to an `orphaned-<time>` folder in the `backups` folder. Telemetry deleted after
-the update does not come back. The undo cannot run while a Core runs on the data folder.
-If an undo stops before it finishes, the Core does not start until you run the undo
-again.
+update to an `orphaned-<time>` folder in the `cesium` folder in the data folder. A Core
+before 0.63 logs an error about that folder at each start and ignores it. Telemetry
+deleted after the update does not come back. The undo cannot run while a Core runs on
+the data folder. If an undo stops before it finishes, the Core does not start until you
+run the undo again.
 
 In Docker, run the undo with the new image, such as <Releases.Version code />:
 

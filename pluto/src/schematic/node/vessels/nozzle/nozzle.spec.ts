@@ -37,7 +37,7 @@ describe("Nozzle.opening", () => {
   it("should cover the vessel wall across the pipe, past the inside of its stroke", () => {
     const { covers } = Nozzle.opening(Nozzle.frame(AT, "top"), TUBE, 2);
     expect(covers).toHaveLength(3);
-    const ys = points(covers[0]).map(({ y }) => y);
+    const ys = points(covers[0].d).map(({ y }) => y);
     expect(Math.max(...ys)).toBe(1.5);
     expect(Math.min(...ys)).toBe(-FILLET);
   });
@@ -81,7 +81,7 @@ describe("Nozzle.opening", () => {
   it("should open a jacketed pipe's way only across its inner tube's bore", () => {
     const jacketed = { width: 19, wall: 1.5, inner: 10 };
     const { covers } = Nozzle.opening(Nozzle.frame(AT, "top"), jacketed, 2);
-    const xs = points(covers[0]).map(({ x }) => x - AT.x);
+    const xs = points(covers[0].d).map(({ x }) => x - AT.x);
     // The inner tube is 10 wide with walls of 1.5, so its bore spans 3.5 each side.
     expect(Math.max(...xs)).toBe(3.5);
     expect(Math.min(...xs)).toBe(-3.5);
@@ -92,9 +92,15 @@ describe("Nozzle.opening", () => {
       flanged: true,
     });
     // The curves end FILLET out of the wall, and the flange starts 2.5 past them.
+    const { rings, seam } = Part.flange(FILLET + 2.5, TUBE.width / 2);
+    const up: Part.Frame = {
+      origin: AT,
+      along: { x: 0, y: -1 },
+      across: { x: 1, y: 0 },
+    };
     expect(flange).toEqual({
-      ...Part.flange(FILLET + 2.5, TUBE.width / 2),
-      transform: "matrix(0 -1 1 0 50 0)",
+      rings: Part.place(rings.join(""), up),
+      seam: Part.place(seam, up),
     });
   });
 
@@ -102,9 +108,15 @@ describe("Nozzle.opening", () => {
     const { flange } = Nozzle.opening(Nozzle.frame(AT, "top"), TUBE, 2, 2, {
       flanged: true,
     });
+    const { rings, seam } = Part.flange(FILLET + 2.5, TUBE.width / 2);
+    const up: Part.Frame = {
+      origin: AT,
+      along: { x: 0, y: -0.5 },
+      across: { x: 0.5, y: 0 },
+    };
     expect(flange).toEqual({
-      ...Part.flange(FILLET + 2.5, TUBE.width / 2),
-      transform: "matrix(0 -0.5 0.5 0 50 0)",
+      rings: Part.place(rings.join(""), up),
+      seam: Part.place(seam, up),
     });
   });
 
@@ -154,6 +166,17 @@ describe("Nozzle.opening", () => {
     // A slanted wall ends one fillet further out of the wall than the other.
     const SLANT = (s: number): number => 0.4 * s;
 
+    /** placedFlange returns the flange that stands x0 along a pipe out of the top. */
+    const placedFlange = (x0: number) => {
+      const { rings, seam } = Part.flange(x0, TUBE.width / 2);
+      const up: Part.Frame = {
+        origin: AT,
+        along: { x: 0, y: -1 },
+        across: { x: 1, y: 0 },
+      };
+      return { rings: Part.place(rings.join(""), up), seam: Part.place(seam, up) };
+    };
+
     it("should run each pipe wall on from the end of its own curve to the face", () => {
       const { fillets, necks, start } = Nozzle.opening(
         Nozzle.frame(AT, "top", SLANT),
@@ -189,16 +212,13 @@ describe("Nozzle.opening", () => {
         1,
         { flanged: true },
       );
-      expect(flange).toEqual({
-        ...Part.flange(start, TUBE.width / 2),
-        transform: "matrix(0 -1 1 0 50 0)",
-      });
+      expect(flange).toEqual(placedFlange(start));
       for (const [, end] of runs(necks)) expect(-end.y).toBe(start + 1);
     });
 
     it("should fill the bore of the neck out to its face", () => {
       const { covers, start } = Nozzle.opening(Nozzle.frame(AT, "top"), TUBE, 2, 1, {});
-      const ys = points(covers[0]).map(({ y }) => y);
+      const ys = points(covers[0].d).map(({ y }) => y);
       expect(Math.min(...ys)).toBe(-start);
     });
 
@@ -217,7 +237,7 @@ describe("Nozzle.opening", () => {
       expect(ends[0]).toEqual(a);
       expect(ends.at(-1)).toEqual(b);
       // The bore fills the stub out to its cap, under the walls.
-      const tip = Math.min(...points(covers[0]).map(({ y }) => y));
+      const tip = Math.min(...points(covers[0].d).map(({ y }) => y));
       expect(-tip).toBeGreaterThan(Math.max(...ends.map(({ y }) => -y)) - 2);
       expect(flange).toBeUndefined();
     });
@@ -237,10 +257,7 @@ describe("Nozzle.opening", () => {
       expectRun(right, b, out);
       // Both walls run on 1 px under the blind flange, which stands no nearer the wall
       // than the stub's length.
-      expect(flange).toEqual({
-        ...Part.flange(out - 1, TUBE.width / 2),
-        transform: "matrix(0 -1 1 0 50 0)",
-      });
+      expect(flange).toEqual(placedFlange(out - 1));
       expect(out - 1).toBeGreaterThanOrEqual(12 - Part.FLANGE / 2);
     });
 
@@ -252,7 +269,7 @@ describe("Nozzle.opening", () => {
       );
       expect(necks).toBe("");
       const out = Math.max(...starts(fillets).map(({ y }) => -y));
-      expect(-Math.min(...points(covers[0]).map(({ y }) => y))).toBeCloseTo(out, 1);
+      expect(-Math.min(...points(covers[0].d).map(({ y }) => y))).toBeCloseTo(out, 1);
     });
   });
 });

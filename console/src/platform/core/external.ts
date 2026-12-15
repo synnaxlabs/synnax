@@ -9,6 +9,7 @@
 
 export * from "@/platform/core/CopyLinkToolbarButton";
 export * from "@/platform/core/detectConnection";
+export * from "@/platform/core/invite";
 export * from "@/platform/core/list";
 export * from "@/platform/core/oidc";
 export * from "@/platform/core/ProxyReason";

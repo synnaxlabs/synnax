@@ -30,7 +30,7 @@ func validateWrite(l Log) error {
 	if err := l.Validate(); err != nil {
 		return err
 	}
-	v := validate.New("Log")
+	v := validate.New()
 	seen := make(set.Set[channel.Key], len(l.Channels))
 	for i, e := range l.Channels {
 		v.Ternaryf(
