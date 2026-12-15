@@ -1317,6 +1317,31 @@ describe("Answers", () => {
       await expect.poll(() => answers.getCached(qA)).toEqual(7);
     });
 
+    it("fetches again when the record is deleted while absent during the fetch", async () => {
+      const table = newTable();
+      let deleted = false;
+      const fetch = vi.fn(
+        async (q: Q) =>
+          await table.track(async (since) => {
+            if (deleted) throw new NotFoundError("gone");
+            deleted = true;
+            table.delete(q.k);
+            table.ingest("a", rec("a", 6), { since });
+            return ["a"];
+          }),
+      );
+      const answers = new space.Space<Q, number, string, Rec>({
+        name: "thing",
+        table,
+        fetch,
+        compose: (records) => records[0].value,
+        keyOf: (q) => q.k,
+        single: true,
+      });
+      await expect(answers.retrieve(qA)).rejects.toThrow(NotFoundError);
+      expect(fetch).toHaveBeenCalledTimes(2);
+    });
+
     it("answers deleted when the record is deleted while a refetch is in flight", async () => {
       const table = newTable();
       const foreign = newTable();

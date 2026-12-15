@@ -3309,6 +3309,26 @@ describe("mirror", () => {
     expect(table.status("k1")).toBe("unknown");
   });
 
+  it("should let a fetch ingest a key whose delete while absent rolled back", async () => {
+    const table = newTable();
+    await table.track(async (since) => {
+      const rollback = table.delete("k1");
+      rollback();
+      table.ingest([{ key: "k1", name: "a" }], { since });
+    });
+    expect(table.get("k1")).toEqual({ key: "k1", name: "a" });
+  });
+
+  it("should fetch again a key whose delete while absent rolled back", async () => {
+    const table = newTable();
+    await table.track(async (since) => {
+      const rollback = table.delete("k1");
+      table.ingest([{ key: "k1", name: "a" }], { since });
+      rollback();
+    });
+    await expect.poll(() => table.get("k1")).toEqual({ key: "k1", name: "a" });
+  });
+
   it("should ingest a key deleted while absent in a fetch that starts after", async () => {
     const table = newTable();
     let ingested = false;
