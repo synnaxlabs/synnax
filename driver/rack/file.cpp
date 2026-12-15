@@ -40,6 +40,8 @@ Config::load_config_file(x::args::Parser &args, x::breaker::Breaker &breaker) {
     this->outage.override(outage_config);
     auto arc_config = p.optional_child("arc");
     this->arc.override(arc_config);
+    auto key_renewal_config = p.optional_child("api_key");
+    this->key_renewal.override(key_renewal_config);
     this->integrations = check_integrations(
         p,
         "integrations",
