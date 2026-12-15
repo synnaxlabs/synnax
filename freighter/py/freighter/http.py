@@ -384,5 +384,8 @@ class HTTPClient(MiddlewareCollector):
                 raise decoded
             finally:
                 if not preload_content:
+                    # A 413 leaves its body unread, and the next request on the
+                    # connection would read it as the start of its own answer.
+                    http_res.drain_conn()
                     http_res.release_conn()
         return http_res, out_ctx
