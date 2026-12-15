@@ -30,6 +30,9 @@ type unionData struct {
 	Doc string
 	// DiscName is the discriminator field name (e.g. "type").
 	DiscName string
+	// DiscAlias is the wire name of the discriminator when DiscName escapes it, or
+	// empty.
+	DiscAlias string
 	// Field is the name pydantic's Field is imported as.
 	Field string
 	// Variants lists every variant in declaration order.
@@ -76,6 +79,9 @@ func processUnion(
 		DiscName: fieldName(form.Discriminator),
 		Field:    field,
 	}
+	if wire := casing.FieldSnake(form.Discriminator); wire != ud.DiscName {
+		ud.DiscAlias = wire
+	}
 	for _, v := range form.Variants {
 		vd := unionVariantData{
 			ClassName: casing.VariantTypeName(ud.Name, v.Name),
@@ -111,7 +117,7 @@ func processUnion(
 				)
 			}
 		}
-		hasAlias := lo.SomeBy(
+		hasAlias := ud.DiscAlias != "" || lo.SomeBy(
 			vd.Fields,
 			func(f fieldData) bool { return f.Alias != "" },
 		)
