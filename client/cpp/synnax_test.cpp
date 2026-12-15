@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <atomic>
+#include <cstdint>
 #include <mutex>
 #include <sstream>
 #include <string>
@@ -16,6 +18,7 @@
 #include "absl/log/log_sink_registry.h"
 #include "google/protobuf/empty.pb.h"
 #include "gtest/gtest.h"
+#include <grpcpp/grpcpp.h>
 
 #include "client/cpp/synnax.h"
 #include "freighter/cpp/grpc/grpc.h"
@@ -27,6 +30,8 @@
 #include "x/cpp/json/json.h"
 #include "x/cpp/testutil/testutil.h"
 
+#include "core/pkg/transport/grpc/auth/auth.grpc.pb.h"
+#include "core/pkg/transport/grpc/channel/channel.grpc.pb.h"
 #include "core/pkg/transport/grpc/channel/channel.pb.h"
 
 /// @brief loads a JSON string into a fresh Config via override.
@@ -286,6 +291,71 @@ TEST(SynnaxConnectivity, ProbeFailsAgainstUnreachableCore) {
     EXPECT_EQ(state.status, synnax::connection::Status::FAILED);
     EXPECT_TRUE(state.error.matches(freighter::UNREACHABLE));
     EXPECT_FALSE(state.message.empty());
+}
+
+namespace {
+/// @brief opens a session for every login.
+class SessionCreateService final
+    : public grpc::auth::AuthSessionCreateService::Service {
+public:
+    std::atomic<std::uint32_t> logins = 0;
+
+    grpc::Status Exec(
+        grpc::ServerContext *,
+        const grpc::auth::SessionCreateRequest *,
+        grpc::auth::SessionCreateResponse *res
+    ) override {
+        ++this->logins;
+        res->set_token("token");
+        res->mutable_session()->set_key("3f3a1b0e-7c2e-4a8f-9d6b-2a1c5e8f0b41");
+        res->mutable_session()->set_credential("8c1d2e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f");
+        return grpc::Status::OK;
+    }
+};
+
+/// @brief rejects the token of every request.
+class RejectTokenService final : public grpc::channel::ChannelRetrieveService::Service {
+public:
+    grpc::Status Exec(
+        grpc::ServerContext *,
+        const grpc::channel::RetrieveRequest *,
+        api::channel::pb::RetrieveResponse *
+    ) override {
+        return {
+            grpc::StatusCode::UNAUTHENTICATED,
+            synnax::auth::ERR_INVALID_TOKEN.type() + "---invalid token"
+        };
+    }
+};
+
+/// @brief retrieves a channel with max_retries from a Core that rejects every token.
+/// @returns the number of logins.
+std::uint32_t logins_with(const std::uint32_t max_retries) {
+    SessionCreateService sessions;
+    RejectTokenService channels;
+    int port = 0;
+    grpc::ServerBuilder builder;
+    builder.AddListeningPort("127.0.0.1:0", grpc::InsecureServerCredentials(), &port);
+    builder.RegisterService(&sessions);
+    builder.RegisterService(&channels);
+    const auto server = builder.BuildAndStart();
+    synnax::Config cfg;
+    cfg.host = "127.0.0.1";
+    cfg.port = static_cast<std::uint16_t>(port);
+    cfg.secure = false;
+    cfg.max_retries = max_retries;
+    const synnax::Synnax client(cfg);
+    const auto err = client.channels.retrieve("pressure").second;
+    EXPECT_TRUE(err.matches(synnax::auth::ERR_INVALID_TOKEN)) << err;
+    return sessions.logins;
+}
+}
+
+/// @brief it should log in again at most max_retries times after the first login.
+TEST(SynnaxAuth, MaxRetriesBoundsLogins) {
+    EXPECT_EQ(logins_with(0), 1);
+    EXPECT_EQ(logins_with(1), 2);
+    EXPECT_EQ(logins_with(5), 6);
 }
 
 namespace {

@@ -110,8 +110,10 @@ struct Config {
     std::string ca_cert;
     /// @brief sets the clock skew threshold at which a warning will be logged.
     x::telem::TimeSpan clock_skew_threshold = x::telem::SECOND * 1;
-    /// @brief sets the maximum number of login retries before giving up.
-    std::uint32_t max_retries = 5;
+    /// @brief sets the maximum number of login retries before giving up. A request logs
+    /// in again when the Core rejects its token as invalid or expired. A login that
+    /// fails, such as when the Core is down, is not retried.
+    std::uint32_t max_retries = 3;
     /// @brief an API key to log in with. When set, the username and password are
     /// ignored.
     std::string api_key;
@@ -314,7 +316,8 @@ public:
                 std::move(this->t.auth_session_create),
                 std::move(this->t.auth_session_delete),
                 cfg.api_key.empty() ? auth::password_proof(cfg.username, cfg.password)
-                                    : auth::api_key_proof(cfg.api_key)
+                                    : auth::api_key_proof(cfg.api_key),
+                cfg.max_retries
             );
             this->t.use(mw);
             return mw;
