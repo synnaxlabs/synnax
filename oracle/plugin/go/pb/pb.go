@@ -2316,17 +2316,25 @@ func (p *Plugin) generateNestedArrayConversion(
 		return f, b, true
 	}
 
+	innerGoType := "[]string"
+	if elemType, ok := arrays.ElementType(typeRef, data.table); ok {
+		if t := p.resolveGoTypeLiteral(elemType, data); t != "" {
+			innerGoType = t
+		}
+	}
 	data.AddExternal("github.com/samber/lo")
 	forward = fmt.Sprintf(
-		"lo.Map(%s, func(inner []string, _ int) *%s { return &%s{Values: inner} })",
+		"lo.Map(%s, func(inner %s, _ int) *%s { return &%s{Values: inner} })",
 		goField,
+		innerGoType,
 		wrapperName,
 		wrapperName,
 	)
 	backward = fmt.Sprintf(
-		"lo.Map(%s, func(w *%s, _ int) []string { return w.Values })",
+		"lo.Map(%s, func(w *%s, _ int) %s { return w.Values })",
 		pbField,
 		wrapperName,
+		innerGoType,
 	)
 	return forward, backward, false
 }

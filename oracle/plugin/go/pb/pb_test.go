@@ -1721,6 +1721,33 @@ var _ = Describe("Go PB Plugin", func() {
 			)
 		})
 
+		Context("nested array of primitive", func() {
+			It("Should map each inner array as its own Go type", func() {
+				resp := MustGenerate(`
+					@go output "core/pkg/service/thing"
+					@pb
+
+					Row = float64[]
+					Col int32[]
+
+					Thing struct {
+						key uuid
+						rows Row[]
+						cols Col[]
+					}
+				`, "thing", loader, pbPlugin)
+				ExpectContent(resp, "translator.gen.go").
+					ToBeValidGoSource().
+					ToContain(
+						"lo.Map(r.Rows, func(inner thing.Row, _ int) *RowWrapper {",
+						"lo.Map(pb.Rows, func(w *RowWrapper, _ int) thing.Row {",
+						"lo.Map(r.Cols, func(inner thing.Col, _ int) *ColWrapper {",
+						"lo.Map(pb.Cols, func(w *ColWrapper, _ int) thing.Col {",
+					).
+					ToNotContain("[]string")
+			})
+		})
+
 		Context("generic struct translation", func() {
 			It("Should generate generic translator functions", func() {
 				source := `
