@@ -19,6 +19,7 @@ import {
   createTestClient,
   RECONCILE_RETRY,
   retrievesOf,
+  waitForCacheCurrent,
 } from "@/testutil";
 
 const REFUSED = "the check refused the read";
@@ -275,8 +276,9 @@ describe("Check: the re-read of a calculation create and delete", () => {
       })),
     );
     const keys = created.map(({ key }) => key);
+    await client.connect();
+    await waitForCacheCurrent(client);
     await client.channels.retrieve(keys);
-    await countRequests(client);
     expect(frames.opened).toBe(true);
     return keys;
   };
