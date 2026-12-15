@@ -73,6 +73,8 @@ ts: &ts
   - package.json
   - pnpm-lock.yaml
   - pnpm-workspace.yaml
+  - scripts/check_declarations_ts.sh
+  - scripts/pack_ts.sh
   - turbo.json
 
 eslint_config:

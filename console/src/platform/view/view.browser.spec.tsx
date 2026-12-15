@@ -8,11 +8,16 @@
 // included in the file licenses/APL.txt.
 
 import { panel, ranger, type Synnax as Client, view } from "@synnaxlabs/client";
-import { createTestClient, RoleClients } from "@synnaxlabs/client/testutil";
+import {
+  createTestClient,
+  failRequests,
+  RoleClients,
+} from "@synnaxlabs/client/testutil";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { List } from "@synnaxlabs/lyra/list";
+import type { Status } from "@synnaxlabs/lyra/status";
 import { Access, Flux } from "@synnaxlabs/pluto";
 import { uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -28,12 +33,14 @@ import { View } from "@/platform/view";
 import {
   createTabWrapper,
   findViewTab,
+  openFilterProperty,
   type TabWrapper,
 } from "@/platform/view/testutil";
 import { Session } from "@/session";
 import {
   awaitTextEditing,
   awaitTextEditingElement,
+  CaptureStatuses,
   commitTextEdit,
   countEditableText,
   createTestClientWithGrants,
@@ -42,6 +49,7 @@ import {
   getIconButton,
   type Grants,
   openContextMenu,
+  pickOption,
   queryIconButton,
   renderSuspended,
 } from "@/testutil";
@@ -114,12 +122,17 @@ const showing = (saved: view.View): panel.NewTab => ({
   resource: view.resourceID(saved.key),
 });
 
+interface RenderedHarness extends TabWrapper {
+  /** Returns the statuses that the harness raised. */
+  getStatuses: () => Status.NotificationSpec[];
+}
+
 const renderHarness = async (
   as: Client = client,
   tab: panel.NewTab = EXPLORER,
   beside?: panel.NewTab[],
   skipPermissionLoad?: boolean,
-): Promise<TabWrapper> => {
+): Promise<RenderedHarness> => {
   const wrapped = await createTabWrapper({
     client,
     as,
@@ -127,14 +140,16 @@ const renderHarness = async (
     beside,
     skipPermissionLoad,
   });
+  let statuses: Status.NotificationSpec[] = [];
   await renderSuspended(
     <>
       <Harness />
       <Modals.Stack />
+      <CaptureStatuses onStatuses={(next) => (statuses = next)} />
     </>,
     { wrapper: wrapped.wrapper },
   );
-  return wrapped;
+  return { ...wrapped, getStatuses: () => statuses };
 };
 
 /** Opens the create view modal. @returns its name input. */
@@ -398,8 +413,14 @@ describe("View open in a tab", () => {
     await waitFor(() => expect(selectedViewName()).toBe(saved.name));
   });
 
-  it("shows a filter that another client sets", async () => {
+  it("shows and lists a filter that another client sets", async () => {
     const label = await createTestLabel(client);
+    const prefix = uniqueName("alpha");
+    const labeled = await createTestRange(client, {
+      name: `${prefix}_labeled`,
+      labels: [label.key],
+    });
+    const plain = await createTestRange(client, { name: `${prefix}_plain` });
     const saved = await createView();
     await renderHarness(client, showing(saved));
     await createTestClient().views.dispatch(
@@ -407,6 +428,11 @@ describe("View open in a tab", () => {
       view.set({ path: ["where"], value: { labels: [label.key] } }),
     );
     await screen.findByRole("button", { name: "Remove Labels filter" });
+    fireEvent.change(await screen.findByPlaceholderText("Search ranges..."), {
+      target: { value: prefix },
+    });
+    expect(await screen.findByText(labeled.key)).toBeTruthy();
+    await waitFor(() => expect(screen.queryByText(plain.key)).toBeNull());
   });
 
   it("stores a view opened from the strip in its tab", async () => {
@@ -543,6 +569,89 @@ describe("View first edit after it opens", () => {
         where: undefined,
       }),
     );
+  });
+});
+
+describe("View filter after a refused save", () => {
+  /**
+   * Renders a view with the filter in front of a Core that refuses to save it, then
+   * makes the edit and waits until the refusal shows. Returns the view.
+   */
+  const refuseEdit = async (
+    where: ranger.Where | undefined,
+    edit: () => Promise<void>,
+  ): Promise<view.View> => {
+    const saved = await createView(where);
+    const { getStatuses } = await renderHarness(client, showing(saved));
+    failRequests(client, "/view/dispatch", new Error("the Core is unreachable"));
+    await edit();
+    await waitFor(() =>
+      expect(getStatuses().map(({ message }) => message)).toContain(
+        "Failed to update view",
+      ),
+    );
+    return saved;
+  };
+
+  const search = async (term: string): Promise<void> => {
+    fireEvent.change(await screen.findByPlaceholderText("Search ranges..."), {
+      target: { value: term },
+    });
+  };
+
+  const pickLabel = async (name: string): Promise<void> => {
+    const picker = await openFilterProperty("Labels");
+    await pickOption(name, "Search labels...", picker);
+  };
+
+  const queryChip = () =>
+    screen.queryByRole("button", { name: "Remove Labels filter" });
+
+  it("lists every range once the filter is removed", async () => {
+    const label = await createTestLabel(client);
+    const alpha = await createTestRange(client, { name: uniqueName("alpha") });
+    const saved = await refuseEdit({ labels: [label.key] }, async () => {
+      await screen.findByText("No ranges found");
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Remove Labels filter" }),
+      );
+    });
+    await search(alpha.name);
+    expect(await screen.findByText(alpha.key)).toBeTruthy();
+    expect(queryChip()).toBeNull();
+    const stored = await createTestClient().views.retrieve(saved.key);
+    expect(stored.where).toEqual({ labels: [label.key] });
+  });
+
+  it("lists the ranges of a filter that was added", async () => {
+    const label = await createTestLabel(client);
+    const prefix = uniqueName("alpha");
+    const labeled = await createTestRange(client, {
+      name: `${prefix}_labeled`,
+      labels: [label.key],
+    });
+    const plain = await createTestRange(client, { name: `${prefix}_plain` });
+    await refuseEdit(undefined, async () => await pickLabel(label.name));
+    await search(prefix);
+    expect(await screen.findByText(labeled.key)).toBeTruthy();
+    await waitFor(() => expect(screen.queryByText(plain.key)).toBeNull());
+    expect(queryChip()).toBeTruthy();
+  });
+
+  it("lists the ranges of a filter that was changed", async () => {
+    const before = await createTestLabel(client);
+    const after = await createTestLabel(client);
+    const alpha = await createTestRange(client, {
+      name: uniqueName("alpha"),
+      labels: [after.key],
+    });
+    await refuseEdit({ labels: [before.key] }, async () => {
+      await screen.findByText("No ranges found");
+      await pickLabel(after.name);
+    });
+    await search(alpha.name);
+    expect(await screen.findByText(alpha.key)).toBeTruthy();
+    expect(queryChip()).toBeTruthy();
   });
 });
 

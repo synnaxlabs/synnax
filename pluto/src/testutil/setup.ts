@@ -11,6 +11,7 @@ import "zod/compile";
 
 import { ResizeObserver } from "@juggle/resize-observer";
 import {
+  createElementError,
   installDragEvent,
   installInnerText,
   preloadTimeLanguage,
@@ -23,7 +24,7 @@ import { installTestWebSocket } from "@/testutil/websocket";
 
 // Live-Core round-trips share the single test Core with the rest of the suite, so allow
 // more than the 1s waitFor default.
-configure({ asyncUtilTimeout: 5000 });
+configure({ asyncUtilTimeout: 5000, getElementError: createElementError() });
 
 failOnConsoleOutput();
 
