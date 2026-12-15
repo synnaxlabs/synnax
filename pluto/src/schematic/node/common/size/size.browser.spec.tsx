@@ -107,10 +107,13 @@ describe("symbol text scale", () => {
       );
       const field = container.querySelector(".pluto-symbol-field__control");
       if (send == null || field == null) throw new Error("expected a field with Set");
-      expect(getComputedStyle(field).borderRightWidth).toBe("1px");
-      const style = getComputedStyle(send);
-      expect(style.borderLeftWidth).toBe("0px");
-      expect(style.borderRightWidth).toBe("1px");
+      const control = getComputedStyle(field);
+      const button = getComputedStyle(send);
+      const outer = parseFloat(control.borderTopWidth);
+      expect(outer).toBeGreaterThan(0);
+      expect(parseFloat(control.borderRightWidth)).toBe(outer);
+      expect(parseFloat(button.borderLeftWidth)).toBe(0);
+      expect(parseFloat(button.borderRightWidth)).toBe(outer);
       expect(send.getBoundingClientRect().left).toBeCloseTo(
         field.getBoundingClientRect().right,
         0,

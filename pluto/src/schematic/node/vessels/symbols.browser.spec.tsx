@@ -39,6 +39,7 @@ import { render } from "vitest-browser-react";
 
 import { CSS } from "@/css";
 import { Node } from "@/schematic/node";
+import { srgb } from "@/schematic/testutil";
 import { Tube } from "@/schematic/tube";
 import { createSynnaxWrapper } from "@/testutil";
 import { symbolNode } from "@/vis/symbolNode/aether";
@@ -647,12 +648,12 @@ describe("Vessel symbols", () => {
           const container = await renderHeld(variant, "8", tube);
           const curves = fillets(container);
           if (curves == null) throw new Error("missing fillets");
-          expect(getComputedStyle(curves).strokeWidth).toBe("1.5px");
+          expect(parseFloat(getComputedStyle(curves).strokeWidth)).toBe(Tube.WALL);
           const wall = container.querySelector(
             variant === "tank" ? `.${CSS.BE("nozzle", "neck")}` : WALLS.cylinder,
           );
           if (wall == null) throw new Error("missing wall");
-          expect(getComputedStyle(wall).strokeWidth).toBe("1.5px");
+          expect(parseFloat(getComputedStyle(wall).strokeWidth)).toBe(Tube.WALL);
         }
       },
     );
@@ -1114,11 +1115,7 @@ describe("Vessel symbols", () => {
       const tankColor = (tank: Element): number[] => {
         const curves = fillets(tank);
         if (curves == null) throw new Error("no fillets");
-        const ctx = new OffscreenCanvas(1, 1).getContext("2d");
-        if (ctx == null) throw new Error("no 2D canvas context");
-        ctx.fillStyle = getComputedStyle(curves).stroke;
-        ctx.fillRect(0, 0, 1, 1);
-        return [...ctx.getImageData(0, 0, 1, 1).data].slice(0, 3);
+        return srgb(getComputedStyle(curves).stroke).slice(0, 3);
       };
 
       /** Wall is where one pipe wall leaves its fillet, on the screen, and the

@@ -41,7 +41,7 @@ import { Channel } from "@/channel";
 import { CSS } from "@/css";
 import { Errors } from "@/errors";
 import { Schematic } from "@/schematic";
-import { PartsMenu } from "@/schematic/testutil";
+import { PartsMenu, srgb } from "@/schematic/testutil";
 import { controlTest } from "@/telem/control/aether/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 import { backdrop } from "@/vis/backdrop/aether";
@@ -3186,10 +3186,13 @@ describe("Schematic editing", () => {
       // With no pipes, both drags move the same symbol and nothing else.
       const s = await renderSchematic(NODES, [], ["b"]);
       const from = body("b");
-      const dropped = xy.translate(from, { x: 0, y: 60 });
-      await drag(from, dropped);
-      const placed = toFlow(body("b"));
-      await drag(dropped, xy.translate(dropped, { x: 0, y: 60 }), ALT);
+      const by = { x: 0, y: 60 };
+      await drag(from, xy.translate(from, by));
+      // React Flow starts moving the valve after its drag threshold, so the pointer
+      // can stop on a resize grip. Grab the valve again at its new center.
+      const moved = body("b");
+      const placed = toFlow(moved);
+      await drag(moved, xy.translate(moved, by), ALT);
       await nodesOf(s, 3);
       s.undo();
       await waitFor(async () => {
@@ -4903,13 +4906,10 @@ describe("Schematic editing", () => {
         });
       };
 
-      /** wallColor returns the color on screen of tank a's wall at a zoom, in the
-       * middle of its left side, away from the nozzle. */
-      const wallColor = async (zoom: number): Promise<number[]> => {
-        const r = query(`.react-flow__node[data-id="a"] .${CSS.B("tank")}`);
-        const { left, top, height } = r.getBoundingClientRect();
-        const [color] = await pixels([{ x: left + zoom, y: top + height / 2 }]);
-        return color;
+      // A pixel on a thin curve can blend the wall and its background at unit zoom.
+      const wallColor = (): number[] => {
+        const ring = query(`.react-flow__node[data-id="a"] .${CSS.BE("tank", "ring")}`);
+        return srgb(getComputedStyle(ring).fill).slice(0, 3);
       };
 
       /** Wall is where one pipe wall of a nozzle leaves its fillet, on the screen, and
@@ -5017,7 +5017,7 @@ describe("Schematic editing", () => {
             [],
             { theme: Theming.SYNNAX_LIGHT },
           );
-          const color = await wallColor(1);
+          const color = wallColor();
           const zoom = await zoomIn();
           const ring = await waitFor(() =>
             query(`.react-flow__node[data-id="a"] .${CSS.BE("nozzle", "ring")}`),
@@ -5067,7 +5067,7 @@ describe("Schematic editing", () => {
           [],
           { theme: Theming.SYNNAX_LIGHT },
         );
-        const color = await wallColor(1);
+        const color = wallColor();
         const zoom = await zoomIn();
         const at = port("a", "q");
         const weld = await waitFor(() => {
