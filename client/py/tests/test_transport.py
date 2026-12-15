@@ -15,7 +15,7 @@ import subprocess
 import sys
 import threading
 import warnings
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from datetime import timedelta
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
@@ -534,6 +534,84 @@ class TestUnreachable:
         finally:
             server.shutdown()
             server.server_close()
+
+
+class _EmptyHandler(BaseHTTPRequestHandler):
+    def do_POST(self) -> None:
+        self.rfile.read(int(self.headers["Content-Length"]))
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", "2")
+        self.end_headers()
+        self.wfile.write(b"{}")
+
+
+class TestConnectRetry:
+    """The retry of a request whose connection did not open."""
+
+    @staticmethod
+    def _closed_port() -> int:
+        with socket.socket() as s:
+            s.bind((_HOST, 0))
+            port: int = s.getsockname()[1]
+            return port
+
+    @staticmethod
+    def _transport(
+        port: int, sleep: Callable[[float], None], max_retries: int = 3
+    ) -> Transport:
+        return Transport(
+            url=URL(host=_HOST, port=port),
+            instrumentation=NOOP,
+            registry=create_registry(),
+            max_retries=max_retries,
+            sleep=sleep,
+        )
+
+    @pytest.mark.parametrize(("max_retries", "expected"), [(0, []), (3, [1, 1, 1])])
+    def test_wait(self, max_retries: int, expected: list[float]) -> None:
+        """Should wait a second before each retry of a refused connection."""
+        waits: list[float] = []
+        client = self._transport(self._closed_port(), waits.append, max_retries)
+        with pytest.raises(Unreachable):
+            client.unary.send("/label/create", Empty(), Empty)
+        assert waits == expected
+
+    def test_wait_stream(self) -> None:
+        """Should wait between the retries of a streamed response."""
+        waits: list[float] = []
+        client = self._transport(self._closed_port(), waits.append)
+        with (
+            pytest.raises(Unreachable),
+            client.file_transport.stream("/export", Empty(), accept="text/csv"),
+        ):
+            pass
+        assert waits == [1, 1, 1]
+
+    def test_core_restart(self) -> None:
+        """Should send the request once the Core listens again, on a route that is not
+        replayable."""
+        port = self._closed_port()
+        servers: list[HTTPServer] = []
+        waits: list[float] = []
+
+        def sleep(seconds: float) -> None:
+            waits.append(seconds)
+            if len(waits) == 2:
+                server = HTTPServer((_HOST, port), _EmptyHandler)
+                servers.append(server)
+                threading.Thread(
+                    target=server.serve_forever, args=(0.01,), daemon=True
+                ).start()
+
+        client = self._transport(port, sleep)
+        try:
+            assert client.unary.send("/label/create", Empty(), Empty) == Empty()
+        finally:
+            for server in servers:
+                server.shutdown()
+                server.server_close()
+        assert waits == [1, 1]
 
 
 class TestReplayingUnaryClient:

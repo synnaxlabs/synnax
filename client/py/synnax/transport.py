@@ -14,12 +14,13 @@ import sys
 import time
 import warnings
 from collections.abc import Callable, Sequence
-from typing import Any, override
+from typing import Any, Self, override
 
 import truststore
 from pydantic import BaseModel, SerializeAsAny
 from urllib3 import Retry, Timeout
 from urllib3.exceptions import ConnectTimeoutError, MaxRetryError, ProxyError
+from urllib3.response import BaseHTTPResponse
 
 from alamos import Instrumentation
 from freighter import (
@@ -219,6 +220,31 @@ def _unreachable_middleware(url: URL) -> Middleware:
     return middleware
 
 
+# The wait before each retry of a connection that did not open, as in the TypeScript
+# client.
+_CONNECT_INTERVAL = TimeSpan.SECOND
+
+
+class _ConnectRetry(Retry):
+    """Retries only a connection that did not open, so the Core never received the
+    request. Waits _CONNECT_INTERVAL through sleep before each retry, because the
+    backoff of urllib3 does not wait before the first one."""
+
+    def __init__(self, *, sleep: Callable[[float], None], **kwargs: Any) -> None:
+        # urllib3 sends a POST again after an SSL or proxy failure, which can come
+        # after the Core received the request.
+        super().__init__(**{"other": 0, **kwargs})
+        self._sleep = sleep
+
+    @override
+    def new(self, **kw: Any) -> Self:
+        return super().new(sleep=self._sleep, **kw)
+
+    @override
+    def sleep(self, response: BaseHTTPResponse | None = None) -> None:
+        self._sleep(_CONNECT_INTERVAL.seconds)
+
+
 def _connect_retried(e: BaseException) -> bool:
     """Reports whether e comes from a connection that urllib3 failed to open after it
     spent its own retries."""
@@ -329,12 +355,15 @@ class Transport:
             and zero sets no limit. A keep-alive waits behind the data sent before it,
             so a slow link that carries large frames needs a longer timeout. A bare
             number is seconds.
+        :param max_retries: How many times to retry a request that fails to reach the
+            Core. When the connection does not open, the client waits one second before
+            each retry. Zero turns retries off.
         :param ca_cert: The path to a PEM file of CA certificates that sign the Core's
             certificate.
         :param replayable: Reports whether a unary request to a target is safe to send
             again after the Core may have received it. The unary client then retries
             it up to max_retries times. Defaults to allowing none.
-        :param sleep: Waits out the backoff between those retries, in seconds.
+        :param sleep: Waits before each retry, in seconds.
         :param openssl_version: The version of the OpenSSL that Python links. When
             secure is True and the version is before 3.5, the client warns once per
             process with a PostQuantumTLSWarning, because it cannot use post-quantum
@@ -404,9 +433,7 @@ class Transport:
             registry=registry,
             ssl_context=ssl_context,
             timeout=Timeout(connect=open_timeout.seconds, read=read_timeout.seconds),
-            # urllib3 sends a POST again after an SSL or proxy failure, which can
-            # come after the Core received the request.
-            retries=Retry(total=max_retries, other=0),
+            retries=_ConnectRetry(total=max_retries, sleep=sleep),
         )
         self.unary = _ReplayingUnaryClient(http, replayable, max_retries, sleep)
         self.file_transport = http
