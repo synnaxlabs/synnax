@@ -106,7 +106,12 @@ export const checkPage = async (product, binary, url, nextReport) => {
     clearTimeout(timer);
     const running = browser.exitCode == null && browser.signalCode == null;
     if (running && browser.pid != null) {
-      process.kill(-browser.pid, "SIGKILL");
+      try {
+        process.kill(-browser.pid, "SIGKILL");
+      } catch (err) {
+        // The group can exit between the check and the kill.
+        if (err.code !== "ESRCH") throw err;
+      }
       await exit;
     }
     await rm(profile, { recursive: true, force: true, maxRetries: 5 });
