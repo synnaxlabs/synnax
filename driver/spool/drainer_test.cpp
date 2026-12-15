@@ -215,6 +215,32 @@ TEST_F(DrainerTest, DeletesASegmentOfAnotherCluster) {
     ASSERT_EQ(drainer->lost().frames, 0);
 }
 
+/// @brief it should count a segment of another cluster whose file a failed remove
+/// deleted.
+TEST_F(DrainerTest, CountsASegmentOfAnotherClusterWhoseRemoveFailed) {
+    this->write_segment({x::telem::Timestamp::now()}, x::uuid::create());
+    this->spool = nullptr;
+    this->spool = ASSERT_NIL_P(
+        Spool::open({
+            .dir = this->dir,
+            .disk = {
+                .remove = [](const std::filesystem::path &path) {
+                    if (const auto err = x::fs::remove(path)) return err;
+                    if (path.extension() != ".seg") return x::errors::NIL;
+                    return x::errors::Error(
+                        x::fs::FS_ERROR,
+                        "failed to sync directory"
+                    );
+                },
+            },
+        })
+    );
+    const auto drainer = this->drainer();
+    ASSERT_EVENTUALLY_TRUE(this->spool->segments().empty());
+    ASSERT_EVENTUALLY_EQ(drainer->lost().segments, 1);
+    ASSERT_EQ(drainer->lost().frames, 0);
+}
+
 /// @brief it should set aside a segment with no cluster.
 TEST_F(DrainerTest, SetsAsideASegmentWithNoCluster) {
     this->write_segment({x::telem::Timestamp::now()}, x::uuid::UUID());

@@ -1423,6 +1423,8 @@ TEST_F(SpoolTest, ForgetsSegmentWhoseFileAFailedRemoveDeleted) {
     failing = true;
     ASSERT_OCCURRED_AS(spool->remove(0), x::fs::FS_ERROR);
     ASSERT_FALSE(std::filesystem::exists(this->dir / "0.seg"));
+    ASSERT_FALSE(spool->is_closed(0));
+    ASSERT_TRUE(spool->is_closed(1));
     ASSERT_EQ(spool->segments(), std::vector<std::uint64_t>{1});
     ASSERT_OCCURRED_AS_P(spool->open_reader(0), NOT_FOUND);
 }

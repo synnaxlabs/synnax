@@ -374,7 +374,6 @@ class Spool {
     /// counts as a reader.
     [[nodiscard]] std::pair<std::optional<Header>, x::errors::Error>
     segment_header(std::uint64_t key) const;
-    [[nodiscard]] bool is_closed(std::uint64_t key) const;
     /// @returns true when the segment file exists, or when the check fails.
     [[nodiscard]] bool has_file(std::uint64_t key) const;
     x::errors::Error remove_files(std::uint64_t key);
@@ -413,6 +412,10 @@ public:
     /// @returns the keys of the closed segments that are not held, oldest first. A
     /// spool that opens again holds none.
     [[nodiscard]] std::vector<std::uint64_t> segments() const;
+
+    /// @returns true when the spool lists the segment as closed, held or not. It is
+    /// false after remove or set_aside forgets the segment, even when they fail.
+    [[nodiscard]] bool is_closed(std::uint64_t key) const;
 
     /// @brief lists a held segment in segments().
     /// @param key a key from Writer::segments().
