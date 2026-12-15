@@ -14,6 +14,7 @@ import { type ReactElement, type RefCallback, useState } from "react";
 import { Channel } from "@/channel";
 import { Color } from "@/color";
 import { CSS } from "@/css";
+import { labelInside } from "@/schematic/node/builtins";
 import { Control } from "@/schematic/node/common/control";
 import { Custom } from "@/schematic/node/common/custom";
 import { Deleted } from "@/schematic/node/common/deleted";
@@ -57,6 +58,8 @@ interface DrawnProps
   onClickDelay?: Config["onClickDelay"];
   anchorRef?: RefCallback<HTMLElement>;
   disabled?: boolean;
+  /** still draws the symbol as drawn, with no motion, as a thumbnail does. */
+  still?: boolean;
 }
 
 const Drawn = ({
@@ -79,6 +82,7 @@ const Drawn = ({
   onClickDelay,
   anchorRef,
   disabled,
+  still,
 }: DrawnProps): ReactElement => {
   const [nodeColor] = Color.useValues([color]);
   const paints = Custom.usePaints(spec, value, { nodeColor, builtin, defaulted });
@@ -95,6 +99,7 @@ const Drawn = ({
       paints={paints}
       readings={readings}
       motionDisabled={motionDisabled}
+      still={still}
       partClicks={partClicks}
       onClickDelay={onClickDelay}
       frame={frame}
@@ -261,6 +266,7 @@ export const Node = ({
   }
   const unmatched = Custom.useUnmatched(bound.spec, value);
   const scaleResize = Grid.useScaleResize(config, onConfigChange);
+  const inside = config.spec.type === "builtin" && labelInside(config.spec.name);
   return (
     <Grid.Grid
       editable={selected}
@@ -268,6 +274,7 @@ export const Node = ({
       orientation={orientation}
       onRotate={onConfigChange}
       inset={placed?.inset}
+      allowCenter={inside}
       {...scaleResize}
     >
       <Label.Label config={label} onChange={onConfigChange} />
@@ -339,6 +346,7 @@ export const Preview = ({
       mirrored={mirrored}
       scale={scale}
       motionDisabled={motionDisabled}
+      still
       value={NO_VALUES}
       defaulted={bind.defaulted(rest.states)}
     />

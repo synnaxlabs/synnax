@@ -25,14 +25,22 @@ import {
 } from "@/platform/modals/testutil";
 import { Session } from "@/session";
 import { createCore, createCoreState } from "@/session/core/testutil";
+import type { Runtime } from "@/session/runtime";
 import {
   type ConsolePreloadedState,
+  expectProxyReason,
   findDialogTriggerByText,
   TLS_PROXY,
+  TLS_PROXY_ERROR,
 } from "@/testutil";
 
 const mocks = vi.hoisted(
-  (): { engine: "web" | "tauri"; coreSelectable: boolean; tlsProxy?: string } => ({
+  (): {
+    engine: "web" | "tauri";
+    coreSelectable: boolean;
+    tlsProxy?: string;
+    tlsProxyError?: Runtime.TLSProxyError;
+  } => ({
     engine: "web",
     coreSelectable: true,
   }),
@@ -150,6 +158,7 @@ describe("useConnectModal", () => {
     afterEach(() => {
       mocks.engine = "web";
       mocks.tlsProxy = undefined;
+      mocks.tlsProxyError = undefined;
     });
 
     it("should not offer CNSA 2.0 in a browser", async () => {
@@ -168,6 +177,27 @@ describe("useConnectModal", () => {
       mocks.engine = "tauri";
       await openConnect([]);
       expect(await securityValues("None")).toEqual(["None", "TLS"]);
+    });
+
+    it("should show why the proxy did not start", async () => {
+      mocks.engine = "tauri";
+      mocks.tlsProxyError = TLS_PROXY_ERROR;
+      await openConnect([]);
+      const trigger = await findDialogTriggerByText("None");
+      expect(trigger.getAttribute("aria-invalid")).toBeNull();
+      fireEvent.pointerOver(trigger, { pointerType: "mouse" });
+      const tooltip = await screen.findByRole("tooltip");
+      expectProxyReason(tooltip);
+      expect(await securityValues("None")).toEqual(["None", "TLS", "TLS (CNSA 2.0)"]);
+    });
+
+    it("should mark CNSA 2.0 as an error when the proxy did not start", async () => {
+      mocks.engine = "tauri";
+      mocks.tlsProxyError = TLS_PROXY_ERROR;
+      const alpha = createCore("Alpha", { insecure: false, cnsa2: true });
+      await openConnect([{ coreKey: alpha.key }], createCoreState([alpha]));
+      const trigger = await findDialogTriggerByText("TLS (CNSA 2.0)");
+      expect(trigger.getAttribute("aria-invalid")).toEqual("true");
     });
 
     it("should let the user pick CNSA 2.0 again for an edited CNSA 2.0 Core", async () => {
@@ -265,6 +295,39 @@ describe("useConnectModal", () => {
         expect(edited?.lastLogin).toEqual(1234);
       });
       await waitFor(() => expect(screen.queryByLabelText(/^Name/)).toBeNull());
+    });
+
+    it("should keep a redeemed token when the address stays", async () => {
+      const alpha = createCore("Alpha", { token: "sys_invited", lastLogin: 1 });
+      const { store } = await openConnect(
+        [{ coreKey: alpha.key }],
+        createCoreState([alpha], alpha.key),
+      );
+      fireEvent.change(connectNameInput(), { target: { value: "Alpha_Edited" } });
+      fireEvent.click(findButton("Save"));
+      await waitFor(() => {
+        const edited = Session.Core.selectState(store.getState(), alpha.key);
+        expect(edited?.name).toEqual("Alpha_Edited");
+        expect(edited?.token).toEqual("sys_invited");
+        expect(edited?.lastLogin).toEqual(1);
+      });
+    });
+
+    it("should drop a redeemed token when the address moves", async () => {
+      const alpha = createCore("Alpha", { token: "sys_invited" });
+      const { store } = await openConnect(
+        [{ coreKey: alpha.key }],
+        createCoreState([alpha], alpha.key),
+      );
+      fireEvent.change(connectHostInput(), {
+        target: { value: "elsewhere.example.com" },
+      });
+      fireEvent.click(findButton("Save"));
+      await waitFor(() => {
+        const edited = Session.Core.selectState(store.getState(), alpha.key);
+        expect(edited?.host).toEqual("elsewhere.example.com");
+        expect(edited?.token).toBeUndefined();
+      });
     });
 
     it("should keep the CNSA 2.0 setting of the edited Core", async () => {

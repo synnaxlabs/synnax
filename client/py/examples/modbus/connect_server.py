@@ -19,7 +19,7 @@ Before running this example:
 2. Start the Modbus TCP test server:
    python driver/modbus/dev/server.py
 
-3. Login to Synnax (if not already logged in):
+3. Log in to Synnax (if not already logged in):
    uv run sy login
 
 4. Run this script:
