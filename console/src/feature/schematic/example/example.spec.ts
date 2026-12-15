@@ -10,10 +10,15 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { schematic } from "@synnaxlabs/client";
-import { RoleClients } from "@synnaxlabs/client/testutil";
+import { access, project, schematic, user } from "@synnaxlabs/client";
+import {
+  createTestClientWithPolicy,
+  RoleClients,
+  type TestPolicy,
+} from "@synnaxlabs/client/testutil";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Schematic as PSchematic } from "@synnaxlabs/pluto";
+import { uuid } from "@synnaxlabs/x";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -202,5 +207,50 @@ describe("schematic/Example permissions", () => {
     const { result } = renderVisible(example, schematic.TYPE_RESOURCE_ID, wrapper);
     await waitFor(() => expect(result.current.loaded).toBe(true));
     expect(result.current.visible).toBe(false);
+  });
+
+  describe("with an active project", () => {
+    /** Renders the example for a user who may create schematics and may take the
+     * actions on projects. */
+    const renderFor = async (projectActions: TestPolicy["actions"]) => {
+      const proj = await client.projects.retrieve(await testProjectKey());
+      const restricted = await createTestClientWithPolicy(client, [
+        {
+          name: uuid.create(),
+          objects: [schematic.TYPE_RESOURCE_ID],
+          actions: ["retrieve", "create"],
+        },
+        {
+          name: uuid.create(),
+          objects: [project.TYPE_RESOURCE_ID],
+          actions: projectActions,
+        },
+        {
+          name: uuid.create(),
+          objects: [
+            user.TYPE_RESOURCE_ID,
+            access.role.TYPE_RESOURCE_ID,
+            access.policy.TYPE_RESOURCE_ID,
+          ],
+          actions: ["retrieve"],
+        },
+      ]);
+      const { wrapper } = await createConsoleWrapper({
+        client: restricted,
+        preloadedState: { [Session.Project.SLICE_NAME]: createActiveState(proj) },
+      });
+      return renderVisible(example, schematic.TYPE_RESOURCE_ID, wrapper);
+    };
+
+    it("should be visible to a user who may update the project", async () => {
+      const { result } = await renderFor(["retrieve", "update"]);
+      await waitFor(() => expect(result.current.visible).toBe(true));
+    });
+
+    it("should not be visible to a user who may not update the project", async () => {
+      const { result } = await renderFor(["retrieve"]);
+      await waitFor(() => expect(result.current.loaded).toBe(true));
+      expect(result.current.visible).toBe(false);
+    });
   });
 });
