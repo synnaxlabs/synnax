@@ -158,7 +158,7 @@ func (c FactoryConfig) Override(other FactoryConfig) FactoryConfig {
 
 // Validate implements config.Config.
 func (c FactoryConfig) Validate() error {
-	v := validate.New("mqtt.factory")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("brokers", c.Brokers)
 	v.NotNil("secret", c.Secret)

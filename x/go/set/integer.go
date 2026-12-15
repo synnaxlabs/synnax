@@ -27,7 +27,6 @@ type intRange[T integer] struct {
 	end T
 }
 
-// size returns how many integers intRange contains.
 func (r intRange[T]) size() T {
 	return r.end - r.start
 }

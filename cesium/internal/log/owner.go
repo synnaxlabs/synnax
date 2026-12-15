@@ -108,7 +108,16 @@ type Config struct {
 	// after it is durable and shares no block with it, so no crash cuts it. It gets a
 	// sequence after each sync, on the step of the owner, and must not block on the
 	// log. A nil OnCovered gets nothing.
+	//
+	// [OPTIONAL]
 	OnCovered func(sequence uint64)
+	// OnFailed gets the first fault that fails the log, such as a failed sync, also
+	// when no entry waits for it. The end of the context of Run fails the log without
+	// it. It runs on the step of the owner, and must return at once. A nil OnFailed
+	// gets nothing.
+	//
+	// [OPTIONAL]
+	OnFailed func(err error)
 	// Prepare asks for the file of the log of generation next and returns at once. The
 	// hook later answers with Log.Prepared.
 	//
@@ -165,7 +174,7 @@ func (c Config) withDefaults() Config {
 // validate returns an error that wraps validate.ErrValidation when a field of c is not
 // set or not valid.
 func (c Config) validate() error {
-	v := validate.New("log.Config")
+	v := validate.New()
 	v.NotNil("fs", c.FS)
 	v.NotNil("executor", c.Executor)
 	v.NotNil("on_durable", c.OnDurable)
@@ -413,15 +422,19 @@ func (l *Log) refused(records []Record, err error) {
 	l.cfg.OnRefused(records, err)
 }
 
-// refuseFit refuses p, which did not fit, with err, or with failed when the flush of
-// the entries ahead of it failed. A refused fenced entry stops every later fenced entry
-// until the next log file.
+// refuseFit refuses p, which did not fit, with err and the last failure of the next log
+// file, if any. When the flush of the entries ahead of p failed, it refuses p with
+// failed alone. A refused fenced entry stops every later fenced entry until the next
+// log file.
 func (l *Log) refuseFit(p pending, err, failed error) {
 	if failed != nil {
 		l.refuse(p, failed)
 		return
 	}
 	l.fencedFull = l.fencedFull || p.fenced
+	l.mu.Lock()
+	err = errors.Join(err, l.mu.prepareErr)
+	l.mu.Unlock()
 	l.refuse(p, err)
 }
 
@@ -455,7 +468,7 @@ func (l *Log) Run(ctx context.Context) error {
 	for {
 		select {
 		case <-ctx.Done():
-			l.fail(ctx.Err())
+			l.stop(ctx.Err())
 			return ctx.Err()
 		case <-l.wake:
 		}
@@ -655,10 +668,20 @@ func (l *Log) failure() error {
 	return l.mu.err
 }
 
-// fail fails the log with err and every queued entry.
+// fail fails the log and every queued entry with err, a fault of its storage. The first
+// failure of the log goes to OnFailed.
 func (l *Log) fail(err error) {
+	if l.stop(err) && l.cfg.OnFailed != nil {
+		l.cfg.OnFailed(l.failure())
+	}
+}
+
+// stop fails the log and every queued entry with err, and reports whether err is the
+// first failure of the log.
+func (l *Log) stop(err error) bool {
 	l.mu.Lock()
-	if l.mu.err == nil {
+	first := l.mu.err == nil
+	if first {
 		l.mu.err = errors.Wrapf(
 			err,
 			"log %d failed, and no entry is durable until a restart",
@@ -671,6 +694,7 @@ func (l *Log) fail(err error) {
 	for _, p := range queue {
 		l.refuse(p, failed)
 	}
+	return first
 }
 
 // Close refuses new entries, waits for Run to write the queued ones and a mark, and

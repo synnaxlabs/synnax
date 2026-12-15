@@ -53,7 +53,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("api.icd")
+	v := validate.New()
 	v.NotNil("icd", c.ICD)
 	v.NotNil("errors", c.Errors)
 	return v.Error()

@@ -64,7 +64,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("password")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("fips", c.FIPS)
 	v.NotNil("weak_hashes", c.WeakHashes)

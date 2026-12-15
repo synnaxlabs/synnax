@@ -78,7 +78,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("kafka.cluster")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("status", c.Status)
 	v.NotNil("secret", c.Secret)

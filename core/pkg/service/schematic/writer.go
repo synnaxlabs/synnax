@@ -32,6 +32,7 @@ type Writer struct {
 	table      *gorp.Table[Key, *Schematic]
 	symbols    *symbol.Service
 	builtins   map[string]symbol.Builtin
+	outlines   set.Set[string]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -51,6 +52,9 @@ func (w Writer) Create(ctx context.Context, s *Schematic) error {
 		return err
 	}
 	if err := w.checkBindings(ctx, *s, nil); err != nil {
+		return err
+	}
+	if err := w.checkOutlines(*s, nil); err != nil {
 		return err
 	}
 	return w.insert(ctx, s)
@@ -189,6 +193,9 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 				return nil, err
 			}
 			if err = w.checkBindings(ctx, next, only); err != nil {
+				return nil, err
+			}
+			if err = w.checkOutlines(next, only); err != nil {
 				return nil, err
 			}
 			return &next, project.CheckMember(next.Project)

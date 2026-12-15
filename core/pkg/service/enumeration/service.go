@@ -41,7 +41,7 @@ var _ config.Config[ServiceConfig] = ServiceConfig{}
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("enumeration")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	return v.Error()
 }

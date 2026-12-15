@@ -183,7 +183,7 @@ func checkClientCertificate(
 
 // validateClusterConnection validates the fields of c that a connection uses.
 func validateClusterConnection(c cluster.Cluster) error {
-	v := validate.New("cluster")
+	v := validate.New()
 	v.NotEmptySlice("brokers", c.Brokers)
 	for i := range c.Brokers {
 		v.Exec(func() error {

@@ -306,9 +306,9 @@ export class GLProgram extends render.GLProgram {
   // Points each attribute of locs at a sample of series, from sample on.
   private bindSamples(series: Series, locs: number[], sample: number): void {
     const { gl } = this.renderCtx;
-    const { glDataType } = series;
+    const glDataType = render.glDataType(series);
     const density = glDataType.density.valueOf();
-    gl.bindBuffer(gl.ARRAY_BUFFER, series.glBuffer);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.renderCtx.buffers.get(series));
     locs.forEach((loc, i) => {
       const offset = (sample + i) * density;
       if (glDataType.equals(DataType.UINT8))
@@ -428,7 +428,7 @@ export class Line
     i.lineCtx = Context.use(ctx);
     i.requestRender = render.useRequestor(ctx);
     i.background = theming.use(ctx).colors.gray.l0;
-    i.reducer ??= new reduce.Reducer();
+    i.reducer ??= new reduce.Reducer(i.lineCtx.renderCtx.glData);
     i.hold ??= new pair.Hold();
     i.stopListeningXTelem?.();
     i.stopListeningYTelem?.();
@@ -738,8 +738,8 @@ export class Line
     const span = props.span ?? bounds.INFINITE;
     const buffered = ops.filter((op) => op.tail !== true);
     buffered.forEach(({ x, y }) => {
-      x.updateGLBuffer(ctx.renderCtx.buffers);
-      y.updateGLBuffer(ctx.renderCtx.buffers);
+      ctx.renderCtx.buffers.update(x);
+      ctx.renderCtx.buffers.update(y);
     });
     this.internal.instrumentation.L.debug("render", () => ({
       key: this.key,
@@ -757,10 +757,10 @@ export class Line
       // Each op but a tail draws with the program of its y GL data type, one pass per
       // type. A tail draws with the bridges.
       for (let i = 0; i < buffered.length; i++) {
-        const dt = buffered[i].y.glDataType;
+        const dt = render.glDataType(buffered[i].y);
         let drawn = false;
         for (let j = 0; j < i && !drawn; j++)
-          drawn = buffered[j].y.glDataType.equals(dt);
+          drawn = render.glDataType(buffered[j].y).equals(dt);
         if (!drawn)
           this.drawPass(ctx, buffered, dt, dataToDecimalScale, regionTransform);
       }
@@ -791,7 +791,7 @@ export class Line
     prog.bindState(this.state, this.internal.background);
     for (let i = 0; i < ops.length; i++) {
       const op = ops[i];
-      if (!op.y.glDataType.equals(dt)) continue;
+      if (!render.glDataType(op.y).equals(dt)) continue;
       prog.bindScale(offsetScale(dataToDecimalScale, op).transform, regionTransform);
       prog.draw(op);
     }
@@ -881,8 +881,8 @@ const reaches = (
 
 const offsetScale = (scale: scale.XY, op: DrawOperation): scale.XY =>
   scale.translate(
-    scale.x.dim(Number(op.x.glOffset)),
-    scale.y.dim(Number(op.y.glOffset)),
+    scale.x.dim(Number(render.glOffset(op.x))),
+    scale.y.dim(Number(render.glOffset(op.y))),
   );
 
 export const REGISTRY: aether.ComponentRegistry = { [Line.TYPE]: Line };

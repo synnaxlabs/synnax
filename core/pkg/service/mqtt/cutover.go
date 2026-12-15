@@ -67,7 +67,7 @@ func parseLegacy(d device.Device) (legacyProperties, error) {
 			validate.ErrValidation, "invalid broker properties: %s", err.Error(),
 		)
 	}
-	v := validate.New("mqtt.properties")
+	v := validate.New()
 	v.NotEmptyString("location", d.Location)
 	v.Ternary(
 		"port",
@@ -125,16 +125,16 @@ func (s *Service) DeviceMigration(legacy *device.Service) gorp.Migration {
 		"v63_mqtt_typed_brokers",
 		func(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) error {
 			var rows []device.Device
-			if err := legacy.NewRetrieve().
-				Where(device.Match(func(
-					_ gorp.Context,
-					_ device.Retrieve,
-					d *device.Device,
-				) (bool, error) {
-					return strings.EqualFold(d.Make, legacyMake), nil
-				})).
-				Entries(&rows).
-				Exec(ctx, tx); err != nil {
+			if err := gorp.BindValues(
+				legacy.NewRetrieve().
+					Where(gorp.Match[device.Key, *device.Device](func(
+						_ gorp.Context,
+						d *device.Device,
+					) (bool, error) {
+						return strings.EqualFold(d.Make, legacyMake), nil
+					})),
+				&rows,
+			).Exec(ctx, tx); err != nil {
 				return err
 			}
 			bs, err := s.taskBindings(ctx, tx)

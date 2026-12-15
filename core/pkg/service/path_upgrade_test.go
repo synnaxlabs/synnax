@@ -80,10 +80,9 @@ func apply(
 
 // setExpression returns the action that sets the expression of a calculation.
 func setExpression(expression string) calculation.Action {
-	return calculation.NewSetAction(calculation.SetPayload{
-		Path:  []string{"expression"},
-		Value: expression,
-	})
+	return calculation.NewSetExpressionAction(
+		calculation.SetExpressionPayload{Expression: expression},
+	)
 }
 
 var _ = Describe("Path upgrade", func() {

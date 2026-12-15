@@ -1515,6 +1515,7 @@ jobs:
       coverage_flag: pluto
       directory: pluto
       package: pluto
+      shards: 2
       webkit: *full
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}

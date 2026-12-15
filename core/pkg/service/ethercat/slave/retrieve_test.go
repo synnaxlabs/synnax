@@ -20,7 +20,6 @@ import (
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
-	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
@@ -39,10 +38,7 @@ var _ = Describe("Retrieve", func() {
 	BeforeEach(func(ctx SpecContext) {
 		retrieveDB = DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(retrieveDB.Run)
-		MustOpen(group.OpenService(
-			ctx,
-			group.ServiceConfig{DB: retrieveDB, NameRules: channeltestutil.NameRules()},
-		))
+		channeltestutil.OpenGroups(ctx, retrieveDB)
 		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: retrieveDB}))
 		stat := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: retrieveDB}))
 		roleSvc := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: retrieveDB}))

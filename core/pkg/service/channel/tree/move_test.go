@@ -96,10 +96,7 @@ var _ = Describe("Move", func() {
 		// The holders have no generated codec, so the store encodes with msgpack.
 		db = DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec)))
 		StartRun(db.Run)
-		groups = MustOpen(group.OpenService(ctx, group.ServiceConfig{
-			DB:        db,
-			NameRules: NameRules(),
-		}))
+		groups = OpenGroups(ctx, db)
 		statuses := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
 		channels = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 			Channel:   node.Channel,

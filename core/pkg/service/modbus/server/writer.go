@@ -90,7 +90,7 @@ func validateServer(s Server) error {
 	if err := s.Validate(); err != nil {
 		return err
 	}
-	v := validate.New("Server")
+	v := validate.New()
 	if tcp, ok := s.Connection.Variant.(TCPConnection); ok {
 		v.Ternary(
 			"connection.address.host",

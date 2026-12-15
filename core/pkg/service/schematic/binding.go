@@ -83,6 +83,29 @@ func (w Writer) checkBindings(
 	return nil
 }
 
+// checkOutlines returns an error wrapping validate.ErrValidation at the first wall of
+// a group box of s whose outline names a built-in that draws no outline. A nil only
+// checks every node, and otherwise it checks the nodes whose keys only holds. The
+// wall.outline.key reference refuses the write of a custom outline that does not
+// exist, and a missing outline needs no check.
+func (w Writer) checkOutlines(s Schematic, only set.Set[string]) error {
+	for i, n := range s.Nodes {
+		cfg, ok := n.Config.Variant.(GroupBoxNodeConfig)
+		if !ok || cfg.Wall == nil || (only != nil && !only.Contains(n.Key)) {
+			continue
+		}
+		ref, ok := cfg.Wall.Outline.Variant.(symbol.BuiltinRef)
+		if ok && !w.outlines.Contains(ref.Name) {
+			return invalid(
+				at(i, "wall", "outline", "name"),
+				"%q names no built-in outline",
+				ref.Name,
+			)
+		}
+	}
+	return nil
+}
+
 // dropOrphans returns cfg without the bindings that a symbol with states and commands
 // orphans: a binding of a state or command that the symbol lacks, an override that the
 // type of its state lacks, and a command binding of a command that has a state. It
@@ -186,8 +209,9 @@ func (w Writer) customSymbols(
 	return lo.KeyBy(symbols, func(s symbol.Symbol) symbol.Key { return s.Key }), nil
 }
 
-// rebound returns the keys of the nodes whose symbol or bindings acts can change.
-// Reduce must accept acts first, so that each path into a node goes into a field of it.
+// rebound returns the keys of the nodes whose symbol, outline, or bindings acts can
+// change. Reduce must accept acts first, so that each path into a node goes into a
+// field of it.
 func rebound(acts []Action) (set.Set[string], error) {
 	keys := set.Set[string]{}
 	for _, a := range acts {
@@ -220,7 +244,7 @@ func rebound(acts []Action) (set.Set[string], error) {
 }
 
 // rebinds reports whether a patch at path, into a field of the node path[1], can change
-// the symbol or bindings of the node.
+// the symbol, outline, or bindings of the node.
 func rebinds(path []string) bool {
 	if path[2] != "config" {
 		return false
@@ -229,7 +253,7 @@ func rebinds(path []string) bool {
 		return true
 	}
 	switch path[3] {
-	case "spec", "states", "commands":
+	case "spec", "states", "commands", "wall":
 		return true
 	}
 	return false

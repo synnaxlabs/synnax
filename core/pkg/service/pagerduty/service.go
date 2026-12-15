@@ -61,7 +61,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements xconfig.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("pagerduty.service")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("secret", c.Secret)
 	v.NonZero("rack", c.Rack)

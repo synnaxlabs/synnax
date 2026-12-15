@@ -47,7 +47,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("api.schematic.symbol")
+	v := validate.New()
 	v.NotNil("symbol", c.Symbol)
 	return v.Error()
 }

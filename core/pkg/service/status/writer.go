@@ -219,7 +219,7 @@ func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 }
 
 func (w Writer) validate[D any](s Status[D]) error {
-	v := validate.New("status.status")
+	v := validate.New()
 	v.Positive("time", s.Time)
 	v.NotEmptyString("variant", s.Variant)
 	return v.Error()

@@ -86,7 +86,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements xconfig.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("opcua.service")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("status", c.Status)
 	v.NotNil("secret", c.Secret)
@@ -212,7 +212,7 @@ func (s *Service) Stores() []config.Store {
 // validateReadConfig skips the stream rate rule under array sampling, which reads at
 // the sample rate alone.
 func validateReadConfig(c *ReadConfig) error {
-	v := validate.New("opcua.ReadConfig")
+	v := validate.New()
 	v.Exec(c.Validate)
 	if _, array := c.Sampling.Variant.(ArraySampling); !array {
 		v.GreaterThan("stream_rate", c.StreamRate, 0)

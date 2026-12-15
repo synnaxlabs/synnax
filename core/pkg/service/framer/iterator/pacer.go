@@ -470,38 +470,59 @@ func (p *pacer) run(
 	req Request,
 	send func(framer.Frame) error,
 ) (bool, error) {
-	if p.err != nil && req.Command != CommandSetBounds {
-		return false, nil
-	}
 	var (
 		ok  bool
 		err error
 	)
 	switch req.Command {
 	case CommandSeekFirst:
+		p.clearErr()
 		ok, err = p.seek(p.bounds.Start, true)
 	case CommandSeekGE:
+		p.clearErr()
 		ok, err = p.seek(max(req.Stamp, p.bounds.Start), true)
 	case CommandSeekLast:
+		p.clearErr()
 		ok, err = p.seek(p.bounds.End, false)
 	case CommandSeekLE:
+		p.clearErr()
 		ok, err = p.seek(min(req.Stamp, p.bounds.End-1)+1, false)
 	case CommandNext:
+		if p.err != nil {
+			return false, p.err
+		}
 		ok, err = p.next(ctx, req.Span, send)
 	case CommandPrev:
+		if p.err != nil {
+			return false, p.err
+		}
 		ok, err = p.prev(ctx, req.Span, send)
 	case CommandSetBounds:
 		p.bounds, p.positioned, p.pass, p.pending = req.Bounds, false, pass{}, framer.Frame{}
+		p.clearErr()
 		ok = true
 	case CommandValid:
 		return p.positioned && p.valid, nil
 	case CommandError:
-		return true, nil
+		return p.err == nil, nil
 	default:
 		return false, errors.Newf("unknown iterator command %v", req.Command)
 	}
 	p.valid = ok && err == nil
 	return ok, err
+}
+
+// clearErr clears the read error of the pacer and of each clock, so that Close does
+// not return a fault that a seek or SetBounds has cleared. A clock fails a read only
+// when the pacer does, so a pacer with no error has no clock to clear.
+func (p *pacer) clearErr() {
+	if p.err == nil {
+		return
+	}
+	p.err = nil
+	for _, c := range p.clocks {
+		c.it.SetBounds(p.bounds)
+	}
 }
 
 // seek moves the read to at, forward when forward is true, and closes the open pass. It

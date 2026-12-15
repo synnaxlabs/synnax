@@ -241,7 +241,7 @@ func MatchEmbedded(v bool) Filter {
 
 // MatchIntegration returns a filter for racks whose
 // Integrations contains the provided value.
-func MatchIntegration(v string) Filter {
+func MatchIntegration(v Integration) Filter {
 	return func(Retrieve) gorp.Filter[Key, *Rack] {
 		return gorp.Match(func(_ gorp.Context, e *Rack) (bool, error) {
 			return slices.Contains(e.Integrations, v), nil

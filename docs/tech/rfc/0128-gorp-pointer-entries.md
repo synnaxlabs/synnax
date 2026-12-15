@@ -204,7 +204,8 @@ Phase 1 adds these before any change, with the Orc codec, small (about 40 B) and
 Each phase runs `main` and the branch in the same CI job, interleaved, with `-count 10`,
 and compares them with `benchstat`. The rule is no regression:
 
-- **Allocations**: exact counts, so any increase fails.
+- **Allocations**: a change fails when it is significant (`p < 0.05`) and more than 0.5
+  %. Go scheduling moves counts by a few allocations on rows of thousands.
 - **Time and bytes**: a change fails when it is significant (`p < 0.05`) and also passes
   a real-size floor: 2 % and 20 ns per operation for time, 2 % and 16 B for bytes.
 - **Rerun**: a flagged benchmark runs again in a new job, and fails the gate only when

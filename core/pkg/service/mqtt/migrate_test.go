@@ -25,7 +25,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
-	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	icdtestutil "github.com/synnaxlabs/synnax/pkg/service/icd/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
@@ -105,10 +104,7 @@ var _ = Describe("ReadMigration", func() {
 				secret.ServiceConfig{EncryptionKey: secret.NewEncryptionKey()},
 			)
 			core, logs := observer.New(zapcore.WarnLevel)
-			groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{
-				DB:        db,
-				NameRules: channeltestutil.NameRules(),
-			}))
+			groups := channeltestutil.OpenGroups(ctx, db)
 			MustOpen(mqtt.OpenService(ctx, mqtt.ServiceConfig{
 				Instrumentation: alamos.New("test", alamos.WithLogger(MustSucceed(
 					alamos.NewLogger(alamos.LoggerConfig{ZapLogger: zap.New(core)}),

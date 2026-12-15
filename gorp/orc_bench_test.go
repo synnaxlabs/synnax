@@ -12,19 +12,23 @@ package gorp_test
 import (
 	"context"
 	"fmt"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/cockroachdb/pebble/v2"
+	"github.com/cockroachdb/pebble/v2/vfs"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/kv/pebblekv"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/testutil/memkv"
 )
 
 // orcEntry is an entry that the Orc codec encodes in 39 bytes, plus the length of its
@@ -112,12 +116,29 @@ type orcTable struct {
 // the benchmark ends.
 func openOrcDB(b *testing.B, n, description int) *gorp.DB {
 	b.Helper()
-	db := gorp.Wrap(memkv.New())
+	db, _ := openOrcStore(b, n, description)
+	return db
+}
+
+// openOrcStore is openOrcDB that also returns the in-memory Pebble store under the DB,
+// which has the Core's options.
+func openOrcStore(b *testing.B, n, description int) (*gorp.DB, *pebble.DB) {
+	b.Helper()
+	logger := pebblekv.NewNoopLogger()
+	// The Core's in-memory cache size.
+	cache := pebble.NewCache(int64(256 * telem.Megabyte))
+	store, err := pebble.Open("", pebblekv.Options(vfs.NewMem(), cache, logger))
+	if err != nil {
+		cache.Unref()
+		b.Fatal(err)
+	}
+	db := gorp.Wrap(pebblekv.Wrap(store, logger))
 	stop := testutil.GoRun(b.Context(), db.Run)
 	b.Cleanup(func() {
 		if err := errors.Join(stop(), db.Close()); err != nil {
 			b.Error(err)
 		}
+		cache.Unref()
 	})
 	for start := 0; start < n; start += orcTableSize {
 		entries := lo.ToSlicePtr(
@@ -128,7 +149,30 @@ func openOrcDB(b *testing.B, n, description int) *gorp.DB {
 			b.Fatal(err)
 		}
 	}
-	return db
+	return db, store
+}
+
+// settleOrcStore flushes and compacts store, then waits until Pebble has no background
+// work, so that no flush, compaction, or cleanup runs while the timer runs.
+func settleOrcStore(ctx context.Context, store *pebble.DB) error {
+	if err := store.Flush(); err != nil {
+		return err
+	}
+	if err := store.Compact(ctx, []byte{}, []byte{0xff}, false); err != nil {
+		return err
+	}
+	// Pebble has no public wait for file cleanup and table stats, so this uses its
+	// test-only hook and its metrics.
+	store.TestOnlyWaitForCleaning()
+	for {
+		m := store.Metrics()
+		if m.Table.PendingStatsCollectionCount == 0 &&
+			m.Compact.NumInProgress == 0 &&
+			m.Flush.NumInProgress == 0 {
+			return nil
+		}
+		runtime.Gosched()
+	}
 }
 
 // loadOrcTable opens an orcTable on db and waits for its indexes to load.
@@ -372,6 +416,10 @@ func benchOrcIndexReads(b *testing.B, t *orcTable) {
 // resets its table with the timer stopped.
 const orcWindow = 10_000
 
+// orcWarmWindows is the number of windows or migrations that a benchmark writes before
+// the timer starts.
+const orcWarmWindows = 8
+
 // createOrc creates entries in t, through Entry when there is one.
 func createOrc(ctx context.Context, t *orcTable, entries []*orcEntry) error {
 	q := t.table.NewCreate()
@@ -396,9 +444,12 @@ func benchOrcWrites(b *testing.B, description int) {
 	windowKeys := orcKeys(0, orcWindow)
 	for _, n := range []int{1, 1000} {
 		b.Run(fmt.Sprintf("create/n=%d", n), func(b *testing.B) {
-			t := openOrcTable(b, openOrcDB(b, 0, description))
-			benchOrcWindow(b, n, func(ctx context.Context, c int) error {
+			db, store := openOrcStore(b, 0, description)
+			t := openOrcTable(b, db)
+			benchOrcWindow(b, store, n, func(ctx context.Context, c int) error {
 				return createOrc(ctx, t, window[c*n:(c+1)*n])
+			}, func(ctx context.Context) error {
+				return createOrc(ctx, t, window)
 			}, func(ctx context.Context) error {
 				return deleteOrc(ctx, t, windowKeys)
 			})
@@ -407,9 +458,12 @@ func benchOrcWrites(b *testing.B, description int) {
 			benchOrcUpdate(b, windowKeys[:n], description)
 		})
 		b.Run(fmt.Sprintf("delete/n=%d", n), func(b *testing.B) {
-			t := openOrcTable(b, openOrcDB(b, orcWindow, description))
-			benchOrcWindow(b, n, func(ctx context.Context, c int) error {
+			db, store := openOrcStore(b, orcWindow, description)
+			t := openOrcTable(b, db)
+			benchOrcWindow(b, store, n, func(ctx context.Context, c int) error {
 				return deleteOrc(ctx, t, windowKeys[c*n:(c+1)*n])
+			}, func(ctx context.Context) error {
+				return deleteOrc(ctx, t, windowKeys)
 			}, func(ctx context.Context) error {
 				return createOrc(ctx, t, window)
 			})
@@ -417,22 +471,44 @@ func benchOrcWrites(b *testing.B, description int) {
 	}
 }
 
-// benchOrcWindow runs write on chunk c of n entries of the window in each op, and runs
-// reset with the timer stopped each time the ops reach the end of the window.
+// benchOrcWindow runs write on chunk c of n entries of the window in each op. Each time
+// the ops reach the end of the window, it stops the timer, runs reset, and settles
+// store. Before the timer starts, it runs fill, which writes the whole window, and then
+// reset, orcWarmWindows times: Pebble grows the memtable over the first windows, and
+// until it is larger than a window, a window fills it and flushes while the timer runs.
 func benchOrcWindow(
 	b *testing.B,
+	store *pebble.DB,
 	n int,
 	write func(ctx context.Context, c int) error,
+	fill func(ctx context.Context) error,
 	reset func(ctx context.Context) error,
 ) {
 	b.Helper()
+	settle := func(ctx context.Context) error {
+		if err := reset(ctx); err != nil {
+			return err
+		}
+		return settleOrcStore(ctx, store)
+	}
+	if err := settleOrcStore(b.Context(), store); err != nil {
+		b.Fatal(err)
+	}
+	for range orcWarmWindows {
+		if err := fill(b.Context()); err != nil {
+			b.Fatal(err)
+		}
+		if err := settle(b.Context()); err != nil {
+			b.Fatal(err)
+		}
+	}
 	chunks := orcWindow / n
 	b.ReportAllocs()
 	for i := 0; b.Loop(); i++ {
 		c := i % chunks
 		if c == 0 && i > 0 {
 			b.StopTimer()
-			if err := reset(b.Context()); err != nil {
+			if err := settle(b.Context()); err != nil {
 				b.Fatal(err)
 			}
 			b.StartTimer()
@@ -462,17 +538,32 @@ func benchOrcUpdate(b *testing.B, keys []int32, description int) {
 }
 
 // benchOrcMigrate runs and commits m, a typed migration that rewrites each entry of a
-// table of 10,000.
+// table of 10,000, and settles the store with the timer stopped after each run.
 func benchOrcMigrate(b *testing.B, description int, m gorp.Migration) {
 	b.Helper()
-	db := openOrcDB(b, orcTableSize, description)
-	b.ReportAllocs()
-	for b.Loop() {
+	db, store := openOrcStore(b, orcTableSize, description)
+	run := func() {
 		if err := db.WithTx(b.Context(), func(tx gorp.Tx) error {
 			return m.Run(b.Context(), tx, alamos.Instrumentation{})
 		}); err != nil {
 			b.Fatal(err)
 		}
+	}
+	settle := func() {
+		if err := settleOrcStore(b.Context(), store); err != nil {
+			b.Fatal(err)
+		}
+	}
+	for range orcWarmWindows {
+		run()
+		settle()
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		run()
+		b.StopTimer()
+		settle()
+		b.StartTimer()
 	}
 }
 

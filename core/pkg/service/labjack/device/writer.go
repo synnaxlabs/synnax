@@ -134,7 +134,7 @@ func validateDevice(d Device) error {
 	if err := d.ValidatePorts(); err != nil {
 		return err
 	}
-	v := validate.New("device")
+	v := validate.New()
 	switch p := d.Ports.Variant.(type) {
 	case T4Ports:
 		refuseSharedPins(
@@ -243,7 +243,7 @@ func (w Writer) update(
 }
 
 func refuseModelChange(stored, next Model) error {
-	v := validate.New("device")
+	v := validate.New()
 	v.Ternaryf("model", next != stored, "cannot change from %s to %s", stored, next)
 	return v.Error()
 }

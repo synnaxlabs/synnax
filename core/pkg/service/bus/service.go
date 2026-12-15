@@ -158,7 +158,7 @@ func (c ServiceConfig[R, W, PR, PW]) Override(
 
 // Validate implements xconfig.Config.
 func (c ServiceConfig[R, W, PR, PW]) Validate() error {
-	v := validate.New("bus.service")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("channels", c.Channels)
 	v.NotNil("icd", c.ICD)

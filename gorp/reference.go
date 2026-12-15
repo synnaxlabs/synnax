@@ -160,7 +160,7 @@ type referenceSpec struct {
 }
 
 func (s *referenceSpec) validate(table string, targets bool) error {
-	v := validate.New("gorp.reference")
+	v := validate.New()
 	v.NotEmptyString("name", s.name)
 	v.Ternary(
 		s.tablesField,

@@ -132,7 +132,7 @@ func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 }
 
 func (w Writer) validate(r Range) error {
-	v := validate.New("ranger.range")
+	v := validate.New()
 	v.NotNil("key", r.Key)
 	v.NonZero("time_range.start", r.TimeRange.Start)
 	v.NonZero("time_range.end", r.TimeRange.End)

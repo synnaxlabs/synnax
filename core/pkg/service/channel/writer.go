@@ -1299,7 +1299,7 @@ func (w Writer) checkRename(c Channel, next string, allowBuiltin bool) error {
 			c.Name,
 		)
 	}
-	v := validate.New("Channel")
+	v := validate.New()
 	if v.NotEmptyString("name", next) {
 		return v.Error()
 	}

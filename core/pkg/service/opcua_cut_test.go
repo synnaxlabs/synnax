@@ -12,6 +12,7 @@ package service_test
 import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	certtestutil "github.com/synnaxlabs/synnax/pkg/service/certificate/testutil"
@@ -79,7 +80,7 @@ var _ = Describe("OPC UA cut", func() {
 		Expect(ok).To(BeTrue())
 		Expect(stored.Pem).To(Equal(certPEM))
 		Expect(layer.Device.NewRetrieve().
-			Where(device.MatchKeys("pump-plc")).
+			Where(gorp.MatchKeys[device.Key, *device.Device]("pump-plc")).
 			Exists(ctx, node.DB)).To(BeFalse())
 	})
 

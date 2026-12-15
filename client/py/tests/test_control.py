@@ -63,6 +63,35 @@ def create_valve_set(
     return press_end_cmd_time, press_en_cmd, press_en, daq_time
 
 
+def acquire_sequence(
+    client: sy.Synnax, cmd: sy.Channel, state: sy.Channel
+) -> Controller:
+    """Acquires a controller that writes the valve command and reads its state."""
+    return client.control.acquire(
+        name="Basic Valve Toggle", read=[state.key], write=[cmd.key]
+    )
+
+
+def acquire_daq(client: sy.Synnax, cmd: sy.Channel, state: sy.Channel) -> Controller:
+    """Acquires a controller that reads the valve command and writes its state, as a
+    simulated DAQ does."""
+    return client.control.acquire(
+        name="Basic Valve Toggle", read=[cmd.key], write=[state.key]
+    )
+
+
+def cycle_valve(auto: Controller, cmd: sy.Channel, state: sy.Channel) -> bool:
+    """Opens and then closes the valve.
+
+    :returns: Whether the state acknowledged both commands within two seconds.
+    """
+    auto[cmd.key] = True
+    opened = auto.wait_until(lambda c: c[state.key], timeout=2 * sy.TimeSpan.SECOND)
+    auto[cmd.key] = False
+    closed = auto.wait_until(lambda c: not c[state.key], timeout=2 * sy.TimeSpan.SECOND)
+    return opened and closed
+
+
 def acknowledge_valve_cycle(
     auto: Controller,
     cmd: sy.Channel,
@@ -135,34 +164,16 @@ class TestController:
         def sequence(ev: threading.Event) -> None:
             # Wait for the simulated DAQ to boot up
             ev.wait()
-            with client.control.acquire(
-                name="Basic Valve Toggle",
-                read=[press_en.key],
-                write=[press_en_cmd.key],
-            ) as auto:
-                auto[press_en_cmd.key] = True
-                assertions["seq_first_ack"] = auto.wait_until(
-                    lambda c: c[press_en.key],
-                    timeout=2 * sy.TimeSpan.SECOND,
-                )
-                auto[press_en_cmd.key] = False
-                assertions["seq_second_ack"] = auto.wait_until(
-                    lambda c: not c[press_en.key],
-                    timeout=2 * sy.TimeSpan.SECOND,
-                )
+            with acquire_sequence(client, press_en_cmd, press_en) as auto:
+                assertions["acked"] = cycle_valve(auto, press_en_cmd, press_en)
 
         def daq(ev: threading.Event) -> None:
-            with client.control.acquire(
-                name="Basic Valve Toggle",
-                read=[press_en_cmd.key],
-                write=[press_en.key],
-            ) as auto:
+            with acquire_daq(client, press_en_cmd, press_en) as auto:
                 acknowledge_valve_cycle(auto, press_en_cmd, press_en, ev)
 
         run_sequence_and_daq(sequence, daq)
 
-        assert assertions["seq_first_ack"]
-        assert assertions["seq_second_ack"]
+        assert assertions["acked"]
 
     def test_remains_true_for_false(self, client: sy.Synnax) -> None:
         """Should return False when the condition stops holding during the window."""
@@ -175,21 +186,8 @@ class TestController:
         def sequence(ev: threading.Event) -> None:
             ev.wait()
             try:
-                with client.control.acquire(
-                    name="Basic Valve Toggle",
-                    read=[press_en.key],
-                    write=[press_en_cmd.key],
-                ) as auto:
-                    auto[press_en_cmd.key] = True
-                    assertions["seq_first_ack"] = auto.wait_until(
-                        lambda c: c[press_en.key],
-                        timeout=2 * sy.TimeSpan.SECOND,
-                    )
-                    auto[press_en_cmd.key] = False
-                    assertions["seq_second_ack"] = auto.wait_until(
-                        lambda c: not c[press_en.key],
-                        timeout=2 * sy.TimeSpan.SECOND,
-                    )
+                with acquire_sequence(client, press_en_cmd, press_en) as auto:
+                    assertions["acked"] = cycle_valve(auto, press_en_cmd, press_en)
                     acked.set()
                     assertions["remained_true"] = auto.remains_true_for(
                         lambda c: not c[press_en.key],
@@ -199,11 +197,7 @@ class TestController:
                 stop.set()
 
         def daq(ev: threading.Event) -> None:
-            with client.control.acquire(
-                name="Basic Valve Toggle",
-                read=[press_en_cmd.key],
-                write=[press_en.key],
-            ) as auto:
+            with acquire_daq(client, press_en_cmd, press_en) as auto:
                 if not acknowledge_valve_cycle(auto, press_en_cmd, press_en, ev):
                     return
                 # Keep publishing closed-valve samples until the sequence has observed
@@ -220,8 +214,7 @@ class TestController:
 
         run_sequence_and_daq(sequence, daq)
 
-        assert assertions["seq_first_ack"]
-        assert assertions["seq_second_ack"]
+        assert assertions["acked"]
         assert not assertions["remained_true"]
 
     def test_remains_true_for_true(self, client: sy.Synnax) -> None:
@@ -234,21 +227,8 @@ class TestController:
         def sequence(ev: threading.Event) -> None:
             ev.wait()
             try:
-                with client.control.acquire(
-                    name="Basic Valve Toggle",
-                    read=[press_en.key],
-                    write=[press_en_cmd.key],
-                ) as auto:
-                    auto[press_en_cmd.key] = True
-                    assertions["seq_first_ack"] = auto.wait_until(
-                        lambda c: c[press_en.key],
-                        timeout=2 * sy.TimeSpan.SECOND,
-                    )
-                    auto[press_en_cmd.key] = False
-                    assertions["seq_second_ack"] = auto.wait_until(
-                        lambda c: not c[press_en.key],
-                        timeout=2 * sy.TimeSpan.SECOND,
-                    )
+                with acquire_sequence(client, press_en_cmd, press_en) as auto:
+                    assertions["acked"] = cycle_valve(auto, press_en_cmd, press_en)
                     assertions["remained_true"] = auto.remains_true_for(
                         lambda c: not c[press_en.key],
                         duration=100 * sy.TimeSpan.MILLISECOND,
@@ -257,11 +237,7 @@ class TestController:
                 stop.set()
 
         def daq(ev: threading.Event) -> None:
-            with client.control.acquire(
-                name="Basic Valve Toggle",
-                read=[press_en_cmd.key],
-                write=[press_en.key],
-            ) as auto:
+            with acquire_daq(client, press_en_cmd, press_en) as auto:
                 if not acknowledge_valve_cycle(auto, press_en_cmd, press_en, ev):
                     return
                 # Keep publishing closed-valve samples until the sequence finishes, so
@@ -273,8 +249,7 @@ class TestController:
 
         run_sequence_and_daq(sequence, daq)
 
-        assert assertions["seq_first_ack"]
-        assert assertions["seq_second_ack"]
+        assert assertions["acked"]
         assert assertions["remained_true"]
 
     def test_remains_true_for_target_percent(self, client: sy.Synnax) -> None:
@@ -289,21 +264,8 @@ class TestController:
         def sequence(ev: threading.Event) -> None:
             ev.wait()
             try:
-                with client.control.acquire(
-                    name="Basic Valve Toggle",
-                    read=[press_en.key],
-                    write=[press_en_cmd.key],
-                ) as auto:
-                    auto[press_en_cmd.key] = True
-                    assertions["seq_first_ack"] = auto.wait_until(
-                        lambda c: c[press_en.key],
-                        timeout=2 * sy.TimeSpan.SECOND,
-                    )
-                    auto[press_en_cmd.key] = False
-                    assertions["seq_second_ack"] = auto.wait_until(
-                        lambda c: not c[press_en.key],
-                        timeout=2 * sy.TimeSpan.SECOND,
-                    )
+                with acquire_sequence(client, press_en_cmd, press_en) as auto:
+                    assertions["acked"] = cycle_valve(auto, press_en_cmd, press_en)
                     acked.set()
                     c = 0
 
@@ -322,11 +284,7 @@ class TestController:
                 stop.set()
 
         def daq(ev: threading.Event) -> None:
-            with client.control.acquire(
-                name="Basic Valve Toggle",
-                read=[press_en_cmd.key],
-                write=[press_en.key],
-            ) as auto:
+            with acquire_daq(client, press_en_cmd, press_en) as auto:
                 if not acknowledge_valve_cycle(auto, press_en_cmd, press_en, ev):
                     return
                 # Keep publishing closed-valve samples until the sequence has observed
@@ -347,8 +305,7 @@ class TestController:
 
         run_sequence_and_daq(sequence, daq)
 
-        assert assertions["seq_first_ack"]
-        assert assertions["seq_second_ack"]
+        assert assertions["acked"]
         assert assertions["remained_true"]
         assert assertions["remained_true_count"] > 0
 
@@ -372,21 +329,8 @@ class TestController:
 
         def sequence(ev: threading.Event) -> None:
             ev.wait()
-            with client.control.acquire(
-                name="Basic Valve Toggle",
-                read=[press_en.key],
-                write=[press_en_cmd.key],
-            ) as auto:
-                auto[press_en_cmd.key] = True
-                assertions["seq_first_ack"] = auto.wait_until(
-                    lambda c: c[press_en.key],
-                    timeout=2 * sy.TimeSpan.SECOND,
-                )
-                auto[press_en_cmd.key] = False
-                assertions["seq_second_ack"] = auto.wait_until(
-                    lambda c: not c[press_en.key],
-                    timeout=2 * sy.TimeSpan.SECOND,
-                )
+            with acquire_sequence(client, press_en_cmd, press_en) as auto:
+                assertions["acked"] = cycle_valve(auto, press_en_cmd, press_en)
                 c = 0
 
                 def is_closed(auto: Controller) -> bool:
@@ -400,11 +344,7 @@ class TestController:
                 assertions["remained_true_count"] = c
 
         def daq(ev: threading.Event) -> None:
-            with client.control.acquire(
-                name="Basic Valve Toggle",
-                read=[press_en_cmd.key],
-                write=[press_en.key],
-            ) as auto:
+            with acquire_daq(client, press_en_cmd, press_en) as auto:
                 if not acknowledge_valve_cycle(auto, press_en_cmd, press_en, ev):
                     return
                 # Publish closed samples until the sequence's callback answers one, so
@@ -420,8 +360,7 @@ class TestController:
         observing = threading.Event()
         run_sequence_and_daq(sequence, daq)
 
-        assert assertions["seq_first_ack"]
-        assert assertions["seq_second_ack"]
+        assert assertions["acked"]
         assert assertions["remained_true"]
         assert assertions["remained_true_count"] > 0
 
@@ -429,11 +368,7 @@ class TestController:
         """Test that the controller raises a KeyError when a channel is not found"""
         _, press_en_cmd, press_en, _ = create_valve_set(client)
         with pytest.raises(KeyError, match=r"Channel .* not found in controller state"):
-            with client.control.acquire(
-                name="Basic Valve Toggle",
-                read=[press_en_cmd.key],
-                write=[press_en.key],
-            ) as auto:
+            with acquire_daq(client, press_en_cmd, press_en) as auto:
                 v = auto[press_en.key]
                 assert v is None
 
@@ -615,11 +550,7 @@ class TestController:
                 seq_one_done.wait(HANDSHAKE_TIMEOUT)
 
         def daq() -> None:
-            with client.control.acquire(
-                name="Basic Valve Toggle",
-                read=[press_en_cmd.key],
-                write=[press_en.key],
-            ) as auto:
+            with acquire_daq(client, press_en_cmd, press_en) as auto:
                 acknowledge_valve_cycle(auto, press_en_cmd, press_en, daq_ready)
 
         t1 = threading.Thread(target=sequence_one)

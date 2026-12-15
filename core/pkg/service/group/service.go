@@ -80,7 +80,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("group")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	for _, scope := range slices.Sorted(maps.Keys(memberRules)) {
 		if memberRules[scope].namespaced {

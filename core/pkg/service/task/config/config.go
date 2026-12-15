@@ -283,7 +283,7 @@ func (c ServiceConfig[T, E]) Override(other ServiceConfig[T, E]) ServiceConfig[T
 
 // Validate implements xconfig.Config.
 func (c ServiceConfig[T, E]) Validate() error {
-	v := validate.New("task.config")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotEmptyString("type", c.Type)
 	v.NotNil("set_entry_key", c.SetEntryKey)

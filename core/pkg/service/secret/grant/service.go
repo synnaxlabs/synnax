@@ -66,7 +66,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("grant")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.Positive("ttl", c.TTL)
 	v.NotNil("clock", c.Clock)
@@ -120,7 +120,7 @@ func (s *Service) Redeem(
 	subject resource.ID,
 	taskKey task.Key,
 ) (Grant, error) {
-	v := validate.New("redeem")
+	v := validate.New()
 	v.NonZero("task", taskKey)
 	if err := v.Error(); err != nil {
 		return Grant{}, err

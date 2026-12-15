@@ -111,7 +111,7 @@ func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 }
 
 func (w Writer) validate(v View) error {
-	vld := validate.New("view.view")
+	vld := validate.New()
 	vld.NotEmptyString("type", v.Type())
 	if err := vld.Error(); err != nil {
 		return err

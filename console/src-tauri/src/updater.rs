@@ -315,7 +315,7 @@ mod tests {
         let err = tls_proxy::config(Some(OsStr::new(&padded))).unwrap_err();
         assert!(
             err.to_string()
-                .starts_with(&format!("cannot read {}:", missing.display())),
+                .starts_with(&format!("cannot read {},", missing.display())),
             "{err}"
         );
     }

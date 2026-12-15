@@ -54,6 +54,7 @@ type indexes struct {
 	nodesConfigLevelColorKey       *gorp.KeyReference[Key, *Schematic, color.Key]
 	nodesConfigAxisColorKey        *gorp.KeyReference[Key, *Schematic, color.Key]
 	nodesConfigTextColorKey        *gorp.KeyReference[Key, *Schematic, color.Key]
+	nodesConfigWallOutlineKey      *gorp.KeyReference[Key, *Schematic, symbol.Key]
 	nodesConfigSpecKey             *gorp.KeyReference[Key, *Schematic, symbol.Key]
 	nodesConfigColorKey            *gorp.KeyReference[Key, *Schematic, color.Key]
 	nodesConfigStatesSourceKey     *gorp.KeyReference[Key, *Schematic, channel.Key]
@@ -2232,6 +2233,101 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
+		nodesConfigWallOutlineKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Schematic, symbol.Key]{
+			Name:     "nodes.config.wall.outline.key",
+			Table:    "schematic_symbol",
+			OnDelete: gorp.Restrict,
+			Kind:     gorp.Use,
+			Targets: func(e *Schematic) []symbol.Key {
+				var targets []symbol.Key
+				for _, v1 := range e.Nodes {
+					switch v2 := v1.Config.Variant.(type) {
+					case GroupBoxNodeConfig:
+						if v2.Wall != nil {
+							switch v3 := v2.Wall.Outline.Variant.(type) {
+							case symbol.CustomRef:
+								if targets == nil {
+									targets = make([]symbol.Key, 0, len(e.Nodes))
+								}
+								targets = append(targets, v3.Key)
+							}
+						}
+					}
+				}
+				return targets
+			},
+			Locate: func(e *Schematic, t symbol.Key) []string {
+				for i10, v11 := range e.Nodes {
+					switch v12 := v11.Config.Variant.(type) {
+					case GroupBoxNodeConfig:
+						if v12.Wall != nil {
+							switch v13 := v12.Wall.Outline.Variant.(type) {
+							case symbol.CustomRef:
+								if v13.Key == t {
+									return []string{"nodes", strconv.Itoa(i10), "config", "wall", "outline", "key"}
+								}
+							}
+						}
+					}
+				}
+				return nil
+			},
+			Detach: func(e *Schematic, t symbol.Key) {
+				e.Nodes = slices.DeleteFunc(e.Nodes, func(v4 Node) bool {
+					switch v5 := v4.Config.Variant.(type) {
+					case GroupBoxNodeConfig:
+						if v5.Wall != nil {
+							switch v6 := v5.Wall.Outline.Variant.(type) {
+							case symbol.CustomRef:
+								if v6.Key == t {
+									return true
+								}
+							}
+						}
+					}
+					return false
+				})
+			},
+			Drop: func(e *Schematic, t symbol.Key) {
+				e.Nodes = slices.DeleteFunc(e.Nodes, func(v14 Node) bool {
+					switch v15 := v14.Config.Variant.(type) {
+					case GroupBoxNodeConfig:
+						if v15.Wall != nil {
+							switch v16 := v15.Wall.Outline.Variant.(type) {
+							case symbol.CustomRef:
+								if v16.Key == t {
+									return true
+								}
+							}
+						}
+					}
+					return false
+				})
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Schematic,
+				to map[symbol.Key]symbol.Key,
+			) error {
+				for i7 := range e.Nodes {
+					switch v8 := e.Nodes[i7].Config.Variant.(type) {
+					case GroupBoxNodeConfig:
+						if v8.Wall != nil {
+							switch v9 := v8.Wall.Outline.Variant.(type) {
+							case symbol.CustomRef:
+								if t, ok := to[v9.Key]; ok {
+									v9.Key = t
+								}
+								v8.Wall.Outline.Variant = v9
+							}
+						}
+						e.Nodes[i7].Config.Variant = v8
+					}
+				}
+				return nil
+			},
+		}),
 		nodesConfigSpecKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Schematic, symbol.Key]{
 			Name:     "nodes.config.spec.key",
 			Table:    "schematic_symbol",
@@ -3246,6 +3342,7 @@ func (i indexes) references() []gorp.Reference[Key, *Schematic] {
 		i.nodesConfigLevelColorKey,
 		i.nodesConfigAxisColorKey,
 		i.nodesConfigTextColorKey,
+		i.nodesConfigWallOutlineKey,
 		i.nodesConfigSpecKey,
 		i.nodesConfigColorKey,
 		i.nodesConfigStatesSourceKey,

@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	legacydevicev2 "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/sift"
 	"github.com/synnaxlabs/synnax/pkg/service/sift/environment"
@@ -34,7 +35,10 @@ var _ = Describe("DeviceMigration", func() {
 		apiKey  uuid.UUID
 	)
 	BeforeEach(func(ctx SpecContext) {
-		r := rack.Rack{Name: "Sift", Integrations: []string{environment.Integration}}
+		r := rack.Rack{
+			Name:         "Sift",
+			Integrations: []rack.Integration{environment.Integration},
+		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return rackSvc.NewWriter(tx).Create(ctx, &r)
 		})).To(Succeed())
@@ -118,7 +122,7 @@ var _ = Describe("DeviceMigration", func() {
 			"uri":     "api.siftstack.com:443",
 			"api_key": apiKey,
 		})
-		prev := device.Status{
+		prev := legacydevicev2.Status{
 			Owner:   new(dev.ResourceID()),
 			Name:    dev.Name,
 			Time:    telem.TimeStamp(42),
@@ -126,7 +130,7 @@ var _ = Describe("DeviceMigration", func() {
 			Message: "Connected",
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return statusSvc.NewWriter(tx).Set(ctx, &prev)
+			return statusSvc.NewMigrationWriter(tx).Set(ctx, new(prev.ToAny()))
 		})).To(Succeed())
 		run(ctx)
 		var got environment.Status
@@ -146,7 +150,7 @@ var _ = Describe("DeviceMigration", func() {
 			run(ctx)
 			Expect(retrieve(ctx, dev)).Error().To(MatchError(query.ErrNotFound))
 			Expect(deviceSvc.NewRetrieve().
-				Where(device.MatchKeys(dev.Key)).
+				Where(gorp.MatchKeys[device.Key, *device.Device](dev.Key)).
 				Exists(ctx, db)).To(BeFalse())
 		},
 		Entry("undecodable properties", func() map[string]any {
@@ -183,7 +187,7 @@ var _ = Describe("DeviceMigration", func() {
 				Name:       "Production",
 				Properties: props(),
 			}
-			prev := device.Status{
+			prev := legacydevicev2.Status{
 				Owner:   new(dev.ResourceID()),
 				Name:    dev.Name,
 				Time:    telem.TimeStamp(42),
@@ -193,7 +197,7 @@ var _ = Describe("DeviceMigration", func() {
 			Expect(gorp.WrapWriter[device.Key, *device.Device](db).Set(ctx, &dev)).
 				To(Succeed())
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return statusSvc.NewWriter(tx).Set(ctx, &prev)
+				return statusSvc.NewMigrationWriter(tx).Set(ctx, new(prev.ToAny()))
 			})).To(Succeed())
 			run(ctx)
 			e := MustSucceed(retrieve(ctx, dev))
@@ -211,7 +215,7 @@ var _ = Describe("DeviceMigration", func() {
 			Expect(got.Details.Environment).To(Equal(e.Key))
 			Expect(got.Details.Rack).To(Equal(rackKey))
 			Expect(deviceSvc.NewRetrieve().
-				Where(device.MatchKeys(dev.Key)).
+				Where(gorp.MatchKeys[device.Key, *device.Device](dev.Key)).
 				Exists(ctx, db)).To(BeFalse())
 		},
 		Entry("no API key", func() map[string]any {
@@ -295,9 +299,8 @@ var _ = Describe("DeviceMigration", func() {
 			Expect(e.Name).To(Equal("Staging"))
 			Expect(e.Address.Host).To(Equal("staging.siftstack.com"))
 			Expect(deviceSvc.NewRetrieve().
-				Where(device.MatchKeys(dev.Key)).
-				Entry(&device.Device{}).
-				Exec(ctx, db)).To(MatchError(query.ErrNotFound))
+				Where(gorp.MatchKeys[device.Key, *device.Device](dev.Key)).
+				Exists(ctx, db)).To(BeFalse())
 		},
 	)
 
@@ -316,9 +319,8 @@ var _ = Describe("DeviceMigration", func() {
 		})
 		run(ctx)
 		Expect(deviceSvc.NewRetrieve().
-			Where(device.MatchKeys(dev.Key)).
-			Entry(&device.Device{}).
-			Exec(ctx, db)).To(MatchError(query.ErrNotFound))
+			Where(gorp.MatchKeys[device.Key, *device.Device](dev.Key)).
+			Exists(ctx, db)).To(BeFalse())
 	})
 
 	Describe("Stream configs", func() {

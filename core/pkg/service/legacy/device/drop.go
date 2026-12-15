@@ -52,9 +52,7 @@ func (s *Service) DropMigration(policies *policy.Service) gorp.Migration {
 				)
 			}
 			if len(keys) > 0 {
-				if err := s.table.NewDelete().
-					Where(gorp.MatchKeys[Key, *Device](keys...)).
-					Exec(ctx, tx); err != nil {
+				if err := s.Delete(ctx, tx, keys...); err != nil {
 					return err
 				}
 			}

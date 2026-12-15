@@ -63,7 +63,7 @@ func validateRanges(
 	if err != nil || !ok {
 		return err
 	}
-	v := validate.New("labjack.ReadConfig")
+	v := validate.New()
 	for i, ch := range c.Channels {
 		a, ok := ch.Variant.(AnalogReadChannel)
 		if !ok || a.Range <= limit {

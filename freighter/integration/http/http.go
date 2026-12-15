@@ -320,12 +320,14 @@ func streamSlamMessages(
 	}
 }
 
+// streamEventuallyResponseWithMessage answers only after the client sends a second
+// message, so the client controls when the answer arrives.
 func streamEventuallyResponseWithMessage(_ context.Context, stream serverStream) error {
-	_, err := stream.Receive()
-	if err != nil {
-		return err
+	for range 2 {
+		if _, err := stream.Receive(); err != nil {
+			return err
+		}
 	}
-	time.Sleep(250 * time.Millisecond)
 	return stream.Send(message{Message: "hello", ID: 1})
 }
 

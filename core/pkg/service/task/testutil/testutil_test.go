@@ -141,10 +141,11 @@ var _ = Describe("CreateDevice", func() {
 		db, devices, _, rackKey, targets := openTargets(ctx)
 		Expect(targets.CreateDevice(ctx, "dev-1")).To(Succeed())
 		var d device.Device
-		Expect(devices.NewRetrieve().
-			Where(device.MatchKeys("dev-1")).
-			Entry(&d).
-			Exec(ctx, db)).To(Succeed())
+		Expect(gorp.BindValue(
+			devices.NewRetrieve().
+				Where(gorp.MatchKeys[device.Key, *device.Device]("dev-1")),
+			&d,
+		).Exec(ctx, db)).To(Succeed())
 		Expect(d.Rack).To(Equal(rackKey))
 		Expect(d.Name).To(Equal("dev-1"))
 	})

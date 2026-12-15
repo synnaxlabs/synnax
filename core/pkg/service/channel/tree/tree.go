@@ -66,7 +66,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("channel.tree")
+	v := validate.New()
 	v.NotNil("channel", c.Channel)
 	v.NotNil("group", c.Group)
 	v.NotNil("record_of", c.RecordOf)

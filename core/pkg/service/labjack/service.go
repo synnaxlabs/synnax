@@ -75,7 +75,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements xconfig.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("labjack.service")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("status", c.Status)
 	v.Ternary("channel", c.Legacy != nil && c.Channel == nil, "must be set with legacy")
@@ -160,7 +160,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 				return err
 			},
 			ValidateEntry: func(c *ReadConfig) error {
-				v := validate.New("labjack.ReadConfig")
+				v := validate.New()
 				v.Exec(c.Validate)
 				v.GreaterThan("stream_rate", c.StreamRate, 0)
 				for i, ch := range c.Channels {

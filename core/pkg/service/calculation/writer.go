@@ -250,16 +250,6 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 		Exec(ctx, w.tx); err != nil {
 		return nil, err
 	}
-	return w.ApplyTo(ctx, c, acts...)
-}
-
-// ApplyTo applies the actions to c, which the caller read in the transaction of w, as
-// Apply does.
-func (w Writer) ApplyTo(
-	ctx context.Context,
-	c Calculation,
-	acts ...Action,
-) ([]Action, error) {
 	next, err := Reduce(c, acts...)
 	if err != nil {
 		return nil, err
@@ -324,9 +314,8 @@ func (w Writer) ApplyTo(
 func changes(c, next Calculation) []Action {
 	var acts []Action
 	if next.Expression != c.Expression {
-		acts = append(acts, NewSetAction(SetPayload{
-			Path:  []string{"expression"},
-			Value: next.Expression,
+		acts = append(acts, NewSetExpressionAction(SetExpressionPayload{
+			Expression: next.Expression,
 		}))
 	}
 	if !sameOperations(next, c) {
