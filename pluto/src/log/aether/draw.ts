@@ -10,7 +10,6 @@
 import type { theme } from "@synnaxlabs/lyra/theme";
 import { box, color, xy } from "@synnaxlabs/x";
 
-import { card } from "@/lineplot/card/aether";
 import {
   CONTENT_PADDING,
   type Lines,
@@ -18,6 +17,7 @@ import {
   type Scrollbar,
   SCROLLBAR_WIDTH,
 } from "@/log/aether/layout";
+import { card } from "@/vis/card/aether";
 import type { draw2d } from "@/vis/draw2d";
 
 // Per-theme prefix color muting — multiplied with the base color's HSLA.
