@@ -58,7 +58,7 @@ func isLoopbackHost(host string) bool {
 // Setting a cert or key path on any other source is a silent misconfiguration;
 // remaining per-source rules are enforced at build time.
 func (c Config) Validate() error {
-	v := validate.New("listener")
+	v := validate.New()
 	v.NotEmptyString("address", c.Address)
 	v.Ternaryf(
 		"loopback",
@@ -103,7 +103,7 @@ type Configs []Config
 // Validate implements config.Config, applying the cross-listener rules: at least one
 // listener, unique addresses, and at most one advertised listener.
 func (cs Configs) Validate() error {
-	v := validate.New("listeners")
+	v := validate.New()
 	if len(cs) == 0 {
 		v.Ternary("listeners", true, "at least one listener is required")
 		return v.Error()
@@ -133,7 +133,7 @@ func (cs Configs) Validate() error {
 // Tailscale certificate cannot chain to the Core CA the Driver verifies against. The
 // caller decides when that holds.
 func (cs Configs) ValidateAdvertiseSource() error {
-	v := validate.New("listeners")
+	v := validate.New()
 	if len(cs) == 0 {
 		return v.Error()
 	}

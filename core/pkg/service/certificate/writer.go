@@ -51,7 +51,7 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 // The commit carries a create action that holds the certificate.
 func (w Writer) Create(ctx context.Context, c *Certificate, privateKey []byte) error {
 	if c.Variant == nil {
-		v := validate.New("certificate")
+		v := validate.New()
 		v.Ternary("source", true, "required")
 		return v.Error()
 	}
@@ -93,7 +93,7 @@ func (w Writer) Refresh(ctx context.Context, key Key, details Details) error {
 		ChangeErr(func(_ gorp.Context, c Certificate) (Certificate, error) {
 			file, ok := c.Variant.(FileCertificate)
 			if !ok {
-				v := validate.New("refresh")
+				v := validate.New()
 				v.Ternaryf(
 					"key",
 					true,
@@ -115,7 +115,7 @@ func (w Writer) Refresh(ctx context.Context, key Key, details Details) error {
 }
 
 func checkFile(f FileCertificate, privateKey []byte) error {
-	v := validate.New("certificate")
+	v := validate.New()
 	v.NotEmptyString("path", f.Path)
 	if f.PrivateKeyFile != nil {
 		secret.ValidateFilename(v, "private_key_file", *f.PrivateKeyFile)

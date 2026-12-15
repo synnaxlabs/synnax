@@ -65,7 +65,7 @@ func (c TableConfig) Override(other TableConfig) TableConfig {
 
 // Validate implements config.Config.
 func (c TableConfig) Validate() error {
-	v := validate.New("arc.table")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	return v.Error()
 }
