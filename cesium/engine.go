@@ -50,16 +50,14 @@ const (
 type engine struct {
 	// errorHandler gets each error that the engine survives and no call returns.
 	errorHandler func(error)
-	// logFailed reports the first storage fault of the log once.
-	logFailed sync.Once
-	fs        xfs.FS
-	clock     xtime.Clock
-	db        uint64
-	exec      func(f func())
-	state     *state.State
-	log       *log.Log
-	ckpt      *checkpoint.Owner
-	budget    *segment.Budget
+	fs           xfs.FS
+	clock        xtime.Clock
+	db           uint64
+	exec         func(f func())
+	state        *state.State
+	log          *log.Log
+	ckpt         *checkpoint.Owner
+	budget       *segment.Budget
 	// bounds are the bounds at which an open segment seals.
 	bounds state.Bounds
 	// reserve is the delete reserve of the log.
@@ -246,6 +244,7 @@ func (e *engine) recover(r *recovery) (err error) {
 		OnDurable:     e.durable,
 		OnRefused:     e.refused,
 		OnCovered:     e.covered,
+		OnFailed:      e.logFailed,
 		Prepare:       e.prepare,
 		OnSwitched:    e.switchedTo,
 		DB:            r.db,
@@ -358,19 +357,22 @@ func (e *engine) durable(sequence uint64, records []log.Record) {
 	}
 }
 
-// refused hands an entry that the log refused to the state. The state fails the
-// requests that wait for it, and returns no error of its own. The first failed sync of
-// the log goes to the error handler once, since no write is durable after it until a
-// restart.
-func (e *engine) refused(records []log.Record, err error) {
-	if errors.Is(err, log.ErrSyncFailed) {
-		e.logFailed.Do(func() {
-			e.errorHandler(errors.Wrap(
-				err,
-				"the log failed a sync, and no write is durable until the next Open",
-			))
-		})
+// logFailed hands the fault that fails the log to the error handler, since no write is
+// durable after it until a restart. Once close starts, close returns the fault instead.
+func (e *engine) logFailed(err error) {
+	if e.appends.closingStarted() {
+		return
 	}
+	msg := "the log failed, and no write is durable until the next Open"
+	if errors.Is(err, log.ErrSyncFailed) {
+		msg = "the log failed a sync, and no write is durable until the next Open"
+	}
+	e.errorHandler(errors.Wrap(err, msg))
+}
+
+// refused hands an entry that the log refused to the state. The state fails the
+// requests that wait for it, and returns no error of its own.
+func (e *engine) refused(records []log.Record, err error) {
 	if stateErr := e.state.Refused(records, err); stateErr != nil &&
 		!e.appends.closingStarted() {
 		e.errorHandler(errors.Wrap(stateErr, "state failed a refused log entry"))
