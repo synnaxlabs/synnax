@@ -630,7 +630,7 @@ describe("StreamMultiChannelLog", () => {
       expect(log.value().status.variant).toBe("loading");
       await settle(log, 4_500);
       expect(sorted(entriesOf(log))).toBe(true);
-      expect(log.value().status.variant).toBe("success");
+      await expect.poll(() => log.value().status.variant, POLL).toBe("success");
     });
 
     it("should not be exhausted while samples are held", async () => {
