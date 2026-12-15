@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { renderThemed } from "@synnaxlabs/lyra/styletest";
+import { renderThemed, resolve } from "@synnaxlabs/lyra/styletest";
 import { xy } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
@@ -18,6 +18,21 @@ import { createSynnaxWrapper } from "@/testutil";
 /** TOLERANCE is how far, in pixels, a drawing may sit from where a spec wants it. */
 const TOLERANCE = 1;
 const SHAPES = "path, rect, circle, ellipse, line, polyline, polygon";
+
+const WIDGETS = [
+  "button",
+  "gauge",
+  "input",
+  "off_page_reference",
+  "select",
+  "setpoint",
+  "state_indicator",
+  "string_display",
+  "text_box",
+  "value",
+] as const;
+
+type Variant = "box" | "line" | "scale" | (typeof WIDGETS)[number];
 
 const SynnaxWrapper = createSynnaxWrapper({ client: null });
 
@@ -42,7 +57,7 @@ const center = (r: DOMRect): xy.XY => ({
 });
 
 /** renderThumbnail returns the square of a thumbnail of a node of the variant. */
-const renderThumbnail = async (variant: "box" | "line" | "scale"): Promise<Element> => {
+const renderThumbnail = async (variant: Variant): Promise<Element> => {
   const config = Node.createConfig({ variant });
   const { container } = await renderThemed(
     <SynnaxWrapper>
@@ -56,7 +71,7 @@ const renderThumbnail = async (variant: "box" | "line" | "scale"): Promise<Eleme
 
 describe("Thumbnail", () => {
   // Each draws a picture larger than the thumbnail's square at the size of a node.
-  it.each(["box", "line", "scale"] as const)(
+  it.each(["box", "line", "scale", ...WIDGETS] as const)(
     "should draw all of a %s inside its square",
     async (variant) => {
       const root = await renderThumbnail(variant);
@@ -68,6 +83,22 @@ describe("Thumbnail", () => {
       expect(drawing.bottom).toBeLessThanOrEqual(square.bottom + TOLERANCE);
     },
   );
+
+  it.each(WIDGETS)("should draw %s without text or controls", async (variant) => {
+    const root = await renderThumbnail(variant);
+    expect(root.textContent?.trim()).toBe("");
+    expect(
+      root.querySelector("input, button, select, textarea, [tabindex]"),
+    ).toBeNull();
+    const drawing = drawingOf(root);
+    expect(drawing.width).toBeGreaterThan(0);
+    expect(drawing.height).toBeGreaterThan(0);
+    const shape = root.querySelector(SHAPES);
+    if (shape == null) throw new Error("no outline");
+    expect(getComputedStyle(shape).stroke).toBe(
+      resolve("var(--pluto-gray-l10)", "stroke"),
+    );
+  });
 
   // The scale draws its bar on the left of its own box, so it sits left of center.
   it.each(["box", "line"] as const)(
@@ -81,7 +112,7 @@ describe("Thumbnail", () => {
   );
 
   // A drawing scales down to fit, and its strokes keep the thumbnail's width.
-  it.each(["line", "scale"] as const)(
+  it.each(["line", "scale", ...WIDGETS] as const)(
     "should keep the stroke width of a %s as its drawing scales",
     async (variant) => {
       const root = await renderThumbnail(variant);
@@ -89,9 +120,11 @@ describe("Thumbnail", () => {
         (shape) => getComputedStyle(shape).stroke !== "none",
       );
       expect(stroked.length).toBeGreaterThan(0);
-      stroked.forEach((shape) =>
-        expect(getComputedStyle(shape).vectorEffect).toBe("non-scaling-stroke"),
-      );
+      for (const shape of stroked) {
+        const style = getComputedStyle(shape);
+        expect(style.vectorEffect).toBe("non-scaling-stroke");
+        expect(style.strokeWidth).toBe("1.25px");
+      }
     },
   );
 });

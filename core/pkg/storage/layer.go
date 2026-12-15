@@ -555,43 +555,6 @@ var ErrLocked = errors.New("data locked")
 // lockFile is the file of a data directory that its lock holds.
 const lockFile = "LOCK"
 
-// Layout returns the names of the files and directories that storage writes in a data
-// directory, the temporary files that a crash can leave included.
-func Layout() []string {
-	return []string{
-		kvDir,
-		cesiumDir,
-		backupsDir,
-		lockFile,
-		oldStagedDir,
-		oldRetiredDir,
-		versionFile,
-		xfs.TempName(versionFile),
-		updateMarkerFile,
-		xfs.TempName(updateMarkerFile),
-		failedUpdateFile,
-		xfs.TempName(failedUpdateFile),
-		restoreMarkerFile,
-		xfs.TempName(restoreMarkerFile),
-	}
-}
-
-// StoreEntries returns the test for the names that storage gives to the entries of the
-// store called name in Layout, or nil when name is not the directory of a store. A
-// store can hold other entries, for example when it links to the top of a disk.
-func StoreEntries(name string) func(entry string) bool {
-	switch name {
-	case kvDir:
-		return func(entry string) bool {
-			return entry == stagedDir || pebblekv.IsFile(entry)
-		}
-	case cesiumDir:
-		return cesium.IsEntry
-	default:
-		return nil
-	}
-}
-
 func acquireLock(dirname string, fs vfs.FS) (io.Closer, error) {
 	fName := fs.PathJoin(dirname, lockFile)
 	release, err := fs.Lock(fName)

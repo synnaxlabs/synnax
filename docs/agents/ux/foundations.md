@@ -59,10 +59,11 @@ in a color picker has no "+".
 - Lyra's rem is 6 px. Write sizes in rem with the existing tokens. Round a fractional
   rem to a whole pixel with `round(..., 1px)`.
 - Radius has five steps: tiny 4, small 6, medium 9, large 12, and huge 18 px. Outlined
-  and text buttons, inputs, and keycaps use tiny. Filled buttons, tags, tooltips, and
-  tabs use small. View tabs, filter chips, and cards use medium. Modals, menus, explorer
-  bars, and page sections use large. The Settings section list uses huge, and medium
-  when it shows only icons. Do not add a step.
+  and text buttons, inputs, and keycaps use tiny. Filled buttons, tags, tooltips, tabs,
+  and the boxes that overlays draw on a canvas use small. View tabs, filter chips, and
+  cards use medium. Modals, menus, explorer bars, and page sections use large. The
+  Settings section list uses huge, and medium when it shows only icons. Do not add a
+  step.
 - A custom icon looks precise, never cartoony: about 1.5-unit strokes on a 24 grid,
   square ends, corner radii of 1 unit or less, and filled shapes cut by clean gaps.
 - An icon centers on its ink, not its box. A star moves up 3.6% of its box, so it lines

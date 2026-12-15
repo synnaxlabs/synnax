@@ -76,7 +76,8 @@ you approve a run.
 The author picks the tier. `Label - Classify` raises a PR to `review/human` when a
 report that `Check - Classify` compares changes or fails, and lowers it again when a
 later run passes. A reviewer can raise it by swapping the label, and the classifier
-never lowers a tier that a person set. To keep a tier the classifier raised, remove
+never lowers a tier that a person set. It also raises each PR that an agent opened for
+an issue with the `agent/start` label. To keep a tier the classifier raised, remove
 `review/human` and add it again.
 
 | Label          | Review                          | Covers                                                                                                                                                                                                                                                                                                                                 |
@@ -166,6 +167,15 @@ failure to avoid is a branch that grows for days and lands as one PR nobody can 
   cannot land alone, but most pieces can.
 - Mechanical changes (renames, formatting, lint, regenerated code) ship alone as
   `review/bot` PRs. A fix and the refactor it needed are two PRs; the refactor first.
+
+## Agents on GitHub issues
+
+Add the `agent/start` label to a GitHub issue to start an agent on it. Only a person
+with write access can start one. Read the issue first, since anyone can file one, and
+the label gives its text to an agent. The agent cannot write to GitHub: a second job
+opens its `review/human` PR, or comments with what stops a fix. Other agents leave that
+PR alone until you read it and add `agent/autofix`. To start another agent, remove the
+label and add it again.
 
 ## Issue priority
 

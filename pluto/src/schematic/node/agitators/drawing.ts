@@ -8,7 +8,6 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
-import { color } from "@synnaxlabs/x";
 
 import { Custom } from "@/schematic/node/common/custom";
 import { Part } from "@/schematic/node/common/part";
@@ -52,16 +51,10 @@ const BASE = (-Part.FLANGE + 0.75) / SCALE;
 /** MARGIN is the room around a drawing for half its widest stroke, on the page. */
 const MARGIN = 2;
 
-const GROUND = "var(--pluto-gray-l0)";
-const COLOR = "var(--pluto-symbol-display)";
-/** REST is the ink of an impeller while it is still. */
-const REST = "var(--pluto-gray-l9)";
 /** STEM is the strength of a shaft in the impeller's gray at rest, so the shaft reads
  * on a liquid in both themes and stays dimmer than its impeller. */
 const STEM = 0.8;
 
-/** SOLID marks the flange of a mount, which takes the node's color. */
-const SOLID = "pluto--solid";
 /** IMPELLER marks the filled parts of an impeller, lit while it runs. */
 const IMPELLER = "pluto-agitator__impeller";
 /** ARMS marks the stroked parts of an impeller, lit while it runs. */
@@ -230,12 +223,13 @@ const blade = (
 
 /** ink fills d as a part of an impeller. */
 const ink = (d: string, extra: string = ""): string =>
-  d === "" ? "" : Sketch.fill(d, REST, IMPELLER, extra);
+  d === "" ? "" : Sketch.fill(d, Sketch.REST, IMPELLER, extra);
 
 /** edged fills d as a blade in front of the shaft, over an edge in the ground. */
 const edged = (d: string): string =>
-  `<path class="${IMPELLER}" d="${d}" fill="${REST}" stroke="${GROUND}" ` +
-  `stroke-width="${HALO}" stroke-linejoin="round" paint-order="stroke" />`;
+  `<path class="${IMPELLER}" d="${d}" fill="${Sketch.REST}" ` +
+  `stroke="${Sketch.GROUND}" stroke-width="${HALO}" stroke-linejoin="round" ` +
+  `paint-order="stroke" />`;
 
 /**
  * blades draws an impeller of s.n blades on a hub at y, with a disc when it has one.
@@ -274,7 +268,7 @@ const blades = (
 
 /** bar strokes d as a bar of an impeller, dim when it is behind the shaft. */
 const bar = (d: string, behind: boolean, extra: string = ""): string =>
-  Sketch.stroke(d, REST, ARM, {
+  Sketch.stroke(d, Sketch.REST, ARM, {
     className: ARMS,
     extra: `${behind ? ` stroke-opacity="${BACK}"` : ""}${extra}`,
   });
@@ -377,8 +371,8 @@ const ribbon = (w: Wall, y: number): Drawn => {
   return {
     back: bar(d(runs.back), true),
     middle:
-      Sketch.stroke(spokes, REST, 2, { className: ARMS }) +
-      Sketch.stroke(front, GROUND, ARM + 2),
+      Sketch.stroke(spokes, Sketch.REST, 2, { className: ARMS }) +
+      Sketch.stroke(front, Sketch.GROUND, ARM + 2),
     front: bar(front, false),
     stem: y + bottom,
     box: { x0: -R - ARM, x1: R + ARM, y0: y - ARM, y1: y + bottom + ARM },
@@ -465,8 +459,8 @@ const flange = (half: number): string => {
   const w = 2 * (half + Part.OUT);
   const ring = (y0: number): string => Sketch.rounded(0, y0 - FACE / 2, w, FACE, 0.75);
   return (
-    Sketch.fill(ring(0) + ring(-2 * FACE), COLOR, SOLID) +
-    Sketch.fill(Sketch.rounded(0, -1.5 * FACE, w, FACE, 0), GROUND)
+    Sketch.fill(ring(0) + ring(-2 * FACE), Sketch.COLOR, Custom.SOLID) +
+    Sketch.fill(Sketch.rounded(0, -1.5 * FACE, w, FACE, 0), Sketch.GROUND)
   );
 };
 
@@ -495,7 +489,10 @@ const drive = (y: number): string => {
       plate(-9, -49, 18, 22, 2),
       plate(-7, -HEIGHT, 14, 5, 2),
     ) +
-    Sketch.fill(Sketch.rounded(0, y + (WINDOW[0] + WINDOW[1]) / 2, 8, 8, 1), GROUND) +
+    Sketch.fill(
+      Sketch.rounded(0, y + (WINDOW[0] + WINDOW[1]) / 2, 8, 8, 1),
+      Sketch.GROUND,
+    ) +
     Sketch.stroke(ribs, Sketch.STEEL.edge, 1, { cap: "butt" })
   );
 };
@@ -580,7 +577,7 @@ const mount = (
   const drawing =
     drawn.map((d) => d.back).join("") +
     drive(BASE) +
-    Sketch.stroke(shaft, REST, SHAFT, {
+    Sketch.stroke(shaft, Sketch.REST, SHAFT, {
       cap: "butt",
       extra: ` stroke-opacity="${STEM}"`,
     }) +
@@ -676,7 +673,7 @@ const rotorStator = (half: number): Sketch.Sketch => {
   const [left, right] = casing.ports;
   return {
     shapes:
-      Sketch.fill(casing.outline, GROUND) +
+      Sketch.fill(casing.outline, Sketch.GROUND) +
       tint +
       plain(casing.walls, WALL) +
       plain(circle(r(12.6)) + teeth(16, r(9.6), r(12.6)), r(1.4)) +
@@ -705,13 +702,6 @@ const RUNNING: schematic.symbol.Condition = {
   state: ACTIVE,
   values: [1],
 };
-const NODE: schematic.symbol.Paint = { type: "node" };
-/** LIT is the ink of a running impeller: the theme draws white as its brightest mark,
- * so it is white on a dark theme and black on a light one. */
-const LIT: schematic.symbol.Paint = {
-  type: "color",
-  value: { type: "fixed", value: color.construct("#ffffff") },
-};
 
 const part = (key: string, name: string, className: string): schematic.symbol.Part => ({
   key,
@@ -724,15 +714,17 @@ const part = (key: string, name: string, className: string): schematic.symbol.Pa
  * flange takes the node's color, and its impeller is lit while it runs.
  */
 const looksOf = (shapes: string): Pick<schematic.symbol.Spec, "parts" | "looks"> => {
-  const parts = [part("solid", "Flange", SOLID)];
-  const looks: schematic.symbol.Look[] = [{ key: "solid", part: "solid", fill: NODE }];
+  const parts = [part("solid", "Flange", Custom.SOLID)];
+  const looks: schematic.symbol.Look[] = [
+    { key: "solid", part: "solid", fill: Custom.NODE },
+  ];
   if (shapes.includes(IMPELLER)) {
     parts.push(part("impeller", "Impeller", IMPELLER));
-    looks.push({ key: "impeller", part: "impeller", when: RUNNING, fill: LIT });
+    looks.push({ key: "impeller", part: "impeller", when: RUNNING, fill: Custom.LIT });
   }
   if (shapes.includes(ARMS)) {
     parts.push(part("arms", "Arms", ARMS));
-    looks.push({ key: "arms", part: "arms", when: RUNNING, stroke: LIT });
+    looks.push({ key: "arms", part: "arms", when: RUNNING, stroke: Custom.LIT });
   }
   return { parts, looks };
 };
@@ -744,7 +736,7 @@ const MIXER: Pick<schematic.symbol.Spec, "parts" | "looks"> = {
   looks: [
     Custom.STROKE_LOOK,
     Custom.createFillLook(1, "casing"),
-    { key: "running", part: "rotor", when: RUNNING, stroke: LIT },
+    { key: "running", part: "rotor", when: RUNNING, stroke: Custom.LIT },
   ],
 };
 

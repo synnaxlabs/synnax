@@ -260,10 +260,7 @@ TEST(TestAuth, LoginRetryGivesUp) {
     );
     auto *create = mock_create_client.get();
     const auto mw = middleware_with(std::move(mock_create_client));
-    auto mock_client = freighter::testutil::UnaryClient<int, int>{
-        {1},
-        {x::errors::NIL}
-    };
+    auto mock_client = freighter::testutil::UnaryClient<int, int>{1, x::errors::NIL};
     mock_client.use(mw);
     mock_client.use(std::make_shared<RejectAll>());
     auto v = 1;
