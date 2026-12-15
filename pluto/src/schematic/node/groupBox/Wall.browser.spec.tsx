@@ -565,13 +565,17 @@ describe("Container face", () => {
     return [...data].slice(0, 3);
   };
 
-  const expectLevel = async (wall: SVGSVGElement): Promise<void> =>
-    await vi.waitFor(async () => {
-      const got = await middleOf(wall);
-      got.forEach((c, i) =>
-        expect(Math.abs(c - LEVEL[i]), got.join(",")).toBeLessThan(4),
-      );
-    });
+  // The wall is drawn once wallOf finds it, and its node shows once the diagram
+  // measures it. One screenshot can take longer than a waitFor, so take only one.
+  const expectLevel = async (wall: SVGSVGElement): Promise<void> => {
+    const node = wall.closest(".react-flow__node");
+    if (node == null) throw new Error("no node");
+    await vi.waitFor(() => expect(getComputedStyle(node).visibility).toBe("visible"));
+    const got = await middleOf(wall);
+    got.forEach((c, i) =>
+      expect(Math.abs(c - LEVEL[i]), got.join(",")).toBeLessThan(4),
+    );
+  };
 
   const CABINET = createWall(
     { type: "builtin", name: "outline_cabinet" },
