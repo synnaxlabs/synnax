@@ -344,7 +344,7 @@ export class Series<T extends TelemValue = TelemValue> {
           data_.map((d) => new TextEncoder().encode(binary.JSON_CODEC.encodeString(d))),
         );
       } else if (this.dataType.equals(DataType.BYTES)) {
-        const samples = (data_ as unknown[]).filter(isUint8Array);
+        const samples = data_.filter(isUint8Array);
         if (samples.length !== data_.length)
           throw new TypeError("a bytes series accepts only Uint8Array samples");
         this.cachedLength = samples.length;
