@@ -56,7 +56,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements [config.Config].
 func (c ServiceConfig) Validate() error {
-	v := validate.New("user")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	return v.Error()
 }

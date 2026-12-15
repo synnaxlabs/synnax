@@ -21,6 +21,7 @@ import (
 // BenchmarkIteratorReduced opens a min-max limit read of a calculated channel and reads
 // it to the end, so each iteration runs the calculation and the reducer.
 func BenchmarkIteratorReduced(b *testing.B) {
+	ctx := b.Context()
 	env := newBenchIterEnv(b)
 	defer env.close(b)
 	indexCh, data := env.createChannels(b, "reduce", 1)
@@ -30,7 +31,7 @@ func BenchmarkIteratorReduced(b *testing.B) {
 		b.Run(fmt.Sprintf("limit=%d", limit), func(b *testing.B) {
 			b.ReportAllocs()
 			for b.Loop() {
-				iter, err := env.iteratorSvc.Open(env.ctx, iterator.Config{
+				iter, err := env.iteratorSvc.Open(ctx, iterator.Config{
 					Keys:   []channel.Key{calc.Key(), calc.Index()},
 					Bounds: telem.TimeRangeMax,
 					Reduction: telem.Reduction{Variant: telem.LimitReduction{

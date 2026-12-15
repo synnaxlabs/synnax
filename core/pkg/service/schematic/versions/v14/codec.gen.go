@@ -969,6 +969,14 @@ func (nc NodeConfig) EncodeOrc(w *orc.Writer) error {
 	case GroupBoxNodeConfig:
 		w.String("group_box")
 		w.String(v.Name)
+		if v.Wall != nil {
+			w.Bool(true)
+			if err := v.Wall.EncodeOrc(w); err != nil {
+				return err
+			}
+		} else {
+			w.Bool(false)
+		}
 	case SymbolNodeConfig:
 		w.String("symbol")
 		if err := v.LabeledConfig.EncodeOrc(w); err != nil {
@@ -2133,6 +2141,19 @@ func (nc *NodeConfig) DecodeOrc(r *orc.Reader) error {
 		if v.Name, err = r.String(); err != nil {
 			return err
 		}
+		{
+			present, err := r.Bool()
+			if err != nil {
+				return err
+			}
+			if present {
+				var hv Wall
+				if err = hv.DecodeOrc(r); err != nil {
+					return err
+				}
+				v.Wall = &hv
+			}
+		}
 		nc.Variant = v
 	case "symbol":
 		var v SymbolNodeConfig
@@ -2972,6 +2993,37 @@ func (sb *StateBinding) DecodeOrc(r *orc.Reader) error {
 			}
 			sb.Default = &hv
 		}
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
+func (wv Wall) EncodeOrc(w *orc.Writer) error {
+	w.String(string(wv.Kind))
+	if err := wv.Outline.EncodeOrc(w); err != nil {
+		return err
+	}
+	if err := wv.Dimensions.EncodeOrc(w); err != nil {
+		return err
+	}
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (wv *Wall) DecodeOrc(r *orc.Reader) error {
+	var err error
+	{
+		rawV, err := r.String()
+		if err != nil {
+			return err
+		}
+		wv.Kind = WallKind(rawV)
+	}
+	if err = wv.Outline.DecodeOrc(r); err != nil {
+		return err
+	}
+	if err = wv.Dimensions.DecodeOrc(r); err != nil {
+		return err
 	}
 	return nil
 }

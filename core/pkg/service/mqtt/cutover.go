@@ -67,7 +67,7 @@ func parseLegacy(d device.Device) (legacyProperties, error) {
 			validate.ErrValidation, "invalid broker properties: %s", err.Error(),
 		)
 	}
-	v := validate.New("mqtt.properties")
+	v := validate.New()
 	v.NotEmptyString("location", d.Location)
 	v.Ternary(
 		"port",

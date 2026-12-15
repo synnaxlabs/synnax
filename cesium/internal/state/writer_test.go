@@ -263,11 +263,11 @@ var _ = Describe("Writer", func() {
 			ext(at + 1)
 			add(at - 5)
 			ext(at - 4)
-			add(gap)
 			if i%4 == 0 {
 				seal()
 				ext(at - 3)
 			}
+			add(gap)
 		}
 		close(done)
 		Eventually(reads).Should(Receive(BeNumerically(">", 1)))
@@ -566,6 +566,72 @@ var _ = Describe("Writer", func() {
 					),
 				))
 		})
+
+		// sealAndGoOn commits first, seals both segments, and goes on with the stretch
+		// at 200 in new segments, which it returns.
+		sealAndGoOn := func() (uint64, uint64) {
+			GinkgoHelper()
+			Expect(w.Commit(first())).To(Succeed())
+			MustSucceed(w.Seal(5))
+			MustSucceed(w.Seal(6))
+			c5, c6 := MustSucceed(w.NewSegment(5)), MustSucceed(w.NewSegment(6))
+			Expect(w.Commit(commit(1, number, 2, 200, 200, slot(c5, 8), slot(c6, 4)))).
+				To(Succeed())
+			return c5, c6
+		}
+
+		It("Should refuse a commit in a new segment whose stretch goes on over "+
+			"stored data from the sealed segment", func() {
+			Expect(w.Commit(first())).To(Succeed())
+			MustSucceed(w.Seal(5))
+			MustSucceed(w.Seal(6))
+			c5, c6 := MustSucceed(w.NewSegment(5)), MustSucceed(w.NewSegment(6))
+			n := MustSucceed(w.NewAlignment())
+			Expect(w.Commit(commit(1, n, 0, 150, 150, slot(c5, 8), slot(c6, 4)))).
+				To(Succeed())
+			Expect(w.Commit(commit(1, number, 2, 200, 200, slot(c5, 16),
+				slot(c6, 8)))).To(SatisfyAll(
+				conflict(),
+				MatchError(
+					ContainSubstring("overlaps its stored data from 150 to 150"),
+				),
+			))
+		})
+
+		It("Should refuse a commit in the time that a stretch goes on over from a "+
+			"sealed segment", func() {
+			c5, c6 := sealAndGoOn()
+			n := MustSucceed(w.NewAlignment())
+			Expect(w.Commit(commit(1, n, 0, 150, 150, slot(c5, 16), slot(c6, 8)))).
+				To(SatisfyAll(
+					conflict(),
+					MatchError(
+						ContainSubstring("overlaps its stored data from 111 to 200"),
+					),
+				))
+		})
+
+		DescribeTable("Should refuse a writer that starts in the time that a stretch "+
+			"goes on over, whether or not a segment sealed in between",
+			func(goOn func(), stored string) {
+				goOn()
+				Expect(w.Close()).To(Succeed())
+				Expect(
+					s.OpenWriter(context.Background(), clockWriter(150, true, 5)),
+				).Error().
+					To(SatisfyAll(
+						conflict(),
+						MatchError(ContainSubstring("inside its stored data "+stored)),
+					))
+			},
+			Entry("in one segment", func() {
+				GinkgoHelper()
+				Expect(w.Commit(first())).To(Succeed())
+				Expect(w.Commit(commit(1, number, 2, 200, 200, slot(clk, 24),
+					slot(data, 12)))).To(Succeed())
+			}, "from 100 to 200"),
+			Entry("after a seal", func() { sealAndGoOn() }, "from 111 to 200"),
+		)
 
 		DescribeTable(
 			"Should refuse a commit that breaks a value rule",
@@ -2376,6 +2442,24 @@ var _ = Describe("Writer", func() {
 			Expect(s.Channel(5)).To(emptyChannel())
 			Expect(a.takeDead(s)).To(HaveExactElements(deadSegment(id, 5, 0)))
 			Expect(a.takeDead(s)).To(BeEmpty())
+		})
+
+		It("Should not seal at a switch the open segments of a key with a live delete "+
+			"intent, which its Drop takes out", func() {
+			start(head(5, 3), func(c *state.Config) {
+				c.Now = func() telem.TimeStamp { return 100 + 7*telem.DayTS + 1 }
+			})
+			a5, a6 := unheld()
+			durable(&log.Intent{Key: 6})
+			Expect(s.Switch(4)).To(Succeed())
+			Eventually(a.switched).Should(HaveLen(1))
+			Expect(a.seals()).To(HaveExactElements(
+				log.Seal{Segment: a5, Length: 8, TailCRC: 24},
+			))
+			Expect(segments(s.Channel(6))[0].Sealed).To(BeFalse())
+			durable(&log.Drop{Key: 6})
+			Expect(s.Channel(6)).To(BeNil())
+			Expect(a.takeDead(s)).To(HaveExactElements(deadSegment(a6, 6, a.last())))
 		})
 
 		It("Should fail a request that comes after the state failed", func() {
