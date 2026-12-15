@@ -39,10 +39,18 @@ import (
 // than root and the user of dir owns dir, or if root owns dir and another user can
 // change a directory in it.
 //
-// The whole process is that user until f returns. AsOwner returns an error when the
+// On Linux, the access ACL and the default ACL of a directory count with its mode bits.
+// On other systems, only the mode bits count.
+//
+// The whole process is that user until f returns, so calls must not overlap. AsOwner
+// returns an error, and does not run f, when it runs as root with another effective
+// user, as inside the function of another call. It also returns an error when the
 // process cannot become root again, also after an f that succeeds.
 func AsOwner(dir string, f func() error) error {
 	if os.Geteuid() != 0 {
+		if os.Getuid() == 0 {
+			return errors.New("another call already runs this process as another user")
+		}
 		return f()
 	}
 	st, err := changer(dir)
@@ -74,9 +82,14 @@ const maxLinks = 40
 // sticky bit. changer follows each link on the way. It returns an error when a user
 // other than root can change a directory of root on the way.
 func changer(dir string) (*syscall.Stat_t, error) {
-	dir, err := filepath.Abs(dir)
-	if err != nil {
-		return nil, err
+	if !filepath.IsAbs(dir) {
+		wd, err := os.Getwd()
+		if err != nil {
+			return nil, err
+		}
+		// A clean would drop a ".." that the walk must take from the real directory,
+		// after the link before it.
+		dir = wd + "/" + dir
 	}
 	w := &way{dir: dir, at: "/", names: strings.Split(dir, "/")}
 	for {
@@ -89,10 +102,7 @@ func changer(dir string) (*syscall.Stat_t, error) {
 		}
 		name, ok := w.pop()
 		if !ok {
-			if shared(info) {
-				return nil, errShared(w.at, dir)
-			}
-			return nil, nil
+			return nil, checkShared(w.at, info, dir)
 		}
 		st, end, err := w.enter(info, name)
 		if st != nil || end || err != nil {
@@ -136,7 +146,11 @@ func (w *way) enter(info fs.FileInfo, name string) (*syscall.Stat_t, bool, error
 	if err != nil && !missing {
 		return nil, false, err
 	}
-	if shared(info) {
+	sh, err := shared(w.at, info)
+	if err != nil {
+		return nil, false, err
+	}
+	if sh {
 		if missing || info.Mode()&fs.ModeSticky == 0 {
 			return nil, false, errShared(w.at, w.dir)
 		}
@@ -170,11 +184,30 @@ func (w *way) follow(path string) error {
 	return nil
 }
 
-// shared reports whether users other than root and the owner of the directory info can
-// change the files in it: any user, or the users of a group other than root's.
-func shared(info fs.FileInfo) bool {
+// shared reports whether users other than root and the owner of the directory info at
+// path can change the files in it: any user, the users of a group other than root's, or
+// a user or group that an ACL of it names.
+func shared(path string, info fs.FileInfo) (bool, error) {
 	perm := info.Mode().Perm()
-	return perm&0o002 != 0 || (perm&0o020 != 0 && fileStatus(info).Gid != 0)
+	if perm&0o002 != 0 {
+		return true, nil
+	}
+	st := fileStatus(info)
+	byACL, ok, err := aclShared(path, st)
+	if err != nil || byACL || ok {
+		return byACL, err
+	}
+	return perm&0o020 != 0 && st.Gid != 0, nil
+}
+
+// checkShared returns errShared when shared reports the directory info at path in the
+// data directory dir.
+func checkShared(path string, info fs.FileInfo, dir string) error {
+	sh, err := shared(path, info)
+	if err != nil || !sh {
+		return err
+	}
+	return errShared(path, dir)
 }
 
 func errShared(at, dir string) error {
@@ -235,10 +268,7 @@ func checkEntry(entry fs.DirEntry, path, dir string) error {
 	if st := fileStatus(info); st.Uid != 0 {
 		return errChanger(st, path, dir)
 	}
-	if shared(info) {
-		return errShared(path, dir)
-	}
-	return nil
+	return checkShared(path, info, dir)
 }
 
 // errChanger returns the error for path, in the data directory dir of root, that the

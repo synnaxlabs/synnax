@@ -13,10 +13,13 @@ package service_test
 
 import (
 	"bytes"
+	"cmp"
+	"encoding/binary"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -31,6 +34,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
 	"golang.org/x/sync/errgroup"
+	"golang.org/x/sys/unix"
 )
 
 var _ = Describe("Service", func() {
@@ -262,8 +266,7 @@ log-file-max-size: 50
 			)
 
 			// serviceHome returns base, a directory that only root can change, and
-			// home,
-			// a directory of nobody in it, as /var/lib holds /var/lib/synnax.
+			// home, a directory of nobody in it, as /var/lib holds /var/lib/synnax.
 			serviceHome := func() (base, home string) {
 				GinkgoHelper()
 				base = GinkgoT().TempDir()
@@ -283,6 +286,51 @@ log-file-max-size: 50
 			mkdirOf := func(path string, owner int) {
 				GinkgoHelper()
 				mkdirMode(path, owner, 0o700)
+			}
+			const (
+				aclUser  = 0x02
+				aclGroup = 0x08
+			)
+			// setNamedACL gives the directory path the ACL name with an entry of the
+			// kind named for the user or group id, with the permissions perm, and the
+			// permissions group for the group of the directory, under the mask mask.
+			setNamedACL := func(
+				path, name string,
+				named uint16,
+				id int,
+				perm, group, mask uint16,
+			) {
+				GinkgoHelper()
+				const undefined = 0xffffffff
+				type entry struct {
+					tag, perm uint16
+					id        uint32
+				}
+				entries := []entry{
+					{tag: 0x01, perm: 7, id: undefined},
+					{tag: named, perm: perm, id: uint32(id)},
+					{tag: 0x04, perm: group, id: undefined},
+					{tag: 0x10, perm: mask, id: undefined},
+					{tag: 0x20, perm: 5, id: undefined},
+				}
+				// Linux refuses an ACL whose entries are not in the order of their
+				// tags.
+				slices.SortFunc(entries, func(a, b entry) int {
+					return cmp.Compare(a.tag, b.tag)
+				})
+				acl := binary.LittleEndian.AppendUint32(nil, 2)
+				for _, e := range entries {
+					acl = binary.LittleEndian.AppendUint16(acl, e.tag)
+					acl = binary.LittleEndian.AppendUint16(acl, e.perm)
+					acl = binary.LittleEndian.AppendUint32(acl, e.id)
+				}
+				Expect(unix.Setxattr(path, name, acl, 0)).To(Succeed())
+			}
+			// setACL gives the directory path an access ACL, as setNamedACL does, with
+			// no write for the group of the directory.
+			setACL := func(path string, named uint16, id int, perm, mask uint16) {
+				GinkgoHelper()
+				setNamedACL(path, "system.posix_acl_access", named, id, perm, 5, mask)
 			}
 
 			DescribeTable(
@@ -402,7 +450,152 @@ log-file-max-size: 50
 					},
 					"4242 owns the data directory ",
 				),
+				Entry(
+					"in a directory of root that an ACL lets another user change",
+					func(base string) string {
+						shared := filepath.Join(base, "shared")
+						mkdirMode(shared, 0, 0o755)
+						setACL(shared, aclUser, nobody, 7, 7)
+						data := filepath.Join(shared, "data")
+						mkdirOf(data, 0)
+						return data
+					},
+					"users other than its owner can change ",
+				),
+				Entry(
+					"of root that an ACL lets another user change",
+					func(base string) string {
+						data := filepath.Join(base, "data")
+						mkdirOf(data, 0)
+						setACL(data, aclUser, nobody, 7, 7)
+						return data
+					},
+					"users other than its owner can change ",
+				),
+				Entry(
+					"that does not exist, in a directory of root with a default ACL that "+
+						"lets another user change what root makes in it",
+					func(base string) string {
+						parent := filepath.Join(base, "parent")
+						mkdirMode(parent, 0, 0o755)
+						setNamedACL(
+							parent,
+							"system.posix_acl_default",
+							aclUser,
+							nobody,
+							7,
+							5,
+							7,
+						)
+						return filepath.Join(parent, "data")
+					},
+					"users other than its owner can change ",
+				),
+				Entry(
+					"of root that holds a directory that an ACL lets another group change",
+					func(base string) string {
+						data := filepath.Join(base, "data")
+						mkdirOf(data, 0)
+						kv := filepath.Join(data, "kv")
+						mkdirOf(kv, 0)
+						setACL(kv, aclGroup, nobody, 7, 7)
+						return data
+					},
+					"users other than its owner can change ",
+				),
+				Entry(
+					"of root whose ACL lets its group change it",
+					func(base string) string {
+						data := filepath.Join(base, "data")
+						mkdirOf(data, 0)
+						Expect(os.Chown(data, 0, nobody)).To(Succeed())
+						setNamedACL(
+							data,
+							"system.posix_acl_access",
+							aclUser,
+							0,
+							7,
+							7,
+							7,
+						)
+						return data
+					},
+					"users other than its owner can change ",
+				),
 			)
+
+			DescribeTable(
+				"Should run the function as root for a data directory with an ACL that "+
+					"lets no other user change it",
+				func(group, id, perm, mask int) {
+					base := GinkgoT().TempDir()
+					Expect(os.Chmod(base, 0o755)).To(Succeed())
+					data := filepath.Join(base, "data")
+					mkdirOf(data, 0)
+					Expect(os.Chown(data, 0, group)).To(Succeed())
+					setACL(data, aclUser, id, uint16(perm), uint16(mask))
+					Expect(service.AsOwner(data, func() error {
+						Expect(os.Geteuid()).To(BeZero())
+						return failed
+					})).To(MatchError(failed))
+				},
+				Entry("that names root", 0, 0, 7, 7),
+				Entry("that names another user with no write", 0, nobody, 5, 7),
+				Entry("whose mask takes the write of another user", 0, nobody, 7, 5),
+				// The group bits of the mode are the mask, so they show a write that
+				// the
+				// group does not have.
+				Entry(
+					"whose group has no write under a mask with write",
+					nobody,
+					0,
+					7,
+					7,
+				),
+			)
+
+			DescribeTable(
+				"Should run the function as the user of a directory that a .. after "+
+					"a link reaches",
+				func(relative bool) {
+					base := GinkgoT().TempDir()
+					Expect(os.Chmod(base, 0o755)).To(Succeed())
+					far := filepath.Join(base, "far")
+					mkdirOf(far, nobody)
+					mkdirOf(filepath.Join(far, "inner"), 0)
+					mkdirOf(filepath.Join(far, "data"), 0)
+					root := filepath.Join(base, "root")
+					mkdirMode(root, 0, 0o755)
+					mkdirOf(filepath.Join(root, "data"), 0)
+					link := filepath.Join(root, "link")
+					Expect(os.Symlink(filepath.Join(far, "inner"), link)).To(Succeed())
+					dir := link + "/../data"
+					if relative {
+						GinkgoT().Chdir(root)
+						dir = "link/../data"
+					}
+					var euid int
+					Expect(service.AsOwner(dir, func() error {
+						euid = os.Geteuid()
+						return nil
+					})).To(Succeed())
+					Expect(euid).To(Equal(nobody))
+				},
+				Entry("for an absolute path", false),
+				Entry("for a relative path", true),
+			)
+
+			It("Should refuse a call inside the function of another call", func() {
+				outer, inner := mkdir(), mkdir()
+				Expect(service.AsOwner(outer, func() error {
+					return service.AsOwner(inner, func() error {
+						Fail("the inner function ran")
+						return nil
+					})
+				})).To(MatchError(ContainSubstring(
+					"another call already runs this process as another user",
+				)))
+			})
 
 			It("Should run no function on a data directory with a link loop", func() {
 				data := filepath.Join(GinkgoT().TempDir(), "data")
