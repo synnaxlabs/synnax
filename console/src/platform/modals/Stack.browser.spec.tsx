@@ -219,9 +219,15 @@ describe("Stack", () => {
       const opener = screen.getByText("open").closest("button");
       assert(opener != null);
       opener.focus();
-      fireEvent.click(opener);
-      expect(isModalDrawn()).toBe(false);
-      await pressEscape();
+      // The pending limit must not pass before Escape, however slow the runner is.
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      try {
+        fireEvent.click(opener);
+        expect(isModalDrawn()).toBe(false);
+        await pressEscape();
+      } finally {
+        vi.useRealTimers();
+      }
       await waitFor(() => expect(document.querySelector("dialog")).toBeNull());
       expect(document.activeElement).toBe(opener);
     });

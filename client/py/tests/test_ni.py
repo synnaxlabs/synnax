@@ -16,6 +16,7 @@ from pydantic import ValidationError
 
 import synnax as sy
 from x import spatial
+from x.testutil import untyped
 
 
 @pytest.mark.ni
@@ -415,6 +416,23 @@ class TestNITask:
         )
         tsk = sy.ni.AnalogReadTask(sample_rate=10, stream_rate=5, channels=(ch,))
         assert tsk.config.channels == [ch]
+
+    @pytest.mark.parametrize(
+        ("task_t", "channel"),
+        [
+            (sy.ni.AnalogReadTask, {"type": "ai_voltage", "port": 0, "channel": 1}),
+            (
+                sy.ni.DigitalWriteTask,
+                {"port": 0, "line": 0, "cmd_channel": 1, "state_channel": 2},
+            ),
+        ],
+    )
+    def test_task_assigns_keys_to_parsed_channels(
+        self, task_t: type, channel: dict[str, Any]
+    ) -> None:
+        """Should give a key to each channel that the config parses from a dict."""
+        tsk = untyped(task_t)(channels=[{"device": str(uuid4()), **channel}])
+        assert tsk.config.channels[0].key != ""
 
     def test_parse_analog_write_task(self) -> None:
         data = {
