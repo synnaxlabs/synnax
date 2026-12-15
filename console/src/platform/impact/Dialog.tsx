@@ -55,9 +55,12 @@ import { CSS } from "@/platform/css";
 import { Modals } from "@/platform/modals";
 import { Tree } from "@/platform/tree";
 
+/** A change that the dialog plans: a change to records, or the import of a file. */
+type Change = impact.Change | impact.ImportChange;
+
 /** The inputs of the dialog: the change to plan, and the names of what it names. */
 export interface DialogParams {
-  change: impact.Change;
+  change: Change;
   /** names are the names of the records of the change, in the order of its keys. */
   names: string[];
   /** to is the path of the group that a move goes to. Absent moves out of any group. */
@@ -263,7 +266,7 @@ const pathGroups = (
 const pathDescription = (text: string, changes: boolean): string =>
   changes ? `${text} ${CHANGES_BELOW}` : text;
 
-const CHANGE_SPECS: Record<impact.ChangeType, ChangeSpec> = {
+const CHANGE_SPECS: Record<Change["type"], ChangeSpec> = {
   delete: {
     icon: <Icon.Channel />,
     breadcrumb: "Channel.Delete",
@@ -538,7 +541,7 @@ const CHANGE_SPECS: Record<impact.ChangeType, ChangeSpec> = {
  * Returns the new name of a rename, or the path of the group that a move goes to, which
  * the caller gives.
  */
-const toOf = (change: impact.Change, to: string | undefined): string | undefined =>
+const toOf = (change: Change, to: string | undefined): string | undefined =>
   "name" in change ? change.name : to;
 
 /** The names that the title gives the records of a change and the group of a move. */
@@ -552,7 +555,7 @@ interface Heading {
  * Returns the records that change deletes, moves, or renames, in key order. An import
  * returns none, since it creates its records.
  */
-const subjectsOf = (change: impact.Change): resource.ID[] => {
+const subjectsOf = (change: Change): resource.ID[] => {
   switch (change.type) {
     case "import":
       return [];
@@ -572,7 +575,7 @@ const subjectsOf = (change: impact.Change): resource.ID[] => {
 };
 
 /** Returns the group that change moves its records into, when it is a move into one. */
-const intoOf = (change: impact.Change): group.Key | undefined => {
+const intoOf = (change: Change): group.Key | undefined => {
   if (change.type === "move_channels") return change.group;
   if (change.type === "move_groups") return change.parent;
   return undefined;
@@ -644,7 +647,7 @@ const retrievePath = async (
  */
 const retrieveHeading = async (
   client: Client,
-  change: impact.Change,
+  change: Change,
   opened: Heading,
 ): Promise<Heading> => {
   const ids = subjectsOf(change);
@@ -792,7 +795,9 @@ const statusReasonOf = (
   return `The Core refused the request (HTTP ${err.status}).`;
 };
 
-/** Reports whether a plan that failed with err fails the same way when it plans again. */
+/**
+ * Reports whether a plan that failed with err fails the same way when it plans again.
+ */
 const repeats = (err: unknown): boolean =>
   ValidationError.matches(err) || (err instanceof HTTPStatusError && err.status < 500);
 
@@ -838,7 +843,7 @@ interface View {
  */
 const createView = async (
   client: Client,
-  change: impact.Change,
+  change: Change,
   plan: impact.Plan,
   previous: impact.Plan | null,
   opened: Heading,
