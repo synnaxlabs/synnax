@@ -68,7 +68,7 @@ var (
 
 // Validate implements config.Config.
 func (c Config) Validate() error {
-	v := validate.New("framer.history")
+	v := validate.New()
 	v.NotNil("framer", c.Framer)
 	v.NotNil("signals", c.Signals)
 	v.Positive("flush_interval", c.FlushInterval)

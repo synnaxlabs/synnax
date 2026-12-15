@@ -20,7 +20,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	svcchannel "github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/group"
 	legacydevice "github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus/server"
@@ -107,10 +106,7 @@ var _ = Describe("Service", func() {
 		statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{
 			DB: db,
 		}))
-		groupSvc := MustOpen(group.OpenService(ctx, group.ServiceConfig{
-			DB:        db,
-			NameRules: channeltestutil.NameRules(),
-		}))
+		groupSvc := channeltestutil.OpenGroups(ctx, db)
 		racks = openRack(ctx, db, statusSvc)
 		channelSvc = MustOpen(svcchannel.OpenService(ctx, svcchannel.ServiceConfig{
 			Channel: node.Channel,
@@ -505,10 +501,7 @@ var _ = Describe("Service", func() {
 				statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{
 					DB: stored.DB,
 				}))
-				groupSvc := MustOpen(group.OpenService(ctx, group.ServiceConfig{
-					DB:        stored.DB,
-					NameRules: channeltestutil.NameRules(),
-				}))
+				groupSvc := channeltestutil.OpenGroups(ctx, stored.DB)
 				channelSvc := MustOpen(svcchannel.OpenService(
 					ctx,
 					svcchannel.ServiceConfig{

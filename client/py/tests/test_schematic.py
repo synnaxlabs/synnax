@@ -239,6 +239,15 @@ class TestSymbol:
         with pytest.raises(ValidationError):
             symbol.Spec(drawing=symbol.SVGDrawing(markup=""))
 
+    def test_motion_from_by_name(self) -> None:
+        """Should build a motion from the Python name of its from field."""
+        rotate = symbol.RotateMotion(state="active", from_=0, to=90)
+        move = symbol.MoveMotion(
+            state="active", from_=spatial.XY(x=0, y=0), to=spatial.XY(x=1, y=1)
+        )
+        assert rotate.model_dump(by_alias=True)["from"] == 0
+        assert move.from_ == spatial.XY(x=0, y=0)
+
     def test_resource_id(self) -> None:
         """Should build the resource ID of a symbol."""
         key = uuid4()

@@ -181,6 +181,10 @@ const barCenter = (
   };
 };
 
+/** subpaths returns how many subpaths the path elements els draw together. */
+const subpaths = (els: NodeListOf<Element>): number =>
+  [...els].reduce((n, el) => n + (el.getAttribute("d")?.match(/M/g)?.length ?? 0), 0);
+
 describe("Vessel symbols", () => {
   describe.each(JUNCTIONS)("$variant", ({ variant, bars }) => {
     describe.each(ORIENTATIONS)("%s", (orientation) => {
@@ -626,8 +630,9 @@ describe("Vessel symbols", () => {
       const container = await renderHeld("tank", "1", TUBE);
       const curves = fillets(container);
       expect(curves?.getAttribute("d")?.match(/M/g)).toHaveLength(2);
+      // The tank joins covers that do not touch into one path.
       const covers = container.querySelectorAll(`.${CSS.BE("nozzle", "ground")} path`);
-      expect(covers).toHaveLength(3);
+      expect(subpaths(covers)).toBe(3);
     });
 
     it("should paint the fillets in the symbol color, over the ground", async () => {
@@ -956,8 +961,10 @@ describe("Vessel symbols", () => {
         },
       );
 
+      /** flanges returns how many flange rings a tank draws, which it joins into few
+       * paths. */
       const flanges = (container: Element): number =>
-        container.querySelectorAll(`.${CSS.BE("nozzle", "ring")}`).length;
+        subpaths(container.querySelectorAll(`.${CSS.BE("nozzle", "ring")}`));
 
       it("should draw a blind nozzle that no pipe holds as a stub with a blind flange", async () => {
         const container = await renderHeld(

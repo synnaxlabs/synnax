@@ -9,17 +9,15 @@
 
 from console.task.channels.analog_input.accelerometer import Accelerometer
 from console.task.channels.analog_input.bridge import Bridge
-from console.task.channels.analog_input.current import Current
-from console.task.channels.analog_input.force_bridge_table import ForceBridgeTable
-from console.task.channels.analog_input.force_bridge_two_point_linear import (
+from console.task.channels.analog_input.bridge_sensor import (
+    ForceBridgeTable,
     ForceBridgeTwoPointLinear,
-)
-from console.task.channels.analog_input.force_iepe import ForceIEPE
-from console.task.channels.analog_input.microphone import Microphone
-from console.task.channels.analog_input.pressure_bridge_table import PressureBridgeTable
-from console.task.channels.analog_input.pressure_bridge_two_point_linear import (
+    PressureBridgeTable,
     PressureBridgeTwoPointLinear,
 )
+from console.task.channels.analog_input.current import Current
+from console.task.channels.analog_input.force_iepe import ForceIEPE
+from console.task.channels.analog_input.microphone import Microphone
 from console.task.channels.analog_input.resistance import Resistance
 from console.task.channels.analog_input.rtd import RTD
 from console.task.channels.analog_input.strain_gauge import StrainGauge

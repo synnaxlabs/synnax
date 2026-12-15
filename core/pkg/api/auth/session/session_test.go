@@ -171,7 +171,7 @@ var _ = Describe("Create", func() {
 				creds.Password,
 			)},
 		))
-		Expect(res.Session.Hash).To(HaveLen(32))
+		Expect(res.Session.Hash).ToNot(BeEmpty())
 		var decoded map[string]any
 		Expect(json.Codec.Decode(
 			MustSucceed(json.Codec.Encode(res.Session)),

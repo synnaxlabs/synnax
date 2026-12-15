@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { UnaryClient } from "@synnaxlabs/freighter";
-import { array, type destructor, filter, zod } from "@synnaxlabs/x";
+import { array, type destructor, zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { actions } from "@/actions";
@@ -44,6 +44,7 @@ import {
 } from "@/group/where.gen";
 import { query } from "@/query";
 import { resource } from "@/resource";
+import { util } from "@/util";
 
 export const ACTION_CHANNEL_NAME = "sy_group_action_set";
 export const DELETE_CHANNEL_NAME = "sy_group_delete";
@@ -61,10 +62,7 @@ const emptyResZ = z.object({});
 
 const retrieveMultiParamsZ = z.union([
   query.keysRequestZ(keyZ),
-  filter.requestInputZ(
-    retrieveRequestZ,
-    retrieveInputZ(retrieveRequestZ.omit({ where: true }).shape),
-  ),
+  util.requestInputZ(retrieveRequestZ, retrieveInputZ),
 ]);
 
 export interface CreateParams extends z.input<typeof newZ> {}

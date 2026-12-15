@@ -49,6 +49,7 @@ cc_library(
     deps = [
         ":websocket",
         "//client/cpp:synnax",
+        "//client/cpp/rack",
         "//client/cpp/status",
         "//client/cpp/tls",
         "//client/cpp/websocket",

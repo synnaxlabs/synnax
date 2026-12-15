@@ -147,7 +147,7 @@ type hold struct {
 // wraps ErrHeld when a bounded open reaches a claim or an open reaches two claims, and
 // the error of cfg.Open when that fails.
 func (s *Set[R]) Open(cfg Config[R]) (*Claim[R], error) {
-	v := validate.New("claim.config")
+	v := validate.New()
 	v.NotNil("open", cfg.Open)
 	v.NonZeroable("time_range", cfg.TimeRange)
 	if err := v.Error(); err != nil {

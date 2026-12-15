@@ -86,7 +86,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("api.secret")
+	v := validate.New()
 	v.NotNil("secret", c.Secret)
 	v.NotNil("rbac", c.RBAC)
 	v.NotNil("holders", c.Holders)
@@ -157,7 +157,7 @@ type Input struct {
 func (in Input) secret() (Secret, error) {
 	base := secret.Base{Key: in.Key, Name: in.Name}
 	filename := cmp.Or(in.Filename, in.LegacyFilename)
-	v := validate.New("secret")
+	v := validate.New()
 	switch in.Source {
 	case secret.SourceStored:
 		v.Ternary("filename", filename != "", "must be empty for a stored secret")
@@ -384,7 +384,7 @@ func (s *Service) CreateGrant(
 		Exec(ctx, tx); err != nil {
 		return GrantCreateResponse{}, err
 	}
-	v := validate.New("grant")
+	v := validate.New()
 	if v.Ternaryf(
 		"command.task",
 		t.Rack.ResourceID() != req.Subject,
@@ -506,7 +506,7 @@ type ResolveRequest struct {
 }
 
 func (r ResolveRequest) validate() error {
-	v := validate.New("resolve")
+	v := validate.New()
 	if r.Grant != uuid.Nil() {
 		v.Ternary("task", r.Task == uuid.Nil(), "required with a grant")
 		v.Ternary("secrets", len(r.Secrets) > 0, "must be empty with a grant")
