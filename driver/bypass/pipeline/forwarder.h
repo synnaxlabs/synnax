@@ -413,13 +413,7 @@ class Forwarder {
     const SegmentHeader segment_header;
     const size_t spill_size;
     const size_t read_attempts;
-    const ReadStored read_stored;
     const Filter filter;
-    /// @brief orders the frames of an outage on each channel across the forwarders
-    /// and the drainer of the spool. Null without a spool.
-    spool::Order *const order;
-    /// @brief the owner of the marks of this forwarder in order.
-    const spool::Order::Owner owner;
     const std::chrono::nanoseconds stall_floor;
     const std::chrono::nanoseconds paced_lag;
     const std::function<std::chrono::steady_clock::time_point()> clock;
@@ -440,14 +434,6 @@ class Forwarder {
     /// Before the next open, the runs move to backlog, and the changes set the
     /// authority of the open.
     std::deque<Op> outage;
-    /// @brief the error of the last replay or live frame that the Core refused, which
-    /// the task status shows until drop_report_interval passes.
-    x::errors::Error refused_err;
-    std::chrono::steady_clock::time_point refused_at;
-    /// @brief true when refused_err is from a live frame.
-    bool refused_live = false;
-    /// @brief when the Core last refused a live frame.
-    std::optional<std::chrono::steady_clock::time_point> refused_live_at;
     /// @brief the segments of past outages and of the restart claim, oldest first,
     /// which the backlog writer sends beside the live writer. Null when there are none.
     std::shared_ptr<Spill> backlog;
@@ -470,11 +456,6 @@ class Forwarder {
     /// @brief the end of the newest frame of backlog. A live writer opens there while
     /// backlog exists, so its claim starts after backlog.
     x::telem::Timestamp backlog_end{0};
-    /// @brief true while the backlog waits for earlier frames of another writer.
-    bool turn_blocked = false;
-    /// @brief the channels and time of the frame that the backlog waits to send.
-    std::vector<std::uint32_t> turn_channels;
-    x::telem::Timestamp turn_time{0};
     /// @brief true once the forwarder claimed the segments of its task.
     bool claimed = false;
     /// @brief the segment header that the claim used.
@@ -610,6 +591,26 @@ class Forwarder {
     std::condition_variable settled_cv;
     /// @brief ends the first open, which opened() waits on. Null after it.
     std::shared_ptr<freighter::Canceler> open_canceler;
+    // The members below are off the live path, so they sit after the ones it uses.
+    const ReadStored read_stored;
+    /// @brief orders the frames of an outage on each channel across the forwarders
+    /// and the drainer of the spool. Null without a spool.
+    spool::Order *const order;
+    /// @brief the owner of the marks of this forwarder in order.
+    const spool::Order::Owner owner;
+    /// @brief the error of the last replay or live frame that the Core refused, which
+    /// the task status shows until drop_report_interval passes.
+    x::errors::Error refused_err;
+    std::chrono::steady_clock::time_point refused_at;
+    /// @brief true when refused_err is from a live frame.
+    bool refused_live = false;
+    /// @brief when the Core last refused a live frame.
+    std::optional<std::chrono::steady_clock::time_point> refused_live_at;
+    /// @brief true while the backlog waits for earlier frames of another writer.
+    bool turn_blocked = false;
+    /// @brief the channels and time of the frame that the backlog waits to send.
+    std::vector<std::uint32_t> turn_channels;
+    x::telem::Timestamp turn_time{0};
     std::thread thread;
 
     /// @brief ends the wait in opened() with the result of the first open.
@@ -2936,14 +2937,14 @@ public:
         segment_header(cfg.segment_header),
         spill_size(cfg.spill_size),
         read_attempts(cfg.read_attempts),
-        read_stored(cfg.read_stored),
         filter(cfg.filter),
-        order(cfg.spool != nullptr ? &cfg.spool->order() : nullptr),
-        owner(this->order != nullptr ? this->order->owner() : spool::Order::DRAINER),
         stall_floor(cfg.stall_floor.chrono()),
         paced_lag(cfg.paced_lag.chrono()),
         clock(cfg.clock),
-        open_canceler(std::move(open_canceler)) {
+        open_canceler(std::move(open_canceler)),
+        read_stored(cfg.read_stored),
+        order(cfg.spool != nullptr ? &cfg.spool->order() : nullptr),
+        owner(this->order != nullptr ? this->order->owner() : spool::Order::DRAINER) {
         this->thread = std::thread([this] { this->run(); });
     }
 
@@ -2993,21 +2994,23 @@ private:
         // unreachable, the filter tells which those are, as the hand-offs of the
         // outage happen in this Driver.
         auto held = std::move(routed.kept);
-        if (held && !this->reachable) {
-            fr = std::move(*held);
-            held.reset();
-            if (fr.empty()) {
-                std::lock_guard lock(this->mu);
-                return this->err;
+        bool filtered = routed.checked;
+        if (!this->reachable.load(std::memory_order_relaxed)) {
+            if (held) {
+                fr = std::move(*held);
+                held.reset();
+                if (fr.empty()) {
+                    std::lock_guard lock(this->mu);
+                    return this->err;
+                }
             }
-        }
-        const bool filtering = this->filter && !routed.checked && !this->reachable;
-        const bool filtered = routed.checked || filtering;
-        if (filtering) {
-            fr = this->filter(fr);
-            if (fr.empty()) {
-                std::lock_guard lock(this->mu);
-                return this->err;
+            if (this->filter && !filtered) {
+                fr = this->filter(fr);
+                filtered = true;
+                if (fr.empty()) {
+                    std::lock_guard lock(this->mu);
+                    return this->err;
+                }
             }
         }
         this->wait_for_pace();
