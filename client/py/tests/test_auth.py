@@ -248,6 +248,25 @@ def _slow_login(
     return auth, login
 
 
+class _LoginLock:
+    """Requests a reply from the loop only when a caller finds the login lock held."""
+
+    def __init__(self, lock: threading.Lock, response: LoopResponse) -> None:
+        self._lock = lock
+        self._response = response
+
+    def locked(self) -> bool:
+        return self._lock.locked()
+
+    def __enter__(self) -> None:
+        if not self._lock.acquire(blocking=False):
+            self._response.request()
+            self._lock.acquire()
+
+    def __exit__(self, *_: object) -> None:
+        self._lock.release()
+
+
 @pytest.mark.auth
 class TestAuthRenewal:
     @pytest.mark.asyncio
@@ -265,7 +284,9 @@ class TestAuthRenewal:
         assert ctx.params["Authorization"] == "Bearer abc"
 
     @pytest.mark.asyncio
-    async def test_async_failure_during_login_keeps_loop_running(self) -> None:
+    async def test_async_failure_during_login_keeps_loop_running(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         """Should keep the event loop running when an async request fails while
         another thread logs in.
         """
@@ -278,6 +299,7 @@ class TestAuthRenewal:
             response.wait()
 
         auth, login = _slow_login(1, hold_login)
+        monkeypatch.setattr(auth, "_login_lock", _LoginLock(auth._login_lock, response))
         auth.token = "old"
         auth.authenticated = True
         thread = threading.Thread(target=auth._log_in)
@@ -288,9 +310,7 @@ class TestAuthRenewal:
             auth.authenticated = False
             thread.start()
             await asyncio.wait_for(started.wait(), timeout=5)
-            # Queue the reply before the error so the login holds the lock until
-            # the error handler yields to the event loop.
-            response.request()
+            assert auth._login_lock.locked()
             raise sy.ExpiredToken("expired")
 
         ctx = Context(protocol="mock", target="/frame/stream", role="client")
