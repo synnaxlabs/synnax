@@ -1815,6 +1815,37 @@ var _ = Describe("Go PB Plugin", func() {
 					)
 			})
 
+			It(
+				"Should return the error of each element of a nested enum array",
+				func() {
+					resp := MustGenerate(`
+					@go output "core/pkg/service/thing"
+					@pb
+
+					Status enum {
+						success = "success"
+						error = "error"
+					}
+					Row = Status[]
+
+					Thing struct {
+						key uuid
+						rows Row[]
+					}
+				`, "thing", loader, pbPlugin)
+					ExpectContent(resp, "translator.gen.go").
+						ToBeValidGoSource().
+						ToContain(
+							"func() ([]*RowWrapper, error) {",
+							"func() ([]thing.Row, error) {",
+							"lo.MapErr(inner, func(v thing.Status, _ int) (Status, error) { return StatusToPB(v) })",
+							"lo.MapErr(w.Values, func(v Status, _ int) (thing.Status, error) { return StatusFromPB(v) })",
+							"result[i] = &RowWrapper{Values: vals}",
+							"result[i] = vals",
+						)
+				},
+			)
+
 			It("Should keep the type arguments of a generic inner array", func() {
 				resp := MustGenerate(`
 					@go output "core/pkg/service/thing"
