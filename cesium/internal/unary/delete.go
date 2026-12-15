@@ -19,10 +19,12 @@ import (
 )
 
 // OpenDelete holds tr so that del deletes it, and returns an error that wraps
-// claim.ErrHeld if a writer claims part of tr. Writers that open on tr wait until the
-// caller calls release, and Close refuses until then. del returns the time ranges whose
-// history it changed, as domain.DB.Delete does.
+// claim.ErrHeld if a writer claims part of tr. It also returns an error if deleted
+// samples could come back, as domain.DB.UnplacedIn does. Writers that open on tr wait
+// until the caller calls release, and Close refuses until then. del returns the time
+// ranges whose history it changed, as domain.DB.Delete does.
 func (db *DB) OpenDelete(
+	ctx context.Context,
 	tr telem.TimeRange,
 ) (del func(context.Context) ([]telem.TimeRange, error), release func(), err error) {
 	if !tr.Valid() {
@@ -35,7 +37,16 @@ func (db *DB) OpenDelete(
 	if release, err = db.openNonWriteOp(tr); err != nil {
 		return nil, nil, err
 	}
+	unplaced, err := db.domain.UnplacedIn(ctx, tr, db.locate)
+	if err != nil {
+		release()
+		return nil, nil, db.wrapError(err)
+	}
 	return func(ctx context.Context) ([]telem.TimeRange, error) {
+		if err := db.domain.DeleteUnplaced(unplaced); err != nil {
+			return nil, db.wrapError(err)
+		}
+		db.warnUnplaced("deleted a domain that was out of reads", unplaced)
 		changes, err := db.domain.Delete(
 			ctx,
 			tr,
@@ -68,12 +79,16 @@ func (db *DB) GarbageCollect(ctx context.Context) error {
 // resolveByteOffset opens a short-lived domain iterator at domainStart and asks
 // the resolver for the byte offset of the given sample index. Used by the
 // delete path, where calculateStart/EndOffset are invoked as closures without
-// access to an existing iterator.
+// access to an existing iterator. Offset 0 needs no data, so a delete that starts at a
+// domain with no data file works.
 func (db *DB) resolveByteOffset(
 	ctx context.Context,
 	domainStart telem.TimeStamp,
 	sampleOffset int64,
 ) (off telem.Size, err error) {
+	if sampleOffset == 0 {
+		return 0, nil
+	}
 	iter := db.domain.OpenCursor(
 		domain.IterRange(domainStart.SpanRange(telem.TimeSpanMax)),
 	)

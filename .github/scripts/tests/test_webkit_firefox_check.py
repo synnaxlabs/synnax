@@ -21,9 +21,9 @@ STEP = "Test in WebKit and Firefox"
 # Selects the files of the list file whose project matches a --project glob, by the full
 # name or the name before " (", as Vitest does. For `pnpm -s test list`, it prints them.
 # For a test call, it refuses a shard count above their number, as Vitest does, logs the
-# call and the files of its shard, marks its browser as running for $<BROWSER>_SECONDS,
-# and exits with $<BROWSER>_STATUS.
-PNPM = r"""#!/usr/bin/env python3
+# call and the files of its shard, marks its browser as running until the memory loop
+# has taken $<BROWSER>_SAMPLES samples, and exits with $<BROWSER>_STATUS.
+PNPM = r"""#!/usr/bin/env -S python3 -I -S
 import math, os, re, sys, time
 from pathlib import Path
 
@@ -62,9 +62,12 @@ with open(os.environ["CALL_LOG"], "a", encoding="utf-8") as log:
     log.write(" ".join([browser, *shards]) + "\n")
 with open(os.environ["RUN_LOG"], "a", encoding="utf-8") as log:
     log.writelines(f"{line}\n" for line in files)
-mark = Path(os.environ["STATE"]) / browser
+state = Path(os.environ["STATE"])
+mark = state / browser
 mark.touch()
-time.sleep(float(os.environ.get(f"{browser}_SECONDS", "0")))
+samples = int(os.environ.get(f"{browser}_SAMPLES", "0"))
+while len((state / f"{browser}.samples").read_text(encoding="utf-8")) < samples:
+    time.sleep(0.01)
 mark.unlink()
 sys.exit(int(os.environ.get(f"{browser}_STATUS", "0")))
 """
@@ -93,9 +96,22 @@ NODE = """#!/usr/bin/env bash
 echo "${PAGES:-2}"
 """
 
-# Takes the memory samples every 0.1 s instead of every 5 s.
+# Counts a whole memory sample for each browser that runs, as the loop sleeps only after
+# it logs the sample. Takes the samples every 0.01 s instead of every 5 s.
 SLEEP = """#!/usr/bin/env bash
-exec /bin/sleep 0.1
+for browser in WEBKIT FIREFOX; do
+  if [[ -e $STATE/$browser ]]; then printf . >> "$STATE/$browser.samples"; fi
+done
+exec /bin/sleep 0.01
+"""
+
+# A clock that moves one second at each call, so each sample has its own time. The
+# memory loop and the step both read it, so a rename swaps the file whole.
+DATE = """#!/usr/bin/env bash
+read -r now < "$STATE/clock"
+echo $((now + 1)) > "$STATE/clock.$$"
+mv "$STATE/clock.$$" "$STATE/clock"
+printf '2026-01-01T%06dZ\\n' $((now + 1))
 """
 
 STUBS = {
@@ -105,6 +121,7 @@ STUBS = {
     "free": FREE,
     "node": NODE,
     "sleep": SLEEP,
+    "date": DATE,
 }
 
 
@@ -123,7 +140,7 @@ def files(project: str, count: int) -> list[str]:
 
 
 class Harness:
-    """Runs the step script with stub pnpm, node, pgrep, ps, free, and sleep."""
+    """Runs the step script with stub pnpm, node, pgrep, ps, free, sleep, and date."""
 
     def __init__(self, path: Path) -> None:
         bin_dir = path / "bin"
@@ -132,6 +149,9 @@ class Harness:
             (bin_dir / name).write_text(body, encoding="utf-8")
             (bin_dir / name).chmod(0o755)
         (path / "state").mkdir()
+        (path / "state" / "WEBKIT.samples").touch()
+        (path / "state" / "FIREFOX.samples").touch()
+        (path / "state" / "clock").write_text("0\n", encoding="utf-8")
         self.script = path / "step.sh"
         self.script.write_text(step_script(), encoding="utf-8")
         self.list_file = path / "list.txt"
@@ -257,7 +277,9 @@ def test_warns_when_webkit_lives_while_firefox_runs(
     tmp_path: Path, linger: bool
 ) -> None:
     """Should warn only when a WebKit process lives while Firefox runs"""
-    env = {"FIREFOX_SECONDS": "2.5", "WEBKIT_SECONDS": "0.5"}
+    # The WebKit samples come before the Firefox run starts, and the step must leave
+    # them out. The first Firefox sample can read the clock before that start.
+    env = {"WEBKIT_SAMPLES": "2", "FIREFOX_SAMPLES": "2"}
     if linger:
         env["LINGER"] = "1"
     result = Harness(tmp_path).run(files("webkit", 2) + files("firefox", 2), **env)
