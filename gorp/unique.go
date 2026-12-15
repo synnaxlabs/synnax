@@ -263,14 +263,19 @@ func (u *UniqueIndex[K, E, V]) stored(
 ) (Target, bool, error) {
 	r := NewRetrieve[K, E]()
 	r.keyPrefix = u.prefix
-	var held []E
+	// One allocation holds the bound slice and the room for its one entry.
+	b := &struct {
+		held []E
+		one  [1]E
+	}{}
+	b.held = b.one[:0]
 	if err := r.
 		Where(u.FilterFunc(func(Context) ([]V, error) { return []V{v}, nil })).
-		Entries(&held).
-		Exec(ctx, snap); err != nil || len(held) == 0 {
+		Entries(&b.held).
+		Exec(ctx, snap); err != nil || len(b.held) == 0 {
 		return Target{}, false, err
 	}
-	return NewTarget(u.table, held[0].GorpKey()), true, nil
+	return NewTarget(u.table, b.held[0].GorpKey()), true, nil
 }
 
 // spaceName implements checkedIndex.
