@@ -53,8 +53,9 @@ The **Sparkplug B** settings of the broker control the host application:
 - **Groups** -> the group IDs that the **Add data** dialog searches. Separate them with
   commas. Empty searches all groups.
 
-In code, `sparkplug.mode` is `mqtt.broker.PrimarySparkplugMode(host_id="synnax")` or
-`mqtt.broker.PassiveSparkplugMode()`.
+In Python, `sparkplug.mode` is `mqtt.broker.PrimarySparkplugMode(host_id="synnax")` or
+`mqtt.broker.PassiveSparkplugMode()`. In TypeScript, it is
+`{ type: "primary", hostId: "synnax" }` or `{ type: "passive" }`.
 
 Set a host ID only when your edge nodes name Synnax as their primary host and hold their
 data until that host is online. Each host ID must be in use by one application only.
@@ -396,9 +397,11 @@ A tag in a read task has these settings:
 | Channel <small>`channel`</small>     |           | The channel that records the value.    |
 | Data type <small>`data_type`</small> | `float64` | The data type of the channel.          |
 
-In code, a tag to read is `SparkplugReadEntry`, of type `"sparkplug"`. A tag to command
-is `SparkplugWriteTarget`, with the same identity fields, a command `channel`, and
-**Sparkplug B type** (`tag_type`), which is `double` by default.
+In Python, a tag to read is a `SparkplugReadEntry`, and a tag to command is a
+`SparkplugWriteTarget`. In TypeScript, each is a plain object of type `"sparkplug"`,
+with fields in camel case, such as `edgeNode`. A tag to command has the same identity
+fields, a command `channel`, and a **Sparkplug B type** (`tag_type`, or `tagType` in
+TypeScript), which is `double` by default.
 
 The edge node task, of type `mqtt_sparkplug_edge`, has these settings:
 
@@ -409,10 +412,13 @@ The edge node task, of type `mqtt_sparkplug_edge`, has these settings:
 | Authority <small>`authority`</small>   | 0       | 0 to 255. The authority of the writes of commands. |
 | Auto start <small>`auto_start`</small> | Off     | Starts the task each time the Core starts.         |
 
-Each of its tags (`EdgeTag`) has a `name`, a `channel`, a `tag_type` (`double` by
-default), and a `command_channel` (0 rejects commands). TypeScript uses the same fields
-in camel case, such as `edgeNode`. Every birth declares the tags `bdSeq` and
-`Node Control/Rebirth`, so no tag of the task can use these names.
+TypeScript uses the same fields in camel case, such as `edgeNode`.
+
+Each of its tags has a `name`, a `channel`, a `tag_type` (`double` by default), and a
+`command_channel` (0 rejects commands). In Python, a tag is an `EdgeTag`. In TypeScript,
+it is a plain object, and these fields are `tagType` and `commandChannel`. Every birth
+declares the tags `bdSeq` and `Node Control/Rebirth`, so no tag of the task can use
+these names.
 
 ### Data types
 

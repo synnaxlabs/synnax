@@ -238,6 +238,8 @@ send one.
 | -------------------------------------- | ------- | ------------------------------------------ |
 | Auto start <small>`auto_start`</small> | Off     | Starts the task each time the Core starts. |
 
+In TypeScript, the field is `autoStart`.
+
 <Divider.Divider x />
 
 ## Target reference
@@ -261,10 +263,11 @@ A binding fills one field of the message from a command channel or a fixed value
 | Channel <small>`channel`</small> |         | Channel bindings only. The command channel whose commands it sends. |
 | Value <small>`value`</small>     |         | Value bindings only. The fixed value that it sends.                 |
 
-In code, a plain target is `PlainWriteTarget`, and its message is `icd.WriteMessage`. A
-binding to a command channel is `icd.ChannelWriteBinding`, and a binding to a fixed
-value is `icd.ValueWriteBinding`. In TypeScript, they are plain objects with a `type`,
-and the fields are in camel case, such as `autoStart`.
+In Python, a plain target is `PlainWriteTarget`, and its message is `icd.WriteMessage`.
+A binding to a command channel is `icd.ChannelWriteBinding`, and a binding to a fixed
+value is `icd.ValueWriteBinding`. In TypeScript, they are plain objects. A target has
+the type `"plain"`, a binding has the type `"channel"` or `"value"`, and a message has
+no `type`.
 
 <Divider.Divider x />
 

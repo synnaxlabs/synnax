@@ -593,7 +593,7 @@ only while the task is open. After you reload the Console or open the task again
 empty message stays, like one that you made in the ICD editor. **Message format** shows
 only on a topic that reads one message.
 
-In code, set the `icd` of the topic and the `message` of its `ReadMessage`.
+In code, set the `icd` of the topic, and the `message` of each item in its `messages`.
 
 <Divider.Divider x />
 
@@ -606,9 +606,11 @@ with, and its task tab shows **Redeploy**. To read with the new format,
 In Python and TypeScript, call `task.start()` again.
 
 An edit can give a field a type that its channel cannot hold. On **Redeploy** in the
-task tab, the Console gives the field a new channel. In Python, `client.tasks.configure`
-raises a validation error, and `task.start()` fails with **Failed to configure task**.
-See [troubleshooting](#troubleshooting).
+task tab, the Console gives the field a new channel. In code, bind the field to a
+channel that fits. Until then, a start fails with **Failed to configure task**. In
+Python, `task.start()` raises that error. In TypeScript, `task.start()` does not wait
+for the result, so read the error from the status of the task. See
+[troubleshooting](#troubleshooting).
 
 <Divider.Divider x />
 
@@ -643,14 +645,16 @@ A topic has these settings:
 | Topic <small>`topic`</small>                      |              | The topic to subscribe to, such as `plant/line1/sensors`. |
 | Quality of service <small>`qos`</small>           | At most once | At most once (0), at least once (1), or exactly once (2). |
 | Ignore retained <small>`retained_ignored`</small> | Off          | Skips the retained message of the topic.                  |
-| Source <small>`index`</small>                     | Arrival time | The key of the timestamp field, on each `ReadMessage`.    |
+| Source <small>`index`</small>                     | Arrival time | The key of the timestamp field, on each message.          |
 | Message format <small>`icd`</small>               |              | The key of the ICD that holds the messages of the topic.  |
 
-In Python, a topic is `PlainReadEntry`. In TypeScript, it is an entry of type `"plain"`.
-The `qos` values are `"at_most_once"`, `"at_least_once"`, and `"exactly_once"`. Its
-`messages` are each an `sy.icd.ReadMessage`, with the key of the `message`, its `index`,
-and its `bindings`. An `sy.icd.ReadBinding` gives the key of a `field` and the `channel`
-that records it.
+The `qos` values are `"at_most_once"`, `"at_least_once"`, and `"exactly_once"`. Each of
+its `messages` has the key of the `message`, its `index`, and its `bindings`. A binding
+gives the key of a `field` and the `channel` that records it.
+
+In Python, these are `PlainReadEntry`, `sy.icd.ReadMessage`, and `sy.icd.ReadBinding`.
+In TypeScript, they are plain objects, and only the topic has a `type`, which is
+`"plain"`. The fields are in camel case, such as `retainedIgnored`.
 
 The [ICD reference](/reference/hardware/icds/reference) lists the properties of a
 message and its fields, and the data types that each field type can write to.
