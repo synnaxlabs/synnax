@@ -75,10 +75,12 @@ Then look for these in the comments:
 A simplification must pass each of these:
 
 - It keeps the behavior: the same results, errors, order of events, and locks. The one
-  exception is a removed guard that hid a fault: the fault now shows, and the PR body
-  says so. The tests that cover the code pass unchanged, except where they call a name
-  or a layer that you removed. When no test covers the code, add one that passes before
-  and after, or skip the fix.
+  exception is a removed guard that hid a fault. Remove it only when the code shows that
+  to skip the error is wrong at that layer, and the error that now shows stops no write,
+  stream, or task. Add a test that shows the fault, and say so in the PR body. The tests
+  that cover the code pass unchanged, except where they call a name or a layer that you
+  removed. When no test covers the code, add one that passes before and after, or skip
+  the fix.
 - It is simpler to read, not only shorter. Never join clear steps into one dense
   expression.
 - `git log` and `git blame` show no reason for the code as it is, such as a fixed bug, a
@@ -91,11 +93,13 @@ Put in the report, not in a PR, a simplification that needs a design decision, s
 new boundary between packages. Copies of the same code belong to the duplication themes.
 
 Batch the code fixes and the comment cuts of one package or top-level directory in one
-PR. Open a comment-only PR, with the cuts of several packages together ("Batches"
-above), only after you worked the code of each "Start here" entry. Work the "Start here"
-entries of one top-level directory together before you go on to the next one. In the PR
-body, say for each code fix what made the old code more than it needed and why the
-behavior is the same. A comment-only PR is `review/bot`.
+PR. Put the comment cuts of a directory with no code fix in `not_reached`, and go on
+with the code. Open at most one comment-only PR from them, with the cuts of several
+packages together ("Batches" above), as the last PR of the run: when one PR is left
+under the cap, or when your time for new candidates ends. Work the "Start here" entries
+of one top-level directory together before you go on to the next one. In the PR body,
+say for each code fix what made the old code more than it needed and why the behavior is
+the same. A comment-only PR is `review/bot`.
 
 In the report, say for each directory which files you read in full. "Read the comments"
 is not a review of a directory.
