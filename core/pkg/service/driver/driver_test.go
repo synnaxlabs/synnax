@@ -4108,9 +4108,10 @@ var _ = Describe("Driver", func() {
 			})))
 			DeferCleanup(unblock)
 			t := newTask(embeddedRackKey(ctx))
-			t.Key = uuid.New()
 			t.Config = map[string]any{"routing_key": routingKey1}
-			createTask(ctx, t)
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return taskService.NewWriter(tx).Create(ctx, &t)
+			})).To(Succeed())
 			writeCommand(ctx, task.Command{Task: t.Key, Type: "start", Key: "cmd-1"})
 			Eventually(started).Should(Receive(Equal(routingKey1)))
 			setTask(ctx, t.Key, []string{"config", "routing_key"}, routingKey2)
