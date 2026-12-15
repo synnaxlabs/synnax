@@ -27,6 +27,7 @@ const (
 	bareText     = "stage hold {\n    1 -> out\n}\ntrig => hold"
 	calledText   = "stage hold() {\n    1 -> out\n}\ntrig => hold()"
 	importedText = "import lib\n\ntrig => lib.fill"
+	constantText = "import math\n\nx -> math.nan -> y"
 )
 
 var _ = Describe("BodyParensArc", func() {
@@ -71,6 +72,31 @@ var _ = Describe("BodyParensArc", func() {
 	})
 })
 
+var _ = Describe("ModuleBodyParensArc", func() {
+	It("Should rewrite a stage or sequence of an imported module", func() {
+		a := textArc(text.Text{Raw: importedText})
+		got := textOf(v5.ModuleBodyParensArc(a).Base())
+		Expect(got.Raw).To(Equal("import lib\n\ntrig => lib.fill()"))
+	})
+
+	It("Should leave a constant of an imported module", func() {
+		a := textArc(text.Text{Raw: constantText})
+		Expect(textOf(v5.ModuleBodyParensArc(a).Base()).Raw).To(Equal(constantText))
+	})
+
+	It("Should leave a stage or sequence that the text declares", func() {
+		a := textArc(text.Text{Raw: bareText})
+		Expect(textOf(v5.ModuleBodyParensArc(a).Base()).Raw).To(Equal(bareText))
+	})
+
+	It("Should lex with the config that it is given", func() {
+		cfg := parser.Config{AllowDashedNames: true}
+		a := textArc(text.Text{Raw: "import lib\n\ntank-pt > 1 => lib.vent-hold"})
+		Expect(textOf(v5.ModuleBodyParensArc(a, cfg).Base()).Raw).
+			To(Equal("import lib\n\ntank-pt > 1 => lib.vent-hold()"))
+	})
+})
+
 var _ = Describe("NewBodyParensMigration", func() {
 	It("Should put parentheses on the stages and sequences of each stored Arc", func(
 		ctx SpecContext,
@@ -83,7 +109,8 @@ var _ = Describe("NewBodyParensMigration", func() {
 		old := textArc(text.Text{Doc: text.Create(bareText)})
 		current := textArc(text.Text{Doc: text.Create(calledText)})
 		imported := textArc(text.Text{Doc: text.Create(importedText)})
-		for _, a := range []v5.Arc{old, current, imported} {
+		constant := textArc(text.Text{Doc: text.Create(constantText)})
+		for _, a := range []v5.Arc{old, current, imported, constant} {
 			Expect(table.NewCreate().Entry(&a).Exec(ctx, db)).To(Succeed())
 		}
 		Expect(table.Close()).To(Succeed())
@@ -106,5 +133,6 @@ var _ = Describe("NewBodyParensMigration", func() {
 		Expect(
 			stored(imported.Base().Key),
 		).To(Equal("import lib\n\ntrig => lib.fill()"))
+		Expect(stored(constant.Base().Key)).To(Equal(constantText))
 	})
 })

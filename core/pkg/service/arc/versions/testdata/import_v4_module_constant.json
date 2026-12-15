@@ -1,0 +1,10 @@
+{
+  "version": 4,
+  "type": "arc",
+  "key": "11111111-2222-3333-4444-555555555555",
+  "name": "Module constant",
+  "source": {
+    "mode": "text",
+    "text": { "raw": "import math\n\nx -> math.nan -> y" }
+  }
+}

@@ -901,7 +901,7 @@ Entry points connect external events to sequences:
 
 ```arc
 start_cmd => main() // channel triggers sequence
-emergency_stop => abort // multiple entries allowed, each starts its own copy
+emergency_stop => abort() // multiple entries allowed, each starts its own copy
 ```
 
 With `=>`, the sequence starts when the source produces a truthy value. A `->` in front

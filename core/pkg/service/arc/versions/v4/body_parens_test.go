@@ -171,6 +171,14 @@ var _ = Describe("AddImportedBodyParens", func() {
 				"trig => v.open",
 			"import (\n    lib\n    tools.valves as v\n)\n\ntrig => lib.fill()\n"+
 				"trig => v.open()"),
+		Entry(
+			"each entry of a routing table",
+			"import lib\n\nflag -> select() -> { true: lib.abort, false: lib.fill }",
+			"import lib\n\nflag -> select() -> { true: lib.abort(), false: lib.fill() }",
+		),
+		Entry("the end of a flow in a routing table",
+			"import lib\n\nflag -> select() -> { true: scale() => lib.abort }",
+			"import lib\n\nflag -> select() -> { true: scale() => lib.abort() }"),
 	)
 
 	DescribeTable(
@@ -184,6 +192,15 @@ var _ = Describe("AddImportedBodyParens", func() {
 		Entry("a member in a condition",
 			"import lib\n\nsensor > lib.limit => inline stage { 1 -> out }"),
 		Entry("a member of a member", "import lib\n\ntrig => lib.a.close"),
+		Entry("a constant between two arrows", "import math\n\nx -> math.nan -> y"),
+		Entry("a constant before =>", "import math\n\nx -> math.inf => b"),
+		Entry("a variable of a module between two arrows",
+			"import lib\n\ntrig -> lib.limit -> out"),
+		Entry("a constant at the start of a routing table entry",
+			"import math\n\nflag -> select() -> { true: math.nan -> y }"),
+		Entry("the end of a slice",
+			"import lib\n\nfunc tail(data series f64) series f64 {\n"+
+				"    return data[1:lib.n]\n}"),
 		Entry("a path that no import starts", "trig => rack.valve"),
 		Entry("the full path of a module",
 			"import lib.valves\n\ntrig => lib.valves"),

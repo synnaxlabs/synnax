@@ -192,11 +192,25 @@ var _ = Describe("DecodeImExEnvelope", func() {
 			To(Equal("stage hold() {\n    1 -> out\n}\ntrig => hold()"))
 	})
 
-	It("Should leave a member of an imported module in a v4 export", func(
+	It("Should put parentheses on a stage of an imported module in a v4 export", func(
 		ctx SpecContext,
 	) {
 		a := decode(ctx, "testdata/import_v4_module_member.json").Base()
-		Expect(textOf(a).Raw).To(Equal("import lib\n\ntrig => lib.fill"))
+		Expect(textOf(a).Raw).To(Equal("import lib\n\ntrig => lib.fill()"))
+	})
+
+	It("Should leave a constant of an imported module in a v4 export", func(
+		ctx SpecContext,
+	) {
+		a := decode(ctx, "testdata/import_v4_module_constant.json").Base()
+		Expect(textOf(a).Raw).To(Equal("import math\n\nx -> math.nan -> y"))
+	})
+
+	It("Should leave a member of an imported module in a v5 export", func(
+		ctx SpecContext,
+	) {
+		a := decode(ctx, "testdata/import_v5_module_member.json").Base()
+		Expect(textOf(a).Raw).To(Equal("import lib\n\ntrig => lib.tank_a"))
 	})
 
 	It("Should lex an import with the parser config that it is given", func(

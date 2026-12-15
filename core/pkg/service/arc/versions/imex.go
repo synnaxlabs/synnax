@@ -66,6 +66,10 @@ func DecodeImExEnvelope(
 	a = v5.TouchArc(a, cfg)
 	// A file written before a top-level body took parens has a name with none.
 	a = v5.BodyParensArc(a, cfg)
+	if env.Version < v5.Version {
+		// Only a file older than v5 is sure to hold no variable of a body of a module.
+		a = v5.ModuleBodyParensArc(a, cfg)
+	}
 	b := a.Base()
 	// Importing always materializes a new resource, so any key on the wire is dropped
 	// and the importer mints a fresh one.

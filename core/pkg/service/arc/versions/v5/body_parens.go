@@ -25,15 +25,20 @@ func BodyParensArc(a Arc, cfgs ...parser.Config) Arc {
 	})
 }
 
+// ModuleBodyParensArc returns a with v4.AddImportedBodyParens run on its text.
+func ModuleBodyParensArc(a Arc, cfgs ...parser.Config) Arc {
+	return rewriteText(a, func(src string) string {
+		return v4.AddImportedBodyParens(src, cfgs...)
+	})
+}
+
 // NewBodyParensMigration returns the migration that adds body parens to stored Arcs.
 func NewBodyParensMigration(cfg parser.Config) gorp.Migration {
 	return migrate.NewEntry(
 		"v63_body_parens",
 		func(_ context.Context, a Arc) (Arc, error) {
-			return rewriteText(a, func(src string) string {
-				// A bare member in stored text is a body, never a variable of one.
-				return v4.AddImportedBodyParens(v4.AddBodyParens(src, cfg), cfg)
-			}), nil
+			// Stored text holds no variable of a body, so the end of a flow is a body.
+			return ModuleBodyParensArc(BodyParensArc(a, cfg), cfg), nil
 		},
 	)
 }

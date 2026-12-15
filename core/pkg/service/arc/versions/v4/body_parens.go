@@ -123,7 +123,7 @@ func (n *bodyNames) uses(tokens []antlr.Token, i int) bool {
 	return true
 }
 
-// AddImportedBodyParens puts () after each bare module member an arrow targets in src.
+// AddImportedBodyParens puts () after each bare module member that ends a flow in src.
 func AddImportedBodyParens(src string, cfgs ...parser.Config) string {
 	var (
 		tokens  = visibleTokens(src, parser.ConfigOf(cfgs...))
@@ -134,21 +134,40 @@ func AddImportedBodyParens(src string, cfgs ...parser.Config) string {
 		if tok.GetTokenType() != parser.ArcLexerIDENTIFIER ||
 			!aliases.Contains(tok.GetText()) ||
 			kindAt(tokens, i+1) != parser.ArcLexerDOT ||
-			kindAt(tokens, i+2) != parser.ArcLexerIDENTIFIER {
+			kindAt(tokens, i+2) != parser.ArcLexerIDENTIFIER ||
+			!startsFlowNode(tokens, i) {
 			continue
 		}
-		switch kindAt(tokens, i-1) {
-		case parser.ArcLexerARROW, parser.ArcLexerTRANSITION:
-		default:
-			continue
-		}
+		// A member that an arrow follows sends a value, so it is not a body.
 		switch kindAt(tokens, i+3) {
-		case parser.ArcLexerLPAREN, parser.ArcLexerDOT:
+		case parser.ArcLexerLPAREN, parser.ArcLexerDOT,
+			parser.ArcLexerARROW, parser.ArcLexerTRANSITION:
 			continue
 		}
 		at = append(at, tokens[i+2].GetStop()+1)
 	}
 	return insertParens(src, at)
+}
+
+// startsFlowNode reports whether the token at i comes after an arrow or a routing key.
+func startsFlowNode(tokens []antlr.Token, i int) bool {
+	switch kindAt(tokens, i-1) {
+	case parser.ArcLexerARROW, parser.ArcLexerTRANSITION:
+		return true
+	case parser.ArcLexerCOLON:
+	default:
+		return false
+	}
+	switch kindAt(tokens, i-2) {
+	case parser.ArcLexerIDENTIFIER, parser.ArcLexerTRUE, parser.ArcLexerFALSE:
+	default:
+		return false
+	}
+	switch kindAt(tokens, i-3) {
+	case parser.ArcLexerLBRACE, parser.ArcLexerCOMMA:
+		return true
+	}
+	return false
 }
 
 // takesBody reports whether a name after a token of type t can use a stage or sequence.
