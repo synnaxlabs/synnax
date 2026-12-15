@@ -10,6 +10,7 @@
 import asyncio
 import threading
 import time
+from collections.abc import Callable
 from uuid import uuid4
 
 import pytest
@@ -21,7 +22,7 @@ from freighter import Context, Empty, Next
 from freighter.mock import MockUnaryClient
 from synnax.auth.client import _SessionCreateResponse
 from synnax.exceptions import create_registry
-from tests.loop import ticks_while
+from tests.loop import LoopResponse
 from tests.proxy import Proxy
 from tests.user import create_user
 
@@ -222,10 +223,9 @@ class TestAuthRetryLimit:
         assert len(login.requests) == 4
 
 
-def _slow_login(count: int) -> tuple[sy.auth.Client, MockUnaryClient]:
-    """Returns an auth client whose logins each block for half a second, and the
-    transport they go through.
-    """
+def _slow_login(
+    count: int, wait: Callable[[], None]
+) -> tuple[sy.auth.Client, MockUnaryClient]:
     session = sy.auth.Session(
         key=uuid4(),
         subject=sy.resource.ID(key=str(uuid4()), type="user"),
@@ -237,7 +237,7 @@ def _slow_login(count: int) -> tuple[sy.auth.Client, MockUnaryClient]:
     )
 
     def slow(ctx: Context, _next: Next) -> Context:
-        time.sleep(0.5)
+        wait()
         return _next(ctx)
 
     login.use(slow)
@@ -253,14 +253,15 @@ class TestAuthRenewal:
     @pytest.mark.asyncio
     async def test_async_login_keeps_loop_running(self) -> None:
         """Should keep the event loop running while the async middleware logs in."""
-        auth, _ = _slow_login(1)
+        response = LoopResponse()
+        auth, _ = _slow_login(1, response.request_and_wait)
 
         async def finish(ctx: Context) -> Context:
             return ctx
 
         ctx = Context(protocol="mock", target="/frame/stream", role="client")
-        _, ticks = await ticks_while(auth.async_middleware()(ctx, finish))
-        assert ticks > 10
+        await auth.async_middleware()(ctx, finish)
+        assert response.received
         assert ctx.params["Authorization"] == "Bearer abc"
 
     @pytest.mark.asyncio
@@ -268,7 +269,15 @@ class TestAuthRenewal:
         """Should keep the event loop running when an async request fails while
         another thread logs in.
         """
-        auth, login = _slow_login(1)
+        loop = asyncio.get_running_loop()
+        started = asyncio.Event()
+        response = LoopResponse()
+
+        def hold_login() -> None:
+            loop.call_soon_threadsafe(started.set)
+            response.wait()
+
+        auth, login = _slow_login(1, hold_login)
         auth.token = "old"
         auth.authenticated = True
         thread = threading.Thread(target=auth._log_in)
@@ -278,20 +287,22 @@ class TestAuthRenewal:
                 return ctx
             auth.authenticated = False
             thread.start()
-            while not auth._login_lock.locked():
-                await asyncio.sleep(0)
+            await asyncio.wait_for(started.wait(), timeout=5)
+            # Queue the reply before the error so the login holds the lock until
+            # the error handler yields to the event loop.
+            response.request()
             raise sy.ExpiredToken("expired")
 
         ctx = Context(protocol="mock", target="/frame/stream", role="client")
-        _, ticks = await ticks_while(auth.async_middleware()(ctx, expire_once))
+        await auth.async_middleware()(ctx, expire_once)
         thread.join()
-        assert ticks > 10
+        assert response.received
         assert len(login.requests) == 1
         assert ctx.params["Authorization"] == "Bearer abc"
 
     def test_concurrent_renewals_open_one_session(self) -> None:
         """Should log in once when several threads renew the token together."""
-        auth, login = _slow_login(8)
+        auth, login = _slow_login(8, lambda: time.sleep(0.5))
         client = MockUnaryClient(responses=[Empty()] * 8)
         client.use(auth.middleware())
         threads = [
