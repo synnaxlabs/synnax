@@ -418,8 +418,11 @@ func (c *keyEntry) publish() {
 }
 
 // overlaps returns the first pointer of c, in the durable view or the visible one, that
-// shares a stamp with [first, last], and false when there is none. It reads no segment
-// when the span of c misses, and every pointer of each segment whose span overlaps.
+// shares a stamp with [first, last], and false when there is none. In the visible view,
+// a pointer also holds the time after the pointer that it goes on with, as Channel.At
+// gives it, and overlaps then returns it with First at the start of that time. It reads
+// no segment when the span of c misses, and every pointer of each segment whose span
+// overlaps.
 func (c *keyEntry) overlaps(
 	first, last telem.TimeStamp,
 	durableView bool,
@@ -440,7 +443,25 @@ func (c *keyEntry) overlaps(
 			return p, true
 		}
 	}
-	return Pointer{}, false
+	if durableView {
+		return Pointer{}, false
+	}
+	i := after(c.order, last)
+	if i == 0 || i == len(c.order) {
+		return Pointer{}, false
+	}
+	prev, p := c.visible(c.order[i-1]), c.visible(c.order[i])
+	if prev.next() != p.Alignment {
+		return Pointer{}, false
+	}
+	p.First = prev.Last + 1
+	return p, true
+}
+
+// visible returns the visible pointer that r names.
+func (c *keyEntry) visible(r ref) Pointer {
+	i, _ := slices.BinarySearchFunc(c.segs, r.seg, byID)
+	return c.segs[i].vis.Pointers.At(int(r.ptr))
 }
 
 // occupied returns the first visible Range of c that shares a stamp with [first, last],
@@ -462,7 +483,7 @@ func (c *keyEntry) endingAt(a telem.Alignment, first telem.TimeStamp) (Pointer, 
 		return Pointer{}, false
 	}
 	ch := c.pub.Load()
-	for i := ch.after(first) - 1; i >= 0; i-- {
+	for i := after(ch.order, first) - 1; i >= 0; i-- {
 		// The time order of the pointers of one stretch is their sample order, so only
 		// the last one before first can end at a.
 		if _, p := ch.pointer(i); p.Alignment.DomainIndex() == a.DomainIndex() {
@@ -496,7 +517,7 @@ func grow(
 	from, to, samples uint32,
 ) (Pointer, bool) {
 	if p, ok := ptrs.Last(); ok {
-		if p.Alignment.AddSamples(p.Samples) == alignment && p.Offset+p.Length == from {
+		if p.next() == alignment && p.Offset+p.Length == from {
 			p.Last = last
 			p.Length += to - from
 			p.Samples += samples
