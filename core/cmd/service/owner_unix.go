@@ -115,10 +115,8 @@ func changer(dir string) (*owner, string, error) {
 			if err = w.own(st, w.at, true); err != nil {
 				return nil, "", err
 			}
-			if st.Uid == 0 {
-				if err = checkShared(w.at, info, dir); err != nil {
-					return nil, "", err
-				}
+			if err = checkShared(w.at, info, dir); err != nil {
+				return nil, "", err
 			}
 			return w.user, w.at, nil
 		}
@@ -215,18 +213,16 @@ func (w *way) enter(info fs.FileInfo, name string) error {
 	if err != nil && !missing {
 		return err
 	}
-	if fileStatus(info).Uid == 0 {
-		sh, err := shared(w.at, info)
-		if err != nil {
-			return err
+	sh, err := rootOwnedAndShared(w.at, info)
+	if err != nil {
+		return err
+	}
+	if sh {
+		if missing || info.Mode()&fs.ModeSticky == 0 {
+			return errShared(w.at, w.dir)
 		}
-		if sh {
-			if missing || info.Mode()&fs.ModeSticky == 0 {
-				return errShared(w.at, w.dir)
-			}
-			if err = w.own(fileStatus(entry), next, false); err != nil {
-				return err
-			}
+		if err = w.own(fileStatus(entry), next, false); err != nil {
+			return err
 		}
 	}
 	if missing {
@@ -256,15 +252,17 @@ func (w *way) follow(path string) error {
 	return nil
 }
 
-// shared reports whether users other than root and the owner of the directory info at
-// path can change the files in it: any user, the users of a group other than root's, or
-// a user or group that an ACL of it names.
-func shared(path string, info fs.FileInfo) (bool, error) {
+// rootOwnedAndShared reports whether root owns the directory and other users can
+// change files in it.
+func rootOwnedAndShared(path string, info fs.FileInfo) (bool, error) {
+	st := fileStatus(info)
+	if st.Uid != 0 {
+		return false, nil
+	}
 	perm := info.Mode().Perm()
 	if perm&0o002 != 0 {
 		return true, nil
 	}
-	st := fileStatus(info)
 	byACL, ok, err := aclShared(path, st)
 	if err != nil || byACL || ok {
 		return byACL, err
@@ -272,10 +270,8 @@ func shared(path string, info fs.FileInfo) (bool, error) {
 	return perm&0o020 != 0 && st.Gid != 0, nil
 }
 
-// checkShared returns errShared when shared reports the directory info at path in the
-// data directory dir.
 func checkShared(path string, info fs.FileInfo, dir string) error {
-	sh, err := shared(path, info)
+	sh, err := rootOwnedAndShared(path, info)
 	if err != nil || !sh {
 		return err
 	}
