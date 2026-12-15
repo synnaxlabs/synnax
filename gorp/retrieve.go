@@ -394,11 +394,10 @@ func (f *Filter[K, E]) matchEval(ctx Context, e E, key, value []byte) (bool, err
 	return f.eval(ctx, e, key, value)
 }
 
-// read decodes the entry at k into s, with the reader of s, and reports whether k has
-// an
-// entry and whether it passes the raw and eval filters. It does not check the filter's
-// keys. It decodes only an entry whose key starts with prefix and that passes the raw
-// filter.
+// read decodes the entry at k into s, with the reader of s. It reports whether k has an
+// entry, and whether that entry passes the raw and eval filters. It does not check the
+// filter's keys. It decodes only an entry whose key starts with prefix and that passes
+// the raw filter.
 func (f *Filter[K, E]) read(
 	ctx Context,
 	k K,

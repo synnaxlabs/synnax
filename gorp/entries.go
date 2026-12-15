@@ -169,8 +169,7 @@ func (e *Entries[K, E]) ensureCap(n int) {
 	}
 }
 
-// mustBePointer panics when E is not a pointer type. Each table of a pointer type
-// shares
+// mustBePointer panics when E is not a pointer type. All tables of pointer types share
 // one compiled copy of the Gorp code, so a value type is a programming fault.
 func mustBePointer[E any]() {
 	if t := reflect.TypeFor[E](); t.Kind() != reflect.Pointer {
