@@ -11,6 +11,10 @@
 # category main has. A pull request uploads an empty analysis for each language whose
 # inputs it does not change. Every other run scans all languages. A changed category
 # orphans the alerts filed under the old one.
+#
+# GitHub moves a pull request to main when its parent merges, and sends only an edited
+# event. An edit that keeps the base, such as a new body, skips every job. Its gate job
+# takes another name, because a skipped required check counts as passed.
 
 name: CodeQL
 
@@ -19,18 +23,21 @@ on:
     branches: [main, release/**]
   pull_request:
     branches: [main, release/**]
+    types: [opened, synchronize, reopened, edited]
   merge_group:
   schedule:
     - cron: "0 6 * * 1" # 6am UTC on Monday
   workflow_dispatch:
 
-# A new push to a pull request cancels the scan it replaces. Pushes to a branch scan one
+# A new push to a pull request, or a new base, cancels the scan it replaces. An edit that
+# keeps the base gets its own group, so it cancels nothing. Pushes to a branch scan one
 # at a time, and a newer push replaces the one that waits, so a burst of merges scans
 # only the first and last commit.
 concurrency:
   group:
-    codeql-${{ github.event.pull_request.number || github.event_name == 'push' &&
-    github.ref || github.run_id }}
+    codeql-${{ (github.event.action != 'edited' || github.event.changes.base) &&
+    (github.event.pull_request.number || github.event_name == 'push' && github.ref) ||
+    github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -39,7 +46,9 @@ permissions:
 jobs:
   changes:
     name: Changes
-    if: github.event_name == 'pull_request'
+    if:
+      github.event_name == 'pull_request' && (github.event.action != 'edited' ||
+      github.event.changes.base)
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -83,7 +92,7 @@ jobs:
     needs: changes
     if:
       ${{ !cancelled() && needs.changes.result != 'failure' && github.event_name !=
-      'merge_group' }}
+      'merge_group' && (github.event.action != 'edited' || github.event.changes.base) }}
     runs-on: ubuntu-latest
     permissions:
       actions: read
@@ -149,9 +158,9 @@ jobs:
     name: Wake the shepherd
     needs: [analyze, gate]
     if:
-      ${{ !cancelled() && github.event_name == 'pull_request' &&
-      github.event.pull_request.head.repo.full_name == github.repository && github.actor
-      != 'dependabot[bot]' }}
+      ${{ !cancelled() && needs.gate.result != 'skipped' && github.event_name ==
+      'pull_request' && github.event.pull_request.head.repo.full_name ==
+      github.repository && github.actor != 'dependabot[bot]' }}
     runs-on: ubuntu-latest
     permissions:
       actions: write
@@ -207,11 +216,13 @@ jobs:
   # gate fails on each alert open on the pull request that is not open on its base. A
   # merge group passes, because each of its pull requests passed.
   gate:
-    name: CodeQL gate
+    name:
+      CodeQL gate${{ github.event.action == 'edited' && !github.event.changes.base && '
+      (same base)' || '' }}
     needs: analyze
     if:
-      ${{ !cancelled() && (github.event_name == 'pull_request' || github.event_name ==
-      'merge_group') }}
+      ${{ !cancelled() && (github.event.action != 'edited' || github.event.changes.base)
+      && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
