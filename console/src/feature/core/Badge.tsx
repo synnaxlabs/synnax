@@ -15,6 +15,7 @@ import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Divider } from "@synnaxlabs/lyra/divider";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
+import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { Synnax, User as PUser } from "@synnaxlabs/pluto";
@@ -45,9 +46,9 @@ const Summary = ({ status }: SummaryProps): ReactElement => {
         {name}
       </Text.Text>
       {primitive.isNonZero(description) && (
-        <Text.Text level="small" color={9}>
+        <Status.Description level="small" color={9}>
           {description}
-        </Text.Text>
+        </Status.Description>
       )}
     </Flex.Box>
   );
