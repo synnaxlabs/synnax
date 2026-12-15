@@ -17,9 +17,9 @@
 # agent/needs-human label, and an agent in AGENT_LOGINS (a JSON array) opened it or it
 # has the agent/autofix label. A branch of Agent - Issue always needs that label: its
 # code comes from the text of a stranger, and the agent that checks it out can write to
-# GitHub, so a person reads the code first. With a sha, a head that moved skips. An attempt is a
-# GitHub Actions comment holding "<!-- agent:<kind> -->", counted from the last removal
-# of the agent/needs-human label.
+# GitHub, so a person reads the code first. With a sha, a head that moved skips. An
+# attempt is a GitHub Actions comment holding "<!-- agent:<kind> -->", counted from the
+# last removal of the agent/needs-human label.
 
 set -euo pipefail
 

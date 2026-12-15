@@ -122,14 +122,16 @@ jobs:
           BOT: ${{ steps.app.outputs.app-slug }}[bot]
           BLOB_READ_WRITE_TOKEN: ${{ secrets.BLOB_READ_WRITE_TOKEN }}
           ISSUE: ${{ github.event.issue.number }}
+          RESULT: ${{ needs.agent.result }}
           PYTHONPATH: scripts
           RUN_URL:
             ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{
             github.run_id }}
         run: |
-          python3 .github/scripts/issue_deliver.py "$RUNNER_TEMP/handoff" \
-            --issue "$ISSUE" --run-url "$RUN_URL" \
-            --branch "agent/issue-$ISSUE-$GITHUB_RUN_ID"
+          args=(--issue "$ISSUE" --run-url "$RUN_URL")
+          args+=(--branch "agent/issue-$ISSUE-$GITHUB_RUN_ID")
+          if [ "$RESULT" = failure ]; then args+=(--failed); fi
+          python3 .github/scripts/issue_deliver.py "$RUNNER_TEMP/handoff" "${args[@]}"
 
   relay-failure:
     name: Relay the failure

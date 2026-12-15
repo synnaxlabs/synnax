@@ -17,7 +17,8 @@ nothing that the agent wrote. From the checkout that the agent started on, it ap
 change.patch, pushes it as one commit to the branch, and opens a review/human pull
 request with title.txt, body.md, and images/. The agent writes title.txt last, so with
 no title there is no pull request, and the issue gets comment.md instead. It opens no
-pull request for a change to PROTECTED.
+pull request for a change to PROTECTED. With --failed, for an agent job that failed, it
+delivers only finished work, since Agent - Requeue can run that job again.
 
 The branch name ends in a hash of the change, so a rerun finds the branch and the pull
 request of an attempt that failed halfway.
@@ -96,8 +97,10 @@ def deliver(
     run_url: str,
     bot: str,
     store: Store,
+    failed: bool = False,
 ) -> str:
-    """Opens the pull request, or comments on the issue, and returns its address."""
+    """Opens the pull request, or comments on the issue, and returns its address. The
+    address is empty when failed and the agent finished nothing."""
 
     def post(path: str, body: dict[str, Any], *, jq: str = ".html_url") -> str:
         with tempfile.NamedTemporaryFile("w", suffix=".json") as f:
@@ -114,9 +117,11 @@ def deliver(
     patch = handoff / "change.patch"
     paths = apply(patch) if title else []
     if not paths:
+        text = read(handoff / "comment.md")
+        if failed and not text:
+            return ""
         return comment(
-            read(handoff / "comment.md")
-            or "The agent ended with no finished change and no comment."
+            text or "The agent ended with no finished change and no comment."
         )
     protected = [path for path in paths if path.startswith(PROTECTED)]
     if protected:
@@ -152,6 +157,7 @@ def main() -> None:
     parser.add_argument("--issue", type=int, required=True)
     parser.add_argument("--run-url", required=True)
     parser.add_argument("--branch", required=True)
+    parser.add_argument("--failed", action="store_true")
     args = parser.parse_args()
     token = os.environ["BLOB_READ_WRITE_TOKEN"]
     url = deliver(
@@ -161,9 +167,10 @@ def main() -> None:
         branch=args.branch,
         run_url=args.run_url,
         bot=os.environ["BOT"],
+        failed=args.failed,
         store=lambda paths: upload(paths, prefix="agent", token=token, api=BLOB_API),
     )
-    print(url)
+    print(url or "The agent job failed and finished no work.")
 
 
 if __name__ == "__main__":

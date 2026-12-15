@@ -90,7 +90,7 @@ class Job:
         (self.handoff / "change.patch").write_text(patch)
         git(self.checkout, "reset", "-q", "--hard")
 
-    def run(self) -> str:
+    def run(self, *, failed: bool = False) -> str:
         return deliver(
             self.handoff,
             repo=REPO,
@@ -98,6 +98,7 @@ class Job:
             branch=BRANCH,
             run_url=RUN_URL,
             bot=BOT,
+            failed=failed,
             store=lambda paths: [f"https://blob/{p.name}" for p in paths],
         )
 
@@ -172,6 +173,21 @@ class TestComment:
         assert job.run() == "https://comment"
         assert job.comments == [f"{DONE}\nFixed on main.\n\n[Run]({RUN_URL})"]
         assert job.pulls == []
+
+    def test_should_say_nothing_when_a_failed_agent_finished_nothing(
+        self, job: Job
+    ) -> None:
+        job.change("plot.ts", title="")
+        assert job.run(failed=True) == ""
+        assert job.comments == []
+        assert job.branches == []
+
+    def test_should_deliver_what_a_failed_agent_finished(self, job: Job) -> None:
+        (job.handoff / "comment.md").write_text("Fixed on main.")
+        assert job.run(failed=True) == "https://comment"
+        (job.handoff / "comment.md").unlink()
+        job.change("plot.ts")
+        assert job.run(failed=True) == "https://pull"
 
     def test_should_not_deliver_a_change_with_no_title(self, job: Job) -> None:
         job.change("plot.ts", title="")
