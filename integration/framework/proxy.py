@@ -70,8 +70,8 @@ class SeverableProxy:
                 live = not self._severed
                 if live:
                     self._sockets.add(downstream)
-            # A sever took its snapshot before this socket was registered, so
-            # nothing else will ever close it.
+            # A sever took its snapshot before this socket was registered, so nothing
+            # else will ever close it.
             if not live:
                 self._drop(downstream)
                 continue

@@ -117,6 +117,11 @@ const selectSelectedSymbolGroup = (params: KeyedSelectorParams): string =>
 
 export const useSelectSelectedSymbolGroup = createSelector(selectSelectedSymbolGroup);
 
+const selectSymbolSet = (params: KeyedSelectorParams): Schematic.Node.SymbolSet =>
+  selectToolbar(params).symbolSet;
+
+export const useSelectSymbolSet = createSelector(selectSymbolSet);
+
 const selectPropertiesTab = (
   params: KeyedSelectorParams,
 ): Properties.TabKey | undefined => selectToolbar(params).propertiesTab;

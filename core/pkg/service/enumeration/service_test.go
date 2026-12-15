@@ -19,7 +19,6 @@ import (
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
-	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	xcolor "github.com/synnaxlabs/x/color"
 	"github.com/synnaxlabs/x/encoding/orc"
@@ -117,10 +116,7 @@ var _ = Describe("Service", func() {
 		It("Should drop a named color the Core lacks and keep a held one", func(
 			ctx SpecContext,
 		) {
-			groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{
-				DB:        db,
-				NameRules: channeltestutil.NameRules(),
-			}))
+			groups := channeltestutil.OpenGroups(ctx, db)
 			colors := MustOpen(
 				color.OpenService(ctx, color.ServiceConfig{DB: db, Group: groups}),
 			)

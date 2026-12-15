@@ -29,13 +29,19 @@ var _ = Describe("Extend share check", func() {
 		w := MustSucceed(s.OpenWriter(context.Background(), clockWriter(0, false, 5)))
 		id := MustSucceed(w.NewSegment(5))
 		n := MustSucceed(w.NewAlignment())
-		Expect(w.Commit(commit(1, n, 0, 10, 10, slot(id, 8)))).To(Succeed())
+		Expect(
+			w.Commit(nil, commit(1, n, 0, 10, 10, slot(id, 8))),
+		).Error().
+			To(Succeed())
 		held := s.Channel(5)
 		want := pointerList(segments(held)[0].Pointers)
 		Expect(want).To(HaveLen(1))
 		// The alignment and the stream range follow the last pointer, so the commit
 		// extends it.
-		Expect(w.Commit(commit(1, n, 1, 11, 11, slot(id, 16)))).To(Succeed())
+		Expect(
+			w.Commit(nil, commit(1, n, 1, 11, 11, slot(id, 16))),
+		).Error().
+			To(Succeed())
 		Expect(pointerList(segments(held)[0].Pointers)).To(Equal(want))
 		ptrs := pointerList(segments(s.Channel(5))[0].Pointers)
 		Expect(ptrs).To(HaveLen(1))

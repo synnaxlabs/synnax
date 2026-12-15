@@ -29,5 +29,5 @@ func New() kv.DB {
 	return pebblekv.Wrap(lo.Must(pebble.Open("", &pebble.Options{
 		FS:     vfs.NewMem(),
 		Logger: logger,
-	})), logger)
+	})), pebblekv.Config{Logger: logger})
 }

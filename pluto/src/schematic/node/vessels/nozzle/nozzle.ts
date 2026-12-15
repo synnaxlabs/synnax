@@ -74,11 +74,12 @@ const STUB = 12;
  * pipe holds it. */
 export const BLIND: Handle.Tube = { width: 10, wall: 1.5 };
 
-/** Flange is the flange of a nozzle, drawn in the frame that transform sets. */
-export interface Flange extends Part.Flange {
-  /** transform is the SVG transform from the flange's frame, in screen pixels along the
-   * pipe and across it, to the vessel's drawing. */
-  transform: string;
+/** Flange is the flange of a nozzle, in the units of the vessel's drawing. */
+export interface Flange {
+  /** rings are the two rings. Fill them in the vessel's color. */
+  rings: Part.Placed;
+  /** seam is the gap between the rings. Fill it with the ground. */
+  seam: Part.Placed;
 }
 
 /**
@@ -98,7 +99,7 @@ export interface Opening {
   /** covers are where the vessel wall opens across the pipe, where the fillets replace
    * the pipe walls, and the bore of the neck. Cut them from the wall. Outside what the
    * vessel holds, fill them with the ground, then with the vessel's fill. */
-  covers: string[];
+  covers: Part.Placed[];
   /** fillets are the two curves that join the pipe walls to the vessel wall. Stroke
    * them in the vessel's color. */
   fillets: string;
@@ -256,9 +257,11 @@ export const opening = (
           `M${pt(P(side * sp, from))}L${pt(P(side * sp, top))}`,
       )
       .join("");
-  const k = 1 / scale;
-  const axes = [out.x * k, out.y * k, across.x * k, across.y * k, at.x, at.y];
-  const transform = `matrix(${axes.map(round).join(" ")})`;
+  // Covers of many openings join into few paths, so each holds the box it fills.
+  const placed = covers.map((d) => ({
+    d,
+    box: Part.bounds(d, { perPixel: 1 / scale }),
+  }));
   const stub =
     nozzle?.blind === true
       ? {
@@ -266,13 +269,21 @@ export const opening = (
           width: tube.width + (flanged ? 2 * Part.OUT : 0),
         }
       : undefined;
-  if (!flanged) return { covers, fillets, necks, start, stub };
+  if (!flanged) return { covers: placed, fillets, necks, start, stub };
+  // The flange's frame runs in screen pixels along the pipe and across it.
+  const k = 1 / scale;
+  const f: Part.Frame = {
+    origin: { x: round(at.x), y: round(at.y) },
+    along: { x: round(out.x * k), y: round(out.y * k) },
+    across: { x: round(across.x * k), y: round(across.y * k) },
+  };
+  const { rings, seam } = Part.flange(face * scale, tube.width / 2);
   return {
-    covers,
+    covers: placed,
     fillets,
     necks,
     start,
     stub,
-    flange: { ...Part.flange(face * scale, tube.width / 2), transform },
+    flange: { rings: Part.place(rings.join(""), f), seam: Part.place(seam, f) },
   };
 };

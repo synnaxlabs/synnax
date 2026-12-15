@@ -62,7 +62,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/synnax/pkg/storage"
-	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/confluence"
 	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/control"
@@ -133,13 +132,12 @@ var (
 
 var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
-	st := DeferClose(storagetestutil.OpenLayer(GinkgoT().Context()))
 	faultyFS = fstestutil.WrapFaultyFS(xfs.NewMem())
 	storageTS = DeferClose(MustSucceed(
 		cesium.Open(ctx, "", cesium.WithFS(faultyFS)),
 	))
 	StartRun(storageTS.Run)
-	hookedKV = hookkv.Wrap(st.KV)
+	hookedKV = DeferClose(hookkv.New())
 	hookedDB := gorp.Wrap(hookedKV)
 	StartRun(hookedDB.Run)
 	node := testutil.NewNode(ctx, distribution.LayerConfig{
@@ -1343,6 +1341,71 @@ var _ = Describe("Task", func() {
 				Expect(stat.Message).To(Equal("Failed to stop task"))
 				Expect(stat.Description).To(named(idx, out))
 			},
+		)
+
+		DescribeTable("Should stop a program that writes more timestamps to an index "+
+			"than samples to its channel, and name the channel",
+			func(ctx SpecContext, program string) {
+				srcIdx, src := createIndexed(ctx, "flow_named_src")
+				outIdx, out := createIndexed(ctx, "flow_named_out")
+				svcTask := task.Task{
+					Key:    uuid.New(),
+					Name:   "test-flow-named-index",
+					Type:   arctask.Type,
+					Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
+				}
+				createTask(ctx, svcTask)
+				prog := arc.Text{Raw: strings.NewReplacer(
+					"SRC_TIME", srcIdx.Name,
+					"SRC", src.Name,
+					"OUT_TIME", outIdx.Name,
+					"OUT", out.Name,
+				).Replace(program)}
+				t := MustSucceed(newTextFactory(ctx, prog).
+					ConfigureTask(ctx, svcTask, "cmd-1"))
+				Expect(t.Exec(ctx, task.Command{Type: "start", Key: "cmd-start"})).
+					To(Succeed())
+				const refused = "frame must have the same length for all series"
+				DeferCleanup(func() {
+					Expect(t.Stop()).To(MatchError(ContainSubstring(refused)))
+				})
+				// A time later than now makes the flush sort the index.
+				stamp := telem.Now().Add(telem.Hour)
+				keys := []channel.Key{srcIdx.Key(), src.Key()}
+				w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+					Keys:           keys,
+					Start:          stamp,
+					ControlSubject: testSubject,
+				}))
+				Expect(w.Write(frame.NewMulti(keys, []telem.Series{
+					telem.NewSeriesV(stamp),
+					telem.NewSeriesV[uint8](1),
+				}))).To(BeTrue())
+				Expect(w.Close()).To(Succeed())
+				Eventually(func(g Gomega) {
+					stat := retrieve(ctx, svcTask)
+					g.Expect(stat.Message).To(Equal("Failed to write channel data"))
+					g.Expect(stat.Description).To(SatisfyAll(
+						Or(
+							HavePrefix(fmt.Sprintf("channel %q: ", outIdx.Name)),
+							HavePrefix(fmt.Sprintf("channel %q: ", out.Name)),
+						),
+						ContainSubstring(refused),
+					))
+				}).Should(Succeed())
+				values, stamps := readStored(ctx, outIdx, out)
+				Expect(values).To(BeEmpty())
+				Expect(stamps).To(BeEmpty())
+			},
+			Entry("no flow write",
+				"func f() {x u8} {\n    OUT_TIME = SRC_TIME + 5\n    OUT = x\n}\n"+
+					"SRC -> f()\n"),
+			Entry("a flow write, function line first",
+				"func vent() {\n    OUT_TIME = SRC_TIME + 5\n    OUT = 2\n}\n"+
+					"SRC -> vent()\nSRC -> OUT\n"),
+			Entry("a flow write, flow line first",
+				"func vent() {\n    OUT_TIME = SRC_TIME + 5\n    OUT = 2\n}\n"+
+					"SRC -> OUT\nSRC -> vent()\n"),
 		)
 
 		It("Should name the channel of a storage error that an exit returns",
@@ -5238,10 +5301,7 @@ var _ = Describe("Task", func() {
 					_, err := calcSvc.NewWriter(tx).Apply(
 						ctx,
 						record.Key,
-						calculation.NewSetAction(calculation.SetPayload{
-							Path:  []string{"expression"},
-							Value: "return " + input.Name,
-						}),
+						calculation.NewSetExpressionAction(calculation.SetExpressionPayload{Expression: "return " + input.Name}),
 					)
 					return err
 				})).To(Succeed())

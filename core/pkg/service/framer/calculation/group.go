@@ -67,7 +67,7 @@ func (c groupConfig) Override(other groupConfig) groupConfig {
 }
 
 func (c groupConfig) Validate() error {
-	v := validate.New("calculation.group.config")
+	v := validate.New()
 	v.NotNil("framer", c.framer)
 	v.NotNil("writer", c.writer)
 	v.NotEmptySlice("calculators", c.calculators)

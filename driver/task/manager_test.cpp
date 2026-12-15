@@ -6265,4 +6265,13 @@ TEST(RackWarningTest, ShowsUntilItClears) {
     });
     ASSERT_TRUE(ctx.rack_warning().empty());
 }
+
+/// @brief it should run one worker when the config sets a negative worker count.
+TEST(ManagerConfigTest, ClampNegativeWorkerCount) {
+    ManagerConfig cfg;
+    x::json::Parser parser(x::json::json{{"worker_count", -1}});
+    cfg.override(parser);
+    ASSERT_NIL(parser.error());
+    ASSERT_EQ(cfg.worker_count, 1);
+}
 }

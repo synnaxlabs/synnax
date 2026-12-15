@@ -76,7 +76,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("api.auth.password")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("auth", c.Auth)
 	v.NotNil("password", c.Password)

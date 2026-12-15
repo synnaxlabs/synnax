@@ -86,12 +86,13 @@ var _ = Describe("Calculation access breaker", func() {
 			)
 			Expect(dispatch(AuthedCtx(ctx, u), apicalculation.DispatchRequest{
 				Key: c.Key,
-				Actions: []calculation.Action{calculation.NewSetAction(
-					calculation.SetPayload{
-						Path:  []string{"expression"},
-						Value: "return " + hidden.Name,
-					},
-				)},
+				Actions: []calculation.Action{
+					calculation.NewSetExpressionAction(
+						calculation.SetExpressionPayload{
+							Expression: "return " + hidden.Name,
+						},
+					),
+				},
 			})).Error().To(MatchError(access.ErrDenied))
 		},
 	)

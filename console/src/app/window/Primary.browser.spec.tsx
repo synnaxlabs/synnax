@@ -39,6 +39,7 @@ import { Settings } from "@/app/settings";
 import { Window } from "@/app/window";
 import { Session } from "@/session";
 import {
+  clickAndSettle,
   type ConsolePreloadedState,
   createConsoleWrapper,
   installPortalRoot,
@@ -254,7 +255,7 @@ describe("Window in the main window", () => {
       await waitFor(() => expect(enabled("Import components")).toBe(true));
       expect(enabled("Open settings")).toBe(true);
       expect(enabled("Change color theme")).toBe(true);
-      act(() => item(created(), "Open settings").click?.());
+      await act(async () => item(created(), "Open settings").click?.());
       expect(await screen.findByRole("menuitem", { name: "Appearance" })).toBeTruthy();
       act(() => press("U"));
       expect(await screen.findByText("Color theme")).toBeTruthy();
@@ -297,7 +298,7 @@ describe("Window in the main window", () => {
       );
       expect(await screen.findByText("No panels open")).toBeTruthy();
       act(toggleSheet);
-      fireEvent.click(await screen.findByText("Change keys"));
+      await clickAndSettle("Change keys");
       expect(
         await screen.findByRole("heading", { name: "Keyboard shortcuts" }),
       ).toBeTruthy();

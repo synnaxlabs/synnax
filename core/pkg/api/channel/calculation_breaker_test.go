@@ -125,10 +125,11 @@ var _ = Describe("Calculation records breaker", func() {
 				_, err := layer.Calculation.NewWriter(tx).Apply(
 					ctx,
 					rec.Key,
-					calculation.NewSetAction(calculation.SetPayload{
-						Path:  []string{"expression"},
-						Value: edited,
-					}),
+					calculation.NewSetExpressionAction(
+						calculation.SetExpressionPayload{
+							Expression: edited,
+						},
+					),
 				)
 				return err
 			})).To(Succeed())

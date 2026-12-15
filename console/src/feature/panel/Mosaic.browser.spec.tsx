@@ -18,6 +18,7 @@ import { Drift } from "@synnaxlabs/drift";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
+import { dropHighlight } from "@synnaxlabs/lyra/styletest";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Panel as PPanel } from "@synnaxlabs/pluto";
 import { uuid } from "@synnaxlabs/x";
@@ -248,8 +249,12 @@ describe("Panel.Mosaic keep-alive", () => {
       { wrapper },
     );
     await screen.findByText("No panels open");
-    startFileDrag();
-    fireFileDrop(getBySelector(document, ".console-mosaic--empty"), [
+    const empty = getBySelector<HTMLElement>(document, ".console-mosaic--empty");
+    act(() => startFileDrag());
+    await waitFor(() => expect(dropHighlight(empty)).toBe("light"));
+    fireEvent.dragEnter(empty);
+    await waitFor(() => expect(dropHighlight(empty)).toBe("strong"));
+    fireFileDrop(empty, [
       fakeFileEntry(createJSONFile("widget.json", { type: "log" })),
     ]);
     await waitFor(() => expect(onFileDrop).toHaveBeenCalledTimes(1));

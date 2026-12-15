@@ -29,10 +29,9 @@ const canDropLayer = Haul.canDropOfType(HAUL_TYPE);
 /** ITEM_CLASS marks an item of the layers. */
 export const ITEM_CLASS = CSS.BE("schematic-layers", "item");
 
-const DROP_CLASSES: Record<Zone, string> = {
+const DROP_CLASSES: Record<Exclude<Zone, "inside">, string> = {
   before: CSS.BEM("schematic-layers", "item", "drop-before"),
   after: CSS.BEM("schematic-layers", "item", "drop-after"),
-  inside: CSS.BEM("schematic-layers", "item", "drop-inside"),
 };
 
 /** Actions are what an item of the layers asks of the panel. */
@@ -107,6 +106,7 @@ export const Item = (props: Tree.ItemRenderProps<string>): ReactElement | null =
     e.stopPropagation();
     lock.set([itemKey], !locked);
   };
+  const dropZone = over && dragging && droppable ? zone : null;
   return (
     <Tree.Item
       {...props}
@@ -115,8 +115,9 @@ export const Item = (props: Tree.ItemRenderProps<string>): ReactElement | null =
       className={CSS.cls(
         ITEM_CLASS,
         locked && CSS.BEM("schematic-layers", "item", "locked"),
-        over && dragging && droppable && zone != null && DROP_CLASSES[zone],
+        dropZone != null && dropZone !== "inside" && DROP_CLASSES[dropZone],
       )}
+      draggingOver={dropZone === "inside"}
       draggable={movable && !pinned}
       onDragStart={(e: DragEvent) => actions.drag(itemKey, e)}
       onDragEnd={actions.dragEnd}
