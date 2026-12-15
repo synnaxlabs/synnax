@@ -62,7 +62,7 @@ def parser() -> argparse.ArgumentParser:
         description=(
             "Prompts for the address and credentials of a Core, creates an API key, "
             "and saves the key and the address. Does not prompt for the options that "
-            "you give. With --api-key-stdin, it prompts for nothing and saves your key."
+            "you give. With --api-key-stdin, it reads your key and saves it."
         ),
     )
     login.add_argument("--host", help="The host of the Core.")

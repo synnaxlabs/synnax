@@ -8,6 +8,7 @@
 #  included in the file licenses/APL.txt.
 
 from typing import Any, Protocol
+from uuid import UUID
 
 from keyring.errors import InitError, KeyringLocked, NoKeyringError, PasswordDeleteError
 from pydantic import BaseModel
@@ -22,12 +23,12 @@ class Cluster(BaseModel):
     """A saved login.
 
     :param options: The connection options, with the API key.
-    :param api_key_provided: Whether the user gave the API key. When False, the login
-        created it.
+    :param created_api_key_id: The id of the API key that the login created. None when
+        the user gave the key, or when Synnax 0.62 or older saved the login.
     """
 
     options: Options
-    api_key_provided: bool = False
+    created_api_key_id: UUID | None = None
 
 
 class Keyring(Protocol):
@@ -115,7 +116,7 @@ class Clusters:
                     ca_cert=opts.get("ca_cert"),
                     api_key=api_key,
                 ),
-                api_key_provided=stored.get("api_key_provided", False),
+                created_api_key_id=stored.get("created_api_key_id"),
             )
         pwd = self.keyring.get_password(_PASSWORD_SERVICE, key) or ""
         return Cluster(options=Options(**opts, password=pwd))
@@ -133,7 +134,7 @@ class Clusters:
 
     def _set(self, c: Cluster, key: str) -> None:
         prev = self.internal.get(f"clusters.{key}.options")
-        p = c.model_dump(exclude={"options": {"username", "password"}})
+        p = c.model_dump(mode="json", exclude={"options": {"username", "password"}})
         # For readers of Synnax 0.62, which read only secure. Drop it with 0.62 support.
         p["options"]["secure"] = not c.options.insecure
         entry = _api_key_entry(key, c.options.host, c.options.port)

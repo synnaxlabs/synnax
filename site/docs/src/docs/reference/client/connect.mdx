@@ -307,13 +307,14 @@ sy login --host core.example.com --ca-cert ./ca.crt --api-key-stdin < key.txt
 | `--api-key-stdin` | Log in with the API key on standard input, and save it. Requires `--host`. |
 
 There is no flag for the key itself, because other users of the computer can see the
-arguments of a command. In a terminal, `--api-key-stdin` asks for the key and does not
-show it.
+arguments of a command. The file must be UTF-8 text. In a terminal, `--api-key-stdin`
+asks for the key and does not show it.
 
 The command saves your key and creates no new one. It never deletes your key from the
 Core, not even when a later `sy login` replaces it. When your key replaces a key of the
 same user that an earlier `sy login` created, the command deletes the earlier key from
-the Core.
+the Core. It keeps a key that `sy login` of Synnax 0.62 or older saved. Delete that key
+in the Console.
 
 Without `--api-key-stdin`, the command asks for each value that you do not give. When
 the input ends before an answer, it names the missing value and exits with code 1. A

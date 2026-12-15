@@ -19,8 +19,10 @@ from synnax.exceptions import ConfigurationError
 
 def _read_api_key(prompt: Prompt) -> str:
     # A terminal would echo the key, so a person gets a masked prompt.
-    key = prompt.secret("API key") if sys.stdin.isatty() else sys.stdin.read()
-    return key.strip()
+    if sys.stdin.isatty():
+        return prompt.secret("API key").strip()
+    # Windows editors can start the file with a byte order mark.
+    return sys.stdin.buffer.read().decode("utf-8-sig").strip()
 
 
 def log_in(given: PartialOptions | None = None, *, api_key_stdin: bool = False) -> bool:
@@ -28,8 +30,8 @@ def log_in(given: PartialOptions | None = None, *, api_key_stdin: bool = False) 
 
     :param given: The connection parameters that need no prompt.
     :param api_key_stdin: Whether to log in with an API key from standard input, and
-        save that key, instead of creating one. The login then prompts for no
-        connection parameter, and given must hold the host.
+        save that key, instead of creating one. In a terminal, a masked prompt reads
+        the key. The login asks for nothing else, so given must hold the host.
     :returns: Whether the login succeeded.
     """
     given = PartialOptions() if given is None else given.copy()
@@ -44,7 +46,11 @@ def log_in(given: PartialOptions | None = None, *, api_key_stdin: bool = False) 
         prompt.error(str(e))
         return False
     if api_key_stdin:
-        api_key = _read_api_key(prompt)
+        try:
+            api_key = _read_api_key(prompt)
+        except UnicodeDecodeError:
+            prompt.error("The API key on standard input is not UTF-8 text.")
+            return False
         if not api_key:
             prompt.error("No API key on standard input.")
             return False

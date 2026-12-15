@@ -58,9 +58,9 @@ def _save_api_key(
     """Saves opts with an API key in place of the username and password. The key is the
     one in opts, or else a new one for the logged-in user, as long-lived as the Core
     allows. Deletes a new key when it is not saved. Once the key is saved, deletes the
-    key it replaces when an earlier login created it and the same account on the same
-    Core owns it. Warns when that last deletion fails, because the login has succeeded.
-    Never deletes a key that the user gave.
+    key it replaces when the saved login records that it created that key, and the same
+    account on the same Core owns it. Warns when that last deletion fails, because the
+    login has succeeded.
     """
     previous = clusters.get()
     token, created = opts.api_key, None
@@ -76,7 +76,7 @@ def _save_api_key(
             ca_cert=opts.ca_cert,
             api_key=token,
         ),
-        api_key_provided=created is None,
+        created_api_key_id=None if created is None else created.key,
     )
     try:
         clusters.set(cluster)
@@ -94,12 +94,15 @@ def _save_api_key(
         raise
     if (
         previous is None
-        or previous.api_key_provided
+        or previous.created_api_key_id is None
         or previous.options.api_key in ("", token)
         or (previous.options.host, previous.options.port) != (opts.host, opts.port)
     ):
         return
     previous_key = api_key_id(previous.options.api_key)
+    # The config file and the keychain can hold halves of two logins that overlapped.
+    if previous_key != previous.created_api_key_id:
+        return
     try:
         # A key another account saved is not ours to delete.
         if any(k.key == previous_key for k in client.auth.api_keys.retrieve()):
@@ -151,7 +154,7 @@ def log_in(
     login fails.
 
     :param given: The connection parameters that need no prompt. With an api_key, the
-        login prompts for nothing and saves that key, so given must hold the host.
+        login asks no question and saves that key, so given must hold the host.
     :returns: Whether the login succeeded.
     """
     given = PartialOptions() if given is None else given

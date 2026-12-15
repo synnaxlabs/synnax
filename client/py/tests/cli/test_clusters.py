@@ -138,26 +138,31 @@ class TestClustersConfig:
         assert got is not None
         assert got.options == Options(host="h", port=1, api_key="syk_secret")
 
-    @pytest.mark.parametrize("provided", [True, False])
-    def test_set_saves_who_made_the_key(
-        self, clusters: Clusters, provided: bool
+    @pytest.mark.parametrize("created", [uuid4(), None])
+    def test_set_saves_the_created_key_id(
+        self, clusters: Clusters, tmp_path: Path, created: UUID | None
     ) -> None:
-        """Should return whether the user gave the saved key."""
-        opts = Options(host="h", port=1, api_key="syk_k")
-        clusters.set(Cluster(options=opts, api_key_provided=provided))
-        assert clusters.get() == Cluster(options=opts, api_key_provided=provided)
+        """Should read back the id of the key that the login created from disk."""
+        cluster = Cluster(
+            options=Options(host="h", port=1, api_key="syk_k"),
+            created_api_key_id=created,
+        )
+        clusters.set(cluster)
+        reloaded = Clusters(File(config_dir=tmp_path), clusters.keyring)
+        assert reloaded.get() == cluster
 
-    def test_get_a_login_with_no_record_of_who_made_the_key(
+    def test_get_a_login_with_no_created_key_id(
         self, clusters: Clusters, keyring: MemoryKeyring
     ) -> None:
-        """Should treat the key of a login that an older CLI saved as created by it."""
+        """Should read a login that Synnax 0.62 saved, with no created key."""
         clusters.internal.set(
             "clusters.default", {"options": {"host": "h", "port": 1, "insecure": True}}
         )
         keyring.set_password("synnax.api_key", "default@h:1", "syk_k")
         saved = clusters.get()
         assert saved is not None
-        assert not saved.api_key_provided
+        assert saved.options.api_key == "syk_k"
+        assert saved.created_api_key_id is None
 
     def test_set_deletes_password(
         self, clusters: Clusters, keyring: MemoryKeyring
@@ -366,6 +371,45 @@ class TestLogin:
         user = Scripted()
         assert not connect.log_in(user.prompt, clusters, given)
         assert user.err.getvalue().startswith("Cannot save the API key:")
+        assert key.key in {k.key for k in client.auth.api_keys.retrieve()}
+        delete_new_keys(client, before)
+
+    def test_keeps_a_given_key_that_an_overlapping_login_saved(
+        self,
+        clusters: Clusters,
+        tmp_path: Path,
+        keyring: MemoryKeyring,
+        login_info: tuple[str, int, str, str],
+        client: sy.Synnax,
+    ) -> None:
+        """Should keep a given key that another login saved after this one read the
+        config file."""
+        host, port, username, password = login_info
+        before = {k.key for k in client.auth.api_keys.retrieve()}
+        answers = (host, port, username, password, "y")
+        assert connect.log_in(Scripted(*answers).prompt, clusters)
+        overlapping = Clusters(File(config_dir=tmp_path), keyring)
+        token, key = client.auth.api_keys.create("given")
+        given = PartialOptions(host=host, port=port, insecure=True, api_key=token)
+        assert connect.log_in(Scripted().prompt, overlapping, given)
+        assert connect.log_in(Scripted(*answers).prompt, clusters)
+        assert key.key in {k.key for k in client.auth.api_keys.retrieve()}
+        delete_new_keys(client, before)
+
+    def test_keeps_the_key_of_a_login_with_no_created_key_id(
+        self,
+        clusters: Clusters,
+        login_info: tuple[str, int, str, str],
+        client: sy.Synnax,
+    ) -> None:
+        """Should keep the key of a login that Synnax 0.62 saved."""
+        host, port, username, password = login_info
+        before = {k.key for k in client.auth.api_keys.retrieve()}
+        token, key = client.auth.api_keys.create("old")
+        old = Options(host=host, port=port, insecure=True, api_key=token)
+        clusters.set(Cluster(options=old))
+        answers = (host, port, username, password, "y")
+        assert connect.log_in(Scripted(*answers).prompt, clusters)
         assert key.key in {k.key for k in client.auth.api_keys.retrieve()}
         delete_new_keys(client, before)
 
