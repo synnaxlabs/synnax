@@ -16,7 +16,6 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/domain"
-	"github.com/synnaxlabs/cesium/internal/index"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
@@ -223,31 +222,28 @@ var _ = Describe("Check: the open segment that a session goes on with", func() {
 	})
 
 	It("Should go on with the stretch when a file size cap sealed the segment of a "+
-		"data channel and not the segment of the clock, and store nothing of a writer "+
-		"of the data channel alone that starts in its gap, where the clock has no "+
-		"stamp, or refuse its open", func(ctx SpecContext) {
-		// Two stamps fill 16 bytes of the clock's segment, and two samples of wide fill
-		// 32 bytes of its segment.
-		capped := cesium.WithFileSizeCap(32)
-		create(ctx, capped)
-		keys := []cesium.ChannelKey{idx, wide}
-		session(ctx, keys, second(10), second(11))
-		session(ctx, keys, second(13), second(14))
-		of := alignments(ctx)
-		Expect(of).To(HaveLen(4))
-		Expect(of[second(13)]).To(Equal(of[second(10)].AddSamples(2)))
-		Expect(of[second(14)]).To(Equal(of[second(10)].AddSamples(3)))
-		gap := []cesium.ChannelKey{wide}
-		// The data pointer of wide can reach over the gap, which refuses the open.
-		w, err := db.OpenWriter(ctx, cesium.WriterConfig{
-			Channels: gap,
-			Clock:    idx,
-			Start:    second(12),
-			Bounded:  true,
-		})
-		if err != nil {
-			Expect(w).To(BeNil())
-			Expect(err).To(SatisfyAll(
+		"data channel and not the segment of the clock, and refuse a writer of the "+
+		"data channel alone that starts in its gap, where the clock has no stamp",
+		func(ctx SpecContext) {
+			// Two stamps fill 16 bytes of the clock's segment, and two samples of wide
+			// fill
+			// 32 bytes of its segment.
+			capped := cesium.WithFileSizeCap(32)
+			create(ctx, capped)
+			keys := []cesium.ChannelKey{idx, wide}
+			session(ctx, keys, second(10), second(11))
+			session(ctx, keys, second(13), second(14))
+			of := alignments(ctx)
+			Expect(of).To(HaveLen(4))
+			Expect(of[second(13)]).To(Equal(of[second(10)].AddSamples(2)))
+			Expect(of[second(14)]).To(Equal(of[second(10)].AddSamples(3)))
+			// The data pointer of wide reaches over the gap.
+			Expect(db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: []cesium.ChannelKey{wide},
+				Clock:    idx,
+				Start:    second(12),
+				Bounded:  true,
+			})).Error().To(SatisfyAll(
 				MatchError(domain.ErrWriteConflict),
 				MatchError(ContainSubstring(
 					"writer of key %d starts at %d, inside its stored data",
@@ -255,18 +251,8 @@ var _ = Describe("Check: the open segment that a session goes on with", func() {
 					second(12),
 				)),
 			))
-		} else {
-			MustSucceed2(w.Write(ctx, frame(gap, second(12)), nil))
-			noStamp := SatisfyAll(
-				MatchError(index.ErrDiscontinuous),
-				MatchError(ContainSubstring("does not exist in the index")),
-			)
-			Expect(w.Commit(ctx, nil)).Error().To(noStamp)
-			Expect(w.Commit(ctx, nil)).Error().To(noStamp)
-			Expect(w.Close()).To(noStamp)
-		}
-		Expect(alignments(ctx)).To(Equal(of))
-		reopen(ctx, capped)
-		Expect(alignments(ctx)).To(Equal(of))
-	})
+			Expect(alignments(ctx)).To(Equal(of))
+			reopen(ctx, capped)
+			Expect(alignments(ctx)).To(Equal(of))
+		})
 })
