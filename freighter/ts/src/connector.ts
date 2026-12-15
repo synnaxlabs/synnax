@@ -355,7 +355,20 @@ const denoConnector = (deno: object, ca: string): Connector => {
       const req: RequestInit & { client: unknown } = { ...init, client };
       return await fetch(target, req);
     },
-    dial: async (url, headers) => openWithOptions(url, { headers, client }),
+    dial: async (url, headers) => {
+      // Deno before 2.5.1 ignores the client option, so it never reads the getter.
+      let supported = false;
+      const ws = openWithOptions(url, {
+        headers,
+        get client() {
+          supported = true;
+          return client;
+        },
+      });
+      if (supported) return ws;
+      ws.close();
+      throw new Error("A stream with a CA certificate needs Deno 2.5.1 or later");
+    },
   };
 };
 
@@ -386,7 +399,7 @@ export const defaultConnector = (): Connector => {
  * other certificate, and it offers the key exchange groups of
  * {@link defaultConnector}. In Node, the connector uses the proxy that HTTP_PROXY,
  * HTTPS_PROXY, and NO_PROXY name. In Deno, the connector also trusts Deno's default
- * certificates, and its dial needs Deno 2.5.1 or later. When the target does not offer
+ * certificates, and its dial throws before Deno 2.5.1. When the target does not offer
  * HTTP/2, a Deno WebSocket reports an untrusted certificate as another TLS error.
  * @param caCert - The PEM text of the CA certificate.
  * @throws {Error} in a browser or another page, such as an Electron renderer, which

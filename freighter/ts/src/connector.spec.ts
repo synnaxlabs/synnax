@@ -584,8 +584,8 @@ describe("trustCA", () => {
       vi.stubGlobal("fetch", fetch);
       const opened = vi.fn();
       class FakeWebSocket {
-        constructor(...args: unknown[]) {
-          opened(...args);
+        constructor(url: string, { headers, client }: Record<string, unknown>) {
+          opened(url, { headers, client });
         }
       }
       vi.stubGlobal("WebSocket", FakeWebSocket);
@@ -597,6 +597,19 @@ describe("trustCA", () => {
       expect(createHttpClient).toHaveBeenCalledExactlyOnceWith({ caCerts: [ca] });
       expect(fetch).toHaveBeenCalledWith("https://127.0.0.1", { ...init, client });
       expect(opened).toHaveBeenCalledWith("wss://127.0.0.1", { headers, client });
+    });
+
+    it("should name the minimum version when the WebSocket ignores the CA", async () => {
+      vi.stubGlobal("Deno", { createHttpClient: () => ({}) });
+      const close = vi.fn();
+      class OldWebSocket {
+        close = close;
+      }
+      vi.stubGlobal("WebSocket", OldWebSocket);
+      await expect(trustCA(ca).dial("wss://127.0.0.1", {})).rejects.toThrow(
+        "A stream with a CA certificate needs Deno 2.5.1 or later",
+      );
+      expect(close).toHaveBeenCalledOnce();
     });
   });
 
