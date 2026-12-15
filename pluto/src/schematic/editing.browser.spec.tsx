@@ -42,6 +42,7 @@ import { CSS } from "@/css";
 import { Errors } from "@/errors";
 import { Schematic } from "@/schematic";
 import { PartsMenu, srgb } from "@/schematic/testutil";
+import { Tube } from "@/schematic/tube";
 import { controlTest } from "@/telem/control/aether/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 import { backdrop } from "@/vis/backdrop/aether";
@@ -4028,12 +4029,168 @@ describe("Schematic editing", () => {
       expect(Math.abs(grip("bottom.right").y - drawing.bottom)).toBeLessThan(2);
     });
 
-    it("should take a press in the valve frame while editing", async () => {
-      await renderSchematic([symbol("ball_valve_manual")]);
-      const node = query(at).getBoundingClientRect();
-      await tap({ x: node.left + 3, y: node.top + 3 });
-      expect(selectedKeys()).toEqual(["a"]);
+    it.each(["ball_valve_manual", "check_valve"])(
+      "should take a press in the %s frame while editing",
+      async (name) => {
+        await renderSchematic([symbol(name)]);
+        const node = query(at).getBoundingClientRect();
+        await tap({ x: node.left + 3, y: node.top + 3 });
+        expect(selectedKeys()).toEqual(["a"]);
+      },
+    );
+
+    it("should place the lower grips beside the bare impulse tubes", async () => {
+      await renderSchematic([symbol("differential_pressure_transmitter")], [], ["a"]);
+      const bottom = grip("bottom.right").y;
+      expect(bottom - port("a", "2").y).toBeLessThan(4);
     });
+
+    it.each([
+      ["left", 1, false, 2, 0],
+      ["left", 1, false, 1, 4],
+      ["left", 1, false, 4, 4],
+      ["right", 0.6, true, 4, 4],
+      ["bottom", 1, false, 2, 2],
+      ["top", 0.6, true, 4, 1],
+      ["bottom", 0.35, false, 0, 4],
+    ] as const)(
+      "should match separate differential ports (%s, %s, mirror %s, widths %s/%s)",
+      async (orientation, scale, mirrored, first, second) => {
+        const node = symbol(
+          "differential_pressure_transmitter",
+          orientation,
+          scale,
+          mirrored,
+        );
+        const upright = orientation === "top" || orientation === "bottom";
+        const around = (offset: number): xy.XY =>
+          upright
+            ? { x: 201 + 54 * scale, y: 181 + 20.7 * scale + offset }
+            : { x: 201 + 20.7 * scale + offset, y: 181 + 54 * scale };
+        const line = (strokeWidth: number): Partial<schematic.EdgeConfig> =>
+          strokeWidth === 0 ? { variant: "connection" } : { strokeWidth };
+        await renderSchematic(
+          [node, junction("b", around(-90)), junction("c", around(90))],
+          [
+            pipe("first", ["b", upright ? "3" : "2"], ["a", "1"], line(first)),
+            pipe("second", ["a", "2"], ["c", upright ? "4" : "1"], line(second)),
+          ],
+        );
+        // The visible pipe can extend past the route used for picking the edge.
+        const cores = document.querySelectorAll<SVGPathElement>(".pluto-lines__core");
+        expect(cores).toHaveLength(Number(first > 0) + Number(second > 0));
+        const wall = query(`${at} .pluto--solid`);
+        const bore = query(`${at} .pluto-sensor__tube`).nextElementSibling;
+        assert(wall instanceof SVGPathElement && bore instanceof SVGPathElement);
+        for (const [i, width] of [first, second].entries()) {
+          if (width === 0) continue;
+          const handle = port("a", String(i + 1));
+          const core = Array.from(cores).find((path) => {
+            const matrix = path.getScreenCTM();
+            assert(matrix != null);
+            return [0, path.getTotalLength()].some((length) =>
+              near(path.getPointAtLength(length).matrixTransform(matrix), handle),
+            );
+          });
+          assert(core != null);
+          const half = Number(core.getAttribute("stroke-width")) / 2;
+          for (const [path, radius] of [
+            [wall, half + Tube.WALL],
+            [bore, half],
+          ] as const) {
+            const inverse = path.getScreenCTM()?.inverse();
+            for (const sign of [-1, 1]) {
+              const inside = (depth: number): boolean => {
+                const x = handle.x + (upright ? sign * depth : 0);
+                const y = handle.y + (upright ? 0 : sign * depth);
+                return path.isPointInFill(new DOMPoint(x, y).matrixTransform(inverse));
+              };
+              expect(inside(radius - 0.2)).toBe(true);
+              expect(inside(radius + 0.2)).toBe(false);
+            }
+          }
+        }
+      },
+    );
+
+    const resize = async (
+      s: Rendered,
+      node: NewNode,
+      scale: number,
+      moving: string,
+      fixed: string,
+    ): Promise<void> => {
+      const before = grip(fixed);
+      const from = grip(moving);
+      expect(document.elementFromPoint(from.x, from.y)).toBe(control(moving));
+      const shrink = moving === "line.bottom";
+      const axis = shrink ? "y" : "x";
+      const delta = shrink
+        ? { x: 0, y: -24 }
+        : { x: moving.endsWith("right") ? 24 : -24, y: 0 };
+      const half = xy.translate(from, xy.scale(delta, 0.5));
+      const to = xy.translate(from, delta);
+      const expectGrips = (at: xy.XY): void => {
+        expect(Math.abs(grip(moving)[axis] - at[axis])).toBeLessThan(1.5);
+        expect(xy.distance(grip(fixed), before)).toBeLessThan(0.1);
+      };
+      await step("pointerdown", from, 1);
+      await step("pointermove", half, 1);
+      expectGrips(half);
+      await glide(half, to, 1);
+      expectGrips(to);
+      await step("pointerup", to, 0);
+      await waitFor(async () =>
+        expect((await s.stored()).nodes[0].config).not.toMatchObject({ scale }),
+      );
+      s.undo();
+      await waitFor(async () => {
+        const restored = (await s.stored()).nodes[0];
+        expect(restored.config).toMatchObject({ scale });
+        expect(restored.position).toEqual(node.position);
+      });
+    };
+
+    it.each([
+      [
+        "differential_pressure_transmitter",
+        "left",
+        1,
+        false,
+        "bottom.right",
+        "top.left",
+      ],
+      [
+        "differential_pressure_transmitter",
+        "bottom",
+        1,
+        true,
+        "top.left",
+        "bottom.right",
+      ],
+      [
+        "differential_pressure_transmitter",
+        "right",
+        1.25,
+        false,
+        "line.bottom",
+        "top.left",
+      ],
+      ["flame_arrestor", "left", 1, false, "bottom.right", "top.left"],
+      ["flowmeter_turbine", "left", 0.5, false, "top.left", "bottom.right"],
+      ["flowmeter_venturi", "top", 0.35, true, "top.right", "bottom.left"],
+    ] as const)(
+      "should hold the opposite grip on a connected %s facing %s at scale %s",
+      async (name, orientation, scale, mirrored, moving, fixed) => {
+        const node = symbol(name, orientation, scale, mirrored);
+        const s = await renderSchematic(
+          [node, valve("b", { x: 50, y: 210 })],
+          [pipe("p", ["b", "2"], ["a", "1"], { strokeWidth: 2 })],
+          ["a"],
+        );
+        await resize(s, node, scale, moving, fixed);
+      },
+    );
 
     it.each([
       ["pressure_transmitter", "left", 1, false, "top.left", "bottom.right"],
@@ -4060,25 +4217,7 @@ describe("Schematic editing", () => {
           expect(gap).toBeGreaterThanOrEqual(-1);
           expect(gap).toBeLessThan(5 * scale);
         }
-        const before = grip(fixed);
-        const from = grip(moving);
-        expect(document.elementFromPoint(from.x, from.y)).toBe(control(moving));
-        const to = xy.translate(from, { x: moving.endsWith("right") ? 24 : -24, y: 0 });
-        await step("pointerdown", from, 1);
-        await glide(from, to, 1);
-        expect(Math.abs(grip(moving).x - to.x)).toBeLessThan(1.5);
-        expect(Math.abs(grip(fixed).x - before.x)).toBeLessThan(1);
-        expect(Math.abs(grip(fixed).y - before.y)).toBeLessThan(1);
-        await step("pointerup", to, 0);
-        await waitFor(async () =>
-          expect((await s.stored()).nodes[0].config).not.toMatchObject({ scale }),
-        );
-        s.undo();
-        await waitFor(async () => {
-          const restored = (await s.stored()).nodes[0];
-          expect(restored.config).toMatchObject({ scale });
-          expect(restored.position).toEqual(node.position);
-        });
+        await resize(s, node, scale, moving, fixed);
       },
     );
   });

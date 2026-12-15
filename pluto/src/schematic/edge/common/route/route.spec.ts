@@ -62,6 +62,11 @@ describe("Route.route", () => {
           obstacles: [
             { key: "regulator", box: sourceBox },
             { key: "check", box: targetBox },
+            {
+              key: "drawing",
+              box: box.construct({ x: 495, y: 133 }, { width: 68, height: 70 }),
+              body: sourceBox,
+            },
           ],
         }).get(req.key);
         const direct = [

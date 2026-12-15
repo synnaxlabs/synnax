@@ -18,8 +18,6 @@ import { Tube } from "@/schematic/tube";
 type Point = Sketch.Point;
 
 const { WALL } = Tube;
-/** PIPE is the outer width of the pipe a meter draws for when no pipe holds it. */
-const PIPE = 10;
 /** BODY is the spool that most kinds swell into: its half length and half height. */
 const BODY = { x: 18, y: 9.5 };
 /** BORE is how strongly the medium tints a meter's bore: as strongly as it tints the
@@ -487,15 +485,24 @@ const variable: Kind["draw"] = (pipe) => {
 /** dp draws the two impulse lines from taps at xs, on walls at the heights ys, up to a
  * differential pressure transmitter: a capsule block and the head above it. It
  * returns the shapes and the top of the head. */
-const dp = ([xa, xb]: Point, [ya, yb]: Point): { shapes: string; top: Point } => {
+const dp = (
+  [xa, xb]: Point,
+  [ya, yb]: Point,
+  px: number,
+): { shapes: string; top: Point } => {
+  const shoulder = 3;
+  const { outer, inner } = Tube.impulse(2 * shoulder * px);
   const y = -BODY.y - 9;
   const cx = (xa + xb) / 2;
-  const tube = (x: number, y0: number): string => `M${n(x)} ${n(y0)}V${y + 2}`;
+  const tube = (x: number, y0: number): string => `M${n(x)} ${n(y0)}V${y}`;
+  const inset = WALL / (2 * px);
   return {
     shapes:
-      walls(tube(xa, ya) + tube(xb, yb), 3.4) +
-      Sketch.stroke(tube(xa, ya + 1) + tube(xb, yb + 1), Sketch.GROUND, 1.2) +
-      F(Sketch.plate(xa - 3, y - 3.5, xb - xa + 6, 5, 1)) +
+      walls(tube(xa, ya) + tube(xb, yb), outer, "butt") +
+      Sketch.stroke(tube(xa, ya + inset) + tube(xb, yb + inset), Sketch.GROUND, inner, {
+        cap: "butt",
+      }) +
+      F(Sketch.plate(xa - shoulder, y - 3.5, xb - xa + 2 * shoulder, 5, 1)) +
       Sketch.head(cx, y - 3.5, READING),
     top: [cx, headTop(y - 3.5)],
   };
@@ -505,7 +512,7 @@ const dp = ([xa, xb]: Point, [ya, yb]: Point): { shapes: string; top: Point } =>
  * differential pressure transmitter on taps at xs. */
 const onDP = (pipe: Pipe, inside: string, xs: Point): Meter => {
   const o = spool(pipe);
-  const t = dp(xs, [-BODY.y, -BODY.y]);
+  const t = dp(xs, [-BODY.y, -BODY.y], pipe.px);
   return {
     shapes: casing(o) + inside + t.shapes,
     x0: o.ports[0][0] - pipe.lap - WALL / 2,
@@ -542,7 +549,7 @@ const VENTURI = 24;
  * venturi draws the pipe itself narrowing in a short cone to a throat and widening
  * back in a long one, with taps at the inlet and at the throat.
  */
-const venturi: Kind["draw"] = ({ s, lap }) => {
+const venturi: Kind["draw"] = ({ s, lap, px }) => {
   const t = s * 0.55;
   const h = (x: number): number =>
     s - (s - t) * ease(-16, -7, x) + (s - t) * ease(-2, 18, x);
@@ -563,7 +570,7 @@ const venturi: Kind["draw"] = ({ s, lap }) => {
     ],
     points: [],
   };
-  const tap = dp([-19, -4.5], [-s, -t]);
+  const tap = dp([-19, -4.5], [-s, -t], px);
   const low = h(0) + WALL / 2;
   return {
     shapes: casing(o) + tap.shapes,
@@ -709,8 +716,8 @@ export const sized = (
   return {
     frame: { dimensions },
     draw: (tubes, scale = 1) => {
-      const tube = Custom.widest(tubes) ?? PIPE;
-      const k = Math.max(1, tube / PIPE);
+      const tube = Custom.widest(tubes) ?? Tube.DEFAULT_WIDTH;
+      const k = Math.max(1, tube / Tube.DEFAULT_WIDTH);
       const px = k * Primitive.resolveScale(scale);
       const s = n(Math.min(kind.room, (tube / 2 - WALL / 2) / px));
       const lap = n(LAP / px);

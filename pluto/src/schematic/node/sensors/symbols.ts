@@ -11,10 +11,10 @@ import type { schematic } from "@synnaxlabs/client";
 import { record } from "@synnaxlabs/x";
 
 import type { Names } from "@/schematic/node/builtins";
-import type { Custom } from "@/schematic/node/common/custom";
 import type { Sketch } from "@/schematic/node/common/sketch";
 import {
   type Behavior,
+  differential,
   drawFixed,
   drawOnLine,
   type FixedKindName,
@@ -30,7 +30,6 @@ const INLINE: readonly Sketch.Port[] = [
  * its handles, and what it shows. Each draws for the width of its pipe. */
 const ON_LINE = {
   pressure_transmitter: ["pressure", INLINE, "reading"],
-  differential_pressure_transmitter: ["differential", INLINE, "reading"],
   temperature_transmitter: ["temperature", INLINE, "reading"],
   humidity_transmitter: ["humidity", INLINE, "reading"],
   process_switch: ["process", INLINE, "contact"],
@@ -65,23 +64,26 @@ const FIXED = {
  * it for a pipe of a given outer width. */
 export const PARTS: Record<
   keyof typeof ON_LINE,
-  (tube: number, tubes?: Custom.Tubes, scale?: number) => schematic.symbol.Spec
+  (tube: number, scale?: number) => schematic.symbol.Spec
 > = record.map(
   ON_LINE,
   ([kind, ports, behavior]) =>
-    (tube: number, tubes?: Custom.Tubes, scale?: number) =>
-      drawOnLine(kind, ports, behavior, tube, tubes, scale),
+    (tube: number, scale?: number) =>
+      drawOnLine(kind, ports, behavior, tube, scale),
 );
+
+export const SIZED = { differential_pressure_transmitter: differential(INLINE) };
 
 /** BUILTINS maps the name of each built-in sensor to its spec, a sensor on a line
  * drawn for a pipe of the default width. */
 export const BUILTINS: Record<
-  keyof typeof ON_LINE | keyof typeof FIXED,
+  keyof typeof ON_LINE | keyof typeof FIXED | keyof typeof SIZED,
   schematic.symbol.Spec
 > = {
   ...record.map(ON_LINE, ([kind, ports, behavior]) =>
     drawOnLine(kind, ports, behavior),
   ),
+  ...record.map(SIZED, (s) => s.draw()),
   ...record.map(FIXED, ([kind, behavior]) => drawFixed(kind, behavior)),
 };
 

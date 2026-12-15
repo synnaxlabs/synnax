@@ -98,8 +98,10 @@ const FRAME_Y = CSS.variable("custom-drawing-frame-y");
 export interface Placement {
   /** frame is the size of the frame. */
   frame: dimensions.Dimensions;
-  /** padded marks drawings with empty space to center them on the pipe. */
+  /** padded passes presses outside the body through to the canvas while editing. */
   padded?: boolean;
+  /** effects keeps the labels clear of a drawing's light, field or sound. */
+  effects?: boolean;
   /** inset is how far the drawing sits inside the frame on each side. */
   inset: Record<location.Outer, number>;
 }
@@ -188,7 +190,8 @@ export const bodyInFrame = ({
   const turned = direction.construct(orientation) === "y";
   return {
     frame: placed?.frame ?? dimensions.scale(turned ? dimensions.swap(dims) : dims, px),
-    padded: true,
+    padded: padding.keepFrame !== true,
+    effects: padding.effects,
     inset,
   };
 };

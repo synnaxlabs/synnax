@@ -26,6 +26,35 @@ export interface Resolved {
   invalid: boolean;
 }
 
+/** Resolves the drawing and frame at a scale, including a proposed resize. */
+export const resolveBuiltin = (
+  name: string,
+  tubes?: Custom.Tubes,
+  scale?: number,
+): Resolved => {
+  const framed = FRAMED.get(name);
+  const base = BUILTINS.get(name);
+  const tube = Custom.widest(tubes);
+  const sized = tube == null ? undefined : PARTS.get(name);
+  let spec = sized == null || tube == null ? base : sized(tube, scale);
+  let frame: Custom.Frame | undefined;
+  if (framed != null) {
+    spec = framed.draw(tubes, scale);
+    frame = framed.frame;
+  } else if (spec !== base && base != null) {
+    const dimensions = Region.measure(base.drawing.markup);
+    if (dimensions != null) frame = { dimensions };
+  }
+  return {
+    spec,
+    ...(frame == null ? {} : { frame }),
+    builtin: true,
+    missing: spec == null,
+    failed: false,
+    invalid: false,
+  };
+};
+
 /**
  * Resolves a symbol reference to its spec, reading a custom symbol from the Core.
  * tubes holds the outer width of the pipe on each handle. A line part draws for the
@@ -38,29 +67,8 @@ export const useResolved = (
 ): Resolved => {
   const custom = Symbol.useResolved(ref.type === "custom" ? ref.key : null);
   switch (ref.type) {
-    case "builtin": {
-      const framed = FRAMED.get(ref.name);
-      const base = BUILTINS.get(ref.name);
-      const tube = Custom.widest(tubes);
-      const sized = tube == null ? undefined : PARTS.get(ref.name);
-      let spec = sized == null || tube == null ? base : sized(tube, tubes, scale);
-      let frame: Custom.Frame | undefined;
-      if (framed != null) {
-        spec = framed.draw(tubes, scale);
-        frame = framed.frame;
-      } else if (spec !== base && base != null) {
-        const dimensions = Region.measure(base.drawing.markup);
-        if (dimensions != null) frame = { dimensions };
-      }
-      return {
-        spec,
-        ...(frame == null ? {} : { frame }),
-        builtin: true,
-        missing: spec == null,
-        failed: false,
-        invalid: false,
-      };
-    }
+    case "builtin":
+      return resolveBuiltin(ref.name, tubes, scale);
     case "custom": {
       const spec = custom.symbol?.data;
       // The check parses the markup, so it runs here, where it is cached on the spec.

@@ -99,13 +99,25 @@
     pointer-events: none;
 }
 
-/* While a person views, a framed drawing passes presses outside its drawing, handles,
-   and controls through to the pipe or canvas. */
-.pluto-schematic:not(.lyra--editable)
-    .react-flow__node:has(.pluto-custom-drawing__frame) {
+/* A drawing can include empty space to center its ports. In view mode give the
+   primitive the same hit area as the selection without clipping the drawing. */
+.pluto-schematic:not(.lyra--editable) .react-flow__node:has(.pluto-grid__bounds) {
     /* stylelint-disable-next-line declaration-no-important -- outranks the
        pointer-events React Flow sets inline on nodes */
     pointer-events: none !important;
+
+    .pluto-symbol-primitive,
+    .pluto-custom-drawing__frame > svg {
+        pointer-events: none;
+    }
+
+    .pluto-symbol-primitive::before {
+        content: "";
+        position: absolute;
+        inset: var(--pluto-grid-inset-top) var(--pluto-grid-inset-right)
+            var(--pluto-grid-inset-bottom) var(--pluto-grid-inset-left);
+        pointer-events: auto;
+    }
 
     .pluto-grid__item,
     .pluto-grid__rotate,

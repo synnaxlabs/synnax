@@ -9,6 +9,7 @@
 
 import type { schematic } from "@synnaxlabs/client";
 import { Dialog } from "@synnaxlabs/lyra/dialog";
+import { dimensions, direction } from "@synnaxlabs/x";
 import { type ReactElement, type RefCallback, useState } from "react";
 
 import { Channel } from "@/channel";
@@ -27,7 +28,11 @@ import { Toggle } from "@/schematic/node/common/toggle";
 import type { NodeProps, PreviewProps } from "@/schematic/node/spec";
 import { bind } from "@/schematic/node/symbol/bind";
 import { Prompt, type Request, type Sendable } from "@/schematic/node/symbol/Prompt";
-import { type Resolved, useResolved } from "@/schematic/node/symbol/resolve";
+import {
+  resolveBuiltin,
+  type Resolved,
+  useResolved,
+} from "@/schematic/node/symbol/resolve";
 import { Warning } from "@/schematic/node/symbol/Warning";
 import { Tooltip } from "@/schematic/tooltip";
 import { SymbolNode } from "@/vis/symbolNode";
@@ -44,6 +49,32 @@ const bindStates = (
   ...rest,
   spec: spec == null ? undefined : bind.spec(spec, states),
 });
+
+const placeAt = (
+  { spec, frame }: Resolved,
+  size: number,
+  { orientation, mirrored }: Config,
+): Custom.Placement | null => {
+  if (spec == null) return null;
+  const body = Custom.bodyInFrame({
+    spec,
+    frame,
+    scale: size,
+    orientation,
+    mirrored,
+  });
+  if (body != null || frame == null) return body;
+  // A drawing can fill its frame at just one scale. Keep its controls mounted
+  // while it passes through that size.
+  const dims = frame.dimensions;
+  return {
+    frame: dimensions.scale(
+      direction.construct(orientation) === "y" ? dimensions.swap(dims) : dims,
+      size * Primitive.resolveScale(spec.scale),
+    ),
+    inset: { left: 0, top: 0, right: 0, bottom: 0 },
+  };
+};
 
 interface DrawnProps
   extends
@@ -210,16 +241,17 @@ export const Node = ({
     ),
   );
   const resolved = useResolved(config.spec, tubes, scale);
-  const placed =
-    resolved.spec == null
-      ? null
-      : Custom.bodyInFrame({
-          spec: resolved.spec,
-          frame: resolved.frame,
-          scale,
-          orientation,
-          mirrored,
-        });
+  const size = Primitive.resolveScale(scale);
+  const placed = placeAt(resolved, size, config);
+  const place = (ratio: number): Custom.Placement | null => {
+    if (ratio === 1) return placed;
+    const next = size * ratio;
+    const drawing =
+      config.spec.type === "builtin"
+        ? resolveBuiltin(config.spec.name, tubes, next)
+        : resolved;
+    return placeAt(drawing, next, config);
+  };
   const bound = bindStates(resolved, states);
   const commandChannels =
     bound.spec == null ? [] : bind.commandChannels(bound.spec, states, config.commands);
@@ -272,7 +304,7 @@ export const Node = ({
       nodeKey={nodeKey}
       orientation={orientation}
       onRotate={onConfigChange}
-      placement={placed ?? undefined}
+      place={place}
       allowCenter={inside}
       {...scaleResize}
     >

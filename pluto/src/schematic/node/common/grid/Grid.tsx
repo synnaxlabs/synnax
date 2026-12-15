@@ -113,8 +113,9 @@ export interface GridProps extends PropsWithChildren<{}> {
   onResizeStart?: (dimensions: dimensions.Dimensions) => void;
   // The least height that a resize leaves the node's box. Defaults to React Flow's 10.
   minHeight?: number;
-  /** placement positions items and edit controls around a symbol in its frame. */
-  placement?: Custom.Placement;
+  /** place positions items and edit controls around the body at a multiple of its
+   * current size. A null placement means the body has no frame. */
+  place?: (ratio: number) => Custom.Placement | null;
   /**
    * foot is the height of a part drawn under the body, such as a tank's supports. Items
    * beside the body center on the body above it, and items below sit under it.
@@ -282,41 +283,62 @@ const StaticSlot = ({ loc, items, style }: SlotProps) => {
 const Zone = (props: SlotProps) =>
   props.editable ? <EditableSlot {...props} /> : <StaticSlot {...props} />;
 
+interface Framed extends Custom.Placement {
+  place: NonNullable<GridProps["place"]>;
+}
+
 interface ResizeControlsProps extends Pick<
   GridProps,
-  | "keepAspectRatio"
-  | "resizeHandles"
-  | "onResizeStart"
-  | "minHeight"
-  | "nodeKey"
-  | "placement"
+  "keepAspectRatio" | "resizeHandles" | "onResizeStart" | "minHeight" | "nodeKey"
 > {
+  placement?: Framed;
   onResize: NonNullable<GridProps["onResize"]>;
 }
 
+const bodySize = ({ frame, inset }: Custom.Placement): dimensions.Dimensions => ({
+  width: frame.width - inset.left - inset.right,
+  height: frame.height - inset.top - inset.bottom,
+});
+
 // React Flow gives the drag distance as a change in frame size. A body can shrink
-// by more than its frame measures, so only the body has a minimum size. Keep its
-// opposite corner still as the frame scales around it.
-const resizeBody = (
-  { frame, inset }: Custom.Placement,
-  side: ControlPosition,
-  dx: number,
-  dy: number,
-) => {
-  const w = frame.width - inset.left - inset.right;
-  const h = frame.height - inset.top - inset.bottom;
-  const horizontal = side === "left" || side === "right";
-  const vertical = side === "top" || side === "bottom";
-  const ratio = Math.max(
-    Math.min(1, 10 / Math.min(w, h)),
-    vertical ? 0 : 1 + dx / w,
-    horizontal ? 0 : 1 + dy / h,
-  );
-  const x = side.includes("left") || side === "top" ? inset.left + w : inset.left;
-  const y = side.includes("top") || side === "left" ? inset.top + h : inset.top;
+// by more than its frame measures, so only the body has a minimum size.
+const resizeBody = (start: Framed, side: ControlPosition, dx: number, dy: number) => {
+  const { width, height } = bodySize(start);
+  const min = Math.min(10, width, height);
+  const w = Math.max(min, side === "top" || side === "bottom" ? 0 : width + dx);
+  const h = Math.max(min, side === "left" || side === "right" ? 0 : height + dy);
+  // A fixed overlap or wall makes the size change by less than the scale suggests.
+  // Fit the limiting side to the pointer, using the last two drawings to estimate
+  // how much each step in scale moves it.
+  const error = (body: dimensions.Dimensions): number =>
+    Math.max((w - body.width) / width, (h - body.height) / height);
+  let next: Custom.Placement = start;
+  let ratio = 1;
+  let remaining = error({ width, height });
+  let slope = 1;
+  for (let i = 0; i < 3 && Math.abs(remaining) * Math.max(width, height) > 0.05; i++) {
+    const step = remaining / slope;
+    if (ratio + step <= 0) break;
+    const measured = start.place(ratio + step);
+    if (measured == null) break;
+    next = measured;
+    ratio += step;
+    const after = error(bodySize(next));
+    slope = (remaining - after) / step;
+    remaining = after;
+    if (slope <= 0) break;
+  }
+  const left = side.includes("left") || side === "top";
+  const top = side.includes("top") || side === "left";
+  const anchor = ({ frame, inset }: Custom.Placement) => ({
+    x: left ? frame.width - inset.right : inset.left,
+    y: top ? frame.height - inset.bottom : inset.top,
+  });
+  const from = anchor(start);
+  const to = anchor(next);
   return {
-    dimensions: dimensions.scale(frame, ratio),
-    shift: { x: x * (1 - ratio), y: y * (1 - ratio) },
+    dimensions: dimensions.scale(start.frame, ratio),
+    shift: { x: from.x - to.x, y: from.y - to.y },
   };
 };
 
@@ -339,7 +361,7 @@ const ResizeControls = ({
     y: number;
     width: number;
     height: number;
-    placement: Custom.Placement;
+    placement: Framed;
   } | null>(null);
   const setPosition = useSyncedRef(setResizePosition);
   useLayoutEffect(
@@ -427,7 +449,7 @@ export const Grid: FC<GridProps> = ({
   minHeight,
   nodeKey,
   orientation = "left",
-  placement,
+  place,
   foot,
 }) => {
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -441,8 +463,9 @@ export const Grid: FC<GridProps> = ({
   const placed = new Set<ReactNode>(tagged.filter((_, i) => resolved[i] != null));
   const body = all.filter((child) => !placed.has(child));
   const slots = items.map((i) => `${i.itemKey}@${i.location}`).join();
+  const placement = place?.(1);
   const inset = placement?.inset;
-  const style: CSSProperties | undefined =
+  const bodyStyle: CSSProperties | undefined =
     inset == null && foot == null
       ? undefined
       : {
@@ -456,6 +479,7 @@ export const Grid: FC<GridProps> = ({
               }),
           ...(foot == null ? {} : { [FOOT]: `${foot}px` }),
         };
+  const style = placement?.effects ? undefined : bodyStyle;
   const insets =
     inset == null ? "" : `${inset.top} ${inset.right} ${inset.bottom} ${inset.left}`;
   const layout = `${orientation}|${slots}|${insets}|${foot ?? 0}`;
@@ -478,7 +502,9 @@ export const Grid: FC<GridProps> = ({
       onResize={onResize}
       minHeight={minHeight}
       nodeKey={nodeKey}
-      placement={placement}
+      placement={
+        place == null || placement == null ? undefined : { ...placement, place }
+      }
     />
   );
   return (
@@ -536,14 +562,13 @@ export const Grid: FC<GridProps> = ({
         </Button.Button>
       )}
       {placement == null && controls}
-      <div ref={bodyRef} className={DRAG_HANDLE_CLASS}>
+      <div ref={bodyRef} className={DRAG_HANDLE_CLASS} style={bodyStyle}>
         {placement != null && (
           <div
             className={CSS.cls(
               CSS.BE("grid", "bounds"),
               placement.padded && CSS.BEM("grid", "bounds", "padded"),
             )}
-            style={style}
           >
             {controls}
           </div>

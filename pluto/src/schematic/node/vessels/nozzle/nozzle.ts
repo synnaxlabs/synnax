@@ -73,7 +73,7 @@ const STUB = 12;
 
 /** BLIND is the tube of a blind nozzle that no pipe holds, as a part draws for when no
  * pipe holds it. */
-export const BLIND: Tube.Tube = { width: 10 };
+export const BLIND: Tube.Tube = { width: Tube.DEFAULT_WIDTH };
 
 /** Flange is the flange of a nozzle, in the units of the vessel's drawing. */
 export interface Flange {

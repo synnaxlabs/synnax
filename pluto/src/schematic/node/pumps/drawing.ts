@@ -30,8 +30,6 @@ const UNIT = SIZE / Primitive.BASE_SCALE;
 const VOLUTE = 18;
 /** CASE is the radius of a round casing. */
 const CASE = 17;
-/** PIPE_WIDTH is the outer width of the pipe a pump draws for when no pipe holds it. */
-const PIPE_WIDTH = 10;
 /**
  * LAP is how far a pump's walls and casing run on past each port, in pixels on the
  * screen at any width and scale. A pipe ends half a pixel out of the port, so the pump
@@ -726,8 +724,15 @@ const HANDLE_KEYS: Record<location.Outer, string> = {
  */
 const layout = (kind: Kind, m: Mouths): schematic.symbol.Spec => {
   const pump = kind.draw(m);
-  const hx = Math.max(...pump.points.map(([x]) => Math.abs(x))) + MARGIN;
-  const hy = Math.max(...pump.points.map(([, y]) => Math.abs(y))) + MARGIN;
+  let [x0, x1, y0, y1] = [Infinity, -Infinity, Infinity, -Infinity];
+  for (const [x, y] of pump.points) {
+    x0 = Math.min(x0, x);
+    x1 = Math.max(x1, x);
+    y0 = Math.min(y0, y);
+    y1 = Math.max(y1, y);
+  }
+  const hx = Math.max(-x0, x1) + MARGIN;
+  const hy = Math.max(-y0, y1) + MARGIN;
   const at = ([x, y]: Point): { x: number; y: number } => ({
     x: n(((x + hx) / (2 * hx)) * 1e6) / 1e6,
     y: n(((y + hy) / (2 * hy)) * 1e6) / 1e6,
@@ -746,6 +751,7 @@ const layout = (kind: Kind, m: Mouths): schematic.symbol.Spec => {
   const jet = pump.jet === true;
   return Custom.createBuiltin({
     svg,
+    padding: Sketch.paddingOf({ x0, x1, y0, y1 }, UNIT),
     family: "pump",
     handles: SIDES.map((side) => ({
       key: HANDLE_KEYS[side],
@@ -781,7 +787,7 @@ export const sized = (name: KindName, frame: number): Custom.Sized => {
     frame: { dimensions: { width: frame, height: frame } },
     draw: (tubes, scale = 1) => {
       const px = SIZE * Primitive.resolveScale(scale);
-      const widest = Custom.widest(tubes) ?? PIPE_WIDTH;
+      const widest = Custom.widest(tubes) ?? Tube.DEFAULT_WIDTH;
       const half = (side: location.Outer): number => {
         const tube = tubes?.get(HANDLE_KEYS[side]) ?? widest;
         return n(Math.min(kind.room, (tube / 2 - WALL / 2) / px));

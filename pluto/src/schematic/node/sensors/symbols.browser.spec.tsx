@@ -146,25 +146,29 @@ describe("Sensors", () => {
   });
 
   describe("on a pipe", () => {
-    it("should tap the pipe and meet the opposite handle on a resized transmitter", async () => {
-      const node = await renderOnPipe("differential_pressure_transmitter", 14, 2);
-      const tube = await vi.waitUntil(() =>
-        node.querySelector<SVGPathElement>(".pluto-sensor__tube"),
-      );
-      const right = await find(node, '.react-flow__handle[data-handleid="2"]');
-      const handle = right.getBoundingClientRect();
-      const matrix = tube.getScreenCTM();
-      if (matrix == null) throw new Error("expected the tubes on the canvas");
-      const leftTap = tube.getPointAtLength(0).matrixTransform(matrix);
-      expect(leftTap.y).toBeCloseTo(
-        handle.top + handle.height / 2 - 7 + Tube.WALL / 2,
-        0,
-      );
-      expect(tube.getBoundingClientRect().right).toBeCloseTo(
-        handle.left + handle.width / 2,
-        0,
-      );
-    });
+    it.each([0.35, 0.6, 1, 2])(
+      "should draw a single bend and meet the other handle at scale %d",
+      async (scale) => {
+        const node = await renderOnPipe("differential_pressure_transmitter", 20, scale);
+        const tube = await vi.waitUntil(() =>
+          node.querySelector<SVGPathElement>(".pluto-sensor__tube"),
+        );
+        const left = await find(node, '.react-flow__handle[data-handleid="1"]');
+        const right = await find(node, '.react-flow__handle[data-handleid="2"]');
+        const port = left.getBoundingClientRect();
+        const wall = node.querySelector<SVGPathElement>(".pluto--solid");
+        if (wall == null) throw new Error("expected a bend at the pipe");
+        const frame = node.getBoundingClientRect();
+        const bend = wall.getBoundingClientRect();
+        expect(bend.bottom).toBeCloseTo(port.top + port.height / 2 + 10, 0);
+        expect(bend.right).toBeLessThan(frame.left + frame.width / 2);
+        const handle = right.getBoundingClientRect();
+        expect(tube.getBoundingClientRect().right).toBeCloseTo(
+          handle.left + handle.width / 2,
+          0,
+        );
+      },
+    );
 
     it("should move the reading of a sensor placed on the canvas", async () => {
       const node = await renderOnPipe("pressure_transmitter", 10);
@@ -189,24 +193,41 @@ describe("Sensors", () => {
       expect(computed(bar, "clip-path")).toBe("none");
     });
 
-    it.each(["pressure_transmitter", "temperature_transmitter", "process_switch"])(
-      "should stand %s on the wall of its pipe at each width",
+    it.each([
+      "pressure_transmitter",
+      "temperature_transmitter",
+      "process_switch",
+      "humidity_transmitter",
+    ])(
+      "should stand %s on the wall of its pipe across widths and scales",
       async (name) => {
-        const heights: number[] = [];
-        for (const tube of [6, 20]) {
-          const node = await renderOnPipe(name, tube);
-          const fitting = await vi.waitUntil(() =>
-            node.querySelector<SVGGraphicsElement>(".pluto--solid"),
-          );
-          const handle = node.querySelector(".react-flow__handle");
-          if (handle == null) throw new Error("expected a handle");
-          const axis = handle.getBoundingClientRect();
-          const top = fitting.getBoundingClientRect().top;
-          heights.push(axis.top + axis.height / 2 - top);
+        for (const scale of [0.6, 1, 2]) {
+          const heights: number[] = [];
+          for (const tube of [6, 20]) {
+            const node = await renderOnPipe(name, tube, scale);
+            const fitting = await vi.waitUntil(() =>
+              node.querySelector<SVGGraphicsElement>(
+                name === "humidity_transmitter"
+                  ? ".pluto-sensor__reading"
+                  : ".pluto--solid",
+              ),
+            );
+            const handle = node.querySelector(".react-flow__handle");
+            if (handle == null) throw new Error("expected a handle");
+            const axis = handle.getBoundingClientRect();
+            const bounds = fitting.getBoundingClientRect();
+            const center = axis.top + axis.height / 2;
+            heights.push(center - bounds.top);
+            if (name === "pressure_transmitter" || name === "process_switch") {
+              const inside = center - tube / 2 + Tube.WALL;
+              const bore = fitting.nextElementSibling!.getBoundingClientRect();
+              expect(bounds.bottom).toBeCloseTo(inside, 1);
+              expect(bore.bottom).toBeGreaterThan(inside);
+            }
+          }
+          // A wider pipe raises the fitting by the change in radius at every scale.
+          expect(heights[1] - heights[0]).toBeCloseTo(7, 0);
         }
-        // The fitting rises from the pipe's wall, so it starts further from the axis on
-        // the wider pipe, by the change in half its width.
-        expect(heights[1] - heights[0]).toBeCloseTo(7, 0);
       },
     );
   });

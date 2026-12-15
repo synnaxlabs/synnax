@@ -13,6 +13,7 @@ import { describe, expect, it } from "vitest";
 
 import { Node } from "@/schematic/node";
 import { Exchangers } from "@/schematic/node/exchangers";
+import { Tube } from "@/schematic/tube";
 
 /**
  * OLD are the exchangers that drew before this family, the size of the box each had,
@@ -272,7 +273,7 @@ describe("Exchangers", () => {
     ["heat_exchanger_coil", 6, 2],
     ["heat_exchanger_general", 6, 2],
   ] as const)("%s", (name, passage, count) => {
-    it.each([0.5, 0.8, 1, 2])(
+    it.each([0.35, 0.5, 0.8, 1, 2])(
       "should taper each passage to its pipe at scale %d",
       (scale) => {
         const widths = [6, 14, 10, 20];
@@ -301,6 +302,40 @@ describe("Exchangers", () => {
       },
     );
   });
+
+  it.each(["heat_exchanger_general", "heat_exchanger_coil"] as const)(
+    "should meet a wide pipe on the shell of a small %s",
+    (name) => {
+      const scale = 0.35;
+      const tubes = new Map([
+        ["3", 20],
+        ["4", 20],
+      ]);
+      const spec = Exchangers.SIZED[name].draw(tubes, scale);
+      expect(spec.handles).toEqual(specOf(name).handles);
+      const wall = parse(spec).querySelector(".pluto-exchanger__wall")!;
+      const paths = wall
+        .getAttribute("d")!
+        .split("M")
+        .slice(1, 1 + spec.handles.length);
+      // Each wall starts at one nozzle and ends at the next.
+      const points = paths.flatMap((path) =>
+        [path.split("L")[0], path.split("L").at(-1)!].map((s) =>
+          s.split(" ").map(Number),
+        ),
+      );
+      for (const side of ["bottom", name === "heat_exchanger_coil" ? "right" : "top"]) {
+        const axis = side === "right" ? 0 : 1;
+        const end = (side === "top" ? Math.min : Math.max)(
+          ...points.map((p) => p[axis]),
+        );
+        const ends = points.filter((p) => p[axis] === end).map((p) => p[1 - axis]);
+        // The bath has a second port on the right, below the shell inlet.
+        ends.sort((a, b) => a - b);
+        expect((ends[1] - ends[0]) * scale + Tube.WALL).toBeCloseTo(20, 1);
+      }
+    },
+  );
 
   it("should join both center legs to the spiral at the winding width", () => {
     const svg = parse(specOf("heat_exchanger_spiral"));

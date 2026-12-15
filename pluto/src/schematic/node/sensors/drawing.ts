@@ -22,9 +22,6 @@ type Point = [x: number, y: number];
 const TAP = 9.5;
 /** WELL is how far a thermowell stands out of its pipe's wall. */
 const WELL = 7.5;
-/** TUBE is the outer width of the pipe a sensor on a line draws for when none holds
- * it. */
-const TUBE = 10;
 const MARGIN = 1;
 /** WIRE is the width of a line with no tube, which a current sensor's wire draws at. */
 const WIRE = 2;
@@ -149,12 +146,12 @@ const square = (y: number): string => {
 
 /** LineKind draws a sensor that stands on a pipe of half width a, along x, with the
  * pipe meeting it at the origin. */
-type LineKind = (a: number, tubes?: Custom.Tubes, scale?: number) => Sketch.Sketch;
+type LineKind = (a: number, px: number) => Sketch.Sketch;
 
 const LINE = {
   /** pressure draws a transmitter on an instrument tap. */
-  pressure: (a) => {
-    const tap = Part.shapesOf("tap", a);
+  pressure: (a, px) => {
+    const tap = Part.shapesOf("tap", a, px);
     const y = -a - TAP;
     return {
       shapes: tap.shapes + Sketch.head(0, y, READING),
@@ -162,48 +159,6 @@ const LINE = {
       x1: 8,
       y0: y - Sketch.HEAD - 0.5,
       y1: a,
-    };
-  },
-  /**
-   * A pipe passes under the sensor, so its tap opens at the wall. A connection stops
-   * at the handle, so the impulse tube turns out to meet it there.
-   */
-  differential: (a, tubes, scale) => {
-    const [xs, xi] = [18, 6];
-    const outer = 3.4;
-    const edge = xs + outer / 2;
-    const px = Primitive.resolveScale(scale);
-    const y1 = -a / px - 7 - (xs - xi);
-    const yb = y1 - 4;
-    const leg = (s: number, depth: number): string => {
-      const tube = tubes?.get(s < 0 ? "1" : "2");
-      const x = tube == null ? xs - 3 : xs;
-      const start: Point[] =
-        tube == null
-          ? [
-              [s * (edge + MARGIN), 0],
-              [s * x, 0],
-            ]
-          : [[s * x, (depth - tube / 2) / px]];
-      return Sketch.curve(
-        [...start, [s * x, y1 + x - xi], [s * xi, y1], [s * xi, yb - 1]],
-        3,
-      );
-    };
-    const legs = (depth: number): string => leg(-1, depth) + leg(1, depth);
-    return {
-      shapes:
-        Sketch.stroke(legs(Tube.WALL / 2), Sketch.COLOR, outer, {
-          cap: "butt",
-          className: TUBE_CLASS,
-        }) +
-        Sketch.stroke(legs(Tube.WALL), Sketch.GROUND, 1.2, { cap: "butt" }) +
-        F(Sketch.plate(-xi - 3.5, yb - 5, 2 * xi + 7, 5, 1)) +
-        Sketch.head(0, yb - 5, READING),
-      x0: -edge,
-      x1: edge,
-      y0: yb - 5 - Sketch.HEAD - 0.5,
-      y1: a / px,
     };
   },
   /** temperature draws a transmitter on an extension neck and a union, on a
@@ -246,8 +201,8 @@ const LINE = {
     };
   },
   /** process draws a switch on an instrument tap. */
-  process: (a) => {
-    const tap = Part.shapesOf("tap", a);
+  process: (a, px) => {
+    const tap = Part.shapesOf("tap", a, px);
     const y = -a - TAP;
     return {
       shapes: tap.shapes + square(y),
@@ -891,6 +846,67 @@ const build = (
     ...looksOf(shapes, laid.width),
   });
 
+/** Each impulse tube ends at its own handle. A pipe meets the bend at full width,
+ * then narrows to the tube as the bend turns up. A connection meets the tube as is. */
+export const differential = (ports: readonly Sketch.Port[]): Custom.Sized => {
+  const [edge, xi, shoulder] = [20.7, 6, 3.5];
+  const draw = (tubes?: Custom.Tubes, scale?: number): schematic.symbol.Spec => {
+    const tube = Custom.widest(tubes);
+    const px = Primitive.resolveScale(scale);
+    const a = tube == null ? Tube.DEFAULT_WIDTH / 2 : tube / (2 * px);
+    const y = -a - 19;
+    const base = y - 4;
+    const { outer, inner } = Tube.impulse(2 * shoulder * px);
+    let legs = "";
+    let walls = "";
+    let bores = "";
+    for (const side of [-1, 1]) {
+      const width = tubes?.get(side < 0 ? "1" : "2");
+      const x = width == null ? 15 : Math.max(11, Math.min(15, edge - 6 / px));
+      const start: Point[] = [];
+      if (width == null) start.push([side * edge, 0], [side * x, 0]);
+      else {
+        const top = -width / (2 * px) - 3;
+        const taper = (half: number, radius: number, overlap: number): string => {
+          const left = n(side * (x - radius / px));
+          const right = n(side * (x + radius / px));
+          const port = n(side * edge);
+          const lap = n(side * (edge + overlap / px));
+          const h = n(half / px);
+          return (
+            `M${lap} ${-h}H${port}Q${right} ${-h} ${right} ${n(top)}` +
+            `v-1H${left}v1Q${left} ${h} ${port} ${h}H${lap}Z`
+          );
+        };
+        // Carry the bore past the wall so antialiasing leaves no seam across the pipe.
+        walls += taper(width / 2, outer / 2, 0.5);
+        bores += taper(width / 2 - Tube.WALL, inner / 2, 1);
+        start.push([side * x, top]);
+      }
+      legs += Sketch.curve(
+        [...start, [side * x, y + x - xi], [side * xi, y], [side * xi, base - 1]],
+        3,
+      );
+    }
+    const shapes =
+      (walls && Sketch.fill(walls, Sketch.COLOR, Custom.SOLID)) +
+      Sketch.stroke(legs, Sketch.COLOR, outer, { cap: "butt", className: TUBE_CLASS }) +
+      (bores && Sketch.fill(bores, Sketch.GROUND)) +
+      Sketch.stroke(legs, Sketch.GROUND, inner, { cap: "butt" }) +
+      F(Sketch.plate(-xi - shoulder, base - 5, 2 * (xi + shoulder), 5, 1)) +
+      Sketch.head(0, base - 5, READING);
+    const sketch = {
+      shapes,
+      x0: MARGIN - edge,
+      x1: edge - MARGIN,
+      y0: base - 5 - Sketch.HEAD - 0.5,
+      y1: tube == null ? outer / (2 * px) : a,
+    };
+    return build(Sketch.layoutOnLine(sketch, ports, MARGIN), shapes, "reading");
+  };
+  return { frame: { dimensions: { width: 2 * edge, height: 108 } }, draw };
+};
+
 /**
  * drawOnLine returns a sensor of kind that stands on a pipe of outer width tube. Its
  * drawing centers on the point where the pipe meets it, so the pipe runs under the
@@ -900,11 +916,11 @@ export const drawOnLine = (
   kind: LineKindName,
   ports: readonly Sketch.Port[],
   behavior: Behavior,
-  tube: number = TUBE,
-  tubes?: Custom.Tubes,
+  tube: number = Tube.DEFAULT_WIDTH,
   scale?: number,
 ): schematic.symbol.Spec => {
-  const sketch = LINE[kind](tube / 2, tubes, scale);
+  const px = kind === "level" ? 1 : Primitive.resolveScale(scale);
+  const sketch = LINE[kind](tube / (2 * px), px);
   return build(Sketch.layoutOnLine(sketch, ports, MARGIN), sketch.shapes, behavior);
 };
 

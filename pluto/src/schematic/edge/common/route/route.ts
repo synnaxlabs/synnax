@@ -575,7 +575,7 @@ const begin = (search: Search, size: number): void => {
 };
 
 interface Clearance extends rect.Rect {
-  body: box.Box;
+  body: box.Box | null;
 }
 
 const routeOne = (
@@ -626,15 +626,29 @@ const routeOne = (
       Math.abs(a[across] - b[across]) <= NEAR
     ) {
       const span = bounds([a, b], 0);
-      if (
-        !all.some(
-          (r) =>
-            overlaps(span, r) &&
-            !box.equals(r.body, req.sourceBox) &&
-            !box.equals(r.body, req.targetBox),
-        )
-      )
-        return [s0, t0];
+      const blocks = (r: Clearance): boolean =>
+        overlaps(span, r) &&
+        (r.body == null ||
+          (!box.equals(r.body, req.sourceBox) && !box.equals(r.body, req.targetBox)));
+      if (!all.some(blocks)) return [s0, t0];
+      // A stub that crosses a name would start the search inside it or on the far
+      // side. Stop each stub at the near edge and trim only the margin past a port.
+      const [first, last] = sd[axis] > 0 ? [s1, t1] : [t1, s1];
+      const lo = lowOf(span, axis);
+      const hi = highOf(span, axis);
+      all = all.map((r) => {
+        if (!blocks(r)) return r;
+        const start = lowOf(r, axis);
+        const end = highOf(r, axis);
+        if (start + opts.margin < lo || end - opts.margin > hi) return r;
+        const from = Math.max(start, lo);
+        const to = Math.min(end, hi);
+        first[axis] = Math.min(first[axis], from);
+        last[axis] = Math.max(last[axis], to);
+        return axis === "x"
+          ? { ...r, left: from, right: to }
+          : { ...r, top: from, bottom: to };
+      });
     }
   }
   const rects = all.filter(
@@ -886,8 +900,9 @@ export const simplify = (points: xy.XY[]): xy.XY[] => {
 export interface Obstacle {
   key: string;
   box: box.Box;
-  /** body is the frame of a part that the symbol draws outside its box. */
-  body?: box.Box;
+  /** body is the frame a drawing belongs to. It defaults to the obstacle itself. A
+   * name or support has no frame and passes null so even an attached line avoids it. */
+  body?: box.Box | null;
 }
 
 /** Kept is a routed path that a later pass may reuse. */
@@ -903,7 +918,7 @@ interface Kept {
  * lines a change touches. */
 export interface Cache {
   paths: Map<string, Kept>;
-  rects: Map<string, rect.Rect>;
+  rects: Map<string, Clearance>;
   fixed: Map<string, Fixed>;
   /** owed holds kept lines that might get better: lines a budget kept, or kept lines
    * beside a line that moved off. */
@@ -926,7 +941,8 @@ export const owes = (cache: Cache): boolean => cache.owed.size > 0;
  * count as unmoved. */
 const DRIFT = 0.75;
 
-const sameRect = (a: rect.Rect, b: rect.Rect): boolean =>
+const sameRect = (a: Clearance, b: Clearance): boolean =>
+  (a.body == null) === (b.body == null) &&
   Math.abs(a.left - b.left) < DRIFT &&
   Math.abs(a.right - b.right) < DRIFT &&
   Math.abs(a.top - b.top) < DRIFT &&
@@ -1027,8 +1043,8 @@ export const route = ({
   budget = Infinity,
 }: Params): Map<string, xy.XY[]> => {
   const rects = new Map<string, Clearance>();
-  for (const o of obstacles)
-    rects.set(o.key, { ...rect.construct(o.box, opts.margin), body: o.body ?? o.box });
+  for (const { key, box: b, body = b } of obstacles)
+    rects.set(key, { ...rect.construct(b, opts.margin), body });
   // A path must leave what arrives on it, and may get better where something leaves.
   const taken: rect.Rect[] = [];
   const freed: rect.Rect[] = [];

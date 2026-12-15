@@ -18,8 +18,6 @@ import { Tube } from "@/schematic/tube";
 export type Point = [x: number, y: number];
 
 const { WALL } = Tube;
-/** PIPE is the outer width of the pipe that an opening holds when it names none. */
-const PIPE = 10;
 /** FILLET is the radius where a body's wall turns into the wall of its pipe, as at a
  * tee or a pump's casing. */
 export const FILLET = 3;
@@ -203,6 +201,8 @@ export interface Opening {
   at: number;
   /** size is the outer width of the pipe. */
   size?: number;
+  /** portSize widens the opening from size at the body to this width at the port. */
+  portSize?: number;
   /** fillet is the radius where the outline turns into the pipe's walls: FILLET when
    * absent, or VESSEL_FILLET where the outline is a vessel's wall. */
   fillet?: number;
@@ -295,7 +295,7 @@ export const open = (pts: Point[], openings: Opening[]): Opened => {
   }
   const cuts: Cut[] = openings.map((o) => {
     const fillet = o.fillet ?? FILLET;
-    const a = (o.size ?? PIPE) / 2 - WALL / 2;
+    const a = (o.size ?? Tube.DEFAULT_WIDTH) / 2 - WALL / 2;
     const [p, q] = [cross(o, -a), cross(o, a)];
     const [start, end] = wrap(q.s - p.s) < total / 2 ? [p, q] : [q, p];
     const out = OUT[o.side];
@@ -310,7 +310,12 @@ export const open = (pts: Point[], openings: Opening[]): Opened => {
       end,
       out,
       fillet,
-      pipe: (c) => along(c.at[li]),
+      pipe: (c) =>
+        along(
+          o.portSize == null
+            ? c.at[li]
+            : o.at + (Math.sign(c.at[li] - o.at) * (o.portSize - WALL)) / 2,
+        ),
       port: along(o.at),
     };
   });
@@ -533,7 +538,7 @@ export type Handle = [key: string, side: location.Outer, at: Point];
 
 /** Sketch is a body drawn in pixels, around the point where it meets its line or its
  * base. */
-export interface Sketch extends Box {
+export interface Sketch extends Box, Pick<Custom.BuiltinParams, "padding"> {
   shapes: string;
   /** handles place where lines meet a body that is not a line part. */
   handles?: Handle[];
@@ -556,9 +561,18 @@ const svgOf = (w: number, h: number, x: number, y: number, shapes: string): stri
 
 /** layout lays out a sketch that keeps one size in its own box, with a handle at each
  * point that the sketch places one. */
-export const layout = ({ shapes, x0, x1, y0, y1, handles = [] }: Sketch): Layout => {
+export const layout = ({
+  shapes,
+  x0,
+  x1,
+  y0,
+  y1,
+  handles = [],
+  padding,
+}: Sketch): Layout => {
   const [w, h] = [n(x1 - x0), n(y1 - y0)];
   return {
+    padding,
     svg: svgOf(w, h, n(-x0), n(-y0), shapes),
     width: w,
     handles: handles.map(([key, side, [x, y]]) => ({
@@ -599,7 +613,7 @@ export const paddingOf = (
  * body to its center. Its handles sit on the sides that ports name.
  */
 export const layoutOnLine = (
-  { shapes, x0, x1, y0, y1 }: Sketch,
+  { shapes, x0, x1, y0, y1, padding }: Sketch,
   ports: readonly Port[],
   margin: number = 0,
 ): Layout => {
@@ -608,7 +622,7 @@ export const layoutOnLine = (
   return {
     svg: svgOf(n(2 * X), n(2 * Y), n(X), n(Y), shapes),
     width: 2 * X,
-    padding: paddingOf({ x0, x1, y0, y1 }),
+    padding: padding ?? paddingOf({ x0, x1, y0, y1 }),
     handles: ports.map(([key, side]) => ({
       key,
       position: POSITIONS[side],

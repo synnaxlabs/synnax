@@ -355,7 +355,10 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
         key: node.id,
         box: nodeBox,
         routing: Node.routingOf(config),
-        keepouts: (reported.get(node.id) ?? []).map((k) => box.translate(k, at)),
+        keepouts: (reported.get(node.id) ?? []).map((k) => ({
+          box: box.translate(k.box, at),
+          drawing: k.drawing,
+        })),
         fitting: Node.isJunction(config) ? Node.teeLookOf(config, ends) : undefined,
         wall: wallOf(config, nodeBox, traced.get(node.id)),
       });

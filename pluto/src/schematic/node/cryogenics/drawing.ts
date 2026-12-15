@@ -18,8 +18,6 @@ import { Tube } from "@/schematic/tube";
 type Point = [x: number, y: number];
 
 const { WALL } = Tube;
-/** PIPE is the outer width of a nozzle's pipe when it names none. */
-const PIPE = 10;
 /** STUB is how far a blind nozzle stands out of its wall, to the seam of its blind
  * flange, as a tank's does. */
 const STUB = 12;
@@ -112,7 +110,7 @@ const tube = (d: string, w: number, opacity: number): string =>
   });
 
 /** passage draws a vacuum passage w wide along d: hollow walls around the ground. */
-const passage = (d: string, w: number = PIPE): string =>
+const passage = (d: string, w: number = Tube.DEFAULT_WIDTH): string =>
   Sketch.stroke(d, Sketch.HOLLOW, w, { cap: "butt" }) +
   Sketch.stroke(d, Sketch.GROUND, w - 2 * WALL, { cap: "butt" });
 
@@ -227,7 +225,7 @@ const body = (pts: Point[], nozzles: Nozzle[]): Body => {
     ports: opened.ports.filter((_, i) => nozzles[i].blind !== true),
     flanges: nozzles.flatMap((z, i) =>
       z.blind === true || z.flanged === true
-        ? [{ at: opened.ports[i], side: z.side, a: (z.size ?? PIPE) / 2 }]
+        ? [{ at: opened.ports[i], side: z.side, a: (z.size ?? Tube.DEFAULT_WIDTH) / 2 }]
         : [],
     ),
   };
@@ -783,14 +781,14 @@ const heatSwitch = (): Sketch.Sketch => {
 const dilution = (): Sketch.Sketch => {
   const [span, cond] = [176, 30];
   const still = body(Sketch.boxPoints(0, 18, 46, 36, 8), [
-    { side: "top", at: -8, size: 10 },
+    { side: "top", at: -8 },
     { side: "bottom", at: -8, size: 7 },
   ]);
   const cy = span + 16;
   const [mw, mh] = [60, 32];
   const mixer = body(Sketch.capsulePoints(0, cy, mw, mh), [
     { side: "top", at: -8, size: 7 },
-    { side: "top", at: 8, size: 5 },
+    { side: "top", at: 8, size: Tube.SMALL },
   ]);
   const boundary = cy - 2;
   const [y0, y1, pitch] = [50, span - 14, 15];
@@ -805,7 +803,7 @@ const dilution = (): Sketch.Sketch => {
   return {
     shapes:
       held(mixer, { full: true }) +
-      tube(condensing, 5, LIQUID) +
+      tube(condensing, Tube.SMALL, LIQUID) +
       tube(`M-8 ${cy + 9}V34`, 7, LIQUID) +
       held(still, { surface: surfaceOf(0, 36, 0.42) }) +
       heater(zigzag(4, 18, 30, 2.4), 1.2) +
@@ -819,6 +817,7 @@ const dilution = (): Sketch.Sketch => {
       ),
     x0: -mw / 2 - WALL / 2,
     x1: cond + 2.5,
+    padding: { left: 0, right: 2.5 - Tube.SMALL / 2, top: 0, bottom: 0 },
     y0: -24,
     y1: cy + mh / 2 + WALL / 2,
     handles: [
@@ -879,6 +878,13 @@ const magnet = (): Sketch.Sketch => {
     y0: -66.5,
     // The loops of the field reach 57 px below the middle.
     y1: 57.5,
+    padding: {
+      left: X - (ro + 3),
+      right: X - (ro + 3),
+      top: 0,
+      bottom: 57 - (hl + 4),
+      effects: true,
+    },
     handles: [
       ["1", "top", [-24, -52]],
       ["2", "top", [24, -52]],
@@ -1140,10 +1146,6 @@ const ON_LINE: readonly Sketch.Port[] = [
   ["3", "top"],
 ];
 
-/** TUBE is the outer width of the pipe a body on a line draws for when none holds
- * it. */
-const TUBE = 10;
-
 /**
  * drawOnLine returns a body of kind that sits on a pipe of outer width tube. Its
  * drawing centers on the point where the pipe meets it, so the pipe runs under it to
@@ -1152,7 +1154,7 @@ const TUBE = 10;
 export const drawOnLine = (
   kind: LineKindName,
   behavior: Behavior,
-  tube: number = TUBE,
+  tube: number = Tube.DEFAULT_WIDTH,
 ): schematic.symbol.Spec => {
   const sketch = LINE[kind](tube / 2);
   return build(Sketch.layoutOnLine(sketch, ON_LINE), sketch.shapes, behavior);

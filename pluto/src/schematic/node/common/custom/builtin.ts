@@ -236,7 +236,12 @@ export interface Sized {
 // A built-in can keep space in its view box to center a pipe. This key stays out
 // of the data when someone copies the built-in to a custom symbol.
 const PADDING = Symbol("padding");
-type Padding = Record<location.Outer, number>;
+type Padding = Record<location.Outer, number> & {
+  /** A valve keeps its full frame as a drag target while editing. */
+  keepFrame?: boolean;
+  /** Effects can reach beyond the body, so labels stay outside the full drawing. */
+  effects?: boolean;
+};
 type Builtin = schematic.symbol.Spec & { [PADDING]?: Padding };
 
 export const paddingOf = (spec: Builtin): Padding | undefined => spec[PADDING];

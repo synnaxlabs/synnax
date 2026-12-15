@@ -43,6 +43,12 @@
 - Where two sizes meet, the thin line tapers from the wide size over 6 px.
 - Two lines that meet at a corner with nothing else draw as one bend.
 - Line widths 1 to 4 draw pipes 6, 10, 14, and 20 px wide.
+- The pipe, tank, cylinder and nozzle share one wall thickness of 1.5 px. Scaling a
+  symbol leaves the connected pipe's width and wall thickness alone.
+- A symbol with no pipe uses size 2 for its default port. The differential pressure
+  transmitter and the meters that use it draw their impulse tubes at size 1. If the
+  mounting block is too small, the bore and walls narrow together. Each pipe still meets
+  the port at its full width.
 - Where a pipe meets a tank or a cylinder, the wall opens between the pipe walls, and
   each pipe wall turns into the vessel wall through a 5 px fillet in the vessel's color.
   A box, a wire, and the valve of a cylinder never open a wall. A jacketed pipe opens
@@ -168,8 +174,11 @@
 - A transmitter is the flowmeters' round steel head, on what it really sits on: a tap, a
   thermowell, a probe through a gland, two impulse tubes, or the flange on a top nozzle.
   A switch has a square head, and its window shows the contact.
-- A sensor on a pipe is a line part: it draws at its own size on the wall of a pipe of
-  any width, and the pipe runs under it. Every other sensor keeps one size.
+- An inline sensor sits on the pipe wall. The pipe continues under the sensor, and its
+  tap stays on the wall when the sensor changes size.
+- A differential pressure transmitter has two independent inputs. A pipe ends at its own
+  port and narrows into that impulse tube. A connection line meets the tube directly.
+  Either input can take either kind of line, at its own width.
 - A sensor on a body (a beam, a shaft, a wall, a valve stem) draws a short stub of the
   body, in a darker steel than the sensor, with wavy ends where it breaks off.
 - Steel is in the theme's grays: gray l4 with a gray l6 edge and a gray l8 lit line, and
@@ -322,8 +331,12 @@
 - A kettle's weir holds its liquid over the tubes, and the liquid past the weir stands
   lower. Condensate fills the lower half of its steam head. Bubbles stay out until a
   state shows it boiling.
-- A spiral's two pipes to the center pass over the windings, which stop 3 px short of
-  each side of them. Each outer winding widens from 8 px to its 10 px pipe over 6 px.
+- The spiral's two center passages meet their windings at the same width. They pass over
+  the other turns with 3 px of clearance on each side at scale 1. The turns and gaps
+  narrow as the symbol shrinks, leaving at least 1 px inside each tube. The spiral and
+  bath coil show fewer turns when the walls would overlap. Their ports stay in place.
+- The spiral, the coil in a bath and the general exchanger taper each passage to the
+  width of its own pipe over the last 6 drawing units.
 - A vaporizer's line is liquid up to the bend between its second and third legs, and gas
   past it. Frost, the theme's brightest ink at 20%, covers the first leg and the top
   half of the second.
@@ -703,6 +716,9 @@
 - With snap on, an arrow key moves the selection to the next grid line and ⇧ with an
   arrow key moves it 1 px. With snap off, an arrow key moves 1 px and ⇧ with an arrow
   key moves one grid step.
+- Selection and resize grips follow the symbol's body. The opposite grip stays put
+  during a resize. A moving part keeps room for its travel. Effects such as sound waves
+  leave the grips in place, and labels stay clear of the effects.
 - Zoom goes from 25% to 400%. ⌘= and ⌘- step through the browser zoom stops, with or
   without ⇧ as in a browser. A press during a step goes on from that step. ⇧1 fits, ⇧2
   zooms to the selection, and ⇧0 goes to 100%. These keys act in edit and view mode,
