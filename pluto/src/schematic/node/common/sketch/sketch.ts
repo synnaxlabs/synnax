@@ -27,6 +27,25 @@ export const FILLET = 3;
  * enters it, as a tank's does. */
 export const VESSEL_FILLET = 5;
 
+/** GROUND is the color of the canvas, which a drawing's solid parts fill with. */
+export const GROUND = "var(--pluto-gray-l0)";
+/** COLOR is the node's color. */
+export const COLOR = "var(--pluto-symbol-display)";
+/** KEY is the brightest ink of the theme, which a lit mark draws in. */
+export const KEY = "var(--pluto-gray-l11)";
+/** REST is the ink of a mark that reads but is not lit. */
+export const REST = "var(--pluto-gray-l9)";
+/** QUIET is the ink of a mark that is off, or of a display with nothing on it. */
+export const QUIET = "var(--pluto-gray-l7)";
+/** HOLLOW is the rest gray at half strength on the ground, as the wall of a vacuum
+ * space is. */
+export const HOLLOW = "var(--pluto-gray-l7)";
+/** DEAD is the gray of a path that carries nothing: a conductor with no power, or a
+ * passage with no gas. */
+export const DEAD = "var(--pluto-gray-l6)";
+/** WHITE is white in both themes, as light is. */
+export const WHITE = "var(--pluto-white)";
+
 const n = (v: number): number => Math.round(v * 100) / 100;
 const xy = ([x, y]: Point): string => `${n(x)} ${n(y)}`;
 
@@ -458,12 +477,6 @@ export const paint = (look: Steel, ...shapes: Shape[]): string => {
 };
 
 // ---- Heads
-
-const GROUND = "var(--pluto-gray-l0)";
-/** QUIET is the ink of a display with nothing on it. */
-const QUIET = "var(--pluto-gray-l7)";
-/** COLOR is the node's color, which a display's bar fills in. */
-const COLOR = "var(--pluto-symbol-display)";
 
 /**
  * display draws the bars of a display along d, w wide: a quiet track, and the bar that

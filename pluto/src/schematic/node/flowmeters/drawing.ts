@@ -35,11 +35,6 @@ const LAP = 1;
 /** KEPT is how many drawings each meter keeps. */
 const KEPT = 32;
 
-const GROUND = "var(--pluto-gray-l0)";
-const COLOR = "var(--pluto-symbol-display)";
-/** REST is the ink of a part that moves in the real meter. */
-const REST = "var(--pluto-gray-l9)";
-
 /** SOLID marks the fills in the node's color: the medium, and the solid parts that
  * stand in it. */
 const SOLID = "pluto--solid";
@@ -72,19 +67,19 @@ const walls = (
   w: number = WALL,
   cap: "round" | "butt" = "round",
   extra: string = "",
-): string => Sketch.stroke(d, COLOR, w, { cap, className: WALL_CLASS, extra });
+): string => Sketch.stroke(d, Sketch.COLOR, w, { cap, className: WALL_CLASS, extra });
 
 /** solid fills d in the node's color. */
-const solid = (d: string): string => Sketch.fill(d, COLOR, SOLID);
+const solid = (d: string): string => Sketch.fill(d, Sketch.COLOR, SOLID);
 
 /** tint fills d with the medium, as it tints a pipe's bore. */
 const tint = (d: string): string =>
-  Sketch.fill(d, COLOR, SOLID, ` fill-opacity="${BORE}"`);
+  Sketch.fill(d, Sketch.COLOR, SOLID, ` fill-opacity="${BORE}"`);
 
 /** casing paints the inside of a body that its pipe opens with the ground, then the
  * medium, and strokes its walls. */
 const casing = ({ walls: w, outline }: Sketch.Opened): string =>
-  Sketch.fill(outline, GROUND) + tint(outline) + walls(w);
+  Sketch.fill(outline, Sketch.GROUND) + tint(outline) + walls(w);
 
 /**
  * Pipe is the pipe a meter draws for: its walls sit s from its axis, and they run lap
@@ -220,7 +215,7 @@ const coriolis: Kind["draw"] = ({ lap, tube, px }) => {
     shapes:
       F(housing) +
       walls(d, width, "butt") +
-      Sketch.stroke(d, GROUND, bore, { cap: "butt" }) +
+      Sketch.stroke(d, Sketch.GROUND, bore, { cap: "butt" }) +
       walls(d, bore, "butt", ` stroke-opacity="${BORE}"`) +
       F(Sketch.plate(-3.5, top - 4.5, 7, 3, 0.75)) +
       Sketch.head(0, top - 7, READING),
@@ -280,8 +275,8 @@ const turbine: Kind["draw"] = (pipe) =>
     pipe,
     walls(`M-13 ${-BLADE}V${BLADE}M13 ${-BLADE}V${BLADE}`, 1.4, "butt") +
       solid(Sketch.rounded(0, 0, 24, 3, 1.5)) +
-      Sketch.stroke(blades(), REST, 1.4) +
-      Sketch.fill(Sketch.rounded(0, 0, 9, 5, 1.6), REST),
+      Sketch.stroke(blades(), Sketch.REST, 1.4) +
+      Sketch.fill(Sketch.rounded(0, 0, 9, 5, 1.6), Sketch.REST),
   );
 
 /** vortex draws a bluff bar across the bore, which sheds vortices by turns above and
@@ -346,9 +341,9 @@ const thermal: Kind["draw"] = (pipe) => {
       casing(o) +
       walls(element, 1, "butt") +
       walls(tube, 4) +
-      Sketch.stroke(tube, GROUND, 1.6) +
+      Sketch.stroke(tube, Sketch.GROUND, 1.6) +
       walls(tube, 1.6, "round", ` stroke-opacity="${BORE}"`) +
-      Sketch.stroke(coils, REST, 1.2) +
+      Sketch.stroke(coils, Sketch.REST, 1.2) +
       Sketch.head(0, y - 2.5, READING),
     x0: o.ports[0][0] - pipe.lap - WALL / 2,
     x1: o.ports[1][0] + pipe.lap + WALL / 2,
@@ -385,9 +380,13 @@ const oval: Kind["draw"] = (pipe) => {
   return {
     shapes:
       casing(o) +
-      Sketch.stroke(ellipse(0, -g, rx, ry) + ellipse(0, g, ry, rx), REST, 1.6) +
-      Sketch.stroke(`M${-arm} ${-g}H${arm}M0 ${n(g - arm)}V${n(g + arm)}`, REST, 1) +
-      Sketch.fill(dot(0, -g, 1.4) + dot(0, g, 1.4), REST) +
+      Sketch.stroke(ellipse(0, -g, rx, ry) + ellipse(0, g, ry, rx), Sketch.REST, 1.6) +
+      Sketch.stroke(
+        `M${-arm} ${-g}H${arm}M0 ${n(g - arm)}V${n(g + arm)}`,
+        Sketch.REST,
+        1,
+      ) +
+      Sketch.fill(dot(0, -g, 1.4) + dot(0, g, 1.4), Sketch.REST) +
       Sketch.head(0, -g - r, READING),
     x0: o.ports[0][0] - pipe.lap - WALL / 2,
     x1: o.ports[1][0] + pipe.lap + WALL / 2,
@@ -412,7 +411,7 @@ const piston: Kind["draw"] = (pipe) => {
       casing(o) +
       walls(`M0 ${-R + 1}V-3`, 1.6, "butt") +
       walls(dot(0, 0, 3), 1.4) +
-      Sketch.stroke(`M${gx} ${-gy}A${r} ${r} 0 1 1 ${-gx} ${-gy}`, REST, 2) +
+      Sketch.stroke(`M${gx} ${-gy}A${r} ${r} 0 1 1 ${-gx} ${-gy}`, Sketch.REST, 2) +
       Sketch.head(0, -R, READING),
     x0: o.ports[0][0] - pipe.lap - WALL / 2,
     x1: o.ports[1][0] + pipe.lap + WALL / 2,
@@ -444,11 +443,11 @@ const rotameter: Kind["draw"] = (pipe) => {
   return {
     shapes:
       casing(o) +
-      Sketch.fill(glass, GROUND) +
+      Sketch.fill(glass, Sketch.GROUND) +
       tint(glass) +
-      Sketch.fill("M0 18L-2.3 12.8V11.2H2.3V12.8Z", REST, MOVER) +
+      Sketch.fill("M0 18L-2.3 12.8V11.2H2.3V12.8Z", Sketch.REST, MOVER) +
       walls(glass, 1) +
-      Sketch.stroke(ticks, REST, 1, { cap: "butt" }) +
+      Sketch.stroke(ticks, Sketch.REST, 1, { cap: "butt" }) +
       F(
         Sketch.plate(-BODY.y, -23.5, 2 * BODY.y, 7, 1.5),
         Sketch.plate(-BODY.y, 16.5, 2 * BODY.y, 7, 1.5),
@@ -481,9 +480,9 @@ const variable: Kind["draw"] = (pipe) => {
   const meter = onSpool(
     pipe,
     walls(`M-3 ${-BODY.y + 1}V-4.6M-3 ${BODY.y - 1}V4.6`, 2, "butt") +
-      Sketch.stroke(polyline(spring), REST, 1) +
+      Sketch.stroke(polyline(spring), Sketch.REST, 1) +
       walls(`M14 ${-BODY.y + 1}V${BODY.y - 1}`, 1.4, "butt") +
-      Sketch.fill("M-10 0L-3 -4.2V4.2Z", REST, MOVER),
+      Sketch.fill("M-10 0L-3 -4.2V4.2Z", Sketch.REST, MOVER),
   );
   return { ...meter, mover: { name: "Cone", travel: [CONE, 0] } };
 };
@@ -498,7 +497,7 @@ const dp = ([xa, xb]: Point, [ya, yb]: Point): { shapes: string; top: Point } =>
   return {
     shapes:
       walls(tube(xa, ya) + tube(xb, yb), 3.4) +
-      Sketch.stroke(tube(xa, ya + 1) + tube(xb, yb + 1), GROUND, 1.2) +
+      Sketch.stroke(tube(xa, ya + 1) + tube(xb, yb + 1), Sketch.GROUND, 1.2) +
       F(Sketch.plate(xa - 3, y - 3.5, xb - xa + 6, 5, 1)) +
       Sketch.head(cx, y - 3.5, READING),
     top: [cx, headTop(y - 3.5)],

@@ -37,8 +37,6 @@ export const KIND_OUTLINES: Record<schematic.WallKind, Outline> = {
   scope: "outline_box",
 };
 
-const GROUND = "var(--pluto-gray-l0)";
-const REST = "var(--pluto-gray-l9)";
 // The back of a cabinet: its mounting plate, a step behind the steel of its wall.
 const BACK: Sketch.Steel = {
   fill: "var(--pluto-gray-l2)",
@@ -155,7 +153,7 @@ const canPath = ({ width, height }: dimensions.Dimensions): string => {
  * wall is hollow, Rest at half strength on the ground, as a vacuum wall is.
  */
 const can = (dims: dimensions.Dimensions, backed: boolean): string =>
-  Sketch.stroke(canPath(dims), REST, CAN_WALL, {
+  Sketch.stroke(canPath(dims), Sketch.REST, CAN_WALL, {
     extra: ' stroke-opacity="0.5"',
   }) + paintOf(Sketch.STEEL, backed, Sketch.plate(0.5, 0.5, dims.width - 1, PLATE, 2));
 
@@ -182,7 +180,7 @@ const cabinet = (dims: dimensions.Dimensions, backed: boolean): string => {
   const mount = Sketch.rounded(width / 2, height / 2, m.w, m.h, 2);
   const hinges = tops.map((y) => Sketch.plate(half - 4.5, y, 3, 12, 1));
   return (
-    (backed ? "" : Sketch.fill(wall, GROUND)) +
+    (backed ? "" : Sketch.fill(wall, Sketch.GROUND)) +
     paintOf(BACK, backed, { d: mount }) +
     (hinges.length > 0 ? paintOf(Sketch.STEEL, backed, ...hinges) : "") +
     Sketch.stroke(wall, Sketch.STEEL.edge, CABINET_WALL) +
@@ -215,7 +213,7 @@ const limit = (outline: Outline, dims: dimensions.Dimensions): string => {
  * line in Rest at 70%, with no wall.
  */
 const scope = (outline: Outline, dims: dimensions.Dimensions): string =>
-  Sketch.stroke(limit(outline, dims), REST, SCOPE_WIDTH, {
+  Sketch.stroke(limit(outline, dims), Sketch.REST, SCOPE_WIDTH, {
     cap: "butt",
     extra: ' stroke-opacity="0.7" stroke-dasharray="7 5"',
   });
@@ -406,7 +404,7 @@ export const faceOf = (
   const { half, w, h, mount, hinges } = cabinetParts(dims);
   const face: FaceShape[] = [
     {
-      fill: GROUND,
+      fill: Sketch.GROUND,
       runs: [roundedRun(half, half, half + w, half + h, CABINET_RADIUS)],
     },
     {

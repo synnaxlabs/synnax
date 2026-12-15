@@ -30,12 +30,6 @@ const CASING_FILL = 0.4;
 /** GRAIN is how strongly a motor's propellant grain fills in its color. */
 const GRAIN = 0.45;
 
-const GROUND = "var(--pluto-gray-l0)";
-const COLOR = "var(--pluto-symbol-display)";
-/** KEY is the brightest ink of the theme. */
-const KEY = "var(--pluto-gray-l11)";
-/** REST is the ink of a mark that reads, but less than a lit one. */
-const REST = "var(--pluto-gray-l9)";
 /** FLAME is the gray of burning gas, and of the walls that hold it. */
 const FLAME = "var(--pluto-gray-l9)";
 /** GLOW is the light gray of burning gas where it is brightest. */
@@ -113,7 +107,7 @@ const dot = (x: number, y: number, r: number): string =>
 
 /** wall strokes d in the node's color, at the width of a pipe's wall. */
 const wall = (d: string, w: number = WALL, opacity: number = 1): string =>
-  Sketch.stroke(d, COLOR, w, {
+  Sketch.stroke(d, Sketch.COLOR, w, {
     className: WALL_CLASS,
     extra: opacity < 1 ? ` opacity="${opacity}"` : "",
   });
@@ -121,7 +115,8 @@ const wall = (d: string, w: number = WALL, opacity: number = 1): string =>
 /** tint fills d with the ground, then with the node's color at opacity, as a medium
  * fills what holds it. */
 const tint = (d: string, opacity: number): string =>
-  Sketch.fill(d, GROUND) + Sketch.fill(d, COLOR, SOLID, ` fill-opacity="${opacity}"`);
+  Sketch.fill(d, Sketch.GROUND) +
+  Sketch.fill(d, Sketch.COLOR, SOLID, ` fill-opacity="${opacity}"`);
 
 /** casingFill is the inside of a casing that is its pipe. It has no fill until its
  * machine runs. */
@@ -424,7 +419,7 @@ const thrust = (): Sketch.Sketch => {
     tint(channels, LIQUID) +
     tint(lobe(-1) + lobe(1), LIQUID) +
     tint(mouth(-1) + mouth(1), LIQUID) +
-    Sketch.fill(core, GROUND) +
+    Sketch.fill(core, Sketch.GROUND) +
     burning(core) +
     Sketch.stroke(side(w, -1) + side(w, 1), FLAME, WALL) +
     wall(edges + side(shown, -1) + side(shown, 1)) +
@@ -453,7 +448,7 @@ const streams = (ys: number[], reach: number, spread: number): string => {
     `M${n(x0)} ${n(y * (1 + ((spread - 1) * (x0 - 1.5)) / (reach - 1.5)))}` +
     `L${n(x1)} ${n(y * (1 + ((spread - 1) * (x1 - 1.5)) / (reach - 1.5)))}`;
   const dots = (x0: number, x1: number, opacity: number): string =>
-    Sketch.stroke(ys.map((y) => line(y, x0, x1)).join(""), COLOR, 1.8, {
+    Sketch.stroke(ys.map((y) => line(y, x0, x1)).join(""), Sketch.COLOR, 1.8, {
       className: WALL_CLASS,
       extra: ` stroke-dasharray="0.01 2.99" opacity="${opacity}"`,
     });
@@ -473,7 +468,7 @@ const injector = (): Sketch.Sketch => {
   return {
     shapes:
       head(g, { fuelTop: -10, closed: true }) +
-      Sketch.fill(ys.map((v) => dot(0, v, 0.85)).join(""), GROUND) +
+      Sketch.fill(ys.map((v) => dot(0, v, 0.85)).join(""), Sketch.GROUND) +
       streams(ys, reach, spread),
     x0: -g.head - Sketch.FILLET - WALL / 2,
     x1: reach + 0.9,
@@ -497,7 +492,7 @@ const generator = (): Sketch.Sketch => {
   const core = `${side(w, -1)}${back(w, 1)}Z`;
   return {
     shapes:
-      Sketch.fill(core, GROUND) +
+      Sketch.fill(core, Sketch.GROUND) +
       burning(core) +
       Sketch.stroke(side(w, -1) + side(w, 1), FLAME, WALL) +
       head(g, { oxSize: 6, fuelTop: -8, fuelSize: 6 }),
@@ -530,17 +525,17 @@ const igniter = (): Sketch.Sketch => {
   const [ox, fuel, torch] = ports;
   const spark = "M-7 0L-5.6 -2L-4.2 1.6L-2.8 -1.4L-1.6 0";
   const shapes =
-    Sketch.fill(outline, GROUND) +
+    Sketch.fill(outline, Sketch.GROUND) +
     burning(outline) +
     Sketch.stroke(walls, FLAME, WALL) +
-    Sketch.stroke(`M${x0 + 2} 0H-7`, REST, 1.3) +
-    Sketch.stroke("M-1.6 0H1V3", REST, 1.1) +
-    Sketch.stroke(spark, KEY, 1.3, { className: FIRE }) +
+    Sketch.stroke(`M${x0 + 2} 0H-7`, Sketch.REST, 1.3) +
+    Sketch.stroke("M-1.6 0H1V3", Sketch.REST, 1.1) +
+    Sketch.stroke(spark, Sketch.KEY, 1.3, { className: FIRE }) +
     F(Sketch.plate(x0 - 12, -6.5, 13, 13, 1.5)) +
     Sketch.stroke(`M${x0 - 8} -6V6M${x0 - 4} -6V6`, Sketch.STEEL.edge, 1, {
       cap: "butt",
     }) +
-    Sketch.fill(box(x0 - 23, -3.4, 11.5, 6.8, 2), REST) +
+    Sketch.fill(box(x0 - 23, -3.4, 11.5, 6.8, 2), Sketch.REST) +
     F(Sketch.plate(x0 - 28, -2, 5.5, 4, 1));
   return {
     shapes,
@@ -608,23 +603,23 @@ const turbopump = (): Sketch.Sketch => {
   const disc = (x: number, r: number): string =>
     `M${n(x)} ${n(-r + 1.2)}V${n(r - 1.2)}`;
   const shapes =
-    Sketch.fill(pumps, GROUND) +
+    Sketch.fill(pumps, Sketch.GROUND) +
     casingFill(pumps) +
-    Sketch.stroke(ox.walls + fuel.walls, COLOR, WALL, { className: CASING }) +
-    Sketch.fill(turbine.outline, GROUND) +
+    Sketch.stroke(ox.walls + fuel.walls, Sketch.COLOR, WALL, { className: CASING }) +
+    Sketch.fill(turbine.outline, Sketch.GROUND) +
     burning(turbine.outline) +
     Sketch.stroke(turbine.walls, FLAME, WALL) +
     shaft(-40, 52, 2.4) +
     F(Sketch.plate(-29, -6, 10, 12, 1.5), Sketch.plate(19, -6, 10, 12, 1.5)) +
     Sketch.stroke(
       hatch(-50, -42, 3.5, 20) + hatch(-4, 4, 3.5, 20) + hatch(42, 49, 18.5, 27),
-      REST,
+      Sketch.REST,
       1.2,
       {
         className: ROTOR,
       },
     ) +
-    Sketch.stroke(disc(-41, 21) + disc(5, 21) + disc(50, 27.5), REST, 2.4, {
+    Sketch.stroke(disc(-41, 21) + disc(5, 21) + disc(50, 27.5), Sketch.REST, 2.4, {
       className: ROTOR,
     }) +
     Sketch.stroke(vanes, FLAME, 1.3);
@@ -699,10 +694,10 @@ const motor = ({ hybrid = false }: MotorOptions): Sketch.Sketch => {
     .join("");
   let shapes =
     plume(L + 37, 12, MOTOR.plume) +
-    Sketch.fill(gas, GROUND) +
+    Sketch.fill(gas, Sketch.GROUND) +
     burning(gas) +
-    Sketch.fill(grains, GROUND) +
-    Sketch.fill(grains, COLOR, SOLID, ` fill-opacity="${GRAIN}"`) +
+    Sketch.fill(grains, Sketch.GROUND) +
+    Sketch.fill(grains, Sketch.COLOR, SOLID, ` fill-opacity="${GRAIN}"`) +
     Sketch.stroke(faces, GLOW, 1, {
       cap: "butt",
       className: FIRE,
@@ -725,8 +720,8 @@ const motor = ({ hybrid = false }: MotorOptions): Sketch.Sketch => {
       tint(domeIn, LIQUID) +
       wall(dome) +
       Sketch.fill(box(3, -ri, 3.5, 2 * ri, 1), Sketch.STEEL.fill) +
-      Sketch.fill(holes.map((y) => box(3, y - 0.6, 3.5, 1.2)).join(""), GROUND) +
-      Sketch.stroke(spray, COLOR, 1.4, {
+      Sketch.fill(holes.map((y) => box(3, y - 0.6, 3.5, 1.2)).join(""), Sketch.GROUND) +
+      Sketch.stroke(spray, Sketch.COLOR, 1.4, {
         className: `${WALL_CLASS} ${FIRE}`,
         extra: ' stroke-dasharray="0.01 2.99" opacity="0.6"',
       });
@@ -885,7 +880,7 @@ const actuator = (): Sketch.Sketch => {
   const [x0, x1, r] = [14, 84, 11];
   const bore = box(x0, -r, x1 - x0, 2 * r);
   const eye = (x: number): string =>
-    F(Sketch.plate(x - 7, -7, 14, 14, 7)) + Sketch.fill(dot(x, 0, 2.8), GROUND);
+    F(Sketch.plate(x - 7, -7, 14, 14, 7)) + Sketch.fill(dot(x, 0, 2.8), Sketch.GROUND);
   const rod = Sketch.group(
     ` class="${ROD}"`,
     shaft(50, 140, 4) +
@@ -956,8 +951,10 @@ const blades = (
   const front = place(-r / 2, false);
   const behind = place(r, true) + place(-r / 2, true);
   return (
-    Sketch.stroke(behind, REST, w, { className: ROTOR, extra: ' opacity="0.65"' }) +
-    Sketch.stroke(front, REST, w, { className: ROTOR })
+    Sketch.stroke(behind, Sketch.REST, w, {
+      className: ROTOR,
+      extra: ' opacity="0.65"',
+    }) + Sketch.stroke(front, Sketch.REST, w, { className: ROTOR })
   );
 };
 
@@ -965,7 +962,7 @@ const blades = (
 const heater = (x: number, y: number): string =>
   Sketch.stroke(
     `M${x} ${y - 16}v4l4.5 2.5l-9 4.5l9 4.5l-9 4.5l9 4.5l-4.5 2.5v4`,
-    REST,
+    Sketch.REST,
     1.3,
     {
       className: HEATER,
@@ -1021,8 +1018,8 @@ const climate = (): Sketch.Sketch => {
         Sketch.plate(ix0 + 26, 64, 7, 6, 1),
         Sketch.plate(ix0 + 51, 64, 7, 6, 1),
       ) +
-      Sketch.stroke(`M${ix0 + 18} 88H0`, REST, 1.5) +
-      Sketch.fill(slot, GROUND) +
+      Sketch.stroke(`M${ix0 + 18} 88H0`, Sketch.REST, 1.5) +
+      Sketch.fill(slot, Sketch.GROUND) +
       blades(px, fanY, 10) +
       Sketch.stroke(slot, Sketch.STEEL.edge, 1) +
       F(
@@ -1041,7 +1038,7 @@ const climate = (): Sketch.Sketch => {
       wall(`M${nx + 2} ${n(ny - ln2)}H${W}M${nx + 2} ${n(ny + ln2)}H${W}`) +
       Sketch.fill(
         `M${nx + 4} ${ny - 3}H${nx - 2}L${nx - 5} ${ny}L${nx - 2} ${ny + 3}H${nx + 4}Z`,
-        COLOR,
+        Sketch.COLOR,
         SOLID,
       ) +
       gland,
@@ -1061,14 +1058,19 @@ const climate = (): Sketch.Sketch => {
  * blade toward the viewer, and the hub. It is lit while its machine runs.
  */
 const impeller = (x: number, y: number): string =>
-  Sketch.stroke(`M${x + 2} ${y}H${x + 7.5}M${x - 7.5} ${y}H${x - 2}`, REST, 2.9, {
-    cap: "butt",
+  Sketch.stroke(
+    `M${x + 2} ${y}H${x + 7.5}M${x - 7.5} ${y}H${x - 2}`,
+    Sketch.REST,
+    2.9,
+    {
+      cap: "butt",
+      className: ROTOR,
+    },
+  ) +
+  Sketch.stroke(`M${x - 1.7} ${y - 1.45}L${x + 1.7} ${y + 1.45}`, Sketch.REST, 1.4, {
     className: ROTOR,
   }) +
-  Sketch.stroke(`M${x - 1.7} ${y - 1.45}L${x + 1.7} ${y + 1.45}`, REST, 1.4, {
-    className: ROTOR,
-  }) +
-  Sketch.stroke(`M${x} ${y - 1.2}V${y + 1.2}`, REST, 3.6, { className: ROTOR });
+  Sketch.stroke(`M${x} ${y - 1.2}V${y + 1.2}`, Sketch.REST, 3.6, { className: ROTOR });
 
 /**
  * bath draws a refrigerated and heated circulating bath: an open tank of bath fluid in
@@ -1094,8 +1096,8 @@ const bath = (): Sketch.Sketch => {
         Sketch.plate(-50, 44, 8, 4, 1),
         Sketch.plate(42, 44, 8, 4, 1),
       ) +
-      Sketch.fill(tank, GROUND) +
-      Sketch.fill(liquid, COLOR, SOLID, ` fill-opacity="${LIQUID}"`) +
+      Sketch.fill(tank, Sketch.GROUND) +
+      Sketch.fill(liquid, Sketch.COLOR, SOLID, ` fill-opacity="${LIQUID}"`) +
       wall(`M${-w / 2 + 1.5} ${n(level)}H${w / 2 - 1.5}`) +
       wall(tank) +
       F(
@@ -1104,14 +1106,14 @@ const bath = (): Sketch.Sketch => {
       ) +
       impeller(hx + 24, top + 44) +
       heater(hx + 42, top + 30) +
-      Sketch.stroke(`M${hx + 42} ${top + 14}V${top + 1}`, REST, 1.3) +
+      Sketch.stroke(`M${hx + 42} ${top + 14}V${top + 1}`, Sketch.REST, 1.3) +
       F(
         Sketch.plate(hx, top - 26, 56, 24, 3),
         Sketch.plate(hx + 56, top - 20, 6, 6, 1),
         Sketch.plate(hx + 56, top - 10, 6, 6, 1),
       ) +
       F(Sketch.plate(hx + 6, top - 21, 22, 11, 2)) +
-      Sketch.fill(box(hx + 8, top - 19, 18, 7, 1.5), GROUND) +
+      Sketch.fill(box(hx + 8, top - 19, 18, 7, 1.5), Sketch.GROUND) +
       wall(`M${hx + 11} ${top - 15.5}H${hx + 23}`, 1.4),
     x0: -66.5,
     x1: hx + 62.5,
@@ -1147,7 +1149,7 @@ const chiller = (): Sketch.Sketch => {
         Sketch.plate(4, H, 10, 4, 1),
         Sketch.plate(W - 14, H, 10, 4, 1),
       ) +
-      Sketch.fill(win, GROUND) +
+      Sketch.fill(win, Sketch.GROUND) +
       Sketch.stroke(win, Sketch.STEEL.edge, 1) +
       Sketch.stroke(
         [0, 1, 2, 3, 4, 5].map((i) => `M12 ${52 + i * 7}H70`).join(""),
@@ -1156,7 +1158,7 @@ const chiller = (): Sketch.Sketch => {
         { cap: "butt" },
       ) +
       F(Sketch.plate(12, 14, 30, 16, 2)) +
-      Sketch.fill(box(15, 17, 24, 10, 1.5), GROUND) +
+      Sketch.fill(box(15, 17, 24, 10, 1.5), Sketch.GROUND) +
       wall("M19 22H33", 1.4) +
       tint(evap.outline, LIQUID) +
       wall(evap.walls) +
@@ -1166,7 +1168,7 @@ const chiller = (): Sketch.Sketch => {
         0.55,
       ) +
       F(Sketch.plate(26, -14, 88, 14, 2)) +
-      Sketch.fill(slot, GROUND) +
+      Sketch.fill(slot, Sketch.GROUND) +
       blades(70, -7, 30, { l: 6, rise: 1.6, w: 3 }) +
       Sketch.stroke(slot, Sketch.STEEL.edge, 1),
     x0: -0.5,
@@ -1191,14 +1193,14 @@ const coupling = (x: number, r: number = 10, w: number = 8): string =>
   ) +
   Sketch.stroke(
     `M${x - 2.8} ${-r + 3}H${x + 2.8}M${x - 2.8} ${r - 3}H${x + 2.8}`,
-    REST,
+    Sketch.REST,
     2,
     {
       className: ROTOR,
       extra: ' opacity="0.65"',
     },
   ) +
-  Sketch.stroke(`M${x - 2.8} 0H${x + 2.8}`, REST, 2, { className: ROTOR });
+  Sketch.stroke(`M${x - 2.8} 0H${x + 2.8}`, Sketch.REST, 2, { className: ROTOR });
 
 /**
  * machine draws an electric motor or generator from the side: a finned frame with end
@@ -1324,15 +1326,22 @@ const disconnect: LineKind = (a) => {
       box(x0, -rr - 3.5, x1 - x0, 2.75, 0.75) + box(x0, rr + 0.75, x1 - x0, 2.75, 0.75);
     return (
       (gap > 0
-        ? Sketch.fill(box(l(0) + WALL, -a - 0.5, 2 * gap - 2 * WALL, 2 * a + 1), GROUND)
+        ? Sketch.fill(
+            box(l(0) + WALL, -a - 0.5, 2 * gap - 2 * WALL, 2 * a + 1),
+            Sketch.GROUND,
+          )
         : "") +
       tint(inside, LIQUID) +
       Sketch.fill(
         poppet(l(mated ? -16 : -3), -1) + poppet(r(mated ? 9 : 0), 1),
-        mated ? KEY : REST,
+        mated ? Sketch.KEY : Sketch.REST,
       ) +
       wall(coupler(-1) + coupler(1) + nipple(-1) + nipple(1)) +
-      Sketch.fill(sleeve(l(-22), l(-12), R1) + sleeve(r(5), r(12), R2), COLOR, SOLID)
+      Sketch.fill(
+        sleeve(l(-22), l(-12), R1) + sleeve(r(5), r(12), R2),
+        Sketch.COLOR,
+        SOLID,
+      )
     );
   };
   return {
@@ -1366,7 +1375,7 @@ const fan: LineKind = (a) => {
   const [left, right] = [Part.flange(-e - half, a), Part.flange(e - half, a)];
   return {
     shapes:
-      Sketch.fill(inside, GROUND) +
+      Sketch.fill(inside, Sketch.GROUND) +
       casingFill(inside) +
       F(
         Sketch.member(-8, -5, -8, -Rc + 0.8, 2.4),
@@ -1375,9 +1384,9 @@ const fan: LineKind = (a) => {
       F({ d: capsule(-7, 0, 20, 12, 6), lit: "M-11 -5.4H-3" }) +
       blades(8, 0, 8, { upright: true }) +
       F(Sketch.plate(5.5, -3.5, 5, 7, 2)) +
-      Sketch.stroke(side(-1) + side(1), COLOR, WALL, { className: CASING }) +
-      Sketch.fill([...left.rings, ...right.rings].join(""), COLOR, SOLID) +
-      Sketch.fill(left.seam + right.seam, GROUND),
+      Sketch.stroke(side(-1) + side(1), Sketch.COLOR, WALL, { className: CASING }) +
+      Sketch.fill([...left.rings, ...right.rings].join(""), Sketch.COLOR, SOLID) +
+      Sketch.fill(left.seam + right.seam, Sketch.GROUND),
     x0: -e - half - 0.5,
     x1: e + half + 0.5,
     y0: -Rc - 0.75,

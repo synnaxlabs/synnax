@@ -12,6 +12,7 @@ import type { dimensions, location, xy } from "@synnaxlabs/x";
 
 import { Custom } from "@/schematic/node/common/custom";
 import { Primitive } from "@/schematic/node/common/primitive";
+import { Sketch } from "@/schematic/node/common/sketch";
 
 /** L is the half length of a valve body, from its center to a line port. */
 const L = 41.5;
@@ -45,9 +46,6 @@ const SENSE = 14 * S;
 /** PIPE is half the outer width of the pipe a sense line drops onto, for a node at a
  * scale of 1. A valve sizes to its pipe, so it is one share of L at every width. */
 const PIPE = L / (2 * REACH);
-
-const COLOR = "var(--pluto-symbol-display)";
-const GROUND = "var(--pluto-gray-l0)";
 
 const n = (v: number): number => Math.round(v * 100) / 100;
 
@@ -132,14 +130,14 @@ const actuated = (d: string): string =>
 const line = (d: string): string => `<path d="${d}" fill="none" />`;
 const ink = (d: string, className?: string): string =>
   `<path class="${className == null ? SOLID : `${SOLID} ${className}`}" d="${d}" ` +
-  `fill="${COLOR}" stroke="none" />`;
-const inset = (d: string): string => `<path d="${d}" fill="${GROUND}" />`;
+  `fill="${Sketch.COLOR}" stroke="none" />`;
+const inset = (d: string): string => `<path d="${d}" fill="${Sketch.GROUND}" />`;
 /** tint fills d while the actuator is driven, at opacity, with no stroke. */
 const tint = (d: string, opacity: number): string =>
   `<path class="${ACTUATOR}" d="${d}" fill-opacity="${opacity}" stroke="none" />`;
 /** track fills d faintly in the valve's color at all times, with no stroke. */
 const track = (d: string): string =>
-  `<path class="${SOLID}" d="${d}" fill="${COLOR}" fill-opacity="0.18" ` +
+  `<path class="${SOLID}" d="${d}" fill="${Sketch.COLOR}" fill-opacity="0.18" ` +
   `stroke="none" />`;
 
 /** Mark is what sits at a valve body's center and names its type. */

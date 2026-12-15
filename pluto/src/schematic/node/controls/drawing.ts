@@ -15,17 +15,8 @@ import { Sketch } from "@/schematic/node/common/sketch";
 
 type Point = [x: number, y: number];
 
-const GROUND = "var(--pluto-gray-l0)";
-/** KEY is the brightest ink of the theme, which a lit word draws in. */
-const KEY = "var(--pluto-gray-l11)";
 /** TYPE is the ink of a word printed on a face. */
 const TYPE = "var(--pluto-gray-l10)";
-/** REST is the ink of a plug, and of a word that reads but is not lit. */
-const REST = "var(--pluto-gray-l9)";
-/** QUIET is the ink of a lamp that is off, and of a word that is not chosen. */
-const QUIET = "var(--pluto-gray-l7)";
-/** WHITE is the glint of glass, white in both themes, as light is. */
-const WHITE = "var(--pluto-white)";
 const SANS = "var(--pluto-font-family)";
 const MONO = "var(--pluto-code-font-family)";
 
@@ -149,8 +140,8 @@ const word = (
 
 /** lit is a word that reads in REST while its device is off and in KEY while on. */
 const lit = (x: number, y: number, s: string, options: Omit<WordOptions, "color">) =>
-  word(x, y, s, { ...options, color: REST }) +
-  show(ON, word(x, y, s, { ...options, color: KEY }));
+  word(x, y, s, { ...options, color: Sketch.REST }) +
+  show(ON, word(x, y, s, { ...options, color: Sketch.KEY }));
 
 /** Lit names the lamps of a device that light, and when: while it is on, or off. */
 interface Lit {
@@ -164,7 +155,7 @@ interface Lit {
  * lit in its color while its device is on, or off.
  */
 const lamps = (at: Point[], sets: Lit[], r: number = 1.3): string =>
-  Sketch.fill(at.map(([x, y]) => dot(x, y, r)).join(""), QUIET) +
+  Sketch.fill(at.map(([x, y]) => dot(x, y, r)).join(""), Sketch.QUIET) +
   sets
     .map(({ at: points, lamp = "green", when = ON }) =>
       Sketch.fill(points.map(([x, y]) => dot(x, y, r)).join(""), LAMPS[lamp], when),
@@ -212,8 +203,8 @@ const jack = (
 
 /** jacks cuts each jack into the steel and draws its plug, in two paths. */
 const jacks = (...all: Jack[]): string =>
-  Sketch.fill(all.map((j) => j.hole).join(""), GROUND) +
-  Sketch.fill(all.map((j) => j.plug).join(""), REST);
+  Sketch.fill(all.map((j) => j.hole).join(""), Sketch.GROUND) +
+  Sketch.fill(all.map((j) => j.plug).join(""), Sketch.REST);
 
 const F = (...shapes: Sketch.Shape[]): string => Sketch.paint(Sketch.STEEL, ...shapes);
 
@@ -260,7 +251,7 @@ const chassis = (): Sketch.Sketch => {
     jacks(data, power) +
     Sketch.fill(
       at.map((x) => box(x + 0.5, y0 + 3, pitch - 1, h - 6, 1)).join(""),
-      GROUND,
+      Sketch.GROUND,
     ) +
     Sketch.paint(
       MODULE,
@@ -268,7 +259,7 @@ const chassis = (): Sketch.Sketch => {
     ) +
     Sketch.fill(
       filled.map((x) => box(x + pitch / 2 - 2.2, y0 + 13, 4.4, h - 19, 1)).join(""),
-      GROUND,
+      Sketch.GROUND,
     ) +
     Sketch.fill(screws, MODULE.lit) +
     lamps(status, [{ at: status }]);
@@ -297,10 +288,10 @@ const module = (): Sketch.Sketch => {
   const shapes =
     Sketch.paint(MODULE, Sketch.plate(x0, y0, w, h, 2.5)) +
     word(x0 + w - 4.5, y0 + 7.8, "AI", { size: 7.5, color: TYPE, anchor: "end" }) +
-    Sketch.fill(box(x0 + 3, y0 + 14, w - 6, h - 17, 1.5), GROUND) +
+    Sketch.fill(box(x0 + 3, y0 + 14, w - 6, h - 17, 1.5), Sketch.GROUND) +
     Sketch.stroke(
       ys.map((y) => `M${n(x0)} ${n(y)}H${n(x0 + 5.6)}`).join(""),
-      REST,
+      Sketch.REST,
       1.5,
     ) +
     Sketch.stroke(ys.map((y) => dot(x0 + 8, y, 2.1)).join(""), Sketch.STEEL.lit, 1.1) +
@@ -361,16 +352,16 @@ const plc = (): Sketch.Sketch => {
   const shapes =
     rail +
     steel +
-    Sketch.fill(panels, GROUND) +
+    Sketch.fill(panels, Sketch.GROUND) +
     jacks(
       jack(px + pw / 2, y0 + h, "bottom", 6, 4),
       jack(cx + cw / 2, y0 + h, "bottom", 8, 7),
     ) +
     Sketch.stroke(screws, MODULE.lit, 0.9) +
     lit(cx + cw / 2, y0 + 9.8, "RUN", { size: 7.5, anchor: "middle" }) +
-    word(cx + 9, y0 + 21.2, "RUN", { size: 5.5, color: REST }) +
-    word(cx + 9, y0 + 27.2, "ERR", { size: 5.5, color: REST }) +
-    Sketch.fill(points.map(([x, y]) => dot(x, y, 1)).join(""), QUIET) +
+    word(cx + 9, y0 + 21.2, "RUN", { size: 5.5, color: Sketch.REST }) +
+    word(cx + 9, y0 + 27.2, "ERR", { size: 5.5, color: Sketch.REST }) +
+    Sketch.fill(points.map(([x, y]) => dot(x, y, 1)).join(""), Sketch.QUIET) +
     lamps([...run, [cx + 5.5, y0 + 27]], [{ at: run }]);
   return sketch(
     shapes,
@@ -414,7 +405,7 @@ const remote = (): Sketch.Sketch => {
     Sketch.fill(
       box(x + 4, y0 + 12, w - 8, 6, 1) +
         sx.map((s) => box(center(s) - 1.4, y0 + 14, 2.8, h - 18, 1)).join(""),
-      GROUND,
+      Sketch.GROUND,
     ) +
     jacks(jack(x, -2, "left", 7, 8), jack(x, 9, "left", 7, 8)) +
     lit(x + w / 2, y0 + 15.2, "OP", { size: 5.5, anchor: "middle" }) +
@@ -462,7 +453,7 @@ const computer = (): Sketch.Sketch => {
   const shapes =
     F(Sketch.plate(-3.5, 11, 7, 9, 0.5), Sketch.plate(-14, 20, 28, 3.5, 1.5)) +
     F(Sketch.plate(-30, -24, 60, 36, 2.5)) +
-    Sketch.fill(box(-27.5, -21.5, 55, 31, 1.2), GROUND) +
+    Sketch.fill(box(-27.5, -21.5, 55, 31, 1.2), Sketch.GROUND) +
     SERVICES.map((s, i) => lit(-15, ys[i] + 0.3, s, { size: 6.5, mono: false })).join(
       "",
     ) +
@@ -513,9 +504,9 @@ const interlock = (): Sketch.Sketch => {
   const mark = (c: string): string =>
     word(0, 0.6, "I", { size: 11, color: c, anchor: "middle", mono: false });
   const shapes =
-    path(DIAMOND, edged(GROUND, REST, 1.5)) +
-    mark(REST) +
-    show(OFF, Sketch.stroke(DIAMOND, KEY, 1.5) + mark(KEY));
+    path(DIAMOND, edged(Sketch.GROUND, Sketch.REST, 1.5)) +
+    mark(Sketch.REST) +
+    show(OFF, Sketch.stroke(DIAMOND, Sketch.KEY, 1.5) + mark(Sketch.KEY));
   return sketch(
     shapes,
     [-13.75, -13.75, 13.75, 13.75],
@@ -542,7 +533,7 @@ const lens = (y: number): string => box(-TIER.w / 2, y, TIER.w, TIER.h, 0.5);
 
 /** glint is the highlight on the glass of a tier whose top is at y. */
 const glint = (y: number): string =>
-  faded(box(-5, y + 2, 2.6, TIER.h - 4, 1.3), WHITE, 0.6);
+  faded(box(-5, y + 2, 2.6, TIER.h - 4, 1.3), Sketch.WHITE, 0.6);
 
 /** cap draws the cap of a stack light whose top tier's top is at y0, and the seams
  * at the given heights between its tiers. */
@@ -564,7 +555,7 @@ const stack = (): Sketch.Sketch => {
   const ys = TIERS.map((_, i) => y0 + i * TIER.h);
   const shapes =
     mount() +
-    Sketch.fill(ys.map(lens).join(""), GROUND) +
+    Sketch.fill(ys.map(lens).join(""), Sketch.GROUND) +
     TIERS.map(({ lamp }, i) => faded(lens(ys[i]), LAMPS[lamp], 0.4)).join("") +
     TIERS.map(({ key, lamp }, i) =>
       show(tierClass(key), Sketch.fill(lens(ys[i]), LAMPS[lamp]) + glint(ys[i])),
@@ -585,9 +576,9 @@ const light = (): Sketch.Sketch => {
   const y0 = -4 - TIER.h;
   const shapes =
     mount() +
-    Sketch.fill(lens(y0), GROUND) +
-    faded(lens(y0), REST, 0.35, GLASS) +
-    show(ON, Sketch.fill(lens(y0), REST, GLOW) + glint(y0)) +
+    Sketch.fill(lens(y0), Sketch.GROUND) +
+    faded(lens(y0), Sketch.REST, 0.35, GLASS) +
+    show(ON, Sketch.fill(lens(y0), Sketch.REST, GLOW) + glint(y0)) +
     cap(y0);
   return sketch(
     shapes,
@@ -610,13 +601,13 @@ const DARK_GLASS = ' fill-opacity="0.3" stroke-opacity="0.55"';
 const beacon = (): Sketch.Sketch => {
   const amber = LAMPS.amber;
   const shapes =
-    Sketch.fill(BEACON, GROUND) +
+    Sketch.fill(BEACON, Sketch.GROUND) +
     path(BEACON, edged(amber, amber, 1.25, DARK_GLASS)) +
     show(
       ON,
       path(BEACON, edged(amber, amber, 1.25, ' fill-opacity="0.42"')) +
-        faded(box(-3, -14, 6, 17, 3), WHITE, 0.55) +
-        faded(dot(0, -3, 2.4), WHITE, 0.8),
+        faded(box(-3, -14, 6, 17, 3), Sketch.WHITE, 0.55) +
+        faded(dot(0, -3, 2.4), Sketch.WHITE, 0.8),
     ) +
     F(Sketch.plate(-12.5, 3, 25, 9, 2.5));
   return sketch(shapes, [-12.5, -17.6, 12.5, 12], [["1", "bottom", [0, 12]]]);
@@ -631,9 +622,14 @@ const MOUTH = "M13 -11.5A2 11.5 0 0 1 13 11.5A2 11.5 0 0 1 13 -11.5Z";
 const horn = (): Sketch.Sketch => {
   const waves = [0.85, 0.55, 0.3]
     .map((o, k) =>
-      Sketch.stroke(`M${17 + k * 7} -8Q${22 + k * 7} 0 ${17 + k * 7} 8`, KEY, 1.4, {
-        extra: ` stroke-opacity="${o}"`,
-      }),
+      Sketch.stroke(
+        `M${17 + k * 7} -8Q${22 + k * 7} 0 ${17 + k * 7} 8`,
+        Sketch.KEY,
+        1.4,
+        {
+          extra: ` stroke-opacity="${o}"`,
+        },
+      ),
     )
     .join("");
   const shapes =
@@ -642,7 +638,7 @@ const horn = (): Sketch.Sketch => {
       d: BELL,
       lit: "M-4.4 -2.8C3 -3.2 8.2 -5.8 12.4 -10.6",
     }) +
-    path(MOUTH, edged(GROUND, Sketch.STEEL.edge, 1)) +
+    path(MOUTH, edged(Sketch.GROUND, Sketch.STEEL.edge, 1)) +
     show(ON, waves);
   return sketch(shapes, [-17, -11.5, 34.2, 16], [["1", "left", [-17, 0]]]);
 };
@@ -670,20 +666,20 @@ const arm = (): Sketch.Sketch => {
     circle(12, edged(Sketch.STEEL.fill, Sketch.STEEL.edge, 1)) +
     Sketch.stroke("M-8 -8.9A12 12 0 0 1 8 -8.9", Sketch.STEEL.lit, 1) +
     circle(8.2, edged(BACK.fill, Sketch.STEEL.edge, 0.8)) +
-    Sketch.stroke(tick(-45) + tick(45), QUIET, 1.3) +
-    legend("SAFE", -13.5, "end", QUIET) +
-    legend("ARM", 13.5, "start", QUIET) +
+    Sketch.stroke(tick(-45) + tick(45), Sketch.QUIET, 1.3) +
+    legend("SAFE", -13.5, "end", Sketch.QUIET) +
+    legend("ARM", 13.5, "start", Sketch.QUIET) +
     show(
       OFF,
-      Sketch.stroke(tick(-45), KEY, 1.3) +
-        legend("SAFE", -13.5, "end", KEY) +
-        bow(-45, REST),
+      Sketch.stroke(tick(-45), Sketch.KEY, 1.3) +
+        legend("SAFE", -13.5, "end", Sketch.KEY) +
+        bow(-45, Sketch.REST),
     ) +
     show(
       ON,
-      Sketch.stroke(tick(45), KEY, 1.3) +
-        legend("ARM", 13.5, "start", KEY) +
-        bow(45, KEY),
+      Sketch.stroke(tick(45), Sketch.KEY, 1.3) +
+        legend("ARM", 13.5, "start", Sketch.KEY) +
+        bow(45, Sketch.KEY),
     );
   return sketch(
     shapes,
@@ -709,7 +705,10 @@ const safety = (): Sketch.Sketch => {
   const at = [0, 1, 2, 3].map((i): Point => [-7.5, -12 + i * 5.5]);
   const shapes =
     F(Sketch.plate(x0, y0, w, h, 3)) +
-    Sketch.fill(strips.map((y) => box(x0 + 2.5, y, w - 5, 6, 1)).join(""), GROUND) +
+    Sketch.fill(
+      strips.map((y) => box(x0 + 2.5, y, w - 5, 6, 1)).join(""),
+      Sketch.GROUND,
+    ) +
     Sketch.stroke(
       strips.flatMap((y) => terminals.map((x) => dot(x, y + 3, 1.6))).join(""),
       Sketch.STEEL.lit,
@@ -717,7 +716,7 @@ const safety = (): Sketch.Sketch => {
     ) +
     Sketch.fill(box(-14, -19, 28, 38, 2), SAFETY.yellow) +
     Sketch.stroke("M-12.6 -18.4H12.6", SAFETY.glint, 0.8) +
-    Sketch.fill(box(-10.5, -15.5, 6, 22, 1.5), GROUND) +
+    Sketch.fill(box(-10.5, -15.5, 6, 22, 1.5), Sketch.GROUND) +
     lamps(at, [{ at, when: OFF }]) +
     Sketch.stroke(
       `${box(0.5, -13, 10, 10, 0.5)}M5.5 -12L9.5 -8L5.5 -4L1.5 -8Z`,
@@ -753,7 +752,7 @@ const guard = (): Sketch.Sketch => {
   const at: Point[] = [[-9, -7]];
   const shapes =
     F(Sketch.plate(-16, -14, 14, 34, 2), Sketch.plate(-17, -26, 17, 12, 2)) +
-    Sketch.fill(box(-9, -22.2, 9.6, 4.4, 0.8), GROUND) +
+    Sketch.fill(box(-9, -22.2, 9.6, 4.4, 0.8), Sketch.GROUND) +
     lamps(at, [
       { at, when: OFF },
       { at, lamp: "amber" },

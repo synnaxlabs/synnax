@@ -52,10 +52,6 @@ const BASE = (-Part.FLANGE + 0.75) / SCALE;
 /** MARGIN is the room around a drawing for half its widest stroke, on the page. */
 const MARGIN = 2;
 
-const GROUND = "var(--pluto-gray-l0)";
-const COLOR = "var(--pluto-symbol-display)";
-/** REST is the ink of an impeller while it is still. */
-const REST = "var(--pluto-gray-l9)";
 /** STEM is the strength of a shaft in the impeller's gray at rest, so the shaft reads
  * on a liquid in both themes and stays dimmer than its impeller. */
 const STEM = 0.8;
@@ -230,11 +226,11 @@ const blade = (
 
 /** ink fills d as a part of an impeller. */
 const ink = (d: string, extra: string = ""): string =>
-  d === "" ? "" : Sketch.fill(d, REST, IMPELLER, extra);
+  d === "" ? "" : Sketch.fill(d, Sketch.REST, IMPELLER, extra);
 
 /** edged fills d as a blade in front of the shaft, over an edge in the ground. */
 const edged = (d: string): string =>
-  `<path class="${IMPELLER}" d="${d}" fill="${REST}" stroke="${GROUND}" ` +
+  `<path class="${IMPELLER}" d="${d}" fill="${Sketch.REST}" stroke="${Sketch.GROUND}" ` +
   `stroke-width="${HALO}" stroke-linejoin="round" paint-order="stroke" />`;
 
 /**
@@ -274,7 +270,7 @@ const blades = (
 
 /** bar strokes d as a bar of an impeller, dim when it is behind the shaft. */
 const bar = (d: string, behind: boolean, extra: string = ""): string =>
-  Sketch.stroke(d, REST, ARM, {
+  Sketch.stroke(d, Sketch.REST, ARM, {
     className: ARMS,
     extra: `${behind ? ` stroke-opacity="${BACK}"` : ""}${extra}`,
   });
@@ -377,8 +373,8 @@ const ribbon = (w: Wall, y: number): Drawn => {
   return {
     back: bar(d(runs.back), true),
     middle:
-      Sketch.stroke(spokes, REST, 2, { className: ARMS }) +
-      Sketch.stroke(front, GROUND, ARM + 2),
+      Sketch.stroke(spokes, Sketch.REST, 2, { className: ARMS }) +
+      Sketch.stroke(front, Sketch.GROUND, ARM + 2),
     front: bar(front, false),
     stem: y + bottom,
     box: { x0: -R - ARM, x1: R + ARM, y0: y - ARM, y1: y + bottom + ARM },
@@ -465,8 +461,8 @@ const flange = (half: number): string => {
   const w = 2 * (half + Part.OUT);
   const ring = (y0: number): string => Sketch.rounded(0, y0 - FACE / 2, w, FACE, 0.75);
   return (
-    Sketch.fill(ring(0) + ring(-2 * FACE), COLOR, SOLID) +
-    Sketch.fill(Sketch.rounded(0, -1.5 * FACE, w, FACE, 0), GROUND)
+    Sketch.fill(ring(0) + ring(-2 * FACE), Sketch.COLOR, SOLID) +
+    Sketch.fill(Sketch.rounded(0, -1.5 * FACE, w, FACE, 0), Sketch.GROUND)
   );
 };
 
@@ -495,7 +491,10 @@ const drive = (y: number): string => {
       plate(-9, -49, 18, 22, 2),
       plate(-7, -HEIGHT, 14, 5, 2),
     ) +
-    Sketch.fill(Sketch.rounded(0, y + (WINDOW[0] + WINDOW[1]) / 2, 8, 8, 1), GROUND) +
+    Sketch.fill(
+      Sketch.rounded(0, y + (WINDOW[0] + WINDOW[1]) / 2, 8, 8, 1),
+      Sketch.GROUND,
+    ) +
     Sketch.stroke(ribs, Sketch.STEEL.edge, 1, { cap: "butt" })
   );
 };
@@ -580,7 +579,7 @@ const mount = (
   const drawing =
     drawn.map((d) => d.back).join("") +
     drive(BASE) +
-    Sketch.stroke(shaft, REST, SHAFT, {
+    Sketch.stroke(shaft, Sketch.REST, SHAFT, {
       cap: "butt",
       extra: ` stroke-opacity="${STEM}"`,
     }) +
@@ -676,7 +675,7 @@ const rotorStator = (half: number): Sketch.Sketch => {
   const [left, right] = casing.ports;
   return {
     shapes:
-      Sketch.fill(casing.outline, GROUND) +
+      Sketch.fill(casing.outline, Sketch.GROUND) +
       tint +
       plain(casing.walls, WALL) +
       plain(circle(r(12.6)) + teeth(16, r(9.6), r(12.6)), r(1.4)) +

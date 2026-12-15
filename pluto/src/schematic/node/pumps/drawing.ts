@@ -12,6 +12,7 @@ import { color, type location } from "@synnaxlabs/x";
 
 import { Custom } from "@/schematic/node/common/custom";
 import { Primitive } from "@/schematic/node/common/primitive";
+import { Sketch } from "@/schematic/node/common/sketch";
 
 type Point = [x: number, y: number];
 
@@ -50,7 +51,6 @@ const TOLERANCE = 0.02;
  * Two points of an arc can lie the same distance from a line, and the last bit of a
  * sine or a cosine, which differs from one host to the next, must not choose. */
 const TIE = 1e-9;
-const GROUND = "var(--pluto-gray-l0)";
 const CASING = "pluto-pump__casing";
 const ROTOR = "pluto-pump__rotor";
 const WALL_CLASS = "pluto-pump__wall";
@@ -266,7 +266,7 @@ const shell = (m: Mouths, above: Point[], below = above): Shell => {
 const casing = ({ walls, outline }: Pick<Shell, "walls" | "outline">): string => {
   const d = `${path(outline)}Z`;
   return (
-    `<path d="${d}" fill="${GROUND}" stroke="none" />` +
+    `<path d="${d}" fill="${Sketch.GROUND}" stroke="none" />` +
     `<path class="${CASING}" d="${d}" fill-opacity="${CASING_FILL}" ` +
     `stroke="none" />${walls
       .map((w) => stroke(path(w), WALL, ` class="${WALL_CLASS}"`))
@@ -432,7 +432,7 @@ const vane = (m: Mouths): Pump => {
   return {
     markup:
       `${casing(sh)}<g class="${ROTOR}">${stroke(vanes(e, ri, rr, 6), width(1.6))}` +
-      `<circle cy="${e}" r="${n(rr)}" fill="${GROUND}" stroke-width="${width(1.4)}" />` +
+      `<circle cy="${e}" r="${n(rr)}" fill="${Sketch.GROUND}" stroke-width="${width(1.4)}" />` +
       `${hub(1.3, e)}</g>`,
     ports: onRound(sh),
     points: sh.outline,
@@ -566,7 +566,7 @@ const piston = (m: Mouths): Pump => {
       `${casing(
         sh,
       )}<g class="${ROTOR}"><rect x="-5.2" y="-19.5" width="10.4" height="5" rx="1" ` +
-      `fill="${GROUND}" stroke-width="${width(1.4)}" />` +
+      `fill="${Sketch.GROUND}" stroke-width="${width(1.4)}" />` +
       `${stroke(`M0 -19.5V${-rod}`, width(1.6))}</g>`,
     ports: { ...sh.ports, top: [0, -rod], bottom: [0, 9] },
     points: [...sh.outline, [0, -rod - 1]],
@@ -669,7 +669,7 @@ const axial = (m: Mouths): Pump => {
       // The drum's fills sit between its rotor's two groups, so the running look
       // strokes only the blades and the drum's outline.
       `${casing(sh)}<g class="${ROTOR}">${stroke(rows, width(1.2))}</g>` +
-      `<path d="${d}" fill="${GROUND}" stroke="none" />` +
+      `<path d="${d}" fill="${Sketch.GROUND}" stroke="none" />` +
       `<path class="${CASING}" d="${d}" fill-opacity="${CASING_FILL}" ` +
       `stroke="none" /><g class="${ROTOR}">${stroke(d, width(1.4))}</g>`,
     ports: { ...sh.ports, top: [0, -11.75], bottom: [0, 11.75] },

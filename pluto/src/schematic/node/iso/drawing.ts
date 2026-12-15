@@ -12,9 +12,8 @@ import { color } from "@synnaxlabs/x";
 
 import { Custom } from "@/schematic/node/common/custom";
 import { Primitive } from "@/schematic/node/common/primitive";
+import { Sketch } from "@/schematic/node/common/sketch";
 
-/** GROUND is the color of the canvas, which the shapes of an ISO drawing fill with. */
-const GROUND = "var(--pluto-gray-l0)";
 /** LIQUID is the gray that fills a vessel up to its level. */
 const LIQUID = "var(--pluto-gray-l4)";
 const BODY = "pluto-iso__body";
@@ -100,7 +99,7 @@ const fill = (tag: string, attrs: string, end: string): string => {
   const classed = /\sclass="/.test(attrs)
     ? attrs.replace(/\sclass="/, ` class="${BODY} `)
     : `${attrs} class="${BODY}"`;
-  return `<${tag}${classed} fill="${GROUND}"${end === "/" ? " /" : ""}>`;
+  return `<${tag}${classed} fill="${Sketch.GROUND}"${end === "/" ? " /" : ""}>`;
 };
 
 /**
@@ -282,7 +281,7 @@ export const createVessel = (v: Vessel): schematic.symbol.Spec => {
   const [bw, bh] = [v.width + 2 * MARGIN, v.height + 2 * MARGIN];
   const svg =
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n(bw)} ${n(bh)}">` +
-    `<path d="${d}" fill="${GROUND}" stroke="none" />` +
+    `<path d="${d}" fill="${Sketch.GROUND}" stroke="none" />` +
     `<path class="${LEVEL} ${SOLID}" d="${d}" ` +
     `transform="translate(0 -${n(SURFACE)})" fill="var(--pluto-symbol-display)" ` +
     `stroke="none" />` +
