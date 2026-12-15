@@ -900,17 +900,16 @@ to a writer, and the Core and its other writers go on.
    the generation, offset, and sequence. With nothing found, the bytes from `X` on are a
    torn tail: cut them.
 8. Write again, with the same bytes, and sync what recovery read and will build on: the
-   last valid frame when it is in the newest log, both header copies of the newest log,
-   and the header sector of the head in use. A failed sync before the stop can leave
-   them only in the page cache. A frame in an older log is durable, since the headers of
-   the next log were synced after it. The header sector is read again and must pass its
-   check: when a second read fails too, open writes nothing and returns `ErrCorrupt`.
-   The bytes are equal, so a torn write of them changes nothing (principle 3). When head
-   1 passes and log 1 never started (step 4), only the header sector of head 1 is there
-   to write again. Open then writes both header copies of log 1 and syncs them before
-   the first frame of that log, as a switch does for each later log. A new root, the
-   first open after a conversion (§9), and a first start that a crash stopped before
-   those headers all take this path.
+   last valid frame when it is in the newest log, and both header copies of the newest
+   log. A failed sync before the stop can leave them only in the page cache. A frame in
+   an older log is durable, since the headers of the next log were synced after it. The
+   bytes are equal, so a torn write of them changes nothing (principle 3). Then sync the
+   head in use, and write nothing to it: a crash can zero a disk block that a write
+   touches, and head 1 has no older copy until the first switch. When head 1 passes and
+   log 1 never started (step 4), only head 1 is there to sync. Open then writes both
+   header copies of log 1 and syncs them before the first frame of that log, as a switch
+   does for each later log. A new root, the first open after a conversion (§9), and a
+   first start that a crash stopped before those headers all take this path.
 9. Unless the last valid frame is a clean mark or log 1 never started (step 4), where no
    segment is open, write one frame with a Restart at the next 4 KiB boundary and sync.
    When the log is past three quarters and the file of the next log exists at its full
