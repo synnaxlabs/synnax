@@ -689,17 +689,26 @@ const choicesOf = (plan: impact.Plan): Map<string, Set<impact.Effect>> => {
 };
 
 /**
- * Whether plan takes back a pick of picks that the user made on an earlier plan: plan
- * lists the record of the pick, but no entry of it offers the pick, as when another
- * client deleted a channel that an import entry names. A record that plan does not list
- * takes back nothing, since the user's own picks can remove it.
+ * Returns the plan that plan marks its new entries against: shown, the plan of an apply
+ * that the Core refused, when there is one. Else onScreen, the plan on screen, when plan
+ * takes back a pick of picks that the user made on it: plan lists the record of the
+ * pick, but no entry of it offers the pick, as when another client deleted a channel
+ * that an import entry names. A record that plan does not list takes back nothing,
+ * since the user's own picks can remove it. Else null.
  */
-const takesBack = (plan: impact.Plan, picks: Picks): boolean => {
+const againstOf = (
+  plan: impact.Plan,
+  picks: Picks,
+  shown: impact.Plan | null,
+  onScreen: impact.Plan | null,
+): impact.Plan | null => {
+  if (shown != null) return shown;
   const choices = choicesOf(plan);
-  return Object.entries(picks).some(([key, effect]) => {
+  const takesBack = Object.entries(picks).some(([key, effect]) => {
     const offered = choices.get(key);
     return offered != null && !offered.has(effect);
   });
+  return takesBack ? onScreen : null;
 };
 
 const picksOf = (picks: Picks): impact.Pick[] =>
@@ -1721,15 +1730,13 @@ const Dialog = ({
       let next: View | null = null;
       let failure: unknown = null;
       const shown = shownPlan.current;
-      // The plan on screen when the user picked, which a plan that takes back a pick
-      // marks its new entries against.
       const onScreen = view?.plan ?? null;
-      let against = shown;
+      let against: impact.Plan | null = null;
       try {
         const planned = await client.impact.plan(change, {
           picks: picksOf(request.picks),
         });
-        if (against == null && takesBack(planned, request.picks)) against = onScreen;
+        against = againstOf(planned, request.picks, shown, onScreen);
         next = await createView(client, change, planned, against, { names, to });
       } catch (e) {
         failure = e;
