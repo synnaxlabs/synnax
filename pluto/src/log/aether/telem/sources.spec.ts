@@ -966,6 +966,24 @@ describe("StreamMultiChannelLog", () => {
     // A log that keeps few lines, so a page reaches the cut while its reads stay small.
     const FEW = 10_000;
 
+    // Resolves once done holds, checked at each change of the log, and runs step at
+    // each change before then.
+    const changed = async (
+      log: StreamMultiChannelLog,
+      done: () => boolean,
+      step: () => void = () => {},
+    ): Promise<void> =>
+      await new Promise((resolve) => {
+        let stop: (() => void) | undefined;
+        const check = (): void => {
+          if (!done()) return step();
+          stop?.();
+          resolve();
+        };
+        stop = log.onChange(check);
+        check();
+      });
+
     // Opens a filtered log over channels whose samples do not match, except the first,
     // and returns how many samples the reads past the opening read.
     const readBack = async (
@@ -996,12 +1014,13 @@ describe("StreamMultiChannelLog", () => {
       });
       const log = open(core, client, { channels: keys }, undefined, FEW);
       log.setFilter({ ...ZERO_FILTER, search: { text: "ERROR", mode: "text" } });
-      await expect.poll(() => log.value().status.variant, POLL).toBe("success");
+      await changed(log, () => log.value().status.variant === "success");
       const opened = read;
       const { reads } = core;
-      await until(
-        () => log.loadOlder(),
+      await changed(
+        log,
         () => log.exhausted,
+        () => log.loadOlder(),
       );
       expect(entriesOf(log)).toHaveLength(channels);
       return { log, read: () => read - opened, reads: () => core.reads - reads };
