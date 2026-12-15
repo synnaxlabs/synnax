@@ -93,8 +93,8 @@ on:
         description:
           "Artifact name. When set, the agent gets the read-only token of the job, and
           no GitHub App. It writes files to the directory AGENT_HANDOFF, and the job
-          uploads them as this artifact, with the commits of the agent as change.patch.
-          A later job of the caller delivers them. Needs output report."
+          uploads them as this artifact, with the work of the agent as change.patch. A
+          later job of the caller delivers them. Needs output report."
         type: string
         default: ""
       transcript:
@@ -391,16 +391,19 @@ jobs:
           # key reaches it on a descriptor, so no process environment holds it.
           exec env -u APP_KEY "$RUNNER_TEMP/agent/run" "${args[@]}" 3<<< "$APP_KEY"
 
+      # An agent that reaches its time limit can have finished its work before.
       - name: Pack the change
-        if: inputs.handoff != ''
+        if: always() && inputs.handoff != ''
         env:
           HANDOFF: ${{ runner.temp }}/handoff
         run: |
-          git diff --binary --no-ext-diff --no-textconv "$GITHUB_SHA" HEAD \
+          mkdir -p "$HANDOFF"
+          git add --all
+          git diff --cached --binary --no-ext-diff --no-textconv "$GITHUB_SHA" \
             > "$HANDOFF/change.patch"
 
       - name: Upload the handoff
-        if: inputs.handoff != ''
+        if: always() && inputs.handoff != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: ${{ inputs.handoff }}

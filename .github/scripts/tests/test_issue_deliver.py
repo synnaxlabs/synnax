@@ -8,9 +8,9 @@
 #  included in the file licenses/APL.txt.
 
 import json
-import os
 import subprocess
 from pathlib import Path
+from typing import Any
 
 import pytest
 import yaml
@@ -21,7 +21,7 @@ from issue_deliver import deliver
 
 WORKFLOWS = Path(__file__).resolve().parents[2] / "workflows"
 REPO = "synnaxlabs/synnax"
-BRANCH = "agent/issue-1630-7-1"
+BRANCH = "agent/issue-1630-7"
 RUN_URL = "https://github.com/synnaxlabs/synnax/actions/runs/7"
 BOT = "synnax-claude-code[bot]"
 
@@ -38,43 +38,50 @@ def git(path: Path, *args: str) -> str:
 
 class Job:
     """The checkout of the deliver job, a bare origin, the files of the agent, and a gh
-    that records the pull request it opens."""
+    that keeps the pull requests it opens."""
 
     def __init__(self, path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         self.origin = path / "origin.git"
         self.checkout = path / "checkout"
         self.handoff = path / "handoff"
         self.handoff.mkdir()
-        self.created = path / "created"
+        self.pulls: list[dict[str, Any]] = []
+        self.labels: list[str] = []
         self.comments: list[str] = []
+        self.fail_label = False
         git(path, "init", "-q", "--bare", "-b", "main", str(self.origin))
         git(path, "clone", "-q", str(self.origin), str(self.checkout))
         (self.checkout / "plot.ts").write_text("old\n")
         git(self.checkout, "add", ".")
         git(self.checkout, "commit", "-q", "-m", "start")
         git(self.checkout, "push", "-q", "origin", "HEAD:main")
-        fake = path / "bin" / "gh"
-        fake.parent.mkdir()
-        fake.write_text(
-            f'#!/bin/sh\nprintf "%s\\n" "$@" > {self.created}\n'
-            f"cat > {self.created}.body\necho https://pull\n"
-        )
-        fake.chmod(0o755)
-        monkeypatch.setenv("PATH", f"{fake.parent}{os.pathsep}{os.environ['PATH']}")
         monkeypatch.setattr(gh, "api", self.api)
         monkeypatch.chdir(self.checkout)
 
     def api(self, path: str, *args: str, retry: bool = True) -> str:
         if path == f"users/{BOT}":
             return "42\n"
-        assert path == f"repos/{REPO}/issues/1630/comments"
+        if path.startswith(f"repos/{REPO}/pulls?state=all&head=synnaxlabs:"):
+            heads = [pull["head"] for pull in self.pulls]
+            return "9\thttps://pull\n" if path.split(":")[1] in heads else ""
         assert not retry
         body = json.loads(Path(args[args.index("--input") + 1]).read_text())
+        if path == f"repos/{REPO}/pulls":
+            self.pulls.append(body)
+            return "9\thttps://pull\n"
+        if path == f"repos/{REPO}/issues/9/labels":
+            if self.fail_label:
+                raise subprocess.CalledProcessError(1, "gh")
+            self.labels += body["labels"]
+            return "1\n"
+        assert path == f"repos/{REPO}/issues/1630/comments"
         self.comments.append(body["body"])
         return "https://comment\n"
 
-    def change(self, name: str) -> None:
-        """Leaves a patch that writes the file name, as the agent job packs it."""
+    def change(self, name: str, *, title: str = "[pluto] Draw\nthe plot\n") -> None:
+        """Leaves a title and a patch that writes the file name, as the agent job packs
+        it."""
+        (self.handoff / "title.txt").write_text(title)
         file = self.checkout / name
         file.parent.mkdir(parents=True, exist_ok=True)
         file.write_text("new\n")
@@ -95,8 +102,9 @@ class Job:
         )
 
     @property
-    def body(self) -> str:
-        return Path(f"{self.created}.body").read_text()
+    def branches(self) -> list[str]:
+        refs = git(self.origin, "for-each-ref", "--format=%(refname:short)")
+        return [ref for ref in refs.split() if ref != "main"]
 
 
 @pytest.fixture
@@ -107,22 +115,32 @@ def job(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Job:
 class TestPullRequest:
     def test_should_push_the_change_as_the_app(self, job: Job) -> None:
         job.change("plot.ts")
-        (job.handoff / "title.txt").write_text("[pluto] Draw\nthe plot\n")
         assert job.run() == "https://pull"
-        assert git(job.origin, "show", f"{BRANCH}:plot.ts") == "new\n"
-        log = git(job.origin, "log", "-1", "--format=%an %ae %s", BRANCH)
+        (branch,) = job.branches
+        assert branch.startswith(f"{BRANCH}-")
+        assert git(job.origin, "show", f"{branch}:plot.ts") == "new\n"
+        log = git(job.origin, "log", "-1", "--format=%an %ae %s", branch)
         assert log == f"{BOT} 42+{BOT}@users.noreply.github.com [pluto] Draw the plot\n"
+        assert job.pulls[0]["title"] == "[pluto] Draw the plot"
+        assert job.pulls[0]["head"] == branch
         assert job.comments == []
 
-    def test_should_set_the_label_and_branch_itself(self, job: Job) -> None:
+    def test_should_set_the_label_itself(self, job: Job) -> None:
         job.change("plot.ts")
         (job.handoff / "labels.txt").write_text("review/bot")
         job.run()
-        args = job.created.read_text().splitlines()
-        assert args[args.index("--label") + 1] == "review/human"
-        assert args.count("--label") == 1
-        assert args[args.index("--head") + 1] == BRANCH
-        assert args[args.index("--title") + 1] == "[agent] Work on issue #1630"
+        assert job.labels == ["review/human"]
+
+    def test_should_finish_a_delivery_that_failed_halfway(self, job: Job) -> None:
+        job.change("plot.ts")
+        job.fail_label = True
+        with pytest.raises(subprocess.CalledProcessError):
+            job.run()
+        git(job.checkout, "reset", "-q", "--hard", "origin/main")
+        job.fail_label = False
+        assert job.run() == "https://pull"
+        assert len(job.branches) == len(job.pulls) == 1
+        assert job.labels == ["review/human"]
 
     @pytest.mark.parametrize(
         ("body", "want"),
@@ -135,7 +153,7 @@ class TestPullRequest:
         job.change("plot.ts")
         (job.handoff / "body.md").write_text(body)
         job.run()
-        assert job.body.startswith(want)
+        assert job.pulls[0]["body"].startswith(want)
 
     def test_should_show_the_images(self, job: Job) -> None:
         job.change("plot.ts")
@@ -143,8 +161,8 @@ class TestPullRequest:
         (job.handoff / "images" / "after.png").write_bytes(b"x")
         (job.handoff / "images" / "run.sh").write_bytes(b"x")
         job.run()
-        assert "![after.png](https://blob/after.png)" in job.body
-        assert "run.sh" not in job.body
+        assert "![after.png](https://blob/after.png)" in job.pulls[0]["body"]
+        assert "run.sh" not in job.pulls[0]["body"]
 
 
 class TestComment:
@@ -153,11 +171,14 @@ class TestComment:
         (job.handoff / "comment.md").write_text("Fixed on main.")
         assert job.run() == "https://comment"
         assert job.comments == [f"{DONE}\nFixed on main.\n\n[Run]({RUN_URL})"]
-        assert not job.created.exists()
+        assert job.pulls == []
 
-    def test_should_say_that_the_agent_left_nothing(self, job: Job) -> None:
+    def test_should_not_deliver_a_change_with_no_title(self, job: Job) -> None:
+        job.change("plot.ts", title="")
         job.run()
-        assert "left no comment" in job.comments[0]
+        assert "no finished change" in job.comments[0]
+        assert job.pulls == []
+        assert job.branches == []
 
     @pytest.mark.parametrize(
         "name", [".github/workflows/ci.yaml", ".github/agents/setup.sh"]
@@ -168,8 +189,8 @@ class TestComment:
         job.change(name)
         job.run()
         assert f"`{name}`" in job.comments[0]
-        assert not job.created.exists()
-        assert BRANCH not in git(job.origin, "branch", "--list")
+        assert job.pulls == []
+        assert job.branches == []
 
 
 class TestWorkflow:

@@ -83,6 +83,7 @@ jobs:
   deliver:
     name: Deliver
     needs: agent
+    if: always() && contains(fromJSON('["success", "failure"]'), needs.agent.result)
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -128,7 +129,7 @@ jobs:
         run: |
           python3 .github/scripts/issue_deliver.py "$RUNNER_TEMP/handoff" \
             --issue "$ISSUE" --run-url "$RUN_URL" \
-            --branch "agent/issue-$ISSUE-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+            --branch "agent/issue-$ISSUE-$GITHUB_RUN_ID"
 
   relay-failure:
     name: Relay the failure

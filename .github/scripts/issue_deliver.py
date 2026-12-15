@@ -15,13 +15,19 @@ The agent reads text that anyone can write, so it holds no token that can write 
 GitHub. This script holds one, runs on a machine that the agent never used, and runs
 nothing that the agent wrote. From the checkout that the agent started on, it applies
 change.patch, pushes it as one commit to the branch, and opens a review/human pull
-request with title.txt, body.md, and images/. With no change, it comments comment.md on
-the issue instead. It opens no pull request for a change to PROTECTED.
+request with title.txt, body.md, and images/. The agent writes title.txt last, so with
+no title there is no pull request, and the issue gets comment.md instead. It opens no
+pull request for a change to PROTECTED.
+
+The branch name ends in a hash of the change, so a rerun finds the branch and the pull
+request of an attempt that failed halfway.
+
 Environment: GH_TOKEN, BOT (the login of the App), GITHUB_REPOSITORY, and
 BLOB_READ_WRITE_TOKEN. PYTHONPATH holds scripts.
 """
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -29,6 +35,7 @@ import subprocess
 import tempfile
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 from agent.agent import BLOB_API, IMAGE_SUFFIXES, image_markdown, upload
 
@@ -92,22 +99,24 @@ def deliver(
 ) -> str:
     """Opens the pull request, or comments on the issue, and returns its address."""
 
-    def post(path: str, body: dict[str, object]) -> str:
+    def post(path: str, body: dict[str, Any], *, jq: str = ".html_url") -> str:
         with tempfile.NamedTemporaryFile("w", suffix=".json") as f:
             json.dump(body, f)
             f.flush()
-            args = ("-X", "POST", "--input", f.name, "--jq", ".html_url")
+            args = ("-X", "POST", "--input", f.name, "--jq", jq)
             return gh.api(f"repos/{repo}/{path}", *args, retry=False).strip()
 
     def comment(text: str) -> str:
         body = f"{DONE}\n{text}\n\n[Run]({run_url})"
         return post(f"issues/{issue}/comments", {"body": body})
 
-    paths = apply(handoff / "change.patch")
+    title = " ".join(read(handoff / "title.txt").split())[:MAX_TITLE]
+    patch = handoff / "change.patch"
+    paths = apply(patch) if title else []
     if not paths:
         return comment(
             read(handoff / "comment.md")
-            or "The agent opened no pull request and left no comment."
+            or "The agent ended with no finished change and no comment."
         )
     protected = [path for path in paths if path.startswith(PROTECTED)]
     if protected:
@@ -116,24 +125,25 @@ def deliver(
             "The agent opened no pull request, since its change touches files that an"
             f" agent on an issue must not change: {names}."
         )
-    body = pull_body(handoff, issue=issue, run_url=run_url, store=store)
-    title = " ".join(read(handoff / "title.txt").split())[:MAX_TITLE]
-    title = title or f"[agent] Work on issue #{issue}"
-    user = gh.api(f"users/{bot}", "--jq", ".id").strip()
-    email = f"{user}+{bot}@users.noreply.github.com"
-    identity = ("-c", f"user.name={bot}", "-c", f"user.email={email}")
-    git("switch", "--quiet", "-c", branch)
-    git(*identity, "commit", "--quiet", "--no-verify", "-m", title)
+    branch = f"{branch}-{hashlib.sha256(patch.read_bytes()).hexdigest()[:8]}"
     # The helper reads the token from the environment, so no argument holds it.
     helper = '!f() { echo username=x-access-token; echo "password=$GH_TOKEN"; }; f'
     auth = ("-c", "credential.helper=", "-c", f"credential.helper={helper}")
-    git(*auth, "push", "--quiet", "origin", f"HEAD:refs/heads/{branch}")
-    cmd = ["gh", "pr", "create", "--repo", repo, "--base", "main", "--head", branch]
-    cmd += ["--title", title, "--label", LABEL, "--body-file", "-"]
-    done = subprocess.run(
-        cmd, input=body, check=True, stdout=subprocess.PIPE, text=True
-    )
-    return done.stdout.strip()
+    if not git(*auth, "ls-remote", "origin", f"refs/heads/{branch}"):
+        user = gh.api(f"users/{bot}", "--jq", ".id").strip()
+        email = f"{user}+{bot}@users.noreply.github.com"
+        identity = ("-c", f"user.name={bot}", "-c", f"user.email={email}")
+        git(*identity, "commit", "--quiet", "--no-verify", "-m", title)
+        git(*auth, "push", "--quiet", "origin", f"HEAD:refs/heads/{branch}")
+    find = f"repos/{repo}/pulls?state=all&head={repo.split('/')[0]}:{branch}"
+    found = gh.api(find, "--jq", ".[0] // empty | [.number, .html_url] | @tsv")
+    if not found:
+        body = pull_body(handoff, issue=issue, run_url=run_url, store=store)
+        pull = {"title": title, "body": body, "head": branch, "base": "main"}
+        found = post("pulls", pull, jq="[.number, .html_url] | @tsv")
+    number, url = found.split()
+    post(f"issues/{number}/labels", {"labels": [LABEL]}, jq="length")
+    return url
 
 
 def main() -> None:

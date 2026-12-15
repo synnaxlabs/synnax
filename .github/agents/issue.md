@@ -37,19 +37,20 @@ interface, or a change of scope.
 Your GitHub token only reads, so you cannot push, open a PR, or comment. Leave files in
 the directory `$AGENT_HANDOFF`, and a later job delivers them.
 
-For a PR, commit your work on the current branch. Only commits are delivered, as one
-commit on `main`. Then write:
+For a PR, leave only the change in the checkout, committed or not. It is delivered as
+one commit on `main`. Then write:
 
-- `title.txt`: `[<package>] <What changes>` in sentence case.
 - `body.md`: `.github/pull_request_template.md`, filled in. Write `None` for the Linear
   issue. Put `Fixes #<number>` on its own line, or `Refs #<number>` when the PR fixes
   only a part. The PR always gets `review/human`.
 - `images/`: screenshots (PNG) of a change that a person can see.
+- `title.txt`, last, once the work is finished: `[<package>] <What changes>` in sentence
+  case. Without it, no PR opens.
 
 Never add a co-author line or a "Generated with" footer.
 
-For no PR, commit nothing, and write `comment.md`. The job posts it on the issue. Say
-what you found, what you ran, and what a maintainer must decide, with your
+For no PR, write no `title.txt`, and write `comment.md`. The job posts it on the issue.
+Say what you found, what you ran, and what a maintainer must decide, with your
 recommendation.
 
 ## Security issues
