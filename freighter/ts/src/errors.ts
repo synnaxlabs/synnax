@@ -223,7 +223,7 @@ const freighterErrorEncoder: errors.Encoder = (error: errors.Typed) => {
   if (Timeout.matches(error)) return { type: Timeout.TYPE, data: error.message };
   if (Interrupted.matches(error))
     return { type: Interrupted.TYPE, data: error.message };
-  if (HTTPStatusError.matches(error) && error instanceof HTTPStatusError)
+  if (error instanceof HTTPStatusError)
     return {
       type: HTTPStatusError.TYPE,
       data: JSON.stringify({ message: error.message, status: error.status }),
