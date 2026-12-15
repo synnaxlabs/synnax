@@ -61,7 +61,7 @@ func low_for_50() {v f64} bool {
 func is_low() {v f64} bool {
     return v < 300.0
 }
-sequence main {
+sequence main() {
     stage startup {
         600 -> %step%
         time.wait(250ms) => next
@@ -73,11 +73,11 @@ sequence main {
            check +
            R"(
     }
-    stage shutdown {
+    stage shutdown() {
         900 -> %step%
     }
 }
-1 => main)";
+1 => main())";
 }
 
 /// @brief compiles the program for one check and runs it under a fake wall clock.
@@ -196,11 +196,11 @@ public:
     }
 };
 
-const std::string COUNTER_CHECK = "%sensor% -> low_for_50() => shutdown";
+const std::string COUNTER_CHECK = "%sensor% -> low_for_50() => shutdown()";
 const std::string STABLE_PER_SAMPLE_CHECK =
-    "%sensor% -> is_low() -> stable.for(duration=10ms) => shutdown";
+    "%sensor% -> is_low() -> stable.for(duration=10ms) => shutdown()";
 const std::string
-    STABLE_INLINE_CHECK = "%sensor% < 300.0 -> stable.for(duration=10ms) => shutdown";
+    STABLE_INLINE_CHECK = "%sensor% < 300.0 -> stable.for(duration=10ms) => shutdown()";
 }
 
 // A sample counter fed per sample.

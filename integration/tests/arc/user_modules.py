@@ -16,17 +16,17 @@ from tests.arc.arc import ArcCase
 LIBRARY_SOURCE = """
 export func seven() {t bool} i64 { return 7 }
 
-export sequence seq {
+export sequence seq() {
     stage a {
         1 -> um_seq_state
     }
 }
 
-export stage stg {
+export stage stg() {
     1 -> um_stage_state
 }
 
-export sequence plain {
+export sequence plain() {
     stage first {
         1 -> um_copy_plain
     }
@@ -44,7 +44,7 @@ export sequence scaled(out chan i64, value i64) {
     }
 }
 
-export sequence quiet {
+export sequence quiet() {
     stage first {
         1 -> um_copy_quiet
     }
@@ -53,31 +53,31 @@ export sequence quiet {
     }
 }
 
-export plain_copy := plain
+export plain_copy := plain()
 export scaled_copy := scaled(um_copy_scaled, 5)
-export quiet_copy := quiet
+export quiet_copy := quiet()
 export inline_copy := scaled(um_copy_inline, 7)
 
-export sequence to_first {
+export sequence to_first() {
     stage wait {
         um_copy_first_cmd => plain_copy.first
     }
 }
 
-export to_first_copy := to_first
+export to_first_copy := to_first()
 """
 
 # A flow of the variable of this module names a stage of a variable of the library.
 WATCHER_SOURCE = Template("""
 import $library
 
-export sequence watch {
+export sequence watch() {
     stage wait {
         um_copy_first_cmd => $library.scaled_copy.first
     }
 }
 
-export watch_copy := watch
+export watch_copy := watch()
 """)
 
 # The function reads a channel, so its call node fires as the channel updates.
@@ -93,7 +93,7 @@ import $inner
 
 export func value() {t bool} i64 { return $inner_name.value() + 1 }
 
-export stage relay {
+export stage relay() {
     $inner_name.doubled + 1 -> um_var_out
 }
 """)
@@ -129,12 +129,12 @@ um_copy_skip_cmd => $library.scaled_copy.second
 um_start_cmd => $library.to_first_copy
 um_start_cmd => $watcher.watch_copy
 
-stage um_copy_holder {
+stage um_copy_holder() {
     inline $library.quiet_copy.second
     inline $library.inline_copy.second
 }
 
-um_copy_inline_cmd => um_copy_holder
+um_copy_inline_cmd => um_copy_holder()
 """)
 
 

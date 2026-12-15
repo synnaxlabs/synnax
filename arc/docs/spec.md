@@ -332,7 +332,7 @@ import program
 burn_done => program.exit(message="Burn complete")
 pressure > 900 => program.exit(message="Over pressure", variant="error")
 
-sequence main {
+sequence main() {
     stage burn {
         burn_timer => next
     }
@@ -375,7 +375,7 @@ each fails with error E2010: test with `math.is_nan(x)` or `not math.is_nan(x)`.
 ```arc
 import math
 
-sequence main {
+sequence main() {
     stage spin_down {
         not math.is_finite(pump_speed) or pump_speed < 15 => next
     }
@@ -709,8 +709,8 @@ abort => vent(vent_valve)
 ```
 
 Each call is its own instance with its own state, and instances run at the same time. A
-sequence or stage is called with parentheses if and only if its declaration has a
-parameter list, and the list cannot be empty.
+named top-level sequence or stage has a parameter list in its declaration and
+parentheses in each call. The list can be empty.
 
 - Arguments are all positional or all named. Trailing parameters with defaults may be
   omitted.
@@ -750,7 +750,7 @@ SequenceDeclaration ::= 'sequence' Identifier? Parameters? Body
 
 StageDeclaration ::= 'stage' Identifier? Parameters? Body
 
-Parameters ::= '(' InputList ')'
+Parameters ::= '(' InputList? ')'
 
 Body ::= '{' BodyItem* '}'
 
@@ -762,7 +762,7 @@ BodyItem ::= FlowStatement | Assignment | SingleInvocation
 ### Example
 
 ```arc
-sequence main {
+sequence main() {
     stage pressurize {
         // Reactive flows: run continuously while stage is active
         sensor -> pressure_control(target=500.0)
@@ -793,7 +793,7 @@ The `next` keyword resolves to the next step in definition order. In the last st
 sequence, it completes the sequence (see [Step completion](#step-completion)):
 
 ```arc
-sequence main {
+sequence main() {
     stage step1 {
         true => next
     } // next = step2
@@ -816,9 +816,9 @@ sequence main {
 
 - `=> next` — End this stage and go to the next stage in definition order
 - `=> stage_name` — Jump to any stage in the same sequence
-- `=> sequence_name` — Leave the top-level sequence or stage that holds this stage, and
-  start a copy of the named one
-- `=> inline name` — Run a copy of a top-level sequence or stage inside this stage
+- `=> sequence_name()` — Leave the top-level sequence or stage that holds this stage,
+  and start a copy of the named one
+- `=> inline name()` — Run a copy of a top-level sequence or stage inside this stage
 - `=> name(args)` — Start an instance of a sequence or stage with
   [parameters](#sequence-and-stage-parameters)
 - `=> variable` or `=> variable.stage_name` — Start the copy that a
@@ -872,7 +872,7 @@ again.
 
 ### Named top-level stages and sequences
 
-A flow can name a top-level sequence or stage (e.g., `=> abort`):
+A flow can call a top-level sequence or stage (e.g., `=> abort()`):
 
 1. The line starts a copy of the sequence or stage. Each line has its own copy, with its
    own state.
@@ -900,7 +900,7 @@ names the variable uses that copy:
 Entry points connect external events to sequences:
 
 ```arc
-start_cmd => main // channel triggers sequence
+start_cmd => main() // channel triggers sequence
 emergency_stop => abort // multiple entries allowed, each starts its own copy
 ```
 

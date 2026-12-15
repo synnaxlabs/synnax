@@ -45,12 +45,12 @@ export stage hold(out chan f32, value f32) {
 
 # No flow calls the sequence, and it starts a sequence that has no steps.
 UNCALLED_SOURCE = """
-sequence empty {}
+sequence empty() {}
 
 export sequence drain(valve chan bool) {
     stage open {
         true -> valve
-        pb_mod_go => empty
+        pb_mod_go => empty()
     }
 }
 """
@@ -241,7 +241,7 @@ pb_start => shift(100, pb_shift_src, pb_shift_b, pb_shift_ready_b)
 sequence pulse(valve chan bool) {
     stage on {
         true -> valve
-        pb_stop => safe
+        pb_stop => safe()
     }
 }
 sequence arm(valve chan bool, ready chan bool) {
@@ -250,7 +250,7 @@ sequence arm(valve chan bool, ready chan bool) {
         pb_go => pulse(valve)
     }
 }
-sequence safe {
+sequence safe() {
     stage all {
         true -> pb_safe
     }
@@ -277,7 +277,7 @@ sequence lift(base f32, src chan f32, out chan f32, ready chan bool) {
         src + base -> out
     }
 }
-sequence lift_variable {
+sequence lift_variable() {
     amount f32 := 1
     stage wait {
         10 -> amount
@@ -285,7 +285,7 @@ sequence lift_variable {
         pb_live_go => lift(amount, pb_live_src, pb_live_a, pb_live_ready_a)
     }
 }
-sequence lift_expression {
+sequence lift_expression() {
     amount f32 := 1
     stage wait {
         10 -> amount
@@ -294,8 +294,8 @@ sequence lift_expression {
     }
 }
 computed f32 := 2.5 * 2.0
-pb_start => lift_variable
-pb_start => lift_expression
+pb_start => lift_variable()
+pb_start => lift_expression()
 pb_start => lift(computed, pb_live_src, pb_live_c, pb_live_ready_c)
 
 // ──── reassigned variable ────
@@ -429,18 +429,18 @@ pb_auth_go => take_seq(
 )
 
 // ──── copies at the top level ────
-stage note_stage {
+stage note_stage() {
     true -> pb_copy_stage
 }
-sequence note_sequence {
+sequence note_sequence() {
     stage run {
         true -> pb_copy_sequence
     }
 }
-pb_copy_a => note_stage
-pb_copy_b => note_stage
-pb_copy_a => note_sequence
-pb_copy_b => note_sequence
+pb_copy_a => note_stage()
+pb_copy_b => note_stage()
+pb_copy_a => note_sequence()
+pb_copy_b => note_sequence()
 
 // ──── a line that names its own body ────
 sequence again_seq(valve chan bool, count chan bool) {
@@ -462,20 +462,20 @@ pb_start => again_seq(pb_again_valve, pb_again_seq)
 pb_start => again_stage(pb_again_stage)
 
 // ──── two bodies that name each other ────
-sequence loop_main {
+sequence loop_main() {
     stage press {
         true -> pb_loop_valve
-        pb_loop_abort => loop_abort
+        pb_loop_abort => loop_abort()
     }
 }
-stage loop_abort {
+stage loop_abort() {
     false -> pb_loop_valve
-    pb_loop_restart => loop_main
+    pb_loop_restart => loop_main()
 }
-pb_start => loop_main
+pb_start => loop_main()
 
 // ──── arguments of an inline call ────
-stage follow {
+stage follow() {
     amount f32 := 10
     pb_follow_amount -> amount
     amount -> pb_follow_seen
@@ -494,7 +494,7 @@ stage follow {
         ready=pb_follow_ready_b
     )
 }
-pb_start => follow
+pb_start => follow()
 
 // ──── exit to a named body ────
 $exits
@@ -580,34 +580,34 @@ sequence dose(limit f32, level chan f32, opened chan bool, at chan f32) {
 }
 dose_top := dose(10, pb_inl_level, pb_inl_top_opened, pb_inl_top_at)
 dose_end := dose(10, pb_inl_level, pb_inl_end_opened, pb_inl_end_at)
-stage inl_top {
+stage inl_top() {
     inline dose_top
 }
-stage inl_end {
+stage inl_end() {
     inline dose_end.close
 }
-pb_inl_go => inl_top
-pb_inl_go => inl_end
+pb_inl_go => inl_top()
+pb_inl_go => inl_end()
 
 // ──── a variable that a stage declares ────
-stage own_holder {
+stage own_holder() {
     pb_own_level -> pb_own_alive
     own_dose := dose(10, pb_own_level, pb_own_opened, pb_own_at)
     pb_own_go => own_dose
 }
-pb_start => own_holder
+pb_start => own_holder()
 
 // ──── a line before the declaration of its variable ────
-pb_start => early_holder
+pb_start => early_holder()
 early_dose := dose(10, pb_early_level, pb_early_opened, pb_early_at)
-stage early_holder {
+stage early_holder() {
     pb_early_go => early_dose
 }
 
 // ──── a line in chain_first that starts chain_dose, declared after it ────
-chain_first := chain_starter
+chain_first := chain_starter()
 chain_dose := dose(10, pb_chain_level, pb_chain_opened, pb_chain_at)
-sequence chain_starter {
+sequence chain_starter() {
     stage wait {
         pb_chain_go => chain_dose
     }
@@ -629,7 +629,7 @@ sequence redo(level chan f32, at chan f32) {
 pb_start => redo_dose
 
 // ──── two stages of twin_main that each declare a variable p ────
-sequence twin_main {
+sequence twin_main() {
     stage one {
         p := dose(10, pb_twin_level, pb_twin_opened_a, pb_twin_at_a)
         pb_twin_go => p
@@ -639,11 +639,11 @@ sequence twin_main {
         pb_twin_go => p
     }
 }
-pb_start => twin_main
+pb_start => twin_main()
 
 // ──── a line in a later stage of back_seq that goes back to hold ────
-back_seq := back_outer
-sequence back_outer {
+back_seq := back_outer()
+sequence back_outer() {
     stage hold {
         sequence count {
             stage low {
@@ -664,17 +664,17 @@ sequence back_outer {
 pb_start => back_seq
 
 // ──── a line in away_wait that starts a stage of away_dose, which exits to it ────
-away_dose := away_cycle
-sequence away_cycle {
+away_dose := away_cycle()
+sequence away_cycle() {
     stage open {
         1 -> pb_away_at
-        pb_away_next => away_wait
+        pb_away_next => away_wait()
     }
     stage close {
         2 -> pb_away_at
     }
 }
-sequence away_wait {
+sequence away_wait() {
     stage wait {
         3 -> pb_away_at
         pb_away_go => away_dose.close
@@ -683,15 +683,15 @@ sequence away_wait {
 pb_start => away_dose
 
 // ──── two variables whose sequences start each other ────
-ping_var := ping
-pong_var := pong
-sequence ping {
+ping_var := ping()
+pong_var := pong()
+sequence ping() {
     stage wait {
         1 -> pb_ping_at
         pb_ping_go => pong_var
     }
 }
-sequence pong {
+sequence pong() {
     stage wait {
         2 -> pb_ping_at
         pb_pong_go => ping_var
