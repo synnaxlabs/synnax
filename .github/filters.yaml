@@ -73,6 +73,8 @@ ts: &ts
   - package.json
   - pnpm-lock.yaml
   - pnpm-workspace.yaml
+  - scripts/check_declarations_ts.sh
+  - scripts/pack_ts.sh
   - turbo.json
 
 eslint_config:
@@ -359,6 +361,13 @@ py_packages:
   - .github/workflows/test.py.packages.yaml
   - scripts/check_wheels_py.sh
   - "*/py/hatch_build.py"
+
+spec0_py:
+  - .github/scripts/check_spec0_py.py
+  - alamos/py/pyproject.toml
+  - client/py/pyproject.toml
+  - freighter/py/pyproject.toml
+  - x/py/pyproject.toml
 
 lint_integration:
   - *client_py

@@ -113,7 +113,7 @@ var _ = Describe("C++ PB Plugin", func() {
 			`
 			resp := MustGenerate(source, "thing", loader, pbPlugin)
 			ExpectContent(resp, "thing/proto.gen.h").
-				ToContain("TAG_VALUES.contains(item)) ").
+				ToContain("is_tag(item)) ").
 				ToNotContain("tag_from_pb(")
 		})
 

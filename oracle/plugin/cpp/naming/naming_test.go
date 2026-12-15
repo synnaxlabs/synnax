@@ -232,4 +232,10 @@ var _ = Describe("EnumValues", func() {
 	})
 })
 
+var _ = Describe("EnumIs", func() {
+	It("Should name the member check of an enum", func() {
+		Expect(naming.EnumIs("RackIntegration")).To(Equal("is_rack_integration"))
+	})
+})
+
 var _ = ShouldNotLeakGoroutinesPerSpec()

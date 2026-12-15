@@ -24,8 +24,7 @@ import (
 
 const (
 	// clockKeysEnd is the first key past the clock keys, which is the first free key.
-	clockKeysEnd = int64(node.KeyFree) << 20
-	// clockKeysHalf is the key at half of the clock keys.
+	clockKeysEnd  = int64(node.KeyFree) << 20
 	clockKeysHalf = clockKeysEnd / 2
 	// leaseSize is the number of keys in a lease, unless one Take needs more.
 	leaseSize = 256

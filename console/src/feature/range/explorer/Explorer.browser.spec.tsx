@@ -17,6 +17,7 @@ import {
   view,
 } from "@synnaxlabs/client";
 import { createTestClient, rejectRequests } from "@synnaxlabs/client/testutil";
+import { ClockProvider } from "@synnaxlabs/lyra/hooks";
 import { List } from "@synnaxlabs/lyra/list";
 import { treatment } from "@synnaxlabs/lyra/styletest";
 import { Telem } from "@synnaxlabs/lyra/telem";
@@ -24,6 +25,12 @@ import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
 import { color, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import {
+  type FC,
+  type PropsWithChildren,
+  type ReactElement,
+  useSyncExternalStore,
+} from "react";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { Range } from "@/feature/range";
@@ -64,12 +71,45 @@ interface RenderOptions {
   shown?: view.View;
   /** The width of the pane that holds the explorer, as CSS. */
   width?: string;
+  /** The clock the explorer reads. Defaults to the real clock. */
+  clock?: LaggingClock;
 }
+
+/** A clock that runs behind the real time until the spec makes it catch up. */
+interface LaggingClock {
+  Provider: FC<PropsWithChildren>;
+  catchUp: () => Promise<void>;
+}
+
+/**
+ * Creates a clock that runs behind the real time by lag. A spec moves its ranges across
+ * a stage with catchUp, so no range of the spec starts or ends while the spec runs.
+ */
+const createLaggingClock = (lag: TimeSpan): LaggingClock => {
+  let behind = lag;
+  const listeners = new Set<() => void>();
+  const subscribe = (listener: () => void): (() => void) => {
+    listeners.add(listener);
+    return () => listeners.delete(listener);
+  };
+  const getBehind = (): TimeSpan => behind;
+  const Provider = ({ children }: PropsWithChildren): ReactElement => {
+    const current = useSyncExternalStore(subscribe, getBehind);
+    const clock = (): TimeStamp => TimeStamp.now().sub(current);
+    return <ClockProvider value={clock}>{children}</ClockProvider>;
+  };
+  const catchUp = async (): Promise<void> =>
+    await act(async () => {
+      behind = TimeSpan.ZERO;
+      listeners.forEach((listener) => listener());
+    });
+  return { Provider, catchUp };
+};
 
 /** Renders the explorer in a tab. */
 const renderExplorer = async (
   as: Client = client,
-  { core, shown, width }: RenderOptions = {},
+  { core, shown, width, clock }: RenderOptions = {},
 ): Promise<TestStore> => {
   const { wrapper, store } = await createTabWrapper({
     client,
@@ -94,7 +134,13 @@ const renderExplorer = async (
           width,
         }}
       >
-        <Explorer />
+        {clock == null ? (
+          <Explorer />
+        ) : (
+          <clock.Provider>
+            <Explorer />
+          </clock.Provider>
+        )}
       </div>
       <Modals.Stack />
     </>,
@@ -248,58 +294,67 @@ describe("range/explorer/Explorer", () => {
       await findItem(created.name);
     });
 
+    // The explorer's clock lags the ranges below, which cross the stage only when it
+    // catches up.
+    const LAG = TimeSpan.minutes(90);
+
     it("should list a planned range once it starts", async () => {
       const token = uniqueToken();
-      await renderExplorer();
+      const clock = createLaggingClock(LAG);
+      await renderExplorer(client, { clock });
       await filterInProgress(token);
-      const start = TimeStamp.now().add(TimeSpan.seconds(2));
+      const start = TimeStamp.now().sub(TimeSpan.HOUR);
       const planned = await createRange(`${token} planned`, {
         timeRange: new TimeRange(start, TimeStamp.MAX),
       });
-      expect(screen.queryByRole("listitem", { name: planned.name })).toBeNull();
-      await waitFor(() => expect(itemOf(planned.name)).toBeTruthy(), {
-        timeout: 10_000,
+      // The list holds the planned range once this later one shows.
+      const running = await createRange(`${token} running`, {
+        timeRange: new TimeRange(start.sub(TimeSpan.HOUR), TimeStamp.MAX),
       });
+      await findItem(running.name);
+      expect(screen.queryByRole("listitem", { name: planned.name })).toBeNull();
+      await clock.catchUp();
+      await findItem(planned.name);
     });
 
     it("should drop a running range once an end set later passes", async () => {
       const token = uniqueToken();
       const running = await createRange(`${token} running`, {
-        timeRange: new TimeRange(TimeStamp.now(), TimeStamp.MAX),
+        timeRange: new TimeRange(TimeStamp.now().sub(TimeSpan.hours(2)), TimeStamp.MAX),
       });
-      await renderExplorer();
+      const clock = createLaggingClock(LAG);
+      await renderExplorer(client, { clock });
       await filterInProgress(token);
       await findItem(running.name);
-      const end = TimeStamp.now().add(TimeSpan.seconds(2));
+      const end = TimeStamp.now().sub(TimeSpan.HOUR);
       expect(
         await client.ranges.dispatch(
           running.key,
           ranger.set({ path: ["time_range", "end"], value: end.valueOf().toString() }),
         ),
       ).toBe(true);
-      await waitFor(
-        () => expect(screen.queryByRole("listitem", { name: running.name })).toBeNull(),
-        { timeout: 10_000 },
+      await clock.catchUp();
+      await waitFor(() =>
+        expect(screen.queryByRole("listitem", { name: running.name })).toBeNull(),
       );
     });
 
     it("should drop a range from its stage filter once the range ends", async () => {
       const token = uniqueToken();
-      const start = TimeStamp.now();
+      const start = TimeStamp.now().sub(TimeSpan.hours(2));
       const ending = await createRange(`${token} ending`, {
-        timeRange: new TimeRange(start, start.add(TimeSpan.seconds(3))),
+        timeRange: new TimeRange(start, start.add(TimeSpan.HOUR)),
       });
       const running = await createRange(`${token} running`, {
         timeRange: new TimeRange(start, TimeStamp.MAX),
       });
-      await renderExplorer();
-      await search(token);
-      const stage = await openFilterProperty("Stage");
-      fireEvent.click(within(stage).getByRole("option", { name: /In progress$/ }));
-      await findItem(ending.name);
-      await waitFor(
-        () => expect(screen.queryByRole("listitem", { name: ending.name })).toBeNull(),
-        { timeout: 10_000 },
+      const clock = createLaggingClock(LAG);
+      await renderExplorer(client, { clock });
+      await filterInProgress(token);
+      expect(itemOf(ending.name)).toBeTruthy();
+      await clock.catchUp();
+      await waitFor(() =>
+        expect(screen.queryByRole("listitem", { name: ending.name })).toBeNull(),
       );
       expect(itemOf(running.name)).toBeTruthy();
     });

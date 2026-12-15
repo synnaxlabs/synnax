@@ -232,6 +232,48 @@ var _ = Describe("Analyzer", func() {
 			))
 		})
 
+		It("Should merge different expressions on two lines of an enum member", func() {
+			source := `
+				State enum {
+					pending = 0 {
+						@doc description "Waiting"
+						@doc example "queued"
+					}
+				}
+			`
+			table, diag := Analyze(source, "test", loader)
+			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			form, ok := table.MustGet("test.State").Form.(resolution.EnumForm)
+			Expect(ok).To(BeTrue())
+			Expect(form.Values[0].Domains["doc"].Expressions).To(HaveExactElements(
+				HaveField("Name", "description"),
+				HaveField("Name", "example"),
+			))
+		})
+
+		It("Should merge different expressions on two lines of a variant", func() {
+			source := `
+				Valve struct {
+					open bool
+				}
+				Node union on variant {
+					valve Valve {
+						@go output "a"
+						@go name "B"
+					}
+				}
+			`
+			table, diag := Analyze(source, "test", loader)
+			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			form, ok := table.MustGet("test.Node").Form.(resolution.UnionForm)
+			Expect(ok).To(BeTrue())
+			valve := MustBeOk(form.Variant("valve"))
+			Expect(valve.Domains["go"].Expressions).To(HaveExactElements(
+				HaveField("Name", "output"),
+				HaveField("Name", "name"),
+			))
+		})
+
 		DescribeTable("Should keep a unique rule for each key",
 			func(items string) {
 				source := `
@@ -6945,6 +6987,116 @@ Mode enum {
 		)
 
 		It(
+			"Should error when a named variant declares a field of a base struct",
+			func() {
+				source := `
+				Base struct {
+					port int32
+				}
+				A struct {
+					port string
+				}
+
+				Bad union on type extends Base {
+					a A
+				}
+			`
+				_, diag := Analyze(source, "test", loader)
+				Expect(diag.Ok()).To(BeFalse())
+				Expect(diag.Error()).To(ContainSubstring(
+					`variant "a" (test.A) declares field "port", which a base of the ` +
+						`union also declares`,
+				))
+			},
+		)
+
+		It(
+			"Should allow a named variant that extends a base struct of the union",
+			func() {
+				source := `
+				Base struct {
+					port int32
+				}
+				A struct extends Base {
+					extra string
+				}
+
+				Good union on type extends Base {
+					a A
+				}
+			`
+				_, diag := Analyze(source, "test", loader)
+				Expect(diag.Ok()).To(BeTrue(), diag.String)
+			},
+		)
+
+		It(
+			"Should error when an inline variant inherits a base field from a mixin",
+			func() {
+				source := `
+				Base struct {
+					port int32
+				}
+				Mixin struct {
+					port string
+				}
+
+				Bad union on type extends Base {
+					a extends Mixin {
+						extra string
+					}
+				}
+			`
+				_, diag := Analyze(source, "test", loader)
+				Expect(diag.Ok()).To(BeFalse())
+				Expect(diag.Error()).To(ContainSubstring(
+					`declares field "port", which a base of the union also declares`,
+				))
+			},
+		)
+
+		It(
+			"Should allow an inline variant to override a base field that a mixin also declares",
+			func() {
+				source := `
+				Base struct {
+					port int32
+				}
+				Mixin struct {
+					port string
+				}
+
+				Good union on type extends Base {
+					a extends Mixin {
+						port int32 = 8080
+					}
+				}
+			`
+				_, diag := Analyze(source, "test", loader)
+				Expect(diag.Ok()).To(BeTrue(), diag.String)
+			},
+		)
+
+		It(
+			"Should allow an inline variant to override a field of a base struct",
+			func() {
+				source := `
+				Base struct {
+					port int32
+				}
+
+				Good union on type extends Base {
+					a {
+						port int32 = 8080
+					}
+				}
+			`
+				_, diag := Analyze(source, "test", loader)
+				Expect(diag.Ok()).To(BeTrue(), diag.String)
+			},
+		)
+
+		It(
 			"Should error when a variant references a non-struct type",
 			func() {
 				source := `
@@ -7734,6 +7886,22 @@ Doc struct {
 		Entry("a fixed-size list", "Tag[2]"),
 	)
 
+	It("Should accept the enum in a filter operator", func() {
+		AddFilterSchema(loader)
+		diag := analyze(`import "schemas/x/filter"
+
+` + tag + `
+Doc struct {
+    key  uuid { @key }
+    tags Tag[]
+}
+
+Where filter Doc {
+    tags
+}`)
+		Expect(diag.Ok()).To(BeTrue(), diag.String())
+	})
+
 	DescribeTable("Should refuse the enum in a nested single-value position",
 		func(decls, fieldType string) {
 			Expect(analyze(tag + decls + "\nDoc struct {\n    tag " + fieldType +
@@ -7742,6 +7910,8 @@ Doc struct {
 			))
 		},
 		Entry("a generic argument", "\nBox struct<T> {\n    v T\n}\n", "Box<Tag>"),
+		Entry("a generic argument that the struct holds in a list",
+			"\nBag struct<T> {\n    items T[]?\n}\n", "Bag<Tag>"),
 		Entry("a nested map", "", "map<string, Tag[2]>"),
 		Entry("an alias of a fixed-size list", "\nPair = Tag[2]\n", "Pair"),
 		Entry("an alias of a list", "\nTags = Tag[]\n", "Tags"),

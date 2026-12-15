@@ -273,6 +273,25 @@ class TestMeasure:
         assert failures == {("base", "x_bench"): "BM_A: no device"}
         assert cases[("x_bench", "BM_A")] == Case([], [2.0, 2.0, 2.0])
 
+    def test_should_run_the_layout_of_each_round(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        base, head = tmp_path / "base", tmp_path / "head"
+        for layout in ("0", "1"):
+            make_binary(base / layout, "x_bench")
+            make_binary(head / layout, "x_bench")
+        order: list[str] = []
+
+        def fake_run(
+            binary: Path, min_time: str, repetitions: int
+        ) -> dict[str, dict[str, float]]:
+            order.append(binary.relative_to(tmp_path).parent.as_posix())
+            return {"BM_A": {"time": 1.0}}
+
+        monkeypatch.setattr(compare_cpp_bench, "run", fake_run)
+        measure(base, head, ["x_bench"], 4, "0.1s", 3, 1, 2)
+        assert order == ["head/1", "base/1", "base/0", "head/0", "head/1", "base/1"]
+
 
 class TestRegressed:
     """Tests for judging one case against the budget."""
@@ -347,12 +366,15 @@ class TestConfirm:
             min_time: str,
             repetitions: int,
             first: int = 0,
+            layouts: int = 1,
         ) -> tuple[dict[tuple[str, str], Case], dict[tuple[str, str], str]]:
             calls.append(names)
+            self.rounds.append((first, rounds, layouts))
             return more, dict(failures)
 
         failures: dict[tuple[str, str], str] = {}
         self.failures = failures
+        self.rounds: list[tuple[int, int, int]] = []
         monkeypatch.setattr(compare_cpp_bench, "measure", fake)
         return calls
 
@@ -367,6 +389,14 @@ class TestConfirm:
         }
         confirm(Path("base"), Path("head"), cases, {}, 2, "0.1s", 3, 10, 25)
         assert calls == [["a_bench"]]
+
+    def test_should_run_the_new_rounds_on_their_own_layouts(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        self.fake_measure(monkeypatch, {})
+        cases = {("a_bench", "BM_A"): Case([100, 100], [200, 200])}
+        confirm(Path("base"), Path("head"), cases, {}, 5, "0.1s", 3, 10, 25, 10)
+        assert self.rounds == [(5, 10, 10)]
 
     def test_should_not_run_when_nothing_regressed(
         self, monkeypatch: pytest.MonkeyPatch
@@ -667,6 +697,28 @@ class TestMain:
         monkeypatch.setattr(compare_cpp_bench, "measure", fake)
         assert main([str(base), str(head), "--identical"]) == 0
         assert measured == [["same_bench"]]
+
+    def test_should_compare_the_first_layout_to_skip_an_unchanged_binary(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+        base, head = tmp_path / "base", tmp_path / "head"
+        for layout in ("0", "1"):
+            make_binary(base / layout, "same_bench", "exit 0")
+            make_binary(head / layout, "same_bench", "exit 0")
+            make_binary(base / layout, "changed_bench", "exit 0")
+            make_binary(head / layout, "changed_bench", "exit 1")
+        measured: list[tuple[list[str], object]] = []
+
+        def fake(
+            base: Path, head: Path, names: list[str], *rest: object
+        ) -> tuple[dict[tuple[str, str], Case], dict[tuple[str, str], str]]:
+            measured.append((names, rest[-1]))
+            return {}, {}
+
+        monkeypatch.setattr(compare_cpp_bench, "measure", fake)
+        assert main([str(base), str(head), "--layouts", "2"]) == 0
+        assert measured == [(["changed_bench"], 2)]
 
     def test_should_read_the_tail_budget(
         self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
