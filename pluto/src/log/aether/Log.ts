@@ -110,8 +110,8 @@ export const logStateZ = log.logZ
     region: box.box,
     // Whether the view is paused. Main sets it only when it creates the log.
     scrolling: z.boolean(),
-    // The count of lines that streamed in since the log paused.
-    newLines: z.number().default(0),
+    // Whether lines streamed in since the log paused.
+    unread: z.boolean().default(false),
     empty: z.boolean(),
     loading: z.boolean().default(false),
     blank: z.boolean().default(false),
@@ -377,15 +377,13 @@ export class Log
     if (s.scrolling && this.seeking == null && refiltered)
       this.seeking =
         this.entries[this.scrollState.offset - 1]?.timestamp.valueOf() ?? null;
-    // Lines that streamed under the old filter are not the ones the new filter keeps.
-    if (refiltered) this.pausedAt = null;
     i.telem.wrapped.setFilter?.(filter);
     this.entries = i.telem.value().data;
     if (s.scrolling) this.scrollBy(0);
     this.setAnchors();
     i.stopListeningTelem?.();
     i.stopListeningTelem = i.telem.onChange(() => this.handleChange());
-    this.syncNewLines();
+    this.syncUnread();
     this.loadNearEdges();
     this.syncStatus();
     if (!this.state.visible) return i.render.loop.remove(this.renderKey);
@@ -403,7 +401,7 @@ export class Log
     );
     // After the reads start, so a log between two pages does not show as empty.
     this.syncStatus();
-    this.syncNewLines();
+    this.syncUnread();
     if (this.state.visible) this.requestRender("data");
   }
 
@@ -611,7 +609,7 @@ export class Log
   // status syncs after the reads start, and after a resume that cancels one.
   private moved(): void {
     this.setAnchors();
-    this.syncNewLines();
+    this.syncUnread();
     this.loadNearEdges();
     this.syncStatus();
     if (this.state.visible) this.requestRender("layout");
@@ -671,14 +669,14 @@ export class Log
     return this.state.search.filtered && this.internal.pattern != null;
   }
 
-  private syncNewLines(): void {
+  private syncUnread(): void {
     const source = this.internal.telem.wrapped;
     const streamed = source.streamedLines ?? 0;
     if (!this.state.scrolling) this.pausedAt = null;
-    // A new source counts from zero, so the count restarts from it.
+    // A new source counts from zero, so the mark restarts from it.
     else if (this.pausedAt?.source !== source) this.pausedAt = { source, streamed };
-    const newLines = this.pausedAt == null ? 0 : streamed - this.pausedAt.streamed;
-    if (newLines !== this.state.newLines) this.setState((s) => ({ ...s, newLines }));
+    const unread = this.pausedAt != null && streamed > this.pausedAt.streamed;
+    if (unread !== this.state.unread) this.setState((s) => ({ ...s, unread }));
   }
 
   // A loading log is not empty, since its stored entries have not arrived yet. Nor is a
@@ -703,7 +701,9 @@ export class Log
   private searchedTo(): string {
     const { reached, exhausted } = this.internal.telem.wrapped;
     if (!this.filtered || exhausted !== false) return "";
-    return reached?.valueOf().toString() ?? "";
+    // A new filter reads from the newest samples again. The last time stays until that
+    // read reaches one, so the notice does not flash.
+    return reached?.valueOf().toString() ?? this.state.searchedTo;
   }
 
   override afterDelete(): void {

@@ -460,7 +460,7 @@ describe("log/aether/Log", () => {
     });
   });
 
-  describe("newLines", () => {
+  describe("unread", () => {
     const pausedAfter = (streamedLines: number) => {
       const entries = Array.from({ length: 100 }, (_, i) => makeEntry(i));
       const result = setup(entries);
@@ -470,31 +470,31 @@ describe("log/aether/Log", () => {
       return result;
     };
 
-    it("should count the lines that stream in while paused", () => {
+    it("should mark lines that stream in while paused", () => {
       const { leaf, source } = pausedAfter(40);
-      expect(leaf.state.newLines).toBe(0);
+      expect(leaf.state.unread).toBe(false);
       source.streamedLines = 47;
       source.notify();
-      expect(leaf.state.newLines).toBe(7);
+      expect(leaf.state.unread).toBe(true);
     });
 
-    it("should stay at zero while live", () => {
+    it("should mark nothing while live", () => {
       const { leaf, source, updateState } = setup([makeEntry(0)]);
       updateState({ scrolling: false, empty: false });
       source.streamedLines = 5;
       source.notify();
-      expect(leaf.state.newLines).toBe(0);
+      expect(leaf.state.unread).toBe(false);
     });
 
-    it("should clear the count on resume", () => {
+    it("should clear the mark on resume", () => {
       const { leaf, source, updateState } = pausedAfter(0);
       source.streamedLines = 3;
       source.notify();
       updateState({ scrolling: false, empty: false });
-      expect(leaf.state.newLines).toBe(0);
+      expect(leaf.state.unread).toBe(false);
     });
 
-    it("should count from a source that replaces the one it paused on", () => {
+    it("should mark lines from a source that replaces the one it paused on", () => {
       const { h } = pausedAfter(40);
       const testId = `log-test-${++testIdCounter}`;
       const replaced = new logTest.MockSource();
@@ -506,34 +506,32 @@ describe("log/aether/Log", () => {
       );
       replaced.streamedLines = 3;
       replaced.notify();
-      expect(h.component.state.newLines).toBe(3);
+      expect(h.component.state.unread).toBe(true);
     });
 
-    it("should count from a filter change while paused", () => {
+    it("should keep the mark when the search changes", () => {
       const { leaf, source, updateState } = pausedAfter(0);
       source.streamedLines = 3;
       source.notify();
-      expect(leaf.state.newLines).toBe(3);
+      expect(leaf.state.unread).toBe(true);
       updateState({
         scrolling: true,
         empty: false,
         search: { text: "1", mode: "text", filtered: true },
       });
-      expect(leaf.state.newLines).toBe(0);
-      source.streamedLines = 4;
-      source.notify();
-      expect(leaf.state.newLines).toBe(1);
+      expect(leaf.state.unread).toBe(true);
     });
 
-    it("should count from the next pause after a resume", () => {
+    it("should mark only lines that arrive after the next pause", () => {
       const { leaf, source, updateState } = pausedAfter(0);
       source.streamedLines = 3;
       source.notify();
       updateState({ scrolling: false, empty: false });
       updateState({ scrolling: true, empty: false });
+      expect(leaf.state.unread).toBe(false);
       source.streamedLines = 5;
       source.notify();
-      expect(leaf.state.newLines).toBe(2);
+      expect(leaf.state.unread).toBe(true);
     });
   });
 
@@ -783,6 +781,19 @@ describe("log/aether/Log", () => {
       const { source, updateState } = setup();
       updateState({ search: { text: "(", mode: "regex", filtered: true } });
       expect(source.filter?.search).toBeNull();
+    });
+
+    it("should keep the time it searched back to while a new search reads", () => {
+      const { leaf, source, updateState } = setup([makeEntry(5)]);
+      source.reached = TimeStamp.seconds(3);
+      updateState({ search: { text: "5", filtered: true } });
+      const searchedTo = TimeStamp.seconds(3).valueOf().toString();
+      source.reached = null;
+      updateState({ search: { text: "5", mode: "regex", filtered: true }, searchedTo });
+      expect(leaf.state.searchedTo).toBe(searchedTo);
+      source.reached = TimeStamp.seconds(4);
+      source.notify();
+      expect(leaf.state.searchedTo).toBe(TimeStamp.seconds(4).valueOf().toString());
     });
 
     it("should report how far back a filtered log has searched", () => {
