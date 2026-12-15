@@ -834,13 +834,6 @@ func (s *State) checkVisible(w *Writer, c *log.Commit) error {
 			first = min(first, p.Last+1)
 		}
 		ch := s.core.channels[seg.key]
-		// A stretch of the clock that goes on in a new segment keeps the time since its
-		// last stamp, as a pointer of data on it spans that time.
-		if seg.key == w.cfg.Clock && g.ptrs.Len() == 0 {
-			if p, ok := ch.endingAt(telem.Alignment(c.Alignment), first); ok {
-				first = min(first, p.Last+1)
-			}
-		}
 		// The claim of an open writer names its holder, so it comes before the stored
 		// data that the writer committed.
 		for _, o := range ch.claims {
