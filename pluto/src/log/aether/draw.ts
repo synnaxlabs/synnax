@@ -134,7 +134,7 @@ export const drawSelection = (
   flush(rows.length);
 };
 
-/** The matches of a search in the name and value of a line, as start and end indices. */
+/** The matches of a search in a line's name and value, as start and end indices. */
 export interface Matches {
   text: string;
   spans: Array<[number, number]>;

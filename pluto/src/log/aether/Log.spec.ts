@@ -23,7 +23,6 @@ import {
 } from "vitest";
 
 import { log, type LogEntry, StreamMultiChannelLog } from "@/log/aether";
-import { LINE_END } from "@/log/aether/input";
 import { logTest } from "@/log/aether/testutil";
 import { telem } from "@/telem/aether";
 import { telemTest } from "@/telem/aether/testutil";
@@ -1297,6 +1296,23 @@ describe("log/aether/Log", () => {
       expect(leaf.state.jumpStatus).toBe("");
     });
 
+    it("should move a live log to its newest match on next", () => {
+      const { leaf } = setup(lines(1_000, [20, 150]), REGION_500, SEARCH);
+      leaf.jump("next");
+      leaf.render();
+      expect(rowEntries(leaf)).toContain(150);
+      expect(leaf.state.jumpStatus).toBe("");
+    });
+
+    it("should clear no more matches when the user scrolls", () => {
+      const { leaf, source } = setup(lines(1_000, []), REGION_500, SEARCH);
+      source.exhausted = true;
+      leaf.jump("previous");
+      expect(leaf.state.jumpStatus).toBe("none");
+      leaf.wheel(-leaf.lineHeight);
+      expect(leaf.state.jumpStatus).toBe("");
+    });
+
     it("should report no more matches once the stored lines run out", () => {
       const { leaf, source } = setup(lines(1_000, []), REGION_500, SEARCH);
       source.exhausted = true;
@@ -1657,7 +1673,8 @@ describe("log/aether/Log", () => {
       leaf.press({ x: 20, y: rowY(leaf, 0) }, false);
       leaf.drag(BELOW);
       expect(leaf.state.selectionEnd).toBe(99);
-      expect(leaf.state.selectionEndChar).toBe(LINE_END);
+      // The selection runs to the end of the line.
+      expect(leaf.state.selectionEndChar).toBe(Number.MAX_SAFE_INTEGER);
       expect(leaf.state.scrolling).toBe(false);
     });
 

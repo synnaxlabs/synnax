@@ -18,8 +18,8 @@ import {
   drawRows,
   drawScrollbar,
   drawSelection,
-  type Matches,
   inkOffsetY,
+  type Matches,
   type Paint,
   paletteOf,
 } from "@/log/aether/draw";
@@ -490,8 +490,12 @@ export class Log
     this.select({ ...WHOLE, selectionStart: -1, selectionEnd: -1 });
   }
 
+  // A live log has no line below the view, so either jump starts at its newest match.
   jump(direction: Direction): void {
-    if (!this.state.scrolling) this.pause();
+    if (!this.state.scrolling) {
+      this.pause();
+      direction = "previous";
+    }
     this.jumping = direction;
     this.origin = this.originOf(direction);
     this.unmatched = new WeakSet();
@@ -572,9 +576,9 @@ export class Log
     return behind == null ? null : { entry: behind, passed: true };
   }
 
-  // A scroll or a press takes the view from a jump that waits for reads.
+  // A scroll or a press takes the view from a jump, so its status goes stale.
   private stopJump(): void {
-    if (this.jumping != null) this.endJump("");
+    this.endJump("");
   }
 
   private endJump(status: JumpStatus): void {
