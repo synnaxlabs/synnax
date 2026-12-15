@@ -29,6 +29,12 @@ export interface Stored {
   status?: undefined;
 }
 
+/** strip drops the status of a resource. */
+const strip = <S extends Stored>({
+  status: _,
+  ...record
+}: S & { status?: unknown }): S => record as S;
+
 /** Config holds the dependencies of a client. */
 export interface Config {
   unary: UnaryClient;
@@ -43,14 +49,24 @@ type Request = query.Params & { includeStatus?: boolean };
  * @returns the schemas that read the retrieve params of a resource that owns a status:
  * the schemas of {@link util.createStatusRetrieveSchemas}, and multiZ, which reads keys
  * or a request.
- * @param filter - The schema of the filter fields that a request may hold at its top.
+ * @param filter - Builds the schema of the filter fields that a request may hold at its
+ * top from the fields of the request but where.
  */
-export const createSchemas = <RequestOut, RequestIn, FilterOut, FilterIn>(
+export const createSchemas = <
+  Shape extends z.ZodRawShape & { where: z.ZodType },
+  FilterOut,
+  FilterIn,
+>(
   key: z.ZodType<Key, Key>,
-  request: z.ZodType<RequestOut, RequestIn>,
-  filter: z.ZodType<FilterOut, FilterIn>,
+  request: z.ZodObject<Shape>,
+  filter: (fields: Omit<Shape, "where">) => z.ZodType<FilterOut, FilterIn>,
 ) => {
-  const schemas = util.createStatusRetrieveSchemas({ key, request, filter });
+  const { where: _, ...fields } = request.shape;
+  const schemas = util.createStatusRetrieveSchemas({
+    key,
+    request,
+    filter: filter(fields),
+  });
   return {
     ...schemas,
     multiZ: z.union([query.keysRequestZ(key), schemas.requestParamsZ]),
@@ -97,8 +113,6 @@ export interface Spec<
   statusZ: z.ZodType<St>;
   retrieveResponseZ: z.ZodType<{ seq: number } & Record<P, (S & { status?: St })[]>>;
   resourceID: (key: Key) => resource.ID;
-  /** strip drops the status of a resource. */
-  strip: (record: S & { status?: St }) => S;
   /** request holds the generated filter functions of the resource. */
   request: Pick<
     query.RetrieverParams<Z, Key, S, S & { status?: St }>["request"],
@@ -151,7 +165,7 @@ export class Client<
 
   constructor(cfg: Config, schemas: Schemas<Z>, spec: Spec<Z, S, St, A, P>) {
     const { cache, statuses } = cfg;
-    const { name, strip, keyZ } = spec;
+    const { name, keyZ } = spec;
     const affectedKeys = (event: query.TableEvent<status.Key, status.Status>) =>
       statuses.ownerKeys(event, spec.type);
     const store = cache.createTable<Key, S>({
@@ -253,7 +267,7 @@ export class Client<
     const { spec } = this;
     const isSingle = !Array.isArray(records);
     const normalized = array.toArray(records).map((r) => spec.recordZ.parse(r));
-    const rollbacks = [this.store.set(normalized.map(spec.strip))];
+    const rollbacks = [this.store.set(normalized.map(strip))];
     const recordsZ = spec.recordZ.array();
     // The Core leaves the status out of the reply and streams it.
     const commit = async (dispatchKey?: string) =>
@@ -280,7 +294,7 @@ export class Client<
             normalized.map(({ key }) => key),
             commit,
           );
-    this.store.set(created.map(spec.strip));
+    this.store.set(created.map(strip));
     return isSingle ? created[0] : created;
   }
 
@@ -354,7 +368,7 @@ export class Client<
   private async fetchThrough(req: unknown): Promise<(S & { status?: St })[]> {
     const { spec } = this;
     return await util.fetchWithStatuses(
-      { store: this.store, statuses: this.cfg.statuses.store, strip: spec.strip },
+      { store: this.store, statuses: this.cfg.statuses.store, strip },
       async () => {
         const res = await this.cfg.unary.send(
           `${spec.path}/retrieve`,

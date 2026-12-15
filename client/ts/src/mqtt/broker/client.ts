@@ -44,11 +44,7 @@ export const ACTION_CHANNEL_NAME = "sy_mqtt_broker_action_set";
 
 type Stored = Omit<Broker, "status">;
 
-const schemas = statused.createSchemas(
-  keyZ,
-  retrieveRequestZ,
-  retrieveInputZ(retrieveRequestZ.omit({ where: true }).shape),
-);
+const schemas = statused.createSchemas(keyZ, retrieveRequestZ, retrieveInputZ);
 
 export type RetrieveSingleParams = util.SingleStatusParams<Key>;
 
@@ -91,7 +87,6 @@ export class Client extends statused.Client<
       statusZ,
       retrieveResponseZ,
       resourceID,
-      strip: ({ status: _, ...broker }: Broker): Stored => broker,
       request: {
         list: { cursor, compare: compareCursors },
         matches: (d, req) => matches(group.MEMBER_LINES, d, req.where),
