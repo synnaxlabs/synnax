@@ -2773,6 +2773,32 @@ describe("a fetch against a write during it", () => {
       expect(fetch.mock.calls.map(([keys]) => keys)).toEqual([["k1"], ["k2"]]);
     });
 
+    it("should fetch the key again when a frame lands before the answer of the refetch", async () => {
+      const { table, answers } = newHeld();
+      const read = table.retrieve(["k1"]);
+      await expect.poll(() => answers.length).toBe(1);
+      frame(table, 5);
+      answers[0]({ records: [doc("read")], seq: 4 });
+      await read;
+      await expect.poll(() => answers.length).toBe(2);
+      table.mirrorSet("k1", (prev) => prev && doc(`${prev.name}+6`), 6);
+      answers[1]({ records: [doc("five")], seq: 5 });
+      await expect.poll(() => answers.length).toBe(3);
+      expect(table.get("k1")).toEqual(doc("read+6"));
+      answers[2]({ records: [doc("six")], seq: 6 });
+      await expect.poll(() => table.get("k1")).toEqual(doc("six"));
+    });
+
+    it("should not store the record of a read that predates its delete", async () => {
+      const { table, answers } = newHeld();
+      const read = table.retrieve(["k1"]);
+      await expect.poll(() => answers.length).toBe(1);
+      table.mirrorDelete(["k1"]);
+      answers[0]({ records: [doc("read")], seq: 4 });
+      expect(await read).toEqual([]);
+      expect(table.status("k1")).toBe("unknown");
+    });
+
     it("should not fetch the key again for a frame before the read", async () => {
       const { table, answers, fetch } = newHeld();
       frame(table, 5);

@@ -278,6 +278,23 @@ const closedError = (cause?: unknown): DisconnectedError => {
 // client deleted ahead of the change stream.
 type Removal = "evict" | "confirmed" | "local";
 
+/**
+ * The writes to a key since some point: the stamp of the last one, and their highest
+ * seq, undefined when one had none.
+ */
+interface Writes {
+  stamp: Stamp;
+  seq?: number;
+}
+
+const addWrite = (prev: Writes | undefined, stamp: Stamp, seq?: number): Writes => ({
+  stamp,
+  seq:
+    seq == null || (prev != null && prev.seq == null)
+      ? undefined
+      : Math.max(prev?.seq ?? 0, seq),
+});
+
 /** What the table tracks for each live entry beside its value. */
 interface Meta {
   /** The touch sequence at the last read or write, which orders what trim drops. */
@@ -359,14 +376,17 @@ export class Table<
   // The write sequence when the change stream last opened. A fetch from before it can
   // hold the seq of a Core that has since restarted and numbered its commits again.
   private seqsClearedAt = 0;
-  // The write stamps of the dropped keys. Each is forgotten once no fetch in flight
-  // predates it.
+  // The write stamps of the dropped keys, and of deletes of keys the table did not
+  // hold. Each is forgotten once no fetch in flight predates it.
   private readonly dropped = new Map<Key, Stamp>();
-  // The stamp and seq of the last write to each key that the table did not hold, kept
-  // while a fetch in flight predates it. The table cannot apply such a write, so a
-  // fetch that predates it fetches the key again. The seq is undefined when a write had
-  // none.
-  private readonly unheldWrites = new Map<Key, { stamp: Stamp; seq?: number }>();
+  // The writes to each key that the table did not hold, kept while a fetch in flight
+  // predates them. The table cannot apply such a write, so a fetch that predates it
+  // fetches the key again.
+  private readonly unheldWrites = new Map<Key, Writes>();
+  // The writes that each entry lacks, since a fetch that predates them wrote it, and
+  // the stamp of that fetch's write. Only a read that holds them writes the entry, and
+  // a read from after that stamp that lacks them fetches the key again.
+  private readonly gaps = new Map<Key, Writes & { at: Stamp }>();
   // The stamps of the fetches in flight, oldest first, since the write sequence only
   // grows.
   private readonly inFlight: Stamp[] = [];
@@ -471,6 +491,7 @@ export class Table<
     this.unsequencedStamps.delete(key);
     this.sequencedStamps.delete(key);
     this.seqs.delete(key);
+    this.gaps.delete(key);
     this.meta.delete(key);
     for (const index of this.indexes) index.delete(key);
   }
@@ -758,15 +779,13 @@ export class Table<
   stampWrite(key: Key, seq?: number): void {
     if (!this.entries.has(key)) {
       if (this.inFlight.length === 0) return;
-      const prev = this.unheldWrites.get(key);
-      const unordered = seq == null || (prev != null && prev.seq == null);
-      this.unheldWrites.set(key, {
-        stamp: ++this.writeSeq,
-        seq: unordered ? undefined : Math.max(prev?.seq ?? 0, seq),
-      });
+      const writes = addWrite(this.unheldWrites.get(key), ++this.writeSeq, seq);
+      this.unheldWrites.set(key, writes);
       return;
     }
     const stamp = ++this.writeSeq;
+    const gap = this.gaps.get(key);
+    if (gap != null) this.gaps.set(key, { ...addWrite(gap, stamp, seq), at: gap.at });
     const held = this.seqs.get(key);
     if (seq == null) {
       this.unsequencedStamps.set(key, stamp);
@@ -912,8 +931,9 @@ export class Table<
         rollback =
           this.setOne(key, valueOrOptions as Value, "fetch", !changed) ??
           destructor.NOOP;
-        if (this.missedWrite(key, since, seq)) this.refetch([key]);
-      } else if (mode === "set" && since != null) {
+        if (this.markGap(key, since, seq)) this.refetch([key]);
+      } else if (this.shortOfGap(key, since)) this.refetch([key]);
+      else if (mode === "set" && since != null) {
         const stamp = this.skipStamp(key, since, false);
         if (stamp != null) {
           const writes = new Map([[key, stamp]]);
@@ -936,8 +956,13 @@ export class Table<
     reconcile: boolean,
   ): destructor.Destructor {
     let skipped: Map<Key, Stamp> | undefined;
+    const refetched: Key[] = [];
     const arr = values.filter(({ key }) => {
       if (this.ingestible(key, since, seq)) return true;
+      if (this.shortOfGap(key, since)) {
+        refetched.push(key);
+        return false;
+      }
       const stamp =
         mode === "set" && since != null
           ? this.skipStamp(key, since, reconcile)
@@ -953,9 +978,10 @@ export class Table<
       mode === "if-absent"
         ? this.setIfAbsent(arr, !changed)
         : this.setMany(arr, "fetch", !changed);
-    this.refetch(
-      written.map(({ key }) => key).filter((key) => this.missedWrite(key, since, seq)),
-    );
+    written.forEach(({ key }) => {
+      if (this.markGap(key, since, seq)) refetched.push(key);
+    });
+    this.refetch(refetched);
     values.forEach(({ key }) => this.touch(key));
     if (skipped != null) {
       const writes = skipped;
@@ -964,14 +990,30 @@ export class Table<
     return rollback;
   }
 
-  // Returns whether a fetch that started at since, and read the Core at seq, predates a
-  // write to the key from when the table did not hold it.
-  private missedWrite(key: Key, since?: Stamp, seq?: number): boolean {
-    const write = this.unheldWrites.get(key);
-    if (write == null || since == null || write.stamp <= since) return false;
+  // Returns whether a fetch that started at since, and read the Core at seq, holds the
+  // writes.
+  private holds(writes: Writes, since: Stamp, seq?: number): boolean {
+    if (since >= writes.stamp) return true;
     // A fetch from before the stream opened can hold the seq of an earlier Core boot.
-    if (seq == null || write.seq == null || since < this.seqsClearedAt) return true;
-    return seq < write.seq;
+    if (seq == null || writes.seq == null || since < this.seqsClearedAt) return false;
+    return seq >= writes.seq;
+  }
+
+  // Records the gap of an entry that a fetch just wrote, and returns whether it has
+  // one: the fetch predates a write to the key from when the table did not hold it.
+  private markGap(key: Key, since?: Stamp, seq?: number): boolean {
+    this.gaps.delete(key);
+    const writes = this.unheldWrites.get(key);
+    if (writes == null || since == null || this.holds(writes, since, seq)) return false;
+    this.gaps.set(key, { ...writes, at: this.writeSeq });
+    return true;
+  }
+
+  // Returns whether a fetch that started at since, after the entry of the key took its
+  // gap, read the key without the gap's writes.
+  private shortOfGap(key: Key, since?: Stamp): boolean {
+    const at = this.gaps.get(key)?.at;
+    return at != null && since != null && since >= at;
   }
 
   // Records that the entry of the key holds the Core read at seq, even when the read
@@ -1000,7 +1042,11 @@ export class Table<
 
   private ingestible(key: Key, since?: Stamp, seq?: number): boolean {
     if (this.pendingDeletes.has(key)) return false;
-    if (since != null && this.writtenSince(key, since, seq)) return false;
+    if (since != null) {
+      const gap = this.gaps.get(key);
+      if (gap != null) return this.holds(gap, since, seq);
+      if (this.writtenSince(key, since, seq)) return false;
+    }
     return !this.tombstones.has(key) || (this.revivable && since != null);
   }
 
@@ -1170,6 +1216,8 @@ export class Table<
     this.pendingDeletes.clear();
     this.seqs.clear();
     this.seqsClearedAt = ++this.writeSeq;
+    // Their seqs number the commits of an earlier Core boot.
+    this.gaps.forEach((gap) => (gap.seq = undefined));
   }
 
   private remove(
@@ -1197,6 +1245,9 @@ export class Table<
         // A repeat marks the delete as committed, so it also counts as a write.
         if (removal !== "evict" && this.tombstones.has(k))
           this.unsequencedStamps.set(k, ++this.writeSeq);
+        // A fetch in flight can predate the delete of a key the table did not hold.
+        else if (removal !== "evict" && this.inFlight.length > 0)
+          this.dropped.set(k, ++this.writeSeq);
         this.notify({ variant: "delete", key: k });
       }),
     );
@@ -1330,6 +1381,7 @@ export class Table<
     this.seqs.clear();
     this.dropped.clear();
     this.unheldWrites.clear();
+    this.gaps.clear();
     this.meta.clear();
     for (const index of this.indexes) index.reset();
   }
