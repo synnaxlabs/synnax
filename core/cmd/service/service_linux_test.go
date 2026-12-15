@@ -517,6 +517,14 @@ log-file-max-size: 50
 					mkdirOf(disk, nobody)
 					Expect(os.Symlink(disk, data)).To(Succeed())
 				}),
+				Entry(
+					"for a data directory of the user that holds a directory of the user "+
+						"that other users can change",
+					func(_, data string) {
+						mkdirOf(data, nobody)
+						mkdirMode(filepath.Join(data, "kv"), nobody, 0o777)
+					},
+				),
 			)
 
 			DescribeTable(
@@ -626,7 +634,7 @@ log-file-max-size: 50
 						mkdirOf(data, 4242)
 						return data
 					},
-					"4242 owns the data directory ",
+					", but nobody can change a directory on the way to it",
 				),
 				Entry(
 					"of one user, linked from a directory of another user",
@@ -638,7 +646,7 @@ log-file-max-size: 50
 						Expect(os.Symlink("../disk", data)).To(Succeed())
 						return data
 					},
-					"4242 owns the data directory ",
+					", but nobody can change a directory on the way to it",
 				),
 				Entry(
 					"in a directory of root that any user can change, in a directory of "+
@@ -650,6 +658,30 @@ log-file-max-size: 50
 						mkdirMode(open, 0, 0o777)
 						data := filepath.Join(open, "data")
 						mkdirOf(data, nobody)
+						return data
+					},
+					"users other than its owner can change ",
+				),
+				Entry(
+					"of root that any user can change, in a directory of one user",
+					func(base string) string {
+						home := filepath.Join(base, "home")
+						mkdirOf(home, nobody)
+						data := filepath.Join(home, "data")
+						mkdirMode(data, 0, 0o777|os.ModeSticky)
+						return data
+					},
+					"users other than its owner can change ",
+				),
+				Entry(
+					"of root that any user can change, linked from a directory of one user",
+					func(base string) string {
+						home := filepath.Join(base, "home")
+						mkdirOf(home, nobody)
+						open := filepath.Join(base, "open")
+						mkdirMode(open, 0, 0o777|os.ModeSticky)
+						data := filepath.Join(home, "data")
+						Expect(os.Symlink(open, data)).To(Succeed())
 						return data
 					},
 					"users other than its owner can change ",
@@ -680,7 +712,7 @@ log-file-max-size: 50
 						mkdirOf(data, 4242)
 						return data
 					},
-					"4242 owns the data directory ",
+					", but nobody can change a directory on the way to it",
 				),
 				Entry(
 					"of one user, in a directory of another user in a directory of the "+
@@ -694,7 +726,7 @@ log-file-max-size: 50
 						mkdirOf(data, nobody)
 						return data
 					},
-					" on the way to the data directory ",
+					", but nobody can change a directory before it",
 				),
 				Entry(
 					"of root in a directory of one user, that holds a directory of "+
@@ -767,7 +799,7 @@ log-file-max-size: 50
 						).To(Succeed())
 						return data
 					},
-					"4242 owns the data directory ",
+					", but nobody can change a directory on the way to it",
 				),
 				Entry(
 					"in a directory of root that an ACL lets another user change",

@@ -335,26 +335,35 @@ func waitForUpdate(
 	ctx context.Context,
 	dir, version string,
 	timeout time.Duration,
-) (storage.UpdateState, error) {
-	deadline := time.After(timeout)
-	ticker := time.NewTicker(pollInterval)
-	defer ticker.Stop()
-	for {
-		state, err := updateState(dir, version)
-		if err != nil {
-			return 0, err
-		}
-		if state == storage.UpdateCommitted || state == storage.UpdateUndone {
-			return state, nil
-		}
-		select {
-		case <-ctx.Done():
-			return 0, ctx.Err()
-		case <-deadline:
-			return state, nil
-		case <-ticker.C:
-		}
+) (state storage.UpdateState, err error) {
+	err = withBackups(
+		alamos.Instrumentation{},
+		dir,
+		func(b *storage.Backups) error {
+			deadline := time.After(timeout)
+			ticker := time.NewTicker(pollInterval)
+			defer ticker.Stop()
+			for {
+				if state, err = b.UpdateState(version); err != nil {
+					return err
+				}
+				if state == storage.UpdateCommitted || state == storage.UpdateUndone {
+					return nil
+				}
+				select {
+				case <-ctx.Done():
+					return ctx.Err()
+				case <-deadline:
+					return nil
+				case <-ticker.C:
+				}
+			}
+		},
+	)
+	if err != nil {
+		return 0, err
 	}
+	return state, nil
 }
 
 // putBackOld swaps binary with the binary that an update replaced, when that binary is

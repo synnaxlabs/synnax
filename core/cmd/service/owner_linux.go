@@ -79,8 +79,8 @@ func (o owner) become() (back func() error, err error) {
 	effective, err := threadCapabilities("CapEff")
 	if err == nil && effective != 0 {
 		err = errors.Newf(
-			"the command keeps capabilities when it runs as %s. Run it with no secure "+
-				"bits that keep them",
+			"the command keeps capabilities when it runs as %s. Run it without the "+
+				"no-setuid-fixup secure bit",
 			o.name,
 		)
 	}
@@ -90,8 +90,8 @@ func (o owner) become() (back func() error, err error) {
 	return back, nil
 }
 
-// threadCapabilities returns the capabilities in the set name, such as CapEff, of any
-// thread of the process.
+// threadCapabilities returns each capability that a thread of the process holds in the
+// set name, such as CapEff.
 func threadCapabilities(name string) (uint64, error) {
 	const threadsDir = "/proc/self/task"
 	threads, err := os.ReadDir(threadsDir)

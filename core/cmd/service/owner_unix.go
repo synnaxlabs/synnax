@@ -36,9 +36,9 @@ import (
 // only root can change dir and the directories in it.
 //
 // When root runs the command, AsOwner returns an error and does not run f if a user
-// other than root can change a directory of root on the way to dir, dir, or a directory
-// in it, or if a user other than root and the user of dir owns one of them. The
-// directories of the user of dir are its own to share.
+// other than root can change a directory of root that is on the way to dir, is dir, or
+// is in dir, or if a user other than root and the user of dir owns one of these
+// directories. The user of dir can let other users change its own directories.
 //
 // On Linux, the access ACL and the default ACL of a directory count with its mode bits.
 // On other systems, only the mode bits count.
@@ -161,16 +161,16 @@ func (w *way) own(st *syscall.Stat_t, path string, end bool) error {
 	}
 	if end {
 		return errors.Newf(
-			"%s owns the data directory %s, but %s can change a directory on the way "+
-				"to it. Give all of it to one user, then run this command again",
+			"%s owns %s, but %s can change a directory on the way to it. Give all of "+
+				"it to one user, then run this command again",
 			o.name,
 			w.dir,
 			w.user.name,
 		)
 	}
 	return errors.Newf(
-		"%s owns %s on the way to the data directory %s, but %s can change a directory "+
-			"before it. Give all of it to one user, then run this command again",
+		"%s owns %s on the way to %s, but %s can change a directory before it. Give "+
+			"all of it to one user, then run this command again",
 		o.name,
 		path,
 		w.dir,
