@@ -296,6 +296,10 @@ func parseWithContext[T any](
 	if exceeded := checkNesting(stream); exceeded != nil {
 		return zeroT, &diagnostics.Diagnostics{exceeded.diagnostic()}
 	}
+	if gaps := parenGaps(stream.GetAllTokens()); len(gaps) > 0 {
+		return zeroT, &gaps
+	}
+	markCallParens(stream.GetAllTokens())
 	limit := &depthLimit{}
 	result, exceeded, ok := parseFast(stream, limit, parseFn)
 	if !ok {
@@ -523,8 +527,110 @@ func (p *ArcParser) CalleeTouchesParen() bool {
 		nameIndex = 3
 	}
 	paren := stream.LT(nameIndex + 1)
-	return paren != nil && paren.GetTokenType() == ArcLexerLPAREN &&
-		p.TokensAdjacent(stream.LT(nameIndex), paren)
+	if paren == nil || !p.TokensAdjacent(stream.LT(nameIndex), paren) {
+		return false
+	}
+	return paren.GetTokenType() == ArcLexerLPAREN ||
+		paren.GetTokenType() == ArcParserCALL_LPAREN
+}
+
+// parenGaps returns an error for each '(' that has a gap after the name before it.
+func parenGaps(tokens []antlr.Token) diagnostics.Diagnostics {
+	var (
+		gaps    diagnostics.Diagnostics
+		visible []antlr.Token
+	)
+	for _, t := range tokens {
+		if t.GetChannel() == antlr.TokenDefaultChannel {
+			visible = append(visible, t)
+		}
+	}
+	for i := 1; i+1 < len(visible); i++ {
+		name, paren := visible[i-1], visible[i]
+		before := antlr.TokenInvalidType
+		if i >= 2 {
+			before = visible[i-2].GetTokenType()
+		}
+		isName := name.GetTokenType() == ArcLexerIDENTIFIER ||
+			(name.GetTokenType() == ArcLexerFOR && before == ArcLexerDOT)
+		if paren.GetTokenType() != ArcLexerLPAREN || !isName ||
+			name.GetStop()+1 == paren.GetStart() {
+			continue
+		}
+		body := before == ArcLexerSTAGE || before == ArcLexerSEQUENCE
+		// The analyzer reports an empty list of a stage or sequence with its own fix.
+		if body && visible[i+1].GetTokenType() == ArcLexerRPAREN {
+			continue
+		}
+		if !body && before != ArcLexerFUNC && name.GetLine() != paren.GetLine() {
+			continue
+		}
+		gap := protocol.Range{
+			Start: protocol.Position{
+				Line: uint32(name.GetLine() - 1),
+				Character: uint32(
+					name.GetColumn() + utf8.RuneCountInString(name.GetText()),
+				),
+			},
+			End: protocol.Position{
+				Line:      uint32(paren.GetLine() - 1),
+				Character: uint32(paren.GetColumn()),
+			},
+		}
+		d := codes.ParenSpacing.At(nil).WithRange(gap.Start, gap.End)
+		text := name.GetInputStream().GetText(name.GetStop()+1, paren.GetStart()-1)
+		if strings.TrimSpace(text) == "" {
+			d = d.WithEdits(
+				"Remove the space before `(`",
+				protocol.TextEdit{Range: gap},
+			)
+		}
+		gaps = append(gaps, d)
+	}
+	return gaps
+}
+
+// markCallParens gives the type CALL_LPAREN to each '(' that touches its operand.
+func markCallParens(tokens []antlr.Token) {
+	var back [2]int
+	var prev antlr.Token
+	for i, t := range tokens {
+		if t.GetChannel() != antlr.TokenDefaultChannel {
+			continue
+		}
+		if t.GetTokenType() == ArcLexerLPAREN && prev != nil &&
+			prev.GetStop()+1 == t.GetStart() && endsOperand(back) {
+			marked := antlr.CommonTokenFactoryDEFAULT.Create(
+				t.GetSource(),
+				ArcParserCALL_LPAREN,
+				"",
+				t.GetChannel(),
+				t.GetStart(),
+				t.GetStop(),
+				t.GetLine(),
+				t.GetColumn(),
+			)
+			marked.SetTokenIndex(t.GetTokenIndex())
+			tokens[i] = marked
+		}
+		back, prev = [2]int{back[1], t.GetTokenType()}, t
+	}
+}
+
+// endsOperand reports whether a call can follow the last of the two types in back.
+func endsOperand(back [2]int) bool {
+	switch back[1] {
+	case ArcLexerIDENTIFIER:
+		return back[0] != ArcLexerFUNC && back[0] != ArcLexerSTAGE &&
+			back[0] != ArcLexerSEQUENCE
+	case ArcLexerFOR:
+		return back[0] == ArcLexerDOT
+	case ArcLexerRPAREN, ArcLexerRBRACKET, ArcLexerINTEGER_LITERAL,
+		ArcLexerFLOAT_LITERAL, ArcLexerSTR_LITERAL, ArcLexerSTR_LITERAL_MULTI,
+		ArcLexerTRUE, ArcLexerFALSE:
+		return true
+	}
+	return false
 }
 
 // FmtSegment is one piece of a format string: literal text, or a placeholder.

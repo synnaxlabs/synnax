@@ -21,8 +21,10 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/internal/checkpoint"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/place"
+	"github.com/synnaxlabs/cesium/internal/state"
 	xerrors "github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
@@ -483,6 +485,144 @@ var _ = Describe("Recovery", func() {
 		MustSucceed(g.WriteAt(make([]byte, 1<<20), 0))
 		Expect(g.Close()).To(Succeed())
 		cycle(ctx)
+	})
+
+	It("Should refuse a head that names a missing part", func(ctx SpecContext) {
+		cycle(ctx)
+		h, _ := MustSucceed2(checkpoint.Read(fs, 1))
+		failed := make(chan error, 1)
+		c := MustSucceed(checkpoint.New(checkpoint.Config{
+			FS:         fs,
+			DB:         h.DB,
+			LogSize:    log.FileSize,
+			OnPrepared: func(uint64, error) {},
+			OnFailed:   func(_ uint64, err error) { failed <- err },
+			Executor:   func(f func()) { go f() },
+			PartSize:   1,
+		}))
+		ran := make(chan error, 1)
+		go func() { ran <- c.Run(context.Background()) }()
+		c.Head(2, &state.Snapshot{
+			Limits: state.Limits{Segments: 2, Alignments: 2},
+			Channels: []*state.Channel{state.NewChannel(1, state.Segment{
+				ID: 1, Clock: 1, Version: 1, DataType: 1, Sealed: true,
+			})},
+		})
+		c.Close()
+		Eventually(ran).Should(Receive(BeNil()))
+		Expect(failed).ToNot(Receive())
+		Expect(fs.Remove("0000000000000001.part")).To(Succeed())
+		Expect(open(ctx)).Error().To(And(
+			MatchError(place.ErrCorrupt),
+			MatchError(ContainSubstring("part 1 that head 2 names is missing")),
+		))
+	})
+
+	It("Should open a head that names parts, keep them at the next switch, and remove "+
+		"a part that no head names", func(ctx SpecContext) {
+		open := func() *cesium.DB {
+			GinkgoHelper()
+			return MustSucceed(cesium.Open(
+				ctx,
+				"",
+				cesium.WithFS(fs),
+				cesium.WithPointerLog(),
+				cesium.WithLogFileSize(minLogFileSize),
+				cesium.WithFileSizeCap(16*telem.Byte),
+			))
+		}
+		// fill commits one sample of each second from first until head generation
+		// exists, and returns the next second.
+		fill := func(db *cesium.DB, first telem.TimeStamp, generation uint64) telem.TimeStamp {
+			GinkgoHelper()
+			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: []cesium.ChannelKey{1},
+				Clock:    1,
+				Start:    first * telem.SecondTS,
+			}))
+			next := first
+			for ; next < first+5_000; next++ {
+				if MustSucceed(fs.Exists(checkpoint.Name(generation))) {
+					break
+				}
+				MustSucceed2(w.Write(ctx, telem.UnaryFrame(
+					cesium.ChannelKey(1),
+					telem.NewSeriesSecondsTSV(next),
+				), nil))
+				MustSucceed2(w.Commit(ctx, nil))
+			}
+			Expect(w.Close()).To(Succeed())
+			Expect(fs.Exists(checkpoint.Name(generation))).To(BeTrue())
+			return next
+		}
+		expectRead := func(db *cesium.DB, end telem.TimeStamp) {
+			GinkgoHelper()
+			stamps := make([]telem.TimeStamp, 0, end-1)
+			for s := telem.TimeStamp(1); s < end; s++ {
+				stamps = append(stamps, s)
+			}
+			fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, 1))
+			Expect(
+				fr.Get(1).Data(),
+			).To(Equal(telem.NewSeriesSecondsTSV(stamps...).Data))
+		}
+		parts := func() map[string][]byte {
+			GinkgoHelper()
+			files := make(map[string][]byte)
+			for _, info := range MustSucceed(fs.List("")) {
+				if strings.HasSuffix(info.Name(), ".part") {
+					files[info.Name()] = MustSucceed(xfs.ReadFile(fs, info.Name()))
+				}
+			}
+			return files
+		}
+		db := open()
+		stop := StartRun(db.Run)
+		Expect(db.CreateChannel(ctx, cesium.Channel{
+			Key:      1,
+			IsIndex:  true,
+			DataType: telem.TimestampT,
+		})).To(Succeed())
+		end := fill(db, 1, 2)
+		stop()
+		Expect(db.Close()).To(Succeed())
+		h, s := MustSucceed2(checkpoint.Read(fs, 2))
+		Expect(fs.Remove(checkpoint.Name(2))).To(Succeed())
+		failed := make(chan error, 1)
+		c := MustSucceed(checkpoint.New(checkpoint.Config{
+			FS:         fs,
+			DB:         h.DB,
+			LogSize:    minLogFileSize,
+			OnPrepared: func(uint64, error) {},
+			OnFailed:   func(_ uint64, err error) { failed <- err },
+			Executor:   func(f func()) { go f() },
+			PartSize:   1,
+		}))
+		ran := make(chan error, 1)
+		go func() { ran <- c.Run(context.Background()) }()
+		c.Head(2, s)
+		c.Close()
+		Eventually(ran).Should(Receive(BeNil()))
+		Expect(failed).ToNot(Receive())
+		written := parts()
+		Expect(written).ToNot(BeEmpty())
+		const stray = "00000000000000ff.part"
+		Expect(xfs.WriteFile(fs, stray, []byte(stray))).To(Succeed())
+
+		db = open()
+		stop = StartRun(db.Run)
+		expectRead(db, end)
+		Eventually(func() (bool, error) { return fs.Exists(stray) }).Should(BeFalse())
+		Expect(parts()).To(Equal(written))
+		end = fill(db, end, 3)
+		stop()
+		Expect(db.Close()).To(Succeed())
+		Expect(parts()).To(Equal(written))
+
+		db = open()
+		DeferCleanup(func() { Expect(db.Close()).To(Succeed()) })
+		DeferCleanup(StartRun(db.Run))
+		expectRead(db, end)
 	})
 
 	It("Should refuse a head 1 that is not complete when log 1 holds a frame", func(

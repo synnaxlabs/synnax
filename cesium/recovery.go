@@ -37,6 +37,8 @@ type recovery struct {
 	// db is the identity of the database, and head the header of the head in use.
 	db   uint64
 	head checkpoint.Header
+	// parts are the parts that head names, read whole.
+	parts *checkpoint.Index
 	// gen is the generation of the newest log, size the size of its file, and fresh is
 	// true when it holds no header yet. logHeader is its header.
 	gen       uint64
@@ -98,34 +100,38 @@ func generationOf(name, suffix string) (uint64, bool) {
 	return g, err == nil
 }
 
-// pickHead takes the newest head that passes, and removes each newer head that is not
-// complete. It returns nil when the root holds no head that passes and may start as a
-// new database: no head at all, or only an incomplete head 1 whose log holds no frame.
+// pickHead takes the newest head that passes, loads its parts, and removes each newer
+// head that is not complete. It returns nil when the root holds no head that passes and
+// may start as a new database: no head at all, or only an incomplete head 1 whose log
+// holds no frame.
 func (r *recovery) pickHead() (*state.Snapshot, error) {
 	var incomplete []uint64
 	for _, g := range slices.Backward(r.heads) {
 		h, s, err := checkpoint.Read(r.fs, g)
-		if err == nil {
-			for _, gen := range incomplete {
-				if err := r.fs.Remove(checkpoint.Name(gen)); err != nil {
-					return nil, err
-				}
-			}
-			if len(incomplete) > 0 {
-				if err := r.fs.SyncDir(""); err != nil {
-					return nil, err
-				}
-			}
-			r.db, r.head = h.DB, h
-			return s, nil
-		}
 		switch {
 		case errors.Is(err, checkpoint.ErrIncomplete):
 			incomplete = append(incomplete, g)
+			continue
 		case errors.Is(err, place.ErrCorrupt):
-		default:
+			continue
+		case err != nil:
 			return nil, err
 		}
+		for _, gen := range incomplete {
+			if err := r.fs.Remove(checkpoint.Name(gen)); err != nil {
+				return nil, err
+			}
+		}
+		if len(incomplete) > 0 {
+			if err := r.fs.SyncDir(""); err != nil {
+				return nil, err
+			}
+		}
+		r.db, r.head = h.DB, h
+		if r.parts, err = checkpoint.LoadParts(r.fs, h, s); err != nil {
+			return nil, err
+		}
+		return s, nil
 	}
 	if len(r.heads) == 0 {
 		return nil, nil
