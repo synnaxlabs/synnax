@@ -318,14 +318,16 @@ const runRender = (host: Element, params: UseRenderParams, state: RenderState) =
   applyMotion(spec, params.motion, state);
 };
 
-/// useRender returns a ref callback that mounts the drawing of a custom symbol into the
-/// element it attaches to, as one <g>, and keeps its paints and strokes applied.
-/// Attach it inside an <svg> that sizes and turns the drawing, such as Primitive.SVG.
-/// The returned callback is stable across renders. When the element detaches, the
-/// drawing is removed and internal state is cleared so the next attach re-creates it
-/// cleanly (including after a Missing→Resolved→Missing→Resolved cycle and under
-/// StrictMode's simulated remount). The drawing updates when a param it draws changes
-/// identity, so copy the spec on change and never change it in place.
+/**
+ * useRender returns a ref callback that mounts the drawing of a custom symbol into the
+ * element it attaches to, as one <g>, and keeps its paints and strokes applied.
+ * Attach it inside an <svg> that sizes and turns the drawing, such as Primitive.SVG.
+ * The returned callback is stable across renders. When the element detaches, the
+ * drawing is removed and internal state is cleared so the next attach re-creates it
+ * cleanly (including after a Missing→Resolved→Missing→Resolved cycle and under
+ * StrictMode's simulated remount). The drawing updates when a param it draws changes
+ * identity, so copy the spec on change and never change it in place.
+ */
 export const useRender = (params: UseRenderParams): RefCallback<Element> => {
   const { spec, paints, strokeColor, motion, mirrored } = params;
   const hostRef = useRef<Element | null>(null);

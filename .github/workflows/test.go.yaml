@@ -687,11 +687,16 @@ jobs:
         shell: bash
         env:
           GRAPH: ${{ inputs.actiongraph && runner.temp || '' }}
-          GROUPS: 8
+          PARTS: 8
           RACE: ${{ runner.os != 'macOS' && '-race' || '' }}
+        # Bash sets GROUPS to the group IDs of the user, and macOS has Bash 3.2, which
+        # has no mapfile.
         run: |
-          mapfile -t packages < <(go list ./...)
-          size=$(( (${#packages[@]} + GROUPS - 1) / GROUPS ))
+          packages=()
+          while IFS= read -r package; do
+            packages+=("$package")
+          done < <(go list ./...)
+          size=$(( (${#packages[@]} + PARTS - 1) / PARTS ))
           for ((i = 0; i * size < ${#packages[@]}; i++)); do
             read -ra flags <<< "$RACE"
             if [[ -n $GRAPH ]]; then
