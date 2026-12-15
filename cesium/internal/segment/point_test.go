@@ -12,6 +12,7 @@ package segment_test
 import (
 	"io"
 	"os"
+	"runtime"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -125,6 +126,51 @@ var _ = Describe("Point", func() {
 		Entry("a sample that spans blocks", 1, 1),
 		Entry("samples across several blocks", 1, 4),
 		Entry("each sample to the end", 0, 7),
+	)
+
+	DescribeTable(
+		"Should read the stream back into one buffer across calls",
+		func(c segment.Config, stream []byte, readBack func(*segment.Writer) error) {
+			h, w := open(c, "reuse.seg")
+			Expect(w.Write(stream)).To(Succeed())
+			Expect(readBack(w)).To(Succeed())
+			var before, after runtime.MemStats
+			runtime.ReadMemStats(&before)
+			for range 10 {
+				Expect(readBack(w)).To(Succeed())
+			}
+			runtime.ReadMemStats(&after)
+			Expect(after.TotalAlloc - before.TotalAlloc).
+				To(BeNumerically("<", segment.BlockSize))
+			Expect(h.Close()).To(Succeed())
+		},
+		Entry(
+			"for a point of fixed density",
+			cfg,
+			fixed,
+			func(w *segment.Writer) error {
+				_, err := w.PointAt(2*segment.BlockSize - 40)
+				return err
+			},
+		),
+		Entry(
+			"for a point of variable density past a block with a start",
+			varCfg,
+			variable,
+			func(w *segment.Writer) error {
+				_, err := w.PointAt(starts[5])
+				return err
+			},
+		),
+		Entry(
+			"for the end of variable-density samples",
+			varCfg,
+			variable,
+			func(w *segment.Writer) error {
+				_, err := w.After(starts[1], 4)
+				return err
+			},
+		),
 	)
 
 	DescribeTable(
