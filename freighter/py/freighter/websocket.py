@@ -177,14 +177,15 @@ class AsyncWebsocketStream(AsyncStream[RQ, RS]):
         self._recv_closed = None
 
     @override
-    async def receive(self) -> RS:
+    async def receive(self, *, timeout: float | None = None) -> RS:
         """Implements the AsyncStream protocol."""
+        end = None if timeout is None else time.monotonic() + timeout
         server_closed = self._server_closed
         if server_closed is not None:
             raise server_closed
 
         try:
-            data = await self._next()
+            data = await self._next(end)
         except ConnectionClosedOK as e:
             raise _handle_close_err(e) from e
         msg = self._encoder.decode(data, self._res_msg_t)
@@ -209,7 +210,7 @@ class AsyncWebsocketStream(AsyncStream[RQ, RS]):
     async def receive_open_ack(self) -> None:
         """Waits for the server to ack the open. Closes the connection on failure."""
         try:
-            msg = await self._next()
+            msg = await self._next(None)
             _check_open_ack(self._registry, self._encoder.decode(msg, Message))
             _drop_ping_timeout(self._internal, self._liveness)
         except BaseException:
@@ -244,32 +245,46 @@ class AsyncWebsocketStream(AsyncStream[RQ, RS]):
         finally:
             await self._internal.close()
 
-    async def _next(self) -> bytes:
+    async def _next(self, end: float | None) -> bytes:
         while True:
             # Reading ahead only once the held messages are out keeps a slow reader
             # from holding without bound.
             if not self._held:
-                await self._read_ahead()
+                await self._read_ahead(end)
             if self._held:
                 return self._held.popleft()
             if self._recv_closed is not None:
                 raise self._recv_closed
+            remaining = self._liveness.remaining()
+            left = None if end is None else end - time.monotonic()
+            caller_first = left is not None and (remaining is None or left <= remaining)
             try:
-                data = await _recv_within(self._internal, self._liveness.remaining())
+                data = await _recv_within(
+                    self._internal, left if caller_first else remaining
+                )
             except TimeoutError:
+                if caller_first:
+                    raise
                 continue
             msg = _take(self._parts, self._liveness, data)
             if msg is not None:
                 return msg
 
-    async def _read_ahead(self) -> None:
+    async def _read_ahead(self, end: float | None) -> None:
         # Reads ahead past the deadline, holding data, until a keep-alive that the
         # server sent within the timeout shows that the link is live. A close ends the
         # read-ahead, and the held messages go out before it.
         while self._recv_closed is None and self._liveness.overdue():
+            wait = self._liveness.grace()
+            left = None if end is None else end - time.monotonic()
+            caller_first = left is not None and wait > 0 and left < wait
             try:
-                data = await _recv_within(self._internal, self._liveness.grace())
+                data = await _recv_within(
+                    self._internal, left if caller_first else wait
+                )
             except TimeoutError:
+                if caller_first:
+                    raise
                 self._held.clear()
                 self._server_closed = self._liveness.unreachable()
                 self._internal.transport.abort()
