@@ -933,7 +933,7 @@ func (p *printer) handleOpenParen(idx int, tokens []antlr.Token) {
 	if ctx == parenContextInputList || ctx == parenContextMultiOutput {
 		depth := len(p.parenContextStack)
 		if p.shouldMultilineParenList(idx, tokens) ||
-			p.hasCommentsInBlock(idx, tokens) {
+			p.hasCommentsInBlock(idx, tokens) || p.hasMemberList(idx, tokens) {
 			p.multilineParens.Add(depth)
 			p.emitChar("(")
 			if !p.isEmptyParenList(idx, tokens) {
@@ -1015,6 +1015,14 @@ func (p *printer) detectParenContext(idx int, tokens []antlr.Token) parenContext
 		return parenContextInputValues
 	}
 	return parenContextDefault
+}
+
+// hasMemberList reports whether the parameter list at idx holds a list of members.
+func (p *printer) hasMemberList(idx int, tokens []antlr.Token) bool {
+	end := p.blockEndIdx(idx, tokens)
+	return end != -1 && slices.ContainsFunc(tokens[idx:end], func(t antlr.Token) bool {
+		return t.GetTokenType() == parser.ArcLexerLBRACE
+	})
 }
 
 func (p *printer) isInputListParen(idx int, tokens []antlr.Token) bool {
@@ -1277,10 +1285,11 @@ func (p *printer) needsNewlineBefore(tokType int) bool {
 		parser.ArcLexerCOLON:
 		return false
 	}
-	// In a parameter list, stage and sequence are the type of a parameter.
+	// In a parameter list, stage and sequence start a type, or a member on its line.
 	if depth := len(p.parenContextStack); depth > 0 &&
 		p.parenContextStack[depth-1] == parenContextInputList {
-		return false
+		return p.inReactiveBodyContext() &&
+			(tokType == parser.ArcLexerSTAGE || tokType == parser.ArcLexerSEQUENCE)
 	}
 	switch tokType {
 	case parser.ArcLexerEXPORT, parser.ArcLexerFUNC, parser.ArcLexerSEQUENCE,

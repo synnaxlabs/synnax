@@ -252,6 +252,7 @@ func (s *Server) tokenRenameEdits(
 	imports := text.ImportNames(tokens)
 	channels := pathChannelIdents(ctx, tokens, imports, doc.IR)
 	members := pathMemberIdents(ctx, tokens, imports, doc.IR.Symbols)
+	listed := listedMembers(doc.IR.Symbols)
 	var edits []protocol.TextEdit
 	for i, t := range tokens {
 		// A segment of a dotted name that names a channel is part of that name.
@@ -264,6 +265,9 @@ func (s *Server) tokenRenameEdits(
 		}
 		start := diagnostics.TokenStart(t)
 		sym, member := members[i]
+		if !member {
+			sym, member = listed[start]
+		}
 		var err error
 		if !member {
 			sym, err = doc.findScopeAtPosition(start).ResolveName(

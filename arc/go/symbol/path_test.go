@@ -207,6 +207,59 @@ var _ = Describe("Paths", func() {
 				)))
 			},
 		)
+
+		Context("With a type", func() {
+			stage := func(name string) *symbol.Symbol {
+				return &symbol.Symbol{
+					Name: name,
+					Kind: symbol.KindStage,
+					AST: MustSucceed(parser.Parse("stage " + name + " {}")).
+						TopLevelItem(0).
+						StageDeclaration(),
+				}
+			}
+			named := func() *symbol.Symbol {
+				hotfire := &symbol.Symbol{Name: "hotfire", Kind: symbol.KindSequence}
+				return hotfire.AddChild(stage("s1"))
+			}
+			listed := func() *symbol.Symbol {
+				decl := MustSucceed(parser.Parse(
+					"stage monitor(hf sequence { stage s1 }) {}",
+				)).TopLevelItem(0).StageDeclaration()
+				list := &symbol.Symbol{
+					Kind: symbol.KindSequence,
+					AST:  decl.InputList().AllInput()[0].BodyType().MemberList(),
+				}
+				return list.AddChild(stage("s1"))
+			}
+
+			DescribeTable("Should resolve a member that the type has to the parameter",
+				func(ctx SpecContext, t func() *symbol.Symbol) {
+					body.BodyTypes = map[string]*symbol.Symbol{"hf": t()}
+					Expect(body.ResolveName(ctx, parser.Name{Head: "hf", Tail: "s1"})).
+						To(HaveField("Name", "hf"))
+				},
+				Entry("a name", named),
+				Entry("a list of members", listed),
+			)
+
+			DescribeTable("Should report a member that the type does not have",
+				func(ctx SpecContext, t func() *symbol.Symbol, message string) {
+					body.BodyTypes = map[string]*symbol.Symbol{"hf": t()}
+					_, err := body.ResolveName(
+						ctx,
+						parser.Name{Head: "hf", Tail: "nope"},
+					)
+					Expect(err).To(MatchError(message))
+					Expect(diagnostics.Error(err, nil).Code).
+						To(Equal(codes.ChannelUndefined.Code))
+				},
+				Entry("a name", named,
+					"member 'nope' of sequence 'hotfire' does not exist"),
+				Entry("a list of members", listed,
+					"member 'nope' of the type of 'hf' does not exist"),
+			)
+		})
 	})
 
 	Context("With a variable that names a copy of a body", func() {
@@ -461,6 +514,32 @@ var _ = Describe("Paths", func() {
 			It("Should return a variable that declares its own copy of a body", func() {
 				a := &symbol.Symbol{Name: "a", Kind: symbol.KindVariable}
 				Expect(a.CopyOrigin()).To(BeIdenticalTo(a))
+			})
+		})
+
+		Describe("CopiedBody", func() {
+			It("Should return the body that a variable names a copy of", func() {
+				fill := &symbol.Symbol{Name: "fill", Kind: symbol.KindSequence}
+				a := &symbol.Symbol{Name: "a", Kind: symbol.KindVariable, Target: fill}
+				Expect(a.CopiedBody()).To(BeIdenticalTo(fill))
+			})
+
+			It("Should return the body of the variable that a variable names", func() {
+				fill := &symbol.Symbol{Name: "fill", Kind: symbol.KindSequence}
+				other := &symbol.Symbol{Name: "other", Kind: symbol.KindSequence}
+				a := &symbol.Symbol{Name: "a", Kind: symbol.KindVariable, Target: fill}
+				b := &symbol.Symbol{
+					Name:   "b",
+					Kind:   symbol.KindVariable,
+					Target: other,
+					Origin: a,
+				}
+				Expect(b.CopiedBody()).To(BeIdenticalTo(fill))
+			})
+
+			It("Should return a stage or sequence that is no variable", func() {
+				fill := &symbol.Symbol{Name: "fill", Kind: symbol.KindSequence}
+				Expect(fill.CopiedBody()).To(BeIdenticalTo(fill))
 			})
 		})
 

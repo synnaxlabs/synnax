@@ -519,7 +519,9 @@ func analyzeIdentifier(
 			ctx.Diagnostics.Add(
 				codes.ChannelExpected.Atf(ctx.AST, "%s is not a channel", name),
 			)
+			return
 		}
+		noteParamMember(ctx, sym, parser.IdentifierName(ctx.AST), "goes to")
 		return
 	}
 	// Any other symbol would lower to a read or write of a channel that does not exist.

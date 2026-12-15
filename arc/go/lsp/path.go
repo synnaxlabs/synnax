@@ -63,13 +63,16 @@ func (p pathToken) prefixAt(pos protocol.Position) parser.Name {
 	return parser.Name{Head: head, Tail: tail}
 }
 
-// copyMember returns the stage or sequence that name names in the body of a variable.
+// copyMember returns the member that name names through a variable or a parameter.
 func copyMember(
 	ctx context.Context,
 	scope *symbol.Symbol,
 	name parser.Name,
 ) *symbol.Symbol {
 	name.Callee = false
+	if body := scope.BodyInput(name.Head).BodyType(); body != nil && name.Tail != "" {
+		return body.BodyMember(name.Tail)
+	}
 	variable, tail, err := scope.CopyVariable(ctx, name, symbol.WithoutUsageTracking)
 	if err != nil || variable == nil || tail == "" {
 		return nil
@@ -79,6 +82,31 @@ func copyMember(
 		return nil
 	}
 	return sym
+}
+
+// listedMembers returns the member that the name at each position declares in a list.
+func listedMembers(root *symbol.Symbol) map[protocol.Position]*symbol.Symbol {
+	if root == nil {
+		return nil
+	}
+	out := make(map[protocol.Position]*symbol.Symbol)
+	var add func(holder *symbol.Symbol)
+	add = func(holder *symbol.Symbol) {
+		for _, m := range holder.BodyMembers() {
+			if decl, ok := m.AST.(parser.IMemberTypeContext); ok {
+				out[diagnostics.TokenStart(decl.IDENTIFIER().GetSymbol())] = m
+				add(m)
+			}
+		}
+	}
+	for _, decl := range root.Children() {
+		for _, t := range decl.BodyTypes {
+			if t.IsMemberList() {
+				add(t)
+			}
+		}
+	}
+	return out
 }
 
 // pathMemberIdents returns the member of a body that each identifier in tokens names.

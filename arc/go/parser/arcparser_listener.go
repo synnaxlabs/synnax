@@ -70,6 +70,12 @@ type ArcParserListener interface {
 	// EnterBodyType is called when entering the bodyType production.
 	EnterBodyType(c *BodyTypeContext)
 
+	// EnterMemberList is called when entering the memberList production.
+	EnterMemberList(c *MemberListContext)
+
+	// EnterMemberType is called when entering the memberType production.
+	EnterMemberType(c *MemberTypeContext)
+
 	// EnterStructDeclaration is called when entering the structDeclaration production.
 	EnterStructDeclaration(c *StructDeclarationContext)
 
@@ -318,6 +324,12 @@ type ArcParserListener interface {
 
 	// ExitBodyType is called when exiting the bodyType production.
 	ExitBodyType(c *BodyTypeContext)
+
+	// ExitMemberList is called when exiting the memberList production.
+	ExitMemberList(c *MemberListContext)
+
+	// ExitMemberType is called when exiting the memberType production.
+	ExitMemberType(c *MemberTypeContext)
 
 	// ExitStructDeclaration is called when exiting the structDeclaration production.
 	ExitStructDeclaration(c *StructDeclarationContext)

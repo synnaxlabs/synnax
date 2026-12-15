@@ -248,10 +248,24 @@ func (r *bodyRef) id() string {
 	return fmt.Sprintf("s%p.%s", r.frame, r.step)
 }
 
+// copied returns the stage or sequence that r names a copy of, or nil for a step.
+func (r *bodyRef) copied() *symbol.Symbol {
+	if r.variable == nil {
+		return nil
+	}
+	if r.path == "" {
+		return r.variable.Target
+	}
+	if member := r.variable.Target.BodyMember(r.path); member != nil {
+		return member.CopiedBody()
+	}
+	return nil
+}
+
 // member returns what r names at the dotted path tail under it, or r for no path.
 func (r *bodyRef) member(
 	diag *diagnostics.Diagnostics,
-	tail string,
+	tail, note string,
 ) (*bodyRef, bool) {
 	// A declaration with no call has no stage or sequence to check.
 	if tail == "" || (r.step == "" && r.variable == nil) {
@@ -262,9 +276,14 @@ func (r *bodyRef) member(
 		path = r.path + "." + tail
 	}
 	if r.variable == nil || r.variable.Target.BodyMember(path) == nil {
-		diag.Add(
-			codes.ChannelUndefined.Atf(r.site, "%s.%s does not exist", r.name, tail),
-		)
+		holder := "'" + r.name + "'"
+		if body := r.variable; body != nil && r.path == "" {
+			holder = flow.BodyNoun(body.Target) + " '" +
+				body.Target.QualifiedName() + "'"
+		}
+		diag.Add(codes.ChannelUndefined.Atf(
+			r.site, "member '%s' of %s does not exist", tail, holder,
+		).WithNote(note))
 		return nil, false
 	}
 	use := strings.TrimSuffix(r.name, "."+r.path)
@@ -1032,6 +1051,7 @@ func bindArg[T antlr.ParserRuleContext](
 ) (argument, bool) {
 	if body.FindChild(param.Name).IsBodyInput() {
 		ref, ok := bindBody(ctx, expr, kg, shell)
+		ok = ok && checkBoundBody(ctx, expr, body, name, param, ref)
 		return argument{body: ref}, ok
 	}
 	if param.Type.Kind != types.KindChan && readsChannel(ctx, expr) {
@@ -1086,7 +1106,7 @@ func bindNamed[T antlr.ParserRuleContext](
 func boundBody[T antlr.ParserRuleContext](
 	ctx acontext.Context[T],
 	param *symbol.Symbol,
-	tail string,
+	tail, verb string,
 	shell *shellBuilder,
 ) (*bodyRef, bool) {
 	ref := shell.args[param].body
@@ -1095,7 +1115,38 @@ func boundBody[T antlr.ParserRuleContext](
 			"internal: parameter '%s' has no stage or sequence", param.Name))
 		return nil, false
 	}
-	return ref.member(ctx.Diagnostics, tail)
+	diag := ctx.Diagnostics
+	if param.BodyType() != nil {
+		// The line that names the path reports it for a parameter with a type.
+		diag = &diagnostics.Diagnostics{}
+	}
+	return ref.member(diag, tail, fmt.Sprintf(
+		"'%s' %s '%s.%s'", param.Parent.Name, verb, param.Name, tail,
+	))
+}
+
+// checkBoundBody reports ref if it is no copy of what the type of param names.
+func checkBoundBody[T antlr.ParserRuleContext](
+	ctx acontext.Context[T],
+	expr parser.IExpressionContext,
+	body *symbol.Symbol,
+	name string,
+	param types.Param,
+	ref *bodyRef,
+) bool {
+	passed := ctx.Scope.BodyInput(parser.ExpressionName(expr).Head)
+	// The declaration of the caller checks each other argument.
+	if passed == nil || passed.BodyType() != nil ||
+		(ref.step == "" && ref.variable == nil) {
+		return true
+	}
+	d, mismatch := flow.BodyTypeMismatch(
+		ref.site, body, name, param, ref.copied(), ref.name,
+	)
+	if mismatch {
+		ctx.Diagnostics.Add(d)
+	}
+	return !mismatch
 }
 
 // here returns bind with its arguments resolved in the copy being lowered now.
@@ -1121,7 +1172,7 @@ func passedBody[T antlr.ParserRuleContext](
 	n := parser.ExpressionName(expr)
 	if passed := ctx.Scope.BodyInput(n.Head); passed != nil {
 		// A parameter of the caller passes on what it names.
-		return boundBody(ctx, passed, n.Tail, shell)
+		return boundBody(ctx, passed, n.Tail, "passes", shell)
 	}
 	variable, tail, err := ctx.Scope.CopyVariable(ctx, n)
 	if err != nil {
@@ -1552,7 +1603,8 @@ func analyzeIdentifierByRole(
 			return flowNodeResult{transition: &intent}, true
 		}
 		if sym.IsBodyInput() {
-			ref, ok := boundBody(ctx, sym, parser.IdentifierName(ctx.AST).Tail, shell)
+			tail := parser.IdentifierName(ctx.AST).Tail
+			ref, ok := boundBody(ctx, sym, tail, "goes to", shell)
 			if !ok {
 				return flowNodeResult{}, false
 			}
@@ -1919,7 +1971,7 @@ func reservePlace[T antlr.ParserRuleContext](
 		if param == nil {
 			return "", true
 		}
-		ref, ok := boundBody(ctx, param, "", shell)
+		ref, ok := boundBody(ctx, param, "", "", shell)
 		if !ok {
 			return "", false
 		}
@@ -1984,7 +2036,7 @@ func lowerPlace[T antlr.ParserRuleContext](
 		if param == nil {
 			return nil, false, true
 		}
-		ref, ok := boundBody(ctx, param, "", shell)
+		ref, ok := boundBody(ctx, param, "", "", shell)
 		if !ok || ref.variable == nil {
 			return nil, true, ok
 		}

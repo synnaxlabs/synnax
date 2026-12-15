@@ -542,6 +542,66 @@ var _ = Describe("Sequence parameters", func() {
 		Expect(root.BodyInput("target")).To(BeNil())
 	})
 
+	Describe("BodyType", func() {
+		var main, fill *symbol.Symbol
+		BeforeEach(func(bCtx SpecContext) {
+			root := symbol.NewRoot(nil, nil)
+			fill = MustSucceed(
+				root.Add(bCtx, symbol.Symbol{Name: "fill", Kind: symbol.KindSequence}),
+			)
+			main = MustSucceed(
+				root.Add(bCtx, symbol.Symbol{Name: "main", Kind: symbol.KindStage}),
+			)
+			main.BodyTypes = map[string]*symbol.Symbol{"typed": fill, "limit": fill}
+		})
+		input := func(bCtx SpecContext, name string, t types.Type) *symbol.Symbol {
+			return MustSucceed(main.Add(bCtx, symbol.Symbol{
+				Name: name, Kind: symbol.KindInput, Type: t,
+			}))
+		}
+
+		It("Should return what the type of a parameter names", func(bCtx SpecContext) {
+			Expect(input(bCtx, "typed", types.Sequence()).BodyType()).
+				To(BeIdenticalTo(fill))
+		})
+
+		It("Should return nil for a parameter with no type", func(bCtx SpecContext) {
+			Expect(input(bCtx, "plain", types.Sequence()).BodyType()).To(BeNil())
+		})
+
+		It("Should return nil for a parameter that takes a value", func(
+			bCtx SpecContext,
+		) {
+			Expect(input(bCtx, "limit", types.F64()).BodyType()).To(BeNil())
+		})
+
+		It("Should return nil for no symbol", func() {
+			var sym *symbol.Symbol
+			Expect(sym.BodyType()).To(BeNil())
+		})
+	})
+
+	Describe("IsMemberList", func() {
+		parse := func() parser.IStageDeclarationContext {
+			return MustSucceed(parser.Parse(
+				"stage main(v sequence { stage s1 }) {}",
+			)).TopLevelItem(0).StageDeclaration()
+		}
+
+		It("Should be true for the list of members in the type of a parameter", func() {
+			list := parse().InputList().AllInput()[0].BodyType().MemberList()
+			Expect((&symbol.Symbol{AST: list}).IsMemberList()).To(BeTrue())
+		})
+
+		It("Should be false for a stage", func() {
+			Expect((&symbol.Symbol{AST: parse()}).IsMemberList()).To(BeFalse())
+		})
+
+		It("Should be false for a symbol with no source", func() {
+			Expect((&symbol.Symbol{}).IsMemberList()).To(BeFalse())
+		})
+	})
+
 	Describe("ResolveMember", func() {
 		var root *symbol.Symbol
 		add := func(bCtx SpecContext, t types.Type) {

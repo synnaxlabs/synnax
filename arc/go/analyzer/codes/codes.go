@@ -422,6 +422,19 @@ tank_a := tank{pt = tank_pt}`,
 		Example: `func f() (out i32) {
 }`,
 	}
+	// UntypedParam is a parameter with no type that its body names a member through.
+	UntypedParam = diagnostics.Kind{
+		Code:     "W3001",
+		Severity: protocol.DiagnosticSeverityWarning,
+		Message:  "parameter with no type",
+		Problem: "A stage or sequence names a member through a parameter with no " +
+			"type. A wrong member will only be caught when the task compiles.",
+		Example: `sequence main(vent sequence) {
+    stage run {
+        sensor > 10 => vent.s1
+    }
+}`,
+	}
 
 	// ImportFailed is an import of a module that does not exist or does not load.
 	ImportFailed = diagnostics.Kind{
@@ -867,6 +880,7 @@ var All = []diagnostics.Kind{
 	CircularCall,
 	StructValue,
 	OutputNeverAssigned,
+	UntypedParam,
 	ImportFailed,
 	ImportOrder,
 	DuplicateImport,

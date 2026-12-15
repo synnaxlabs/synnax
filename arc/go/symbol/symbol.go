@@ -262,6 +262,28 @@ func (s *Symbol) IsBodyInput() bool {
 		(s.Type.Kind == types.KindStage || s.Type.Kind == types.KindSequence)
 }
 
+// BodyType returns the stage, sequence, or member list that parameter s takes, or nil.
+func (s *Symbol) BodyType() *Symbol {
+	if s == nil || !s.IsBodyInput() {
+		return nil
+	}
+	return s.Parent.BodyTypes[s.Name]
+}
+
+// IsMemberList reports whether s is the list of members in the type of a parameter.
+func (s *Symbol) IsMemberList() bool {
+	_, ok := s.AST.(parser.IMemberListContext)
+	return ok
+}
+
+// CopiedBody returns the stage or sequence that s is or names a copy of.
+func (s *Symbol) CopiedBody() *Symbol {
+	if s.NamesBodyCopy() {
+		return s.CopyOrigin().Target
+	}
+	return s
+}
+
 func (s *Symbol) isBody() bool { return s.Kind == KindSequence || s.Kind == KindStage }
 
 // Symbol is a named entity in an Arc program and, when it has Children, a
@@ -373,6 +395,8 @@ type Symbol struct {
 	Origin *Symbol
 	// Struct is the declaration of the struct that this variable holds a value of.
 	Struct *Symbol
+	// BodyTypes holds what the type of each parameter names, by the parameter name.
+	BodyTypes map[string]*Symbol
 	// Used reports whether this alias has been consulted by a Resolve call.
 	// Drives unused-import diagnostics. Only set on KindModuleAlias symbols;
 	// other Kinds leave it false because nothing reads it and writing to
@@ -939,7 +963,7 @@ func (s *Symbol) resolvePath(
 	holder, field, fieldErr := s.structField(ctx, n)
 	switch {
 	case param != nil:
-		// Only a call knows the stage or sequence, so the call checks the member.
+		// With no type, only a call knows the stage or sequence and checks the member.
 		member = param
 	case memberErr != nil:
 	case variable != nil && tail != "":
@@ -973,6 +997,11 @@ func (s *Symbol) resolvePath(
 		}
 		return nil, codes.PathClash.Mark(clash)
 	case member != nil:
+		if body := param.BodyType(); body != nil && body.BodyMember(n.Tail) == nil {
+			return nil, codes.ChannelUndefined.Mark(
+				&noMemberError{Body: body, Parameter: n.Head, Member: n.Tail},
+			)
+		}
 		if module != nil && !opts.suppressUsage {
 			module.Used = true
 		}
@@ -1189,10 +1218,7 @@ func (s *Symbol) isBodyMember() bool {
 
 // bodyMember returns the member called name of the body that s is or names, or nil.
 func (s *Symbol) bodyMember(name string) *Symbol {
-	if s.NamesBodyCopy() {
-		s = s.CopyOrigin().Target
-	}
-	return s.findChild(
+	return s.CopiedBody().findChild(
 		func(c *Symbol) bool { return c.Name == name && c.isBodyMember() },
 	)
 }

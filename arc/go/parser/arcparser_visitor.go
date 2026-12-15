@@ -70,6 +70,12 @@ type ArcParserVisitor interface {
 	// Visit a parse tree produced by ArcParser#bodyType.
 	VisitBodyType(ctx *BodyTypeContext) interface{}
 
+	// Visit a parse tree produced by ArcParser#memberList.
+	VisitMemberList(ctx *MemberListContext) interface{}
+
+	// Visit a parse tree produced by ArcParser#memberType.
+	VisitMemberType(ctx *MemberTypeContext) interface{}
+
 	// Visit a parse tree produced by ArcParser#structDeclaration.
 	VisitStructDeclaration(ctx *StructDeclarationContext) interface{}
 

@@ -63,7 +63,7 @@ func checkBodyCall[T antlr.ParserRuleContext](
 		if !ok {
 			continue
 		}
-		valid = checkBodyArgument(ctx, noun, name, param, arg) && valid
+		valid = checkBodyArgument(ctx, body, name, param, arg) && valid
 		// Neither a negative literal nor a stage or sequence argument gets a node.
 		if param.Type.Kind != types.KindChan && !isBodyType(param.Type) &&
 			!parser.IsNegatedLiteral(arg.Expr) {
@@ -256,7 +256,14 @@ func partialStart[T antlr.ParserRuleContext](
 		return diagnostics.Diagnostic{}, false
 	}
 	variable, tail, err := ctx.Scope.CopyVariable(ctx, name)
-	if err != nil || variable == nil {
+	if err != nil {
+		return diagnostics.Diagnostic{}, false
+	}
+	if variable == nil {
+		// With no type, only a call knows the stage or sequence and checks the path.
+		if body := ctx.Scope.BodyInput(name.Head).BodyType(); body != nil {
+			return PartialStart(node, name.Head, body, name.Tail)
+		}
 		return diagnostics.Diagnostic{}, false
 	}
 	return PartialStart(
@@ -443,38 +450,143 @@ func variableNote(body string, called bool) string {
 	return "declare a variable, such as x := " + body + ", and pass the variable"
 }
 
+// BodyTypeMismatch returns the diagnostic if the type of param does not take got.
+func BodyTypeMismatch(
+	node antlr.ParserRuleContext,
+	body *symbol.Symbol,
+	name string,
+	param types.Param,
+	got *symbol.Symbol,
+	text string,
+) (diagnostics.Diagnostic, bool) {
+	var (
+		want = body.BodyTypes[param.Name]
+		need string
+	)
+	switch {
+	case want == nil || got == want:
+		return diagnostics.Diagnostic{}, false
+	case !want.IsMemberList():
+		need = "must be a '" + want.QualifiedName() + "' " + param.Type.String()
+	case got == nil:
+		// No line can reach a member of a step.
+		need = "cannot be a step"
+	default:
+		member, path, missing := missingMember(want, got, "")
+		if !missing {
+			return diagnostics.Diagnostic{}, false
+		}
+		need = "must have " + member.String() + " '" + path + "'"
+	}
+	note := "'" + text + "' is no copy of a top-level stage or sequence"
+	switch {
+	case got == nil:
+	case got.IsMemberList():
+		note = "the type of '" + text + "' is a list of members"
+	case got.IsTemplate():
+		note = "'" + text + "' is a '" + got.QualifiedName() + "' " + BodyNoun(got)
+	}
+	return codes.FuncArgValue.Atf(node,
+		"argument for parameter '%s' of %s '%s' %s",
+		param.Name, BodyNoun(body), name, need,
+	).WithNote(note), true
+}
+
+// missingMember returns the kind and path of the first member of want that got lacks.
+func missingMember(
+	want, got *symbol.Symbol,
+	prefix string,
+) (types.Type, string, bool) {
+	for _, m := range want.BodyMembers() {
+		have := got.BodyMember(m.Name)
+		if have == nil || have.Type.Kind != m.Type.Kind {
+			return m.Type, prefix + m.Name, true
+		}
+		if t, path, missing := missingMember(m, have, prefix+m.Name+"."); missing {
+			return t, path, true
+		}
+	}
+	return types.Type{}, "", false
+}
+
+// noteParamMember records that a body does verb with n, a member through param.
+func noteParamMember[T antlr.ParserRuleContext](
+	ctx context.Context[T],
+	param *symbol.Symbol,
+	n parser.Name,
+	verb string,
+) {
+	if n.Tail == "" || param.BodyType() != nil {
+		return
+	}
+	*ctx.ParamMembers = append(
+		*ctx.ParamMembers,
+		context.ParamMember{Param: param, Verb: verb, Path: n.String()},
+	)
+}
+
+// passedCopy returns what n names through sym, what it copies, and true with no type.
+func passedCopy(
+	sym *symbol.Symbol,
+	n parser.Name,
+) (*symbol.Symbol, *symbol.Symbol, bool) {
+	switch {
+	case sym.NamesBodyCopy() || (!sym.IsBodyInput() && n.Tail != ""):
+		return sym, sym.CopiedBody(), false
+	case !sym.IsBodyInput():
+		// Only a name with no member is a step.
+		return sym, nil, false
+	case sym.BodyType() == nil:
+		return sym, nil, true
+	case n.Tail == "":
+		return sym, sym.BodyType(), false
+	}
+	member := sym.BodyType().BodyMember(n.Tail)
+	return member, member.CopiedBody(), false
+}
+
 // checkPassedBody reports an argument that is not the stage or sequence param takes.
 func checkPassedBody[T antlr.ParserRuleContext](
 	ctx context.Context[T],
-	noun, name string,
+	body *symbol.Symbol,
+	name string,
 	param types.Param,
 	arg symbol.Argument,
 ) bool {
-	var passed types.Type
+	var (
+		passed types.Type
+		// got is what the argument is a copy of, nil for a step.
+		got *symbol.Symbol
+		// unknown is true for a parameter with no type, which each call checks.
+		unknown bool
+		noun    = BodyNoun(body)
+	)
 	if d, ok := partialStart(ctx, arg.AST, parser.ExpressionName(arg.Expr)); ok {
 		ctx.Diagnostics.Add(d)
 		return false
 	}
-	if body, bodyName, call := CopiedBody(ctx, arg.Expr); body != nil {
+	if copied, copiedName, call := CopiedBody(ctx, arg.Expr); copied != nil {
 		// A copy of a body with no variable has no name for a line to reach or stop.
-		if body.Type.Kind == param.Type.Kind {
-			declared := bodyName.String()
+		if copied.Type.Kind == param.Type.Kind {
+			declared := copiedName.String()
 			ctx.Diagnostics.Add(codes.FuncArgValue.Atf(arg.AST,
 				"argument for parameter '%s' of %s '%s' cannot be the top-level "+
 					"%s '%s'",
-				param.Name, noun, name, BodyNoun(body), declared,
+				param.Name, noun, name, BodyNoun(copied), declared,
 			).WithNote(variableNote(declared, call != nil)))
 			return false
 		}
-		passed = body.Type
+		passed = copied.Type
 	} else if n := parser.ExpressionName(arg.Expr); n.Head != "" {
 		sym, err := ctx.Scope.ResolveName(ctx, n)
 		if err != nil {
 			ctx.Diagnostics.Add(diagnostics.Error(err, arg.AST))
 			return false
 		}
-		if sym.IsBodyInput() && n.Tail != "" {
-			// Only a call knows the stage or sequence, so the call checks the member.
+		sym, got, unknown = passedCopy(sym, n)
+		// With no type, only a call knows the stage or sequence and its members.
+		if unknown && n.Tail != "" {
+			noteParamMember(ctx, sym, n, "passes")
 			return true
 		}
 		passed = sym.Type
@@ -486,19 +598,30 @@ func checkPassedBody[T antlr.ParserRuleContext](
 		))
 		return false
 	}
-	return true
+	if unknown {
+		return true
+	}
+	d, mismatch := BodyTypeMismatch(
+		arg.AST, body, name, param, got, parser.GetExpressionText(arg.Expr),
+	)
+	if mismatch {
+		ctx.Diagnostics.Add(d)
+	}
+	return !mismatch
 }
 
 // checkBodyArgument reports a channel that is not fixed or a wrong kind of argument.
 func checkBodyArgument[T antlr.ParserRuleContext](
 	ctx context.Context[T],
-	noun, name string,
+	body *symbol.Symbol,
+	name string,
 	param types.Param,
 	arg symbol.Argument,
 ) bool {
 	if isBodyType(param.Type) {
-		return checkPassedBody(ctx, noun, name, param, arg)
+		return checkPassedBody(ctx, body, name, param, arg)
 	}
+	noun := BodyNoun(body)
 	channel, fixed := channelArgument(ctx, arg.Expr)
 	isChan := param.Type.Kind == types.KindChan
 	if channel && isChan && !fixed {

@@ -298,6 +298,130 @@ func registerAnonymousBody(
 	return synth
 }
 
+// CollectParameterTypes resolves the name in each stage or sequence parameter type.
+func CollectParameterTypes(ctx context.Context[parser.IProgramContext]) {
+	for _, item := range ctx.AST.AllTopLevelItem() {
+		decl := parser.DeclarationOf(item)
+		if decl == nil || decl.InputList() == nil {
+			continue
+		}
+		// A declaration with an error has no scope.
+		if scope, err := ctx.Scope.GetChildByParserRule(decl); err == nil {
+			collectBodyTypes(ctx, decl, scope)
+		}
+	}
+}
+
+// collectBodyTypes keeps on scope what the type of each parameter of decl names.
+func collectBodyTypes(
+	ctx context.Context[parser.IProgramContext],
+	decl parser.Declaration,
+	scope *symbol.Symbol,
+) {
+	if len(scope.Type.Inputs) == 0 {
+		return
+	}
+	for _, input := range decl.InputList().AllInput() {
+		var (
+			t        = input.BodyType()
+			bodyType *symbol.Symbol
+		)
+		switch {
+		case t == nil:
+		case t.MemberList() != nil:
+			bodyType = memberListType(ctx, t, scope)
+		case t.Identifier() != nil:
+			bodyType = namedBodyType(ctx, t)
+		}
+		if bodyType == nil {
+			continue
+		}
+		if scope.BodyTypes == nil {
+			scope.BodyTypes = make(map[string]*symbol.Symbol)
+		}
+		scope.BodyTypes[input.IDENTIFIER().GetText()] = bodyType
+	}
+}
+
+// namedBodyType returns the stage or sequence that the name in t names, or nil.
+func namedBodyType(
+	ctx context.Context[parser.IProgramContext],
+	t parser.IBodyTypeContext,
+) *symbol.Symbol {
+	n := parser.IdentifierName(t.Identifier())
+	named, err := ctx.Scope.ResolveMember(ctx, n.Head, n.Tail)
+	if err != nil {
+		ctx.Diagnostics.Add(diagnostics.Error(err, t.Identifier()))
+		return nil
+	}
+	if kind := bodyKeyword(t); !named.IsTemplate() || flow.BodyNoun(named) != kind {
+		ctx.Diagnostics.Add(codes.BodyDeclaration.Atf(
+			t.Identifier(), "'%s' is not a %s", n.String(), kind,
+		))
+		return nil
+	}
+	return named
+}
+
+// memberListType returns the list of members in t, for a parameter of holder, or nil.
+func memberListType(
+	ctx context.Context[parser.IProgramContext],
+	t parser.IBodyTypeContext,
+	holder *symbol.Symbol,
+) *symbol.Symbol {
+	if t.STAGE() != nil {
+		ctx.Diagnostics.Add(codes.BodyDeclaration.Atf(
+			t.MemberList(), "a stage parameter cannot have a list of members",
+		))
+		return nil
+	}
+	// The list is no child of holder, so no name resolves to it.
+	list := &symbol.Symbol{
+		Kind:   symbol.KindSequence,
+		Type:   types.Sequence(),
+		AST:    t.MemberList(),
+		Parent: holder,
+	}
+	addListedMembers(ctx, t.MemberList(), list)
+	return list
+}
+
+// addListedMembers adds each member that list names to holder.
+func addListedMembers(
+	ctx context.Context[parser.IProgramContext],
+	list parser.IMemberListContext,
+	holder *symbol.Symbol,
+) {
+	for _, m := range list.AllMemberType() {
+		name := m.IDENTIFIER().GetText()
+		if existing := holder.FindChild(name); existing != nil {
+			ctx.Diagnostics.Add(diagnostics.Error(existing.NameConflict(), m))
+			continue
+		}
+		member := &symbol.Symbol{
+			Name: name,
+			Kind: symbol.KindStage,
+			Type: types.Stage(),
+			AST:  m,
+		}
+		if m.SEQUENCE() != nil {
+			member.Kind, member.Type = symbol.KindSequence, types.Sequence()
+		}
+		holder.AddChild(member)
+		if nested := m.MemberList(); nested != nil {
+			addListedMembers(ctx, nested, member)
+		}
+	}
+}
+
+// bodyKeyword returns the word stage or sequence that starts the parameter type t.
+func bodyKeyword(t parser.IBodyTypeContext) string {
+	if t.STAGE() != nil {
+		return "stage"
+	}
+	return "sequence"
+}
+
 // collectBodies registers each stage and sequence that body declares under scope.
 func collectBodies[T antlr.ParserRuleContext](
 	ctx context.Context[T],
@@ -429,7 +553,7 @@ func collectParameters[T antlr.ParserRuleContext](
 		if t := input.Type_(); t != nil && t.ChannelType() != nil {
 			noun = "channel"
 		} else if t := input.BodyType(); t != nil {
-			noun = t.GetText()
+			noun = bodyKeyword(t)
 		} else {
 			continue
 		}

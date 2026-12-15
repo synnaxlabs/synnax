@@ -85,6 +85,14 @@ type VarRead struct {
 	Site parser.IPrimaryExpressionContext
 }
 
+// ParamMember is a member that a body names through a parameter with no type.
+type ParamMember struct {
+	Param *symbol.Symbol
+	// Verb is what the body does with the member, "goes to" or "passes".
+	Verb string
+	Path string
+}
+
 // Context is a generic container for analysis state that flows through the semantic
 // analysis pipeline. It is parametrized over AST node types to provide type-safe
 // traversal of the parse tree.
@@ -116,6 +124,8 @@ type Context[AST antlr.ParserRuleContext] struct {
 	// VarReads collects reads that a post-pass checks once each top-level variable
 	// has its final type.
 	VarReads *[]VarRead
+	// ParamMembers collects the members that a post-pass warns about.
+	ParamMembers *[]ParamMember
 	// AST is the current AST node being analyzed.
 	AST AST
 	// TypeHint is the expected type from surrounding context for type inference.
@@ -396,15 +406,16 @@ func NewRoot[ASTNode antlr.ParserRuleContext](
 		root = symbol.NewRoot(nil, nil)
 	}
 	return Context[ASTNode]{
-		Context:     ctx,
-		Scope:       root,
-		Diagnostics: &diagnostics.Diagnostics{},
-		Constraints: constraints.New(),
-		TypeMap:     make(map[antlr.ParserRuleContext]types.Type),
-		FmtStrings:  make(parser.FmtStrings),
-		CallEdges:   &[]CallEdge{},
-		VarReads:    &[]VarRead{},
-		AST:         ast,
+		Context:      ctx,
+		Scope:        root,
+		Diagnostics:  &diagnostics.Diagnostics{},
+		Constraints:  constraints.New(),
+		TypeMap:      make(map[antlr.ParserRuleContext]types.Type),
+		FmtStrings:   make(parser.FmtStrings),
+		CallEdges:    &[]CallEdge{},
+		VarReads:     &[]VarRead{},
+		ParamMembers: &[]ParamMember{},
+		AST:          ast,
 	}
 }
 
@@ -427,6 +438,7 @@ func (ctx Context[P]) Child[N antlr.ParserRuleContext](next N) Context[N] {
 		FmtStrings:          ctx.FmtStrings,
 		CallEdges:           ctx.CallEdges,
 		VarReads:            ctx.VarReads,
+		ParamMembers:        ctx.ParamMembers,
 		AST:                 next,
 		TypeHint:            ctx.TypeHint,
 		InTypeInferenceMode: ctx.InTypeInferenceMode,

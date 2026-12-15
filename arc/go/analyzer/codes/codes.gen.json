@@ -401,6 +401,12 @@
     "problem": "A function has a named output, and no path through the function gives it a value.",
     "example": "func f() (out i32) {\n}"
   },
+  "W3001": {
+    "severity": "warning",
+    "message": "parameter with no type",
+    "problem": "A stage or sequence names a member through a parameter with no type. A wrong member will only be caught when the task compiles.",
+    "example": "sequence main(vent sequence) {\n    stage run {\n        sensor > 10 => vent.s1\n    }\n}"
+  },
   "W4000": {
     "severity": "warning",
     "message": "unused import",

@@ -122,6 +122,79 @@ var _ = Describe("Loader", func() {
 		return text.AnalyzeModule(ctx, parse(source), newRoot())
 	}
 
+	Describe("An exported sequence as the type of a parameter", func() {
+		const (
+			press = `
+export sequence press(valve chan u8) {
+    stage open {
+        1 -> valve
+    }
+    stage close {
+        0 -> valve
+    }
+}
+
+sequence hidden {
+    stage open {
+        1 -> out8
+    }
+}
+`
+			program = `
+import my_tank as mt
+import my_button as mb
+
+sequence tank_23(p sequence mt.press) {
+    stage run {
+        trig == 1 => p.close
+    }
+}
+
+a := mt.press(out8)
+b := mb.press(out8)
+`
+		)
+		BeforeEach(func() { sources["my_tank"], sources["my_button"] = press, press })
+
+		It("Should take a copy of that sequence", func(ctx SpecContext) {
+			diag := analyze(ctx, program+"t := tank_23(a)\ntrig == 1 => t")
+			Expect(diag.Ok()).To(BeTrue(), diag.String())
+		})
+
+		It("Should take a copy for a list of members that it has", func(
+			ctx SpecContext,
+		) {
+			diag := analyze(ctx, program+
+				"stage opens(p sequence { stage open, stage close }) {\n"+
+				"trig == 1 => p.close\n}\nt := opens(b)\ntrig == 1 => t")
+			Expect(diag.Ok()).To(BeTrue(), diag.String())
+		})
+
+		DescribeTable("Should report",
+			func(ctx SpecContext, source string, messages ...string) {
+				diag := analyze(ctx, source)
+				Expect(diag.Errors()).To(HaveLen(1), diag.String())
+				for _, message := range messages {
+					Expect(diag.String()).To(ContainSubstring(message))
+				}
+			},
+			Entry("a copy of the sequence of that name in a different module",
+				program+"t := tank_23(b)\ntrig == 1 => t",
+				"[E3005]: invalid argument value: argument for parameter 'p' of "+
+					"sequence 'tank_23' must be a 'my_tank.press' sequence",
+				"'b' is a 'my_button.press' sequence"),
+			Entry("a member that the sequence does not have",
+				"import my_tank as mt\n\nstage bad(p sequence mt.press) {\n"+
+					"trig == 1 => p.nope\n}",
+				"4:13 error [E4011]: member 'nope' of sequence 'my_tank.press' does "+
+					"not exist"),
+			Entry("a name that the module does not export",
+				"import my_tank as mt\n\nstage bad(p sequence mt.hidden) {\n"+
+					"trig == 1 => p\n}",
+				`3:21 error [E4003]: not exported: 'hidden' in module "my_tank"`),
+		)
+	})
+
 	Describe("An exported variable that names a copy of a body", func() {
 		const module = `
 export sequence fill(valve chan u8) {
