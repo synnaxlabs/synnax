@@ -91,7 +91,11 @@ flags=(--headless=new --remote-debugging-port="$QA_CDP_PORT"
 if [ "$(id -u)" = 0 ]; then flags+=(--no-sandbox); fi
 nohup "$chromium" "${flags[@]}" > "$QA_DIR/chromium.log" 2>&1 &
 echo $! >> "$QA_DIR/pids"
-wait_port "$QA_CDP_PORT"
+wait_port "$QA_CDP_PORT" || {
+    echo "Chromium did not open port $QA_CDP_PORT. The end of its log:" >&2
+    tail -n 50 "$QA_DIR/chromium.log" >&2
+    false
+}
 
 uv run python qa/login.py "$QA_PORT" "$QA_CDP_PORT"
 echo "Console: http://localhost:$QA_PORT, CDP: http://localhost:$QA_CDP_PORT"
