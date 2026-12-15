@@ -12,6 +12,7 @@
 package start_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"os"
@@ -70,7 +71,9 @@ var _ = Describe("Stop during a start", func() {
 		key := MustSucceed(os.OpenFile(keyFile, os.O_WRONLY, 0))
 		core.Stop()
 		MustSucceed(
-			key.WriteString(base64.StdEncoding.EncodeToString(make([]byte, 32))),
+			key.WriteString(
+				base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{1}, 32)),
+			),
 		)
 		Expect(key.Close()).To(Succeed())
 		var err error
