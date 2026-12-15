@@ -62,7 +62,6 @@ var _ = Describe("Cutover", func() {
 		svc = MustOpen(device.OpenService(ctx, device.ServiceConfig{
 			DB:     db,
 			Status: stat,
-			Rack:   rackSvc,
 		}))
 		tx = DeferClose(db.OpenTx())
 		dev = device.Device{
@@ -74,7 +73,9 @@ var _ = Describe("Cutover", func() {
 			Model:      "NI 9205",
 			Properties: msgpack.EncodedJSON{"identifier": "dev1"},
 		}
-		Expect(svc.NewWriter(tx).Create(ctx, &dev)).To(Succeed())
+		Expect(
+			gorp.WrapWriter[device.Key, device.Device](tx).Set(ctx, dev),
+		).To(Succeed())
 	})
 
 	Describe("Drop", func() {
@@ -146,7 +147,19 @@ var _ = Describe("Cutover", func() {
 				Make:     "NI",
 				Model:    "NI 9205",
 			}
-			Expect(svc.NewWriter(tx).Create(ctx, &owner)).To(Succeed())
+			Expect(
+				gorp.WrapWriter[device.Key, device.Device](tx).Set(ctx, owner),
+			).To(Succeed())
+			// A v0.62 Core gave each device an unknown status.
+			for _, d := range []device.Device{dev, owner} {
+				Expect(stat.NewMigrationWriter(tx).Set(ctx, status.Status[any]{
+					Key:     d.Key + "-status",
+					Owner:   new(d.ResourceID()),
+					Name:    d.Name,
+					Variant: status.VariantDisabled,
+					Message: "Device status unknown",
+				})).To(Succeed())
+			}
 		})
 
 		It("Should copy the status of a device onto the owner's status", func(
