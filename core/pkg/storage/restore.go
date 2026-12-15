@@ -75,10 +75,12 @@ func (b *Backups) locked(f func() (Restored, error)) (res Restored, err error) {
 	}
 	defer func() {
 		if closeErr := lock.Close(); closeErr != nil {
-			if err == nil {
-				res = Restored{}
+			// The caller can put back the binary on ErrUndone only after the lock
+			// closes.
+			if errors.Is(err, ErrUndone) {
+				err, closeErr = closeErr, err
 			}
-			err = errors.Combine(err, closeErr)
+			res, err = Restored{}, errors.Combine(err, closeErr)
 		}
 	}()
 	return f()
@@ -161,8 +163,8 @@ var ErrUndone = errors.New("update already undone")
 
 // Undo restores the newest backup, as Restore does. When a Restore did not finish, Undo
 // finishes it instead. It returns an error when there is no backup. When an earlier
-// undo already restored the newest backup, it returns ErrUndone, and that backup in
-// Restored.Backup. With any other error, it returns a zero Restored.
+// undo already restored the newest backup and the lock closes, it returns ErrUndone
+// and that backup in Restored.Backup. With any other error, it returns a zero Restored.
 func (b *Backups) Undo() (Restored, error) {
 	return b.locked(func() (Restored, error) {
 		pending, err := xfs.ReadFile(b.fs, restoreMarkerFile)

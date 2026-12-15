@@ -648,7 +648,7 @@ var _ = Describe("Undo", func() {
 	})
 
 	It(
-		"Should name the undone backup when it cannot release the lock",
+		"Should report a lock release failure on a second undo",
 		func(ctx SpecContext) {
 			openAt(ctx, dir, "0.59.0")
 			openAt(ctx, dir, "0.60.0")
@@ -657,7 +657,14 @@ var _ = Describe("Undo", func() {
 				Dirname: dir,
 				KVFS:    unlockFailFS{FS: vfs.Default},
 			}))
-			res, err := b.Undo()
+			Expect(b.Undo()).Error().To(SatisfyAll(
+				MatchError(errUnlock),
+				Not(MatchError(
+					func(err error) bool { return errors.Is(err, storage.ErrUndone) },
+					"storage.ErrUndone",
+				)),
+			))
+			res, err := newBackups(dir).Undo()
 			Expect(err).To(MatchError(
 				func(err error) bool { return errors.Is(err, storage.ErrUndone) },
 				"storage.ErrUndone",
