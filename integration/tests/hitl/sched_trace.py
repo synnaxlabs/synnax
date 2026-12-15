@@ -71,7 +71,7 @@ class SchedTrace:
 
     def save(self, folder: pathlib.Path, name: str) -> pathlib.Path:
         """Writes the last seconds before the freeze to a gzipped text file in folder,
-        records again, and returns the path of the file."""
+        and returns the path of the file. Records again, also when the save fails."""
         if self._frozen_at is None:
             raise RuntimeError("Freeze the trace before saving it")
         since = self._frozen_at - _SAVED_S
@@ -80,12 +80,14 @@ class SchedTrace:
             f"awk -v since={since:.2f} '/^#/ || (match($0, /[0-9]+[.][0-9]+: /) && "
             "substr($0, RSTART, RLENGTH - 2) + 0 >= since)'"
         )
-        self._ssh(f"sudo -n cat {_INSTANCE}/trace | {keep} | gzip > hitl/trace.gz")
         # A retry shares the folder, so the time keeps the file of each attempt.
         path = folder / f"sched-trace-{name}-{self._frozen_at:.0f}.txt.gz"
-        self._fetch("hitl/trace.gz", path)
-        self._frozen_at = None
-        self._sudo(f"echo > {_INSTANCE}/trace && echo 1 > {_INSTANCE}/tracing_on")
+        try:
+            self._ssh(f"sudo -n cat {_INSTANCE}/trace | {keep} | gzip > hitl/trace.gz")
+            self._fetch("hitl/trace.gz", path)
+        finally:
+            self._frozen_at = None
+            self._sudo(f"echo > {_INSTANCE}/trace && echo 1 > {_INSTANCE}/tracing_on")
         return path
 
     def stop(self) -> None:

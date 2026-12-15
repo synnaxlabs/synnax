@@ -64,6 +64,12 @@ class Bound:
         """Returns how far each spacing is from the period."""
         return np.abs(spacing_us - float(self.rate.period / sy.TimeSpan.MICROSECOND))
 
+    def late(self, spacing_us: np.ndarray, seen: int, warmup: int, count: int) -> bool:
+        """Returns whether a fire of spacing_us strays over the worst limit. The seen
+        fires came before spacing_us. Only the fires from warmup to count matter."""
+        judged = spacing_us[max(warmup - seen, 0) : max(count - seen, 0)]
+        return bool((self.strays(judged) > self.max_us).any())
+
     def check(self, strays_us: np.ndarray) -> str | None:
         """Returns what is over a limit, or None if strays_us is within both."""
         over: list[str] = []
@@ -161,11 +167,10 @@ class _TimerSpacing(ArcCase):
                     continue
                 series = frame[SPACING].to_numpy()
                 values.append(series)
-                judged = series[max(warmup - got, 0) : count - got]
-                got += len(series)
-                if not late and (bound.strays(judged) > bound.max_us).any():
+                if not late and bound.late(series, got, warmup, count):
                     late = True
                     self.on_late_fire()
+                got += len(series)
         return np.concatenate(values)
 
 
@@ -228,14 +233,17 @@ class Server2ArcTimerLoaded(_OnServer2, _TimerSpacing):
     ran in place of the timer or what it waited for."""
 
     bounds = _RT_LOADED
-    trace: SchedTrace
+    trace: SchedTrace | None = None
+    """The running trace, or None when it did not start."""
 
     def on_late_fire(self) -> None:
+        if self.trace is None:
+            return
         with self._try_to("freeze the scheduler trace"):
             self.trace.freeze()
 
     def on_measured(self, key: str) -> None:
-        if not self.trace.frozen:
+        if self.trace is None or not self.trace.frozen:
             return
         with self._try_to("save the scheduler trace"):
             path = self.trace.save(self.results_dir, key)
@@ -251,14 +259,17 @@ class Server2ArcTimerLoaded(_OnServer2, _TimerSpacing):
             "pgrep -x stress-ng > /dev/null || "
             "{ echo 'stress-ng did not start'; exit 1; }"
         )
-        self.trace = SchedTrace(self.driver.ssh, self.driver.fetch)
+        trace = SchedTrace(self.driver.ssh, self.driver.fetch)
         try:
-            self.trace.start()
+            # A trace that does not start fails the test, but the bounds still count.
+            with self._try_to("start the scheduler trace"):
+                trace.start()
+                self.trace = trace
             yield
         finally:
             self.driver.ssh("pkill -x stress-ng; true")
             with self._try_to("remove the scheduler trace"):
-                self.trace.stop()
+                trace.stop()
 
 
 class Server2WaitSamples(Server2Case, _WaitSamples):
