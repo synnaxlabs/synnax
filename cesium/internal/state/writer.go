@@ -1356,9 +1356,8 @@ type Stretch struct {
 	Step telem.TimeSpan
 }
 
-// continues returns true when a session whose first stamp is first goes on with s:
-// first comes after the last stamp of s by less than 1.5 steps, so no sample is missing
-// between them.
+// continues returns true when first comes after the last stamp of s by less than 1.5
+// steps.
 func (s Stretch) continues(first telem.TimeStamp) bool {
 	gap := telem.TimeSpan(first - s.Last)
 	// 2*gap < 3*step, in a form that cannot overflow.
