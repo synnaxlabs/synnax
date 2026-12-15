@@ -294,7 +294,7 @@ public:
     /// sets neither secure nor ca_cert, the client reads the CA certificate from
     /// SYNNAX_CLIENT_CA_CERT.
     /// @param middleware runs, in order, before authentication on each call except
-    /// login and the connectivity check.
+    /// login, logout, API key rotation, and the connectivity check.
     /// @param login the auth of another client to the same Core, whose session and
     /// credentials this client shares. This client then ignores the credentials in cfg
     /// and leaves the session open when it closes. Null logs in with cfg.
