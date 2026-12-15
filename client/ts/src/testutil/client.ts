@@ -297,10 +297,13 @@ export const waitForCacheCurrent = async (
   field: "cache" = "cache",
 ): Promise<void> => {
   // The test timeout is the only limit, since a browser can stall for several seconds.
+  // The signal aborts on it, so a timed-out test never resumes on a shared client.
+  const signal = TestRunner.getCurrentTest()?.context.signal;
   while (!client[field].current) {
     if (client.connection.status.variant === "disabled")
       throw new Error("the client closed before its cache was current");
     await sleep.sleep(CURRENT_POLL_INTERVAL);
+    signal?.throwIfAborted();
   }
 };
 
