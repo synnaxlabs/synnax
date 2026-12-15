@@ -45,8 +45,6 @@ const (
 	RenameGroupChangeType ChangeType = "rename_group"
 	// MoveGroupsChangeType moves channel folders into a channel folder, or to the top.
 	MoveGroupsChangeType ChangeType = "move_groups"
-	// ImportChangeType imports one file, and plans each raw channel key that it holds.
-	ImportChangeType ChangeType = "import"
 )
 
 // ChangeVariant is implemented by every Change variant.
@@ -132,32 +130,8 @@ type MoveGroupsChange struct {
 
 func (MoveGroupsChange) isChangeVariant() {}
 
-// ImportChange imports one file, and plans each raw channel key that it holds.
-type ImportChange struct {
-	// File is the text of the file to import, as the import route takes it.
-	File string `json:"file" msgpack:"file"`
-	// Filename is the name of the file, which names the imported record when the file
-	// holds no name.
-	Filename string `json:"filename" msgpack:"filename"`
-	// Parent is the record to create the imported record under.
-	Parent *resource.ID `json:"parent,omitzero" msgpack:"parent,omitempty"`
-	// Group is the group to put the imported record in.
-	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
-}
-
-func (ImportChange) isChangeVariant() {}
-
-// Validate returns an error wrapping validate.ErrValidation if any field violates its
-// schema constraints.
-func (i ImportChange) Validate() error {
-	v := validate.New("ImportChange")
-	if i.Parent != nil {
-		v.Exec(func() error { return validate.PathedError(i.Parent.Validate(), "parent") })
-	}
-	return v.Error()
-}
-
-// Change is a change that a plan covers.
+// Change is a change that a plan covers. The import of a file has upload routes of its
+// own, which carry the file as the body (ImportPlanParams).
 type Change struct {
 	Variant ChangeVariant
 }
@@ -202,11 +176,6 @@ func (u Change) MarshalJSONTo(enc *jsontext.Encoder) error {
 			Type ChangeType `json:"type"`
 			MoveGroupsChange
 		}{Type: MoveGroupsChangeType, MoveGroupsChange: v})
-	case ImportChange:
-		return json.MarshalEncode(enc, struct {
-			Type ChangeType `json:"type"`
-			ImportChange
-		}{Type: ImportChangeType, ImportChange: v})
 	default:
 		return errors.Newf("Change: unknown variant %T", v)
 	}
@@ -295,15 +264,6 @@ func (u *Change) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.MoveGroupsChange
-	case ImportChangeType:
-		var v struct {
-			Type ChangeType `json:"type"`
-			ImportChange
-		}
-		if err := json.Unmarshal(data, &v, opts); err != nil {
-			return err
-		}
-		u.Variant = v.ImportChange
 	default:
 		return errors.Wrapf(
 			validate.ErrValidation,
@@ -331,8 +291,6 @@ func (u Change) Type() ChangeType {
 		return RenameGroupChangeType
 	case MoveGroupsChange:
 		return MoveGroupsChangeType
-	case ImportChange:
-		return ImportChangeType
 	}
 	return ""
 }
@@ -344,8 +302,6 @@ func (u Change) Validate() error {
 	v.Ternary("type", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case DeleteChange:
-		v.Exec(variant.Validate)
-	case ImportChange:
 		v.Exec(variant.Validate)
 	}
 	return v.Error()
@@ -743,5 +699,45 @@ type ApplyRequest struct {
 func (a ApplyRequest) Validate() error {
 	v := validate.New("ApplyRequest")
 	v.Exec(func() error { return validate.PathedError(a.Change.Validate(), "change") })
+	return v.Error()
+}
+
+// ImportPlanParams are the params of the plan of an import, whose body is the file, as
+// the import route takes it.
+type ImportPlanParams struct {
+	// Filename is the name of the file, which names the imported record when the file
+	// holds no name.
+	Filename string `json:"filename" msgpack:"filename"`
+	// Parent is the record to create the imported record under.
+	Parent *resource.ID `json:"parent,omitzero" msgpack:"parent,omitempty"`
+	// Group is the group to put the imported record in.
+	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
+	// Picks maps the text form of the record of an entry to the pick for it.
+	Picks map[string]serviceimpact.Effect `json:"picks" msgpack:"picks"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (i ImportPlanParams) Validate() error {
+	v := validate.New("ImportPlanParams")
+	if i.Parent != nil {
+		v.Exec(func() error { return validate.PathedError(i.Parent.Validate(), "parent") })
+	}
+	return v.Error()
+}
+
+// ImportApplyParams are the params of the apply of an import, whose body is the file,
+// as the import route takes it.
+type ImportApplyParams struct {
+	ImportPlanParams
+	// Token is the token of the plan that the caller saw. Empty skips the check.
+	Token string `json:"token" msgpack:"token"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (i ImportApplyParams) Validate() error {
+	v := validate.New("ImportApplyParams")
+	v.Exec(i.ImportPlanParams.Validate)
 	return v.Error()
 }

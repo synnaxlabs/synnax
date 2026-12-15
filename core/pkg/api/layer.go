@@ -141,6 +141,10 @@ type Transport struct {
 	ImpactPlan freighter.UnaryServer[apiimpact.PlanRequest, apiimpact.Response]
 	// ImpactApply carries out a change to records with the caller's picks.
 	ImpactApply freighter.UnaryServer[apiimpact.ApplyRequest, apiimpact.Response]
+	// ImpactImportPlan returns what the import of the file of its body would do.
+	ImpactImportPlan freighter.UnaryServer[apiimpact.ImportFile, apiimpact.Response]
+	// ImpactImportApply imports the file of its body with the caller's picks.
+	ImpactImportApply freighter.UnaryServer[apiimpact.ImportFile, apiimpact.Response]
 	// ChannelCountLimited returns how many channels count against the license channel
 	// limit.
 	ChannelCountLimited freighter.UnaryServer[
@@ -663,6 +667,8 @@ func (l *Layer) BindTo(t Transport) {
 		t.ChannelDelete,
 		t.ImpactPlan,
 		t.ImpactApply,
+		t.ImpactImportPlan,
+		t.ImpactImportApply,
 		t.ChannelCountLimited,
 		t.ChannelDispatch,
 
@@ -1032,6 +1038,12 @@ func (l *Layer) BindTo(t Transport) {
 	t.ChannelDelete.BindHandler(bind.Write(l.binder, l.Channel.Delete))
 	bind.RetrieveHandler(l.binder, t.ImpactPlan, l.Impact.PlanHandler(l.binder))
 	t.ImpactApply.BindHandler(l.Impact.ApplyHandler(l.binder))
+	bind.RetrieveHandler(
+		l.binder,
+		t.ImpactImportPlan,
+		l.Impact.ImportPlanHandler(l.binder),
+	)
+	t.ImpactImportApply.BindHandler(l.Impact.ImportApplyHandler(l.binder))
 	bind.Retrieve(l.binder, t.ChannelCountLimited, l.Channel.CountLimited)
 	t.ChannelDispatch.BindHandler(bind.WritePreparedRetrievable(
 		l.binder,

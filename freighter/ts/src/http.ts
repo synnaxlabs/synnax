@@ -25,6 +25,7 @@ import {
 } from "@/connector";
 import {
   asTLSFailure,
+  HTTPStatusError,
   NoTLS,
   registerErrors,
   RequiresTLS,
@@ -545,10 +546,12 @@ export class HTTPClient
     httpRes: FetchResponse,
     target: string,
   ): Error {
-    if (httpRes.status !== HTTP_STATUS_BAD_REQUEST)
-      return new Error(
+    const statusError = (): HTTPStatusError =>
+      new HTTPStatusError(
         `[freighter] HTTP ${httpRes.status} from ${target}: ${httpRes.statusText}`,
+        httpRes.status,
       );
+    if (httpRes.status !== HTTP_STATUS_BAD_REQUEST) return statusError();
     let decoded: Error | null;
     try {
       decoded = errors.decode(this.encoder.decode(data, errors.payloadZ));
@@ -559,11 +562,6 @@ export class HTTPClient
         { cause: e },
       );
     }
-    return (
-      decoded ??
-      new Error(
-        `[freighter] HTTP ${httpRes.status} from ${target}: ${httpRes.statusText}`,
-      )
-    );
+    return decoded ?? statusError();
   }
 }

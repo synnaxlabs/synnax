@@ -266,6 +266,18 @@ class TestUpload:
             "project": "project:abc",
         }
 
+    def test_json_params_reach_server(self, client: HTTPClient, tmp_path: Path) -> None:
+        """Params whose values are JSON objects travel with their keys as the caller
+        wrote them."""
+        path = tmp_path / "in.json"
+        path.write_bytes(JSONCodec().encode(Message(id=1, message="params")))
+        params: dict[str, object] = {
+            "parent": {"type": "project", "key": "abc"},
+            "picks": {"channel:12": "drop", "channel:4294967295": "keep"},
+        }
+        res = client.upload("/paramEcho", path, Message, params=params)
+        assert json.loads(res.message or "") == {"file_name": "in.json", **params}
+
     def test_caller_file_name_param_wins(
         self, client: HTTPClient, tmp_path: Path
     ) -> None:

@@ -20,7 +20,7 @@ import {
   type Synnax as Client,
   ValidationError,
 } from "@synnaxlabs/client";
-import { Timeout, Unreachable } from "@synnaxlabs/freighter";
+import { HTTPStatusError, Timeout, Unreachable } from "@synnaxlabs/freighter";
 import { Badge } from "@synnaxlabs/lyra/badge";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Component } from "@synnaxlabs/lyra/component";
@@ -177,6 +177,8 @@ interface ChangeSpec {
    * Absent, it is the Channels list.
    */
   outcome?: string;
+  /** tooLarge says that the change is larger than the Core takes. */
+  tooLarge?: string;
 }
 
 /** Returns the line for count records that keep a display link to the channel. */
@@ -484,6 +486,7 @@ const CHANGE_SPECS: Record<impact.ChangeType, ChangeSpec> = {
         : "Check the channels below before you import the file.",
     failure: (names) => `Failed to import ${names[0]}`,
     denied: (names) => `Cannot import ${names[0]}`,
+    tooLarge: "The file is larger than the Core takes.",
     groups: (_, countOf, toggledOf) => {
       const oneLink = countOf("keep") === 1;
       const oneDrop = countOf("drop") === 1;
@@ -773,6 +776,26 @@ const unansweredOf = ({
   `The Core can still apply the ${noun}, or it did not get it. Check the connection ` +
   `to the Core and ${outcome} before you press ${verb} again.`;
 
+const HTTP_PAYLOAD_TOO_LARGE = 413;
+
+/**
+ * Returns why the Core answered with the HTTP status of err, in our words, since the
+ * text of err names the transport and the route.
+ */
+const statusReasonOf = (
+  err: HTTPStatusError,
+  { noun, tooLarge }: ChangeSpec,
+): string => {
+  if (err.status === HTTP_PAYLOAD_TOO_LARGE)
+    return tooLarge ?? `This ${noun} is larger than the Core takes in one request.`;
+  if (err.status >= 500) return `The Core failed to answer (HTTP ${err.status}).`;
+  return `The Core refused the request (HTTP ${err.status}).`;
+};
+
+/** Reports whether a plan that failed with err fails the same way when it plans again. */
+const repeats = (err: unknown): boolean =>
+  ValidationError.matches(err) || (err instanceof HTTPStatusError && err.status < 500);
+
 /** Reports whether err leaves the Core holding a request that it can still apply. */
 const unanswered = (err: unknown): boolean =>
   Timeout.matches(err) || (err instanceof Unreachable && err.delivered);
@@ -780,10 +803,12 @@ const unanswered = (err: unknown): boolean =>
 /**
  * Returns why err failed step: our sentence with the next step when one helps, then the
  * error's own text and cause chain, as Status.fromException gives them. A denial gives
- * our sentence alone, since its text names users and records by key.
+ * our sentence alone, since its text names users and records by key, and so does an
+ * HTTP status.
  */
 const reasonOf = (err: unknown, step: Step, spec: ChangeSpec): string => {
   if (AccessDeniedError.matches(err)) return deniedReasonOf(step, spec);
+  if (err instanceof HTTPStatusError) return statusReasonOf(err, spec);
   const { description } = Status.fromException(err, "");
   if (!isConnectionError(err)) return description;
   if (step === "apply" && unanswered(err))
@@ -1479,7 +1504,7 @@ interface Request {
 interface Settled {
   request: Request;
   error: string | null;
-  /** invalid is true when the Core refused the change itself, so a retry fails too. */
+  /** invalid is true when the Core refused the request itself, so a retry fails too. */
   invalid: boolean;
 }
 
@@ -1750,7 +1775,7 @@ const Dialog = ({
         setSettled({
           request,
           error: reasonOf(failure, "plan", spec),
-          invalid: ValidationError.matches(failure),
+          invalid: repeats(failure),
         });
         return;
       }

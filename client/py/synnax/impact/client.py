@@ -7,9 +7,12 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import os
+from typing import Literal
+
 from pydantic import BaseModel
 
-from freighter import UnaryClient
+from freighter import FileTransport, UnaryClient
 from synnax import group, resource
 from synnax.channel import types_gen as channel
 from synnax.exceptions import ValidationError
@@ -21,7 +24,8 @@ from synnax.impact.types_gen import (
     DeleteGroupsResponse,
     DeleteResponse,
     Effect,
-    ImportChange,
+    ImportApplyParams,
+    ImportPlanParams,
     ImportResponse,
     MoveChannelsChange,
     MoveChannelsResponse,
@@ -36,6 +40,7 @@ from synnax.impact.types_gen import (
     UngroupGroupsChange,
     UngroupGroupsResponse,
 )
+from x.fs import FilePath
 
 
 class Pick(BaseModel):
@@ -48,6 +53,30 @@ class Pick(BaseModel):
 
     record: resource.ID
     effect: Effect
+
+
+MAX_IMPORT_PICKS = 2_000
+"""The most picks that the plan or apply of an import takes. The picks of an import go
+in the URL of its upload, and the Core takes at most 100 kB of request headers."""
+
+
+class ImportChange(BaseModel):
+    """The change that imports a file. Its plan and apply upload the file as the body of
+    the request, so the Core takes every file that client.imex.import_ takes.
+
+    Attributes:
+        file: Is the path of the file, which the client reads for each request.
+        filename: Is the name of the file, which names the imported record when the
+            file holds no name.
+        parent: Is the record to create the imported record under.
+        group: Is the group to put the imported record in.
+    """
+
+    type: Literal["import"] = "import"
+    file: FilePath
+    filename: str
+    parent: resource.ID | None = None
+    group: group.Key | None = None
 
 
 def _wire_picks(picks: list[Pick] | None) -> dict[str, Effect]:
@@ -110,18 +139,29 @@ def move_groups(
 
 
 def import_file(
-    file: str,
-    filename: str,
+    file: FilePath,
+    filename: str | None = None,
     parent: resource.ID | None = None,
     group: group.Key | None = None,
 ) -> ImportChange:
-    """Returns the change that imports the file whose text is file. Its plan holds one
-    entry for each raw channel key in the file: the entry of a live channel keeps the
-    link, or drops it when the file's type can drop a link, and shows the path of the
-    channel; the entry of a key of no channel drops the link, or detaches it for a
-    task.
+    """Returns the change that imports the file at the path file, named filename, or
+    the base name of file for None. Its plan holds one entry for each raw channel key in
+    the file: the entry of a live channel keeps the link, or drops it when the file's
+    type can drop a link, and shows the path of the channel; the entry of a key of no
+    channel drops the link, or detaches it for a task.
     """
+    if filename is None:
+        filename = os.path.basename(os.fspath(file))
     return ImportChange(file=file, filename=filename, parent=parent, group=group)
+
+
+def _import_picks(picks: list[Pick] | None) -> dict[str, Effect]:
+    if picks is not None and len(picks) > MAX_IMPORT_PICKS:
+        raise ValidationError(
+            f"an import takes at most {MAX_IMPORT_PICKS:,} picks, "
+            f"and this one has {len(picks):,}"
+        )
+    return _wire_picks(picks)
 
 
 def _response_type(
@@ -134,7 +174,6 @@ def _response_type(
     | type[RenameChannelResponse]
     | type[RenameGroupResponse]
     | type[MoveGroupsResponse]
-    | type[ImportResponse]
 ):
     """Returns the type of the response to change."""
     if isinstance(change, DeleteGroupsChange):
@@ -149,8 +188,6 @@ def _response_type(
         return RenameGroupResponse
     if isinstance(change, MoveGroupsChange):
         return MoveGroupsResponse
-    if isinstance(change, ImportChange):
-        return ImportResponse
     return DeleteResponse
 
 
@@ -160,28 +197,38 @@ class Client:
     """
 
     _client: UnaryClient
+    _file_transport: FileTransport
 
-    def __init__(self, client: UnaryClient) -> None:
+    def __init__(self, client: UnaryClient, file_transport: FileTransport) -> None:
         self._client = client
+        self._file_transport = file_transport
 
     def plan(
         self,
-        change: Change,
+        change: Change | ImportChange,
         *,
         picks: list[Pick] | None = None,
     ) -> Plan:
         """Returns the plan of every record that change touches with the picks, and the
         token that apply checks. A delete pick on a channel adds the records that hold
-        it. Writes nothing. Raises ValidationError when two picks name one record, and
-        AccessDenied, which names no record, when the plan holds a record that the
-        caller cannot retrieve.
+        it. Writes nothing. Raises ValidationError when two picks name one record, or
+        an import has more than MAX_IMPORT_PICKS picks, and AccessDenied, which names
+        no record, when the plan holds a record that the caller cannot retrieve.
         """
+        if isinstance(change, ImportChange):
+            params = ImportPlanParams(
+                filename=change.filename,
+                parent=change.parent,
+                group=change.group,
+                picks=_import_picks(picks),
+            )
+            return self._upload("/impact/import/plan", change.file, params)
         req = PlanRequest(change=change, picks=_wire_picks(picks))
         return self._client.send("/impact/plan", req, _response_type(change)).plan
 
     def apply(
         self,
-        change: Change,
+        change: Change | ImportChange,
         *,
         token: str = "",
         picks: list[Pick] | None = None,
@@ -189,8 +236,27 @@ class Client:
         """Carries out change with the picks and returns the plan of the entries that
         it applied. With a token, it raises PlanChangedError before any write when the
         plan is no longer the one that the token names. Raises ValidationError when two
-        picks name one record, and AccessDenied, which names no record, with no write
-        when the plan holds a record that the caller cannot retrieve.
+        picks name one record, or an import has more than MAX_IMPORT_PICKS picks, and
+        AccessDenied, which names no record, with no write when the plan holds a record
+        that the caller cannot retrieve.
         """
+        if isinstance(change, ImportChange):
+            params = ImportApplyParams(
+                filename=change.filename,
+                parent=change.parent,
+                group=change.group,
+                picks=_import_picks(picks),
+                token=token,
+            )
+            return self._upload("/impact/import/apply", change.file, params)
         req = ApplyRequest(change=change, token=token, picks=_wire_picks(picks))
         return self._client.send("/impact/apply", req, _response_type(change)).plan
+
+    def _upload(self, target: str, file: FilePath, params: ImportPlanParams) -> Plan:
+        """Uploads file to target with params and returns the plan of the response."""
+        return self._file_transport.upload(
+            target,
+            file,
+            ImportResponse,
+            params=params.model_dump(mode="json", exclude_none=True),
+        ).plan

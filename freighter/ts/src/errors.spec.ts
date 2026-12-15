@@ -13,6 +13,7 @@ import { beforeAll, describe, expect, test } from "vitest";
 import {
   EOF,
   HTTPClient,
+  HTTPStatusError,
   Interrupted,
   KeyExchangeRefused,
   NoTLS,
@@ -62,6 +63,13 @@ describe("errors", () => {
     const decoded = errors.decode(encoded);
     expect(decoded).toBeInstanceOf(error.constructor);
     expect(decoded?.message).toEqual(error.message);
+  });
+
+  test("encoding and decoding an HTTP status keeps the status and the message", () => {
+    const error = new HTTPStatusError("[freighter] HTTP 413 from /x: Too Large", 413);
+    const decoded = errors.decode(errors.encode(error));
+    expect(decoded).toBeInstanceOf(HTTPStatusError);
+    expect(decoded).toMatchObject({ status: 413, message: error.message });
   });
 
   test("an Unreachable message ends with its hint", () => {

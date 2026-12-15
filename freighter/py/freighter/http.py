@@ -145,7 +145,7 @@ class HTTPClient(MiddlewareCollector):
         req: FilePath,
         res_t: type[RS],
         *,
-        params: dict[str, str] | None = None,
+        params: dict[str, object] | None = None,
     ) -> RS:
         """
         Streams the file at req to target and decodes the response into res_t. The file
@@ -165,7 +165,7 @@ class HTTPClient(MiddlewareCollector):
         the concern is request semantics, not the body.) A failed upload surfaces to the
         caller instead, leaving the retry decision to the caller.
         """
-        all_params = {"file_name": os.path.basename(os.fspath(req))}
+        all_params: dict[str, object] = {"file_name": os.path.basename(os.fspath(req))}
         if params is not None:
             all_params.update(params)
         with open(req, "rb") as f:

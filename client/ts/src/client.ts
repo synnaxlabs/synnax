@@ -630,6 +630,7 @@ export default class Synnax extends framer.Client {
     this.impact = new impact.Client({
       unary,
       unaryNoRetry: this.transport.unaryNoRetry,
+      file: this.transport.file,
     });
     this.license = new license.Client({ unary, connection: this.conn, cache });
     this.labels = new label.Client({ unary, cache });

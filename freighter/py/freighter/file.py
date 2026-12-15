@@ -33,7 +33,7 @@ class FileTransport(Transport, Protocol):
         req: FilePath,
         res_t: type[RS],
         *,
-        params: dict[str, str] | None = None,
+        params: dict[str, object] | None = None,
     ) -> RS:
         """Streams the file at req to target and decodes the response into res_t.
 
@@ -45,8 +45,8 @@ class FileTransport(Transport, Protocol):
         :param req: a file path streamed from disk as the request body.
         :param res_t: the expected response payload type.
         :param params: request params carrying per-transfer metadata out-of-band, since
-            the body is the raw file bytes. Keys are the bare param names — the
-            transport handles how they travel on the wire.
+            the body is the raw file bytes. Keys are the bare param names, and values
+            are JSON values — the transport handles how they travel on the wire.
         :returns: the response returned by the server.
         :raises Unreachable: when the target cannot be reached.
         :raises Timeout: when the target sends no response within the timeout.

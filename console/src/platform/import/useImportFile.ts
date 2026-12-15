@@ -36,9 +36,9 @@ export interface ImportFile {
 export const useImportFile = (): ImportFile => {
   const plan = Impact.useDialog();
   return async ({ data, filename, parent }) => {
-    const text = new TextDecoder().decode(await Runtime.toBytes(data));
+    const file = await Runtime.toBytes(data);
     const applied = await plan({
-      change: impact.importFile(text, { filename, parent }),
+      change: impact.importFile(file, { filename, parent }),
       names: [filename],
     });
     return applied?.records[0];

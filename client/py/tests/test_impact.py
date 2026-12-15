@@ -9,6 +9,7 @@
 
 import json
 from collections.abc import Callable
+from pathlib import Path
 from uuid import UUID, uuid4
 
 import pytest
@@ -270,7 +271,18 @@ class TestImpact:
                 ],
             )
 
-    def test_import_file(self, client: sy.Synnax) -> None:
+    @staticmethod
+    def _log_file(tmp_path: Path, *keys: int, padding: str = "") -> Path:
+        """Writes a log file whose entries hold keys, and returns its path."""
+        path = tmp_path / "Pressures.json"
+        channels = json.dumps([{"channel": key} for key in keys])
+        path.write_text(
+            f'{{{padding}"version":2,"type":"log","name":"{uuid4()}",'
+            f'"channels":{channels}}}'
+        )
+        return path
+
+    def test_import_file(self, client: sy.Synnax, tmp_path: Path) -> None:
         """Should plan the raw keys of a file and import it with the plan's picks"""
         kept, dropped = (
             client.channels.create(
@@ -279,17 +291,11 @@ class TestImpact:
             for _ in range(2)
         )
         proj = client.projects.create(name=str(uuid4()))
-        file = json.dumps(
-            {
-                "version": 2,
-                "type": "log",
-                "name": str(uuid4()),
-                "channels": [{"channel": kept.key}, {"channel": dropped.key}],
-            }
-        )
         change = sy.impact.import_file(
-            file, "Pressures.json", parent=sy.project.resource_id(proj.key)
+            self._log_file(tmp_path, kept.key, dropped.key),
+            parent=sy.project.resource_id(proj.key),
         )
+        assert change.filename == "Pressures.json"
         picks = [sy.impact.Pick(record=dropped.resource_id, effect="drop")]
         plan = client.impact.plan(change, picks=picks)
         by_record = {str(e.record): e for e in plan.entries}
@@ -308,10 +314,44 @@ class TestImpact:
         imported = client.logs.retrieve(key=UUID(applied.records[0].key))
         assert [e.channel for e in imported.channels] == [kept.key]
 
-    def test_import_file_no_filename(self, client: sy.Synnax) -> None:
+    def test_import_file_larger_than_a_request_as_text(
+        self, client: sy.Synnax, tmp_path: Path
+    ) -> None:
+        """Should plan and import a file whose text, escaped as a JSON string, is
+        larger than a request takes"""
+        kept = client.channels.create(
+            name=random_name(), virtual=True, data_type=sy.DataType.FLOAT32
+        )
+        # Each newline escapes to two characters, so the text of the file escaped as a
+        # JSON string is about 7.8 MB, and the file is 3.9 MB.
+        path = self._log_file(tmp_path, kept.key, padding="\n" * 3_900_000)
+        assert path.stat().st_size < 4 * 1024 * 1024
+        change = sy.impact.import_file(path)
+        plan = client.impact.plan(change)
+        assert [str(e.record) for e in plan.entries] == [str(kept.resource_id)]
+        applied = client.impact.apply(change, token=plan.token)
+        assert len(applied.records) == 1
+
+    def test_import_file_too_many_picks(
+        self, client: sy.Synnax, tmp_path: Path
+    ) -> None:
+        """Should refuse an import with more picks than an import takes, before it
+        sends the file"""
+        change = sy.impact.import_file(self._log_file(tmp_path))
+        picks = [
+            sy.impact.Pick(record=sy.resource.ID(f"channel:{i + 1}"), effect="drop")
+            for i in range(sy.impact.MAX_IMPORT_PICKS + 1)
+        ]
+        message = "an import takes at most 2,000 picks, and this one has 2,001"
+        with pytest.raises(sy.ValidationError, match=message):
+            client.impact.plan(change, picks=picks)
+        with pytest.raises(sy.ValidationError, match=message):
+            client.impact.apply(change, picks=picks)
+
+    def test_import_file_no_filename(self, client: sy.Synnax, tmp_path: Path) -> None:
         """Should refuse an import with no filename"""
         with pytest.raises(sy.ValidationError):
-            client.impact.plan(sy.impact.import_file("{}", ""))
+            client.impact.plan(sy.impact.import_file(self._log_file(tmp_path), ""))
 
 
 @pytest.mark.impact

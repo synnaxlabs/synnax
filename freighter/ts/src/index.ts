@@ -22,6 +22,7 @@ export {
 export {
   EOF,
   FreighterError,
+  HTTPStatusError,
   Interrupted,
   KeyExchangeRefused,
   NoTLS,

@@ -19,6 +19,7 @@ import {
   defaultConnector,
   type FetchResponse,
   HTTPClient,
+  HTTPStatusError,
   NoTLS,
   RequiresTLS,
   Timeout,
@@ -59,9 +60,49 @@ describe("http", () => {
   });
 
   test("not found", async () => {
-    await expect(client.send("/not-found", {}, messageZ, messageZ)).rejects.toThrow(
-      "Not Found",
-    );
+    const send = client.send("/not-found", {}, messageZ, messageZ);
+    await expect(send).rejects.toThrow("Not Found");
+    await expect(send).rejects.toMatchObject({ status: 404 });
+  });
+
+  describe("an HTTP status with no error that the client decodes", () => {
+    const answering = (status: number, statusText: string, body: unknown): HTTPClient =>
+      new HTTPClient({
+        endpoint: ENDPOINT,
+        codec: new binary.JSONCodec(),
+        connector: {
+          fetch: async () => ({
+            ok: false,
+            status,
+            statusText,
+            body: null,
+            arrayBuffer: async () =>
+              new TextEncoder().encode(JSON.stringify(body)).buffer,
+          }),
+          dial: async () => {
+            throw new Error("no dial");
+          },
+        },
+      });
+
+    test.each([
+      [413, "Request Entity Too Large", {}],
+      [500, "Internal Server Error", {}],
+      [400, "Bad Request", { type: "nil", data: "" }],
+    ])("throws an HTTPStatusError for HTTP %d", async (status, statusText, body) => {
+      const c = answering(status, statusText, body);
+      for (const send of [
+        () => c.send("/echo", {}, messageZ, messageZ),
+        () => c.upload("/echo", encodeJSON({}), { encoding: "JSON" }, messageZ),
+      ]) {
+        const err = await send().catch((e: unknown) => e);
+        expect(err).toBeInstanceOf(HTTPStatusError);
+        expect(err).toMatchObject({
+          status,
+          message: `[freighter] HTTP ${status} from ${ENDPOINT.child("/echo").toString()}: ${statusText}`,
+        });
+      }
+    });
   });
 
   test("response parse failures name the target", async () => {

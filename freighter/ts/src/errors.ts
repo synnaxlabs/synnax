@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { errors, url } from "@synnaxlabs/x";
+import * as z from "zod";
 
 /** Base class for all freighter-specific errors */
 export class FreighterError extends /* @__PURE__ */ errors.createTyped("freighter") {}
@@ -29,6 +30,20 @@ export class StreamClosed extends /* @__PURE__ */ FreighterError.sub("stream_clo
 /** Error thrown when a stream holds more unread messages than its limit allows. */
 export class ReceiveOverflow
   extends /* @__PURE__ */ FreighterError.sub("receive_overflow") {}
+
+/**
+ * Thrown when a target answers with an HTTP status that is not a success and carries no
+ * error that the client decodes. status is the HTTP status, such as 413 for a body that
+ * is larger than the target takes.
+ */
+export class HTTPStatusError extends /* @__PURE__ */ FreighterError.sub("http_status") {
+  readonly status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
 
 /** Thrown when a target sends no response within the timeout. */
 export class Timeout extends /* @__PURE__ */ FreighterError.sub("timeout") {}
@@ -187,6 +202,8 @@ export const asTLSFailure = (
   return null;
 };
 
+const httpStatusDataZ = z.object({ message: z.string(), status: z.number() });
+
 const freighterErrorEncoder: errors.Encoder = (error: errors.Typed) => {
   if (!error.type.startsWith(FreighterError.TYPE)) return null;
   if (EOF.matches(error)) return { type: EOF.TYPE, data: "EOF" };
@@ -206,6 +223,11 @@ const freighterErrorEncoder: errors.Encoder = (error: errors.Typed) => {
   if (Timeout.matches(error)) return { type: Timeout.TYPE, data: error.message };
   if (Interrupted.matches(error))
     return { type: Interrupted.TYPE, data: error.message };
+  if (HTTPStatusError.matches(error) && error instanceof HTTPStatusError)
+    return {
+      type: HTTPStatusError.TYPE,
+      data: JSON.stringify({ message: error.message, status: error.status }),
+    };
   throw new Error(`Unknown error type: ${error.type}: ${error.message}`);
 };
 
@@ -232,6 +254,10 @@ const freighterErrorDecoder: errors.Decoder = (encoded: errors.Payload) => {
       return new Timeout(encoded.data);
     case Interrupted.TYPE:
       return new Interrupted(encoded.data);
+    case HTTPStatusError.TYPE: {
+      const { message, status } = httpStatusDataZ.parse(JSON.parse(encoded.data));
+      return new HTTPStatusError(message, status);
+    }
     default:
       throw new errors.Unknown(`Unknown error type: ${encoded.data}`);
   }

@@ -589,7 +589,7 @@ class _FakeFileTransport:
         req: FilePath,
         res_t: type[R],
         *,
-        params: dict[str, str] | None = None,
+        params: dict[str, object] | None = None,
     ) -> R:
         raise NotImplementedError
 

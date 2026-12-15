@@ -203,6 +203,16 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/impact/apply",
 		),
+		ImpactImportPlan: unary[apiimpact.ImportFile, apiimpact.Response](
+			router,
+			"/api/v1/impact/import/plan",
+			http.WithRequestDecoders(apiimpact.FileDecoder),
+		),
+		ImpactImportApply: unary[apiimpact.ImportFile, apiimpact.Response](
+			router,
+			"/api/v1/impact/import/apply",
+			http.WithRequestDecoders(apiimpact.FileDecoder),
+		),
 		ChannelCountLimited: unary[
 			channel.CountLimitedRequest,
 			channel.CountLimitedResponse,
