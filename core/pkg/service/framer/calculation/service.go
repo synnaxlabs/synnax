@@ -177,6 +177,10 @@ var errStopped = errors.New("calculation service stopped")
 // errCanceled is the error of a request that ends before Run takes it.
 var errCanceled = errors.New("calculation request canceled before it started")
 
+// errNotStarted marks the error of a request whose calculations the service holds but
+// could not start.
+var errNotStarted = errors.New("calculation request held but not started")
+
 // OpenService opens the service with the provided configuration. The service must be
 // closed when it is no longer needed.
 func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
@@ -949,7 +953,7 @@ func (s *Service) applyRequests(
 		}
 	}
 	if err := s.start(ctx, running); err != nil {
-		return err
+		return errors.Mark(err, errNotStarted)
 	}
 	if len(channels) > 0 {
 		s.cfg.L.Debug(
@@ -977,16 +981,21 @@ type RequestManager struct {
 func (r *RequestManager) Set(ctx context.Context, keys channel.Keys) error {
 	keys = keys.Unique()
 	added, removed := lo.Difference(keys, r.currKeys)
-	if err := r.svc.updateRequests(ctx, added, removed); err != nil {
-		return err
+	err := r.svc.updateRequests(ctx, added, removed)
+	// The service holds the requests of a start that failed, so Close must release
+	// them.
+	if err == nil || errors.Is(err, errNotStarted) {
+		r.currKeys = keys
 	}
-	r.currKeys = keys
-	return nil
+	return err
 }
 
 // Close removes the requests of the RequestManager.
 func (r *RequestManager) Close() error {
 	keys := r.currKeys
+	if len(keys) == 0 {
+		return nil
+	}
 	err := r.svc.do(nil, func(ctx context.Context) error {
 		return r.svc.applyRequests(ctx, nil, keys)
 	})
