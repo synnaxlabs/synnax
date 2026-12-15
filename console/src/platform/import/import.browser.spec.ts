@@ -255,8 +255,7 @@ describe("import through the change dialog", () => {
 
   it("should say that a file is larger than the Core takes, with no Try again", async () => {
     const proj = await createProject();
-    // The Core takes a request body of at most 4 MiB.
-    const text = `${" ".repeat(4.5 * 1024 * 1024)}${logFile([])}`;
+    const text = `${" ".repeat(impact.MAX_IMPORT_SIZE)}${logFile([])}`;
     await pickFiles(client, proj, [{ name: "Large.json", text }]);
     const dialog = await screen.findByRole("dialog");
     await within(dialog).findByText("Failed to import Large.json");

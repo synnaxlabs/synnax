@@ -317,21 +317,25 @@ class HTTPClient(MiddlewareCollector):
         out_ctx.params = http_res.headers
         if not 200 <= http_res.status < 300:
             try:
-                # The target encodes an error only in a 400.
-                if http_res.status != 400:
-                    raise HTTPStatusError(
-                        f"[freighter] HTTP {http_res.status} from {url}: "
-                        f"{http_res.reason}",
-                        http_res.status,
-                    )
+                # A target encodes an error in a 400. An answer of another status that
+                # holds no error, such as the bare 413 of a body that is too large,
+                # gives its status.
+                status = HTTPStatusError(
+                    f"[freighter] HTTP {http_res.status} from {url}: {http_res.reason}",
+                    http_res.status,
+                )
                 try:
                     payload = self._codec.decode(http_res.data, ExceptionPayload)
                 except Exception as e:
+                    if http_res.status != 400:
+                        raise status from None
                     raise ValueError(
                         f"failed to decode error response: {http_res.data!r}"
                     ) from e
                 decoded = self._registry.decode(payload)
                 if decoded is None:
+                    if http_res.status != 400:
+                        raise status
                     raise ValueError(f"undecodable error response: {http_res.data!r}")
                 raise decoded
             finally:

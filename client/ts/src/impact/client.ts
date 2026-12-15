@@ -13,7 +13,7 @@ import {
   HTTPStatusError,
   type UnaryClient,
 } from "@synnaxlabs/freighter";
-import { caseconv } from "@synnaxlabs/x";
+import { caseconv, errors } from "@synnaxlabs/x";
 
 import { channel } from "@/channel";
 import { type PlanChangedError, TooLargeError, ValidationError } from "@/errors";
@@ -75,7 +75,7 @@ const HTTP_PAYLOAD_TOO_LARGE = 413;
 
 const tooLargeOf = (size: number): string =>
   `the file has ${size.toLocaleString("en-US")} bytes, and an import takes at most ` +
-  MAX_IMPORT_SIZE.toLocaleString("en-US");
+  `${MAX_IMPORT_SIZE.toLocaleString("en-US")}`;
 
 /**
  * Returns what send returns, and throws a {@link TooLargeError} with message for the
@@ -87,7 +87,7 @@ const sizeChecked = async <T>(send: () => Promise<T>, message: string): Promise<
   } catch (e) {
     if (e instanceof HTTPStatusError && e.status === HTTP_PAYLOAD_TOO_LARGE)
       throw new TooLargeError(message, { cause: e });
-    throw e;
+    throw errors.fromUnknown(e);
   }
 };
 

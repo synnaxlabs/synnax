@@ -10,14 +10,14 @@
 import json
 import threading
 import typing
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import override
 
 import pytest
 
 import synnax as sy
-from freighter import HTTPClient
+from freighter import HTTPClient, HTTPStatusError
 from freighter.url import URL
 from synnax.exceptions import create_registry
 from x.codec import JSONCodec
@@ -116,3 +116,24 @@ def test_raise_a_validation_error_for_two_picks_on_one_record(core: FakeCore) ->
     ):
         core.client.apply(CHANGE, picks=picks)
     assert core.sent == []
+
+
+@pytest.mark.impact
+@pytest.mark.parametrize(
+    "send",
+    [lambda c: c.plan(CHANGE), lambda c: c.apply(CHANGE)],
+    ids=["plan", "apply"],
+)
+def test_raise_too_large_for_the_core_http_413(
+    core: FakeCore, send: Callable[[sy.impact.Client], object]
+) -> None:
+    """Should raise a TooLargeError caused by the Core's HTTP 413 for a change"""
+    core.replies.append((413, ""))
+    with pytest.raises(
+        sy.TooLargeError,
+        match=r"^the change is larger than the Core takes in one request$",
+    ) as exc:
+        send(core.client)
+    assert isinstance(exc.value.__cause__, HTTPStatusError)
+    assert exc.value.__cause__.status == 413
+    assert len(core.sent) == 1

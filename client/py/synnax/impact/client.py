@@ -62,7 +62,7 @@ in the URL of its upload, and the Core takes at most 100 kB of request headers."
 MAX_IMPORT_SIZE = 4 << 20
 """The largest file in bytes that the plan or apply of an import sends. The file is the
 whole body of the request, and the Core takes the body that RequestSizeLimit of
-freighter's HTTP router (freighter/go/http/router.go) allows: 4 MiB by default."""
+Freighter's HTTP router (freighter/go/http/router.go) allows: 4 MiB by default."""
 
 _PAYLOAD_TOO_LARGE = 413
 
