@@ -141,7 +141,7 @@ func (c Config) Override(other Config) Config {
 
 // Validate implements config.Config.
 func (c Config) Validate() error {
-	v := validate.New("arc.runtime")
+	v := validate.New()
 	v.NonZeroable("module", c.Module)
 	return v.Error()
 }

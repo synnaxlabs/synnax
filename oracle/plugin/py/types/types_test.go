@@ -3255,6 +3255,109 @@ var _ = Describe("Python Types Plugin", func() {
 						)
 				},
 			)
+
+			It(
+				"Should import a distinct base declared in another schema by its module",
+				func() {
+					loader.Add("schemas/channel", `
+@py output "client/py/synnax/channel"
+
+Key uint32
+`)
+					source := `
+import "schemas/channel"
+
+@py output "client/py/synnax/rack"
+
+ChannelKey channel.Key
+`
+					resp := MustGenerate(source, "rack", loader, typesPlugin)
+					ExpectContent(resp, "rack/types_gen.py").
+						ToContain(
+							"from synnax import channel\n",
+							"ChannelKey: TypeAlias = channel.Key\n",
+						).
+						ToNotContain("from synnax.channel import channel")
+				},
+			)
+			It("Should name the enum or struct that a distinct type is over", func() {
+				source := `
+				@py output "out"
+
+				Kind enum {
+					a = "a"
+					b = "b"
+				}
+
+				Point struct {
+					x float64
+				}
+
+				Mode Kind
+
+				Position Point
+			`
+				resp := MustGenerate(source, "pos", loader, typesPlugin)
+				ExpectContent(resp, "types_gen.py").
+					ToContain(
+						"Mode: TypeAlias = Kind\n",
+						"Position: TypeAlias = Point\n",
+					).
+					ToNotContain("TypeAlias = Any")
+			})
+			It(
+				"Should emit a distinct type after a same-file type argument of its base",
+				func() {
+					loader.Add("schemas/other", `
+@py output "client/py/synnax/other"
+
+Point struct<T> {
+    x T
+}
+`)
+					source := `
+import "schemas/other"
+
+@py output "client/py/synnax/pos"
+
+Position other.Point<Kind>
+
+Kind enum {
+    a = "a"
+    b = "b"
+}
+`
+					resp := MustGenerate(source, "pos", loader, typesPlugin)
+					ExpectContent(resp, "pos/types_gen.py").
+						ToContain("Position: TypeAlias = other.Point[Kind]\n").
+						ToPreserveOrder("Kind = ", "Position: TypeAlias")
+				},
+			)
+			It(
+				"Should emit model_rebuild() for a struct that names itself only through a type argument",
+				func() {
+					loader.Add("schemas/other", `
+@py output "client/py/synnax/other"
+
+Box struct<T> {
+    value T
+}
+`)
+					source := `
+import "schemas/other"
+
+@py output "client/py/synnax/tree"
+
+Tree struct {
+    box other.Box<Tree>?
+}
+`
+					resp := MustGenerate(source, "tree", loader, typesPlugin)
+					ExpectContent(resp, "tree/types_gen.py").
+						ToContain("Tree.model_rebuild()").
+						ToPreserveOrder("class Tree(BaseModel):", "Tree.model_rebuild()")
+				},
+			)
 		})
 
 		Context("generic alias with nil type argument", func() {
@@ -3806,6 +3909,81 @@ var _ = Describe("Python Union Generation", func() {
 				`variant: Literal["empty"]`,
 			)
 			content.ToNotContain("TabViewPayload")
+		},
+	)
+
+	It(
+		"Should let an inline variant field with a keyword alias be set by name",
+		func() {
+			source := `
+			@py output "out"
+
+			XY struct {
+				x float64
+				y float64
+			}
+
+			Motion union on type {
+				move {
+					from XY
+					to   XY
+				}
+			}
+		`
+			resp := MustGenerate(source, "symbol", loader, typesPlugin)
+			ExpectContent(resp, "types_gen.py").
+				ToContain(
+					"class MoveMotion(BaseModel):\n"+
+						"    model_config = ConfigDict(populate_by_name=True)\n\n"+
+						`    type: Literal["move"] = "move"`,
+					`from_: XY = Field(alias="from")`,
+					"from pydantic import ",
+					"ConfigDict",
+				)
+		},
+	)
+
+	It(
+		"Should keep the wire name of a discriminator that a keyword escapes",
+		func() {
+			source := `
+			@py output "out"
+
+			Scale union on from {
+				linear { slope float64 }
+			}
+		`
+			resp := MustGenerate(source, "scale", loader, typesPlugin)
+			ExpectContent(resp, "types_gen.py").
+				ToContain(
+					"    model_config = ConfigDict(populate_by_name=True)\n\n"+
+						`    from_: Literal["linear"] = Field(default="linear", alias="from")`,
+					`Field(discriminator="from_")`,
+				)
+		},
+	)
+
+	It(
+		"Should unprotect Pydantic namespaces on an inline variant field",
+		func() {
+			source := `
+			@py output "out"
+
+			Export union on type {
+				file {
+					model_dump_mode string
+				}
+			}
+		`
+			resp := MustGenerate(source, "symbol", loader, typesPlugin)
+			ExpectContent(resp, "types_gen.py").
+				ToContain(
+					"class FileExport(BaseModel):\n"+
+						"    model_config = ConfigDict(protected_namespaces=())\n\n"+
+						`    type: Literal["file"] = "file"`,
+					"model_dump_mode: str",
+					"ConfigDict",
+				)
 		},
 	)
 

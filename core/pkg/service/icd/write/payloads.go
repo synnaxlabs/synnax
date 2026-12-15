@@ -200,7 +200,6 @@ func (p *Payloads) fill() bool {
 	return !missing || p.encoder.Ready(p.next)
 }
 
-// command is one command of a binding.
 type command struct {
 	sample []byte
 	// err is the error of a sample that does not convert to the data type of its
@@ -334,7 +333,6 @@ func inexactError(
 	)
 }
 
-// withArticle returns dt after the indefinite article of its name.
 func withArticle(dt telem.DataType) string {
 	if strings.HasPrefix(string(dt), "int") {
 		return "an " + string(dt)
@@ -342,12 +340,10 @@ func withArticle(dt telem.DataType) string {
 	return "a " + string(dt)
 }
 
-// floating reports whether dt holds floats.
 func floating(dt telem.DataType) bool {
 	return dt == telem.Float32T || dt == telem.Float64T
 }
 
-// signed reports whether dt holds signed integers.
 func signed(dt telem.DataType) bool {
 	switch dt {
 	case telem.Int8T, telem.Int16T, telem.Int32T, telem.Int64T, telem.TimestampT:
@@ -355,11 +351,12 @@ func signed(dt telem.DataType) bool {
 	case telem.Uint8T, telem.Uint16T, telem.Uint32T, telem.Uint64T, telem.Float32T,
 		telem.Float64T, telem.BooleanT, telem.UUIDT, telem.StringT, telem.BytesT,
 		telem.JSONT:
+		fallthrough
+	default:
+		return false
 	}
-	return false
 }
 
-// integral reports whether dt holds whole numbers.
 func integral(dt telem.DataType) bool {
 	switch dt {
 	case telem.Int8T, telem.Int16T, telem.Int32T, telem.Int64T, telem.Uint8T,
@@ -367,6 +364,8 @@ func integral(dt telem.DataType) bool {
 		return true
 	case telem.Float32T, telem.Float64T, telem.BooleanT, telem.UUIDT, telem.StringT,
 		telem.BytesT, telem.JSONT:
+		fallthrough
+	default:
+		return false
 	}
-	return false
 }

@@ -62,7 +62,7 @@ func (c CommanderConfig) Override(other CommanderConfig) CommanderConfig {
 
 // Validate implements config.Config.
 func (c CommanderConfig) Validate() error {
-	v := validate.New("driver.commander")
+	v := validate.New()
 	v.NotNil("status", c.Status)
 	v.NotNil("exec", c.Exec)
 	v.NotEmptyString("message", c.Message)

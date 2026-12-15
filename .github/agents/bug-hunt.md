@@ -71,9 +71,16 @@ with no details.
 5. Fix the cause in one place in each implementation. Run the specs, the package's
    tests, the format check, and the lint. All must pass, except the specs that need a
    Core with your fix, which CI runs.
-6. Before you push, search the open PRs from `agent/bug-hunt-*` branches that change the
-   same files. If one fixes the same bug, do not push or open a PR, and link that PR in
-   your report. Else, push.
+6. Before you push, search the open PRs for each file you changed:
+
+   ```sh
+   gh pr list --limit 200 --json number,files \
+     --jq '.[] | select(any(.files[]; .path == "<file>")) | .number'
+   ```
+
+   If one fixes the same bug, do not push or open a PR, and link that PR in your report.
+   Else, push.
+
 7. Open one PR per bug with `gh pr create --base main --title ... --body ...`:
    - Title: `[<package>] Fix ...`, or `SY-####: Fix ...` when a Linear issue covers it.
    - Body: fill `.github/pull_request_template.md`. Say what goes wrong, when, and why.

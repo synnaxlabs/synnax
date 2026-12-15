@@ -18,7 +18,6 @@ import (
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
 	. "github.com/synnaxlabs/synnax/pkg/service/color/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/group"
 	xcolor "github.com/synnaxlabs/x/color"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -30,10 +29,7 @@ var _ = Describe("CreateNamed", func() {
 		func(ctx SpecContext) {
 			db := DeferClose(gorp.Wrap(memkv.New()))
 			StartRun(db.Run)
-			groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{
-				DB:        db,
-				NameRules: channeltestutil.NameRules(),
-			}))
+			groups := channeltestutil.OpenGroups(ctx, db)
 			svc := MustOpen(color.OpenService(ctx, color.ServiceConfig{
 				DB:    db,
 				Group: groups,

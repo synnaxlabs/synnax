@@ -74,7 +74,7 @@ var _ config.Config[Config] = Config{}
 
 // Validate implements config.Config.
 func (cfg Config) Validate() error {
-	v := validate.New("cesium.unary")
+	v := validate.New()
 	v.NotNil("fs", cfg.FS)
 	v.Ternary("channel", cfg.Channel.Virtual, "must not be virtual")
 	return v.Error()

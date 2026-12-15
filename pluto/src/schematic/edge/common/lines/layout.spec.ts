@@ -7,11 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { schematic } from "@synnaxlabs/client";
 import { box, type location, type xy } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { Lines } from "@/schematic/edge/common/lines";
 import { Route } from "@/schematic/edge/common/route";
+import { GroupBox } from "@/schematic/node/groupBox";
 
 const SIZE = { width: 40, height: 40 };
 
@@ -532,6 +534,23 @@ describe("Lines.layout", () => {
       expect(ap.points[0]).toEqual(ap.drawn![0]);
     });
 
+    it("should stop a line with no tube at its handle, as at an instrument tap", () => {
+      const above = body("c", { x: 180, y: -200 });
+      const lines = layout(
+        [above, PART],
+        [
+          pipe("cp", end("c", 200, -160, "bottom"), end("p", 200, 4, "top"), {
+            variant: "connection",
+            tubular: false,
+            width: 1,
+          }),
+        ],
+      );
+      const cp = lines.get("cp")!;
+      expect(cp.drawn).toBeUndefined();
+      expect(cp.points.at(-1)!.y).toBeLessThan(20);
+    });
+
     it("should draw a line that meets no part along its points alone", () => {
       expect(layout([A, B, PART], [A_TO_B]).get("ab")!.drawn).toBeUndefined();
     });
@@ -871,5 +890,49 @@ describe("Lines.layout", () => {
     expect(lines.get("ab")?.bridges).toEqual([
       { at: { x: 220, y: 20 }, under: Lines.tubeWidth(4), direction: { x: 0, y: 1 } },
     ]);
+  });
+
+  describe("walls", () => {
+    /** container is a container 120 wide and 160 tall at (200, -60), with a box
+     * outline whose wall runs 1.8 in from its edge. The line from a to b runs through
+     * it at y = 20. */
+    const container = (kind: schematic.WallKind): Lines.Body => {
+      const wall: schematic.Wall = {
+        kind,
+        outline: { type: "builtin", name: "outline_box" },
+        dimensions: { width: 120, height: 160 },
+      };
+      return {
+        ...body("c", { x: 200, y: -60 }, "through", { width: 120, height: 160 }),
+        wall: { kind, rings: GroupBox.boundaryOf(wall, { x: 200, y: -60 }) },
+      };
+    };
+
+    it("should mark where a pipe passes through the wall of a container", () => {
+      const lines = layout([A, B, container("sealed")], [A_TO_B]);
+      const found = lines.get("ab")?.wallCrossings ?? [];
+      expect(found.map(({ mark, at, out, pins }) => ({ mark, at, out, pins }))).toEqual(
+        [
+          { mark: "port", at: { x: 201.8, y: 20 }, out: { x: -1, y: 0 }, pins: [0] },
+          { mark: "port", at: { x: 318.2, y: 20 }, out: { x: 1, y: 0 }, pins: [0] },
+        ],
+      );
+    });
+
+    it("should mark where a wire passes through a wall with the mark of a wire", () => {
+      const lines = layout(
+        [A, B, container("enclosure")],
+        [{ ...A_TO_B, tubular: false, wire: true, width: 1.5 }],
+      );
+      expect(lines.get("ab")?.wallCrossings?.map((c) => c.mark)).toEqual([
+        "gland",
+        "gland",
+      ]);
+    });
+
+    it("should leave a line that passes a shield unmarked", () => {
+      const lines = layout([A, B, container("shield")], [A_TO_B]);
+      expect(lines.get("ab")?.wallCrossings).toBeUndefined();
+    });
   });
 });

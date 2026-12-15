@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { enumeration, schematic } from "@synnaxlabs/client";
+import { color } from "@synnaxlabs/x";
 
 import type { Frame } from "@/schematic/node/common/custom/Drawing";
 import { Primitive } from "@/schematic/node/common/primitive";
@@ -24,6 +25,8 @@ interface Family {
 }
 
 // The enumeration keys are the Core's built-in enumerations, which never change.
+const SWITCH = "d396f0f9-46ba-45a3-b9b5-36fc8b610625";
+
 const FAMILIES = {
   valve: {
     enumeration: "0fdb5bf9-8929-4839-84f4-5bc0cda63344",
@@ -37,10 +40,10 @@ const FAMILIES = {
     enumeration: "21709d6c-c7a8-41ca-89d0-6e946236491e",
     commands: ["Stop", "Start"],
   },
-  switch: {
-    enumeration: "d396f0f9-46ba-45a3-b9b5-36fc8b610625",
-    commands: ["Turn off", "Turn on"],
-  },
+  switch: { enumeration: SWITCH, commands: ["Turn off", "Turn on"] },
+  /** contact is a switch that reports its contact, such as a pressure switch, and takes
+   * no command. */
+  contact: { enumeration: SWITCH },
   light: { enumeration: "ed3c515d-10eb-468a-95bf-15b6204bb5f2" },
 } as const satisfies Record<string, Family>;
 
@@ -68,7 +71,15 @@ export const VALVES: ReadonlySet<string> = new Set([
 /** FamilyKey names the states and commands that one kind of equipment shares. */
 export type FamilyKey = keyof typeof FAMILIES;
 
-const ENTRY: schematic.symbol.Paint = { type: "entry", state: ACTIVE };
+/** NODE paints a part in the color of its symbol. */
+export const NODE: schematic.symbol.Paint = { type: "node" };
+/** ENTRY paints a part in the color of the active state's current entry. */
+export const ENTRY: schematic.symbol.Paint = { type: "entry", state: ACTIVE };
+/** LIT paints a lit mark white in the dark theme and black in the light theme. */
+export const LIT: schematic.symbol.Paint = {
+  type: "color",
+  value: { type: "fixed", value: color.construct("#ffffff") },
+};
 
 /** STROKE_LOOK strokes the whole drawing with the color of the active entry. */
 export const STROKE_LOOK: schematic.symbol.Look = { key: "stroke", stroke: ENTRY };
@@ -106,10 +117,13 @@ export const DETAIL_LINES: Pick<schematic.symbol.Spec, "parts" | "looks"> = {
   ],
 };
 
+/** SOLID marks shapes that fill with the symbol or entry color. */
+export const SOLID = "pluto--solid";
+
 const SOLID_PART: schematic.symbol.Part = {
   key: "solid",
   name: "Solid",
-  selectors: [".pluto--solid"],
+  selectors: [`.${SOLID}`],
 };
 
 const createSolidLook = (fill: schematic.symbol.Paint): schematic.symbol.Look => ({
@@ -117,8 +131,6 @@ const createSolidLook = (fill: schematic.symbol.Paint): schematic.symbol.Look =>
   part: SOLID_PART.key,
   fill,
 });
-
-const NODE: schematic.symbol.Paint = { type: "node" };
 
 /** NODE_STROKE_LOOK strokes the whole drawing with the node color. */
 export const NODE_STROKE_LOOK: schematic.symbol.Look = { key: "stroke", stroke: NODE };
@@ -153,18 +165,27 @@ const STATIC: Behavior = {
   interactions: [],
 };
 
+/**
+ * @returns a state that shows the entries of the enumeration of family, reading a
+ * value from 0.9 up to 1.1 as its second entry. A built-in with one state keys it
+ * "active".
+ */
+export const createFamilyState = (
+  family: FamilyKey,
+  key: string = ACTIVE,
+  name: string = "State",
+): schematic.symbol.State => ({
+  type: "enumeration",
+  key,
+  name,
+  enumeration: FAMILIES[family].enumeration,
+  match: { type: "within", bounds: { lower: 0.9, upper: 1.1 } },
+  default: 0,
+});
+
 const createBehavior = (key: FamilyKey): Behavior => {
   const family: Family = FAMILIES[key];
-  const states: schematic.symbol.State[] = [
-    {
-      type: "enumeration",
-      key: ACTIVE,
-      name: "State",
-      enumeration: family.enumeration,
-      match: { type: "within", bounds: { lower: 0.9, upper: 1.1 } },
-      default: 0,
-    },
-  ];
+  const states = [createFamilyState(key)];
   if (family.commands == null)
     return { ...STATIC, states, looks: [NODE_STROKE_LOOK, createFillLook(1)] };
   const [deactivate, activate] = family.commands;
@@ -199,9 +220,9 @@ export const widest = (tubes?: Tubes): number | undefined =>
   tubes == null || tubes.size === 0 ? undefined : Math.max(...tubes.values());
 
 /**
- * Sized is a built-in symbol that draws for the pipes on its handles, inside a box that
- * keeps the size the symbol had before, so the positions schematics stored keep their
- * meaning.
+ * Sized is a built-in symbol that draws inside a box that keeps the size the symbol had
+ * before, so the positions schematics stored keep their meaning. Most draw for the
+ * pipes on their handles.
  */
 export interface Sized {
   frame: Frame;
@@ -215,14 +236,16 @@ export interface Sized {
 export interface BuiltinParams
   extends
     Pick<schematic.symbol.Spec, "handles">,
-    Partial<Pick<schematic.symbol.Spec, "parts" | "looks" | "interactions">> {
+    Partial<
+      Pick<schematic.symbol.Spec, "parts" | "states" | "looks" | "interactions">
+    > {
   /** svg is the markup of the drawing. */
   svg: string;
   /**
    * family gives the symbol its active state, and the commands and click of a family
    * that clicks. Looks default to a fill of the drawing while active, and a stroke in
-   * the active entry color for a family that clicks, else in the node color. Looks and
-   * interactions in the params replace those of the family.
+   * the active entry color for a family that clicks, else in the node color. States,
+   * looks, and interactions in the params replace those of the family.
    */
   family?: FamilyKey;
   /** scale is the size of the drawing next to the other built-ins. Defaults to 1. */
@@ -231,8 +254,8 @@ export interface BuiltinParams
 
 /**
  * @returns the spec of a built-in symbol, with no states and stroked in the node color
- * unless family says otherwise. Its scale is the shrink Primitive.SVG gives a built-in
- * drawing, times the scale in the params.
+ * unless family or the params say otherwise. Its scale is the shrink Primitive.SVG
+ * gives a built-in drawing, times the scale in the params.
  */
 export const createBuiltin = ({
   svg,

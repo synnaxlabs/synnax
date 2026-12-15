@@ -104,9 +104,9 @@ var _ = Describe("C++ JSON Plugin", func() {
 			resp := MustGenerate(source, "thing", loader, jsonPlugin)
 			ExpectContent(resp, "json.gen.h").ToContain(
 				"std::erase_if(values, [](const std::string &v) { "+
-					"return !TAG_VALUES.contains(v); });",
+					"return !is_tag(v); });",
 				"if (values) std::erase_if(*values, [](const std::string &v) { "+
-					"return !TAG_VALUES.contains(v); });",
+					"return !is_tag(v); });",
 			)
 		})
 

@@ -670,6 +670,35 @@ var _ = Describe("Channel names", func() {
 	})
 })
 
+var _ = Describe("Run", func() {
+	var s *arc.Service
+	BeforeEach(func(ctx SpecContext) {
+		s = MustSucceed(arc.OpenService(ctx, arc.ServiceConfig{
+			DB:               db,
+			Table:            arcTable,
+			Channel:          channelSvc,
+			Group:            groupSvc,
+			Task:             taskSvc,
+			MatchTasks:       arcTaskSvc.MatchArcs,
+			Status:           statusSvc,
+			Calculation:      calculationSvc,
+			ImEx:             imex.NewService(),
+			TaskSyncDebounce: 5 * telem.Millisecond,
+		}))
+		DeferCleanup(func() { Expect(s.Close()).To(Succeed()) })
+	})
+
+	It("Should return an error from a second Run", func(ctx SpecContext) {
+		StartRun(s.Run)
+		Expect(s.Run(ctx)).To(MatchError(ContainSubstring("twice")))
+	})
+
+	It("Should refuse to close while Run runs", func() {
+		StartRun(s.Run)
+		Expect(s.Close()).To(MatchError(ContainSubstring("while Run runs")))
+	})
+})
+
 var _ = Describe("LocalChannelLimit", func() {
 	It("Should refuse an Arc with more top-level variables than the limit", func(
 		ctx SpecContext,
@@ -687,6 +716,7 @@ var _ = Describe("LocalChannelLimit", func() {
 			TaskSyncDebounce:  5 * telem.Millisecond,
 			LocalChannelLimit: 1,
 		}))
+		StartRun(limited.Run)
 		a := newAutomation(arc.Base{
 			Name: "local_channel_limit",
 			Source: arc.Source{Variant: arc.TextSource{
@@ -737,12 +767,6 @@ var _ = Describe("TaskKeys", func() {
 })
 
 var _ = Describe("Build", func() {
-	type compileFunc = func(
-		context.Context,
-		arc.AutomationArc,
-		*symbol.Symbol,
-		...arclang.Option,
-	) (arclang.Program, error)
 	// compileText compiles the text of a, as the Service does by default.
 	compileText := func(
 		ctx context.Context,
@@ -755,24 +779,6 @@ var _ = Describe("Build", func() {
 			return arclang.Program{}, errors.Newf("source is a %T", a.Source.Variant)
 		}
 		return arclang.CompileText(ctx, src.Text.Materialize(), root, opts...)
-	}
-	// openService opens a second Service over the suite's DB that compiles with
-	// compile.
-	openService := func(ctx SpecContext, compile compileFunc) *arc.Service {
-		GinkgoHelper()
-		return MustOpen(arc.OpenService(ctx, arc.ServiceConfig{
-			DB:               db,
-			Table:            arcTable,
-			Channel:          channelSvc,
-			Group:            groupSvc,
-			Task:             taskSvc,
-			MatchTasks:       arcTaskSvc.MatchArcs,
-			Status:           statusSvc,
-			Calculation:      calculationSvc,
-			ImEx:             imex.NewService(),
-			TaskSyncDebounce: 5 * telem.Millisecond,
-			Compile:          compile,
-		}))
 	}
 	createAutomation := func(ctx SpecContext, s *arc.Service) arc.Arc {
 		GinkgoHelper()

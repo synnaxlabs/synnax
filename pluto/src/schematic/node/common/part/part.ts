@@ -12,6 +12,7 @@ import { record } from "@synnaxlabs/x";
 
 import { Custom } from "@/schematic/node/common/custom";
 import { Primitive } from "@/schematic/node/common/primitive";
+import { Sketch } from "@/schematic/node/common/sketch";
 
 /** WALL is the width of a pipe's wall, and of the walls of a part's body. */
 const WALL = 1.5;
@@ -28,8 +29,6 @@ export const OUT = 3;
 /** TUBE is the width of the pipe a part draws for when no pipe holds it. */
 const TUBE = 10;
 
-const COLOR = "var(--pluto-symbol-display)";
-const GROUND = "var(--pluto-gray-l0)";
 /** LIGHT is the strength of the lighter marks inside a part, such as its vanes. */
 const LIGHT = 0.6;
 
@@ -70,9 +69,7 @@ const dot = (x: number, y: number, r: number): string =>
 
 /** fill fills d in the part's color, or in the ground when ground is true. */
 const fill = (d: string, ground: boolean = false): string =>
-  ground
-    ? `<path d="${d}" fill="${GROUND}" stroke="none" />`
-    : `<path class="pluto--solid" d="${d}" fill="${COLOR}" stroke="none" />`;
+  ground ? Sketch.fill(d, Sketch.GROUND) : Sketch.fill(d, Sketch.COLOR, Custom.SOLID);
 
 interface StrokeOptions {
   /** light draws the stroke at the strength of a part's lighter marks. */
@@ -88,14 +85,15 @@ const stroke = (
   w: number,
   { light = false, cap = "round", dots = false }: StrokeOptions = {},
 ): string =>
-  `<path d="${d}" fill="none" stroke="${COLOR}" ` +
+  `<path d="${d}" fill="none" stroke="${Sketch.COLOR}" ` +
   `stroke-width="${n(w)}" stroke-linecap="${cap}"` +
   `${light ? ` opacity="${LIGHT}"` : ""}${dots ? ' stroke-dasharray="0.01 2.2"' : ""} />`;
 
-const ring = (x0: number, x1: number, a: number): string =>
-  box(x0, x1, -a - OUT, a + OUT, 0.75);
+const ring = (x0: number, x1: number, a: number, y: number = 0): string =>
+  box(x0, x1, y - a - OUT, y + a + OUT, 0.75);
 
-/** Flange is a flange pair as path data, along x on a pipe centered on y = 0. */
+/** Flange is a flange pair as path data, along x on a pipe centered on y = 0 or on the
+ * y that it names. */
 export interface Flange {
   /** rings are the two rings. Fill them in the color of what owns them. */
   rings: [string, string];
@@ -105,7 +103,8 @@ export interface Flange {
 }
 
 /** Mate is the half of a flange pair that a pipe draws against a flange face that a
- * symbol draws, as path data along x on a pipe centered on y = 0. */
+ * symbol draws, as path data along x on a pipe centered on y = 0 or on the y that it
+ * names. */
 export interface Mate {
   /** ring is the pipe's ring. Fill it in the pipe's color. */
   ring: string;
@@ -114,17 +113,18 @@ export interface Mate {
 }
 
 /** mate returns the half of a flange pair that meets a flange face at x0, on a pipe of
- * half width a: the seam, then one ring. */
-export const mate = (x0: number, a: number): Mate => ({
-  ring: ring(x0 + SEAM, x0 + SEAM + FACE, a),
-  seam: box(x0, x0 + SEAM, -a - OUT, a + OUT),
+ * half width a along y: the seam, then one ring. */
+export const mate = (x0: number, a: number, y: number = 0): Mate => ({
+  ring: ring(x0 + SEAM, x0 + SEAM + FACE, a, y),
+  seam: box(x0, x0 + SEAM, y - a - OUT, y + a + OUT),
 });
 
-/** flange returns the flange pair that starts at x0 on a pipe of half width a, the
- * drawing that every flange takes: on a part, at the end of a pipe, and on a nozzle. */
-export const flange = (x0: number, a: number): Flange => {
-  const { ring: second, seam } = mate(x0 + FACE, a);
-  return { rings: [ring(x0, x0 + FACE, a), second], seam };
+/** flange returns the flange pair that starts at x0 on a pipe of half width a along y,
+ * the drawing that every flange takes: on a part, at the end of a pipe, and on a
+ * nozzle. */
+export const flange = (x0: number, a: number, y: number = 0): Flange => {
+  const { ring: second, seam } = mate(x0 + FACE, a, y);
+  return { rings: [ring(x0, x0 + FACE, a, y), second], seam };
 };
 
 /** flanges draws a flange pair centered at x on a pipe of half width a. */
@@ -142,7 +142,7 @@ interface Extent {
 }
 
 /** Drawn is a part for one pipe width: its shapes, in pass order, and its extent. */
-interface Drawn extends Extent {
+export interface Drawn extends Extent {
   shapes: string;
 }
 
@@ -483,10 +483,11 @@ const PARTS = {
 
 function spectacle(a: number, closed: boolean): Drawn {
   const y = -a - 10;
-  const solid = closed ? "" : ' class="pluto--solid"';
+  const solid = closed ? "" : ` class="${Custom.SOLID}"`;
   const paddle =
-    `<circle cx="0" cy="${n(y)}" r="4.25" fill="${closed ? GROUND : COLOR}" ` +
-    `stroke="${COLOR}" stroke-width="${WALL}"${solid} />`;
+    `<circle cx="0" cy="${n(y)}" r="4.25" ` +
+    `fill="${closed ? Sketch.GROUND : Sketch.COLOR}" ` +
+    `stroke="${Sketch.COLOR}" stroke-width="${WALL}"${solid} />`;
   const shut = closed ? stroke(bar(0, -a + WALL, a - WALL), WALL) : "";
   return {
     shapes: `${flanges(0, a)}${shut}${stroke(bar(0, -a, y + 3), 3.2)}${paddle}`,
@@ -499,6 +500,10 @@ function spectacle(a: number, closed: boolean): Drawn {
 
 /** Kind names a line part. */
 export type Kind = keyof typeof PARTS;
+
+/** shapesOf returns the shapes of a part of kind on a pipe of half width a, along x,
+ * with the pipe meeting it at the origin, for a drawing that holds the part. */
+export const shapesOf = (kind: Kind, a: number): Drawn => PARTS[kind](a);
 
 /** Port places a handle of a part on one side of its drawing. */
 export type Port = [key: string, side: "left" | "right" | "top" | "bottom"];
@@ -537,7 +542,7 @@ const draw = (
       orientation: side,
     })),
     scale: PIXELS,
-    ...(shapes.includes("pluto--solid") ? Custom.SOLID_SHAPES : {}),
+    ...(shapes.includes(Custom.SOLID) ? Custom.SOLID_SHAPES : {}),
   });
 };
 

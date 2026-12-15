@@ -73,7 +73,11 @@ var _ = Describe("Retrieve", func() {
 			Where: &svcrack.Where{
 				Or: []svcrack.Where{
 					{Key: &filter.Set[rack.Key]{In: []rack.Key{65537}}},
-					{Integrations: &filter.Contains[string]{Any: []string{"ni"}}},
+					{
+						Integrations: &filter.Contains[svcrack.Integration]{
+							Any: []svcrack.Integration{svcrack.IntegrationNI},
+						},
+					},
 				},
 				Not: &svcrack.Where{Embedded: &filter.Bool{Eq: new(true)}},
 			},

@@ -30,6 +30,7 @@ import {
 import { findButton } from "@/platform/modals/testutil";
 import {
   awaitGranted,
+  awaitOptionCount,
   awaitTextEditingElement,
   clickAndSettle,
   commitTextEdit,
@@ -109,7 +110,7 @@ describe("Enumeration.Settings", () => {
     fireEvent.change(screen.getByPlaceholderText("Search enumerations"), {
       target: { value: prefix },
     });
-    await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(1));
+    await awaitOptionCount(1);
     const { release } = holdResponses(client, "/enumeration/create");
     await clickAndSettle("Create enumeration");
     const created = `${prefix}-z`;
