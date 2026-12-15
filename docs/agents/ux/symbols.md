@@ -534,6 +534,34 @@
   under them, and below the top head. Saddles sit 0.28 of the length from the middle, on
   the shell clear of the heads.
 
+## ISO set
+
+- The library holds two sets of symbols: the full design, which is the default, and the
+  ISO set. The symbols tab picks one with Full and ISO buttons after the search, and the
+  Console remembers the pick for each schematic in its session. No setting changes the
+  set of a schematic, a symbol, or a viewer.
+- The ISO set is Pluto's drawings from before the full design: 79 symbols in Vessels,
+  Valves, Pumps, Process, Flowmeters, Fittings, and Safety, in the order of the board.
+  Both sets start with the General group.
+- An ISO symbol is Pluto's own drawing in the symbol's color, with its closed shapes
+  filled with the ground, on lines that keep the full look. A solid mark takes the
+  symbol's color, a detail line and an open stroke stay unfilled, and a flowmeter keeps
+  its F mark.
+- An ISO symbol shows its state with a gray fill: the theme's brightest ink at 55% over
+  its body while it is open, running, or on. Its stroke keeps the symbol's color, and
+  the colors of its entries never show. A symbol drawn in lines alone, such as an
+  agitator, has no body, so its strokes take that gray instead. A normally open solenoid
+  fills its valve while open and its coil while energized.
+- The set adds a tank, a cylinder, and a horizontal cylinder. Each holds its level in a
+  number state. Gray fills its liquid from the bottom, under a 1.5 px line in the
+  symbol's color at the surface. Each keeps a tank's eight default points.
+- An ISO name is `iso_` and the name of the drawing it comes from, such as
+  `iso_ball_valve`. The check valve, cap, filter, and burst disc keep the names a
+  release shipped, such as `iso_check_valve`. No name in the set says ISO.
+- A pick of a set keeps the selected group when the set holds it, or a group of custom
+  symbols, else selects its twin, such as Valves for ISO Valves, else General. A search
+  looks through the picked set.
+
 ## Schematic editing
 
 - The canvas menu shows the items for its target: one symbol, several symbols, a group,

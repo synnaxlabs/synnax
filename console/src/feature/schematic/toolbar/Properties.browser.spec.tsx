@@ -95,6 +95,7 @@ const renderProperties = async ({
       toolbar: {
         selectedTab: "properties",
         selectedSymbolGroup: "general",
+        symbolSet: "full",
         changing: false,
       },
       ...sessionState,
@@ -1170,6 +1171,7 @@ describe("Schematic toolbar Properties", () => {
           toolbar: {
             selectedTab: "properties",
             selectedSymbolGroup: "general",
+            symbolSet: "full",
             changing: false,
           },
         },
@@ -1239,6 +1241,7 @@ describe("Schematic toolbar Properties", () => {
           toolbar: {
             selectedTab: "properties",
             selectedSymbolGroup: "general",
+            symbolSet: "full",
             changing: false,
           },
         },

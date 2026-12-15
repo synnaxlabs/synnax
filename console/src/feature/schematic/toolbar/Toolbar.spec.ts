@@ -157,6 +157,7 @@ describe("Toolbar", () => {
           toolbar: {
             selectedTab: "properties",
             selectedSymbolGroup: "general",
+            symbolSet: "full",
             changing: false,
           },
         },

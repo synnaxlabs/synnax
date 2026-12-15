@@ -17,6 +17,7 @@ import { Exchangers } from "@/schematic/node/exchangers";
 import { Fittings } from "@/schematic/node/fittings";
 import { Flowmeters } from "@/schematic/node/flowmeters";
 import { General } from "@/schematic/node/general";
+import { Iso } from "@/schematic/node/iso";
 import { Power } from "@/schematic/node/power";
 import { Process } from "@/schematic/node/process";
 import { Pumps } from "@/schematic/node/pumps";
@@ -36,6 +37,7 @@ export const BUILTINS: ReadonlyMap<string, schematic.symbol.Spec> = new Map(
     ...Fittings.BUILTINS,
     ...Flowmeters.BUILTINS,
     ...General.BUILTINS,
+    ...Iso.BUILTINS,
     ...Power.BUILTINS,
     ...Process.BUILTINS,
     ...Pumps.BUILTINS,
@@ -172,6 +174,7 @@ export const NAMES: ReadonlyMap<string, Names> = new Map(
     ...Fittings.NAMES,
     ...Flowmeters.NAMES,
     ...General.NAMES,
+    ...Iso.NAMES,
     ...Power.NAMES,
     ...Process.NAMES,
     ...Pumps.NAMES,
