@@ -23,7 +23,7 @@ import {
   createTestUser,
   failRequests,
 } from "@synnaxlabs/client/testutil";
-import { HTTPStatusError } from "@synnaxlabs/freighter";
+import { HTTPStatusError, RequestTooLarge } from "@synnaxlabs/freighter";
 import { TimeStamp } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
@@ -927,26 +927,34 @@ describe("impact dialog", () => {
   });
 
   describe("failures", () => {
+    const statusError = (status: number): HTTPStatusError =>
+      new HTTPStatusError(`[freighter] HTTP ${status} from /impact/plan: x`, status);
     it.each([
-      { status: 503, reason: "The Core failed to answer (HTTP 503).", retry: true },
-      { status: 404, reason: "The Core refused the request (HTTP 404).", retry: false },
+      {
+        status: 503,
+        error: statusError(503),
+        reason: "The Core failed to answer (HTTP 503).",
+        retry: true,
+      },
+      {
+        status: 404,
+        error: statusError(404),
+        reason: "The Core refused the request (HTTP 404).",
+        retry: false,
+      },
       {
         status: 413,
+        error: new RequestTooLarge(
+          "[freighter] /impact/plan refused the request as too large: HTTP 413",
+        ),
         reason: "This delete is larger than the Core takes in one request.",
         retry: false,
       },
     ])(
       "says why the plan failed with HTTP $status in our words, with Try again only when a retry can pass",
-      async ({ status, reason, retry }) => {
+      async ({ error, reason, retry }) => {
         const ch = await createVirtualChannel(client);
-        failRequests(
-          client,
-          "/impact/plan",
-          new HTTPStatusError(
-            `[freighter] HTTP ${status} from /impact/plan: x`,
-            status,
-          ),
-        );
+        failRequests(client, "/impact/plan", error);
         await openDelete(client, [ch]);
         const dialog = screen.getByRole("dialog");
         await within(dialog).findByText(reason);

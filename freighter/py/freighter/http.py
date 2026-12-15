@@ -357,19 +357,16 @@ class HTTPClient(MiddlewareCollector):
         out_ctx.params = http_res.headers
         if not 200 <= http_res.status < 300:
             try:
-                # A target encodes an error in a 400. An answer of another status that
-                # holds no error gives its status, and a 413 says that the body is
-                # larger than the target takes.
-                status: Exception = (
-                    RequestTooLarge(
+                # A 413 says that the body is larger than the target takes, whatever
+                # it holds. A target encodes an error in a 400, and an answer of
+                # another status that holds no error gives its status.
+                if http_res.status == _CONTENT_TOO_LARGE:
+                    raise RequestTooLarge(
                         f"[freighter] {url} refused the request as too large: HTTP 413"
                     )
-                    if http_res.status == _CONTENT_TOO_LARGE
-                    else HTTPStatusError(
-                        f"[freighter] HTTP {http_res.status} from {url}: "
-                        f"{http_res.reason}",
-                        http_res.status,
-                    )
+                status = HTTPStatusError(
+                    f"[freighter] HTTP {http_res.status} from {url}: {http_res.reason}",
+                    http_res.status,
                 )
                 try:
                     payload = self._codec.decode(http_res.data, ExceptionPayload)

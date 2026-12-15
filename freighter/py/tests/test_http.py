@@ -211,9 +211,9 @@ class TestContentTooLarge:
         client = create_http_client(status_server)
         with pytest.raises(freighter.RequestTooLarge) as exc:
             client.send("/echo", Message(id=1, message="hello"), Message)
+        target = status_server.replace(protocol="http").child("/echo").stringify()
         assert str(exc.value) == (
-            f"[freighter] {status_server.child('/echo').stringify()} refused the "
-            "request as too large: HTTP 413"
+            f"[freighter] {target} refused the request as too large: HTTP 413"
         )
         assert exc.value.size is None
         assert exc.value.limit is None
@@ -226,6 +226,23 @@ class TestContentTooLarge:
         path.write_text("{}", encoding="utf-8")
         with pytest.raises(freighter.RequestTooLarge) as exc:
             client.upload("/upload", path, Message)
+        assert exc.value.size is None
+
+
+class TestContentTooLargeWithError:
+    def test_send(self, host: str) -> None:
+        """Should raise RequestTooLarge for an HTTP 413 that holds an error, as the
+        TypeScript client does."""
+        body = b'{"type": "freighter.eof", "data": "too big"}'
+        res = (
+            b"HTTP/1.1 413 X\r\nContent-Type: application/json\r\n"
+            b"Content-Length: " + str(len(body)).encode() + b"\r\n"
+            b"Connection: close\r\n\r\n" + body
+        )
+        with _answering(host, res) as (url, _):
+            client = create_http_client(url)
+            with pytest.raises(freighter.RequestTooLarge) as exc:
+                client.send("/echo", Message(id=1, message="hello"), Message)
         assert exc.value.size is None
 
 
@@ -258,7 +275,7 @@ class TestRequestSize:
         res = b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
         with _answering(host, res) as (url, received):
             client = create_http_client(url)
-            target = url.child("/echo").stringify()
+            target = url.replace(protocol="http").child("/echo").stringify()
             sends: list[Callable[[], Message]] = [
                 lambda: client.send("/echo", msg, Message),
                 lambda: client.upload("/echo", path, Message),
