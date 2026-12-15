@@ -206,7 +206,7 @@ var _ = Describe("Writer", func() {
 
 	DescribeTable("ValidateFilename",
 		func(name string, matcher types.GomegaMatcher) {
-			v := validate.New("secret")
+			v := validate.New()
 			secret.ValidateFilename(v, "filename", name)
 			Expect(v.Error()).To(matcher)
 		},

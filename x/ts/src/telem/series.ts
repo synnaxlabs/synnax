@@ -1017,8 +1017,8 @@ export class Series<T extends TelemValue = TelemValue> {
   }
 
   /**
-   * Returns a subarray view of the series from start to end. Variable-density
-   * series copy instead of viewing.
+   * Returns a subarray view of the series from start to end. Variable-density series
+   * copy instead of viewing.
    * @param start - The start index (inclusive).
    * @param end - The end index (exclusive).
    * @returns A new series containing the subarray data.

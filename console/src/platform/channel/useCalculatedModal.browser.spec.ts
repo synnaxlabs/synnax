@@ -451,8 +451,11 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
       await pressRename();
       await screen.findByText("Failed to rename channel");
       // The change that the save made reaches the form before the user cancels.
+      const calc = ch.payload.calculation;
+      if (calc == null)
+        throw new Error("the test user cannot retrieve the calculation");
       await waitFor(() => {
-        const cached = client.channels.watch({ key: ch.key }).getCached();
+        const cached = client.calculations.watch({ key: calc }).getCached();
         expect(query.isLive(cached) ? cached.expression : null).toBe("return 2 + 1");
       });
       fireEvent.click(findLastButton("Cancel"));

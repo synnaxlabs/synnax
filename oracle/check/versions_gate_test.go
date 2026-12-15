@@ -897,6 +897,135 @@ Proof union on method auth.Method {
 		Expect(currency).To(BeTrue(), "expected a pin-currency finding")
 	})
 
+	It("Should fail a stored pin that only a union's base reaches", func() {
+		write(
+			"schemas/x/versions/telem/v0.oracle",
+			"Range struct {\n\tstart int64\n}\n",
+		)
+		write(
+			"schemas/x/versions/telem/v1.oracle",
+			"Range struct {\n\tstart int32\n}\n",
+		)
+		write("schemas/x/telem.oracle", "Range struct {\n\tstart int32\n}\n")
+		write("schemas/synnax/versions/channel/v0.oracle", `
+import "schemas/x/versions/telem/v0"
+
+Channel struct {
+	key uuid @key
+	event Event
+
+	@go marshal
+}
+
+Credentials struct { username string }
+
+Event union on kind extends telem.Range {
+	login Credentials
+}
+`)
+		p := analyzeLive(liveV0)
+		report := run(p)
+		Expect(report.Status).To(Equal(check.StatusFail))
+		var currency bool
+		for _, f := range report.Findings {
+			if f.Message == "schemas/synnax/channel's current surface resolves "+
+				"telem at v0, but schemas/x/telem's current version is v1" {
+				currency = true
+			}
+		}
+		Expect(currency).To(BeTrue(), "expected a pin-currency finding")
+	})
+
+	It("Should fail a stored pin that only an included union reaches", func() {
+		write("schemas/x/versions/telem/v0.oracle", `
+Range struct { start int64 }
+
+Ev union on kind {
+	span Range
+}
+`)
+		write("schemas/x/versions/telem/v1.oracle", `
+Range = v0.Range
+
+Ev union on kind {
+	span Range
+	other Range
+}
+`)
+		write("schemas/x/telem.oracle", `
+Range struct { start int64 }
+
+Ev union on kind {
+	span Range
+	other Range
+}
+`)
+		write("schemas/synnax/versions/channel/v0.oracle", `
+import "schemas/x/versions/telem/v0"
+
+Channel struct {
+	key uuid @key
+	event Event
+
+	@go marshal
+}
+
+Credentials struct { username string }
+
+Event union on kind extends telem.Ev {
+	login Credentials
+}
+`)
+		p := analyzeLive(liveV0)
+		report := run(p)
+		Expect(report.Status).To(Equal(check.StatusFail))
+		var currency bool
+		for _, f := range report.Findings {
+			if f.Message == "schemas/synnax/channel's current surface resolves "+
+				"telem at v0, but schemas/x/telem's current version is v1" {
+				currency = true
+			}
+		}
+		Expect(currency).To(BeTrue(), "expected a pin-currency finding")
+	})
+
+	It("Should fail a stored pin that only a type parameter reaches", func() {
+		write(
+			"schemas/x/versions/telem/v0.oracle",
+			"Range struct {\n\tstart int64\n}\n",
+		)
+		write(
+			"schemas/x/versions/telem/v1.oracle",
+			"Range struct {\n\tstart int32\n}\n",
+		)
+		write("schemas/x/telem.oracle", "Range struct {\n\tstart int32\n}\n")
+		write("schemas/synnax/versions/channel/v0.oracle", `
+import "schemas/x/versions/telem/v0"
+
+Channel struct {
+	key uuid @key
+	wrap Wrapper
+
+	@go marshal
+}
+
+Wrapper struct<T extends telem.Range = telem.Range> {
+	value T
+}
+`)
+		p := analyzeLive(liveV0)
+		report := run(p)
+		Expect(report.Status).To(Equal(check.StatusFail))
+		var currency bool
+		for _, f := range report.Findings {
+			if f.Message == "schemas/synnax/channel's current surface resolves "+
+				"telem at v0, but schemas/x/telem's current version is v1" {
+				currency = true
+			}
+		}
+		Expect(currency).To(BeTrue(), "expected a pin-currency finding")
+	})
+
 	It("Should fail a redeclaration identical to its predecessor", func() {
 		write("schemas/synnax/versions/channel/v0.oracle", `
 Channel struct {

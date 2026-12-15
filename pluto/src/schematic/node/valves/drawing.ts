@@ -12,6 +12,7 @@ import type { dimensions, location, xy } from "@synnaxlabs/x";
 
 import { Custom } from "@/schematic/node/common/custom";
 import { Primitive } from "@/schematic/node/common/primitive";
+import { Sketch } from "@/schematic/node/common/sketch";
 
 /** L is the half length of a valve body, from its center to a line port. */
 const L = 41.5;
@@ -27,6 +28,16 @@ const COIL = { width: 34, height: 19 };
 const DOME = 16;
 /** MOTOR is the radius of a motor. */
 const MOTOR = 14;
+/** CYLINDER is the width and height of a piston actuator's barrel, caps included. */
+const CYLINDER = { width: 24, height: 46 };
+/** CAP is the height of each end cap of a piston actuator, and LIP how far each cap
+ * reaches past the barrel. */
+const CAP = 5;
+const LIP = 3;
+/** STROKE is how far a piston rides up its barrel from where it sits shut. */
+const STROKE = 26;
+/** POSITIONER is the box of a positioner beside a diaphragm actuator. */
+const POSITIONER = { x: -50, y: -48, width: 26, height: 15 };
 /** S scales the sizes of springs, sense lines, handles, and arrows, which are given for
  * a body of half length 17.5, to a body of half length L. */
 const S = L / 17.5;
@@ -35,9 +46,6 @@ const SENSE = 14 * S;
 /** PIPE is half the outer width of the pipe a sense line drops onto, for a node at a
  * scale of 1. A valve sizes to its pipe, so it is one share of L at every width. */
 const PIPE = L / (2 * REACH);
-
-const COLOR = "var(--pluto-symbol-display)";
-const GROUND = "var(--pluto-gray-l0)";
 
 const n = (v: number): number => Math.round(v * 100) / 100;
 
@@ -103,7 +111,11 @@ const armBox = (l: number, a: number): Box => {
 
 const BODY = "pluto-valve__body";
 const ACTUATOR = "pluto-valve__actuator";
-const SOLID = "pluto--solid";
+/** OPEN_CLASS and SHUT_CLASS mark the parts of an actuator that show only while its
+ * valve is open, or only while it is shut, such as a piston at each end of its
+ * stroke. */
+const OPEN_CLASS = "pluto-valve__open";
+const SHUT_CLASS = "pluto-valve__shut";
 
 /** OPEN is how strong a valve's fill draws while it is open: 1.35 times the tint of a
  * liquid's bore, so a driven part stands out from the line it sits on. */
@@ -115,9 +127,20 @@ const body = (d: string): string =>
 const actuated = (d: string): string =>
   `<path class="${ACTUATOR}" d="${d}" fill-opacity="${OPEN}" />`;
 const line = (d: string): string => `<path d="${d}" fill="none" />`;
-const ink = (d: string): string =>
-  `<path class="${SOLID}" d="${d}" fill="${COLOR}" stroke="none" />`;
-const inset = (d: string): string => `<path d="${d}" fill="${GROUND}" />`;
+const ink = (d: string, className?: string): string =>
+  Sketch.fill(
+    d,
+    Sketch.COLOR,
+    className == null ? Custom.SOLID : `${Custom.SOLID} ${className}`,
+  );
+const inset = (d: string): string => `<path d="${d}" fill="${Sketch.GROUND}" />`;
+/** tint fills d while the actuator is driven, at opacity, with no stroke. */
+const tint = (d: string, opacity: number): string =>
+  `<path class="${ACTUATOR}" d="${d}" fill-opacity="${opacity}" stroke="none" />`;
+/** track fills d faintly in the valve's color at all times, with no stroke. */
+const track = (d: string): string =>
+  `<path class="${Custom.SOLID}" d="${d}" fill="${Sketch.COLOR}" fill-opacity="0.18" ` +
+  `stroke="none" />`;
 
 /** Mark is what sits at a valve body's center and names its type. */
 interface Mark {
@@ -320,6 +343,53 @@ const ACTUATORS = {
   none: (): Drive | null => null,
   solenoid: (y0: number): Drive => coil(y0, -STEM),
   pneumatic: (y0: number): Drive => dome(y0, -STEM),
+  piston: (y0: number): Drive => {
+    // A barrel between two end caps. Air under the piston lifts it, so it rides at
+    // the top of its stroke while the valve is open and at the bottom while shut.
+    const { width: w, height: h } = CYLINDER;
+    const [bottom, top] = [-STEM, -STEM - h];
+    const [lo, hi] = [bottom - CAP, top + CAP];
+    const barrel = rounded(0, (lo + hi) / 2, w, lo - hi + 1, 0.5);
+    const caps =
+      rounded(0, lo + CAP / 2, w + 2 * LIP, CAP, 1) +
+      rounded(0, top + CAP / 2, w + 2 * LIP, CAP, 1);
+    const head = (y: number): string => rounded(0, y, w - 2.4, 4, 1);
+    const [shut, open] = [lo - 2, lo - 2 - STROKE];
+    const air = rounded(0, (open + 2.8 + lo) / 2, w, lo - open - 2.8, 0.2);
+    return {
+      lines: `M0 ${n(y0)}V${n(bottom)}`,
+      marks:
+        inset(barrel + caps) +
+        tint(air, OPEN) +
+        ink(head(shut), SHUT_CLASS) +
+        ink(head(open), OPEN_CLASS),
+      box: { x0: -w / 2 - LIP, x1: w / 2 + LIP, y0: top, y1: y0 },
+      handles: {
+        left: { x: -w / 2, y: shut },
+        top: { x: 0, y: top },
+        right: { x: w / 2, y: shut },
+      },
+    };
+  },
+  positioner: (y0: number): Drive => {
+    // A positioner beside the dome holds the valve at its command: its bar shows the
+    // command, a link carries air into the dome, and an arm feeds back the stem.
+    const drive = dome(y0, -STEM);
+    const { x, y, width: w, height: h } = POSITIONER;
+    const cy = y + h / 2;
+    const rise = (cy + STEM) / (DOME * 0.9);
+    const edge = -DOME * Math.sqrt(Math.max(0, 1 - rise * rise));
+    const bar = rounded(x + w / 2, cy, w - 7, 4.4, 0.6);
+    return {
+      ...drive,
+      lines:
+        `${drive.lines}M${n(x + w)} ${n(cy)}H${n(edge + 0.6)}` +
+        `M${n(x + w * 0.72)} ${n(y + h)}L0 ${n(-STEM + 7)}`,
+      marks: inset(rounded(x + w / 2, cy, w, h, 1.5)) + track(bar) + tint(bar, 0.85),
+      box: union(drive.box, { x0: x, x1: x + w, y0: y, y1: y + h }),
+      handles: { ...drive.handles, left: { x, y: cy } },
+    };
+  },
   motor: (y0: number): Drive => {
     const cy = -STEM - MOTOR;
     const [w, h] = [MOTOR * 0.9, MOTOR * 0.8];
@@ -446,6 +516,8 @@ export type ActuatorKind = keyof typeof ACTUATORS;
 const DRIVEN: ReadonlySet<ActuatorKind> = new Set([
   "solenoid",
   "pneumatic",
+  "piston",
+  "positioner",
   "motor",
   "proportional",
   "cryogenic",
@@ -498,35 +570,63 @@ const ACTUATOR_PART: schematic.symbol.Part = {
 const SOLID_PART: schematic.symbol.Part = {
   key: "solid",
   name: "Solid",
-  selectors: [`.${SOLID}`],
+  selectors: [`.${Custom.SOLID}`],
+};
+
+const OPEN_PART: schematic.symbol.Part = {
+  key: "open",
+  name: "Open",
+  selectors: [`.${OPEN_CLASS}`],
+};
+
+const SHUT_PART: schematic.symbol.Part = {
+  key: "shut",
+  name: "Shut",
+  selectors: [`.${SHUT_CLASS}`],
 };
 
 const ACTIVE = "active";
 
 /**
+ * travelLooks shows one of the two parts that mark the ends of an actuator's travel,
+ * such as the two places of a piston: rest while the valve is at rest or has no state,
+ * and driven while it is driven.
+ */
+const travelLooks = (rest: string, driven: string): schematic.symbol.Look[] => {
+  const driving = { type: "equals" as const, state: ACTIVE, values: [1] };
+  return [
+    { key: driven, part: driven, hidden: true },
+    { key: `${driven}_driven`, part: driven, when: driving, hidden: false },
+    { key: rest, part: rest, when: driving, hidden: true },
+  ];
+};
+
+/**
  * looksOf returns the parts and looks of a valve. The body fills while the valve is
  * open, and the actuator while it is driven: at once for a valve, and the other way
- * round at rest for a normally open valve.
+ * round at rest for a normally open valve. A part of the actuator that shows one end
+ * of its travel, such as a piston, shows only while the valve is at that end.
  */
 const looksOf = (
   family: Family | undefined,
   markup: string,
 ): Pick<schematic.symbol.Spec, "parts" | "looks"> => {
   const actuator = markup.includes(ACTUATOR);
-  const solid = markup.includes(SOLID);
+  const solid = markup.includes(Custom.SOLID);
+  const travel = markup.includes(OPEN_CLASS);
   const parts = [
     BODY_PART,
     ...(actuator ? [ACTUATOR_PART] : []),
     ...(solid ? [SOLID_PART] : []),
+    ...(travel ? [OPEN_PART, SHUT_PART] : []),
   ];
   if (family == null)
     return {
       parts,
       looks: [
         Custom.NODE_STROKE_LOOK,
-        ...(solid
-          ? [{ key: "solid", part: SOLID_PART.key, fill: { type: "node" } } as const]
-          : []),
+        ...(solid ? [{ key: "solid", part: SOLID_PART.key, fill: Custom.NODE }] : []),
+        ...(travel ? [{ key: OPEN_PART.key, part: OPEN_PART.key, hidden: true }] : []),
       ],
     };
   const open = family === "normallyOpenValve" ? 0 : 1;
@@ -541,9 +641,14 @@ const looksOf = (
             {
               key: "solid",
               part: SOLID_PART.key,
-              fill: { type: "entry", state: ACTIVE },
-            } as const,
+              fill: Custom.ENTRY,
+            },
           ]
+        : []),
+      ...(travel
+        ? open === 1
+          ? travelLooks(SHUT_PART.key, OPEN_PART.key)
+          : travelLooks(OPEN_PART.key, SHUT_PART.key)
         : []),
     ],
   };

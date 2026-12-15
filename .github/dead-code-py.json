@@ -80,7 +80,6 @@
     "unused variable 'TimePeriod'"
   ],
   "scripts/runners/logins.py": ["unused variable 'operation_name'"],
-  "scripts/runners/tests/test_agent.py": ["unused variable 'attrs'"],
   "scripts/runners/tests/test_cost.py": [
     "unused variable 'EndTime'",
     "unused variable 'Granularity'",
@@ -94,6 +93,5 @@
     "unused variable 'ServiceCode'",
     "unused variable 'TimePeriod'",
     "unused variable 'TimePeriod'"
-  ],
-  "scripts/runners/tests/test_gh_runner.py": ["unused variable 'attrs'"]
+  ]
 }

@@ -9,6 +9,5 @@
 
 export * from "@/calculation/actions.gen";
 export * from "@/calculation/client";
-export * from "@/calculation/operations";
 export * from "@/calculation/types.gen";
 export type { WhereInput } from "@/calculation/where.gen";

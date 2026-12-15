@@ -81,10 +81,10 @@ func (c *Codec) Encode(err error, internal bool) Payload {
 	return Payload{Type: TypeUnknown, Data: err.Error()}
 }
 
-// Expected returns true if a provider encodes err. Such errors, for example
-// validation, not found, and unauthorized errors, report a fault in a request, not in
-// the code, so their stack traces have no use. A joined error is expected only if
-// every member is. Expected returns false for nil.
+// Expected returns true if a provider encodes err. Such errors, for example validation,
+// not found, and unauthorized errors, report a fault in a request, not in the code, so
+// their stack traces have no use. A joined error is expected only if every member is.
+// Expected returns false for nil.
 func (c *Codec) Expected(err error) bool {
 	if err == nil {
 		return false

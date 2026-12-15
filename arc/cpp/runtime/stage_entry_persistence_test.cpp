@@ -201,11 +201,11 @@ const std::string STABLE_PER_SAMPLE_CHECK =
     "%sensor% -> is_low() -> stable.for(duration=10ms) => shutdown()";
 const std::string
     STABLE_INLINE_CHECK = "%sensor% < 300.0 -> stable.for(duration=10ms) => shutdown()";
-}
 
-// A sample counter fed per sample.
-TEST(StageEntryPersistenceTest, CounterIgnoresTheStaleBatchAndTripsOnInStageSamples) {
-    Sequence h(COUNTER_CHECK);
+/// @brief expects the sequence of check to drop a batch stamped before the stage
+/// entry, and to abort on a low batch stamped inside the stage.
+void expect_trips_only_on_in_stage_samples(const std::string &check) {
+    Sequence h(check);
     const auto entry = h.enter_run();
     h.ingest_stale_batch(entry);
     auto out = h.cycle(entry + 2 * x::telem::MILLISECOND);
@@ -216,22 +216,18 @@ TEST(StageEntryPersistenceTest, CounterIgnoresTheStaleBatchAndTripsOnInStageSamp
     out = h.cycle(entry + 22 * x::telem::MILLISECOND);
     EXPECT_EQ(h.seen_count(out), 100);
     h.expect_abort_at(out, entry, entry + 22 * x::telem::MILLISECOND);
+}
+}
+
+// A sample counter fed per sample.
+TEST(StageEntryPersistenceTest, CounterIgnoresTheStaleBatchAndTripsOnInStageSamples) {
+    expect_trips_only_on_in_stage_samples(COUNTER_CHECK);
 }
 
 // stable.for fed per sample. 20 ms of low samples taken inside the stage prove a
 // 10 ms hold.
 TEST(StageEntryPersistenceTest, StableForIgnoresTheStaleBatchAndTripsOnInStageSamples) {
-    Sequence h(STABLE_PER_SAMPLE_CHECK);
-    const auto entry = h.enter_run();
-    h.ingest_stale_batch(entry);
-    auto out = h.cycle(entry + 2 * x::telem::MILLISECOND);
-    EXPECT_EQ(h.seen_count(out), 0) << "pre-entry samples are dropped";
-    h.expect_no_abort(out);
-
-    h.ingest_low_batch(entry);
-    out = h.cycle(entry + 22 * x::telem::MILLISECOND);
-    EXPECT_EQ(h.seen_count(out), 100);
-    h.expect_abort_at(out, entry, entry + 22 * x::telem::MILLISECOND);
+    expect_trips_only_on_in_stage_samples(STABLE_PER_SAMPLE_CHECK);
 }
 
 // The data shows 2 ms below 300. The 16 ms on the wall clock since the first sample

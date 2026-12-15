@@ -21,6 +21,14 @@ def uploads(name: str) -> list[dict[str, Any]]:
 
 
 class TestCodeQLWorkflow:
+    def test_should_scan_a_pull_request_on_any_base_and_never_on_an_edit(self) -> None:
+        """Should run on the default types with no base filter. A child needs its scan
+        before GitHub moves it to main, and a run of an edit hides the required gate."""
+        # YAML reads the on key as true.
+        triggers = yaml.safe_load(WORKFLOW.read_text())[True]
+        assert "pull_request" in triggers
+        assert triggers["pull_request"] is None
+
     def test_should_not_poll_for_an_empty_analysis(self) -> None:
         """Should upload an empty analysis without polling its processing, since the
         gate waits for the analysis of each language."""

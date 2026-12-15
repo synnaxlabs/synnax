@@ -11,6 +11,7 @@ package domain
 
 import (
 	"context"
+	"fmt"
 	"io"
 
 	"github.com/synnaxlabs/cesium/internal/resource"
@@ -184,8 +185,9 @@ func (i *Iterator) reload(ctx context.Context) bool {
 		return i.load(i.idx.searchLE(ctx, i.movedAt))
 	case movedGE:
 		return i.load(i.idx.searchGE(ctx, i.movedAt))
+	default:
+		panic(fmt.Sprintf("domain iterator moved in unknown direction %d", i.moved))
 	}
-	return false
 }
 
 // Valid returns true if the iterator points to a domain within its bounds.

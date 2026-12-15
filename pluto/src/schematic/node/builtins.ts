@@ -9,27 +9,43 @@
 
 import { NotFoundError, schematic } from "@synnaxlabs/client";
 
+import { Agitators } from "@/schematic/node/agitators";
 import type { Custom } from "@/schematic/node/common/custom";
+import { Controls } from "@/schematic/node/controls";
+import { Cryogenics } from "@/schematic/node/cryogenics";
+import { Exchangers } from "@/schematic/node/exchangers";
 import { Fittings } from "@/schematic/node/fittings";
 import { Flowmeters } from "@/schematic/node/flowmeters";
 import { General } from "@/schematic/node/general";
+import { GroupBox } from "@/schematic/node/groupBox";
+import { Iso } from "@/schematic/node/iso";
+import { Power } from "@/schematic/node/power";
 import { Process } from "@/schematic/node/process";
 import { Pumps } from "@/schematic/node/pumps";
 import { Safety } from "@/schematic/node/safety";
 import { Sensors } from "@/schematic/node/sensors";
+import { Stands } from "@/schematic/node/stands";
 import { Valves } from "@/schematic/node/valves";
 import { Vessels } from "@/schematic/node/vessels";
 
 /** BUILTINS maps the name of each built-in symbol to its spec. */
 export const BUILTINS: ReadonlyMap<string, schematic.symbol.Spec> = new Map(
   Object.entries({
+    ...Agitators.BUILTINS,
+    ...Controls.BUILTINS,
+    ...Cryogenics.BUILTINS,
+    ...Exchangers.BUILTINS,
     ...Fittings.BUILTINS,
     ...Flowmeters.BUILTINS,
     ...General.BUILTINS,
+    ...GroupBox.BUILTINS,
+    ...Iso.BUILTINS,
+    ...Power.BUILTINS,
     ...Process.BUILTINS,
     ...Pumps.BUILTINS,
     ...Safety.BUILTINS,
     ...Sensors.BUILTINS,
+    ...Stands.BUILTINS,
     ...Valves.BUILTINS,
     ...Vessels.BUILTINS,
   }),
@@ -51,19 +67,31 @@ export const ALIASES: ReadonlyMap<string, string> = new Map(
 export const PARTS: ReadonlyMap<string, (tube: number) => schematic.symbol.Spec> =
   new Map(
     Object.entries({
+      ...Cryogenics.PARTS,
       ...Fittings.PARTS,
       ...Process.PARTS,
       ...Safety.PARTS,
       ...Sensors.PARTS,
+      ...Stands.PARTS,
     }),
   );
 
 /**
- * FRAMED maps the name of each valve and pump that draws for the width of its pipe,
- * inside a box of a fixed size, to how it draws.
+ * FRAMED maps the name of each built-in that draws inside a box of a fixed size to how
+ * it draws: each valve, pump, flowmeter, and agitator, which draws for the width of its
+ * pipe, and the thruster, the heat exchangers, and the light, whose redrawn drawings
+ * differ from the boxes they had.
  */
 export const FRAMED: ReadonlyMap<string, Custom.Sized> = new Map(
-  Object.entries({ ...Pumps.SIZED, ...Valves.SIZED }),
+  Object.entries({
+    ...Agitators.SIZED,
+    ...Controls.SIZED,
+    ...Exchangers.SIZED,
+    ...Flowmeters.SIZED,
+    ...Pumps.SIZED,
+    ...Stands.SIZED,
+    ...Valves.SIZED,
+  }),
 );
 
 /**
@@ -76,11 +104,21 @@ export const frameOf = (name: string): Custom.Frame | undefined =>
 
 /**
  * fixedEnds returns whether the drawing of the built-in symbol with the given name sets
- * its ends: a line part draws its own, and an olet or block tee draws a body in their
- * place.
+ * its ends: a line part draws its own, an agitator draws the flange it stands on, an
+ * olet or block tee draws a body in their place, and a plate exchanger flanges its
+ * own ports.
  */
 export const fixedEnds = (name: string): boolean =>
-  PARTS.has(name) || Vessels.TEE_BODIES.has(name);
+  PARTS.has(name) ||
+  Agitators.MOUNTED.has(name) ||
+  Vessels.TEE_BODIES.has(name) ||
+  Exchangers.FIXED_ENDS.has(name);
+
+/**
+ * mounted returns whether the built-in symbol with the given name stands on a vessel's
+ * nozzle, as an agitator does. Its one handle joins the nozzle through a short pipe.
+ */
+export const mounted = (name: string): boolean => Agitators.MOUNTED.has(name);
 
 /**
  * flangeFaced returns whether the ends of the built-in symbol with the given name are
@@ -128,16 +166,32 @@ export interface Names {
   label: string;
 }
 
+// The names of the outlines that draw the walls of containers.
+const OUTLINE_NAMES = Object.fromEntries(
+  GroupBox.OUTLINES.map((outline): [string, Names] => {
+    const name = GroupBox.OUTLINE_NAMES[outline];
+    return [outline, { name, label: name }];
+  }),
+);
+
 /** NAMES maps the name of each built-in symbol to its names. */
 export const NAMES: ReadonlyMap<string, Names> = new Map(
   Object.entries({
+    ...Agitators.NAMES,
+    ...Controls.NAMES,
+    ...Cryogenics.NAMES,
+    ...Exchangers.NAMES,
     ...Fittings.NAMES,
     ...Flowmeters.NAMES,
     ...General.NAMES,
+    ...OUTLINE_NAMES,
+    ...Iso.NAMES,
+    ...Power.NAMES,
     ...Process.NAMES,
     ...Pumps.NAMES,
     ...Safety.NAMES,
     ...Sensors.NAMES,
+    ...Stands.NAMES,
     ...Valves.NAMES,
     ...Vessels.NAMES,
   }),

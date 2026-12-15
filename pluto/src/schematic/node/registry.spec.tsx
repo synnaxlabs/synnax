@@ -91,13 +91,19 @@ describe("Schematic.Node.teeLookOf", () => {
 });
 
 describe("Schematic.Node.takesEnds", () => {
-  it.each(["t_junction", "valve"])("should take ends on %s", (name) => {
+  it.each(["t_junction", "valve", "rotary_mixer"])("should take ends on %s", (name) => {
     expect(Node.takesEnds(createBuiltin(name))).toBe(true);
   });
 
-  it.each(["olet_tee", "block_tee", "union"])(
-    "should take no ends on %s, which draws its own",
-    (name) => expect(Node.takesEnds(createBuiltin(name))).toBe(false),
+  it.each([
+    "olet_tee",
+    "block_tee",
+    "union",
+    "agitator",
+    "side_entry_agitator",
+    "heat_exchanger_plate",
+  ])("should take no ends on %s, which draws its own", (name) =>
+    expect(Node.takesEnds(createBuiltin(name))).toBe(false),
   );
 
   it("should take ends on a tank", () => {
