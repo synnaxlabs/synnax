@@ -1276,6 +1276,23 @@ describe("log/aether/Log", () => {
       expect(leaf.state.jumpStatus).toBe("");
     });
 
+    it("should move a live log to its newest match on next", () => {
+      const { leaf } = setup(lines(1_000, [20, 150]), REGION_500, SEARCH);
+      leaf.jump("next");
+      leaf.render();
+      expect(rowEntries(leaf)).toContain(150);
+      expect(leaf.state.jumpStatus).toBe("");
+    });
+
+    it("should clear no more matches when the user scrolls", () => {
+      const { leaf, source } = setup(lines(1_000, []), REGION_500, SEARCH);
+      source.exhausted = true;
+      leaf.jump("previous");
+      expect(leaf.state.jumpStatus).toBe("none");
+      leaf.wheel(-leaf.lineHeight);
+      expect(leaf.state.jumpStatus).toBe("");
+    });
+
     it("should report no more matches once the stored lines run out", () => {
       const { leaf, source } = setup(lines(1_000, []), REGION_500, SEARCH);
       source.exhausted = true;
