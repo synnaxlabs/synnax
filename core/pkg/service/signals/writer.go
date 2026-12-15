@@ -121,10 +121,10 @@ func (p *Provider) end() {
 	p.mu.running.Done()
 }
 
-// run runs the writer on ctx and feeds it on a child of ctx that Close ends, so that
-// the writer writes the frames it holds while ctx is live.
+// run runs the writer on ctx, and gives it commits on a child of ctx that Close ends,
+// so that the writer writes the frames it holds while ctx is live.
 func (p *Provider) run(ctx context.Context) error {
-	feedCtx, stop := context.WithCancelCause(ctx)
+	commitsCtx, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
 	if err := p.begin(stop); err != nil {
 		return err
@@ -132,7 +132,7 @@ func (p *Provider) run(ctx context.Context) error {
 	defer p.end()
 	if len(p.feeds) == 0 {
 		p.markReady()
-		<-feedCtx.Done()
+		<-commitsCtx.Done()
 		return nil
 	}
 	sCtx, cancel := signal.WithCancel(
@@ -144,7 +144,7 @@ func (p *Provider) run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	p.feed(feedCtx, w)
+	p.writeCommits(commitsCtx, w)
 	err = sCtx.Wait()
 	if ctx.Err() != nil && errors.Is(err, context.Canceled) {
 		return nil
@@ -192,8 +192,8 @@ func (p *Provider) openWriter(sCtx signal.Context) (*changeWriter, error) {
 	}, nil
 }
 
-// feed writes each commit to w until ctx ends or w stops, then closes w.
-func (p *Provider) feed(ctx context.Context, w *changeWriter) {
+// writeCommits writes each commit to w until ctx ends or w stops, then closes w.
+func (p *Provider) writeCommits(ctx context.Context, w *changeWriter) {
 	disconnect := p.cfg.DB.Observe().OnChange(w.write)
 	p.markReady()
 	select {
