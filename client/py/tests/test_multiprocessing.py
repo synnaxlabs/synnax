@@ -80,7 +80,10 @@ class TestMultiprocessing:
         self, client: sy.Synnax, rack: sy.Rack, virtual_channel: sy.Channel
     ) -> None:
         """Should refuse to pickle a record from a retrieve, and say to pass its key."""
-        rng = client.ranges.create(name="pickled", time_range=sy.TimeRange(0, 1))
+        rng = client.ranges.create(
+            name="pickled",
+            time_range=sy.Timestamp.now().span_range(sy.TimeSpan.SECOND),
+        )
         task = client.tasks.create(
             name="pickled", type="pagerduty_alert", rack=rack.key
         )
