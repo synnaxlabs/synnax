@@ -219,6 +219,15 @@ class TestRequeueJob:
         harness.jobs(stopped(2), stopped(3), relay)
         assert len(harness.run("cancelled").splitlines()) == 2
 
+    def test_should_print_a_lost_job_of_a_cancelled_run_after_a_stopped_job(
+        self, harness: Harness
+    ) -> None:
+        lost = job(1, "Agent (1) / Run (claude)", "cancelled", "")
+        harness.jobs(lost, stopped(2), stopped(3))
+        harness.annotate(1, LOST)
+        ids = [line.split("\t")[0] for line in harness.run("cancelled").splitlines()]
+        assert ids == ["2", "3", "1"]
+
 
 class TestRequeueStep:
     """Tests for the step of Agent - Requeue that runs the jobs again."""
@@ -265,6 +274,15 @@ class TestRequeueStep:
         code, posts, output = self.requeue(harness, tmp_path, *jobs)
         assert (code, posts) == (0, ["runs/7/rerun-failed-jobs"])
         assert "rerun=true" in output
+
+    def test_should_run_a_lost_job_again_with_the_stopped_job_of_its_run(
+        self, harness: Harness, tmp_path: Path
+    ) -> None:
+        lost = job(1, "Agent (1) / Run (claude)", "cancelled", "")
+        harness.annotate(1, LOST)
+        _, posts, output = self.requeue(harness, tmp_path, lost, stopped(2))
+        assert posts == ["runs/7/rerun-failed-jobs"]
+        assert "drained=limit" in output
 
     def test_should_run_one_stopped_job_again_beside_a_real_failure(
         self, harness: Harness, tmp_path: Path

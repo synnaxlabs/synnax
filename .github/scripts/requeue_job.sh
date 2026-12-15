@@ -22,7 +22,8 @@
 # under a job, so such a job of a failed run runs again too, as does a job whose runner
 # service restarted under it. A runner that goes away after GitHub gave it a job, but
 # before it took the job, leaves the job cancelled with no runner name. A person or
-# concurrency cancels with other text, so only that annotation counts. A seat that
+# concurrency cancels with other text, so only that annotation counts. In a cancelled
+# run, such a job prints only after a job that the drain step stopped. A seat that
 # `seat.sh register` boots has no login until the fleet controller starts it, so a job
 # that failed to read the login of its seat runs again too. Environment: GH_TOKEN and
 # GITHUB_REPOSITORY.
@@ -50,6 +51,7 @@ jobs=$(gh api --paginate "repos/$REPO/actions/runs/$RUN/jobs?filter=latest" --jq
       .name] | @tsv')
 
 found=""
+lost=""
 failed=0
 stopped=0
 while IFS=$'\t' read -r agent id runner drained loginless name; do
@@ -57,7 +59,7 @@ while IFS=$'\t' read -r agent id runner drained loginless name; do
     failed=$((failed + 1))
     [ "$agent" = true ] || continue
     if [ "$drained" = false ]; then
-        [ "$CONCLUSION" = failure ] || continue
+        [ "$CONCLUSION" = failure ] || [ "$runner" = - ] || continue
         [ "$runner" = - ] || [[ $runner == host-*-*-r* ]] || continue
         if [ "$loginless" = false ]; then
             notes="repos/$REPO/check-runs/$id/annotations"
@@ -76,7 +78,13 @@ while IFS=$'\t' read -r agent id runner drained loginless name; do
         fi
     fi
     stopped=$((stopped + 1))
-    found+="$id"$'\t'"$drained"$'\t'"$name"$'\n'
+    line="$id"$'\t'"$drained"$'\t'"$name"$'\n'
+    if [ "$drained" = false ] && [ "$CONCLUSION" != failure ]; then
+        lost+=$line
+    else
+        found+=$line
+    fi
 done <<< "$jobs"
+if [ -n "$found" ]; then found+=$lost; fi
 if [ "$stopped" -lt "$failed" ]; then found=${found%%$'\n'*}; fi
 if [ -n "$found" ]; then printf '%s\n' "${found%$'\n'}"; fi
