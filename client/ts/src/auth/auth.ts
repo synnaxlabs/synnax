@@ -132,9 +132,7 @@ export const createTokenlessClient = (params: TokenlessParams): UnaryClient => {
     insecure: env.resolveInsecure(params) ?? false,
     connector: params.tlsProxy == null ? undefined : viaTLSProxy(params.tlsProxy),
   });
-  transport.use(
-    createErrorsMiddleware(address, env.nodeSystem()?.caCertUnsupported === true),
-  );
+  transport.use(createErrorsMiddleware(address));
   return transport.unaryNoRetry;
 };
 

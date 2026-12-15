@@ -168,9 +168,7 @@ export const check = async (params: CheckParams): Promise<Status> => {
     const connector =
       params.tlsProxy == null ? undefined : viaTLSProxy(params.tlsProxy);
     const transport = new Transport({ url: endpoint, insecure, connector });
-    transport.use(
-      createErrorsMiddleware(endpoint, env.nodeSystem()?.caCertUnsupported === true),
-    );
+    transport.use(createErrorsMiddleware(endpoint));
     const { info } = await sendCheck(transport.unaryNoRetry);
     return lifecycle.reduce(initial, { type: "check.success", info }, cfg);
   } catch (err) {

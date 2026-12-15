@@ -420,10 +420,9 @@ const CERTIFICATE_DOCS =
 /**
  * @returns a middleware that decodes the errors of a transport to the Core at address,
  * and says in each connection error what the user can do about it.
- * @param caCertUnsupported - True in Deno, where only --cert or DENO_CERT adds a CA.
  */
 export const createErrorsMiddleware =
-  (address: url.URL, caCertUnsupported: boolean): Middleware =>
+  (address: url.URL): Middleware =>
   async (ctx, next) => {
     try {
       return await next(ctx);
@@ -435,9 +434,7 @@ export const createErrorsMiddleware =
       const core = `${address.host}:${address.port}`;
       // A browser has no insecure or caCert setting to name.
       const browser = !runtime.usesNodeNetwork();
-      const trust = caCertUnsupported
-        ? "Start Deno with --cert, or set DENO_CERT,"
-        : "Set caCert or SYNNAX_CLIENT_CA_CERT";
+      const trust = "Set caCert or SYNNAX_CLIENT_CA_CERT";
       // A request can carry the error of a nested request, such as a login.
       if (err instanceof NoTLS && !(err.cause instanceof NoTLS)) {
         const fix = browser

@@ -463,33 +463,19 @@ describe("constructor with caCert", () => {
     });
   });
 
-  it("should tell a Deno user to leave out caCert", () => {
-    vi.stubGlobal("Deno", {});
-    expect(
-      () => new Synnax({ host: "localhost", port: 9090, insecure: false, caCert: PEM }),
-    ).toThrow(
-      new ValidationError(
-        "Deno cannot use caCert. Leave it out and start Deno with --cert <file>.",
-      ),
-    );
-  });
-
-  it("should use TLS with no CA for SYNNAX_CLIENT_CA_CERT in Deno", async () => {
-    vi.stubEnv("SYNNAX_CLIENT_CA_CERT", join(tmpdir(), "synnax-missing-ca.pem"));
-    vi.stubGlobal("Deno", {});
+  it("should read the SYNNAX_CLIENT_CA_CERT file in Deno", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "synnax-ca-"));
+    onTestFinished(() => rmSync(dir, { recursive: true }));
+    const path = join(dir, "ca.pem");
+    writeFileSync(path, PEM);
+    vi.stubEnv("SYNNAX_CLIENT_CA_CERT", path);
+    const createHttpClient = vi.fn(() => ({}));
+    vi.stubGlobal("Deno", { createHttpClient });
     const client = new Synnax({ host: "localhost", port: 9090 });
     expect(client.params.insecure).toBe(false);
-    expect(client.params.caCert).toBeUndefined();
+    expect(client.params.caCert).toBe(PEM);
+    expect(createHttpClient).toHaveBeenCalledWith({ caCerts: [PEM] });
     await client.close();
-  });
-
-  it("should reject SYNNAX_CLIENT_CA_CERT with SYNNAX_CLIENT_INSECURE true in Deno", () => {
-    vi.stubEnv("SYNNAX_CLIENT_INSECURE", "true");
-    vi.stubEnv("SYNNAX_CLIENT_CA_CERT", join(tmpdir(), "synnax-missing-ca.pem"));
-    vi.stubGlobal("Deno", {});
-    expect(() => new Synnax({ host: "localhost", port: 9090 })).toThrow(
-      "SYNNAX_CLIENT_CA_CERT requires TLS",
-    );
   });
 });
 
@@ -581,26 +567,6 @@ describe("caCert", () => {
         "or SYNNAX_CLIENT_CA_CERT to the CA certificate that signed it.",
     );
     expect(err).toHaveProperty("cause.message", expect.stringMatching(/not trusted$/));
-    await client.close();
-  });
-
-  it("should name the Deno CA settings when the certificate is not trusted", async () => {
-    vi.stubGlobal("Deno", {});
-    const client = new Synnax({
-      host: "127.0.0.1",
-      port,
-      ...TEST_CREDENTIALS,
-      retry: FAST_RETRY,
-      onRetry: () => {},
-      onInternalError: () => {},
-    });
-    const err = await client.connect().catch((e: unknown) => e);
-    expect(UntrustedCertificate.matches(err)).toBe(true);
-    expect(err).toHaveProperty(
-      "message",
-      `The certificate of the Core at 127.0.0.1:${port} is not trusted. Start Deno ` +
-        "with --cert, or set DENO_CERT, to the CA certificate that signed it.",
-    );
     await client.close();
   });
 
