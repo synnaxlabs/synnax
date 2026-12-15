@@ -24,11 +24,24 @@ from synnax.channel.retrieve import Retriever
 from synnax.exceptions import ValidationError
 from synnax.framer.adapter import ReadFrameAdapter, WriteFrameAdapter
 from synnax.framer.deleter import Deleter
-from synnax.framer.frame import CrudeFrame, Frame, FramePayload, K, is_dataframe
+from synnax.framer.frame import (
+    CrudeFrame,
+    Frame,
+    FramePayload,
+    K,
+    columns_of,
+    is_dataframe,
+)
 from synnax.framer.iterator import AUTO_SPAN, AsyncIterator, Iterator
 from synnax.framer.reader import Reader
 from synnax.framer.streamer import AsyncStreamer, Streamer
-from synnax.framer.writer import CrudeWriterMode, Writer, WriterMode
+from synnax.framer.writer import (
+    AsyncWriter,
+    CrudeWriterMode,
+    Writer,
+    WriterMode,
+    open_config,
+)
 from synnax.telem import (
     CrudeSeries,
     CrudeTimeSpan,
@@ -183,6 +196,58 @@ class Client:
             auto_index=auto_index,
         )
 
+    async def open_async_writer(
+        self,
+        start: CrudeTimestamp | None = None,
+        channels: channel.Params | None = None,
+        *,
+        authorities: CrudeAuthority | list[CrudeAuthority] = Authority.ABSOLUTE,
+        name: str = "",
+        group: int = 0,
+        strict: bool = False,
+        suppress_warnings: bool = True,
+        mode: CrudeWriterMode = WriterMode.PERSIST_STREAM,
+        err_on_unauthorized: bool = False,
+        enable_auto_commit: bool = True,
+        auto_index_persist_interval: TimeSpan = TimeSpan.SECOND,
+        auto_index: bool = False,
+        err_on_extra_chans: bool = True,
+    ) -> AsyncWriter:
+        """Opens a new writer for asyncio code on the given channels. The parameters are
+        those of open_writer.
+
+        :returns: An AsyncWriter on the given channels. See the AsyncWriter
+            documentation for more.
+        """
+        if channels is None:
+            raise ValidationError("open_async_writer requires channels")
+        adapter = WriteFrameAdapter(
+            retriever=self._channels,
+            err_on_extra_chans=err_on_extra_chans,
+            strict_data_types=strict,
+            suppress_warnings=suppress_warnings,
+        )
+        # The channel retrieve is a blocking request, so it runs off the event loop.
+        await asyncio.to_thread(adapter.update, channels)
+        w = AsyncWriter(
+            client=self._async_client, adapter=adapter, registry=self._registry
+        )
+        await w._open(
+            open_config(
+                keys=adapter.keys,
+                start=start,
+                name=name,
+                group=group,
+                authorities=authorities,
+                mode=mode,
+                err_on_unauthorized=err_on_unauthorized,
+                enable_auto_commit=enable_auto_commit,
+                auto_index_persist_interval=auto_index_persist_interval,
+                auto_index=auto_index,
+            )
+        )
+        return w
+
     @deprecate_positional("chunk_size", "reduction")
     def open_iterator(
         self,
@@ -290,20 +355,9 @@ class Client:
         *,
         strict: bool = False,
     ) -> None:
-        parsed_channels: channel.Params
-        if isinstance(channels, Mapping):
-            parsed_channels = list(channels.keys())
-        elif isinstance(channels, Frame):
-            parsed_channels = channels.channels
-        elif isinstance(channels, FramePayload):
-            parsed_channels = channels.keys
-        elif is_dataframe(channels):
-            parsed_channels = list(channels.columns)
-        else:
-            parsed_channels = channels
         with self.open_writer(
             start=start,
-            channels=parsed_channels,
+            channels=columns_of(channels),
             strict=strict,
             mode=WriterMode.PERSIST,
             err_on_unauthorized=True,

@@ -19,7 +19,14 @@ import synnax.channel.payload as channel
 from synnax.channel.retrieve import Retriever
 from synnax.exceptions import NotFoundError, PathError, ValidationError
 from synnax.framer.codec import Codec
-from synnax.framer.frame import CrudeFrame, Frame, FramePayload, K, is_dataframe
+from synnax.framer.frame import (
+    CrudeFrame,
+    Frame,
+    FramePayload,
+    K,
+    columns_of,
+    is_dataframe,
+)
 from synnax.telem import (
     CrudeSeries,
     DataType,
@@ -255,6 +262,22 @@ class WriteFrameAdapter:
     @property
     def keys(self) -> list[channel.Key]:
         return self._keys
+
+    def is_cached(self, channels_or_data: channel.Params | CrudeFrame[K]) -> bool:
+        """Returns False when an adapt of channels_or_data blocks on the Core to
+        retrieve a channel.
+        """
+        columns = columns_of(channels_or_data)
+        if isinstance(columns, (str, channel.Key, channel.Payload)):
+            columns = [columns]
+        unknown = [c for c in columns if isinstance(c, str) and c not in self._adapter]
+        if len(unknown) == 0:
+            return True
+        # Only the columns of a frame can name channels that the writer leaves out.
+        return (
+            isinstance(channels_or_data, (Frame, FramePayload))
+            or is_dataframe(channels_or_data)
+        ) and self._extra.issuperset(unknown)
 
     def _adapt_to_key(self, ch: channel.Payload | channel.Key | str) -> channel.Key:
         if isinstance(ch, channel.Key):

@@ -8,7 +8,9 @@
 #  included in the file licenses/APL.txt.
 
 import asyncio
-from collections.abc import Callable
+import json
+from collections.abc import AsyncGenerator, Callable
+from contextlib import asynccontextmanager, suppress
 from types import MappingProxyType
 from typing import Any
 
@@ -16,21 +18,38 @@ import numpy as np
 import pandas as pd
 import pytest
 from pydantic import BaseModel
+from websockets.asyncio.server import ServerConnection, serve
+from websockets.exceptions import ConnectionClosed
 
 import synnax as sy
-from freighter import EOF, Middleware, Stream
+from freighter import (
+    EOF,
+    URL,
+    AsyncWebsocketClient,
+    Middleware,
+    Stream,
+    WebsocketClient,
+)
 from freighter.mock import MockUnaryClient
 from synnax.channel.retrieve import Retriever
 from synnax.exceptions import create_registry
 from synnax.framer.adapter import WriteFrameAdapter
+from synnax.framer.codec import (
+    HIGH_PERF_SPECIAL_CHAR,
+    LOW_PERF_SPECIAL_CHAR,
+    Codec as FrameCodec,
+)
 from synnax.framer.frame import FramePayload
 from synnax.framer.writer import (
+    AsyncWriter,
     Writer,
     WriterCommand,
 )
 from tests.channel import RetrieveCounter, create_indexed
-from x.codec import Codec
-from x.exceptions import ExceptionPayload
+from tests.framer import SlowUnaryClient, framer_client
+from tests.loop import ticks_while
+from x.codec import Codec, JSONCodec
+from x.exceptions import ExceptionPayload, Registry
 from x.strings import random_name
 from x.telem import CrudeSeries, seconds_linspace
 
@@ -891,6 +910,387 @@ class TestWriter:
         samples = ["line1\nline2", "no newline"]
         f = _write_variable(client, sy.DataType.STRING, samples)
         assert list(f) == ["line1\nline2", "no newline"]
+
+
+async def _write_one(w: AsyncWriter, idx: sy.Channel, data: sy.Channel) -> None:
+    await w.write({idx.key: 1 * sy.TimeSpan.SECOND, data.key: 1.5})
+
+
+@pytest.mark.framer
+@pytest.mark.writer
+@pytest.mark.asyncio
+class TestAsyncWriter:
+    async def test_write_formats(
+        self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
+    ) -> None:
+        """Should store the samples of each form of write."""
+        idx, data = indexed_pair
+        stamps = [i * sy.TimeSpan.SECOND for i in range(1, 5)]
+        async with await client.open_async_writer(
+            stamps[0], [idx.key, data.key], enable_auto_commit=False
+        ) as w:
+            await w.write({idx.name: stamps[0], data.name: 1.0})
+            await w.write([idx.key, data.key], [stamps[1], 2.0])
+            await w.write(pd.DataFrame({idx.key: [stamps[2]], data.key: [3.0]}))
+            await w.write(
+                sy.Frame(
+                    [idx.name, data.name],
+                    [sy.Series(seconds_linspace(4, count=1)), sy.Series([4.0])],
+                )
+            )
+            result = await w.commit_result()
+            assert result.authorized
+            assert result.end == stamps[3].nanoseconds + 1
+        assert list(client.read(sy.TimeRange.MAX, data.key)) == [1, 2, 3, 4]
+
+    async def test_set_authority(
+        self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
+    ) -> None:
+        """Should take and give back control with each form of set_authority."""
+        idx, data = indexed_pair
+        async with (
+            await client.open_async_writer(
+                sy.TimeSpan.SECOND,
+                indexed_pair,
+                authorities=100,
+                enable_auto_commit=False,
+            ) as w,
+            await client.open_async_writer(
+                sy.TimeSpan.SECOND, indexed_pair, authorities=200
+            ),
+        ):
+            await _write_one(w, idx, data)
+            assert not (await w.commit_result()).authorized
+            await w.set_authority(255)
+            await _write_one(w, idx, data)
+            assert (await w.commit_result()).authorized
+            await w.set_authority(data.name, authority=100)
+            await w.set_authority({idx.key: 100})
+
+    async def test_rejected_write(
+        self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
+    ) -> None:
+        """Should raise the error of the Core on a later call and on close."""
+        idx, data = indexed_pair
+        w = await client.open_async_writer(sy.TimeSpan.SECOND, indexed_pair)
+        await w.write({idx.key: 5 * sy.TimeSpan.SECOND, data.key: 1.0})
+        await _write_one(w, idx, data)
+        with pytest.raises(sy.ValidationError, match="must not be before"):
+            await w.commit()
+        with pytest.raises(sy.ValidationError, match="must not be before"):
+            await w.close()
+
+    async def test_err_on_unauthorized(
+        self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
+    ) -> None:
+        """Should fail to open when another writer controls a channel."""
+        async with await client.open_async_writer(sy.TimeSpan.SECOND, indexed_pair):
+            with pytest.raises(sy.UnauthorizedError):
+                await client.open_async_writer(
+                    sy.TimeSpan.SECOND, indexed_pair, err_on_unauthorized=True
+                )
+
+
+class _WriterServer:
+    """Answers a writer on channel 1 as the Core does. It rejects a write of a negative
+    sample.
+    """
+
+    def __init__(self, delay: float) -> None:
+        self._delay = delay
+        self._codec = FrameCodec()
+        self._codec.update(keys=[1], data_types=[sy.DataType.FLOAT64])
+        self.written: list[float] = []
+        self.commands: list[dict[str, Any]] = []
+        self.rejected = asyncio.Event()
+        self.closed = asyncio.Event()
+
+    async def handle(self, ws: ServerConnection) -> None:
+        # A writer that failed closes the connection without reading the close reply.
+        with suppress(ConnectionClosed):
+            await self._serve(ws)
+        await ws.wait_closed()
+        self.closed.set()
+
+    async def _serve(self, ws: ServerConnection) -> None:
+        await self._send(ws, {"type": "open"})
+        async for msg in ws:
+            assert isinstance(msg, bytes)
+            if msg[0] == HIGH_PERF_SPECIAL_CHAR:
+                frame = self._codec.decode(msg, offset=1)
+                values = frame.series[0].to_numpy().tolist()
+                self.written.extend(values)
+                if min(values) < 0:
+                    await self._reply(ws, 1, error="negative sample")
+                    self.rejected.set()
+                continue
+            req = json.loads(msg[1:])
+            if req["type"] == "close":
+                await self._send(ws, {"type": "close", "payload": self._response(0)})
+                break
+            payload = req["payload"]
+            self.commands.append(payload)
+            if payload["command"] != 0:
+                await asyncio.sleep(self._delay)
+            await self._reply(ws, payload["command"])
+
+    async def _reply(
+        self, ws: ServerConnection, command: int, *, error: str | None = None
+    ) -> None:
+        payload = self._response(command, error)
+        await self._send(ws, {"type": "data", "payload": payload})
+
+    def _response(self, command: int, error: str | None = None) -> dict[str, Any]:
+        return {
+            "command": command,
+            "end": len(self.written),
+            "err": {"type": "nil" if error is None else "unknown", "data": error},
+            "authorized": True,
+        }
+
+    async def _send(self, ws: ServerConnection, msg: dict[str, Any]) -> None:
+        await ws.send(bytes([LOW_PERF_SPECIAL_CHAR]) + json.dumps(msg).encode())
+
+
+@asynccontextmanager
+async def _serve_writer(
+    *, delay: float = 0
+) -> AsyncGenerator[tuple[sy.framer.Client, _WriterServer]]:
+    handler = _WriterServer(delay)
+    async with serve(handler.handle, "127.0.0.1", 0) as server:
+        url = URL(host="127.0.0.1", port=next(iter(server.sockets)).getsockname()[1])
+        yield (
+            framer_client(
+                stream_client=WebsocketClient(
+                    encoder=JSONCodec(), registry=Registry(), base_url=url
+                ),
+                async_client=AsyncWebsocketClient(
+                    encoder=JSONCodec(), registry=Registry(), base_url=url
+                ),
+                unary=SlowUnaryClient(),
+            ),
+            handler,
+        )
+
+
+@pytest.mark.framer
+@pytest.mark.writer
+@pytest.mark.asyncio
+class TestAsyncWriterLoop:
+    """Specs that need no Core."""
+
+    async def test_open_without_channels(self) -> None:
+        """Should refuse to open with no channels."""
+        async with _serve_writer() as (client, _):
+            with pytest.raises(sy.ValidationError, match="requires channels"):
+                await client.open_async_writer()
+
+    async def test_slow_channel_retrieve(self) -> None:
+        """Should keep the event loop running while the open, a write, and a
+        set_authority retrieve a channel, and retrieve a name once."""
+        async with _serve_writer() as (client, server):
+            w, ticks = await ticks_while(client.open_async_writer(channels=1))
+            assert ticks > 10
+            _, ticks = await ticks_while(w.write("slow", 1.0))
+            assert ticks > 10
+            async with asyncio.timeout(0.5):
+                await w.write("slow", 2.0)
+                await w.set_authority("slow", authority=5)
+            _, ticks = await ticks_while(w.set_authority({"other": 6}))
+            assert ticks > 10
+            await w.close()
+        assert server.written == [1, 2]
+        configs = [c["config"] for c in server.commands[1:]]
+        assert [(c["keys"], c["authorities"]) for c in configs] == [
+            ([1], [5]),
+            ([1], [6]),
+        ]
+
+    async def test_slow_reply(self) -> None:
+        """Should keep the event loop running while the Core commits."""
+        async with (
+            _serve_writer(delay=0.5) as (client, _),
+            await client.open_async_writer(channels=1) as w,
+        ):
+            await w.write(1, [1.0, 2.0])
+            end, ticks = await ticks_while(w.commit())
+        assert end == 2
+        assert ticks > 10
+
+    async def test_strict(self) -> None:
+        """Should refuse samples of another data type, and stay usable."""
+        async with (
+            _serve_writer() as (client, server),
+            await client.open_async_writer(channels=1, strict=True) as w,
+        ):
+            with pytest.raises(sy.ValidationError, match="Data type"):
+                await w.write(1, sy.Series([1], data_type=sy.DataType.INT64))
+            await w.write(1, [1.0])
+            await w.commit()
+        assert server.written == [1]
+
+    async def test_conversion_warning(self) -> None:
+        """Should warn at the line of the caller when a write converts samples."""
+        async with (
+            _serve_writer() as (client, _),
+            await client.open_async_writer(channels=1, suppress_warnings=False) as w,
+        ):
+            with pytest.warns(UserWarning, match="channel expects type") as caught:
+                await w.write(1, sy.Series([1], data_type=sy.DataType.INT64))
+        assert caught[0].filename == __file__
+
+    async def test_rejected_write(self) -> None:
+        """Should raise the error of the Core on the next write, each later call, and
+        close, and free the connection."""
+        async with _serve_writer() as (client, server):
+            w = await client.open_async_writer(channels=1)
+            await w.write(1, [-1.0])
+            await server.rejected.wait()
+            with pytest.raises(Exception, match="negative sample"):
+                # The reply can still be on its way through the socket.
+                async with asyncio.timeout(5):
+                    while True:
+                        await w.write(1, [1.0])
+            for call in (w.commit, w.close, w.close):
+                with pytest.raises(Exception, match="negative sample"):
+                    await call()
+            async with asyncio.timeout(5):
+                await server.closed.wait()
+
+    async def test_close_raises_rejected_write(self) -> None:
+        """Should raise an error that no call has read yet when the context ends."""
+        async with _serve_writer() as (client, _):
+            with pytest.raises(Exception, match="negative sample"):
+                async with await client.open_async_writer(channels=1) as w:
+                    await w.write(1, [-1.0])
+
+    async def test_exception_in_context(self) -> None:
+        """Should close the writer and raise the exception of the caller."""
+        async with _serve_writer() as (client, server):
+            with pytest.raises(KeyError):
+                async with await client.open_async_writer(channels=1) as w:
+                    raise KeyError
+            async with asyncio.timeout(5):
+                await server.closed.wait()
+            await w.close()
+            for call in (w.commit(), w.write(1, 1.0), w.set_authority(1)):
+                with pytest.raises(sy.WriterClosed):
+                    await call
+
+    @pytest.mark.parametrize("command", ["commit", "commit_result", "set_authority"])
+    async def test_canceled_call(self, command: str) -> None:
+        """Should refuse each call after a canceled one that has a reply, and still
+        close."""
+        async with _serve_writer(delay=0.5) as (client, server):
+            w = await client.open_async_writer(channels=1)
+            with pytest.raises(TimeoutError):
+                async with asyncio.timeout(0.05):
+                    await (
+                        w.set_authority(1)
+                        if command == "set_authority"
+                        else getattr(w, command)()
+                    )
+            for call in (w.commit(), w.write(1, 1.0), w.set_authority(1)):
+                with pytest.raises(RuntimeError, match="has not finished"):
+                    await call
+            async with asyncio.timeout(5):
+                await w.close()
+                await server.closed.wait()
+
+    async def test_canceled_write(self) -> None:
+        """Should stay usable after a write that is canceled at each of its waits."""
+        async with (
+            _serve_writer() as (client, server),
+            await client.open_async_writer(channels=1) as w,
+        ):
+            retrieving = asyncio.create_task(w.write("slow", 1.0))
+            await asyncio.sleep(0.05)
+            reading = asyncio.create_task(w.write(1, 2.0))
+            retrieving.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await retrieving
+            with pytest.raises(RuntimeError, match="has not finished"):
+                await reading
+            sent = asyncio.create_task(w.write(1, 3.0))
+            await asyncio.sleep(0)
+            sent.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await sent
+            await w.write(1, 4.0)
+            await w.commit()
+        assert server.written == [3, 4]
+
+    async def test_concurrent_call(self) -> None:
+        """Should refuse a call while another one runs, and finish the first."""
+        async with (
+            _serve_writer(delay=0.2) as (client, server),
+            await client.open_async_writer(channels=1) as w,
+        ):
+            await w.write(1, 1.0)
+            first = asyncio.create_task(w.commit())
+            await asyncio.sleep(0.05)
+            with pytest.raises(RuntimeError, match="has not finished"):
+                await w.write(1, 2.0)
+            assert await first == 1
+            await w.write(1, 3.0)
+        assert server.written == [1, 3]
+
+    @pytest.mark.parametrize("cancel", [False, True])
+    @pytest.mark.parametrize("command", ["commit", "set_authority"])
+    async def test_close_during_call(self, command: str, *, cancel: bool) -> None:
+        """Should free the connection when close runs while another task waits in a
+        call, also right after a cancel of that task."""
+        async with _serve_writer(delay=0.2) as (client, server):
+            w = await client.open_async_writer(channels=1)
+            waiting: asyncio.Task[object] = asyncio.create_task(
+                w.commit() if command == "commit" else w.set_authority(1)
+            )
+            await asyncio.sleep(0.05)
+            if cancel:
+                waiting.cancel()
+            async with asyncio.timeout(5):
+                closing = asyncio.create_task(w.close())
+                await asyncio.sleep(0)
+                with pytest.raises(sy.WriterClosed):
+                    await w.write(1, 1.0)
+                await closing
+                await server.closed.wait()
+            if cancel:
+                with pytest.raises(asyncio.CancelledError):
+                    await waiting
+            else:
+                await waiting
+            await w.close()
+
+    async def test_close_during_retrieve(self) -> None:
+        """Should raise the error of an earlier write from a close that runs while a
+        write retrieves a channel, and refuse that write."""
+        async with _serve_writer() as (client, server):
+            w = await client.open_async_writer(channels=1)
+            await w.write(1, [-1.0])
+            retrieving = asyncio.create_task(w.write("slow", 1.0))
+            await asyncio.sleep(0.05)
+            with pytest.raises(Exception, match="negative sample"):
+                await w.close()
+            with pytest.raises(Exception, match="negative sample"):
+                await retrieving
+        assert server.written == [-1]
+
+    async def test_canceled_close(self) -> None:
+        """Should free the connection, and fail the waiting call, when the close is
+        canceled."""
+        async with _serve_writer(delay=1) as (client, server):
+            w = await client.open_async_writer(channels=1)
+            waiting = asyncio.create_task(w.commit())
+            await asyncio.sleep(0.05)
+            with pytest.raises(TimeoutError):
+                async with asyncio.timeout(0.1):
+                    await w.close()
+            async with asyncio.timeout(5):
+                with pytest.raises(sy.WriterClosed):
+                    await waiting
+                await server.closed.wait()
+            await w.close()
 
 
 class _End:
