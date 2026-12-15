@@ -206,8 +206,8 @@ const liveBuffer = 1024
 // errBehind means a stream fell behind its live samples and must read from storage.
 var errBehind = errors.New("fell behind the live samples")
 
-// ErrStopped is the error of an Upload that Stop ended.
-var ErrStopped = errors.New("the engine stopped")
+// errStopped is the error of an Upload that Stop ended.
+var errStopped = errors.New("the engine stopped")
 
 // Engine sends the samples of a fixed set of channels to one Sift asset. An Engine is
 // not safe for concurrent use, except that SetRun, UpdateRun, and Stop may run
@@ -315,7 +315,7 @@ func (e *Engine) Stop() {
 	defer e.reading.Unlock()
 	e.reading.stopped = true
 	if e.reading.end != nil {
-		e.reading.end(ErrStopped)
+		e.reading.end(errStopped)
 	}
 }
 
@@ -325,7 +325,7 @@ func (e *Engine) stopped() bool {
 	return e.reading.stopped
 }
 
-// untilStop returns a child of ctx that Stop ends with ErrStopped. The caller must end
+// untilStop returns a child of ctx that Stop ends with errStopped. The caller must end
 // the child before the next untilStop.
 func (e *Engine) untilStop(
 	ctx context.Context,
@@ -334,7 +334,7 @@ func (e *Engine) untilStop(
 	e.reading.Lock()
 	defer e.reading.Unlock()
 	if e.reading.stopped {
-		end(ErrStopped)
+		end(errStopped)
 	}
 	e.reading.end = end
 	return ctx, end
@@ -344,9 +344,10 @@ func (e *Engine) untilStop(
 // or at the start of tr when from has none. Upload returns nil once Sift confirms
 // every sample, and retries temporary failures from the last confirmed positions.
 //
-// After Stop, Upload waits for Sift to confirm what it sent, and returns ErrStopped, or
-// the error that kept Sift from confirming. When ctx ends, Upload ends at once and
-// returns ctx.Err().
+// After Stop, Upload waits for Sift to confirm what it sent, then returns an error,
+// which
+// is the one that kept Sift from confirming, if any. When ctx ends, Upload ends at once
+// and returns ctx.Err().
 func (e *Engine) Upload(ctx context.Context, tr telem.TimeRange, from Positions) error {
 	p := e.newProgress(e.positions(from, tr.Start), nil)
 	return e.retry(ctx, p, func(ctx context.Context, r *reader) error {
@@ -378,7 +379,7 @@ func (e *Engine) Stream(
 			return r.stream(ctx, l)
 		})
 	}
-	err = errors.Combine(errors.Skip(err, ErrStopped), l.close())
+	err = errors.Combine(errors.Skip(err, errStopped), l.close())
 	p.merge(l.take())
 	// An attempt that failed, or a stop between attempts, leaves marks unreported.
 	return errors.Combine(err, e.report(ctx, p))
@@ -390,11 +391,11 @@ func (e *Engine) openLive(ctx context.Context, l *live) error {
 	return stopError(ctx, l.open(ctx))
 }
 
-// stopError returns ErrStopped when err is not nil and Stop ended ctx, and err
+// stopError returns errStopped when err is not nil and Stop ended ctx, and err
 // otherwise.
 func stopError(ctx context.Context, err error) error {
-	if err != nil && errors.Is(context.Cause(ctx), ErrStopped) {
-		return ErrStopped
+	if err != nil && errors.Is(context.Cause(ctx), errStopped) {
+		return errStopped
 	}
 	return err
 }
@@ -514,7 +515,7 @@ func (e *Engine) retry(
 			return ctx.Err()
 		}
 		if e.stopped() {
-			return ErrStopped
+			return errStopped
 		}
 		return err
 	}
