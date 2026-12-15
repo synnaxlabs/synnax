@@ -244,7 +244,7 @@ var _ = Describe("Driver", func() {
 					Where(rack.And(rack.MatchEmbedded(true), rack.MatchNames("Node 1"))).
 					Entry(&r).
 					Exec(ctx, db)).To(Succeed())
-				Expect(r.Integrations).To(Equal([]string{"arc", "opc"}))
+				Expect(r.Integrations).To(Equal([]rack.Integration{"arc", "opc"}))
 			},
 		)
 
@@ -295,7 +295,7 @@ var _ = Describe("Driver", func() {
 					Where(rack.And(rack.MatchEmbedded(true), rack.MatchNames("Node 1"))).
 					Entry(&r).
 					Exec(ctx, db)).To(Succeed())
-				Expect(r.Integrations).To(Equal([]string{"arc", "ni", "opc"}))
+				Expect(r.Integrations).To(Equal([]rack.Integration{"arc", "ni", "opc"}))
 			},
 		)
 
@@ -3835,17 +3835,12 @@ var _ = Describe("Driver", func() {
 						t task.Task,
 					) (driver.Task, error) {
 						if t.Key == scanKey.Load() {
-							return driver.NewScanTask(deviceScanTaskConfig{
-								Channel: channelSvc,
-								Scanner: scanner,
-								DB:      db,
-								Status:  statusSvc,
-								Resources: newDeviceResources(
-									db,
-									deviceSvc,
-									"make-"+uuid.New().String(),
-									t.Rack,
-								),
+							return driver.NewScanTask(brokerScanTaskConfig{
+								Channel:            channelSvc,
+								Scanner:            scanner,
+								DB:                 db,
+								Status:             statusSvc,
+								Resources:          newBrokerResources(t.Rack),
 								ReachableMessage:   "Broker connected",
 								UnreachableMessage: "Failed to reach broker",
 								Task:               t,

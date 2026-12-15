@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { rack } from "@synnaxlabs/client";
 import type { Icon } from "@synnaxlabs/lyra/icon";
 
 import type { Selector } from "@/platform/selector";
@@ -18,7 +19,7 @@ export interface Integration {
    * The first word of each of its task types, such as "opc". A rack runs the tasks
    * only when it lists this name in its integrations.
    */
-  prefix: string;
+  prefix: rack.Integration;
   /** The display name, such as "OPC UA". */
   name: string;
   icon: Icon.ReactElement;

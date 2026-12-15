@@ -154,3 +154,10 @@ export const toString = <Details extends z.ZodType = z.ZodNever>(
   }
   return parts.join("\n\n");
 };
+
+/**
+ * Marks text as code in a status description, so the description shows it as code.
+ * Text that holds a backtick or a line break cannot be marked, so it stays plain.
+ */
+export const inlineCode = (text: string): string =>
+  text === "" || /[`\n]/.test(text) ? text : `\`${text}\``;

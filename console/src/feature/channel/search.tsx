@@ -31,8 +31,8 @@ const useChannel = (item: resource.Resource): channel.Channel | undefined =>
   PChannel.useResult({ key: Number(item.id.key) }).data;
 
 /**
- * Enter plots the channel, or logs one that only a log shows, in the plot or log that
- * has focus when it fits. Cmd+Enter always makes a new one.
+ * Enter adds the channel to a focused log the user can edit, or to a focused plot that
+ * fits it. Otherwise Enter plots or logs it, as Cmd+Enter always does.
  */
 const useActions = (item: resource.Resource): Palette.Action[] => {
   const ch = useChannel(item);
@@ -46,12 +46,15 @@ const useActions = (item: resource.Resource): Palette.Action[] => {
   };
   const rename = Search.useRenameAction(item, planRename, "Channel", Number);
   const canUpdate = Access.useUpdateGranted(item.id);
+  const focusedEditable = Access.useUpdateGranted(focused ?? item.id);
   const log = ch != null && Open.opensInLog(ch.payload);
   const noun = log ? "log" : "plot";
-  const fits = focused?.type === (log ? "log" : "lineplot");
+  let target: string | undefined;
+  if (focused?.type === "log" && focusedEditable) target = "log";
+  else if (focused?.type === "lineplot" && !log) target = "plot";
   const enter: Palette.Action = {
     slot: "enter",
-    label: fits ? `Add to ${noun}` : log ? "Log" : "Plot",
+    label: target != null ? `Add to ${target}` : log ? "Log" : "Plot",
     onClick: () => open(item),
   };
   const beside: Palette.Action = {

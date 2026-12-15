@@ -2565,7 +2565,7 @@ var _ = Describe("Text", func() {
 		)
 
 		It(
-			"Should reject a write-channel alias as an input value",
+			"Should sample a write-channel alias that gives the value of an input",
 			func(ctx SpecContext) {
 				resolver := append([]symbol.Symbol{
 					{
@@ -2588,14 +2588,11 @@ var _ = Describe("Text", func() {
 			inline stage {
 			    inline main
 			}`
-				parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-				_, diagnostics := text.Analyze(
-					ctx,
-					parsedText,
-					NewRoot(nil, resolver...),
+				inter := mustAnalyze(ctx, source, resolver...)
+				tag := MustBeOk(
+					findNodeByKey(inter.Nodes, "my_func_0").Inputs.Get("tag"),
 				)
-				Expect(diagnostics.Ok()).To(BeFalse())
-				Expect(diagnostics.String()).To(ContainSubstring("cannot be a channel"))
+				Expect(tag.Type.Kind).To(Equal(types.KindVarRef))
 			},
 		)
 
@@ -2818,7 +2815,74 @@ var _ = Describe("Text", func() {
 			},
 		)
 
-		It("Should reject a channel alias as an input value", func(ctx SpecContext) {
+		It("Should sample a channel that gives the value of an input", func(
+			ctx SpecContext,
+		) {
+			source := `
+			func half(x i64) i64 {
+				return x / 2
+			}
+			half(count_ch) -> out_ch`
+			inter := mustAnalyze(ctx, source, varResolver...)
+			x := MustBeOk(findNodeByKey(inter.Nodes, "half_0").Inputs.Get("x"))
+			Expect(x.Type.Kind).To(Equal(types.KindVarRef))
+			arg := findNodeByKey(inter.Nodes, x.Type.Name)
+			Expect(arg.Type).To(HavePrefix("expression_"))
+			reader := nodeReading(inter, 901)
+			Expect(hasEdge(inter, reader, "half_0")).To(BeTrue(),
+				"the channel must fire the function")
+			Expect(hasEdge(inter, reader, arg.Key)).To(BeTrue(),
+				"the channel must fire the read of its value")
+		})
+
+		It("Should sample a channel after a trigger as the value of an input", func(
+			ctx SpecContext,
+		) {
+			source := `
+			func my_func(tag i64) {n u8} i64 {
+				return tag
+			}
+			flag_ch -> my_func(count_ch) -> out_ch`
+			inter := mustAnalyze(ctx, source, varResolver...)
+			tag := MustBeOk(findNodeByKey(inter.Nodes, "my_func_0").Inputs.Get("tag"))
+			Expect(tag.Type.Kind).To(Equal(types.KindVarRef))
+			arg := findNodeByKey(inter.Nodes, tag.Type.Name)
+			Expect(hasEdge(inter, nodeReading(inter, 903), arg.Key)).To(BeTrue(),
+				"the trigger must fire the read of the channel")
+		})
+
+		DescribeTable("Should read a call that starts a flow as its expression",
+			func(ctx SpecContext, fn, call string) {
+				bare := mustAnalyze(ctx, fn+call+" -> out_ch", varResolver...)
+				wrapped := mustAnalyze(ctx, fn+"("+call+") -> out_ch", varResolver...)
+				Expect(bare.Nodes).To(Equal(wrapped.Nodes))
+				Expect(bare.Edges).To(Equal(wrapped.Edges))
+			},
+			Entry("of a func with triggers only",
+				"func sum() {a i64, b i64} i64 {\nreturn a + b\n}\n",
+				"sum(count_ch, sink_ch)"),
+			Entry("of a func with an input and a trigger",
+				"func scale(k i64) {v i64} i64 {\nreturn v * k\n}\n",
+				"scale(2, count_ch)"),
+			Entry("of a builtin", "", "len(count_ch)"),
+		)
+
+		It("Should keep the first trigger for the node before a call", func(
+			ctx SpecContext,
+		) {
+			source := `
+			func sum() {a i64, b i64} i64 {
+				return a + b
+			}
+			flag_ch -> sum(count_ch, sink_ch) -> out_ch`
+			parsed := MustSucceed(text.Parse(text.Text{Raw: source}))
+			_, diagnostics := text.Analyze(ctx, parsed, NewRoot(nil, varResolver...))
+			Expect(diagnostics.String()).To(ContainSubstring("too many arguments"))
+		})
+
+		It("Should sample a channel alias that gives the value of an input", func(
+			ctx SpecContext,
+		) {
 			source := `
 			func my_func(tag i64) {n u8} i64 {
 				return tag
@@ -2832,14 +2896,9 @@ var _ = Describe("Text", func() {
 			inline stage {
 			    inline main
 			}`
-			parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-			_, diagnostics := text.Analyze(
-				ctx,
-				parsedText,
-				NewRoot(nil, varResolver...),
-			)
-			Expect(diagnostics.Ok()).To(BeFalse())
-			Expect(diagnostics.String()).To(ContainSubstring("cannot be a channel"))
+			inter := mustAnalyze(ctx, source, varResolver...)
+			tag := MustBeOk(findNodeByKey(inter.Nodes, "my_func_0").Inputs.Get("tag"))
+			Expect(tag.Type.Kind).To(Equal(types.KindVarRef))
 		})
 
 		DescribeTable(
@@ -11162,11 +11221,11 @@ var _ = Describe("Sequences and stages with parameters", func() {
 		}
 		sequence main(src chan f64, out chan f64) {
 			stage run {
-				pressure -> scale(k=src) -> out
+				pressure -> scale(k=nope) -> out
 			}
 		}
 	`
-		faultyMessage = "input value for 'k' cannot be a channel"
+		faultyMessage = "undefined symbol: nope"
 	)
 	analyze := func(ctx SpecContext, source string) ir.IR {
 		GinkgoHelper()
@@ -11352,7 +11411,7 @@ var _ = Describe("Sequences and stages with parameters", func() {
 				return v * k
 			}
 			stage hold(src chan f64, out chan f64) {
-				pressure -> scale(k=src) -> out
+				pressure -> scale(k=nope) -> out
 			}
 		`, faultyMessage),
 		Entry("with no call, for a target with no steps", `
