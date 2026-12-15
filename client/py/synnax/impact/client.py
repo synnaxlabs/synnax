@@ -12,10 +12,10 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-from freighter import FileTransport, UnaryClient
+from freighter import FileTransport, HTTPStatusError, UnaryClient
 from synnax import group as group_, resource
 from synnax.channel import types_gen as channel
-from synnax.exceptions import ValidationError
+from synnax.exceptions import TooLargeError, ValidationError
 from synnax.impact.types_gen import (
     ApplyRequest,
     Change,
@@ -58,6 +58,13 @@ class Pick(BaseModel):
 MAX_IMPORT_PICKS = 2_000
 """The most picks that the plan or apply of an import takes. The picks of an import go
 in the URL of its upload, and the Core takes at most 100 kB of request headers."""
+
+MAX_IMPORT_SIZE = 4 << 20
+"""The largest file in bytes that the plan or apply of an import sends. The file is the
+whole body of the request, and the Core takes the body that RequestSizeLimit of
+freighter's HTTP router (freighter/go/http/router.go) allows: 4 MiB by default."""
+
+_PAYLOAD_TOO_LARGE = 413
 
 
 class ImportChange(BaseModel):
@@ -164,17 +171,24 @@ def _import_picks(picks: list[Pick] | None) -> dict[str, Effect]:
     return _wire_picks(picks)
 
 
-def _response_type(
-    change: Change,
-) -> (
-    type[DeleteResponse]
-    | type[DeleteGroupsResponse]
-    | type[UngroupGroupsResponse]
-    | type[MoveChannelsResponse]
-    | type[RenameChannelResponse]
-    | type[RenameGroupResponse]
-    | type[MoveGroupsResponse]
-):
+def _too_large(size: int) -> str:
+    return (
+        f"the file has {size:,} bytes, and an import takes at most {MAX_IMPORT_SIZE:,}"
+    )
+
+
+type _Response = (
+    DeleteResponse
+    | DeleteGroupsResponse
+    | UngroupGroupsResponse
+    | MoveChannelsResponse
+    | RenameChannelResponse
+    | RenameGroupResponse
+    | MoveGroupsResponse
+)
+
+
+def _response_type(change: Change) -> type[_Response]:
     """Returns the type of the response to change."""
     if isinstance(change, DeleteGroupsChange):
         return DeleteGroupsResponse
@@ -212,8 +226,10 @@ class Client:
         """Returns the plan of every record that change touches with the picks, and the
         token that apply checks. A delete pick on a channel adds the records that hold
         it. Writes nothing. Raises ValidationError when two picks name one record, or
-        an import has more than MAX_IMPORT_PICKS picks, and AccessDenied, which names
-        no record, when the plan holds a record that the caller cannot retrieve.
+        an import has more than MAX_IMPORT_PICKS picks, TooLargeError when the file of
+        an import is larger than MAX_IMPORT_SIZE or the Core takes no request this
+        large, and AccessDenied, which names no record, when the plan holds a record
+        that the caller cannot retrieve.
         """
         if isinstance(change, ImportChange):
             params = ImportPlanParams(
@@ -224,7 +240,7 @@ class Client:
             )
             return self._upload("/impact/import/plan", change.file, params)
         req = PlanRequest(change=change, picks=_wire_picks(picks))
-        return self._client.send("/impact/plan", req, _response_type(change)).plan
+        return self._send("/impact/plan", req, _response_type(change))
 
     def apply(
         self,
@@ -236,9 +252,10 @@ class Client:
         """Carries out change with the picks and returns the plan of the entries that
         it applied. With a token, it raises PlanChangedError before any write when the
         plan is no longer the one that the token names. Raises ValidationError when two
-        picks name one record, or an import has more than MAX_IMPORT_PICKS picks, and
-        AccessDenied, which names no record, with no write when the plan holds a record
-        that the caller cannot retrieve.
+        picks name one record, or an import has more than MAX_IMPORT_PICKS picks,
+        TooLargeError when the file of an import is larger than MAX_IMPORT_SIZE or the
+        Core takes no request this large, and AccessDenied, which names no record, with
+        no write when the plan holds a record that the caller cannot retrieve.
         """
         if isinstance(change, ImportChange):
             params = ImportApplyParams(
@@ -250,13 +267,39 @@ class Client:
             )
             return self._upload("/impact/import/apply", change.file, params)
         req = ApplyRequest(change=change, token=token, picks=_wire_picks(picks))
-        return self._client.send("/impact/apply", req, _response_type(change)).plan
+        return self._send("/impact/apply", req, _response_type(change))
+
+    def _send(
+        self,
+        target: str,
+        req: PlanRequest | ApplyRequest,
+        res_t: type[_Response],
+    ) -> Plan:
+        """Sends req to target and returns the plan of the response."""
+        try:
+            return self._client.send(target, req, res_t).plan
+        except HTTPStatusError as e:
+            if e.status != _PAYLOAD_TOO_LARGE:
+                raise
+            raise TooLargeError(
+                "the change is larger than the Core takes in one request"
+            ) from e
 
     def _upload(self, target: str, file: FilePath, params: ImportPlanParams) -> Plan:
-        """Uploads file to target with params and returns the plan of the response."""
-        return self._file_transport.upload(
-            target,
-            file,
-            ImportResponse,
-            params=params.model_dump(mode="json", exclude_none=True),
-        ).plan
+        """Uploads file to target with params and returns the plan of the response. It
+        sends no file larger than MAX_IMPORT_SIZE.
+        """
+        size = os.path.getsize(file)
+        if size > MAX_IMPORT_SIZE:
+            raise TooLargeError(_too_large(size))
+        try:
+            return self._file_transport.upload(
+                target,
+                file,
+                ImportResponse,
+                params=params.model_dump(mode="json", exclude_none=True),
+            ).plan
+        except HTTPStatusError as e:
+            if e.status != _PAYLOAD_TOO_LARGE:
+                raise
+            raise TooLargeError(_too_large(size)) from e

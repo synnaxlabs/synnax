@@ -17,6 +17,7 @@ from freighter.context import Context, Role
 from freighter.exceptions import (
     EOF,
     EXCEPTION_PROVIDER,
+    HTTPStatusError,
     Interrupted,
     NoTLS,
     StreamClosed,
@@ -65,6 +66,7 @@ __all__ = [
     "FileTransport",
     "Finalizer",
     "HTTPClient",
+    "HTTPStatusError",
     "Interrupted",
     "KeepAlive",
     "Middleware",

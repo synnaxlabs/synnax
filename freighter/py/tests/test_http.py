@@ -16,6 +16,7 @@ import threading
 import uuid
 import warnings
 from collections.abc import Callable, Generator
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
@@ -120,9 +121,9 @@ class TestReadFailure:
             client.send("/echo", Message(id=1, message="hello"), Message)
 
 
-@pytest.fixture
-def interrupting_server(host: str) -> Generator[tuple[URL, list[int]]]:
-    """A server that answers each request with an interrupted error. The list counts
+@contextmanager
+def _answering(host: str, res: bytes) -> Generator[tuple[URL, list[int]]]:
+    """Serves res for each request once it reads the whole request. The list counts
     the requests it receives."""
     listener = socket.create_server((host, 0))
     # A close does not wake a blocked accept on every OS, so the server polls a stop
@@ -130,12 +131,6 @@ def interrupting_server(host: str) -> Generator[tuple[URL, list[int]]]:
     listener.settimeout(0.1)
     stopped = threading.Event()
     received: list[int] = []
-    body = json.dumps({"type": "freighter.interrupted", "data": "stopped"}).encode()
-    res = (
-        b"HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\n"
-        + f"Content-Length: {len(body)}\r\nConnection: close\r\n\r\n".encode()
-        + body
-    )
 
     def serve() -> None:
         while not stopped.is_set():
@@ -161,6 +156,52 @@ def interrupting_server(host: str) -> Generator[tuple[URL, list[int]]]:
     stopped.set()
     thread.join(5)
     listener.close()
+
+
+@pytest.fixture
+def interrupting_server(host: str) -> Generator[tuple[URL, list[int]]]:
+    """A server that answers each request with an interrupted error. The list counts
+    the requests it receives."""
+    body = json.dumps({"type": "freighter.interrupted", "data": "stopped"}).encode()
+    res = (
+        b"HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\n"
+        + f"Content-Length: {len(body)}\r\nConnection: close\r\n\r\n".encode()
+        + body
+    )
+    with _answering(host, res) as served:
+        yield served
+
+
+@pytest.fixture
+def status_server(host: str, request: pytest.FixtureRequest) -> Generator[URL]:
+    """A server that answers each request with the HTTP status of the param and no
+    body."""
+    status: int = request.param
+    res = f"HTTP/1.1 {status} X\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+    with _answering(host, res.encode()) as (url, _):
+        yield url
+
+
+@pytest.mark.parametrize("status_server", [413, 500], indirect=True)
+class TestStatus:
+    def test_send(self, status_server: URL, request: pytest.FixtureRequest) -> None:
+        """Should raise HTTPStatusError with the status of an answer that holds no
+        error."""
+        client = create_http_client(status_server)
+        with pytest.raises(freighter.HTTPStatusError) as exc:
+            client.send("/echo", Message(id=1, message="hello"), Message)
+        assert exc.value.status == request.node.callspec.params["status_server"]
+
+    def test_upload(
+        self, status_server: URL, request: pytest.FixtureRequest, tmp_path: Path
+    ) -> None:
+        """Should raise HTTPStatusError with the status of an answer to an upload."""
+        client = create_http_client(status_server)
+        path = tmp_path / "file.json"
+        path.write_text("{}", encoding="utf-8")
+        with pytest.raises(freighter.HTTPStatusError) as exc:
+            client.upload("/upload", path, Message)
+        assert exc.value.status == request.node.callspec.params["status_server"]
 
 
 class TestInterrupted:

@@ -7,11 +7,16 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { FileTransport, UnaryClient } from "@synnaxlabs/freighter";
+import {
+  type FileOptions,
+  type FileTransport,
+  HTTPStatusError,
+  type UnaryClient,
+} from "@synnaxlabs/freighter";
 import { caseconv } from "@synnaxlabs/x";
 
 import { channel } from "@/channel";
-import { type PlanChangedError, ValidationError } from "@/errors";
+import { type PlanChangedError, TooLargeError, ValidationError } from "@/errors";
 import type { group } from "@/group";
 import {
   applyRequestZ,
@@ -58,6 +63,35 @@ export interface ApplyOptions extends PlanOptions {
  * in the URL of its upload, and the Core takes at most 100 kB of request headers.
  */
 export const MAX_IMPORT_PICKS = 2_000;
+
+/**
+ * The largest file in bytes that the plan or apply of an import sends. The file is the
+ * whole body of the request, and the Core takes the body that `RequestSizeLimit` of
+ * Freighter's HTTP router (freighter/go/http/router.go) allows: 4 MiB by default.
+ */
+export const MAX_IMPORT_SIZE = 4 * 1024 * 1024;
+
+const HTTP_PAYLOAD_TOO_LARGE = 413;
+
+const tooLargeOf = (size: number): string =>
+  `the file has ${size.toLocaleString("en-US")} bytes, and an import takes at most ` +
+  MAX_IMPORT_SIZE.toLocaleString("en-US");
+
+/**
+ * Returns what send returns, and throws a {@link TooLargeError} with message for the
+ * Core's HTTP 413.
+ */
+const sizeChecked = async <T>(send: () => Promise<T>, message: string): Promise<T> => {
+  try {
+    return await send();
+  } catch (e) {
+    if (e instanceof HTTPStatusError && e.status === HTTP_PAYLOAD_TOO_LARGE)
+      throw new TooLargeError(message, { cause: e });
+    throw e;
+  }
+};
+
+const TOO_LARGE_CHANGE = "the change is larger than the Core takes in one request";
 
 const wirePicks = (picks: Pick[] = []): Record<string, Effect> => {
   const byRecord: Record<string, Effect> = {};
@@ -108,8 +142,10 @@ export class Client {
    * entry for each record, and the token that {@link Client.apply} checks. A delete
    * pick on a channel adds the records that hold it. Writes nothing. Throws a
    * {@link ValidationError} when two picks name one record, or an import has more than
-   * {@link MAX_IMPORT_PICKS} picks, and an `AccessDeniedError` that names no record
-   * when the plan holds a record that the caller cannot retrieve.
+   * {@link MAX_IMPORT_PICKS} picks, a {@link TooLargeError} when the file of an import
+   * is larger than {@link MAX_IMPORT_SIZE} or the Core takes no request this large,
+   * and an `AccessDeniedError` that names no record when the plan holds a record that
+   * the caller cannot retrieve.
    */
   async plan(
     change: Change | ImportChange,
@@ -117,23 +153,22 @@ export class Client {
   ): Promise<Plan> {
     if (change.type === "import") {
       const { file, filename, parent, group } = change;
-      const res = await this.file.upload(
-        "/impact/import/plan",
-        file,
-        {
-          encoding: "JSON",
-          params: { filename, parent, group, picks: importPicks(picks) },
-          paramsSchema: importPlanParamsZ,
-        },
-        responseZ,
-      );
-      return res.plan;
+      const params = { filename, parent, group, picks: importPicks(picks) };
+      return await this.upload("/impact/import/plan", file, {
+        encoding: "JSON",
+        params,
+        paramsSchema: importPlanParamsZ,
+      });
     }
-    const res = await this.unary.send(
-      "/impact/plan",
-      { change, picks: wirePicks(picks) },
-      planRequestZ,
-      responseZ,
+    const res = await sizeChecked(
+      async () =>
+        await this.unary.send(
+          "/impact/plan",
+          { change, picks: wirePicks(picks) },
+          planRequestZ,
+          responseZ,
+        ),
+      TOO_LARGE_CHANGE,
     );
     return res.plan;
   }
@@ -144,8 +179,10 @@ export class Client {
    * write when the plan is no longer the one that the token names. It makes one
    * attempt, so a caller waits for at most one request. Throws a
    * {@link ValidationError} when two picks name one record, or an import has more than
-   * {@link MAX_IMPORT_PICKS} picks, and an `AccessDeniedError` that names no record,
-   * and writes nothing, when the plan holds a record that the caller cannot retrieve.
+   * {@link MAX_IMPORT_PICKS} picks, a {@link TooLargeError} when the file of an import
+   * is larger than {@link MAX_IMPORT_SIZE} or the Core takes no request this large,
+   * and an `AccessDeniedError` that names no record, and writes nothing, when the plan
+   * holds a record that the caller cannot retrieve.
    */
   async apply(
     change: Change | ImportChange,
@@ -153,23 +190,40 @@ export class Client {
   ): Promise<Plan> {
     if (change.type === "import") {
       const { file, filename, parent, group } = change;
-      const res = await this.file.upload(
-        "/impact/import/apply",
-        file,
-        {
-          encoding: "JSON",
-          params: { filename, parent, group, token, picks: importPicks(picks) },
-          paramsSchema: importApplyParamsZ,
-        },
-        responseZ,
-      );
-      return res.plan;
+      const params = { filename, parent, group, token, picks: importPicks(picks) };
+      return await this.upload("/impact/import/apply", file, {
+        encoding: "JSON",
+        params,
+        paramsSchema: importApplyParamsZ,
+      });
     }
-    const res = await this.unaryNoRetry.send(
-      "/impact/apply",
-      { change, token, picks: wirePicks(picks) },
-      applyRequestZ,
-      responseZ,
+    const res = await sizeChecked(
+      async () =>
+        await this.unaryNoRetry.send(
+          "/impact/apply",
+          { change, token, picks: wirePicks(picks) },
+          applyRequestZ,
+          responseZ,
+        ),
+      TOO_LARGE_CHANGE,
+    );
+    return res.plan;
+  }
+
+  /**
+   * Uploads file to target with options and returns the plan of the response. It
+   * sends no file larger than {@link MAX_IMPORT_SIZE}.
+   */
+  private async upload(
+    target: string,
+    file: Blob | Uint8Array<ArrayBuffer>,
+    options: FileOptions,
+  ): Promise<Plan> {
+    const size = file instanceof Blob ? file.size : file.byteLength;
+    if (size > MAX_IMPORT_SIZE) throw new TooLargeError(tooLargeOf(size));
+    const res = await sizeChecked(
+      async () => await this.file.upload(target, file, options, responseZ),
+      tooLargeOf(size),
     );
     return res.plan;
   }

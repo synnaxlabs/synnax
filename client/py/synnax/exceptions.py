@@ -163,6 +163,14 @@ class RouteError(Error):
         self.path = path
 
 
+class TooLargeError(ValidationError):
+    """Raised when a request is larger than the Core takes: by the client before it
+    sends the request, or for the Core's HTTP 413.
+    """
+
+    TYPE = _FREIGHTER_EXCEPTION_PREFIX + "validation.too_large"
+
+
 @dataclass
 class PathError(ValidationError):
     """Raised when a validation error occurs on a specific path."""
@@ -217,6 +225,8 @@ def _decode(registry: Registry, encoded: ExceptionPayload) -> Exception | None:
                 )
             except Exception as e:
                 return UnexpectedError(f"Failed to decode PathError: {e}")
+        if encoded.type.startswith(TooLargeError.TYPE):
+            return TooLargeError(encoded.data)
         return ValidationError(encoded.data)
 
     if encoded.type.startswith(QueryError.TYPE):

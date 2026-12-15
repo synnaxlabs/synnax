@@ -61,6 +61,7 @@ export {
   QueryError,
   RouteError,
   SessionEndedError,
+  TooLargeError,
   UnauthorizedError,
   UnexpectedError,
   UnsupportedError,

@@ -66,6 +66,14 @@ class TestRoundTrip:
         assert isinstance(exc, freighter.Timeout)
         assert str(exc) == "no response"
 
+    def test_http_status(self, registry: Registry) -> None:
+        """Should decode an encoded HTTPStatusError with its message and status."""
+        pld = registry.encode(freighter.HTTPStatusError("too large", 413))
+        exc = registry.decode(pld)
+        assert isinstance(exc, freighter.HTTPStatusError)
+        assert str(exc) == "too large"
+        assert exc.status == 413
+
     def test_interrupted(self, registry: Registry) -> None:
         """Should decode an encoded Interrupted into an Interrupted with its message."""
         pld = registry.encode(freighter.Interrupted("server stopped"))

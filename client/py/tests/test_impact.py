@@ -14,8 +14,10 @@ from uuid import UUID, uuid4
 
 import pytest
 
+import freighter
 import synnax as sy
 from synnax import calculation
+from synnax.impact import client as impact_client
 from synnax.task.types_gen import resource_id as task_resource_id
 from tests.conftest import HOST, PORT
 from x import net
@@ -332,6 +334,57 @@ class TestImpact:
         assert [str(e.record) for e in plan.entries] == [str(kept.resource_id)]
         applied = client.impact.apply(change, token=plan.token)
         assert len(applied.records) == 1
+
+    def _sized_file(self, tmp_path: Path, size: int, *keys: int) -> Path:
+        """Writes a log file of size bytes whose entries hold keys, and returns its
+        path."""
+        path = self._log_file(tmp_path, *keys)
+        padding = " " * (size - path.stat().st_size)
+        path = self._log_file(tmp_path, *keys, padding=padding)
+        assert path.stat().st_size == size
+        return path
+
+    def test_import_file_of_the_most_bytes(
+        self, client: sy.Synnax, tmp_path: Path
+    ) -> None:
+        """Should plan a file of the most bytes that an import takes"""
+        kept = client.channels.create(
+            name=random_name(), virtual=True, data_type=sy.DataType.FLOAT32
+        )
+        proj = client.projects.create(name=str(uuid4()))
+        path = self._sized_file(tmp_path, sy.impact.MAX_IMPORT_SIZE, kept.key)
+        change = sy.impact.import_file(path, parent=sy.project.resource_id(proj.key))
+        plan = client.impact.plan(change)
+        assert [str(e.record) for e in plan.entries] == [str(kept.resource_id)]
+
+    def test_import_file_too_large(self, client: sy.Synnax, tmp_path: Path) -> None:
+        """Should refuse a file one byte larger than an import takes, before it sends
+        it"""
+        path = self._sized_file(tmp_path, sy.impact.MAX_IMPORT_SIZE + 1)
+        change = sy.impact.import_file(path)
+        message = "the file has 4,194,305 bytes, and an import takes at most 4,194,304"
+        with pytest.raises(sy.TooLargeError, match=message) as plan_err:
+            client.impact.plan(change)
+        with pytest.raises(sy.TooLargeError, match=message) as apply_err:
+            client.impact.apply(change)
+        # The Core's HTTP 413 would be the cause.
+        assert plan_err.value.__cause__ is None
+        assert apply_err.value.__cause__ is None
+
+    def test_import_file_too_large_for_the_core(
+        self,
+        client: sy.Synnax,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Should raise a TooLargeError caused by the Core's HTTP 413 for a file that
+        the Core refuses"""
+        monkeypatch.setattr(impact_client, "MAX_IMPORT_SIZE", 8 * 1024 * 1024)
+        path = self._sized_file(tmp_path, 6 * 1024 * 1024)
+        with pytest.raises(sy.TooLargeError, match="the file has 6,291,456 bytes") as e:
+            client.impact.plan(sy.impact.import_file(path))
+        assert isinstance(e.value.__cause__, freighter.HTTPStatusError)
+        assert e.value.__cause__.status == 413
 
     def test_import_file_too_many_picks(
         self, client: sy.Synnax, tmp_path: Path

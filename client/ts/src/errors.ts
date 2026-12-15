@@ -24,6 +24,12 @@ export class SynnaxError extends /* @__PURE__ */ errors.createTyped("sy") {}
 /** Raised when a validation error occurs. */
 export class ValidationError extends /* @__PURE__ */ SynnaxError.sub("validation") {}
 
+/**
+ * Thrown when a request is larger than the Core takes: by the client before it sends
+ * the request, or for the Core's HTTP 413.
+ */
+export class TooLargeError extends /* @__PURE__ */ ValidationError.sub("too_large") {}
+
 export class PathError extends /* @__PURE__ */ ValidationError.sub("path") {
   readonly path: string[];
   readonly error: Error;
@@ -328,6 +334,7 @@ const decode = (payload: errors.Payload): Error | null => {
   if (!payload.type.startsWith(SynnaxError.TYPE)) return null;
   if (payload.type.startsWith(ValidationError.TYPE)) {
     if (payload.type === PathError.TYPE) return PathError.decode(payload);
+    if (payload.type === TooLargeError.TYPE) return new TooLargeError(payload.data);
     if (payload.type === ProviderLinkedError.TYPE)
       return new ProviderLinkedError(payload.data);
     if (payload.type === AccountLinkedError.TYPE)

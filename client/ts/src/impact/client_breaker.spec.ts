@@ -7,12 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type Connector, HTTPClient } from "@synnaxlabs/freighter";
+import { type Connector, HTTPClient, HTTPStatusError } from "@synnaxlabs/freighter";
 import { binary, errors, url } from "@synnaxlabs/x";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { impact } from "@/impact";
-import { PlanChangedError, ValidationError } from "@/index";
+import { PlanChangedError, TooLargeError, ValidationError } from "@/index";
 import { Transport } from "@/transport";
 
 // A transport registers the decoders of every error the Core sends.
@@ -137,4 +137,47 @@ describe("impact breaker", () => {
     const { client } = fakeCore({ status: 200, body: CHANGED_PLAN });
     expect((await client.plan(change)).token).toEqual("0123456789abcdef");
   });
+});
+
+describe("impact too large", () => {
+  const file = new TextEncoder().encode('{"version":2,"type":"log","channels":[]}');
+  const imported = impact.importFile(file, { filename: "Pressures.json" });
+  const changeMessage = "the change is larger than the Core takes in one request";
+  const fileMessage =
+    `the file has ${file.byteLength} bytes, and an import takes at most ` + "4,194,304";
+  it.each([
+    {
+      name: "a plan",
+      send: (c: impact.Client) => c.plan(change),
+      message: changeMessage,
+    },
+    {
+      name: "an apply",
+      send: (c: impact.Client) => c.apply(change),
+      message: changeMessage,
+    },
+    {
+      name: "the plan of an import",
+      send: (c: impact.Client) => c.plan(imported),
+      message: fileMessage,
+    },
+    {
+      name: "the apply of an import",
+      send: (c: impact.Client) => c.apply(imported),
+      message: fileMessage,
+    },
+  ])(
+    "should throw a TooLargeError with the Core's HTTP 413 as its cause for $name",
+    async ({ send, message }) => {
+      const { client, sent } = fakeCore({ status: 413, body: "" });
+      const err = await send(client).then(
+        () => null,
+        (e: unknown) => e,
+      );
+      expect(err).toBeInstanceOf(TooLargeError);
+      expect(err).toHaveProperty("message", message);
+      expect(err).toHaveProperty("cause", expect.any(HTTPStatusError));
+      expect(sent).toHaveLength(1);
+    },
+  );
 });

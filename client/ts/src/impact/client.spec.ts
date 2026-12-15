@@ -17,6 +17,7 @@ import {
   AccessDeniedError,
   NotFoundError,
   PlanChangedError,
+  TooLargeError,
   ValidationError,
 } from "@/index";
 import { lineplot } from "@/lineplot";
@@ -415,6 +416,51 @@ describe("impact", () => {
       ]);
       const applied = await client.impact.apply(change, { token: plan.token });
       expect(applied.records).toHaveLength(1);
+    });
+
+    // sized returns the text of a log of keys padded to size bytes.
+    const sized = (size: number, ...keys: channel.Key[]): Uint8Array<ArrayBuffer> => {
+      const text = logText(keys);
+      return new TextEncoder().encode(
+        text.replace("{", `{${" ".repeat(size - text.length)}`),
+      );
+    };
+
+    it("should plan a file of the most bytes that an import takes", async () => {
+      const kept = await createChannel();
+      const proj = await client.projects.create({ name: id.create() });
+      const file = sized(impact.MAX_IMPORT_SIZE, kept.key);
+      expect(file.byteLength).toEqual(impact.MAX_IMPORT_SIZE);
+      const plan = await client.impact.plan(
+        impact.importFile(file, {
+          filename: "Pressures.json",
+          parent: project.resourceID(proj.key),
+        }),
+      );
+      expect(plan.entries.map(({ record }) => record)).toEqual([
+        channel.resourceID(kept.key),
+      ]);
+    });
+
+    it("should refuse a file one byte larger than an import takes, before it sends it", async () => {
+      const file = sized(impact.MAX_IMPORT_SIZE + 1);
+      const change = impact.importFile(file, { filename: "Pressures.json" });
+      for (const send of [
+        async () => await client.impact.plan(change),
+        async () => await client.impact.apply(change),
+      ]) {
+        const err = await send().then(
+          () => null,
+          (e: unknown) => e,
+        );
+        expect(err).toBeInstanceOf(TooLargeError);
+        expect(err).toHaveProperty(
+          "message",
+          "the file has 4,194,305 bytes, and an import takes at most 4,194,304",
+        );
+        // The Core's HTTP 413 would be the cause.
+        expect(err).not.toHaveProperty("cause");
+      }
     });
 
     it("should plan an import with the most picks that an import takes", async () => {

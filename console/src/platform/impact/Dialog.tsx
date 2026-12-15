@@ -18,6 +18,7 @@ import {
   PlanChangedError,
   resource,
   type Synnax as Client,
+  TooLargeError,
   ValidationError,
 } from "@synnaxlabs/client";
 import { HTTPStatusError, Timeout, Unreachable } from "@synnaxlabs/freighter";
@@ -779,18 +780,11 @@ const unansweredOf = ({
   `The Core can still apply the ${noun}, or it did not get it. Check the connection ` +
   `to the Core and ${outcome} before you press ${verb} again.`;
 
-const HTTP_PAYLOAD_TOO_LARGE = 413;
-
 /**
  * Returns why the Core answered with the HTTP status of err, in our words, since the
  * text of err names the transport and the route.
  */
-const statusReasonOf = (
-  err: HTTPStatusError,
-  { noun, tooLarge }: ChangeSpec,
-): string => {
-  if (err.status === HTTP_PAYLOAD_TOO_LARGE)
-    return tooLarge ?? `This ${noun} is larger than the Core takes in one request.`;
+const statusReasonOf = (err: HTTPStatusError): string => {
   if (err.status >= 500) return `The Core failed to answer (HTTP ${err.status}).`;
   return `The Core refused the request (HTTP ${err.status}).`;
 };
@@ -813,7 +807,11 @@ const unanswered = (err: unknown): boolean =>
  */
 const reasonOf = (err: unknown, step: Step, spec: ChangeSpec): string => {
   if (AccessDeniedError.matches(err)) return deniedReasonOf(step, spec);
-  if (err instanceof HTTPStatusError) return statusReasonOf(err, spec);
+  if (TooLargeError.matches(err))
+    return (
+      spec.tooLarge ?? `This ${spec.noun} is larger than the Core takes in one request.`
+    );
+  if (err instanceof HTTPStatusError) return statusReasonOf(err);
   const { description } = Status.fromException(err, "");
   if (!isConnectionError(err)) return description;
   if (step === "apply" && unanswered(err))

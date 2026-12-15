@@ -21,7 +21,7 @@ from urllib3.exceptions import MaxRetryError, ProtocolError, ReadTimeoutError
 from urllib3.response import BaseHTTPResponse
 
 from freighter.context import Context
-from freighter.exceptions import Timeout, Unreachable
+from freighter.exceptions import HTTPStatusError, Timeout, Unreachable
 from freighter.proxy import resolve
 from freighter.transport import RQ, RS, MiddlewareCollector
 from freighter.url import URL
@@ -317,6 +317,13 @@ class HTTPClient(MiddlewareCollector):
         out_ctx.params = http_res.headers
         if not 200 <= http_res.status < 300:
             try:
+                # The target encodes an error only in a 400.
+                if http_res.status != 400:
+                    raise HTTPStatusError(
+                        f"[freighter] HTTP {http_res.status} from {url}: "
+                        f"{http_res.reason}",
+                        http_res.status,
+                    )
                 try:
                     payload = self._codec.decode(http_res.data, ExceptionPayload)
                 except Exception as e:

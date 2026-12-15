@@ -9,6 +9,7 @@
 
 from synnax.impact.client import (
     MAX_IMPORT_PICKS,
+    MAX_IMPORT_SIZE,
     Client,
     ImportChange,
     Pick,
@@ -53,6 +54,7 @@ from synnax.impact.types_gen import (
 __all__ = [
     "EXCEPTION_PROVIDER",
     "MAX_IMPORT_PICKS",
+    "MAX_IMPORT_SIZE",
     "ApplyRequest",
     "Change",
     "Client",

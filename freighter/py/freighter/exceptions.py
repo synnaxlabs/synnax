@@ -7,6 +7,7 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import json
 from typing import override
 
 from x.exceptions import Error, ExceptionPayload, Provider
@@ -36,6 +37,21 @@ class NoTLS(Unreachable):
     """Raised when a client that uses TLS reaches a target that does not."""
 
     TYPE = _FREIGHTER_EXCEPTION_TYPE + "no_tls"
+
+
+class HTTPStatusError(Error):
+    """Raised when a target answers with an HTTP status that carries no error that the
+    client decodes. status is the HTTP status, such as 413 for a body that is larger
+    than the target takes.
+    """
+
+    TYPE = _FREIGHTER_EXCEPTION_TYPE + "http_status"
+
+    status: int
+
+    def __init__(self, message: str, status: int):
+        self.status = status
+        super().__init__(message)
 
 
 class Timeout(Error):
@@ -79,6 +95,9 @@ def _freighter_encode(exc: Exception) -> ExceptionPayload | None:
         return ExceptionPayload(type=NoTLS.TYPE, data=exc.message)
     if isinstance(exc, Unreachable):
         return ExceptionPayload(type=Unreachable.TYPE, data=exc.message)
+    if isinstance(exc, HTTPStatusError):
+        data = json.dumps({"message": str(exc), "status": exc.status})
+        return ExceptionPayload(type=HTTPStatusError.TYPE, data=data)
     if isinstance(exc, Timeout):
         return ExceptionPayload(type=Timeout.TYPE, data=str(exc))
     if isinstance(exc, Interrupted):
@@ -95,6 +114,9 @@ def _freighter_decode(exc: ExceptionPayload) -> Exception | None:
         return Unreachable(message=exc.data) if exc.data is not None else Unreachable()
     if exc.type == NoTLS.TYPE:
         return NoTLS(message=exc.data) if exc.data is not None else NoTLS()
+    if exc.type == HTTPStatusError.TYPE and exc.data is not None:
+        data = json.loads(exc.data)
+        return HTTPStatusError(data["message"], data["status"])
     if exc.type == Timeout.TYPE:
         return Timeout(exc.data) if exc.data is not None else Timeout()
     if exc.type == Interrupted.TYPE:

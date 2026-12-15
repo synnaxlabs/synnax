@@ -930,6 +930,11 @@ describe("impact dialog", () => {
     it.each([
       { status: 503, reason: "The Core failed to answer (HTTP 503).", retry: true },
       { status: 404, reason: "The Core refused the request (HTTP 404).", retry: false },
+      {
+        status: 413,
+        reason: "This delete is larger than the Core takes in one request.",
+        retry: false,
+      },
     ])(
       "says why the plan failed with HTTP $status in our words, with Try again only when a retry can pass",
       async ({ status, reason, retry }) => {
