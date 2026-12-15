@@ -357,18 +357,6 @@ describe("Schematic.Node.BUILTINS", () => {
     );
 
     const STATIC_SOLID = [
-      "flowmeter_coriolis",
-      "flowmeter_electromagnetic",
-      "flowmeter_float_sensor",
-      "flowmeter_general",
-      "flowmeter_nozzle",
-      "flowmeter_orifice",
-      "flowmeter_positive_displacement",
-      "flowmeter_pulse",
-      "flowmeter_ring_piston",
-      "flowmeter_turbine",
-      "flowmeter_variable_area",
-      "flowmeter_venturi",
       "burst_disc",
       "iso_check_valve",
       "cross_junction",

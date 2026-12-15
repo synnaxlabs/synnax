@@ -125,33 +125,6 @@ const B = (...shapes: Sketch.Shape[]): string => Sketch.paint(BODY, ...shapes);
 
 // ---- Heads
 
-/** display draws the bars of a display along d, w wide: a quiet track, and the bar
- * that fills along it with the value the sensor reads. */
-const display = (d: string, w: number): string =>
-  Sketch.stroke(d, QUIET, w) + Sketch.stroke(d, COLOR, w, { className: READING });
-
-/** housing draws the round housing of a transmitter's head at (x, y), with its
- * display. */
-const housing = (x: number, y: number): string =>
-  circle(x, y, 7.5, solid(Sketch.STEEL)) +
-  Sketch.stroke(
-    `M${n(x - 5.2)} ${n(y - 5)}A7.5 7.5 0 0 1 ${n(x + 5.2)} ${n(y - 5)}`,
-    Sketch.STEEL.lit,
-    1,
-  ) +
-  circle(x, y, 4.8, ` fill="${GROUND}" stroke="none"`) +
-  display(`M${n(x - 2.4)} ${n(y)}H${n(x + 2.4)}`, 1.4);
-
-/** HEAD is how far a transmitter's head reaches above the top of its neck. */
-const HEAD = 19.5;
-
-/**
- * head draws a transmitter's head on a neck from y up: the round housing that the
- * flowmeters' transmitters take. The housing covers the lit edge of the neck.
- */
-const head = (y: number): string =>
-  F({ d: Sketch.plate(-2.5, y - 4.6, 5, 5, 0.5).d }) + housing(0, y - 11.5);
-
 /**
  * square draws a switch's head on a neck from y up: a square housing whose window
  * shows the contact, open while the switch is normal and closed when it trips.
@@ -207,7 +180,13 @@ const LINE = {
   pressure: (a) => {
     const tap = Part.shapesOf("tap", a);
     const y = -a - TAP;
-    return { shapes: tap.shapes + head(y), x0: -8, x1: 8, y0: y - HEAD - 0.5, y1: a };
+    return {
+      shapes: tap.shapes + Sketch.head(0, y, READING),
+      x0: -8,
+      x1: 8,
+      y0: y - Sketch.HEAD - 0.5,
+      y1: a,
+    };
   },
   /**
    * differential draws a transmitter on two impulse tubes from taps 18 either side of
@@ -228,10 +207,10 @@ const LINE = {
       shapes:
         impulse(a, [leg(-1), leg(1)]) +
         F(Sketch.plate(-xi - 3.5, yb - 5, 2 * xi + 7, 5, 1)) +
-        head(yb - 5),
+        Sketch.head(0, yb - 5, READING),
       x0: -xs - 1.7,
       x1: xs + 1.7,
-      y0: yb - 5 - HEAD - 0.5,
+      y0: yb - 5 - Sketch.HEAD - 0.5,
       y1: a,
     };
   },
@@ -246,10 +225,10 @@ const LINE = {
         well.shapes +
         F(Sketch.plate(-1.6, top, 3.2, y0 - top + 0.5, 0.4)) +
         F(Sketch.plate(-3, top + 3.5, 6, 2.6, 0.6)) +
-        head(top),
+        Sketch.head(0, top, READING),
       x0: -8,
       x1: 8,
-      y0: top - HEAD - 0.5,
+      y0: top - Sketch.HEAD - 0.5,
       y1: a,
     };
   },
@@ -267,10 +246,10 @@ const LINE = {
         Sketch.fill(Sketch.rounded(0, tip - 2.6, 4.6, 5.6, 1.4), GRILLE) +
         Sketch.stroke(slots, GROUND, 0.7, { cap: "butt" }) +
         F(Sketch.plate(-4.5, -a - 3.2, 9, 3.4, 0.8)) +
-        head(top),
+        Sketch.head(0, top, READING),
       x0: -8,
       x1: 8,
-      y0: top - HEAD - 0.5,
+      y0: top - Sketch.HEAD - 0.5,
       y1: Math.max(a, tip + 0.2),
     };
   },
@@ -278,7 +257,13 @@ const LINE = {
   process: (a) => {
     const tap = Part.shapesOf("tap", a);
     const y = -a - TAP;
-    return { shapes: tap.shapes + square(y), x0: -8, x1: 8, y0: y - HEAD - 0.5, y1: a };
+    return {
+      shapes: tap.shapes + square(y),
+      x0: -8,
+      x1: 8,
+      y0: y - Sketch.HEAD - 0.5,
+      y1: a,
+    };
   },
   /**
    * level draws a radar on the flange at the end of a pipe that rises from a vessel's
@@ -293,10 +278,10 @@ const LINE = {
       shapes:
         Sketch.group(' transform="rotate(90)"', flange.shapes) +
         F({ d: horn }) +
-        head(-3),
+        Sketch.head(0, -3, READING),
       x0: -Math.max(8, flange.y1),
       x1: Math.max(8, flange.y1),
-      y0: -3 - HEAD - 0.5,
+      y0: -3 - Sketch.HEAD - 0.5,
       y1: mouth + 0.5,
     };
   },
@@ -321,7 +306,7 @@ const analyzer = (): Sketch.Sketch => {
         lit: `M${n(-w / 2 + 2)} ${n(-h / 2 + 0.6)}H${n(w / 2 - 2)}`,
       }) +
       Sketch.fill(Sketch.rounded(-1, -4.6, 34, 16, 2), GROUND) +
-      display(bars, 1.6),
+      Sketch.display(bars, 1.6, READING),
     x0: -w / 2 - 0.5,
     x1: w / 2 + 0.5,
     y0: -h / 2 - 0.5,
@@ -384,7 +369,7 @@ const gas = (): Sketch.Sketch => {
       ) +
       Sketch.fill(Sketch.rounded(x, 15.4, 8.6, 3.8, 1.2), GRILLE) +
       Sketch.stroke(slots, GROUND, 0.8, { cap: "butt" }) +
-      housing(x, 0),
+      Sketch.housing(x, 0, READING),
     x0: -10.5,
     x1: x + 8,
     y0: -16.5,

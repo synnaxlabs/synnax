@@ -107,6 +107,14 @@ var (
 		"displacement_sensor", "speed_sensor", "torque_sensor", "current_sensor",
 		"voltage_sensor", "vacuum_gauge",
 	}
+	// meters are the flowmeters whose number state holds the flow that they read.
+	meters = []string{
+		"flowmeter_general", "flowmeter_coriolis", "flowmeter_electromagnetic",
+		"flowmeter_turbine", "flowmeter_pulse", "flowmeter_ultrasonic",
+		"flowmeter_thermal_mass", "flowmeter_positive_displacement",
+		"flowmeter_ring_piston", "flowmeter_float_sensor", "flowmeter_variable_area",
+		"flowmeter_orifice", "flowmeter_nozzle", "flowmeter_venturi",
+	}
 	// contacts are the switches that report their contact and take no command.
 	contacts = []string{"process_switch", "position_switch"}
 	// reports are the parts that report a state of the switch enumeration and take no
@@ -156,10 +164,6 @@ func Builtins() []Builtin {
 		"quick_connect", "sight_glass", "spectacle_blind", "spectacle_blind_closed",
 		"spray_nozzle", "thermowell", "union",
 		"nozzle", "orifice", "orifice_plate", "strainer", "strainer_cone", "vent",
-		"flowmeter_general", "flowmeter_electromagnetic", "flowmeter_variable_area",
-		"flowmeter_coriolis", "flowmeter_nozzle", "flowmeter_venturi",
-		"flowmeter_ring_piston", "flowmeter_positive_displacement", "flowmeter_turbine",
-		"flowmeter_pulse", "flowmeter_float_sensor", "flowmeter_orifice",
 		"heat_exchanger_general", "heat_exchanger_m", "heat_exchanger_straight_tube",
 		"static_mixer", "burst_disc", "flame_arrestor", "flame_arrestor_detonation",
 		"flame_arrestor_explosion", "flame_arrestor_fire_res",
@@ -204,7 +208,7 @@ func Builtins() []Builtin {
 			out = append(out, toggle(name, group.family))
 		}
 	}
-	for _, name := range sensors {
+	for _, name := range slices.Concat(sensors, meters) {
 		out = append(out, reading(name))
 	}
 	// A linear actuator's number state holds the position that its rod follows.

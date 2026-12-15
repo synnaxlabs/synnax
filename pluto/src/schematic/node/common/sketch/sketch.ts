@@ -101,8 +101,8 @@ export const curve = (pts: Point[], r: number): string => {
 
 // ---- Outlines
 
-/** arc returns count points on an ellipse around c, from angle a0 to a1. */
-const arc = (
+/** arcPoints returns count points on an ellipse around c, from angle a0 to a1. */
+export const arcPoints = (
   c: Point,
   rx: number,
   ry: number,
@@ -130,12 +130,12 @@ export const capsulePoints = (
   const q = Math.PI / 2;
   if (w >= h)
     return [
-      ...arc([cx + w / 2 - dome, cy], dome, h / 2, -q, q),
-      ...arc([cx - w / 2 + dome, cy], dome, h / 2, q, 3 * q),
+      ...arcPoints([cx + w / 2 - dome, cy], dome, h / 2, -q, q),
+      ...arcPoints([cx - w / 2 + dome, cy], dome, h / 2, q, 3 * q),
     ];
   return [
-    ...arc([cx, cy - h / 2 + dome], w / 2, dome, 2 * q, 4 * q),
-    ...arc([cx, cy + h / 2 - dome], w / 2, dome, 0, 2 * q),
+    ...arcPoints([cx, cy - h / 2 + dome], w / 2, dome, 2 * q, 4 * q),
+    ...arcPoints([cx, cy + h / 2 - dome], w / 2, dome, 0, 2 * q),
   ];
 };
 
@@ -155,10 +155,10 @@ export const boxPoints = (
   ];
   const q = Math.PI / 2;
   return [
-    ...arc([x1, y0], r, r, -q, 0, 8),
-    ...arc([x1, y1], r, r, 0, q, 8),
-    ...arc([x0, y1], r, r, q, 2 * q, 8),
-    ...arc([x0, y0], r, r, 2 * q, 3 * q, 8),
+    ...arcPoints([x1, y0], r, r, -q, 0, 8),
+    ...arcPoints([x1, y1], r, r, 0, q, 8),
+    ...arcPoints([x0, y1], r, r, q, 2 * q, 8),
+    ...arcPoints([x0, y0], r, r, 2 * q, 3 * q, 8),
   ];
 };
 
@@ -382,6 +382,45 @@ export const paint = (look: Steel, ...shapes: Shape[]): string => {
   if (look.lit == null || lit === "") return filled;
   return filled + stroke(lit, look.lit, 1);
 };
+
+// ---- Heads
+
+const GROUND = "var(--pluto-gray-l0)";
+/** QUIET is the ink of a display with nothing on it. */
+const QUIET = "var(--pluto-gray-l7)";
+/** COLOR is the node's color, which a display's bar fills in. */
+const COLOR = "var(--pluto-symbol-display)";
+
+/**
+ * display draws the bars of a display along d, w wide: a quiet track, and the bar that
+ * fills along it with the value a part reads, marked with the class reading.
+ */
+export const display = (d: string, w: number, reading: string): string =>
+  stroke(d, QUIET, w) + stroke(d, COLOR, w, { className: reading });
+
+/** housing draws the round housing of a transmitter's head at (x, y), with its
+ * display, whose bar the class reading marks. */
+export const housing = (x: number, y: number, reading: string): string => {
+  const at = `cx="${n(x)}" cy="${n(y)}"`;
+  const rim = `M${n(x - 5.2)} ${n(y - 5)}A7.5 7.5 0 0 1 ${n(x + 5.2)} ${n(y - 5)}`;
+  const bar = display(`M${n(x - 2.4)} ${n(y)}H${n(x + 2.4)}`, 1.4, reading);
+  return (
+    `<circle ${at} r="7.5" fill="${STEEL.fill}" stroke="${STEEL.edge}" ` +
+    `stroke-width="1" stroke-linejoin="round" />${stroke(rim, STEEL.lit, 1)}` +
+    `<circle ${at} r="4.8" fill="${GROUND}" stroke="none" />${bar}`
+  );
+};
+
+/** HEAD is how far a transmitter's head reaches above the top of its neck. */
+export const HEAD = 19.5;
+
+/**
+ * head draws a transmitter's head on a neck from (x, y) up: the round housing that
+ * flowmeters and sensors take. The housing covers the lit edge of the neck.
+ */
+export const head = (x: number, y: number, reading: string): string =>
+  paint(STEEL, { d: plate(x - 2.5, y - 4.6, 5, 5, 0.5).d }) +
+  housing(x, y - 11.5, reading);
 
 /** Box bounds a drawing and half its strokes. */
 export interface Box {

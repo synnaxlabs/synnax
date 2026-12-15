@@ -252,6 +252,48 @@
   cold head, a heat switch, and a dilution unit. Its vacuum can is a sealed wall and its
   stage cooled shields are shield walls. A chamber with its pumps is a container too.
 
+## Flowmeters
+
+- A flowmeter's body is its pipe. The pipe walls swell into a short spool around the
+  part that measures, through 3 px fillets, and meet the walls of its pipe at any width
+  and scale while the body holds them. On a node scaled below that, the walls narrow to
+  what the body holds: below about 70% on a default pipe, or about 47% for the ring
+  piston and the venturi. Each kind reads by its inside: coils, a rotor, a bluff bar, a
+  sound path, a heated tube, oval gears, a ring piston, a float, a cone, or a
+  restriction.
+- Every meter but the rotameter carries the sensors' round steel head. Its display bar
+  fills from the left with the flow, a number state, over a quiet track. The orifice,
+  the flow nozzle, and the venturi run two impulse tubes from taps up to a capsule block
+  under the head.
+- A Coriolis meter's line climbs through a bent tube as wide as its pipe while its bends
+  hold it. On a node scaled below that, about 83% on a default pipe, the tube narrows to
+  its bends, so it never folds over one or leaves its housing. A venturi is the pipe
+  itself, narrowing to a throat.
+- A rotameter stands upright at the default orientation. Its pipe runs in at the bottom,
+  at handles 1 and 4, and out at the top, at handles 2 and 3. A rotation turns it as it
+  turns every symbol, so a float sensor stored with a rotation lies on its side until it
+  is turned back. Its float rises 22 px from its seat over the range of the flow. A
+  variable area meter's cone moves 7 px downstream over that range.
+- Rotors, gears, the ring piston, vortices, sound pulses, and flow in a meter stay still
+  until a rate state turns them.
+- A meter keeps the box it had before, 71 by 36 units, or 72 by 36 for the oval gear and
+  the orifice, with its pipe through the middle, so a stored position keeps its meaning.
+  The ultrasonic and thermal mass meters take the general meter's box. On a pipe wider
+  than 10 px a meter grows with the pipe, as a valve does.
+- The general, electromagnetic, turbine, vortex, ultrasonic, thermal mass, variable
+  area, and flow nozzle meters share one box and the ports of their pipe, handles 1 and
+  2, so a change of symbol between them moves no pipe on those handles. Every other
+  meter sets its own ports, so a change to or from it moves the pipe ends.
+- A meter's walls and bore run 1 px past each port, over the end of its pipe, so the
+  pipe joins the meter with no seam.
+- The medium tints a meter's bore at 28%, as it tints a pipe's bore, and the walls take
+  the node's color. Steel is in the sensors' grays.
+- A meter has no flange face of its own. A flanged pipe draws the whole flange at a
+  meter, just past the fillets of its spool, as it does at every symbol but a valve.
+- `flowmeter_pulse`, `flowmeter_positive_displacement`, and `flowmeter_float_sensor`
+  keep their names and draw a vortex, an oval gear, and a rotameter meter. The toolbar
+  calls them Vortex, Oval gear, and Rotameter, and calls the nozzle Flow nozzle.
+
 ## Vessels
 
 - A tank stands up, lies down, or is a sphere. A sphere fills its box, so it is a circle
