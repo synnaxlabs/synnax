@@ -82,19 +82,22 @@ func (r importRequest) Named() []resource.ID {
 // "params" request param. Missing params, or params that are not JSON, fail with a
 // validation error.
 func paramsOf[P interface{ Validate() error }](ctx context.Context) (P, error) {
-	var params P
+	var zero, params P
 	v, ok := freighter.MDFromContext(ctx).Get("params")
 	s, isStr := v.(string)
 	if !ok || !isStr || s == "" {
-		return params, validate.PathedError(validate.ErrRequired, "params")
+		return zero, validate.PathedError(validate.ErrRequired, "params")
 	}
 	if err := json.Unmarshal([]byte(s), &params); err != nil {
-		return params, validate.PathedError(
+		return zero, validate.PathedError(
 			errors.Wrapf(validate.ErrValidation, "invalid params: %v", err),
 			"params",
 		)
 	}
-	return params, params.Validate()
+	if err := params.Validate(); err != nil {
+		return zero, err
+	}
+	return params, nil
 }
 
 // importOf returns the file of req to import with the retrieve access of allowed. An
