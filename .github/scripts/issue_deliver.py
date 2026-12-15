@@ -17,8 +17,9 @@ nothing that the agent wrote. From the checkout that the agent started on, it ap
 change.patch, pushes it as one commit to the branch, and opens a review/human pull
 request with title.txt, body.md, and images/. The agent writes title.txt last, so with
 no title there is no pull request, and the issue gets comment.md instead. It opens no
-pull request for a change to PROTECTED. With --failed, for an agent job that failed, it
-delivers only finished work, since Agent - Requeue can run that job again.
+pull request for a change to PROTECTED. With --failed, for an agent job that failed with
+no finished work, it says so once per run, without DONE: Agent - Requeue can run that
+job again.
 
 The branch name ends in a hash of the change, so a rerun finds the branch and the pull
 request of an attempt that failed halfway.
@@ -99,8 +100,7 @@ def deliver(
     store: Store,
     failed: bool = False,
 ) -> str:
-    """Opens the pull request, or comments on the issue, and returns its address. The
-    address is empty when failed and the agent finished nothing."""
+    """Opens the pull request, or comments on the issue, and returns its address."""
 
     def post(path: str, body: dict[str, Any], *, jq: str = ".html_url") -> str:
         with tempfile.NamedTemporaryFile("w", suffix=".json") as f:
@@ -119,7 +119,13 @@ def deliver(
     if not paths:
         text = read(handoff / "comment.md")
         if failed and not text:
-            return ""
+            path = f"issues/{issue}/comments"
+            note = f"The agent job failed before it finished: [run]({run_url})."
+            find = f".[] | select(.body == {json.dumps(note)}) | .html_url"
+            old = gh.api(
+                f"repos/{repo}/{path}?per_page=100", "--paginate", "--jq", find
+            )
+            return old.partition("\n")[0] or post(path, {"body": note})
         return comment(
             text or "The agent ended with no finished change and no comment."
         )
@@ -170,7 +176,7 @@ def main() -> None:
         failed=args.failed,
         store=lambda paths: upload(paths, prefix="agent", token=token, api=BLOB_API),
     )
-    print(url or "The agent job failed and finished no work.")
+    print(url)
 
 
 if __name__ == "__main__":

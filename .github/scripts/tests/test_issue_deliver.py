@@ -64,6 +64,17 @@ class Job:
         if path.startswith(f"repos/{REPO}/pulls?state=all&head=synnaxlabs:"):
             heads = [pull["head"] for pull in self.pulls]
             return "9\thttps://pull\n" if path.split(":")[1] in heads else ""
+        if path == f"repos/{REPO}/issues/1630/comments?per_page=100":
+            comments = [
+                {"body": c, "html_url": "https://comment"} for c in self.comments
+            ]
+            return subprocess.run(
+                ["jq", "-r", args[args.index("--jq") + 1]],
+                input=json.dumps(comments),
+                check=True,
+                stdout=subprocess.PIPE,
+                text=True,
+            ).stdout
         assert not retry
         body = json.loads(Path(args[args.index("--input") + 1]).read_text())
         if path == f"repos/{REPO}/pulls":
@@ -174,12 +185,13 @@ class TestComment:
         assert job.comments == [f"{DONE}\nFixed on main.\n\n[Run]({RUN_URL})"]
         assert job.pulls == []
 
-    def test_should_say_nothing_when_a_failed_agent_finished_nothing(
-        self, job: Job
-    ) -> None:
+    def test_should_say_once_per_run_that_the_agent_failed(self, job: Job) -> None:
         job.change("plot.ts", title="")
-        assert job.run(failed=True) == ""
-        assert job.comments == []
+        for _ in range(2):
+            assert job.run(failed=True) == "https://comment"
+        assert job.comments == [
+            f"The agent job failed before it finished: [run]({RUN_URL})."
+        ]
         assert job.branches == []
 
     def test_should_deliver_what_a_failed_agent_finished(self, job: Job) -> None:
