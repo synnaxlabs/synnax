@@ -135,6 +135,20 @@ describe("http", () => {
       },
     );
 
+    test.each([
+      ["UNABLE_TO_VERIFY_LEAF_SIGNATURE", "issuer", "is not trusted"],
+      ["CERT_HAS_EXPIRED", "expired", "has expired"],
+      ["CERT_NOT_YET_VALID", "not_yet_valid", "is not valid yet"],
+      ["ERR_TLS_CERT_ALTNAME_INVALID", "hostname", "is not valid for 127.0.0.1"],
+    ])("names the certificate problem of %s", async (code, problem, text) => {
+      const err = await failWith(code).catch((e: unknown) => e);
+      expect(UntrustedCertificate.matches(err)).toBe(true);
+      expect(err).toMatchObject({
+        problem,
+        message: `The certificate of https://127.0.0.1:8080/unary/echo ${text}`,
+      });
+    });
+
     test("throws RequiresTLS for a certificate error without TLS", async () => {
       const cause = Object.assign(new Error("self-signed certificate"), {
         code: "DEPTH_ZERO_SELF_SIGNED_CERT",
@@ -252,6 +266,19 @@ describe("http", () => {
             "(Connect): invalid peer certificate: UnknownIssuer",
         ),
       ).rejects.toThrow(UntrustedCertificate);
+    });
+
+    test.each([
+      ["certificate expired: verification time 1797366715 (UNIX)", "expired"],
+      ["certificate not valid yet: verification time 1797366715", "not_yet_valid"],
+      ['certificate not valid for name "127.0.0.1"', "hostname"],
+    ])("names the certificate problem of %s", async (message, problem) => {
+      const err = await failWith(
+        "error sending request for url (https://127.0.0.1:9312/x): client error " +
+          `(Connect): invalid peer certificate: ${message}`,
+      ).catch((e: unknown) => e);
+      expect(UntrustedCertificate.matches(err)).toBe(true);
+      expect(err).toHaveProperty("problem", problem);
     });
 
     test("does not throw unreachable for a TLS failure", async () => {
@@ -543,9 +570,9 @@ describe("http", () => {
     });
   });
 
-  test("keeps the runtime error for an expired certificate", async () => {
-    const cause = Object.assign(new Error("certificate has expired"), {
-      code: "CERT_HAS_EXPIRED",
+  test("keeps the runtime error for another certificate failure", async () => {
+    const cause = Object.assign(new Error("certificate revoked"), {
+      code: "CERT_REVOKED",
     });
     const err = await new HTTPClient({
       endpoint: ENDPOINT,

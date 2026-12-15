@@ -127,6 +127,16 @@ export {
   type TypedArray,
 } from "@synnaxlabs/x";
 
+export {
+  type CertificateProblem,
+  KeyExchangeRefused,
+  NoTLS,
+  RequiresTLS,
+  Timeout,
+  Unreachable,
+  UntrustedCertificate,
+} from "@synnaxlabs/freighter";
+
 export type Policy = access.policy.Policy;
 export type Role = access.role.Role;
 export type Param = arc.types.Param;

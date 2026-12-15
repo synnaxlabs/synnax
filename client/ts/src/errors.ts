@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import {
+  type CertificateProblem,
   KeyExchangeRefused,
   type Middleware,
   NoTLS,
@@ -417,6 +418,24 @@ export const registerErrors = (): void => errors.register({ encode, decode });
 const CERTIFICATE_DOCS =
   "https://docs.synnaxlabs.com/reference/enterprise/certificates#install-the-certificate";
 
+// Says what is wrong with a certificate that a new CA does not fix, and what to do.
+const CERTIFICATE_FIXES: Record<
+  Exclude<CertificateProblem, "issuer">,
+  (host: string) => string
+> = {
+  expired: () => "has expired. Renew it, or correct the clock of this computer.",
+  not_yet_valid: () =>
+    "is not valid yet. Correct the clock of this computer or of the Core.",
+  hostname: (host) =>
+    `is not valid for ${host}. Connect to a host that the certificate names, or give ` +
+    `the Core a certificate for ${host}.`,
+};
+
+const certificateFix = (err: unknown, host: string): string | undefined =>
+  err instanceof UntrustedCertificate && err.problem != null && err.problem !== "issuer"
+    ? CERTIFICATE_FIXES[err.problem](host)
+    : undefined;
+
 /**
  * @returns a middleware that decodes the errors of a transport to the Core at address,
  * and says in each connection error what the user can do about it.
@@ -457,7 +476,9 @@ export const createErrorsMiddleware =
         else if (browser) text += " Connect with TLS.";
         else {
           text += " Set insecure: false or SYNNAX_CLIENT_INSECURE=false.";
-          if (untrusted) text += ` ${trust} to the CA certificate that signed it.`;
+          const fix = certificateFix(err.cause, address.host);
+          if (fix != null) text += ` Its certificate ${fix}`;
+          else if (untrusted) text += ` ${trust} to the CA certificate that signed it.`;
         }
         throw new RequiresTLS(text, { cause: err });
       }
@@ -465,12 +486,18 @@ export const createErrorsMiddleware =
         err instanceof UntrustedCertificate &&
         !(err.cause instanceof UntrustedCertificate)
       ) {
-        const text = browser
-          ? `This computer does not trust the certificate of the Core at ${core}. ` +
-            `Install the Core's CA certificate. See ${CERTIFICATE_DOCS}.`
-          : `The certificate of the Core at ${core} is not trusted. ${trust} to the CA ` +
-            "certificate that signed it.";
-        throw new UntrustedCertificate(text, { cause: err });
+        const fix = certificateFix(err, address.host);
+        let text: string;
+        if (fix != null) text = `The certificate of the Core at ${core} ${fix}`;
+        else if (browser)
+          text =
+            `This computer does not trust the certificate of the Core at ${core}. ` +
+            `Install the Core's CA certificate. See ${CERTIFICATE_DOCS}.`;
+        else
+          text =
+            `The certificate of the Core at ${core} is not trusted. ${trust} to the ` +
+            "CA certificate that signed it.";
+        throw new UntrustedCertificate(text, { cause: err, problem: err.problem });
       }
       throw errors.fromUnknown(err);
     }
