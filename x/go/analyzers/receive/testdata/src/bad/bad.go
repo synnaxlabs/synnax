@@ -9,7 +9,10 @@
 
 package bad
 
-import . "github.com/onsi/ginkgo/v2"
+import (
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+)
 
 var _ = Describe("bad", func() {
 	ch := make(chan int)
@@ -54,5 +57,14 @@ var _ = Describe("bad", func() {
 	})
 	DescribeTable("receives in a table body", func(int) {
 		<-ch // want "not a bare receive"
-	}, Entry("one", 1))
+	}, Entry("one", 1), Entry("two", func() {
+		<-ch // want "not a bare receive"
+	}))
+	It("receives in an expression", func() {
+		Expect(<-ch).To(Receive()) // want "not a bare receive"
+		if <-ch == 1 {             // want "not a bare receive"
+			v = <-ch + 1 // want "not a bare receive"
+		}
+		ch <- <-ch // want "not a bare receive"
+	})
 })

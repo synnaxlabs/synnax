@@ -9,15 +9,10 @@
 
 package good
 
-import . "github.com/onsi/ginkgo/v2"
-
-func Eventually(any, ...any) Assertion { return Assertion{} }
-
-type Assertion struct{}
-
-func (Assertion) Should(any, ...any) bool { return true }
-
-func Receive(...any) any { return nil }
+import (
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+)
 
 func drain(ch chan int) int { return <-ch }
 
@@ -36,6 +31,10 @@ var _ = Describe("good", func() {
 		By("draining", func() { <-ch })
 		Eventually(func() int { return <-ch }).Should(Receive())
 		f()
+	})
+	It("receives in the arguments of a poll", func() {
+		Eventually(<-ch).Should(Receive())
+		Consistently(<-ch).Should(Receive())
 	})
 	It("receives in a select", func() {
 		select {
