@@ -230,7 +230,7 @@ func (cfg LayerConfig) Override(other LayerConfig) LayerConfig {
 
 // Validate implements config.Config.
 func (cfg LayerConfig) Validate() error {
-	v := validate.New("storage")
+	v := validate.New()
 	v.Ternaryf("dirname", !*cfg.InMemory && cfg.Dirname == "", "dirname must be set")
 	v.Ternaryf(
 		"kv_engine",
@@ -563,8 +563,8 @@ func Layout() []string {
 		cesiumDir,
 		backupsDir,
 		lockFile,
-		stagedKVDir,
-		retiredKVDir,
+		oldStagedDir,
+		oldRetiredDir,
 		versionFile,
 		xfs.TempName(versionFile),
 		updateMarkerFile,
@@ -573,6 +573,22 @@ func Layout() []string {
 		xfs.TempName(failedUpdateFile),
 		restoreMarkerFile,
 		xfs.TempName(restoreMarkerFile),
+	}
+}
+
+// StoreEntries returns the test for the names that storage gives to the entries of the
+// store called name in Layout, or nil when name is not the directory of a store. A
+// store can hold other entries, for example when it links to the top of a disk.
+func StoreEntries(name string) func(entry string) bool {
+	switch name {
+	case kvDir:
+		return func(entry string) bool {
+			return entry == stagedDir || pebblekv.IsFile(entry)
+		}
+	case cesiumDir:
+		return cesium.IsEntry
+	default:
+		return nil
 	}
 }
 
@@ -643,7 +659,7 @@ func openKV(cfg LayerConfig, fs vfs.FS, cache *pebble.Cache) (kv.DB, error) {
 		err = errors.Wrap(err, "failed to delete the Aspen digest and version keys")
 		return nil, errors.Combine(err, db.Close())
 	}
-	return pebblekv.Wrap(db, logger), nil
+	return pebblekv.Wrap(db, pebblekv.Config{Logger: logger}), nil
 }
 
 func openTS(ctx context.Context, cfg LayerConfig, fs xfs.FS) (*cesium.DB, error) {

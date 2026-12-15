@@ -1878,9 +1878,22 @@ func (t TankNodeConfig) Validate() error {
 type GroupBoxNodeConfig struct {
 	// Name is the name of the group. Empty shows the default name.
 	Name string `json:"name" msgpack:"name"`
+	// Wall is the wall that makes the group a container of a fixed size. Absent, the
+	// box fits its members.
+	Wall *Wall `json:"wall,omitzero" msgpack:"wall,omitempty"`
 }
 
 func (GroupBoxNodeConfig) isNodeConfigVariant() {}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (g GroupBoxNodeConfig) Validate() error {
+	v := validate.New("GroupBoxNodeConfig")
+	if g.Wall != nil {
+		v.Exec(func() error { return validate.PathedError(g.Wall.Validate(), "wall") })
+	}
+	return v.Error()
+}
 
 // SymbolNodeConfig is the configuration for a node that draws a symbol.
 type SymbolNodeConfig struct {
@@ -2314,6 +2327,8 @@ func (u NodeConfig) Validate() error {
 		v.Exec(variant.Validate)
 	case TankNodeConfig:
 		v.Exec(variant.Validate)
+	case GroupBoxNodeConfig:
+		v.Exec(variant.Validate)
 	case SymbolNodeConfig:
 		v.Exec(variant.Validate)
 	}
@@ -2376,6 +2391,53 @@ func (n Nozzle) Validate() error {
 	v.GreaterThanEq("at", n.At, 0)
 	v.LessThanEq("at", n.At, 1)
 	return v.Error()
+}
+
+// Wall is the wall of a container: a group box that holds parts inside it.
+type Wall struct {
+	// Kind is what the wall is, which sets the mark where a line crosses it.
+	Kind WallKind `json:"kind" msgpack:"kind"`
+	// Outline is the symbol that draws the wall around the container.
+	Outline symbol.Ref `json:"outline" msgpack:"outline"`
+	// Dimensions is the size of the container in pixels.
+	Dimensions spatial.Dimensions `json:"dimensions" msgpack:"dimensions"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (w Wall) Validate() error {
+	v := validate.New("Wall")
+	v.Ternaryf("kind", !w.Kind.IsValid(), "invalid kind: %v", w.Kind)
+	v.Exec(func() error { return validate.PathedError(w.Outline.Validate(), "outline") })
+	return v.Error()
+}
+
+// WallKind is what the wall of a container is.
+type WallKind string
+
+const (
+	// WallKindSealed is a vacuum or pressure wall. A pipe crosses it at a port, and
+	// wires at a feedthrough.
+	WallKindSealed WallKind = "sealed"
+	// WallKindShield is a thin wall, such as a thermal shield, that lines cross
+	// unmarked.
+	WallKindShield WallKind = "shield"
+	// WallKindEnclosure is a cabinet wall. Cables cross it at a gland.
+	WallKindEnclosure WallKind = "enclosure"
+	// WallKindScope is the limit of a skid, package, or room, with no wall. A line that
+	// crosses it gets a flag that names the next system.
+	WallKindScope WallKind = "scope"
+)
+
+// IsValid reports whether w is one of the defined WallKind
+// values.
+func (w WallKind) IsValid() bool {
+	switch w {
+	case WallKindSealed, WallKindShield, WallKindEnclosure, WallKindScope:
+		return true
+	default:
+		return false
+	}
 }
 
 // VesselShape is how a vessel stands.

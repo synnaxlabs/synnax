@@ -201,8 +201,8 @@ class ConsoleCase(TestCase):
             else:
                 self.context.tracing.stop()
         except Exception as e:
-            # Tracing teardown must never break test teardown. The trace is a
-            # debugging aid, not a correctness requirement.
+            # Tracing teardown must never break test teardown. The trace is a debugging
+            # aid, not a correctness requirement.
             self.log(f"Failed to stop trace: {e}")
 
     def determine_browser(self, playwright: Playwright) -> BrowserType:

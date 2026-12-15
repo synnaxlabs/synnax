@@ -15,7 +15,9 @@ import { Credential } from "@synnaxlabs/pluto";
 import { type ReactElement, useEffect, useState } from "react";
 
 import { Code } from "@/platform/code";
+import { Core } from "@/platform/core";
 import { Modals } from "@/platform/modals";
+import { Session } from "@/session";
 
 /** What the caller may do with the user's invite. */
 export interface Grants {
@@ -86,6 +88,70 @@ const Live = ({
   );
 };
 
+// Why a Core can give no link, or null when it can.
+const noLinkReason = (core: Session.Core.Core): string | null => {
+  if (Core.isLoopback(core.host))
+    return "This Core's address works only on this computer, so share the code.";
+  // A browser logs in through a provider only over HTTPS.
+  if (core.insecure) return "A link needs a Core with TLS, so share the code.";
+  // No browser offers ML-KEM-1024.
+  if (core.cnsa2) return "A browser can't reach a CNSA 2.0 Core, so share the code.";
+  return null;
+};
+
+interface IssuedProps {
+  core?: Session.Core.Core;
+  token: string;
+}
+
+// Shows a new invite once: a link when the Core can give one, else the code.
+const Issued = ({ core, token }: IssuedProps): ReactElement => {
+  const reason = core == null ? null : noLinkReason(core);
+  if (core == null || reason != null)
+    return (
+      <Flex.Box y gap="tiny">
+        <Text.Text level="small" status="warning">
+          Copy this invite code now. You won't see it again.
+        </Text.Text>
+        <Code.Snippet label="Invite code" code={[[token]]} plain />
+        {reason != null && (
+          <Text.Text level="small" color={9}>
+            {reason}
+          </Text.Text>
+        )}
+      </Flex.Box>
+    );
+  return (
+    <Flex.Box y gap="small">
+      <Text.Text level="small" status="warning">
+        Copy this invite now. You won't see it again.
+      </Text.Text>
+      <Button.Copy
+        text={Core.createInviteLink(core, token)}
+        variant="filled"
+        full="x"
+        justify="center"
+        tooltip="Copy invite link"
+      >
+        Copy invite link
+      </Button.Copy>
+      <Flex.Box x align="center" justify="between">
+        <Text.Text level="small" color={9}>
+          The desktop Console needs the code.
+        </Text.Text>
+        <Button.Copy
+          text={token}
+          variant="text"
+          size="small"
+          tooltip="Copy invite code"
+        >
+          Copy code
+        </Button.Copy>
+      </Flex.Box>
+    </Flex.Box>
+  );
+};
+
 export interface InviteProps {
   /** The user to invite. */
   subject: resource.ID;
@@ -102,6 +168,7 @@ export const Invite = ({ subject, grants, onMessage }: InviteProps): ReactElemen
   const query = { subject };
   const invalidate = Credential.OIDC.Invite.useInvalidate();
   const refresh = Credential.OIDC.Invite.useRefresh();
+  const core = Session.Core.useSelectSelected();
   const [token, setToken] = useState<string | null>(null);
   // This read has no live updates, so a change made here fetches it again.
   const handleChange = (message: string) => {
@@ -142,14 +209,7 @@ export const Invite = ({ subject, grants, onMessage }: InviteProps): ReactElemen
         onCreate={handleCreate}
         onRevoke={handleRevoke}
       />
-      {token != null && (
-        <Flex.Box y gap="tiny">
-          <Text.Text level="small" status="warning">
-            Copy this invite code now. You won't see it again.
-          </Text.Text>
-          <Code.Snippet label="Invite code" code={[[token]]} plain />
-        </Flex.Box>
-      )}
+      {token != null && <Issued core={core} token={token} />}
     </Flex.Box>
   );
 };

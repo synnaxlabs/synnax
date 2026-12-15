@@ -74,7 +74,7 @@ const requestBufferSize = 300
 
 // Validate implements config.Config.
 func (c ObservablePublisherConfig) Validate() error {
-	v := validate.New("signals.observable_publisher_config")
+	v := validate.New()
 	v.Ternary(
 		"channels",
 		c.SetChannel.Name == "" && c.DeleteChannel.Name == "",

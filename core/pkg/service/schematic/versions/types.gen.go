@@ -401,3 +401,23 @@ const (
 
 // Nozzle is a short pipe in the wall of a tank, where a pipe connects.
 type Nozzle = v14.Nozzle
+
+// Wall is the wall of a container: a group box that holds parts inside it.
+type Wall = v14.Wall
+
+// WallKind is what the wall of a container is.
+type WallKind = v14.WallKind
+
+const (
+	// WallKindSealed is a vacuum or pressure wall. A pipe crosses it at a port, and
+	// wires at a feedthrough.
+	WallKindSealed WallKind = v14.WallKindSealed
+	// WallKindShield is a thin wall, such as a thermal shield, that lines cross
+	// unmarked.
+	WallKindShield WallKind = v14.WallKindShield
+	// WallKindEnclosure is a cabinet wall. Cables cross it at a gland.
+	WallKindEnclosure WallKind = v14.WallKindEnclosure
+	// WallKindScope is the limit of a skid, package, or room, with no wall. A line that
+	// crosses it gets a flag that names the next system.
+	WallKindScope WallKind = v14.WallKindScope
+)

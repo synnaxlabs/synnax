@@ -140,7 +140,7 @@ func (c FactoryConfig) Override(other FactoryConfig) FactoryConfig {
 
 // Validate implements config.Config.
 func (c FactoryConfig) Validate() error {
-	v := validate.New("sift.factory")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("status", c.Status)
 	v.NotNil("secret", c.Secret)
@@ -483,7 +483,7 @@ func validateScanConfig(cfg *ScanConfig) error {
 	if err := cfg.Validate(); err != nil {
 		return err
 	}
-	v := validate.New("sift.scan")
+	v := validate.New()
 	v.Ternaryf("rate", cfg.Rate.Period() <= 0, "the rate %v is too high", cfg.Rate)
 	return v.Error()
 }

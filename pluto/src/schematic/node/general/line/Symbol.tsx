@@ -95,7 +95,10 @@ export const Symbol = ({
   );
 };
 
-/** Renders the line in the symbol list, with its colors resolved for the theme. */
+/**
+ * Renders the line in the symbol list and in a thumbnail, with its colors resolved for
+ * the theme.
+ */
 export const Preview = ({
   strokeColor,
   start: _start,

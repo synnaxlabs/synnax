@@ -120,8 +120,10 @@ type keyEntry struct {
 	// it: every change makes a new array.
 	clocks []uint32
 	claims []*claim
-	pub    atomic.Pointer[Channel]
-	count  *pubCount
+	// pub is the visible Channel that readers load. Each change of the visible pointers
+	// publishes it, so the owner reads them from it too.
+	pub   atomic.Pointer[Channel]
+	count *pubCount
 	// visSpan and durSpan join the spans of every segment in each view.
 	visSpan, durSpan span
 	// cuts is the Cuts of the next Channel that the owner publishes.
@@ -405,7 +407,6 @@ func (c *keyEntry) publish() {
 		sealed: c.sealed,
 		order:  c.order,
 		clocks: c.clocks,
-		last:   c.visSpan.last,
 	}
 	ch.open = make([]Segment, 0, len(c.open))
 	for _, s := range c.open {
@@ -416,8 +417,11 @@ func (c *keyEntry) publish() {
 }
 
 // overlaps returns the first pointer of c, in the durable view or the visible one, that
-// shares a stamp with [first, last], and false when there is none. It reads no segment
-// when the span of c misses, and every pointer of each segment whose span overlaps.
+// shares a stamp with [first, last], and false when there is none. In the visible view,
+// a pointer also holds the time after the pointer that it goes on with, as Channel.At
+// gives it, and overlaps then returns it with First at the start of that time. It reads
+// no segment when the span of c misses, and every pointer of each segment whose span
+// overlaps.
 func (c *keyEntry) overlaps(
 	first, last telem.TimeStamp,
 	durableView bool,
@@ -438,7 +442,37 @@ func (c *keyEntry) overlaps(
 			return p, true
 		}
 	}
-	return Pointer{}, false
+	if durableView {
+		return Pointer{}, false
+	}
+	i := after(c.order, last)
+	if i == 0 || i == len(c.order) {
+		return Pointer{}, false
+	}
+	prev, p := c.visible(c.order[i-1]), c.visible(c.order[i])
+	if prev.next() != p.Alignment {
+		return Pointer{}, false
+	}
+	p.First = prev.Last + 1
+	return p, true
+}
+
+// visible returns the visible pointer that r names.
+func (c *keyEntry) visible(r ref) Pointer {
+	i, _ := slices.BinarySearchFunc(c.segs, r.seg, byID)
+	return c.segs[i].vis.Pointers.At(int(r.ptr))
+}
+
+// occupied returns the first visible Range of c that shares a stamp with [first, last],
+// and false when there is none. The time between two samples that follow each other in
+// one stretch counts as stored, also over two segments, as it does for a read.
+func (c *keyEntry) occupied(first, last telem.TimeStamp) (Range, bool) {
+	if !c.visSpan.overlaps(first, last) {
+		return Range{}, false
+	}
+	ch := c.pub.Load()
+	r, ok := ch.At(ch.SearchGE(first))
+	return r, ok && r.Start <= last
 }
 
 // overlapping returns the first pointer of ptrs, whose span is sp, that shares a stamp
@@ -465,7 +499,7 @@ func grow(
 	from, to, samples uint32,
 ) (Pointer, bool) {
 	if p, ok := ptrs.Last(); ok {
-		if p.Alignment.AddSamples(p.Samples) == alignment && p.Offset+p.Length == from {
+		if p.next() == alignment && p.Offset+p.Length == from {
 			p.Last = last
 			p.Length += to - from
 			p.Samples += samples

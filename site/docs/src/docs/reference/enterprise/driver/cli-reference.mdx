@@ -216,13 +216,17 @@ or `false`.
 
 <Field.Item name="--enable-integrations">
   The only integrations to run, separated by commas: `arc`, `can`, `ethercat`, `file`,
-  `http`, `labjack`, `modbus`, `ni`, `opc`, `serial`, `tcp`, or `udp`. For example,
-  `--enable-integrations http`. You cannot use it with `--disable-integrations`.
+  `http`, `labjack`, `modbus`, `ni`, `opc`, `serial`, `tcp`, `udp`, or `websocket`. For
+  example, `--enable-integrations http`. You cannot use it with
+  `--disable-integrations`. The Driver does not start when it names an integration that
+  the Driver for your platform does not have, such as `ni` on macOS.
 </Field.Item>
 
 <Field.Item name="--disable-integrations">
   Integrations to remove, separated by commas. For example, `--disable-integrations
-  ni,labjack`. You cannot use it with `--enable-integrations`.
+  http,labjack`. You cannot use it with `--enable-integrations`. As with
+  `--enable-integrations`, each one must be an integration that the Driver for your
+  platform has.
 </Field.Item>
 
 </Field.List>
