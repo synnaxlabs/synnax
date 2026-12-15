@@ -19,7 +19,13 @@ import freighter
 import synnax as sy
 from freighter import Context, Empty, Next
 from freighter.mock import MockUnaryClient
+from synnax.auth import oidc
 from synnax.auth.client import _SessionCreateResponse
+from synnax.auth.oidc.client import _RetrieveResponse as _LinksResponse
+from synnax.auth.oidc.invite.client import (
+    _CreateResponse as _CreateInviteResponse,
+    _RetrieveResponse as _InvitesResponse,
+)
 from synnax.exceptions import create_registry
 from tests.loop import ticks_while
 from tests.proxy import Proxy
@@ -584,3 +590,78 @@ class TestPasswords:
         assert [(p.subject, p.username) for p in res] == [
             (sy.user.resource_id(user.key), new_username)
         ]
+
+
+_PROVIDER = "https://accounts.example.com"
+
+
+@pytest.mark.auth
+class TestOIDC:
+    def test_retrieve_none(self, fresh_client: sy.Synnax, empty_role: sy.Role) -> None:
+        """Should list no links for a user without one."""
+        user = create_user(fresh_client, str(uuid4()), "test", empty_role.key)
+        assert fresh_client.auth.oidc.retrieve() == []
+        subjects = [sy.user.resource_id(user.key)]
+        assert fresh_client.auth.oidc.retrieve(subjects) == []
+
+    def test_retrieve(self) -> None:
+        """Should return the links the Core lists."""
+        link = oidc.Link(
+            user=uuid4(), issuer=_PROVIDER, account="1234", label="hari@example.com"
+        )
+        transport = MockUnaryClient(responses=[_LinksResponse(links=[link])])
+        assert oidc.Client(transport).retrieve() == [link]
+
+    def test_unlink_unknown(self, fresh_client: sy.Synnax) -> None:
+        """Should ignore unknown keys."""
+        fresh_client.auth.oidc.unlink(uuid4())
+
+
+@pytest.mark.auth
+class TestInvites:
+    def test_create(self) -> None:
+        """Should return the token and the invite."""
+        invite = oidc.invite.Invite(user=uuid4(), expiry=sy.Timestamp.now())
+        transport = MockUnaryClient(
+            responses=[_CreateInviteResponse(token="syi_test", invite=invite)]
+        )
+        res = oidc.Client(transport).invites.create(invite.user)
+        assert res == ("syi_test", invite)
+
+    def test_create_refused(self, fresh_client: sy.Synnax, empty_role: sy.Role) -> None:
+        """Should refuse an invite that no login the Core accepts could redeem."""
+        user = create_user(fresh_client, str(uuid4()), "test", empty_role.key)
+        with pytest.raises(sy.ValidationError):
+            fresh_client.auth.oidc.invites.create(user.key)
+
+    def test_retrieve_denied(
+        self,
+        login_info: tuple[str, int, str, str],
+        fresh_client: sy.Synnax,
+        empty_role: sy.Role,
+    ) -> None:
+        """Should refuse a caller that may not retrieve another user's links and invites."""
+        new_username = str(uuid4())
+        create_user(fresh_client, new_username, "test", empty_role.key)
+        client = _log_in(login_info, new_username, "test")
+        owner = fresh_client.auth.subject
+        assert owner is not None
+        with pytest.raises(sy.AccessDenied):
+            client.auth.oidc.invites.retrieve([owner])
+        with pytest.raises(sy.AccessDenied):
+            client.auth.oidc.retrieve([owner])
+        client.close()
+
+    def test_retrieve_none(self, fresh_client: sy.Synnax) -> None:
+        """Should list no invites for a user without one."""
+        assert fresh_client.auth.oidc.invites.retrieve() == []
+
+    def test_retrieve(self) -> None:
+        """Should return the invites the Core lists."""
+        invite = oidc.invite.Invite(user=uuid4(), expiry=sy.Timestamp.now())
+        transport = MockUnaryClient(responses=[_InvitesResponse(invites=[invite])])
+        assert oidc.Client(transport).invites.retrieve() == [invite]
+
+    def test_delete_unknown(self, fresh_client: sy.Synnax) -> None:
+        """Should ignore unknown keys."""
+        fresh_client.auth.oidc.invites.delete(uuid4())

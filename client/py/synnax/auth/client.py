@@ -26,7 +26,7 @@ from freighter import (
     UnaryClient,
 )
 from synnax import resource
-from synnax.auth import apikey, password, session
+from synnax.auth import apikey, oidc, password, session
 from synnax.auth.types_gen import PasswordProof, Proof, Session
 from synnax.exceptions import ExpiredToken, InvalidToken, SessionEnded
 from synnax.user.types_gen import User
@@ -106,6 +106,7 @@ class Client:
         self.authenticated = False
         self._login_lock = threading.Lock()
         self.api_keys = apikey.Client(transport)
+        self.oidc = oidc.Client(transport)
         self.sessions = session.Client(transport)
         self.passwords = password.Client(transport, self._on_username)
         # Scoped to the caller's thread or task, so only the logout's own request
