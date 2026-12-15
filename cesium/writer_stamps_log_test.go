@@ -711,15 +711,12 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 		reads.Store(0)
 		w := openData(ctx, 12*telem.SecondTS)
 		MustSucceed2(w.Write(ctx, values(1, 2), nil))
-		end, _, err := w.Commit(ctx, nil)
-		closeErr := w.Close()
 		if linked {
-			Expect(err).To(MatchError(index.ErrDiscontinuous))
-			Expect(closeErr).To(MatchError(index.ErrDiscontinuous))
+			Expect(w.Commit(ctx, nil)).Error().To(MatchError(index.ErrDiscontinuous))
+			Expect(w.Close()).To(MatchError(index.ErrDiscontinuous))
 		} else {
-			Expect(err).ToNot(HaveOccurred())
-			Expect(end).To(Equal(12 * telem.SecondTS))
-			Expect(closeErr).To(Succeed())
+			Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(12 * telem.SecondTS))
+			Expect(w.Close()).To(Succeed())
 			Expect(reports).To(Receive(dropped(2)))
 		}
 		Expect(reports).ToNot(Receive())
