@@ -218,6 +218,10 @@ func (s *State) Replay(sequence uint64, records []log.Record) error {
 	return s.core.apply(sequence, records)
 }
 
+// Replayed returns the snapshot of the state that Replay built. Call it only before
+// Run.
+func (s *State) Replayed() *Snapshot { return s.core.snapshot() }
+
 // Unsealed returns the segments that Replay left created and unsealed, with the key of
 // each, in rising order of segment ID. Each segment has its durable length and tail
 // checksum, and no pointers. Call it only before Run.

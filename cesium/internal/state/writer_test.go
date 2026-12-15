@@ -11,6 +11,7 @@ package state_test
 
 import (
 	"context"
+	"math"
 	"slices"
 	"strconv"
 	"sync"
@@ -2122,7 +2123,7 @@ var _ = Describe("Writer", func() {
 			})).To(Succeed())
 			data := against(false)
 			Expect(data.TakeClock(ctx, 130, 4)).To(Succeed())
-			_, continues := MustSucceed2(data.Continue(130))
+			_, continues := MustSucceed2(data.Continue(130, 1))
 			Expect(continues).To(BeTrue())
 			Expect(data.Commit(nil, commit(
 				1, n, 3, 130, 130, slot(clockID, 32), slot(id, 32),
@@ -2464,7 +2465,7 @@ var _ = Describe("Writer", func() {
 			cfg := clockWriter(start, false, 5)
 			cfg.Drops = s.Drops()
 			w := open(cfg)
-			st, ok := MustSucceed2(w.Continue(telem.TimeStamp(first)))
+			st, ok := MustSucceed2(w.Continue(telem.TimeStamp(first), 1))
 			Expect(w.Close()).To(Succeed())
 			return st, ok
 		}
@@ -2502,7 +2503,7 @@ var _ = Describe("Writer", func() {
 				cfg := clockWriter(first, false, 5)
 				cfg.Drops = s.Drops()
 				w := open(cfg)
-				_, ok := MustSucceed2(w.Continue(telem.TimeStamp(first)))
+				_, ok := MustSucceed2(w.Continue(telem.TimeStamp(first), 1))
 				return w, ok
 			}
 
@@ -2579,7 +2580,7 @@ var _ = Describe("Writer", func() {
 		})
 
 		DescribeTable("Should go on with the kept stretch only when the first stamp "+
-			"comes after its last stamp by at most 3 steps", func(
+			"comes less than 1.5 steps after its last stamp", func(
 			start, first int64,
 			continues bool,
 		) {
@@ -2589,10 +2590,53 @@ var _ = Describe("Writer", func() {
 			Expect(ok).To(Equal(continues))
 		},
 			Entry("one step after", int64(130), int64(130), true),
-			Entry("3 steps after", int64(150), int64(150), true),
-			Entry("more than 3 steps after", int64(151), int64(151), false),
+			Entry("just less than 1.5 steps after", int64(134), int64(134), true),
+			Entry("1.5 steps after", int64(135), int64(135), false),
+			Entry("two steps after", int64(140), int64(140), false),
 			Entry("at the last stamp", int64(125), int64(120), false),
 			Entry("before the last stamp", int64(125), int64(110), false),
+		)
+
+		DescribeTable("Should go on with a kept stretch of an odd step only when the "+
+			"first stamp comes less than 1.5 steps after its last stamp", func(
+			first int64,
+			continues bool,
+		) {
+			odd := state.Stretch{Number: 2, Next: 3, Last: 120, Step: 3}
+			keep(odd)
+			st, ok := next(first)
+			Expect(st).To(Equal(odd))
+			Expect(ok).To(Equal(continues))
+		},
+			Entry("4/3 steps after", int64(124), true),
+			Entry("5/3 steps after", int64(125), false),
+		)
+
+		DescribeTable(
+			"Should claim the gap only if the first write fits in the stretch",
+			func(next uint32, samples int64, continues bool) {
+				w := open(clockWriter(100, true, 5))
+				id := MustSucceed(w.NewSegment(5))
+				c := commit(3, kept.Number, next-3, 100, 120, slot(id, 24))
+				Expect(w.Commit(nil, c)).Error().To(Succeed())
+				durable(create(id, 5, 5), c)
+				previous := kept
+				previous.Next = next
+				Expect(w.CloseKeeping(previous)).To(Succeed())
+				later := open(clockWriter(130, false, 5))
+				defer func() { Expect(later.Close()).To(Succeed()) }()
+				st, ok := MustSucceed2(later.Continue(130, samples))
+				Expect(ok).To(Equal(continues))
+				if continues {
+					Expect(st).To(Equal(previous))
+					return
+				}
+				Expect(st).To(BeZero())
+				Expect(open(clockWriter(125, true, 5)).Close()).To(Succeed())
+			},
+			Entry("a full stretch", uint32(math.MaxUint32), int64(1), false),
+			Entry("one sample too many", uint32(math.MaxUint32-1), int64(2), false),
+			Entry("an exact fit", uint32(math.MaxUint32-1), int64(1), true),
 		)
 
 		It("Should never go on with a kept stretch whose end no stored pointer holds",
@@ -2617,7 +2661,7 @@ var _ = Describe("Writer", func() {
 			held, ok := MustSucceed2(later.Held(5))
 			Expect(ok).To(BeTrue())
 			Expect(held.ID).To(Equal(seg.ID))
-			_, ok = MustSucceed2(later.Continue(130))
+			_, ok = MustSucceed2(later.Continue(130, 1))
 			Expect(ok).To(BeTrue())
 			Expect(later.Close()).To(Succeed())
 		})
@@ -2635,7 +2679,7 @@ var _ = Describe("Writer", func() {
 			st, ok := next(130)
 			Expect(st).To(Equal(kept))
 			Expect(ok).To(BeTrue())
-			st, ok = next(140)
+			st, ok = next(130)
 			Expect(st).To(BeZero())
 			Expect(ok).To(BeFalse())
 		})
@@ -2702,23 +2746,23 @@ var _ = Describe("Writer", func() {
 			w := store(kept)
 			hold()
 			Expect(w.CloseKeeping(kept)).To(Succeed())
-			st, ok := next(150)
+			st, ok := next(130)
 			Expect(st).To(Equal(kept))
 			Expect(ok).To(BeFalse())
 		},
 			Entry("the claim of another writer", func() {
-				DeferCleanup(open(clockWriter(135, true, 5)).Close)
+				DeferCleanup(open(clockWriter(125, true, 5)).Close)
 			}),
 			Entry("the claim of a delete", func() {
 				DeferCleanup(
-					MustSucceed(s.BeginDelete([]uint32{5}, s.Drops(), 135, 136)).
+					MustSucceed(s.BeginDelete([]uint32{5}, s.Drops(), 125, 126)).
 						Release,
 				)
 			}),
 			Entry("a stored pointer", func() {
-				w := open(clockWriter(135, true, 5))
+				w := open(clockWriter(125, true, 5))
 				id := MustSucceed(w.NewSegment(5))
-				c := commit(1, MustSucceed(w.NewAlignment()), 0, 135, 135, slot(id, 8))
+				c := commit(1, MustSucceed(w.NewAlignment()), 0, 125, 125, slot(id, 8))
 				Expect(w.Commit(nil, c)).Error().To(Succeed())
 				durable(create(id, 5, 5), c)
 				Expect(w.Close()).To(Succeed())
@@ -2733,7 +2777,7 @@ var _ = Describe("Writer", func() {
 				Clock: 5,
 				Start: 125,
 			})
-			st, ok := next(150)
+			st, ok := next(130)
 			Expect(st).To(Equal(kept))
 			Expect(ok).To(BeTrue())
 			Expect(data.Close()).To(Succeed())
@@ -2742,10 +2786,10 @@ var _ = Describe("Writer", func() {
 		It("Should move the claims of a writer that goes on back to right after the "+
 			"last stamp of the kept stretch", func() {
 			keep(kept)
-			w := open(clockWriter(150, false, 5))
-			_, ok := MustSucceed2(w.Continue(150))
+			w := open(clockWriter(130, false, 5))
+			_, ok := MustSucceed2(w.Continue(130, 1))
 			Expect(ok).To(BeTrue())
-			Expect(s.OpenWriter(context.Background(), clockWriter(135, true, 5))).
+			Expect(s.OpenWriter(context.Background(), clockWriter(125, true, 5))).
 				Error().
 				To(MatchError(ContainSubstring("reaches the claim of another writer")))
 			Expect(w.Close()).To(Succeed())
@@ -2999,7 +3043,7 @@ var _ = Describe("Writer", func() {
 			Eventually(s.Err).Should(MatchError(ContainSubstring("follows entry")))
 			Expect(s.Snapshot()).Error().To(MatchError(s.Err()))
 			Expect(w.Held(5)).Error().To(MatchError(s.Err()))
-			Expect(w.Continue(0)).Error().To(MatchError(s.Err()))
+			Expect(w.Continue(0, 0)).Error().To(MatchError(s.Err()))
 			Expect(w.Ended(1, telem.TimeRangeZero)).Error().To(MatchError(s.Err()))
 			Expect(w.StampsDurable(&log.Commit{})).To(MatchError(s.Err()))
 			Expect(w.CloseKeeping(state.Stretch{})).To(MatchError(s.Err()))
