@@ -291,6 +291,7 @@ jobs:
     if: ${{ !cancelled() }}
     permissions:
       actions: write
+      contents: read
     uses: ./.github/workflows/prune.caches.yaml
 
   triage-prompt:
