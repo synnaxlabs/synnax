@@ -10,6 +10,7 @@
 import asyncio
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from uuid import uuid4
 
 import pytest
@@ -278,7 +279,7 @@ class TestAuthRenewal:
                 return ctx
             auth.authenticated = False
             thread.start()
-            while not auth._login_lock.locked():
+            while not login.requests:
                 await asyncio.sleep(0)
             raise sy.ExpiredToken("expired")
 
@@ -544,6 +545,137 @@ class TestPasswords:
             fresh_client.auth.passwords.create(
                 username, "p", subject=sy.user.resource_id(user.key)
             )
+
+    def test_set_for_another_user(
+        self,
+        login_info: tuple[str, int, str, str],
+        fresh_client: sy.Synnax,
+        empty_role: sy.Role,
+    ) -> None:
+        """Should let an owner set another user's password, and keep its own session."""
+        new_username = str(uuid4())
+        user = create_user(fresh_client, new_username, "old", empty_role.key)
+        before = fresh_client.auth.session
+        assert before is not None
+        fresh_client.auth.passwords.set("new", subject=sy.user.resource_id(user.key))
+        assert fresh_client.auth.renew().key == before.key
+        _log_in(login_info, new_username, "new").close()
+        with pytest.raises(sy.AuthError):
+            _log_in(login_info, new_username, "old")
+
+    def test_set_own(
+        self,
+        login_info: tuple[str, int, str, str],
+        fresh_client: sy.Synnax,
+        empty_role: sy.Role,
+    ) -> None:
+        """Should switch to a new session when setting its own password, and log in
+        again with the new password.
+        """
+        new_username = str(uuid4())
+        create_user(fresh_client, new_username, "old", empty_role.key)
+        client = _log_in(login_info, new_username, "old")
+        old = client.auth.session
+        assert old is not None
+        client.auth.passwords.set("new", current_password="old")
+        replacement = client.auth.session
+        assert replacement is not None
+        assert replacement.key != old.key
+        assert [s.key for s in client.auth.sessions.retrieve()] == [replacement.key]
+        client.auth.log_out()
+        reopened = client.auth.sessions.retrieve()
+        assert replacement.key not in [s.key for s in reopened]
+        client.close()
+
+    @pytest.mark.parametrize("current", [None, "wrong"])
+    def test_set_own_without_proof(
+        self,
+        login_info: tuple[str, int, str, str],
+        fresh_client: sy.Synnax,
+        empty_role: sy.Role,
+        current: str | None,
+    ) -> None:
+        """Should refuse a wrong or missing current password, and keep the session."""
+        new_username = str(uuid4())
+        create_user(fresh_client, new_username, "old", empty_role.key)
+        client = _log_in(login_info, new_username, "old")
+        before = client.auth.session
+        assert before is not None
+        with pytest.raises(sy.AuthError):
+            client.auth.passwords.set("new", current_password=current)
+        assert client.auth.renew().key == before.key
+        client.close()
+
+    def test_set_denied(
+        self,
+        login_info: tuple[str, int, str, str],
+        fresh_client: sy.Synnax,
+        empty_role: sy.Role,
+    ) -> None:
+        """Should refuse a caller that may not update the user."""
+        new_username = str(uuid4())
+        create_user(fresh_client, new_username, "old", empty_role.key)
+        client = _log_in(login_info, new_username, "old")
+        owner = fresh_client.auth.subject
+        assert owner is not None
+        with pytest.raises(sy.AccessDenied):
+            client.auth.passwords.set("new", subject=owner)
+        client.close()
+
+    def test_set_without_password(
+        self, fresh_client: sy.Synnax, empty_role: sy.Role
+    ) -> None:
+        """Should refuse to set the password of a user that has none."""
+        user = fresh_client.users.create(name="No Password", role=empty_role.key)
+        with pytest.raises(sy.NotFoundError):
+            fresh_client.auth.passwords.set(
+                "new", subject=sy.user.resource_id(user.key)
+            )
+
+    def test_set_empty(self, fresh_client: sy.Synnax, empty_role: sy.Role) -> None:
+        """Should refuse an empty password."""
+        user = create_user(fresh_client, str(uuid4()), "old", empty_role.key)
+        with pytest.raises(sy.ValidationError):
+            fresh_client.auth.passwords.set("", subject=sy.user.resource_id(user.key))
+
+    def test_set_own_while_another_request_fails(
+        self,
+        login_info: tuple[str, int, str, str],
+        fresh_client: sy.Synnax,
+        empty_role: sy.Role,
+    ) -> None:
+        """Should let a request that the password change logged out go on in the new
+        session.
+        """
+        new_username = str(uuid4())
+        create_user(fresh_client, new_username, "old", empty_role.key)
+        client = _log_in(login_info, new_username, "old")
+        # The Core has the new password, and the client waits for the response.
+        changed, rejected = threading.Event(), threading.Event()
+
+        def gate(ctx: Context, _next: Next) -> Context:
+            setting = ctx.target.endswith("/auth/password/set")
+            try:
+                return _next(ctx)
+            except sy.AuthError:
+                rejected.set()
+                raise
+            finally:
+                if setting:
+                    changed.set()
+                    assert rejected.wait(5)
+
+        client._transport.use(gate)
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            change = pool.submit(
+                client.auth.passwords.set, "new", current_password="old"
+            )
+            assert changed.wait(5)
+            sessions = client.auth.sessions.retrieve()
+            change.result()
+        assert client.auth.session is not None
+        assert [s.key for s in sessions] == [client.auth.session.key]
+        client.close()
 
     def test_retrieve_own(
         self,

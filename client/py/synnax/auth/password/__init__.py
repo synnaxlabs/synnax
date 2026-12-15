@@ -13,7 +13,7 @@ from synnax.auth.password.actions_gen import (
     SetUsernamePayload,
     set_username,
 )
-from synnax.auth.password.client import Client, UsernameHandler
+from synnax.auth.password.client import Client, SessionHandler, UsernameHandler
 from synnax.auth.password.types_gen import Key, Password
 
 __all__ = [
@@ -21,6 +21,7 @@ __all__ = [
     "Client",
     "Key",
     "Password",
+    "SessionHandler",
     "SetUsernameAction",
     "SetUsernamePayload",
     "UsernameHandler",

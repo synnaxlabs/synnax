@@ -104,10 +104,15 @@ class Client:
         self.session = None
         self.user = None
         self.authenticated = False
-        self._login_lock = threading.Lock()
+        self._login_lock = threading.RLock()
         self.api_keys = apikey.Client(transport)
         self.sessions = session.Client(transport)
-        self.passwords = password.Client(transport, self._on_username)
+        self.passwords = password.Client(
+            transport,
+            on_username=self._on_username,
+            on_session=self._on_session,
+            hold_logins=self._login_lock,
+        )
         # Scoped to the caller's thread or task, so only the logout's own request
         # carries the ended token.
         self._logout_token: ContextVar[str | None] = ContextVar(
@@ -149,16 +154,26 @@ class Client:
         if own and isinstance(self.proof, PasswordProof):
             self.proof = self.proof.model_copy(update={"username": username})
 
+    def _on_session(self, password: str, token: str, session: Session) -> None:
+        if isinstance(self.proof, PasswordProof):
+            self.proof = self.proof.model_copy(update={"password": password})
+        self.token = token
+        self.session = session
+        self.authenticated = True
+
     def log_out(self) -> None:
         """Ends the client's own session and forgets it. A later request logs in
         again. A session the Core already ended counts as logged out.
         """
-        if not self.authenticated or self.session is None:
-            return
-        key, reset = self.session.key, self._logout_token.set(self.token)
-        self.authenticated = False
-        self.token = ""
-        self.session = None
+        # A login or password change in flight would open a session that this logout
+        # never ends.
+        with self._login_lock:
+            if not self.authenticated or self.session is None:
+                return
+            key, reset = self.session.key, self._logout_token.set(self.token)
+            self.authenticated = False
+            self.token = ""
+            self.session = None
         try:
             self.sessions.delete(key)
         except _RETRY_ON_ERRORS:
