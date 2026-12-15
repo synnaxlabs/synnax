@@ -35,14 +35,14 @@ class WorkerStub extends aether.Leaf<typeof stateZ> {
 const REGISTRY = { [WorkerStub.TYPE]: WorkerStub };
 
 // The real worker needs a canvas. This one reports lines that streamed in.
-const createWorker = (newLines: number): aether.ComponentRegistry => {
+const createWorker = (unread: boolean): aether.ComponentRegistry => {
   class Worker extends aether.Leaf<typeof stateZ> {
     static readonly TYPE = "log";
     override schema = stateZ;
 
     override afterUpdate(): void {
-      if (this.state.newLines === newLines) return;
-      this.setState((s) => ({ ...s, empty: false, newLines }));
+      if (this.state.unread === unread) return;
+      this.setState((s) => ({ ...s, empty: false, unread }));
     }
   }
   return { [Worker.TYPE]: Worker };
@@ -52,14 +52,14 @@ const { Content } = Log.TABS[log.TYPE_RESOURCE_ID.type];
 
 await Content.preload();
 
-const renderControls = async (newLines: number) => {
+const renderControls = async (unread: boolean) => {
   const ch = await client.channels.create({
     name: id.create(),
     dataType: DataType.STRING,
     virtual: true,
   });
   return await renderLog(Content, {
-    additionalRegistry: createWorker(newLines),
+    additionalRegistry: createWorker(unread),
     log: {
       channels: [log.channelEntryZ.parse({ channel: ch.key })],
     },
@@ -67,32 +67,32 @@ const renderControls = async (newLines: number) => {
 };
 
 describe("log/Controls", () => {
-  it("should show the count of new lines while the log is paused", async () => {
-    const { key, store } = await renderControls(3);
+  it("should mark new lines while the log is paused", async () => {
+    const { key, store } = await renderControls(true);
     act(() => {
       store.dispatch(Session.Log.setHold({ key, hold: true }));
     });
-    expect(await screen.findByText("3 new lines")).toBeDefined();
+    expect(await screen.findByLabelText("New lines")).toBeDefined();
   });
 
-  it("should name a single new line", async () => {
-    const { key, store } = await renderControls(1);
+  it("should show no mark while a paused log has no new lines", async () => {
+    const { key, store } = await renderControls(false);
     act(() => {
       store.dispatch(Session.Log.setHold({ key, hold: true }));
     });
-    expect(await screen.findByText("1 new line")).toBeDefined();
+    expect(screen.queryByLabelText("New lines")).toBeNull();
   });
 
-  it("should hide the count when the log resumes", async () => {
-    const { key, store } = await renderControls(3);
+  it("should hide the mark when the log resumes", async () => {
+    const { key, store } = await renderControls(true);
     act(() => {
       store.dispatch(Session.Log.setHold({ key, hold: true }));
     });
-    await screen.findByText("3 new lines");
+    await screen.findByLabelText("New lines");
     act(() => {
       store.dispatch(Session.Log.setHold({ key, hold: false }));
     });
-    expect(screen.queryByText("3 new lines")).toBeNull();
+    expect(screen.queryByLabelText("New lines")).toBeNull();
   });
 });
 

@@ -135,11 +135,13 @@ describe("log/Base", () => {
       expect(screen.getByTestId("overlay")).toBeDefined();
     });
 
-    it("should give children the count of new lines", () => {
-      setupAether({ empty: false, newLines: 4 });
-      const Count = (): ReactElement => <span>{Log.useNewLines()} new</span>;
-      renderLog({ children: <Count /> });
-      expect(screen.getByText("4 new")).toBeDefined();
+    it("should tell children whether the log has unread lines", () => {
+      setupAether({ empty: false, unread: true });
+      const Mark = (): ReactElement => (
+        <span>{Log.useUnread() ? "unread" : "read"}</span>
+      );
+      renderLog({ children: <Mark /> });
+      expect(screen.getByText("unread")).toBeDefined();
     });
 
     // A filter that matches nothing empties the log, and its controls must stay.
