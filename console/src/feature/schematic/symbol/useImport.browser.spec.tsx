@@ -12,7 +12,7 @@ import { REQUEST_SIZE_LIMIT } from "@synnaxlabs/freighter";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
-import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { Schematic } from "@/feature/schematic";
 import {
@@ -27,6 +27,10 @@ import {
   installPortalRoot,
   interceptFilePicker,
 } from "@/testutil";
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 const Picker = ({ group }: { group: group.Key }): ReactElement => {
   const pick = Schematic.Symbol.useImport();
@@ -61,19 +65,15 @@ describe("Schematic.Symbol.useImport", () => {
       const refused = uniqueName("refused");
       const uploads: string[] = [];
       const send = globalThis.fetch.bind(globalThis);
-      const spy = vi
-        .spyOn(globalThis, "fetch")
-        .mockImplementation(async (input, init) => {
-          const url = String(input instanceof Request ? input.url : input);
-          if (url.includes("/imex/import")) {
-            const reject = url.includes(refused);
-            uploads.push(reject ? refused : kept);
-            if (reject && source === "proxy")
-              return new Response(null, { status: 413 });
-          }
-          return await send(input, init);
-        });
-      onTestFinished(() => spy.mockRestore());
+      vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+        const url = String(input instanceof Request ? input.url : input);
+        if (url.includes("/imex/import")) {
+          const reject = url.includes(refused);
+          uploads.push(reject ? refused : kept);
+          if (reject && source === "proxy") return new Response(null, { status: 413 });
+        }
+        return await send(input, init);
+      });
       fireEvent.click(screen.getByText("Pick symbols"));
       await waitFor(() => expect(picker.lastInput()).toBeDefined());
       picker.selectFiles([
