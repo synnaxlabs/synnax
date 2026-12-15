@@ -1134,23 +1134,19 @@ func checkBoundBody[T antlr.ParserRuleContext](
 	param types.Param,
 	ref *bodyRef,
 ) bool {
-	var (
-		want   = body.BodyTypes[param.Name]
-		passed = ctx.Scope.BodyInput(parser.ExpressionName(expr).Head)
-	)
+	passed := ctx.Scope.BodyInput(parser.ExpressionName(expr).Head)
 	// The declaration of the caller checks each other argument.
-	if want == nil || passed == nil || passed.BodyType() != nil ||
+	if passed == nil || passed.BodyType() != nil ||
 		(ref.step == "" && ref.variable == nil) {
 		return true
 	}
-	got := ref.copied()
-	if got == want {
-		return true
-	}
-	ctx.Diagnostics.Add(
-		flow.NamedBodyMismatch(ref.site, body, name, param, want, got, ref.name),
+	d, mismatch := flow.BodyTypeMismatch(
+		ref.site, body, name, param, ref.copied(), ref.name,
 	)
-	return false
+	if mismatch {
+		ctx.Diagnostics.Add(d)
+	}
+	return !mismatch
 }
 
 // here returns bind with its arguments resolved in the copy being lowered now.

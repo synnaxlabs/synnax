@@ -1206,6 +1206,190 @@ var _ = Describe("A stage or sequence as a parameter", func() {
 			`, "undefined symbol: hotfire.s1", "hotfire.s1)"),
 		)
 	})
+
+	Describe("With a list of members as its type", func() {
+		const listed = `
+			sequence purge {
+				stage s1 {
+					0.0 -> valve
+				}
+			}
+			sequence nest {
+				stage s1 {
+					0.0 -> valve
+				}
+				sequence s3 {
+					stage close {
+						0.0 -> valve
+					}
+				}
+			}
+			stage vent_down(v sequence { stage s1, sequence s3 { stage close } }) {
+				skip => v.s1
+				start => v.s3.close
+			}
+			stage first(v sequence { stage s1 }) {
+				skip => v.s1
+			}
+			stage named(run sequence hotfire) {
+				skip => run
+			}
+			p := purge
+			n := nest
+		`
+
+		DescribeTable("Valid",
+			func(bCtx SpecContext, source string) {
+				ctx := analyze(bCtx, listed+source)
+				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+			},
+			Entry("a sequence that has each member", `skip => vent_down(n)`),
+			Entry("a sequence that has more members", `skip => first(n)`),
+			Entry("a different sequence that has each member", `skip => first(x)`),
+			Entry("members with no comma between them", `
+				stage loose(v sequence { stage s1 stage s2 }) {
+					skip => v.s2
+				}
+				skip => loose(x)
+			`),
+			Entry("a parameter of the caller with a name that has each member", `
+				stage outer(r sequence nest) {
+					vent_down(r)
+				}
+				skip => outer(n)
+			`),
+			Entry("a parameter of the caller with a list that has each member", `
+				stage outer(r sequence { stage s1, stage s2 }) {
+					first(r)
+				}
+				skip => outer(x)
+			`),
+			Entry("a parameter of the caller with no type", `
+				stage outer(r sequence) {
+					vent_down(r)
+				}
+				skip => outer(n)
+			`),
+			Entry("a member of a parameter of the caller that has its own list", `
+				stage inner(c sequence { stage close }) {
+					skip => c.close
+				}
+				stage outer(r sequence { sequence s3 { stage close } }) {
+					inner(r.s3)
+				}
+				skip => outer(n)
+			`),
+		)
+
+		DescribeTable("Should report an argument that the list does not take",
+			func(bCtx SpecContext, source, message, note string) {
+				ctx := analyze(bCtx, listed+source)
+				Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
+				d := (*ctx.Diagnostics)[0]
+				Expect(d.Code).To(Equal(codes.FuncArgValue.Code))
+				Expect(d.Message).To(Equal("invalid argument value: " + message))
+				Expect(d.Notes).To(HaveExactElements(HaveField("Message", note)))
+			},
+			Entry(
+				"a sequence that lacks a member",
+				`skip => vent_down(p)`,
+				"argument for parameter 'v' of stage 'vent_down' must have sequence "+
+					"'s3'",
+				"'p' is a 'purge' sequence",
+			),
+			Entry("a sequence that lacks a member of a member", `
+				sequence shallow {
+					stage s1 {
+						0.0 -> valve
+					}
+					sequence s3 {
+						stage open {
+							0.0 -> valve
+						}
+					}
+				}
+				sh := shallow
+				skip => vent_down(sh)
+			`, "argument for parameter 'v' of stage 'vent_down' must have stage "+
+				"'s3.close'", "'sh' is a 'shallow' sequence"),
+			Entry("a member that is a stage, for a sequence in the list", `
+				sequence flat {
+					stage s1 {
+						0.0 -> valve
+					}
+					stage s3 {
+						0.0 -> valve
+					}
+				}
+				f := flat
+				skip => vent_down(f)
+			`, "argument for parameter 'v' of stage 'vent_down' must have sequence "+
+				"'s3'", "'f' is a 'flat' sequence"),
+			Entry("a step of the sequence that holds the call", `
+				sequence main {
+					stage press {
+						first(vent)
+					}
+					sequence vent {
+						stage s1 {
+							0.0 -> valve
+						}
+					}
+				}
+			`, "argument for parameter 'v' of stage 'first' cannot be a step",
+				"'vent' is no copy of a top-level stage or sequence"),
+			Entry("a parameter of the caller with a list that lacks a member", `
+				stage outer(r sequence { stage s1 }) {
+					vent_down(r)
+				}
+			`, "argument for parameter 'v' of stage 'vent_down' must have sequence "+
+				"'s3'", "the type of 'r' is a list of members"),
+			Entry("a parameter of the caller with a list, for a name", `
+				stage outer(r sequence { stage s1 }) {
+					named(r)
+				}
+			`, "argument for parameter 'run' of stage 'named' must be a 'hotfire' "+
+				"sequence", "the type of 'r' is a list of members"),
+		)
+
+		DescribeTable("Should report at its line",
+			func(bCtx SpecContext, source, message, at string) {
+				full := declarations + listed + source
+				ctx := analyze(bCtx, listed+source)
+				Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
+				d := (*ctx.Diagnostics)[0]
+				Expect(d.Message).To(ContainSubstring(message))
+				line := strings.Split(full, "\n")[d.Range.Start.Line]
+				Expect(line[d.Range.Start.Character:]).To(HavePrefix(at))
+			},
+			Entry("a member that the list does not have, after an arrow", `
+				stage bad(v sequence { stage s1 }) {
+					skip => v.s4
+				}
+			`, "member 's4' of the type of 'v' does not exist", "v.s4"),
+			Entry("a member that the list does not have, as an argument", `
+				stage bad(v sequence { stage s1 }) {
+					watch(v.s4)
+				}
+			`, "member 's4' of the type of 'v' does not exist", "v.s4"),
+			Entry("a member that the list of a member does not have", `
+				stage bad(v sequence { sequence s3 { stage close } }) {
+					skip => v.s3.open
+				}
+			`, "member 's3.open' of the type of 'v' does not exist", "v.s3.open"),
+			Entry("a list on a stage parameter", `
+				stage bad(t stage { stage s1 }) {
+					skip => t
+				}
+			`, "invalid stage or sequence declaration: a stage parameter cannot have "+
+				"a list of members", "{ stage s1 }"),
+			Entry("a member that the list names two times", `
+				stage bad(v sequence { stage s1, stage s1 }) {
+					skip => v
+				}
+			`, "name conflict: name s1 conflicts with existing stage", "stage s1 }"),
+		)
+	})
 })
 
 var _ = Describe("BodyNoun", func() {

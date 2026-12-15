@@ -12837,23 +12837,29 @@ start => holder`}))
 			stage guard(target stage safe) {
 				pressure > 80.0 => target
 			}
+			stage listed(v sequence { stage s1, stage s9 }) {
+				pressure > 80.0 => v.s9
+			}
 		`
 
-		It("Should give the same program for a name as the type of a parameter", func(
-			ctx SpecContext,
-		) {
-			const calls = `
-				x := hotfire
-				start => high_level_monitor(x)
-			`
-			named := strings.Replace(hotfire, "hf sequence", "hf sequence hotfire", 1)
-			Expect(named).NotTo(Equal(hotfire))
-			encode := func(inter ir.IR) string {
-				return string(MustSucceed(json.Marshal(inter)))
-			}
-			Expect(encode(analyze(ctx, named+calls))).
-				To(Equal(encode(analyze(ctx, hotfire+calls))))
-		})
+		DescribeTable("Should give the same program for a parameter with a type",
+			func(ctx SpecContext, bodyType string) {
+				const calls = `
+					x := hotfire
+					start => high_level_monitor(x)
+				`
+				withType := strings.Replace(
+					hotfire, "hf sequence", "hf sequence "+bodyType, 1,
+				)
+				Expect(withType).NotTo(Equal(hotfire))
+				encode := func(source string) string {
+					return string(MustSucceed(json.Marshal(analyze(ctx, source+calls))))
+				}
+				Expect(encode(withType)).To(Equal(encode(hotfire)))
+			},
+			Entry("a name", "hotfire"),
+			Entry("a list of members", "{ stage s1, stage s2 }"),
+		)
 
 		DescribeTable(
 			"Should say which line needs a member that the argument does not have",
@@ -12885,7 +12891,7 @@ start => holder`}))
 		)
 
 		DescribeTable(
-			"Should report what a parameter with no type passes on to a name",
+			"Should report what a parameter with no type passes on to a type",
 			func(ctx SpecContext, source, message, note, at string) {
 				source = hotfire + typed + source
 				parsed := MustSucceed(text.Parse(text.Text{Raw: source}))
@@ -12922,6 +12928,14 @@ start => holder`}))
 				abort_cmd => main
 			`, "argument for parameter 'target' of stage 'guard' must be a 'safe' "+
 				"stage", "'vent' is no copy of a top-level stage or sequence", "vent)"),
+			Entry("a variable that lacks a member of a list", `
+				stage outer(r sequence) {
+					listed(r)
+				}
+				x := hotfire
+				abort_cmd => outer(x)
+			`, "argument for parameter 'v' of stage 'listed' must have stage 's9'",
+				"'x' is a 'hotfire' sequence", "x)"),
 		)
 
 		It("Should take what a parameter with no type passes on to a name", func(

@@ -57,14 +57,21 @@ func (e *noFieldError) Error() string {
 
 // noMemberError is returned for a path that is no member of the type of a parameter.
 type noMemberError struct {
-	// Body is the stage or sequence that the type names.
+	// Body is the stage, sequence, or list of members that the type names.
 	Body *Symbol
+	// Parameter is the name of the parameter.
+	Parameter string
 	// Member is the dotted path that Body does not hold.
 	Member string
 }
 
 // Error implements the error interface.
 func (e *noMemberError) Error() string {
+	if e.Body.IsMemberList() {
+		return fmt.Sprintf(
+			"member '%s' of the type of '%s' does not exist", e.Member, e.Parameter,
+		)
+	}
 	return fmt.Sprintf(
 		"member '%s' of %s '%s' does not exist",
 		e.Member,

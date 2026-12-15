@@ -262,12 +262,18 @@ func (s *Symbol) IsBodyInput() bool {
 		(s.Type.Kind == types.KindStage || s.Type.Kind == types.KindSequence)
 }
 
-// BodyType returns the stage or sequence that the type of parameter s names, or nil.
+// BodyType returns the stage, sequence, or member list that parameter s takes, or nil.
 func (s *Symbol) BodyType() *Symbol {
 	if s == nil || !s.IsBodyInput() {
 		return nil
 	}
 	return s.Parent.BodyTypes[s.Name]
+}
+
+// IsMemberList reports whether s is the list of members in the type of a parameter.
+func (s *Symbol) IsMemberList() bool {
+	_, ok := s.AST.(parser.IMemberListContext)
+	return ok
 }
 
 // CopiedBody returns the stage or sequence that s is or names a copy of.
@@ -993,7 +999,7 @@ func (s *Symbol) resolvePath(
 	case member != nil:
 		if body := param.BodyType(); body != nil && body.BodyMember(n.Tail) == nil {
 			return nil, codes.ChannelUndefined.Mark(
-				&noMemberError{Body: body, Member: n.Tail},
+				&noMemberError{Body: body, Parameter: n.Head, Member: n.Tail},
 			)
 		}
 		if module != nil && !opts.suppressUsage {

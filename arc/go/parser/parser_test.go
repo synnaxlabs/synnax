@@ -2397,6 +2397,46 @@ sequence main(limit f64, valve chan f64) {
 				Expect(inputs[2].BodyType().Identifier()).To(BeNil())
 			})
 
+			It("Should parse a list of members as the type of a parameter", func() {
+				prog := mustParseProgram(`
+sequence main(vent sequence { stage s1, sequence s3 { stage close } stage s4 }) {
+    stage run { }
+}`)
+				members := prog.TopLevelItem(0).
+					SequenceDeclaration().
+					InputList().
+					AllInput()[0].
+					BodyType().
+					MemberList().
+					AllMemberType()
+				Expect(members).To(HaveLen(3))
+				Expect(members[0].STAGE()).NotTo(BeNil())
+				Expect(members[0].IDENTIFIER().GetText()).To(Equal("s1"))
+				Expect(members[1].SEQUENCE()).NotTo(BeNil())
+				Expect(members[1].IDENTIFIER().GetText()).To(Equal("s3"))
+				nested := members[1].MemberList().AllMemberType()
+				Expect(nested).To(HaveLen(1))
+				Expect(nested[0].IDENTIFIER().GetText()).To(Equal("close"))
+				Expect(members[2].IDENTIFIER().GetText()).To(Equal("s4"))
+				Expect(members[2].MemberList()).To(BeNil())
+			})
+
+			DescribeTable("Should reject a list of members",
+				func(code string) {
+					Expect(parser.Parse(code)).Error().
+						To(MatchError(ContainSubstring("syntax error")))
+				},
+				Entry("with no member", `stage watch(run sequence {}) { }`),
+				Entry(
+					"with a list on a member that is a stage",
+					`stage watch(run sequence { stage s1 { stage s2 } }) { }`,
+				),
+				Entry(
+					"with a member that has no name",
+					`stage watch(run sequence { stage }) { }`,
+				),
+			)
+
 			It("Should parse a default and a trailing comma", func() {
 				prog := mustParseProgram(`
 sequence main(

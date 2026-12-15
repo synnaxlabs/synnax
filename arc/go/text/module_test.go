@@ -161,6 +161,15 @@ b := mb.press(out8)
 			Expect(diag.Ok()).To(BeTrue(), diag.String())
 		})
 
+		It("Should take a copy for a list of members that it has", func(
+			ctx SpecContext,
+		) {
+			diag := analyze(ctx, program+
+				"stage opens(p sequence { stage open, stage close }) {\n"+
+				"trig == 1 => p.close\n}\nt := opens(b)\ntrig == 1 => t")
+			Expect(diag.Ok()).To(BeTrue(), diag.String())
+		})
+
 		DescribeTable("Should report",
 			func(ctx SpecContext, source string, messages ...string) {
 				diag := analyze(ctx, source)

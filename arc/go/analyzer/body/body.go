@@ -322,26 +322,95 @@ func collectBodyTypes(
 		return
 	}
 	for _, input := range decl.InputList().AllInput() {
-		t := input.BodyType()
-		if t == nil || t.Identifier() == nil {
-			continue
+		var (
+			t        = input.BodyType()
+			bodyType *symbol.Symbol
+		)
+		switch {
+		case t == nil:
+		case t.MemberList() != nil:
+			bodyType = memberListType(ctx, t, scope)
+		case t.Identifier() != nil:
+			bodyType = namedBodyType(ctx, t)
 		}
-		n := parser.IdentifierName(t.Identifier())
-		named, err := ctx.Scope.ResolveMember(ctx, n.Head, n.Tail)
-		if err != nil {
-			ctx.Diagnostics.Add(diagnostics.Error(err, t.Identifier()))
-			continue
-		}
-		if kind := bodyKeyword(t); !named.IsTemplate() || flow.BodyNoun(named) != kind {
-			ctx.Diagnostics.Add(codes.BodyDeclaration.Atf(
-				t.Identifier(), "'%s' is not a %s", n.String(), kind,
-			))
+		if bodyType == nil {
 			continue
 		}
 		if scope.BodyTypes == nil {
 			scope.BodyTypes = make(map[string]*symbol.Symbol)
 		}
-		scope.BodyTypes[input.IDENTIFIER().GetText()] = named
+		scope.BodyTypes[input.IDENTIFIER().GetText()] = bodyType
+	}
+}
+
+// namedBodyType returns the stage or sequence that the name in t names, or nil.
+func namedBodyType(
+	ctx context.Context[parser.IProgramContext],
+	t parser.IBodyTypeContext,
+) *symbol.Symbol {
+	n := parser.IdentifierName(t.Identifier())
+	named, err := ctx.Scope.ResolveMember(ctx, n.Head, n.Tail)
+	if err != nil {
+		ctx.Diagnostics.Add(diagnostics.Error(err, t.Identifier()))
+		return nil
+	}
+	if kind := bodyKeyword(t); !named.IsTemplate() || flow.BodyNoun(named) != kind {
+		ctx.Diagnostics.Add(codes.BodyDeclaration.Atf(
+			t.Identifier(), "'%s' is not a %s", n.String(), kind,
+		))
+		return nil
+	}
+	return named
+}
+
+// memberListType returns the list of members in t, for a parameter of holder, or nil.
+func memberListType(
+	ctx context.Context[parser.IProgramContext],
+	t parser.IBodyTypeContext,
+	holder *symbol.Symbol,
+) *symbol.Symbol {
+	if t.STAGE() != nil {
+		ctx.Diagnostics.Add(codes.BodyDeclaration.Atf(
+			t.MemberList(), "a stage parameter cannot have a list of members",
+		))
+		return nil
+	}
+	// The list is no child of holder, so no name resolves to it.
+	list := &symbol.Symbol{
+		Kind:   symbol.KindSequence,
+		Type:   types.Sequence(),
+		AST:    t.MemberList(),
+		Parent: holder,
+	}
+	addListedMembers(ctx, t.MemberList(), list)
+	return list
+}
+
+// addListedMembers adds each member that list names to holder.
+func addListedMembers(
+	ctx context.Context[parser.IProgramContext],
+	list parser.IMemberListContext,
+	holder *symbol.Symbol,
+) {
+	for _, m := range list.AllMemberType() {
+		name := m.IDENTIFIER().GetText()
+		if existing := holder.FindChild(name); existing != nil {
+			ctx.Diagnostics.Add(diagnostics.Error(existing.NameConflict(), m))
+			continue
+		}
+		member := &symbol.Symbol{
+			Name: name,
+			Kind: symbol.KindStage,
+			Type: types.Stage(),
+			AST:  m,
+		}
+		if m.SEQUENCE() != nil {
+			member.Kind, member.Type = symbol.KindSequence, types.Sequence()
+		}
+		holder.AddChild(member)
+		if nested := m.MemberList(); nested != nil {
+			addListedMembers(ctx, nested, member)
+		}
 	}
 }
 
