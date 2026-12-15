@@ -11,7 +11,7 @@ from examples.modbus import ModbusSim
 
 import synnax as sy
 from framework import resources, wait
-from framework.utils import create_time_index
+from framework.utils import create_time_index, hold
 from tests.driver.modbus_task import assert_sim_registers, set_sim_register
 from tests.driver.outage_case import (
     Fault,
@@ -36,11 +36,12 @@ ARC_SOURCE = f"""
 import ranges
 import status
 
-{CALC} > {HIGH} => main
-
-sequence main {{
+inline sequence {{
     key str := ""
 
+    stage armed {{
+        {CALC} > {HIGH} => next
+    }}
     stage high {{
         1 -> {STAGE}
         1 -> ranges.create(name="{NAME}") -> key
@@ -59,6 +60,8 @@ sequence main {{
 SPACING = 250 * sy.TimeSpan.MILLISECOND
 # The longest time the Arc takes to move to a stage after its input changes.
 STAGE_TIMEOUT = 10 * sy.TimeSpan.SECOND
+# Long enough for many frames of the high input, which must not start a stage again.
+HIGH_TIME = 1 * sy.TimeSpan.SECOND
 # The time from the last stage to the end of the outage.
 PAST_STAGES = 10 * sy.TimeSpan.SECOND
 WARM_UP_SAMPLES = 100
@@ -108,6 +111,7 @@ class _OutageEffects(OutageCase):
     def _stages(self) -> None:
         self._set_raw(HIGH)
         assert_sim_registers(STAGE_REGISTER, [1], timeout=STAGE_TIMEOUT)
+        hold(HIGH_TIME, reason="many frames of the high input")
         self._set_raw(0)
         assert_sim_registers(STAGE_REGISTER, [2], timeout=STAGE_TIMEOUT)
 
@@ -160,7 +164,7 @@ class _OutageEffects(OutageCase):
         )
 
         outage = self.outage(
-            gap_bound(self.fault) + 2 * STAGE_TIMEOUT + PAST_STAGES,
+            gap_bound(self.fault) + 2 * STAGE_TIMEOUT + HIGH_TIME + PAST_STAGES,
             during=self._stages,
         )
         wait.samples(self.core, RAW, 1, since=outage.end, timeout=STATUS_TIMEOUT)
@@ -173,10 +177,12 @@ class _OutageEffects(OutageCase):
             )
             frame = self.core.read(window, [f"{STAGE}_time", STAGE])
             stages = frame[STAGE].to_numpy().tolist()
+            times = [sy.Timestamp(int(t)) for t in frame[f"{STAGE}_time"].to_numpy()]
             if stages != [1, 2]:
-                raise AssertionError(f"{STAGE} is {stages}, not [1, 2]")
-            for at in frame[f"{STAGE}_time"].to_numpy():
-                _in_outage(f"A stage of {STAGE}", sy.Timestamp(int(at)), outage)
+                stamps = ", ".join(str(t) for t in times)
+                raise AssertionError(f"{STAGE} is {stages}, not [1, 2], at {stamps}")
+            for at in times:
+                _in_outage(f"A stage of {STAGE}", at, outage)
             ranges = self.core.ranges.retrieve(names=[NAME])
             if len(ranges) != 1:
                 raise AssertionError(f"{len(ranges)} ranges are named {NAME}, not 1")
