@@ -107,6 +107,15 @@ export { user } from "@/user";
 export { view } from "@/view";
 export { websocket } from "@/websocket";
 export {
+  type CertificateProblem,
+  KeyExchangeRefused,
+  NoTLS,
+  RequiresTLS,
+  Timeout,
+  Unreachable,
+  UntrustedCertificate,
+} from "@synnaxlabs/freighter";
+export {
   type CrudeDataType,
   type CrudeDensity,
   type CrudeRate,
@@ -126,16 +135,6 @@ export {
   type TimeZone,
   type TypedArray,
 } from "@synnaxlabs/x";
-
-export {
-  type CertificateProblem,
-  KeyExchangeRefused,
-  NoTLS,
-  RequiresTLS,
-  Timeout,
-  Unreachable,
-  UntrustedCertificate,
-} from "@synnaxlabs/freighter";
 
 export type Policy = access.policy.Policy;
 export type Role = access.role.Role;
