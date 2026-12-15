@@ -153,7 +153,7 @@ class _TimerSpacing(ArcCase):
 
 # Each worst bound is over the worst lateness in
 # site/docs/src/docs/reference/control/arc/timing.mdx and the worst on the station, with
-# headroom. server-2 stalls a core for about 0.1 ms now and then, with no Driver running.
+# headroom. Even with no Driver, server-2 stalls a core for about 0.1 ms now and then.
 # One stall moves two spacings, so it passes p99 but not a tight bound on the worst.
 _STALL_US = 300
 # Deep sleep makes the idle cores of server-2 wake 0.38 ms late. High prevents it.
