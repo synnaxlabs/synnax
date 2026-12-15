@@ -122,7 +122,11 @@ class TestCodeQLWorkflow:
 
     def test_should_report_no_required_check_for_a_body_edit(self) -> None:
         """Should skip every job under a name that the ruleset does not require, since
-        GitHub counts a skipped required check as passed."""
+        GitHub counts a skipped required check as passed. GitHub shows the name of a
+        skipped job without filling in its expressions, so neither form may match."""
+        assert yaml.safe_load(WORKFLOW.read_text())["jobs"]["gate"]["name"] != (
+            "CodeQL gate"
+        )
         checks = run(BODY_EDIT)
         assert set(checks.values()) == {"skipped"}
         assert "CodeQL gate (same base)" in checks
