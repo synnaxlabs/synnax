@@ -407,7 +407,6 @@ func (c *keyEntry) publish() {
 		sealed: c.sealed,
 		order:  c.order,
 		clocks: c.clocks,
-		last:   c.visSpan.last,
 	}
 	ch.open = make([]Segment, 0, len(c.open))
 	for _, s := range c.open {

@@ -122,13 +122,10 @@ type logWriter struct {
 	pendingSeals []log.Seal
 }
 
-// logRecord is a commit record in progress, with the keys of its slots.
+// logRecord is a commit record in progress.
 type logRecord struct {
 	frame  int
 	commit log.Commit
-	keys   []ChannelKey
-	// backfilled holds the keys of the record that readers see data of after it.
-	backfilled []ChannelKey
 }
 
 // logKey is the open segment of one key of a logWriter.
@@ -973,14 +970,13 @@ func (w *logWriter) keep(lk *logKey) uint32 {
 // takes them only once it does.
 func (w *logWriter) commitRanges(ctx context.Context) error {
 	w.records = w.records[:0]
-	add := func(lk *logKey, r *keyRange) {
+	add := func(r *keyRange) {
 		rec := w.record(r)
 		rec.commit.Slots = append(rec.commit.Slots, r.slot)
-		rec.keys = append(rec.keys, lk.ch.Key)
 	}
 	for _, lk := range w.batch {
 		for i := range lk.whole {
-			add(lk, &lk.ranges[i])
+			add(&lk.ranges[i])
 		}
 		if lk.split > 0 {
 			head := lk.ranges[lk.whole]
@@ -990,7 +986,7 @@ func (w *logWriter) commitRanges(ctx context.Context) error {
 				Length:  lk.point.Length,
 				TailCRC: lk.point.TailCRC,
 			}
-			add(lk, &head)
+			add(&head)
 		}
 	}
 	slices.SortStableFunc(w.records, func(a, b logRecord) int {
@@ -1005,32 +1001,27 @@ func (w *logWriter) commitRanges(ctx context.Context) error {
 		slices.SortFunc(rec.commit.Slots, func(a, b log.Slot) int {
 			return cmp.Compare(a.Segment, b.Segment)
 		})
-		c := w.commitOf(&rec.commit)
-		rec.backfilled = rec.backfilled[:0]
-		for _, key := range rec.keys {
-			if w.e.storedAfter(key, telem.TimeStamp(c.Last)) {
-				rec.backfilled = append(rec.backfilled, key)
-			}
-		}
-		w.commits = append(w.commits, c)
+		w.commits = append(w.commits, w.commitOf(&rec.commit))
 	}
-	if err := w.st.Commit(w.withheld, w.commits...); err != nil {
+	backfills, err := w.st.Commit(w.withheld, w.commits...)
+	if err != nil {
 		return err
 	}
 	w.reclaim()
-	for i, c := range w.commits {
+	for _, b := range backfills {
+		c := w.commits[b.Commit]
 		// A commit that goes on in a stretch changes the time from the end of the
 		// commit before it, as the domain of the old layout does.
 		start := telem.TimeStamp(c.First)
 		if w.stamps == nil && w.samples > 0 && start == w.first && w.since != 0 {
 			start = w.since
 		}
-		for _, key := range w.records[i].backfilled {
-			w.history(ctx, HistoryChange{
-				Key:       key,
-				TimeRange: start.Range(telem.TimeStamp(c.Last) + 1),
-			})
-		}
+		w.history(ctx, HistoryChange{
+			Key:       b.Key,
+			TimeRange: start.Range(telem.TimeStamp(c.Last) + 1),
+		})
+	}
+	for _, c := range w.commits {
 		w.entry.Add(c)
 		w.logged = append(w.logged, c)
 	}
@@ -1101,7 +1092,6 @@ func (w *logWriter) record(r *keyRange) *logRecord {
 		Last:      int64(r.last),
 		Slots:     rec.commit.Slots[:0],
 	}
-	rec.keys = rec.keys[:0]
 	return rec
 }
 

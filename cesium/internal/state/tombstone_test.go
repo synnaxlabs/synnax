@@ -456,7 +456,7 @@ var _ = Describe("Tombstone", func() {
 			Expect(ok).To(BeTrue(), "the writer takes over open segment 3")
 			// The writer writes against the stamp of clock 5 at 40.
 			backfill := commit(1, 2, 0, 40, 40, slot(seg.ID, seg.Length+4))
-			Expect(w.Commit(nil, backfill)).To(SatisfyAll(
+			Expect(w.Commit(nil, backfill)).Error().To(SatisfyAll(
 				held(
 					6,
 					telem.TimeRange{Start: 35, End: 45},
@@ -466,7 +466,7 @@ var _ = Describe("Tombstone", func() {
 				MatchError(ContainSubstring("reaches the claim of a delete from 35")),
 			))
 			Expect(d.Release()).To(Succeed())
-			Expect(w.Commit(nil, backfill)).To(Succeed())
+			Expect(w.Commit(nil, backfill)).Error().To(Succeed())
 		},
 	)
 
@@ -481,7 +481,9 @@ var _ = Describe("Tombstone", func() {
 		}))
 		seg, ok := MustSucceed2(w.Held(6))
 		Expect(ok).To(BeTrue(), "the writer takes over open segment 3")
-		Expect(w.Commit(nil, commit(1, 2, 0, 40, 40, slot(seg.ID, seg.Length+4)))).
+		Expect(
+			w.Commit(nil, commit(1, 2, 0, 40, 40, slot(seg.ID, seg.Length+4))),
+		).Error().
 			To(Succeed())
 		Expect(d.Release()).To(Succeed())
 	})
@@ -780,7 +782,7 @@ var _ = Describe("Tombstone", func() {
 			seg, ok := MustSucceed2(w.Held(6))
 			Expect(ok).To(BeTrue(), "the writer takes over open segment 3")
 			c := commit(1, 2, 0, 40, 40, slot(seg.ID, seg.Length+4))
-			Expect(w.Commit(nil, c)).To(Succeed())
+			Expect(w.Commit(nil, c)).Error().To(Succeed())
 			seal := MustSucceed(w.Seal(6))
 			Expect(a.durable([]log.Record{
 				&log.Tombstone{Key: 6, Start: 0, End: 35},
@@ -986,7 +988,9 @@ var _ = Describe("Tombstone", func() {
 		Expect(a.durable([]log.Record{
 			&log.Tombstone{Key: 6, Start: 0, End: 35},
 		})).To(Succeed())
-		Expect(w.Commit(nil, commit(1, 2, 0, 40, 40, slot(seg.ID, seg.Length+4)))).
+		Expect(
+			w.Commit(nil, commit(1, 2, 0, 40, 40, slot(seg.ID, seg.Length+4))),
+		).Error().
 			To(Succeed())
 		Expect(w.SealEmpty()).To(BeEmpty())
 		_, held = MustSucceed2(w.Held(6))

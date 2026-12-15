@@ -171,7 +171,7 @@ var _ = Describe("Check: a sealed segment with no pointer", func() {
 						first,
 						slot(id, uint32(8*(c+1))),
 					)
-					Expect(w.Commit(nil, cm)).To(Succeed())
+					Expect(w.Commit(nil, cm)).Error().To(Succeed())
 					pending = append(pending, add(cm))
 				}
 				expectNone("the commits")

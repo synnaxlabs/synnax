@@ -58,7 +58,7 @@ var _ = Describe("Open pointer bound check", func() {
 				at,
 				slot(id, uint32(8*(i+1))),
 			)
-			Expect(w.Commit(nil, c)).To(Succeed())
+			Expect(w.Commit(nil, c)).Error().To(Succeed())
 			records = append(records, c)
 		}
 		Expect(a.durable(records)).To(Succeed())
