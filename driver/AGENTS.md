@@ -64,11 +64,10 @@ for unrecognized types) and `configure_initial_tasks`; registered in
 
 ## Device hierarchy
 
-A device's optional `parent` field holds the key of the device that holds it; with no
-parent the device sits directly on its rack
-(`core/pkg/service/legacy/device/writer.go`). No scanner writes legacy devices: each
-saves its own typed resources. Typed resources replace `parent` with their own
-reference, such as `ni.Device.chassis`. The Console's rack tree item lists the typed
+Each scanner saves its own typed resources. A typed resource names the resource that
+holds it, such as `ni.Device.chassis`; with none, it sits directly on its rack. The Core
+reads legacy devices only to move them to their typed tables at startup
+(`core/pkg/service/legacy/device`). The Console's rack tree item lists the typed
 resources of its rack (`console/src/feature/rack/tree.tsx`).
 
 ## Tests
