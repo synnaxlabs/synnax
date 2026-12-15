@@ -364,7 +364,6 @@ type numericReducer interface {
 }
 
 type typedReducer[T types.SizedNumeric] struct {
-	// float is true when T is a float type.
 	float bool
 }
 
@@ -467,7 +466,6 @@ func reducerFor(dt DataType) numericReducer {
 	}
 }
 
-// typeMin returns the smallest value of the integer type T.
 func typeMin[T types.SizedNumeric]() T {
 	var zero T
 	if zero-1 > zero {
