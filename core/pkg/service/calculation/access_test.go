@@ -113,10 +113,7 @@ var _ = Describe("Access", func() {
 		_, err := svc.NewWriter(tx).Apply(
 			ctx,
 			c.Key,
-			calculation.NewSetAction(calculation.SetPayload{
-				Path:  []string{"expression"},
-				Value: fmt.Sprintf("return %s * 3", input.Name),
-			}),
+			calculation.NewSetExpressionAction(calculation.SetExpressionPayload{Expression: fmt.Sprintf("return %s * 3", input.Name)}),
 		)
 		return err
 	}
@@ -238,13 +235,11 @@ var _ = Describe("Access", func() {
 					_, err := svc.NewWriter(tx).Apply(
 						ctx,
 						c.Key,
-						calculation.NewSetAction(calculation.SetPayload{
-							Path:  []string{"expression"},
-							Value: "return net_secret * 2",
+						calculation.NewSetExpressionAction(calculation.SetExpressionPayload{
+							Expression: "return net_secret * 2",
 						}),
-						calculation.NewSetAction(calculation.SetPayload{
-							Path:  []string{"expression"},
-							Value: "return net_open * 3",
+						calculation.NewSetExpressionAction(calculation.SetExpressionPayload{
+							Expression: "return net_open * 3",
 						}),
 					)
 					return err
@@ -252,9 +247,8 @@ var _ = Describe("Access", func() {
 				batches := svc.Actions().Of(commit)
 				Expect(batches).To(HaveLen(1))
 				Expect(batches[0].Actions).To(Equal([]calculation.Action{
-					calculation.NewSetAction(calculation.SetPayload{
-						Path:  []string{"expression"},
-						Value: "return net_open * 3",
+					calculation.NewSetExpressionAction(calculation.SetExpressionPayload{
+						Expression: "return net_open * 3",
 					}),
 				}))
 				check := MustBeOk(svc.BatchChecks(commit)(c.Key, batches[0].ID))
@@ -266,12 +260,15 @@ var _ = Describe("Access", func() {
 			func(
 				ctx SpecContext,
 				name string,
-				acts func(input channel.Channel) []calculation.Action,
+				acts func(
+					input channel.Channel,
+					c calculation.Calculation,
+				) []calculation.Action,
 			) {
 				input := virtual(ctx, name)
 				c := calculate(ctx, input)
 				commit := commitOf(ctx, func(tx gorp.Tx) error {
-					_, err := svc.NewWriter(tx).Apply(ctx, c.Key, acts(input)...)
+					_, err := svc.NewWriter(tx).Apply(ctx, c.Key, acts(input, c)...)
 					return err
 				})
 				batches := svc.Actions().Of(commit)
@@ -284,26 +281,35 @@ var _ = Describe("Access", func() {
 				Expect(calculation.Reduce(c, batches[0].Actions...)).To(Equal(stored))
 			},
 			Entry("several sets of the expression", "net_several",
-				func(input channel.Channel) []calculation.Action {
+				func(
+					input channel.Channel,
+					_ calculation.Calculation,
+				) []calculation.Action {
 					return []calculation.Action{
-						calculation.NewSetAction(calculation.SetPayload{
-							Path:  []string{"expression"},
-							Value: "return 1",
-						}),
-						calculation.NewSetAction(calculation.SetPayload{
-							Path:  []string{"expression"},
-							Value: fmt.Sprintf("return %s * 3", input.Name),
-						}),
+						calculation.NewSetExpressionAction(
+							calculation.SetExpressionPayload{
+								Expression: "return 1",
+							},
+						),
+						calculation.NewSetExpressionAction(
+							calculation.SetExpressionPayload{
+								Expression: fmt.Sprintf("return %s * 3", input.Name),
+							},
+						),
 					}
 				},
 			),
 			Entry("the expression with the operations", "net_operations",
-				func(input channel.Channel) []calculation.Action {
+				func(
+					input channel.Channel,
+					_ calculation.Calculation,
+				) []calculation.Action {
 					return []calculation.Action{
-						calculation.NewSetAction(calculation.SetPayload{
-							Path:  []string{"expression"},
-							Value: fmt.Sprintf("return %s * 4", input.Name),
-						}),
+						calculation.NewSetExpressionAction(
+							calculation.SetExpressionPayload{
+								Expression: fmt.Sprintf("return %s * 4", input.Name),
+							},
+						),
 						calculation.NewSetAction(calculation.SetPayload{
 							Path: []string{"operations"},
 							Value: []calculation.Operation{{
@@ -316,7 +322,10 @@ var _ = Describe("Access", func() {
 				},
 			),
 			Entry("a new primary", "net_new_primary",
-				func(input channel.Channel) []calculation.Action {
+				func(
+					input channel.Channel,
+					_ calculation.Calculation,
+				) []calculation.Action {
 					return []calculation.Action{
 						calculation.NewSetAction(calculation.SetPayload{
 							Path:  []string{"primary"},
@@ -362,10 +371,9 @@ var _ = Describe("Access", func() {
 				To(Equal([]calculation.Action{set(second.Key())}))
 			Expect(apply(remove)).
 				To(Equal([]calculation.Action{remove, set(first.Key())}))
-			constant := calculation.NewSetAction(calculation.SetPayload{
-				Path:  []string{"expression"},
-				Value: "return 1.0",
-			})
+			constant := calculation.NewSetExpressionAction(
+				calculation.SetExpressionPayload{Expression: "return 1.0"},
+			)
 			Expect(apply(constant)).To(Equal([]calculation.Action{
 				constant,
 				calculation.NewSetAction(calculation.SetPayload{
@@ -386,9 +394,8 @@ var _ = Describe("Access", func() {
 			batches := svc.Actions().Of(commit)
 			Expect(batches).To(HaveLen(1))
 			Expect(batches[0].Actions).To(Equal([]calculation.Action{
-				calculation.NewSetAction(calculation.SetPayload{
-					Path:  []string{"expression"},
-					Value: "return net_after * 3",
+				calculation.NewSetExpressionAction(calculation.SetExpressionPayload{
+					Expression: "return net_after * 3",
 				}),
 				calculation.NewSetAction(calculation.SetPayload{
 					Path:  []string{"reads"},
@@ -409,9 +416,8 @@ var _ = Describe("Access", func() {
 				_, err := svc.NewWriter(tx).Apply(
 					ctx,
 					c.Key,
-					calculation.NewSetAction(calculation.SetPayload{
-						Path:  []string{"expression"},
-						Value: c.Expression,
+					calculation.NewSetExpressionAction(calculation.SetExpressionPayload{
+						Expression: c.Expression,
 					}),
 				)
 				return err

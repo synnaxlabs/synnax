@@ -25,6 +25,7 @@ import (
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/validate"
+	"go.uber.org/zap"
 )
 
 const (
@@ -176,9 +177,24 @@ func (b *Backups) create(v string) (Backup, error) {
 	if err != nil {
 		return Backup{}, err
 	}
-	files, err := listFiles(b.fs, kvDir)
+	kv, err := b.openStore(kvDir)
 	if err != nil {
 		return Backup{}, err
+	}
+	kvFiles, others, err := listKV(kv)
+	if err != nil {
+		return Backup{}, err
+	}
+	if len(others) > 0 {
+		b.cfg.L.Warn(
+			"left out of the backup what is not a file of the key-value store",
+			zap.String("backup", backup.Name),
+			zap.Strings("entries", others),
+		)
+	}
+	files := make([]string, 0, len(kvFiles)+len(metaFiles))
+	for _, file := range kvFiles {
+		files = append(files, path.Join(kvDir, file))
 	}
 	for _, file := range metaFiles {
 		files = append(files, path.Join(cesiumDir, file))

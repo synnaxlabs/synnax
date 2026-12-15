@@ -57,7 +57,7 @@ func analyzeBodyCall(ctx context.Context[parser.IFunctionContext]) bool {
 		}
 	}
 	if valid {
-		AnalyzeComputedArgs(ctx, values)
+		AnalyzeComputedArgs(ctx, values, body.Type, "")
 		expression.AnalyzeCall(ctx, noun, name, body.Type, args, nil, ctx.AST, "", "")
 	}
 	return true

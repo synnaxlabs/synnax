@@ -13,9 +13,11 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium/internal/channel"
+	"github.com/synnaxlabs/cesium/internal/domain"
 	"github.com/synnaxlabs/cesium/internal/resource"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/cesium/internal/unary"
+	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
@@ -129,6 +131,52 @@ var _ = Describe("DB Metadata Operations", func() {
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("channel: must not be virtual")),
 			))
+		})
+		It("Should report a data file that does not exist once, and write", func(
+			ctx SpecContext,
+		) {
+			fs := xfs.NewMem()
+			ch := channel.Channel{
+				Key:      GenerateChannelKey(),
+				DataType: telem.TimestampT,
+				IsIndex:  true,
+			}
+			var errs []error
+			// Each write fills a data file of its own.
+			open := func() *unary.DB {
+				GinkgoHelper()
+				return MustSucceed(unary.Open(ctx, unary.Config{
+					FS:           fs,
+					Channel:      ch,
+					FileSize:     telem.Byte,
+					ErrorHandler: func(err error) { errs = append(errs, err) },
+				}))
+			}
+			write := func(db *unary.DB, s telem.TimeStamp) {
+				GinkgoHelper()
+				Expect(unary.Write(
+					ctx,
+					db,
+					s*telem.SecondTS,
+					telem.NewSeriesSecondsTSV(s),
+				)).To(Succeed())
+			}
+			db := open()
+			for _, s := range []telem.TimeStamp{10, 20, 30} {
+				write(db, s)
+			}
+			Expect(db.Close()).To(Succeed())
+			Expect(fs.Remove("2.domain")).To(Succeed())
+
+			db = DeferClose(open())
+			write(db, 15)
+			write(db, 25)
+			Expect(errs).To(ConsistOf(SatisfyAll(
+				Satisfy(func(err error) bool {
+					return errors.Is(err, domain.ErrFileMissing)
+				}),
+				MatchError(ContainSubstring("data file 2.domain does not exist")),
+			)))
 		})
 	})
 
