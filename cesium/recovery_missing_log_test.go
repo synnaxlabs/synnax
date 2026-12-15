@@ -502,6 +502,28 @@ var _ = Describe("Recovery of a root with a missing log", func() {
 		Entry("at the sync of the second copy", 1, log.HeaderCopy, 0),
 	)
 
+	It("Should write no frame of the log before into a newest log with no frame "+
+		"when an open writes its headers again", func(ctx SpecContext) {
+		commitTo(ctx, 2)
+		remove(checkpoint.Name(2))
+		empty := make([]byte, minLogFileSize-log.FramesStart)
+		write(log.Name(2), log.FramesStart, empty)
+		disk, faults := fs, &syncFaults{}
+		// The open stops at its last sync of log 2, before the Restart, and keeps the
+		// writes before that sync.
+		fs = cutSyncFS{
+			FS:     syncFaultFS{FS: disk, faults: faults},
+			g:      2,
+			passed: 1,
+			syncs:  &atomic.Int64{},
+			faults: faults,
+		}
+		Expect(open(ctx)).Error().To(MatchError(errSyncFault))
+		fs = disk
+		Expect(MustSucceed(xfs.ReadFile(fs, log.Name(2)))[log.FramesStart:]).
+			To(Equal(empty))
+	})
+
 	It("Should name the format of a head that only a newer version reads before its "+
 		"lost log", func(ctx SpecContext) {
 		commitTo(ctx, 2)
