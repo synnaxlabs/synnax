@@ -408,9 +408,11 @@ var _ = Describe("Migrate", func() {
 			key := func(i int) []byte { return fmt.Appendf(nil, "key-%03d", i) }
 			const keys = 100
 			// old returns a strict file system that holds a database of the first
-			// format of Pebble v1 in db, with half of its keys in a table and half in
-			// the WAL.
-			old := func() *vfsv1.MemFS {
+			// format of Pebble v1 in db, and the value of each key, with no entry for a
+			// deleted key. The database has a table in the bottom level, which the
+			// upgrade marks and compacts, tables in L0 that write over keys and delete
+			// a range of them, and a write and a delete in the WAL.
+			old := func() (*vfsv1.MemFS, map[string][]byte) {
 				GinkgoHelper()
 				mem := vfsv1.NewStrictMem()
 				Expect(mem.MkdirAll("db", 0o700)).To(Succeed())
@@ -418,18 +420,40 @@ var _ = Describe("Migrate", func() {
 				Expect(root.Sync()).To(Succeed())
 				Expect(root.Close()).To(Succeed())
 				db := MustSucceed(pebblev1.Open("db", &pebblev1.Options{
-					FS:                 mem,
-					FormatMajorVersion: pebblev1.FormatMostCompatible,
-					Logger:             pebblekv.NewNoopLogger(),
+					FS:                          mem,
+					FormatMajorVersion:          pebblev1.FormatMostCompatible,
+					DisableAutomaticCompactions: true,
+					Logger:                      pebblekv.NewNoopLogger(),
 				}))
-				for i := range keys {
-					if i == keys/2 {
-						Expect(db.Flush()).To(Succeed())
-					}
-					Expect(db.Set(key(i), key(i), pebblev1.Sync)).To(Succeed())
+				want := make(map[string][]byte, keys)
+				set := func(i int, name string) {
+					GinkgoHelper()
+					value := fmt.Appendf(nil, "%s-%03d", name, i)
+					Expect(db.Set(key(i), value, pebblev1.Sync)).To(Succeed())
+					want[string(key(i))] = value
 				}
+				for i := range keys {
+					set(i, "first")
+				}
+				Expect(db.Flush()).To(Succeed())
+				Expect(db.Compact(key(0), key(keys), false)).To(Succeed())
+				for i := 0; i < keys; i += 2 {
+					set(i, "second")
+				}
+				Expect(db.Flush()).To(Succeed())
+				Expect(db.DeleteRange(key(10), key(20), pebblev1.Sync)).To(Succeed())
+				for i := 10; i < 20; i++ {
+					delete(want, string(key(i)))
+				}
+				Expect(db.Flush()).To(Succeed())
+				set(15, "third")
+				Expect(db.Delete(key(30), pebblev1.Sync)).To(Succeed())
+				delete(want, string(key(30)))
+				levels := db.Metrics().Levels
+				Expect(levels[0].NumFiles).To(BeEquivalentTo(2))
+				Expect(levels[6].NumFiles).To(BeEquivalentTo(1))
 				Expect(db.Close()).To(Succeed())
-				return mem
+				return mem, want
 			}
 			// copyOut writes each file of the directory from in mem to the directory
 			// to.
@@ -448,7 +472,7 @@ var _ = Describe("Migrate", func() {
 			It("Should finish the upgrade and keep each key, wherever the kill falls",
 				func() {
 					for n := int64(0); ; n++ {
-						mem := old()
+						mem, want := old()
 						fs := &stopFS{MemFS: mem, n: n}
 						db := MustSucceed(pebblev1.Open("db", &pebblev1.Options{
 							FS:     fs,
@@ -480,8 +504,14 @@ var _ = Describe("Migrate", func() {
 							Logger:             pebblekv.NewNoopLogger(),
 						}))
 						for i := range keys {
-							value, closer := MustSucceed2(migrated.Get(key(i)))
-							Expect(value).To(Equal(key(i)), kill)
+							value, ok := want[string(key(i))]
+							if !ok {
+								Expect(migrated.Get(key(i))).Error().
+									To(MatchError(pebble.ErrNotFound), kill)
+								continue
+							}
+							got, closer := MustSucceed2(migrated.Get(key(i)))
+							Expect(got).To(Equal(value), kill)
 							Expect(closer.Close()).To(Succeed())
 						}
 						Expect(migrated.Close()).To(Succeed())
