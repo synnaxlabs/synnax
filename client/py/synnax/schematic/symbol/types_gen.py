@@ -241,6 +241,8 @@ class LevelMotion(BaseModel):
 class RotateMotion(BaseModel):
     """Turns a part to an angle."""
 
+    model_config = ConfigDict(populate_by_name=True)
+
     type: Literal["rotate"] = "rotate"
     state: str
     from_: float = Field(alias="from")
@@ -249,6 +251,8 @@ class RotateMotion(BaseModel):
 
 class MoveMotion(BaseModel):
     """Moves a part between two offsets."""
+
+    model_config = ConfigDict(populate_by_name=True)
 
     type: Literal["move"] = "move"
     state: str

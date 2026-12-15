@@ -2778,6 +2778,9 @@ class {{ .ClassName }}({{ range $i, $p := .Parents }}{{ if $i }}, {{ end }}{{ $p
 {{- if .Doc }}
 {{ formatVariantDocstring . }}
 {{- end }}
+{{- if .ModelConfig }}
+    model_config = {{ .ModelConfig }}
+{{ end }}
     {{ $disc }}: Literal["{{ .Value }}"] = "{{ .Value }}"
 {{- range .Fields }}
     {{ .Name }}: {{ .PyType }}{{ .Default }}
