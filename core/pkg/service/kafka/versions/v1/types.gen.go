@@ -95,7 +95,7 @@ type InlineRecord struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (in InlineRecord) Validate() error {
-	v := validate.New("InlineRecord")
+	v := validate.New()
 	for i := range in.Fields {
 		v.Exec(func() error { return validate.PathedError(in.Fields[i].Validate(), "fields", strconv.Itoa(i)) })
 	}
@@ -113,7 +113,7 @@ type InlineRead struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (in InlineRead) Validate() error {
-	v := validate.New("InlineRead")
+	v := validate.New()
 	for i := range in.Records {
 		v.Exec(func() error { return validate.PathedError(in.Records[i].Validate(), "records", strconv.Itoa(i)) })
 	}
@@ -165,7 +165,7 @@ func (r *ReadConfig) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r ReadConfig) Validate() error {
-	v := validate.New("ReadConfig")
+	v := validate.New()
 	v.Ternaryf("start_offset", !r.StartOffset.IsValid(), "invalid start_offset: %v", r.StartOffset)
 	if r.Inline != nil {
 		v.Exec(func() error { return validate.PathedError(r.Inline.Validate(), "inline") })
@@ -200,7 +200,7 @@ type WriteTarget struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (w WriteTarget) Validate() error {
-	v := validate.New("WriteTarget")
+	v := validate.New()
 	v.Exec(func() error { return validate.PathedError(w.Message.Validate(), "message") })
 	return v.Error()
 }
@@ -245,7 +245,7 @@ func (in *InlineWrite) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (in InlineWrite) Validate() error {
-	v := validate.New("InlineWrite")
+	v := validate.New()
 	v.Ternaryf("record_key", !in.RecordKey.IsValid(), "invalid record_key: %v", in.RecordKey)
 	v.Exec(func() error { return validate.PathedError(in.Record.Validate(), "record") })
 	for i := range in.Channels {
@@ -270,7 +270,7 @@ type WriteConfig struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (w WriteConfig) Validate() error {
-	v := validate.New("WriteConfig")
+	v := validate.New()
 	for i := range w.Targets {
 		v.Exec(func() error { return validate.PathedError(w.Targets[i].Validate(), "targets", strconv.Itoa(i)) })
 	}

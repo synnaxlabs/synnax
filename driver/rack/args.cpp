@@ -20,6 +20,7 @@ x::errors::Error Config::load_args(x::args::Parser &args) {
     this->manager.override(args);
     this->retry.override(args);
     this->arc.override(args);
+    this->key_renewal.override(args);
     this->remote_info.override(args);
     const auto enable = check_integrations(
         args,

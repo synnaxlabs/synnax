@@ -62,7 +62,7 @@ type Restored struct {
 // error without changing the data when the backup lacks a part, or while the disk of a
 // store is not mounted. A failed Restore can run again, and OpenLayer does not open the
 // data until one finishes. The same holds after a power loss, and a Restore that
-// returned stays whole.
+// returned stays whole. With an error, Restore returns a zero Restored.
 func (b *Backups) Restore(name string) (Restored, error) {
 	return b.locked(func() (Restored, error) { return b.restore(name) })
 }
@@ -74,8 +74,13 @@ func (b *Backups) locked(f func() (Restored, error)) (res Restored, err error) {
 		return Restored{}, err
 	}
 	defer func() {
-		if err = errors.Combine(err, lock.Close()); err != nil {
-			res = Restored{}
+		if closeErr := lock.Close(); closeErr != nil {
+			// The caller can put back the binary on ErrUndone only after the lock
+			// closes.
+			if errors.Is(err, ErrUndone) {
+				err, closeErr = closeErr, err
+			}
+			res, err = Restored{}, errors.Combine(err, closeErr)
 		}
 	}()
 	return f()
@@ -98,7 +103,11 @@ func (b *Backups) restore(name string) (res Restored, err error) {
 		return Restored{}, err
 	}
 	src, err := b.extract(name)
-	defer func() { err = errors.Combine(err, b.fs.Remove(extractedDir(name))) }()
+	defer func() {
+		if rmErr := b.fs.Remove(extractedDir(name)); rmErr != nil {
+			res, err = Restored{}, errors.Combine(err, rmErr)
+		}
+	}()
 	if err != nil {
 		return Restored{}, err
 	}
@@ -153,8 +162,9 @@ func (b *Backups) restore(name string) (res Restored, err error) {
 var ErrUndone = errors.New("update already undone")
 
 // Undo restores the newest backup, as Restore does. When a Restore did not finish, Undo
-// finishes it instead. It returns an error when there is no backup, and ErrUndone when
-// an earlier undo already restored the newest backup.
+// finishes it instead. It returns an error when there is no backup. When an earlier
+// undo already restored the newest backup and the lock closes, it returns ErrUndone
+// and that backup in Restored.Backup. With any other error, it returns a zero Restored.
 func (b *Backups) Undo() (Restored, error) {
 	return b.locked(func() (Restored, error) {
 		pending, err := xfs.ReadFile(b.fs, restoreMarkerFile)
@@ -179,7 +189,7 @@ func (b *Backups) Undo() (Restored, error) {
 			return Restored{}, err
 		}
 		if recorded == newest.Version {
-			return Restored{}, errors.Mark(errors.Newf(
+			return Restored{Backup: newest}, errors.Mark(errors.Newf(
 				"The last update is already undone. To restore backup %s again, "+
 					"run `synnax update undo %s`.",
 				newest.Name,

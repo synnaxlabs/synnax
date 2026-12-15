@@ -25,6 +25,9 @@ var (
 	ErrMissingCredentials = errors.Wrap(ErrAuth, "missing credentials")
 	// ErrRepeatedUsername is returned when a username is already taken.
 	ErrRepeatedUsername = errors.Wrap(ErrAuth, "username already exists")
+	// ErrPasswordExists is returned when a user that already has a password is given a
+	// first one.
+	ErrPasswordExists = errors.Wrap(ErrAuth, "password already exists")
 	// ErrInvalidToken is returned when a bearer token fails validation.
 	ErrInvalidToken = errors.Wrap(ErrAuth, "invalid token")
 	// ErrExpiredToken is returned when a bearer token has expired.
@@ -45,6 +48,7 @@ const (
 	sessionEndedType       = errorType + ".session_ended"
 	expiredTokenType       = errorType + ".expired_token"
 	repeatedUsernameType   = errorType + ".repeated-username"
+	passwordExistsType     = errorType + ".password_exists"
 	accessDeniedType       = errorType + ".access_denied"
 )
 
@@ -96,6 +100,12 @@ func encode(_ *errors.Codec, err error) (errors.Payload, bool) {
 			Data: err.Error(),
 		}, true
 	}
+	if errors.CheapIs(err, ErrPasswordExists) {
+		return errors.Payload{
+			Type: passwordExistsType,
+			Data: err.Error(),
+		}, true
+	}
 	if errors.CheapIs(err, ErrAccessDenied) {
 		return errors.Payload{
 			Type: accessDeniedType,
@@ -120,6 +130,8 @@ func decode(_ *errors.Codec, p errors.Payload) (error, bool) {
 		return wrap(ErrSessionEnded, p.Data), true
 	case repeatedUsernameType:
 		return wrap(ErrRepeatedUsername, p.Data), true
+	case passwordExistsType:
+		return wrap(ErrPasswordExists, p.Data), true
 	case expiredTokenType:
 		return wrap(ErrExpiredToken, p.Data), true
 	case accessDeniedType:
