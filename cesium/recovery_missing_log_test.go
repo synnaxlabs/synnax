@@ -720,7 +720,8 @@ func (f headReadFS) Open(name string, flag int) (xfs.File, error) {
 	return f.FS.Open(name, flag)
 }
 
-// wrongReadFS wraps an FS so that read n that ends at end of the file name is wrong.
+// wrongReadFS wraps an FS so that read n of the file name that ends at offset end is
+// wrong. No read is wrong when n is 0.
 type wrongReadFS struct {
 	xfs.FS
 	name  string
