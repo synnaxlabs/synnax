@@ -879,9 +879,9 @@ describe("Task", async () => {
           try {
             const fr = await streamer.read();
             const cmds = fr.get(task.COMMAND_CHANNEL_NAME).parseJSON(task.commandZ);
-            for (const cmd of cmds) {
+            for (const cmd of cmds)
               if (cmd.task === t.key && cmd.type === "stop") stopCommands.push(cmd);
-            }
+
             return stopCommands.length > 0;
           } catch {
             return false;
