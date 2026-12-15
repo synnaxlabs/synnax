@@ -1350,16 +1350,19 @@ type Stretch struct {
 	// Number is the alignment number of the stretch, and Next the index of its next
 	// sample.
 	Number, Next uint32
-	// Last is the last stamp of the clock, and Step the time from the stamp before it,
-	// or zero when the clock has one stamp.
+	// Last is the last stamp of the clock, and Step the smallest time between two
+	// stamps that follow each other in the stretch, or zero when that is unknown.
 	Last telem.TimeStamp
 	Step telem.TimeSpan
 }
 
 // continues returns true when a session whose first stamp is first goes on with s:
-// first comes after the last stamp of s by at most 3 steps.
+// first comes after the last stamp of s by less than 1.5 steps, so no sample is missing
+// between them.
 func (s Stretch) continues(first telem.TimeStamp) bool {
-	return first > s.Last && telem.TimeSpan(first-s.Last) <= 3*s.Step
+	gap := telem.TimeSpan(first - s.Last)
+	// 2*gap < 3*step, in a form that cannot overflow.
+	return first > s.Last && gap-s.Step < (s.Step+1)/2
 }
 
 // extends returns true when w holds the open segment of its clock and the last pointer
@@ -1419,10 +1422,10 @@ func (s *State) free(w *Writer, first, last telem.TimeStamp) bool {
 }
 
 // Continue returns the stretch that the clock of w kept, or a zero Stretch, and true
-// when a session whose first stamp is first goes on with it: first comes within 3 steps
-// after its last stamp, w holds the open segment of its clock whose last pointer ends
-// the stretch, and no stored pointer of a key of w, and no claim of another writer or
-// of a delete, lies between them. The claims of w then start right after that last
+// when a session whose first stamp is first goes on with it: first comes less than 1.5
+// steps after its last stamp, w holds the open segment of its clock whose last pointer
+// ends the stretch, and no stored pointer of a key of w, and no claim of another writer
+// or of a delete, lies between them. The claims of w then start right after that last
 // stamp. The clock keeps no stretch until the next CloseKeeping, so only the session
 // right after a clean one goes on.
 func (w *Writer) Continue(first telem.TimeStamp) (Stretch, bool, error) {
