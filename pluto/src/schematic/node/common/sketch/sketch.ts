@@ -27,6 +27,30 @@ export const FILLET = 3;
  * enters it, as a tank's does. */
 export const VESSEL_FILLET = 5;
 
+/** GROUND is the color of the canvas, which a drawing paints where it clears a space,
+ * such as the inside of a body or a bore. */
+export const GROUND = "var(--pluto-gray-l0)";
+/** COLOR is the node's color. */
+export const COLOR = "var(--pluto-symbol-display)";
+/** KEY is the brightest ink of the theme. */
+export const KEY = "var(--pluto-gray-l11)";
+/** REST is the ink of a mark at rest: a moving part while it is still, or a mark that
+ * reads but is not lit. */
+export const REST = "var(--pluto-gray-l9)";
+/** QUIET is the ink of a faint mark, such as a lamp that is off or a display with
+ * nothing on it. */
+export const QUIET = "var(--pluto-gray-l7)";
+/** HOLLOW paints the walls and flanges of a vacuum space. */
+export const HOLLOW = "var(--pluto-gray-l7)";
+/** DEAD is the gray of a path that carries nothing: a conductor with no power, or a
+ * passage with no gas. */
+export const DEAD = "var(--pluto-gray-l6)";
+/** WHITE is white in both themes, as light is. */
+export const WHITE = "var(--pluto-white)";
+
+export const SANS = "var(--pluto-font-family)";
+export const MONO = "var(--pluto-code-font-family)";
+
 const n = (v: number): number => Math.round(v * 100) / 100;
 const xy = ([x, y]: Point): string => `${n(x)} ${n(y)}`;
 
@@ -394,6 +418,12 @@ export const STEEL: Required<Steel> = {
   lit: "var(--pluto-gray-l8)",
 };
 
+/** BACK paints steel behind the front face, such as a cabinet's mounting plate. */
+export const BACK: Steel = {
+  fill: "var(--pluto-gray-l2)",
+  edge: "var(--pluto-gray-l4)",
+};
+
 /** Shape is the outline of a solid part, and the line along its lit edge. */
 export interface Shape {
   d: string;
@@ -458,12 +488,6 @@ export const paint = (look: Steel, ...shapes: Shape[]): string => {
 };
 
 // ---- Heads
-
-const GROUND = "var(--pluto-gray-l0)";
-/** QUIET is the ink of a display with nothing on it. */
-const QUIET = "var(--pluto-gray-l7)";
-/** COLOR is the node's color, which a display's bar fills in. */
-const COLOR = "var(--pluto-symbol-display)";
 
 /**
  * display draws the bars of a display along d, w wide: a quiet track, and the bar that

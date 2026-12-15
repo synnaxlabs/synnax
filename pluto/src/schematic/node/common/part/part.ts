@@ -12,6 +12,7 @@ import { record } from "@synnaxlabs/x";
 
 import { Custom } from "@/schematic/node/common/custom";
 import { Primitive } from "@/schematic/node/common/primitive";
+import { Sketch } from "@/schematic/node/common/sketch";
 
 /** WALL is the width of a pipe's wall, and of the walls of a part's body. */
 const WALL = 1.5;
@@ -28,8 +29,6 @@ export const OUT = 3;
 /** TUBE is the width of the pipe a part draws for when no pipe holds it. */
 const TUBE = 10;
 
-const COLOR = "var(--pluto-symbol-display)";
-const GROUND = "var(--pluto-gray-l0)";
 /** LIGHT is the strength of the lighter marks inside a part, such as its vanes. */
 const LIGHT = 0.6;
 
@@ -70,9 +69,7 @@ const dot = (x: number, y: number, r: number): string =>
 
 /** fill fills d in the part's color, or in the ground when ground is true. */
 const fill = (d: string, ground: boolean = false): string =>
-  ground
-    ? `<path d="${d}" fill="${GROUND}" stroke="none" />`
-    : `<path class="pluto--solid" d="${d}" fill="${COLOR}" stroke="none" />`;
+  ground ? Sketch.fill(d, Sketch.GROUND) : Sketch.fill(d, Sketch.COLOR, Custom.SOLID);
 
 interface StrokeOptions {
   /** light draws the stroke at the strength of a part's lighter marks. */
@@ -88,7 +85,7 @@ const stroke = (
   w: number,
   { light = false, cap = "round", dots = false }: StrokeOptions = {},
 ): string =>
-  `<path d="${d}" fill="none" stroke="${COLOR}" ` +
+  `<path d="${d}" fill="none" stroke="${Sketch.COLOR}" ` +
   `stroke-width="${n(w)}" stroke-linecap="${cap}"` +
   `${light ? ` opacity="${LIGHT}"` : ""}${dots ? ' stroke-dasharray="0.01 2.2"' : ""} />`;
 
@@ -486,10 +483,11 @@ const PARTS = {
 
 function spectacle(a: number, closed: boolean): Drawn {
   const y = -a - 10;
-  const solid = closed ? "" : ' class="pluto--solid"';
+  const solid = closed ? "" : ` class="${Custom.SOLID}"`;
   const paddle =
-    `<circle cx="0" cy="${n(y)}" r="4.25" fill="${closed ? GROUND : COLOR}" ` +
-    `stroke="${COLOR}" stroke-width="${WALL}"${solid} />`;
+    `<circle cx="0" cy="${n(y)}" r="4.25" ` +
+    `fill="${closed ? Sketch.GROUND : Sketch.COLOR}" ` +
+    `stroke="${Sketch.COLOR}" stroke-width="${WALL}"${solid} />`;
   const shut = closed ? stroke(bar(0, -a + WALL, a - WALL), WALL) : "";
   return {
     shapes: `${flanges(0, a)}${shut}${stroke(bar(0, -a, y + 3), 3.2)}${paddle}`,
@@ -544,7 +542,7 @@ const draw = (
       orientation: side,
     })),
     scale: PIXELS,
-    ...(shapes.includes("pluto--solid") ? Custom.SOLID_SHAPES : {}),
+    ...(shapes.includes(Custom.SOLID) ? Custom.SOLID_SHAPES : {}),
   });
 };
 

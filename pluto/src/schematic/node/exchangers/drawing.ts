@@ -8,8 +8,9 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
-import { color, type location } from "@synnaxlabs/x";
+import type { location } from "@synnaxlabs/x";
 
+import { Custom } from "@/schematic/node/common/custom";
 import { Part } from "@/schematic/node/common/part";
 import { Sketch } from "@/schematic/node/common/sketch";
 
@@ -38,23 +39,9 @@ const LAP = 1;
 /** HALF is half the length of a flange pair, from its seam to an outer face. */
 const HALF = Part.FLANGE / 2;
 
-const GROUND = "var(--pluto-gray-l0)";
-const COLOR = "var(--pluto-symbol-display)";
-/** KEY is the brightest ink of the theme. */
-const KEY = "var(--pluto-gray-l11)";
 /** LINE is the gray of a part that holds no medium, such as a core's frame. */
 const LINE = "var(--pluto-gray-l8)";
-/** REST is the ink of a part that moves while still. */
-const REST = "var(--pluto-gray-l9)";
 
-/** BACK paints the steel behind, darker than the steel in front. */
-const BACK: Sketch.Steel = {
-  fill: "var(--pluto-gray-l2)",
-  edge: "var(--pluto-gray-l4)",
-};
-
-/** SOLID marks the fills in the node's color: the media that an exchanger holds. */
-const SOLID = "pluto--solid";
 /** WALL_CLASS marks the walls that hold a medium, and the other strokes in the node's
  * color. */
 const WALL_CLASS = "pluto-exchanger__wall";
@@ -81,13 +68,17 @@ const walls = (
   cap: "round" | "butt" = "round",
   extra: string = "",
 ): string =>
-  d === "" ? "" : Sketch.stroke(d, COLOR, w, { cap, className: WALL_CLASS, extra });
+  d === ""
+    ? ""
+    : Sketch.stroke(d, Sketch.COLOR, w, { cap, className: WALL_CLASS, extra });
 
-const ground = (d: string): string => (d === "" ? "" : Sketch.fill(d, GROUND));
+const ground = (d: string): string => (d === "" ? "" : Sketch.fill(d, Sketch.GROUND));
 
 /** tint fills d in the node's color at opacity, as a medium fills what holds it. */
 const tint = (d: string, opacity: number): string =>
-  d === "" ? "" : Sketch.fill(d, COLOR, SOLID, ` fill-opacity="${opacity}"`);
+  d === ""
+    ? ""
+    : Sketch.fill(d, Sketch.COLOR, Custom.SOLID, ` fill-opacity="${opacity}"`);
 
 /** passage draws a passage w wide along d that a medium fills: its walls, the ground,
  * and the medium's tint at opacity. */
@@ -98,7 +89,7 @@ const passage = (
   cap: "round" | "butt" = "butt",
 ): string =>
   walls(d, w, cap) +
-  Sketch.stroke(d, GROUND, w - 2 * WALL, { cap }) +
+  Sketch.stroke(d, Sketch.GROUND, w - 2 * WALL, { cap }) +
   walls(d, w - 2 * WALL, cap, ` stroke-opacity="${opacity}"`);
 
 /** flanges returns the rings and the seam of a flange pair centered at x, on a pipe
@@ -110,8 +101,8 @@ const flanges = (x: number, a: number, y: number = 0): Part.Flange =>
 const flanged = (pairs: Part.Flange[]): string =>
   pairs.length === 0
     ? ""
-    : Sketch.fill(pairs.flatMap((f) => f.rings).join(""), COLOR, SOLID) +
-      Sketch.fill(pairs.map((f) => f.seam).join(""), GROUND);
+    : Sketch.fill(pairs.flatMap((f) => f.rings).join(""), Sketch.COLOR, Custom.SOLID) +
+      Sketch.fill(pairs.map((f) => f.seam).join(""), Sketch.GROUND);
 
 /** Nozzle is a pipe that leaves a vessel square to one side. */
 interface Nozzle {
@@ -615,7 +606,9 @@ const tapers = (
       })
       .join("");
   return (
-    Sketch.fill(shape(0), COLOR, SOLID) + ground(shape(WALL)) + tint(shape(WALL), BORE)
+    Sketch.fill(shape(0), Sketch.COLOR, Custom.SOLID) +
+    ground(shape(WALL)) +
+    tint(shape(WALL), BORE)
   );
 };
 
@@ -645,7 +638,7 @@ const spiral = (): Exchanger => {
   // The gaps under the center pipes reach past the outermost winding they cross.
   const under = R + 2;
   const disc = Sketch.rounded(0, 0, 2 * rim, 2 * rim, rim);
-  const paint = `fill="${GROUND}" stroke="${LINE}" stroke-width="${WALL}"`;
+  const paint = `fill="${Sketch.GROUND}" stroke="${LINE}" stroke-width="${WALL}"`;
   const rimmed = `<path d="${disc}" ${paint} />`;
   return {
     shapes:
@@ -658,9 +651,14 @@ const spiral = (): Exchanger => {
         ],
         size,
       ) +
-      Sketch.stroke(`M${r0} 0V${-under}M${-r0} 0V${under}`, GROUND, PIPE + 2 * GAP, {
-        cap: "butt",
-      }) +
+      Sketch.stroke(
+        `M${r0} 0V${-under}M${-r0} 0V${under}`,
+        Sketch.GROUND,
+        PIPE + 2 * GAP,
+        {
+          cap: "butt",
+        },
+      ) +
       passage(center, PIPE),
     x0: -rim - WALL / 2,
     x1: rim + WALL / 2,
@@ -857,7 +855,7 @@ const airCooled = (): Exchanger => {
   const outlines = headers.map((v) => v.outline).join("");
   return {
     shapes:
-      Sketch.paint(BACK, { d: plenum }) +
+      Sketch.paint(Sketch.BACK, { d: plenum }) +
       Sketch.stroke(fins, LINE, 1, { cap: "butt", extra: ' stroke-opacity="0.7"' }) +
       walls(rows.map((o) => `M${xa} ${o}H${xb}`).join(""), TUBE, "butt") +
       F(
@@ -869,7 +867,7 @@ const airCooled = (): Exchanger => {
       ground(outlines + ring) +
       tint(outlines, LIQUID) +
       walls(headers.map((v) => v.walls).join("")) +
-      Sketch.stroke(blades, REST, 3, { className: ROTOR }) +
+      Sketch.stroke(blades, Sketch.REST, 3, { className: ROTOR }) +
       Sketch.stroke(ring, Sketch.STEEL.edge, 1),
     x0: headers[0].ports[0][0],
     x1: headers[1].ports[0][0],
@@ -924,9 +922,9 @@ const vaporizer = (): Exchanger => {
     shapes:
       ground(slabs) +
       Sketch.stroke(slabs + fins, LINE, 1, { cap: "butt" }) +
-      Sketch.fill(frost, KEY, undefined, ` fill-opacity="${FROST}"`) +
+      Sketch.fill(frost, Sketch.KEY, undefined, ` fill-opacity="${FROST}"`) +
       walls(liquid + gas, PIPE, "butt") +
-      Sketch.stroke(liquid + gas, GROUND, bore, { cap: "butt" }) +
+      Sketch.stroke(liquid + gas, Sketch.GROUND, bore, { cap: "butt" }) +
       walls(liquid, bore, "butt", ` stroke-opacity="${BORE}"`) +
       walls(gas, bore, "butt", ` stroke-opacity="${GAS}"`),
     x0: xs[0] - slabW / 2 - 0.5,
@@ -1012,13 +1010,6 @@ export type KindName = keyof typeof KINDS;
 export type Behavior = "machine" | "still";
 
 const ACTIVE = "active";
-const NODE: schematic.symbol.Paint = { type: "node" };
-/** LIT is the ink of a running fan: the theme draws white as its brightest mark, so it
- * is white on a dark theme and black on a light one. */
-const LIT: schematic.symbol.Paint = {
-  type: "color",
-  value: { type: "fixed", value: color.construct("#ffffff") },
-};
 
 const part = (key: string, name: string, className: string): schematic.symbol.Part => ({
   key,
@@ -1034,19 +1025,19 @@ const part = (key: string, name: string, className: string): schematic.symbol.Pa
 const looksOf = (shapes: string): Pick<schematic.symbol.Spec, "parts" | "looks"> => {
   const parts: schematic.symbol.Part[] = [];
   const looks: schematic.symbol.Look[] = [];
-  if (shapes.includes(SOLID)) {
-    parts.push(part("solid", "Medium", SOLID));
-    looks.push({ key: "solid", part: "solid", fill: NODE });
+  if (shapes.includes(Custom.SOLID)) {
+    parts.push(part("solid", "Medium", Custom.SOLID));
+    looks.push({ key: "solid", part: "solid", fill: Custom.NODE });
   }
   parts.push(part("wall", "Walls", WALL_CLASS));
-  looks.push({ key: "wall", part: "wall", stroke: NODE });
+  looks.push({ key: "wall", part: "wall", stroke: Custom.NODE });
   if (shapes.includes(ROTOR)) {
     parts.push(part("rotor", "Rotor", ROTOR));
     looks.push({
       key: "rotor",
       part: "rotor",
       when: { type: "equals", state: ACTIVE, values: [1] },
-      stroke: LIT,
+      stroke: Custom.LIT,
     });
   }
   return { parts, looks };
