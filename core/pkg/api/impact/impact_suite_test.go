@@ -148,8 +148,9 @@ func refused(hidden ...string) types.GomegaMatcher {
 	return SatisfyAll(matchers...)
 }
 
-// createRunningTask creates a Modbus read task on a new rack that reads ch and reports
-// that it runs.
+// createRunningTask creates a Modbus read task that reads ch and reports that it runs,
+// on a new rack, because the rack monitor marks the tasks of a silent rack as not
+// running.
 func createRunningTask(
 	ctx context.Context,
 	db *gorp.DB,
