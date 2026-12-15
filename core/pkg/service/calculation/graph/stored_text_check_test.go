@@ -273,9 +273,8 @@ var _ = Describe("Check: the stored text of a calculation that reads a bare name
 				_, err := calcs.Calculation.NewWriter(tx).Apply(
 					ctx,
 					record.Key,
-					calculation.NewSetAction(calculation.SetPayload{
-						Path:  []string{"expression"},
-						Value: "return " + name + " + 1",
+					calculation.NewSetExpressionAction(calculation.SetExpressionPayload{
+						Expression: "return " + name + " + 1",
 					}),
 				)
 				return err

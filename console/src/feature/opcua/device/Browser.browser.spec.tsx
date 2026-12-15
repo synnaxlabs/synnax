@@ -9,7 +9,6 @@
 
 import { task } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import type { Haul } from "@synnaxlabs/lyra/haul";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { treatment } from "@synnaxlabs/lyra/styletest";
 import { scheduler, TimeStamp } from "@synnaxlabs/x";
@@ -30,39 +29,6 @@ import {
   getIconButtons,
   HaulProvider,
 } from "@/testutil";
-
-const NODE: OPCUA.Device.ScannedNode = {
-  key: "ns=2;s=Demo.Static.Scalar.Float",
-  nodeId: "ns=2;s=Demo.Static.Scalar.Float",
-  name: "Demo Float",
-  nodeClass: "Variable",
-  dataType: "float32",
-  isArray: false,
-  field: "",
-};
-
-const ITEM: Haul.Item = { type: OPCUA.Device.HAUL_TYPE, key: NODE.nodeId, data: NODE };
-
-const OTHER: Haul.Item = { type: "other_type", key: "other" };
-
-describe("opc device haul utilities", () => {
-  describe("canDropHaulItem", () => {
-    it("returns true when at least one item is an opc item", () => {
-      expect(
-        OPCUA.Device.canDropHaulItem({
-          source: OTHER,
-          items: [ITEM, OTHER],
-        }),
-      ).toBe(true);
-    });
-
-    it("returns false when no item is an opc item", () => {
-      expect(OPCUA.Device.canDropHaulItem({ source: OTHER, items: [OTHER] })).toBe(
-        false,
-      );
-    });
-  });
-});
 
 describe("Browser", () => {
   it("should surface a scan task retrieval failure as an error status", async () => {

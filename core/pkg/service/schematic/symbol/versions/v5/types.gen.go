@@ -794,6 +794,8 @@ const (
 	NodePaintType PaintType = "node"
 	// ColorPaintType is one color.
 	ColorPaintType PaintType = "color"
+	// ThemePaintType is a gray of the theme, so the paint follows the theme.
+	ThemePaintType PaintType = "theme"
 )
 
 // PaintVariant is implemented by every Paint variant.
@@ -839,6 +841,22 @@ func (c ColorPaint) Validate() error {
 	return v.Error()
 }
 
+// ThemePaint is a gray of the theme, so the paint follows the theme.
+type ThemePaint struct {
+	// Role is the gray of the theme, named by its use.
+	Role GrayRole `json:"role" msgpack:"role"`
+}
+
+func (ThemePaint) isPaintVariant() {}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (t ThemePaint) Validate() error {
+	v := validate.New("ThemePaint")
+	v.Ternaryf("role", !t.Role.IsValid(), "invalid role: %v", t.Role)
+	return v.Error()
+}
+
 // Paint is the color of a fill or stroke.
 type Paint struct {
 	Variant PaintVariant
@@ -869,6 +887,11 @@ func (u Paint) MarshalJSONTo(enc *jsontext.Encoder) error {
 			Type PaintType `json:"type"`
 			ColorPaint
 		}{Type: ColorPaintType, ColorPaint: v})
+	case ThemePaint:
+		return json.MarshalEncode(enc, struct {
+			Type PaintType `json:"type"`
+			ThemePaint
+		}{Type: ThemePaintType, ThemePaint: v})
 	default:
 		return errors.Newf("Paint: unknown variant %T", v)
 	}
@@ -930,6 +953,15 @@ func (u *Paint) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.ColorPaint
+	case ThemePaintType:
+		var v struct {
+			Type PaintType `json:"type"`
+			ThemePaint
+		}
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.ThemePaint
 	default:
 		return errors.Wrapf(
 			validate.ErrValidation,
@@ -951,6 +983,8 @@ func (u Paint) Type() PaintType {
 		return NodePaintType
 	case ColorPaint:
 		return ColorPaintType
+	case ThemePaint:
+		return ThemePaintType
 	}
 	return ""
 }
@@ -963,8 +997,43 @@ func (u Paint) Validate() error {
 	switch variant := u.Variant.(type) {
 	case ColorPaint:
 		v.Exec(variant.Validate)
+	case ThemePaint:
+		v.Exec(variant.Validate)
 	}
 	return v.Error()
+}
+
+// GrayRole is a gray of the theme, named by its use on a schematic.
+type GrayRole string
+
+const (
+	// GrayRoleGround is the gray of the canvas.
+	GrayRoleGround GrayRole = "ground"
+	// GrayRoleBox is the gray of the fill of a value box.
+	GrayRoleBox GrayRole = "box"
+	// GrayRoleWall is the gray of the edges of structure, such as a value box border.
+	GrayRoleWall GrayRole = "wall"
+	// GrayRoleQuiet is the gray of the faintest marks.
+	GrayRoleQuiet GrayRole = "quiet"
+	// GrayRoleLine is the gray of dead or shut parts and of scale lines.
+	GrayRoleLine GrayRole = "line"
+	// GrayRoleRest is the gray of units, tags, and notes.
+	GrayRoleRest GrayRole = "rest"
+	// GrayRoleText is the gray of the names of parts and readings.
+	GrayRoleText GrayRole = "text"
+	// GrayRoleKey is the gray of values and of the brightest marks.
+	GrayRoleKey GrayRole = "key"
+)
+
+// IsValid reports whether g is one of the defined GrayRole
+// values.
+func (g GrayRole) IsValid() bool {
+	switch g {
+	case GrayRoleGround, GrayRoleBox, GrayRoleWall, GrayRoleQuiet, GrayRoleLine, GrayRoleRest, GrayRoleText, GrayRoleKey:
+		return true
+	default:
+		return false
+	}
 }
 
 // MotionType is the "type" value that selects a variant of Motion.

@@ -25,7 +25,7 @@ import { Channel } from "@/channel";
 import { CSS } from "@/css";
 import { Enumeration } from "@/enumeration";
 import { Notation } from "@/notation";
-import { changeBuiltin, fixedEnds } from "@/schematic/node/builtins";
+import { changeBuiltin, fixedEnds, labelInside } from "@/schematic/node/builtins";
 import { Custom } from "@/schematic/node/common/custom";
 import { Form as NodeForm } from "@/schematic/node/common/form";
 import { Orientation } from "@/schematic/node/common/orientation";
@@ -621,6 +621,8 @@ const StyleForm = (): ReactElement => {
  */
 export const Form = ({ tab, onTabChange }: FormProps): ReactElement => {
   const { spec } = useSymbol();
+  const ref = Base.useFieldValue(path.spec);
+  const inside = ref.type === "builtin" && labelInside(ref.name);
   const telemetry = hasStates(spec);
   const control = clickable(spec) || commanded(spec);
   const tabs: Properties.TabKey[] = [];
@@ -643,7 +645,7 @@ export const Form = ({ tab, onTabChange }: FormProps): ReactElement => {
         <StyleForm />
       </Tabs.Content>
       <Tabs.Content itemKey="label">
-        <NodeForm.LabelSections />
+        <NodeForm.LabelSections showOuterCenter={inside} />
       </Tabs.Content>
     </Properties.Tabs>
   );

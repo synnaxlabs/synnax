@@ -63,7 +63,7 @@ func (c Config) Override(other Config) Config {
 
 // Validate implements config.Config.
 func (c Config) Validate() error {
-	v := validate.New("console")
+	v := validate.New()
 	v.NotNil("insecure", c.Insecure)
 	return v.Error()
 }

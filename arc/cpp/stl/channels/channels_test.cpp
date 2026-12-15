@@ -1207,6 +1207,24 @@ const int64_t SUPPLIED = FLUSH_NOW.nanoseconds() - 5 * x::telem::SECOND.nanoseco
 const int64_t LATER = FLUSH_NOW.nanoseconds() + 5 * x::telem::SECOND.nanoseconds();
 }
 
+/// @brief it should not move a sample when a function writes the index, with a time
+/// later than now, and one sample.
+TEST(ChannelStateTest, IndexWrite_KeepsSampleWhenIndexIsLonger) {
+    State state(
+        std::vector<Digest>{
+            {.key = 1, .data_type = x::telem::FLOAT64_T, .index = 2},
+            {.key = 2, .data_type = x::telem::TIMESTAMP_T, .index = 2},
+        }
+    );
+    state.write_channel_i64(2, LATER);
+    state.write_channel_f64(1, 1.5);
+    x::telem::Frame out;
+    state.flush_into(out, FLUSH_NOW);
+    ASSERT_EQ(series_of(out, 1).size(), 1);
+    EXPECT_EQ(out.at<double>(1, 0), 1.5);
+    EXPECT_EQ(series_of(out, 2).size(), 2);
+}
+
 TEST(ChannelStateTest, MixedWrites_FlowWriteFirst) {
     auto state = alone_on_index();
     write_stamped(state, 1, 1.0f, SUPPLIED);
@@ -2336,5 +2354,164 @@ TEST(SourceRebindTest, FiresOnTheNewKeyBelowTheOldKeysMarkAfterARebind) {
     t.ingest(20, 1, 7.7f);
     ASSERT_NIL(t.source->next(ctx));
     EXPECT_TRUE(changed);
+}
+
+namespace {
+/// @brief a state with one channel (1) of type dt on a TIMESTAMP_T index (2).
+State on_index(const x::telem::DataType &dt) {
+    return State(
+        std::vector<Digest>{
+            {.key = 1, .data_type = dt, .index = 2},
+            {.key = 2, .data_type = x::telem::TIMESTAMP_T, .index = 2},
+        }
+    );
+}
+}
+
+/// @brief it should leave every type's sample in place when the index is longer.
+TEST(NamedIndexMismatch, EveryTypeKeepsItsSample) {
+    {
+        auto s = on_index(x::telem::UINT8_T);
+        s.write_channel_i64(2, LATER);
+        s.write_channel_u8(1, 7);
+        x::telem::Frame out;
+        s.flush_into(out, FLUSH_NOW);
+        ASSERT_EQ(series_of(out, 1).size(), 1);
+        EXPECT_EQ(out.at<uint8_t>(1, 0), 7);
+        EXPECT_EQ(series_of(out, 2).size(), 2);
+    }
+    {
+        auto s = on_index(x::telem::INT16_T);
+        s.write_channel_i64(2, LATER);
+        s.write_channel_i16(1, -700);
+        x::telem::Frame out;
+        s.flush_into(out, FLUSH_NOW);
+        ASSERT_EQ(series_of(out, 1).size(), 1);
+        EXPECT_EQ(out.at<int16_t>(1, 0), -700);
+        EXPECT_EQ(series_of(out, 2).size(), 2);
+    }
+    {
+        auto s = on_index(x::telem::INT32_T);
+        s.write_channel_i64(2, LATER);
+        s.write_channel_i32(1, -70000);
+        x::telem::Frame out;
+        s.flush_into(out, FLUSH_NOW);
+        ASSERT_EQ(series_of(out, 1).size(), 1);
+        EXPECT_EQ(out.at<int32_t>(1, 0), -70000);
+        EXPECT_EQ(series_of(out, 2).size(), 2);
+    }
+    {
+        auto s = on_index(x::telem::UINT64_T);
+        s.write_channel_i64(2, LATER);
+        s.write_channel_u64(1, 1ULL << 40);
+        x::telem::Frame out;
+        s.flush_into(out, FLUSH_NOW);
+        ASSERT_EQ(series_of(out, 1).size(), 1);
+        EXPECT_EQ(out.at<uint64_t>(1, 0), 1ULL << 40);
+        EXPECT_EQ(series_of(out, 2).size(), 2);
+    }
+    {
+        auto s = on_index(x::telem::FLOAT32_T);
+        s.write_channel_i64(2, LATER);
+        s.write_channel_f32(1, 1.5f);
+        x::telem::Frame out;
+        s.flush_into(out, FLUSH_NOW);
+        ASSERT_EQ(series_of(out, 1).size(), 1);
+        EXPECT_EQ(out.at<float>(1, 0), 1.5f);
+        EXPECT_EQ(series_of(out, 2).size(), 2);
+    }
+    {
+        auto s = on_index(x::telem::UINT8_T);
+        s.write_channel_i64(2, LATER);
+        s.write_channel_bool(1, true);
+        x::telem::Frame out;
+        s.flush_into(out, FLUSH_NOW);
+        ASSERT_EQ(series_of(out, 1).size(), 1);
+        EXPECT_EQ(out.at<uint8_t>(1, 0), 1);
+        EXPECT_EQ(series_of(out, 2).size(), 2);
+    }
+    {
+        auto s = on_index(x::telem::STRING_T);
+        s.write_channel_i64(2, LATER);
+        s.write_value(1, x::mem::make_local_shared<x::telem::Series>(std::string("a")));
+        x::telem::Frame out;
+        s.flush_into(out, FLUSH_NOW);
+        ASSERT_EQ(series_of(out, 1).size(), 1);
+        EXPECT_EQ(series_of(out, 1).strings()[0], "a");
+        EXPECT_EQ(series_of(out, 2).size(), 2);
+    }
+}
+
+/// @brief it should keep the counts apart when a flow write and a named write share a
+/// cycle, so that the writer refuses the frame.
+TEST(NamedIndexMismatch, FlowThenNamedThenBody) {
+    auto s = on_index(x::telem::FLOAT64_T);
+    write_stamped(s, 1, 1.0f, SUPPLIED);
+    s.write_channel_i64(2, LATER);
+    s.write_channel_f64(1, 2.0);
+    x::telem::Frame out;
+    s.flush_into(out, FLUSH_NOW);
+    EXPECT_EQ(series_of(out, 2).size(), 3);
+    EXPECT_EQ(series_of(out, 1).size(), 2);
+}
+
+/// @brief it should keep the counts apart when a named write follows a flow write.
+TEST(NamedIndexMismatch, FlowThenNamed) {
+    auto s = on_index(x::telem::FLOAT64_T);
+    write_stamped(s, 1, 1.0f, SUPPLIED);
+    s.write_channel_i64(2, LATER);
+    x::telem::Frame out;
+    s.flush_into(out, FLUSH_NOW);
+    EXPECT_EQ(series_of(out, 2).size(), 2);
+    EXPECT_EQ(series_of(out, 1).size(), 1);
+}
+
+/// @brief it should keep the counts apart when a named write comes before a flow
+/// write and a body write.
+TEST(NamedIndexMismatch, NamedThenFlowThenBody) {
+    auto s = on_index(x::telem::FLOAT64_T);
+    s.write_channel_i64(2, LATER);
+    write_stamped(s, 1, 1.0f, SUPPLIED);
+    s.write_channel_f64(1, 2.0);
+    x::telem::Frame out;
+    s.flush_into(out, FLUSH_NOW);
+    EXPECT_EQ(series_of(out, 2).size(), 3);
+    EXPECT_EQ(series_of(out, 1).size(), 2);
+}
+
+/// @brief it should not read past the index when body and flow writes mix with a named
+/// write.
+TEST(NamedIndexMismatch, InterleavedWritesDoNotThrow) {
+    auto s = on_index(x::telem::FLOAT64_T);
+    s.write_channel_f64(1, 1.0);
+    for (int i = 0; i < 5; i++)
+        write_stamped(s, 1, 2.0f + i, SUPPLIED + i);
+    s.write_channel_f64(1, 7.0);
+    write_stamped(s, 1, 8.0f, SUPPLIED + 5);
+    s.write_channel_i64(2, LATER);
+    x::telem::Frame out;
+    EXPECT_NO_THROW(s.flush_into(out, FLUSH_NOW));
+    EXPECT_EQ(series_of(out, 2).size(), 9);
+    EXPECT_EQ(series_of(out, 1).size(), 8);
+}
+
+/// @brief it should leave two channels on one index with different counts.
+TEST(NamedIndexMismatch, TwoChannelsDifferentCounts) {
+    State s(
+        std::vector<Digest>{
+            {.key = 1, .data_type = x::telem::FLOAT64_T, .index = 2},
+            {.key = 3, .data_type = x::telem::FLOAT64_T, .index = 2},
+            {.key = 2, .data_type = x::telem::TIMESTAMP_T, .index = 2},
+        }
+    );
+    s.write_channel_i64(2, LATER);
+    s.write_channel_f64(1, 1.0);
+    s.write_channel_f64(1, 2.0);
+    s.write_channel_f64(3, 3.0);
+    x::telem::Frame out;
+    s.flush_into(out, FLUSH_NOW);
+    EXPECT_EQ(series_of(out, 1).size(), 2);
+    EXPECT_EQ(series_of(out, 3).size(), 1);
+    EXPECT_EQ(series_of(out, 2).size(), 1);
 }
 }

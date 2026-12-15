@@ -40,7 +40,7 @@ type ServiceConfig struct {
 var _ config.Config[ServiceConfig] = ServiceConfig{}
 
 func (c ServiceConfig) Validate() error {
-	v := validate.New("distribution.channel")
+	v := validate.New()
 	v.NonZero("host_key", c.HostKey)
 	v.NotNil("kv", c.KV)
 	return v.Error()
