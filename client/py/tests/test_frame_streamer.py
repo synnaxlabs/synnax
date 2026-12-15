@@ -733,6 +733,23 @@ class TestAsyncStreamerOpen:
         await client.open_async_streamer(1)
         assert unary.response.received
 
+    @pytest.mark.asyncio
+    async def test_canceled_open(self) -> None:
+        """Should free the connection at once when the open is canceled while the Core
+        hangs."""
+        async with _serve_streamer(hang=True) as (s, server):
+            opening = asyncio.create_task(s._open())
+            async with asyncio.timeout(5):
+                await server.hung.wait()
+            opening.cancel()
+            # Less than the time that the closing handshake waits for the Core.
+            _, waiting = await asyncio.wait([opening], timeout=5)
+            server.resume()
+            assert not waiting
+            assert opening.cancelled()
+            async with asyncio.timeout(5):
+                await server.closed.wait()
+
 
 @pytest.mark.framer
 @pytest.mark.streamer
@@ -842,9 +859,12 @@ class TestAsyncStreamerOptions:
 
 
 class _StreamServer:
-    """Plays the Core for one streamer that gets no frames."""
+    """Plays the Core for one streamer that gets no frames. With hang, it stops at the
+    first request and sets hung."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, hang: bool) -> None:
+        self._hang = hang
+        self.hung = asyncio.Event()
         self.closed = asyncio.Event()
         self._ws: ServerConnection | None = None
 
@@ -862,6 +882,10 @@ class _StreamServer:
             if json.loads(msg)["type"] == "close":
                 await self._send(ws, {"type": "close", "payload": _EMPTY})
                 break
+            if self._hang:
+                self.stall()
+                self.hung.set()
+                return
             await self._send(ws, {"type": "data", "payload": _EMPTY})
 
     def stall(self) -> None:
@@ -878,9 +902,11 @@ class _StreamServer:
 
 
 @asynccontextmanager
-async def _serve_streamer() -> AsyncGenerator[tuple[AsyncStreamer, _StreamServer]]:
-    """Opens an async streamer on a _StreamServer."""
-    server = _StreamServer()
+async def _serve_streamer(
+    *, hang: bool = False
+) -> AsyncGenerator[tuple[AsyncStreamer, _StreamServer]]:
+    """Opens an async streamer on a _StreamServer. With hang, the caller opens it."""
+    server = _StreamServer(hang=hang)
     async with serve(server.handle, "127.0.0.1", 0) as srv:
         port = next(iter(srv.sockets)).getsockname()[1]
         s = AsyncStreamer(
@@ -892,7 +918,8 @@ async def _serve_streamer() -> AsyncGenerator[tuple[AsyncStreamer, _StreamServer
             adapter=ReadFrameAdapter(Retriever(client=_FakeUnaryClient())),
             downsample_factor=1,
         )
-        await s._open()
+        if not hang:
+            await s._open()
         yield s, server
 
 
@@ -964,12 +991,13 @@ class TestAsyncStreamerCloseDuringRead:
             close = asyncio.create_task(s.close())
             await asyncio.sleep(0.05)
             close.cancel()
+            _, waiting = await asyncio.wait([close, reader], timeout=5)
+            server.resume()
+            assert not waiting
+            assert close.cancelled()
+            with pytest.raises(EOF):
+                await reader
             async with asyncio.timeout(5):
-                with pytest.raises(asyncio.CancelledError):
-                    await close
-                with pytest.raises(EOF):
-                    await reader
-                server.resume()
                 await server.closed.wait()
 
     async def test_overlapping_reads(self) -> None:

@@ -213,8 +213,12 @@ class AsyncWebsocketStream(AsyncStream[RQ, RS]):
             msg = await self._next(None)
             _check_open_ack(self._registry, self._encoder.decode(msg, Message))
             _drop_ping_timeout(self._internal, self._liveness)
+        except asyncio.CancelledError:
+            # The closing handshake would hold the canceled caller on a hung server.
+            self._internal.transport.abort()
+            raise
         except BaseException:
-            await self._internal.close()
+            await self.close()
             raise
 
     @override

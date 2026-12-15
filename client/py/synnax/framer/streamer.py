@@ -277,17 +277,20 @@ class AsyncStreamer:
     async def _open(self) -> None:
         client = self._client.with_codec(_WSStreamerCodec(self._adapter.codec))
         self._stream = await client.stream(_ENDPOINT, _Request, _Response)
-        await self._stream.send(
-            _Request(
-                keys=self._adapter.keys,
-                downsample_factor=self._downsample_factor,
-                throttle_rate=self._throttle_rate,
-                exclude_groups=self._exclude_groups,
-                missed_requested=True,
-            )
-        )
         try:
+            await self._stream.send(
+                _Request(
+                    keys=self._adapter.keys,
+                    downsample_factor=self._downsample_factor,
+                    throttle_rate=self._throttle_rate,
+                    exclude_groups=self._exclude_groups,
+                    missed_requested=True,
+                )
+            )
             await self._stream.receive()
+        except asyncio.CancelledError:
+            await self._drop()
+            raise
         except BaseException:
             await self._stream.close()
             raise
@@ -394,12 +397,7 @@ class AsyncStreamer:
         except EOF:
             pass
         except (TimeoutError, asyncio.CancelledError):
-            # The caller stopped waiting, so this skips the wait for the closing
-            # handshake, which a Core that does not answer makes long.
-            self._dropped = True
-            with suppress(TimeoutError):
-                async with asyncio.timeout(0):
-                    await self._stream.close()
+            await self._drop()
             raise
         except Exception:
             # The connection that another close dropped has nothing left to close.
@@ -407,6 +405,14 @@ class AsyncStreamer:
                 raise
         finally:
             await self._stream.close()
+
+    async def _drop(self) -> None:
+        # The caller stopped waiting, so this skips the wait for the closing handshake,
+        # which a Core that does not answer makes long.
+        self._dropped = True
+        with suppress(TimeoutError):
+            async with asyncio.timeout(0):
+                await self._stream.close()
 
     async def __aenter__(self) -> AsyncStreamer:
         """Returns the async streamer object when used as an async context manager."""

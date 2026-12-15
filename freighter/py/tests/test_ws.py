@@ -16,6 +16,10 @@ from uuid import uuid4
 
 import pytest
 from pydantic import BaseModel
+from websockets.asyncio.server import (
+    ServerConnection as AsyncServerConnection,
+    serve as async_serve,
+)
 from websockets.protocol import State
 from websockets.sync.server import ServerConnection
 
@@ -184,6 +188,33 @@ class TestFailedOpen:
         with pytest.raises(RuntimeError):
             await client.stream("/", Empty, Empty)
         assert await asyncio.to_thread(closed.wait, 2)
+
+    @pytest.mark.asyncio
+    async def test_async_canceled(self, host: str) -> None:
+        """Should drop the connection at once when the open is canceled while the server
+        hangs."""
+        accepted: asyncio.Future[AsyncServerConnection] = asyncio.Future()
+
+        async def handler(ws: AsyncServerConnection) -> None:
+            ws.transport.pause_reading()
+            accepted.set_result(ws)
+            await ws.wait_closed()
+
+        async with async_serve(handler, host, 0) as server:
+            port = next(iter(server.sockets)).getsockname()[1]
+            client = create_async_ws_client(URL(host=host, port=port))
+            opening = asyncio.create_task(client.stream("/", Empty, Empty))
+            ws = await accepted
+            # Lets the client finish the handshake and wait for the open ack.
+            await asyncio.sleep(0.05)
+            opening.cancel()
+            # Less than the time that the closing handshake waits for the server.
+            _, waiting = await asyncio.wait([opening], timeout=5)
+            ws.transport.resume_reading()
+            assert not waiting
+            assert opening.cancelled()
+            async with asyncio.timeout(5):
+                await ws.wait_closed()
 
     def test_sync(self, failed_open_endpoint: tuple[URL, threading.Event]) -> None:
         """Should close the connection when the server does not ack the open."""
