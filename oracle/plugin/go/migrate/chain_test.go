@@ -1446,6 +1446,105 @@ Members = Member[]
 			},
 			nil,
 		),
+		Entry("migrates a fixed-size array field element-wise",
+			"board",
+			`Item struct {
+	name string
+
+	@go marshal
+}
+
+Pair = Item[2]
+
+Board struct {
+	key uuid @key
+	items Item[2]
+	maybe Item[2]?
+	pair Pair
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+	color string
+
+	@go marshal
+}
+
+Pair = Item[2]
+
+Board struct {
+	key uuid @key
+	items Item[2]
+	maybe Item[2]?
+	pair Pair
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+	color string
+}
+
+Pair = Item[2]
+
+Board struct {
+	key uuid @key
+	items Item[2]
+	maybe Item[2]?
+	pair Pair
+}
+`,
+			true,
+			[]string{
+				"var items [2]Item",
+				"for i, v := range old.Items {",
+				"items[i] = nv",
+				"var maybe *[2]Item",
+				"maybe = new([2]Item)",
+				"for i, v := range old.Maybe {",
+				"var pair [2]Item",
+				"for i, v := range old.Pair {",
+			},
+			[]string{"lo.", "samber/lo"},
+		),
+		Entry("migrates an alias of a fixed-size array element-wise",
+			"member",
+			`Member struct {
+	name string
+
+	@go marshal
+}
+Members = Member[3]
+`,
+			`Member struct {
+	name string
+	role string
+
+	@go marshal
+}
+Members = Member[3]
+`,
+			`Member struct {
+	name string
+	role string
+}
+Members = Member[3]
+`,
+			true,
+			[]string{
+				"func autoMigrateMembers",
+				"var migrated Members",
+				"for i, v := range old {",
+				"nv, err := MigrateMember(ctx, v)",
+				"migrated[i] = nv",
+			},
+			[]string{"lo.", "samber/lo"},
+		),
 		Entry("migrates the union elements of an alias-of-array element-wise",
 			"board",
 			`Tab union on variant {
@@ -2639,6 +2738,33 @@ Node struct {
 			"_ context.Context, old v0.Entry) (shared.Entry, error)"))
 		Expect(content).To(MatchRegexp(`Label:\s+old\.Label,`))
 		Expect(content).To(MatchRegexp(`Value:\s+old\.Value,`))
+	})
+
+	It("Should copy each element of a moved fixed-size array", func() {
+		const fixed = `
+Node struct {
+	key uuid @key
+	modes shared.Format[2]
+	slots shared.Entry[2]?
+`
+		content := MustSucceed(generateMove(types, types+`
+Node struct {
+	key uuid @key
+	modes Format[2]
+	slots Entry[2]?
+
+	@go marshal
+	@go migrate
+}
+`, fixed+"\n\t@go marshal\n\t@go migrate\n}\n", fixed+"}\n"))
+		Expect(content).To(ContainSubstring("var modes [2]shared.Format"))
+		Expect(content).To(ContainSubstring("modes[i] = shared.Format(v)"))
+		Expect(content).To(ContainSubstring("var slots *[2]shared.Entry"))
+		Expect(content).To(ContainSubstring("slots = new([2]shared.Entry)"))
+		Expect(content).To(ContainSubstring(
+			"nv, err := autoMigrateV0EntryToSharedEntry(ctx, v)",
+		))
+		Expect(content).ToNot(ContainSubstring("lo."))
 	})
 
 	It("Should copy a moved type nested in a moved struct", func() {
