@@ -275,8 +275,9 @@ describe("Check: the re-read of a calculation create and delete", () => {
       })),
     );
     const keys = created.map(({ key }) => key);
-    await client.channels.retrieve(keys);
+    await client.connect();
     await waitForCacheCurrent(client);
+    await client.channels.retrieve(keys);
     expect(frames.opened).toBe(true);
     return keys;
   };

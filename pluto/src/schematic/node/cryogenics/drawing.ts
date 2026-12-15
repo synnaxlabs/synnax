@@ -8,8 +8,9 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
-import { color, type location } from "@synnaxlabs/x";
+import type { location } from "@synnaxlabs/x";
 
+import { Custom } from "@/schematic/node/common/custom";
 import { Part } from "@/schematic/node/common/part";
 import { Sketch } from "@/schematic/node/common/sketch";
 
@@ -36,31 +37,10 @@ const FROST = 0.2;
 /** GLOW is how strongly a discharge lights an ion pump's cells. */
 const GLOW = 0.28;
 
-const GROUND = "var(--pluto-gray-l0)";
-const COLOR = "var(--pluto-symbol-display)";
 /** VACUUM is the inside of a vacuum space: the ground a step lifted, with no tint,
  * since a vacuum has no color. */
 const VACUUM = "var(--pluto-gray-l1)";
-/** HOLLOW is the wall of a vacuum space: the rest gray at half strength on the ground,
- * as the wall of a vacuum line is. */
-const HOLLOW = "var(--pluto-gray-l7)";
-/** KEY is the brightest ink of the theme. */
-const KEY = "var(--pluto-gray-l11)";
-/** REST is the ink of a mark that reads, but less than a lit one. */
-const REST = "var(--pluto-gray-l9)";
-/** QUIET is the ink of a display segment that is not lit. */
-const QUIET = "var(--pluto-gray-l7)";
-/** DEAD is the gray of a passage that holds no gas. */
-const DEAD = "var(--pluto-gray-l6)";
 
-/** BACK paints the steel behind, darker than the steel in front. */
-const BACK: Sketch.Steel = {
-  fill: "var(--pluto-gray-l2)",
-  edge: "var(--pluto-gray-l4)",
-};
-
-/** SOLID marks the fills in the node's color: the medium that a part holds. */
-const SOLID = "pluto--solid";
 /** WALL_CLASS marks the walls of what holds a medium, in the node's color. */
 const WALL_CLASS = "pluto-cryogenic__wall";
 /** ROTOR marks the part of a machine that moves, which is lit while it runs. */
@@ -114,18 +94,18 @@ const F = (...shapes: Sketch.Shape[]): string => Sketch.paint(Sketch.STEEL, ...s
 
 /** walls strokes d in the node's color: the walls of what holds a medium. */
 const walls = (d: string, w: number = WALL, cap: "round" | "butt" = "round"): string =>
-  Sketch.stroke(d, COLOR, w, { cap, className: WALL_CLASS });
+  Sketch.stroke(d, Sketch.COLOR, w, { cap, className: WALL_CLASS });
 
 /** tint fills d in the node's color at opacity, as a medium fills what holds it. */
-const tint = (d: string, opacity: number, className: string = SOLID): string =>
-  Sketch.fill(d, COLOR, className, ` fill-opacity="${opacity}"`);
+const tint = (d: string, opacity: number, className: string = Custom.SOLID): string =>
+  Sketch.fill(d, Sketch.COLOR, className, ` fill-opacity="${opacity}"`);
 
 /** tube draws a passage w wide along d that a medium fills: its walls, the ground, and
  * the medium's tint. */
 const tube = (d: string, w: number, opacity: number): string =>
   walls(d, w, "butt") +
-  Sketch.stroke(d, GROUND, w - 2 * WALL, { cap: "butt" }) +
-  Sketch.stroke(d, COLOR, w - 2 * WALL, {
+  Sketch.stroke(d, Sketch.GROUND, w - 2 * WALL, { cap: "butt" }) +
+  Sketch.stroke(d, Sketch.COLOR, w - 2 * WALL, {
     cap: "butt",
     className: WALL_CLASS,
     extra: ` stroke-opacity="${opacity}"`,
@@ -133,8 +113,8 @@ const tube = (d: string, w: number, opacity: number): string =>
 
 /** passage draws a vacuum passage w wide along d: hollow walls around the ground. */
 const passage = (d: string, w: number = PIPE): string =>
-  Sketch.stroke(d, HOLLOW, w, { cap: "butt" }) +
-  Sketch.stroke(d, GROUND, w - 2 * WALL, { cap: "butt" });
+  Sketch.stroke(d, Sketch.HOLLOW, w, { cap: "butt" }) +
+  Sketch.stroke(d, Sketch.GROUND, w - 2 * WALL, { cap: "butt" });
 
 /** zigzag is a heater's element from x0 to x1 along y, a either side of it. */
 const zigzag = (x0: number, x1: number, y: number, a: number = 3): string => {
@@ -149,7 +129,7 @@ const zigzag = (x0: number, x1: number, y: number, a: number = 3): string => {
 
 /** heater draws a heater's element d, w wide, lit while it heats. */
 const heater = (d: string, w: number): string =>
-  Sketch.stroke(d, REST, w, { className: HEATER });
+  Sketch.stroke(d, Sketch.REST, w, { className: HEATER });
 
 /** clipped is the part of the segment from p to q inside box, or nothing. */
 const clipped = ([x0, y0]: Point, [x1, y1]: Point, box: Sketch.Box): string => {
@@ -189,7 +169,7 @@ const flanges = (list: Flange[]): string =>
       const turn = side === "top" || side === "bottom" ? " rotate(90)" : "";
       return Sketch.group(
         ` transform="translate(${n(x)} ${n(y)})${turn}"`,
-        Sketch.fill(rings.join(""), HOLLOW) + Sketch.fill(seam, GROUND),
+        Sketch.fill(rings.join(""), Sketch.HOLLOW) + Sketch.fill(seam, Sketch.GROUND),
       );
     })
     .join("");
@@ -257,7 +237,7 @@ const body = (pts: Point[], nozzles: Nozzle[]): Body => {
  * with its flanges and any others in the same gray. */
 const evacuated = (b: Body, others: Flange[] = []): string =>
   Sketch.fill(b.inside, VACUUM) +
-  Sketch.stroke(b.walls, HOLLOW, WALL) +
+  Sketch.stroke(b.walls, Sketch.HOLLOW, WALL) +
   flanges([...b.flanges, ...others]);
 
 interface Held {
@@ -273,7 +253,7 @@ interface Held {
  * color.
  */
 const held = (b: Body, { surface, full = false }: Held = {}): string =>
-  Sketch.fill(b.inside, GROUND) +
+  Sketch.fill(b.inside, Sketch.GROUND) +
   tint(b.inside, full ? LIQUID : GAS) +
   (surface == null
     ? ""
@@ -287,7 +267,7 @@ const surfaceOf = (y0: number, y1: number, level: number): number =>
 
 /** screen is the dark window of a display. */
 const screen = (x: number, y: number, w: number, h: number): string =>
-  Sketch.fill(rect(x, y, x + w, y + h, 1.5), GROUND);
+  Sketch.fill(rect(x, y, x + w, y + h, 1.5), Sketch.GROUND);
 
 /** segments are the segments from i0 up to i1 of the count in a display's window. */
 const segments = (
@@ -357,7 +337,7 @@ const chamber = (): Sketch.Sketch => {
     shapes:
       F(...saddles) +
       evacuated(b, [{ at: [w / 2 - dome, 0], side: "right", a }]) +
-      Sketch.fill(glass, KEY, undefined, ' fill-opacity="0.28"'),
+      Sketch.fill(glass, Sketch.KEY, undefined, ' fill-opacity="0.28"'),
     x0: -w / 2 - BLIND_REACH,
     x1: w / 2 + BLIND_REACH,
     y0: -a - BLIND_REACH,
@@ -380,8 +360,8 @@ const gauge = (): Sketch.Sketch => {
       flanges([{ at: [0, 0], side: "bottom", a: 5 }]) +
       F(plate(-11, -48, 22, 34, 3.5), plate(-3.5, -52, 7, 4, 1)) +
       screen(x, y, w, h) +
-      Sketch.fill(lit, QUIET) +
-      Sketch.fill(lit, KEY, READING) +
+      Sketch.fill(lit, Sketch.QUIET) +
+      Sketch.fill(lit, Sketch.KEY, READING) +
       Sketch.stroke("M-6 -24H6M-6 -20.5H6", Sketch.STEEL.edge, 1),
     x0: -11.5,
     x1: 11.5,
@@ -457,15 +437,15 @@ const coldHead = (y0: number, s: 1 | -1, { l1, l2, w1, w2 }: Head): string => {
   }
   const [r0, r1] = Y(t1 - 9, t1 + 6);
   return (
-    Sketch.fill(finger, GROUND) +
+    Sketch.fill(finger, Sketch.GROUND) +
     tint(finger, GAS) +
     walls(fingerWalls, WALL, "butt") +
     (regen === ""
       ? ""
-      : Sketch.fill(regen, GROUND) +
-        Sketch.stroke(hatch, REST, 0.8, { extra: ' stroke-opacity="0.55"' }) +
-        Sketch.stroke(regen, REST, 1.1, { className: ROTOR })) +
-    Sketch.stroke(`M0 ${n(r0)}V${n(r1)}`, REST, 1.4, { className: ROTOR }) +
+      : Sketch.fill(regen, Sketch.GROUND) +
+        Sketch.stroke(hatch, Sketch.REST, 0.8, { extra: ' stroke-opacity="0.55"' }) +
+        Sketch.stroke(regen, Sketch.REST, 1.1, { className: ROTOR })) +
+    Sketch.stroke(`M0 ${n(r0)}V${n(r1)}`, Sketch.REST, 1.4, { className: ROTOR }) +
     F(
       ...FITS.map((t) => pl(20, FIT, -t - 3.5, -t + 3.5, 1.2)),
       pl(-w1 / 2 - 6, w1 / 2 + 6, l1, t1, 1.2),
@@ -510,15 +490,15 @@ const cryopump = (): Sketch.Sketch => {
       evacuated(b) +
       coldHead(h / 2, -1, CRYOPUMP_HEAD) +
       shell(can(-26, 26, -22, 16, 5)) +
-      Sketch.stroke(`${louvers}M0 -18V-1`, REST, WALL) +
+      Sketch.stroke(`${louvers}M0 -18V-1`, Sketch.REST, WALL) +
       Sketch.fill(
         arrays.map((y) => rect(-16, y - 1, 16, y + 3.6, 2.2)).join(""),
-        KEY,
+        Sketch.KEY,
         FROST_CLASS,
         ` fill-opacity="${FROST}"`,
       ) +
       F(...arrays.map((y) => plate(-14, y, 28, 2.6, 1))) +
-      Sketch.stroke(louvers, KEY, 3.6, {
+      Sketch.stroke(louvers, Sketch.KEY, 3.6, {
         className: FROST_CLASS,
         extra: ` stroke-opacity="${FROST * 0.6}"`,
       }),
@@ -549,10 +529,10 @@ const ionPump = (): Sketch.Sketch => {
     shapes:
       F(magnet(-27), magnet(15)) +
       evacuated(b) +
-      Sketch.stroke("M-9.5 -21V21M9.5 -21V21", REST, WALL, { cap: "butt" }) +
-      Sketch.fill(cells, GROUND) +
-      Sketch.fill(cells, KEY, GLOW_CLASS, ` fill-opacity="${GLOW}"`) +
-      Sketch.stroke(cells, REST, WALL) +
+      Sketch.stroke("M-9.5 -21V21M9.5 -21V21", Sketch.REST, WALL, { cap: "butt" }) +
+      Sketch.fill(cells, Sketch.GROUND) +
+      Sketch.fill(cells, Sketch.KEY, GLOW_CLASS, ` fill-opacity="${GLOW}"`) +
+      Sketch.stroke(cells, Sketch.REST, WALL) +
       F(plate(-4, 25, 8, 6, 1), plate(-6, 31, 12, 9, 2)),
     x0: -27.5,
     x1: 27.5,
@@ -581,7 +561,9 @@ const coldTrap = (): Sketch.Sketch => {
   return {
     shapes:
       evacuated(b) +
-      Sketch.stroke(reservoir.inside, KEY, 5, { extra: ` stroke-opacity="${FROST}"` }) +
+      Sketch.stroke(reservoir.inside, Sketch.KEY, 5, {
+        extra: ` stroke-opacity="${FROST}"`,
+      }) +
       tube(`M0 ${cy - rh / 2 + 1}V-59`, 12, GAS) +
       held(reservoir, { surface: surfaceOf(cy - rh / 2, cy + rh / 2, 0.62) }) +
       F(plate(-11, -46, 22, 4.5, 1), plate(-9, -64, 18, 4, 1.2)) +
@@ -610,17 +592,19 @@ const rga = (): Sketch.Sketch => {
   return {
     shapes:
       passage("M0 1V-40") +
-      Sketch.stroke("M-1.6 -11V-37M1.6 -11V-37", REST, 1, { cap: "butt" }) +
-      Sketch.stroke(rect(-2.9, -11, 2.9, -3, 1), REST, 0.9) +
-      Sketch.stroke("M-1.6 -6.4Q0 -4.6 1.6 -6.4", KEY, 1.2, { className: GLOW_CLASS }) +
+      Sketch.stroke("M-1.6 -11V-37M1.6 -11V-37", Sketch.REST, 1, { cap: "butt" }) +
+      Sketch.stroke(rect(-2.9, -11, 2.9, -3, 1), Sketch.REST, 0.9) +
+      Sketch.stroke("M-1.6 -6.4Q0 -4.6 1.6 -6.4", Sketch.KEY, 1.2, {
+        className: GLOW_CLASS,
+      }) +
       flanges([
         { at: [0, 0], side: "bottom", a: 5 },
         { at: [0, -40], side: "bottom", a: 5 },
       ]) +
       F(plate(-12, -92, 24, 49, 3.5)) +
       screen(-8.5, -86, 17, 18) +
-      Sketch.stroke("M-7.5 -70H7.5", QUIET, 0.8) +
-      Sketch.fill(spectrum, QUIET, LAMP) +
+      Sketch.stroke("M-7.5 -70H7.5", Sketch.QUIET, 0.8) +
+      Sketch.fill(spectrum, Sketch.QUIET, LAMP) +
       Sketch.stroke("M-7 -60H7M-7 -56.5H7M-7 -53H7", Sketch.STEEL.edge, 1),
     x0: -12.5,
     x1: 12.5,
@@ -659,14 +643,14 @@ const leakDetector = (): Sketch.Sketch => {
         plate(-36, 27, 11, 3, 1),
         plate(25, 27, 11, 3, 1),
       ) +
-      solid(rect(-37, -21, -11, 21, 2), GROUND, BACK.edge) +
+      solid(rect(-37, -21, -11, 21, 2), Sketch.GROUND, Sketch.BACK.edge) +
       passage(`M${xp} -28V-7M${xp} 7V21`, 8) +
-      solid(dot(xp, 0, 9.2), GROUND, HOLLOW, WALL) +
-      Sketch.stroke(blades + dot(xp, 0, 2.6), REST, 1.1, { className: ROTOR }) +
+      solid(dot(xp, 0, 9.2), Sketch.GROUND, Sketch.HOLLOW, WALL) +
+      Sketch.stroke(blades + dot(xp, 0, 2.6), Sketch.REST, 1.1, { className: ROTOR }) +
       flanges([{ at: [xp, -35], side: "top", a: 4.5 }]) +
       screen(x, y, w, h) +
-      Sketch.fill(segments(x, y, w, h, 8, [5, 8]), QUIET) +
-      Sketch.fill(segments(x, y, w, h, 8, [0, 5]) + dot(1, 7, 2), QUIET, LAMP) +
+      Sketch.fill(segments(x, y, w, h, 8, [5, 8]), Sketch.QUIET) +
+      Sketch.fill(segments(x, y, w, h, 8, [0, 5]) + dot(1, 7, 2), Sketch.QUIET, LAMP) +
       Sketch.stroke("M-4 -3H34", Sketch.STEEL.edge, 1),
     x0: -42.5,
     x1: 42.5,
@@ -692,8 +676,8 @@ const bakeOut: LineKind = (a) => {
     .join("");
   return {
     shapes:
-      solid(rect(-L / 2, -h, L / 2, h, 6), BACK.fill, Sketch.STEEL.edge) +
-      Sketch.stroke(seams, BACK.edge, 1) +
+      solid(rect(-L / 2, -h, L / 2, h, 6), Sketch.BACK.fill, Sketch.STEEL.edge) +
+      Sketch.stroke(seams, Sketch.BACK.edge, 1) +
       heater(zigzag(-40, 40, 0, 4.5), 1.2) +
       F(
         { d: rect(-51, -h - 1.5, -45, h + 1.5, 1) },
@@ -722,7 +706,7 @@ const stage = (): Sketch.Sketch => {
         plate(-46, 3.5, 12, 7, 1),
         plate(16, 3.5, 30, 8, 1.5),
       ) +
-      Sketch.fill(dot(-40, 7, 1.4), REST) +
+      Sketch.fill(dot(-40, 7, 1.4), Sketch.REST) +
       heater(zigzag(19, 43, 7.5, 2), 1.2),
     x0: -w / 2 - 0.5,
     x1: w / 2 + 0.5,
@@ -748,9 +732,11 @@ const heatSwitch = (): Sketch.Sketch => {
   const capillary = "M10 0H22";
   return {
     shapes:
-      Sketch.fill(gap, GROUND) +
-      tint(gap, LIQUID, `${SOLID} ${GAS_CLASS}`) +
-      Sketch.stroke(`${fins}M-10 -30V30M10 -30V30`, REST, WALL, { cap: "butt" }) +
+      Sketch.fill(gap, Sketch.GROUND) +
+      tint(gap, LIQUID, `${Custom.SOLID} ${GAS_CLASS}`) +
+      Sketch.stroke(`${fins}M-10 -30V30M10 -30V30`, Sketch.REST, WALL, {
+        cap: "butt",
+      }) +
       F(
         plate(-42, -45, 84, 7, 1.5),
         plate(-42, 38, 84, 7, 1.5),
@@ -758,13 +744,13 @@ const heatSwitch = (): Sketch.Sketch => {
         plate(-12, 30, 24, 8, 1.2),
         plate(34, -6, 8, 12, 1.2),
       ) +
-      Sketch.stroke(capillary, DEAD, 2.4, { cap: "butt" }) +
-      Sketch.stroke(capillary, COLOR, 2.4, {
+      Sketch.stroke(capillary, Sketch.DEAD, 2.4, { cap: "butt" }) +
+      Sketch.stroke(capillary, Sketch.COLOR, 2.4, {
         cap: "butt",
         className: `${WALL_CLASS} ${GAS_CLASS}`,
       }) +
-      solid(rect(22, -10, 34, 10, 3), GROUND, REST, 1.1) +
-      Sketch.stroke("M25 -5H31M25 -1.7H31M25 1.7H31M25 5H31", QUIET, 1.2, {
+      solid(rect(22, -10, 34, 10, 3), Sketch.GROUND, Sketch.REST, 1.1) +
+      Sketch.stroke("M25 -5H31M25 -1.7H31M25 1.7H31M25 5H31", Sketch.QUIET, 1.2, {
         extra: ' stroke-dasharray="1 1.4"',
       }) +
       heater(
@@ -873,7 +859,7 @@ const magnet = (): Sketch.Sketch => {
   ];
   return {
     shapes:
-      Sketch.stroke(`${loops}M${-bx} ${-ya}V${ya}M${bx} ${-ya}V${ya}`, KEY, 1, {
+      Sketch.stroke(`${loops}M${-bx} ${-ya}V${ya}M${bx} ${-ya}V${ya}`, Sketch.KEY, 1, {
         className: FIELD,
         extra: ' stroke-dasharray="2 3" stroke-opacity="0.4"',
       }) +
@@ -887,7 +873,7 @@ const magnet = (): Sketch.Sketch => {
         plate(-9, -66, 18, 9, 2),
       ) +
       heater(zigzag(-6, 6, -61.5, 2), 1.2) +
-      Sketch.stroke("M-24 -61.5H-9M9 -61.5H24", REST, WALL),
+      Sketch.stroke("M-24 -61.5H-9M9 -61.5H24", Sketch.REST, WALL),
     x0: -X - 0.5,
     x1: X + 0.5,
     y0: -66.5,
@@ -1003,7 +989,7 @@ const separator = (): Sketch.Sketch => {
     shapes:
       evacuated(jacket) +
       held(inner, { surface }) +
-      Sketch.stroke(`M0 ${n(bob - 5)}V${n(seat + 2)}`, REST, 1.4) +
+      Sketch.stroke(`M0 ${n(bob - 5)}V${n(seat + 2)}`, Sketch.REST, 1.4) +
       F(plate(-5.5, seat, 11, 2.6, 1)) +
       solid(dot(0, bob, 5.5), Sketch.STEEL.fill, Sketch.STEEL.lit),
     x0: jacket.ports[0][0],
@@ -1058,14 +1044,6 @@ const READING_STATES: schematic.symbol.State[] = [
   { type: "number", key: VALUE, name: "Value", bounds: { lower: 0, upper: 100 } },
 ];
 
-const NODE: schematic.symbol.Paint = { type: "node" };
-/** LIT is the ink of a lit mark: the theme draws white as its brightest mark, so it is
- * white on a dark theme and black on a light one. */
-const LIT: schematic.symbol.Paint = {
-  type: "color",
-  value: { type: "fixed", value: color.construct("#ffffff") },
-};
-
 const when = (value: number): schematic.symbol.Condition => ({
   type: "equals",
   state: ACTIVE,
@@ -1102,22 +1080,22 @@ const looksOf = (shapes: string): Pick<schematic.symbol.Spec, "parts" | "looks">
   const parts: schematic.symbol.Part[] = [];
   const looks: schematic.symbol.Look[] = [];
   const has = (className: string): boolean => shapes.includes(className);
-  if (has(SOLID)) {
-    parts.push(part("solid", "Medium", SOLID));
-    looks.push({ key: "solid", part: "solid", fill: NODE });
+  if (has(Custom.SOLID)) {
+    parts.push(part("solid", "Medium", Custom.SOLID));
+    looks.push({ key: "solid", part: "solid", fill: Custom.NODE });
   }
   if (has(WALL_CLASS)) {
     parts.push(part("wall", "Walls", WALL_CLASS));
-    looks.push({ key: "wall", part: "wall", stroke: NODE });
+    looks.push({ key: "wall", part: "wall", stroke: Custom.NODE });
   }
   for (const [className, key, name] of LIT_WHILE_ON)
     if (has(className)) {
       parts.push(part(key, name, className));
-      looks.push({ key, part: key, when: when(1), stroke: LIT });
+      looks.push({ key, part: key, when: when(1), stroke: Custom.LIT });
     }
   if (has(LAMP)) {
     parts.push(part("display", "Display", LAMP));
-    looks.push({ key: "display", part: "display", when: when(1), fill: LIT });
+    looks.push({ key: "display", part: "display", when: when(1), fill: Custom.LIT });
   }
   for (const [className, key, name] of SHOWN_WHILE_ON)
     if (has(className)) {
