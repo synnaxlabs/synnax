@@ -9,10 +9,10 @@
   included in the file licenses/APL.txt.
   -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 87 87">
+  <!-- Draws no stroke. It fills the blades when the agitator is hovered or on. -->
+  <rect x="3" y="49" width="80" height="34" stroke-width="0" />
   <line x1="43" y1="1" x2="43" y2="49" stroke-linecap="round" />
   <line x1="3" y1="49" x2="83" y2="49" stroke-linecap="round" />
   <line x1="3" y1="83" x2="83" y2="83" stroke-linecap="round" />
   <line x1="43" y1="49" x2="43" y2="83" stroke-linecap="round" />
-  <!-- Draws no stroke. It fills the blades when the agitator is hovered or on. -->
-  <rect x="3" y="49" width="80" height="34" stroke-width="0" />
 </svg>
