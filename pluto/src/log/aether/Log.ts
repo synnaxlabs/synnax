@@ -18,8 +18,8 @@ import {
   drawRows,
   drawScrollbar,
   drawSelection,
-  type Matches,
   inkOffsetY,
+  type Matches,
   type Paint,
   paletteOf,
 } from "@/log/aether/draw";
