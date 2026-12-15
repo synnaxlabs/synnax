@@ -943,9 +943,16 @@ describe("StreamMultiChannelLog", () => {
       const [a] = core.data.map((c) => c.key);
       core.retype(a, DataType.STRING);
       const log = open(core, connect(core), { channels: [a] });
+      // The fill ends on a change, however long its shares take.
+      const filled = new Promise<void>((resolve) =>
+        closers.push(
+          log.onChange(() => {
+            if (log.value().status.variant === "success") resolve();
+          }),
+        ),
+      );
       log.setFilter({ ...ZERO_FILTER, search: { text: "ERROR", mode: "text" } });
-      // A fill that runs past its time budget leaves held samples to a later share.
-      await expect.poll(() => log.value().status.variant, POLL).toBe("success");
+      await filled;
       expect(log.stalled).toBe(false);
       const held = entriesOf(log).length;
       expect(held).toBe(10);
