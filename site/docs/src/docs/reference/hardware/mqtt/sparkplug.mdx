@@ -84,7 +84,7 @@ virtual channel, store nothing, so they drop historical values with no warning.
 
 ## Read tags
 
-<Client.Tabs exclude={["typescript"]}>
+<Client.Tabs>
   <Fragment slot="console">
 
 1. In the devices toolbar, right-click the broker and select **Create read task**.
@@ -135,6 +135,50 @@ task.start()
 ```
 
   </Fragment>
+  <Fragment slot="typescript">
+
+TypeScript does not create channels. Give each tag a channel with its own index.
+
+```typescript
+import { mqtt } from "@synnaxlabs/client";
+
+const [broker] = await client.mqtt.brokers.retrieve({
+  where: { name: { eq: "Plant broker" } },
+});
+const time = await client.channels.create({
+  name: "pump1_speed_time",
+  isIndex: true,
+  dataType: "timestamp",
+});
+const speed = await client.channels.create({
+  name: "pump1_speed",
+  index: time.key,
+  dataType: "float32",
+});
+
+const task = await client.tasks.create({
+  name: "Line 1 tags",
+  rack: broker.rack,
+  type: "mqtt_read",
+  config: mqtt.readConfigZ.parse({
+    device: broker.key,
+    entries: [
+      {
+        type: "sparkplug",
+        group: "Plant",
+        edgeNode: "Line1",
+        device: "Pump1",
+        tag: "speed",
+        channel: speed.key,
+        dataType: "float32",
+      },
+    ],
+  }),
+});
+await task.start();
+```
+
+  </Fragment>
 </Client.Tabs>
 
 <Divider.Divider x />
@@ -145,7 +189,7 @@ Each value written to the command channel becomes one `NCMD` message, or one `DC
 message for a tag of a device. Sparkplug B sends each command at quality of service 0,
 with no reply. To confirm a command, read the tag back with a read task.
 
-<Client.Tabs exclude={["typescript"]}>
+<Client.Tabs>
   <Fragment slot="console">
 
 1. In the devices toolbar, right-click the broker and select **Create write task**.
@@ -191,6 +235,48 @@ task.start()
 ```
 
   </Fragment>
+  <Fragment slot="typescript">
+
+```typescript
+import { mqtt } from "@synnaxlabs/client";
+
+const [broker] = await client.mqtt.brokers.retrieve({
+  where: { name: { eq: "Plant broker" } },
+});
+const cmdTime = await client.channels.create({
+  name: "pump1_setpoint_cmd_time",
+  isIndex: true,
+  dataType: "timestamp",
+});
+const cmd = await client.channels.create({
+  name: "pump1_setpoint_cmd",
+  index: cmdTime.key,
+  dataType: "float64",
+});
+
+const task = await client.tasks.create({
+  name: "Pump 1 commands",
+  rack: broker.rack,
+  type: "mqtt_write",
+  config: mqtt.writeConfigZ.parse({
+    device: broker.key,
+    targets: [
+      {
+        type: "sparkplug",
+        group: "Plant",
+        edgeNode: "Line1",
+        device: "Pump1",
+        tag: "setpoint",
+        channel: cmd.key,
+        tagType: "double",
+      },
+    ],
+  }),
+});
+await task.start();
+```
+
+  </Fragment>
 </Client.Tabs>
 
 <Divider.Divider x />
@@ -201,7 +287,7 @@ The edge node task makes the Core one Sparkplug B edge node. Each tag publishes 
 Synnax channel, and a SCADA system such as Ignition sees the channels as tags, with
 their births, deaths, and sequence numbers.
 
-<Client.Tabs exclude={["typescript"]}>
+<Client.Tabs>
   <Fragment slot="console">
 
 1. In the devices toolbar, right-click the broker and select **Create Sparkplug edge
@@ -243,6 +329,41 @@ task = sy.mqtt.EdgeTask(
 )
 client.tasks.configure(task)
 task.start()
+```
+
+  </Fragment>
+  <Fragment slot="typescript">
+
+```typescript
+import { mqtt } from "@synnaxlabs/client";
+
+const [broker] = await client.mqtt.brokers.retrieve({
+  where: { name: { eq: "Plant broker" } },
+});
+const temperature = await client.channels.retrieve("line1_temperature");
+const setpoint = await client.channels.retrieve("line1_setpoint");
+const setpointCmd = await client.channels.retrieve("line1_setpoint_cmd");
+
+const task = await client.tasks.create({
+  name: "Line 1 edge node",
+  rack: broker.rack,
+  type: "mqtt_sparkplug_edge",
+  config: mqtt.edgeConfigZ.parse({
+    device: broker.key,
+    group: "Plant",
+    edgeNode: "Line1",
+    authority: 200,
+    tags: [
+      { name: "temperature", channel: temperature.key },
+      {
+        name: "setpoint",
+        channel: setpoint.key,
+        commandChannel: setpointCmd.key,
+      },
+    ],
+  }),
+});
+await task.start();
 ```
 
   </Fragment>
@@ -289,8 +410,9 @@ The edge node task, of type `mqtt_sparkplug_edge`, has these settings:
 | Auto start <small>`auto_start`</small> | Off     | Starts the task each time the Core starts.         |
 
 Each of its tags (`EdgeTag`) has a `name`, a `channel`, a `tag_type` (`double` by
-default), and a `command_channel` (0 rejects commands). Every birth declares the tags
-`bdSeq` and `Node Control/Rebirth`, so no tag of the task can use these names.
+default), and a `command_channel` (0 rejects commands). TypeScript uses the same fields
+in camel case, such as `edgeNode`. Every birth declares the tags `bdSeq` and
+`Node Control/Rebirth`, so no tag of the task can use these names.
 
 ### Data types
 
