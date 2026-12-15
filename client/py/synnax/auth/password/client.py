@@ -17,6 +17,7 @@ from synnax import resource
 from synnax.auth.password.actions_gen import Action
 from synnax.auth.password.types_gen import Key, Password
 from synnax.auth.types_gen import Session
+from synnax.exceptions import AuthError, NotFoundError, ValidationError
 from synnax.util import DispatchRequest
 
 
@@ -58,6 +59,13 @@ SessionHandler = Callable[[str, str, Session], None]
 """Receives the password the caller set for itself, then the token and the session that
 the Core opened to replace the caller's own."""
 
+UnansweredHandler = Callable[[str, resource.ID | None], None]
+"""Receives a password that the Core may or may not have set, since its answer was lost,
+with the subject the caller gave. No subject means the caller."""
+
+# The answers that say the Core did not set the password.
+_REFUSALS = (AuthError, NotFoundError, ValidationError)
+
 
 class Client:
     """Creates, sets, lists, and changes passwords."""
@@ -65,6 +73,7 @@ class Client:
     _client: UnaryClient
     _on_username: UsernameHandler
     _on_session: SessionHandler
+    _on_unanswered: UnansweredHandler
     _hold_logins: AbstractContextManager[object]
 
     def __init__(
@@ -72,6 +81,7 @@ class Client:
         transport: UnaryClient,
         on_username: UsernameHandler = lambda _key, _username: None,
         on_session: SessionHandler = lambda _password, _token, _session: None,
+        on_unanswered: UnansweredHandler = lambda _password, _subject: None,
         hold_logins: AbstractContextManager[object] | None = None,
     ) -> None:
         """
@@ -81,6 +91,7 @@ class Client:
         self._client = transport
         self._on_username = on_username
         self._on_session = on_session
+        self._on_unanswered = on_unanswered
         self._hold_logins = nullcontext() if hold_logins is None else hold_logins
 
     def create(
@@ -108,29 +119,42 @@ class Client:
     ) -> None:
         """Sets the password of the subject, or of the caller when none is given, and
         ends every session the old password opened. When that ends the client's own
-        session, the client switches to the session the Core opens in its place.
+        session, the client switches to the session the Core opens in its place. When
+        the answer of the Core is lost, the client logs in with whichever of the two
+        passwords the Core accepts.
 
         :param password: The new password.
         :param subject: The user whose password to set.
         :param current_password: The caller's current password. Required when the
             caller sets its own.
-        :raises AuthError: if the caller sets its own password with a wrong or missing
-            current one.
+        :raises AuthError: if the caller sets its own password with a wrong current
+            one.
         :raises AccessDenied: if the caller may not update the subject.
         :raises NotFoundError: if the subject has no password.
-        :raises ValidationError: if the password is empty.
+        :raises ValidationError: if the password is empty, or the caller sets its own
+            without the current one.
+        :raises Unreachable: if the connection fails. The Core may have set the
+            password.
+        :raises Timeout: if the Core does not answer in time. It may have set the
+            password.
         """
         # A login with the old password fails once the Core has the new one.
         with self._hold_logins:
-            res = self._client.send(
-                _SET_ENDPOINT,
-                _SetRequest(
-                    subject=subject,
-                    password=password,
-                    current_password=current_password,
-                ),
-                _SetResponse,
-            )
+            try:
+                res = self._client.send(
+                    _SET_ENDPOINT,
+                    _SetRequest(
+                        subject=subject,
+                        password=password,
+                        current_password=current_password,
+                    ),
+                    _SetResponse,
+                )
+            except _REFUSALS:
+                raise
+            except BaseException:
+                self._on_unanswered(password, subject)
+                raise
             if res.session is not None:
                 self._on_session(password, res.token, res.session)
 

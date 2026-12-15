@@ -21,6 +21,8 @@ import synnax as sy
 from freighter import Context, Empty, Next
 from freighter.mock import MockUnaryClient
 from synnax.auth.client import _SessionCreateResponse
+from synnax.auth.password.client import _SetResponse
+from synnax.auth.session.client import _DeleteRequest
 from synnax.exceptions import create_registry
 from tests.loop import ticks_while
 from tests.proxy import Proxy
@@ -305,6 +307,41 @@ class TestAuthRenewal:
             t.join()
         assert len(login.requests) == 1
 
+    def test_log_out_during_login(self) -> None:
+        """Should wait for a login in another thread, then end the session it opens."""
+        auth, login = _slow_login(1)
+        login.responses.append(Empty())
+        thread = threading.Thread(target=auth._log_in)
+        thread.start()
+        while not login.requests:
+            time.sleep(0)
+        auth.log_out()
+        thread.join()
+        assert not auth.authenticated
+        assert len(login.requests) == 2
+
+    def test_log_out_during_password_change(self) -> None:
+        """Should wait for a password change in another thread, then end the session
+        that replaces the old one.
+        """
+        auth, transport = _slow_login(1)
+        auth._log_in()
+        assert auth.session is not None
+        replacement = auth.session.model_copy(update={"key": uuid4()})
+        transport.responses.extend(
+            [_SetResponse(token="def", session=replacement), Empty()]
+        )
+        thread = threading.Thread(target=auth.passwords.set, args=("new",))
+        thread.start()
+        while len(transport.requests) < 2:
+            time.sleep(0)
+        auth.log_out()
+        thread.join()
+        assert not auth.authenticated
+        ended = transport.requests[-1]
+        assert isinstance(ended, _DeleteRequest)
+        assert ended.keys == [replacement.key]
+
 
 @pytest.mark.auth
 class TestMethods:
@@ -587,13 +624,17 @@ class TestPasswords:
         assert replacement.key not in [s.key for s in reopened]
         client.close()
 
-    @pytest.mark.parametrize("current", [None, "wrong"])
+    @pytest.mark.parametrize(
+        ("current", "error"),
+        [(None, sy.ValidationError), ("wrong", sy.AuthError)],
+    )
     def test_set_own_without_proof(
         self,
         login_info: tuple[str, int, str, str],
         fresh_client: sy.Synnax,
         empty_role: sy.Role,
         current: str | None,
+        error: type[Exception],
     ) -> None:
         """Should refuse a wrong or missing current password, and keep the session."""
         new_username = str(uuid4())
@@ -601,7 +642,7 @@ class TestPasswords:
         client = _log_in(login_info, new_username, "old")
         before = client.auth.session
         assert before is not None
-        with pytest.raises(sy.AuthError):
+        with pytest.raises(error):
             client.auth.passwords.set("new", current_password=current)
         assert client.auth.renew().key == before.key
         client.close()
@@ -638,43 +679,102 @@ class TestPasswords:
         with pytest.raises(sy.ValidationError):
             fresh_client.auth.passwords.set("", subject=sy.user.resource_id(user.key))
 
-    def test_set_own_while_another_request_fails(
+    def test_set_own_while_another_request_runs(
         self,
         login_info: tuple[str, int, str, str],
         fresh_client: sy.Synnax,
         empty_role: sy.Role,
     ) -> None:
-        """Should let a request that the password change logged out go on in the new
-        session.
+        """Should let a request that started in the old session, and that the password
+        change ended, go on in the new session.
         """
         new_username = str(uuid4())
         create_user(fresh_client, new_username, "old", empty_role.key)
         client = _log_in(login_info, new_username, "old")
-        # The Core has the new password, and the client waits for the response.
-        changed, rejected = threading.Event(), threading.Event()
+        started, changed, rejected = (threading.Event() for _ in range(3))
 
         def gate(ctx: Context, _next: Next) -> Context:
-            setting = ctx.target.endswith("/auth/password/set")
-            try:
-                return _next(ctx)
-            except sy.AuthError:
-                rejected.set()
-                raise
-            finally:
-                if setting:
-                    changed.set()
-                    assert rejected.wait(5)
+            if ctx.target.endswith("/auth/password/set"):
+                ctx = _next(ctx)
+                changed.set()
+                # The client holds the answer until the Core rejects the other request.
+                assert rejected.wait(5)
+                return ctx
+            if not started.is_set():
+                started.set()
+                assert changed.wait(5)
+                try:
+                    return _next(ctx)
+                except sy.AuthError:
+                    rejected.set()
+                    raise
+            return _next(ctx)
 
         client._transport.use(gate)
         with ThreadPoolExecutor(max_workers=1) as pool:
-            change = pool.submit(
-                client.auth.passwords.set, "new", current_password="old"
-            )
-            assert changed.wait(5)
-            sessions = client.auth.sessions.retrieve()
-            change.result()
+            retrieve = pool.submit(client.auth.sessions.retrieve)
+            assert started.wait(5)
+            client.auth.passwords.set("new", current_password="old")
+            sessions = retrieve.result()
         assert client.auth.session is not None
         assert [s.key for s in sessions] == [client.auth.session.key]
+        client.close()
+
+    def test_set_own_answer_lost(
+        self,
+        login_info: tuple[str, int, str, str],
+        fresh_client: sy.Synnax,
+        empty_role: sy.Role,
+    ) -> None:
+        """Should raise the transport error, then log in with the new password when the
+        Core set it.
+        """
+        new_username = str(uuid4())
+        create_user(fresh_client, new_username, "old", empty_role.key)
+        client = _log_in(login_info, new_username, "old")
+
+        def lose_answer(ctx: Context, _next: Next) -> Context:
+            res = _next(ctx)
+            if ctx.target.endswith("/auth/password/set"):
+                raise sy.Unreachable(message="answer lost")
+            return res
+
+        client._transport.use(lose_answer)
+        with pytest.raises(sy.Unreachable, match="answer lost"):
+            client.auth.passwords.set("new", current_password="old")
+        assert client.auth.sessions.retrieve() != []
+        client.auth.log_out()
+        assert client.auth.sessions.retrieve() != []
+        client.close()
+
+    def test_set_own_request_lost(
+        self,
+        login_info: tuple[str, int, str, str],
+        fresh_client: sy.Synnax,
+        empty_role: sy.Role,
+    ) -> None:
+        """Should raise the transport error, keep logging in with the old password when
+        the Core did not set the new one, and change over if the Core sets it later.
+        """
+        new_username = str(uuid4())
+        user = create_user(fresh_client, new_username, "old", empty_role.key)
+        client = _log_in(login_info, new_username, "old")
+        before = client.auth.session
+        assert before is not None
+
+        def lose_request(ctx: Context, _next: Next) -> Context:
+            if ctx.target.endswith("/auth/password/set"):
+                raise sy.Unreachable(message="request lost")
+            return _next(ctx)
+
+        client._transport.use(lose_request)
+        with pytest.raises(sy.Unreachable, match="request lost"):
+            client.auth.passwords.set("new", current_password="old")
+        assert client.auth.renew().key == before.key
+        client.auth.log_out()
+        assert client.auth.sessions.retrieve() != []
+        fresh_client.auth.passwords.set("new", subject=sy.user.resource_id(user.key))
+        assert client.auth.sessions.retrieve() != []
         client.close()
 
     def test_retrieve_own(
