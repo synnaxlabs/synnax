@@ -169,19 +169,19 @@ const seriesOf = (
   data: CrudeSamples | null,
   { name, dataType }: channel.Payload,
 ): Series => {
-  const json = dataType.equals(DataType.JSON);
-  if (isBareObject(data)) {
+  // Most data is numbers and arrays, so the shape is checked before the data type.
+  let single = false;
+  // The value of a json sample can be null, which a read returns.
+  if (data === null) single = dataType.equals(DataType.JSON);
+  else if (data instanceof Uint8Array) single = dataType.equals(DataType.BYTES);
+  else if (isBareObject(data)) {
     const isFrame = data instanceof Frame;
-    if (!json || isFrame || ArrayBuffer.isView(data))
+    single = dataType.equals(DataType.JSON) && !isFrame && !ArrayBuffer.isView(data);
+    if (!single)
       throw new ValidationError(
         `cannot write ${isFrame ? "a Frame" : "an object"} as the samples of the ${dataType.toString()} channel ${name}`,
       );
-    return new Series({ data: [data], dataType });
   }
-  // The value of a json sample can be null, which a read returns.
-  const single =
-    (json && data === null) ||
-    (dataType.equals(DataType.BYTES) && data instanceof Uint8Array);
   return new Series({ data: single ? [data] : (data as CrudeSeries | null), dataType });
 };
 
