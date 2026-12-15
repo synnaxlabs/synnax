@@ -349,7 +349,6 @@ describe("Schematic.Node.BUILTINS", () => {
           },
         ],
       ],
-      ["thruster", 1, [{}]],
     ])(
       "should paint %s at %d as its old variant draws",
       async (name, value, paints) => {

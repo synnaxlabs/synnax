@@ -17,6 +17,7 @@ import { Process } from "@/schematic/node/process";
 import { Pumps } from "@/schematic/node/pumps";
 import { Safety } from "@/schematic/node/safety";
 import { Sensors } from "@/schematic/node/sensors";
+import { Stands } from "@/schematic/node/stands";
 import { Valves } from "@/schematic/node/valves";
 import { Vessels } from "@/schematic/node/vessels";
 
@@ -30,6 +31,7 @@ export const BUILTINS: ReadonlyMap<string, schematic.symbol.Spec> = new Map(
     ...Pumps.BUILTINS,
     ...Safety.BUILTINS,
     ...Sensors.BUILTINS,
+    ...Stands.BUILTINS,
     ...Valves.BUILTINS,
     ...Vessels.BUILTINS,
   }),
@@ -55,15 +57,17 @@ export const PARTS: ReadonlyMap<string, (tube: number) => schematic.symbol.Spec>
       ...Process.PARTS,
       ...Safety.PARTS,
       ...Sensors.PARTS,
+      ...Stands.PARTS,
     }),
   );
 
 /**
- * FRAMED maps the name of each valve and pump that draws for the width of its pipe,
- * inside a box of a fixed size, to how it draws.
+ * FRAMED maps the name of each built-in that draws inside a box of a fixed size to how
+ * it draws: each valve and pump, which draws for the width of its pipe, and the
+ * thruster, whose redrawn engine is larger than the box it had.
  */
 export const FRAMED: ReadonlyMap<string, Custom.Sized> = new Map(
-  Object.entries({ ...Pumps.SIZED, ...Valves.SIZED }),
+  Object.entries({ ...Pumps.SIZED, ...Stands.SIZED, ...Valves.SIZED }),
 );
 
 /**
@@ -138,6 +142,7 @@ export const NAMES: ReadonlyMap<string, Names> = new Map(
     ...Pumps.NAMES,
     ...Safety.NAMES,
     ...Sensors.NAMES,
+    ...Stands.NAMES,
     ...Valves.NAMES,
     ...Vessels.NAMES,
   }),

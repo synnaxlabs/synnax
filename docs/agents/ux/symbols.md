@@ -190,6 +190,37 @@
 - A field bubble joins its process through a connection line to the top of an instrument
   tap, the tap's handle 3, and the line stops at the top of the tap.
 
+## Test stands
+
+- A test stand part draws the real machine, simplified, at its real proportion: a thrust
+  chamber with a contraction ratio of 4.7 and an expansion ratio of 12, a composite
+  bottle at 1:3, a steel bottle at 1:6, and a stack at 1:21.
+- Steel is in the sensors' grays. The node's color shows only where a medium is inside:
+  propellant, gas, or a fluid. A part with two propellants fills both in that color.
+  Burning gas is in the theme's grays.
+- A line ends under the body. A port opens the wall through 3 px fillets, as a pipe
+  meets a tank, and a pipe into a cabinet crosses its steel to the part inside.
+- The thruster keeps the box it had before, with its injector end and its axis where
+  they were, so a stored position keeps its meaning. The longer engine reaches past the
+  box downstream. It keeps a fuel port on each side of its manifold, as it had.
+- The thruster, a gas generator, an igniter, and a solid or hybrid motor read the switch
+  enumeration, with Turn off and Turn on and no click. While on, the chamber burns, a
+  plume shows past the exit, and an igniter's spark jumps. A flare stack reads the
+  switch enumeration with no command, and its flame shows while lit.
+- A machine that runs reads the pump enumeration and clicks to start and stop, as a pump
+  does. While it runs, its moving part and its heater draw in the theme's brightest ink.
+  A casing that is its pipe, on a turbopump's pumps and an axial fan, takes the color of
+  its state and fills while it runs, as a pump's does.
+- A quick disconnect and an axial fan are line parts. A quick disconnect reads the
+  switch enumeration, on while mated, and takes no command. Mated, its halves meet and
+  its poppets stand open. Demated, the halves stand apart and each poppet seals its
+  face.
+- A linear actuator holds its position in a number state. Its piston, rod, and rod eye
+  move 9 px each way from the middle with it.
+- Rotors, fan blades, couplings, flow, and sprays stay still until a state turns them.
+- A vehicle, a thrust stand, a purge panel, an umbilical plate, a bank of bottles, and a
+  spray header are containers of built-ins, not built-ins.
+
 ## Vessels
 
 - A tank stands up, lies down, or is a sphere. A sphere fills its box, so it is a circle

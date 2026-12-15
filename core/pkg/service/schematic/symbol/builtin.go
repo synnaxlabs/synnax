@@ -10,6 +10,8 @@
 package symbol
 
 import (
+	"slices"
+
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/x/spatial"
 )
@@ -107,6 +109,10 @@ var (
 	}
 	// contacts are the switches that report their contact and take no command.
 	contacts = []string{"process_switch", "position_switch"}
+	// reports are the test stand parts that report a state of the switch enumeration
+	// and take no command: a quick disconnect is on while mated, and a flare stack
+	// while lit.
+	reports = []string{"quick_disconnect", "flare_stack"}
 	// gridNamed are the body and actuator pairs that kept the name of the valve they
 	// draw for.
 	gridNamed = map[string]string{
@@ -162,6 +168,7 @@ func Builtins() []Builtin {
 		"iso_check_valve", "regulator", "regulator_manual", "back_pressure_regulator",
 		"mass_flow_controller", "cross_junction",
 		"t_junction", "olet_tee", "block_tee",
+		"injector", "composite_bottle", "steel_bottle", "vent_stack",
 	} {
 		out = append(out, static(name))
 	}
@@ -181,9 +188,14 @@ func Builtins() []Builtin {
 			"ejector_compressor", "liquid_ring_compressor", "roller_vane_compressor",
 			"turbo_compressor", "agitator", "cross_beam_agitator",
 			"flat_blade_agitator", "helical_agitator", "paddle_agitator",
-			"propeller_agitator", "rotary_mixer",
+			"propeller_agitator", "rotary_mixer", "turbopump", "axial_fan",
+			"electric_machine", "dynamometer", "chiller", "temperature_bath",
+			"environmental_chamber",
 		}},
-		{switches, []string{"switch", "thruster"}},
+		{switches, []string{
+			"switch", "thruster", "igniter", "gas_generator", "solid_rocket_motor",
+			"hybrid_rocket_motor",
+		}},
 	} {
 		for _, name := range group.names {
 			out = append(out, toggle(name, group.family))
@@ -192,7 +204,9 @@ func Builtins() []Builtin {
 	for _, name := range sensors {
 		out = append(out, reading(name))
 	}
-	for _, name := range contacts {
+	// A linear actuator's number state holds the position that its rod follows.
+	out = append(out, reading("linear_actuator"))
+	for _, name := range slices.Concat(contacts, reports) {
 		out = append(out, indicator(name, enumeration.SwitchKey))
 	}
 	return append(out, indicator("light", enumeration.LightKey))
