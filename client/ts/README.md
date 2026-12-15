@@ -14,10 +14,10 @@ the client.
 ## Installation
 
 Install the client with a package manager, such as npm. Use a client with the same major
-and minor version as your Core:
+and minor version as your Core. Replace `X.Y` with that version:
 
 ```bash
-npm install @synnaxlabs/client
+npm install @synnaxlabs/client@~X.Y.0
 ```
 
 ## Examples
