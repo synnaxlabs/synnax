@@ -676,16 +676,31 @@ const kindOf = (e: impact.Entry): PickKind => {
 
 const deletable = (e: impact.Entry): boolean => e.choices.includes("delete");
 
-/** Whether an entry of the record of key in plan offers effect. */
-const offers = (plan: impact.Plan, key: string, effect: impact.Effect): boolean =>
-  plan.entries.some((e) => recordKey(e) === key && e.choices.includes(effect));
+/** Returns the choices that the entries of each record of plan offer, by record. */
+const choicesOf = (plan: impact.Plan): Map<string, Set<impact.Effect>> => {
+  const choices = new Map<string, Set<impact.Effect>>();
+  for (const e of plan.entries) {
+    const key = recordKey(e);
+    const offered = choices.get(key) ?? new Set<impact.Effect>();
+    for (const c of e.choices) offered.add(c);
+    choices.set(key, offered);
+  }
+  return choices;
+};
 
 /**
- * Whether plan takes back a pick of picks that the user made on an earlier plan:
- * another client deleted its record, or took the choice away.
+ * Whether plan takes back a pick of picks that the user made on an earlier plan: plan
+ * lists the record of the pick, but no entry of it offers the pick, as when another
+ * client deleted a channel that an import entry names. A record that plan does not list
+ * takes back nothing, since the user's own picks can remove it.
  */
-const takesBack = (plan: impact.Plan, picks: Picks): boolean =>
-  Object.entries(picks).some(([key, effect]) => !offers(plan, key, effect));
+const takesBack = (plan: impact.Plan, picks: Picks): boolean => {
+  const choices = choicesOf(plan);
+  return Object.entries(picks).some(([key, effect]) => {
+    const offered = choices.get(key);
+    return offered != null && !offered.has(effect);
+  });
+};
 
 const picksOf = (picks: Picks): impact.Pick[] =>
   Object.entries(picks).map(([key, effect]) => ({
@@ -1479,7 +1494,7 @@ type SelectionAction =
    * restores the saved picks.
    */
   | { type: "pickAll"; keys: string[]; picked: boolean }
-  /** keep drops each pick whose record the plan does not list. */
+  /** keep drops each pick that no entry of its record in the plan offers. */
   | { type: "keep"; plan: impact.Plan }
   /** request plans again with the current picks. */
   | { type: "request" };
@@ -1515,12 +1530,11 @@ const updateSelection = (s: Selection, action: SelectionAction): Selection => {
       return { ...s, picks, saved, request: { picks } };
     }
     case "keep": {
-      const kept = Object.entries(s.picks).filter(([key, effect]) =>
-        offers(action.plan, key, effect),
-      );
-      const keptSaved = Object.entries(s.saved).filter(([key, effect]) =>
-        offers(action.plan, key, effect),
-      );
+      const choices = choicesOf(action.plan);
+      const offered = ([key, effect]: [string, impact.Effect]): boolean =>
+        choices.get(key)?.has(effect) === true;
+      const kept = Object.entries(s.picks).filter(offered);
+      const keptSaved = Object.entries(s.saved).filter(offered);
       if (
         kept.length === Object.keys(s.picks).length &&
         keptSaved.length === Object.keys(s.saved).length

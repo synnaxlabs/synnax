@@ -313,6 +313,8 @@ describe("impact dialog", () => {
       await settle();
       expect(footer()).not.toContain(UPDATE_FAILED);
       expect(screen.queryByText(task.name)).toBeNull();
+      // The user's own uncheck removed the picked task, so nothing else changed.
+      expect(screen.queryByText(CHANGED)).toBeNull();
     });
 
     it("keeps Delete disabled while a pick plans again", async () => {
