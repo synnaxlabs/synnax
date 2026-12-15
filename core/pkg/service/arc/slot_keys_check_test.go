@@ -326,6 +326,7 @@ sk_low -> pass(src=sk_src) -> sk_sink`,
 					Calculation:      calculationSvc,
 					TaskSyncDebounce: 5 * telem.Millisecond,
 				}))
+				StartRun(started.Run)
 				Expect(started.FillLists(ctx)).To(Succeed())
 				Eventually(lists(ctx, key)).Should(Equal(want))
 			},

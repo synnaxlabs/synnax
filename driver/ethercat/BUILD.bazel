@@ -110,6 +110,7 @@ cc_library(
         "//client/cpp/channel",
         "//client/cpp/ethercat",
         "//client/cpp/ethercat/slave",
+        "//client/cpp/rack",
         "//client/cpp/status",
         "//client/cpp/task",
         "//driver/common",
