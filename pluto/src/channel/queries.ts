@@ -491,7 +491,7 @@ export interface UseListReturn extends Flux.UseListReturn<
   /**
    * Returns whether the list's query and filter take the channel, read from the cache
    * with no network. Null when the cache holds no channel of key, or only the Core can
-   * match the query. The filter gets the cached channel without its status or path.
+   * match the query. The filter gets the cached channel without its path.
    */
   matches: (key: channel.Key) => boolean | null;
 }
