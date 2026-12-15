@@ -111,7 +111,7 @@ type Calculation struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c Calculation) Validate() error {
-	v := validate.New("Calculation")
+	v := validate.New()
 	v.Exec(func() error { return validate.PathedError(c.Program.Validate(), "program") })
 	return v.Error()
 }

@@ -204,7 +204,7 @@ type Config struct {
 }
 
 func (c Config) validate() error {
-	v := validate.New("crash.Config")
+	v := validate.New()
 	v.NotNil("open", c.Open)
 	v.Positive("commits", c.Commits)
 	v.Ternary(

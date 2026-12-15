@@ -98,6 +98,10 @@ do not reach Core streamers. A Core error on either writer closes both.
   `sy.validation.held` at a commit. The backlog waits for at most `held_wait`, 5 min by
   default, with the task status "Waiting for another writer", then drops and counts its
   frames.
+- **Order across tasks**: When another running task spooled earlier frames of a channel,
+  the backlog writer waits for them, with the task status "Waiting for frames from
+  another task". The live writer never waits. The backlog writer does not wait for the
+  drainer, as the Core refuses the drainer while the live writer holds the channels.
 - **Restart claim**: Before its first Core open, a forwarder holds the shared segments
   of the same cluster, task, and channels that no reader has open, such as those of a
   run before a Driver restart, and sends them through its backlog writer.
@@ -217,10 +221,17 @@ The spool's own drainer thread sends the segments that no forwarder holds whenev
 Core is reachable (§3.0), so a segment survives its task stopping, a config change, a
 second outage, and a restart. For each segment it opens a `PersistOnly` writer at the
 segment's first timestamp with auto commit off (`client/cpp/framer/framer.h:282-325`),
-and moves its read offset only after a commit succeeds (RFC 0095 §4.0 and §4.4). It
-sends the segments in the order of their next frames. A spill segment has a smaller key
+and moves its read offset only after a commit succeeds (RFC 0095 §4.0 and §4.4). When
+segments share a channel, the drainer sends their frames in time order. It reads the
+next frame of each segment from disk, and where their times cross, it commits, closes
+the writer, and opens the writer of the other segment. A spill segment has a smaller key
 than the outage segment of its run but newer frames, so the drainer sends the older
 segment first, and a task that claims its run during the drain gets only the newer one.
+The drainer also stops before the frames that are later than the earliest mark of a
+running forwarder on the same channels. Only the drainer waits: a forwarder does not
+wait for the drainer. Between two forwarders, each one waits only for an earlier mark,
+and when two wait for each other, the one with the earlier frame goes first, so crossed
+marks cannot stop them all.
 
 - **Open fails with `ErrUnauthorized`**: An old live writer still holds the claim, and
   the Core refuses with `sy.control.unauthorized.held`. The drainer retries with
