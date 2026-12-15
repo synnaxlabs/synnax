@@ -24,6 +24,7 @@ import (
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	legacydevicev2 "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua/server"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/opcua/versions/v1"
@@ -240,7 +241,7 @@ var _ = Describe("Cutover", func() {
 		dev := e.create(ctx, opcMake, map[string]any{
 			"endpoint": "opc.tcp://localhost:4840",
 		})
-		prev := device.Status{
+		prev := legacydevicev2.Status{
 			Owner:   new(dev.ResourceID()),
 			Name:    dev.Name,
 			Time:    telem.TimeStamp(42),
@@ -248,7 +249,7 @@ var _ = Describe("Cutover", func() {
 			Message: "Connected",
 		}
 		Expect(e.db.WithTx(ctx, func(tx gorp.Tx) error {
-			return e.statuses.NewWriter(tx).Set(ctx, &prev)
+			return e.statuses.NewMigrationWriter(tx).Set(ctx, prev.ToAny())
 		})).To(Succeed())
 		open(ctx)
 		var got server.Status
@@ -287,7 +288,7 @@ var _ = Describe("Cutover", func() {
 			Where(server.MatchKeys(device.TypedKey(opc.Key))).
 			Exists(ctx, e.db)).To(BeTrue())
 		Expect(e.devices.NewRetrieve().
-			Where(device.MatchKeys(other.Key)).
+			Where(gorp.MatchKeys[device.Key, device.Device](other.Key)).
 			Exists(ctx, e.db)).To(BeTrue())
 	})
 

@@ -30,6 +30,7 @@ import {
   responseZ,
   type UngroupGroupsChange,
 } from "@/impact/types.gen";
+import { type Cached, sendAndWrite } from "@/impact/write";
 import { resource } from "@/resource";
 
 /** A pick for the record of an entry of a plan. */
@@ -62,12 +63,17 @@ const wirePicks = (picks: Pick[] = []): Record<string, Effect> => {
   return byRecord;
 };
 
-/** The transports of a {@link Client}. */
+/** The inputs of a {@link Client}. */
 export interface ClientConfig {
   /** unary sends plans, and retries one that does not reach the Core. */
   unary: UnaryClient;
   /** unaryNoRetry sends applies, so an apply makes one attempt. */
   unaryNoRetry: UnaryClient;
+  /**
+   * cached are the clients whose cached records an apply writes. Without them, the
+   * cache learns of an apply only from the change stream.
+   */
+  cached?: Cached;
 }
 
 /**
@@ -77,10 +83,12 @@ export interface ClientConfig {
 export class Client {
   private readonly unary: UnaryClient;
   private readonly unaryNoRetry: UnaryClient;
+  private readonly cached?: Cached;
 
-  constructor({ unary, unaryNoRetry }: ClientConfig) {
+  constructor({ unary, unaryNoRetry, cached }: ClientConfig) {
     this.unary = unary;
     this.unaryNoRetry = unaryNoRetry;
+    this.cached = cached;
   }
 
   /**
@@ -104,19 +112,34 @@ export class Client {
    * Carries out change with the picks of options and returns the plan of the entries
    * that it applied. With a token, it throws a {@link PlanChangedError} before any
    * write when the plan is no longer the one that the token names. It makes one
-   * attempt, so a caller waits for at most one request. Throws a
-   * {@link ValidationError} when two picks name one record, and an `AccessDeniedError`
-   * that names no record, and writes nothing, when the plan holds a record that the
-   * caller cannot retrieve.
+   * attempt, with no retry, and an ungroup first fetches each folder that it names and
+   * the cache does not hold. Throws a {@link ValidationError} when two picks name one
+   * record, and an `AccessDeniedError` that names no record, and writes nothing, when
+   * the plan holds a record that the caller cannot retrieve. A pick for a record that
+   * the plan does not hold has no effect.
+   *
+   * Once apply resolves, the cached records that change and picks name show the change,
+   * unless the change stream or this client wrote one of them while apply was in
+   * flight. The cache keeps that write. A later change stream frame of an earlier
+   * commit, such as the echo of a create, can also replace a record that the change
+   * sets. When such a write is a change that the Core committed before this one, the
+   * change stream brings this one after it. What the Core changes with the records,
+   * such as the text of a calculation, and the record that an import makes reach the
+   * cache through the change stream.
    */
-  async apply(change: Change, { token, picks }: ApplyOptions = {}): Promise<Plan> {
-    const res = await this.unaryNoRetry.send(
-      "/impact/apply",
-      { change, token, picks: wirePicks(picks) },
-      applyRequestZ,
-      responseZ,
-    );
-    return res.plan;
+  async apply(change: Change, { token, picks = [] }: ApplyOptions = {}): Promise<Plan> {
+    const req = { change, token, picks: wirePicks(picks) };
+    const send = async (): Promise<Plan> => {
+      const { plan } = await this.unaryNoRetry.send(
+        "/impact/apply",
+        req,
+        applyRequestZ,
+        responseZ,
+      );
+      return plan;
+    };
+    if (this.cached == null) return await send();
+    return await sendAndWrite(this.cached, change, picks, send);
   }
 }
 

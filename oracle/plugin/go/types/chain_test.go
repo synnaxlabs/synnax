@@ -1041,6 +1041,65 @@ Doc struct {
 	})
 })
 
+var _ = Describe("Versioned enum that drops unknown values", func() {
+	It("Should re-export the function that lists its members", func() {
+		const livePath = "schemas/synnax/doc.oracle"
+		const enum = `
+Stage enum {
+	draft = "draft"
+	done = "done"
+
+	@unknown drop
+}
+`
+		resp := chainGenerate(
+			gotypes.New(gotypes.DefaultOptions()),
+			map[string]string{
+				"schemas/synnax/versions/doc/v0.oracle": enum + `
+Doc struct {
+	key uuid @key
+	stages Stage[]
+
+	@go marshal
+}
+`,
+				"schemas/synnax/versions/doc/v1.oracle": `
+Stage = v0.Stage
+
+Doc struct {
+	key uuid @key
+	stages Stage[]
+	name string
+
+	@go marshal
+}
+`,
+				livePath: `
+@go output "core/doc"
+` + enum + `
+Doc struct {
+	key uuid @key
+	stages Stage[]
+	name string
+}
+`,
+			},
+			livePath,
+			"doc",
+		)
+		frozen := generatedFile(resp, "core/doc/versions/v0/types.gen.go")
+		Expect(frozen).To(ContainSubstring("func StageValues() []Stage {"))
+		Expect(generatedFile(resp, "core/doc/versions/v1/types.gen.go")).
+			To(ContainSubstring(
+				"func StageValues() []Stage { return v0.StageValues() }",
+			))
+		Expect(generatedFile(resp, "core/doc/versions/types.gen.go")).
+			To(ContainSubstring(
+				"func StageValues() []Stage { return v1.StageValues() }",
+			))
+	})
+})
+
 var _ = Describe("Frozen enum that the live file omits", func() {
 	generate := func(v0, v1, live string) *plugin.Response {
 		GinkgoHelper()

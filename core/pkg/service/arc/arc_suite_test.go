@@ -149,6 +149,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 			return telem.NewTimeStamp(clock.Now())
 		},
 	}))
+	StartRun(svc.Run)
 })
 
 // rootDirectory returns the directory that holds every Arc.

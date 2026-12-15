@@ -179,7 +179,10 @@ class Scaler:
                 elif status.get(r) == IDLE:
                     idle.setdefault(pool, []).append(r)
             elif state in ("stopped", "pending") or (
-                state == "running" and status.get(r) == OFFLINE and r not in running
+                state == "running"
+                and status.get(r) == OFFLINE
+                and r not in running
+                and not self.went_offline(r)
             ):
                 booting.setdefault(pool, []).append(r)
             elif state == "stopping":
@@ -315,6 +318,12 @@ class Scaler:
 
     def holding(self, runner: str, *, now: sy.TimeStamp) -> bool:
         return (held := self.held.get(runner)) is not None and now < held[1]
+
+    def went_offline(self, runner: str) -> bool:
+        """Whether the runner came online after its last start, so an offline status
+        means it stopped, such as on a spot interruption notice, and is not booting."""
+        last = self.commander.commanded.get(runner)
+        return last is not None and last[1] and self.online.get(runner) == last[0]
 
     def drained(self, runner: str) -> bool:
         last = self.gate.commander.commanded.get(runner)

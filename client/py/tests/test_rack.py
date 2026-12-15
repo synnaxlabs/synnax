@@ -175,7 +175,9 @@ class TestRackClient:
         )
         where = rack.Where(
             or_=[
-                rack.Where(integrations=filter.Contains[str](any=["labjack"])),
+                rack.Where(
+                    integrations=filter.Contains[rack.Integration](any=["labjack"])
+                ),
                 rack.Where(name=filter.String(eq=racks[1].name)),
             ]
         )
@@ -221,7 +223,7 @@ class TestRackClient:
         with pytest.raises(
             sy.NotFoundError, match="No embedded rack runs the missing integration"
         ):
-            client.racks.retrieve_embedded_rack("missing")
+            untyped(client.racks.retrieve_embedded_rack)("missing")
 
     def test_retrieve_with_status(self, client: sy.Synnax) -> None:
         """Should attach the rack status when asked for it."""
@@ -322,3 +324,15 @@ class TestRackGroup:
         assert client.racks.retrieve(rack.key).group == g.key
         client.racks.set_group(rack.key)
         assert client.racks.retrieve(rack.key).group is None
+
+
+class TestRackIntegrations:
+    def test_drop_unknown_integration(self) -> None:
+        """Should drop an integration that this client does not know."""
+        r = rack.Rack.model_validate({"name": "r", "integrations": ["ni", "future"]})
+        assert r.integrations == ["ni"]
+
+    def test_retrieve_unknown_integration(self, client: sy.Synnax) -> None:
+        """Should refuse a retrieve by an integration that is not one."""
+        with pytest.raises(sy.ValidationError, match="'future' is not an integration"):
+            untyped(client.racks.retrieve)(integration="future")

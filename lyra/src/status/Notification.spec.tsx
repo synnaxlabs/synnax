@@ -42,6 +42,71 @@ describe("Notification Component", () => {
     expect(c.getByText("Test notification description")).toBeTruthy();
   });
 
+  describe("description", () => {
+    const renderDescription = (description: string): HTMLElement => {
+      const c = render(
+        <Status.Notification
+          {...notificationProps}
+          status={{ ...notificationProps.status, description }}
+        />,
+      );
+      const el = c.container.querySelector<HTMLElement>(
+        ".lyra-notification__description",
+      );
+      if (el == null) throw new Error("no description");
+      return el;
+    };
+
+    it("should render each span in backticks as code", () => {
+      const el = renderDescription("Run `synnax update 1.6.0` on `/opt/synnax`.");
+      const codes = Array.from(el.querySelectorAll("code"));
+      expect(codes.map((c) => c.textContent)).toEqual([
+        "synnax update 1.6.0",
+        "/opt/synnax",
+      ]);
+      expect(codes.every((c) => c.classList.contains("lyra-text__code"))).toBe(true);
+      expect(el.textContent).toBe("Run synnax update 1.6.0 on /opt/synnax.");
+    });
+
+    it("should render code at the start and the end of the description", () => {
+      const el = renderDescription("`a` and `b`");
+      expect(el.querySelectorAll("code")).toHaveLength(2);
+      expect(el.textContent).toBe("a and b");
+    });
+
+    it("should render a description with no code as plain text", () => {
+      const el = renderDescription("Free some space.");
+      expect(el.querySelector("code")).toBeNull();
+      expect(el.textContent).toBe("Free some space.");
+    });
+
+    it("should keep a lone backtick as text", () => {
+      const el = renderDescription("Press ` to open the console.");
+      expect(el.querySelector("code")).toBeNull();
+      expect(el.textContent).toBe("Press ` to open the console.");
+    });
+
+    it("should keep an empty pair of backticks as text", () => {
+      const el = renderDescription("Use `` here.");
+      expect(el.querySelector("code")).toBeNull();
+      expect(el.textContent).toBe("Use `` here.");
+    });
+
+    it("should not render code across lines", () => {
+      const el = renderDescription("Line `one\ntwo` ends.");
+      expect(el.querySelector("code")).toBeNull();
+    });
+
+    it("should keep the backticks in the copied text", () => {
+      expect(
+        Status.toString({
+          ...notificationProps.status,
+          description: "Run `synnax start`.",
+        }),
+      ).toContain("Run `synnax start`.");
+    });
+  });
+
   it("omits the description entirely when the status carries an empty one", () => {
     const c = render(
       <Status.Notification
