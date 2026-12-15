@@ -17,7 +17,9 @@ from typing import (
     ClassVar,
     Literal,
     Protocol as BaseProtocol,
+    TypeIs,
     TypeVar,
+    get_args,
     overload,
     override,
 )
@@ -29,6 +31,7 @@ from pydantic_core import to_jsonable_python
 from alamos import NOOP, Instrumentation
 from freighter import Empty, UnaryClient
 from synnax import framer, rack as rack_
+from synnax.exceptions import NotFoundError
 from synnax.resource import ID
 from synnax.status import VARIANT_ERROR, VARIANT_LOADING
 from synnax.task import actions_gen
@@ -255,6 +258,10 @@ class Task:
                         wait = timer(final_span)
 
 
+def _is_integration(value: str) -> TypeIs[rack_.Integration]:
+    return value in get_args(rack_.Integration)
+
+
 def _config_devices(config: Mapping[str, Any]) -> list[str]:
     """Returns the keys of the devices that a config or its channels name."""
     channels = config.get("channels")
@@ -475,8 +482,10 @@ class Client:
         if pld.rack != 0:
             return pld
         if rack == 0:
-            integration = pld.type.split("_", 1)[0]
-            rack = self._racks.retrieve_embedded_rack(integration).key
+            prefix = pld.type.split("_", 1)[0]
+            if not _is_integration(prefix):
+                raise NotFoundError(f"No embedded rack runs the {prefix} integration")
+            rack = self._racks.retrieve_embedded_rack(prefix).key
         pld.rack = rack
         return pld
 

@@ -10,28 +10,28 @@
 """Runs the Google Benchmark binaries of two builds and fails on a regression.
 
     python3 compare_cpp_bench.py <base dir> <head dir> [--rounds N] [--budget PERCENT]
-        [--tail-budget PERCENT] [--floor NS] [--min-time TIME] [--repetitions N]
+        [--tail-budget PERCENT] [--min-time TIME] [--repetitions N] [--layouts N]
         [--identical] [--advisory]
 
-Each directory holds the benchmark binaries of one build, at the same relative paths. A
-binary with the same content in both builds does not run, as the change cannot affect
-it, unless --identical is set to measure the noise of the job. In each round, every
-other binary runs once per build from a new copy, and the build that runs first
-alternates. Each run repeats each case in a random order and takes the median, as the
-speed of a case depends on the cases that ran before it. A latency case also reports the
-p50_ns, p99_ns and p100_ns counters of x::bench::Latency, and each counter takes the
-same median, so P100 is the median of the maxima of the repetitions. A case regresses
-when the median time or P50 of head is more than budget percent over the median of base,
-or its P99 or P100 is more than tail budget percent over, the growth is more than floor
-nanoseconds, and every head value of that metric is over every base value. A change of
-code in a dependency moves the hot code of a binary, and that alone can make a case of
-under a microsecond about 20 ns slower in every round. More rounds do not remove that
-change, so the floor keeps it from failing the job. A binary with a regressed case then
-runs the same number of rounds again, and each of its cases is judged on all of its
-rounds. A binary that exits non-zero or reports a case error stops running for that
-build. The script prints a Markdown table and appends it to $GITHUB_STEP_SUMMARY when
-set. It exits 1 on a regression, unless advisory, or on a head failure. A base failure
-is a warning.
+Each directory holds the benchmark binaries of one build, at the same relative paths.
+With --layouts N, each directory instead holds N links of its build, in subdirectories 0
+to N - 1, each with its functions and data in a different order. Round r runs layout r
+modulo N, so each round sees a different code layout, and a change that only moves code
+does not make one build slower in every round. A binary with the same content in both
+builds of layout 0 does not run, as the change cannot affect it, unless --identical is
+set to measure the noise of the job. In each round, every other binary runs once per
+build from a new copy, and the build that runs first alternates. Each run repeats each
+case in a random order and takes the median, as the speed of a case depends on the cases
+that ran before it. A latency case also reports the p50_ns, p99_ns and p100_ns counters
+of x::bench::Latency, and each counter takes the same median, so P100 is the median of
+the maxima of the repetitions. A case regresses when the median time or P50 of head is
+more than budget percent over the median of base, or its P99 or P100 is more than tail
+budget percent over, and every head value of that metric is over every base value. A
+binary with a regressed case then runs the same number of rounds again, and each of its
+cases is judged on all of its rounds. A binary that exits non-zero or reports a case
+error stops running for that build. The script prints a Markdown table and appends it to
+$GITHUB_STEP_SUMMARY when set. It exits 1 on a regression, unless advisory, or on a head
+failure. A base failure is a warning.
 """
 
 import argparse
@@ -142,6 +142,11 @@ def run(binary: Path, min_time: str, repetitions: int) -> dict[str, Stats]:
         return times(json.loads(out.read_text()))
 
 
+def layout(build: Path, layouts: int, r: int) -> Path:
+    """Returns the directory of the binaries of build that round r runs."""
+    return build / str(r % layouts) if layouts > 1 else build
+
+
 def measure(
     base: Path,
     head: Path,
@@ -150,14 +155,19 @@ def measure(
     min_time: str,
     repetitions: int,
     first: int = 0,
+    layouts: int = 1,
 ) -> tuple[dict[Key, Case], dict[Key, str]]:
     """Runs the named binaries of both builds once per round from round first up to
-    rounds, interleaved. Returns the times of each case keyed by binary and case name,
-    and the error of each failed binary keyed by build and binary."""
+    rounds, interleaved, each round on its layout. Returns the times of each case keyed
+    by binary and case name, and the error of each failed binary keyed by build and
+    binary."""
     cases: dict[Key, Case] = {}
     failures: dict[Key, str] = {}
     for r in range(first, rounds):
-        builds = [("base", base), ("head", head)]
+        builds = [
+            ("base", layout(base, layouts, r)),
+            ("head", layout(head, layouts, r)),
+        ]
         if r % 2:
             builds.reverse()
         for name in names:
@@ -200,21 +210,20 @@ def change(case: Case) -> float:
     return (statistics.median(case.head) - base) / base * 100
 
 
-def slower(case: Case, budget: float, floor: float) -> bool:
-    """Returns True when head is slower than base past the budget in percent and past
-    floor nanoseconds, and every head value is over every base value."""
+def slower(case: Case, budget: float) -> bool:
+    """Returns True when head is slower than base past the budget in percent, and
+    every head value is over every base value."""
     if not case.base or not case.head:
         return False
-    growth = statistics.median(case.head) - statistics.median(case.base)
-    return change(case) > budget and growth > floor and min(case.head) > max(case.base)
+    return change(case) > budget and min(case.head) > max(case.base)
 
 
-def regressed(case: Case, budget: float, tail_budget: float, floor: float) -> list[str]:
+def regressed(case: Case, budget: float, tail_budget: float) -> list[str]:
     """Returns the metrics of case that regressed: the time and P50 against budget, and
-    P99 and P100 against tail_budget, each past floor nanoseconds."""
-    found = ["time"] if slower(case, budget, floor) else []
+    P99 and P100 against tail_budget."""
+    found = ["time"] if slower(case, budget) else []
     for metric, tail in sorted(case.tails.items(), key=lambda m: TAILS.index(m[0])):
-        if slower(tail, budget if metric == "p50" else tail_budget, floor):
+        if slower(tail, budget if metric == "p50" else tail_budget):
             found.append(metric)
     return found
 
@@ -224,14 +233,13 @@ def regressions(
     failures: dict[Key, str],
     budget: float,
     tail_budget: float,
-    floor: float,
 ) -> list[Key]:
     """Returns the regressed cases of the binaries that did not fail."""
     failed = {binary for _, binary in failures}
     return sorted(
         k
         for k, c in cases.items()
-        if k[0] not in failed and regressed(c, budget, tail_budget, floor)
+        if k[0] not in failed and regressed(c, budget, tail_budget)
     )
 
 
@@ -245,21 +253,18 @@ def confirm(
     repetitions: int,
     budget: float,
     tail_budget: float,
-    floor: float,
+    layouts: int = 1,
 ) -> None:
     """Runs each binary with a regressed case for rounds more rounds, and adds the times
     to cases. A binary that fails in these rounds keeps its first verdict: a head
     failure goes to failures, and a base failure prints a warning."""
     suspects = sorted(
-        {
-            binary
-            for binary, _ in regressions(cases, failures, budget, tail_budget, floor)
-        }
+        {binary for binary, _ in regressions(cases, failures, budget, tail_budget)}
     )
     if not suspects:
         return
     more, more_failures = measure(
-        base, head, suspects, 2 * rounds, min_time, repetitions, rounds
+        base, head, suspects, 2 * rounds, min_time, repetitions, rounds, layouts
     )
     failed = {binary for _, binary in more_failures}
     for key, case in more.items():
@@ -297,7 +302,6 @@ def table(
     unchanged: list[str],
     budget: float,
     tail_budget: float,
-    floor: float,
 ) -> str:
     """Returns a Markdown report that compares each case, regressions first, then the
     unchanged binaries, then lists the failed binaries."""
@@ -316,7 +320,7 @@ def table(
             status, rank = "new", 2
         elif not case.head:
             status, rank = "removed", 2
-        elif metrics := regressed(case, budget, tail_budget, floor):
+        elif metrics := regressed(case, budget, tail_budget):
             status, rank = f"regressed: {', '.join(metrics)}", 0
         else:
             status, rank = "ok", 1
@@ -329,8 +333,8 @@ def table(
     return "\n".join(
         [
             f"Budget: {budget:g}% on the time and P50, {tail_budget:g}% on P99 and "
-            f"P100, and {floor:g} ns on each. Times are medians of real time per "
-            "iteration. P100 is the median of the maxima of the repetitions.",
+            "P100. Times are medians of real time per iteration. P100 is the median of "
+            "the maxima of the repetitions.",
             "",
             "| Binary | Case | Base | Head | Change | P50 | P99 | P100 | Status |",
             "| --- | --- | --- | --- | ---: | ---: | ---: | ---: | --- |",
@@ -354,19 +358,27 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--rounds", type=int, default=5)
     parser.add_argument("--budget", type=float, default=10)
     parser.add_argument("--tail-budget", type=float, default=25)
-    parser.add_argument("--floor", type=float, default=50)
     parser.add_argument("--min-time", default="0.1s")
     parser.add_argument("--repetitions", type=int, default=3)
+    parser.add_argument("--layouts", type=int, default=1)
     parser.add_argument("--identical", action="store_true")
     parser.add_argument("--advisory", action="store_true")
     args = parser.parse_args(argv)
-    names = sorted(binaries(args.base) | binaries(args.head))
-    unchanged = [] if args.identical else identical(args.base, args.head, names)
+    base, head = layout(args.base, args.layouts, 0), layout(args.head, args.layouts, 0)
+    names = sorted(binaries(base) | binaries(head))
+    unchanged = [] if args.identical else identical(base, head, names)
     for name in unchanged:
         print(f"Skipping {name}: the base and head binaries are identical", flush=True)
     names = [n for n in names if n not in unchanged]
     cases, failures = measure(
-        args.base, args.head, names, args.rounds, args.min_time, args.repetitions
+        args.base,
+        args.head,
+        names,
+        args.rounds,
+        args.min_time,
+        args.repetitions,
+        0,
+        args.layouts,
     )
     confirm(
         args.base,
@@ -378,25 +390,22 @@ def main(argv: list[str]) -> int:
         args.repetitions,
         args.budget,
         args.tail_budget,
-        args.floor,
+        args.layouts,
     )
-    report = table(
-        cases, failures, unchanged, args.budget, args.tail_budget, args.floor
-    )
+    report = table(cases, failures, unchanged, args.budget, args.tail_budget)
     print(report)
     if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(summary, "a") as f:
             f.write(f"## C++ benchmarks\n\n{report}\n")
-    found = regressions(cases, failures, args.budget, args.tail_budget, args.floor)
+    found = regressions(cases, failures, args.budget, args.tail_budget)
     level = "warning" if args.advisory else "error"
     for binary, case in found:
         metrics = ", ".join(
-            regressed(cases[(binary, case)], args.budget, args.tail_budget, args.floor)
+            regressed(cases[(binary, case)], args.budget, args.tail_budget)
         )
         print(
             f"::{level}::{binary} {case} regressed ({metrics}) past the "
-            f"{args.budget:g}% budget or the {args.tail_budget:g}% tail budget, "
-            f"and past {args.floor:g} ns"
+            f"{args.budget:g}% budget or the {args.tail_budget:g}% tail budget"
         )
     for (build, binary), error in sorted(failures.items()):
         print(

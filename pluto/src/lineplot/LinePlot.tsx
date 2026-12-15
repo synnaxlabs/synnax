@@ -162,27 +162,6 @@ const addChannels = (
 const addRanges = (items: Ranger.HaulItem[]): lineplot.Action[] =>
   items.map(({ key }) => lineplot.addRange({ range: { variant: "key", key } }));
 
-interface DropHighlight extends Omit<Haul.UseDragOverReturn, "over"> {
-  /** Set while a drag that the element can take is in progress. */
-  "data-droppable"?: true;
-  /** Set while a drag that the element can take is over it. */
-  "data-drag-over"?: true;
-}
-
-/**
- * @returns props that mark a drop target while it can take the dragged items, and more
- * strongly while the drag is over it.
- */
-const useDropHighlight = (canDrop: Haul.CanDrop): DropHighlight => {
-  const { over, ...dragOverProps } = Haul.useDragOver();
-  const droppable = canDrop(Haul.useDraggingState());
-  return {
-    ...dragOverProps,
-    "data-droppable": droppable ? true : undefined,
-    "data-drag-over": droppable && over ? true : undefined,
-  };
-};
-
 /** The data types of the channels that a line plot cannot draw. */
 export const UNPLOTTABLE_DATA_TYPES = [
   DataType.STRING,
@@ -602,8 +581,7 @@ const YAxis = ({
   const { axis, lineKeys, channels: existing } = useYAxis({ key, axisKey });
   const edit = useEdit(key, editable);
   const { filter, canDrop } = useChannelDrop();
-  const highlight = useDropHighlight(canDrop);
-  const dropProps = Haul.useDrop({
+  const dropProps = Haul.useDropTarget({
     type: "channel_lineplot_y_axis",
     canDrop,
     onDrop: ({ items }) => {
@@ -621,7 +599,6 @@ const YAxis = ({
       location={AXIS_LOCATIONS[axisKey]}
       axisKey={axisKey}
       showGrid={axisKey === "y1"}
-      {...highlight}
       onLabelChange={editable ? handleLabelChange : undefined}
     >
       {lineKeys.map((lineKey) => (
@@ -661,9 +638,8 @@ const XAxis = ({
   const edit = useEdit(key, editable);
   const channelDrop = useChannelDrop();
   const canDrop = orRange(channelDrop.canDrop);
-  const highlight = useDropHighlight(canDrop);
   const plotRanges = useRanges({ key });
-  const dropProps = Haul.useDrop({
+  const dropProps = Haul.useDropTarget({
     type: "lineplot_x_axis",
     canDrop,
     onDrop: ({ items }) => {
@@ -691,7 +667,6 @@ const XAxis = ({
       type={relative ? "relative" : axisConfig.type}
       location={AXIS_LOCATIONS[axisKey]}
       axisKey={axisKey}
-      {...highlight}
       showGrid={axisKey === "x1"}
       onLabelChange={editable ? handleLabelChange : undefined}
     >
@@ -722,21 +697,19 @@ const XAxis = ({
 
 const FIRST_Y_AXIS: lineplot.YAxisKey = "y1";
 
-interface PlotDrop extends Haul.UseDropReturn, DropHighlight {}
-
 /**
  * Adds a channel dropped on the plot area to the first Y axis, and a range to the plot.
- * Marks the plot area while it can take the dragged items, and more strongly while the
- * drag is over it.
  */
-const usePlotDrop = (key: lineplot.Key, editable: boolean): PlotDrop => {
+const usePlotDrop = (
+  key: lineplot.Key,
+  editable: boolean,
+): Haul.UseDropTargetReturn => {
   const edit = useEdit(key, editable);
   const { channels: existing } = useYAxis({ key, axisKey: FIRST_Y_AXIS });
   const plotRanges = useRanges({ key });
   const channelDrop = useChannelDrop();
   const canDrop = orRange(channelDrop.canDrop);
-  const highlight = useDropHighlight(canDrop);
-  const dropProps = Haul.useDrop({
+  return Haul.useDropTarget({
     type: "lineplot_plot",
     canDrop,
     onDrop: ({ items }) => {
@@ -746,7 +719,6 @@ const usePlotDrop = (key: lineplot.Key, editable: boolean): PlotDrop => {
       return edit(actions) ? [...channels, ...ranges] : [];
     },
   });
-  return { ...dropProps, ...highlight };
 };
 
 interface UseViewportResetParams {
