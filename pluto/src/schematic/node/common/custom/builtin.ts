@@ -233,8 +233,8 @@ export interface Sized {
   draw: (tubes?: Tubes, scale?: number) => schematic.symbol.Spec;
 }
 
-// A built-in can keep space in its view box to center a pipe. This key stays out
-// of the data when someone copies the built-in to a custom symbol.
+// Selection padding belongs to the built-in. Keep it non-enumerable so copying the
+// spec into a custom symbol takes only the symbol data.
 const PADDING = Symbol("padding");
 type Padding = Record<location.Outer, number> & {
   /** A valve keeps its full frame as a drag target while editing. */
@@ -280,16 +280,19 @@ export const createBuiltin = ({
   scale = 1,
   padding,
   ...overrides
-}: BuiltinParams): Builtin => ({
-  ...(padding == null ? {} : { [PADDING]: padding }),
-  drawing: {
-    type: "svg",
-    markup: svg.replace(/<svg\b/, `<svg stroke-width="${STROKE_WIDTH}"`),
-  },
-  parts,
-  handles,
-  ...(family == null ? STATIC : createBehavior(family)),
-  ...overrides,
-  scale: Primitive.BASE_SCALE * scale,
-  strokeScaled: false,
-});
+}: BuiltinParams): Builtin => {
+  const spec: Builtin = {
+    drawing: {
+      type: "svg",
+      markup: svg.replace(/<svg\b/, `<svg stroke-width="${STROKE_WIDTH}"`),
+    },
+    parts,
+    handles,
+    ...(family == null ? STATIC : createBehavior(family)),
+    ...overrides,
+    scale: Primitive.BASE_SCALE * scale,
+    strokeScaled: false,
+  };
+  if (padding != null) Object.defineProperty(spec, PADDING, { value: padding });
+  return spec;
+};
