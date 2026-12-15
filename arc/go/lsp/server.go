@@ -191,7 +191,9 @@ type Server struct {
 	semanticTokensRefreshable atomic.Bool
 	// analyses runs the debounced analysis of each changed document.
 	analyses *debounce.Keyed[uri.URI]
-	guard    lifetime.Guard
+	// refreshes holds a value while an analysis waits for a semantic tokens refresh.
+	refreshes chan struct{}
+	guard     lifetime.Guard
 }
 
 var _ protocol.Server = (*Server)(nil)
@@ -205,6 +207,7 @@ func New(cfgs ...Config) (*Server, error) {
 	s := &Server{
 		cfg:       cfg,
 		documents: make(map[uri.URI]*document),
+		refreshes: make(chan struct{}, 1),
 		capabilities: protocol.ServerCapabilities{
 			TextDocumentSync: &protocol.TextDocumentSyncOptions{
 				OpenClose: new(true),
@@ -256,7 +259,24 @@ func (s *Server) Run(ctx context.Context) error {
 		return err
 	}
 	defer s.guard.End()
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	wg.Go(func() { s.sendRefreshes(ctx) })
 	return s.analyses.Run(ctx)
+}
+
+// sendRefreshes sends the refreshes that analyses ask for until ctx ends. A refresh
+// waits for the reply of the client, so it runs apart from the analyses, and one covers
+// every analysis that asked before it.
+func (s *Server) sendRefreshes(ctx context.Context) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-s.refreshes:
+			s.refreshSemanticTokens(ctx)
+		}
+	}
 }
 
 // analyzeChanged analyzes the document at docURI, if it is still open.
@@ -533,7 +553,10 @@ func (s *Server) runAnalysis(
 		return
 	}
 	s.sendDiagnostics(ctx, docURI, pDiagnostics)
-	s.refreshSemanticTokens(ctx, docURI)
+	select {
+	case s.refreshes <- struct{}{}:
+	default:
+	}
 }
 
 // storeAnalysis sets the analysis of content on doc, and returns false without a change
@@ -579,17 +602,13 @@ func (s *Server) sendDiagnostics(
 	}
 }
 
-func (s *Server) refreshSemanticTokens(ctx context.Context, docURI uri.URI) {
+func (s *Server) refreshSemanticTokens(ctx context.Context) {
 	if s.client == nil || !s.semanticTokensRefreshable.Load() {
 		return
 	}
 	if err := s.client.SemanticTokensRefresh(ctx); err != nil &&
 		!errors.IsAny(err, io.ErrClosedPipe, context.Canceled) {
-		s.cfg.L.Warn(
-			"failed to refresh semantic tokens",
-			zap.Error(err),
-			zap.String("uri", string(docURI)),
-		)
+		s.cfg.L.Warn("failed to refresh semantic tokens", zap.Error(err))
 	}
 }
 
@@ -793,5 +812,5 @@ func (s *Server) republishAllDiagnostics(ctx context.Context) {
 	if ctx.Err() != nil {
 		return
 	}
-	s.refreshSemanticTokens(ctx, "")
+	s.refreshSemanticTokens(ctx)
 }

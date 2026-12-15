@@ -380,6 +380,20 @@ var _ = Describe("Debounced Diagnostics", func() {
 	})
 })
 
+// heldRefreshClient closes asked at its first semantic tokens refresh, and replies to
+// none until the ctx of the request ends.
+type heldRefreshClient struct {
+	*MockClient
+	asked chan struct{}
+	once  sync.Once
+}
+
+func (c *heldRefreshClient) SemanticTokensRefresh(ctx context.Context) error {
+	c.once.Do(func() { close(c.asked) })
+	<-ctx.Done()
+	return ctx.Err()
+}
+
 var _ = Describe("Run", func() {
 	const invalid = "func test() {\n\tx := undefined\n}"
 	var (
@@ -416,6 +430,20 @@ var _ = Describe("Run", func() {
 			ChangeDocument(server, ctx, docURI, invalid, 2)
 			Consistently(client.PublishCount, 50*time.Millisecond).
 				Should(Equal(baseline))
+		})
+
+	It("Should analyze a document while the client holds the refresh of another",
+		func(ctx SpecContext) {
+			held := &heldRefreshClient{MockClient: client, asked: make(chan struct{})}
+			server.SetClient(held)
+			MustSucceed(server.Initialize(ctx, initializeParams(true)))
+			StartRun(server.Run)
+			ChangeDocument(server, ctx, docURI, "func dog() {}", 2)
+			Eventually(held.asked).Should(BeClosed())
+			other := uri.URI("file:///other.arc")
+			OpenArcDocument(server, ctx, other, "func test() {}")
+			ChangeDocument(server, ctx, other, invalid, 2)
+			Eventually(client.Diagnostics).Should(HaveLen(1))
 		})
 
 	It("Should fail a second Run", func(ctx SpecContext) {
