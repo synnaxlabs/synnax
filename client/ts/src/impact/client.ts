@@ -120,10 +120,12 @@ export class Client {
    *
    * Once apply resolves, the cached records that change and picks name show the change,
    * unless the change stream or this client wrote one of them while apply was in
-   * flight. The cache keeps that write, and when it is a change that the Core committed
-   * before this one, the change stream brings this one after it. What the Core changes
-   * with the records, such as the text of a calculation, and the record that an import
-   * makes reach the cache through the change stream.
+   * flight. The cache keeps that write. A later change stream frame of an earlier
+   * commit, such as the echo of a create, can also replace a record that the change
+   * sets. When such a write is a change that the Core committed before this one, the
+   * change stream brings this one after it. What the Core changes with the records,
+   * such as the text of a calculation, and the record that an import makes reach the
+   * cache through the change stream.
    */
   async apply(change: Change, { token, picks = [] }: ApplyOptions = {}): Promise<Plan> {
     const req = { change, token, picks: wirePicks(picks) };

@@ -212,7 +212,9 @@ describe("impact", () => {
       expect(planned.entries).toEqual([]);
       const applied = await client.impact.apply(change, { token: planned.token });
       expect(applied).toEqual(planned);
-      expect((await client.channels.retrieve(ch.key)).group).toBeUndefined();
+      await expect
+        .poll(async () => (await client.channels.retrieve(ch.key)).group)
+        .toBeUndefined();
       await expect(client.impact.plan(change)).rejects.toThrow(NotFoundError);
     });
 
@@ -232,7 +234,9 @@ describe("impact", () => {
       expect(planned.entries).toEqual([]);
       const applied = await client.impact.apply(change, { token: planned.token });
       expect(applied).toEqual(planned);
-      expect((await client.channels.retrieve(ch.key)).group).toEqual(g.key);
+      await expect
+        .poll(async () => (await client.channels.retrieve(ch.key)).group)
+        .toEqual(g.key);
     });
 
     it("should rename a channel", async () => {
@@ -248,7 +252,9 @@ describe("impact", () => {
       expect(planned.entries).toEqual([]);
       const applied = await client.impact.apply(change, { token: planned.token });
       expect(applied).toEqual(planned);
-      expect((await client.channels.retrieve(ch.key)).name).toEqual(name);
+      await expect
+        .poll(async () => (await client.channels.retrieve(ch.key)).name)
+        .toEqual(name);
     });
 
     it("should refuse the token of a channel rename to another name", async () => {
@@ -302,7 +308,9 @@ describe("impact", () => {
       expect(planned.entries).toEqual([]);
       const applied = await client.impact.apply(change, { token: planned.token });
       expect(applied).toEqual(planned);
-      expect((await client.groups.retrieve({ key: g.key })).name).toEqual(name);
+      await expect
+        .poll(async () => (await client.groups.retrieve({ key: g.key })).name)
+        .toEqual(name);
     });
 
     it("should move a channel folder into a channel folder", async () => {
@@ -317,9 +325,9 @@ describe("impact", () => {
       expect(planned.entries).toEqual([]);
       const applied = await client.impact.apply(change, { token: planned.token });
       expect(applied).toEqual(planned);
-      expect((await client.groups.retrieve({ key: g.key })).parent).toEqual(
-        group.resourceID(parent.key),
-      );
+      await expect
+        .poll(async () => (await client.groups.retrieve({ key: g.key })).parent)
+        .toEqual(group.resourceID(parent.key));
     });
 
     it("should refuse the token of a folder rename to another name", async () => {
