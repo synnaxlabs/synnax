@@ -180,18 +180,28 @@ interface HeldCall {
   /** Resolves the send with the actions the Core added to the dispatch. */
   resolve: (added?: Action[]) => void;
   reject: (error: Error) => void;
+  refuse: (error: Error) => void;
 }
 
 /** A send that settles only when the spec says, to hold a dispatch pending. */
 const createHeldSend = () => {
   const calls: HeldCall[] = [];
-  const send: actions.SendDispatch<string, Action> = async (_, actions, dispatchKey) =>
+  const send: actions.SendDispatch<string, Action> = async (
+    _,
+    actions,
+    dispatchKey,
+    onResponseError,
+  ) =>
     await new Promise<Action[]>((resolve, reject) =>
       calls.push({
         actions,
         dispatchKey,
         resolve: (added = []) => resolve(added),
         reject,
+        refuse: (error) => {
+          onResponseError?.(error);
+          reject(error);
+        },
       }),
     );
   return { send, calls };
@@ -772,6 +782,23 @@ describe("actions.Controller", () => {
       return send;
     };
 
+    it("undoes the edit after an unrecorded change when an earlier send fails", async () => {
+      const send = createFailingSend(2);
+      const { docs, controller } = setupStore({ send });
+      prime(docs, "k", { a: 0, x: 0 });
+      await controller.dispatch("k", [set("a", 1)]);
+      const failed = controller.dispatch("k", [set("b", 1)]);
+      const automatic = controller.dispatch("k", [set("x", 3)], { unrecorded: true });
+      const edit = controller.dispatch("k", [set("x", 5)]);
+      await expect(failed).rejects.toThrow("rejected");
+      await Promise.all([automatic, edit]);
+      expect(await controller.undo("k")).toBe(true);
+      expect(send.mock.calls.at(-1)?.[1]).toEqual([set("x", 3)]);
+      expect(docs.get("k")).toEqual({ values: { a: 1, x: 3 } });
+      expect(await controller.redo("k")).toBe(true);
+      expect(docs.get("k")).toEqual({ values: { a: 1, x: 5 } });
+    });
+
     it("applies the batch over the state before a failed in-flight dispatch", async () => {
       const send = createFailingSend(1);
       const { docs, controller } = setupStore({ send });
@@ -983,13 +1010,19 @@ describe("actions.Controller", () => {
       // with failure, as the Core refuses a dispatch with an action that breaks a rule.
       const createRefusingSend = (
         failure: Error = new ValidationError("bad breaks a rule"),
+        fromCore = true,
       ) => {
         const gate = Promise.withResolvers<void>();
-        const send = vi.fn<actions.SendDispatch<string, Action>>(async (_, actions) => {
-          if (send.mock.calls.length === 1) await gate.promise;
-          if (actions.some((a) => a.type === "set" && a.key === "bad")) throw failure;
-          return [];
-        });
+        const send = vi.fn<actions.SendDispatch<string, Action>>(
+          async (_, actions, _key, onResponseError) => {
+            if (send.mock.calls.length === 1) await gate.promise;
+            if (actions.some((a) => a.type === "set" && a.key === "bad")) {
+              if (fromCore) onResponseError?.(failure);
+              throw failure;
+            }
+            return [];
+          },
+        );
         return { gate, send };
       };
 
@@ -1035,6 +1068,22 @@ describe("actions.Controller", () => {
         expect(docs.get("k")).toEqual({ values: { a: 0, b: 0, c: 0 } });
       });
 
+      it("keeps an unrecorded change before the edit that followed it across refusals", async () => {
+        const { gate, send } = createRefusingSend();
+        const { docs, controller } = setupStore({ send });
+        prime(docs, "k", { a: 0, x: 0 });
+        const first = controller.dispatch("k", [set("a", 1)]);
+        const bad = controller.dispatch("k", [set("bad", 1)]);
+        const automatic = controller.dispatch("k", [set("x", 3)], { unrecorded: true });
+        const edit = controller.dispatch("k", [set("x", 5)]);
+        gate.resolve();
+        await expect(bad).rejects.toThrow(ValidationError);
+        await Promise.all([first, automatic, edit]);
+        expect(await controller.undo("k")).toBe(true);
+        expect(docs.get("k")).toEqual({ values: { a: 1, x: 3 } });
+        expect(controller.prepareUndo("k")?.actions).toEqual([set("a", 0)]);
+      });
+
       it("rejects an edit that needs the refused one", async () => {
         const { gate, send } = createRefusingSend();
         const { docs, controller } = setupStore({ send });
@@ -1069,7 +1118,7 @@ describe("actions.Controller", () => {
         edits.push(controller.dispatch("k", [set("d", 4)]));
         edits.push(controller.dispatch("k", [set("e", 5)]));
         // The Core refuses the batch, and takes each of its edits alone.
-        calls[1].reject(new ValidationError("b and c clash"));
+        calls[1].refuse(new ValidationError("b and c clash"));
         await expect.poll(() => calls).toHaveLength(3);
         edits.push(controller.dispatch("k", [set("f", 6)]));
         calls[2].resolve();
@@ -1123,7 +1172,7 @@ describe("actions.Controller", () => {
         await expect.poll(() => calls).toHaveLength(2);
         docs.delete("k");
         const refusal = new NotFoundError("k not found");
-        calls[1].reject(refusal);
+        calls[1].refuse(refusal);
         expect(await one).toBe(true);
         await expect(two).rejects.toThrow(refusal);
         await expect(three).rejects.toThrow(refusal);
@@ -1151,6 +1200,93 @@ describe("actions.Controller", () => {
         expect(docs.get("k")).toEqual({ values: { a: 1, b: 2, c: 3 } });
       });
 
+      it.each([
+        ["sets the same field", set("b", 7), { b: 7 }],
+        [
+          "needs the pending edit",
+          { type: "child", key: "b", value: 7 },
+          { b: 1, "b.child": 7 },
+        ],
+      ] as const)(
+        "restores a staged edit that %s after retrying a batch",
+        async (_name, staged, values) => {
+          const { send, calls } = createHeldSend();
+          const { docs, controller, downs } = setupStore({ send });
+          downs.notify();
+          prime(docs, "k");
+          const first = controller.dispatch("k", [set("a", 1)]);
+          const bad = controller.dispatch("k", [set("bad", 1)]);
+          const second = controller.dispatch("k", [set("b", 1)]);
+          calls[0].resolve();
+          await first;
+          calls[1].refuse(new ValidationError("bad"));
+          await expect.poll(() => calls).toHaveLength(3);
+          const tx = controller.transaction("k");
+          tx.add(staged);
+          calls[2].refuse(new ValidationError("bad"));
+          await expect(bad).rejects.toThrow("bad");
+          expect(docs.get("k")?.values).toEqual({ a: 1, ...values });
+          calls[3].resolve();
+          await second;
+          const committed = tx.commit();
+          expect(calls[4].actions).toEqual([staged]);
+          calls[4].resolve();
+          expect(await committed).toBe(true);
+          await controller.settled("k");
+          expect(docs.get("k")?.values).toEqual({ a: 1, ...values });
+        },
+      );
+
+      it("keeps a staged increment once when a send fails after its echo", async () => {
+        const { send, calls } = createHeldSend();
+        const { docs, controller } = setupStore({
+          send,
+          reduce: (doc, actions) =>
+            reducer(
+              doc,
+              actions.map((action) =>
+                action.type === "set" && action.key === "b"
+                  ? set("b", doc.values.b + action.value)
+                  : action,
+              ),
+            ),
+        });
+        prime(docs, "k", { b: 0 });
+        const first = controller.dispatch("k", [set("a", 1)]);
+        const tx = controller.transaction("k");
+        tx.add(set("b", 1));
+        controller.applyRemote("k", 1, calls[0].dispatchKey, calls[0].actions);
+        calls[0].reject(new Timeout("no reply"));
+        await expect(first).rejects.toThrow(Timeout);
+        expect(docs.get("k")?.values).toEqual({ a: 1, b: 1 });
+        tx.abort();
+        expect(docs.get("k")?.values).toEqual({ a: 1, b: 0 });
+      });
+
+      it("rejects only the staged edit that lost its parent during a retry", async () => {
+        const { send, calls } = createHeldSend();
+        const { docs, controller, downs } = setupStore({ send });
+        downs.notify();
+        prime(docs, "k");
+        const first = controller.dispatch("k", [set("a", 1)]);
+        const bad = controller.dispatch("k", [set("bad", 1)]);
+        const second = controller.dispatch("k", [set("b", 1)]);
+        calls[0].resolve();
+        await first;
+        calls[1].refuse(new ValidationError("bad"));
+        await expect.poll(() => calls).toHaveLength(3);
+        const tx = controller.transaction("k");
+        tx.add({ type: "child", key: "bad", value: 7 });
+        calls[2].refuse(new ValidationError("bad"));
+        await expect(bad).rejects.toThrow("bad");
+        await expect(tx.commit()).rejects.toThrow("no value at bad");
+        calls[3].resolve();
+        await second;
+        await controller.settled("k");
+        expect(docs.get("k")?.values).toEqual({ a: 1, b: 1 });
+        expect(calls).toHaveLength(4);
+      });
+
       it("rejects the edits still to send alone with the refusal of their batch once the doc left the cache", async () => {
         const { send, calls } = createHeldSend();
         const { docs, controller } = setupStore({ send });
@@ -1162,11 +1298,11 @@ describe("actions.Controller", () => {
         calls[0].resolve();
         await expect.poll(() => calls).toHaveLength(2);
         const refusal = new ValidationError("b and c clash");
-        calls[1].reject(refusal);
+        calls[1].refuse(refusal);
         await expect.poll(() => calls).toHaveLength(3);
         docs.delete("k");
         const missing = new NotFoundError("k not found");
-        calls[2].reject(missing);
+        calls[2].refuse(missing);
         expect(await one).toBe(true);
         await expect(two).rejects.toThrow(missing);
         await expect(three).rejects.toThrow(refusal);
@@ -1250,6 +1386,7 @@ describe("actions.Controller", () => {
           .mockResolvedValueOnce([])
           .mockResolvedValueOnce([])
           .mockRejectedValueOnce(failure);
+        send.mock.calls[1][3]?.(failure);
         reply.reject(failure);
         await expect(bad).rejects.toThrow(failure);
         expect(await Promise.all([b, c, undone])).toEqual([true, true, true]);
@@ -1278,6 +1415,7 @@ describe("actions.Controller", () => {
         await gesture.commit({ gathers: true });
         await first;
         const undone = controller.undo("k");
+        send.mock.calls[1][3]?.(failure);
         reply.reject(failure);
         await expect(refused).rejects.toThrow(failure);
         expect(await Promise.all([edit, undone])).toEqual([true, true]);
@@ -1378,8 +1516,20 @@ describe("actions.Controller", () => {
           new zod.ParseError({ issues: [], input: null, label: "dispatch response" }),
         ],
         ["an error with no type", new Error("bad gateway")],
+        [
+          "a message that starts with a refusal type",
+          new Error("sy.validation error while reading reply"),
+        ],
+        [
+          "an unrelated query prefix",
+          new (errors.createTyped("sy.querying"))("unknown"),
+        ],
+        ["a local validation error", new ValidationError("could not read reply")],
       ])("fails every edit at once after %s", async (_, failure) => {
-        const { gate, send } = createRefusingSend(failure);
+        const { gate, send } = createRefusingSend(
+          failure,
+          !(failure instanceof ValidationError),
+        );
         const { docs, controller } = setupStore({ send });
         prime(docs, "k", { a: 0 });
         const one = controller.dispatch("k", [set("a", 1)]);
@@ -1387,8 +1537,10 @@ describe("actions.Controller", () => {
         const bad = controller.dispatch("k", [set("bad", 1)]);
         gate.resolve();
         expect(await one).toBe(true);
-        await expect(two).rejects.toThrow(failure);
-        await expect(bad).rejects.toThrow(failure);
+        await Promise.all([
+          expect(two).rejects.toThrow(failure),
+          expect(bad).rejects.toThrow(failure),
+        ]);
         expect(send).toHaveBeenCalledTimes(2);
         expect(docs.get("k")).toEqual({ values: { a: 1 } });
       });
@@ -1985,14 +2137,14 @@ describe("actions.Controller", () => {
       expect(await one).toBe(true);
       await expect.poll(() => calls).toHaveLength(2);
       const done = watch(controller.settled("k"));
-      calls[1].reject(new ValidationError("bad breaks a rule"));
+      calls[1].refuse(new ValidationError("bad breaks a rule"));
       await expect.poll(() => calls).toHaveLength(3);
       expect(await done()).toBe(false);
       calls[2].resolve();
       expect(await two).toBe(true);
       await expect.poll(() => calls).toHaveLength(4);
       expect(await done()).toBe(false);
-      calls[3].reject(new ValidationError("bad breaks a rule"));
+      calls[3].refuse(new ValidationError("bad breaks a rule"));
       await expect(bad).rejects.toThrow(ValidationError);
       expect(await done()).toBe(true);
       expect(docs.get("k")).toEqual({ values: { a: 1, b: 2 } });

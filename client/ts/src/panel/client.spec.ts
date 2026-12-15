@@ -113,6 +113,33 @@ describe("Panel Client", () => {
       );
     });
 
+    it("should not resend a stored batch when a different request fails", async () => {
+      const other = await createPanel();
+      let sent = 0;
+      const writer = createTestClient({
+        middleware: [
+          async (ctx, next) => {
+            const result = await next(ctx);
+            if (ctx.target.endsWith("/panel/dispatch") && ++sent === 2)
+              await client.panels.rename(other.key, "");
+            return result;
+          },
+        ],
+      });
+      const { key } = await writer.panels.create({ name: id.create(), project: proj });
+      const hold = holdRequests(writer, "/panel/dispatch");
+      const first = writer.panels.rename(key, "first");
+      await expect.poll(hold.sent).toBe(1);
+      const two = writer.panels.rename(key, "second");
+      const three = writer.panels.rename(key, "third");
+      hold.release();
+      await first;
+      const results = await Promise.allSettled([two, three]);
+      expect(sent).toBe(2);
+      expect(results.map((r) => r.status)).toEqual(["rejected", "rejected"]);
+      expect((await createTestClient().panels.retrieve(key)).name).toBe("third");
+    });
+
     it("should settle a rename batched with a refused rename once both settle", async () => {
       // Holds each rename until the spec lets it go.
       const gates: Array<PromiseWithResolvers<void>> = [];

@@ -26,14 +26,12 @@ import type { z } from "zod";
 import type { DispatchPayload } from "@/actions/actions";
 import type { batch } from "@/batch";
 import {
-  AccessDeniedError,
   AuthError,
   InternalError,
   isConnectionError,
+  isRefusal,
   NotCachedError,
   NotFoundError,
-  QueryError,
-  ValidationError,
 } from "@/errors";
 import { query } from "@/query";
 
@@ -208,12 +206,14 @@ export interface Transaction<Action> {
  * Sends a document's processed actions to the Core. Receives the controller-generated
  * dispatch key, held as pending before the call, so the broadcast echo is recognized as
  * own. Resolves to the actions the Core added to the dispatch, which its echo carries
- * after the sent actions.
+ * after the sent actions. Reports only errors decoded from this dispatch's response
+ * to onResponseError. A send without that evidence never retries a batch.
  */
 export type SendDispatch<Key, Action> = (
   key: Key,
   actions: Action[],
   dispatchKey: string,
+  onResponseError?: (error: Error) => void,
 ) => Promise<Action[]>;
 
 /** Builds the send for a domain's dispatch endpoint, which posts to the target. */
@@ -224,8 +224,17 @@ export const sender =
     reqZ: z.ZodType<{ key: Key; dispatchKey: string; actions: Action[] }>,
     resZ: z.ZodType<{ actions: Action[] }>,
   ): SendDispatch<Key, Action> =>
-  async (key, actions, dispatchKey) =>
-    (await unary.send(target, { key, dispatchKey, actions }, reqZ, resZ)).actions;
+  async (key, actions, dispatchKey, onResponseError) =>
+    (
+      await unary.send(
+        target,
+        { key, dispatchKey, actions },
+        reqZ,
+        resZ,
+        undefined,
+        onResponseError,
+      )
+    ).actions;
 
 /** Rewrites an action batch against the current document before replay. */
 export type Preprocess<State, Action> = (state: State, actions: Action[]) => Action[];
@@ -378,6 +387,8 @@ interface Pending<Action> {
  */
 interface Open<Action> {
   entry: Pending<Action>;
+  /** A failed edit removed a prerequisite of the staged actions. */
+  error?: Error;
   /** Resolves when the transaction commits or aborts. */
   closed: Promise<void>;
   resolve: () => void;
@@ -454,13 +465,6 @@ const take = <S, A>(queue: Queue<S, A>): Batch<S, A> | null => {
   queue.next = null;
   return next;
 };
-
-// The Core raises these errors inside the one transaction of a dispatch route, so it
-// stored none of a dispatch that fails with one, and its edits are safe to send again.
-const refused = (error: Error): boolean =>
-  ValidationError.matches(error) ||
-  QueryError.matches(error) ||
-  AccessDeniedError.matches(error);
 
 /** A dispatch queue that a create holds, so that dispatches to its key wait. */
 interface Held<Key, State, Action> {
@@ -755,6 +759,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
       queue.sending = batch;
       const { entry, members } = batch;
       let sent: string | null = null;
+      let responseError: Error | undefined;
       try {
         // A remake after a failed send can leave a batch with nothing to send.
         if (entry.actions.length > 0) {
@@ -762,15 +767,20 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
           entry.misses = this.misses;
           const { send } = this.params;
           if (send == null) throw new Error("these documents take no dispatches");
-          const added = await send(key, entry.actions, entry.dispatchKey);
+          const added =
+            members.length === 1
+              ? await send(key, entry.actions, entry.dispatchKey)
+              : await send(key, entry.actions, entry.dispatchKey, (err) => {
+                  responseError = err;
+                });
           sent = entry.dispatchKey;
           this.accept(key, sent, added);
         }
         members.forEach(({ result }) => result.resolve(sent));
       } catch (e) {
         const error = errors.fromUnknown(e);
-        // Once the Core replies, a failure to apply the reply is local.
-        const splittable = sent == null && members.length > 1 && refused(error);
+        // Middleware can fail a different request after this dispatch committed.
+        const splittable = sent == null && error === responseError && isRefusal(error);
         this.fail(key, batch, queue, error, splittable);
       }
     }
@@ -793,7 +803,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     if (next != null) revert(next);
     split.toReversed().forEach(revert);
     revert(failed);
-    this.withdraw(
+    const staged = this.withdraw(
       key,
       failed.entry.dispatchKey,
       ...split.map(({ entry }) => entry.dispatchKey),
@@ -809,7 +819,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     restore(failed, error);
     for (const batch of split) restore(batch, batch.refusal);
     if (next != null) restore(next);
-    if (this.rebases.get(key)?.pending.length === 0) this.release(key);
+    this.restoreOpen(key, staged);
   }
 
   // Makes a queued edit again on the cached doc. With a refusal, the edit goes into a
@@ -968,29 +978,52 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     return { own: i !== -1, targets: applied?.targets ?? [] };
   }
 
-  /**
-   * Removes the pending entries with the dispatch keys, which the Core did not apply,
-   * and releases the doc when none are left.
-   */
   private discard(key: Key, ...dispatchKeys: string[]): void {
-    if (
-      this.withdraw(key, ...dispatchKeys) &&
-      this.rebases.get(key)?.pending.length === 0
-    )
-      this.release(key);
+    this.restoreOpen(key, this.withdraw(key, ...dispatchKeys));
   }
 
-  // Removes the pending entries with the dispatch keys, but keeps the doc pending when
-  // none are left. Returns whether it removed an entry.
-  private withdraw(key: Key, ...dispatchKeys: string[]): boolean {
+  // A staged edit can depend on a withdrawn entry. Keep it out of the document and
+  // the undo history until the queue is rebuilt. An early echo can leave nothing to
+  // withdraw, in which case the document already holds the staged edits.
+  private withdraw(key: Key, ...dispatchKeys: string[]): Array<Open<Action>> {
     const r = this.rebases.get(key);
-    if (r == null) return false;
-    const kept = r.pending.filter((p) => !dispatchKeys.includes(p.dispatchKey));
-    if (kept.length === r.pending.length) return false;
-    this.leave(...r.pending.filter((p) => !kept.includes(p)));
+    if (r == null) return [];
+    const keys = new Set(dispatchKeys);
+    const open = this.transactions.get(key);
+    const staged: Array<Open<Action>> = [];
+    const kept: Array<Pending<Action>> = [];
+    const removed: Array<Pending<Action>> = [];
+    for (const entry of r.pending) {
+      if (keys.has(entry.dispatchKey)) {
+        removed.push(entry);
+        continue;
+      }
+      const tx = open?.find((t) => t.entry === entry);
+      if (tx == null) kept.push(entry);
+      else staged.push(tx);
+    }
+    if (removed.length === 0) return [];
+    this.leave(...removed);
     r.pending = kept;
     this.write(key, r);
-    return true;
+    return staged;
+  }
+
+  private restoreOpen(key: Key, staged: Array<Open<Action>>): void {
+    for (const tx of staged) {
+      if (!this.isOpen(key, tx.entry)) continue;
+      let current: State, next: State;
+      try {
+        current = this.cached(key);
+        next = this.params.reduce(current, tx.entry.actions).next;
+      } catch (exc) {
+        tx.error = errors.fromUnknown(exc);
+        this.close(key, tx);
+        continue;
+      }
+      this.track(key, current, tx.entry, next);
+    }
+    if (this.rebases.get(key)?.pending.length === 0) this.release(key);
   }
 
   /**
@@ -1263,8 +1296,10 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     this.cached(key);
     if (actions.length === 0) return true;
     const { preprocess, unrecorded = false } = opts;
+    // A remake must not move this change past a later edit of the same field.
+    let tick: number | undefined;
     const commitStack: Prepared<Action>["commitStack"] = unrecorded
-      ? ({ targets }) => this.markRemoteTouched(key, targets)
+      ? ({ targets }) => this.touchRemote(key, targets, (tick ??= ++this.tick))
       : this.stackRecorder(key);
     return await this.applySend(key, (current) => ({
       actions: this.encodeOn(
@@ -1495,6 +1530,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     return {
       add: (actions) => {
         if (finalized) throw new Error("transaction finalized");
+        if (tx.error != null) throw tx.error;
         const current = this.docs.get(key);
         if (current == null) {
           abort();
@@ -1513,6 +1549,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
         // for the transactions that opened after it.
         const later = gathers ? this.openedAfter(key, tx) : [];
         if (later.length > 0) await Promise.all(later.map((t) => t.closed));
+        if (tx.error != null) throw tx.error;
         this.close(key, tx);
         if (entry.actions.length === 0) {
           if (gathers)
@@ -1604,8 +1641,6 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
   }
 
   markRemoteTouched(key: Key, targets: readonly string[]): destructor.Destructor {
-    // A touch matters only to existing entries, and writing a state would pin the doc.
-    if (targets.length === 0 || !this.undos.has(key)) return destructor.NOOP;
     return this.touchRemote(key, targets, ++this.tick);
   }
 
@@ -1616,6 +1651,8 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     targets: readonly string[],
     tick: number,
   ): destructor.Destructor {
+    // A touch matters only to existing entries, and writing a state would pin the doc.
+    if (targets.length === 0 || !this.undos.has(key)) return destructor.NOOP;
     return this.updateUndo(key, (s) => {
       const remoteTouched = { ...s.remoteTouched };
       for (const t of targets) remoteTouched[t] = Math.max(remoteTouched[t] ?? 0, tick);
