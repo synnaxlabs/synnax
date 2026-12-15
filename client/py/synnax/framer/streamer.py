@@ -9,10 +9,11 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
-from collections.abc import Callable
-from typing import overload, override
+from collections.abc import Callable, Coroutine
+from typing import Any, overload, override
 
 from pydantic import BaseModel
 
@@ -277,16 +278,65 @@ class AsyncStreamer:
             await self._stream.close()
             raise
 
-    async def read(self) -> Frame:
+    @overload
+    def read(self, *, timeout: CrudeTimeSpan) -> Coroutine[Any, Any, Frame | None]:
+        """Reads the next frame of telemetry from the streamer, or returns None when no
+        frame arrives within the timeout. A read that times out loses no frame.
+
+        :param timeout: The maximum amount of time to wait for a frame before returning
+            None, as a number of seconds or a synnax TimeSpan.
+        :returns: The next frame of telemetry, or None if no frame is received within
+            the timeout.
+        """
+
+    @overload
+    def read(self) -> Coroutine[Any, Any, Frame]:
+        """Reads the next frame of telemetry from the streamer, waiting until a frame
+        arrives.
+        """
+
+    def read(
+        self, *, timeout: CrudeTimeSpan | None = None
+    ) -> Coroutine[Any, Any, Frame | None]:
         """Reads the next frame of telemetry from the streamer.
 
+        :param timeout: The maximum amount of time to wait for a frame before returning
+            None. With no timeout, the read waits until a frame arrives.
+        :returns: The next frame of telemetry, or None if no frame is received within
+            the timeout.
         :raises Unreachable: If the link stalls past the client's keep-alive timeout.
         """
+        return self._read(TimeSpan.to_seconds(timeout))
+
+    async def _read(self, seconds: float | None) -> Frame | None:
+        end = None if seconds is None else time.monotonic() + seconds
         while True:
-            res = await self._stream.receive()
+            remaining = None if end is None else max(end - time.monotonic(), 0)
+            try:
+                res = await self._stream.receive(timeout=remaining)
+            except TimeoutError:
+                return None
             if not res.missed:
                 return self._adapter.adapt(Frame(res.frame))
             _report_missed(self._on_missed)
+
+    async def update_channels(self, channels: channel.Params) -> None:
+        """Replaces the list of channels to stream with the new list.
+
+        :param channels: The list of channels to stream.
+        :raises NotFoundError: If any of the channels in the list are not found.
+        """
+        # The retrieve is a blocking request, so it runs off the event loop. The apply
+        # runs on it, so that a concurrent read never sees half an update.
+        self._adapter.apply(await asyncio.to_thread(self._adapter.retrieve, channels))
+        await self._stream.send(
+            _Request(
+                keys=self._adapter.keys,
+                downsample_factor=self._downsample_factor,
+                throttle_rate=self._throttle_rate,
+                exclude_groups=self._exclude_groups,
+            )
+        )
 
     async def close_loop(self) -> None:
         """Closes the sending end of the streamer, requiring the caller to process all
@@ -295,14 +345,23 @@ class AsyncStreamer:
         """
         await self._stream.close_send()
 
-    async def close(self) -> None:
-        """Close the streamer and free all network resources, waiting for the server to
-        acknowledge the close request.
+    def close(
+        self, *, timeout: CrudeTimeSpan | None = None
+    ) -> Coroutine[Any, Any, None]:
+        """Closes the streamer and frees all network resources.
+
+        :param timeout: The maximum amount of time to wait for the server to acknowledge
+            the closure before raising a TimeoutError, as a number of seconds or a
+            synnax TimeSpan. With no timeout, the close waits until the server
+            acknowledges it.
         """
+        return self._close(TimeSpan.to_seconds(timeout))
+
+    async def _close(self, seconds: float | None) -> None:
         await self._stream.close_send()
         while True:
             try:
-                await self._stream.receive()
+                await self._stream.receive(timeout=seconds)
             except EOF:
                 return
 

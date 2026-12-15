@@ -438,6 +438,51 @@ class TestAsyncStreamer:
         with pytest.raises(sy.ValidationError):
             await client.open_async_streamer(virtual_channel.key, downsample_factor=-1)
 
+    @pytest.mark.asyncio
+    async def test_timed_out_reads_lose_no_frame(
+        self, virtual_channel: sy.Channel, client: sy.Synnax
+    ) -> None:
+        """Should read every frame in order while reads time out between them."""
+        read: list[float] = []
+        timeouts = 0
+        with client.open_writer(sy.Timestamp.now(), virtual_channel.key) as w:
+            async with await client.open_async_streamer(virtual_channel.key) as s:
+                assert await s.read(timeout=0.1) is None
+                async with asyncio.timeout(READ_TIMEOUT):
+                    for sample in SAMPLES:
+                        w.write({virtual_channel.key: [sample]})
+                        while len(read) == 0 or read[-1] != sample:
+                            frame = await s.read(timeout=0.0001)
+                            if frame is None:
+                                timeouts += 1
+                            else:
+                                read.extend(frame[virtual_channel.key].to_numpy())
+        assert read == SAMPLES
+        assert timeouts > 0
+
+    @pytest.mark.asyncio
+    async def test_update_channels(
+        self, virtual_channel: sy.Channel, client: sy.Synnax
+    ) -> None:
+        """Should stream the new channels after an update."""
+        with client.open_writer(sy.Timestamp.now(), virtual_channel.key) as w:
+            async with await client.open_async_streamer([]) as s:
+                await s.update_channels(virtual_channel.key)
+                frame: sy.Frame | None = None
+                # The Core applies the update at some time after the call returns.
+                async with asyncio.timeout(READ_TIMEOUT):
+                    while frame is None:
+                        w.write({virtual_channel.key: SAMPLES})
+                        frame = await s.read(timeout=0.1)
+                assert np.array_equal(frame[virtual_channel.key], SAMPLES)
+
+    @pytest.mark.asyncio
+    async def test_update_channels_not_found(self, client: sy.Synnax) -> None:
+        """Should raise NotFoundError for a channel that does not exist."""
+        async with await client.open_async_streamer([]) as s:
+            with pytest.raises(sy.NotFoundError):
+                await s.update_channels([123])
+
 
 @pytest.mark.framer
 @pytest.mark.streamer
@@ -455,6 +500,10 @@ class TestAsyncStreamerClose:
         assert list(frame[virtual_channel.key]) == [1]
         await asyncio.sleep(0.1)
         await s.close()
+
+
+# The response that acknowledges an open, and a frame with no samples.
+_EMPTY: dict[str, Any] = {"frame": {"keys": [], "series": []}}
 
 
 class _FakeStream[S: BaseModel]:
@@ -491,14 +540,22 @@ class _FakeStream[S: BaseModel]:
 class _FakeAsyncStream[S: BaseModel]:
     """Replays responses as the Core sends them."""
 
-    def __init__(self, res_t: type[S], responses: list[dict[str, Any]]) -> None:
+    def __init__(
+        self,
+        res_t: type[S],
+        responses: list[dict[str, Any]],
+        sent: list[BaseModel],
+    ) -> None:
         self._res_t = res_t
         self._responses = responses
+        self._sent = sent
 
     async def send(self, request: BaseModel) -> None:
-        pass
+        self._sent.append(request)
 
-    async def receive(self) -> S:
+    async def receive(self, *, timeout: float | None = None) -> S:
+        if len(self._responses) == 0:
+            raise TimeoutError
         return self._res_t.model_validate(self._responses.pop(0))
 
     def received(self) -> bool:
@@ -514,6 +571,7 @@ class _FakeAsyncStream[S: BaseModel]:
 class _FakeAsyncStreamClient:
     def __init__(self, responses: list[dict[str, Any]]) -> None:
         self._responses = responses
+        self.sent: list[BaseModel] = []
 
     def use(self, *middleware: AsyncMiddleware) -> None:
         pass
@@ -524,7 +582,7 @@ class _FakeAsyncStreamClient:
     async def stream[Q: BaseModel, R: BaseModel](
         self, target: str, req_t: type[Q], res_t: type[R]
     ) -> AsyncStream[Q, R]:
-        return _FakeAsyncStream(res_t, self._responses)
+        return _FakeAsyncStream(res_t, self._responses, self.sent)
 
 
 class _FakeStreamClient:
@@ -633,6 +691,69 @@ class TestAsyncStreamerOpen:
         client = _fake_framer_client([empty], unary)
         await client.open_async_streamer(1)
         assert unary.response.received
+
+
+@pytest.mark.framer
+@pytest.mark.streamer
+@pytest.mark.asyncio
+class TestAsyncStreamerOptions:
+    async def _open(
+        self, responses: list[dict[str, Any]]
+    ) -> tuple[AsyncStreamer, _FakeAsyncStreamClient]:
+        client = _FakeAsyncStreamClient(responses)
+        s = AsyncStreamer(
+            client=client,
+            adapter=ReadFrameAdapter(Retriever(client=_SlowUnaryClient())),
+            downsample_factor=2,
+            throttle_rate=5,
+            exclude_groups=[3],
+        )
+        await s._open()
+        return s, client
+
+    async def test_read_timeout(self) -> None:
+        """Should return None when no frame arrives within the timeout."""
+        s, _ = await self._open([_EMPTY, _EMPTY])
+        assert await s.read(timeout=1) is not None
+        assert await s.read(timeout=0) is None
+
+    async def test_read_timeout_after_missed(self) -> None:
+        """Should return None when only a missed marker arrives."""
+        s, _ = await self._open([_EMPTY, {**_EMPTY, "missed": True}])
+        assert await s.read(timeout=10 * sy.TimeSpan.MILLISECOND) is None
+
+    async def test_close_timeout(self) -> None:
+        """Should raise TimeoutError when the Core does not acknowledge the close."""
+        s, _ = await self._open([_EMPTY])
+        with pytest.raises(TimeoutError):
+            await s.close(timeout=0.1)
+
+    async def test_update_channels(self) -> None:
+        """Should send the new channels with the same options, and keep the event loop
+        running while the channel retrieve waits."""
+        s, client = await self._open([_EMPTY])
+        _, ticks = await ticks_while(s.update_channels(1))
+        assert ticks > 10
+        opened, updated = (r.model_dump() for r in client.sent)
+        assert updated == {**opened, "keys": [1], "missed_requested": False}
+
+    async def test_read_after_update(self) -> None:
+        """Should drop the channels of a frame that the Core sent before it applied the
+        update."""
+        late = {
+            "frame": {
+                "keys": [1, 2],
+                "series": [
+                    {"data_type": "float64", "data": sy.Series([float(k)]).data}
+                    for k in (1, 2)
+                ],
+            }
+        }
+        s, _ = await self._open([_EMPTY, late])
+        await s.update_channels(1)
+        frame = await s.read()
+        assert frame.channels == [1]
+        assert list(frame[1]) == [1]
 
 
 @pytest.mark.framer
