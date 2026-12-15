@@ -257,8 +257,9 @@ client.line_plots.dispatch(
 
   <Fragment slot="typescript">
 
-As for a log, the line plot must be in the cache of the client. Retrieve a plot that the
-client did not create before you edit it.
+For a line plot, schematic, table, or panel, `dispatch` throws a `NotCachedError` when
+the record is not in the cache of the client, so retrieve the record first. A record
+that the client created is in the cache. A project does not need to be in the cache.
 
 ```typescript
 import { lineplot } from "@synnaxlabs/client";
