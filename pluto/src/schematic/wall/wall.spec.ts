@@ -58,18 +58,43 @@ const pipeOn = (param: string, strokeWidth: number = 1): schematic.Edge => ({
 
 /** nearestAt returns where a pipe end from a valve, half wide on each side, joins the
  * tank's wall, from a point 2 units outside the wall, distance below POINT. */
-const nearestAt = (pipes: schematic.Edge[], half: number, distance: number) =>
+const nearestAt = (
+  pipes: schematic.Edge[],
+  half: number,
+  distance: number,
+  moving?: schematic.Edge,
+) =>
   wall.nearest({
     nodes: [NODE],
     configs: new Map([[TANK, CONFIG]]),
     edges: pipes,
     source: "valve",
     cursor: { x: POINT.x - 2, y: POINT.y + distance },
+    pulled: moving == null ? undefined : { pipe: moving.key, handle: moving.target },
     zoom: 1,
     half,
   });
 
 describe("nearest", () => {
+  describe("when a pipe end leaves a shared port", () => {
+    const moving = pipeOn("b", 4);
+    const half = wall.halfOf(moving);
+
+    it("should let the end return to the port it left", () => {
+      expect(nearestAt([moving], half, 0, moving)?.handle?.free).toBe(true);
+    });
+
+    it("should keep the wider end's clearance when another pipe holds the port", () => {
+      const thin = pipeOn("a");
+      const between =
+        (Node.Tank.clearance(half, wall.halfOf(thin)) +
+          Node.Tank.clearance(half, half)) /
+        2;
+      const near = nearestAt([moving, thin], half, between, moving);
+      expect(near?.handle?.free).toBe(false);
+    });
+  });
+
   describe("near a port that a thin pipe holds, for a wide pipe", () => {
     const held = wall.halfOf(pipeOn("a"));
     const half = held + 6;

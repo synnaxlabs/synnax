@@ -21,8 +21,14 @@ script for this task.
 
 1. Read `AGENTS.md`, `CONTRIBUTING.md`, and the guides they name for the code you touch.
 2. Look for an open PR on the same problem (`gh pr list --search "<words>"`). When one
-   exists, open no PR, and name it on the issue. Search again right before you open
-   yours.
+   exists, open no PR, and name it on the issue. Right before you open yours, search
+   again by each file you changed, since a PR can fix the problem in other words:
+
+   ```sh
+   gh pr list --limit 200 --json number,files \
+     --jq '.[] | select(any(.files[]; .path == "<file>")) | .number'
+   ```
+
 3. Check the report against the code. `main` can hold the fix already, and the report
    can be wrong.
 4. For a bug, reproduce it with a spec that fails for the cause you found. For a
