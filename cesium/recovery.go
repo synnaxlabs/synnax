@@ -104,8 +104,9 @@ func generationOf(name, suffix string) (uint64, bool) {
 
 // pickHead takes the newest head that passes, loads its parts, and removes each newer
 // head that is not complete. It returns nil when the root holds no head that passes and
-// may start as a new database: no head at all, or only an incomplete head 1 whose log
-// holds no frame.
+// may start as a new database: at most an incomplete head 1, and a log 1 that is
+// missing or holds only zeros. For any other root with no head that passes, it returns
+// an error that wraps place.ErrCorrupt.
 func (r *recovery) pickHead() (*state.Snapshot, error) {
 	var incomplete []uint64
 	for _, g := range slices.Backward(r.heads) {
@@ -767,7 +768,15 @@ func (r *recovery) rewriteLog() error {
 	if err != nil {
 		return err
 	}
-	err = log.WriteHeader(f, r.logHeader)
+	// A power cut in one write can tear both copies, so the copy at 0 is durable before
+	// the other copy is written.
+	_, err = f.WriteAt(r.logHeader.Encode(0), 0)
+	if err == nil {
+		err = f.Sync()
+	}
+	if err == nil {
+		_, err = f.WriteAt(r.logHeader.Encode(log.HeaderCopy), log.HeaderCopy)
+	}
 	if err == nil && len(r.last) > 0 && r.lastOff >= log.FramesStart {
 		_, err = f.WriteAt(r.last, r.lastOff)
 	}

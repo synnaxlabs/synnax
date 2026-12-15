@@ -453,25 +453,54 @@ var _ = Describe("Recovery of a root with a missing log", func() {
 		expectWhole(ctx)
 	})
 
-	It("Should open after a power cut tore the headers that an open wrote again to a "+
-		"log with no frame", func(ctx SpecContext) {
-		commitTo(ctx, 2)
-		// A stop right after the switch leaves log 2 with its headers and no frame.
-		remove(checkpoint.Name(2))
-		remove(log.Name(3))
-		write(
-			log.Name(2),
-			log.FramesStart,
-			make([]byte, minLogFileSize-log.FramesStart),
-		)
-		disk, faults := fs, &syncFaults{}
-		faults.logSyncs.Store(true)
-		fs = syncFaultFS{FS: disk, faults: faults}
-		Expect(open(ctx)).Error().To(MatchError(errSyncFault))
-		fs = disk
-		write(log.Name(2), 0, make([]byte, log.FramesStart))
-		session(ctx, func(*cesium.DB) {})
-	})
+	// count returns the number of samples of key in the root.
+	count := func(ctx context.Context) (n int64) {
+		GinkgoHelper()
+		session(ctx, func(db *cesium.DB) {
+			n = MustSucceed(db.Read(ctx, telem.TimeRangeMax, key)).Len()
+		})
+		return n
+	}
+
+	DescribeTable(
+		"Should open with no loss after a power cut stopped an open that wrote the "+
+			"headers of a log with no frame again",
+		func(ctx SpecContext, passed, torn, kept int) {
+			commitTo(ctx, 2)
+			// A stop after the switch and the prepare of log 3, before head 2, leaves
+			// log 2 with its headers and no frame.
+			remove(checkpoint.Name(2))
+			write(
+				log.Name(2),
+				log.FramesStart,
+				make([]byte, minLogFileSize-log.FramesStart),
+			)
+			Expect(MustSucceed(xfs.ReadFile(fs, log.Name(3)))).
+				To(Equal(make([]byte, minLogFileSize)))
+			disk, image := fs, xfs.NewMem()
+			Expect(xfs.CopyDir(disk, image, "")).To(Succeed())
+			fs = image
+			want := count(ctx)
+			faults := &syncFaults{}
+			faults.lose.Store(true)
+			fs = cutSyncFS{
+				FS:     syncFaultFS{FS: disk, faults: faults},
+				g:      2,
+				passed: int64(passed),
+				syncs:  &atomic.Int64{},
+				faults: faults,
+			}
+			Expect(open(ctx)).Error().To(MatchError(errSyncFault))
+			fs = disk
+			b := MustSucceed(xfs.ReadFile(fs, log.Name(2)))
+			zeros := make([]byte, log.HeaderSize)
+			Expect(b[torn : torn+log.HeaderSize]).To(Equal(zeros))
+			Expect(b[kept : kept+log.HeaderSize]).ToNot(Equal(zeros))
+			Expect(count(ctx)).To(Equal(want))
+		},
+		Entry("at the sync of the copy at 0", 0, 0, log.HeaderCopy),
+		Entry("at the sync of the second copy", 1, log.HeaderCopy, 0),
+	)
 
 	It("Should name the format of a head that only a newer version reads before its "+
 		"lost log", func(ctx SpecContext) {
@@ -699,6 +728,46 @@ type lostSyncFile struct {
 func (f lostSyncFile) Sync() error {
 	if f.syncs.Add(1) > 1 {
 		return nil
+	}
+	return f.File.Sync()
+}
+
+// cutSyncFS sets the logSyncs fault of faults at the sync of log g that follows passed
+// syncs of it, as a power cut does. Over a syncFaultFS that loses its writes, that sync
+// fails and zeros each write since the sync before it.
+type cutSyncFS struct {
+	xfs.FS
+	g      uint64
+	passed int64
+	syncs  *atomic.Int64
+	faults *syncFaults
+}
+
+func (f cutSyncFS) Sub(name string) (xfs.FS, error) {
+	sub, err := f.FS.Sub(name)
+	if err != nil {
+		return nil, err
+	}
+	f.FS = sub
+	return f, nil
+}
+
+func (f cutSyncFS) Open(name string, flag int) (xfs.File, error) {
+	file, err := f.FS.Open(name, flag)
+	if err != nil || name != log.Name(f.g) {
+		return file, err
+	}
+	return cutSyncFile{File: file, fs: f}, nil
+}
+
+type cutSyncFile struct {
+	xfs.File
+	fs cutSyncFS
+}
+
+func (f cutSyncFile) Sync() error {
+	if f.fs.syncs.Add(1) > f.fs.passed {
+		f.fs.faults.logSyncs.Store(true)
 	}
 	return f.File.Sync()
 }
