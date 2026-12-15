@@ -507,7 +507,7 @@ func processTypeDef(
 		data.imports.addTyping("TypeAlias")
 		return typeDefData{
 			Name:       getPyName(typ),
-			BaseType:   typeDefBaseToPython(form.Base, table, data),
+			BaseType:   typeToPython(form.Base, table, data),
 			IsDistinct: false,
 		}, nil
 	case resolution.AliasForm:
@@ -654,31 +654,6 @@ func constraintToPython(
 			)
 		}
 		return getPyName(resolved)
-	}
-	data.imports.addTyping("Any")
-	return "Any"
-}
-
-func typeDefBaseToPython(
-	typeRef resolution.TypeRef,
-	table *resolution.Table,
-	data *templateData,
-) string {
-	if resolution.IsPrimitive(typeRef.Name) {
-		return primitiveToPython(typeRef.Name, data)
-	}
-	if pyType, ok := collectionToPython(typeRef, table, data); ok {
-		return pyType
-	}
-	resolved, ok := typeRef.Resolve(table)
-	if !ok {
-		data.imports.addTyping("Any")
-		return "Any"
-	}
-	switch resolved.Form.(type) {
-	case resolution.DistinctForm, resolution.AliasForm:
-		pyName := importLocalHand(resolved, getPyName(resolved), data)
-		return importedName(resolved, pyName, table, data)
 	}
 	data.imports.addTyping("Any")
 	return "Any"

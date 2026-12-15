@@ -3280,6 +3280,31 @@ ChannelKey channel.Key
 						ToNotContain("from synnax.channel import channel")
 				},
 			)
+			It("Should name the enum or struct that a distinct type is over", func() {
+				source := `
+				@py output "out"
+
+				Kind enum {
+					a = "a"
+					b = "b"
+				}
+
+				Point struct {
+					x float64
+				}
+
+				Mode Kind
+
+				Position Point
+			`
+				resp := MustGenerate(source, "pos", loader, typesPlugin)
+				ExpectContent(resp, "types_gen.py").
+					ToContain(
+						"Mode: TypeAlias = Kind\n",
+						"Position: TypeAlias = Point\n",
+					).
+					ToNotContain("TypeAlias = Any")
+			})
 		})
 
 		Context("generic alias with nil type argument", func() {
