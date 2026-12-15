@@ -31,7 +31,11 @@ describe("CAN bus queries", async () => {
         wrapper,
       });
       await waitFor(() => expect(result.current.data?.name).toBe(bus.name));
-      expect(result.current.data?.status).toBeDefined();
+      expect(result.current.data?.status).toMatchObject({
+        variant: "info",
+        message: "Waiting for the Driver",
+        details: { bus: bus.key, connected: false },
+      });
     });
   });
 

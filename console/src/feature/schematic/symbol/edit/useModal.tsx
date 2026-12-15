@@ -58,10 +58,12 @@ export interface ModalParams {
   /** The group a new symbol joins. */
   group?: group.Key;
   scale?: number;
-  /// createKey, when set on a create-mode open, forces the new symbol to be
-  /// persisted under this key. Used by the missing-symbol re-link flow so
-  /// that creating a replacement symbol heals every node that already
-  /// references the dangling key, without a manual re-link.
+  /**
+   * createKey, when set on a create-mode open, forces the new symbol to be
+   * persisted under this key. Used by the missing-symbol re-link flow so
+   * that creating a replacement symbol heals every node that already
+   * references the dangling key, without a manual re-link.
+   */
   createKey?: string;
 }
 

@@ -2973,7 +2973,7 @@ var _ = Describe("Writer", func() {
 						c := commit(1, n, i, int64(i), int64(i), slot(id, 8*(i+1)))
 						Expect(w.Commit(nil, c)).Error().To(Succeed())
 						recs = append(recs, c)
-						Expect(s.Channel(10 + k)).ToNot(BeNil())
+						Expect(s.Channel(10 + k)).To(HaveField("Key", 10+k))
 					}
 					mu.Lock()
 					entries = append(entries, recs)

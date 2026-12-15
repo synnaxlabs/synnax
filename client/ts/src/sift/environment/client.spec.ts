@@ -54,6 +54,21 @@ describe("Sift environment", async () => {
       expect(retrieved).toEqual(e);
     });
 
+    it("should store an environment with no API key and an error status", async () => {
+      const e = await client.sift.environments.create({
+        rack: rack.key,
+        name: `NoKey-${token()}`,
+        address: { host: "api.siftstack.com" },
+      });
+      const retrieved = await client.sift.environments.retrieve({
+        key: e.key,
+        includeStatus: true,
+      });
+      expect(retrieved.apiKey).toBeUndefined();
+      expect(retrieved.status?.variant).toBe("error");
+      expect(retrieved.status?.message).toBe("API key not set");
+    });
+
     it("should create several environments", async () => {
       const environments = await client.sift.environments.create([
         {
@@ -192,6 +207,24 @@ describe("Sift environment", async () => {
       await expect
         .poll(async () => (await other.sift.environments.retrieve({ key: e.key })).name)
         .toBe("Remote");
+    });
+
+    it("should set and clear the API key in another client's cache", async () => {
+      const e = await create();
+      await other.sift.environments.retrieve({ key: e.key });
+      await waitForStreamLive(other.connection);
+      const apiKeyOf = async () =>
+        (await other.sift.environments.retrieve({ key: e.key })).apiKey;
+      await client.sift.environments.dispatch(
+        e.key,
+        sift.environment.set({ path: ["api_key"], value: null }),
+      );
+      await expect.poll(apiKeyOf).toBeUndefined();
+      await client.sift.environments.dispatch(
+        e.key,
+        sift.environment.set({ path: ["api_key"], value: apiKey.key }),
+      );
+      await expect.poll(apiKeyOf).toBe(apiKey.key);
     });
 
     it("should throw a ValidationError for an invalid result", async () => {

@@ -15,18 +15,21 @@ import * as z from "zod";
 import { resource } from "@/resource";
 
 export const ORDER_FIELDS = ["name"] as const;
-export const orderFieldZ = z.enum(ORDER_FIELDS);
+const orderFieldZSchema = z.enum(ORDER_FIELDS);
+type OrderFieldZSchema = typeof orderFieldZSchema;
+export interface OrderFieldZ extends OrderFieldZSchema {}
+export const orderFieldZ: OrderFieldZ = orderFieldZSchema;
 export type OrderField = z.infer<typeof orderFieldZ>;
-
+const orderZSchema = /* @__PURE__ */ filter.orderZ(orderFieldZ);
+type OrderZSchema = typeof orderZSchema;
+export interface OrderZ extends OrderZSchema {}
 /** Order is a sort of directories. */
-export const orderZ = /* @__PURE__ */ filter.orderZ(orderFieldZ);
+export const orderZ: OrderZ = orderZSchema;
 export interface Order extends z.infer<typeof orderZ> {}
 
 export const keyZ = z.uuid();
 export type Key = z.infer<typeof keyZ>;
-
-/** Directory holds Arcs and other directories below the Arcs root. */
-export const directoryZ = z.object({
+const directoryZSchema = z.object({
   /** key is the unique identifier for this directory. */
   key: keyZ,
   /** name is the name of the directory, one segment of an import path. */
@@ -34,6 +37,10 @@ export const directoryZ = z.object({
   /** parent is the directory that holds this directory. The root has none. */
   parent: keyZ.optional(),
 });
+type DirectoryZSchema = typeof directoryZSchema;
+export interface DirectoryZ extends DirectoryZSchema {}
+/** Directory holds Arcs and other directories below the Arcs root. */
+export const directoryZ: DirectoryZ = directoryZSchema;
 export interface Directory extends z.infer<typeof directoryZ> {}
 
 /** Where is a filter that selects Arc directories. */
@@ -62,28 +69,30 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
   },
   () => whereZ,
 );
-
-/**
- * Cursor is a position in an order of directories: the sort value and the key of a
- * directory.
- */
-export const cursorZ = z.object({
+const cursorZSchema = z.object({
   /** key is the key of the directory at the position. */
   key: keyZ,
   /** name is the name of the directory at the position, when the order sorts by it. */
   name: z.string().optional(),
 });
+type CursorZSchema = typeof cursorZSchema;
+export interface CursorZ extends CursorZSchema {}
+/**
+ * Cursor is a position in an order of directories: the sort value and the key of a
+ * directory.
+ */
+export const cursorZ: CursorZ = cursorZSchema;
 export interface Cursor extends z.infer<typeof cursorZ> {}
-
-/** RetrieveResponse holds the directories a RetrieveRequest selects. */
-export const retrieveResponseZ = /* @__PURE__ */ filter.retrieveResponseZ({
+const retrieveResponseZSchema = /* @__PURE__ */ filter.retrieveResponseZ({
   /** directories are the directories the request selects. */
   directories: directoryZ.array().default(() => []),
 });
+type RetrieveResponseZSchema = typeof retrieveResponseZSchema;
+export interface RetrieveResponseZ extends RetrieveResponseZSchema {}
+/** RetrieveResponse holds the directories a RetrieveRequest selects. */
+export const retrieveResponseZ: RetrieveResponseZ = retrieveResponseZSchema;
 export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
-
-/** RetrieveRequest is a request to retrieve directories. */
-export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
+const retrieveRequestZSchema = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   /** searchTerm keeps the directories that match the term, closest match first. */
   searchTerm: z.string().optional(),
   /** order sorts the directories. An absent order returns them in no set order. */
@@ -91,6 +100,10 @@ export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, 
   /** after starts the directories strictly past this position in their order. */
   after: cursorZ.optional(),
 });
+type RetrieveRequestZSchema = typeof retrieveRequestZSchema;
+export interface RetrieveRequestZ extends RetrieveRequestZSchema {}
+/** RetrieveRequest is a request to retrieve directories. */
+export const retrieveRequestZ: RetrieveRequestZ = retrieveRequestZSchema;
 export type RetrieveRequest = z.infer<typeof retrieveRequestZ>;
 
 export const resourceID = resource.createIDFactory<Key>("arc_directory");

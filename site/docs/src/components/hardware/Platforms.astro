@@ -34,6 +34,18 @@ interface Integration {
 }
 
 const INTEGRATIONS = {
+    can: {
+        name: "CAN",
+        href: "/reference/hardware/can/connect-bus",
+        connects: "CAN and CAN FD buses on a SocketCAN interface",
+        platforms: {
+            windows: false,
+            macos: false,
+            linux: true,
+            nilinuxrt: true,
+            docker: false,
+        },
+    },
     ethercat: {
         name: "EtherCAT",
         href: "/reference/hardware/ethercat/configure-device",

@@ -14,6 +14,11 @@ name: Test - TLS
 on:
   workflow_call:
     inputs:
+      artifact:
+        description:
+          The prefix of the build.core.cross.yaml artifact names, followed by the GOOS
+        required: true
+        type: string
       full:
         description: Whether to test on every OS
         required: false
@@ -29,19 +34,8 @@ permissions:
   contents: read
 
 jobs:
-  build:
-    name: Build
-    # A fork's run gets no license for the Core, so the merge queue runs these jobs.
-    if:
-      github.event_name != 'pull_request' ||
-      github.event.pull_request.head.repo.full_name == github.repository
-    uses: ./.github/workflows/build.core.cross.yaml
-    with:
-      linux_only: ${{ !inputs.full }}
-
   test:
     name: Test (${{ matrix.os }})
-    needs: build
     strategy:
       fail-fast: false
       matrix:
@@ -100,7 +94,7 @@ jobs:
         continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: ${{ needs.build.outputs.artifact }}${{ env.GOOS }}
+          name: ${{ inputs.artifact }}${{ env.GOOS }}
           path: ${{ runner.temp }}
 
       - name: Set up Go
