@@ -379,6 +379,7 @@ var _ = Describe("Python Actions Plugin", func() {
 
 				Outer struct {
 					inner Inner
+					scale Scale
 				}
 
 				Mode enum {
@@ -386,19 +387,30 @@ var _ = Describe("Python Actions Plugin", func() {
 					b = 2
 				}
 
+				Item struct {
+					level Level
+				}
+
+				Level enum {
+					low = 1
+				}
+
 				Scale union on type {
 					linear {
 						slope float64
 					}
 					log {}
+					exp {}
 				}
 
 				Counter struct {
 					key uuid
 
 					action Set {
-						outer Outer = { inner = { x = 1, mode = b } }
-						scale Scale = { type = "linear", slope = 2 }
+						outer Outer  = { inner = { x = 1, mode = b }, scale = exp }
+						scale Scale  = { type = "linear", slope = 2 }
+						log   Scale  = log
+						items Item[] = [{ level = low }]
 					}
 				}
 			`, "counter", loader, p)
@@ -406,8 +418,13 @@ var _ = Describe("Python Actions Plugin", func() {
 				"from synnax.counter.types_gen import Inner\n",
 				"from synnax.counter.types_gen import Mode\n",
 				"from synnax.counter.types_gen import LinearScale\n",
-				"Outer(inner=Inner(x=1, mode=Mode.b))",
+				"from synnax.counter.types_gen import LogScale\n",
+				"from synnax.counter.types_gen import ExpScale\n",
+				"from synnax.counter.types_gen import Level\n",
+				`Outer(inner=Inner(x=1, mode=Mode.b), scale=ExpScale(type="exp"))`,
 				`LinearScale(type="linear", slope=2)`,
+				`LogScale(type="log")`,
+				"[Item(level=Level.low)]",
 			)
 		})
 
