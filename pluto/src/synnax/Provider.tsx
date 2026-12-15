@@ -9,7 +9,10 @@
 
 import {
   connection,
+  ExpiredTokenError,
+  InvalidTokenError,
   MissingCredentialsError,
+  SessionEndedError,
   Synnax,
   type SynnaxParams,
 } from "@synnaxlabs/client";
@@ -117,10 +120,18 @@ const addClockSkewStatus = (
 const reasonOf = (status: connection.Status): connection.Reason | undefined =>
   status.variant === "error" ? status.details.reason : undefined;
 
-// A client with nothing to log in with, such as a first visit with no session cookie,
-// is logged out. The login surface shows that state, so it is not a failure to report.
+const LOGGED_OUT_ERRORS = [
+  MissingCredentialsError,
+  InvalidTokenError,
+  ExpiredTokenError,
+  SessionEndedError,
+];
+
+// A client with no session, or with one that ended, is logged out. The login surface
+// shows that state, so it is not a failure to report.
 const loggedOut = (status: connection.Status): boolean =>
-  reasonOf(status) === "auth" && MissingCredentialsError.matches(status.details.error);
+  reasonOf(status) === "auth" &&
+  LOGGED_OUT_ERRORS.some((e) => e.matches(status.details.error));
 
 interface TestProviderProps extends PropsWithChildren {
   client: Synnax | null;
