@@ -30,9 +30,10 @@ script reads:
 A workflow that runs once a day posts each failure, since each failure starts a streak.
 A failure post names the failed jobs.
 
-The digest of triage_failures.py lists the failures of the workflows in DIGESTED, so a
-failed run of one posts here only when the digest would leave the run out: when it only
-had infra faults, known flakes, or failures that a digest just posted.
+The digest of triage_failures.py decides which failures of the workflows in DIGESTED a
+person sees. So a failed run of one posts here only when the digest cannot tell: when
+only infra faults, such as job timeouts, stopped the run, when it ended too late for a
+sweep, or when it cannot be read.
 
 When a later attempt of a run decides, the newest earlier attempt that passed or failed
 stands just before it. So a later attempt that passes after a failed attempt posts the
@@ -227,24 +228,16 @@ def message(api: Api, repo: str, run: dict[str, Any]) -> str:
 
 
 def digested(api: Api, repo: str, run: dict[str, Any]) -> bool:
-    """Returns True if the next digest of triage_failures.py lists a failure of the run.
-    It sorts the run as a dry run of that script does, and changes nothing."""
-    ended = datetime.fromisoformat(run["updated_at"])
-    if ended - parse(run).created >= triage_failures.CREATED:
+    """Returns True if triage_failures.py reads the run and finds a failure that is not
+    an infra fault. Its digest decides whether that failure posts."""
+    age = datetime.fromisoformat(run["updated_at"]) - parse(run).created
+    if age >= triage_failures.CREATED:
         # A sweep does not look for a run this old.
         return False
-    flakes = Path(__file__).resolve().parents[1] / "flakes.json"
     sweeper = triage_failures.Sweep(
-        api=api,
-        write=api,
-        repo=repo,
-        flakes=json.loads(flakes.read_text()),
-        dry_run=True,
+        api=api, write=api, repo=repo, flakes=[], dry_run=True
     )
-    # An empty window, so the sweep reads only this run.
-    result = triage_failures.sweep(sweeper, ended, ended, {run["id"]: 0})
-    triage_failures.repeats(result, triage_failures.posted(api, repo), ended)
-    return triage_failures.digest(result, ended, "") is not None
+    return any(f.category != "infra" for f in sweeper.sort(run))
 
 
 def post(api: Api, repo: str, run: dict[str, Any]) -> str:
