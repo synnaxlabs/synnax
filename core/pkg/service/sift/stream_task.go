@@ -68,6 +68,9 @@ type streamTask struct {
 	factoryCfg FactoryConfig
 	task       task.Task
 	cfg        StreamConfig
+	// engine sends the data of the current run. Open sets it, and the Runner never ends
+	// a run during Open.
+	engine *ingest.Engine
 }
 
 func newStreamTask(
@@ -84,6 +87,7 @@ func newStreamTask(
 		Instrumentation: factoryCfg.Instrumentation,
 		Task:            t,
 		Open:            st.open,
+		EndRun:          func() { st.engine.Stop() },
 	})
 	if err != nil {
 		return nil, err
@@ -91,7 +95,9 @@ func newStreamTask(
 	return st, nil
 }
 
-func (t *streamTask) open(ctx context.Context) (driver.Run, error) {
+func (t *streamTask) open(
+	ctx context.Context,
+) (run func(context.Context) error, err error) {
 	// Data written once the task reports that it started must reach Sift.
 	start := telem.Now()
 	env, err := retrieveEnvironment(ctx, t.factoryCfg, *t.cfg.Device, t.task.Rack)
@@ -127,7 +133,7 @@ func (t *streamTask) open(ctx context.Context) (driver.Run, error) {
 		closeConn()
 		return nil, err
 	}
-	runs.engine = e
+	runs.engine, t.engine = e, e
 	saved, behind := p.from()
 	from := make(ingest.Positions)
 	for _, index := range e.Indexes() {
@@ -137,9 +143,9 @@ func (t *streamTask) open(ctx context.Context) (driver.Run, error) {
 		}
 	}
 	p.begin(ctx, from)
-	return func(ctx, runCtx context.Context) error {
+	return func(ctx context.Context) error {
 		defer closeConn()
-		return t.stream(ctx, runCtx, runs, from, behind)
+		return t.stream(ctx, runs, from, behind)
 	}, nil
 }
 
@@ -175,16 +181,15 @@ func (t *streamTask) newEngine(
 }
 
 // stream sends the channels of the task to Sift from the positions in from, and syncs
-// runs when the task has labels, until runCtx ends or either fails. It confirms what
-// it sent on ctx.
+// runs when the task has labels, until the engine stops, ctx ends, or either fails.
 func (t *streamTask) stream(
-	ctx, runCtx context.Context,
+	ctx context.Context,
 	runs *runSync,
 	from ingest.Positions,
 	behind ingest.ChannelPositions,
 ) error {
-	sCtx, cancel := signal.WithCancel(
-		runCtx,
+	runsCtx, cancel := signal.WithCancel(
+		ctx,
 		signal.WithInstrumentation(t.factoryCfg.Instrumentation),
 	)
 	defer cancel()
@@ -194,12 +199,19 @@ func (t *streamTask) stream(
 		disconnectLabels := t.factoryCfg.Label.Actions().OnChange(runs.observeLabel)
 		defer disconnectLabels()
 		runs.signal()
-		sCtx.Go(runs.run, signal.RecoverWithErrOnPanic(), signal.CancelOnFail())
+		runsCtx.Go(func(ctx context.Context) error {
+			// The stream cannot go on without its runs, and still confirms what it
+			// sent.
+			defer runs.engine.Stop()
+			return runs.run(ctx)
+		}, signal.RecoverWithErrOnPanic())
 	}
-	sCtx.Go(func(runCtx context.Context) error {
-		return runs.engine.Stream(ctx, runCtx, from, behind)
-	}, signal.RecoverWithErrOnPanic(), signal.CancelOnFail())
-	return errors.Skip(sCtx.Wait(), context.Canceled)
+	err := runs.engine.Stream(ctx, from, behind)
+	cancel()
+	return errors.Combine(
+		errors.Skip(runsCtx.Wait(), context.Canceled),
+		errors.Skip(err, context.Canceled),
+	)
 }
 
 // loadProgress reads the progress status of the task. A task without one starts at
@@ -320,7 +332,6 @@ func (p *progress) write(ctx context.Context) {
 		p.asset,
 	)
 	p.status.Time = telem.Now()
-	ctx = context.WithoutCancel(ctx)
 	if err := p.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
 		// Transactions run one at a time, so no delete of the task lands between the
 		// check and the set. The factory deletes a status saved before the delete.

@@ -11,6 +11,7 @@ package sift_test
 
 import (
 	"context"
+	"sync"
 	"time"
 	"uuid"
 
@@ -31,6 +32,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/sift/fake"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
+	"github.com/synnaxlabs/x/lifetime"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -136,6 +138,67 @@ var _ = Describe("Stream task", func() {
 		send(ctx, 2)
 		start(ctx, streamConfig())
 		Eventually(values).Should(HaveExactElements(1.0, 2.0))
+	})
+
+	It("Should save what Sift confirms while the Driver stops", func(ctx SpecContext) {
+		cfg := factoryConfig()
+		// Only the stop makes Sift confirm.
+		cfg.CheckpointInterval = telem.Hour
+		f = MustOpen(sift.OpenFactory(cfg))
+		t = task.Task{
+			Key:    uuid.New(),
+			Rack:   rackSvc.EmbeddedKey,
+			Name:   "driver stop",
+			Type:   sift.StreamTaskType,
+			Config: toJSON(streamConfig()),
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return taskSvc.NewWriter(tx).Create(ctx, &t)
+		})).To(Succeed())
+		d := MustOpen(driver.Open(ctx, driver.Config{
+			DB:        db,
+			Rack:      rackSvc,
+			RackKey:   rackSvc.EmbeddedKey,
+			Task:      taskSvc,
+			Framer:    framerSvc,
+			Channel:   channelSvc,
+			Status:    statusSvc,
+			Factories: []driver.Factory{f},
+			HostKey:   1,
+		}))
+		DeferCleanup(func(ctx SpecContext) {
+			var tasks []task.Task
+			Expect(taskSvc.NewRetrieve().
+				Where(task.MatchRacks(rackSvc.EmbeddedKey)).
+				Entries(&tasks).
+				Exec(ctx, db)).To(Succeed())
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				for _, t := range tasks {
+					if err := taskSvc.NewWriter(tx).
+						Delete(ctx, t.Key, true); err != nil {
+						return err
+					}
+				}
+				return nil
+			})).To(Succeed())
+		})
+		// The lifetimes nest as in the Core.
+		lifetimes := lifetime.NewStack()
+		tasksLife := lifetimes.Go(ctx, "driver tasks", d.RunTasks, nil)
+		lifetimes.Go(tasksLife, "driver", d.Run, d.StopTasks)
+		stop := sync.OnceValue(func() error { return lifetimes.Stop(ctx) })
+		defer func() { Expect(stop()).To(Succeed()) }()
+		Eventually(taskStatus).WithArguments(ctx, t).
+			Should(HaveField("Message", "Started task"))
+		stamp := telem.Now()
+		write(ctx, idx, ch, []telem.TimeStamp{stamp}, telem.NewSeriesV(1.0))
+		Eventually(server.Received).Should(Equal(1))
+		Expect(values()).To(BeEmpty())
+		Expect(stop()).To(Succeed())
+		Expect(values()).To(HaveExactElements(1.0))
+		Expect(progressOf(ctx)).To(HaveField("Details.Positions", HaveExactElements(
+			SatisfyAll(HaveField("Index", idx.Key()), HaveField("Time", stamp+1)),
+		)))
 	})
 
 	It("Should start again at the current time when its progress is deleted",

@@ -47,13 +47,16 @@ type RunnerConfig struct {
 	// [REQUIRED]
 	Task task.Task
 	// Open acquires what a run needs and returns the run, which owns it. The run blocks
-	// until runCtx ends or the run fails, and releases what Open acquired before it
-	// returns. A stop ends runCtx. Ctx is the parent of runCtx and outlives a stop, so
-	// the run can confirm or save what it did on ctx. The error of Open answers the
-	// start command.
+	// until ctx is cancelled or the run fails, and releases what Open acquired before
+	// it returns. The error of Open answers the start command.
 	//
 	// [REQUIRED]
-	Open func(ctx context.Context) (run Run, err error)
+	Open func(ctx context.Context) (run func(ctx context.Context) error, err error)
+	// EndRun asks the current run to finish its work and return. A stop calls it and
+	// leaves the ctx of the run live. It must not block, and never runs during Open.
+	//
+	// [OPTIONAL] - By default, a stop ends the ctx of the run.
+	EndRun func()
 	// FaultGuard checks each panic that the runner recovers from a run.
 	//
 	// [OPTIONAL]
@@ -69,6 +72,7 @@ func (c RunnerConfig) Override(other RunnerConfig) RunnerConfig {
 	c.Status = override.Nil(c.Status, other.Status)
 	c.Channel = override.Nil(c.Channel, other.Channel)
 	c.Open = override.Nil(c.Open, other.Open)
+	c.EndRun = override.Nil(c.EndRun, other.EndRun)
 	c.FaultGuard.OS = override.String(c.FaultGuard.OS, other.FaultGuard.OS)
 	c.FaultGuard.Exit = override.Nil(c.FaultGuard.Exit, other.FaultGuard.Exit)
 	if other.Task.Key != uuid.Nil() {
@@ -121,12 +125,9 @@ type Runner struct {
 
 var _ Task = (*Runner)(nil)
 
-// Run is a run that RunnerConfig.Open returns.
-type Run func(ctx, runCtx context.Context) error
-
 // activeRun is a run that a start opened.
 type activeRun struct {
-	run Run
+	run func(ctx context.Context) error
 	// stopped is true once a stop ends the run.
 	stopped bool
 	// cancel cancels the ctx of run once Run claims it.
@@ -194,7 +195,7 @@ func (r *Runner) Run(ctx context.Context) error {
 			r.handoff.closed = true
 			r.handoff.Unlock()
 			if a, runCtx := r.claim(ctx); a != nil {
-				r.execute(ctx, runCtx, a)
+				r.execute(runCtx, a)
 			}
 			return nil
 		case <-r.started:
@@ -203,7 +204,7 @@ func (r *Runner) Run(ctx context.Context) error {
 		if a == nil {
 			continue
 		}
-		r.execute(ctx, runCtx, a)
+		r.execute(runCtx, a)
 		if ctx.Err() == nil {
 			r.end(ctx, a)
 		}
@@ -228,11 +229,11 @@ func (r *Runner) claim(ctx context.Context) (*activeRun, context.Context) {
 	return a, runCtx
 }
 
-// execute runs a on ctx and runCtx and records its error. A run that runCtx cancels
-// returns no error.
-func (r *Runner) execute(ctx, runCtx context.Context, a *activeRun) {
-	err := r.runRecovered(ctx, runCtx, a.run)
-	if runCtx.Err() != nil {
+// execute runs a on ctx and records its error. A run that ctx cancels returns no
+// error.
+func (r *Runner) execute(ctx context.Context, a *activeRun) {
+	err := r.runRecovered(ctx, a.run)
+	if ctx.Err() != nil {
 		err = errors.Skip(err, context.Canceled)
 	}
 	a.err = err
@@ -264,12 +265,17 @@ func (r *Runner) Stop(ctx context.Context) error {
 	}
 }
 
-// halt cancels a, which the caller released. Run then closes the done of a.
+// halt ends a, which the caller released. Run then closes the done of a.
 func (r *Runner) halt(a *activeRun) {
 	r.handoff.Lock()
 	defer r.handoff.Unlock()
 	a.stopped = true
-	if a.cancel != nil {
+	switch {
+	case a.cancel == nil:
+		// The claim of a ends its ctx.
+	case r.cfg.EndRun != nil:
+		r.cfg.EndRun()
+	default:
 		a.cancel(errRunStopped)
 	}
 }
@@ -384,14 +390,17 @@ func (r *Runner) start(ctx context.Context, cmdKey string) (err, answerErr error
 
 // runEnded runs run on an ended child of ctx, so that it releases what Open acquired,
 // and returns its error.
-func (r *Runner) runEnded(ctx context.Context, run Run) error {
+func (r *Runner) runEnded(ctx context.Context, run func(context.Context) error) error {
 	runCtx, cancel := context.WithCancelCause(ctx)
 	cancel(errRunStopped)
-	return errors.Skip(r.runRecovered(ctx, runCtx, run), context.Canceled)
+	return errors.Skip(r.runRecovered(runCtx, run), context.Canceled)
 }
 
 // runRecovered returns the error of run, or an error for its panic.
-func (r *Runner) runRecovered(ctx, runCtx context.Context, run Run) (err error) {
+func (r *Runner) runRecovered(
+	ctx context.Context,
+	run func(context.Context) error,
+) (err error) {
 	defer func() {
 		p := recover()
 		if p == nil {
@@ -405,7 +414,7 @@ func (r *Runner) runRecovered(ctx, runCtx context.Context, run Run) (err error) 
 			err = errors.Newf("task panicked: %v", p)
 		}
 	}()
-	return run(ctx, runCtx)
+	return run(ctx)
 }
 
 // stop ends the current run and returns its error, and the error of the status write

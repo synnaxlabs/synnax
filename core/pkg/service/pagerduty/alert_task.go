@@ -110,7 +110,7 @@ func resolveRoutingKey(
 
 // open reads the routing key once, so a run keeps the key it started with when the
 // saved config or the secret's value changes.
-func (t *alertTask) open(ctx context.Context) (driver.Run, error) {
+func (t *alertTask) open(ctx context.Context) (func(context.Context) error, error) {
 	routingKey, err := resolveRoutingKey(
 		ctx,
 		t.factoryCfg.DB,
@@ -149,7 +149,7 @@ func (t *alertTask) open(ctx context.Context) (driver.Run, error) {
 		default:
 		}
 	})
-	return func(_, ctx context.Context) error {
+	return func(ctx context.Context) error {
 		defer disconnect()
 		for {
 			select {
