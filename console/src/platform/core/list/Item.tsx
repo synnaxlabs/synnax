@@ -22,6 +22,7 @@ import { primitive } from "@synnaxlabs/x";
 import { type DragEvent, memo, type ReactElement, useState } from "react";
 
 import { Connection } from "@/platform/connection";
+import { ProxyReason } from "@/platform/core/ProxyReason";
 import { CSS } from "@/platform/css";
 import { Version } from "@/platform/version";
 import { Session } from "@/session";
@@ -70,7 +71,12 @@ const Base = ({ item, loading, ...rest }: ListItemProps): ReactElement | null =>
     dispatch(Session.Core.rename({ key: item.key, name: value }));
     return true;
   };
-  const status = Synnax.useCheckConnection(Session.Core.reachParamsOf(item));
+  const reason = Session.Core.proxyReasonOf(item.cnsa2);
+  const stopped = Session.Core.proxyStatusOf(item.cnsa2);
+  const checked = Synnax.useCheckConnection(
+    stopped == null ? Session.Core.reachParamsOf(item) : null,
+  );
+  const status = stopped ?? checked;
   let statusVariant = status?.variant ?? "disabled";
   let statusMessage =
     status == null ? Connection.VARIANT_LABELS.disabled : Connection.label(status);
@@ -108,10 +114,16 @@ const Base = ({ item, loading, ...rest }: ListItemProps): ReactElement | null =>
         <Tooltip.Dialog>
           <Flex.Box y gap="tiny">
             <Text.Text level="h5">{status?.message}</Text.Text>
-            {primitive.isNonZero(status?.description) && (
-              <Text.Text level="small" color={9}>
-                {status.description}
+            {reason != null ? (
+              <Text.Text level="small" color={9} flow>
+                <ProxyReason parts={reason} />
               </Text.Text>
+            ) : (
+              primitive.isNonZero(status?.description) && (
+                <Status.Description level="small" color={9}>
+                  {status.description}
+                </Status.Description>
+              )
             )}
           </Flex.Box>
           <Status.Summary variant={statusVariant} message={statusMessage} />

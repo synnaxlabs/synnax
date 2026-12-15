@@ -13,7 +13,6 @@ import {
   type CrudeTimeRange,
   deep,
   type destructor,
-  filter,
   type Series,
   TimeRange,
 } from "@synnaxlabs/x";
@@ -221,10 +220,7 @@ const retrieveMultiParamsZ = z.union([
   TimeRange.z.transform((overlaps): RetrieveMultipleParams => ({
     where: { overlaps },
   })),
-  filter.requestInputZ(
-    retrieveRequestZ,
-    retrieveInputZ(retrieveRequestZ.omit({ where: true }).shape),
-  ),
+  util.requestInputZ(retrieveRequestZ, retrieveInputZ),
 ]);
 
 type OneParams = query.OneInput<typeof retrieveMultiParamsZ>;

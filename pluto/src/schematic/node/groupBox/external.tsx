@@ -16,6 +16,10 @@ import type { Spec } from "@/schematic/node/spec";
 
 export * from "@/schematic/node/groupBox/config";
 export * from "@/schematic/node/groupBox/context";
+export * from "@/schematic/node/groupBox/mark";
+export * from "@/schematic/node/groupBox/outline";
+export * from "@/schematic/node/groupBox/trace";
+export * from "@/schematic/node/groupBox/WallFields";
 
 const Preview = (): ReactElement => <div />;
 
@@ -26,5 +30,8 @@ export const spec: Spec<typeof VARIANT, Config> = {
   Node: Symbol,
   Preview,
   zIndex: -1,
+  // A container draws its face on the canvas at its position.
+  needsPosition: true,
   routing: "through",
+  labelInside: true,
 };

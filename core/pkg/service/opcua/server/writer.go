@@ -57,7 +57,7 @@ func prepare(s *Server) error {
 	if err := s.Validate(); err != nil {
 		return err
 	}
-	v := validate.New("Server")
+	v := validate.New()
 	v.Ternary(
 		"connection.endpoint",
 		!validIPv6Host(s.Connection.Endpoint),
@@ -231,7 +231,7 @@ func (w Writer) checkPrivateKeys(ctx context.Context, s Server) error {
 	if c, ok := securedChannel(s.Connection); ok && c.ClientCertificate != nil {
 		keys["connection.security.client_certificate"] = *c.ClientCertificate
 	}
-	v := validate.New("Server")
+	v := validate.New()
 	for path, key := range keys {
 		var c certificate.Certificate
 		if err := w.certs.NewRetrieve().

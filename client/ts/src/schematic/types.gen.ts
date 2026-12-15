@@ -61,6 +61,13 @@ export interface PageTypeZ extends PageTypeZSchema {}
 export const pageTypeZ: PageTypeZ = pageTypeZSchema;
 export type PageType = z.infer<typeof pageTypeZ>;
 
+export const WALL_KINDS = ["sealed", "shield", "enclosure", "scope"] as const;
+const wallKindZSchema = z.enum(WALL_KINDS);
+type WallKindZSchema = typeof wallKindZSchema;
+export interface WallKindZ extends WallKindZSchema {}
+export const wallKindZ: WallKindZ = wallKindZSchema;
+export type WallKind = z.infer<typeof wallKindZ>;
+
 export const ORDER_FIELDS = ["name"] as const;
 const orderFieldZSchema = z.enum(ORDER_FIELDS);
 type OrderFieldZSchema = typeof orderFieldZSchema;
@@ -291,6 +298,19 @@ export interface NozzleZ extends NozzleZSchema {}
 /** Nozzle is a short pipe in the wall of a tank, where a pipe connects. */
 export const nozzleZ: NozzleZ = nozzleZSchema;
 export interface Nozzle extends z.infer<typeof nozzleZ> {}
+const wallZSchema = z.object({
+  /** kind is what the wall is, which sets the mark where a line crosses it. */
+  kind: wallKindZ,
+  /** outline is the symbol that draws the wall around the container. */
+  outline: symbol.refZ,
+  /** dimensions is the size of the container in pixels. */
+  dimensions: spatial.dimensionsZ,
+});
+type WallZSchema = typeof wallZSchema;
+export interface WallZ extends WallZSchema {}
+/** Wall is the wall of a container: a group box that holds parts inside it. */
+export const wallZ: WallZ = wallZSchema;
+export interface Wall extends z.infer<typeof wallZ> {}
 const orderZSchema = /* @__PURE__ */ filter.orderZ(orderFieldZ);
 type OrderZSchema = typeof orderZSchema;
 export interface OrderZ extends OrderZSchema {}
@@ -975,6 +995,11 @@ const groupBoxNodeConfigZSchema = z.object({
   variant: z.literal("group_box"),
   /** name is the name of the group. Empty shows the default name. */
   name: z.string().default(""),
+  /**
+   * wall is the wall that makes the group a container of a fixed size. Absent, the box
+   * fits its members.
+   */
+  wall: wallZ.optional(),
 });
 type GroupBoxNodeConfigZSchema = typeof groupBoxNodeConfigZSchema;
 export interface GroupBoxNodeConfigZ extends GroupBoxNodeConfigZSchema {}

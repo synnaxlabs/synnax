@@ -934,6 +934,17 @@ class TestModbusBindings:
         ).write_bindings(client._transport.unary)
         assert client.modbus.servers.retrieve(modbus_server).reads == []
 
+    def test_read_of_missing_channel(
+        self, client: sy.Synnax, modbus_server: sy.modbus.server.Key
+    ) -> None:
+        """Should raise a NotFoundError when a read channel does not exist."""
+        task = sy.modbus.ReadTask(
+            device=modbus_server,
+            channels=[sy.modbus.CoilReadChannel(channel=999_999_999, address=1)],
+        )
+        with pytest.raises(sy.NotFoundError):
+            task.write_bindings(client._transport.unary)
+
 
 @pytest.mark.modbus
 class TestModbusServerResource:

@@ -41,11 +41,10 @@ import (
 	"go.uber.org/zap"
 )
 
-// OnRename is invoked by the LSP after it computes the source-text edits of a rename,
-// when there is at least one. It lets the caller propagate the rename to the resource
-// the symbol refers to (e.g., the underlying Synnax channel).
-// Returning an error aborts the rename and surfaces the error to the client. Callbacks
-// should return nil for symbols they do not handle.
+// OnRename renames the resource that a symbol refers to, such as a Synnax channel. The
+// LSP calls it after it computes the text edits of a rename. Returning an error aborts
+// the rename and surfaces the error to the client. Callbacks should return nil for
+// symbols they do not handle.
 type OnRename func(_ context.Context, _ *symbol.Symbol, oldName, newName string) error
 
 // Check checks an analysis of a document that has no errors. It runs after the analysis
@@ -76,9 +75,8 @@ type Config struct {
 	//
 	// [OPTIONAL]
 	AllowDashedNames bool
-	// OnRename is invoked after the text edits of each rename, so the caller can rename
-	// the resource that the symbol refers to (e.g., a channel). When nil, a rename
-	// changes only the source text.
+	// OnRename is called on each channel rename, and on each other rename that has text
+	// edits. When nil, a rename changes only the source text.
 	//
 	// [OPTIONAL]
 	OnRename OnRename
@@ -144,7 +142,7 @@ func (c Config) Override(other Config) Config {
 
 // Validate implements config.Config.
 func (c Config) Validate() error {
-	v := validate.New("arc.lsp")
+	v := validate.New()
 	v.NotNil("new_root", c.NewRoot)
 	return v.Error()
 }
@@ -654,7 +652,7 @@ func (s *Server) analyzeFunctionBlock(
 	t, parseDiag := parser.ParseBody(content, cfg)
 	if parseDiag != nil {
 		docDiag := *parser.UnwrapDiagnostics(parseDiag, content)
-		return translateDiagnostics(docDiag), ir.IR{}, nil
+		return translateDiagnostics(docDiag), ir.IR{}, docDiag
 	}
 	root, check, err := s.documentRoot(ctx, docURI)
 	if err != nil {
@@ -684,7 +682,7 @@ func (s *Server) analyzeProgram(
 ) ([]protocol.Diagnostic, ir.IR, diagnostics.Diagnostics) {
 	t, diag := text.Parse(text.Text{Raw: content}, cfg)
 	if diag != nil {
-		return translateDiagnostics(*diag), ir.IR{}, nil
+		return translateDiagnostics(*diag), ir.IR{}, *diag
 	}
 	root, check, err := s.documentRoot(ctx, docURI)
 	if err != nil {

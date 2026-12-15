@@ -27,7 +27,8 @@ type SessionKey = uuid.UUID
 type Session struct {
 	// Key is the unique identifier for this session.
 	Key SessionKey `json:"key" msgpack:"key"`
-	// Hash is the SHA-256 hash of the secret in the session's token.
+	// Hash is the hash of the secret in the session's token: a tag byte and the SHA-384
+	// hash, or the untagged SHA-256 hash that an earlier release stored.
 	Hash []byte `json:"-" msgpack:"-"`
 	// Subject is the user or rack that logged in.
 	Subject resource.ID `json:"subject" msgpack:"subject"`

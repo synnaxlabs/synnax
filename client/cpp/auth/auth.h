@@ -53,6 +53,8 @@ inline const x::errors::Error ERR_INVALID_CREDENTIALS = ERR.sub("invalid-credent
 inline const x::errors::Error ERR_ACCESS_DENIED = ERR.sub("access_denied");
 /// @brief errors after which a request logs in again and retries.
 const std::vector RETRY_ON_ERRORS = {ERR_INVALID_TOKEN, ERR_EXPIRED_TOKEN};
+/// @brief the most times a request logs in again after a token error.
+constexpr int MAX_RETRIES = 3;
 /// @brief errors meaning the Core no longer holds the session.
 const std::vector ENDED_ERRORS = {
     ERR_INVALID_TOKEN,
@@ -272,10 +274,10 @@ public:
         return this->session;
     }
 
-    /// @brief ends the given sessions. Unknown keys are ignored. Returns an
-    /// access-denied error when the client may not end another subject's sessions.
-    /// Ending the client's own session forgets it, and a later request logs in again.
-    x::errors::Error delete_sessions(const std::vector<SessionKey> &keys) {
+    /// @brief deprecated: use Synnax::sessions.del. Removed in 0.64. Ends the given
+    /// sessions. Ending the client's own session forgets it.
+    [[deprecated("Use Synnax::sessions.del. Removed in 0.64.")]] x::errors::Error
+    delete_sessions(const std::vector<SessionKey> &keys) {
         if (!this->authenticated)
             if (const auto err = this->log_in({}, nullptr, true)) return err;
         const auto sent = this->current_token();
@@ -311,6 +313,12 @@ public:
     /// Synnax Core are appropriately authenticated.
     std::pair<freighter::Context, x::errors::Error>
     operator()(freighter::Context context, freighter::Next &next) override {
+        return this->attempt(context, next, 0);
+    }
+
+private:
+    std::pair<freighter::Context, x::errors::Error>
+    attempt(freighter::Context context, freighter::Next &next, const int retries) {
         if (!this->authenticated)
             if (const auto err = this->log_in(context.deadline, context.canceler, true))
                 return {context, err};
@@ -323,9 +331,9 @@ public:
             this->forget(sent);
             return {res_ctx, err};
         }
-        if (err.matches(RETRY_ON_ERRORS)) {
+        if (err.matches(RETRY_ON_ERRORS) && retries < MAX_RETRIES) {
             this->forget(sent);
-            return this->operator()(context, next);
+            return this->attempt(context, next, retries + 1);
         }
         return {res_ctx, err};
     }

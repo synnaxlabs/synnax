@@ -37,16 +37,16 @@ void expect_coil_set(const Client &client) {
 /// @brief it should serve a new client after an earlier client disconnects.
 TEST(Slave, ServesNewClientAfterClientDisconnects) {
     SlaveConfig config;
-    config.port = 1560;
+    config.port = 0;
     config.coils[0] = 1;
     Slave slave(config);
     ASSERT_NIL(slave.start());
 
-    auto first = connect(config.port);
+    auto first = connect(slave.port());
     expect_coil_set(first);
     modbus_close(first.get());
 
-    const auto second = connect(config.port);
+    const auto second = connect(slave.port());
     expect_coil_set(second);
     modbus_close(second.get());
 }
@@ -54,12 +54,12 @@ TEST(Slave, ServesNewClientAfterClientDisconnects) {
 /// @brief it should listen on the same port again after a stop.
 TEST(Slave, RestartsOnTheSamePortAfterStop) {
     SlaveConfig config;
-    config.port = 1561;
     config.coils[0] = 1;
-    Slave slave(config);
-    ASSERT_NIL(slave.start());
-    slave.stop();
-    ASSERT_NIL(slave.start());
+    const auto slave = ASSERT_NIL_P(start_restartable(config));
+    EXPECT_EQ(slave->port(), config.port);
+    EXPECT_LT(config.port, EPHEMERAL_PORT_START);
+    slave->stop();
+    ASSERT_NIL(slave->start());
 
     const auto client = connect(config.port);
     expect_coil_set(client);

@@ -60,7 +60,7 @@ func (c LayerConfig) Override(other LayerConfig) LayerConfig {
 
 // Validate implements config.Config.
 func (c LayerConfig) Validate() error {
-	v := validate.New("distribution")
+	v := validate.New()
 	v.NotNil("storage", c.Storage)
 	if c.Storage != nil {
 		v.NotNil("storage.gorp", c.Storage.Gorp)

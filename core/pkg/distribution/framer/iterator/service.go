@@ -59,7 +59,7 @@ type Config struct {
 // Validate ensures that Keys is non-empty and contains no free channels, which cannot
 // be iterated over as they have no underlying storage.
 func (cfg Config) Validate() error {
-	v := validate.New("distribution.framer.iterator")
+	v := validate.New()
 	if v.NotEmptySlice("keys", cfg.Keys) {
 		return v.Error()
 	}
@@ -99,7 +99,7 @@ func (cfg ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (cfg ServiceConfig) Validate() error {
-	v := validate.New("distribution.framer.iterator")
+	v := validate.New()
 	v.NotNil("ts", cfg.TS)
 	return v.Error()
 }

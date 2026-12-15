@@ -21,7 +21,6 @@ import (
 	"github.com/synnaxlabs/x/set"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/hookkv"
-	"github.com/synnaxlabs/x/testutil/memkv"
 )
 
 // bkGroup is deleted with any of its calcs.
@@ -91,7 +90,7 @@ var _ = Describe("PlanDelete breaker", func() {
 		inliners *gorp.Table[string, *bkInliner]
 		open     = func(ctx SpecContext, opts ...gorp.Option) {
 			GinkgoHelper()
-			hooked = hookkv.Wrap(memkv.New())
+			hooked = hookkv.New()
 			db = DeferClose(gorp.Wrap(
 				hooked,
 				append(opts, gorp.WithCodec(msgpack.Codec))...,
