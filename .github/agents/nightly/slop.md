@@ -95,11 +95,11 @@ new boundary between packages. Copies of the same code belong to the duplication
 Batch the code fixes and the comment cuts of one package or top-level directory in one
 PR. Put the comment cuts of a directory with no code fix in `not_reached`, and go on
 with the code. Open at most one comment-only PR from them, with the cuts of several
-packages together ("Batches" above), as the last PR of the run: when one PR is left
-under the cap, or when your time for new candidates ends. Work the "Start here" entries
-of one top-level directory together before you go on to the next one. In the PR body,
-say for each code fix what made the old code more than it needed and why the behavior is
-the same. A comment-only PR is `review/bot`.
+packages together ("Batches" above), as the last PR of the run: start it when one PR is
+left under the cap, or when 90 minutes are left, whichever comes first. Work the "Start
+here" entries of one top-level directory together before you go on to the next one. In
+the PR body, say for each code fix what made the old code more than it needed and why
+the behavior is the same. A comment-only PR is `review/bot`.
 
 In the report, say for each directory which files you read in full. "Read the comments"
 is not a review of a directory.
