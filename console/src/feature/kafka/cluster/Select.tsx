@@ -11,7 +11,6 @@ import "@/feature/kafka/cluster/Select.css";
 
 import { kafka } from "@synnaxlabs/client";
 import { Location } from "@synnaxlabs/pluto";
-import type { net } from "@synnaxlabs/x";
 import type { FC, ReactElement } from "react";
 
 import { NETWORK, useConnectModal } from "@/feature/kafka/cluster/Connect";
@@ -19,9 +18,6 @@ import { use, useMultiple } from "@/feature/kafka/cluster/queries";
 import { Device } from "@/platform/device";
 
 const EMPTY_CONTENT = "No Kafka clusters connected";
-
-const brokerLabel = ({ host, port }: net.Address): string =>
-  port == null ? host : `${host}:${port}`;
 
 const SelectList = Device.createTypedList<
   kafka.cluster.RetrieveRequest,
@@ -35,7 +31,9 @@ const SelectList = Device.createTypedList<
   block: "kafka-cluster-select",
   detail: ({ brokers }) => (
     <Location.Location
-      value={brokers.map(brokerLabel).join(", ")}
+      value={brokers
+        .map(({ host, port }) => Device.formatAddress(host, port))
+        .join(", ")}
       format={NETWORK.location}
     />
   ),

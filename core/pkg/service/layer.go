@@ -441,6 +441,7 @@ func (l *Layer) Run(ctx context.Context) error {
 	g, ctx := errgroup.WithContext(ctx)
 	g.Go(func() error { return l.Signals.Run(ctx) })
 	g.Go(func() error { return l.Auth.Run(ctx) })
+	g.Go(func() error { return l.OIDC.Run(ctx) })
 	g.Go(func() error { return l.Idempotency.Run(ctx) })
 	g.Go(func() error { return l.License.Run(ctx) })
 	g.Go(func() error { return l.Certificate.Run(ctx) })
@@ -1175,14 +1176,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	if l.Device, err = device.OpenService(ctx, device.ServiceConfig{
 		Instrumentation: cfg.Child("device"),
 		DB:              cfg.Distribution.DB,
-		Signals:         l.Signals,
 		Status:          l.Status,
-		Rack:            l.Rack,
-		References: []gorp.Reference[device.Key, device.Device]{
-			sift.APIKeyReference(l.Secret),
-			opcua.PasswordReference(l.Secret),
-			opcua.CertificateReference(l.Certificate),
-		},
 	}); !ok(err, l.Device) {
 		return nil, err
 	}
@@ -1454,7 +1448,6 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			resource.TypeCertificate:     l.Certificate.Resources(),
 			resource.TypeChannel:         l.Channel.Resources(),
 			resource.TypeColor:           l.Color.Resources(),
-			resource.TypeDevice:          l.Device.Resources(),
 			resource.TypeEnumeration:     l.Enumeration.Resources(),
 			resource.TypeEtherCATMaster:  l.EtherCAT.Masters.Resources(),
 			resource.TypeEtherCATSlave:   l.EtherCAT.Slaves.Resources(),

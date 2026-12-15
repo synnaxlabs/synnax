@@ -82,7 +82,7 @@ describe("Symbol form", () => {
 
   const render = async (
     config: Partial<schematic.SymbolNodeConfig>,
-    tab: "telemetry" | "control" | "style" = "telemetry",
+    tab: "telemetry" | "control" | "style" | "label" = "telemetry",
   ) =>
     await renderFormSuspended(
       <Form tab={tab} onTabChange={vi.fn()} />,
@@ -90,6 +90,22 @@ describe("Symbol form", () => {
       schematic.symbolNodeConfigZ,
       wrapper,
     );
+
+  it.each([
+    ["an instrument bubble", "instrument_bubble", true],
+    ["a valve", "gate_valve", false],
+  ] as const)(
+    "should offer Center for the label of %s only when it holds its label inside",
+    async (_, name, center) => {
+      const { container } = await render({ spec: { type: "builtin", name } }, "label");
+      await waitFor(() =>
+        expect(
+          container.querySelector(".pluto-select-orientation__inner"),
+        ).not.toBeNull(),
+      );
+      expect(container.querySelector(".pluto--show-outer-center") != null).toBe(center);
+    },
+  );
 
   describe("sources", () => {
     it("should add a binding on the first pick of a Local source", async () => {
