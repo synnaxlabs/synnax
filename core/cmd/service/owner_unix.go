@@ -36,18 +36,18 @@ import (
 // only root can change dir and the directories in it.
 //
 // When root runs the command, AsOwner returns an error and does not run f if a user
-// other than root can change a directory of root on the way to dir, if a user other
-// than root and the user of dir owns dir, or if root owns dir and another user can
-// change a directory in it.
+// other than root can change a directory of root on the way to dir, dir, or a directory
+// in it, or if a user other than root and the user of dir owns one of them. The
+// directories of the user of dir are its own to share.
 //
 // On Linux, the access ACL and the default ACL of a directory count with its mode bits.
 // On other systems, only the mode bits count.
 //
 // On Linux, AsOwner switches the real and effective ids, so a process that f starts
 // also runs as that user. It returns an error and does not run f when a thread of the
-// process holds an ambient capability, which such a process would keep. On macOS and
-// other systems, it switches only the effective ids, and a process that f starts keeps
-// root as its real user.
+// process holds an ambient capability, which such a process would keep, or when a
+// thread keeps a capability after the switch. On macOS and other systems, it switches
+// only the effective ids, and a process that f starts keeps root as its real user.
 //
 // The whole process is that user until f returns, so AsOwner returns an error, and does
 // not run f, while another call has not returned, as inside the function of that call.
@@ -61,22 +61,15 @@ func AsOwner(dir string, f func() error) error {
 	if os.Geteuid() != 0 {
 		return f()
 	}
-	st, at, err := changer(dir)
+	o, at, err := changer(dir)
 	if err != nil {
 		return err
 	}
-	if st == nil {
-		if err = rootOnly(at, dir); err != nil {
-			return err
-		}
+	if err = checkIn(at, dir, o); err != nil {
+		return err
+	}
+	if o == nil {
 		return f()
-	}
-	o, err := lookupOwner(st)
-	if err != nil {
-		return err
-	}
-	if err = o.checkData(dir); err != nil {
-		return err
 	}
 	return o.advise(dir, o.run(f))
 }
@@ -88,13 +81,14 @@ var idLock sync.Mutex
 // maxLinks is the most links that a path can pass on Linux.
 const maxLinks = 40
 
-// changer returns the status of the first directory on the way to dir, or of dir, that
-// a user other than root can change. A user can change a directory that it owns, and a
-// file that it owns in a directory with the sticky bit. When only root can change each,
-// changer returns the path of dir with no links, or "" when dir does not exist. It
-// follows each link on the way, and returns an error when a user other than root can
-// change a directory of root on the way.
-func changer(dir string) (*syscall.Stat_t, string, error) {
+// changer returns the user of the data directory dir: the first user other than root
+// that can change a directory on the way to dir, or dir itself. A user can change a
+// directory that it owns, and a file that it owns in a directory with the sticky bit.
+// changer returns no user when only root can change each. It also returns the path of
+// dir with no links, or "" when dir does not exist. It follows each link on the way,
+// and returns an error when a user other than root can change a directory of root on
+// the way or dir, or when a user other than root and the user of dir owns one of them.
+func changer(dir string) (*owner, string, error) {
 	if !filepath.IsAbs(dir) {
 		wd, err := os.Getwd()
 		if err != nil {
@@ -110,35 +104,78 @@ func changer(dir string) (*syscall.Stat_t, string, error) {
 		if err != nil {
 			return nil, "", err
 		}
-		if st := fileStatus(info); st.Uid != 0 {
-			return st, "", nil
-		}
+		st := fileStatus(info)
 		name, ok := w.pop()
 		if !ok {
+			// The walk checked the last directory that exists before the names
+			// that do not.
 			if w.missing > 0 {
-				return nil, "", nil
+				return w.user, "", nil
 			}
-			if err = checkShared(w.at, info, dir); err != nil {
+			if err = w.own(st, w.at, true); err != nil {
 				return nil, "", err
 			}
-			return nil, w.at, nil
+			if st.Uid == 0 {
+				if err = checkShared(w.at, info, dir); err != nil {
+					return nil, "", err
+				}
+			}
+			return w.user, w.at, nil
 		}
-		st, err := w.enter(info, name)
-		if st != nil || err != nil {
-			return st, "", err
+		if err = w.own(st, w.at, false); err != nil {
+			return nil, "", err
+		}
+		if err = w.enter(info, name); err != nil {
+			return nil, "", err
 		}
 	}
 }
 
 // way is a walk from the root directory to the data directory dir. at is the directory
 // that it reached, and names are the names that it still has to enter. missing counts
-// the directories below at that do not exist yet.
+// the directories below at that do not exist yet. user is the first user other than
+// root that can change a directory that the way passed.
 type way struct {
 	dir     string
 	at      string
 	names   []string
 	links   int
 	missing int
+	user    *owner
+}
+
+// own makes the user of st, the status of the file at path, the user of the way when
+// the way has none. It returns an error when that user is neither root nor the user of
+// the way. end is true when path is the data directory.
+func (w *way) own(st *syscall.Stat_t, path string, end bool) error {
+	if st.Uid == 0 || (w.user != nil && int(st.Uid) == w.user.uid) {
+		return nil
+	}
+	o, err := lookupOwner(st)
+	if err != nil {
+		return err
+	}
+	if w.user == nil {
+		w.user = &o
+		return nil
+	}
+	if end {
+		return errors.Newf(
+			"%s owns the data directory %s, but %s can change a directory on the way "+
+				"to it. Give all of it to one user, then run this command again",
+			o.name,
+			w.dir,
+			w.user.name,
+		)
+	}
+	return errors.Newf(
+		"%s owns %s on the way to the data directory %s, but %s can change a directory "+
+			"before it. Give all of it to one user, then run this command again",
+		o.name,
+		path,
+		w.dir,
+		w.user.name,
+	)
 }
 
 // pop returns the next name on the way, and false at its end.
@@ -153,50 +190,54 @@ func (w *way) pop() (string, bool) {
 	return "", false
 }
 
-// enter moves the way to name in w.at, a directory that only its owner root and the
-// users that info allows can change. It returns the status of name when a user other
-// than root can change it. A name that does not exist stands for a directory that root
-// makes, so the names after it stay in that directory until a .. leaves it.
-func (w *way) enter(info fs.FileInfo, name string) (*syscall.Stat_t, error) {
+// enter moves the way to name in w.at, the directory that info describes. In a
+// directory of root that other users can change, it makes the user that owns name the
+// user of the way, and returns an error when name does not exist or the directory has
+// no sticky bit. A name that does not exist stands for a directory that root or the
+// user of the way makes, so the names after it stay in that directory until a ..
+// leaves it.
+func (w *way) enter(info fs.FileInfo, name string) error {
 	if w.missing > 0 {
 		if name == ".." {
 			w.missing--
 		} else {
 			w.missing++
 		}
-		return nil, nil
+		return nil
 	}
 	if name == ".." {
 		w.at = filepath.Dir(w.at)
-		return nil, nil
+		return nil
 	}
 	next := filepath.Join(w.at, name)
 	entry, err := os.Lstat(next)
 	missing := errors.Is(err, fs.ErrNotExist)
 	if err != nil && !missing {
-		return nil, err
+		return err
 	}
-	sh, err := shared(w.at, info)
-	if err != nil {
-		return nil, err
-	}
-	if sh {
-		if missing || info.Mode()&fs.ModeSticky == 0 {
-			return nil, errShared(w.at, w.dir)
+	if fileStatus(info).Uid == 0 {
+		sh, err := shared(w.at, info)
+		if err != nil {
+			return err
 		}
-		if st := fileStatus(entry); st.Uid != 0 {
-			return st, nil
+		if sh {
+			if missing || info.Mode()&fs.ModeSticky == 0 {
+				return errShared(w.at, w.dir)
+			}
+			if err = w.own(fileStatus(entry), next, false); err != nil {
+				return err
+			}
 		}
 	}
 	if missing {
 		w.missing = 1
-		return nil, nil
+		return nil
 	}
 	if entry.Mode()&fs.ModeSymlink == 0 {
 		w.at = next
-		return nil, nil
+		return nil
 	}
-	return nil, w.follow(next)
+	return w.follow(next)
 }
 
 // follow puts the target of the link at path in front of the names on the way.
@@ -249,10 +290,11 @@ func errShared(at, dir string) error {
 	)
 }
 
-// rootOnly returns an error when a user other than root can change a directory in at,
-// the path with no links of the data directory dir, or a directory on the way to the
-// target of a link in at, or in that target. An empty path holds nothing.
-func rootOnly(at, dir string) error {
+// checkIn returns an error when a user other than root and o can change a directory
+// in at, the path with no links of the data directory dir, or a directory on the way
+// to the target of a link in at, or in that target. o is nil when only root can change
+// dir. An empty path holds nothing.
+func checkIn(at, dir string, o *owner) error {
 	seen := make(set.Set[string])
 	var walk func(from string) error
 	walk = func(from string) error {
@@ -267,14 +309,14 @@ func rootOnly(at, dir string) error {
 					return errors.Skip(err, fs.ErrNotExist)
 				}
 				if entry.Type()&fs.ModeSymlink == 0 {
-					return checkEntry(entry, path, dir)
+					return checkEntry(entry, path, dir, o)
 				}
-				st, target, err := changer(path)
+				user, target, err := changer(path)
 				if err != nil {
 					return err
 				}
-				if st != nil {
-					return errChanger(st, path, dir)
+				if user != nil && (o == nil || user.uid != o.uid) {
+					return errChanger(*user, path, dir, o)
 				}
 				return walk(target)
 			},
@@ -283,9 +325,9 @@ func rootOnly(at, dir string) error {
 	return walk(at)
 }
 
-// checkEntry returns an error when entry, at path in the data directory dir of root, is
-// a directory that a user other than root can change.
-func checkEntry(entry fs.DirEntry, path, dir string) error {
+// checkEntry returns an error when entry, at path in the data directory dir, is a
+// directory that a user other than root and o can change.
+func checkEntry(entry fs.DirEntry, path, dir string, o *owner) error {
 	if !entry.IsDir() {
 		return nil
 	}
@@ -293,52 +335,39 @@ func checkEntry(entry fs.DirEntry, path, dir string) error {
 	if err != nil {
 		return errors.Skip(err, fs.ErrNotExist)
 	}
-	if st := fileStatus(info); st.Uid != 0 {
-		return errChanger(st, path, dir)
-	}
-	return checkShared(path, info, dir)
-}
-
-// errChanger returns the error for path, in the data directory dir of root, that the
-// user of st can change.
-func errChanger(st *syscall.Stat_t, path, dir string) error {
-	o, err := lookupOwner(st)
-	if err != nil {
-		return err
-	}
-	return errors.Newf(
-		"%s can change %s, but root owns the data directory %s. Give all of it to one "+
-			"user, then run this command again",
-		o.name,
-		path,
-		dir,
-	)
-}
-
-// checkData returns an error when a user other than root and o owns the data directory
-// dir.
-func (o owner) checkData(dir string) error {
-	info, err := os.Stat(dir)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
 	st := fileStatus(info)
-	if st.Uid == 0 || int(st.Uid) == o.uid {
+	if st.Uid == 0 {
+		return checkShared(path, info, dir)
+	}
+	if o != nil && int(st.Uid) == o.uid {
 		return nil
 	}
-	data, err := lookupOwner(st)
+	user, err := lookupOwner(st)
 	if err != nil {
 		return err
 	}
+	return errChanger(user, path, dir, o)
+}
+
+// errChanger returns the error for path, in the data directory dir, that user can
+// change. o is the user that the command runs as on dir, and nil for root.
+func errChanger(user owner, path, dir string, o *owner) error {
+	if o == nil {
+		return errors.Newf(
+			"%s can change %s, but root owns the data directory %s. Give all of it to "+
+				"one user, then run this command again",
+			user.name,
+			path,
+			dir,
+		)
+	}
 	return errors.Newf(
-		"%s owns the data directory %s, but %s can change a directory on the way to it. "+
-			"Give all of it to one user, then run this command again",
-		data.name,
-		dir,
+		"%s can change %s, but the command runs as %s on the data directory %s. Give "+
+			"all of it to one user, then run this command again",
+		user.name,
+		path,
 		o.name,
+		dir,
 	)
 }
 

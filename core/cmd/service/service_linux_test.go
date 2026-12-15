@@ -333,6 +333,36 @@ log-file-max-size: 50
 				Expect(ids(unix.Getresuid)).To(Equal(uids))
 			})
 
+			It("Should run no function while another thread of the process keeps a "+
+				"capability as the owner", func() {
+				// SECBIT_NO_SETUID_FIXUP, which x/sys/unix does not define.
+				const keepOnSwitch = 1 << 2
+				dir := mkdir()
+				uids := ids(unix.Getresuid)
+				var held sync.WaitGroup
+				held.Add(1)
+				set, cleared := make(chan error, 1), make(chan error, 1)
+				go func() {
+					// The secure bits belong to one thread, so AsOwner runs on
+					// another thread, as in the spec above.
+					runtime.LockOSThread()
+					set <- unix.Prctl(unix.PR_SET_SECUREBITS, keepOnSwitch, 0, 0, 0)
+					held.Wait()
+					cleared <- unix.Prctl(unix.PR_SET_SECUREBITS, 0, 0, 0, 0)
+				}()
+				DeferCleanup(func() {
+					held.Done()
+					Eventually(cleared).Should(Receive(Succeed()))
+				})
+				Eventually(set).Should(Receive(Succeed()))
+				Expect(service.AsOwner(dir, func() error {
+					Fail("the function ran")
+					return nil
+				})).To(MatchError(ContainSubstring("keeps capabilities when it runs as")))
+				Expect(ids(unix.Getresuid)).To(Equal(uids))
+				Expect(os.Geteuid()).To(BeZero())
+			})
+
 			It("Should run the function with the groups of the owner", func() {
 				Expect(service.AsOwner(mkdir(), func() error {
 					Expect(os.Getegid()).ToNot(BeZero())
@@ -466,6 +496,27 @@ log-file-max-size: 50
 					mkdirOf(disk, 0)
 					Expect(os.Symlink(disk, data)).To(Succeed())
 				}),
+				Entry(
+					"for a data directory of root that holds a directory of root and "+
+						"one of the user",
+					func(_, data string) {
+						mkdirOf(data, 0)
+						mkdirMode(filepath.Join(data, "kv"), 0, 0o755)
+						mkdirOf(filepath.Join(data, "ts"), nobody)
+					},
+				),
+				Entry(
+					"for a data directory of the user that holds a directory of root",
+					func(_, data string) {
+						mkdirOf(data, nobody)
+						mkdirMode(filepath.Join(data, "kv"), 0, 0o755)
+					},
+				),
+				Entry("for a link to a directory of the user", func(base, data string) {
+					disk := filepath.Join(base, "disk")
+					mkdirOf(disk, nobody)
+					Expect(os.Symlink(disk, data)).To(Succeed())
+				}),
 			)
 
 			DescribeTable(
@@ -585,6 +636,135 @@ log-file-max-size: 50
 						mkdirOf(filepath.Join(base, "disk"), 4242)
 						data := filepath.Join(home, "data")
 						Expect(os.Symlink("../disk", data)).To(Succeed())
+						return data
+					},
+					"4242 owns the data directory ",
+				),
+				Entry(
+					"in a directory of root that any user can change, in a directory of "+
+						"another user",
+					func(base string) string {
+						home := filepath.Join(base, "home")
+						mkdirOf(home, nobody)
+						open := filepath.Join(home, "open")
+						mkdirMode(open, 0, 0o777)
+						data := filepath.Join(open, "data")
+						mkdirOf(data, nobody)
+						return data
+					},
+					"users other than its owner can change ",
+				),
+				Entry(
+					"in a directory of root that the users of a group can change, in a "+
+						"directory of another user",
+					func(base string) string {
+						home := filepath.Join(base, "home")
+						mkdirOf(home, nobody)
+						group := filepath.Join(home, "group")
+						mkdirMode(group, 0, 0o775)
+						Expect(os.Chown(group, 0, 4242)).To(Succeed())
+						data := filepath.Join(group, "data")
+						mkdirOf(data, nobody)
+						return data
+					},
+					"users other than its owner can change ",
+				),
+				Entry(
+					"of one user, in a directory of root in a directory of another user",
+					func(base string) string {
+						home := filepath.Join(base, "home")
+						mkdirOf(home, nobody)
+						lib := filepath.Join(home, "lib")
+						mkdirMode(lib, 0, 0o755)
+						data := filepath.Join(lib, "data")
+						mkdirOf(data, 4242)
+						return data
+					},
+					"4242 owns the data directory ",
+				),
+				Entry(
+					"of one user, in a directory of another user in a directory of the "+
+						"first user",
+					func(base string) string {
+						home := filepath.Join(base, "home")
+						mkdirOf(home, nobody)
+						other := filepath.Join(home, "other")
+						mkdirOf(other, 4242)
+						data := filepath.Join(other, "data")
+						mkdirOf(data, nobody)
+						return data
+					},
+					" on the way to the data directory ",
+				),
+				Entry(
+					"of root in a directory of one user, that holds a directory of "+
+						"another user",
+					func(base string) string {
+						home := filepath.Join(base, "home")
+						mkdirOf(home, nobody)
+						data := filepath.Join(home, "data")
+						mkdirOf(data, 0)
+						mkdirMode(filepath.Join(data, "kv"), 4242, 0o777)
+						return data
+					},
+					"4242 can change ",
+				),
+				Entry(
+					"of one user that holds a directory of another user",
+					func(base string) string {
+						home := filepath.Join(base, "home")
+						mkdirOf(home, nobody)
+						data := filepath.Join(home, "data")
+						mkdirOf(data, nobody)
+						mkdirOf(filepath.Join(data, "kv"), 4242)
+						return data
+					},
+					"4242 can change ",
+				),
+				Entry(
+					"of one user that holds a directory of root that any user can change",
+					func(base string) string {
+						home := filepath.Join(base, "home")
+						mkdirOf(home, nobody)
+						data := filepath.Join(home, "data")
+						mkdirOf(data, nobody)
+						mkdirMode(filepath.Join(data, "kv"), 0, 0o777)
+						return data
+					},
+					"users other than its owner can change ",
+				),
+				Entry(
+					"of root, linked from a directory of one user, with a link to a "+
+						"directory of root in a directory of another user",
+					func(base string) string {
+						home := filepath.Join(base, "home")
+						mkdirOf(home, nobody)
+						disk := filepath.Join(base, "disk")
+						mkdirOf(disk, 0)
+						data := filepath.Join(home, "data")
+						Expect(os.Symlink(disk, data)).To(Succeed())
+						other := filepath.Join(base, "other")
+						mkdirOf(other, 4242)
+						inner := filepath.Join(other, "inner")
+						mkdirOf(inner, 0)
+						Expect(
+							os.Symlink(inner, filepath.Join(disk, "kv")),
+						).To(Succeed())
+						return data
+					},
+					"4242 can change ",
+				),
+				Entry(
+					"of one user with a link to a directory of another user",
+					func(base string) string {
+						home := filepath.Join(base, "home")
+						mkdirOf(home, nobody)
+						data := filepath.Join(home, "data")
+						mkdirOf(data, nobody)
+						mkdirOf(filepath.Join(base, "disk"), 4242)
+						Expect(
+							os.Symlink("../../disk", filepath.Join(data, "kv")),
+						).To(Succeed())
 						return data
 					},
 					"4242 owns the data directory ",

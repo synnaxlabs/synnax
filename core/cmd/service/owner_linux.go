@@ -27,10 +27,19 @@ import (
 // groups of o, so a process that it starts runs as o too. The saved user stays root,
 // which lets back make the process root again with the ids it had. Each change applies
 // to all threads of the process. become returns an error, and changes no id, when a
-// thread of the process holds an ambient capability.
+// thread of the process holds an ambient capability. It makes the process root again
+// and returns an error when a thread keeps an effective capability as o.
 func (o owner) become() (back func() error, err error) {
-	if err = o.checkAmbient(); err != nil {
+	ambient, err := threadCapabilities("CapAmb")
+	if err != nil {
 		return nil, err
+	}
+	if ambient != 0 {
+		return nil, errors.Newf(
+			"the command holds ambient capabilities, which a process that it starts as "+
+				"%s would keep. Run it with no ambient capabilities",
+			o.name,
+		)
 	}
 	ruid, euid, suid := unix.Getresuid()
 	rgid, egid, sgid := unix.Getresgid()
@@ -67,18 +76,29 @@ func (o owner) become() (back func() error, err error) {
 			back(),
 		)
 	}
+	effective, err := threadCapabilities("CapEff")
+	if err == nil && effective != 0 {
+		err = errors.Newf(
+			"the command keeps capabilities when it runs as %s. Run it with no secure "+
+				"bits that keep them",
+			o.name,
+		)
+	}
+	if err != nil {
+		return nil, errors.Join(err, back())
+	}
 	return back, nil
 }
 
-// checkAmbient returns an error when a thread of the process holds an ambient
-// capability. A process that a thread starts keeps the ambient capabilities of the
-// thread while the saved user is root, also when it runs as o.
-func (o owner) checkAmbient() error {
+// threadCapabilities returns the capabilities in the set name, such as CapEff, of any
+// thread of the process.
+func threadCapabilities(name string) (uint64, error) {
 	const threadsDir = "/proc/self/task"
 	threads, err := os.ReadDir(threadsDir)
 	if err != nil {
-		return errors.Wrap(err, "failed to read the threads of the process")
+		return 0, errors.Wrap(err, "failed to read the threads of the process")
 	}
+	var caps uint64
 	for _, thread := range threads {
 		status, err := os.ReadFile(filepath.Join(threadsDir, thread.Name(), "status"))
 		// A thread that ends after the listing has no status to read.
@@ -86,25 +106,23 @@ func (o owner) checkAmbient() error {
 			continue
 		}
 		if err != nil {
-			return errors.Wrap(err, "failed to read the capabilities of the process")
+			return 0, errors.Wrap(err, "failed to read the capabilities of the process")
 		}
 		for line := range strings.Lines(string(status)) {
-			value, ok := strings.CutPrefix(line, "CapAmb:")
+			value, ok := strings.CutPrefix(line, name+":")
 			if !ok {
 				continue
 			}
-			ambient, err := strconv.ParseUint(strings.TrimSpace(value), 16, 64)
+			set, err := strconv.ParseUint(strings.TrimSpace(value), 16, 64)
 			if err != nil {
-				return errors.Wrap(err, "failed to read the ambient capabilities")
-			}
-			if ambient != 0 {
-				return errors.Newf(
-					"the command holds ambient capabilities, which a process that it "+
-						"starts as %s would keep. Run it with no ambient capabilities",
-					o.name,
+				return 0, errors.Wrapf(
+					err,
+					"failed to read the capabilities in %s",
+					name,
 				)
 			}
+			caps |= set
 		}
 	}
-	return nil
+	return caps, nil
 }
