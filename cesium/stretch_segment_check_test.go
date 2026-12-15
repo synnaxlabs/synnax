@@ -226,8 +226,7 @@ var _ = Describe("Check: the open segment that a session goes on with", func() {
 		"data channel alone that starts in its gap, where the clock has no stamp",
 		func(ctx SpecContext) {
 			// Two stamps fill 16 bytes of the clock's segment, and two samples of wide
-			// fill
-			// 32 bytes of its segment.
+			// fill 32 bytes of its segment.
 			capped := cesium.WithFileSizeCap(32)
 			create(ctx, capped)
 			keys := []cesium.ChannelKey{idx, wide}
