@@ -71,8 +71,7 @@ func (b batch) advance(values map[channel.Key]telem.TimeStamp) {
 
 // encode calls emit with the requests for the timestamps of f in fr at or after from
 // that have a value, in batches of at most batchSize. The next of a batch is the
-// timestamp after the last one read for it. The last batch can hold no request, when
-// the
+// timestamp after the last one read for it. The last batch holds no request when the
 // timestamps at the end of fr have no value.
 func encode(
 	configID string,

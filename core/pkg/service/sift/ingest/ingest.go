@@ -210,8 +210,7 @@ var errBehind = errors.New("fell behind the live samples")
 var errStopped = errors.New("the engine stopped")
 
 // Engine sends the samples of a fixed set of channels to one Sift asset. An Engine is
-// not safe for concurrent use, except that SetRun, UpdateRun, and Stop may run
-// alongside
+// not safe for concurrent use, except that SetRun, UpdateRun, and Stop may run during
 // Upload or Stream.
 type Engine struct {
 	cfg     Config
@@ -307,9 +306,9 @@ func (e *Engine) Indexes() channel.Keys {
 	return keys
 }
 
-// Stop ends the Upload or Stream in progress, and every later one. It does not wait.
-// The
-// engine reads no more samples, and Sift gets StopTimeout to confirm the samples sent.
+// Stop ends the Upload or Stream in progress, and every later one. It does not wait for
+// them. The engine reads no more samples, and Sift gets StopTimeout to confirm the
+// samples sent.
 func (e *Engine) Stop() {
 	e.reading.Lock()
 	defer e.reading.Unlock()
@@ -344,10 +343,8 @@ func (e *Engine) untilStop(
 // or at the start of tr when from has none. Upload returns nil once Sift confirms
 // every sample, and retries temporary failures from the last confirmed positions.
 //
-// After Stop, Upload waits for Sift to confirm what it sent, then returns an error,
-// which
-// is the one that kept Sift from confirming, if any. When ctx ends, Upload ends at once
-// and returns ctx.Err().
+// After Stop, Upload waits for Sift to confirm what it sent, and always returns an
+// error. When ctx ends, Upload ends at once and returns ctx.Err().
 func (e *Engine) Upload(ctx context.Context, tr telem.TimeRange, from Positions) error {
 	p := e.newProgress(e.positions(from, tr.Start), nil)
 	return e.retry(ctx, p, func(ctx context.Context, r *reader) error {
