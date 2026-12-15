@@ -8,8 +8,10 @@
 #  included in the file licenses/APL.txt.
 
 import asyncio
+import json
 import threading
 import time
+from typing import Any
 from uuid import uuid4
 
 import pytest
@@ -30,6 +32,7 @@ from synnax.exceptions import create_registry
 from tests.loop import ticks_while
 from tests.proxy import Proxy
 from tests.user import create_user
+from x.codec import JSONCodec
 
 
 def _log_in(
@@ -595,6 +598,12 @@ class TestPasswords:
 _PROVIDER = "https://accounts.example.com"
 
 
+def _sent(transport: MockUnaryClient) -> Any:
+    """Returns the one request sent through the transport, as it goes on the wire."""
+    [req] = transport.requests
+    return json.loads(JSONCodec().encode(req))
+
+
 @pytest.mark.auth
 class TestOIDC:
     def test_retrieve_none(self, fresh_client: sy.Synnax, empty_role: sy.Role) -> None:
@@ -610,7 +619,18 @@ class TestOIDC:
             user=uuid4(), issuer=_PROVIDER, account="1234", label="hari@example.com"
         )
         transport = MockUnaryClient(responses=[_LinksResponse(links=[link])])
-        assert oidc.Client(transport).retrieve() == [link]
+        subject = sy.user.resource_id(link.user)
+        assert oidc.Client(transport).retrieve([subject]) == [link]
+        assert _sent(transport) == {
+            "subjects": [{"type": "user", "key": str(link.user)}]
+        }
+
+    def test_unlink(self) -> None:
+        """Should send the keys of the links to remove."""
+        transport = MockUnaryClient(responses=[Empty()])
+        keys = [uuid4(), uuid4()]
+        oidc.Client(transport).unlink(*keys)
+        assert _sent(transport) == {"keys": [str(k) for k in keys]}
 
     def test_unlink_unknown(self, fresh_client: sy.Synnax) -> None:
         """Should ignore unknown keys."""
@@ -627,6 +647,7 @@ class TestInvites:
         )
         res = oidc.Client(transport).invites.create(invite.user)
         assert res == ("syi_test", invite)
+        assert _sent(transport) == {"user": str(invite.user)}
 
     def test_create_refused(self, fresh_client: sy.Synnax, empty_role: sy.Role) -> None:
         """Should refuse an invite that no login the Core accepts could redeem."""
@@ -660,7 +681,18 @@ class TestInvites:
         """Should return the invites the Core lists."""
         invite = oidc.invite.Invite(user=uuid4(), expiry=sy.Timestamp.now())
         transport = MockUnaryClient(responses=[_InvitesResponse(invites=[invite])])
-        assert oidc.Client(transport).invites.retrieve() == [invite]
+        subject = sy.user.resource_id(invite.user)
+        assert oidc.Client(transport).invites.retrieve([subject]) == [invite]
+        assert _sent(transport) == {
+            "subjects": [{"type": "user", "key": str(invite.user)}]
+        }
+
+    def test_delete(self) -> None:
+        """Should send the keys of the invites to revoke."""
+        transport = MockUnaryClient(responses=[Empty()])
+        keys = [uuid4(), uuid4()]
+        oidc.Client(transport).invites.delete(*keys)
+        assert _sent(transport) == {"keys": [str(k) for k in keys]}
 
     def test_delete_unknown(self, fresh_client: sy.Synnax) -> None:
         """Should ignore unknown keys."""
