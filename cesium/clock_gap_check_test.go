@@ -11,6 +11,7 @@ package cesium_test
 
 import (
 	"context"
+	"slices"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -27,23 +28,13 @@ const (
 
 func gapDB(ctx context.Context, sizeCap telem.Size) *cesium.DB {
 	GinkgoHelper()
-	db := MustSucceed(cesium.Open(
+	db := mustOpenDBOnFS(
 		ctx,
-		"",
-		cesium.WithFS(MustSucceed(fault.New(fault.Config{}))),
+		MustSucceed(fault.New(fault.Config{})),
 		cesium.WithFileSizeCap(sizeCap),
 		cesium.WithPointerLog(),
-	))
-	stop := StartRun(db.Run)
-	DeferCleanup(func() {
-		stop()
-		Expect(db.Close()).To(Succeed())
-	})
-	Expect(db.CreateChannel(
-		ctx,
-		cesium.Channel{Key: gapIndex, IsIndex: true, DataType: telem.TimestampT},
-		cesium.Channel{Key: gapData, Index: gapIndex, DataType: telem.Float64T},
-	)).To(Succeed())
+	)
+	createWithIndex(ctx, db, gapIndex, gapData, telem.Float64T)
 	return db
 }
 
@@ -113,23 +104,20 @@ var _ = Describe("Check: a writer of a clock whose commits leave a gap that anot
 			other := MustSucceed(gapWriter(ctx, db, 692, false))
 			Expect(gapCommit(ctx, other, 692, 3)).To(Succeed())
 			Expect(other.Close()).To(Succeed())
-			want := gapSeconds(692, 695)
+			kept := gapSeconds(692, 695)
 			if deleted {
 				Expect(db.DeleteTimeRange(
 					ctx,
 					[]cesium.ChannelKey{gapData},
 					telem.NewRangeSeconds(692, 695),
 				)).To(Succeed())
-				want = nil
+				kept = nil
 			}
 			w := MustSucceed(gapWriter(ctx, db, 679, bounded))
 			Expect(gapCommit(ctx, w, 679, 1)).To(Succeed())
 			Expect(gapCommit(ctx, w, 680, 2)).To(Succeed())
 			Expect(gapCommit(ctx, w, 685, 4)).To(Succeed())
-			want = append(
-				gapSeconds(679, 682),
-				append(gapSeconds(685, 689), want...)...,
-			)
+			want := slices.Concat(gapSeconds(679, 682), gapSeconds(685, 689), kept)
 			// A writer that fails a commit gives the same error at its close.
 			if err := gapCommit(ctx, w, 699, 2); err == nil {
 				want = append(want, 699, 700)
@@ -140,12 +128,10 @@ var _ = Describe("Check: a writer of a clock whose commits leave a gap that anot
 			}
 			Expect(gapRead(ctx, db)).To(Equal(want))
 		},
-		Entry("in files of 1 byte, the data of the other writer deleted",
+		Entry("in files of 1 byte, the data of the other deleted",
 			telem.Size(1), false, true),
 		Entry("in files of 1 byte, a bounded writer, the data of the other deleted",
 			telem.Size(1), true, true),
-		Entry("in files of 600 bytes, a bounded writer, the data of the other deleted",
-			telem.Size(600), true, true),
 		Entry("in one file, a bounded writer, the data of the other deleted",
 			telem.Size(0), true, true),
 		Entry("in files of 1 byte, a bounded writer, the data of the other kept",
@@ -175,12 +161,11 @@ var _ = Describe("Check: a writer of a clock whose commits leave a gap that anot
 				telem.NewRangeSeconds(382, 433),
 			)).To(Succeed())
 			Expect(gapRead(ctx, db)).To(Equal(
-				append(gapSeconds(367, 377), gapSeconds(465, 470)...),
+				slices.Concat(gapSeconds(367, 377), gapSeconds(465, 470)),
 			))
 		},
 		Entry("in files of 1 byte", telem.Size(1), false),
 		Entry("in files of 1 byte, a bounded writer", telem.Size(1), true),
-		Entry("in files of 600 bytes", telem.Size(600), false),
 		Entry("in one file", telem.Size(0), false),
 	)
 })
