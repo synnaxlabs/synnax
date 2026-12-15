@@ -14,7 +14,7 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Synnax } from "@synnaxlabs/pluto";
-import { errors, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { errors, timer, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import {
   type PropsWithChildren,
   type ReactElement,
@@ -34,20 +34,26 @@ import { CSS } from "@/platform/css";
 import { Shell as PlatformShell } from "@/platform/shell";
 import { Session } from "@/session";
 
+export interface GuardProps extends PropsWithChildren {
+  /** Reads the time that decides when the API key for scripts is due for renewal. */
+  clock?: () => TimeStamp;
+  /** Starts the waits until the API key for scripts is due for renewal. */
+  timer?: timer.Start;
+}
+
+const systemClock = (): TimeStamp => TimeStamp.now();
+
 /**
  * Renders a splash instead of the workspace until the embedded Core runs, the session
  * settles, and the permissions are cached. Once the workspace is up, a restart of the
  * Core leaves it mounted; a Core that waits, stays down, or stops for an exit replaces
  * it.
  */
-export interface GuardProps extends PropsWithChildren {
-  /** Reads the time at which the API key for scripts is due for renewal. */
-  clock?: () => TimeStamp;
-}
-
-const systemClock = (): TimeStamp => TimeStamp.now();
-
-export const Guard = ({ children, clock = systemClock }: GuardProps): ReactNode => {
+export const Guard = ({
+  children,
+  clock = systemClock,
+  timer: startTimer = timer.start,
+}: GuardProps): ReactNode => {
   const status = useStatus();
   const client = Synnax.use();
   const settled = Session.useSettled();
@@ -61,7 +67,7 @@ export const Guard = ({ children, clock = systemClock }: GuardProps): ReactNode 
   else
     content = (
       <Access.PermissionsBoundary loading={<Starting connected />}>
-        <APIKeySideEffect clock={clock} />
+        <APIKeySideEffect clock={clock} startTimer={startTimer} />
         {children}
       </Access.PermissionsBoundary>
     );
@@ -105,38 +111,37 @@ const SideEffect = (): null => {
   return null;
 };
 
-// setTimeout fires at once for a longer delay.
-const MAX_TIMEOUT = TimeSpan.milliseconds(2 ** 31 - 1);
 const FIRST_RETRY = TimeSpan.seconds(10);
 const MAX_RETRY_DOUBLINGS = 6;
+
+interface APIKeySideEffectProps {
+  clock: () => TimeStamp;
+  startTimer: timer.Start;
+}
 
 /**
  * Keeps an API key for the scripts on this computer saved with the Core address, and
  * saves a new one before it expires.
  */
-interface APIKeySideEffectProps {
-  clock: () => TimeStamp;
-}
-
-const APIKeySideEffect = ({ clock }: APIKeySideEffectProps): null => {
+const APIKeySideEffect = ({ clock, startTimer }: APIKeySideEffectProps): null => {
   const client = Synnax.use();
   const handleError = Status.useErrorHandler();
   useEffect(() => {
     if (client == null || !Session.Runtime.isMainWindow()) return;
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    let wait: timer.Timer | undefined;
     let disposed = false;
     let failures = 0;
     let due = TimeStamp.MAX;
     const after = (span: TimeSpan): void => {
       if (disposed) return;
       due = clock().add(span);
-      const wait = span.greaterThan(MAX_TIMEOUT) ? MAX_TIMEOUT : span;
-      timer = setTimeout(keep, wait.milliseconds);
+      wait = startTimer(span);
+      void wait.expired.then(keep);
     };
     // A failure reports once, then retries with backoff until a save works.
     const keep = (): void =>
       handleError(async () => {
-        clearTimeout(timer);
+        wait?.cancel();
         let renewAt: TimeStamp;
         try {
           ({ renewAt } = await ensure(client, clock));
@@ -158,10 +163,10 @@ const APIKeySideEffect = ({ clock }: APIKeySideEffectProps): null => {
     window.addEventListener("focus", wake);
     return () => {
       disposed = true;
-      clearTimeout(timer);
+      wait?.cancel();
       window.removeEventListener("focus", wake);
     };
-  }, [client, handleError, clock]);
+  }, [client, handleError, clock, startTimer]);
   return null;
 };
 
