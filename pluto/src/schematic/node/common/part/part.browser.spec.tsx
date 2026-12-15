@@ -26,6 +26,7 @@ import { describe, expect, it, vi } from "vitest";
 import { CSS } from "@/css";
 import { Keepout } from "@/schematic/keepout";
 import { Node } from "@/schematic/node";
+import { Tube } from "@/schematic/tube";
 import { createSynnaxWrapper } from "@/testutil";
 import { symbolNode } from "@/vis/symbolNode/aether";
 
@@ -46,7 +47,7 @@ const viewBox = (markup: string): number[] =>
 const renderPart = async (
   name: string,
   tube?: number,
-  input: Pick<Node.Input<"symbol">, "orientation" | "mirrored"> = {},
+  input: Pick<Node.Input<"symbol">, "orientation" | "mirrored" | "scale"> = {},
 ): Promise<SVGSVGElement> => {
   const Symbol = Node.REGISTRY.symbol.Node;
   const config = Node.createConfig({
@@ -70,7 +71,7 @@ const renderPart = async (
             key: "pipe",
             source: { node: "p", param: "1" },
             target: { node: "x", param: "1" },
-            tube: { width: tube, wall: 1.5 },
+            tube: { width: tube },
           },
         ],
   );
@@ -137,6 +138,25 @@ const HANDLES: Record<string, string[]> = {
 const PART_NAMES = Object.keys(HANDLES);
 
 describe("Line parts", () => {
+  it.each([0.5, 1, 2])(
+    "should keep the tap and thermowell against the pipe at scale %d",
+    async (scale) => {
+      for (const width of [6, 20])
+        for (const name of ["instrument_tap", "thermowell"]) {
+          const svg = await renderPart(name, width, { scale });
+          const bounds = svg.getBoundingClientRect();
+          const axis = bounds.top + bounds.height / 2;
+          const fitting = svg.querySelector("path")!.getBoundingClientRect();
+          const wall = axis - width / 2;
+          if (name === "instrument_tap") {
+            const bore = svg.querySelector("path + path")!.getBoundingClientRect();
+            expect(fitting.bottom).toBeCloseTo(wall + Tube.WALL, 1);
+            expect(bore.bottom).toBeGreaterThan(wall + Tube.WALL);
+          } else expect(fitting.bottom).toBeCloseTo(wall - 5 * scale, 0);
+        }
+    },
+  );
+
   it.each(PART_NAMES)("should keep the handle keys of the %s", (name) => {
     const spec = Node.BUILTINS.get(name);
     expect(spec?.handles.map(({ key }) => key)).toEqual(HANDLES[name]);
@@ -295,7 +315,7 @@ describe("Line parts", () => {
           key: "pipe",
           source: { node: "p", param: "1" },
           target: { node: "x", param: "1" },
-          tube: { width: tube, wall: 1.5 },
+          tube: { width: tube },
         },
       ]);
       return (
@@ -342,7 +362,8 @@ describe("Line parts", () => {
             .get()
             .get("p")!
             .some(
-              (b) =>
+              ({ box: b, drawing }) =>
+                drawing &&
                 Math.abs(box.width(b) - drawn.width) < 0.5 &&
                 Math.abs(box.height(b) - drawn.height) < 0.5,
             ),

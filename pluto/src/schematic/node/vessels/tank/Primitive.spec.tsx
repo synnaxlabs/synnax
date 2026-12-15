@@ -42,26 +42,26 @@ describe("Tank.Primitive", () => {
     it("should draw the wall as a ring from its outer edge to a stroke inside it", () => {
       expect(ring({})).toBe(
         "M20,0H20A20,8 0 0 1 40,8V72A20,8 0 0 1 20,80H20A20,8 0 0 1 0,72V8A20,8 0 0 1 20,0Z" +
-          "M20,2H20A18,6 0 0 1 38,8V72A18,6 0 0 1 20,78H20A18,6 0 0 1 2,72V8A18,6 0 0 1 20,2Z",
+          "M20,1.5H20A18.5,6.5 0 0 1 38.5,8V72A18.5,6.5 0 0 1 20,78.5H20A18.5,6.5 0 0 1 1.5,72V8A18.5,6.5 0 0 1 20,1.5Z",
       );
     });
 
     it("should draw square corners for a zero radius", () => {
       expect(ring({ borderRadius: border.constructRadius(0) })).toBe(
-        "M0,0H40V80H0V0ZM2,2H38V78H2V2Z",
+        "M0,0H40V80H0V0ZM1.5,1.5H38.5V78.5H1.5V1.5Z",
       );
     });
 
     it("should scale corners down where they overlap, as CSS does", () => {
       const d = ring({ borderRadius: border.constructRadius({ x: 80, y: 40 }) });
       expect(d).toContain("A20,20 0 0 1 40,20");
-      expect(d).toContain("A18,18 0 0 1 38,20");
+      expect(d).toContain("A18.5,18.5 0 0 1 38.5,20");
     });
 
     it("should run the wall along a straight side when only one radius is set", () => {
       expect(ring({ borderRadius: border.constructRadius({ x: 50, y: 0 }) })).toBe(
         "M20,0H20L40,0V80L20,80H20L0,80V0L20,0Z" +
-          "M20,2H20L38,2V78L20,78H20L2,78V2L20,2Z",
+          "M20,1.5H20L38.5,1.5V78.5L20,78.5H20L1.5,78.5V1.5L20,1.5Z",
       );
     });
 
@@ -113,7 +113,7 @@ describe("Tank.Primitive", () => {
     it("should draw a tank with neither field exactly as before", () => {
       const before =
         "M20,0H20A20,8 0 0 1 40,8V72A20,8 0 0 1 20,80H20A20,8 0 0 1 0,72V8A20,8 0 0 1 20,0Z" +
-        "M20,2H20A18,6 0 0 1 38,8V72A18,6 0 0 1 20,78H20A18,6 0 0 1 2,72V8A18,6 0 0 1 20,2Z";
+        "M20,1.5H20A18.5,6.5 0 0 1 38.5,8V72A18.5,6.5 0 0 1 20,78.5H20A18.5,6.5 0 0 1 1.5,72V8A18.5,6.5 0 0 1 20,1.5Z";
       expect(ring({})).toBe(before);
       expect(ring({ shape: "vertical" })).toBe(before);
       // 50% by 10% of the 40 by 80 px tank.
@@ -123,35 +123,35 @@ describe("Tank.Primitive", () => {
     it("should draw a sphere as the ellipse its box holds", () => {
       expect(ring({ shape: "sphere", heads: "flat" })).toBe(
         "M20,0H20A20,40 0 0 1 40,40V40A20,40 0 0 1 20,80H20A20,40 0 0 1 0,40V40A20,40 0 0 1 20,0Z" +
-          "M20,2H20A18,38 0 0 1 38,40V40A18,38 0 0 1 20,78H20A18,38 0 0 1 2,40V40A18,38 0 0 1 20,2Z",
+          "M20,1.5H20A18.5,38.5 0 0 1 38.5,40V40A18.5,38.5 0 0 1 20,78.5H20A18.5,38.5 0 0 1 1.5,40V40A18.5,38.5 0 0 1 20,1.5Z",
       );
     });
 
     it("should draw flat heads with small corners", () => {
       expect(ring({ heads: "flat" })).toBe(
         "M8,0H32A8,8 0 0 1 40,8V72A8,8 0 0 1 32,80H8A8,8 0 0 1 0,72V8A8,8 0 0 1 8,0Z" +
-          "M8,2H32A6,6 0 0 1 38,8V72A6,6 0 0 1 32,78H8A6,6 0 0 1 2,72V8A6,6 0 0 1 8,2Z",
+          "M8,1.5H32A6.5,6.5 0 0 1 38.5,8V72A6.5,6.5 0 0 1 32,78.5H8A6.5,6.5 0 0 1 1.5,72V8A6.5,6.5 0 0 1 8,1.5Z",
       );
     });
 
     it("should draw dished heads a quarter of the width deep", () => {
       expect(ring({ heads: "dished" })).toBe(
         "M20,0H20A20,10 0 0 1 40,10V70A20,10 0 0 1 20,80H20A20,10 0 0 1 0,70V10A20,10 0 0 1 20,0Z" +
-          "M20,2H20A18,8 0 0 1 38,10V70A18,8 0 0 1 20,78H20A18,8 0 0 1 2,70V10A18,8 0 0 1 20,2Z",
+          "M20,1.5H20A18.5,8.5 0 0 1 38.5,10V70A18.5,8.5 0 0 1 20,78.5H20A18.5,8.5 0 0 1 1.5,70V10A18.5,8.5 0 0 1 20,1.5Z",
       );
     });
 
     it("should draw round heads half the width deep", () => {
       expect(ring({ heads: "round" })).toBe(
         "M20,0H20A20,20 0 0 1 40,20V60A20,20 0 0 1 20,80H20A20,20 0 0 1 0,60V20A20,20 0 0 1 20,0Z" +
-          "M20,2H20A18,18 0 0 1 38,20V60A18,18 0 0 1 20,78H20A18,18 0 0 1 2,60V20A18,18 0 0 1 20,2Z",
+          "M20,1.5H20A18.5,18.5 0 0 1 38.5,20V60A18.5,18.5 0 0 1 20,78.5H20A18.5,18.5 0 0 1 1.5,60V20A18.5,18.5 0 0 1 20,1.5Z",
       );
     });
 
     it("should draw a cone at the bottom and a dished head at the top", () => {
       expect(ring({ heads: "cone" })).toBe(
         "M20,0H20A20,10 0 0 1 40,10V62L26,80H14L0,62V10A20,10 0 0 1 20,0Z" +
-          "M20,2H20A18,8 0 0 1 38,10V61.31L25.02,78H14.98L2,61.31V10A18,8 0 0 1 20,2Z",
+          "M20,1.5H20A18.5,8.5 0 0 1 38.5,10V61.49L25.27,78.5H14.73L1.5,61.49V10A18.5,8.5 0 0 1 20,1.5Z",
       );
     });
 

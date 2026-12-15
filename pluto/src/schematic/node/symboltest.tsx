@@ -23,9 +23,6 @@ const SynnaxWrapper = createSynnaxWrapper({
 
 const NOOP = (): void => {};
 
-/** WALL is the width of a pipe's wall. */
-const WALL = 1.5;
-
 /**
  * Renders the built-in on a pipe of outer width tube at its handle 1, and returns its
  * node.
@@ -51,7 +48,7 @@ export const renderOnPipe = async (
       key: "p",
       source: { node: "s", param: "1" },
       target: { node: "x", param: "1" },
-      tube: { width: tube, wall: WALL },
+      tube: { width: tube },
     },
   ]);
   const { container } = await renderThemed(

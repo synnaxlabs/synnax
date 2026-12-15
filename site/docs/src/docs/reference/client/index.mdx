@@ -244,6 +244,12 @@ WebKit.
 Each pull request also installs the client on Alpine Linux x64 with Node.js 22.20, 24.5,
 and 26, and tests it with no Core.
 
+Each pull request also checks that the syntax and the browser APIs of the client exist
+in the oldest supported browsers. This check reads the code and runs no browser. A
+nightly run loads the client in Chrome 122 and Firefox 127 on Linux x64. Edge 122 and
+Chrome for Android 122 use the same engine as Chrome 122. No test runs Safari 17.4 or
+iOS Safari 17.4.
+
 The TypeScript client does not support:
 
 - **Cloudflare Workers and the Vercel Edge runtime** -> the client starts a connection

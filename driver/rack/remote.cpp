@@ -201,11 +201,9 @@ x::errors::Error Config::load_remote() {
     );
 }
 
-x::errors::Error Config::check_core(const Compatible &compatible) const {
-    // A new client warns of the version mismatch again at its first check.
-    const auto client = this->hold.client != nullptr ? this->hold.client
-                                                     : this->new_client();
-    const auto core = client->connectivity->check();
+x::errors::Error
+Config::check_core(const synnax::Synnax &client, const Compatible &compatible) const {
+    const auto core = client.connectivity->check();
     const auto [cluster_key, err] = parse_cluster_key(core);
     if (err) return err;
     if (cluster_key != this->remote_info.cluster_key)

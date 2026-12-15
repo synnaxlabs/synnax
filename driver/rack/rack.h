@@ -9,6 +9,7 @@
 
 #pragma once
 #include "driver/arc/arc.h"
+#include "driver/rack/key/key.h"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -312,6 +313,11 @@ struct Config {
     std::uint64_t spool_commit_size = spool::DEFAULT_COMMIT_BYTES;
     /// @brief the most status names whose key the Driver keeps across restarts.
     std::size_t status_keys = arc::status::DEFAULT_MAX_KEYS;
+    /// @brief whether the API key in connection came from the persisted state, where
+    /// the Driver can save the key that replaces it.
+    bool api_key_persisted = false;
+    /// @brief settings for the renewal of the API key.
+    key::Config key_renewal;
     /// @brief the list of integrations enabled for the driver.
     std::vector<std::string> integrations;
     /// @brief the state directory of the Driver. Integrations keep their own files,
@@ -341,6 +347,9 @@ struct Config {
     /// @brief the warning of a fault in the status keys file, which the rack status
     /// reports until a key saves.
     std::shared_ptr<status::Alert> keys_alert = std::make_shared<status::Alert>();
+    /// @brief the warning of an API key that expires soon or failed to renew, which
+    /// the rack status reports.
+    std::shared_ptr<status::Alert> api_key_alert = std::make_shared<status::Alert>();
     /// @brief the keys of resolved Arc status sets, or the error that kept them from
     /// loading. Set by open_outbox, which removes their temp files only once it holds
     /// the outbox lock.
@@ -378,6 +387,7 @@ struct Config {
            << ": " << cfg.outbox.send_timeout.seconds() << "s\n"
            << "  " << x::log::SHALE() << "outbox stuck after" << x::log::RESET() << ": "
            << cfg.outbox.stuck_after.seconds() << "s\n"
+           << cfg.key_renewal << "\n"
            << "  " << x::log::SHALE() << "spool size" << x::log::RESET() << ": "
            << cfg.spool.cap << " bytes\n"
            << cfg.outage << "\n"
@@ -407,6 +417,9 @@ struct Config {
         };
         VLOG(1) << "loading configuration from persisted state";
         if (const auto err = cfg.load_persisted_state(parser)) return {cfg, err};
+        // A key from a later source wins, and the Driver cannot save a new key there.
+        const auto persisted_key = cfg.connection.api_key;
+        cfg.connection.api_key.clear();
         VLOG(1) << "loading configuration from config file";
         if (const auto err = cfg.load_config_file(parser, breaker)) return {cfg, err};
         VLOG(1) << "loading configuration from environment";
@@ -414,6 +427,10 @@ struct Config {
         VLOG(1) << "loading configuration from command line";
         if (const auto err = cfg.load_args(parser)) return {cfg, err};
         if (const auto err = cfg.validate_outbox()) return {cfg, err};
+        if (cfg.connection.api_key.empty() && !persisted_key.empty()) {
+            cfg.connection.api_key = persisted_key;
+            cfg.api_key_persisted = true;
+        }
         cfg.resolve_credentials(breaker.retry_count() == 0);
         return {cfg, x::errors::NIL};
     }
@@ -450,6 +467,7 @@ struct Config {
                 return {cfg, err};
             else {
                 if (err = save_api_key(parser, cfg.connection); err) return {cfg, err};
+                cfg.api_key_persisted = true;
                 LOG(INFO) << x::log::GREEN() << "enrolled rack " << cfg.rack.name
                           << " and saved its API key" << x::log::RESET();
             }
@@ -663,14 +681,14 @@ struct Config {
     /// Driver's version and integrations, and records an incompatible Core version.
     [[nodiscard]] x::errors::Error load_remote();
 
-    /// @brief checks the Core again, after the Driver lost it, with the client of hold
-    /// when it has one.
+    /// @brief checks the Core again with client, after the Driver lost it.
     /// @param compatible returns true when this Driver can work with a Core of the
     /// given version.
     /// @returns NEEDS_UPDATE when the Core became incompatible,
     /// CORE_CHANGED when the Core is now another cluster or became compatible, or the
     /// error of a check that failed.
-    [[nodiscard]] x::errors::Error check_core(const Compatible &compatible) const;
+    [[nodiscard]] x::errors::Error
+    check_core(const synnax::Synnax &client, const Compatible &compatible) const;
 };
 
 /// @brief clears the persisted state file, removing all cached information.

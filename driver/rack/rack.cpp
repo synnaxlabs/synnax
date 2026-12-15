@@ -413,12 +413,31 @@ void Rack::run(x::args::Parser &args, const std::function<void()> &on_shutdown) 
     VLOG(1) << "loaded config. starting task manager";
     const auto rt_manager = std::make_shared<x::thread::rt::Manager>();
     const auto gate = cfg.hold.gate;
+    cfg.hold.client = cfg.new_client();
     const auto client = std::make_shared<synnax::Synnax>(
         cfg.connection,
         std::vector<std::shared_ptr<freighter::Middleware>>{gate}
     );
-    cfg.hold.client = cfg.new_client();
     auto outbox = open_outbox(cfg, client);
+    // A Driver that logs in with a password has no key to renew.
+    std::shared_ptr<key::Renewer> renewer;
+    if (!cfg.connection.api_key.empty()) {
+        key::Save save;
+        if (cfg.api_key_persisted)
+            save = [&args, conn = cfg.connection](const std::string &token) mutable {
+                conn.api_key = token;
+                return Config::save_api_key(args, conn);
+            };
+        renewer = std::make_shared<key::Renewer>(
+            cfg.key_renewal,
+            client,
+            std::move(save),
+            cfg.api_key_alert
+        );
+    }
+    x::defer::defer stop_renewer([renewer] {
+        if (renewer != nullptr) renewer->stop();
+    });
     const auto spool = open_spool(cfg);
     // Destroyed after the task manager closes, which stops the forwarders that spool.
     std::unique_ptr<spool::Drainer> drainer;
@@ -477,7 +496,8 @@ void Rack::run(x::args::Parser &args, const std::function<void()> &on_shutdown) 
             return;
         // The factories hold the Core version and cluster from startup, so a new
         // cluster, or a Core that became compatible, needs a new Driver process.
-        while (const auto check_err = cfg.check_core(this->compatible)) {
+        while (
+            const auto check_err = cfg.check_core(*cfg.hold.client, this->compatible)) {
             if (check_err.matches(NEEDS_UPDATE)) {
                 if (cfg.hold.update->get() == std::nullopt)
                     LOG(ERROR) << NEEDS_UPDATE_MSG << ". " << check_err.data();

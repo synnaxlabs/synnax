@@ -74,6 +74,7 @@ cc_library(
         "//driver/opcua",
         "//driver/outbox",
         "//driver/rack/gate",
+        "//driver/rack/key",
         "//driver/rack/status",
         "//driver/secret",
         "//driver/serial:tasks",

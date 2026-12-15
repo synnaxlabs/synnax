@@ -116,6 +116,52 @@ jobs:
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 
+  # Pull requests check the minimum browsers only with static analysis. No download of
+  # Safari 17.4 runs on our runners, so it has no test here.
+  oldest-browsers:
+    name: Smoke-test the client on the oldest Chrome and Firefox
+    needs: ci
+    if: ${{ !cancelled() && needs.ci.outputs.core_image != '' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    timeout-minutes: 25
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Start Core
+        uses: ./.github/actions/start-service
+        env:
+          SYNNAX_INSECURE: true
+          SYNNAX_MEM: true
+          SYNNAX_LICENSE_KEY: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+        with:
+          name: synnax
+          image: ${{ needs.ci.outputs.core_image }}
+          port: 9090
+          token: ${{ github.token }}
+          variables: SYNNAX_INSECURE SYNNAX_MEM SYNNAX_LICENSE_KEY
+
+      - name: Set up pnpm and Node.js
+        uses: ./.github/actions/setup-pnpm
+        timeout-minutes: 10
+
+      # Playwright's list of packages for Firefox and Chromium covers the old ones too.
+      - name: Install the packages that the browsers need
+        timeout-minutes: 10
+        run: |
+          .github/scripts/apt_lock_timeout.sh
+          .github/scripts/apt_drop_microsoft.sh
+          pnpm --filter @synnaxlabs/client exec playwright install-deps chromium firefox
+
+      - name: Smoke-test the packed client
+        timeout-minutes: 10
+        run: pnpm --filter @synnaxlabs/client smoke:oldest
+
   # Outside CI, so a new major or pre-release of a dependency fails neither PRs nor a
   # Release that reuses this run. The published packages set no upper bound on their
   # runtime dependencies, so these jobs catch a break before users install it.
@@ -425,6 +471,7 @@ jobs:
       - go-bench
       - typescript-window
       - node-lines
+      - oldest-browsers
       - latest-runtimes
       - newest-python
       - newest-python-freighter
