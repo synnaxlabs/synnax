@@ -21,6 +21,11 @@ on:
         required: false
         type: boolean
         default: false
+      raspberry_pi:
+        description: Whether to run only the check on 32-bit Arm, for Raspberry Pi OS
+        required: false
+        type: boolean
+        default: false
   workflow_dispatch:
     inputs: *inputs
 
@@ -30,6 +35,7 @@ permissions:
 jobs:
   test:
     name: Check distributions
+    if: ${{ !inputs.raspberry_pi }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -96,7 +102,7 @@ jobs:
 
   installed:
     name: Check the installed wheels (${{ matrix.os }})
-    if: inputs.full
+    if: inputs.full && !inputs.raspberry_pi
     strategy:
       fail-fast: false
       matrix:
@@ -115,6 +121,7 @@ jobs:
   alpine:
     name:
       Check the client on Alpine (${{ matrix.os }}, Python ${{ matrix.python.version }})
+    if: ${{ !inputs.raspberry_pi }}
     strategy:
       fail-fast: false
       matrix:
@@ -162,3 +169,72 @@ jobs:
               python -I -c "import synnax"
               python -I /dist/check.py
             '
+
+  # Raspberry Pi OS has no official container image, so this runs Debian armhf, the base
+  # of its 32-bit release, with the same system Python and the pip setting that adds
+  # piwheels. Debian armhf needs ARMv7, so this does not cover the ARMv6 boards.
+  raspberry-pi:
+    name: Test the client on 32-bit Arm
+    if: inputs.raspberry_pi
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    env:
+      IMAGE: debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+    steps:
+      - *checkout
+      - *install_uv
+
+      # The tests put their package directory first on the path, so the sources must go
+      # for the tests to import the wheels.
+      - name: Build the packages
+        run: |
+          .github/scripts/build_py.sh "$RUNNER_TEMP/dist"
+          rm -r alamos/py/alamos x/py/x freighter/py/freighter client/py/synnax
+          tools='hypothesis|nptdms|opentelemetry-sdk|protobuf|pytest(-asyncio|-timeout)?'
+          uv export --quiet --frozen --all-packages --only-group dev --no-hashes \
+            --no-annotate | grep -E "^($tools|trustme)==" > "$RUNNER_TEMP/dist/tools.txt"
+
+      # The runner's CPU runs 32-bit code, so this needs no emulator. The NumPy wheel of
+      # piwheels loads OpenBLAS from the system.
+      - name: Start the container
+        run: |
+          docker run --detach --name pi --platform linux/arm/v7 \
+            --volume "$GITHUB_WORKSPACE:/synnax" --volume "$RUNNER_TEMP/dist:/dist:ro" \
+            "$IMAGE" sleep infinity
+          docker exec pi sh -euc '
+            apt-get update -qq
+            apt-get install -qq --no-install-recommends ca-certificates libopenblas0 \
+              libstdc++6 python3-venv > /dev/null
+            printf "[global]\nextra-index-url=https://www.piwheels.org/simple\n" \
+              > /etc/pip.conf
+          '
+          docker exec pi useradd --create-home --uid "$(id -u)" pi
+
+      - name: Install the client from wheels
+        run: |
+          docker exec --user pi pi sh -euc '
+            python3 -m venv ~/venv
+            ~/venv/bin/pip install --only-binary :all: /dist/*.whl
+            ~/venv/bin/python -I -c "import sys, synnax; assert sys.maxsize < 2**32"
+            ~/venv/bin/pip install --only-binary :all: --requirement /dist/tools.txt
+          '
+
+      - name: Test Alamos
+        run:
+          docker exec --user pi --workdir /synnax/alamos/py pi /home/pi/venv/bin/pytest
+
+      - name: Test X
+        if: ${{ !cancelled() }}
+        run: docker exec --user pi --workdir /synnax/x/py pi /home/pi/venv/bin/pytest
+
+      - name: Test Freighter
+        if: ${{ !cancelled() }}
+        run: |
+          docker exec --user pi --workdir /synnax/freighter/py pi \
+            /home/pi/venv/bin/pytest -m "not http and not ws"
+
+      - name: Test the client
+        if: ${{ !cancelled() }}
+        run: |
+          docker exec --user pi --workdir /synnax/client/py pi \
+            /home/pi/venv/bin/pytest -m "not core"
