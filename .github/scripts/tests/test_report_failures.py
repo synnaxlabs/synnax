@@ -20,9 +20,11 @@ SELF_REPORTING = {
     "Agent - Lint",
     "Agent - Nightly",
     "Check - Runners",
+    "Nightly",
     "Test - HITL",
 }
-"""Scheduled workflows that post their own failures to Slack."""
+"""Scheduled workflows that post their own failures to Slack. The digest of Report - CI
+failures posts those of Nightly."""
 REQUEUED = {
     "Agent - Bug hunt",
     "Agent - Console QA",

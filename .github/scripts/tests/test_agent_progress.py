@@ -18,6 +18,7 @@ from typing import Any, ClassVar
 import pytest
 
 from agent_progress import (
+    STOPS,
     Progress,
     days,
     exists,
@@ -356,6 +357,9 @@ class TestUnfinished:
         assert unfinished(None, {}) == []
 
 
+AGENT = "Run the agent"
+
+
 def _job(
     name: str, conclusion: str | None, *steps: tuple[str, str | None]
 ) -> dict[str, Any]:
@@ -465,6 +469,20 @@ class TestSummary:
         assert self.head(text) == (
             "*Bug hunt*: 0 PRs opened. 1 job failed after the agent step: a-1 "
             "(Post Mint the GitHub App token). <https://run|Run>"
+        )
+
+    def test_should_name_the_usage_limit_and_how_to_run_again(self) -> None:
+        limit = (next(iter(STOPS)), "success")
+        jobs = [
+            _job("Agent (a-1) / Run (claude)", "failure", (AGENT, "failure"), limit),
+            _job("Agent (b-1) / Run (claude)", "failure", (AGENT, "failure"), limit),
+            _job("Agent (c-1) / Run (claude)", "failure", (AGENT, "failure")),
+        ]
+        text = summary(self.SAVED, self.DONE, [], jobs, "https://run")
+        assert self.head(text) == (
+            "*Bug hunt*: 0 PRs opened. 1 job failed in the agent step: c-1 (Run the "
+            "agent). 2 jobs stopped at a usage limit: a-1, b-1. To run the work again, "
+            "rerun the failed jobs of the run. <https://run|Run>"
         )
 
     def test_should_name_the_slices_that_left_units(self) -> None:

@@ -211,8 +211,8 @@ class Plot(ConsolePage):
         """
         channels.show_channels()
 
-        # The channel tree is windowed, so the row must be scrolled into the
-        # DOM before it can be dragged.
+        # The channel tree is windowed, so the row must be scrolled into the DOM before
+        # it can be dragged.
         channel_item = channels.tree.wait_for_name("channel:", channel_name)
 
         self.layout.drag(channel_item, self.pane_locator)
@@ -236,8 +236,8 @@ class Plot(ConsolePage):
         self.notifications.close_all()
         channels.show_channels()
 
-        # The channel tree is windowed, so the row must be scrolled into the
-        # DOM before it can be dragged.
+        # The channel tree is windowed, so the row must be scrolled into the DOM before
+        # it can be dragged.
         channel_item = channels.tree.wait_for_name("channel:", channel_name)
 
         self.layout.show_visualization_toolbar()

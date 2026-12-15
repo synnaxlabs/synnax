@@ -144,7 +144,7 @@ func commitLoop(b *testing.B, s *state.State) (stop func() error) {
 				return
 			default:
 			}
-			if err := w.Commit(&log.Commit{
+			if _, err := w.Commit(nil, &log.Commit{
 				Samples:   1,
 				Alignment: uint64(telem.NewAlignment(number, i)),
 				First:     int64(i + 1),
