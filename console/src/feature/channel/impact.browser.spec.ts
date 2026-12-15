@@ -21,7 +21,9 @@ import {
   createTestClientAs,
   createTestClientWithPolicy,
   createTestUser,
+  failRequests,
 } from "@synnaxlabs/client/testutil";
+import { HTTPStatusError } from "@synnaxlabs/freighter";
 import { TimeStamp } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
@@ -925,6 +927,31 @@ describe("impact dialog", () => {
   });
 
   describe("failures", () => {
+    it.each([
+      { status: 503, reason: "The Core failed to answer (HTTP 503).", retry: true },
+      { status: 404, reason: "The Core refused the request (HTTP 404).", retry: false },
+    ])(
+      "says why the plan failed with HTTP $status in our words, with Try again only when a retry can pass",
+      async ({ status, reason, retry }) => {
+        const ch = await createVirtualChannel(client);
+        failRequests(
+          client,
+          "/impact/plan",
+          new HTTPStatusError(
+            `[freighter] HTTP ${status} from /impact/plan: x`,
+            status,
+          ),
+        );
+        await openDelete(client, [ch]);
+        const dialog = screen.getByRole("dialog");
+        await within(dialog).findByText(reason);
+        expect(dialog.textContent).not.toContain("[freighter]");
+        expect(
+          within(dialog).queryByRole("button", { name: /Try again/ }) != null,
+        ).toBe(retry);
+      },
+    );
+
     it("names the role's limit when the delete touches a record it cannot see", async () => {
       const ch = await createVirtualChannel(client);
       const task = await createReadTask(client, [ch.key]);

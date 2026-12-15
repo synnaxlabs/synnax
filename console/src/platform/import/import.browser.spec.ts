@@ -253,6 +253,21 @@ describe("import through the change dialog", () => {
     );
   });
 
+  it("should say that a file is larger than the Core takes, with no Try again", async () => {
+    const proj = await createProject();
+    // The Core takes a request body of at most 4 MiB.
+    const text = `${" ".repeat(4.5 * 1024 * 1024)}${logFile([])}`;
+    await pickFiles(client, proj, [{ name: "Large.json", text }]);
+    const dialog = await screen.findByRole("dialog");
+    await within(dialog).findByText("Failed to import Large.json");
+    within(dialog).getByText("The file is larger than the Core takes.");
+    expect(dialog.textContent).not.toContain("[freighter]");
+    expect(within(dialog).queryByRole("button", { name: /Try again/ })).toBeNull();
+    fireEvent.click(findLastButton("Cancel"));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(await logChannelsIn(proj)).toEqual([]);
+  });
+
   it("should show why the plan failed for a path that names no channel", async () => {
     const proj = await createProject();
     const path = `${uniqueName("folder")}.${uniqueName("ch")}`;
