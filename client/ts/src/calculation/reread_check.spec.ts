@@ -24,6 +24,10 @@ import {
 
 const REFUSED = "the check refused the read";
 
+/** Reports whether the error, or any error in its cause chain, is a refused read. */
+const isRefusal = (err: unknown): boolean =>
+  err instanceof Error && (err.message === REFUSED || isRefusal(err.cause));
+
 /**
  * Holds each response of a target whose request went out after hold(), until release().
  * The re-read is the first such request after a response of the trigger. Between
@@ -175,11 +179,11 @@ const openHeldClient = (): HeldClient => {
   const frames = new FrameHold();
   const client = createTestClient({
     middleware: [retrieves.middleware],
-    // A refused read of a channel that another spec file changes reports an internal
-    // error. Every other one still reaches the console.
+    // A refused read that the client makes on its own, such as a fetch of a channel
+    // that another spec file changes or a reconcile, reports an internal error. Every
+    // other one still reaches the console.
     onInternalError: (error) => {
-      if (error.cause instanceof Error && error.cause.message === REFUSED) return;
-      console.error(error);
+      if (!isRefusal(error)) console.error(error);
     },
   });
   const open = client.openStreamer.bind(client);
