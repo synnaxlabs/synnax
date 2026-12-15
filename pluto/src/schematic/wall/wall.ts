@@ -93,7 +93,7 @@ export const nearest = ({
 }: NearestParams): Wall | null => {
   const pull = PULL / zoom;
   const grid = snap?.disabled === false ? Base.snap.GRID : undefined;
-  let nearest = Infinity;
+  let closest = Infinity;
   let found: (Omit<Wall, "handle"> & { node: InternalNode }) | null = null;
   for (const node of nodes) {
     const config = configs.get(node.id);
@@ -114,8 +114,8 @@ export const nearest = ({
     if (spot == null || (side != null && spot.nozzle.edge !== side)) continue;
     const at = xy.translate(origin, spot.point);
     const d = xy.distance(at, cursor);
-    if (d >= nearest) continue;
-    nearest = d;
+    if (d >= closest) continue;
+    closest = d;
     found = { node, tank: node.id, config, spot, at, d };
   }
   if (found == null) return null;

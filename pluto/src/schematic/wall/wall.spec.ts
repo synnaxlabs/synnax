@@ -56,7 +56,7 @@ const pipeOn = (param: string): schematic.Edge => ({
 });
 
 /** nearestAt returns where a wide pipe end from a valve joins the tank's wall, from a
- * point on the wall below POINT by distance. */
+ * point 2 units outside the wall, distance below POINT. */
 const nearestAt = (pipe: schematic.Edge, half: number, distance: number) =>
   wall.nearest({
     nodes: [NODE],
