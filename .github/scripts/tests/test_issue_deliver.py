@@ -229,6 +229,16 @@ class TestWorkflow:
         assert set(agent["secrets"]) == {"SYNNAX_LICENSE_TOKEN"}
         assert agent["with"]["handoff"] != ""
 
+    def test_should_run_no_other_agent_on_the_seat_of_issue_agents(self) -> None:
+        pools = {}
+        for path in WORKFLOWS.glob("*.yaml"):
+            jobs = yaml.safe_load(path.read_text())["jobs"]
+            for name, job in jobs.items():
+                on = job.get("with", {}).get("pool") or job.get("runs-on", "")
+                if on == "issue" or "issue" in on:
+                    pools[path.name, name] = on
+        assert pools == {("agent.issue.yaml", "agent"): "issue"}
+
     def test_should_mint_no_app_token_for_a_handoff(self) -> None:
         workflow = yaml.safe_load((WORKFLOWS / "agent.yaml").read_text())
         steps = {s.get("name"): s for s in workflow["jobs"]["run"]["steps"]}

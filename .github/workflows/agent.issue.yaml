@@ -67,12 +67,13 @@ jobs:
     if: needs.gate.outputs.run == 'true'
     permissions:
       contents: read
-    # The agent reads text from strangers, so it gets no token that can write. The next
-    # job delivers its work.
+    # The agent reads text from strangers, so it gets no token that can write, and runs
+    # on a seat where no other job holds one. The next job delivers its work.
     uses: ./.github/workflows/agent.yaml
     with:
       prompt: ${{ needs.gate.outputs.prompt }}
-      agent: ${{ vars.AGENT_DEFAULT || 'claude' }}
+      agent: claude
+      pool: issue
       output: report
       handoff: issue-handoff
       setup: .github/agents/setup.sh
@@ -88,8 +89,6 @@ jobs:
     permissions:
       contents: read
     timeout-minutes: 15
-    env:
-      AGENT: ${{ vars.AGENT_DEFAULT || 'claude' }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -106,12 +105,8 @@ jobs:
         id: app
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
-          client-id:
-            ${{ env.AGENT == 'codex' && vars.CODEX_CLIENT_ID ||
-            vars.CLAUDE_CODE_CLIENT_ID }}
-          private-key:
-            ${{ env.AGENT == 'codex' && secrets.CODEX_APP_PRIVATE_KEY ||
-            secrets.CLAUDE_CODE_APP_PRIVATE_KEY }}
+          client-id: ${{ vars.CLAUDE_CODE_CLIENT_ID }}
+          private-key: ${{ secrets.CLAUDE_CODE_APP_PRIVATE_KEY }}
           permission-contents: write
           permission-issues: write
           permission-pull-requests: write

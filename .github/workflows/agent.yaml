@@ -89,6 +89,12 @@ on:
           file."
         type: string
         default: ""
+      pool:
+        description:
+          "Runner label that replaces the one of the agent. issue names the seats that
+          run no job with a token that can write to GitHub."
+        type: string
+        default: ""
       handoff:
         description:
           "Artifact name. When set, the agent gets the read-only token of the job, and
@@ -141,7 +147,8 @@ jobs:
     # A seat holds the login of one agent CLI, and its runners carry that agent's label.
     runs-on:
       - self-hosted
-      - agent-${{ inputs.agent || vars.AGENT_DEFAULT || 'claude' }}
+      - ${{ inputs.pool || format('agent-{0}', inputs.agent || vars.AGENT_DEFAULT ||
+        'claude') }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
     outputs:
       pr-url: ${{ steps.agent.outputs.pr-url }}
