@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncGenerator
 from enum import Enum
 from typing import override
@@ -24,6 +25,7 @@ from freighter import (
     ExceptionPayload,
     Stream,
     StreamClient,
+    StreamClosed,
 )
 from freighter.transport import P
 from synnax.framer.adapter import ReadFrameAdapter
@@ -292,6 +294,10 @@ class AsyncIterator:
     Await each call before you make the next one. A canceled call, such as one in an
     asyncio.timeout that expires, can leave the iterator at an unknown position, so each
     later call raises a RuntimeError. Close the iterator and open a new one.
+
+    Another task can close the iterator while a call waits. The waiting call gets its
+    reply, or raises StreamClosed when the stream ends first. Each later call raises
+    StreamClosed, and so does an async for loop, because its data is not complete.
     """
 
     _stream: AsyncStream[_Request, _Response]
@@ -302,6 +308,9 @@ class AsyncIterator:
     # _busy is True from the send of a command to its ack. A canceled command leaves it
     # True, because the next command would read the responses of the canceled one.
     _busy: bool
+    _closed: bool
+    # _reading is held by the one task that reads the stream: a command or the close.
+    _reading: asyncio.Lock
 
     tr: TimeRange
     value: Frame
@@ -322,6 +331,8 @@ class AsyncIterator:
         self._chunk_size = chunk_size
         self._reduction = reduction
         self._busy = False
+        self._closed = False
+        self._reading = asyncio.Lock()
 
     async def _open(self) -> None:
         client = self._client.with_codec(_WSIteratorCodec(self._adapter.codec))
@@ -417,14 +428,22 @@ class AsyncIterator:
         canceled call. We recommend using the iterator as an async context manager to
         ensure that it is closed properly.
 
+        It is safe to close while another task waits in a call: the close waits until
+        that call ends. The connection is always freed, also when the close raises or is
+        canceled.
+
         :raises Exception: the error that stopped the iterator, if a read failed.
         """
-        await self._stream.close_send()
-        while True:
-            try:
-                await self._stream.receive()
-            except EOF:
-                break
+        self._closed = True
+        try:
+            await self._stream.close_send()
+            async with self._reading:
+                while True:
+                    await self._stream.receive()
+        except EOF:
+            pass
+        finally:
+            await self._stream.close()
 
     async def __aiter__(self) -> AsyncGenerator[Frame]:
         """Reads the whole time range from its start, one chunk at a time."""
@@ -444,6 +463,7 @@ class AsyncIterator:
         await self.close()
 
     async def _exec(self, req: _Request) -> bool:
+        self._check_open()
         if self._busy:
             raise RuntimeError(
                 "another call on this iterator has not finished: await each call "
@@ -452,14 +472,21 @@ class AsyncIterator:
             )
         self._busy = True
         try:
-            await self._stream.send(req)
-            self.value = Frame()
-            while True:
-                r = await self._stream.receive()
-                if r.variant == _ResponseVariant.ACK:
-                    self._busy = False
-                    return r.ack
-                self.value.append(_adapt(self._adapter, r))
-        except Exception:
+            async with self._reading:
+                await self._stream.send(req)
+                self.value = Frame()
+                while True:
+                    r = await self._stream.receive()
+                    if r.variant == _ResponseVariant.ACK:
+                        self._busy = False
+                        return r.ack
+                    self.value.append(_adapt(self._adapter, r))
+        except Exception as e:
             self._busy = False
+            if isinstance(e, EOF):
+                self._check_open()
             raise
+
+    def _check_open(self) -> None:
+        if self._closed:
+            raise StreamClosed

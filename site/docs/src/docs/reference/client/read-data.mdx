@@ -415,6 +415,9 @@ Make one call at a time. When a call is canceled, for example by `asyncio.timeou
 position of the iterator is unknown, so each later call raises a `RuntimeError`. Close
 the iterator and open a new one.
 
+Another task can close the iterator while a loop reads it. The loop then raises
+`freighter.StreamClosed`, so it never looks complete when it is not.
+
 ### Iterator options
 
 <Client.Tabs exclude={["console"]}>

@@ -10,15 +10,16 @@
 import asyncio
 import json
 from collections.abc import AsyncGenerator, Callable, Iterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 
 import numpy as np
 import pydantic
 import pytest
 from websockets.asyncio.server import ServerConnection, serve
+from websockets.exceptions import ConnectionClosed
 
 import synnax as sy
-from freighter import URL, AsyncWebsocketClient, WebsocketClient
+from freighter import URL, AsyncWebsocketClient, StreamClosed, WebsocketClient
 from synnax.framer.codec import (
     HIGH_PERF_SPECIAL_CHAR,
     LOW_PERF_SPECIAL_CHAR,
@@ -605,6 +606,13 @@ class _IteratorServer:
         self.closed = asyncio.Event()
 
     async def handle(self, ws: ServerConnection) -> None:
+        # A client that drops the connection fails the next send.
+        with suppress(ConnectionClosed):
+            await self._answer(ws)
+        await ws.wait_closed()
+        self.closed.set()
+
+    async def _answer(self, ws: ServerConnection) -> None:
         await self._send(ws, {"type": "open"})
         chunks: Iterator[list[float]] = iter([])
         async for msg in ws:
@@ -625,8 +633,6 @@ class _IteratorServer:
                 if chunk is not None:
                     await self._send_frame(ws, chunk)
             await self._send(ws, {"type": "data", "payload": _ack(command, ok=ack)})
-        await ws.wait_closed()
-        self.closed.set()
 
     async def _send(self, ws: ServerConnection, msg: dict[str, object]) -> None:
         await ws.send(bytes([LOW_PERF_SPECIAL_CHAR]) + json.dumps(msg).encode())
@@ -743,4 +749,60 @@ class TestAsyncIteratorLoop:
                 async with asyncio.timeout(2):
                     await client.open_async_iterator(sy.TimeRange.MAX, 1)
             async with asyncio.timeout(5):
+                await server.closed.wait()
+
+    @pytest.mark.asyncio
+    async def test_close_during_loop(self) -> None:
+        """Should let the waiting read finish, then fail the loop and close."""
+        async with _serve_iterator(delay=0.2) as (client, server):
+            i = await client.open_async_iterator(sy.TimeRange.MAX, 1)
+            count = 0
+
+            async def read() -> None:
+                nonlocal count
+                async for f in i:
+                    count += len(f[1])
+
+            reader = asyncio.create_task(read())
+            await asyncio.sleep(0.1)
+            async with asyncio.timeout(5):
+                await i.close()
+                with pytest.raises(StreamClosed):
+                    await reader
+                await server.closed.wait()
+            assert count == 2
+            with pytest.raises(StreamClosed):
+                await i.seek_first()
+            await i.close()
+
+    @pytest.mark.asyncio
+    async def test_close_after_reader_cancel(self) -> None:
+        """Should close while a canceled reader has not stopped yet."""
+        async with _serve_iterator(delay=0.2) as (client, server):
+            i = await client.open_async_iterator(sy.TimeRange.MAX, 1)
+            await i.seek_first()
+            reader = asyncio.create_task(i.next(sy.framer.AUTO_SPAN))
+            await asyncio.sleep(0.05)
+            reader.cancel()
+            async with asyncio.timeout(5):
+                await i.close()
+                await server.closed.wait()
+            with pytest.raises(asyncio.CancelledError):
+                await reader
+
+    @pytest.mark.asyncio
+    async def test_canceled_close(self) -> None:
+        """Should close the connection, and fail the waiting read, when the close is
+        canceled."""
+        async with _serve_iterator(delay=1) as (client, server):
+            i = await client.open_async_iterator(sy.TimeRange.MAX, 1)
+            await i.seek_first()
+            reader = asyncio.create_task(i.next(sy.framer.AUTO_SPAN))
+            await asyncio.sleep(0.05)
+            with pytest.raises(TimeoutError):
+                async with asyncio.timeout(0.1):
+                    await i.close()
+            async with asyncio.timeout(5):
+                with pytest.raises(StreamClosed):
+                    await reader
                 await server.closed.wait()
