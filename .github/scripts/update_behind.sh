@@ -26,10 +26,11 @@ api="$(dirname "$0")/gh_api.sh"
 
 pulls=$("$api" "repos/$REPO/pulls" -X GET -f base="$BRANCH" -f state=open \
     -f per_page=100 --paginate --jq '.[] | select(.auto_merge != null)
-        | "\(.number) \(.head.sha) \(.stack != null)"')
+        | "\(.number) \(.head.sha)"')
 failed=0
-while read -r pr head stacked; do
+while read -r pr head; do
     [ -n "$pr" ] && [ "${PR:-$pr}" = "$pr" ] || continue
+    stacked=$("$(dirname "$0")/stacked.sh" "$pr")
     if [ "$stacked" = true ]; then
         echo "#$pr unchanged: the pull request is in a stack"
         continue

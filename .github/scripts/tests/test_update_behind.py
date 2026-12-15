@@ -19,23 +19,24 @@ SCRIPT = Path(__file__).resolve().parents[1] / "update_behind.sh"
 BRANCH = "release/0.62"
 
 
-def pull(
-    number: int, *, auto_merge: bool = True, stacked: bool = False
-) -> dict[str, Any]:
-    pr: dict[str, Any] = {
+def pull(number: int, *, auto_merge: bool = True) -> dict[str, Any]:
+    return {
         "number": number,
         "head": {"sha": f"head{number}"},
         "auto_merge": {"enabled_by": {"login": "bot"}} if auto_merge else None,
     }
-    if stacked:
-        pr["stack"] = {"number": 3980, "position": 1, "size": 2}
-    return pr
+
+
+def stack(stack: dict[str, Any] | None) -> dict[str, Any]:
+    """The GraphQL answer for the stack of a pull request."""
+    return {"data": {"repository": {"pullRequest": {"stack": stack}}}}
 
 
 @pytest.fixture
 def gh(tmp_path: Path) -> FakeGH:
     gh = FakeGH(tmp_path)
     gh.serve("api */update-branch")
+    gh.serve("api graphql", stack(None))
     return gh
 
 
@@ -89,7 +90,7 @@ class TestUpdateBehind:
         gh.serve("api */pulls", [pull(7)])
         gh.serve("api */compare/*", {"behind_by": 1})
         run(env)
-        listed, compared = gh.calls()[:2]
+        listed, _, compared = gh.calls()[:3]
         assert f"base={BRANCH}" in listed
         assert "state=open" in listed
         assert "--paginate" in listed
@@ -119,7 +120,8 @@ class TestUpdateBehind:
         self, gh: FakeGH, env: dict[str, str]
     ) -> None:
         """Should not update a pull request in a stack."""
-        gh.serve("api */pulls", [pull(7, stacked=True)])
+        gh.serve("api */pulls", [pull(7)])
+        gh.serve("api graphql", stack({"id": "PRS_1"}))
         out = run(env)
         assert out.stdout == "#7 unchanged: the pull request is in a stack\n"
         assert updates(gh) == []
