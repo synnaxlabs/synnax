@@ -71,11 +71,6 @@ export interface MarkShape {
   cap?: "round";
 }
 
-const GROUND = "var(--pluto-gray-l0)";
-const REST = "var(--pluto-gray-l9)";
-/** HOLLOW is the gray of a port's flange: the rest gray at half strength on the
- * ground, as the wall of a vacuum space is. */
-const HOLLOW = "var(--pluto-gray-l7)";
 /** CERAMIC paints the insulator of a feedthrough: alumina, warm and matte, the same
  * in each theme. Its fill is oklch(60% 0.022 80) and its edge oklch(70% 0.022 80). */
 const CERAMIC = { fill: "#877f72", edge: "#a69d8f" };
@@ -125,8 +120,8 @@ const stubOf = (depth: number): number => depth + (depth > THICK ? 3 : 9);
 const port = ({ half, depth }: MarkPlacement): MarkShape[] => {
   const { rings, seam } = Part.flange(depth, half);
   return [
-    { d: rings.join(""), fill: HOLLOW },
-    { d: seam, fill: GROUND },
+    { d: rings.join(""), fill: Sketch.HOLLOW },
+    { d: seam, fill: Sketch.GROUND },
   ];
 };
 
@@ -146,18 +141,18 @@ const feedthrough = ({ depth, pins }: MarkPlacement): MarkShape[] => {
   return [
     {
       d: `M${n(start)} ${n(c - r)}H${n(stub)}V${n(c + r)}H${n(start)}Z`,
-      fill: GROUND,
+      fill: Sketch.GROUND,
     },
     {
       d: `M${n(start)} ${n(c - r)}H${n(stub)}M${n(start)} ${n(c + r)}H${n(stub)}`,
-      stroke: HOLLOW,
+      stroke: Sketch.HOLLOW,
       width: PEN,
     },
-    { d: rings.join(""), fill: HOLLOW },
-    { d: seam, fill: GROUND },
+    { d: rings.join(""), fill: Sketch.HOLLOW },
+    { d: seam, fill: Sketch.GROUND },
     {
       d: pins.map((y) => `M${n(inside)} ${n(y)}H${n(stub - 3)}`).join(""),
-      stroke: REST,
+      stroke: Sketch.REST,
       width: 1,
     },
     {
@@ -168,14 +163,14 @@ const feedthrough = ({ depth, pins }: MarkPlacement): MarkShape[] => {
     },
     {
       d: `M${n(ceramic + CER / 2)} ${n(c - hw + 3.5)}V${n(c + hw - 3.5)}`,
-      stroke: GROUND,
+      stroke: Sketch.GROUND,
       width: 1,
     },
     {
       d: pins
         .map((y) => `M${n(ceramic + CER - 1)} ${n(y)}H${n(ceramic + CER + TIP)}`)
         .join(""),
-      stroke: REST,
+      stroke: Sketch.REST,
       width: 1.3,
     },
   ];
