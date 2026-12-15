@@ -966,6 +966,8 @@ func notePlaced(dw *sharedWriter, p pairing, placed verdict) {
 	case pending:
 		dw.session.pairings = append(dw.session.pairings, p)
 	case misplaced, unpaired:
+	default:
+		panic(errors.Newf("unknown placement verdict %d", placed))
 	}
 }
 

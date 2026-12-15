@@ -467,8 +467,10 @@ func (m miss) err() error {
 	case missOffset:
 		return NewDiscontinuousOffsetError(m.offset, m.length)
 	case missNone:
+		return nil
+	default:
+		panic(errors.Newf("index miss of unknown reason %d", m.reason))
 	}
-	return nil
 }
 
 // EndAfter returns the exclusive end of the time range that starts at ref and holds the
