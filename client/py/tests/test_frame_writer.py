@@ -9,7 +9,7 @@
 
 import asyncio
 import json
-import time
+import threading
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import asynccontextmanager, suppress
 from types import MappingProxyType
@@ -49,7 +49,6 @@ from synnax.framer.writer import (
 )
 from tests.channel import RetrieveCounter, create_indexed
 from tests.framer import SlowUnaryClient, framer_client
-from tests.loop import ticks_while
 from x.codec import Codec, JSONCodec
 from x.exceptions import ExceptionPayload, Registry
 from x.strings import random_name
@@ -997,6 +996,7 @@ class _NextChannelUnaryClient(SlowUnaryClient):
     """Answers each request with a channel of the next key."""
 
     def __init__(self) -> None:
+        super().__init__()
         self._key = 0
 
     @override
@@ -1008,10 +1008,33 @@ class _NextChannelUnaryClient(SlowUnaryClient):
         *,
         params: dict[str, str] | None = None,
     ) -> R:
-        time.sleep(0.5)
+        super().send(target, req, res_t, params=params)
         self._key += 1
         ch = {"key": self._key, "name": f"ch{self._key}", "data_type": "float64"}
         return res_t.model_validate({"channels": [ch]})
+
+
+class _HeldUnaryClient(SlowUnaryClient):
+    """Holds each retrieve after the first one until release is set."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.started = threading.Event()
+        self.release = threading.Event()
+
+    @override
+    def send[Q: BaseModel, R: BaseModel](
+        self,
+        target: str,
+        req: Q,
+        res_t: type[R],
+        *,
+        params: dict[str, str] | None = None,
+    ) -> R:
+        if self.answers:
+            self.started.set()
+            assert self.release.wait(timeout=5)
+        return super().send(target, req, res_t, params=params)
 
 
 class _WriterServer:
@@ -1117,10 +1140,10 @@ async def _serve_hung(*, answer_open: bool) -> AsyncGenerator[sy.framer.Client]:
 
 @asynccontextmanager
 async def _serve_writer(
-    *, delay: float = 0
+    *, delay: float = 0, unary: UnaryClient | None = None
 ) -> AsyncGenerator[tuple[sy.framer.Client, _WriterServer]]:
     handler = _WriterServer(delay)
-    async with _serve(handler.handle) as client:
+    async with _serve(handler.handle, unary) as client:
         yield client, handler
 
 
@@ -1139,16 +1162,17 @@ class TestAsyncWriterLoop:
     async def test_slow_channel_retrieve(self) -> None:
         """Should keep the event loop running while the open, a write, and a
         set_authority retrieve a channel, and retrieve a name once."""
-        async with _serve_writer() as (client, server):
-            w, ticks = await ticks_while(client.open_async_writer(channels=1))
-            assert ticks > 10
-            _, ticks = await ticks_while(w.write("slow", 1.0))
-            assert ticks > 10
-            async with asyncio.timeout(0.5):
-                await w.write("slow", 2.0)
-                await w.set_authority("slow", authority=5)
-            _, ticks = await ticks_while(w.set_authority({"other": 6}))
-            assert ticks > 10
+        unary = SlowUnaryClient()
+        async with _serve_writer(unary=unary) as (client, server):
+            w = await client.open_async_writer(channels=1)
+            assert unary.answers == [True]
+            await w.write("slow", 1.0)
+            assert unary.answers == [True] * 2
+            await w.write("slow", 2.0)
+            await w.set_authority("slow", authority=5)
+            assert unary.answers == [True] * 2
+            await w.set_authority({"other": 6})
+            assert unary.answers == [True] * 3
             await w.close()
         assert server.written == [1, 2]
         configs = [c["config"] for c in server.commands[1:]]
@@ -1158,15 +1182,14 @@ class TestAsyncWriterLoop:
         ]
 
     async def test_slow_reply(self) -> None:
-        """Should keep the event loop running while the Core commits."""
+        """Should keep the event loop running while the Core commits. The server shares
+        the loop, so it cannot answer a call that blocks."""
         async with (
             _serve_writer(delay=0.5) as (client, _),
             await client.open_async_writer(channels=1) as w,
         ):
             await w.write(1, [1.0, 2.0])
-            end, ticks = await ticks_while(w.commit())
-        assert end == 2
-        assert ticks > 10
+            assert await w.commit() == 2
 
     async def test_strict(self) -> None:
         """Should refuse samples of another data type, and stay usable."""
@@ -1195,18 +1218,14 @@ class TestAsyncWriterLoop:
     async def test_write_to_other_channel(self) -> None:
         """Should refuse a name of a channel that the writer does not hold, and keep the
         event loop running while it retrieves the channel."""
-        server = _WriterServer(0)
+        unary = _NextChannelUnaryClient()
         async with (
-            _serve(server.handle, _NextChannelUnaryClient()) as client,
+            _serve_writer(unary=unary) as (client, server),
             await client.open_async_writer(channels=1) as w,
         ):
-
-            async def write() -> None:
-                with pytest.raises(sy.ValidationError, match="extra keys"):
-                    await w.write("other", 1.0)
-
-            _, ticks = await ticks_while(write())
-            assert ticks > 10
+            with pytest.raises(sy.ValidationError, match="extra keys"):
+                await w.write("other", 1.0)
+        assert all(unary.answers)
         assert server.written == []
 
     async def test_rejected_write(self) -> None:
@@ -1269,12 +1288,13 @@ class TestAsyncWriterLoop:
 
     async def test_canceled_write(self) -> None:
         """Should stay usable after a write that is canceled at each of its waits."""
+        unary = _HeldUnaryClient()
         async with (
-            _serve_writer() as (client, server),
+            _serve_writer(unary=unary) as (client, server),
             await client.open_async_writer(channels=1) as w,
         ):
             retrieving = asyncio.create_task(w.write("slow", 1.0))
-            await asyncio.sleep(0.05)
+            assert await asyncio.to_thread(unary.started.wait, 5)
             reading = asyncio.create_task(w.write(1, 2.0))
             retrieving.cancel()
             with pytest.raises(asyncio.CancelledError):
@@ -1287,6 +1307,7 @@ class TestAsyncWriterLoop:
             with pytest.raises(asyncio.CancelledError):
                 await sent
             await w.write(1, 4.0)
+            unary.release.set()
             await w.commit()
         assert server.written == [3, 4]
 
@@ -1335,13 +1356,15 @@ class TestAsyncWriterLoop:
     async def test_close_during_retrieve(self) -> None:
         """Should raise the error of an earlier write from a close that runs while a
         write retrieves a channel, and refuse that write."""
-        async with _serve_writer() as (client, server):
+        unary = _HeldUnaryClient()
+        async with _serve_writer(unary=unary) as (client, server):
             w = await client.open_async_writer(channels=1)
             await w.write(1, [-1.0])
             retrieving = asyncio.create_task(w.write("slow", 1.0))
-            await asyncio.sleep(0.05)
+            assert await asyncio.to_thread(unary.started.wait, 5)
             with pytest.raises(Exception, match="negative sample"):
                 await w.close()
+            unary.release.set()
             with pytest.raises(Exception, match="negative sample"):
                 await retrieving
         assert server.written == [-1]
