@@ -65,10 +65,10 @@ for unrecognized types) and `configure_initial_tasks`; registered in
 ## Device hierarchy
 
 Each scanner saves its own typed resources. A typed resource names the resource that
-holds it, such as `ni.Device.chassis`; with none, it sits directly on its rack. The Core
-reads legacy devices only to move them to their typed tables at startup
-(`core/pkg/service/legacy/device`). The Console's rack tree item lists the typed
-resources of its rack (`console/src/feature/rack/tree.tsx`).
+holds it, such as `ni.Device.chassis`; with none, it sits directly on its rack. At
+startup the Core moves legacy devices to their typed tables, then deletes each legacy
+device that no migration moved (`core/pkg/service/legacy/device`). The Console's rack
+tree item lists the typed resources of its rack (`console/src/feature/rack/tree.tsx`).
 
 ## Tests
 
