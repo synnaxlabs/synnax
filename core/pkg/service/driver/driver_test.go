@@ -2875,6 +2875,22 @@ var _ = Describe("Driver", func() {
 	})
 
 	Describe("Lifetimes", func() {
+		// replaceTask changes the stored config of t and starts it, so that its Driver
+		// replaces the live instance.
+		replaceTask := func(ctx context.Context, t task.Task) {
+			GinkgoHelper()
+			t.ConfigHash = "new"
+			Expect(gorp.NewCreate[task.Key, task.Task]().Entry(&t).Exec(ctx, db)).
+				To(Succeed())
+			writeCommand(ctx, task.Command{Task: t.Key, Type: "start", Key: "replace"})
+		}
+		// deleteTask deletes t, so that its Driver stops the live instance.
+		deleteTask := func(ctx context.Context, t task.Task) {
+			GinkgoHelper()
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return taskService.NewWriter(tx).Delete(ctx, t.Key, false)
+			})).To(Succeed())
+		}
 		// start runs d as the Core does, on a Stack.
 		start := func(ctx context.Context, d *driver.Driver) *lifetime.Stack {
 			s := lifetime.NewStack()
@@ -2963,6 +2979,81 @@ var _ = Describe("Driver", func() {
 			Expect(stops.Load()).To(Equal(int32(1)))
 			Expect(returns.Load()).To(Equal(int32(1)))
 		})
+
+		DescribeTable(
+			"should wait in StopTasks for a stop that Run began",
+			func(
+				ctx SpecContext,
+				end func(ctx context.Context, t task.Task),
+				timedOut bool,
+			) {
+				t := newTask(embeddedRackKey(ctx))
+				t.Key, t.ConfigHash = uuid.New(), "old"
+				createTask(ctx, t)
+				var (
+					started  = make(chan struct{}, 1)
+					stopping = make(chan context.Context, 1)
+					release  = make(chan struct{})
+					errLimit = errors.New("out of time")
+				)
+				d := openDriver(ctx, &mockFactory{
+					name: "test",
+					configureFunc: func(
+						_ context.Context,
+						cfg task.Task,
+					) (driver.Task, error) {
+						m := &mockTask{key: cfg.Key}
+						if cfg.Key != t.Key || cfg.ConfigHash != "old" {
+							return m, nil
+						}
+						m.runFunc = func(ctx context.Context) error {
+							<-ctx.Done()
+							return nil
+						}
+						m.execFunc = func(context.Context, task.Command) error {
+							started <- struct{}{}
+							return nil
+						}
+						m.stopFunc = func(ctx context.Context) error {
+							stopping <- ctx
+							select {
+							case <-release:
+								return nil
+							case <-ctx.Done():
+								return context.Cause(ctx)
+							}
+						}
+						return m, nil
+					},
+				})
+				writeCommand(ctx, task.Command{Task: t.Key, Type: "start", Key: "cmd"})
+				Eventually(started).Should(Receive())
+				end(ctx, t)
+				var taskCtx context.Context
+				Eventually(stopping).Should(Receive(&taskCtx))
+				d.stop()
+				Expect(taskCtx.Err()).ToNot(HaveOccurred())
+				stopCtx, cancel := context.WithCancelCause(ctx)
+				defer cancel(nil)
+				stopped := make(chan error, 1)
+				go func() { stopped <- d.StopTasks(stopCtx) }()
+				Consistently(stopped, 20*time.Millisecond).ShouldNot(Receive())
+				Expect(taskCtx.Err()).ToNot(HaveOccurred())
+				if timedOut {
+					cancel(errLimit)
+					Eventually(stopped).Should(Receive(MatchError(errLimit)))
+					Expect(context.Cause(taskCtx)).To(MatchError(errLimit))
+					return
+				}
+				close(release)
+				Eventually(stopped).Should(Receive(Succeed()))
+				Expect(taskCtx.Err()).To(MatchError(context.Canceled))
+			},
+			Entry("for a replace", replaceTask, false),
+			Entry("for a replace, until its ctx ends", replaceTask, true),
+			Entry("for a delete", deleteTask, false),
+			Entry("for a delete, until its ctx ends", deleteTask, true),
+		)
 
 		It("should end the Run of a task that does not stop in time", func(
 			ctx SpecContext,
