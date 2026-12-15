@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { access, color, group, query, type resource, user } from "@synnaxlabs/client";
+import { access, color, group, type resource, user } from "@synnaxlabs/client";
 import {
   createTestClient,
   createTestClientWithPolicy,
@@ -33,6 +33,7 @@ import * as z from "zod";
 
 import { Access } from "@/access";
 import { Color } from "@/color";
+import { untilStored } from "@/color/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 
 const client = createTestClient();
@@ -61,8 +62,7 @@ describe("Color.Field", () => {
   let wrapper: FC<PropsWithChildren>;
   beforeAll(async () => {
     wrapper = await createAsyncSynnaxWrapper({ client });
-    // `other` serves a cached read until its stream goes live, which can outlast a
-    // poll.
+    // `other` serves a cached read until its stream goes live.
     await waitForStreamLive(other.connection);
   });
 
@@ -135,35 +135,6 @@ describe("Color.Field", () => {
   const openEdit = async (name: string): Promise<void> => {
     await openSwatchMenu(name);
     fireEvent.click(await screen.findByRole("menuitem", { name: "Edit" }));
-  };
-
-  /**
-   * Resolves once `other` caches the named color in a state that passes. An edit view
-   * sends an edit after a coalesce window, so the save time has no fixed bound.
-   */
-  const untilStored = async (
-    key: color.Key,
-    passes: (stored: color.Named) => boolean,
-  ): Promise<void> => {
-    const live = other.colors.watch(key);
-    // The wait has no timer, so a failure shows the stored color in the log.
-    onTestFailed(() => {
-      console.error(`last stored color: ${JSON.stringify(live.getCached())}`);
-    });
-    // A read is the only way back from an invalidated answer.
-    const stop = live.onChange((stored, error) => {
-      if (stored == null && error == null) live.retrieve().catch(console.error);
-    });
-    try {
-      await live.retrieve();
-      await observe.until(
-        live,
-        live.getCached,
-        (stored) => query.isLive(stored) && passes(stored),
-      );
-    } finally {
-      stop();
-    }
   };
 
   const nameInput = (): HTMLElement => screen.getByRole("textbox", { name: /^Name/ });
@@ -389,7 +360,11 @@ describe("Color.Field", () => {
       fireEvent.change(await screen.findByLabelText("Hex"), {
         target: { value: "0000ff" },
       });
-      await untilStored(named.key, ({ light }) => xcolor.hex(light) === "#0000ff");
+      await untilStored(
+        other,
+        named.key,
+        ({ light }) => xcolor.hex(light) === "#0000ff",
+      );
     });
 
     it("should save a dark edit and clear it on Auto from the edit view", async () => {
@@ -402,11 +377,12 @@ describe("Color.Field", () => {
       fireEvent.click(view.getByText("Dark"));
       fireEvent.change(view.getByLabelText("Hex"), { target: { value: "112233" } });
       await untilStored(
+        other,
         named.key,
         ({ dark }) => dark != null && xcolor.hex(dark) === "#112233",
       );
       fireEvent.click(view.getByLabelText("Auto"));
-      await untilStored(named.key, ({ dark }) => dark == null);
+      await untilStored(other, named.key, ({ dark }) => dark == null);
     });
 
     it("should keep a rename when Back closes the view before a blur", async () => {
@@ -419,7 +395,7 @@ describe("Color.Field", () => {
         target: { value: name },
       });
       fireEvent.click(screen.getByLabelText("Back"));
-      await untilStored(named.key, (stored) => stored.name === name);
+      await untilStored(other, named.key, (stored) => stored.name === name);
     });
 
     describe("focus", () => {
