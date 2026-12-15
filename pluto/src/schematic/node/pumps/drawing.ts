@@ -46,6 +46,10 @@ const LIQUID_FILL = 0.3;
 const KEPT = 32;
 /** TOLERANCE is how far a drawn outline may stray from its geometry. */
 const TOLERANCE = 0.02;
+/** TIE is how much farther from a line one point must be than another to win over it.
+ * Two points of an arc can lie the same distance from a line, and the last bit of a
+ * sine or a cosine, which differs from one host to the next, must not choose. */
+const TIE = 1e-9;
 const GROUND = "var(--pluto-gray-l0)";
 const CASING = "pluto-pump__casing";
 const ROTOR = "pluto-pump__rotor";
@@ -79,7 +83,7 @@ const simplify = (pts: Point[]): Point[] => {
     let [far, at] = [0, -1];
     for (let k = i + 1; k < j; k++) {
       const d = offLine(pts[k], pts[i], pts[j]);
-      if (d > far) [far, at] = [d, k];
+      if (d > far + TIE) [far, at] = [d, k];
     }
     if (at < 0 || far <= TOLERANCE) continue;
     keep.add(at);
@@ -108,8 +112,6 @@ const ring = (r: number, w: number): string =>
 const hub = (r: number, cy = 0): string =>
   `<path d="M0 ${n(cy)}h0.01" fill="none" stroke-width="${width(2 * r)}" ` +
   `stroke-linecap="round" />`;
-
-// ---- Casings
 
 const nearest =
   (pts: Point[]) =>
@@ -286,8 +288,6 @@ const clip = (a: Point, b: Point, bounds: Array<(p: Point) => number>): string =
     `${n(a[0] + (b[0] - a[0]) * t)} ${n(a[1] + (b[1] - a[1]) * t)}`;
   return `M${at(t0)}L${at(t1)}`;
 };
-
-// ---- Kinds
 
 /** Pump is the geometry of a kind of pump, in pixels, with the suction axis on y = 0
  * and the center of the old symbol at the origin. */
@@ -693,8 +693,6 @@ const KINDS = {
 
 /** KindName names a kind of pump. */
 export type KindName = keyof typeof KINDS;
-
-// ---- Specs
 
 const ACTIVE = "active";
 

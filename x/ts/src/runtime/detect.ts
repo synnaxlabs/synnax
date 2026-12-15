@@ -31,9 +31,10 @@ export const detect = (): Runtime => {
 export const RUNTIME = detect();
 
 /**
- * Returns true when requests go through the network stack of a browser. That holds in a
- * browser or web worker, and also in an Electron renderer or a jsdom page, which report
- * Node but send with the fetch and WebSocket of the page.
+ * Returns whether the code sends network requests with Node.js APIs, as in Node.js,
+ * Bun, Deno, and the Electron main process. Returns false in a page, because a page
+ * sends requests through the browser, even when it also has Node.js APIs, as in an
+ * Electron renderer with nodeIntegration or a jsdom test.
  */
-export const usesBrowserNetwork = (): boolean =>
-  detect() !== "node" || typeof document !== "undefined";
+export const usesNodeNetwork = (): boolean =>
+  detect() === "node" && typeof document === "undefined";

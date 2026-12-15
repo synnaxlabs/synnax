@@ -253,11 +253,13 @@ jobs:
         run: pnpm algolia
 
   # The project keeps production deployments forever, because a retention policy could
-  # remove an old version's site. This job removes the ones no version host serves.
+  # remove an old version's site. This job removes the ones no version host serves. A
+  # failure here does not fail the deploy, and the next run removes the rest.
   prune:
     name: Prune deployments
     needs: deploy
     runs-on: ubuntu-latest
+    continue-on-error: true
     concurrency:
       group: prune-docs
       cancel-in-progress: false

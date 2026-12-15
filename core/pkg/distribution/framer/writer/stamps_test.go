@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
@@ -212,7 +213,7 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 			closed := make(chan error, 1)
 			go func() { closed <- clock.Close() }()
 			Expect(d.Close()).To(Succeed())
-			Eventually(closed).Should(Receive(BeNil()))
+			Expect(receive(ctx, closed)).To(Succeed())
 			Expect(read(ctx, data)).To(ConsistOf(MatchSeriesDataV[int64](1, 2)))
 		}
 	})
@@ -748,6 +749,44 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 				To(BeZero())
 		})
 
+		It("Should end the domain of a session that only streams and joined the "+
+			"clock with no sync of the writers of the clock", func(ctx SpecContext) {
+			tsFS := WrapFaultyFS(fs.NewMem())
+			db = mustOpenLogDBOnFS(ctx, tsFS)
+			Expect(db.CreateChannel(
+				ctx,
+				cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+				cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+			)).To(Succeed())
+			clock := idleClockIn(ctx, writer.ModePersistOnly)
+			leader := openAt(
+				ctx,
+				"leader",
+				writer.ModeStreamOnly,
+				[]cesium.ChannelKey{idx},
+				10*telem.SecondTS,
+				200,
+				false,
+			)
+			d := openAt(
+				ctx,
+				"data",
+				writer.ModeStreamOnly,
+				[]cesium.ChannelKey{data},
+				11*telem.SecondTS,
+				100,
+				false,
+			)
+			Expect(d.Write(stamped([]telem.TimeStamp{20}, 1))).To(BeFalse())
+			Expect(leader.Close()).To(Succeed())
+			tsFS.SetOptions(WithFailSync())
+			Expect(MustSucceed(d.EndDomain(channel.Keys{channel.Key(idx)}))).
+				To(BeTrue())
+			tsFS.SetOptions()
+			Expect(d.Close()).To(Succeed())
+			Expect(clock.Close()).To(Succeed())
+		})
+
 		It("Should sync a switched session that only persists for a writer of data "+
 			"against its stamps", func(ctx SpecContext) {
 			clock := openClock(ctx, 100)
@@ -789,6 +828,76 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 			Expect(
 				stored(ctx, data),
 			).To(Equal(telem.NewSeriesV[int64](1, 2, 3, 4).Data))
+		})
+
+		Describe("At the file size cap", func() {
+			var text cesium.ChannelKey
+			BeforeEach(func(ctx SpecContext) {
+				db = openTestDB(
+					ctx,
+					fs.NewMem(),
+					true,
+					alamos.Instrumentation{},
+					cesium.WithFileSizeCap(32),
+				)
+				idx, text = GenerateChannelKey(), GenerateChannelKey()
+				Expect(db.CreateChannel(
+					ctx,
+					cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+					cesium.Channel{Key: text, Index: idx, DataType: telem.StringT},
+				)).To(Succeed())
+			})
+
+			It("Should end the domain of a session that joined the clock and seals "+
+				"its segment against stamps of an idle session that no sync made "+
+				"durable",
+				func(ctx SpecContext) {
+					clock := idleClockIn(ctx, writer.ModePersistOnly)
+					leader := openAt(
+						ctx,
+						"leader",
+						writer.ModeStreamOnly,
+						[]cesium.ChannelKey{idx},
+						10*telem.SecondTS,
+						200,
+						false,
+					)
+					d := openAt(
+						ctx,
+						"data",
+						writer.ModePersistStream,
+						[]cesium.ChannelKey{text},
+						11*telem.SecondTS,
+						100,
+						false,
+					)
+					samples := telem.NewSeriesV(
+						"a sample past the file size cap",
+						"a second sample past the cap",
+					)
+					Expect(d.Write(frame.NewUnary(channel.Key(text), samples))).
+						To(BeTrue())
+					Expect(d.Write(frame.NewMulti(
+						[]channel.Key{channel.Key(idx), channel.Key(text)},
+						[]telem.Series{
+							telem.NewSeriesSecondsTSV(20),
+							telem.NewSeriesV("a refused sample"),
+						},
+					))).To(BeFalse())
+					Expect(leader.Close()).To(Succeed())
+					ended := make(chan bool, 1)
+					go func() {
+						defer GinkgoRecover()
+						ended <- MustSucceed(
+							d.EndDomain(channel.Keys{channel.Key(idx)}),
+						)
+					}()
+					Eventually(ended).WithTimeout(5 * time.Second).
+						Should(Receive(BeTrue()))
+					Expect(d.Close()).To(Succeed())
+					Expect(clock.Close()).To(Succeed())
+					Expect(stored(ctx, text)).To(Equal(samples.Data))
+				})
 		})
 	})
 })

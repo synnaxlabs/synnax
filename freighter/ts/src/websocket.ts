@@ -589,7 +589,11 @@ export class WebSocketClient extends MiddlewareCollector implements StreamClient
       ws.onclose = unreachable;
       ws.onerror = (ev: object) => {
         const cause = eventCause(ev);
-        if (isAnswered(cause)) reject(asTLSFailure(cause, endpoint) ?? eventError(ev));
+        if (isAnswered(cause))
+          reject(
+            asTLSFailure(cause, endpoint, false, this.connector.missingGroups) ??
+              eventError(ev),
+          );
         else unreachable(cause);
       };
       // Node fails a blocked port, such as 1, before the dial returns the socket.

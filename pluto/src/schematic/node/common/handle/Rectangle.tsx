@@ -15,23 +15,27 @@ import { Handle } from "@/schematic/node/common/handle/Handle";
 
 export interface RectangleProps {
   orientation: location.Outer;
-  /// left is the horizontal position (%) of the left-edge handle (id "1").
+  /** left is the horizontal position (%) of the left-edge handle (id "1"). */
   left: number;
-  /// top is the vertical position (%) of the top-edge handle (id "3").
+  /** top is the vertical position (%) of the top-edge handle (id "3"). */
   top: number;
-  /// right is the horizontal position (%) of the right-edge handle (id "2").
+  /** right is the horizontal position (%) of the right-edge handle (id "2"). */
   right: number;
-  /// bottom is the vertical position (%) of the bottom-edge handle (id "4").
+  /** bottom is the vertical position (%) of the bottom-edge handle (id "4"). */
   bottom: number;
-  /// refreshDeps, when changed, forces the handles to recompute their positions
-  /// (forwarded to the underlying Boundary).
+  /**
+   * refreshDeps, when changed, forces the handles to recompute their positions
+   * (forwarded to the underlying Boundary).
+   */
   refreshDeps?: unknown;
 }
 
-/// Rectangle renders the four edge handles common to box-shaped symbols: one per side,
-/// centered on the perpendicular axis. Handle ids are fixed by side — left "1", right
-/// "2", top "3", bottom "4" — so connections stay consistent across every symbol that
-/// uses it.
+/**
+ * Rectangle renders the four edge handles common to box-shaped symbols: one per side,
+ * centered on the perpendicular axis. Handle ids are fixed by side — left "1", right
+ * "2", top "3", bottom "4" — so connections stay consistent across every symbol that
+ * uses it.
+ */
 export const Rectangle = ({
   orientation,
   left,

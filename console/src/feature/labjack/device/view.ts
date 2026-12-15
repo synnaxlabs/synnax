@@ -33,7 +33,6 @@ const MODELS: Record<labjack.device.Model, Model> = {
   t8: T8_MODEL,
 };
 
-// A device is configured once it has an identifier.
 const toView = ({
   key,
   rack,

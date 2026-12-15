@@ -9,6 +9,7 @@
 
 import {
   FreighterError,
+  KeyExchangeRefused,
   type Middleware,
   NoTLS,
   RequiresTLS,
@@ -28,7 +29,6 @@ import {
   ControlError,
   DisconnectedError,
   ExpiredLicenseError,
-  ExpressionChangedError,
   InProgressError,
   InternalError,
   InvalidLicenseError,
@@ -78,21 +78,13 @@ const isTypedClass = (value: unknown): value is errors.TypedClass =>
   typeof value.TYPE === "string" &&
   "matchExact" in value;
 
-const PAYLOAD_DATA = new Map([
-  [
-    PathError.TYPE,
-    JSON.stringify({
-      path: ["a"],
-      error: errors.encode(new ValidationError("message")),
-    }),
-  ],
-  [
-    ExpressionChangedError.TYPE,
-    JSON.stringify({ key: uuid.create(), expression: "return 1" }),
-  ],
-]);
-
-const payloadData = (type: string): string => PAYLOAD_DATA.get(type) ?? "message";
+const payloadData = (type: string): string =>
+  type === PathError.TYPE
+    ? JSON.stringify({
+        path: ["a"],
+        error: errors.encode(new ValidationError("message")),
+      })
+    : "message";
 
 describe("decode", () => {
   test("decodes every error type the Core sends to its own class", async () => {
@@ -236,38 +228,6 @@ describe("error", () => {
       expect((decoded as PathError).path).toEqual(["field"]);
     });
 
-    test("round trips a changed expression with its key and expression", () => {
-      const key = uuid.create();
-      const decoded = errors.decode(
-        errors.encode(new ExpressionChangedError(key, "return 2")),
-      );
-      expect(decoded).toBeInstanceOf(ExpressionChangedError);
-      expect(decoded).toMatchObject({
-        key,
-        expression: "return 2",
-        message: "the expression changed after the edit started",
-      });
-    });
-
-    test("decodes a changed expression as the Core sends it", () => {
-      const key = uuid.create();
-      const decoded = errors.decode({
-        type: "sy.calculation.expression_changed",
-        data: JSON.stringify({ key, expression: "" }),
-      });
-      expect(decoded).toBeInstanceOf(ExpressionChangedError);
-      expect(decoded).toMatchObject({ key, expression: "" });
-    });
-
-    test("refuses a changed expression with no expression", () => {
-      expect(() =>
-        errors.decode({
-          type: ExpressionChangedError.TYPE,
-          data: JSON.stringify({ key: uuid.create() }),
-        }),
-      ).toThrow(/expression/);
-    });
-
     test("returns null for foreign typed errors so the registry falls through", () => {
       class ForeignError extends errors.createTyped("foreign") {}
       const payload = errors.encode(new ForeignError("boom"));
@@ -332,7 +292,7 @@ describe("TLS mismatch", () => {
       await client.close();
     }
   };
-  const node = !runtime.usesBrowserNetwork();
+  const node = runtime.usesNodeNetwork();
 
   test("should name a Core with TLS", async () => {
     const cause = new RequiresTLS("http://core.example.com:9090/ uses TLS");
@@ -418,6 +378,7 @@ describe("isConnectionError", () => {
     new NoTLS("no TLS"),
     new RequiresTLS("uses TLS"),
     new UntrustedCertificate("not trusted"),
+    new KeyExchangeRefused("refused"),
   ])("matches a TLS mismatch: %s", (err) => {
     expect(isConnectionError(err)).toBe(true);
   });

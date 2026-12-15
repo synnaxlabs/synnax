@@ -16,7 +16,6 @@
 #include <variant>
 #include <vector>
 
-#include "client/cpp/device/key.h"
 #include "client/cpp/rack/key.h"
 #include "client/cpp/status/json.gen.h"
 #include "client/cpp/task/types.gen.h"
@@ -190,21 +189,6 @@ inline x::json::json ReadConfig::to_json() const {
         j.update(parent);
     j["sample_rate"] = this->sample_rate;
     j["stream_rate"] = this->stream_rate;
-    return j;
-}
-
-inline WriteConfig WriteConfig::parse(x::json::Parser parser) {
-    WriteConfig result;
-    static_cast<PersistConfig &>(result) = PersistConfig::parse(parser);
-    result.device = parser.field<::synnax::device::Key>("device", "");
-    return result;
-}
-
-inline x::json::json WriteConfig::to_json() const {
-    x::json::json j = x::json::json::object();
-    if (const auto parent = PersistConfig::to_json(); parent.is_object())
-        j.update(parent);
-    j["device"] = this->device;
     return j;
 }
 

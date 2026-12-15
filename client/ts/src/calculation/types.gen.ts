@@ -15,9 +15,7 @@ import * as z from "zod";
 import { channel } from "@/channel";
 import { resource } from "@/resource";
 import { status } from "@/status";
-
-/** Window is the span of samples that a windowed operation aggregates. */
-export const windowZ = z.object({
+const windowZSchema = z.object({
   /**
    * reset is the channel whose samples reset the window. When absent, only the duration
    * resets it.
@@ -28,6 +26,10 @@ export const windowZ = z.object({
    */
   duration: telem.timeSpanZ.default(TimeSpan.ZERO),
 });
+type WindowZSchema = typeof windowZSchema;
+export interface WindowZ extends WindowZSchema {}
+/** Window is the span of samples that a windowed operation aggregates. */
+export const windowZ: WindowZ = windowZSchema;
 export interface Window extends z.infer<typeof windowZ> {}
 
 export const keyZ = z.uuid();
@@ -36,41 +38,59 @@ export type Key = z.infer<typeof keyZ>;
 export const statusZ = status.statusZ();
 export type Status = z.infer<typeof statusZ>;
 
-/** MinOperation keeps the lowest sample of the window. */
-export const minOperationZ = windowZ.extend({
+const minOperationZSchema = windowZ.extend({
   type: z.literal("min"),
 });
+type MinOperationZSchema = typeof minOperationZSchema;
+export interface MinOperationZ extends MinOperationZSchema {}
+/** MinOperation keeps the lowest sample of the window. */
+export const minOperationZ: MinOperationZ = minOperationZSchema;
 export interface MinOperation extends z.infer<typeof minOperationZ> {}
 
-/** MaxOperation keeps the highest sample of the window. */
-export const maxOperationZ = windowZ.extend({
+const maxOperationZSchema = windowZ.extend({
   type: z.literal("max"),
 });
+type MaxOperationZSchema = typeof maxOperationZSchema;
+export interface MaxOperationZ extends MaxOperationZSchema {}
+/** MaxOperation keeps the highest sample of the window. */
+export const maxOperationZ: MaxOperationZ = maxOperationZSchema;
 export interface MaxOperation extends z.infer<typeof maxOperationZ> {}
 
-/** AvgOperation keeps the mean of the samples of the window. */
-export const avgOperationZ = windowZ.extend({
+const avgOperationZSchema = windowZ.extend({
   type: z.literal("avg"),
 });
+type AvgOperationZSchema = typeof avgOperationZSchema;
+export interface AvgOperationZ extends AvgOperationZSchema {}
+/** AvgOperation keeps the mean of the samples of the window. */
+export const avgOperationZ: AvgOperationZ = avgOperationZSchema;
 export interface AvgOperation extends z.infer<typeof avgOperationZ> {}
 
-/** DerivativeOperation computes the rate of change of the samples. */
-export const derivativeOperationZ = z.object({
+const derivativeOperationZSchema = z.object({
   type: z.literal("derivative"),
 });
+type DerivativeOperationZSchema = typeof derivativeOperationZSchema;
+export interface DerivativeOperationZ extends DerivativeOperationZSchema {}
+/** DerivativeOperation computes the rate of change of the samples. */
+export const derivativeOperationZ: DerivativeOperationZ = derivativeOperationZSchema;
 export interface DerivativeOperation extends z.infer<typeof derivativeOperationZ> {}
 
 export const OPERATION_TYPES = ["min", "max", "avg", "derivative"] as const;
-export const operationTypeZ = z.enum(OPERATION_TYPES);
+const operationTypeZSchema = z.enum(OPERATION_TYPES);
+type OperationTypeZSchema = typeof operationTypeZSchema;
+export interface OperationTypeZ extends OperationTypeZSchema {}
+export const operationTypeZ: OperationTypeZ = operationTypeZSchema;
 export type OperationType = z.infer<typeof operationTypeZ>;
 
-/** Operation is an operation that a calculation applies to the samples it computes. */
-export const operationZ = z.discriminatedUnion("type", [
+const operationZSchema = z.discriminatedUnion("type", [
   minOperationZ,
   maxOperationZ,
   avgOperationZ,
   derivativeOperationZ,
 ]);
+type OperationZSchema = typeof operationZSchema;
+export interface OperationZ extends OperationZSchema {}
+/** Operation is an operation that a calculation applies to the samples it computes. */
+export const operationZ: OperationZ = operationZSchema;
 export type Operation =
   MinOperation | MaxOperation | AvgOperation | DerivativeOperation;
 
@@ -100,22 +120,19 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
   },
   () => whereZ,
 );
-
+const cursorZSchema = z.object({
+  /** key is the key of the calculation at the position. */
+  key: keyZ,
+});
+type CursorZSchema = typeof cursorZSchema;
+export interface CursorZ extends CursorZSchema {}
 /**
  * Cursor is a position in an order of calculations: the sort value and the key of a
  * calculation.
  */
-export const cursorZ = z.object({
-  /** key is the key of the calculation at the position. */
-  key: keyZ,
-});
+export const cursorZ: CursorZ = cursorZSchema;
 export interface Cursor extends z.infer<typeof cursorZ> {}
-
-/**
- * Calculation computes the samples of its output channel from an Arc expression over
- * other channels. It has no name or folder of its own: both are those of its output.
- */
-export const calculationZ = z.object({
+const calculationZSchema = z.object({
   /** key is the key of the calculation. */
   key: keyZ.default(uuid.create),
   /**
@@ -138,23 +155,34 @@ export const calculationZ = z.object({
   /** status is the status of the calculation, joined on retrieve. */
   status: statusZ.optional(),
 });
+type CalculationZSchema = typeof calculationZSchema;
+export interface CalculationZ extends CalculationZSchema {}
+/**
+ * Calculation computes the samples of its output channel from an Arc expression over
+ * other channels. It has no name or folder of its own: both are those of its output.
+ */
+export const calculationZ: CalculationZ = calculationZSchema;
 export interface Calculation extends z.infer<typeof calculationZ> {}
-
-/** RetrieveRequest is a request to retrieve calculations. */
-export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
+const retrieveRequestZSchema = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   /** after starts the calculations strictly past this position in their order. */
   after: cursorZ.optional(),
   /** includeStatus includes the status of each record. */
   includeStatus: z.boolean().optional(),
 });
+type RetrieveRequestZSchema = typeof retrieveRequestZSchema;
+export interface RetrieveRequestZ extends RetrieveRequestZSchema {}
+/** RetrieveRequest is a request to retrieve calculations. */
+export const retrieveRequestZ: RetrieveRequestZ = retrieveRequestZSchema;
 export type RetrieveRequest = z.infer<typeof retrieveRequestZ>;
 export interface New extends z.input<typeof calculationZ> {}
-
-/** RetrieveResponse holds the calculations a RetrieveRequest selects. */
-export const retrieveResponseZ = /* @__PURE__ */ filter.retrieveResponseZ({
+const retrieveResponseZSchema = /* @__PURE__ */ filter.retrieveResponseZ({
   /** calculations are the calculations the request selects. */
   calculations: calculationZ.array().default(() => []),
 });
+type RetrieveResponseZSchema = typeof retrieveResponseZSchema;
+export interface RetrieveResponseZ extends RetrieveResponseZSchema {}
+/** RetrieveResponse holds the calculations a RetrieveRequest selects. */
+export const retrieveResponseZ: RetrieveResponseZ = retrieveResponseZSchema;
 export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
 
 export const resourceID = resource.createIDFactory<Key>("calculation");

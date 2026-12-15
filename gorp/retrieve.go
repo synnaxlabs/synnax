@@ -52,6 +52,10 @@ type Retrieve[K Key, E Entry[K]] struct {
 	keyPrefix []byte
 	// missingKeysSkipped is true when Exec treats a key with no entry as a non-match.
 	missingKeysSkipped bool
+	// nilEntries is true when Entries bound a nil slice.
+	nilEntries bool
+	// owned is true when the query that runs the read keeps no entry after it ends.
+	owned bool
 }
 
 // NewRetrieve opens a new Retrieve query.
@@ -159,9 +163,11 @@ func (r Retrieve[K, E]) OrderBy(o OrderQuery[K, E]) Retrieve[K, E] {
 func (r Retrieve[K, E]) hasOrderBy() bool { return r.orderBy != nil }
 
 // Entries binds a slice that Exec fills with results. Repeated calls to Entry or
-// Entries will override all previous calls to Entries or Entry.
+// Entries will override all previous calls to Entries or Entry. Exec fails when entries
+// is nil.
 func (r Retrieve[K, E]) Entries(entries *[]E) Retrieve[K, E] {
 	r.entries.bindMultiple(entries)
+	r.nilEntries = entries == nil
 	return r
 }
 
@@ -171,6 +177,7 @@ func (r Retrieve[K, E]) Entries(entries *[]E) Retrieve[K, E] {
 // OrderBy.
 func (r Retrieve[K, E]) Entry(entry *E) Retrieve[K, E] {
 	r.entries.bindSingle(entry)
+	r.nilEntries = false
 	return r
 }
 
@@ -186,14 +193,20 @@ func (r Retrieve[K, E]) keysRequired() bool {
 // When the filter is exactly Where(MatchKeys(...)) and SkipMissingKeys is not set, Exec
 // returns query.ErrNotFound, joined with any other error, if a requested key has no
 // entry. Otherwise a missing key is a non-match. A query bound to a single entry with
-// no result returns query.ErrNotFound for any filter shape.
+// no result returns query.ErrNotFound for any filter shape. A query that Entries bound
+// to a nil slice returns an error wrapping validate.ErrValidation.
 func (r Retrieve[K, E]) Exec(ctx context.Context, snap Snapshot) error {
 	checkForNilTx("Retriever.Exec", snap)
+	if r.nilEntries {
+		return errNilEntries[E]()
+	}
 	if err := r.resolveFilter(ctx, snap); err != nil {
 		return err
 	}
 	if r.hasOrderBy() {
-		return r.execOrdered(ctx, snap)
+		// A copy, so that only an ordered read moves the query to the heap.
+		ordered := r
+		return ordered.execOrdered(ctx, snap)
 	}
 	if r.HasFilterKeys() {
 		notFound, err := r.execKeys(ctx, snap)
@@ -208,7 +221,7 @@ func (r Retrieve[K, E]) Exec(ctx context.Context, snap Snapshot) error {
 		if err != nil {
 			return err
 		}
-		if r.entries.Bound() && !r.entries.isMultiple && r.entries.changes == 0 {
+		if r.entries.Bound() && !r.entries.IsMultiple() && r.entries.changes == 0 {
 			return errors.Wrapf(
 				query.ErrNotFound,
 				"no %s found matching query",
@@ -458,6 +471,7 @@ func (r *Retrieve[K, E]) execKeys(ctx context.Context, snap Snapshot) ([]K, erro
 	// it decodes straight into the bound entry.
 	var s sink[K, E]
 	s.bind(&r.entries, len(keys) == 1 && r.filter.eval == nil)
+	s.owned = r.owned
 	for i, k := range keys {
 		if stops && validCount == r.limit {
 			break
@@ -535,6 +549,7 @@ func (r *Retrieve[K, E]) execFilter(ctx context.Context, snap Snapshot) (err err
 		s          sink[K, E]
 	)
 	s.bind(&r.entries, false)
+	s.owned = r.owned
 	reader := wrapReader[K, E](snap, r.keyPrefix)
 	iter, err := reader.OpenIterator(
 		IterOptions{prefix: r.prefix, after: r.encodedAfter()},
@@ -579,7 +594,7 @@ func (r *Retrieve[K, E]) execFilter(ctx context.Context, snap Snapshot) (err err
 	}
 	s.flush()
 	r.entries.changes += s.kept
-	if r.entries.isMultiple || !r.entries.Bound() {
+	if r.entries.IsMultiple() || !r.entries.Bound() {
 		return err
 	}
 	if r.entries.changes == 0 {
@@ -601,19 +616,28 @@ const minWalkBatch = 128
 func (r *Retrieve[K, E]) execOrdered(ctx context.Context, snap Snapshot) error {
 	var (
 		reader  = wrapReader[K, E](snap, r.keyPrefix)
-		matched = make([]E, 0, min(r.limit, minWalkBatch))
+		matched []E
 		counted = set.New[K]()
 		moved   = make(map[K]E)
 		gorpCtx = newContext(ctx, snap)
 		batch   int
+		s       sink[K, E]
 	)
 	if r.limit > 0 {
 		batch = max(r.limit, minWalkBatch)
 	}
-	var s sink[K, E]
-	s.bind(&Entries[K, E]{entries: &matched, isMultiple: true}, false)
 	// A walk with no limit keeps every match and sorts them into place at the end.
 	snapshot := batch == 0
+	// A walk with a limit keeps its matches in walk order, so it decodes them straight
+	// into the values that BindValues bound.
+	direct := !snapshot && r.entries.values != nil && r.entries.values.multiple()
+	if direct {
+		r.entries.ensureCap(min(r.limit, minWalkBatch))
+		s.bind(&r.entries, false)
+	} else {
+		matched = make([]E, 0, min(r.limit, minWalkBatch))
+		s.bind(&Entries[K, E]{entries: &matched}, false)
+	}
 	for k, holds := range r.orderBy.walk(r.filter.keys, batch) {
 		// A commit between two batches can move a counted key ahead of the walk.
 		if counted.Contains(k) {
@@ -647,6 +671,13 @@ func (r *Retrieve[K, E]) execOrdered(ctx context.Context, snap Snapshot) error {
 		}
 	}
 	s.flush()
+	switch {
+	case direct && len(moved) == 0:
+		r.entries.changes += s.kept
+		return nil
+	case direct:
+		matched = r.entries.values.all()
+	}
 	if snapshot || len(moved) > 0 {
 		matched = r.orderBy.sort(append(matched, slices.Collect(maps.Values(moved))...))
 	}
@@ -654,7 +685,7 @@ func (r *Retrieve[K, E]) execOrdered(ctx context.Context, snap Snapshot) error {
 		matched = matched[:min(r.limit, len(matched))]
 	}
 	r.entries.replace(matched)
-	if r.entries.isMultiple || !r.entries.Bound() || len(matched) > 0 {
+	if r.entries.IsMultiple() || !r.entries.Bound() || len(matched) > 0 {
 		return nil
 	}
 	return errors.Wrapf(

@@ -129,22 +129,12 @@ Calculation struct {
     action Move = patch.Move
 
     action SetExpression {
-        expression string  {
+        expression string {
             @doc value           "is the new expression."
             @validate min_length 1
         }
-        base       string? {
-            @doc value """
-                is the stored expression that the edit started from. When it is set and
-                the stored expression differs from both the base and the new expression,
-                the Core refuses the dispatch.
-            """
-        }
 
-        @doc value """
-            sets the expression of the calculation. A later action of the same dispatch
-            compares its base with the expression that this action sets.
-        """
+        @doc value "sets the expression of the calculation."
     }
 
     @create

@@ -45,18 +45,13 @@ MovePayload = patch.Move
 
 
 class SetExpressionPayload(BaseModel):
-    """Sets the expression of the calculation. A later action of the same dispatch
-    compares its base with the expression that this action sets.
+    """Sets the expression of the calculation.
 
     Attributes:
         expression: Is the new expression.
-        base: Is the stored expression that the edit started from. When it is set and
-            the stored expression differs from both the base and the new expression, the
-            Core refuses the dispatch.
     """
 
     expression: str = Field(min_length=1)
-    base: str | None = None
 
 
 class CreateAction(BaseModel):

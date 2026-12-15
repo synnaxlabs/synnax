@@ -51,13 +51,9 @@ export const movePayloadZ = patch.moveZ;
 
 export type MovePayload = patch.Move;
 
-/**
- * SetExpression sets the expression of the calculation. A later action of the same
- * dispatch compares its base with the expression that this action sets.
- */
+/** SetExpression sets the expression of the calculation. */
 export const setExpressionPayloadZ = z.object({
   expression: z.string().min(1, "Expression is required"),
-  base: z.string().optional(),
 });
 
 export type SetExpressionPayload = z.infer<typeof setExpressionPayloadZ>;

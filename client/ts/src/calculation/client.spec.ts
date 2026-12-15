@@ -12,7 +12,7 @@ import { describe, expect, it } from "vitest";
 
 import { calculation } from "@/calculation";
 import type { channel } from "@/channel";
-import { ExpressionChangedError, NotFoundError, PathError } from "@/index";
+import { NotFoundError, PathError } from "@/index";
 import { query } from "@/query";
 import {
   createChannelGroup,
@@ -180,7 +180,7 @@ describe("calculation", () => {
   });
 
   describe("dispatch", () => {
-    it("should set the expression with no base", async () => {
+    it("should set the expression", async () => {
       const c = await createCalculation();
       await client.calculations.dispatch(
         c.key,
@@ -218,43 +218,11 @@ describe("calculation", () => {
       await sent;
     });
 
-    it("should set the expression from the stored expression", async () => {
+    it("should keep the expression of the last set", async () => {
       const c = await createCalculation();
-      await client.calculations.dispatch(
-        c.key,
-        calculation.setExpression({ expression: "return 2", base: "return 1" }),
-      );
-      expect((await storedOf(c)).expression).toEqual("return 2");
-    });
-
-    it("should refuse a base that differs from the stored expression, with the stored expression", async () => {
-      const c = await createCalculation();
-      await client.calculations.dispatch(
-        c.key,
-        calculation.setExpression({ expression: "return 2" }),
-      );
-      const err = await client.calculations
-        .dispatch(
-          c.key,
-          calculation.setExpression({ expression: "return 3", base: "return 1" }),
-        )
-        .catch((e: unknown) => e);
-      expect(err).toBeInstanceOf(ExpressionChangedError);
-      expect(err).toMatchObject({ key: c.key, expression: "return 2" });
-      expect((await storedOf(c)).expression).toEqual("return 2");
-      await expect
-        .poll(() => client.calculations.watch({ key: c.key }).getCached())
-        .toMatchObject({ expression: "return 2" });
-    });
-
-    it("should set the expression from a base with setExpression", async () => {
-      const c = await createCalculation();
-      await client.calculations.setExpression(c.key, "return 2", "return 1");
-      expect((await storedOf(c)).expression).toEqual("return 2");
-      await expect(
-        client.calculations.setExpression(c.key, "return 3", "return 1"),
-      ).rejects.toThrow(ExpressionChangedError);
-      expect((await storedOf(c)).expression).toEqual("return 2");
+      await client.calculations.setExpression(c.key, "return 2");
+      await createTestClient().calculations.setExpression(c.key, "return 3");
+      expect((await storedOf(c)).expression).toEqual("return 3");
     });
 
     it("should set the operations", async () => {

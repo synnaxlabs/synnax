@@ -29,23 +29,26 @@ export const localKeyZ = zod.uint20;
 export type LocalKey = z.infer<typeof localKeyZ>;
 
 export const OPERATION_TYPES = ["min", "max", "avg", "none", "derivative"] as const;
-export const operationTypeZ = z.enum(OPERATION_TYPES);
+const operationTypeZSchema = z.enum(OPERATION_TYPES);
+type OperationTypeZSchema = typeof operationTypeZSchema;
+export interface OperationTypeZ extends OperationTypeZSchema {}
+export const operationTypeZ: OperationTypeZ = operationTypeZSchema;
 export type OperationType = z.infer<typeof operationTypeZ>;
 
 export const DIRECTIONS = ["read", "write"] as const;
-export const directionZ = z.enum(DIRECTIONS);
+const directionZSchema = z.enum(DIRECTIONS);
+type DirectionZSchema = typeof directionZSchema;
+export interface DirectionZ extends DirectionZSchema {}
+export const directionZ: DirectionZ = directionZSchema;
 export type Direction = z.infer<typeof directionZ>;
 
 export const ORDER_FIELDS = ["name"] as const;
-export const orderFieldZ = z.enum(ORDER_FIELDS);
+const orderFieldZSchema = z.enum(ORDER_FIELDS);
+type OrderFieldZSchema = typeof orderFieldZSchema;
+export interface OrderFieldZ extends OrderFieldZSchema {}
+export const orderFieldZ: OrderFieldZ = orderFieldZSchema;
 export type OrderField = z.infer<typeof orderFieldZ>;
-
-/**
- * Operation defines an aggregation operation applied to channel data. Operations
- * calculate min, max, average, or derivative values over a time duration or triggered
- * by a reset channel.
- */
-export const operationZ = z.object({
+const operationZSchema = z.object({
   /** type is the aggregation operation type: min, max, avg, derivative, or none. */
   type: operationTypeZ,
   /**
@@ -59,34 +62,48 @@ export const operationZ = z.object({
    */
   duration: telem.timeSpanZ.default(TimeSpan.ZERO),
 });
+type OperationZSchema = typeof operationZSchema;
+export interface OperationZ extends OperationZSchema {}
+/**
+ * Operation defines an aggregation operation applied to channel data. Operations
+ * calculate min, max, average, or derivative values over a time duration or triggered
+ * by a reset channel.
+ */
+export const operationZ: OperationZ = operationZSchema;
 export interface Operation extends z.infer<typeof operationZ> {}
-
-/** CommandStatePair is the pair of channels that writes to one port. */
-export const commandStatePairZ = z.object({
+const commandStatePairZSchema = z.object({
   /** command is the channel that commands the port. */
   command: keyZ.refine((v) => v !== 0, "Command is required"),
   /** state is the channel that holds the state of the port. */
   state: keyZ.optional(),
 });
+type CommandStatePairZSchema = typeof commandStatePairZSchema;
+export interface CommandStatePairZ extends CommandStatePairZSchema {}
+/** CommandStatePair is the pair of channels that writes to one port. */
+export const commandStatePairZ: CommandStatePairZ = commandStatePairZSchema;
 export interface CommandStatePair extends z.infer<typeof commandStatePairZ> {}
-
-/** Use is a record that reads or writes a channel. */
-export const useZ = z.object({
+const useZSchema = z.object({
   /** id is the record that uses the channel. */
   id: resource.idZ,
   /** direction is how the record uses the channel. */
   direction: directionZ,
 });
+type UseZSchema = typeof useZSchema;
+export interface UseZ extends UseZSchema {}
+/** Use is a record that reads or writes a channel. */
+export const useZ: UseZ = useZSchema;
 export interface Use extends z.infer<typeof useZ> {}
-
+const countLimitedResponseZSchema = z.object({
+  /** count is how many channels count against the license channel limit. */
+  count: z.uint32(),
+});
+type CountLimitedResponseZSchema = typeof countLimitedResponseZSchema;
+export interface CountLimitedResponseZ extends CountLimitedResponseZSchema {}
 /**
  * CountLimitedResponse holds the count of the channels that count against the license
  * channel limit (not built-in, not virtual).
  */
-export const countLimitedResponseZ = z.object({
-  /** count is how many channels count against the license channel limit. */
-  count: z.uint32(),
-});
+export const countLimitedResponseZ: CountLimitedResponseZ = countLimitedResponseZSchema;
 export interface CountLimitedResponse extends z.infer<typeof countLimitedResponseZ> {}
 
 /** Where is a filter that selects channels. */
@@ -149,9 +166,11 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
   },
   () => whereZ,
 );
-
+const orderZSchema = /* @__PURE__ */ filter.orderZ(orderFieldZ);
+type OrderZSchema = typeof orderZSchema;
+export interface OrderZ extends OrderZSchema {}
 /** Order is a sort of channels. */
-export const orderZ = /* @__PURE__ */ filter.orderZ(orderFieldZ);
+export const orderZ: OrderZ = orderZSchema;
 export interface Order extends z.infer<typeof orderZ> {}
 
 export const nameZ = z.string().min(1, "Name is required");
@@ -159,25 +178,21 @@ export type Name = z.infer<typeof nameZ>;
 
 export const statusZ = status.statusZ();
 export type Status = z.infer<typeof statusZ>;
-
-/**
- * Cursor is a position in an order of channels: the sort value and the key of a
- * channel.
- */
-export const cursorZ = z.object({
+const cursorZSchema = z.object({
   /** key is the key of the channel at the position. */
   key: keyZ,
   /** name is the name of the channel at the position, when the order sorts by it. */
   name: nameZ.optional(),
 });
-export interface Cursor extends z.infer<typeof cursorZ> {}
-
+type CursorZSchema = typeof cursorZSchema;
+export interface CursorZ extends CursorZSchema {}
 /**
- * Payload is a logical collection of samples emitted by or representing values from a
- * single source. Channels are the fundamental unit of telemetry storage and streaming
- * in Synnax.
+ * Cursor is a position in an order of channels: the sort value and the key of a
+ * channel.
  */
-export const payloadZ = z.object({
+export const cursorZ: CursorZ = cursorZSchema;
+export interface Cursor extends z.infer<typeof cursorZ> {}
+const payloadZSchema = z.object({
   /**
    * key is the unique identifier for this channel, automatically assigned by Synnax.
    */
@@ -259,10 +274,16 @@ export const payloadZ = z.object({
    */
   calculation: z.uuid().optional(),
 });
+type PayloadZSchema = typeof payloadZSchema;
+export interface PayloadZ extends PayloadZSchema {}
+/**
+ * Payload is a logical collection of samples emitted by or representing values from a
+ * single source. Channels are the fundamental unit of telemetry storage and streaming
+ * in Synnax.
+ */
+export const payloadZ: PayloadZ = payloadZSchema;
 export interface Payload extends z.infer<typeof payloadZ> {}
-
-/** RetrieveRequest is a request to retrieve channels. */
-export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
+const retrieveRequestZSchema = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   /** searchTerm keeps the channels that match the term, closest match first. */
   searchTerm: z.string().optional(),
   /** order sorts the channels. An absent order returns them in no set order. */
@@ -284,13 +305,19 @@ export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, 
    */
   strict: z.boolean().optional(),
 });
+type RetrieveRequestZSchema = typeof retrieveRequestZSchema;
+export interface RetrieveRequestZ extends RetrieveRequestZSchema {}
+/** RetrieveRequest is a request to retrieve channels. */
+export const retrieveRequestZ: RetrieveRequestZ = retrieveRequestZSchema;
 export type RetrieveRequest = z.infer<typeof retrieveRequestZ>;
-
-/** RetrieveResponse holds the channels a RetrieveRequest selects. */
-export const retrieveResponseZ = /* @__PURE__ */ filter.retrieveResponseZ({
+const retrieveResponseZSchema = /* @__PURE__ */ filter.retrieveResponseZ({
   /** channels are the channels the request selects. */
   channels: payloadZ.array().default(() => []),
 });
+type RetrieveResponseZSchema = typeof retrieveResponseZSchema;
+export interface RetrieveResponseZ extends RetrieveResponseZSchema {}
+/** RetrieveResponse holds the channels a RetrieveRequest selects. */
+export const retrieveResponseZ: RetrieveResponseZ = retrieveResponseZSchema;
 export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
 
 export const resourceID = resource.createIDFactory<Key>("channel");

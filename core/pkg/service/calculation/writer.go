@@ -58,9 +58,7 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 // WithAllowed returns a copy of the writer for a subject that can retrieve each record
 // that allowed admits. Its errors name no channel that allowed refuses: a cycle through
 // one fails with an error wrapping access.ErrDenied, and the hint of an expression that
-// does not compile suggests none. A set of the expression with a base fails with an
-// error wrapping access.ErrDenied when allowed refuses the calculation or a channel it
-// links, whether or not the base matches.
+// does not compile suggests none.
 func (w Writer) WithAllowed(allowed func(resource.ID) bool) Writer {
 	w.allowed = allowed
 	return w
@@ -236,9 +234,8 @@ func outputError(format string, ch channel.Channel) error {
 // of the actions. When the expression or the operations change, the commit also sends
 // all the calculation fields of the output on the channel stream to each subject who
 // reads the calculation. It returns an error wrapping validate.ErrValidation when an
-// action is a create or the result is not valid, an error wrapping query.ErrNotFound
-// when no calculation has the key, and an ExpressionChangedError when the base of a
-// set of the expression differs from the expression. It fails as compile does, and sets
+// action is a create or the result is not valid, and an error wrapping
+// query.ErrNotFound when no calculation has the key. It fails as compile does, and sets
 // the data type of the output to the type of the expression. It returns the actions it
 // adds to acts: a set of the reads that the new expression changed, and a set of the
 // primary that it picks when that is not the primary that acts leave, or a remove when
@@ -252,9 +249,6 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 		Where(gorp.MatchKeys[Key, Calculation](key)).
 		Entry(&c).
 		Exec(ctx, w.tx); err != nil {
-		return nil, err
-	}
-	if err := w.checkBase(c, acts); err != nil {
 		return nil, err
 	}
 	next, err := Reduce(c, acts...)
@@ -313,26 +307,6 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 		w.svc.announceFields(w.tx, w.channelWriter(), next, true)
 	}
 	return computed, nil
-}
-
-// checkBase returns an error wrapping access.ErrDenied when an action of acts sets the
-// expression with a base and the allowed of the writer refuses c or a channel that c
-// links. The error comes before the compare, so it tells the subject nothing about the
-// expression.
-func (w Writer) checkBase(c Calculation, acts []Action) error {
-	if w.allowed == nil || !slices.ContainsFunc(acts, func(a Action) bool {
-		return a.SetExpression != nil && a.SetExpression.Base != nil
-	}) {
-		return nil
-	}
-	if _, refused := w.svc.Denied(c, w.allowed); refused {
-		return errors.Wrap(
-			access.ErrDenied,
-			"the subject cannot retrieve the calculation, so it cannot compare a base "+
-				"with its expression",
-		)
-	}
-	return nil
 }
 
 // changes returns an action for each editable field that differs between c and next,
