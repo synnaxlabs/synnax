@@ -12,6 +12,7 @@ import json as json_lib
 import pathlib
 import re
 import struct
+import sys
 from collections.abc import Callable
 from typing import Any, override
 
@@ -863,6 +864,9 @@ class TestAgreement:
         )
         assert struct.unpack_from("<II", encoded, 7) == (1, 9)
 
+    @pytest.mark.skipif(
+        sys.maxsize < 2**32, reason="a 32-bit process cannot hold a 4 GiB series"
+    )
     def test_rejects_oversized_series(self) -> None:
         """Should raise on a series whose size a length field cannot hold."""
 

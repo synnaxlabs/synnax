@@ -35,7 +35,7 @@ const documentZ = z.object({
   address: z.object({ host: z.string(), port: z.number().optional() }),
   transport: tls.transportZ,
   auth: authZ,
-  clientId: z.string().optional(),
+  clientId: zod.nullToUndefined(z.string()),
   keepAlive: z.number(),
   sparkplug: sparkplugZ,
   reads: readZ.array(),

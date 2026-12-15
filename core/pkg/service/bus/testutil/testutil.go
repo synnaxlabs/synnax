@@ -70,6 +70,7 @@ func OpenServices(ctx context.Context, node disttestutil.Node) Services {
 		Status:  s.Status,
 		Group:   s.Group,
 	}))
+	testutil.StartRun(s.Channel.Run)
 	s.Enumeration = testutil.MustOpen(enumeration.OpenService(
 		ctx,
 		enumeration.ServiceConfig{DB: s.DB},

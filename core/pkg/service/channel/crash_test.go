@@ -268,7 +268,7 @@ func (e *crashEngine) openKV(ctx context.Context, fs xfs.FS) (err error) {
 		return err
 	}
 	// Closing Gorp closes the store and Pebble under it.
-	e.store = pebblekv.Wrap(e.pebble, logger)
+	e.store = pebblekv.Wrap(e.pebble, pebblekv.Config{Logger: logger})
 	e.db = gorp.Wrap(e.store)
 	e.closers = append(e.closers, e.db.Close, goRun(ctx, e.db.Run))
 	return nil
@@ -318,7 +318,7 @@ func (e *crashEngine) openServices(ctx context.Context, store kv.DB) (err error)
 	}); err != nil {
 		return err
 	}
-	e.closers = append(e.closers, e.svc.Close)
+	e.closers = append(e.closers, e.svc.Close, goRun(ctx, e.svc.Run))
 	return nil
 }
 

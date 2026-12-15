@@ -68,7 +68,7 @@ jobs:
           sparse-checkout: scripts
           persist-credentials: false
 
-      - name: Check the oldest supported TypeScript
+      - name: Check the supported TypeScript minors
         run: scripts/check_declarations_ts.sh --window
 
   # Not in PR CI, so a Node.js end of life or a new LTS line never fails every open PR.
@@ -168,6 +168,16 @@ jobs:
       windows: true
     secrets:
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+
+  # Outside CI, so a wheel that piwheels lacks, or an outage there, fails neither PRs nor
+  # a Release that reuses this run.
+  raspberry-pi:
+    name: Test the Python client for 32-bit Raspberry Pi OS
+    permissions:
+      contents: read
+    uses: ./.github/workflows/test.py.packages.yaml
+    with:
+      raspberry_pi: true
 
   # The published TypeScript packages set caret ranges on their runtime dependencies, so
   # these jobs test the newest version in each range before users install it.
@@ -291,6 +301,7 @@ jobs:
     if: ${{ !cancelled() }}
     permissions:
       actions: write
+      contents: read
     uses: ./.github/workflows/prune.caches.yaml
 
   triage-prompt:
@@ -385,6 +396,7 @@ jobs:
       - name: Post the triage to Slack
         if: steps.last.outputs.last == 'true'
         env:
+          GH_TOKEN: ${{ github.token }}
           PR_URL: ${{ needs.triage.outputs.pr-url }}
           RESULT: ${{ needs.triage.result }}
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_NIGHTLY_WEBHOOK_URL }}
@@ -393,6 +405,10 @@ jobs:
             REPORT="Opened <$PR_URL|a fix> for the failed run."
           else
             REPORT="Opened no fix ($RESULT)."
+            if [ "$RESULT" != success ]; then
+              REPORT+=" $(python3 .github/scripts/failed_jobs.py "$GITHUB_RUN_ID")" ||
+                true
+            fi
           fi
           printf '*Nightly triage*\n%s\n<%s|Run>\n' "$REPORT" \
             "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" |
@@ -413,6 +429,7 @@ jobs:
       - newest-python
       - newest-python-freighter
       - newest-python-client
+      - raspberry-pi
       - newest-ts
       - newest-ts-freighter
       - newest-ts-client
@@ -426,4 +443,3 @@ jobs:
     uses: ./.github/workflows/relay.failure.yaml
     with:
       requeue: true
-      report: true
