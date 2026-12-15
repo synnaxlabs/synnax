@@ -73,6 +73,7 @@ func BenchmarkSwitch(b *testing.B) {
 // benchSwitch runs BenchmarkSwitch for a state of keys clocks and a part size of
 // partSize, or the default when it is 0.
 func benchSwitch(b *testing.B, keys, partSize int) {
+	b.Helper()
 	stepped := make(chan struct{}, 1)
 	fs := xfs.NewMem()
 	c, err := checkpoint.New(checkpoint.Config{
