@@ -778,6 +778,301 @@ var _ = Describe("Calls of a sequence or stage with parameters", func() {
 	})
 })
 
+var _ = Describe("A stage or sequence as a parameter", func() {
+	const declarations = `
+		stage watch(target stage) {
+			pressure > 500.0 => target
+		}
+		stage monitor(run sequence) {
+			skip => run
+		}
+		sequence hotfire {
+			stage s1 {
+				inline watch(s2)
+			}
+			stage s2 {
+				0.0 -> valve
+			}
+		}
+		sequence fill(limit f64) {
+			stage open {
+				pressure > limit => next
+			}
+			stage close {
+				0.0 -> valve
+			}
+		}
+		x := hotfire
+	`
+	channels := []symbol.Symbol{
+		{
+			Name: "start",
+			Kind: symbol.KindChannel,
+			Type: types.Chan(types.Bool()),
+			ID:   1,
+		},
+		{Name: "skip", Kind: symbol.KindChannel, Type: types.Chan(types.Bool()), ID: 2},
+		{
+			Name: "pressure",
+			Kind: symbol.KindChannel,
+			Type: types.Chan(types.F64()),
+			ID:   3,
+		},
+		{Name: "valve", Kind: symbol.KindChannel, Type: types.Chan(types.F64()), ID: 4},
+		{Name: "q.s1", Kind: symbol.KindChannel, Type: types.Chan(types.F64()), ID: 5},
+	}
+	analyze := func(
+		bCtx SpecContext,
+		source string,
+	) context.Context[parser.IProgramContext] {
+		GinkgoHelper()
+		ast := MustSucceed(parser.Parse(declarations + source))
+		ctx := context.NewRoot(bCtx, ast, NewRoot(nil, channels...))
+		analyzer.AnalyzeProgram(ctx)
+		return ctx
+	}
+
+	DescribeTable("Valid",
+		func(bCtx SpecContext, source string) {
+			ctx := analyze(bCtx, source)
+			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+		},
+		Entry("a step of the sequence that holds an inline call", ``),
+		Entry("an inline call after an arrow", `
+			sequence main {
+				stage press {
+					start => inline watch(vent)
+				}
+				stage vent {
+					0.0 -> valve
+				}
+			}
+		`),
+		Entry("a named argument", `
+			sequence main {
+				stage press {
+					inline watch(target=vent)
+				}
+				stage vent {
+					0.0 -> valve
+				}
+			}
+		`),
+		Entry("a step that is a sequence, for a sequence parameter", `
+			sequence main {
+				stage press {
+					inline monitor(vent)
+				}
+				sequence vent {
+					stage open {
+						0.0 -> valve
+					}
+				}
+			}
+		`),
+		Entry("a parameter of the stage that holds the call", `
+			stage outer(t stage) {
+				inline watch(t)
+			}
+			sequence main {
+				stage press {
+					inline outer(vent)
+				}
+				stage vent {
+					0.0 -> valve
+				}
+			}
+		`),
+		Entry("a variable that names a copy of a sequence", `start => monitor(x)`),
+		Entry("a member of a variable", `start => watch(x.s2)`),
+		Entry("a variable that names a copy of a sequence with parameters", `
+			f := fill(10.0)
+			start => monitor(f)
+		`),
+		Entry("the declaration of a variable", `
+			a := monitor(x)
+			start => a
+		`),
+		Entry("a member of the parameter after an arrow", `
+			stage jump(hf sequence) {
+				skip => hf.s1
+			}
+			start => jump(x)
+		`),
+		Entry("a member of a parameter as an argument", `
+			stage outer(r sequence) {
+				inline watch(r.s2)
+			}
+			start => outer(x)
+		`),
+		Entry("the parameter after inline", `
+			stage again(r sequence) {
+				inline r
+			}
+			start => again(x)
+		`),
+		Entry("a member of the parameter after inline", `
+			stage again(r sequence) {
+				inline r.s1
+			}
+			start => again(x)
+		`),
+	)
+
+	DescribeTable("Should tell the user to pass a variable for a top-level body",
+		func(bCtx SpecContext, source, note string) {
+			ctx := analyze(bCtx, source)
+			Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
+			d := (*ctx.Diagnostics)[0]
+			Expect(d.Code).To(Equal(codes.FuncArgValue.Code))
+			Expect(d.Notes).To(HaveLen(1))
+			Expect(d.Notes[0].Message).To(Equal(note))
+			Expect(d.Fixes).To(BeEmpty())
+		},
+		Entry(
+			"a name",
+			`start => monitor(hotfire)`,
+			"declare a variable, such as x := hotfire, and pass the variable",
+		),
+		Entry(
+			"a call",
+			`start => monitor(fill(10.0))`,
+			"declare a variable, such as x := fill(...), and pass the variable",
+		),
+	)
+
+	DescribeTable("Invalid",
+		func(bCtx SpecContext, source, message string) {
+			ctx := analyze(bCtx, source)
+			Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
+			Expect((*ctx.Diagnostics)[0].Message).To(Equal(message))
+		},
+		Entry(
+			"a sequence for a stage parameter",
+			`start => watch(hotfire)`,
+			"invalid argument value: argument for parameter 'target' of stage 'watch' "+
+				"must be a stage",
+		),
+		Entry("a stage for a sequence parameter", `
+			sequence main {
+				stage press {
+					inline monitor(vent)
+				}
+				stage vent {
+					0.0 -> valve
+				}
+			}
+		`, "invalid argument value: argument for parameter 'run' of stage 'monitor' "+
+			"must be a sequence"),
+		Entry("a sequence parameter for a stage parameter", `
+			stage outer(r sequence) {
+				inline watch(r)
+			}
+		`, "invalid argument value: argument for parameter 'target' of stage 'watch' "+
+			"must be a stage"),
+		Entry("a member inside a stage of a variable", `
+			sequence deep {
+				stage hold {
+					1.0 -> valve
+					stage inner {
+						0.0 -> valve
+					}
+				}
+			}
+			d := deep
+			start => watch(d.hold.inner)
+		`, "partial start of a stage: 'd.hold.inner' is inside the stage 'hold'"),
+		Entry(
+			"a value for a stage parameter",
+			`start => watch(1.0)`,
+			"invalid argument value: argument for parameter 'target' of stage 'watch' "+
+				"must be a stage",
+		),
+		Entry(
+			"a channel for a sequence parameter",
+			`start => monitor(valve)`,
+			"invalid argument value: argument for parameter 'run' of stage 'monitor' "+
+				"must be a sequence",
+		),
+		Entry(
+			"a name that does not exist",
+			`start => watch(nope)`,
+			"undefined symbol: nope",
+		),
+		Entry(
+			"no argument",
+			`start => watch()`,
+			"missing required argument: parameter 'target' of stage 'watch'",
+		),
+		Entry("the parameter as the source of a flow", `
+			stage bad(t stage) {
+				t => next
+			}
+		`, "channel expected: t is not a channel"),
+		Entry(
+			"a variable that names a copy of a sequence, for a stage parameter",
+			`start => watch(x)`,
+			"invalid argument value: argument for parameter 'target' of stage 'watch' "+
+				"must be a stage",
+		),
+		Entry(
+			"a call of a sequence, for a stage parameter",
+			`start => watch(fill(10.0))`,
+			"invalid argument value: argument for parameter 'target' of stage 'watch' "+
+				"must be a stage",
+		),
+		Entry(
+			"the name of a top-level sequence",
+			`start => monitor(hotfire)`,
+			"invalid argument value: argument for parameter 'run' of stage 'monitor' "+
+				"cannot be the top-level sequence 'hotfire'",
+		),
+		Entry(
+			"a call of a top-level sequence",
+			`start => monitor(fill(10.0))`,
+			"invalid argument value: argument for parameter 'run' of stage 'monitor' "+
+				"cannot be the top-level sequence 'fill'",
+		),
+		Entry(
+			"a top-level sequence with parameters and no call",
+			`start => monitor(fill)`,
+			"invalid argument value: argument for parameter 'run' of stage 'monitor' "+
+				"cannot be the top-level sequence 'fill'",
+		),
+		Entry("a top-level stage in an inline call", `
+			stage vent {
+				0.0 -> valve
+			}
+			sequence main {
+				stage press {
+					inline watch(vent)
+				}
+			}
+		`, "invalid argument value: argument for parameter 'target' of stage 'watch' "+
+			"cannot be the top-level stage 'vent'"),
+		Entry("a top-level sequence in the declaration of a variable", `
+			a := monitor(hotfire)
+			start => a
+		`, "invalid argument value: argument for parameter 'run' of stage 'monitor' "+
+			"cannot be the top-level sequence 'hotfire'"),
+		Entry("a call of the parameter", `
+			stage bad(r sequence) {
+				start => r(1.0)
+			}
+		`, "not callable: 'r' names a parameter of a sequence and takes no arguments"),
+		Entry("a call of the parameter after inline", `
+			stage bad(r stage) {
+				inline r(1.0)
+			}
+		`, "not callable: 'r' names a parameter of a stage and takes no arguments"),
+		Entry("a channel at the path of a member of the parameter", `
+			stage bad(q sequence) {
+				start => q.s1
+			}
+		`, "member and channel share a name: q.s1 (parameter q)"),
+	)
+})
+
 var _ = Describe("BodyNoun", func() {
 	It("Should name a sequence and a top-level stage", func(bCtx SpecContext) {
 		ast := MustSucceed(parser.Parse(`
@@ -966,6 +1261,40 @@ var _ = Describe("Uses of a stage or sequence by name", func() {
 				"a variable that names the copy of a second variable",
 				"a := main(1.0)\nb := a\nstage holder {\n  b\n}",
 				"'b' needs a trigger or inline", 10, 2,
+			),
+		)
+
+		DescribeTable(
+			"Should report a stage or sequence parameter at its line, with no fix",
+			func(bCtx SpecContext, source, message string, line, character int) {
+				ctx, _ := analyze(bCtx, source)
+				Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
+				d := (*ctx.Diagnostics)[0]
+				Expect(d.Code).To(Equal(codes.InlineRequired.Code))
+				Expect(d.Message).To(Equal("missing inline: " + message))
+				Expect(d.Range.Start.Line).To(BeEquivalentTo(line))
+				Expect(d.Range.Start.Character).To(BeEquivalentTo(character))
+				Expect(d.Fixes).To(BeEmpty())
+			},
+			Entry(
+				"a sequence parameter in a stage",
+				"stage holder(run sequence) {\n    run\n}",
+				"'run' needs a trigger or inline", 8, 4,
+			),
+			Entry(
+				"a step of a sequence parameter",
+				"stage holder(run sequence) {\n    run.press\n}",
+				"'run.press' needs a trigger or inline", 8, 4,
+			),
+			Entry(
+				"a sequence parameter as a step of a sequence",
+				"sequence outer(last sequence) {\n  stage first {\n  }\n  last\n}",
+				"'last' needs a trigger or inline", 10, 2,
+			),
+			Entry(
+				"a stage parameter in a stage",
+				"stage holder(target stage) {\n  target\n}",
+				"'target' needs a trigger or inline", 8, 2,
 			),
 		)
 

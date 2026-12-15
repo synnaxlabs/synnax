@@ -64,6 +64,9 @@ type ArcParserListener interface {
 	// EnterInput is called when entering the input production.
 	EnterInput(c *InputContext)
 
+	// EnterBodyType is called when entering the bodyType production.
+	EnterBodyType(c *BodyTypeContext)
+
 	// EnterSequenceDeclaration is called when entering the sequenceDeclaration production.
 	EnterSequenceDeclaration(c *SequenceDeclarationContext)
 
@@ -297,6 +300,9 @@ type ArcParserListener interface {
 
 	// ExitInput is called when exiting the input production.
 	ExitInput(c *InputContext)
+
+	// ExitBodyType is called when exiting the bodyType production.
+	ExitBodyType(c *BodyTypeContext)
 
 	// ExitSequenceDeclaration is called when exiting the sequenceDeclaration production.
 	ExitSequenceDeclaration(c *SequenceDeclarationContext)

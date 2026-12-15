@@ -188,6 +188,32 @@ vent_cmd => tank_a.vent      // Starts the instance at vent, or moves it there.
 
 <Divider.Divider x />
 
+## Stages and sequences as arguments
+
+A parameter of type `stage` or `sequence` takes a stage or a sequence. A flow that names
+the parameter acts on the argument of the call.
+
+```arc channels="start_cmd, tank_pt, press_vlv_cmd, vent_vlv_cmd" bodies="watch, main, press, vent"
+stage watch(target stage) {
+    tank_pt > 500 => target
+}
+
+sequence main {
+    stage press {
+        true -> press_vlv_cmd
+        inline watch(vent)    // Moves main to vent at high pressure.
+    }
+    stage vent {
+        false -> press_vlv_cmd
+        true -> vent_vlv_cmd
+    }
+}
+
+start_cmd => main
+```
+
+<Divider.Divider x />
+
 ## Routing tables
 
 ### Output routing

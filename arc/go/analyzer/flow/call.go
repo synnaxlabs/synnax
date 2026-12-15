@@ -63,8 +63,9 @@ func checkBodyCall[T antlr.ParserRuleContext](
 			continue
 		}
 		valid = checkBodyArgument(ctx, noun, name, param, arg) && valid
-		// A negative literal is a constant, so it gets no node.
-		if param.Type.Kind != types.KindChan && !parser.IsNegatedLiteral(arg.Expr) {
+		// Neither a negative literal nor a stage or sequence argument gets a node.
+		if param.Type.Kind != types.KindChan && !isBodyType(param.Type) &&
+			!parser.IsNegatedLiteral(arg.Expr) {
 			values = append(values, arg)
 		}
 	}
@@ -108,6 +109,9 @@ func AnalyzeBodyCopy(ctx context.Context[parser.IExpressionContext]) *symbol.Sym
 	}
 	args := symbol.CallArguments(call)
 	for _, arg := range args {
+		if param, ok := bodyParam(body, arg); ok && isBodyType(param.Type) {
+			continue
+		}
 		expression.Analyze(ctx.Child(arg.Expr))
 	}
 	checkBodyCall(ctx, body, name.String(), args)
@@ -163,6 +167,13 @@ func AnalyzeBodyName(ctx context.Context[parser.IExpressionContext]) bool {
 			)
 		}
 		ctx.Diagnostics.Add(d)
+		return true
+	}
+	// A parameter alone on a line needs a trigger or inline. SY-7475 will allow it.
+	if ctx.Scope.BodyInput(n.Head) != nil {
+		ctx.Diagnostics.Add(codes.InlineRequired.Atf(
+			ctx.AST, "'%s' needs a trigger or inline", name,
+		))
 		return true
 	}
 	// ResolveQualified would warn about a deprecated name a second time.
@@ -239,6 +250,13 @@ func inlineTarget(
 	case parser.IFunctionContext:
 		target.Head, target.Tail = parser.FunctionNameParts(n)
 	}
+	if param := ctx.Scope.BodyInput(target.Head); param != nil {
+		// Only a call knows the stage or sequence, so the call checks the member.
+		if _, call := node.(parser.IFunctionContext); call {
+			ctx.Diagnostics.Add(notCallable(node, param, target.Head))
+		}
+		return nil
+	}
 	variable, path, err := ctx.Scope.CopyVariable(ctx, target)
 	if err != nil {
 		ctx.Diagnostics.Add(diagnostics.Error(err, node))
@@ -311,11 +329,23 @@ func partialStart[T antlr.ParserRuleContext](
 	if err != nil || variable == nil {
 		return diagnostics.Diagnostic{}, false
 	}
-	stage, to := variable.Target.StageHolder(tail)
+	return PartialStart(
+		node, strings.TrimSuffix(name.String(), "."+tail), variable.Target, tail,
+	)
+}
+
+// PartialStart returns the diagnostic if tail is inside a stage of body, named use.
+func PartialStart(
+	node antlr.ParserRuleContext,
+	use string,
+	body *symbol.Symbol,
+	tail string,
+) (diagnostics.Diagnostic, bool) {
+	stage, to := body.StageHolder(tail)
 	if stage == nil {
 		return diagnostics.Diagnostic{}, false
 	}
-	use, rest := strings.TrimSuffix(name.String(), "."+tail), tail
+	rest := tail
 	if to != "" {
 		use, rest = use+"."+to, strings.TrimPrefix(tail, to+".")
 	}
@@ -349,6 +379,14 @@ func notCallable(
 	sym *symbol.Symbol,
 	name string,
 ) diagnostics.Diagnostic {
+	if sym.IsBodyInput() {
+		return codes.NotCallable.Atf(
+			node,
+			"'%s' names a parameter of a %s and takes no arguments",
+			name,
+			sym.Type,
+		)
+	}
 	if !sym.NamesBodyCopy() {
 		return codes.NotCallable.Atf(node, "%s is not a function", name)
 	}
@@ -421,6 +459,65 @@ func bodyParam(body *symbol.Symbol, arg symbol.Argument) (types.Param, bool) {
 	return body.Type.Inputs[arg.Index], true
 }
 
+// isBodyType reports whether t is the type of a stage or sequence parameter.
+func isBodyType(t types.Type) bool {
+	return t.Kind == types.KindStage || t.Kind == types.KindSequence
+}
+
+// variableNote returns the note that tells the user to pass a variable of body.
+func variableNote(body string, called bool) string {
+	if called {
+		body += "(...)"
+	}
+	return "declare a variable, such as x := " + body + ", and pass the variable"
+}
+
+// checkPassedBody reports an argument that is not the stage or sequence param takes.
+func checkPassedBody[T antlr.ParserRuleContext](
+	ctx context.Context[T],
+	noun, name string,
+	param types.Param,
+	arg symbol.Argument,
+) bool {
+	var passed types.Type
+	if d, ok := partialStart(ctx, arg.AST, parser.ExpressionName(arg.Expr)); ok {
+		ctx.Diagnostics.Add(d)
+		return false
+	}
+	if body, bodyName, call := CopiedBody(ctx, arg.Expr); body != nil {
+		// A copy of a body with no variable has no name for a line to reach or stop.
+		if body.Type.Kind == param.Type.Kind {
+			declared := bodyName.String()
+			ctx.Diagnostics.Add(codes.FuncArgValue.Atf(arg.AST,
+				"argument for parameter '%s' of %s '%s' cannot be the top-level "+
+					"%s '%s'",
+				param.Name, noun, name, BodyNoun(body), declared,
+			).WithNote(variableNote(declared, call != nil)))
+			return false
+		}
+		passed = body.Type
+	} else if n := parser.ExpressionName(arg.Expr); n.Head != "" {
+		sym, err := ctx.Scope.ResolveName(ctx, n)
+		if err != nil {
+			ctx.Diagnostics.Add(diagnostics.Error(err, arg.AST))
+			return false
+		}
+		if sym.IsBodyInput() && n.Tail != "" {
+			// Only a call knows the stage or sequence, so the call checks the member.
+			return true
+		}
+		passed = sym.Type
+	}
+	if passed.Kind != param.Type.Kind {
+		ctx.Diagnostics.Add(codes.FuncArgValue.Atf(arg.AST,
+			"argument for parameter '%s' of %s '%s' must be a %s",
+			param.Name, noun, name, param.Type,
+		))
+		return false
+	}
+	return true
+}
+
 // checkBodyArgument reports a channel that is not fixed or a wrong kind of argument.
 func checkBodyArgument[T antlr.ParserRuleContext](
 	ctx context.Context[T],
@@ -428,6 +525,9 @@ func checkBodyArgument[T antlr.ParserRuleContext](
 	param types.Param,
 	arg symbol.Argument,
 ) bool {
+	if isBodyType(param.Type) {
+		return checkPassedBody(ctx, noun, name, param, arg)
+	}
 	channel, fixed := channelArgument(ctx, arg.Expr)
 	isChan := param.Type.Kind == types.KindChan
 	if channel && isChan && !fixed {

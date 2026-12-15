@@ -386,6 +386,22 @@ a == 1 => holder`,
 				{{"main[holder.two.x]", "first"}},
 			},
 		),
+		Entry("a variable that a call passes", `sequence main {
+    stage first {
+        go == 1 => next
+    }
+    stage second {
+        go == 2 => next
+    }
+}
+y := main
+stage monitor(hf sequence) {
+    b == 1 => hf
+}
+a == 1 => monitor(y)`,
+			[]write{{a, 1}, {b, 1}, {g, 1}},
+			[][][]string{{{"monitor"}}, {{"main", "first"}}, {{"main", "second"}}},
+		),
 		Entry("one line that exits and comes back", `sequence main {
     stage first {
         go == 1 => abort

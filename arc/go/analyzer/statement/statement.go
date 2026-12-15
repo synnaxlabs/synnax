@@ -633,7 +633,8 @@ func analyzeLocalVariable(ctx context.Context[parser.ILocalVariableContext]) {
 	}
 }
 
-// rejectParameterAlias reports a declaration that aliases a channel parameter.
+// rejectParameterAlias reports a declaration that aliases a channel, stage, or sequence
+// parameter.
 func rejectParameterAlias(
 	ctx context.Context[parser.ILocalVariableContext],
 	expr parser.IExpressionContext,
@@ -646,11 +647,17 @@ func rejectParameterAlias(
 		return
 	}
 	ref, err := ctx.Scope.ResolveName(ctx, n)
-	if err != nil || !ref.IsSequenceInput() || ref.Type.Kind != types.KindChan {
+	if err != nil || !ref.IsSequenceInput() {
+		return
+	}
+	kind := "channel"
+	if ref.IsBodyInput() {
+		kind = ref.Type.String()
+	} else if ref.Type.Kind != types.KindChan {
 		return
 	}
 	ctx.Diagnostics.Add(codes.AssignmentTarget.Atf(ctx.AST,
-		"a channel parameter cannot have an alias, use '%s' directly", ref.Name))
+		"a %s parameter cannot have an alias, use '%s' directly", kind, ref.Name))
 }
 
 // getChannelSymbol checks if an expression is a simple identifier referencing
