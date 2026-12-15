@@ -475,8 +475,8 @@ func clamp() {value f64, min f64 = 0.0, max f64 = 1.0} f64 {
   `average(10ms, 100)` sets the first and second. Trailing inputs with defaults may be
   omitted.
 - With any expression: `trigger -> f(time.now())` passes the value computed when the
-  call fires. A channel name is not an input value; read it in an expression or pass it
-  to a `chan` input.
+  call fires. A channel name passes the value of the channel at that time, or the
+  channel itself to a `chan` input.
 
 ### Triggers
 
@@ -487,6 +487,9 @@ the parameters that edges feed:
   `value` in `clamp`). The upstream value binds to it.
 - A function with no triggers has only inputs: the edge activates the node without
   binding a value. `func f(x f64) { }` declares an input `x`, not a trigger.
+- A call that starts a flow and gives every input and then every trigger a value by
+  position, such as `median3(a, b, c) -> out`, is an expression that reads its
+  arguments.
 
 ### Calling functions (imperative scope)
 
@@ -932,6 +935,8 @@ These simplify implementation while maintaining expressiveness:
 4. **No partial function application**: Must provide all required arguments
 5. **No closures**: Functions cannot capture variables from enclosing scope
 6. **No nested functions**: Functions cannot be defined inside other functions
+7. **No space before `(`**: The `(` of a call or of a function, stage, or sequence
+   declaration must touch the name before it
 
 ## Error handling
 

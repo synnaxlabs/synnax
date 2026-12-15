@@ -7,9 +7,12 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import ipaddress
+import socket
 import subprocess
 import tempfile
 from collections.abc import Iterator
+from typing import Any
 
 import pytest
 
@@ -18,6 +21,40 @@ import pytest
 def outside_actions(monkeypatch: pytest.MonkeyPatch) -> None:
     """Runs each test as if outside GitHub Actions, so gh_api.sh calls gh unchanged."""
     monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+
+
+# A closed local port. Each HTTP client a script starts sends its requests here, and
+# fails at once.
+_PROXY = "http://127.0.0.1:9"
+_LOCAL = "127.0.0.1,::1,localhost"
+
+
+def _loopback(host: str) -> bool:
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+@pytest.fixture(autouse=True)
+def offline(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fails every connection a test or its subprocesses make past this machine."""
+    for name in ("http_proxy", "https_proxy", "all_proxy"):
+        monkeypatch.setenv(name, _PROXY)
+        monkeypatch.setenv(name.upper(), _PROXY)
+    monkeypatch.setenv("no_proxy", _LOCAL)
+    monkeypatch.setenv("NO_PROXY", _LOCAL)
+    connect = socket.socket.connect
+
+    def local_connect(sock: socket.socket, address: Any) -> None:
+        inet = sock.family in (socket.AF_INET, socket.AF_INET6)
+        if inet and not _loopback(address[0]):
+            raise OSError(f"tests must not reach the network: {address}")
+        connect(sock, address)
+
+    monkeypatch.setattr(socket.socket, "connect", local_connect)
 
 
 @pytest.fixture

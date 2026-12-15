@@ -23,6 +23,15 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
+// removeFormatMarker returns the path of the marker, which is an empty file.
+func removeFormatMarker(dir string) string {
+	GinkgoHelper()
+	markers := MustSucceed(filepath.Glob(filepath.Join(dir, "marker.format-version.*")))
+	Expect(markers).To(HaveLen(1))
+	Expect(os.Remove(markers[0])).To(Succeed())
+	return markers[0]
+}
+
 var _ = Describe("Migrate", func() {
 	var tempDir string
 
@@ -65,6 +74,21 @@ var _ = Describe("Migrate", func() {
 			Expect(requiresMigration).To(BeTrue())
 		})
 
+		It("Should return false for a database that lost its format marker", func() {
+			db := MustSucceed(pebble.Open(tempDir, &pebble.Options{
+				FormatMajorVersion: pebble.FormatNewest,
+				Logger:             pebblekv.NewNoopLogger(),
+			}))
+			Expect(db.Close()).To(Succeed())
+			removeFormatMarker(tempDir)
+			Expect(pebblekv.RequiresMigration(tempDir, vfs.Default)).To(BeFalse())
+			Expect(pebblekv.Exists(tempDir, vfs.Default)).To(BeTrue())
+		})
+
+		It("should return false for an empty directory", func() {
+			Expect(pebblekv.RequiresMigration(tempDir, vfs.Default)).To(BeFalse())
+		})
+
 		It("should return false for non-existent database", func() {
 			nonExistentPath := filepath.Join(tempDir, "non-existent")
 
@@ -72,6 +96,50 @@ var _ = Describe("Migrate", func() {
 				pebblekv.RequiresMigration(nonExistentPath, vfs.Default),
 			)
 			Expect(required).To(BeFalse())
+		})
+	})
+
+	Describe("Exists", func() {
+		It("Should find a database in the newest format", func() {
+			db := MustSucceed(pebble.Open(tempDir, &pebble.Options{
+				FormatMajorVersion: pebble.FormatNewest,
+				Logger:             pebblekv.NewNoopLogger(),
+			}))
+			Expect(db.Close()).To(Succeed())
+			Expect(pebblekv.Exists(tempDir, vfs.Default)).To(BeTrue())
+		})
+
+		DescribeTable("Should find a database of Pebble v1",
+			func(format pebblev1.FormatMajorVersion) {
+				db := MustSucceed(pebblev1.Open(tempDir, &pebblev1.Options{
+					FormatMajorVersion: format,
+					Logger:             pebblekv.NewNoopLogger(),
+				}))
+				Expect(db.Close()).To(Succeed())
+				Expect(pebblekv.Exists(tempDir, vfs.Default)).To(BeTrue())
+			},
+			Entry("in the oldest format", pebblev1.FormatMostCompatible),
+			Entry("in the newest format", pebblev1.FormatNewest),
+		)
+
+		It("Should find a database in a format that this Pebble cannot open", func() {
+			writeFile := func(name string) {
+				GinkgoHelper()
+				Expect(os.WriteFile(filepath.Join(tempDir, name), nil, 0o600)).
+					To(Succeed())
+			}
+			writeFile("marker.format-version.000001.999")
+			writeFile("marker.manifest.000001.MANIFEST-000001")
+			Expect(pebblekv.Exists(tempDir, vfs.Default)).To(BeTrue())
+		})
+
+		It("Should find none in an empty directory", func() {
+			Expect(pebblekv.Exists(tempDir, vfs.Default)).To(BeFalse())
+		})
+
+		It("Should find none where there is no directory", func() {
+			Expect(pebblekv.Exists(filepath.Join(tempDir, "missing"), vfs.Default)).
+				To(BeFalse())
 		})
 	})
 
@@ -110,6 +178,28 @@ var _ = Describe("Migrate", func() {
 				pebblekv.RequiresMigration(dbPath, vfs.Default),
 			)
 			Expect(requiresMigration).To(BeFalse())
+		})
+
+		It("Should keep a migrated database that lost its format marker", func() {
+			db := MustSucceed(pebblev1.Open(tempDir, &pebblev1.Options{
+				FormatMajorVersion: pebblev1.FormatDefault,
+				Logger:             pebblekv.NewNoopLogger(),
+			}))
+			Expect(db.Set([]byte("key"), []byte("value"), pebblev1.Sync)).To(Succeed())
+			Expect(db.Close()).To(Succeed())
+			Expect(pebblekv.Migrate(tempDir, alamos.Instrumentation{})).To(Succeed())
+			marker := removeFormatMarker(tempDir)
+			Expect(pebblekv.RequiresMigration(tempDir, vfs.Default)).To(BeTrue())
+			Expect(pebblekv.Migrate(tempDir, alamos.Instrumentation{})).
+				To(MatchError(ContainSubstring("could not open manifest file")))
+			Expect(os.WriteFile(marker, nil, 0o600)).To(Succeed())
+			migrated := MustOpen(pebble.Open(tempDir, &pebble.Options{
+				FormatMajorVersion: pebble.FormatNewest,
+				Logger:             pebblekv.NewNoopLogger(),
+			}))
+			value, closer := MustSucceed2(migrated.Get([]byte("key")))
+			Expect(string(value)).To(Equal("value"))
+			Expect(closer.Close()).To(Succeed())
 		})
 
 		It("should handle migration of empty database", func() {

@@ -173,6 +173,17 @@ describe("Category", () => {
       });
     });
 
+    it("should keep a label above a valve when a bubble's label inside it pastes", () => {
+      const bubble = Schematic.Node.createConfig({
+        variant: "symbol",
+        spec: { type: "builtin", name: "instrument_bubble" },
+        label: { label: "PT-1", orientation: "center" },
+      });
+      expect(Category.paste(bubble, createValve(), ["label"])).toMatchObject({
+        label: { label: "V-1", orientation: "top" },
+      });
+    });
+
     it("should paste only the size of a label onto a line", () => {
       expect(Category.paste(createValve(), createPipe(), ["label"])).toMatchObject({
         label: { text: "N2", level: "h3", positions: [] },

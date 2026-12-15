@@ -40,6 +40,74 @@ describe("Schematic.Node.flangeFaced", () => {
   });
 });
 
+describe("Schematic.Node.labelInside", () => {
+  const BUBBLES = [
+    "instrument_bubble",
+    "instrument_bubble_panel",
+    "instrument_bubble_dcs",
+    "instrument_bubble_computer",
+    "instrument_bubble_sis",
+  ];
+
+  it("should hold the label of each instrument bubble inside it", () => {
+    expect(BUBBLES.filter((name) => !Node.labelInside(name))).toEqual([]);
+  });
+
+  it("should hold the label of every other built-in outside it", () => {
+    const others = [...Node.BUILTINS.keys()].filter((name) => !BUBBLES.includes(name));
+    expect(others.filter((name) => Node.labelInside(name))).toEqual([]);
+  });
+});
+
+describe("Schematic.Node.placeLabel", () => {
+  const BUBBLE = { starts: true, holds: true };
+  const TANK = { starts: false, holds: true };
+  const VALVE = { starts: false, holds: false };
+
+  it("should move a label that reads the symbol's name inside a node that starts it there", () => {
+    expect(Node.placeLabel("top", true, BUBBLE)).toBe("center");
+  });
+
+  it("should keep a label that a person wrote where it is", () => {
+    expect(Node.placeLabel("top", false, BUBBLE)).toBe("top");
+  });
+
+  it("should keep a label inside a node that can hold it", () => {
+    expect(Node.placeLabel("center", false, TANK)).toBe("center");
+  });
+
+  it("should move a label inside a node that cannot hold it above the node", () => {
+    expect(Node.placeLabel("center", true, VALVE)).toBe("top");
+  });
+});
+
+describe("Schematic.Node.insideOf", () => {
+  it.each([
+    [
+      "an instrument bubble",
+      { variant: "symbol", spec: { type: "builtin", name: "instrument_bubble" } },
+      { starts: true, holds: true },
+    ],
+    [
+      "a valve",
+      { variant: "symbol", spec: { type: "builtin", name: "gate_valve" } },
+      { starts: false, holds: false },
+    ],
+    [
+      "a custom symbol",
+      {
+        variant: "symbol",
+        spec: { type: "custom", key: "00000000-0000-0000-0000-000000000000" },
+      },
+      { starts: false, holds: false },
+    ],
+    ["a tank", { variant: "tank" }, { starts: false, holds: true }],
+    ["a box", { variant: "box" }, { starts: false, holds: true }],
+  ] as const)("should place the label of %s", (_, input, inside) => {
+    expect(Node.insideOf(Node.createConfig(input))).toEqual(inside);
+  });
+});
+
 describe("Schematic.Node.frameOf", () => {
   it("should give a valve the box its node keeps, with the drawing anchored in it", () => {
     const frame = Node.frameOf("solenoid_valve");
@@ -563,6 +631,34 @@ describe("Schematic.Node.changeBuiltin", () => {
   it("should give a label that reads the old label the label of the new symbol", () => {
     const next = Node.changeBuiltin(createConfig("gate_valve"), "solenoid_valve");
     expect(next.label.label).toBe("Solenoid");
+  });
+
+  it("should move a label that reads the old label inside a bubble", () => {
+    const next = Node.changeBuiltin(
+      createConfig("pressure_transmitter"),
+      "instrument_bubble",
+    );
+    expect(next.label).toMatchObject({ label: "PT 101", orientation: "center" });
+  });
+
+  it("should move a label above a symbol that cannot hold it inside", () => {
+    const config = createConfig("instrument_bubble", {
+      label: schematic.labelConfigZ.parse({ label: "OX-PT-01", orientation: "center" }),
+    });
+    expect(Node.changeBuiltin(config, "gate_valve").label).toMatchObject({
+      label: "OX-PT-01",
+      orientation: "top",
+    });
+  });
+
+  it("should keep a label that a person wrote inside one bubble in the next", () => {
+    const config = createConfig("instrument_bubble", {
+      label: schematic.labelConfigZ.parse({ label: "OX-PT-01", orientation: "center" }),
+    });
+    expect(Node.changeBuiltin(config, "instrument_bubble_dcs").label).toMatchObject({
+      label: "OX-PT-01",
+      orientation: "center",
+    });
   });
 
   it("should keep a label that a person wrote", () => {
