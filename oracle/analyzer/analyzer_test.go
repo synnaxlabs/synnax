@@ -2686,6 +2686,37 @@ Node union on variant {
 			`, `enum More: member c is an integer, but member b is a string`),
 		)
 
+		It("Should collect a member that has a keyword as its name", func() {
+			table, diag := Analyze(`
+				Kind enum {
+					chan = 1
+					struct = 2 {
+						@doc value "is a struct."
+					}
+				}
+			`, "e", loader)
+			Expect(diag.Ok()).To(BeTrue(), diag.Error())
+			form, ok := table.MustGet("e.Kind").Form.(resolution.EnumForm)
+			Expect(ok).To(BeTrue())
+			Expect(form.Values).To(HaveLen(2))
+			Expect(form.Values[1].Name).To(Equal("struct"))
+			Expect(form.Values[1].IntValue()).To(BeEquivalentTo(2))
+			Expect(form.Values[1].Domains).To(HaveKey("doc"))
+		})
+
+		It("Should name a keyword member in a mixed kind error", func() {
+			_, diag := Analyze(`
+				Kind enum {
+					chan = 1
+					struct = "struct"
+				}
+			`, "e", loader)
+			Expect(diag.Ok()).To(BeFalse())
+			Expect(diag.Error()).To(ContainSubstring(
+				"enum Kind: member struct is a string, but member chan is an integer",
+			))
+		})
+
 		It("Should collect enum value domains", func() {
 			source := `
 				TaskState enum {

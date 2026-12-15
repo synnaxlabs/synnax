@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/arc/analyzer/codes"
 	"github.com/synnaxlabs/arc/analyzer/context"
 	"github.com/synnaxlabs/arc/analyzer/expression"
+	"github.com/synnaxlabs/arc/analyzer/structs"
 	atypes "github.com/synnaxlabs/arc/analyzer/types"
 	"github.com/synnaxlabs/arc/formatter"
 	"github.com/synnaxlabs/arc/ir"
@@ -53,7 +54,9 @@ func AnalyzeSingleFunction(ctx context.Context[parser.IFunctionContext]) {
 		return
 	}
 	freshType := types.Freshen(funcType.Type, freshenKey(ctx.AST, name))
-	args := inputArguments(ctx, ctx.AST, freshType, funcType.Trigger.Target)
+	freshType, args := inputArguments(
+		ctx, ctx.AST, "func", name, freshType, funcType.Trigger.Target,
+	)
 	AnalyzeComputedArgs(ctx, args, freshType, funcType.Trigger.Target)
 	expression.AnalyzeCall(
 		ctx,
@@ -231,7 +234,9 @@ func parseFunction(
 	}
 
 	freshType := types.Freshen(funcType.Type, freshenKey(ctx.AST, name))
-	args := inputArguments(ctx, ctx.AST, freshType, funcType.Trigger.Target)
+	freshType, args := inputArguments(
+		ctx, ctx.AST, "func", name, freshType, funcType.Trigger.Target,
+	)
 	AnalyzeComputedArgs(ctx, args, freshType, funcType.Trigger.Target)
 
 	var externallySatisfied []string
@@ -483,6 +488,9 @@ func analyzeIdentifier(
 	}
 	if d, ok := partialStart(ctx, ctx.AST, parser.IdentifierName(ctx.AST)); ok {
 		ctx.Diagnostics.Add(d)
+		return
+	}
+	if ctx.RejectStruct(sym, name) {
 		return
 	}
 
@@ -740,10 +748,13 @@ func resolveFuncOutput[T antlr.ParserRuleContext](
 func inputArguments[T antlr.ParserRuleContext](
 	ctx context.Context[T],
 	fn parser.IFunctionContext,
+	noun, fnName string,
 	fnType types.Type,
 	trigger string,
-) []symbol.Argument {
-	args := symbol.FunctionArguments(fn)
+) (types.Type, []symbol.Argument) {
+	fnType, args := structs.Expand(
+		ctx, noun, fnName, fnType, symbol.FunctionArguments(fn), trigger,
+	)
 	positional := fnType.Inputs.Positional(trigger)
 	for _, arg := range args {
 		name := arg.Name
@@ -759,7 +770,7 @@ func inputArguments[T antlr.ParserRuleContext](
 			atypes.KeyOnly(fnType, name)
 		expression.Analyze(argCtx)
 	}
-	return args
+	return fnType, args
 }
 
 // suppliedNames returns the set of param names bound by args, resolving positional
@@ -1204,7 +1215,9 @@ func analyzeRoutingTargetWithParam(
 		}
 
 		freshType := types.Freshen(fnType.Type, freshenKey(fn, fnName))
-		args := inputArguments(ctx, fn, freshType, fnType.Trigger.Target)
+		freshType, args := inputArguments(
+			ctx, fn, "func", fnName, freshType, fnType.Trigger.Target,
+		)
 		AnalyzeComputedArgs(ctx, args, freshType, fnType.Trigger.Target)
 		var externallySatisfied []string
 		if fnType.Trigger.Target != "" {

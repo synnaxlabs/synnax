@@ -588,9 +588,9 @@ var _ = Describe("Parser", func() {
 
 			values := enumDef.EnumBody().AllEnumValue()
 			Expect(values).To(HaveLen(4))
-			Expect(values[0].IDENT().GetText()).To(Equal("pending"))
+			Expect(values[0].VariantName().GetText()).To(Equal("pending"))
 			Expect(values[0].INT_LIT().GetText()).To(Equal("0"))
-			Expect(values[3].IDENT().GetText()).To(Equal("failed"))
+			Expect(values[3].VariantName().GetText()).To(Equal("failed"))
 			Expect(values[3].INT_LIT().GetText()).To(Equal("3"))
 		})
 
@@ -605,7 +605,7 @@ var _ = Describe("Parser", func() {
 			enumDef := schema.Definition(0).EnumDef()
 			values := enumDef.EnumBody().AllEnumValue()
 			Expect(values).To(HaveLen(3))
-			Expect(values[0].IDENT().GetText()).To(Equal("float32"))
+			Expect(values[0].VariantName().GetText()).To(Equal("float32"))
 			Expect(values[0].STRING_LIT().GetText()).To(Equal(`"float32"`))
 		})
 
@@ -626,22 +626,40 @@ var _ = Describe("Parser", func() {
 			Expect(values).To(HaveLen(3))
 
 			// First value has a body with a domain
-			Expect(values[0].IDENT().GetText()).To(Equal("pending"))
+			Expect(values[0].VariantName().GetText()).To(Equal("pending"))
 			Expect(values[0].EnumValueBody()).NotTo(BeNil())
 			domains0 := values[0].EnumValueBody().AllDomain()
 			Expect(domains0).To(HaveLen(1))
 			Expect(domains0[0].IDENT().GetText()).To(Equal("doc"))
 
 			// Second value also has a body
-			Expect(values[1].IDENT().GetText()).To(Equal("running"))
+			Expect(values[1].VariantName().GetText()).To(Equal("running"))
 			domains1 := values[1].EnumValueBody().AllDomain()
 			Expect(domains1).To(HaveLen(1))
 			Expect(domains1[0].IDENT().GetText()).To(Equal("doc"))
 
 			// Third value has no body
-			Expect(values[2].IDENT().GetText()).To(Equal("completed"))
+			Expect(values[2].VariantName().GetText()).To(Equal("completed"))
 			Expect(values[2].EnumValueBody()).To(BeNil())
 		})
+
+		DescribeTable("Should parse a member that has a keyword as its name",
+			func(name string) {
+				schema := MustSucceed(parser.Parse(
+					"Kind enum {\n    first = 0\n    " + name + " = 1\n}",
+				))
+				values := schema.Definition(0).EnumDef().EnumBody().AllEnumValue()
+				Expect(values).To(HaveLen(2))
+				Expect(values[1].VariantName().GetText()).To(Equal(name))
+				Expect(values[1].INT_LIT().GetText()).To(Equal("1"))
+			},
+			Entry("struct", "struct"),
+			Entry("enum", "enum"),
+			Entry("map", "map"),
+			Entry("union", "union"),
+			Entry("extends", "extends"),
+			Entry("import", "import"),
+		)
 	})
 
 	Describe("Duration Defaults", func() {

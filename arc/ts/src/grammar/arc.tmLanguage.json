@@ -159,7 +159,7 @@
         },
         {
           "name": "keyword.other.arc",
-          "match": "\\b(func|sequence|stage|next|authority|import|export|as)\\b"
+          "match": "\\b(func|sequence|stage|struct|next|authority|import|export|as)\\b"
         }
       ]
     },
@@ -326,6 +326,27 @@
             },
             "2": {
               "name": "entity.name.type.stage.arc"
+            }
+          },
+          "end": "\\}",
+          "patterns": [
+            {
+              "include": "$self"
+            }
+          ]
+        },
+        {
+          "name": "meta.struct.definition.arc",
+          "begin": "^\\s*(?:(export)\\s+)?(struct)\\s+(\\w+)\\s*\\{",
+          "beginCaptures": {
+            "1": {
+              "name": "keyword.other.arc"
+            },
+            "2": {
+              "name": "keyword.other.arc"
+            },
+            "3": {
+              "name": "support.type.composite.arc"
             }
           },
           "end": "\\}",

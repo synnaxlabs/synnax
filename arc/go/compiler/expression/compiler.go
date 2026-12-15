@@ -12,6 +12,7 @@ package expression
 
 import (
 	"math"
+	"strings"
 
 	"github.com/antlr4-go/antlr/v4"
 	"github.com/synnaxlabs/arc/compiler/context"
@@ -276,6 +277,12 @@ func compileArguments[T antlr.ParserRuleContext](
 			continue
 		}
 		paramType := param.Type
+		if paramType.Kind == types.KindStruct {
+			if err := compileStructArgument(ctx, param, arg); err != nil {
+				return nil, nil, errors.Wrapf(err, "argument %d", i)
+			}
+			continue
+		}
 		hint := paramType
 		if paramType.Kind == types.KindVariable {
 			if resolved, ok := varMap[paramType.Name]; ok {
@@ -299,7 +306,46 @@ func compileArguments[T antlr.ParserRuleContext](
 			}
 		}
 	}
-	return concreteInputs, varMap, nil
+	return symbol.FlatParams(concreteInputs), varMap, nil
+}
+
+// compileStructArgument emits each field that the struct parameter param takes of arg.
+func compileStructArgument[T antlr.ParserRuleContext](
+	ctx context.Context[T],
+	param types.Param,
+	arg parser.IExpressionContext,
+) error {
+	var (
+		holder = parser.ExpressionName(parser.Unparen(arg))
+		values = make(map[string]parser.IExpressionContext)
+	)
+	if value := parser.StructValueOf(arg); value != nil {
+		for _, v := range value.AllStructFieldValue() {
+			values[v.IDENTIFIER().GetText()] = v.Expression()
+		}
+	}
+	for _, field := range param.Type.Inputs {
+		var (
+			argType types.Type
+			err     error
+		)
+		if expr, given := values[field.Name]; given {
+			argType, err = Compile(ctx.Child(expr).WithHint(field.Type))
+		} else {
+			n := holder
+			n.Tail = strings.TrimPrefix(n.Tail+"."+field.Name, ".")
+			argType, err = compileIdentifier(ctx.Child(arg).WithHint(field.Type), n)
+		}
+		if err != nil {
+			return errors.Wrapf(err, "field %s", field.Name)
+		}
+		if !types.Equal(argType, field.Type) {
+			if err := EmitCast(ctx, argType, field.Type); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // orderArguments places each argument at the index of its parameter. A parameter with
@@ -535,7 +581,7 @@ func emitLiteralValue[T antlr.ParserRuleContext](
 	case types.KindInvalid, types.KindChan, types.KindSeries, types.KindVariable,
 		types.KindNumericConstant, types.KindIntegerConstant, types.KindFloatConstant,
 		types.KindExactIntegerFloatConstant, types.KindFunction, types.KindSequence,
-		types.KindStage, types.KindVarRef:
+		types.KindStage, types.KindVarRef, types.KindStruct:
 		fallthrough
 	default:
 		return errors.Newf("unsupported default value type: %s", paramType)
@@ -615,7 +661,7 @@ func compileBuiltinLen[T antlr.ParserRuleContext](
 		types.KindF64, types.KindChan, types.KindVariable, types.KindNumericConstant,
 		types.KindIntegerConstant, types.KindFloatConstant,
 		types.KindExactIntegerFloatConstant, types.KindFunction, types.KindSequence,
-		types.KindStage, types.KindVarRef, types.KindBool:
+		types.KindStage, types.KindVarRef, types.KindBool, types.KindStruct:
 	default:
 		panic("unknown type kind " + argType.Kind.String())
 	}

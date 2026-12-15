@@ -1,7 +1,8 @@
 ---
 title: "Types"
 description:
-  "Look up the Arc types: numbers, bool, str, channels, series, casts, and units."
+  "Look up the Arc types: numbers, bool, str, channels, series, casts, units, and
+  structs."
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
@@ -292,3 +293,30 @@ only `period` of `time.interval` takes a rate. A time span does not convert to a
 | `d i64 ns := 10hz`    | `d` is `100000000` |
 | `d i64 ms := 60hz`    | `d` is `17`        |
 | `time.interval(10hz)` | Fires each 100 ms  |
+
+<Divider.Divider x />
+
+## Structs
+
+A struct is a named group of channels and values. Use one to give a function, a stage,
+or a sequence all that it needs of one system as one argument.
+
+```arc channels="a_pt, a_vlv, start_a" bodies="fill, open, a_run"
+struct tank {
+    pt    chan f32,
+    vlv   chan bool,
+    limit f32,
+}
+
+tank_a := tank{pt = a_pt, vlv = a_vlv, limit = 300}   // each field by name
+
+sequence fill(t tank) {              // one parameter gives all the fields
+    stage open {
+        true -> t.vlv                // writes the channel of the field
+        t.pt > t.limit => next       // reads a channel and a value
+    }
+}
+
+a_run := fill(tank_a)
+start_a => a_run
+```

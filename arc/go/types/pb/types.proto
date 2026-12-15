@@ -43,6 +43,7 @@ enum Kind {
   KIND_STAGE = 22;
   KIND_VAR_REF = 23;
   KIND_BOOL = 24;
+  KIND_STRUCT = 25;
 }
 
 // ChanDirection indicates read/write direction for channel-typed parameters.

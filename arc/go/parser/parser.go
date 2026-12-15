@@ -296,10 +296,12 @@ func parseWithContext[T any](
 	if exceeded := checkNesting(stream); exceeded != nil {
 		return zeroT, &diagnostics.Diagnostics{exceeded.diagnostic()}
 	}
-	if gaps := parenGaps(stream.GetAllTokens()); len(gaps) > 0 {
+	all := stream.GetAllTokens()
+	if gaps := append(parenGaps(all), braceGaps(all)...); len(gaps) > 0 {
 		return zeroT, &gaps
 	}
 	markCallParens(stream.GetAllTokens())
+	MarkStructBraces(stream.GetAllTokens())
 	limit := &depthLimit{}
 	result, exceeded, ok := parseFast(stream, limit, parseFn)
 	if !ok {
@@ -565,28 +567,44 @@ func parenGaps(tokens []antlr.Token) diagnostics.Diagnostics {
 		if !body && before != ArcLexerFUNC && name.GetLine() != paren.GetLine() {
 			continue
 		}
-		gap := protocol.Range{
-			Start: protocol.Position{
-				Line: uint32(name.GetLine() - 1),
-				Character: uint32(
-					name.GetColumn() + utf8.RuneCountInString(name.GetText()),
-				),
-			},
-			End: protocol.Position{
-				Line:      uint32(paren.GetLine() - 1),
-				Character: uint32(paren.GetColumn()),
-			},
-		}
-		d := codes.ParenSpacing.At(nil).WithRange(gap.Start, gap.End)
-		text := name.GetInputStream().GetText(name.GetStop()+1, paren.GetStart()-1)
-		if strings.TrimSpace(text) == "" {
-			d = d.WithEdits(
-				"Remove the space before `(`",
-				protocol.TextEdit{Range: gap},
-			)
-		}
-		gaps = append(gaps, d)
+		gaps = append(gaps, gapError(codes.ParenSpacing, name, paren))
 	}
+	return gaps
+}
+
+// gapError returns the error of kind for the gap between name and the bracket open.
+func gapError(kind diagnostics.Kind, name, open antlr.Token) diagnostics.Diagnostic {
+	gap := protocol.Range{
+		Start: protocol.Position{
+			Line: uint32(name.GetLine() - 1),
+			Character: uint32(
+				name.GetColumn() + utf8.RuneCountInString(name.GetText()),
+			),
+		},
+		End: protocol.Position{
+			Line:      uint32(open.GetLine() - 1),
+			Character: uint32(open.GetColumn()),
+		},
+	}
+	d := kind.At(nil).WithRange(gap.Start, gap.End)
+	text := name.GetInputStream().GetText(name.GetStop()+1, open.GetStart()-1)
+	if strings.TrimSpace(text) == "" {
+		d = d.WithEdits(
+			"Remove the space before `"+open.GetText()+"`",
+			protocol.TextEdit{Range: gap},
+		)
+	}
+	return d
+}
+
+// braceGaps returns an error for each struct value with a gap before its '{'.
+func braceGaps(tokens []antlr.Token) diagnostics.Diagnostics {
+	var gaps diagnostics.Diagnostics
+	structBraces(tokens, func(name antlr.Token, brace int) {
+		if name.GetStop()+1 != tokens[brace].GetStart() {
+			gaps = append(gaps, gapError(codes.BraceSpacing, name, tokens[brace]))
+		}
+	})
 	return gaps
 }
 
@@ -631,6 +649,61 @@ func endsOperand(back [2]int) bool {
 		return true
 	}
 	return false
+}
+
+// MarkStructBraces gives the '{' of each struct value in tokens the type STRUCT_LBRACE.
+func MarkStructBraces(tokens []antlr.Token) {
+	structBraces(tokens, func(_ antlr.Token, i int) {
+		brace := tokens[i]
+		marked := antlr.CommonTokenFactoryDEFAULT.Create(
+			brace.GetSource(),
+			ArcParserSTRUCT_LBRACE,
+			"",
+			brace.GetChannel(),
+			brace.GetStart(),
+			brace.GetStop(),
+			brace.GetLine(),
+			brace.GetColumn(),
+		)
+		marked.SetTokenIndex(brace.GetTokenIndex())
+		tokens[i] = marked
+	})
+}
+
+// structBraces gives visit the name and the index of the '{' of each struct value.
+func structBraces(tokens []antlr.Token, visit func(name antlr.Token, brace int)) {
+	visible := make([]int, 0, len(tokens))
+	for i, t := range tokens {
+		if t.GetChannel() == antlr.TokenDefaultChannel {
+			visible = append(visible, i)
+		}
+	}
+	isType := func(i, tokenType int) bool {
+		return i >= 0 && i < len(visible) &&
+			tokens[visible[i]].GetTokenType() == tokenType
+	}
+	for i := range visible {
+		forHead := isType(i-2, ArcLexerFOR) ||
+			(isType(i-2, ArcLexerCOMMA) && isType(i-4, ArcLexerFOR))
+		declares := (isType(i, ArcLexerDECLARE) && !forHead) ||
+			isType(i, ArcLexerSTATE_DECLARE)
+		argument := isType(i, ArcLexerLPAREN) || isType(i, ArcParserCALL_LPAREN) ||
+			isType(i, ArcLexerCOMMA) || isType(i, ArcLexerASSIGN)
+		returns := isType(i, ArcLexerRETURN)
+		if (!declares && !argument && !returns) || !isType(i+1, ArcLexerIDENTIFIER) {
+			continue
+		}
+		name := i + 1
+		for isType(name+1, ArcLexerDOT) && isType(name+2, ArcLexerIDENTIFIER) {
+			name += 2
+		}
+		brace := tokens[visible[min(name+1, len(visible)-1)]]
+		if !isType(name+1, ArcLexerLBRACE) ||
+			brace.GetLine() != tokens[visible[name]].GetLine() {
+			continue
+		}
+		visit(tokens[visible[name]], visible[name+1])
+	}
 }
 
 // FmtSegment is one piece of a format string: literal text, or a placeholder.

@@ -185,7 +185,7 @@ func emitNumericValue(
 		types.KindVariable, types.KindNumericConstant, types.KindIntegerConstant,
 		types.KindFloatConstant, types.KindExactIntegerFloatConstant,
 		types.KindFunction, types.KindSequence, types.KindStage, types.KindVarRef,
-		types.KindBool:
+		types.KindBool, types.KindStruct:
 		fallthrough
 	default:
 		return errors.Newf("unsupported numeric type: %s", parsed.Type)

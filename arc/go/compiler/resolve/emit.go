@@ -534,7 +534,7 @@ func numericSuffix(t types.Type) (string, error) {
 		return "f64", nil
 	case types.KindInvalid, types.KindString, types.KindChan, types.KindSeries,
 		types.KindVariable, types.KindFunction, types.KindSequence, types.KindStage,
-		types.KindVarRef, types.KindBool:
+		types.KindVarRef, types.KindBool, types.KindStruct:
 	default:
 		panic("unknown type kind " + t.Kind.String())
 	}

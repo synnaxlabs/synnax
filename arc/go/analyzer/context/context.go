@@ -222,6 +222,21 @@ func (c Context[AST]) RejectTopLevel(sym *symbol.Symbol, name string) bool {
 	return true
 }
 
+// RejectStruct reports a use of sym as a value when it is a struct or holds one.
+func (c Context[AST]) RejectStruct(sym *symbol.Symbol, name string) bool {
+	switch {
+	case sym.Kind == symbol.KindStruct:
+		c.Diagnostics.Add(codes.StructValue.Atf(c.AST,
+			"'%s' is a struct, and a struct is not a value", name))
+	case sym.HoldsStruct():
+		c.Diagnostics.Add(codes.StructValue.Atf(c.AST,
+			"'%s' holds a struct, use one of its fields", name))
+	default:
+		return false
+	}
+	return true
+}
+
 // FloatConstant returns the value of the float module constant that node reduces to,
 // such as math.nan, with parentheses, f32 and f64 casts, and negation applied.
 func (c Context[AST]) FloatConstant(node antlr.Tree) (float64, bool) {

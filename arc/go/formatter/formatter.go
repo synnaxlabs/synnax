@@ -49,8 +49,9 @@ func Format(content string, cfgs ...parser.Config) string {
 	}
 
 	p := newPrinter()
+	p.markStructValues(tokens)
 	// The printer puts each body item on its own line, which the hoist needs.
-	return HoistDeclarations(p.print(tokens), cfgs...)
+	return align(HoistDeclarations(p.print(tokens), cfgs...), cfgs...)
 }
 
 // FormatRange formats the top-level items that hold the lines from startLine to

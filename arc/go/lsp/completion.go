@@ -481,7 +481,7 @@ func (s *Server) getCompletionItems(
 	nesting := detectCursorNesting(doc, pos, cfg)
 	items := keywordCompletions(allowedCategories(completionCtx, nesting), prefix)
 	if completionCtx == ContextTypeAnnotation {
-		return items
+		return append(items, structTypeCompletions(doc, prefix, pos)...)
 	}
 	return append(
 		items,
@@ -512,6 +512,11 @@ func symbolCompletions(
 		End: pos,
 	}
 	if qualified {
+		if items, ok := structFieldCompletions(
+			ctx, doc, moduleName, memberPrefix, replace,
+		); ok {
+			return items
+		}
 		if items, ok := copyMemberCompletions(
 			ctx, doc, moduleName, memberPrefix, replace,
 		); ok {

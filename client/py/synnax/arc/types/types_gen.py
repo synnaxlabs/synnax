@@ -42,6 +42,7 @@ class Kind(IntEnum):
     stage = 21
     var_ref = 22
     bool = 23
+    struct = 24
 
 
 class ChanDirection(IntEnum):

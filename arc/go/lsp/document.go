@@ -244,6 +244,12 @@ func (d *document) resolveSymbolAtPosition(
 			}
 			return member, nil
 		}
+		if member := structMember(ctx, scope, p.prefixAt(pos)); member != nil {
+			if member.Root() != d.IR.Symbols {
+				return nil, nil
+			}
+			return member, nil
+		}
 	}
 	word := d.getWordAtPosition(pos)
 	if word == "" {

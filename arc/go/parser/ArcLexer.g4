@@ -29,6 +29,9 @@ SEQUENCE    : 'sequence';
 STAGE       : 'stage';
 NEXT        : 'next';
 
+// Struct keywords
+STRUCT      : 'struct';
+
 // Channel keywords
 CHAN        : 'chan';
 

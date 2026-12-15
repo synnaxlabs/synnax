@@ -42,6 +42,19 @@ func (e *notExportedError) Error() string {
 	return fmt.Sprintf("not exported: '%s' in module %q", e.Name, e.Module)
 }
 
+// noFieldError is returned for a name that is no field of its struct variable.
+type noFieldError struct {
+	// Struct is the name of the struct.
+	Struct string
+	// Field is the name that the struct does not have.
+	Field string
+}
+
+// Error implements the error interface.
+func (e *noFieldError) Error() string {
+	return fmt.Sprintf("struct '%s' has no field '%s'", e.Struct, e.Field)
+}
+
 // pathClashError is returned for a dotted name that is both the path of a channel and
 // a member of an imported module or of the body that a variable names.
 type pathClashError struct {

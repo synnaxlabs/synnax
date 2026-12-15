@@ -51,7 +51,9 @@ func AnalyzeBlock(ctx context.Context[parser.IBlockContext]) {
 func Analyze(ctx context.Context[parser.IStatementContext]) {
 	switch {
 	case ctx.AST.VariableDeclaration() != nil:
-		analyzeVariableDeclaration(ctx.Child(ctx.AST.VariableDeclaration()))
+		if decl := ctx.Child(ctx.AST.VariableDeclaration()); !declareStruct(decl) {
+			analyzeVariableDeclaration(decl)
+		}
 	case ctx.AST.IfStatement() != nil:
 		analyzeIfStatement(ctx.Child(ctx.AST.IfStatement()))
 	case ctx.AST.ForStatement() != nil:
@@ -74,6 +76,9 @@ func Analyze(ctx context.Context[parser.IStatementContext]) {
 func AnalyzeVariableDeclaration(
 	ctx context.Context[parser.IVariableDeclarationContext],
 ) {
+	if declareStruct(ctx) {
+		return
+	}
 	if !declareBodyCopy(ctx) {
 		analyzeVariableDeclaration(ctx)
 		inferVarKind(ctx)
@@ -564,30 +569,22 @@ func castValue(cast parser.ITypeCastContext, t types.Type) any {
 }
 
 func analyzeLocalVariable(ctx context.Context[parser.ILocalVariableContext]) {
-	name := ctx.AST.IDENTIFIER().GetText()
-	expr := ctx.AST.Expression()
+	declareLocal(
+		ctx, ctx.AST.IDENTIFIER().GetText(), ctx.AST.Type_(), ctx.AST.Expression(),
+	)
+}
+
+// declareLocal declares the variable name with the type of typeCtx and the value expr.
+func declareLocal[T antlr.ParserRuleContext](
+	ctx context.Context[T],
+	name string,
+	typeCtx parser.ITypeContext,
+	expr parser.IExpressionContext,
+) {
 	rejectParameterAlias(ctx, expr)
 
-	if expr != nil && ctx.AST.Type_() == nil {
-		childCtx := ctx.Child(expr)
-		if chanSym := getChannelSymbol(childCtx); chanSym != nil {
-			// Global channel - create a variable that holds the channel key
-			// Use KindVariable so it gets a WASM local assigned
-			sourceID := chanSym.ID
-			chanType := chanSym.Type
-			chanType.ChanDirection = types.ChanDirectionRead | types.ChanDirectionWrite
-			_, err := childCtx.Scope.Add(ctx, symbol.Symbol{
-				Name:     name,
-				Kind:     symbol.KindVariable,
-				Type:     chanType,
-				AST:      ctx.AST,
-				SourceID: &sourceID,
-			})
-			if err != nil {
-				ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))
-			}
-			return
-		}
+	if expr != nil && typeCtx == nil && declareChannelAlias(ctx, name, expr) {
+		return
 	}
 
 	if expr != nil {
@@ -597,7 +594,7 @@ func analyzeLocalVariable(ctx context.Context[parser.ILocalVariableContext]) {
 		ctx,
 		name,
 		expr,
-		ctx.AST.Type_(),
+		typeCtx,
 	)
 	if !varType.IsValid() {
 		if _, err := ctx.Scope.Add(ctx, symbol.Symbol{
@@ -633,10 +630,39 @@ func analyzeLocalVariable(ctx context.Context[parser.ILocalVariableContext]) {
 	}
 }
 
+// declareChannelAlias declares name as an alias of the channel that expr names, if any.
+func declareChannelAlias[T antlr.ParserRuleContext](
+	ctx context.Context[T],
+	name string,
+	expr parser.IExpressionContext,
+) bool {
+	childCtx := ctx.Child(expr)
+	chanSym := getChannelSymbol(childCtx)
+	if chanSym == nil {
+		return false
+	}
+	// Global channel - create a variable that holds the channel key
+	// Use KindVariable so it gets a WASM local assigned
+	sourceID := chanSym.ID
+	chanType := chanSym.Type
+	chanType.ChanDirection = types.ChanDirectionRead | types.ChanDirectionWrite
+	_, err := childCtx.Scope.Add(ctx, symbol.Symbol{
+		Name:     name,
+		Kind:     symbol.KindVariable,
+		Type:     chanType,
+		AST:      ctx.AST,
+		SourceID: &sourceID,
+	})
+	if err != nil {
+		ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))
+	}
+	return true
+}
+
 // rejectParameterAlias reports a declaration that aliases a channel, stage, or sequence
 // parameter.
-func rejectParameterAlias(
-	ctx context.Context[parser.ILocalVariableContext],
+func rejectParameterAlias[T antlr.ParserRuleContext](
+	ctx context.Context[T],
 	expr parser.IExpressionContext,
 ) {
 	if expr == nil {
@@ -1729,9 +1755,24 @@ func analyzeAssignment(ctx context.Context[parser.IAssignmentContext]) {
 		return
 	}
 
-	if target.Tail != "" && varScope.Kind != symbol.KindChannel {
+	// The declaration of a struct variable below the top level has the error.
+	if varScope.IsField() && varScope.Kind == symbol.KindVariable &&
+		varScope.Parent != varScope.Root() {
+		return
+	}
+	if target.Tail != "" && varScope.Kind != symbol.KindChannel &&
+		(!varScope.IsField() || varScope.Root() != ctx.Scope.Root()) {
 		ctx.Diagnostics.Add(codes.AssignmentTarget.Atf(
 			ctx.AST, "cannot assign to module member '%s'", name,
+		))
+		return
+	}
+	if varScope.IsField() && varScope.Type.Kind != types.KindChan {
+		if ctx.RejectTopLevel(varScope, name) {
+			return
+		}
+		ctx.Diagnostics.Add(codes.StructValue.Atf(
+			ctx.AST, "cannot assign to '%s': a value field can only be read", name,
 		))
 		return
 	}
@@ -2022,7 +2063,7 @@ func defaultLiteralType(t types.Type) types.Type {
 		types.KindU64, types.KindI8, types.KindI16, types.KindI32, types.KindI64,
 		types.KindF32, types.KindF64, types.KindString, types.KindChan, types.KindSeries,
 		types.KindVariable, types.KindFunction, types.KindSequence, types.KindStage,
-		types.KindVarRef, types.KindBool:
+		types.KindVarRef, types.KindBool, types.KindStruct:
 	default:
 		panic("unknown type kind " + t.Constraint.Kind.String())
 	}
@@ -2150,7 +2191,7 @@ func getTypeBits(t types.Type) int {
 		types.KindVariable, types.KindNumericConstant, types.KindIntegerConstant,
 		types.KindFloatConstant, types.KindExactIntegerFloatConstant,
 		types.KindFunction, types.KindSequence, types.KindStage, types.KindVarRef,
-		types.KindBool:
+		types.KindBool, types.KindStruct:
 	default:
 		panic("unknown type kind " + t.Kind.String())
 	}
@@ -2177,7 +2218,7 @@ func resolveTypeVariableWithContext(
 		types.KindU64, types.KindI8, types.KindI16, types.KindI32, types.KindI64,
 		types.KindF32, types.KindF64, types.KindString, types.KindChan, types.KindSeries,
 		types.KindVariable, types.KindFunction, types.KindSequence, types.KindStage,
-		types.KindVarRef, types.KindBool:
+		types.KindVarRef, types.KindBool, types.KindStruct:
 	default:
 		panic("unknown type kind " + tv.Constraint.Kind.String())
 	}

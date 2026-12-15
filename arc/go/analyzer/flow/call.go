@@ -16,6 +16,7 @@ import (
 	"github.com/synnaxlabs/arc/analyzer/codes"
 	"github.com/synnaxlabs/arc/analyzer/context"
 	"github.com/synnaxlabs/arc/analyzer/expression"
+	"github.com/synnaxlabs/arc/analyzer/structs"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
@@ -31,8 +32,9 @@ func analyzeBodyCall(ctx context.Context[parser.IFunctionContext]) bool {
 		(body.Kind != symbol.KindSequence && body.Kind != symbol.KindStage) {
 		return false
 	}
-	args := inputArguments(ctx, ctx.AST, body.Type, "")
-	checkBodyCall(ctx, body, parser.FunctionName(ctx.AST), args)
+	name := parser.FunctionName(ctx.AST)
+	fnType, args := inputArguments(ctx, ctx.AST, BodyNoun(body), name, body.Type, "")
+	checkBodyCall(ctx, body, name, fnType, args)
 	return true
 }
 
@@ -41,6 +43,7 @@ func checkBodyCall[T antlr.ParserRuleContext](
 	ctx context.Context[T],
 	body *symbol.Symbol,
 	name string,
+	fnType types.Type,
 	args []symbol.Argument,
 ) {
 	if !body.IsParameterized() {
@@ -56,7 +59,7 @@ func checkBodyCall[T antlr.ParserRuleContext](
 		valid  = true
 	)
 	for _, arg := range args {
-		param, ok := bodyParam(body, arg)
+		param, ok := bodyParam(fnType, arg)
 		if !ok {
 			continue
 		}
@@ -68,8 +71,8 @@ func checkBodyCall[T antlr.ParserRuleContext](
 		}
 	}
 	if valid {
-		AnalyzeComputedArgs(ctx, values, body.Type, "")
-		expression.AnalyzeCall(ctx, noun, name, body.Type, args, nil, ctx.AST, "", "")
+		AnalyzeComputedArgs(ctx, values, fnType, "")
+		expression.AnalyzeCall(ctx, noun, name, fnType, args, nil, ctx.AST, "", "")
 	}
 }
 
@@ -105,14 +108,16 @@ func AnalyzeBodyCopy(ctx context.Context[parser.IExpressionContext]) *symbol.Sym
 		}
 		return body
 	}
-	args := symbol.CallArguments(call)
+	fnType, args := structs.Expand(
+		ctx, BodyNoun(body), name.String(), body.Type, symbol.CallArguments(call), "",
+	)
 	for _, arg := range args {
-		if param, ok := bodyParam(body, arg); ok && isBodyType(param.Type) {
+		if param, ok := bodyParam(fnType, arg); ok && isBodyType(param.Type) {
 			continue
 		}
 		expression.Analyze(ctx.Child(arg.Expr))
 	}
-	checkBodyCall(ctx, body, name.String(), args)
+	checkBodyCall(ctx, body, name.String(), fnType, args)
 	return body
 }
 
@@ -415,14 +420,14 @@ func enclosingBody(scope *symbol.Symbol) *symbol.Symbol {
 }
 
 // bodyParam returns the parameter of body that arg binds, by name or by position.
-func bodyParam(body *symbol.Symbol, arg symbol.Argument) (types.Param, bool) {
+func bodyParam(fnType types.Type, arg symbol.Argument) (types.Param, bool) {
 	if arg.Name != "" {
-		return body.Type.Inputs.Get(arg.Name)
+		return fnType.Inputs.Get(arg.Name)
 	}
-	if arg.Index >= len(body.Type.Inputs) {
+	if arg.Index >= len(fnType.Inputs) {
 		return types.Param{}, false
 	}
-	return body.Type.Inputs[arg.Index], true
+	return fnType.Inputs[arg.Index], true
 }
 
 // isBodyType reports whether t is the type of a stage or sequence parameter.

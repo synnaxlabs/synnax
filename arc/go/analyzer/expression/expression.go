@@ -18,9 +18,11 @@ import (
 	"strings"
 
 	"github.com/antlr4-go/antlr/v4"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/analyzer/codes"
 	"github.com/synnaxlabs/arc/analyzer/constraints"
 	"github.com/synnaxlabs/arc/analyzer/context"
+	"github.com/synnaxlabs/arc/analyzer/structs"
 	"github.com/synnaxlabs/arc/analyzer/types"
 	"github.com/synnaxlabs/arc/analyzer/units"
 	"github.com/synnaxlabs/arc/ir"
@@ -609,9 +611,13 @@ func analyzePostfix(ctx context.Context[parser.IPostfixExpressionContext]) {
 
 	funcCalls := ctx.AST.AllFunctionCallSuffix()
 
-	for _, funcCall := range funcCalls {
+	for c, funcCall := range funcCalls {
 		if argList := funcCall.ArgumentList(); argList != nil {
-			for _, expr := range argList.AllExpression() {
+			for i, expr := range argList.AllExpression() {
+				// The check of the call analyzes the fields of a struct argument.
+				if c == 0 && takesStruct(ctx, i) {
+					continue
+				}
 				Analyze(ctx.Child(expr))
 			}
 		}
@@ -648,14 +654,45 @@ func analyzePostfix(ctx context.Context[parser.IPostfixExpressionContext]) {
 	if RejectNamedArguments(ctx, funcCalls[0], funcName) {
 		return
 	}
-	AnalyzeCallSite(
+	passed := symbol.CallArguments(funcCalls[0])
+	fnType, args := structs.Expand(
 		ctx,
-		scope,
+		"func",
 		funcName,
 		basetypes.Freshen(scope.Type, ctx.ScopedKey("call", funcCalls[0])),
-		symbol.CallArguments(funcCalls[0]),
-		funcCalls[0],
+		passed,
+		"",
 	)
+	for _, arg := range args {
+		if _, field := arg.AST.(parser.IStructFieldValueContext); !field {
+			continue
+		}
+		if param, _ := fnType.Inputs.Get(
+			arg.Name,
+		); param.Type.Kind != basetypes.KindChan {
+			Analyze(ctx.Child(arg.Expr))
+			continue
+		}
+		// The function that takes the channel reads or writes it, not this call.
+		if _, err := ctx.ResolveName(parser.ExpressionName(arg.Expr)); err != nil {
+			ctx.Diagnostics.Add(diagnostics.Error(err, arg.Expr))
+		}
+	}
+	AnalyzeCallSite(ctx, scope, funcName, fnType, args, passed, funcCalls[0])
+}
+
+// takesStruct reports whether argument i of the call in ctx is for a struct parameter.
+func takesStruct(ctx context.Context[parser.IPostfixExpressionContext], i int) bool {
+	n := parser.PrimaryName(ctx.AST.PrimaryExpression())
+	if n.Head == "" {
+		return false
+	}
+	callee, err := ctx.Scope.ResolveMember(ctx, n.Head, n.Tail)
+	if err != nil || callee.Kind != symbol.KindFunction ||
+		i >= len(callee.Type.Inputs) {
+		return false
+	}
+	return callee.Type.Inputs[i].Type.Kind == basetypes.KindStruct
 }
 
 // RejectNamedArguments reports a call of the function name that names its arguments.
@@ -704,7 +741,7 @@ func AnalyzeCallSite[T antlr.ParserRuleContext](
 	callee *symbol.Symbol,
 	funcName string,
 	fnType basetypes.Type,
-	args []symbol.Argument,
+	args, passed []symbol.Argument,
 	site antlr.ParserRuleContext,
 ) {
 	callerFn, err := ctx.Scope.ClosestAncestorOfKind(symbol.KindFunction)
@@ -757,7 +794,7 @@ func AnalyzeCallSite[T antlr.ParserRuleContext](
 	if callerFn == nil {
 		return
 	}
-	argChannels := buildArgChannels(ctx, callee, args)
+	argChannels := buildArgChannels(ctx, callee, passed)
 	propagateChannelsWithArgMap(callerFn, callee, argChannels)
 	*ctx.CallEdges = append(*ctx.CallEdges, context.CallEdge{
 		Caller:      callerFn,
@@ -791,6 +828,9 @@ func analyzeNamedPrimary(
 	resolved, err := ctx.ResolveName(n)
 	if err != nil {
 		ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))
+		return
+	}
+	if ctx.RejectStruct(resolved, n.String()) {
 		return
 	}
 	if resolved.Kind == symbol.KindVariable && resolved.AST != nil &&
@@ -829,6 +869,12 @@ func recordChannelRead(scope, resolved *symbol.Symbol) {
 func analyzePrimary(ctx context.Context[parser.IPrimaryExpressionContext]) {
 	if n := parser.PrimaryName(ctx.AST); n.Head != "" {
 		analyzeNamedPrimary(ctx, n)
+		return
+	}
+	if value := ctx.AST.StructValue(); value != nil {
+		ctx.Diagnostics.Add(codes.StructValue.Atf(value,
+			"a struct value is valid only as the whole value of a top-level variable "+
+				"or as an argument for a struct parameter"))
 		return
 	}
 	if lit := ctx.AST.Literal(); lit != nil {
@@ -927,29 +973,76 @@ func buildArgChannels[T antlr.ParserRuleContext](
 	callee *symbol.Symbol,
 	args []symbol.Argument,
 ) map[int]context.ChannelMapping {
-	var argChannels map[int]context.ChannelMapping
+	var (
+		argChannels map[int]context.ChannelMapping
+		flat        = symbol.FlatParams(callee.Type.Inputs)
+	)
+	bind := func(name string, channelID uint32, channelName string) {
+		if argChannels == nil {
+			argChannels = make(map[int]context.ChannelMapping)
+		}
+		argChannels[flat.GetIndex(name)] = context.ChannelMapping{
+			ChannelID:   channelID,
+			ChannelName: channelName,
+		}
+	}
 	for _, arg := range args {
 		i := arg.Index
 		if arg.Name != "" {
 			i = callee.Type.Inputs.GetIndex(arg.Name)
 		}
-		if i < 0 || i >= len(callee.Type.Inputs) ||
-			callee.Type.Inputs[i].Type.Kind != basetypes.KindChan {
+		if i < 0 || i >= len(callee.Type.Inputs) {
 			continue
 		}
-		channelID, channelName, ok := resolveChannelArg(ctx, arg.Expr)
-		if !ok {
+		param := callee.Type.Inputs[i]
+		if param.Type.Kind == basetypes.KindStruct {
+			bindFieldChannels(ctx, param, arg, bind)
 			continue
 		}
-		if argChannels == nil {
-			argChannels = make(map[int]context.ChannelMapping)
+		if param.Type.Kind != basetypes.KindChan {
+			continue
 		}
-		argChannels[i] = context.ChannelMapping{
-			ChannelID:   channelID,
-			ChannelName: channelName,
+		if channelID, channelName, ok := resolveChannelArg(ctx, arg.Expr); ok {
+			bind(param.Name, channelID, channelName)
 		}
 	}
 	return argChannels
+}
+
+// bindFieldChannels binds the channel that arg gives each chan field of param.
+func bindFieldChannels[T antlr.ParserRuleContext](
+	ctx context.Context[T],
+	param basetypes.Param,
+	arg symbol.Argument,
+	bind func(name string, channelID uint32, channelName string),
+) {
+	var (
+		holder = structs.Holder(ctx, arg.Expr)
+		values = make(map[string]parser.IExpressionContext)
+	)
+	if value := parser.StructValueOf(arg.Expr); value != nil {
+		for _, v := range value.AllStructFieldValue() {
+			values[v.IDENTIFIER().GetText()] = v.Expression()
+		}
+	}
+	for _, field := range param.Type.Inputs {
+		if field.Type.Kind != basetypes.KindChan {
+			continue
+		}
+		name := symbol.FieldName(param.Name, field.Name)
+		if expr, given := values[field.Name]; given {
+			if channelID, channelName, ok := resolveChannelArg(ctx, expr); ok {
+				bind(name, channelID, channelName)
+			}
+			continue
+		}
+		if holder == nil {
+			continue
+		}
+		if sym := holder.Field(field.Name); sym != nil {
+			bind(name, channelSource(sym), sym.Name)
+		}
+	}
 }
 
 // resolveChannelArg extracts the channel ID and name from an argument expression.
@@ -965,11 +1058,15 @@ func resolveChannelArg[T antlr.ParserRuleContext](
 	if err != nil || sym.Type.Kind != basetypes.KindChan {
 		return 0, "", false
 	}
-	sourceID := uint32(sym.ID)
+	return channelSource(sym), sym.Name, true
+}
+
+// channelSource returns the key of the channel that sym names or aliases.
+func channelSource(sym *symbol.Symbol) uint32 {
 	if sym.SourceID != nil {
-		sourceID = uint32(*sym.SourceID)
+		return uint32(*sym.SourceID)
 	}
-	return sourceID, sym.Name, true
+	return uint32(sym.ID)
 }
 
 // propagateChannelsWithArgMap copies callee channel accesses to the caller, remapping
@@ -1005,7 +1102,10 @@ func ResolveArgChannels(
 	if len(argChannels) == 0 {
 		return nil
 	}
-	inputScopes := callee.FilterChildrenByKind(symbol.KindInput)
+	inputScopes := lo.Filter(
+		callee.FilterChildrenByKind(symbol.KindInput),
+		func(input *symbol.Symbol, _ int) bool { return !input.HoldsStruct() },
+	)
 	resolved := make(map[int]context.ChannelMapping, len(argChannels))
 	for paramIdx, mapping := range argChannels {
 		if paramIdx < len(inputScopes) {

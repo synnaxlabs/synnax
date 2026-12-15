@@ -17,7 +17,8 @@ options {
 // and the fast parse shows a '[' after a postfix expression to prediction as the other.
 tokens {
     CALL_LPAREN,
-    INDEX_LBRACKET
+    INDEX_LBRACKET,
+    STRUCT_LBRACE
 }
 
 // =============================================================================
@@ -32,6 +33,7 @@ topLevelItem
     : importStatement
     | authorityBlock
     | EXPORT? functionDeclaration
+    | structDeclaration
     | flowStatement
     | EXPORT? sequenceDeclaration
     | EXPORT? stageDeclaration
@@ -116,13 +118,48 @@ inputList
     ;
 
 input
-    : IDENTIFIER (type | bodyType) (ASSIGN literal)?
+    : IDENTIFIER (type | bodyType | structType) (ASSIGN literal)?
+    ;
+
+// The type of a parameter that takes a struct, such as tank or lib.tank.
+structType
+    : identifier
     ;
 
 // The type of a parameter that takes a stage or a sequence.
 bodyType
     : STAGE
     | SEQUENCE
+    ;
+
+// =============================================================================
+// Struct Declarations
+// =============================================================================
+
+// A struct does not have these yet. Each one can come later with no break.
+//   1. A default for a field. A value must give each field.
+//   2. A struct as a field.
+//   3. A channel folder as the value of a struct.
+//   4. A struct variable below the top level, where a variable can change.
+
+// struct tank { pt chan f32, limit f32 }
+structDeclaration
+    : EXPORT? STRUCT name=IDENTIFIER
+      LBRACE (structField (COMMA structField)* COMMA?)? RBRACE
+    ;
+
+structField
+    : IDENTIFIER type
+    ;
+
+// tank{pt = a_pt, limit = 300}
+structValue
+    : identifier STRUCT_LBRACE
+      (structFieldValue (COMMA structFieldValue)* COMMA?)? RBRACE
+    ;
+
+structFieldValue
+    : IDENTIFIER ASSIGN expression
     ;
 
 // =============================================================================
@@ -433,6 +470,7 @@ functionCallSuffix
 
 primaryExpression
     : literal
+    | structValue
     | qualifiedIdentifier
     | IDENTIFIER
     | LPAREN expression RPAREN

@@ -731,6 +731,62 @@ parameter list, and the list cannot be empty.
 - A top-level sequence or stage cannot be an argument. Declare a variable for it and
   pass the variable.
 
+## Structs
+
+A struct is a named group of fields. It gives a function, a stage, or a sequence the
+channels and the values of one system as one argument. A struct exists only at compile
+time, so the compiled program holds only its fields.
+
+```
+StructDeclaration ::= 'export'? 'struct' Identifier
+                      '{' StructField (',' StructField)* ','? '}'
+StructField       ::= Identifier Type
+StructValue       ::= Identifier ('.' Identifier)?
+                      '{' FieldValue (',' FieldValue)* ','? '}'
+FieldValue        ::= Identifier '=' Expression
+```
+
+```arc
+struct tank {
+    pt    chan f32,
+    vlv   chan bool,
+    limit f32,
+}
+
+tank_a := tank{pt = a_pt, vlv = a_vlv, limit = 300}
+
+func shut(t tank) {
+    t.vlv = false
+}
+
+sequence fill(t tank) {
+    stage open {
+        true -> t.vlv
+        t.pt > t.limit => next
+    }
+    stage done {
+        shut(t)
+    }
+}
+
+a_run := fill(tank_a)
+b_run := fill(tank{pt = b_pt, vlv = b_vlv, limit = 400})
+
+start_a => a_run
+start_b => b_run
+```
+
+- A struct declaration and a struct variable are valid only at the top level, and a
+  struct variable cannot be reassigned.
+- A field has a channel type or a value type, and it has no default. A `chan` field can
+  be read and written. A value field can only be read, and its value is a constant.
+- A struct value gives each field one time, by name, and its `{` touches the struct
+  name. It is the whole value of a top-level variable or the argument for a struct
+  parameter.
+- A function, a stage, and a sequence can take a struct parameter, such as `t tank` or
+  `t lib.tank`. A struct is not a return value, a stateful variable, or a value in a
+  flow.
+
 ## Sequences
 
 Sequences extend Arc's reactive model to support sequential automation workflows like

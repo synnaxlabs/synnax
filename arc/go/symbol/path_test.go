@@ -773,3 +773,130 @@ var _ = Describe("Paths", func() {
 		})
 	})
 })
+
+var _ = Describe("Struct fields", func() {
+	var root, decl, variable, pt *symbol.Symbol
+	BeforeEach(func(ctx SpecContext) {
+		root = symbol.NewRoot(
+			StaticResolver{pathChannel("tank_a.vlv", 9)}, stl.NewSymbols(),
+		)
+		field := types.Chan(types.F64())
+		decl = MustSucceed(root.Add(ctx, symbol.Symbol{
+			Name: "tank",
+			Kind: symbol.KindStruct,
+			Type: types.Type{Name: "tank", FunctionProperties: types.FunctionProperties{
+				Inputs: types.Params{
+					{Name: "pt", Type: field},
+					{Name: "vlv", Type: field},
+				},
+			}},
+		}))
+		variable = MustSucceed(root.Add(ctx, symbol.Symbol{
+			Name: "tank_a", Kind: symbol.KindVariable, Struct: decl,
+		}))
+		pt = MustSucceed(root.Add(ctx, symbol.Symbol{
+			Name: symbol.FieldName(
+				"tank_a",
+				"pt",
+			),
+			Kind: symbol.KindVariable,
+			Type: field,
+		}))
+		MustSucceed(root.Add(ctx, symbol.Symbol{
+			Name: symbol.FieldName(
+				"tank_a",
+				"vlv",
+			),
+			Kind: symbol.KindVariable,
+			Type: field,
+		}))
+	})
+
+	It("Should report only a variable that holds a struct value", func() {
+		Expect(variable.HoldsStruct()).To(BeTrue())
+		Expect(pt.HoldsStruct()).To(BeFalse())
+		Expect(decl.HoldsStruct()).To(BeFalse())
+	})
+
+	It("Should report only a field of a struct that a variable holds", func() {
+		Expect(pt.IsField()).To(BeTrue())
+		Expect(variable.IsField()).To(BeFalse())
+		Expect(decl.IsField()).To(BeFalse())
+	})
+
+	It("Should give a parameter that holds a struct no slot", func(ctx SpecContext) {
+		fn := MustSucceed(root.Add(ctx, symbol.Symbol{
+			Name: "f", Kind: symbol.KindFunction,
+		}))
+		field := MustSucceed(fn.Add(ctx, symbol.Symbol{
+			Name: "t.pt", Kind: symbol.KindInput, Type: types.Chan(types.F32()),
+		}))
+		holder := MustSucceed(fn.Add(ctx, symbol.Symbol{
+			Name: "t", Kind: symbol.KindInput, Struct: decl,
+		}))
+		next := MustSucceed(fn.Add(ctx, symbol.Symbol{
+			Name: "x", Kind: symbol.KindInput, Type: types.F32(),
+		}))
+		Expect(holder.HoldsStruct()).To(BeTrue())
+		Expect(holder.Field("pt")).To(BeIdenticalTo(field))
+		Expect(field.ID).To(Equal(0))
+		Expect(next.ID).To(Equal(1))
+	})
+
+	Describe("FlatParams", func() {
+		It(
+			"Should replace a struct parameter with one parameter for each field",
+			func() {
+				fields := types.Params{
+					{Name: "pt", Type: types.Chan(types.F32())},
+					{Name: "limit", Type: types.F32()},
+				}
+				Expect(symbol.FlatParams(types.Params{
+					{Name: "gain", Type: types.F32()},
+					{Name: "t", Type: types.Struct("tank", fields)},
+					{Name: "trig", Type: types.U8()},
+				})).To(Equal(types.Params{
+					{Name: "gain", Type: types.F32()},
+					{Name: "t.pt", Type: types.Chan(types.F32())},
+					{Name: "t.limit", Type: types.F32()},
+					{Name: "trig", Type: types.U8()},
+				}))
+			},
+		)
+
+		It("Should not change parameters with no struct", func() {
+			params := types.Params{{Name: "gain", Type: types.F32()}}
+			Expect(symbol.FlatParams(params)).To(Equal(params))
+		})
+	})
+
+	It("Should name the variable of a field after the struct variable", func() {
+		Expect(symbol.FieldName("tank_a", "pt")).To(Equal("tank_a.pt"))
+	})
+
+	It("Should return the variable of a field of a struct variable", func() {
+		Expect(variable.Field("pt")).To(BeIdenticalTo(pt))
+		Expect(variable.Field("size")).To(BeNil())
+		Expect(pt.Field("pt")).To(BeNil())
+	})
+
+	It("Should resolve a dotted name to the variable of the field", func(
+		ctx SpecContext,
+	) {
+		Expect(root.ResolveName(ctx, parser.Name{Head: "tank_a", Tail: "pt"})).
+			To(BeIdenticalTo(pt))
+	})
+
+	It("Should reject a name that is no field of the struct", func(ctx SpecContext) {
+		Expect(root.ResolveName(ctx, parser.Name{Head: "tank_a", Tail: "size"})).
+			Error().
+			To(MatchError(ContainSubstring("struct 'tank' has no field 'size'")))
+	})
+
+	It("Should reject a field that is also the path of a channel", func(
+		ctx SpecContext,
+	) {
+		Expect(root.ResolveName(ctx, parser.Name{Head: "tank_a", Tail: "vlv"})).
+			Error().To(MatchError(ContainSubstring("tank_a.vlv (variable tank_a)")))
+	})
+})
