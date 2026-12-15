@@ -24,6 +24,7 @@ import {
   set,
 } from "@/rack/actions.gen";
 import {
+  type Integration,
   type Key,
   keyZ,
   type New,
@@ -354,7 +355,7 @@ export class Rack {
   key: Key;
   name: string;
   status?: Status;
-  integrations: string[];
+  integrations: Integration[];
   embedded: boolean;
   version?: string;
   group?: group.Key;
@@ -367,7 +368,7 @@ export class Rack {
     role: role.Key,
     taskClient: task.Client,
     status?: Status,
-    integrations: string[] = [],
+    integrations: Integration[] = [],
     embedded: boolean = false,
     version?: string,
     groupKey?: group.Key,

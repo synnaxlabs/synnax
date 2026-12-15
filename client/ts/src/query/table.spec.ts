@@ -2815,6 +2815,63 @@ describe("a fetch against a write during it", () => {
   });
 });
 
+describe("a set of values since a stamp", () => {
+  interface Doc extends record.Keyed<string> {
+    key: string;
+    name: string;
+  }
+  const doc = (key: string, name: string): Doc => ({ key, name });
+
+  it("should skip a key that a frame wrote after the stamp", async () => {
+    const table = new query.Table<string, Doc>(TABLE_PARAMS);
+    table.ingest([doc("k1", "a"), doc("k2", "a")], { seq: 3 });
+    await table.track(async (since) => {
+      table.mirrorSet("k1", doc("k1", "frame"), 5);
+      table.set([doc("k1", "set"), doc("k2", "set")], { since });
+    });
+    expect(table.get("k1")).toEqual(doc("k1", "frame"));
+    expect(table.get("k2")).toEqual(doc("k2", "set"));
+  });
+
+  it("should skip a key that this client set after the stamp", async () => {
+    const table = new query.Table<string, Doc>(TABLE_PARAMS);
+    table.ingest([doc("k1", "a")]);
+    await table.track(async (since) => {
+      table.set("k1", doc("k1", "local"));
+      table.set([doc("k1", "set")], { since });
+    });
+    expect(table.get("k1")).toEqual(doc("k1", "local"));
+  });
+
+  it("should skip every key when the table was reset after the stamp", async () => {
+    const table = new query.Table<string, Doc>(TABLE_PARAMS);
+    table.ingest([doc("k1", "a")]);
+    await table.track(async (since) => {
+      table.reset();
+      table.ingest([doc("k1", "b")]);
+      table.set([doc("k1", "set")], { since });
+    });
+    expect(table.get("k1")).toEqual(doc("k1", "b"));
+  });
+
+  it("should write a key with the local origin, and keep it from an older fetch", async () => {
+    const table = new query.Table<string, Doc>(TABLE_PARAMS);
+    table.ingest([doc("k1", "a")]);
+    const listener = vi.fn();
+    table.subscribe(listener);
+    await table.track(async (older) => {
+      await table.track(async (since) => {
+        table.set([doc("k1", "set")], { since });
+      });
+      table.ingest([doc("k1", "old")], { since: older, mode: "set" });
+    });
+    expect(table.get("k1")).toEqual(doc("k1", "set"));
+    expect(setEvents(listener)).toEqual([
+      [expect.objectContaining({ key: "k1", origin: "local" })],
+    ]);
+  });
+});
+
 describe("refetch", () => {
   interface Doc extends record.Keyed<string> {
     key: string;
@@ -3315,6 +3372,58 @@ describe("mirror", () => {
     const table = newTable();
     table.delete("k1");
     table.mirrorSet("k1", { key: "k1", name: "a" });
+    expect(table.get("k1")).toEqual({ key: "k1", name: "a" });
+  });
+
+  it("should not let an older fetch restore a key the stream deleted while absent", async () => {
+    const table = newTable();
+    await table.track(async (since) => {
+      table.mirrorDelete(["k1"]);
+      table.ingest([{ key: "k1", name: "a" }], { since });
+    });
+    expect(table.status("k1")).toBe("unknown");
+  });
+
+  it("should not let an older fetch restore a key deleted locally while absent", async () => {
+    const table = newTable();
+    await table.track(async (since) => {
+      table.delete("k1");
+      table.ingest("k1", { key: "k1", name: "a" }, { since });
+    });
+    expect(table.status("k1")).toBe("unknown");
+  });
+
+  it("should let a fetch ingest a key whose delete while absent rolled back", async () => {
+    const table = newTable();
+    await table.track(async (since) => {
+      const rollback = table.delete("k1");
+      rollback();
+      table.ingest([{ key: "k1", name: "a" }], { since });
+    });
+    expect(table.get("k1")).toEqual({ key: "k1", name: "a" });
+  });
+
+  it("should fetch again a key whose delete while absent rolled back", async () => {
+    const table = newTable();
+    await table.track(async (since) => {
+      const rollback = table.delete("k1");
+      table.ingest([{ key: "k1", name: "a" }], { since });
+      rollback();
+    });
+    await expect.poll(() => table.get("k1")).toEqual({ key: "k1", name: "a" });
+  });
+
+  it("should ingest a key deleted while absent in a fetch that starts after", async () => {
+    const table = newTable();
+    let ingested = false;
+    await table.track(async () => {
+      table.mirrorDelete(["k1"]);
+      await table.track(async (since) => {
+        table.ingest([{ key: "k1", name: "a" }], { since });
+        ingested = true;
+      });
+    });
+    expect(ingested).toBe(true);
     expect(table.get("k1")).toEqual({ key: "k1", name: "a" });
   });
 

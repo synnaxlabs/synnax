@@ -571,3 +571,28 @@ var _ = Describe("Layout", func() {
 			Expect(storage.Layout()).To(ContainElements(entries(dir)))
 		})
 })
+
+var _ = Describe("StoreEntries", func() {
+	It("Should accept each entry of a store and no other name", func(ctx SpecContext) {
+		dir := GinkgoT().TempDir()
+		l := openLayer(ctx, dir, "0.59.0")
+		Expect(l.KV.Set(ctx, []byte("key"), []byte("value"))).To(Succeed())
+		Expect(l.TS.CreateChannel(ctx, indexCh, dataCh)).To(Succeed())
+		write(ctx, l, 1, indexCh.Key, dataCh.Key)
+		Expect(l.Close(ctx)).To(Succeed())
+		for _, store := range []string{"kv", "cesium"} {
+			accepts := storage.StoreEntries(store)
+			names := entries(filepath.Join(dir, store))
+			Expect(names).ToNot(BeEmpty())
+			for _, name := range names {
+				Expect(accepts(name)).To(BeTrue(), "%s in %s", name, store)
+			}
+			Expect(accepts("lost+found")).To(BeFalse())
+		}
+		Expect(storage.StoreEntries("kv")(stagedDir)).To(BeTrue())
+	})
+
+	It("Should return nil for a name that is not a store", func() {
+		Expect(storage.StoreEntries("backups")).To(BeNil())
+	})
+})

@@ -29,6 +29,8 @@ export interface AddNodeProps<V extends Node.Variant = Node.Variant> {
    */
   position?: xy.XY;
   config: Node.Input<V>;
+  /** parent is the group that holds the node, if any. */
+  parent?: string;
 }
 
 export const useAddNode = () => {
@@ -40,15 +42,13 @@ export const useAddNode = () => {
     key: nodeKey,
     position,
     config: input,
+    parent,
   }: AddNodeProps<V>) => {
     const config: Node.Config = Node.createConfig(input);
     const land = position == null ? placement?.get(key) : undefined;
     if (land != null) return land({ key: nodeKey, config });
-    dispatch(
-      schematic.setNode({
-        node: { key: nodeKey, position: position ?? xy.ZERO, config },
-      }),
-    );
+    const node = { key: nodeKey, position: position ?? xy.ZERO, config };
+    dispatch(schematic.setNode({ node: parent == null ? node : { ...node, parent } }));
   };
 };
 
@@ -100,12 +100,18 @@ export const useChangeSymbol = () => {
         throw new Error(`No spec to change ${k} to a symbol node`);
       const next: Node.Config = Node.changeConfig(config, input, spec);
       if (Node.symbolKey(next) === Node.symbolKey(config)) return [];
-      if (
+      const reads =
         "label" in config &&
         "label" in next &&
-        config.label.label === defaultLabel(client, config)
-      )
+        config.label.label === defaultLabel(client, config);
+      if (reads && "label" in next)
         next.label.label = defaultLabel(client, next) ?? next.label.label;
+      if ("label" in next)
+        next.label.orientation = Node.placeLabel(
+          next.label.orientation,
+          reads,
+          Node.insideOf(next),
+        );
       return schematic.setChanged({ key: k, base: config, next });
     });
     if (actions.length > 0) dispatch(actions);

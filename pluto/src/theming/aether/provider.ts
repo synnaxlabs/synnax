@@ -44,8 +44,11 @@ export class Provider extends aether.Composite<typeof providerStateZ> {
   override schema = Provider.z;
 
   override afterUpdate(ctx: aether.Context): void {
-    const v = ctx.getOptional<theme.Theme>(CONTEXT_KEY);
-    if (v != null && this.state.theme.key === this.prevState.theme.key) return;
+    if (
+      ctx.wasSetPreviously(CONTEXT_KEY) &&
+      this.state.theme.key === this.prevState.theme.key
+    )
+      return;
     ctx.set(CONTEXT_KEY, this.state.theme);
     const runAsync = status.useErrorHandler(ctx);
     runAsync(async () => {

@@ -406,7 +406,7 @@ var _ = Describe("DB", func() {
 					pebblekv.Wrap(MustSucceed(pebble.Open("", &pebble.Options{
 						FS:     fs,
 						Logger: logger,
-					})), logger),
+					})), pebblekv.Config{Logger: logger}),
 					gorp.WithCodec(msgpack.Codec),
 				))
 				release := sync.OnceFunc(func() { close(fs.release) })

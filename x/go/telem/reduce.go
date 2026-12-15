@@ -364,7 +364,6 @@ type numericReducer interface {
 }
 
 type typedReducer[T types.SizedNumeric] struct {
-	// float is true when T is a float type.
 	float bool
 }
 

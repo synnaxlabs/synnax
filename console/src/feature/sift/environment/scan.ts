@@ -7,13 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { rack, Synnax, task } from "@synnaxlabs/client";
+import { rack, type Synnax, type task } from "@synnaxlabs/client";
 import { record } from "@synnaxlabs/x";
 import * as z from "zod";
 
 export const MAKE = "sift";
 
-export const INTEGRATION = "sift";
+export const INTEGRATION = rack.integrationZ.enum.sift;
 
 export const SCAN_TYPE = "sift_scan";
 

@@ -253,12 +253,10 @@ type sink[K Key, E Entry[K]] struct {
 	// left caps the number of candidates that the read can still keep, or 0 when the
 	// read does not know it.
 	left int
-	// kept is the number of candidates kept.
 	kept int
 	// owned is true when the query that owns the read keeps no entry after it ends, so
 	// each block can be larger than the one before.
-	owned bool
-	// pointer is true when E is a pointer.
+	owned   bool
 	pointer bool
 	// direct is true when the candidate decodes straight into the bound entry.
 	direct bool

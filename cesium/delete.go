@@ -59,7 +59,7 @@ func (cfg GCConfig) Override(other GCConfig) GCConfig {
 
 // Validate implements config.Config.
 func (cfg GCConfig) Validate() error {
-	v := validate.New("cesium.gc_config")
+	v := validate.New()
 	v.Positive("gc_try_interval", cfg.TryInterval)
 	v.Positive("gc_threshold", cfg.Threshold)
 	v.Positive("max_goroutine", cfg.MaxGoroutine)
@@ -303,7 +303,11 @@ func (db *DB) removeDirs(names ...string) {
 // there are other channels depending on it in the time range. DeleteTimeRange is
 // idempotent, but when the channel does not exist, it returns ErrChannelNotFound, and
 // ErrMetaInvalid when Open skipped its directory. It deletes nothing and returns
-// ctx.Err() if ctx is already canceled.
+// ctx.Err() if ctx is already canceled. It also deletes nothing and returns an error
+// when tr reaches only a part of a domain that no read shows, because a delete of
+// v0.62.0 lost its start or end, and that the next Open can show again. The same holds
+// for a delete of an index whose timestamps such a domain of one of its channels needs,
+// unless chs holds that channel.
 //
 // Writers that open on tr in a channel it deletes, or in a dependent of an index it
 // deletes, wait until it releases tr. So does CreateChannel of a new dependent. It
@@ -407,7 +411,7 @@ func openTimeRangeDeletes(
 			}
 			continue
 		}
-		del, release, err := t.db.OpenDelete(tr)
+		del, release, err := t.db.OpenDelete(ctx, tr)
 		if err != nil {
 			return nil, nil, err
 		}

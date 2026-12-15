@@ -125,7 +125,7 @@ var _ config.Config[Config] = (*Config)(nil)
 
 // Validate implements config.Config.
 func (c Config) Validate() error {
-	v := validate.New("arc.lsp.transport.freighter")
+	v := validate.New()
 	v.NotNil("server", c.Server)
 	v.NotNil("stream", c.Stream)
 	v.Positive("max_content_length", c.MaxContentLength)
