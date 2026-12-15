@@ -316,7 +316,7 @@ func compileStructArgument[T antlr.ParserRuleContext](
 	arg parser.IExpressionContext,
 ) error {
 	var (
-		holder = parser.ExpressionName(arg)
+		holder = parser.ExpressionName(parser.Unparen(arg))
 		values = make(map[string]parser.IExpressionContext)
 	)
 	if value := parser.StructValueOf(arg); value != nil {

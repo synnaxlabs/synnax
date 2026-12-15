@@ -161,7 +161,7 @@ func passedStructs(node antlr.Tree, params map[string]set.Set[string]) []passedS
 			return
 		}
 		for i, expr := range args.AllExpression() {
-			name := parser.ExpressionName(expr)
+			name := parser.ExpressionName(parser.Unparen(expr))
 			if _, isParam := params[name.Head]; isParam && name.Tail == "" {
 				passes = append(
 					passes, passedStruct{param: name.Head, callee: callee, index: i},

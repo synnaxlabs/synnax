@@ -1760,16 +1760,19 @@ func analyzeAssignment(ctx context.Context[parser.IAssignmentContext]) {
 		varScope.Parent != varScope.Root() {
 		return
 	}
-	if varScope.IsField() && varScope.Type.Kind != types.KindChan {
-		ctx.Diagnostics.Add(codes.StructValue.Atf(
-			ctx.AST, "cannot assign to '%s': a value field can only be read", name,
-		))
-		return
-	}
 	if target.Tail != "" && varScope.Kind != symbol.KindChannel &&
 		(!varScope.IsField() || varScope.Root() != ctx.Scope.Root()) {
 		ctx.Diagnostics.Add(codes.AssignmentTarget.Atf(
 			ctx.AST, "cannot assign to module member '%s'", name,
+		))
+		return
+	}
+	if varScope.IsField() && varScope.Type.Kind != types.KindChan {
+		if ctx.RejectTopLevel(varScope, name) {
+			return
+		}
+		ctx.Diagnostics.Add(codes.StructValue.Atf(
+			ctx.AST, "cannot assign to '%s': a value field can only be read", name,
 		))
 		return
 	}

@@ -520,6 +520,7 @@ func addStructInput[T antlr.ParserRuleContext](
 	if err != nil || decl.Kind != symbol.KindStruct {
 		return
 	}
+	var fieldErrs []error
 	for _, field := range param.Type.Inputs {
 		if _, err := scope.Add(ctx, symbol.Symbol{
 			Name: symbol.FieldName(name, field.Name),
@@ -527,9 +528,10 @@ func addStructInput[T antlr.ParserRuleContext](
 			Type: field.Type,
 			AST:  cfg,
 		}); err != nil {
-			ctx.Diagnostics.Add(diagnostics.Error(err, cfg))
+			fieldErrs = append(fieldErrs, err)
 		}
 	}
+	// A clash of the name of the parameter gives one error, with no error for a field.
 	if _, err := scope.Add(ctx, symbol.Symbol{
 		Name:   name,
 		Kind:   symbol.KindInput,
@@ -537,6 +539,10 @@ func addStructInput[T antlr.ParserRuleContext](
 		Struct: decl,
 		AST:    cfg,
 	}); err != nil {
+		ctx.Diagnostics.Add(diagnostics.Error(err, cfg))
+		return
+	}
+	for _, err := range fieldErrs {
 		ctx.Diagnostics.Add(diagnostics.Error(err, cfg))
 	}
 }

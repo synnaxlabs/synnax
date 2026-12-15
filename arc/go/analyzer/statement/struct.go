@@ -48,16 +48,16 @@ func declareStruct(ctx context.Context[parser.IVariableDeclarationContext]) bool
 	default:
 		variable.Struct, fields = structs.Bind(ctx, value)
 	}
-	if _, err := ctx.Scope.Add(ctx, variable); err != nil {
-		ctx.Diagnostics.Add(diagnostics.Error(err, local))
-		return true
-	}
+	// The value of a field can read a channel that has the name of the variable.
 	for _, field := range fields {
 		if !topLevel {
 			declarePlaceholder(ctx, variable, field)
 			continue
 		}
 		declareField(ctx, variable, field)
+	}
+	if _, err := ctx.Scope.Add(ctx, variable); err != nil {
+		ctx.Diagnostics.Add(diagnostics.Error(err, local))
 	}
 	return true
 }

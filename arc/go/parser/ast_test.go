@@ -326,6 +326,20 @@ var _ = Describe("AST Utilities", func() {
 		})
 	})
 
+	Describe("Unparen", func() {
+		DescribeTable("Should remove the parentheses that wrap all of an expression",
+			func(code, want string) {
+				Expect(parser.Unparen(parseExpr(code)).GetText()).To(Equal(want))
+			},
+			Entry("a bare name", "x", "x"),
+			Entry("parentheses", "(x)", "x"),
+			Entry("nested parentheses", "((x + 1))", "x+1"),
+			Entry("parentheses on one operand", "(x) + 1", "(x)+1"),
+			Entry("a call of a name in parentheses", "(f)(x)", "(f)(x)"),
+			Entry("a minus before parentheses", "-(x)", "-(x)"),
+		)
+	})
+
 	Describe("ExpressionName", func() {
 		DescribeTable("returns the name of a lone name",
 			func(code, head, tail string) {

@@ -50,7 +50,7 @@ func Holder[T antlr.ParserRuleContext](
 	ctx context.Context[T],
 	expr parser.IExpressionContext,
 ) *symbol.Symbol {
-	n := parser.ExpressionName(expr)
+	n := parser.ExpressionName(parser.Unparen(expr))
 	if n.Head == "" {
 		return nil
 	}

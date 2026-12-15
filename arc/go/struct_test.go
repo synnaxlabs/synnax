@@ -198,6 +198,12 @@ export tank_a := tank{pt = a_pt, out = a_out, limit = 2 * 150}
 				"cannot assign to module member 'lib.tank_a.out'",
 			),
 			Entry(
+				"an assignment to a value field of the struct variable of a module",
+				"import lib\n\nfunc f() {\n    lib.tank_a.limit = 1\n}",
+				tank+"export tank_a := tank{pt = a_pt, out = a_out, limit = 1}",
+				"cannot assign to module member 'lib.tank_a.limit'",
+			),
+			Entry(
 				"a name that is no field of the struct variable of a module",
 				"import lib\n\nlib.tank_a.size -> a_out",
 				tank+"export tank_a := tank{pt = a_pt, out = a_out, limit = 1}",
@@ -294,6 +300,34 @@ sequence fill(t tank) {
 
 a_run := fill(tank_a)
 b_run := fill(tank{pt = b_pt, out = b_out, limit = 400})
+
+trig => a_run
+trig => b_run
+`)
+		Expect(lastI64(out, aOut)).To(Equal(int64(305)))
+		Expect(lastI64(out, bOut)).To(Equal(int64(407)))
+	})
+
+	It("Should take a struct argument in parentheses", func(ctx SpecContext) {
+		out := run(ctx, `
+tank_a := tank{pt = a_pt, out = a_out, limit = 300}
+
+func total(t tank) f32 {
+    return t.pt + t.limit
+}
+
+func report(t tank) {
+    t.out = i64(total((t)))
+}
+
+sequence fill(t tank) {
+    stage open {
+        report((t))
+    }
+}
+
+a_run := fill((tank_a))
+b_run := fill((tank{pt = b_pt, out = b_out, limit = 400}))
 
 trig => a_run
 trig => b_run
@@ -509,6 +543,22 @@ export sequence fill(t tank) {
 		out, _ := h.Flush()
 		Expect(lastI64(out, aOut)).To(Equal(int64(305)))
 		Expect(lastI64(out, bOut)).To(Equal(int64(305)))
+	})
+
+	It("Should give one error for a struct parameter with the name of a variable", func(
+		ctx SpecContext,
+	) {
+		root := moduleRoot(nil, resolver)
+		Expect(arc.CompileText(ctx, arc.Text{Raw: tank + `
+tank_a := tank{pt = a_pt, out = a_out, limit = 300}
+
+func f(tank_a tank) f32 {
+    return tank_a.limit
+}
+`}, root)).Error().To(MatchError(And(
+			ContainSubstring("name tank_a conflicts"),
+			Not(ContainSubstring("tank_a.limit")),
+		)))
 	})
 
 	DescribeTable("Should reject",

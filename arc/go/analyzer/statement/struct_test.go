@@ -68,6 +68,15 @@ var _ = Describe("Struct variables", func() {
 		return aCtx
 	}
 
+	It("Should let a field read a channel that has the name of the variable", func(
+		ctx SpecContext,
+	) {
+		aCtx := analyze(ctx, `a_pt := tank{log = a_log, pt = a_pt, limit = 300}`)
+		Expect(aCtx.Diagnostics.Ok()).To(BeTrue(), aCtx.Diagnostics.String())
+		field := MustSucceed(aCtx.Scope.Resolve(ctx, "a_pt.pt"))
+		Expect(field.Type.Kind).To(Equal(types.KindChan))
+	})
+
 	It("Should declare one top-level variable for each field", func(ctx SpecContext) {
 		aCtx := analyze(ctx, `tank_a := tank{log = a_log, pt = a_pt, limit = 300}`)
 		Expect(aCtx.Diagnostics.Ok()).To(BeTrue(), aCtx.Diagnostics.String())
@@ -174,9 +183,20 @@ tank_a.pt > tank_a.limit -> out`)
 			"struct variable 'tank_a' cannot have a type",
 		),
 		Entry(
+			"a struct value in a stateful variable",
+			`func f() { x $= tank{log = a_log, pt = a_pt, limit = 300} }`,
+			"a struct value is valid only as the whole value of a top-level variable",
+		),
+		Entry(
+			"a struct value as a return value",
+			`func f() f32 { return tank{log = a_log, pt = a_pt, limit = 300} }`,
+			"a struct value is valid only as the whole value of a top-level variable",
+		),
+		Entry(
 			"a struct value with an operator",
 			`x := tank{log = a_log, pt = a_pt, limit = 300} + 1`,
-			"a struct value is valid only as the whole value of a top-level variable",
+			"a struct value is valid only as the whole value of a top-level variable "+
+				"or as an argument for a struct parameter",
 		),
 		Entry(
 			"a struct variable as a value",
@@ -196,6 +216,18 @@ tank_a.pt > tank_a.limit -> out`)
 		Entry(
 			"a new value for a field",
 			"tank_a := tank{log = a_log, pt = a_pt, limit = 300}\ntank_a.limit = 500",
+			"cannot reassign top-level variable 'tank_a.limit'",
+		),
+		Entry(
+			"a new value for a field in a function",
+			"tank_a := tank{log = a_log, pt = a_pt, limit = 300}\n"+
+				"func f() { tank_a.limit = 500 }",
+			"cannot reassign top-level variable 'tank_a.limit'",
+		),
+		Entry(
+			"a new value for a field in a stage",
+			"tank_a := tank{log = a_log, pt = a_pt, limit = 300}\n"+
+				"stage s { tank_a.limit = 500 }",
 			"cannot reassign top-level variable 'tank_a.limit'",
 		),
 		Entry(

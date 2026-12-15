@@ -2716,11 +2716,6 @@ stage s { y := tank{limit = 300} }`)
 					"'{'",
 				),
 				Entry(
-					"a struct value as a stateful variable",
-					`x $= tank{limit = 300}`,
-					"'{'",
-				),
-				Entry(
 					"field values with no comma between them",
 					`tank_a := tank{log = a_log limit = 300}`,
 					"'limit'",
@@ -2751,7 +2746,8 @@ stage s { y := tank{limit = 300} }`)
 			Entry("the block of a for loop", `for v := data { x := v }`, 0),
 			Entry("the block of a loop with two names", `for i, v := data { }`, 0),
 			Entry("the block of an if", `if ready { x = 1 }`, 0),
-			Entry("a stateful variable", `a $= tank{x = 1}`, 0),
+			Entry("a stateful variable", `a $= tank{x = 1}`, 1),
+			Entry("a return value", `return tank{x = 1}`, 1),
 			Entry("a name after an operator", `a := 1 + tank{x = 1}`, 0),
 			Entry("no brace", `a := tank`, 0),
 			Entry("the end of the source after a name", `a := lib.`, 0),
