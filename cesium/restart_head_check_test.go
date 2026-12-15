@@ -33,7 +33,7 @@ import (
 
 // restartCrashes are the crashes that each step takes: one that keeps nothing that is
 // not durable, one that keeps all of it, and unordered and ordered entries that each
-// keep a part. Each image holds a copy of up to three logs of log.MinFileSize.
+// keep a part. Each image holds a copy of up to three logs of minLogFileSize.
 var restartCrashes = createCrashes[:4]
 
 // maxRestartImages bounds the crash images that a restartImager holds.
@@ -154,7 +154,7 @@ func (f restartImageFile) Sync() error {
 var _ = Describe("Check: a crash in an open that logs its Restart in the next log",
 	func() {
 		const (
-			size  = log.MinFileSize
+			size  = minLogFileSize
 			clock = cesium.ChannelKey(1)
 		)
 		open := func(ctx context.Context, fs xfs.FS) (*cesium.DB, error) {
