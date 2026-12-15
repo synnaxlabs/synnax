@@ -1261,6 +1261,32 @@ describe("actions.Controller", () => {
         ]);
       });
 
+      it("keeps a queued undo separate from a refused edit of the same field before the gesture", async () => {
+        const clock = createFakeClock();
+        const { docs, controller, send } = setupStore({ now: clock.now });
+        prime(docs, "k", { x: 0 });
+        const reply = Promise.withResolvers<Action[]>();
+        const failure = new ValidationError("cannot set x to two");
+        send
+          .mockResolvedValueOnce([])
+          .mockReturnValueOnce(reply.promise)
+          .mockRejectedValueOnce(failure);
+        const first = controller.dispatch("k", [set("x", 1)]);
+        const refused = controller.dispatch("k", [set("x", 2)]);
+        const gesture = controller.transaction("k");
+        const edit = controller.dispatch("k", [set("x", 3)]);
+        await gesture.commit({ gathers: true });
+        await first;
+        const undone = controller.undo("k");
+        reply.reject(failure);
+        await expect(refused).rejects.toThrow(failure);
+        expect(await Promise.all([edit, undone])).toEqual([true, true]);
+        expect(docs.get("k")?.values.x).toBe(1);
+        expect(send.mock.calls.at(-1)?.[1]).toEqual([set("x", 1)]);
+        expect(controller.prepareUndo("k")?.actions).toEqual([set("x", 0)]);
+        expect(controller.prepareRedo("k")?.actions).toEqual([set("x", 3)]);
+      });
+
       it("sends a refused batch of one edit once", async () => {
         const { gate, send } = createRefusingSend();
         const { docs, controller } = setupStore({ send });
