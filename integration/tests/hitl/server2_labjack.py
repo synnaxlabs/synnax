@@ -136,7 +136,13 @@ class T7DigitalLoopback(_T7, LabJackDigitalRead):
             channels=[output],
         )
         with open_loopback(
-            self.client, self.tsk, write, [output], [input_key], self.COMMAND_TIMEOUT
+            self.client,
+            self.tsk,
+            write,
+            [output],
+            [input_key],
+            self.COMMAND_TIMEOUT,
+            on=[1],
         ) as (streamer, command):
             self.drive(streamer, input_key, lambda value: command([value]))
 

@@ -184,7 +184,7 @@ def _loop_back(
         state_rate=10 * sy.Rate.HZ,
         channels=[output],
     )
-    with open_loopback(client, read, write, [output], [input_key], timeout) as (
+    with open_loopback(client, read, write, [output], [input_key], timeout, on=[1]) as (
         streamer,
         command,
     ):

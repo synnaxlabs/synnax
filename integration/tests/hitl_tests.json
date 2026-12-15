@@ -3,7 +3,10 @@
   "sequences": [
     {
       "sequence_name": "cDAQ",
-      "tests": [{ "case": "hitl/ni_cdaq" }]
+      "tests": [
+        { "case": "hitl/ni_cdaq" },
+        { "case": "hitl/ni_cdaq_arc", "timeout": 600 }
+      ]
     },
     {
       "sequence_name": "EtherCAT",

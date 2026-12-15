@@ -102,13 +102,13 @@ def hardware(client: sy.Synnax) -> list[Hardware]:
         Hardware(
             name=ni_cdaq.LOCATION,
             kind="NI 9375 in the cDAQ-9185",
-            cases=("hitl/ni_cdaq", "hitl/ni_cdaq_perf"),
+            cases=("hitl/ni_cdaq", "hitl/ni_cdaq_arc", "hitl/ni_cdaq_perf"),
             find=lambda t: retrieve_present_device(client, ni_cdaq.LOCATION, timeout=t),
         ),
         Hardware(
             name=ni_cdaq.TC_LOCATION,
             kind="NI 9211 in the cDAQ-9185",
-            cases=("CDAQThermocoupleRead", "CDAQHeater"),
+            cases=("CDAQThermocoupleRead", "CDAQHeater", "hitl/ni_cdaq_arc"),
             find=lambda t: retrieve_present_device(
                 client, ni_cdaq.TC_LOCATION, timeout=t
             ),

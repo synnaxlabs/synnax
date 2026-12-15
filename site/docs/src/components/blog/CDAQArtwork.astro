@@ -1,0 +1,481 @@
+---
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import {
+    BACK,
+    CAVITY,
+    CONNECTOR,
+    HEIGHT,
+    HOLES,
+    JACKS,
+    LEDS,
+    MODULE_DEPTH,
+    MODULES,
+    PANEL,
+    PFI,
+    POWER,
+    RESET,
+    type Section,
+    SLOT_CENTERS,
+    SLOTS,
+    STRIP,
+    WIDTH,
+} from "@/components/blog/cdaq/chassis";
+import {
+    FACE,
+    NI_9211,
+    NI_9375,
+    OUTPUTS,
+    THERMOCOUPLES,
+} from "@/components/blog/cdaq/modules";
+
+type Point = readonly [number, number, number];
+
+const SCALE = 1.1;
+const ORIGIN = [280, 300] as const;
+const COS = Math.cos(Math.PI / 6);
+const SIN = Math.sin(Math.PI / 6);
+
+// An isometric projection from the front left: the fronts, the tops, and the left ends.
+const project = ([x, y, z]: Point): [number, number] => [
+    ORIGIN[0] + SCALE * COS * (x - y),
+    ORIGIN[1] - SCALE * (SIN * (x + y) + z),
+];
+
+const at = (p: Point): string =>
+    project(p)
+        .map((v) => v.toFixed(2))
+        .join(" ");
+const open = (points: Point[]): string => `M ${points.map(at).join(" L ")}`;
+const closed = (points: Point[]): string => `${open(points)} Z`;
+
+/** A rectangle on a front plane at depth y. */
+const front = (x0: number, x1: number, z0: number, z1: number, y: number): string =>
+    closed([
+        [x0, y, z0],
+        [x1, y, z0],
+        [x1, y, z1],
+        [x0, y, z1],
+    ]);
+
+/** A rectangle on a side plane at x. */
+const side = (x: number, y0: number, y1: number, z0: number, z1: number): string =>
+    closed([
+        [x, y0, z0],
+        [x, y1, z0],
+        [x, y1, z1],
+        [x, y0, z1],
+    ]);
+
+const circle = (x: number, z: number, radius: number, y: number): string =>
+    closed(
+        Array.from({ length: 24 }, (_, i) => {
+            const a = (2 * Math.PI * i) / 24;
+            return [x + radius * Math.cos(a), y, z + radius * Math.sin(a)] as const;
+        }),
+    );
+
+const box = ({ x0, x1, y, z0, z1 }: Section, back: number) => ({
+    top: closed([
+        [x0, y, z1],
+        [x1, y, z1],
+        [x1, back, z1],
+        [x0, back, z1],
+    ]),
+    front: front(x0, x1, z0, z1, y),
+    left: side(x0, y, back, z0, z1),
+});
+
+const slots = box(SLOTS, BACK);
+const panel = box(PANEL, BACK);
+const strip = box(STRIP, BACK);
+const power = box(
+    {
+        x0: POWER.x0,
+        x1: POWER.x1,
+        y: STRIP.y - POWER.depth,
+        z0: POWER.z0,
+        z1: POWER.z1,
+    },
+    STRIP.y,
+);
+
+// Slots 3 and 4 are empty. From the front left, the opening shows the right wall, the
+// floor, and the backplane.
+const empty = MODULES[2];
+const cavity = front(empty, CAVITY.x1, CAVITY.z0, CAVITY.z1, SLOTS.y);
+const inside = {
+    back: front(empty, CAVITY.x1, CAVITY.z0, CAVITY.z1, MODULE_DEPTH),
+    floor: closed([
+        [empty, SLOTS.y, CAVITY.z0],
+        [CAVITY.x1, SLOTS.y, CAVITY.z0],
+        [CAVITY.x1, MODULE_DEPTH, CAVITY.z0],
+        [empty, MODULE_DEPTH, CAVITY.z0],
+    ]),
+    wall: side(CAVITY.x1, SLOTS.y, MODULE_DEPTH, CAVITY.z0, CAVITY.z1),
+    connectors: SLOT_CENTERS.slice(2).map((c) =>
+        front(
+            c - CONNECTOR.width / 2,
+            c + CONNECTOR.width / 2,
+            CONNECTOR.z0,
+            CONNECTOR.z1,
+            MODULE_DEPTH,
+        ),
+    ),
+    holes: HOLES.filter(({ x }) => x > empty).map(({ x, z, radius }) =>
+        circle(x, z, radius, MODULE_DEPTH),
+    ),
+};
+
+const installed = (left: number) => {
+    const right = left + FACE.width;
+    return {
+        ...box({ x0: left, x1: right, y: 0, z0: 0, z1: FACE.height }, SLOTS.y),
+        lines: [
+            ...FACE.rails.map((x) =>
+                open([
+                    [left + x, 0, FACE.caps[0]],
+                    [left + x, 0, FACE.caps[1]],
+                ]),
+            ),
+            ...FACE.caps.map((z) =>
+                open([
+                    [left, 0, z],
+                    [right, 0, z],
+                ]),
+            ),
+        ],
+    };
+};
+
+const [left9375, left9211] = MODULES;
+// Slot 2 first, so the module in slot 1 covers its left side.
+const modules = [installed(left9211), installed(left9375)];
+const plugs = [
+    front(
+        left9375 + NI_9375.plug.x0,
+        left9375 + NI_9375.plug.x1,
+        NI_9375.plug.y0,
+        NI_9375.plug.y1,
+        0,
+    ),
+    front(
+        left9211 + NI_9211.plug.x0,
+        left9211 + NI_9211.plug.x1,
+        NI_9211.plug.y0,
+        NI_9211.plug.y1,
+        0,
+    ),
+];
+const entries = NI_9375.pins.map(({ x, y }) => circle(left9375 + x, y, 0.7, 0));
+const screws = NI_9211.screws.map(({ x, y, radius }) =>
+    circle(left9211 + x, y, radius, 0),
+);
+
+// The thermocouple leads come forward from TC0 and meet at the junction.
+const LEAD = 34;
+const [tcPositive, tcNegative] = THERMOCOUPLES.heater.map(({ x, y }): Point => [
+    left9211 + x,
+    0,
+    y,
+]);
+const junction: Point = [
+    tcPositive[0],
+    -LEAD - (tcPositive[2] - tcNegative[2]) / 2,
+    (tcPositive[2] + tcNegative[2]) / 2,
+];
+const thermocouple = [tcPositive, tcNegative].map((p): Point[] => [
+    p,
+    [p[0], -LEAD, p[2]],
+    junction,
+]);
+
+// The light outputs come forward from DO1 to DO3 and drop away.
+const DROP = 46;
+const outputs = [OUTPUTS.green, OUTPUTS.yellow, OUTPUTS.red].map(
+    ({ x, y }, i): Point[] => {
+        const reach = 4 + i * 4;
+        return [
+            [left9375 + x, 0, y],
+            [left9375 + x, -reach, y],
+            [left9375 + x, -reach, y - DROP],
+        ];
+    },
+);
+const [jx, jy] = project(junction);
+
+// The model name on the network panel, laid on the panel plane like the real print.
+// Browsers clamp tiny font sizes, so the text draws at FONT and the matrix shrinks it.
+const PRINT = { x: (PANEL.x0 + PANEL.x1) / 2, z: 72, size: 3.2 };
+const FONT = 16;
+const shrink = (SCALE * PRINT.size) / FONT;
+const print = [
+    COS * shrink,
+    -SIN * shrink,
+    0,
+    shrink,
+    ...project([PRINT.x, PANEL.y, PRINT.z]),
+]
+    .map((v) => v.toFixed(3))
+    .join(" ");
+
+// The case lines blend from green at the far corner to blue at the near one.
+const blend = [project([WIDTH, BACK, HEIGHT]), project([left9375, 0, 0])];
+
+// Dot shading: the darker the face, the closer the dots.
+const STIPPLE = [
+    { id: "cdaq-art-stipple-lid", step: 2.6 },
+    { id: "cdaq-art-stipple-side", step: 1.7 },
+    { id: "cdaq-art-stipple-deep", step: 1.15 },
+];
+---
+
+<svg
+    class="cdaq-art"
+    viewBox="0 0 600 320"
+    fill="none"
+    aria-hidden="true"
+    focusable="false"
+>
+    <defs>
+        <linearGradient
+            id="cdaq-art-blend"
+            x1={blend[0][0]}
+            y1={blend[0][1]}
+            x2={blend[1][0]}
+            y2={blend[1][1]}
+            gradientUnits="userSpaceOnUse"
+        >
+            <stop class="blend-from" />
+            <stop class="blend-to" offset="1" />
+        </linearGradient>
+        <clipPath id="cdaq-art-cavity">
+            <path d={cavity} />
+        </clipPath>
+        {STIPPLE.map(({ id, step }) => (
+            <pattern id={id} width={step} height={step} patternUnits="userSpaceOnUse">
+                <rect class="stipple-ground" width={step} height={step} />
+                <circle class="stipple-dot" cx={step / 2} cy={step / 2} r="0.36" />
+            </pattern>
+        ))}
+    </defs>
+    <path class="face face--lid body" d={slots.top} />
+    <path class="face face--side body" d={slots.left} />
+    <path class="face body" d={slots.front} />
+    <g clip-path="url(#cdaq-art-cavity)">
+        <path class="face face--deep" d={inside.back} />
+        <path class="face face--shade" d={inside.floor} />
+        <path class="face face--shade detail" d={inside.wall} />
+        {inside.connectors.map((d) => (
+            <path class="face face--block terminal" d={d} />
+        ))}
+        {inside.holes.map((d) => (
+            <path class="detail" d={d} />
+        ))}
+    </g>
+    <path class="detail" d={cavity} />
+    <path class="face face--lid body" d={panel.top} />
+    <path class="face face--side body" d={panel.left} />
+    <path class="face body" d={panel.front} />
+    {JACKS.map(({ bezel, opening }) => (
+        <>
+            <path
+                class="detail"
+                d={front(bezel.x0, bezel.x1, bezel.z0, bezel.z1, PANEL.y)}
+            />
+            <path
+                class="face face--shade detail"
+                d={front(opening.x0, opening.x1, opening.z0, opening.z1, PANEL.y)}
+            />
+        </>
+    ))}
+    <text
+        class="print"
+        transform={`matrix(${print})`}
+        font-size={FONT}
+        text-anchor="middle"
+    >
+        cDAQ-9185
+    </text>
+    <path class="face face--lid body" d={strip.top} />
+    <path class="face face--side body" d={strip.left} />
+    <path class="face body" d={strip.front} />
+    {LEDS.map(({ x, z, radius }) => (
+        <path class="detail" d={circle(x, z, radius, STRIP.y)} />
+    ))}
+    <path class="detail" d={circle(RESET.x, RESET.z, RESET.radius, STRIP.y)} />
+    <path class="detail" d={circle(PFI.x, PFI.z, PFI.radius, STRIP.y)} />
+    <path class="face face--block terminal" d={power.top} />
+    <path class="face face--block terminal" d={power.left} />
+    <path class="face face--block terminal" d={power.front} />
+    {modules.map(({ top, front: face, left, lines }) => (
+        <>
+            <path class="face face--lid body" d={top} />
+            <path class="face face--side body" d={left} />
+            <path class="face body" d={face} />
+            {lines.map((d) => (
+                <path class="detail" d={d} />
+            ))}
+        </>
+    ))}
+    {plugs.map((d) => (
+        <path class="face face--block terminal" d={d} />
+    ))}
+    {entries.map((d) => (
+        <path class="terminal" d={d} />
+    ))}
+    {screws.map((d) => (
+        <path class="terminal" d={d} />
+    ))}
+    {outputs.map((points, i) => (
+        <path class={`lead lead--${["green", "yellow", "red"][i]}`} d={open(points)} />
+    ))}
+    {thermocouple.map((points, i) => (
+        <path
+            class:list={["lead", i === 0 ? "lead--positive" : "lead--negative"]}
+            d={open(points)}
+        />
+    ))}
+    <circle class="tip" cx={jx} cy={jy} r="2.4" />
+    <path class="pulse" d={open(outputs[0])} pathLength="100" />
+</svg>
+
+<style>
+    .cdaq-art {
+        display: block;
+        width: 100%;
+        height: 100%;
+        overflow: visible;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+
+        --cdaq-art-face: light-dark(var(--pluto-gray-l0), var(--pluto-gray-l1));
+        --cdaq-art-ink: var(--pluto-gray-l10);
+        --cdaq-art-black: light-dark(var(--pluto-gray-l10), var(--pluto-gray-l5));
+
+        --cdaq-art-violet: light-dark(#6a3fd1, #a58bff);
+        --cdaq-art-cyan: light-dark(#0b8ea6, #52d4ea);
+    }
+
+    .blend-from {
+        stop-color: var(--cdaq-art-violet);
+    }
+
+    .blend-to {
+        stop-color: var(--cdaq-art-cyan);
+    }
+
+    .stipple-ground {
+        fill: var(--cdaq-art-face);
+    }
+
+    .stipple-dot {
+        fill: var(--pluto-gray-l8);
+    }
+
+    .face {
+        fill: var(--cdaq-art-face);
+    }
+
+    .face--lid {
+        fill: url("#cdaq-art-stipple-lid");
+    }
+
+    .face--side,
+    .face--shade {
+        fill: url("#cdaq-art-stipple-side");
+    }
+
+    .face--deep {
+        fill: url("#cdaq-art-stipple-deep");
+    }
+
+    .body {
+        stroke: url("#cdaq-art-blend");
+        stroke-width: 1.3;
+    }
+
+    .detail {
+        stroke: url("#cdaq-art-blend");
+        stroke-width: 0.55;
+    }
+
+    .print {
+        fill: none;
+        stroke: color-mix(in oklab, var(--cdaq-art-violet) 50%, var(--cdaq-art-cyan));
+        stroke-width: 0.8;
+        vector-effect: non-scaling-stroke;
+        font-family: var(--pluto-font-family);
+        font-weight: 600;
+        letter-spacing: -0.01em;
+    }
+
+    .terminal {
+        stroke: var(--cdaq-art-face);
+        stroke-width: 0.6;
+    }
+
+    /* After .terminal: the plugs and connectors are solid, with an ink edge. */
+    .face--block {
+        fill: var(--cdaq-art-black);
+        stroke: var(--cdaq-art-ink);
+    }
+
+    .lead {
+        stroke-width: 1.6;
+    }
+
+    .lead--positive {
+        stroke: var(--pluto-dark-warning-z);
+    }
+
+    .lead--negative,
+    .lead--red {
+        stroke: var(--pluto-error-z);
+    }
+
+    .lead--green {
+        stroke: var(--pluto-success-z);
+    }
+
+    .lead--yellow {
+        stroke: var(--pluto-warning-z);
+    }
+
+    .tip {
+        fill: var(--pluto-gray-l9);
+    }
+
+    .pulse {
+        stroke: light-dark(#3b1f8f, #fff);
+        stroke-width: 1.8;
+        stroke-dasharray: 10 200;
+        stroke-dashoffset: 10;
+        opacity: 0;
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+        .pulse {
+            opacity: 1;
+            animation: cdaq-art-flow 4.8s cubic-bezier(0.32, 0.72, 0, 1) infinite;
+        }
+    }
+
+    @keyframes cdaq-art-flow {
+        0% {
+            stroke-dashoffset: 10;
+        }
+
+        40%,
+        100% {
+            stroke-dashoffset: -100;
+        }
+    }
+</style>

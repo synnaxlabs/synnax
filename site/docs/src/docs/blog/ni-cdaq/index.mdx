@@ -1,0 +1,325 @@
+---
+title: "Data acquisition and control with an NI cDAQ"
+description:
+  "Read thermocouples, switch outputs, and run a control loop on an NI cDAQ without
+  LabVIEW. Free on Windows with Synnax Desktop."
+published: "2026-12-14"
+author: "Emiliano Bonilla"
+authorImage: "https://synnax.nyc3.cdn.digitaloceanspaces.com/eb_headshot.png"
+authorLink: "https://www.linkedin.com/in/emiliano-bonilla-8a0a95187/"
+---
+
+import { Divider } from "@synnaxlabs/lyra/divider";
+import { Icon } from "@synnaxlabs/lyra/icon";
+
+import Wiring from "@/components/blog/cdaq/Wiring.astro";
+import { Diagram } from "@/components/diagram";
+import { mdxOverrides } from "@/components/mdxOverrides";
+import Step from "@/components/text/Step.astro";
+
+export const components = mdxOverrides;
+
+NI's [cDAQ](https://www.ni.com/en/shop/compactdaq.html) is some of the most flexible
+data acquisition hardware you can buy. Slide a few C Series modules into a chassis and
+you've got thermocouples, voltages, strain gauges, and digital I/O in one box. One
+driver, NI-DAQmx, runs all of it, and the hardware will sit on a test stand for years
+without complaint.
+
+The software is a different story. Every cDAQ comes with FlexLogger Lite for free, and
+it's fine for logging. But alarms, math channels, and setting an output when a reading
+crosses a threshold are all
+[FlexLogger Professional only](https://www.ni.com/en/shop/data-acquisition-and-control/flexlogger/select-edition.html).
+Either edition runs only on 64-bit Windows, and only after you sign in to an NI account.
+[LabVIEW](https://www.ni.com/en/shop/labview/select-edition.html) can do anything, but a
+license costs hundreds to thousands of dollars, and the free Community Edition
+[can't be used for work](https://www.ni.com/en/support/documentation/supplemental/20/labview-community-edition-usage-details.html).
+The [nidaqmx](https://github.com/ni/nidaqmx-python) Python package is free, but then
+you're writing the control loop, the screens, and the logging yourself.
+
+We built [Synnax Desktop](/blog/introducing-synnax-desktop) so you don't have to choose.
+It's free for commercial use up to 50 channels. It finds your modules on its own,
+records every sample, plots them live, gives you a schematic to flip outputs by hand,
+and runs control loops in [Arc](/reference/control/arc), our language for automation.
+
+In this walkthrough, we'll build a small thermostat on a cDAQ-9185 with an NI 9211
+thermocouple module and an NI 9375 digital I/O module. We'll read two thermocouples,
+switch a heater and a stack light, hand the loop to Arc, and then take it back by hand.
+Got a USB chassis? It works the same, and you can skip adding it in NI MAX.
+
+<Divider.Divider x />
+
+## What you need
+
+- A Windows PC. NI-DAQmx doesn't run on macOS, so NI devices work with Synnax Desktop
+  only on Windows.
+- A cDAQ chassis with an NI 9211 and an NI 9375.
+- Two type K thermocouples.
+- For the control half: a 24 V DC supply, a DC solid state relay (SSR), a 24 V PTC
+  heater, and a 24 V LED stack light.
+
+Any cDAQ chassis works. A USB chassis shows up in NI MAX on its own, and an Ethernet
+chassis gets added by hand in step 3:
+
+| Chassis              | Connection | Add in NI MAX |
+| -------------------- | ---------- | ------------- |
+| cDAQ-9174, cDAQ-9178 | USB        | No            |
+| cDAQ-9185, cDAQ-9189 | Ethernet   | Yes           |
+
+<Divider.Divider x />
+
+## <Step step={1} level="h2">Wire it up</Step>
+
+The NI 9211 reads the two thermocouples. The NI 9375 switches the SSR, which switches
+the heater, and drives the three lights of the stack light. The 24 V supply powers the
+NI 9375's outputs on `Vsup`:
+
+<Wiring />
+
+| Module  | Terminal            | Goes to                                       |
+| ------- | ------------------- | --------------------------------------------- |
+| NI 9211 | `TC0+`, `TC0-`      | Heater thermocouple                           |
+| NI 9211 | `TC1+`, `TC1-`      | Room thermocouple                             |
+| NI 9375 | `DO0`               | SSR control input `+`                         |
+| NI 9375 | `DO1`, `DO2`, `DO3` | Green, yellow, and red lights                 |
+| NI 9375 | `Vsup`              | 24 V `+`                                      |
+| NI 9375 | `DO COM`            | 24 V `-`, SSR control input `-`, light common |
+
+On the SSR's load side, wire its `+` to 24 V `+`, its `-` to one heater lead, and the
+other heater lead to 24 V `-`. Each NI 9375 terminal takes one wire, so join everything
+that shares `DO COM` on a lever connector.
+
+Tape the heater thermocouple's tip to the heater with aluminum foil tape, and leave the
+room thermocouple in open air.
+
+<Divider.Divider x />
+
+## <Step step={2} level="h2">Install Synnax Desktop</Step>
+
+1. Install
+   [NI-DAQmx](https://www.ni.com/en/support/downloads/drivers/download.ni-daq-mx.html).
+   Desktop uses it to talk to your modules.
+2. [Install Synnax Desktop](/reference/get-started/install-desktop) and open it.
+3. Select **New project**, give it a name, and select **Create**.
+
+Desktop runs the Synnax Driver, Synnax Core, and Synnax Console together on your
+computer:
+
+<Diagram.Block
+  title="Inside Synnax Desktop: the Driver talks to the cDAQ through NI-DAQmx, the Core stores every sample, and the Console plots and controls."
+  nodes={[
+    {
+      key: "cdaq",
+      label: "NI cDAQ",
+      caption: "USB or Ethernet",
+      icon: Icon.Logo.NI,
+      column: 0,
+    },
+    {
+      key: "driver",
+      label: "Driver",
+      caption: "reads and writes",
+      icon: Icon.Rack,
+      column: 1,
+    },
+    {
+      key: "core",
+      label: "Core",
+      caption: "stores every sample",
+      icon: Icon.Core,
+      column: 2,
+    },
+    {
+      key: "console",
+      label: "Console",
+      caption: "plots and controls",
+      icon: Icon.Visualize,
+      column: 3,
+    },
+  ]}
+  edges={[
+    { from: "cdaq", to: "driver" },
+    { from: "driver", to: "core" },
+    { from: "core", to: "console" },
+  ]}
+/>
+
+<Divider.Divider x />
+
+## <Step step={3} level="h2">Add the chassis in NI MAX</Step>
+
+The Driver only sees devices that NI MAX already knows about. A USB chassis shows up
+there on its own, so skip this step. An Ethernet chassis doesn't, and the Driver won't
+add one for you:
+
+1. Connect the chassis to your network, or straight to your PC, and power it on.
+2. Open NI MAX and expand **Devices and Interfaces**, then **Network Devices**.
+3. Right-click your chassis and select **Add Device**. Don't see it? Right-click
+   **Network Devices** and select **Find Network NI-DAQmx Devices**.
+4. Select **Reserve Chassis**. Only one computer can use the chassis at a time.
+
+<Divider.Divider x />
+
+## <Step step={4} level="h2">Connect the modules</Step>
+
+The Driver checks NI MAX for new devices every five seconds, so the chassis and each
+module show up on their own. Only the modules need configuring.
+
+1. Open the devices <Icon.Device /> toolbar from the bar on the left.
+2. Select **Connect device** <Icon.Add />, then select **NI hardware**.
+3. Select **Configure** next to the NI 9375. Give it a **Name**, like `Digital IO`, and
+   an **Identifier**, like `dio`. Select **Save**.
+4. Select **Configure** next to the NI 9211. Give it a **Name**, like `Thermocouples`,
+   and an **Identifier**, like `tc`.
+5. Select **Save and create read task**.
+
+The identifier goes in front of every channel on the module, so the first thermocouple
+channel starts out as `tc_ai_0`.
+
+<Divider.Divider x />
+
+## <Step step={5} level="h2">Read the thermocouples</Step>
+
+The new read task has one channel, on `ai0`:
+
+1. Select the channel. Set **Channel type** to **Thermocouple**, and **Thermocouple
+   type** to **K**.
+2. Set **Range** to 0 and 100 °C. The channel keeps the 0 to 1 range it had as a voltage
+   channel.
+3. Rename the channel to `heater_temp`.
+4. Select **Add channel**. The new channel copies the first one onto `ai1`. Rename it to
+   `room_temp`.
+5. Set **Sample rate** to 2 Hz and **Stream rate** to 1 Hz. With two thermocouples, the
+   NI 9211 makes only about four new readings a second, so a faster rate repeats
+   readings.
+6. Select the start <Icon.Play /> button.
+7. At the top right of the task, select **Plot channels** <Icon.LinePlot />.
+
+Pinch the tip of the room thermocouple and its line climbs within a few seconds. If it
+drops instead, swap its two leads.
+
+<Divider.Divider x />
+
+## <Step step={6} level="h2">Switch the outputs</Step>
+
+1. In the devices toolbar, right-click the NI 9375 and select **Create digital write
+   task**. The first channel starts on port 0, line 0, but the NI 9375 keeps its inputs
+   on port 0 and its outputs on port 1. Set the channel's **Port** to 1.
+2. Select **Add channel** three times. Each new channel takes the next free line on port
+   1.
+3. In line order, rename the four command channels to `heater_cmd`, `green_cmd`,
+   `yellow_cmd`, and `red_cmd`.
+4. Select the start <Icon.Play /> button.
+
+Then build a schematic to flip them by hand:
+
+1. Create a [schematic](/reference/visualize/schematics) and add four **Switch** symbols
+   from the **General** group.
+2. Select a switch. On the **Control** tab, under **State**, set **Channel** to a line's
+   state channel, like `dio_do_1_0_state`. Under **Command**, set **Channel** to the
+   same line's command channel, like `heater_cmd`.
+3. Turn off editing, then click a switch. The output turns on, and the switch lights up
+   when the NI 9375 confirms it.
+
+<Divider.Divider x />
+
+## <Step step={7} level="h2">Close the loop with Arc</Step>
+
+Here's the thermostat. It holds the heater between 48 °C and 52 °C, drives the stack
+light from the same state, and raises an alarm if the heater ever passes 60 °C:
+
+```arc
+import status
+
+authority 100
+
+func thermostat(low f32, high f32, limit f32) {temp f32} {
+    heating $= false
+    was_over $= false
+    over := temp > limit
+    if over {
+        heating = false
+    } else if temp < low {
+        heating = true
+    } else if temp > high {
+        heating = false
+    }
+    if over and not was_over {
+        status.set("heater_over_limit", "Heater above limit", "error")
+    } else if was_over and not over {
+        status.set("heater_over_limit", "Heater back below limit", "success")
+    }
+    was_over = over
+    heater_cmd = u8(heating)
+    yellow_cmd = u8(heating)
+    red_cmd = u8(over)
+    green_cmd = u8(not heating and not over)
+}
+
+heater_temp -> thermostat(low=48.0, high=52.0, limit=60.0)
+```
+
+1. Open the Arcs <Icon.Arc /> toolbar and select **Create Arc automation**.
+2. Name it `Thermostat`, keep the type **Automation**, and select **Create**.
+3. Paste the program into the editor.
+4. Select **Node 1 Embedded Driver**, the Driver inside Desktop.
+5. Select the start <Icon.Play /> button.
+
+The heater turns on and the light goes yellow. Once the heater passes 52 °C, it turns
+off and the light goes green, and the thermostat keeps it in the band from there.
+
+A few things to know about the program:
+
+- **`f32`** -> NI analog channels are `float32`, so the function takes `f32`.
+- **`$=`** -> declares state that lasts between samples, like whether the heater is on.
+- **`u8(...)`** -> the logic runs on `bool`, but the NI 9375's command channels are
+  `uint8`, so each output converts once, right where it's written.
+- **`authority 100`** -> Arc writes at authority 100, so an operator at a higher
+  authority can take an output away from it. That's the next step.
+
+<Divider.Divider x />
+
+## <Step step={8} level="h2">Take over by hand</Step>
+
+1. On the schematic, select the control chip on the heater switch. You take the heater
+   at the highest authority, above Arc's 100.
+2. Turn the heater on and leave it on. Arc tries to turn it off, but it no longer
+   controls the heater.
+3. Watch the plot. When the heater passes 60 °C, the light goes red and a "Heater above
+   limit" notification shows.
+4. Select the control chip again to release the heater. Arc takes it back and turns it
+   off.
+
+A PTC heater limits its own temperature, so it's fine to hold it on. Ours levels off
+near 70 °C.
+
+<Divider.Divider x />
+
+## <Step step={9} level="h2">Record and export</Step>
+
+**Data saving** is on by default, so the Core already has every sample. To export the
+heat-up and mark it:
+
+1. Hold **Alt** and drag across the plot to select the heat-up.
+2. Right-click the selection and select **Download region as CSV** <Icon.CSV />.
+3. Right-click the selection again and select **Create range from selection**. Name the
+   range and select **Create**.
+4. The plot only draws ranges that have a color, and a new range has none. Open the
+   ranges <Icon.Range /> toolbar, right-click the range, and pick a color under
+   **Color**. The range shows as a colored bar on the plot.
+
+A [range](/reference/ranges) is a named span of time, so you can find this heat-up later
+and plot it again.
+
+<Divider.Divider x />
+
+## Next steps
+
+- [NI analog read tasks](/reference/hardware/ni/analog-read-task) -> every thermocouple
+  and voltage option, in detail.
+- [NI digital write tasks](/reference/hardware/ni/digital-write-task) -> more output
+  lines, and the state update rate.
+- [Bang-bang control in Arc](/reference/control/arc/bang-bang-control) -> the same idea,
+  with more patterns.
+- [Alarms](/reference/alarms) -> get notified when a reading goes out of bounds.
+- [Live visualization and data acquisition with LabJack](/blog/labjack-data-acquisition)
+  -> the same walkthrough on a LabJack.

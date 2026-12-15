@@ -176,7 +176,13 @@ class LabJackAnalogLoopback(LabJackAnalogRead):
             channels=[output],
         )
         with open_loopback(
-            self.client, self.tsk, write, [output], inputs, self.COMMAND_TIMEOUT
+            self.client,
+            self.tsk,
+            write,
+            [output],
+            inputs,
+            self.COMMAND_TIMEOUT,
+            on=[_LEVELS[0]],
         ) as (streamer, command):
             self.drive(streamer, inputs, lambda level: command([level]))
 

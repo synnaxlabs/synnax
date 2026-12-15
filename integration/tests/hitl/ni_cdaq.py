@@ -120,22 +120,17 @@ class CDAQDigitalWrite(NIDigitalWriteTaskCase):
     ) -> list[sy.ni.DOChannel]:
         return _create_outputs(client, devices[LOCATION], _LINES)
 
-    def teardown(self) -> None:
-        # The Driver leaves NI outputs as they are when a task stops, so the last round
-        # of commands, or a failed one, would leave the heater or a lamp on.
-        if self.tsk is not None:
-            with (
-                self._try_to("turn DO0 to DO3 off"),
-                self.tsk.run(timeout=self.COMMAND_TIMEOUT),
-            ):
-                send_and_verify_commands(
-                    self.client,
-                    cmd_keys=self._channel_keys(self.tsk),
-                    writer_name=f"{self.task_name}_off_writer",
-                    command_values=[[0] * len(_LINES)],
-                    state_keys=self._state_keys(self.tsk),
-                )
-        super().teardown()
+    def turn_off_outputs(self) -> None:
+        # DO0 drives the heater and DO1 to DO3 the lamps. Each line turns on first, so a
+        # repeated state of 0 from before a late command cannot pass the check.
+        assert self.tsk is not None
+        send_and_verify_commands(
+            self.client,
+            cmd_keys=self._channel_keys(self.tsk),
+            writer_name=f"{self.task_name}_off_writer",
+            command_values=[[1] * len(_LINES), [0] * len(_LINES)],
+            state_keys=self._state_keys(self.tsk),
+        )
 
 
 class CDAQDigitalLoopback(CDAQDigitalRead):
@@ -158,6 +153,7 @@ class CDAQDigitalLoopback(CDAQDigitalRead):
             outputs,
             inputs=self._channel_keys(self.tsk),
             levels=_LEVELS,
+            on=[1] * len(_LINES),
             tolerance=_LEVEL_TOLERANCE,
             input_name="DI0 to DI3",
             output_name="DO0 to DO3",
@@ -226,7 +222,7 @@ class CDAQHeater(CDAQThermocoupleRead):
         )
         # open_loopback turns DO0 off and waits for its state on every path.
         with open_loopback(
-            self.client, self.tsk, write, heater, [tc0], self.COMMAND_TIMEOUT
+            self.client, self.tsk, write, heater, [tc0], self.COMMAND_TIMEOUT, on=[1]
         ) as (streamer, command):
             command([1])
             self._wait_for_rise(streamer, tc0)
