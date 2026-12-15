@@ -164,6 +164,27 @@ describe("MQTT broker", async () => {
       expect(retrieved.address).toEqual(b.address);
     });
 
+    it("should set and clear the client ID in both sessions", async () => {
+      const b = await create();
+      await other.mqtt.brokers.retrieve({ key: b.key });
+      await waitForStreamLive(other.connection);
+      const local = client.mqtt.brokers.watch(b.key);
+      const remote = other.mqtt.brokers.watch(b.key);
+      const setID = async (value: string | null | undefined): Promise<void> => {
+        await client.mqtt.brokers.dispatch(
+          b.key,
+          mqtt.broker.set({ path: ["client_id"], value }),
+        );
+        const expected = value ?? undefined;
+        expect(expectLive(local.getCached()).clientId).toBe(expected);
+        await expect.poll(() => expectLive(remote.getCached()).clientId).toBe(expected);
+      };
+      await setID("broker-reader");
+      await setID(undefined);
+      await setID("broker-writer");
+      await setID(null);
+    });
+
     it("should deliver a dispatch to another client's cache", async () => {
       const b = await create();
       await other.mqtt.brokers.retrieve({ key: b.key });
