@@ -9,6 +9,7 @@
 
 import asyncio
 import logging
+import threading
 import time
 from collections.abc import Iterator
 from contextlib import AbstractContextManager
@@ -35,7 +36,6 @@ from synnax.framer.client import Client as FramerClient
 from synnax.framer.deleter import Deleter
 from synnax.framer.streamer import AsyncStreamer
 from tests.channel import assert_eventually_channels_are_found
-from tests.loop import ticks_while
 from x.codec import Codec
 from x.exceptions import Registry
 from x.fs import FilePath
@@ -560,7 +560,11 @@ class _FakeUnaryClient:
 
 
 class _SlowUnaryClient:
-    """Answers every request with one channel after blocking for a second."""
+    """Waits for the event loop to answer before returning a channel."""
+
+    def __init__(self, loop: asyncio.AbstractEventLoop) -> None:
+        self._loop = loop
+        self.loop_responded = False
 
     def use(self, *middleware: Middleware) -> None:
         pass
@@ -573,7 +577,9 @@ class _SlowUnaryClient:
         *,
         params: dict[str, str] | None = None,
     ) -> R:
-        time.sleep(1)
+        acknowledged = threading.Event()
+        self._loop.call_soon_threadsafe(acknowledged.set)
+        self.loop_responded = acknowledged.wait(timeout=5)
         return res_t.model_validate(
             {"channels": [{"key": 1, "name": "slow", "data_type": "float64"}]}
         )
@@ -625,9 +631,10 @@ class TestAsyncStreamerOpen:
     async def test_slow_channel_retrieve(self) -> None:
         """Should keep the event loop running while the channel retrieve waits."""
         empty: dict[str, Any] = {"frame": {"keys": [], "series": []}}
-        client = _fake_framer_client([empty], _SlowUnaryClient())
-        _, ticks = await ticks_while(client.open_async_streamer(1))
-        assert ticks > 10
+        unary = _SlowUnaryClient(asyncio.get_running_loop())
+        client = _fake_framer_client([empty], unary)
+        await client.open_async_streamer(1)
+        assert unary.loop_responded
 
 
 @pytest.mark.framer
