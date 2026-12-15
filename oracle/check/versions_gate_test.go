@@ -897,6 +897,45 @@ Proof union on method auth.Method {
 		Expect(currency).To(BeTrue(), "expected a pin-currency finding")
 	})
 
+	It("Should fail a stored pin that only a union's base reaches", func() {
+		write(
+			"schemas/x/versions/telem/v0.oracle",
+			"Range struct {\n\tstart int64\n}\n",
+		)
+		write(
+			"schemas/x/versions/telem/v1.oracle",
+			"Range struct {\n\tstart int32\n}\n",
+		)
+		write("schemas/x/telem.oracle", "Range struct {\n\tstart int32\n}\n")
+		write("schemas/synnax/versions/channel/v0.oracle", `
+import "schemas/x/versions/telem/v0"
+
+Channel struct {
+	key uuid @key
+	event Event
+
+	@go marshal
+}
+
+Credentials struct { username string }
+
+Event union on kind extends telem.Range {
+	login Credentials
+}
+`)
+		p := analyzeLive(liveV0)
+		report := run(p)
+		Expect(report.Status).To(Equal(check.StatusFail))
+		var currency bool
+		for _, f := range report.Findings {
+			if f.Message == "schemas/synnax/channel's current surface resolves "+
+				"telem at v0, but schemas/x/telem's current version is v1" {
+				currency = true
+			}
+		}
+		Expect(currency).To(BeTrue(), "expected a pin-currency finding")
+	})
+
 	It("Should fail a redeclaration identical to its predecessor", func() {
 		write("schemas/synnax/versions/channel/v0.oracle", `
 Channel struct {
