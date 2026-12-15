@@ -441,6 +441,7 @@ func (l *Layer) Run(ctx context.Context) error {
 	g, ctx := errgroup.WithContext(ctx)
 	g.Go(func() error { return l.Signals.Run(ctx) })
 	g.Go(func() error { return l.Auth.Run(ctx) })
+	g.Go(func() error { return l.OIDC.Run(ctx) })
 	g.Go(func() error { return l.Idempotency.Run(ctx) })
 	g.Go(func() error { return l.License.Run(ctx) })
 	g.Go(func() error { return l.Certificate.Run(ctx) })
@@ -448,6 +449,7 @@ func (l *Layer) Run(ctx context.Context) error {
 	g.Go(func() error { return l.Metrics.Run(ctx) })
 	g.Go(func() error { return l.Framer.Run(ctx) })
 	g.Go(func() error { return l.Driver.Run(ctx) })
+	g.Go(func() error { return l.Arc.Run(ctx) })
 	return g.Wait()
 }
 

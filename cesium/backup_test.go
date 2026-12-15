@@ -955,6 +955,28 @@ var _ = Describe("Meta backup", func() {
 		)
 	})
 
+	Describe("HoldsChannels", func() {
+		DescribeTable("Should tell whether the database has a channel",
+			func(ctx SpecContext, opts ...cesium.Option) {
+				db := openDBOnFS(ctx, fs, opts...)
+				Expect(db.Close()).To(Succeed())
+				Expect(cesium.HoldsChannels(fs)).To(BeFalse())
+				db = openDBOnFS(ctx, fs, opts...)
+				Expect(db.CreateChannel(ctx, metaIndexCh)).To(Succeed())
+				Expect(db.Close()).To(Succeed())
+				Expect(cesium.HoldsChannels(fs)).To(BeTrue())
+			},
+			Entry("in the old layout"),
+			Entry("in the pointer log layout", cesium.WithPointerLog()),
+		)
+
+		It("Should not take another directory for a channel", func() {
+			MustSucceed(fs.Sub("lost+found"))
+			MustSucceed(fs.Sub("4-DELETE-123"))
+			Expect(cesium.HoldsChannels(fs)).To(BeFalse())
+		})
+	})
+
 	Describe("ClearDeletes", func() {
 		It("Should clear each delete that has not finished, so the next open keeps "+
 			"its channel", func(ctx SpecContext) {

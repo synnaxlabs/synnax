@@ -61,6 +61,7 @@ var _ = Describe("Routes", Ordered, func() {
 		node := testutil.NewNode(ctx)
 		db = node.DB
 		layer = MustOpenContext(svclayer.Open(ctx, node))
+		StartRun(layer.Arc.Run)
 		var svc *apiimpact.Service
 		svc, binder = openRoutes(db, layer)
 		plan = planOf(svc.PlanHandler(binder))

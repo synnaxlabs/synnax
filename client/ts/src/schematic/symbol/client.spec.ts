@@ -691,7 +691,7 @@ describe("Symbol Client", () => {
   describe("retrieveBuiltins", () => {
     it("should return the symbols that the Core ships", async () => {
       const builtins = await client.schematics.symbols.retrieveBuiltins();
-      expect(builtins).toHaveLength(163);
+      expect(builtins).toHaveLength(186);
       const valve = builtins.find((b) => b.name === "valve");
       expect(valve?.states.map((s) => s.key)).toEqual(["active"]);
       expect(valve?.commands.map((c) => [c.key, c.name])).toEqual([

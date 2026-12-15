@@ -11,7 +11,13 @@ import { type channel, NotFoundError, schematic } from "@synnaxlabs/client";
 import { deep, record, unique } from "@synnaxlabs/x";
 import type { z } from "zod";
 
-import { fixedEnds, NAMES, PARTS } from "@/schematic/node/builtins";
+import {
+  fixedEnds,
+  type Inside,
+  labelInside,
+  NAMES,
+  PARTS,
+} from "@/schematic/node/builtins";
 import { withCommand } from "@/schematic/node/command";
 import { General } from "@/schematic/node/general";
 import { GroupBox } from "@/schematic/node/groupBox";
@@ -249,6 +255,20 @@ export const changeConfig = <V extends Variant>(
     { state: carry("state"), command: carry("command") },
     spec,
   ) as ConfigOf<V>;
+};
+
+/**
+ * insideOf returns whether the node that the config draws starts its label inside its
+ * drawing, as a built-in instrument bubble does, and whether it can hold it there, as a
+ * tank or a box can.
+ */
+export const insideOf = (config: Config): Inside => {
+  if (config.variant !== SYMBOL_VARIANT) {
+    const holds = resolveSpec(config.variant).labelInside === true;
+    return { starts: false, holds };
+  }
+  const inside = config.spec.type === "builtin" && labelInside(config.spec.name);
+  return { starts: inside, holds: inside };
 };
 
 /** @returns whether the config draws a junction, where lines meet at the center. */

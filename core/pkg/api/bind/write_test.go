@@ -1449,7 +1449,7 @@ var _ = Describe("Vouched records", func() {
 		GinkgoHelper()
 		r := rack.Rack{
 			Name:         "rack-" + uuid.New().String(),
-			Integrations: []string{environment.Integration},
+			Integrations: []rack.Integration{environment.Integration},
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.Rack.NewWriter(tx).Create(ctx, &r)
