@@ -319,6 +319,11 @@ def instructions(opts: Options, *, out: Path) -> str:
         ]
     elif opts.output == "pr":
         lines += [
+            "Before you start, and again before you commit, look for an open PR that"
+            " changes the same files: `gh pr list --limit 200 --json number,files --jq"
+            """ '.[] | select(any(.files[]; .path == "<file>")) | .number'`."""
+            " When one makes the same change, commit nothing and name it in your final"
+            " message.",
             "Commit your work on the current branch with short messages.",
             f"Write a PR title to `{out}/title.txt` (`SY-####: Sentence case`).",
             f"Write the PR description to `{out}/description.md`: what changed and"

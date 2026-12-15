@@ -330,6 +330,13 @@ class TestInstructions:
         assert "title.txt" in text
         assert "description.md" in text
 
+    def test_should_ask_a_new_pr_for_a_search_by_file(self, tmp_path: Path) -> None:
+        opts = Options(prompt="p", agent="claude", output="pr")
+        search = '.path == "<file>"'
+        assert search in instructions(opts, out=tmp_path)
+        opts = Options(prompt="p", agent="claude", output="comment", pr=12)
+        assert search not in instructions(opts, out=tmp_path)
+
 
 class TestRenderBody:
     """Tests for filling the pull request template."""
