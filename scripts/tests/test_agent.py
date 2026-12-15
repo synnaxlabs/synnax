@@ -891,6 +891,32 @@ class TestMain:
         assert not output.exists()
         assert git(repo, "rev-list", "--count", "HEAD") == "1"
 
+    @pytest.mark.skipif(sys.platform == "win32", reason="fake agent is a script")
+    def test_should_open_no_pr_for_a_duplicate(
+        self,
+        repo: Path,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """Should deliver neither a commit nor an edit that the agent left."""
+        fake = tmp_path / "duplicate-agent"
+        fake.write_text(
+            "#!/bin/sh\n"
+            "echo a > a.txt && git add a.txt && git commit -qm a\n"
+            "echo b > b.txt\n"
+            'printf 12 > "$AGENT_OUT_DIR/duplicate.txt"\n'
+            f"{RESULT} 'Stopped.'\n"
+        )
+        fake.chmod(0o755)
+        output = tmp_path / "github_output"
+        monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+        argv = ["--prompt", "Fix it", "--agent", "claude", "--bin", str(fake)]
+        assert main(argv) == 0
+        assert "already makes this change: 12" in capsys.readouterr().out
+        assert not output.exists()
+        assert git(repo, "status", "--porcelain") == "?? b.txt"
+
     def test_should_let_a_report_agent_push(self, tmp_path: Path) -> None:
         text = instructions(
             Options(prompt="p", agent="claude", output="report"), out=tmp_path

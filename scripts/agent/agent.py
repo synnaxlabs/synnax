@@ -18,7 +18,8 @@ Usage: scripts/agent/run (--prompt TEXT | --prompt-file PATH) [--agent claude|co
 
 Outputs:
     pr       Commit the agent's work and open a PR from `agent/<agent>/<slug>`. With
-             --pr, behave as comment.
+             --pr, behave as comment. When the agent names an open PR with the same
+             change in `duplicate.txt` in AGENT_OUT_DIR, push and open nothing.
     comment  Push the agent's commits to the branch of --pr, then post its final
              message as a comment there.
     report   Write the report to stdout, the step summary, and the `report` step
@@ -322,8 +323,8 @@ def instructions(opts: Options, *, out: Path) -> str:
             "Before you start, and again before you commit, look for an open PR that"
             " changes the same files: `gh pr list --limit 200 --json number,files --jq"
             """ '.[] | select(any(.files[]; .path == "<file>")) | .number'`."""
-            " When one makes the same change, commit nothing and name it in your final"
-            " message.",
+            f" When one makes the same change, write its number to `{out}/duplicate.txt`"
+            " and stop: the wrapper then opens no PR.",
             "Commit your work on the current branch with short messages.",
             f"Write a PR title to `{out}/title.txt` (`SY-####: Sentence case`).",
             f"Write the PR description to `{out}/description.md`: what changed and"
@@ -1210,6 +1211,11 @@ def deliver(argv: Sequence[str]) -> int:
         return 0
 
     footer = f"Agent: {opts.agent}. [Run]({run_url(env)})." if run_url(env) else ""
+
+    duplicate = read(out / "duplicate.txt")
+    if opts.output == "pr" and opts.pr is None and duplicate:
+        print(f"An open PR already makes this change: {duplicate}\n\n{message}")
+        return 0
 
     if opts.output != "report":
         if r.run(["git", "status", "--porcelain"]):
