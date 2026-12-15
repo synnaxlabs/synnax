@@ -305,7 +305,7 @@ describe("Haul.useDropTarget with an OS file", () => {
     return <div data-testid="target" style={{ width: 100, height: 100 }} {...props} />;
   };
 
-  // A browser ignores a write to effectAllowed outside dragstart, so the spec defines it.
+  // A browser ignores a write to effectAllowed outside dragstart. The spec defines it.
   const fileDrag = (): { dataTransfer: DataTransfer } => {
     const dataTransfer = new DataTransfer();
     dataTransfer.items.add(new File(["{}"], "export.json"));
