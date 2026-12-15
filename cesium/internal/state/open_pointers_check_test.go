@@ -123,7 +123,8 @@ var _ = Describe("Open pointer bound check", func() {
 				)
 			}()
 			ids := switched()
-			later := <-opened
+			var later *state.Writer
+			Eventually(opened).Should(Receive(&later))
 			_, held := MustSucceed2(later.Held(10))
 			Expect(held).To(Equal(!slices.Contains(ids, id)))
 			Expect(later.Close()).To(Succeed())
