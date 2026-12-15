@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { Synnax } from "@synnaxlabs/client";
+import { DisconnectedError, Synnax } from "@synnaxlabs/client";
 import { UntrustedCertificate } from "@synnaxlabs/freighter";
 
 // run.sh sets SYNNAX_CLIENT_CA_CERT to a CA that did not sign the Core's certificate.
@@ -25,7 +25,10 @@ const err = await client.openStreamer([1]).then(
   (e) => e,
 );
 await client.close();
-if (!UntrustedCertificate.matches(err))
+// When the connection check fails before the request, the request gives its error as the
+// cause.
+const failure = DisconnectedError.matches(err) ? err.cause : err;
+if (!UntrustedCertificate.matches(failure))
   throw new Error(`The stream failed with ${err}, not UntrustedCertificate`, {
     cause: err,
   });

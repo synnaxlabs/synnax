@@ -560,8 +560,9 @@ describe("caCert", () => {
     });
     await expect(client.connect()).rejects.toThrow();
     const err = await client.channels.retrieve(["ch"]).catch((e: unknown) => e);
-    expect(UntrustedCertificate.matches(err)).toBe(true);
-    expect(err).toHaveProperty("message", expect.stringContaining("Set caCert"));
+    expect(DisconnectedError.matches(err)).toBe(true);
+    expect(err).toHaveProperty("cause", expect.any(UntrustedCertificate));
+    expect(err).toHaveProperty("cause.message", expect.stringContaining("Set caCert"));
     await client.close();
   });
 

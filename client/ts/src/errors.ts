@@ -157,8 +157,11 @@ export class UnauthorizedError
   extends /* @__PURE__ */ ControlError.sub("unauthorized") {}
 
 export class DisconnectedError extends /* @__PURE__ */ SynnaxError.sub("disconnected") {
-  constructor(message: string = "Operation failed because no Core is connected.") {
-    super(message);
+  constructor(
+    message: string = "Operation failed because no Core is connected.",
+    options?: ErrorOptions,
+  ) {
+    super(message, options);
   }
 }
 

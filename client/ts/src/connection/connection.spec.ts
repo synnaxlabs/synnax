@@ -1986,20 +1986,55 @@ describe("connection", () => {
       new RequiresTLS("uses TLS"),
       new UntrustedCertificate("not trusted"),
       new KeyExchangeRefused("refused"),
-    ])("should short-circuit with the TLS failure: $type", async (error) => {
+    ])(
+      "should short-circuit with the TLS failure as the cause: $type",
+      async (error) => {
+        const unary = createScriptedUnary();
+        vi.mocked(unary.send).mockRejectedValue(error);
+        const client = createClient(unary, { escalateAfter: 1 });
+        await observe.until(
+          client,
+          () => client.status,
+          (s) => s.variant === "error" && s.details.reason === "unreachable",
+        );
+        const next = vi.fn(async (ctx: Context) => ctx);
+        const err = await client
+          .middleware()(createUnaryContext("/channel/retrieve"), next)
+          .catch((e: unknown) => e);
+        expect(DisconnectedError.matches(err)).toBe(true);
+        expect(err).toHaveProperty("message", "Cannot reach Core at localhost:9090");
+        expect(err).toHaveProperty("cause", error);
+        expect(next).not.toHaveBeenCalled();
+        await client.close();
+      },
+    );
+
+    it("should drop the TLS failure when the connection recovers", async () => {
       const unary = createScriptedUnary();
-      vi.mocked(unary.send).mockRejectedValue(error);
+      const respond = vi.mocked(unary.send).getMockImplementation();
+      if (respond == null) throw new Error("the scripted unary has no response");
+      vi.mocked(unary.send).mockRejectedValue(new UntrustedCertificate("not trusted"));
       const client = createClient(unary, { escalateAfter: 1 });
-      await observe.until(
-        client,
-        () => client.status,
-        (s) => s.variant === "error" && s.details.reason === "unreachable",
-      );
-      const next = vi.fn(async (ctx: Context) => ctx);
-      await expect(
-        client.middleware()(createUnaryContext("/channel/retrieve"), next),
-      ).rejects.toBe(error);
-      expect(next).not.toHaveBeenCalled();
+      const until = async (variant: connection.Status["variant"]) =>
+        await observe.until(
+          client,
+          () => client.status,
+          (s) => s.variant === variant,
+        );
+      const request = async (): Promise<unknown> =>
+        await client
+          .middleware()(createUnaryContext("/channel/retrieve"), async (ctx) => ctx)
+          .catch((e: unknown) => e);
+      await until("error");
+      expect(await request()).toHaveProperty("cause");
+      vi.mocked(unary.send).mockImplementation(respond);
+      await until("success");
+      expect(client.status.details.error).toBeUndefined();
+      unary.setFailing(true);
+      await until("error");
+      const err = await request();
+      expect(DisconnectedError.matches(err)).toBe(true);
+      expect(err).not.toHaveProperty("cause");
       await client.close();
     });
 
