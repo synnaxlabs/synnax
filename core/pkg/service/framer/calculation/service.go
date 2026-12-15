@@ -103,7 +103,7 @@ var _ config.Config[ServiceConfig] = ServiceConfig{}
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("calculate")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("framer", c.Framer)
 	v.NotNil("writer", c.Writer)
@@ -394,10 +394,22 @@ func (s *Service) update(
 	case err == nil:
 		s.acceptDefinition(ctx, ch.Key())
 	case errors.Is(err, resolver.ErrLookupsChanged):
-		s.state.retries.Trigger(ch.Key())
+		s.retryLater(ch.Key())
 	// A cancelled compile says nothing about the definition of ch.
 	case ctx.Err() == nil:
 		s.rejectDefinition(ctx, ch, "Failed to compile calculation", err)
+	}
+}
+
+// retryLater schedules a retry of key. A retry scheduled while Run stops is dropped
+// with the rest of the work of Run.
+func (s *Service) retryLater(key channel.Key) {
+	if err := errors.Skip(
+		s.state.retries.Trigger(key),
+		debounce.ErrStopped,
+	); err != nil {
+		s.cfg.L.Error("failed to schedule calculation retry",
+			zap.Error(err), zap.Stringer("channel", key))
 	}
 }
 
@@ -419,7 +431,7 @@ func (s *Service) request(
 		}
 		if errors.Is(err, resolver.ErrLookupsChanged) {
 			s.state.pending[ch.Key()] += n - added
-			s.state.retries.Trigger(ch.Key())
+			s.retryLater(ch.Key())
 			return
 		}
 		s.state.rejected[ch.Key()] += n - added
@@ -566,7 +578,7 @@ func (s *Service) retry(ctx context.Context, key channel.Key) {
 		if !errors.Is(err, query.ErrNotFound) && ctx.Err() == nil {
 			s.cfg.L.Error("failed to retry calculation",
 				zap.Error(err), zap.Stringer("channel", key))
-			s.state.retries.Trigger(key)
+			s.retryLater(key)
 		}
 		return
 	}
@@ -575,7 +587,7 @@ func (s *Service) retry(ctx context.Context, key channel.Key) {
 		if ctx.Err() == nil {
 			s.cfg.L.Error("failed to retry calculation",
 				zap.Error(err), zap.Stringer("channel", key))
-			s.state.retries.Trigger(key)
+			s.retryLater(key)
 		}
 		return
 	}
@@ -784,7 +796,7 @@ func (s *Service) Run(ctx context.Context) (err error) {
 		return err
 	}
 	defer s.guard.End()
-	if s.state.retries, err = debounce.NewKeyed(ctx, debounce.KeyedConfig[channel.Key]{
+	if s.state.retries, err = debounce.NewKeyed(debounce.KeyedConfig[channel.Key]{
 		Delay:    s.cfg.RetryDelay.Duration(),
 		MaxDelay: s.cfg.RetryDelay.Duration() * 4,
 		Callback: func(ctx context.Context, key channel.Key) {
@@ -796,6 +808,13 @@ func (s *Service) Run(ctx context.Context) (err error) {
 	}); err != nil {
 		return err
 	}
+	retriesCtx, stopRetries := context.WithCancelCause(ctx)
+	retriesDone := make(chan error, 1)
+	go func() { retriesDone <- s.state.retries.Run(retriesCtx) }()
+	defer func() {
+		stopRetries(errStopped)
+		err = errors.Join(err, <-retriesDone)
+	}()
 	s.mu.Lock()
 	s.mu.started = true
 	queued := s.mu.queued
@@ -814,7 +833,6 @@ func (s *Service) Run(ctx context.Context) (err error) {
 			s.retry(ctx, key)
 		case <-ctx.Done():
 			s.stopStopped()
-			err = s.state.retries.Close()
 			for k, g := range s.state.groups {
 				delete(s.state.groups, k)
 				// The end of ctx stops each pipeline with context.Canceled.

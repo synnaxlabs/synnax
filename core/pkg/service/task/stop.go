@@ -83,7 +83,7 @@ func (c StopperConfig) Override(other StopperConfig) StopperConfig {
 
 // Validate implements xconfig.Config.
 func (c StopperConfig) Validate() error {
-	v := validate.New("task.stopper")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("task", c.Task)
 	v.NotNil("status", c.Status)

@@ -32,7 +32,7 @@ var registerDataTypes = set.New(
 )
 
 func validateRegisterValue(r RegisterValue, read bool) error {
-	v := validate.New("modbus.RegisterValue")
+	v := validate.New()
 	msg := "must be a numeric data type, not " + string(r.DataType)
 	if read && r.DataType == telem.StringT {
 		msg += "; read a string with a register string channel"
@@ -49,7 +49,7 @@ func validateRegisterValueAt(v *validate.Validator, i int, r RegisterValue, read
 }
 
 func validateReadConfig(c *ReadConfig) error {
-	v := validate.New("modbus.ReadConfig")
+	v := validate.New()
 	v.Exec(c.Validate)
 	v.GreaterThan("stream_rate", c.StreamRate, 0)
 	for i, ch := range c.Channels {
@@ -64,7 +64,7 @@ func validateReadConfig(c *ReadConfig) error {
 }
 
 func validateWriteConfig(c *WriteConfig) error {
-	v := validate.New("modbus.WriteConfig")
+	v := validate.New()
 	v.Exec(c.Validate)
 	for i, ch := range c.Channels {
 		if variant, ok := ch.Variant.(HoldingRegisterWriteChannel); ok {

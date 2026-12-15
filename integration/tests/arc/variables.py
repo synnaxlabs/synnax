@@ -335,6 +335,37 @@ sequence input_alias_main {
     alias_write_src -> chan_writer(channel=wr_alias)
 }
 
+// ──────────────────── channels as the value of an input ───────────────────
+vars_start => input_chan_main
+
+func halve(x i64) i64 {
+    return x / 2
+}
+
+halve(input_chan_src) -> input_chan_first_out
+input_chan_fire -> pass_through(input_chan_src) -> input_chan_fired_out
+
+sequence input_chan_main {
+    src_alias := input_chan_src
+    stage input_chan_hold {
+        1 -> input_chan_ready
+        input_chan_fire -> pass_through(src_alias) -> input_chan_alias_out
+    }
+}
+
+// ───────────────────────── calls that start a flow ────────────────────────
+func median3() {a i64, b i64, c i64} i64 {
+    if (a - b) * (c - a) >= 0 {
+        return a
+    } else if (b - a) * (c - b) >= 0 {
+        return b
+    }
+    return c
+}
+
+median3(call_src_a, call_src_b, call_src_c) -> call_median_out
+len(call_text_src) -> call_len_out
+
 // ───────────────── literals written to a channel alias ──────────────────
 vars_start => alias_literal_main
 
@@ -683,6 +714,12 @@ INPUT_OUTPUTS = [
     "alias_out",
     "alias_dst_a",
     "alias_dst_b",
+    "input_chan_ready",
+    "input_chan_first_out",
+    "input_chan_fired_out",
+    "input_chan_alias_out",
+    "call_median_out",
+    "call_len_out",
 ]
 ALIAS_LITERAL_OUTPUTS = [
     "alias_lit_a",
@@ -807,8 +844,18 @@ I64_CHANNELS = [
     "stamp_out_3",
     "stamp_out_4",
     "stamp_out_5",
+    "input_chan_src",
+    "input_chan_first_out",
+    "input_chan_fired_out",
+    "input_chan_alias_out",
+    "call_src_a",
+    "call_src_b",
+    "call_src_c",
+    "call_median_out",
+    "call_len_out",
 ]
 STR_CHANNELS = [
+    "call_text_src",
     "channel_read_write_str_a",
     "channel_read_write_str_b",
     "channel_read_str",
@@ -855,6 +902,8 @@ U8_CHANNELS = [
     "a_to_d",
     "d_to_e",
     "alias_fire",
+    "input_chan_fire",
+    "input_chan_ready",
     "alias_lit_a",
     "alias_lit_b",
     "falsy_go",
@@ -923,6 +972,8 @@ class Variables(ArcCase):
         self._verify_reexpr()
         self._verify_value_inputs()
         self._verify_alias_inputs()
+        self._verify_channel_inputs()
+        self._verify_flow_calls()
         self._verify_alias_literal()
         self._verify_falsy_writes()
         self._verify_conditional_write()
@@ -1116,6 +1167,28 @@ class Variables(ArcCase):
         self.writer.write("alias_write_src", "w2")
         self.wait_for_eq("alias_dst_b", "w2")
         self.wait_for_eq("alias_dst_a", "w1")
+
+    def _verify_channel_inputs(self) -> None:
+        self.log("=== channels as the value of an input ===")
+        self.wait_for_eq("input_chan_ready", 1)
+        for value in (10, 40):
+            self.writer.write("input_chan_src", value)
+            self.wait_for_eq("input_chan_first_out", value // 2)
+            self.writer.write("input_chan_fire", 1)
+            self.wait_for_eq("input_chan_fired_out", value)
+            self.wait_for_eq("input_chan_alias_out", value)
+
+    def _verify_flow_calls(self) -> None:
+        self.log("=== calls that start a flow ===")
+        for name, value in (("a", 1), ("b", 2), ("c", 3)):
+            self.writer.write(f"call_src_{name}", value)
+        self.wait_for_eq("call_median_out", 2)
+        self.writer.write("call_src_a", 10)
+        self.wait_for_eq("call_median_out", 3)
+        self.writer.write("call_src_b", 20)
+        self.wait_for_eq("call_median_out", 10)
+        self.writer.write("call_text_src", "abcd")
+        self.wait_for_eq("call_len_out", 4)
 
     def _verify_alias_literal(self) -> None:
         self.log("=== literals written to a channel alias ===")

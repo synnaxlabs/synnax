@@ -78,7 +78,7 @@ func (i IteratorConfig) Override(other IteratorConfig) IteratorConfig {
 
 // Validate implements config.Config.
 func (i IteratorConfig) Validate() error {
-	v := validate.New("unary.iterator_config")
+	v := validate.New()
 	v.Positive("auto_chunk_size", i.AutoChunkSize)
 	// A read without a reduction keeps every sample.
 	if i.Reduction.Variant != nil {

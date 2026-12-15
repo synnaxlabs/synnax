@@ -43,7 +43,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("api.enumeration")
+	v := validate.New()
 	v.NotNil("enumeration", c.Enumeration)
 	return v.Error()
 }

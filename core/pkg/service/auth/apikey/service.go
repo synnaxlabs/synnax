@@ -65,7 +65,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("apikey")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("clock", c.Clock)
 	return v.Error()
@@ -129,7 +129,7 @@ func (s *Service) Expires(expiry Expiry) (telem.TimeStamp, error) {
 	now := s.now()
 	maxLifetime := s.cfg.MaxLifetime
 	capped := maxLifetime > 0
-	v := validate.New("api_key")
+	v := validate.New()
 	switch e := expiry.Variant.(type) {
 	case nil, LongestExpiry:
 		if !capped {

@@ -36,6 +36,7 @@ import {
   responseZ,
   type UngroupGroupsChange,
 } from "@/impact/types.gen";
+import { type Cached, sendAndWrite } from "@/impact/write";
 import { resource } from "@/resource";
 
 /** A pick for the record of an entry of a plan. */
@@ -103,7 +104,7 @@ const wirePicks = (picks: Pick[] = []): Record<string, Effect> => {
   return byRecord;
 };
 
-/** The transports of a {@link Client}. */
+/** The inputs of a {@link Client}. */
 export interface ClientConfig {
   /** unary sends plans, and retries one that does not reach the Core. */
   unary: UnaryClient;
@@ -111,6 +112,11 @@ export interface ClientConfig {
   unaryNoRetry: UnaryClient;
   /** file uploads the file of an import, which makes one attempt. */
   file: FileTransport;
+  /**
+   * cached are the clients whose cached records an apply writes. Without them, the
+   * cache learns of an apply only from the change stream.
+   */
+  cached?: Cached;
 }
 
 const importPicks = (picks?: Pick[]): Record<string, Effect> => {
@@ -130,11 +136,13 @@ export class Client {
   private readonly unary: UnaryClient;
   private readonly unaryNoRetry: UnaryClient;
   private readonly file: FileTransport;
+  private readonly cached?: Cached;
 
-  constructor({ unary, unaryNoRetry, file }: ClientConfig) {
+  constructor({ unary, unaryNoRetry, file, cached }: ClientConfig) {
     this.unary = unary;
     this.unaryNoRetry = unaryNoRetry;
     this.file = file;
+    this.cached = cached;
   }
 
   /**
@@ -177,17 +185,27 @@ export class Client {
    * Carries out change with the picks of options and returns the plan of the entries
    * that it applied. With a token, it throws a {@link PlanChangedError} before any
    * write when the plan is no longer the one that the token names. It makes one
-   * attempt, so a caller waits for at most one request. Throws a
+   * attempt, with no retry, so a caller waits for at most one request, and an ungroup
+   * first fetches each folder that it names and the cache does not hold. Throws a
    * {@link ValidationError} when two picks name one record, or an import has more than
    * {@link MAX_IMPORT_PICKS} picks, a {@link TooLargeError} when the request is larger
    * than Freighter's `REQUEST_SIZE_LIMIT`, before it sends it, or the Core or a proxy
    * on the way refuses it as too large, and an `AccessDeniedError` that names no
    * record, and writes nothing, when the plan holds a record that the caller cannot
-   * retrieve.
+   * retrieve. A pick for a record that the plan does not hold has no effect.
+   *
+   * Once apply resolves, the cached records that change and picks name show the change,
+   * unless the change stream or this client wrote one of them while apply was in
+   * flight. The cache keeps that write. A later change stream frame of an earlier
+   * commit, such as the echo of a create, can also replace a record that the change
+   * sets. When such a write is a change that the Core committed before this one, the
+   * change stream brings this one after it. What the Core changes with the records,
+   * such as the text of a calculation, and the record that an import makes reach the
+   * cache through the change stream.
    */
   async apply(
     change: Change | ImportChange,
-    { token, picks }: ApplyOptions = {},
+    { token, picks = [] }: ApplyOptions = {},
   ): Promise<Plan> {
     if (change.type === "import") {
       const { file, filename, parent, group } = change;
@@ -198,17 +216,17 @@ export class Client {
         paramsSchema: importApplyParamsZ,
       });
     }
-    const res = await sizeChecked(
-      async () =>
-        await this.unaryNoRetry.send(
-          "/impact/apply",
-          { change, token, picks: wirePicks(picks) },
-          applyRequestZ,
-          responseZ,
-        ),
-      "change",
-    );
-    return res.plan;
+    const req = { change, token, picks: wirePicks(picks) };
+    const send = async (): Promise<Plan> => {
+      const { plan } = await sizeChecked(
+        async () =>
+          await this.unaryNoRetry.send("/impact/apply", req, applyRequestZ, responseZ),
+        "change",
+      );
+      return plan;
+    };
+    if (this.cached == null) return await send();
+    return await sendAndWrite(this.cached, change, picks, send);
   }
 
   /** Uploads file to target with options and returns the plan of the response. */
