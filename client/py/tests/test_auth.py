@@ -640,7 +640,7 @@ class TestInvites:
         fresh_client: sy.Synnax,
         empty_role: sy.Role,
     ) -> None:
-        """Should refuse a caller that may not retrieve another user's links and invites."""
+        """Should refuse to list the links and invites of another user."""
         new_username = str(uuid4())
         create_user(fresh_client, new_username, "test", empty_role.key)
         client = _log_in(login_info, new_username, "test")
