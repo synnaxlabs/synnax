@@ -702,7 +702,7 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 			Expect(clock.EndDomain(ctx, nil)).To(BeFalse())
 		}
 		stamp(14, 15)
-		Expect(clock.Close()).To(Succeed())
+		Expect(clock.Close(ctx)).To(Succeed())
 		segments := slices.DeleteFunc(entryNames(fs, dir), func(name string) bool {
 			return !strings.HasSuffix(name, ".seg")
 		})
@@ -713,10 +713,10 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 		MustSucceed2(w.Write(ctx, values(1, 2), nil))
 		if linked {
 			Expect(w.Commit(ctx, nil)).Error().To(MatchError(index.ErrDiscontinuous))
-			Expect(w.Close()).To(MatchError(index.ErrDiscontinuous))
+			Expect(w.Close(ctx)).To(MatchError(index.ErrDiscontinuous))
 		} else {
 			Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(12 * telem.SecondTS))
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 			Expect(reports).To(Receive(dropped(2)))
 		}
 		Expect(reports).ToNot(Receive())
@@ -727,7 +727,7 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 		w = openData(ctx, 14*telem.SecondTS)
 		MustSucceed2(w.Write(ctx, values(3, 4), nil))
 		Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(15*telem.SecondTS + 1))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		Expect(reads.Load()).To(BeNumerically(">", 0))
 		Expect(read(ctx, data)).To(ConsistOf(MatchSeriesDataV[int64](3, 4)))
 	},
