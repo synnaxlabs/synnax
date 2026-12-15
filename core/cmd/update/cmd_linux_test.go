@@ -116,6 +116,17 @@ var _ = Describe("Update with a Core service", func() {
 			Expect(coreAt(binary)).To(ContainSubstring("0.60.0"))
 		})
 
+		It("Should name the Core to put back when it cannot read the update", func() {
+			// The data directory turns into a file, so no read of the state opens it.
+			systemctl.OnStart(fmt.Sprintf("rm -rf %q && printf x > %q", data, data))
+			Expect(run("--file", next)).To(MatchError(HavePrefix(
+				"installed Core 0.61.0, but did not see the end of its update. If the " +
+					"Core undoes the update, run `synnax update undo` to put back Core " +
+					"0.60.0: ",
+			)))
+			Expect(coreAt(binary)).To(ContainSubstring("0.61.0"))
+		})
+
 		It("Should not update to a version that failed before", func() {
 			Expect(os.WriteFile(
 				filepath.Join(data, "UPDATE_FAILED"),

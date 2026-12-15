@@ -550,7 +550,8 @@ var _ = Describe("Undo", func() {
 		openAt(ctx, dir, "0.59.0")
 		openAt(ctx, dir, "0.60.0")
 		name := MustSucceed(newBackups(dir).Undo()).Backup.Name
-		Expect(newBackups(dir).Undo()).Error().To(SatisfyAll(
+		res, err := newBackups(dir).Undo()
+		Expect(err).To(SatisfyAll(
 			MatchError(
 				func(err error) bool { return errors.Is(err, storage.ErrUndone) },
 				"storage.ErrUndone",
@@ -559,6 +560,8 @@ var _ = Describe("Undo", func() {
 				"The last update is already undone. To restore backup %s again", name,
 			)),
 		))
+		Expect(res.Backup.Name).To(Equal(name))
+		Expect(res.Backup.Version).To(Equal("0.59.0"))
 		MustSucceed(newBackups(dir).Restore(name))
 	})
 

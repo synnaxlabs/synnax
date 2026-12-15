@@ -221,11 +221,7 @@ func undo(
 	)
 	if err = withBackups(ins, dir, func(b *storage.Backups) (err error) {
 		if res, err = restore(b, args); errors.Is(err, storage.ErrUndone) {
-			var all []storage.Backup
-			undone = err
-			if all, err = b.List(); err == nil {
-				res.Backup = all[len(all)-1]
-			}
+			undone, err = err, nil
 		}
 		restored = err == nil
 		return err

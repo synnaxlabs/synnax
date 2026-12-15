@@ -73,11 +73,7 @@ func (b *Backups) locked(f func() (Restored, error)) (res Restored, err error) {
 	if err != nil {
 		return Restored{}, err
 	}
-	defer func() {
-		if err = errors.Combine(err, lock.Close()); err != nil {
-			res = Restored{}
-		}
-	}()
+	defer func() { err = errors.Combine(err, lock.Close()) }()
 	return f()
 }
 
@@ -153,8 +149,9 @@ func (b *Backups) restore(name string) (res Restored, err error) {
 var ErrUndone = errors.New("update already undone")
 
 // Undo restores the newest backup, as Restore does. When a Restore did not finish, Undo
-// finishes it instead. It returns an error when there is no backup, and ErrUndone when
-// an earlier undo already restored the newest backup.
+// finishes it instead. It returns an error when there is no backup. When an earlier
+// undo already restored the newest backup, it returns ErrUndone, and that backup in
+// Restored.Backup.
 func (b *Backups) Undo() (Restored, error) {
 	return b.locked(func() (Restored, error) {
 		pending, err := xfs.ReadFile(b.fs, restoreMarkerFile)
@@ -179,7 +176,7 @@ func (b *Backups) Undo() (Restored, error) {
 			return Restored{}, err
 		}
 		if recorded == newest.Version {
-			return Restored{}, errors.Mark(errors.Newf(
+			return Restored{Backup: newest}, errors.Mark(errors.Newf(
 				"The last update is already undone. To restore backup %s again, "+
 					"run `synnax update undo %s`.",
 				newest.Name,
