@@ -195,6 +195,15 @@ class GitHub:
         runners at once."""
         return self.pages(f"/actions/runs/{run_id}/jobs", key="jobs")
 
+    def run(self, run_id: int) -> dict:
+        """The run's status, conclusion, event, and attempt."""
+        return self.call(f"/actions/runs/{run_id}")
+
+    def rerun_failed(self, run_id: int) -> None:
+        """Starts a new attempt of the run with its failed jobs and the jobs that
+        depend on them. Needs the app's actions write permission."""
+        self.call(f"/actions/runs/{run_id}/rerun-failed-jobs", method="POST")
+
     def unfinished_runs(self) -> list[int]:
         """The runs that can hold a queued job. A run whose hosted jobs already
         started is in progress while its self-hosted jobs still wait."""

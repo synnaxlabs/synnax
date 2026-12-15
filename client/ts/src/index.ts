@@ -12,11 +12,12 @@ import type { arc } from "@/arc";
 
 export { access } from "@/access";
 export { actions } from "@/actions";
-export { Channel, Frame, isCalculated } from "@/aliases";
+export { Channel, Frame } from "@/aliases";
 export { arc } from "@/arc";
 export { auth } from "@/auth";
 export { batch } from "@/batch";
 export { bus } from "@/bus";
+export { calculation } from "@/calculation";
 export { can } from "@/can";
 export { certificate } from "@/certificate";
 export { channel } from "@/channel";

@@ -21,10 +21,10 @@ import (
 	"github.com/synnaxlabs/x/set"
 )
 
-// CollectReferenced collects unique enums referenced by struct fields that belong
-// to the same schema file as the referencing structs. Enums of other schemas are
-// excluded because they should be imported rather than generated locally.
-// Returns a deduplicated slice of enum types based on QualifiedName.
+// CollectReferenced collects unique enums referenced by struct fields that belong to
+// the same schema file as the referencing structs. Enums of other schemas are excluded
+// because they should be imported rather than generated locally. Returns a deduplicated
+// slice of enum types based on QualifiedName.
 func CollectReferenced(
 	structs []resolution.Type,
 	table *resolution.Table,
@@ -47,8 +47,8 @@ func CollectReferenced(
 	return enums
 }
 
-// collectEnumsFromTypeRef recursively collects enums from a type reference,
-// filtering to only include enums whose schema file is in the allowed set.
+// collectEnumsFromTypeRef recursively collects enums from a type reference, filtering
+// to only include enums whose schema file is in the allowed set.
 func collectEnumsFromTypeRef(
 	ref resolution.TypeRef,
 	table *resolution.Table,
@@ -84,10 +84,10 @@ func collectEnumsFromTypeRef(
 // PathFunc is a function that returns the output path for a type.
 type PathFunc func(typ resolution.Type, table *resolution.Table) string
 
-// FindOutputPath finds the output path for an enum type.
-// First checks if the enum has its own output domain, then falls back to
-// searching for a struct in the same namespace that has an output domain.
-// domainName specifies which domain to look up (e.g., "ts", "py").
+// FindOutputPath finds the output path for an enum type. First checks if the enum has
+// its own output domain, then falls back to searching for a struct in the same
+// namespace that has an output domain. domainName specifies which domain to look up
+// (e.g., "ts", "py").
 func FindOutputPath(
 	e resolution.Type,
 	table *resolution.Table,
@@ -96,11 +96,10 @@ func FindOutputPath(
 	if path := output.GetPath(e, domainName); path != "" {
 		return path
 	}
-	// Fall back to a struct declared in the same schema file. Filtering by
-	// FilePath in addition to Namespace prevents schemas that happen to
-	// share a namespace name (e.g., schemas/text.oracle and
-	// schemas/arc/text.oracle, both deriving namespace 'text') from leaking
-	// each other's output paths.
+	// Fall back to a struct declared in the same schema file. Filtering by FilePath in
+	// addition to Namespace prevents schemas that happen to share a namespace name
+	// (e.g., schemas/text.oracle and schemas/arc/text.oracle, both deriving namespace
+	// 'text') from leaking each other's output paths.
 	for _, s := range table.StructTypes() {
 		if s.Namespace == e.Namespace && s.FilePath == e.FilePath {
 			if path := output.GetPath(s, domainName); path != "" {
@@ -132,11 +131,11 @@ func CollectWithOwnOutput(
 	return result
 }
 
-// FindPBOutputPath returns the pb output directory for an enum, or "" when
-// the enum has not opted into pb output via its own @pb directive (most often
-// inherited from a file-level @pb). Membership is anchored to the enum's own
-// FilePath so two schemas that derive the same namespace from different files
-// do not leak each other's pb output paths.
+// FindPBOutputPath returns the pb output directory for an enum, or "" when the enum has
+// not opted into pb output via its own @pb directive (most often inherited from a
+// file-level @pb). Membership is anchored to the enum's own FilePath so two schemas
+// that derive the same namespace from different files do not leak each other's pb
+// output paths.
 func FindPBOutputPath(e resolution.Type, table *resolution.Table) string {
 	if !output.HasPB(e) {
 		return ""

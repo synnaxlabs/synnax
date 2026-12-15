@@ -31,7 +31,9 @@ Invite struct {
         @ref on_delete cascade
     }
     hash   bytes           {
-        @doc value "is the SHA-256 hash of the secret in the invite's token."
+        @doc value """
+            is a tag byte and the SHA-384 hash of the secret in the invite's token.
+        """
         @go wire   omit
         @ts omit
     }

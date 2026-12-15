@@ -261,7 +261,7 @@ func (c LayerConfig) Override(other LayerConfig) LayerConfig {
 
 // Validate implements config.Config.
 func (c LayerConfig) Validate() error {
-	v := validate.New("service")
+	v := validate.New()
 	v.NotNil("distribution", c.Distribution)
 	v.NotNil("storage", c.Storage)
 	v.NotNil("security", c.Security)
@@ -449,6 +449,7 @@ func (l *Layer) Run(ctx context.Context) error {
 	g.Go(func() error { return l.Metrics.Run(ctx) })
 	g.Go(func() error { return l.Framer.Run(ctx) })
 	g.Go(func() error { return l.Driver.Run(ctx) })
+	g.Go(func() error { return l.Arc.Run(ctx) })
 	return g.Wait()
 }
 

@@ -112,7 +112,7 @@ var DefaultConfig = Config{
 // Validate returns an error when c has no URL, no minisign or ML-DSA public keys, a
 // public key that does not parse, or a stall timeout that is not positive.
 func (c Config) Validate() error {
-	v := validate.New("release.Config")
+	v := validate.New()
 	v.NotEmptyString("url", c.URL)
 	v.NotEmptySlice("public_keys", c.PublicKeys)
 	for i, text := range c.PublicKeys {

@@ -796,7 +796,7 @@ var _ = Describe("AnalyzeComputedArgs", func() {
 			{Expr: MustSucceed(parser.ParseExpression("one()"))},
 		}
 		ctx := context.NewRoot(bCtx, args[2].Expr, root)
-		flow.AnalyzeComputedArgs(ctx, args)
+		flow.AnalyzeComputedArgs(ctx, args, types.Type{}, "")
 		Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
 		var synths []*symbol.Symbol
 		for _, c := range root.Children() {
@@ -826,7 +826,7 @@ var _ = Describe("AnalyzeComputedArgs", func() {
 			{Expr: MustSucceed(parser.ParseExpression("-math.nan"))},
 		}
 		ctx := context.NewRoot(bCtx, args[0].Expr, root)
-		flow.AnalyzeComputedArgs(ctx, args)
+		flow.AnalyzeComputedArgs(ctx, args, types.Type{}, "")
 		Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
 		for _, arg := range args {
 			Expect(root.GetChildByParserRule(arg.Expr)).Error().

@@ -129,7 +129,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements xconfig.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("task")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("rack", c.Rack)
 	v.NotNil("status", c.Status)

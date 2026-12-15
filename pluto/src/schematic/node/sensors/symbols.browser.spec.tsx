@@ -19,6 +19,7 @@ import { page } from "vitest/browser";
 
 import { CSS } from "@/css";
 import { Node } from "@/schematic/node";
+import { renderOnPipe } from "@/schematic/node/symboltest";
 import { createSynnaxWrapper } from "@/testutil";
 import { symbolNode } from "@/vis/symbolNode/aether";
 
@@ -28,8 +29,6 @@ const SynnaxWrapper = createSynnaxWrapper({
   additionalRegistry: symbolNode.REGISTRY,
 });
 const MEDIUM = color.construct("#2bc46b");
-/** WALL is the width of a pipe's wall. */
-const WALL = 1.5;
 
 interface DrawnProps {
   name: string;
@@ -146,61 +145,8 @@ describe("Sensors", () => {
   });
 
   describe("on a pipe", () => {
-    /** Renders the built-in on a pipe of outer width tube, and returns its node. */
-    const onPipe = async (name: string, tube: number): Promise<HTMLElement> => {
-      const SymbolNode = Node.REGISTRY.symbol.Node;
-      const config = Node.createConfig({
-        variant: "symbol",
-        spec: { type: "builtin", name },
-      });
-      const nodeTypes: NodeTypes = {
-        symbol: ({ id }) => (
-          <SymbolNode
-            nodeKey={id}
-            selected={false}
-            config={config}
-            onConfigChange={NOOP}
-          />
-        ),
-      };
-      const occupied = Node.Handle.occupiedOf([
-        {
-          key: "p",
-          source: { node: "s", param: "1" },
-          target: { node: "x", param: "1" },
-          tube: { width: tube, wall: WALL },
-        },
-      ]);
-      const { container } = await renderThemed(
-        <SynnaxWrapper>
-          <div style={{ width: 400, height: 400 }}>
-            <ReactFlowProvider>
-              <Node.Handle.OccupiedProvider value={occupied}>
-                <ReactFlow
-                  className={CSS.B("schematic")}
-                  nodes={[
-                    {
-                      id: "s",
-                      type: "symbol",
-                      position: { x: 100, y: 100 },
-                      data: {},
-                    },
-                  ]}
-                  nodeTypes={nodeTypes}
-                  defaultViewport={{ x: 0, y: 0, zoom: 1 }}
-                />
-              </Node.Handle.OccupiedProvider>
-            </ReactFlowProvider>
-          </div>
-        </SynnaxWrapper>,
-      );
-      return await vi.waitUntil(() =>
-        container.querySelector<HTMLElement>(".react-flow__node"),
-      );
-    };
-
     it("should move the reading of a sensor placed on the canvas", async () => {
-      const node = await onPipe("pressure_transmitter", 10);
+      const node = await renderOnPipe("pressure_transmitter", 10);
       const bar = await find(node, ".pluto-sensor__reading");
       await vi.waitFor(() =>
         expect(computed(bar, "clip-path")).toBe("inset(0px 100% 0px 0px)"),
@@ -227,7 +173,7 @@ describe("Sensors", () => {
       async (name) => {
         const heights: number[] = [];
         for (const tube of [6, 20]) {
-          const node = await onPipe(name, tube);
+          const node = await renderOnPipe(name, tube);
           const fitting = await vi.waitUntil(() =>
             node.querySelector<SVGGraphicsElement>(".pluto--solid"),
           );

@@ -17,8 +17,8 @@ import { Symbol } from "@/schematic/symbol";
 /** The symbol that a node draws, before the node's bindings apply. */
 export interface Resolved {
   spec?: schematic.symbol.Spec;
-  /** frame is the box the symbol keeps when its spec drew for its pipe at another
-   * size. */
+  /** frame is the box the symbol keeps when its spec draws at another size than its
+   * box: for its pipe, or larger than the box it had before, as the thruster does. */
   frame?: Custom.Frame;
   builtin: boolean;
   missing: boolean;
@@ -29,7 +29,7 @@ export interface Resolved {
 /**
  * Resolves a symbol reference to its spec, reading a custom symbol from the Core.
  * tubes holds the outer width of the pipe on each handle. A line part draws for the
- * widest of them, and a valve or a pump for them at the scale of its node.
+ * widest of them, and a valve or a pump draws for them at the scale of its node.
  */
 export const useResolved = (
   ref: schematic.symbol.Ref,

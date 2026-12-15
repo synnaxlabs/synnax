@@ -11,6 +11,8 @@
 
 #include <atomic>
 #include <condition_variable>
+#include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -652,6 +654,20 @@ private:
         std::optional<grpc::framer::WriterResponse> res;
         /// @brief true once wait() stops reading.
         bool done = false;
+        /// @brief the responses that the Core still owes to a set_authority sent
+        /// without ack. The Core answers every set_authority, so exec and wait() skip
+        /// them.
+        std::size_t unacked = 0;
+
+        /// @brief reports whether res answers a set_authority sent without ack, and
+        /// counts it read. Requires mu.
+        bool skip(const grpc::framer::WriterResponse &res) {
+            if (this->unacked == 0 ||
+                res.command() != static_cast<std::int32_t>(WriterCommand::SetAuthority))
+                return false;
+            this->unacked--;
+            return true;
+        }
         /// @brief true once wait() reads an error response. The Core then refuses
         /// every later write without a response, so write returns the error.
         std::atomic<bool> failed = false;

@@ -900,17 +900,20 @@ to a writer, and the Core and its other writers go on.
    the generation, offset, and sequence. With nothing found, the bytes from `X` on are a
    torn tail: cut them.
 8. Write again, with the same bytes, and sync what recovery read and will build on: the
-   last valid frame when it is in the newest log, both header copies of the newest log,
-   and the header sector of the head in use. A failed sync before the stop can leave
-   them only in the page cache. A frame in an older log is durable, since the headers of
-   the next log were synced after it. The header sector is read again and must pass its
-   check: when a second read fails too, open writes nothing and returns `ErrCorrupt`.
-   The bytes are equal, so a torn write of them changes nothing (principle 3). When head
-   1 passes and log 1 never started (step 4), only the header sector of head 1 is there
-   to write again. Open then writes both header copies of log 1 and syncs them before
-   the first frame of that log, as a switch does for each later log. A new root, the
-   first open after a conversion (§9), and a first start that a crash stopped before
-   those headers all take this path.
+   last valid frame when it is in the newest log, and both header copies of the newest
+   log. A failed sync before the stop can leave them only in the page cache. A frame in
+   an older log is durable, since the headers of the next log were synced after it. The
+   bytes are equal, so a torn sector of them changes nothing (principle 3). A crash can
+   still zero a disk block that a write touches (§6, fault 2). So the header copy that
+   fails its check goes first, else the copy at 0, with a sync before the other. The
+   last frame takes the risk of one more append: without its rewrite, one failed sync, a
+   restart, and a power cut lose that frame and each frame after it. Then sync the head
+   in use, and write nothing to it, since head 1 has no older copy until the first
+   switch. When head 1 passes and log 1 never started (step 4), only head 1 is there to
+   sync. Open then writes both header copies of log 1 and syncs them before the first
+   frame of that log, as a switch does for each later log. A new root, the first open
+   after a conversion (§9), and a first start that a crash stopped before those headers
+   all take this path.
 9. Unless the last valid frame is a clean mark or log 1 never started (step 4), where no
    segment is open, write one frame with a Restart at the next 4 KiB boundary and sync.
    When the log is past three quarters and the file of the next log exists at its full
@@ -1819,34 +1822,35 @@ RFC 0102 §3.1 says that telemetry written to known channels after the backup st
 After this conversion it does not. Either binary can run the undo: the new Core when the
 update fails at start (`core/pkg/storage/update.go:55`), or `synnax update undo` of the
 old binary. The undo restores the metadata store and each `meta.json`, and moves each
-channel directory that the backup does not hold to `backups/orphaned-<t>`
-(`cesium/backup.go:69-124`, `core/pkg/storage/restore.go:223-250`), so a channel made
-after the conversion leaves with its segments. From 0.63, `RestoreMeta` first renames
-the files of the new layout to `.undone` names, as `--convert` does below, so the guard
-of the old layout passes (`cesium/open.go:58-67`), and the next start of the new binary
-finds no head and converts again from step 1 of §9. The guard and the rename ship in the
-same release (§12). An undo to 0.63 can meet the files of any later release. So 0.63
-renames by the name rule of §5.0, not by a list of kinds, which includes the parts, and
-it passes over a head of a format that it does not know and takes the identity from a
-log, or uses 0. The guard looks for a head or a log only: a part that no head names
-holds nothing that the old layout could hide. The undo of `core/v0.62.0` has neither and
-touches no other file. 0.63 then refuses the root, and it renames nothing by itself: it
-cannot tell this root from one that no undo touched, where a rename would hide acked
-samples. Its error says that a newer version wrote the data, and to start that version.
-The check runs before 0.63 backs up or marks an update, so the refusal changes no file.
-The other way on is to run `synnax repair --convert` of the newer version and then start
-0.63. Neither loses a file. Because of that undo, the new layout is also tied to a mark
-that every undo rolls back: the Core keeps the database identity in the metadata store,
-writes it in each conversion, before head 1 (step 6 of §9), and passes it to `Open`. A
-root that holds a head refuses the open when the caller holds no identity
-(`WithIdentity(0)`) or another one, so a lost record or a restored metadata backup never
-hides acked samples. The error names two ways on, each run with the Core stopped:
-`synnax repair --convert` after a real undo, and `synnax repair --adopt` after a lost or
-restored record. A converting update is one whose From version is older than the first
-release that writes segments. While one has not committed, the Core runs `--convert`
-itself and raises a warning status, since it served nothing from the new layout, so
-`--convert` loses nothing. A crash before the update commits needs no `--convert`: the
-next start undoes the update, and the start after `synnax update retry` converts again
+channel directory that the backup does not hold to `cesium/orphaned-<t>`, or to
+`backups/orphaned-<t>` before 0.63 (`RestoreMeta` in `cesium/backup.go`, `restoreTS` in
+`core/pkg/storage/restore.go`), so a channel made after the conversion leaves with its
+segments. From 0.63, `RestoreMeta` first renames the files of the new layout to
+`.undone` names, as `--convert` does below, so the guard of the old layout passes
+(`cesium/open.go:58-67`), and the next start of the new binary finds no head and
+converts again from step 1 of §9. The guard and the rename ship in the same release
+(§12). An undo to 0.63 can meet the files of any later release. So 0.63 renames by the
+name rule of §5.0, not by a list of kinds, which includes the parts, and it passes over
+a head of a format that it does not know and takes the identity from a log, or uses 0.
+The guard looks for a head or a log only: a part that no head names holds nothing that
+the old layout could hide. The undo of `core/v0.62.0` has neither and touches no other
+file. 0.63 then refuses the root, and it renames nothing by itself: it cannot tell this
+root from one that no undo touched, where a rename would hide acked samples. Its error
+says that a newer version wrote the data, and to start that version. The check runs
+before 0.63 backs up or marks an update, so the refusal changes no file. The other way
+on is to run `synnax repair --convert` of the newer version and then start 0.63. Neither
+loses a file. Because of that undo, the new layout is also tied to a mark that every
+undo rolls back: the Core keeps the database identity in the metadata store, writes it
+in each conversion, before head 1 (step 6 of §9), and passes it to `Open`. A root that
+holds a head refuses the open when the caller holds no identity (`WithIdentity(0)`) or
+another one, so a lost record or a restored metadata backup never hides acked samples.
+The error names two ways on, each run with the Core stopped: `synnax repair --convert`
+after a real undo, and `synnax repair --adopt` after a lost or restored record. A
+converting update is one whose From version is older than the first release that writes
+segments. While one has not committed, the Core runs `--convert` itself and raises a
+warning status, since it served nothing from the new layout, so `--convert` loses
+nothing. A crash before the update commits needs no `--convert`: the next start undoes
+the update, and the start after `synnax update retry` converts again
 (`core/pkg/storage/update.go:126-150`). Each way on says what the other would keep and
 asks, and `--yes` skips the question. `--adopt` writes the newest head's identity to the
 metadata store. `--convert` renames the files of the new layout in each channel
