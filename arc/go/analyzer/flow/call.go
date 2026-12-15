@@ -525,6 +525,25 @@ func noteParamMember[T antlr.ParserRuleContext](
 	)
 }
 
+// passedCopy returns what n names through sym, what it copies, and true with no type.
+func passedCopy(
+	sym *symbol.Symbol,
+	n parser.Name,
+) (*symbol.Symbol, *symbol.Symbol, bool) {
+	switch {
+	case sym.NamesBodyCopy():
+		return sym, sym.CopiedBody(), false
+	case !sym.IsBodyInput():
+		return sym, nil, false
+	case sym.BodyType() == nil:
+		return sym, nil, true
+	case n.Tail == "":
+		return sym, sym.BodyType(), false
+	}
+	member := sym.BodyType().BodyMember(n.Tail)
+	return member, member.CopiedBody(), false
+}
+
 // checkPassedBody reports an argument that is not the stage or sequence param takes.
 func checkPassedBody[T antlr.ParserRuleContext](
 	ctx context.Context[T],
@@ -563,21 +582,11 @@ func checkPassedBody[T antlr.ParserRuleContext](
 			ctx.Diagnostics.Add(diagnostics.Error(err, arg.AST))
 			return false
 		}
-		switch {
-		case sym.NamesBodyCopy():
-			got = sym.CopiedBody()
-		case sym.IsBodyInput() && sym.BodyType() == nil:
-			// With no type, only a call knows the stage or sequence and its members.
-			if n.Tail != "" {
-				noteParamMember(ctx, sym, n, "passes")
-				return true
-			}
-			unknown = true
-		case sym.IsBodyInput() && n.Tail == "":
-			got = sym.BodyType()
-		case sym.IsBodyInput():
-			sym = sym.BodyType().BodyMember(n.Tail)
-			got = sym.CopiedBody()
+		sym, got, unknown = passedCopy(sym, n)
+		// With no type, only a call knows the stage or sequence and its members.
+		if unknown && n.Tail != "" {
+			noteParamMember(ctx, sym, n, "passes")
+			return true
 		}
 		passed = sym.Type
 	}
