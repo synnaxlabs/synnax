@@ -199,7 +199,7 @@ func (c ScanTaskConfig[K, R, D]) Override(
 
 // Validate implements config.Config.
 func (c ScanTaskConfig[K, R, D]) Validate() error {
-	v := validate.New("driver.scan_task")
+	v := validate.New()
 	v.NotNil("scanner", c.Scanner)
 	v.NotNil("db", c.DB)
 	v.NotNil("status", c.Status)

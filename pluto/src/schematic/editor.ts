@@ -29,6 +29,8 @@ export interface AddNodeProps<V extends Node.Variant = Node.Variant> {
    */
   position?: xy.XY;
   config: Node.Input<V>;
+  /** parent is the group that holds the node, if any. */
+  parent?: string;
 }
 
 export const useAddNode = () => {
@@ -40,15 +42,13 @@ export const useAddNode = () => {
     key: nodeKey,
     position,
     config: input,
+    parent,
   }: AddNodeProps<V>) => {
     const config: Node.Config = Node.createConfig(input);
     const land = position == null ? placement?.get(key) : undefined;
     if (land != null) return land({ key: nodeKey, config });
-    dispatch(
-      schematic.setNode({
-        node: { key: nodeKey, position: position ?? xy.ZERO, config },
-      }),
-    );
+    const node = { key: nodeKey, position: position ?? xy.ZERO, config };
+    dispatch(schematic.setNode({ node: parent == null ? node : { ...node, parent } }));
   };
 };
 

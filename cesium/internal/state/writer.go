@@ -154,6 +154,9 @@ type Writer struct {
 	claims map[uint32]*claim
 	held   map[uint32]*segEntry
 	types  map[uint32]uint8
+	// last holds the last pointer of the segment of each key that w sealed last. A
+	// commit in the next segment of the key can go on with it.
+	last map[uint32]Pointer
 	// unclaimed holds the refusal of a write of each key of w that another writer
 	// claims. The caller reads it between the calls of w.
 	unclaimed map[uint32]error
@@ -212,6 +215,7 @@ func (s *State) OpenWriter(ctx context.Context, cfg WriterConfig) (*Writer, erro
 		claims:    map[uint32]*claim{},
 		held:      map[uint32]*segEntry{},
 		types:     map[uint32]uint8{},
+		last:      map[uint32]Pointer{},
 		unclaimed: map[uint32]error{},
 	}
 	for _, k := range cfg.Keys {
@@ -455,7 +459,7 @@ func (s *State) takeOverKey(w *Writer, key uint32, t uint8, start telem.TimeStam
 // endsAt returns true when the last pointer of seg ends right before the alignment a.
 func endsAt(seg Segment, a telem.Alignment) bool {
 	p, ok := seg.Pointers.Last()
-	return ok && p.Alignment.AddSamples(p.Samples) == a
+	return ok && p.next() == a
 }
 
 // endsBefore returns true when the last stamp of seg is before at, or seg has none.
@@ -674,7 +678,7 @@ func (r *refusedRequest) run(s *State) {
 			seg := s.core.segments[rec.Segment]
 			switch {
 			case seg == nil:
-			case seg.unused() && !seg.sealRetried:
+			case seg.unused() && !seg.sealRetried && !s.core.intents.Contains(seg.key):
 				seg.sealRetried = true
 				seal := *rec
 				e.AddDeleteSeal(&seal)
@@ -699,6 +703,7 @@ func (r *refusedRequest) run(s *State) {
 // holds and no pointer uses goes back to the log at once, in an entry that may use the
 // delete reserve, since it frees a file. The state logs any other refused Seal again
 // with the delete that empties its segment, or else in the first entry of the next log.
+// A refused Seal of a key with a live delete intent waits for the Drop of the key.
 // Refused returns at once.
 func (s *State) Refused(records []log.Record, err error) error {
 	return s.enqueue(&refusedRequest{records: records, err: err})
@@ -785,6 +790,11 @@ func (s *State) checkVisible(w *Writer, c *log.Commit) error {
 		first, err := checkGrow(c, slot, seg.key, g.ptrs, g.length)
 		if err != nil {
 			return err
+		}
+		// Reads join the record to the pointer that it goes on with in a sealed
+		// segment, so it holds the time between them, as an extended pointer does.
+		if p, ok := w.last[seg.key]; ok && p.next() == telem.Alignment(c.Alignment) {
+			first = min(first, p.Last+1)
 		}
 		ch := s.core.channels[seg.key]
 		// The claim of an open writer names its holder, so it comes before the stored
@@ -939,6 +949,9 @@ func (s *State) sealVisible(w *Writer, seg *segEntry) log.Seal {
 	s.core.channels[seg.key].seal(seg)
 	seg.holder = nil
 	delete(w.held, seg.key)
+	if p, ok := seg.vis.Pointers.Last(); ok {
+		w.last[seg.key] = p
+	}
 	return log.Seal{
 		Segment: seg.vis.ID,
 		Length:  seg.vis.Length,
@@ -1121,7 +1134,9 @@ type switchRequest struct{ generation uint64 }
 // pass the OpenPointers of s, the ones with the most pointers. It appends the Seals
 // with each Seal that the log refused, and hands the snapshot over. An unheld open
 // segment that no durable Create made has no durable byte, so it leaves the state for
-// the database to unlink.
+// the database to unlink. It logs no Seal of a key with a live delete intent, not even
+// a refused one: the new log can hold the Drop of the key first, and the Drop takes the
+// segments out.
 func (r *switchRequest) run(s *State) {
 	snap := s.core.snapshot()
 	var (
@@ -1132,6 +1147,7 @@ func (r *switchRequest) run(s *State) {
 	now := s.cfg.Now()
 	for _, seg := range s.core.segments {
 		switch {
+		case seg.dur.created && s.core.intents.Contains(seg.key):
 		case seg.sealDue:
 			seg.sealDue = false
 			seals = append(seals, log.Seal{
@@ -1214,8 +1230,9 @@ func (s *State) discard(seg *segEntry) {
 // takes the durable snapshot there, so it covers exactly the entries before the switch,
 // and hands it to the OnHead hook. It seals the open segments that no writer holds and
 // that are at a bound, or past the OpenPointers of s, and appends their Seals to the
-// new log with each Seal that the log refused. Every other open segment stays open for
-// a later writer to take over. Switch returns at once.
+// new log with each Seal that the log refused. It logs no Seal of a key with a live
+// delete intent, whose Drop takes its segments out. Every other open segment stays open
+// for a later writer to take over. Switch returns at once.
 func (s *State) Switch(generation uint64) error {
 	return s.enqueue(&switchRequest{generation: generation})
 }

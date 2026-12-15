@@ -596,6 +596,8 @@ func (c *clockWriter) takeClock(
 		err = e.syncAll(ctx)
 	case ModeStreamOnly:
 		// An unstored writer claims nothing, so the stored clock stays with its writer.
+	default:
+		panic(errors.Newf("unknown writer mode %d", mode))
 	}
 	if err != nil {
 		return fr, false, err
@@ -627,6 +629,8 @@ func (c *clockWriter) takeClock(
 		c.synced = true
 	case ModeStreamOnly:
 		// The unstored writer stays the own writer of the session.
+	default:
+		panic(errors.Newf("unknown writer mode %d", mode))
 	}
 	return written, skipped, nil
 }

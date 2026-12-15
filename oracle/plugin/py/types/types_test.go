@@ -3255,6 +3255,31 @@ var _ = Describe("Python Types Plugin", func() {
 						)
 				},
 			)
+
+			It(
+				"Should import a distinct base declared in another schema by its module",
+				func() {
+					loader.Add("schemas/channel", `
+@py output "client/py/synnax/channel"
+
+Key uint32
+`)
+					source := `
+import "schemas/channel"
+
+@py output "client/py/synnax/rack"
+
+ChannelKey channel.Key
+`
+					resp := MustGenerate(source, "rack", loader, typesPlugin)
+					ExpectContent(resp, "rack/types_gen.py").
+						ToContain(
+							"from synnax import channel\n",
+							"ChannelKey: TypeAlias = channel.Key\n",
+						).
+						ToNotContain("from synnax.channel import channel")
+				},
+			)
 		})
 
 		Context("generic alias with nil type argument", func() {

@@ -130,11 +130,20 @@ describe("Schematic.Node.BUILTINS", () => {
     );
   });
 
-  it("should list each symbol in a group of the symbols toolbar", () => {
+  it("should list each symbol but the outlines in a group of the symbols toolbar", () => {
     const grouped = new Set(Node.GROUPS.flatMap((g) => g.symbols));
     const listed = (name: string): boolean =>
       grouped.has(Node.ALIASES.get(name) ?? name);
-    expect([...Node.BUILTINS.keys()].filter((name) => !listed(name))).toEqual([]);
+    expect(
+      [...Node.BUILTINS.keys()].filter(
+        (name) => !listed(name) && !Node.GroupBox.isOutline(name),
+      ),
+    ).toEqual([]);
+  });
+
+  it("should list no outline in a group of the symbols toolbar", () => {
+    const grouped = Node.GROUPS.flatMap((g) => g.symbols);
+    expect(grouped.filter((name) => Node.GroupBox.isOutline(name))).toEqual([]);
   });
 
   it("should list no alias in a group of the symbols toolbar", () => {
@@ -257,6 +266,8 @@ describe("Schematic.Node.BUILTINS", () => {
     const VALVE_ACTUATOR = ".pluto-valve__actuator";
     const PUMP_CASING = ".pluto-pump__casing";
     const PUMP_ROTOR = ".pluto-pump__rotor";
+    const GLASS = ".pluto-control__glass";
+    const GLOW = ".pluto-control__glow";
     // A running rotor draws white, which the light theme shows as black.
     const KEY = color.construct("#000000");
 
@@ -324,8 +335,6 @@ describe("Schematic.Node.BUILTINS", () => {
           { selectors: [SOLID], fill: BANDED_GREEN },
         ],
       ],
-      // A node paint with no node color leaves the stroke to the theme.
-      ["light", 1, [{}, { fill: BANDED_GREEN }]],
       [
         "switch",
         0,
@@ -349,7 +358,6 @@ describe("Schematic.Node.BUILTINS", () => {
           },
         ],
       ],
-      ["thruster", 1, [{}]],
     ])(
       "should paint %s at %d as its old variant draws",
       async (name, value, paints) => {
@@ -357,19 +365,30 @@ describe("Schematic.Node.BUILTINS", () => {
       },
     );
 
+    it.each<[number, Custom.Paint[]]>([
+      [
+        0,
+        [
+          { selectors: [GLASS], fill: RED },
+          { selectors: [GLOW], fill: RED },
+          { selectors: [".pluto-control__on"], hidden: true },
+        ],
+      ],
+      [
+        1,
+        [
+          { selectors: [GLASS], fill: BANDED_GREEN },
+          { selectors: [GLOW], fill: BANDED_GREEN },
+        ],
+      ],
+    ])(
+      "should tint the light's glass in its entry color at %d, glowing only while on",
+      async (value, paints) => {
+        await expectPaints("light", value, paints);
+      },
+    );
+
     const STATIC_SOLID = [
-      "flowmeter_coriolis",
-      "flowmeter_electromagnetic",
-      "flowmeter_float_sensor",
-      "flowmeter_general",
-      "flowmeter_nozzle",
-      "flowmeter_orifice",
-      "flowmeter_positive_displacement",
-      "flowmeter_pulse",
-      "flowmeter_ring_piston",
-      "flowmeter_turbine",
-      "flowmeter_variable_area",
-      "flowmeter_venturi",
       "burst_disc",
       "iso_check_valve",
       "cross_junction",
@@ -542,9 +561,64 @@ describe("Schematic.Node.BUILTINS", () => {
         ]);
       });
 
-      it("should mute a stopped agitator, which shares the pump's states", async () => {
-        const { paints, gray } = await paintsOf("agitator", 0, RED);
-        expect(paints).toEqual([{ stroke: gray }]);
+      it("should leave a stopped agitator's impeller still in its gray, with its flange in its color", async () => {
+        const { paints } = await paintsOf("agitator", 0, RED);
+        expect(paints).toEqual([{ selectors: [SOLID], fill: RED }]);
+      });
+
+      it("should light a running agitator's impeller in the brightest ink", async () => {
+        const { paints } = await paintsOf("agitator", 1, RED);
+        expect(paints).toEqual([
+          { selectors: [SOLID], fill: RED },
+          { selectors: [".pluto-agitator__impeller"], fill: KEY },
+        ]);
+      });
+    });
+
+    describe("ISO set", () => {
+      const ISO_BODY = ".pluto-iso__body";
+      // The light theme shows the white of the gray fill as black, at 55%.
+      const GRAY = color.construct("#0000008c");
+
+      it.each<[string, number, Custom.Paint[]]>([
+        ["iso_valve", 0, [{}]],
+        ["iso_valve", 1, [{}, { selectors: [ISO_BODY], fill: GRAY }]],
+        ["iso_pump", 1, [{}, { selectors: [ISO_BODY], fill: GRAY }]],
+        // An agitator is drawn in lines alone, so its strokes take the gray.
+        ["iso_agitator", 1, [{}, { stroke: GRAY }]],
+        ["iso_thruster", 1, [{}, { selectors: [ISO_BODY], fill: GRAY }]],
+        [
+          "iso_normally_open_solenoid_valve",
+          0,
+          [{}, { selectors: [".pluto-body"], fill: GRAY }],
+        ],
+        [
+          "iso_normally_open_solenoid_valve",
+          1,
+          [{}, { selectors: [".pluto-solenoid-valve__coil"], fill: GRAY }],
+        ],
+      ])(
+        "should show the state of %s at %d in gray, not its entry colors",
+        async (name, value, paints) => {
+          await expectPaints(name, value, paints);
+        },
+      );
+
+      it("should stroke an open ISO valve in the node color, body gray", async () => {
+        await expectPaints(
+          "iso_solenoid_valve",
+          1,
+          [{ stroke: RED }, { selectors: [ISO_BODY], fill: GRAY }],
+          RED,
+        );
+      });
+
+      it("should draw a shut ISO valve in the node color, never muted", async () => {
+        await expectPaints("iso_solenoid_valve", 0, [{ stroke: RED }], RED);
+      });
+
+      it("should take no click on the thruster, as Pluto's did not", () => {
+        expect(Node.BUILTINS.get("iso_thruster")?.interactions).toEqual([]);
       });
     });
 

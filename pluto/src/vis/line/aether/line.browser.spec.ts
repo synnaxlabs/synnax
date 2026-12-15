@@ -52,7 +52,6 @@ interface DrawProps {
   splits?: number[];
   /** The size of the canvas in CSS pixels. */
   size?: dimensions.Dimensions;
-  /** The data type of the y samples. */
   yType?: DataType;
 }
 

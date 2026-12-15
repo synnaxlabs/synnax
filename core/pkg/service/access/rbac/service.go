@@ -67,7 +67,7 @@ func (c RolesConfig) Override(other RolesConfig) RolesConfig {
 
 // Validate implements [config.Config].
 func (c RolesConfig) Validate() error {
-	v := validate.New("rbac.roles")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	return v.Error()
 }
@@ -155,7 +155,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements [config.Config].
 func (c ServiceConfig) Validate() error {
-	v := validate.New("rbac")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("roles", c.Roles)
 	v.NotNil("user", c.User)
