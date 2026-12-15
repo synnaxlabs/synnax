@@ -26,3 +26,13 @@ describe("fromException", () => {
     });
   });
 });
+
+describe("inlineCode", () => {
+  it("should wrap text in backticks", () => {
+    expect(Status.inlineCode("/opt/synnax")).toBe("`/opt/synnax`");
+  });
+
+  it.each(["", "a`b", "a\nb"])("should leave %j plain", (text) => {
+    expect(Status.inlineCode(text)).toBe(text);
+  });
+});
