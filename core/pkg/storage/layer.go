@@ -305,7 +305,8 @@ type Layer struct {
 // up the metadata and starts a Layer.Update, which it undoes if it fails after that. It
 // returns an error when a newer Core last opened the directory, when its time-series
 // data is in a layout that only a newer Core reads, when a Restore on it did not
-// finish, or when an update to LayerConfig.Version failed before.
+// finish, when an update to LayerConfig.Version failed before, or while the disk of its
+// key-value store is not mounted.
 //
 // If the returned error is nil, then the Layer must be closed after use. None of the
 // services in the Layer should be used after Close is called. It is the caller's
@@ -511,19 +512,31 @@ Is there another Synnax node using the same directory?
 `
 
 // checkData refuses data that a Restore did not finish, that a newer Core opened or
-// wrote, or that cfg.Version failed to update. It undoes an update that did not commit,
-// and starts an update of data that an older Core opened.
-func checkData(cfg LayerConfig, lockFS vfs.FS, fs xfs.FS) (*Update, error) {
+// wrote, or that cfg.Version failed to update. It also fails while the metadata is on a
+// disk that is not mounted. It undoes an update that did not commit, and starts an
+// update of data that an older Core opened.
+func checkData(cfg LayerConfig, kvFS vfs.FS, fs xfs.FS) (*Update, error) {
 	backups, err := NewBackups(BackupsConfig{
 		Instrumentation: cfg.Child("backups"),
 		Dirname:         cfg.Dirname,
 		FS:              fs,
-		LockFS:          lockFS,
+		KVFS:            kvFS,
 	})
 	if err != nil {
 		return nil, err
 	}
 	if err = backups.checkRestore(); err != nil {
+		return nil, err
+	}
+	// Without its metadata, all the data would look new, or like data that no channel
+	// names.
+	if err = backups.checkMounted(); errors.Is(err, errNoData) {
+		return nil, errors.Mark(errors.Newf(
+			"%s. To start with no data, move the data directory away",
+			err.Error(),
+		), errNoData)
+	}
+	if err != nil {
 		return nil, err
 	}
 	if *cfg.UpdateDisabled {

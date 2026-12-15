@@ -515,7 +515,8 @@ func (g *gates) release() []transfer {
 // the refused time range that the call reached, and that part. An open reaches the
 // nanosecond at its start when it persists only, and otherwise its start to the end of
 // time. It names the holder that controls the channel, or else the only holder, and
-// otherwise "a writer". A refused write or commit stays a validation error, and a
+// otherwise "a writer". The refusal matches control.ErrHeld and keeps the storage
+// refusal as its cause. A refused write or commit stays a validation error, and a
 // refused open or delete wraps control.ErrUnauthorized. It returns any other error
 // unchanged.
 func (cs *controls) nameHolder(err error) error {
@@ -536,20 +537,24 @@ func (cs *controls) name(err error, held cesium.HeldError, tr telem.TimeRange) e
 	if subject, ok := cs.holder(channel.Key(chErr.Key), held.Holders); ok {
 		holder = "writer " + subject.String()
 	}
+	// A refused commit stays a validation error, and a refused open or delete an
+	// unauthorized one. Both carry control.ErrHeld, which the codec sends as their
+	// type, and keep the storage refusal as a secondary cause.
+	refusal := errors.Wrapf(
+		control.ErrHeld,
+		"cannot access time range %v because %s holds it",
+		tr,
+		holder,
+	)
 	if errors.Is(err, validate.ErrValidation) {
-		return channel.Error{Key: channel.Key(chErr.Key), Err: errors.Wrapf(
+		refusal = errors.Mark(errors.Wrapf(
 			validate.ErrValidation,
 			"cannot write to time range %v because %s holds it",
 			tr,
 			holder,
-		)}
+		), control.ErrHeld)
 	}
-	return channel.Error{Key: channel.Key(chErr.Key), Err: errors.Wrapf(
-		control.ErrUnauthorized,
-		"cannot access time range %v because %s holds it",
-		tr,
-		holder,
-	)}
+	return channel.Error{Key: channel.Key(chErr.Key), Err: errors.Combine(refusal, err)}
 }
 
 // holder returns the subject among holders that controls key, or else the only holder.

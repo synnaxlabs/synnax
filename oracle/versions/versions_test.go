@@ -754,6 +754,56 @@ Name = string
 		})
 	})
 
+	Describe("GoOutput", func() {
+		goOutput := func(tombstone string) string {
+			GinkgoHelper()
+			r := resolverFor(map[string]string{
+				"schemas/x/versions/telem/v0.oracle": "TimeStamp = int64\n",
+				"schemas/x/versions/telem/v1.oracle": tombstone,
+			})
+			return MustSucceed(r.File("schemas/x/telem", 1)).GoOutput
+		}
+
+		It("Should read the @go output of a tombstone", func() {
+			Expect(goOutput("// gone\n\n@go output \"x/go/telem\"\n")).
+				To(Equal("x/go/telem"))
+		})
+
+		It("Should be empty for a tombstone with no @go output", func() {
+			Expect(goOutput("// gone\n")).To(BeEmpty())
+		})
+
+		It("Should be empty for a @go output with no path", func() {
+			Expect(goOutput("// gone\n\n@go output\n")).To(BeEmpty())
+		})
+
+		It("Should ignore the output of other plugins", func() {
+			Expect(goOutput("// gone\n\n@ts output \"x/ts/src/telem\"\n")).
+				To(BeEmpty())
+			Expect(goOutput(
+				"// gone\n\n@ts output \"x/ts/src/telem\"\n@go output \"x/go/telem\"\n",
+			)).To(Equal("x/go/telem"))
+		})
+
+		It("Should fail a version file that imports a deleted live schema", func() {
+			r := resolverFor(map[string]string{
+				"schemas/x/versions/telem/v0.oracle": "TimeStamp = int64\n",
+				"schemas/x/versions/telem/v1.oracle": "// gone\n\n@go output \"x/go/telem\"\n",
+				"schemas/x/versions/node/v0.oracle": `
+import "schemas/x/telem"
+
+Node struct {
+	key uint32 @key
+	time telem.TimeStamp
+}
+`,
+			})
+			Expect(r.File("schemas/x/node", 0)).Error().To(MatchError(
+				ContainSubstring("failed to import schemas/x/telem"),
+			))
+		})
+	})
+
 	Describe("Ended", func() {
 		It("Should report a chain ended by an empty tombstone file", func() {
 			r := resolverFor(map[string]string{
