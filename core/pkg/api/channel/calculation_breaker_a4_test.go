@@ -16,11 +16,13 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	apicalculation "github.com/synnaxlabs/synnax/pkg/api/calculation"
 	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
 	apichannelpb "github.com/synnaxlabs/synnax/pkg/api/channel/pb"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -202,19 +204,15 @@ var _ = Describe("Old API breaker a4", func() {
 	})
 
 	Describe("Dispatch", func() {
-		dispatchTo := func(
-			ctx SpecContext,
-			key channel.Key,
-			acts ...channel.Action,
-		) error {
-			_, err := dispatch(AuthedCtx(ctx, u), apichannel.DispatchRequest{
-				Key:     key,
-				Actions: acts,
-			})
-			return err
-		}
-		set := func(value any, path ...string) channel.Action {
-			return channel.NewSetAction(channel.SetPayload{Path: path, Value: value})
+		// recordOf returns the calculation that writes the channel with key.
+		recordOf := func(ctx SpecContext, key channel.Key) calculation.Calculation {
+			GinkgoHelper()
+			var c calculation.Calculation
+			Expect(layer.Calculation.NewRetrieve().
+				Where(calculation.MatchOutputs(key)).
+				Entry(&c).
+				Exec(ctx, db)).To(Succeed())
+			return c
 		}
 
 		It("Should set operations that a msgpack client sends as plain maps", func(
@@ -228,22 +226,21 @@ var _ = Describe("Old API breaker a4", func() {
 				},
 			)).Channels[0]
 			body := MustSucceed(xmsgpack.Codec.Encode(map[string]any{
-				"key": created.Key,
+				"key": recordOf(ctx, created.Key).Key.String(),
 				"actions": []any{map[string]any{
 					"type": "set",
 					"set": map[string]any{
 						"path": []string{"operations"},
 						"value": []any{map[string]any{
-							"type":          "avg",
-							"reset_channel": 0,
-							"duration":      int64(telem.Second),
+							"type":     "avg",
+							"duration": int64(telem.Second),
 						}},
 					},
 				}},
 			}))
-			var req apichannel.DispatchRequest
+			var req apicalculation.DispatchRequest
 			Expect(xmsgpack.Codec.Decode(body, &req)).To(Succeed())
-			MustSucceed(dispatch(AuthedCtx(ctx, u), req))
+			MustSucceed(dispatchCalculation(AuthedCtx(ctx, u), req))
 			Expect(retrieveOne(ctx, created.Key).Operations).To(Equal(
 				[]channel.Operation{{
 					Type:     channel.OperationTypeAvg,
@@ -263,21 +260,30 @@ var _ = Describe("Old API breaker a4", func() {
 				},
 			)).Channels[0]
 			expression := fmt.Sprintf("return %s * 5", input.Name)
-			ops := []channel.Operation{
-				{Type: channel.OperationTypeMin, Duration: telem.Second},
-			}
-			Expect(dispatchTo(
-				ctx,
-				created.Key,
-				set(expression, "expression"),
-				set(ops, "operations"),
-				channel.NewRenameAction(
-					channel.RenamePayload{Name: UniqueChannelName()},
-				),
-			)).To(Succeed())
+			MustSucceed(dispatchCalculation(
+				AuthedCtx(ctx, u),
+				apicalculation.DispatchRequest{
+					Key: recordOf(ctx, created.Key).Key,
+					Actions: []calculation.Action{
+						calculation.NewSetExpressionAction(
+							calculation.SetExpressionPayload{Expression: expression},
+						),
+						calculation.NewSetAction(calculation.SetPayload{
+							Path: []string{"operations"},
+							Value: []calculation.Operation{{
+								Variant: calculation.MinOperation{
+									Window: calculation.Window{Duration: telem.Second},
+								},
+							}},
+						}),
+					},
+				},
+			))
 			read := retrieveOne(ctx, created.Key)
 			Expect(read.Expression).To(Equal(expression))
-			Expect(read.Operations).To(Equal(ops))
+			Expect(read.Operations).To(Equal([]channel.Operation{
+				{Type: channel.OperationTypeMin, Duration: telem.Second},
+			}))
 		})
 	})
 

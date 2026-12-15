@@ -387,6 +387,9 @@ func (p *printer) emitToken(
 		case (p.inlineTriggerList && p.inTriggerListContext()) ||
 			(p.inInlineParenList() && !p.inStructValue()):
 			// Skip - inline contexts don't break on original line positions.
+		case tokType == parser.ArcLexerLPAREN && !hasLeadingComments &&
+			p.isInputListParen(idx, tokens):
+			// The parameters of a declaration stay on the line of its name.
 		case tokType != parser.ArcLexerRBRACE || hasLeadingComments:
 			p.writeNewline()
 			if !hasLeadingComments {
@@ -886,7 +889,7 @@ func (p *printer) handleOpenParen(idx int, tokens []antlr.Token) {
 		p.writeIndent()
 	case p.prevToken != nil && p.isBinaryOperator(p.lastTokenType):
 		p.writeSpace()
-	case p.needsSpaceBeforeParen(tokens[idx]):
+	case ctx != parenContextInputList && p.needsSpaceBeforeParen(tokens[idx]):
 		p.writeSpace()
 	}
 
@@ -1469,7 +1472,7 @@ func (p *printer) needsSpaceBeforeParen(tok antlr.Token) bool {
 	}
 	switch p.lastTokenType {
 	case parser.ArcLexerIDENTIFIER:
-		// A gap before `(` makes the name a bare flow node, so the gap is kept.
+		// A gap before `(` is an error that only the user can resolve, so it is kept.
 		return !p.tokensAdjacent(p.prevToken, tok)
 	case parser.ArcLexerIF, parser.ArcLexerAUTHORITY, parser.ArcLexerIMPORT:
 		return true

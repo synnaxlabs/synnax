@@ -1315,14 +1315,51 @@ var _ = Describe("Formatter", func() {
 	)
 
 	DescribeTable(
+		"Should remove the gap before the parameters of a declaration",
+		func(input, expected string) {
+			Expect(formatter.Format(input)).To(Equal(expected))
+		},
+		Entry(
+			"function",
+			"func greet (text str) str {\n    return text\n}",
+			"func greet(text str) str {\n    return text\n}\n",
+		),
+		Entry(
+			"function with a tab and no parameters",
+			"func tick\t() {\n    return\n}",
+			"func tick() {\n    return\n}\n",
+		),
+		Entry(
+			"function with a new line",
+			"func greet\n(text str) str {\n    return text\n}",
+			"func greet(text str) str {\n    return text\n}\n",
+		),
+		Entry(
+			"sequence",
+			"sequence main (limit f64) {\n    stage a {\n        1 -> out\n    }\n}",
+			"sequence main(limit f64) {\n    stage a {\n        1 -> out\n    }\n}\n",
+		),
+		Entry(
+			"stage with a new line",
+			"stage hold\n    (limit f64) {\n    1 -> out\n}",
+			"stage hold(limit f64) {\n    1 -> out\n}\n",
+		),
+	)
+
+	DescribeTable(
 		"Flow Node Parens",
 		func(input, expected string) {
 			Expect(formatter.Format(input)).To(Equal(expected))
 		},
 		Entry(
-			"a gap before the paren is kept, the name is a bare node",
+			"a gap before the paren in a flow is kept",
 			"sensor -> filter (50.0) -> out",
 			"sensor -> filter (50.0) -> out\n",
+		),
+		Entry(
+			"a gap before the paren of a call in a function is kept",
+			"func f() i64 {\n    return twice (2)\n}",
+			"func f() i64 {\n    return twice (2)\n}\n",
 		),
 		Entry(
 			"a paren on the next line stays there",

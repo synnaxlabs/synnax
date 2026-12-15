@@ -596,6 +596,89 @@ class TestMain:
         assert summary.read_text() == f"{line}\n\nDone.\n"
 
     @pytest.mark.skipif(sys.platform == "win32", reason="fake agent is a script")
+    def test_should_sum_the_turns_and_tokens_of_each_result(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """Should sum the turns, seconds, and tokens of each result event of a run that
+        waits for a background task, and take the cost and final message from the
+        last."""
+        usage = {
+            "input_tokens": 10,
+            "cache_read_input_tokens": 900_000,
+            "cache_creation_input_tokens": 89_990,
+            "output_tokens": 5_000,
+        }
+        events: list[dict[str, Any]] = [
+            {"type": "system", "subtype": "init", "tools": ["Bash"]},
+            {
+                "type": "result",
+                "subtype": "success",
+                "is_error": False,
+                "num_turns": 40,
+                "duration_ms": 2_000_000,
+                "total_cost_usd": 2.0,
+                "usage": usage,
+                "result": "waiting",
+            },
+            {"type": "system", "subtype": "init", "tools": ["Bash"]},
+            {
+                "type": "result",
+                "subtype": "success",
+                "is_error": False,
+                "num_turns": 1,
+                "duration_ms": 3_000,
+                "total_cost_usd": 2.24,
+                "usage": usage,
+                "result": "Done.",
+            },
+        ]
+        monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(tmp_path / "summary"))
+        assert main([*stream_agent(tmp_path, events), "--output", "report"]) == 0
+        captured = capsys.readouterr()
+        assert captured.out == "Done.\n"
+        assert captured.err == (
+            "Claude Code ended with success after 41 turns and 2003 s. Tools: none."
+            " Denied: none. API errors: none. Cost: $2.24. Tokens: 20 input, 1,800,000"
+            " cache read, 179,980 cache write, 10,000 output, cache read 91% of input."
+            " Final message: 5 characters.\n"
+        )
+
+    @pytest.mark.skipif(sys.platform == "win32", reason="fake agent is a script")
+    def test_should_leave_out_token_counts_that_are_not_integers(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """Should leave out a token count that is not an integer, and all tokens when
+        the usage is not an object, instead of failing the summary."""
+        result = {"type": "result", "subtype": "success", "is_error": False}
+        events: list[dict[str, Any]] = [
+            {"type": "system", "subtype": "init", "tools": ["Read"]},
+            {**result, "usage": "secret", "result": "waiting"},
+            {
+                **result,
+                "usage": {
+                    "input_tokens": 0,
+                    "cache_read_input_tokens": "secret",
+                    "cache_creation_input_tokens": None,
+                    "output_tokens": True,
+                },
+                "result": "Done.",
+            },
+        ]
+        monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(tmp_path / "summary"))
+        assert main([*stream_agent(tmp_path, events), "--output", "report"]) == 0
+        assert capsys.readouterr().err == (
+            "Claude Code ended with success after 0 turns and 0 s. Tools: none."
+            " Denied: none. API errors: none. Tokens: 0 input, 0 cache read, 0 cache"
+            " write, 0 output. Final message: 5 characters.\n"
+        )
+
+    @pytest.mark.skipif(sys.platform == "win32", reason="fake agent is a script")
     def test_should_log_how_a_run_ended_at_its_time_limit(
         self,
         tmp_path: Path,

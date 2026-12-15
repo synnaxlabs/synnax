@@ -109,8 +109,11 @@ const createDeleted = async (
 };
 
 /** Returns the channel that the cell of holder shows. */
-const shownBy = async (holder: table.Table): Promise<channel.Key | undefined> => {
-  const { rows } = await client.tables.retrieve(holder.key);
+const shownBy = async (
+  holder: table.Table,
+  reader = client,
+): Promise<channel.Key | undefined> => {
+  const { rows } = await reader.tables.retrieve(holder.key);
   const config = rows[0]?.cells[0]?.config;
   return config?.variant === "value" ? config.channel : undefined;
 };
@@ -269,8 +272,8 @@ const createProgramFrom = async (raw: string): Promise<arc.Arc> =>
 const createProgram = async (path: string): Promise<arc.Arc> =>
   await createProgramFrom(programText(path));
 
-const textOf = async (program: arc.Arc): Promise<string> => {
-  const { source } = await client.arcs.retrieve(program.key);
+const textOf = async (program: arc.Arc, reader = client): Promise<string> => {
+  const { source } = await reader.arcs.retrieve(program.key);
   if (source.mode !== "text") throw new Error("expected a program written as text");
   return source.text.raw;
 };
@@ -516,7 +519,7 @@ describe("folder impact dialog", () => {
       expect(ungroup.className).not.toContain(WARNS);
       fireEvent.click(ungroup);
       await expectFolderGone(folder);
-      expect(await shownBy(holder)).toBe(deleted.key);
+      expect(await shownBy(holder, createTestClient())).toBe(deleted.key);
     });
 
     it("should list and edit a program that names a channel of the group", async () => {
@@ -530,7 +533,9 @@ describe("folder impact dialog", () => {
       await within(edited).findByText(program.name);
       fireEvent.click(await findEnabled("Ungroup"));
       await expectFolderGone(folder);
-      expect(await textOf(program)).toBe(programText(pathOf(parent.name, ch.name)));
+      await waitFor(async () =>
+        expect(await textOf(program)).toBe(programText(pathOf(parent.name, ch.name))),
+      );
     });
 
     it("should list the records that show a moved channel in place of a deleted one", async () => {
@@ -548,7 +553,7 @@ describe("folder impact dialog", () => {
       expect(replaced.textContent).toContain(pathOf(parent.name, name));
       fireEvent.click(await findEnabled("Ungroup"));
       await expectFolderGone(folder);
-      expect(await shownBy(holder)).toBe(moved.key);
+      await waitFor(async () => expect(await shownBy(holder)).toBe(moved.key));
     });
   });
 
@@ -601,7 +606,11 @@ describe("folder impact dialog", () => {
       await findDialog(`Rename group ${other} to ${name}`);
       fireEvent.click(await findEnabled("Rename"));
       await waitFor(async () => expect(await nameOf(folder)).toBe(name));
-      expect(await textOf(program)).toBe(programText(pathOf(top.name, name, ch.name)));
+      await waitFor(async () =>
+        expect(await textOf(program)).toBe(
+          programText(pathOf(top.name, name, ch.name)),
+        ),
+      );
     });
 
     it("should fail the plan with Try again when the read of the current names cannot reach the Core", async () => {
@@ -679,7 +688,7 @@ describe("folder impact dialog", () => {
       expect(rename.className).not.toContain(WARNS);
       fireEvent.click(rename);
       await waitFor(async () => expect(await nameOf(folder)).toBe(name));
-      expect(await textOf(program)).toBe(text);
+      expect(await textOf(program, createTestClient())).toBe(text);
     });
 
     it("should edit a program that names a channel of a folder without its group", async () => {
@@ -709,7 +718,11 @@ describe("folder impact dialog", () => {
       await within(edits).findByText(program.name);
       fireEvent.click(await findEnabled("Rename"));
       await waitFor(async () => expect(await nameOf(folder)).toBe(name));
-      expect(await textOf(program)).toBe(programText(pathOf(top.name, name, ch.name)));
+      await waitFor(async () =>
+        expect(await textOf(program)).toBe(
+          programText(pathOf(top.name, name, ch.name)),
+        ),
+      );
     });
 
     it("should edit a program whose text does not parse, with a note", async () => {
@@ -727,7 +740,9 @@ describe("folder impact dialog", () => {
       expect(screen.getByText("Text has errors")).toBeTruthy();
       fireEvent.click(await findEnabled("Rename"));
       await waitFor(async () => expect(await nameOf(folder)).toBe(name));
-      expect(await textOf(program)).toBe(broken(pathOf(top.name, name, ch.name)));
+      await waitFor(async () =>
+        expect(await textOf(program)).toBe(broken(pathOf(top.name, name, ch.name))),
+      );
     });
   });
 
@@ -1007,7 +1022,7 @@ describe("folder impact dialog", () => {
       await waitFor(() => expect(reconnect).toHaveProperty("checked", false));
       fireEvent.click(await findEnabled("Move"));
       await waitFor(async () => expect(await channelKeysIn(to)).toContain(moved.key));
-      expect(await shownBy(holder)).toBe(deleted.key);
+      expect(await shownBy(holder, createTestClient())).toBe(deleted.key);
     });
 
     it("should keep every table on the deleted channel when the user clears Reconnect all", async () => {
@@ -1033,7 +1048,9 @@ describe("folder impact dialog", () => {
         ).toHaveProperty("checked", false);
       fireEvent.click(await findEnabled("Move"));
       await waitFor(async () => expect(await channelKeysIn(to)).toContain(moved.key));
-      for (const holder of holders) expect(await shownBy(holder)).toBe(deleted.key);
+      const reader = createTestClient();
+      for (const holder of holders)
+        expect(await shownBy(holder, reader)).toBe(deleted.key);
     });
   });
 

@@ -131,8 +131,11 @@ const findEnabled = async (verb: string): Promise<HTMLButtonElement> => {
   return button;
 };
 
-const expectFolderKept = async (folder: group.Group): Promise<void> =>
-  expect((await client.groups.retrieve({ key: folder.key })).key).toBe(folder.key);
+/** Expects that the Core still holds folder. The cache of client can be behind. */
+const expectFolderKept = async (folder: group.Group): Promise<void> => {
+  const { key } = await createTestClient().groups.retrieve({ key: folder.key });
+  expect(key).toBe(folder.key);
+};
 
 describe("folder impact dialog cancel checks", () => {
   it("should keep an empty folder delete open on Escape once its apply is sent", async () => {
@@ -237,7 +240,7 @@ describe("folder impact dialog cancel checks", () => {
     await waitFor(() => expect(document.querySelector("dialog")).toBeNull());
     await nextFrame();
     expect(applySpy).not.toHaveBeenCalled();
-    expect((await client.groups.retrieve({ key: folder.key })).key).toBe(folder.key);
+    await expectFolderKept(folder);
   });
 });
 

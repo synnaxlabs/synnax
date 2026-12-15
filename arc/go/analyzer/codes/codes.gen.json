@@ -23,6 +23,12 @@
     "problem": "Only possible when the flag for channel names with dashes is on. Then `a-b` is a channel name, so a subtraction needs a space on each side of the `-`.",
     "example": "func f(a f64, b f64) f64 {\n    return a -b\n}"
   },
+  "E1004": {
+    "severity": "error",
+    "message": "space before '('",
+    "problem": "A name has a space before its `(`, or a declaration has a new line there. The `(` of a call or of a declaration must touch the name.",
+    "example": "func greet (text str) str {\n    return text\n}"
+  },
   "E2000": {
     "severity": "error",
     "message": "division by zero",
