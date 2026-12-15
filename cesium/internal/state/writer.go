@@ -1376,6 +1376,7 @@ func (w *Writer) extends(s Stretch) bool {
 type continueRequest struct {
 	w         *Writer
 	first     telem.TimeStamp
+	samples   int64
 	stretch   Stretch
 	continues bool
 }
@@ -1383,8 +1384,11 @@ type continueRequest struct {
 func (r *continueRequest) fail(err error) { r.w.done <- err }
 
 func (r *continueRequest) run(s *State) {
-	r.stretch = s.core.stretches[r.w.cfg.Clock]
+	kept := s.core.stretches[r.w.cfg.Clock]
 	delete(s.core.stretches, r.w.cfg.Clock)
+	if uint64(kept.Next)+uint64(r.samples) <= math.MaxUint32 {
+		r.stretch = kept
+	}
 	gap := r.stretch.Last + 1
 	r.continues = r.stretch.continues(r.first) && r.w.extends(r.stretch) &&
 		s.free(r.w, gap, r.first-1)
@@ -1421,15 +1425,14 @@ func (s *State) free(w *Writer, first, last telem.TimeStamp) bool {
 	return true
 }
 
-// Continue returns the stretch that the clock of w kept, or a zero Stretch, and true
-// when a session whose first stamp is first goes on with it: first comes less than 1.5
-// steps after its last stamp, w holds the open segment of its clock whose last pointer
-// ends the stretch, and no stored pointer of a key of w, and no claim of another writer
-// or of a delete, lies between them. The claims of w then start right after that last
-// stamp. The clock keeps no stretch until the next CloseKeeping, so only the session
-// right after a clean one goes on.
-func (w *Writer) Continue(first telem.TimeStamp) (Stretch, bool, error) {
-	r := &continueRequest{w: w, first: first}
+// Continue returns the stretch the clock of w kept, or a zero Stretch if it kept none
+// or the first write of n samples does not fit. It returns true when first comes less
+// than 1.5 steps after its last stamp, w holds the open segment of its clock whose last
+// pointer ends the stretch, and no stored pointer of a key of w or claim of another
+// writer or of a delete lies between them. The claims of w then start right after that
+// last stamp. The clock keeps no stretch until the next CloseKeeping.
+func (w *Writer) Continue(first telem.TimeStamp, n int64) (Stretch, bool, error) {
+	r := &continueRequest{w: w, first: first, samples: n}
 	if err := w.call(r); err != nil {
 		return Stretch{}, false, err
 	}

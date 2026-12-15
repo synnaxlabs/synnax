@@ -362,7 +362,7 @@ var _ = Describe("Writer stretches on the pointer log", func() {
 			expectNew(of, second(13), second(14))
 		})
 
-	It("Should take a new number after a session that ended its stretch", func(
+	It("Should take a new number and step when the writer ends its stretch", func(
 		ctx SpecContext,
 	) {
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
@@ -372,13 +372,13 @@ var _ = Describe("Writer stretches on the pointer log", func() {
 		}))
 		write(ctx, w, second(10), second(11))
 		Expect(w.EndDomain(ctx, nil)).To(BeFalse())
-		write(ctx, w, second(12), second(13))
+		write(ctx, w, second(12), second(22))
 		MustSucceed2(w.Commit(ctx, nil))
 		Expect(w.Close()).To(Succeed())
-		session(ctx, second(14))
+		session(ctx, second(32))
 		of := alignments(ctx)
 		expectNew(of, second(11), second(12))
-		Expect(of[second(14)]).To(Equal(of[second(12)].AddSamples(2)))
+		Expect(of[second(32)]).To(Equal(of[second(12)].AddSamples(2)))
 	})
 
 	It("Should go on with no stretch whose last pointer the session cannot extend, so "+

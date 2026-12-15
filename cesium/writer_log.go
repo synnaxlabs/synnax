@@ -549,10 +549,9 @@ func (w *logWriter) stretch(
 	skip func(ChannelKey) bool,
 ) (bool, error) {
 	if w.number != 0 && uint64(w.next)+uint64(n) > math.MaxUint32 {
-		if _, refused, err := w.commit(ctx, skip); err != nil || refused {
+		if refused, err := w.endStretch(ctx, skip); err != nil || refused {
 			return refused, err
 		}
-		w.number = 0
 	}
 	if w.number != 0 {
 		return false, nil
@@ -565,12 +564,12 @@ func (w *logWriter) stretch(
 	}
 	if w.fresh {
 		w.fresh = false
-		kept, continues, err := w.st.Continue(first)
+		kept, continues, err := w.st.Continue(first, n)
 		if err != nil {
 			return false, err
 		}
 		w.follow(kept, continues, first)
-		if continues && uint64(kept.Next)+uint64(n) <= math.MaxUint32 {
+		if continues {
 			w.number, w.next, w.since = kept.Number, kept.Next, kept.Last+1
 			return false, nil
 		}
@@ -1362,7 +1361,7 @@ func (w *logWriter) dropKept() error {
 		return nil
 	}
 	w.fresh = false
-	_, _, err := w.st.Continue(0)
+	_, _, err := w.st.Continue(0, 0)
 	return err
 }
 
