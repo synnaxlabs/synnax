@@ -167,6 +167,29 @@ describe("HTTP server", async () => {
   });
 
   describe("dispatch", () => {
+    it("should set and clear the port of the address in both sessions", async () => {
+      const s = await create();
+      await other.http.servers.retrieve({ key: s.key });
+      await waitForStreamLive(other.connection);
+      const local = client.http.servers.watch(s.key);
+      const remote = other.http.servers.watch(s.key);
+      const setPort = async (port: number | null | undefined): Promise<void> => {
+        await client.http.servers.dispatch(
+          s.key,
+          http.server.set({ path: ["address", "port"], value: port }),
+        );
+        const expected = { host: s.address.host, port: port ?? undefined };
+        expect(expectLive(local.getCached()).address).toEqual(expected);
+        await expect
+          .poll(() => expectLive(remote.getCached()).address)
+          .toEqual(expected);
+      };
+      await setPort(8443);
+      await setPort(undefined);
+      await setPort(9443);
+      await setPort(null);
+    });
+
     it("should keep edits to different fields from separate dispatches", async () => {
       const s = await create();
       await client.http.servers.dispatch(

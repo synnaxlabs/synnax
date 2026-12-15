@@ -27,7 +27,7 @@ const documentZ = z.object({
   rack: rack.keyZ,
   name: z.string(),
   transport: tls.transportZ,
-  address: net.addressZ,
+  address: net.addressZ.extend({ port: zod.nullToUndefined(z.number()) }),
   path: http.pathZ,
   query: http.queryParamZ.array(),
   auth: httpAuth.authZ,

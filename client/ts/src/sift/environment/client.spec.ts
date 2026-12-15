@@ -227,6 +227,29 @@ describe("Sift environment", async () => {
       await expect.poll(apiKeyOf).toBe(apiKey.key);
     });
 
+    it("should set and clear the port of the address in both sessions", async () => {
+      const e = await create();
+      await other.sift.environments.retrieve({ key: e.key });
+      await waitForStreamLive(other.connection);
+      const local = client.sift.environments.watch(e.key);
+      const remote = other.sift.environments.watch(e.key);
+      const setPort = async (port: number | null | undefined): Promise<void> => {
+        await client.sift.environments.dispatch(
+          e.key,
+          sift.environment.set({ path: ["address", "port"], value: port }),
+        );
+        const expected = { host: e.address.host, port: port ?? undefined };
+        expect(expectLive(local.getCached()).address).toEqual(expected);
+        await expect
+          .poll(() => expectLive(remote.getCached()).address)
+          .toEqual(expected);
+      };
+      await setPort(8443);
+      await setPort(undefined);
+      await setPort(9443);
+      await setPort(null);
+    });
+
     it("should throw a ValidationError for an invalid result", async () => {
       const e = await create();
       await expect(
