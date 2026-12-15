@@ -160,11 +160,11 @@ var _ = Describe("Service", func() {
 			"Should convert the loop mode of a v1 config to a performance level",
 			func(ctx SpecContext) {
 				data := MustSucceed(
-					svc.Config.Normalize(ctx, db, 1, msgpack.EncodedJSON{
+					MustSucceed(svc.Config.Decode(ctx, 1, msgpack.EncodedJSON{
 						"arc_key":        arcKey.String(),
 						"execution_mode": "BUSY_WAIT",
 						"rt_priority":    80,
-					}),
+					})).Normalize(ctx, db),
 				)
 				Expect(data).To(HaveKeyWithValue("performance", "high"))
 				Expect(data).ToNot(HaveKey("execution_mode"))
@@ -174,14 +174,14 @@ var _ = Describe("Service", func() {
 		It("Should decode a current config without rewriting it", func(
 			ctx SpecContext,
 		) {
-			data := MustSucceed(svc.Config.Normalize(ctx, db,
+			data := MustSucceed(MustSucceed(svc.Config.Decode(ctx,
 				versions.Latest,
 				msgpack.EncodedJSON{
 					"arc_key":        arcKey.String(),
 					"performance":    "low",
 					"execution_mode": "BUSY_WAIT",
 				},
-			))
+			)).Normalize(ctx, db))
 			Expect(data).To(HaveKeyWithValue("performance", "low"))
 			Expect(data).ToNot(HaveKey("execution_mode"))
 		})

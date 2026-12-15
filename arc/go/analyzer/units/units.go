@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package units checks the physical units of Arc values. It rejects operations on
+// incompatible dimensions and gives the scale factor between two units.
 package units
 
 import (
@@ -56,7 +58,6 @@ func ValidateBinaryOp[AST antlr.ParserRuleContext](
 		))
 		return false
 	}
-	// Check magnitude safety for additive operations (precision loss warning)
 	if op == "+" || op == "-" {
 		checkAdditiveScaleSafety(ctx, left, right)
 	}

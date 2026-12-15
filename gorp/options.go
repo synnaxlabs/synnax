@@ -10,6 +10,8 @@
 package gorp
 
 import (
+	"time"
+
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/x/encoding"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -19,9 +21,8 @@ import (
 
 type Option func(o *options)
 
-// WithCodec sets the encoder (and decoder) used to serialize entries. It's
-// important to note that reading data encoded in a different format may cause
-// undefined behavior.
+// WithCodec sets the encoder (and decoder) used to serialize entries. Reading data
+// encoded in a different format may cause undefined behavior.
 func WithCodec(codec encoding.Codec) Option {
 	return func(opts *options) { opts.Codec = codec }
 }
@@ -31,6 +32,13 @@ func WithCodec(codec encoding.Codec) Option {
 // it changes anything. The default is 1 << 20.
 func WithMaxDeleteSize(n int) Option {
 	return func(opts *options) { opts.MaxDeleteSize = n }
+}
+
+// WithWaitWarning sets the wait past which OpenTx and WithSnapshot warn about the lock,
+// a commit warns about its delivery, and OpenTable warns about DB.Run. d must not be
+// negative. Zero keeps the default of 500 ms.
+func WithWaitWarning(d time.Duration) Option {
+	return func(opts *options) { opts.WaitWarning = d }
 }
 
 // WithInstrumentation sets the instrumentation that the DB logs to.
@@ -45,6 +53,8 @@ type options struct {
 	encoding.Codec
 	// MaxDeleteSize is the most entries that one Delete or Retarget may change.
 	MaxDeleteSize int
+	// WaitWarning is the wait past which the DB warns.
+	WaitWarning time.Duration
 	// Instrumentation is where the DB logs.
 	Instrumentation alamos.Instrumentation
 }
@@ -53,6 +63,7 @@ func defaultOptions() options {
 	return options{
 		Codec:         encoding.NewDecodeFallbackCodec(orc.Codec, msgpack.Codec),
 		MaxDeleteSize: 1 << 20,
+		WaitWarning:   500 * time.Millisecond,
 	}
 }
 
@@ -68,5 +79,6 @@ func overrideOptions(o options) options {
 	def := defaultOptions()
 	o.Codec = override.Nil(def.Codec, o.Codec)
 	o.MaxDeleteSize = override.Numeric(def.MaxDeleteSize, o.MaxDeleteSize)
+	o.WaitWarning = override.Numeric(def.WaitWarning, o.WaitWarning)
 	return o
 }

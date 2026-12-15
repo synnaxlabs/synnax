@@ -20,7 +20,6 @@ import synnax as sy
 from console.base import ResourceClient
 from console.channels import ChannelClient
 from console.layout import LayoutClient
-from console.notifications import click_past
 from console.page import ConsolePage, PageType, page_label
 from console.plot import Plot
 from console.project import ProjectClient
@@ -210,8 +209,8 @@ class PagesClient(ResourceClient):
         add_btn.wait_for(state="visible", timeout=5000)
         add_btn.dispatch_event("click")
         layout_selector = self.layout.page.locator(".console-layout-selector__frame")
-        # Retry once if the layout selector doesn't appear — on Windows CI
-        # the first dispatch can race with notification rendering.
+        # Retry once if the layout selector doesn't appear — on Windows CI the first
+        # dispatch can race with notification rendering.
         try:
             layout_selector.wait_for(state="visible", timeout=5000)
         except PlaywrightTimeoutError:
@@ -408,10 +407,7 @@ class PagesClient(ResourceClient):
         :param name: Name of the page to delete.
         """
         page_item = self._find(name)
-        self.ctx_menu.action(page_item, "Delete")
-        delete_btn = self.layout.page.get_by_role("button", name="Delete", exact=True)
-        delete_btn.wait_for(state="visible", timeout=5000)
-        click_past(delete_btn)
+        self.layout.delete_with_confirmation(page_item)
         self.wait_for_removed(name)
         self.layout.close_left_toolbar()
 
@@ -473,11 +469,7 @@ class PagesClient(ResourceClient):
         self.layout.close_left_toolbar()
 
     def _delete_item(self, page_item: Locator, name: str, remaining: list[str]) -> None:
-        self.ctx_menu.action(page_item, "Delete")
-        delete_btn = self.layout.page.get_by_role("button", name="Delete", exact=True)
-        delete_btn.wait_for(state="visible", timeout=5000)
-        delete_btn.click(timeout=5000)
-        delete_btn.wait_for(state="hidden", timeout=5000)
+        self.layout.delete_with_confirmation(page_item)
         remaining.remove(name)
 
     def _walk_and_delete(self, remaining: list[str], visited: set[str]) -> None:
@@ -549,12 +541,9 @@ class PagesClient(ResourceClient):
         page_item = self._find(name)
         self.ctx_menu.open_on(page_item)
 
-        with self.layout.page.expect_download(timeout=5000) as download_info:
-            self.ctx_menu.click_option("Export")
-
-        download = download_info.value
-        save_path = str(self.layout.results_dir / f"{name}_export.json")
-        download.save_as(save_path)
+        save_path = self.layout.download(
+            lambda: self.ctx_menu.click_option("Export"), f"{name}_export.json"
+        )
         self.layout.close_left_toolbar()
 
         return read_json_object(save_path)
@@ -607,36 +596,3 @@ class PagesClient(ResourceClient):
                 f"Import failure notification does not mention {error_text!r}"
             )
         self.notifications.close_all()
-
-    def duplicate(self, name: str, new_name: str) -> None:
-        """Duplicate a page via context menu.
-
-        :param name: Name of the page to duplicate.
-        :param new_name: Name for the duplicate.
-        """
-        self.expand_active()
-        page_item = self.get(name)
-        page_item.wait_for(state="visible", timeout=5000)
-        self.ctx_menu.action(page_item, "Duplicate")
-
-        self.layout.select_all_and_type(new_name)
-        self.layout.press_enter()
-        self.get(new_name).wait_for(state="visible", timeout=5000)
-        self.layout.close_left_toolbar()
-
-    def duplicate_many(self, names: list[str]) -> None:
-        """Duplicate multiple pages via context menu.
-
-        Each duplicate gets a " (copy)" suffix automatically.
-
-        :param names: List of page names to duplicate.
-        """
-        if not names:
-            return
-        self.expand_active()
-        last = self.layout.ctrl_select_items(names, get_item_fn=self.get)
-        self.ctx_menu.action(last, "Duplicate")
-        for name in names:
-            copy_name = f"{name} (copy)"
-            self.get(copy_name).wait_for(state="visible", timeout=5000)
-        self.layout.close_left_toolbar()

@@ -27,8 +27,8 @@ import (
 
 // device is an entry that names one certificate.
 type device struct {
-	Key         string          `json:"key"         msgpack:"key"`
-	Certificate certificate.Key `json:"certificate" msgpack:"certificate"`
+	Key         string          `json:"key"`
+	Certificate certificate.Key `json:"certificate"`
 }
 
 func (d device) GorpKey() string { return d.Key }

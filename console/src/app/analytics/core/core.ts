@@ -10,6 +10,33 @@
 import { Embedded } from "@/feature/embedded";
 import type { Analytics } from "@/platform/analytics";
 
+/** The modules of the Core's own code. */
+const SYNNAX = "github.com/synnaxlabs/";
+
+/**
+ * Reports what crashed the Core to error tracking. Crashes group by the first call in
+ * Synnax code, so the same bug reached from different call sites is one issue. A crash
+ * with no Synnax call groups by its message.
+ */
+const reportCrash = (
+  sink: Analytics.Sink,
+  message: string,
+  calls: Omit<Analytics.Frame, "inApp">[],
+): void => {
+  const error = new Error(message);
+  error.name = "CoreCrash";
+  const goStack = calls.map((call) => ({
+    ...call,
+    inApp: call.function.startsWith(SYNNAX),
+  }));
+  const site = goStack.find(({ inApp }) => inApp);
+  sink.exception({
+    error,
+    goStack,
+    fingerprint: site == null ? undefined : `core-crashed:${site.function}`,
+  });
+};
+
 /**
  * Reports what the embedded Core does. The counts in the history decide what is new, so
  * the first read reports a Core that was already up before this window loaded, and a
@@ -30,12 +57,15 @@ export const follow = async (sink: Analytics.Sink): Promise<void> => {
       }
       if (history.exits > exits) {
         exits = history.exits;
-        if (lastExit != null)
+        if (lastExit != null) {
           sink.capture("core_exited", {
             reason: lastExit.reason,
             uptime_seconds: lastExit.uptimeSeconds,
             exit_code: lastExit.exitCode,
           });
+          if (lastExit.reason === "crashed")
+            reportCrash(sink, lastExit.message, lastExit.frames);
+        }
       }
       if (history.readies > readies && history.timeToReadyMs != null) {
         readies = history.readies;

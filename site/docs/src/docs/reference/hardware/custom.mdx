@@ -46,7 +46,8 @@ pip install synnax pyserial
 
   <Fragment slot="typescript">
 
-Node.js 22.12 or later. The scripts use top-level await, so make an ES module project:
+Node.js 22.20, 24.5, 26, or later. The scripts use top-level await, so make an ES module
+project:
 
 ```bash
 npm init -y
@@ -130,7 +131,7 @@ with client.open_writer(
             value = float(line)
         except ValueError:
             continue
-        writer.write({"arduino_time": sy.TimeStamp.now(), "arduino_value": value})
+        writer.write({"arduino_time": sy.Timestamp.now(), "arduino_value": value})
 ```
 
   </Fragment>
@@ -396,7 +397,7 @@ with client.open_streamer(["arduino_command"]) as streamer, client.open_writer(
             sample = {"arduino_state": int(state), "arduino_value": float(value)}
         except ValueError:
             continue
-        writer.write({"arduino_time": sy.TimeStamp.now(), **sample})
+        writer.write({"arduino_time": sy.Timestamp.now(), **sample})
 ```
 
 `streamer.read(timeout=0)` returns `None` at once when no command is waiting, so the
@@ -480,5 +481,10 @@ on when the Arduino reports the new state:
   id="client/resources/build-device-driver/console-setup"
   label="A schematic switch shows the state that the Arduino reports"
 />
+
+To reject a command, keep writing the current state to `arduino_state`. The last command
+and the state then disagree, so the next click asks which command to send. The schematic
+knows the last command only while it stays open: after a reload, a click sends the
+command opposite to the state.
 
 To plot `arduino_value`, add it to a line plot, as in the first section.

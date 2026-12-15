@@ -9,10 +9,18 @@
 
 import type { schematic } from "@synnaxlabs/client";
 import { useCombinedRefs } from "@synnaxlabs/lyra/hooks";
-import type { CrudeTimeSpan } from "@synnaxlabs/x";
-import type { ReactElement } from "react";
+import {
+  type CrudeTimeSpan,
+  dimensions,
+  direction,
+  location,
+  type xy,
+} from "@synnaxlabs/x";
+import { type ReactElement, useRef } from "react";
 
 import { CSS } from "@/css";
+import { Keepout } from "@/schematic/keepout";
+import { paddingOf } from "@/schematic/node/common/custom/builtin";
 import { usePartClicks } from "@/schematic/node/common/custom/clicks";
 import { moves, type Reading } from "@/schematic/node/common/custom/motion";
 import { useMotionContext } from "@/schematic/node/common/custom/MotionProvider";
@@ -34,7 +42,7 @@ export interface DrawingProps extends Primitive.SVGBasedProps {
    * Marks a drawing that ships with Pluto. Its markup mounts without the sanitizer, and
    * shapes with no stroke of their own take the symbol color.
    */
-  builtIn?: boolean;
+  builtin?: boolean;
   /** paints are the paints of the spec's looks, from usePaints. */
   paints?: Paint[];
   /**
@@ -47,11 +55,146 @@ export interface DrawingProps extends Primitive.SVGBasedProps {
    * to each new fraction.
    */
   motionDisabled?: boolean;
+  /**
+   * still draws the drawing as drawn and moves none of its parts, as a thumbnail does.
+   * A still drawing needs no MotionProvider.
+   */
+  still?: boolean;
   /** partClicks holds what a click on each part does, by part key. */
   partClicks?: Record<string, () => void>;
   /** onClickDelay is how long a press on a part lasts before its click runs. */
   onClickDelay?: CrudeTimeSpan;
+  /**
+   * mirrored draws the symbol and its handles flipped across its vertical axis, before
+   * its orientation turns it. Text in the drawing stays readable.
+   */
+  mirrored?: boolean;
+  /**
+   * frame is the box the symbol keeps when its drawing changes size, so the points
+   * where pipes meet the symbol stay where they were. Absent, the box is the drawing's.
+   */
+  frame?: Frame;
 }
+
+/** Frame is the box a symbol keeps, in the units of its drawing. */
+export interface Frame {
+  dimensions: dimensions.Dimensions;
+  /**
+   * anchor is the point of the drawing, as a share of its size, that stays at the same
+   * share of the frame. Absent, the drawing centers on the frame.
+   */
+  anchor?: xy.XY;
+}
+
+const CENTER: xy.XY = { x: 0.5, y: 0.5 };
+
+// The size of a drawing's frame, and where the drawing sits in it, in pixels.
+const FRAME_WIDTH = CSS.variable("custom-drawing-frame-width");
+const FRAME_HEIGHT = CSS.variable("custom-drawing-frame-height");
+const FRAME_X = CSS.variable("custom-drawing-frame-x");
+const FRAME_Y = CSS.variable("custom-drawing-frame-y");
+
+/** Placement is where a drawing sits in its frame, in pixels, as a symbol shows it. */
+export interface Placement {
+  /** frame is the size of the frame. */
+  frame: dimensions.Dimensions;
+  /** padded passes presses outside the body through to the canvas while editing. */
+  padded?: boolean;
+  /** effects keeps the labels clear of a drawing's light, field or sound. */
+  effects?: boolean;
+  /** inset is how far the drawing sits inside the frame on each side. */
+  inset: Record<location.Outer, number>;
+}
+
+export interface PlaceInFrameParams extends Pick<
+  DrawingProps,
+  "spec" | "frame" | "scale" | "orientation" | "mirrored"
+> {}
+
+// place returns where a drawing of size dims, in its units, at the scale its spec sets,
+// sits in frame. It takes no spec, which a node copies on each render, so a drawing
+// measures its markup once.
+const place = (
+  dims: dimensions.Dimensions,
+  specScale: number | undefined,
+  {
+    frame,
+    scale = 1,
+    orientation = "left",
+    mirrored = false,
+  }: Omit<PlaceInFrameParams, "spec">,
+): Placement | null => {
+  if (frame == null || dimensions.equals(frame.dimensions, dims)) return null;
+  // Primitive.SVG shows a drawing at its spec's scale times the node's.
+  const px = Primitive.resolveScale(specScale) * Primitive.resolveScale(scale);
+  const turned = direction.construct(orientation) === "y";
+  const toPx = (d: dimensions.Dimensions): dimensions.Dimensions =>
+    dimensions.scale(turned ? dimensions.swap(d) : d, px);
+  const [box, drawn] = [toPx(frame.dimensions), toPx(dims)];
+  const anchor = frame.anchor ?? CENTER;
+  // The anchor turns with the drawing, as each handle does.
+  const at = Handle.adjust(
+    anchor.y * 100,
+    (mirrored ? 1 - anchor.x : anchor.x) * 100,
+    orientation,
+  );
+  const left = (at.left / 100) * (box.width - drawn.width);
+  const top = (at.top / 100) * (box.height - drawn.height);
+  return {
+    frame: box,
+    inset: {
+      left,
+      top,
+      right: box.width - drawn.width - left,
+      bottom: box.height - drawn.height - top,
+    },
+  };
+};
+
+/**
+ * placeInFrame returns where the drawing of spec sits in its frame, as a symbol at
+ * scale, orientation, and mirrored shows it. It returns null when the drawing fills its
+ * box or its markup does not parse.
+ */
+export const placeInFrame = ({
+  spec,
+  ...rest
+}: PlaceInFrameParams): Placement | null => {
+  if (rest.frame == null) return null;
+  const dims = Region.measure(spec.drawing.markup);
+  return dims == null ? null : place(dims, spec.scale, rest);
+};
+
+/** bodyInFrame places edit controls around the body, excluding the space a symbol
+ * keeps in its drawing to center its pipe. */
+export const bodyInFrame = ({
+  spec,
+  frame,
+  scale,
+  orientation = "left",
+  mirrored,
+}: PlaceInFrameParams): Placement | null => {
+  const padding = paddingOf(spec);
+  if (padding == null)
+    return placeInFrame({ spec, frame, scale, orientation, mirrored });
+  const dims = Region.measure(spec.drawing.markup);
+  if (dims == null) return null;
+  const placed = place(dims, spec.scale, { frame, scale, orientation, mirrored });
+  const px = Primitive.resolveScale(spec.scale) * Primitive.resolveScale(scale);
+  const inset = placed?.inset ?? { top: 0, right: 0, bottom: 0, left: 0 };
+  for (const side of location.OUTER_LOCATIONS) {
+    const edge =
+      mirrored && direction.construct(side) === "x" ? location.swap(side) : side;
+    inset[Handle.smart(edge, orientation)] += padding[side] * px;
+  }
+  const turned = direction.construct(orientation) === "y";
+  return {
+    frame: placed?.frame ?? dimensions.scale(turned ? dimensions.swap(dims) : dims, px),
+    padded: padding.keepFrame !== true,
+    effects: padding.effects,
+    inset,
+  };
+};
 
 const NO_READINGS: Record<string, Reading> = {};
 const NO_CLICKS: Record<string, () => void> = {};
@@ -59,58 +202,108 @@ const NO_CLICKS: Record<string, () => void> = {};
 /**
  * Draws a custom symbol and its handles from a spec, inside a Primitive.Div or a
  * Toggle.Button. It draws nothing when the markup does not parse. A spec whose looks
- * move needs a MotionProvider above the drawing.
+ * move needs a MotionProvider above the drawing, unless it draws still.
  */
 export const Drawing = ({
   spec,
   paints,
-  builtIn = false,
+  builtin = false,
   orientation = "left",
   scale = 1,
   strokeColor,
   readings = NO_READINGS,
   motionDisabled = false,
+  still = false,
   partClicks = NO_CLICKS,
   onClickDelay,
+  mirrored = false,
+  frame,
 }: DrawingProps): ReactElement | null => {
   const context = useMotionContext();
-  if (context == null && spec.looks.some(moves))
+  if (context == null && !still && spec.looks.some(moves))
     throw new Error("Custom.Drawing draws motion only inside a Custom.MotionProvider");
   const motion =
-    context == null ? undefined : { ...context, readings, disabled: motionDisabled };
-  const setDrawing = useRender({ spec, paints, strokeColor, builtIn, motion });
+    context == null || still
+      ? undefined
+      : { ...context, readings, disabled: motionDisabled };
+  const setDrawing = useRender({
+    spec,
+    paints,
+    strokeColor,
+    builtin,
+    motion,
+    mirrored,
+  });
   const { ref, ...parts } = usePartClicks({
     spec,
     clicks: partClicks,
     delay: onClickDelay,
   });
-  const hostRef = useCombinedRefs(setDrawing, ref);
+  const groupRef = useRef<SVGGElement>(null);
+  const hostRef = useCombinedRefs(setDrawing, ref, groupRef);
+  // A drawing sized to its pipe can spill over its node, and lines keep clear of it.
+  Keepout.useRemeasure(groupRef, frame == null ? null : spec);
   const dims = Region.measure(spec.drawing.markup);
   if (dims == null) return null;
+  const placed = place(dims, spec.scale, { frame, scale, orientation, mirrored });
   // Primitive.SVG shrinks built-in drawings by BASE_SCALE. A spec sets its own scale.
   const svgScale =
     (Primitive.resolveScale(spec.scale) * Primitive.resolveScale(scale)) /
     Primitive.BASE_SCALE;
+  const box = frame?.dimensions ?? dims;
+  const anchor = frame?.anchor ?? CENTER;
+  // A handle sits at the same point of the drawing, measured from the frame.
+  const placeHandle = ({ x, y }: xy.XY): xy.XY => ({
+    x: (x * dims.width + anchor.x * (box.width - dims.width)) / box.width,
+    y: (y * dims.height + anchor.y * (box.height - dims.height)) / box.height,
+  });
+  const svg = (
+    <Primitive.SVG
+      dimensions={dims}
+      orientation={orientation}
+      scale={svgScale}
+      strokeColor={strokeColor}
+      className={CSS.cls(DRAWING_CLASS, !builtin && CSS.B("custom-drawing"))}
+    >
+      <g transform={mirrored ? `translate(${dims.width} 0) scale(-1 1)` : undefined}>
+        <g ref={hostRef} {...parts} />
+      </g>
+    </Primitive.SVG>
+  );
   return (
     <>
-      <Primitive.SVG
-        dimensions={dims}
-        orientation={orientation}
-        scale={svgScale}
-        strokeColor={strokeColor}
-        className={CSS.cls(DRAWING_CLASS, !builtIn && CSS.B("custom-drawing"))}
-      >
-        <g ref={hostRef} {...parts} />
-      </Primitive.SVG>
+      {placed != null ? (
+        <div
+          className={CSS.BE("custom-drawing", "frame")}
+          style={{
+            [FRAME_WIDTH]: `${placed.frame.width}px`,
+            [FRAME_HEIGHT]: `${placed.frame.height}px`,
+            [FRAME_X]: `${placed.inset.left}px`,
+            [FRAME_Y]: `${placed.inset.top}px`,
+          }}
+        >
+          {svg}
+        </div>
+      ) : (
+        svg
+      )}
       <Handle.Boundary orientation={orientation}>
         {spec.handles.map((handle) => (
           <Handle.Handle
             key={handle.key}
             id={handle.key}
-            location={handle.orientation}
+            location={
+              mirrored && direction.construct(handle.orientation) === "x"
+                ? location.swap(handle.orientation)
+                : handle.orientation
+            }
             orientation={orientation}
-            left={handle.position.x * 100}
-            top={handle.position.y * 100}
+            left={
+              (mirrored
+                ? 1 - placeHandle(handle.position).x
+                : placeHandle(handle.position).x) * 100
+            }
+            top={placeHandle(handle.position).y * 100}
           />
         ))}
       </Handle.Boundary>

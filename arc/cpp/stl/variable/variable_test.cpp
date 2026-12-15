@@ -20,36 +20,14 @@
 #include "arc/cpp/ir/ir.h"
 #include "arc/cpp/runtime/errors/errors.h"
 #include "arc/cpp/runtime/state/state.h"
+#include "arc/cpp/runtime/testutil/stamps.h"
+#include "arc/cpp/stl/testutil/testutil.h"
 #include "arc/cpp/stl/variable/variable.h"
 
 namespace arc::stl::variable {
 
-/// @brief builds a param with the given name, type, and configured value.
-static types::Param
-param(std::string name, const types::Kind kind, x::json::json value = nullptr) {
-    types::Param p;
-    p.name = std::move(name);
-    p.type.kind = kind;
-    p.value = std::move(value);
-    return p;
-}
-
-/// @brief builds an IR node with the given key, type, inputs, and outputs.
-static ir::Node make_node(
-    std::string key,
-    std::string type,
-    const std::vector<types::Param> &inputs,
-    const std::vector<types::Param> &outputs
-) {
-    ir::Node n;
-    n.key = std::move(key);
-    n.type = std::move(type);
-    for (const auto &p: inputs)
-        n.inputs.push_back(p);
-    for (const auto &p: outputs)
-        n.outputs.push_back(p);
-    return n;
-}
+using testutil::make_node;
+using testutil::param;
 
 /// @brief builds a variable node "v" with a value-carrying param and a feeder
 /// node "f" edged into its second param.
@@ -131,15 +109,11 @@ static ir::IR sole_derivation_ir() {
 /// out, so a Program must stay put for the test's duration.
 class Program {
     ir::IR prog;
-    runtime::state::State state;
+    std::shared_ptr<runtime::state::State> state;
 
 public:
     explicit Program(ir::IR prog):
-        prog(std::move(prog)),
-        state(
-            runtime::state::Config{.ir = this->prog, .channels = {}},
-            runtime::errors::noop_handler
-        ) {}
+        prog(std::move(prog)), state(testutil::open_state(this->prog)) {}
 
     Program(const Program &) = delete;
     Program &operator=(const Program &) = delete;
@@ -147,22 +121,43 @@ public:
     [[nodiscard]] const ir::IR &ir() const { return this->prog; }
 
     runtime::state::Node node(const std::string &key) {
-        return ASSERT_NIL_P(this->state.node(key));
+        return ASSERT_NIL_P(this->state->node(key));
+    }
+
+    /// @returns the node that a variable module creates from ir_node over "v".
+    std::pair<std::unique_ptr<runtime::node::Node>, x::errors::Error>
+    create(const ir::Node &ir_node) {
+        Module module;
+        return module.create(
+            runtime::node::Config(this->prog, ir_node, this->node("v"))
+        );
     }
 };
 
 /// @brief writes data and a second-precision timestamp to a node's first output.
 template<typename T>
 static void
-emit(const runtime::state::Node &n, T value, const x::telem::TimeStamp seconds) {
+emit(const runtime::state::Node &n, T value, const x::telem::Timestamp seconds) {
     *n.output(0) = x::telem::Series(std::vector<T>{std::move(value)});
     *n.output_time(0) = x::telem::Series(seconds);
     n.mark_fresh(0);
 }
 
+/// @brief writes one sample of data and one timestamp for each value to a node's
+/// first output.
+static void emit_all(
+    const runtime::state::Node &n,
+    const std::vector<int64_t> &values,
+    const std::vector<x::telem::Timestamp> &stamps
+) {
+    *n.output(0) = x::telem::Series(values);
+    *n.output_time(0) = x::telem::Series(stamps);
+    n.mark_fresh(0);
+}
+
 /// @brief returns a second-precision timestamp.
-static x::telem::TimeStamp seconds(const int64_t v) {
-    return x::telem::TimeStamp(v * x::telem::SECOND);
+static x::telem::Timestamp seconds(const int64_t v) {
+    return x::telem::Timestamp(v * x::telem::SECOND);
 }
 
 /// @brief returns a context recording the output ordinals a node marks changed.
@@ -171,21 +166,29 @@ static runtime::node::Context mark_context(std::vector<size_t> &marked) {
         .cycle = {.elapsed = x::telem::SECOND},
         .mark_changed = [&marked](const size_t i) { marked.push_back(i); },
         .report_error = [](const x::errors::Error &) {},
+        .reserve_stamps = runtime::testutil::reserve_stamps(),
     };
+}
+
+/// @brief expects one distinct, increasing timestamp for each sample of v's output.
+static void expect_a_stamp_per_sample(const runtime::state::Node &v) {
+    const auto &data = v.output(0);
+    const auto &time = v.output_time(0);
+    ASSERT_EQ(time->size(), data->size());
+    for (size_t i = 1; i < time->size(); i++)
+        EXPECT_GT(
+            time->at<x::telem::Timestamp>(static_cast<int>(i)),
+            time->at<x::telem::Timestamp>(static_cast<int>(i - 1))
+        );
 }
 
 /// @brief creates a node of the given type over "v" with a declared initial of 42.
 static std::unique_ptr<runtime::node::Node>
 make_register(Program &p, const std::string &node_type) {
-    Module module;
     auto
         ir_node = make_node("v", node_type, {param("value", types::Kind::I64, 42)}, {});
-    return ASSERT_NIL_P(
-        module.create(runtime::node::Config(p.ir(), ir_node, p.node("v")))
-    );
+    return ASSERT_NIL_P(p.create(ir_node));
 }
-
-// ----- NewSymbols -----
 
 class SymbolShapeTest : public ::testing::TestWithParam<std::string> {};
 
@@ -208,90 +211,52 @@ TEST(VariableSymbolsTest, HandlesExactlyTheTwoVariableSymbols) {
     EXPECT_FALSE(module.handles("constant"));
 }
 
-// ----- Create -----
-
 TEST(VariableModuleTest, ReturnsNotFoundForAnUnknownNodeType) {
     Program p(register_ir(types::Kind::I64, 42));
-    Module module;
     auto ir_node = make_node("v", "unknown", {}, {});
-    ASSERT_OCCURRED_AS_P(
-        module.create(runtime::node::Config(p.ir(), ir_node, p.node("v"))),
-        x::errors::NOT_FOUND
-    );
+    ASSERT_OCCURRED_AS_P(p.create(ir_node), x::errors::NOT_FOUND);
 }
 
 TEST(VariableModuleTest, CreatesANodeForAValueInitializedVariable) {
     Program p(register_ir(types::Kind::I64, 42));
-    Module module;
     auto
         ir_node = make_node("v", "variable", {param("value", types::Kind::I64, 1)}, {});
-    ASSERT_NE(
-        ASSERT_NIL_P(
-            module.create(runtime::node::Config(p.ir(), ir_node, p.node("v")))
-        ),
-        nullptr
-    );
+    ASSERT_NE(ASSERT_NIL_P(p.create(ir_node)), nullptr);
 }
 
 TEST(VariableModuleTest, CreatesANodeForAValueInitializedStatefulVariable) {
     Program p(register_ir(types::Kind::I64, 42));
-    Module module;
     auto ir_node = make_node(
         "v",
         "stateful_variable",
         {param("value", types::Kind::I64, 1)},
         {}
     );
-    ASSERT_NE(
-        ASSERT_NIL_P(
-            module.create(runtime::node::Config(p.ir(), ir_node, p.node("v")))
-        ),
-        nullptr
-    );
+    ASSERT_NE(ASSERT_NIL_P(p.create(ir_node)), nullptr);
 }
 
 TEST(VariableModuleTest, CreatesANodeForAnEdgeFedVariable) {
     Program p(register_ir(types::Kind::I64, 42));
-    Module module;
     auto ir_node = make_node("v", "variable", {param("f0", types::Kind::I64)}, {});
-    ASSERT_NE(
-        ASSERT_NIL_P(
-            module.create(runtime::node::Config(p.ir(), ir_node, p.node("v")))
-        ),
-        nullptr
-    );
+    ASSERT_NE(ASSERT_NIL_P(p.create(ir_node)), nullptr);
 }
 
 TEST(VariableModuleTest, CreatesANodeForAVariableWithNoInputs) {
     Program p(register_ir(types::Kind::I64, 42));
-    Module module;
     auto ir_node = make_node("v", "variable", {}, {});
-    ASSERT_NE(
-        ASSERT_NIL_P(
-            module.create(runtime::node::Config(p.ir(), ir_node, p.node("v")))
-        ),
-        nullptr
-    );
+    ASSERT_NE(ASSERT_NIL_P(p.create(ir_node)), nullptr);
 }
 
 TEST(VariableModuleTest, CreatesANodeForAnEdgeFedStatefulVariable) {
     Program p(register_ir(types::Kind::I64, 42));
-    Module module;
     auto ir_node = make_node(
         "v",
         "stateful_variable",
         {param("f0", types::Kind::I64)},
         {}
     );
-    ASSERT_NE(
-        ASSERT_NIL_P(
-            module.create(runtime::node::Config(p.ir(), ir_node, p.node("v")))
-        ),
-        nullptr
-    );
+    ASSERT_NE(ASSERT_NIL_P(p.create(ir_node)), nullptr);
 }
-
-// ----- Register -----
 
 TEST(RegisterTest, EmitsItsPendingInitialValueOnFirstNext) {
     Program p(register_ir(types::Kind::I64, 42));
@@ -338,6 +303,20 @@ TEST(RegisterTest, TakesTheNewestValueWhenMultipleArePending) {
     EXPECT_EQ(p.node("v").output(0)->values<int64_t>(), std::vector<int64_t>{7});
 }
 
+/// @brief it should stamp each sample of a feeder's value, so a reader can pair each
+/// sample with its timestamp.
+TEST(RegisterTest, StampsEachSampleOfAFeedersValue) {
+    Program p(register_ir(types::Kind::I64, 42));
+    std::vector<size_t> marked;
+    auto ctx = mark_context(marked);
+    const auto n = make_register(p, "variable");
+    emit_all(p.node("f"), {1, 2, 3}, {seconds(10), seconds(11), seconds(12)});
+    ASSERT_NIL(n->next(ctx));
+    const auto v = p.node("v");
+    EXPECT_EQ(v.output(0)->values<int64_t>(), (std::vector<int64_t>{1, 2, 3}));
+    expect_a_stamp_per_sample(v);
+}
+
 TEST(RegisterTest, DoesNotAliasTheFeedersOutputBuffer) {
     Program p(register_ir(types::Kind::I64, 42));
     std::vector<size_t> marked;
@@ -350,8 +329,6 @@ TEST(RegisterTest, DoesNotAliasTheFeedersOutputBuffer) {
     f.output(0)->set(0, int64_t(9));
     EXPECT_EQ(p.node("v").output(0)->values<int64_t>(), std::vector<int64_t>{7});
 }
-
-// ----- Register with a := variable -----
 
 TEST(RegisterScopedTest, RestoresTheInitialValueOnReset) {
     Program p(register_ir(types::Kind::I64, 42));
@@ -408,8 +385,6 @@ TEST(RegisterScopedTest, DoesNotAliasTheInitialValueOnReset) {
     EXPECT_EQ(p.node("v").output(0)->values<int64_t>(), std::vector<int64_t>{42});
 }
 
-// ----- Register with a $= variable -----
-
 TEST(RegisterStatefulTest, EmitsItsInitialValueOnFirstNext) {
     Program p(register_ir(types::Kind::I64, 42));
     std::vector<size_t> marked;
@@ -449,16 +424,13 @@ TEST(RegisterStatefulTest, StaysARegisterWhenItsFirstInputHasNoValue) {
     Program p(register_ir(types::Kind::I64, 42));
     std::vector<size_t> marked;
     auto ctx = mark_context(marked);
-    Module module;
     const auto ir_node = make_node(
         "v",
         "stateful_variable",
         {param("f0", types::Kind::I64)},
         {}
     );
-    const auto n = ASSERT_NIL_P(
-        module.create(runtime::node::Config(p.ir(), ir_node, p.node("v")))
-    );
+    const auto n = ASSERT_NIL_P(p.create(ir_node));
     emit(p.node("f"), int64_t(7), seconds(10));
     n->reset(ctx);
     ASSERT_NIL(n->next(ctx));
@@ -466,22 +438,17 @@ TEST(RegisterStatefulTest, StaysARegisterWhenItsFirstInputHasNoValue) {
     EXPECT_EQ(p.node("v").output(0)->values<int64_t>(), std::vector<int64_t>{7});
 }
 
-// ----- Register with a string variable -----
-
 TEST(RegisterStringTest, InitializesAndEmitsStringValues) {
     Program p(register_ir(types::Kind::String, "hello"));
     std::vector<size_t> marked;
     auto ctx = mark_context(marked);
-    Module module;
     auto ir_node = make_node(
         "v",
         "variable",
         {param("value", types::Kind::String, "hello")},
         {}
     );
-    const auto n = ASSERT_NIL_P(
-        module.create(runtime::node::Config(p.ir(), ir_node, p.node("v")))
-    );
+    const auto n = ASSERT_NIL_P(p.create(ir_node));
     n->reset(ctx);
     EXPECT_EQ(p.node("v").output(0)->strings(), std::vector<std::string>{"hello"});
     emit(p.node("f"), std::string("world"), seconds(10));
@@ -492,15 +459,10 @@ TEST(RegisterStringTest, InitializesAndEmitsStringValues) {
     EXPECT_EQ(p.node("v").output(0)->strings(), std::vector<std::string>{"hello"});
 }
 
-// ----- ExprRead -----
-
 /// @brief creates the deref node over "v" for an edge-fed value param.
 static std::unique_ptr<runtime::node::Node> make_expr_read(Program &p) {
-    Module module;
     auto ir_node = make_node("v", "variable", {param("value", types::Kind::I64)}, {});
-    return ASSERT_NIL_P(
-        module.create(runtime::node::Config(p.ir(), ir_node, p.node("v")))
-    );
+    return ASSERT_NIL_P(p.create(ir_node));
 }
 
 TEST(ExprReadTest, EmitsTheDispatchersValue) {
@@ -564,6 +526,20 @@ TEST(ExprReadTest, FiresTheValueAfterAValueLessRePoint) {
     EXPECT_EQ(p.node("v").output(0)->values<int64_t>(), std::vector<int64_t>{9});
 }
 
+/// @brief it should stamp each sample of the dispatcher's value, so a reader can pair
+/// each sample with its timestamp.
+TEST(ExprReadTest, StampsEachSampleOfTheDispatchersValue) {
+    Program p(sole_derivation_ir());
+    std::vector<size_t> marked;
+    auto ctx = mark_context(marked);
+    const auto n = make_expr_read(p);
+    emit_all(p.node("d"), {1, 2, 3}, {seconds(10), seconds(11), seconds(12)});
+    ASSERT_NIL(n->next(ctx));
+    const auto v = p.node("v");
+    EXPECT_EQ(v.output(0)->values<int64_t>(), (std::vector<int64_t>{1, 2, 3}));
+    expect_a_stamp_per_sample(v);
+}
+
 TEST(ExprReadTest, DoesNotAliasTheDispatchersOutputBuffer) {
     Program p(expr_read_ir());
     std::vector<size_t> marked;
@@ -586,8 +562,6 @@ TEST(ExprReadTest, EmitsTheSoleDerivationWhenNoSelInputExists) {
     EXPECT_EQ(marked, std::vector<size_t>{0});
     EXPECT_EQ(p.node("v").output(0)->values<int64_t>(), std::vector<int64_t>{5});
 }
-
-// ----- ExprRead Reset -----
 
 TEST(ExprReadResetTest, FiresTheFirstValueAfterAResetAbsorbedInitialSel) {
     Program p(expr_read_ir());

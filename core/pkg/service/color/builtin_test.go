@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -34,7 +35,12 @@ var _ = Describe("Built-in named colors", func() {
 	BeforeEach(func(ctx SpecContext) {
 		db = DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
-		groups = MustOpen(group.OpenService(ctx, group.ServiceConfig{DB: db}))
+		groups = MustOpen(
+			group.OpenService(
+				ctx,
+				group.ServiceConfig{DB: db, NameRules: channeltestutil.NameRules()},
+			),
+		)
 	})
 	open := func(ctx SpecContext) *color.Service {
 		GinkgoHelper()

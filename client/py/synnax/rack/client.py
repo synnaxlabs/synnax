@@ -7,17 +7,18 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-from typing import Any, Literal, overload
+from typing import Any, Literal, get_args, overload
 
 from pydantic import BaseModel, Field
 
 from alamos import NOOP, Instrumentation
 from freighter import Empty, UnaryClient
 from synnax import group as group_
-from synnax.exceptions import NotFoundError
+from synnax.exceptions import NotFoundError, ValidationError
 from synnax.rack import actions_gen
 from synnax.rack.types_gen import (
     Cursor,
+    Integration,
     Key,
     Order,
     Rack,
@@ -26,7 +27,7 @@ from synnax.rack.types_gen import (
     WhereInput,
 )
 from synnax.transport import send_batch
-from synnax.util import request_where, returns_one, sole
+from synnax.util import DeleteRequest, DispatchRequest, request_where, returns_one, sole
 from x import filter
 from x.lists import normalize
 
@@ -37,16 +38,6 @@ class _CreateRequest(BaseModel):
 
 class _CreateResponse(BaseModel):
     racks: list[Rack]
-
-
-class _DispatchRequest(BaseModel):
-    key: Key
-    dispatch_key: str = ""
-    actions: list[actions_gen.Action]
-
-
-class _DeleteRequest(BaseModel):
-    keys: list[Key]
 
 
 class _RetrieveResponse(BaseModel):
@@ -101,7 +92,7 @@ class Client:
         return res.racks
 
     def delete(self, keys: list[Key]) -> None:
-        req = _DeleteRequest(keys=keys)
+        req = DeleteRequest[Key](keys=keys)
         self._client.send("/rack/delete", req, Empty)
 
     def rename(self, key: Key, name: str) -> None:
@@ -112,7 +103,7 @@ class Client:
         :raises NotFoundError: If no rack has the given key.
         """
         action = actions_gen.set(actions_gen.SetPayload(path=["name"], value=name))
-        req = _DispatchRequest(key=key, actions=[action])
+        req = DispatchRequest[Key, actions_gen.Action](key=key, actions=[action])
         self._client.send("/rack/dispatch", req, Empty)
         self._embedded_racks = {
             k: r for k, r in self._embedded_racks.items() if r.key != key
@@ -129,7 +120,10 @@ class Client:
         send_batch(
             self._client,
             "/rack/dispatch",
-            [_DispatchRequest(key=k, actions=[action]) for k in normalize(keys)],
+            [
+                DispatchRequest[Key, actions_gen.Action](key=k, actions=[action])
+                for k in normalize(keys)
+            ],
         )
 
     @overload
@@ -142,7 +136,7 @@ class Client:
         key: Key,
         name: filter.StringInput = ...,
         embedded: filter.BoolInput = ...,
-        integrations: filter.ContainsInput[str] = ...,
+        integrations: filter.ContainsInput[Integration] = ...,
         groups: group_.Key | list[group_.Key] = ...,
         grouped: bool = ...,
         and_: list[WhereInput] = ...,
@@ -161,7 +155,7 @@ class Client:
         key: filter.SetInput[Key] = ...,
         name: str,
         embedded: filter.BoolInput = ...,
-        integrations: filter.ContainsInput[str] = ...,
+        integrations: filter.ContainsInput[Integration] = ...,
         groups: group_.Key | list[group_.Key] = ...,
         grouped: bool = ...,
         and_: list[WhereInput] = ...,
@@ -180,7 +174,7 @@ class Client:
         key: filter.SetInput[Key] = ...,
         name: filter.StringInput = ...,
         embedded: filter.BoolInput = ...,
-        integrations: filter.ContainsInput[str] = ...,
+        integrations: filter.ContainsInput[Integration] = ...,
         groups: group_.Key | list[group_.Key] = ...,
         grouped: bool = ...,
         and_: list[WhereInput] = ...,
@@ -189,7 +183,7 @@ class Client:
         where: Where | None = ...,
         keys: list[Key] | None = ...,
         names: list[str] | None = ...,
-        integration: str | None = ...,
+        integration: Integration | None = ...,
         search_term: str = ...,
         include_status: bool = ...,
         one: Literal[True],
@@ -202,7 +196,7 @@ class Client:
         key: list[Key] | filter.SetDict[Key] | filter.Set[Key] = ...,
         name: list[str] | filter.StringDict | filter.String = ...,
         embedded: filter.BoolInput = ...,
-        integrations: filter.ContainsInput[str] = ...,
+        integrations: filter.ContainsInput[Integration] = ...,
         groups: group_.Key | list[group_.Key] = ...,
         grouped: bool = ...,
         and_: list[WhereInput] = ...,
@@ -211,7 +205,7 @@ class Client:
         where: Where | None = ...,
         keys: list[Key] | None = ...,
         names: list[str] | None = ...,
-        integration: str | None = ...,
+        integration: Integration | None = ...,
         search_term: str = ...,
         limit: int | None = ...,
         order: Order | None = ...,
@@ -227,7 +221,7 @@ class Client:
         where: Where | None = None,
         keys: list[Key] | None = None,
         names: list[str] | None = None,
-        integration: str | None = None,
+        integration: Integration | None = None,
         search_term: str = "",
         limit: int | None = None,
         order: Order | None = None,
@@ -259,7 +253,7 @@ class Client:
         :param integration: Keeps racks that support this integration.
         :param search_term: A fuzzy search term matched against rack names.
         :param limit: The maximum number of racks to retrieve.
-        :param order: The order of the racks. Defaults to key order.
+        :param order: The order of the racks. Defaults to no set order.
         :param after: Retrieves the racks past this position in the order: the key of
             the last rack of the page before, and its value of the order field.
         :param include_status: Whether to populate each rack's status.
@@ -268,17 +262,24 @@ class Client:
             otherwise a list of racks. The list leaves out keys that do not exist.
         :raises NotFoundError: If one rack is wanted and none matches.
         :raises MultipleFoundError: If one rack is wanted and more than one matches.
-        :raises ValidationError: If a filter field is None, or if one rack is wanted
-            beside a limit or a cursor.
+        :raises ValidationError: If a filter field is None, if ``integration`` is not an
+            integration, or if one rack is wanted beside a limit or a cursor.
         """
         if key is not None:
             fields["key"] = key
+        if integration is not None and integration not in get_args(Integration):
+            raise ValidationError(
+                f"{integration!r} is not an integration. Valid: "
+                + ", ".join(get_args(Integration))
+            )
         single = returns_one(fields, one, limit=limit, after=after)
         flat = Where(
             key=None if keys is None else filter.Set[Key](in_=keys),
             name=None if names is None else filter.String(in_=names),
             integrations=(
-                None if integration is None else filter.Contains[str](any=[integration])
+                None
+                if integration is None
+                else filter.Contains[Integration](any=[integration])
             ),
         )
         req = RetrieveRequest(
@@ -292,13 +293,15 @@ class Client:
         res = self._client.send("/rack/retrieve", req, _RetrieveResponse)
         return sole("rack", req, res.racks) if single else res.racks
 
-    def retrieve_embedded_rack(self, integration: str | None = None) -> Rack:
+    def retrieve_embedded_rack(self, integration: Integration | None = None) -> Rack:
         """Retrieves a rack embedded in the Core.
 
         :param integration: Keeps only an embedded rack that runs this integration.
         :returns: The embedded rack with the lowest key that matches.
         :raises NotFoundError: If no embedded rack matches.
         """
+        if integration is not None and integration not in get_args(Integration):
+            raise NotFoundError(f"No embedded rack runs the {integration} integration")
         if integration not in self._embedded_racks:
             racks = self.retrieve(embedded=True, integration=integration, limit=1)
             if len(racks) == 0:

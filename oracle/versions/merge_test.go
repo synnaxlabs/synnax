@@ -367,6 +367,67 @@ Channel struct {
 		Expect(merged).ToNot(ContainSubstring("hand_edited"))
 	})
 
+	DescribeTable("Should project the removed members from the chain",
+		func(ctx SpecContext, live string, want, absent []string) {
+			write("schemas/synnax/versions/channel/v0.oracle", `
+Mode enum {
+    read = "read"
+
+    @removed write "v1_drop_write_modes"
+}
+`)
+			r, chain := resolver()
+			merged := MustSucceed(versions.MergeLive(ctx, r, chain, live))
+			for _, w := range want {
+				Expect(merged).To(ContainSubstring(w))
+			}
+			for _, a := range absent {
+				Expect(merged).ToNot(ContainSubstring(a))
+			}
+		},
+		Entry("into a live file that lacks them", `Mode enum {
+    read = "read"
+}
+`, []string{`@removed write "v1_drop_write_modes"`}, nil),
+		Entry("over a live-only removal", `Mode enum {
+    read = "read"
+
+    @removed edit "v1_drop_edit_modes"
+}
+`, []string{`@removed write "v1_drop_write_modes"`}, []string{"edit"}),
+	)
+
+	DescribeTable("Should project @unknown drop from the chain",
+		func(ctx SpecContext, chain, live string, dropped bool) {
+			write("schemas/synnax/versions/channel/v0.oracle", chain)
+			r, c := resolver()
+			merged := MustSucceed(versions.MergeLive(ctx, r, c, live))
+			if dropped {
+				Expect(merged).To(ContainSubstring("@unknown drop"))
+			} else {
+				Expect(merged).ToNot(ContainSubstring("@unknown"))
+			}
+		},
+		Entry("into a live file that lacks it", `Mode enum {
+    read = "read"
+
+    @unknown drop
+}
+`, `Mode enum {
+    read = "read"
+}
+`, true),
+		Entry("over a live-only domain", `Mode enum {
+    read = "read"
+}
+`, `Mode enum {
+    read = "read"
+
+    @unknown drop
+}
+`, false),
+	)
+
 	It("Should reject a live resource type the chain does not have", func(
 		ctx SpecContext,
 	) {

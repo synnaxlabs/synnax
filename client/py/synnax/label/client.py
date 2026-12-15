@@ -24,8 +24,7 @@ from synnax.label.types_gen import (
     Where,
     WhereInput,
 )
-from synnax.resource import ID, CrudeID
-from synnax.util import request_where, returns_one, sole
+from synnax.util import DeleteRequest, request_where, returns_one, sole
 from x import filter
 from x.lists import normalize
 
@@ -38,23 +37,8 @@ class _CreateResponse(BaseModel):
     labels: list[Label]
 
 
-class _DeleteRequest(BaseModel):
-    keys: list[Key]
-
-
-class _SetRequest(BaseModel):
-    id: ID
-    labels: list[Key]
-    replace: bool = False
-
-
-class _RemoveRequest(BaseModel):
-    id: ID
-    labels: list[Key]
-
-
 class Client:
-    """Client for creating, retrieving, deleting, and attaching labels in a Core."""
+    """Client for creating, retrieving, and deleting labels in a Core."""
 
     _client: UnaryClient
 
@@ -189,7 +173,7 @@ class Client:
         :param names: Keeps labels with one of these names.
         :param search_term: A fuzzy search term matched against label names.
         :param limit: The maximum number of labels to retrieve.
-        :param order: The order of the labels. Defaults to key order.
+        :param order: The order of the labels. Defaults to no set order.
         :param after: Retrieves the labels past this position in the order: the key of
             the last label of the page before, and its value of the order field.
         :param one: Returns one label for any filter.
@@ -221,29 +205,6 @@ class Client:
 
         :param keys: A single label key or a list of keys to delete.
         """
-        self._client.send("/label/delete", _DeleteRequest(keys=normalize(keys)), Empty)
-
-    def label(
-        self, id: CrudeID, labels: Key | list[Key], *, replace: bool = False
-    ) -> None:
-        """Adds labels to a range or a status.
-
-        :param id: The resource ID of the range or status to label.
-        :param labels: A single label key or a list of keys to add.
-        :param replace: If true, removes every other label from the range or status.
-        :raises ValidationError: If ``id`` names a resource that is not a range or a
-            status.
-        """
-        req = _SetRequest(id=ID(id), labels=normalize(labels), replace=replace)
-        self._client.send("/label/set", req, Empty)
-
-    def remove(self, id: CrudeID, labels: Key | list[Key]) -> None:
-        """Removes labels from a range or a status.
-
-        :param id: The resource ID of the range or status.
-        :param labels: A single label key or a list of keys to remove.
-        :raises ValidationError: If ``id`` names a resource that is not a range or a
-            status.
-        """
-        req = _RemoveRequest(id=ID(id), labels=normalize(labels))
-        self._client.send("/label/remove", req, Empty)
+        self._client.send(
+            "/label/delete", DeleteRequest[Key](keys=normalize(keys)), Empty
+        )

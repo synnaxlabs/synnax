@@ -24,6 +24,8 @@ import { afterAll, describe, expect, it, vi } from "vitest";
 
 import type { channel } from "@/channel";
 import type { framer } from "@/framer";
+import { block as cacheBlock } from "@/framer/cache/block";
+import { grid } from "@/framer/cache/grid";
 import { UnexpectedError, UnsupportedError } from "@/index";
 import { createTestClient, SyntheticCore } from "@/testutil";
 
@@ -96,7 +98,7 @@ const describeSnapshot = (snap: framer.Snapshot, iteration: number): string =>
       message: snap.status.message,
       description: snap.status.description,
     },
-    time: snap.time?.toString(),
+    end: snap.end?.toString(),
     streaming: snap.streaming,
     series: snap.series.series.map((s) => ({
       key: s.key,
@@ -273,7 +275,9 @@ describe("Feed", () => {
       } finally {
         await w.close();
       }
-      const tr = new TimeRange(start, TimeStamp.now());
+      // The clock stamps writes in one millisecond microseconds apart, past the wall
+      // clock, so only the clock gives an end after the last write.
+      const tr = new TimeRange(start, next());
       const sub = short.subscribe(raw([data.key], staticWindow(tr)));
       try {
         expect(holdsWritten(await loaded(sub, data.key), value)).toBe(true);
@@ -359,6 +363,78 @@ describe("Feed", () => {
       const bounds = (key: channel.Key) =>
         sub.value(key).series.series.map((s) => s.alignmentBounds);
       expect(bounds(calc.key)).toEqual(bounds(calc.index));
+    } finally {
+      sub.close();
+    }
+  });
+
+  it("should give a two-clock calculation's streamed values to history once the stream leaves their block", async () => {
+    const a = await createChannels();
+    const b = await createChannels();
+    // With no stored samples, a is the primary: the first input of the expression.
+    const calc = await client.channels.create({
+      name: id.create(),
+      dataType: "float32",
+      virtual: true,
+      expression: `return ${a.data.name} + ${b.data.name}`,
+    });
+    // From 3 s past a raw block boundary, the commit point has passed the boundary. A
+    // window no wider than two raw blocks draws only raw samples, and a 120 s window
+    // holds the block before the boundary for 50 s past the latest start.
+    const boundary = grid.tileRange({
+      level: cacheBlock.RAW_LEVEL,
+      tile: cacheBlock.rawTile(TimeStamp.now()),
+    }).start;
+    const since = boundary.span(TimeStamp.now());
+    if (since.lessThan(TimeSpan.seconds(3)))
+      await sleep.sleep(TimeSpan.seconds(3).sub(since));
+    const at = (ms: number[]): TimeStamp[] =>
+      ms.map((m) => boundary.add(TimeSpan.milliseconds(m)));
+    // client.write only persists, so the writes open a writer that also streams.
+    const write = async (
+      { time, data }: Awaited<ReturnType<typeof createChannels>>,
+      ms: number[],
+      values: number[],
+    ): Promise<void> => {
+      const stamps = at(ms);
+      const writer = await client.openWriter({
+        start: stamps[0],
+        channels: [time.key, data.key],
+      });
+      try {
+        await writer.write({ [time.key]: stamps, [data.key]: values });
+      } finally {
+        await writer.close();
+      }
+    };
+    const primary = [
+      -2000, -1900, -1800, -1700, -1600, -1500, -1400, -1300, -1200, -1100,
+    ];
+    const sub = feed.subscribe(raw([calc.key], dynamicWindow(TimeSpan.seconds(120))));
+    try {
+      // The first reads land before the writes, so only the stream fills the block.
+      expect(await loaded(sub, calc.key)).toEqual([]);
+      await write(
+        b,
+        [-5000, -4500, -4000, -3500, -3000, -2500, -2000],
+        [100, 100, 100, 100, 100, 100, 100],
+      );
+      await write(a, primary, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+      await expect
+        .poll(() => valuesOf(sub, calc.key), POLL)
+        .toEqual([101, 102, 103, 104, 105, 106, 107, 108, 109, 110]);
+      // b's sample at -1500 ms arrives after a passed its stamp, so the live values of
+      // the stamps from it on hold b's sample at -2000 ms.
+      await write(b, [-1500, -1000, -500, 0, 500], [200, 200, 200, 200, 200]);
+      const history = Array.from(
+        await client.read(new TimeRange(at([-2000])[0], boundary), calc.key),
+      );
+      expect(history).toEqual([101, 102, 103, 104, 105, 206, 207, 208, 209, 210]);
+      expect(valuesOf(sub, calc.key).slice(0, 5)).toEqual(history.slice(0, 5));
+      await write(a, [100, 200], [11, 12]);
+      await expect
+        .poll(() => valuesOf(sub, calc.key).slice(0, 10), POLL)
+        .toEqual(history);
     } finally {
       sub.close();
     }
@@ -512,6 +588,25 @@ describe("Feed", () => {
         expect(calls).toEqual([[a, b], [b]]);
       } finally {
         subs.forEach(({ sub }) => sub.close());
+        await direct.close();
+      }
+    });
+
+    it("should not batch reads whose ranges differ below a millisecond", async () => {
+      const core = createCore();
+      const direct = core.openFeed(OPTIONS);
+      const [a] = core.data.map((ch) => ch.key);
+      const end = START.add(TimeSpan.seconds(1));
+      const wide = new TimeRange(START, end);
+      const narrow = new TimeRange(START.add(TimeSpan.microseconds(1)), end);
+      const subs = [wide, narrow].map((tr) =>
+        direct.subscribe({ ...latest([a], 1000), window: staticWindow(tr) }),
+      );
+      try {
+        const [all, after] = await Promise.all(subs.map((sub) => loaded(sub, a)));
+        expect(after).toHaveLength(all.length - 1);
+      } finally {
+        subs.forEach((sub) => sub.close());
         await direct.close();
       }
     });

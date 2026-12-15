@@ -37,6 +37,10 @@ func (*Service) Match(body map[string]any) bool {
 	return hasNodes && hasProps
 }
 
+// RequiresLinks reports false: a schematic works with no channel in a node, and the
+// import keeps a link that holds 0 as no channel.
+func (*Service) RequiresLinks() bool { return false }
+
 // Decode decodes env into a Schematic that its Write creates under opts.Parent, which
 // must be a project. A group must be in the parent project. The key on the wire is
 // discarded so every import mints a new resource. Each select and state indicator of a
@@ -47,11 +51,12 @@ func (*Service) Match(body map[string]any) bool {
 // custom actuator whose symbol does not actuate gets a copy that does, when
 // opts.Retrievable allows the symbol and each enumeration that the node needs. A copy
 // goes in the group of its symbol, so the import needs create on symbols and update on
-// that group. The schematic drops each named color and each enumeration that the Core
-// does not hold, so a select or state indicator that loses its enumeration draws no
-// states. A node whose custom symbol the Core does not hold draws a missing symbol with
-// the same key, and every other node drops the bindings that its symbol orphans. An
-// unknown envelope version is a path-scoped validation error.
+// that group. The schematic clears each channel key the Core never issued. It drops
+// each named color and each enumeration that the Core does not hold, so a select or
+// state indicator that loses its enumeration draws no states. A node whose custom
+// symbol the Core does not hold draws a missing symbol with the same key, and every
+// other node drops the bindings that its symbol orphans. An unknown envelope version is
+// a path-scoped validation error.
 func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, error) {
 	sch, err := versions.DecodeImExEnvelope(ctx, env)
 	if err != nil {
@@ -134,13 +139,19 @@ func (s *Service) importOld(
 
 // fitNodes makes each node of sch whose custom symbol tx lacks draw a missing symbol
 // with the same key, so DropDangling keeps the node, and drops the bindings that the
-// symbol of each other node orphans.
+// symbol of each other node orphans. A container whose custom outline tx lacks draws a
+// missing outline with the same key in the same way.
 func (s *Service) fitNodes(ctx context.Context, tx gorp.Tx, sch *Schematic) error {
 	held, err := s.NewWriter(tx).customSymbols(ctx, customKeys(*sch))
 	if err != nil {
 		return err
 	}
 	for i, n := range sch.Nodes {
+		if box, ok := n.Config.Variant.(GroupBoxNodeConfig); ok && box.Wall != nil {
+			box.Wall.Outline = fitRef(box.Wall.Outline, held)
+			sch.Nodes[i].Config.Variant = box
+			continue
+		}
 		cfg, ok := n.Config.Variant.(SymbolNodeConfig)
 		if !ok {
 			continue
@@ -154,7 +165,7 @@ func (s *Service) fitNodes(ctx context.Context, tx gorp.Tx, sch *Schematic) erro
 			if sym, ok := held[ref.Key]; ok {
 				cfg, _ = dropOrphans(cfg, sym.Data.States, sym.Data.Commands)
 			} else {
-				cfg.Spec = symbol.Ref{Variant: symbol.MissingRef{Key: ref.Key.String()}}
+				cfg.Spec = fitRef(cfg.Spec, held)
 			}
 		}
 		sch.Nodes[i].Config.Variant = cfg
@@ -162,14 +173,38 @@ func (s *Service) fitNodes(ctx context.Context, tx gorp.Tx, sch *Schematic) erro
 	return nil
 }
 
-// customKeys returns the keys of the custom symbols that the nodes of s draw.
+// fitRef returns ref, or a missing symbol with the same key when ref names a custom
+// symbol that held lacks.
+func fitRef(ref symbol.Ref, held map[symbol.Key]symbol.Symbol) symbol.Ref {
+	custom, ok := ref.Variant.(symbol.CustomRef)
+	if !ok {
+		return ref
+	}
+	if _, ok = held[custom.Key]; ok {
+		return ref
+	}
+	return symbol.Ref{Variant: symbol.MissingRef{Key: custom.Key.String()}}
+}
+
+// customKeys returns the keys of the custom symbols that the nodes of s draw, and of
+// the custom outlines of its containers.
 func customKeys(s Schematic) []symbol.Key {
 	var keys []symbol.Key
 	for _, n := range s.Nodes {
-		if cfg, ok := n.Config.Variant.(SymbolNodeConfig); ok {
-			if ref, ok := cfg.Spec.Variant.(symbol.CustomRef); ok {
-				keys = append(keys, ref.Key)
+		var ref symbol.Ref
+		switch cfg := n.Config.Variant.(type) {
+		case SymbolNodeConfig:
+			ref = cfg.Spec
+		case GroupBoxNodeConfig:
+			if cfg.Wall == nil {
+				continue
 			}
+			ref = cfg.Wall.Outline
+		default:
+			continue
+		}
+		if custom, ok := ref.Variant.(symbol.CustomRef); ok {
+			keys = append(keys, custom.Key)
 		}
 	}
 	return lo.Uniq(keys)

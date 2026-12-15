@@ -23,6 +23,7 @@ interface RenderProps extends Partial<
   strokeColor?: color.Crude;
   fillColor?: color.Crude;
   className?: string;
+  preview?: boolean;
 }
 
 export const Box = ({

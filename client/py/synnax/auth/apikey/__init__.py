@@ -8,6 +8,21 @@
 #  included in the file licenses/APL.txt.
 
 from synnax.auth.apikey.client import Client
-from synnax.auth.apikey.types_gen import APIKey, Key
+from synnax.auth.apikey.types_gen import (
+    APIKey,
+    AtExpiry,
+    Expiry,
+    Key,
+    LifetimeExpiry,
+    LongestExpiry,
+)
 
-__all__ = ["APIKey", "Client", "Key"]
+__all__ = [
+    "APIKey",
+    "AtExpiry",
+    "Client",
+    "Expiry",
+    "Key",
+    "LifetimeExpiry",
+    "LongestExpiry",
+]

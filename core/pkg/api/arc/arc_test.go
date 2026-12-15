@@ -11,6 +11,7 @@ package arc_test
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 	"uuid"
 
@@ -22,6 +23,7 @@ import (
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/gorp"
 	apiarc "github.com/synnaxlabs/synnax/pkg/api/arc"
+	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
@@ -30,8 +32,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
 	arctask "github.com/synnaxlabs/synnax/pkg/service/arc/task"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -109,6 +113,23 @@ func deployOn(ctx context.Context, a arc.Arc, r rack.Key) task.Task {
 		return err
 	})).To(Succeed())
 	return *tsk
+}
+
+// createOutput creates, in tx, the calculation of expression and its output named
+// ch.Name, and fills ch with the output.
+func createOutput(
+	ctx context.Context,
+	tx gorp.Tx,
+	ch *channel.Channel,
+	expression string,
+) error {
+	c := calculation.Calculation{Expression: expression}
+	created, err := svc.Calculation.NewWriter(tx).
+		CreateOutput(ctx, &c, channel.Channel{Name: ch.Name})
+	if err == nil {
+		*ch = created[0]
+	}
+	return err
 }
 
 var _ = Describe("Service", func() {
@@ -325,6 +346,122 @@ var _ = Describe("Service", func() {
 			},
 		)
 
+		It("Should return the diagnostics of each failed module and of the automation "+
+			"when its program does not compile", func(ctx SpecContext) {
+			module := arc.Arc{Variant: arc.ModuleArc{Base: arc.Base{
+				Name: "um_api_bad",
+				Source: arc.Source{Variant: arc.TextSource{
+					Text: text.Text{Raw: "export func f() i64 { return nope }"},
+				}},
+			}}}
+			automation := arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
+				Name: "um_api_bad_a",
+				Source: arc.Source{Variant: arc.TextSource{
+					Text: text.Text{
+						Raw: "import um_api_bad\n\nfunc g() i64 { return um_api_bad.f() }",
+					},
+				}},
+			}}}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				w := arcSvc.NewWriter(tx)
+				if err := w.Create(ctx, &module); err != nil {
+					return err
+				}
+				return w.Create(ctx, &automation)
+			})).To(Succeed())
+			DeferCleanup(func(ctx SpecContext) {
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return arcSvc.NewWriter(tx).Delete(
+						ctx, automation.Base().Key, module.Base().Key,
+					)
+				})).To(Succeed())
+			})
+			grantOn(
+				ctx,
+				author.ResourceID(),
+				access.ActionRetrieve,
+				automation.ResourceID(),
+			)
+			Expect(retrieve(AuthedCtx(ctx, author), apiarc.RetrieveRequest{
+				Where: &arc.Where{
+					Key: &filter.Set[arc.Key]{In: []arc.Key{automation.Base().Key}},
+				},
+				IncludeProgram: true,
+			})).Error().To(SatisfyAll(
+				BeAssignableToTypeOf(apiarc.CompileError{}),
+				MatchError(ContainSubstring(
+					`module "um_api_bad": 1:29 error [E4004]: undefined symbol: nope`,
+				)),
+				MatchError(ContainSubstring(
+					`1:7 error [E4000]: import failed: module "um_api_bad" does not compile`,
+				)),
+			))
+		})
+
+		It("Should record the deployed channels when a rack takes an automation's "+
+			"program, and not when a user reads it", func(ctx SpecContext) {
+			in := channel.Channel{Name: "dl_in", DataType: telem.Float64T}
+			out := channel.Channel{Name: "dl_out", DataType: telem.Float64T}
+			in.Virtual, out.Virtual = true, true
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				w := channelSvc.NewWriter(tx)
+				for _, ch := range []*channel.Channel{&in, &out} {
+					if err := w.Create(ctx, ch); err != nil {
+						return err
+					}
+				}
+				return nil
+			})).To(Succeed())
+			a := arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
+				Name: "dl_automation",
+				Source: arc.Source{Variant: arc.TextSource{
+					Text: text.Text{Raw: "dl_in * 2.0 -> dl_out"},
+				}},
+			}}}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				w := arcSvc.NewWriter(tx)
+				if err := w.Create(ctx, &a); err != nil {
+					return err
+				}
+				_, err := w.UpdateTask(
+					ctx,
+					a.Base().Key,
+					arc.TaskUpdate{Rack: new(testRack.Key)},
+				)
+				return err
+			})).To(Succeed())
+			key := a.Base().Key
+			DeferCleanup(func(ctx SpecContext) {
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					if err := arcSvc.NewWriter(tx).Delete(ctx, key); err != nil {
+						return err
+					}
+					w := channelSvc.NewWriter(tx)
+					for _, k := range []channel.Key{in.Key(), out.Key()} {
+						if err := w.Delete(ctx, k, false); err != nil {
+							return err
+						}
+					}
+					return nil
+				})).To(Succeed())
+			})
+			deployed := func() [2][]channel.Key {
+				rec := MustSucceed(arcSvc.RetrieveDrift(ctx, db, key))[key]
+				return [2][]channel.Key{rec.Reads, rec.Writes}
+			}
+			req := apiarc.RetrieveRequest{
+				Where: &arc.Where{
+					Key: &filter.Set[arc.Key]{In: []arc.Key{key}},
+				},
+				IncludeProgram: true,
+			}
+			grantOn(ctx, author.ResourceID(), access.ActionRetrieve, a.ResourceID())
+			MustSucceed(retrieve(AuthedCtx(ctx, author), req))
+			Expect(deployed()).To(Equal([2][]channel.Key{nil, nil}))
+			MustSucceed(retrieve(SubjectCtx(ctx, testRack.ResourceID()), req))
+			Expect(deployed()).To(Equal([2][]channel.Key{{in.Key()}, {out.Key()}}))
+		})
+
 		It(
 			"Should return the calculated channels that an automation reads",
 			func(ctx SpecContext) {
@@ -372,9 +509,12 @@ var _ = Describe("Service", func() {
 						); err != nil {
 							return err
 						}
-						return channelSvc.NewWriter(tx).DeleteMany(ctx, []channel.Key{
+						return channeltestutil.Delete(
+							ctx,
+							channelSvc,
+							tx,
 							outer.Key(), inner.Key(), out.Key(), base.Key(),
-						}, false)
+						)
 					})).To(Succeed())
 				})
 				grantOn(ctx, author.ResourceID(), access.ActionRetrieve, a.ResourceID())
@@ -406,24 +546,30 @@ var _ = Describe("Service", func() {
 				out := channel.Channel{
 					Name: "cb_out", DataType: telem.Int64T, Virtual: true,
 				}
-				inner := channel.Channel{
-					Name:       "cb_inner",
-					DataType:   telem.Int64T,
-					Virtual:    true,
-					Expression: "return cb_base + 1",
-				}
-				outer := channel.Channel{
-					Name:       "cb_outer",
-					DataType:   telem.Int64T,
-					Virtual:    true,
-					Expression: "return cb_inner * 2",
-				}
+				inner := channel.Channel{Name: "cb_inner"}
+				outer := channel.Channel{Name: "cb_outer"}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					w := channelSvc.NewWriter(tx)
-					for _, ch := range []*channel.Channel{&base, &out, &inner, &outer} {
+					for _, ch := range []*channel.Channel{&base, &out} {
 						if err := w.Create(ctx, ch); err != nil {
 							return err
 						}
+					}
+					if err := createOutput(
+						ctx,
+						tx,
+						&inner,
+						"return cb_base + 1",
+					); err != nil {
+						return err
+					}
+					if err := createOutput(
+						ctx,
+						tx,
+						&outer,
+						"return cb_inner * 2",
+					); err != nil {
+						return err
 					}
 					return w.Delete(ctx, base.Key(), false)
 				})).To(Succeed())
@@ -443,9 +589,12 @@ var _ = Describe("Service", func() {
 						); err != nil {
 							return err
 						}
-						return channelSvc.NewWriter(tx).DeleteMany(ctx, []channel.Key{
+						return channeltestutil.Delete(
+							ctx,
+							channelSvc,
+							tx,
 							outer.Key(), inner.Key(), out.Key(),
-						}, false)
+						)
 					})).To(Succeed())
 				})
 				grantOn(ctx, author.ResourceID(), access.ActionRetrieve, a.ResourceID())
@@ -464,7 +613,9 @@ var _ = Describe("Service", func() {
 				Eventually(func(g Gomega) {
 					var stat status.Status[struct{}]
 					g.Expect(statusSvc.NewRetrieve[struct{}]().
-						Where(status.MatchOwners[struct{}](channel.ResourceID(inner.Key()))).
+						Where(status.MatchOwners[struct{}](calculation.ResourceID(
+							MustSucceed(creator.CalculationOf(ctx, inner.Key())).Key,
+						))).
 						Entry(&stat).
 						Exec(ctx, db)).To(Succeed())
 					g.Expect(stat.Variant).To(Equal(status.VariantError))
@@ -475,38 +626,34 @@ var _ = Describe("Service", func() {
 		It(
 			"Should leave out calculated channels that read each other",
 			func(ctx SpecContext) {
+				// base holds the name cy_a until a takes it, which closes a cycle that
+				// no save writes.
 				base := channel.Channel{
-					Name: "cy_base", DataType: telem.Int64T, Virtual: true,
+					Name: "cy_a", DataType: telem.Int64T, Virtual: true,
 				}
 				out := channel.Channel{
 					Name: "cy_out", DataType: telem.Int64T, Virtual: true,
 				}
-				b := channel.Channel{
-					Name:       "cy_b",
-					DataType:   telem.Int64T,
-					Virtual:    true,
-					Expression: "return cy_base + 1",
-				}
-				a := channel.Channel{
-					Name:       "cy_a",
-					DataType:   telem.Int64T,
-					Virtual:    true,
-					Expression: "return cy_b * 2",
-				}
+				b := channel.Channel{Name: "cy_b"}
+				a := channel.Channel{Name: "cy_a_next"}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					w := channelSvc.NewWriter(tx)
-					for _, ch := range []*channel.Channel{&base, &out, &b, &a} {
+					for _, ch := range []*channel.Channel{&base, &out} {
 						if err := w.Create(ctx, ch); err != nil {
 							return err
 						}
 					}
-					_, err := w.Apply(ctx, b.Key(), channel.NewSetAction(
-						channel.SetPayload{
-							Path:  []string{"expression"},
-							Value: "return cy_a + 1",
-						},
-					))
-					return err
+					if err := createOutput(ctx, tx, &b, "return cy_a + 1"); err != nil {
+						return err
+					}
+					return createOutput(ctx, tx, &a, "return cy_b * 2")
+				})).To(Succeed())
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					w := channelSvc.NewWriter(tx)
+					if err := w.Rename(ctx, base.Key(), "cy_base", false); err != nil {
+						return err
+					}
+					return w.Rename(ctx, a.Key(), "cy_a", false)
 				})).To(Succeed())
 				automation := arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
 					Name: "cy_automation",
@@ -524,9 +671,12 @@ var _ = Describe("Service", func() {
 						); err != nil {
 							return err
 						}
-						return channelSvc.NewWriter(tx).DeleteMany(ctx, []channel.Key{
+						return channeltestutil.Delete(
+							ctx,
+							channelSvc,
+							tx,
 							a.Key(), b.Key(), out.Key(), base.Key(),
-						}, false)
+						)
 					})).To(Succeed())
 				})
 				grantOn(
@@ -679,6 +829,167 @@ var _ = Describe("Service", func() {
 		)
 	})
 
+	Describe("Calculations", func() {
+		// createCalculated creates a base channel and the calculated channels
+		// inner = base + 1 and outer = inner * 2, named with prefix.
+		createCalculated := func(
+			ctx SpecContext,
+			prefix string,
+		) (base, inner, outer channel.Channel) {
+			GinkgoHelper()
+			base = channel.Channel{
+				Name: prefix + "_base", DataType: telem.Int64T, Virtual: true,
+			}
+			inner = channel.Channel{Name: prefix + "_inner"}
+			outer = channel.Channel{Name: prefix + "_outer"}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				if err := channelSvc.NewWriter(tx).Create(ctx, &base); err != nil {
+					return err
+				}
+				err := createOutput(ctx, tx, &inner, "return "+prefix+"_base + 1")
+				if err != nil {
+					return err
+				}
+				return createOutput(ctx, tx, &outer, "return "+prefix+"_inner * 2")
+			})).To(Succeed())
+			DeferCleanup(func(ctx SpecContext) {
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					w := channelSvc.NewWriter(tx)
+					for _, key := range []channel.Key{
+						outer.Key(), inner.Key(), base.Key(),
+					} {
+						if err := w.Delete(ctx, key, false); err != nil {
+							return err
+						}
+					}
+					return nil
+				})).To(Succeed())
+			})
+			return base, inner, outer
+		}
+		// grantChannels grants the author retrieve on each channel and its index.
+		grantChannels := func(ctx SpecContext, channels ...channel.Channel) {
+			GinkgoHelper()
+			var ids []resource.ID
+			for _, ch := range channels {
+				ids = append(ids, channel.ResourceID(ch.Key()))
+				if ch.Index() != 0 {
+					ids = append(ids, channel.ResourceID(ch.Index()))
+				}
+			}
+			grantOn(ctx, author.ResourceID(), access.ActionRetrieve, ids...)
+		}
+
+		It(
+			"Should compile the calculations that the channels read, dependencies first",
+			func(ctx SpecContext) {
+				base, inner, outer := createCalculated(ctx, "calc_ok")
+				grantChannels(ctx, base, inner, outer)
+				res := MustSucceed(calculations(
+					AuthedCtx(ctx, author),
+					apiarc.CalculationsRequest{Channels: channel.Keys{outer.Key()}},
+				))
+				Expect(res.Calculations).To(HaveLen(2))
+				Expect(res.Calculations[0].Channel).To(Equal(inner.Key()))
+				Expect(res.Calculations[1].Channel).To(Equal(outer.Key()))
+				Expect(res.Channels).To(ContainElements(
+					outer.Key(),
+					inner.Key(),
+					base.Key(),
+				))
+				Expect(res.Omitted).To(BeEmpty())
+			},
+		)
+
+		It(
+			"Should return the channels and the omission of a calculation that it leaves out",
+			func(ctx SpecContext) {
+				base, inner, outer := createCalculated(ctx, "calc_out")
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).Rename(
+						ctx,
+						base.Key(),
+						"calc_out_renamed",
+						false,
+					)
+				})).To(Succeed())
+				grantChannels(ctx, inner, outer)
+				res := MustSucceed(calculations(
+					AuthedCtx(ctx, author),
+					apiarc.CalculationsRequest{Channels: channel.Keys{outer.Key()}},
+				))
+				Expect(res.Calculations).To(BeEmpty())
+				Expect(res.Channels).To(ContainElements(outer.Key(), inner.Key()))
+				Expect(res.Channels).ToNot(ContainElement(base.Key()))
+				Expect(res.Omitted).To(ConsistOf(outer.Key()))
+			},
+		)
+
+		It(
+			"Should leave out a requested channel that does not exist",
+			func(ctx SpecContext) {
+				base, inner, outer := createCalculated(ctx, "calc_missing")
+				grantChannels(ctx, base, inner, outer)
+				missing := channel.Key(1 << 30)
+				grantOn(
+					ctx,
+					author.ResourceID(),
+					access.ActionRetrieve,
+					channel.ResourceID(missing),
+				)
+				res := MustSucceed(calculations(
+					AuthedCtx(ctx, author),
+					apiarc.CalculationsRequest{
+						Channels: channel.Keys{outer.Key(), missing},
+					},
+				))
+				Expect(res.Calculations).To(HaveLen(2))
+			},
+		)
+
+		It(
+			"Should deny a subject that cannot retrieve a requested channel",
+			func(ctx SpecContext) {
+				_, _, outer := createCalculated(ctx, "calc_req_denied")
+				Expect(calculations(
+					AuthedCtx(ctx, author),
+					apiarc.CalculationsRequest{Channels: channel.Keys{outer.Key()}},
+				)).Error().To(MatchError(access.ErrDenied))
+			},
+		)
+
+		It(
+			"Should deny a subject that cannot retrieve a channel that a calculation reads",
+			func(ctx SpecContext) {
+				base, inner, outer := createCalculated(ctx, "calc_denied")
+				grantChannels(ctx, outer)
+				Expect(calculations(
+					AuthedCtx(ctx, author),
+					apiarc.CalculationsRequest{Channels: channel.Keys{outer.Key()}},
+				)).Error().To(SatisfyAll(
+					MatchError(access.ErrDenied),
+					Not(MatchError(ContainSubstring(inner.Key().String()))),
+					Not(MatchError(ContainSubstring(base.Key().String()))),
+				))
+			},
+		)
+
+		It(
+			"Should return empty lists for channels that read no calculation",
+			func(ctx SpecContext) {
+				base, _, _ := createCalculated(ctx, "calc_none")
+				grantChannels(ctx, base)
+				res := MustSucceed(calculations(
+					AuthedCtx(ctx, author),
+					apiarc.CalculationsRequest{Channels: channel.Keys{base.Key()}},
+				))
+				Expect(string(MustSucceed(json.Marshal(res)))).To(Equal(
+					`{"calculations":[],"channels":[],"omitted":[]}`,
+				))
+			},
+		)
+	})
+
 	Describe("Create", func() {
 		newArc := func(name string) apiarc.Arc {
 			return apiarc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
@@ -699,6 +1010,64 @@ var _ = Describe("Service", func() {
 			)
 			grantUpdateOn(ctx, author.ResourceID(), directory.ResourceID(root))
 		}
+
+		Describe("With an idempotency key", func() {
+			var (
+				arcKey uuid.UUID
+				key    string
+			)
+			BeforeEach(func(ctx SpecContext) {
+				grantCreate(ctx)
+				grantOn(
+					ctx,
+					author.ResourceID(),
+					access.ActionRetrieve,
+					resource.ID{Type: resource.TypeArc},
+				)
+				arcKey = uuid.New()
+				key = uuid.New().String()
+			})
+			send := func(ctx context.Context, name string) (apiarc.CreateResponse, error) {
+				a := apiarc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
+					Key:  arcKey,
+					Name: name,
+					Source: arc.Source{Variant: arc.TextSource{
+						Text: text.Text{Doc: text.Create("a -> b"), Raw: "a -> c"},
+					}},
+				}}}
+				return create(
+					KeyedCtx(AuthedCtx(ctx, author), key),
+					apiarc.CreateRequest{Arcs: []apiarc.Arc{a}},
+				)
+			}
+
+			It("Should return the same materialized Arc for a retry", func(
+				ctx SpecContext,
+			) {
+				MustSucceed(send(ctx, key))
+				second := MustSucceed(send(ctx, key))
+				Expect(second.Arcs).To(HaveLen(1))
+				Expect(second.Arcs[0].GorpKey()).To(Equal(arcKey))
+				Expect(textOf(second.Arcs[0].Base()).Raw).To(Equal("a -> b"))
+			})
+
+			It("Should return a mismatch for another request", func(ctx SpecContext) {
+				MustSucceed(send(ctx, key))
+				Expect(send(ctx, "other")).Error().
+					To(MatchError(idempotency.ErrMismatch))
+			})
+
+			It("Should fail a replay of an Arc that no longer exists", func(
+				ctx SpecContext,
+			) {
+				tx := DeferClose(db.OpenTx())
+				Expect(apiSvc.Replay().Retrieve(
+					ctx,
+					tx,
+					gorp.IdempotencyRecord[arc.Key]{Keys: []arc.Key{uuid.New()}},
+				)).Error().To(MatchError(query.ErrNotFound))
+			})
+		})
 
 		It(
 			"Should materialize the stored document, not echo a client-supplied Raw",
@@ -882,13 +1251,13 @@ var _ = Describe("Service", func() {
 				a := createArc(ctx, "delete-running-denied")
 				tsk := deployRunning(ctx, a)
 				grantAllButTaskDelete(ctx, a)
-				start := time.Now()
+				// The stop clock never moves, so a delete that waited for the stop
+				// would not return.
 				Expect(del(AuthedCtx(ctx, author), apiarc.DeleteRequest{
 					Keys: []arc.Key{a.Base().Key},
 				})).Error().To(
 					denied(author, access.ActionDelete, task.ResourceID(tsk.Key)),
 				)
-				Expect(time.Since(start)).To(BeNumerically("<", time.Second))
 			})
 
 			It("Should take no write lock while it waits for a task to stop", func(
@@ -903,19 +1272,20 @@ var _ = Describe("Service", func() {
 					access.ActionDelete,
 					task.ResourceID(tsk.Key),
 				)
+				stops := stopClock.Pending()
 				deleted := make(chan error, 1)
-				start := time.Now()
 				go func() {
 					_, err := del(AuthedCtx(ctx, author), apiarc.DeleteRequest{
 						Keys: []arc.Key{a.Base().Key},
 					})
 					deleted <- err
 				}()
-				time.Sleep(100 * time.Millisecond)
+				// A write lock held while the delete waits for the stop would block the
+				// status write, so the delete would never see the stop.
+				Eventually(stopClock.Pending).Should(Equal(stops + 1))
+				Expect(deleted).ToNot(Receive())
 				setRunning(ctx, tsk, false)
-				Expect(time.Since(start)).To(BeNumerically("<", time.Second))
 				Eventually(deleted).Should(Receive(Not(HaveOccurred())))
-				Expect(time.Since(start)).To(BeNumerically("<", 2*time.Second))
 				Expect(arcSvc.NewRetrieve().
 					Where(arc.MatchKeys(a.Base().Key)).
 					Exists(ctx, db)).To(BeFalse())
@@ -1258,6 +1628,26 @@ var _ = Describe("Service", func() {
 				)
 				Expect(res.Task.Rack).To(Equal(testRack.Key))
 				Expect(res.Task.Config).To(HaveKeyWithValue("performance", "high"))
+			},
+		)
+
+		It(
+			"Should set auto start with task update permission",
+			func(ctx SpecContext) {
+				a := createArc(ctx, "auto-start-ok")
+				deploy(ctx, a)
+				grantUpdateOn(
+					ctx,
+					author.ResourceID(),
+					resource.ID{Type: resource.TypeTask},
+				)
+				res := MustSucceed(
+					updateTask(AuthedCtx(ctx, author), apiarc.UpdateTaskRequest{
+						Key:       a.Base().Key,
+						AutoStart: new(true),
+					}),
+				)
+				Expect(res.Task.Config).To(HaveKeyWithValue("auto_start", true))
 			},
 		)
 

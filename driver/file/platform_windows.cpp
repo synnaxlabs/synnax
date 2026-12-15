@@ -12,13 +12,14 @@
 #include <string>
 #include <vector>
 
+// file.h comes before shlobj.h, which defines `interface` as a macro.
+#include "driver/file/file.h"
+
 // clang-format off
 // shlobj.h must be included after windows.h.
 #include <windows.h>
 #include <shlobj.h>
 // clang-format on
-
-#include "driver/file/file.h"
 
 namespace driver::file {
 std::vector<std::filesystem::path> roots() {
@@ -39,10 +40,10 @@ std::filesystem::path home() {
     return path;
 }
 
-x::telem::TimeStamp to_timestamp(const std::filesystem::file_time_type time) {
+x::telem::Timestamp to_timestamp(const std::filesystem::file_time_type time) {
     const auto since_epoch = std::chrono::clock_cast<std::chrono::system_clock>(time)
                                  .time_since_epoch();
-    return x::telem::TimeStamp(
+    return x::telem::Timestamp(
         std::chrono::duration_cast<std::chrono::nanoseconds>(since_epoch).count()
     );
 }

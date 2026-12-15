@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package transport serves the Arc LSP over a Freighter stream. The Core uses it to
+// give clients an Arc language server.
 package transport
 
 import (
@@ -26,7 +28,7 @@ import (
 )
 
 type JSONRPCMessage struct {
-	Content string `json:"content" msgpack:"content"`
+	Content string `json:"content"`
 }
 
 const DefaultMaxContentLength = 10 * 1024 * 1024 // 10MB
@@ -123,7 +125,7 @@ var _ config.Config[Config] = (*Config)(nil)
 
 // Validate implements config.Config.
 func (c Config) Validate() error {
-	v := validate.New("arc.lsp.transport.freighter")
+	v := validate.New()
 	v.NotNil("server", c.Server)
 	v.NotNil("stream", c.Stream)
 	v.Positive("max_content_length", c.MaxContentLength)

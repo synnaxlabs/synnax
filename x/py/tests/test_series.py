@@ -95,6 +95,48 @@ class TestSeries:
         assert s[2] == 3
         assert s.data_type == telem.DataType.INT64
 
+    def test_construction_from_np_float64_list(self) -> None:
+        """Should build a FLOAT64 series from a typed list of NumPy float64"""
+        d: list[np.float64] = [np.sin(np.float64(x)) for x in (0.0, 1.0)]
+        s = telem.Series(d)
+        assert s.data_type == telem.DataType.FLOAT64
+        assert list(s) == [0.0, np.sin(1.0)]
+
+    def test_construction_from_np_int32_list(self) -> None:
+        """Should build an INT32 series from a typed list of NumPy int32"""
+        d: list[np.int32] = [np.int32(1), np.int32(-2)]
+        s = telem.Series(d)
+        assert s.data_type == telem.DataType.INT32
+        assert list(s) == [1, -2]
+
+    def test_construction_from_np_uint8_list(self) -> None:
+        """Should build a UINT8 series from a typed list of NumPy uint8"""
+        d: list[np.uint8] = [np.uint8(255)]
+        s = telem.Series(d)
+        assert s.data_type == telem.DataType.UINT8
+        assert list(s) == [255]
+
+    def test_construction_from_np_bool_list(self) -> None:
+        """Should build a BOOLEAN series from a typed list of NumPy bool_"""
+        d: list[np.bool_] = [np.True_, np.False_]
+        s = telem.Series(d)
+        assert s.data_type == telem.DataType.BOOLEAN
+        assert list(s) == [True, False]
+
+    def test_construction_from_mixed_np_list(self) -> None:
+        """Should promote a list that mixes NumPy scalar types"""
+        d: list[np.number[Any]] = [np.float32(1.5), np.int16(2)]
+        s = telem.Series(d)
+        assert s.data_type == telem.DataType.FLOAT32
+        assert list(s) == [1.5, 2.0]
+
+    @pytest.mark.parametrize("data", [[1, 2**40], 2**40, [telem.Timestamp(2**40)]])
+    def test_python_ints_to_int64(self, data: telem.CrudeSeries) -> None:
+        """Should hold Python ints as 64-bit samples on every platform"""
+        arr = telem.Series(data).to_numpy()
+        assert arr.dtype == np.int64
+        assert arr[-1] == 2**40
+
     def test_construction_from_series(self) -> None:
         """Should correctly construct the telem.Series from another telem.Series"""
         d = telem.Series([1, 2, 3], data_type=telem.DataType.INT8, alignment=12)
@@ -166,7 +208,7 @@ class TestSeries:
         assert list(as_bool) == [False, True, True, True, False]
 
     def test_construction_from_np_timestamp(self) -> None:
-        d = telem.Series([telem.TimeStamp.now()])
+        d = telem.Series([telem.Timestamp.now()])
         assert len(d) == 1
 
     def test_construction_from_int(self) -> None:
@@ -223,6 +265,52 @@ class TestSeries:
         s = s.astype(telem.DataType.INT8)
         assert s.size == 3
         assert s[0] == 1
+
+    @pytest.mark.parametrize(
+        ("values", "data_type"),
+        [
+            ([1, 2], telem.DataType.INT64),
+            ([1.5, 2.5], telem.DataType.FLOAT32),
+            ([True, False], telem.DataType.BOOLEAN),
+        ],
+    )
+    def test_astype_numpy_type_to_json(
+        self, values: list[Any], data_type: telem.DataType
+    ) -> None:
+        """Should convert a series of a NumPy type to JSON numbers or booleans"""
+        s = telem.Series(values, data_type=data_type).astype(telem.DataType.JSON)
+        assert s.data_type == telem.DataType.JSON
+        assert list(s) == values
+
+    def test_astype_float_nan_to_json(self) -> None:
+        """Should refuse NaN when converting a float series to JSON"""
+        s = telem.Series([1.0, float("nan")])
+        with pytest.raises(ValueError, match="NaN or infinity"):
+            s.astype(telem.DataType.JSON)
+
+    def test_astype_string_to_json(self) -> None:
+        """Should convert a STRING series to JSON strings and keep its alignment"""
+        s = telem.Series(["a", "b"], alignment=3)
+        j = s.astype(telem.DataType.JSON)
+        assert j.data_type == telem.DataType.JSON
+        assert list(j) == ["a", "b"]
+        assert j.alignment == 3
+
+    @pytest.mark.parametrize(
+        ("source", "target"),
+        [
+            (telem.DataType.STRING, telem.DataType.INT64),
+            (telem.DataType.JSON, telem.DataType.STRING),
+            (telem.DataType.INT64, telem.DataType.STRING),
+        ],
+    )
+    def test_astype_refuses_other_casts(
+        self, source: telem.DataType, target: telem.DataType
+    ) -> None:
+        """Should refuse a cast to or from a type with no NumPy type, but to JSON"""
+        values: list[Any] = [1, 2] if source.has_np else ["1", "2"]
+        with pytest.raises(TypeError, match=f"Cannot convert a {source} series"):
+            telem.Series(values, data_type=source).astype(target)
 
     def test_cast_numeric_as_list(self) -> None:
         """Should correctly convert the series to a builtin list"""
@@ -330,6 +418,38 @@ class TestSeries:
         assert converted.alignment_multiple == 4
         assert converted.alignment_bounds.upper == 8
 
+    def test_clock_defaults_to_zero(self) -> None:
+        """Should give a series no clock unless one is set"""
+        assert telem.Series([1, 2], data_type=telem.DataType.INT8).clock == 0
+
+    def test_clock_kept_by_derived_series(self) -> None:
+        """Should carry the clock into a copy, a slice, a conversion, and a payload"""
+        s1 = telem.Series([1, 2, 3], data_type=telem.DataType.INT8, clock=5)
+        multi = telem.MultiSeries([s1])
+        derived = [
+            telem.Series(s1),
+            telem.Series(multi),
+            s1[1:],
+            s1.astype(telem.DataType.FLOAT64),
+            TypeAdapter(telem.Series).validate_python(
+                TypeAdapter(telem.Series).dump_python(s1)
+            ),
+        ]
+        assert [d.clock for d in derived] == [5] * len(derived)
+
+    def test_clock_left_out_when_zero(self) -> None:
+        """Should leave the clock out of a payload when it is zero"""
+        adapter = TypeAdapter(telem.Series)
+        unclocked = telem.Series([1], data_type=telem.DataType.INT8)
+        assert "clock" not in adapter.dump_python(unclocked, mode="json")
+        clocked = telem.Series([1], data_type=telem.DataType.INT8, clock=5)
+        assert adapter.dump_python(clocked, mode="json")["clock"] == 5
+
+    def test_clock_argument_wins(self) -> None:
+        """Should prefer an explicit clock to the source's clock"""
+        s1 = telem.Series([1, 2], data_type=telem.DataType.INT8, clock=5)
+        assert telem.Series(s1, clock=7).clock == 7
+
     def test_alignment_preserved_from_series(self) -> None:
         """Should preserve alignment when constructing from another telem.Series"""
         s1 = telem.Series(
@@ -385,8 +505,8 @@ class TestSeries:
             telem.Series([True, 2])
 
     def test_infer_timestamp_scalar(self) -> None:
-        """Should infer a timestamp series from a single TimeStamp"""
-        assert telem.Series(telem.TimeStamp(5)).data_type == telem.DataType.TIMESTAMP
+        """Should infer a timestamp series from a single Timestamp"""
+        assert telem.Series(telem.Timestamp(5)).data_type == telem.DataType.TIMESTAMP
 
     def test_construction_from_np_strings(self) -> None:
         """Should build a string series from a NumPy string array"""
@@ -406,7 +526,7 @@ class TestSeries:
         """Should convert datetime64 samples of any unit to nanoseconds"""
         s = telem.Series(crude)
         assert s.data_type == telem.DataType.TIMESTAMP
-        assert list(s) == [telem.TimeStamp(10**9), telem.TimeStamp(2 * 10**9)]
+        assert list(s) == [telem.Timestamp(10**9), telem.Timestamp(2 * 10**9)]
 
     @pytest.mark.parametrize("data_type", [None, telem.DataType.TIMESTAMP])
     def test_construction_from_tz_aware_pd_series(
@@ -418,23 +538,34 @@ class TestSeries:
         )
         s = telem.Series(pd.Series(times), data_type=data_type)
         assert s.data_type == telem.DataType.TIMESTAMP
-        assert list(s) == [telem.TimeStamp(10**9), telem.TimeStamp(2 * 10**9)]
+        assert list(s) == [telem.Timestamp(10**9), telem.Timestamp(2 * 10**9)]
 
-    def test_construction_from_datetime64_out_of_range(self) -> None:
+    @pytest.mark.parametrize(
+        ("value", "unit"),
+        [("3000-01-01", "s"), ("1000-01-01", "D"), ("3000", "Y"), ("3000-01", "M")],
+    )
+    def test_construction_from_datetime64_out_of_range(
+        self, value: str, unit: str
+    ) -> None:
         """Should reject a datetime64 that does not fit in nanoseconds"""
         with pytest.raises(OverflowError):
-            telem.Series(np.array(["3000-01-01"], dtype="datetime64[s]"))
+            telem.Series(np.array([value], dtype=f"datetime64[{unit}]"))
+
+    def test_construction_from_datetime64_with_nat(self) -> None:
+        """Should keep a NaT beside an in-range datetime64 of a coarse unit"""
+        s = telem.Series(np.array(["1970-01-02", "NaT"], dtype="datetime64[D]"))
+        assert s[0] == telem.Timestamp(86_400 * 10**9)
 
     def test_construction_from_datetime64_list(self) -> None:
         """Should build a timestamp series from a list of datetime64"""
         s = telem.Series([np.datetime64(1, "s")])
-        assert s[0] == telem.TimeStamp(10**9)
+        assert s[0] == telem.Timestamp(10**9)
 
     def test_construction_from_datetime64_scalar(self) -> None:
         """Should build a timestamp series from one datetime64"""
         s = telem.Series(np.datetime64(1, "ms"))
         assert s.data_type == telem.DataType.TIMESTAMP
-        assert s[0] == telem.TimeStamp(10**6)
+        assert s[0] == telem.Timestamp(10**6)
 
     def test_uuid_list_rejects_non_uuid(self) -> None:
         """Should reject a value that is not a UUID instead of dropping it"""
@@ -447,6 +578,194 @@ class TestSeries:
         s = telem.Series("hello", data_type=telem.DataType.JSON)
         assert s.data_type == telem.DataType.JSON
         assert s.data == telem.Series(["hello"], data_type=telem.DataType.JSON).data
+
+    @pytest.mark.parametrize("dtype", ["str", "string", "object"])
+    def test_construction_from_pd_text(self, dtype: str) -> None:
+        """Should infer STRING for a pandas text column"""
+        s = telem.Series(pd.Series(["hello", "world"], dtype=dtype))
+        assert s.data_type == telem.DataType.STRING
+        assert list(s) == ["hello", "world"]
+
+    def test_construction_from_empty_pd_string(self) -> None:
+        """Should infer STRING for an empty pandas string column"""
+        s = telem.Series(pd.Series([], dtype="string"))
+        assert s.data_type == telem.DataType.STRING
+        assert len(s) == 0
+
+    @pytest.mark.parametrize(
+        ("values", "data_type"),
+        [
+            ([{"a": 1}, {"b": 2}], telem.DataType.JSON),
+            ([uuid.UUID(int=1), uuid.UUID(int=2)], telem.DataType.UUID),
+        ],
+    )
+    def test_construction_from_pd_object(
+        self, values: list[Any], data_type: telem.DataType
+    ) -> None:
+        """Should infer the data type of a pandas object column from its samples"""
+        s = telem.Series(pd.Series(values, dtype="object"))
+        assert s.data_type == data_type
+        assert list(s) == values
+
+    @pytest.mark.parametrize(
+        ("dtype", "data_type"),
+        [
+            ("Int8", telem.DataType.INT8),
+            ("Int64", telem.DataType.INT64),
+            ("UInt32", telem.DataType.UINT32),
+            ("Float64", telem.DataType.FLOAT64),
+            ("boolean", telem.DataType.BOOLEAN),
+        ],
+    )
+    def test_construction_from_pd_nullable(
+        self, dtype: str, data_type: telem.DataType
+    ) -> None:
+        """Should take the NumPy type of a pandas nullable column"""
+        s = telem.Series(pd.Series([1, 0], dtype=dtype))
+        assert s.data_type == data_type
+        assert list(s) == [1, 0]
+
+    def test_construction_from_pd_text_to_json(self) -> None:
+        """Should encode each sample of a text column as a JSON string"""
+        s = telem.Series(
+            pd.Series(["a", "b"], dtype="string"), data_type=telem.DataType.JSON
+        )
+        assert s.data_type == telem.DataType.JSON
+        assert list(s) == ["a", "b"]
+
+    @pytest.mark.parametrize(
+        "values", [[[1, 2], [3]], [1, {"a": 1}], [{"a": 1}, "b"], [[1], "b", True]]
+    )
+    @pytest.mark.parametrize("crude", ["list", "np", "pd"])
+    def test_construction_infers_json_from_lists_and_dicts(
+        self, values: list[Any], crude: str
+    ) -> None:
+        """Should infer JSON for samples that include a list or a dict"""
+        data: telem.CrudeSeries = values
+        if crude == "pd":
+            data = pd.Series(values)
+        elif crude == "np":
+            data = np.empty(len(values), dtype=object)
+            data[:] = values
+        s = telem.Series(data)
+        assert s.data_type == telem.DataType.JSON
+        assert list(s) == values
+
+    @pytest.mark.parametrize(
+        "values", [[{"a": 1}, None], [[1, 2], None], [None, "b", [3]]]
+    )
+    @pytest.mark.parametrize("crude", ["list", "np", "pd"])
+    @pytest.mark.parametrize("data_type", [None, telem.DataType.JSON])
+    def test_construction_keeps_none_as_json_null(
+        self, values: list[Any], crude: str, data_type: telem.DataType | None
+    ) -> None:
+        """Should keep None as a JSON null in samples that are JSON"""
+        data: telem.CrudeSeries = values
+        if crude == "pd":
+            data = pd.Series(values, dtype=object)
+        elif crude == "np":
+            data = np.empty(len(values), dtype=object)
+            data[:] = values
+        s = telem.Series(data, data_type=data_type)
+        assert s.data_type == telem.DataType.JSON
+        assert list(s) == values
+
+    @pytest.mark.parametrize("missing", [np.nan, pd.NA])
+    def test_construction_refuses_pd_missing_marker_as_json(self, missing: Any) -> None:
+        """Should refuse NaN and NA in a pandas object column for JSON, since only None
+        is a JSON null"""
+        data = pd.Series([{"a": 1}, missing], dtype=object, name="config")
+        with pytest.raises(ValueError, match="'config' has missing values"):
+            telem.Series(data, data_type=telem.DataType.JSON)
+
+    @pytest.mark.parametrize("data_type", [None, telem.DataType.STRING])
+    def test_construction_refuses_none_for_other_types(
+        self, data_type: telem.DataType | None
+    ) -> None:
+        """Should refuse None in an object array whose samples are not JSON"""
+        data = np.array(["a", None], dtype=object)
+        with pytest.raises(ValueError, match="missing values"):
+            telem.Series(data, data_type=data_type)
+
+    def test_construction_refuses_mixed_scalars(self) -> None:
+        """Should not infer JSON for a mix of plain scalars"""
+        values: list[Any] = [1, "a"]
+        with pytest.raises(TypeError):
+            telem.Series(values)
+
+    @pytest.mark.parametrize("values", [[{"a": float("-inf")}], [[float("nan")]]])
+    def test_construction_refuses_nested_json_nan_and_infinity(
+        self, values: list[Any]
+    ) -> None:
+        """Should refuse NaN and infinity nested in a JSON sample"""
+        with pytest.raises(ValueError, match="NaN or infinity"):
+            telem.Series(values, data_type=telem.DataType.JSON)
+
+    @pytest.mark.parametrize(
+        "values",
+        [[[1, 2], [3]], [1, 2], [1.5, 2.5], [{"a": 1}, "b"], [True, "b", 3]],
+    )
+    @pytest.mark.parametrize("crude", ["list", "np", "pd"])
+    def test_construction_with_json_data_type(
+        self, values: list[Any], crude: str
+    ) -> None:
+        """Should encode each sample as JSON when given the JSON data type, instead of
+        inferring a type from the samples"""
+        data: telem.CrudeSeries = values
+        if crude == "pd":
+            data = pd.Series(values)
+        elif crude == "np" and not isinstance(values[0], list):
+            data = np.array(values, dtype=object)
+        s = telem.Series(data, data_type=telem.DataType.JSON)
+        assert s.data_type == telem.DataType.JSON
+        assert list(s) == values
+
+    @pytest.mark.parametrize("value", [float("nan"), float("inf"), -float("inf")])
+    @pytest.mark.parametrize("crude", ["list", "np", "pd"])
+    def test_construction_with_json_data_type_refuses_nan(
+        self, value: float, crude: str
+    ) -> None:
+        """Should refuse NaN and infinity as JSON samples, since JSON has no token for
+        them"""
+        values = [1.0, value]
+        data: telem.CrudeSeries = values
+        if crude == "pd":
+            data = pd.Series(values)
+        elif crude == "np":
+            data = np.array(values)
+        with pytest.raises(ValueError, match="NaN or infinity"):
+            telem.Series(data, data_type=telem.DataType.JSON)
+
+    @pytest.mark.parametrize(
+        ("dtype", "values"),
+        [
+            ("str", ["a", None]),
+            ("string", ["a", None]),
+            ("object", ["a", None]),
+            ("object", [{"a": 1}, np.nan]),
+            ("Int64", [1, None]),
+            ("Float64", [1.5, None]),
+            ("boolean", [True, None]),
+        ],
+    )
+    def test_construction_from_pd_with_missing(
+        self, dtype: str, values: list[Any]
+    ) -> None:
+        """Should refuse a pandas column with missing values and name the column"""
+        with pytest.raises(ValueError, match="column 'pressure' has missing values"):
+            telem.Series(pd.Series(values, dtype=dtype, name="pressure"))
+
+    def test_construction_from_pd_float_keeps_nan(self) -> None:
+        """Should keep NaN in a NumPy float column, since NaN is a float value"""
+        s = telem.Series(pd.Series([1.0, np.nan]))
+        assert s.data_type == telem.DataType.FLOAT64
+        assert np.isnan(s.to_numpy()[1])
+
+    def test_construction_from_np_object_strings(self) -> None:
+        """Should infer the data type of a NumPy object array from its samples"""
+        s = telem.Series(np.array(["a", "b"], dtype=object))
+        assert s.data_type == telem.DataType.STRING
+        assert list(s) == ["a", "b"]
 
 
 @pytest.mark.telem
@@ -720,6 +1039,10 @@ class TestMultiSeries:
         s = telem.MultiSeries([s1, s2])
         assert len(s) == 6
 
+    def test_empty_data_type(self) -> None:
+        """Should have no data type when it holds no series"""
+        assert telem.MultiSeries([]).data_type is None
+
     def test_construction_from_tuple(self) -> None:
         """Should accept a tuple and keep the series in order"""
         s1 = telem.Series([1, 2, 3], data_type=telem.DataType.INT8)
@@ -736,12 +1059,56 @@ class TestMultiSeries:
         assert s.series == (s1,)
         assert len(s) == 3
 
-    def test_construction_mismatched_data_types(self) -> None:
-        """Should throw a ValueError"""
+    def test_construction_mixed_data_types(self) -> None:
+        """Should hold series of different data types, each read in its own type"""
         s1 = telem.Series([1, 2, 3], data_type=telem.DataType.INT8)
-        s2 = telem.Series([4, 5, 6], data_type=telem.DataType.INT16)
-        with pytest.raises(ValueError, match="must have the same data type"):
-            telem.MultiSeries([s1, s2])
+        s2 = telem.Series([4.5], data_type=telem.DataType.FLOAT32)
+        s = telem.MultiSeries([s1, s2])
+        assert [x.data_type for x in s.series] == [
+            telem.DataType.INT8,
+            telem.DataType.FLOAT32,
+        ]
+        assert s.data_type == telem.DataType.FLOAT32
+        arr = s.to_numpy()
+        assert arr.dtype == np.float32
+        assert list(arr) == [1, 2, 3, 4.5]
+
+    def test_widen_int64_against_float64(self) -> None:
+        """Should widen int64 against float64 to float64"""
+        s = telem.MultiSeries(
+            [
+                telem.Series([2**53 + 1], data_type=telem.DataType.INT64),
+                telem.Series([0.5], data_type=telem.DataType.FLOAT64),
+            ]
+        )
+        assert s.to_numpy().dtype == np.float64
+        assert list(s.to_numpy()) == [2.0**53, 0.5]
+
+    def test_widest_series_in_the_middle(self) -> None:
+        """Should read every series in the widened type wherever the widest one sits"""
+        s = telem.MultiSeries(
+            [
+                telem.Series([1, 2], data_type=telem.DataType.INT8),
+                telem.Series([2.5], data_type=telem.DataType.FLOAT32),
+                telem.Series([3], data_type=telem.DataType.INT16),
+            ]
+        )
+        arr = s.to_numpy()
+        assert arr.dtype == np.float32
+        assert list(arr) == [1, 2, 2.5, 3]
+
+    def test_text_against_numbers(self) -> None:
+        """Should raise on text against numbers"""
+        s = telem.MultiSeries(
+            [
+                telem.Series(["a"], data_type=telem.DataType.STRING),
+                telem.Series([1], data_type=telem.DataType.FLOAT32),
+            ]
+        )
+        with pytest.raises(
+            TypeError, match=r"^cannot widen string and float32 into one data type$"
+        ):
+            _ = s.data_type
 
     def test_construction_from_none(self) -> None:
         """Should throw a ValueError"""
@@ -936,7 +1303,7 @@ class TestSampleConversion:
 
     @pytest.mark.parametrize(
         ("value", "expected"),
-        [(3, 3), (np.int64(4), 4), (telem.TimeStamp(7), 7)],
+        [(3, 3), (np.int64(4), 4), (telem.Timestamp(7), 7)],
     )
     def test_to_int(self, value: telem.SampleValue, expected: int) -> None:
         """Should convert an integer or timestamp sample to an int"""
@@ -1072,6 +1439,47 @@ class TestArrayOperators:
             hash(create())
 
 
+class _Deferring:
+    """An operand that takes over every NumPy ufunc it is part of."""
+
+    def __array_ufunc__(self, ufunc: np.ufunc, method: str, *args: Any) -> Any:
+        return ("deferred", ufunc.__name__)
+
+
+@pytest.mark.telem
+@pytest.mark.series
+class TestArrayOperatorOperands:
+    @pytest.mark.parametrize(
+        "data",
+        [
+            np.array([2**63 + 1, 2**64 - 1], dtype=np.uint64),
+            np.array([0.7, 2.5], dtype=np.float32),
+            np.array([7, 9], dtype=np.int8),
+        ],
+    )
+    def test_divmod_python_scalar(self, data: np.ndarray) -> None:
+        """Should keep the dtype and exact values of NumPy when the other operand of
+        divmod is a Python scalar
+        """
+        s = telem.Series(data)
+        for got, want in (
+            (divmod(s, 3), np.divmod(data, 3)),
+            (divmod(3, s), np.divmod(3, data)),
+        ):
+            for g, w in zip(got, want, strict=True):
+                assert g.dtype == w.dtype
+                assert np.array_equal(g, w)
+
+    def test_defers_to_operand(self) -> None:
+        """Should let an operand that overrides NumPy ufuncs handle divmod and @"""
+        s = _series()
+        d: Any = _Deferring()
+        assert divmod(s, d) == ("deferred", "divmod")
+        assert divmod(d, s) == ("deferred", "divmod")
+        assert s @ d == ("deferred", "matmul")
+        assert d @ s == ("deferred", "matmul")
+
+
 @pytest.mark.telem
 @pytest.mark.series
 class TestSeriesModel:
@@ -1095,6 +1503,21 @@ class TestSeriesModel:
         s = telem.Series(["a", "b"])
         restored = _SERIES.validate_json(_SERIES.dump_json(s))
         assert list(restored) == ["a", "b"]
+
+    def test_json_round_trip_binary(self) -> None:
+        """Should round-trip a Series whose data is not UTF-8 through JSON"""
+        s = telem.Series([1.5, -2.25])
+        restored = _SERIES.validate_json(_SERIES.dump_json(s))
+        assert restored.data == s.data
+
+    def test_json_data_base64(self) -> None:
+        """Should read and write the data as base64, as the Core and TS client do"""
+        data = telem.Series([1.5]).data
+        restored = _SERIES.validate_json(
+            '{"data_type": "float64", "data": "AAAAAAAA+D8="}'
+        )
+        assert restored.data == data
+        assert _SERIES.dump_python(restored, mode="json")["data"] == "AAAAAAAA+D8="
 
     def test_instance(self) -> None:
         """Should accept a Series instance as is"""
@@ -1196,7 +1619,7 @@ class TestSeriesNarrowing:
             (telem.Series([True]), np.bool_, np.True_),
             (telem.Series(["a"]), str, "a"),
             (telem.Series([uuid.UUID(int=1)]), uuid.UUID, uuid.UUID(int=1)),
-            (telem.Series([telem.TimeStamp(5)]), telem.TimeStamp, telem.TimeStamp(5)),
+            (telem.Series([telem.Timestamp(5)]), telem.Timestamp, telem.Timestamp(5)),
             (
                 telem.Series(b"\x01\x00\x00\x00x", data_type=telem.DataType.BYTES),
                 bytes,
@@ -1217,20 +1640,19 @@ class TestSeriesNarrowing:
         assert isinstance(narrowed[0], sample_type)
 
     def test_timestamp_type(self) -> None:
-        """Should type the samples of a timestamp series as TimeStamps"""
-        s = telem.Series([telem.TimeStamp(5)]).as_(telem.TimeStamp)
-        assert_type(s[0], telem.TimeStamp)
+        """Should type the samples of a timestamp series as Timestamps"""
+        s = telem.Series([telem.Timestamp(5)]).as_(telem.Timestamp)
+        assert_type(s[0], telem.Timestamp)
 
     @pytest.mark.parametrize(
         ("series", "sample_type"),
         [
             (telem.Series([1.5]), np.float32),
             (telem.Series([1]), float),
-            (telem.Series([telem.TimeStamp(5)]), np.int64),
+            (telem.Series([telem.Timestamp(5)]), np.int64),
             (telem.Series([{"a": 1}]), dict),
-            (telem.Series(b"", data_type=telem.DataType.UNKNOWN), np.float64),
         ],
-        ids=["float-width", "python-float", "timestamp-int", "json", "unknown"],
+        ids=["float-width", "python-float", "timestamp-int", "json"],
     )
     def test_mismatch(
         self, series: telem.Series, sample_type: type[telem.SampleValue]
@@ -1266,11 +1688,11 @@ class TestSeriesNarrowing:
 @pytest.mark.series
 class TestSeriesSamples:
     def test_timestamp(self) -> None:
-        """Should return TimeStamps from a timestamp series"""
-        s = telem.Series([telem.TimeStamp(1), telem.TimeStamp(2)])
-        assert isinstance(s[-1], telem.TimeStamp)
+        """Should return Timestamps from a timestamp series"""
+        s = telem.Series([telem.Timestamp(1), telem.Timestamp(2)])
+        assert isinstance(s[-1], telem.Timestamp)
         assert s[-1] == 2
-        assert all(isinstance(v, telem.TimeStamp) for v in s)
+        assert all(isinstance(v, telem.Timestamp) for v in s)
 
     def test_json_any_value(self) -> None:
         """Should return any JSON value from a JSON series"""
@@ -1299,12 +1721,6 @@ class TestSeriesSamples:
         s = telem.Series([uuid.UUID(int=1), uuid.UUID(int=2)])
         with pytest.raises(IndexError):
             s[index]
-
-    def test_unknown(self) -> None:
-        """Should raise a ValueError when reading a series of unknown data type"""
-        s = telem.Series(b"", data_type=telem.DataType.UNKNOWN)
-        with pytest.raises(ValueError, match="unknown data type"):
-            s[0]
 
     def test_repr(self) -> None:
         """Should name the data type and length in the representation"""
@@ -1399,7 +1815,7 @@ class TestPandasLoading:
             "from x import telem\n"
             "telem.Series([1.0, 2.0])\n"
             "telem.Series(__import__('numpy').array([1, 2]))\n"
-            "telem.TimeStamp.now() + telem.TimeSpan.from_seconds(1)\n"
+            "telem.Timestamp.now() + telem.TimeSpan.from_seconds(1)\n"
             "print('pandas' in sys.modules)\n"
         )
         result = subprocess.run(

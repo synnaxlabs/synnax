@@ -194,14 +194,54 @@ The Core does not check free space. When the data disk is full, the Core can sto
 <Problem.Body>
 <Problem.Cause>
 
-The Console cannot use the Core. Hover over the status to see the reason.
+The Console cannot reach the Core. Hover over the status to see the reason, such as
+**Cannot reach Core at**.
 
 </Problem.Cause>
 <Problem.Fix>
 
-- **Cannot reach Core at** -> check that the Core runs, the host and port are correct,
-  and a firewall allows the port. For a Core with TLS, turn on **Secure**, and
-  [install its certificate](/reference/enterprise/certificates) if it is self-signed.
+Check that the Core runs, the host and port are correct, and a firewall allows the port.
+For a Core with TLS, set **Security** to **TLS**, and
+[install its certificate](/reference/enterprise/certificates) if it is self-signed.
+
+</Problem.Fix>
+</Problem.Body>
+
+### CNSA 2.0 proxy not running
+
+<Problem.Body>
+<Problem.Cause>
+
+The desktop Console reaches a `cnsa2` Core through its TLS proxy. The proxy does not
+start when the Console cannot read the file that `SYNNAX_CLIENT_CA_CERT` names, when a
+PEM block in that file is damaged, or when the file has no PEM certificate. **Security**
+then has a warning border, or a red border when **TLS (CNSA 2.0)** is selected. A
+`cnsa2` Core shows **Unreachable**, and its status tooltip says "CNSA 2.0 proxy not
+running". Hold the pointer on **Security**, or on the status of the Core, to see the
+reason. The login form and the startup screen of a `cnsa2` Core also show it. The
+Console in a browser never offers **TLS (CNSA 2.0)**.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Make sure that the path in `SYNNAX_CLIENT_CA_CERT` is correct, that the Console can read
+the file, and that each `-----BEGIN CERTIFICATE-----` block is whole. Then restart the
+Console. If you do not need a private CA, remove the variable. See
+[connect the Console to a CNSA 2.0 Core](/reference/enterprise/tls#connect-the-console-to-a-cnsa-20-core).
+
+</Problem.Fix>
+</Problem.Body>
+
+### The Core shows as Unlicensed
+
+<Problem.Body>
+<Problem.Cause>
+
+The Core has no active license. Hover over the status to see the reason.
+
+</Problem.Cause>
+<Problem.Fix>
+
 - **No license is active on this Core** -> log in, then
   [activate a license](/reference/enterprise/license#activate-from-the-console).
 - **The license on this Core has expired** -> see
@@ -210,7 +250,7 @@ The Console cannot use the Core. Hover over the status to see the reason.
 </Problem.Fix>
 </Problem.Body>
 
-### invalid credentials
+### Incorrect username or password
 
 <Problem.Body>
 <Problem.Cause>
@@ -259,7 +299,7 @@ A standalone Driver on another minor version starts no tasks. See
 <Problem.Cause>
 
 The clocks of this computer and the Core differ by more than the clock skew limit. The
-rack status gives the measured skew and the limit.
+Driver status gives the measured skew and the limit.
 
 </Problem.Cause>
 <Problem.Fix>
@@ -269,12 +309,14 @@ Synchronize both clocks with NTP.
 </Problem.Fix>
 </Problem.Body>
 
-### Live updates are unavailable
+### No live updates
 
 <Problem.Body>
 <Problem.Cause>
 
-The role of the user cannot read the channels that carry live changes.
+The role of the user cannot read the channels that carry live changes. The top bar shows
+**No live updates**, and lists and statuses do not change on their own. Reload the
+window to see the latest data.
 
 </Problem.Cause>
 <Problem.Fix>

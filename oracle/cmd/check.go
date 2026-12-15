@@ -12,6 +12,7 @@ package cmd
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"runtime"
 	"time"
@@ -74,18 +75,15 @@ Examples:
 		"Include unified diffs in drift findings")
 	cmd.Flags().Bool(checkWarningsAsErrorsFlag, false,
 		"Treat analyzer warnings as errors")
-	// A failed gate is a normal exit - the user does not want cobra dumping the usage
-	// block underneath the gate findings, nor a duplicate "Error: ..." line repeating
-	// what the renderer already printed. The exit code (set by Execute via
-	// exitCodeError) is the machine-readable signal; the rendered report is the human
-	// one.
+	// The report already shows a failed gate and exitCodeError carries its exit code,
+	// so cobra prints neither the usage nor the error.
 	cmd.SilenceUsage = true
 	cmd.SilenceErrors = true
-	cmd.RunE = runCheck
+	cmd.RunE = runE(runCheck)
 	return cmd
 }
 
-func runCheck(cmd *cobra.Command, _ []string) (err error) {
+func runCheck(cmd *cobra.Command, p *printer, _ []string) (err error) {
 	ctx := cmd.Context()
 
 	gates := lo.Must(cmd.Flags().GetStringSlice(checkGatesFlag))
@@ -109,14 +107,14 @@ func runCheck(cmd *cobra.Command, _ []string) (err error) {
 
 	text := outputFormat == string(check.FormatText)
 	if text {
-		printBanner()
+		p.banner()
 	}
 	schemas, err := discoverSchemas(repoRoot)
 	if err != nil {
 		return err
 	}
 	if text {
-		printSchemaCount(len(schemas))
+		p.schemaCount(len(schemas))
 	}
 	result, err := runPipeline(ctx, repoRoot, schemas)
 	if err != nil {
@@ -142,7 +140,7 @@ func runCheck(cmd *cobra.Command, _ []string) (err error) {
 		IncludeDiffs: includeDiffs,
 		Shipped:      shipped,
 	}, checkers, gates)
-	return renderReport(report, check.Format(outputFormat), verbose)
+	return renderReport(p.out, report, check.Format(outputFormat), verbose)
 }
 
 // discoverSchemas returns the repo-relative paths of all schema files, and fails when
@@ -217,10 +215,14 @@ func loadShipped(
 	return &release, nil
 }
 
-// renderReport prints the report to stdout and returns an exitCodeError when a gate
-// failed.
-func renderReport(report *check.Report, outputFormat check.Format, verbose bool) error {
-	if err := check.Render(os.Stdout, report, outputFormat, verbose); err != nil {
+// renderReport writes the report to w and returns an exitCodeError when a gate failed.
+func renderReport(
+	w io.Writer,
+	report *check.Report,
+	outputFormat check.Format,
+	verbose bool,
+) error {
+	if err := check.Render(w, report, outputFormat, verbose); err != nil {
 		return errors.Wrap(err, "render report")
 	}
 	if code := report.FirstExitCode(); code != 0 {
@@ -257,9 +259,8 @@ func loadCheckCache(repoRoot string) *format.Cache {
 	return format.LoadCache(repoRoot)
 }
 
-// exitCodeError carries a specific exit code back through cobra's error path. The
-// Execute helper in root.go checks for this type before falling back to its generic
-// os.Exit(1).
+// exitCodeError carries a specific exit code back through cobra's error path. Execute
+// in root.go returns its code, and returns 1 for any other error.
 type exitCodeError struct {
 	code int
 	msg  string
@@ -267,8 +268,7 @@ type exitCodeError struct {
 
 func (e *exitCodeError) Error() string { return e.msg }
 
-// gateSet is a small helper for "is this gate name in the enabled subset?". Empty set
-// means "all gates" (no --gates filter passed).
+// gateSet holds the gates that --gates enables, or all gates when the flag is absent.
 type gateSet struct {
 	all bool
 	in  set.Set[string]

@@ -23,7 +23,7 @@ from synnax.access.role.types_gen import (
     Where,
     WhereInput,
 )
-from synnax.util import request_where, returns_one, sole
+from synnax.util import DeleteRequest, request_where, returns_one, sole
 from x import filter
 from x.lists import normalize
 from x.params import deprecate_positional
@@ -34,10 +34,6 @@ class _CreateRequest(BaseModel):
 
 
 _CreateResponse = _CreateRequest
-
-
-class _DeleteRequest(BaseModel):
-    keys: list[Key]
 
 
 class Client:
@@ -172,7 +168,7 @@ class Client:
         :param keys: Keeps roles with one of these keys.
         :param search_term: A fuzzy search term matched against role names.
         :param limit: The maximum number of roles to retrieve.
-        :param order: The order of the roles. Defaults to key order.
+        :param order: The order of the roles. Defaults to no set order.
         :param after: Retrieves the roles past this position in the order: the key of
             the last role of the page before, and its value of the order field.
         :param one: Returns one role for any filter.
@@ -198,5 +194,5 @@ class Client:
         return sole("role", req, res.roles) if single else res.roles
 
     def delete(self, keys: Key | list[Key]) -> None:
-        req = _DeleteRequest(keys=normalize(keys))
+        req = DeleteRequest[Key](keys=normalize(keys))
         self._client.send("/access/role/delete", req, Empty)

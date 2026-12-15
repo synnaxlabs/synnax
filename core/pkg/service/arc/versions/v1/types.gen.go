@@ -62,7 +62,7 @@ type Arc struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (a Arc) Validate() error {
-	v := validate.New("Arc")
+	v := validate.New()
 	v.Ternaryf("mode", !a.Mode.IsValid(), "invalid mode: %v", a.Mode)
 	v.Exec(func() error { return validate.PathedError(a.Graph.Validate(), "graph") })
 	return v.Error()

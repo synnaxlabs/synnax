@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package symbol stores the custom symbols that schematics draw, and lets clients
+// create, retrieve, and change them in the Core.
 package symbol
 
 import (
@@ -43,7 +45,7 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Group *group.Service
-	// Signals is used to propagate changes to symbols throughout the cluster.
+	// Signals propagates symbol changes through the cluster.
 	//
 	// [OPTIONAL]
 	Signals *signals.Provider
@@ -79,7 +81,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("symbol")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("group", c.Group)
 	v.NotNil("imex", c.ImEx)
@@ -99,7 +101,7 @@ type Service struct {
 
 // OpenService instantiates a new symbol service using the provided configurations. Each
 // configuration will be used as an override for the previous configuration in the list.
-// See the Config struct for information on which fields should be set.
+// See ServiceConfig for the fields to set.
 func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err error) {
 	cfg, err := config.New(ServiceConfig{}, cfgs...)
 	if err != nil {

@@ -113,8 +113,8 @@ sensor_states: dict[int, CrudeSeries] = {
 with client.open_streamer([channel.key for channel in valve_commands]) as streamer:
     i = 0
     # Open a writer to write data to Synnax.
-    with client.open_writer(sy.TimeStamp.now(), write_to) as writer:
-        start = sy.TimeStamp.now()
+    with client.open_writer(sy.Timestamp.now(), write_to) as writer:
+        start = sy.Timestamp.now()
         while loop.wait():
             # If we've received a command, update the state of the corresponding valve.
             frame = streamer.read(timeout=0)
@@ -129,6 +129,6 @@ with client.open_streamer([channel.key for channel in valve_commands]) as stream
                     )
             for j, channel in enumerate(sensors):
                 sensor_states[channel.key] = np.float32(np.sin(i / 1000) + j / 100)
-            sensor_states[sensor_time_channel.key] = sy.TimeStamp.now()
+            sensor_states[sensor_time_channel.key] = sy.Timestamp.now()
             writer.write(sensor_states)
             i += 1

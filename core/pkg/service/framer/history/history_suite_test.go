@@ -17,13 +17,13 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
-	calcgraph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/history"
-	"github.com/synnaxlabs/synnax/pkg/service/label"
+	framertestutil "github.com/synnaxlabs/synnax/pkg/service/framer/testutil"
 	svcsignals "github.com/synnaxlabs/synnax/pkg/service/signals"
-	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/x/control"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	timetestutil "github.com/synnaxlabs/x/time/testutil"
@@ -31,6 +31,7 @@ import (
 
 func TestHistory(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "Service Framer History Suite", SuiteConfig())
 }
 
@@ -48,29 +49,14 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	node := testutil.NewNode(ctx)
 	db = node.DB
-	MustOpen(label.OpenService(ctx, label.ServiceConfig{
-		DB: node.DB,
-	}))
-	statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{
-		DB: node.DB,
-	}))
-	channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
-		Channel: node.Channel,
-		TS:      node.Storage.TS,
-		DB:      node.DB,
-		HostKey: node.Identity.HostKey,
-		Status:  statusSvc,
-	}))
-	channelGraph := MustOpen(calcgraph.Open(ctx, calcgraph.Config{
-		DB:      node.DB,
-		Channel: channelSvc,
-		Status:  statusSvc,
-	}))
+	svcs := framertestutil.OpenServices(ctx, node)
+	channelSvc = svcs.Channel
 	framerSvc = MustOpen(framer.OpenService(ctx, framer.ServiceConfig{
 		DB:           node.DB,
 		Framer:       node.Framer,
 		Channel:      channelSvc,
-		ChannelGraph: channelGraph,
+		Calculation:  svcs.Calculation,
+		ChannelGraph: svcs.ChannelGraph,
 	}))
 	sigs := MustSucceed(svcsignals.New(svcsignals.Config{
 		DB:      node.DB,
@@ -86,3 +72,5 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 })
 
 var _ = ShouldNotLeakGoroutinesPerSpec()
+
+var testSubject = control.Subject{Name: "test_writer"}

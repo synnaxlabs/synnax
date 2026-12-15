@@ -50,49 +50,48 @@ This server simulates:
 - **Command variables** (command_0, command_1, command_2): Writable float values
 
 The server runs on `opc.tcp://127.0.0.1:4841/` by default (port 4842 with `--tls`, port
-4843 for TLS with username/password) and prints node IDs on startup.
+4843 for TLS with username/password). On startup, it prints the node IDs of the command
+variables.
 
 ### 2. Connect from the Console
 
-If you're connecting to the test servers manually from the Synnax Console (Server >
-Connect), use these settings:
+If you're connecting to the test servers manually from the Synnax Console (**Connect
+device** in the devices toolbar, then **OPC UA server**), use these settings:
 
 #### Plain (no encryption)
 
-| Field           | Value                       |
-| --------------- | --------------------------- |
-| Name            | OPC UA Server               |
-| Endpoint        | `opc.tcp://127.0.0.1:4841/` |
-| Username        | _(leave blank)_             |
-| Password        | _(leave blank)_             |
-| Security Mode   | None                        |
-| Security Policy | None                        |
+| Field    | Value                       |
+| -------- | --------------------------- |
+| Name     | OPC UA Server               |
+| Endpoint | `opc.tcp://127.0.0.1:4841/` |
+| Login    | Anonymous                   |
+| Mode     | None                        |
 
 #### TLS (encryption only)
 
-| Field           | Value                       |
-| --------------- | --------------------------- |
-| Name            | OPC UA TLS Server           |
-| Endpoint        | `opc.tcp://127.0.0.1:4842/` |
-| Username        | _(leave blank)_             |
-| Password        | _(leave blank)_             |
-| Security Mode   | Sign And Encrypt            |
-| Security Policy | Basic 256-bit with SHA-256  |
+| Field    | Value                       |
+| -------- | --------------------------- |
+| Name     | OPC UA TLS Server           |
+| Endpoint | `opc.tcp://127.0.0.1:4842/` |
+| Login    | Anonymous                   |
+| Mode     | Sign and encrypt            |
+| Policy   | Basic 256-bit with SHA-256  |
 
 The server accepts the Driver certificate, so keep **Client certificate** set to
 **Driver certificate**. Click **Connect**, check the thumbprint of the certificate the
-server sent, and click **Trust**.
+server sent, and click **Trust and connect**.
 
 #### TLS + username/password
 
-| Field           | Value                       |
-| --------------- | --------------------------- |
-| Name            | OPC UA TLS Auth Server      |
-| Endpoint        | `opc.tcp://127.0.0.1:4843/` |
-| Username        | `testuser`                  |
-| Password        | `testpass`                  |
-| Security Mode   | Sign And Encrypt            |
-| Security Policy | Basic 256-bit with SHA-256  |
+| Field     | Value                              |
+| --------- | ---------------------------------- |
+| Name      | OPC UA TLS Auth Server             |
+| Endpoint  | `opc.tcp://127.0.0.1:4843/`        |
+| Login     | User name                          |
+| User name | `testuser`                         |
+| Password  | A new secret that holds `testpass` |
+| Mode      | Sign and encrypt                   |
+| Policy    | Basic 256-bit with SHA-256         |
 
 Connect it the same way as the TLS server above.
 
@@ -150,7 +149,8 @@ This example:
 **What you'll see**: Real-time sine wave values from my_float_0 and my_float_1.
 
 **Node IDs**: The example uses node IDs like `NS=2;I=8` to identify OPC UA variables.
-These IDs are printed by `server.py` on startup.
+`server.py` prints only the IDs of the command variables. Find other IDs with a browser
+such as UaExpert.
 
 ### 5. Read array data from OPC UA nodes
 
@@ -256,7 +256,7 @@ find current IDs.
 
 ### Read channels
 
-- **InputChannel**: Generic read channel for any OPC UA variable
+- **ReadChannel**: Generic read channel for any OPC UA variable
   - `channel`: Synnax channel key
   - `node_id`: OPC UA node identifier (e.g., `"NS=2;I=8"`)
   - `data_type`: Synnax data type (e.g., `"float32"`, `"uint16"`, `"boolean"`)
@@ -264,7 +264,7 @@ find current IDs.
 
 ### Write channels
 
-- **OutputChannel**: Generic write channel for any writable OPC UA variable
+- **WriteChannel**: Generic write channel for any writable OPC UA variable
   - `cmd_channel`: Synnax command channel key
   - `node_id`: OPC UA node identifier
   - Use for any writable OPC UA variable
@@ -345,7 +345,7 @@ sim.start()  # Starts on opc.tcp://127.0.0.1:4843/
 sim.stop()
 ```
 
-All three server variants expose the same full set of variables (floats, bools, arrays,
+All four server variants expose the same full set of variables (floats, bools, arrays,
 commands, timestamps).
 
 **Note**: The default `OPCUASim` uses no encryption for simplicity. For production
@@ -358,7 +358,7 @@ device.
 - **Fast servers**: Up to 1 kHz for high-performance servers
 - **Slow servers**: 0.1-1 Hz for slow-updating values
 
-**Stream Rate**: Can match sample rate or be lower. For example, 10 Hz sampling with 10
+**Stream rate**: Can match sample rate or be lower. For example, 10 Hz sampling with 10
 Hz streaming sends every sample immediately.
 
 **Subscription vs. Polling**: OPC UA typically uses subscriptions with server-side

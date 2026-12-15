@@ -18,7 +18,9 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
+	icdtestutil "github.com/synnaxlabs/synnax/pkg/service/icd/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/kafka/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
@@ -52,8 +54,8 @@ var _ = Describe("ICDMigration", func() {
 	})
 
 	// stage stores a config that the task named name owns, with its records staged as
-	// v1.ReadMigration stages them.
-	stage := func(ctx SpecContext, name string) uuid.UUID {
+	// v1.ReadMigration stages them. Its field has enums as its enum values.
+	stage := func(ctx SpecContext, name string, enums ...payload.EnumEntry) uuid.UUID {
 		GinkgoHelper()
 		key := uuid.New()
 		Expect(gorp.WrapWriter[uuid.UUID, kafka.ReadConfig](db).Set(
@@ -70,10 +72,11 @@ var _ = Describe("ICDMigration", func() {
 				Key:       "r1",
 				RecordKey: "pump",
 				Fields: []v1.ReadField{{
-					Key:      "level",
-					Name:     "level",
-					Pointer:  "/level",
-					DataType: telem.Float64T,
+					Key:        "level",
+					Name:       "level",
+					Pointer:    "/level",
+					DataType:   telem.Float64T,
+					EnumValues: enums,
 				}},
 			}},
 		}))
@@ -119,6 +122,32 @@ var _ = Describe("ICDMigration", func() {
 			Expect(ic.Messages[0].Name).To(Equal("pump"))
 		},
 	)
+
+	It("Should give a staged field with enum values states", func(ctx SpecContext) {
+		key := stage(
+			ctx,
+			"Tank",
+			payload.EnumEntry{Label: "LOW", Value: 1},
+			payload.EnumEntry{Label: "HIGH", Value: 2},
+		)
+		Expect(run(ctx)).To(Succeed())
+		var ic icd.ICD
+		Expect(icdSvc.NewRetrieve().
+			Where(icd.MatchKeys(read(ctx, key).Topics[0].Records[0].ICD)).
+			Entry(&ic).
+			Exec(ctx, db)).To(Succeed())
+		p, ok := ic.Messages[0].Payload.Variant.(icd.JSONPayload)
+		level := MustBeOk(p, ok).Fields[0]
+		icdtestutil.ExpectStates(
+			ctx,
+			db,
+			enumerationSvc,
+			level,
+			"Tank: level",
+			enumeration.Entry{Value: 1, Name: "LOW"},
+			enumeration.Entry{Value: 2, Name: "HIGH"},
+		)
+	})
 })
 
 var _ = Describe("WriteICDMigration", func() {
@@ -150,8 +179,9 @@ var _ = Describe("WriteICDMigration", func() {
 	})
 
 	// stage stores a config that the task named name owns, with one channel that does
-	// not exist, staged as v1.WriteMigration stages it.
-	stage := func(ctx SpecContext, name string) uuid.UUID {
+	// not exist, staged as v1.WriteMigration stages it. The channel has enums as its
+	// enum values.
+	stage := func(ctx SpecContext, name string, enums ...payload.EnumEntry) uuid.UUID {
 		GinkgoHelper()
 		key := uuid.New()
 		Expect(gorp.WrapWriter[uuid.UUID, kafka.WriteConfig](db).Set(
@@ -167,9 +197,10 @@ var _ = Describe("WriteICDMigration", func() {
 				TimeFormat:       payload.TimeFormatUnixMs,
 			},
 			Channels: []v1.WriteChannel{{
-				Key:      "c1",
-				Channel:  7,
-				JSONType: payload.JSONTypeNumber,
+				Key:        "c1",
+				Channel:    7,
+				JSONType:   payload.JSONTypeNumber,
+				EnumValues: enums,
 			}},
 		}))
 		Expect(db.Set(ctx, v1.StagedChannelsKVKey(key), b)).To(Succeed())
@@ -227,4 +258,30 @@ var _ = Describe("WriteICDMigration", func() {
 			)
 		},
 	)
+
+	It("Should give a staged channel with enum values states", func(ctx SpecContext) {
+		key := stage(
+			ctx,
+			"Valves",
+			payload.EnumEntry{Label: "OPEN", Value: 1},
+			payload.EnumEntry{Label: "SHUT", Value: 0},
+		)
+		Expect(run(ctx)).To(Succeed())
+		var ic icd.ICD
+		Expect(icdSvc.NewRetrieve().
+			Where(icd.MatchKeys(read(ctx, key).Targets[0].ICD)).
+			Entry(&ic).
+			Exec(ctx, db)).To(Succeed())
+		p, ok := ic.Messages[0].Payload.Variant.(icd.JSONPayload)
+		value := MustBeOk(p, ok).Fields[0]
+		icdtestutil.ExpectStates(
+			ctx,
+			db,
+			enumerationSvc,
+			value,
+			"Valves: value",
+			enumeration.Entry{Value: 1, Name: "OPEN"},
+			enumeration.Entry{Value: 0, Name: "SHUT"},
+		)
+	})
 })

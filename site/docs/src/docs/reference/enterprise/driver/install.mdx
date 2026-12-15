@@ -148,7 +148,15 @@ The output ends with the version:
 
 ## <Step step="2" level="h2">Log in to the Core</Step>
 
-You need the username and password of a user who can create racks. Run `login` with
+On Linux, macOS, and NI Linux Real-Time, you can log in without a password: register the
+Driver in the Console instead of running `login`. In the devices toolbar, click **Create
+Driver**, enter a name, and click **Create**. Copy the API key, because the Console
+shows it only once. Set `SYNNAX_DRIVER_HOST`, `SYNNAX_DRIVER_PORT`,
+`SYNNAX_DRIVER_SECURE`, and `SYNNAX_DRIVER_API_KEY` in the
+[environment file](/reference/enterprise/driver/configuration#environment-file), and do
+not run `login`. On Windows, run `login`.
+
+You need the username and password of a user who can create Drivers. Run `login` with
 admin rights, so that the service reads the login: with `sudo` on Linux and macOS, in an
 administrator terminal on Windows, and as `admin` with no `sudo` on NI Linux Real-Time:
 
@@ -167,26 +175,29 @@ Username: driver
 Password:
 ```
 
-The command then creates a rack for the Driver and an API key for that rack. It saves
-only the API key, never the password, and the Driver logs in as its rack with the key.
-When the output shows `API key saved successfully!`, the Driver is logged in.
+The command then registers the Driver in the Core and creates its API key. It uses the
+Driver that it saved for the same Core, if that Driver still exists. It also uses the
+Driver of the saved API key, but only at the same host and port, with TLS if the key was
+saved with TLS. Otherwise, it registers a new Driver. It saves only the API key, never
+the password, and the Driver logs in with the key. When the output shows
+`enrolled rack <name> (<key>) and saved its API key`, the Driver is logged in.
 
 An upgraded Driver that saved a username and password does this at its first start, and
-keeps its rack. If that user cannot create racks, the Driver logs the warning
+keeps its registration. If that user cannot create Drivers, the Driver logs the warning
 `Failed to enroll Driver`, and keeps logging in with the password. To fix it, run
-`login` as a user that can create racks, or create an API key for the rack in the
-Console:
+`login` as a user that can create Drivers. On Linux, macOS, and NI Linux Real-Time, you
+can instead create an API key for the Driver in the Console:
 
-1. In the devices toolbar, right-click the rack and select **Manage sign-in**.
-2. Enter a **Key name**, then click **Create key**.
+1. In the devices toolbar, right-click the Driver and select **Manage sign-in**.
+2. Click **Create key**, enter a key name, then click **Create**.
 3. Copy the key. The Core does not show it again.
-4. Set the key as `api_key` in the
-   [configuration](/reference/enterprise/driver/configuration#parameters), then restart
-   the Driver.
+4. Set the key as `SYNNAX_DRIVER_API_KEY` in the
+   [environment file](/reference/enterprise/driver/configuration#environment-file), then
+   restart the Driver.
 
 <Video
   id="console/racks/create-key"
-  label="Create an API key for a rack in the Console"
+  label="Create an API key for a Driver in the Console"
 />
 
 ### Log in to a Core that uses TLS

@@ -8,9 +8,13 @@
 #  included in the file licenses/APL.txt.
 
 import asyncio
+import os
+import socket
 import ssl
+import subprocess
 import sys
 import threading
+import warnings
 from collections.abc import Iterator
 from datetime import timedelta
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -18,15 +22,21 @@ from pathlib import Path
 
 import pytest
 import trustme
+from urllib3 import HTTPConnectionPool
+from urllib3.connection import HTTPConnection
+from urllib3.exceptions import MaxRetryError, NewConnectionError, ProxyError
 from websockets.asyncio import server as async_server
 from websockets.sync.server import ServerConnection, serve
 
+import synnax as sy
 from alamos import NOOP
-from freighter import URL, Empty, Unreachable
+from freighter import URL, Empty, Interrupted, Timeout, Unreachable
+from freighter.mock import MockUnaryClient
 from freighter.websocket import Message
-from synnax.exceptions import create_registry
+from synnax import connection, transport
+from synnax.exceptions import InProgressError, create_registry
 from synnax.telem import CrudeTimeSpan, TimeSpan
-from synnax.transport import Transport
+from synnax.transport import PostQuantumTLSWarning, Transport
 from x.codec import JSONCodec
 
 
@@ -72,27 +82,32 @@ async def _open_ack(ws: async_server.ServerConnection) -> None:
 
 
 @pytest.fixture(scope="module")
-def ca() -> trustme.CA:
-    return trustme.CA()
+def certs(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, Path]:
+    """Writes a CA certificate, and a server certificate chain and key that the CA
+    signs. Returns the two paths."""
+    ca = trustme.CA()
+    directory = tmp_path_factory.mktemp("certs")
+    ca_path, server_path = directory / "ca.crt", directory / "server.pem"
+    ca.cert_pem.write_to_path(str(ca_path))
+    ca.issue_cert(_HOST).private_key_and_cert_chain_pem.write_to_path(str(server_path))
+    return ca_path, server_path
 
 
 @pytest.fixture
-def ca_cert(tmp_path: Path, ca: trustme.CA) -> str:
-    path = tmp_path / "ca.crt"
-    ca.cert_pem.write_to_path(str(path))
-    return str(path)
+def ca_cert(certs: tuple[Path, Path]) -> str:
+    return str(certs[0])
 
 
 @pytest.fixture
-def server_ctx(ca: trustme.CA) -> ssl.SSLContext:
+def server_ctx(certs: tuple[Path, Path]) -> ssl.SSLContext:
     ctx = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
-    ca.issue_cert(_HOST).configure_cert(ctx)
+    ctx.load_cert_chain(certs[1])
     return ctx
 
 
 @pytest.fixture
 def tls_endpoints(server_ctx: ssl.SSLContext) -> Iterator[tuple[URL, URL]]:
-    """Serves HTTP and WebSocket endpoints with a certificate that the ca fixture
+    """Serves HTTP and WebSocket endpoints with a certificate that the certs fixture
     signs. Yields the HTTP URL, then the WebSocket URL."""
     http = HTTPServer((_HOST, 0), _EchoHandler)
     http.socket = server_ctx.wrap_socket(http.socket, server_side=True)
@@ -120,14 +135,34 @@ def tls_endpoints(server_ctx: ssl.SSLContext) -> Iterator[tuple[URL, URL]]:
     http.server_close()
 
 
-def _transport(url: URL, ca_cert: str | None = None) -> Transport:
+def _transport(
+    url: URL,
+    ca_cert: str | None = None,
+    python_version: tuple[int, ...] = sys.version_info[:3],
+) -> Transport:
     return Transport(
         url=url,
         instrumentation=NOOP,
         registry=create_registry(),
         secure=True,
         ca_cert=ca_cert,
+        python_version=python_version,
     )
+
+
+# The key exchange groups that a Core in cnsa2 mode accepts.
+_CNSA2_GROUPS = "SecP384r1MLKEM1024:MLKEM1024"
+
+
+def _limit_groups(server_ctx: ssl.SSLContext, groups: str) -> None:
+    """Limits the key exchange groups of the server, or skips the spec when this Python
+    cannot."""
+    if ssl.OPENSSL_VERSION_INFO[:2] < (3, 5):
+        pytest.skip("ML-KEM groups need OpenSSL 3.5")
+    if sys.version_info >= (3, 15):
+        server_ctx.set_groups(groups)
+    else:
+        pytest.skip("A server can limit its key exchange groups from Python 3.15")
 
 
 async def _connect(endpoints: tuple[URL, URL], ca_cert: str | None = None) -> None:
@@ -223,6 +258,103 @@ class TestTLS:
         """Should trust a Core certificate that ca_cert signs."""
         await _connect(tls_endpoints, ca_cert)
 
+    async def test_no_resend_after_send(
+        self, server_ctx: ssl.SSLContext, ca_cert: str
+    ) -> None:
+        """Should not send a request again when the connection fails after the Core
+        received it, unless replayable allows its target."""
+        listener = socket.create_server((_HOST, 0))
+        received: list[bytes] = []
+
+        def serve() -> None:
+            while True:
+                try:
+                    conn, _ = listener.accept()
+                except OSError:
+                    return
+                with server_ctx.wrap_socket(conn, server_side=True) as tls:
+                    received.append(tls.recv(65536))
+                    # Bytes outside a TLS record fail the client's read with an
+                    # SSL error.
+                    with socket.socket(fileno=os.dup(tls.fileno())) as raw:
+                        raw.sendall(b"\x00" * 64)
+
+        threading.Thread(target=serve, daemon=True).start()
+        client = Transport(
+            url=URL(host=_HOST, port=listener.getsockname()[1]),
+            instrumentation=NOOP,
+            registry=create_registry(),
+            secure=True,
+            ca_cert=ca_cert,
+            max_retries=2,
+            sleep=lambda _: None,
+        )
+        try:
+            with pytest.raises(Unreachable):
+                client.unary.send("/label/create", Empty(), Empty)
+        finally:
+            listener.close()
+        assert len(received) == 1
+
+    async def test_x25519mlkem768(
+        self,
+        tls_endpoints: tuple[URL, URL],
+        server_ctx: ssl.SSLContext,
+        ca_cert: str,
+    ) -> None:
+        """Should negotiate X25519MLKEM768 with a Core that offers only that group."""
+        _limit_groups(server_ctx, "X25519MLKEM768")
+        await _connect(tls_endpoints, ca_cert)
+
+    async def test_cnsa2(
+        self,
+        tls_endpoints: tuple[URL, URL],
+        server_ctx: ssl.SSLContext,
+        ca_cert: str,
+    ) -> None:
+        """Should connect to a Core that accepts only the CNSA 2.0 groups."""
+        _limit_groups(server_ctx, _CNSA2_GROUPS)
+        await _connect(tls_endpoints, ca_cert)
+
+    async def test_cnsa2_system_store(
+        self, tls_endpoints: tuple[URL, URL], server_ctx: ssl.SSLContext
+    ) -> None:
+        """Should offer the CNSA 2.0 groups through the system store, so the handshake
+        reaches the certificate check."""
+        _limit_groups(server_ctx, _CNSA2_GROUPS)
+        with pytest.raises(ssl.SSLCertVerificationError):
+            _transport(tls_endpoints[1]).stream.stream("/", Empty, Empty)
+
+    async def test_cnsa2_gap(
+        self,
+        tls_endpoints: tuple[URL, URL],
+        server_ctx: ssl.SSLContext,
+        ca_cert: str,
+    ) -> None:
+        """Should name the missing CNSA 2.0 groups when a Python that cannot offer them
+        connects to a Core that accepts only them."""
+        _limit_groups(server_ctx, _CNSA2_GROUPS)
+        # The asyncio server closes a refused handshake without the alert that the Core
+        # sends, so the streams also dial the HTTP server.
+        client = _transport(tls_endpoints[0], ca_cert, (3, 14, 6))
+        cause = "Python 3.14.6 cannot choose TLS key exchange groups"
+        with pytest.raises(Unreachable, match=cause):
+            client.unary.send("/", Empty(), Empty)
+        with pytest.raises(Unreachable, match=cause):
+            client.stream.stream("/", Empty, Empty)
+        with pytest.raises(Unreachable, match=cause):
+            await client.stream_async.stream("/", Empty, Empty)
+
+    async def test_cnsa2_gap_other_failure(
+        self, tls_endpoints: tuple[URL, URL]
+    ) -> None:
+        """Should keep the error of a failure that is not a refused handshake when the
+        Python cannot offer the CNSA 2.0 groups."""
+        with pytest.raises(ssl.SSLCertVerificationError):
+            _transport(tls_endpoints[1], python_version=(3, 14, 6)).stream.stream(
+                "/", Empty, Empty
+            )
+
     async def test_untrusted(self, tls_endpoints: tuple[URL, URL]) -> None:
         """Should reject a Core certificate that the system store does not trust."""
         http_url, ws_url = tls_endpoints
@@ -259,3 +391,298 @@ class TestTLS:
         monkeypatch.setenv("SSL_CERT_FILE", ca_cert)
         with pytest.raises(Unreachable):
             _transport(tls_endpoints[0]).unary.send("/", Empty(), Empty)
+
+
+def _post_quantum_warnings(
+    *, secure: bool, openssl_version: tuple[int, ...]
+) -> list[warnings.WarningMessage]:
+    """Builds two transports and returns the post-quantum warnings that they raise.
+    The warning filters change before each build, which clears the record of the
+    default filter."""
+    with warnings.catch_warnings(record=True) as caught:
+        for _ in range(2):
+            warnings.simplefilter("always")
+            Transport(
+                url=URL(host="localhost", port=9090),
+                instrumentation=NOOP,
+                registry=create_registry(),
+                secure=secure,
+                openssl_version=openssl_version,
+            )
+    return [w for w in caught if issubclass(w.category, PostQuantumTLSWarning)]
+
+
+@pytest.mark.skipif(
+    sys.version_info < (3, 15) or ssl.OPENSSL_VERSION_INFO[:2] < (3, 5),
+    reason="The client chooses groups from Python 3.15 and OpenSSL 3.5",
+)
+class TestConfiguredGroups:
+    @pytest.mark.parametrize(
+        ("groups", "configured"),
+        [(None, False), ("X25519:P-256", True)],
+        ids=["no_groups", "groups"],
+    )
+    def test_cnsa2_configured_groups(
+        self, tmp_path: Path, groups: str | None, configured: bool
+    ) -> None:
+        """Should keep the groups that an OpenSSL configuration sets."""
+        conf = tmp_path / "openssl.cnf"
+        lines = ["openssl_conf = init", "[init]", "ssl_conf = ssl", "[ssl]"]
+        if groups is not None:
+            lines += ["system_default = tls", "[tls]", f"Groups = {groups}"]
+        conf.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        script = "from synnax import transport; print(transport._groups_configured())"
+        out = subprocess.run(
+            [sys.executable, "-c", script],
+            env={**os.environ, "OPENSSL_CONF": str(conf)},
+            capture_output=True,
+            check=True,
+            text=True,
+        )
+        assert out.stdout.strip() == str(configured)
+
+
+class TestPostQuantumWarning:
+    @pytest.fixture(autouse=True)
+    def _clear_warned(self) -> Iterator[None]:
+        """Lets each spec warn as the first build in the process."""
+        transport._warn_post_quantum.cache_clear()
+        yield
+        transport._warn_post_quantum.cache_clear()
+
+    def test_old_openssl(self) -> None:
+        """Should warn once per process when TLS is on and OpenSSL is before 3.5, also
+        after the warning filters change."""
+        caught = _post_quantum_warnings(secure=True, openssl_version=(3, 0, 13, 0, 15))
+        assert len(caught) == 1
+        assert "OpenSSL 3.0.13" in str(caught[0].message)
+
+    @pytest.mark.parametrize("version", [(3, 5, 0, 0, 15), (4, 0, 0, 0, 15)])
+    def test_new_openssl(self, version: tuple[int, ...]) -> None:
+        """Should not warn when OpenSSL is 3.5 or later."""
+        assert _post_quantum_warnings(secure=True, openssl_version=version) == []
+
+    def test_insecure(self) -> None:
+        """Should not warn when TLS is off."""
+        caught = _post_quantum_warnings(secure=False, openssl_version=(3, 0, 13, 0, 15))
+        assert caught == []
+
+    def test_cnsa2_old_openssl(self) -> None:
+        """Should name an OpenSSL before 3.5 as the reason that the client cannot offer
+        the CNSA 2.0 groups."""
+        old = (3, 0, 13, 0, 15)
+        gap = transport._cnsa2_gap((3, 15, 0), old, lambda: False)
+        assert gap is not None
+        assert gap.startswith("this Python links OpenSSL 3.0.13")
+        assert transport._cnsa2_gap((3, 13, 5), old, lambda: False) == gap
+        assert transport._cnsa2_gap((3, 15, 0), (3, 5, 0, 0, 15), lambda: False) is None
+
+    def test_cnsa2_configured_gap(self) -> None:
+        """Should name an OpenSSL configuration that sets the groups as the reason."""
+        gap = transport._cnsa2_gap((3, 15, 0), (3, 5, 0, 0, 15), lambda: True)
+        assert gap is not None
+        assert gap.startswith("an OpenSSL configuration sets the TLS key exchange")
+
+    def test_exported(self) -> None:
+        """Should export the warning class so that users can filter it."""
+        assert sy.PostQuantumTLSWarning is PostQuantumTLSWarning
+
+
+class _UnreachableHandler(BaseHTTPRequestHandler):
+    def do_POST(self) -> None:
+        self.rfile.read(int(self.headers["Content-Length"]))
+        body = b'{"type": "freighter.unreachable", "data": "peer down"}'
+        self.send_response(400)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+class TestUnreachable:
+    def test_closed_port(self) -> None:
+        """Should name the Core when nothing listens at its address."""
+        with socket.socket() as s:
+            s.bind((_HOST, 0))
+            port = s.getsockname()[1]
+        transport = Transport(
+            url=URL(host=_HOST, port=port),
+            instrumentation=NOOP,
+            registry=create_registry(),
+            max_retries=0,
+        )
+        with pytest.raises(Unreachable) as exc:
+            transport.unary.send("/", Empty(), Empty)
+        assert str(exc.value).startswith(f"Cannot reach Core at {_HOST}:{port}: ")
+        assert "Failed to establish a new connection" in str(exc.value)
+
+    def test_sent_by_core(self) -> None:
+        """Should name the Core ahead of the message of an Unreachable that the Core
+        sends, which has no target."""
+        server = HTTPServer((_HOST, 0), _UnreachableHandler)
+        threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True).start()
+        port = server.server_address[1]
+        transport = Transport(
+            url=URL(host=_HOST, port=port),
+            instrumentation=NOOP,
+            registry=create_registry(),
+        )
+        try:
+            with pytest.raises(Unreachable) as exc:
+                transport.unary.send("/", Empty(), Empty)
+            assert str(exc.value) == f"Cannot reach Core at {_HOST}:{port}: peer down"
+        finally:
+            server.shutdown()
+            server.server_close()
+
+
+class TestReplayingUnaryClient:
+    """The retry of a request that the Core may have received."""
+
+    @staticmethod
+    def _open(
+        errors: list[Exception | None], allowed: str = ""
+    ) -> tuple[transport._ReplayingUnaryClient, MockUnaryClient, list[float]]:
+        base = MockUnaryClient(
+            responses=[Empty()] * len(errors), response_errors=list(errors)
+        )
+        waits: list[float] = []
+        client = transport._ReplayingUnaryClient(
+            base, lambda target, _params: target == allowed, 3, waits.append
+        )
+        return client, base, waits
+
+    @pytest.mark.parametrize(
+        "error",
+        [
+            Unreachable(message="reset"),
+            Timeout("no answer"),
+            Interrupted("stopped"),
+        ],
+    )
+    def test_resend_allowed(self, error: Exception) -> None:
+        """Should send a request again when the target allows it."""
+        client, base, waits = self._open([error, None], allowed="/label/retrieve")
+        assert client.send("/label/retrieve", Empty(), Empty) == Empty()
+        assert len(base.requests) == 2
+        assert waits == [0.1]
+
+    def test_no_resend_not_allowed(self) -> None:
+        """Should not send a request again when the target is not allowed."""
+        client, base, waits = self._open([Unreachable(message="reset"), None])
+        with pytest.raises(Unreachable):
+            client.send("/label/create", Empty(), Empty)
+        assert len(base.requests) == 1
+        assert waits == []
+
+    def test_no_resend_other_error(self) -> None:
+        """Should not send a request again after an error from the Core."""
+        client, base, _ = self._open(
+            [ValueError("bad request"), None], allowed="/label/retrieve"
+        )
+        with pytest.raises(ValueError, match="bad request"):
+            client.send("/label/retrieve", Empty(), Empty)
+        assert len(base.requests) == 1
+
+    def test_bounded_backoff(self) -> None:
+        """Should double the wait between retries and stop after max_retries."""
+        errors: list[Exception | None] = [Unreachable(message="reset")] * 5
+        client, base, waits = self._open(errors, allowed="/label/retrieve")
+        with pytest.raises(Unreachable):
+            client.send("/label/retrieve", Empty(), Empty)
+        assert len(base.requests) == 4
+        assert waits == pytest.approx([0.1, 0.2, 0.4])
+
+    def test_resend_keyed_create_with_key(self) -> None:
+        """Should send a keyed create again only when it carries an idempotency
+        key."""
+        replayable = connection.Replayable()
+        replayable.update(
+            "a" * 16, [connection.Route(path="/label/create", keyed=True)]
+        )
+        for params, sent in [(None, 1), ({"Idempotency-Key": '"k"'}, 2)]:
+            base = MockUnaryClient(
+                responses=[Empty(), Empty()],
+                response_errors=[Unreachable(message="reset"), None],
+            )
+            client = transport._ReplayingUnaryClient(
+                base, replayable.allows, 3, lambda _: None
+            )
+            if params is None:
+                with pytest.raises(Unreachable):
+                    client.send("/label/create", Empty(), Empty)
+            else:
+                client.send("/label/create", Empty(), Empty, params=params)
+            assert len(base.requests) == sent
+
+    def test_resend_keyed_create_in_progress(self) -> None:
+        """Should send a keyed create again while an earlier send still runs."""
+        base = MockUnaryClient(
+            responses=[Empty(), Empty()],
+            response_errors=[InProgressError("in progress"), None],
+        )
+        client = transport._ReplayingUnaryClient(
+            base, lambda _t, params: params is not None, 3, lambda _: None
+        )
+        assert (
+            client.send("/label/create", Empty(), Empty, params={"k": "v"}) == Empty()
+        )
+        assert len(base.requests) == 2
+
+    def test_backoff_cap(self) -> None:
+        """Should wait at most a second between retries."""
+        base = MockUnaryClient(
+            responses=[Empty()] * 8, response_errors=[Unreachable(message="reset")] * 8
+        )
+        waits: list[float] = []
+        client = transport._ReplayingUnaryClient(
+            base, lambda _t, _p: True, 7, waits.append
+        )
+        with pytest.raises(Unreachable):
+            client.send("/label/retrieve", Empty(), Empty)
+        assert waits == pytest.approx([0.1, 0.2, 0.4, 0.8, 1, 1, 1])
+
+    def test_no_resend_after_connect_retries(self) -> None:
+        """Should not send a request again after urllib3 spent its retries on opening
+        the connection."""
+        err = Unreachable(message="refused")
+        err.__cause__ = Unreachable(message="refused")
+        err.__cause__.__cause__ = MaxRetryError(
+            HTTPConnectionPool(_HOST),
+            "/",
+            NewConnectionError(HTTPConnection(_HOST), "refused"),
+        )
+        client, base, waits = self._open([err, None], allowed="/label/retrieve")
+        with pytest.raises(Unreachable):
+            client.send("/label/retrieve", Empty(), Empty)
+        assert len(base.requests) == 1
+        assert waits == []
+
+    def test_no_resend_after_proxy_connect_retries(self) -> None:
+        """Should not send a request again after urllib3 spent its retries on opening
+        the connection through a proxy."""
+        err = Unreachable(message="refused")
+        err.__cause__ = MaxRetryError(
+            HTTPConnectionPool(_HOST),
+            "/",
+            ProxyError(
+                "proxy refused", NewConnectionError(HTTPConnection(_HOST), "refused")
+            ),
+        )
+        client, base, waits = self._open([err, None], allowed="/label/retrieve")
+        with pytest.raises(Unreachable):
+            client.send("/label/retrieve", Empty(), Empty)
+        assert len(base.requests) == 1
+        assert waits == []
+
+    def test_negative_max_retries(self) -> None:
+        """Should send a request once when max_retries is negative."""
+        base = MockUnaryClient(
+            responses=[Empty()], response_errors=[Unreachable(message="reset")]
+        )
+        client = transport._ReplayingUnaryClient(
+            base, lambda _t, _p: True, -1, lambda _: None
+        )
+        with pytest.raises(Unreachable):
+            client.send("/label/retrieve", Empty(), Empty)
+        assert len(base.requests) == 1

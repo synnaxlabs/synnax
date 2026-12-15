@@ -23,7 +23,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     await client.auth.apiKeys.create({ name: "Sequence runner" });
     await client.auth.apiKeys.create({ name: "Nightly report" });
     const { page } = session;
-    await capture.login(session);
+    await capture.logIn(session);
     await capture.clearPanel(session);
     await capture.openSettings(session, "Users");
     const item = page.getByRole("option", { name: "synnax", exact: true });
@@ -33,7 +33,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     const modal = page.locator(capture.MODAL).first();
     await session.waitFor(modal.getByText("Nightly report", { exact: true }));
     await openCreateKey(session, modal, "Test stand scripts");
-    await session.moveTo({ x: 26, y: 600 });
+    await session.moveTo(capture.NAV_PARK);
     await session.settle(1200);
     await session.still("window");
   } finally {

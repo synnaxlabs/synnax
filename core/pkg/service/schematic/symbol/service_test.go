@@ -15,6 +15,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
@@ -29,9 +30,7 @@ var _ = Describe("Service", func() {
 		It("Should create a service", func(ctx SpecContext) {
 			testDB := DeferClose(gorp.Wrap(memkv.New()))
 			StartRun(testDB.Run)
-			testGroup := MustOpen(group.OpenService(ctx, group.ServiceConfig{
-				DB: testDB,
-			}))
+			testGroup := channeltestutil.OpenGroups(ctx, testDB)
 
 			testSvc := MustOpen(symbol.OpenService(ctx, symbol.ServiceConfig{
 				DB:            testDB,
@@ -66,9 +65,7 @@ var _ = Describe("Service", func() {
 		It("Should apply later configurations as overrides", func(ctx SpecContext) {
 			testDB := DeferClose(gorp.Wrap(memkv.New()))
 			StartRun(testDB.Run)
-			testGroup := MustOpen(group.OpenService(ctx, group.ServiceConfig{
-				DB: testDB,
-			}))
+			testGroup := channeltestutil.OpenGroups(ctx, testDB)
 			// cfg1 omits the DB; cfg2 supplies it. OpenService merges later configs
 			// over earlier ones, so the service opens only because cfg2 fills the gap.
 			cfg1 := symbol.ServiceConfig{
@@ -101,9 +98,7 @@ var _ = Describe("Service", func() {
 		It("Should close the service cleanly", func(ctx SpecContext) {
 			testDB := DeferClose(gorp.Wrap(memkv.New()))
 			StartRun(testDB.Run)
-			testGroup := MustOpen(group.OpenService(ctx, group.ServiceConfig{
-				DB: testDB,
-			}))
+			testGroup := channeltestutil.OpenGroups(ctx, testDB)
 
 			testSvc := MustOpen(symbol.OpenService(ctx, symbol.ServiceConfig{
 				DB:            testDB,
@@ -167,7 +162,6 @@ var _ = Describe("Service", func() {
 				done <- true
 			}()
 
-			// Wait for all goroutines
 			for range 3 {
 				Eventually(done, time.Second*5).Should(Receive())
 			}

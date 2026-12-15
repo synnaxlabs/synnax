@@ -87,10 +87,10 @@ class StaleBatchAbort(ArcCase):
 
     def verify_sequence_execution(self) -> None:
         self.wait_for_eq("sba_log", "arm")
-        t_go = sy.TimeStamp.now()
+        t_go = sy.Timestamp.now()
         self.writer.write("sba_go", 1)
         self.wait_for_eq("sba_log", "run")
-        t_after = sy.TimeStamp.now()
+        t_after = sy.Timestamp.now()
 
         # The stage reports ready 500 ms after entry on the runtime's own clock, so
         # the batch lands after the window has passed on the wall clock.
@@ -104,14 +104,14 @@ class StaleBatchAbort(ArcCase):
             t_after + IN_STAGE_FROM + in_stage_step * i for i in range(IN_STAGE_SAMPLES)
         ]
         values = [100.0 + i for i in range(len(stamps))]
-        probe = sy.TimeStamp.now()
+        probe = sy.Timestamp.now()
         self.log(
             f"straddling batch: {STALE_SAMPLES} stale, {IN_STAGE_SAMPLES} in stage, "
             "then probe"
         )
         hold_time = f"{self._hold}_time"
         seen: list[float] = []
-        hold_stamps: list[sy.TimeStamp] = []
+        hold_stamps: list[sy.Timestamp] = []
         with (
             self.client.open_streamer(["sba_sensor_seen", hold_time]) as stream,
             self.client.open_writer(
@@ -133,7 +133,7 @@ class StaleBatchAbort(ArcCase):
                     )
                 if hold_time in frame:
                     hold_stamps.extend(
-                        sy.TimeStamp(int(v))
+                        sy.Timestamp(int(v))
                         for v in frame[hold_time].to_numpy().astype(np.int64)
                     )
 
@@ -145,8 +145,8 @@ class StaleBatchAbort(ArcCase):
     def _diagnose(
         self,
         seen: list[float],
-        hold_stamps: list[sy.TimeStamp],
-        t_after: sy.TimeStamp,
+        hold_stamps: list[sy.Timestamp],
+        t_after: sy.Timestamp,
     ) -> str:
         """Name the mechanism behind an abort from what the stage processed."""
         admitted = len(seen) > IN_STAGE_SAMPLES

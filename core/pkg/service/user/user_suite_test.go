@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
@@ -36,6 +37,7 @@ var (
 
 func TestUser(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "Service User Suite", SuiteConfig())
 }
 
@@ -45,7 +47,10 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	db = DeferClose(gorp.Wrap(memkv.New()))
 	StartRun(db.Run)
-	passwordSvc = MustOpen(password.OpenService(ctx, password.ServiceConfig{DB: db}))
+	passwordSvc = MustOpen(password.OpenService(ctx, password.ServiceConfig{
+		DB:         db,
+		WeakHashes: new(true),
+	}))
 	svc = MustOpen(user.OpenService(ctx, user.ServiceConfig{
 		DB: db,
 	}))
@@ -76,7 +81,6 @@ func createRole(ctx SpecContext, tx gorp.Tx, name string) role.Key {
 	return r.Key
 }
 
-// hash hashes plaintext with svc.
 func hash(svc *password.Service, plaintext string) password.Hash {
 	GinkgoHelper()
 	return MustSucceed(svc.Hash(plaintext))

@@ -51,7 +51,7 @@ Identity::parse(const std::string &certificate, const std::string &private_key) 
             Identity{},
             x::errors::Error(
                 errors::CLIENT_CERTIFICATE_INVALID,
-                "The client certificate has no private key."
+                "The certificate has no private key."
             )
         };
     if (const auto match_err = cert.check_key(private_key))
@@ -78,7 +78,7 @@ std::pair<Identity, x::errors::Error> create(
     std::vector san{UA_STRING(const_cast<char *>(uri.c_str()))};
     if (!host.empty()) san.push_back(UA_STRING(const_cast<char *>(dns.c_str())));
 
-    UA_UInt16 key_size = 2048;
+    UA_UInt16 key_size = KEY_BITS;
     auto days = static_cast<UA_UInt16>(validity.days());
     UA_KeyValuePair params_buf[2];
     params_buf[0].key = UA_QUALIFIEDNAME(0, const_cast<char *>("key-size-bits"));

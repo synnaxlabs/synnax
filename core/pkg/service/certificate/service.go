@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package certificate stores the certificates that devices use to secure connections,
+// with their private keys. It reads certificate details and reports expiry as statuses.
 package certificate
 
 import (
@@ -28,6 +30,7 @@ import (
 	"github.com/synnaxlabs/x/config"
 	xio "github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/lifetime"
+	"github.com/synnaxlabs/x/observe"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/service"
 	"github.com/synnaxlabs/x/telem"
@@ -123,7 +126,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("certificate.service")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("secret", c.Secret)
 	v.NotNil("status", c.Status)
@@ -245,6 +248,15 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 		now:        s.cfg.Now,
 		dispatcher: s.state.Dispatcher(),
 	}
+}
+
+// Idempotency returns the idempotency index of certificates.
+func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] { return s.table.Idempotency() }
+
+// Observe returns an observable that notifies on each committed change to the stored
+// certificates.
+func (s *Service) Observe() observe.Observable[gorp.TxReader[Key, Certificate]] {
+	return s.table.Observe()
 }
 
 // NewRetrieve opens a query that retrieves certificates.

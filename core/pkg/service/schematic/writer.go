@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/symbol"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -31,6 +32,7 @@ type Writer struct {
 	table      *gorp.Table[Key, Schematic]
 	symbols    *symbol.Service
 	builtins   map[string]symbol.Builtin
+	outlines   set.Set[string]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -52,6 +54,9 @@ func (w Writer) Create(ctx context.Context, s *Schematic) error {
 	if err := w.checkBindings(ctx, *s, nil); err != nil {
 		return err
 	}
+	if err := w.checkOutlines(*s, nil); err != nil {
+		return err
+	}
 	return w.insert(ctx, s)
 }
 
@@ -68,6 +73,12 @@ func (w Writer) prepare(ctx context.Context, s *Schematic) error {
 		s.Project = proj
 	}
 	if err := s.Validate(); err != nil {
+		return err
+	}
+	if err := validateKeys(*s); err != nil {
+		return err
+	}
+	if err := validateNozzles(*s); err != nil {
 		return err
 	}
 	if err := validateParents(*s); err != nil {
@@ -128,30 +139,6 @@ func (w Writer) CreateMany(ctx context.Context, schematics *[]Schematic) error {
 	return nil
 }
 
-// Copy creates a copy of the schematic with the given key and name, and binds it into
-// result. The copy sits in no group and belongs to the project of the original. Copy
-// does not check the bindings of the nodes, which the original already holds.
-func (w Writer) Copy(
-	ctx context.Context,
-	key Key,
-	name string,
-	result *Schematic,
-) error {
-	if err := w.table.NewRetrieve().
-		Where(gorp.MatchKeys[Key, Schematic](key)).
-		Entry(result).
-		Exec(ctx, w.tx); err != nil {
-		return err
-	}
-	result.Key = uuid.New()
-	result.Name = name
-	result.Group = nil
-	if err := w.prepare(ctx, result); err != nil {
-		return err
-	}
-	return w.insert(ctx, result)
-}
-
 // Delete deletes the schematics with the given keys.
 func (w Writer) Delete(
 	ctx context.Context,
@@ -196,10 +183,19 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 			if err = next.Validate(); err != nil {
 				return Schematic{}, err
 			}
+			if err = validateKeys(next); err != nil {
+				return Schematic{}, err
+			}
+			if err = validateNozzles(next); err != nil {
+				return Schematic{}, err
+			}
 			if err = validateParents(next); err != nil {
 				return Schematic{}, err
 			}
 			if err = w.checkBindings(ctx, next, only); err != nil {
+				return Schematic{}, err
+			}
+			if err = w.checkOutlines(next, only); err != nil {
 				return Schematic{}, err
 			}
 			return next, project.CheckMember(next.Project)
@@ -208,6 +204,55 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 	}
 	w.dispatcher.Attach(w.tx, key, slices.Concat(acts, added)...)
 	return added, nil
+}
+
+// validateKeys returns an error wrapping validate.ErrValidation when a node or edge of
+// s has the key of an earlier node or edge of s.
+func validateKeys(s Schematic) error {
+	held := make(set.Set[string], len(s.Nodes)+len(s.Edges))
+	hold := func(list string, i int, key string) error {
+		if held.Contains(key) {
+			return errors.Wrapf(
+				validate.ErrValidation,
+				"%s.%d.key: %s is the key of another element of the schematic",
+				list,
+				i,
+				key,
+			)
+		}
+		held.Add(key)
+		return nil
+	}
+	for i, n := range s.Nodes {
+		if err := hold("nodes", i, n.Key); err != nil {
+			return err
+		}
+	}
+	for i, e := range s.Edges {
+		if err := hold("edges", i, e.Key); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// validateNozzles returns an error wrapping validate.ErrValidation when a tank of s
+// keys a nozzle by an empty string, which names no handle.
+func validateNozzles(s Schematic) error {
+	for i, n := range s.Nodes {
+		tank, ok := n.Config.Variant.(TankNodeConfig)
+		if !ok {
+			continue
+		}
+		if _, ok = tank.Nozzles[""]; ok {
+			return errors.Wrapf(
+				validate.ErrValidation,
+				"nodes.%d.config.nozzles: a nozzle needs a key",
+				i,
+			)
+		}
+	}
+	return nil
 }
 
 // validateParents returns an error wrapping validate.ErrValidation when the parent of a

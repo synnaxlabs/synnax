@@ -11,10 +11,8 @@ package ranger
 
 import (
 	"context"
-	"slices"
 	"uuid"
 
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
@@ -82,54 +80,6 @@ func (w Writer) CreateMany(ctx context.Context, ranges *[]Range) error {
 	return nil
 }
 
-// AddLabels adds labels to the range with the given key. After the transaction
-// commits, AddLabels broadcasts the change as a set action. It returns
-// query.ErrNotFound if no range has the key.
-func (w Writer) AddLabels(ctx context.Context, key Key, labels []label.Key) error {
-	return w.editLabels(ctx, key, func(stored []label.Key) []label.Key {
-		return lo.Union(stored, labels)
-	})
-}
-
-// ReplaceLabels makes labels the only labels of the range with the given key. After
-// the transaction commits, ReplaceLabels broadcasts the change as a set action. It
-// returns query.ErrNotFound if no range has the key.
-func (w Writer) ReplaceLabels(ctx context.Context, key Key, labels []label.Key) error {
-	return w.editLabels(ctx, key, func([]label.Key) []label.Key {
-		return slices.Clone(labels)
-	})
-}
-
-// RemoveLabels removes labels from the range with the given key. After the transaction
-// commits, RemoveLabels broadcasts the change as a set action. It returns
-// query.ErrNotFound if no range has the key.
-func (w Writer) RemoveLabels(ctx context.Context, key Key, labels []label.Key) error {
-	return w.editLabels(ctx, key, func(stored []label.Key) []label.Key {
-		return lo.Without(stored, labels...)
-	})
-}
-
-func (w Writer) editLabels(
-	ctx context.Context,
-	key Key,
-	edit func([]label.Key) []label.Key,
-) error {
-	var labels []label.Key
-	if err := w.table.
-		NewUpdate().
-		Where(gorp.MatchKeys[Key, Range](key)).
-		Change(func(_ gorp.Context, r Range) Range {
-			labels = edit(r.Labels)
-			r.Labels = labels
-			return r
-		}).
-		Exec(ctx, w.tx); err != nil {
-		return err
-	}
-	w.dispatcher.Attach(w.tx, key, labelsAction(labels))
-	return nil
-}
-
 // labelsAction returns the action that sets the labels of a range to labels.
 func labelsAction(labels []label.Key) Action {
 	return NewSetAction(SetPayload{Path: []string{"labels"}, Value: labels})
@@ -182,7 +132,7 @@ func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 }
 
 func (w Writer) validate(r Range) error {
-	v := validate.New("ranger.range")
+	v := validate.New()
 	v.NotNil("key", r.Key)
 	v.NonZero("time_range.start", r.TimeRange.Start)
 	v.NonZero("time_range.end", r.TimeRange.End)

@@ -33,7 +33,7 @@ export interface CreateModalArgs {
    * archive or folder's name and returns the imported resource's name for the success
    * status.
    */
-  useOnImport: () => (bundle: UploadBody, fileName: string) => Promise<string>;
+  useOnImport: () => (bundle: UploadBody, filename: string) => Promise<string>;
 }
 
 /**
@@ -51,8 +51,8 @@ export const createModal = ({ header, resourceName, useOnImport }: CreateModalAr
     const addStatus = Status.useAdder();
     const errorMessage = `Failed to import ${resourceName}`;
 
-    const importZip = async (bundle: UploadBody, fileName: string): Promise<void> => {
-      const name = await onImport(bundle, fileName);
+    const importZip = async (bundle: UploadBody, filename: string): Promise<void> => {
+      const name = await onImport(bundle, filename);
       addStatus({ variant: "success", name, message: `Imported ${resourceName}` });
       close();
     };

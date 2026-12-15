@@ -13,6 +13,67 @@ import { patch } from "@/patch";
 
 describe("patch", () => {
   describe("apply", () => {
+    describe("prototype", () => {
+      const actions: patch.Action[] = [
+        { type: "set", set: { path: ["__proto__", "polluted"], value: 1, guards: [] } },
+        { type: "set", set: { path: ["a", "__proto__"], value: {}, guards: [] } },
+        {
+          type: "set",
+          set: { path: ["constructor", "prototype", "polluted"], value: 1, guards: [] },
+        },
+        {
+          type: "set",
+          set: { path: ["a", "constructor", "prototype"], value: 1, guards: [] },
+        },
+        {
+          type: "insert",
+          insert: {
+            path: ["constructor", "prototype", "polluted"],
+            value: "x",
+            guards: [],
+          },
+        },
+        {
+          type: "remove",
+          remove: { path: ["constructor", "prototype"], key: "polluted", guards: [] },
+        },
+        { type: "remove", remove: { path: [], key: "__proto__", guards: [] } },
+        {
+          type: "move",
+          move: {
+            path: ["constructor", "prototype", "polluted"],
+            key: "x",
+            guards: [],
+          },
+        },
+      ];
+
+      actions.forEach((action) => {
+        it(`should not change Object.prototype: ${JSON.stringify(action)}`, () => {
+          const docs = [{ a: {} }, JSON.parse('{"__proto__": {}, "a": {}}')];
+          docs.forEach((doc) => {
+            try {
+              patch.apply(doc, action);
+            } catch {
+              // A rejected action is safe too; only the prototype matters here.
+            }
+            expect(Object.hasOwn(Object.prototype, "polluted")).toBe(false);
+            expect(Object.getPrototypeOf(doc)).toBe(Object.prototype);
+          });
+        });
+      });
+
+      it("should hold constructor and prototype as data", () => {
+        const doc: Record<string, unknown> = {};
+        patch.apply(doc, {
+          type: "set",
+          set: { path: ["constructor", "prototype", "polluted"], value: 1, guards: [] },
+        });
+        expect(doc).toEqual({ constructor: { prototype: { polluted: 1 } } });
+        expect(Object.hasOwn(Object.prototype, "polluted")).toBe(false);
+      });
+    });
+
     it("should return no inverse for an action that does nothing", () => {
       const doc = { channels: [{ key: "a" }] };
       expect(
@@ -67,6 +128,30 @@ describe("patch", () => {
       });
       inverse.forEach((a) => patch.apply(doc, a));
       expect(doc).toEqual({ l: null });
+    });
+
+    it("should undo an insert of a string by removing the string", () => {
+      const doc = { labels: ["a"] };
+      expect(
+        patch.apply(doc, {
+          type: "insert",
+          insert: { path: ["labels"], value: "b", after: "a", guards: [] },
+        }),
+      ).toEqual([
+        { type: "remove", remove: { path: ["labels"], key: "b", guards: [] } },
+      ]);
+      expect(doc).toEqual({ labels: ["a", "b"] });
+    });
+
+    it("should undo a remove of a string by inserting it after its neighbor", () => {
+      const doc = { labels: ["a", "b"] };
+      const inverse = patch.apply(doc, {
+        type: "remove",
+        remove: { path: ["labels"], key: "b", guards: [] },
+      });
+      expect(doc).toEqual({ labels: ["a"] });
+      inverse.forEach((a) => patch.apply(doc, a));
+      expect(doc).toEqual({ labels: ["a", "b"] });
     });
 
     it("should undo a move to the front by moving the entry back after its neighbor", () => {

@@ -28,10 +28,10 @@ describe("queries", () => {
   });
 
   const createCertificate = async (name: string): Promise<certificate.Certificate> =>
-    await client.certificates.set({
+    await client.certificates.create({
       name,
       source: "file",
-      certificatePath: "/etc/synnax/client.crt",
+      path: "/etc/synnax/client.crt",
       rack: rackKey,
     });
 

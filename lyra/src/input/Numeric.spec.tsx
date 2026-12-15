@@ -9,7 +9,8 @@
 
 import { scheduler } from "@synnaxlabs/x";
 import { act, fireEvent, render, type RenderResult } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { type ReactElement, useState } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { CSS } from "@/css";
 import { Input } from "@/input";
@@ -33,9 +34,15 @@ const pointer = (x: number) => ({
   clientY: 0,
 });
 
+// A drag sends its moves once per frame, so each move below runs the next frame.
 const dragTo = (el: HTMLElement, ...xs: number[]): void => {
   fireEvent.pointerDown(el, pointer(0));
-  xs.forEach((x) => fireEvent.pointerMove(el, pointer(x)));
+  xs.forEach((x) => {
+    fireEvent.pointerMove(el, pointer(x));
+    act(() => {
+      vi.advanceTimersToNextFrame();
+    });
+  });
 };
 
 const release = (el: HTMLElement, x: number): void => {
@@ -50,6 +57,14 @@ const settle = async (): Promise<void> =>
   });
 
 describe("Input.Numeric", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("should mark its input as numeric so forms can narrow it", () => {
     const c = render(<Input.Numeric value={0} onChange={vi.fn()} />);
     expect(c.container.querySelector(`.${CSS.BM("input", "numeric")}`)).not.toBeNull();
@@ -104,11 +119,63 @@ describe("Input.Numeric", () => {
       expect(onChange).toHaveBeenLastCalledWith(3);
     });
 
+    it("should report the start and the end of a drag around its changes", () => {
+      const onChange = vi.fn();
+      const onDragStart = vi.fn();
+      const onDragEnd = vi.fn();
+      const c = render(
+        <Input.Numeric
+          value={0}
+          onChange={onChange}
+          onDragStart={onDragStart}
+          onDragEnd={onDragEnd}
+          dragScale={UNIT_SCALE}
+        />,
+      );
+      const btn = dragButtonOf(c);
+      dragTo(btn, 100);
+      expect(onDragStart).toHaveBeenCalledOnce();
+      expect(onDragEnd).not.toHaveBeenCalled();
+      release(btn, 100);
+      expect(onDragEnd).toHaveBeenCalledOnce();
+      const [start] = onDragStart.mock.invocationCallOrder;
+      const [change] = onChange.mock.invocationCallOrder;
+      const [end] = onDragEnd.mock.invocationCallOrder;
+      expect(start).toBeLessThan(change);
+      expect(change).toBeLessThan(end);
+    });
+
+    it("should report no drag while disabled", () => {
+      const onDragStart = vi.fn();
+      const onDragEnd = vi.fn();
+      const c = render(
+        <Input.Numeric
+          value={0}
+          onChange={vi.fn()}
+          onDragStart={onDragStart}
+          onDragEnd={onDragEnd}
+          disabled
+        />,
+      );
+      const btn = dragButtonOf(c);
+      dragTo(btn, 100);
+      release(btn, 100);
+      expect(onDragStart).not.toHaveBeenCalled();
+      expect(onDragEnd).not.toHaveBeenCalled();
+    });
+
     it("should reset the value on a double click", () => {
       const onChange = vi.fn();
       const c = render(<Input.Numeric value={2} onChange={onChange} resetValue={0} />);
       fireEvent.doubleClick(dragButtonOf(c));
       expect(onChange).toHaveBeenCalledWith(0);
+    });
+
+    it("should not change a mixed value on a double click with no reset value", () => {
+      const onChange = vi.fn();
+      const c = render(<Input.Numeric value={undefined} onChange={onChange} />);
+      fireEvent.doubleClick(dragButtonOf(c));
+      expect(onChange).not.toHaveBeenCalled();
     });
 
     it("should not reset the value on a double click while disabled", () => {
@@ -183,6 +250,26 @@ describe("Input.Numeric", () => {
         release(btn, 200);
         expect(onChange).toHaveBeenCalledOnce();
         expect(onChange).toHaveBeenCalledWith(50);
+      });
+
+      it("should report the end of a drag after its change", () => {
+        const onChange = vi.fn();
+        const onDragEnd = vi.fn();
+        const c = render(
+          <Input.Numeric
+            value={0}
+            onChange={onChange}
+            onDragEnd={onDragEnd}
+            dragScale={UNIT_SCALE}
+            onlyChangeOnBlur
+          />,
+        );
+        const btn = dragButtonOf(c);
+        dragTo(btn, 100);
+        release(btn, 100);
+        const [change] = onChange.mock.invocationCallOrder;
+        const [end] = onDragEnd.mock.invocationCallOrder;
+        expect(change).toBeLessThan(end);
       });
 
       it("should emit the typed value on blur", () => {
@@ -293,6 +380,163 @@ describe("Input.Numeric", () => {
       input.focus();
       fireEvent.change(input, { target: { value: "15" } });
       fireEvent.keyDown(input, { key: "Escape" });
+      expect(onChange).not.toHaveBeenCalled();
+      expect(input.value).toEqual("5");
+    });
+  });
+
+  describe("expression", () => {
+    const KEYS = ["a", "b", "c"];
+
+    // Types the expression into a row of an Input.Table, then runs the action while
+    // the expression evaluates. Returns the rows after the commit.
+    const commitInTable = async (
+      typedRow: number,
+      act: (c: RenderResult) => void,
+      keyed = false,
+    ): Promise<number[][] | undefined> => {
+      const rows: number[][][] = [];
+      const Rows = (): ReactElement => {
+        const [value, setValue] = useState<[string, number][]>([
+          ["a", 1],
+          ["b", 2],
+          ["c", 3],
+        ]);
+        rows.push(value.map(([, v]) => [v]));
+        return (
+          <Input.Table
+            value={value.map(([, v]) => [v])}
+            onChange={(next) =>
+              setValue(next.map(([v], i) => [value[i]?.[0] ?? KEYS[i], v as number]))
+            }
+            onRemove={(i) => setValue(value.filter((_, j) => j !== i))}
+            rowKey={keyed ? (i) => value[i][0] : undefined}
+          >
+            <Input.TableColumn name="Value" />
+          </Input.Table>
+        );
+      };
+      const c = render(<Rows />);
+      const input = c.getAllByRole("textbox")[typedRow] as HTMLInputElement;
+      input.focus();
+      fireEvent.change(input, { target: { value: "2 * 3" } });
+      fireEvent.blur(input);
+      act(c);
+      await settle();
+      return rows.at(-1);
+    };
+
+    const remove = (row: number) => (c: RenderResult) =>
+      fireEvent.click(c.getAllByRole("row")[row + 1].querySelector("button")!);
+
+    it("should keep a row that an add appends while the expression evaluates", async () => {
+      const rows = await commitInTable(0, (c) =>
+        fireEvent.click(c.getByText(/Add row/)),
+      );
+      expect(rows).toEqual([[6], [2], [3], [0]]);
+    });
+
+    it("should commit into the typed row when a keyed row above it is removed", async () => {
+      expect(await commitInTable(1, remove(0), true)).toEqual([[6], [3]]);
+    });
+
+    it("should drop the commit when the typed keyed row is removed", async () => {
+      expect(await commitInTable(1, remove(1), true)).toEqual([[1], [3]]);
+    });
+
+    it("should drop the commit when a remove shifts rows that have no key", async () => {
+      expect(await commitInTable(1, remove(0))).toEqual([[2], [3]]);
+    });
+
+    it("should drop the commit when the typed row with no key is removed", async () => {
+      expect(await commitInTable(2, remove(2))).toEqual([[1], [2]]);
+    });
+
+    it("should commit to the onChange of the render where the edit ended", async () => {
+      const first = vi.fn();
+      const second = vi.fn();
+      const c = render(<Input.Numeric value={1} onChange={first} />);
+      const input = c.getByRole("textbox") as HTMLInputElement;
+      input.focus();
+      fireEvent.change(input, { target: { value: "50 + 50" } });
+      fireEvent.blur(input);
+      c.rerender(<Input.Numeric value={1} onChange={second} />);
+      await settle();
+      expect(first).toHaveBeenCalledExactlyOnceWith(100);
+      expect(second).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("unit", () => {
+    const commit = (typed: string, unit?: string) => {
+      const onChange = vi.fn();
+      const c = render(<Input.Numeric value={5} onChange={onChange} unit={unit} />);
+      const input = c.getByRole("textbox") as HTMLInputElement;
+      fireEvent.change(input, { target: { value: typed } });
+      fireEvent.blur(input);
+      return { onChange, input };
+    };
+
+    it.each([
+      { typed: "1 kHz", unit: "Hz", expected: 1000 },
+      { typed: "1.1 kHz", unit: "Hz", expected: 1100 },
+      { typed: "2.2 kHz", unit: "Hz", expected: 2200 },
+      { typed: "5 ms", unit: "s", expected: 0.005 },
+      { typed: "500 mV", unit: "V", expected: 0.5 },
+      { typed: "4 mA", unit: "A", expected: 0.004 },
+      { typed: "350 Ω", unit: "Ω", expected: 350 },
+      { typed: "2 kΩ", unit: "Ω", expected: 2000 },
+      { typed: "2 kΩ", unit: "Ω", expected: 2000 },
+      { typed: "350 Ω", unit: "Ω", expected: 350 },
+      { typed: "2 kohm", unit: "Ω", expected: 2000 },
+      { typed: "1 MΩ", unit: "Ω", expected: 1e6 },
+      { typed: "0.5 rad", unit: "deg", expected: 28.6478897565 },
+      { typed: "1 V/Pa", unit: "mV/Pa", expected: 1000 },
+    ])(
+      "should commit $typed in $unit as $expected",
+      async ({ typed, unit, expected }) => {
+        const { onChange } = commit(typed, unit);
+        await settle();
+        expect(onChange).toHaveBeenCalledWith(expected);
+      },
+    );
+
+    it("should leave the shared mathjs instance without Ω", async () => {
+      commit("2 kΩ", "Ω");
+      await settle();
+      const { evaluate } = await import("mathjs");
+      expect(() => evaluate("2 kΩ")).toThrow();
+    });
+
+    it("should commit a plain number as is", () => {
+      expect(commit("20", "Hz").onChange).toHaveBeenCalledWith(20);
+    });
+
+    it("should trim float error from an expression without a unit", async () => {
+      const { onChange } = commit("3 * 0.1");
+      await settle();
+      expect(onChange).toHaveBeenCalledWith(0.3);
+    });
+
+    it.each([
+      { typed: "2^53", expected: 2 ** 53 },
+      { typed: "123456789012345+1", expected: 123456789012346 },
+    ])("should commit the integer $typed exactly", async ({ typed, expected }) => {
+      const { onChange } = commit(typed);
+      await settle();
+      expect(onChange).toHaveBeenCalledWith(expected);
+    });
+
+    it("should revert a value in a unit that does not convert", async () => {
+      const { onChange, input } = commit("5 ms", "Hz");
+      await settle();
+      expect(onChange).not.toHaveBeenCalled();
+      expect(input.value).toEqual("5");
+    });
+
+    it("should revert a value with a unit when the input has no unit", async () => {
+      const { onChange, input } = commit("1 kHz");
+      await settle();
       expect(onChange).not.toHaveBeenCalled();
       expect(input.value).toEqual("5");
     });

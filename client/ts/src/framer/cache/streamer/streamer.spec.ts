@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { alamos } from "@synnaxlabs/alamos";
+import { EOF } from "@synnaxlabs/freighter";
 import {
   DataType,
   disposable,
@@ -51,6 +52,8 @@ class MockStreamer implements framer.Streamer {
 
   private keysI: channel.Params[];
   readonly updateVi = vi.fn();
+  // The untimed keys of each update.
+  readonly untimed: (channel.Key[] | undefined)[] = [];
   readonly closeVi = vi.fn();
   readonly iteratorVi = vi.fn();
   readonly nextVi = vi.fn();
@@ -71,8 +74,9 @@ class MockStreamer implements framer.Streamer {
     return this.keysI.at(-1) as channel.Key[];
   }
 
-  update(keys: channel.Params): Promise<void> {
+  update(keys: channel.Params, options?: framer.StreamerUpdateOptions): Promise<void> {
     this.keysI.push(keys);
+    this.untimed.push(options?.untimedKeys);
     this.updateVi(keys);
     return Promise.resolve();
   }
@@ -206,6 +210,70 @@ describe("Multiplexed", () => {
       await streamer.close();
     });
 
+    it("should fail the status of a channel streamed on another clock", async () => {
+      const store = new cacheStore.Store();
+      const joins = new join.Joins(store);
+      joins.join(2, 1);
+      const frame = new framer.Frame(
+        [1, 2],
+        [
+          new Series({
+            data: new BigInt64Array([1n]),
+            dataType: DataType.TIMESTAMP,
+            clock: 1,
+          }),
+          new Series({ data: new Float32Array([1]), clock: 9 }),
+        ],
+      );
+      const streamer = new cacheStreamer.Multiplexed({
+        store,
+        joins,
+        onWait: () => {},
+        openStreamer: createStreamOpener([oneFrameStreamer([1, 2], frame)]),
+        instrumentation: createErrorSpy().instrumentation,
+      });
+      const sub = streamer.demand([1, 2], () => {});
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(sub.status(1).variant).toEqual("success");
+      expect(sub.status(2)).toMatchObject({
+        variant: "error",
+        name: "2",
+        message: "Samples do not pair with time",
+        description:
+          "Channel 2 has samples that do not pair with the time of its index channel.",
+      });
+      await streamer.close();
+    });
+
+    it("should keep a channel streamed on another clock from the handlers", async () => {
+      const store = new cacheStore.Store();
+      const joins = new join.Joins(store);
+      joins.join(2, 1);
+      const frame = new framer.Frame(
+        [1, 2],
+        [
+          new Series({
+            data: new BigInt64Array([1n]),
+            dataType: DataType.TIMESTAMP,
+            clock: 1,
+          }),
+          new Series({ data: new Float32Array([1]), clock: 9 }),
+        ],
+      );
+      const streamer = new cacheStreamer.Multiplexed({
+        store,
+        joins,
+        onWait: () => {},
+        openStreamer: createStreamOpener([oneFrameStreamer([1, 2], frame)]),
+        instrumentation: createErrorSpy().instrumentation,
+      });
+      const handled: channel.Key[][] = [];
+      streamer.demand([1, 2], (grouped) => handled.push([...grouped.keys()]));
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(handled).toEqual([[1]]);
+      await streamer.close();
+    });
+
     it("should stream a key opened after a rejected one", async () => {
       const streamer = new cacheStreamer.Multiplexed({
         ...createCache(),
@@ -321,6 +389,32 @@ describe("Multiplexed", () => {
       await vi.advanceTimersByTimeAsync(1000);
       expect(attempts).toBe(2);
       expect(again.status(BAD).variant).toEqual("error");
+      await streamer.close();
+    });
+  });
+
+  describe("untimed demand", () => {
+    it("should stream a key untimed only while every demand that holds it is untimed", async () => {
+      const configs: framer.StreamerConfig[] = [];
+      const ms = pendingStreamer([1, 2]);
+      const streamer = new cacheStreamer.Multiplexed({
+        ...createCache(),
+        removalDelay: TimeSpan.seconds(1),
+        openStreamer: async (config) => {
+          configs.push(config);
+          return ms;
+        },
+      });
+      streamer.demand([1, 2], () => {}, { untimed: true });
+      await vi.advanceTimersByTimeAsync(200);
+      expect(configs).toHaveLength(1);
+      expect(configs[0]).toMatchObject({ untimedKeys: [1, 2] });
+      const timed = streamer.demand([2], () => {});
+      await vi.advanceTimersByTimeAsync(200);
+      expect(ms.untimed.at(-1)).toEqual([1]);
+      timed.close();
+      await vi.advanceTimersByTimeAsync(1200);
+      expect(ms.untimed.at(-1)).toEqual([1, 2]);
       await streamer.close();
     });
   });
@@ -586,6 +680,57 @@ describe("Multiplexed", () => {
       await streamer.close();
       expect(() => streamer.demand([1], () => {})).toThrow(UnexpectedError);
     });
+
+    it("should not report an update that fails because close() ran", async () => {
+      const ms1 = pendingStreamer([1]);
+      let rejectUpdate: ((err: Error) => void) | null = null;
+      ms1.update = async () =>
+        await new Promise<void>((_, reject) => (rejectUpdate = reject));
+      const origClose = ms1.close.bind(ms1);
+      ms1.close = () => {
+        rejectUpdate?.(new EOF());
+        origClose();
+      };
+      const { instrumentation, errorSpy } = createErrorSpy();
+      const streamer = new cacheStreamer.Multiplexed({
+        ...createCache(),
+        // The feed closes its stream when the signal aborts.
+        openStreamer: async (_, { signal }) => {
+          signal.addEventListener("abort", () => ms1.close());
+          return ms1;
+        },
+        instrumentation,
+      });
+
+      streamer.demand([1], () => {});
+      await vi.advanceTimersByTimeAsync(200);
+      const sub = streamer.demand([2], () => {});
+      await vi.advanceTimersByTimeAsync(200);
+      expect(rejectUpdate).not.toBeNull();
+      await streamer.close();
+
+      expect(errorSpy).not.toHaveBeenCalled();
+      expect(sub.status(2).variant).toEqual("loading");
+    });
+
+    it("should not report an open that fails because close() ran", async () => {
+      const { instrumentation, errorSpy } = createErrorSpy();
+      const streamer = new cacheStreamer.Multiplexed({
+        ...createCache(),
+        openStreamer: async (_, { signal }) =>
+          await new Promise<framer.Streamer>((_, reject) =>
+            signal.addEventListener("abort", () => reject(new EOF())),
+          ),
+        instrumentation,
+      });
+
+      const sub = streamer.demand([1], () => {});
+      await vi.advanceTimersByTimeAsync(200);
+      await streamer.close();
+
+      expect(errorSpy).not.toHaveBeenCalled();
+      expect(sub.status(1).variant).toEqual("loading");
+    });
   });
 
   describe("update path", () => {
@@ -771,6 +916,79 @@ describe("Multiplexed", () => {
         { error: new Error("broken status handler") },
         true,
       );
+    });
+
+    it("should log a failed handler to the console with no instrumentation", async () => {
+      const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      const streamer = new cacheStreamer.Multiplexed({
+        ...createCache(),
+        openStreamer: createStreamOpener([pendingStreamer([1])]),
+      });
+
+      const broken = streamer.demand([1], () => {});
+      broken.onStatusChange(() => {
+        throw new Error("broken status handler");
+      });
+      await vi.advanceTimersByTimeAsync(300);
+      broken.close();
+
+      expect(consoleSpy).toHaveBeenCalledWith(
+        "status handler failed",
+        new Error("broken status handler"),
+      );
+      consoleSpy.mockRestore();
+    });
+
+    it("should run the remaining drop handlers when one throws", async () => {
+      const hooks: cacheStreamer.Hooks[] = [];
+      const { instrumentation, errorSpy } = createErrorSpy();
+      const streamer = new cacheStreamer.Multiplexed({
+        ...createCache(),
+        openStreamer: createStreamOpener([pendingStreamer([1])], hooks),
+        instrumentation,
+      });
+      const broken = streamer.demand([1], () => {});
+      broken.onDrop(() => {
+        throw new Error("broken drop handler");
+      });
+      const good = streamer.demand([1], () => {});
+      let drops = 0;
+      good.onDrop(() => drops++);
+      await vi.advanceTimersByTimeAsync(200);
+      hooks[0].onDrop(new Error("conn lost"));
+
+      expect(drops).toBe(1);
+      expect(errorSpy).toHaveBeenCalledWith(
+        "drop handler failed",
+        { error: new Error("broken drop handler") },
+        true,
+      );
+      broken.close();
+      good.close();
+      await streamer.close();
+    });
+
+    it("should log a failed run loop to the console with no instrumentation", async () => {
+      const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      const failing = new MockStreamer([1], async () => {
+        throw new Error("read failed");
+      });
+      const replacement = pendingStreamer([1]);
+      const streamer = new cacheStreamer.Multiplexed({
+        ...createCache(),
+        openStreamer: createStreamOpener([failing, replacement]),
+      });
+      const sub = streamer.demand([1], () => {});
+      await vi.advanceTimersByTimeAsync(1000);
+
+      expect(consoleSpy).toHaveBeenCalledWith(
+        "streamer run loop failed",
+        new Error("read failed"),
+      );
+      expect(replacement.iteratorVi).toHaveBeenCalled();
+      sub.close();
+      await streamer.close();
+      consoleSpy.mockRestore();
     });
   });
 
@@ -1106,6 +1324,46 @@ describe("Multiplexed", () => {
         [1, lost, true],
         [2, lost, true],
       ]);
+      sub.close();
+      await streamer.close();
+    });
+
+    it("should wake the joins once every span of a marker applies", async () => {
+      const cache = createCache();
+      const { store, joins } = cache;
+      joins.join(2, 1);
+      store.setChannel(
+        new channel.Channel({
+          key: 1,
+          name: "time",
+          dataType: DataType.TIMESTAMP,
+          isIndex: true,
+        }).payload,
+      );
+      store.setChannel(
+        new channel.Channel({
+          key: 2,
+          name: "data",
+          dataType: DataType.FLOAT32,
+          index: 1,
+        }).payload,
+      );
+      const hooks: cacheStreamer.Hooks[] = [];
+      const woken: join.Wait[][] = [];
+      const streamer = new cacheStreamer.Multiplexed({
+        ...cache,
+        onWait: (indexes) => {
+          if (indexes.size > 0) woken.push(joins.waiting(1));
+        },
+        openStreamer: createStreamOpener([pendingStreamer([1, 2])], hooks),
+      });
+      const sub = streamer.demand([1, 2], () => {});
+      await vi.advanceTimersByTimeAsync(200);
+      hooks[0].onMissed(
+        new Map([[1, new TimeRange(TimeStamp.seconds(5), TimeStamp.seconds(6))]]),
+      );
+      await vi.advanceTimersByTimeAsync(10);
+      expect(woken).toEqual([joins.waiting(1)]);
       sub.close();
       await streamer.close();
     });

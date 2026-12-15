@@ -13,7 +13,6 @@ import (
 	"maps"
 	"slices"
 
-	"github.com/synnaxlabs/oracle/domain/omit"
 	"github.com/synnaxlabs/oracle/plugin"
 	"github.com/synnaxlabs/oracle/plugin/domain"
 	"github.com/synnaxlabs/oracle/plugin/go/internal/naming"
@@ -150,10 +149,10 @@ func liveType(
 	return resolution.Type{}, false
 }
 
-// memberGoPath returns the @go output path a chain's surface members occupy
-// in the live table. An ended chain's tombstone surface is empty, so the walk
-// falls back through earlier versions: the frozen packages still anchor to
-// the live schema's output path.
+// memberGoPath returns the @go output path a chain's surface members occupy in the
+// live table. An ended chain's tombstone surface is empty, so the walk falls back
+// through earlier versions to the live schema's output path. With no live schema, the
+// tombstone's own @go output names the path.
 func memberGoPath(
 	req *plugin.Request,
 	livePath string,
@@ -178,9 +177,23 @@ func memberGoPath(
 				return p, true, nil
 			}
 		}
-		return "", false, nil
+		break
 	}
-	return "", false, nil
+	return tombstoneGoPath(req, livePath, chain)
+}
+
+// tombstoneGoPath returns the @go output path an ended chain's tombstone names. It
+// locates the frozen packages of a chain whose live schema is gone.
+func tombstoneGoPath(
+	req *plugin.Request,
+	livePath string,
+	chain versions.Chain,
+) (string, bool, error) {
+	f, err := req.Versions.File(livePath, chain.Current())
+	if err != nil || !f.Tombstone() {
+		return "", false, err
+	}
+	return f.GoOutput, f.GoOutput != "", nil
 }
 
 // chainFrozenFiles regenerates every frozen version package of every chain: for each
@@ -190,7 +203,7 @@ func memberGoPath(
 // a mint moves nothing in it.
 func chainFrozenFiles(
 	req *plugin.Request,
-	fileName string,
+	filename string,
 	embedded set.Set[string],
 ) ([]plugin.File, error) {
 	entries, err := chainEntries(req)
@@ -209,7 +222,7 @@ func chainFrozenFiles(
 				origPath,
 				e.livePath,
 				k,
-				fileName,
+				filename,
 				embedded,
 			)
 			if err != nil {
@@ -282,7 +295,7 @@ func frozenFile(
 	req *plugin.Request,
 	origPath, livePath string,
 	k int,
-	fileName string,
+	filename string,
 	embedded set.Set[string],
 ) (plugin.File, error) {
 	f, err := req.Versions.File(livePath, k)
@@ -321,7 +334,7 @@ func frozenFile(
 	}
 	for _, name := range f.Order {
 		t, ok := table.Get(ns + "." + name)
-		if ok && !t.Synthetic && !omit.IsSkipped(t, "go") {
+		if ok && !t.Synthetic && pred.declares(t) {
 			out.addDecl(t)
 		}
 	}
@@ -334,7 +347,7 @@ func frozenFile(
 	if err != nil {
 		return plugin.File{}, errors.Wrapf(err, "frozen package %s", vkPath)
 	}
-	return plugin.File{Path: vkPath + "/" + fileName, Content: content}, nil
+	return plugin.File{Path: vkPath + "/" + filename, Content: content}, nil
 }
 
 // annotateOutputs assigns a @go output to every namespaced type in a frozen emission
@@ -379,7 +392,8 @@ func dependencyGoRoot(
 	}
 	if !ok {
 		return "", errors.Newf(
-			"%s pins %s, which has no versioned Go output in the live schemas",
+			"%s pins %s, which has no versioned Go output: neither its live "+
+				"schema nor its tombstone names a @go output",
 			ownLive, livePath,
 		)
 	}
@@ -416,9 +430,9 @@ func isCurrentVersion(
 	return !ended, nil
 }
 
-// versionedGoRoot finds the @go output path a live schema file's versions
-// directories append to: the path the chain's current-surface members name,
-// or — for a chainless dependency — the file's plain output.
+// versionedGoRoot finds the @go output path a chain's versions directories append to:
+// the path the chain's current-surface members name, the tombstone's @go output for an
+// ended chain with no live schema, or the plain output of a chainless dependency.
 func versionedGoRoot(
 	req *plugin.Request, livePath string,
 ) (string, bool, error) {

@@ -52,7 +52,7 @@ var _ = Describe("Retrieve", func() {
 		req := channel.RetrieveRequest{
 			Where: &svcchannel.Where{
 				Or: []svcchannel.Where{
-					{Key: &filter.Set[channel.Key]{In: []channel.Key{1048577}}},
+					{Key: &filter.Set[svcchannel.Key]{In: []svcchannel.Key{1048577}}},
 					{Name: &filter.String{Regex: new("^pressure")}},
 				},
 				Not: &svcchannel.Where{

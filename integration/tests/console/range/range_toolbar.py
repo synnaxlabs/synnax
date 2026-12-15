@@ -76,7 +76,7 @@ class RangeToolbar(ConsoleCase):
         self.log("Testing: Start range")
         self.console.ranges.toolbar.start(self.run_name)
         rng = self.wait_for_range(
-            self.run_name, done=lambda r: r.time_range.end == sy.TimeStamp.MAX
+            self.run_name, done=lambda r: r.time_range.end == sy.Timestamp.MAX
         )
         assert rng.parent is None, f"'{self.run_name}' should have no parent"
         assert self.console.ranges.toolbar.exists(self.run_name, group="Running"), (
@@ -90,7 +90,7 @@ class RangeToolbar(ConsoleCase):
         run = self.client.ranges.retrieve(name=self.run_name)
         self.wait_for_range(
             self.phase_1_name,
-            done=lambda r: r.parent == run.key and r.time_range.end == sy.TimeStamp.MAX,
+            done=lambda r: r.parent == run.key and r.time_range.end == sy.Timestamp.MAX,
         )
 
     def test_next(self) -> None:
@@ -106,7 +106,7 @@ class RangeToolbar(ConsoleCase):
         run = self.client.ranges.retrieve(name=self.run_name)
         phase_2 = self.wait_for_range(
             self.phase_2_name,
-            done=lambda r: r.parent == run.key and r.time_range.end == sy.TimeStamp.MAX,
+            done=lambda r: r.parent == run.key and r.time_range.end == sy.Timestamp.MAX,
         )
         self.wait_for_range(
             self.phase_1_name,
@@ -119,5 +119,5 @@ class RangeToolbar(ConsoleCase):
         self.console.ranges.toolbar.stop(self.phase_2_name)
         self.wait_for_range(
             self.phase_2_name,
-            done=lambda r: r.time_range.end < sy.TimeStamp.now(),
+            done=lambda r: r.time_range.end < sy.Timestamp.now(),
         )

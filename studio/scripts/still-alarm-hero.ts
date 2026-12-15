@@ -10,7 +10,7 @@
 import {
   type channel,
   type label,
-  status,
+  type status,
   type table,
   TimeSpan,
   TimeStamp,
@@ -255,10 +255,10 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     for (const { name, label } of ALARMS) {
       const key = labels.get(label);
       if (key == null) throw new Error(`no label named "${label}"`);
-      await client.labels.label(status.resourceID(alarmKey(name)), [key]);
+      await client.statuses.editLabels(alarmKey(name), { added: [key] });
     }
 
-    await capture.login(session, world.project);
+    await capture.logIn(session, world.project);
     await favorite(
       session,
       ALARMS.map((a) => a.name),
@@ -292,8 +292,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
 
     // Set again, so the time since each change reads as the alarm history says.
     await client.statuses.set(alarms(await pageNow()));
-    // On the empty part of the main nav, so nothing on screen shows its hover state.
-    await session.moveTo({ x: 26, y: 600 });
+    await session.moveTo(capture.NAV_PARK);
     // Live values draw on wall time, which virtual ticks outrun.
     await session.settleWall(2500);
     await session.settle(1200);

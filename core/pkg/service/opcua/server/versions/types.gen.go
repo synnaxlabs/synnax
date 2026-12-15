@@ -59,34 +59,34 @@ type UsernameAuth = v0.UsernameAuth
 // CertificateAuth logs in with a user certificate.
 type CertificateAuth = v0.CertificateAuth
 
-// ServerTrust is which server certificates the Driver trusts.
-type ServerTrust = v0.ServerTrust
+// Trust is which server certificates the Driver trusts.
+type Trust = v0.Trust
 
-// ServerTrustVariant is implemented by every ServerTrust variant.
-type ServerTrustVariant = v0.ServerTrustVariant
+// TrustVariant is implemented by every Trust variant.
+type TrustVariant = v0.TrustVariant
 
-// ServerTrustType is the "type" value that selects a variant of ServerTrust.
-type ServerTrustType = v0.ServerTrustType
+// TrustType is the "type" value that selects a variant of Trust.
+type TrustType = v0.TrustType
 
 const (
-	// FirstUseServerTrustType trusts the first certificate that the server presents,
-	// which the scanner then pins.
-	FirstUseServerTrustType ServerTrustType = v0.FirstUseServerTrustType
-	// PinnedServerTrustType trusts one stored server certificate.
-	PinnedServerTrustType ServerTrustType = v0.PinnedServerTrustType
-	// ValidationDisabledServerTrustType accepts any server certificate.
-	ValidationDisabledServerTrustType ServerTrustType = v0.ValidationDisabledServerTrustType
+	// FirstUseTrustType trusts the first certificate that the server presents, which
+	// the scanner then pins.
+	FirstUseTrustType TrustType = v0.FirstUseTrustType
+	// PinnedTrustType trusts one stored server certificate.
+	PinnedTrustType TrustType = v0.PinnedTrustType
+	// ValidationDisabledTrustType accepts any server certificate.
+	ValidationDisabledTrustType TrustType = v0.ValidationDisabledTrustType
 )
 
-// FirstUseServerTrust trusts the first certificate that the server presents, which the
+// FirstUseTrust trusts the first certificate that the server presents, which the
 // scanner then pins.
-type FirstUseServerTrust = v0.FirstUseServerTrust
+type FirstUseTrust = v0.FirstUseTrust
 
-// PinnedServerTrust trusts one stored server certificate.
-type PinnedServerTrust = v0.PinnedServerTrust
+// PinnedTrust trusts one stored server certificate.
+type PinnedTrust = v0.PinnedTrust
 
-// ValidationDisabledServerTrust accepts any server certificate.
-type ValidationDisabledServerTrust = v0.ValidationDisabledServerTrust
+// ValidationDisabledTrust accepts any server certificate.
+type ValidationDisabledTrust = v0.ValidationDisabledTrust
 
 // SecuredChannel holds the settings of a signed or encrypted connection.
 type SecuredChannel = v0.SecuredChannel
@@ -129,6 +129,30 @@ type Write = v0.Write
 
 // StatusDetails identifies the server and rack that a status pertains to.
 type StatusDetails = v0.StatusDetails
+
+// Unresolved is a binding whose node ID names its namespace by index, as
+// ns=<index>;<i|s|g|b>=<identifier>. The scan task names the namespace by its URI when
+// it connects to the server.
+type Unresolved = v0.Unresolved
+
+// UnresolvedVariant is implemented by every Unresolved variant.
+type UnresolvedVariant = v0.UnresolvedVariant
+
+// UnresolvedType is the "kind" value that selects a variant of Unresolved.
+type UnresolvedType = v0.UnresolvedType
+
+const (
+	// ReadUnresolvedType is a read binding.
+	ReadUnresolvedType UnresolvedType = v0.ReadUnresolvedType
+	// WriteUnresolvedType is a write binding.
+	WriteUnresolvedType UnresolvedType = v0.WriteUnresolvedType
+)
+
+// ReadUnresolved is a read binding.
+type ReadUnresolved = v0.ReadUnresolved
+
+// WriteUnresolved is a write binding.
+type WriteUnresolved = v0.WriteUnresolved
 
 // Status is the connection status of a server.
 type Status = v0.Status

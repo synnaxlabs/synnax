@@ -70,12 +70,18 @@ runs:
         if [ -n "$ARTIFACT" ]; then
           docker load --input "$RUNNER_TEMP/$ARTIFACT/image.tar"
         else
-          docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$TOKEN"
-          # Pulls from GitHub Container Registry sometimes drop the connection.
-          for attempt in 1 2 3 4 5; do
-            if docker pull --quiet "$IMAGE"; then break; fi
-            if [ "$attempt" = 5 ]; then exit 1; fi
-            sleep $((attempt * 10))
+          # GitHub Container Registry drops logins and pulls, and can report an image
+          # as not found, for a few minutes at a time.
+          for attempt in 1 2 3 4 5 6; do
+            if docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin \
+              <<< "$TOKEN" && docker pull --quiet "$IMAGE"; then
+              break
+            fi
+            if [ "$attempt" = 6 ]; then
+              echo "Could not pull $IMAGE after 6 attempts" >&2
+              exit 1
+            fi
+            sleep $((attempt * 15))
           done
         fi
         args=()

@@ -11,7 +11,7 @@
 
 import ssl
 from abc import abstractmethod
-from uuid import UUID
+from typing import override
 
 from examples.opcua import OPCUASim
 
@@ -35,24 +35,19 @@ class OPCUAReadTaskCase(SimulatorCase, ReadTaskCase[sy.opcua.ReadTask]):
     def _channel_keys(self, task: sy.opcua.ReadTask) -> list[int]:
         return [ch.channel for ch in task.config.channels]
 
-    def create(
-        self,
-        *,
-        device: sy.Device,
-        task_name: str,
-        sample_rate: sy.Rate,
-        stream_rate: sy.Rate,
-    ) -> sy.opcua.ReadTask:
-        """Create an OPC UA read task."""
-        channels = self.create_channels(self.client)
+    @override
+    def release_channels(self) -> None:
+        self.delete_test_servers()
 
+    @override
+    def create_task(self) -> sy.opcua.ReadTask:
         return sy.opcua.ReadTask(
-            name=task_name,
-            device=device.key,
-            sample_rate=sample_rate,
-            stream_rate=stream_rate,
+            name=self.task_name,
+            device=self.client.opcua.servers.retrieve(name=self.device_name).key,
+            sample_rate=self.SAMPLE_RATE,
+            stream_rate=self.STREAM_RATE,
             sampling=self.sampling,
-            channels=channels,
+            channels=self.create_channels(self.client),
         )
 
 
@@ -73,24 +68,20 @@ class OPCUAWriteTaskCase(SimulatorCase, WriteTaskCase[sy.opcua.WriteTask]):
     def _channel_keys(self, task: sy.opcua.WriteTask) -> list[int]:
         return [ch.cmd_channel for ch in task.config.channels]
 
+    @override
+    def release_channels(self) -> None:
+        self.delete_test_servers()
+
     @staticmethod
     @abstractmethod
     def create_channels(client: sy.Synnax) -> list[sy.opcua.WriteChannel]: ...
 
-    def create(
-        self,
-        *,
-        device: sy.Device,
-        task_name: str,
-        sample_rate: sy.Rate,
-        stream_rate: sy.Rate,
-    ) -> sy.opcua.WriteTask:
-        """Create an OPC UA write task."""
-        channels = self.create_channels(self.client)
+    @override
+    def create_task(self) -> sy.opcua.WriteTask:
         return sy.opcua.WriteTask(
-            name=task_name,
-            device=device.key,
-            channels=channels,
+            name=self.task_name,
+            device=self.client.opcua.servers.retrieve(name=self.device_name).key,
+            channels=self.create_channels(self.client),
         )
 
 
@@ -102,15 +93,16 @@ class OPCUASecuredWriteTaskCase(OPCUAWriteTaskCase):
         self.test_send_commands()
 
 
-def pinned_certificate(client: sy.Synnax, dev: sy.Device) -> bytes | None:
-    """Return the DER bytes of the server certificate that the device trusts, if any."""
-    connection = dev.properties.get("connection")
-    if not isinstance(connection, dict):
+def pinned_certificate(
+    client: sy.Synnax, server: sy.opcua.server.Server
+) -> bytes | None:
+    """Return the DER bytes of the server certificate that the server trusts, if any."""
+    security = server.connection.security
+    if isinstance(security, sy.opcua.server.NoneSecurity) or not isinstance(
+        security.server_trust, sy.opcua.server.PinnedTrust
+    ):
         return None
-    key = connection.get("server_certificate")
-    if not isinstance(key, str) or key == "":
-        return None
-    trusted = client.certificates.retrieve(key=UUID(key))
+    trusted = client.certificates.retrieve(key=security.server_trust.certificate)
     assert isinstance(trusted, certificate.StoredCertificate)
-    assert trusted.name == f"{dev.name} server certificate"
+    assert trusted.name == f"{server.name} server certificate"
     return ssl.PEM_cert_to_DER_cert(trusted.pem)

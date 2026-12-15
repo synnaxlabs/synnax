@@ -20,12 +20,14 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
 
 func TestPassword(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "Service Auth Password Suite", SuiteConfig())
 }
 
@@ -64,7 +66,6 @@ func deleteSubject(ctx context.Context, id resource.ID) {
 		Exec(ctx, db)).To(Succeed())
 }
 
-// hash hashes plaintext with svc.
 func hash(svc *password.Service, plaintext string) password.Hash {
 	GinkgoHelper()
 	return MustSucceed(svc.Hash(plaintext))

@@ -230,7 +230,7 @@ func (c *Condition) DecodeOrc(r *orc.Reader) error {
 // EncodeOrc writes the value to w in the Orc binary format.
 func (d Drawing) EncodeOrc(w *orc.Writer) error {
 	switch v := d.Variant.(type) {
-	case SvgDrawing:
+	case SVGDrawing:
 		w.String("svg")
 		w.String(v.Markup)
 	default:
@@ -247,7 +247,7 @@ func (d *Drawing) DecodeOrc(r *orc.Reader) error {
 	}
 	switch string(tag) {
 	case "svg":
-		var v SvgDrawing
+		var v SVGDrawing
 		if v.Markup, err = r.String(); err != nil {
 			return err
 		}
@@ -678,6 +678,9 @@ func (p Paint) EncodeOrc(w *orc.Writer) error {
 		if err := v.Value.EncodeOrc(w); err != nil {
 			return err
 		}
+	case ThemePaint:
+		w.String("theme")
+		w.String(string(v.Role))
 	default:
 		return errors.Newf("Paint: nil or unknown variant %T", p.Variant)
 	}
@@ -710,6 +713,16 @@ func (p *Paint) DecodeOrc(r *orc.Reader) error {
 		var v ColorPaint
 		if err = v.Value.DecodeOrc(r); err != nil {
 			return err
+		}
+		p.Variant = v
+	case "theme":
+		var v ThemePaint
+		{
+			rawV, err := r.String()
+			if err != nil {
+				return err
+			}
+			v.Role = GrayRole(rawV)
 		}
 		p.Variant = v
 	default:

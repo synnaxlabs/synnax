@@ -24,9 +24,7 @@ type ReportProvider interface {
 
 // ReporterConfig is the configuration for a Reporter.
 type ReporterConfig struct {
-	// Filter is a function called to determine whether a report should be included
-	// for the given key and environment. If the filter returns false, the report
-	// will not be included.
+	// Filter must be non-nil. The Reporter does not call it.
 	Filter EnvironmentFilter
 }
 
@@ -34,39 +32,35 @@ var _ config.Config[ReporterConfig] = ReporterConfig{}
 
 // Validate implements config.Config.
 func (r ReporterConfig) Validate() error {
-	v := validate.New("alamos.reporter_config")
+	v := validate.New()
 	v.NotNil("filter", r.Filter)
 	return v.Error()
 }
 
-// Override implement config.Properties.
+// Override implements config.Config.
 func (r ReporterConfig) Override(other ReporterConfig) ReporterConfig {
 	r.Filter = override.Nil(r.Filter, other.Filter)
 	return r
 }
 
-// Reporter is used to attach reports (key-value metadata) to Instrumentation. It's
-// typically used for recording the configuration of a service.
+// Reporter attaches reports (key-value metadata) to Instrumentation, such as the config
+// of a service.
 type Reporter struct {
 	reports map[string]ReportProvider
-	config  ReporterConfig
-	meta    InstrumentationMeta
 }
 
 // NewReporter instantiates a new Reporter using the given configurations. If no
 // configurations are provided, the function will return an error. To use a no-op
-// reporter, simply pass a nil-pointer.
+// reporter, pass a nil pointer.
 func NewReporter(configs ...ReporterConfig) (*Reporter, error) {
-	cfg, err := config.New(ReporterConfig{}, configs...)
-	if err != nil {
+	if _, err := config.New(ReporterConfig{}, configs...); err != nil {
 		return nil, err
 	}
-	return &Reporter{config: cfg}, nil
+	return &Reporter{}, nil
 }
 
-// Report is key-value Metadata that can be attached to an Instrumentation. All values
-// stores in a report must be JSON-serializable. Otherwise, it's up to the user to
-// decide what to do store. We recommend using snake_case for keys.
+// Report is key-value metadata that you attach to an Instrumentation. All values must
+// be JSON-serializable. Use snake_case for keys.
 type Report map[string]any
 
 // ZapFields generates a set of zap.Fields that can be used to log the report.
@@ -84,9 +78,9 @@ func (r Report) zapFields(prefix string) []zap.Field {
 	return args
 }
 
-func (r *Reporter) sub(meta InstrumentationMeta) *Reporter {
+func (r *Reporter) sub() *Reporter {
 	if r == nil {
 		return nil
 	}
-	return &Reporter{meta: meta, reports: r.reports}
+	return &Reporter{reports: r.reports}
 }

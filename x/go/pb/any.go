@@ -7,6 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package pb converts between protobuf messages and Go values. Generated protobuf
+// translators use it to pack JSON values, narrow integers, check enums, and reject
+// unknown fields.
 package pb
 
 import (
@@ -48,13 +51,11 @@ func AnyFromPBAny(a *anypb.Any) (any, error) {
 		return nil, err
 	}
 
-	// Convert the proto message to JSON
 	jsonBytes, err := protojson.MarshalOptions{UseProtoNames: true}.Marshal(msg)
 	if err != nil {
 		return nil, err
 	}
 
-	// Parse JSON into a map
 	var result map[string]any
 	if err := json.Unmarshal(jsonBytes, &result); err != nil {
 		return nil, err

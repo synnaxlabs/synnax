@@ -23,7 +23,9 @@ remove it and all of its data.
 
   <Fragment slot="console">
 
-Right-click the channel in the channels toolbar and select **Rename**.
+Right-click the channel in the channels toolbar and select **Rename**. Type the new name
+and press **Enter**. When the rename changes other records, such as the text of an Arc
+automation, a dialog lists them. Click **Rename** to apply the change.
 
 <Video id="client/channels/rename" label="Rename a channel in the channels toolbar" />
 
@@ -69,14 +71,21 @@ change the data of the channel.
 Plots, schematics, and tasks refer to channels by key. They continue to work after a
 rename.
 
-Calculated channels and Arc automations refer to channels by name. After a rename, a
-calculated channel that uses the old name shows an error. Edit its expression to use the
-new name. A calculated channel keeps its `<name>_time` index when you rename it, and the
-index keeps its old name.
+Calculated channels and Arc automations refer to channels by name or path. After a
+rename, Synnax changes the expression of each calculated channel and the text of each
+Arc automation in the text editor that uses the old name, also when the text has a
+syntax error. Synnax does not change text that cannot use the new name, such as a path
+that Arc cannot read (see [groups and paths](/reference/channels#groups-and-paths)).
+That text keeps the old name and shows an error. Edit it to use the new name. A script
+that uses the old name no longer finds the channel. Update it to the new name.
+
+A calculated channel keeps its `<name>_time` index when you rename it, and the index
+keeps its old name.
 
 <Note.Note variant="info">
   In an Arc editor, **Rename symbol** on a channel name renames the channel in Synnax.
-  It does not change other Arc automations or calculated channels.
+  Synnax then changes the other Arc automations and calculated channels that use the
+  channel.
 </Note.Note>
 
 <Divider.Divider x />
@@ -91,8 +100,16 @@ index keeps its old name.
 
   <Fragment slot="console">
 
-Select one or more channels in the channels toolbar. Right-click the selection, select
-**Delete**, and confirm.
+Select one or more channels in the channels toolbar. Right-click the selection and
+select **Delete**. A dialog lists the records that the delete touches, such as the
+channels that it deletes too and the text that still names the channel. Click **Delete**
+to apply the change.
+
+A record that blocks the delete shows under **Blocks the delete**. Check **Delete too**
+to delete a blocking record in the same step. For a task, select **Remove from task** to
+keep the task without the entries that use the channel, or **Delete task** to delete the
+task too. **Remove from task** stops a running task, and the task stays stopped.
+**Delete task** stops a running task before it deletes the task.
 
 <Video id="client/channels/delete" label="Delete a channel in the channels toolbar" />
 
@@ -110,10 +127,11 @@ client.channels.delete("tank_pressure")
 client.channels.delete(["tank_pressure", "tank_temperature"])
 ```
 
-A name matches exactly. To delete the channels that a
+A name with no `.` matches the channel of that name at the top level. For a channel in a
+group, pass its path, such as `engine.tank_pressure`. To delete the channels that a
 [pattern](/reference/channels/find#by-pattern) matches, retrieve them first and delete
-their keys. `delete` raises no error when a channel does not exist, so you can call it
-again.
+their keys. `delete` raises a `NotFoundError` when a name matches no channel. A key that
+matches no channel raises no error.
 
   </Fragment>
 
@@ -129,10 +147,11 @@ await client.channels.delete("tank_pressure");
 await client.channels.delete(["tank_pressure", "tank_temperature"]);
 ```
 
-A name matches exactly. To delete the channels that a
+A name with no `.` matches the channel of that name at the top level. For a channel in a
+group, pass its path, such as `engine.tank_pressure`. To delete the channels that a
 [pattern](/reference/channels/find#by-pattern) matches, retrieve them first and delete
-their keys. `delete` throws no error when a channel does not exist, so you can call it
-again.
+their keys. `delete` throws a `NotFoundError` when a name matches no channel. A key that
+matches no channel throws no error.
 
   </Fragment>
 
@@ -144,7 +163,8 @@ again.
   it. To delete both, delete the data channels first, or delete all of them in one call.
   See [the error](/reference/channels/reference#index-in-use).
 - **Hardware tasks** -> Synnax does not delete a channel that a hardware task reads or
-  writes. Remove the channel from the task, or delete the task, first. See
+  writes. Remove the channel from the task, or delete the task, first. The Console can
+  do this in the delete dialog. See
   [the error](/reference/channels/reference#task-uses-channel).
 - **Open channels** -> Synnax does not delete a channel while a writer or a reader has
   it open. Stop the tasks and scripts that use the channel first.

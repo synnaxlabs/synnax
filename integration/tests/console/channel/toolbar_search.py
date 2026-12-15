@@ -90,10 +90,13 @@ class ToolbarSearch(ConsoleCase):
         channels = self.console.channels
         old = self.names[1]
         new = f"{self.token}_renamed"
-        channels.tree.rename(channels.tree.wait_for_name("channel:", old), new)
+        item = channels.tree.wait_for_name("channel:", old)
+        key = int(channels.tree.key_of(item))
+        channels.tree.rename(item, new)
+        channels.confirm_rename(key, new)
         channels.tree.wait_for_name("channel:", new)
         self.names[1] = new
-        assert self.client.channels.retrieve(new).name == new
+        assert self.client.channels.retrieve(f"{self.group_name}.{new}").name == new
 
     def test_close_restores_tree(self) -> None:
         """Escape closes the search and brings the tree back."""
@@ -107,6 +110,7 @@ class ToolbarSearch(ConsoleCase):
         )
 
     def teardown(self) -> None:
-        self.client.channels.delete([*self.names, self.other, self.index.name])
+        in_group = [f"{self.group_name}.{n}" for n in [*self.names, self.other]]
+        self.client.channels.delete([*in_group, self.index.name])
         self.client.groups.delete([self.group_key])
         super().teardown()

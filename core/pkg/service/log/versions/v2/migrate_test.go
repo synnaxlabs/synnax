@@ -50,7 +50,10 @@ func loadV55(fixture string) v0.Log {
 	rawKey, ok := m["key"].(string)
 	Expect(ok).To(BeTrue())
 	key := MustSucceed(uuid.Parse(rawKey))
-	name, _ := m["name"].(string)
+	var name string
+	if n, ok := m["name"].(string); ok {
+		name = n
+	}
 	return v0.Log{Key: key, Name: name, Data: m}
 }
 
@@ -243,6 +246,34 @@ var _ = Describe("MigrateLog", func() {
 		Expect(v2.MigrateLog(ctx, old)).Error().To(decodeError(
 			"/channels/0/channel", reflect.TypeFor[channel.Key](),
 		))
+	})
+
+	It("Should decode a channel with the options it is given", func(ctx SpecContext) {
+		byName := json.WithUnmarshalers(json.UnmarshalFromFunc(
+			func(dec *jsontext.Decoder, k *channel.Key) error {
+				if dec.PeekKind() != '"' {
+					return errors.ErrUnsupported
+				}
+				tok, err := dec.ReadToken()
+				if err != nil {
+					return err
+				}
+				if tok.String() == "pump.speed" {
+					*k = 7
+				}
+				return nil
+			},
+		))
+		out := MustSucceed(v2.MigrateLog(ctx, v0.Log{
+			Key:  uuid.New(),
+			Name: "by-name",
+			Data: map[string]any{
+				"version":  "1.0.0",
+				"channels": []any{map[string]any{"channel": "pump.speed"}},
+			},
+		}, byName))
+		Expect(out.Channels).To(HaveLen(1))
+		Expect(out.Channels[0].Channel).To(BeEquivalentTo(7))
 	})
 
 	It(

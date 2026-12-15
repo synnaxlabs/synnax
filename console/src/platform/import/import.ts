@@ -49,7 +49,7 @@ export const use = (): ((projectKey?: string) => void) => {
         multiple: true,
       });
       if (files == null) return;
-      const activeProjectKey = Session.Project.selectSelected(store.getState());
+      const activeProjectKey = Session.Project.selectOptionalSelected(store.getState());
       if (projectKey != null && activeProjectKey !== projectKey) {
         const proj = await client.projects.retrieve(projectKey);
         store.dispatch(Session.Project.select(proj.key));
@@ -61,7 +61,7 @@ export const use = (): ((projectKey?: string) => void) => {
         importItem: async (file) =>
           await client.imex.import(await file.read(), {
             ...imex.JSON_OPTIONS,
-            fileName: file.name,
+            filename: file.name,
             parent: project.resourceID(activeProjectKeyAfter),
           }),
       });

@@ -17,12 +17,14 @@
 #include "google/protobuf/empty.pb.h"
 
 #include "client/cpp/rack/actions.gen.h"
-#include "client/cpp/rack/proto.gen.h"
+#include "client/cpp/rack/json.gen.h"
 #include "client/cpp/rack/types.gen.h"
 #include "client/cpp/resource/id.h"
+#include "client/cpp/status/json.gen.h"
 #include "client/cpp/task/task.h"
 #include "freighter/cpp/freighter.h"
 #include "x/cpp/filter/field.h"
+#include "x/cpp/filter/json.gen.h"
 #include "x/cpp/json/json.h"
 
 #include "core/pkg/api/rack/pb/rack.pb.h"
@@ -32,22 +34,21 @@ namespace synnax::rack {
 
 const std::string SET_CHANNEL = "sy_rack_set";
 
-/// @brief Type alias for the transport used to create a rack.
+/// @brief the transport used to create a rack.
 using CreateClient = freighter::
     UnaryClient<grpc::rack::CreateRequest, grpc::rack::CreateResponse>;
 
-/// @brief Type alias for the transport used to retrieve a rack.
+/// @brief the transport used to retrieve a rack.
 using RetrieveClient = freighter::
     UnaryClient<grpc::rack::RetrieveRequest, ::api::rack::pb::RetrieveResponse>;
 
-/// @brief Type alias for the transport used to delete a rack.
+/// @brief the transport used to delete a rack.
 using DeleteClient = freighter::
     UnaryClient<grpc::rack::DeleteRequest, google::protobuf::Empty>;
 
 using DispatchClient = freighter::
     UnaryClient<grpc::rack::DispatchRequest, google::protobuf::Empty>;
 
-/// @brief An alias for the type of rack's key.
 using Key = std::uint32_t;
 
 /// @brief Extracts the node ID from a rack key.
@@ -139,13 +140,9 @@ public:
     x::errors::Error del(std::uint32_t key) const;
 
 private:
-    /// @brief Rack creation transport.
     std::unique_ptr<CreateClient> rack_create_client;
-    /// @brief Rack retrieval transport.
     std::unique_ptr<RetrieveClient> rack_retrieve_client;
-    /// @brief Rack deletion transport.
     std::unique_ptr<DeleteClient> rack_delete_client;
-    /// @brief Rack dispatch transport.
     std::unique_ptr<DispatchClient> rack_dispatch_client;
     task::Client tasks;
 };

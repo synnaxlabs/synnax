@@ -19,7 +19,7 @@ import (
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
 	device "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions/v0"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/opcua/versions/v1"
-	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v4"
+	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/validate"
 	vmsgpack "github.com/vmihailenco/msgpack/v5"
@@ -104,7 +104,7 @@ func (a *ArraySampling) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (a ArraySampling) Validate() error {
-	v := validate.New("ArraySampling")
+	v := validate.New()
 	v.GreaterThanEq("size", a.Size, 1)
 	return v.Error()
 }
@@ -197,7 +197,7 @@ func (u Sampling) Type() SamplingType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u Sampling) Validate() error {
-	v := validate.New("Sampling")
+	v := validate.New()
 	v.Ternary("type", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case ArraySampling:
@@ -215,9 +215,9 @@ type ReadConfig struct {
 	Sampling Sampling `json:"sampling" msgpack:"sampling"`
 	// Channels are the OPC UA nodes the task acquires.
 	Channels []ReadChannel `json:"channels" msgpack:"channels"`
-	// NanFillEnabled is true when a bad value of a float channel is written as NaN.
+	// NaNFillEnabled is true when a bad value of a float channel is written as NaN.
 	// When false, a bad value skips the read for every channel that shares its index.
-	NanFillEnabled bool `json:"nan_fill_enabled" msgpack:"nan_fill_enabled"`
+	NaNFillEnabled bool `json:"nan_fill_enabled" msgpack:"nan_fill_enabled"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -250,7 +250,8 @@ func (r *ReadConfig) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r ReadConfig) Validate() error {
-	v := validate.New("ReadConfig")
+	v := validate.New()
+	v.GreaterThan("sample_rate", r.SampleRate, 0)
 	v.Exec(r.ReadConfig.Validate)
 	v.Exec(func() error { return validate.PathedError(r.Sampling.Validate(), "sampling") })
 	return v.Error()

@@ -13,7 +13,7 @@ import synnax as sy
 from console.case import ConsoleCase
 from console.schematic import Button, Valve
 from console.schematic.schematic import Schematic
-from framework.utils import hold
+from framework.utils import create_indexed_channel, create_time_index, hold
 from x import random_name
 
 # Configured activation delay and the hold that must satisfy it. The hold is
@@ -27,19 +27,14 @@ class HoldToActuate(ConsoleCase):
     a button and a valve."""
 
     def _create_cmd_channel(self, name: str) -> None:
-        idx = self.client.channels.create(
-            name=f"{name}_idx", is_index=True, retrieve_if_name_exists=True
-        )
-        self.client.channels.create(
-            name=name,
-            data_type=sy.DataType.FLOAT64,
-            index=idx.key,
-            retrieve_if_name_exists=True,
+        idx = create_time_index(self.client, f"{name}_idx")
+        create_indexed_channel(
+            self.client, name, data_type=sy.DataType.FLOAT64, index_key=idx.key
         )
 
     def run(self) -> None:
         suffix = random_name()
-        self.start = sy.TimeStamp.now()
+        self.start = sy.Timestamp.now()
         self.fire_ch = f"btn_fire_{suffix}"
         self.momentary_ch = f"btn_momentary_{suffix}"
         self.pulse_ch = f"btn_pulse_{suffix}"
@@ -120,7 +115,7 @@ class HoldToActuate(ConsoleCase):
         self.pulse_btn.press()
         self.wait_for_eq(self.pulse_ch, 0)
         series = self.client.read(
-            sy.TimeRange(self.start, sy.TimeStamp.now()), self.pulse_ch
+            sy.TimeRange(self.start, sy.Timestamp.now()), self.pulse_ch
         )
         values = list(series)
         assert values == [1.0, 0.0], f"pulse should write [1, 0], got {values}"

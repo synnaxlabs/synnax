@@ -46,6 +46,8 @@ std::string settings_key(const Config &cfg) {
                       field(std::to_string(cfg.secure_channel_lifetime_ms)) +
                       field(std::to_string(cfg.session_timeout_ms)) +
                       field(std::to_string(cfg.client_timeout_ms));
+    if (cfg.login_identity.has_value())
+        key += field(cfg.login_identity->certificate.thumbprint());
     if (!cfg.secured()) return key;
     return key + field(cfg.client_certificate_item.to_string()) +
            field(cfg.certificate_validation_disabled ? "unvalidated" : "validated");
@@ -553,8 +555,10 @@ x::errors::Error Pool::Connection::browse(
 
 Pool::Pool(std::shared_ptr<certificate::Store> store): Pool(std::move(store), {}) {}
 
-Pool::Pool(std::shared_ptr<certificate::Store> store, const Timing timing):
-    store(std::move(store)), timing(timing), evictor([this] { this->evict(); }) {}
+Pool::Pool(std::shared_ptr<certificate::Store> store, Timing timing):
+    store(std::move(store)),
+    timing(std::move(timing)),
+    evictor([this] { this->evict(); }) {}
 
 Pool::~Pool() {
     {
@@ -570,9 +574,9 @@ x::errors::Error Pool::BreakerState::open_error() const {
                                                       : BREAKER_OPEN_ERROR;
 }
 
-bool Pool::BreakerState::open() const {
+bool Pool::BreakerState::open(const Timing &timing) const {
     return this->consecutive_failures >= BREAKER_THRESHOLD &&
-           std::chrono::steady_clock::now() < this->cooldown_until;
+           timing.now() < this->cooldown_until;
 }
 
 void Pool::BreakerState::failed(
@@ -583,7 +587,7 @@ void Pool::BreakerState::failed(
     this->last_error = err;
     if (++this->consecutive_failures < BREAKER_THRESHOLD) return;
     const auto pause = std::max(this->cooldown, timing.min_cooldown);
-    this->cooldown_until = std::chrono::steady_clock::now() + pause;
+    this->cooldown_until = timing.now() + pause;
     LOG(WARNING) << log_prefix << "pausing connections to the server for "
                  << pause.count() << " ms after " << this->consecutive_failures
                  << " failed attempts in a row";
@@ -651,7 +655,7 @@ std::pair<Pool::Connection, x::errors::Error> Pool::acquire(
         return {Connection(nullptr, nullptr, ""), errors::DEADLINE_EXCEEDED};
     };
     while (true) {
-        if (breaker.open()) {
+        if (breaker.open(this->timing)) {
             if (client != nullptr) this->put_back(key, client);
             VLOG(1) << log_prefix << "Connections to the server are paused";
             return {Connection(nullptr, nullptr, ""), breaker.open_error()};
@@ -785,7 +789,7 @@ void Pool::evict() {
     }
 }
 
-x::telem::TimeStamp Pool::last_reply(const Config &cfg) const {
+x::telem::Timestamp Pool::last_reply(const Config &cfg) const {
     auto [sec, sec_err] = resolve_security(cfg, *this->store);
     if (sec_err) return {};
     const auto key = pool_key(settings_key(cfg), sec);
@@ -796,7 +800,7 @@ x::telem::TimeStamp Pool::last_reply(const Config &cfg) const {
 }
 
 void Pool::replied(const std::string &key) {
-    const auto now = x::telem::TimeStamp::now();
+    const auto now = x::telem::Timestamp::now();
     std::lock_guard lock(this->mu);
     this->replies[key] = now;
 }

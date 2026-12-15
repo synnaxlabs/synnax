@@ -28,6 +28,9 @@ meta() {
 uvx --from awscli==1.46.2 aws ec2 create-tags \
     --region "$(meta placement/region)" --resources "$(meta instance-id)" \
     --tags "Key=$key,Value=$value"
-sudo install -m 644 "$(dirname "$0")/drain.py" /run/agent-drain.py
+# Each runner of the seat can leave at once. install fails when another one creates the
+# file first, so each copy goes to its own path and moves into place.
+sudo install -m 644 "$(dirname "$0")/drain.py" "/run/agent-drain.py.$$"
+sudo mv -f "/run/agent-drain.py.$$" /run/agent-drain.py
 sudo systemd-run --unit agent-drain python3 /run/agent-drain.py \
     || systemctl is-active --quiet agent-drain

@@ -34,7 +34,7 @@ const (
 // CreatePayload replaces the channel with the given created state. Emitted by the Core
 // when a channel is created; clients never dispatch it.
 type CreatePayload struct {
-	Channel Channel `json:"channel" msgpack:"channel"`
+	Channel Created `json:"channel" msgpack:"channel"`
 }
 
 // SetPayload replaces the value at a path. It creates the absent objects on the path,
@@ -51,8 +51,7 @@ type InsertPayload patch.Insert
 // MovePayload moves an entry in a list. It does nothing when the entry is missing.
 type MovePayload patch.Move
 
-// RenamePayload renames the channel. The Core also renames the channel's storage when
-// the transaction commits.
+// RenamePayload renames the channel.
 type RenamePayload struct {
 	Name Name `json:"name" msgpack:"name"`
 }

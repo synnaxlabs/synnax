@@ -35,8 +35,8 @@ class Subject(BaseModel):
             (e.g., all writers from the same Driver rack).
     """
 
-    key: str
-    name: str
+    key: str = Field(min_length=1)
+    name: str = Field(min_length=1)
     group: int = Field(default=0, ge=0, le=4294967295)
 
 

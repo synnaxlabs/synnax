@@ -217,6 +217,11 @@ var (
 			),
 		},
 		{
+			Label:  "request",
+			Kind:   protocol.CompletionItemKindProperty,
+			Detail: protocol.NewOptional("A bool option of a filter's retrieve"),
+		},
+		{
 			Label:  "go",
 			Kind:   protocol.CompletionItemKindProperty,
 			Detail: protocol.NewOptional("Go output configuration"),
@@ -257,7 +262,12 @@ var (
 		{
 			Label:  "min_length",
 			Kind:   protocol.CompletionItemKindValue,
-			Detail: protocol.NewOptional("Minimum string length"),
+			Detail: protocol.NewOptional("Minimum string length or list items"),
+		},
+		{
+			Label:  "increasing",
+			Kind:   protocol.CompletionItemKindValue,
+			Detail: protocol.NewOptional("Each list item exceeds the one before"),
 		},
 		{
 			Label:  "max_length",

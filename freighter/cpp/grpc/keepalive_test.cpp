@@ -104,18 +104,14 @@ public:
 /// @brief serves the test services behind a Blackhole, with a pool that pings soon.
 class KeepaliveTest : public ::testing::Test {
 protected:
-    std::thread server;
+    std::unique_ptr<testutil::Server> server;
     std::unique_ptr<Blackhole> hole;
     std::shared_ptr<Pool> pool;
     std::string target;
 
-    void serve(const std::uint16_t port, const Keepalive keepalive) {
-        this->server = std::thread(
-            testutil::server,
-            "localhost:" + std::to_string(port)
-        );
-        testutil::wait_for_servers();
-        this->hole = std::make_unique<Blackhole>(port);
+    void serve(const Keepalive keepalive) {
+        this->server = std::make_unique<testutil::Server>();
+        this->hole = std::make_unique<Blackhole>(this->server->port);
         this->pool = std::make_shared<Pool>(
             ::grpc::InsecureChannelCredentials(),
             keepalive
@@ -125,16 +121,14 @@ protected:
 
     void TearDown() override {
         this->hole.reset();
-        if (!this->server.joinable()) return;
-        testutil::stop_servers();
-        this->server.join();
+        this->server.reset();
     }
 };
 
 /// @brief it should fail a stream with UNREACHABLE when its server stops answering
 /// pings.
 TEST_F(KeepaliveTest, FailsStreamOnLostConnection) {
-    this->serve(8087, {.time = 500ms, .timeout = 500ms});
+    this->serve({.time = 500ms, .timeout = 500ms});
     StreamClient<test::Message, test::Message, test::StreamMessageService> client(
         this->pool,
         this->target
@@ -161,7 +155,7 @@ TEST_F(KeepaliveTest, FailsStreamOnLostConnection) {
 /// @brief it should fail a stream that sent nothing since it opened with UNREACHABLE
 /// when its server stops answering pings.
 TEST_F(KeepaliveTest, FailsReceiveOnlyStream) {
-    this->serve(8088, {.time = 200ms, .timeout = 500ms});
+    this->serve({.time = 200ms, .timeout = 500ms});
     StreamClient<test::Message, test::Message, test::StreamMessageService> client(
         this->pool,
         this->target
@@ -183,7 +177,7 @@ TEST_F(KeepaliveTest, FailsReceiveOnlyStream) {
 /// @brief it should fail a unary call with UNREACHABLE when its server stops answering
 /// pings.
 TEST_F(KeepaliveTest, FailsUnaryOnLostConnection) {
-    this->serve(8089, {.time = 200ms, .timeout = 500ms});
+    this->serve({.time = 200ms, .timeout = 500ms});
     UnaryClient<test::Message, test::Message, test::UnaryMessageService> client(
         this->pool,
         this->target
@@ -199,5 +193,117 @@ TEST_F(KeepaliveTest, FailsUnaryOnLostConnection) {
     this->hole.reset();
     EXPECT_EQ(status, std::future_status::ready);
     ASSERT_OCCURRED_AS_P(sent.get(), UNREACHABLE);
+}
+
+/// @brief it should end a unary call to a server that does not answer once its canceler
+/// cancels.
+TEST_F(KeepaliveTest, CancelsUnaryToSilentServer) {
+    this->serve({.time = 60s, .timeout = 60s});
+    UnaryClient<test::Message, test::Message, test::UnaryMessageService> client(
+        this->pool,
+        this->target
+    );
+    test::Message msg;
+    msg.set_payload("ping");
+    ASSERT_NIL_P(client.send("", msg));
+    this->hole->drop();
+    const auto canceler = std::make_shared<Canceler>();
+    auto sent = std::async(std::launch::async, [&client, &msg, &canceler] {
+        return client.send_cancellable("", msg, canceler);
+    });
+    EXPECT_EQ(sent.wait_for(200ms), std::future_status::timeout);
+    canceler->cancel();
+    EXPECT_EQ(sent.wait_for(5s), std::future_status::ready);
+    ASSERT_OCCURRED_AS_P(sent.get(), x::errors::CANCELLED);
+}
+
+/// @brief it should fail a unary call at once when its canceler already cancelled.
+TEST_F(KeepaliveTest, FailsUnaryWithCancelledCanceler) {
+    this->serve({.time = 60s, .timeout = 60s});
+    UnaryClient<test::Message, test::Message, test::UnaryMessageService> client(
+        this->pool,
+        this->target
+    );
+    test::Message msg;
+    msg.set_payload("ping");
+    const auto canceler = std::make_shared<Canceler>();
+    canceler->cancel();
+    ASSERT_OCCURRED_AS_P(
+        client.send_cancellable("", msg, canceler),
+        x::errors::CANCELLED
+    );
+    ASSERT_NIL_P(client.send("", msg));
+}
+
+/// @brief it should return the response of a call that completed before its canceler
+/// cancelled, and fail the calls after.
+TEST_F(KeepaliveTest, KeepsResponseOfCallCompletedBeforeCancel) {
+    this->serve({.time = 60s, .timeout = 60s});
+    UnaryClient<test::Message, test::Message, test::UnaryMessageService> client(
+        this->pool,
+        this->target
+    );
+    test::Message msg;
+    msg.set_payload("ping");
+    const auto canceler = std::make_shared<Canceler>();
+    const auto res = ASSERT_NIL_P(client.send_cancellable("", msg, canceler));
+    canceler->cancel();
+    ASSERT_EQ(res.payload(), "Read request: ping");
+    ASSERT_OCCURRED_AS_P(
+        client.send_cancellable("", msg, canceler),
+        x::errors::CANCELLED
+    );
+}
+
+/// @brief it should end a stream open to a server that does not answer once its
+/// canceler cancels.
+TEST_F(KeepaliveTest, CancelsStreamOpenToSilentServer) {
+    this->serve({.time = 60s, .timeout = 60s});
+    StreamClient<test::Message, test::Message, test::StreamMessageService> client(
+        this->pool,
+        this->target
+    );
+    ASSERT_NIL_P(client.stream(""));
+    this->hole->drop();
+    const auto canceler = std::make_shared<Canceler>();
+    auto opened = std::async(std::launch::async, [&client, &canceler] {
+        return client.stream_cancellable("", canceler);
+    });
+    EXPECT_EQ(opened.wait_for(200ms), std::future_status::timeout);
+    canceler->cancel();
+    EXPECT_EQ(opened.wait_for(5s), std::future_status::ready);
+    ASSERT_OCCURRED_AS_P(opened.get(), x::errors::CANCELLED);
+}
+
+/// @brief it should fail the receive of an open stream with CANCELLED once its
+/// canceler cancels.
+TEST_F(KeepaliveTest, CancelsReceiveOfOpenStream) {
+    this->serve({.time = 60s, .timeout = 60s});
+    StreamClient<test::Message, test::Message, test::StreamMessageService> client(
+        this->pool,
+        this->target
+    );
+    const auto canceler = std::make_shared<Canceler>();
+    auto stream = ASSERT_NIL_P(client.stream_cancellable("", canceler));
+    auto received = std::async(std::launch::async, [&stream] {
+        return stream->receive();
+    });
+    EXPECT_EQ(received.wait_for(200ms), std::future_status::timeout);
+    canceler->cancel();
+    EXPECT_EQ(received.wait_for(5s), std::future_status::ready);
+    ASSERT_OCCURRED_AS_P(received.get(), x::errors::CANCELLED);
+}
+
+/// @brief it should fail a stream open at once when its canceler already cancelled.
+TEST_F(KeepaliveTest, FailsStreamOpenWithCancelledCanceler) {
+    this->serve({.time = 60s, .timeout = 60s});
+    StreamClient<test::Message, test::Message, test::StreamMessageService> client(
+        this->pool,
+        this->target
+    );
+    const auto canceler = std::make_shared<Canceler>();
+    canceler->cancel();
+    ASSERT_OCCURRED_AS_P(client.stream_cancellable("", canceler), x::errors::CANCELLED);
+    ASSERT_NIL_P(client.stream(""));
 }
 }

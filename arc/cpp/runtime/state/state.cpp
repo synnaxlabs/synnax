@@ -8,6 +8,8 @@
 // included in the file licenses/APL.txt.
 
 #include <cstring>
+#include <stdexcept>
+#include <string>
 #include <utility>
 
 #include "x/cpp/errors/errors.h"
@@ -16,12 +18,26 @@
 #include "arc/cpp/types/types.h"
 
 namespace arc::runtime::state {
+namespace {
+/// @brief returns the data type of the series that a value slot of type t holds, or
+/// nullopt for a type that holds no samples. A channel slot holds channel keys, and a
+/// series slot holds samples of its element.
+std::optional<x::telem::DataType> slot_data_type(const types::Type &t) {
+    if (t.kind == types::Kind::Chan) return x::telem::UINT32_T;
+    if (t.kind == types::Kind::Series && t.elem.has_value())
+        return slot_data_type(*t.elem);
+    return t.telem();
+}
+}
 
 Series parse_default_value(
     const std::optional<x::telem::SampleValue> &value,
     const types::Type &type
 ) {
-    auto data_type = type.telem();
+    const auto slot_type = slot_data_type(type);
+    if (!slot_type.has_value())
+        throw std::runtime_error("arc: type " + type.to_string() + " has no data type");
+    const auto &data_type = *slot_type;
     if (value.has_value()) {
         if (type.kind == types::Kind::Bool)
             return x::mem::make_local_shared<x::telem::Series>(
@@ -64,48 +80,86 @@ Series parse_default_value(
     return x::mem::make_local_shared<x::telem::Series>(data_type, 0);
 }
 
-State::State(const Config &cfg, errors::Handler error_handler):
-    State(
+std::pair<std::shared_ptr<State>, x::errors::Error>
+State::open(const Config &cfg, errors::Handler error_handler) {
+    return open(
         cfg,
         std::make_shared<stl::channels::State>(cfg.channels),
         std::make_shared<stl::strings::State>(),
         std::make_shared<stl::series::State>(),
         std::make_shared<stl::stateful::Variables>(),
         std::move(error_handler)
-    ) {}
+    );
+}
 
-State::State(
+std::pair<std::shared_ptr<State>, x::errors::Error> State::open(
     const Config &cfg,
     std::shared_ptr<stl::channels::State> channel,
     std::shared_ptr<stl::strings::State> strings,
     std::shared_ptr<stl::series::State> series,
     std::shared_ptr<stl::stateful::Variables> vars,
     errors::Handler error_handler
-):
-    cfg(cfg),
-    channel(std::move(channel)),
-    strings(std::move(strings)),
-    series(std::move(series)),
-    vars(std::move(vars)),
-    error_handler(std::move(error_handler)) {
+) {
     size_t total = 0;
     for (const auto &node: cfg.ir.nodes)
         total += node.outputs.size();
-    this->values.reserve(total);
-
+    std::vector<Value> values;
+    values.reserve(total);
+    std::unordered_map<ir::Handle, size_t> value_index;
     for (const auto &node: cfg.ir.nodes) {
         for (const auto &output: node.outputs) {
-            ir::Handle handle(node.key, output.name);
-            this->value_index[handle] = this->values.size();
-            this->values.emplace_back(
+            const auto data_type = slot_data_type(output.type);
+            if (!data_type.has_value())
+                return {
+                    nullptr,
+                    x::errors::Error(
+                        x::errors::VALIDATION,
+                        "node " + node.key + " output " + output.name + " has type " +
+                            output.type.to_string() + ", which has no data type"
+                    )
+                };
+            value_index[ir::Handle(node.key, output.name)] = values.size();
+            values.emplace_back(
                 Value{
-                    x::mem::local_shared<x::telem::Series>(output.type.telem(), 0),
+                    x::mem::local_shared<x::telem::Series>(*data_type, 0),
                     x::mem::local_shared<x::telem::Series>(x::telem::TIMESTAMP_T, 0)
                 }
             );
         }
     }
+    return {
+        std::shared_ptr<State>(new State(
+            cfg,
+            std::move(values),
+            std::move(value_index),
+            std::move(channel),
+            std::move(strings),
+            std::move(series),
+            std::move(vars),
+            std::move(error_handler)
+        )),
+        x::errors::NIL
+    };
 }
+
+State::State(
+    Config cfg,
+    std::vector<Value> values,
+    std::unordered_map<ir::Handle, size_t> value_index,
+    std::shared_ptr<stl::channels::State> channel,
+    std::shared_ptr<stl::strings::State> strings,
+    std::shared_ptr<stl::series::State> series,
+    std::shared_ptr<stl::stateful::Variables> vars,
+    errors::Handler error_handler
+):
+    cfg(std::move(cfg)),
+    values(std::move(values)),
+    value_index(std::move(value_index)),
+    channel(std::move(channel)),
+    strings(std::move(strings)),
+    series(std::move(series)),
+    vars(std::move(vars)),
+    error_handler(std::move(error_handler)) {}
 
 std::pair<Node, x::errors::Error> State::node(const std::string &key) {
     const auto &ir_node = this->cfg.ir.node(key);
@@ -177,7 +231,7 @@ std::pair<Node, x::errors::Error> State::node(const std::string &key) {
                 param.type
             );
             auto time_series = x::mem::make_local_shared<x::telem::Series>(
-                x::telem::TimeStamp(0)
+                x::telem::Timestamp(0)
             );
 
             aligned_data[i] = data_series;
@@ -288,8 +342,8 @@ void State::ingest(const x::telem::Frame &frame) {
     this->channel->ingest(frame);
 }
 
-x::telem::TimeStamp
-State::flush_into(x::telem::Frame &out, const x::telem::TimeStamp now) {
+x::telem::Timestamp
+State::flush_into(x::telem::Frame &out, const x::telem::Timestamp now) {
     const auto highest = this->channel->flush_into(out, now);
     this->series->clear();
     this->strings->clear();
@@ -355,7 +409,7 @@ int Node::time_source_idx() const {
     return best;
 }
 
-void Node::stamp_cycle(const x::telem::TimeStamp now, const size_t output_idx) const {
+void Node::stamp_cycle(const x::telem::Timestamp now, const size_t output_idx) const {
     auto &t = this->output_time(output_idx);
     t->resize(1);
     t->set(0, now);
@@ -509,17 +563,24 @@ std::pair<size_t, x::errors::Error> Node::resolve_input(const std::string &name)
     };
 }
 
-std::tuple<x::telem::MultiSeries, x::telem::MultiSeries, bool>
-Node::read_series(const types::ChannelKey key) const {
+stl::channels::Read Node::read_series(const types::ChannelKey key) const {
     return this->state.channel->read_series(key);
 }
 
-void Node::write_series(
+x::errors::Error Node::write_series(
     const types::ChannelKey key,
     const Series &data,
     const Series &time
 ) const {
-    this->state.channel->write_series(key, data, time);
+    return this->state.channel->write_series(key, data, time);
+}
+
+x::errors::Error Node::take_write_error() const {
+    return this->state.channel->take_write_error();
+}
+
+std::string Node::channel_text(const types::ChannelKey key) const {
+    return this->state.channel->channel_text(key);
 }
 
 const Series &Node::input_time(const size_t param_index) const {

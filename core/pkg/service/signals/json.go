@@ -57,7 +57,7 @@ func (c JSONPublisherConfig[V]) Override(
 
 // Validate implements config.Config.
 func (c JSONPublisherConfig[V]) Validate() error {
-	v := validate.New("signals.json_publisher_config")
+	v := validate.New()
 	v.NotNil("observable", c.Observable)
 	v.NotEmptyString("set_name", c.SetName)
 	return v.Error()
@@ -92,10 +92,6 @@ func (p *Provider) PublishJSON[V any](
 	return p.PublishFromObservable(ctx, ObservablePublisherConfig{
 		Name:       cfg.Name,
 		Observable: obs,
-		SetChannel: channel.Channel{
-			Name:     cfg.SetName,
-			DataType: telem.JSONT,
-			Internal: true,
-		},
+		SetChannel: channel.Channel{Name: cfg.SetName, DataType: telem.JSONT},
 	})
 }

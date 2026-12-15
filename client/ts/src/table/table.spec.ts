@@ -13,7 +13,7 @@ import { describe, expect, it, test } from "vitest";
 import { NotFoundError } from "@/index";
 import { query } from "@/query";
 import { table } from "@/table";
-import { createTestClient, expectDeleted } from "@/testutil";
+import { createTestClient, expectDeleted, waitForStreamLive } from "@/testutil";
 
 const client = createTestClient();
 
@@ -111,6 +111,11 @@ describe("Table", () => {
 
   describe("cell config round-trip", () => {
     test("round-trips a fully-populated value cell config", async () => {
+      const ch = await client.channels.create({
+        name: `cell_${id.create()}`,
+        dataType: "float32",
+        virtual: true,
+      });
       const proj = await client.projects.create({ name: "ConfigTest" });
       const t = await client.tables.create({
         project: proj.key,
@@ -122,7 +127,7 @@ describe("Table", () => {
                 key: "a",
                 config: {
                   variant: "value",
-                  channel: 42,
+                  channel: ch.key,
                   rollingAverage: 5,
                   precision: 3,
                   notation: "scientific",
@@ -151,7 +156,7 @@ describe("Table", () => {
       const cfg = configOf(retrieved, "a");
       expect(cfg?.variant).toEqual("value");
       if (cfg?.variant !== "value") return;
-      expect(cfg.channel).toEqual(42);
+      expect(cfg.channel).toEqual(ch.key);
       expect(cfg.rollingAverage).toEqual(5);
       expect(cfg.precision).toEqual(3);
       expect(cfg.notation).toEqual("scientific");
@@ -924,5 +929,22 @@ describe("store", () => {
       .toBe(true);
     const cached = expectDeleted(client.tables.watch(created.key).getCached());
     expect(cached.corpse.name).toEqual(created.name);
+  });
+
+  describe("cache", () => {
+    it("should report a table that another client deletes", async () => {
+      const created = await client.tables.create({
+        project: (await client.projects.create({ name: "Table" })).key,
+        name: "Table",
+      });
+      const other = createTestClient();
+      await other.tables.retrieve(created.key);
+      await waitForStreamLive(other.connection);
+      const deleted: string[] = [];
+      const stop = other.tables.onDelete((key) => deleted.push(key));
+      await client.tables.delete(created.key);
+      await expect.poll(() => deleted).toContain(created.key);
+      stop();
+    });
   });
 });

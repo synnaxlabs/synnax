@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v8 holds the frozen version 8 format of a schematic. Migrations read it to
+// upgrade stored and imported schematics.
 package v8
 
 import (
@@ -45,16 +47,16 @@ const (
 // serves imports, where a v0.57 body and a v0.58 body share a version.
 func NormalizeScales(s Schematic) {
 	for _, cfg := range s.Configs {
-		o, _ := cfg["orientation"].(string)
-		if isScale(cfg) && o != verticalScale && o != horizontalScale {
+		o, ok := cfg["orientation"].(string)
+		if isScale(cfg) && (!ok || (o != verticalScale && o != horizontalScale)) {
 			restateScale(cfg)
 		}
 	}
 }
 
 func isScale(cfg msgpack.EncodedJSON) bool {
-	variant, _ := cfg["variant"].(string)
-	return variant == "scale"
+	variant, ok := cfg["variant"].(string)
+	return ok && variant == "scale"
 }
 
 func restateScale(cfg msgpack.EncodedJSON) {

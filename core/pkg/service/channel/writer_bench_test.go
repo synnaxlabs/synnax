@@ -11,12 +11,14 @@ package channel_test
 
 import (
 	"fmt"
+	"runtime"
 	"testing"
 
 	"github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -24,18 +26,34 @@ import (
 	"github.com/synnaxlabs/x/telem"
 )
 
+// writerCreateGrowth is the most channels that BenchmarkWriterCreate adds to its table
+// before it opens a new one, so that the time of a create does not depend on b.N.
+const writerCreateGrowth = 5_000
+
 // BenchmarkWriterCreate measures a create of a batch of virtual channels in a table
-// that holds 1,000 channels.
+// that holds 1,000 to 6,000 channels.
 func BenchmarkWriterCreate(b *testing.B) {
 	for _, batch := range []int{1, 100} {
 		b.Run(fmt.Sprintf("batch=%d", batch), func(b *testing.B) {
 			env := newBenchEnv(b, 1_000)
 			b.Cleanup(func() { env.close(b) })
-			db := env.db
 			chs := make([]channel.Channel, batch)
+			created := 0
 			b.ReportAllocs()
+			// The setup leaves garbage, and its collection would otherwise run in the
+			// timed loop.
+			runtime.GC()
 			b.ResetTimer()
 			for i := range b.N {
+				if created+batch > writerCreateGrowth {
+					b.StopTimer()
+					env.close(b)
+					env = newBenchEnv(b, 1_000)
+					created = 0
+					runtime.GC()
+					b.StartTimer()
+				}
+				created += batch
 				for j := range chs {
 					chs[j] = channel.Channel{
 						Name:     fmt.Sprintf("create_%d_%d", i, j),
@@ -43,7 +61,7 @@ func BenchmarkWriterCreate(b *testing.B) {
 						Virtual:  true,
 					}
 				}
-				if err := db.WithTx(b.Context(), func(tx gorp.Tx) error {
+				if err := env.db.WithTx(b.Context(), func(tx gorp.Tx) error {
 					return env.svc.NewWriter(tx).CreateMany(b.Context(), &chs)
 				}); err != nil {
 					b.Fatal(err)
@@ -66,6 +84,7 @@ func BenchmarkWriterRename(b *testing.B) {
 		b.Fatal(err)
 	}
 	b.ReportAllocs()
+	runtime.GC()
 	b.ResetTimer()
 	for i := range b.N {
 		name := fmt.Sprintf("rename_%d", i+1)
@@ -94,6 +113,7 @@ func BenchmarkWriterMove(b *testing.B) {
 	}
 	targets := []*group.Key{&g.Key, nil}
 	b.ReportAllocs()
+	runtime.GC()
 	b.ResetTimer()
 	for i := range b.N {
 		if err = env.db.WithTx(b.Context(), func(tx gorp.Tx) error {
@@ -110,7 +130,10 @@ func BenchmarkOpenService(b *testing.B) {
 	gomega.RegisterTestingT(b)
 	ctx := b.Context()
 	node := testutil.OpenNode(ctx)
-	groupSvc, err := group.OpenService(ctx, group.ServiceConfig{DB: node.DB})
+	groupSvc, err := group.OpenService(
+		ctx,
+		group.ServiceConfig{DB: node.DB, NameRules: channeltestutil.NameRules()},
+	)
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -128,7 +151,9 @@ func BenchmarkOpenService(b *testing.B) {
 		DB:      node.DB,
 		HostKey: node.Identity.HostKey,
 		Status:  statusSvc,
+		Group:   groupSvc,
 		TS:      node.Storage.TS,
+		Framer:  node.Framer,
 	}
 	open := func() *channel.Service {
 		svc, err := channel.OpenService(ctx, cfg)
@@ -143,6 +168,7 @@ func BenchmarkOpenService(b *testing.B) {
 		b.Fatal(err)
 	}
 	b.ReportAllocs()
+	runtime.GC()
 	b.ResetTimer()
 	for i := range b.N {
 		svc = open()

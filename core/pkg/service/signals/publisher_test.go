@@ -19,9 +19,11 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/x/confluence"
+	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/observe"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -68,15 +70,14 @@ var _ = Describe("Publisher", Serial, func() {
 			Exec(ctx, db),
 		).To(Succeed())
 		streamer = MustSucceed(framerSvc.NewStreamer(ctx, framer.StreamerConfig{
-			Keys: channel.Keys{cfg.SetChannel.Key(), cfg.DeleteChannel.Key()},
+			Keys:        channel.Keys{cfg.SetChannel.Key(), cfg.DeleteChannel.Key()},
+			SendOpenAck: true,
 		}))
-		requests, responses = confluence.Attach(streamer, 2)
+		requests, responses = confluencetestutil.Attach(streamer, 2)
 		sCtx, cancel := signal.Isolated()
 		DeferClose(signal.NewHardShutdown(sCtx, cancel))
 		streamer.Flow(sCtx, confluence.CloseOutputInletsOnExit())
-		// Adding this slight delay guarantees that the streamer has started up
-		// and is ready to receive requests.
-		time.Sleep(10 * time.Millisecond)
+		Eventually(responses.Outlet(), time.Second*5).Should(Receive())
 	})
 	AfterEach(func() {
 		requests.Close()
@@ -88,8 +89,8 @@ var _ = Describe("Publisher", Serial, func() {
 		var streamRes framer.StreamerResponse
 		Eventually(responses.Outlet(), time.Second*5).Should(Receive(&streamRes))
 		Expect(streamRes.Frame.KeysSlice()).To(ConsistOf(cfg.SetChannel.Key()))
-		Expect(streamRes.Frame.SeriesAt(0).Data).To(HaveLen(int(telem.Bit128)))
-		Expect(streamRes.Frame.SeriesAt(0).Data).To(Equal(uid[:]))
+		Expect(SeriesAt(streamRes.Frame, 0).Data).To(HaveLen(int(telem.Bit128)))
+		Expect(SeriesAt(streamRes.Frame, 0).Data).To(Equal(uid[:]))
 	})
 	It(
 		"Should propagate a deleted change to the delete channel",
@@ -99,7 +100,7 @@ var _ = Describe("Publisher", Serial, func() {
 			var streamRes framer.StreamerResponse
 			Eventually(responses.Outlet(), time.Second*5).Should(Receive(&streamRes))
 			Expect(streamRes.Frame.KeysSlice()).To(ConsistOf(cfg.DeleteChannel.Key()))
-			Expect(streamRes.Frame.SeriesAt(0).Data).To(Equal(uid[:]))
+			Expect(SeriesAt(streamRes.Frame, 0).Data).To(Equal(uid[:]))
 		},
 	)
 	It(

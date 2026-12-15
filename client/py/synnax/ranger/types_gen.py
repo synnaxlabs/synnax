@@ -46,7 +46,7 @@ class Order(BaseModel):
     """Is a sort of ranges.
 
     Attributes:
-        field: Is the field to sort by. Records with equal values sort by key.
+        field: Is the field to sort by. Records with equal values sort in storage order.
         descending: Sorts from the greatest value to the least.
     """
 
@@ -166,10 +166,10 @@ class Cursor(BaseModel):
 
     key: Key
     name: str | None = None
-    time_range_start: telem.TimeStamp | None = Field(
+    time_range_start: telem.Timestamp | None = Field(
         default=None, ge=-9223372036854775808, le=9223372036854775807
     )
-    time_range_end: telem.TimeStamp | None = Field(
+    time_range_end: telem.Timestamp | None = Field(
         default=None, ge=-9223372036854775808, le=9223372036854775807
     )
 
@@ -179,7 +179,7 @@ class KeyRef(BaseModel):
 
     variant: Literal["key"] = "key"
     key: Key
-    t0: telem.TimeStamp | None = Field(
+    t0: telem.Timestamp | None = Field(
         default=None, ge=-9223372036854775808, le=9223372036854775807
     )
     color: color_.Ref | None = None
@@ -206,9 +206,12 @@ class RetrieveResponse(BaseModel):
 
     Attributes:
         ranges: Are the ranges the request selects.
+        seq: Is the number of the last commit that the retrieve reads. The response
+            holds each action batch with a seq at or below it.
     """
 
     ranges: list[Payload] = Field(default_factory=list)
+    seq: int = Field(default=0, ge=0, le=18446744073709551615)
 
 
 class RetrieveRequest(BaseModel):
@@ -217,7 +220,7 @@ class RetrieveRequest(BaseModel):
     Attributes:
         where: Selects the ranges to retrieve. An absent where selects all of them.
         search_term: Keeps the ranges that match the term, closest match first.
-        order: Sorts the ranges. An absent order sorts them by key.
+        order: Sorts the ranges. An absent order returns them in no set order.
         after: Starts the ranges strictly past this position in their order.
         limit: Is the most ranges to return.
     """

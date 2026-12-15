@@ -9,15 +9,17 @@
 
 import {
   arc,
-  device,
+  ethercat,
   group,
   ni,
   NotFoundError,
+  opcua,
   rack,
   type resource,
   status,
   type Synnax as Client,
   task,
+  udp,
 } from "@synnaxlabs/client";
 import { createTestClient, RoleClients } from "@synnaxlabs/client/testutil";
 import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
@@ -27,21 +29,20 @@ import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, type RenderOptions, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import { Device } from "@/feature/device";
+import { Group } from "@/feature/group";
 import { NI } from "@/feature/ni";
 import { OPCUA } from "@/feature/opcua";
 import { SERVER_CERTIFICATE } from "@/feature/opcua/testutil";
 import { Rack } from "@/feature/rack";
 import { Arc } from "@/platform/arc";
+import { Device } from "@/platform/device";
 import { answerNextCommand } from "@/platform/task/testutil";
 import { Tree } from "@/platform/tree";
 import {
-  createHostItems,
   createResource,
   expandTreeRow,
   findModalButton,
   findTreeRow,
-  HOST_ID,
   renderLiveTree,
   renderTreeContextMenu,
 } from "@/platform/tree/testutil";
@@ -118,7 +119,7 @@ const createRackWriter = async (...creatable: resource.ID[]) =>
 
 describe("rack tree item", () => {
   describe("drop", () => {
-    const root = device.TYPE_RESOURCE_ID;
+    const root = Device.SCOPE_RESOURCE_ID;
     const destination = createResource(rack.resourceID(1), "rack");
     const canDrop = (id: resource.ID, ancestors: resource.ID[]): boolean =>
       Item.canDrop({
@@ -127,27 +128,33 @@ describe("rack tree item", () => {
         root,
         destination,
         ancestors: [root],
-        moved: [{ id, ancestors }],
+        moved: [{ id, name: id.key, ancestors }],
       });
 
-    it("should accept a device or group of its own rack", () => {
-      expect(canDrop(device.resourceID("d"), [rack.resourceID(1), root])).toBe(true);
+    it("should accept a group of its own rack", () => {
       expect(canDrop(group.resourceID("g"), [rack.resourceID(1), root])).toBe(true);
     });
 
-    it("should refuse a device or group from another rack", () => {
-      expect(canDrop(device.resourceID("d"), [rack.resourceID(2), root])).toBe(false);
+    it("should refuse a group from another rack", () => {
       expect(canDrop(group.resourceID("g"), [rack.resourceID(2), root])).toBe(false);
     });
 
-    it("should refuse a device under another device", () => {
-      expect(
-        canDrop(device.resourceID("d"), [
-          device.resourceID("p"),
-          rack.resourceID(1),
-          root,
-        ]),
-      ).toBe(false);
+    it("should refuse a legacy device", () => {
+      expect(canDrop({ type: "device", key: "d" }, [rack.resourceID(1), root])).toBe(
+        false,
+      );
+    });
+
+    it("should accept a typed device of its own rack out of a group", () => {
+      const from = [group.resourceID("g"), rack.resourceID(1), root];
+      expect(canDrop(opcua.server.resourceID("s"), from)).toBe(true);
+      expect(canDrop(udp.socket.resourceID("u"), from)).toBe(true);
+    });
+
+    it("should refuse a typed device that another record holds", () => {
+      const r = rack.resourceID(1);
+      const slave = ethercat.slave.resourceID("s");
+      expect(canDrop(slave, [ethercat.master.resourceID("m"), r, root])).toBe(false);
     });
 
     it("should refuse a rack", () => {
@@ -183,7 +190,7 @@ describe("rack tree item", () => {
     expect(await screen.findByText("Delete")).toBeTruthy();
     expect(screen.queryByText("Rename")).toBeNull();
     expect(screen.queryByText("Create Arc automation")).toBeNull();
-    expect(screen.queryByText("Copy properties")).toBeNull();
+    expect(screen.queryByText("Copy as JSON")).toBeNull();
   });
 
   it("should delete the rack on the Core after confirmation", async () => {
@@ -198,6 +205,16 @@ describe("rack tree item", () => {
         NotFoundError.matches(e),
       );
     });
+  });
+
+  it("should call several racks Drivers in the delete confirmation", async () => {
+    const a = await createRack();
+    const b = await createRack();
+    await renderMenu([a, b], client, () => {});
+    fireEvent.click(await screen.findByText("Delete"));
+    expect(
+      await screen.findByText("Are you sure you want to delete 2 Drivers?"),
+    ).toBeTruthy();
   });
 
   it("should bind an automation created from the context menu to the rack", async () => {
@@ -270,39 +287,120 @@ describe("rack tree item", () => {
   });
 });
 
-describe("rack children", () => {
-  it("should list only the devices that sit directly on the rack", async () => {
+describe("rack groups", () => {
+  it("should list a typed device in its group, not on the rack", async () => {
     const r = await createRack();
-    const make = async (name: string, parent?: device.Key) =>
-      await client.devices.create({
-        key: uniqueName(name),
-        name: uniqueName(name),
+    const g = await client.groups.create({
+      parent: rack.resourceID(r.key),
+      name: uniqueName("group"),
+    });
+    const createChassis = async (grp?: group.Key) =>
+      await client.ni.chassis.create({
         rack: r.key,
-        location: name,
-        make: "make",
-        model: "model",
-        properties: {},
-        parent,
+        name: uniqueName("chassis"),
+        resourceName: uniqueName("res"),
+        model: "cDAQ-9178",
+        group: grp,
       });
-    const chassis = await make("chassis");
-    const module = await make("module", chassis.key);
+    const loose = await createChassis();
+    const grouped = await createChassis(g.key);
+    // Groups list their members by the scope of the tree, so the tree is rooted at the
+    // device scope.
     await renderLiveTree({
       client,
-      root: HOST_ID,
+      root: Device.SCOPE_RESOURCE_ID,
       items: {
         ...Rack.TREE_ITEMS,
-        ...Device.TREE_ITEMS,
-        ...createHostItems((c) => [
-          Tree.createSource(c.racks, { key: [r.key] }, (rk) =>
-            Tree.toResource("rack")(rk.payload),
-          ),
-        ]),
+        ...NI.Chassis.TREE_ITEMS,
+        ...Group.createTreeItems([NI.Chassis.GROUP_MEMBER]),
       },
+      listRoot: (c) => [
+        Tree.createSource(c.racks, { key: [r.key] }, (rk) =>
+          Tree.toResource("rack")(rk.payload),
+        ),
+      ],
+    });
+    await findTreeRow(r.name);
+    expandTreeRow(r.name);
+    await findTreeRow(loose.name);
+    expect(screen.queryByText(grouped.name)).toBeNull();
+    expandTreeRow(g.name);
+    expect(await findTreeRow(grouped.name)).not.toBeNull();
+  });
+});
+
+describe("rack NI devices", () => {
+  it("should list an NI module under its chassis, not on the rack", async () => {
+    const r = await createRack();
+    const chassis = await client.ni.chassis.create({
+      rack: r.key,
+      name: uniqueName("chassis"),
+      resourceName: uniqueName("res"),
+      model: "cDAQ-9178",
+    });
+    const createDevice = async (holder?: ni.chassis.Key) =>
+      await client.ni.devices.create({
+        rack: r.key,
+        name: uniqueName("ni_device"),
+        resourceName: uniqueName("res"),
+        model: "NI 9205",
+        chassis: holder,
+      });
+    const mod = await createDevice(chassis.key);
+    const standalone = await createDevice();
+    await renderLiveTree({
+      client,
+      root: Device.SCOPE_RESOURCE_ID,
+      items: { ...Rack.TREE_ITEMS, ...NI.Chassis.TREE_ITEMS, ...NI.TREE_ITEMS },
+      listRoot: (c) => [
+        Tree.createSource(c.racks, { key: [r.key] }, (rk) =>
+          Tree.toResource("rack")(rk.payload),
+        ),
+      ],
+    });
+    await findTreeRow(r.name);
+    expandTreeRow(r.name);
+    await findTreeRow(standalone.name);
+    await findTreeRow(chassis.name);
+    expect(screen.queryByText(mod.name)).toBeNull();
+    expandTreeRow(chassis.name);
+    expect(await findTreeRow(mod.name)).not.toBeNull();
+  });
+
+  it("should move an NI module under the rack when it leaves its chassis", async () => {
+    const r = await createRack();
+    const chassis = await client.ni.chassis.create({
+      rack: r.key,
+      name: uniqueName("chassis"),
+      resourceName: uniqueName("res"),
+      model: "cDAQ-9178",
+    });
+    const mod = await client.ni.devices.create({
+      rack: r.key,
+      name: uniqueName("ni_device"),
+      resourceName: uniqueName("res"),
+      model: "NI 9205",
+      chassis: chassis.key,
+    });
+    await renderLiveTree({
+      client,
+      root: Device.SCOPE_RESOURCE_ID,
+      items: { ...Rack.TREE_ITEMS, ...NI.Chassis.TREE_ITEMS, ...NI.TREE_ITEMS },
+      listRoot: (c) => [
+        Tree.createSource(c.racks, { key: [r.key] }, (rk) =>
+          Tree.toResource("rack")(rk.payload),
+        ),
+      ],
     });
     await findTreeRow(r.name);
     expandTreeRow(r.name);
     await findTreeRow(chassis.name);
-    expect(screen.queryByText(module.name)).toBeNull();
+    expect(screen.queryByText(mod.name)).toBeNull();
+    await createTestClient().ni.devices.dispatch(
+      mod.key,
+      ni.device.set({ path: ["chassis"], value: null }),
+    );
+    expect(await findTreeRow(mod.name)).not.toBeNull();
   });
 });
 
@@ -311,7 +409,7 @@ describe("copy properties", () => {
     const writeText = stubClipboardWriteText();
     const r = await createRack();
     await renderMenu([r]);
-    fireEvent.click(await screen.findByText("Copy properties"));
+    fireEvent.click(await screen.findByText("Copy as JSON"));
     await waitFor(() =>
       expect(writeText).toHaveBeenCalledWith(binary.JSON_CODEC.encodeString(r.payload)),
     );
@@ -322,7 +420,7 @@ describe("permission to write the rack", () => {
   it("should withhold rename, arc creation, and delete from a viewer", async () => {
     const r = await createArcRack();
     await renderMenu([r], await roles.get("Viewer"));
-    expect(await screen.findByText("Copy properties")).toBeTruthy();
+    expect(await screen.findByText("Copy as JSON")).toBeTruthy();
     expect(screen.queryByText("Rename")).toBeNull();
     expect(screen.queryByText("Create Arc automation")).toBeNull();
     expect(screen.queryByText("Delete")).toBeNull();
@@ -331,7 +429,7 @@ describe("permission to write the rack", () => {
   it("should withhold the OPC UA Driver certificate from a viewer", async () => {
     const { rack: r } = await createOPCUARackWithScanner();
     await renderMenu([r], await roles.get("Viewer"));
-    expect(await screen.findByText("Copy properties")).toBeTruthy();
+    expect(await screen.findByText("Copy as JSON")).toBeTruthy();
     expect(screen.queryByText("Show OPC UA Driver certificate")).toBeNull();
   });
 
@@ -371,7 +469,7 @@ describe("permission to write the rack", () => {
 
   it("should offer Connect device to a subject who may create devices", async () => {
     const r = await createRack();
-    await renderMenu([r], await createRackWriter(device.TYPE_RESOURCE_ID));
+    await renderMenu([r], await createRackWriter(Device.SCOPE_RESOURCE_ID));
     expect(await screen.findByText("Connect device")).toBeTruthy();
   });
 

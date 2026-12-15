@@ -41,13 +41,8 @@ func openChannels(ctx SpecContext, count int) (*gorp.DB, channel.Keys) {
 	statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{
 		DB: node.DB,
 	}))
-	channelSvc := MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
-		Channel: node.Channel,
-		TS:      node.Storage.TS,
-		DB:      node.DB,
-		HostKey: node.Identity.HostKey,
-		Status:  statusSvc,
-	}))
+	groupSvc := channeltestutil.OpenGroups(ctx, node.DB)
+	channelSvc := channeltestutil.OpenService(ctx, node, statusSvc, groupSvc)
 	keys := MustSucceed(channeltestutil.CreateVirtual(ctx, node.DB, channelSvc, count))
 	return node.DB, keys
 }

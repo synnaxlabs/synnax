@@ -13,7 +13,7 @@ import {
   errors,
   runtime,
   TimeSpan,
-  type url,
+  url,
 } from "@synnaxlabs/x";
 import type { z } from "zod";
 
@@ -23,7 +23,15 @@ import {
   type FetchInit,
   type FetchResponse,
 } from "@/connector";
-import { asTLSFailure, Timeout, Unreachable } from "@/errors";
+import {
+  asTLSFailure,
+  NoTLS,
+  registerErrors,
+  RequiresTLS,
+  Timeout,
+  Unreachable,
+  UntrustedCertificate,
+} from "@/errors";
 import type { FileEncoding, FileOptions, FileTransport, UploadBody } from "@/file";
 import { type Context, MiddlewareCollector } from "@/middleware";
 import type { UnaryClient } from "@/unary";
@@ -64,27 +72,40 @@ const DENO_TCP_CONNECT_ERROR = "client error (Connect): tcp connect error";
 // Undici's ProxyAgent fails with this when the proxy cannot reach the target.
 const PROXY_TUNNEL_FAILURE = /^Proxy response \(50[234]\) !== 200 when HTTP Tunneling$/;
 
-const shouldCastToUnreachable = (
-  err: Error & { code?: unknown; errno?: unknown },
-): boolean => {
-  // First try Node/Undici codes.
+// These codes come before the connection opens, so the request was never sent.
+const UNSENT_CODES = new Set(["ECONNREFUSED", "UND_ERR_CONNECT_TIMEOUT"]);
+
+type CodedError = Error & { code?: unknown; errno?: unknown };
+
+const errorCode = (err: CodedError): unknown => {
   const causeCode =
     typeof err.cause === "object" && err.cause !== null && "code" in err.cause
       ? err.cause.code
       : undefined;
-  const code = causeCode ?? err.code ?? err.errno;
-  if (typeof code === "string" && UNREACHABLE_CODES.has(code)) return true;
+  return causeCode ?? err.code ?? err.errno;
+};
 
-  // Deno's fetch error has no code, so its cause message is the only signal. The text
-  // stops at "tcp connect error" so that TLS and DNS failures do not match.
-  if (
-    err.name === "TypeError" &&
-    err.cause instanceof Error &&
-    err.cause.message.includes(DENO_TCP_CONNECT_ERROR)
-  )
-    return true;
+// Deno's fetch error has no code, so its cause message is the only signal. The text
+// stops at "tcp connect error" so that TLS and DNS failures do not match.
+const isDenoConnectFailure = (err: Error): boolean =>
+  err.name === "TypeError" &&
+  err.cause instanceof Error &&
+  err.cause.message.includes(DENO_TCP_CONNECT_ERROR);
+
+const shouldCastToUnreachable = (err: CodedError): boolean => {
+  const code = errorCode(err);
+  if (typeof code === "string" && UNREACHABLE_CODES.has(code)) return true;
+  if (isDenoConnectFailure(err)) return true;
   if (isProxyTunnelFailure(err.cause)) return true;
   return isBrowserFetchFailure(err);
+};
+
+// A failure proves the target did not receive the request only when the connection
+// to it never opened. A browser hides the cause, so its failures prove nothing.
+const isUnsent = (err: CodedError): boolean => {
+  const code = errorCode(err);
+  if (typeof code === "string" && UNSENT_CODES.has(code)) return true;
+  return isDenoConnectFailure(err) || isProxyTunnelFailure(err.cause);
 };
 
 const isProxyTunnelFailure = (err: unknown): boolean =>
@@ -110,7 +131,36 @@ const isGoAwayRefusal = (err: unknown): boolean =>
   GOAWAY_REFUSAL.test(err.cause.message);
 
 const BROWSER_CERTIFICATE_HINT =
-  "The server may be down, or the browser may not trust its certificate";
+  "The server may be down, may not use TLS, or the browser may not trust its " +
+  "certificate";
+
+const BROWSER_PLAIN_HINT = "The server may be down, or it may use TLS";
+
+const MIXED_CONTENT_HINT =
+  "The page uses HTTPS, so the browser may block a connection without TLS. Connect " +
+  "with TLS, or load the page over HTTP";
+
+// Browsers let a page over HTTPS reach a loopback host without TLS.
+const LOOPBACK = /^(localhost|127(\.\d{1,3}){3}|\[?::1\]?)$|\.localhost$/i;
+
+const blocksMixedContent = (target: url.URL): boolean =>
+  target.protocol === "http" &&
+  typeof location !== "undefined" &&
+  location.protocol === "https:" &&
+  !LOOPBACK.test(target.host);
+
+// A body read failure comes after the TLS handshake.
+const browserHint = (target: url.URL, err: Error, delivered: boolean) => {
+  if (delivered || !isBrowserFetchFailure(err)) return undefined;
+  if (target.protocol === "https") return BROWSER_CERTIFICATE_HINT;
+  if (blocksMixedContent(target)) return MIXED_CONTENT_HINT;
+  return BROWSER_PLAIN_HINT;
+};
+
+const PROBE_TIMEOUT = TimeSpan.seconds(2);
+
+const isRedirect = ({ type, status }: FetchResponse): boolean =>
+  type === "opaqueredirect" || (status >= 300 && status < 400);
 
 const HTTP_STATUS_BAD_REQUEST = 400;
 
@@ -145,9 +195,8 @@ const appendQueryParams = (
   { params, paramsSchema }: FileOptions,
 ): string => {
   if (params == null) return target;
-  const search = new URLSearchParams();
-  search.set(PARAMS_QUERY_KEY, binary.JSON_CODEC.encodeString(params, paramsSchema));
-  return `${target}?${search.toString()}`;
+  const json = binary.JSON_CODEC.encodeString(params, paramsSchema);
+  return `${target}${url.buildQueryString({ [PARAMS_QUERY_KEY]: json })}`;
 };
 
 /* * Reports whether this engine implements streaming request bodies. */
@@ -170,12 +219,8 @@ const detectRequestStreams = (): boolean => {
 
 // Browsers implement streaming request bodies but send them only over HTTP/2 or HTTP/3,
 // and the negotiated protocol is unknowable before the request goes out. Everywhere
-// else a stream rides HTTP/1.1 chunked, which is what the Core speaks. An Electron
-// renderer sets process.versions.node but sends with the browser's fetch.
-const STREAMS_REQUEST_BODIES =
-  runtime.RUNTIME === "node" &&
-  typeof document === "undefined" &&
-  detectRequestStreams();
+// else a stream rides HTTP/1.1 chunked, which is what the Core speaks.
+const STREAMS_REQUEST_BODIES = runtime.usesNodeNetwork() && detectRequestStreams();
 
 const toSendableBody = async (body: UploadBody): Promise<UploadBody> => {
   if (STREAMS_REQUEST_BODIES || !(body instanceof ReadableStream)) return body;
@@ -218,6 +263,7 @@ export class HTTPClient
     connector = defaultConnector(),
   }: HTTPClientConfig) {
     super();
+    registerErrors();
     this.endpoint = endpoint.replace({ protocol: secure ? "https" : "http" });
     this.encoder = codec;
     this.timeout = limitOf(timeout);
@@ -244,7 +290,11 @@ export class HTTPClient
    * @throws {Unreachable} if the target cannot be reached.
    * @throws {UntrustedCertificate} if the runtime does not trust the certificate of
    * the target.
-   * @throws {NoTLS} in Node, if the request uses TLS and the target does not.
+   * @throws {NoTLS} if the request uses TLS and the target does not.
+   * @throws {RequiresTLS} if the request does not use TLS and the target does. Its
+   * cause is an UntrustedCertificate when the runtime does not trust the certificate.
+   * @throws {KeyExchangeRefused} in Node with OpenSSL before 3.5, if a Core in cnsa2
+   * mode refuses the handshake.
    */
   async send<RQ extends z.ZodType, RS extends z.ZodType = RQ>(
     target: string,
@@ -259,6 +309,8 @@ export class HTTPClient
       { ...this.context(url), params: { ...params } },
       async (ctx: Context): Promise<Context> => {
         const outCtx: Context = { ...ctx, params: {} };
+        // A connector with no setup adds no tick, so requests keep their order.
+        if (this.connector.ready != null) await this.connector.ready();
         const { timeout } = this;
         const signal =
           timeout == null ? undefined : AbortSignal.timeout(timeout.milliseconds);
@@ -383,16 +435,22 @@ export class HTTPClient
     target: string,
     request: FetchInit,
   ): Promise<FetchResponse> {
-    const cast = (e: unknown, delivered: boolean): Error => {
+    const cast = async (e: unknown, answered: boolean): Promise<Error> => {
       const err = errors.fromUnknown(e);
-      const tls = asTLSFailure(err, url);
+      const tls = asTLSFailure(
+        err,
+        url,
+        this.connector.proxied === true,
+        this.connector.missingGroups,
+      );
       if (tls != null) return tls;
       if (!shouldCastToUnreachable(err)) return err;
-      // A body read failure comes after the TLS handshake.
-      const hint =
-        url.protocol === "https" && !delivered && isBrowserFetchFailure(err)
-          ? BROWSER_CERTIFICATE_HINT
-          : undefined;
+      if (!answered && isBrowserFetchFailure(err)) {
+        const mismatch = await this.tlsMismatch(url, err);
+        if (mismatch != null) return mismatch;
+      }
+      const hint = browserHint(url, err, answered);
+      const delivered = answered || !isUnsent(err);
       return new Unreachable({ url, cause: err, delivered, hint });
     };
     const send = async (replayable: boolean): Promise<FetchResponse> => {
@@ -400,7 +458,7 @@ export class HTTPClient
         return await this.connector.fetch(target, request);
       } catch (e) {
         if (replayable && isGoAwayRefusal(e)) return await send(false);
-        throw cast(e, false);
+        throw await cast(e, false);
       }
     };
     const res = await send(!(request.body instanceof ReadableStream));
@@ -414,10 +472,72 @@ export class HTTPClient
         try {
           return await res.arrayBuffer();
         } catch (e) {
-          throw cast(e, true);
+          throw await cast(e, true);
         }
       },
     };
+  }
+
+  // A browser hides why a request failed, so two more requests find the TLS setting
+  // of the target. A CORS preflight cannot follow a redirect, so the failed request
+  // cannot show the redirect from a Core with TLS. A GET without TLS that does not
+  // follow redirects can: it gets a redirect from a Core with TLS, and a response
+  // from a Core without TLS. A no-cors GET with TLS settles only when the browser
+  // trusts the certificate.
+  private async tlsMismatch(target: url.URL, cause: Error): Promise<Error | null> {
+    if (this.connector.proxied === true) return null;
+    const name = target.toString();
+    const [plain, secure] = await Promise.all([
+      this.probe(target, "http", { redirect: "manual" }),
+      this.probe(target, "https", { mode: "no-cors" }),
+    ]);
+    const redirected = typeof plain !== "string" && isRedirect(plain);
+    // Only a probe with TLS that fails at once, not one that times out, shows that the
+    // browser does not trust the certificate.
+    const untrusted = secure === "failed";
+    if (target.protocol === "https") {
+      if (typeof plain === "string" || !untrusted) return null;
+      if (redirected)
+        return new UntrustedCertificate(`The certificate of ${name} is not trusted`, {
+          cause,
+        });
+      // A TLS front end can answer plain HTTP with an error, so only a success proves
+      // that the target has no TLS.
+      return plain.ok ? new NoTLS(`${name} does not use TLS`, { cause }) : null;
+    }
+    if (typeof secure !== "string")
+      return new RequiresTLS(`${name} uses TLS`, { cause });
+    if (!redirected) return null;
+    if (!untrusted) return new RequiresTLS(`${name} uses TLS`, { cause });
+    const certificate = new UntrustedCertificate(
+      `The certificate of ${target.replace({ protocol: "https" }).toString()} is not ` +
+        "trusted",
+      { cause },
+    );
+    return new RequiresTLS(`${name} uses TLS`, { cause: certificate });
+  }
+
+  // Sends a GET to the root of the target with the protocol.
+  private async probe(
+    target: url.URL,
+    protocol: string,
+    init: Pick<FetchInit, "mode" | "redirect">,
+  ): Promise<FetchResponse | "failed" | "timeout"> {
+    const root = new url.URL({ host: target.host, port: target.port, protocol });
+    const signal = AbortSignal.timeout(PROBE_TIMEOUT.milliseconds);
+    try {
+      return await this.connector.fetch(root.toString(), {
+        ...init,
+        method: "GET",
+        headers: {},
+        signal,
+      });
+    } catch (e) {
+      // WebKit rejects with an AbortError, not the TimeoutError of the signal.
+      const aborted =
+        e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError");
+      return signal.aborted || aborted ? "timeout" : "failed";
+    }
   }
 
   private decodeError(

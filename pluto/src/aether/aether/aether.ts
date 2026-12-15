@@ -10,7 +10,7 @@
 import { alamos } from "@synnaxlabs/alamos";
 import { NotFoundError, UnexpectedError, ValidationError } from "@synnaxlabs/client";
 import { deep, errors, map, type record, shallow, state, zod } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { delta } from "@/aether/aether/delta";
 import {
@@ -501,11 +501,9 @@ export abstract class Leaf<
     const nextState = state.resolve(next, prev);
     this._prevState = shallow.copy(this._state);
     this._state = zod.parse(this._schema, nextState, { label: this.toString() });
-    this.sender.send({
-      variant: "update",
-      path: this.path,
-      state: delta(prev, this._state),
-    });
+    const changed = delta(prev, this._state);
+    if (Object.keys(changed).length === 0) return;
+    this.sender.send({ variant: "update", path: this.path, state: changed });
   }
 
   /** The component's current parsed state. Throws if read before the first update has
@@ -524,8 +522,8 @@ export abstract class Leaf<
     return this._internalState;
   }
 
-  /** State prior to the most recent update. Throws when accessed before the second
-   * update — first-update consumers should use {@link state} only. */
+  /** State prior to the most recent update. After the first update it equals
+   * {@link state}. Throws when accessed before any update. */
   get prevState(): z.infer<StateSchema> {
     if (this._prevState === undefined) throw new Error("prevState not defined");
     return this._prevState;

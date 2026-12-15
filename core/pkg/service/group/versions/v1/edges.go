@@ -271,15 +271,30 @@ func (g *groupGraph) placeGroup(grp *Group, ins alamos.Instrumentation) {
 		resource.TypeDevice, resource.TypeFramer, resource.TypeLabel,
 		resource.TypeLineplot, resource.TypeLog, resource.TypeNode,
 		resource.TypePanel, resource.TypePolicy, resource.TypeRange,
-		resource.TypeRangeAlias, resource.TypeRole, resource.TypeSchematic,
+		resource.TypeRole, resource.TypeSchematic,
 		resource.TypeSchematicSymbol, resource.TypeStatus, resource.TypeTable,
 		resource.TypeTask, resource.TypeUser, resource.TypeView,
-		resource.TypeEthercatMaster, resource.TypeEthercatSlave,
+		resource.TypeEtherCATMaster, resource.TypeEtherCATSlave,
 		resource.TypeHTTPServer, resource.TypeLabjackDevice,
-		resource.TypeModbusServer, resource.TypeNiChassis, resource.TypeNiDevice,
-		resource.TypeOpcuaServer, resource.TypeArcDirectory, resource.TypeSecret,
+		resource.TypeModbusServer, resource.TypeNIChassis, resource.TypeNIDevice,
+		resource.TypeOPCUAServer, resource.TypeArcDirectory, resource.TypeSecret,
 		resource.TypeCertificate, resource.TypeColor, resource.TypeICD,
-		resource.TypeEnumeration:
+		resource.TypeSiftEnvironment,
+		resource.TypeEnumeration,
+		resource.TypeMqttBroker,
+		resource.TypeKafkaCluster,
+		resource.TypeTCPServer,
+		resource.TypeUDPSocket,
+		resource.TypeSerialPort,
+		resource.TypeCANBus,
+		resource.TypeWebsocketServer,
+		resource.TypeCalculation:
+	default:
+		ins.L.Warn(
+			"found a group under a parent of unknown type",
+			zap.Stringer("key", grp.Key),
+			zap.String("type", string(parent.Type)),
+		)
 	}
 }
 

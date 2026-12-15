@@ -28,11 +28,11 @@ type DrawingVariant = v5.DrawingVariant
 // DrawingType is the "type" value that selects a variant of Drawing.
 type DrawingType = v5.DrawingType
 
-// SvgDrawingType is a drawing stored as SVG markup.
-const SvgDrawingType DrawingType = v5.SvgDrawingType
+// SVGDrawingType is a drawing stored as SVG markup.
+const SVGDrawingType DrawingType = v5.SVGDrawingType
 
-// SvgDrawing is a drawing stored as SVG markup.
-type SvgDrawing = v5.SvgDrawing
+// SVGDrawing is a drawing stored as SVG markup.
+type SVGDrawing = v5.SVGDrawing
 
 // Part is a named set of shapes in the drawing that looks can change.
 type Part = v5.Part
@@ -152,6 +152,8 @@ const (
 	NodePaintType PaintType = v5.NodePaintType
 	// ColorPaintType is one color.
 	ColorPaintType PaintType = v5.ColorPaintType
+	// ThemePaintType is a gray of the theme, so the paint follows the theme.
+	ThemePaintType PaintType = v5.ThemePaintType
 )
 
 // EntryPaint is the color of the current entry of a state.
@@ -165,6 +167,9 @@ type NodePaint = v5.NodePaint
 
 // ColorPaint is one color.
 type ColorPaint = v5.ColorPaint
+
+// ThemePaint is a gray of the theme, so the paint follows the theme.
+type ThemePaint = v5.ThemePaint
 
 // Motion is motion on a part.
 type Motion = v5.Motion
@@ -264,3 +269,25 @@ type CustomRef = v5.CustomRef
 
 // MissingRef is a custom symbol that the Core does not have.
 type MissingRef = v5.MissingRef
+
+// GrayRole is a gray of the theme, named by its use on a schematic.
+type GrayRole = v5.GrayRole
+
+const (
+	// GrayRoleGround is the gray of the canvas.
+	GrayRoleGround GrayRole = v5.GrayRoleGround
+	// GrayRoleBox is the gray of the fill of a value box.
+	GrayRoleBox GrayRole = v5.GrayRoleBox
+	// GrayRoleWall is the gray of the edges of structure, such as a value box border.
+	GrayRoleWall GrayRole = v5.GrayRoleWall
+	// GrayRoleQuiet is the gray of the faintest marks.
+	GrayRoleQuiet GrayRole = v5.GrayRoleQuiet
+	// GrayRoleLine is the gray of dead or shut parts and of scale lines.
+	GrayRoleLine GrayRole = v5.GrayRoleLine
+	// GrayRoleRest is the gray of units, tags, and notes.
+	GrayRoleRest GrayRole = v5.GrayRoleRest
+	// GrayRoleText is the gray of the names of parts and readings.
+	GrayRoleText GrayRole = v5.GrayRoleText
+	// GrayRoleKey is the gray of values and of the brightest marks.
+	GrayRoleKey GrayRole = v5.GrayRoleKey
+)

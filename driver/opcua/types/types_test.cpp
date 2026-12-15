@@ -43,23 +43,7 @@ TEST(TypesTest, NodeIdRAII) {
     UA_NodeId_clear(&string_id);
 }
 
-/// @brief it should properly implement NodeId copy semantics.
 // NOLINTBEGIN(bugprone-use-after-move): the tests check the moved-from state.
-TEST(TypesTest, NodeIdCopySemantics) {
-    UA_NodeId string_id = UA_NODEID_STRING_ALLOC(2, "TestNode");
-    NodeId nodeId1(string_id);
-    UA_NodeId_clear(&string_id);
-
-    NodeId nodeId2(std::move(nodeId1));
-    EXPECT_FALSE(nodeId2.is_null());
-    EXPECT_TRUE(nodeId1.is_null());
-
-    NodeId nodeId3;
-    nodeId3 = std::move(nodeId2);
-    EXPECT_FALSE(nodeId3.is_null());
-    EXPECT_TRUE(nodeId2.is_null());
-}
-
 /// @brief it should properly implement NodeId move semantics.
 TEST(TypesTest, NodeIdMoveSemantics) {
     UA_NodeId string_id = UA_NODEID_STRING_ALLOC(2, "TestNode");
@@ -596,5 +580,25 @@ TEST(TypesTest, NodeIdRoundTripConversion) {
         std::string nodeIdStr = nodeId.to_string();
         EXPECT_EQ(nodeIdStr, "NS=3;G=12345678-1234-5678-9abc-123456789abc");
     }
+}
+
+/// @brief it should write a node with no data type as an empty string and read it back.
+TEST(TypesTest, NodeWithNoDataTypeRoundTrips) {
+    const Node node(std::nullopt, "name", "NS=1;I=1", "Variable", false);
+    const auto j = node.to_json();
+    EXPECT_EQ(j["data_type"], "");
+    auto parser = x::json::Parser(j);
+    const Node parsed(parser);
+    ASSERT_NIL(parser.error());
+    EXPECT_FALSE(parsed.data_type.has_value());
+}
+
+/// @brief it should write and read back the data type of a node.
+TEST(TypesTest, NodeWithDataTypeRoundTrips) {
+    const Node node(x::telem::FLOAT32_T, "name", "NS=1;I=1", "Variable", false);
+    auto parser = x::json::Parser(node.to_json());
+    const Node parsed(parser);
+    ASSERT_NIL(parser.error());
+    EXPECT_EQ(parsed.data_type, x::telem::FLOAT32_T);
 }
 }

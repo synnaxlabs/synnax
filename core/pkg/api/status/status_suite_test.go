@@ -24,18 +24,20 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
+	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
 
 func TestAPIStatus(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "API Status Suite", SuiteConfig())
 }
 
@@ -50,12 +52,14 @@ var (
 	author    user.User
 	userSvc   *user.Service
 	rackSvc   *rack.Service
-	devices   *gorp.Table[device.Key, device.Device]
 	tasks     *gorp.Table[task.Key, task.Task]
 	// The handlers below run their routes as the API layer binds them.
-	setStatuses    freighter.UnaryHandler[apistatus.SetRequest, apistatus.SetResponse]
-	del            freighter.UnaryHandler[apistatus.DeleteRequest, struct{}]
-	rename         freighter.UnaryHandler[apistatus.RenameRequest, struct{}]
+	setStatuses freighter.UnaryHandler[apistatus.SetRequest, apistatus.SetResponse]
+	del         freighter.UnaryHandler[apistatus.DeleteRequest, struct{}]
+	dispatch    freighter.UnaryHandler[
+		apistatus.DispatchRequest,
+		apistatus.DispatchResponse,
+	]
 	setByKeyOrName freighter.UnaryHandler[
 		apistatus.SetByKeyOrNameRequest,
 		apistatus.SetByKeyOrNameResponse,
@@ -77,9 +81,6 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		DB: db,
 	}))
 	// A status owner must exist, so the owner tables must be open.
-	devices = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[device.Key, device.Device]{
-		DB: db, Name: string(resource.TypeDevice),
-	}))
 	tasks = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[task.Key, task.Task]{
 		DB: db, Name: string(resource.TypeTask),
 	}))
@@ -96,13 +97,15 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Status: statusSvc,
 	}))
 	binder := MustSucceed(bind.NewService(bind.ServiceConfig{
-		DB:   db,
-		RBAC: rbacSvc,
-		Held: apiauth.HeldTables(),
+		IdempotencySecret: []byte("secret"),
+		Holders:           taskconfig.NewHolders(),
+		DB:                db,
+		RBAC:              rbacSvc,
+		Held:              apiauth.HeldTables(),
 	}))
 	setStatuses = bind.Write(binder, apiSvc.Set)
 	del = bind.Write(binder, apiSvc.Delete)
-	rename = bind.Write(binder, apiSvc.Rename)
+	dispatch = bind.Write(binder, apiSvc.Dispatch)
 	setByKeyOrName = bind.Write(binder, apiSvc.SetByKeyOrName)
 	retrieve = bind.Read(binder, apiSvc.Retrieve)
 	author = MustSucceed(
@@ -125,7 +128,6 @@ func freshUser(ctx SpecContext) user.User {
 	)
 }
 
-// grantOn grants the actions on the objects to the subject.
 func grantOn(
 	ctx SpecContext,
 	subject resource.ID,

@@ -30,9 +30,69 @@ const binaryField = icd.binaryFieldZ.parse({
   bitLength: 16,
 });
 
-const timestamp = jsonFieldOf({ type: "timestamp", timeFormat: "unix_ms" });
+const level = icd.jsonFieldZ.parse({
+  key: uuid.create(),
+  name: "level",
+  pointer: "/level",
+  type: "float",
+  scale: 1,
+  offset: 0,
+});
 
 describe("ICD", () => {
+  describe("writeFields", () => {
+    const messageOf = (payload: icd.Message["payload"]): icd.Message => ({
+      key: uuid.create(),
+      name: "command",
+      payload,
+    });
+
+    it("should give each field of a text message", () => {
+      expect(
+        ICD.writeFields(
+          messageOf(icd.textPayloadZ.parse({ format: "text", fields: [textField] })),
+        ),
+      ).toEqual([textField]);
+    });
+
+    it("should leave out the identifier field of a binary message", () => {
+      const id = icd.binaryFieldZ.parse({
+        key: uuid.create(),
+        name: "id",
+        kind: "unsigned",
+        bitLength: 8,
+      });
+      expect(
+        ICD.writeFields(
+          messageOf({
+            format: "binary",
+            identifier: {
+              type: "field",
+              field: id.key,
+              value: { type: "unsigned", value: "4" },
+            },
+            fields: [id, binaryField],
+          }),
+        ),
+      ).toEqual([binaryField]);
+    });
+
+    it("should give no fields of a missing message", () => {
+      expect(ICD.writeFields(null)).toEqual([]);
+    });
+  });
+
+  describe("reindex", () => {
+    it("should bind the new index field to the index channel with no data type", () => {
+      const message = uuid.create();
+      expect(ICD.reindex({ message, bindings: [] }, level.key, 9)).toEqual({
+        message,
+        index: level.key,
+        bindings: [{ field: level.key, channel: 9 }],
+      });
+    });
+  });
+
   describe("mostRead", () => {
     it("should return undefined when no source reads an ICD", () => {
       expect(ICD.mostRead([])).toBeUndefined();
@@ -68,53 +128,6 @@ describe("ICD", () => {
   describe("isIndexable", () => {
     it("should report that a read cannot index on no field", () => {
       expect(ICD.isIndexable(undefined)).toBe(false);
-    });
-  });
-
-  describe("suit", () => {
-    const message = uuid.create();
-
-    it("should drop the binding of a field that the message no longer holds", () => {
-      const read = {
-        message,
-        bindings: [
-          { field: textField.key, channel: 1, dataType: "" },
-          { field: uuid.create(), channel: 2, dataType: "" },
-        ],
-      };
-      expect(ICD.suit(read, [textField]).bindings).toEqual([read.bindings[0]]);
-    });
-
-    it("should clear a data type that the field of a binding cannot read into", () => {
-      const read = {
-        message,
-        bindings: [
-          { field: textField.key, channel: 1, dataType: "int64" },
-          { field: binaryField.key, channel: 2, dataType: "int16" },
-        ],
-      };
-      expect(ICD.suit(read, [textField, binaryField]).bindings).toEqual([
-        { field: textField.key, channel: 1, dataType: "" },
-        { field: binaryField.key, channel: 2, dataType: "" },
-      ]);
-    });
-
-    it("should drop an index on a field that is not a timestamp", () => {
-      const read = {
-        message,
-        index: textField.key,
-        bindings: [{ field: textField.key, channel: 1, dataType: "" }],
-      };
-      expect(ICD.suit(read, [textField])).toEqual({ message, bindings: [] });
-    });
-
-    it("should keep an index on a JSON timestamp field", () => {
-      const read = {
-        message,
-        index: timestamp.key,
-        bindings: [{ field: timestamp.key, channel: 1, dataType: "" }],
-      };
-      expect(ICD.suit(read, [timestamp])).toEqual(read);
     });
   });
 });

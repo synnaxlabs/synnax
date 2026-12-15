@@ -28,8 +28,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/iterator"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt"
+	mqttbroker "github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
@@ -42,14 +42,43 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
+// testReconnectInterval is the reconnect interval of the factories of specs, so a spec
+// that drops the clients of the broker waits less for them to connect again. Each
+// attempt waits twice as long as the one before it, so the attempts come 0.2, 0.6, and
+// 1.4 s after a drop. With the default of 1 s, only one attempt comes in the first 2 s.
+const testReconnectInterval = 200 * time.Millisecond
+
 func newFactory(queueSize int) driver.Factory {
 	GinkgoHelper()
 	return MustOpen(mqtt.OpenFactory(mqtt.FactoryConfig{
-		Device:  deviceSvc,
-		Channel: channelSvc,
-		Framer:  framerSvc,
-		DB:      db, Status: statusSvc, ICD: icdSvc,
-		QueueSize: queueSize,
+		Brokers:     mqttSvc.Brokers,
+		Secret:      secretSvc,
+		Certificate: certSvc,
+		Channel:     channelSvc,
+		Framer:      framerSvc,
+		DB:          db, Status: statusSvc, ICD: icdSvc,
+		QueueSize:         queueSize,
+		ReconnectInterval: testReconnectInterval,
+	}))
+}
+
+// shortSkipHold is the warning hold of a factory from newShortHoldFactory. A spec waits
+// up to 4 times it for a warning to clear, which is still less than the default hold.
+const shortSkipHold = time.Second
+
+// newShortHoldFactory returns a factory whose tasks warn for shortSkipHold after they
+// last skip a message or drop a command.
+func newShortHoldFactory() driver.Factory {
+	GinkgoHelper()
+	return MustOpen(mqtt.OpenFactory(mqtt.FactoryConfig{
+		Brokers:     mqttSvc.Brokers,
+		Secret:      secretSvc,
+		Certificate: certSvc,
+		Channel:     channelSvc,
+		Framer:      framerSvc,
+		DB:          db, Status: statusSvc, ICD: icdSvc,
+		QueueSize: 64,
+		SkipHold:  shortSkipHold,
 	}))
 }
 
@@ -77,9 +106,11 @@ type publishStall struct {
 	stalled atomic.Bool
 	// blocks makes the stalled publish block until release, in place of returning a
 	// token that never completes.
-	blocks  bool
-	release func()
-	waiter  chan struct{}
+	blocks bool
+	// operationTimeout is the operation timeout of the factory. Zero keeps the default.
+	operationTimeout time.Duration
+	release          func()
+	waiter           chan struct{}
 }
 
 func newPublishStall(blocks bool) *publishStall {
@@ -94,11 +125,15 @@ func newPublishStall(blocks bool) *publishStall {
 func (s *publishStall) factory() driver.Factory {
 	GinkgoHelper()
 	return MustOpen(mqtt.OpenFactory(mqtt.FactoryConfig{
-		Device:  deviceSvc,
-		Channel: channelSvc,
-		Framer:  framerSvc,
-		DB:      db, Status: statusSvc, ICD: icdSvc,
-		QueueSize: 64,
+		Brokers:     mqttSvc.Brokers,
+		Secret:      secretSvc,
+		Certificate: certSvc,
+		Channel:     channelSvc,
+		Framer:      framerSvc,
+		DB:          db, Status: statusSvc, ICD: icdSvc,
+		QueueSize:         64,
+		OperationTimeout:  s.operationTimeout,
+		ReconnectInterval: testReconnectInterval,
 		NewClient: func(opts *paho.ClientOptions) paho.Client {
 			return &stallingClient{Client: paho.NewClient(opts), stall: s}
 		},
@@ -126,54 +161,102 @@ func (c *stallingClient) Publish(
 	return stalledToken{}
 }
 
-// createRack creates a rack for the devices and tasks of one spec.
+// subscribeStall strands the first subscribe of its factory's clients, so a spec can
+// act while a session starts.
+type subscribeStall struct {
+	// stalled is true once a subscribe stalled.
+	stalled atomic.Bool
+}
+
+func (s *subscribeStall) factory() driver.Factory {
+	GinkgoHelper()
+	return MustOpen(mqtt.OpenFactory(mqtt.FactoryConfig{
+		Brokers:     mqttSvc.Brokers,
+		Secret:      secretSvc,
+		Certificate: certSvc,
+		Channel:     channelSvc,
+		Framer:      framerSvc,
+		DB:          db, Status: statusSvc, ICD: icdSvc,
+		QueueSize:         64,
+		ReconnectInterval: testReconnectInterval,
+		NewClient: func(opts *paho.ClientOptions) paho.Client {
+			return &subscribeStallingClient{Client: paho.NewClient(opts), stall: s}
+		},
+	}))
+}
+
+type subscribeStallingClient struct {
+	paho.Client
+	stall *subscribeStall
+}
+
+func (c *subscribeStallingClient) Subscribe(
+	topic string,
+	qos byte,
+	callback paho.MessageHandler,
+) paho.Token {
+	if !c.stall.stalled.CompareAndSwap(false, true) {
+		return c.Client.Subscribe(topic, qos, callback)
+	}
+	return stalledToken{}
+}
+
+// createRack creates a rack that runs the MQTT integration, for the brokers and tasks
+// of one spec.
 func createRack(ctx context.Context) rack.Key {
 	GinkgoHelper()
-	r := rack.Rack{Name: "mqtt-rack"}
+	r := rack.Rack{
+		Name:         "mqtt-rack",
+		Integrations: []rack.Integration{mqttbroker.Integration},
+	}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		return rackSvc.NewWriter(tx).Create(ctx, &r)
 	})).To(Succeed())
 	return r.Key
 }
 
-// createBrokerDevice creates a broker device that points at port on the local host.
-// The properties of the device name no port when port is zero.
-func createBrokerDevice(
+// createBroker creates a broker that points at port on the local host, after each edit.
+// The broker names no port when port is zero.
+func createBroker(
 	ctx context.Context,
 	rackKey rack.Key,
 	port int,
-	properties msgpack.EncodedJSON,
-) device.Device {
+	edits ...func(*mqttbroker.Broker),
+) mqttbroker.Broker {
 	GinkgoHelper()
-	if properties == nil {
-		properties = msgpack.EncodedJSON{}
-	}
+	b := mqttbroker.Broker{Rack: rackKey, Name: "Test Broker"}
+	b.SetDefaults()
+	b.Address.Host = "127.0.0.1"
 	if port != 0 {
-		properties["port"] = port
+		b.Address.Port = new(uint16(port))
 	}
-	dev := device.Device{
-		Key:        uuid.New().String(),
-		Rack:       rackKey,
-		Location:   "127.0.0.1",
-		Name:       "Test Broker",
-		Make:       mqtt.Make,
-		Model:      "broker",
-		Properties: properties,
+	for _, edit := range edits {
+		edit(&b)
 	}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-		return deviceSvc.NewWriter(tx).Create(ctx, &dev)
+		return mqttSvc.Brokers.NewWriter(tx).Create(ctx, &b)
 	})).To(Succeed())
-	return dev
+	return b
 }
 
-// editDevice replaces the properties of dev.
-func editDevice(ctx context.Context, dev device.Device, props msgpack.EncodedJSON) {
+func withClientID(id string) func(*mqttbroker.Broker) {
+	return func(b *mqttbroker.Broker) { b.ClientID = new(id) }
+}
+
+// editBroker sets the field at path of the stored broker b to value.
+func editBroker(ctx context.Context, b mqttbroker.Broker, path string, value any) {
 	GinkgoHelper()
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-		return deviceSvc.NewWriter(tx).Apply(ctx, dev.Key, device.NewSetAction(
-			device.SetPayload{Path: []string{"properties"}, Value: props},
+		return mqttSvc.Brokers.NewWriter(tx).Apply(ctx, b.Key, mqttbroker.NewSetAction(
+			mqttbroker.SetPayload{Path: []string{path}, Value: value},
 		))
 	})).To(Succeed())
+}
+
+// movePort points the stored broker b at port on the local host.
+func movePort(ctx context.Context, b mqttbroker.Broker, port int) {
+	GinkgoHelper()
+	editBroker(ctx, b, "address", map[string]any{"host": "127.0.0.1", "port": port})
 }
 
 // createIndexed creates an index channel and one data channel of each data type.
@@ -247,7 +330,8 @@ func newTask(
 func boot(ctx context.Context, f driver.Factory, t task.Task) driver.Task {
 	GinkgoHelper()
 	configured := MustSucceed(f.ConfigureTask(ctx, t, driver.NoCommand))
-	DeferCleanup(func() { Expect(configured.Stop(false)).To(Succeed()) })
+	DeferCleanup(func() { Expect(configured.Stop()).To(Succeed()) })
+	StartRun(configured.Run)
 	return configured
 }
 
@@ -256,7 +340,8 @@ func boot(ctx context.Context, f driver.Factory, t task.Task) driver.Task {
 func configure(ctx context.Context, f driver.Factory, t task.Task) driver.Task {
 	GinkgoHelper()
 	configured := MustSucceed(f.ConfigureTask(ctx, t, "configure"))
-	DeferCleanup(func() { Expect(configured.Stop(false)).To(Succeed()) })
+	DeferCleanup(func() { Expect(configured.Stop()).To(Succeed()) })
+	StartRun(configured.Run)
 	return configured
 }
 
@@ -298,14 +383,22 @@ func answered(ctx context.Context, t task.Task, cmdKey string) task.Status {
 	return stat
 }
 
-// publishUntilDone publishes payload to topic every 10 ms until the spec ends.
+// publishUntilDone publishes payload to topic every 10 ms until the spec ends. It
+// starts once the broker has sent the first network client that subscribes its retained
+// messages, so that client hears them before any message published here.
 func publishUntilDone(b *testBroker, topic, payload string) {
 	GinkgoHelper()
+	b.watching.Store(true)
 	done := make(chan struct{})
 	stopped := make(chan struct{})
 	go func() {
 		defer GinkgoRecover()
 		defer close(stopped)
+		select {
+		case <-done:
+			return
+		case <-b.subscribed:
+		}
 		ticker := time.NewTicker(10 * time.Millisecond)
 		defer ticker.Stop()
 		for {
@@ -354,8 +447,9 @@ func stream(ctx context.Context, keys channel.Keys) testStreamer {
 	})
 	// A streamer misses the frames written before it connects.
 	w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-		Keys:  channel.Keys{probe},
-		Start: telem.Now(),
+		Keys:           channel.Keys{probe},
+		Start:          telem.Now(),
+		ControlSubject: testSubject,
 	}))
 	Eventually(func(g Gomega) {
 		g.Expect(w.Write(frame.NewUnary(probe, telem.NewSeriesV[int64](1)))).
@@ -378,13 +472,13 @@ func (s testStreamer) receive() framer.Frame {
 	}
 }
 
-// deviceStatus returns the status of dev, or the zero status when it has none.
-func deviceStatus(ctx context.Context, dev device.Device) device.Status {
+// brokerStatus returns the status of b, or the zero status when it has none.
+func brokerStatus(ctx context.Context, b mqttbroker.Broker) mqttbroker.Status {
 	GinkgoHelper()
-	var stat device.Status
+	var stat mqttbroker.Status
 	Expect(errors.Skip(
-		statusSvc.NewRetrieve[device.StatusDetails]().
-			Where(status.MatchOwners[device.StatusDetails](dev.ResourceID())).
+		statusSvc.NewRetrieve[mqttbroker.StatusDetails]().
+			Where(status.MatchOwners[mqttbroker.StatusDetails](b.ResourceID())).
 			Entry(&stat).
 			Exec(ctx, db),
 		query.ErrNotFound,

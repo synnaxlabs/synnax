@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package grpc implements Freighter unary and stream transports over gRPC.
 package grpc
 
 import (
@@ -15,8 +16,7 @@ import (
 	"google.golang.org/grpc"
 )
 
-// BindableTransport is a transport that can be bound to a gRPC service
-// registrar.
+// BindableTransport is a transport that can be bound to a gRPC service registrar.
 type BindableTransport interface {
 	freighter.Transport
 	// BindTo binds the transport to the given gRPC service registrar.

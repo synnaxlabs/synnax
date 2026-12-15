@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package testutil holds helpers for the Arc LSP specs. It starts a test server with a
+// mock client and builds symbol roots that hold the STL and user modules.
 package testutil
 
 import (

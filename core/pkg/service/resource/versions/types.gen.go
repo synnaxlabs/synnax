@@ -47,8 +47,6 @@ const (
 	TypeRack Type = v0.TypeRack
 	// TypeRange identifies a range.
 	TypeRange Type = v0.TypeRange
-	// TypeRangeAlias identifies a range alias. The Core no longer stores range aliases.
-	TypeRangeAlias Type = v0.TypeRangeAlias
 	// TypeRole identifies an access control role.
 	TypeRole Type = v0.TypeRole
 	// TypeSchematic identifies a schematic.
@@ -65,14 +63,14 @@ const (
 	TypeUser Type = v0.TypeUser
 	// TypeView identifies a view.
 	TypeView           Type = v0.TypeView
-	TypeEthercatMaster Type = v0.TypeEthercatMaster
-	TypeEthercatSlave  Type = v0.TypeEthercatSlave
+	TypeEtherCATMaster Type = v0.TypeEtherCATMaster
+	TypeEtherCATSlave  Type = v0.TypeEtherCATSlave
 	TypeHTTPServer     Type = v0.TypeHTTPServer
 	TypeLabjackDevice  Type = v0.TypeLabjackDevice
 	TypeModbusServer   Type = v0.TypeModbusServer
-	TypeNiChassis      Type = v0.TypeNiChassis
-	TypeNiDevice       Type = v0.TypeNiDevice
-	TypeOpcuaServer    Type = v0.TypeOpcuaServer
+	TypeNIChassis      Type = v0.TypeNIChassis
+	TypeNIDevice       Type = v0.TypeNIDevice
+	TypeOPCUAServer    Type = v0.TypeOPCUAServer
 	TypeArcDirectory   Type = v0.TypeArcDirectory
 	// TypeSecret identifies a secret.
 	TypeSecret Type = v0.TypeSecret
@@ -84,6 +82,24 @@ const (
 	TypeICD Type = v0.TypeICD
 	// TypeEnumeration identifies an enumeration.
 	TypeEnumeration Type = v0.TypeEnumeration
+	// TypeMqttBroker identifies an MQTT broker.
+	TypeMqttBroker Type = v0.TypeMqttBroker
+	// TypeKafkaCluster identifies a Kafka cluster.
+	TypeKafkaCluster Type = v0.TypeKafkaCluster
+	// TypeSiftEnvironment identifies a Sift environment.
+	TypeSiftEnvironment Type = v0.TypeSiftEnvironment
+	// TypeTCPServer identifies a TCP server.
+	TypeTCPServer Type = v0.TypeTCPServer
+	// TypeUDPSocket identifies a UDP socket.
+	TypeUDPSocket Type = v0.TypeUDPSocket
+	// TypeSerialPort identifies a serial port.
+	TypeSerialPort Type = v0.TypeSerialPort
+	// TypeCANBus identifies a CAN bus.
+	TypeCANBus Type = v0.TypeCANBus
+	// TypeCalculation identifies a calculation.
+	TypeCalculation Type = v0.TypeCalculation
+	// TypeWebsocketServer identifies a WebSocket server.
+	TypeWebsocketServer Type = v0.TypeWebsocketServer
 )
 
 // ID is a unique identifier for a Resource. An example:

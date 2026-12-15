@@ -19,9 +19,9 @@ import (
 
 	v2 "github.com/synnaxlabs/synnax/pkg/service/labjack/versions/v2"
 	device "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions/v0"
-	taskv2 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
-	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v4"
+	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
 	"github.com/synnaxlabs/x/errors"
+	thermocouple "github.com/synnaxlabs/x/thermocouple/versions/v0"
 	"github.com/synnaxlabs/x/validate"
 	vmsgpack "github.com/vmihailenco/msgpack/v5"
 )
@@ -39,28 +39,7 @@ const (
 )
 
 // ThermocoupleType selects the thermocouple alloy type.
-type ThermocoupleType = v2.ThermocoupleType
-
-const (
-	// ThermocoupleTypeJ pairs iron with copper-nickel.
-	ThermocoupleTypeJ ThermocoupleType = v2.ThermocoupleTypeJ
-	// ThermocoupleTypeK pairs nickel-chromium with nickel-aluminum.
-	ThermocoupleTypeK ThermocoupleType = v2.ThermocoupleTypeK
-	// ThermocoupleTypeN pairs nickel-chromium-silicon with nickel-silicon-magnesium.
-	ThermocoupleTypeN ThermocoupleType = v2.ThermocoupleTypeN
-	// ThermocoupleTypeR pairs platinum-13% rhodium with platinum.
-	ThermocoupleTypeR ThermocoupleType = v2.ThermocoupleTypeR
-	// ThermocoupleTypeS pairs platinum-10% rhodium with platinum.
-	ThermocoupleTypeS ThermocoupleType = v2.ThermocoupleTypeS
-	// ThermocoupleTypeT pairs copper with copper-nickel.
-	ThermocoupleTypeT ThermocoupleType = v2.ThermocoupleTypeT
-	// ThermocoupleTypeB pairs platinum-30% rhodium with platinum-6% rhodium.
-	ThermocoupleTypeB ThermocoupleType = v2.ThermocoupleTypeB
-	// ThermocoupleTypeE pairs nickel-chromium with copper-nickel.
-	ThermocoupleTypeE ThermocoupleType = v2.ThermocoupleTypeE
-	// ThermocoupleTypeC pairs tungsten-5% rhenium with tungsten-26% rhenium.
-	ThermocoupleTypeC ThermocoupleType = v2.ThermocoupleTypeC
-)
+type ThermocoupleType = thermocouple.Type
 
 // BaseReadChannel carries the fields every LabJack read channel shares.
 type BaseReadChannel = v2.BaseReadChannel
@@ -92,7 +71,7 @@ type AnalogReadChannel struct {
 	// devices. When absent, the channel reads against ground.
 	NegChan *uint16 `json:"neg_chan,omitzero" msgpack:"neg_chan,omitempty"`
 	// Scale is the scale applied to raw samples after acquisition.
-	Scale taskv2.Scale `json:"scale" msgpack:"scale"`
+	Scale task.Scale `json:"scale" msgpack:"scale"`
 }
 
 func (AnalogReadChannel) isReadChannelVariant() {}
@@ -101,13 +80,13 @@ func (AnalogReadChannel) isReadChannelVariant() {}
 func (a *AnalogReadChannel) SetDefaults() {
 	a.Port = "AIN0"
 	a.Range = 10
-	a.Scale.Variant = taskv2.NoneScale{}
+	a.Scale.Variant = task.NoneScale{}
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (a AnalogReadChannel) Validate() error {
-	v := validate.New("AnalogReadChannel")
+	v := validate.New()
 	if a.NegChan != nil {
 		v.LessThanEq("neg_chan", *a.NegChan, 127)
 	}
@@ -135,19 +114,19 @@ type ThermocoupleReadChannel struct {
 	// NegChan is the AIN port of the thermocouple's negative lead on T7 devices. When
 	// absent, the channel reads against ground.
 	NegChan *uint16 `json:"neg_chan,omitzero" msgpack:"neg_chan,omitempty"`
-	// CjcSource selects the cold-junction-compensation source: the device sensor
+	// CJCSource selects the cold-junction-compensation source: the device sensor
 	// ('TEMPERATURE_DEVICE_K', which on a T8 is the sensor at the thermocouple's own
 	// terminal), ambient air ('TEMPERATURE_AIR_K', not on a T8), or an AIN port (e.g.
 	// 'AIN2').
-	CjcSource string `json:"cjc_source" msgpack:"cjc_source"`
-	// CjcSlope is the CJC voltage-to-temperature slope, in Kelvin per Volt.
-	CjcSlope float64 `json:"cjc_slope" msgpack:"cjc_slope"`
-	// CjcOffset is the CJC temperature offset, in Kelvins.
-	CjcOffset float64 `json:"cjc_offset" msgpack:"cjc_offset"`
+	CJCSource string `json:"cjc_source" msgpack:"cjc_source"`
+	// CJCSlope is the CJC voltage-to-temperature slope, in Kelvin per Volt.
+	CJCSlope float64 `json:"cjc_slope" msgpack:"cjc_slope"`
+	// CJCOffset is the CJC temperature offset, in Kelvins.
+	CJCOffset float64 `json:"cjc_offset" msgpack:"cjc_offset"`
 	// Units are the units of the temperature measurement.
 	Units TemperatureUnits `json:"units" msgpack:"units"`
 	// Scale is the scale applied to raw samples after acquisition.
-	Scale taskv2.Scale `json:"scale" msgpack:"scale"`
+	Scale task.Scale `json:"scale" msgpack:"scale"`
 }
 
 func (ThermocoupleReadChannel) isReadChannelVariant() {}
@@ -155,17 +134,17 @@ func (ThermocoupleReadChannel) isReadChannelVariant() {}
 // SetDefaults sets every field that has a schema default to that default.
 func (t *ThermocoupleReadChannel) SetDefaults() {
 	t.Port = "AIN0"
-	t.ThermocoupleType = ThermocoupleTypeK
-	t.CjcSource = "TEMPERATURE_DEVICE_K"
-	t.CjcSlope = 1
+	t.ThermocoupleType = thermocouple.TypeK
+	t.CJCSource = "TEMPERATURE_DEVICE_K"
+	t.CJCSlope = 1
 	t.Units = TemperatureUnitsKelvin
-	t.Scale.Variant = taskv2.NoneScale{}
+	t.Scale.Variant = task.NoneScale{}
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (t ThermocoupleReadChannel) Validate() error {
-	v := validate.New("ThermocoupleReadChannel")
+	v := validate.New()
 	v.Ternaryf("thermocouple_type", !t.ThermocoupleType.IsValid(), "invalid thermocouple_type: %v", t.ThermocoupleType)
 	v.Ternaryf("units", !t.Units.IsValid(), "invalid units: %v", t.Units)
 	if t.NegChan != nil {
@@ -282,7 +261,7 @@ func (u ReadChannel) Type() ReadChannelType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u ReadChannel) Validate() error {
-	v := validate.New("ReadChannel")
+	v := validate.New()
 	v.Ternary("type", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case AnalogReadChannel:
@@ -391,7 +370,7 @@ func (r *ReadConfig) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r ReadConfig) Validate() error {
-	v := validate.New("ReadConfig")
+	v := validate.New()
 	if r.DeviceScanBacklogWarnOnCount != nil {
 		v.GreaterThanEq("device_scan_backlog_warn_on_count", *r.DeviceScanBacklogWarnOnCount, 1)
 	}
@@ -444,7 +423,7 @@ func (s *ScanConfig) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s ScanConfig) Validate() error {
-	v := validate.New("ScanConfig")
+	v := validate.New()
 	v.GreaterThanEq("tcp_scan_multiplier", s.TCPScanMultiplier, 1)
 	v.Exec(s.ScanConfig.Validate)
 	return v.Error()

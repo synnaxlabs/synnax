@@ -13,6 +13,13 @@ options {
     tokenVocab = ArcLexer;
 }
 
+// The lexer never makes these tokens. The parser marks a '(' that touches its operand,
+// and the fast parse shows a '[' after a postfix expression to prediction as the other.
+tokens {
+    CALL_LPAREN,
+    INDEX_LBRACKET
+}
+
 // =============================================================================
 // Entry Point
 // =============================================================================
@@ -30,6 +37,7 @@ topLevelItem
     | EXPORT? stageDeclaration
     | EXPORT? variableDeclaration
     | assignment
+    | inlineBody
     ;
 
 // =============================================================================
@@ -68,6 +76,7 @@ authorityBlock
 authorityEntry
     : INTEGER_LITERAL
     | IDENTIFIER INTEGER_LITERAL
+    | qualifiedIdentifier INTEGER_LITERAL
     ;
 
 // =============================================================================
@@ -96,7 +105,7 @@ outputType
     ;
 
 multiOutputBlock
-    : LPAREN namedOutput (COMMA namedOutput)* COMMA? RPAREN
+    : (LPAREN | CALL_LPAREN) namedOutput (COMMA namedOutput)* COMMA? RPAREN
     ;
 
 namedOutput
@@ -119,40 +128,40 @@ input
 // sequence { 1 -> valve_cmd   wait(duration=2s)   0 -> valve_cmd }
 // sequence { 1 -> valve_cmd, wait(duration=2s), 0 -> valve_cmd }
 sequenceDeclaration
-    : SEQUENCE IDENTIFIER? LBRACE (sequenceItem (COMMA? sequenceItem)* COMMA?)? RBRACE
-    ;
-
-// Items in a sequence body. Commas between items are optional; newlines and
-// whitespace work as separators too, matching stage body syntax.
-sequenceItem
-    : stageDeclaration
-    | sequenceDeclaration
-    | variableDeclaration
-    | assignment
-    | flowStatement
-    | singleInvocation
+    : SEQUENCE IDENTIFIER? (LPAREN inputList? RPAREN)? body
     ;
 
 // stage precheck { items... }
 // stage { items... }
 stageDeclaration
-    : STAGE IDENTIFIER? stageBody
+    : STAGE IDENTIFIER? (LPAREN inputList? RPAREN)? body
     ;
 
-// { reactive flows and transitions }
-// Items may be separated by newlines, commas, or both. This mirrors stageless
-// sequence bodies, which never required commas, and lets users inline flows
-// on one line with comma separators or lay them out vertically without.
-stageBody
-    : LBRACE (stageItem (COMMA? stageItem)* COMMA?)? RBRACE
+// The items of a stage or a sequence. A comma between two items is optional.
+body
+    : LBRACE (bodyItem (COMMA? bodyItem)* COMMA?)? RBRACE
     ;
 
-stageItem
-    : variableDeclaration
+bodyItem
+    : stageDeclaration
+    | sequenceDeclaration
+    | variableDeclaration
     | assignment
     | flowStatement
+    | inlineBody
     | singleInvocation
-    | sequenceDeclaration
+    ;
+
+// inline stage { items... }
+// inline abort
+// inline watch(500)
+inlineBody
+    : INLINE
+      ( stageDeclaration
+      | sequenceDeclaration
+      | function
+      | {!p.CalleeTouchesParen()}? identifier
+      )
     ;
 
 singleInvocation
@@ -198,8 +207,9 @@ flowNode
     : {!p.CalleeTouchesParen()}? identifier // Channel, stage, or sequence name
     | function
     | expression
-    | stageDeclaration      // Inline anonymous stage body as a routing target
-    | sequenceDeclaration   // Inline anonymous sequence body as a routing target
+    | stageDeclaration      // Anonymous stage body as a routing target
+    | sequenceDeclaration   // Anonymous sequence body as a routing target
+    | inlineBody            // A copy of a stage or sequence that runs in place
     | NEXT              // Continue to next stage
     ;
 
@@ -218,15 +228,15 @@ function
 // member name (stable.for). Without these alternatives the lexer
 // tokenizes them as keywords and the IDENTIFIER-only rule rejects them.
 qualifiedIdentifier
-    : IDENTIFIER DOT IDENTIFIER
+    : IDENTIFIER (DOT IDENTIFIER)+
     | IDENTIFIER DOT FOR
     | AUTHORITY DOT IDENTIFIER
     ;
 
 inputValues
-    : LPAREN RPAREN                      // Empty inputs
-    | LPAREN namedInputValues RPAREN     // All named
-    | LPAREN anonymousInputValues RPAREN // All anonymous
+    : CALL_LPAREN RPAREN                      // Empty inputs
+    | CALL_LPAREN namedInputValues RPAREN     // All named
+    | CALL_LPAREN anonymousInputValues RPAREN // All anonymous
     ;
 
 namedInputValues
@@ -284,6 +294,8 @@ assignment
     | IDENTIFIER indexOrSlice ASSIGN expression
     | IDENTIFIER compoundOp expression
     | IDENTIFIER indexOrSlice compoundOp expression
+    | qualifiedIdentifier ASSIGN expression
+    | qualifiedIdentifier compoundOp expression
     ;
 
 compoundOp
@@ -420,12 +432,12 @@ postfixExpression
     ;
 
 indexOrSlice
-    : LBRACKET expression RBRACKET                           // Index
-    | LBRACKET expression? COLON expression? RBRACKET        // Slice
+    : (LBRACKET | INDEX_LBRACKET) expression RBRACKET                       // Index
+    | (LBRACKET | INDEX_LBRACKET) expression? COLON expression? RBRACKET    // Slice
     ;
 
 functionCallSuffix
-    : LPAREN argumentList? RPAREN
+    : CALL_LPAREN argumentList? RPAREN
     ;
 
 primaryExpression
@@ -437,7 +449,7 @@ primaryExpression
     ;
 
 typeCast
-    : type LPAREN expression RPAREN
+    : type (LPAREN | CALL_LPAREN) expression RPAREN
     ;
 
 // =============================================================================

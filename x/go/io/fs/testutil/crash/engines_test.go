@@ -51,6 +51,9 @@ type plainOpts struct {
 	// the longer good prefix. It checks the checksum of each record that starts before
 	// bulk.
 	bulk int64
+	// goesOn keeps the log open after a failed write, which the next commit writes
+	// over.
+	goesOn bool
 }
 
 // plainLog is an append-only log in one file. Each record is a checksum, a length, an
@@ -240,8 +243,11 @@ func (l *plainLog) Commit(
 	binary.LittleEndian.PutUint64(buf[8:], r.ID)
 	copy(buf[plainHeader:], r.Payload)
 	binary.LittleEndian.PutUint32(buf, crc32.Checksum(buf[4:], castagnoli))
-	if _, l.dead = l.f.WriteAt(buf, l.off); l.dead != nil {
-		return 0, l.dead
+	if _, err := l.f.WriteAt(buf, l.off); err != nil {
+		if !l.o.goesOn {
+			l.dead = err
+		}
+		return 0, err
 	}
 	l.off += int64(len(buf))
 	l.records = append(l.records, r)
@@ -397,21 +403,30 @@ var _ = Describe("Engines", func() {
 		Entry("an engine that fails each commit with no fault",
 			func(ctx context.Context, fs xfs.FS) (crash.Engine, error) {
 				engine, err := openPlainLog(plainOpts{})(ctx, fs)
-				return failing{Engine: engine, commit: errBroken}, err
+				if err != nil {
+					return nil, err
+				}
+				return failing{Engine: engine, commit: errBroken}, nil
 			},
 			crash.Strict, crash.R0),
 		Entry("an engine that fails its close on each crash image",
 			func(ctx context.Context, fs xfs.FS) (crash.Engine, error) {
 				engine, err := openPlainLog(plainOpts{})(ctx, fs)
-				return failing{Engine: engine, close: errBroken}, err
+				if err != nil {
+					return nil, err
+				}
+				return failing{Engine: engine, close: errBroken}, nil
 			},
 			crash.Strict, crash.R4),
 		Entry("an engine that fails its close before a crash, with no fault",
 			func(ctx context.Context, fs xfs.FS) (crash.Engine, error) {
 				// Only the engine of the workload gets the countedFS of the harness.
 				engine, err := openPlainLog(plainOpts{})(ctx, fs)
-				if _, image := fs.(*fault.FS); image || err != nil {
-					return engine, err
+				if err != nil {
+					return nil, err
+				}
+				if _, image := fs.(*fault.FS); image {
+					return engine, nil
 				}
 				return failing{Engine: engine, close: errBroken}, nil
 			},
@@ -419,8 +434,11 @@ var _ = Describe("Engines", func() {
 		Entry("an engine that fails its read before a crash, with no fault",
 			func(ctx context.Context, fs xfs.FS) (crash.Engine, error) {
 				engine, err := openPlainLog(plainOpts{})(ctx, fs)
-				if _, image := fs.(*fault.FS); image || err != nil {
-					return engine, err
+				if err != nil {
+					return nil, err
+				}
+				if _, image := fs.(*fault.FS); image {
+					return engine, nil
 				}
 				return failing{Engine: engine, read: errBroken}, nil
 			},

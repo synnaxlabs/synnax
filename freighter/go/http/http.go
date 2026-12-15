@@ -7,33 +7,22 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// Package http provides HTTP and WebSocket transports for Freighter. It includes both
-// unary and streaming servers (use in production for communicating with the TypeScript
-// and Python clients) and unary and streaming clients for testing.
+// Package http provides HTTP and WebSocket transports for Freighter: the unary and
+// streaming servers that the TypeScript and Python clients talk to.
 package http
 
 import (
 	"context"
 	"crypto/tls"
+	"net"
 	"net/http"
 	"strings"
 
-	"github.com/gofiber/fiber/v3"
-	"github.com/gofiber/utils/v2"
 	"github.com/samber/lo"
+	"github.com/soheilhy/cmux"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/x/address"
 )
-
-// BindableTransport is a freighter.Transport that knows how to register its routes on a
-// fiber.App. The Router and any individual server registered through it satisfy this
-// interface.
-type BindableTransport interface {
-	freighter.Transport
-	// BindTo registers the transport's HTTP and WebSocket routes on the given
-	// fiber.App.
-	BindTo(app *fiber.App)
-}
 
 const (
 	unaryProtocol      = "http"
@@ -45,75 +34,17 @@ const (
 	authSubprotocolPrefix = "synnax.token."
 )
 
-func isFreighterQueryStringParam(key string) bool {
-	return strings.HasPrefix(key, freighterCtxPrefix)
-}
-
-func parseQueryString(ctx fiber.Ctx) map[string]string {
-	data := make(map[string]string)
-	for key, val := range ctx.RequestCtx().QueryArgs().All() {
-		k := utils.UnsafeString(key)
-		v := utils.UnsafeString(val)
-		data[k] = v
-	}
-	return data
-}
-
-func parseSecurityInfo(ctx fiber.Ctx) freighter.SecurityInfo {
-	var info freighter.SecurityInfo
-	if ctx.RequestCtx().IsTLS() {
-		info.TLS.Used = true
-		conn, ok := ctx.RequestCtx().Conn().(*tls.Conn)
-		if !ok {
-			panic("TLS request does not run on a TLS connection")
-		}
-		info.TLS.ConnectionState = conn.ConnectionState()
-	}
-	return info
-}
-
-func parseRequestCtx(
-	ctx context.Context,
-	fiberCtx fiber.Ctx,
-	target address.Address,
-	stream bool,
-) freighter.Context {
-	freighterCtx := freighter.Context{
-		Context:  ctx,
-		Protocol: lo.Ternary(stream, streamProtocol, unaryProtocol),
-		Target:   target,
-		Remote:   address.Address(fiberCtx.RequestCtx().RemoteAddr().String()),
-		Sec:      parseSecurityInfo(fiberCtx),
-		Role:     freighter.RoleServer,
-		Variant:  lo.Ternary(stream, freighter.VariantStream, freighter.VariantUnary),
-	}
-	headers := fiberCtx.GetReqHeaders()
-	freighterCtx.Params = make(freighter.Params, len(headers)+1)
-	for k, v := range headers {
-		// The subprotocol header can hold the session token, so it never becomes a
-		// param that middleware could log or echo.
-		if len(v) > 0 && !strings.EqualFold(k, fiber.HeaderSecWebSocketProtocol) {
-			freighterCtx.Params[k] = v[0]
-		}
-	}
-	// fasthttp parses cookies out of the header list, so the Cookie header is read back
-	// on its own for middleware that authenticates by cookie.
-	if cookies := fiberCtx.Get(fiber.HeaderCookie); cookies != "" {
-		freighterCtx.Params[fiber.HeaderCookie] = cookies
-	}
-	for k, v := range parseQueryString(fiberCtx) {
-		if isFreighterQueryStringParam(k) {
-			freighterCtx.Params[strings.TrimPrefix(k, freighterCtxPrefix)] = v
-		}
-	}
-	if stream {
-		header := fiberCtx.Get(fiber.HeaderSecWebSocketProtocol)
-		if token, ok := subprotocolToken(header); ok {
-			freighterCtx.Params[fiber.HeaderAuthorization] = "Bearer " + token
-		}
-	}
-	return freighterCtx
-}
+const (
+	headerAccept               = "Accept"
+	headerAcceptEncoding       = "Accept-Encoding"
+	headerAuthorization        = "Authorization"
+	headerContentEncoding      = "Content-Encoding"
+	headerContentLength        = "Content-Length"
+	headerContentType          = "Content-Type"
+	headerCookie               = "Cookie"
+	headerHost                 = "Host"
+	headerSecWebSocketProtocol = "Sec-WebSocket-Protocol"
+)
 
 func subprotocolToken(header string) (string, bool) {
 	for entry := range strings.SplitSeq(header, ",") {
@@ -127,42 +58,106 @@ func subprotocolToken(header string) (string, bool) {
 	return "", false
 }
 
-func setRequestCtx(req *http.Request, ctx freighter.Context) {
-	for k, v := range ctx.Params {
-		if vStr, ok := v.(string); ok {
-			req.Header.Set(k, vStr)
-		}
-	}
-}
-
-func setResponseCtx(fiberCtx fiber.Ctx, freighterCtx freighter.Context) {
-	for k, v := range freighterCtx.Params {
-		if vStr, ok := v.(string); ok {
-			fiberCtx.Set(k, vStr)
-		}
-	}
-}
-
-func parseResponseCtx(
-	res *http.Response,
+// parseRequest builds the server context of a request that net/http serves.
+func parseRequest(
+	r *http.Request,
 	target address.Address,
 	stream bool,
 ) freighter.Context {
 	ctx := freighter.Context{
-		Role:     freighter.RoleClient,
-		Variant:  lo.Ternary(stream, freighter.VariantStream, freighter.VariantUnary),
+		Context:  r.Context(),
 		Protocol: lo.Ternary(stream, streamProtocol, unaryProtocol),
 		Target:   target,
-		Params: lo.Ternary(
-			len(res.Header) > 0,
-			make(freighter.Params, len(res.Header)),
-			nil,
-		),
+		Remote:   address.Address(r.RemoteAddr),
+		Sec:      requestSecurityInfo(r),
+		Role:     freighter.RoleServer,
+		Variant:  lo.Ternary(stream, freighter.VariantStream, freighter.VariantUnary),
+		Params:   make(freighter.Params, len(r.Header)+2),
 	}
-	for k, v := range res.Header {
-		if len(v) > 0 {
+	for k, v := range r.Header {
+		// The subprotocol header can hold the session token, so it never becomes a
+		// param that middleware could log or echo.
+		if len(v) > 0 && !strings.EqualFold(k, headerSecWebSocketProtocol) {
 			ctx.Params[k] = v[0]
 		}
 	}
+	// net/http moves the Host header, and the authority of HTTP/2 and HTTP/3, to Host.
+	if r.Host != "" {
+		ctx.Params[headerHost] = r.Host
+	}
+	// HTTP/2 and HTTP/3 split cookies into one field each.
+	if cookies := r.Header.Values(headerCookie); len(cookies) > 1 {
+		ctx.Params[headerCookie] = strings.Join(cookies, "; ")
+	}
+	// A page picks its query string but not every header, such as Origin, so a query
+	// param never replaces a header the request carries.
+	if r.URL.RawQuery != "" {
+		for k, v := range r.URL.Query() {
+			name, ok := strings.CutPrefix(k, freighterCtxPrefix)
+			if !ok || len(v) == 0 {
+				continue
+			}
+			if _, set := ctx.Params[http.CanonicalHeaderKey(name)]; !set {
+				ctx.Params[name] = v[len(v)-1]
+			}
+		}
+	}
+	if stream {
+		header := r.Header.Get(headerSecWebSocketProtocol)
+		if token, ok := subprotocolToken(header); ok {
+			ctx.Params[headerAuthorization] = "Bearer " + token
+		}
+	}
 	return ctx
+}
+
+// requestSecurityInfo reads the TLS state of the connection that carries r.
+func requestSecurityInfo(r *http.Request) freighter.SecurityInfo {
+	var info freighter.SecurityInfo
+	if r.TLS != nil {
+		info.TLS.Used = true
+		info.TLS.ConnectionState = *r.TLS
+	} else if conn, ok := r.Context().Value(tlsConnKey{}).(*tls.Conn); ok {
+		info.TLS.Used = true
+		info.TLS.ConnectionState = conn.ConnectionState()
+	}
+	return info
+}
+
+type tlsConnKey struct{}
+
+// ConnContext is an http.Server ConnContext that keeps the TLS connection under a
+// connection that a cmux listener accepts. net/http sets no TLS state on a request
+// whose connection it did not open with TLS itself, so without it a handler behind the
+// multiplexer cannot tell that the request came over TLS. It also unwraps a connection
+// that has a NetConn method, as *tls.Conn does.
+func ConnContext(ctx context.Context, conn net.Conn) context.Context {
+	for {
+		switch c := conn.(type) {
+		case *tls.Conn:
+			return context.WithValue(ctx, tlsConnKey{}, c)
+		case *cmux.MuxConn:
+			conn = c.Conn
+		case interface{ NetConn() net.Conn }:
+			conn = c.NetConn()
+		default:
+			return ctx
+		}
+	}
+}
+
+// setResponseHeaders copies the string params of ctx into h. A string slice param
+// becomes one header line per string.
+func setResponseHeaders(h http.Header, ctx freighter.Context) {
+	for k, v := range ctx.Params {
+		switch v := v.(type) {
+		case string:
+			h.Set(k, v)
+		case []string:
+			h.Del(k)
+			for _, line := range v {
+				h.Add(k, line)
+			}
+		}
+	}
 }

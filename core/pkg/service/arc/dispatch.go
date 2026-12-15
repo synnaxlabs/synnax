@@ -14,7 +14,7 @@ import (
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
 	"github.com/synnaxlabs/x/crdt"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
@@ -89,11 +89,13 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 // dispatch of acts and sweep, and the resyncs. moved is true when a module changed its
 // path.
 func (w Writer) attach(key Key, acts, sweep []Action, moved, module bool) {
-	// The edit time moves before the lock releases, so a later transaction cannot sweep
-	// the characters that this one deletes.
+	// The edit time and the write stamp move before the lock releases, so a later
+	// transaction cannot sweep the characters that this one deletes or read the new
+	// text without its stamp.
 	if containsTextEdit(acts) {
 		gorp.BeforeCommit(w.tx, func(context.Context) error {
 			w.sweeper.recordEdit(key)
+			w.written.Move(key)
 			return nil
 		})
 	}
@@ -116,37 +118,37 @@ func (w Writer) attach(key Key, acts, sweep []Action, moved, module bool) {
 // failed write changes neither.
 func (s *Service) followCommit(_ context.Context, c gorp.Commit) {
 	for _, key := range s.resyncs.Of(c) {
-		s.taskSync.Trigger(key)
+		trigger(s.cfg.L, s.taskSync, syncKey{arc: key})
 	}
 	for _, key := range s.editedModules.Of(c) {
-		s.importerSync.Trigger(key)
+		trigger(s.cfg.L, s.importerSync, key)
 	}
 	if len(s.pathChanges.Of(c)) > 0 {
-		s.pathSync.Trigger(struct{}{})
+		trigger(s.cfg.L, s.pathSync, struct{}{})
 	}
 	for _, key := range s.deletes.Of(c) {
 		s.sweeper.forget(key)
-		s.taskSync.Forget(key)
+		s.taskSync.Forget(syncKey{arc: key})
+		s.taskSync.Forget(syncKey{arc: key, fill: true})
 		s.importerSync.Forget(key)
 	}
 }
 
-// resync rewrites an automation's task config or a module's compile status from its
-// content. It runs on the task-sync debouncer and compiles before its transaction
-// opens. An automation with no task has nothing to rewrite.
-func (s *Service) resync(ctx context.Context, key Key) {
-	s.withArc(ctx, key, "failed to resync arc", func(a Arc) error {
-		if a.Type() == TypeAutomation {
-			tasks, err := retrieveTaskKeys(
-				ctx, s.cfg.Task, s.cfg.DB, s.cfg.MatchTasks(key),
-			)
-			if err != nil || len(tasks) == 0 {
-				return err
-			}
-		}
-		b, err := s.Build(ctx, key)
-		if errors.Is(err, channel.ErrLookupsChanged) {
-			s.taskSync.Trigger(key)
+// syncKey names a pending resync of the Arc with key arc. A fill, which a Core start
+// schedules, stores only the Arc's channel lists.
+type syncKey struct {
+	arc  Key
+	fill bool
+}
+
+// resync stores the channel lists of an Arc's compile and, unless k is a fill, rewrites
+// an automation's task config or a module's compile status from its content. It runs on
+// the task-sync debouncer and compiles the stored Arc before its transaction opens.
+func (s *Service) resync(ctx context.Context, k syncKey) {
+	s.withArc(ctx, k.arc, "failed to resync arc", func(a Arc) error {
+		b, err := s.Build(ctx, k.arc)
+		if errors.Is(err, resolver.ErrLookupsChanged) {
+			trigger(s.cfg.L, s.taskSync, k)
 			return nil
 		}
 		if err != nil {
@@ -160,18 +162,38 @@ func (s *Service) resync(ctx context.Context, key Key) {
 			// A write committed after the compile. A channel change schedules no resync
 			// of its own, so skip the write and resync again.
 			if !same {
-				s.taskSync.Trigger(key)
+				trigger(s.cfg.L, s.taskSync, k)
 				return nil
 			}
 			if err = s.table.NewRetrieve().
-				Where(gorp.MatchKeys[Key, Arc](key)).
+				Where(gorp.MatchKeys[Key, Arc](k.arc)).
 				Entry(&a).
 				Exec(ctx, tx); err != nil {
 				return err
 			}
+			if k.fill {
+				return s.NewWriter(tx).syncKeys(ctx, a.Base(), b)
+			}
 			return s.NewWriter(tx).sync(ctx, a, b)
 		})
 	})
+}
+
+// FillLists schedules a fill of the channel lists of every stored Arc from its stored
+// text. Call it once the stored text is current, after the migrations that rewrite it.
+func (s *Service) FillLists(ctx context.Context) error {
+	var arcs []Arc
+	if err := s.table.NewRetrieve().Entries(&arcs).Exec(ctx, s.cfg.DB); err != nil {
+		return err
+	}
+	for _, a := range arcs {
+		if err := s.taskSync.Trigger(
+			syncKey{arc: a.Base().Key, fill: true},
+		); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // resyncImporters schedules a resync of every importer of the module with key. It runs
@@ -184,7 +206,7 @@ func (s *Service) resyncImporters(ctx context.Context, key Key) {
 		}
 		keys, err := s.importersOf(ctx, s.cfg.DB, path)
 		for _, k := range keys {
-			s.taskSync.Trigger(k)
+			trigger(s.cfg.L, s.taskSync, syncKey{arc: k})
 		}
 		return err
 	})

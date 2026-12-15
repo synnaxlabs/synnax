@@ -31,6 +31,8 @@ func (cb *CommandBinding) PatchKey() string { return cb.Key }
 // Patch applies the path action at c, which is not done, to the value.
 func (e *Edge) Patch(c patch.Cursor) error {
 	switch c.Segment() {
+	case "z_index":
+		return patch.Value(&e.ZIndex, c.Next())
 	case "config":
 		if c = c.Next(); c.Done() {
 			return patch.Value(&e.Config, c)
@@ -45,8 +47,26 @@ func (e *Edge) Patch(c patch.Cursor) error {
 func (e *Edge) PatchKey() string { return e.Key }
 
 // Patch applies the path action at c, which is not done, to the value.
+func (el *EdgeLabel) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "text":
+		return patch.Value(&el.Text, c.Next())
+	case "level":
+		return patch.Defaulted(&el.Level, c.Next(), func(def *EdgeLabel) {
+			el.Level = def.Level
+		})
+	case "positions":
+		return patch.Value(&el.Positions, c.Next())
+	default:
+		return c.UnknownField()
+	}
+}
+
+// Patch applies the path action at c, which is not done, to the value.
 func (n *Node) Patch(c patch.Cursor) error {
 	switch c.Segment() {
+	case "z_index":
+		return patch.Value(&n.ZIndex, c.Next())
 	case "config":
 		if c = c.Next(); c.Done() {
 			return patch.Value(&n.Config, c)
@@ -54,6 +74,8 @@ func (n *Node) Patch(c patch.Cursor) error {
 		return n.Config.Patch(c)
 	case "parent":
 		return patch.OptionalValue(&n.Parent, c.Next())
+	case "locked":
+		return patch.Value(&n.Locked, c.Next())
 	default:
 		return c.UnknownField()
 	}
@@ -75,6 +97,8 @@ func (s *Schematic) Patch(c patch.Cursor) error {
 		return patch.OptionalValue(&s.Group, c.Next())
 	case "project":
 		return patch.OptionalValue(&s.Project, c.Next())
+	case "ends":
+		return patch.OptionalValue(&s.Ends, c.Next())
 	default:
 		return c.UnknownField()
 	}
@@ -126,6 +150,26 @@ func (sb *StateBinding) Patch(c patch.Cursor) error {
 func (sb *StateBinding) PatchKey() string { return sb.Key }
 
 // Patch applies the path action at c, which is not done, to the value.
+func (w *Wall) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "kind":
+		return patch.Value(&w.Kind, c.Next())
+	case "outline":
+		if c = c.Next(); c.Done() {
+			return patch.Value(&w.Outline, c)
+		}
+		return w.Outline.Patch(c)
+	case "dimensions":
+		if c = c.Next(); c.Done() {
+			return patch.Value(&w.Dimensions, c)
+		}
+		return w.Dimensions.Patch(c)
+	default:
+		return c.UnknownField()
+	}
+}
+
+// Patch applies the path action at c, which is not done, to the value.
 func (ec *EdgeConfig) Patch(c patch.Cursor) error {
 	switch v := ec.Variant.(type) {
 	case PipeEdgeConfig:
@@ -143,19 +187,6 @@ func (ec *EdgeConfig) Patch(c patch.Cursor) error {
 		return nil
 	case ElectricEdgeConfig:
 		c, ok := c.Guard("variant", "electric")
-		if !ok {
-			return nil
-		}
-		if c.Segment() == "variant" {
-			return patch.Discriminator(ec, c)
-		}
-		if err := v.Patch(c); err != nil {
-			return err
-		}
-		ec.Variant = v
-		return nil
-	case SecondaryEdgeConfig:
-		c, ok := c.Guard("variant", "secondary")
 		if !ok {
 			return nil
 		}
@@ -219,6 +250,45 @@ func (ec *EdgeConfig) Patch(c patch.Cursor) error {
 		}
 		ec.Variant = v
 		return nil
+	case ConnectionEdgeConfig:
+		c, ok := c.Guard("variant", "connection")
+		if !ok {
+			return nil
+		}
+		if c.Segment() == "variant" {
+			return patch.Discriminator(ec, c)
+		}
+		if err := v.Patch(c); err != nil {
+			return err
+		}
+		ec.Variant = v
+		return nil
+	case HoseEdgeConfig:
+		c, ok := c.Guard("variant", "hose")
+		if !ok {
+			return nil
+		}
+		if c.Segment() == "variant" {
+			return patch.Discriminator(ec, c)
+		}
+		if err := v.Patch(c); err != nil {
+			return err
+		}
+		ec.Variant = v
+		return nil
+	case CapillaryEdgeConfig:
+		c, ok := c.Guard("variant", "capillary")
+		if !ok {
+			return nil
+		}
+		if c.Segment() == "variant" {
+			return patch.Discriminator(ec, c)
+		}
+		if err := v.Patch(c); err != nil {
+			return err
+		}
+		ec.Variant = v
+		return nil
 	default:
 		return patch.Absent(ec, c, "variant")
 	}
@@ -243,6 +313,15 @@ func (pec *PipeEdgeConfig) Patch(c patch.Cursor) error {
 		return patch.Defaulted(&pec.SegmentedEdgeConfig.StrokeWidth, c.Next(), func(def *PipeEdgeConfig) {
 			pec.SegmentedEdgeConfig.StrokeWidth = def.SegmentedEdgeConfig.StrokeWidth
 		})
+	case "bends":
+		return patch.Value(&pec.SegmentedEdgeConfig.Bends, c.Next())
+	case "label":
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&pec.SegmentedEdgeConfig.Label, c, func(def *PipeEdgeConfig) {
+				pec.SegmentedEdgeConfig.Label = def.SegmentedEdgeConfig.Label
+			})
+		}
+		return pec.SegmentedEdgeConfig.Label.Patch(c)
 	default:
 		return c.UnknownField()
 	}
@@ -267,30 +346,15 @@ func (eec *ElectricEdgeConfig) Patch(c patch.Cursor) error {
 		return patch.Defaulted(&eec.SegmentedEdgeConfig.StrokeWidth, c.Next(), func(def *ElectricEdgeConfig) {
 			eec.SegmentedEdgeConfig.StrokeWidth = def.SegmentedEdgeConfig.StrokeWidth
 		})
-	default:
-		return c.UnknownField()
-	}
-}
-
-// Patch applies the path action at c, which is not done, to the value.
-func (sec *SecondaryEdgeConfig) Patch(c patch.Cursor) error {
-	switch c.Segment() {
-	case "stroke_color":
-		if c = c.Next(); c.Done() || sec.SegmentedEdgeConfig.StrokeColor == nil {
-			return patch.OptionalValue(&sec.SegmentedEdgeConfig.StrokeColor, c)
+	case "bends":
+		return patch.Value(&eec.SegmentedEdgeConfig.Bends, c.Next())
+	case "label":
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&eec.SegmentedEdgeConfig.Label, c, func(def *ElectricEdgeConfig) {
+				eec.SegmentedEdgeConfig.Label = def.SegmentedEdgeConfig.Label
+			})
 		}
-		next := *sec.SegmentedEdgeConfig.StrokeColor
-		if err := next.Patch(c); err != nil {
-			return err
-		}
-		sec.SegmentedEdgeConfig.StrokeColor = &next
-		return nil
-	case "segments":
-		return patch.Value(&sec.SegmentedEdgeConfig.Segments, c.Next())
-	case "stroke_width":
-		return patch.Defaulted(&sec.SegmentedEdgeConfig.StrokeWidth, c.Next(), func(def *SecondaryEdgeConfig) {
-			sec.SegmentedEdgeConfig.StrokeWidth = def.SegmentedEdgeConfig.StrokeWidth
-		})
+		return eec.SegmentedEdgeConfig.Label.Patch(c)
 	default:
 		return c.UnknownField()
 	}
@@ -315,6 +379,15 @@ func (jec *JacketedEdgeConfig) Patch(c patch.Cursor) error {
 		return patch.Defaulted(&jec.SegmentedEdgeConfig.StrokeWidth, c.Next(), func(def *JacketedEdgeConfig) {
 			jec.SegmentedEdgeConfig.StrokeWidth = def.SegmentedEdgeConfig.StrokeWidth
 		})
+	case "bends":
+		return patch.Value(&jec.SegmentedEdgeConfig.Bends, c.Next())
+	case "label":
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&jec.SegmentedEdgeConfig.Label, c, func(def *JacketedEdgeConfig) {
+				jec.SegmentedEdgeConfig.Label = def.SegmentedEdgeConfig.Label
+			})
+		}
+		return jec.SegmentedEdgeConfig.Label.Patch(c)
 	default:
 		return c.UnknownField()
 	}
@@ -339,6 +412,15 @@ func (hec *HydraulicEdgeConfig) Patch(c patch.Cursor) error {
 		return patch.Defaulted(&hec.SegmentedEdgeConfig.StrokeWidth, c.Next(), func(def *HydraulicEdgeConfig) {
 			hec.SegmentedEdgeConfig.StrokeWidth = def.SegmentedEdgeConfig.StrokeWidth
 		})
+	case "bends":
+		return patch.Value(&hec.SegmentedEdgeConfig.Bends, c.Next())
+	case "label":
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&hec.SegmentedEdgeConfig.Label, c, func(def *HydraulicEdgeConfig) {
+				hec.SegmentedEdgeConfig.Label = def.SegmentedEdgeConfig.Label
+			})
+		}
+		return hec.SegmentedEdgeConfig.Label.Patch(c)
 	default:
 		return c.UnknownField()
 	}
@@ -363,6 +445,15 @@ func (pec *PneumaticEdgeConfig) Patch(c patch.Cursor) error {
 		return patch.Defaulted(&pec.SegmentedEdgeConfig.StrokeWidth, c.Next(), func(def *PneumaticEdgeConfig) {
 			pec.SegmentedEdgeConfig.StrokeWidth = def.SegmentedEdgeConfig.StrokeWidth
 		})
+	case "bends":
+		return patch.Value(&pec.SegmentedEdgeConfig.Bends, c.Next())
+	case "label":
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&pec.SegmentedEdgeConfig.Label, c, func(def *PneumaticEdgeConfig) {
+				pec.SegmentedEdgeConfig.Label = def.SegmentedEdgeConfig.Label
+			})
+		}
+		return pec.SegmentedEdgeConfig.Label.Patch(c)
 	default:
 		return c.UnknownField()
 	}
@@ -387,6 +478,114 @@ func (dec *DataEdgeConfig) Patch(c patch.Cursor) error {
 		return patch.Defaulted(&dec.SegmentedEdgeConfig.StrokeWidth, c.Next(), func(def *DataEdgeConfig) {
 			dec.SegmentedEdgeConfig.StrokeWidth = def.SegmentedEdgeConfig.StrokeWidth
 		})
+	case "bends":
+		return patch.Value(&dec.SegmentedEdgeConfig.Bends, c.Next())
+	case "label":
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&dec.SegmentedEdgeConfig.Label, c, func(def *DataEdgeConfig) {
+				dec.SegmentedEdgeConfig.Label = def.SegmentedEdgeConfig.Label
+			})
+		}
+		return dec.SegmentedEdgeConfig.Label.Patch(c)
+	default:
+		return c.UnknownField()
+	}
+}
+
+// Patch applies the path action at c, which is not done, to the value.
+func (cec *ConnectionEdgeConfig) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "stroke_color":
+		if c = c.Next(); c.Done() || cec.SegmentedEdgeConfig.StrokeColor == nil {
+			return patch.OptionalValue(&cec.SegmentedEdgeConfig.StrokeColor, c)
+		}
+		next := *cec.SegmentedEdgeConfig.StrokeColor
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		cec.SegmentedEdgeConfig.StrokeColor = &next
+		return nil
+	case "segments":
+		return patch.Value(&cec.SegmentedEdgeConfig.Segments, c.Next())
+	case "stroke_width":
+		return patch.Defaulted(&cec.SegmentedEdgeConfig.StrokeWidth, c.Next(), func(def *ConnectionEdgeConfig) {
+			cec.SegmentedEdgeConfig.StrokeWidth = def.SegmentedEdgeConfig.StrokeWidth
+		})
+	case "bends":
+		return patch.Value(&cec.SegmentedEdgeConfig.Bends, c.Next())
+	case "label":
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&cec.SegmentedEdgeConfig.Label, c, func(def *ConnectionEdgeConfig) {
+				cec.SegmentedEdgeConfig.Label = def.SegmentedEdgeConfig.Label
+			})
+		}
+		return cec.SegmentedEdgeConfig.Label.Patch(c)
+	default:
+		return c.UnknownField()
+	}
+}
+
+// Patch applies the path action at c, which is not done, to the value.
+func (hec *HoseEdgeConfig) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "stroke_color":
+		if c = c.Next(); c.Done() || hec.SegmentedEdgeConfig.StrokeColor == nil {
+			return patch.OptionalValue(&hec.SegmentedEdgeConfig.StrokeColor, c)
+		}
+		next := *hec.SegmentedEdgeConfig.StrokeColor
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		hec.SegmentedEdgeConfig.StrokeColor = &next
+		return nil
+	case "segments":
+		return patch.Value(&hec.SegmentedEdgeConfig.Segments, c.Next())
+	case "stroke_width":
+		return patch.Defaulted(&hec.SegmentedEdgeConfig.StrokeWidth, c.Next(), func(def *HoseEdgeConfig) {
+			hec.SegmentedEdgeConfig.StrokeWidth = def.SegmentedEdgeConfig.StrokeWidth
+		})
+	case "bends":
+		return patch.Value(&hec.SegmentedEdgeConfig.Bends, c.Next())
+	case "label":
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&hec.SegmentedEdgeConfig.Label, c, func(def *HoseEdgeConfig) {
+				hec.SegmentedEdgeConfig.Label = def.SegmentedEdgeConfig.Label
+			})
+		}
+		return hec.SegmentedEdgeConfig.Label.Patch(c)
+	default:
+		return c.UnknownField()
+	}
+}
+
+// Patch applies the path action at c, which is not done, to the value.
+func (cec *CapillaryEdgeConfig) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "stroke_color":
+		if c = c.Next(); c.Done() || cec.SegmentedEdgeConfig.StrokeColor == nil {
+			return patch.OptionalValue(&cec.SegmentedEdgeConfig.StrokeColor, c)
+		}
+		next := *cec.SegmentedEdgeConfig.StrokeColor
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		cec.SegmentedEdgeConfig.StrokeColor = &next
+		return nil
+	case "segments":
+		return patch.Value(&cec.SegmentedEdgeConfig.Segments, c.Next())
+	case "stroke_width":
+		return patch.Defaulted(&cec.SegmentedEdgeConfig.StrokeWidth, c.Next(), func(def *CapillaryEdgeConfig) {
+			cec.SegmentedEdgeConfig.StrokeWidth = def.SegmentedEdgeConfig.StrokeWidth
+		})
+	case "bends":
+		return patch.Value(&cec.SegmentedEdgeConfig.Bends, c.Next())
+	case "label":
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&cec.SegmentedEdgeConfig.Label, c, func(def *CapillaryEdgeConfig) {
+				cec.SegmentedEdgeConfig.Label = def.SegmentedEdgeConfig.Label
+			})
+		}
+		return cec.SegmentedEdgeConfig.Label.Patch(c)
 	default:
 		return c.UnknownField()
 	}
@@ -838,9 +1037,12 @@ func (gnc *GaugeNodeConfig) Patch(c patch.Cursor) error {
 		gnc.StrokeColor = &next
 		return nil
 	case "bounds":
-		return patch.Defaulted(&gnc.Bounds, c.Next(), func(def *GaugeNodeConfig) {
-			gnc.Bounds = def.Bounds
-		})
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&gnc.Bounds, c, func(def *GaugeNodeConfig) {
+				gnc.Bounds = def.Bounds
+			})
+		}
+		return gnc.Bounds.Patch(c)
 	case "bar_width":
 		return patch.Defaulted(&gnc.BarWidth, c.Next(), func(def *GaugeNodeConfig) {
 			gnc.BarWidth = def.BarWidth
@@ -1142,9 +1344,12 @@ func (snc *ScaleNodeConfig) Patch(c patch.Cursor) error {
 			snc.ScaleIndicatorConfig.StalenessConfig.StalenessTimeout = def.ScaleIndicatorConfig.StalenessConfig.StalenessTimeout
 		})
 	case "bounds":
-		return patch.Defaulted(&snc.ScaleIndicatorConfig.Bounds, c.Next(), func(def *ScaleNodeConfig) {
-			snc.ScaleIndicatorConfig.Bounds = def.ScaleIndicatorConfig.Bounds
-		})
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&snc.ScaleIndicatorConfig.Bounds, c, func(def *ScaleNodeConfig) {
+				snc.ScaleIndicatorConfig.Bounds = def.ScaleIndicatorConfig.Bounds
+			})
+		}
+		return snc.ScaleIndicatorConfig.Bounds.Patch(c)
 	case "level_color":
 		if c = c.Next(); c.Done() || snc.ScaleIndicatorConfig.LevelColor == nil {
 			return patch.OptionalValue(&snc.ScaleIndicatorConfig.LevelColor, c)
@@ -1363,7 +1568,7 @@ func (sdnc *StringDisplayNodeConfig) Patch(c patch.Cursor) error {
 		sdnc.TextColor = &next
 		return nil
 	case "tooltip":
-		return patch.Value(&sdnc.Tooltip, c.Next())
+		return patch.Values(&sdnc.Tooltip, c.Next())
 	case "inline_size":
 		return patch.Defaulted(&sdnc.InlineSize, c.Next(), func(def *StringDisplayNodeConfig) {
 			sdnc.InlineSize = def.InlineSize
@@ -1492,7 +1697,7 @@ func (vnc *ValueNodeConfig) Patch(c patch.Cursor) error {
 		vnc.FillColor = &next
 		return nil
 	case "tooltip":
-		return patch.Value(&vnc.Tooltip, c.Next())
+		return patch.Values(&vnc.Tooltip, c.Next())
 	case "redline":
 		if c = c.Next(); c.Done() {
 			return patch.Defaulted(&vnc.Redline, c, func(def *ValueNodeConfig) {
@@ -1605,9 +1810,12 @@ func (tnc *TankNodeConfig) Patch(c patch.Cursor) error {
 			tnc.StalenessTimeout = def.StalenessTimeout
 		})
 	case "bounds":
-		return patch.Defaulted(&tnc.Bounds, c.Next(), func(def *TankNodeConfig) {
-			tnc.Bounds = def.Bounds
-		})
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&tnc.Bounds, c, func(def *TankNodeConfig) {
+				tnc.Bounds = def.Bounds
+			})
+		}
+		return tnc.Bounds.Patch(c)
 	case "level_color":
 		if c = c.Next(); c.Done() || tnc.LevelColor == nil {
 			return patch.OptionalValue(&tnc.LevelColor, c)
@@ -1686,6 +1894,19 @@ func (tnc *TankNodeConfig) Patch(c patch.Cursor) error {
 		return tnc.Dimensions.Patch(c)
 	case "border_radius":
 		return patch.OptionalValue(&tnc.BorderRadius, c.Next())
+	case "shape":
+		return patch.OptionalValue(&tnc.Shape, c.Next())
+	case "heads":
+		return patch.OptionalValue(&tnc.Heads, c.Next())
+	case "supports":
+		return patch.OptionalValue(&tnc.Supports, c.Next())
+	case "nozzles":
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&tnc.Nozzles, c, func(def *TankNodeConfig) {
+				tnc.Nozzles = def.Nozzles
+			})
+		}
+		return patch.Map(&tnc.Nozzles, c)
 	case "caret_visible":
 		return patch.Value(&tnc.CaretVisible, c.Next())
 	case "scale_visible":
@@ -1694,6 +1915,8 @@ func (tnc *TankNodeConfig) Patch(c patch.Cursor) error {
 		return patch.Defaulted(&tnc.Side, c.Next(), func(def *TankNodeConfig) {
 			tnc.Side = def.Side
 		})
+	case "ends":
+		return patch.OptionalValue(&tnc.Ends, c.Next())
 	default:
 		return c.UnknownField()
 	}
@@ -1702,8 +1925,18 @@ func (tnc *TankNodeConfig) Patch(c patch.Cursor) error {
 // Patch applies the path action at c, which is not done, to the value.
 func (gbnc *GroupBoxNodeConfig) Patch(c patch.Cursor) error {
 	switch c.Segment() {
-	case "locked":
-		return patch.Value(&gbnc.Locked, c.Next())
+	case "name":
+		return patch.Value(&gbnc.Name, c.Next())
+	case "wall":
+		if c = c.Next(); c.Done() || gbnc.Wall == nil {
+			return patch.OptionalValue(&gbnc.Wall, c)
+		}
+		next := *gbnc.Wall
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		gbnc.Wall = &next
+		return nil
 	default:
 		return c.UnknownField()
 	}
@@ -1736,6 +1969,8 @@ func (snc *SymbolNodeConfig) Patch(c patch.Cursor) error {
 			return patch.Value(&snc.Spec, c)
 		}
 		return snc.Spec.Patch(c)
+	case "ends":
+		return patch.OptionalValue(&snc.Ends, c.Next())
 	case "color":
 		if c = c.Next(); c.Done() || snc.Color == nil {
 			return patch.OptionalValue(&snc.Color, c)
@@ -1766,6 +2001,8 @@ func (snc *SymbolNodeConfig) Patch(c patch.Cursor) error {
 		}
 		snc.Control = &next
 		return nil
+	case "mirrored":
+		return patch.Value(&snc.Mirrored, c.Next())
 	default:
 		return c.UnknownField()
 	}

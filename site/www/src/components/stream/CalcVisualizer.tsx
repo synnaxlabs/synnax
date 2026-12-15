@@ -11,6 +11,7 @@ import type { ReactElement } from "react";
 
 import { CodePanel } from "@/components/common/CodePanel";
 import { useTimeline } from "@/components/common/useTimeline";
+import { VizProgress } from "@/components/common/VizProgress";
 import { VizTabs } from "@/components/common/VizTabs";
 import { CALC_EXAMPLES, ZERO_CALC_STATE } from "@/components/stream/calcTimeline";
 import { Diagram } from "@/components/stream/diagrams";
@@ -41,19 +42,7 @@ export const CalcVisualizer = ({ codeHtmls }: CalcVisualizerProps): ReactElement
           <Diagram def={example.diagram} state={diagramState} />
         </div>
       </div>
-      <div className="viz-progress">
-        {example.steps.map((s, i) => (
-          <div
-            key={i === stepIndex ? playKey : i}
-            className={`viz-dot${i === stepIndex ? " viz-dot--active" : ""}`}
-            style={
-              i === stepIndex
-                ? ({ "--step-duration": `${s.duration}ms` } as React.CSSProperties)
-                : undefined
-            }
-          />
-        ))}
-      </div>
+      <VizProgress steps={example.steps} stepIndex={stepIndex} playKey={playKey} />
     </div>
   );
 };

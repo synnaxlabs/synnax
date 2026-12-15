@@ -7,14 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { binary } from "@/binary";
-
 interface URLProps {
   host: string;
   port: number;
   protocol?: string;
   pathPrefix?: string;
-  params?: string;
 }
 
 /** @returns the paths joined with a single slash */
@@ -27,7 +24,6 @@ const formatPath = (path: string): string => {
   return path;
 };
 
-/** removes the trailing slash from a path */
 const removeTrailingSlash = (path: string): string =>
   path.endsWith("/") ? path.slice(0, -1) : path;
 
@@ -49,20 +45,11 @@ export const buildQueryString = (
 };
 
 /**
- * Encodes a string as unpadded base64url (RFC 4648 §5). The result contains only
- * characters that are unreserved in URI paths, queries, and fragments, so it survives
- * URI canonicalization unchanged and is safe to embed directly in a URL.
+ * @returns the host and port as one address. An IPv6 host gets brackets, which keep its
+ * colons apart from the colon before the port.
  */
-export const encodeBase64 = (input: string): string =>
-  binary.encodeBase64(new TextEncoder().encode(input), { alphabet: "base64url" });
-
-/** Decodes an unpadded base64url string produced by {@link encodeBase64}. */
-export const decodeBase64 = (encoded: string): string =>
-  new TextDecoder().decode(binary.decodeBase64(encoded, { alphabet: "base64url" }));
-
-/** Wraps an IPv6 host in brackets so a port can follow it. */
-const formatHost = (host: string): string =>
-  host.includes(":") && !host.startsWith("[") ? `[${host}]` : host;
+export const formatAddress = (host: string, port: number): string =>
+  `${host.includes(":") && !host.startsWith("[") ? `[${host}]` : host}:${port}`;
 
 /** URL is a simple class for building and extending URLs. */
 export class URL {
@@ -110,7 +97,7 @@ export class URL {
   /** @returns a string representation of the url */
   toString(): string {
     return removeTrailingSlash(
-      `${this.protocol}://${formatHost(this.host)}:${this.port}/${this.path}`,
+      `${this.protocol}://${formatAddress(this.host, this.port)}/${this.path}`,
     );
   }
 

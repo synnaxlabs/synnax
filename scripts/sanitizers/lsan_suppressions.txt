@@ -20,6 +20,13 @@ leak:UA_String_fromChars
 # ===== Standard Library / System =====
 
 
+# ===== Deliberate leaks =====
+
+# A task manager with a detached worker lives until exit, as in Rack::~Rack.
+leak:ShutdownTest_TimeoutDetachesStuckWorkers_Test::TestBody
+leak:ShutdownTest_StuckWorkerDetach_Test::TestBody
+
+
 # ===== Known Issues (Temporary - Link to GitHub issues) =====
 
 # Add temporary suppressions here with issue links

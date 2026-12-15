@@ -12,8 +12,8 @@ import { Problem } from "@/components/problem";
 import { mdxOverrides } from "@/components/mdxOverrides";
 export const components = mdxOverrides;
 
-An NI digital read task reads the digital input lines of one NI device into channels.
-Each line gives 0 or 1. For example, it can record limit switches on `port0/line0` and
+An NI digital read task reads the digital input lines of NI devices into channels. Each
+line gives 0 or 1. For example, it can record limit switches on `port0/line0` and
 `port0/line1` of a USB-6343.
 
 Before you start, you need a
@@ -47,8 +47,9 @@ limit only when they share an index channel.
 2. Set **Sample rate** and **Stream rate**.
 3. The task starts with one channel. To add more, click **Add channel**, or click a free
    line in the map above the channel list. See [ports](/reference/hardware/tasks#ports).
-4. In the channel list, enter the **Port** and the **Line** of each channel.
-5. Click <Icon.Play /> (**Start**).
+4. In the channel list, select the **Device** and enter the **Port** and the **Line** of
+   each channel. A new channel copies the device of the selected channel.
+5. Click <Icon.Play /> (**Deploy and start**).
 
 The Console creates the channels. For a device with the identifier `dev1`, port 0, line
 1 gives `dev1_di_0_1`, with the index channel `dev1_di_time`.
@@ -67,7 +68,7 @@ Python does not create channels. Create them first.
 import synnax as sy
 from synnax import ni
 
-dev = client.devices.retrieve(key="<device key>")
+dev = client.ni.devices.retrieve(key="<device key>")
 time = client.channels.create(
     name="dev1_di_time", is_index=True, data_type=sy.DataType.TIMESTAMP
 )
@@ -77,10 +78,9 @@ limit = client.channels.create(
 
 task = ni.DigitalReadTask(
     name="Limit switches",
-    device=dev.key,
     sample_rate=100,
     stream_rate=10,
-    channels=[ni.DIChannel(port=0, line=1, channel=limit.key)],
+    channels=[ni.DIChannel(device=dev.key, port=0, line=1, channel=limit.key)],
 )
 client.tasks.configure(task)
 task.start()
@@ -94,7 +94,7 @@ TypeScript does not create channels. Create them first.
 ```typescript
 import { ni } from "@synnaxlabs/client";
 
-const dev = await client.devices.retrieve({ key: "<device key>" });
+const dev = await client.ni.devices.retrieve({ key: "<device key>" });
 const time = await client.channels.create({
   name: "dev1_di_time",
   isIndex: true,
@@ -111,10 +111,9 @@ const task = await client.tasks.create({
   rack: dev.rack,
   type: "ni_digital_read",
   config: ni.digitalReadConfigZ.parse({
-    device: dev.key,
     sampleRate: 100,
     streamRate: 10,
-    channels: [{ port: 0, line: 1, channel: limit.key }],
+    channels: [{ device: dev.key, port: 0, line: 1, channel: limit.key }],
   }),
 });
 await task.start();
@@ -129,7 +128,6 @@ await task.start();
 
 | Console label | Python field           | Default | Notes                                                                    |
 | ------------- | ---------------------- | ------- | ------------------------------------------------------------------------ |
-| Device        | `device`               |         | The key of the device.                                                   |
 | Sample rate   | `sample_rate`          | 10 Hz   | Up to 1,000,000 Hz in the Console.                                       |
 | Stream rate   | `stream_rate`          | 5 Hz    | Up to 20,000 Hz. See [read tasks](/reference/hardware/tasks#read-tasks). |
 | Data saving   | `data_saving_disabled` | On      | See [data saving](/reference/hardware/tasks#data-saving).                |
@@ -142,10 +140,11 @@ await task.start();
 Each channel has a `channel`, the Synnax channel that records the value as `uint8`. The
 table shows the Console label of each setting, with its Python field under it.
 
-| Setting                    | Default | Notes                 |
-| -------------------------- | ------- | --------------------- |
-| Port <small>`port`</small> | `0`     | The port.             |
-| Line <small>`line`</small> | `0`     | The line in the port. |
+| Setting                        | Default | Notes                     |
+| ------------------------------ | ------- | ------------------------- |
+| Device <small>`device`</small> |         | The key of the NI device. |
+| Port <small>`port`</small>     | `0`     | The port.                 |
+| Line <small>`line`</small>     | `0`     | The line in the port.     |
 
 <Divider.Divider x />
 

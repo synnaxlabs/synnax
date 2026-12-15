@@ -23,7 +23,7 @@ import {
   timer,
   TimeSpan,
 } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { actions } from "@/actions";
 import { DisconnectedError } from "@/errors";
@@ -52,6 +52,7 @@ import {
   resourceID,
   type RetrieveRequest,
   retrieveRequestZ,
+  retrieveResponseZ,
   type Status,
   type StatusDetailsZodObject,
   statusZ,
@@ -169,7 +170,7 @@ export interface ExecuteCommandSyncParams<StatusData extends z.ZodType> extends 
 
 /**
  * A unit of work a rack runs against hardware: its config, its running status, and the
- * commands it accepts. Get one from `client.hardware.tasks` rather than building it.
+ * commands it accepts. Get one from `client.tasks` rather than building it.
  */
 export class Task<S extends Schemas = Schemas> {
   readonly key: Key;
@@ -350,7 +351,7 @@ interface RetrieveSchemas<S extends Schemas = Schemas> {
 }
 
 const retrieveResZ = <S extends Schemas = Schemas>(schemas?: S) =>
-  z.object({
+  retrieveResponseZ.extend({
     tasks: payloadZ(schemas)
       .array()
       .default(() => []),
@@ -362,9 +363,6 @@ const createResZ = <S extends Schemas = Schemas>(schemas?: S) =>
   z.object({ tasks: payloadZ(schemas).array() });
 const deleteReqZ = z.object({ keys: keyZ.array() });
 const emptyResZ = z.object({});
-const copyReqZ = z.object({ key: keyZ, name: z.string() });
-const copyResZ = <S extends Schemas = Schemas>(schemas?: S) =>
-  z.object({ task: payloadZ(schemas) });
 
 const matchesSingle = (t: Omit<Task, "status">, q: SingleRequest): boolean =>
   matches(LINES, t, singleWhere(q));
@@ -385,7 +383,7 @@ interface Parsed {
 
 /**
  * Creates, reads, deletes, and commands tasks on a Core. Reach it through
- * `client.hardware.tasks`. Reads are served from a cache a change stream keeps current.
+ * `client.tasks`. Reads are served from a cache a change stream keeps current.
  */
 export class Client extends query.Retriever<
   typeof retrieveMultiParamsZ,
@@ -418,9 +416,7 @@ export class Client extends query.Retriever<
     const dispatcher = new actions.Controller<Key, Omit<Task, "status">, Action>({
       store,
       listed: (action) => actions.changesField(action, LIST_FIELDS),
-      onError: cache.onError,
-      onEpoch: (callback) => cache.onEpoch(callback),
-      onStreamDown: (callback) => cache.onStreamDown(callback),
+      ...actions.cacheHooks(cache),
       send: actions.sender(cfg.unary, "/task/dispatch", dispatchReqZ, dispatchResZ),
       reduce: (task, acts) => {
         const payload = task.payload;
@@ -443,6 +439,7 @@ export class Client extends query.Retriever<
     cache.listen(dispatcher.listener(ACTION_CHANNEL_NAME, scopedActionZ));
     cache.listen({
       channel: COMMAND_CHANNEL_NAME,
+      records: store.name,
       schema: commandZ,
       onChange: (commands) =>
         statusStore.batch(() =>
@@ -483,7 +480,7 @@ export class Client extends query.Retriever<
       );
     });
     const composed = cache.derive<Key, Omit<Task, "status">, Task>({
-      name: "task.composed",
+      name: "tasks",
       source: store,
       compose: (record) => this.compose(record),
       equal: (a, b) => deep.equal(a.payload, b.payload),
@@ -648,7 +645,7 @@ export class Client extends query.Retriever<
         if (!res.success) throw util.singleQueryError("task", request, res.error);
       }
       const req = retrieveParamsZ.parse(request);
-      const sugared = await this.execRetrieve<S>(req, schemas);
+      const { records: sugared } = await this.execRetrieve<S>(req, schemas);
       util.checkForMultipleOrNoResults("task", req, sugared, isSingle);
       return isSingle ? sugared[0] : sugared;
     }
@@ -656,31 +653,17 @@ export class Client extends query.Retriever<
     return (await super.retrieve(params)) as unknown as Task<S>[];
   }
 
-  /** Copies the task with the given key under a new key and name. */
-  async copy(key: Key, name: string): Promise<Task> {
-    const copyRes = copyResZ();
-    const response = await this.cfg.unary.send(
-      "/task/copy",
-      { key, name },
-      copyReqZ,
-      copyRes,
-    );
-    const sugared = this.sugar(response.task);
-    this.writeThrough(sugared);
-    return sugared;
-  }
-
   private async execRetrieve<S extends Schemas = Schemas>(
     params: RetrieveParams | OneParams | FilterParams,
     schemas?: S,
-  ): Promise<Task<S>[]> {
+  ): Promise<query.Answer<Task<S>>> {
     const res = await this.cfg.unary.send(
       "/task/retrieve",
       params,
       retrieveParamsZ,
       retrieveResZ(schemas),
     );
-    return this.sugar(res.tasks as Payload<S>[], schemas);
+    return { records: this.sugar(res.tasks as Payload<S>[], schemas), seq: res.seq };
   }
 
   /** Rebuilds a cached task with its cached status attached. */
@@ -809,22 +792,27 @@ export class Client extends query.Retriever<
     if (task.status != null) this.cfg.statuses.store.set(task.status);
   }
 
-  private hydrate(task: Task, since: query.Stamp, statusSince: query.Stamp): void {
-    this.store.ingest(task, { since });
+  private hydrate(
+    task: Task,
+    since: query.Stamp,
+    statusSince: query.Stamp,
+    seq?: number,
+  ): void {
+    this.store.ingest(task, { since, seq });
     if (task.status != null && !this.holdsLocal(task.key))
       this.cfg.statuses.store.ingest(task.status, { since: statusSince });
   }
 
-  private async fetchThrough(req: RetrieveRequest): Promise<Task[]> {
+  private async fetchThrough(req: RetrieveRequest): Promise<query.Answer<Task>> {
     const { store: statuses } = this.cfg.statuses;
     // A status that streams in during the fetch is newer than the fetched one.
     return await statuses.track(async (since) => {
-      const tasks = await this.execRetrieve({ ...req, includeStatus: true });
-      tasks.forEach((t) => {
+      const answer = await this.execRetrieve({ ...req, includeStatus: true });
+      answer.records.forEach((t) => {
         if (t.status != null && !this.holdsLocal(t.key))
           statuses.ingest(t.status, { since });
       });
-      return tasks;
+      return answer;
     });
   }
 
@@ -850,9 +838,12 @@ export class Client extends query.Retriever<
     return await this.store.track(
       async (since) =>
         await this.cfg.statuses.store.track(async (statusSince) => {
-          const tasks = await this.execRetrieve({ where, includeStatus: true });
+          const { records: tasks, seq } = await this.execRetrieve({
+            where,
+            includeStatus: true,
+          });
           util.checkForMultipleOrNoResults("task", { where }, tasks, true);
-          this.hydrate(tasks[0], since, statusSince);
+          this.hydrate(tasks[0], since, statusSince, seq);
           return tasks[0];
         }),
     );
@@ -1062,7 +1053,13 @@ const writeCommands = async (
   commands: KeyedCommand[],
 ): Promise<void> => {
   const w = await frameClient.openWriter(COMMAND_CHANNEL_NAME);
-  await w.write(COMMAND_CHANNEL_NAME, commands);
+  try {
+    await w.write(COMMAND_CHANNEL_NAME, commands);
+  } catch (e) {
+    // The write error is the cause; a close error would only hide it.
+    await w.close().catch(() => {});
+    throw errors.fromUnknown(e);
+  }
   await w.close();
 };
 
@@ -1261,9 +1258,9 @@ const formatTimeoutError = async (
     const formattedName = strings.naturalLanguageJoin(names);
     return new Error(`Command to ${formattedName} timed out after ${formattedTimeout}`);
   } catch (e) {
-    console.error("Failed to retrieve task name for timeout error:", e);
     return new Error(
       `Command to task with key ${strings.naturalLanguageJoin(array.toArray(key).map((k) => k.toString()))} timed out after ${formattedTimeout}`,
+      { cause: e },
     );
   }
 };

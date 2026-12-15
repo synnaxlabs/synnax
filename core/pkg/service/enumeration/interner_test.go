@@ -18,6 +18,7 @@ import (
 	xcolor "github.com/synnaxlabs/x/color"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Interner", func() {
@@ -56,10 +57,10 @@ var _ = Describe("Interner", func() {
 			{Key: "off", Value: 0, Name: "Off"},
 			{Key: "on", Value: 1, Name: "On", Color: red},
 		}
-		key := MustSucceed(in.Intern(ctx, "Valve", entries))
-		e := retrieve(ctx, key)
-		Expect(e.Name).To(Equal("Valve"))
-		Expect(e.Entries).To(Equal(entries))
+		interned := MustSucceed(in.Intern(ctx, "Valve", entries))
+		Expect(retrieve(ctx, interned.Key)).To(Equal(interned))
+		Expect(interned.Name).To(Equal("Valve"))
+		Expect(interned.Entries).To(Equal(entries))
 	})
 
 	It("Should share one enumeration between lists in another order with other keys",
@@ -73,6 +74,10 @@ var _ = Describe("Interner", func() {
 				{Key: "a", Value: 0, Name: "Off"},
 			}))
 			Expect(second).To(Equal(first))
+			Expect(second.Entries).To(Equal([]enumeration.Entry{
+				{Key: "off", Value: 0, Name: "Off"},
+				{Key: "on", Value: 1, Name: "On", Color: red},
+			}))
 			Expect(added(ctx)).To(Equal(1))
 		},
 	)
@@ -84,7 +89,7 @@ var _ = Describe("Interner", func() {
 				{Key: "off", Value: 0, Name: "Off"},
 			}))
 			second := MustSucceed(in.Intern(ctx, "Valve", []enumeration.Entry{other}))
-			Expect(second).ToNot(Equal(first))
+			Expect(second.Key).ToNot(Equal(first.Key))
 			Expect(added(ctx)).To(Equal(2))
 		},
 		Entry("in value", enumeration.Entry{Key: "off", Value: 1, Name: "Off"}),
@@ -96,11 +101,76 @@ var _ = Describe("Interner", func() {
 	)
 
 	It("Should keep the first entry of a repeated value", func(ctx SpecContext) {
-		key := MustSucceed(in.Intern(ctx, "Valve", []enumeration.Entry{
+		interned := MustSucceed(in.Intern(ctx, "Valve", []enumeration.Entry{
 			{Key: "off", Value: 0, Name: "Off"},
 			{Key: "closed", Value: 0, Name: "Closed"},
 		}))
-		Expect(retrieve(ctx, key).Entries).
+		Expect(retrieve(ctx, interned.Key).Entries).
 			To(Equal([]enumeration.Entry{{Key: "off", Value: 0, Name: "Off"}}))
+	})
+
+	It(
+		"Should keep no pending enumerations when it creates them",
+		func(ctx SpecContext) {
+			MustSucceed(in.Intern(ctx, "Valve", []enumeration.Entry{
+				{Key: "off", Value: 0, Name: "Off"},
+			}))
+			Expect(in.Pending()).To(BeEmpty())
+		},
+	)
+
+	Describe("Pending", func() {
+		BeforeEach(func() { in = enumeration.NewPendingInterner() })
+
+		It("Should keep each enumeration that it makes and store none",
+			func(ctx SpecContext) {
+				valve := MustSucceed(in.Intern(ctx, "Valve", []enumeration.Entry{
+					{Key: "off", Value: 0, Name: "Off"},
+				}))
+				pump := MustSucceed(in.Intern(ctx, "Pump", []enumeration.Entry{
+					{Key: "on", Value: 1, Name: "On"},
+				}))
+				Expect(valve.Key).ToNot(Equal(pump.Key))
+				Expect(in.Pending()).To(Equal([]enumeration.Enumeration{valve, pump}))
+				Expect(valve).To(Equal(enumeration.Enumeration{
+					Key:     valve.Key,
+					Name:    "Valve",
+					Entries: []enumeration.Entry{{Key: "off", Value: 0, Name: "Off"}},
+				}))
+				Expect(added(ctx)).To(Equal(0))
+			},
+		)
+
+		It("Should keep one enumeration for equal lists", func(ctx SpecContext) {
+			first := MustSucceed(in.Intern(ctx, "Valve", []enumeration.Entry{
+				{Key: "off", Value: 0, Name: "Off"},
+			}))
+			second := MustSucceed(in.Intern(ctx, "Pump", []enumeration.Entry{
+				{Key: "a", Value: 0, Name: "Off"},
+			}))
+			Expect(second).To(Equal(first))
+			Expect(in.Pending()).To(HaveLen(1))
+		})
+
+		It("Should make enumerations that the writer then creates",
+			func(ctx SpecContext) {
+				MustSucceed(in.Intern(ctx, "Valve", []enumeration.Entry{
+					{Key: "off", Value: 0, Name: "Off"},
+				}))
+				pending := in.Pending()
+				Expect(svc.NewWriter(tx).CreateMany(ctx, pending)).To(Succeed())
+				Expect(retrieve(ctx, pending[0].Key)).To(Equal(pending[0]))
+			},
+		)
+
+		It("Should refuse an enumeration that is not valid", func(ctx SpecContext) {
+			Expect(in.Intern(ctx, "", []enumeration.Entry{
+				{Key: "off", Value: 0, Name: "Off"},
+			})).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError("name: required"),
+			))
+			Expect(in.Pending()).To(BeEmpty())
+		})
 	})
 })

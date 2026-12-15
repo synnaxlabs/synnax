@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v1 holds the frozen version 1 format of a view. Migrations read it to upgrade
+// stored views to version 2.
 package v1
 
 import (
@@ -91,6 +93,7 @@ func lift(old v0.View) (View, error) {
 			}
 		}
 		return View{Variant: StatusView{Base: base, Query: q}}, nil
+	default:
+		return View{}, errors.Newf("unsupported type %q", old.Type)
 	}
-	return View{}, errors.Newf("unsupported type %q", old.Type)
 }

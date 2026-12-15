@@ -11,10 +11,11 @@ package pagerduty
 
 import (
 	"context"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
-	"github.com/PagerDuty/go-pagerduty"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
@@ -30,8 +31,8 @@ const AlertTaskType = "pagerduty_alert"
 // validateConfig checks the deploy-time constraints on a task config: a routing key
 // and at least one enabled alert.
 func validateConfig(c TaskConfig) error {
-	v := validate.New("pagerduty.task_config")
-	v.Ternary("routing_key", c.RoutingKey == nil, "required")
+	v := validate.New()
+	v.Ternary("routing_key", c.RoutingKey == nil, "the task has no routing key")
 	var hasEnabled bool
 	for _, a := range c.Alerts {
 		if !a.Disabled {
@@ -75,6 +76,7 @@ func newAlertTask(
 	at.Runner, err = driver.NewRunner(driver.RunnerConfig{
 		DB:              factoryCfg.DB,
 		Status:          factoryCfg.Status,
+		Channel:         factoryCfg.Channel,
 		Instrumentation: factoryCfg.Instrumentation,
 		Task:            t,
 		Open:            at.open,
@@ -98,7 +100,7 @@ func resolveRoutingKey(
 		return "", err
 	}
 	value := string(values[key])
-	v := validate.New("pagerduty.task_config")
+	v := validate.New()
 	v.Ternary("routing_key", len(value) != 32, "must be exactly 32 characters")
 	if err = v.Error(); err != nil {
 		return "", err
@@ -178,27 +180,39 @@ func (t *alertTask) sendStatusEvent(
 	case status.VariantSuccess:
 		t.sendEvent(ctx, t.buildResolveEvent(s.Key), routingKey)
 	case status.VariantLoading, status.VariantDisabled:
+	default:
+		t.factoryCfg.L.Warn(
+			"status has an unknown variant",
+			zap.String("variant", string(s.Variant)),
+		)
 	}
 }
 
 func (t *alertTask) buildTriggerEvent(
 	s status.Status[any],
 	alertCfg Alert,
-) pagerduty.V2Event {
-	summary := s.Message
-	if s.Description != "" {
-		summary += ": " + s.Description
-	}
+) Event {
 	// PagerDuty requires a source, which an unnamed status lacks.
 	source := s.Name
 	if source == "" {
 		source = s.Key
 	}
-	return pagerduty.V2Event{
+	// PagerDuty also requires a summary, which a status with no text lacks.
+	summary := strings.Join(
+		slices.DeleteFunc(
+			[]string{s.Message, s.Description},
+			func(part string) bool { return part == "" },
+		),
+		": ",
+	)
+	if summary == "" {
+		summary = source
+	}
+	return Event{
 		Action:   "trigger",
 		DedupKey: s.Key,
 		Client:   "Synnax",
-		Payload: &pagerduty.V2Payload{
+		Payload: &Payload{
 			Summary:   summary,
 			Source:    source,
 			Severity:  mapSeverity(s.Variant, alertCfg.ErrorsCritical),
@@ -211,8 +225,8 @@ func (t *alertTask) buildTriggerEvent(
 	}
 }
 
-func (t *alertTask) buildResolveEvent(statusKey status.Key) pagerduty.V2Event {
-	return pagerduty.V2Event{Action: "resolve", DedupKey: statusKey}
+func (t *alertTask) buildResolveEvent(statusKey status.Key) Event {
+	return Event{Action: "resolve", DedupKey: statusKey}
 }
 
 func mapSeverity(variant status.Variant, errorsCritical bool) string {
@@ -227,15 +241,17 @@ func mapSeverity(variant status.Variant, errorsCritical bool) string {
 	case status.VariantInfo:
 		return "info"
 	case status.VariantSuccess, status.VariantLoading, status.VariantDisabled:
+		fallthrough
+	default:
+		panic("no PagerDuty severity for variant " + string(variant))
 	}
-	panic("no PagerDuty severity for variant " + string(variant))
 }
 
 // sendEvent sends event with routingKey. A failed send sets an error status on the
 // task that stays until the next start or stop.
 func (t *alertTask) sendEvent(
 	ctx context.Context,
-	event pagerduty.V2Event,
+	event Event,
 	routingKey string,
 ) {
 	// The logs below carry event, which holds no routing key.

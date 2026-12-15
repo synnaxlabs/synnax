@@ -15,17 +15,21 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"reflect"
+	"regexp"
 	"strconv"
 
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
 	device "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions/v0"
 	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
+	control "github.com/synnaxlabs/x/control/versions/v0"
 	"github.com/synnaxlabs/x/errors"
 	payload "github.com/synnaxlabs/x/payload/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/validate"
 	vmsgpack "github.com/vmihailenco/msgpack/v5"
 )
+
+var validatePattern0 = regexp.MustCompile("^(/([^~/]|~[01])*)*$")
 
 // QoS is the MQTT quality of service of a subscription or a publish: level 0, 1, or 2.
 type QoS string
@@ -106,7 +110,7 @@ type ReadField struct {
 	Channel channel.Key `json:"channel" msgpack:"channel"`
 	// Pointer is the JSON Pointer to the value within the payload. An empty pointer
 	// takes the whole payload.
-	Pointer string `json:"pointer" msgpack:"pointer"`
+	Pointer payload.Pointer `json:"pointer" msgpack:"pointer"`
 	// DataType is the data type of the extracted value.
 	DataType telem.DataType `json:"data_type" msgpack:"data_type"`
 	// TimeFormat is the encoding of the JSON value when the target channel holds
@@ -143,10 +147,11 @@ func (r *ReadField) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r ReadField) Validate() error {
-	v := validate.New("ReadField")
+	v := validate.New()
 	if r.TimeFormat != nil {
 		v.Ternaryf("time_format", !r.TimeFormat.IsValid(), "invalid time_format: %v", *r.TimeFormat)
 	}
+	v.Ternary("pointer", !validatePattern0.MatchString(string(r.Pointer)), "Pointer must be empty or a JSON Pointer that starts with / and escapes ~ as ~0 and / as ~1")
 	return v.Error()
 }
 
@@ -200,7 +205,7 @@ func (p *PlainReadEntry) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (p PlainReadEntry) Validate() error {
-	v := validate.New("PlainReadEntry")
+	v := validate.New()
 	v.Ternaryf("qos", !p.Qos.IsValid(), "invalid qos: %v", p.Qos)
 	for i := range p.Fields {
 		v.Exec(func() error { return validate.PathedError(p.Fields[i].Validate(), "fields", strconv.Itoa(i)) })
@@ -324,7 +329,7 @@ func (u ReadEntry) Type() ReadEntryType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u ReadEntry) Validate() error {
-	v := validate.New("ReadEntry")
+	v := validate.New()
 	v.Ternary("type", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case PlainReadEntry:
@@ -371,7 +376,7 @@ type ReadConfig struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r ReadConfig) Validate() error {
-	v := validate.New("ReadConfig")
+	v := validate.New()
 	for i := range r.Entries {
 		v.Exec(func() error { return validate.PathedError(r.Entries[i].Validate(), "entries", strconv.Itoa(i)) })
 	}
@@ -383,7 +388,7 @@ type ChannelField struct {
 	// Pointer is the JSON Pointer where the channel value is placed in the payload. An
 	// empty pointer sends the bare value as the entire payload, in which case the
 	// target may not declare any additional fields.
-	Pointer string `json:"pointer" msgpack:"pointer"`
+	Pointer payload.Pointer `json:"pointer" msgpack:"pointer"`
 	// JSONType is the JSON type the channel value is serialized as.
 	JSONType payload.JSONType `json:"json_type" msgpack:"json_type"`
 	// Channel is the Synnax command channel that triggers the publish.
@@ -428,11 +433,12 @@ func (c *ChannelField) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c ChannelField) Validate() error {
-	v := validate.New("ChannelField")
+	v := validate.New()
 	v.Ternaryf("json_type", !c.JSONType.IsValid(), "invalid json_type: %v", c.JSONType)
 	if c.TimeFormat != nil {
 		v.Ternaryf("time_format", !c.TimeFormat.IsValid(), "invalid time_format: %v", *c.TimeFormat)
 	}
+	v.Ternary("pointer", !validatePattern0.MatchString(string(c.Pointer)), "Pointer must be empty or a JSON Pointer that starts with / and escapes ~ as ~0 and / as ~1")
 	return v.Error()
 }
 
@@ -441,7 +447,15 @@ type BaseWriteField struct {
 	// Key uniquely identifies the field within the target.
 	Key string `json:"key" msgpack:"key"`
 	// Pointer is the JSON Pointer where the value is placed in the payload.
-	Pointer string `json:"pointer" msgpack:"pointer"`
+	Pointer payload.Pointer `json:"pointer" msgpack:"pointer"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (b BaseWriteField) Validate() error {
+	v := validate.New()
+	v.Ternary("pointer", !validatePattern0.MatchString(string(b.Pointer)), "Pointer must be empty or a JSON Pointer that starts with / and escapes ~ as ~0 and / as ~1")
+	return v.Error()
 }
 
 // WriteFieldType is the "type" value that selects a variant of WriteField.
@@ -479,8 +493,9 @@ func (s *StaticWriteField) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s StaticWriteField) Validate() error {
-	v := validate.New("StaticWriteField")
+	v := validate.New()
 	v.Ternaryf("json_type", !s.JSONType.IsValid(), "invalid json_type: %v", s.JSONType)
+	v.Exec(s.BaseWriteField.Validate)
 	return v.Error()
 }
 
@@ -503,11 +518,12 @@ func (g *GeneratedWriteField) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (g GeneratedWriteField) Validate() error {
-	v := validate.New("GeneratedWriteField")
+	v := validate.New()
 	v.Ternaryf("generator", !g.Generator.IsValid(), "invalid generator: %v", g.Generator)
 	if g.TimeFormat != nil {
 		v.Ternaryf("time_format", !g.TimeFormat.IsValid(), "invalid time_format: %v", *g.TimeFormat)
 	}
+	v.Exec(g.BaseWriteField.Validate)
 	return v.Error()
 }
 
@@ -601,7 +617,7 @@ func (u WriteField) Type() WriteFieldType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u WriteField) Validate() error {
-	v := validate.New("WriteField")
+	v := validate.New()
 	v.Ternary("type", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case StaticWriteField:
@@ -686,7 +702,7 @@ func (p *PlainWriteTarget) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (p PlainWriteTarget) Validate() error {
-	v := validate.New("PlainWriteTarget")
+	v := validate.New()
 	v.Ternaryf("qos", !p.Qos.IsValid(), "invalid qos: %v", p.Qos)
 	v.Exec(func() error { return validate.PathedError(p.Channel.Validate(), "channel") })
 	for i := range p.Fields {
@@ -724,7 +740,7 @@ func (s *SparkplugWriteTarget) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s SparkplugWriteTarget) Validate() error {
-	v := validate.New("SparkplugWriteTarget")
+	v := validate.New()
 	v.Ternaryf("tag_type", !s.TagType.IsValid(), "invalid tag_type: %v", s.TagType)
 	return v.Error()
 }
@@ -819,7 +835,7 @@ func (u WriteTarget) Type() WriteTargetType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u WriteTarget) Validate() error {
-	v := validate.New("WriteTarget")
+	v := validate.New()
 	v.Ternary("type", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case PlainWriteTarget:
@@ -868,7 +884,7 @@ type WriteConfig struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (w WriteConfig) Validate() error {
-	v := validate.New("WriteConfig")
+	v := validate.New()
 	for i := range w.Targets {
 		v.Exec(func() error { return validate.PathedError(w.Targets[i].Validate(), "targets", strconv.Itoa(i)) })
 	}
@@ -907,7 +923,7 @@ func (s *ScanConfig) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s ScanConfig) Validate() error {
-	v := validate.New("ScanConfig")
+	v := validate.New()
 	v.Exec(s.ScanConfig.Validate)
 	return v.Error()
 }
@@ -959,7 +975,7 @@ func (e *EdgeTag) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (e EdgeTag) Validate() error {
-	v := validate.New("EdgeTag")
+	v := validate.New()
 	v.Ternaryf("tag_type", !e.TagType.IsValid(), "invalid tag_type: %v", e.TagType)
 	return v.Error()
 }
@@ -976,7 +992,7 @@ type EdgeConfig struct {
 	EdgeNode string `json:"edge_node" msgpack:"edge_node"`
 	// Authority is the control authority, from 0 to 255, of the writes that inbound tag
 	// commands make.
-	Authority uint8 `json:"authority" msgpack:"authority"`
+	Authority control.Authority `json:"authority" msgpack:"authority"`
 	// Tags contains the tags the edge node publishes.
 	Tags []EdgeTag `json:"tags" msgpack:"tags"`
 }
@@ -984,7 +1000,7 @@ type EdgeConfig struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (e EdgeConfig) Validate() error {
-	v := validate.New("EdgeConfig")
+	v := validate.New()
 	for i := range e.Tags {
 		v.Exec(func() error { return validate.PathedError(e.Tags[i].Validate(), "tags", strconv.Itoa(i)) })
 	}

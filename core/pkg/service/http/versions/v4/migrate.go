@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v4 holds the frozen version 4 format of HTTP task configs. Its migration
+// lifts v3 read configs, and the v5 migrations read it.
 package v4
 
 import (

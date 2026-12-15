@@ -12,6 +12,7 @@
 package pagerduty
 
 import (
+	"context"
 	"strconv"
 	"uuid"
 
@@ -31,6 +32,9 @@ func taskConfigReferences() []gorp.Reference[uuid.UUID, TaskConfig] {
 				var targets []status.Key
 				for _, v1 := range e.Alerts {
 					if v1.Status != "" {
+						if targets == nil {
+							targets = make([]status.Key, 0, len(e.Alerts))
+						}
 						targets = append(targets, v1.Status)
 					}
 				}
@@ -51,12 +55,18 @@ func taskConfigReferences() []gorp.Reference[uuid.UUID, TaskConfig] {
 					}
 				}
 			},
-			Retarget: func(e *TaskConfig, to map[status.Key]status.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *TaskConfig,
+				to map[status.Key]status.Key,
+			) error {
 				for i3 := range e.Alerts {
 					if t, ok := to[e.Alerts[i3].Status]; ok {
 						e.Alerts[i3].Status = t
 					}
 				}
+				return nil
 			},
 		}),
 	}

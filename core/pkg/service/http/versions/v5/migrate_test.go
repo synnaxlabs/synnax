@@ -21,6 +21,8 @@ import (
 	v2 "github.com/synnaxlabs/synnax/pkg/service/http/versions/v2"
 	v4 "github.com/synnaxlabs/synnax/pkg/service/http/versions/v4"
 	v5 "github.com/synnaxlabs/synnax/pkg/service/http/versions/v5"
+	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	http "github.com/synnaxlabs/x/http/versions/v0"
 	"github.com/synnaxlabs/x/payload"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
@@ -81,13 +83,15 @@ var _ = Describe("MigrateReadConfig", func() {
 		func(ctx SpecContext) {
 			old := storedConfig()
 			cfg := MustSucceed(v5.MigrateReadConfig(ctx, old))
-			Expect(cfg.Device).To(Equal(old.Device))
+			Expect(cfg.Device).To(HaveValue(Equal(device.TypedKey(old.Device))))
 			Expect(cfg.Rate).To(Equal(old.Rate))
 			Expect(cfg.Endpoints).To(HaveLen(2))
 			ep := cfg.Endpoints[0]
-			Expect(ep.Method).To(Equal(v4.MethodPost))
+			Expect(ep.Method).To(Equal(http.MethodPost))
 			Expect(ep.Path).To(Equal("/values"))
-			Expect(ep.Headers).To(Equal(old.Endpoints[0].Headers))
+			Expect(ep.Headers).To(Equal(
+				[]http.Header{{Name: "Accept", Value: "application/json"}},
+			))
 			Expect(ep.Body).To(Equal(`{"all":true}`))
 			Expect(ep.ICD).To(BeNil())
 			Expect(ep.Messages).To(BeEmpty())
@@ -103,16 +107,27 @@ var _ = Describe("MigrateReadConfig", func() {
 		Expect(cfg.Inline).To(BeNil())
 	})
 
+	It("Should leave the server of a config with no device absent", func(
+		ctx SpecContext,
+	) {
+		read := MustSucceed(v5.MigrateReadConfig(ctx, v4.ReadConfig{Key: uuid.New()}))
+		Expect(read.Device).To(BeNil())
+		write := MustSucceed(
+			v5.MigrateWriteConfig(ctx, v4.WriteConfig{Key: uuid.New()}),
+		)
+		Expect(write.Device).To(BeNil())
+	})
+
 	DescribeTable("Should keep the NaN fill of v4",
 		func(ctx SpecContext, nanFill bool) {
 			old := storedConfig()
-			old.NanFillEnabled = nanFill
+			old.NaNFillEnabled = nanFill
 			old.Endpoints[1].Fields = append(
 				old.Endpoints[1].Fields,
 				v4.ReadField{Key: "o", Optional: true},
 			)
 			cfg := MustSucceed(v5.MigrateReadConfig(ctx, old))
-			Expect(cfg.NanFillEnabled).To(Equal(nanFill))
+			Expect(cfg.NaNFillEnabled).To(Equal(nanFill))
 		},
 		Entry("on", true),
 		Entry("off, with an optional field that has no fill value", false),
@@ -124,9 +139,11 @@ var _ = Describe("MigrateReadEndpoint", func() {
 		old := storedConfig().Endpoints[0]
 		ep := MustSucceed(v5.MigrateReadEndpoint(ctx, old))
 		Expect(ep.Key).To(Equal("ep1"))
-		Expect(ep.Method).To(Equal(v4.MethodPost))
+		Expect(ep.Method).To(Equal(http.MethodPost))
 		Expect(ep.Path).To(Equal("/values"))
-		Expect(ep.Headers).To(Equal(old.Headers))
+		Expect(ep.Headers).To(Equal(
+			[]http.Header{{Name: "Accept", Value: "application/json"}},
+		))
 		Expect(ep.Body).To(Equal(`{"all":true}`))
 		Expect(ep.ICD).To(BeNil())
 		Expect(ep.Messages).To(BeEmpty())
@@ -138,10 +155,10 @@ var _ = Describe("MigrateReadEndpoint", func() {
 		old := storedConfig().Endpoints[0]
 		old.Headers, old.QueryParams = withRefused(old.Headers, old.QueryParams)
 		ep := MustSucceed(v5.MigrateReadEndpoint(ctx, old))
-		Expect(ep.Headers).To(Equal([]v4.Header{
+		Expect(ep.Headers).To(Equal([]http.Header{
 			{Name: "Accept", Value: "application/json"},
 		}))
-		Expect(ep.QueryParams).To(Equal([]v4.QueryParam{
+		Expect(ep.QueryParams).To(Equal([]http.QueryParam{
 			{Parameter: "limit", Value: ""},
 		}))
 		Expect(old.Headers).To(HaveLen(3))
@@ -193,7 +210,7 @@ var _ = Describe("ReadMigration", func() {
 			migrate(ctx, old)
 			migrated := read(ctx, old.Key)
 			Expect(migrated.Inline).To(BeNil())
-			Expect(migrated.NanFillEnabled).To(BeFalse())
+			Expect(migrated.NaNFillEnabled).To(BeFalse())
 			Expect(migrated.Endpoints).To(HaveLen(2))
 			Expect(migrated.Endpoints[0].Path).To(Equal("/values"))
 			b, closer := MustSucceed2(db.Get(v5.StagedFieldsKVKey(old.Key)))
@@ -216,10 +233,10 @@ var _ = Describe("ReadMigration", func() {
 			e.Headers, e.QueryParams = withRefused(e.Headers, e.QueryParams)
 			migrate(ctx, old)
 			ep := read(ctx, old.Key).Endpoints[0]
-			Expect(ep.Headers).To(Equal([]v4.Header{
+			Expect(ep.Headers).To(Equal([]http.Header{
 				{Name: "Accept", Value: "application/json"},
 			}))
-			Expect(ep.QueryParams).To(Equal([]v4.QueryParam{
+			Expect(ep.QueryParams).To(Equal([]http.QueryParam{
 				{Parameter: "limit", Value: ""},
 			}))
 		},
@@ -228,7 +245,8 @@ var _ = Describe("ReadMigration", func() {
 	It("Should stage nothing for a config without endpoints", func(ctx SpecContext) {
 		old := v4.ReadConfig{Key: uuid.New(), Device: "dev"}
 		migrate(ctx, old)
-		Expect(read(ctx, old.Key).Device).To(Equal("dev"))
+		Expect(read(ctx, old.Key).Device).
+			To(HaveValue(Equal(device.TypedKey("dev"))))
 		Expect(db.Get(v5.StagedFieldsKVKey(old.Key))).Error().
 			To(MatchError(query.ErrNotFound))
 	})
@@ -307,12 +325,14 @@ var _ = Describe("MigrateWriteConfig", func() {
 		func(ctx SpecContext) {
 			old := storedWriteConfig()
 			cfg := MustSucceed(v5.MigrateWriteConfig(ctx, old))
-			Expect(cfg.Device).To(Equal(old.Device))
+			Expect(cfg.Device).To(HaveValue(Equal(device.TypedKey(old.Device))))
 			Expect(cfg.Endpoints).To(HaveLen(2))
 			ep := cfg.Endpoints[0]
-			Expect(ep.Method).To(Equal(v4.MethodPut))
+			Expect(ep.Method).To(Equal(http.MethodPut))
 			Expect(ep.Path).To(Equal("/setpoint"))
-			Expect(ep.Headers).To(Equal(old.Endpoints[0].Headers))
+			Expect(ep.Headers).To(Equal(
+				[]http.Header{{Name: "Accept", Value: "application/json"}},
+			))
 			Expect(ep.ICD).To(BeNil())
 			Expect(ep.Message).To(BeNil())
 			Expect(cfg.Endpoints[1].Disabled).To(BeTrue())
@@ -332,9 +352,11 @@ var _ = Describe("MigrateWriteEndpoint", func() {
 			old := storedWriteConfig().Endpoints[0]
 			ep := MustSucceed(v5.MigrateWriteEndpoint(ctx, old))
 			Expect(ep.Key).To(Equal("sp"))
-			Expect(ep.Method).To(Equal(v4.MethodPut))
+			Expect(ep.Method).To(Equal(http.MethodPut))
 			Expect(ep.Path).To(Equal("/setpoint"))
-			Expect(ep.Headers).To(Equal(old.Headers))
+			Expect(ep.Headers).To(Equal(
+				[]http.Header{{Name: "Accept", Value: "application/json"}},
+			))
 			Expect(ep.Disabled).To(BeFalse())
 			Expect(ep.ICD).To(BeNil())
 			Expect(ep.Message).To(BeNil())
@@ -354,10 +376,10 @@ var _ = Describe("MigrateWriteEndpoint", func() {
 		old := storedWriteConfig().Endpoints[0]
 		old.Headers, old.QueryParams = withRefused(old.Headers, old.QueryParams)
 		ep := MustSucceed(v5.MigrateWriteEndpoint(ctx, old))
-		Expect(ep.Headers).To(Equal([]v4.Header{
+		Expect(ep.Headers).To(Equal([]http.Header{
 			{Name: "Accept", Value: "application/json"},
 		}))
-		Expect(ep.QueryParams).To(Equal([]v4.QueryParam{
+		Expect(ep.QueryParams).To(Equal([]http.QueryParam{
 			{Parameter: "limit", Value: ""},
 		}))
 		Expect(old.Headers).To(HaveLen(3))
@@ -425,10 +447,10 @@ var _ = Describe("WriteMigration", func() {
 			e.Headers, e.QueryParams = withRefused(e.Headers, e.QueryParams)
 			migrate(ctx, old)
 			ep := read(ctx, old.Key).Endpoints[0]
-			Expect(ep.Headers).To(Equal([]v4.Header{
+			Expect(ep.Headers).To(Equal([]http.Header{
 				{Name: "Accept", Value: "application/json"},
 			}))
-			Expect(ep.QueryParams).To(Equal([]v4.QueryParam{
+			Expect(ep.QueryParams).To(Equal([]http.QueryParam{
 				{Parameter: "limit", Value: ""},
 			}))
 		},
@@ -493,7 +515,8 @@ var _ = Describe("WriteMigration", func() {
 	It("Should stage nothing for a config without endpoints", func(ctx SpecContext) {
 		old := v4.WriteConfig{Key: uuid.New(), Device: "dev"}
 		migrate(ctx, old)
-		Expect(read(ctx, old.Key).Device).To(Equal("dev"))
+		Expect(read(ctx, old.Key).Device).
+			To(HaveValue(Equal(device.TypedKey("dev"))))
 		Expect(db.Get(v5.StagedWriteFieldsKVKey(old.Key))).Error().
 			To(MatchError(query.ErrNotFound))
 	})

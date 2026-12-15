@@ -3,6 +3,7 @@
   "channels": [
     {
       "channel": 3010,
+      "device": "3673a900-925d-556a-80b4-1b2dd7797949",
       "disabled": false,
       "key": "ch-di-0",
       "line": 1,
@@ -11,6 +12,7 @@
     },
     {
       "channel": 3020,
+      "device": "3673a900-925d-556a-80b4-1b2dd7797949",
       "disabled": true,
       "key": "ch-di-1",
       "line": 3,
@@ -19,7 +21,6 @@
     }
   ],
   "data_saving_disabled": true,
-  "device": "fixture-ni-digital-read-device",
   "sample_rate": 543.5,
   "stream_rate": 54.5
 }

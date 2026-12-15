@@ -15,7 +15,7 @@ from freighter import Empty, UnaryClient
 from synnax import resource
 from synnax.auth.password.actions_gen import Action
 from synnax.auth.password.types_gen import Key, Password
-from synnax.util.send_required import send_required
+from synnax.util import DispatchRequest
 
 
 class _CreateRequest(BaseModel):
@@ -31,12 +31,6 @@ class _RetrieveRequest(BaseModel):
 
 class _RetrieveResponse(BaseModel):
     passwords: list[Password] = []
-
-
-class _DispatchRequest(BaseModel):
-    key: Key
-    dispatch_key: str = ""
-    actions: list[Action]
 
 
 _CREATE_ENDPOINT = "/auth/password/create"
@@ -66,14 +60,13 @@ class Client:
     ) -> None:
         """Gives the subject, or the caller when none is given, its first password.
 
-        :raises AuthError: if another user holds the username.
+        :raises AuthError: if another user or the Core's root user has the username,
+            or the subject already has a password.
         :raises AccessDenied: if the caller may not create and update the subject.
         :raises NotFoundError: if the subject does not exist.
-        :raises ValidationError: if the username or password is empty, or the subject
-            already has a password.
+        :raises ValidationError: if the username or password is empty.
         """
-        send_required(
-            self._client,
+        self._client.send(
             _CREATE_ENDPOINT,
             _CreateRequest(subject=subject, username=username, password=password),
             Empty,
@@ -90,8 +83,7 @@ class Client:
 
         :raises AccessDenied: if the caller may not retrieve another subject.
         """
-        res = send_required(
-            self._client,
+        res = self._client.send(
             _RETRIEVE_ENDPOINT,
             _RetrieveRequest(subjects=subjects or [], usernames=usernames or []),
             _RetrieveResponse,
@@ -108,10 +100,9 @@ class Client:
         :raises NotFoundError: if no password has the key.
         :raises ValidationError: if an action sets an empty username.
         """
-        send_required(
-            self._client,
+        self._client.send(
             _DISPATCH_ENDPOINT,
-            _DispatchRequest(key=key, actions=list(actions)),
+            DispatchRequest[Key, Action](key=key, actions=list(actions)),
             Empty,
         )
         for action in actions:

@@ -16,7 +16,7 @@ import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { type FC, useState } from "react";
 import { describe, expect, it } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { ICD } from "@/platform/icd";
 import { Task } from "@/platform/task";
@@ -39,7 +39,7 @@ const messageOf = (target: mqtt.WriteTarget): ICD.Write.TargetMessage | null =>
         icd: target.icd,
         message: target.message.message,
         path: deep.variant(path.config.targets[target.key], "type", "plain").message,
-        naming: { key: ({ key }) => key, name: ({ name }) => `${name}_cmd` },
+        naming: { address: "t", name: ({ name }) => `${name}_cmd` },
       }
     : null;
 
@@ -133,9 +133,10 @@ describe("ICD.Write.useTree", () => {
   const renderTargets = async (
     topics: string[],
     fields: icd.JSONField[] = [createSetpoint()],
-    bindingsOf: (i: number) => icd.WriteBinding[] = () => ICD.Write.suit([], fields),
+    bindingsOf: (i: number, message: icd.Message) => icd.WriteBinding[] = (_, m) =>
+      ICD.Write.create(m).bindings,
   ) => {
-    const message = {
+    const message: icd.Message = {
       key: uuid.create(),
       name: "Command",
       payload: { format: "json" as const, fields },
@@ -150,7 +151,7 @@ describe("ICD.Write.useTree", () => {
         key: `t${i}`,
         topic,
         icd: ic.key,
-        message: { message: message.key, bindings: bindingsOf(i) },
+        message: { message: message.key, bindings: bindingsOf(i, message) },
       }),
     );
     const draft = await client.tasks.create(
@@ -213,8 +214,8 @@ describe("ICD.Write.useTree", () => {
       field: mode.key,
       value: { type: "float", value: 5 },
     };
-    await renderTargets(["a", "b"], [setpoint, mode], (i) => [
-      ...ICD.Write.suit([], [setpoint]),
+    await renderTargets(["a", "b"], [setpoint, mode], (i, message) => [
+      ...ICD.Write.create(message).bindings,
       ...(i === 0 ? [value] : []),
     ]);
     const [valued, defaulted] = await screen.findAllByRole("treeitem", {
@@ -356,6 +357,27 @@ describe("ICD.Write.useTree", () => {
     });
   });
 
+  it("should bind a copy of a field on each target that sends its message", async () => {
+    const { retrieveTargets, retrieveFields } = await renderTargets(["a", "b"]);
+    const [setpoint] = await screen.findAllByRole("treeitem", { name: /^setpoint/ });
+    fireEvent.contextMenu(setpoint);
+    fireEvent.click(await screen.findByText("Duplicate"));
+    await waitFor(async () => {
+      const fields = await retrieveFields();
+      const targets = await retrieveTargets();
+      expect(targets.map((t) => bindingsOf(t, fields))).toEqual([
+        [
+          ["setpoint", 0],
+          ["setpoint_2", 0],
+        ],
+        [
+          ["setpoint", 0],
+          ["setpoint_2", 0],
+        ],
+      ]);
+    });
+  });
+
   it("should offer no Duplicate on a field at the whole document", async () => {
     const value = icd.jsonFieldZ.parse({ name: "value", pointer: "", type: "float" });
     await renderTargets(["a"], [value]);
@@ -365,7 +387,7 @@ describe("ICD.Write.useTree", () => {
   });
 
   it("should add a field to a target from its menu, and select the field", async () => {
-    await renderTargets(["a", "b"]);
+    const { retrieveTargets, retrieveFields } = await renderTargets(["a", "b"]);
     fireEvent.contextMenu(await screen.findByRole("treeitem", { name: /^Target t1/ }));
     fireEvent.click(await screen.findByText("Add field"));
     // The targets send one message, so the field shows under each.
@@ -374,6 +396,20 @@ describe("ICD.Write.useTree", () => {
       false,
       true,
     ]);
+    await waitFor(async () => {
+      const fields = await retrieveFields();
+      const targets = await retrieveTargets();
+      expect(targets.map((t) => bindingsOf(t, fields))).toEqual([
+        [
+          ["setpoint", 0],
+          ["Field 2", 0],
+        ],
+        [
+          ["setpoint", 0],
+          ["Field 2", 0],
+        ],
+      ]);
+    });
   });
 
   it("should keep a selected target in view when it moves to a new group", async () => {

@@ -57,6 +57,8 @@ export interface CanDrop {
 
 export interface Dropped {
   id: resource.ID;
+  /** The name of the item, as the tree shows it. */
+  name: string;
   /** The tree ancestors of the item, nearest first, ending with the tree root. */
   ancestors: resource.ID[];
 }
@@ -64,6 +66,8 @@ export interface Dropped {
 export interface DropProps {
   client: Synnax;
   destination: Resource;
+  /** The tree ancestors of the destination that the tree shows, nearest first. */
+  ancestors: Resource[];
   items: Dropped[];
 }
 
@@ -108,6 +112,8 @@ export interface Item extends FC<ItemProps> {
   children?: Children;
   canDrop: CanDrop;
   drop?: Drop;
+  /** Returns the handler that moves dropped items into a node of this type. */
+  useDrop: () => Drop | undefined;
   haulItems: HaulItems;
   haulPreview: HaulPreview;
   ContextMenu?: ContextMenu;
@@ -121,10 +127,18 @@ export interface Item extends FC<ItemProps> {
   icon: (resource: Resource) => Icon.ReactElement | undefined;
   /** Renders its children with the handler that a double click on the item runs. */
   OnSelect: FC<OnSelectProps>;
+  /** Whether the item renames its resource in place. */
+  renamable: boolean;
+  /** Renders its children with the handler that renames the resource in place. */
+  OnRename: FC<OnRenameProps>;
 }
 
 export interface OnSelectProps {
   children: (onSelect: (resource: Resource) => void) => ReactNode;
+}
+
+export interface OnRenameProps {
+  children: (onRename: (resource: Resource) => void) => ReactNode;
 }
 
 export interface Items extends Partial<Record<resource.Type, Item>> {}
@@ -159,6 +173,8 @@ const noop = (): void => {};
 export interface CreateItemParams {
   icon?: Icon.ReactElement | ((resource: Resource) => Icon.ReactElement);
   useOnSelect?: () => (resource: Resource) => void;
+  /** Returns the handler that renames in place. Cmd+E in the tree runs it. */
+  useRename?: () => (resource: Resource) => void;
   /** Lists the children of a node of this type. */
   children?: Children;
   /** Whether a node of this type expands. Defaults to whether it lists children. */
@@ -168,6 +184,8 @@ export interface CreateItemParams {
   canDrop?: CanDrop;
   /** Moves dropped items into a node of this type. Required when canDrop can pass. */
   drop?: Drop;
+  /** Returns the drop handler, for a drop that needs a hook, such as a dialog. */
+  useDrop?: () => Drop;
   haulItems?: HaulItems;
   /** The name of the resource type, which the default drag preview shows. */
   typeName?: string;
@@ -182,11 +200,13 @@ export interface CreateItemParams {
 export const createItem = ({
   icon,
   useOnSelect,
+  useRename,
   children,
   hasChildren = children != null,
   folder = false,
   canDrop = () => false,
   drop,
+  useDrop,
   haulItems = () => [],
   typeName,
   haulPreview,
@@ -196,6 +216,7 @@ export const createItem = ({
 }: CreateItemParams): Item => {
   const Row = ContentComp ?? DefaultRow;
   const useSelect = useOnSelect ?? (() => noop);
+  const useOnRename = useRename ?? (() => noop);
   const resolveIcon = (resource: Resource): Icon.ReactElement | undefined =>
     Icon.resolve(typeof icon === "function" ? icon(resource) : icon);
   const facts = typeName == null ? [] : [typeName];
@@ -222,14 +243,21 @@ export const createItem = ({
     const onSelect = useSelect();
     return children(onSelect);
   };
+  const OnRename = ({ children }: OnRenameProps): ReactNode => {
+    const onRename = useOnRename();
+    return children(onRename);
+  };
   const item = Component as Item;
   item.icon = resolveIcon;
   item.OnSelect = OnSelect;
+  item.OnRename = OnRename;
+  item.renamable = useRename != null;
   item.hasChildren = hasChildren;
   item.folder = folder;
   item.children = children;
   item.canDrop = canDrop;
   item.drop = drop;
+  item.useDrop = useDrop ?? (() => drop);
   item.haulItems = haulItems;
   item.haulPreview = haulPreview ?? defaultHaulPreview;
   item.ContextMenu = ContextMenu;

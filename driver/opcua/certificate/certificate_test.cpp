@@ -34,7 +34,7 @@ protected:
 
 /// @brief it should make a certificate with the URI, name, host, and validity.
 TEST_F(CertificateTest, CreateSetsIdentityFields) {
-    const auto before = x::telem::TimeStamp::now() - x::telem::MINUTE;
+    const auto before = x::telem::Timestamp::now() - x::telem::MINUTE;
     const auto id = ASSERT_NIL_P(
         create(URI, "Test Client", "test-host", x::telem::DAY)
     );
@@ -48,6 +48,12 @@ TEST_F(CertificateTest, CreateSetsIdentityFields) {
         x::telem::DAY - x::telem::HOUR * 24
     );
     ASSERT_FALSE(id.private_key.empty());
+}
+
+/// @brief it should make an RSA key of KEY_BITS.
+TEST_F(CertificateTest, CreateKeySize) {
+    ASSERT_EQ(KEY_BITS, 3072);
+    ASSERT_EQ(identity.certificate.key_bits(), 3072);
 }
 
 /// @brief it should give two certificates with the same name different thumbprints.
@@ -94,7 +100,7 @@ TEST_F(CertificateTest, ParseInvalidCertificate) {
 TEST_F(CertificateTest, ParseNoKey) {
     const auto err = Identity::parse(identity.certificate.pem(), "").second;
     ASSERT_MATCHES(err, errors::CLIENT_CERTIFICATE_INVALID);
-    ASSERT_EQ(err.data(), "The client certificate has no private key.");
+    ASSERT_EQ(err.data(), "The certificate has no private key.");
 }
 
 /// @brief it should reject a key that does not match the certificate.

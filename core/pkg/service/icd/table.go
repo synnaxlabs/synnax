@@ -184,7 +184,7 @@ func parseTable(rows [][]string) ([]Message, error) {
 			if m.extended.set {
 				extended = m.extended.value
 			}
-			m.payload.Identifier = &Identifier{Variant: CanIdentifier{
+			m.payload.Identifier = &Identifier{Variant: CANIdentifier{
 				ID:       m.id.value,
 				Extended: extended,
 			}}
@@ -344,6 +344,8 @@ func (t *table) readField(row int, cells []string) (BinaryField, error) {
 		field.Variant = IntegerBinaryField{BinaryBaseField: f}
 	case UnsignedBinaryFieldType:
 		field.Variant = UnsignedBinaryField{BinaryBaseField: f}
+	default:
+		panic(errors.Newf("icd: unknown binary field type %s", kind))
 	}
 	return field, nil
 }

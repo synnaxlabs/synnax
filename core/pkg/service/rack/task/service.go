@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package task stores the config records of the rack status task, which reports the
+// health of a rack.
 package task
 
 import (
@@ -44,7 +46,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements xconfig.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("rack.task.service")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	return v.Error()
 }

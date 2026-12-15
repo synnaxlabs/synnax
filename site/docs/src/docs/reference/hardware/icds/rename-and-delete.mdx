@@ -51,9 +51,10 @@ a redeploy.
 
 ### Rename messages and fields
 
-Open the ICD, select the message, and change its **Name**. To rename a field, change the
-**Name** in its line of the fields table. Tasks refer to messages and fields by key, so
-they continue to read them.
+Open the ICD, select the message, and change its **Name**. You can also right-click the
+message in the list and select **Rename**. To rename a field, change the **Name** in its
+line of the fields table. Tasks refer to messages and fields by key, so they continue to
+read them.
 
 A new field name applies only to channels that a later deploy creates. A channel that
 the field already writes keeps its name. A running task that reads the message shows
@@ -106,7 +107,7 @@ remove a field, click <Icon.Close /> at the end of its line in the fields table.
 A task that reads a removed message shows "Message not found" in place of the message,
 and it does not deploy. Remove that message from the task to deploy it again.
 
-When you open a task, the Console drops the binding of each removed field. After you
-deploy the task again, the channel of that field gets no new data. A task that code
-configures with a binding of a removed field does not deploy, and the error says that
-the field does not exist in the message.
+When you remove a field, Synnax drops its binding from each task that uses the ICD.
+After you deploy the task again, the channel of that field gets no new data. A task that
+code configures with a binding of a removed field does not deploy, and the error says
+that the field does not exist in the message.

@@ -101,20 +101,17 @@ describe("buildQueryString", () => {
   });
 });
 
-describe("base64", () => {
-  test("encodeBase64 - produces unpadded url-safe output", () => {
-    const encoded = url.encodeBase64(JSON.stringify({ is_block: true }));
-    expect(encoded).not.toMatch(/[+/=]/);
+describe("formatAddress", () => {
+  test("should put an IPv6 host in brackets", () => {
+    expect(url.formatAddress("fe80::1", 9090)).toEqual("[fe80::1]:9090");
   });
 
-  test("encodeBase64 / decodeBase64 - round trips", () => {
-    const value = JSON.stringify({ is_block: true, name: "valve ⚡" });
-    expect(url.decodeBase64(url.encodeBase64(value))).toEqual(value);
+  test("should keep the brackets of an IPv6 host that has them", () => {
+    expect(url.formatAddress("[fe80::1]", 9090)).toEqual("[fe80::1]:9090");
   });
 
-  test("encodeBase64 - stable through URI canonicalization", () => {
-    const encoded = url.encodeBase64(JSON.stringify({ is_block: true }));
-    const uri = `arc://block/test#${encoded}`;
-    expect(new globalThis.URL(uri).toString()).toEqual(uri);
+  test("should leave a hostname and an IPv4 host as they are", () => {
+    expect(url.formatAddress("localhost", 9090)).toEqual("localhost:9090");
+    expect(url.formatAddress("127.0.0.1", 9090)).toEqual("127.0.0.1:9090");
   });
 });

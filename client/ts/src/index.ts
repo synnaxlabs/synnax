@@ -9,14 +9,16 @@
 
 import type { access } from "@/access";
 import type { arc } from "@/arc";
-import { channel } from "@/channel";
-import { framer } from "@/framer";
 
 export { access } from "@/access";
 export { actions } from "@/actions";
+export { Channel, Frame } from "@/aliases";
 export { arc } from "@/arc";
 export { auth } from "@/auth";
 export { batch } from "@/batch";
+export { bus } from "@/bus";
+export { calculation } from "@/calculation";
+export { can } from "@/can";
 export { certificate } from "@/certificate";
 export { channel } from "@/channel";
 export {
@@ -29,10 +31,10 @@ export {
 export { color } from "@/color";
 export * from "@/connection";
 export { control } from "@/control";
-export { device } from "@/device";
 export { enumeration } from "@/enumeration";
 export {
   AccessDeniedError,
+  AccountLinkedError,
   APIKeyUnavailableError,
   AuthError,
   ContiguityError,
@@ -40,6 +42,8 @@ export {
   DisconnectedError,
   ExpiredLicenseError,
   ExpiredTokenError,
+  InProgressError,
+  InternalError,
   InvalidCredentialsError,
   InvalidLicenseError,
   InvalidTokenError,
@@ -52,13 +56,18 @@ export {
   MultipleFoundError,
   NotCachedError,
   NotFoundError,
+  PasswordExistsError,
   PathError,
+  PlanChangedError,
+  ProviderLinkedError,
   QueryError,
+  RepeatedUsernameError,
   RouteError,
   SessionEndedError,
   UnauthorizedError,
   UnexpectedError,
   UnsupportedError,
+  UnsupportedRuntimeError,
   ValidationError,
 } from "@/errors";
 export { ethercat } from "@/ethercat";
@@ -67,6 +76,7 @@ export { group } from "@/group";
 export { http } from "@/http";
 export { icd } from "@/icd";
 export { imex } from "@/imex";
+export { impact } from "@/impact";
 export { kafka } from "@/kafka";
 export { label } from "@/label";
 export { labjack } from "@/labjack";
@@ -93,9 +103,11 @@ export { status, type StatusZodObject } from "@/status";
 export { table } from "@/table";
 export { task } from "@/task";
 export { tcp } from "@/tcp";
+export { tls } from "@/tls";
 export { udp } from "@/udp";
 export { user } from "@/user";
 export { view } from "@/view";
+export { websocket } from "@/websocket";
 export {
   type CrudeDataType,
   type CrudeDensity,
@@ -120,8 +132,3 @@ export {
 export type Policy = access.policy.Policy;
 export type Role = access.role.Role;
 export type Param = arc.types.Param;
-export const Channel = channel.Channel;
-export type Channel = channel.Channel;
-export const isCalculated = channel.isCalculated;
-export const Frame = framer.Frame;
-export type Frame = framer.Frame;

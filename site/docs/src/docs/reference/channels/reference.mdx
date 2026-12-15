@@ -28,6 +28,12 @@ it can have, and the errors that channel operations can return.
   [rename the channel](/reference/channels/rename-and-delete#rename-channels).
 </Field.Item>
 
+<Field.Item label="Description" field="description" type="string" default='""'>
+  Free text that says what the channel holds, at most 1,024 characters. A channel search
+  also finds the channel by the words of its description, but a match in the name ranks
+  first. Set it when you create the channel with a client library.
+</Field.Item>
+
 <Field.Item
   label="Data type"
   field={{ py: "data_type", ts: "dataType" }}
@@ -97,6 +103,12 @@ all of these properties after you create the channel.
   Synnax applies the operations in order.
 </Field.Item>
 
+<Field.Item label="Primary input" field="primary" type="channel key">
+  The primary input of the calculation. It must be a channel that the expression reads.
+  By default, Synnax picks it when you save. See [primary
+  input](/reference/channels/calculated#primary-input).
+</Field.Item>
+
 </Field.List>
 
 ### Operation properties
@@ -156,12 +168,15 @@ type of an index channel.
 
 - A name contains only letters, digits, and underscores.
 - A name cannot start with a digit.
-- Each name is unique. Names are case-sensitive, so `tank_pressure` and `Tank_pressure`
-  are two different names.
+- Each name is unique in its group. Two channels in different groups can have the same
+  name. Names are case-sensitive, so `tank_pressure` and `Tank_pressure` are two
+  different names.
 
 An administrator can turn off the first two rules on a Core with the
 [`--disable-channel-name-validation`](/reference/enterprise/cli-reference#flags) flag.
-Then names can have any characters, but each name stays unique.
+Then a name can hold any valid UTF-8 text but a `.`, and each name stays unique in its
+group. The Core stores each name in Unicode Normalization Form C (NFC), so two names
+that differ only in their Unicode form are the same name.
 
 <Divider.Divider x />
 
@@ -171,14 +186,47 @@ Then names can have any characters, but each name stays unique.
 
 <Problem.List>
 
-<Problem.Item message={"channel with name '<name>' already exists"}>
-  <Problem.Cause>Another channel has this name.</Problem.Cause>
-  <Problem.Fix>Select a different name.</Problem.Fix>
+<Problem.Item
+  message={[
+    "a channel named '<name>' already exists in the same group",
+    "a channel named '<name>' already exists at the top level",
+    "a group named '<name>' already exists in the same group",
+    "a group named '<name>' already exists at the top level",
+  ]}
+>
+  <Problem.Cause>
+    Another channel or a group in the same group has this name. The top level counts as
+    one group.
+  </Problem.Cause>
+  <Problem.Fix>
+    Select a different name, or put the channel or the group in another group.
+  </Problem.Fix>
 </Problem.Item>
 
 <Problem.Item message={"channel name '<name>' contains invalid characters"}>
   <Problem.Cause>The name does not follow the [name rules](#name-rules).</Problem.Cause>
   <Problem.Fix>Change the name to follow the name rules.</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"channel name '<name>' cannot hold a '.' or invalid UTF-8"}>
+  <Problem.Cause>
+    Name validation is off, and the name holds a `.` or text that is not valid UTF-8. A
+    `.` separates the groups of a channel path.
+  </Problem.Cause>
+  <Problem.Fix>Remove the `.` or the invalid text from the name.</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item
+  message={
+    "group name '<name>' must hold a visible character, and no '.' or invisible character"
+  }
+>
+  <Problem.Cause>
+    You created or renamed a group, and its name is only spaces, or holds a `.`, an
+    invisible character such as a tab or a zero-width space, or text that is not valid
+    UTF-8. A `.` separates the groups of a channel path.
+  </Problem.Cause>
+  <Problem.Fix>Give the group a name without these characters.</Problem.Fix>
 </Problem.Item>
 
 </Problem.List>
@@ -197,12 +245,12 @@ Then names can have any characters, but each name stays unique.
   <Problem.Fix>Remove the index setting.</Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"index channel with key <key> does not exist"}>
+<Problem.Item message={"index: channel <key> does not exist"}>
   <Problem.Cause>The index does not exist.</Problem.Cause>
   <Problem.Fix>Create the index channel first.</Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"channel <key> is not an index"}>
+<Problem.Item message={'index: channel "<name>": not an index'}>
   <Problem.Cause>
     The index setting points to a channel that is not an index channel.
   </Problem.Cause>

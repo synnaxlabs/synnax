@@ -19,7 +19,7 @@ const TOOLBAR = { x: 400, y: 240 };
  */
 export default async (session: capture.CaptureSession): Promise<void> => {
   const { page } = session;
-  await capture.login(session);
+  await capture.logIn(session);
   await capture.clearPanel(session);
   await session.moveTo({ x: 800, y: 450 });
 

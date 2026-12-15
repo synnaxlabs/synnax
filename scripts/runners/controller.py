@@ -29,7 +29,8 @@ Per-runner channels, written on change:
     <runner>_gh_state      bool on gh_state_time: the last gh_cmd sent
 
 Pool channels (pools.py), int32, written on change. <pool> is one of ubuntu_build,
-ubuntu_test, win_build, win_test, macos_build, and total. On runner_pool_time:
+ubuntu_cpp, ubuntu_test, win_build, win_test, macos_build, and total. On
+runner_pool_time:
 
     runner_<pool>_queued      jobs waiting
     runner_<pool>_busy        runners on a job
@@ -67,17 +68,24 @@ checked against GH_WEBHOOK_SECRET; steps are polled from five running runs per
 cycle, and the queue is rebuilt from the API every 5 minutes. Runner names and labels
 persist in registry.json so a removed runner keeps reporting.
 
-Scaler (scaler.py): starts stopped runners when jobs queue in their pool, deletes the
-GitHub registration of runners idle past --idle-cooldown (1 min) and drains them, and
-once a drained runner is offline, deletes its registration again and stops its instance.
+Scaler (scaler.py): starts stopped runners when jobs queue in their pool, or in a pool
+whose label they carry once that pool's instances are all up, deletes the GitHub
+registration of runners idle past --idle-cooldown (1 min) and drains them, and once a
+drained runner is offline, deletes its registration again and stops its instance.
 An offline runner counts as idle when it is drained or its instance is up longer than
 --boot-grace (4 min). --scale sets the start state (enabled); runner_scaler_cmd switches
-it at runtime, runner_scaler_enabled beats the state, runner_scaler_log carries its log.
+it at runtime, runner_scaler_enabled beats the state, runner_scaler_history stores its
+log on runner_scaler_history_time.
 
-Seats (seats.py): starts a stopped agent or review seat when a job that asks for its
-labels queues, or when such a job waits FULL_AFTER while every up seat is busy, on a
+Reruns (reruns.py): when the instance of a scaled runner stops during its job without
+a stop from the scaler, such as by a spot interruption, reruns the failed jobs of the
+run once it completes, on its first attempt only and never for a merge group run. Logs
+to runner_scaler_history.
+
+Seats (seats.py): starts a stopped agent, review, or issue seat when a job that asks for
+its labels queues, or when such a job waits FULL_AFTER while every up seat is busy, on a
 login it picks (logins.py). The scaler switch holds these starts too, and they log to
-runner_scaler_log.
+runner_scaler_history.
 
 Gate (gate.py): fans global_gh_cmd out to every <runner>_gh_cmd, disconnecting the
 fleet from GitHub without stopping instances. --gh sets the start state (enabled);
@@ -92,9 +100,10 @@ while the last 3 polls all failed), runner_controller_log (every line logged her
 Reads the GH_APP_ID, GH_APP_KEY, GH_WEBHOOK_SECRET, and SYNNAX_PASSWORD secrets (see
 common.secret).
 Needs AWS credentials from the boto3 chain that may DescribeInstances, DescribeVolumes,
-StartInstances and tag the seats, cloudwatch:GetMetricData, ce:GetCostAndUsage,
-ce:GetCostForecast, pricing:GetProducts, ssm:GetParameter on /runners/*,
-iam:GetRole on the seat role, and list and tag the logins in Secrets Manager.
+DescribeSpotPriceHistory, StartInstances and tag the seats, cloudwatch:GetMetricData,
+ce:GetCostAndUsage, ce:GetCostForecast, pricing:GetProducts, ssm:GetParameter on
+/runners/*, iam:GetRole on the seat role, and list and tag the logins in Secrets
+Manager.
 """
 
 import argparse
@@ -144,16 +153,25 @@ from log import Log
 from logins import SEAT_ROLE, Logins
 from pools import (
     POOL_INDEX,
+    POOLS,
     WAIT_INDEX,
     PoolReport,
     count_channels,
     pool_counts,
+    pool_of,
     pool_waits,
     wait_channels,
 )
 from publisher import Publisher, on_change
 from registry import RunnerRegistry
-from scaler import SCALER_CMD, SCALER_ENABLED, SCALER_LOG, Scaler
+from reruns import STATE_FILE as RERUNS_FILE, Reruns
+from scaler import (
+    SCALER_CMD,
+    SCALER_ENABLED,
+    SCALER_ENABLED_INDEX,
+    SCALER_LOG,
+    Scaler,
+)
 from seats import FULL_AFTER, Seats
 from subscription import Subscription
 from uptime import Uptime
@@ -176,6 +194,19 @@ def resolve(futures: list[Future]) -> list:
     while not all(f.done() for f in futures):
         futures_wait(futures, timeout=0.25)
     return [f.result() for f in futures]
+
+
+def scaled_states(
+    runners: set[str], *, labels: dict[str, set[str]], found: dict[str, dict]
+) -> dict[str, str]:
+    """The EC2 state of the instance of each runner in a pool the scaler scales."""
+    states: dict[str, str] = {}
+    for r in runners:
+        pool = pool_of(labels.get(r, set()))
+        iid = instance_for(r, found=found)
+        if pool is not None and POOLS[pool].scaled and iid is not None:
+            states[r] = found[iid]["state"]
+    return states
 
 
 def fleet_status(
@@ -213,6 +244,7 @@ class Controller:
         gate: Gate,
         log: Log,
         webhook: Webhook,
+        reruns: Reruns,
     ) -> None:
         self.channels = channels
         self.github = github
@@ -225,6 +257,7 @@ class Controller:
         self.gate = gate
         self.log = log
         self.webhook = webhook
+        self.reruns = reruns
         self.pool = ThreadPoolExecutor(8)
         self.gh_index = channels.index(GH_INDEX)
         self.ec2_index = channels.index(EC2_INDEX)
@@ -263,6 +296,8 @@ class Controller:
         )
 
     def cycle(self, timer: sy.Timer) -> None:
+        # An instance the read finds running still ran at the start of the read.
+        found_at = sy.TimeStamp.now()
         (listed, labels), found = self.fetch()
         self.runners.add(labels)
         labels = self.runners.labels()
@@ -317,6 +352,13 @@ class Controller:
         )
         self.start_seats(found)
         now = sy.TimeStamp.now()
+        self.reruns.step(
+            cut=self.jobs.cut_short(now),
+            states=scaled_states(self.known, labels=labels, found=found),
+            found_at=found_at,
+            commanded=self.scaler.commander.commanded,
+            now=now,
+        )
         self.pool_report.step(
             ready=self.jobs.ready,
             counts=pool_counts(
@@ -499,7 +541,9 @@ def main() -> None:
         log=Log(client=client, channels=channels, channel=GATE_LOG),
         enabled=args.gh == "enabled",
     )
-    scaler_log = Log(client=client, channels=channels, channel=SCALER_LOG)
+    scaler_log = Log(
+        client=client, channels=channels, channel=SCALER_LOG, persisted=True
+    )
     scaler = Scaler(
         client=client,
         cooldown=args.idle_cooldown,
@@ -517,6 +561,7 @@ def main() -> None:
                 channels=channels,
                 name=SCALER_ENABLED,
                 value=lambda: scaler.enabled,
+                index=SCALER_ENABLED_INDEX,
             ),
             "scaler",
         ),
@@ -565,6 +610,7 @@ def main() -> None:
         gate=gate,
         log=log,
         webhook=webhook,
+        reruns=Reruns(github=github, log=scaler_log, path=RERUNS_FILE),
     )
     try:
         while True:

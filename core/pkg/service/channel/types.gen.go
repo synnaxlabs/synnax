@@ -13,10 +13,9 @@ package channel
 
 import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel/versions"
-	"github.com/synnaxlabs/synnax/pkg/service/group"
-	"github.com/synnaxlabs/synnax/pkg/service/node"
-	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/validate"
+	"strconv"
 )
 
 // Key is a unique identifier for a channel in the Synnax database. Composed of a node
@@ -33,58 +32,140 @@ type LocalKey = versions.LocalKey
 // unique across channels.
 type Name = versions.Name
 
-// OperationType is the type of aggregation operation to apply to channel data over
-// time.
-type OperationType = versions.OperationType
-
-const (
-	// OperationTypeMin keeps the lowest sample since the last reset.
-	OperationTypeMin OperationType = versions.OperationTypeMin
-	// OperationTypeMax keeps the highest sample since the last reset.
-	OperationTypeMax OperationType = versions.OperationTypeMax
-	// OperationTypeAvg keeps the mean of the samples since the last reset.
-	OperationTypeAvg OperationType = versions.OperationTypeAvg
-	// OperationTypeNone applies no aggregation.
-	OperationTypeNone OperationType = versions.OperationTypeNone
-	// OperationTypeDerivative computes the rate of change of the samples.
-	OperationTypeDerivative OperationType = versions.OperationTypeDerivative
-)
-
-// Operation defines an aggregation operation applied to channel data. Operations
-// calculate min, max, average, or derivative values over a time duration or triggered
-// by a reset channel.
-type Operation = versions.Operation
+// Tombstone keeps the path of a deleted channel that a display still holds, so a
+// channel made at the path later can take its place.
+type Tombstone = versions.Tombstone
 
 // Channel is an internal representation of a channel containing all storage and
 // cluster-routing metadata. This type is used internally by the server; clients should
 // use APIChannel instead.
 type Channel = versions.Channel
 
+// CommandStatePair is the pair of channels that writes to one port.
+type CommandStatePair = versions.CommandStatePair
+
 // Where is a filter that selects channels.
-type Where struct {
-	// And matches when every child matches.
-	And []Where `json:"and,omitzero" msgpack:"and,omitempty"`
-	// Or matches when any child matches.
-	Or []Where `json:"or,omitzero" msgpack:"or,omitempty"`
-	// Not matches when the child does not match.
-	Not *Where `json:"not,omitzero" msgpack:"not,omitempty"`
-	// Key selects by key.
-	Key *filter.Set[Key] `json:"key,omitzero" msgpack:"key,omitempty"`
-	// Name selects by name.
-	Name *filter.String `json:"name,omitzero" msgpack:"name,omitempty"`
-	// Leaseholder selects by leaseholder.
-	Leaseholder *filter.Set[node.Key] `json:"leaseholder,omitzero" msgpack:"leaseholder,omitempty"`
-	// DataType selects by data_type.
-	DataType *filter.Set[telem.DataType] `json:"data_type,omitzero" msgpack:"data_type,omitempty"`
-	// IsIndex selects by is_index.
-	IsIndex *filter.Bool `json:"is_index,omitzero" msgpack:"is_index,omitempty"`
-	// Internal selects by internal.
-	Internal *filter.Bool `json:"internal,omitzero" msgpack:"internal,omitempty"`
-	// Virtual matches virtual channels that are not calculated, or every other channel
-	// when false.
-	Virtual *bool `json:"virtual,omitzero" msgpack:"virtual,omitempty"`
-	// Groups matches the channels in any of the given groups.
-	Groups []group.Key `json:"groups,omitzero" msgpack:"groups,omitempty"`
-	// Grouped matches the channels in a group, or in no group when false.
-	Grouped *bool `json:"grouped,omitzero" msgpack:"grouped,omitempty"`
+type Where = versions.Where
+
+// PendingDrop is a channel delete whose storage drop has not finished. The delete saves
+// it in the transaction that removes the records, and the drop clears it once the
+// storage is gone. Each start drops the storage of every pending drop left, then clears
+// it.
+type PendingDrop = versions.PendingDrop
+
+// OperationType is the type of aggregation operation to apply to channel data over
+// time.
+type OperationType string
+
+const (
+	// OperationTypeMin keeps the lowest sample since the last reset.
+	OperationTypeMin OperationType = "min"
+	// OperationTypeMax keeps the highest sample since the last reset.
+	OperationTypeMax OperationType = "max"
+	// OperationTypeAvg keeps the mean of the samples since the last reset.
+	OperationTypeAvg OperationType = "avg"
+	// OperationTypeNone applies no aggregation.
+	OperationTypeNone OperationType = "none"
+	// OperationTypeDerivative computes the rate of change of the samples.
+	OperationTypeDerivative OperationType = "derivative"
+)
+
+// IsValid reports whether o is one of the defined OperationType
+// values.
+func (o OperationType) IsValid() bool {
+	switch o {
+	case OperationTypeMin, OperationTypeMax, OperationTypeAvg, OperationTypeNone, OperationTypeDerivative:
+		return true
+	default:
+		return false
+	}
+}
+
+// Operation defines an aggregation operation applied to channel data. Operations
+// calculate min, max, average, or derivative values over a time duration or triggered
+// by a reset channel.
+type Operation struct {
+	// Type is the aggregation operation type: min, max, avg, derivative, or none.
+	Type OperationType `json:"type" msgpack:"type"`
+	// ResetChannel is the key of a channel that resets the aggregation when it receives
+	// a sample. If 0, no reset channel is used.
+	ResetChannel Key `json:"reset_channel" msgpack:"reset_channel"`
+	// Duration is the interval at which the aggregation resets. If 0, the aggregation
+	// is not reset on a timer.
+	Duration telem.TimeSpan `json:"duration" msgpack:"duration"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (o Operation) Validate() error {
+	v := validate.New()
+	v.Ternaryf("type", !o.Type.IsValid(), "invalid type: %v", o.Type)
+	return v.Error()
+}
+
+// Created is a channel that a create action carries. It holds no field that a retrieve
+// hides, so its expression and operations are empty.
+type Created struct {
+	Channel
+	// Expression is empty. A set after the create carries the expression to each
+	// subject who reads the calculation that writes the channel.
+	Expression string `json:"expression" msgpack:"expression"`
+	// Operations are empty. A set after the create carries them, as the expression.
+	Operations []Operation `json:"operations" msgpack:"operations"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (c Created) Validate() error {
+	v := validate.New()
+	v.Exec(c.Channel.Validate)
+	for i := range c.Operations {
+		v.Exec(func() error { return validate.PathedError(c.Operations[i].Validate(), "operations", strconv.Itoa(i)) })
+	}
+	return v.Error()
+}
+
+// Direction is how a record uses a channel.
+type Direction string
+
+const (
+	// DirectionRead is a record that reads the channel.
+	DirectionRead Direction = "read"
+	// DirectionWrite is a record that writes the channel.
+	DirectionWrite Direction = "write"
+)
+
+// IsValid reports whether d is one of the defined Direction
+// values.
+func (d Direction) IsValid() bool {
+	switch d {
+	case DirectionRead, DirectionWrite:
+		return true
+	default:
+		return false
+	}
+}
+
+// Tag returns the Tag of a generated reference whose holder uses its targets as d says,
+// or 0 when d is not valid.
+func (d Direction) Tag() uint8 {
+	switch d {
+	case DirectionRead:
+		return 1
+	case DirectionWrite:
+		return 2
+	}
+	return 0
+}
+
+// DirectionOfTag returns the Direction whose Tag is tag, and false when no value has
+// it.
+func DirectionOfTag(tag uint8) (d Direction, ok bool) {
+	switch tag {
+	case 1:
+		return DirectionRead, true
+	case 2:
+		return DirectionWrite, true
+	}
+	return d, false
 }

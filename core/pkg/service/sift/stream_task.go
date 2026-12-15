@@ -53,10 +53,10 @@ type ProgressStatus = status.Status[StreamDetails]
 func ProgressKey(key task.Key) status.Key { return streamKeyPrefix + key.String() }
 
 func validateStreamConfig(c StreamConfig) error {
-	v := validate.New("sift.stream_config")
-	v.NotEmptyString("device", c.Device)
-	v.NotEmptyString("asset", c.Asset)
-	v.NotEmptySlice("channels", c.Channels)
+	v := validate.New()
+	v.Ternary("device", c.Device == nil, "the task has no Sift environment")
+	v.Ternary("asset", c.Asset == "", "the task has no asset")
+	v.Ternary("channels", len(c.Channels) == 0, "the task sends no channels")
 	return v.Error()
 }
 
@@ -80,6 +80,7 @@ func newStreamTask(
 	st.Runner, err = driver.NewRunner(driver.RunnerConfig{
 		DB:              factoryCfg.DB,
 		Status:          factoryCfg.Status,
+		Channel:         factoryCfg.Channel,
 		Instrumentation: factoryCfg.Instrumentation,
 		Task:            t,
 		Open:            st.open,
@@ -93,7 +94,7 @@ func newStreamTask(
 func (t *streamTask) open(ctx context.Context) (func(context.Context) error, error) {
 	// Data written once the task reports that it started must reach Sift.
 	start := telem.Now()
-	props, err := t.retrieveProperties(ctx)
+	env, err := retrieveEnvironment(ctx, t.factoryCfg, *t.cfg.Device, t.task.Rack)
 	if err != nil {
 		return nil, err
 	}
@@ -101,7 +102,7 @@ func (t *streamTask) open(ctx context.Context) (func(context.Context) error, err
 	if err != nil {
 		return nil, err
 	}
-	conn, err := connect(ctx, t.factoryCfg.Secret, t.factoryCfg.DB, props)
+	conn, err := connect(ctx, t.factoryCfg, env)
 	if err != nil {
 		return nil, err
 	}
@@ -113,7 +114,7 @@ func (t *streamTask) open(ctx context.Context) (func(context.Context) error, err
 	h := &health{task: t}
 	runs := &runSync{
 		task:     t,
-		uri:      props.URI,
+		uri:      address(env),
 		progress: p,
 		health:   h,
 		wake:     make(chan struct{}, 1),
@@ -158,6 +159,7 @@ func (t *streamTask) newEngine(
 		Asset:              t.cfg.Asset,
 		Keys:               t.cfg.Channels,
 		CheckpointInterval: t.factoryCfg.CheckpointInterval,
+		Retry:              t.factoryCfg.Retry,
 		OnCheckpoint: func(ctx context.Context, cp ingest.Checkpoint) error {
 			if runs.progress.advance(ctx, cp) {
 				runs.health.setSend(ctx, nil)
@@ -170,21 +172,6 @@ func (t *streamTask) newEngine(
 			runs.health.setRun(ctx, err.Error())
 		},
 	})
-}
-
-// retrieveProperties returns the properties of the device of the task, which must be
-// on the rack of the task.
-func (t *streamTask) retrieveProperties(ctx context.Context) (Properties, error) {
-	dev, err := retrieveDevice(ctx, t.factoryCfg, t.cfg.Device)
-	if err != nil {
-		return Properties{}, err
-	}
-	if dev.Rack != t.task.Rack {
-		return Properties{}, validate.Errorf(
-			"device %s belongs to another rack", dev.Name,
-		)
-	}
-	return decodeProperties(dev)
 }
 
 // stream sends the channels of the task to Sift from the positions in from, and syncs
@@ -250,7 +237,7 @@ type progress struct {
 	// sent is the time before which Sift has every sample of the task.
 	sent telem.TimeStamp
 	// samples counts the values Sift confirmed since the task started.
-	samples int64
+	samples uint64
 }
 
 // from returns the saved positions of the task, and the channels that are behind them.
@@ -452,6 +439,7 @@ func (r *runSync) sync(ctx context.Context) (err error) {
 	if err != nil {
 		return err
 	}
+	r.forgetDeleted(labeled, unlabeled)
 	if err = r.putLabeled(ctx, ranges, changed, start, sent, since); err != nil {
 		return err
 	}
@@ -522,6 +510,23 @@ func (r *runSync) retrieveUnlabeled(
 		return nil, err
 	}
 	return unlabeled, nil
+}
+
+// forgetDeleted drops the rejection of each range that is neither labeled nor
+// unlabeled, as it was deleted. A range delete dispatches no action, so no change
+// clears the rejection.
+func (r *runSync) forgetDeleted(
+	labeled set.Set[ranger.Key],
+	unlabeled []ranger.Range,
+) {
+	for key := range r.rejected {
+		if !labeled.Contains(key) && !slices.ContainsFunc(
+			unlabeled,
+			func(rng ranger.Range) bool { return rng.Key == key },
+		) {
+			delete(r.rejected, key)
+		}
+	}
 }
 
 // putLabeled sets the run of each labeled range whose data Sift has.

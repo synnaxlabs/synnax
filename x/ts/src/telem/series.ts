@@ -7,49 +7,24 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { z } from "zod";
+import * as z from "zod";
 
 import { array } from "@/array";
 import { binary } from "@/binary";
 import { caseconv } from "@/caseconv";
+import type { destructor } from "@/destructor";
 import { id } from "@/id";
 import { math } from "@/math";
 import type { numeric } from "@/numeric";
 import { primitive } from "@/primitive";
 import { bounds } from "@/spatial";
 import { strings } from "@/strings";
-import {
-  type GLBufferController,
-  type GLBufferUsage,
-  glBufferUsageZ,
-} from "@/telem/gl";
-import {
-  type CrudeDataType,
-  type CrudeTimeStamp,
-  DataType,
-  type NumberArray,
-  Size,
-  type TelemValue,
-  TimeRange,
-  TimeSpan,
-  TimeStamp,
-  type TypedArray,
-} from "@/telem/telem";
+import { type CrudeDataType, DataType } from "@/telem/dataType";
+import { Size } from "@/telem/size";
+import { type CrudeTimeStamp, TimeRange, TimeSpan, TimeStamp } from "@/telem/time";
+import type { TypedArray } from "@/telem/typedArray";
+import type { TelemValue } from "@/telem/value";
 import { uuid } from "@/uuid";
-
-interface GL {
-  control: GLBufferController | null;
-  buffer: WebGLBuffer | null;
-  /** The generation of the controller's context that made the buffer. */
-  generation: number;
-  prevBuffer: number;
-  bufferUsage: GLBufferUsage;
-  /** The float32 copy of a bigint series, relative to offset. */
-  copy: Float32Array<ArrayBuffer> | null;
-  /** The number of samples converted into copy. */
-  copied: number;
-  offset: numeric.Value | null;
-}
 
 /** A condensed set of information describing the layout of a series. */
 export interface SeriesDigest {
@@ -70,9 +45,9 @@ interface BaseSeriesParams {
   dataType?: CrudeDataType;
   timeRange?: TimeRange;
   sampleOffset?: numeric.Value;
-  glBufferUsage?: GLBufferUsage;
   alignment?: bigint;
   alignmentMultiple?: bigint;
+  clock?: number;
   key?: string;
 }
 
@@ -117,6 +92,8 @@ const nullArrayZ = z
 
 const UINT32_SIZE = 4;
 
+const decoder = new TextDecoder();
+
 type JSType = "string" | "number" | "bigint" | "boolean";
 
 const checkAsType = (jsType: JSType, dataType: DataType) => {
@@ -146,10 +123,7 @@ export class Series<T extends TelemValue = TelemValue> {
    * generated.
    */
   key: string;
-  /**
-   * A discriminator used for identifying instances of the series class even
-   * when bundlers mangle the class name.
-   */
+  /** Identifies series instances even when bundlers mangle the class name. */
   discriminator: string = SERIES_DISCRIMINATOR;
   /** The data type of the series. */
   readonly dataType: DataType;
@@ -159,8 +133,6 @@ export class Series<T extends TelemValue = TelemValue> {
    * the relative range of actual values.
    */
   sampleOffset: numeric.Value;
-  /** Stores information about the buffer state of this array into a WebGL buffer. */
-  private readonly gl: GL;
   /** The underlying data. A typed array always matches the data type. */
   private readonly _data: ArrayBuffer | TypedArray;
   /** The time range occupied by the series' data. */
@@ -176,9 +148,9 @@ export class Series<T extends TelemValue = TelemValue> {
    * i.e. decimation or averaging.
    */
   readonly alignmentMultiple: bigint = 1n;
-  /** A cached minimum value. */
+  /** The key of the clock that timed the samples. Zero means no clock. */
+  readonly clock: number = 0;
   private cachedMin?: numeric.Value;
-  /** A cached maximum value. */
   private cachedMax?: numeric.Value;
   /** Cached per-block minimums for boundsFor. Blocks are append-only. */
   private blockMins?: number[];
@@ -187,15 +159,16 @@ export class Series<T extends TelemValue = TelemValue> {
   /** Cached index ranges of non-finite samples, scanned up to nonFiniteScanned. */
   private nonFinite?: bounds.Bounds[];
   private nonFiniteScanned: number = 0;
-  /** The write position of the buffer. */
   private writePos: number = FULL_BUFFER;
   /** Tracks the number of entities currently using this array. */
   private _refCount: number = 0;
+  /** Called once when the last reference is released. */
+  private releaseHandlers?: Set<() => void>;
   /** Caches the length of the array for variable length data types. */
   private cachedLength?: number;
   /** Caches the indexes of the array for variable length data types. */
   private _cachedIndexes?: number[];
-  /** Caches the full typed-array view for ArrayBuffer-backed series. */
+  /** Caches the full typed-array view of the backing store. */
   private cachedUnderlyingView?: TypedArray;
   /** Caches the partial view returned by data while the series is filling. */
   private cachedDataView?: TypedArray;
@@ -206,15 +179,13 @@ export class Series<T extends TelemValue = TelemValue> {
   /** The write position cachedAlignmentBounds was built at. */
   private cachedAlignmentBoundsWritePos: number = FULL_BUFFER;
 
-  /**
-   * A zod schema that can be used to validate that a particular value
-   * can be constructed into a series.
-   */
+  /** Validates a value that the Series constructor accepts. */
   static readonly crudeZ = z.object({
     timeRange: TimeRange.z.optional(),
     dataType: DataType.z,
     alignment: z.coerce.bigint().optional(),
     alignmentMultiple: z.coerce.bigint().optional(),
+    clock: z.number().optional(),
     data: z
       .union([
         stringArrayZ,
@@ -223,7 +194,6 @@ export class Series<T extends TelemValue = TelemValue> {
         z.instanceof(Uint8Array).transform((b) => b.slice().buffer),
       ])
       .default(() => new Uint8Array().buffer),
-    glBufferUsage: glBufferUsageZ.default("static").optional(),
   });
 
   /** Validates and constructs a series from its crude representation. */
@@ -241,6 +211,8 @@ export class Series<T extends TelemValue = TelemValue> {
    * for an ArrayBuffer and for an empty JS array.
    * @throws RangeError when an ArrayBuffer's byte length is not a multiple of the
    * data type's density.
+   * @throws TypeError when the data type is UUID and a string sample is not a valid
+   * UUID.
    */
   constructor(props: SeriesParams | CrudeSeries) {
     if (isCrudeSeries(props)) props = { data: props };
@@ -249,9 +221,9 @@ export class Series<T extends TelemValue = TelemValue> {
       dataType,
       timeRange,
       sampleOffset = 0,
-      glBufferUsage = "static",
       alignment = 0n,
       alignmentMultiple = 1n,
+      clock = 0,
       key = id.create(),
       data,
     } = props;
@@ -260,11 +232,11 @@ export class Series<T extends TelemValue = TelemValue> {
       this.key = data_.key;
       this.dataType = data_.dataType;
       this.sampleOffset = data_.sampleOffset;
-      this.gl = data_.gl;
       this._data = data_._data;
       this.timeRange = data_.timeRange;
       this.alignment = data_.alignment;
       this.alignmentMultiple = data_.alignmentMultiple;
+      this.clock = data_.clock;
       this.cachedMin = data_.cachedMin;
       this.cachedMax = data_.cachedMax;
       this.writePos = data_.writePos;
@@ -313,7 +285,13 @@ export class Series<T extends TelemValue = TelemValue> {
           `cannot construct a ${this.dataType.toString()} Series from ${data.byteLength} bytes: the byte length is not a multiple of the density ${density}`,
         );
       this._data = data;
-    } else if (data instanceof this.dataType.Array) this._data = data;
+    } else if (data instanceof this.dataType.Array)
+      // Variable-length readers scan the buffer from byte zero. A Node Buffer's slice
+      // is a view, so the copy slices a plain Uint8Array.
+      this._data =
+        this.dataType.isVariable && data.byteOffset > 0
+          ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength).slice()
+          : data;
     else if (isArray && data.length === 0)
       this._data = new this.dataType.Array([]).buffer;
     else {
@@ -322,13 +300,15 @@ export class Series<T extends TelemValue = TelemValue> {
         : isArray
           ? data
           : Array.from<number | bigint>(data);
-      const first = data_[0];
+      let first = data_[0];
       if (
         first instanceof TimeStamp ||
         first instanceof Date ||
         first instanceof TimeSpan
-      )
+      ) {
         data_ = data_.map((v) => new TimeStamp(v as CrudeTimeStamp).valueOf());
+        first = data_[0];
+      }
       if (this.dataType.equals(DataType.STRING)) {
         this.cachedLength = data_.length;
         const encoded = (data_ as string[]).map((s) => new TextEncoder().encode(s));
@@ -367,6 +347,12 @@ export class Series<T extends TelemValue = TelemValue> {
           offset += e.byteLength;
         }
         this._data = buf;
+      } else if (this.dataType.equals(DataType.UUID) && typeof first === "string") {
+        const density = this.dataType.density.valueOf();
+        const bytes = new Uint8Array(data_.length * density);
+        for (let i = 0; i < data_.length; i++)
+          bytes.set(uuid.toBytes(data_[i] as string), i * density);
+        this._data = bytes.buffer;
       } else if (this.dataType.equals(DataType.BOOLEAN)) {
         const bytes = new Uint8Array(data_.length);
         for (let i = 0; i < data_.length; i++) bytes[i] = data_[i] ? 1 : 0;
@@ -385,18 +371,9 @@ export class Series<T extends TelemValue = TelemValue> {
     this.key = key;
     this.alignment = alignment;
     this.alignmentMultiple = alignmentMultiple;
+    this.clock = clock;
     this.sampleOffset = sampleOffset ?? 0;
     this.timeRange = timeRange ?? TimeRange.ZERO;
-    this.gl = {
-      control: null,
-      buffer: null,
-      generation: 0,
-      prevBuffer: 0,
-      bufferUsage: glBufferUsage,
-      copy: null,
-      copied: 0,
-      offset: null,
-    };
   }
 
   /**
@@ -424,28 +401,36 @@ export class Series<T extends TelemValue = TelemValue> {
     return this._refCount;
   }
 
-  /**
-   * Acquires a reference to this series, optionally buffering its data into the
-   * specified buffer controller. This method is useful for managing the life span of
-   * series buffered to the GPU.
-   */
-  acquire(gl?: GLBufferController): void {
+  /** Acquires a reference to this series. */
+  acquire(): void {
     this._refCount++;
-    if (gl != null) this.updateGLBuffer(gl);
   }
 
   /**
    * Releases a reference to this series. When the reference count reaches 0, the series
-   * drops its GPU buffer and the float32 copy behind glData.
+   * calls each handler given to {@link onRelease}.
    */
   release(): void {
     this._refCount--;
     if (this.refCount === 0) {
-      if (this.gl.control != null) this.maybeGarbageCollectGLBuffer(this.gl.control);
-      this.gl.copy = null;
-      this.gl.copied = 0;
+      const handlers = this.releaseHandlers;
+      this.releaseHandlers = undefined;
+      handlers?.forEach((f) => f());
     } else if (this.refCount < 0)
       console.warn("cannot release a series with a negative reference count");
+  }
+
+  /**
+   * Calls f once, when the next release drops the reference count to 0. Use it to free
+   * resources made for the series, such as a GPU buffer.
+   * @returns a function that stops the call.
+   */
+  onRelease(f: () => void): destructor.Destructor {
+    this.releaseHandlers ??= new Set();
+    this.releaseHandlers.add(f);
+    return () => {
+      this.releaseHandlers?.delete(f);
+    };
   }
 
   /**
@@ -467,12 +452,14 @@ export class Series<T extends TelemValue = TelemValue> {
     const otherBuf = other.buffer;
     const otherByteLen = other.byteLength.valueOf();
     const view = new DataView(otherBuf);
+    const indexes = this.variableIndexes;
     let offset = 0;
     let samplesWritten = 0;
     while (offset + UINT32_SIZE <= otherByteLen) {
       const sampleLen = view.getUint32(offset, true);
       const recordSize = UINT32_SIZE + sampleLen;
       if (offset + recordSize > available) break;
+      indexes.push(this.writePos + offset + UINT32_SIZE);
       offset += recordSize;
       samplesWritten++;
     }
@@ -480,8 +467,7 @@ export class Series<T extends TelemValue = TelemValue> {
     const toWrite = other.subBytes(0, offset);
     this.writeToUnderlyingData(toWrite);
     this.writePos += offset;
-    this.cachedLength = (this.cachedLength ?? 0) + samplesWritten;
-    this._cachedIndexes = undefined;
+    this.cachedLength = indexes.length;
     return samplesWritten;
   }
 
@@ -505,30 +491,27 @@ export class Series<T extends TelemValue = TelemValue> {
 
   /** @returns the underlying buffer backing this array. */
   get buffer(): ArrayBuffer {
-    if (isArrayBuffer(this._data)) return this._data;
-    return this._data.buffer;
+    return this.underlyingData.buffer;
   }
 
   // The backing store and data type never change after construction, so the view is
-  // cached.
+  // cached. The check of the store's tag allocates a string, so it runs only here.
   private get underlyingData(): TypedArray {
-    if (!isArrayBuffer(this._data)) return this._data;
-    return (this.cachedUnderlyingView ??= new this.dataType.Array(this._data));
+    return (this.cachedUnderlyingView ??= isArrayBuffer(this._data)
+      ? new this.dataType.Array(this._data)
+      : this._data);
   }
 
   /**
-   * Returns a native JS typed array with the proper data type.
-   * If the series is not full, returns a view of the data up to the write position.
-   * @returns A typed array containing the series data.
+   * @returns the series data as a typed array. A series that is not full returns a view
+   * up to the write position.
    */
   get data(): TypedArray {
     if (this.writePos === FULL_BUFFER) return this.underlyingData;
-    if (!isArrayBuffer(this._data))
-      throw new Error("a partially written series must be backed by an ArrayBuffer");
     let view = this.cachedDataView;
     if (view == null || this.cachedDataViewWritePos !== this.writePos) {
       const length = this.writePos * elementsPerSample(this.dataType);
-      view = new this.dataType.Array(this._data, 0, length);
+      view = this.underlyingData.subarray(0, length);
       this.cachedDataView = view;
       this.cachedDataViewWritePos = this.writePos;
     }
@@ -570,18 +553,14 @@ export class Series<T extends TelemValue = TelemValue> {
     return this.toStrings().map((s) => binary.JSON_CODEC.decodeString(s, schema));
   }
 
-  /**
-   * Returns the capacity of the series in bytes.
-   * @returns The size of the underlying buffer in bytes.
-   */
+  /** @returns the size of the underlying buffer in bytes. */
   get byteCapacity(): Size {
     return new Size(this.underlyingData.byteLength);
   }
 
   /**
-   * Returns the capacity of the series in samples.
-   * For variable length data types, this is the capacity in bytes.
-   * @returns The number of samples that can be stored in the series.
+   * @returns the number of samples the series can hold. For variable length data
+   * types, this is the capacity in bytes.
    */
   get capacity(): number {
     if (this.dataType.isVariable) return this.byteCapacity.valueOf();
@@ -589,9 +568,8 @@ export class Series<T extends TelemValue = TelemValue> {
   }
 
   /**
-   * Returns the length of the series in bytes.
-   * For variable length data types, this is the actual number of bytes used.
-   * @returns The size of the data in bytes.
+   * @returns the length of the series in bytes. For variable length data types, this
+   * is the number of bytes used.
    */
   get byteLength(): Size {
     if (this.writePos === FULL_BUFFER) return this.byteCapacity;
@@ -600,45 +578,42 @@ export class Series<T extends TelemValue = TelemValue> {
   }
 
   /**
-   * Returns the number of samples in this array. For variable length data types, this
+   * @returns the number of samples in the series. For variable length data types, this
    * is calculated by scanning uint32 length prefixes.
-   * @returns The number of samples in the series.
    */
   get length(): number {
     if (this.cachedLength != null) return this.cachedLength;
-    if (this.dataType.isVariable) return this.calculateCachedLength();
+    if (this.dataType.isVariable) return this.variableIndexes.length;
     if (this.writePos === FULL_BUFFER)
       return this.byteCapacity.valueOf() / this.dataType.density.valueOf();
     return this.writePos;
   }
 
-  private calculateCachedLength(): number {
+  // The byte offset of each sample's data, after its length prefix. Built once, then
+  // extended by each write, so a read of one sample does not scan the buffer.
+  private get variableIndexes(): number[] {
+    if (this._cachedIndexes != null) return this._cachedIndexes;
     if (!this.dataType.isVariable)
       throw new Error("cannot calculate length of a non-variable length data type");
-    let cl = 0;
-    const ci: number[] = [];
-    const buf = this.buffer;
+    const indexes: number[] = [];
     const byteLen = this.byteLength.valueOf();
-    const view = new DataView(buf);
+    const view = new DataView(this.buffer);
     let offset = 0;
     while (offset + UINT32_SIZE <= byteLen) {
-      const len = view.getUint32(offset, true);
       offset += UINT32_SIZE;
-      ci.push(offset);
-      offset += len;
-      cl++;
+      indexes.push(offset);
+      offset += view.getUint32(offset - UINT32_SIZE, true);
     }
-    this._cachedIndexes = ci;
-    this.cachedLength = cl;
-    return cl;
+    this._cachedIndexes = indexes;
+    this.cachedLength = indexes.length;
+    return indexes;
   }
 
   /**
    * Creates a new array with a different data type.
    * @param sampleOffset - an offset to apply to each sample. This can help with
-   * precision issues when converting between data types. WARNING: This method is
-   * expensive and copies the entire underlying array. There also may be untimely
-   * precision issues when converting between data types.
+   * precision issues when converting between data types. The conversion copies the
+   * whole underlying array.
    */
   convert(target: DataType, sampleOffset: numeric.Value = 0): Series {
     if (this.dataType.equals(target)) return this;
@@ -652,9 +627,9 @@ export class Series<T extends TelemValue = TelemValue> {
       dataType: target,
       timeRange: this.timeRange,
       sampleOffset,
-      glBufferUsage: this.gl.bufferUsage,
       alignment: this.alignment,
       alignmentMultiple: this.alignmentMultiple,
+      clock: this.clock,
     });
   }
 
@@ -916,43 +891,16 @@ export class Series<T extends TelemValue = TelemValue> {
   }
 
   private atVariable(index: number, required: boolean): string | undefined {
-    let start = 0;
-    let len = 0;
-    const buf = this.buffer;
-    const view = new DataView(buf);
-    if (this._cachedIndexes != null) {
-      if (index < 0) index = this._cachedIndexes.length + index;
-      const cached = index < 0 ? undefined : this._cachedIndexes[index];
-      if (cached == null) {
-        if (required) throw new Error(`[series] - no value at index ${index}`);
-        return undefined;
-      }
-      start = cached;
-      len = view.getUint32(start - UINT32_SIZE, true);
-    } else {
-      if (index < 0) index = this.length + index;
-      const byteLen = this.byteLength.valueOf();
-      let offset = 0;
-      let found = false;
-      while (offset + UINT32_SIZE <= byteLen) {
-        const sampleLen = view.getUint32(offset, true);
-        offset += UINT32_SIZE;
-        if (index === 0) {
-          start = offset;
-          len = sampleLen;
-          found = true;
-          break;
-        }
-        offset += sampleLen;
-        index--;
-      }
-      if (!found) {
-        if (required) throw new Error(`[series] - no value at index ${index}`);
-        return undefined;
-      }
+    const indexes = this.variableIndexes;
+    if (index < 0) index = indexes.length + index;
+    const start = index < 0 ? undefined : indexes[index];
+    if (start == null) {
+      if (required) throw new Error(`[series] - no value at index ${index}`);
+      return undefined;
     }
-    const slice = new Uint8Array(buf, start, len);
-    return new TextDecoder().decode(slice);
+    const buf = this.buffer;
+    const len = new DataView(buf).getUint32(start - UINT32_SIZE, true);
+    return decoder.decode(new Uint8Array(buf, start, len));
   }
 
   /**
@@ -972,104 +920,6 @@ export class Series<T extends TelemValue = TelemValue> {
         sample = Number(sample);
       return !(sample < value);
     });
-  }
-
-  /**
-   * Updates the WebGL buffer for the series if it is not up to date. This method
-   * should be called whenever a series has been previously buffered to the GPU and
-   * then modified via calls to write(). The whole series uploads again when the
-   * controller's context was restored after the last upload.
-   * @param control - the buffer controller to update the buffer for. This controller
-   * should be the same controller previously passed to {@method acquire} or {@method
-   * updateGLBuffer}.
-   */
-  updateGLBuffer(control: GLBufferController): void {
-    this.gl.control = control;
-    if (this.dataType.isVariable)
-      throw new Error("variable length series cannot be used in WebGL");
-    // The restore of the context destroyed the buffer.
-    if (this.gl.generation !== control.generation) {
-      this.gl.buffer = null;
-      this.gl.prevBuffer = 0;
-    }
-    const { gl } = control;
-    const { buffer, bufferUsage, prevBuffer } = this.gl;
-
-    if (buffer == null) {
-      this.gl.buffer = gl.createBuffer();
-      this.gl.generation = control.generation;
-    }
-    // If the current write position is the same as the previous buffer, we're already
-    // up date.
-    if (this.writePos === prevBuffer) return;
-
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.gl.buffer);
-
-    const { density } = this.glDataType;
-    if (this.writePos !== FULL_BUFFER) {
-      if (prevBuffer === 0)
-        gl.bufferData(
-          gl.ARRAY_BUFFER,
-          density.size(this.capacity).valueOf(),
-          gl.STATIC_DRAW,
-        );
-      const byteOffset = density.size(prevBuffer).valueOf();
-      gl.bufferSubData(
-        gl.ARRAY_BUFFER,
-        byteOffset,
-        this.glSlice(prevBuffer, this.writePos),
-      );
-      this.gl.prevBuffer = this.writePos;
-    } else {
-      gl.bufferData(
-        gl.ARRAY_BUFFER,
-        this.glSlice(0, this.length),
-        bufferUsage === "static" ? gl.STATIC_DRAW : gl.DYNAMIC_DRAW,
-      );
-      this.gl.prevBuffer = FULL_BUFFER;
-    }
-  }
-
-  /**
-   * @returns the data type of the series on the GPU: UINT8 for a UINT8 series, and
-   * FLOAT32 for every other numeric type.
-   */
-  get glDataType(): DataType {
-    return this.dataType.equals(DataType.UINT8) ? DataType.UINT8 : DataType.FLOAT32;
-  }
-
-  /**
-   * @returns the value that glData and the GPU buffer hold each sample relative to. A
-   * bigint series counts from its first sample, so its samples fit a float32.
-   */
-  get glOffset(): numeric.Value {
-    if (!this.dataType.usesBigInt || this.length === 0) return this.sampleOffset;
-    return (this.gl.offset ??= this.at(0, true) as numeric.Value);
-  }
-
-  /**
-   * @returns the samples relative to glOffset, as JS numbers. A bigint series keeps a
-   * float32 copy, which grows as the series is written and drops when the last
-   * reference is released. Every other series returns its own data.
-   */
-  get glData(): NumberArray {
-    if (!this.dataType.usesBigInt) return this.data as NumberArray;
-    const { length } = this;
-    const data = this.data as BigInt64Array | BigUint64Array;
-    const copy = (this.gl.copy ??= new Float32Array(this.capacity));
-    const base = data[0] ?? 0n;
-    for (let i = this.gl.copied; i < length; i++) copy[i] = Number(data[i]! - base);
-    this.gl.copied = length;
-    return copy.subarray(0, length);
-  }
-
-  // Returns samples [start, end) as glDataType. Only a series of another data type
-  // allocates.
-  private glSlice(start: number, end: number): AllowSharedBufferSource {
-    const data = this.glData;
-    if (this.dataType.usesBigInt || this.dataType.equals(this.glDataType))
-      return data.subarray(start, end);
-    return new Float32Array(data.subarray(start, end));
   }
 
   /**
@@ -1143,28 +993,6 @@ export class Series<T extends TelemValue = TelemValue> {
     return this.cachedAlignmentBounds;
   }
 
-  private maybeGarbageCollectGLBuffer(control: GLBufferController): void {
-    if (this.gl.buffer == null) return;
-    // The restore of the context already destroyed a buffer from an earlier generation.
-    if (this.gl.generation === control.generation)
-      control.gl.deleteBuffer(this.gl.buffer);
-    this.gl.buffer = null;
-    this.gl.prevBuffer = 0;
-    this.gl.control = null;
-  }
-
-  /**
-   * @returns the WebGL buffer for the series. This method should only be called after
-   * the series has been buffered to the GPU via a call to {@method acquire} or
-   * {@method updateGLBuffer}.
-   * @throws if the series has not been buffered to the GPU.
-   */
-  get glBuffer(): WebGLBuffer {
-    if (this.gl.buffer == null) throw new Error("gl buffer not initialized");
-    if (!(this.gl.prevBuffer === this.writePos)) console.warn("buffer not updated");
-    return this.gl.buffer;
-  }
-
   [Symbol.iterator](): Iterator<T> {
     if (this.dataType.isVariable) {
       const s = new StringSeriesIterator(this);
@@ -1189,8 +1017,8 @@ export class Series<T extends TelemValue = TelemValue> {
   }
 
   /**
-   * Returns a subarray view of the series from start to end. Variable-density
-   * series copy instead of viewing.
+   * Returns a subarray view of the series from start to end. Variable-density series
+   * copy instead of viewing.
    * @param start - The start index (inclusive).
    * @param end - The end index (exclusive).
    * @returns A new series containing the subarray data.
@@ -1213,9 +1041,9 @@ export class Series<T extends TelemValue = TelemValue> {
       dataType: this.dataType,
       timeRange: this.timeRange,
       sampleOffset: this.sampleOffset,
-      glBufferUsage: this.gl.bufferUsage,
       alignment: this.alignment + BigInt(start) * this.alignmentMultiple,
       alignmentMultiple: this.alignmentMultiple,
+      clock: this.clock,
     });
   }
 
@@ -1233,8 +1061,7 @@ export class Series<T extends TelemValue = TelemValue> {
   private sliceVariable(start: number, end: number): Series {
     const len = this.length;
     if (start < 0) start = 0;
-    if (this._cachedIndexes == null) this.calculateCachedLength();
-    const indexes = this._cachedIndexes as number[];
+    const indexes = this.variableIndexes;
     const byteLen = this.byteLength.valueOf();
     const byteOffset = (i: number): number => {
       const index = i >= len ? undefined : indexes[i];
@@ -1257,9 +1084,9 @@ export class Series<T extends TelemValue = TelemValue> {
       dataType: this.dataType,
       timeRange: this.timeRange,
       sampleOffset: this.sampleOffset,
-      glBufferUsage: this.gl.bufferUsage,
       alignment: this.alignment,
       alignmentMultiple: this.alignmentMultiple,
+      clock: this.clock,
       key: this.key,
     });
   }
@@ -1270,20 +1097,19 @@ export class Series<T extends TelemValue = TelemValue> {
    */
   reAlign(alignment: bigint): Series {
     return new Series({
-      data: this.buffer,
+      data: this.data,
       dataType: this.dataType,
       timeRange: TimeRange.ZERO,
       sampleOffset: this.sampleOffset,
-      glBufferUsage: "static",
       alignment,
       alignmentMultiple: this.alignmentMultiple,
+      clock: this.clock,
     });
   }
 
   /**
-   * Returns a string representation of the series.
-   * For series with more than 10 elements, shows the first 5 and last 5 elements.
-   * @returns A string representation of the series.
+   * @returns a string representation of the series. A series of more than 10 samples
+   * shows the first 5 and last 5.
    */
   toString(): string {
     let data = `Series(${this.dataType.toString()} ${this.length} [`;
@@ -1391,19 +1217,15 @@ class StringSeriesIterator implements Iterator<string> {
 
 class JSONSeriesIterator implements Iterator<unknown> {
   private readonly wrapped: Iterator<string>;
-  private static schema = z.record(z.string(), z.unknown());
 
   constructor(wrapped: Iterator<string>) {
     this.wrapped = wrapped;
   }
 
-  next(): IteratorResult<object> {
+  next(): IteratorResult<unknown> {
     const next = this.wrapped.next();
     if (next.done === true) return { done: true, value: undefined };
-    return {
-      done: false,
-      value: binary.JSON_CODEC.decodeString(next.value, JSONSeriesIterator.schema),
-    };
+    return { done: false, value: binary.JSON_CODEC.decodeString(next.value) };
   }
 }
 
@@ -1457,8 +1279,9 @@ export class MultiSeries<T extends TelemValue = TelemValue> implements Iterable<
   readonly series: Array<Series<T>>;
 
   /**
-   * The MultiSeries constructor accepts an optional array of Series instances. All
-   * series in the collection must have the same data type.
+   * The MultiSeries constructor accepts an optional array of Series instances, which
+   * can hold different data types. Reads of one series keep its exact type, and reads
+   * of the whole collection widen to its dataType.
    *
    * @example
    * // Create an empty MultiSeries
@@ -1488,13 +1311,8 @@ export class MultiSeries<T extends TelemValue = TelemValue> implements Iterable<
    * const ms6 = new MultiSeries([s1]);
    * const ms7 = new MultiSeries([s2]);
    * ms6.push(ms7);
-   *
-   * @throws Error if attempting to add a series with a different data type
    */
   constructor(series: Array<Series<T>> = []) {
-    const first = series[0];
-    if (first != null && series.some((s) => !s.dataType.equals(first.dataType)))
-      throw new Error("[multi-series] - series must have the same data type");
     this.series = series;
   }
 
@@ -1524,17 +1342,19 @@ export class MultiSeries<T extends TelemValue = TelemValue> implements Iterable<
   as(jsType: "boolean"): MultiSeries<boolean>;
 
   as<T extends TelemValue>(jsType: JSType): MultiSeries<T> {
-    const dataType = this.dataType;
-    if (dataType != null) checkAsType(jsType, dataType);
+    this.series.forEach((s) => checkAsType(jsType, s.dataType));
     return this as unknown as MultiSeries<T>;
   }
 
   /**
-   * Returns the data type of the series in this collection, or undefined if the
-   * collection is empty.
+   * Returns the one data type that holds every series in this collection, widened by
+   * DataType.widen, or undefined if the collection is empty.
+   * @throws when no data type holds every series, such as text against numbers.
    */
   get dataType(): DataType | undefined {
-    return this.series[0]?.dataType;
+    const [first, ...rest] = this.series;
+    if (first == null) return undefined;
+    return rest.reduce((dt, s) => dt.widen(s.dataType), first.dataType);
   }
 
   /**
@@ -1570,26 +1390,15 @@ export class MultiSeries<T extends TelemValue = TelemValue> implements Iterable<
   }
 
   /**
-   * Adds a series or another MultiSeries to this collection.
-   * @param series - The series or MultiSeries to add. Must have the same data type
-   * as the existing series in this collection.
-   * @throws Error if the series being added has a different data type
+   * Adds a series or another MultiSeries to this collection. The series can have a
+   * different data type than the series already in the collection.
    */
   push(series: Series<T> | MultiSeries<T>): void {
-    const existing = this.dataType;
-    const added = series.dataType;
-    if (existing != null && added != null && !added.equals(existing))
-      throw new Error(
-        `cannot push a ${added.toString()} series to a ${existing.toString()} multi-series`,
-      );
     if (isSeries(series)) this.series.push(series);
     else series.series.forEach((s) => this.series.push(s));
   }
 
-  /**
-   * Returns the total length of all series in the collection.
-   * @returns The sum of the lengths of all series.
-   */
+  /** @returns the sum of the lengths of all series. */
   get length(): number {
     return this.series.reduce((a, b) => a + b.length, 0);
   }
@@ -1627,11 +1436,6 @@ export class MultiSeries<T extends TelemValue = TelemValue> implements Iterable<
     return undefined;
   }
 
-  /** Updates the WebGL buffer for all series in the collection. */
-  updateGLBuffer(gl: GLBufferController): void {
-    this.series.forEach((s) => s.updateGLBuffer(gl));
-  }
-
   /** Returns the bounds containing the minimum and maximum values across all series. */
   get bounds(): bounds.Bounds {
     return bounds.union(this.series.map((s) => s.bounds));
@@ -1643,27 +1447,31 @@ export class MultiSeries<T extends TelemValue = TelemValue> implements Iterable<
   }
 
   /**
-   * @returns A typed array containing all data from all series.
+   * @returns A typed array containing all data from all series, each converted to the
+   * widened dataType.
    * @throws {Error} if the multi-series is empty.
    */
   get data(): TypedArray {
-    const dataType = this.dataType;
-    if (dataType == null) throw new Error("an empty multi-series has no data");
-    const buf = new dataType.Array(this.series.reduce((a, s) => a + s.data.length, 0));
+    const dt = this.dataType;
+    if (dt == null) throw new Error("an empty multi-series has no data");
+    const parts = this.series.map((s) =>
+      s.dataType.equals(dt) ? s.data : s.convert(dt).data,
+    );
+    const buf = new dt.Array(parts.reduce((a, d) => a + d.length, 0));
     let offset = 0;
-    for (const ser of this.series) {
-      buf.set(ser.data as ArrayLike<any>, offset);
-      offset += ser.data.length;
+    for (const d of parts) {
+      buf.set(d as ArrayLike<any>, offset);
+      offset += d.length;
     }
-    return new dataType.Array(buf.buffer);
+    return new dt.Array(buf.buffer);
   }
 
-  /** Acquires a reference to the WebGL buffer for all series. */
-  acquire(gl?: GLBufferController): void {
-    this.series.forEach((s) => s.acquire(gl));
+  /** Acquires a reference to every series. */
+  acquire(): void {
+    this.series.forEach((s) => s.acquire());
   }
 
-  /** Releases the WebGL buffer reference for all series. */
+  /** Releases a reference to every series. */
   release(): void {
     this.series.forEach((s) => s.release());
   }

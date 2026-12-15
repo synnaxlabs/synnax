@@ -11,6 +11,7 @@
 
 #include <chrono>
 #include <condition_variable>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -72,6 +73,12 @@ struct Config {
     std::optional<x::x509::Certificate> server_certificate;
     /// @brief whether the connection accepts any server certificate.
     bool certificate_validation_disabled = false;
+    /// @brief the key of the user certificate to log in with. Nil for no certificate
+    /// login.
+    x::uuid::UUID login_certificate_item;
+    /// @brief the certificate and private key of login_certificate_item, which
+    /// read_certificates fills in.
+    std::optional<certificate::Identity> login_identity;
     /// @brief the SecureChannel lifetime in milliseconds. 0 selects 10 minutes.
     uint32_t secure_channel_lifetime_ms = 0;
     /// @brief the Session timeout in milliseconds. 0 selects 20 minutes.
@@ -148,12 +155,13 @@ private:
     const std::optional<synnax::secret::Grant> &grant = std::nullopt
 );
 
-/// @brief reads the client and server certificates of cfg from the items that it
-/// names, when it names them. It reads no private key of the server certificate.
+/// @brief reads the client, login, and server certificates of cfg from the items that
+/// it names, when it names them. It reads no private key of the server certificate.
 /// @param grant a spent grant, as for secret::Reader::read_certificate. It applies to
-/// the client certificate only, since the server certificate is public.
-/// @returns errors::CLIENT_CERTIFICATE_INVALID if the client certificate cannot be
-/// parsed, has no private key, or its key does not match it, or the error of a read.
+/// the client and login certificates only, since the server certificate is public.
+/// @returns errors::CLIENT_CERTIFICATE_INVALID or errors::LOGIN_CERTIFICATE_INVALID if
+/// the client or login certificate cannot be parsed, has no private key, or its key
+/// does not match it, or the error of a read.
 [[nodiscard]] x::errors::Error read_certificates(
     Config &cfg,
     const secret::Reader &reader,
@@ -170,7 +178,7 @@ struct Security {
     /// certificate.
     bool first_certificate_trusted = false;
     /// @brief returns the time to check the server certificate's validity against.
-    x::telem::NowFunc now = x::telem::TimeStamp::now;
+    x::telem::NowFunc now = x::telem::Timestamp::now;
 };
 
 /// @brief resolves the client identity for the configuration: the identity that
@@ -380,6 +388,9 @@ public:
         std::chrono::milliseconds min_cooldown = MIN_COOLDOWN;
         /// @brief the longest pause. Each pause in a row doubles up to it.
         std::chrono::milliseconds max_cooldown = MAX_COOLDOWN;
+        /// @brief the clock that times the pauses.
+        std::function<std::chrono::steady_clock::time_point()>
+            now = std::chrono::steady_clock::now;
     };
 
     /// @param store the source of the Driver certificate for secured connections.
@@ -421,7 +432,7 @@ public:
 
     /// @returns the time of the last reply from the server on a connection with the
     /// configuration, or a zero timestamp if none replied.
-    x::telem::TimeStamp last_reply(const Config &cfg) const;
+    x::telem::Timestamp last_reply(const Config &cfg) const;
 
     size_t size() const;
     size_t available_count(const std::string &endpoint) const;
@@ -462,7 +473,7 @@ private:
         /// @returns the error for an acquire that the open breaker refuses. A
         /// security error repeats, since waiting does not fix it.
         [[nodiscard]] x::errors::Error open_error() const;
-        [[nodiscard]] bool open() const;
+        [[nodiscard]] bool open(const Timing &timing) const;
         void failed(
             const x::errors::Error &err,
             const Timing &timing,
@@ -484,7 +495,7 @@ private:
     /// @brief the key of the client certificate that each group of settings uses now.
     std::unordered_map<std::string, std::string> current_keys;
     /// @brief the time of the last reply from each server, by pool key.
-    std::unordered_map<std::string, x::telem::TimeStamp> replies;
+    std::unordered_map<std::string, x::telem::Timestamp> replies;
 
     void release(const std::string &key, const std::shared_ptr<UA_Client> &client);
 

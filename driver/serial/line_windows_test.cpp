@@ -18,12 +18,12 @@ namespace driver::serial::line {
 /// @brief it should apply seven data bits, odd parity, two stop bits, and hardware flow
 /// control.
 TEST(Line, AppliesSevenDataBitsOddParityTwoStopBitsAndHardwareFlowControl) {
-    synnax::serial::Properties p;
+    synnax::serial::port::Line p;
     p.baud_rate = 19200;
     p.data_bits = 7;
-    p.parity = synnax::serial::PARITY_ODD_;
-    p.stop_bits = synnax::serial::STOP_BITS_TWO;
-    p.flow_control = synnax::serial::FLOW_CONTROL_HARDWARE;
+    p.parity = synnax::serial::port::PARITY_ODD_;
+    p.stop_bits = synnax::serial::port::STOP_BITS_TWO;
+    p.flow_control = synnax::serial::port::FLOW_CONTROL_HARDWARE;
     Settings s{};
     ASSERT_NIL(apply(p, s));
     EXPECT_EQ(s.BaudRate, 19200u);
@@ -45,7 +45,7 @@ TEST(Line, AppliesTheDefaults) {
     s.StopBits = TWOSTOPBITS;
     s.fOutxCtsFlow = TRUE;
     s.fOutxDsrFlow = TRUE;
-    ASSERT_NIL(apply(synnax::serial::Properties{}, s));
+    ASSERT_NIL(apply(synnax::serial::port::Line{}, s));
     EXPECT_EQ(s.BaudRate, 9600u);
     EXPECT_EQ(s.ByteSize, 8);
     EXPECT_EQ(s.fParity, static_cast<DWORD>(FALSE));
@@ -57,10 +57,25 @@ TEST(Line, AppliesTheDefaults) {
     EXPECT_EQ(s.fRtsControl, static_cast<DWORD>(RTS_CONTROL_ENABLE));
 }
 
+/// @brief it should pass every byte through, even when another program left the port
+/// set to drop, replace, or abort on bytes.
+TEST(Line, PassesEveryByteThroughUnchanged) {
+    Settings s{};
+    s.fBinary = FALSE;
+    s.fNull = TRUE;
+    s.fErrorChar = TRUE;
+    s.fAbortOnError = TRUE;
+    ASSERT_NIL(apply(synnax::serial::port::Line{}, s));
+    EXPECT_EQ(s.fBinary, static_cast<DWORD>(TRUE));
+    EXPECT_EQ(s.fNull, static_cast<DWORD>(FALSE));
+    EXPECT_EQ(s.fErrorChar, static_cast<DWORD>(FALSE));
+    EXPECT_EQ(s.fAbortOnError, static_cast<DWORD>(FALSE));
+}
+
 /// @brief it should apply software flow control.
 TEST(Line, AppliesSoftwareFlowControl) {
-    synnax::serial::Properties p;
-    p.flow_control = synnax::serial::FLOW_CONTROL_SOFTWARE;
+    synnax::serial::port::Line p;
+    p.flow_control = synnax::serial::port::FLOW_CONTROL_SOFTWARE;
     Settings s{};
     ASSERT_NIL(apply(p, s));
     EXPECT_EQ(s.fOutX, static_cast<DWORD>(TRUE));
@@ -71,22 +86,22 @@ TEST(Line, AppliesSoftwareFlowControl) {
 
 /// @brief it should apply mark and space parity.
 TEST(Line, AppliesMarkAndSpaceParity) {
-    synnax::serial::Properties p;
+    synnax::serial::port::Line p;
     Settings s{};
-    p.parity = synnax::serial::PARITY_MARK_;
+    p.parity = synnax::serial::port::PARITY_MARK_;
     ASSERT_NIL(apply(p, s));
     EXPECT_EQ(s.fParity, static_cast<DWORD>(TRUE));
     EXPECT_EQ(s.Parity, MARKPARITY);
-    p.parity = synnax::serial::PARITY_SPACE_;
+    p.parity = synnax::serial::port::PARITY_SPACE_;
     ASSERT_NIL(apply(p, s));
     EXPECT_EQ(s.Parity, SPACEPARITY);
 }
 
 /// @brief it should apply 1.5 stop bits with 5 data bits.
 TEST(Line, AppliesOneAndAHalfStopBitsWithFiveDataBits) {
-    synnax::serial::Properties p;
+    synnax::serial::port::Line p;
     p.data_bits = 5;
-    p.stop_bits = synnax::serial::STOP_BITS_ONE_AND_HALF;
+    p.stop_bits = synnax::serial::port::STOP_BITS_ONE_AND_HALF;
     Settings s{};
     ASSERT_NIL(apply(p, s));
     EXPECT_EQ(s.StopBits, ONE5STOPBITS);
@@ -94,9 +109,9 @@ TEST(Line, AppliesOneAndAHalfStopBitsWithFiveDataBits) {
 
 /// @brief it should refuse 1.5 stop bits with 6 data bits.
 TEST(Line, RefusesOneAndAHalfStopBitsWithSixDataBits) {
-    synnax::serial::Properties p;
+    synnax::serial::port::Line p;
     p.data_bits = 6;
-    p.stop_bits = synnax::serial::STOP_BITS_ONE_AND_HALF;
+    p.stop_bits = synnax::serial::port::STOP_BITS_ONE_AND_HALF;
     Settings s{};
     const auto err = apply(p, s);
     ASSERT_OCCURRED_AS(err, transport::CONFIG_ERROR);
@@ -105,9 +120,9 @@ TEST(Line, RefusesOneAndAHalfStopBitsWithSixDataBits) {
 
 /// @brief it should apply 2 stop bits with 6 data bits.
 TEST(Line, AppliesTwoStopBitsWithSixDataBits) {
-    synnax::serial::Properties p;
+    synnax::serial::port::Line p;
     p.data_bits = 6;
-    p.stop_bits = synnax::serial::STOP_BITS_TWO;
+    p.stop_bits = synnax::serial::port::STOP_BITS_TWO;
     Settings s{};
     ASSERT_NIL(apply(p, s));
     EXPECT_EQ(s.StopBits, TWOSTOPBITS);
@@ -115,9 +130,9 @@ TEST(Line, AppliesTwoStopBitsWithSixDataBits) {
 
 /// @brief it should refuse 2 stop bits with 5 data bits.
 TEST(Line, RefusesTwoStopBitsWithFiveDataBits) {
-    synnax::serial::Properties p;
+    synnax::serial::port::Line p;
     p.data_bits = 5;
-    p.stop_bits = synnax::serial::STOP_BITS_TWO;
+    p.stop_bits = synnax::serial::port::STOP_BITS_TWO;
     Settings s{};
     const auto err = apply(p, s);
     ASSERT_OCCURRED_AS(err, transport::CONFIG_ERROR);
@@ -126,7 +141,7 @@ TEST(Line, RefusesTwoStopBitsWithFiveDataBits) {
 
 /// @brief it should carry a baud rate outside the standard table.
 TEST(Line, CarriesABaudRateOutsideTheStandardTable) {
-    synnax::serial::Properties p;
+    synnax::serial::port::Line p;
     p.baud_rate = 250000;
     Settings s{};
     ASSERT_NIL(apply(p, s));

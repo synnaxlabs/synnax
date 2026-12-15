@@ -12,7 +12,6 @@ import { type PropsWithChildren, type ReactNode, useState } from "react";
 import { describe, expect, it } from "vitest";
 
 import { Select } from "@/select";
-import { Triggers } from "@/triggers";
 
 const DATA = ["1", "2", "3"];
 
@@ -30,7 +29,7 @@ const renderFrame = <V,>(
   const Wrapper = ({ children }: PropsWithChildren): ReactNode => {
     const [value, onChange] = useState<V>(initial);
     state.value = value;
-    return <Triggers.Provider>{frame(value, onChange, children)}</Triggers.Provider>;
+    return <>{frame(value, onChange, children)}</>;
   };
   return renderHook(
     (): Harness<V> => {
@@ -132,6 +131,13 @@ describe("useSelect", () => {
         act(() => result.current.onSelect("1"));
         expect(result.current.value).toEqual(["1"]);
       });
+
+      it("should not clear the selection when clear() is called", () => {
+        const { result } = renderMultiple({ allowNone: false });
+        act(() => result.current.onSelect("1"));
+        act(() => result.current.clear());
+        expect(result.current.value).toEqual(["1"]);
+      });
     });
     describe("replaceOnSingle", () => {
       it("should replace the selection when you click a new item", () => {
@@ -150,7 +156,7 @@ describe("useSelect", () => {
         data = ["2", "3", "4"];
         rerender();
       });
-      fireEvent.keyDown(document.body, { code: "Shift" });
+      fireEvent.keyDown(document.body, { key: "Shift", shiftKey: true });
       act(() => result.current.onSelect("3"));
       expect(result.current.value).toEqual(["1", "3"]);
     });
@@ -167,7 +173,7 @@ describe("useSelect", () => {
         data = ["2", "3", "4"];
         rerender();
       });
-      fireEvent.keyDown(document.body, { code: "Shift" });
+      fireEvent.keyDown(document.body, { key: "Shift", shiftKey: true });
       act(() => result.current.onSelect("3"));
       expect(result.current.value).toEqual(["1", "3"]);
     });

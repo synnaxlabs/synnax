@@ -53,7 +53,7 @@ every frame.
 3. In the channel list, set the **Type** and the **Address** of each channel. For a
    holding register, select the **Data type**. For a holding register bit, enter the
    **Bit**.
-4. Click <Icon.Play /> (**Start**).
+4. Click <Icon.Play /> (**Deploy and start**).
 
 The register map shows a lane for coils and a lane for holding registers, on one address
 scale. A hatched band marks an address that two channels use. See
@@ -75,7 +75,7 @@ Python does not create channels. Create them first.
 import synnax as sy
 from synnax import modbus
 
-dev = client.devices.retrieve(name="Pump skid PLC")
+dev = client.modbus.servers.retrieve(name="Pump skid PLC")
 cmd_time = client.channels.create(
     name="pump_cmd_time", is_index=True, data_type=sy.DataType.TIMESTAMP
 )
@@ -100,9 +100,7 @@ TypeScript does not create channels. Create them first.
 ```typescript
 import { modbus } from "@synnaxlabs/client";
 
-const [dev] = await client.devices.retrieve({
-  where: { name: { eq: "Pump skid PLC" } },
-});
+const dev = await client.modbus.servers.retrieve({ name: "Pump skid PLC" });
 const cmdTime = await client.channels.create({
   name: "pump_cmd_time",
   isIndex: true,

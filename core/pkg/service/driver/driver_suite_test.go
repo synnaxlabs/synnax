@@ -21,15 +21,19 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	calcgraph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
+	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka"
 	kafkaversions "github.com/synnaxlabs/synnax/pkg/service/kafka/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	"github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
 	"github.com/synnaxlabs/synnax/pkg/service/pagerduty"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
@@ -42,6 +46,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/content"
+	"github.com/synnaxlabs/x/control"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
@@ -57,7 +63,7 @@ var (
 	rackService *rack.Service
 	// coreRack is the key of the rack that each Driver of the suite runs on.
 	coreRack    rack.Key
-	deviceSvc   *device.Service
+	brokers     *broker.Service
 	taskService *task.Service
 	channelSvc  *channel.Service
 	framerSvc   *framer.Service
@@ -66,6 +72,7 @@ var (
 
 func TestDriver(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "Service Driver Suite", SuiteConfig())
 }
 
@@ -74,7 +81,7 @@ var _ = ShouldNotLeakGoroutinesPerSpec()
 var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	st := DeferClose(storagetestutil.OpenLayer(GinkgoT().Context()))
-	hookedKV = hookkv.Wrap(st.KV)
+	hookedKV = DeferClose(hookkv.New())
 	hookedDB := gorp.Wrap(hookedKV)
 	StartRun(hookedDB.Run)
 	node = testutil.NewNode(ctx, distribution.LayerConfig{
@@ -99,36 +106,59 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		HealthCheckInterval: telem.Hour,
 	}))
 	coreRack = MustSucceed(rackService.RetrieveOrCreateEmbedded(ctx, "Node 1")).Key
-	deviceSvc = MustOpen(device.OpenService(ctx, device.ServiceConfig{
-		DB:     node.DB,
-		Status: statusSvc,
-		Rack:   rackService,
+	groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{
+		DB:        node.DB,
+		NameRules: channeltestutil.NameRules(),
 	}))
 	channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 		Channel: node.Channel,
 		TS:      node.Storage.TS,
+		Framer:  node.Framer,
 		DB:      node.DB,
 		HostKey: node.Identity.HostKey,
 		Status:  statusSvc,
+		Group:   groups,
 	}))
-	channelGraph := MustOpen(calcgraph.Open(ctx, calcgraph.Config{
+	calcSvc := MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
 		DB:      node.DB,
 		Channel: channelSvc,
-		Status:  statusSvc,
+		Framer:  node.Framer,
+	}))
+	channelGraph := MustOpen(calcgraph.Open(ctx, calcgraph.Config{
+		DB:          node.DB,
+		Calculation: calcSvc,
+		Channel:     channelSvc,
+		Status:      statusSvc,
+		Group:       groups,
 	}))
 	framerSvc = MustOpen(framer.OpenService(ctx, framer.ServiceConfig{
 		DB:           node.DB,
 		Framer:       node.Framer,
 		Channel:      channelSvc,
+		Calculation:  calcSvc,
 		ChannelGraph: channelGraph,
 	}))
 	secrets := secrettestutil.OpenService(ctx, node.DB)
+	certs := MustOpen(certificate.OpenService(ctx, certificate.ServiceConfig{
+		DB:      node.DB,
+		Secret:  secrets,
+		Status:  statusSvc,
+		Rack:    coreRack,
+		HostKey: 1,
+	}))
+	brokers = MustOpen(broker.OpenService(ctx, broker.ServiceConfig{
+		DB:          node.DB,
+		Status:      statusSvc,
+		Secret:      secrets,
+		Certificate: certs,
+		Rack:        rackService,
+	}))
 	for _, key := range []string{routingKey1, routingKey2} {
 		s := secret.Secret{Variant: secret.StoredSecret{
 			Base: secret.Base{Key: uuid.MustParse(key), Name: key},
 		}}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return secrets.NewWriter(tx).Set(ctx, &s, []byte(key))
+			return secrets.NewWriter(tx).Create(ctx, &s, []byte(key))
 		})).To(Succeed())
 	}
 	pd := MustOpen(pagerduty.OpenService(ctx, pagerduty.ServiceConfig{
@@ -153,7 +183,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 						OnDelete: gorp.Restrict,
 						Kind:     gorp.Use,
 						Targets: func(c *kafka.WriteConfig) []string {
-							return []string{c.Device}
+							return []string{c.Device.String()}
 						},
 					},
 				),
@@ -167,7 +197,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 			) error {
 				var st status.Status[any]
 				if err := statusSvc.NewRetrieve[any]().
-					Where(status.MatchKeys[any](c.Device)).
+					Where(status.MatchKeys[any](c.Device.String())).
 					Entry(&st).
 					Exec(ctx, snap); err != nil {
 					return err
@@ -241,10 +271,13 @@ func (f *mockFactory) ConfigureTask(
 	tsk, err := f.configureFunc(ctx, t)
 	// Real factories answer their own failures. Mirror that so specs exercise the
 	// acknowledgment contract in driver.Factory.
-	if err != nil && !errors.Is(err, driver.ErrTaskNotHandled) {
-		writeConfigFailure(ctx, t, cmdKey, err)
+	if err != nil {
+		if !errors.Is(err, driver.ErrTaskNotHandled) {
+			writeConfigFailure(ctx, t, cmdKey, err)
+		}
+		return nil, err
 	}
-	return tsk, err
+	return tsk, nil
 }
 
 // writeConfigFailure writes the status a factory owes for a failed configure.
@@ -264,7 +297,8 @@ func (f *mockFactory) Name() string { return f.name }
 // mockTask is a test implementation of driver.Task.
 type mockTask struct {
 	execFunc func(context.Context, task.Command) error
-	stopFunc func(sendStatus bool) error
+	runFunc  func(context.Context) error
+	stopFunc func() error
 	key      task.Key
 }
 
@@ -275,9 +309,18 @@ func (t *mockTask) Exec(ctx context.Context, cmd task.Command) error {
 	return nil
 }
 
-func (t *mockTask) Stop(sendStatus bool) error {
-	if t.stopFunc != nil {
-		return t.stopFunc(sendStatus)
+func (t *mockTask) Run(ctx context.Context) error {
+	if t.runFunc != nil {
+		return t.runFunc(ctx)
 	}
 	return nil
 }
+
+func (t *mockTask) Stop() error {
+	if t.stopFunc != nil {
+		return t.stopFunc()
+	}
+	return nil
+}
+
+var testSubject = control.Subject{Name: "test_writer"}

@@ -1,0 +1,173 @@
+{
+  "description": "A field with words decodes each word as the value of its entry, with no scale, a number as itself, and no value as its default, an entry value with no scale.",
+  "enumerations": [
+    {
+      "key": "00000000-0000-4000-8000-000000000101",
+      "name": "Valve",
+      "entries": [
+        {
+          "key": "closed",
+          "value": 0,
+          "name": "Closed"
+        },
+        {
+          "key": "open",
+          "value": 1,
+          "name": "Open"
+        },
+        {
+          "key": "half",
+          "value": 0.5,
+          "name": "Half"
+        }
+      ]
+    }
+  ],
+  "messages": [
+    {
+      "name": "reading",
+      "payload": {
+        "format": "json",
+        "fields": [
+          {
+            "key": "00000000-0000-4000-8000-000000000001",
+            "name": "pos",
+            "scale": 1,
+            "offset": 0,
+            "units": "",
+            "pointer": "/pos",
+            "type": "integer",
+            "states": {
+              "enumeration": "00000000-0000-4000-8000-000000000101",
+              "words": [
+                {
+                  "text": "SHUT",
+                  "entry": "closed"
+                },
+                {
+                  "text": "OPEN",
+                  "entry": "open"
+                },
+                {
+                  "text": "OPENED",
+                  "entry": "open"
+                }
+              ]
+            }
+          },
+          {
+            "key": "00000000-0000-4000-8000-000000000002",
+            "name": "level",
+            "scale": 10,
+            "offset": 5,
+            "units": "",
+            "pointer": "/level",
+            "type": "float",
+            "default": 1,
+            "states": {
+              "enumeration": "00000000-0000-4000-8000-000000000101",
+              "words": [
+                {
+                  "text": "SHUT",
+                  "entry": "closed"
+                },
+                {
+                  "text": "OPEN",
+                  "entry": "open"
+                },
+                {
+                  "text": "OPENED",
+                  "entry": "open"
+                }
+              ]
+            }
+          },
+          {
+            "key": "00000000-0000-4000-8000-000000000003",
+            "name": "on",
+            "scale": 1,
+            "offset": 0,
+            "units": "",
+            "pointer": "/on",
+            "type": "boolean",
+            "states": {
+              "enumeration": "00000000-0000-4000-8000-000000000101",
+              "words": [
+                {
+                  "text": "SHUT",
+                  "entry": "closed"
+                },
+                {
+                  "text": "OPEN",
+                  "entry": "open"
+                },
+                {
+                  "text": "OPENED",
+                  "entry": "open"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "bindings": [
+        {
+          "field": "00000000-0000-4000-8000-000000000001",
+          "data_type": "int64"
+        },
+        {
+          "field": "00000000-0000-4000-8000-000000000002",
+          "data_type": "float64"
+        },
+        {
+          "field": "00000000-0000-4000-8000-000000000003",
+          "data_type": "uint8"
+        }
+      ]
+    }
+  ],
+  "cases": [
+    {
+      "document": {
+        "pos": "SHUT",
+        "level": "OPEN",
+        "on": "OPEN"
+      },
+      "message": "reading",
+      "samples": [0, 1, 1]
+    },
+    {
+      "document": {
+        "pos": 1,
+        "level": -0.5,
+        "on": "SHUT"
+      },
+      "message": "reading",
+      "samples": [1, 0, 0]
+    },
+    {
+      "document": {
+        "pos": "OPENED",
+        "on": true
+      },
+      "message": "reading",
+      "samples": [1, 1, 1]
+    },
+    {
+      "document": {
+        "pos": "STUCK",
+        "level": "SHUT",
+        "on": "OPEN"
+      },
+      "message": "reading",
+      "samples": [null, 0, 1],
+      "failures": [
+        {
+          "binding": 0,
+          "missing": false,
+          "error": "field pos: unknown enum label \"STUCK\": validation error"
+        }
+      ]
+    }
+  ]
+}

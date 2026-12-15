@@ -69,12 +69,18 @@ func newIndexes() indexes {
 				return []group.Key{*e.Group}
 			},
 			Detach: func(e *LinePlot, _ group.Key) { e.Group = nil },
-			Retarget: func(e *LinePlot, to map[group.Key]group.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *LinePlot,
+				to map[group.Key]group.Key,
+			) error {
 				if e.Group != nil {
 					if t, ok := to[*e.Group]; ok {
 						*e.Group = t
 					}
 				}
+				return nil
 			},
 		}),
 		project: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, LinePlot, project.Key]{
@@ -88,12 +94,18 @@ func newIndexes() indexes {
 				}
 				return []project.Key{*e.Project}
 			},
-			Retarget: func(e *LinePlot, to map[project.Key]project.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *LinePlot,
+				to map[project.Key]project.Key,
+			) error {
 				if e.Project != nil {
 					if t, ok := to[*e.Project]; ok {
 						*e.Project = t
 					}
 				}
+				return nil
 			},
 		}),
 		rangesColorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, LinePlot, color.Key]{
@@ -109,6 +121,9 @@ func newIndexes() indexes {
 						if v2.Color != nil {
 							switch v3 := v2.Color.Variant.(type) {
 							case color.NamedRef:
+								if targets == nil {
+									targets = make([]color.Key, 0, len(e.Ranges))
+								}
 								targets = append(targets, v3.Key)
 							}
 						}
@@ -116,6 +131,9 @@ func newIndexes() indexes {
 						if v2.Color != nil {
 							switch v4 := v2.Color.Variant.(type) {
 							case color.NamedRef:
+								if targets == nil {
+									targets = make([]color.Key, 0, len(e.Ranges))
+								}
 								targets = append(targets, v4.Key)
 							}
 						}
@@ -168,7 +186,12 @@ func newIndexes() indexes {
 					}
 				}
 			},
-			Retarget: func(e *LinePlot, to map[color.Key]color.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *LinePlot,
+				to map[color.Key]color.Key,
+			) error {
 				for i13 := range e.Ranges {
 					switch v14 := e.Ranges[i13].Variant.(type) {
 					case ranger.KeyRef:
@@ -195,6 +218,7 @@ func newIndexes() indexes {
 						e.Ranges[i13].Variant = v14
 					}
 				}
+				return nil
 			},
 			Inline: func(
 				ctx context.Context,
@@ -241,6 +265,9 @@ func newIndexes() indexes {
 					if v1.Color != nil {
 						switch v2 := v1.Color.Variant.(type) {
 						case color.NamedRef:
+							if targets == nil {
+								targets = make([]color.Key, 0, len(e.Lines))
+							}
 							targets = append(targets, v2.Key)
 						}
 					}
@@ -269,7 +296,12 @@ func newIndexes() indexes {
 					}
 				}
 			},
-			Retarget: func(e *LinePlot, to map[color.Key]color.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *LinePlot,
+				to map[color.Key]color.Key,
+			) error {
 				for i7 := range e.Lines {
 					if e.Lines[i7].Color != nil {
 						switch v8 := e.Lines[i7].Color.Variant.(type) {
@@ -281,6 +313,7 @@ func newIndexes() indexes {
 						}
 					}
 				}
+				return nil
 			},
 			Inline: func(
 				ctx context.Context,
@@ -316,6 +349,9 @@ func newIndexes() indexes {
 					if v1.Color != nil {
 						switch v2 := v1.Color.Variant.(type) {
 						case color.NamedRef:
+							if targets == nil {
+								targets = make([]color.Key, 0, len(e.Rules))
+							}
 							targets = append(targets, v2.Key)
 						}
 					}
@@ -344,7 +380,12 @@ func newIndexes() indexes {
 					}
 				}
 			},
-			Retarget: func(e *LinePlot, to map[color.Key]color.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *LinePlot,
+				to map[color.Key]color.Key,
+			) error {
 				for i7 := range e.Rules {
 					if e.Rules[i7].Color != nil {
 						switch v8 := e.Rules[i7].Color.Variant.(type) {
@@ -356,6 +397,7 @@ func newIndexes() indexes {
 						}
 					}
 				}
+				return nil
 			},
 			Inline: func(
 				ctx context.Context,
@@ -427,7 +469,7 @@ func (r Retrieve) OrderBy(o Order) Retrieve {
 	return r
 }
 
-// OrderByName returns an Order by name in lower case, then by key.
+// OrderByName returns an Order by name in lower case, then in storage order.
 func OrderByName(dir gorp.Direction) Order {
 	return func(r Retrieve) gorp.OrderQuery[Key, LinePlot] {
 		return r.indexes.name.Ordered(dir)
@@ -577,8 +619,8 @@ func (r Retrieve) Entries(es *[]LinePlot) Retrieve {
 // Limit sets the maximum number of lineplots to return.
 func (r Retrieve) Limit(limit int) Retrieve { r.gorp = r.gorp.Limit(limit); return r }
 
-// After starts the query strictly past key in key order. It panics on a query with an
-// OrderBy, since an Order carries its own cursor.
+// After starts the query strictly past key in storage order. It panics on a query with
+// an OrderBy, since an Order carries its own cursor.
 func (r Retrieve) After(key Key) Retrieve {
 	r.gorp = r.gorp.After(key)
 	return r

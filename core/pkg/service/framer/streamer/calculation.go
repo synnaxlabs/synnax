@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/framer/calculation"
 	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/signal"
+	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 )
 
@@ -34,11 +35,17 @@ func (t *calculationUpdaterTransform) transform(
 	ctx context.Context,
 	req Request,
 ) (framer.StreamerRequest, bool, error) {
+	v := validate.New()
+	validateUntimed(v, req.Keys, req.UntimedKeys)
+	if err := v.Error(); err != nil {
+		return framer.StreamerRequest{}, false, err
+	}
 	if err := t.calcManager.Set(ctx, req.Keys); err != nil {
 		t.L.Error("failed to update calculated channels", zap.Error(err))
 	}
 	return framer.StreamerRequest{
 		Keys:         req.Keys,
+		UntimedKeys:  req.UntimedKeys,
 		AckRequested: req.AckRequested,
 	}, true, nil
 }
@@ -47,11 +54,17 @@ func (t *calculationUpdaterTransform) Flow(
 	ctx signal.Context,
 	opts ...confluence.Option,
 ) {
-	t.LinearTransform.Flow(ctx, append(opts, confluence.Defer(func() {
-		// Explicitly use a context.TODO() here as the parent context may have
-		// been cancelled.
-		if err := t.calcManager.Close(context.TODO()); err != nil {
-			t.L.Error("failed to close calculation", zap.Error(err))
-		}
-	}))...)
+	t.LinearTransform.Flow(ctx, append(opts, confluence.Defer(t.closeCalculations))...)
+}
+
+// Run implements confluence.Runner. It closes the calculations on return.
+func (t *calculationUpdaterTransform) Run(ctx context.Context) error {
+	defer t.closeCalculations()
+	return t.LinearTransform.Run(ctx)
+}
+
+func (t *calculationUpdaterTransform) closeCalculations() {
+	if err := t.calcManager.Close(); err != nil {
+		t.L.Error("failed to close calculation", zap.Error(err))
+	}
 }

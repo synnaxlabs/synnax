@@ -60,7 +60,7 @@ systemctl enable --now agent-idle-stop.timer
 
 apt-get update
 apt-get install -y build-essential git curl unzip jq docker.io python3 \
-    libsystemd-dev autoconf automake libtool
+    autoconf automake libtool
 curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
     -o /usr/share/keyrings/githubcli-archive-keyring.gpg
 echo "deb [signed-by=/usr/share/keyrings/githubcli-archive-keyring.gpg]" \
@@ -111,7 +111,7 @@ chown -R runner:runner "$HOME_DIR"
 # Warms the Go build cache and the pnpm store before an agent seat's first job. Review
 # seats build nothing. A failed warm only makes the first job slower, so it must not
 # stop the idle timer from being installed.
-if [ $POOL = agent ] && ! timeout 30m sudo -H -u runner bash -euxc "
+if [ $POOL != review ] && ! timeout 30m sudo -H -u runner bash -euxc "
     cd $HOME_DIR
     git clone --depth 1 https://github.com/$REPO warm
     cd warm/core && /usr/local/go/bin/go build ./...

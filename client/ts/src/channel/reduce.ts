@@ -9,7 +9,7 @@
 
 import { type patch, zod } from "@synnaxlabs/x";
 import type { Draft } from "immer";
-import { z } from "zod";
+import * as z from "zod";
 
 import { actions } from "@/actions";
 import { type Action, rename, type Stored } from "@/channel/actions";
@@ -34,12 +34,14 @@ const fromStored = ({ localKey, localIndex, ...rest }: Stored): Payload =>
 export const createOf = (action: Action): Payload | undefined =>
   action.type === "create" ? fromStored(action.create.channel) : undefined;
 
-// The fields that path actions edit, checked for shape only. The Core validates them.
 const documentZ = z.object({
   dataType: payloadZ.shape.dataType,
   expression: z.string(),
   operations: operationZ.array(),
+  calculated: z.boolean(),
+  calculation: zod.nullToUndefined(z.uuid()),
   group: zod.nullToUndefined(group.keyZ),
+  description: z.string(),
 });
 
 const applyPath = (state: Draft<Payload>, action: patch.Action) =>
@@ -47,13 +49,18 @@ const applyPath = (state: Draft<Payload>, action: patch.Action) =>
 
 /**
  * Applies actions to a channel in order. Path actions edit only the channel's data
- * type, expression, operations, and group.
+ * type, expression, operations, calculated flag, calculation, group, and description.
  * @throws {Error} if the channel cannot hold an action, such as a set of its key.
  */
 export const reduceAll = actions.createReduceAll<Payload, Action>((state, action) => {
   switch (action.type) {
-    case "create":
-      return actions.replace(state, fromStored(action.create.channel));
+    case "create": {
+      const { expression, operations, calculated, calculation } = state;
+      const result = actions.replace(state, fromStored(action.create.channel));
+      // A create holds no calculation field, so the cached ones stay.
+      Object.assign(state, { expression, operations, calculated, calculation });
+      return result;
+    }
     case "rename": {
       const prev = state.name;
       if (prev === action.rename.name) return actions.NO_OP_RESULT;

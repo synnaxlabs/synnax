@@ -103,7 +103,7 @@ describe("Range.useCreateModal", () => {
     fireEvent.click(screen.getByRole("button", { name: "Color" }));
     const swatch = await screen.findByRole("button", { name: named.name });
     fireEvent.click(swatch);
-    fireEvent.keyDown(swatch, { code: "Escape" });
+    fireEvent.keyDown(swatch, { key: "Escape", code: "Escape" });
     await clickWhenEnabled("Create");
     await waitFor(async () => {
       const { color: stored } = await client.ranges.retrieve(name);

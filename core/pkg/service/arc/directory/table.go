@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package directory stores the directories that organize Arcs below the Arcs root.
 package directory
 
 import (
@@ -53,7 +54,7 @@ func (c TableConfig) Override(other TableConfig) TableConfig {
 
 // Validate implements config.Config.
 func (c TableConfig) Validate() error {
-	v := validate.New("arc.directory.table")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	return v.Error()
 }

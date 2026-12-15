@@ -1,0 +1,44 @@
+{
+  "version": 1,
+  "type": "icd",
+  "name": "Plant",
+  "messages": [
+    {
+      "key": "00000000-0000-4000-8000-000000000001",
+      "name": "Status",
+      "payload": {
+        "format": "json",
+        "fields": [
+          {
+            "type": "float",
+            "key": "00000000-0000-4000-8000-00000000000a",
+            "name": "breaker",
+            "scale": 1,
+            "offset": 0,
+            "units": "",
+            "pointer": "/breaker",
+            "states": {
+              "enumeration": "00000000-0000-4000-8000-0000000000e1",
+              "words": [
+                { "text": "OPEN", "entry": "open" },
+                { "text": "SHUT", "entry": "closed" }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "framing": null,
+  "enumeration_version": 0,
+  "enumerations": [
+    {
+      "key": "00000000-0000-4000-8000-0000000000e1",
+      "name": "Breaker",
+      "entries": [
+        { "key": "open", "value": 0, "name": "Open", "abnormal": false },
+        { "key": "closed", "value": 1, "name": "Closed", "abnormal": true }
+      ]
+    }
+  ]
+}

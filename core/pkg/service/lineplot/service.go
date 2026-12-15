@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package lineplot stores the line plots that the Console displays, and lets clients
+// create, retrieve, and change them in the Core.
 package lineplot
 
 import (
@@ -42,7 +44,7 @@ type ServiceConfig struct {
 	// [REQUIRED]
 	DB *gorp.DB
 	// Signals is the cluster signals provider. When set, every successful
-	// Writer.Apply broadcasts a ScopedAction onto the sy_lineplot_set channel, and
+	// Writer.Apply broadcasts an actions.Scoped onto the sy_lineplot_set channel, and
 	// deletes flow through sy_lineplot_delete.
 	//
 	// [OPTIONAL] - Defaults to nil, which disables signal broadcasting.
@@ -79,7 +81,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("lineplot")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("imex", c.ImEx)
 	v.NotNil("color", c.Color)
@@ -98,7 +100,7 @@ type Service struct {
 
 // OpenService instantiates a new line plot service using the provided configurations.
 // Each configuration will be used as an override for the previous configuration in the
-// list. See the Config struct for information on which fields should be set.
+// list. See ServiceConfig for the fields to set.
 func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err error) {
 	cfg, err := config.New(ServiceConfig{}, cfgs...)
 	if err != nil {
@@ -177,6 +179,9 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 		ranger:     s.cfg.Ranger,
 	}
 }
+
+// Idempotency returns the idempotency index of line plots.
+func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] { return s.table.Idempotency() }
 
 // NewRetrieve opens a new query builder for retrieving line plots from Synnax.
 func (s *Service) NewRetrieve() Retrieve {

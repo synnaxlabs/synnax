@@ -356,9 +356,7 @@ trig -> f"v={q}" -> log`, "v=14.7"),
 					elapsed += telem.Millisecond
 					h.channelState.ClearReads()
 					out, _ := h.Flush()
-					for _, s := range out.Get(101).Series {
-						logged = append(logged, s.Unmarshal[string]()...)
-					}
+					logged = append(logged, readAll[string](out, 101)...)
 				}
 			}
 			return logged
@@ -471,7 +469,7 @@ trig -> show(s=f"{x}")`, "1.23"),
         "moved" -> log
     }
 }
-trig => main`, 1.5, 2.5)).To(Equal([]string{"moved"}))
+true => main`, 1.5, 2.5)).To(Equal([]string{"moved"}))
 		})
 
 		DescribeTable("follows a channel",
@@ -621,7 +619,7 @@ func create(name str) str {
 }
 a := c.layout
 
-true => sequence {
+true => inline sequence {
     key := create(f"Daily Range ({time.format(time.now(), a)})")
     time.wait(5s)
 }`, map[string]string{"codes": `export layout := "day"`}, resolver,
@@ -633,9 +631,7 @@ true => sequence {
 				h.Tick(ctx, telem.TimeSpan(i)*telem.Millisecond)
 				h.channelState.ClearReads()
 				out, _ := h.Flush()
-				for _, s := range out.Get(101).Series {
-					logged = append(logged, s.Unmarshal[string]()...)
-				}
+				logged = append(logged, readAll[string](out, 101)...)
 			}
 			Expect(logged).To(Equal([]string{"Daily Range (day)"}))
 		})

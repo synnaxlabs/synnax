@@ -7,6 +7,7 @@ import { Divider } from "@synnaxlabs/lyra/divider";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Fragment } from "react";
 import { Client } from "@/components/client";
+import { Video } from "@/components/media/Media";
 import { Problem } from "@/components/problem";
 import { mdxOverrides } from "@/components/mdxOverrides";
 export const components = mdxOverrides;
@@ -23,9 +24,14 @@ The task has no state channels. To see the value on the server, read it back wit
 
 ## Request body
 
-The body of each endpoint is the JSON payload of one message of an
-[interface control document (ICD)](/reference/hardware/icds). Each field of the message
-sends a command from a command channel, a fixed value, or its
+The body of each endpoint is the payload of one message of an
+[interface control document (ICD)](/reference/hardware/icds). A message can be
+[JSON](/reference/hardware/icds/reference#json-messages),
+[text](/reference/hardware/icds/reference#text-messages), or
+[binary](/reference/hardware/icds/reference#binary-messages), sent as
+`application/json`, `text/plain`, or `application/octet-stream`. A `Content-Type` header
+that you set on the endpoint replaces this type. Each field of the message sends a
+command from a command channel, a fixed value, or its
 [default](/reference/hardware/icds/reference#defaults).
 
 - **Commands** -> request 1 holds the first new command of each channel of the message,
@@ -35,7 +41,10 @@ sends a command from a command channel, a fixed value, or its
 - **First commands** -> the endpoint sends nothing until each field with a channel and
   no default has a command.
 - **Dropped commands** -> the task drops a command that its field cannot hold, such as
-  NaN in a JSON number, and shows a warning.
+  NaN in a JSON number or a value with no
+  [word](/reference/hardware/icds/reference#words), and shows a warning.
+- **Text and binary fields** -> a channel of numbers fills a text or binary field. The
+  identifier field of a binary message sends the value of the identifier.
 
 For a message where `/setpoint` has a command channel, `/unit` has the fixed value
 `psi`, and `/id` has a random UUID default, a command of 42 sends this body:
@@ -63,7 +72,7 @@ becomes the one field of its message, so the body is still the value alone.
 3. Click **Add field** for each value in the body, then set its **Name**, **Pointer**,
    and **Type**.
 4. A new field sends the commands of a channel. To send a fixed value, select **Value**.
-5. Click <Icon.Play /> (**Start**).
+5. Click <Icon.Play /> (**Deploy and start**).
 
 The first endpoint creates an ICD named after the task, and each new endpoint adds a
 message to it. To send a message of another ICD, select it in **Message format**.
@@ -75,6 +84,8 @@ commands. For a server named "Pump controller", the path `/api/control`, and the
 when they send the same field of the same ICD message to the same method and path, in
 one task or several. To rename a channel, edit **Channel** after you start.
 
+<Video id="hardware/http/write-task" label="Create and start an HTTP write task" />
+
   </Fragment>
   <Fragment slot="python">
 
@@ -85,7 +96,7 @@ first.
 import synnax as sy
 from synnax import http
 
-server = client.devices.retrieve(name="Pump controller")
+server = client.http.servers.retrieve(name="Pump controller")
 cmd_time = client.channels.create(
     name="pump_setpoint_cmd_time", is_index=True, data_type=sy.DataType.TIMESTAMP
 )
@@ -134,9 +145,7 @@ first.
 ```typescript
 import { http, icd } from "@synnaxlabs/client";
 
-const [server] = await client.devices.retrieve({
-  where: { name: { eq: "Pump controller" } },
-});
+const server = await client.http.servers.retrieve({ name: "Pump controller" });
 const cmdTime = await client.channels.create({
   name: "pump_setpoint_cmd_time",
   isIndex: true,
@@ -246,11 +255,11 @@ request, and the status code and the response body if the server answered. The t
 drops the later commands of that endpoint in the same write. The other endpoints still
 send their commands.
 
-- **No answer, or 408, 429, or a 5xx code** -> the task waits, then goes on with the
-  next write. The wait pauses all endpoints of the task. After 50 failures in a row, the
-  task stops.
+- **No answer, or 408, 429, or a 5xx code** -> the task keeps running and shows
+  **Retrying command**. See the next items.
 - **Other codes, such as a 4xx code** -> the task stops after the other endpoints send
-  their commands.
+  their commands. When a retry gets such a code, the task shows the error and stops at
+  the next command or at a stop.
 
 </Problem.Cause>
 <Problem.Fix>
@@ -258,6 +267,39 @@ send their commands.
 Make sure that the server is running and that the Driver can reach it. For a 4xx code,
 check the path, the message, and the authentication of the server. Then start the task
 again.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"Retrying command"}>
+<Problem.Cause>
+
+A request got no answer, or a 408, 429, or 5xx code. The task keeps the latest command
+of that endpoint and sends it again, first after 100 ms, then with a wait that doubles
+up to 2 s. A newer command for the endpoint replaces it. The other endpoints still send
+their commands. A stop of the task drops the command.
+
+</Problem.Cause>
+<Problem.Fix>
+
+No action is necessary if the device recovers. The warning clears when the device
+accepts the command.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"Dropped command"}>
+<Problem.Cause>
+
+The device did not accept a command within 10 s of its first failure, so the task
+stopped sending it. The description shows the endpoint and the last error. The task
+keeps running.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Make sure that the server is running and that the Driver can reach it. Then send the
+command again. The warning clears when the endpoint accepts a later command.
 
 </Problem.Fix>
 </Problem.Item>

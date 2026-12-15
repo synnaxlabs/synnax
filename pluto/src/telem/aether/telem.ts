@@ -18,14 +18,13 @@ import {
   TimeStamp,
   zod,
 } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 const transferrable = z.instanceof(ArrayBuffer);
 
 /**
- * Metadata about a telemetry source. This metadata can be thought of as a pointer
- * to the underlying telemetry source, and is intended for use as a main thread proxy
- * to the telemetry source on the worker thread.
+ * Describes a telemetry source or sink on the worker thread. The main thread holds it
+ * as a proxy for that telemetry.
  */
 export const specZ = z.object({
   type: z.string(),
@@ -44,11 +43,6 @@ export const sinkTransformerSpecZ = specZ.extend({
   variant: z.literal("sink-transformer"),
 });
 
-/**
- * Metadata about a telemetry source. This metadata can be thought of as a pointer
- * to the underlying telemetry source, and is intended for use as a main thread proxy
- * to the telemetry source on the worker thread.
- */
 export type Spec = z.infer<typeof specZ>;
 
 export type SourceSpec<V extends string> = z.infer<typeof sourceSpecZ> & {
@@ -83,6 +77,23 @@ export interface ValueProps {
    * outside it, but may return data that crosses its edges.
    */
   span?: bounds.Bounds;
+  /**
+   * How many samples before its first sample a channel source also returns, as lookBack
+   * in its result. Each value call that wants them asks again.
+   */
+  lookBack?: number;
+}
+
+/** Samples of a channel before the first sample in a result's data, and their time. */
+export interface LookBack {
+  data: MultiSeries;
+  time: MultiSeries;
+  /**
+   * The stamp the samples were read up to: that of the result's first sample at the
+   * read. The channel can have samples from end up to the result's first sample now, so
+   * the look-back gives no value at or after end.
+   */
+  end: TimeStamp;
 }
 
 export interface Telem {
@@ -104,12 +115,32 @@ export interface Result<V> {
   status: status.Status;
   /** The aggregation that reduced data, when the source reduces it. */
   aggregation?: Aggregation;
-  /** True when the samples of each series in data ascend. */
-  sorted?: boolean;
+  /**
+   * True when data holds stamps: each series ascends, and its value at a stamp is that
+   * stamp.
+   */
+  stamps?: boolean;
   /** Set when the bounds in data end at the newest sample. */
   edge?: Edge;
-  /** The time of the newest sample. */
-  time?: TimeStamp;
+  /** The end of the newest sample's span. */
+  end?: TimeStamp;
+  /**
+   * The stretch of each series in data, in its order: the alignment number of its
+   * samples on its clock. Undefined when one is unknown.
+   */
+  stretches?: bigint[];
+  /**
+   * The time of each series in data, in its order: one series of the same length per
+   * series. Undefined when the time of one sample is unknown, or the channel has no
+   * clock.
+   */
+  time?: MultiSeries;
+  /**
+   * The samples before the first sample in data that the props asked for, or the last
+   * of them while a read for a new first sample loads. Undefined until the first read
+   * lands, or when their time is unknown.
+   */
+  lookBack?: LookBack;
   /**
    * The count of samples that arrived at the source. A history change leaves it
    * unchanged, so a count that grows marks an arrival.
@@ -130,11 +161,21 @@ const statusOf = (variant: status.Variant): status.Status => ({
 export const SUCCESS_STATUS: status.Status = statusOf("success");
 export const LOADING_STATUS: status.Status = statusOf("loading");
 
+/**
+ * The status of a source whose channel the Core does not hold, as after a delete. A
+ * transform passes it on, so a consumer compares a result's status to it.
+ */
+export const DELETED_STATUS: status.Status = {
+  ...statusOf("warning"),
+  key: "deleted",
+  message: "Deleted channel",
+};
+
 /** @returns a result that holds data with a success status. */
-export const success = <V>(data: V, time?: TimeStamp): Result<V> => ({
+export const success = <V>(data: V, end?: TimeStamp): Result<V> => ({
   data,
   status: SUCCESS_STATUS,
-  time,
+  end,
 });
 
 export interface Source<V> extends Telem, observe.Observable<void> {
@@ -284,26 +325,26 @@ export abstract class MultiSourceTransformer<I, O, P extends z.ZodType>
   sources: Record<string, Source<I>> = {};
 
   /**
-   * Reports the worst status and the newest time of the sources, and the sum of their
+   * Reports the worst status and the newest end of the sources, and the sum of their
    * appended counts, or no count when any source has none.
    */
   value(): Result<O> {
     const data: Record<string, I> = {};
     let worst = SUCCESS_STATUS;
-    let time: TimeStamp | undefined;
+    let end: TimeStamp | undefined;
     let appended: number | undefined = 0;
     for (const [id, source] of Object.entries(this.sources)) {
       const result = source.value();
       data[id] = result.data;
       worst = status.worst(worst, result.status)!;
-      if (result.time != null && (time == null || result.time.after(time)))
-        time = result.time;
+      if (result.end != null && (end == null || result.end.after(end)))
+        end = result.end;
       appended =
         appended == null || result.appended == null
           ? undefined
           : appended + result.appended;
     }
-    return { data: this.transform(data), status: worst, time, appended };
+    return { data: this.transform(data), status: worst, end, appended };
   }
 
   override onChange(handler: () => void): destructor.Destructor {

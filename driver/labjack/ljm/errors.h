@@ -681,23 +681,27 @@ static const std::unordered_map<std::string, std::string> ERROR_DESCRIPTIONS = {
 };
 
 /// @brief an LJM error that a retry cannot fix, such as an invalid address.
-const x::errors::Error CRITICAL_ERROR = errors::CRITICAL_HARDWARE_ERROR.sub("labjack");
+inline const x::errors::Error CRITICAL_ERROR = errors::CRITICAL_HARDWARE_ERROR.sub(
+    "labjack"
+);
 /// @brief an LJM error that a retry or a new stream can clear.
-const x::errors::Error TEMPORARY_ERROR = errors::TEMPORARY_HARDWARE_ERROR.sub(
+inline const x::errors::Error TEMPORARY_ERROR = errors::TEMPORARY_HARDWARE_ERROR.sub(
     "labjack"
 );
 /// @brief the connection to the device is lost. LJM reconnects the device handle on
 /// its own when the device comes back.
-const x::errors::Error UNREACHABLE = TEMPORARY_ERROR.sub("unreachable");
-const x::errors::Error STREAM_IS_ACTIVE = CRITICAL_ERROR.sub("STREAM_IS_ACTIVE");
-const x::errors::Error STREAM_NOT_RUNNING = CRITICAL_ERROR.sub("STREAM_NOT_RUNNING");
-const x::errors::Error LJME_AUTO_IPS_FILE_NOT_FOUND = CRITICAL_ERROR.sub(
+inline const x::errors::Error UNREACHABLE = TEMPORARY_ERROR.sub("unreachable");
+inline const x::errors::Error STREAM_IS_ACTIVE = CRITICAL_ERROR.sub("STREAM_IS_ACTIVE");
+inline const x::errors::Error STREAM_NOT_RUNNING = CRITICAL_ERROR.sub(
+    "STREAM_NOT_RUNNING"
+);
+inline const x::errors::Error LJME_AUTO_IPS_FILE_NOT_FOUND = CRITICAL_ERROR.sub(
     "LJME_AUTO_IPS_FILE_NOT_FOUND"
 );
-const x::errors::Error TEMPERATURE_OUT_OF_RANGE = CRITICAL_ERROR.sub(
+inline const x::errors::Error TEMPERATURE_OUT_OF_RANGE = CRITICAL_ERROR.sub(
     "LJME_TEMPERATURE_OUT_OF_RANGE"
 );
-const x::errors::Error VOLTAGE_OUT_OF_RANGE = CRITICAL_ERROR.sub(
+inline const x::errors::Error VOLTAGE_OUT_OF_RANGE = CRITICAL_ERROR.sub(
     "LJME_VOLTAGE_OUT_OF_RANGE"
 );
 

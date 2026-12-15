@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v2 holds the version 2 format of a legacy device, the latest one. The device
+// package aliases its types, and migrations upgrade older stored legacy devices to it.
 package v2
 
 import (

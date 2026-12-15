@@ -7,14 +7,16 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v1 holds the version 1 format of Arc source text, which is the current
+// format. It stores the text as a replicated document and migrates version 0 text into
+// it.
 package v1
 
 import "github.com/synnaxlabs/x/crdt"
 
-// SeedReplica is the replica id the server uses when seeding or materializing a
-// document. The server never authors characters of its own (clients do), so the replica
-// only needs to be stable and distinct from the zero root sentinel; clients must choose
-// a different replica.
+// SeedReplica is the replica of the characters of a document seeded from raw text, and
+// the replica that materializes a document. Each later author of characters, a client
+// session or an edit of the Core, uses a replica of its own, above SeedReplica.
 const SeedReplica uint32 = 1
 
 // Materialize returns a copy of t with Raw set to the current string value of its

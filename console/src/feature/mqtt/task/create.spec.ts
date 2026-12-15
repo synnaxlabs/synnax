@@ -11,14 +11,14 @@ import { createTestClient } from "@synnaxlabs/client/testutil";
 import { describe, expect, it } from "vitest";
 
 import { MQTT } from "@/feature/mqtt";
-import { createTestDevice } from "@/platform/device/testutil";
+import { createRack, createTypedBroker } from "@/feature/mqtt/testutil";
 import { createWithHook } from "@/platform/task/testutil";
 
 const client = createTestClient();
 
 describe("MQTT.Task create", () => {
-  it("should create a read task on the given device", async () => {
-    const dev = await createTestDevice(client);
+  it("should create a read task on the given broker", async () => {
+    const dev = await createTypedBroker(client, (await createRack(client)).key);
     const tsk = await createWithHook(MQTT.Task.useCreateRead, MQTT.Task.READ_SCHEMAS, {
       deviceKey: dev.key,
     });
@@ -26,8 +26,8 @@ describe("MQTT.Task create", () => {
     expect(tsk.config.device).toBe(dev.key);
   });
 
-  it("should create a write task on the given device", async () => {
-    const dev = await createTestDevice(client);
+  it("should create a write task on the given broker", async () => {
+    const dev = await createTypedBroker(client, (await createRack(client)).key);
     const tsk = await createWithHook(
       MQTT.Task.useCreateWrite,
       MQTT.Task.WRITE_SCHEMAS,
@@ -38,8 +38,8 @@ describe("MQTT.Task create", () => {
     expect(tsk.config.device).toBe(dev.key);
   });
 
-  it("should create an edge node task on the given device", async () => {
-    const dev = await createTestDevice(client);
+  it("should create an edge node task on the given broker", async () => {
+    const dev = await createTypedBroker(client, (await createRack(client)).key);
     const tsk = await createWithHook(MQTT.Task.useCreateEdge, MQTT.Task.EDGE_SCHEMAS, {
       deviceKey: dev.key,
     });

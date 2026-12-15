@@ -73,7 +73,11 @@ var _ = Describe("Retrieve", func() {
 			Where: &svcrack.Where{
 				Or: []svcrack.Where{
 					{Key: &filter.Set[rack.Key]{In: []rack.Key{65537}}},
-					{Integrations: &filter.Contains[string]{Any: []string{"ni"}}},
+					{
+						Integrations: &filter.Contains[svcrack.Integration]{
+							Any: []svcrack.Integration{svcrack.IntegrationNI},
+						},
+					},
 				},
 				Not: &svcrack.Where{Embedded: &filter.Bool{Eq: new(true)}},
 			},
@@ -123,9 +127,9 @@ var _ = Describe("Dispatch", func() {
 		transport.RackDispatch.BindHandler(func(
 			_ context.Context,
 			req rack.DispatchRequest,
-		) (struct{}, error) {
+		) (rack.DispatchResponse, error) {
 			received = req
-			return struct{}{}, nil
+			return rack.DispatchResponse{}, nil
 		})
 	})
 
@@ -164,7 +168,7 @@ var _ = Describe("Dispatch", func() {
 		server, ok := transport.RackDispatch.(*fgrpc.UnaryServer[
 			rack.DispatchRequest,
 			*grpcrack.DispatchRequest,
-			struct{},
+			rack.DispatchResponse,
 			*emptypb.Empty,
 		])
 		Expect(ok).To(BeTrue())

@@ -12,9 +12,10 @@ import { describe, expect, it, vi } from "vitest";
 import { page, server, userEvent } from "vitest/browser";
 
 import { Menu } from "@/menu";
+import { Labels } from "@/menu/testutil";
 import { Select } from "@/select";
+import { Shortcut } from "@/shortcut";
 import { computed, renderThemed, resolve } from "@/styletest";
-import { Triggers } from "@/triggers";
 
 const ITEMS = (
   <Menu.Menu value="copy">
@@ -96,31 +97,14 @@ const SubChooseMenu = ({ onChoose, onCreate }: SubChooseMenuProps): ReactElement
               </Menu.Menu>
             </Menu.Dialog>
           </Menu.Sub>
-          <Menu.Sub itemKey="labels" textValue="Labels">
-            <Menu.SubTrigger>Labels</Menu.SubTrigger>
-            <Select.Frame<string, undefined>
-              multiple
-              data={["alpha"]}
-              value={value}
-              onChange={setValue}
-            >
-              <Select.Dialog surface="menu" aria-label="Labels">
-                <Select.Body<string>
-                  resourceName="label"
-                  onSearch={() => {}}
-                  footer={
-                    <Select.CreateItem resourceName="label" modal onCreate={onCreate} />
-                  }
-                >
-                  {({ key, ...p }) => (
-                    <Select.Item key={key} {...p}>
-                      {key}
-                    </Select.Item>
-                  )}
-                </Select.Body>
-              </Select.Dialog>
-            </Select.Frame>
-          </Menu.Sub>
+          <Labels
+            data={["alpha"]}
+            value={value}
+            onChange={setValue}
+            footer={
+              <Select.CreateItem resourceName="label" modal onCreate={onCreate} />
+            }
+          />
         </Menu.Menu>
       )}
       {...ctx}
@@ -239,25 +223,7 @@ const SearchMenu = (): ReactElement => {
         <Menu.Menu>
           <Menu.Item itemKey="report">Leak report</Menu.Item>
           <Menu.Divider />
-          <Menu.Sub itemKey="labels" textValue="Labels">
-            <Menu.SubTrigger>Labels</Menu.SubTrigger>
-            <Select.Frame<string, undefined>
-              multiple
-              value={[]}
-              onChange={() => {}}
-              data={["Leak check"]}
-            >
-              <Select.Dialog surface="menu" filtered aria-label="Labels">
-                <Select.Body<string> resourceName="label" onSearch={() => {}}>
-                  {({ key, ...p }) => (
-                    <Select.Item<string> key={key} {...p}>
-                      {p.itemKey}
-                    </Select.Item>
-                  )}
-                </Select.Body>
-              </Select.Dialog>
-            </Select.Frame>
-          </Menu.Sub>
+          <Labels data={["Leak check"]} filtered />
           <Menu.Divider />
           <Menu.Item itemKey="rename">Rename</Menu.Item>
         </Menu.Menu>
@@ -447,9 +413,9 @@ describe("Menu", () => {
     const rightClick = async (onChoose = vi.fn()) => {
       const onOpen = vi.fn();
       const { getByText } = await renderThemed(
-        <Triggers.Provider>
+        <Shortcut.Provider>
           <TargetMenu onOpen={onOpen} onChoose={onChoose} />
-        </Triggers.Provider>,
+        </Shortcut.Provider>,
       );
       const target = getByText("Target").element();
       await userEvent.click(target, { button: "right" });
@@ -472,12 +438,12 @@ describe("Menu", () => {
     const rightClickInBox = async (el: TargetMenuProps["el"]) => {
       const onChoose = vi.fn();
       const { getByText, getByLabelText } = await renderThemed(
-        <Triggers.Provider>
+        <Shortcut.Provider>
           {/* Keeps the focus on the box, as a right click on a button does in WebKit. */}
           <div aria-label="Box" tabIndex={-1} onMouseDown={(e) => e.preventDefault()}>
             <TargetMenu onOpen={vi.fn()} onChoose={onChoose} el={el} />
           </div>
-        </Triggers.Provider>,
+        </Shortcut.Provider>,
       );
       const box = getByLabelText("Box").element() as HTMLElement;
       box.focus();
@@ -526,9 +492,9 @@ describe("Menu", () => {
         const onChoose = vi.fn();
         const onCreate = vi.fn();
         const { getByText } = await renderThemed(
-          <Triggers.Provider>
+          <Shortcut.Provider>
             <SubChooseMenu onChoose={onChoose} onCreate={onCreate} />
-          </Triggers.Provider>,
+          </Shortcut.Provider>,
         );
         const target = getByText("Target").element();
         await userEvent.click(target, { button: "right" });

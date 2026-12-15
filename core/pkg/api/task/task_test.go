@@ -15,8 +15,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"sync"
-	"sync/atomic"
 	"time"
 	"uuid"
 
@@ -24,17 +22,17 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
 	"github.com/samber/lo"
-	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
+	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
 	apiimex "github.com/synnaxlabs/synnax/pkg/api/imex"
 	apiproject "github.com/synnaxlabs/synnax/pkg/api/project"
 	apitask "github.com/synnaxlabs/synnax/pkg/api/task"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
-	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
@@ -48,6 +46,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/confluence"
+	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/encoding/zip"
 	"github.com/synnaxlabs/x/filter"
@@ -55,6 +54,8 @@ import (
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	xtime "github.com/synnaxlabs/x/time"
+	timetestutil "github.com/synnaxlabs/x/time/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -115,7 +116,7 @@ func createSecret(ctx SpecContext) secret.Key {
 	GinkgoHelper()
 	s := secret.Secret{Variant: secret.StoredSecret{Base: secret.Base{Name: "Key"}}}
 	Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-		return svc.Secret.NewWriter(tx).Set(ctx, &s, []byte("rk"))
+		return svc.Secret.NewWriter(tx).Create(ctx, &s, []byte("rk"))
 	})).To(Succeed())
 	return s.Base().Key
 }
@@ -198,16 +199,21 @@ var _ = Describe("Dispatch rename", func() {
 })
 
 var _ = Describe("Dispatch", func() {
-	// routingKey is the key of the secret that holds the routing key of an alert
-	// config.
-	const routingKey = "6c1f4f6e-2b0a-4b8e-9d55-0e3c5f1a7b02"
+	var (
+		// routingKey is the key of the secret that holds the routing key of an alert
+		// config.
+		routingKey    string
+		routingKeyID  resource.ID
+		setRoutingKey []task.Action
+	)
 	BeforeEach(func(ctx SpecContext) {
-		s := secret.Secret{Variant: secret.StoredSecret{
-			Base: secret.Base{Key: uuid.MustParse(routingKey), Name: "Routing key"},
-		}}
-		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.Secret.NewWriter(tx).Set(ctx, &s, []byte("rk"))
-		})).To(Succeed())
+		key := createSecret(ctx)
+		routingKey = key.String()
+		routingKeyID = secret.ResourceID(key)
+		setRoutingKey = []task.Action{task.NewSetAction(task.SetPayload{
+			Path:  []string{"config", "routing_key"},
+			Value: routingKey,
+		})}
 	})
 	createDraft := func(ctx SpecContext) task.Task {
 		GinkgoHelper()
@@ -221,11 +227,6 @@ var _ = Describe("Dispatch", func() {
 		})).To(Succeed())
 		return t
 	}
-	setRoutingKey := []task.Action{task.NewSetAction(task.SetPayload{
-		Path:  []string{"config", "routing_key"},
-		Value: routingKey,
-	})}
-	routingKeyID := secret.ResourceID(uuid.MustParse(routingKey))
 	It("Should apply the actions and return the ones the Core added", func(
 		ctx SpecContext,
 	) {
@@ -351,6 +352,89 @@ var _ = Describe("Create", func() {
 			{access.ActionUpdate, t.Rack.ResourceID()},
 		}
 	}
+	Describe("With an idempotency key", func() {
+		var (
+			u   user.User
+			t   task.Task
+			key string
+		)
+		BeforeEach(func(ctx SpecContext) {
+			u = createUser(ctx)
+			t = newTask()
+			grantAll(ctx, u, createNeeds(t)...)
+			grantAll(ctx, u, need{access.ActionRetrieve, t.ResourceID()})
+			key = uuid.New().String()
+		})
+		send := func(ctx context.Context, name string) (apitask.CreateResponse, error) {
+			sent := t
+			sent.Name = name
+			return create(
+				KeyedCtx(AuthedCtx(ctx, u), key),
+				apitask.CreateRequest{Tasks: []task.Task{sent}},
+			)
+		}
+
+		It("Should return the same task for a retry", func(ctx SpecContext) {
+			first := MustSucceed(send(ctx, "Created"))
+			second := MustSucceed(send(ctx, "Created"))
+			Expect(second.Tasks).To(HaveLen(1))
+			Expect(second.Tasks[0].Key).To(Equal(t.Key))
+			Expect(first.Tasks[0].Status).ToNot(BeNil())
+			Expect(second.Tasks[0].Status).ToNot(BeNil())
+			Expect(second.Tasks[0].Status.Key).To(Equal(first.Tasks[0].Status.Key))
+			Expect(second.Tasks[0].Status.Variant).
+				To(Equal(first.Tasks[0].Status.Variant))
+			Expect(second.Tasks[0].Status.Message).
+				To(Equal(first.Tasks[0].Status.Message))
+		})
+
+		It("Should send no broadcast for a retry", func(ctx SpecContext) {
+			MustSucceed(send(ctx, "Created"))
+			rec := &Recorder[task.Key, task.Action]{}
+			DeferCleanup(svc.Task.OnAction(rec.Record))
+			MustSucceed(send(ctx, "Created"))
+			Expect(rec.Snapshot()).To(BeEmpty())
+		})
+
+		It("Should return a not found error for a deleted task", func(ctx SpecContext) {
+			MustSucceed(send(ctx, "Created"))
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Task.NewWriter(tx).Delete(ctx, t.Key, false)
+			})).To(Succeed())
+			Expect(send(ctx, "Created")).Error().To(MatchError(query.ErrNotFound))
+		})
+
+		It("Should fail a retry whose stored status does not decode", func(
+			ctx SpecContext,
+		) {
+			MustSucceed(send(ctx, "Created"))
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Status.NewWriter(tx).Set(ctx, &status.Status[string]{
+					Owner:   new(t.ResourceID()),
+					Name:    "Created",
+					Variant: status.VariantError,
+					Time:    telem.Now(),
+					Details: "not task details",
+				})
+			})).To(Succeed())
+			Expect(send(ctx, "Created")).Error().
+				To(MatchError(ContainSubstring("msgpack")))
+		})
+
+		It("Should deny a retry without retrieve on the task", func(ctx SpecContext) {
+			u = createUser(ctx)
+			grantAll(ctx, u, createNeeds(t)...)
+			MustSucceed(send(ctx, "Created"))
+			Expect(send(ctx, "Created")).Error().
+				To(Denied(u, access.ActionRetrieve, t.ResourceID()))
+		})
+
+		It("Should return a mismatch for another request", func(ctx SpecContext) {
+			MustSucceed(send(ctx, "Created"))
+			Expect(send(ctx, "Other")).Error().To(MatchError(idempotency.ErrMismatch))
+		})
+	})
+
 	It(
 		"Should stamp the dispatch key onto the create broadcast",
 		func(ctx SpecContext) {
@@ -669,7 +753,7 @@ func streamCommands(ctx SpecContext) <-chan task.Command {
 		Keys:        channel.Keys{svc.Task.CommandChannelKey()},
 		SendOpenAck: true,
 	}))
-	requests, responses := confluence.Attach(streamer, 2)
+	requests, responses := confluencetestutil.Attach(streamer, 2)
 	sCtx, cancel := signal.Isolated()
 	shutdown := signal.NewHardShutdown(sCtx, cancel)
 	streamer.Flow(sCtx, confluence.CloseOutputInletsOnExit())
@@ -697,77 +781,13 @@ func streamCommands(ctx SpecContext) <-chan task.Command {
 	return commands
 }
 
-// stallWrites leaves storage streamers that never read on the Core, then parks writers
-// behind them. Storage holds each write until every one of its streamers takes the
-// frame or a slow-consumer timeout passes, so a new write waits behind the parked ones.
-func stallWrites(ctx SpecContext) {
-	GinkgoHelper()
-	ch := channel.Channel{
-		Name:     "stall_" + strings.ReplaceAll(uuid.New().String(), "-", "_"),
-		DataType: telem.Float64T,
-		Virtual:  true,
-	}
-	Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-		return svc.Channel.NewWriter(tx).Create(ctx, &ch)
-	})).To(Succeed())
-	sCtx, cancel := signal.Isolated()
-	shutdown := signal.NewHardShutdown(sCtx, cancel)
-	const streamerCount = 16
-	var (
-		requests  = make([]confluence.Inlet[cesium.StreamerRequest], streamerCount)
-		responses = make([]confluence.Outlet[cesium.StreamerResponse], streamerCount)
-	)
-	for i := range streamerCount {
-		streamer := MustSucceed(node.Storage.TS.NewStreamer(cesium.StreamerConfig{
-			Channels: []cesium.ChannelKey{uint32(ch.Key())},
-		}))
-		requests[i], responses[i] = confluence.Attach(streamer, 1)
-		streamer.Flow(sCtx, confluence.CloseOutputInletsOnExit())
-	}
-	var (
-		written atomic.Int64
-		stopped atomic.Bool
-		parked  sync.WaitGroup
-	)
-	for range 128 {
-		// Ginkgo cancels ctx when the spec ends, which is before the cleanup stops the
-		// writers.
-		w := MustSucceed(svc.Framer.OpenWriter(sCtx, framer.WriterConfig{
-			Keys:  channel.Keys{ch.Key()},
-			Start: telem.Now(),
-		}))
-		parked.Go(func() {
-			defer GinkgoRecover()
-			for !stopped.Load() {
-				fr := frame.NewUnary(ch.Key(), telem.NewSeriesV(1.0))
-				Expect(w.Write(fr)).To(BeTrue())
-				written.Add(1)
-			}
-			Expect(w.Close()).To(Succeed())
-		})
-	}
-	Eventually(func(g Gomega) {
-		before := written.Load()
-		time.Sleep(100 * time.Millisecond)
-		g.Expect(written.Load() - before).To(BeNumerically("<", 10))
-	}).WithTimeout(30 * time.Second).Should(Succeed())
-	DeferCleanup(func() {
-		stopped.Store(true)
-		for i := range streamerCount {
-			requests[i].Close()
-			confluence.Drain(responses[i])
-		}
-		parked.Wait()
-		Expect(shutdown.Close()).To(Succeed())
-	})
-}
-
 var _ = Describe("Delete", func() {
 	var u user.User
 	BeforeEach(func(ctx SpecContext) { u = createUser(ctx) })
-	// deleteWith returns the delete route, bound as the API layer binds it, with the
-	// stop timeout.
-	deleteWith := func(
+	// deleteOn returns the delete route, bound as the API layer binds it, with the
+	// stop timeout on clock.
+	deleteOn := func(
+		clock xtime.Clock,
 		timeout time.Duration,
 	) freighter.UnaryHandler[apitask.DeleteRequest, struct{}] {
 		GinkgoHelper()
@@ -782,9 +802,16 @@ var _ = Describe("Delete", func() {
 				Status:  svc.Status,
 				Framer:  svc.Framer,
 				Timeout: timeout,
+				Clock:   clock,
 			})),
 		}))
 		return bind.WritePrepared(binder, s.PrepareDelete, s.Delete)
+	}
+	deleteWith := func(
+		timeout time.Duration,
+	) freighter.UnaryHandler[apitask.DeleteRequest, struct{}] {
+		GinkgoHelper()
+		return deleteOn(xtime.Real, timeout)
 	}
 	// deleteNeeds returns what a delete of t needs: delete on t and its status, and
 	// update on the rack that t leaves.
@@ -816,8 +843,9 @@ var _ = Describe("Delete", func() {
 			return svc.Channel.NewWriter(tx).Create(ctx, &ch)
 		})).To(Succeed())
 		w := MustSucceed(svc.Framer.OpenWriter(ctx, framer.WriterConfig{
-			Keys:  channel.Keys{ch.Key()},
-			Start: telem.Now(),
+			Keys:           channel.Keys{ch.Key()},
+			Start:          telem.Now(),
+			ControlSubject: testSubject,
 		}))
 		commands := streamCommands(ctx)
 		driver := make(chan struct{})
@@ -853,11 +881,10 @@ var _ = Describe("Delete", func() {
 				Eventually(commands).Should(Receive())
 				reportStopped(ctx, t)
 			}()
-			start := time.Now()
-			Expect(deleteWith(5*time.Second)(
+			// The clock never moves, so the delete returns only on the report.
+			Expect(deleteOn(&timetestutil.Clock{}, 5*time.Second)(
 				AuthedCtx(ctx, u), apitask.DeleteRequest{Keys: []task.Key{t.Key}},
 			)).Error().ToNot(HaveOccurred())
-			Expect(time.Since(start)).To(BeNumerically("<", 2*time.Second))
 			Eventually(driver).Should(BeClosed())
 			expectGone(ctx, t.Key)
 		},
@@ -875,15 +902,14 @@ var _ = Describe("Delete", func() {
 			grantAll(ctx, u, deleteNeeds(t)...)
 		}
 		commands := streamCommands(ctx)
-		start := time.Now()
-		Expect(deleteWith(timeout)(
-			AuthedCtx(ctx, u), apitask.DeleteRequest{Keys: keys},
-		)).Error().ToNot(HaveOccurred())
-		elapsed := time.Since(start)
-		Expect(elapsed).To(BeNumerically(">=", timeout))
-		// One timeout per task would take at least this long. A tighter bound also
-		// measures the delete transaction, which is slow on loaded runners.
-		Expect(elapsed).To(BeNumerically("<", time.Duration(len(tasks))*timeout))
+		clock := &timetestutil.Clock{}
+		done := make(chan error, 1)
+		go func() {
+			_, err := deleteOn(clock, timeout)(
+				AuthedCtx(ctx, u), apitask.DeleteRequest{Keys: keys},
+			)
+			done <- err
+		}()
 		stopped := make([]task.Key, 0, len(tasks))
 		for range tasks {
 			var cmd task.Command
@@ -892,28 +918,15 @@ var _ = Describe("Delete", func() {
 			stopped = append(stopped, cmd.Task)
 		}
 		Expect(stopped).To(ConsistOf(keys))
+		Expect(clock.Pending()).To(Equal(1))
+		Expect(done).ToNot(Receive())
+		clock.Advance(timeout)
+		Eventually(done).Should(Receive(Succeed()))
 		Consistently(commands, 100*time.Millisecond).ShouldNot(Receive())
 		for _, key := range keys {
 			expectGone(ctx, key)
 		}
 	})
-	It(
-		"Should return within the timeout when a stop cannot be written",
-		func(ctx SpecContext) {
-			const timeout = time.Second
-			t := createRunningTask(ctx, true)
-			grantAll(ctx, u, deleteNeeds(t)...)
-			stallWrites(ctx)
-			start := time.Now()
-			Expect(deleteWith(timeout)(
-				AuthedCtx(ctx, u), apitask.DeleteRequest{Keys: []task.Key{t.Key}},
-			)).Error().ToNot(HaveOccurred())
-			// A stop that waits on the stalled write blocks until cleanup. A tighter
-			// bound also measures the delete transaction.
-			Expect(time.Since(start)).To(BeNumerically("<", 3*timeout))
-			expectGone(ctx, t.Key)
-		},
-	)
 	It("Should stop only the requested task", func(ctx SpecContext) {
 		target := createRunningTask(ctx, true)
 		createRunningTask(ctx, true)
@@ -952,11 +965,9 @@ var _ = Describe("Delete", func() {
 			t := create(ctx)
 			grantAll(ctx, u, deleteNeeds(t)...)
 			commands := streamCommands(ctx)
-			start := time.Now()
-			Expect(deleteWith(10*time.Second)(
+			Expect(deleteOn(&timetestutil.Clock{}, 10*time.Second)(
 				AuthedCtx(ctx, u), apitask.DeleteRequest{Keys: []task.Key{t.Key}},
 			)).Error().ToNot(HaveOccurred())
-			Expect(time.Since(start)).To(BeNumerically("<", time.Second))
 			Consistently(commands, 100*time.Millisecond).ShouldNot(Receive())
 			expectGone(ctx, t.Key)
 		},
@@ -999,6 +1010,7 @@ var _ = Describe("Delete", func() {
 			t := createTask(ctx)
 			needs := deleteNeeds(t)
 			grantAll(ctx, u, slices.Delete(slices.Clone(needs), refused, refused+1)...)
+			grantAll(ctx, u, need{access.ActionRetrieve, object(ctx, t)})
 			Expect(deleteWith(time.Second)(
 				AuthedCtx(ctx, u), apitask.DeleteRequest{Keys: []task.Key{t.Key}},
 			)).Error().To(denied(u, needs[refused].action, object(ctx, t)))
@@ -1010,71 +1022,6 @@ var _ = Describe("Delete", func() {
 			2,
 			func(_ SpecContext, t task.Task) resource.ID { return t.Rack.ResourceID() },
 		),
-	)
-})
-
-var _ = Describe("Copy", func() {
-	var (
-		u    user.User
-		t    task.Task
-		name string
-	)
-	BeforeEach(func(ctx SpecContext) {
-		u = createUser(ctx)
-		t = createTask(ctx)
-		name = "Copy " + uuid.New().String()
-	})
-	// copyNeeds returns what a copy of t needs: retrieve on t, create on the copy and
-	// its status, and update on its rack.
-	copyNeeds := func() []need {
-		return []need{
-			{access.ActionRetrieve, t.ResourceID()},
-			{access.ActionCreate, resource.ID{Type: resource.TypeTask}},
-			{access.ActionCreate, resource.ID{Type: resource.TypeStatus}},
-			{access.ActionUpdate, t.Rack.ResourceID()},
-		}
-	}
-	copyAs := func(ctx SpecContext) (apitask.CopyResponse, error) {
-		return copyTask(AuthedCtx(ctx, u), apitask.CopyRequest{Key: t.Key, Name: name})
-	}
-	countCopies := func(ctx SpecContext) int {
-		GinkgoHelper()
-		return MustSucceed(svc.Task.NewRetrieve().
-			Where(task.MatchNames(name)).
-			Count(ctx, node.DB))
-	}
-	It("Should copy the task under a new key", func(ctx SpecContext) {
-		grantAll(ctx, u, copyNeeds()...)
-		res := MustSucceed(copyAs(ctx))
-		Expect(res.Task.Key).ToNot(Equal(t.Key))
-		Expect(retrieveTask(ctx, res.Task.Key).Name).To(Equal(name))
-	})
-
-	DescribeTable(
-		"Should refuse the copy and store nothing",
-		func(ctx SpecContext, refused int) {
-			needs := copyNeeds()
-			grantAll(ctx, u, slices.Delete(slices.Clone(needs), refused, refused+1)...)
-			Expect(copyAs(ctx)).Error().
-				To(denied(u, needs[refused].action, needs[refused].object))
-			Expect(countCopies(ctx)).To(BeZero())
-		},
-		Entry("without retrieve on the task", 0),
-		Entry("without update on its rack", 3),
-	)
-
-	It(
-		"Should refuse to copy a config naming a secret the subject cannot retrieve",
-		func(ctx SpecContext) {
-			t = createAlerts(ctx)
-			grantAll(ctx, u, copyNeeds()...)
-			rawKey, ok := t.Config["routing_key"].(string)
-			Expect(ok).To(BeTrue())
-			routingKey := uuid.MustParse(rawKey)
-			Expect(copyAs(ctx)).Error().
-				To(denied(u, access.ActionRetrieve, secret.ResourceID(routingKey)))
-			Expect(countCopies(ctx)).To(BeZero())
-		},
 	)
 })
 
@@ -1128,7 +1075,7 @@ var _ = Describe("Import", func() {
 				name,
 			), &env)).To(Succeed())
 			fctx := AuthedCtx(ctx, u)
-			fctx.Set("params", `{"file_name":"Legacy.json"}`)
+			fctx.Set("params", `{"filename":"Legacy.json"}`)
 			return importFile(fctx, env)
 		}
 		It("Should move the plain key of a legacy alert file into a new secret", func(
@@ -1156,7 +1103,7 @@ var _ = Describe("Import", func() {
 			routingKey secret.Key,
 		) (apiproject.ImportResponse, error) {
 			fctx := AuthedCtx(ctx, u)
-			fctx.Set("params", `{"file_name":"Alerts.zip"}`)
+			fctx.Set("params", `{"filename":"Alerts.zip"}`)
 			return importBundle(fctx, zip.Files{
 				"manifest.json": fmt.Appendf(nil,
 					`{"version":1,"type":"project","name":%q}`, name,

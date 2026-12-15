@@ -10,7 +10,7 @@
 import { query, status, TimeStamp } from "@synnaxlabs/client";
 import { deep, primitive, uuid, verbs } from "@synnaxlabs/x";
 import { useEffect } from "react";
-import type z from "zod";
+import type { z } from "zod";
 
 import { Flux } from "@/flux";
 import { Synnax } from "@/synnax";
@@ -103,7 +103,7 @@ export const useForm = Flux.createForm<RetrieveQuery, typeof formSchema>({
     // An update keeps the stored labels, so the same transaction replaces them.
     await client.batch.send([
       client.statuses.setRequest(v),
-      client.labels.labelRequest(status.resourceID(v.key), v.labels, { replace: true }),
+      client.statuses.setLabelsRequest(v.key, v.labels),
     ]);
     set(formPath.key, v.key);
   },

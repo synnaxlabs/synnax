@@ -38,6 +38,7 @@ public:
 class MockFactory final : public Factory {
     std::string module;
     Types types;
+    Types bare;
     x::errors::Error err;
 
 public:
@@ -46,14 +47,22 @@ public:
     MockFactory(
         std::string module,
         Types types,
-        const x::errors::Error &err = x::errors::NIL
+        const x::errors::Error &err = x::errors::NIL,
+        Types bare = {}
     ):
-        module(std::move(module)), types(std::move(types)), err(err) {}
+        module(std::move(module)),
+        types(std::move(types)),
+        bare(std::move(bare)),
+        err(err) {}
 
     [[nodiscard]] std::string module_name() const override { return this->module; }
 
     [[nodiscard]] bool handles(const std::string &node_type) const override {
         return this->types.contains(node_type);
+    }
+
+    [[nodiscard]] bool handles_bare(const std::string &node_type) const override {
+        return this->bare.contains(node_type);
     }
 
     std::pair<std::unique_ptr<Node>, x::errors::Error> create(Config &&cfg) override {
@@ -66,11 +75,16 @@ public:
 
 struct Program {
     ir::IR ir;
-    state::State state;
+    std::shared_ptr<state::State> state;
 
     explicit Program(const std::string &node_type):
         ir(build_ir(node_type)),
-        state(state::Config{.ir = ir, .channels = {}}, errors::noop_handler) {}
+        state(ASSERT_NIL_P(
+            state::State::open(
+                state::Config{.ir = ir, .channels = {}},
+                errors::noop_handler
+            )
+        )) {}
 
     static ir::IR build_ir(const std::string &node_type) {
         ir::Node node;
@@ -82,7 +96,11 @@ struct Program {
     }
 
     Config config() {
-        return Config(this->ir, this->ir.nodes[0], ASSERT_NIL_P(this->state.node("n")));
+        return Config(
+            this->ir,
+            this->ir.nodes[0],
+            ASSERT_NIL_P(this->state->node("n"))
+        );
     }
 };
 
@@ -97,6 +115,89 @@ TEST(MultiFactoryTest, MatchesProgramFunctionByFullType) {
     ASSERT_NE(node, nullptr);
     ASSERT_TRUE(host->created.empty());
     ASSERT_EQ(fn->created, std::vector<std::string>{"lib.m.f"});
+}
+
+/// @brief it should give a qualified member only to its module, whatever the order
+/// of the factories.
+TEST(MultiFactoryTest, GivesQualifiedMemberOnlyToItsModule) {
+    for (const bool module_first: {false, true}) {
+        auto fn = std::make_shared<MockFactory>("", Types{"set"});
+        auto status = std::make_shared<MockFactory>("status", Types{"set"});
+        MultiFactory multi(
+            module_first ? std::vector<std::shared_ptr<Factory>>{status, fn}
+                         : std::vector<std::shared_ptr<Factory>>{fn, status}
+        );
+        Program program("status.set");
+        const auto node = ASSERT_NIL_P(multi.create(program.config()));
+        ASSERT_NE(node, nullptr);
+        EXPECT_TRUE(fn->created.empty()) << module_first;
+        EXPECT_EQ(status->created, std::vector<std::string>{"set"}) << module_first;
+    }
+}
+
+/// @brief it should give a bare type only to factories without a module, whatever
+/// the order of the factories.
+TEST(MultiFactoryTest, GivesBareTypeOnlyToFactoriesWithoutModule) {
+    for (const bool module_first: {false, true}) {
+        auto fn = std::make_shared<MockFactory>("", Types{"set"});
+        auto status = std::make_shared<MockFactory>("status", Types{"set"});
+        MultiFactory multi(
+            module_first ? std::vector<std::shared_ptr<Factory>>{status, fn}
+                         : std::vector<std::shared_ptr<Factory>>{fn, status}
+        );
+        Program program("set");
+        const auto node = ASSERT_NIL_P(multi.create(program.config()));
+        ASSERT_NE(node, nullptr);
+        EXPECT_EQ(fn->created, std::vector<std::string>{"set"}) << module_first;
+        EXPECT_TRUE(status->created.empty()) << module_first;
+    }
+}
+
+/// @brief it should give a module the bare types it handles as bare.
+TEST(MultiFactoryTest, GivesListedBareTypeToItsModule) {
+    auto time = std::make_shared<MockFactory>(
+        "time",
+        Types{"interval"},
+        x::errors::NIL,
+        Types{"interval"}
+    );
+    MultiFactory multi({time});
+    Program program("interval");
+    const auto node = ASSERT_NIL_P(multi.create(program.config()));
+    ASSERT_NE(node, nullptr);
+    ASSERT_EQ(time->created, std::vector<std::string>{"interval"});
+}
+
+/// @brief it should prefer a factory without a module over a module that handles
+/// the same bare type, whatever the order of the factories.
+TEST(MultiFactoryTest, PrefersFactoryWithoutModuleOverListedBareType) {
+    for (const bool module_first: {false, true}) {
+        auto fn = std::make_shared<MockFactory>("", Types{"interval"});
+        auto time = std::make_shared<MockFactory>(
+            "time",
+            Types{"interval"},
+            x::errors::NIL,
+            Types{"interval"}
+        );
+        MultiFactory multi(
+            module_first ? std::vector<std::shared_ptr<Factory>>{time, fn}
+                         : std::vector<std::shared_ptr<Factory>>{fn, time}
+        );
+        Program program("interval");
+        const auto node = ASSERT_NIL_P(multi.create(program.config()));
+        ASSERT_NE(node, nullptr);
+        EXPECT_EQ(fn->created, std::vector<std::string>{"interval"}) << module_first;
+        EXPECT_TRUE(time->created.empty()) << module_first;
+    }
+}
+
+/// @brief it should not give a module a bare type that it does not handle as bare.
+TEST(MultiFactoryTest, DoesNotGiveModuleUnlistedBareType) {
+    auto time = std::make_shared<MockFactory>("time", Types{"now"});
+    MultiFactory multi({time});
+    Program program("now");
+    ASSERT_OCCURRED_AS_P(multi.create(program.config()), x::errors::NOT_FOUND);
+    ASSERT_TRUE(time->created.empty());
 }
 
 /// @brief it should split the module prefix when no factory takes the full type.

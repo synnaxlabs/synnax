@@ -14,10 +14,16 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
+	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
 	apiframer "github.com/synnaxlabs/synnax/pkg/api/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
+	"github.com/synnaxlabs/synnax/pkg/service/auth/apikey"
+	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/errors"
 )
 
@@ -28,8 +34,14 @@ var _ = Describe("ServiceConfig", func() {
 			Instrumentation: alamos.New("test"),
 			Framer:          &framer.Service{},
 			Channel:         &channel.Service{},
+			Calculation:     &calculation.Service{},
 			RBAC:            &rbac.Service{},
 			Errors:          errors.NewCodec(),
+			User:            &user.Service{},
+			APIKey:          &apikey.Service{},
+			Password:        &password.Service{},
+			Rack:            &rack.Service{},
+			Namer:           &apichannel.Namer{},
 		}
 	}
 
@@ -61,6 +73,11 @@ var _ = Describe("ServiceConfig", func() {
 				"channel: must be non-nil",
 			),
 			Entry(
+				"calculation",
+				func(c *apiframer.ServiceConfig) { c.Calculation = nil },
+				"calculation: must be non-nil",
+			),
+			Entry(
 				"rbac",
 				func(c *apiframer.ServiceConfig) { c.RBAC = nil },
 				"rbac: must be non-nil",
@@ -69,6 +86,31 @@ var _ = Describe("ServiceConfig", func() {
 				"errors",
 				func(c *apiframer.ServiceConfig) { c.Errors = nil },
 				"errors: must be non-nil",
+			),
+			Entry(
+				"user",
+				func(c *apiframer.ServiceConfig) { c.User = nil },
+				"user: must be non-nil",
+			),
+			Entry(
+				"api key",
+				func(c *apiframer.ServiceConfig) { c.APIKey = nil },
+				"api_key: must be non-nil",
+			),
+			Entry(
+				"password",
+				func(c *apiframer.ServiceConfig) { c.Password = nil },
+				"password: must be non-nil",
+			),
+			Entry(
+				"rack",
+				func(c *apiframer.ServiceConfig) { c.Rack = nil },
+				"rack: must be non-nil",
+			),
+			Entry(
+				"namer",
+				func(c *apiframer.ServiceConfig) { c.Namer = nil },
+				"namer: must be non-nil",
 			),
 		)
 	})
@@ -82,6 +124,11 @@ var _ = Describe("ServiceConfig", func() {
 			Expect(merged.Channel).To(BeIdenticalTo(cfg.Channel))
 			Expect(merged.RBAC).To(BeIdenticalTo(cfg.RBAC))
 			Expect(merged.Errors).To(BeIdenticalTo(cfg.Errors))
+			Expect(merged.User).To(BeIdenticalTo(cfg.User))
+			Expect(merged.APIKey).To(BeIdenticalTo(cfg.APIKey))
+			Expect(merged.Password).To(BeIdenticalTo(cfg.Password))
+			Expect(merged.Rack).To(BeIdenticalTo(cfg.Rack))
+			Expect(merged.Namer).To(BeIdenticalTo(cfg.Namer))
 			Expect(merged.Meta).To(Equal(cfg.Meta))
 		})
 
@@ -93,6 +140,11 @@ var _ = Describe("ServiceConfig", func() {
 			Expect(merged.Channel).To(BeIdenticalTo(cfg.Channel))
 			Expect(merged.RBAC).To(BeIdenticalTo(cfg.RBAC))
 			Expect(merged.Errors).To(BeIdenticalTo(cfg.Errors))
+			Expect(merged.User).To(BeIdenticalTo(cfg.User))
+			Expect(merged.APIKey).To(BeIdenticalTo(cfg.APIKey))
+			Expect(merged.Password).To(BeIdenticalTo(cfg.Password))
+			Expect(merged.Rack).To(BeIdenticalTo(cfg.Rack))
+			Expect(merged.Namer).To(BeIdenticalTo(cfg.Namer))
 			Expect(merged.Meta).To(Equal(cfg.Meta))
 		})
 	})

@@ -24,16 +24,17 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/sift"
+	"github.com/synnaxlabs/synnax/pkg/service/sift/environment"
 	"github.com/synnaxlabs/synnax/pkg/service/sift/fake"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	timetestutil "github.com/synnaxlabs/x/time/testutil"
 	xuuid "github.com/synnaxlabs/x/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -47,7 +48,7 @@ var _ = Describe("Stream task", func() {
 	var (
 		f      *sift.Factory
 		server *fake.Server
-		dev    device.Device
+		dev    environment.Environment
 		idx    channel.Channel
 		ch     channel.Channel
 		t      task.Task
@@ -57,7 +58,7 @@ var _ = Describe("Stream task", func() {
 	BeforeEach(func(ctx SpecContext) {
 		f = MustOpen(sift.OpenFactory(factoryConfig()))
 		server = MustOpen(fake.Open(fake.Config{APIKey: fakeKey}))
-		dev = createDevice(ctx, sift.Properties{
+		dev = createEnvironment(ctx, sift.Properties{
 			URI:    server.Address(),
 			APIKey: createAPIKey(ctx, fakeKey),
 		})
@@ -81,7 +82,8 @@ var _ = Describe("Stream task", func() {
 		GinkgoHelper()
 		t.Config = toJSON(cfg)
 		dt = MustSucceed(f.ConfigureTask(ctx, t, driver.NoCommand))
-		DeferCleanup(func() { Expect(dt.Stop(false)).To(Succeed()) })
+		DeferCleanup(func() { Expect(dt.Stop()).To(Succeed()) })
+		StartRun(dt.Run)
 		Eventually(taskStatus).WithArguments(ctx, t).
 			Should(HaveField("Message", "Started task"))
 	}
@@ -130,7 +132,7 @@ var _ = Describe("Stream task", func() {
 		start(ctx, streamConfig())
 		send(ctx, 1)
 		Eventually(values).Should(HaveExactElements(1.0))
-		Expect(dt.Stop(false)).To(Succeed())
+		Expect(dt.Stop()).To(Succeed())
 		send(ctx, 2)
 		start(ctx, streamConfig())
 		Eventually(values).Should(HaveExactElements(1.0, 2.0))
@@ -141,7 +143,7 @@ var _ = Describe("Stream task", func() {
 			start(ctx, streamConfig())
 			send(ctx, 1)
 			Eventually(values).Should(HaveExactElements(1.0))
-			Expect(dt.Stop(false)).To(Succeed())
+			Expect(dt.Stop()).To(Succeed())
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return statusSvc.NewWriter(tx).Delete(ctx, sift.ProgressKey(t.Key))
 			})).To(Succeed())
@@ -164,7 +166,7 @@ var _ = Describe("Stream task", func() {
 		}
 		Eventually(progressErr).Should(MatchError(query.ErrNotFound))
 		send(ctx, 2)
-		Expect(dt.Stop(false)).To(Succeed())
+		Expect(dt.Stop()).To(Succeed())
 		Consistently(progressErr).WithTimeout(200 * time.Millisecond).
 			Should(MatchError(query.ErrNotFound))
 	})
@@ -225,7 +227,7 @@ var _ = Describe("Stream task", func() {
 	It("Should repair at open the progress of the tasks changed while it was closed",
 		func(ctx SpecContext) {
 			start(ctx, streamConfig())
-			Expect(dt.Stop(false)).To(Succeed())
+			Expect(dt.Stop()).To(Succeed())
 			deleted := newTask(ctx, sift.StreamTaskType, nil)
 			setProgress(ctx, deleted, nil)
 			Expect(f.Close()).To(Succeed())
@@ -250,7 +252,7 @@ var _ = Describe("Stream task", func() {
 			})).To(Succeed())
 		}
 		start(ctx, streamConfig())
-		Expect(dt.Stop(false)).To(Succeed())
+		Expect(dt.Stop()).To(Succeed())
 		rename("stopped")
 		Eventually(progressOf).WithArguments(ctx).
 			Should(HaveField("Name", "stopped"))
@@ -305,7 +307,11 @@ var _ = Describe("Stream task", func() {
 			rng := createRange(ctx, telem.TimeRange{Start: now, End: now.Add(1)})
 			if len(labels) > 0 {
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return rangerSvc.NewWriter(tx).AddLabels(ctx, rng.Key, labels)
+					acts := make([]ranger.Action, len(labels))
+					for i, l := range labels {
+						acts[i] = insertRangeLabel(l)
+					}
+					return rangerSvc.NewWriter(tx).Apply(ctx, rng.Key, acts...)
 				})).To(Succeed())
 			}
 			send(ctx, 2)
@@ -337,7 +343,7 @@ var _ = Describe("Stream task", func() {
 				})
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return rangerSvc.NewWriter(tx).
-						AddLabels(ctx, rng.Key, []label.Key{l.Key})
+						Apply(ctx, rng.Key, insertRangeLabel(l.Key))
 				})).To(Succeed())
 				Eventually(server.Runs).Should(HaveExactElements(
 					HaveField("Name", rng.Name),
@@ -378,7 +384,7 @@ var _ = Describe("Stream task", func() {
 				start(ctx, streamConfig(l.Key))
 				rng := endedRange(ctx, l.Key)
 				Eventually(server.Runs).Should(HaveLen(1))
-				Expect(dt.Stop(false)).To(Succeed())
+				Expect(dt.Stop()).To(Succeed())
 				rename := ranger.NewSetAction(ranger.SetPayload{
 					Path:  []string{"name"},
 					Value: "renamed",
@@ -403,14 +409,14 @@ var _ = Describe("Stream task", func() {
 				})
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return rangerSvc.NewWriter(tx).
-						AddLabels(ctx, rng.Key, []label.Key{l.Key})
+						Apply(ctx, rng.Key, insertRangeLabel(l.Key))
 				})).To(Succeed())
 				Eventually(server.Runs).Should(HaveLen(1))
 				Eventually(progressOf).WithArguments(ctx).Should(HaveField(
 					"Details.RunsThrough",
 					BeNumerically(">=", rng.TimeRange.End),
 				))
-				Expect(dt.Stop(false)).To(Succeed())
+				Expect(dt.Stop()).To(Succeed())
 				Expect(progressOf(ctx)).To(HaveField(
 					"Details.Positions",
 					HaveExactElements(HaveField(
@@ -445,7 +451,7 @@ var _ = Describe("Stream task", func() {
 			GinkgoHelper()
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return rangerSvc.NewWriter(tx).
-					AddLabels(ctx, rng.Key, []label.Key{l.Key})
+					Apply(ctx, rng.Key, insertRangeLabel(l.Key))
 			})).To(Succeed())
 		}
 
@@ -467,7 +473,7 @@ var _ = Describe("Stream task", func() {
 				start(ctx, streamConfig(l.Key))
 				rng := endedRange(ctx, l.Key)
 				Eventually(server.Runs).Should(HaveLen(1))
-				Expect(dt.Stop(false)).To(Succeed())
+				Expect(dt.Stop()).To(Succeed())
 				stopped := MustSucceed(progressOf(ctx)).Details
 				addLabel(ctx, past)
 				start(ctx, streamConfig(l.Key))
@@ -498,7 +504,7 @@ var _ = Describe("Stream task", func() {
 				start(ctx, streamConfig(l.Key))
 				send(ctx, 1)
 				Eventually(values).Should(ConsistOf(1.0))
-				Expect(dt.Stop(false)).To(Succeed())
+				Expect(dt.Stop()).To(Succeed())
 				rng := endedRange(ctx, l.Key)
 				Expect(server.Runs()).To(BeEmpty())
 				start(ctx, streamConfig(l.Key))
@@ -537,7 +543,7 @@ var _ = Describe("Stream task", func() {
 				Eventually(server.Runs).Should(HaveLen(1))
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return rangerSvc.NewWriter(tx).
-						AddLabels(ctx, rng.Key, []label.Key{cold.Key})
+						Apply(ctx, rng.Key, insertRangeLabel(cold.Key))
 				})).To(Succeed())
 				Eventually(server.Runs).Should(HaveExactElements(
 					HaveField("Tags", ConsistOf("hotfire", "cold")),
@@ -549,7 +555,7 @@ var _ = Describe("Stream task", func() {
 			GinkgoHelper()
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return rangerSvc.NewWriter(tx).
-					RemoveLabels(ctx, rng.Key, []label.Key{l.Key})
+					Apply(ctx, rng.Key, removeRangeLabel(l.Key))
 			})).To(Succeed())
 		}
 
@@ -712,6 +718,8 @@ var _ = Describe("Stream task", func() {
 			})
 
 		It("Should warn about a run while Sift retries it", func(ctx SpecContext) {
+			clock := timetestutil.NewClock(time.Now())
+			f = MustOpen(sift.OpenFactory(heldRetryConfig(clock)))
 			server.FailRuns(grpcstatus.Error(codes.Unavailable, "runs are down"))
 			start(ctx, streamConfig(l.Key))
 			endedRange(ctx, l.Key)
@@ -720,7 +728,9 @@ var _ = Describe("Stream task", func() {
 				HaveField("Message", "Failed to set Sift run"),
 				HaveField("Description", ContainSubstring("runs are down")),
 			))
-			Eventually(server.Runs).WithTimeout(5 * time.Second).Should(HaveLen(1))
+			Eventually(advancing(clock, func(g Gomega) {
+				g.Expect(server.Runs()).To(HaveLen(1))
+			})).WithTimeout(10 * time.Second).Should(Succeed())
 			Eventually(taskStatus).WithArguments(ctx, t).Should(SatisfyAll(
 				HaveField("Variant", status.VariantSuccess),
 				HaveField("Message", "Started task"),
@@ -764,6 +774,23 @@ var _ = Describe("Stream task", func() {
 			},
 		)
 
+		It("Should clear the warning of a rejected run once its range is deleted",
+			func(ctx SpecContext) {
+				server.RejectRuns(grpcstatus.Error(codes.InvalidArgument, "bad name"))
+				start(ctx, streamConfig(l.Key))
+				rng := endedRange(ctx, l.Key)
+				Eventually(taskStatus).WithArguments(ctx, t).
+					Should(HaveField("Message", "Failed to set Sift run"))
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return rangerSvc.NewWriter(tx).Delete(ctx, rng.Key)
+				})).To(Succeed())
+				Eventually(taskStatus).WithArguments(ctx, t).Should(SatisfyAll(
+					HaveField("Variant", status.VariantSuccess),
+					HaveField("Message", "Started task"),
+				))
+			},
+		)
+
 		It("Should not make a run of a range without a task label",
 			func(ctx SpecContext) {
 				start(ctx, streamConfig(l.Key))
@@ -776,6 +803,8 @@ var _ = Describe("Stream task", func() {
 
 	It("Should send after a restart the values of a channel written without its index",
 		func(ctx SpecContext) {
+			clock := timetestutil.NewClock(time.Now())
+			f = MustOpen(sift.OpenFactory(heldRetryConfig(clock)))
 			other := createData(ctx, idx)
 			cfg := streamConfig()
 			cfg["channels"] = []channel.Key{ch.Key(), other.Key()}
@@ -790,8 +819,9 @@ var _ = Describe("Stream task", func() {
 			server.Fail(grpcstatus.Error(codes.Unavailable, "Sift is down"))
 			keys := channel.Keys{ch.Key()}
 			w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-				Keys:  keys,
-				Start: stamps[0],
+				Keys:           keys,
+				Start:          stamps[0],
+				ControlSubject: testSubject,
 			}))
 			Expect(MustSucceed(w.Write(frame.NewMulti(
 				keys,
@@ -800,7 +830,7 @@ var _ = Describe("Stream task", func() {
 			Expect(w.Close()).To(Succeed())
 			Eventually(taskStatus).WithArguments(ctx, t).
 				Should(HaveField("Message", "Failed to send data to Sift"))
-			Expect(dt.Stop(false)).To(Succeed())
+			Expect(dt.Stop()).To(Succeed())
 			Expect(progressOf(ctx)).To(HaveField(
 				"Details.Behind",
 				HaveExactElements(HaveField("Channel", ch.Key())),
@@ -814,6 +844,8 @@ var _ = Describe("Stream task", func() {
 
 	It("Should warn while Sift is down and clear the warning once it recovers",
 		func(ctx SpecContext) {
+			clock := timetestutil.NewClock(time.Now())
+			f = MustOpen(sift.OpenFactory(heldRetryConfig(clock)))
 			start(ctx, streamConfig())
 			send(ctx, 1)
 			Eventually(values).Should(ConsistOf(1.0))
@@ -824,15 +856,17 @@ var _ = Describe("Stream task", func() {
 				HaveField("Message", "Failed to send data to Sift"),
 				HaveField("Description", ContainSubstring("Sift is down")),
 			))
-			Eventually(taskStatus).WithArguments(ctx, t).
-				WithTimeout(5 * time.Second).
-				Should(HaveField("Variant", status.VariantSuccess))
+			Eventually(advancing(clock, func(g Gomega) {
+				g.Expect(taskStatus(ctx, t)).
+					To(HaveField("Variant", status.VariantSuccess))
+			})).WithTimeout(10 * time.Second).Should(Succeed())
 			Expect(values()).To(ConsistOf(1.0, 2.0))
 		})
 
 	It("Should keep the warning when a channel without its index arrives",
 		func(ctx SpecContext) {
-			cfg := factoryConfig()
+			clock := timetestutil.NewClock(time.Now())
+			cfg := heldRetryConfig(clock)
 			// The writes below must arrive before the engine waits for Sift to confirm.
 			cfg.CheckpointInterval = 500 * telem.Millisecond
 			f = MustOpen(sift.OpenFactory(cfg))
@@ -852,12 +886,14 @@ var _ = Describe("Stream task", func() {
 			server.Pause()
 			DeferCleanup(server.Resume)
 			streams := server.Streams()
-			Eventually(server.Streams).WithTimeout(3 * time.Second).
-				Should(BeNumerically(">", streams))
+			Eventually(advancing(clock, func(g Gomega) {
+				g.Expect(server.Streams()).To(BeNumerically(">", streams))
+			})).WithTimeout(10 * time.Second).Should(Succeed())
 			keys := channel.Keys{other.Key()}
 			w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-				Keys:  keys,
-				Start: first,
+				Keys:           keys,
+				Start:          first,
+				ControlSubject: testSubject,
 			}))
 			Expect(MustSucceed(w.Write(frame.NewMulti(
 				keys,
@@ -879,35 +915,41 @@ var _ = Describe("Stream task", func() {
 				HaveField("Message", "Failed to send data to Sift"),
 			))
 			server.Resume()
-			Eventually(taskStatus).WithArguments(ctx, t).
-				WithTimeout(2 * time.Second).
-				Should(HaveField("Variant", status.VariantSuccess))
+			Eventually(advancing(clock, func(g Gomega) {
+				g.Expect(taskStatus(ctx, t)).
+					To(HaveField("Variant", status.VariantSuccess))
+			})).WithTimeout(2 * time.Second).Should(Succeed())
 			Eventually(values).WithTimeout(2 * time.Second).
 				Should(HaveExactElements(sent...))
 		})
 
 	It("Should clear the warning once Sift answers a task with nothing to send",
 		func(ctx SpecContext) {
+			clock := timetestutil.NewClock(time.Now())
+			f = MustOpen(sift.OpenFactory(heldRetryConfig(clock)))
 			server.FailConfigs(grpcstatus.Error(codes.Unavailable, "Sift is down"))
 			t.Config = toJSON(streamConfig())
 			dt = MustSucceed(f.ConfigureTask(ctx, t, driver.NoCommand))
-			DeferCleanup(func() { Expect(dt.Stop(false)).To(Succeed()) })
+			DeferCleanup(func() { Expect(dt.Stop()).To(Succeed()) })
+			StartRun(dt.Run)
 			Eventually(taskStatus).WithArguments(ctx, t).
 				Should(HaveField("Message", "Failed to send data to Sift"))
-			Eventually(taskStatus).WithArguments(ctx, t).
-				WithTimeout(5 * time.Second).
-				Should(HaveField("Variant", status.VariantSuccess))
+			Eventually(advancing(clock, func(g Gomega) {
+				g.Expect(taskStatus(ctx, t)).
+					To(HaveField("Variant", status.VariantSuccess))
+			})).WithTimeout(10 * time.Second).Should(Succeed())
 			Expect(server.Streams()).To(BeZero())
 		})
 
 	It("Should fail when Sift rejects the API key", func(ctx SpecContext) {
-		dev = createDevice(ctx, sift.Properties{
+		dev = createEnvironment(ctx, sift.Properties{
 			URI:    server.Address(),
 			APIKey: createAPIKey(ctx, "wrong"),
 		})
 		t.Config = toJSON(streamConfig())
 		dt = MustSucceed(f.ConfigureTask(ctx, t, driver.NoCommand))
-		DeferCleanup(func() { Expect(dt.Stop(false)).To(Succeed()) })
+		DeferCleanup(func() { Expect(dt.Stop()).To(Succeed()) })
+		StartRun(dt.Run)
 		Eventually(taskStatus).WithArguments(ctx, t).Should(SatisfyAll(
 			HaveField("Variant", status.VariantError),
 			HaveField("Message", "Failed to run task"),
@@ -915,20 +957,43 @@ var _ = Describe("Stream task", func() {
 		))
 	})
 
-	It("Should fail to auto-start when the device is on another rack", func(
+	It("Should refuse to start when the environment has no API key", func(
 		ctx SpecContext,
 	) {
-		other := rack.Rack{Name: "other"}
+		dev = createEnvironment(ctx, sift.Properties{URI: server.Address()})
+		Expect(dev.APIKey).To(BeNil())
+		t.Config = toJSON(streamConfig())
+		msg := "Sift environment " + dev.Name + " has no API key. Set an API key " +
+			"on the environment, then try again."
+		Expect(f.ConfigureTask(ctx, t, driver.NoCommand)).Error().
+			To(MatchError(msg))
+		Expect(taskStatus(ctx, t)).To(SatisfyAll(
+			HaveField("Variant", status.VariantError),
+			HaveField("Message", "Failed to start task"),
+			HaveField("Description", msg),
+		))
+		Expect(server.Points("stand", ch.Name)).To(BeEmpty())
+	})
+
+	It("Should fail to auto-start when the environment is on another rack", func(
+		ctx SpecContext,
+	) {
+		other := rack.Rack{
+			Name:         "other",
+			Integrations: []rack.Integration{environment.Integration},
+		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return rackSvc.NewWriter(tx).Create(ctx, &other)
 		})).To(Succeed())
-		dev.Key = uuid.New().String()
+		dev.Key = uuid.New()
+		dev.Name = "other-" + uuid.New().String()[:8]
 		dev.Rack = other.Key
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return deviceSvc.NewWriter(tx).Create(ctx, &dev)
+			return siftSvc.Environments.NewWriter(tx).Create(ctx, &dev)
 		})).To(Succeed())
+		deleteAfterSpec(dev)
 		t.Config = toJSON(streamConfig())
-		msg := "device " + dev.Name + " belongs to another rack"
+		msg := "Sift environment " + dev.Name + " belongs to another rack"
 		Expect(f.ConfigureTask(ctx, t, driver.NoCommand)).Error().
 			To(MatchError(msg))
 		Expect(taskStatus(ctx, t)).To(SatisfyAll(
@@ -937,22 +1002,54 @@ var _ = Describe("Stream task", func() {
 		))
 		By("Leaving the start to the start command of a deploy")
 		dt := MustSucceed(f.ConfigureTask(ctx, t, "cmd-1"))
-		Expect(dt.Stop(false)).To(Succeed())
+		StartRun(dt.Run)
+		Expect(dt.Stop()).To(Succeed())
 	})
 
-	DescribeTable("Should reject an invalid config",
-		func(ctx SpecContext, field, msg string) {
+	DescribeTable(
+		"Should reject an invalid config with a status that names the problem",
+		func(ctx SpecContext, field, msg, description string) {
 			cfg := streamConfig()
 			delete(cfg, field)
 			t.Config = toJSON(cfg)
 			Expect(f.ConfigureTask(ctx, t, driver.NoCommand)).Error().
 				To(MatchError(ContainSubstring(msg)))
+			Expect(taskStatus(ctx, t)).To(HaveField(
+				"Description",
+				description+" Change the config, then deploy the task.",
+			))
 		},
-		Entry("no device", "device", "device: required"),
-		Entry("no asset", "asset", "asset: required"),
-		Entry("no channels", "channels", "channels"),
+		Entry("no environment",
+			"device",
+			"device: the task has no Sift environment",
+			"The task has no Sift environment.",
+		),
+		Entry("no asset",
+			"asset", "asset: the task has no asset", "The task has no asset.",
+		),
+		Entry("no channels",
+			"channels",
+			"channels: the task sends no channels",
+			"The task sends no channels.",
+		),
 	)
 })
 
 // labelColor is the color of the labels that the specs create.
 var labelColor = servicecolor.Ref{Variant: servicecolor.FixedRef{}}
+
+// insertRangeLabel returns the action that adds the label to a range.
+func insertRangeLabel(l label.Key) ranger.Action {
+	return ranger.NewInsertAction(ranger.InsertPayload{
+		Path:  []string{"labels"},
+		Value: l.String(),
+	})
+}
+
+// removeRangeLabel returns the action that removes the label from a range.
+func removeRangeLabel(l label.Key) ranger.Action {
+	return ranger.NewRemoveAction(ranger.RemovePayload{
+		Path: []string{"labels"},
+		Key:  l.String(),
+	})
+}

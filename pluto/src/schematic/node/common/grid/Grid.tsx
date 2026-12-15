@@ -10,12 +10,14 @@
 import "@/schematic/node/common/grid/grid.css";
 
 import { Button } from "@synnaxlabs/lyra/button";
+import { Cursor } from "@synnaxlabs/lyra/cursor";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
+import { useMemoEach } from "@synnaxlabs/lyra/memo";
 import { triggerReflow } from "@synnaxlabs/lyra/util";
-import { type dimensions, location } from "@synnaxlabs/x";
+import { dimensions, location } from "@synnaxlabs/x";
 import {
   type ControlLinePosition,
   type ControlPosition,
@@ -41,6 +43,8 @@ import {
 import { createPortal } from "react-dom";
 
 import { CSS } from "@/css";
+import { Keepout } from "@/schematic/keepout";
+import type { Custom } from "@/schematic/node/common/custom";
 import { Diagram } from "@/vis/diagram";
 
 type DraggableElement = ReactElement<{
@@ -53,6 +57,8 @@ type DraggableElement = ReactElement<{
 export interface ItemProps {
   itemKey: string;
   location: location.Location;
+  /** fixed keeps the item in its location, so an edit cannot drag it. */
+  fixed?: boolean;
   onLocationChange?: (loc: location.Location) => void;
   children: DraggableElement;
 }
@@ -68,29 +74,25 @@ export const Item: FC<ItemProps> = tag(({ children }) => children);
 
 export const createItem = <P extends {}>(component: FC<P>): FC<P> => tag(component);
 
-const resolveItem = (child: ReactNode): ReactElement<ItemProps> | null => {
-  if (!isValidElement(child)) return null;
-  if (!(child.type as unknown as Record<symbol, true>)?.[TAG]) return null;
-  if (child.type === Item) return child as ReactElement<ItemProps>;
+// An item component is a pure function of its props, so the same props make the same
+// item.
+const resolveItem = (child: ReactElement): ItemProps | null => {
+  if (child.type === Item) return child.props as ItemProps;
   const rendered = (child.type as (props: unknown) => ReactNode)(child.props);
   return isValidElement(rendered) && rendered.type === Item
-    ? (rendered as ReactElement<ItemProps>)
+    ? (rendered.props as ItemProps)
     : null;
 };
 
-const splitChildren = (
-  children: ReactNode,
-): { items: ItemProps[]; body: ReactNode[] } => {
-  const items: ItemProps[] = [];
-  const body: ReactNode[] = [];
-  // Position keys keep the body mounted while items come and go.
-  Children.toArray(children).forEach((child) => {
-    const item = resolveItem(child);
-    if (item != null) items.push(item.props);
-    else body.push(child);
-  });
-  return { items, body };
-};
+const isItem = (child: ReactNode): child is ReactElement =>
+  isValidElement(child) &&
+  (child.type as unknown as Record<symbol, true>)?.[TAG] === true;
+
+const keyOf = (child: ReactElement): string => String(child.key);
+
+// A keyed copy keeps the props of its element.
+const sameProps = (a: ReactElement, b: ReactElement): boolean =>
+  a.type === b.type && a.props === b.props;
 
 export interface GridProps extends PropsWithChildren<{}> {
   editable: boolean;
@@ -99,7 +101,9 @@ export interface GridProps extends PropsWithChildren<{}> {
   onRotate?: (params: { orientation: location.Outer }) => void;
   allowCenter?: boolean;
   allowRotate?: boolean;
-  onResize?: (dimensions: dimensions.Dimensions) => void;
+  // Returns the box the node takes, when it is not the one the resize gives it, so a
+  // resize from the top or the left keeps the far edge of that box in place.
+  onResize?: (dimensions: dimensions.Dimensions) => dimensions.Dimensions | void;
   // Locks every resize handle (edges included) to aspect ratio, so vertical
   // edges also drive width. Use for single-dimension symbols (circle, polygon).
   keepAspectRatio?: boolean;
@@ -107,6 +111,16 @@ export interface GridProps extends PropsWithChildren<{}> {
   resizeHandles?: (ControlLinePosition | ControlPosition)[];
   // Fires once when a resize drag begins, with the node's starting dimensions.
   onResizeStart?: (dimensions: dimensions.Dimensions) => void;
+  // The least height that a resize leaves the node's box. Defaults to React Flow's 10.
+  minHeight?: number;
+  /** place positions items and edit controls around the body at a multiple of its
+   * current size. A null placement means the body has no frame. */
+  place?: (ratio: number) => Custom.Placement | null;
+  /**
+   * foot is the height of a part drawn under the body, such as a tank's supports. Items
+   * beside the body center on the body above it, and items below sit under it.
+   */
+  foot?: number;
 }
 
 // useScaleResize returns Grid resize props that resize a symbol by its scale, using the
@@ -177,33 +191,34 @@ const RESIZE_CONTROLS: {
 
 const RESIZE_OVERLAY_CLASS = CSS.B("resize-overlay");
 
-const reflowPane = (nodeKey: string) => {
-  const node = Diagram.selectNode(nodeKey);
-  const nearestDiagram = node.closest(".react-flow__pane");
-  if (nearestDiagram != null) triggerReflow(nearestDiagram as HTMLElement);
-};
+// How far the body draws inside the node's box on each side, which places each slot.
+const INSET_TOP = CSS.variable("grid-inset-top");
+const INSET_RIGHT = CSS.variable("grid-inset-right");
+const INSET_BOTTOM = CSS.variable("grid-inset-bottom");
+const INSET_LEFT = CSS.variable("grid-inset-left");
+const FOOT = CSS.variable("grid-foot");
+
+// WebKit keeps the old layout of a vertical-rl label when its slot swaps between the
+// static and editable forms. Only the node lays out again, not the whole diagram.
+const reflowNode = (nodeKey: string) => triggerReflow(Diagram.selectNode(nodeKey));
 
 interface SlotProps {
   loc: location.Location;
   editable: boolean;
   nodeKey: string;
   items: ItemProps[];
+  style?: CSSProperties;
 }
 
-const EditableSlot = ({ loc, nodeKey, items }: SlotProps) => {
+const EditableSlot = ({ loc, nodeKey, items, style }: SlotProps) => {
   const haulType = `${nodeKey}_${HAUL_TYPE}`;
-  const [draggingOver, setDraggingOver] = useState(false);
   const canDrop = Haul.canDropOfType(haulType);
   const itemsRef = useSyncedRef(items);
   const { startDrag, onDragEnd, ...dropProps } = Haul.useDragAndDrop({
     type: haulType,
     canDrop,
-    onDrop: ({ items }) => {
-      setDraggingOver(false);
-      return items;
-    },
+    onDrop: ({ items }) => items,
     onDragOver: (props: Haul.OnDragOverProps) => {
-      setDraggingOver(canDrop(props));
       props.items.forEach(({ key }) => {
         const item = itemsRef.current.find((i) => i.itemKey === key);
         item?.onLocationChange?.(loc);
@@ -221,44 +236,42 @@ const EditableSlot = ({ loc, nodeKey, items }: SlotProps) => {
     // different grid slot before being released; this listener cleans up.
     document.addEventListener("mousemove", onDragEnd, { once: true });
   };
-  const isDragging = canDrop(Haul.useDraggingState());
   const filtered = items.filter((i) => i.location === loc);
   return (
     <Flex.Box
       direction={location.direction(loc)}
-      className={CSS.cls(
-        CSS.BE("grid", "item"),
-        CSS.loc(loc),
-        CSS.dropRegion(isDragging),
-        draggingOver && CSS.B("dragging-over"),
-        isDragging && CSS.B("dragging"),
-      )}
-      onDragLeave={() => setDraggingOver(false)}
-      empty
+      className={CSS.cls(CSS.BE("grid", "item"), CSS.loc(loc))}
+      gap="tiny"
+      style={style}
       {...dropProps}
     >
-      {filtered.map(({ children, itemKey }) => (
+      {filtered.map(({ children, itemKey, fixed }) => (
         <Fragment key={itemKey}>
-          {cloneElement(children, {
-            draggable: true,
-            onDragStart: (e: DragEvent<HTMLElement>) => onDragStart(e, itemKey),
-            onDragEnd,
-            style: { ...children.props.style, cursor: "grab" },
-          })}
+          {fixed === true
+            ? cloneElement(children, {
+                style: { ...children.props.style, cursor: "default" },
+              })
+            : cloneElement(children, {
+                draggable: true,
+                onDragStart: (e: DragEvent<HTMLElement>) => onDragStart(e, itemKey),
+                onDragEnd,
+                style: { ...children.props.style, cursor: "grab" },
+              })}
         </Fragment>
       ))}
     </Flex.Box>
   );
 };
 
-const StaticSlot = ({ loc, items }: SlotProps) => {
+const StaticSlot = ({ loc, items, style }: SlotProps) => {
   const filtered = items.filter((i) => i.location === loc);
   if (filtered.length === 0) return null;
   return (
     <Flex.Box
       direction={location.direction(loc)}
       className={CSS.cls(CSS.BE("grid", "item"), CSS.loc(loc))}
-      empty
+      gap="tiny"
+      style={style}
     >
       {filtered.map(({ children, itemKey }) => (
         <Fragment key={itemKey}>{children}</Fragment>
@@ -270,6 +283,159 @@ const StaticSlot = ({ loc, items }: SlotProps) => {
 const Zone = (props: SlotProps) =>
   props.editable ? <EditableSlot {...props} /> : <StaticSlot {...props} />;
 
+interface Framed extends Custom.Placement {
+  place: NonNullable<GridProps["place"]>;
+}
+
+interface ResizeControlsProps extends Pick<
+  GridProps,
+  "keepAspectRatio" | "resizeHandles" | "onResizeStart" | "minHeight" | "nodeKey"
+> {
+  placement?: Framed;
+  onResize: NonNullable<GridProps["onResize"]>;
+}
+
+const bodySize = ({ frame, inset }: Custom.Placement): dimensions.Dimensions => ({
+  width: frame.width - inset.left - inset.right,
+  height: frame.height - inset.top - inset.bottom,
+});
+
+// React Flow gives the drag distance as a change in frame size. A body can shrink
+// by more than its frame measures, so only the body has a minimum size.
+const resizeBody = (start: Framed, side: ControlPosition, dx: number, dy: number) => {
+  const { width, height } = bodySize(start);
+  const min = Math.min(10, width, height);
+  const w = Math.max(min, side === "top" || side === "bottom" ? 0 : width + dx);
+  const h = Math.max(min, side === "left" || side === "right" ? 0 : height + dy);
+  // A fixed overlap or wall makes the size change by less than the scale suggests.
+  // Fit the limiting side to the pointer, using the last two drawings to estimate
+  // how much each step in scale moves it.
+  const error = (body: dimensions.Dimensions): number =>
+    Math.max((w - body.width) / width, (h - body.height) / height);
+  let next: Custom.Placement = start;
+  let ratio = 1;
+  let remaining = error({ width, height });
+  let slope = 1;
+  for (let i = 0; i < 3 && Math.abs(remaining) * Math.max(width, height) > 0.05; i++) {
+    const step = remaining / slope;
+    if (ratio + step <= 0) break;
+    const measured = start.place(ratio + step);
+    if (measured == null) break;
+    next = measured;
+    ratio += step;
+    const after = error(bodySize(next));
+    slope = (remaining - after) / step;
+    remaining = after;
+    if (slope <= 0) break;
+  }
+  const left = side.includes("left") || side === "top";
+  const top = side.includes("top") || side === "left";
+  const anchor = ({ frame, inset }: Custom.Placement) => ({
+    x: left ? frame.width - inset.right : inset.left,
+    y: top ? frame.height - inset.bottom : inset.top,
+  });
+  const from = anchor(start);
+  const to = anchor(next);
+  return {
+    dimensions: dimensions.scale(start.frame, ratio),
+    shift: { x: from.x - to.x, y: from.y - to.y },
+  };
+};
+
+// React Flow drops a resize's listeners without calling onResizeEnd when its controls
+// unmount, so the drag report and the cursor overlay end with the controls.
+const ResizeControls = ({
+  keepAspectRatio = false,
+  resizeHandles,
+  onResizeStart,
+  onResize,
+  minHeight,
+  nodeKey,
+  placement,
+}: ResizeControlsProps): ReactElement => {
+  const [cursor, setCursor] = useState<string | null>(null);
+  const drag = Cursor.useDragReport();
+  const { setResizePosition } = Diagram.useContext();
+  const start = useRef<{
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+    placement: Framed;
+  } | null>(null);
+  const setPosition = useSyncedRef(setResizePosition);
+  useLayoutEffect(
+    () => () => setPosition.current(nodeKey, null),
+    [nodeKey, setPosition],
+  );
+  const controls =
+    resizeHandles == null
+      ? RESIZE_CONTROLS
+      : RESIZE_CONTROLS.filter(({ position }) => resizeHandles.includes(position));
+  return (
+    <>
+      {controls.map(({ position, variant, keepAspectRatio: corner, cursor: shown }) => (
+        <NodeResizeControl
+          key={position}
+          position={position}
+          variant={variant}
+          keepAspectRatio={placement == null && (keepAspectRatio || corner === true)}
+          minHeight={placement == null ? minHeight : -Infinity}
+          minWidth={placement == null ? undefined : -Infinity}
+          onResizeStart={(_, { x, y, width, height }) => {
+            setCursor(shown);
+            drag.onStart();
+            start.current =
+              placement == null ? null : { x, y, width, height, placement };
+            onResizeStart?.(placement?.frame ?? roundDimensions(width, height));
+          }}
+          onResizeEnd={() => {
+            setCursor(null);
+            drag.onEnd();
+            if (start.current == null) setResizePosition(nodeKey, null);
+            start.current = null;
+          }}
+          onResize={(_, { x, y, width, height }) => {
+            const origin = start.current;
+            if (origin != null) {
+              const resized = resizeBody(
+                origin.placement,
+                position,
+                width - origin.width,
+                height - origin.height,
+              );
+              onResize(resized.dimensions);
+              setResizePosition(nodeKey, {
+                x: origin.x + resized.shift.x,
+                y: origin.y + resized.shift.y,
+              });
+              return;
+            }
+            const given = roundDimensions(width, height);
+            const taken = onResize(given) ?? given;
+            // React Flow places a node resized from its top or left by its own box.
+            const shift = {
+              x: position.includes("left") ? given.width - taken.width : 0,
+              y: position.includes("top") ? given.height - taken.height : 0,
+            };
+            setResizePosition(
+              nodeKey,
+              shift.x === 0 && shift.y === 0
+                ? null
+                : { x: x + shift.x, y: y + shift.y },
+            );
+          }}
+        />
+      ))}
+      {cursor != null &&
+        createPortal(
+          <div className={RESIZE_OVERLAY_CLASS} style={{ cursor }} />,
+          document.body,
+        )}
+    </>
+  );
+};
+
 export const Grid: FC<GridProps> = ({
   editable,
   allowRotate = true,
@@ -280,69 +446,114 @@ export const Grid: FC<GridProps> = ({
   onResizeStart,
   keepAspectRatio = false,
   resizeHandles,
+  minHeight,
   nodeKey,
   orientation = "left",
+  place,
+  foot,
 }) => {
+  const bodyRef = useRef<HTMLDivElement>(null);
+  // Position keys keep the body mounted while items come and go.
+  const all = Children.toArray(children);
+  const tagged = all.filter(isItem);
+  // A symbol draws again on each live value, so the slots keep their items until one of
+  // them changes.
+  const resolved = useMemoEach(tagged, keyOf, sameProps, resolveItem);
+  const items = resolved.filter((item) => item != null);
+  const placed = new Set<ReactNode>(tagged.filter((_, i) => resolved[i] != null));
+  const body = all.filter((child) => !placed.has(child));
+  const slots = items.map((i) => `${i.itemKey}@${i.location}`).join();
+  const placement = place?.(1);
+  const inset = placement?.inset;
+  const bodyStyle: CSSProperties | undefined =
+    inset == null && foot == null
+      ? undefined
+      : {
+          ...(inset == null
+            ? {}
+            : {
+                [INSET_TOP]: `${inset.top}px`,
+                [INSET_RIGHT]: `${inset.right}px`,
+                [INSET_BOTTOM]: `${inset.bottom}px`,
+                [INSET_LEFT]: `${inset.left}px`,
+              }),
+          ...(foot == null ? {} : { [FOOT]: `${foot}px` }),
+        };
+  const style = placement?.effects ? undefined : bodyStyle;
+  const insets =
+    inset == null ? "" : `${inset.top} ${inset.right} ${inset.bottom} ${inset.left}`;
+  const layout = `${orientation}|${slots}|${insets}|${foot ?? 0}`;
+  Keepout.useReport(nodeKey, bodyRef, layout);
   const prevEditable = useRef(editable);
   useLayoutEffect(() => {
     if (editable === prevEditable.current) return;
     prevEditable.current = editable;
-    reflowPane(nodeKey);
+    reflowNode(nodeKey);
   }, [editable, nodeKey]);
-  // Non-draggable symbols are grouped; their rotate and resize affordances hide too.
+  // A lock makes a symbol not draggable, so its rotate and resize controls hide too.
   const locked = useNodesStore((s) => s.nodeLookup.get(nodeKey)?.draggable === false);
-  const [resizeCursor, setResizeCursor] = useState<string | null>(null);
-  const resizeOverlayStyle: CSSProperties = { cursor: resizeCursor ?? undefined };
-  const { items, body } = splitChildren(children);
   const handleRotate = () =>
     onRotate?.({ orientation: location.rotate(orientation, "clockwise") });
-  let resizeControls: ReactElement[] | null = null;
-  if (editable && !locked && onResize != null) {
-    const controls =
-      resizeHandles == null
-        ? RESIZE_CONTROLS
-        : RESIZE_CONTROLS.filter(({ position }) => resizeHandles.includes(position));
-    resizeControls = controls.map(
-      ({ position, variant, keepAspectRatio: corner, cursor }) => (
-        <NodeResizeControl
-          key={position}
-          position={position}
-          variant={variant}
-          keepAspectRatio={keepAspectRatio || corner}
-          onResizeStart={(_, { width, height }) => {
-            setResizeCursor(cursor);
-            onResizeStart?.(roundDimensions(width, height));
-          }}
-          onResizeEnd={() => setResizeCursor(null)}
-          onResize={(_, { width, height }) => onResize(roundDimensions(width, height))}
-        />
-      ),
-    );
-  }
+  const controls = editable && !locked && onResize != null && (
+    <ResizeControls
+      keepAspectRatio={keepAspectRatio}
+      resizeHandles={resizeHandles}
+      onResizeStart={onResizeStart}
+      onResize={onResize}
+      minHeight={minHeight}
+      nodeKey={nodeKey}
+      placement={
+        place == null || placement == null ? undefined : { ...placement, place }
+      }
+    />
+  );
   return (
     <>
-      <Zone key="top" loc="top" editable={editable} nodeKey={nodeKey} items={items} />
+      <Zone
+        key="top"
+        loc="top"
+        editable={editable}
+        nodeKey={nodeKey}
+        items={items}
+        style={style}
+      />
       <Zone
         key="bottom"
         loc="bottom"
         editable={editable}
         nodeKey={nodeKey}
         items={items}
+        style={style}
       />
-      <Zone key="left" loc="left" editable={editable} nodeKey={nodeKey} items={items} />
+      <Zone
+        key="left"
+        loc="left"
+        editable={editable}
+        nodeKey={nodeKey}
+        items={items}
+        style={style}
+      />
       <Zone
         key="right"
         loc="right"
         editable={editable}
         nodeKey={nodeKey}
         items={items}
+        style={style}
       />
       {allowCenter && (
-        <Zone loc="center" editable={editable} nodeKey={nodeKey} items={items} />
+        <Zone
+          loc="center"
+          editable={editable}
+          nodeKey={nodeKey}
+          items={items}
+          style={style}
+        />
       )}
       {editable && !locked && allowRotate && (
         <Button.Button
           className={CSS.BE("grid", "rotate")}
+          style={style}
           size="tiny"
           variant="filled"
           onClick={handleRotate}
@@ -350,13 +561,20 @@ export const Grid: FC<GridProps> = ({
           <Icon.Rotate />
         </Button.Button>
       )}
-      {resizeControls}
-      {resizeCursor != null &&
-        createPortal(
-          <div className={RESIZE_OVERLAY_CLASS} style={resizeOverlayStyle} />,
-          document.body,
+      {placement == null && controls}
+      <div ref={bodyRef} className={DRAG_HANDLE_CLASS} style={bodyStyle}>
+        {placement != null && (
+          <div
+            className={CSS.cls(
+              CSS.BE("grid", "bounds"),
+              placement.padded && CSS.BEM("grid", "bounds", "padded"),
+            )}
+          >
+            {controls}
+          </div>
         )}
-      <div className={DRAG_HANDLE_CLASS}>{body}</div>
+        {body}
+      </div>
     </>
   );
 };

@@ -41,7 +41,7 @@
 /// clock, so stable.for behind it measures arrival to arrival.
 namespace arc::runtime {
 namespace {
-const x::telem::TimeStamp BASE(10 * x::telem::SECOND.nanoseconds());
+const x::telem::Timestamp BASE(10 * x::telem::SECOND.nanoseconds());
 const x::telem::TimeSpan STARTUP_WAIT = 250 * x::telem::MILLISECOND;
 
 /// @brief wraps one run-stage check in the sequence shape under test.
@@ -84,7 +84,7 @@ sequence main {
 class Sequence {
     synnax::Synnax client = new_test_client();
     testutil::Channels channels;
-    x::telem::TimeStamp now = BASE;
+    x::telem::Timestamp now = BASE;
     testutil::Harness harness;
 
 public:
@@ -106,14 +106,14 @@ public:
     }
 
     /// @brief runs one scheduler cycle at wall clock at and returns the writes.
-    x::telem::Frame cycle(const x::telem::TimeStamp at) {
+    x::telem::Frame cycle(const x::telem::Timestamp at) {
         this->now = at;
         this->harness.tick(at - BASE);
         return this->harness.flush();
     }
 
     void ingest_sensor(
-        const std::vector<x::telem::TimeStamp> &stamps,
+        const std::vector<x::telem::Timestamp> &stamps,
         const std::vector<double> &values
     ) {
         this->harness.ingest_indexed(
@@ -125,8 +125,8 @@ public:
     }
 
     /// @brief ingests 100 samples at 5 kHz, every one below 300, starting at from.
-    void ingest_low_batch(const x::telem::TimeStamp from) {
-        std::vector<x::telem::TimeStamp> stamps;
+    void ingest_low_batch(const x::telem::Timestamp from) {
+        std::vector<x::telem::Timestamp> stamps;
         std::vector<double> values;
         for (int i = 0; i < 100; i++) {
             stamps.push_back(
@@ -139,15 +139,15 @@ public:
 
     /// @brief ingests the batch taken 34 to 14 ms before entry: the batch the stage
     /// sees first, one 16 ms delivery latency late.
-    void ingest_stale_batch(const x::telem::TimeStamp entry) {
+    void ingest_stale_batch(const x::telem::Timestamp entry) {
         this->ingest_low_batch(entry - 34 * x::telem::MILLISECOND);
     }
 
     /// @brief every (value, stamp) pair written to step in the frame.
-    [[nodiscard]] std::pair<std::vector<std::int64_t>, std::vector<x::telem::TimeStamp>>
+    [[nodiscard]] std::pair<std::vector<std::int64_t>, std::vector<x::telem::Timestamp>>
     step_writes(const x::telem::Frame &fr) const {
         std::vector<std::int64_t> vals;
-        std::vector<x::telem::TimeStamp> stamps;
+        std::vector<x::telem::Timestamp> stamps;
         for (const auto &[ch, series]: fr) {
             if (ch == this->key("step"))
                 for (const auto v: series.values<std::int64_t>())
@@ -168,21 +168,21 @@ public:
 
     /// @brief drives the sequence through startup into run and returns the entry
     /// stamp T, the stamp on the step=700 write.
-    x::telem::TimeStamp enter_run() {
+    x::telem::Timestamp enter_run() {
         auto [vals, stamps] = this->step_writes(this->cycle(BASE));
         EXPECT_EQ(vals, std::vector<std::int64_t>{600});
         auto out = this->cycle(BASE + STARTUP_WAIT);
         auto [run_vals, run_stamps] = this->step_writes(out);
         EXPECT_EQ(run_vals, std::vector<std::int64_t>{700})
             << "run must enter after the wait";
-        if (run_stamps.empty()) return x::telem::TimeStamp(0);
+        if (run_stamps.empty()) return x::telem::Timestamp(0);
         return run_stamps[0];
     }
 
     void expect_abort_at(
         const x::telem::Frame &out,
-        const x::telem::TimeStamp entry,
-        const x::telem::TimeStamp at
+        const x::telem::Timestamp entry,
+        const x::telem::Timestamp at
     ) const {
         auto [vals, stamps] = this->step_writes(out);
         ASSERT_EQ(vals, std::vector<std::int64_t>{900}) << "shutdown must have entered";
@@ -201,11 +201,11 @@ const std::string STABLE_PER_SAMPLE_CHECK =
     "%sensor% -> is_low() -> stable.for(duration=10ms) => shutdown";
 const std::string
     STABLE_INLINE_CHECK = "%sensor% < 300.0 -> stable.for(duration=10ms) => shutdown";
-}
 
-// A sample counter fed per sample.
-TEST(StageEntryPersistenceTest, CounterIgnoresTheStaleBatchAndTripsOnInStageSamples) {
-    Sequence h(COUNTER_CHECK);
+/// @brief expects the sequence of check to drop a batch stamped before the stage
+/// entry, and to abort on a low batch stamped inside the stage.
+void expect_trips_only_on_in_stage_samples(const std::string &check) {
+    Sequence h(check);
     const auto entry = h.enter_run();
     h.ingest_stale_batch(entry);
     auto out = h.cycle(entry + 2 * x::telem::MILLISECOND);
@@ -216,22 +216,18 @@ TEST(StageEntryPersistenceTest, CounterIgnoresTheStaleBatchAndTripsOnInStageSamp
     out = h.cycle(entry + 22 * x::telem::MILLISECOND);
     EXPECT_EQ(h.seen_count(out), 100);
     h.expect_abort_at(out, entry, entry + 22 * x::telem::MILLISECOND);
+}
+}
+
+// A sample counter fed per sample.
+TEST(StageEntryPersistenceTest, CounterIgnoresTheStaleBatchAndTripsOnInStageSamples) {
+    expect_trips_only_on_in_stage_samples(COUNTER_CHECK);
 }
 
 // stable.for fed per sample. 20 ms of low samples taken inside the stage prove a
 // 10 ms hold.
 TEST(StageEntryPersistenceTest, StableForIgnoresTheStaleBatchAndTripsOnInStageSamples) {
-    Sequence h(STABLE_PER_SAMPLE_CHECK);
-    const auto entry = h.enter_run();
-    h.ingest_stale_batch(entry);
-    auto out = h.cycle(entry + 2 * x::telem::MILLISECOND);
-    EXPECT_EQ(h.seen_count(out), 0) << "pre-entry samples are dropped";
-    h.expect_no_abort(out);
-
-    h.ingest_low_batch(entry);
-    out = h.cycle(entry + 22 * x::telem::MILLISECOND);
-    EXPECT_EQ(h.seen_count(out), 100);
-    h.expect_abort_at(out, entry, entry + 22 * x::telem::MILLISECOND);
+    expect_trips_only_on_in_stage_samples(STABLE_PER_SAMPLE_CHECK);
 }
 
 // The data shows 2 ms below 300. The 16 ms on the wall clock since the first sample

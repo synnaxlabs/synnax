@@ -13,6 +13,7 @@ import type { channel } from "@/channel";
 import { block as cacheBlock } from "@/framer/cache/block";
 import { grid } from "@/framer/cache/grid";
 import type { store as cacheStore } from "@/framer/cache/store";
+import { status } from "@/status";
 
 // A run of a streamed index series' samples that falls in one raw block. The offset is
 // the block offset of the run's first sample. The samples from fresh on are new to the
@@ -84,9 +85,6 @@ class Member {
   // oldest leave past a cap, since the catch-up read fetches their span anyway.
   held: Series[] = [];
   refs = 0;
-  // historyless is true when the channel has no history to read, so its first sample
-  // in a block takes the offset its timestamp gives.
-  historyless = false;
   // from is the first raw block the member's catch-up read must fetch, when known.
   from: number | null = null;
   // fresh is true from a landing until the member places a streamed sample.
@@ -115,7 +113,6 @@ class Join {
   readonly members = new Map<channel.Key, Member>();
   readonly indexMember: Member;
   private recent: Mapped[] = [];
-  private last: Series | null = null;
 
   constructor(
     readonly index: channel.Key,
@@ -125,25 +122,8 @@ class Join {
     this.members.set(index, this.indexMember);
   }
 
-  // Returns false when the series does not continue the last one in Core alignment,
-  // which means the relay dropped frames between them. A new Core domain starts at
-  // sample 0.
-  continues(s: Series): boolean {
-    const { last } = this;
-    if (last == null) return true;
-    if (cacheBlock.domainOf(s.alignment) === cacheBlock.domainOf(last.alignment))
-      return s.alignment <= last.alignment + BigInt(last.length);
-    return cacheBlock.offsetOf(s.alignment) === 0;
-  }
-
   remember(mapped: Mapped): void {
-    this.last = mapped.series;
     this.recent = keep(this.recent, mapped);
-  }
-
-  // Forgets the last index series, so the next one starts a new run.
-  restart(): void {
-    this.last = null;
   }
 
   // Returns the remembered index series that holds the Core alignment, and the
@@ -158,11 +138,27 @@ class Join {
     return null;
   }
 
-  // Returns true when the series ends before every remembered index series.
+  // Returns true when the series ends before every remembered index series of its
+  // stretch. Alignments order samples only inside one stretch.
   precedes(s: Series): boolean {
-    const first = this.recent[0];
+    const stretch = cacheBlock.domainOf(s.alignment);
+    const first = this.recent.find(
+      (m) => cacheBlock.domainOf(m.series.alignment) === stretch,
+    );
     return first != null && s.alignment + BigInt(s.length) <= first.series.alignment;
   }
+}
+
+/** A streamed series that a join holds, with its time and stretch. */
+export interface Held {
+  series: Series;
+  /**
+   * The stamps of the series' samples, with the same length. Undefined while the join
+   * holds no index sample for one of them.
+   */
+  time?: Series;
+  /** The domain of the series' Core alignment. */
+  stretch: bigint;
 }
 
 /**
@@ -170,9 +166,10 @@ class Join {
  * the streamed series of its index channel and of the data channels on it while it
  * catches up with a read. Then index samples get block offsets in time order, and data
  * samples take the offsets of the index samples that share their Core alignment, from
- * the same frame or an earlier one. A gap in the stream, a new data type, or a change
- * to the history of an open block sends a join back to wait. Every method that can do
- * so returns the index channels of the joins that wait.
+ * the same frame or an earlier one. A data series that starts past its block's samples
+ * follows a pause, and leaves a hole. Dropped frames and changes to the history of an
+ * open block reach the join as invalidations, which send it back to wait. Every method
+ * that can do so returns the index channels of the joins that wait.
  */
 export class Joins {
   private readonly joins = new Map<channel.Key, Join>();
@@ -182,7 +179,7 @@ export class Joins {
   // Copies of held series at the alignments they draw at, so each read returns the
   // same objects.
   private readonly copies = new WeakMap<Series, Series>();
-  private readonly pieces = new WeakMap<Series, Series[]>();
+  private readonly pieces = new WeakMap<Series, Held[]>();
 
   constructor(private readonly store: cacheStore.Store) {}
 
@@ -225,17 +222,25 @@ export class Joins {
 
   /**
    * @returns the streamed series that the channel's join holds for it while it waits
-   * for a catch-up read, in alignments where x and y pair. Once the index joins, they
-   * take the block offsets of their index samples.
+   * for a catch-up read, in alignments where x and y pair, each with its time. Once the
+   * index joins, they take the block offsets of their index samples.
    * @param end - The series hold only the samples whose index samples are stamped
    * before end.
    */
-  held(ch: channel.Key, end: TimeStamp = TimeStamp.MAX): Series[] {
+  held(ch: channel.Key, end: TimeStamp = TimeStamp.MAX): Held[] {
     const m = this.members.get(ch);
     if (m == null) return [];
     const j = m.join;
     const before = (s: Series): Series[] => this.before(j, s, end.valueOf());
-    if (!j.indexMember.joined) return m.held.flatMap(before).map((s) => this.copy(s));
+    if (!j.indexMember.joined)
+      return m.held.flatMap(before).map((s) => {
+        const series = this.copy(s);
+        return {
+          series,
+          time: m === j.indexMember ? series : this.heldTime(j, s),
+          stretch: cacheBlock.domainOf(s.alignment),
+        };
+      });
     if (m.joined) return [];
     return m.held.flatMap(before).flatMap((s) => this.cut(j, s));
   }
@@ -255,19 +260,11 @@ export class Joins {
     return m != null && !m.joined && m.fresh;
   }
 
-  // Returns true when the join of the index holds a calculated channel.
-  private calculated(index: channel.Key): boolean {
-    const j = this.joins.get(index);
-    if (j == null) return false;
-    for (const k of j.members.keys()) if (this.store.isCalculated(k)) return true;
-    return false;
-  }
-
   /**
    * @returns the first raw block a catch-up read of the channel must fetch: the block
-   * of a gap its stream hit, of its first held sample, or of at, whichever is first. A
-   * stream drop never moves it back, since windows read the raw blocks they need before
-   * it.
+   * of samples its read missed, of its first held sample, or of at, whichever is first.
+   * A stream drop never moves it back, since windows read the raw blocks they need
+   * before it.
    */
   catchUpFrom(ch: channel.Key, at: TimeStamp): number {
     let from = cacheBlock.rawTile(at);
@@ -297,7 +294,7 @@ export class Joins {
       const m = j.members.get(key);
       if (m == null || m.wait !== wait) return;
       m.joined = true;
-      m.historyless = historyless;
+      this.store.setHistoryless(key, historyless);
       m.from = null;
       m.fresh = true;
     });
@@ -318,23 +315,48 @@ export class Joins {
   /**
    * Writes the series of joined channels in a streamed frame, holding those of members
    * that wait. Other channels' series stay out of the store.
+   * @returns waiting, the index channels of the joins that wait, and refused, each data
+   * channel whose series in the frame include one that does not pair with the time of
+   * its index, with its error status. A refused channel's series stay out of the store.
    */
-  write(frame: Map<channel.Key, Series[]>): Set<channel.Key> {
+  write(frame: Map<channel.Key, Series[]>): {
+    waiting: Set<channel.Key>;
+    refused: Map<channel.Key, status.Status>;
+  } {
     frame.forEach((series, ch) => {
       const j = this.joins.get(ch);
       if (j != null) this.writeIndex(j, series);
     });
+    const refused = new Map<channel.Key, status.Status>();
     frame.forEach((series, ch) => {
       const m = this.members.get(ch);
-      if (m != null && !this.joins.has(ch)) this.writeData(m, series);
+      if (m == null || this.joins.has(ch)) return;
+      if (series.every((s) => s.clock === m.join.index)) this.writeData(m, series);
+      else refused.set(ch, this.unpaired(ch, m.join.index));
     });
-    return this.drain();
+    return { waiting: this.drain(), refused };
+  }
+
+  // Returns the error status of data channel ch, whose samples do not pair with the
+  // time of its index. A channel the store has no name for goes by its key.
+  private unpaired(ch: channel.Key, index: channel.Key): status.Status {
+    const name = this.store.nameOf(ch) ?? ch.toString();
+    const indexName = this.store.nameOf(index);
+    const of =
+      indexName == null ? "its index channel" : `its index channel ${indexName}`;
+    return status.create({
+      variant: "error",
+      name,
+      message: "Samples do not pair with time",
+      description: `Channel ${name} has samples that do not pair with the time of ${of}.`,
+    });
   }
 
   /**
    * Drops the cached samples of the channel over the time range, or of every channel
    * when the channel is null. A joined channel whose open block the span touches waits
-   * for a new catch-up read.
+   * for a new catch-up read. A channel that waits when the stream missed its samples
+   * begins its wait again, since its read in flight began before the span dropped.
    * @returns the index channels of the joins that wait.
    */
   invalidate(
@@ -346,7 +368,11 @@ export class Joins {
     else {
       const m = this.members.get(ch);
       const open = this.store.open(ch);
-      if (m != null && open?.joined === true && open.range.overlapsWith(tr))
+      if (
+        m != null &&
+        ((missed && !this.joined(ch)) ||
+          (open?.joined === true && open.range.overlapsWith(tr)))
+      )
         this.waitMember(m);
     }
     this.store.invalidate(ch, tr, missed);
@@ -396,10 +422,8 @@ export class Joins {
   // whole join with it.
   private waitMember(m: Member): void {
     const j = m.join;
-    if (m === j.indexMember) {
-      j.restart();
-      j.members.forEach((other) => this.unjoin(other));
-    } else this.unjoin(m);
+    if (m === j.indexMember) j.members.forEach((other) => this.unjoin(other));
+    else this.unjoin(m);
     this.waits.add(j.index);
   }
 
@@ -416,13 +440,14 @@ export class Joins {
   private copy(s: Series): Series {
     let copy = this.copies.get(s);
     if (copy != null) return copy;
-    const { data, dataType, sampleOffset, timeRange } = s;
+    const { data, dataType, sampleOffset, timeRange, clock } = s;
     copy = new Series({
       data,
       dataType,
       sampleOffset,
       timeRange,
       alignment: HELD_ALIGNMENT + s.alignment,
+      clock,
     });
     this.copies.set(s, copy);
     return copy;
@@ -452,6 +477,7 @@ export class Joins {
         sampleOffset: sub.sampleOffset,
         timeRange: s.timeRange.isZero ? s.timeRange : new TimeRange(start, end),
         alignment: s.alignment,
+        clock: s.clock,
       }),
     ];
   }
@@ -469,9 +495,17 @@ export class Joins {
     return times == null ? null : { times, pos: Number(alignment - times.alignment) };
   }
 
+  // Returns the stamps of a held data series from the index series that the join holds
+  // at its Core alignments, or undefined while it holds none for some of them.
+  private heldTime(j: Join, s: Series): Series | undefined {
+    const at = this.timesAt(j, s.alignment);
+    if (at == null || at.pos + s.length > at.times.length) return undefined;
+    return at.times.sub(at.pos, at.pos + s.length);
+  }
+
   // Cuts a held data series into pieces at the block offsets of the index samples that
   // share their Core alignment, or none before the join takes those samples.
-  private cut(j: Join, s: Series): Series[] {
+  private cut(j: Join, s: Series): Held[] {
     const cached = this.pieces.get(s);
     if (cached != null) return cached;
     const at = j.locate(s.alignment);
@@ -481,12 +515,15 @@ export class Joins {
       return [];
     }
     const { series: times, runs } = at.mapped;
-    const series = spansOf(runs, at.pos, at.pos + s.length).map(
-      ({ block, from, to, offset }) =>
-        piece(s, from - at.pos, to - at.pos, times, from, block, offset),
+    const held = spansOf(runs, at.pos, at.pos + s.length).map(
+      ({ block, from, to, offset }) => ({
+        series: piece(s, from - at.pos, to - at.pos, times, from, block, offset),
+        time: times.sub(from, to),
+        stretch: cacheBlock.domainOf(s.alignment),
+      }),
     );
-    this.pieces.set(s, series);
-    return series;
+    this.pieces.set(s, held);
+    return held;
   }
 
   private writeIndex(j: Join, series: Series[]): void {
@@ -496,23 +533,12 @@ export class Joins {
         im.hold(s);
         continue;
       }
-      // The Core sums the alignments of a calculation's inputs, so the stream of a
-      // calculated channel skips alignments where it skips no samples.
-      if (!j.continues(s) && !this.calculated(j.index)) {
-        this.waitJoin(j);
-        im.hold(s);
-        continue;
-      }
       const runs = this.runs(j.index, s);
       const fresh = runs.filter((r) => r.fresh < r.to);
-      if (fresh.length > 0 && this.store.retainDataType(j.index, s.dataType)) {
-        this.waitJoin(j);
-        im.hold(s);
-        continue;
-      }
       for (const { from, fresh: at, to, block, offset } of fresh)
-        this.store.append(
+        this.append(
           this.store.raw(j.index, block),
+          s,
           piece(s, at, to, s, at, block, offset + at - from),
           at === 0 && startsRun(s),
         );
@@ -556,8 +582,8 @@ export class Joins {
         continue;
       }
       const at = j.locate(s.alignment);
-      // The stream carried the series before its index. The catch-up read fetched its
-      // span, or the gap check of the next series finds the hole.
+      // The stream carried the series before its index, and the catch-up read fetched
+      // its span.
       if (at == null && j.precedes(s)) continue;
       if (
         at == null ||
@@ -570,9 +596,17 @@ export class Joins {
     }
   }
 
-  // Writes the samples of a data series into the blocks its index samples went into.
-  // Returns false on a new data type, and on a gap: the series skips samples its blocks
-  // have not taken.
+  // Appends a piece of the streamed series to the block, in the series' stretch.
+  private append(block: cacheBlock.Raw, s: Series, p: Series, newRun: boolean): void {
+    block.mark({ series: p, stretch: cacheBlock.domainOf(s.alignment) });
+    this.store.append(block, p, newRun);
+  }
+
+  // Writes the samples of a data series into the blocks its index samples went into. A
+  // series that starts past its blocks' samples follows a pause, and leaves a hole. A
+  // hole at the member's first placement after a landing holds samples the read missed
+  // and the stream did not carry, as when the Core committed the index past the
+  // channel, so it returns false.
   private place(
     m: Member,
     s: Series,
@@ -584,12 +618,12 @@ export class Joins {
       const block = this.store.raw(m.key, span.block);
       let { from, offset } = span;
       const { to } = span;
-      const held = block.coveredCount - offset;
+      const held = block.count(s.clock) - offset;
       if (held >= to - from) continue;
-      if (held >= 0) {
+      if (held > 0) {
         from += held;
         offset += held;
-      } else if (!m.historyless || block.coveredCount !== 0) {
+      } else if (held < 0 && m.fresh && !this.store.isHistoryless(m.key)) {
         m.from = Math.min(m.from ?? span.block, span.block);
         return false;
       }
@@ -600,8 +634,7 @@ export class Joins {
       });
     }
     if (pieces.length === 0) return true;
-    if (this.store.retainDataType(m.key, s.dataType)) return false;
-    pieces.forEach(({ block, p, newRun }) => this.store.append(block, p, newRun));
+    pieces.forEach(({ block, p, newRun }) => this.append(block, s, p, newRun));
     m.fresh = false;
     return true;
   }
@@ -640,5 +673,6 @@ const piece = (
     sampleOffset: sub.sampleOffset,
     timeRange: new TimeRange(start, end),
     alignment: cacheBlock.alignmentOf(block, offset),
+    clock: s.clock,
   });
 };

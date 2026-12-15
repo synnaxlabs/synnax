@@ -16,7 +16,7 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from synnax import ranger, status
+from synnax import channel, ranger, status
 from synnax.resource import ID
 from x import color as color_, filter
 
@@ -24,8 +24,10 @@ TYPE_RANGE: Literal["range"] = "range"
 
 TYPE_STATUS: Literal["status"] = "status"
 
+TYPE_CHANNEL: Literal["channel"] = "channel"
 
-Type = Literal["range", "status"]
+
+Type = Literal["range", "status", "channel"]
 
 ORDER_FIELD_NAME: Literal["name"] = "name"
 
@@ -50,6 +52,13 @@ RANGE_LAYOUT_TIMELINE: Literal["timeline"] = "timeline"
 
 RangeLayout = Literal["tree", "list", "timeline"]
 
+CHANNEL_LAYOUT_TREE: Literal["tree"] = "tree"
+
+CHANNEL_LAYOUT_LIST: Literal["list"] = "list"
+
+
+ChannelLayout = Literal["tree", "list"]
+
 Key: TypeAlias = UUID
 
 
@@ -57,7 +66,7 @@ class Order(BaseModel):
     """Is a sort of views.
 
     Attributes:
-        field: Is the field to sort by. Records with equal values sort by key.
+        field: Is the field to sort by. Records with equal values sort in storage order.
         descending: Sorts from the greatest value to the least.
     """
 
@@ -152,10 +161,18 @@ class StatusView(Base):
     where: status.Where | None = None
 
 
+class ChannelView(Base):
+    """Is a saved view of channels."""
+
+    type: Literal["channel"] = "channel"
+    where: channel.Where | None = None
+    layout: ChannelLayout = "tree"
+
+
 # Is a saved, named filter over a list of resources. The type selects the resource
 # the view lists and the shape of its where.
 View = Annotated[
-    RangeView | StatusView,
+    RangeView | StatusView | ChannelView,
     Field(discriminator="type"),
 ]
 
@@ -166,7 +183,7 @@ class RetrieveRequest(BaseModel):
     Attributes:
         where: Selects the views to retrieve. An absent where selects all of them.
         search_term: Keeps the views that match the term, closest match first.
-        order: Sorts the views. An absent order sorts them by key.
+        order: Sorts the views. An absent order returns them in no set order.
         after: Starts the views strictly past this position in their order.
         limit: Is the most views to return.
     """
@@ -185,9 +202,12 @@ class RetrieveResponse(BaseModel):
 
     Attributes:
         views: Are the views the request selects.
+        seq: Is the number of the last commit that the retrieve reads. The response
+            holds each action batch with a seq at or below it.
     """
 
     views: list[View] = Field(default_factory=list)
+    seq: int = Field(default=0, ge=0, le=18446744073709551615)
 
 
 Where.model_rebuild()

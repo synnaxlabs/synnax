@@ -18,9 +18,9 @@ import {
 } from "@/index";
 import { label } from "@/label";
 import { query } from "@/query";
-import { status } from "@/status";
 import {
   createTestClient,
+  dispatchesTo,
   expectDeleted,
   expectLive,
   holdRequests,
@@ -231,64 +231,20 @@ describe("Label", () => {
     });
   });
 
-  describe("label", () => {
-    const createStatus = async () =>
-      await client.statuses.set({ variant: "info", message: `st-${id.create()}` });
-    const labelsOf = async (key: status.Key): Promise<label.Key[]> =>
-      (await createTestClient().statuses.retrieve(key)).labels.toSorted();
-
-    it("should add labels to a status and keep the ones it holds", async () => {
-      const [l1, l2] = await client.labels.create([
-        { name: "Label One", color: { type: "fixed", value: "#E774D0" } },
-        { name: "Label Two", color: { type: "fixed", value: "#E774D0" } },
-      ]);
-      const st = await createStatus();
-      await client.labels.label(status.resourceID(st.key), [l1.key]);
-      await client.labels.label(status.resourceID(st.key), [l2.key]);
-      expect(await labelsOf(st.key)).toEqual([l1.key, l2.key].toSorted());
-    });
-
-    it("should replace the labels on a status", async () => {
-      const [l1, l2] = await client.labels.create([
-        { name: "Label One", color: { type: "fixed", value: "#E774D0" } },
-        { name: "Label Two", color: { type: "fixed", value: "#E774D0" } },
-      ]);
-      const st = await createStatus();
-      await client.labels.label(status.resourceID(st.key), [l1.key]);
-      await client.labels.label(status.resourceID(st.key), [l2.key], { replace: true });
-      expect(await labelsOf(st.key)).toEqual([l2.key]);
-    });
-
-    it("should remove labels from a status", async () => {
-      const [l1, l2] = await client.labels.create([
-        { name: "Label One", color: { type: "fixed", value: "#E774D0" } },
-        { name: "Label Two", color: { type: "fixed", value: "#E774D0" } },
-      ]);
-      const st = await createStatus();
-      await client.labels.label(status.resourceID(st.key), [l1.key, l2.key]);
-      await client.labels.remove(status.resourceID(st.key), [l1.key]);
-      expect(await labelsOf(st.key)).toEqual([l2.key]);
-    });
-
-    it("should reject a resource that is not a range or a status", async () => {
-      const [l1, l2] = await client.labels.create([
-        { name: "Label One", color: { type: "fixed", value: "#E774D0" } },
-        { name: "Label Two", color: { type: "fixed", value: "#E774D0" } },
-      ]);
-      await expect(
-        client.labels.label(label.resourceID(l1.key), [l2.key]),
-      ).rejects.toThrow("id: a label cannot have labels");
-    });
-
+  describe("delete", () => {
     it("should detach a deleted label from the statuses that hold it", async () => {
       const [kept, deleted] = await client.labels.create([
         { name: "Kept", color: { type: "fixed", value: "#E774D0" } },
         { name: "Deleted", color: { type: "fixed", value: "#E774D0" } },
       ]);
-      const st = await createStatus();
-      await client.labels.label(status.resourceID(st.key), [kept.key, deleted.key]);
+      const st = await client.statuses.set({
+        variant: "info",
+        message: `st-${id.create()}`,
+      });
+      await client.statuses.editLabels(st.key, { added: [kept.key, deleted.key] });
       await client.labels.delete(deleted.key);
-      expect(await labelsOf(st.key)).toEqual([kept.key]);
+      const { labels } = await createTestClient().statuses.retrieve(st.key);
+      expect(labels).toEqual([kept.key]);
     });
   });
 });
@@ -369,14 +325,14 @@ describe("cached reads", () => {
     const off = client.statuses.watch(st.key).onChange(vi.fn());
     try {
       await client.statuses.retrieve(st.key);
-      await remote.labels.label(status.resourceID(st.key), [lbl.key]);
+      await remote.statuses.editLabels(st.key, { added: [lbl.key] });
       await expect
         .poll(() => {
           const cached = client.statuses.watch(st.key).getCached();
           return query.isLive(cached) && cached.labels.includes(lbl.key);
         })
         .toBe(true);
-      await remote.labels.remove(status.resourceID(st.key), [lbl.key]);
+      await remote.statuses.editLabels(st.key, { removed: [lbl.key] });
       await expect
         .poll(() => {
           const cached = client.statuses.watch(st.key).getCached();
@@ -465,9 +421,7 @@ describe("dispatch", () => {
     tx.add(label.set({ path: ["color"], value: { type: "fixed", value: "#ff0000" } }));
     expect(expectLive(client.labels.watch(lbl.key).getCached()).name).toBe("Anomaly");
     expect(await tx.commit()).toBe(true);
-    expect(
-      send.mock.calls.filter(([target]) => target === "/label/dispatch"),
-    ).toHaveLength(1);
+    expect(dispatchesTo(send, "/label/dispatch", lbl.key)).toHaveLength(1);
     const stored = await createTestClient().labels.retrieve(lbl.key);
     expect(stored.name).toBe("Anomaly");
     expect(stored.color).toEqual({ type: "fixed", value: color.construct("#ff0000") });

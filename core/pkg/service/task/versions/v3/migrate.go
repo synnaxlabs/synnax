@@ -158,7 +158,11 @@ func migrateTask(
 	}
 	// Stored blobs are all console-era, which every store's legacy rewrite handles as
 	// version 0.
-	converted, err := store.Normalize(ctx, tx, 0, t.Config)
+	decoded, err := store.Decode(ctx, 0, t.Config)
+	var converted msgpack.EncodedJSON
+	if err == nil {
+		converted, err = decoded.Normalize(ctx, tx)
+	}
 	if err != nil {
 		return v2.Task{}, false, quarantine(
 			ctx, tx, ins, cfg.Status, t, unconvertibleReason(err),

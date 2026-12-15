@@ -10,24 +10,33 @@
 import { describe, expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 
+import { Haul } from "@/haul";
 import { List } from "@/list";
-import { computed, renderThemed, resolve } from "@/styletest";
+import { computed, dropHighlight, renderThemed, resolve } from "@/styletest";
 
 const SELECTED = new Set(["2", "3"]);
+const DRAGGED_OVER = "4";
 
 const renderList = async (): Promise<(key: string) => Element> => {
   const { getByText } = await renderThemed(
-    <List.Frame data={["1", "2", "3", "4"]}>
-      <List.Scroll>
-        <List.Items>
-          {({ key, ...rest }: List.ItemProps<string>) => (
-            <List.Item key={key} {...rest} selected={SELECTED.has(rest.itemKey)}>
-              {key}
-            </List.Item>
-          )}
-        </List.Items>
-      </List.Scroll>
-    </List.Frame>,
+    <Haul.Provider>
+      <List.Frame data={["1", "2", "3", "4"]}>
+        <List.Scroll>
+          <List.Items>
+            {({ key, ...rest }: List.ItemProps<string>) => (
+              <List.Item
+                key={key}
+                {...rest}
+                selected={SELECTED.has(rest.itemKey)}
+                draggingOver={rest.itemKey === DRAGGED_OVER}
+              >
+                {key}
+              </List.Item>
+            )}
+          </List.Items>
+        </List.Scroll>
+      </List.Frame>
+    </Haul.Provider>,
   );
   return (key) => getByText(key, { exact: true }).element();
 };
@@ -63,6 +72,12 @@ describe("List", () => {
     expect(radius(row("2"), "bottom-left")).toBe("0px");
     expect(radius(row("3"), "top-left")).toBe("0px");
     expect(radius(row("3"), "bottom-left")).toBe(rounded);
+  });
+
+  it("should show the strong drop highlight on the row under a drag", async () => {
+    const row = await renderList();
+    expect(dropHighlight(row(DRAGGED_OVER))).toBe("strong");
+    expect(dropHighlight(row("1"))).toBe("none");
   });
 
   describe("Columns", () => {
@@ -115,5 +130,42 @@ describe("List", () => {
         item.getBoundingClientRect().right,
       );
     });
+  });
+});
+
+describe("virtual", () => {
+  const DATA = Array.from({ length: 200 }, (_, i) => `item-${i}`);
+
+  const frames = async (count: number): Promise<void> => {
+    for (let i = 0; i < count; i++)
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+  };
+
+  it("should render the top items after it leaves the document and returns", async () => {
+    await renderThemed(
+      <div id="host" style={{ height: 200, display: "flex" }}>
+        <List.Frame data={DATA} virtual itemHeight={30}>
+          <List.Scroll>
+            <List.Items>
+              {({ key, ...rest }: List.ItemProps<string>) => (
+                <List.Item key={key} {...rest} id={rest.itemKey}>
+                  {key}
+                </List.Item>
+              )}
+            </List.Items>
+          </List.Scroll>
+        </List.Frame>
+      </div>,
+    );
+    const host = document.getElementById("host")!;
+    host.querySelector(".lyra-list__scroll")!.scrollTop = 3000;
+    await expect.poll(() => document.getElementById("item-0")).toBeNull();
+    // Past the delay after which the virtualizer reads the offset once more.
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    const parent = host.parentElement!;
+    host.remove();
+    await frames(3);
+    parent.append(host);
+    await expect.poll(() => document.getElementById("item-0")).not.toBeNull();
   });
 });

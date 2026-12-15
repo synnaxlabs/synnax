@@ -16,14 +16,13 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/telem"
 	"go.uber.org/zap"
 )
 
 // UntypedDeleteMigration returns the migration that deletes each stored channel that
-// has no data type and no expression, together with its storage. It keeps and logs a
-// channel that another entry restricts, so it must run once every table that holds a
-// channel reference is open.
+// has no data type and that no holder computes (Config.Computes), together with its
+// storage. It keeps and logs a channel that another entry restricts, so it must run
+// once every table that holds a channel reference is open.
 func (s *Service) UntypedDeleteMigration() gorp.Migration {
 	return migrate.New(
 		"v63_delete_untyped_channels",
@@ -31,7 +30,7 @@ func (s *Service) UntypedDeleteMigration() gorp.Migration {
 			var untyped []Channel
 			if err := s.table.NewRetrieve().
 				Where(gorp.Match(func(_ gorp.Context, c *Channel) (bool, error) {
-					return c.DataType == telem.UnknownT && !c.IsCalculated(), nil
+					return c.DataType == "", nil
 				})).
 				Entries(&untyped).
 				Exec(ctx, tx); err != nil {
@@ -39,7 +38,14 @@ func (s *Service) UntypedDeleteMigration() gorp.Migration {
 			}
 			w := s.NewWriter(tx)
 			for _, ch := range untyped {
-				err := w.Delete(ctx, ch.Key(), true)
+				computed, err := w.computed(ctx, ch.Key())
+				if err != nil {
+					return err
+				}
+				if computed {
+					continue
+				}
+				err = w.Delete(ctx, ch.Key(), true)
 				var restricted gorp.RestrictError
 				if errors.As(err, &restricted) {
 					ins.L.Warn(

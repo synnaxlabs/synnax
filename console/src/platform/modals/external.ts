@@ -7,8 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+export * from "@/platform/modals/commands";
 export * from "@/platform/modals/factory";
-export { useBusy, useDismiss, useUnsaved } from "@/platform/modals/Modal";
+export { useBusy, useDismiss, usePending, useUnsaved } from "@/platform/modals/Modal";
 export * from "@/platform/modals/Stack";
 export {
   ConfirmLayout,

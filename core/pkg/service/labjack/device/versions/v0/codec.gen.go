@@ -13,6 +13,7 @@ package v0
 
 import (
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/errors"
@@ -26,11 +27,27 @@ func (d Device) EncodeOrc(w *orc.Writer) error {
 	w.Uint32(uint32(d.Serial))
 	w.String(string(d.Connection))
 	w.String(d.Identifier)
-	w.Uint32(uint32(d.ReadIndex))
-	w.Uint32(uint32(d.WriteStateIndex))
+	if d.ReadIndex != nil {
+		w.Bool(true)
+		w.Uint32(uint32(*d.ReadIndex))
+	} else {
+		w.Bool(false)
+	}
+	if d.WriteStateIndex != nil {
+		w.Bool(true)
+		w.Uint32(uint32(*d.WriteStateIndex))
+	} else {
+		w.Bool(false)
+	}
 	w.String(string(d.Model))
 	if err := d.Ports.EncodeOrc(w); err != nil {
 		return err
+	}
+	if d.Group != nil {
+		w.Bool(true)
+		w.Write((*d.Group)[:])
+	} else {
+		w.Bool(false)
 	}
 	return nil
 }
@@ -65,18 +82,38 @@ func (d *Device) DecodeOrc(r *orc.Reader) error {
 		return err
 	}
 	{
-		rawV, err := r.Uint32()
+		present, err := r.Bool()
 		if err != nil {
 			return err
 		}
-		d.ReadIndex = channel.Key(rawV)
+		if present {
+			var hv channel.Key
+			{
+				rawV, err := r.Uint32()
+				if err != nil {
+					return err
+				}
+				hv = channel.Key(rawV)
+			}
+			d.ReadIndex = &hv
+		}
 	}
 	{
-		rawV, err := r.Uint32()
+		present, err := r.Bool()
 		if err != nil {
 			return err
 		}
-		d.WriteStateIndex = channel.Key(rawV)
+		if present {
+			var hv channel.Key
+			{
+				rawV, err := r.Uint32()
+				if err != nil {
+					return err
+				}
+				hv = channel.Key(rawV)
+			}
+			d.WriteStateIndex = &hv
+		}
 	}
 	{
 		rawV, err := r.String()
@@ -88,6 +125,19 @@ func (d *Device) DecodeOrc(r *orc.Reader) error {
 	if err = d.Ports.DecodeOrc(r); err != nil {
 		return err
 	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv group.Key
+			if _, err := r.Read(hv[:]); err != nil {
+				return err
+			}
+			d.Group = &hv
+		}
+	}
 	return nil
 }
 
@@ -96,11 +146,119 @@ func (p Ports) EncodeOrc(w *orc.Writer) error {
 	switch v := p.Variant.(type) {
 	case T4Ports:
 		w.String("t4")
+		w.Bool(v.AnalogInput != nil)
+		if v.AnalogInput != nil {
+			w.Uint32(uint32(len(v.AnalogInput)))
+			for key, val := range v.AnalogInput {
+				w.String(string(key))
+				w.Uint32(uint32(val))
+			}
+		}
+		w.Bool(v.AnalogOutput != nil)
+		if v.AnalogOutput != nil {
+			w.Uint32(uint32(len(v.AnalogOutput)))
+			for key, val := range v.AnalogOutput {
+				w.String(string(key))
+				if err := val.EncodeOrc(w); err != nil {
+					return err
+				}
+			}
+		}
+		w.Bool(v.DigitalInput != nil)
+		if v.DigitalInput != nil {
+			w.Uint32(uint32(len(v.DigitalInput)))
+			for key, val := range v.DigitalInput {
+				w.String(string(key))
+				w.Uint32(uint32(val))
+			}
+		}
+		w.Bool(v.DigitalOutput != nil)
+		if v.DigitalOutput != nil {
+			w.Uint32(uint32(len(v.DigitalOutput)))
+			for key, val := range v.DigitalOutput {
+				w.String(string(key))
+				if err := val.EncodeOrc(w); err != nil {
+					return err
+				}
+			}
+		}
 	case T7Ports:
 		w.String("t7")
 		w.Bool(v.Mux80Attached)
+		w.Bool(v.AnalogInput != nil)
+		if v.AnalogInput != nil {
+			w.Uint32(uint32(len(v.AnalogInput)))
+			for key, val := range v.AnalogInput {
+				w.String(string(key))
+				w.Uint32(uint32(val))
+			}
+		}
+		w.Bool(v.AnalogOutput != nil)
+		if v.AnalogOutput != nil {
+			w.Uint32(uint32(len(v.AnalogOutput)))
+			for key, val := range v.AnalogOutput {
+				w.String(string(key))
+				if err := val.EncodeOrc(w); err != nil {
+					return err
+				}
+			}
+		}
+		w.Bool(v.DigitalInput != nil)
+		if v.DigitalInput != nil {
+			w.Uint32(uint32(len(v.DigitalInput)))
+			for key, val := range v.DigitalInput {
+				w.String(string(key))
+				w.Uint32(uint32(val))
+			}
+		}
+		w.Bool(v.DigitalOutput != nil)
+		if v.DigitalOutput != nil {
+			w.Uint32(uint32(len(v.DigitalOutput)))
+			for key, val := range v.DigitalOutput {
+				w.String(string(key))
+				if err := val.EncodeOrc(w); err != nil {
+					return err
+				}
+			}
+		}
 	case T8Ports:
 		w.String("t8")
+		w.Bool(v.AnalogInput != nil)
+		if v.AnalogInput != nil {
+			w.Uint32(uint32(len(v.AnalogInput)))
+			for key, val := range v.AnalogInput {
+				w.String(string(key))
+				w.Uint32(uint32(val))
+			}
+		}
+		w.Bool(v.AnalogOutput != nil)
+		if v.AnalogOutput != nil {
+			w.Uint32(uint32(len(v.AnalogOutput)))
+			for key, val := range v.AnalogOutput {
+				w.String(string(key))
+				if err := val.EncodeOrc(w); err != nil {
+					return err
+				}
+			}
+		}
+		w.Bool(v.DigitalInput != nil)
+		if v.DigitalInput != nil {
+			w.Uint32(uint32(len(v.DigitalInput)))
+			for key, val := range v.DigitalInput {
+				w.String(string(key))
+				w.Uint32(uint32(val))
+			}
+		}
+		w.Bool(v.DigitalOutput != nil)
+		if v.DigitalOutput != nil {
+			w.Uint32(uint32(len(v.DigitalOutput)))
+			for key, val := range v.DigitalOutput {
+				w.String(string(key))
+				if err := val.EncodeOrc(w); err != nil {
+					return err
+				}
+			}
+		}
 	default:
 		return errors.Newf("Ports: nil or unknown variant %T", p.Variant)
 	}
@@ -116,15 +274,375 @@ func (p *Ports) DecodeOrc(r *orc.Reader) error {
 	switch string(tag) {
 	case "t4":
 		var v T4Ports
+		{
+			present, err := r.Bool()
+			if err != nil {
+				return err
+			}
+			if present {
+				n, err := r.CollectionLen()
+				if err != nil {
+					return err
+				}
+				v.AnalogInput = make(map[T4AnalogInputPort]channel.Key, n)
+				for range n {
+					var key T4AnalogInputPort
+					var val channel.Key
+					{
+						rawV, err := r.String()
+						if err != nil {
+							return err
+						}
+						key = T4AnalogInputPort(rawV)
+					}
+					{
+						rawV, err := r.Uint32()
+						if err != nil {
+							return err
+						}
+						val = channel.Key(rawV)
+					}
+					v.AnalogInput[key] = val
+				}
+			}
+		}
+		{
+			present, err := r.Bool()
+			if err != nil {
+				return err
+			}
+			if present {
+				n, err := r.CollectionLen()
+				if err != nil {
+					return err
+				}
+				v.AnalogOutput = make(map[AnalogOutputPort]channel.CommandStatePair, n)
+				for range n {
+					var key AnalogOutputPort
+					var val channel.CommandStatePair
+					{
+						rawV, err := r.String()
+						if err != nil {
+							return err
+						}
+						key = AnalogOutputPort(rawV)
+					}
+					if err = val.DecodeOrc(r); err != nil {
+						return err
+					}
+					v.AnalogOutput[key] = val
+				}
+			}
+		}
+		{
+			present, err := r.Bool()
+			if err != nil {
+				return err
+			}
+			if present {
+				n, err := r.CollectionLen()
+				if err != nil {
+					return err
+				}
+				v.DigitalInput = make(map[T4DigitalPort]channel.Key, n)
+				for range n {
+					var key T4DigitalPort
+					var val channel.Key
+					{
+						rawV, err := r.String()
+						if err != nil {
+							return err
+						}
+						key = T4DigitalPort(rawV)
+					}
+					{
+						rawV, err := r.Uint32()
+						if err != nil {
+							return err
+						}
+						val = channel.Key(rawV)
+					}
+					v.DigitalInput[key] = val
+				}
+			}
+		}
+		{
+			present, err := r.Bool()
+			if err != nil {
+				return err
+			}
+			if present {
+				n, err := r.CollectionLen()
+				if err != nil {
+					return err
+				}
+				v.DigitalOutput = make(map[T4DigitalPort]channel.CommandStatePair, n)
+				for range n {
+					var key T4DigitalPort
+					var val channel.CommandStatePair
+					{
+						rawV, err := r.String()
+						if err != nil {
+							return err
+						}
+						key = T4DigitalPort(rawV)
+					}
+					if err = val.DecodeOrc(r); err != nil {
+						return err
+					}
+					v.DigitalOutput[key] = val
+				}
+			}
+		}
 		p.Variant = v
 	case "t7":
 		var v T7Ports
 		if v.Mux80Attached, err = r.Bool(); err != nil {
 			return err
 		}
+		{
+			present, err := r.Bool()
+			if err != nil {
+				return err
+			}
+			if present {
+				n, err := r.CollectionLen()
+				if err != nil {
+					return err
+				}
+				v.AnalogInput = make(map[T7AnalogInputPort]channel.Key, n)
+				for range n {
+					var key T7AnalogInputPort
+					var val channel.Key
+					{
+						rawV, err := r.String()
+						if err != nil {
+							return err
+						}
+						key = T7AnalogInputPort(rawV)
+					}
+					{
+						rawV, err := r.Uint32()
+						if err != nil {
+							return err
+						}
+						val = channel.Key(rawV)
+					}
+					v.AnalogInput[key] = val
+				}
+			}
+		}
+		{
+			present, err := r.Bool()
+			if err != nil {
+				return err
+			}
+			if present {
+				n, err := r.CollectionLen()
+				if err != nil {
+					return err
+				}
+				v.AnalogOutput = make(map[AnalogOutputPort]channel.CommandStatePair, n)
+				for range n {
+					var key AnalogOutputPort
+					var val channel.CommandStatePair
+					{
+						rawV, err := r.String()
+						if err != nil {
+							return err
+						}
+						key = AnalogOutputPort(rawV)
+					}
+					if err = val.DecodeOrc(r); err != nil {
+						return err
+					}
+					v.AnalogOutput[key] = val
+				}
+			}
+		}
+		{
+			present, err := r.Bool()
+			if err != nil {
+				return err
+			}
+			if present {
+				n, err := r.CollectionLen()
+				if err != nil {
+					return err
+				}
+				v.DigitalInput = make(map[T7DigitalPort]channel.Key, n)
+				for range n {
+					var key T7DigitalPort
+					var val channel.Key
+					{
+						rawV, err := r.String()
+						if err != nil {
+							return err
+						}
+						key = T7DigitalPort(rawV)
+					}
+					{
+						rawV, err := r.Uint32()
+						if err != nil {
+							return err
+						}
+						val = channel.Key(rawV)
+					}
+					v.DigitalInput[key] = val
+				}
+			}
+		}
+		{
+			present, err := r.Bool()
+			if err != nil {
+				return err
+			}
+			if present {
+				n, err := r.CollectionLen()
+				if err != nil {
+					return err
+				}
+				v.DigitalOutput = make(map[T7DigitalPort]channel.CommandStatePair, n)
+				for range n {
+					var key T7DigitalPort
+					var val channel.CommandStatePair
+					{
+						rawV, err := r.String()
+						if err != nil {
+							return err
+						}
+						key = T7DigitalPort(rawV)
+					}
+					if err = val.DecodeOrc(r); err != nil {
+						return err
+					}
+					v.DigitalOutput[key] = val
+				}
+			}
+		}
 		p.Variant = v
 	case "t8":
 		var v T8Ports
+		{
+			present, err := r.Bool()
+			if err != nil {
+				return err
+			}
+			if present {
+				n, err := r.CollectionLen()
+				if err != nil {
+					return err
+				}
+				v.AnalogInput = make(map[T8AnalogInputPort]channel.Key, n)
+				for range n {
+					var key T8AnalogInputPort
+					var val channel.Key
+					{
+						rawV, err := r.String()
+						if err != nil {
+							return err
+						}
+						key = T8AnalogInputPort(rawV)
+					}
+					{
+						rawV, err := r.Uint32()
+						if err != nil {
+							return err
+						}
+						val = channel.Key(rawV)
+					}
+					v.AnalogInput[key] = val
+				}
+			}
+		}
+		{
+			present, err := r.Bool()
+			if err != nil {
+				return err
+			}
+			if present {
+				n, err := r.CollectionLen()
+				if err != nil {
+					return err
+				}
+				v.AnalogOutput = make(map[AnalogOutputPort]channel.CommandStatePair, n)
+				for range n {
+					var key AnalogOutputPort
+					var val channel.CommandStatePair
+					{
+						rawV, err := r.String()
+						if err != nil {
+							return err
+						}
+						key = AnalogOutputPort(rawV)
+					}
+					if err = val.DecodeOrc(r); err != nil {
+						return err
+					}
+					v.AnalogOutput[key] = val
+				}
+			}
+		}
+		{
+			present, err := r.Bool()
+			if err != nil {
+				return err
+			}
+			if present {
+				n, err := r.CollectionLen()
+				if err != nil {
+					return err
+				}
+				v.DigitalInput = make(map[T8DigitalPort]channel.Key, n)
+				for range n {
+					var key T8DigitalPort
+					var val channel.Key
+					{
+						rawV, err := r.String()
+						if err != nil {
+							return err
+						}
+						key = T8DigitalPort(rawV)
+					}
+					{
+						rawV, err := r.Uint32()
+						if err != nil {
+							return err
+						}
+						val = channel.Key(rawV)
+					}
+					v.DigitalInput[key] = val
+				}
+			}
+		}
+		{
+			present, err := r.Bool()
+			if err != nil {
+				return err
+			}
+			if present {
+				n, err := r.CollectionLen()
+				if err != nil {
+					return err
+				}
+				v.DigitalOutput = make(map[T8DigitalPort]channel.CommandStatePair, n)
+				for range n {
+					var key T8DigitalPort
+					var val channel.CommandStatePair
+					{
+						rawV, err := r.String()
+						if err != nil {
+							return err
+						}
+						key = T8DigitalPort(rawV)
+					}
+					if err = val.DecodeOrc(r); err != nil {
+						return err
+					}
+					v.DigitalOutput[key] = val
+				}
+			}
+		}
 		p.Variant = v
 	default:
 		return errors.Newf("Ports: unknown variant %q", tag)

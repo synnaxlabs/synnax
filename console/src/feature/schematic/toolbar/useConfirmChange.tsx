@@ -31,17 +31,14 @@ type LosingNode =
     }
   | { key: string; config: Schematic.Node.Config; lost: null };
 
-/** The states and commands that a symbol takes bindings for. */
-type Bindable = Pick<schematic.symbol.Spec, "states" | "commands">;
-
 interface ConfirmChangeParams {
   /** The nodes that lose bindings or settings in the change. */
   nodes: LosingNode[];
   /** The spec of the new symbol. */
-  spec: Bindable;
+  spec: Schematic.Node.Bindable;
 }
 
-const NO_SPEC: Bindable = { states: [], commands: [] };
+const NO_SPEC: Schematic.Node.Bindable = { states: [], commands: [] };
 
 const nodeLabel = (config: Schematic.Node.Config): string =>
   "label" in config && config.label.label !== ""
@@ -58,7 +55,7 @@ interface LossProps {
   config: schematic.SymbolNodeConfig;
   lost: schematic.Orphans;
   settingsLost: boolean;
-  spec: Bindable;
+  spec: Schematic.Node.Bindable;
 }
 
 /** What a symbol node loses in the change, with the names that its old symbol gives. */
@@ -67,11 +64,11 @@ const Loss = ({ config, lost, settingsLost, spec }: LossProps): ReactElement => 
   const custom = Schematic.Symbol.useResolved(ref.type === "custom" ? ref.key : null);
   const before =
     ref.type === "builtin"
-      ? Schematic.Node.BUILT_INS.get(ref.name)
+      ? Schematic.Node.BUILTINS.get(ref.name)
       : custom.symbol?.data;
   const name =
     ref.type === "builtin"
-      ? Schematic.Node.builtInLabel(ref.name)
+      ? Schematic.Node.builtinLabel(ref.name)
       : custom.symbol?.name;
   const names = [
     ...Symbol.losses(lost, before ?? NO_SPEC, spec),
@@ -120,16 +117,37 @@ const ConfirmChange = ({
 
 const useConfirm = Modals.createPrompt<boolean, ConfirmChangeParams>(ConfirmChange);
 
-const losing = (
+// A binding that holds only its channels moves whole when the new config holds them.
+const moves = (
+  binding: schematic.StateBinding,
+  { state, command }: Schematic.Node.Slots,
+): boolean =>
+  binding.source?.type === "channel" &&
+  binding.source.key === state &&
+  binding.source.command === command &&
+  Object.entries(binding).every(([k, v]) => k === "key" || k === "source" || v == null);
+
+const losing = <V extends Schematic.Node.Variant>(
   configs: Map<string, Schematic.Node.Config>,
-  variant: Schematic.Node.Variant,
-  spec: Bindable,
+  input: Schematic.Node.Input<V>,
+  spec: Schematic.Node.Bindable,
 ): LosingNode[] =>
   [...configs].flatMap(([key, config]): LosingNode[] => {
-    const settingsLost = config.variant !== variant;
+    const settingsLost = config.variant !== input.variant;
     if (config.variant !== "symbol")
       return settingsLost ? [{ key, config, lost: null }] : [];
-    const lost = schematic.orphans(config, spec.states, spec.commands);
+    const orphans = schematic.orphans(config, spec.states, spec.commands);
+    const kept = Schematic.Node.slotChannelsOf(
+      Schematic.Node.changeConfig(config, input, spec),
+      spec,
+    );
+    const lost = {
+      ...orphans,
+      states: orphans.states.filter((k) => {
+        const binding = config.states.find((b) => b.key === k);
+        return binding == null || !moves(binding, kept);
+      }),
+    };
     const count = lost.states.length + lost.overrides.length + lost.commands.length;
     return settingsLost || count > 0 ? [{ key, config, lost, settingsLost }] : [];
   });
@@ -147,20 +165,21 @@ const sameLosses = (a: LosingNode[], b: LosingNode[]): boolean =>
  * @returns a callback that resolves true when a change to the item that input names may
  * go ahead. read returns the configs to change, and spec is the spec of a symbol. It
  * asks first when the change gives a node a different variant, or removes a binding
- * from a symbol node. It asks again if what the nodes lose changes while it asks. With
- * no spec, the new item takes no bindings, so a change to it removes each one.
+ * from a symbol node. A binding whose channels the new item keeps is not removed. It
+ * asks again if what the nodes lose changes while it asks. With no spec, the new item
+ * keeps only the channels of the state and command slots.
  */
 export const useConfirmChange = () => {
   const confirm = useConfirm();
   return async <V extends Schematic.Node.Variant>(
     read: () => Map<string, Schematic.Node.Config>,
     input: Schematic.Node.Input<V>,
-    spec: Bindable = NO_SPEC,
+    spec: Schematic.Node.Bindable = NO_SPEC,
   ): Promise<boolean> => {
-    let nodes = losing(read(), input.variant, spec);
+    let nodes = losing(read(), input, spec);
     while (nodes.length > 0) {
       if ((await confirm({ nodes, spec })) !== true) return false;
-      const now = losing(read(), input.variant, spec);
+      const now = losing(read(), input, spec);
       if (sameLosses(nodes, now)) return true;
       nodes = now;
     }

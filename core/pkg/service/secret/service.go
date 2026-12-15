@@ -7,6 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package secret stores the secrets that devices and tasks use to connect, such as
+// passwords and private keys. It encrypts each value and gives it only to a rack that
+// may read it.
 package secret
 
 import (
@@ -23,6 +26,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/x/config"
 	xio "github.com/synnaxlabs/x/io"
+	"github.com/synnaxlabs/x/observe"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/service"
 	"github.com/synnaxlabs/x/telem"
@@ -88,7 +92,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("secret.service")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("grant", c.Grant)
 	v.NotNil("now", c.Now)
@@ -172,6 +176,15 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 		now:        s.cfg.Now,
 		dispatcher: s.state.Dispatcher(),
 	}
+}
+
+// Idempotency returns the idempotency index of secrets.
+func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] { return s.table.Idempotency() }
+
+// Observe returns an observable that notifies on each committed change to the stored
+// secrets.
+func (s *Service) Observe() observe.Observable[gorp.TxReader[Key, Secret]] {
+	return s.table.Observe()
 }
 
 // NewRetrieve opens a query that retrieves secrets. The query never returns a value in

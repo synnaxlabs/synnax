@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package enumeration stores enumerations, which map exact values to named, colored
+// states. A record that shows states refers to an enumeration by key.
 package enumeration
 
 import (
@@ -39,7 +41,7 @@ var _ config.Config[ServiceConfig] = ServiceConfig{}
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("enumeration")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	return v.Error()
 }
@@ -105,6 +107,9 @@ func (s *Service) Changes(c gorp.Commit) gorp.TxReader[Key, Enumeration] {
 // Actions returns the action batches that writers attach to their transactions.
 func (s *Service) Actions() *actions.State[Key, Action] { return s.state }
 
+// Idempotency returns the idempotency index of enumerations.
+func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] { return s.table.Idempotency() }
+
 // NewRetrieve opens a query for enumerations.
 func (s *Service) NewRetrieve() Retrieve {
 	return Retrieve{gorp: s.table.NewRetrieve(), indexes: s.indexes}
@@ -115,12 +120,19 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 	return Writer{tx: tx, table: s.table, dispatcher: s.state.Dispatcher()}
 }
 
-// Uses returns the ID of every record in snap that uses the enumeration with key. Each
-// one refuses the delete of the enumeration.
+// DropDangling removes each reference of e whose target the Core does not hold, such as
+// a named color of the Core that exported e.
+func (s *Service) DropDangling(ctx context.Context, tx gorp.Tx, e *Enumeration) error {
+	_, err := s.table.DropDangling(ctx, tx, e)
+	return err
+}
+
+// Uses returns the ID of every record in snap that uses the enumeration with key, once
+// each. Each one refuses the delete of the enumeration.
 func (s *Service) Uses(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	key Key,
 ) ([]resource.ID, error) {
-	return resource.Dependents(ctx, snap, s.table, key)
+	return resource.Uses(ctx, snap, s.table, key)
 }

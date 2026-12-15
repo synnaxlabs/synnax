@@ -20,6 +20,22 @@ const wrapper = ({ children }: PropsWithChildren) => (
   <Status.Aggregator log={quiet}>{children}</Status.Aggregator>
 );
 
+/**
+ * Renders an adder beside the notifications of the aggregator it adds to. add adds a
+ * status inside act.
+ */
+const renderAdder = () => {
+  const hook = renderHook(
+    () => ({ add: Status.useAdder(), statuses: Status.useNotifications() }),
+    { wrapper },
+  );
+  const add = (spec: Status.Crude) =>
+    act(() => {
+      hook.result.current.add(spec);
+    });
+  return { ...hook, add };
+};
+
 describe("Aggregator", () => {
   it("should correctly render an aggregator", () => {
     const { getByText } = render(
@@ -32,45 +48,44 @@ describe("Aggregator", () => {
 
   describe("add", () => {
     it("should allow the caller to add a status", () => {
-      const { result } = renderHook(
-        () => ({
-          add: Status.useAdder(),
-          statuses: Status.useNotifications(),
-        }),
-        { wrapper },
-      );
-      act(() => {
-        result.current.add({
-          variant: "success",
-          message: "Test",
-          description: "Test",
-        });
+      const { result, add } = renderAdder();
+      add({
+        variant: "success",
+        message: "Test",
+        description: "Test",
       });
       expect(result.current.statuses.statuses).toHaveLength(1);
       expect(result.current.statuses.statuses[0].message).toEqual("Test");
     });
-    it("should allow the caller to silence a notification", () => {
+    it("should call onAdd with each status from any adder", () => {
+      const onAdd = vi.fn<(status: Status.Status) => void>();
       const { result } = renderHook(
-        () => ({
-          add: Status.useAdder(),
-          statuses: Status.useNotifications(),
-        }),
-        { wrapper },
+        () => ({ add: Status.useAdder(), handleError: Status.useErrorHandler() }),
+        {
+          wrapper: ({ children }) => (
+            <Status.Aggregator log={quiet} onAdd={onAdd}>
+              {children}
+            </Status.Aggregator>
+          ),
+        },
       );
+      const error = new Error("disk full");
       act(() => {
-        result.current.add({
-          variant: "success",
-          message: "Test",
-          description: "Test",
-        });
+        result.current.add({ variant: "info", message: "Saved" });
+        result.current.handleError(error, "Failed to save range");
       });
-      expect(result.current.statuses.statuses).toHaveLength(1);
-      const key = result.current.statuses.statuses[0].key;
-      act(() => {
-        result.current.statuses.silence(key);
+      expect(onAdd).toHaveBeenCalledTimes(2);
+      expect(onAdd.mock.calls[0][0]).toMatchObject({
+        variant: "info",
+        message: "Saved",
       });
-      expect(result.current.statuses.statuses).toHaveLength(0);
+      expect(onAdd.mock.calls[1][0]).toMatchObject({
+        variant: "error",
+        message: "Failed to save range",
+        details: { error },
+      });
     });
+
     it("should remove notifications after an expiration threshold", () => {
       vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "Temporal"] });
       try {
@@ -107,19 +122,11 @@ describe("Aggregator", () => {
         vi.useFakeTimers({
           toFake: ["setTimeout", "clearTimeout", "Date", "Temporal"],
         });
-        const { result } = renderHook(
-          () => ({
-            add: Status.useAdder(),
-            statuses: Status.useNotifications(),
-          }),
-          { wrapper },
-        );
-        act(() => {
-          result.current.add({
-            variant: "warning",
-            message: "Driver not running",
-            time: TimeStamp.now().sub(TimeSpan.minutes(1)),
-          });
+        const { result, add } = renderAdder();
+        add({
+          variant: "warning",
+          message: "Driver not running",
+          time: TimeStamp.now().sub(TimeSpan.minutes(1)),
         });
         expect(result.current.statuses.statuses).toHaveLength(1);
         act(() => void vi.advanceTimersByTime(TimeSpan.seconds(6).milliseconds));
@@ -165,40 +172,18 @@ describe("Aggregator", () => {
 
   describe("grouping", () => {
     it("should fold identical statuses into one", () => {
-      const { result } = renderHook(
-        () => ({
-          add: Status.useAdder(),
-          statuses: Status.useNotifications(),
-        }),
-        { wrapper },
-      );
-      act(() => {
-        result.current.add({ variant: "error", message: "Test" });
-      });
-      act(() => {
-        result.current.add({ variant: "error", message: "Test" });
-      });
+      const { result, add } = renderAdder();
+      add({ variant: "error", message: "Test" });
+      add({ variant: "error", message: "Test" });
       expect(result.current.statuses.statuses).toHaveLength(1);
       expect(result.current.statuses.statuses[0].count).toBe(2);
     });
 
     it("should keep statuses with distinct names separate", () => {
-      const { result } = renderHook(
-        () => ({
-          add: Status.useAdder(),
-          statuses: Status.useNotifications(),
-        }),
-        { wrapper },
-      );
-      act(() => {
-        result.current.add({ variant: "error", message: "Discrepancy", name: "1" });
-      });
-      act(() => {
-        result.current.add({ variant: "error", message: "Discrepancy", name: "2" });
-      });
-      act(() => {
-        result.current.add({ variant: "error", message: "Discrepancy", name: "3" });
-      });
+      const { result, add } = renderAdder();
+      add({ variant: "error", message: "Discrepancy", name: "1" });
+      add({ variant: "error", message: "Discrepancy", name: "2" });
+      add({ variant: "error", message: "Discrepancy", name: "3" });
       const { statuses } = result.current.statuses;
       expect(statuses).toHaveLength(3);
       expect(statuses.map(({ name }) => name)).toEqual(["3", "2", "1"]);
@@ -206,26 +191,16 @@ describe("Aggregator", () => {
     });
 
     it("should keep statuses with distinct descriptions separate", () => {
-      const { result } = renderHook(
-        () => ({
-          add: Status.useAdder(),
-          statuses: Status.useNotifications(),
-        }),
-        { wrapper },
-      );
-      act(() => {
-        result.current.add({
-          variant: "error",
-          message: "Failed to start task",
-          description: "The device is unreachable.",
-        });
+      const { result, add } = renderAdder();
+      add({
+        variant: "error",
+        message: "Failed to start task",
+        description: "The device is unreachable.",
       });
-      act(() => {
-        result.current.add({
-          variant: "error",
-          message: "Failed to start task",
-          description: "The channel no longer exists.",
-        });
+      add({
+        variant: "error",
+        message: "Failed to start task",
+        description: "The channel no longer exists.",
       });
       const { statuses } = result.current.statuses;
       expect(statuses.map(({ description }) => description)).toEqual([
@@ -238,19 +213,11 @@ describe("Aggregator", () => {
 
   describe("silence", () => {
     it("should silence a notification", () => {
-      const { result } = renderHook(
-        () => ({
-          add: Status.useAdder(),
-          statuses: Status.useNotifications(),
-        }),
-        { wrapper },
-      );
-      act(() => {
-        result.current.add({
-          variant: "success",
-          message: "Test",
-          description: "Test",
-        });
+      const { result, add } = renderAdder();
+      add({
+        variant: "success",
+        message: "Test",
+        description: "Test",
       });
       expect(result.current.statuses.statuses).toHaveLength(1);
       const key = result.current.statuses.statuses[0].key;
@@ -261,26 +228,16 @@ describe("Aggregator", () => {
     });
 
     it("should silence all identical notifications at once", () => {
-      const { result } = renderHook(
-        () => ({
-          add: Status.useAdder(),
-          statuses: Status.useNotifications(),
-        }),
-        { wrapper },
-      );
-      act(() => {
-        result.current.add({
-          variant: "success",
-          message: "Test",
-          description: "Info",
-        });
+      const { result, add } = renderAdder();
+      add({
+        variant: "success",
+        message: "Test",
+        description: "Info",
       });
-      act(() => {
-        result.current.add({
-          variant: "success",
-          message: "Test",
-          description: "Info",
-        });
+      add({
+        variant: "success",
+        message: "Test",
+        description: "Info",
       });
       expect(result.current.statuses.statuses).toHaveLength(1);
       expect(result.current.statuses.statuses[0].count).toBe(2);
@@ -293,19 +250,9 @@ describe("Aggregator", () => {
     });
 
     it("should not silence a notification with a different name", () => {
-      const { result } = renderHook(
-        () => ({
-          add: Status.useAdder(),
-          statuses: Status.useNotifications(),
-        }),
-        { wrapper },
-      );
-      act(() => {
-        result.current.add({ variant: "error", message: "Discrepancy", name: "1" });
-      });
-      act(() => {
-        result.current.add({ variant: "error", message: "Discrepancy", name: "2" });
-      });
+      const { result, add } = renderAdder();
+      add({ variant: "error", message: "Discrepancy", name: "1" });
+      add({ variant: "error", message: "Discrepancy", name: "2" });
       expect(result.current.statuses.statuses).toHaveLength(2);
       const key = result.current.statuses.statuses[0].key;
       act(() => {
@@ -316,26 +263,16 @@ describe("Aggregator", () => {
     });
 
     it("should not silence a notification with a different description", () => {
-      const { result } = renderHook(
-        () => ({
-          add: Status.useAdder(),
-          statuses: Status.useNotifications(),
-        }),
-        { wrapper },
-      );
-      act(() => {
-        result.current.add({
-          variant: "error",
-          message: "Failed to start task",
-          description: "The device is unreachable.",
-        });
+      const { result, add } = renderAdder();
+      add({
+        variant: "error",
+        message: "Failed to start task",
+        description: "The device is unreachable.",
       });
-      act(() => {
-        result.current.add({
-          variant: "error",
-          message: "Failed to start task",
-          description: "The channel no longer exists.",
-        });
+      add({
+        variant: "error",
+        message: "Failed to start task",
+        description: "The channel no longer exists.",
       });
       const key = result.current.statuses.statuses[0].key;
       act(() => {
@@ -350,19 +287,9 @@ describe("Aggregator", () => {
 
   describe("silenceAll", () => {
     it("should silence every active notification", () => {
-      const { result } = renderHook(
-        () => ({
-          add: Status.useAdder(),
-          statuses: Status.useNotifications(),
-        }),
-        { wrapper },
-      );
-      act(() => {
-        result.current.add({ variant: "success", message: "First" });
-      });
-      act(() => {
-        result.current.add({ variant: "error", message: "Second" });
-      });
+      const { result, add } = renderAdder();
+      add({ variant: "success", message: "First" });
+      add({ variant: "error", message: "Second" });
       expect(result.current.statuses.statuses).toHaveLength(2);
       act(() => {
         result.current.statuses.silenceAll();
@@ -371,22 +298,12 @@ describe("Aggregator", () => {
     });
 
     it("should not silence a notification added afterward", () => {
-      const { result } = renderHook(
-        () => ({
-          add: Status.useAdder(),
-          statuses: Status.useNotifications(),
-        }),
-        { wrapper },
-      );
-      act(() => {
-        result.current.add({ variant: "success", message: "First" });
-      });
+      const { result, add } = renderAdder();
+      add({ variant: "success", message: "First" });
       act(() => {
         result.current.statuses.silenceAll();
       });
-      act(() => {
-        result.current.add({ variant: "info", message: "Second" });
-      });
+      add({ variant: "info", message: "Second" });
       expect(result.current.statuses.statuses).toHaveLength(1);
       expect(result.current.statuses.statuses[0].message).toEqual("Second");
     });

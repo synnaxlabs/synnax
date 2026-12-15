@@ -8,6 +8,8 @@
 // included in the file licenses/APL.txt.
 
 #include <algorithm>
+#include <chrono>
+#include <thread>
 
 #include "gtest/gtest.h"
 
@@ -54,6 +56,63 @@ TEST(TestAPIKeys, DeletedKey) {
     ASSERT_NIL(keyed.auth->authenticate());
     ASSERT_NIL(client.api_keys.del({created.key.key}));
     ASSERT_OCCURRED_AS_P(keyed.api_keys.retrieve(), ERR);
+}
+
+/// @brief it should create a key with an expiry and fail requests once it passes.
+TEST(TestAPIKeys, Expiry) {
+    auto client = new_test_client();
+    const auto never = ASSERT_NIL_P(client.api_keys.create("never"));
+    ASSERT_EQ(never.key.expires, x::telem::TIMESTAMP_MAX);
+    const auto expires = x::telem::Timestamp::now() + x::telem::SECOND;
+    const auto created = ASSERT_NIL_P(client.api_keys.create("short", {}, expires));
+    ASSERT_EQ(created.key.expires, expires);
+    const auto before = x::telem::Timestamp::now();
+    const auto day = ASSERT_NIL_P(client.api_keys.create("day", {}, x::telem::DAY));
+    ASSERT_GE(day.key.expires, before + x::telem::DAY);
+    ASSERT_LE(day.key.expires, x::telem::Timestamp::now() + x::telem::DAY);
+    ASSERT_NIL(client.api_keys.del({day.key.key}));
+    const auto keyed = keyed_client(created.token);
+    ASSERT_NIL(keyed.auth->authenticate());
+    std::this_thread::sleep_for(std::chrono::milliseconds(1500));
+    ASSERT_OCCURRED_AS_P(keyed.api_keys.retrieve(), ERR);
+    ASSERT_NIL(client.api_keys.del({never.key.key, created.key.key}));
+}
+
+/// @brief it should replace the key the client logged in with and keep its session.
+/// The old key should log in until the new key does, and later logins should use the
+/// new key.
+TEST(TestAPIKeys, Rotate) {
+    auto client = new_test_client();
+    const auto created = ASSERT_NIL_P(client.api_keys.create("rotated"));
+    const auto keyed = keyed_client(created.token);
+    ASSERT_NIL(keyed.auth->authenticate());
+    const auto session = keyed.auth->current_session();
+    const auto rotated = ASSERT_NIL_P(keyed.auth->rotate_api_key());
+    ASSERT_EQ(rotated.key.key, created.key.key);
+    ASSERT_NE(rotated.token, created.token);
+    ASSERT_EQ(rotated.key.name, "rotated");
+    ASSERT_EQ(rotated.key.subject, created.key.subject);
+    ASSERT_NIL_P(keyed.api_keys.retrieve());
+    ASSERT_EQ(keyed.auth->current_session().key, session.key);
+    ASSERT_NIL(keyed_client(created.token).auth->authenticate());
+    ASSERT_NIL(keyed_client(rotated.token).auth->authenticate());
+    ASSERT_OCCURRED_AS(
+        keyed_client(created.token).auth->authenticate(),
+        ERR_INVALID_CREDENTIALS
+    );
+    const auto again = ASSERT_NIL_P(keyed.auth->rotate_api_key());
+    ASSERT_NE(again.token, rotated.token);
+    ASSERT_EQ(keyed.auth->current_session().key, session.key);
+    ASSERT_NIL(keyed.auth->log_out());
+    ASSERT_NIL(keyed.auth->authenticate());
+    ASSERT_EQ(keyed.auth->current_session().credential, again.key.key);
+    ASSERT_NIL(client.api_keys.del({again.key.key}));
+}
+
+/// @brief it should refuse to rotate when the client logged in with a password.
+TEST(TestAPIKeys, RotatePasswordSession) {
+    const auto client = new_test_client();
+    ASSERT_OCCURRED_AS_P(client.auth->rotate_api_key(), x::errors::VALIDATION);
 }
 
 /// @brief it should reject a key the Core never issued.

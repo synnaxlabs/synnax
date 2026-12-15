@@ -122,7 +122,7 @@ export type BuiltFieldProps<
  *
  * @example
  * export const RateField = fieldBuilder(Input.Numeric)({
- *   inputProps: { endContent: "Hz" },
+ *   inputProps: { endContent: "Hz", unit: "Hz" },
  * });
  */
 export const fieldBuilder =

@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import functools
+import warnings
 from collections.abc import Callable, Iterator, Sequence
 from typing import Any, Literal, overload, override
 
@@ -45,13 +46,13 @@ from synnax.signals.signals import Registry
 from synnax.state import Latest
 from synnax.telem import (
     CrudeSeries,
-    CrudeTimeStamp,
+    CrudeTimestamp,
     DataType,
     MultiSeries,
     SampleValue,
     TimeRange,
     TimeSpan,
-    TimeStamp,
+    Timestamp,
 )
 from synnax.util import request_where, returns_one, sole
 from x import filter
@@ -67,22 +68,25 @@ def _set(path: list[str], value: JsonValue) -> actions_gen.SetAction:
     return actions_gen.set(actions_gen.SetPayload(path=path, value=value))
 
 
-def _remove(field: str) -> actions_gen.RemoveAction:
-    return actions_gen.remove(actions_gen.RemovePayload(key=field))
+def _remove(key: str, path: list[str] | None = None) -> actions_gen.RemoveAction:
+    return actions_gen.remove(actions_gen.RemovePayload(path=path or [], key=key))
+
+
+def _insert(path: list[str], value: JsonValue) -> actions_gen.InsertAction:
+    return actions_gen.insert(actions_gen.InsertPayload(path=path, value=value))
 
 
 # A string holds every 64-bit timestamp exactly.
-def _nanoseconds(time: CrudeTimeStamp) -> str:
-    return str(int(TimeStamp(time)))
+def _nanoseconds(time: CrudeTimestamp) -> str:
+    return str(int(Timestamp(time)))
 
 
 class _InternalScopedChannel(ArrayOperators, channel.Payload):
     _cached_range: Range | None = PrivateAttr(None)
-    """The range that this channel belongs to."""
     _cached_frame_client: framer.Client | None = PrivateAttr(None)
-    """The frame client for executing read operations."""
     _cache: MultiSeries | None = PrivateAttr(None)
     """An internal cache to prevent repeated reads from the same channel."""
+    _time: MultiSeries | None = PrivateAttr(None)
 
     # ArrayOperators clears __hash__, but writes can key data by channel payload.
     __hash__ = channel.Payload.__hash__
@@ -111,17 +115,13 @@ class _InternalScopedChannel(ArrayOperators, channel.Payload):
     def __array__(
         self, dtype: np.dtype | None = None, copy: bool | None = None
     ) -> np.ndarray:
-        """Converts the channel to a numpy array. This method is necessary
-        for numpy interop."""
         return self.read().__array__(dtype, copy)
 
     def __getitem__(self, index: int) -> SampleValue:
         return self.read().__getitem__(index)
 
     def to_numpy(self) -> np.ndarray:
-        """Converts the channel to a numpy array. This method is necessary
-        for matplotlib interop.
-        """
+        """Converts the channel to a numpy array for matplotlib interop."""
         return self.read().to_numpy()
 
     @property
@@ -135,6 +135,18 @@ class _InternalScopedChannel(ArrayOperators, channel.Payload):
             self._cache = self._frame_client.read(self.time_range, self.key)
         return self._cache
 
+    @property
+    def time(self) -> MultiSeries:
+        """The time of the channel's samples in the range, one time series per series
+        of read().
+
+        :raises NotFoundError: If the read holds no time for the channel's samples.
+        """
+        if self._time is None:
+            frame = self._frame_client.read(self.time_range, [self.key])
+            self._cache, self._time = frame[self.key], frame.time(self.key)
+        return self._time
+
     @override
     def __str__(self) -> str:
         tr = self.time_range
@@ -145,15 +157,11 @@ class _InternalScopedChannel(ArrayOperators, channel.Payload):
 
 
 class ScopedChannel(ArrayOperators):
-    """A channel that is scoped to a particular range. This class is returned when
-    accessing the channel as a key or property on a range. This channel has direct
-    interoperability with numpy arrays, meaning that it can be passed as an argument
-    to any function/method that accepts a numpy array.
+    """A channel scoped to a range, returned when a range is indexed or accessed by
+    attribute. It can be passed to any function that accepts a numpy array.
 
-    It's very important to note that if the property accessor matches multiple channels,
-    this class will contain all of them, and, as a result, single channel operations
-    will fail. However, you can use the __iter__ method to iterate over the channels
-    in the returned values.
+    When the query matches several channels, it holds all of them and single-channel
+    operations fail. Iterate over it to reach each channel.
     """
 
     _internal: list[_InternalScopedChannel]
@@ -180,8 +188,6 @@ class ScopedChannel(ArrayOperators):
     def __array__(
         self, dtype: np.dtype | None = None, copy: bool | None = None
     ) -> np.ndarray:
-        """Converts the scoped channel to a numpy array. This method is necessary
-        for numpy interop."""
         self._guard()
         return self._internal[0].__array__(dtype, copy)
 
@@ -190,8 +196,7 @@ class ScopedChannel(ArrayOperators):
         return self._internal[0].__getitem__(index)
 
     def to_numpy(self) -> np.ndarray:
-        """Converts the scoped channel to a numpy array. This method is necessary
-        for matplotlib interop."""
+        """Converts the scoped channel to a numpy array for matplotlib interop."""
         return self.__array__()
 
     @property
@@ -223,6 +228,15 @@ class ScopedChannel(ArrayOperators):
     def leaseholder(self) -> node.Key:
         self._guard()
         return self._internal[0].leaseholder
+
+    @property
+    def time(self) -> MultiSeries:
+        """The time of the channel's samples in the range.
+
+        :raises NotFoundError: If the read holds no time for the channel's samples.
+        """
+        self._guard()
+        return self._internal[0].time
 
     def __iter__(self) -> Iterator[_InternalScopedChannel]:
         return iter(self._internal)
@@ -256,6 +270,9 @@ class Range(Payload, _Clients):
     time range, and uniquely generated key. See
     https://docs.synnaxlabs.com/reference/ranges for an introduction to ranges and how
     they work.
+
+    An unknown attribute reads the channel of that name. A Range attribute, such as
+    name or metadata, comes first: index the range to read a channel with such a name.
     """
 
     @deprecate_positional("name", "time_range", "key", "color", "parent")
@@ -275,16 +292,13 @@ class Range(Payload, _Clients):
         _client: Client | None = None,
         _label_client: label.Client | None = None,
     ):
-        """Initializes a new Range using the given parameters. It's important to note
-        that this does not create the Range in the cluster. To create the range, call
-        client.ranges.create(range).
+        """Initializes a new Range. This does not create the range in the cluster. To
+        create it, call client.ranges.create(range).
 
         :param name: A human-readable name for the range. This should represent the data
             that the range contains i.e. "Hotfire 1", "Print 22", or "Tank Burst Test.".
-        :param time_range: The time region spanned by the range. Note that this range
-            is end inclusive and end exclusive i.e. the start represents the timestamp
-            of just before or at the first data point in the range, and the end
-            represents the timestamp of the just after the last data point in the range.
+        :param time_range: The time region spanned by the range, start inclusive and end
+            exclusive.
         :param key: A UUID that uniquely identifies the range. This is typically not
             set by the user, and is generated by the cluster upon creating the range.
         :param color: An optional display color: a reference, or a color such as
@@ -363,10 +377,21 @@ class Range(Payload, _Clients):
         return resource_id(self.key)
 
     @property
-    def meta_data(self) -> kv.Client:
+    def metadata(self) -> kv.Client:
+        """The key-value metadata of the range."""
         if self._kv is None:
             raise _RANGE_NOT_CREATED
         return self._kv
+
+    @property
+    def meta_data(self) -> kv.Client:
+        """Deprecated: use metadata. The next minor release removes it."""
+        warnings.warn(
+            "Range.meta_data is deprecated. Use Range.metadata.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        return self.metadata
 
     @property
     def _frame_client(self) -> framer.Client:
@@ -459,14 +484,14 @@ class Range(Payload, _Clients):
 
         :param labels: The keys of the labels to add.
         """
-        self._label_client.label(self.resource_id, list(labels))
+        self._client.dispatch(self.key, [_insert(["labels"], str(k)) for k in labels])
 
     def remove_label(self, *labels: label.Key) -> None:
         """Removes labels from the range.
 
         :param labels: The keys of the labels to remove.
         """
-        self._label_client.remove(self.resource_id, list(labels))
+        self._client.dispatch(self.key, [_remove(str(k), ["labels"]) for k in labels])
 
 
 class Client:
@@ -515,9 +540,10 @@ class Client:
         :param name: The name of the range
         :param time_range: The time range of the range. This time range must be valid
         i.e. its start time must be less than or equal to its end time.
-        :param retrieve_if_name_exists: If true, this method will retrieve the range
-        if it already exists. This method will throw a ValidationError
-        if the range already exists and has a DIFFERENT time range.
+        :param retrieve_if_name_exists: If true, returns the existing range with the
+        same name instead of creating one. When several ranges have that name, returns
+        the one with the same time range, and raises NotFoundError or
+        MultipleFoundError when none or several match.
         :param labels: The keys of the labels to attach to the range.
         :param parent: The parent range, or its key.
         """
@@ -533,9 +559,10 @@ class Client:
         visible to all clients.
 
         :param ranges: The range to create
-        :param retrieve_if_name_exists: If true, this method will retrieve the range
-        if it already exists. This method will throw a ValidationError if the range
-        already exists and has a DIFFERENT time range.
+        :param retrieve_if_name_exists: If true, returns the existing range with the
+        same name instead of creating one. When several ranges have that name, returns
+        the one with the same time range, and raises NotFoundError or
+        MultipleFoundError when none or several match.
         """
 
     @overload
@@ -549,9 +576,8 @@ class Client:
         visible to all clients.
 
         :param ranges: The ranges to create
-        :param retrieve_if_name_exists: If true, this method will retrieve the range
-        if it already exists. This method will throw a ValidationError if the range
-        already exists and has a DIFFERENT time range.
+        :param retrieve_if_name_exists: If true, returns every existing range with one
+        of the given names, and creates only the ranges whose names do not exist.
         """
 
     def create(
@@ -588,6 +614,7 @@ class Client:
         if retrieve_if_name_exists:
             res = self.retrieve(names=[r.name for r in to_create])
             if is_single and len(res) > 1:
+                name, time_range = to_create[0].name, to_create[0].time_range
                 filtered = [r for r in res if r.time_range == time_range]
                 if len(filtered) == 0:
                     raise NotFoundError(
@@ -757,7 +784,7 @@ class Client:
         :param has_labels: Keeps ranges that have one of these labels.
         :param search_term: A fuzzy search term matched against range names.
         :param limit: The maximum number of ranges to retrieve.
-        :param order: The order of the ranges. Defaults to key order.
+        :param order: The order of the ranges. Defaults to no set order.
         :param after: Retrieves the ranges past this position in the order: the key of
             the last range of the page before, and its value of the order field.
         :param one: Returns one range for any filter.
@@ -813,7 +840,7 @@ class Client:
         """
         self.dispatch(key, _set(["name"], name))
 
-    def set_end(self, key: Key, end: CrudeTimeStamp) -> None:
+    def set_end(self, key: Key, end: CrudeTimestamp) -> None:
         """Sets the end of the time range of a range.
 
         :param key: The key of the range.
@@ -890,6 +917,9 @@ class Client:
     def on_create(self, f: Callable[[Range], None]) -> Callable[[Latest], None]:
         @functools.wraps(f)
         def wrapper(state: Latest) -> None:
-            f(self._sugar([Payload.model_validate(state[_RANGE_SET_CHANNEL])])[0])
+            # One commit sets every range it holds in one frame.
+            samples = state.series(_RANGE_SET_CHANNEL)
+            for r in self._sugar([Payload.model_validate(s) for s in samples]):
+                f(r)
 
         return self._signals.on([_RANGE_SET_CHANNEL], filter_f=lambda s: True)(wrapper)

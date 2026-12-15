@@ -19,6 +19,8 @@
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/pb/pb.h"
 
+#include "core/pkg/service/resource/pb/resource.pb.h"
+
 namespace synnax::resource {
 
 inline std::pair<::service::resource::pb::Type, x::errors::Error>
@@ -39,7 +41,6 @@ type_to_pb(const std::string &cpp) {
         {TYPE_PROJECT, ::service::resource::pb::TYPE_PROJECT},
         {TYPE_RACK, ::service::resource::pb::TYPE_RACK},
         {TYPE_RANGE, ::service::resource::pb::TYPE_RANGE},
-        {TYPE_RANGE_ALIAS, ::service::resource::pb::TYPE_RANGE_ALIAS},
         {TYPE_ROLE, ::service::resource::pb::TYPE_ROLE},
         {TYPE_SCHEMATIC, ::service::resource::pb::TYPE_SCHEMATIC},
         {TYPE_SCHEMATIC_SYMBOL, ::service::resource::pb::TYPE_SCHEMATIC_SYMBOL},
@@ -62,6 +63,15 @@ type_to_pb(const std::string &cpp) {
         {TYPE_COLOR, ::service::resource::pb::TYPE_COLOR},
         {TYPE_ICD, ::service::resource::pb::TYPE_ICD},
         {TYPE_ENUMERATION, ::service::resource::pb::TYPE_ENUMERATION},
+        {TYPE_MQTT_BROKER, ::service::resource::pb::TYPE_MQTT_BROKER},
+        {TYPE_KAFKA_CLUSTER, ::service::resource::pb::TYPE_KAFKA_CLUSTER},
+        {TYPE_SIFT_ENVIRONMENT, ::service::resource::pb::TYPE_SIFT_ENVIRONMENT},
+        {TYPE_TCP_SERVER, ::service::resource::pb::TYPE_TCP_SERVER},
+        {TYPE_UDP_SOCKET, ::service::resource::pb::TYPE_UDP_SOCKET},
+        {TYPE_SERIAL_PORT, ::service::resource::pb::TYPE_SERIAL_PORT},
+        {TYPE_CAN_BUS, ::service::resource::pb::TYPE_CAN_BUS},
+        {TYPE_CALCULATION, ::service::resource::pb::TYPE_CALCULATION},
+        {TYPE_WEBSOCKET_SERVER, ::service::resource::pb::TYPE_WEBSOCKET_SERVER},
     };
     auto it = kMap.find(cpp);
     if (it == kMap.end())
@@ -102,8 +112,6 @@ type_from_pb(::service::resource::pb::Type pb) {
             return {TYPE_RACK, x::errors::NIL};
         case ::service::resource::pb::TYPE_RANGE:
             return {TYPE_RANGE, x::errors::NIL};
-        case ::service::resource::pb::TYPE_RANGE_ALIAS:
-            return {TYPE_RANGE_ALIAS, x::errors::NIL};
         case ::service::resource::pb::TYPE_ROLE:
             return {TYPE_ROLE, x::errors::NIL};
         case ::service::resource::pb::TYPE_SCHEMATIC:
@@ -148,8 +156,29 @@ type_from_pb(::service::resource::pb::Type pb) {
             return {TYPE_ICD, x::errors::NIL};
         case ::service::resource::pb::TYPE_ENUMERATION:
             return {TYPE_ENUMERATION, x::errors::NIL};
+        case ::service::resource::pb::TYPE_MQTT_BROKER:
+            return {TYPE_MQTT_BROKER, x::errors::NIL};
+        case ::service::resource::pb::TYPE_KAFKA_CLUSTER:
+            return {TYPE_KAFKA_CLUSTER, x::errors::NIL};
+        case ::service::resource::pb::TYPE_SIFT_ENVIRONMENT:
+            return {TYPE_SIFT_ENVIRONMENT, x::errors::NIL};
+        case ::service::resource::pb::TYPE_TCP_SERVER:
+            return {TYPE_TCP_SERVER, x::errors::NIL};
+        case ::service::resource::pb::TYPE_UDP_SOCKET:
+            return {TYPE_UDP_SOCKET, x::errors::NIL};
+        case ::service::resource::pb::TYPE_SERIAL_PORT:
+            return {TYPE_SERIAL_PORT, x::errors::NIL};
+        case ::service::resource::pb::TYPE_CAN_BUS:
+            return {TYPE_CAN_BUS, x::errors::NIL};
+        case ::service::resource::pb::TYPE_CALCULATION:
+            return {TYPE_CALCULATION, x::errors::NIL};
+        case ::service::resource::pb::TYPE_WEBSOCKET_SERVER:
+            return {TYPE_WEBSOCKET_SERVER, x::errors::NIL};
         default:
-            return {"", x::errors::Error("unrecognized Type protobuf value")};
+            return {
+                {},
+                x::errors::Error(x::errors::DECODE, "unrecognized Type protobuf value")
+            };
     }
 }
 

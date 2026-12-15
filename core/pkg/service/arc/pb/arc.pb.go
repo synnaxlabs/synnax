@@ -42,19 +42,22 @@ const (
 type Type int32
 
 const (
-	Type_TYPE_AUTOMATION Type = 0
-	Type_TYPE_MODULE     Type = 1
+	Type_TYPE_UNSPECIFIED Type = 0
+	Type_TYPE_AUTOMATION  Type = 1
+	Type_TYPE_MODULE      Type = 2
 )
 
 // Enum value maps for Type.
 var (
 	Type_name = map[int32]string{
-		0: "TYPE_AUTOMATION",
-		1: "TYPE_MODULE",
+		0: "TYPE_UNSPECIFIED",
+		1: "TYPE_AUTOMATION",
+		2: "TYPE_MODULE",
 	}
 	Type_value = map[string]int32{
-		"TYPE_AUTOMATION": 0,
-		"TYPE_MODULE":     1,
+		"TYPE_UNSPECIFIED": 0,
+		"TYPE_AUTOMATION":  1,
+		"TYPE_MODULE":      2,
 	}
 )
 
@@ -90,22 +93,25 @@ func (Type) EnumDescriptor() ([]byte, []int) {
 type ChangeKind int32
 
 const (
-	ChangeKind_CHANGE_KIND_CHANGED ChangeKind = 0
-	ChangeKind_CHANGE_KIND_ADDED   ChangeKind = 1
-	ChangeKind_CHANGE_KIND_REMOVED ChangeKind = 2
+	ChangeKind_CHANGE_KIND_UNSPECIFIED ChangeKind = 0
+	ChangeKind_CHANGE_KIND_CHANGED     ChangeKind = 1
+	ChangeKind_CHANGE_KIND_ADDED       ChangeKind = 2
+	ChangeKind_CHANGE_KIND_REMOVED     ChangeKind = 3
 )
 
 // Enum value maps for ChangeKind.
 var (
 	ChangeKind_name = map[int32]string{
-		0: "CHANGE_KIND_CHANGED",
-		1: "CHANGE_KIND_ADDED",
-		2: "CHANGE_KIND_REMOVED",
+		0: "CHANGE_KIND_UNSPECIFIED",
+		1: "CHANGE_KIND_CHANGED",
+		2: "CHANGE_KIND_ADDED",
+		3: "CHANGE_KIND_REMOVED",
 	}
 	ChangeKind_value = map[string]int32{
-		"CHANGE_KIND_CHANGED": 0,
-		"CHANGE_KIND_ADDED":   1,
-		"CHANGE_KIND_REMOVED": 2,
+		"CHANGE_KIND_UNSPECIFIED": 0,
+		"CHANGE_KIND_CHANGED":     1,
+		"CHANGE_KIND_ADDED":       2,
+		"CHANGE_KIND_REMOVED":     3,
 	}
 )
 
@@ -140,19 +146,22 @@ func (ChangeKind) EnumDescriptor() ([]byte, []int) {
 type Mode int32
 
 const (
-	Mode_MODE_TEXT  Mode = 0
-	Mode_MODE_GRAPH Mode = 1
+	Mode_MODE_UNSPECIFIED Mode = 0
+	Mode_MODE_TEXT        Mode = 1
+	Mode_MODE_GRAPH       Mode = 2
 )
 
 // Enum value maps for Mode.
 var (
 	Mode_name = map[int32]string{
-		0: "MODE_TEXT",
-		1: "MODE_GRAPH",
+		0: "MODE_UNSPECIFIED",
+		1: "MODE_TEXT",
+		2: "MODE_GRAPH",
 	}
 	Mode_value = map[string]int32{
-		"MODE_TEXT":  0,
-		"MODE_GRAPH": 1,
+		"MODE_UNSPECIFIED": 0,
+		"MODE_TEXT":        1,
+		"MODE_GRAPH":       2,
 	}
 )
 
@@ -193,7 +202,15 @@ type Base struct {
 	// source is the Arc's source code, written as text or drawn as a graph.
 	Source *Source `protobuf:"bytes,3,opt,name=source,proto3" json:"source,omitempty"`
 	// directory is the key of the directory that holds the Arc.
-	Directory     *string `protobuf:"bytes,4,opt,name=directory,proto3,oneof" json:"directory,omitempty"`
+	Directory *string `protobuf:"bytes,4,opt,name=directory,proto3,oneof" json:"directory,omitempty"`
+	// reads are the channels that the Arc reads, as the last compile of its source that
+	// succeeded found them. A graph holds only the channels its functions read, since
+	// each node config holds its own.
+	Reads []uint32 `protobuf:"varint,5,rep,packed,name=reads,proto3" json:"reads,omitempty"`
+	// writes are the channels that the Arc writes, as the last compile of its source that
+	// succeeded found them. A graph holds only the channels its functions write, since
+	// each node config holds its own.
+	Writes        []uint32 `protobuf:"varint,6,rep,packed,name=writes,proto3" json:"writes,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -256,6 +273,20 @@ func (x *Base) GetDirectory() string {
 	return ""
 }
 
+func (x *Base) GetReads() []uint32 {
+	if x != nil {
+		return x.Reads
+	}
+	return nil
+}
+
+func (x *Base) GetWrites() []uint32 {
+	if x != nil {
+		return x.Writes
+	}
+	return nil
+}
+
 // Change is one difference between an automation's content and what its task last ran.
 type Change struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -303,7 +334,7 @@ func (x *Change) GetType() Type {
 	if x != nil {
 		return x.Type
 	}
-	return Type_TYPE_AUTOMATION
+	return Type_TYPE_UNSPECIFIED
 }
 
 func (x *Change) GetPath() string {
@@ -317,7 +348,7 @@ func (x *Change) GetKind() ChangeKind {
 	if x != nil {
 		return x.Kind
 	}
-	return ChangeKind_CHANGE_KIND_CHANGED
+	return ChangeKind_CHANGE_KIND_UNSPECIFIED
 }
 
 type WhereList struct {
@@ -988,12 +1019,14 @@ var File_core_pkg_service_arc_pb_arc_proto protoreflect.FileDescriptor
 
 const file_core_pkg_service_arc_pb_arc_proto_rawDesc = "" +
 	"\n" +
-	"!core/pkg/service/arc/pb/arc.proto\x12\x0eservice.arc.pb\x1a\x1barc/go/graph/pb/graph.proto\x1a\x1farc/go/program/pb/program.proto\x1a\x19arc/go/text/pb/text.proto\x1a'core/pkg/service/status/pb/status.proto\x1a\x1bx/go/filter/pb/filter.proto\"\x8d\x01\n" +
+	"!core/pkg/service/arc/pb/arc.proto\x12\x0eservice.arc.pb\x1a\x1barc/go/graph/pb/graph.proto\x1a\x1farc/go/program/pb/program.proto\x1a\x19arc/go/text/pb/text.proto\x1a'core/pkg/service/status/pb/status.proto\x1a\x1bx/go/filter/pb/filter.proto\"\xbb\x01\n" +
 	"\x04Base\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12.\n" +
 	"\x06source\x18\x03 \x01(\v2\x16.service.arc.pb.SourceR\x06source\x12!\n" +
-	"\tdirectory\x18\x04 \x01(\tH\x00R\tdirectory\x88\x01\x01B\f\n" +
+	"\tdirectory\x18\x04 \x01(\tH\x00R\tdirectory\x88\x01\x01\x12\x14\n" +
+	"\x05reads\x18\x05 \x03(\rR\x05reads\x12\x16\n" +
+	"\x06writes\x18\x06 \x03(\rR\x06writesB\f\n" +
 	"\n" +
 	"_directory\"v\n" +
 	"\x06Change\x12(\n" +
@@ -1044,19 +1077,22 @@ const file_core_pkg_service_arc_pb_arc_proto_rawDesc = "" +
 	"automation\x18\x02 \x01(\v2$.service.arc.pb.ArcAutomationPayloadH\x00R\n" +
 	"automation\x12:\n" +
 	"\x06module\x18\x03 \x01(\v2 .service.arc.pb.ArcModulePayloadH\x00R\x06moduleB\t\n" +
-	"\avariant*,\n" +
-	"\x04Type\x12\x13\n" +
-	"\x0fTYPE_AUTOMATION\x10\x00\x12\x0f\n" +
-	"\vTYPE_MODULE\x10\x01*U\n" +
+	"\avariant*B\n" +
+	"\x04Type\x12\x14\n" +
+	"\x10TYPE_UNSPECIFIED\x10\x00\x12\x13\n" +
+	"\x0fTYPE_AUTOMATION\x10\x01\x12\x0f\n" +
+	"\vTYPE_MODULE\x10\x02*r\n" +
 	"\n" +
-	"ChangeKind\x12\x17\n" +
-	"\x13CHANGE_KIND_CHANGED\x10\x00\x12\x15\n" +
-	"\x11CHANGE_KIND_ADDED\x10\x01\x12\x17\n" +
-	"\x13CHANGE_KIND_REMOVED\x10\x02*%\n" +
-	"\x04Mode\x12\r\n" +
-	"\tMODE_TEXT\x10\x00\x12\x0e\n" +
+	"ChangeKind\x12\x1b\n" +
+	"\x17CHANGE_KIND_UNSPECIFIED\x10\x00\x12\x17\n" +
+	"\x13CHANGE_KIND_CHANGED\x10\x01\x12\x15\n" +
+	"\x11CHANGE_KIND_ADDED\x10\x02\x12\x17\n" +
+	"\x13CHANGE_KIND_REMOVED\x10\x03*;\n" +
+	"\x04Mode\x12\x14\n" +
+	"\x10MODE_UNSPECIFIED\x10\x00\x12\r\n" +
+	"\tMODE_TEXT\x10\x01\x12\x0e\n" +
 	"\n" +
-	"MODE_GRAPH\x10\x01B\xa9\x01\n" +
+	"MODE_GRAPH\x10\x02B\xa9\x01\n" +
 	"\x12com.service.arc.pbB\bArcProtoP\x01Z/github.com/synnaxlabs/synnax/pkg/service/arc/pb\xa2\x02\x03SAP\xaa\x02\x0eService.Arc.Pb\xca\x02\x0eService\\Arc\\Pb\xe2\x02\x1aService\\Arc\\Pb\\GPBMetadata\xea\x02\x10Service::Arc::Pbb\x06proto3"
 
 var (

@@ -13,6 +13,7 @@ from __future__ import annotations
 __lazy_modules__ = ["pandas", "pandas.api.extensions"]
 
 import sys
+from bisect import bisect_left, bisect_right
 from collections import Counter
 from collections.abc import Iterator, Mapping, Sequence
 from functools import cache
@@ -26,8 +27,14 @@ from pandas.api.extensions import ExtensionDtype
 from pydantic import BaseModel, Field
 
 import synnax.channel.payload as channel
-from synnax.exceptions import MultipleFoundError, ValidationError
-from synnax.telem import CrudeSeries, MultiSeries, Series, TypedCrudeSeries
+from synnax.exceptions import MultipleFoundError, NotFoundError, ValidationError
+from synnax.telem import (
+    CrudeSeries,
+    DataType,
+    MultiSeries,
+    Series,
+    TypedCrudeSeries,
+)
 
 
 class FramePayload(BaseModel):
@@ -49,19 +56,26 @@ class FramePayload(BaseModel):
 class Frame:
     """
     A frame is a collection of telemetry series mapped to particular channels. Frames
-    can be keyed by channel name or channel key, but not both.
+    can be keyed by channel name, channel key, or both. Frames read from the Core
+    carry the time of the channels they read. Use time() to get it.
 
     :ivar names: The names of channels in the frame, by channel key. Frames read from
         the Core carry the names of the channels they read.
     :ivar indexes: The key of the index channel of each channel, by channel key. An
         index channel is its own index. Frames read from the Core carry the indexes of
-        the channels they read.
+        the channels they read: for a channel read across a change of index, the index
+        of its last series.
     """
 
     channels: list[channel.Key | str]
     series: list[Series] = Field(default_factory=list)
     names: dict[channel.Key, str]
     indexes: dict[channel.Key, channel.Key]
+    # _times holds the time series of each clock, by clock key.
+    _times: dict[int, list[Series]]
+    # _paths holds the text that keys each channel of a read by name or path, by channel
+    # key.
+    _paths: dict[channel.Key, str]
 
     @overload
     def __init__(
@@ -108,11 +122,15 @@ class Frame:
     ) -> None:
         self.names = {}
         self.indexes = {}
+        self._times = {}
+        self._paths = {}
         if isinstance(channels, Frame):
             self.channels = channels.channels
             self.series = channels.series
             self.names = channels.names
             self.indexes = channels.indexes
+            self._times = channels._times
+            self._paths = channels._paths
         elif isinstance(channels, FramePayload):
             self.channels = list(channels.keys)
             self.series = channels.series
@@ -167,6 +185,9 @@ class Frame:
             self.channels.extend(col_or_frame.channels)
             self.names.update(col_or_frame.names)
             self.indexes.update(col_or_frame.indexes)
+            self._paths.update(col_or_frame._paths)
+            for clock, times in col_or_frame._times.items():
+                self._times.setdefault(clock, []).extend(times)
         else:
             if series is None:
                 raise ValueError("series must be provided when appending a channel")
@@ -208,16 +229,19 @@ class Frame:
 
     def _columns(self, key: channel.Key | str) -> set[channel.Key | str]:
         if isinstance(key, channel.Key):
+            cols: set[channel.Key | str] = {key}
+            if key in self._paths:
+                cols.add(self._paths[key])
             name = self.names.get(key)
-            if name is None or list(self.names.values()).count(name) > 1:
-                return {key}
-            return {key, name}
-        keys = [k for k, name in self.names.items() if name == key]
+            if name is not None and list(self.names.values()).count(name) == 1:
+                cols.add(name)
+            return cols
+        keys = self._keys(key)
         if len(keys) > 1:
             raise MultipleFoundError(
                 f"Channels {keys} in the frame share the name {key}. Use a key."
             )
-        return {key, *keys}
+        return {key, *keys, *(self._paths[k] for k in keys if k in self._paths)}
 
     @overload
     def get(
@@ -242,9 +266,57 @@ class Frame:
             return default
         return self[key]
 
+    def _add_time(self, series: Series) -> None:
+        """Adds series to the time of its clock. A read adds the time of the channels it
+        reads; a time series is never a channel of the frame.
+        """
+        self._times.setdefault(series.clock, []).append(series)
+
+    @overload
+    def time(self, target: channel.Key | str) -> MultiSeries:
+        """Gets the time of a channel: one time series for each series of the channel,
+        with the same length.
+        """
+
+    @overload
+    def time(self, target: Series) -> Series:
+        """Gets the time series of one series of the frame, with the same length."""
+
+    def time(self, target: channel.Key | str | Series) -> MultiSeries | Series:
+        """Gets the time of a channel by its key or name, or of one series.
+
+        :raises NotFoundError: If the frame holds no time for the channel or series:
+            the read marked the channel untimed, or it has no index.
+        """
+        if isinstance(target, Series):
+            return self._time_of(target, "the series", {})
+        name = (
+            self.names.get(target, str(target)) if isinstance(target, int) else target
+        )
+        lookups: dict[int, _ClockTimes] = {}
+        return MultiSeries(
+            [self._time_of(s, name, lookups) for s in self[target].series]
+        )
+
+    def _time_of(
+        self, series: Series, name: str, lookups: dict[int, _ClockTimes]
+    ) -> Series:
+        if series.clock not in lookups:
+            lookups[series.clock] = _ClockTimes(self._times.get(series.clock, []))
+        time = lookups[series.clock].slice(series)
+        if time is not None:
+            return time
+        if series.clock == 0:
+            raise NotFoundError(
+                f"The frame holds no time for {name}, which has no index"
+            )
+        raise NotFoundError(
+            f"The frame holds no time for {name}. The read marked it untimed"
+        )
+
     def to_payload(self) -> FramePayload:
-        """Converts the frame to its payload representation for transport over the
-        network. This method should typically only be used internally.
+        """Converts the frame to its payload for transport over the network, for
+        internal use.
         :raises: ValidationError if the frame is keyed by channel name instead of key.
         """
         if not all(isinstance(k, channel.Key) for k in self.channels):
@@ -262,13 +334,14 @@ class Frame:
         is the channel name, or the channel key when the frame does not know the name
         or when two channels in the frame share the name.
 
-        When the frame holds the index channel of every channel, the DataFrame index is
-        a UTC DatetimeIndex and the index channels are not columns. The DatetimeIndex
-        has the name of the index channel, or "time" when the frame holds more than
-        one. Channels on different index channels are joined on time, and a cell is
-        blank when its channel has no sample at that time. Integer columns with blanks
-        use pandas nullable dtypes, such as Int64. When the frame does not hold an
-        index channel, the DataFrame index is a RangeIndex.
+        When the frame holds the time of every channel, the DataFrame index is a UTC
+        DatetimeIndex and the index channels are not columns. The DatetimeIndex has the
+        name of the index channel when the frame holds one as a channel, or else "time".
+        Each sample takes the time of its own series' index, in the order of the data.
+        Channels on different index channels are joined on time, and a cell is blank
+        when its channel has no sample at that time. Integer columns with blanks use
+        pandas nullable dtypes, such as Int64. When the frame does not hold the time of
+        a channel, the DataFrame index is a RangeIndex.
         """
         cols = {
             k: self.names.get(k, k) if isinstance(k, channel.Key) else k
@@ -278,36 +351,61 @@ class Frame:
             return DataFrame()
         counts = Counter(cols.values())
         names = {k: name if counts[name] == 1 else k for k, name in cols.items()}
+        # A series read from the Core names its clock; one built by hand takes the index
+        # of its channel.
         indexes: dict[channel.Key | str, channel.Key] = {}
+        clocks: dict[channel.Key | str, list[int]] = {}
+        times: dict[int, Sequence[Series]] = {}
         for k in cols:
             idx = self._index(k)
-            if idx is None or idx not in self:
-                return DataFrame({names[k]: _column_values(self[k]) for k in cols})
+            if idx is None:
+                return DataFrame({names[k]: _column(self[k]) for k in cols})
+            clocks[k] = [s.clock or idx for s in self[k].series]
+            for c in set(clocks[k]):
+                clock_times = self._clock_times(c)
+                if clock_times is None:
+                    return DataFrame({names[k]: _column(self[k]) for k in cols})
+                times[c] = clock_times
             indexes[k] = idx
         index_cols = {idx: k for k, idx in indexes.items() if self._key(k) == idx}
-        times = {idx: self[idx].to_numpy() for idx in set(indexes.values())}
-        merged = _time_index(np.unique(np.concatenate(list(times.values()))))
+        held = {c for cs in clocks.values() for c in cs}
+        lookups = {c: _ClockTimes(times[c]) for c in held}
+        merged = _time_index(
+            np.unique(np.concatenate([t.to_numpy() for c in held for t in times[c]]))
+        )
+        only = next(iter(held))
         merged.name = (
-            names[index_cols[next(iter(times))]] if len(times) == 1 else "time"
+            names[index_cols[only]] if len(held) == 1 and only in index_cols else "time"
         )
         data: dict[channel.Key | str, pd.Series] = {}
         for k in cols:
             if k in index_cols.values():
                 continue
-            t = _time_index(_sample_times(self[k], self[indexes[k]]))
-            values = _column_values(self[k])
+            t = _time_index(_sample_times(self[k].series, clocks[k], lookups))
             if len(t) == len(merged):
-                data[names[k]] = pd.Series(values, index=t)
+                data[names[k]] = _column(self[k], t)
             else:
-                col = pd.Series(values, index=t, dtype=_nullable_dtype(values))
-                data[names[k]] = col.reindex(merged)
+                data[names[k]] = _column(self[k], t, blanks=True).reindex(merged)
         return DataFrame(data, index=merged)
+
+    def _clock_times(self, clock: int) -> Sequence[Series] | None:
+        if clock in self._times:
+            return self._times[clock]
+        if clock in self:
+            return self[clock].series
+        return None
 
     def _key(self, key: channel.Key | str) -> channel.Key | None:
         if isinstance(key, channel.Key):
             return key
-        keys = [k for k, name in self.names.items() if name == key]
+        keys = self._keys(key)
         return keys[0] if len(keys) == 1 else None
+
+    def _keys(self, text: str) -> list[channel.Key]:
+        """Returns the keys of the channels that text names, by path or by name."""
+        if text in self._paths.values():
+            return [k for k, path in self._paths.items() if path == text]
+        return [k for k, name in self.names.items() if name == text]
 
     def _index(self, key: channel.Key | str) -> channel.Key | None:
         k = self._key(key)
@@ -317,40 +415,130 @@ class Frame:
         return not self._columns(key).isdisjoint(self.channels)
 
 
-def _column_values(series: MultiSeries) -> npt.NDArray[np.generic] | list[object]:
-    if series.data_type.has_np:
-        return series.to_numpy()
-    return list(series)
+def _column(
+    series: MultiSeries, index: pd.DatetimeIndex | None = None, *, blanks: bool = False
+) -> pd.Series:
+    dtype: ExtensionDtype | np.dtype | None
+    if series.data_type is not None and series.data_type.has_np:
+        values = series.to_numpy()
+        # An integer column that will hold blanks needs a nullable dtype.
+        dtype = _nullable_ints().get(values.dtype) if blanks else None
+        return pd.Series(values, index=index, dtype=dtype)
+    # pandas would turn the nulls of a JSON column into NaN and its integers into
+    # floats, so the column keeps each sample as is.
+    dtype = np.dtype(object) if series.data_type == DataType.JSON else None
+    return pd.Series(list(series), index=index, dtype=dtype)
 
 
-def _alignments(series: MultiSeries) -> npt.NDArray[np.uint64]:
+class _ClockTimes:
+    """The time series of one clock, sorted by alignment for each alignment multiple,
+    so that finding the time of a data series takes a binary search.
+    """
+
+    def __init__(self, times: Sequence[Series]) -> None:
+        self.times = times
+        self._steps: dict[int, tuple[list[Series], list[int]]] = {}
+        for t in sorted(times, key=lambda t: int(t.alignment)):
+            if len(t) > 0:
+                held, starts = self._steps.setdefault(t.alignment_multiple, ([], []))
+                held.append(t)
+                starts.append(int(t.alignment))
+
+    def slice(self, series: Series) -> Series | None:
+        """Returns the stamps at the alignments of series, in its order, or None if the
+        time series of the clock do not hold every one. The stamps can come from
+        adjacent time series.
+        """
+        held, starts = self._steps.get(series.alignment_multiple, ([], []))
+        end = bisect_right(starts, int(series.alignment))
+        # Time series that start at the same alignment keep the order they were appended
+        # in, and the first one that holds the series wins.
+        while end > 0:
+            first = bisect_left(starts, starts[end - 1])
+            for i in range(first, end):
+                pieces = _pieces(held, starts, i, series)
+                if pieces is None:
+                    continue
+                if len(pieces) == 1:
+                    return pieces[0]
+                return Series(
+                    np.concatenate([p.to_numpy() for p in pieces]),
+                    data_type=pieces[0].data_type,
+                    alignment=series.alignment,
+                    alignment_multiple=series.alignment_multiple,
+                    clock=pieces[0].clock,
+                )
+            end = first
+        return None
+
+
+def _pieces(
+    held: list[Series], starts: list[int], i: int, series: Series
+) -> list[Series] | None:
+    step = series.alignment_multiple
+    at = int(series.alignment)
+    left = len(series)
+    pieces: list[Series] = []
+    while True:
+        start = at - starts[i]
+        if start < 0 or start % step != 0:
+            return None
+        offset = start // step
+        taken = min(left, len(held[i]) - offset)
+        if taken < 0:
+            return None
+        pieces.append(held[i][offset : offset + taken])
+        at += taken * step
+        left -= taken
+        if left == 0:
+            return pieces
+        i = bisect_left(starts, at)
+        if i == len(held):
+            return None
+
+
+def _sample_times(
+    series: Sequence[Series], clocks: Sequence[int], lookups: Mapping[int, _ClockTimes]
+) -> npt.NDArray[np.int64]:
+    """Returns the stamp of each sample of a channel, where clocks holds the clock of
+    each of its series.
+    """
+    # Series built by hand default to alignment 0, so their position names a sample.
+    if len(set(clocks)) == 1:
+        times = lookups[clocks[0]].times
+        if np.array_equal(_alignments(series), _alignments(times)):
+            return _stamps(times)
+    stamps: list[Series] = []
+    for s, c in zip(series, clocks, strict=True):
+        time = lookups[c].slice(s)
+        if time is None:
+            raise ValueError(
+                "A channel has samples at alignments its index does not hold."
+            )
+        stamps.append(time)
+    return _stamps(stamps)
+
+
+def _stamps(times: Sequence[Series]) -> npt.NDArray[np.int64]:
+    return np.concatenate(
+        [
+            np.empty(0, dtype=np.int64),
+            *(np.asarray(t.to_numpy(), np.int64) for t in times),
+        ]
+    )
+
+
+def _alignments(series: Sequence[Series]) -> npt.NDArray[np.uint64]:
     return np.concatenate(
         [
             np.empty(0, dtype=np.uint64),
             *(
                 np.uint64(int(s.alignment))
                 + np.arange(len(s), dtype=np.uint64) * np.uint64(s.alignment_multiple)
-                for s in series.series
+                for s in series
             ),
         ]
     )
-
-
-def _sample_times(series: MultiSeries, index: MultiSeries) -> npt.NDArray[np.int64]:
-    """Returns the timestamp of each sample in series. A channel can hold fewer samples
-    than its index, so samples match index samples by alignment.
-    """
-    stamps = index.to_numpy()
-    alignments = _alignments(series)
-    index_alignments = _alignments(index)
-    if np.array_equal(alignments, index_alignments):
-        return stamps
-    shared, _, positions = np.intersect1d(
-        alignments, index_alignments, return_indices=True
-    )
-    if len(shared) != len(alignments):
-        raise ValueError("A channel has samples at alignments its index does not hold.")
-    return stamps[positions]
 
 
 def _time_index(stamps: npt.NDArray[np.int64]) -> pd.DatetimeIndex:
@@ -370,14 +558,6 @@ def _nullable_ints() -> Mapping[np.dtype, ExtensionDtype]:
         np.dtype(np.uint32): pd.UInt32Dtype(),
         np.dtype(np.uint64): pd.UInt64Dtype(),
     }
-
-
-def _nullable_dtype(
-    values: npt.NDArray[np.generic] | list[object],
-) -> ExtensionDtype | None:
-    if isinstance(values, list):
-        return None
-    return _nullable_ints().get(values.dtype)
 
 
 # Bound per call, so a typed mapping of keys, names, payloads, or a mix matches.

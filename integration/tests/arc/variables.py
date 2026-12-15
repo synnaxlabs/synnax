@@ -90,7 +90,7 @@ sequence channel_read_main_sequence {
     r_bool -> bool_final
 }
 
-// ─────────── variable inherited into an inline stage/sequence ────────────
+// ─────────── variable inherited into an anonymous stage/sequence ────────────
 vars_start => inherit_main
 
 sequence inherit_main {
@@ -102,12 +102,12 @@ sequence inherit_main {
     }
 
     stage inherit_run {
-        1 -> stage {
-            vc -> inherit_out_inline_stage
-            f"vc={vc}" -> inherit_out_inline_fmt
+        1 => inline stage {
+            vc -> inherit_out_anonymous_stage
+            f"vc={vc}" -> inherit_out_anonymous_fmt
         }
-        1 -> sequence {
-            vc -> inherit_out_inline_seq
+        1 => inline sequence {
+            vc -> inherit_out_anonymous_seq
         }
     }
 }
@@ -134,14 +134,14 @@ stage stage_scope_main {
     ss_var -> stage_scoped_out
 }
 
-// ── channel-read/write & channel-read inherited into a nested inline body ──
+// ── channel-read/write & channel-read inherited into a nested anonymous body ──
 vars_start => inherit_kind_main
 
 sequence inherit_kind_main {
     ik_channel_read_write := inherit_channel_read_write_src
     ik_channel_read := inherit_channel_read_src + "!"
 
-    stage {
+    inline stage {
         ik_channel_read_write -> inherit_channel_read_write_direct
         f"a={ik_channel_read_write}" -> inherit_channel_read_write_fmt
         ik_channel_read -> inherit_channel_read_direct
@@ -335,6 +335,37 @@ sequence input_alias_main {
     alias_write_src -> chan_writer(channel=wr_alias)
 }
 
+// ──────────────────── channels as the value of an input ───────────────────
+vars_start => input_chan_main
+
+func halve(x i64) i64 {
+    return x / 2
+}
+
+halve(input_chan_src) -> input_chan_first_out
+input_chan_fire -> pass_through(input_chan_src) -> input_chan_fired_out
+
+sequence input_chan_main {
+    src_alias := input_chan_src
+    stage input_chan_hold {
+        1 -> input_chan_ready
+        input_chan_fire -> pass_through(src_alias) -> input_chan_alias_out
+    }
+}
+
+// ───────────────────────── calls that start a flow ────────────────────────
+func median3() {a i64, b i64, c i64} i64 {
+    if (a - b) * (c - a) >= 0 {
+        return a
+    } else if (b - a) * (c - b) >= 0 {
+        return b
+    }
+    return c
+}
+
+median3(call_src_a, call_src_b, call_src_c) -> call_median_out
+len(call_text_src) -> call_len_out
+
 // ───────────────── literals written to a channel alias ──────────────────
 vars_start => alias_literal_main
 
@@ -363,7 +394,7 @@ vars_start => falsy_stg_main
 sequence falsy_seq_alias_u8_main {
     falsy_seq_alias_u8_v := falsy_seq_alias_u8
     1 -> falsy_seq_alias_u8_v
-    stage { falsy_go => next }
+    inline stage { falsy_go => next }
     0 -> falsy_seq_alias_u8_v
     1 -> falsy_seq_alias_u8_done
 }
@@ -371,7 +402,7 @@ sequence falsy_seq_alias_u8_main {
 sequence falsy_seq_alias_bool_main {
     falsy_seq_alias_bool_v := falsy_seq_alias_bool
     true -> falsy_seq_alias_bool_v
-    stage { falsy_go => next }
+    inline stage { falsy_go => next }
     false -> falsy_seq_alias_bool_v
     1 -> falsy_seq_alias_bool_done
 }
@@ -379,7 +410,7 @@ sequence falsy_seq_alias_bool_main {
 sequence falsy_seq_alias_str_main {
     falsy_seq_alias_str_v := falsy_seq_alias_str
     "x" -> falsy_seq_alias_str_v
-    stage { falsy_go => next }
+    inline stage { falsy_go => next }
     "" -> falsy_seq_alias_str_v
     1 -> falsy_seq_alias_str_done
 }
@@ -387,7 +418,7 @@ sequence falsy_seq_alias_str_main {
 sequence falsy_seq_assign_u8_main {
     falsy_seq_assign_u8_v u8 := 1
     falsy_seq_assign_u8_v -> falsy_seq_assign_u8
-    stage { falsy_go => next }
+    inline stage { falsy_go => next }
     falsy_seq_assign_u8_v = 0
     falsy_seq_assign_u8_v -> falsy_seq_assign_u8
 }
@@ -395,7 +426,7 @@ sequence falsy_seq_assign_u8_main {
 sequence falsy_seq_assign_bool_main {
     falsy_seq_assign_bool_v bool := true
     falsy_seq_assign_bool_v -> falsy_seq_assign_bool
-    stage { falsy_go => next }
+    inline stage { falsy_go => next }
     falsy_seq_assign_bool_v = false
     falsy_seq_assign_bool_v -> falsy_seq_assign_bool
 }
@@ -403,7 +434,7 @@ sequence falsy_seq_assign_bool_main {
 sequence falsy_seq_assign_str_main {
     falsy_seq_assign_str_v str := "x"
     falsy_seq_assign_str_v -> falsy_seq_assign_str
-    stage { falsy_go => next }
+    inline stage { falsy_go => next }
     falsy_seq_assign_str_v = ""
     falsy_seq_assign_str_v -> falsy_seq_assign_str
 }
@@ -411,7 +442,7 @@ sequence falsy_seq_assign_str_main {
 sequence falsy_seq_flow_u8_main {
     falsy_seq_flow_u8_v u8 := 1
     falsy_seq_flow_u8_v -> falsy_seq_flow_u8
-    stage { falsy_go => next }
+    inline stage { falsy_go => next }
     0 -> falsy_seq_flow_u8_v
     falsy_seq_flow_u8_v -> falsy_seq_flow_u8
 }
@@ -419,7 +450,7 @@ sequence falsy_seq_flow_u8_main {
 sequence falsy_seq_flow_bool_main {
     falsy_seq_flow_bool_v bool := true
     falsy_seq_flow_bool_v -> falsy_seq_flow_bool
-    stage { falsy_go => next }
+    inline stage { falsy_go => next }
     false -> falsy_seq_flow_bool_v
     falsy_seq_flow_bool_v -> falsy_seq_flow_bool
 }
@@ -427,7 +458,7 @@ sequence falsy_seq_flow_bool_main {
 sequence falsy_seq_flow_str_main {
     falsy_seq_flow_str_v str := "x"
     falsy_seq_flow_str_v -> falsy_seq_flow_str
-    stage { falsy_go => next }
+    inline stage { falsy_go => next }
     "" -> falsy_seq_flow_str_v
     falsy_seq_flow_str_v -> falsy_seq_flow_str
 }
@@ -436,7 +467,7 @@ sequence falsy_seq_copy_u8_main {
     falsy_seq_copy_u8_src u8 := 1
     falsy_seq_copy_u8_v u8 := 1
     falsy_seq_copy_u8_v -> falsy_seq_copy_u8
-    stage { falsy_go => next }
+    inline stage { falsy_go => next }
     falsy_seq_copy_u8_src = 0
     falsy_seq_copy_u8_src -> falsy_seq_copy_u8_v
     falsy_seq_copy_u8_v -> falsy_seq_copy_u8
@@ -446,7 +477,7 @@ sequence falsy_seq_copy_bool_main {
     falsy_seq_copy_bool_src bool := true
     falsy_seq_copy_bool_v bool := true
     falsy_seq_copy_bool_v -> falsy_seq_copy_bool
-    stage { falsy_go => next }
+    inline stage { falsy_go => next }
     falsy_seq_copy_bool_src = false
     falsy_seq_copy_bool_src -> falsy_seq_copy_bool_v
     falsy_seq_copy_bool_v -> falsy_seq_copy_bool
@@ -456,7 +487,7 @@ sequence falsy_seq_copy_str_main {
     falsy_seq_copy_str_src str := "x"
     falsy_seq_copy_str_v str := "x"
     falsy_seq_copy_str_v -> falsy_seq_copy_str
-    stage { falsy_go => next }
+    inline stage { falsy_go => next }
     falsy_seq_copy_str_src = ""
     falsy_seq_copy_str_src -> falsy_seq_copy_str_v
     falsy_seq_copy_str_v -> falsy_seq_copy_str
@@ -581,7 +612,7 @@ sequence computed_main {
     }
 }
 
-vars_start => sequence {
+vars_start => inline sequence {
     stamp_entry $= time.now()
     stamp_entry -> stamp_control_out
     stage stamp_1 {
@@ -614,8 +645,11 @@ computed_late_start => computed_late
 sequence computed_late {
     late_seed i64 := 20
     late_visits i64 $= 0
+    late_entries i64 $= 0
     stage late_first {
         kept i64 $= late_seed + 1
+        late_entries = late_entries + 1
+        late_entries -> computed_late_first_ready
         computed_late_fire -> kept + 0 -> computed_late_out
         computed_late_bump -> 7 -> kept
         computed_late_to_second => computed_late_second
@@ -623,6 +657,7 @@ sequence computed_late {
     stage computed_late_second {
         late_visits = late_visits + 1
         late_visits -> computed_late_second_ready
+        0 -> computed_late_out
         computed_late_to_first => late_first
     }
 }
@@ -641,9 +676,9 @@ VAR_OUTPUTS = [
     "bool_final",
 ]
 INHERIT_OUTPUTS = [
-    "inherit_out_inline_stage",
-    "inherit_out_inline_fmt",
-    "inherit_out_inline_seq",
+    "inherit_out_anonymous_stage",
+    "inherit_out_anonymous_fmt",
+    "inherit_out_anonymous_seq",
 ]
 SCOPE_OUTPUTS = [
     "toplevel_from_seq",
@@ -679,6 +714,12 @@ INPUT_OUTPUTS = [
     "alias_out",
     "alias_dst_a",
     "alias_dst_b",
+    "input_chan_ready",
+    "input_chan_first_out",
+    "input_chan_fired_out",
+    "input_chan_alias_out",
+    "call_median_out",
+    "call_len_out",
 ]
 ALIAS_LITERAL_OUTPUTS = [
     "alias_lit_a",
@@ -733,6 +774,7 @@ COMPUTED_OUTPUTS = [
     "computed_stage_kept_out",
     "computed_second_ready",
     "computed_late_out",
+    "computed_late_first_ready",
     "computed_late_second_ready",
     "stamp_control_out",
     "stamp_out_1",
@@ -761,8 +803,8 @@ F64_CHANNELS = [
     "inherit_in",
     "f64_initial",
     "f64_final",
-    "inherit_out_inline_stage",
-    "inherit_out_inline_seq",
+    "inherit_out_anonymous_stage",
+    "inherit_out_anonymous_seq",
 ]
 U32_CHANNELS = [
     "channel_read_write_u32_a",
@@ -794,6 +836,7 @@ I64_CHANNELS = [
     "computed_scoped_out",
     "computed_stage_kept_out",
     "computed_late_out",
+    "computed_late_first_ready",
     "computed_late_second_ready",
     "stamp_control_out",
     "stamp_out_1",
@@ -801,14 +844,24 @@ I64_CHANNELS = [
     "stamp_out_3",
     "stamp_out_4",
     "stamp_out_5",
+    "input_chan_src",
+    "input_chan_first_out",
+    "input_chan_fired_out",
+    "input_chan_alias_out",
+    "call_src_a",
+    "call_src_b",
+    "call_src_c",
+    "call_median_out",
+    "call_len_out",
 ]
 STR_CHANNELS = [
+    "call_text_src",
     "channel_read_write_str_a",
     "channel_read_write_str_b",
     "channel_read_str",
     "str_initial",
     "str_final",
-    "inherit_out_inline_fmt",
+    "inherit_out_anonymous_fmt",
     "toplevel_from_seq",
     "toplevel_from_stage",
     "stage_scoped_out",
@@ -849,6 +902,8 @@ U8_CHANNELS = [
     "a_to_d",
     "d_to_e",
     "alias_fire",
+    "input_chan_fire",
+    "input_chan_ready",
     "alias_lit_a",
     "alias_lit_b",
     "falsy_go",
@@ -892,8 +947,8 @@ class Variables(ArcCase):
 
     Literal, ChannelReadWrite, and ChannelRead variables across the f64/u32/i64/str data
     types, each read to its own channel, plus reassignment (literal overwrite,
-    channel read/write rebind, channel-read re-express), inheritance into inline bodies,
-    and variables as brace inputs (value and chan params, reassignment tracked).
+    channel read/write rebind, channel-read re-express), inheritance into anonymous
+    bodies, and variables as brace inputs (value and chan params, reassignment tracked).
     """
 
     arc_source = ARC_VARIABLES_SOURCE
@@ -909,7 +964,7 @@ class Variables(ArcCase):
         self._verify_literal()
         self._verify_channel_read_write()
         self._verify_channel_read()
-        self._verify_inline_inheritance()
+        self._verify_anonymous_inheritance()
         self._verify_top_level_scope()
         self._verify_stage_scope()
         self._verify_kind_inheritance()
@@ -917,6 +972,8 @@ class Variables(ArcCase):
         self._verify_reexpr()
         self._verify_value_inputs()
         self._verify_alias_inputs()
+        self._verify_channel_inputs()
+        self._verify_flow_calls()
         self._verify_alias_literal()
         self._verify_falsy_writes()
         self._verify_conditional_write()
@@ -976,18 +1033,21 @@ class Variables(ArcCase):
         self.wait_for_eq("i64_final", 6)
         self.wait_for_eq("str_final", "x?")
 
-        self.writer.write("channel_read_bool", 0)
-        self.wait_for_eq("bool_initial", 1)
+        # The literal section left both bool outputs at 1, so expect 0 from each. The
+        # sequence runs one step at a time: the bool_initial step takes the first
+        # write, and the bool_final step waits for the next one.
         self.writer.write("channel_read_bool", 1)
-        self.wait_for_eq("bool_final", 1)
+        self.wait_for_eq("bool_initial", 0)
+        self.writer.write("channel_read_bool", 0)
+        self.wait_for_eq("bool_final", 0)
 
-    def _verify_inline_inheritance(self) -> None:
-        self.log("=== inherited into inline stage/sequence ===")
+    def _verify_anonymous_inheritance(self) -> None:
+        self.log("=== inherited into anonymous stage/sequence ===")
         self.writer.write("inherit_in", 12.0)
         self.writer.write("inherit_to_run_cmd", 1)
-        self.wait_for_eq("inherit_out_inline_seq", 12.0)
-        self.wait_for_eq("inherit_out_inline_stage", 12.0)
-        self.wait_for_eq("inherit_out_inline_fmt", "vc=12")
+        self.wait_for_eq("inherit_out_anonymous_seq", 12.0)
+        self.wait_for_eq("inherit_out_anonymous_stage", 12.0)
+        self.wait_for_eq("inherit_out_anonymous_fmt", "vc=12")
 
     def _verify_top_level_scope(self) -> None:
         self.log("=== top-level scope ===")
@@ -1108,6 +1168,28 @@ class Variables(ArcCase):
         self.wait_for_eq("alias_dst_b", "w2")
         self.wait_for_eq("alias_dst_a", "w1")
 
+    def _verify_channel_inputs(self) -> None:
+        self.log("=== channels as the value of an input ===")
+        self.wait_for_eq("input_chan_ready", 1)
+        for value in (10, 40):
+            self.writer.write("input_chan_src", value)
+            self.wait_for_eq("input_chan_first_out", value // 2)
+            self.writer.write("input_chan_fire", 1)
+            self.wait_for_eq("input_chan_fired_out", value)
+            self.wait_for_eq("input_chan_alias_out", value)
+
+    def _verify_flow_calls(self) -> None:
+        self.log("=== calls that start a flow ===")
+        for name, value in (("a", 1), ("b", 2), ("c", 3)):
+            self.writer.write(f"call_src_{name}", value)
+        self.wait_for_eq("call_median_out", 2)
+        self.writer.write("call_src_a", 10)
+        self.wait_for_eq("call_median_out", 3)
+        self.writer.write("call_src_b", 20)
+        self.wait_for_eq("call_median_out", 10)
+        self.writer.write("call_text_src", "abcd")
+        self.wait_for_eq("call_len_out", 4)
+
     def _verify_alias_literal(self) -> None:
         self.log("=== literals written to a channel alias ===")
         self.wait_for_eq("alias_lit_a", 1)
@@ -1164,7 +1246,7 @@ class Variables(ArcCase):
         entered = self.read_tlm("computed_entered_out", 0)
 
         # A call input is computed when the trigger fires, not at program start.
-        before = int(sy.TimeStamp.now())
+        before = int(sy.Timestamp.now())
         self.writer.write("computed_now_fire", 1)
         self.wait_for_gt("computed_now_out", before)
 
@@ -1186,12 +1268,16 @@ class Variables(ArcCase):
 
         # A stage stateful initializes on the first entry from a sequence variable,
         # keeps that value across re-entry, and keeps a written value the same way.
+        # The second stage clears the output, so each value after re-entry is new.
         self.writer.write("computed_late_start", 1)
+        self.wait_for_eq("computed_late_first_ready", 1)
         self.writer.write("computed_late_fire", 1)
         self.wait_for_eq("computed_late_out", 21)
         self.writer.write("computed_late_to_second", 1)
         self.wait_for_eq("computed_late_second_ready", 1)
+        self.wait_for_eq("computed_late_out", 0)
         self.writer.write("computed_late_to_first", 1)
+        self.wait_for_eq("computed_late_first_ready", 2)
         self.writer.write("computed_late_fire", 1)
         self.wait_for_eq("computed_late_out", 21)
         self.writer.write("computed_late_bump", 1)
@@ -1199,6 +1285,8 @@ class Variables(ArcCase):
         self.wait_for_eq("computed_late_out", 7)
         self.writer.write("computed_late_to_second", 1)
         self.wait_for_eq("computed_late_second_ready", 2)
+        self.wait_for_eq("computed_late_out", 0)
         self.writer.write("computed_late_to_first", 1)
+        self.wait_for_eq("computed_late_first_ready", 3)
         self.writer.write("computed_late_fire", 1)
         self.wait_for_eq("computed_late_out", 7)

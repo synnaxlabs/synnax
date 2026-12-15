@@ -21,7 +21,7 @@ TEST(ControlTests, testRetrieveHeld) {
     auto writer = ASSERT_NIL_P(client.telem.open_writer(
         synnax::framer::WriterConfig{
             std::vector{ch.key},
-            x::telem::TimeStamp::now(),
+            x::telem::Timestamp::now(),
             std::vector{x::control::AUTHORITY_ABSOLUTE},
             x::control::Subject{"philadelphia", "philadelphia"},
         }
@@ -50,7 +50,7 @@ TEST(ControlTests, testRetrieveAll) {
     auto writer = ASSERT_NIL_P(client.telem.open_writer(
         synnax::framer::WriterConfig{
             std::vector{ch.key},
-            x::telem::TimeStamp::now(),
+            x::telem::Timestamp::now(),
             std::vector{x::control::AUTHORITY_ABSOLUTE},
             x::control::Subject{"denver", "denver"},
         }

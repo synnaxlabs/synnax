@@ -7,12 +7,17 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { errors } from "@synnaxlabs/x";
-import { describe, expect, test } from "vitest";
+import { binary, errors, url } from "@synnaxlabs/x";
+import { beforeAll, describe, expect, test } from "vitest";
 
 import {
   EOF,
+  HTTPClient,
+  Interrupted,
+  KeyExchangeRefused,
   NoTLS,
+  ReceiveOverflow,
+  RequiresTLS,
   StreamClosed,
   Timeout,
   Unreachable,
@@ -20,27 +25,57 @@ import {
 } from "@/index";
 
 describe("errors", () => {
-  test("encoding and decoding freighter errors", () => {
-    [
-      new EOF(),
-      new StreamClosed(),
-      new Unreachable(),
-      new Timeout("no response"),
-      new UntrustedCertificate("not trusted"),
-      new NoTLS("no TLS"),
-    ].forEach((error) => {
-      const encoded = errors.encode(error);
-      expect(encoded.type.startsWith("freighter")).toBeTruthy();
-      expect(encoded.data).toEqual(error.message);
-      const decoded = errors.decode(encoded);
-      expect(error.matches(decoded)).toBeTruthy();
-      expect(decoded?.message).toEqual(error.message);
-    });
+  // A transport registers the decoders of Freighter's errors.
+  beforeAll(
+    () =>
+      new HTTPClient({
+        endpoint: new url.URL({ host: "localhost", port: 1 }),
+        codec: new binary.JSONCodec(),
+      }),
+  );
+
+  test("an unreachable target that the wire sends counts as delivered", () => {
+    const decoded = errors.decode(errors.encode(new Unreachable({ delivered: false })));
+    expect(decoded).toBeInstanceOf(Unreachable);
+    expect(decoded instanceof Unreachable && decoded.delivered).toBe(true);
+  });
+
+  test("an unreachable target counts as delivered by default", () => {
+    expect(new Unreachable().delivered).toBe(true);
+    expect(new Unreachable({ delivered: false }).delivered).toBe(false);
+  });
+
+  test.each([
+    [new EOF(), "freighter.eof"],
+    [new StreamClosed(), "freighter.stream_closed"],
+    [new Unreachable(), "freighter.unreachable"],
+    [new ReceiveOverflow("full"), "freighter.receive_overflow"],
+    [new Timeout("no response"), "freighter.timeout"],
+    [new UntrustedCertificate("not trusted"), "freighter.untrusted_certificate"],
+    [new NoTLS("no TLS"), "freighter.no_tls"],
+    [new KeyExchangeRefused("refused"), "freighter.key_exchange_refused"],
+    [new RequiresTLS("uses TLS"), "freighter.requires_tls"],
+    [new Interrupted("stopped"), "freighter.interrupted"],
+  ])("encoding and decoding %s", (error, type) => {
+    const encoded = errors.encode(error);
+    expect(encoded).toMatchObject({ type, data: error.message });
+    const decoded = errors.decode(encoded);
+    expect(decoded).toBeInstanceOf(error.constructor);
+    expect(decoded?.message).toEqual(error.message);
   });
 
   test("an Unreachable message ends with its hint", () => {
     expect(new Unreachable({ hint: "Check the cable" }).message).toEqual(
       "Unreachable. Check the cable",
     );
+  });
+
+  test("decoding an interrupted request from the Core", () => {
+    const decoded = errors.decode({
+      type: "freighter.interrupted",
+      data: "[freighter] - server stopped during the request",
+    });
+    expect(decoded).toBeInstanceOf(Interrupted);
+    expect(decoded?.message).toEqual("[freighter] - server stopped during the request");
   });
 });

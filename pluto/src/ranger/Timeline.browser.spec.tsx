@@ -8,9 +8,10 @@
 // included in the file licenses/APL.txt.
 
 import { renderThemed } from "@synnaxlabs/lyra/styletest";
+import { clickInPage, fillInPage, pressInPage } from "@synnaxlabs/lyra/testutil";
 import { TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { describe, expect, it, vi } from "vitest";
-import { page, userEvent } from "vitest/browser";
+import { page } from "vitest/browser";
 
 import { CSS } from "@/css";
 import { Ranger } from "@/ranger";
@@ -65,9 +66,9 @@ describe("Ranger.Timeline", () => {
         onChange={onChange}
       />,
     );
-    await page.getByText("Set an end time").click();
-    await userEvent.fill(page.getByRole("textbox"), "start + 2h");
-    await userEvent.keyboard("{Enter}");
+    await clickInPage(page.getByText("Set an end time"));
+    await fillInPage(page.getByRole("textbox"), "start + 2h");
+    await pressInPage(page.getByRole("textbox"), "Enter");
     expect(onChange).toHaveBeenCalledWith({ start, end: start + 2 * HOUR });
   });
 
@@ -81,9 +82,9 @@ describe("Ranger.Timeline", () => {
         onChange={onChange}
       />,
     );
-    await userEvent.click(triggers(container)[1]);
-    await userEvent.fill(page.getByRole("textbox"), "0s");
-    await userEvent.keyboard("{Enter}");
+    await clickInPage(triggers(container)[1]);
+    await fillInPage(page.getByRole("textbox"), "0s");
+    await pressInPage(page.getByRole("textbox"), "Enter");
     expect(onChange).toHaveBeenCalledWith({ start, end: start });
   });
 });

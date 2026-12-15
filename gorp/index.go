@@ -112,6 +112,34 @@ func probe[K Key, V comparable](
 	return lo.Uniq(append(keys, committing...)), nil
 }
 
+// probeEach returns, at each position of values, the keys that hold that value, as
+// probe does for one value, under one wait and one lock of store. It returns nil when
+// no key holds any of values.
+func probeEach[K Key, V comparable](
+	ctx context.Context,
+	store *index.Multi[*txState, K, V],
+	snap Snapshot,
+	values []V,
+) ([][]K, error) {
+	if err := store.Wait(ctx); err != nil {
+		return nil, err
+	}
+	committing := store.CommittingEach(values)
+	keys, err := store.GetEach(scopeOf(snap), values)
+	if err != nil || committing == nil {
+		return keys, err
+	}
+	if keys == nil {
+		keys = make([][]K, len(values))
+	}
+	for i := range keys {
+		if len(committing[i]) > 0 {
+			keys[i] = lo.Uniq(append(keys[i], committing[i]...))
+		}
+	}
+	return keys, nil
+}
+
 // indexFilter returns a Filter matching entries that hold any of values. The filter
 // resolves its keys through store at Exec time. When store failed to populate, it
 // leaves its keys unbounded, so holds checks every entry.
@@ -136,6 +164,44 @@ func indexFilter[K Key, E Entry[K], V comparable](
 		},
 		eval: func(_ Context, e *E, _, _ []byte) (bool, error) {
 			return holds(e, in), nil
+		},
+	}
+}
+
+// funcIndex is an index that a FilterFunc probes and checks.
+type funcIndex[K Key, E any, V comparable] interface {
+	// readSide returns the read side of the engine behind the index.
+	readSide() indexStore[K, V]
+	// holds reports whether e holds a value that in accepts.
+	holds(e *E, in func(V) bool) bool
+}
+
+// indexFilterFunc is indexFilter for the values that f returns when the query runs.
+// When the index failed to populate, idx checks every entry. idx is a type parameter
+// so that a filter allocates only its closure: a method value allocates on each call.
+func indexFilterFunc[K Key, E Entry[K], V comparable, I funcIndex[K, E, V]](
+	idx I,
+	f func(ctx Context) ([]V, error),
+) Filter[K, E] {
+	return Filter[K, E]{
+		resolve: func(ctx context.Context, snap Snapshot) (resolved[K, E], error) {
+			values, err := f(newContext(ctx, snap))
+			if err != nil {
+				return resolved[K, E]{}, err
+			}
+			values = lo.Uniq(values)
+			in := index.AnyOf(values)
+			eval := func(_ Context, e *E, _, _ []byte) (bool, error) {
+				return idx.holds(e, in), nil
+			}
+			keys, err := probe(ctx, idx.readSide(), snap, values)
+			if errors.Is(err, ErrIndexInvalid) {
+				return resolved[K, E]{eval: eval}, nil
+			}
+			if err != nil {
+				return resolved[K, E]{}, err
+			}
+			return resolved[K, E]{keys: keyset.Hashed(keys), eval: eval}, nil
 		},
 	}
 }
@@ -168,7 +234,7 @@ func NewLookupIndex[K Key, E Entry[K], V comparable](
 	return &LookupIndex[K, E, V]{
 		name:    name,
 		extract: extract,
-		store:   index.NewLookup[*txState, K, V](),
+		store:   index.NewLookup[*txState, K, V](index.DefaultRetained),
 	}
 }
 
@@ -192,7 +258,8 @@ func (l *LookupIndex[K, E, V]) stageDelete(tx Tx, key K) {
 // Get returns the primary keys of entries whose indexed field matches any of the
 // provided values, merging committed index state with any per-tx delta staged against
 // snap. Pass a nil snap to read committed state only. Get includes the keys of a commit
-// in flight, which can fail, so check each key against storage.
+// in flight, which can fail, so check each key against storage. The keys come in the
+// order of values, and the keys of a commit in flight come last.
 //
 // Get waits for the index to populate, or for ctx to end. It returns ErrIndexInvalid
 // if population failed. The caller owns the returned slice.
@@ -208,11 +275,12 @@ func (l *LookupIndex[K, E, V]) Get(
 // The filter sees read-your-own-writes: an indexed Retrieve inside a write tx that
 // created, updated, or deleted an entry observes those pending changes alongside
 // committed index state. A Retrieve against a DB used directly returns committed state
-// only.
+// only. A Retrieve that no other filter narrows, with no limit, cursor, or order,
+// returns the entries in the order of values.
 //
 // Filter blocks the Retrieve until the index has finished populating. If population
 // fails, the Filter falls back to a sequential scan, so queries continue to return
-// correct results at scan cost.
+// correct results at scan cost, in storage order instead of the order of values.
 func (l *LookupIndex[K, E, V]) Filter(values ...V) Filter[K, E] {
 	return indexFilter[K, E](l.store, holdsValue(l.extract), values)
 }
@@ -247,7 +315,7 @@ func NewSortedIndex[K Key, E Entry[K], V cmp.Ordered](
 	return &SortedIndex[K, E, V]{
 		name:    name,
 		extract: extract,
-		store:   index.NewSorted[*txState, K, V](key.Order[K]()),
+		store:   index.NewSorted[*txState, K, V](key.Order[K](), index.DefaultRetained),
 	}
 }
 
@@ -279,9 +347,9 @@ func (s *SortedIndex[K, E, V]) Get(
 }
 
 // Filter returns an exact-match Filter[K, E] matching entries whose indexed field is
-// any of values. Read-your-own-writes semantics match LookupIndex.Filter. Ordered
-// cursor iteration (SortedIndex.Ordered / OrderBy) is not covered; only equality
-// Filter.
+// any of values. Read-your-own-writes semantics and the order of the entries match
+// LookupIndex.Filter. Ordered cursor iteration (SortedIndex.Ordered / OrderBy) is not
+// covered; only equality Filter.
 //
 // Filter blocks the Retrieve until the index has finished populating and falls back to
 // a sequential scan when populate fails. See LookupIndex.Filter for the

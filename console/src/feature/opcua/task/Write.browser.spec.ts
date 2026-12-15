@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { Synnax, task } from "@synnaxlabs/client";
+import { opcua, type Synnax, type task } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
@@ -17,7 +17,7 @@ import type { z } from "zod";
 import { OPCUA } from "@/feature/opcua";
 import {
   createMember,
-  createOPCDevice,
+  createOPCServer,
   createScannedDevice,
   createVariableNode,
   dragNode,
@@ -25,6 +25,7 @@ import {
 import {
   answerNextCommand,
   awaitEditableForm,
+  clickFailedDeploy,
   createChannelReadOnlyClient,
   deployAndAwaitTask,
   preloadForms,
@@ -41,7 +42,7 @@ import {
 
 const client = createTestClient();
 
-preloadForms(OPCUA.Task.FORMS);
+await preloadForms(OPCUA.Task.FORMS);
 
 // The form renders read-only until the update grant lands, and a preview field renders
 // no input, so wait for it to become editable before querying fields.
@@ -95,8 +96,49 @@ describe("Write", () => {
     vi.restoreAllMocks();
   });
 
+  it("should deploy after a failed deploy that created command indexes", async () => {
+    const dev = await createOPCServer(client);
+    const ch = createWriteChannel();
+    const taken = await client.channels.create({
+      name: `${ch.nodeName}_cmd`,
+      dataType: "float32",
+      virtual: true,
+    });
+    const draft = await createDraft(client, createWriteConfig(dev.key, [ch]));
+    const { container } = await renderWrite({ client, taskKey: draft.key });
+    await screen.findByText(new RegExp(ch.nodeName));
+    await clickFailedDeploy(container);
+    await client.channels.delete(taken.key);
+    const { config } = await deployAndAwaitTask(
+      client,
+      container,
+      draft.key,
+      OPCUA.Task.WRITE_SCHEMAS,
+    );
+    expect(config.channels[0].cmdChannel).not.toBe(0);
+  });
+
+  it("should deploy after a failed bindings write", async () => {
+    const dev = await createOPCServer(client);
+    const ch = createWriteChannel();
+    const draft = await createDraft(client, createWriteConfig(dev.key, [ch]));
+    const { container } = await renderWrite({ client, taskKey: draft.key });
+    await screen.findByText(new RegExp(ch.nodeName));
+    vi.spyOn(client.opcua.servers, "dispatch").mockRejectedValueOnce(
+      new Error("dispatch failed"),
+    );
+    await clickFailedDeploy(container);
+    const { config } = await deployAndAwaitTask(
+      client,
+      container,
+      draft.key,
+      OPCUA.Task.WRITE_SCHEMAS,
+    );
+    expect(config.channels[0].cmdChannel).not.toBe(0);
+  });
+
   it("should create command and index channels on deploy", async () => {
-    const dev = await createOPCDevice(client);
+    const dev = await createOPCServer(client);
     const chA = createWriteChannel();
     const chB = createWriteChannel();
     const draft = await createDraft(client, createWriteConfig(dev.key, [chA, chB]));
@@ -115,13 +157,10 @@ describe("Write", () => {
     expect(config.channels).toHaveLength(2);
     config.channels.forEach(({ cmdChannel }) => expect(cmdChannel).not.toBe(0));
 
-    const updated = await client.devices.retrieve({
-      key: dev.key,
-      schemas: OPCUA.Device.SCHEMAS,
-    });
-    expect(updated.properties.write.channels[chA.nodeId]).toBe(
-      config.channels[0].cmdChannel,
-    );
+    const { bindings } = await OPCUA.Device.retrieveTarget(client, dev.key);
+    expect(
+      OPCUA.Device.commandChannel(bindings, { nodeId: chA.nodeId, cmdChannel: 0 }),
+    ).toBe(config.channels[0].cmdChannel);
 
     const cmd = await client.channels.retrieve(config.channels[0].cmdChannel);
     expect(cmd.name).toBe(`${chA.nodeName}_cmd`);
@@ -132,7 +171,7 @@ describe("Write", () => {
   });
 
   it("should bind a new entry to the channel the device already maps", async () => {
-    const dev = await createOPCDevice(client);
+    const dev = await createOPCServer(client);
     const ch = createWriteChannel();
     const firstDraft = await createDraft(client, createWriteConfig(dev.key, [ch]));
     const first = await renderWrite({ client, taskKey: firstDraft.key });
@@ -157,7 +196,7 @@ describe("Write", () => {
   });
 
   it("should reuse existing command channels when redeploying", async () => {
-    const dev = await createOPCDevice(client);
+    const dev = await createOPCServer(client);
     const ch = createWriteChannel();
     const draft = await createDraft(client, createWriteConfig(dev.key, [ch]));
     const first = await renderWrite({ client, taskKey: draft.key });
@@ -168,10 +207,7 @@ describe("Write", () => {
       draft.key,
       OPCUA.Task.WRITE_SCHEMAS,
     );
-    const afterFirst = await client.devices.retrieve({
-      key: dev.key,
-      schemas: OPCUA.Device.SCHEMAS,
-    });
+    const { bindings: afterFirst } = await OPCUA.Device.retrieveTarget(client, dev.key);
     await reportTaskStopped(client, deployed.payload);
     first.unmount();
 
@@ -185,19 +221,17 @@ describe("Write", () => {
       draft.key,
       OPCUA.Task.WRITE_SCHEMAS,
     );
-    const afterSecond = await client.devices.retrieve({
-      key: dev.key,
-      schemas: OPCUA.Device.SCHEMAS,
-    });
-    expect(afterSecond.properties.write.channels).toEqual(
-      afterFirst.properties.write.channels,
+    const { bindings: afterSecond } = await OPCUA.Device.retrieveTarget(
+      client,
+      dev.key,
     );
+    expect(afterSecond.writes).toEqual(afterFirst.writes);
     const matches = await client.channels.retrieve([`${ch.nodeName}_cmd`]);
     expect(matches).toHaveLength(1);
   });
 
   it("should rename and remove a channel through the context menu", async () => {
-    const dev = await createOPCDevice(client);
+    const dev = await createOPCServer(client);
     const ch = createWriteChannel();
     const draft = await createDraft(client, createWriteConfig(dev.key, [ch]));
     await renderWrite({ client, taskKey: draft.key });
@@ -212,13 +246,13 @@ describe("Write", () => {
   });
 
   it("should withhold rename from a subject who cannot update channels", async () => {
-    const dev = await createOPCDevice(client);
+    const dev = await createOPCServer(client);
     const ch = createWriteChannel();
     const draft = await createDraft(client, createWriteConfig(dev.key, [ch]));
     await renderWrite({
       client,
       taskKey: draft.key,
-      as: await createChannelReadOnlyClient(client),
+      as: await createChannelReadOnlyClient(client, [opcua.server.TYPE_RESOURCE_ID]),
     });
     fireEvent.contextMenu(await screen.findByText(new RegExp(ch.nodeName)));
     // Remove is ungated, so its presence proves the menu resolved before the absence
@@ -229,7 +263,7 @@ describe("Write", () => {
 
   it("should skip the structure field rows of an imported CSV", async () => {
     const picker = interceptFilePicker();
-    const dev = await createOPCDevice(client);
+    const dev = await createOPCServer(client);
     const draft = await createDraft(client, createWriteConfig(dev.key, []));
     await renderWrite({ client, taskKey: draft.key });
     const valve = uniqueName("valve").replace(/_/g, "");

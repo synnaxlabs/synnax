@@ -24,11 +24,14 @@ import (
 	arctask "github.com/synnaxlabs/synnax/pkg/service/arc/task"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack"
+	ljdevice "github.com/synnaxlabs/synnax/pkg/service/labjack/device"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/ni"
+	nidevice "github.com/synnaxlabs/synnax/pkg/service/ni/device"
 	ontology "github.com/synnaxlabs/synnax/pkg/service/ontology/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/pagerduty"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
@@ -194,24 +197,30 @@ var _ = Describe("Migrations", func() {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return rackSvc.NewWriter(tx).Create(ctx, testRack)
 			})).To(Succeed())
+			devices := MustOpen(device.OpenService(ctx, device.ServiceConfig{
+				DB:     db,
+				Status: stat,
+			}))
 			targets := tasktestutil.NewTargets(tasktestutil.TargetsConfig{
-				DB: db,
-				Device: MustOpen(device.OpenService(ctx, device.ServiceConfig{
-					DB:     db,
-					Status: stat,
-					Rack:   rackSvc,
-				})),
+				DB:     db,
+				Device: devices,
 				Status: stat,
 				Rack:   testRack.Key,
 			})
 			Expect(targets.CreateDevice(ctx, "dev-ni")).To(Succeed())
 			Expect(targets.CreateDevice(ctx, "dev-lj")).To(Succeed())
+			groupSvc := MustOpen(group.OpenService(ctx, group.ServiceConfig{
+				DB:        db,
+				NameRules: channeltestutil.NameRules(),
+			}))
 			channelSvc := MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 				Channel: node.Channel,
 				TS:      node.Storage.TS,
+				Framer:  node.Framer,
 				DB:      db,
 				HostKey: node.Identity.HostKey,
 				Status:  stat,
+				Group:   groupSvc,
 			}))
 			keys := MustSucceed(channeltestutil.CreateVirtual(ctx, db, channelSvc, 4))
 			cmdKey, stateKey, tcKey, freqKey := keys[0], keys[1], keys[2], keys[3]
@@ -354,11 +363,36 @@ var _ = Describe("Migrations", func() {
 				Rack:   secrettestutil.CoreRack,
 			}))
 			at := MustOpen(arctask.OpenService(ctx, arctask.ServiceConfig{DB: db}))
-			lj := MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{DB: db}))
+			lj := MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{
+				DB:     db,
+				Status: stat,
+			}))
+			ljDev := ljdevice.Device{
+				Key:        device.TypedKey("dev-lj"),
+				Rack:       testRack.Key,
+				Name:       "dev-lj",
+				Serial:     470010001,
+				Connection: ljdevice.ConnectionUSB,
+				Model:      ljdevice.ModelT7,
+				Ports:      ljdevice.Ports{Variant: ljdevice.T7Ports{}},
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return lj.Devices.NewWriter(tx).Create(ctx, &ljDev)
+			})).To(Succeed())
 			niSvc := MustOpen(ni.OpenService(ctx, ni.ServiceConfig{
 				DB:     db,
 				Status: stat,
 			}))
+			niDev := nidevice.Device{
+				Key:          device.TypedKey("dev-ni"),
+				Rack:         testRack.Key,
+				Name:         "dev-ni",
+				ResourceName: "dev-ni",
+				Model:        "PXI-6255",
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return niSvc.Devices.NewWriter(tx).Create(ctx, &niDev)
+			})).To(Succeed())
 			configs := MustSucceed(config.NewRegistry(slices.Concat(
 				pd.Stores(), at.Stores(), lj.Stores(), niSvc.Stores(),
 			)...))
@@ -413,7 +447,8 @@ var _ = Describe("Migrations", func() {
 				Where(task.MatchNames("Stored LabJack Write Task")).
 				Entry(&migratedLJ).
 				Exec(ctx, db)).To(Succeed())
-			Expect(migratedLJ.Config).To(HaveKeyWithValue("device", "dev-lj"))
+			Expect(migratedLJ.Config).
+				To(HaveKeyWithValue("device", ljDev.Key.String()))
 			Expect(migratedLJ.Config).To(
 				HaveKeyWithValue("data_saving_disabled", false),
 			)
@@ -442,7 +477,7 @@ var _ = Describe("Migrations", func() {
 			Expect(niChannels).To(HaveLen(2))
 			tc, ok := niChannels[0].(map[string]any)
 			Expect(ok).To(BeTrue())
-			Expect(tc).To(HaveKeyWithValue("device", "dev-ni"))
+			Expect(tc).To(HaveKeyWithValue("device", niDev.Key.String()))
 			Expect(tc).To(HaveKeyWithValue("cjc", SatisfyAll(
 				HaveKeyWithValue("source", "const_val"),
 				HaveKeyWithValue("val", BeEquivalentTo(25.5)),
@@ -451,7 +486,7 @@ var _ = Describe("Migrations", func() {
 			Expect(tc).ToNot(HaveKey("cjc_val"))
 			freq, ok := niChannels[1].(map[string]any)
 			Expect(ok).To(BeTrue())
-			Expect(freq).To(HaveKeyWithValue("device", "dev-ni"))
+			Expect(freq).To(HaveKeyWithValue("device", niDev.Key.String()))
 			Expect(freq).To(HaveKeyWithValue("type", "ai_freq_voltage"))
 			Expect(freq).To(HaveKeyWithValue("disabled", true))
 

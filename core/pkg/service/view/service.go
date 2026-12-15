@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package view stores views: saved, named filters over a list of resources such as
+// ranges.
 package view
 
 import (
@@ -27,7 +29,7 @@ import (
 type ServiceConfig struct {
 	// DB is the underlying database that the service will use to store Views.
 	DB *gorp.DB
-	// Signals is used to publish signals when views are created, updated, or deleted.
+	// Signals publishes a signal when a view is created, updated, or deleted.
 	Signals *signals.Provider
 	alamos.Instrumentation
 }
@@ -44,7 +46,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("view.service")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	return v.Error()
 }
@@ -118,6 +120,9 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 
 // Actions returns the action batches that Writer attaches to its transactions.
 func (s *Service) Actions() *actions.State[Key, Action] { return s.state }
+
+// Idempotency returns the idempotency index of views.
+func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] { return s.table.Idempotency() }
 
 // NewRetrieve opens a new Retrieve query to fetch views from the database.
 func (s *Service) NewRetrieve() Retrieve {

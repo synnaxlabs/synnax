@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <chrono>
+
 #include "absl/log/log.h"
 
 #include "client/cpp/errors/errors.h"
@@ -14,26 +16,344 @@
 #include "x/cpp/thread/rt/rt.h"
 #include "x/cpp/thread/thread.h"
 
+#include "driver/common/common.h"
+#include "driver/journal/journal.h"
+#include "driver/outbox/outbox.h"
+#include "driver/rack/state.h"
+#include "driver/version/version.h"
 #include "rack.h"
 
 namespace driver::rack {
+namespace {
+/// @returns the text of err as a sentence. Some error texts end in a full stop.
+std::string sentence(const x::errors::Error &err) {
+    return err.data().ends_with('.') ? err.data() : err.data() + ".";
+}
+}
+
+x::errors::Error
+outbox_failure(const std::filesystem::path &dir, const x::errors::Error &err) {
+    const auto path = dir.string();
+    std::string fix;
+    if (err.matches(outbox::UNKNOWN_VERSION) || err.matches(journal::UNKNOWN_VERSION) ||
+        err.matches(journal::UNKNOWN_TYPE) || err.matches(journal::UNKNOWN_FLAG))
+        fix = "A newer Driver wrote it. Update the Driver, or move " + path +
+              " aside to discard the changes it holds for the Core.";
+    else if (
+        err.matches(outbox::CORRUPT) || err.matches(journal::CORRUPT) ||
+        err.matches(journal::UNKNOWN_MAGIC)
+    )
+        fix = "Its files are damaged. Move " + path +
+              " aside to discard the changes it holds for the Core.";
+    else if (err.matches(x::fs::LOCKED))
+        fix = "Another Driver uses it. Stop the other Driver, or give each Driver its "
+              "own state directory.";
+    else
+        fix = "Make sure that the Driver can write to " + path +
+              " and that the disk has free space. On Linux, run 'sudo synnax-driver "
+              "install' to update the service.";
+    return {
+        err,
+        "The Driver cannot open its outbox in " + path + ": " + sentence(err) + " " +
+            fix + " Then restart the Driver."
+    };
+}
+
+status::Health
+keys_warning(const std::filesystem::path &path, const x::errors::Error &err) {
+    return {
+        .variant = synnax::status::VARIANT_WARNING,
+        .message = KEYS_WARNING_MSG,
+        .description = "The Driver cannot use the status keys file " + path.string() +
+                       ": " + sentence(err) +
+                       " Arc tasks still start. A status.set node can output no key "
+                       "until the Core takes its set. The next save replaces the "
+                       "file, and moves a damaged file to " +
+                       arc::status::damaged_path(path).string() + ".",
+    };
+}
+
+namespace {
+void raise_keys_warning(
+    const Config &cfg,
+    const std::filesystem::path &path,
+    const x::errors::Error &err
+) {
+    auto health = keys_warning(path, err);
+    LOG(WARNING) << health.message << ". " << health.description;
+    cfg.keys_alert->raise(std::move(health));
+}
+}
+
+status::Health outbox_stuck(
+    const std::filesystem::path &dir,
+    const x::telem::TimeSpan &stuck_after,
+    const x::errors::Error &err
+) {
+    return {
+        .variant = synnax::status::VARIANT_WARNING,
+        .message = OUTBOX_STUCK_MSG,
+        .description =
+            "The Core has not taken the first Arc status set or range change for " +
+            stuck_after.to_string() + ": " + sentence(err) +
+            " Check that the Driver can reach the Core and that the Core "
+            "is running. The Driver keeps them in " +
+            dir.string() + " and sends them once the Core takes them.",
+    };
+}
+
+status::Health
+spool_failure(const std::filesystem::path &dir, const x::errors::Error &err) {
+    const auto path = dir.string();
+    std::string fix;
+    if (err.matches(x::fs::LOCKED))
+        fix = "Another Driver uses it. Stop the other Driver, or give each Driver its "
+              "own state directory.";
+    else if (err.matches(spool::INVALID_CONFIG))
+        fix = "Fix the spool settings of the Driver.";
+    else
+        fix = "Make sure that the Driver can write to " + path +
+              " and that the disk has free space. On Linux, run 'sudo synnax-driver "
+              "install' to update the service.";
+    return {
+        .variant = synnax::status::VARIANT_WARNING,
+        .message = SPOOL_FAILURE_MSG,
+        .description = "The Driver cannot open its spool in " + path + ": " +
+                       sentence(err) +
+                       " Until it opens, tasks drop the frames that the Core cannot "
+                       "take during an outage. " +
+                       fix + " Then restart the Driver.",
+    };
+}
+
+status::Health spool_lost(
+    const std::filesystem::path &dir,
+    const spool::Losses &lost,
+    const std::vector<spool::BadSegment> &bad,
+    const std::uint64_t cut
+) {
+    std::string description;
+    if (lost.frames > 0)
+        description += "The Core refused " + std::to_string(lost.frames) +
+                       " spooled frames, most often because it had stored data at "
+                       "their times.";
+    if (lost.segments > 0)
+        description += std::string(description.empty() ? "" : " ") +
+                       "The Driver deleted " + std::to_string(lost.segments) +
+                       " spool segments of another cluster.";
+    if (!bad.empty()) {
+        description += std::string(description.empty() ? "" : " ") +
+                       "The Driver kept the segments that failed their checks in " +
+                       dir.string() + ":";
+        for (const auto &segment: bad)
+            description += " " + segment.path.filename().string() + ": " +
+                           sentence(segment.cause);
+    }
+    if (cut > 0)
+        description += std::string(description.empty() ? "" : " ") +
+                       spool_cut(dir, cut).description;
+    return {
+        .variant = synnax::status::VARIANT_WARNING,
+        .message = bad.empty()
+                     ? "Dropped spooled frames"
+                     : "Set aside " + std::to_string(bad.size()) + " spool segments",
+        .description = description,
+    };
+}
+
+status::Health spool_cut(const std::filesystem::path &dir, const std::uint64_t bytes) {
+    return {
+        .variant = synnax::status::VARIANT_WARNING,
+        .message = "Lost damaged spool data",
+        .description = "A crash or a power loss damaged " + std::to_string(bytes) +
+                       " bytes at the end of spool segments in " + dir.string() +
+                       ". The Driver cut them, so the frames in them do not reach the "
+                       "Core.",
+    };
+}
+
+std::shared_ptr<spool::Spool> open_spool(const Config &cfg) {
+    const auto data = cfg.state_dir / DATA_DIR;
+    auto spool_cfg = cfg.spool;
+    spool_cfg.dir = data / SPOOL_DIR;
+    auto [spool, err] =
+        [&]() -> std::pair<std::unique_ptr<spool::Spool>, x::errors::Error> {
+        std::error_code ec;
+        std::filesystem::create_directories(data, ec);
+        if (ec)
+            return {
+                nullptr,
+                x::errors::Error(
+                    STATE_ERROR,
+                    "failed to create " + data.string() + ": " + ec.message()
+                )
+            };
+        auto [hook, hook_err] = state::owner_hook(data);
+        if (hook_err) return {nullptr, hook_err};
+        // The spool runs the hook only on its files, so the directory gets it here.
+        const bool created = std::filesystem::create_directory(spool_cfg.dir, ec);
+        if (ec)
+            return {
+                nullptr,
+                x::errors::Error(
+                    STATE_ERROR,
+                    "failed to create " + spool_cfg.dir.string() + ": " + ec.message()
+                )
+            };
+        if (created)
+            if (auto c_err = hook(spool_cfg.dir)) return {nullptr, c_err};
+        spool_cfg.on_create = std::move(hook);
+        return spool::Spool::open(spool_cfg);
+    }();
+    if (!err) {
+        if (const auto bytes = spool->cut(); bytes > 0) {
+            auto health = spool_cut(spool_cfg.dir, bytes);
+            LOG(WARNING) << health.message << ". " << health.description;
+            cfg.spool_alert->raise(std::move(health));
+        }
+        return std::move(spool);
+    }
+    auto health = spool_failure(spool_cfg.dir, err);
+    LOG(ERROR) << health.message << ". " << health.description;
+    cfg.spool_alert->raise(std::move(health));
+    return nullptr;
+}
+
+status::Health
+outbox_write_failed(const std::filesystem::path &dir, const x::errors::Error &err) {
+    return {
+        .variant = synnax::status::VARIANT_WARNING,
+        .message = OUTBOX_WRITE_MSG,
+        .description =
+            "The Driver cannot write Arc status sets or range changes to its outbox "
+            "in " +
+            dir.string() + ": " + sentence(err) +
+            " It keeps them in memory and sends them once the Core takes them, but "
+            "loses them if the Driver stops first. Check that the disk has free space "
+            "and has no faults.",
+    };
+}
+
+std::unique_ptr<outbox::Outbox>
+open_outbox(Config &cfg, const std::shared_ptr<synnax::Synnax> &client) {
+    const auto data = cfg.state_dir / DATA_DIR;
+    const auto keys_path = data / arc::status::KEYS_FILE;
+    auto outbox_cfg = cfg.outbox;
+    outbox_cfg.dir = data / OUTBOX_DIR;
+    outbox_cfg.statuses = client->statuses;
+    outbox_cfg.ranges = client->ranges;
+    outbox_cfg.on_stuck =
+        [alert = cfg.outbox_alert,
+         dir = outbox_cfg.dir,
+         after = outbox_cfg.stuck_after](const x::errors::Error &err) {
+            if (!err) {
+                alert->clear();
+                return;
+            }
+            auto health = outbox_stuck(dir, after, err);
+            LOG(WARNING) << health.message << ". " << health.description;
+            alert->raise(std::move(health));
+        };
+    outbox_cfg.on_write_fault = [alert = cfg.outbox_write_alert,
+                                 dir = outbox_cfg.dir](const x::errors::Error &err) {
+        if (!err) {
+            alert->clear();
+            return;
+        }
+        alert->raise(outbox_write_failed(dir, err));
+    };
+    // The outbox serves only Arc status sets and range calls, so the rack runs
+    // without it.
+    auto [outbox, outbox_err] =
+        [&]() -> std::pair<std::unique_ptr<outbox::Outbox>, x::errors::Error> {
+        std::error_code ec;
+        std::filesystem::create_directories(data, ec);
+        if (ec)
+            return {
+                nullptr,
+                x::errors::Error(
+                    STATE_ERROR,
+                    "failed to create " + data.string() + ": " + ec.message()
+                )
+            };
+        auto [hook, hook_err] = state::owner_hook(data);
+        if (hook_err) return {nullptr, hook_err};
+        outbox_cfg.on_create = std::move(hook);
+        // The keys load before the outbox opens, so a set that the outbox sends again
+        // after a restart records its key.
+        auto [keys, keys_err] = arc::status::Keys::open(
+            keys_path,
+            cfg.remote_info.cluster_key.to_string(),
+            cfg.status_keys,
+            outbox_cfg.on_create
+        );
+        cfg.status_keys_store = {keys, keys_err};
+        if (keys == nullptr) return outbox::Outbox::open(outbox_cfg);
+        // Raised before the outbox opens, so the first saved key clears it.
+        if (keys_err) raise_keys_warning(cfg, keys_path, keys_err);
+        cfg.status_keys_store.second = x::errors::NIL;
+        outbox_cfg.on_resolved = [keys, alert = cfg.keys_alert](
+                                     const std::string &key_or_name,
+                                     const std::string &key
+                                 ) {
+            const auto err = keys->set(key_or_name, key);
+            if (!err) {
+                alert->clear();
+                return x::errors::NIL;
+            }
+            return x::errors::Error(
+                err,
+                "The Core took the set, but the Driver cannot save the key of \"" +
+                    key_or_name + "\": " + err.data()
+            );
+        };
+        return outbox::Outbox::open(outbox_cfg);
+    }();
+    if (outbox_err) {
+        cfg.outbox_err = outbox_failure(outbox_cfg.dir, outbox_err);
+        LOG(ERROR) << OUTBOX_FAILURE_MSG << ". " << cfg.outbox_err.data();
+        // Another Driver can hold the outbox, so the keys file next to it stays as it
+        // is.
+        cfg.status_keys_store = {nullptr, cfg.outbox_err};
+    } else if (auto &[keys, keys_err] = cfg.status_keys_store; keys == nullptr) {
+        keys_err = arc::status::keys_failure(keys_path, keys_err);
+        LOG(ERROR) << "[rack] " << keys_err.data();
+    } else if (const auto err = keys->remove_temps()) {
+        raise_keys_warning(cfg, keys_path, err);
+    }
+    return std::move(outbox);
+}
+
 bool Rack::should_exit(
     const x::errors::Error &err,
     const std::function<void()> &on_shutdown,
-    const bool reconnecting
+    const bool reconnecting,
+    const bool expired
 ) {
     if (!err) return false;
-    if (reconnecting && synnax::errors::is_unreachable(err)) {
-        if (this->breaker.wait_unlimited(err)) return false;
-    } else if (
-        synnax::errors::is_temporarily_unavailable(err) && this->breaker.wait(err)
-    )
-        return false;
+    if (!expired && waits_out(err, reconnecting)) {
+        if (reconnecting) this->warn_while_waiting(err);
+        if (reconnecting ? this->breaker.wait_unlimited(err) : this->breaker.wait(err))
+            return false;
+    }
     // A stop came first, so the error did not stop the rack.
     if (!this->breaker.running()) return true;
     this->run_err = err;
     if (on_shutdown) on_shutdown();
     return true;
+}
+
+void Rack::warn_while_waiting(const x::errors::Error &err) {
+    this->task_manager->set_rack_warning(
+        this->wait_warning.failed(err, x::telem::Timestamp::now())
+    );
+}
+
+void Rack::reached_core() {
+    this->breaker.reset();
+    this->task_manager->set_rack_warning(
+        this->wait_warning.reached(x::telem::Timestamp::now())
+    );
 }
 
 Rack::~Rack() {
@@ -49,17 +369,66 @@ void Rack::run(x::args::Parser &args, const std::function<void()> &on_shutdown) 
     x::thread::set_name("rack");
     LOG(INFO) << x::thread::rt::capabilities();
     Config cfg;
+    const auto started = std::chrono::steady_clock::now();
     while (true) {
         auto [loaded, err] = Config::load(args, this->breaker);
         if (!err) {
             cfg = std::move(loaded);
             break;
         }
-        if (this->should_exit(err, on_shutdown)) return;
+        // A failed load returns the settings it read before it failed, so the timeout
+        // comes from them, or is the default.
+        const auto timeout = loaded.retry.startup_timeout;
+        const bool expired = timeout != x::telem::TimeSpan::ZERO() &&
+                             std::chrono::steady_clock::now() - started >=
+                                 timeout.chrono();
+        if (this->should_exit(err, on_shutdown, false, expired)) return;
     }
     VLOG(1) << "loaded config. starting task manager";
     const auto rt_manager = std::make_shared<x::thread::rt::Manager>();
     const auto client = cfg.new_client();
+    auto outbox = open_outbox(cfg, client);
+    // A Driver that logs in with a password has no key to renew.
+    std::shared_ptr<key::Renewer> renewer;
+    if (!cfg.connection.api_key.empty()) {
+        key::Save save;
+        if (cfg.api_key_persisted)
+            save = [&args, conn = cfg.connection](const std::string &token) mutable {
+                conn.api_key = token;
+                return Config::save_api_key(args, conn);
+            };
+        renewer = std::make_shared<key::Renewer>(
+            cfg.key_renewal,
+            client,
+            std::move(save),
+            cfg.api_key_alert
+        );
+    }
+    x::defer::defer stop_renewer([renewer] {
+        if (renewer != nullptr) renewer->stop();
+    });
+    const auto spool = open_spool(cfg);
+    // Destroyed after the task manager closes, which stops the forwarders that spool.
+    std::unique_ptr<spool::Drainer> drainer;
+    // A Core that this Driver cannot work with could refuse frames that the matching
+    // Driver would deliver, so the spool waits for that Driver.
+    if (spool != nullptr && !cfg.incompatible_core_version)
+        drainer = std::make_unique<spool::Drainer>(spool::DrainerConfig{
+            .spool = spool,
+            .client = client,
+            .cluster = cfg.remote_info.cluster_key,
+            .commit_bytes = cfg.spool_commit_size,
+            .on_loss = [alert = cfg.spool_alert,
+                        spool,
+                        dir = cfg.state_dir / DATA_DIR / SPOOL_DIR](
+                           const spool::Losses &lost,
+                           const std::vector<spool::BadSegment> &bad
+                       ) {
+                auto health = spool_lost(dir, lost, bad, spool->cut());
+                LOG(WARNING) << health.message << ". " << health.description;
+                alert->raise(std::move(health));
+            },
+        });
     {
         std::lock_guard lock{this->mu};
         // A stop that came first sees no task manager, so none starts.
@@ -70,18 +439,30 @@ void Rack::run(x::args::Parser &args, const std::function<void()> &on_shutdown) 
             cfg.rack,
             client,
             cfg.new_factory(client, rt_manager),
-            cfg.manager
+            std::pair<std::shared_ptr<outbox::Outbox>, x::errors::Error>{
+                std::move(outbox),
+                cfg.outbox_err
+            },
+            cfg.manager,
+            cfg.outage,
+            spool,
+            spool::Header{
+                .cluster = cfg.remote_info.cluster_key,
+                .rack = cfg.rack.key,
+                .version = driver::version::get(),
+            }
         );
     }
+    this->wait_warning = WaitWarning(cfg.manager.core_warning_delay);
     // A run that lost the Core leaves its tasks running for the next run.
     x::defer::defer close([this] { this->task_manager->close(); });
     while (true) {
-        const auto err = this->task_manager->run([this]() { this->breaker.reset(); });
+        const auto err = this->task_manager->run([this]() { this->reached_core(); });
         if (this->should_exit(err, on_shutdown, true) || !this->breaker.running())
             return;
         // The factories hold the Core version and cluster from startup, so a new one
         // needs a new Driver process. No run starts before a check passes.
-        while (const auto check_err = cfg.check_core()) {
+        while (const auto check_err = cfg.check_core(*client)) {
             if (check_err.matches(CORE_CHANGED))
                 LOG(ERROR) << "Core changed cluster or version, restarting: "
                            << check_err.data();

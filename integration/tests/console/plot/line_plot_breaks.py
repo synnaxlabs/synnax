@@ -39,7 +39,7 @@ class LinePlotBreaks(ConsoleCase):
         self.client.channels.create(
             name=self.data_name, data_type=sy.DataType.FLOAT32, index=index.key
         )
-        first = sy.TimeStamp.now() - RANGE_GAP * 3
+        first = sy.Timestamp.now() - RANGE_GAP * 3
         starts = [first, first + RANGE_GAP]
         self.ranges = []
         for i, start in enumerate(starts):
@@ -58,7 +58,7 @@ class LinePlotBreaks(ConsoleCase):
         finally:
             super().teardown()
 
-    def _write_minute(self, start: sy.TimeStamp) -> None:
+    def _write_minute(self, start: sy.Timestamp) -> None:
         """Write a minute of samples from start."""
         count = 60
         end = start + RANGE_LENGTH

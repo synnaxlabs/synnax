@@ -13,8 +13,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 )
 
-// Retrieve is used to retrieve User records from the database using a
-// builder pattern for constructing queries.
+// Retrieve is a query builder that retrieves Users from the database.
 type Retrieve struct {
 	gorp    gorp.Retrieve[Key, User]
 	indexes indexes

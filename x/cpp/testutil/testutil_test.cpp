@@ -9,19 +9,33 @@
 
 #include <atomic>
 #include <cstdint>
+#include <thread>
 #include <vector>
 
+#include "gtest/gtest-spi.h"
 #include "gtest/gtest.h"
 
+#include "x/cpp/defer/defer.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/testutil/testutil.h"
 
 namespace x::testutil {
+constexpr std::chrono::milliseconds SHORT{10};
+constexpr std::chrono::milliseconds TICK{1};
+constexpr std::chrono::milliseconds LONG = std::chrono::minutes(1);
+
+int one() {
+    return 1;
+}
+
 class XTestTest : public ::testing::Test {
 protected:
     std::atomic<int> counter{0};
 
     void inc_counter() { ++this->counter; }
+
+    /// @brief counts a poll and returns the count so far.
+    int poll() { return ++this->counter; }
 
     void SetUp() override { this->counter = 0; }
 };
@@ -35,105 +49,82 @@ TEST(Bytes, ReturnsTheBytesOfText) {
     );
 }
 
-/// @brief it should eventually reach an equal value across threads.
+/// @brief it should poll until the value is equal, then stop.
 TEST_F(XTestTest, TestEventuallyEQ) {
-    std::thread t([this] {
-        for (int i = 0; i < 5; i++) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(1));
-            inc_counter();
-        }
-    });
-    ASSERT_EVENTUALLY_EQ(counter.load(), 5);
-    t.join();
+    ASSERT_EVENTUALLY_EQ(poll(), 3);
+    ASSERT_EQ(counter, 3);
 }
 
-/// @brief it should eventually reach a greater-than-or-equal value.
+/// @brief it should poll until the value is greater than or equal, then stop.
 TEST_F(XTestTest, TestEventuallyGE) {
-    std::thread t([this] {
-        for (int i = 0; i < 10; i++) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(1));
-            inc_counter();
-        }
-    });
-    ASSERT_EVENTUALLY_GE(counter.load(), 5);
-    t.join();
+    ASSERT_EVENTUALLY_GE(poll(), 3);
+    ASSERT_EQ(counter, 3);
 }
 
-/// @brief it should eventually reach a less-than-or-equal value.
+/// @brief it should poll until the value is less than or equal, then stop.
 TEST_F(XTestTest, TestEventuallyLE) {
-    counter = 10;
-    std::thread t([this] {
-        for (int i = 0; i < 5; i++) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(1));
-            --this->counter;
-        }
-    });
-    ASSERT_EVENTUALLY_LE(counter.load(), 5);
-    t.join();
+    ASSERT_EVENTUALLY_LE(10 - poll(), 7);
+    ASSERT_EQ(counter, 3);
 }
 
-/// @brief it should eventually reach an equal value with custom timeout.
+/// @brief it should poll until the error is nil, then stop.
+TEST_F(XTestTest, TestEventuallyNIL) {
+    ASSERT_EVENTUALLY_NIL(poll() == 3 ? errors::NIL : errors::VALIDATION);
+    ASSERT_EQ(counter, 3);
+}
+
+/// @brief it should poll until the condition is true, then stop.
+TEST_F(XTestTest, TestEventuallyTrue) {
+    ASSERT_EVENTUALLY_TRUE(poll() == 3);
+    ASSERT_EQ(counter, 3);
+}
+
+/// @brief it should poll until the condition is false, then stop.
+TEST_F(XTestTest, TestEventuallyFalse) {
+    ASSERT_EVENTUALLY_FALSE(poll() < 3);
+    ASSERT_EQ(counter, 3);
+}
+
+/// @brief it should poll until the value is equal with a custom timeout.
 TEST_F(XTestTest, TestEventuallyEQWithCustomTimeout) {
-    std::thread t([this] {
-        std::this_thread::sleep_for(std::chrono::milliseconds(150));
-        counter = 5;
-    });
-
-    ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
-        counter.load(),
-        5,
-        std::chrono::milliseconds(200),
-        std::chrono::milliseconds(10)
-    );
-    t.join();
+    ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(poll(), 3, LONG, TICK);
+    ASSERT_EQ(counter, 3);
 }
 
-/// @brief it should eventually reach a greater-than-or-equal value with custom timeout.
+/// @brief it should poll until the value is greater than or equal with a custom
+/// timeout.
 TEST_F(XTestTest, TestEventuallyGEWithCustomTimeout) {
-    std::thread t([this] {
-        std::this_thread::sleep_for(std::chrono::milliseconds(150));
-        counter = 10;
-    });
-
-    ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(
-        counter.load(),
-        5,
-        std::chrono::milliseconds(200),
-        std::chrono::milliseconds(10)
-    );
-    t.join();
+    ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(poll(), 3, LONG, TICK);
+    ASSERT_EQ(counter, 3);
 }
 
-/// @brief it should eventually reach a less-than-or-equal value with custom timeout.
+/// @brief it should poll until the value is less than or equal with a custom
+/// timeout.
 TEST_F(XTestTest, TestEventuallyLEWithCustomTimeout) {
-    counter = 10;
-    std::thread t([this] {
-        std::this_thread::sleep_for(std::chrono::milliseconds(150));
-        counter = 3;
-    });
-
-    ASSERT_EVENTUALLY_LE_WITH_TIMEOUT(
-        counter.load(),
-        5,
-        std::chrono::milliseconds(200),
-        std::chrono::milliseconds(10)
-    );
-    t.join();
+    ASSERT_EVENTUALLY_LE_WITH_TIMEOUT(10 - poll(), 7, LONG, TICK);
+    ASSERT_EQ(counter, 3);
 }
 
-/// @brief it should eventually return a nil error with custom timeout.
+/// @brief it should poll until the error is nil with a custom timeout.
 TEST_F(XTestTest, TestEventuallyNILWithCustomTimeout) {
-    std::thread t([this] {
-        std::this_thread::sleep_for(std::chrono::milliseconds(150));
-        counter = 1;
-    });
-
     ASSERT_EVENTUALLY_NIL_WITH_TIMEOUT(
-        counter.load() == 1 ? errors::NIL : errors::VALIDATION,
-        std::chrono::milliseconds(200),
-        std::chrono::milliseconds(10)
+        poll() == 3 ? errors::NIL : errors::VALIDATION,
+        LONG,
+        TICK
     );
-    t.join();
+    ASSERT_EQ(counter, 3);
+}
+
+/// @brief it should poll until the condition is true with a custom timeout.
+TEST_F(XTestTest, TestEventuallyTrueWithCustomTimeout) {
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(poll() == 3, LONG, TICK);
+    ASSERT_EQ(counter, 3);
+}
+
+/// @brief it should poll until the condition is false with a custom timeout.
+TEST_F(XTestTest, TestEventuallyFalseWithCustomTimeout) {
+    ASSERT_EVENTUALLY_FALSE_WITH_TIMEOUT(poll() < 3, LONG, TICK);
+    ASSERT_EQ(counter, 3);
 }
 
 /// @brief it should unwrap successful results with ASSERT_NIL_P.
@@ -144,56 +135,173 @@ TEST_F(XTestTest, TestMustSucceedSuccess) {
     EXPECT_EQ(ASSERT_NIL_P(successful_op()), 42);
 }
 
-/// @brief it should eventually become true.
-TEST_F(XTestTest, TestEventuallyTrue) {
-    std::atomic<bool> flag{false};
-    std::thread t([&flag] {
-        std::this_thread::sleep_for(std::chrono::milliseconds(50));
-        flag = true;
-    });
-    ASSERT_EVENTUALLY_TRUE(flag.load());
-    t.join();
-}
-
-/// @brief it should eventually become false.
-TEST_F(XTestTest, TestEventuallyFalse) {
-    std::atomic<bool> flag{true};
-    std::thread t([&flag] {
-        std::this_thread::sleep_for(std::chrono::milliseconds(50));
-        flag = false;
-    });
-    ASSERT_EVENTUALLY_FALSE(flag.load());
-    t.join();
-}
-
-/// @brief it should eventually become true with custom timeout.
-TEST_F(XTestTest, TestEventuallyTrueWithCustomTimeout) {
-    std::atomic<bool> flag{false};
-    std::thread t([&flag] {
-        std::this_thread::sleep_for(std::chrono::milliseconds(150));
-        flag = true;
-    });
-    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
-        flag.load(),
-        std::chrono::milliseconds(200),
-        std::chrono::milliseconds(10)
+/// @brief it should end the test before the next line after a timed-out
+/// ASSERT_EVENTUALLY_TRUE.
+TEST(Eventually, AssertEndsTestOnTimeout) {
+    static bool next_line_ran = false;
+    EXPECT_FATAL_FAILURE(
+        {
+            ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(false, SHORT, TICK);
+            next_line_ran = true;
+        },
+        "EVENTUALLY_TRUE timed out after 10ms"
     );
-    t.join();
+    ASSERT_FALSE(next_line_ran);
 }
 
-/// @brief it should eventually become false with custom timeout.
-TEST_F(XTestTest, TestEventuallyFalseWithCustomTimeout) {
-    std::atomic<bool> flag{true};
-    std::thread t([&flag] {
-        std::this_thread::sleep_for(std::chrono::milliseconds(150));
-        flag = false;
-    });
-    ASSERT_EVENTUALLY_FALSE_WITH_TIMEOUT(
-        flag.load(),
-        std::chrono::milliseconds(200),
-        std::chrono::milliseconds(10)
+/// @brief it should run deferred cleanup of a running thread after a timed-out
+/// ASSERT_EVENTUALLY_TRUE, so the test fails without std::terminate.
+TEST(Eventually, AssertTimeoutRunsDeferredCleanup) {
+    static std::atomic<bool> running{true};
+    static bool joined = false;
+    EXPECT_FATAL_FAILURE(
+        {
+            std::thread t([] {
+                while (running)
+                    std::this_thread::sleep_for(TICK);
+            });
+            x::defer::defer join([&t] {
+                running = false;
+                t.join();
+                joined = true;
+            });
+            ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(false, SHORT, TICK);
+        },
+        "EVENTUALLY_TRUE timed out after 10ms"
     );
-    t.join();
+    ASSERT_TRUE(joined);
+}
+
+/// @brief it should let the test go on after a timed-out EXPECT_EVENTUALLY_TRUE.
+TEST(Eventually, ExpectContinuesTestOnTimeout) {
+    static bool next_line_ran = false;
+    EXPECT_NONFATAL_FAILURE(
+        {
+            EXPECT_EVENTUALLY_TRUE_WITH_TIMEOUT(false, SHORT, TICK);
+            next_line_ran = true;
+        },
+        "EVENTUALLY_TRUE timed out after 10ms"
+    );
+    ASSERT_TRUE(next_line_ran);
+}
+
+/// @brief it should wait DEFAULT_TIMEOUT in the forms that take no timeout.
+TEST(Eventually, DefaultFormWaitsDefaultTimeout) {
+    EXPECT_NONFATAL_FAILURE(
+        EXPECT_EVENTUALLY_TRUE(false),
+        "TRUE timed out after 1000ms"
+    );
+}
+
+/// @brief it should fail the EQ_WITH_TIMEOUT forms when the value never matches.
+TEST(Eventually, EQFailsOnTimeout) {
+    EXPECT_FATAL_FAILURE(
+        ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(1, 2, SHORT, TICK),
+        "EQ timed out after 10ms"
+    );
+    EXPECT_NONFATAL_FAILURE(
+        EXPECT_EVENTUALLY_EQ_WITH_TIMEOUT(1, 2, SHORT, TICK),
+        "EQ timed out after 10ms"
+    );
+}
+
+/// @brief it should fail the LE_WITH_TIMEOUT forms when the value stays greater.
+TEST(Eventually, LEFailsOnTimeout) {
+    EXPECT_FATAL_FAILURE(
+        ASSERT_EVENTUALLY_LE_WITH_TIMEOUT(2, 1, SHORT, TICK),
+        "LE timed out after 10ms"
+    );
+    EXPECT_NONFATAL_FAILURE(
+        EXPECT_EVENTUALLY_LE_WITH_TIMEOUT(2, 1, SHORT, TICK),
+        "LE timed out after 10ms"
+    );
+}
+
+/// @brief it should fail the GE_WITH_TIMEOUT forms when the value stays less.
+TEST(Eventually, GEFailsOnTimeout) {
+    EXPECT_FATAL_FAILURE(
+        ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(1, 2, SHORT, TICK),
+        "GE timed out after 10ms"
+    );
+    EXPECT_NONFATAL_FAILURE(
+        EXPECT_EVENTUALLY_GE_WITH_TIMEOUT(1, 2, SHORT, TICK),
+        "GE timed out after 10ms"
+    );
+}
+
+/// @brief it should fail the EQ_F_WITH_TIMEOUT forms when the function never returns
+/// the value.
+TEST(Eventually, EQFFailsOnTimeout) {
+    EXPECT_FATAL_FAILURE(
+        ASSERT_EVENTUALLY_EQ_F_WITH_TIMEOUT(one, 2, SHORT, TICK),
+        "EQ timed out after 10ms"
+    );
+    EXPECT_NONFATAL_FAILURE(
+        EXPECT_EVENTUALLY_EQ_F_WITH_TIMEOUT(one, 2, SHORT, TICK),
+        "EQ timed out after 10ms"
+    );
+}
+
+/// @brief it should fail the LE_F_WITH_TIMEOUT forms when the function return stays
+/// greater.
+TEST(Eventually, LEFFailsOnTimeout) {
+    EXPECT_FATAL_FAILURE(
+        ASSERT_EVENTUALLY_LE_F_WITH_TIMEOUT(one, 0, SHORT, TICK),
+        "LE timed out after 10ms"
+    );
+    EXPECT_NONFATAL_FAILURE(
+        EXPECT_EVENTUALLY_LE_F_WITH_TIMEOUT(one, 0, SHORT, TICK),
+        "LE timed out after 10ms"
+    );
+}
+
+/// @brief it should fail the GE_F_WITH_TIMEOUT forms when the function return stays
+/// less.
+TEST(Eventually, GEFFailsOnTimeout) {
+    EXPECT_FATAL_FAILURE(
+        ASSERT_EVENTUALLY_GE_F_WITH_TIMEOUT(one, 2, SHORT, TICK),
+        "GE timed out after 10ms"
+    );
+    EXPECT_NONFATAL_FAILURE(
+        EXPECT_EVENTUALLY_GE_F_WITH_TIMEOUT(one, 2, SHORT, TICK),
+        "GE timed out after 10ms"
+    );
+}
+
+/// @brief it should fail the NIL_WITH_TIMEOUT forms when the error stays set.
+TEST(Eventually, NILFailsOnTimeout) {
+    EXPECT_FATAL_FAILURE(
+        ASSERT_EVENTUALLY_NIL_WITH_TIMEOUT(errors::VALIDATION, SHORT, TICK),
+        "NIL timed out after 10ms"
+    );
+    EXPECT_NONFATAL_FAILURE(
+        EXPECT_EVENTUALLY_NIL_WITH_TIMEOUT(errors::VALIDATION, SHORT, TICK),
+        "NIL timed out after 10ms"
+    );
+}
+
+/// @brief it should fail the TRUE_WITH_TIMEOUT forms when the condition stays false.
+TEST(Eventually, TrueFailsOnTimeout) {
+    EXPECT_FATAL_FAILURE(
+        ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(false, SHORT, TICK),
+        "TRUE timed out after 10ms"
+    );
+    EXPECT_NONFATAL_FAILURE(
+        EXPECT_EVENTUALLY_TRUE_WITH_TIMEOUT(false, SHORT, TICK),
+        "TRUE timed out after 10ms"
+    );
+}
+
+/// @brief it should fail the FALSE_WITH_TIMEOUT forms when the condition stays true.
+TEST(Eventually, FalseFailsOnTimeout) {
+    EXPECT_FATAL_FAILURE(
+        ASSERT_EVENTUALLY_FALSE_WITH_TIMEOUT(true, SHORT, TICK),
+        "FALSE timed out after 10ms"
+    );
+    EXPECT_NONFATAL_FAILURE(
+        EXPECT_EVENTUALLY_FALSE_WITH_TIMEOUT(true, SHORT, TICK),
+        "FALSE timed out after 10ms"
+    );
 }
 
 /// @brief ASSERT_NIL should only evaluate its expression once.

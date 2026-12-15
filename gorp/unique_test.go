@@ -12,6 +12,7 @@ package gorp_test
 import (
 	"context"
 	"sync"
+	"testing"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -46,39 +47,39 @@ func (f uniqueFolder) GorpKey() string { return f.Key }
 
 const uniqueSpaceName = "namespace.item"
 
-func newItemIndex() *gorp.UniqueIndex[uint32, uniqueItem, uniqueSibling] {
+func newItemIndex() *gorp.UniqueIndex[uint32, *uniqueItem, uniqueSibling] {
 	return gorp.NewUniqueIndex(
 		"sibling",
 		uniqueSpaceName,
-		func(i *uniqueItem) (uniqueSibling, bool) {
-			return uniqueSibling{Parent: i.Folder, Name: i.Name}, !i.Exempt
+		func(i **uniqueItem) (uniqueSibling, bool) {
+			return uniqueSibling{Parent: (*i).Folder, Name: (*i).Name}, !(*i).Exempt
 		},
 	)
 }
 
-func newFolderIndex() *gorp.UniqueIndex[string, uniqueFolder, uniqueSibling] {
+func newFolderIndex() *gorp.UniqueIndex[string, *uniqueFolder, uniqueSibling] {
 	return gorp.NewUniqueIndex(
 		"sibling",
 		uniqueSpaceName,
-		func(f *uniqueFolder) (uniqueSibling, bool) {
-			return uniqueSibling{Parent: f.Parent, Name: f.Name}, true
+		func(f **uniqueFolder) (uniqueSibling, bool) {
+			return uniqueSibling{Parent: (*f).Parent, Name: (*f).Name}, true
 		},
 	)
 }
 
-func newItemFolderRef() *gorp.KeyReference[uint32, uniqueItem, string] {
-	return gorp.NewKeyReference(gorp.KeyReferenceConfig[uint32, uniqueItem, string]{
+func newItemFolderRef() *gorp.KeyReference[uint32, *uniqueItem, string] {
+	return gorp.NewKeyReference(gorp.KeyReferenceConfig[uint32, *uniqueItem, string]{
 		Name:     "folder",
 		Table:    "folder",
 		OnDelete: gorp.Detach,
 		Kind:     gorp.Place,
-		Targets: func(i *uniqueItem) []string {
-			if i.Folder == "" {
+		Targets: func(i **uniqueItem) []string {
+			if (*i).Folder == "" {
 				return nil
 			}
-			return []string{i.Folder}
+			return []string{(*i).Folder}
 		},
-		Detach: func(i *uniqueItem, _ string) { i.Folder = "" },
+		Detach: func(i **uniqueItem, _ string) { (*i).Folder = "" },
 	})
 }
 
@@ -99,8 +100,8 @@ func expectClash(err error, holder gorp.Target, name string) {
 var _ = Describe("UniqueIndex", func() {
 	var (
 		db      *gorp.DB
-		items   *gorp.Table[uint32, uniqueItem]
-		folders *gorp.Table[string, uniqueFolder]
+		items   *gorp.Table[uint32, *uniqueItem]
+		folders *gorp.Table[string, *uniqueFolder]
 		openDB  = func() {
 			db = DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec)))
 			StartRun(db.Run)
@@ -108,26 +109,26 @@ var _ = Describe("UniqueIndex", func() {
 		openFolders = func(ctx SpecContext) {
 			GinkgoHelper()
 			folders = MustOpen(
-				gorp.OpenTable(ctx, gorp.TableConfig[string, uniqueFolder]{
+				gorp.OpenTable(ctx, gorp.TableConfig[string, *uniqueFolder]{
 					DB:      db,
 					Name:    "folder",
-					Indexes: []gorp.Index[string, uniqueFolder]{newFolderIndex()},
+					Indexes: []gorp.Index[string, *uniqueFolder]{newFolderIndex()},
 				}),
 			)
 		}
 		openItems = func(ctx SpecContext) {
 			GinkgoHelper()
-			items = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uint32, uniqueItem]{
+			items = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uint32, *uniqueItem]{
 				DB:         db,
 				Name:       "item",
-				Indexes:    []gorp.Index[uint32, uniqueItem]{newItemIndex()},
-				References: []gorp.Reference[uint32, uniqueItem]{newItemFolderRef()},
+				Indexes:    []gorp.Index[uint32, *uniqueItem]{newItemIndex()},
+				References: []gorp.Reference[uint32, *uniqueItem]{newItemFolderRef()},
 			}))
 		}
-		createItem = func(ctx context.Context, tx gorp.Tx, i uniqueItem) error {
+		createItem = func(ctx context.Context, tx gorp.Tx, i *uniqueItem) error {
 			return items.NewCreate().Entry(&i).Exec(ctx, tx)
 		}
-		createFolder = func(ctx context.Context, tx gorp.Tx, f uniqueFolder) error {
+		createFolder = func(ctx context.Context, tx gorp.Tx, f *uniqueFolder) error {
 			return folders.NewCreate().Entry(&f).Exec(ctx, tx)
 		}
 		itemTarget = func(k uint32) gorp.Target { return gorp.NewTarget("item", k) }
@@ -141,25 +142,25 @@ var _ = Describe("UniqueIndex", func() {
 		})
 
 		It("Should refuse a second entry with the same value", func(ctx SpecContext) {
-			Expect(createItem(ctx, db, uniqueItem{Key: 1, Name: "pt"})).To(Succeed())
+			Expect(createItem(ctx, db, &uniqueItem{Key: 1, Name: "pt"})).To(Succeed())
 			expectClash(
-				createItem(ctx, db, uniqueItem{Key: 2, Name: "pt"}),
+				createItem(ctx, db, &uniqueItem{Key: 2, Name: "pt"}),
 				itemTarget(1),
 				"pt",
 			)
 		})
 
 		It("Should allow the same name under two parents", func(ctx SpecContext) {
-			Expect(createFolder(ctx, db, uniqueFolder{Key: "a", Name: "a"})).
+			Expect(createFolder(ctx, db, &uniqueFolder{Key: "a", Name: "a"})).
 				To(Succeed())
-			Expect(createItem(ctx, db, uniqueItem{Key: 1, Name: "pt"})).To(Succeed())
-			Expect(createItem(ctx, db, uniqueItem{Key: 2, Folder: "a", Name: "pt"})).
+			Expect(createItem(ctx, db, &uniqueItem{Key: 1, Name: "pt"})).To(Succeed())
+			Expect(createItem(ctx, db, &uniqueItem{Key: 2, Folder: "a", Name: "pt"})).
 				To(Succeed())
 		})
 
 		It("Should let an entry write the value it holds", func(ctx SpecContext) {
-			Expect(createItem(ctx, db, uniqueItem{Key: 1, Name: "pt"})).To(Succeed())
-			Expect(createItem(ctx, db, uniqueItem{Key: 1, Name: "pt"})).To(Succeed())
+			Expect(createItem(ctx, db, &uniqueItem{Key: 1, Name: "pt"})).To(Succeed())
+			Expect(createItem(ctx, db, &uniqueItem{Key: 1, Name: "pt"})).To(Succeed())
 		})
 
 		It("Should see a value staged in the same transaction", func(ctx SpecContext) {
@@ -167,45 +168,45 @@ var _ = Describe("UniqueIndex", func() {
 				if err := createItem(
 					ctx,
 					tx,
-					uniqueItem{Key: 1, Name: "pt"},
+					&uniqueItem{Key: 1, Name: "pt"},
 				); err != nil {
 					return err
 				}
-				return createItem(ctx, tx, uniqueItem{Key: 2, Name: "pt"})
+				return createItem(ctx, tx, &uniqueItem{Key: 2, Name: "pt"})
 			})
 			expectClash(err, itemTarget(1), "pt")
 			Expect(items.NewRetrieve().Count(ctx, db)).To(BeZero())
 		})
 
 		It("Should free a value when its entry is deleted", func(ctx SpecContext) {
-			Expect(createItem(ctx, db, uniqueItem{Key: 1, Name: "pt"})).To(Succeed())
+			Expect(createItem(ctx, db, &uniqueItem{Key: 1, Name: "pt"})).To(Succeed())
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				if err := items.NewDelete().
-					Where(gorp.MatchKeys[uint32, uniqueItem](1)).
+					Where(gorp.MatchKeys[uint32, *uniqueItem](1)).
 					Exec(ctx, tx); err != nil {
 					return err
 				}
-				return createItem(ctx, tx, uniqueItem{Key: 2, Name: "pt"})
+				return createItem(ctx, tx, &uniqueItem{Key: 2, Name: "pt"})
 			})).To(Succeed())
 			expectClash(
-				createItem(ctx, db, uniqueItem{Key: 3, Name: "pt"}),
+				createItem(ctx, db, &uniqueItem{Key: 3, Name: "pt"}),
 				itemTarget(2),
 				"pt",
 			)
 		})
 
 		It("Should free the old value of a changed entry", func(ctx SpecContext) {
-			Expect(createItem(ctx, db, uniqueItem{Key: 1, Name: "pt"})).To(Succeed())
+			Expect(createItem(ctx, db, &uniqueItem{Key: 1, Name: "pt"})).To(Succeed())
 			Expect(items.NewUpdate().
-				Where(gorp.MatchKeys[uint32, uniqueItem](1)).
-				Change(func(_ gorp.Context, i uniqueItem) uniqueItem {
+				Where(gorp.MatchKeys[uint32, *uniqueItem](1)).
+				Change(func(_ gorp.Context, i *uniqueItem) *uniqueItem {
 					i.Name = "pt_2"
 					return i
 				}).
 				Exec(ctx, db)).To(Succeed())
-			Expect(createItem(ctx, db, uniqueItem{Key: 2, Name: "pt"})).To(Succeed())
+			Expect(createItem(ctx, db, &uniqueItem{Key: 2, Name: "pt"})).To(Succeed())
 			expectClash(
-				createItem(ctx, db, uniqueItem{Key: 3, Name: "pt_2"}),
+				createItem(ctx, db, &uniqueItem{Key: 3, Name: "pt_2"}),
 				itemTarget(1),
 				"pt_2",
 			)
@@ -216,29 +217,29 @@ var _ = Describe("UniqueIndex", func() {
 				if err := createItem(
 					ctx,
 					tx,
-					uniqueItem{Key: 1, Name: "pt"},
+					&uniqueItem{Key: 1, Name: "pt"},
 				); err != nil {
 					return err
 				}
 				return errors.New("abort")
 			})).To(MatchError("abort"))
-			Expect(createItem(ctx, db, uniqueItem{Key: 2, Name: "pt"})).To(Succeed())
+			Expect(createItem(ctx, db, &uniqueItem{Key: 2, Name: "pt"})).To(Succeed())
 		})
 
 		It("Should never check an exempt entry", func(ctx SpecContext) {
-			Expect(createItem(ctx, db, uniqueItem{Key: 1, Name: "pt"})).To(Succeed())
-			Expect(createItem(ctx, db, uniqueItem{Key: 2, Name: "pt", Exempt: true})).
+			Expect(createItem(ctx, db, &uniqueItem{Key: 1, Name: "pt"})).To(Succeed())
+			Expect(createItem(ctx, db, &uniqueItem{Key: 2, Name: "pt", Exempt: true})).
 				To(Succeed())
-			Expect(createItem(ctx, db, uniqueItem{Key: 1, Name: "pt", Exempt: true})).
+			Expect(createItem(ctx, db, &uniqueItem{Key: 1, Name: "pt", Exempt: true})).
 				To(Succeed())
-			Expect(createItem(ctx, db, uniqueItem{Key: 3, Name: "pt"})).To(Succeed())
+			Expect(createItem(ctx, db, &uniqueItem{Key: 3, Name: "pt"})).To(Succeed())
 		})
 
 		It("Should skip the check in an unchecked writer", func(ctx SpecContext) {
-			Expect(createItem(ctx, db, uniqueItem{Key: 1, Name: "pt"})).To(Succeed())
+			Expect(createItem(ctx, db, &uniqueItem{Key: 1, Name: "pt"})).To(Succeed())
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return items.NewUncheckedWriter(tx).
-					Set(ctx, uniqueItem{Key: 2, Name: "pt"})
+					Set(ctx, &uniqueItem{Key: 2, Name: "pt"})
 			})).To(Succeed())
 		})
 
@@ -250,7 +251,7 @@ var _ = Describe("UniqueIndex", func() {
 			for i := range errs {
 				wg.Go(func() {
 					errs[i] = db.WithTx(ctx, func(tx gorp.Tx) error {
-						return createItem(ctx, tx, uniqueItem{
+						return createItem(ctx, tx, &uniqueItem{
 							Key:  uint32(i + 1),
 							Name: "pt",
 						})
@@ -278,19 +279,19 @@ var _ = Describe("UniqueIndex", func() {
 		})
 
 		It("Should refuse an item that a folder's value holds", func(ctx SpecContext) {
-			Expect(createFolder(ctx, db, uniqueFolder{Key: "a", Name: "pt"})).
+			Expect(createFolder(ctx, db, &uniqueFolder{Key: "a", Name: "pt"})).
 				To(Succeed())
 			expectClash(
-				createItem(ctx, db, uniqueItem{Key: 1, Name: "pt"}),
+				createItem(ctx, db, &uniqueItem{Key: 1, Name: "pt"}),
 				gorp.NewTarget("folder", "a"),
 				"pt",
 			)
 		})
 
 		It("Should refuse a folder that an item's value holds", func(ctx SpecContext) {
-			Expect(createItem(ctx, db, uniqueItem{Key: 1, Name: "pt"})).To(Succeed())
+			Expect(createItem(ctx, db, &uniqueItem{Key: 1, Name: "pt"})).To(Succeed())
 			expectClash(
-				createFolder(ctx, db, uniqueFolder{Key: "a", Name: "pt"}),
+				createFolder(ctx, db, &uniqueFolder{Key: "a", Name: "pt"}),
 				itemTarget(1),
 				"pt",
 			)
@@ -301,47 +302,47 @@ var _ = Describe("UniqueIndex", func() {
 				if err := createFolder(
 					ctx,
 					tx,
-					uniqueFolder{Key: "a", Name: "pt"},
+					&uniqueFolder{Key: "a", Name: "pt"},
 				); err != nil {
 					return err
 				}
-				return createItem(ctx, tx, uniqueItem{Key: 1, Name: "pt"})
+				return createItem(ctx, tx, &uniqueItem{Key: 1, Name: "pt"})
 			})
 			expectClash(err, gorp.NewTarget("folder", "a"), "pt")
 		})
 
 		It("Should fail a detach onto a taken value", func(ctx SpecContext) {
-			Expect(createFolder(ctx, db, uniqueFolder{Key: "a", Name: "a"})).
+			Expect(createFolder(ctx, db, &uniqueFolder{Key: "a", Name: "a"})).
 				To(Succeed())
-			Expect(createItem(ctx, db, uniqueItem{Key: 1, Name: "pt"})).To(Succeed())
-			Expect(createItem(ctx, db, uniqueItem{Key: 2, Folder: "a", Name: "pt"})).
+			Expect(createItem(ctx, db, &uniqueItem{Key: 1, Name: "pt"})).To(Succeed())
+			Expect(createItem(ctx, db, &uniqueItem{Key: 2, Folder: "a", Name: "pt"})).
 				To(Succeed())
 			err := folders.NewDelete().
-				Where(gorp.MatchKeys[string, uniqueFolder]("a")).
+				Where(gorp.MatchKeys[string, *uniqueFolder]("a")).
 				Exec(ctx, db)
 			expectClash(err, itemTarget(1), "pt")
 			Expect(folders.NewRetrieve().Count(ctx, db)).To(Equal(1))
 		})
 
 		It("Should stop checking a table after it closes", func(ctx SpecContext) {
-			Expect(createItem(ctx, db, uniqueItem{Key: 1, Name: "pt"})).To(Succeed())
+			Expect(createItem(ctx, db, &uniqueItem{Key: 1, Name: "pt"})).To(Succeed())
 			Expect(items.Close()).To(Succeed())
-			Expect(createFolder(ctx, db, uniqueFolder{Key: "a", Name: "pt"})).
+			Expect(createFolder(ctx, db, &uniqueFolder{Key: "a", Name: "pt"})).
 				To(Succeed())
 		})
 	})
 
 	Describe("Holder", func() {
-		var itemIndex *gorp.UniqueIndex[uint32, uniqueItem, uniqueSibling]
+		var itemIndex *gorp.UniqueIndex[uint32, *uniqueItem, uniqueSibling]
 		BeforeEach(func(ctx SpecContext) {
 			openDB()
 			openFolders(ctx)
 			itemIndex = newItemIndex()
-			items = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uint32, uniqueItem]{
+			items = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uint32, *uniqueItem]{
 				DB:         db,
 				Name:       "item",
-				Indexes:    []gorp.Index[uint32, uniqueItem]{itemIndex},
-				References: []gorp.Reference[uint32, uniqueItem]{newItemFolderRef()},
+				Indexes:    []gorp.Index[uint32, *uniqueItem]{itemIndex},
+				References: []gorp.Reference[uint32, *uniqueItem]{newItemFolderRef()},
 			}))
 		})
 
@@ -349,9 +350,9 @@ var _ = Describe("UniqueIndex", func() {
 			ctx SpecContext,
 		) {
 			Expect(
-				createFolder(ctx, db, uniqueFolder{Key: "a", Name: "a"}),
+				createFolder(ctx, db, &uniqueFolder{Key: "a", Name: "a"}),
 			).To(Succeed())
-			Expect(createItem(ctx, db, uniqueItem{Key: 1, Folder: "a", Name: "pt"})).
+			Expect(createItem(ctx, db, &uniqueItem{Key: 1, Folder: "a", Name: "pt"})).
 				To(Succeed())
 			holder, found := MustSucceed2(
 				itemIndex.Holder(ctx, db, uniqueSibling{Name: "a"}),
@@ -373,7 +374,7 @@ var _ = Describe("UniqueIndex", func() {
 			tx := db.OpenTx()
 			defer func() { Expect(tx.Close()).To(Succeed()) }()
 			Expect(
-				createItem(ctx, tx, uniqueItem{Key: 2, Name: "staged"}),
+				createItem(ctx, tx, &uniqueItem{Key: 2, Name: "staged"}),
 			).To(Succeed())
 			holder, found := MustSucceed2(
 				itemIndex.Holder(ctx, tx, uniqueSibling{Name: "staged"}),
@@ -387,27 +388,172 @@ var _ = Describe("UniqueIndex", func() {
 		})
 	})
 
-	Describe("Filters", func() {
-		var itemIndex *gorp.UniqueIndex[uint32, uniqueItem, uniqueSibling]
+	Describe("Key", func() {
+		var itemIndex *gorp.UniqueIndex[uint32, *uniqueItem, uniqueSibling]
 		BeforeEach(func(ctx SpecContext) {
 			openDB()
 			openFolders(ctx)
 			itemIndex = newItemIndex()
-			items = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uint32, uniqueItem]{
+			items = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uint32, *uniqueItem]{
 				DB:         db,
 				Name:       "item",
-				Indexes:    []gorp.Index[uint32, uniqueItem]{itemIndex},
-				References: []gorp.Reference[uint32, uniqueItem]{newItemFolderRef()},
+				Indexes:    []gorp.Index[uint32, *uniqueItem]{itemIndex},
+				References: []gorp.Reference[uint32, *uniqueItem]{newItemFolderRef()},
 			}))
-			Expect(createFolder(ctx, db, uniqueFolder{Key: "a", Name: "a"})).
-				To(Succeed())
-			Expect(createItem(ctx, db, uniqueItem{Key: 1, Folder: "a", Name: "pt"})).
-				To(Succeed())
-			Expect(createItem(ctx, db, uniqueItem{Key: 2, Name: "pt"})).To(Succeed())
-			Expect(createItem(ctx, db, uniqueItem{Key: 3, Name: "free", Exempt: true})).
+			Expect(
+				createFolder(ctx, db, &uniqueFolder{Key: "a", Name: "a"}),
+			).To(Succeed())
+			Expect(createItem(ctx, db, &uniqueItem{Key: 1, Folder: "a", Name: "pt"})).
 				To(Succeed())
 		})
-		holdingFunc := func(values ...uniqueSibling) gorp.Filter[uint32, uniqueItem] {
+
+		It("Should return the key of the entry of its table that holds a value", func(
+			ctx SpecContext,
+		) {
+			tx := db.OpenTx()
+			defer func() { Expect(tx.Close()).To(Succeed()) }()
+			k, found := MustSucceed2(
+				itemIndex.Key(ctx, tx, uniqueSibling{Parent: "a", Name: "pt"}),
+			)
+			Expect(found).To(BeTrue())
+			Expect(k).To(BeEquivalentTo(1))
+			_, found = MustSucceed2(itemIndex.Key(ctx, tx, uniqueSibling{Name: "a"}))
+			Expect(found).To(BeFalse())
+		})
+
+		It("Should see a value that the transaction staged", func(ctx SpecContext) {
+			tx := db.OpenTx()
+			defer func() { Expect(tx.Close()).To(Succeed()) }()
+			Expect(
+				createItem(ctx, tx, &uniqueItem{Key: 2, Name: "staged"}),
+			).To(Succeed())
+			k, found := MustSucceed2(
+				itemIndex.Key(ctx, tx, uniqueSibling{Name: "staged"}),
+			)
+			Expect(found).To(BeTrue())
+			Expect(k).To(BeEquivalentTo(2))
+		})
+
+		It("Should allocate nothing for a value that no entry holds", func(
+			ctx SpecContext,
+		) {
+			tx := db.OpenTx()
+			defer func() { Expect(tx.Close()).To(Succeed()) }()
+			missing := uniqueSibling{Name: "missing"}
+			var (
+				found bool
+				err   error
+			)
+			allocs := testing.AllocsPerRun(100, func() {
+				_, found, err = itemIndex.Key(ctx, tx, missing)
+			})
+			Expect(err).ToNot(HaveOccurred())
+			Expect(found).To(BeFalse())
+			Expect(allocs).To(BeZero())
+		})
+	})
+
+	Describe("Taken", func() {
+		var itemIndex *gorp.UniqueIndex[uint32, *uniqueItem, uniqueSibling]
+		BeforeEach(func(ctx SpecContext) {
+			openDB()
+			openFolders(ctx)
+			itemIndex = newItemIndex()
+			items = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uint32, *uniqueItem]{
+				DB:         db,
+				Name:       "item",
+				Indexes:    []gorp.Index[uint32, *uniqueItem]{itemIndex},
+				References: []gorp.Reference[uint32, *uniqueItem]{newItemFolderRef()},
+			}))
+			Expect(
+				createFolder(ctx, db, &uniqueFolder{Key: "a", Name: "a"}),
+			).To(Succeed())
+			Expect(createItem(ctx, db, &uniqueItem{Key: 1, Folder: "a", Name: "pt"})).
+				To(Succeed())
+		})
+
+		It("Should return the holder of a value in any table of the space", func(
+			ctx SpecContext,
+		) {
+			tx := db.OpenTx()
+			defer func() { Expect(tx.Close()).To(Succeed()) }()
+			holder, found := MustSucceed2(
+				itemIndex.Taken(ctx, tx, uniqueSibling{Name: "a"}),
+			)
+			Expect(found).To(BeTrue())
+			Expect(holder).To(Equal(gorp.NewTarget("folder", "a")))
+			holder, found = MustSucceed2(
+				itemIndex.Taken(ctx, tx, uniqueSibling{Parent: "a", Name: "pt"}),
+			)
+			Expect(found).To(BeTrue())
+			Expect(holder).To(Equal(itemTarget(1)))
+			_, found = MustSucceed2(itemIndex.Taken(ctx, tx, uniqueSibling{Name: "pt"}))
+			Expect(found).To(BeFalse())
+		})
+
+		It("Should see a value that the transaction staged in another table", func(
+			ctx SpecContext,
+		) {
+			tx := db.OpenTx()
+			Expect(
+				createFolder(ctx, tx, &uniqueFolder{Key: "b", Name: "staged"}),
+			).To(Succeed())
+			holder, found := MustSucceed2(
+				itemIndex.Taken(ctx, tx, uniqueSibling{Name: "staged"}),
+			)
+			Expect(found).To(BeTrue())
+			Expect(holder).To(Equal(gorp.NewTarget("folder", "b")))
+			Expect(tx.Close()).To(Succeed())
+			tx = db.OpenTx()
+			defer func() { Expect(tx.Close()).To(Succeed()) }()
+			_, found = MustSucceed2(
+				itemIndex.Taken(ctx, tx, uniqueSibling{Name: "staged"}),
+			)
+			Expect(found).To(BeFalse())
+		})
+
+		It("Should allocate nothing for a value that no entry holds", func(
+			ctx SpecContext,
+		) {
+			tx := db.OpenTx()
+			defer func() { Expect(tx.Close()).To(Succeed()) }()
+			missing := uniqueSibling{Name: "missing"}
+			var (
+				found bool
+				err   error
+			)
+			allocs := testing.AllocsPerRun(100, func() {
+				_, found, err = itemIndex.Taken(ctx, tx, missing)
+			})
+			Expect(err).ToNot(HaveOccurred())
+			Expect(found).To(BeFalse())
+			Expect(allocs).To(BeZero())
+		})
+	})
+
+	Describe("Filters", func() {
+		var itemIndex *gorp.UniqueIndex[uint32, *uniqueItem, uniqueSibling]
+		BeforeEach(func(ctx SpecContext) {
+			openDB()
+			openFolders(ctx)
+			itemIndex = newItemIndex()
+			items = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uint32, *uniqueItem]{
+				DB:         db,
+				Name:       "item",
+				Indexes:    []gorp.Index[uint32, *uniqueItem]{itemIndex},
+				References: []gorp.Reference[uint32, *uniqueItem]{newItemFolderRef()},
+			}))
+			Expect(createFolder(ctx, db, &uniqueFolder{Key: "a", Name: "a"})).
+				To(Succeed())
+			Expect(createItem(ctx, db, &uniqueItem{Key: 1, Folder: "a", Name: "pt"})).
+				To(Succeed())
+			Expect(createItem(ctx, db, &uniqueItem{Key: 2, Name: "pt"})).To(Succeed())
+			Expect(
+				createItem(ctx, db, &uniqueItem{Key: 3, Name: "free", Exempt: true}),
+			).
+				To(Succeed())
+		})
+		holdingFunc := func(values ...uniqueSibling) gorp.Filter[uint32, *uniqueItem] {
 			return itemIndex.FilterFunc(func(gorp.Context) ([]uniqueSibling, error) {
 				return values, nil
 			})
@@ -415,13 +561,13 @@ var _ = Describe("UniqueIndex", func() {
 		keysAt := func(
 			ctx SpecContext,
 			snap gorp.Snapshot,
-			f gorp.Filter[uint32, uniqueItem],
+			f gorp.Filter[uint32, *uniqueItem],
 		) []uint32 {
 			GinkgoHelper()
-			var res []uniqueItem
+			var res []*uniqueItem
 			Expect(items.NewRetrieve().Where(f).Entries(&res).Exec(ctx, snap)).
 				To(Succeed())
-			return lo.Map(res, func(i uniqueItem, _ int) uint32 { return i.Key })
+			return lo.Map(res, func(i *uniqueItem, _ int) uint32 { return i.Key })
 		}
 
 		Describe("Filter", func() {
@@ -446,7 +592,7 @@ var _ = Describe("UniqueIndex", func() {
 				func(ctx SpecContext) {
 					tx := db.OpenTx()
 					defer func() { Expect(tx.Close()).To(Succeed()) }()
-					Expect(createItem(ctx, tx, uniqueItem{Key: 4, Name: "staged"})).
+					Expect(createItem(ctx, tx, &uniqueItem{Key: 4, Name: "staged"})).
 						To(Succeed())
 					staged := itemIndex.Filter(uniqueSibling{Name: "staged"})
 					Expect(keysAt(ctx, tx, staged)).To(ConsistOf(uint32(4)))
@@ -485,7 +631,7 @@ var _ = Describe("UniqueIndex", func() {
 				func(ctx SpecContext) {
 					tx := db.OpenTx()
 					defer func() { Expect(tx.Close()).To(Succeed()) }()
-					Expect(createItem(ctx, tx, uniqueItem{Key: 4, Name: "staged"})).
+					Expect(createItem(ctx, tx, &uniqueItem{Key: 4, Name: "staged"})).
 						To(Succeed())
 					Expect(keysAt(ctx, tx, holdingFunc(uniqueSibling{Name: "staged"}))).
 						To(ConsistOf(uint32(4)))
@@ -498,9 +644,22 @@ var _ = Describe("UniqueIndex", func() {
 				f := itemIndex.FilterFunc(func(gorp.Context) ([]uniqueSibling, error) {
 					return nil, errValues
 				})
-				var res []uniqueItem
+				var res []*uniqueItem
 				Expect(items.NewRetrieve().Where(f).Entries(&res).Exec(ctx, db)).
 					To(MatchError(errValues))
+			})
+
+			It("Should allocate at most once to build the filter", func(
+				ctx SpecContext,
+			) {
+				values := func(gorp.Context) ([]uniqueSibling, error) {
+					return []uniqueSibling{{Name: "pt"}}, nil
+				}
+				var f gorp.Filter[uint32, *uniqueItem]
+				Expect(testing.AllocsPerRun(100, func() {
+					f = itemIndex.FilterFunc(values)
+				})).To(BeNumerically("<=", 1))
+				Expect(keysAt(ctx, db, f)).To(ConsistOf(uint32(2)))
 			})
 		})
 	})
@@ -508,22 +667,22 @@ var _ = Describe("UniqueIndex", func() {
 	Describe("Stored duplicates", func() {
 		BeforeEach(func(ctx SpecContext) {
 			openDB()
-			Expect(gorp.NewCreate[uint32, uniqueItem]().
-				Entries(&[]uniqueItem{{Key: 1, Name: "pt"}, {Key: 2, Name: "pt"}}).
+			Expect(gorp.NewCreate[uint32, *uniqueItem]().
+				Entries(&[]*uniqueItem{{Key: 1, Name: "pt"}, {Key: 2, Name: "pt"}}).
 				Exec(ctx, db)).To(Succeed())
 			openFolders(ctx)
 			openItems(ctx)
 		})
 
 		It("Should keep each holder of a duplicate writable", func(ctx SpecContext) {
-			Expect(createItem(ctx, db, uniqueItem{Key: 2, Name: "pt"})).To(Succeed())
-			Expect(createItem(ctx, db, uniqueItem{Key: 1, Name: "pt"})).To(Succeed())
+			Expect(createItem(ctx, db, &uniqueItem{Key: 2, Name: "pt"})).To(Succeed())
+			Expect(createItem(ctx, db, &uniqueItem{Key: 1, Name: "pt"})).To(Succeed())
 		})
 
 		It("Should refuse a move into the duplicate", func(ctx SpecContext) {
-			Expect(createItem(ctx, db, uniqueItem{Key: 2, Name: "pt_2"})).To(Succeed())
+			Expect(createItem(ctx, db, &uniqueItem{Key: 2, Name: "pt_2"})).To(Succeed())
 			expectClash(
-				createItem(ctx, db, uniqueItem{Key: 2, Name: "pt"}),
+				createItem(ctx, db, &uniqueItem{Key: 2, Name: "pt"}),
 				itemTarget(1),
 				"pt",
 			)
@@ -541,14 +700,14 @@ var _ = Describe("UniqueIndex", func() {
 
 		It("Should fail a space of another type", func(ctx SpecContext) {
 			openFolders(ctx)
-			Expect(gorp.OpenTable(ctx, gorp.TableConfig[uint32, uniqueItem]{
+			Expect(gorp.OpenTable(ctx, gorp.TableConfig[uint32, *uniqueItem]{
 				DB:   db,
 				Name: "item",
-				Indexes: []gorp.Index[uint32, uniqueItem]{
+				Indexes: []gorp.Index[uint32, *uniqueItem]{
 					gorp.NewUniqueIndex(
 						"name",
 						uniqueSpaceName,
-						func(i *uniqueItem) (string, bool) { return i.Name, true },
+						func(i **uniqueItem) (string, bool) { return (*i).Name, true },
 					),
 				},
 			})).Error().To(MatchError(ContainSubstring(
@@ -557,10 +716,10 @@ var _ = Describe("UniqueIndex", func() {
 		})
 
 		It("Should fail two indexes of one table in one space", func(ctx SpecContext) {
-			Expect(gorp.OpenTable(ctx, gorp.TableConfig[uint32, uniqueItem]{
+			Expect(gorp.OpenTable(ctx, gorp.TableConfig[uint32, *uniqueItem]{
 				DB:   db,
 				Name: "item",
-				Indexes: []gorp.Index[uint32, uniqueItem]{
+				Indexes: []gorp.Index[uint32, *uniqueItem]{
 					newItemIndex(),
 					newItemIndex(),
 				},
@@ -570,13 +729,13 @@ var _ = Describe("UniqueIndex", func() {
 		})
 
 		It("Should fail when a populate failed", func(ctx SpecContext) {
-			Expect(gorp.NewCreate[uint32, uniqueItem]().
-				Entry(&uniqueItem{Key: 1, Name: "pt"}).
+			Expect(gorp.NewCreate[uint32, *uniqueItem]().
+				Entry(new(&uniqueItem{Key: 1, Name: "pt"})).
 				Exec(ctx, db)).To(Succeed())
-			corrupt[uint32, uniqueItem](ctx, db, 1)
+			corrupt[uint32, *uniqueItem](ctx, db, 1)
 			openFolders(ctx)
 			openItems(ctx)
-			Expect(createItem(ctx, db, uniqueItem{Key: 2, Name: "pt"})).
+			Expect(createItem(ctx, db, &uniqueItem{Key: 2, Name: "pt"})).
 				To(MatchError(gorp.ErrIndexInvalid))
 		})
 	})

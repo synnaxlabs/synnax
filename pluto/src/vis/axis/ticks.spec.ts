@@ -14,7 +14,7 @@ import { describe, expect, it } from "vitest";
 import { axis } from "@/vis/axis";
 
 const renderParams = (start: Date, end: Date, size: number) => ({
-  decimalToDataScale: scale.Scale.scale<number>(0, 1).scale(
+  decimalToDataScale: scale.Transform.scale<number>(0, 1).scale(
     Number(new TimeStamp(start).valueOf()),
     Number(new TimeStamp(end).valueOf()),
   ),
@@ -32,6 +32,9 @@ const tickMS = (tick: axis.Tick, start: Date, end: Date, size: number): number =
   start.getTime() + (tick.position / size) * (end.getTime() - start.getTime());
 
 const DAY_MS = TimeSpan.DAY.milliseconds;
+const SECOND_MS = TimeSpan.SECOND.milliseconds;
+const MINUTE_MS = TimeSpan.MINUTE.milliseconds;
+const HOUR_MS = TimeSpan.HOUR.milliseconds;
 
 describe("TimeTickFactory", () => {
   describe("second scale", () => {
@@ -170,7 +173,7 @@ describe("TimeTickFactory", () => {
   describe("sub-5ms domains", () => {
     const preciseTicks = (spanNS: number, size: number): axis.Tick[] =>
       axis.newTickFactory({ type: "time" }).create({
-        decimalToDataScale: scale.Scale.scale<number>(0, 1).scale(0, spanNS),
+        decimalToDataScale: scale.Transform.scale<number>(0, 1).scale(0, spanNS),
         size,
       });
 
@@ -191,7 +194,13 @@ describe("TimeTickFactory", () => {
     it("should label millisecond ticks with fractional seconds", () => {
       const start = new Date(2026, 7, 24, 12, 0, 0, 0);
       const end = new Date(2026, 7, 24, 12, 0, 0, 100);
-      expect(labels(start, end, 300).slice(1)).toEqual(["0.05s", "0.1s"]);
+      expect(labels(start, end, 300).slice(1)).toEqual([
+        "0.02s",
+        "0.04s",
+        "0.06s",
+        "0.08s",
+        "0.1s",
+      ]);
     });
   });
 
@@ -227,6 +236,65 @@ describe("TimeTickFactory", () => {
     });
   });
 
+  describe("live window", () => {
+    const BASE = new Date(2026, 7, 24, 12, 0, 0).getTime();
+
+    // stepsWhileSliding moves a window of one span along the axis by slide milliseconds
+    // per frame, and returns each gap between ticks that a factory gave.
+    const stepsWhileSliding = (
+      span: number,
+      size: number,
+      frames: number,
+      slide: number,
+    ): number[] => {
+      const factory = axis.newTickFactory({ type: "time" });
+      const steps = new Set<number>();
+      for (let i = 0; i < frames; i++) {
+        const start = new Date(BASE + i * slide);
+        const end = new Date(start.getTime() + span);
+        const [a, b] = factory.create(renderParams(start, end, size));
+        if (b != null)
+          steps.add(
+            Math.round(tickMS(b, start, end, size) - tickMS(a, start, end, size)),
+          );
+      }
+      return [...steps];
+    };
+
+    const SPANS = [
+      ...Array.from({ length: 23 }, (_, i) => (10 + 5 * i) * SECOND_MS),
+      ...Array.from({ length: 40 }, (_, i) => (3 + 3 * i) * MINUTE_MS),
+      ...Array.from({ length: 22 }, (_, i) => (3 + i) * HOUR_MS),
+    ];
+
+    it("should keep one step while a 30 s window slides at 1500 px", () => {
+      expect(stepsWhileSliding(30 * SECOND_MS, 1500, 600, 100)).toEqual([SECOND_MS]);
+    });
+
+    it("should keep one step for each span from 10 s to 1 day and size from 200 to 2000 px while the window slides", () => {
+      const flips: string[] = [];
+      for (const span of SPANS)
+        for (let size = 200; size <= 2000; size += 300) {
+          const slide = Math.max(100, Math.round(span / 10 / 100) * 100);
+          const steps = stepsWhileSliding(span, size, 6, slide);
+          if (steps.length > 1)
+            flips.push(`${span / SECOND_MS} s at ${size} px: ${steps.join(", ")} ms`);
+        }
+      expect(flips).toEqual([]);
+    });
+
+    it("should give the same ticks as a new factory on each frame of a slide and zoom", () => {
+      const factory = axis.newTickFactory({ type: "time" });
+      for (let i = 0; i < 400; i++) {
+        const end = new Date(BASE + 10 * SECOND_MS + i * 100);
+        const start = new Date(end.getTime() - 10 * SECOND_MS - i * 500);
+        expect(factory.create(renderParams(start, end, 1500))).toEqual(
+          create(start, end, 1500),
+        );
+      }
+    });
+  });
+
   describe("degenerate inputs", () => {
     it("should not throw on a zero-span domain", () => {
       const start = new Date(2026, 7, 24, 12, 0);
@@ -258,7 +326,7 @@ describe("TimeTickFactory", () => {
 describe("LinearTickFactory", () => {
   const linear = (lower: number, upper: number, size: number): axis.Tick[] =>
     axis.newTickFactory({}).create({
-      decimalToDataScale: scale.Scale.scale<number>(0, 1).scale(lower, upper),
+      decimalToDataScale: scale.Transform.scale<number>(0, 1).scale(lower, upper),
       size,
     });
 
@@ -315,7 +383,7 @@ describe("LinearTickFactory", () => {
   it("should return the cached array for an unchanged domain and size", () => {
     const factory = axis.newTickFactory({});
     const params = {
-      decimalToDataScale: scale.Scale.scale<number>(0, 1).scale(0, 100),
+      decimalToDataScale: scale.Transform.scale<number>(0, 1).scale(0, 100),
       size: 750,
     };
     expect(factory.create(params)).toBe(factory.create(params));
@@ -324,11 +392,11 @@ describe("LinearTickFactory", () => {
   it("should recompute when the domain changes", () => {
     const factory = axis.newTickFactory({});
     const first = factory.create({
-      decimalToDataScale: scale.Scale.scale<number>(0, 1).scale(0, 100),
+      decimalToDataScale: scale.Transform.scale<number>(0, 1).scale(0, 100),
       size: 750,
     });
     const second = factory.create({
-      decimalToDataScale: scale.Scale.scale<number>(0, 1).scale(0, 200),
+      decimalToDataScale: scale.Transform.scale<number>(0, 1).scale(0, 200),
       size: 750,
     });
     expect(second.map((t) => t.label)).not.toEqual(first.map((t) => t.label));
@@ -359,7 +427,7 @@ describe("against a live Core", () => {
     expect(series.length).toBe(timestamps.length);
 
     const ticks = axis.newTickFactory({ type: "time" }).create({
-      decimalToDataScale: scale.Scale.scale<number>(0, 1).scale(
+      decimalToDataScale: scale.Transform.scale<number>(0, 1).scale(
         Number(series.at(0, true)),
         Number(series.at(-1, true)),
       ),
@@ -380,7 +448,7 @@ describe("RelativeTickFactory", () => {
   const S = TimeSpan.SECOND.nanoseconds;
   const relative = (lower: number, upper: number, size: number): axis.Tick[] =>
     axis.newTickFactory({ type: "relative" }).create({
-      decimalToDataScale: scale.Scale.scale<number>(0, 1).scale(lower, upper),
+      decimalToDataScale: scale.Transform.scale<number>(0, 1).scale(lower, upper),
       size,
     });
 
@@ -419,15 +487,22 @@ describe("TimeTickFactory segments", () => {
   const ns = (d: Date): number => Number(new TimeStamp(d).valueOf());
   const A = [new Date(2026, 10, 17, 10, 0), new Date(2026, 10, 17, 10, 6)];
   const B = [new Date(2026, 10, 18, 14, 30), new Date(2026, 10, 18, 14, 36)];
-  // Two segments of six minutes that each fill half of the axis.
-  const segments = (seam = 0.5) => [
+  // Two segments of six minutes that each fill half of the axis, moved later by shift
+  // nanoseconds.
+  const segments = (seam = 0.5, shift = 0) => [
     {
       position: { lower: -Infinity, upper: seam },
-      decimalToDataScale: scale.Scale.scale<number>(0, seam).scale(ns(A[0]), ns(A[1])),
+      decimalToDataScale: scale.Transform.scale<number>(0, seam).scale(
+        ns(A[0]) + shift,
+        ns(A[1]) + shift,
+      ),
     },
     {
       position: { lower: seam, upper: Infinity },
-      decimalToDataScale: scale.Scale.scale<number>(seam, 1).scale(ns(B[0]), ns(B[1])),
+      decimalToDataScale: scale.Transform.scale<number>(seam, 1).scale(
+        ns(B[0]) + shift,
+        ns(B[1]) + shift,
+      ),
     },
   ];
   const create = (seam = 0.5, size = 800): axis.Tick[] =>
@@ -462,6 +537,21 @@ describe("TimeTickFactory segments", () => {
     const first = factory.create({ ...params, segments: segments() });
     expect(factory.create({ ...params, segments: segments() })).toBe(first);
     expect(factory.create({ ...params, segments: segments(0.4) })).not.toBe(first);
+  });
+
+  it("should give the same ticks as a new factory on each frame of a slide", () => {
+    const factory = axis.newTickFactory({ type: "time" });
+    for (let i = 0; i < 200; i++) {
+      const shifted = segments(0.5, i * Number(TimeSpan.milliseconds(500).valueOf()));
+      const params = {
+        decimalToDataScale: shifted[0].decimalToDataScale,
+        size: 800,
+        segments: shifted,
+      };
+      expect(factory.create(params)).toEqual(
+        axis.newTickFactory({ type: "time" }).create(params),
+      );
+    }
   });
 
   it("should tick as one axis when one segment is in view", () => {

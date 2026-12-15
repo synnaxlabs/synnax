@@ -82,6 +82,10 @@ export class JSONCodec implements Codec {
         // A Node Buffer's toJSON runs before the replacer, so read the raw value.
         const raw = this[key];
         if (raw instanceof Uint8Array) return encodeBase64(raw);
+        if (raw instanceof DataView)
+          return encodeBase64(
+            new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength),
+          );
         if (ArrayBuffer.isView(v)) return Array.from(v as Uint8Array);
         if (typeof v === "bigint") return v.toString();
         // JSON has no non-finite number, so send the text that a float decodes.

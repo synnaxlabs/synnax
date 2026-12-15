@@ -57,11 +57,25 @@ export const { use: useMultiple, useResult: useResultMultiple } = Flux.createRet
   ...flux.listReads(({ client, query }) => client.secrets.watch(query)),
 });
 
-/** Creates a secret, or replaces the secret whose key exists. */
+/** Creates a secret. */
 export const { useUpdate: useCreate } = Flux.createUpdate<secret.New, secret.Secret>({
   name: RESOURCE_NAME,
   verbs: verbs.CREATE,
-  update: async ({ client, data }) => await client.secrets.set(data),
+  update: async ({ client, data }) => await client.secrets.create(data),
+});
+
+export interface ReplaceValueParams extends Pick<secret.Secret, "key"> {
+  value: string;
+}
+
+/** Replaces the value of a stored secret. */
+export const { useUpdate: useReplaceValue } = Flux.createUpdate<ReplaceValueParams>({
+  name: RESOURCE_NAME,
+  verbs: verbs.REPLACE,
+  update: async ({ client, data }) => {
+    await client.secrets.replaceValue(data.key, data.value);
+    return data;
+  },
 });
 
 export interface RenameParams extends Pick<secret.Secret, "key" | "name"> {}

@@ -61,7 +61,7 @@ type Checkpoint struct {
 	// so an idle index or an idle stream does not hold it back.
 	Through telem.TimeStamp
 	// Samples is the number of values Sift confirmed since the previous checkpoint.
-	Samples int64
+	Samples uint64
 	// Behind holds, for each data channel written without its index whose values Sift
 	// has not confirmed, the time before which Sift confirmed every value of it. It is
 	// empty while every channel arrives with its index.
@@ -113,6 +113,10 @@ type Config struct {
 	//
 	// [OPTIONAL] - Defaults to 1 s, doubling to at most 30 s.
 	Retry breaker.Config
+	// ChunkSize is the most index samples that one read of stored samples holds.
+	//
+	// [OPTIONAL] - Defaults to 100,000.
+	ChunkSize int64
 	// OnCheckpoint runs each time Sift confirms what the engine sent. It also runs with
 	// Samples 0 when a channel joins Behind, so that a restart still sends its values.
 	//
@@ -144,6 +148,7 @@ var DefaultConfig = Config{
 		MaxRetries:   breaker.InfiniteRetries,
 		Clock:        xtime.Real,
 	},
+	ChunkSize:  100_000,
 	OnRetry:    func(context.Context, error) {},
 	OnRunRetry: func(context.Context, error) {},
 }
@@ -164,6 +169,7 @@ func (c Config) Override(other Config) Config {
 	c.ConfirmTimeout = override.Numeric(c.ConfirmTimeout, other.ConfirmTimeout)
 	c.StopTimeout = override.Numeric(c.StopTimeout, other.StopTimeout)
 	c.Retry = c.Retry.Override(other.Retry)
+	c.ChunkSize = override.Numeric(c.ChunkSize, other.ChunkSize)
 	c.OnCheckpoint = override.Nil(c.OnCheckpoint, other.OnCheckpoint)
 	c.OnRetry = override.Nil(c.OnRetry, other.OnRetry)
 	c.OnRunRetry = override.Nil(c.OnRunRetry, other.OnRunRetry)
@@ -172,7 +178,7 @@ func (c Config) Override(other Config) Config {
 
 // Validate implements config.Config.
 func (c Config) Validate() error {
-	v := validate.New("sift.ingest")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("framer", c.Framer)
 	v.NotNil("channel", c.Channel)
@@ -182,6 +188,7 @@ func (c Config) Validate() error {
 	v.Positive("checkpoint_interval", c.CheckpointInterval)
 	v.Positive("confirm_timeout", c.ConfirmTimeout)
 	v.Positive("stop_timeout", c.StopTimeout)
+	v.Positive("chunk_size", c.ChunkSize)
 	v.NotNil("on_checkpoint", c.OnCheckpoint)
 	v.NotNil("on_retry", c.OnRetry)
 	v.NotNil("on_run_retry", c.OnRunRetry)
@@ -475,16 +482,19 @@ func (e *Engine) read(
 	fn func(framer.Frame) error,
 ) (err error) {
 	idx, err := e.cfg.Framer.OpenIterator(ctx, framer.IteratorConfig{
-		Keys:   channel.Keys{f.index.Key()},
-		Bounds: tr,
+		Keys:      channel.Keys{f.index.Key()},
+		Bounds:    tr,
+		ChunkSize: e.cfg.ChunkSize,
 	})
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Combine(err, idx.Close()) }()
+	keys := channel.KeysFromChannels(channels)
 	data, err := e.cfg.Framer.OpenIterator(ctx, framer.IteratorConfig{
-		Keys:   channel.KeysFromChannels(channels),
-		Bounds: tr,
+		Keys:        keys,
+		UntimedKeys: keys,
+		Bounds:      tr,
 	})
 	if err != nil {
 		return err
@@ -785,7 +795,7 @@ type attempt struct {
 	configID string
 	sent     Positions
 	// pending counts the values sent since the last checkpoint.
-	pending int64
+	pending uint64
 	last    time.Time
 	// failed is set once a send or a confirm fails, after which Sift confirms nothing
 	// more.
@@ -1014,8 +1024,9 @@ func (e *Engine) stored(
 	ts telem.TimeStamp,
 ) (found bool, err error) {
 	it, err := e.cfg.Framer.OpenIterator(ctx, framer.IteratorConfig{
-		Keys:   channel.Keys{ch},
-		Bounds: telem.TimeRange{Start: ts, End: telem.TimeStampMax},
+		Keys:        channel.Keys{ch},
+		UntimedKeys: channel.Keys{ch},
+		Bounds:      telem.TimeRange{Start: ts, End: telem.TimeStampMax},
 	})
 	if err != nil {
 		return false, err

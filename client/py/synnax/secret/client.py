@@ -36,11 +36,11 @@ from x import filter
 from x.lists import normalize
 
 
-class _SetRequest(BaseModel):
+class _CreateRequest(BaseModel):
     secrets: list[New]
 
 
-class _SetResponse(BaseModel):
+class _CreateResponse(BaseModel):
     secrets: list[Secret]
 
 
@@ -72,70 +72,68 @@ class Client:
         self._client = client
 
     @overload
-    def set(self, *, name: str, value: str) -> Secret: ...
+    def create(self, *, name: str, value: str) -> Secret: ...
 
     @overload
-    def set(self, *, name: str, file_name: str, rack: RackKey) -> Secret: ...
+    def create(self, *, name: str, filename: str, rack: RackKey) -> Secret: ...
 
     @overload
-    def set(self, secrets: New) -> Secret: ...
+    def create(self, secrets: New) -> Secret: ...
 
     @overload
-    def set(self, secrets: list[New]) -> list[Secret]: ...
+    def create(self, secrets: list[New]) -> list[Secret]: ...
 
-    def set(
+    def create(
         self,
         secrets: New | list[New] | None = None,
         *,
         name: str | None = None,
         value: str | None = None,
-        file_name: str | None = None,
+        filename: str | None = None,
         rack: RackKey | None = None,
     ) -> Secret | list[Secret]:
-        """Creates secrets, or replaces the secrets whose keys exist.
+        """Creates secrets.
 
         :param secrets: A secret or a list of them. When omitted, a stored secret is
             created from ``name`` and ``value``, or a file secret from ``name``,
-            ``file_name``, and ``rack``.
+            ``filename``, and ``rack``.
         :param name: The name of the secret when ``secrets`` is omitted.
         :param value: The value of a stored secret. No client can read it back.
-        :param file_name: The name of a file secret's file in the secrets folder of
+        :param filename: The name of a file secret's file in the secrets folder of
             its rack.
         :param rack: The key of the rack that reads the file of a file secret.
-        :returns: The saved secret, or a list when ``secrets`` is a list. Values are
+        :returns: The created secret, or a list when ``secrets`` is a list. Values are
             never returned.
         :raises ValidationError: If ``secrets`` is omitted and the keyword arguments do
-            not give a name and exactly one of a value or a file name and rack, or if
-            a replace moves a file secret that a resource uses to another rack.
+            not give a name and exactly one of a value or a filename and rack, or if a
+            secret with one of the keys exists.
         :raises PathError: If a secret is not valid, such as a stored secret without a
-            value, a file name that is a path, or a rack that does not exist, or if a
-            replace changes the source of a secret.
-        :raises AccessDenied: If the caller cannot create secrets, or cannot update a
-            secret that the call replaces.
+            value, a filename that is a path, or a rack that does not exist.
+        :raises AccessDenied: If the caller cannot create secrets.
         """
         is_single = not isinstance(secrets, list)
         if secrets is None:
             if (
                 name is not None
                 and value is not None
-                and file_name is None
+                and filename is None
                 and rack is None
             ):
                 secrets = NewStored(name=name, value=value)
             elif (
                 name is not None
-                and file_name is not None
+                and filename is not None
                 and rack is not None
                 and value is None
             ):
-                secrets = NewFile(name=name, file_name=file_name, rack=rack)
+                secrets = NewFile(name=name, filename=filename, rack=rack)
             else:
                 raise ValidationError(
-                    "A secret needs a name and exactly one of a value or a file "
-                    "name and rack."
+                    "A secret needs a name and exactly one of a value or a filename "
+                    "and rack."
                 )
-        req = _SetRequest(secrets=normalize(secrets))
-        res = self._client.send("/secret/set", req, _SetResponse)
+        req = _CreateRequest(secrets=normalize(secrets))
+        res = self._client.send("/secret/create", req, _CreateResponse)
         return res.secrets[0] if is_single else res.secrets
 
     def delete(self, keys: Key | list[Key]) -> None:
@@ -157,6 +155,19 @@ class Client:
         :raises AccessDenied: If the caller cannot update the secret.
         """
         action = actions_gen.set(actions_gen.SetPayload(path=["name"], value=name))
+        req = _DispatchRequest(key=key, actions=[action])
+        self._client.send("/secret/dispatch", req, Empty)
+
+    def replace_value(self, key: Key, value: str) -> None:
+        """Replaces the value of a stored secret. No client receives the value.
+
+        :param key: The key of the secret.
+        :param value: The new plain text value.
+        :raises ValidationError: If the value is empty or the secret is a file secret.
+        :raises NotFoundError: If no secret has the given key.
+        :raises AccessDenied: If the caller cannot update the secret.
+        """
+        action = actions_gen.replace_value(actions_gen.ReplaceValuePayload(value=value))
         req = _DispatchRequest(key=key, actions=[action])
         self._client.send("/secret/dispatch", req, Empty)
 
@@ -306,7 +317,7 @@ class Client:
         :param keys: Keeps secrets with one of these keys.
         :param search_term: Keeps the secrets whose names match, closest match first.
         :param limit: The most secrets to return.
-        :param order: The order of the secrets. Defaults to key order.
+        :param order: The order of the secrets. Defaults to no set order.
         :param after: Retrieves the secrets past this position in the order: the key of
             the last secret of the page before, and its value of the order field.
         :param include_uses: Whether to fill each secret's uses with the resource IDs of

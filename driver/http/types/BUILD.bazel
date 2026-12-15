@@ -15,6 +15,7 @@ cc_library(
     hdrs = ["types.h"],
     visibility = ["//visibility:public"],
     deps = [
+        "//driver/curl",
         "//x/cpp/errors",
         "//x/cpp/json",
         "//x/cpp/strings",
@@ -27,6 +28,7 @@ cc_test(
     srcs = ["types_test.cpp"],
     deps = [
         ":types",
+        "//x/cpp/testutil",
         "@googletest//:gtest_main",
     ],
 )

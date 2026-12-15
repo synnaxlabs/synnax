@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package noop gives unary and stream servers that accept handlers and do nothing with
+// them. Use them where a transport must exist but must not serve requests.
 package noop
 
 import (

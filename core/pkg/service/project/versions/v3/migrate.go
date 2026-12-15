@@ -7,6 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v3 holds the version 3 format of a project, the latest one. The project
+// package aliases its types, and migrations upgrade older stored projects to it. It
+// also exports migrations that move the owners of visualizations into their project and
+// range fields.
 package v3
 
 import (

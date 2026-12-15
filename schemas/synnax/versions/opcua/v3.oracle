@@ -1,0 +1,42 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/synnax/versions/opcua_server/v0"
+import "schemas/synnax/versions/task/v2"
+
+BaseChannel = v2.BaseChannel
+
+ReadChannel = v2.ReadChannel
+
+WriteChannel = v2.WriteChannel
+
+Sampling = v2.Sampling
+
+ReadConfig struct extends v2.ReadConfig {
+    device opcua_server.Key? {
+        @doc value "is the key of the OPC UA server the task reads from, if any."
+    }
+}
+
+WriteConfig struct extends task.PersistConfig {
+    device   opcua_server.Key? {
+        @doc value "is the key of the OPC UA server the task writes to, if any."
+    }
+    channels WriteChannel[]    {
+        @doc value "are the OPC UA nodes the task drives."
+    }
+
+    @doc value  "configures an OPC UA write task."
+    @go entry   "opc_write_config"
+    @go imex    body
+    @go marshal
+    @go migrate
+}
+
+ScanConfig = v2.ScanConfig

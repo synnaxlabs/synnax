@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package table stores the tables that the Console displays, and lets clients create,
+// retrieve, and change them in the Core.
 package table
 
 import (
@@ -40,9 +42,9 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	DB *gorp.DB
-	// Signals is used to propagate changes to tables throughout the cluster. When nil,
-	// the service does not broadcast action sequences and Gorp delete events are not
-	// published. Dispatch still applies actions to local state.
+	// Signals propagates table changes through the cluster. When nil, the service does
+	// not broadcast action sequences and Gorp delete events are not published. Dispatch
+	// still applies actions to local state.
 	//
 	// [OPTIONAL] - Defaults to nil, which disables signal broadcasting.
 	Signals *signals.Provider
@@ -66,7 +68,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("table")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("imex", c.ImEx)
 	return v.Error()
@@ -83,7 +85,7 @@ type Service struct {
 
 // OpenService instantiates a new table service using the provided configurations. Each
 // configuration will be used as an override for the previous configuration in the list.
-// See the Config struct for information on which fields should be set.
+// See ServiceConfig for the fields to set.
 func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err error) {
 	cfg, err := config.New(ServiceConfig{}, cfgs...)
 	if err != nil {
@@ -158,6 +160,9 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 		dispatcher: s.state.Dispatcher(),
 	}
 }
+
+// Idempotency returns the idempotency index of tables.
+func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] { return s.table.Idempotency() }
 
 // NewRetrieve opens a new query build for retrieving tables from Synnax.
 func (s *Service) NewRetrieve() Retrieve {

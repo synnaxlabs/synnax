@@ -7,16 +7,25 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package labjack stores the LabJack devices and task configs that the Driver uses to
+// run LabJack tasks.
 package labjack
 
 import (
 	"context"
+	"strconv"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/labjack/device"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack/versions/legacy"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/labjack/versions/v3"
+	v4 "github.com/synnaxlabs/synnax/pkg/service/labjack/versions/v4"
+	legacydevice "github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	"github.com/synnaxlabs/synnax/pkg/service/signals"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	xconfig "github.com/synnaxlabs/x/config"
 	xio "github.com/synnaxlabs/x/io"
@@ -25,12 +34,29 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// ServiceConfig is the configuration for opening the LabJack task config service.
+// ServiceConfig is the configuration for opening the LabJack service.
 type ServiceConfig struct {
-	// DB is the database config records are stored in.
+	// DB is the database config records and devices are stored in.
 	//
 	// [REQUIRED]
 	DB *gorp.DB
+	// Status stores the status of each device.
+	//
+	// [REQUIRED]
+	Status *status.Service
+	// Signals publishes device changes.
+	//
+	// [OPTIONAL]
+	Signals *signals.Provider
+	// Legacy holds the devices that open moves into the device table, before the config
+	// migrations run. Nil leaves the legacy devices in place.
+	//
+	// [OPTIONAL]
+	Legacy *legacydevice.Service
+	// Channel checks that the channels of each legacy device still exist.
+	//
+	// [REQUIRED when Legacy is set]
+	Channel *channel.Service
 	alamos.Instrumentation
 }
 
@@ -39,19 +65,28 @@ var _ xconfig.Config[ServiceConfig] = ServiceConfig{}
 // Override implements xconfig.Config.
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.DB = override.Nil(c.DB, other.DB)
+	c.Status = override.Nil(c.Status, other.Status)
+	c.Signals = override.Nil(c.Signals, other.Signals)
+	c.Legacy = override.Nil(c.Legacy, other.Legacy)
+	c.Channel = override.Nil(c.Channel, other.Channel)
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	return c
 }
 
 // Validate implements xconfig.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("labjack.service")
+	v := validate.New()
 	v.NotNil("db", c.DB)
+	v.NotNil("status", c.Status)
+	v.Ternary("channel", c.Legacy != nil && c.Channel == nil, "must be set with legacy")
 	return v.Error()
 }
 
-// Service owns the stored configuration records of the LabJack task types.
+// Service owns the LabJack devices and the stored configuration records of the LabJack
+// task types.
 type Service struct {
+	// Devices stores LabJack devices.
+	Devices *device.Service
 	// Read stores labjack_read task configuration records.
 	Read *config.Service[ReadConfig]
 	// Write stores labjack_write task configuration records.
@@ -61,9 +96,9 @@ type Service struct {
 	closer xio.MultiCloser
 }
 
-// OpenService opens the LabJack task config service with the provided configuration.
-// If error is nil, the service is ready for use and must be closed by calling Close
-// to prevent resource leaks.
+// OpenService opens the LabJack service with the provided configuration. If error is
+// nil, the service is ready for use and must be closed by calling Close to prevent
+// resource leaks.
 func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err error) {
 	cfg, err := xconfig.New(ServiceConfig{}, cfgs...)
 	if err != nil {
@@ -72,6 +107,26 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	s = &Service{}
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
+	if s.Devices, err = device.OpenService(ctx, device.ServiceConfig{
+		DB:              cfg.DB,
+		Status:          cfg.Status,
+		Signals:         cfg.Signals,
+		Instrumentation: cfg.Instrumentation,
+	}); !ok(err, s.Devices) {
+		return nil, err
+	}
+	if cfg.Legacy != nil {
+		if err = gorp.Migrate(ctx, gorp.MigrateConfig{
+			Instrumentation: cfg.Instrumentation,
+			DB:              cfg.DB,
+			Namespace:       "labjack_cutover",
+			Migrations: []gorp.Migration{
+				s.legacyMigration(cfg.Legacy, cfg.Status, cfg.Channel),
+			},
+		}); !ok(err, nil) {
+			return nil, err
+		}
+	}
 	if s.Read, err = config.OpenService(
 		ctx, config.ServiceConfig[ReadConfig]{
 			DB:              cfg.DB,
@@ -81,14 +136,41 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			LegacyVersion:   legacy.LastVersion,
 			Ladder:          versions.ReadConfigLadder,
 			Legacy:          &legacy.Read,
-			Migrations:      []gorp.Migration{v3.ReadMigration},
-			SetEntryKey:     (*ReadConfig).SetKey,
-			PatchEntry:      (*ReadConfig).Patch,
-			HashEntry:       (*ReadConfig).HashContent,
+			Migrations: []gorp.Migration{
+				v3.ReadMigration,
+				v3.ReadReconcileMigration,
+				v4.ReadMigration,
+				gorp.DanglingMigration("v63_labjack_read_dangling_devices"),
+				readModelRangeMigration(s.Devices),
+			},
+			SetEntryKey: (*ReadConfig).SetKey,
+			PatchEntry:  (*ReadConfig).Patch,
+			HashEntry:   (*ReadConfig).HashContent,
+			ResolveEntry: func(
+				ctx context.Context,
+				snap gorp.Snapshot,
+				_ string,
+				_, c *ReadConfig,
+			) (func(context.Context, gorp.Tx) error, error) {
+				return nil, validateRanges(ctx, snap, s.Devices, *c)
+			},
+			ReconcileEntry: func(ctx context.Context, tx gorp.Tx, c *ReadConfig) error {
+				v4.ReconcileReadChannels(c.Channels)
+				_, err := reconcileRanges(ctx, tx, s.Devices, c)
+				return err
+			},
 			ValidateEntry: func(c *ReadConfig) error {
-				v := validate.New("labjack.ReadConfig")
+				v := validate.New()
 				v.Exec(c.Validate)
 				v.GreaterThan("stream_rate", c.StreamRate, 0)
+				for i, ch := range c.Channels {
+					v.Exec(func() error {
+						return validate.PathedError(
+							validateNegChan(ch),
+							"channels", strconv.Itoa(i), "neg_chan",
+						)
+					})
+				}
 				return v.Error()
 			},
 		},
@@ -104,10 +186,14 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			LegacyVersion:   legacy.LastVersion,
 			Ladder:          versions.WriteConfigLadder,
 			Legacy:          &legacy.Write,
-			SetEntryKey:     (*WriteConfig).SetKey,
-			PatchEntry:      (*WriteConfig).Patch,
-			HashEntry:       (*WriteConfig).HashContent,
-			ValidateEntry:   (*WriteConfig).Validate,
+			Migrations: []gorp.Migration{
+				v4.WriteMigration,
+				gorp.DanglingMigration("v63_labjack_write_dangling_devices"),
+			},
+			SetEntryKey:   (*WriteConfig).SetKey,
+			PatchEntry:    (*WriteConfig).Patch,
+			HashEntry:     (*WriteConfig).HashContent,
+			ValidateEntry: (*WriteConfig).Validate,
 		},
 	); !ok(err, s.Write) {
 		return nil, err
@@ -139,4 +225,30 @@ func (s *Service) Close() error { return s.closer.Close() }
 // Stores returns the config stores the service owns, for registry assembly.
 func (s *Service) Stores() []config.Store {
 	return []config.Store{s.Read, s.Write, s.Scan}
+}
+
+// validateNegChan rejects a negative channel that is not the pair of its channel's
+// port.
+func validateNegChan(ch ReadChannel) error {
+	var (
+		port string
+		neg  *uint16
+	)
+	switch c := ch.Variant.(type) {
+	case AnalogReadChannel:
+		port, neg = c.Port, c.NegChan
+	case ThermocoupleReadChannel:
+		port, neg = c.Port, c.NegChan
+	}
+	if neg == nil {
+		return nil
+	}
+	pair, ok := v3.PairOf(port)
+	if !ok {
+		return validate.Errorf("%s has no differential pair", port)
+	}
+	if *neg != pair {
+		return validate.Errorf("%s pairs only with AIN%d", port, pair)
+	}
+	return nil
 }

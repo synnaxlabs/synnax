@@ -10,7 +10,7 @@
 """Checks for pydantic AfterValidator that pydantic's own constraints lack."""
 
 from collections.abc import Callable, Sequence
-from typing import Any
+from typing import Any, get_args
 from uuid import UUID
 
 
@@ -22,6 +22,20 @@ def max_bytes(limit: int) -> Callable[[str], str]:
         if len(value.encode("utf-8")) > limit:
             raise ValueError(f"must be at most {limit} bytes long")
         return value
+
+    return check
+
+
+def drop_unknown(members: Any) -> Callable[[Any], Any]:
+    """Returns a check that drops each string of a list that is not a member of the
+    Literal type members, so a newer writer can add a member that this reader does not
+    know. Pydantic then parses the list as usual."""
+    known = set(get_args(members))
+
+    def check(value: Any) -> Any:
+        if not isinstance(value, list):
+            return value
+        return [v for v in value if not isinstance(v, str) or v in known]
 
     return check
 
@@ -40,6 +54,27 @@ def unique[T: Sequence[Any]](key: str) -> Callable[[T], T]:
             seen.add(value)
         if duplicates:
             raise ValueError(f"{', '.join(duplicates)}: must be unique")
+        return items
+
+    return check
+
+
+def increasing[T: Sequence[Any]](key: str = "") -> Callable[[T], T]:
+    """Returns a check that refuses a list in which an item is not greater than the
+    item before it. With a key, the check compares that attribute of each item. The
+    error names each item that does not increase."""
+
+    def check(items: T) -> T:
+        values = [getattr(item, key) if key else item for item in items]
+        failures = [
+            f"{i}.{key}" if key else str(i)
+            for i in range(1, len(values))
+            if not values[i - 1] < values[i]
+        ]
+        if failures:
+            raise ValueError(
+                f"{', '.join(failures)}: must be greater than the item before it"
+            )
         return items
 
     return check

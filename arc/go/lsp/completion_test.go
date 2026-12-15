@@ -10,10 +10,13 @@
 package lsp_test
 
 import (
+	"fmt"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/lsp"
 	. "github.com/synnaxlabs/arc/lsp/testutil"
+	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
@@ -56,6 +59,25 @@ var _ = Describe("Completion", func() {
 	})
 
 	Describe("Context-Aware Completion", func() {
+		It(
+			"should offer only types that parse in a type annotation",
+			func(ctx SpecContext) {
+				OpenArcDocument(server, ctx, docURI, "func foo(x ")
+				completions := Completion(server, ctx, docURI, 0, 11)
+				Expect(
+					HasCompletion(completions.Items, "str"),
+				).To(BeTrue(), "should offer str")
+				for _, item := range completions.Items {
+					typ := item.Label
+					if typ == "chan" || typ == "series" {
+						typ += " f64"
+					}
+					_, diag := parser.Parse(fmt.Sprintf("func foo(x %s) {}", typ))
+					Expect(diag).ToNot(HaveOccurred(), "%q does not parse", item.Label)
+				}
+			},
+		)
+
 		It(
 			"should return empty completions in single-line comment",
 			func(ctx SpecContext) {
@@ -400,7 +422,7 @@ var _ = Describe("Completion", func() {
 			BeforeEach(func() {
 				sources := map[string]string{
 					"lib.m":     "func f() {}",
-					"lib.sub.n": "func g() {}",
+					"lib.sub.n": "export func g() {}",
 					"other":     "func h() {}",
 				}
 				server = MustSucceed(lsp.New(lsp.Config{
@@ -433,6 +455,43 @@ var _ = Describe("Completion", func() {
 						},
 						NewText: "lib.sub.n",
 					}))
+				},
+			)
+
+			It(
+				"should not suggest an unexported member for a bare prefix",
+				func(ctx SpecContext) {
+					sources := map[string]string{
+						"lib": "export func fa() {}\nfunc fb() {}",
+					}
+					server = MustSucceed(lsp.New(lsp.Config{
+						NewRoot: func() *symbol.Symbol { return NewModuleRoot(sources) },
+					}))
+					server.SetClient(&MockClient{})
+					content := "import (lib)\nfunc g() {\n    x := f\n}"
+					OpenArcDocument(server, ctx, docURI, content)
+					completions := Completion(server, ctx, docURI, 2, 10)
+					Expect(HasCompletion(completions.Items, "lib.fa")).To(BeTrue())
+					Expect(HasCompletion(completions.Items, "lib.fb")).To(BeFalse())
+				},
+			)
+
+			It(
+				"should qualify a bare-name suggestion by the last segment of a dotted import",
+				func(ctx SpecContext) {
+					OpenArcDocument(
+						server,
+						ctx,
+						docURI,
+						"import (lib.sub.n)\n\nfunc test() {\n    g\n}",
+					)
+					completions := Completion(server, ctx, docURI, 3, 5)
+					item := MustBeOk(FindCompletion(completions.Items, "n.g"))
+					Expect(ItemTextEdit(item).NewText).To(Equal("n.g($0)"))
+					Expect(item.AdditionalTextEdits).To(BeEmpty())
+					Expect(
+						HasCompletion(completions.Items, "lib.sub.n.g"),
+					).To(BeFalse())
 				},
 			)
 		})
@@ -489,7 +548,9 @@ var _ = Describe("Completion", func() {
 			},
 		)
 
-		It("should show next keyword inside a stage body", func(ctx SpecContext) {
+		It("should show next and stage keywords inside a stage body", func(
+			ctx SpecContext,
+		) {
 			content := "sequence main {\n    stage first {\n        \n    }\n}"
 			OpenArcDocument(server, ctx, docURI, content)
 
@@ -501,7 +562,7 @@ var _ = Describe("Completion", func() {
 			).To(BeTrue(), "Should show 'next' keyword inside stage body")
 			Expect(
 				HasCompletion(completions.Items, "stage"),
-			).To(BeFalse(), "Should not show 'stage' inside stage body")
+			).To(BeTrue(), "Should show 'stage' inside stage body")
 			Expect(
 				HasCompletion(completions.Items, "if"),
 			).To(BeFalse(), "Should not show 'if' inside stage body")
@@ -513,7 +574,7 @@ var _ = Describe("Completion", func() {
 			).To(BeFalse(), "Should not show 'func' inside stage body")
 			Expect(
 				HasCompletion(completions.Items, "sequence"),
-			).To(BeTrue(), "Should show 'sequence' inside stage body (inline sequences)")
+			).To(BeTrue(), "Should show 'sequence' inside stage body (anonymous sequences)")
 		})
 
 		It("should not show types at statement start", func(ctx SpecContext) {
@@ -765,6 +826,28 @@ var _ = Describe("Completion", func() {
 				HasCompletion(completions.Items, "timeout"),
 			).To(BeFalse(), "Should NOT suggest 'timeout' not matching prefix 'th'")
 		})
+
+		It(
+			"should suggest the parameters of a built-in func that a channel shares a "+
+				"name with",
+			func(ctx SpecContext) {
+				server = MustSucceed(lsp.New(lsp.Config{
+					NewRoot: func() *symbol.Symbol {
+						return NewRoot(StaticResolver{{
+							Name: "stable_for",
+							Kind: symbol.KindChannel,
+							Type: types.Chan(types.F64()),
+							ID:   44,
+						}})
+					},
+				}))
+				server.SetClient(&MockClient{})
+				OpenArcDocument(server, ctx, docURI, "stable_for()")
+				completions := Completion(server, ctx, docURI, 0, 11)
+				Expect(completions).ToNot(BeNil())
+				Expect(HasCompletion(completions.Items, "duration")).To(BeTrue())
+			},
+		)
 
 		It("should show type details for input parameters", func(ctx SpecContext) {
 			content := "myTask()"
@@ -1235,6 +1318,33 @@ var _ = Describe("Completion", func() {
 				2,
 				13,
 			),
+		)
+
+		DescribeTable(
+			"Should complete math.abs as a call",
+			func(ctx SpecContext, content string, line, col int) {
+				server = MustSucceed(
+					lsp.New(
+						lsp.Config{
+							NewRoot: func() *symbol.Symbol { return NewRoot(nil) },
+						},
+					),
+				)
+				server.SetClient(&MockClient{})
+				OpenArcDocument(server, ctx, docURI, content)
+
+				completions := Completion(
+					server,
+					ctx,
+					docURI,
+					uint32(line),
+					uint32(col),
+				)
+				item := MustBeOk(FindCompletion(completions.Items, "abs"))
+				Expect(ItemTextEdit(item).NewText).To(Equal("math.abs($0)"))
+			},
+			Entry("in a flow", "math.", 0, 5),
+			Entry("in a func body", "func f() {\n    x := math.\n}", 1, 14),
 		)
 
 		It("Should return all members for bare 'math.' prefix", func(ctx SpecContext) {
@@ -1933,6 +2043,80 @@ var _ = Describe("Completion", func() {
 		)
 
 		It(
+			"qualifies a bare-name suggestion by the alias of an as import",
+			func(ctx SpecContext) {
+				OpenArcDocument(
+					server,
+					ctx,
+					docURI,
+					"import (time as t)\n\nfunc test() {\n    no\n}",
+				)
+				completions := Completion(server, ctx, docURI, 3, 6)
+				item := MustBeOk(FindCompletion(completions.Items, "t.now"))
+				Expect(ItemTextEdit(item).NewText).To(Equal("t.now($0)"))
+				Expect(item.AdditionalTextEdits).To(BeEmpty())
+				Expect(HasCompletion(completions.Items, "time.now")).To(BeFalse())
+			},
+		)
+
+		It(
+			"qualifies a bare-name suggestion by the alias while the document has a parse error",
+			func(ctx SpecContext) {
+				OpenArcDocument(
+					server,
+					ctx,
+					docURI,
+					"import (time as t)\n\nfunc test() {\n    no\n",
+				)
+				completions := Completion(server, ctx, docURI, 3, 6)
+				item := MustBeOk(FindCompletion(completions.Items, "t.now"))
+				Expect(ItemTextEdit(item).NewText).To(Equal("t.now($0)"))
+				Expect(item.AdditionalTextEdits).To(BeEmpty())
+				Expect(HasCompletion(completions.Items, "time.now")).To(BeFalse())
+			},
+		)
+
+		DescribeTable(
+			"does not offer the bare module name of a module imported under an alias",
+			func(ctx SpecContext, content string, line, char uint32) {
+				OpenArcDocument(server, ctx, docURI, content)
+				completions := Completion(server, ctx, docURI, line, char)
+				Expect(HasCompletion(completions.Items, "time")).To(BeFalse())
+			},
+			Entry(
+				"analyzed document",
+				"import (time as t)\n\nfunc test() {\n    ti\n}",
+				uint32(3), uint32(6),
+			),
+			Entry(
+				"document with a parse error",
+				"import (time as t)\n\nfunc test() {\n    ti\n",
+				uint32(3), uint32(6),
+			),
+		)
+
+		DescribeTable(
+			"inserts the alias for a member of a module imported under an alias",
+			func(ctx SpecContext, content string, line, char uint32) {
+				OpenArcDocument(server, ctx, docURI, content)
+				completions := Completion(server, ctx, docURI, line, char)
+				item := MustBeOk(FindCompletion(completions.Items, "now"))
+				Expect(ItemTextEdit(item).NewText).To(Equal("t.now($0)"))
+				Expect(item.AdditionalTextEdits).To(BeEmpty())
+			},
+			Entry(
+				"analyzed document",
+				"import (time as t)\n\nfunc test() {\n    x := time.\n}",
+				uint32(3), uint32(14),
+			),
+			Entry(
+				"document with a parse error",
+				"import (time as t)\n\nfunc test() {\n    x := time.\n",
+				uint32(3), uint32(14),
+			),
+		)
+
+		It(
 			"appends a call-parens snippet when a function completes in a flow context",
 			func(ctx SpecContext) {
 				OpenArcDocument(
@@ -2052,6 +2236,8 @@ var _ = Describe("Completion", func() {
 				"sequence main {\n    stage cat {", uint32(1), uint32(15)),
 			Entry("stage, cursor after trailing space",
 				"sequence main {\n    stage cat { ", uint32(1), uint32(16)),
+			Entry("sequence with parameters, cursor flush against brace",
+				"sequence main(x f32) {", uint32(0), uint32(22)),
 		)
 
 		DescribeTable(
@@ -2067,6 +2253,10 @@ var _ = Describe("Completion", func() {
 				"func cat() {\n    \n}", uint32(1), uint32(4), "return"),
 			Entry("sequence body offers stage",
 				"sequence main {\n    \n}", uint32(1), uint32(4), "stage"),
+			Entry("sequence body with parameters offers stage",
+				"sequence main(x f32) {\n    \n}", uint32(1), uint32(4), "stage"),
+			Entry("stage body with parameters offers its parameter",
+				"stage hold(out chan f32) {\n    \n}", uint32(1), uint32(4), "out"),
 			Entry(
 				"stage body offers next",
 				"sequence main {\n    stage cat {\n        \n    }\n}",
@@ -2074,6 +2264,93 @@ var _ = Describe("Completion", func() {
 				uint32(8),
 				"next",
 			),
+			Entry("sequence body offers inline",
+				"sequence main {\n    \n}", uint32(1), uint32(4), "inline"),
+			Entry(
+				"stage body offers inline",
+				"sequence main {\n    stage cat {\n        \n    }\n}",
+				uint32(2),
+				uint32(8),
+				"inline",
+			),
 		)
+	})
+
+	Describe("Sequences and stages with parameters", func() {
+		const declarations = "sequence main(x f32, y chan f32) {\n" +
+			"    stage s {\n        x -> y\n    }\n}\n" +
+			"stage hold(out chan f32, value f32 = 2) {\n    value -> out\n}\n" +
+			"sequence manual {\n    stage s {}\n}\n"
+
+		BeforeEach(func() {
+			channels := []symbol.Symbol{
+				{
+					Name: "trig",
+					Kind: symbol.KindChannel,
+					Type: types.Chan(types.U8()),
+					ID:   1,
+				},
+				{
+					Name: "sink",
+					Kind: symbol.KindChannel,
+					Type: types.Chan(types.F32()),
+					ID:   2,
+				},
+			}
+			server = MustSucceed(lsp.New(lsp.Config{
+				NewRoot: func() *symbol.Symbol { return NewRoot(nil, channels...) },
+			}))
+			server.SetClient(&MockClient{})
+		})
+
+		DescribeTable("should offer",
+			func(ctx SpecContext, content string, line, char uint32, labels []string) {
+				OpenArcDocument(server, ctx, docURI, content)
+				items := Completion(server, ctx, docURI, line, char).Items
+				for _, label := range labels {
+					Expect(HasCompletion(items, label)).To(BeTrue(), label)
+				}
+			},
+			Entry("types in a parameter list",
+				"sequence main(x ) {\n}\n", uint32(0), uint32(16),
+				[]string{"f32", "chan"}),
+			Entry("the parameters of a sequence as named arguments",
+				declarations+"trig => main()", uint32(11), uint32(13),
+				[]string{"x", "y"}),
+			Entry("the parameters of a stage as named arguments",
+				declarations+"trig => hold()", uint32(11), uint32(13),
+				[]string{"out", "value"}),
+			Entry("channels as the value of a channel parameter",
+				declarations+"trig => main(y=sink)", uint32(11), uint32(15),
+				[]string{"sink"}),
+			Entry(
+				"the parameters in a nested stage",
+				"sequence main(x f32, y chan f32) {\n    stage s {\n        \n    }\n}\n",
+				uint32(2),
+				uint32(8),
+				[]string{"x", "y"},
+			),
+		)
+
+		It(
+			"Should not offer a named argument that the call has",
+			func(ctx SpecContext) {
+				OpenArcDocument(server, ctx, docURI, declarations+"trig => main(x=1, )")
+				items := Completion(server, ctx, docURI, 11, 18).Items
+				Expect(HasCompletion(items, "x")).To(BeFalse())
+				Expect(HasCompletion(items, "y")).To(BeTrue())
+			},
+		)
+
+		It("Should insert parens only after a name that takes arguments", func(
+			ctx SpecContext,
+		) {
+			OpenArcDocument(server, ctx, docURI, declarations+"trig => ma")
+			items := Completion(server, ctx, docURI, 11, 10).Items
+			Expect(ItemInsertText(MustBeOk(FindCompletion(items, "main")))).
+				To(Equal("main($0)"))
+			Expect(ItemInsertText(MustBeOk(FindCompletion(items, "manual")))).
+				To(BeEmpty())
+		})
 	})
 })

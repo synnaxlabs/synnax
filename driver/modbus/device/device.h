@@ -40,15 +40,21 @@
 
 namespace driver::modbus::device {
 /// @brief a fault that a retry cannot fix, such as an illegal function or address.
-const x::errors::Error CRITICAL_ERROR = errors::CRITICAL_HARDWARE_ERROR.sub("modbus");
+inline const x::errors::Error CRITICAL_ERROR = errors::CRITICAL_HARDWARE_ERROR.sub(
+    "modbus"
+);
 /// @brief a fault that can clear on retry, such as a busy server or a gateway that
 /// cannot reach its target.
-const x::errors::Error TEMPORARY_ERROR = errors::TEMPORARY_HARDWARE_ERROR.sub("modbus");
+inline const x::errors::Error TEMPORARY_ERROR = errors::TEMPORARY_HARDWARE_ERROR.sub(
+    "modbus"
+);
 /// @brief the unit did not answer: the connection failed, timed out, or lost sync, or
 /// the unit is demoted. The next request after a lost connection reconnects.
-const x::errors::Error UNREACHABLE = TEMPORARY_ERROR.sub("unreachable");
+inline const x::errors::Error UNREACHABLE = TEMPORARY_ERROR.sub("unreachable");
 /// @brief the device was interrupted, so its requests fail at once.
-const x::errors::Error INTERRUPTED = errors::NOMINAL_SHUTDOWN_ERROR.sub("modbus");
+inline const x::errors::Error INTERRUPTED = errors::NOMINAL_SHUTDOWN_ERROR.sub(
+    "modbus"
+);
 
 /// @brief the timed-out attempts in a row that demote a unit.
 const std::size_t DEMOTE_AFTER = 3;
@@ -385,6 +391,12 @@ int connect_tcp(
 struct RequestConfig {
     /// @brief the most registers one read covers.
     std::size_t max_registers = MODBUS_MAX_READ_REGISTERS;
+    /// @brief the most registers one write covers.
+    std::size_t max_write_registers = MODBUS_MAX_WRITE_REGISTERS;
+    /// @brief the most coils or discrete inputs one read covers.
+    std::size_t max_read_bits = MODBUS_MAX_READ_BITS;
+    /// @brief the most coils one write covers.
+    std::size_t max_write_bits = MODBUS_MAX_WRITE_BITS;
     /// @brief the most unused addresses one read can span between two channels.
     std::size_t max_gap = MODBUS_MAX_READ_REGISTERS;
     /// @brief the function codes writes use.

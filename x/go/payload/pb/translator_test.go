@@ -24,35 +24,11 @@ func roundTrip[T, P any](to func(T) (P, error), from func(P) (T, error), v T) {
 }
 
 var _ = Describe("Translator", func() {
-	DescribeTable("Should round trip a value", func(check func()) { check() },
-		Entry("a float entry", func() {
-			roundTrip(pb.FloatEntryToPB, pb.FloatEntryFromPB, payload.FloatEntry{
-				Label: "HIGH", Value: 2.5,
-			})
-		}),
-		Entry("an integer entry", func() {
-			roundTrip(pb.IntegerEntryToPB, pb.IntegerEntryFromPB, payload.IntegerEntry{
-				Label: "LOW", Value: -3,
-			})
-		}),
-		Entry("an unsigned entry", func() {
-			roundTrip(
-				pb.UnsignedEntryToPB,
-				pb.UnsignedEntryFromPB,
-				payload.UnsignedEntry{Label: "MAX", Value: 1 << 63},
-			)
-		}),
-		Entry("a string entry", func() {
-			roundTrip(pb.StringEntryToPB, pb.StringEntryFromPB, payload.StringEntry{
-				Label: "RUN", Value: "running",
-			})
-		}),
-		Entry("a boolean entry", func() {
-			roundTrip(pb.BooleanEntryToPB, pb.BooleanEntryFromPB, payload.BooleanEntry{
-				Label: "ON", Value: true,
-			})
-		}),
-	)
+	It("Should round trip a string entry", func() {
+		roundTrip(pb.StringEntryToPB, pb.StringEntryFromPB, payload.StringEntry{
+			Label: "RUN", Value: "running",
+		})
+	})
 
 	DescribeTable("Should round trip a kind", func(v payload.Kind) {
 		roundTrip(pb.KindToPB, pb.KindFromPB, v)
@@ -87,6 +63,10 @@ var _ = Describe("Translator", func() {
 		Entry("from protobuf", func() {
 			Expect(pb.KindFromPB(pb.Kind(99))).Error().
 				To(MatchError("unrecognized Kind value: 99"))
+		}),
+		Entry("from a protobuf kind that was never set", func() {
+			Expect(pb.KindFromPB(pb.Kind_KIND_UNSPECIFIED)).Error().
+				To(MatchError("unrecognized Kind value: KIND_UNSPECIFIED"))
 		}),
 	)
 })

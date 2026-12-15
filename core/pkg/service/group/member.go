@@ -21,12 +21,20 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
+// KeptOnMove reports whether a device that moved from prevHolder to nextHolder still
+// has the group prev it had before the move. Such a device leaves its group, since the
+// group sits under the old holder. A move that also sets a new group keeps that group.
+func KeptOnMove(prevHolder, nextHolder resource.ID, prev, next *Key) bool {
+	return prevHolder != nextHolder && prev != nil && next != nil && *prev == *next
+}
+
 // CheckMember returns a validation error when a record of type t cannot sit in the
 // group with key, as seen by tx. The group's scope must hold t. holder is the record
-// that holds a device: its parent device, or else its rack. A device sits only in a
-// group under its rack, and a device held by a device sits in no group. A rack or
-// project sits only in a group with no top parent. Pass a nil holder for every type but
-// a device. A nil key is no group, which every record can have.
+// that holds a device: its parent, such as a device, chassis, or master, or else its
+// rack. A device sits only in a group under its rack, and a device held by any record
+// but a rack sits in no group. A rack or project sits only in a group with no top
+// parent. Pass a nil holder for every type but a device. A nil key is no group, which
+// every record can have.
 func CheckMember(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -37,7 +45,7 @@ func CheckMember(
 	if key == nil {
 		return nil
 	}
-	if holder != nil && holder.Type == t {
+	if holder != nil && holder.Type != resource.TypeRack {
 		return validate.PathedError(errors.Wrapf(
 			validate.ErrValidation,
 			"a %s held by %s %s cannot sit in a group",
@@ -90,25 +98,30 @@ func CheckMember(
 }
 
 // pinnedMember returns the first member of a pinned type that sits in the group with
-// key or in a group under it, or nil when there is none.
+// key or in a group under it, or nil when there is none. It reads each group once, as a
+// group of a stored cycle sits under itself.
 func (w Writer) pinnedMember(ctx context.Context, key Key) (*resource.ID, error) {
-	deps, err := resource.Dependents(ctx, w.tx, w.table, key)
-	if err != nil {
-		return nil, err
-	}
-	for _, id := range deps {
-		if id.Type != resource.TypeGroup {
-			if memberRules[id.Type].pinned {
-				return &id, nil
-			}
-			continue
-		}
-		child, err := KeyFromResourceID(id)
+	groups, passed := []Key{key}, set.New(key)
+	for i := 0; i < len(groups); i++ {
+		deps, err := resource.Dependents(ctx, w.tx, w.table, groups[i])
 		if err != nil {
 			return nil, err
 		}
-		if found, err := w.pinnedMember(ctx, child); found != nil || err != nil {
-			return found, err
+		for _, id := range deps {
+			if id.Type != resource.TypeGroup {
+				if memberRules[id.Type].pinned {
+					return &id, nil
+				}
+				continue
+			}
+			child, err := KeyFromResourceID(id)
+			if err != nil {
+				return nil, err
+			}
+			if !passed.Contains(child) {
+				passed.Add(child)
+				groups = append(groups, child)
+			}
 		}
 	}
 	return nil, nil
@@ -225,13 +238,19 @@ func retrieveGroup(ctx context.Context, snap gorp.Snapshot, key Key) (Group, err
 }
 
 // topParent returns the parent of the group at the top of g's chain, or nil when that
-// group has no parent.
+// group has no parent. A chain that comes back to a group it passed, as a v0.62 Core
+// could store, has no parent at its top.
 func topParent(ctx context.Context, snap gorp.Snapshot, g Group) (*resource.ID, error) {
+	passed := set.New(g.Key)
 	for g.Parent != nil && g.Parent.Type == resource.TypeGroup {
 		key, err := KeyFromResourceID(*g.Parent)
 		if err != nil {
 			return nil, err
 		}
+		if passed.Contains(key) {
+			return nil, nil
+		}
+		passed.Add(key)
 		if g, err = retrieveGroup(ctx, snap, key); err != nil {
 			return nil, err
 		}

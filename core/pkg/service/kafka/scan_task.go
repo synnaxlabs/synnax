@@ -12,13 +12,11 @@ package kafka
 import (
 	"context"
 
-	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	"github.com/synnaxlabs/synnax/pkg/service/kafka/cluster"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -26,94 +24,36 @@ const (
 	// testConnectionCommand tests a connection to the cluster that its arguments
 	// describe, one stage at a time.
 	testConnectionCommand = "test_connection"
-	// browseCommand lists the topics of a cluster device.
+	// browseCommand lists the topics of a cluster.
 	browseCommand = "browse"
-	// sampleCommand reads records from topics of a cluster device and infers their
-	// shapes.
+	// sampleCommand reads records from topics of a cluster and infers their shapes.
 	sampleCommand = "sample"
 )
 
-// testConnectionArgs are the arguments of a test_connection command.
-type testConnectionArgs struct {
-	// Connection is the cluster to test. It need not be a stored device yet.
-	Connection Properties `json:"connection"`
-}
-
-// browseArgs are the arguments of a browse command.
-type browseArgs struct {
-	// Device is the key of the cluster device to browse.
-	Device device.Key `json:"device"`
-}
-
-// scanner pings Kafka cluster devices and answers the commands of the scan task.
-type scanner struct {
-	// timeout bounds one ping.
-	timeout telem.TimeSpan
-	db      *gorp.DB
-	device  *device.Service
-}
-
-var _ driver.Scanner = scanner{}
-
-// Check implements driver.Scanner.
-func (s scanner) Check(ctx context.Context, dev device.Device) error {
-	props, err := decodeProperties(dev)
+// browse answers a browse command for the cluster of conn.
+func browse(ctx context.Context, conn probeConnection) (msgpack.EncodedJSON, error) {
+	topics, err := browseTopics(ctx, conn)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, s.timeout.Duration())
-	defer cancel()
-	return ping(ctx, props)
+	kept, truncated, err := driver.Fit(browseResult{}, [][]browsedTopic{topics})
+	if err != nil {
+		return nil, err
+	}
+	return msgpack.NewEncodedJSON(browseResult{Topics: kept[0], Truncated: truncated})
 }
 
-// Exec implements driver.Scanner.
-func (s scanner) Exec(
+// sample answers a sample command for the cluster of conn.
+func sample(
 	ctx context.Context,
-	cmd task.Command,
+	conn probeConnection,
+	opts sampleOptions,
 ) (msgpack.EncodedJSON, error) {
-	switch cmd.Type {
-	case testConnectionCommand:
-		var args testConnectionArgs
-		if err := unmarshalArgs(cmd, &args); err != nil {
-			return nil, err
-		}
-		return nil, testConnection(ctx, args.Connection)
-	case browseCommand:
-		var args browseArgs
-		if err := unmarshalArgs(cmd, &args); err != nil {
-			return nil, err
-		}
-		props, err := s.properties(ctx, args.Device)
-		if err != nil {
-			return nil, err
-		}
-		topics, err := browseTopics(ctx, props)
-		if err != nil {
-			return nil, err
-		}
-		kept, truncated, err := driver.Fit(browseResult{}, [][]browsedTopic{topics})
-		if err != nil {
-			return nil, err
-		}
-		return msgpack.NewEncodedJSON(
-			browseResult{Topics: kept[0], Truncated: truncated},
-		)
-	case sampleCommand:
-		var args sampleArgs
-		if err := unmarshalArgs(cmd, &args); err != nil {
-			return nil, err
-		}
-		props, err := s.properties(ctx, args.Device)
-		if err != nil {
-			return nil, err
-		}
-		res, err := sampleTopics(ctx, props, args)
-		if err != nil {
-			return nil, err
-		}
-		return msgpack.NewEncodedJSON(res)
+	res, err := sampleTopics(ctx, conn, opts)
+	if err != nil {
+		return nil, err
 	}
-	return nil, driver.ErrUnsupportedCommand
+	return msgpack.NewEncodedJSON(res)
 }
 
 // unmarshalArgs decodes the arguments of cmd into args.
@@ -124,23 +64,13 @@ func unmarshalArgs(cmd task.Command, args any) error {
 	return nil
 }
 
-// properties returns the properties of the cluster device with key. It returns a
-// driver.Failure when the device holds settings that cannot open a client.
-func (s scanner) properties(ctx context.Context, key device.Key) (Properties, error) {
-	props, err := resolveProperties(ctx, s.db, s.device, key)
-	if errors.Is(err, validate.ErrValidation) {
-		return Properties{}, settingsFailure(err)
-	}
-	return props, err
-}
-
 func validateScanConfig(cfg *ScanConfig) error {
 	if err := cfg.Validate(); err != nil {
 		return err
 	}
 	if cfg.Rate.Period() <= 0 {
-		return errors.Wrapf(
-			validate.ErrValidation, "rate: %s is too high", cfg.Rate,
+		return validate.PathedError(
+			validate.Errorf("the scan rate %v is too high", cfg.Rate), "rate",
 		)
 	}
 	return nil
@@ -155,18 +85,18 @@ func (f *factory) configureScan(t task.Task) (*driver.ScanTask, bool, error) {
 	if err := validateScanConfig(&cfg); err != nil {
 		return nil, false, err
 	}
-	st, err := driver.NewScanTask(driver.ScanTaskConfig{
-		Instrumentation: f.cfg.Child("scan"),
-		Scanner: scanner{
-			timeout: f.cfg.PingTimeout,
-			db:      f.cfg.DB,
-			device:  f.cfg.Device,
-		},
+	st, err := driver.NewScanTask(driver.ScanTaskConfig[
+		cluster.Key,
+		cluster.Cluster,
+		cluster.StatusDetails,
+	]{
+		Instrumentation:    f.cfg.Child("scan"),
+		Scanner:            clusterScanner{cfg: f.cfg, rack: t.Rack},
 		DB:                 f.cfg.DB,
 		Status:             f.cfg.Status,
-		Device:             f.cfg.Device,
-		Make:               Make,
-		ReachableMessage:   "Device connected",
+		Channel:            f.cfg.Channel,
+		Resources:          clusterResources(f.cfg.Clusters, t.Rack),
+		ReachableMessage:   "Cluster connected",
 		UnreachableMessage: "Failed to connect",
 		Task:               t,
 		Interval:           cfg.Rate.Period().Duration(),

@@ -11,6 +11,7 @@
 #include "driver/labjack/labjack.h"
 #include "driver/labjack/read_task.h"
 #include "driver/labjack/scan_task.h"
+#include "driver/labjack/store.h"
 #include "driver/labjack/write_task.h"
 
 namespace driver::labjack {
@@ -65,19 +66,14 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_scan(
     const std::shared_ptr<task::Context> &ctx,
     const synnax::task::Task &task
 ) {
-    auto parser = x::json::Parser(task.config);
-    auto cfg = ScanTaskConfig(parser);
-    common::ConfigureResult result;
-    if (parser.error()) return {std::move(result), parser.error()};
-    result.task = std::make_unique<common::ScanTask>(
-        std::make_unique<Scanner>(task, cfg, devs),
-        ctx,
-        task,
-        x::breaker::default_config(task.name),
-        cfg
-    );
-    result.auto_start = true;
-    return {std::move(result), x::errors::NIL};
+    return common::configure_scan<ScanTaskConfig>(ctx, task, [&](const auto &cfg) {
+        return std::make_unique<Scanner>(
+            task,
+            cfg,
+            devs,
+            std::make_unique<Store>(ctx->client)
+        );
+    });
 }
 
 std::pair<std::unique_ptr<task::Task>, bool> Factory::configure_task(

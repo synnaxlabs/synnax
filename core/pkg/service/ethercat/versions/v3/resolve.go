@@ -24,7 +24,7 @@ import (
 func ResolveReadConfig(
 	ctx context.Context,
 	snap gorp.Snapshot,
-	slaves v2.Slaves,
+	slaves v2.Slaves[string],
 	cfg *ReadConfig,
 ) error {
 	found, err := v2.ReadSlaves(
@@ -44,7 +44,7 @@ func ResolveReadConfig(
 		if !ok {
 			continue
 		}
-		if e, ok := v2.FindEntry(found[u.Device].Inputs, u.Pdo); ok {
+		if e, ok := v2.FindEntry(found[u.Device].Inputs, u.PDO); ok {
 			cfg.Channels[i].Variant = EntryReadChannel{
 				BaseReadChannel: u.BaseReadChannel,
 				Index:           e.Index,
@@ -63,7 +63,7 @@ func ResolveReadConfig(
 func ResolveWriteConfig(
 	ctx context.Context,
 	snap gorp.Snapshot,
-	slaves v2.Slaves,
+	slaves v2.Slaves[string],
 	cfg *WriteConfig,
 ) error {
 	found, err := v2.ReadSlaves(
@@ -83,7 +83,7 @@ func ResolveWriteConfig(
 		if !ok {
 			continue
 		}
-		if e, ok := v2.FindEntry(found[u.Device].Outputs, u.Pdo); ok {
+		if e, ok := v2.FindEntry(found[u.Device].Outputs, u.PDO); ok {
 			cfg.Channels[i].Variant = EntryWriteChannel{
 				BaseWriteChannel: u.BaseWriteChannel,
 				Index:            e.Index,
