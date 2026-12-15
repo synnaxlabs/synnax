@@ -239,8 +239,9 @@ describe("HTTP server", async () => {
       );
       const cached = expectLive(client.http.servers.watch(s.key).getCached());
       expect(cached.reads).toEqual(reads);
-      const retrieved = await other.http.servers.retrieve({ key: s.key });
-      expect(retrieved.reads).toEqual(reads);
+      await expect
+        .poll(async () => (await other.http.servers.retrieve({ key: s.key })).reads)
+        .toEqual(reads);
     });
 
     it("should cache the request path that the Core normalizes", async () => {

@@ -233,7 +233,8 @@ var _ = Describe("DeviceMigration bindings", func() {
 				return icdSvc.NewWriter(tx).Create(ctx, &ic)
 			})).To(Succeed())
 			other := createChannel(ctx, telem.Float64T, idx)
-			// Stable Consoles stored each path and pointer key in snake_case.
+			// The Console stored each path and pointer key in snake_case, whatever the
+			// case in the task.
 			dev.Properties = map[string]any{
 				"version": 1,
 				"read": map[string]any{
@@ -244,7 +245,10 @@ var _ = Describe("DeviceMigration bindings", func() {
 						},
 					},
 				},
-				"write": map[string]any{"/api/set_point": value.Key()},
+				"write": map[string]any{
+					"/api/set_point": value.Key(),
+					"PUT /api/set_point#" + fieldKey(m, 1).String(): value.Key(),
+				},
 			}
 			Expect(gorp.WrapWriter[device.Key, device.Device](db).Set(ctx, dev)).
 				To(Succeed())
