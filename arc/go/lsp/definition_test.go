@@ -416,6 +416,33 @@ time.interval(period=100ms) -> m.f()
 					uint32(2), uint32(34), uint32(0), uint32(12), uint32(1)),
 			)
 
+			DescribeTable("should go to the start of the module from its import",
+				func(ctx SpecContext, content string, line, char uint32) {
+					OpenArcDocument(server, ctx, uri, content)
+					Expect(Definition(server, ctx, uri, line, char)).
+						To(Equal([]protocol.Location{{URI: "arc://module/lib.m"}}))
+				},
+				Entry("on the first segment", "import lib.m\n", uint32(0), uint32(8)),
+				Entry("on the last segment", "import lib.m\n", uint32(0), uint32(11)),
+				Entry("in a block",
+					"import (\n    time\n    lib.m\n)\n", uint32(2), uint32(5)),
+				Entry("on the path before an alias",
+					"import lib.m as lm\n", uint32(0), uint32(9)),
+				Entry("on the alias", "import lib.m as lm\n", uint32(0), uint32(17)),
+			)
+
+			DescribeTable("should not leave the document from an import",
+				func(ctx SpecContext, content string, char uint32) {
+					OpenArcDocument(server, ctx, uri, content)
+					for _, l := range Definition(server, ctx, uri, 0, char) {
+						Expect(l.URI).To(Equal(uri))
+					}
+				},
+				Entry("of the standard library", "import math\n", uint32(8)),
+				Entry("of a module that does not exist", "import nope\n", uint32(8)),
+				Entry("on the keyword", "import lib.m\n", uint32(2)),
+			)
+
 			It("should go to the import for the name of the module", func(
 				ctx SpecContext,
 			) {

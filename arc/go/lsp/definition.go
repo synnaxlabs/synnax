@@ -13,6 +13,7 @@ import (
 	"context"
 
 	"github.com/synnaxlabs/arc/symbol"
+	"github.com/synnaxlabs/x/diagnostics"
 	"go.lsp.dev/protocol"
 )
 
@@ -35,6 +36,15 @@ func (s *Server) Definition(
 			URI:   params.TextDocument.URI,
 			Range: tokenRange(node.IDENTIFIER().GetSymbol()),
 		}})), nil
+	}
+
+	if module := doc.importedModuleAt(params.Position); module != nil &&
+		s.cfg.ModuleURI != nil {
+		moduleURI, err := s.cfg.ModuleURI(ctx, module.Name)
+		if err != nil {
+			return nil, err
+		}
+		return protocol.LocationSlice{{URI: moduleURI}}, nil
 	}
 
 	if sym := doc.moduleSymbolAt(ctx, params.Position); sym != nil {
@@ -62,6 +72,25 @@ func (s *Server) Definition(
 	}
 	locations := doc.toDocLocations([]protocol.Location{*location})
 	return protocol.LocationSlice(locations), nil
+}
+
+// importedModuleAt returns the module from Arc text that the import at pos imports, or
+// nil.
+func (d *document) importedModuleAt(pos protocol.Position) *symbol.Symbol {
+	for _, alias := range d.IR.Symbols.Children() {
+		if alias.Kind != symbol.KindModuleAlias || alias.Target == nil ||
+			!alias.Target.UserDefined {
+			continue
+		}
+		item := protocol.Range{
+			Start: diagnostics.TokenStart(alias.AST.GetStart()),
+			End:   diagnostics.TokenEnd(alias.AST.GetStop()),
+		}
+		if holds(item, pos) {
+			return alias.Target
+		}
+	}
+	return nil
 }
 
 // moduleSymbolAt returns the symbol that the dotted name at pos names in the text of

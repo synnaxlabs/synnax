@@ -29,7 +29,13 @@ import {
 } from "react";
 
 import type { EditorExtension } from "@/code/language";
-import { type Monaco, useLanguage, useMonaco, useRetry } from "@/code/Provider";
+import {
+  type Monaco,
+  useLanguage,
+  useMonaco,
+  useRetry,
+  useReveals,
+} from "@/code/Provider";
 import { text } from "@/code/text";
 import { useTheme } from "@/code/theme";
 import { CSS } from "@/css";
@@ -113,6 +119,12 @@ interface UseProps {
    * Core edits the stored text.
    */
   stored?: boolean;
+  /**
+   * openResource opens the editor of another stored record, when a go to definition
+   * leaves the document. That editor then shows the definition. Without it, such a go
+   * to definition does nothing. A throw shows as a status.
+   */
+  openResource?: (resource: resource.ID) => void;
   scrollBeyondLastLine?: boolean;
   openContextMenu?: Menu.ContextMenuProps["open"];
   extensions?: EditorExtension[];
@@ -282,6 +294,47 @@ const createCustomURI = (
   return undefined;
 };
 
+// The record in a URI from createURI or from the language server, if it has one.
+const parseResource = (uri: Monaco.Uri): resource.ID | null => {
+  const parsed = resource.stringIDZ.safeParse(uri.path.split("/")[1]);
+  return parsed.success ? parsed.data : null;
+};
+
+const findEditor = (
+  monaco: typeof Monaco,
+  id: resource.ID,
+): Monaco.editor.ICodeEditor | undefined =>
+  monaco.editor.getEditors().find((editor) => {
+    const uri = editor.getModel()?.uri;
+    const res = uri == null ? null : parseResource(uri);
+    return res != null && resource.idsEqual(res, id);
+  });
+
+const toRange = (place: Monaco.IRange | Monaco.IPosition): Monaco.IRange =>
+  "startLineNumber" in place
+    ? place
+    : {
+        startLineNumber: place.lineNumber,
+        startColumn: place.column,
+        endLineNumber: place.lineNumber,
+        endColumn: place.column,
+      };
+
+// A frame's delay lets React show the tab of the editor first. Monaco measures a tab
+// that was hidden only later in that frame, and it centers a range by that size.
+const revealNextFrame = (
+  editor: Monaco.editor.ICodeEditor,
+  range: Monaco.IRange,
+): Monaco.IDisposable => {
+  const frame = requestAnimationFrame(() => {
+    editor.layout();
+    editor.setSelection(range);
+    editor.revealRangeInCenter(range);
+    editor.focus();
+  });
+  return { dispose: () => cancelAnimationFrame(frame) };
+};
+
 const setValueSuppressed = (
   model: Monaco.editor.ITextModel,
   next: string,
@@ -367,6 +420,7 @@ const use = ({
   isModule = false,
   resource,
   stored = false,
+  openResource,
   scrollBeyondLastLine = false,
   openContextMenu,
   extensions,
@@ -380,6 +434,9 @@ const use = ({
   const openContextMenuRef = useSyncedRef(openContextMenu);
   const onValueChangeRef = useSyncedRef(onValueChange);
   const onEditRef = useSyncedRef(onEdit);
+  const openResourceRef = useSyncedRef(openResource);
+  const handleError = Status.useErrorHandler();
+  const reveals = useReveals();
   const suppressChange = useRef(false);
   const languageDef = useLanguage(language);
   const theme = useTheme(languageDef?.theme != null);
@@ -430,7 +487,30 @@ const use = ({
       }),
     );
 
+    // Monaco asks every opener, so each editor acts only for itself. On true, Monaco
+    // highlights the range of the definition in this editor, so this returns false.
+    const openerDispose = monaco.editor.registerEditorOpener({
+      openCodeEditor: (source, uri, place) => {
+        const open = openResourceRef.current;
+        const target = source === editor ? parseResource(uri) : null;
+        if (target == null || open == null) return false;
+        try {
+          open(target);
+        } catch (e) {
+          handleError(e, "Failed to open definition");
+          return false;
+        }
+        if (place == null) return false;
+        const opened = findEditor(monaco, target);
+        if (opened == null) reveals.defer(target, toRange(place));
+        else revealNextFrame(opened, toRange(place));
+        return false;
+      },
+    });
+
     const builtins: EditorExtension[] = [tagHoverSeverity(monaco)];
+    const reveal = resource == null ? undefined : reveals.take(resource);
+    if (reveal != null) builtins.push((e) => revealNextFrame(e, reveal));
     if (placeholderRef.current != null)
       builtins.push(renderPlaceholder(placeholderRef.current, monaco));
     if (autoFocusRef.current) builtins.push(focusNextFrame);
@@ -441,6 +521,7 @@ const use = ({
     return () => {
       contentDispose.dispose();
       contextMenuDispose.dispose();
+      openerDispose.dispose();
       extensionDisposables.forEach((d) => d.dispose());
       editor.dispose();
       model?.dispose();
@@ -501,6 +582,7 @@ const EditorInternal = ({
   isModule,
   resource,
   stored,
+  openResource,
   scrollBeyondLastLine,
   extensions,
   placeholder,
@@ -519,6 +601,7 @@ const EditorInternal = ({
     isModule,
     resource,
     stored,
+    openResource,
     scrollBeyondLastLine,
     openContextMenu: menuProps.open,
     extensions,

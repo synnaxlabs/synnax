@@ -9,6 +9,7 @@
 
 import { arc } from "@synnaxlabs/client";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
+import { Status } from "@synnaxlabs/lyra/status";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vitest";
@@ -19,14 +20,30 @@ import { Code } from "@/code";
 // deep CSS imports cannot be evaluated under Node's ESM loader. We feed Editor a fake
 // monaco that implements only the surface Editor drives (mirrors lsp.spec mocking the
 // language client and handing the hook a trivial monaco).
-const { useMonacoMock, useLanguageMock } = vi.hoisted(() => ({
-  useMonacoMock: vi.fn(),
-  useLanguageMock: vi.fn(),
-}));
+const { useMonacoMock, useLanguageMock, kept, reveals } = vi.hoisted(() => {
+  const kept = new Map<string, unknown>();
+  const toKey = ({ type, key }: { type: string; key: string }) => `${type}:${key}`;
+  return {
+    useMonacoMock: vi.fn(),
+    useLanguageMock: vi.fn(),
+    kept,
+    // Keeps each range for one taker, as the provider does.
+    reveals: {
+      defer: (id: { type: string; key: string }, range: unknown) =>
+        void kept.set(toKey(id), range),
+      take: (id: { type: string; key: string }) => {
+        const range = kept.get(toKey(id));
+        kept.delete(toKey(id));
+        return range;
+      },
+    },
+  };
+});
 vi.mock("@/code/Provider", () => ({
   useMonaco: useMonacoMock,
   useLanguage: useLanguageMock,
   useRetry: () => () => {},
+  useReveals: () => reveals,
 }));
 
 // useRenameAvailable dynamically imports this module to reach the LSP rename providers.
@@ -181,6 +198,8 @@ const createFakeEditor = (model: FakeModel) => {
     onContextMenu: contextMenu.on,
     onDidChangeCursorPosition: cursor.on,
     focus: vi.fn(),
+    layout: vi.fn(),
+    revealRangeInCenter: vi.fn(),
     trigger: vi.fn(),
     dispose: vi.fn(),
     setSelection: (s: Range | null) => {
@@ -201,7 +220,13 @@ const createFakeEditor = (model: FakeModel) => {
 
 type FakeEditor = ReturnType<typeof createFakeEditor>;
 
+interface Opener {
+  openCodeEditor: (source: unknown, uri: unknown, place?: unknown) => boolean;
+}
+
 const createFakeMonaco = () => {
+  const editors: FakeEditor[] = [];
+  const openers = new Set<Opener>();
   let lastEditor: FakeEditor | null = null;
   let lastCreatedModel: FakeModel | null = null;
   let lastInputArea: HTMLTextAreaElement | null = null;
@@ -228,6 +253,7 @@ const createFakeMonaco = () => {
         lastInputArea = document.createElement("textarea");
         container.appendChild(lastInputArea);
         lastEditor = ed;
+        editors.push(ed);
         return ed;
       },
     ),
@@ -236,11 +262,30 @@ const createFakeMonaco = () => {
       return lastCreatedModel;
     }),
     setTheme: vi.fn(),
+    getEditors: () => editors,
+    registerEditorOpener: vi.fn((opener: Opener) => {
+      openers.add(opener);
+      return { dispose: () => openers.delete(opener) };
+    }),
     InjectedTextCursorStops: { Both: 0, Right: 1, Left: 2, None: 3 },
   };
   return {
     editor,
-    Uri: { parse: vi.fn((raw: string) => ({ raw, toString: () => raw })) },
+    Uri: {
+      parse: vi.fn((raw: string) => ({
+        raw,
+        path: new URL(raw).pathname,
+        toString: () => raw,
+      })),
+    },
+    /**
+     * Asks each opener, as Monaco does when a definition is in another document.
+     * @returns whether an opener told Monaco that it opened the document.
+     */
+    openCodeEditor: (source: unknown, uri: unknown, place?: unknown): boolean =>
+      Array.from(openers)
+        .map((o) => o.openCodeEditor(source, uri, place))
+        .some((handled) => handled),
     MarkerSeverity: { ...SEVERITY, 1: "Hint", 2: "Info", 4: "Warning", 8: "Error" },
     setMarkers: (next: Marker[]) => {
       markers = next;
@@ -283,6 +328,7 @@ describe("Editor", () => {
     useMonacoMock.mockReturnValue(monaco);
     useLanguageMock.mockReturnValue(undefined);
     setRenameProviders([]);
+    kept.clear();
   });
 
   afterEach(() => {
@@ -666,6 +712,146 @@ describe("Editor", () => {
       const { unmount } = renderEditor({ autoFocus: true });
       unmount();
       expect(cancel).toHaveBeenCalledWith(7);
+    });
+  });
+
+  describe("openResource", () => {
+    const MODULE = arc.resourceID("0a8b6c3e-6f5c-4b0e-9d2a-1c7e4f3b2a10");
+    const DEFINITION = {
+      startLineNumber: 3,
+      startColumn: 8,
+      endLineNumber: 3,
+      endColumn: 8,
+    };
+    const moduleURI = () => monaco.Uri.parse(`arc://module/arc:${MODULE.key}`);
+
+    /** @returns a function that runs each frame that an editor asked for. */
+    const stubFrames = (): (() => void) => {
+      const frames: FrameRequestCallback[] = [];
+      vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {
+        frames.push(cb);
+        return frames.length;
+      });
+      return () => act(() => frames.splice(0).forEach((f) => f(0)));
+    };
+
+    it("should open the record that holds a definition", () => {
+      const openResource = vi.fn();
+      renderEditor({ openResource });
+      monaco.openCodeEditor(monaco.editorInstance, moduleURI(), DEFINITION);
+      expect(openResource).toHaveBeenCalledExactlyOnceWith(MODULE);
+    });
+
+    it("should not tell Monaco that this editor shows the definition", () => {
+      renderEditor({ openResource: vi.fn() });
+      const handled = monaco.openCodeEditor(
+        monaco.editorInstance,
+        moduleURI(),
+        DEFINITION,
+      );
+      expect(handled).toBe(false);
+    });
+
+    it("should show the definition in the open editor of the record", () => {
+      const runFrames = stubFrames();
+      renderEditor({ openResource: vi.fn() });
+      const source = monaco.editorInstance;
+      renderEditor({ resource: MODULE, isModule: true });
+      const target = monaco.editorInstance;
+      monaco.openCodeEditor(source, moduleURI(), DEFINITION);
+      runFrames();
+      expect(target.getSelection()).toEqual(DEFINITION);
+      expect(target.revealRangeInCenter).toHaveBeenCalledExactlyOnceWith(DEFINITION);
+      expect(target.focus).toHaveBeenCalledOnce();
+      expect(source.getSelection()).toBeNull();
+    });
+
+    it("should show the definition once the editor of the record opens", () => {
+      const runFrames = stubFrames();
+      renderEditor({ openResource: vi.fn() });
+      monaco.openCodeEditor(monaco.editorInstance, moduleURI(), {
+        lineNumber: 3,
+        column: 8,
+      });
+      renderEditor({ resource: MODULE, isModule: true });
+      const target = monaco.editorInstance;
+      runFrames();
+      expect(target.getSelection()).toEqual(DEFINITION);
+      expect(target.revealRangeInCenter).toHaveBeenCalledExactlyOnceWith(DEFINITION);
+      expect(target.focus).toHaveBeenCalledOnce();
+    });
+
+    it("should leave the cursor of an editor that opens later for the record", () => {
+      const runFrames = stubFrames();
+      renderEditor({ openResource: vi.fn() });
+      monaco.openCodeEditor(monaco.editorInstance, moduleURI(), DEFINITION);
+      renderEditor({ resource: MODULE, isModule: true });
+      renderEditor({ resource: MODULE, isModule: true });
+      runFrames();
+      expect(monaco.editorInstance.getSelection()).toBeNull();
+    });
+
+    it("should open nothing for a definition that another editor asked for", () => {
+      const runFrames = stubFrames();
+      const openResource = vi.fn();
+      renderEditor({ openResource });
+      monaco.openCodeEditor({}, moduleURI(), DEFINITION);
+      expect(openResource).not.toHaveBeenCalled();
+      renderEditor({ resource: MODULE, isModule: true });
+      runFrames();
+      expect(monaco.editorInstance.getSelection()).toBeNull();
+    });
+
+    it("should open nothing for a document that is no record", () => {
+      const openResource = vi.fn();
+      renderEditor({ openResource });
+      const uri = monaco.Uri.parse("arc://automation/k3x9");
+      monaco.openCodeEditor(monaco.editorInstance, uri, DEFINITION);
+      expect(openResource).not.toHaveBeenCalled();
+    });
+
+    it("should keep no range when there is no openResource", () => {
+      const runFrames = stubFrames();
+      renderEditor();
+      monaco.openCodeEditor(monaco.editorInstance, moduleURI(), DEFINITION);
+      renderEditor({ resource: MODULE, isModule: true });
+      runFrames();
+      expect(monaco.editorInstance.getSelection()).toBeNull();
+    });
+
+    it("should show a status and keep no range when openResource throws", async () => {
+      const runFrames = stubFrames();
+      const Notifications = () => (
+        <>
+          {Status.useNotifications().statuses.map(({ key, message }) => (
+            <p key={key}>{message}</p>
+          ))}
+        </>
+      );
+      const openResource = vi.fn(() => {
+        throw new Error("no panel");
+      });
+      render(
+        <Status.Aggregator log={() => {}}>
+          <Notifications />
+          <Code.Editor language="arc" openResource={openResource} />
+        </Status.Aggregator>,
+      );
+      const source = monaco.editorInstance;
+      act(() => void monaco.openCodeEditor(source, moduleURI(), DEFINITION));
+      expect(await screen.findByText("Failed to open definition")).toBeDefined();
+      renderEditor({ resource: MODULE, isModule: true });
+      runFrames();
+      expect(monaco.editorInstance.getSelection()).toBeNull();
+    });
+
+    it("should stop opening records after the editor is torn down", () => {
+      const openResource = vi.fn();
+      const { unmount } = renderEditor({ openResource });
+      const editor = monaco.editorInstance;
+      unmount();
+      monaco.openCodeEditor(editor, moduleURI(), DEFINITION);
+      expect(openResource).not.toHaveBeenCalled();
     });
   });
 

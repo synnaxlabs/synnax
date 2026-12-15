@@ -21,7 +21,7 @@ const MODULE_PLACEHOLDER = "Start typing to write your module";
 
 export interface EditorProps extends Pick<
   Code.EditorProps,
-  "autoFocus" | "extraMenuItems"
+  "autoFocus" | "extraMenuItems" | "openResource"
 > {}
 
 const bootstrap = (client: Client | null, key: arc.Key): collab.Text | null => {
@@ -31,7 +31,11 @@ const bootstrap = (client: Client | null, key: arc.Key): collab.Text | null => {
   return doc != null ? collab.Text.bootstrap(doc) : null;
 };
 
-export const Editor = ({ autoFocus = false, extraMenuItems }: EditorProps) => {
+export const Editor = ({
+  autoFocus = false,
+  extraMenuItems,
+  openResource,
+}: EditorProps) => {
   const resourceKey = useKey();
   const client = Synnax.use();
   const isModule = useType() === "module";
@@ -76,6 +80,7 @@ export const Editor = ({ autoFocus = false, extraMenuItems }: EditorProps) => {
       placeholder={isModule ? MODULE_PLACEHOLDER : AUTOMATION_PLACEHOLDER}
       autoFocus={autoFocus && value.length === 0}
       extraMenuItems={extraMenuItems}
+      openResource={openResource}
       scrollBeyondLastLine
     />
   );
