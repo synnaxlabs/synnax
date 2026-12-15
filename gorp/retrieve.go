@@ -380,7 +380,7 @@ func (r Retrieve[K, E]) countScan(
 // match runs the filter's predicates against a decoded entry and its stored key and
 // value. Returns true if no filter is set.
 func (r Retrieve[K, E]) match(ctx Context, e E, key, value []byte) (bool, error) {
-	if !r.filter.keys.Contains(e.GorpKey()) {
+	if r.filter.keys.Bounded() && !r.filter.keys.Contains(e.GorpKey()) {
 		return false, nil
 	}
 	return r.filter.matchEval(ctx, e, key, value)

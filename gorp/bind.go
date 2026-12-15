@@ -238,12 +238,10 @@ type sink[K Key, E Entry[K]] struct {
 	// values is the slice that BindValues bound or the value that BindValue bound, or
 	// nil.
 	values valueBind[E]
-	// cur is the last candidate.
+	// cur is the value that the last candidate decoded into, or nil.
 	cur E
-	// scratch is the value that the next candidate decodes into, or nil.
-	scratch E
-	// slot is the value that a candidate decodes into, kept for the next candidate
-	// when the read rejects it.
+	// slot is the block element that cur points to, kept for the next candidate when
+	// the read rejects this one. It is invalid when the next candidate needs another.
 	slot reflect.Value
 	// block is the array that candidates decode into.
 	block reflect.Value
@@ -285,34 +283,25 @@ func (s *sink[K, E]) bind(entries *Entries[K, E], direct bool) {
 // decode.
 func (s *sink[K, E]) decode(d encoding.Decoder, data []byte) (E, error) {
 	switch {
+	case s.slot.IsValid():
+		s.slot.SetZero()
 	case s.direct:
 		var zero E
 		return zero, d.Decode(data, s.values.next())
-	case s.one && isNil(s.scratch):
-		s.scratch = *s.values.slot()
+	case s.one && isNil(s.cur):
+		s.cur = *s.values.slot()
 	case s.one:
-		s.values.clear(s.scratch)
+		s.values.clear(s.cur)
 	case s.values != nil:
-		s.scratch = s.values.next()
+		s.cur = s.values.next()
 	default:
-		s.scratch = s.pointee()
+		s.cur = s.pointee()
 	}
-	if err := d.Decode(data, s.scratch); err != nil {
-		var zero E
-		return zero, err
-	}
-	s.cur = s.scratch
-	return s.scratch, nil
+	return s.cur, d.Decode(data, s.cur)
 }
 
-// pointee returns a zeroed value of the type that E points to. It returns the value of
-// the last candidate when the read did not keep it, and else the next element of the
-// block.
+// pointee points slot at the next element of the block and returns a pointer to it.
 func (s *sink[K, E]) pointee() E {
-	if s.slot.IsValid() {
-		s.slot.SetZero()
-		return s.scratch
-	}
 	s.slot = s.nextSlot()
 	e, ok := reflect.TypeAssert[E](s.slot.Addr())
 	if !ok {
