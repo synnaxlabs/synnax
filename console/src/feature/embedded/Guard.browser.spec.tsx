@@ -32,10 +32,12 @@ const { port } = testClientParams();
 
 const { client, live } = await createDesktopUser();
 
-const renderGuard = async (): ReturnType<typeof createDesktopWrapper> => {
+const renderGuard = async (
+  props: Omit<Embedded.GuardProps, "children"> = {},
+): ReturnType<typeof createDesktopWrapper> => {
   const result = await createDesktopWrapper();
   render(
-    <Embedded.Guard>
+    <Embedded.Guard {...props}>
       <span>workspace</span>
     </Embedded.Guard>,
     { wrapper: result.wrapper },
@@ -281,19 +283,15 @@ describe("Embedded.Guard API key for scripts", () => {
       checked = true;
     });
     mockSupervisor(() => live, handlers);
-    await renderGuard();
+    let slept = TimeSpan.ZERO;
+    await renderGuard({ clock: () => TimeStamp.now().add(slept) });
     await waitFor(() => expect(checked).toBe(true));
     // A computer that slept past the renewal: the timer has not fired.
-    const real = TimeStamp.now.bind(TimeStamp);
-    const now = vi
-      .spyOn(TimeStamp, "now")
-      .mockImplementation(() => real().add(TimeSpan.minutes(55)));
-    onTestFinished(() => now.mockRestore());
+    slept = TimeSpan.minutes(55);
     fireEvent.focus(window);
     await waitFor(() => {
       if (file.apiKey === first) throw new Error("key not renewed on wake");
     });
-    now.mockRestore();
   });
 
   it("should delete the expired keys for scripts", async () => {

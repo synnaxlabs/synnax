@@ -40,7 +40,14 @@ import { Session } from "@/session";
  * Core leaves it mounted; a Core that waits, stays down, or stops for an exit replaces
  * it.
  */
-export const Guard = ({ children }: PropsWithChildren): ReactNode => {
+export interface GuardProps extends PropsWithChildren {
+  /** Reads the time at which the API key for scripts is due for renewal. */
+  clock?: () => TimeStamp;
+}
+
+const systemClock = (): TimeStamp => TimeStamp.now();
+
+export const Guard = ({ children, clock = systemClock }: GuardProps): ReactNode => {
   const status = useStatus();
   const client = Synnax.use();
   const settled = Session.useSettled();
@@ -54,7 +61,7 @@ export const Guard = ({ children }: PropsWithChildren): ReactNode => {
   else
     content = (
       <Access.PermissionsBoundary loading={<Starting connected />}>
-        <APIKeySideEffect />
+        <APIKeySideEffect clock={clock} />
         {children}
       </Access.PermissionsBoundary>
     );
@@ -107,7 +114,11 @@ const MAX_RETRY_DOUBLINGS = 6;
  * Keeps an API key for the scripts on this computer saved with the Core address, and
  * saves a new one before it expires.
  */
-const APIKeySideEffect = (): null => {
+interface APIKeySideEffectProps {
+  clock: () => TimeStamp;
+}
+
+const APIKeySideEffect = ({ clock }: APIKeySideEffectProps): null => {
   const client = Synnax.use();
   const handleError = Status.useErrorHandler();
   useEffect(() => {
@@ -118,7 +129,7 @@ const APIKeySideEffect = (): null => {
     let due = TimeStamp.MAX;
     const after = (span: TimeSpan): void => {
       if (disposed) return;
-      due = TimeStamp.now().add(span);
+      due = clock().add(span);
       const wait = span.greaterThan(MAX_TIMEOUT) ? MAX_TIMEOUT : span;
       timer = setTimeout(keep, wait.milliseconds);
     };
@@ -128,7 +139,7 @@ const APIKeySideEffect = (): null => {
         clearTimeout(timer);
         let renewAt: TimeStamp;
         try {
-          ({ renewAt } = await ensure(client));
+          ({ renewAt } = await ensure(client, clock));
         } catch (e) {
           after(FIRST_RETRY.mult(2 ** Math.min(failures, MAX_RETRY_DOUBLINGS)));
           failures += 1;
@@ -137,11 +148,11 @@ const APIKeySideEffect = (): null => {
         }
         failures = 0;
         due = TimeStamp.MAX;
-        if (!renewAt.equals(TimeStamp.MAX)) after(TimeStamp.now().span(renewAt));
+        if (!renewAt.equals(TimeStamp.MAX)) after(clock().span(renewAt));
       }, "Failed to save API key for scripts");
     // A timer stops while the computer sleeps, so a wake that finds it past due acts.
     const wake = (): void => {
-      if (!due.after(TimeStamp.now())) keep();
+      if (!due.after(clock())) keep();
     };
     keep();
     window.addEventListener("focus", wake);
@@ -150,7 +161,7 @@ const APIKeySideEffect = (): null => {
       clearTimeout(timer);
       window.removeEventListener("focus", wake);
     };
-  }, [client, handleError]);
+  }, [client, handleError, clock]);
   return null;
 };
 
