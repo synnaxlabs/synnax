@@ -751,6 +751,55 @@ var _ = Describe("Go Types Plugin", func() {
 			)
 
 			It(
+				"Should list the members of an enum whose readers drop unknown values",
+				func() {
+					source := `
+					@go output "core/rack"
+
+					Integration enum {
+						ni = "ni"
+						opc = "opc"
+						@unknown drop
+					}
+				`
+					table, diag := Analyze(source, "rack", loader)
+					Expect(diag.Ok()).To(BeTrue())
+					resp := MustSucceed(
+						goPlugin.Generate(&plugin.Request{Resolutions: table}),
+					)
+					Expect(string(resp.Files[0].Content)).To(ContainSubstring(
+						`func IntegrationValues() []Integration {
+	return []Integration{
+		IntegrationNI,
+		IntegrationOpc,
+	}
+}`,
+					))
+				},
+			)
+
+			It(
+				"Should not list the members of an enum that keeps unknown values",
+				func() {
+					source := `
+					@go output "core/status"
+
+					Variant enum {
+						success = "success"
+					}
+				`
+					table, diag := Analyze(source, "status", loader)
+					Expect(diag.Ok()).To(BeTrue())
+					resp := MustSucceed(
+						goPlugin.Generate(&plugin.Request{Resolutions: table}),
+					)
+					Expect(
+						string(resp.Files[0].Content),
+					).ToNot(ContainSubstring("Values()"))
+				},
+			)
+
+			It(
 				"Should generate the reference tag of each value of a direction enum",
 				func() {
 					source := `

@@ -1,0 +1,362 @@
+---
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import type { CollectionEntry } from "astro:content";
+
+import Image from "@/components/media/Image.astro";
+
+type Props = NonNullable<CollectionEntry<"blog">["data"]["cover"]> & {
+    description: string;
+    published: string;
+    author?: string;
+    authorImage?: string;
+    authorLink?: string;
+};
+
+const {
+    image,
+    extension,
+    alt,
+    credit,
+    kicker,
+    lines,
+    description,
+    published,
+    author,
+    authorImage,
+    authorLink,
+} = Astro.props;
+const label = new Date(published).toLocaleDateString("en-US", {
+    month: "long",
+    day: "numeric",
+    year: "numeric",
+    timeZone: "UTC",
+});
+---
+
+<div class="blog-cover">
+    <div class="blog-cover__frame">
+        <header class="blog-cover__text">
+            {kicker != null && <p class="blog-cover__kicker">{kicker}</p>}
+            <h1 class="blog-cover__title">
+                {lines.map((line) => (
+                    <span class="blog-cover__line">{line}</span>
+                ))}
+            </h1>
+            <div class="blog-cover__side">
+                <p class="blog-cover__desc">{description}</p>
+                <div class="blog-cover__byline">
+                    {author != null && authorImage != null && (
+                        <img class="blog-author__photo" src={authorImage} alt="" />
+                    )}
+                    <div>
+                        {author != null && (
+                            <a
+                                href={authorLink}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                            >
+                                {author}
+                            </a>
+                        )}
+                        <time datetime={published}>{label}</time>
+                    </div>
+                </div>
+            </div>
+        </header>
+        <figure class="blog-cover__figure">
+            <Image
+                id={image}
+                extension={extension}
+                themed={false}
+                alt={alt}
+                sizes="100vw"
+                priority
+                class="blog-cover__photo"
+            />
+            <figcaption class="blog-cover__credit">{credit}</figcaption>
+        </figure>
+    </div>
+    <div class="blog-cover__marks" aria-hidden="true">
+        <span class="blog-cover__mark blog-cover__mark--tl-h"></span>
+        <span class="blog-cover__mark blog-cover__mark--tl-v"></span>
+        <span class="blog-cover__mark blog-cover__mark--tr-h"></span>
+        <span class="blog-cover__mark blog-cover__mark--tr-v"></span>
+        <span class="blog-cover__mark blog-cover__mark--bl-h"></span>
+        <span class="blog-cover__mark blog-cover__mark--bl-v"></span>
+        <span class="blog-cover__mark blog-cover__mark--br-h"></span>
+        <span class="blog-cover__mark blog-cover__mark--br-v"></span>
+        <span class="blog-cover__mark blog-cover__mark--top"></span>
+        <span class="blog-cover__mark blog-cover__mark--bottom"></span>
+    </div>
+</div>
+
+<style>
+    .blog-cover {
+        --bc-m: clamp(8px, 1.6vw, 24px);
+        --bc-pt: clamp(40px, 5vw, 76px);
+        --bc-pb: clamp(28px, 3vw, 44px);
+        --bc-gap: clamp(48px, 6vw, 112px);
+        --bc-title: var(--pluto-gray-l11);
+        --bc-desc: var(--pluto-gray-l9);
+        --bc-meta: var(--pluto-gray-l8);
+        --bc-line: var(--pluto-gray-l5);
+        --bc-mark: var(--pluto-gray-l4);
+        position: relative;
+        padding: var(--bc-m);
+        background: var(--pluto-gray-l0);
+        color: var(--bc-title);
+    }
+
+    /* The text and the credit start at the left edge of the top bar's content, the
+       logo's edge, measured from inside the frame. */
+    .blog-cover__frame {
+        --bc-in: max(
+            10px,
+            calc(var(--header-inset) - var(--bc-m) - 1px),
+            calc((100% - var(--max-width)) / 2 + var(--header-inset))
+        );
+        position: relative;
+        border: 1px solid var(--bc-line);
+    }
+
+    .blog-cover__text {
+        position: relative;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        padding: var(--bc-pt) var(--bc-in) var(--bc-pb);
+        font-family: var(--pluto-font-family);
+    }
+
+    .blog-cover__kicker {
+        margin: 0 0 2.5rem;
+        font-size: 15px;
+        line-height: 1.3;
+        font-weight: 500;
+        color: var(--bc-meta);
+    }
+
+    .blog-cover__title {
+        margin: 0;
+        font-family: var(--pluto-font-family);
+        font-size: clamp(32px, 3.4vw, 52px);
+        font-weight: 600;
+        line-height: 1.06;
+        letter-spacing: -0.025em;
+        color: var(--bc-title);
+    }
+
+    .blog-cover__line {
+        display: block;
+        text-wrap: balance;
+    }
+
+    /* On a narrow screen the halves stack, and the line lies between them. */
+    .blog-cover__side {
+        display: flex;
+        flex-direction: column;
+        gap: 3rem;
+        margin-top: 3rem;
+        padding-top: 3rem;
+        border-top: 1px solid var(--bc-line);
+    }
+
+    .blog-cover__desc {
+        max-width: 34em;
+        margin: 0;
+        font-size: 17px;
+        line-height: 1.5;
+        text-wrap: pretty;
+        color: var(--bc-desc);
+    }
+
+    .blog-cover__byline {
+        display: flex;
+        align-items: center;
+        gap: 1.75rem;
+        font-size: 14px;
+        line-height: 1.35;
+    }
+
+    .blog-cover__byline .blog-author__photo {
+        width: 34px;
+        height: 34px;
+        margin: 0;
+        border: none;
+        box-shadow: 0 0 0 1px var(--bc-mark);
+    }
+
+    .blog-cover__byline > div {
+        display: flex;
+        flex-direction: column;
+    }
+
+    .blog-cover__byline a {
+        color: var(--bc-title);
+        font-weight: 500;
+        text-decoration: none;
+    }
+
+    .blog-cover__byline a:hover {
+        text-decoration: underline;
+    }
+
+    .blog-cover__byline time {
+        color: var(--bc-meta);
+    }
+
+    @media (width <= 700px) {
+        .blog-cover__desc {
+            font-size: 16px;
+        }
+    }
+
+    /* The title holds the left half and the description the right half, with a line
+       down the middle of the page between them. */
+    @media (width >= 1000px) {
+        .blog-cover__text {
+            grid-template-rows: auto auto;
+            grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+            column-gap: var(--bc-gap);
+        }
+
+        .blog-cover__text::before {
+            position: absolute;
+            top: 0;
+            bottom: 0;
+            left: calc(50% - 0.5px);
+            width: 1px;
+            background: var(--bc-line);
+            content: "";
+        }
+
+        .blog-cover__kicker {
+            grid-row: 1;
+            grid-column: 1;
+        }
+
+        .blog-cover__title {
+            grid-row: 2;
+            grid-column: 1;
+        }
+
+        .blog-cover__side {
+            grid-row: 1 / 3;
+            grid-column: 2;
+            align-self: end;
+            margin-top: 0;
+            padding-top: 0;
+            padding-bottom: 0.4rem;
+            border-top: none;
+        }
+    }
+
+    .blog-cover__figure {
+        margin: 0;
+    }
+
+    .blog-cover :global(.blog-cover__photo) {
+        display: block;
+        margin: 0;
+        border: none;
+        border-radius: 0;
+        box-shadow: none;
+        width: 100%;
+        height: clamp(300px, 30vw, 460px);
+        object-fit: cover;
+        object-position: 50% 37%;
+        filter: grayscale(1) contrast(1.04);
+    }
+
+    .blog-cover__credit {
+        padding: 1.5rem var(--bc-in) 1.75rem;
+        font-size: 12px;
+        line-height: 1.4;
+        color: var(--bc-meta);
+    }
+
+    /* Crop marks at the corners, and centering marks on the middle line. */
+    .blog-cover__marks {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+    }
+
+    .blog-cover__mark {
+        position: absolute;
+        display: block;
+        background: var(--bc-mark);
+    }
+
+    .blog-cover__mark--tl-h,
+    .blog-cover__mark--tr-h,
+    .blog-cover__mark--bl-h,
+    .blog-cover__mark--br-h {
+        width: calc(var(--bc-m) - 4px);
+        height: 1px;
+    }
+
+    .blog-cover__mark--tl-v,
+    .blog-cover__mark--tr-v,
+    .blog-cover__mark--bl-v,
+    .blog-cover__mark--br-v,
+    .blog-cover__mark--top,
+    .blog-cover__mark--bottom {
+        width: 1px;
+        height: calc(var(--bc-m) - 4px);
+    }
+
+    .blog-cover__mark--tl-h,
+    .blog-cover__mark--tr-h {
+        top: var(--bc-m);
+    }
+
+    .blog-cover__mark--bl-h,
+    .blog-cover__mark--br-h {
+        bottom: var(--bc-m);
+    }
+
+    .blog-cover__mark--tl-h,
+    .blog-cover__mark--bl-h {
+        left: 0;
+    }
+
+    .blog-cover__mark--tr-h,
+    .blog-cover__mark--br-h {
+        right: 0;
+    }
+
+    .blog-cover__mark--tl-v,
+    .blog-cover__mark--bl-v {
+        left: var(--bc-m);
+    }
+
+    .blog-cover__mark--tr-v,
+    .blog-cover__mark--br-v {
+        right: var(--bc-m);
+    }
+
+    .blog-cover__mark--tl-v,
+    .blog-cover__mark--tr-v,
+    .blog-cover__mark--top {
+        top: 0;
+    }
+
+    .blog-cover__mark--bl-v,
+    .blog-cover__mark--br-v,
+    .blog-cover__mark--bottom {
+        bottom: 0;
+    }
+
+    .blog-cover__mark--top,
+    .blog-cover__mark--bottom {
+        left: calc(50% - 0.5px);
+    }
+</style>

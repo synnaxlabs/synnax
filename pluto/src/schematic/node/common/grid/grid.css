@@ -93,12 +93,15 @@
         transform: translate(calc(100% + var(--offset)), -50%);
     }
 
+    /* A label inside a drawing paints over its face, also when the drawing makes its
+       own stacking context, as it does while a person edits. */
     &.lyra--location-center {
         left: var(--pluto-grid-center-x);
         top: var(--pluto-grid-center-y);
         transform: translate(-50%, -50%);
         min-height: 5rem;
         min-width: 5rem;
+        z-index: 1;
     }
 }
 

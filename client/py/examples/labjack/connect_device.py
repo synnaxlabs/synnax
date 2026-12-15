@@ -20,7 +20,7 @@ Before running this example:
 2. Connect your LabJack device via USB, Ethernet, or WiFi. If the Driver does not find
    a network device, add the device's IP address to LJM's ljm_specific_ips.config file.
 
-3. Login to Synnax (if not already logged in):
+3. Log in to Synnax (if not already logged in):
    uv run sy login
 
 4. Run this script:

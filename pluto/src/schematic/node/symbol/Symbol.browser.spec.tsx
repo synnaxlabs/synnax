@@ -557,3 +557,58 @@ describe("Symbol node", () => {
     expect(getComputedStyle(path).stroke).toBe(getComputedStyle(root).stroke);
   });
 });
+
+describe("Symbol label inside its drawing", () => {
+  const renderLabeled = async (name: string): Promise<Element> => {
+    const config = schematic.symbolNodeConfigZ.parse({
+      variant: "symbol",
+      spec: { type: "builtin", name },
+      label: { label: "PT 101", orientation: "center" },
+    });
+    const Labeled = ({ id }: NodeProps) => (
+      <Node.REGISTRY.symbol.Node
+        nodeKey={id}
+        selected={false}
+        onConfigChange={vi.fn()}
+        config={config}
+      />
+    );
+    const { container } = await renderThemed(
+      <BuiltinWrapper>
+        <div style={{ width: 400, height: 400 }}>
+          <ReactFlowProvider>
+            <ReactFlow
+              nodes={[
+                { id: "s", type: "labeled", position: { x: 100, y: 100 }, data: {} },
+              ]}
+              nodeTypes={{ labeled: Labeled }}
+              defaultViewport={{ x: 0, y: 0, zoom: 1 }}
+            />
+          </ReactFlowProvider>
+        </div>
+      </BuiltinWrapper>,
+    );
+    return container;
+  };
+
+  it("should center the label on the drawing of a built-in that holds it", async () => {
+    const container = await renderLabeled("instrument_bubble");
+    const label = await vi.waitUntil(() =>
+      container.querySelector(".pluto-symbol__label"),
+    );
+    const drawing = container.querySelector(".pluto-symbol__drawing");
+    assert(drawing != null);
+    const l = label.getBoundingClientRect();
+    const d = drawing.getBoundingClientRect();
+    expect(l.left + l.width / 2).toBeCloseTo(d.left + d.width / 2, 0);
+    expect(l.top + l.height / 2).toBeCloseTo(d.top + d.height / 2, 0);
+    expect(l.width).toBeLessThan(d.width);
+    expect(l.height).toBeLessThan(d.height);
+  });
+
+  it("should show no label inside a built-in that cannot hold it", async () => {
+    const container = await renderLabeled("gate_valve");
+    await vi.waitUntil(() => container.querySelector(".pluto-symbol__drawing"));
+    expect(container.querySelector(".pluto-symbol__label")).toBeNull();
+  });
+});

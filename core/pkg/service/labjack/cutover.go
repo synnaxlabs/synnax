@@ -301,6 +301,8 @@ func typedDevice(d legacy.Device) (device.Device, error) {
 			DigitalInput:  inputs[device.T8DigitalPort](p.DI.Channels),
 			DigitalOutput: outputs[device.T8DigitalPort](p.DO.Channels),
 		}
+	default:
+		panic(errors.Newf("labjack: unknown model %q", model))
 	}
 	return next, nil
 }

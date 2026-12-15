@@ -67,10 +67,14 @@ or generator logic and schemas disagree.
   empty v(N+1).oracle (header and a comment only) records that everything was removed at
   N+1. An ended chain keeps every earlier version frozen (packages, codecs, fixture
   tests keep regenerating), has no current version, and its live file goes back to being
-  hand-owned — sync no longer projects it. Nothing current may hold a stored reference
-  into an ended chain; `oracle migrate` refuses it; declare members in a new version
-  file to revive it. Example: arc `Program` ended at v1 — arc v0 records embed its v0
-  bytes, and arc v1+ resolve the live shape at read time.
+  hand-owned — sync no longer projects it. To delete the live file, put its `@go output`
+  line in the tombstone, which then names the frozen packages' Go root. Delete the
+  outputs that the live file generated too: `oracle check` fails until you do, on each
+  file with an Oracle header that no schema generates. Delete it only when no schema
+  imports it: an import of a deleted live file fails analysis. Nothing current may hold
+  a stored reference into an ended chain; `oracle migrate` refuses it; declare members
+  in a new version file to revive it. Example: arc `Program` ended at v1 — arc v0
+  records embed its v0 bytes, and arc v1+ resolve the live shape at read time.
 - **A resource whose stored data the Core deletes is removed whole.** Delete its live
   file, every version file, and its generated outputs (sync leaves them), and add a Core
   migration that deletes its stored entries. Leave an empty `removed` file as the only
@@ -274,10 +278,12 @@ translator, the Go stored codec, and a generated migration from a string list. U
 when a newer writer can add a member that an older reader does not know, such as the
 integrations a newer Driver reports to an older Core. Protobuf holds the values as
 strings, and the shipped check reads a `string` that becomes such an enum as the same
-bytes. The analyzer refuses the enum anywhere but as the element of a `T[]` field, and
-as a union discriminator. It also refuses `@validate` rules on such a list, since a
-reader can drop elements after a writer checked them. The domain is version-owned, so
-write it in the version file.
+bytes. The analyzer refuses the enum anywhere but as the element of a `T[]` field or as
+the type argument of a filter operator, such as `filter.Contains<Tag>` in a `filter`
+type. An operator holds query values, and a reader matches an unknown value against
+nothing. It refuses the enum as a union discriminator too. It also refuses `@validate`
+rules on such a list, since a reader can drop elements after a writer checked them. The
+domain is version-owned, so write it in the version file.
 
 ## Union bases
 
