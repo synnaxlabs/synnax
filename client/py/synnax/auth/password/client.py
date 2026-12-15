@@ -99,11 +99,11 @@ class Client:
     ) -> None:
         """Gives the subject, or the caller when none is given, its first password.
 
-        :raises AuthError: if another user holds the username.
+        :raises AuthError: if another user or the Core's root user has the username,
+            or the subject already has a password.
         :raises AccessDenied: if the caller may not create and update the subject.
         :raises NotFoundError: if the subject does not exist.
-        :raises ValidationError: if the username or password is empty, or the subject
-            already has a password.
+        :raises ValidationError: if the username or password is empty.
         """
         self._client.send(
             _CREATE_ENDPOINT,
