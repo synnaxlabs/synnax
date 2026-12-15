@@ -159,6 +159,20 @@ class TestUpdateBehind:
         assert out.stdout == "#7 failed\n#8 updated\n"
         assert "expected head sha" in out.stderr
 
+    @pytest.mark.parametrize("read", ["api graphql", "api */compare/*"])
+    def test_fails_after_the_rest_when_a_read_fails(
+        self, gh: FakeGH, env: dict[str, str], read: str
+    ) -> None:
+        """Should update the other pull requests, then fail, when GitHub rejects the
+        read of the stack or the comparison of one."""
+        gh.serve("api */pulls", [pull(7), pull(8)])
+        gh.serve("api */compare/*", {"behind_by": 1})
+        gh.fail(read, "gh: Bad credentials (HTTP 401)")
+        out = run(env)
+        assert out.returncode != 0
+        assert out.stdout == "#7 failed\n#8 updated\n"
+        assert "Bad credentials" in out.stderr
+
     def test_does_nothing_without_pull_requests(
         self, gh: FakeGH, env: dict[str, str]
     ) -> None:
