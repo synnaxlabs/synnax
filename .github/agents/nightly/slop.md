@@ -43,15 +43,23 @@ Look for these in the code first:
 - **Dead code**: unused parameters, return values, fields, options, and exports, a
   branch that no caller can reach, and code kept for a format or caller that is gone.
   Search the whole repo for the name first, the sites and the test scripts included.
+  Code that reads a format that a stable release shipped is not dead.
 - **Defense in depth**: a second guard against a fault that one fix already closes, a
-  check that the type already makes, or an error that is caught, skipped, or treated as
-  empty to hide a fault. Remove the guard when you can show which code makes it dead and
-  a test covers that code.
+  check between internal callers that the type already makes, or an error that is
+  caught, skipped, or treated as empty to hide a fault. Remove the guard when you can
+  show which code makes it dead and a test covers that code. Keep each check of a value
+  that comes from a wire, a file, a public API, or a user: types do not hold there.
 - **Work that is not needed**: a copy, a conversion and its reverse, a cache or a memo
-  of a cheap value, and an effect or a callback where a plain value works.
+  of a cheap value, and an effect or a callback where a plain value works. Keep a
+  `useMemo` or a `useCallback` when a dependency list, a prop, or a subscriber needs the
+  same reference on each render.
 - **Repeated namespace**: an identifier that repeats its package or module name, such as
-  `channel.ChannelService` or `Label.LabelProvider`. Rename it and every caller. Skip a
-  rename that changes a client API or a wire name; put it in the report.
+  `channel.ChannelService` or `Label.LabelProvider`. Rename it and every caller.
+
+Skip a change to a wire name or to the public API of a published package (the clients,
+and the TypeScript and Python packages of `x`, Freighter, and Alamos), and put it in the
+report. Such an API can have callers outside this repo, so no search shows that it is
+unused.
 
 Then look for these in the comments:
 
@@ -66,27 +74,28 @@ Then look for these in the comments:
 
 A simplification must pass each of these:
 
-- It keeps the behavior: the same results, errors, order of events, and locks. The tests
-  that cover the code pass unchanged, except where they call a name or a layer that you
-  removed. When no test covers the code, add one that passes before and after, or skip
-  the fix.
+- It keeps the behavior: the same results, errors, order of events, and locks. The one
+  exception is a removed guard that hid a fault: the fault now shows, and the PR body
+  says so. The tests that cover the code pass unchanged, except where they call a name
+  or a layer that you removed. When no test covers the code, add one that passes before
+  and after, or skip the fix.
 - It is simpler to read, not only shorter. Never join clear steps into one dense
   expression.
 - `git log` and `git blame` show no reason for the code as it is, such as a fixed bug, a
   race, or a measured speed. Such a reason makes it a skip, even when no comment says
   so.
-- On a hot path of the Core, Cesium, or a client, it has a benchmark of before and after
-  in the PR body, or it is a skip.
+- On a hot path, such as one of the Core, Cesium, the Driver, Pluto, or a client, it has
+  a benchmark of before and after in the PR body, or it is a skip.
 
 Put in the report, not in a PR, a simplification that needs a design decision, such as a
 new boundary between packages. Copies of the same code belong to the duplication themes.
 
 Batch the code fixes and the comment cuts of one package or top-level directory in one
-PR. At most 2 of the run's PRs can be comment-only, with the cuts of several packages
-together ("Batches" above), and they come after the code candidates. Work the "Start
-here" entries of one top-level directory together before you go on to the next one. In
-the PR body, say for each code fix what made the old code more than it needed and why
-the behavior is the same. A comment-only PR is `review/bot`.
+PR. Open a comment-only PR, with the cuts of several packages together ("Batches"
+above), only after you worked the code of each "Start here" entry. Work the "Start here"
+entries of one top-level directory together before you go on to the next one. In the PR
+body, say for each code fix what made the old code more than it needed and why the
+behavior is the same. A comment-only PR is `review/bot`.
 
 In the report, say for each directory which files you read in full. "Read the comments"
 is not a review of a directory.
