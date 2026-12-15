@@ -13,7 +13,7 @@ import { describe, expect, it } from "vitest";
 import { Part } from "@/schematic/node/common/part";
 import { Nozzle } from "@/schematic/node/vessels/nozzle";
 
-const TUBE = { width: 10, wall: 1.5 };
+const TUBE = { width: 10 };
 
 /** FILLET is the radius of the curve from a pipe wall to a vessel wall. */
 const FILLET = 5;
@@ -79,7 +79,7 @@ describe("Nozzle.opening", () => {
   });
 
   it("should open a jacketed pipe's way only across its inner tube's bore", () => {
-    const jacketed = { width: 19, wall: 1.5, inner: 10 };
+    const jacketed = { width: 19, inner: 10 };
     const { covers } = Nozzle.opening(Nozzle.frame(AT, "top"), jacketed, 2);
     const xs = points(covers[0].d).map(({ x }) => x - AT.x);
     // The inner tube is 10 wide with walls of 1.5, so its bore spans 3.5 each side.

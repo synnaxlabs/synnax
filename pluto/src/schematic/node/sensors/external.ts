@@ -13,4 +13,5 @@ export {
   LABELED_INSIDE,
   NAMES,
   PARTS,
+  SIZED,
 } from "@/schematic/node/sensors/symbols";
