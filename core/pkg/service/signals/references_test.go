@@ -444,9 +444,6 @@ var _ = Describe("PublishReferenceChanges after a bulk commit", func() {
 		responses := openStreamer(ctx, ref.Key())
 		// The bytes of the feed's own allocations leave out the store's room for the
 		// bulk delete, which the heap holds for as long as the store wants.
-		rate := runtime.MemProfileRate
-		runtime.MemProfileRate = 1
-		DeferCleanup(func() { runtime.MemProfileRate = rate })
 		Expect(holders.NewDelete().
 			Where(gorp.MatchKeys[string, refHolder](bulk.Key)).
 			Exec(ctx, db)).To(Succeed())
