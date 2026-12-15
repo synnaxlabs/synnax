@@ -187,6 +187,11 @@ var _ = Describe("DecodeImExEnvelope", func() {
 		Expect(textOf(a).Doc.Inserts).To(BeEmpty())
 	})
 
+	It("Should make the parens of a v4 export touch", func(ctx SpecContext) {
+		a := decode(ctx, "testdata/import_v4_paren_gap.json").Base()
+		Expect(textOf(a).Raw).To(Equal("half(sensor) -> out"))
+	})
+
 	It("Should lex an import with the parser config that it is given", func(
 		ctx SpecContext,
 	) {

@@ -55,8 +55,16 @@ export const use = (): Synnax | null => useClientContext();
 
 export const useConnectionStatus = (): connection.Status => useStatusContext();
 
+export interface ConnParams extends SynnaxParams {
+  /**
+   * When a login last opened a session. A new value replaces the client, because a
+   * session cookie changes hands without changing any other parameter.
+   */
+  lastLogin?: number;
+}
+
 export interface ProviderProps extends PropsWithChildren {
-  connParams?: SynnaxParams;
+  connParams?: ConnParams;
 }
 
 export const CLOCK_SKEW_EXCEEDED = "clockSkewExceeded";
@@ -151,7 +159,15 @@ export const Provider = ({
   let workerParams: SynnaxParams | null = null;
   if (current && token != null) {
     const shared = {
-      ...record.omit(connParams, "username", "password", "oidc", "token", "secure"),
+      ...record.omit(
+        connParams,
+        "username",
+        "password",
+        "oidc",
+        "token",
+        "secure",
+        "lastLogin",
+      ),
       // resolved, so the worker joins over the same TLS choice as the page client
       insecure: pageClient.params.insecure,
     };

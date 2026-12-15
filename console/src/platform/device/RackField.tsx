@@ -17,7 +17,7 @@ const path = deep.path<{ rack: rack.Key }>();
 
 export interface RackFieldProps {
   /** The integration the rack must run, such as "opc". */
-  integration: string;
+  integration: rack.Integration;
 }
 
 /** The form's "rack" field: the Driver that makes the connection. */

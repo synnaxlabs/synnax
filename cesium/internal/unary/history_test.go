@@ -49,7 +49,7 @@ var _ = Describe("OnHistoryChange", func() {
 		write(20, 21)
 		write(10, 11)
 		deleted := (20 * telem.SecondTS).Range(21 * telem.SecondTS)
-		del, release := MustSucceed2(db.OpenDelete(deleted))
+		del, release := MustSucceed2(db.OpenDelete(ctx, deleted))
 		Expect(del(ctx)).To(Equal([]telem.TimeRange{deleted}))
 		release()
 		Expect(changes).To(Equal([]telem.TimeRange{

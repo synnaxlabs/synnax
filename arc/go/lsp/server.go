@@ -654,7 +654,7 @@ func (s *Server) analyzeFunctionBlock(
 	t, parseDiag := parser.ParseBody(content, cfg)
 	if parseDiag != nil {
 		docDiag := *parser.UnwrapDiagnostics(parseDiag, content)
-		return translateDiagnostics(docDiag), ir.IR{}, nil
+		return translateDiagnostics(docDiag), ir.IR{}, docDiag
 	}
 	root, check, err := s.documentRoot(ctx, docURI)
 	if err != nil {
@@ -684,7 +684,7 @@ func (s *Server) analyzeProgram(
 ) ([]protocol.Diagnostic, ir.IR, diagnostics.Diagnostics) {
 	t, diag := text.Parse(text.Text{Raw: content}, cfg)
 	if diag != nil {
-		return translateDiagnostics(*diag), ir.IR{}, nil
+		return translateDiagnostics(*diag), ir.IR{}, *diag
 	}
 	root, check, err := s.documentRoot(ctx, docURI)
 	if err != nil {

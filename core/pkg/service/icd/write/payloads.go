@@ -355,8 +355,10 @@ func signed(dt telem.DataType) bool {
 	case telem.Uint8T, telem.Uint16T, telem.Uint32T, telem.Uint64T, telem.Float32T,
 		telem.Float64T, telem.BooleanT, telem.UUIDT, telem.StringT, telem.BytesT,
 		telem.JSONT:
+		fallthrough
+	default:
+		return false
 	}
-	return false
 }
 
 // integral reports whether dt holds whole numbers.
@@ -367,6 +369,8 @@ func integral(dt telem.DataType) bool {
 		return true
 	case telem.Float32T, telem.Float64T, telem.BooleanT, telem.UUIDT, telem.StringT,
 		telem.BytesT, telem.JSONT:
+		fallthrough
+	default:
+		return false
 	}
-	return false
 }

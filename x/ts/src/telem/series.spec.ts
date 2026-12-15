@@ -1238,6 +1238,41 @@ describe("Series", () => {
       const writtenTwo = s.write(writeTwo);
       expect(writtenTwo).toEqual(0);
     });
+
+    it("should read samples between writes", () => {
+      const s = Series.alloc({ capacity: 100, dataType: DataType.STRING });
+      s.write(new Series(["apple"]));
+      expect(s.at(-1)).toEqual("apple");
+      s.write(new Series(["", "banana"]));
+      expect(s.at(1)).toEqual("");
+      expect(s.at(-1)).toEqual("banana");
+      expect(s.length).toEqual(3);
+      expect(s.at(3)).toBeUndefined();
+    });
+
+    it("should read only the samples that fit after a partial write", () => {
+      const s = Series.alloc({ capacity: 15, dataType: DataType.STRING });
+      expect(s.write(new Series(["apple", "banana"]))).toEqual(1);
+      expect(s.length).toEqual(1);
+      expect(s.at(0)).toEqual("apple");
+      expect(s.at(1)).toBeUndefined();
+    });
+
+    it("should read a sample of a wire buffer before its length is known", () => {
+      const src = new Series(["apple", "banana", "carrot"]);
+      const s = new Series({ data: src.buffer, dataType: DataType.STRING });
+      expect(s.at(2)).toEqual("carrot");
+      expect(s.at(-3)).toEqual("apple");
+      expect(s.at(-4)).toBeUndefined();
+      expect(() => s.at(3, true)).toThrow();
+    });
+
+    it("should read every sample of a large series in order", () => {
+      const data = Array.from({ length: 1000 }, (_, i) => `line ${i} ✓`);
+      const s = new Series(data);
+      for (let i = 0; i < data.length; i++)
+        expect(s.asString(i, true)).toEqual(data[i]);
+    });
   });
 
   describe("JSON series", () => {

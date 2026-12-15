@@ -22,7 +22,12 @@ import {
 import { lineplot } from "@/lineplot";
 import { project } from "@/project";
 import { task } from "@/task";
-import { createTestClient, createTestClientWithPolicy } from "@/testutil";
+import {
+  createTestClient,
+  createTestClientWithPolicy,
+  holdChanges,
+  waitForCacheCurrent,
+} from "@/testutil";
 
 const client = createTestClient();
 
@@ -60,16 +65,6 @@ const createReadTask = async (ch: channel.Key): Promise<task.Task> => {
   });
 };
 
-/**
- * Reports whether retrieve finds nothing. The client's cache learns of a delete through
- * its change stream, so a caller polls it.
- */
-const isGone = async (retrieve: () => Promise<unknown>): Promise<boolean> =>
-  await retrieve().then(
-    () => false,
-    (e: unknown) => NotFoundError.matches(e),
-  );
-
 const deleteOf = (...keys: channel.Key[]): impact.Change => impact.deleteChannels(keys);
 
 describe("impact", () => {
@@ -89,11 +84,7 @@ describe("impact", () => {
       token: plan.token,
     });
     expect(applied.entries).toEqual(plan.entries);
-    await expect
-      .poll(
-        async () => await isGone(async () => await client.channels.retrieve(ch.key)),
-      )
-      .toBe(true);
+    await expect(client.channels.retrieve(ch.key)).rejects.toThrow(NotFoundError);
   });
 
   it("should apply a delete with no token and return its records", async () => {
@@ -102,11 +93,7 @@ describe("impact", () => {
     const applied = await client.impact.apply(deleteOf(ch.key));
     expect(applied.records).toEqual([channel.resourceID(ch.key)]);
     expect(applied.entries).toEqual([]);
-    await expect
-      .poll(
-        async () => await isGone(async () => await client.channels.retrieve(ch.key)),
-      )
-      .toBe(true);
+    await expect(client.channels.retrieve(ch.key)).rejects.toThrow(NotFoundError);
   });
 
   it("should refuse a stale token with the plan as it is now", async () => {
@@ -138,17 +125,43 @@ describe("impact", () => {
     expect(picks).toEqual([{ record: task.resourceID(tsk.key), effect: "delete" }]);
     const plan = await client.impact.plan(deleteOf(ch.key), { picks });
     await client.impact.apply(deleteOf(ch.key), { token: plan.token, picks });
-    await expect
-      .poll(
-        async () =>
-          await isGone(async () => await client.tasks.retrieve({ key: tsk.key })),
-      )
-      .toBe(true);
-    await expect
-      .poll(
-        async () => await isGone(async () => await client.channels.retrieve(ch.key)),
-      )
-      .toBe(true);
+    await expect(client.tasks.retrieve({ key: tsk.key })).rejects.toThrow(
+      NotFoundError,
+    );
+    await expect(client.channels.retrieve(ch.key)).rejects.toThrow(NotFoundError);
+  });
+
+  it("should drop a task that a pick deletes before the stream does", async () => {
+    const ch = await createChannel();
+    const tsk = await createReadTask(ch.key);
+    const viewer = createTestClient();
+    const { engage: hold } = holdChanges(viewer);
+    await waitForCacheCurrent(viewer);
+    await viewer.tasks.retrieve({ key: tsk.key });
+    hold();
+    await viewer.impact.apply(deleteOf(ch.key), {
+      picks: [{ record: task.resourceID(tsk.key), effect: "delete" }],
+    });
+    await expect(viewer.tasks.retrieve({ key: tsk.key })).rejects.toThrow(
+      NotFoundError,
+    );
+  });
+
+  it("should keep a task that a pick deletes when the plan does not hold it", async () => {
+    const ch = await createChannel();
+    const tsk = await createReadTask((await createChannel()).key);
+    const viewer = createTestClient();
+    await waitForCacheCurrent(viewer);
+    await viewer.tasks.retrieve({ key: tsk.key });
+    const applied = await viewer.impact.apply(deleteOf(ch.key), {
+      picks: [{ record: task.resourceID(tsk.key), effect: "delete" }],
+    });
+    expect(applied.entries).toEqual([]);
+    const nameOf = async () => (await viewer.tasks.retrieve({ key: tsk.key })).name;
+    expect(await nameOf()).toEqual(tsk.name);
+    const name = id.create();
+    await client.tasks.rename(tsk.key, name);
+    await expect.poll(nameOf).toEqual(name);
   });
 
   it("should refuse a plan that holds a record that the caller cannot retrieve", async () => {

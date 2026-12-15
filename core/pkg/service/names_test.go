@@ -453,6 +453,7 @@ var _ = Describe("Name upgrade", func() {
 			)
 			arcs := storeArcs(ctx, n, []string{"x := Metrics * 2"}, nil)
 			l := MustOpenContext(layer.Open(ctx, n))
+			StartRun(l.Arc.Run)
 			Expect(sourceOf(ctx, n, arcs[0])).To(Equal("x := Metrics_2 * 2"))
 			key := stored[0].Key()
 			// The bare name keeps the channel through the lists of a compile that read

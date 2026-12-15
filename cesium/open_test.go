@@ -16,12 +16,14 @@ import (
 	"io"
 	"maps"
 	"os"
+	"path"
 	"strconv"
 	"sync/atomic"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
+	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/x/io/fs"
@@ -30,6 +32,7 @@ import (
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
+	"go.uber.org/zap/zapcore"
 )
 
 var _ = Describe("Close", func() {
@@ -689,6 +692,30 @@ var _ = Describe("Open after a crash", func() {
 			)
 		})
 	}
+})
+
+var _ = Describe("Open with channels that a restore set aside", func() {
+	It("Should leave them in place and log nothing", func(ctx SpecContext) {
+		fsys := fs.NewMem()
+		key := GenerateChannelKey()
+		aside := []string{cesium.OrphansDir, cesium.OrphansDir + "-1797223944"}
+		for _, dir := range aside {
+			MustSucceed(fsys.Sub(path.Join(dir, channelKeyToPath(key))))
+		}
+		ins, logs := ObservedInstrumentation(zapcore.WarnLevel)
+		db := MustOpen(cesium.Open(
+			ctx,
+			"",
+			cesium.WithFS(fsys),
+			cesium.WithInstrumentation(ins),
+		))
+		Expect(db.RetrieveChannel(ctx, key)).Error().
+			To(MatchError(cesium.ErrChannelNotFound))
+		Expect(logs.All()).To(BeEmpty())
+		for _, dir := range aside {
+			Expect(fsys.Exists(path.Join(dir, channelKeyToPath(key)))).To(BeTrue())
+		}
+	})
 })
 
 var _ = Describe("Open after a bad read", func() {
