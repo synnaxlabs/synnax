@@ -639,7 +639,9 @@ describe("http", () => {
           dial: async () => await Promise.reject(new Error("not used")),
         },
       });
-      await expect(c.send("/echo", {}, messageZ, messageZ)).rejects.toThrow();
+      await expect(c.send("/echo", {}, messageZ, messageZ)).rejects.toThrow(
+        Unreachable,
+      );
       expect(calls).toBe(1);
     });
   });
@@ -725,7 +727,10 @@ describe("http", () => {
       const setup = sleep.sleep(TimeSpan.milliseconds(100));
       const connector: Connector = {
         ...base,
-        ready: async () => await setup,
+        ready: async () => {
+          await setup;
+          await base.ready?.();
+        },
         fetch: async (target, init) => {
           await setup;
           return await base.fetch(target, init);

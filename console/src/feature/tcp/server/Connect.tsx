@@ -22,6 +22,7 @@ import {
   useForm,
 } from "@/feature/tcp/server/queries";
 import { INTEGRATION_KEY, MAKE } from "@/feature/tcp/server/types";
+import { Address } from "@/platform/address";
 import { Analytics } from "@/platform/analytics";
 import { Device as PlatformDevice } from "@/platform/device";
 import { Rack } from "@/platform/rack";
@@ -80,13 +81,17 @@ const Connect = ({
                   label="Host"
                   padHelpText={false}
                   required
+                  grow
                   inputProps={HOST_INPUT_PROPS}
                 />
-                <Form.NumericField
+                <Form.Field<number>
                   path={formPath.address.port}
                   label="Port"
                   padHelpText={false}
-                />
+                  required
+                >
+                  {(p) => <Address.PortInput {...p} emptyValue={0} />}
+                </Form.Field>
               </Flex.Box>
               <PlatformDevice.RackField integration={INTEGRATION_KEY} />
             </Form.Section>

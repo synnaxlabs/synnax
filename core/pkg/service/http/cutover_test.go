@@ -56,7 +56,6 @@ var _ = Describe("DeviceMigration", func() {
 		devices = MustOpen(device.OpenService(ctx, device.ServiceConfig{
 			DB:     db,
 			Status: statusSvc,
-			Rack:   racks,
 		}))
 		svc = MustOpen(http.OpenService(ctx, http.ServiceConfig{
 			DB:          db,
@@ -85,7 +84,7 @@ var _ = Describe("DeviceMigration", func() {
 			Properties: props,
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return devices.NewWriter(tx).Create(ctx, &dev)
+			return gorp.WrapWriter[device.Key, device.Device](tx).Set(ctx, dev)
 		})).To(Succeed())
 		return dev
 	}
@@ -156,7 +155,8 @@ var _ = Describe("DeviceMigration", func() {
 				Exec(ctx, tx); err != nil {
 				return err
 			}
-			return devices.NewWriter(tx).SetGroup(ctx, &g.Key, dev.Key)
+			dev.Group = &g.Key
+			return gorp.WrapWriter[device.Key, device.Device](tx).Set(ctx, dev)
 		})).To(Succeed())
 		run(ctx)
 		Expect(MustSucceed(retrieve(ctx, dev)).Group).To(Equal(&g.Key))

@@ -31,7 +31,7 @@ import (
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	opcua "github.com/synnaxlabs/synnax/pkg/service/opcua/server"
 	"github.com/synnaxlabs/synnax/pkg/service/pagerduty"
 	"github.com/synnaxlabs/synnax/pkg/service/panel"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
@@ -40,14 +40,14 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/ranger/kv"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
-	"github.com/synnaxlabs/synnax/pkg/service/sift"
+	"github.com/synnaxlabs/synnax/pkg/service/sift/environment"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/errors"
+	xnet "github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -1444,37 +1444,44 @@ var _ = Describe("Vouched records", func() {
 		rck rack.Rack
 		key secret.Key
 	)
+	newRack := func(ctx SpecContext) rack.Rack {
+		GinkgoHelper()
+		r := rack.Rack{
+			Name:         "rack-" + uuid.New().String(),
+			Integrations: []string{environment.Integration},
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.Rack.NewWriter(tx).Create(ctx, &r)
+		})).To(Succeed())
+		return r
+	}
 	BeforeEach(func(ctx SpecContext) {
-		rck = rack.Rack{Name: "rack-" + uuid.New().String()}
+		rck = newRack(ctx)
 		s := secret.Secret{Variant: secret.StoredSecret{Base: secret.Base{Name: "key"}}}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			if err := svc.Rack.NewWriter(tx).Create(ctx, &rck); err != nil {
-				return err
-			}
 			return svc.Secret.NewWriter(tx).Create(ctx, &s, []byte("sift-api-key"))
 		})).To(Succeed())
 		key = s.Base().Key
 	})
-	createDevice := func(dev *device.Device) apply {
-		return func(ctx context.Context, tx gorp.Tx) error {
-			return svc.Device.NewWriter(tx).Create(ctx, dev)
-		}
+	siftEnvironment := func() environment.Environment {
+		var e environment.Environment
+		e.SetDefaults()
+		e.Key = uuid.New()
+		e.Rack = rck.Key
+		e.Name = "sift"
+		e.Address = xnet.Address{Host: "grpc-api.siftstack.com"}
+		e.APIKey = &key
+		return e
 	}
-	siftDevice := func() device.Device {
-		return device.Device{
-			Key:        uuid.New().String(),
-			Rack:       rck.Key,
-			Name:       "sift",
-			Make:       sift.Make,
-			Model:      sift.Make,
-			Location:   "grpc-api.siftstack.com:443",
-			Properties: msgpack.EncodedJSON{"api_key": key.String()},
+	createEnvironment := func(e *environment.Environment) apply {
+		return func(ctx context.Context, tx gorp.Tx) error {
+			return svc.Sift.Environments.NewWriter(tx).Create(ctx, e)
 		}
 	}
 
 	It("Should deny a rack that makes a record use a secret", func(ctx SpecContext) {
-		dev := siftDevice()
-		Expect(writeAs(ctx, rck.ResourceID(), createDevice(&dev))).To(SatisfyAll(
+		e := siftEnvironment()
+		Expect(writeAs(ctx, rck.ResourceID(), createEnvironment(&e))).To(SatisfyAll(
 			MatchError(access.ErrDenied),
 			MatchError(ContainSubstring(
 				"%s cannot make a record use %s",
@@ -1486,23 +1493,41 @@ var _ = Describe("Vouched records", func() {
 
 	It("Should let a user make a record use a secret", func(ctx SpecContext) {
 		u := newUser(ctx)
-		grant(ctx, u, access.ActionCreate, resource.ID{Type: resource.TypeDevice})
+		grant(
+			ctx,
+			u,
+			access.ActionCreate,
+			resource.ID{Type: resource.TypeSiftEnvironment},
+		)
 		grant(ctx, u, access.ActionCreate, resource.ID{Type: resource.TypeStatus})
 		grant(ctx, u, access.ActionUpdate, rck.ResourceID())
 		grant(ctx, u, access.ActionRetrieve, secret.ResourceID(key))
-		dev := siftDevice()
-		Expect(write(ctx, u, createDevice(&dev))).To(Succeed())
+		e := siftEnvironment()
+		Expect(write(ctx, u, createEnvironment(&e))).To(Succeed())
 	})
 
-	opcDevice := func(conn map[string]any) device.Device {
-		return device.Device{
-			Key:        uuid.New().String(),
+	// opcServer returns a server on rck that signs with client and trusts trusted.
+	opcServer := func(client *certificate.Key, trusted certificate.Key) opcua.Server {
+		var ch opcua.SecuredChannel
+		ch.SetDefaults()
+		ch.Policy = opcua.SecurityPolicyBasic256Sha256
+		ch.ClientCertificate = client
+		ch.ServerTrust = opcua.Trust{Variant: opcua.PinnedTrust{Certificate: trusted}}
+		var conn opcua.Connection
+		conn.SetDefaults()
+		conn.Endpoint = "opc.tcp://plc:4840"
+		conn.Auth = opcua.Auth{Variant: opcua.AnonymousAuth{}}
+		conn.Security = opcua.Security{Variant: opcua.SignSecurity{SecuredChannel: ch}}
+		return opcua.Server{
+			Key:        uuid.New(),
 			Rack:       rck.Key,
 			Name:       "plc",
-			Make:       "opc",
-			Model:      "OPC UA",
-			Location:   "opc.tcp://plc:4840",
-			Properties: msgpack.EncodedJSON{"connection": conn},
+			Connection: conn,
+		}
+	}
+	createServer := func(s *opcua.Server) apply {
+		return func(ctx context.Context, tx gorp.Tx) error {
+			return svc.OPCUA.Servers.NewWriter(tx).Create(ctx, s)
 		}
 	}
 	// createCertificate creates a stored certificate, with its private key when keyPEM
@@ -1518,18 +1543,26 @@ var _ = Describe("Vouched records", func() {
 		})).To(Succeed())
 		return c.Base().Key
 	}
+	// serverTrusting returns a server that trusts a stored certificate with no
+	// private key and presents the Driver certificate.
+	serverTrusting := func(ctx SpecContext) opcua.Server {
+		GinkgoHelper()
+		certPEM, _ := certtestutil.NewPair()
+		return opcServer(nil, createCertificate(ctx, certPEM, ""))
+	}
 
 	It("Should deny a rack that makes a record use a certificate with a private key",
 		func(ctx SpecContext) {
 			certPEM, keyPEM := certtestutil.NewPair()
-			key := createCertificate(ctx, certPEM, keyPEM)
-			dev := opcDevice(map[string]any{"client_certificate": key.String()})
-			Expect(writeAs(ctx, rck.ResourceID(), createDevice(&dev))).To(SatisfyAll(
+			client := createCertificate(ctx, certPEM, keyPEM)
+			trustedPEM, _ := certtestutil.NewPair()
+			s := opcServer(&client, createCertificate(ctx, trustedPEM, ""))
+			Expect(writeAs(ctx, rck.ResourceID(), createServer(&s))).To(SatisfyAll(
 				MatchError(access.ErrDenied),
 				MatchError(ContainSubstring(
 					"%s cannot make a record use %s",
 					rck.ResourceID(),
-					certificate.ResourceID(key),
+					certificate.ResourceID(client),
 				)),
 			))
 		},
@@ -1537,48 +1570,63 @@ var _ = Describe("Vouched records", func() {
 
 	It("Should let a rack make a record use a certificate with no private key",
 		func(ctx SpecContext) {
-			certPEM, _ := certtestutil.NewPair()
-			key := createCertificate(ctx, certPEM, "")
-			dev := opcDevice(map[string]any{"server_certificate": key.String()})
-			Expect(writeAs(ctx, rck.ResourceID(), createDevice(&dev))).To(Succeed())
+			s := serverTrusting(ctx)
+			Expect(writeAs(ctx, rck.ResourceID(), createServer(&s))).To(Succeed())
 		},
 	)
 
 	It("Should let a rack change a record that already uses a secret", func(
 		ctx SpecContext,
 	) {
-		dev := siftDevice()
+		e := siftEnvironment()
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return createDevice(&dev)(ctx, tx)
+			return createEnvironment(&e)(ctx, tx)
 		})).To(Succeed())
 		Expect(
 			writeAs(ctx, rck.ResourceID(), func(ctx context.Context, tx gorp.Tx) error {
-				return svc.Device.NewWriter(tx).Rename(ctx, dev.Key, "renamed")
+				return svc.Sift.Environments.NewWriter(tx).Apply(
+					ctx,
+					e.Key,
+					environment.NewSetAction(environment.SetPayload{
+						Path:  []string{"name"},
+						Value: "renamed",
+					}),
+				)
 			}),
 		).To(Succeed())
 	})
 
 	Describe("Moves", func() {
 		var other rack.Rack
-		BeforeEach(func(ctx SpecContext) {
-			other = rack.Rack{Name: "rack-" + uuid.New().String()}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.Rack.NewWriter(tx).Create(ctx, &other)
-			})).To(Succeed())
-		})
-		create := func(ctx SpecContext, dev *device.Device) {
+		BeforeEach(func(ctx SpecContext) { other = newRack(ctx) })
+		create := func(ctx SpecContext, f apply) {
 			GinkgoHelper()
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return createDevice(dev)(ctx, tx)
-			})).To(Succeed())
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error { return f(ctx, tx) })).
+				To(Succeed())
 		}
-		setRack := func(key device.Key) apply {
+		moveEnvironment := func(key environment.Key) apply {
 			return func(ctx context.Context, tx gorp.Tx) error {
-				return svc.Device.NewWriter(tx).Apply(
+				return svc.Sift.Environments.NewWriter(tx).Apply(
 					ctx,
 					key,
-					device.NewSetRackAction(device.SetRackPayload{Rack: other.Key}),
+					environment.NewSetAction(environment.SetPayload{
+						Path:  []string{"rack"},
+						Value: other.Key,
+					}),
 				)
+			}
+		}
+		moveServer := func(key opcua.Key) apply {
+			return func(ctx context.Context, tx gorp.Tx) error {
+				_, err := svc.OPCUA.Servers.NewWriter(tx).Apply(
+					ctx,
+					key,
+					opcua.NewSetAction(opcua.SetPayload{
+						Path:  []string{"rack"},
+						Value: other.Key,
+					}),
+				)
+				return err
 			}
 		}
 		deniedMove := func() OmegaMatcher {
@@ -1594,9 +1642,9 @@ var _ = Describe("Vouched records", func() {
 
 		It("Should deny a rack that moves a record that uses a secret onto itself",
 			func(ctx SpecContext) {
-				dev := siftDevice()
-				create(ctx, &dev)
-				Expect(writeAs(ctx, other.ResourceID(), setRack(dev.Key))).
+				e := siftEnvironment()
+				create(ctx, createEnvironment(&e))
+				Expect(writeAs(ctx, other.ResourceID(), moveEnvironment(e.Key))).
 					To(deniedMove())
 			},
 		)
@@ -1651,24 +1699,24 @@ var _ = Describe("Vouched records", func() {
 		It("Should refuse a rack that creates over a record that uses a secret", func(
 			ctx SpecContext,
 		) {
-			dev := siftDevice()
-			create(ctx, &dev)
-			moved := dev
+			e := siftEnvironment()
+			create(ctx, createEnvironment(&e))
+			moved := e
 			moved.Rack = other.Key
-			Expect(writeAs(ctx, other.ResourceID(), createDevice(&moved))).
+			Expect(writeAs(ctx, other.ResourceID(), createEnvironment(&moved))).
 				To(SatisfyAll(
 					MatchError(validate.ErrValidation),
-					MatchError(ContainSubstring("device %s already exists", dev.Key)),
+					MatchError(ContainSubstring("%s already exists", e.Key)),
 				))
 		})
 
 		It("Should let a rack move a record that uses no secret onto itself", func(
 			ctx SpecContext,
 		) {
-			dev := siftDevice()
-			dev.Properties = msgpack.EncodedJSON{}
-			create(ctx, &dev)
-			Expect(writeAs(ctx, other.ResourceID(), setRack(dev.Key))).To(Succeed())
+			s := opcServer(nil, uuid.Nil())
+			s.Connection.Security = opcua.Security{Variant: opcua.NoneSecurity{}}
+			create(ctx, createServer(&s))
+			Expect(writeAs(ctx, other.ResourceID(), moveServer(s.Key))).To(Succeed())
 		})
 
 		It(
@@ -1676,16 +1724,17 @@ var _ = Describe("Vouched records", func() {
 				"private key onto itself",
 			func(ctx SpecContext) {
 				certPEM, keyPEM := certtestutil.NewPair()
-				key := createCertificate(ctx, certPEM, keyPEM)
-				dev := opcDevice(map[string]any{"client_certificate": key.String()})
-				create(ctx, &dev)
-				Expect(writeAs(ctx, other.ResourceID(), setRack(dev.Key))).
+				client := createCertificate(ctx, certPEM, keyPEM)
+				trustedPEM, _ := certtestutil.NewPair()
+				s := opcServer(&client, createCertificate(ctx, trustedPEM, ""))
+				create(ctx, createServer(&s))
+				Expect(writeAs(ctx, other.ResourceID(), moveServer(s.Key))).
 					To(SatisfyAll(
 						MatchError(access.ErrDenied),
 						MatchError(ContainSubstring(
 							"%s cannot move a record that uses %s onto a rack",
 							other.ResourceID(),
-							certificate.ResourceID(key),
+							certificate.ResourceID(client),
 						)),
 					))
 			},
@@ -1695,12 +1744,11 @@ var _ = Describe("Vouched records", func() {
 			"Should let a rack move a record that uses a certificate with no private key "+
 				"onto itself",
 			func(ctx SpecContext) {
-				certPEM, _ := certtestutil.NewPair()
-				dev := opcDevice(map[string]any{
-					"server_certificate": createCertificate(ctx, certPEM, "").String(),
-				})
-				create(ctx, &dev)
-				Expect(writeAs(ctx, other.ResourceID(), setRack(dev.Key))).To(Succeed())
+				s := serverTrusting(ctx)
+				create(ctx, createServer(&s))
+				Expect(
+					writeAs(ctx, other.ResourceID(), moveServer(s.Key)),
+				).To(Succeed())
 			},
 		)
 	})

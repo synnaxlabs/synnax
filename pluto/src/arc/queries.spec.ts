@@ -48,20 +48,11 @@ const graphOf = (a: arc.Arc): arc.graph.Graph => {
 };
 
 describe("Arc queries", () => {
-  let controller: AbortController;
   const client = createTestClient();
   let wrapper: FC<PropsWithChildren>;
 
   beforeAll(async () => {
     wrapper = await createAsyncSynnaxWrapper({ client });
-  });
-
-  beforeEach(() => {
-    controller = new AbortController();
-  });
-
-  afterEach(() => {
-    controller.abort();
   });
 
   const createTestArc = async (overrides: Partial<arc.New> = {}): Promise<arc.Arc> =>

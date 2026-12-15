@@ -35,6 +35,9 @@
     "fix": "eslint --fix",
     "install-browsers": "playwright install chromium firefox webkit",
     "smoke": "smoke/run.sh",
+    "smoke:electron": "smoke/electron.sh",
+    "smoke:install": "smoke/install.sh",
+    "smoke:next": "smoke/next.sh",
     "size": "node smoke/size.mjs"
   },
   "dependencies": {
@@ -44,15 +47,10 @@
     "immer": "catalog:",
     "zod": "catalog:"
   },
-  "peerDependencies": {
-    "vitest": "catalog:"
-  },
-  "peerDependenciesMeta": {
-    "vitest": {
-      "optional": true
-    }
-  },
   "devDependencies": {
+    "@rollup/plugin-node-resolve": "catalog:",
+    "@rollup/plugin-replace": "catalog:",
+    "@synnaxlabs/bench": "catalog:",
     "@synnaxlabs/eslint-config": "catalog:",
     "@synnaxlabs/tsconfig": "catalog:",
     "@synnaxlabs/vite-plugin": "catalog:",
@@ -63,6 +61,7 @@
     "esbuild": "catalog:",
     "eslint": "catalog:",
     "playwright": "catalog:",
+    "rollup": "catalog:",
     "typescript": "catalog:",
     "vite": "catalog:",
     "vitest": "catalog:",
@@ -77,13 +76,15 @@
     "src",
     "!**/*.spec.*",
     "!**/*.bench.*",
-    "!**/testutil/setup.*"
+    "!**/testutil/**",
+    "!**/testutil.*"
   ],
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
+    "./package.json": "./package.json",
     "./testutil": {
       "types": "./dist/testutil/index.d.ts",
       "default": "./dist/testutil/index.js"
@@ -95,6 +96,13 @@
   },
   "publishConfig": {
     "access": "public",
-    "provenance": true
+    "provenance": true,
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "./package.json": "./package.json"
+    }
   }
 }

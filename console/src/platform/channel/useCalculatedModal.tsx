@@ -76,7 +76,7 @@ const ExpressionEditor = ({
 }: ExpressionEditorProps) => {
   const editor = useRef<Code.EditorHandle>(null);
   // The editor reads its value only on mount, so it takes each value the form sets,
-  // such as the stored expression after a refused save.
+  // such as the stored expression after a rename of a channel that it reads.
   useEffect(() => {
     editor.current?.setValue(value);
   }, [value]);

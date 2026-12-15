@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { xy } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { Part } from "@/schematic/node/common/part";
@@ -87,7 +88,9 @@ describe("Nozzle.opening", () => {
   });
 
   it("should draw the flange every flange takes, clear of the curves", () => {
-    const { flange } = Nozzle.opening(Nozzle.frame(AT, "top"), TUBE, 2, 1, true);
+    const { flange } = Nozzle.opening(Nozzle.frame(AT, "top"), TUBE, 2, 1, {
+      flanged: true,
+    });
     // The curves end FILLET out of the wall, and the flange starts 2.5 past them.
     expect(flange).toEqual({
       ...Part.flange(FILLET + 2.5, TUBE.width / 2),
@@ -96,7 +99,9 @@ describe("Nozzle.opening", () => {
   });
 
   it("should scale a flange into the units of the drawing", () => {
-    const { flange } = Nozzle.opening(Nozzle.frame(AT, "top"), TUBE, 2, 2, true);
+    const { flange } = Nozzle.opening(Nozzle.frame(AT, "top"), TUBE, 2, 2, {
+      flanged: true,
+    });
     expect(flange).toEqual({
       ...Part.flange(FILLET + 2.5, TUBE.width / 2),
       transform: "matrix(0 -0.5 0.5 0 50 0)",
@@ -106,7 +111,9 @@ describe("Nozzle.opening", () => {
   it.each([false, true])(
     "should start a pipe's look where the flange stands, flanged %s",
     (flanged) => {
-      const { start } = Nozzle.opening(Nozzle.frame(AT, "top"), TUBE, 2, 1, flanged);
+      const { start } = Nozzle.opening(Nozzle.frame(AT, "top"), TUBE, 2, 1, {
+        flanged,
+      });
       expect(start).toBe(FILLET + 2.5);
     },
   );
@@ -121,5 +128,131 @@ describe("Nozzle.opening", () => {
   it("should draw no flange on a nozzle that is not flanged", () => {
     const { flange } = Nozzle.opening(Nozzle.frame(AT, "top"), TUBE, 2);
     expect(flange).toBeUndefined();
+  });
+
+  /** runs reads the straight runs of a path: each M point and the L point after it. */
+  const runs = (d: string): Array<[xy.XY, xy.XY]> =>
+    [...d.matchAll(/M(-?[\d.]+),(-?[\d.]+)L(-?[\d.]+),(-?[\d.]+)/g)].map(
+      ([, x0, y0, x1, y1]) => [
+        { x: Number(x0), y: Number(y0) },
+        { x: Number(x1), y: Number(y1) },
+      ],
+    );
+
+  /** expectRun expects a run from a point straight out of the top, to out. */
+  const expectRun = ([from, to]: [xy.XY, xy.XY], start: xy.XY, out: number): void => {
+    expect(from).toEqual(start);
+    expect(to.x).toBe(start.x);
+    expect(-to.y).toBeCloseTo(out, 1);
+  };
+
+  /** starts reads where each fillet of an opening leaves its pipe wall. */
+  const starts = (fillets: string): xy.XY[] =>
+    points(fillets).filter((_, i) => i % 3 === 0);
+
+  describe("neck", () => {
+    // A slanted wall ends one fillet further out of the wall than the other.
+    const SLANT = (s: number): number => 0.4 * s;
+
+    it("should run each pipe wall on from the end of its own curve to the face", () => {
+      const { fillets, necks, start } = Nozzle.opening(
+        Nozzle.frame(AT, "top", SLANT),
+        TUBE,
+        2,
+        1,
+        {},
+      );
+      const [a, b] = starts(fillets);
+      expect(a.y).not.toBeCloseTo(b.y, 1);
+      const [left, right] = runs(necks);
+      expectRun(left, a, start);
+      expectRun(right, b, start);
+    });
+
+    it("should stand the face clear of the curve that ends furthest out", () => {
+      const { fillets, start } = Nozzle.opening(
+        Nozzle.frame(AT, "top", SLANT),
+        TUBE,
+        2,
+        1,
+        {},
+      );
+      const out = Math.max(...starts(fillets).map(({ y }) => -y));
+      expect(start).toBeCloseTo(out + 2.5, 1);
+    });
+
+    it("should run the neck on under the flange on its face", () => {
+      const { necks, flange, start } = Nozzle.opening(
+        Nozzle.frame(AT, "top"),
+        TUBE,
+        2,
+        1,
+        { flanged: true },
+      );
+      expect(flange).toEqual({
+        ...Part.flange(start, TUBE.width / 2),
+        transform: "matrix(0 -1 1 0 50 0)",
+      });
+      for (const [, end] of runs(necks)) expect(-end.y).toBe(start + 1);
+    });
+
+    it("should fill the bore of the neck out to its face", () => {
+      const { covers, start } = Nozzle.opening(Nozzle.frame(AT, "top"), TUBE, 2, 1, {});
+      const ys = points(covers[0]).map(({ y }) => y);
+      expect(Math.min(...ys)).toBe(-start);
+    });
+
+    it("should close a blind stub with a cap that joins the ends of both curves", () => {
+      const { fillets, necks, covers, flange } = Nozzle.opening(
+        Nozzle.frame(AT, "top", SLANT),
+        TUBE,
+        2,
+        1,
+        { blind: true },
+      );
+      const [a, b] = starts(fillets);
+      expect(necks.match(/M/g)).toHaveLength(1);
+      expect(necks).toContain("A");
+      const ends = points(necks);
+      expect(ends[0]).toEqual(a);
+      expect(ends.at(-1)).toEqual(b);
+      // The bore fills the stub out to its cap, under the walls.
+      const tip = Math.min(...points(covers[0]).map(({ y }) => y));
+      expect(-tip).toBeGreaterThan(Math.max(...ends.map(({ y }) => -y)) - 2);
+      expect(flange).toBeUndefined();
+    });
+
+    it("should run a flanged blind stub's walls from both curves to its blind flange", () => {
+      const { fillets, necks, flange } = Nozzle.opening(
+        Nozzle.frame(AT, "top", SLANT),
+        TUBE,
+        2,
+        1,
+        { blind: true, flanged: true },
+      );
+      const [a, b] = starts(fillets);
+      const [left, right] = runs(necks);
+      const out = -left[1].y;
+      expectRun(left, a, out);
+      expectRun(right, b, out);
+      // Both walls run on 1 px under the blind flange, which stands no nearer the wall
+      // than the stub's length.
+      expect(flange).toEqual({
+        ...Part.flange(out - 1, TUBE.width / 2),
+        transform: "matrix(0 -1 1 0 50 0)",
+      });
+      expect(out - 1).toBeGreaterThanOrEqual(12 - Part.FLANGE / 2);
+    });
+
+    it("should draw no neck where the vessel has no nozzle, as on a cylinder", () => {
+      const { necks, covers, fillets } = Nozzle.opening(
+        Nozzle.frame(AT, "top", SLANT),
+        TUBE,
+        2,
+      );
+      expect(necks).toBe("");
+      const out = Math.max(...starts(fillets).map(({ y }) => -y));
+      expect(-Math.min(...points(covers[0]).map(({ y }) => y))).toBeCloseTo(out, 1);
+    });
   });
 });

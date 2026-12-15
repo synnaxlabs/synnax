@@ -32,19 +32,25 @@ It files one issue with the `flake` label for each failed test that is known or 
 and comments on that issue when the test fails again. The issue body holds the test's
 key, so a test gets one issue. A job that the issue already links gets no second
 comment. A job with more than MAX_TESTS failed tests gets no issues, since one cause
-such as a lost Core failed them all. Reads go through the retrying gh_api.sh, and each
+such as a lost Core failed them all. A test with no open issue that failed in a job its
+pull request's CI does not run gets no issue while one pull request is in every merge
+group that failed it, since that change can cause it. A merge group holds each entry
+ahead of it in the queue. The summary lists the held test, and the sweep keeps it in an
+annotation for the next sweeps, up to HOLD_TTL. A failure that no held pull request
+explains files it: a merge group without that pull request, a push to main, Nightly, or
+a job that the pull request's CI runs. Reads go through the retrying gh_api.sh, and each
 write is sent one time.
 
-Slack posts only when a person should act: a new failure of one test, which has no open
-issue; a new job failure with no single test on main, in Nightly, or in the merge
-groups of more than one pull request within QUEUE_LOOKBACK; a known flake with no open
-issue and no open fix; or a known flake whose issue reaches RATE failures in
-RATE_WINDOW during this sweep. It does not post a known flake with an open issue below
-that rate, a failure that one pull request caused, an infra fault, a job that an
-earlier successful sweep handled, or a run it could not read. A failure that a digest
-posted in the last REPOST is not new again: it shows under Known with its count since
-that post, and only in a digest that has something new. When nothing new qualifies, it
-does not post. Each sweep keeps the posted failures in an annotation for the next.
+Slack posts only when a person should act. From a push to main or Nightly, it posts a
+new failure of one test, with the issue it filed; a new job failure with no single
+test; and a known flake with no open issue and no open fix. From any run, it posts a
+known flake whose issue reaches RATE failures in RATE_WINDOW during this sweep. It does
+not post a failure in the merge queue, since the queue tells its author, a known flake
+with an open issue below that rate, an infra fault, a job that an earlier successful
+sweep handled, or a run it could not read. A failure that a digest posted in the last
+REPOST is not posted again. A run with more than one job failure and no single test
+gets one line. When nothing qualifies, it does not post. Each sweep keeps the posted
+failures in an annotation for the next.
 
 It writes to <out>:
 
@@ -84,6 +90,9 @@ LIVE = "Sweep"
 # The job of the workflow that holds the annotation of the runs a sweep could not read.
 SWEEP_JOB = "Sweep failed jobs"
 UNREAD = "Unread runs"
+# The annotation of the tests that a sweep held, which the next sweep reads.
+HELD = "Held tests"
+HOLD_TTL = timedelta(days=7)
 POSTED = "Posted failures"
 MAX_TRIES = 3
 REPOST = timedelta(hours=24)
@@ -107,8 +116,8 @@ MAX_TESTS = 5
 # A known flake whose issue reaches RATE failures in RATE_WINDOW goes to Slack.
 RATE = 5
 RATE_WINDOW = timedelta(hours=24)
-# How far back a job failure with no single test counts the pull requests it failed.
-QUEUE_LOOKBACK = timedelta(hours=6)
+# The events of the runs whose failures Slack posts one by one.
+REPORTED = ("push", "schedule")
 TIMED_OUT = "exceeded the maximum execution time"
 LABEL = "flake"
 MARKER = re.compile(r"<!-- flake-key: (.+?) -->")
@@ -123,10 +132,15 @@ RUN_FIELDS = (
 )
 _QUEUE = re.compile(r"^gh-readonly-queue/[^/]+/pr-(\d+)-")
 _QUEUE_PR = re.compile(r"gh-readonly-queue/[^/]+/pr-(\d+)-")
+# The pull request at the end of a squash commit's subject.
+_SUBJECT_PR = re.compile(r"\(#(\d+)\)$", re.MULTILINE)
 
 Api = Callable[..., str]
 Run = dict[str, Any]
 Job = dict[str, Any]
+# A held test: the pull requests in each merge group that failed it, and when the sweep
+# first held it.
+Hold = dict[str, Any]
 Category = Literal["infra", "own", "known", "new"]
 
 
@@ -144,6 +158,9 @@ class Failure:
     pr: int | None = None
     # The pull request's own CI does not run the job.
     queue_only: bool = False
+    # The pull requests in every merge group that failed the test, while it gets no
+    # issue.
+    blamed: tuple[int, ...] = ()
     # An earlier sweep handled the failure.
     seen: bool = False
     # A person should act, so Slack posts it.
@@ -152,6 +169,10 @@ class Failure:
     recent: int = 0
     # The failures since a digest posted the group in the last REPOST, or 0.
     repeat: int = 0
+
+    @property
+    def held(self) -> bool:
+        return bool(self.blamed)
 
     def what(self) -> str:
         if self.test:
@@ -176,6 +197,8 @@ class Result:
     unread: dict[int, int] = field(default_factory=dict)
     # The unread runs that MAX_TRIES sweeps tried.
     given_up: list[Run] = field(default_factory=list)
+    # The held tests by key, for the next sweep.
+    holds: dict[str, Hold] = field(default_factory=dict)
 
 
 def _time(text: str) -> datetime:
@@ -231,6 +254,13 @@ def unread(api: Api, repo: str) -> dict[int, int]:
     of sweeps that tried each, from the annotation of its job."""
     tries = _note(api, repo, UNREAD) or {}
     return {int(k): int(v) for k, v in tries.items()}
+
+
+def holds(api: Api, repo: str) -> dict[str, Hold]:
+    """Returns the tests that the last successful sweep held, from the annotation of
+    its job."""
+    held: dict[str, Hold] = _note(api, repo, HELD) or {}
+    return held
 
 
 def posted(api: Api, repo: str) -> dict[str, dict[str, Any]]:
@@ -370,11 +400,11 @@ class Sweep:
         # each comment of a later failure.
         self._records: dict[int, list[tuple[datetime, str]]] = {}
         self._bodies: dict[int, str] = {}
-        # The merge queue runs before the window, sorted.
-        self._lookback: dict[int, list[Failure]] | None = None
         self._fix_prs: list[dict[str, Any]] | None = None
+        # The pull requests in the merge group of each head commit.
+        self._group_prs: dict[str, set[int]] = {}
         # The keys of the issues this sweep filed, which make no test known.
-        self._filed: set[str] = set()
+        self.filed: set[str] = set()
         self.touched: list[dict[str, Any]] = []
 
     def runs(self, since: datetime, until: datetime) -> list[Run]:
@@ -497,34 +527,28 @@ class Sweep:
     def opened_for(self, key: str, jobs: set[str]) -> bool:
         """Returns True if the issue of key opened for one of jobs: this sweep filed it,
         or a sweep that failed before its Slack post did."""
-        if key in self._filed:
+        if key in self.filed:
             return True
         body = self._bodies.get(self.issues().get(key) or 0, "")
         return any(_links(body, j) for j in jobs)
 
-    def queue_prs(self, group: str, since: datetime, until: datetime) -> set[int]:
-        """Returns the pull requests whose merge groups had a new failure of group in
-        the runs that ended from since to until. It skips a run it cannot read."""
-        if self._lookback is None:
-            self._lookback = {}
+    def group_prs(self, failure: Failure) -> set[int]:
+        """Returns the pull requests in the merge group of failure: its own, and each
+        entry ahead of it in the queue that main does not hold. When the read fails, it
+        returns only its own."""
+        sha = failure.run["head_sha"]
+        if sha not in self._group_prs:
             try:
-                runs = self.runs(since, until)
+                out = self.api(
+                    f"repos/{self.repo}/compare/main...{sha}",
+                    *("--jq", '.commits[].commit.message | split("\\n")[0]'),
+                )
+                prs = {int(n) for n in _SUBJECT_PR.findall(out)}
             except subprocess.CalledProcessError as e:
-                print(f"Runs before the window: {e}", file=sys.stderr)
-                runs = []
-            for run in runs:
-                if run["event"] != "merge_group":
-                    continue
-                try:
-                    self._lookback[run["id"]] = self.sort(run)
-                except subprocess.CalledProcessError as e:
-                    print(f"Run {run['id']}: {e}", file=sys.stderr)
-        return {
-            f.pr
-            for failures in self._lookback.values()
-            for f in failures
-            if f.pr and f.category == "new" and f.group() == group
-        }
+                print(f"Merge group {sha}: {e}", file=sys.stderr)
+                prs = set()
+            self._group_prs[sha] = prs
+        return self._group_prs[sha] | {failure.pr or 0}
 
     def fix_pr(self, test: FailedTest) -> int | None:
         """Returns an open pull request whose title names a flake and, as a whole word,
@@ -543,7 +567,7 @@ class Sweep:
     def known(self, test: FailedTest) -> str | None:
         """Returns why test is a known flake, or None."""
         notes = []
-        if test.key() in self.issues() and test.key() not in self._filed:
+        if test.key() in self.issues() and test.key() not in self.filed:
             notes.append(f"issue #{self.issues()[test.key()]}")
         pr = self.fix_pr(test)
         if pr:
@@ -607,7 +631,7 @@ class Sweep:
         self.issues()[key] = number
         self._issue_text[number] = body
         self._read.add(number)
-        self._filed.add(key)
+        self.filed.add(key)
         self.touched.append({"number": number, "key": key, "new": True})
         failure.issue = number or None
 
@@ -695,14 +719,54 @@ def _queue_only(failures: list[Failure], sweeper: Sweep) -> None:
     for f in queue_only:
         prs.setdefault(f.group(), set()).add(f.pr or 0)
     for f in queue_only:
-        seen = set(prs[f.group()])
-        if f.test:
-            seen |= sweeper.issue_prs(f.test.key())
-        if len(seen) > 1:
+        if f.held:
+            blamed = ", ".join(f"#{n}" for n in f.blamed)
+            note = f"no issue yet: each merge group that failed it holds {blamed}, and"
+            note += " its CI does not run this job"
+        elif f.test and f.test.key() in sweeper.filed:
             continue
-        note = f"only #{f.pr}'s merge groups failed it so far, and its CI does not run"
-        note += " this job"
+        else:
+            seen = set(prs[f.group()])
+            if f.test:
+                seen |= sweeper.issue_prs(f.test.key())
+            if len(seen) > 1:
+                continue
+            note = f"only #{f.pr}'s merge groups failed it so far, and its CI does not"
+            note += " run this job"
         f.note = f"{f.note}; {note}" if f.note else note
+
+
+def _hold(
+    failures: list[Failure], sweeper: Sweep, held: dict[str, Hold], until: datetime
+) -> dict[str, Hold]:
+    """Holds the issue of each test with no open issue that failed in a job its pull
+    request's CI does not run, while a pull request is in every merge group that failed
+    it: in this sweep and in the sweeps that held it before. Returns the holds for the
+    next sweep."""
+    out = {
+        key: hold
+        for key, hold in held.items()
+        if key not in sweeper.issues() and until - _time(hold["since"]) < HOLD_TTL
+    }
+    tests: dict[str, list[Failure]] = {}
+    for f in failures:
+        if f.test:
+            tests.setdefault(f.group(), []).append(f)
+    for key, group in tests.items():
+        if key in sweeper.issues() or not any(f.queue_only and f.pr for f in group):
+            continue
+        blamed = set(out[key]["prs"]) if key in out else None
+        for f in group:
+            prs = sweeper.group_prs(f) if f.queue_only and f.pr else set()
+            blamed = prs if blamed is None else blamed & prs
+        for f in group:
+            f.blamed = tuple(sorted(blamed or ()))
+        if blamed:
+            since = out[key]["since"] if key in out else until.isoformat()
+            out[key] = {"prs": sorted(blamed), "since": since}
+        else:
+            out.pop(key, None)
+    return out
 
 
 def sweep(
@@ -710,10 +774,12 @@ def sweep(
     since: datetime,
     until: datetime,
     unread: dict[int, int] | None = None,
+    held: dict[str, Hold] | None = None,
 ) -> Result:
     """Sorts the runs that ended in the window and the runs in unread, then acts on
     them. A failed request for one run does not stop the other runs. The result keeps
-    that run for the next sweep, until MAX_TRIES sweeps have tried it."""
+    that run for the next sweep, until MAX_TRIES sweeps have tried it. held holds the
+    tests that earlier sweeps held."""
     unread = unread or {}
     result = Result()
     to_read = sweeper.runs(since, until)
@@ -732,6 +798,7 @@ def sweep(
         except subprocess.CalledProcessError as e:
             print(f"Run {run['id']}: {e}", file=sys.stderr)
             result.errors.append(run)
+    result.holds = _hold(result.failures, sweeper, held or {}, until)
     runs: dict[int, list[Failure]] = {}
     for f in result.failures:
         runs.setdefault(f.run["id"], []).append(f)
@@ -742,7 +809,8 @@ def sweep(
                 if f.test and f.category in ("new", "known"):
                     note = sweeper.known(f.test)
                     f.category, f.note = ("known", note) if note else ("new", "")
-                    sweeper.file(f)
+                    if not f.held:
+                        sweeper.file(f)
             if all(f.category == "infra" for f in failures):
                 result.reruns[run["id"]] = sweeper.rerun(run)
         except subprocess.CalledProcessError as e:
@@ -751,7 +819,7 @@ def sweep(
     errored = {r["id"] for r in result.errors}
     result.failures = [f for f in result.failures if f.run["id"] not in errored]
     _queue_only(result.failures, sweeper)
-    _alert(result.failures, sweeper, since, until)
+    _alert(result.failures, sweeper, until)
     for run in {r["id"]: r for r in result.errors}.values():
         tries = unread.get(run["id"], 0) + 1
         if tries < MAX_TRIES:
@@ -761,39 +829,28 @@ def sweep(
     return result
 
 
-def _alert(
-    failures: list[Failure], sweeper: Sweep, since: datetime, until: datetime
-) -> None:
+def _alert(failures: list[Failure], sweeper: Sweep, until: datetime) -> None:
     """Marks the failures that a person should act on, which Slack posts. An issue or
     comment that links a job of this sweep came from this sweep, or from a sweep that
     failed before its Slack post, so it counts as this sweep's own."""
     fresh: dict[str, int] = {}
     jobs: dict[str, set[str]] = {}
-    prs: dict[str, set[int]] = {}
     for f in failures:
         if f.test and f.category == "known":
             fresh[f.group()] = fresh.get(f.group(), 0) + 1
             jobs.setdefault(f.group(), set()).add(f.job["html_url"])
-        if f.pr:
-            prs.setdefault(f.group(), set()).add(f.pr)
     for f in failures:
-        if f.category not in ("new", "known"):
+        if f.category not in ("new", "known") or f.held:
             continue
+        reported = f.run["event"] in REPORTED
         if f.category == "new":
-            if f.test or not f.pr:
-                f.alert = True
-                continue
-            group = prs[f.group()]
-            if len(group) == 1:
-                lookback = since - QUEUE_LOOKBACK
-                group |= sweeper.queue_prs(f.group(), lookback, since)
-            f.alert = len(group) > 1
+            f.alert = reported
             continue
         if not f.test:
             continue
         key = f.test.key()
         if sweeper.opened_for(key, jobs[key]):
-            f.alert = sweeper.fix_pr(f.test) is None
+            f.alert = reported and sweeper.fix_pr(f.test) is None
             continue
         before = sweeper.rate(key, until - RATE_WINDOW, jobs[key])
         after = before + fresh[key]
@@ -814,14 +871,19 @@ def _slack(text: str) -> str:
 
 
 def _line(group: list[Failure], repo_url: str) -> str:
-    """Returns one line for the failures of one test, or of one cause in one job."""
+    """Returns one line for the failures of one test, of one cause in one job, or of
+    the jobs of one run that failed with no single test."""
     first = group[0]
+    if not first.test and len({f.job["name"] for f in group}) > 1:
+        run = first.run
+        return (
+            f"• `{_slack(run['name'])}`: {len(group)} jobs failed with no single "
+            f"test, <{run['html_url']}|run>"
+        )
     name = first.test.key() if first.test else f"{first.job['name']}: {first.what()}"
-    n = first.repeat or first.recent or len(group)
+    n = first.recent or len(group)
     count = f"{n} failure{'' if n == 1 else 's'}"
-    if first.repeat:
-        count += " since its first post"
-    elif first.recent:
+    if first.recent:
         count += f" in {int(RATE_WINDOW.total_seconds() // 3600)} hours"
     if first.issue:
         link = f"<{repo_url}/issues/{first.issue}|#{first.issue}>"
@@ -830,14 +892,19 @@ def _line(group: list[Failure], repo_url: str) -> str:
     return f"• `{_slack(name)}`: {count}, {link}"
 
 
-def _new(f: Failure) -> bool:
-    return f.category == "new" and not f.repeat
-
-
-SECTIONS: tuple[tuple[str, Callable[[Failure], bool]], ...] = (
-    ("*New*", _new),
-    ("*Known*", lambda f: not _new(f)),
-)
+def _groups(shown: list[Failure]) -> list[list[Failure]]:
+    """Returns the failures of each digest line: one test, one cause in one job, or
+    the jobs of one run that failed with no single test."""
+    runs: dict[int, list[Failure]] = {}
+    for f in shown:
+        if not f.test:
+            runs.setdefault(f.run["id"], []).append(f)
+    groups: dict[str, list[Failure]] = {}
+    for f in shown:
+        whole = runs.get(f.run["id"], [])
+        key = f"run {f.run['id']}" if not f.test and len(whole) > 1 else f.group()
+        groups.setdefault(key, []).append(f)
+    return list(groups.values())
 
 
 @dataclass(kw_only=True)
@@ -849,22 +916,15 @@ class Digest:
 
 
 def digest(result: Result, since: datetime, repo_url: str) -> Digest | None:
-    """Returns the Slack text of the failures that a person should act on, or None
-    when each of them is a repeat of a post."""
-    shown = [f for f in result.failures if f.alert]
-    if all(f.repeat for f in shown):
+    """Returns the Slack text of the failures that a person should act on and that no
+    digest posted in the last REPOST, or None when there are none."""
+    shown = [f for f in result.failures if f.alert and not f.repeat]
+    if not shown:
         return None
     lines: list[tuple[str, list[Failure]]] = [
         (f"*CI failures since {since:%H:%M} UTC*", [])
     ]
-    for title, member in SECTIONS:
-        groups: dict[str, list[Failure]] = {}
-        for f in shown:
-            if member(f):
-                groups.setdefault(f.group(), []).append(f)
-        if groups:
-            lines.append((title, []))
-            lines += [(_line(g, repo_url), g) for g in groups.values()]
+    lines += [(_line(g, repo_url), g) for g in _groups(shown)]
     size = len(lines[0][0])
     end = 1
     while end < len(lines) and size + 1 + len(lines[end][0]) <= MAX_SLACK:
@@ -873,11 +933,11 @@ def digest(result: Result, since: datetime, repo_url: str) -> Digest | None:
     text = "\n".join(line for line, _ in lines[:end])
     if end < len(lines):
         text += "\n… more in the run summary."
-    sent = {
-        _hash(g[0].group()): g[0].recent or len(g)
-        for _, g in lines[:end]
-        if g and not g[0].repeat
-    }
+    sent: dict[str, int] = {}
+    for _, g in lines[:end]:
+        for f in g:
+            key = _hash(f.group())
+            sent[key] = f.recent or sent.get(key, 0) + 1
     return Digest(text=text, sent=sent)
 
 
@@ -945,9 +1005,13 @@ def main(argv: list[str]) -> None:
         flakes=flakes,
         dry_run=args.dry_run,
     )
-    result = sweep(sweeper, since, until, unread(gh.api, repo))
+    result = sweep(sweeper, since, until, unread(gh.api, repo), holds(gh.api, repo))
     if result.unread:
         print(f"::notice title={UNREAD}::{json.dumps(result.unread)}")
+    if result.holds:
+        # A workflow command reads % as the start of an escape.
+        held = json.dumps(result.holds).replace("%", "%25")
+        print(f"::notice title={HELD}::{held}")
     args.out.mkdir(parents=True, exist_ok=True)
     report(
         args.out,

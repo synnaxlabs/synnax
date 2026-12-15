@@ -13,6 +13,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from scripts_common import git, init_repo
 
 import classify
 import pick_surfaces
@@ -20,12 +21,6 @@ from pick_surfaces import SURFACES, pick
 
 ROOT = Path(__file__).resolve().parents[3]
 ALL = [e["surface"] for e in SURFACES]
-
-
-def git(path: Path, *args: str) -> str:
-    return subprocess.run(
-        ["git", *args], cwd=path, check=True, capture_output=True, text=True
-    ).stdout.strip()
 
 
 def commit(path: Path, *files: str) -> str:
@@ -40,9 +35,7 @@ def commit(path: Path, *files: str) -> str:
 @pytest.fixture
 def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """A repository with one root commit, as the working directory."""
-    git(tmp_path, "init", "-q", "-b", "main")
-    git(tmp_path, "config", "user.email", "ci@synnaxlabs.com")
-    git(tmp_path, "config", "user.name", "ci")
+    init_repo(tmp_path)
     commit(tmp_path, "README.md")
     monkeypatch.chdir(tmp_path)
     return tmp_path

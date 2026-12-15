@@ -127,12 +127,12 @@ func (s *Service) DropDangling(ctx context.Context, tx gorp.Tx, e *Enumeration) 
 	return err
 }
 
-// Uses returns the ID of every record in snap that uses the enumeration with key. Each
-// one refuses the delete of the enumeration.
+// Uses returns the ID of every record in snap that uses the enumeration with key, once
+// each. Each one refuses the delete of the enumeration.
 func (s *Service) Uses(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	key Key,
 ) ([]resource.ID, error) {
-	return resource.Dependents(ctx, snap, s.table, key)
+	return resource.Uses(ctx, snap, s.table, key)
 }

@@ -11,7 +11,6 @@ import "@/feature/serial/port/Select.css";
 
 import { serial } from "@synnaxlabs/client";
 import { Location } from "@synnaxlabs/pluto";
-import type { ReactElement } from "react";
 
 import { NETWORK, useConnectModal } from "@/feature/serial/port/Connect";
 import { use, useMultiple } from "@/feature/serial/port/queries";
@@ -41,45 +40,15 @@ const SOURCE: Device.SelectSource = {
   },
 };
 
-const useConnect = (): Device.SelectConnect => {
-  const openConnect = useConnectModal();
-  return {
-    title: NETWORK.title,
-    open: () => openConnect(),
-    resource: serial.port.TYPE_RESOURCE_ID,
-  };
-};
-
-const Any = ({ children }: Device.AnyProps): ReactElement =>
-  children(useMultiple({ limit: 1 }).length > 0);
-
-const NONE_SELECTED_SOURCE: Device.NoneSelectedSource = {
-  retrieve: SOURCE.retrieve,
-  Any,
-};
-
-/** @returns what a task form with no serial port offers. */
-export const useNoneSelected = (): Device.NoneSelectedParams => ({
+/** Selects the serial port of a task form, and offers one to a form with none. */
+export const { Select, useNoneSelected } = Device.createSelect({
+  source: SOURCE,
+  integration: NETWORK,
   emptyContent: EMPTY_CONTENT,
-  connect: useConnect(),
-  source: NONE_SELECTED_SOURCE,
+  resource: serial.port.TYPE_RESOURCE_ID,
+  useConnectModal,
+  useMultiple,
 });
-
-/** Selects the serial port of a task form. */
-export const Select = () => {
-  const openConnect = useConnectModal();
-  const connect = useConnect();
-  return (
-    <Device.Select
-      source={SOURCE}
-      onConfigure={(key) => void openConnect({ deviceKey: key })}
-      emptyContent={EMPTY_CONTENT}
-      label={NETWORK.title}
-      icon={NETWORK.icon}
-      connect={connect}
-    />
-  );
-};
 
 /** The serial port with the key, which a task form can always render against. */
 export const useConfigured = (query: { key: serial.port.Key }) => ({
