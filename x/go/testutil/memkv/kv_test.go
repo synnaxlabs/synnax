@@ -23,9 +23,11 @@ import (
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
 
+const key = "a"
+
 var errRefused = errors.New("refused")
 
-func set(ctx context.Context, db kv.DB, key string) error {
+func setKey(ctx context.Context, db kv.DB) error {
 	GinkgoHelper()
 	tx := db.OpenTx()
 	defer func() { Expect(tx.Close()).To(Succeed()) }()
@@ -35,7 +37,7 @@ func set(ctx context.Context, db kv.DB, key string) error {
 	return tx.Commit(ctx)
 }
 
-func stored(db kv.DB, key string) bool {
+func stored(db kv.DB) bool {
 	GinkgoHelper()
 	_, closer, err := db.Get([]byte(key))
 	if errors.Is(err, query.ErrNotFound) {
@@ -50,8 +52,8 @@ var _ = Describe("KV", func() {
 	Describe("New", func() {
 		It("Should store a committed key", func(ctx SpecContext) {
 			db := DeferClose(memkv.New())
-			Expect(set(ctx, db, "a")).To(Succeed())
-			Expect(stored(db, "a")).To(BeTrue())
+			Expect(setKey(ctx, db)).To(Succeed())
+			Expect(stored(db)).To(BeTrue())
 		})
 	})
 
@@ -62,8 +64,8 @@ var _ = Describe("KV", func() {
 				db := DeferClose(memkv.NewHooked(pebblekv.Config{
 					OnSet: func([]byte) error { return errRefused },
 				}))
-				Expect(set(ctx, db, "a")).To(MatchError(errRefused))
-				Expect(stored(db, "a")).To(BeFalse())
+				Expect(setKey(ctx, db)).To(MatchError(errRefused))
+				Expect(stored(db)).To(BeFalse())
 			},
 		)
 
@@ -83,9 +85,9 @@ var _ = Describe("KV", func() {
 						return commit()
 					},
 				}))
-				Expect(set(ctx, db, "a")).To(Succeed())
-				Expect(keys).To(Equal([]string{"a"}))
-				Expect(stored(db, "a")).To(BeTrue())
+				Expect(setKey(ctx, db)).To(Succeed())
+				Expect(keys).To(Equal([]string{key}))
+				Expect(stored(db)).To(BeTrue())
 			},
 		)
 
@@ -93,8 +95,8 @@ var _ = Describe("KV", func() {
 			db := DeferClose(memkv.NewHooked(pebblekv.Config{
 				OnGet: func([]byte) error { return nil },
 			}))
-			Expect(set(ctx, db, "a")).To(Succeed())
-			Expect(stored(db, "a")).To(BeTrue())
+			Expect(setKey(ctx, db)).To(Succeed())
+			Expect(stored(db)).To(BeTrue())
 		})
 	})
 })
