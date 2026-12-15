@@ -111,10 +111,10 @@ type Config struct {
 	//
 	// [OPTIONAL]
 	OnCovered func(sequence uint64)
-	// OnFailed gets the fault that fails the log, such as a failed sync, once, when the
-	// log fails, also when no entry waits for it. The end of the context of Run fails
-	// the log without it. It runs on the step of the owner, and must return at once. A
-	// nil OnFailed gets nothing.
+	// OnFailed gets the first fault that fails the log, such as a failed sync, also
+	// when no entry waits for it. The end of the context of Run fails the log without
+	// it. It runs on the step of the owner, and must return at once. A nil OnFailed
+	// gets nothing.
 	//
 	// [OPTIONAL]
 	OnFailed func(err error)
@@ -668,15 +668,15 @@ func (l *Log) failure() error {
 	return l.mu.err
 }
 
-// fail fails the log with err, a fault of its storage, and every queued entry. The
-// first failure of the log goes to OnFailed.
+// fail fails the log and every queued entry with err, a fault of its storage. The first
+// failure of the log goes to OnFailed.
 func (l *Log) fail(err error) {
 	if l.stop(err) && l.cfg.OnFailed != nil {
 		l.cfg.OnFailed(l.failure())
 	}
 }
 
-// stop fails the log with err and every queued entry, and reports whether err is the
+// stop fails the log and every queued entry with err, and reports whether err is the
 // first failure of the log.
 func (l *Log) stop(err error) bool {
 	l.mu.Lock()

@@ -430,6 +430,18 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 			open(ctx)
 		})
 
+	It("Should not log a failed sync of the mark of Close, which Close returns",
+		func(ctx SpecContext) {
+			Expect(write(ctx, 10, 11)).To(Succeed())
+			Expect(shut()).To(Succeed())
+			open(ctx)
+			faults.markSyncs.Store(true)
+			Expect(shut()).To(MatchError(errSyncFault))
+			faults.markSyncs.Store(false)
+			Expect(failedSyncs()).To(BeZero())
+			open(ctx)
+		})
+
 	It("Should log a failed close of the old log at a switch once", func(
 		ctx SpecContext,
 	) {
@@ -700,11 +712,11 @@ func (f syncFaultFS) Remove(name string) error {
 
 // syncFaultFile fails each Sync while sync is set, and zeros the writes since its last
 // Sync then when lose is set. It fails each WriteAt with ENOSPC while full is set. Each
-// Sync first waits for the syncHold of hold. A set closes fails the next Close once.
-// lose, full, markSync, closes, and hold may be nil.
-// With marks set, a Sync of marks alone fails only while markSync is set: the log
-// writes a mark after it acks a frame, so a spec that sets sync after a write would
-// otherwise fail the mark of that write, not the frame of the next one.
+// Sync first waits for the syncHold of hold. A Close while closes is set fails once and
+// clears closes. lose, full, markSync, closes, and hold may be nil. With marks set, a
+// Sync of marks alone fails only while markSync is set: the log writes a mark after it
+// acks a frame, so a spec that sets sync after a write would otherwise fail the mark of
+// that write, not the frame of the next one.
 type syncFaultFile struct {
 	xfs.File
 	sync, markSync, lose, full, closes *atomic.Bool

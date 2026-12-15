@@ -353,8 +353,11 @@ func (e *engine) durable(sequence uint64, records []log.Record) {
 }
 
 // logFailed hands the fault that fails the log to the error handler, since no write is
-// durable after it until a restart.
+// durable after it until a restart. Once close starts, close returns the fault instead.
 func (e *engine) logFailed(err error) {
+	if e.appends.closingStarted() {
+		return
+	}
 	msg := "the log failed, and no write is durable until the next Open"
 	if errors.Is(err, log.ErrSyncFailed) {
 		msg = "the log failed a sync, and no write is durable until the next Open"
