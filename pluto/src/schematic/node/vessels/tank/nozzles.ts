@@ -64,7 +64,6 @@ export const add = (
   return { ...kept, [key]: nozzle };
 };
 
-/** Outline is what sets the outline of a tank. */
 type Outline = Pick<
   schematic.TankNodeConfig,
   "dimensions" | "shape" | "heads" | "borderRadius"
@@ -247,8 +246,7 @@ const touches = (a: schematic.Action): boolean => {
  * release appends to actions the removal of each nozzle that they leave with no pipe:
  * one whose pipe they take away, or one that they make no longer blind. A tank that
  * they add, as a paste or a duplicate does, keeps only the nozzles that a pipe holds
- * or that are blind. A nozzle stays while a pipe holds it or it is blind, and its
- * removal undoes in one step with the actions.
+ * or that are blind. The removal undoes in one step with the actions.
  */
 export const release = (
   current: schematic.Schematic,
