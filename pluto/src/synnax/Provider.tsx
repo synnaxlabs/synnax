@@ -187,11 +187,17 @@ export const Provider = ({
       prev.variant !== connStatus.variant ||
       prev.message !== connStatus.message ||
       reasonOf(prev) !== reasonOf(connStatus);
-    if (
-      changed &&
-      !loggedOut(connStatus) &&
-      (connStatus.variant !== "success" || failureShownRef.current)
-    ) {
+    if (changed && loggedOut(connStatus)) {
+      // the Core answered, so a failure on screen gives way to the login surface
+      if (failureShownRef.current)
+        addStatus({
+          key: connStatus.key,
+          name: connStatus.name,
+          variant: "success",
+          message: "Connected",
+        });
+      failureShownRef.current = false;
+    } else if (changed && (connStatus.variant !== "success" || failureShownRef.current)) {
       addStatus(connStatus);
       failureShownRef.current = connStatus.variant !== "success";
     }

@@ -372,6 +372,40 @@ describe("Synnax.Provider", () => {
       unmount();
     });
 
+    it("should clear a shown failure when a cookie client turns out logged out", async () => {
+      disableActEnvironment();
+      const proxy = await createSeverableProxy();
+      await proxy.sever();
+      const { username: _, password: __, ...params } = testClientParams();
+      const { connected, result, unmount } = renderLive({
+        ...params,
+        sessionCookie: true,
+        // The proxy listens on this machine, even when the Core runs on another.
+        host: "localhost",
+        port: proxy.port,
+        connectivityPollFrequency: TimeSpan.milliseconds(20),
+        retry: {
+          baseInterval: TimeSpan.milliseconds(10),
+          maxInterval: TimeSpan.milliseconds(50),
+          scale: 1.5,
+        },
+      });
+      try {
+        await waitFor(() => expect(result.current.status.variant).toEqual("error"), {
+          timeout: 10000,
+        });
+        await proxy.restore();
+        await waitForAuthError(result);
+        await waitFor(() => expect(connected()).toHaveLength(1));
+        expect(
+          result.current.notifications.filter(({ variant }) => variant !== "success"),
+        ).toEqual([]);
+      } finally {
+        unmount();
+        await proxy.close();
+      }
+    }, 30000);
+
     it("should add a status when the Core refuses a password", async () => {
       disableActEnvironment();
       const { result, unmount } = renderLive({
