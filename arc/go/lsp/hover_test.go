@@ -54,7 +54,11 @@ var _ = Describe("Hover", func() {
 				"}")
 			hover := Hover(server, ctx, uri, 1, 11)
 			Expect(hover).ToNot(BeNil())
-			Expect(HoverContents(hover)).ToNot(ContainSubstring("chan"))
+			Expect(HoverContents(hover)).To(SatisfyAll(
+				HavePrefix("#### len\n##### Function"),
+				ContainSubstring("func len(input unknown) i64"),
+				Not(ContainSubstring("chan")),
+			))
 		},
 	)
 

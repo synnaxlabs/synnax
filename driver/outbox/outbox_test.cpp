@@ -27,6 +27,7 @@
 #include <vector>
 
 #include "absl/crc/crc32c.h"
+#include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
 #include "client/cpp/color/types.gen.h"
@@ -447,7 +448,16 @@ TEST_F(OutboxTest, RefusesCallsWhenFull) {
     ASSERT_NIL(outbox->set_status(set_of(std::string(30, 'b')), nullptr));
     const auto err = outbox->set_status(set_of(std::string(30, 'c')), nullptr);
     ASSERT_OCCURRED_AS(err, FULL);
-    ASSERT_FALSE(err.data().empty());
+    ASSERT_THAT(
+        err.data(),
+        ::testing::AllOf(
+            ::testing::StartsWith("The Driver holds "),
+            ::testing::EndsWith(
+                " bytes of changes that the Core has not taken. Check the connection "
+                "to the Core."
+            )
+        )
+    );
     ASSERT_EQ(outbox->refused(), 1);
     ASSERT_EQ(outbox->size(), 2);
 }
@@ -827,7 +837,7 @@ TEST_F(OutboxTest, KeepsCallsBeforeCutOffTail) {
     std::filesystem::resize_file(this->segment(), size - 3);
     const auto outbox = this->open_unreachable();
     ASSERT_EQ(outbox->size(), 1);
-    ASSERT_GT(outbox->cut(), 0);
+    ASSERT_EQ(outbox->cut(), 32);
     ASSERT_NIL(outbox->set_status(set_of("third"), nullptr));
     ASSERT_EQ(outbox->size(), 2);
 }
@@ -846,7 +856,7 @@ TEST_F(OutboxTest, CountsCutBytesOnce) {
     {
         const auto outbox = this->open_unreachable();
         cut = outbox->cut();
-        ASSERT_GT(cut, 0);
+        ASSERT_EQ(cut, 32);
     }
     ASSERT_EQ(std::filesystem::file_size(this->segment()), size - 3 - cut);
     const auto outbox = this->open_unreachable();

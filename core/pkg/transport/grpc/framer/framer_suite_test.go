@@ -25,7 +25,6 @@ import (
 	grpcframer "github.com/synnaxlabs/synnax/pkg/transport/grpc/framer"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
-	"google.golang.org/grpc"
 )
 
 var (
@@ -59,14 +58,8 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Impact:      svc.Impact,
 		Tree:        svc.Tree,
 	}))
-	var pool *fgrpc.Pool
-	addr := StartServer(func(reg grpc.ServiceRegistrar, p *fgrpc.Pool) {
-		bindable = grpcframer.New(&transport, apiChannelSvc, api.NewErrorCodec())
-		bindable.BindTo(reg)
-		pool = p
-	})
-	conn = MustSucceed(pool.Acquire(addr))
-	DeferCleanup(conn.Release)
+	bindable = grpcframer.New(&transport, apiChannelSvc, api.NewErrorCodec())
+	conn = Connect(bindable.BindTo)
 })
 
 var _ = ShouldNotLeakGoroutinesPerSpec()

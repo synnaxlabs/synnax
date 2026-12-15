@@ -263,6 +263,9 @@ func closeOwn(ws []*clockWriter, lost [][]cesium.ChannelKey) error {
 		}
 		// Close returns the error of a commit that broke the writer.
 		err = errors.Join(err, errors.Combine(c.own.Close(), held))
+		if c.synced {
+			c.member.closed = true
+		}
 		c.unlock()
 		if c.synced {
 			c.entry.mu.Lock()

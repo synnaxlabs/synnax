@@ -316,6 +316,20 @@ func (idx *index) persist() error {
 	return idx.run(write)
 }
 
+// repair rewrites the index file when a failed write, or a garbage collection that
+// failed before its write, left it behind the pointers. The caller must not hold mu.
+func (idx *index) repair() error {
+	idx.mu.Lock()
+	if !idx.indexPersist.p.uncovered(idx.indexPersist.p.rewritten) &&
+		idx.persistHead >= len(idx.mu.pointers) {
+		idx.mu.Unlock()
+		return nil
+	}
+	write := idx.indexPersist.prepare(0)
+	idx.mu.Unlock()
+	return idx.run(write)
+}
+
 // run runs write. When an earlier write fails, it prepares and runs another write
 // that restores the pointers the failed write left out. The caller must not hold mu.
 func (idx *index) run(write preparedWrite) error {

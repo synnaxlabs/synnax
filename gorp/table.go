@@ -233,8 +233,6 @@ func (t *Table[K, E]) runPopulate(
 			f(scanErr)
 		}
 	}()
-	// The iterator decodes each entry into one buffer, so the scan allocates no copy
-	// per entry.
 	it, openErr := wrapReader[K, E](t.db, t.keyPrefix).OpenIterator(IterOptions{})
 	if openErr != nil {
 		scanErr = openErr
@@ -243,10 +241,13 @@ func (t *Table[K, E]) runPopulate(
 	defer func() {
 		scanErr = errors.Combine(scanErr, errors.Combine(it.err, it.Close()))
 	}()
+	// Each entry decodes into one buffer, so the scan allocates no copy per entry.
+	value := newScanBuffer[E]()
 	for it.First(); it.Valid(); it.Next() {
-		e := it.Value()
-		if e == nil {
-			continue
+		e, err := value.decode(it)
+		if err != nil {
+			scanErr = err
+			return
 		}
 		select {
 		case <-ctx.Done():
@@ -309,4 +310,39 @@ func (t *Table[K, E]) entryType() reflect.Type { return reflect.TypeFor[E]() }
 
 func overlaps(a, b string) bool {
 	return strings.HasPrefix(a, b) || strings.HasPrefix(b, a)
+}
+
+// scanBuffer is the one value that a scan decodes each entry into. For a pointer E it
+// holds the value that E points to, which each decode reuses.
+type scanBuffer[E any] struct {
+	// value is the decoded entry.
+	value E
+	// pointee is the value that a pointer E points to, or invalid for a value E.
+	pointee reflect.Value
+}
+
+func newScanBuffer[E any]() *scanBuffer[E] {
+	b := &scanBuffer[E]{}
+	if isPointer[E]() {
+		b.pointee = reflect.New(reflect.TypeFor[E]().Elem())
+		var ok bool
+		if b.value, ok = reflect.TypeAssert[E](b.pointee); !ok {
+			panic(
+				"gorp: a scan buffer holds a value of a type that E does not point to",
+			)
+		}
+	}
+	return b
+}
+
+// decode zeroes the buffer, decodes the entry at the position of it into it, and
+// returns a pointer to the entry. The next decode changes the entry.
+func (b *scanBuffer[E]) decode(it *Iterator[E]) (*E, error) {
+	if b.pointee.IsValid() {
+		b.pointee.Elem().SetZero()
+		return &b.value, it.decoder.Decode(it.Iterator.Value(), b.value)
+	}
+	var zero E
+	b.value = zero
+	return &b.value, it.decoder.Decode(it.Iterator.Value(), &b.value)
 }
