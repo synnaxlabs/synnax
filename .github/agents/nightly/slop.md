@@ -92,13 +92,12 @@ A simplification must pass each of these:
 Put in the report, not in a PR, a simplification that needs a design decision, such as a
 new boundary between packages. Copies of the same code belong to the duplication themes.
 
-Batch the code fixes and the comment cuts of one package or top-level directory in one
-PR. Put the comment cuts of a directory with no code fix in `not_reached`, and go on
-with the code. When these cuts add up to about 200 changed lines and no batch is open,
-make them one batch ("Batches" above), then go back to the code. Fewer cuts wait for the
-next night. Work the "Start here" entries of one top-level directory together before you
-go on to the next one. In the PR body, say for each code fix what made the old code more
-than it needed and why the behavior is the same. A comment-only PR is `review/bot`.
+Work the code of a directory before its comments. Batch every kind of finding in one PR
+per package or top-level directory, and comment cuts of several packages together
+("Batches" above). Work the "Start here" entries of one top-level directory together
+before you go on to the next one. In the PR body, say for each code fix what made the
+old code more than it needed and why the behavior is the same. A comment-only PR is
+`review/bot`.
 
 In the report, say for each directory which files you read in full. "Read the comments"
 is not a review of a directory.
