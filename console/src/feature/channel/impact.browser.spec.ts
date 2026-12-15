@@ -943,6 +943,18 @@ describe("impact dialog", () => {
         retry: false,
       },
       {
+        status: 408,
+        error: statusError(408),
+        reason: "The Core refused the request (HTTP 408).",
+        retry: true,
+      },
+      {
+        status: 429,
+        error: statusError(429),
+        reason: "The Core refused the request (HTTP 429).",
+        retry: true,
+      },
+      {
         status: 413,
         error: new RequestTooLarge(
           "[freighter] /impact/plan refused the request as too large: HTTP 413",

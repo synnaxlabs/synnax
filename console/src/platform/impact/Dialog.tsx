@@ -789,11 +789,17 @@ const statusReasonOf = (err: HTTPStatusError): string => {
   return `The Core refused the request (HTTP ${err.status}).`;
 };
 
+/** HTTP statuses under 500 that a later request can pass: a timeout and a rate limit. */
+const PASSING_LATER = new Set([408, 429]);
+
 /**
  * Reports whether a plan that failed with err fails the same way when it plans again.
  */
 const repeats = (err: unknown): boolean =>
-  ValidationError.matches(err) || (err instanceof HTTPStatusError && err.status < 500);
+  ValidationError.matches(err) ||
+  (err instanceof HTTPStatusError &&
+    err.status < 500 &&
+    !PASSING_LATER.has(err.status));
 
 /** Reports whether err leaves the Core holding a request that it can still apply. */
 const unanswered = (err: unknown): boolean =>
