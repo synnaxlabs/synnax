@@ -38,6 +38,13 @@ def _log_in(
     )
 
 
+def _sends(ctx: Context, endpoint: str) -> bool:
+    """Reports whether ctx is a request to the endpoint. The HTTP transport ends each
+    target with a slash.
+    """
+    return ctx.target.rstrip("/").endswith(endpoint)
+
+
 @pytest.mark.auth
 class TestClusterAuth:
     def test_invalid_credentials(self, login_info: tuple[str, int, str, str]) -> None:
@@ -694,13 +701,13 @@ class TestPasswords:
         started, changed, rejected = (threading.Event() for _ in range(3))
 
         def gate(ctx: Context, _next: Next) -> Context:
-            if ctx.target.endswith("/auth/password/set"):
+            if _sends(ctx, "/auth/password/set"):
                 ctx = _next(ctx)
                 changed.set()
                 # The client holds the answer until the Core rejects the other request.
                 assert rejected.wait(5)
                 return ctx
-            if not started.is_set():
+            if _sends(ctx, "/auth/session/retrieve") and not started.is_set():
                 started.set()
                 assert changed.wait(5)
                 try:
@@ -735,7 +742,7 @@ class TestPasswords:
 
         def lose_answer(ctx: Context, _next: Next) -> Context:
             res = _next(ctx)
-            if ctx.target.endswith("/auth/password/set"):
+            if _sends(ctx, "/auth/password/set"):
                 raise sy.Unreachable(message="answer lost")
             return res
 
@@ -763,7 +770,7 @@ class TestPasswords:
         assert before is not None
 
         def lose_request(ctx: Context, _next: Next) -> Context:
-            if ctx.target.endswith("/auth/password/set"):
+            if _sends(ctx, "/auth/password/set"):
                 raise sy.Unreachable(message="request lost")
             return _next(ctx)
 
