@@ -32,15 +32,11 @@ Eventually(ch).Should(Receive()), Receive(&v), Receive(Equal(x)), or BeClosed().
 
 The analyzer checks the func literals passed to the Ginkgo nodes that run spec code,
 such as It, BeforeEach, DeferCleanup, DescribeTable, and Entry. It does not check a
-receive in a nested func literal, a go statement, a select statement, or the arguments
-of Eventually and Consistently.`,
+receive in a nested func literal, a go statement, or a select statement.`,
 	Run: run,
 }
 
-const (
-	ginkgoPath = "github.com/onsi/ginkgo/v2"
-	gomegaPath = "github.com/onsi/gomega"
-)
+const ginkgoPath = "github.com/onsi/ginkgo/v2"
 
 // nodes are the Ginkgo functions that run the func literals passed to them as spec
 // code.
@@ -56,14 +52,11 @@ var nodes = set.New(
 	"Entry", "FEntry", "PEntry", "XEntry",
 )
 
-// pollers are the Gomega functions whose arguments are not checked.
-var pollers = set.New("Eventually", "Consistently")
-
 func run(pass *analysis.Pass) (any, error) {
 	for _, file := range pass.Files {
 		ast.Inspect(file, func(n ast.Node) bool {
 			call, ok := n.(*ast.CallExpr)
-			if !ok || !calls(pass, call, ginkgoPath, nodes) {
+			if !ok || !isNode(pass, call) {
 				return true
 			}
 			for _, arg := range call.Args {
@@ -77,15 +70,10 @@ func run(pass *analysis.Pass) (any, error) {
 	return nil, nil
 }
 
-// calls reports whether call calls a function of the package at path that is in names.
-func calls(
-	pass *analysis.Pass,
-	call *ast.CallExpr,
-	path string,
-	names set.Set[string],
-) bool {
+func isNode(pass *analysis.Pass, call *ast.CallExpr) bool {
 	fn, ok := typeutil.Callee(pass.TypesInfo, call).(*types.Func)
-	return ok && fn.Pkg() != nil && fn.Pkg().Path() == path && names.Contains(fn.Name())
+	return ok && fn.Pkg() != nil && fn.Pkg().Path() == ginkgoPath &&
+		nodes.Contains(fn.Name())
 }
 
 // reportReceives reports each receive in body, at any depth of an expression. It skips
@@ -96,8 +84,6 @@ func reportReceives(pass *analysis.Pass, body *ast.BlockStmt) {
 		switch n := n.(type) {
 		case *ast.FuncLit, *ast.GoStmt, *ast.SelectStmt:
 			return false
-		case *ast.CallExpr:
-			return !calls(pass, n, gomegaPath, pollers)
 		case *ast.UnaryExpr:
 			if n.Op == token.ARROW {
 				pass.Reportf(

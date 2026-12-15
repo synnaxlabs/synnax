@@ -60,6 +60,10 @@ var _ = Describe("bad", func() {
 	}, Entry("one", 1), Entry("two", func() {
 		<-ch // want "not a bare receive"
 	}))
+	It("receives before a poll", func() {
+		Eventually(<-ch).Should(Receive())   // want "not a bare receive"
+		Consistently(<-ch).Should(Receive()) // want "not a bare receive"
+	})
 	It("receives in an expression", func() {
 		Expect(<-ch).To(Receive()) // want "not a bare receive"
 		if <-ch == 1 {             // want "not a bare receive"

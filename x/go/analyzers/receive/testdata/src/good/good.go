@@ -29,12 +29,13 @@ var _ = Describe("good", func() {
 	It("receives in a func literal", func() {
 		f := func() { <-ch }
 		By("draining", func() { <-ch })
-		Eventually(func() int { return <-ch }).Should(Receive())
 		f()
 	})
-	It("receives in the arguments of a poll", func() {
-		Eventually(<-ch).Should(Receive())
-		Consistently(<-ch).Should(Receive())
+	It("polls a channel or a func literal", func() {
+		Eventually(ch).Should(Receive())
+		Consistently(ch).Should(Receive())
+		Eventually(func() int { return <-ch }).Should(Receive())
+		Consistently(func() int { return <-ch }).Should(Receive())
 	})
 	It("receives in a select", func() {
 		select {
