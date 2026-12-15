@@ -127,7 +127,7 @@ _SPAN_UNITS = {
 }
 _SPAN_PART = re.compile(r"(\d+(?:\.\d+)?)(min|ms|μs|ns|d|h|s)")
 # The route that applies an import. The Console sends it once for each file.
-IMPORT_APPLY_PATH = "/impact/import/apply"
+_IMPORT_APPLY_PATH = "/impact/import/apply"
 
 
 class LayoutClient:
@@ -247,13 +247,13 @@ class LayoutClient:
 
         def count_apply(response: Response) -> None:
             nonlocal applied
-            if response.ok and urlparse(response.url).path.endswith(IMPORT_APPLY_PATH):
+            if response.ok and urlparse(response.url).path.endswith(_IMPORT_APPLY_PATH):
                 applied += 1
 
         modal = self.page.locator("dialog[open]")
         button = (
             self.page.locator(self.MODAL_SELECTOR)
-            .get_by_role("button", name=re.compile(r"^Import"))
+            .get_by_role("button", name="Import", exact=True)
             .last
         )
         self.page.on("response", count_apply)

@@ -600,5 +600,5 @@ class PagesClient(ResourceClient):
             raise AssertionError(
                 f"Import failure of {filename} does not mention {error_text!r}"
             )
-        dialog.get_by_role("button", name=re.compile(r"^Cancel")).click()
+        dialog.get_by_role("button", name="Cancel", exact=True).click()
         dialog.wait_for(state="hidden", timeout=10000)

@@ -94,10 +94,10 @@ class HTTPClient(MiddlewareCollector):
     (de)serializes the file and supports any on-disk format the server understands.
 
     - send: typed request, typed response, both via the codec (UnaryClient).
-    - upload: a file path as the request body — the Content-Type is derived from the
-      path extension — with a typed response decoded via the codec. Bytes are streamed
-      from disk in fixed-size blocks so the full body is never held in memory
-      (FileTransport).
+    - upload: a file path as the request body, with the Content-Type that the caller
+      gives or one derived from the path extension, and a typed response decoded via
+      the codec. Bytes are streamed from disk in fixed-size blocks so the full body is
+      never held in memory (FileTransport).
     - download: a typed request encoded via the codec, with the response streamed
       directly into a destination file path whose extension drives the Accept header
       (FileTransport).

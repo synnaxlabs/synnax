@@ -24,7 +24,8 @@ class FileTransport(Transport, Protocol):
     large to buffer in memory.
 
     The request or response body is streamed to or from disk, and any wire-format
-    metadata is inferred from the file path (e.g., from its extension).
+    metadata is inferred from the file path (e.g., from its extension), unless an
+    upload names its content type.
     """
 
     def upload(

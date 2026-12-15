@@ -790,7 +790,7 @@ const statusReasonOf = (err: HTTPStatusError): string => {
 };
 
 /** HTTP statuses under 500 that a later request can pass: a timeout, a rate limit. */
-const PASSING_LATER = new Set([408, 429]);
+const RETRYABLE_STATUSES = new Set([408, 429]);
 
 /**
  * Reports whether a plan that failed with err fails the same way when it plans again.
@@ -799,7 +799,7 @@ const repeats = (err: unknown): boolean =>
   ValidationError.matches(err) ||
   (err instanceof HTTPStatusError &&
     err.status < 500 &&
-    !PASSING_LATER.has(err.status));
+    !RETRYABLE_STATUSES.has(err.status));
 
 /** Reports whether err leaves the Core holding a request that it can still apply. */
 const unanswered = (err: unknown): boolean =>
