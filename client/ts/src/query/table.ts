@@ -683,18 +683,37 @@ export class Table<
   ): destructor.Destructor;
   /**
    * Sets every given keyed value, keying each entry by its key property.
+   * @param options.since - Skips each value whose key the change stream or this client
+   * wrote or deleted after this stamp, and every value if the table was reset after it,
+   * as {@link ingest} does. A set of a change that the Core committed while the stamp
+   * was tracked then keeps a later write.
    * @returns A rollback that undoes the inserted values in reverse order, as the
    * rollback of a single set does.
    */
-  set(values: Keyed<Key, Value> | Array<Keyed<Key, Value>>): destructor.Destructor;
+  set(
+    values: Keyed<Key, Value> | Array<Keyed<Key, Value>>,
+    options?: Pick<IngestOptions, "since">,
+  ): destructor.Destructor;
   set(
     keyOrValues: Key | Keyed<Key, Value> | Array<Keyed<Key, Value>>,
-    value?: state.SetArg<Value | undefined>,
+    valueOrOptions?: state.SetArg<Value | undefined> | Pick<IngestOptions, "since">,
     seq?: number,
   ): destructor.Destructor {
     if (typeof keyOrValues !== "object")
-      return this.setKey(keyOrValues as Key, value, "local", seq);
-    return this.relay(keyOrValues, "local");
+      return this.setKey(
+        keyOrValues as Key,
+        valueOrOptions as state.SetArg<Value | undefined>,
+        "local",
+        seq,
+      );
+    const since = (valueOrOptions as Pick<IngestOptions, "since"> | undefined)?.since;
+    const values = array.toArray(keyOrValues);
+    return this.relay(
+      since == null
+        ? values
+        : values.filter(({ key }) => !this.writtenSince(key, since)),
+      "local",
+    );
   }
 
   /**

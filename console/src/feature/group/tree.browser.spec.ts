@@ -11,7 +11,7 @@ import { channel, DataType, group, rack, resource } from "@synnaxlabs/client";
 import { createTestClient, RoleClients } from "@synnaxlabs/client/testutil";
 import type { Haul } from "@synnaxlabs/lyra/haul";
 import { Tree as PTree } from "@synnaxlabs/lyra/tree";
-import { TimeStamp, uuid } from "@synnaxlabs/x";
+import { uuid } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
@@ -206,28 +206,15 @@ describe("group tree item", () => {
       parentID: group.resourceID(parent.key),
       stateOverrides: { nodes, expanded: [nodeKey(parent), nodeKey(child)] },
     });
-    const ungroup = await screen.findByText("Ungroup");
-    const clicked = TimeStamp.now();
-    fireEvent.click(ungroup);
+    fireEvent.click(await screen.findByText("Ungroup"));
     await waitFor(async () =>
       expect(
         await retrieveChildGroupKeys(client, group.resourceID(parent.key)),
       ).toEqual([grandchild.key]),
     );
-    const cached = (await client.channels.retrieve(ch.key)).group;
-    const cachedAfter = TimeStamp.since(clicked);
-    let message = "";
-    if (cached !== parent.key) {
-      // A new client has no cached channel, no pending write, and no change to merge,
-      // so it reads the channel as the Core holds it.
-      const [stored] = await createTestClient().channels.store.retrieve([ch.key]);
-      message =
-        `parent ${parent.key}, child ${child.key}: the cache gave ${cached} ` +
-        `${cachedAfter.toString()} after Ungroup, and the Core gave ` +
-        `${stored == null ? "no channel" : String(stored.group)} ` +
-        `${TimeStamp.since(clicked).toString()} after Ungroup`;
-    }
-    expect(cached, message).toBe(parent.key);
+    await waitFor(async () =>
+      expect((await client.channels.retrieve(ch.key)).group).toBe(parent.key),
+    );
   });
 
   it("should move every child of an ungrouped group, not only the shown ones", async () => {
@@ -337,7 +324,9 @@ describe("group tree item", () => {
     await waitFor(async () =>
       expect((await client.groups.retrieve({ key: child.key })).parent).toBeUndefined(),
     );
-    expect((await client.channels.retrieve(ch.key)).group).toBeUndefined();
+    await waitFor(async () =>
+      expect((await client.channels.retrieve(ch.key)).group).toBeUndefined(),
+    );
   });
 
   it("should ungroup a group that holds a channel with the name of the group", async () => {

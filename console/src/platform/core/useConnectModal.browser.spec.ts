@@ -297,6 +297,39 @@ describe("useConnectModal", () => {
       await waitFor(() => expect(screen.queryByLabelText(/^Name/)).toBeNull());
     });
 
+    it("should keep a redeemed token when the address stays", async () => {
+      const alpha = createCore("Alpha", { token: "sys_invited", lastLogin: 1 });
+      const { store } = await openConnect(
+        [{ coreKey: alpha.key }],
+        createCoreState([alpha], alpha.key),
+      );
+      fireEvent.change(connectNameInput(), { target: { value: "Alpha_Edited" } });
+      fireEvent.click(findButton("Save"));
+      await waitFor(() => {
+        const edited = Session.Core.selectState(store.getState(), alpha.key);
+        expect(edited?.name).toEqual("Alpha_Edited");
+        expect(edited?.token).toEqual("sys_invited");
+        expect(edited?.lastLogin).toEqual(1);
+      });
+    });
+
+    it("should drop a redeemed token when the address moves", async () => {
+      const alpha = createCore("Alpha", { token: "sys_invited" });
+      const { store } = await openConnect(
+        [{ coreKey: alpha.key }],
+        createCoreState([alpha], alpha.key),
+      );
+      fireEvent.change(connectHostInput(), {
+        target: { value: "elsewhere.example.com" },
+      });
+      fireEvent.click(findButton("Save"));
+      await waitFor(() => {
+        const edited = Session.Core.selectState(store.getState(), alpha.key);
+        expect(edited?.host).toEqual("elsewhere.example.com");
+        expect(edited?.token).toBeUndefined();
+      });
+    });
+
     it("should keep the CNSA 2.0 setting of the edited Core", async () => {
       const alpha = createCore("Alpha", { insecure: false, cnsa2: true });
       const { store } = await openConnect(
