@@ -475,23 +475,6 @@ func (c *keyEntry) occupied(first, last telem.TimeStamp) (Range, bool) {
 	return r, ok && r.Start <= last
 }
 
-// endingAt returns the visible pointer of c that starts at or before first and ends
-// right before the sample at a, and false when there is none.
-func (c *keyEntry) endingAt(a telem.Alignment, first telem.TimeStamp) (Pointer, bool) {
-	if a.SampleIndex() == 0 {
-		return Pointer{}, false
-	}
-	ch := c.pub.Load()
-	for i := after(ch.order, first) - 1; i >= 0; i-- {
-		// The time order of the pointers of one stretch is their sample order, so only
-		// the last one before first can end at a.
-		if _, p := ch.pointer(i); p.Alignment.DomainIndex() == a.DomainIndex() {
-			return p, p.Alignment.AddSamples(p.Samples) == a
-		}
-	}
-	return Pointer{}, false
-}
-
 // overlapping returns the first pointer of ptrs, whose span is sp, that shares a stamp
 // with [first, last], and false when there is none.
 func overlapping(ptrs Pointers, sp span, first, last telem.TimeStamp) (Pointer, bool) {
