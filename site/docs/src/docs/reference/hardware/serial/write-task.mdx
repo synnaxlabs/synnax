@@ -223,10 +223,10 @@ A target has these settings:
 | Period <small>`period`</small>      | On command | How often the target sends. Empty sends on each command. |
 | <small>`disabled`</small>           | Off        | A disabled target sends nothing.                         |
 
-A binding fills one field of the message. `sy.icd.ChannelWriteBinding` sends the
-commands of a `channel`, and `sy.icd.ValueWriteBinding` sends a fixed `value`. In
-TypeScript, the `type` of the binding is `"channel"` or `"value"`. A field with no
-binding sends its default.
+A binding fills one field of the message. It sends the commands of a `channel` or a
+fixed `value`. In Python, these are `sy.icd.ChannelWriteBinding` and
+`sy.icd.ValueWriteBinding`. In TypeScript, they are plain objects of type `"channel"`
+and `"value"`. A field with no binding sends its default.
 
 <Divider.Divider x />
 
