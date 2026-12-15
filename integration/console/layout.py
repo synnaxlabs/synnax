@@ -253,7 +253,7 @@ class LayoutClient:
         modal = self.page.locator("dialog[open]")
         button = (
             self.page.locator(self.MODAL_SELECTOR)
-            .get_by_role("button", name="Import", exact=True)
+            .get_by_role("button", name="Import", exact=True, disabled=False)
             .last
         )
         self.page.on("response", count_apply)
@@ -263,7 +263,7 @@ class LayoutClient:
             while time.monotonic() < deadline:
                 if applied >= count and modal.count() == 0:
                     return
-                if button.count() > 0 and button.is_enabled():
+                if button.count() > 0:
                     pressed = applied
                     click_past(button)
                     # The button stays enabled while the import applies.
