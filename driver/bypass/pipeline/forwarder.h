@@ -1456,7 +1456,10 @@ class Forwarder {
         const x::telem::Frame &fr,
         const std::uint32_t group
     ) {
-        const auto time = spool::first_timestamp(header, fr);
+        const auto time = spool::first_timestamp(
+            header,
+            group_frame(header, fr, group)
+        );
         if (!time) return;
         const auto range = this->stored_range({group}, *time);
         if (!range) return;
@@ -1467,16 +1470,20 @@ class Forwarder {
     }
 
     /// @brief removes from fr the channels of each index group whose refused stored
-    /// range holds the time of fr, as the Core refuses them too.
+    /// range holds the time of that group in fr, as the Core refuses them too.
     /// @returns the groups it removed.
     size_t strip_refused(const spool::Header &header, x::telem::Frame &fr) const {
-        const auto time = spool::first_timestamp(header, fr);
-        if (!time) return 0;
         std::vector<std::uint32_t> refused;
         for (const auto group: groups_of(header, fr))
-            for (const auto &[g, range]: this->refused_ranges)
-                if (g == group && *time >= range.start && *time < range.end)
+            for (const auto &[g, range]: this->refused_ranges) {
+                if (g != group) continue;
+                const auto time = spool::first_timestamp(
+                    header,
+                    group_frame(header, fr, group)
+                );
+                if (time && *time >= range.start && *time < range.end)
                     refused.push_back(group);
+            }
         if (refused.empty()) return 0;
         x::telem::Frame kept;
         for (size_t i = 0; i < fr.size(); i++)
