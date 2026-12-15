@@ -151,9 +151,8 @@ func bindRawRoutes(mux *nethttp.ServeMux) {
 	mux.Handle("POST /unary/flakyUnavailable", flaky)
 	mux.Handle("POST /unary/flakyUnavailable/{$}", flaky)
 
-	// Bound as a raw route so it can return a 200 with a genuinely empty body, which a
-	// Freighter unary server would never produce; lets clients verify they reject an
-	// empty successful response rather than accepting it.
+	// Bound as a raw route so it can return a 200 with an empty body, which a Freighter
+	// unary server never produces. Clients must reject an empty successful response.
 	empty := func(w nethttp.ResponseWriter, _ *nethttp.Request) {
 		w.WriteHeader(nethttp.StatusOK)
 	}
