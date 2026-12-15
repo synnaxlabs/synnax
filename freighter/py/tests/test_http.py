@@ -152,10 +152,12 @@ def _answering(host: str, res: bytes) -> Generator[tuple[URL, list[int]]]:
 
     thread = threading.Thread(target=serve, daemon=True)
     thread.start()
-    yield URL(host=host, port=listener.getsockname()[1]), received
-    stopped.set()
-    thread.join(5)
-    listener.close()
+    try:
+        yield URL(host=host, port=listener.getsockname()[1]), received
+    finally:
+        stopped.set()
+        thread.join(5)
+        listener.close()
 
 
 def _bad_request(body: bytes) -> bytes:
@@ -195,17 +197,6 @@ class TestStatus:
             client.send("/echo", Message(id=1, message="hello"), Message)
         assert exc.value.status == request.node.callspec.params["status_server"]
 
-    def test_upload(
-        self, status_server: URL, request: pytest.FixtureRequest, tmp_path: Path
-    ) -> None:
-        """Should raise HTTPStatusError with the status of an answer to an upload."""
-        client = create_http_client(status_server)
-        path = tmp_path / "file.json"
-        path.write_text("{}", encoding="utf-8")
-        with pytest.raises(freighter.HTTPStatusError) as exc:
-            client.upload("/upload", path, Message)
-        assert exc.value.status == request.node.callspec.params["status_server"]
-
 
 @pytest.mark.parametrize(
     "body", [b"<html>Bad Request</html>", b"{", b'{"type":"nil","data":""}']
@@ -233,16 +224,6 @@ class TestContentTooLarge:
         )
         assert exc.value.size is None
         assert exc.value.limit is None
-
-    def test_upload(self, status_server: URL, tmp_path: Path) -> None:
-        """Should raise RequestTooLarge with no sizes for an HTTP 413 to an
-        upload."""
-        client = create_http_client(status_server)
-        path = tmp_path / "file.json"
-        path.write_text("{}", encoding="utf-8")
-        with pytest.raises(freighter.RequestTooLarge) as exc:
-            client.upload("/upload", path, Message)
-        assert exc.value.size is None
 
 
 class TestContentTooLargeWithError:

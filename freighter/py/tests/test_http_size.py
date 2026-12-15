@@ -170,6 +170,32 @@ class TestSizeLimit:
         assert len(s.sizes) == 1
 
 
+class TestUploadStatus:
+    @pytest.mark.parametrize(("status", "body"), [(400, ""), (400, "{"), (500, "")])
+    def test_status_without_service_error(
+        self, make_server: type[_Server], tmp_path: Path, status: int, body: str
+    ) -> None:
+        """Should keep the status of an upload that returns no service error."""
+        s = make_server((status, JSON, body))
+        path = tmp_path / "file.json"
+        path.write_bytes(b"{}")
+        with pytest.raises(freighter.HTTPStatusError) as exc:
+            create_http_client(s.url).upload("/upload", path, Message)
+        assert exc.value.status == status
+        assert s.sizes == [path.stat().st_size]
+
+    def test_too_large(self, make_server: type[_Server], tmp_path: Path) -> None:
+        """Should raise RequestTooLarge with no sizes for an HTTP 413 on an upload."""
+        s = make_server((413, JSON, ""))
+        path = tmp_path / "file.json"
+        path.write_bytes(b"{}")
+        with pytest.raises(freighter.RequestTooLarge) as exc:
+            create_http_client(s.url).upload("/upload", path, Message)
+        assert exc.value.size is None
+        assert exc.value.limit is None
+        assert s.sizes == [path.stat().st_size]
+
+
 class TestKeepAliveAfterAnError:
     @pytest.mark.parametrize("body", ["", "too large"], ids=["empty", "text"])
     def test_send_after_a_413_on_a_download(

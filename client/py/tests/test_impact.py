@@ -280,7 +280,9 @@ class TestImpact:
         channels = json.dumps([{"channel": key} for key in keys])
         path.write_text(
             f'{{{padding}"version":2,"type":"log","name":"{uuid4()}",'
-            f'"channels":{channels}}}'
+            f'"channels":{channels}}}',
+            encoding="utf-8",
+            newline="\n",
         )
         return path
 
