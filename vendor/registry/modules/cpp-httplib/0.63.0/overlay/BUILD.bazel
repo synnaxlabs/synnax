@@ -16,6 +16,14 @@ cc_library(
         "parse_headers",
     ],
     includes = ["."],
+    # cpp-httplib's TLS system-cert loading calls Apple's Security framework on macOS.
+    linkopts = select({
+        "@platforms//os:macos": [
+            "-framework CoreFoundation",
+            "-framework Security",
+        ],
+        "//conditions:default": [],
+    }),
     local_defines = ["CPPHTTPLIB_ZLIB_SUPPORT"],
     visibility = ["//visibility:public"],
     deps = [
