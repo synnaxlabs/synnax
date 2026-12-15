@@ -157,7 +157,7 @@ var _ = Describe("Pipeline", func() {
 			Expect(seg.RouteOutletFrom("t2")).To(Succeed())
 
 			input := confluence.NewStream[int](1)
-			output := confluence.NewStream[int](0)
+			output := confluence.NewStream[int](2)
 			seg.InFrom(input)
 			seg.OutTo(output)
 
@@ -167,8 +167,9 @@ var _ = Describe("Pipeline", func() {
 
 			input.Inlet() <- 1
 			input.Close()
-			Eventually(output.Outlet()).Should(Receive(Equal(4)))
-			Eventually(output.Outlet()).Should(BeClosed())
+			Expect(ctx.Wait()).To(Succeed())
+			Expect(output.Outlet()).To(Receive(Equal(4)))
+			Expect(output.Outlet()).To(BeClosed())
 		})
 	})
 

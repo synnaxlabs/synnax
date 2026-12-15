@@ -78,7 +78,8 @@ var _ = Describe("Confluence", func() {
 			s.OutTo(o)
 			s.Flow(ctx, CloseOutputInletsOnExit(), RecoverWithErrOnPanic())
 			i.Inlet() <- 1
-			Eventually(o.Outlet()).Should(BeClosed())
+			Expect(ctx.Wait()).To(MatchError(ContainSubstring("got 1")))
+			Expect(o.Outlet()).To(BeClosed())
 		})
 		It("Should still run deferred methods after panic", func() {
 			ctx, _ := signal.Isolated()
@@ -95,8 +96,8 @@ var _ = Describe("Confluence", func() {
 				Defer(func() { a.Add(10) }),
 			)
 			i.Inlet() <- 1
-			Eventually(o.Outlet()).Should(BeClosed())
 			Expect(ctx.Wait()).To(MatchError(ContainSubstring("got 1")))
+			Expect(o.Outlet()).To(BeClosed())
 			Expect(a.Load()).To(BeEquivalentTo(10))
 		})
 	})

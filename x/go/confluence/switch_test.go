@@ -60,9 +60,9 @@ var _ = Describe("Switch", func() {
 				input.Inlet() <- 3
 				input.Close()
 				Expect(ctx.Wait()).To(Succeed())
-				Eventually(double.Outlet()).Should(Receive(Equal(1)))
-				Eventually(single.Outlet()).Should(Receive(Equal(2)))
-				Eventually(double.Outlet()).Should(Receive(Equal(3)))
+				Expect(double.Outlet()).To(Receive(Equal(1)))
+				Expect(single.Outlet()).To(Receive(Equal(2)))
+				Expect(double.Outlet()).To(Receive(Equal(3)))
 				Expect(double.Outlet()).To(BeClosed())
 			})
 			It("Should exit of the switch returns an error", func() {
@@ -126,10 +126,10 @@ var _ = Describe("Switch", func() {
 			input.Inlet() <- []int{3, 4}
 			input.Inlet() <- []int{5, 6}
 			Expect(ctx.Wait()).To(MatchError("error"))
-			Eventually(first.Outlet()).Should(Receive(Equal(1)))
-			Eventually(second.Outlet()).Should(Receive(Equal(2)))
-			Eventually(first.Outlet()).Should(Receive(Equal(3)))
-			Eventually(second.Outlet()).Should(Receive(Equal(4)))
+			Expect(first.Outlet()).To(Receive(Equal(1)))
+			Expect(second.Outlet()).To(Receive(Equal(2)))
+			Expect(first.Outlet()).To(Receive(Equal(3)))
+			Expect(second.Outlet()).To(Receive(Equal(4)))
 			Expect(first.Outlet()).To(BeClosed())
 			Expect(second.Outlet()).To(BeClosed())
 		})
