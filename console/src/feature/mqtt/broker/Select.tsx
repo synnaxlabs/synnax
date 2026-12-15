@@ -46,14 +46,16 @@ const SOURCE: Device.SelectSource = {
   },
 };
 
-/** Selects the MQTT broker of a task form, and offers one to a form with none. */
-export const { Select, useNoneSelected } = Device.createSelect({
+const SELECT = Device.createSelect({
   source: SOURCE,
   integration: NETWORK,
   emptyContent: EMPTY_CONTENT,
   useConnectModal,
   useMultiple,
 });
+
+/** Selects the MQTT broker of a task form. */
+export const { Select } = SELECT;
 
 const useBroker = (query: { key: mqtt.broker.Key }) => ({
   ...use(query),
@@ -71,6 +73,6 @@ export const wrapTaskForm = (
     use: useBroker,
     resourceID: mqtt.broker.resourceID,
     useConfigure: useConnectModal,
-    useNoneSelected,
+    useNoneSelected: SELECT.useNoneSelected,
     Content,
   });
