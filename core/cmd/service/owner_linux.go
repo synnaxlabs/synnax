@@ -70,20 +70,19 @@ func (o owner) become() (back func() error, err error) {
 	return back, nil
 }
 
-// tasks holds a directory for each thread of the process.
-const tasks = "/proc/self/task"
-
 // checkAmbient returns an error when a thread of the process holds an ambient
 // capability. A process that a thread starts keeps the ambient capabilities of the
 // thread while the saved user is root, also when it runs as o.
 func (o owner) checkAmbient() error {
-	threads, err := os.ReadDir(tasks)
+	const threadsDir = "/proc/self/task"
+	threads, err := os.ReadDir(threadsDir)
 	if err != nil {
 		return errors.Wrap(err, "failed to read the threads of the process")
 	}
 	for _, thread := range threads {
-		status, err := os.ReadFile(filepath.Join(tasks, thread.Name(), "status"))
-		if errors.Is(err, fs.ErrNotExist) {
+		status, err := os.ReadFile(filepath.Join(threadsDir, thread.Name(), "status"))
+		// A thread that ends after the listing has no status to read.
+		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ESRCH) {
 			continue
 		}
 		if err != nil {
@@ -96,11 +95,7 @@ func (o owner) checkAmbient() error {
 			}
 			ambient, err := strconv.ParseUint(strings.TrimSpace(value), 16, 64)
 			if err != nil {
-				return errors.Wrapf(
-					err,
-					"failed to read the ambient capabilities %q",
-					value,
-				)
+				return errors.Wrap(err, "failed to read the ambient capabilities")
 			}
 			if ambient != 0 {
 				return errors.Newf(

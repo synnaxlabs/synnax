@@ -282,47 +282,54 @@ log-file-max-size: 50
 				Expect(ids(unix.Getresgid)).To(Equal([]int{user, gids[1], gids[2]}))
 			})
 
-			It("Should run no function while a thread of the process holds an ambient "+
-				"capability", func() {
+			It("Should run no function while another thread of the process holds an "+
+				"ambient capability", func() {
 				dir := mkdir()
 				uids := ids(unix.Getresuid)
-				ran := false
-				result := make(chan error, 1)
+				var held sync.WaitGroup
+				held.Add(1)
+				raised, cleared := make(chan error, 1), make(chan error, 1)
 				go func() {
-					// The thread ends with this goroutine, and its capabilities with
-					// it.
+					// No other goroutine runs on a locked thread, so AsOwner runs on
+					// another thread. Go keeps the main thread after a goroutine that
+					// locked it ends, so the thread gives back its capabilities first.
 					runtime.LockOSThread()
-					result <- func() error {
-						header := unix.CapUserHeader{
-							Version: unix.LINUX_CAPABILITY_VERSION_3,
-						}
-						var data [2]unix.CapUserData
+					header := unix.CapUserHeader{
+						Version: unix.LINUX_CAPABILITY_VERSION_3,
+					}
+					var data, before [2]unix.CapUserData
+					raised <- func() error {
 						if err := unix.Capget(&header, &data[0]); err != nil {
 							return err
 						}
+						before = data
 						data[0].Inheritable |= 1 << unix.CAP_DAC_OVERRIDE
 						if err := unix.Capset(&header, &data[0]); err != nil {
 							return err
 						}
-						if err := unix.Prctl(
+						return unix.Prctl(
 							unix.PR_CAP_AMBIENT,
 							unix.PR_CAP_AMBIENT_RAISE,
 							unix.CAP_DAC_OVERRIDE,
 							0,
 							0,
-						); err != nil {
-							return err
-						}
-						return service.AsOwner(dir, func() error {
-							ran = true
-							return nil
-						})
+						)
 					}()
+					held.Wait()
+					cleared <- errors.Join(
+						unix.Prctl(unix.PR_CAP_AMBIENT, unix.PR_CAP_AMBIENT_CLEAR_ALL, 0, 0, 0),
+						unix.Capset(&header, &before[0]),
+					)
 				}()
-				Eventually(result).Should(Receive(
-					MatchError(ContainSubstring("holds ambient capabilities")),
-				))
-				Expect(ran).To(BeFalse())
+				DeferCleanup(func() {
+					held.Done()
+					Eventually(cleared).Should(Receive(Succeed()))
+				})
+				Eventually(raised).Should(Receive(Succeed()))
+				Expect(service.AsOwner(dir, func() error {
+					Fail("the function ran")
+					return nil
+				})).To(MatchError(ContainSubstring("holds ambient capabilities")))
 				Expect(ids(unix.Getresuid)).To(Equal(uids))
 			})
 
