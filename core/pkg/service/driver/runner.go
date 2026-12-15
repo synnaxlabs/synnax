@@ -52,6 +52,11 @@ type RunnerConfig struct {
 	//
 	// [REQUIRED]
 	Open func(ctx context.Context) (run func(ctx context.Context) error, err error)
+	// EndRun asks the current run to finish its work and return. A stop calls it and
+	// leaves the ctx of the run live. It must not block, and never runs during Open.
+	//
+	// [OPTIONAL] - By default, a stop ends the ctx of the run.
+	EndRun func()
 	// FaultGuard checks each panic that the runner recovers from a run.
 	//
 	// [OPTIONAL]
@@ -67,6 +72,7 @@ func (c RunnerConfig) Override(other RunnerConfig) RunnerConfig {
 	c.Status = override.Nil(c.Status, other.Status)
 	c.Channel = override.Nil(c.Channel, other.Channel)
 	c.Open = override.Nil(c.Open, other.Open)
+	c.EndRun = override.Nil(c.EndRun, other.EndRun)
 	c.FaultGuard.OS = override.String(c.FaultGuard.OS, other.FaultGuard.OS)
 	c.FaultGuard.Exit = override.Nil(c.FaultGuard.Exit, other.FaultGuard.Exit)
 	if other.Task.Key != uuid.Nil() {
@@ -259,12 +265,17 @@ func (r *Runner) Stop(ctx context.Context) error {
 	}
 }
 
-// halt cancels a, which the caller released. Run then closes the done of a.
+// halt ends a, which the caller released. Run then closes the done of a.
 func (r *Runner) halt(a *activeRun) {
 	r.handoff.Lock()
 	defer r.handoff.Unlock()
 	a.stopped = true
-	if a.cancel != nil {
+	switch {
+	case a.cancel == nil:
+		// The claim of a ends its ctx.
+	case r.cfg.EndRun != nil:
+		r.cfg.EndRun()
+	default:
 		a.cancel(errRunStopped)
 	}
 }
