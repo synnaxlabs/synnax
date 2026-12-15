@@ -234,6 +234,9 @@ The Node.js tests include the oldest supported releases, 22.20 and 24.5. The Ele
 test on each pull request uses Electron 39. The browsers are Chromium, Firefox, and
 WebKit.
 
+Each pull request also installs the client on Alpine Linux x64 with Node.js 22.20, 24.5,
+and 26, and tests it with no Core.
+
 The TypeScript client does not support:
 
 - **Cloudflare Workers and the Vercel Edge runtime** -> the client starts a connection
