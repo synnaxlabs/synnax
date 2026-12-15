@@ -1009,17 +1009,20 @@ describe("StreamMultiChannelLog", () => {
 
     it("should read larger pages while the filter keeps no lines", async () => {
       const { reads } = await readBack(30_000, 1, "ok");
-      expect([reads()]).toEqual([0]);
+      // Pages of 1,000 samples take 42 reads.
+      expect(reads()).toBeLessThan(25);
     });
 
     it("should share the larger pages among the channels it reads", async () => {
       const { read } = await readBack(15_000, 4, "ok");
-      expect([read()]).toEqual([0]);
+      // About 20,000 samples are left, and uncapped pages read 30,000.
+      expect(read()).toBeLessThan(25_000);
     });
 
     it("should read no more samples than a page of many lines keeps", async () => {
       const { read } = await readBack(20_000, 1, "a\nb\nc\nd\ne");
-      expect([read()]).toEqual([0]);
+      // About 11,000 samples are left, and pages grown past the cut read 32,000.
+      expect(read()).toBeLessThan(20_000);
     });
 
     it("should page back past the lines that do not match", async () => {
