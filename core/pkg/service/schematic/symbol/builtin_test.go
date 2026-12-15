@@ -10,6 +10,8 @@
 package symbol_test
 
 import (
+	"strings"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
@@ -51,7 +53,7 @@ var _ = Describe("Builtins", func() {
 		names := lo.Map(symbol.Builtins(), func(b symbol.Builtin, _ int) string {
 			return b.Name
 		})
-		Expect(names).To(HaveLen(266))
+		Expect(names).To(HaveLen(369))
 		Expect(lo.Uniq(names)).To(HaveLen(len(names)))
 	})
 
@@ -369,7 +371,135 @@ var _ = Describe("Builtins", func() {
 			"dilution_unit",
 			shipped{enumeration.SwitchKey, "Turn off", "Turn on"},
 		),
+		Entry(
+			"contactor, whose coil closes it",
+			"contactor",
+			shipped{enumeration.SwitchKey, "Turn off", "Turn on"},
+		),
+		Entry(
+			"circuit breaker",
+			"circuit_breaker",
+			shipped{enumeration.SwitchKey, "Turn off", "Turn on"},
+		),
+		Entry(
+			"drawout circuit breaker",
+			"circuit_breaker_drawout",
+			shipped{enumeration.SwitchKey, "Turn off", "Turn on"},
+		),
 	)
+
+	DescribeTable(
+		"Should start and stop each agitator and mixer as a pump does",
+		func(name string) {
+			b := builtin(name)
+			Expect(b.States).To(HaveLen(1))
+			Expect(enumerationOf(b.States[0])).
+				To(HaveValue(Equal(enumeration.PumpKey)))
+			Expect(commandNames(b)).To(Equal([]string{"Stop", "Start"}))
+		},
+		Entry("pitched blade turbine", "agitator"),
+		Entry("propeller", "propeller_agitator"),
+		Entry("flat blade turbine", "flat_blade_agitator"),
+		Entry("paddle", "paddle_agitator"),
+		Entry("gate", "cross_beam_agitator"),
+		Entry("anchor", "anchor_agitator"),
+		Entry("helical ribbon", "helical_agitator"),
+		Entry("sawtooth disperser", "sawtooth_disperser"),
+		Entry("two impellers", "two_impeller_agitator"),
+		Entry("side entry", "side_entry_agitator"),
+		Entry("inline rotor stator", "rotary_mixer"),
+	)
+
+	Describe("ISO set", func() {
+		isoNames := lo.FilterMap(symbol.Builtins(), func(b symbol.Builtin, _ int) (
+			string,
+			bool,
+		) {
+			return b.Name, strings.HasPrefix(b.Name, "iso_")
+		})
+
+		It("Should ship the 79 symbols of the set under one prefix", func() {
+			Expect(isoNames).To(HaveLen(79))
+		})
+
+		It("Should keep the names of the ISO symbols that a release shipped", func() {
+			Expect(isoNames).To(ContainElements(
+				"iso_check_valve", "iso_cap", "iso_filter", "iso_burst_disc",
+			))
+		})
+
+		DescribeTable(
+			"Should open and close each ISO valve as a valve does",
+			func(name string, want shipped) {
+				b := builtin(name)
+				Expect(b.States).To(HaveLen(1))
+				Expect(
+					enumerationOf(b.States[0]),
+				).To(HaveValue(Equal(want.enumeration)))
+				Expect(commandNames(b)).
+					To(Equal([]string{want.deactivate, want.activate}))
+			},
+			Entry(
+				"generic",
+				"iso_valve",
+				shipped{enumeration.ValveKey, "Close", "Open"},
+			),
+			Entry(
+				"solenoid",
+				"iso_solenoid_valve",
+				shipped{enumeration.ValveKey, "Close", "Open"},
+			),
+			Entry(
+				"spring loaded relief",
+				"iso_spring_loaded_relief_valve",
+				shipped{enumeration.ValveKey, "Close", "Open"},
+			),
+			Entry(
+				"normally open solenoid",
+				"iso_normally_open_solenoid_valve",
+				shipped{enumeration.NormallyOpenValveKey, "Open", "Close"},
+			),
+			Entry("pump", "iso_pump", shipped{enumeration.PumpKey, "Stop", "Start"}),
+			Entry(
+				"agitator",
+				"iso_agitator",
+				shipped{enumeration.PumpKey, "Stop", "Start"},
+			),
+			Entry(
+				"thruster",
+				"iso_thruster",
+				shipped{enumeration.SwitchKey, "Turn off", "Turn on"},
+			),
+		)
+
+		DescribeTable("Should hold the level of each ISO vessel in one number state",
+			func(name string) {
+				b := builtin(name)
+				Expect(b.States).To(Equal([]symbol.State{{Variant: symbol.NumberState{
+					BaseState: symbol.BaseState{Key: "value", Name: "Value"},
+					Bounds:    spatial.ClosedBounds{Lower: 0, Upper: 100},
+				}}}))
+				Expect(b.Commands).To(BeEmpty())
+			},
+			Entry("tank", "iso_tank"),
+			Entry("cylinder", "iso_cylinder"),
+			Entry("horizontal cylinder", "iso_horizontal_cylinder"),
+		)
+
+		DescribeTable("Should ship the ISO symbols that show no state as static",
+			func(name string) {
+				b := builtin(name)
+				Expect(b.States).To(BeEmpty())
+				Expect(b.Commands).To(BeEmpty())
+			},
+			Entry("check valve", "iso_check_valve"),
+			Entry("regulator", "iso_regulator"),
+			Entry("flowmeter", "iso_flowmeter_general"),
+			Entry("heat exchanger", "iso_heat_exchanger_m"),
+			Entry("nozzle", "iso_nozzle"),
+			Entry("flame arrestor", "iso_flame_arrestor"),
+		)
+	})
 
 	It("Should give a static picture no state or command", func() {
 		b := builtin("t_junction")
@@ -403,6 +533,54 @@ var _ = Describe("Builtins", func() {
 		Entry("horn, on while it sounds", "horn"),
 	)
 
+	DescribeTable(
+		"Should ship each power device that reports with a switch state and no command",
+		func(name string) {
+			b := builtin(name)
+			Expect(b.States).To(HaveLen(1))
+			st, ok := b.States[0].Variant.(symbol.EnumerationState)
+			Expect(ok).To(BeTrue())
+			Expect(st.Key).To(Equal("active"))
+			Expect(enumerationOf(b.States[0])).
+				To(HaveValue(Equal(enumeration.SwitchKey)))
+			Expect(b.Commands).To(BeEmpty())
+		},
+		Entry("BMS, on while energized", "bms"),
+		Entry("battery cycler channel", "battery_cycler_channel"),
+		Entry("DC power supply", "dc_power_supply"),
+		Entry("electronic load", "electronic_load"),
+		Entry("inverter", "inverter"),
+		Entry("DC-DC converter", "dc_dc_converter"),
+		Entry("load bank", "load_bank"),
+		Entry("disconnect switch, on while closed", "disconnect_switch"),
+		Entry("fuse, on while blown", "fuse"),
+		Entry("UPS", "ups"),
+		Entry("drive", "drive"),
+		Entry("power meter", "power_meter"),
+		Entry("insulation monitor", "insulation_monitor"),
+	)
+
+	It("Should give a battery one number state that holds its charge", func() {
+		b := builtin("battery")
+		Expect(b.States).To(Equal([]symbol.State{{Variant: symbol.NumberState{
+			BaseState: symbol.BaseState{Key: "value", Name: "Value"},
+			Bounds:    spatial.ClosedBounds{Lower: 0, Upper: 100},
+		}}}))
+		Expect(b.Commands).To(BeEmpty())
+	})
+
+	DescribeTable("Should ship the power equipment that shows no state as static",
+		func(name string) {
+			b := builtin(name)
+			Expect(b.States).To(BeEmpty())
+			Expect(b.Commands).To(BeEmpty())
+		},
+		Entry("utility source", "utility_source"),
+		Entry("transformer", "transformer"),
+		Entry("bus", "bus"),
+		Entry("ground", "ground"),
+	)
+
 	It("Should give the beacon a light state and no command", func() {
 		b := builtin("beacon")
 		Expect(b.States).To(HaveLen(1))
@@ -429,5 +607,16 @@ var _ = Describe("Builtins", func() {
 		Expect(b.States).To(HaveLen(1))
 		Expect(enumerationOf(b.States[0])).To(HaveValue(Equal(enumeration.LightKey)))
 		Expect(b.Commands).To(BeEmpty())
+	})
+
+	It("Should ship each outline of a container as a built-in with no state", func() {
+		Expect(symbol.Outlines()).To(Equal([]string{
+			"outline_box", "outline_can", "outline_cabinet",
+		}))
+		for _, name := range symbol.Outlines() {
+			b := builtin(name)
+			Expect(b.States).To(BeEmpty())
+			Expect(b.Commands).To(BeEmpty())
+		}
 	})
 })

@@ -84,7 +84,6 @@ const READING = "pluto-cryogenic__reading";
 const n = (v: number): number => Math.round(v * 100) / 100;
 const xy = ([x, y]: Point): string => `${n(x)} ${n(y)}`;
 
-/** polyline is a path through pts. */
 const polyline = (pts: Point[]): string =>
   pts.map((p, i) => `${i === 0 ? "M" : "L"}${xy(p)}`).join("");
 
@@ -172,8 +171,6 @@ const clipped = ([x0, y0]: Point, [x1, y1]: Point, box: Sketch.Box): string => {
   if (t0 >= t1) return "";
   return `M${xy([x0 + dx * t0, y0 + dy * t0])}L${xy([x0 + dx * t1, y0 + dy * t1])}`;
 };
-
-// ---- Bodies
 
 /** Flange places a flange pair: the point of its seam, the side its pipe leaves a body
  * through, and the half width of its pipe. */
@@ -328,8 +325,6 @@ const shell = (d: string): string =>
 const FLANGE_REACH = FLANGED + Part.FLANGE / 2;
 /** BLIND_REACH is how far past its outline a blind nozzle reaches. */
 const BLIND_REACH = STUB + Part.FLANGE / 2;
-
-// ---- Vacuum
 
 /**
  * chamber draws a vacuum chamber that lies down on saddles, cut open: a dark inside
@@ -712,8 +707,6 @@ const bakeOut: LineKind = (a) => {
   };
 };
 
-// ---- Cryogenic
-
 /**
  * stage draws a temperature stage: the cold plate, the rods that it hangs from, and
  * the thermometer and the heater under it. The heater is lit while it heats.
@@ -1050,8 +1043,6 @@ const FIXED = {
 
 /** FixedKindName names a kind of body that keeps one size. */
 export type FixedKindName = keyof typeof FIXED;
-
-// ---- Specs
 
 /**
  * Behavior names what a part shows: a machine that runs, a part that takes power, a

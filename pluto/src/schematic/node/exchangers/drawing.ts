@@ -65,11 +65,9 @@ const n = (v: number): number => Math.round(v * 100) / 100;
 const xy = ([x, y]: Point): string => `${n(x)} ${n(y)}`;
 const Q = Math.PI / 2;
 
-/** polyline is a path through pts. */
 const polyline = (pts: Point[]): string =>
   pts.map((p, i) => `${i === 0 ? "M" : "L"}${xy(p)}`).join("");
 
-/** closed is the closed path through pts. */
 const closed = (pts: Point[]): string => (pts.length === 0 ? "" : `${polyline(pts)}Z`);
 
 /** F paints shapes in the steel in front. */
@@ -85,7 +83,6 @@ const walls = (
 ): string =>
   d === "" ? "" : Sketch.stroke(d, COLOR, w, { cap, className: WALL_CLASS, extra });
 
-/** ground fills d with the ground. */
 const ground = (d: string): string => (d === "" ? "" : Sketch.fill(d, GROUND));
 
 /** tint fills d in the node's color at opacity, as a medium fills what holds it. */
@@ -147,8 +144,6 @@ const surfaceOf = (y0: number, y1: number, level: number): number =>
 interface Exchanger extends Sketch.Sketch {
   handles: Sketch.Handle[];
 }
-
-// ---- Shell and tube
 
 /** SHELL is the size of a shell and tube exchanger: its length and its diameter. */
 const SHELL = { w: 240, h: 56 };
@@ -489,8 +484,6 @@ const kettle = (): Exchanger => {
   };
 };
 
-// ---- Plates
-
 /** PLATE is a plate pack's passage: its width and the gap between passages. */
 const PLATE = { w: 7, gap: 1.5 };
 const PITCH = PLATE.w + PLATE.gap;
@@ -592,8 +585,6 @@ const plateFin = (): Exchanger => {
   };
 };
 
-// ---- Spiral
-
 /** GAP is how far a line that passes under another stops short of each side of it. */
 const GAP = 3;
 /** TAPER is the length over which a passage widens to the width of its pipe. */
@@ -683,8 +674,6 @@ const spiral = (): Exchanger => {
     ],
   };
 };
-
-// ---- Coils and jackets
 
 /** Run is a stretch of a coil in front of its axis or behind it. */
 interface Run {
@@ -840,8 +829,6 @@ const pipeInPipe = (): Exchanger => {
   };
 };
 
-// ---- Air and ambient
-
 /**
  * airCooled draws an air cooled exchanger: finned tubes between two header boxes, with
  * a plenum and a fan seen from its side below them, which push air up through the
@@ -953,8 +940,6 @@ const vaporizer = (): Exchanger => {
   };
 };
 
-// ---- General
-
 /**
  * general draws the general exchanger, ISO's circle with the tube side as a zigzag: a
  * round shell full of the shell medium, with the tube medium passing through it. The
@@ -1022,8 +1007,6 @@ const KINDS = {
 
 /** KindName names a kind of heat exchanger. */
 export type KindName = keyof typeof KINDS;
-
-// ---- Specs
 
 /** Behavior names what an exchanger shows: a fan that runs, or nothing. */
 export type Behavior = "machine" | "still";

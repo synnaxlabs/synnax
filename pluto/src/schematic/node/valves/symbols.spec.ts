@@ -46,7 +46,6 @@ const SHIPPED: Record<string, Handles> = {
   },
   four_way_valve: { ...LINE, "3": "top", "4": "bottom" },
   gate_valve: LINE,
-  iso_check_valve: LINE,
   manual_valve: LINE,
   needle_valve: LINE,
   normally_open_solenoid_valve: COIL,

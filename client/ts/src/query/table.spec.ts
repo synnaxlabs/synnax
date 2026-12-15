@@ -3291,6 +3291,58 @@ describe("mirror", () => {
     expect(table.get("k1")).toEqual({ key: "k1", name: "a" });
   });
 
+  it("should not let an older fetch restore a key the stream deleted while absent", async () => {
+    const table = newTable();
+    await table.track(async (since) => {
+      table.mirrorDelete(["k1"]);
+      table.ingest([{ key: "k1", name: "a" }], { since });
+    });
+    expect(table.status("k1")).toBe("unknown");
+  });
+
+  it("should not let an older fetch restore a key deleted locally while absent", async () => {
+    const table = newTable();
+    await table.track(async (since) => {
+      table.delete("k1");
+      table.ingest("k1", { key: "k1", name: "a" }, { since });
+    });
+    expect(table.status("k1")).toBe("unknown");
+  });
+
+  it("should let a fetch ingest a key whose delete while absent rolled back", async () => {
+    const table = newTable();
+    await table.track(async (since) => {
+      const rollback = table.delete("k1");
+      rollback();
+      table.ingest([{ key: "k1", name: "a" }], { since });
+    });
+    expect(table.get("k1")).toEqual({ key: "k1", name: "a" });
+  });
+
+  it("should fetch again a key whose delete while absent rolled back", async () => {
+    const table = newTable();
+    await table.track(async (since) => {
+      const rollback = table.delete("k1");
+      table.ingest([{ key: "k1", name: "a" }], { since });
+      rollback();
+    });
+    await expect.poll(() => table.get("k1")).toEqual({ key: "k1", name: "a" });
+  });
+
+  it("should ingest a key deleted while absent in a fetch that starts after", async () => {
+    const table = newTable();
+    let ingested = false;
+    await table.track(async () => {
+      table.mirrorDelete(["k1"]);
+      await table.track(async (since) => {
+        table.ingest([{ key: "k1", name: "a" }], { since });
+        ingested = true;
+      });
+    });
+    expect(ingested).toBe(true);
+    expect(table.get("k1")).toEqual({ key: "k1", name: "a" });
+  });
+
   it("should skip a streamed set for a locally re-created key", () => {
     const table = newDeleted();
     table.set("k1", { key: "k1", name: "b" });
