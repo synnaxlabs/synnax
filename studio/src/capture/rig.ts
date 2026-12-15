@@ -234,9 +234,9 @@ const ANIMATION_STEPPER = `(() => {
 })();`;
 
 /**
- * The virtual clock's performance shim records no entries, so Monaco reads
- * `undefined` back from its own measures and throws inside a timer, killing
- * the tick. An empty result becomes one zero-length entry.
+ * The virtual clock's performance shim records no entries, so Monaco reads `undefined`
+ * back from its own measures and throws inside a timer, killing the tick. An empty
+ * result becomes one zero-length entry.
  */
 const PERFORMANCE_ENTRIES = `(() => {
   const base = performance.getEntriesByName.bind(performance);

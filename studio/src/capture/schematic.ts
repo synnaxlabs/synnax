@@ -84,10 +84,10 @@ export const selectToolbarTab = async (
 };
 
 /**
- * place adds the named symbol to the canvas and drags its body onto
- * `position`, returning the new symbol. The library drops every new symbol at
- * the canvas center, so each one is moved clear before the next is added. Runs as
- * recorded input; call it before recording to stage a shot.
+ * place adds the named symbol to the canvas and drags its body onto `position`,
+ * returning the new symbol. The library drops every new symbol at the canvas center, so
+ * each one is moved clear before the next is added. Runs as recorded input; call it
+ * before recording to stage a shot.
  */
 export const place = async (
   session: CaptureSession,
