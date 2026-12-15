@@ -8,6 +8,7 @@
 #  included in the file licenses/APL.txt.
 
 import copy
+import json
 import pickle
 from collections.abc import Callable
 from concurrent.futures import ProcessPoolExecutor
@@ -37,6 +38,16 @@ class TestDecode:
         exc = registry.decode(pld)
         assert isinstance(exc, freighter.Interrupted)
         assert str(exc) == "server stopped"
+
+    def test_request_too_large(self, registry: Registry) -> None:
+        """Should decode the RequestTooLarge payload that the TypeScript encoder
+        writes."""
+        data = json.dumps({"message": "m", "size": 4_194_305, "limit": 4_194_304})
+        pld = ExceptionPayload(type="freighter.request_too_large", data=data)
+        exc = registry.decode(pld)
+        assert isinstance(exc, freighter.RequestTooLarge)
+        assert str(exc) == "m"
+        assert (exc.size, exc.limit) == (4_194_305, 4_194_304)
 
     def test_unknown_type(self, registry: Registry) -> None:
         """Should decode an unknown freighter type into a generic Error."""
