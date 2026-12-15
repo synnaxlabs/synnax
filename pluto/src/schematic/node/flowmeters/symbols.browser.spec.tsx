@@ -12,23 +12,19 @@ import "@xyflow/react/dist/base.css";
 
 import { computed, renderThemed, resolve } from "@synnaxlabs/lyra/styletest";
 import { color } from "@synnaxlabs/x";
-import { type NodeTypes, ReactFlow, ReactFlowProvider } from "@xyflow/react";
 import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 
-import { CSS } from "@/css";
 import { Node } from "@/schematic/node";
+import { renderOnPipe } from "@/schematic/node/symboltest";
 import { createSynnaxWrapper } from "@/testutil";
 import { symbolNode } from "@/vis/symbolNode/aether";
 
-const NOOP = (): void => {};
 const SynnaxWrapper = createSynnaxWrapper({
   client: null,
   additionalRegistry: symbolNode.REGISTRY,
 });
 const MEDIUM = color.construct("#2bc46b");
-/** WALL is the width of a pipe's wall. */
-const WALL = 1.5;
 /** BEND is the radius of the bends of a Coriolis meter's tube, in units of its
  * drawing. */
 const BEND = 6;
@@ -145,68 +141,10 @@ describe("Flowmeters", () => {
   });
 
   describe("on a pipe", () => {
-    /** Renders the built-in on a pipe of outer width tube, and returns its node. */
-    const onPipe = async (
-      name: string,
-      tube: number,
-      scale?: number,
-    ): Promise<HTMLElement> => {
-      const SymbolNode = Node.REGISTRY.symbol.Node;
-      const config = Node.createConfig({
-        variant: "symbol",
-        spec: { type: "builtin", name },
-        scale,
-      });
-      const nodeTypes: NodeTypes = {
-        symbol: ({ id }) => (
-          <SymbolNode
-            nodeKey={id}
-            selected={false}
-            config={config}
-            onConfigChange={NOOP}
-          />
-        ),
-      };
-      const occupied = Node.Handle.occupiedOf([
-        {
-          key: "p",
-          source: { node: "s", param: "1" },
-          target: { node: "x", param: "1" },
-          tube: { width: tube, wall: WALL },
-        },
-      ]);
-      const { container } = await renderThemed(
-        <SynnaxWrapper>
-          <div style={{ width: 400, height: 400 }}>
-            <ReactFlowProvider>
-              <Node.Handle.OccupiedProvider value={occupied}>
-                <ReactFlow
-                  className={CSS.B("schematic")}
-                  nodes={[
-                    {
-                      id: "s",
-                      type: "symbol",
-                      position: { x: 100, y: 100 },
-                      data: {},
-                    },
-                  ]}
-                  nodeTypes={nodeTypes}
-                  defaultViewport={{ x: 0, y: 0, zoom: 1 }}
-                />
-              </Node.Handle.OccupiedProvider>
-            </ReactFlowProvider>
-          </div>
-        </SynnaxWrapper>,
-      );
-      return await vi.waitUntil(() =>
-        container.querySelector<HTMLElement>(".react-flow__node"),
-      );
-    };
-
     it("should grow with a wider pipe, and keep its box and its axis", async () => {
       const drawn: Array<{ width: number; axis: number; middle: number }> = [];
       for (const tube of [10, 20]) {
-        const node = await onPipe("flowmeter_general", tube);
+        const node = await renderOnPipe("flowmeter_general", tube);
         const frame = await vi.waitUntil(() =>
           node.querySelector<HTMLElement>(".pluto-custom-drawing__frame"),
         );
@@ -236,7 +174,7 @@ describe("Flowmeters", () => {
       [6, 10, 20].flatMap((tube) => [0.5, 0.8, 1, 2].map((scale) => [tube, scale])),
     )("a Coriolis meter on a pipe %d wide at scale %d", (tube, scale) => {
       it("should keep its measuring tube within the radius of its bends", async () => {
-        const node = await onPipe("flowmeter_coriolis", tube, scale);
+        const node = await renderOnPipe("flowmeter_coriolis", tube, scale);
         const path = await vi.waitUntil(() =>
           node.querySelector<SVGPathElement>(`path.pluto-meter__wall[d^="M-"]`),
         );

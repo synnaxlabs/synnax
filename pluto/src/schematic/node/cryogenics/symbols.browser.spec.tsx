@@ -12,23 +12,19 @@ import "@xyflow/react/dist/base.css";
 
 import { computed, renderThemed, resolve } from "@synnaxlabs/lyra/styletest";
 import { color } from "@synnaxlabs/x";
-import { type NodeTypes, ReactFlow, ReactFlowProvider } from "@xyflow/react";
 import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 
-import { CSS } from "@/css";
 import { Node } from "@/schematic/node";
+import { renderOnPipe } from "@/schematic/node/symboltest";
 import { createSynnaxWrapper } from "@/testutil";
 import { symbolNode } from "@/vis/symbolNode/aether";
 
-const NOOP = (): void => {};
 const SynnaxWrapper = createSynnaxWrapper({
   client: null,
   additionalRegistry: symbolNode.REGISTRY,
 });
 const MEDIUM = color.construct("#2bc46b");
-/** WALL is the width of a pipe's wall. */
-const WALL = 1.5;
 
 interface DrawnProps {
   name: string;
@@ -146,64 +142,10 @@ describe("Vacuum and cryogenics", () => {
   });
 
   describe("on a pipe", () => {
-    /** Renders the bake-out heater on a pipe of outer width tube, and returns its
-     * node. */
-    const onPipe = async (tube: number): Promise<HTMLElement> => {
-      const SymbolNode = Node.REGISTRY.symbol.Node;
-      const config = Node.createConfig({
-        variant: "symbol",
-        spec: { type: "builtin", name: "bake_out_heater" },
-      });
-      const nodeTypes: NodeTypes = {
-        symbol: ({ id }) => (
-          <SymbolNode
-            nodeKey={id}
-            selected={false}
-            config={config}
-            onConfigChange={NOOP}
-          />
-        ),
-      };
-      const occupied = Node.Handle.occupiedOf([
-        {
-          key: "p",
-          source: { node: "s", param: "1" },
-          target: { node: "x", param: "1" },
-          tube: { width: tube, wall: WALL },
-        },
-      ]);
-      const { container } = await renderThemed(
-        <SynnaxWrapper>
-          <div style={{ width: 400, height: 400 }}>
-            <ReactFlowProvider>
-              <Node.Handle.OccupiedProvider value={occupied}>
-                <ReactFlow
-                  className={CSS.B("schematic")}
-                  nodes={[
-                    {
-                      id: "s",
-                      type: "symbol",
-                      position: { x: 100, y: 100 },
-                      data: {},
-                    },
-                  ]}
-                  nodeTypes={nodeTypes}
-                  defaultViewport={{ x: 0, y: 0, zoom: 1 }}
-                />
-              </Node.Handle.OccupiedProvider>
-            </ReactFlowProvider>
-          </div>
-        </SynnaxWrapper>,
-      );
-      return await vi.waitUntil(() =>
-        container.querySelector<HTMLElement>(".react-flow__node"),
-      );
-    };
-
     it("should wrap its jacket around the width of its pipe", async () => {
       const heights: number[] = [];
       for (const tube of [6, 20]) {
-        const node = await onPipe(tube);
+        const node = await renderOnPipe("bake_out_heater", tube);
         const heater = await vi.waitUntil(() =>
           node.querySelector<SVGGraphicsElement>(".pluto-cryogenic__heater"),
         );
