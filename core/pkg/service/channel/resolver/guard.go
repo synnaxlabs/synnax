@@ -258,7 +258,7 @@ func (g *BareGuard) check(
 		}
 		e := &bareReadError{held: h, shown: shown}
 		if shown {
-			e.hint = g.root.PathHint(h.path)
+			e.hint = g.root.PathHint(ctx, h.path)
 		} else if e.topLevel, err = g.topLevel(ctx, h.name); err != nil {
 			return err
 		}

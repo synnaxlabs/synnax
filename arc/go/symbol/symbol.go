@@ -956,16 +956,28 @@ func (s *Symbol) readsPath(
 
 // PathHint returns the hint for the channel at the dotted name path when ReadsPath
 // rejects path at s. When the parser config of the root cannot lex a segment, it is the
-// hint of parser.UnreadableHint. Otherwise an imported module holds a member at path,
-// and the hint offers a rename of the first folder of path.
-func (s *Symbol) PathHint(path string) string {
+// hint of parser.UnreadableHint. Otherwise a variable or an imported module holds a
+// member at path, and the hint offers a rename of the variable or of the first folder.
+func (s *Symbol) PathHint(ctx context.Context, path string) string {
 	if hint, unreadable := parser.UnreadableHint(
 		path,
 		s.Root().parserConfig,
 	); unreadable {
 		return hint
 	}
-	folder, _, _ := strings.Cut(path, ".")
+	folder, tail, _ := strings.Cut(path, ".")
+	variable, member, err := s.copyVariable(
+		ctx,
+		parser.Name{Head: folder, Tail: tail},
+		resolveOpts{suppressUsage: true},
+	)
+	if err == nil && variable != nil && member != "" &&
+		variable.Target.bodyMember(member) != nil {
+		return fmt.Sprintf(
+			"a variable holds a member at the path. rename the variable %q",
+			strings.TrimSuffix(path, "."+member),
+		)
+	}
 	return fmt.Sprintf(
 		"an imported module holds a member at the path. rename the folder %q",
 		folder,
