@@ -768,15 +768,7 @@ func (r *recovery) rewriteLog() error {
 	if err != nil {
 		return err
 	}
-	// A power cut can tear each copy written since the last sync, so the copy at 0 is
-	// durable before the other copy is written.
-	_, err = f.WriteAt(r.logHeader.Encode(0), 0)
-	if err == nil {
-		err = f.Sync()
-	}
-	if err == nil {
-		_, err = f.WriteAt(r.logHeader.Encode(log.HeaderCopy), log.HeaderCopy)
-	}
+	err = r.writeHeaders(f)
 	if err == nil && len(r.last) > 0 && r.lastOff >= log.FramesStart {
 		_, err = f.WriteAt(r.last, r.lastOff)
 	}
@@ -784,6 +776,29 @@ func (r *recovery) rewriteLog() error {
 		err = f.Sync()
 	}
 	return errors.Join(err, f.Close())
+}
+
+// writeHeaders writes both header copies of the log of r.gen to f, and syncs the first
+// copy before it writes the second, which it does not sync. A power cut can tear each
+// copy written since the last sync, so a copy that fails its check goes first: a copy
+// that passes is never torn while it is the only one.
+func (r *recovery) writeHeaders(f xfs.File) error {
+	first, second := uint64(0), uint64(log.HeaderCopy)
+	b := make([]byte, log.HeaderSize)
+	if _, err := f.ReadAt(b, int64(second)); err != nil {
+		return err
+	}
+	if _, err := log.DecodeHeader(b, r.db, r.gen, second); err != nil {
+		first, second = second, first
+	}
+	if _, err := f.WriteAt(r.logHeader.Encode(first), int64(first)); err != nil {
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		return err
+	}
+	_, err := f.WriteAt(r.logHeader.Encode(second), int64(second))
+	return err
 }
 
 // restart writes and syncs a frame that holds one Restart at the block boundary after

@@ -465,7 +465,7 @@ var _ = Describe("Recovery of a root with a missing log", func() {
 	DescribeTable(
 		"Should open with no loss after a power cut stopped an open that wrote the "+
 			"headers of a log with no frame again",
-		func(ctx SpecContext, passed, torn, kept int) {
+		func(ctx SpecContext, passed, torn, kept int, change func()) {
 			commitTo(ctx, 2)
 			// A stop after the switch and the prepare of log 3, before head 2, leaves
 			// log 2 with its headers and no frame.
@@ -477,6 +477,7 @@ var _ = Describe("Recovery of a root with a missing log", func() {
 			)
 			Expect(MustSucceed(xfs.ReadFile(fs, log.Name(3)))).
 				To(Equal(make([]byte, minLogFileSize)))
+			change()
 			disk, image := fs, xfs.NewMem()
 			Expect(xfs.CopyDir(disk, image, "")).To(Succeed())
 			fs = image
@@ -498,8 +499,15 @@ var _ = Describe("Recovery of a root with a missing log", func() {
 			Expect(b[kept : kept+log.HeaderSize]).ToNot(Equal(zeros))
 			Expect(count(ctx)).To(Equal(want))
 		},
-		Entry("at the sync of the copy at 0", 0, 0, log.HeaderCopy),
-		Entry("at the sync of the second copy", 1, log.HeaderCopy, 0),
+		Entry("at the sync of the copy at 0", 0, 0, log.HeaderCopy, func() {}),
+		Entry("at the sync of the second copy", 1, log.HeaderCopy, 0, func() {}),
+		Entry(
+			"at the first sync, of the second copy, which failed its check",
+			0,
+			log.HeaderCopy,
+			0,
+			func() { write(log.Name(2), log.HeaderCopy, make([]byte, log.HeaderSize)) },
+		),
 	)
 
 	It("Should write no frame of the log before into a newest log with no frame "+
