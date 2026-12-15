@@ -7,12 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { record, state } from "@synnaxlabs/x";
+import { filter, type record, type state } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import type { query } from "@/query";
 import type { status } from "@/status";
-import { checkForMultipleOrNoResults, requestInputZ } from "@/util/retrieve";
+import { checkForMultipleOrNoResults } from "@/util/retrieve";
 
 /** SingleStatusParams queries one resource by key, with or without its status. */
 export type SingleStatusParams<K extends record.Key> = {
@@ -35,19 +35,17 @@ const normalizeSingle = <K extends record.Key>({
 
 export interface StatusRetrieveSchemasConfig<
   K extends z.ZodType<record.Key, record.Key>,
-  Shape extends z.ZodRawShape & { where: z.ZodType },
+  RequestOut,
+  RequestIn,
   FilterOut,
   FilterIn,
 > {
   /** key is the schema of the resource key. */
   key: K;
   /** request is the schema of a retrieve request with a where. */
-  request: z.ZodObject<Shape>;
-  /**
-   * filter builds the schema of the filter fields that a request may hold at its top
-   * from the members of request but where.
-   */
-  filter: (options: Omit<Shape, "where">) => z.ZodType<FilterOut, FilterIn>;
+  request: z.ZodType<RequestOut, RequestIn>;
+  /** filter is the schema of the filter fields that a request may hold at its top. */
+  filter: z.ZodType<FilterOut, FilterIn>;
 }
 
 /**
@@ -58,13 +56,14 @@ export interface StatusRetrieveSchemasConfig<
  */
 export const createStatusRetrieveSchemas = <
   K extends z.ZodType<record.Key, record.Key>,
-  Shape extends z.ZodRawShape & { where: z.ZodType },
+  RequestOut,
+  RequestIn,
   FilterOut,
   FilterIn,
 >(
-  cfg: StatusRetrieveSchemasConfig<K, Shape, FilterOut, FilterIn>,
+  cfg: StatusRetrieveSchemasConfig<K, RequestOut, RequestIn, FilterOut, FilterIn>,
 ) => {
-  const requestParamsZ = requestInputZ(cfg.request, cfg.filter);
+  const requestParamsZ = filter.requestInputZ(cfg.request, cfg.filter);
   // Zod cannot resolve the output of a shape whose key schema is generic.
   const singleZ = z.strictObject({
     key: cfg.key,

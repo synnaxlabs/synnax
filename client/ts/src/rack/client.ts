@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { UnaryClient } from "@synnaxlabs/freighter";
-import { array, deep } from "@synnaxlabs/x";
+import { array, deep, filter } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import type { role } from "@/access/role";
@@ -55,7 +55,10 @@ import { util } from "@/util";
 export const ACTION_CHANNEL_NAME = "sy_rack_action_set";
 export const DELETE_CHANNEL_NAME = "sy_rack_delete";
 
-const retrieveMultiParamsZ = util.requestInputZ(retrieveRequestZ, retrieveInputZ);
+const retrieveMultiParamsZ = filter.requestInputZ(
+  retrieveRequestZ,
+  retrieveInputZ(retrieveRequestZ.omit({ where: true }).shape),
+);
 export const rackZ = payloadZ;
 
 const singleRetrieveParamsZ = z.union([

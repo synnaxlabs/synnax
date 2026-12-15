@@ -43,7 +43,11 @@ export const DELETE_CHANNEL_NAME = "sy_can_bus_delete";
 
 type Stored = Omit<Bus, "status">;
 
-const schemas = statused.createSchemas(keyZ, retrieveRequestZ, retrieveInputZ);
+const schemas = statused.createSchemas(
+  keyZ,
+  retrieveRequestZ,
+  retrieveInputZ(retrieveRequestZ.omit({ where: true }).shape),
+);
 
 export type RetrieveSingleParams = util.SingleStatusParams<Key>;
 
@@ -77,6 +81,7 @@ export class Client extends statused.Client<
       statusZ,
       retrieveResponseZ,
       resourceID,
+      strip: ({ status: _, ...bus }: Bus): Stored => bus,
       request: {
         list: { cursor, compare: compareCursors },
         matches: (d, req) => matches(d, req.where),

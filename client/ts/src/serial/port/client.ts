@@ -44,7 +44,11 @@ export const DELETE_CHANNEL_NAME = "sy_serial_port_delete";
 
 type Stored = Omit<Port, "status">;
 
-const schemas = statused.createSchemas(keyZ, retrieveRequestZ, retrieveInputZ);
+const schemas = statused.createSchemas(
+  keyZ,
+  retrieveRequestZ,
+  retrieveInputZ(retrieveRequestZ.omit({ where: true }).shape),
+);
 
 export type RetrieveSingleParams = util.SingleStatusParams<Key>;
 
@@ -86,6 +90,7 @@ export class Client extends statused.Client<
       statusZ,
       retrieveResponseZ,
       resourceID,
+      strip: ({ status: _, ...port }: Port): Stored => port,
       request: {
         list: { cursor, compare: compareCursors },
         matches: (d, req) => matches(group.MEMBER_LINES, d, req.where),

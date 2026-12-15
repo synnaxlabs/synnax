@@ -61,19 +61,3 @@ export const singleQueryError = (
     { cause },
   );
 };
-
-/**
- * @returns the schema of {@link filter.requestInputZ} for request, with the filter
- * fields that fields builds from the members of request but where.
- */
-export const requestInputZ = <
-  Shape extends z.ZodRawShape & { where: z.ZodType },
-  FieldsOut,
-  FieldsIn,
->(
-  request: z.ZodObject<Shape>,
-  fields: (options: Omit<Shape, "where">) => z.ZodType<FieldsOut, FieldsIn>,
-) => {
-  const { where: _, ...options } = request.shape;
-  return filter.requestInputZ(request, fields(options));
-};
