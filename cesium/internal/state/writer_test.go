@@ -263,11 +263,11 @@ var _ = Describe("Writer", func() {
 			ext(at + 1)
 			add(at - 5)
 			ext(at - 4)
-			add(gap)
 			if i%4 == 0 {
 				seal()
 				ext(at - 3)
 			}
+			add(gap)
 		}
 		close(done)
 		Eventually(reads).Should(Receive(BeNumerically(">", 1)))
