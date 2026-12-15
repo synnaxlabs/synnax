@@ -132,35 +132,6 @@ const casingFill = (d: string): string =>
 const burning = (d: string, opacity: number = HOT): string =>
   Sketch.fill(d, FLAME, FIRE, ` fill-opacity="${opacity}"`);
 
-/** member is a straight bar of width w from one point to another, lit on its upper
- * left edge. */
-const member = (
-  x1: number,
-  y1: number,
-  x2: number,
-  y2: number,
-  w: number,
-): Sketch.Shape => {
-  const len = Math.hypot(x2 - x1, y2 - y1);
-  let [nx, ny] = [-(y2 - y1) / len, (x2 - x1) / len];
-  if (nx > 0 || (nx === 0 && ny > 0)) [nx, ny] = [-nx, -ny];
-  const [ox, oy] = [(nx * w) / 2, (ny * w) / 2];
-  const [tx, ty] = [(x2 - x1) / len, (y2 - y1) / len];
-  const k = w / 2 - 0.6;
-  return {
-    d: polyline([
-      [x1 + ox, y1 + oy],
-      [x2 + ox, y2 + oy],
-      [x2 - ox, y2 - oy],
-      [x1 - ox, y1 - oy],
-    ]).concat("Z"),
-    lit: polyline([
-      [x1 + nx * k + tx * 0.6, y1 + ny * k + ty * 0.6],
-      [x2 + nx * k - tx * 0.6, y2 + ny * k - ty * 0.6],
-    ]),
-  };
-};
-
 /** F paints shapes in the steel in front. */
 const F = (...shapes: Sketch.Shape[]): string => Sketch.paint(Sketch.STEEL, ...shapes);
 
@@ -1300,7 +1271,7 @@ const dyno = (): Sketch.Sketch => {
         Sketch.plate(-39, -R - 9, 22, 9, 1.5),
         Sketch.plate(-31, -R - 13, 6, 4.5, 1),
         Sketch.plate(-5, R - 2, 12, 6, 1.5),
-        member(1, R + 4, 1, R + 8, 3),
+        Sketch.member(1, R + 4, 1, R + 8, 3),
         Sketch.plate(-5, R + 8, 12, 6, 2),
       ) +
       Sketch.stroke(
@@ -1397,7 +1368,10 @@ const fan: LineKind = (a) => {
     shapes:
       Sketch.fill(inside, GROUND) +
       casingFill(inside) +
-      F(member(-8, -5, -8, -Rc + 0.8, 2.4), member(-8, 5, -8, Rc - 0.8, 2.4)) +
+      F(
+        Sketch.member(-8, -5, -8, -Rc + 0.8, 2.4),
+        Sketch.member(-8, 5, -8, Rc - 0.8, 2.4),
+      ) +
       F({ d: capsule(-7, 0, 20, 12, 6), lit: "M-11 -5.4H-3" }) +
       blades(8, 0, 8, { upright: true }) +
       F(Sketch.plate(5.5, -3.5, 5, 7, 2)) +

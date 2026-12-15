@@ -269,13 +269,14 @@ var _ = Describe("Migrate", func() {
 			Expect(pebblekv.Migrate(tempDir, alamos.Instrumentation{})).
 				To(MatchError(ContainSubstring("could not open manifest file")))
 			Expect(os.WriteFile(marker, nil, 0o600)).To(Succeed())
-			migrated := MustOpen(pebble.Open(tempDir, &pebble.Options{
+			migrated := MustSucceed(pebble.Open(tempDir, &pebble.Options{
 				FormatMajorVersion: pebble.FormatNewest,
 				Logger:             pebblekv.NewNoopLogger(),
 			}))
 			value, closer := MustSucceed2(migrated.Get([]byte("key")))
 			Expect(string(value)).To(Equal("value"))
 			Expect(closer.Close()).To(Succeed())
+			Expect(migrated.Close()).To(Succeed())
 		})
 
 		It("Should refuse a database in a format newer than this Pebble, and keep its "+

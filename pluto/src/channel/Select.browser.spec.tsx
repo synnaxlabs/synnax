@@ -308,7 +308,7 @@ describe("Channel select", () => {
     };
     const isNumeric = (ch: channel.Channel): boolean => !ch.dataType.isVariable;
     // Like the Sift selects, the select hides calculated channels.
-    const isStored = (ch: channel.Channel): boolean => !ch.isCalculated;
+    const isStored = (ch: channel.Channel): boolean => !ch.calculated;
 
     // The client checks a list query from its cache once it holds the keys of the
     // built-in channels, which it reads after it connects.

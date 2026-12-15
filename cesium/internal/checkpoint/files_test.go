@@ -118,26 +118,20 @@ var _ = Describe("Files", func() {
 				})
 			})
 
-			Describe("RewriteSector", func() {
-				It("Should write the header sector back in place and sync the head",
-					func() {
-						Expect(
-							checkpoint.Write(fs, db, generation, sample(2)),
-						).To(Succeed())
-						b := fileBytes(fs, name)
-						writes := len(fs.Ops())
-						Expect(checkpoint.RewriteSector(fs, generation)).To(Succeed())
-						Expect(fs.Ops()[writes:]).To(HaveExactElements(
-							"write "+name+" 0 512",
-							"sync "+name,
-						))
-						Expect(fileBytes(fs, name)).To(Equal(b))
-						_, s := MustSucceed2(checkpoint.Read(fs, generation))
-						Expect(s.Channels).To(HaveLen(3))
-					})
+			Describe("Sync", func() {
+				It("Should sync the head and write nothing to it", func() {
+					Expect(
+						checkpoint.Write(fs, db, generation, sample(2)),
+					).To(Succeed())
+					b := fileBytes(fs, name)
+					ops := len(fs.Ops())
+					Expect(checkpoint.Sync(fs, generation)).To(Succeed())
+					Expect(fs.Ops()[ops:]).To(HaveExactElements("sync " + name))
+					Expect(fileBytes(fs, name)).To(Equal(b))
+				})
 
 				It("Should return the open error of a missing head", func() {
-					Expect(checkpoint.RewriteSector(fs, generation)).
+					Expect(checkpoint.Sync(fs, generation)).
 						To(MatchError(os.ErrNotExist))
 				})
 			})

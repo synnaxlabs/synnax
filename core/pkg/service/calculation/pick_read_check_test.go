@@ -29,7 +29,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/control"
@@ -100,19 +99,8 @@ var _ = Describe("Pick read failure checks", func() {
 		StartRun(store.Run)
 		node = disttestutil.NewNode(ctx, distribution.LayerConfig{Storage: store})
 		statuses := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: node.DB}))
-		groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{
-			DB:        node.DB,
-			NameRules: channeltestutil.NameRules(),
-		}))
-		channels = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
-			Channel: node.Channel,
-			TS:      node.Storage.TS,
-			Framer:  node.Framer,
-			DB:      node.DB,
-			HostKey: node.Identity.HostKey,
-			Status:  statuses,
-			Group:   groups,
-		}))
+		groups := channeltestutil.OpenGroups(ctx, node.DB)
+		channels = channeltestutil.OpenService(ctx, node, statuses, groups)
 	})
 	JustBeforeEach(func(ctx SpecContext) {
 		core, observed := observer.New(zapcore.WarnLevel)

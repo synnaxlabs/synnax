@@ -117,9 +117,9 @@ type InstrumentationMeta struct {
 	// Key identifies this instrumentation. It must be unique among the children of its
 	// parent, as a file name is in a directory.
 	Key string
-	// Path is a keychain representing the parents of this instrumentation. For
-	// example, an instrumentation created from 'distribution' with a key of
-	// 'storage' would have a path of 'distribution.storage'.
+	// Path is a keychain representing the parents of this instrumentation. For example,
+	// an instrumentation created from 'distribution' with a key of 'storage' would have
+	// a path of 'distribution.storage'.
 	Path string
 	// ServiceName is the name of the service that this instrumentation belongs to,
 	// and is typically identified by the host-name or container-name.

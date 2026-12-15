@@ -302,14 +302,14 @@ class Tree:
         self.page.locator(f"div[id^='{prefix}']").first.wait_for(
             state="visible", timeout=5000
         )
-        # The tree is windowed, so the node must be swept into the DOM before
-        # it can be expanded.
+        # The tree is windowed, so the node must be swept into the DOM before it can be
+        # expanded.
         item = self.wait_for_name(prefix, name)
         item.scroll_into_view_if_needed()
-        # An expanded node's caret carries lyra--location-bottom (caret down);
-        # collapsed is lyra--location-right. The drawer remounts the tree each
-        # time it is reopened, so an expand click issued before the freshly
-        # mounted tree settles is silently dropped; retry until the caret flips.
+        # An expanded node's caret carries lyra--location-bottom (caret down); collapsed
+        # is lyra--location-right. The drawer remounts the tree each time it is
+        # reopened, so an expand click issued before the freshly mounted tree settles is
+        # silently dropped; retry until the caret flips.
         caret = item.locator(".lyra--location-bottom")
         for _ in range(4):
             try:
@@ -404,8 +404,8 @@ class Tree:
             item.click(modifiers=["ControlOrMeta"])
         last_item = items[-1]
         self.ctx_menu.action(last_item, "Group selection")
-        # "Group selection" creates a group but doesn't enter name edit mode.
-        # The newly created group gets the "selected" class.
+        # "Group selection" creates a group but doesn't enter name edit mode. The newly
+        # created group gets the "selected" class.
         new_group = self.page.locator("div.lyra--selected[id^='group:']").first
         new_group.wait_for(state="visible", timeout=5000)
         key = self.key_of(new_group)
