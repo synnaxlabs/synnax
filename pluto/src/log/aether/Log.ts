@@ -832,6 +832,9 @@ export class Log
     view.offset = Math.max(topOf(lines).offset, lo);
     view.tail = 0;
     if (!reached && waiting) return;
+    // Newer pages can still reach a time past the newest entry.
+    const newest = entries[entries.length - 1].timestamp.valueOf();
+    if (time > newest && wrapped.live === false) return;
     this.seeking = null;
     // A view that lands on the newest entry starts there, as a pause does.
     rebase(view);

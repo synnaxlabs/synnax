@@ -1247,11 +1247,18 @@ describe("log/aether/Log", () => {
       }));
       source.setEntries([...older, ...held.slice(0, 50)]);
       source.exhausted = true;
+      source.live = false;
+      const calls = source.loadNewerCalls;
       source.notify();
       leaf.render();
       expect(leaf.state.jumpStatus).toBe("none");
-      expect(rowEntries(leaf)).toContain(1_049);
       expect(rowEntries(leaf)).not.toContain(0);
+      expect(source.loadNewerCalls).toBeGreaterThan(calls);
+      // The newer reads bring back the line the jump left from.
+      source.setEntries(held);
+      source.notify();
+      leaf.render();
+      expect(rowEntries(leaf)).toContain(999);
     });
 
     it("should end a jump that reads when the user scrolls", () => {
