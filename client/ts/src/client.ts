@@ -33,6 +33,7 @@ import { access } from "@/access";
 import { arc } from "@/arc";
 import { auth } from "@/auth";
 import { batch } from "@/batch";
+import { calculation } from "@/calculation";
 import { can } from "@/can";
 import { certificate } from "@/certificate";
 import { channel } from "@/channel";
@@ -293,7 +294,7 @@ const RESOURCE_CHANNELS: Record<resource.Type, resource.Channels | null> = {
     arc.directory.DELETE_CHANNEL_NAME,
   ),
   builtin: null,
-  calculation: null,
+  calculation: changes(calculation.SET_CHANNEL_NAME, calculation.DELETE_CHANNEL_NAME),
   can_bus: changes(can.bus.SET_CHANNEL_NAME, can.bus.DELETE_CHANNEL_NAME),
   certificate: changes(
     certificate.ACTION_CHANNEL_NAME,
@@ -389,6 +390,7 @@ export default class Synnax extends framer.Client {
   readonly params: ClientParams;
   readonly ranges: ranger.Client;
   readonly channels: channel.Client;
+  readonly calculations: calculation.Client;
   readonly auth: auth.Client;
   readonly users: user.Client;
   readonly access: access.Client;
@@ -627,10 +629,6 @@ export default class Synnax extends framer.Client {
     const unary = this.transport.unary;
     this.batch = new batch.Client(unary);
     this.resources = new resource.Client({ unary, cache, channels: RESOURCE_CHANNELS });
-    this.impact = new impact.Client({
-      unary,
-      unaryNoRetry: this.transport.unaryNoRetry,
-    });
     this.license = new license.Client({ unary, connection: this.conn, cache });
     this.labels = new label.Client({ unary, cache });
     this.colors = new color.Client({ unary, cache });
@@ -649,9 +647,6 @@ export default class Synnax extends framer.Client {
       setGroup: {
         channel: (keys, to) => this.channels.setGroupRequest(keys.map(Number), to),
         color: (keys, to) => this.colors.setGroupRequest(keys, to),
-        device: () => {
-          throw new Error("a legacy device cannot move");
-        },
         ethercat_master: (keys, to) => this.ethercat.masters.setGroupRequest(keys, to),
         http_server: (keys, to) => this.http.servers.setGroupRequest(keys, to),
         kafka_cluster: (keys, to) => this.kafka.clusters.setGroupRequest(keys, to),
@@ -683,10 +678,15 @@ export default class Synnax extends framer.Client {
       framer: this,
       unary,
       writer: chCreator,
-      statuses: this.statuses,
       cache,
       batch: this.batch,
       groups: this.groups,
+    });
+    this.calculations = new calculation.Client({
+      unary,
+      cache,
+      statuses: this.statuses,
+      channels: this.channels,
     });
     this.control = new control.Client({ unary, cache });
     this.users = new user.Client({
@@ -712,6 +712,11 @@ export default class Synnax extends framer.Client {
       framer: this,
       cache,
       statuses: this.statuses,
+    });
+    this.impact = new impact.Client({
+      unary,
+      unaryNoRetry: this.transport.unaryNoRetry,
+      cached: { channels: this.channels, groups: this.groups, tasks: this.tasks },
     });
     this.racks = new rack.Client({
       unary,

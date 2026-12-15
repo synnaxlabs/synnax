@@ -7,7 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { connection, Synnax, type SynnaxParams } from "@synnaxlabs/client";
+import {
+  connection,
+  MissingCredentialsError,
+  Synnax,
+  type SynnaxParams,
+} from "@synnaxlabs/client";
 import { context } from "@synnaxlabs/lyra/context";
 import { useCombinedStateAndRef, useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { useMemoDeepEqual } from "@synnaxlabs/lyra/memo";
@@ -55,8 +60,16 @@ export const use = (): Synnax | null => useClientContext();
 
 export const useConnectionStatus = (): connection.Status => useStatusContext();
 
+export interface ConnParams extends SynnaxParams {
+  /**
+   * When a login last opened a session. A new value replaces the client, because a
+   * session cookie changes hands without changing any other parameter.
+   */
+  lastLogin?: number;
+}
+
 export interface ProviderProps extends PropsWithChildren {
-  connParams?: SynnaxParams;
+  connParams?: ConnParams;
 }
 
 export const CLOCK_SKEW_EXCEEDED = "clockSkewExceeded";
@@ -103,6 +116,11 @@ const addClockSkewStatus = (
 
 const reasonOf = (status: connection.Status): connection.Reason | undefined =>
   status.variant === "error" ? status.details.reason : undefined;
+
+// A client with nothing to log in with, such as a first visit with no session cookie,
+// is logged out. The login surface shows that state, so it is not a failure to report.
+const loggedOut = (status: connection.Status): boolean =>
+  reasonOf(status) === "auth" && MissingCredentialsError.matches(status.details.error);
 
 interface TestProviderProps extends PropsWithChildren {
   client: Synnax | null;
@@ -151,7 +169,15 @@ export const Provider = ({
   let workerParams: SynnaxParams | null = null;
   if (current && token != null) {
     const shared = {
-      ...record.omit(connParams, "username", "password", "oidc", "token", "secure"),
+      ...record.omit(
+        connParams,
+        "username",
+        "password",
+        "oidc",
+        "token",
+        "secure",
+        "lastLogin",
+      ),
       // resolved, so the worker joins over the same TLS choice as the page client
       insecure: pageClient.params.insecure,
     };
@@ -177,7 +203,20 @@ export const Provider = ({
       prev.variant !== connStatus.variant ||
       prev.message !== connStatus.message ||
       reasonOf(prev) !== reasonOf(connStatus);
-    if (changed && (connStatus.variant !== "success" || failureShownRef.current)) {
+    if (changed && loggedOut(connStatus)) {
+      // the Core answered, so a failure on screen gives way to the login surface
+      if (failureShownRef.current)
+        addStatus({
+          key: connStatus.key,
+          name: connStatus.name,
+          variant: "success",
+          message: "Connected",
+        });
+      failureShownRef.current = false;
+    } else if (
+      changed &&
+      (connStatus.variant !== "success" || failureShownRef.current)
+    ) {
       addStatus(connStatus);
       failureShownRef.current = connStatus.variant !== "success";
     }

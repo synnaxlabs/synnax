@@ -38,6 +38,12 @@ var _ = Describe("Translator", func() {
 		translated := MustSucceed(pb.RackToPB(r))
 		Expect(pb.RackFromPB(translated)).To(Equal(r))
 	})
+	It("Should drop an integration that this Core does not know", func() {
+		r := MustSucceed(
+			pb.RackFromPB(&pb.Rack{Integrations: []string{"ni", "future"}}),
+		)
+		Expect(r.Integrations).To(Equal([]rack.Integration{rack.IntegrationNI}))
+	})
 	It("Should leave the role out, as the Core assigns it", func() {
 		r := rack.Rack{Key: rack.NewKey(1, 2), Name: "Rack", Role: uuid.New()}
 		translated := MustSucceed(pb.RackToPB(r))

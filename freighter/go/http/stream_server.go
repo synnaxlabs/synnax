@@ -277,7 +277,7 @@ func parseKeepAlive(params freighter.Params) (time.Duration, error) {
 	}
 	str, isString := raw.(string)
 	ns, err := strconv.ParseInt(str, 10, 64)
-	v := validate.New("stream")
+	v := validate.New()
 	if v.Ternary(
 		keepAliveParam,
 		!isString || err != nil,

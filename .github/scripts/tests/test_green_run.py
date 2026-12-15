@@ -36,7 +36,7 @@ Run = dict[str, Any]
 
 # Serves the two listings from the state file, paged as the API pages them. A fault
 # whose text is in the request fails that request while its count lasts.
-GH = """#!/usr/bin/env python3
+GH = """#!/usr/bin/env -S python3 -I -S
 import json
 import os
 import sys

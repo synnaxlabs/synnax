@@ -217,11 +217,13 @@ a custom symbol, so deleting that symbol is refused while a container uses it. T
 outlines join the Core's built-in list. The Core checks an outline's name and turns an
 imported outline that it does not have into `missing`, as it does for a symbol node's
 `spec` (`core/pkg/service/schematic`, `binding.go` and `imex.go`). The wall kind sets
-the mark where a line crosses it: a port or feedthrough, a gland, nothing, or a flag.
-Crossings are computed, as in §4.1. `theme { role }` paints by the guide's gray roles
-(Ground, Box, Wall, Quiet, Line, Rest, Text, Key), so a custom outline follows the
-theme. `box` stays a shape and gains "Convert to container". Three examples (a dilution
-refrigerator, an engine stand, and a vehicle) ship as schematics a customer copies.
+the mark where a line crosses it: a port or feedthrough, a gland, or nothing. A scope
+draws no mark until lines carry a flow direction (§4.8), because its flag points along
+the flow; SY-7706 adds the flag after phases 33 and 34. Crossings are computed, as in
+§4.1. `theme { role }` paints by the guide's gray roles (Ground, Box, Wall, Quiet, Line,
+Rest, Text, Key), so a custom outline follows the theme. `box` stays a shape and gains
+"Convert to container". Three examples (a dilution refrigerator, an engine stand, and a
+vehicle) ship as schematics a customer copies.
 
 ### 4.7 Values and states
 

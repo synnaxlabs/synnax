@@ -19,6 +19,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/samber/lo"
@@ -40,6 +41,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/fault"
 	"github.com/synnaxlabs/synnax/pkg/service/idempotency"
 	"github.com/synnaxlabs/synnax/pkg/service/license"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/synnax/pkg/transport"
@@ -125,7 +127,7 @@ func DriverTrustAnchors(insecure bool, lc cert.LoaderConfig) ([]byte, error) {
 }
 
 func (c CoreConfig) Validate() error {
-	v := validate.New("core.config")
+	v := validate.New()
 	v.NotNil("insecure", c.insecure)
 	v.NotNil("fips", c.fips)
 	v.Ternaryf(
@@ -175,9 +177,33 @@ func (c CoreConfig) Validate() error {
 		len(c.enabledIntegrations) > 0 && len(c.disabledIntegrations) > 0,
 		"cannot be used with disable_integrations",
 	)
+	checkIntegrations(v, "enable_integrations", c.enabledIntegrations)
+	checkIntegrations(v, "disable_integrations", c.disabledIntegrations)
 	v.NotNil("validate_channel_names", c.validateChannelNames)
 	v.Exec(c.certFactoryConfig.Validate)
 	return v.Error()
+}
+
+// integrationNames lists every rack integration.
+func integrationNames() string {
+	return strings.Join(lo.Map(
+		rack.IntegrationValues(),
+		func(i rack.Integration, _ int) string { return string(i) },
+	), ", ")
+}
+
+// checkIntegrations refuses each value of field that names no rack integration. The
+// embedded Driver leaves out an integration that it does not run on this platform.
+func checkIntegrations(v *validate.Validator, field string, values []string) {
+	for _, i := range values {
+		v.Ternaryf(
+			field,
+			!rack.Integration(i).IsValid(),
+			"unknown integration %q, must be one of %s",
+			i,
+			integrationNames(),
+		)
+	}
 }
 
 func (c CoreConfig) Override(other CoreConfig) CoreConfig {
@@ -594,10 +620,10 @@ func BootupCore(
 			Enabled:  new(!*cfg.noDriver),
 			Insecure: cfg.insecure,
 			License:  serviceLayer.License,
-			Integrations: parseIntegrations(
-				cfg.enabledIntegrations,
-				cfg.disabledIntegrations,
-			),
+
+			EnabledIntegrations:  cfg.enabledIntegrations,
+			DisabledIntegrations: cfg.disabledIntegrations,
+
 			Instrumentation:     cfg.Child("driver"),
 			Address:             advertised,
 			RackKey:             serviceLayer.Rack.EmbeddedKey,
@@ -668,13 +694,4 @@ func openWorkDir(cacheDir string) (string, io.Closer, error) {
 		return "", nil, err
 	}
 	return dir, xio.CloserFunc(func() error { return os.RemoveAll(dir) }), nil
-}
-
-func parseIntegrations(enabled, disabled []string) []string {
-	if len(enabled) > 0 {
-		return lo.Uniq(enabled)
-	}
-	return lo.Filter(driver.AllIntegrations, func(integration string, _ int) bool {
-		return !lo.Contains(disabled, integration)
-	})
 }

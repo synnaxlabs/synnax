@@ -11,7 +11,7 @@ import "@/schematic/Schematic.css";
 import "@xyflow/react/dist/base.css";
 
 import { Haul } from "@synnaxlabs/lyra/haul";
-import { renderThemed } from "@synnaxlabs/lyra/styletest";
+import { computed, renderThemed } from "@synnaxlabs/lyra/styletest";
 import { type location, xy } from "@synnaxlabs/x";
 import {
   type Edge,
@@ -150,6 +150,7 @@ const LINE_PORTS: Array<[name: string, handle: string]> = [
 
 /** STEM_PORTS are valves and the keys of their ports on top of the stem. */
 const STEM_PORTS: Array<[name: string, handle: string]> = [
+  ["globe_valve_piston", "4"],
   ["regulator", "3"],
   ["regulator_manual", "1"],
   ["solenoid_valve", "4"],
@@ -554,5 +555,51 @@ describe("Valve symbols", () => {
         }
       });
     });
+  });
+});
+
+interface PistonProps {
+  open?: number;
+}
+
+/** Piston draws a globe valve with a piston actuator at the state open, or with no
+ * state when open is absent. */
+const Piston = ({ open }: PistonProps): ReactElement => {
+  const spec = Node.BUILTINS.get("globe_valve_piston");
+  if (spec == null) throw new Error("expected the piston valve");
+  const value = new Map(open == null ? [] : [["active", open]]);
+  const paints = Node.Custom.usePaints(spec, value, { builtin: true });
+  return (
+    <Node.Primitive.Div>
+      <Node.Custom.Drawing spec={spec} builtin paints={paints} />
+    </Node.Primitive.Div>
+  );
+};
+
+describe("Piston actuator", () => {
+  const head = async (open?: number): Promise<number> => {
+    const { container } = await renderThemed(
+      <SynnaxWrapper>
+        <Piston open={open} />
+      </SynnaxWrapper>,
+    );
+    const [shown, other] = open === 1 ? ["open", "shut"] : ["shut", "open"];
+    const hidden = await vi.waitUntil(() =>
+      container.querySelector(`.pluto-valve__${other}`),
+    );
+    await vi.waitFor(() => expect(computed(hidden, "display")).toBe("none"));
+    const piston = container.querySelector(`.pluto-valve__${shown}`);
+    assert(piston != null);
+    expect(computed(piston, "display")).not.toBe("none");
+    return piston.getBoundingClientRect().top;
+  };
+
+  it("should ride high in its barrel while open and low while shut", async () => {
+    expect(await head(1)).toBeLessThan(await head(0));
+  });
+
+  it("should show only the shut piston on a valve with no state", async () => {
+    // head waits for the open piston to hide and finds the shut piston shown.
+    await head();
   });
 });

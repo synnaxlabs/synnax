@@ -7,7 +7,7 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-from synnax import task
+from synnax import rack, task
 from synnax.mqtt import broker
 from synnax.mqtt.types_gen import (
     EdgeConfig,
@@ -19,7 +19,7 @@ from synnax.mqtt.types_gen import (
 )
 from x import control
 
-INTEGRATION = "mqtt"
+INTEGRATION: rack.Integration = "mqtt"
 
 
 class ReadTask(
