@@ -37,9 +37,9 @@ const (
 	sampleStored
 )
 
-// gapWriter is a bounded writer of the data channel at key in a waitingModel, for the
+// gapFiller is a bounded writer of the data channel at key in a waitingModel, for the
 // samples from position at to position end.
-type gapWriter struct {
+type gapFiller struct {
 	w            *cesium.Writer
 	key, at, end int
 }
@@ -74,7 +74,7 @@ type waitingModel struct {
 	// claimed holds from for each data channel as it was after the last commit that
 	// left none of its samples waiting. w claims no time of the channel before it.
 	claimed [2]int
-	gap     *gapWriter
+	gap     *gapFiller
 }
 
 func (m *waitingModel) series(key, at, end int) telem.Series {
@@ -268,7 +268,7 @@ func (m *waitingModel) openGap(ctx context.Context) {
 			Expect(err).To(reaches)
 			return
 		}
-		m.gap = &gapWriter{w: w, key: key, at: at, end: end}
+		m.gap = &gapFiller{w: w, key: key, at: at, end: end}
 		return
 	}
 	most := min(at+1+m.rng.IntN(3), claimed)
@@ -276,7 +276,7 @@ func (m *waitingModel) openGap(ctx context.Context) {
 		end++
 	}
 	w := MustSucceed(m.db.OpenWriter(ctx, cfg))
-	m.gap = &gapWriter{w: w, key: key, at: at, end: end}
+	m.gap = &gapFiller{w: w, key: key, at: at, end: end}
 }
 
 // fill stores the samples of the open gap writer and closes it.

@@ -15,11 +15,11 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/internal/domain"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Check: the open segment that a session goes on with", func() {
@@ -243,8 +243,12 @@ var _ = Describe("Check: the open segment that a session goes on with", func() {
 					Start:    second(27),
 					Bounded:  true,
 				})).Error().To(SatisfyAll(
-					MatchError(validate.ErrValidation),
-					MatchError(ContainSubstring("inside its stored data")),
+					MatchError(domain.ErrWriteConflict),
+					MatchError(ContainSubstring(
+						"writer of key %d starts at %d, inside its stored data",
+						wide,
+						second(27),
+					)),
 				))
 				Expect(alignments(ctx)).To(Equal(of))
 			}
