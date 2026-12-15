@@ -611,20 +611,27 @@ var _ = Describe("Writer", func() {
 				))
 		})
 
-		It("Should refuse a writer that starts in the time that a stretch goes on "+
-			"over from a sealed segment", func() {
-			sealAndGoOn()
-			Expect(w.Close()).To(Succeed())
-			Expect(
-				s.OpenWriter(context.Background(), clockWriter(150, true, 5)),
-			).Error().
-				To(SatisfyAll(
-					conflict(),
-					MatchError(
-						ContainSubstring("inside its stored data from 111 to 200"),
-					),
-				))
-		})
+		DescribeTable("Should refuse a writer that starts in the time that a stretch "+
+			"goes on over, whether or not a segment sealed in between",
+			func(goOn func(), stored string) {
+				goOn()
+				Expect(w.Close()).To(Succeed())
+				Expect(
+					s.OpenWriter(context.Background(), clockWriter(150, true, 5)),
+				).Error().
+					To(SatisfyAll(
+						conflict(),
+						MatchError(ContainSubstring("inside its stored data "+stored)),
+					))
+			},
+			Entry("in one segment", func() {
+				GinkgoHelper()
+				Expect(w.Commit(first())).To(Succeed())
+				Expect(w.Commit(commit(1, number, 2, 200, 200, slot(clk, 24),
+					slot(data, 12)))).To(Succeed())
+			}, "from 100 to 200"),
+			Entry("after a seal", func() { sealAndGoOn() }, "from 111 to 200"),
+		)
 
 		DescribeTable(
 			"Should refuse a commit that breaks a value rule",
