@@ -50,12 +50,10 @@ fi
 
 # The CodeQL check fails on new alerts at the failure threshold of the repository, which
 # matches the main ruleset. The alert list comes from the last finished analysis, so it
-# waits for the head's scan, and it can hold alerts the pull request did not add. An
-# edit that keeps the base makes a skipped run, which is no scan.
-SCANS="repos/${REPO}/actions/workflows/codeql.yaml/runs?${QUERY%1}100"
-SCAN='[.workflow_runs[] | select(.conclusion != "skipped")][0].status'
+# waits for the head's scan, and it can hold alerts the pull request did not add.
+SCANS="repos/${REPO}/actions/workflows/codeql.yaml/runs?${QUERY}"
 CHECKS="repos/${REPO}/commits/${SHA}/check-runs?check_name=CodeQL"
-if [ "$(gh api "$SCANS" --jq "$SCAN")" = completed ] \
+if [ "$(gh api "$SCANS" --jq '.workflow_runs[0].status')" = completed ] \
     && [ "$(gh api "$CHECKS" --jq '.check_runs[0].conclusion')" = failure ]; then
     ALERTS="code-scanning/alerts?ref=refs/pull/${PR}/merge&state=open&per_page=100"
     # The main ruleset blocks security alerts of medium or higher and other errors.

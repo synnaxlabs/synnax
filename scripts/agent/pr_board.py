@@ -354,18 +354,16 @@ def _started(run: dict[str, Any]) -> str:
 
 def _latest(contexts: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Keeps the newest run of each check, since a rerun leaves the old run in the
-    rollup. A skipped run replaces only a cancelled one: an edit of a pull request body
-    skips the CodeQL jobs, and says nothing about the scan of the head."""
+    rollup."""
     latest: dict[tuple[str, str], dict[str, Any]] = {}
-    for c in sorted(contexts, key=lambda c: c.get("startedAt") or ""):
+    for c in contexts:
         if c["__typename"] == "StatusContext":
             key = ("status", c["context"])
         else:
             workflow = _get(c, ("checkSuite", "workflowRun", "workflow", "name"))
             key = (workflow or "", c["name"])
         old = latest.get(key)
-        skipped = c.get("conclusion") == "SKIPPED"
-        if old is None or not skipped or old.get("conclusion") == "CANCELLED":
+        if old is None or (c.get("startedAt") or "") >= (old.get("startedAt") or ""):
             latest[key] = c
     return list(latest.values())
 

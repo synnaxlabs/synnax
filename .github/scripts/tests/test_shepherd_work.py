@@ -276,23 +276,6 @@ class TestShepherdWork:
         gh.codeql(3)
         assert gh.run() == []
 
-    @pytest.mark.parametrize(
-        ("conclusion", "status", "work"),
-        [
-            (None, "in_progress", []),
-            ("success", "completed", ["codeql a.go:3 go/x Bad cast."]),
-        ],
-    )
-    def test_should_ignore_the_skipped_scan_of_an_edit(
-        self, gh: Harness, conclusion: str | None, status: str, work: list[str]
-    ) -> None:
-        """Should read the scan of the head when a newer edit made a skipped run."""
-        edit = {"id": 2, "conclusion": "skipped", "status": "completed"}
-        scan = {"id": 1, "conclusion": conclusion, "status": status}
-        gh.gh.serve("api */actions/*", {"workflow_runs": [edit, scan]})
-        gh.codeql(3)
-        assert gh.run() == work
-
     def test_should_prefer_a_failed_merge_group_run(self, gh: Harness) -> None:
         gh.runs("success", groups=("cancelled", "failure"))
         gh.removed(at="2026-01-01T13:00:00Z")

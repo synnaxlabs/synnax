@@ -214,24 +214,6 @@ class TestSummarize:
         _contexts(pr).insert(0, old)
         assert pr_board.summarize(pr)["checks"]["ci"] == "pass"
 
-    @pytest.mark.parametrize(
-        ("conclusion", "failed"),
-        [("FAILURE", ["Shepherd"]), ("CANCELLED", []), ("SUCCESS", [])],
-    )
-    @pytest.mark.parametrize("newest_first", [True, False])
-    def test_a_newer_skipped_run_hides_no_failure(
-        self, conclusion: str, failed: list[str], newest_first: bool
-    ) -> None:
-        pr = raw()[10758]
-        ok = next(c for c in _contexts(pr) if c.get("name") == "OK")
-        base = {**copy.deepcopy(ok), "name": "Shepherd", "isRequired": False}
-        runs = [
-            {**base, "conclusion": "SKIPPED", "startedAt": "2026-12-10T01:00:00Z"},
-            {**base, "conclusion": conclusion, "startedAt": "2026-12-10T00:00:00Z"},
-        ]
-        _contexts(pr).extend(runs if newest_first else runs[::-1])
-        assert pr_board.summarize(pr)["checks"]["failed"] == failed
-
     def test_a_running_ok_check_is_pending(self) -> None:
         pr = raw()[10758]
         for c in _contexts(pr):
