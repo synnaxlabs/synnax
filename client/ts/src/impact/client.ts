@@ -108,8 +108,8 @@ export class Client {
    * entry for each record, and the token that {@link Client.apply} checks. A delete
    * pick on a channel adds the records that hold it. Writes nothing. Throws a
    * {@link ValidationError} when two picks name one record, or an import has more than
-   * {@link MAX_IMPORT_PICKS} picks, and an `AccessDeniedError` that names no record when
-   * the plan holds a record that the caller cannot retrieve.
+   * {@link MAX_IMPORT_PICKS} picks, and an `AccessDeniedError` that names no record
+   * when the plan holds a record that the caller cannot retrieve.
    */
   async plan(
     change: Change | ImportChange,
