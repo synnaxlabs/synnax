@@ -209,6 +209,40 @@ describe("HTTP server", async () => {
       ]);
     });
 
+    it("should keep the case of request paths and pointers", async () => {
+      const s = await create();
+      const index = await client.channels.create({
+        name: `http_time_${id.create()}`,
+        dataType: DataType.TIMESTAMP,
+        isIndex: true,
+      });
+      const createRead = async (path: string, pointer: string) => ({
+        key: id.create(),
+        request: { method: "GET", path, query: [] },
+        pointer,
+        index: index.key,
+        channel: (
+          await client.channels.create({
+            name: `http_sensor_${id.create()}`,
+            dataType: DataType.FLOAT64,
+            index: index.key,
+          })
+        ).key,
+      });
+      const reads = [
+        await createRead("/api/sensorData", "/sensorData/maxTemp"),
+        await createRead("/api/sensor_data", "/sensor_data/max_temp"),
+      ];
+      await client.http.servers.dispatch(
+        s.key,
+        http.server.set({ path: ["reads"], value: reads }),
+      );
+      const cached = expectLive(client.http.servers.watch(s.key).getCached());
+      expect(cached.reads).toEqual(reads);
+      const retrieved = await other.http.servers.retrieve({ key: s.key });
+      expect(retrieved.reads).toEqual(reads);
+    });
+
     it("should cache the request path that the Core normalizes", async () => {
       const s = await create();
       const index = await client.channels.create({
