@@ -490,7 +490,6 @@ describe("folder impact dialog", () => {
       fireEvent.pointerDown(document.body);
       expect(document.querySelector("dialog")).not.toBeNull();
       held.answer();
-      await act(async () => await held.planned);
       await expectFolderGone(folder);
       expect(held.applies()).toBe(1);
     });
