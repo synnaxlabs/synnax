@@ -194,7 +194,7 @@ describe("channel/search", () => {
     });
   });
 
-  it("creates a log for a virtual channel without an expression", async () => {
+  it("creates a log for a virtual channel that no calculation writes", async () => {
     const ch = await createChannel({ isIndex: false, virtual: true });
     const proj = await client.projects.create({
       name: uniqueName("proj"),
