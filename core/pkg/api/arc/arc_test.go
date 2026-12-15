@@ -1252,8 +1252,7 @@ var _ = Describe("Service", func() {
 				tsk := deployRunning(ctx, a)
 				grantAllButTaskDelete(ctx, a)
 				// The stop clock never moves, so a delete that waited for the stop
-				// would
-				// not return.
+				// would not return.
 				Expect(del(AuthedCtx(ctx, author), apiarc.DeleteRequest{
 					Keys: []arc.Key{a.Base().Key},
 				})).Error().To(
