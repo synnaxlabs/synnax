@@ -22,7 +22,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
-	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/http"
 	"github.com/synnaxlabs/synnax/pkg/service/http/server"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
@@ -56,10 +55,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	db = node.DB
 	MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
 	statusSvc = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
-	groupSvc := MustOpen(group.OpenService(ctx, group.ServiceConfig{
-		DB:        db,
-		NameRules: NameRules(),
-	}))
+	groupSvc := OpenGroups(ctx, db)
 	channelSvc = OpenService(ctx, node, statusSvc, groupSvc)
 	enumerationSvc = MustOpen(enumeration.OpenService(
 		ctx,

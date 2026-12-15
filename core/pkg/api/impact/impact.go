@@ -81,7 +81,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("api.impact")
+	v := validate.New()
 	v.NotNil("rbac", c.RBAC)
 	v.NotNil("impact", c.Impact)
 	v.NotNil("tree", c.Tree)

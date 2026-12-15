@@ -22,7 +22,13 @@ import { Select } from "@synnaxlabs/lyra/select";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
-import { Access, Channel as PChannel, Group as PGroup, Telem } from "@synnaxlabs/pluto";
+import {
+  Access,
+  Calculation,
+  Channel as PChannel,
+  Group as PGroup,
+  Telem,
+} from "@synnaxlabs/pluto";
 import { deep, location } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
 
@@ -157,14 +163,17 @@ const ICON_CLASS = CSS.BE("channel-explorer", "icon");
 const ListItem = (props: List.ItemProps<channel.Key>): ReactElement | null => {
   const { itemKey } = props;
   const ch = List.useItem<channel.Key, channel.Channel>(itemKey);
-  const { data: chStatus } = PChannel.useResultStatus({ key: itemKey });
+  const calculation = ch?.payload.calculation;
+  const { data: calcStatus } = Calculation.useResultStatus(
+    calculation == null ? null : { key: calculation },
+  );
   const canRename = Access.useUpdateGranted(channel.resourceID(itemKey));
   const { update: rename } = PChannel.useRename();
   const open = Open.use();
   const { term } = View.useSearch();
   if (ch == null) return null;
   const KindIcon = PChannel.resolveIcon(ch.payload);
-  const statusVariant = status.keepVariants(chStatus?.variant, ["error", "warning"]);
+  const statusVariant = status.keepVariants(calcStatus?.variant, ["error", "warning"]);
   const handleRename =
     canRename && !ch.builtin
       ? (name: string) => rename({ key: itemKey, name })
@@ -195,9 +204,14 @@ const ListItem = (props: List.ItemProps<channel.Key>): ReactElement | null => {
     <>
       {statusVariant != null && (
         <Tooltip.Dialog location="left">
-          <Status.Summary variant={statusVariant} hideIcon level="small" weight={450}>
-            {chStatus?.message ?? ""}
-          </Status.Summary>
+          <Status.Summary
+            variant={statusVariant}
+            message={calcStatus?.message}
+            description={calcStatus?.description}
+            hideIcon
+            level="small"
+            weight={450}
+          />
           <Status.Indicator variant={statusVariant} />
         </Tooltip.Dialog>
       )}

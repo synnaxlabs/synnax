@@ -118,9 +118,8 @@ func (s *Service) legacyMigration(cfg ServiceConfig) gorp.Migration {
 		func(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) error {
 			var devices []device.Device
 			if err := cfg.Legacy.NewRetrieve().
-				Where(device.Match(func(
+				Where(gorp.Match[device.Key, device.Device](func(
 					_ gorp.Context,
-					_ device.Retrieve,
 					d *device.Device,
 				) (bool, error) {
 					return strings.EqualFold(d.Make, "ethercat"), nil
@@ -168,7 +167,7 @@ type move struct {
 // drop drops d and deletes it from the legacy table.
 func (m move) drop(ctx context.Context, d device.Device, reason string) error {
 	device.Drop(m.ins, d, reason)
-	return m.cfg.Legacy.NewWriter(m.tx).Delete(ctx, d.Key)
+	return m.cfg.Legacy.Delete(ctx, m.tx, d.Key)
 }
 
 // network moves the slaves of the rack and network n under one master.
@@ -300,7 +299,7 @@ func (m move) slave(ctx context.Context, mst master.Key, r legacyRow) (bool, err
 	if err := m.bind(ctx, r, next.Key); err != nil {
 		return false, err
 	}
-	return true, m.cfg.Legacy.NewWriter(m.tx).Delete(ctx, r.Key)
+	return true, m.cfg.Legacy.Delete(ctx, m.tx, r.Key)
 }
 
 // entries sets the PDO entries of next from r. It drops, with a warning, an entry

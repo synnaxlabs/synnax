@@ -115,7 +115,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 // replaceValue encrypts the value into the stored secret s and sets Updated.
 func (w Writer) replaceValue(s Secret, p ReplaceValuePayload) (Secret, error) {
 	stored, ok := s.Variant.(StoredSecret)
-	v := validate.New("secret")
+	v := validate.New()
 	v.Ternary("source", !ok, "must be stored to replace the value")
 	v.Ternary("value", p.Value == "", "required")
 	if err := v.Error(); err != nil {
@@ -162,7 +162,7 @@ func ValidateFilename(v *validate.Validator, field, name string) {
 }
 
 func validateSecret(s Secret, value []byte) error {
-	v := validate.New("secret")
+	v := validate.New()
 	switch variant := s.Variant.(type) {
 	case StoredSecret:
 		v.Ternary("value", len(value) == 0, "required")

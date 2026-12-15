@@ -104,7 +104,7 @@ type cutover struct {
 func (c cutover) run(ctx context.Context, devices *legacy.Service) error {
 	var rows []legacy.Device
 	if err := devices.NewRetrieve().
-		Where(legacy.Match(func(_ gorp.Context, _ legacy.Retrieve, d *legacy.Device) (
+		Where(gorp.Match[legacy.Key, legacy.Device](func(_ gorp.Context, d *legacy.Device) (
 			bool,
 			error,
 		) {
@@ -138,9 +138,8 @@ func (c cutover) run(ctx context.Context, devices *legacy.Service) error {
 			}
 		}
 	}
-	w := devices.NewWriter(c.tx)
 	for _, d := range rows {
-		if err := w.Delete(ctx, d.Key); err != nil {
+		if err := devices.Delete(ctx, c.tx, d.Key); err != nil {
 			return err
 		}
 	}

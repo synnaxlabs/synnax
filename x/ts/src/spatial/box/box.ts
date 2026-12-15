@@ -64,6 +64,13 @@ const isBox = (value: unknown): value is Box => {
 // only where the result is read, never changed.
 const asBox = (b: Crude): Box => (isBox(b) ? b : construct(b));
 
+/** @returns the coordinates the box covers along dir, whatever corner it roots in. */
+const span = (b: Box, dir: direction.Direction): bounds.Bounds => {
+  const one = b.one[dir];
+  const two = b.two[dir];
+  return { lower: Math.min(one, two), upper: Math.max(one, two) };
+};
+
 /**
  * Constructs a box in 2D space, typically a DOM bounding box but also usable for clip
  * or decimal space. Behavior depends on the coordinate system the box is rooted in.
@@ -159,21 +166,16 @@ export const contains = (
   inclusive: boolean = true,
 ): boolean => {
   const b_ = asBox(container);
-  let comp = (a: number, b: number) => a < b;
-  if (inclusive) comp = (a: number, b: number) => a <= b;
-  if ("one" in value)
-    return (
-      comp(left(b_), left(value)) &&
-      comp(right(value), right(b_)) &&
-      comp(top(b_), top(value)) &&
-      comp(bottom(value), bottom(b_))
-    );
-  return (
-    comp(left(b_), value.x) &&
-    comp(value.x, right(b_)) &&
-    comp(top(b_), value.y) &&
-    comp(value.y, bottom(b_))
-  );
+  const comp = inclusive
+    ? (a: number, b: number) => a <= b
+    : (a: number, b: number) => a < b;
+  const holds = (dir: direction.Direction): boolean => {
+    const outer = span(b_, dir);
+    const inner =
+      "one" in value ? span(value, dir) : { lower: value[dir], upper: value[dir] };
+    return comp(outer.lower, inner.lower) && comp(inner.upper, outer.upper);
+  };
+  return holds("x") && holds("y");
 };
 
 /** @returns true if the two boxes describe the same region. */
@@ -377,12 +379,24 @@ export const translate: Translate = (
 
 /** @returns a box representing the intersection of the two given boxes. */
 export const intersection = (a: Box, b: Box): Box => {
-  const x = Math.max(left(a), left(b));
-  const y = Math.max(top(a), top(b));
-  const x2 = Math.min(right(a), right(b));
-  const y2 = Math.min(bottom(a), bottom(b));
-  if (x > x2 || y > y2) return ZERO;
-  return construct({ x, y }, { x: x2, y: y2 }, undefined, undefined, a.root);
+  const overlap = (dir: direction.Direction): bounds.Bounds => {
+    const sa = span(a, dir);
+    const sb = span(b, dir);
+    return {
+      lower: Math.max(sa.lower, sb.lower),
+      upper: Math.min(sa.upper, sb.upper),
+    };
+  };
+  const x = overlap("x");
+  const y = overlap("y");
+  if (x.lower > x.upper || y.lower > y.upper) return ZERO;
+  return construct(
+    { x: x.lower, y: y.lower },
+    { x: x.upper, y: y.upper },
+    undefined,
+    undefined,
+    a.root,
+  );
 };
 
 export const area = (b: Box): number => width(b) * height(b);

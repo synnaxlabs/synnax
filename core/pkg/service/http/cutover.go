@@ -101,9 +101,8 @@ func (s *Service) DeviceMigration(legacy *device.Service) gorp.Migration {
 		func(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) error {
 			var rows []device.Device
 			if err := legacy.NewRetrieve().
-				Where(device.Match(func(
+				Where(gorp.Match[device.Key, device.Device](func(
 					_ gorp.Context,
-					_ device.Retrieve,
 					d *device.Device,
 				) (bool, error) {
 					return strings.EqualFold(d.Make, "http"), nil
@@ -116,13 +115,12 @@ func (s *Service) DeviceMigration(legacy *device.Service) gorp.Migration {
 			if err != nil {
 				return err
 			}
-			w := legacy.NewWriter(tx)
 			for _, d := range rows {
 				m := move{svc: s, tx: tx, ins: ins, d: d, bindings: bindings}
 				if err = m.run(ctx); err != nil {
 					return err
 				}
-				if err = w.Delete(ctx, d.Key); err != nil {
+				if err = legacy.Delete(ctx, tx, d.Key); err != nil {
 					return err
 				}
 			}

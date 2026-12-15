@@ -94,12 +94,12 @@ export const trimPrefix = (str: string, prefix: string): string => {
 };
 
 /**
- * Escapes HTML special characters in a string to prevent XSS and ensure
- * correct rendering in HTML contexts.
+ * Escapes HTML special characters in a string to prevent XSS and ensure correct
+ * rendering in HTML contexts.
  *
  * @param s - The string to escape.
- * @returns The escaped string with &, <, >, ", and ' replaced by their
- * HTML entity equivalents.
+ * @returns The escaped string with &, <, >, ", and ' replaced by their HTML entity
+ * equivalents.
  */
 export const escapeHTML = (s: string): string =>
   s
@@ -129,8 +129,8 @@ export const toKebab = (str: string): string =>
 const splitWords = (str: string): string => {
   let result = str.replace(/[_-]/g, " ");
 
-  // Insert spaces before capital letters (for camelCase/PascalCase)
-  // but not at the start or when there are consecutive capitals
+  // Insert spaces before capital letters (for camelCase/PascalCase) but not at the
+  // start or when there are consecutive capitals
   result = result.replace(
     /([a-z0-9])([A-Z])/g,
     (_, p1: string, p2: string) => `${p1} ${p2}`,

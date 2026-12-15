@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	calcgraph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
+	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
@@ -32,7 +33,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/kafka"
 	kafkaversions "github.com/synnaxlabs/synnax/pkg/service/kafka/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	"github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
 	"github.com/synnaxlabs/synnax/pkg/service/pagerduty"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
@@ -62,7 +63,7 @@ var (
 	rackService *rack.Service
 	// coreRack is the key of the rack that each Driver of the suite runs on.
 	coreRack    rack.Key
-	deviceSvc   *device.Service
+	brokers     *broker.Service
 	taskService *task.Service
 	channelSvc  *channel.Service
 	framerSvc   *framer.Service
@@ -80,7 +81,7 @@ var _ = ShouldNotLeakGoroutinesPerSpec()
 var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	st := DeferClose(storagetestutil.OpenLayer(GinkgoT().Context()))
-	hookedKV = hookkv.Wrap(st.KV)
+	hookedKV = DeferClose(hookkv.New())
 	hookedDB := gorp.Wrap(hookedKV)
 	StartRun(hookedDB.Run)
 	node = testutil.NewNode(ctx, distribution.LayerConfig{
@@ -105,11 +106,6 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		HealthCheckInterval: telem.Hour,
 	}))
 	coreRack = MustSucceed(rackService.RetrieveOrCreateEmbedded(ctx, "Node 1")).Key
-	deviceSvc = MustOpen(device.OpenService(ctx, device.ServiceConfig{
-		DB:     node.DB,
-		Status: statusSvc,
-		Rack:   rackService,
-	}))
 	groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{
 		DB:        node.DB,
 		NameRules: channeltestutil.NameRules(),
@@ -143,6 +139,20 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		ChannelGraph: channelGraph,
 	}))
 	secrets := secrettestutil.OpenService(ctx, node.DB)
+	certs := MustOpen(certificate.OpenService(ctx, certificate.ServiceConfig{
+		DB:      node.DB,
+		Secret:  secrets,
+		Status:  statusSvc,
+		Rack:    coreRack,
+		HostKey: 1,
+	}))
+	brokers = MustOpen(broker.OpenService(ctx, broker.ServiceConfig{
+		DB:          node.DB,
+		Status:      statusSvc,
+		Secret:      secrets,
+		Certificate: certs,
+		Rack:        rackService,
+	}))
 	for _, key := range []string{routingKey1, routingKey2} {
 		s := secret.Secret{Variant: secret.StoredSecret{
 			Base: secret.Base{Key: uuid.MustParse(key), Name: key},

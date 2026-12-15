@@ -46,10 +46,7 @@ var _ = Describe("Text holder", func() {
 		node := disttestutil.NewNode(ctx)
 		db = node.DB
 		statuses = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
-		groups = MustOpen(group.OpenService(ctx, group.ServiceConfig{
-			DB:        db,
-			NameRules: NameRules(),
-		}))
+		groups = OpenGroups(ctx, db)
 		channels = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 			Channel: node.Channel,
 			TS:      node.Storage.TS,
@@ -135,9 +132,8 @@ var _ = Describe("Text holder", func() {
 			since := stamp(ctx)
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				_, err := svc.NewWriter(tx).Apply(ctx, c.Key,
-					calculation.NewSetAction(calculation.SetPayload{
-						Path:  []string{"expression"},
-						Value: "return " + data.Name + " * 2",
+					calculation.NewSetExpressionAction(calculation.SetExpressionPayload{
+						Expression: "return " + data.Name + " * 2",
 					}),
 				)
 				return err

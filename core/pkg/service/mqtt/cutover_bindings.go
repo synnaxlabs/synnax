@@ -288,8 +288,9 @@ func readChannel(r broker.Read) channel.Key {
 		return r.Channel
 	case broker.SparkplugRead:
 		return r.Channel
+	default:
+		panic(errors.Newf("mqtt: unknown read variant %T", r))
 	}
-	return 0
 }
 
 func writeChannel(w broker.Write) channel.Key {
@@ -298,8 +299,9 @@ func writeChannel(w broker.Write) channel.Key {
 		return w.Channel
 	case broker.SparkplugWrite:
 		return w.Channel
+	default:
+		panic(errors.Newf("mqtt: unknown write variant %T", w))
 	}
-	return 0
 }
 
 // readID identifies a read by what it reads, apart from its channel and index.
@@ -324,8 +326,9 @@ func withIndex(r broker.Read, index channel.Key) (broker.Read, readID) {
 			device:   v.Device,
 			tg:       v.Tag,
 		}
+	default:
+		panic(errors.Newf("mqtt: unknown read variant %T", v))
 	}
-	return r, readID{}
 }
 
 func (m *move) keepReads(
@@ -379,8 +382,9 @@ func idOfWrite(w broker.Write) writeID {
 			device:   v.Device,
 			tg:       v.Tag,
 		}
+	default:
+		panic(errors.Newf("mqtt: unknown write variant %T", v))
 	}
-	return writeID{}
 }
 
 func (m *move) keepWrites(

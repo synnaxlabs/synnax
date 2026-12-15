@@ -25,6 +25,7 @@
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
+#include "driver/common/testutil.h"
 #include "driver/outbox/testutil/testutil.h"
 #include "driver/rack/rack.h"
 #include "driver/rack/status/status.h"
@@ -643,6 +644,56 @@ TEST_F(RackConfigTest, LoadArcConfigFromFile) {
     auto config_args = core_args({"--config", config_path});
     const auto cfg = ASSERT_NIL_P(Config::load(config_args, brk));
     ASSERT_EQ(cfg.arc.calculation_reload_delay, 500 * x::telem::MILLISECOND);
+}
+
+/// @brief it should fail on a value in the config file that is no integration.
+TEST_F(RackConfigTest, RejectUnknownIntegrationInConfigFile) {
+    const std::string config_path = DIR + "/integrations-config.json";
+    std::ofstream config_file(config_path);
+    config_file << R"({"integrations": ["http", "nope"]})";
+    config_file.close();
+    x::defer::defer cleanup([&] { std::remove(config_path.c_str()); });
+    auto config_args = core_args({"--config", config_path});
+    const auto err = Config::load(config_args, brk).second;
+    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+    EXPECT_NE(err.data().find("nope"), std::string::npos);
+    EXPECT_NE(err.data().find("is not an integration"), std::string::npos);
+}
+
+/// @brief it should ignore an integration in the config file that this build does not
+/// run.
+TEST_F(RackConfigTest, IgnoreUnbuiltIntegrationInConfigFile) {
+    const std::string config_path = DIR + "/unbuilt-config.json";
+    std::ofstream config_file(config_path);
+    config_file << R"({"integrations": ["http", "kafka"]})";
+    config_file.close();
+    x::defer::defer cleanup([&] { std::remove(config_path.c_str()); });
+    auto config_args = core_args({"--config", config_path});
+    driver::common::WarningSink warnings;
+    const auto cfg = ASSERT_NIL_P(Config::load(config_args, brk));
+    EXPECT_EQ(cfg.integrations, std::vector<std::string>{"http"});
+    EXPECT_EQ(warnings.count("ignoring the kafka integration"), 1);
+}
+
+/// @brief it should not warn again about an ignored integration when it reloads the
+/// config file on a startup retry.
+TEST_F(RackConfigTest, IgnoreUnbuiltIntegrationWarnsOnce) {
+    const std::string config_path = DIR + "/unbuilt-retry-config.json";
+    std::ofstream config_file(config_path);
+    config_file << R"({"integrations": ["http", "kafka"]})";
+    config_file.close();
+    x::defer::defer cleanup([&] { std::remove(config_path.c_str()); });
+    auto config_args = core_args({"--config", config_path});
+    x::breaker::Breaker retried(
+        x::breaker::Config{.base_interval = x::telem::TimeSpan(0)}
+    );
+    retried.start();
+    x::defer::defer stop([&] { retried.stop(); });
+    ASSERT_TRUE(retried.wait());
+    driver::common::WarningSink warnings;
+    const auto cfg = ASSERT_NIL_P(Config::load(config_args, retried));
+    EXPECT_EQ(cfg.integrations, std::vector<std::string>{"http"});
+    EXPECT_EQ(warnings.count("ignoring the kafka integration"), 0);
 }
 
 /// @brief it should load task manager configuration from config file.
@@ -1293,11 +1344,11 @@ TEST_F(RackConfigTest, EnvironmentSecureIgnoresSavedValue) {
     ASSERT_EQ(cfg.connection.ca_cert, "");
 }
 
-/// @brief it should fail on a SYNNAX_DRIVER_SECURE value that is not true, false, 1, or
-/// 0.
+/// @brief it should fail on a SYNNAX_DRIVER_SECURE value that is not true, false, yes,
+/// no, 1, or 0.
 TEST_F(RackConfigTest, EnvironmentSecureRejectsInvalidValue) {
     ASSERT_NIL(Config::save_conn_params(args, {.secure = true}));
-    x::env::set("SYNNAX_DRIVER_SECURE", "yes");
+    x::env::set("SYNNAX_DRIVER_SECURE", "on");
     x::defer::defer unset_env([] { x::env::unset("SYNNAX_DRIVER_SECURE"); });
     ASSERT_OCCURRED_AS_P(Config::resolve(args, brk), x::errors::VALIDATION);
 }

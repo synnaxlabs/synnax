@@ -70,8 +70,8 @@ export class Client extends statused.Client<
   "sockets"
 > {
   /**
-   * Builds requests that move sockets between groups. The group must sit under
-   * the rack of each one.
+   * Builds requests that move sockets between groups. The group must sit under the rack
+   * of each one.
    */
   readonly setGroupRequest: group.MoveRequest<Key> = group.createMoveRequest(
     (key, acts) => this.dispatchRequest(key, acts),

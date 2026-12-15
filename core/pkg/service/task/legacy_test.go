@@ -36,7 +36,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
-	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/http"
 	httpserver "github.com/synnaxlabs/synnax/pkg/service/http/server"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
@@ -605,7 +604,6 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 		deviceSvc := MustOpen(device.OpenService(ctx, device.ServiceConfig{
 			DB:     db,
 			Status: statusSvc,
-			Rack:   rackSvc,
 		}))
 		secretSvc = secrettestutil.OpenService(ctx, db)
 		certSvc := MustOpen(certificate.OpenService(ctx, certificate.ServiceConfig{
@@ -629,10 +627,7 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 				Source: arc.Source{Variant: arc.TextSource{}},
 			}}},
 		}).Exec(ctx, db)).To(Succeed())
-		groupSvc := MustOpen(group.OpenService(ctx, group.ServiceConfig{
-			DB:        db,
-			NameRules: channeltestutil.NameRules(),
-		}))
+		groupSvc := channeltestutil.OpenGroups(ctx, db)
 		channelSvc := channeltestutil.OpenService(ctx, node, statusSvc, groupSvc)
 		var devices set.Set[device.Key]
 		toCreated, devices = createFixtureTargets(
@@ -793,7 +788,10 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 			Rack:        rackSvc,
 		}))
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			r := rack.Rack{Name: "Kafka", Integrations: []string{cluster.Integration}}
+			r := rack.Rack{
+				Name:         "Kafka",
+				Integrations: []rack.Integration{cluster.Integration},
+			}
 			if err := rackSvc.NewWriter(tx).Create(ctx, &r); err != nil {
 				return err
 			}

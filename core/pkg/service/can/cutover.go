@@ -62,9 +62,8 @@ func legacyMigration(cfg ServiceConfig, buses *canbus.Service) gorp.Migration {
 		func(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) error {
 			var rows []device.Device
 			if err := cfg.Legacy.NewRetrieve().
-				Where(device.Match(func(
+				Where(gorp.Match[device.Key, device.Device](func(
 					_ gorp.Context,
-					_ device.Retrieve,
 					d *device.Device,
 				) (bool, error) {
 					return strings.EqualFold(d.Make, deviceMake), nil
@@ -73,12 +72,11 @@ func legacyMigration(cfg ServiceConfig, buses *canbus.Service) gorp.Migration {
 				Exec(ctx, tx); err != nil {
 				return err
 			}
-			w := cfg.Legacy.NewWriter(tx)
 			for _, d := range rows {
 				if err := moveDevice(ctx, tx, ins, cfg, buses, d); err != nil {
 					return err
 				}
-				if err := w.Delete(ctx, d.Key); err != nil {
+				if err := cfg.Legacy.Delete(ctx, tx, d.Key); err != nil {
 					return err
 				}
 			}

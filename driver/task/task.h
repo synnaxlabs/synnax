@@ -612,29 +612,25 @@ struct ManagerConfig {
             this->shutdown_timeout,
             x::telem::SECOND
         );
-        this->worker_count = p.field(
-            "worker_count",
-            static_cast<int>(this->worker_count)
+        this->worker_count = std::clamp(
+            p.field("worker_count", static_cast<int>(this->worker_count)),
+            1,
+            64
         );
-        this->worker_count = std::max<size_t>(this->worker_count, 1);
-        this->worker_count = std::min<size_t>(this->worker_count, 64);
-        const auto core_warning_delay_s = p.field(
+        const auto core_warning_delay = x::telem::span_field(
+            p,
             "core_warning_delay",
-            this->core_warning_delay.seconds()
+            this->core_warning_delay,
+            x::telem::SECOND
         );
-        // The cast is undefined for NaN or a value out of range, so check first.
-        const auto core_warning_delay_ns = core_warning_delay_s * 1e9;
-        if (!(core_warning_delay_ns >= 1 &&
-              core_warning_delay_ns <=
-                  static_cast<double>(MAX_CORE_WARNING_DELAY.nanoseconds())))
+        if (core_warning_delay <= x::telem::TimeSpan::ZERO() ||
+            core_warning_delay > MAX_CORE_WARNING_DELAY)
             p.field_err(
                 "core_warning_delay",
                 "must be more than 0 and at most 3600 seconds"
             );
         else
-            this->core_warning_delay = x::telem::TimeSpan(
-                static_cast<int64_t>(core_warning_delay_ns)
-            );
+            this->core_warning_delay = core_warning_delay;
     }
 
     friend std::ostream &operator<<(std::ostream &os, const ManagerConfig &cfg) {

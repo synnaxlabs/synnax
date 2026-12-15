@@ -242,23 +242,22 @@ The file cannot hold comments.
   },
   "integrations": [
     "arc",
-    "can",
     "ethercat",
     "file",
     "http",
-    "labjack",
-    "modbus",
-    "ni",
     "opc",
     "serial",
     "tcp",
-    "udp"
+    "udp",
+    "websocket"
   ],
   "secrets_dir": "/etc/synnax/secrets"
 }
 ```
 
-The `integrations` list replaces the default list.
+The `integrations` list replaces the default list. The Driver does not start when the
+list names a value that is not an integration. It logs a warning for, and skips, an
+integration that the Driver for your platform does not have.
 
 A Driver with no API key logs in once with `username` and `password`, registers itself
 in the Core, creates its API key, and saves the key in the state file. An upgraded
@@ -442,18 +441,19 @@ names.
 </Field.Item>
 
 <Field.Item name="core_warning_delay" default="30">
-  The number of seconds that a task or the Driver retries a Core error before its status
-  warns "Failed to reach the Core". That warning clears once the Core has answered for
-  that long again. A missing or expired license warns "Waiting for a license" at once,
-  but the Core accepts the status only after a license is active. Use a value more than
-  0 and at most 3600. In the configuration file, it goes in `manager`.
+  The time, or number of seconds, that a task or the Driver retries a Core error before
+  its status warns "Failed to reach the Core". That warning clears once the Core has
+  answered for that long again. A missing or expired license warns "Waiting for a
+  license" at once, but the Core accepts the status only after a license is active. Use
+  a value more than 0 and at most 3600 seconds. In the configuration file, it goes in
+  `manager`.
 </Field.Item>
 
 <Field.Item name="startup_timeout" default="10800">
-  The number of seconds that the Driver retries before its first run when the Core is
-  unreachable, has no valid license, or drops the connection. It then exits. Set it to
-  `0` to retry with no limit. After its first run, the Driver waits for the Core with no
-  limit. In the configuration file, it goes in `retry`.
+  The time, or number of seconds, that the Driver retries before its first run when the
+  Core is unreachable, has no valid license, or drops the connection. It then exits. Set
+  it to `0` to retry with no limit. After its first run, the Driver waits for the Core
+  with no limit. In the configuration file, it goes in `retry`.
 </Field.Item>
 
 <Field.Item name="queue_size" default="268435456">
@@ -533,9 +533,13 @@ names.
 
 <Field.Item name="integrations" default="all">
   The device integrations to run: `arc`, `can`, `ethercat`, `file`, `http`, `labjack`,
-  `modbus`, `ni`, `opc`, `serial`, `tcp`, and `udp`. The default is every integration
-  that the Driver for your platform has. Only Linux and NI Linux Real-Time have `can`.
-  macOS has no `ni`, and NI Linux Real-Time has no `labjack` or `modbus`.
+  `modbus`, `ni`, `opc`, `serial`, `tcp`, `udp`, and `websocket`. The default is every
+  integration that the Driver for your platform has. Only Linux and NI Linux Real-Time
+  have `can`. macOS has no `ni`, and NI Linux Real-Time has no `labjack` or `modbus`.
+  The Driver does not start when the list names a value that is not an integration. It
+  logs a warning for, and skips, an integration that it does not have. The
+  `--enable-integrations` and `--disable-integrations` flags are stricter: the Driver
+  does not start when they name an integration that it does not have.
 </Field.Item>
 
 <Field.Item name="secrets_dir">

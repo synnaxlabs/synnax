@@ -114,11 +114,6 @@ var _ = Describe(
 				Not(MatchError(ContainSubstring(hidden.Name))),
 			)
 		}
-		deleteOf := func(ch channel.Channel) apiimpact.Change {
-			return apiimpact.Change{Variant: apiimpact.DeleteChange{
-				Records: []resource.ID{channel.ResourceID(ch.Key())},
-			}}
-		}
 		// expectRemain checks whether out and the calculation c both remain.
 		expectRemain := func(
 			ctx SpecContext,
