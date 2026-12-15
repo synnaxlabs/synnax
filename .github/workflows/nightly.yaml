@@ -68,7 +68,7 @@ jobs:
           sparse-checkout: scripts
           persist-credentials: false
 
-      - name: Check the oldest supported TypeScript
+      - name: Check the supported TypeScript minors
         run: scripts/check_declarations_ts.sh --window
 
   # Not in PR CI, so a Node.js end of life or a new LTS line never fails every open PR.

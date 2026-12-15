@@ -201,7 +201,9 @@ The TypeScript client supports:
   that use post-quantum key exchange with the Core. When Node.js ends support for a
   line, the next client release drops it.
 - **TypeScript** -> each version less than two years old. Set `moduleResolution` to
-  `bundler` or `nodenext`, and set `lib` and `target` to `ES2024` or later.
+  `bundler` or `nodenext`, and set `lib` and `target` to `ES2024` or later. Each pull
+  request checks the types of the packed client with the newest patch of each minor
+  version.
 - **Browsers** -> each version that is
   [Baseline Widely available](https://web.dev/baseline), and at least Chrome, Chrome for
   Android, or Edge 122, Firefox 127, or Safari or iOS Safari 17.4.
