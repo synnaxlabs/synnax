@@ -283,7 +283,7 @@ export const createVessel = (v: Vessel): schematic.symbol.Spec => {
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n(bw)} ${n(bh)}">` +
     `<path d="${d}" fill="${Sketch.GROUND}" stroke="none" />` +
     `<path class="${LEVEL} ${SOLID}" d="${d}" ` +
-    `transform="translate(0 -${n(SURFACE)})" fill="var(--pluto-symbol-display)" ` +
+    `transform="translate(0 -${n(SURFACE)})" fill="${Sketch.COLOR}" ` +
     `stroke="none" />` +
     `<path class="${LEVEL}" d="${d}" fill="${LIQUID}" stroke="none" />` +
     `<path d="${d}" />` +

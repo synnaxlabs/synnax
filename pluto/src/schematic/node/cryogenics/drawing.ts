@@ -40,12 +40,6 @@ const GLOW = 0.28;
  * since a vacuum has no color. */
 const VACUUM = "var(--pluto-gray-l1)";
 
-/** BACK paints the steel behind, darker than the steel in front. */
-const BACK: Sketch.Steel = {
-  fill: "var(--pluto-gray-l2)",
-  edge: "var(--pluto-gray-l4)",
-};
-
 /** SOLID marks the fills in the node's color: the medium that a part holds. */
 const SOLID = "pluto--solid";
 /** WALL_CLASS marks the walls of what holds a medium, in the node's color. */
@@ -650,7 +644,7 @@ const leakDetector = (): Sketch.Sketch => {
         plate(-36, 27, 11, 3, 1),
         plate(25, 27, 11, 3, 1),
       ) +
-      solid(rect(-37, -21, -11, 21, 2), Sketch.GROUND, BACK.edge) +
+      solid(rect(-37, -21, -11, 21, 2), Sketch.GROUND, Sketch.BACK.edge) +
       passage(`M${xp} -28V-7M${xp} 7V21`, 8) +
       solid(dot(xp, 0, 9.2), Sketch.GROUND, Sketch.HOLLOW, WALL) +
       Sketch.stroke(blades + dot(xp, 0, 2.6), Sketch.REST, 1.1, { className: ROTOR }) +
@@ -683,8 +677,8 @@ const bakeOut: LineKind = (a) => {
     .join("");
   return {
     shapes:
-      solid(rect(-L / 2, -h, L / 2, h, 6), BACK.fill, Sketch.STEEL.edge) +
-      Sketch.stroke(seams, BACK.edge, 1) +
+      solid(rect(-L / 2, -h, L / 2, h, 6), Sketch.BACK.fill, Sketch.STEEL.edge) +
+      Sketch.stroke(seams, Sketch.BACK.edge, 1) +
       heater(zigzag(-40, 40, 0, 4.5), 1.2) +
       F(
         { d: rect(-51, -h - 1.5, -45, h + 1.5, 1) },

@@ -48,12 +48,6 @@ const MODULE: Required<Sketch.Steel> = {
   lit: "var(--pluto-gray-l9)",
 };
 
-/** BACK paints the steel behind, such as a DIN rail, darker than the steel in front. */
-const BACK: Sketch.Steel = {
-  fill: "var(--pluto-gray-l2)",
-  edge: "var(--pluto-gray-l4)",
-};
-
 /** STEM paints a part with no lit edge to show, such as the stem of a button. */
 const STEM: Sketch.Steel = { fill: Sketch.STEEL.fill, edge: Sketch.STEEL.edge };
 
@@ -322,7 +316,7 @@ const plc = (): Sketch.Sketch => {
   const [px, pw] = psu;
   const [cx, cw] = cpu;
   const rail =
-    Sketch.paint(BACK, Sketch.plate(-48, -4, 96, 8, 1)) +
+    Sketch.paint(Sketch.BACK, Sketch.plate(-48, -4, 96, 8, 1)) +
     Sketch.stroke("M-48 -1.5H48M-48 1.5H48", Sketch.STEEL.edge, 0.8);
   const steel = F(
     Sketch.plate(px, y0, pw, h, 1.5),
@@ -665,7 +659,7 @@ const arm = (): Sketch.Sketch => {
   const shapes =
     circle(12, edged(Sketch.STEEL.fill, Sketch.STEEL.edge, 1)) +
     Sketch.stroke("M-8 -8.9A12 12 0 0 1 8 -8.9", Sketch.STEEL.lit, 1) +
-    circle(8.2, edged(BACK.fill, Sketch.STEEL.edge, 0.8)) +
+    circle(8.2, edged(Sketch.BACK.fill, Sketch.STEEL.edge, 0.8)) +
     Sketch.stroke(tick(-45) + tick(45), Sketch.QUIET, 1.3) +
     legend("SAFE", -13.5, "end", Sketch.QUIET) +
     legend("ARM", 13.5, "start", Sketch.QUIET) +

@@ -38,10 +38,6 @@ export const KIND_OUTLINES: Record<schematic.WallKind, Outline> = {
 };
 
 // The back of a cabinet: its mounting plate, a step behind the steel of its wall.
-const BACK: Sketch.Steel = {
-  fill: "var(--pluto-gray-l2)",
-  edge: "var(--pluto-gray-l4)",
-};
 
 /** BOX_RADIUS is the corner radius of the box outline. */
 const BOX_RADIUS = 10;
@@ -181,7 +177,7 @@ const cabinet = (dims: dimensions.Dimensions, backed: boolean): string => {
   const hinges = tops.map((y) => Sketch.plate(half - 4.5, y, 3, 12, 1));
   return (
     (backed ? "" : Sketch.fill(wall, Sketch.GROUND)) +
-    paintOf(BACK, backed, { d: mount }) +
+    paintOf(Sketch.BACK, backed, { d: mount }) +
     (hinges.length > 0 ? paintOf(Sketch.STEEL, backed, ...hinges) : "") +
     Sketch.stroke(wall, Sketch.STEEL.edge, CABINET_WALL) +
     Sketch.stroke(wall, Sketch.STEEL.fill, CABINET_WALL - 2) +
@@ -408,7 +404,7 @@ export const faceOf = (
       runs: [roundedRun(half, half, half + w, half + h, CABINET_RADIUS)],
     },
     {
-      fill: BACK.fill,
+      fill: Sketch.BACK.fill,
       runs: [
         roundedRun(
           half + MOUNT,

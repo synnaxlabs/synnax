@@ -432,7 +432,8 @@ const vane = (m: Mouths): Pump => {
   return {
     markup:
       `${casing(sh)}<g class="${ROTOR}">${stroke(vanes(e, ri, rr, 6), width(1.6))}` +
-      `<circle cy="${e}" r="${n(rr)}" fill="${Sketch.GROUND}" stroke-width="${width(1.4)}" />` +
+      `<circle cy="${e}" r="${n(rr)}" fill="${Sketch.GROUND}" ` +
+      `stroke-width="${width(1.4)}" />` +
       `${hub(1.3, e)}</g>`,
     ports: onRound(sh),
     points: sh.outline,

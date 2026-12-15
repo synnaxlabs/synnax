@@ -37,12 +37,6 @@ const GLOW = "var(--pluto-gray-l10)";
 /** SHAFT is the gray of a shaft or a rod, with a lighter line along its lit edge. */
 const SHAFT = { fill: "var(--pluto-gray-l8)", lit: "var(--pluto-gray-l10)" };
 
-/** BACK paints the steel behind, darker than the steel in front. */
-const BACK: Sketch.Steel = {
-  fill: "var(--pluto-gray-l2)",
-  edge: "var(--pluto-gray-l4)",
-};
-
 /** SOLID marks the fills in the node's color: the medium that a body holds. */
 const SOLID = "pluto--solid";
 /** WALL_CLASS marks the walls and marks in the node's color. */
@@ -131,7 +125,7 @@ const burning = (d: string, opacity: number = HOT): string =>
 const F = (...shapes: Sketch.Shape[]): string => Sketch.paint(Sketch.STEEL, ...shapes);
 
 /** B paints shapes in the steel behind. */
-const B = (...shapes: Sketch.Shape[]): string => Sketch.paint(BACK, ...shapes);
+const B = (...shapes: Sketch.Shape[]): string => Sketch.paint(Sketch.BACK, ...shapes);
 
 /** shaft draws a shaft of radius r from x0 to x1 along the axis. */
 const shaft = (x0: number, x1: number, r: number = 3.5): string =>
@@ -1004,7 +998,7 @@ const climate = (): Sketch.Sketch => {
       wall(room) +
       Sketch.stroke(
         [0, 1, 2, 3, 4].map((i) => `M14 ${152 + i * 6}H${W - 14}`).join(""),
-        BACK.fill,
+        Sketch.BACK.fill,
         2.5,
         { cap: "butt" },
       ) +
@@ -1153,7 +1147,7 @@ const chiller = (): Sketch.Sketch => {
       Sketch.stroke(win, Sketch.STEEL.edge, 1) +
       Sketch.stroke(
         [0, 1, 2, 3, 4, 5].map((i) => `M12 ${52 + i * 7}H70`).join(""),
-        BACK.fill,
+        Sketch.BACK.fill,
         2.5,
         { cap: "butt" },
       ) +
@@ -1209,7 +1203,11 @@ const coupling = (x: number, r: number = 10, w: number = 8): string =>
  */
 const machine = (): string =>
   F(Sketch.plate(-58, -14.5, 15, 29, 6)) +
-  Sketch.stroke([-54, -50.5, -47].map((x) => `M${x} -8V8`).join(""), BACK.fill, 1.6) +
+  Sketch.stroke(
+    [-54, -50.5, -47].map((x) => `M${x} -8V8`).join(""),
+    Sketch.BACK.fill,
+    1.6,
+  ) +
   F(Sketch.plate(-45, -13, 6, 26, 1.5), Sketch.plate(-40, -16, 38, 32, 2)) +
   Sketch.stroke(
     [-11.5, -7.5, -3.5, 0.5, 4.5, 8.5, 12.5].map((y) => `M-37 ${y}H-5`).join(""),
@@ -1278,7 +1276,7 @@ const dyno = (): Sketch.Sketch => {
       ) +
       Sketch.stroke(
         [0, 1, 2, 3].map((i) => `M${22 + i * 6} ${-R - 13}V${-R - 3}`).join(""),
-        BACK.fill,
+        Sketch.BACK.fill,
         1.6,
       ),
     x0: -85.5,

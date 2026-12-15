@@ -230,8 +230,9 @@ const ink = (d: string, extra: string = ""): string =>
 
 /** edged fills d as a blade in front of the shaft, over an edge in the ground. */
 const edged = (d: string): string =>
-  `<path class="${IMPELLER}" d="${d}" fill="${Sketch.REST}" stroke="${Sketch.GROUND}" ` +
-  `stroke-width="${HALO}" stroke-linejoin="round" paint-order="stroke" />`;
+  `<path class="${IMPELLER}" d="${d}" fill="${Sketch.REST}" ` +
+  `stroke="${Sketch.GROUND}" stroke-width="${HALO}" stroke-linejoin="round" ` +
+  `paint-order="stroke" />`;
 
 /**
  * blades draws an impeller of s.n blades on a hub at y, with a disc when it has one.

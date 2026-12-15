@@ -570,8 +570,8 @@ const contactor = (): Sketch.Sketch => {
     path(coil, Sketch.GROUND, Sketch.REST, 1.4) +
     show(
       ON,
-      `<path d="${coil}" fill="${Sketch.KEY}" fill-opacity="0.85" stroke="${Sketch.KEY}" ` +
-        `stroke-width="1.4" stroke-linejoin="round" />`,
+      `<path d="${coil}" fill="${Sketch.KEY}" fill-opacity="0.85" ` +
+        `stroke="${Sketch.KEY}" stroke-width="1.4" stroke-linejoin="round" />`,
     );
   const top = cy - COIL.h / 2;
   return sketch(

@@ -487,7 +487,8 @@ function spectacle(a: number, closed: boolean): Drawn {
   const y = -a - 10;
   const solid = closed ? "" : ' class="pluto--solid"';
   const paddle =
-    `<circle cx="0" cy="${n(y)}" r="4.25" fill="${closed ? Sketch.GROUND : Sketch.COLOR}" ` +
+    `<circle cx="0" cy="${n(y)}" r="4.25" ` +
+    `fill="${closed ? Sketch.GROUND : Sketch.COLOR}" ` +
     `stroke="${Sketch.COLOR}" stroke-width="${WALL}"${solid} />`;
   const shut = closed ? stroke(bar(0, -a + WALL, a - WALL), WALL) : "";
   return {

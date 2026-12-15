@@ -41,12 +41,6 @@ const HALF = Part.FLANGE / 2;
 /** LINE is the gray of a part that holds no medium, such as a core's frame. */
 const LINE = "var(--pluto-gray-l8)";
 
-/** BACK paints the steel behind, darker than the steel in front. */
-const BACK: Sketch.Steel = {
-  fill: "var(--pluto-gray-l2)",
-  edge: "var(--pluto-gray-l4)",
-};
-
 /** SOLID marks the fills in the node's color: the media that an exchanger holds. */
 const SOLID = "pluto--solid";
 /** WALL_CLASS marks the walls that hold a medium, and the other strokes in the node's
@@ -860,7 +854,7 @@ const airCooled = (): Exchanger => {
   const outlines = headers.map((v) => v.outline).join("");
   return {
     shapes:
-      Sketch.paint(BACK, { d: plenum }) +
+      Sketch.paint(Sketch.BACK, { d: plenum }) +
       Sketch.stroke(fins, LINE, 1, { cap: "butt", extra: ' stroke-opacity="0.7"' }) +
       walls(rows.map((o) => `M${xa} ${o}H${xb}`).join(""), TUBE, "butt") +
       F(
