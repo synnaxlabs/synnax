@@ -937,15 +937,6 @@ func (s *Server) symbolToLocation(
 	if sym.AST == nil {
 		return nil
 	}
-	if sym.IsField() {
-		field := fieldDeclaration(sym)
-		if field == nil {
-			return nil
-		}
-		return &protocol.Location{
-			URI: docURI, Range: tokenRange(field.IDENTIFIER().GetSymbol()),
-		}
-	}
 	tok := nameToken(sym.AST, sym.Name)
 	if tok == nil {
 		if tok = sym.AST.GetStart(); tok == nil {

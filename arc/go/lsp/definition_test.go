@@ -470,6 +470,95 @@ time.interval(period=100ms) -> m.f()
 			})
 		})
 
+		Context("With a struct of a module", func() {
+			const (
+				module = `export struct tank {
+    limit f32,
+    low f32,
+}
+export tank_a := tank{limit = 300, low = 10}
+`
+				content = `import lib.m
+func over(t m.tank) f32 {
+    return t.limit
+}
+local := m.tank{limit = 5, low = 1}
+func a() f32 {
+    return local.low
+}
+func b() f32 {
+    return m.tank_a.low
+}
+`
+			)
+			newRoot := func() *symbol.Symbol {
+				return NewModuleRoot(map[string]string{"lib.m": module})
+			}
+
+			Context("With a ModuleURI", func() {
+				var client *MockClient
+				BeforeEach(func(ctx SpecContext) {
+					server, uri, client = SetupTestServerWithClient(lsp.Config{
+						NewRoot: newRoot, ModuleURI: newModuleURI(nil),
+					})
+					OpenArcDocument(server, ctx, uri, content)
+				})
+
+				It("should publish no diagnostic", func() {
+					Expect(client.Diagnostics()).To(BeEmpty())
+				})
+
+				DescribeTable("should go to the field in the text of the module",
+					func(ctx SpecContext, line, char, wantLine, length uint32) {
+						Expect(Definition(server, ctx, uri, line, char)).
+							To(Equal([]protocol.Location{{
+								URI: "arc://module/lib.m",
+								Range: protocol.Range{
+									Start: protocol.Position{
+										Line: wantLine, Character: 4,
+									},
+									End: protocol.Position{
+										Line: wantLine, Character: 4 + length,
+									},
+								},
+							}}))
+					},
+					Entry("from a field name in a struct value",
+						uint32(4), uint32(17), uint32(1), uint32(5)),
+					Entry("from a field of a struct parameter",
+						uint32(2), uint32(14), uint32(1), uint32(5)),
+					Entry("from a field of a struct variable",
+						uint32(6), uint32(18), uint32(2), uint32(3)),
+					Entry("from a field of a variable that the module exports",
+						uint32(9), uint32(21), uint32(2), uint32(3)),
+				)
+			})
+
+			DescribeTable("should give no location for a field with no ModuleURI",
+				func(ctx SpecContext, line, char uint32) {
+					server, uri = SetupTestServer(lsp.Config{NewRoot: newRoot})
+					OpenArcDocument(server, ctx, uri, content)
+					Expect(Definition(server, ctx, uri, line, char)).To(BeEmpty())
+				},
+				Entry("from a field name in a struct value", uint32(4), uint32(17)),
+				Entry("from a field of a struct variable", uint32(6), uint32(18)),
+			)
+
+			It("should return the error of the ModuleURI for a field", func(
+				ctx SpecContext,
+			) {
+				errNoModule := errors.New("no module")
+				server, uri = SetupTestServer(lsp.Config{
+					NewRoot: newRoot, ModuleURI: newModuleURI(errNoModule),
+				})
+				OpenArcDocument(server, ctx, uri, content)
+				Expect(server.Definition(ctx, &protocol.DefinitionParams{
+					TextDocument: protocol.TextDocumentIdentifier{URI: uri},
+					Position:     protocol.Position{Line: 6, Character: 18},
+				})).Error().To(MatchError(errNoModule))
+			})
+		})
+
 		It("should return the error of the ModuleURI", func(ctx SpecContext) {
 			errNoModule := errors.New("no module")
 			server, uri = SetupTestServer(lsp.Config{

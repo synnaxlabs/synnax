@@ -15,6 +15,7 @@ import (
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/x/diagnostics"
 	"go.lsp.dev/protocol"
+	"go.lsp.dev/uri"
 )
 
 func (s *Server) Definition(
@@ -27,15 +28,7 @@ func (s *Server) Definition(
 	}
 
 	if decl, field := doc.valueField(ctx, params.Position); decl != nil {
-		node := structFieldNode(decl, field)
-		// The declaration of a struct of a module is in the text of the module.
-		if node == nil || decl.Root() != doc.IR.Symbols {
-			return nil, nil
-		}
-		return protocol.LocationSlice(doc.toDocLocations([]protocol.Location{{
-			URI:   params.TextDocument.URI,
-			Range: tokenRange(node.IDENTIFIER().GetSymbol()),
-		}})), nil
+		return s.fieldDefinition(ctx, doc, params.TextDocument.URI, decl, field)
 	}
 
 	if module := doc.importedModuleAt(params.Position); module != nil &&
@@ -48,6 +41,9 @@ func (s *Server) Definition(
 	}
 
 	if sym := doc.moduleSymbolAt(ctx, params.Position); sym != nil {
+		if decl, field := fieldOf(sym); decl != nil {
+			return s.fieldDefinition(ctx, doc, params.TextDocument.URI, decl, field)
+		}
 		if s.cfg.ModuleURI == nil {
 			return nil, nil
 		}
@@ -66,12 +62,46 @@ func (s *Server) Definition(
 	if sym == nil {
 		return nil, nil
 	}
+	if decl, field := fieldOf(sym); decl != nil {
+		return s.fieldDefinition(ctx, doc, params.TextDocument.URI, decl, field)
+	}
 	location := s.symbolToLocation(params.TextDocument.URI, sym)
 	if location == nil {
 		return nil, nil
 	}
 	locations := doc.toDocLocations([]protocol.Location{*location})
 	return protocol.LocationSlice(locations), nil
+}
+
+// fieldDefinition returns where the struct decl declares the field name.
+func (s *Server) fieldDefinition(
+	ctx context.Context,
+	doc *document,
+	docURI uri.URI,
+	decl *symbol.Symbol,
+	name string,
+) (protocol.DefinitionResult, error) {
+	node := structFieldNode(decl, name)
+	if node == nil {
+		return nil, nil
+	}
+	location := protocol.Location{
+		URI: docURI, Range: tokenRange(node.IDENTIFIER().GetSymbol()),
+	}
+	root := decl.Root()
+	if root == doc.IR.Symbols {
+		return protocol.LocationSlice(
+			doc.toDocLocations([]protocol.Location{location}),
+		), nil
+	}
+	if !root.UserDefined || s.cfg.ModuleURI == nil {
+		return nil, nil
+	}
+	var err error
+	if location.URI, err = s.cfg.ModuleURI(ctx, root.Name); err != nil {
+		return nil, err
+	}
+	return protocol.LocationSlice{location}, nil
 }
 
 // importedModuleAt returns the module from Arc text that the import at pos imports, or
