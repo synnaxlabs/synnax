@@ -11,6 +11,7 @@ package cesium_test
 
 import (
 	"context"
+	"syscall"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -59,17 +60,19 @@ var _ = Describe("Writer stretches on the pointer log", func() {
 		)).To(Succeed())
 	})
 	second := func(n telem.TimeStamp) telem.TimeStamp { return n * telem.SecondTS }
-	// write writes a sample of each key at each of stamps.
-	write := func(ctx context.Context, w *cesium.Writer, stamps ...telem.TimeStamp) {
-		GinkgoHelper()
+	frame := func(stamps ...telem.TimeStamp) cesium.Frame {
 		values := make([]int64, len(stamps))
 		for i, s := range stamps {
 			values[i] = int64(s)
 		}
-		MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+		return telem.MultiFrame(keys, []telem.Series{
 			telem.NewSeries(stamps),
 			telem.NewSeries(values),
-		}), nil))
+		})
+	}
+	write := func(ctx context.Context, w *cesium.Writer, stamps ...telem.TimeStamp) {
+		GinkgoHelper()
+		MustSucceed2(w.Write(ctx, frame(stamps...), nil))
 	}
 	// session writes a sample of each key at each of stamps in one writer, then commits
 	// and closes.
@@ -165,6 +168,63 @@ var _ = Describe("Writer stretches on the pointer log", func() {
 			second(17),
 			false,
 		),
+	)
+
+	DescribeTable("Should resume the nominal cadence across sessions",
+		func(ctx SpecContext, middle telem.TimeStamp, breaks bool) {
+			session(ctx, 100, 110, middle, 130)
+			session(ctx, 140, 150)
+			session(ctx, 160)
+			session(ctx, 170)
+			of := alignments(ctx)
+			Expect(of).To(HaveLen(8))
+			expectGoesOn(of, 130, 140, !breaks)
+			for i, at := range []telem.TimeStamp{150, 160, 170} {
+				Expect(of[at]).To(Equal(of[140].AddSamples(uint32(i + 1))))
+			}
+		},
+		Entry("at a steady rate", telem.TimeStamp(120), false),
+		Entry("with ten percent jitter", telem.TimeStamp(119), false),
+		Entry("after a 1 ns step", telem.TimeStamp(111), true),
+	)
+
+	DescribeTable("Should start a new stretch on retry in a new writer",
+		func(ctx SpecContext, commit bool) {
+			var faults syncFaults
+			if !commit {
+				stop()
+				Expect(db.Close()).To(Succeed())
+				fs = syncFaultFS{FS: fs, faults: &faults}
+				open(ctx)
+			}
+			session(ctx, 8, 9)
+			w := bounded(ctx, 10)
+			write(ctx, w, 10, 11)
+			var failure error
+			if commit {
+				other := bounded(ctx, 12)
+				write(ctx, w, 13)
+				_, _, failure = w.Commit(ctx, nil)
+				Expect(failure).To(MatchError(validate.ErrValidation))
+				Expect(other.Close()).To(Succeed())
+			} else {
+				faults.segmentsFull.Store(true)
+				_, _, failure = w.Write(ctx, frame(13), nil)
+				faults.segmentsFull.Store(false)
+				Expect(failure).To(MatchError(syscall.ENOSPC))
+			}
+			_, _, err := w.Write(ctx, frame(10, 11), nil)
+			Expect(err).To(MatchError(failure))
+			Expect(w.Close()).To(MatchError(failure))
+			session(ctx, 10, 14)
+			session(ctx, 18)
+			of := alignments(ctx)
+			Expect(of).To(HaveLen(5))
+			expectNew(of, 9, 10)
+			expectGoesOn(of, 14, 18, true)
+		},
+		Entry("after a failed commit", true),
+		Entry("after a failed append", false),
 	)
 
 	DescribeTable("Should keep the smallest step of an earlier write of the session",

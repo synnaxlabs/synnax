@@ -791,10 +791,8 @@ func (w *logWriter) putBack() {
 		}
 		lk.ranges, lk.asked = lk.ranges[:0], 0
 	}
-	w.samples, w.number = 0, 0
-	if !w.unstored {
-		w.st.Publish(0)
-	}
+	w.samples = 0
+	w.resetStretch()
 }
 
 // commit makes uncommitted samples visible, and returns the end of the last commit of
@@ -1215,11 +1213,15 @@ func (w *logWriter) endStretch(
 // break from becoming a step. A writer that has not written drops the stretch that the
 // clock kept.
 func (w *logWriter) breakStretch() error {
-	w.number, w.step, w.known = 0, 0, false
+	w.resetStretch()
+	return w.dropKept()
+}
+
+func (w *logWriter) resetStretch() {
+	w.number, w.last, w.step, w.known = 0, 0, 0, false
 	if !w.unstored {
 		w.st.Publish(0)
 	}
-	return w.dropKept()
 }
 
 // checkHandoff returns the refusal of a handoff of w to to: when w has uncommitted
