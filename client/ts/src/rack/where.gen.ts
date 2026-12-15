@@ -14,6 +14,7 @@ import * as z from "zod";
 import { group } from "@/group";
 import {
   type Cursor,
+  integrationZ,
   keyZ,
   type Order,
   type Payload,
@@ -60,7 +61,7 @@ const inputsShape = {
   /** embedded selects by embedded. */
   embedded: filter.boolInputZ.exactOptional(),
   /** integrations selects by integrations. */
-  integrations: filter.containsInputZ(z.string()).exactOptional(),
+  integrations: filter.containsInputZ(integrationZ).exactOptional(),
   /** groups matches the racks in any of the given groups. */
   groups: filter.listInputZ(group.keyZ).exactOptional(),
   /** grouped matches the racks in a group, or in no group when false. */

@@ -19,7 +19,7 @@ import { REFERENCE_PAGES } from "@/pages/_nav";
 import { suggest } from "@/util/suggest";
 
 const route = Astro.url.pathname;
-const names = labels(REFERENCE_PAGES);
+const names = labels(REFERENCE_PAGES, "/reference");
 const similar = suggest(route, [...names.keys()]);
 ---
 

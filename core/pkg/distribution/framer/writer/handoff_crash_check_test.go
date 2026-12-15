@@ -15,6 +15,7 @@ import (
 	"math/rand/v2"
 	"slices"
 
+	"github.com/cockroachdb/pebble/v2/vfs"
 	. "github.com/onsi/ginkgo/v2"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/cesium"
@@ -28,7 +29,6 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/crash"
-	"github.com/synnaxlabs/x/io/fs/testutil/pebblefs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"go.uber.org/zap"
@@ -39,8 +39,25 @@ import (
 const takerAt = 500 * telem.MillisecondTS
 
 // handoffChannels holds the clock and the two data channels of the handoff engine,
-// which the first open of a run creates and each later open makes again in Cesium.
-type handoffChannels struct{ channels []channel.Channel }
+// which the first open of a run creates and each later open makes again in Cesium. kv
+// is the disk of the key-value store of the first open, which no crash reaches.
+type handoffChannels struct {
+	channels []channel.Channel
+	kv       *vfs.MemFS
+}
+
+// disk returns the disk of the key-value store for an open: that of the first open, or
+// a copy of it, since the harness recovers an image while the first engine is open.
+func (h *handoffChannels) disk() vfs.FS {
+	if h.kv == nil {
+		h.kv = vfs.NewCrashableMem()
+		return h.kv
+	}
+	return h.kv.CrashClone(vfs.CrashCloneCfg{
+		UnsyncedDataPercent: 100,
+		RNG:                 rand.New(rand.NewPCG(1, 2)),
+	})
+}
 
 // Resolve implements channel.Resolver.
 func (h *handoffChannels) Resolve(
@@ -91,12 +108,10 @@ func openHandoffEngine(
 			return nil, err
 		}
 		layer, err := storage.OpenLayer(ctx, storage.LayerConfig{
-			Instrumentation: alamos.New("crash", alamos.WithLogger(logger)),
-			Dirname:         "data",
-			Version:         "0.0.0",
-			// The key-value store holds only the channels, which the first open makes
-			// before the workload, so each open takes a new one off the crash disk.
-			KVFS:              pebblefs.New(xfs.NewMem()),
+			Instrumentation:   alamos.New("crash", alamos.WithLogger(logger)),
+			Dirname:           "data",
+			Version:           "0.0.0",
+			KVFS:              channels.disk(),
 			TSFS:              fs,
 			PointerLogEnabled: new(true),
 			Random:            rand.NewPCG(1, 2),

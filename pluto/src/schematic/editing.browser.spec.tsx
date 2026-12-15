@@ -403,6 +403,8 @@ interface Rendered {
   edit: () => void;
   order: (step: Schematic.Order.Step) => Promise<void>;
   flip: (dir: direction.Direction) => Promise<void>;
+  /** change changes the selection to a built-in, as Change symbol does. */
+  change: (name: string) => Promise<void>;
   /** hovered returns the node under the pointer, which the arrange keys hold still. */
   hovered: () => string | null;
 }
@@ -410,6 +412,8 @@ interface Rendered {
 interface Arrange {
   order: (step: Schematic.Order.Step) => void;
   flip: (dir: direction.Direction) => void;
+  /** change changes the symbols to a built-in, as Change symbol does. */
+  change: (name: string) => void;
   hovered: () => string | null;
 }
 
@@ -463,11 +467,18 @@ const renderSchematic = async (
   const ArrangeCapture = ({ keys }: { keys: string[] }): null => {
     const order = Schematic.useOrder();
     const flip = Schematic.useFlip();
+    const changeSymbol = Schematic.useChangeSymbol();
     const { hoveredNode } = Diagram.useContext();
     useEffect(() => {
       arrange.current = {
         order: (step) => order(keys, step),
         flip: (dir) => flip(keys, dir),
+        change: (name) =>
+          changeSymbol(
+            keys,
+            { variant: "symbol", spec: { type: "builtin", name } },
+            Schematic.Node.BUILTINS.get(name),
+          ),
         hovered: hoveredNode,
       };
     });
@@ -629,6 +640,7 @@ const renderSchematic = async (
     edit: () => fireEvent.click(screen.getByText("Edit")),
     order: async (step) => await arranged((a) => a.order(step)),
     flip: async (dir) => await arranged((a) => a.flip(dir)),
+    change: async (name) => await arranged((a) => a.change(name)),
     hovered: () => {
       if (arrange.current == null) throw new Error("the schematic is not drawn");
       return arrange.current.hovered();
@@ -4200,6 +4212,60 @@ describe("Schematic editing", () => {
           2,
         );
       });
+    });
+  });
+
+  describe("change symbol", () => {
+    const symbol = (name: string, label?: Partial<schematic.LabelConfig>): NewNode => ({
+      key: "a",
+      position: { x: 100, y: 100 },
+      config: {
+        variant: "symbol",
+        spec: { type: "builtin", name },
+        ...(label == null ? {} : { label: schematic.labelConfigZ.parse(label) }),
+      },
+    });
+    const labelOf = async (s: Rendered): Promise<schematic.LabelConfig | undefined> => {
+      const config = (await s.stored()).nodes.find((n) => n.key === "a")?.config;
+      return config != null && "label" in config ? config.label : undefined;
+    };
+
+    it.each([
+      [
+        "a label inside a bubble above a valve",
+        symbol("instrument_bubble", { label: "OX-PT-01", orientation: "center" }),
+        "gate_valve",
+        { label: "OX-PT-01", orientation: "top" },
+      ],
+      [
+        "a label that reads a transmitter's name inside a bubble",
+        symbol("pressure_transmitter", {
+          label: "Pressure transmitter",
+          orientation: "top",
+        }),
+        "instrument_bubble",
+        { label: "PT 101", orientation: "center" },
+      ],
+      [
+        "a label inside a tank above a valve",
+        {
+          key: "a",
+          position: { x: 100, y: 100 },
+          config: {
+            variant: "tank",
+            label: schematic.labelConfigZ.parse({
+              label: "TK-1",
+              orientation: "center",
+            }),
+          },
+        } satisfies NewNode,
+        "gate_valve",
+        { label: "TK-1", orientation: "top" },
+      ],
+    ] as const)("should move %s", async (_, node, name, label) => {
+      const s = await renderSchematic([node], [], ["a"]);
+      await s.change(name);
+      await waitFor(async () => expect(await labelOf(s)).toMatchObject(label));
     });
   });
 

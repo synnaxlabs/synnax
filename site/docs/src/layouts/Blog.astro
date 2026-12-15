@@ -13,6 +13,7 @@ import type { MarkdownHeading } from "astro";
 import type { CollectionEntry } from "astro:content";
 
 import Article from "@/components/article/Article.astro";
+import Cover from "@/components/blog/Cover.astro";
 import DownloadButton from "@/components/desktop/DownloadButton.astro";
 import still from "@/components/hero/stills/console/visualize/hero.json";
 import Image from "@/components/media/Image.astro";
@@ -28,7 +29,8 @@ interface Props {
 }
 
 const { headings, frontmatter } = Astro.props;
-const { title, heading, description, author, authorImage, authorLink } = frontmatter;
+const { title, heading, description, author, authorImage, authorLink, cover } =
+    frontmatter;
 const published = frontmatter.published.toISOString().slice(0, 10);
 const route = normalizeRoute(Astro.url.pathname);
 // Flagged posts render on request, so a post stays readable when GitHub is down.
@@ -65,8 +67,20 @@ const posting = {
         type="application/ld+json"
         set:html={JSON.stringify(posting).replaceAll("<", "\\u003c")}
     />
-    <OutlineBar slot="subheader" headings={shown} outline={frontmatter.outline} />
-    <section class="blog-post">
+    <Fragment slot="subheader">
+        <OutlineBar headings={shown} outline={frontmatter.outline} />
+        {cover != null && (
+            <Cover
+                {...cover}
+                description={description}
+                published={published}
+                author={author}
+                authorImage={authorImage}
+                authorLink={authorLink}
+            />
+        )}
+    </Fragment>
+    <section class:list={["blog-post", { "blog-post--cover": cover != null }]}>
         <Article
             url={route}
             title={heading ?? title}
@@ -126,6 +140,31 @@ const posting = {
                 grid-column: 3;
                 margin-left: clamp(4rem, 50vw - 700px, 8rem);
             }
+        }
+    }
+
+    /* The cover holds the title block, so the article keeps it only for the Markdown
+       copy of the page. */
+    .blog-post--cover {
+        &
+            > article
+            > :is(
+                .article-top,
+                .blog-meta,
+                .article-title,
+                .article-description,
+                .blog-author
+            ) {
+            display: none;
+        }
+
+        & > article {
+            padding-top: 8rem;
+        }
+
+        /* The outline starts level with the first line of text. */
+        & > nav.on-this-page {
+            margin-top: 11rem;
         }
     }
 
