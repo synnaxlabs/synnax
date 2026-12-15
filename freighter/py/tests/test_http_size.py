@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import override
 
 import pytest
+from urllib3 import Retry
 
 import freighter
 from freighter import REQUEST_SIZE_LIMIT, URL
@@ -32,10 +33,11 @@ OK_BODY = '{"id":1,"message":"ok"}'
 
 class _Server:
     """Answers each POST with the next (status, headers, body) reply after it reads the
-    whole body, and records the size of each body. It sends the body gap seconds
-    after the headers."""
+    whole body, and records the size of each body. It speaks protocol, and sends the
+    body gap seconds after the headers."""
 
     gap = 0.0
+    protocol = "HTTP/1.0"
 
     def __init__(self, *replies: tuple[int, dict[str, str], str]) -> None:
         self.replies = list(replies)
@@ -43,6 +45,8 @@ class _Server:
         server = self
 
         class Handler(BaseHTTPRequestHandler):
+            protocol_version = server.protocol
+
             def do_POST(self) -> None:
                 size = 0
                 if self.headers.get("Transfer-Encoding") == "chunked":
@@ -210,8 +214,6 @@ class TestContentTooLargeBodies:
         self, make_server: type[_Server]
     ) -> None:
         """Should send once for a 413 with a Retry-After header, even with retries."""
-        from urllib3 import Retry
-
         s = make_server(
             (413, {"Retry-After": "0", "Content-Type": "text/plain"}, ""),
             (200, JSON, OK_BODY),
@@ -323,10 +325,7 @@ class _KeepAliveServer(_Server):
     5 ms after its headers, as a reverse proxy can."""
 
     gap = 0.005
-
-    def __init__(self, *replies: tuple[int, dict[str, str], str]) -> None:
-        super().__init__(*replies)
-        self.http.RequestHandlerClass.protocol_version = "HTTP/1.1"
+    protocol = "HTTP/1.1"
 
 
 @pytest.fixture
