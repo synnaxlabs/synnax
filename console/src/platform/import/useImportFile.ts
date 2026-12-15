@@ -10,7 +10,6 @@
 import { impact, type resource } from "@synnaxlabs/client";
 
 import { Impact } from "@/platform/impact";
-import { Runtime } from "@/platform/runtime";
 
 /** A JSON file to import, and where the imported record goes. */
 export interface ImportFileParams {
@@ -36,9 +35,8 @@ export interface ImportFile {
 export const useImportFile = (): ImportFile => {
   const plan = Impact.useDialog();
   return async ({ data, filename, parent }) => {
-    const file = await Runtime.toBytes(data);
     const applied = await plan({
-      change: impact.importFile(file, { filename, parent }),
+      change: impact.importFile(data, { filename, parent }),
       names: [filename],
     });
     return applied?.records[0];

@@ -937,6 +937,14 @@ describe("impact dialog", () => {
         retry: true,
       },
       {
+        status: 400,
+        error: new HTTPStatusError("[freighter] - failed to decode error", 400, {
+          cause: new SyntaxError("Unexpected end of JSON input"),
+        }),
+        reason: "The Core refused the request (HTTP 400).",
+        retry: false,
+      },
+      {
         status: 404,
         error: statusError(404),
         reason: "The Core refused the request (HTTP 404).",

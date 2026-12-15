@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import {
-  type channel,
+  channel,
   DataType,
   type group,
   imex,
@@ -308,11 +308,16 @@ describe("import through the change dialog", () => {
     const folder = await createFolder();
     const ch = await createChannel(folder);
     const gone = await createDeletedKey(folder);
+    const retrieve = vi.spyOn(client.resources, "retrieve");
+    onTestFinished(() => retrieve.mockRestore());
     await pickFiles(client, proj, [
       { name: "Keys.json", text: logFile([ch.key, gone]) },
     ]);
     await findImportDialog("Keys.json");
     const missing = await findGroupOf("Key with no channel");
+    expect(retrieve).not.toHaveBeenCalledWith(
+      expect.arrayContaining([channel.resourceID(gone)]),
+    );
     // A list of keys shows each digit at one width, so the keys line up.
     const key = within(missing).getByText(String(gone));
     expect(getComputedStyle(key).fontVariantNumeric).toBe("tabular-nums");
@@ -357,10 +362,13 @@ describe("import through the change dialog", () => {
   it("should say that a file is larger than the Core takes, with no Try again", async () => {
     const proj = await createProject();
     const text = `${" ".repeat(REQUEST_SIZE_LIMIT)}${logFile([])}`;
+    const stream = vi.spyOn(File.prototype, "stream");
+    onTestFinished(() => stream.mockRestore());
     await pickFiles(client, proj, [{ name: "Large.json", text }]);
     const dialog = await screen.findByRole("dialog");
     await within(dialog).findByText("Failed to import Large.json");
     within(dialog).getByText("The file is larger than the Core takes.");
+    expect(stream).not.toHaveBeenCalled();
     expect(dialog.textContent).not.toContain("[freighter]");
     expect(within(dialog).queryByRole("button", { name: /Try again/ })).toBeNull();
     fireEvent.click(findLastButton("Cancel"));

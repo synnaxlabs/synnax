@@ -836,9 +836,9 @@ interface View {
 /**
  * Returns the view of plan for change, with the records that its entries name. An entry
  * with a path shows its path, a deleted channel's or an import key's, so it names no
- * record to retrieve. When the Core refused previous, the plan that the user saw, a
- * record that previous does not list is fresh, and the view holds the current names of
- * the change's records.
+ * record to retrieve. An import key with no choices has no channel to retrieve. When
+ * the Core refused previous, the plan that the user saw, a record that previous does
+ * not list is fresh, and the view holds the current names of the change's records.
  */
 const createView = async (
   client: Client,
@@ -847,7 +847,9 @@ const createView = async (
   previous: impact.Plan | null,
   opened: Heading,
 ): Promise<View> => {
-  const ids = plan.entries.filter((e) => e.path == null).map((e) => e.record);
+  const ids = plan.entries
+    .filter((e) => e.path == null && (change.type !== "import" || e.choices.length > 0))
+    .map((e) => e.record);
   const [found, heading] = await Promise.all([
     ids.length === 0 ? [] : client.resources.retrieve(ids),
     previous == null ? undefined : retrieveHeading(client, change, opened),
