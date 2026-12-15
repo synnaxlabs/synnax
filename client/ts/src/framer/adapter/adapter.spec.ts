@@ -421,12 +421,23 @@ describe("writes to a json channel", () => {
     });
   });
 
-  it("should write back the values of latest and at", async () => {
+  it("should write back an object that latest or at returns", async () => {
     const read = new Frame([KEY], [new Series([{ a: 1 }, SAMPLE])]);
     const latest = read.latest() as Record<string, CrudeSeries>;
     expect([...(await adapter.adapt(latest)).get(KEY)]).toEqual([SAMPLE]);
     expect([...(await adapter.adapt(read.at(0, true))).get(KEY)]).toEqual([{ a: 1 }]);
   });
+
+  it.each([[[1, 2]], [[]]])(
+    "should write back the array %j that at returns when it is wrapped in a list",
+    async (sample) => {
+      const read = new Frame([KEY], [new Series([sample])]);
+      const value = read.at(0, true)[KEY];
+      expect(value).toEqual(sample);
+      for (const [, adapt] of FORMS)
+        expect([...(await adapt(KEY, [value])).get(KEY)]).toEqual([sample]);
+    },
+  );
 
   it("should write a null value as one sample", async () => {
     const value = { [KEY]: null } as unknown as Record<string, CrudeSeries>;

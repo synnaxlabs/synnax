@@ -266,7 +266,8 @@ export class Writer {
    *
    * An array holds many samples, one for each item. A Uint8Array for a bytes channel
    * and an object for a json channel are each one sample. To write one json sample that
-   * is an array, wrap it in a list: `[[1, 2]]`.
+   * is an array, wrap it in a list: `[[1, 2]]`. A json value that `at` or `latest`
+   * returns can be an array, so write it back as `[value]`.
    *
    * @param series - The data of the channels in channelsOrData, when it holds channels.
    * @throws {ValidationError} if the data of a channel is a frame, or an object for a
