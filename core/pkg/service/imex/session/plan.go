@@ -38,9 +38,9 @@ type File struct {
 // channel keeps the link by default, and has the path of the channel unless the subject
 // cannot retrieve a group above it. It offers drop too, unless a record of the type of
 // f needs each of its channel links (imex.Importer.RequiresLinks). The entry of a key
-// of no live channel takes drop, or detach for such a type, and offers nothing. A path
-// of f that matches no channel fails, as the import route fails. PlanImport writes
-// nothing.
+// of no live channel takes drop, or detach for such a type. It offers nothing, and a
+// pick for it has no effect. A path of f that matches no channel fails, as the import
+// route fails. PlanImport writes nothing.
 func PlanImport(
 	ctx context.Context,
 	registry *imex.Service,
