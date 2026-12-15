@@ -24,12 +24,11 @@ from collections.abc import Callable
 from typing import Any
 
 import gh
-from triage_failures import FAILED, GATES, TIMED_OUT
+from triage_failures import FAILED, GATES, TIMED_OUT, names
 
 Api = Callable[..., str]
 Job = dict[str, Any]
 
-MAX_NAMES = 3
 # The step of agent.yaml that takes the seat of a stopped job out of the pool, and what
 # stopped the job.
 STOPS = {
@@ -55,13 +54,6 @@ def read(api: Api, repo: str, path: str) -> list[Job]:
     out = api(f"repos/{repo}/{path}", "--paginate", "--jq", jq)
     jobs = [json.loads(line) for line in out.splitlines()]
     return [j for j in jobs if j["conclusion"] in FAILED or timed_out(j)]
-
-
-def names(jobs: list[Job]) -> str:
-    shown = [j["name"] for j in jobs[:MAX_NAMES]]
-    if len(jobs) > MAX_NAMES:
-        shown.append(f"and {len(jobs) - MAX_NAMES} more")
-    return ", ".join(shown)
 
 
 def failed(jobs: list[Job]) -> str:
