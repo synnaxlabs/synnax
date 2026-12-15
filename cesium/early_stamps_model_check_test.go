@@ -384,10 +384,8 @@ func (m *earlyModel) write(ctx context.Context, w *earlyWriter) {
 func (m *earlyModel) commit(ctx context.Context, w *earlyWriter) {
 	GinkgoHelper()
 	skipped := -1
-	// Only the second channel skips. The state refuses a commit of both channels after
-	// a commit that skipped the first one and a frame over two stretches of the clock.
-	if m.rng.IntN(4) == 0 && m.rng.IntN(2) == 1 {
-		skipped = 1
+	if m.rng.IntN(4) == 0 {
+		skipped = m.rng.IntN(2)
 	}
 	_, _, err := w.w.Commit(ctx, func(key cesium.ChannelKey) bool {
 		return skipped >= 0 && key == w.keys[skipped]

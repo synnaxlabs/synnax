@@ -63,12 +63,11 @@ func (s *Service) DeviceMigration(legacy *device.Service) gorp.Migration {
 				Exec(ctx, tx); err != nil {
 				return err
 			}
-			w := legacy.NewWriter(tx)
 			for _, d := range rows {
 				if err := s.move(ctx, tx, ins, d); err != nil {
 					return err
 				}
-				if err := w.Delete(ctx, d.Key); err != nil {
+				if err := legacy.Delete(ctx, tx, d.Key); err != nil {
 					return err
 				}
 			}

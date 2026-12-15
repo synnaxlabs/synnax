@@ -17,6 +17,7 @@ import ArcTile from "@/components/blog/ArcTile.astro";
 import RigettiTile from "@/components/blog/RigettiTile.astro";
 import LabJackTile from "@/components/blog/LabJackTile.astro";
 import DesktopTile from "@/components/blog/DesktopTile.astro";
+import HmiTile from "@/components/blog/HmiTile.astro";
 ---
 
 <Root
@@ -35,6 +36,7 @@ import DesktopTile from "@/components/blog/DesktopTile.astro";
                 <BlogArtwork slot="art" />
             </IndexHero>
             <Flex.Box direction="y" className="blog-entries" gap={6}>
+                <HmiTile />
                 <RigettiTile />
                 <LabJackTile />
                 <DesktopTile />

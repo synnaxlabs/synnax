@@ -267,6 +267,31 @@ cannot connect with `cnsa2`. Before you set a mode, make sure that each client r
 offers one of its groups. See
 [Post-quantum key exchange](/reference/client/connect#post-quantum-key-exchange).
 
+### Find classical clients
+
+When a client connects with a classical key exchange group, such as X25519 or P-256, the
+Core logs a warning with the group and the cipher suite. Only `any` accepts these
+groups. The Core writes the warning to standard output and to the log file that
+`--log-file-path` sets (`./synnax-logs/synnax.log` by default). In the log file, it
+looks like this:
+
+```json
+{
+  "level": "warn",
+  "msg": "a TLS client connected with a classical key exchange group, ...",
+  "remote_host": "10.0.0.12",
+  "group": "X25519",
+  "cipher_suite": "TLS_AES_128_GCM_SHA256"
+}
+```
+
+The Core logs this warning once for each remote host and group while it runs, so a
+client that connects again does not repeat it. Requests on an open connection, such as
+HTTP keep-alive requests and WebSocket streams, do not add lines. Search the log for
+`classical key exchange group` to find each such client, then update its runtime before
+you set `--key-exchange=hybrid`. With `--verbose`, the Core also logs a debug line,
+`a TLS client connected`, for each handshake with an ML-KEM group.
+
 ### Connect the Console to a CNSA 2.0 Core
 
 No operating system webview offers an ML-KEM-1024 group, so the desktop Console cannot
@@ -284,15 +309,13 @@ the Start menu does not read the variables of your shell. On macOS, set the vari
 with `launchctl setenv`. On Windows, set it as a system variable. Other Cores keep the
 TLS of the webview.
 
-The Console shows no error for a bad file:
-
-- If the Console cannot read the file, or a PEM block in it is damaged, the proxy does
-  not start. **Security** has no **TLS (CNSA 2.0)** item for a new Core, and a `cnsa2`
-  Core that you added before cannot connect. See
-  [troubleshooting](/reference/enterprise/troubleshooting#security-has-no-tls-cnsa-20).
-- If the file has no PEM certificate, such as a DER file or an empty file, the proxy
-  starts but does not trust your CA. A Core that your CA signed then fails the
-  certificate check.
+If the Console cannot read the file, if a PEM block in it is damaged, or if the file has
+no PEM certificate, such as a DER file or an empty file, the proxy does not start.
+**Security** then has a warning border, or a red border when **TLS (CNSA 2.0)** is
+selected, and a `cnsa2` Core shows **Unreachable**. Hold the pointer on **Security**, or
+on the status of the Core, to see the reason. The login form and the startup screen of a
+`cnsa2` Core also show it. See
+[troubleshooting](/reference/enterprise/troubleshooting#cnsa-20-proxy-not-running).
 
 Make sure that the path is correct, that the Console can read the file, and that the
 file holds `-----BEGIN CERTIFICATE-----` blocks. Then restart the Console.
