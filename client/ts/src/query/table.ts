@@ -359,8 +359,8 @@ export class Table<
   // The write sequence when the change stream last opened. A fetch from before it can
   // hold the seq of a Core that has since restarted and numbered its commits again.
   private seqsClearedAt = 0;
-  // The write stamps of the dropped keys. Each is forgotten once no fetch in flight
-  // predates it.
+  // The write stamps of the keys dropped, or deleted while absent, during a fetch in
+  // flight. Each is forgotten once no fetch in flight predates it.
   private readonly dropped = new Map<Key, Stamp>();
   // The stamps of the fetches in flight, oldest first, since the write sequence only
   // grows.
@@ -1163,6 +1163,7 @@ export class Table<
     removal: Removal,
   ): destructor.Destructor {
     const toDelete: Array<{ key: Key; value?: Value }> = [];
+    const absent = new Map<Key, Stamp>();
 
     if (typeof key === "function")
       this.entries.forEach((value, k) => {
@@ -1183,12 +1184,22 @@ export class Table<
         // A repeat marks the delete as committed, so it also counts as a write.
         if (removal !== "evict" && this.tombstones.has(k))
           this.unsequencedStamps.set(k, ++this.writeSeq);
+        // A fetch in flight can hold the record of a key deleted while absent.
+        else if (removal !== "evict" && this.inFlight.length > 0) {
+          this.dropped.set(k, ++this.writeSeq);
+          absent.set(k, this.writeSeq);
+        }
         this.notify({ variant: "delete", key: k });
       }),
     );
 
     return () => {
       const restored: Key[] = [];
+      // A fetch may have skipped a key that was absent, so it is fetched again.
+      absent.forEach((stamp, k) => {
+        if (this.dropped.get(k) === stamp) this.dropped.delete(k);
+        restored.push(k);
+      });
       this.batch(() =>
         toDelete.forEach(({ key: k, value }) => {
           if (value == null) return;

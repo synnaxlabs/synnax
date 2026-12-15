@@ -136,7 +136,7 @@ type Config struct {
 var _ config.Config[Config] = Config{}
 
 func (c Config) Validate() error {
-	v := validate.New("service.channel.calculation.graph")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("channel", c.Channel)
 	v.NotNil("calculation", c.Calculation)

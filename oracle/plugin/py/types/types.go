@@ -677,17 +677,8 @@ func typeDefBaseToPython(
 	}
 	switch resolved.Form.(type) {
 	case resolution.DistinctForm, resolution.AliasForm:
-		if !data.declares(resolved) {
-			ns := resolved.Namespace
-			outputPath := output.GetPath(resolved, "py")
-			if outputPath == "" {
-				outputPath = ns
-			}
-			modulePath := toPythonModulePath(outputPath)
-			data.imports.addNamespace(ns, modulePath)
-			return fmt.Sprintf("%s.%s", ns, getPyName(resolved))
-		}
-		return getPyName(resolved)
+		pyName := importLocalHand(resolved, getPyName(resolved), data)
+		return importedName(resolved, pyName, table, data)
 	}
 	data.imports.addTyping("Any")
 	return "Any"
@@ -1657,6 +1648,18 @@ func pyDefaultLiteral(
 		if ev, ok := validation.ResolveEnumVariant(val.IdentValue, typeRef, table); ok {
 			return enumVariantToPython(ev, table, data)
 		}
+		if uv, ok := validation.ResolveUnionVariant(
+			val.IdentValue,
+			typeRef,
+			table,
+		); ok {
+			return fmt.Sprintf(
+				"%s(%s=%q)",
+				unionVariantToPython(uv, table, data),
+				fieldName(uv.Union.Discriminator),
+				uv.Variant.Name,
+			)
+		}
 		return val.IdentValue
 	case resolution.ValueKindArray:
 		elem := pyArrayElementType(typeRef, table)
@@ -2242,8 +2245,6 @@ type importManager struct {
 	resource []string
 	// codec holds imports from x.codec.
 	codec []string
-	// namespaces maps alias to path.
-	namespaces []namespaceImportData
 	// modules holds module imports (for "from parent import module").
 	modules []moduleImportData
 }
@@ -2308,18 +2309,6 @@ func (m *importManager) addResource(name string) {
 	}
 }
 
-func (m *importManager) addNamespace(alias, path string) {
-	if !lo.ContainsBy(
-		m.namespaces,
-		func(n namespaceImportData) bool { return n.Alias == alias },
-	) {
-		m.namespaces = append(
-			m.namespaces,
-			namespaceImportData{Alias: alias, Path: path},
-		)
-	}
-}
-
 // generatedImportNames holds every name the generator itself imports from typing,
 // pydantic, uuid, enum, the resource ID and x.codec. A module import never binds one of
 // them, because the generator may add that import later in the same file.
@@ -2343,9 +2332,6 @@ func (m *importManager) bound(name string) bool {
 	return lo.ContainsBy(
 		m.modules,
 		func(mod moduleImportData) bool { return mod.Alias == name },
-	) || lo.ContainsBy(
-		m.namespaces,
-		func(ns namespaceImportData) bool { return ns.Alias == name },
 	)
 }
 
@@ -2474,8 +2460,6 @@ func (d *templateData) SynnaxImports() []string   { return d.imports.synnax }
 func (d *templateData) ResourceImports() []string { return d.imports.resource }
 func (d *templateData) CodecImports() []string    { return d.imports.codec }
 
-func (d *templateData) NamespaceImports() []namespaceImportData { return d.imports.namespaces }
-
 func (d *templateData) ModuleImports() []moduleImportData { return d.imports.modules }
 
 type typeParamData struct {
@@ -2557,11 +2541,6 @@ type enumValueData struct {
 	Value     string
 	IntValue  int64
 	IsIntEnum bool
-}
-
-type namespaceImportData struct {
-	Alias string
-	Path  string
 }
 
 type moduleImportData struct {
@@ -2830,9 +2809,6 @@ from synnax.resource import {{ join .ResourceImports ", " }}
 {{- end }}
 {{- if .CodecImports }}
 from x.codec import {{ join .CodecImports ", " }}
-{{- end }}
-{{- range .NamespaceImports }}
-from {{ .Path }} import {{ .Alias }}
 {{- end }}
 {{- range .ModuleImports }}
 {{- if eq .Module .Alias }}

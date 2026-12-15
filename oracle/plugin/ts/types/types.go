@@ -3739,6 +3739,11 @@ func (p *Plugin) enumVariantToTS(ev validation.EnumVariant, data *templateData) 
 	if !data.declares(ev.Type) {
 		ns := qualifier(ev.Type, data.Request.Resolutions, data)
 		variantRef = ns + "." + variantRef
+	} else if data.importsDeclared {
+		data.AddImport(
+			paths.CalculateImport(data.OutputPath, data.OutputPath)+"/types.gen",
+			enumName,
+		)
 	}
 	return variantRef
 }
@@ -3762,6 +3767,9 @@ type templateData struct {
 	sharedWhere bool
 	// aliases holds the alias of each imported name that two modules export.
 	aliases map[imports.Key]string
+	// importsDeclared is true when the file imports the types of its output from
+	// types.gen instead of declaring them.
+	importsDeclared bool
 }
 
 // declares reports whether the file declares typ, which holds when typ has the file's

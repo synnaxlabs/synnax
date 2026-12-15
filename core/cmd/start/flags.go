@@ -10,12 +10,14 @@
 package start
 
 import (
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
 	"github.com/synnaxlabs/synnax/cmd/cert"
 	"github.com/synnaxlabs/synnax/cmd/duration"
 	"github.com/synnaxlabs/synnax/cmd/listener"
+	"github.com/synnaxlabs/synnax/pkg/driver"
 	"github.com/synnaxlabs/synnax/pkg/security"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/idempotency"
@@ -63,14 +65,16 @@ func AddFlags(cmd *cobra.Command) {
 	cmd.Flags().StringSlice(
 		FlagEnableIntegrations,
 		nil,
-		"Integrations to enable on the embedded Driver (arc, can, ethercat, file, "+
-			"http, labjack, modbus, ni, opc, serial, tcp, udp)",
+		"Integrations to enable on the embedded Driver ("+
+			strings.Join(driver.Integrations(), ", ")+"). It ignores, with a warning, "+
+			"one that it does not run on this platform",
 	)
 	cmd.Flags().StringSlice(
 		FlagDisableIntegrations,
 		nil,
-		"Integrations to disable on the embedded Driver (arc, can, ethercat, file, "+
-			"http, labjack, modbus, ni, opc, serial, tcp, udp)",
+		"Integrations to disable on the embedded Driver ("+
+			strings.Join(driver.Integrations(), ", ")+"). It ignores, with a warning, "+
+			"one that it does not run on this platform",
 	)
 	AddDataFlag(cmd)
 	cmd.Flags().BoolP(FlagMem, "m", false, "Use in-memory storage")

@@ -55,6 +55,7 @@ cc_library(
     deps = [
         ":udp",
         "//client/cpp:synnax",
+        "//client/cpp/rack",
         "//client/cpp/udp",
         "//client/cpp/udp/socket",
         "//driver/bus:device",

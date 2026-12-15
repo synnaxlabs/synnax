@@ -14,6 +14,7 @@ import { Crossings } from "@/schematic/edge/common/lines/crossings";
 import { fittings } from "@/schematic/edge/common/lines/fittings";
 import { joints } from "@/schematic/edge/common/lines/joints";
 import { Labels } from "@/schematic/edge/common/lines/labels";
+import { walls } from "@/schematic/edge/common/lines/walls";
 import { Pen } from "@/schematic/edge/common/pen";
 import { Route } from "@/schematic/edge/common/route";
 import { connector } from "@/schematic/edge/common/segmented/connector";
@@ -55,6 +56,8 @@ export interface Body {
   /** fitting is the look of a tee that lines meet at the center of: its ends look, or
    * its olet or block body. */
   fitting?: Exclude<fittings.Look, "mate">;
+  /** wall is the wall of a container, which marks where a line passes through it. */
+  wall?: walls.Wall;
 }
 
 /** End is one end of a pipe: the symbol it connects to and the handle it uses. */
@@ -94,6 +97,10 @@ export interface Pipe {
   color?: color.Ref;
   /** tubular lines draw as hollow tubes that merge where they meet. */
   tubular: boolean;
+  /** wire is true for a line that carries a signal on a conductor, such as an electric
+   * signal. It passes a wall at a feedthrough or a gland, where a line that carries
+   * fluid passes at a port. */
+  wire?: boolean;
   /** width is the full width the line draws, extra lines included. */
   width: number;
   /** rank sets which pipe passes over where two pipes cross: the higher rank. Pipes of
@@ -136,6 +143,9 @@ export interface Line {
    * past a handle to the center of a line part, under the part, and a line starts just
    * under the face of a tank's nozzle. It is for drawing alone. */
   drawn?: xy.XY[];
+  /** wallCrossings are the points where the line passes through the wall of a
+   * container that marks it, in order along the line. Absent where it passes none. */
+  wallCrossings?: walls.Crossing[];
 }
 
 export interface LayoutParams {
@@ -499,8 +509,9 @@ const teeFittings = (
  * path keeps it. The router draws every other pipe clear of every body, keepout, and
  * drawn path. A pipe a person is still drawing routes after the others, so it never
  * moves them, and it never decides where a tee sits. Lines that meet at a center
- * straighten into tees, and each crossing bridges exactly one of its two lines. Labels
- * go where `Labels.place` puts them. A pipe whose symbol is missing, or that the router
+ * straighten into tees, and each crossing bridges exactly one of its two lines. Where a
+ * line passes through the wall of a container, it takes the wall's mark. Labels go
+ * where `Labels.place` puts them. A pipe whose symbol is missing, or that the router
  * cannot draw, is left out.
  */
 export const layout = ({ bodies, pipes, cache, budget }: LayoutParams): Line[] => {
@@ -681,6 +692,24 @@ export const layout = ({ bodies, pipes, cache, budget }: LayoutParams): Line[] =
   for (const line of lines) {
     line.bridges = crossings.bridges.get(line.key) ?? [];
     line.gaps = crossings.gaps.get(line.key) ?? [];
+  }
+  const walled: walls.Keyed[] = [];
+  for (const b of bodies.values())
+    if (b.wall != null) walled.push({ key: b.key, ...b.wall });
+  if (walled.length > 0) {
+    const wireOf = new Map(resolved.map(({ pipe }) => [pipe.key, pipe.wire === true]));
+    const through = walls.cross(
+      lines.map((ln) => ({
+        key: ln.key,
+        points: ln.points,
+        wire: wireOf.get(ln.key) === true,
+      })),
+      walled,
+    );
+    for (const line of lines) {
+      const found = through.get(line.key);
+      if (found != null) line.wallCrossings = found;
+    }
   }
   const blocks: box.Box[] = [];
   for (const b of bodies.values()) {
