@@ -21,7 +21,6 @@ import {
   fireEvent,
   render,
   screen,
-  waitFor,
   within,
 } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
@@ -32,6 +31,7 @@ import { Modals } from "@/platform/modals";
 import { findButton } from "@/platform/modals/testutil";
 import {
   awaitGranted,
+  awaitOptionCount,
   awaitTextEditingElement,
   clickAndSettle,
   commitTextEdit,
@@ -80,7 +80,7 @@ const search = async (term: string, count = 1): Promise<void> => {
   fireEvent.change(await screen.findByPlaceholderText("Search users"), {
     target: { value: term },
   });
-  await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(count));
+  await awaitOptionCount(count);
 };
 
 const confirmDelete = async (): Promise<void> => {

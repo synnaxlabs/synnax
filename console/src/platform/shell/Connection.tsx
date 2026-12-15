@@ -65,8 +65,9 @@ export const Connection = ({ core, menu }: ConnectionProps): ReactElement | null
     client.params.host === core.host &&
     Number(client.params.port) === Number(core.port) &&
     (core.insecure ?? false) === client.params.insecure;
+  const stopped = Session.Core.proxyStatusOf(core?.cnsa2);
   const checked = Synnax.useCheckConnection(
-    isActive || core == null
+    isActive || core == null || stopped != null
       ? null
       : Session.Core.reachParamsOf({
           host: core.host,
@@ -76,7 +77,7 @@ export const Connection = ({ core, menu }: ConnectionProps): ReactElement | null
         }),
   );
   if (core == null) return null;
-  const { variant, label } = summarize(isActive ? live : checked);
+  const { variant, label } = summarize(stopped ?? (isActive ? live : checked));
   const content = (
     <>
       <Status.Indicator
