@@ -488,8 +488,8 @@ func (t *scanTask) Run(ctx context.Context) error {
 
 // Stop implements driver.Task.
 func (t *scanTask) Stop(ctx context.Context) error {
+	t.releasing()
 	return driver.StopIn(ctx, &t.stops, func() error {
-		t.releasing()
 		err := t.ScanTask.Stop(ctx)
 		// The scan can still run when ctx ended first, and it then ends with its Run.
 		if ctx.Err() != nil {
