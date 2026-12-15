@@ -125,47 +125,45 @@ func (n *bodyNames) uses(tokens []antlr.Token, i int) bool {
 
 // AddImportedBodyParens puts () after each bare module member that ends a flow in src.
 func AddImportedBodyParens(src string, cfgs ...parser.Config) string {
-	var (
-		tokens  = visibleTokens(src, parser.ConfigOf(cfgs...))
-		aliases = importAliases(tokens)
-		at      []int
-	)
-	for i, tok := range tokens {
-		if tok.GetTokenType() != parser.ArcLexerIDENTIFIER ||
-			!aliases.Contains(tok.GetText()) ||
-			kindAt(tokens, i+1) != parser.ArcLexerDOT ||
-			kindAt(tokens, i+2) != parser.ArcLexerIDENTIFIER ||
-			!startsFlowNode(tokens, i) {
-			continue
-		}
-		// A member that an arrow follows sends a value, so it is not a body.
-		switch kindAt(tokens, i+3) {
-		case parser.ArcLexerLPAREN, parser.ArcLexerDOT,
-			parser.ArcLexerARROW, parser.ArcLexerTRANSITION:
-			continue
-		}
-		at = append(at, tokens[i+2].GetStop()+1)
+	prog, diag := parser.Parse(src, cfgs...)
+	if diag != nil {
+		return src
 	}
-	return insertParens(src, at)
+	ends := &flowEnds{aliases: make(set.Set[string])}
+	for _, imp := range parser.Imports(prog) {
+		ends.aliases.Add(imp.Alias)
+	}
+	antlr.ParseTreeWalkerDefault.Walk(ends, prog)
+	return insertParens(src, ends.at)
 }
 
-// startsFlowNode reports whether the token at i comes after an arrow or a routing key.
-func startsFlowNode(tokens []antlr.Token, i int) bool {
-	switch kindAt(tokens, i-1) {
-	case parser.ArcLexerARROW, parser.ArcLexerTRANSITION:
-		return true
-	case parser.ArcLexerCOLON:
-	default:
-		return false
+// flowEnds collects the rune offset after each bare module member that ends a flow.
+type flowEnds struct {
+	parser.BaseArcParserListener
+	aliases set.Set[string]
+	at      []int
+}
+
+func (f *flowEnds) EnterFlowNode(node *parser.FlowNodeContext) {
+	id := node.Identifier()
+	if id == nil || id.QualifiedIdentifier() == nil || !endsFlow(node) {
+		return
 	}
-	switch kindAt(tokens, i-2) {
-	case parser.ArcLexerIDENTIFIER, parser.ArcLexerTRUE, parser.ArcLexerFALSE:
-	default:
-		return false
+	// A variable or a function of a module is an error here, so the member is a body.
+	head, tail := parser.QualifiedNameParts(id.QualifiedIdentifier())
+	if f.aliases.Contains(head) && !strings.Contains(tail, ".") {
+		f.at = append(f.at, id.GetStop().GetStop()+1)
 	}
-	switch kindAt(tokens, i-3) {
-	case parser.ArcLexerLBRACE, parser.ArcLexerCOMMA:
-		return true
+}
+
+// endsFlow reports whether node is the last item of its flow or routing table entry.
+func endsFlow(node *parser.FlowNodeContext) bool {
+	switch p := node.GetParent().(type) {
+	case *parser.FlowStatementContext:
+		return p.GetChild(p.GetChildCount()-1) == node
+	case *parser.RoutingEntryContext:
+		nodes := p.AllFlowNode()
+		return nodes[len(nodes)-1] == node
 	}
 	return false
 }
@@ -178,51 +176,6 @@ func takesBody(t int) bool {
 		return true
 	}
 	return false
-}
-
-// importAliases returns the name that each import in tokens gives its module.
-func importAliases(tokens []antlr.Token) set.Set[string] {
-	aliases := make(set.Set[string])
-	for i := 0; i < len(tokens); i++ {
-		if tokens[i].GetTokenType() != parser.ArcLexerIMPORT {
-			continue
-		}
-		block := kindAt(tokens, i+1) == parser.ArcLexerLPAREN
-		if block {
-			i++
-		}
-		for {
-			alias, end := importItem(tokens, i+1)
-			if end == i+1 {
-				break
-			}
-			aliases.Add(alias)
-			i = end - 1
-			if !block {
-				break
-			}
-		}
-	}
-	return aliases
-}
-
-// importItem returns the module name of the import item at i and the index after it.
-func importItem(tokens []antlr.Token, i int) (string, int) {
-	switch kindAt(tokens, i) {
-	case parser.ArcLexerIDENTIFIER, parser.ArcLexerAUTHORITY:
-	default:
-		return "", i
-	}
-	alias := tokens[i].GetText()
-	i++
-	for _, lead := range []int{parser.ArcLexerDOT, parser.ArcLexerAS} {
-		for kindAt(tokens, i) == lead &&
-			kindAt(tokens, i+1) == parser.ArcLexerIDENTIFIER {
-			alias = tokens[i+1].GetText()
-			i += 2
-		}
-	}
-	return alias, i
 }
 
 // kindAt returns the type of tokens[i], or antlr.TokenInvalidType past either end.
