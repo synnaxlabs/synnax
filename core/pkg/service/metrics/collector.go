@@ -32,8 +32,8 @@ type collector struct {
 	stopped <-chan struct{}
 }
 
-// run collects metrics until ctx ends, then closes out. It sends each frame it
-// collected, unless the writer stopped.
+// run collects metrics until ctx ends or the writer stops, then closes out. It sends
+// each frame it collected, unless the writer stopped.
 func (c *collector) run(ctx context.Context) {
 	defer c.out.Close()
 	ticks, stopTicker := c.newTicker(c.interval)
@@ -42,6 +42,8 @@ func (c *collector) run(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			return
+		case <-c.stopped:
+			return
 		case <-ticks:
 			select {
 			case c.out.Inlet() <- framer.WriterRequest{
@@ -49,6 +51,7 @@ func (c *collector) run(ctx context.Context) {
 				Frame:   c.collect(),
 			}:
 			case <-c.stopped:
+				return
 			}
 		}
 	}
