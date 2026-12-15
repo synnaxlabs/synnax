@@ -252,8 +252,9 @@ writes. For more about frames, see
 more writes: close it, and open a new writer.
 
 After you close the writer, `write` and `commit` raise `sy.WriterClosed` in Python and
-`framer.WriterClosedError` in TypeScript. When the Core ends the stream first, Python
-raises `EOF`, and in TypeScript the next `write` returns with no error.
+`framer.WriterClosedError` in TypeScript. When the Core ends the stream first with no
+error, the next `write` raises `EOF` in Python and `framer.WriterClosedError` in
+TypeScript.
 
 <Divider.Divider x />
 

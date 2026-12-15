@@ -269,6 +269,8 @@ export class Writer {
    *    3. The values of an index channel increase monotonically.
    *
    * @param series - The data of the channels in channelsOrData, when it holds channels.
+   * @throws {WriterClosedError} if the writer was closed, by the caller or the Core,
+   * before the write.
    * @throws if the writer has accumulated an error. Once write throws, all subsequent
    * calls to write and commit will also throw, and the writer must be closed and
    * re-opened to continue writing.
@@ -279,7 +281,10 @@ export class Writer {
     series?: CrudeSeries | CrudeSeries[],
   ): Promise<void> {
     if (this.closeErr != null) throw this.closeErr;
-    if (this.stream.received()) return await this.close();
+    if (this.stream.received()) {
+      await this.closeInternal(null);
+      throw new WriterClosedError();
+    }
     const frame = await this.adapter.adapt(channelsOrData, series);
     try {
       await this.stream.send({
@@ -288,6 +293,9 @@ export class Writer {
       });
     } catch (err) {
       if (!EOF.matches(err)) throw errors.fromUnknown(err);
+      // An EOF means the Core closed the stream, and receive reports why.
+      await this.closeInternal(null);
+      throw new WriterClosedError();
     }
   }
 
