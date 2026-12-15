@@ -137,7 +137,7 @@ func generatePyFile(
 	// union. Aliases that only reference primitives or imported (cross-namespace)
 	// types have no same-file forward-reference hazard and keep their existing
 	// position: distinct primitive aliases (e.g. Key = uuid) up-front, other
-	// aliases (e.g. Status = status.Status[...]) topologically sorted with structs.
+	// aliases topologically sorted with structs.
 	aliasTypeDefs, trailingTypeDefs, err := partitionTypeDefs(typeDefs, table, data)
 	if err != nil {
 		return nil, err
