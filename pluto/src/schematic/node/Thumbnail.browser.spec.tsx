@@ -14,20 +14,16 @@ import { describe, expect, it } from "vitest";
 import { CSS } from "@/css";
 import { Node } from "@/schematic/node";
 import { createSynnaxWrapper } from "@/testutil";
-import { symbolNode } from "@/vis/symbolNode/aether";
 
 /** TOLERANCE is how far, in pixels, a drawing may sit from where a spec wants it. */
 const TOLERANCE = 1;
 const SHAPES = "path, rect, circle, ellipse, line, polyline, polygon";
 
-const SynnaxWrapper = createSynnaxWrapper({
-  client: null,
-  additionalRegistry: symbolNode.REGISTRY,
-});
+const SynnaxWrapper = createSynnaxWrapper({ client: null });
 
 /** drawingOf returns the box on the screen that every shape of the drawing fills. */
 const drawingOf = (root: Element): DOMRect => {
-  // A mask is not drawn, and the mask of a tank's stand reaches far past the tank.
+  // A shape in defs, such as a mask, is not drawn.
   const rects = [...root.querySelectorAll(SHAPES)]
     .filter((shape) => shape.closest("defs") == null)
     .map((shape) => shape.getBoundingClientRect())
@@ -45,10 +41,8 @@ const center = (r: DOMRect): xy.XY => ({
   y: r.top + r.height / 2,
 });
 
-/** renderThumbnail returns the thumbnail's square and the box its drawing fills. */
-const renderThumbnail = async (
-  variant: "box" | "line" | "scale",
-): Promise<{ square: DOMRect; drawing: DOMRect }> => {
+/** renderThumbnail returns the square of a thumbnail of a node of the variant. */
+const renderThumbnail = async (variant: "box" | "line" | "scale"): Promise<Element> => {
   const config = Node.createConfig({ variant });
   const { container } = await renderThemed(
     <SynnaxWrapper>
@@ -57,7 +51,7 @@ const renderThumbnail = async (
   );
   const root = container.querySelector(`.${CSS.B("symbol-thumbnail")}`);
   if (root == null) throw new Error("no thumbnail");
-  return { square: root.getBoundingClientRect(), drawing: drawingOf(root) };
+  return root;
 };
 
 describe("Thumbnail", () => {
@@ -65,7 +59,9 @@ describe("Thumbnail", () => {
   it.each(["box", "line", "scale"] as const)(
     "should draw all of a %s inside its square",
     async (variant) => {
-      const { square, drawing } = await renderThumbnail(variant);
+      const root = await renderThumbnail(variant);
+      const square = root.getBoundingClientRect();
+      const drawing = drawingOf(root);
       expect(drawing.left).toBeGreaterThanOrEqual(square.left - TOLERANCE);
       expect(drawing.right).toBeLessThanOrEqual(square.right + TOLERANCE);
       expect(drawing.top).toBeGreaterThanOrEqual(square.top - TOLERANCE);
@@ -77,8 +73,25 @@ describe("Thumbnail", () => {
   it.each(["box", "line"] as const)(
     "should draw a %s at the center of its square",
     async (variant) => {
-      const { square, drawing } = await renderThumbnail(variant);
+      const root = await renderThumbnail(variant);
+      const drawing = drawingOf(root);
+      const square = root.getBoundingClientRect();
       expect(xy.distance(center(drawing), center(square))).toBeLessThan(TOLERANCE);
+    },
+  );
+
+  // A drawing scales down to fit, and its strokes keep the thumbnail's width.
+  it.each(["line", "scale"] as const)(
+    "should keep the stroke width of a %s as its drawing scales",
+    async (variant) => {
+      const root = await renderThumbnail(variant);
+      const stroked = [...root.querySelectorAll(SHAPES)].filter(
+        (shape) => getComputedStyle(shape).stroke !== "none",
+      );
+      expect(stroked.length).toBeGreaterThan(0);
+      stroked.forEach((shape) =>
+        expect(getComputedStyle(shape).vectorEffect).toBe("non-scaling-stroke"),
+      );
     },
   );
 });
