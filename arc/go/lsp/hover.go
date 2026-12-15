@@ -726,14 +726,14 @@ func kindDoc(sym *symbol.Symbol, displayName string) doc.Doc {
 		d = d.With(doc.Detail("Type", sym.Type.String(), true))
 	case symbol.KindVariable:
 		d = doc.New(doc.TitleWithKind(displayName, "Variable"))
-		d = d.With(doc.Detail("Type", variableTypeDetail(sym), true))
+		d = typeDoc(d, sym, variableTypeDetail(sym))
 	case symbol.KindStatefulVariable:
 		d = doc.New(doc.TitleWithKind(displayName, "Stateful Variable"))
 		d = d.With(doc.Paragraph("Persists across executions"))
 		d = d.With(doc.Detail("Type", sym.Type.String(), true))
 	case symbol.KindInput:
 		d = doc.New(doc.TitleWithKind(displayName, "Input Parameter"))
-		d = d.With(doc.Detail("Type", sym.Type.String(), true))
+		d = typeDoc(d, sym, sym.Type.String())
 	case symbol.KindOutput:
 		d = doc.New(doc.TitleWithKind(displayName, "Output Parameter"))
 		d = d.With(doc.Detail("Type", sym.Type.String(), true))
@@ -752,6 +752,28 @@ func kindDoc(sym *symbol.Symbol, displayName string) doc.Doc {
 		d = d.With(doc.Detail("Type", sym.Type.String(), true))
 	default:
 		panic("unknown symbol kind " + sym.Kind.String())
+	}
+	return d
+}
+
+// typeDoc adds the type typ of sym to d, with the stage or sequence that sym names.
+func typeDoc(d doc.Doc, sym *symbol.Symbol, typ string) doc.Doc {
+	body := sym.BodyType()
+	if sym.NamesBodyCopy() {
+		body = sym.CopiedBody()
+	}
+	if body == nil {
+		return d.With(doc.Detail("Type", typ, true))
+	}
+	if body.IsTemplate() {
+		typ += " " + body.QualifiedName()
+	}
+	d = d.With(doc.Detail("Type", typ, true))
+	if body.Kind != symbol.KindSequence {
+		return d
+	}
+	if stages := formatSequenceStagesList(body); len(stages) > 0 {
+		d = d.With(doc.Paragraph("Stages: " + strings.Join(stages, ", ")))
 	}
 	return d
 }

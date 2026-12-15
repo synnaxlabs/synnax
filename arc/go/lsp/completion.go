@@ -478,6 +478,12 @@ func (s *Server) getCompletionItems(
 			_, doc.IR, _ = s.analyze(ctx, doc.URI, content, *doc.metadata, tokens)
 		}
 	}
+	if completionCtx == contextStageType {
+		return bodyTypeCompletions(doc, prefix, pos, symbol.KindStage)
+	}
+	if completionCtx == contextSequenceType {
+		return bodyTypeCompletions(doc, prefix, pos, symbol.KindSequence)
+	}
 	nesting := detectCursorNesting(doc, pos, cfg)
 	items := keywordCompletions(allowedCategories(completionCtx, nesting), prefix)
 	if completionCtx == ContextTypeAnnotation {
@@ -676,18 +682,24 @@ func copyMemberCompletions(
 	scope := doc.findScopeAtPosition(replace.End)
 	head, tail, _ := strings.Cut(holder, ".")
 	name := parser.Name{Head: head, Tail: tail}
-	variable, path, err := scope.CopyVariable(ctx, name, symbol.WithoutUsageTracking)
-	if err != nil || variable == nil {
-		return nil, false
+	top, path := scope.BodyInput(head).BodyType(), tail
+	if top == nil {
+		variable, rest, err := scope.CopyVariable(
+			ctx, name, symbol.WithoutUsageTracking,
+		)
+		if err != nil || variable == nil {
+			return nil, false
+		}
+		top, path = variable.Target, rest
 	}
-	body := variable.Target
+	body := top
 	if path != "" {
 		if body = copyMember(ctx, scope, name); body == nil {
 			return nil, false
 		}
 	}
 	// No line can name a member inside a stage.
-	if stage, _ := variable.Target.StageHolder(path); stage != nil ||
+	if stage, _ := top.StageHolder(path); stage != nil ||
 		body.Kind == symbol.KindStage {
 		return nil, true
 	}
@@ -701,6 +713,49 @@ func copyMemberCompletions(
 		}
 	}
 	return items, true
+}
+
+// bodyTypeCompletions returns each stage or sequence that a parameter type can name.
+func bodyTypeCompletions(
+	doc *document,
+	prefix string,
+	pos protocol.Position,
+	kind symbol.Kind,
+) []protocol.CompletionItem {
+	if doc.IR.Symbols == nil {
+		return nil
+	}
+	replace := protocol.Range{
+		Start: protocol.Position{
+			Line:      pos.Line,
+			Character: pos.Character - uint32(len(prefix)),
+		},
+		End: pos,
+	}
+	var items []protocol.CompletionItem
+	add := func(sym *symbol.Symbol, name string) {
+		if sym.Kind != kind || !sym.IsTemplate() || !strings.HasPrefix(name, prefix) {
+			return
+		}
+		item := symbolCompletionItem(sym)
+		item.Label = name
+		item.FilterText = protocol.NewOptional(name)
+		item.TextEdit = &protocol.TextEdit{Range: replace, NewText: name}
+		items = append(items, item)
+	}
+	for _, sym := range doc.findScopeAtPosition(pos).Root().Children() {
+		add(sym, sym.Name)
+		mod, imported, _ := completionModule(sym)
+		if !imported {
+			continue
+		}
+		for _, member := range mod.Children() {
+			if isMemberCompletion(mod, member, "", 0) {
+				add(member, sym.Name+"."+member.Name)
+			}
+		}
+	}
+	return items
 }
 
 func resolveCompletionModule(
@@ -783,7 +838,8 @@ func getAllowedCategories(ctx CompletionContext) completionCategory {
 	case ContextStatementStart:
 		return categoryValue | categoryFunction
 	case ContextUnknown, ContextComment, ContextInputParamName, ContextInputParamValue,
-		contextAuthorityEntry, contextImportPath, ContextNone:
+		contextAuthorityEntry, contextImportPath, ContextNone, contextStageType,
+		contextSequenceType:
 	default:
 		panic(fmt.Sprintf("unknown completion context %d", ctx))
 	}

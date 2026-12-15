@@ -291,6 +291,17 @@ stage monitor {
 		),
 	)
 
+	It("Should complete an exported sequence as the type of a parameter", func(
+		ctx SpecContext,
+	) {
+		typed := "sequence main(p sequence "
+		OpenArcDocument(server, ctx, docURI, "import lib\n"+typed+
+			") {\n    stage run {\n        1 -> press_a_cmd\n    }\n}\n")
+		items := Completion(server, ctx, docURI, 1, uint32(len(typed))).Items
+		item := MustBeOk(FindCompletion(items, "lib.pressurize"))
+		Expect(ItemTextEdit(item).NewText).To(Equal("lib.pressurize"))
+	})
+
 	It("Should keep the variable in the text of a completion", func(ctx SpecContext) {
 		typed := "vent_cmd == 1 => tank_a.v"
 		OpenArcDocument(server, ctx, docURI, body+declaration+typed)
@@ -440,5 +451,252 @@ start_cmd => monitor(x)
 		},
 		Entry("from the declaration", uint32(3), uint32(14)),
 		Entry("from the name before a member", uint32(4), uint32(16)),
+	)
+})
+
+var _ = Describe("The type of a stage or sequence parameter in the LSP", func() {
+	const (
+		declarations = `sequence ox_vent {
+    stage s1 {
+        1 -> vent_cmd
+    }
+    stage s2 {
+        0 -> vent_cmd
+    }
+}
+stage safe {
+    0 -> vent_cmd
+}
+ox := ox_vent
+ox2 := ox
+s := safe
+`
+		content = declarations +
+			`sequence named(vent sequence ox_vent, done stage safe) {
+    stage run {
+        skip_cmd => vent.s1
+        start_cmd => done
+    }
+}
+sequence listed(vent sequence { stage s1, sequence s3 { stage close } }) {
+    stage run {
+        skip_cmd => vent.s1
+        start_cmd => vent.s3.close
+    }
+}
+`
+	)
+	var (
+		server *lsp.Server
+		docURI uri.URI
+		client *MockClient
+	)
+	BeforeEach(func() {
+		channel := func(id int, name string, t types.Type) symbol.Symbol {
+			return symbol.Symbol{
+				Name: name, Kind: symbol.KindChannel, Type: types.Chan(t), ID: id,
+			}
+		}
+		channels := StaticResolver{
+			channel(1, "vent_cmd", types.U8()),
+			channel(2, "skip_cmd", types.Bool()),
+			channel(3, "start_cmd", types.Bool()),
+		}
+		server, docURI, client = SetupTestServerWithClient(lsp.Config{
+			NewRoot: func() *symbol.Symbol {
+				return symbol.NewRoot(channels, stl.NewSymbols())
+			},
+		})
+	})
+	position := func(line, char uint32) protocol.TextDocumentPositionParams {
+		return protocol.TextDocumentPositionParams{
+			TextDocument: protocol.TextDocumentIdentifier{URI: docURI},
+			Position:     protocol.Position{Line: line, Character: char},
+		}
+	}
+	hover := func(ctx SpecContext, line, char uint32) string {
+		OpenArcDocument(server, ctx, docURI, content)
+		return HoverContents(MustSucceed(server.Hover(ctx, &protocol.HoverParams{
+			TextDocumentPositionParams: position(line, char),
+		})))
+	}
+
+	It("Should publish no diagnostic", func(ctx SpecContext) {
+		OpenArcDocument(server, ctx, docURI, content)
+		Expect(client.Diagnostics()).To(BeEmpty())
+	})
+
+	DescribeTable("Should hover the stage or sequence that a name stands for",
+		func(ctx SpecContext, line, char uint32, typ, stages string) {
+			h := hover(ctx, line, char)
+			Expect(h).To(ContainSubstring("Type: `" + typ + "`"))
+			if stages == "" {
+				Expect(h).ToNot(ContainSubstring("Stages"))
+			} else {
+				Expect(h).To(ContainSubstring("Stages: " + stages))
+			}
+		},
+		Entry("a variable", uint32(11), uint32(0), "sequence ox_vent", "`s1`, `s2`"),
+		Entry("a variable that names a variable",
+			uint32(12), uint32(0), "sequence ox_vent", "`s1`, `s2`"),
+		Entry("a variable of a stage", uint32(13), uint32(0), "stage safe", ""),
+		Entry("a parameter with a name",
+			uint32(14), uint32(15), "sequence ox_vent", "`s1`, `s2`"),
+		Entry("a stage parameter with a name",
+			uint32(14), uint32(38), "stage safe", ""),
+		Entry("a parameter before a member",
+			uint32(16), uint32(20), "sequence ox_vent", "`s1`, `s2`"),
+		Entry("a parameter with a list of members",
+			uint32(20), uint32(16), "sequence", "`s1`"),
+	)
+
+	DescribeTable("Should hover a member that the type has",
+		func(ctx SpecContext, line, char uint32, title, kind string) {
+			h := hover(ctx, line, char)
+			Expect(h).To(ContainSubstring("#### " + title + "\n"))
+			Expect(h).To(ContainSubstring(kind))
+		},
+		Entry("of a name", uint32(16), uint32(25), "vent.s1", "Stage"),
+		Entry("of a list", uint32(22), uint32(25), "vent.s1", "Stage"),
+		Entry("a sequence of a list", uint32(23), uint32(26), "vent.s3", "Sequence"),
+		Entry("of a member of a list",
+			uint32(23), uint32(29), "vent.s3.close", "Stage"),
+	)
+
+	DescribeTable("Should color a name by its kind",
+		func(ctx SpecContext, line, char, length, tokenType uint32) {
+			OpenArcDocument(server, ctx, docURI, content)
+			tokens := decodeSemanticTokens(SemanticTokens(server, ctx, docURI).Data)
+			Expect(tokens).To(ContainElement(decodedToken{
+				Line: line, StartChar: char, Length: length, TokenType: tokenType,
+			}))
+		},
+		Entry("a sequence as a type",
+			uint32(14), uint32(29), uint32(7), tokenTypeSequence),
+		Entry("a stage as a type", uint32(14), uint32(49), uint32(4), tokenTypeStage),
+		Entry("a member of a name", uint32(16), uint32(25), uint32(2), tokenTypeStage),
+		Entry("a stage in a list", uint32(20), uint32(38), uint32(2), tokenTypeStage),
+		Entry("a sequence in a list",
+			uint32(20), uint32(51), uint32(2), tokenTypeSequence),
+		Entry("a stage in a list of a member",
+			uint32(20), uint32(62), uint32(5), tokenTypeStage),
+		Entry("a member of a list", uint32(22), uint32(25), uint32(2), tokenTypeStage),
+		Entry("a sequence of a list",
+			uint32(23), uint32(26), uint32(2), tokenTypeSequence),
+	)
+
+	DescribeTable("Should go to the declaration of a member",
+		func(ctx SpecContext, line, char, declared uint32) {
+			OpenArcDocument(server, ctx, docURI, content)
+			locations := Definition(server, ctx, docURI, line, char)
+			Expect(locations).To(HaveLen(1))
+			Expect(locations[0].Range.Start.Line).To(Equal(declared))
+		},
+		Entry("of a name", uint32(16), uint32(25), uint32(1)),
+		Entry("of a list", uint32(22), uint32(25), uint32(20)),
+	)
+
+	DescribeTable("Should complete the members that the type has",
+		func(ctx SpecContext, param, typed string, labels, absent []string) {
+			OpenArcDocument(server, ctx, docURI, declarations+"sequence main("+param+
+				") {\n    stage run {\n"+typed+"\n    }\n}\n")
+			items := Completion(server, ctx, docURI, 16, uint32(len(typed))).Items
+			for _, label := range labels {
+				Expect(HasCompletion(items, label)).To(BeTrue(), label)
+			}
+			for _, label := range absent {
+				Expect(HasCompletion(items, label)).To(BeFalse(), label)
+			}
+		},
+		Entry("of a name",
+			"vent sequence ox_vent", "        skip_cmd => vent.",
+			[]string{"s1", "s2"}, nil),
+		Entry("of a name, after the first letters",
+			"vent sequence ox_vent", "        skip_cmd => vent.s2",
+			[]string{"s2"}, []string{"s1"}),
+		Entry("of a list",
+			"vent sequence { stage s1, sequence s3 { stage close } }",
+			"        skip_cmd => vent.",
+			[]string{"s1", "s3"}, []string{"s2", "close"}),
+		Entry("of a member of a list",
+			"vent sequence { stage s1, sequence s3 { stage close } }",
+			"        skip_cmd => vent.s3.",
+			[]string{"close"}, []string{"s1"}),
+		Entry("and none for a parameter with no type",
+			"vent sequence", "        skip_cmd => vent.",
+			nil, []string{"s1", "s2"}),
+		Entry("and none for a stage",
+			"done stage safe", "        skip_cmd => done.",
+			nil, []string{"s1", "s2"}),
+	)
+
+	It("Should keep the parameter in the text of a completion", func(
+		ctx SpecContext,
+	) {
+		typed := "        skip_cmd => vent.s"
+		OpenArcDocument(server, ctx, docURI, declarations+
+			"sequence main(vent sequence ox_vent) {\n    stage run {\n"+typed+
+			"\n    }\n}\n")
+		items := Completion(server, ctx, docURI, 16, uint32(len(typed))).Items
+		item := MustBeOk(FindCompletion(items, "s1"))
+		Expect(ItemTextEdit(item).NewText).To(Equal("vent.s1"))
+	})
+
+	DescribeTable("Should complete the names that fit after the word",
+		func(ctx SpecContext, typed string, labels, absent []string) {
+			OpenArcDocument(server, ctx, docURI, declarations+typed+
+				") {\n    stage run {\n        0 -> vent_cmd\n    }\n}\n")
+			items := Completion(server, ctx, docURI, 14, uint32(len(typed))).Items
+			for _, label := range labels {
+				Expect(HasCompletion(items, label)).To(BeTrue(), label)
+			}
+			for _, label := range absent {
+				Expect(HasCompletion(items, label)).To(BeFalse(), label)
+			}
+		},
+		Entry("sequence", "sequence main(vent sequence ",
+			[]string{"ox_vent"}, []string{"safe", "ox", "ox2", "s", "vent_cmd"}),
+		Entry("sequence, after the first letters", "sequence main(vent sequence ox_",
+			[]string{"ox_vent"}, []string{"safe", "ox"}),
+		Entry("stage", "sequence main(done stage ",
+			[]string{"safe"}, []string{"ox_vent", "s", "vent_cmd"}),
+		Entry("sequence, for the second parameter",
+			"sequence main(limit f64, vent sequence ",
+			[]string{"ox_vent"}, []string{"safe"}),
+	)
+
+	DescribeTable("Should rename a name in its declaration and in each use",
+		func(ctx SpecContext, line, char uint32, starts ...protocol.Position) {
+			OpenArcDocument(server, ctx, docURI, content)
+			edit := MustSucceed(server.Rename(ctx, &protocol.RenameParams{
+				TextDocumentPositionParams: position(line, char),
+				NewName:                    "relief",
+			}))
+			Expect(edit).ToNot(BeNil())
+			renamed := make([]protocol.Position, 0, len(starts))
+			for _, e := range edit.Changes[docURI] {
+				Expect(e.NewText).To(Equal("relief"))
+				renamed = append(renamed, e.Range.Start)
+			}
+			Expect(renamed).To(Equal(starts))
+		},
+		Entry("the sequence that a type names", uint32(0), uint32(9),
+			protocol.Position{Line: 0, Character: 9},
+			protocol.Position{Line: 11, Character: 6},
+			protocol.Position{Line: 14, Character: 29},
+		),
+		Entry("a member of the sequence that a type names",
+			uint32(16), uint32(25),
+			protocol.Position{Line: 1, Character: 10},
+			protocol.Position{Line: 16, Character: 25},
+		),
+		Entry("a member of a list, from a use", uint32(22), uint32(25),
+			protocol.Position{Line: 20, Character: 38},
+			protocol.Position{Line: 22, Character: 25},
+		),
+		Entry("a member of a list, from the list", uint32(20), uint32(38),
+			protocol.Position{Line: 20, Character: 38},
+			protocol.Position{Line: 22, Character: 25},
+		),
 	)
 })

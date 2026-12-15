@@ -35,6 +35,10 @@ const (
 	// such as the same line as the opening brace of a func, sequence, or stage body.
 	// Completions resume once the cursor moves to the next line.
 	ContextNone
+	// contextStageType marks the name after the word stage in the type of a parameter.
+	contextStageType
+	// contextSequenceType marks the name after sequence in the type of a parameter.
+	contextSequenceType
 )
 
 type inputContextInfo struct {
@@ -115,6 +119,12 @@ func DetectCompletionContext(
 	}
 	if isSameLineAfterOpenBrace(lastToken, pos) {
 		return ContextNone
+	}
+	switch bodyTypeWord(tokensBeforeCursor, visibleTokens(tokens)) {
+	case parser.ArcLexerSTAGE:
+		return contextStageType
+	case parser.ArcLexerSEQUENCE:
+		return contextSequenceType
 	}
 	if isDeclarationNameContext(tokensBeforeCursor) {
 		return ContextNone
@@ -350,6 +360,20 @@ func isTypeAnnotationContext(tokens, all []antlr.Token, lastToken antlr.Token) b
 		return startsParam(tokens[len(tokens)-3].GetTokenType())
 	}
 	return false
+}
+
+// bodyTypeWord returns the word stage or sequence of the parameter type at the cursor.
+func bodyTypeWord(tokens, all []antlr.Token) int {
+	i := len(tokens) - 1
+	for i >= 0 && (tokens[i].GetTokenType() == parser.ArcLexerIDENTIFIER ||
+		tokens[i].GetTokenType() == parser.ArcLexerDOT) {
+		i--
+	}
+	if i < 2 || tokens[i-1].GetTokenType() != parser.ArcLexerIDENTIFIER ||
+		!startsParam(tokens[i-2].GetTokenType()) || !isFuncParamList(tokens[:i], all) {
+		return antlr.TokenInvalidType
+	}
+	return tokens[i].GetTokenType()
 }
 
 func startsParam(tokenType int) bool {
