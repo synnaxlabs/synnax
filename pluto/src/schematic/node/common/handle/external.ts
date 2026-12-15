@@ -16,7 +16,6 @@ export {
   type HeldLine,
   occupiedOf,
   OccupiedProvider,
-  type Tube,
   useEnds,
   useHeld,
 } from "@/schematic/node/common/handle/occupied";

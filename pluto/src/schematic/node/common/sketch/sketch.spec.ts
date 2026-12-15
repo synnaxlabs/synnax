@@ -9,6 +9,7 @@
 
 import { describe, expect, it } from "vitest";
 
+import { Custom } from "@/schematic/node/common/custom";
 import { Sketch } from "@/schematic/node/common/sketch";
 
 const SQUARE: Sketch.Sketch = {
@@ -92,6 +93,34 @@ describe("Sketch", () => {
       expect(svg).toContain('transform="translate(17 6)"');
       expect(width).toBe(34);
     });
+
+    it.each([
+      ["left", "left", "right"],
+      ["right", "right", "left"],
+      ["top", "bottom", "top"],
+      ["bottom", "top", "bottom"],
+    ] as const)(
+      "should turn the empty side of a line part facing %s with its drawing",
+      (orientation, side, flipped) => {
+        const spec = Sketch.createBuiltin(Sketch.layoutOnLine(SQUARE, [], 1), {});
+        for (const scale of [0.5, 1, 2])
+          for (const mirrored of [false, true]) {
+            const placement = Custom.bodyInFrame({
+              spec,
+              orientation,
+              scale,
+              mirrored,
+            });
+            expect(placement?.inset).toEqual({
+              top: 0,
+              right: 0,
+              bottom: 0,
+              left: 0,
+              [mirrored ? flipped : side]: 12 * scale,
+            });
+          }
+      },
+    );
 
     it("should place a handle on the middle of each side its ports name", () => {
       expect(

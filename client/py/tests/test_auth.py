@@ -10,6 +10,7 @@
 import asyncio
 import threading
 import time
+from collections.abc import Callable
 from uuid import uuid4
 
 import pytest
@@ -21,7 +22,7 @@ from freighter import Context, Empty, Next
 from freighter.mock import MockUnaryClient
 from synnax.auth.client import _SessionCreateResponse
 from synnax.exceptions import create_registry
-from tests.loop import ticks_while
+from tests.loop import LoopResponse
 from tests.proxy import Proxy
 from tests.user import create_user
 
@@ -222,10 +223,9 @@ class TestAuthRetryLimit:
         assert len(login.requests) == 4
 
 
-def _slow_login(count: int) -> tuple[sy.auth.Client, MockUnaryClient]:
-    """Returns an auth client whose logins each block for half a second, and the
-    transport they go through.
-    """
+def _slow_login(
+    count: int, wait: Callable[[], None]
+) -> tuple[sy.auth.Client, MockUnaryClient]:
     session = sy.auth.Session(
         key=uuid4(),
         subject=sy.resource.ID(key=str(uuid4()), type="user"),
@@ -237,7 +237,7 @@ def _slow_login(count: int) -> tuple[sy.auth.Client, MockUnaryClient]:
     )
 
     def slow(ctx: Context, _next: Next) -> Context:
-        time.sleep(0.5)
+        wait()
         return _next(ctx)
 
     login.use(slow)
@@ -248,27 +248,58 @@ def _slow_login(count: int) -> tuple[sy.auth.Client, MockUnaryClient]:
     return auth, login
 
 
+class _LoginLock:
+    """Requests a reply from the loop only when a caller finds the login lock held."""
+
+    def __init__(self, lock: threading.Lock, response: LoopResponse) -> None:
+        self._lock = lock
+        self._response = response
+
+    def locked(self) -> bool:
+        return self._lock.locked()
+
+    def __enter__(self) -> None:
+        if not self._lock.acquire(blocking=False):
+            self._response.request()
+            self._lock.acquire()
+
+    def __exit__(self, *_: object) -> None:
+        self._lock.release()
+
+
 @pytest.mark.auth
 class TestAuthRenewal:
     @pytest.mark.asyncio
     async def test_async_login_keeps_loop_running(self) -> None:
         """Should keep the event loop running while the async middleware logs in."""
-        auth, _ = _slow_login(1)
+        response = LoopResponse()
+        auth, _ = _slow_login(1, response.request_and_wait)
 
         async def finish(ctx: Context) -> Context:
             return ctx
 
         ctx = Context(protocol="mock", target="/frame/stream", role="client")
-        _, ticks = await ticks_while(auth.async_middleware()(ctx, finish))
-        assert ticks > 10
+        await auth.async_middleware()(ctx, finish)
+        assert response.received
         assert ctx.params["Authorization"] == "Bearer abc"
 
     @pytest.mark.asyncio
-    async def test_async_failure_during_login_keeps_loop_running(self) -> None:
+    async def test_async_failure_during_login_keeps_loop_running(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         """Should keep the event loop running when an async request fails while
         another thread logs in.
         """
-        auth, login = _slow_login(1)
+        loop = asyncio.get_running_loop()
+        started = asyncio.Event()
+        response = LoopResponse()
+
+        def hold_login() -> None:
+            loop.call_soon_threadsafe(started.set)
+            response.wait()
+
+        auth, login = _slow_login(1, hold_login)
+        monkeypatch.setattr(auth, "_login_lock", _LoginLock(auth._login_lock, response))
         auth.token = "old"
         auth.authenticated = True
         thread = threading.Thread(target=auth._log_in)
@@ -278,20 +309,20 @@ class TestAuthRenewal:
                 return ctx
             auth.authenticated = False
             thread.start()
-            while not auth._login_lock.locked():
-                await asyncio.sleep(0)
+            await asyncio.wait_for(started.wait(), timeout=5)
+            assert auth._login_lock.locked()
             raise sy.ExpiredToken("expired")
 
         ctx = Context(protocol="mock", target="/frame/stream", role="client")
-        _, ticks = await ticks_while(auth.async_middleware()(ctx, expire_once))
+        await auth.async_middleware()(ctx, expire_once)
         thread.join()
-        assert ticks > 10
+        assert response.received
         assert len(login.requests) == 1
         assert ctx.params["Authorization"] == "Bearer abc"
 
     def test_concurrent_renewals_open_one_session(self) -> None:
         """Should log in once when several threads renew the token together."""
-        auth, login = _slow_login(8)
+        auth, login = _slow_login(8, lambda: time.sleep(0.5))
         client = MockUnaryClient(responses=[Empty()] * 8)
         client.use(auth.middleware())
         threads = [
@@ -497,6 +528,69 @@ class TestAPIKeys:
         fresh_client.auth.api_keys.delete(never.key, key.key, day.key)
         keyed.close()
 
+    def test_rotate(self, login_info: tuple[str, int, str, str]) -> None:
+        """Should give the key a new secret, and keep the session and the lifetime."""
+        host, port, username, password = login_info
+        admin = sy.Synnax(
+            host=host, port=port, username=username, password=password, insecure=True
+        )
+        lifetime = sy.TimeSpan.DAY * 30
+        token, key = admin.auth.api_keys.create(
+            "rotated", expiry=sy.auth.apikey.LifetimeExpiry(value=lifetime)
+        )
+        keyed = sy.Synnax(host=host, port=port, api_key=token, insecure=True)
+        keyed.auth.sessions.retrieve()
+        assert keyed.auth.session is not None
+        session = keyed.auth.session.key
+        new_token, new_key = keyed.auth.rotate_api_key()
+        assert new_key.key == key.key
+        assert new_token != token
+        assert keyed.auth.proof == sy.auth.APIKeyProof(key=new_token)
+        new_token, new_key = keyed.auth.rotate_api_key()
+        assert new_key.name == "rotated"
+        assert new_key.subject == key.subject
+        kept = sy.TimeSpan(new_key.expires - new_key.created)
+        assert abs(kept - lifetime) < sy.TimeSpan.SECOND
+        keyed.auth.sessions.retrieve()
+        assert keyed.auth.session is not None
+        assert keyed.auth.session.key == session
+        sy.Synnax(host=host, port=port, api_key=new_token, insecure=True).close()
+        admin.auth.api_keys.delete(new_key.key)
+        keyed.close()
+        admin.close()
+
+    def test_rotate_twice(self, login_info: tuple[str, int, str, str]) -> None:
+        """Should keep the token that the second rotation was sent with, and refuse the
+        first token.
+        """
+        host, port, username, password = login_info
+        admin = sy.Synnax(
+            host=host, port=port, username=username, password=password, insecure=True
+        )
+        first, _ = admin.auth.api_keys.create("rotated twice")
+        keyed = sy.Synnax(host=host, port=port, api_key=first, insecure=True)
+        second, _ = keyed.auth.rotate_api_key()
+        third, key = keyed.auth.rotate_api_key()
+        with pytest.raises(sy.AuthError):
+            sy.Synnax(host=host, port=port, api_key=first, insecure=True)
+        sy.Synnax(host=host, port=port, api_key=second, insecure=True).close()
+        sy.Synnax(host=host, port=port, api_key=third, insecure=True).close()
+        admin.auth.api_keys.delete(key.key)
+        keyed.close()
+        admin.close()
+
+    def test_rotate_password_session(
+        self, login_info: tuple[str, int, str, str]
+    ) -> None:
+        """Should refuse to rotate when the client logged in with a password."""
+        host, port, username, password = login_info
+        admin = sy.Synnax(
+            host=host, port=port, username=username, password=password, insecure=True
+        )
+        with pytest.raises(sy.ValidationError):
+            admin.auth.rotate_api_key()
+        admin.close()
+
     def test_wrong_key(self, login_info: tuple[str, int, str, str]) -> None:
         """Should reject a key the Core never issued."""
         host, port, _, _ = login_info
@@ -510,7 +604,7 @@ class TestAPIKeys:
 class TestPasswords:
     def test_create_existing(self, fresh_client: sy.Synnax) -> None:
         """Should refuse a first password for a user that already has one."""
-        with pytest.raises(sy.ValidationError):
+        with pytest.raises(sy.AuthError):
             fresh_client.auth.passwords.create(str(uuid4()), "p")
 
     def test_create_for_new_user(

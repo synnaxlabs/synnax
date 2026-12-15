@@ -100,6 +100,7 @@ type Transport struct {
 	AuthAPIKeyCreate    freighter.UnaryServer[apikey.CreateRequest, apikey.CreateResponse]
 	AuthAPIKeyRetrieve  freighter.UnaryServer[apikey.RetrieveRequest, apikey.RetrieveResponse]
 	AuthAPIKeyDelete    freighter.UnaryServer[apikey.DeleteRequest, struct{}]
+	AuthAPIKeyRotate    freighter.UnaryServer[apikey.RotateRequest, apikey.CreateResponse]
 	// AuthOIDCLink links a provider account to the caller.
 	AuthOIDCLink freighter.UnaryServer[oidc.LinkRequest, oidc.LinkResponse]
 	// AuthOIDCRetrieve lists provider links.
@@ -115,6 +116,12 @@ type Transport struct {
 	// AuthOIDCInviteRedeem links a provider account through an invite and opens a
 	// session. It needs no session.
 	AuthOIDCInviteRedeem freighter.UnaryServer[oidc.RedeemInviteRequest, session.CreateResponse]
+	// AuthOIDCInviteRedeemWithPassword gives the invited user a password through an
+	// invite and opens a session. It needs no session.
+	AuthOIDCInviteRedeemWithPassword freighter.UnaryServer[
+		oidc.RedeemInviteWithPasswordRequest,
+		session.CreateResponse,
+	]
 	// AuthPasswordCreate gives the caller or another user its first password.
 	AuthPasswordCreate freighter.UnaryServer[password.CreateRequest, struct{}]
 	// AuthPasswordRetrieve lists passwords by subject or username, without hashes.
@@ -532,7 +539,7 @@ type Layer struct {
 	Auth         *auth.Service
 	// Session logs in and lists, renews, and ends sessions.
 	Session *session.Service
-	// APIKey creates, lists, and deletes API keys.
+	// APIKey creates, lists, rotates, and deletes API keys.
 	APIKey *apikey.Service
 	// Password creates, sets, renames, and lists passwords.
 	Password *password.Service
@@ -613,16 +620,18 @@ func (l *Layer) BindTo(t Transport) {
 		t.AuthMethods,
 		t.AuthSessionCreate,
 		t.AuthOIDCInviteRedeem,
+		t.AuthOIDCInviteRedeemWithPassword,
 		t.ConnectivityCheck,
 	)
 
-	// Session upkeep skips the gate so a client can renew and log out of an unlicensed
-	// Core.
+	// Session and key upkeep skip the gate so a client can renew its session or key and
+	// log out of an unlicensed Core.
 	freighter.UseOnAll(
 		secureMiddleware,
 		t.AuthSessionRenew,
 		t.AuthSessionRetrieve,
 		t.AuthSessionDelete,
+		t.AuthAPIKeyRotate,
 	)
 
 	// The license endpoints skip the gate so an unlicensed Core can be activated.
@@ -967,6 +976,7 @@ func (l *Layer) BindTo(t Transport) {
 		return l.APIKey.Retrieve(ctx, snap, req)
 	})
 	t.AuthAPIKeyDelete.BindHandler(bind.Write(l.binder, l.APIKey.Delete))
+	t.AuthAPIKeyRotate.BindHandler(bind.Write(l.binder, l.APIKey.Rotate))
 	t.AuthOIDCLink.BindHandler(bind.WritePrepared(
 		l.binder,
 		l.OIDC.PrepareLink,
@@ -990,6 +1000,7 @@ func (l *Layer) BindTo(t Transport) {
 	})
 	t.AuthOIDCInviteDelete.BindHandler(bind.Write(l.binder, l.OIDC.DeleteInvites))
 	t.AuthOIDCInviteRedeem.BindHandler(l.OIDC.RedeemInvite)
+	t.AuthOIDCInviteRedeemWithPassword.BindHandler(l.OIDC.RedeemInviteWithPassword)
 	t.AuthPasswordCreate.BindHandler(bind.WritePrepared(
 		l.binder,
 		l.Password.PrepareCreate,
@@ -1490,19 +1501,22 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		return nil, err
 	}
 	if l.Password, err = password.NewService(password.ServiceConfig{
-		DB:       cfg.Distribution.DB,
-		Auth:     cfg.Service.Auth,
-		Password: cfg.Service.Password,
-		User:     cfg.Service.User,
-		RBAC:     cfg.Service.RBAC,
+		DB:           cfg.Distribution.DB,
+		Auth:         cfg.Service.Auth,
+		Password:     cfg.Service.Password,
+		User:         cfg.Service.User,
+		RBAC:         cfg.Service.RBAC,
+		RootUsername: cfg.RootUsername,
 	}); err != nil {
 		return nil, err
 	}
 	if l.OIDC, err = oidc.NewService(oidc.ServiceConfig{
-		Auth:    cfg.Service.Auth,
-		OIDC:    cfg.Service.OIDC,
-		Invite:  cfg.Service.Invite,
-		Session: l.Session,
+		Auth:         cfg.Service.Auth,
+		OIDC:         cfg.Service.OIDC,
+		Invite:       cfg.Service.Invite,
+		Session:      l.Session,
+		Password:     cfg.Service.Password,
+		RootUsername: cfg.RootUsername,
 	}); err != nil {
 		return nil, err
 	}
