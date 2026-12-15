@@ -513,6 +513,20 @@ func BootupCore(
 			serviceLayer.Run,
 			serviceLayer.Close,
 		)
+		// The tasks outlive the Driver, so that each one can finish its work when the
+		// Driver stops it.
+		tasksLife := lifetimes.Go(
+			serviceLife,
+			"driver tasks",
+			serviceLayer.Driver.RunTasks,
+			nil,
+		)
+		lifetimes.Go(
+			tasksLife,
+			"driver",
+			serviceLayer.Driver.Run,
+			serviceLayer.Driver.StopTasks,
+		)
 	}
 	if !ok(err, nil) {
 		return err

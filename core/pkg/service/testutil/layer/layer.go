@@ -57,7 +57,7 @@ func Open(
 	return service.OpenLayer(ctx, append([]service.LayerConfig{base}, cfgs...)...)
 }
 
-// Start opens a layer as Open does, runs it with StartRun, and returns once its Driver
+// Start opens a layer as Open does, runs it and its Driver, and returns once the Driver
 // has configured the stored tasks of its rack. The goroutines of those tasks are then
 // in the baseline of a later leak check. The layer logs to an observer, so an
 // Instrumentation set on cfgs has no effect.
@@ -75,6 +75,12 @@ func Start(
 		Instrumentation: alamos.New("layer", alamos.WithLogger(logger)),
 	})...))
 	testutil.StartRun(l.Run)
+	testutil.StartRun(l.Driver.RunTasks)
+	stop := testutil.StartRun(l.Driver.Run)
+	ginkgo.DeferCleanup(func(ctx ginkgo.SpecContext) {
+		stop()
+		gomega.Expect(l.Driver.StopTasks(ctx)).To(gomega.Succeed())
+	})
 	gomega.Eventually(l.Signals.Ready()).Should(gomega.BeClosed())
 	gomega.Eventually(func() int {
 		return logs.FilterMessage("configured existing tasks").Len()

@@ -52,11 +52,13 @@ type Driver struct {
 	deleted chan struct{}
 	// ready closes once Run takes commands.
 	ready chan struct{}
-	// runs holds the Run of each live task. Run waits for them before it returns.
-	runs sync.WaitGroup
-	// guard orders Run against Close.
-	guard lifetime.Guard
-	mu    struct {
+	// starts hands each built task to RunTasks.
+	starts chan taskStart
+	// tasksEnded closes once RunTasks takes no more tasks.
+	tasksEnded chan struct{}
+	// guard orders Run against Close, and tasksGuard orders RunTasks against Close.
+	guard, tasksGuard lifetime.Guard
+	mu                struct {
 		instances map[task.Key]instance
 		// failures holds the error of each task that this Driver failed to deploy.
 		failures map[task.Key]error
@@ -89,8 +91,20 @@ type taskRun struct {
 	done chan struct{}
 }
 
-// errTaskStopped is the cause of a task Run that the Driver stops.
-var errTaskStopped = errors.New("task stopped")
+// taskStart asks RunTasks to start the Run of task.
+type taskStart struct {
+	task Task
+	key  task.Key
+	// run receives the started Run. It has a buffer of one.
+	run chan<- *taskRun
+}
+
+var (
+	// errTaskStopped is the cause of a task Run that the Driver stops.
+	errTaskStopped = errors.New("task stopped")
+	// errTasksEnded is the error of a deploy after RunTasks ended.
+	errTasksEnded = errors.New("the Driver runs no more tasks")
+)
 
 // stop stops the task of i, then cancels its Run and waits for it to return. It returns
 // the cause of ctx when ctx ends first.
@@ -121,7 +135,13 @@ func Open(ctx context.Context, cfgs ...Config) (d *Driver, err error) {
 	if err != nil {
 		return nil, err
 	}
-	d = &Driver{cfg: cfg, deleted: make(chan struct{}, 1), ready: make(chan struct{})}
+	d = &Driver{
+		cfg:        cfg,
+		deleted:    make(chan struct{}, 1),
+		ready:      make(chan struct{}),
+		starts:     make(chan taskStart),
+		tasksEnded: make(chan struct{}),
+	}
 	d.mu.instances = make(map[task.Key]instance)
 	d.mu.failures = make(map[task.Key]error)
 	d.mu.stopping = make(map[task.Key]chan struct{})
@@ -143,11 +163,47 @@ func Open(ctx context.Context, cfgs ...Config) (d *Driver, err error) {
 	return d, nil
 }
 
-// Run configures the stored tasks of the rack, takes task commands, runs the live
-// tasks, and stops the instances of deleted tasks until ctx ends. It returns once the
-// Run of each task returns. Once it takes commands, it reports the Driver as running on
-// each HeartbeatInterval. It returns the error of a failed command stream, else nil. A
-// second Run, or a Run after Close, returns an error.
+// RunTasks runs the Run of each task that Run deploys until ctx ends, and returns nil
+// once each of them returns. ctx must outlive the ctx of Run and the call of StopTasks,
+// so that each task stops before its Run ends. A second RunTasks, or a RunTasks after
+// Close, returns an error.
+func (d *Driver) RunTasks(ctx context.Context) error {
+	if err := d.tasksGuard.Begin(); err != nil {
+		return err
+	}
+	defer d.tasksGuard.End()
+	var runs sync.WaitGroup
+	defer runs.Wait()
+	defer close(d.tasksEnded)
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case s := <-d.starts:
+			runCtx, cancel := context.WithCancelCause(ctx)
+			run := &taskRun{cancel: cancel, done: make(chan struct{})}
+			runs.Go(func() {
+				defer close(run.done)
+				defer cancel(nil)
+				if err := s.task.Run(runCtx); err != nil {
+					d.cfg.L.Error(
+						"task run failed",
+						zap.Stringer("task", s.key),
+						zap.Error(err),
+					)
+				}
+			})
+			s.run <- run
+		}
+	}
+}
+
+// Run configures the stored tasks of the rack, takes task commands, and stops the
+// instances of deleted tasks until ctx ends. RunTasks must run, since it runs the tasks
+// that Run deploys. The live tasks run on when Run returns, until StopTasks. Once Run
+// takes commands, it reports the Driver as running on each HeartbeatInterval. It
+// returns the error of a failed command stream, else nil. A second Run, or a Run after
+// Close, returns an error.
 func (d *Driver) Run(ctx context.Context) (err error) {
 	if err = d.guard.Begin(); err != nil {
 		return err
@@ -190,9 +246,7 @@ func (d *Driver) run(ctx context.Context) error {
 			d.stopDeleted(gCtx)
 		}
 	})
-	err := g.Wait()
-	d.runs.Wait()
-	if ctx.Err() == nil {
+	if err := g.Wait(); err != nil && ctx.Err() == nil {
 		return err
 	}
 	return nil
@@ -491,25 +545,33 @@ func (d *Driver) handleStart(ctx context.Context, cmd task.Command) {
 	d.exec(ctx, inst.task, cmd)
 }
 
-// startRun starts the Run of t, the task of key, on ctx.
-func (d *Driver) startRun(ctx context.Context, key task.Key, t Task) *taskRun {
-	runCtx, cancel := context.WithCancelCause(ctx)
-	run := &taskRun{cancel: cancel, done: make(chan struct{})}
-	d.runs.Go(func() {
-		defer close(run.done)
-		defer cancel(nil)
-		if err := t.Run(runCtx); err != nil {
-			d.cfg.L.Error("task run failed", zap.Stringer("task", key), zap.Error(err))
-		}
-	})
-	return run
+// startRun hands t, the task of key, to RunTasks, and returns its started Run. When ctx
+// or RunTasks ends first, it discards t and returns the cause.
+func (d *Driver) startRun(
+	ctx context.Context,
+	key task.Key,
+	t Task,
+) (*taskRun, error) {
+	run := make(chan *taskRun, 1)
+	select {
+	case d.starts <- taskStart{task: t, key: key, run: run}:
+		return <-run, nil
+	case <-d.tasksEnded:
+		return nil, errors.Combine(errTasksEnded, discard(ctx, t))
+	case <-ctx.Done():
+		return nil, errors.Combine(ctx.Err(), discard(ctx, t))
+	}
 }
 
-// discard runs t on an ended ctx, so that t releases what it holds, then stops t.
+// discard stops t, whose Run never started, then runs it. Both get an ended ctx, so
+// that t releases what it holds, and Run waits for the work that Stop leaves.
 func discard(ctx context.Context, t Task) error {
-	runCtx, cancel := context.WithCancelCause(ctx)
+	endedCtx, cancel := context.WithCancelCause(ctx)
 	cancel(errTaskStopped)
-	return errors.Combine(t.Run(runCtx), t.Stop(ctx))
+	return errors.Combine(
+		errors.Skip(t.Stop(endedCtx), context.Cause(endedCtx)),
+		t.Run(endedCtx),
+	)
 }
 
 // ackFailure acknowledges a start command whose deploy failed without a factory
@@ -743,9 +805,8 @@ func (d *Driver) configureExistingTasks(ctx context.Context, tasks []task.Task) 
 	)
 	defer cancel()
 	for _, t := range tasks {
-		// The Run of each task outlives sCtx, so configure takes ctx.
 		sCtx.Go(
-			func(context.Context) error {
+			func(ctx context.Context) error {
 				err := d.configure(ctx, t, NoCommand)
 				d.mu.Lock()
 				close(d.mu.booting[t.Key])
@@ -801,9 +862,8 @@ func (d *Driver) replaceInterrupted(ctx context.Context, tasks []task.Task) erro
 	})
 }
 
-// configure builds t within TaskTimeout and replaces the live instance of t with it,
-// whose Run runs on ctx. The live instance runs until the build succeeds, and runs on
-// when it fails.
+// configure builds t within TaskTimeout and replaces the live instance of t with it.
+// The live instance runs until the build succeeds, and runs on when it fails.
 func (d *Driver) configure(ctx context.Context, t task.Task, cmdKey string) error {
 	d.mu.Lock()
 	delete(d.mu.failures, t.Key)
@@ -822,8 +882,8 @@ func (d *Driver) configure(ctx context.Context, t task.Task, cmdKey string) erro
 	)
 	defer cancel()
 
-	sCtx.Go(func(deployCtx context.Context) error {
-		return d.deploy(deployCtx, ctx, t, cmdKey)
+	sCtx.Go(func(ctx context.Context) error {
+		return d.deploy(ctx, t, cmdKey)
 	}, signal.RecoverWithErrOnPanic())
 	err := sCtx.Wait()
 	if err != nil {
@@ -834,14 +894,9 @@ func (d *Driver) configure(ctx context.Context, t task.Task, cmdKey string) erro
 	return err
 }
 
-// deploy builds t with the first factory that handles it, stores the instance, starts
-// its Run on runCtx, and stops the instance that it replaces.
-func (d *Driver) deploy(
-	ctx context.Context,
-	runCtx context.Context,
-	t task.Task,
-	cmdKey string,
-) error {
+// deploy builds t with the first factory that handles it, hands it to RunTasks, stores
+// the instance, and stops the instance that it replaces.
+func (d *Driver) deploy(ctx context.Context, t task.Task, cmdKey string) error {
 	// A factory can start the task, and a canceled Run stops no task.
 	if err := ctx.Err(); err != nil {
 		return err
@@ -854,6 +909,11 @@ func (d *Driver) deploy(
 		if err != nil {
 			return err
 		}
+		run, err := d.startRun(ctx, t.Key, newTask)
+		if err != nil {
+			return err
+		}
+		inst := instance{task: newTask, hash: t.ConfigHash, run: run}
 		// A commit that deleted the task during the deploy marked no instance. The lock
 		// orders this check before markDeleted of any later delete.
 		d.mu.Lock()
@@ -862,15 +922,11 @@ func (d *Driver) deploy(
 			Exists(ctx, d.cfg.DB)
 		old, replaced := d.mu.instances[t.Key]
 		if exists {
-			d.mu.instances[t.Key] = instance{
-				task: newTask,
-				hash: t.ConfigHash,
-				run:  d.startRun(runCtx, t.Key, newTask),
-			}
+			d.mu.instances[t.Key] = inst
 		}
 		d.mu.Unlock()
 		if err != nil || !exists {
-			return errors.Combine(err, discard(ctx, newTask))
+			return errors.Combine(err, inst.stop(ctx))
 		}
 		if replaced {
 			if err := old.stop(ctx); err != nil {
@@ -961,7 +1017,7 @@ func (d *Driver) release(ctx context.Context, key task.Key) bool {
 // StopTasks stops the live tasks in parallel. The stops write no status: the next boot
 // reports each task that was running. It logs the error of a task that fails to stop.
 // When ctx ends first, it returns an error that names the tasks that did not stop. Call
-// it after Run returns.
+// it after Run returns, while RunTasks runs.
 func (d *Driver) StopTasks(ctx context.Context) error {
 	d.mu.Lock()
 	instances := d.mu.instances
@@ -1000,9 +1056,12 @@ func (d *Driver) StopTasks(ctx context.Context) error {
 	)
 }
 
-// Close stops watching the tasks. Call StopTasks first. While Run runs, Close returns
-// an error and closes nothing.
+// Close stops watching the tasks. Call StopTasks first. While Run or RunTasks runs,
+// Close returns an error and closes nothing.
 func (d *Driver) Close() error {
+	if _, err := d.tasksGuard.Close(); err != nil {
+		return err
+	}
 	if first, err := d.guard.Close(); !first || err != nil {
 		return err
 	}
