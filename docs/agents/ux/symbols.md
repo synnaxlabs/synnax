@@ -88,12 +88,20 @@
 
 - A valve is a body, a mark at its center that names its type, and an actuator on a stem
   above it. Each of the ten grid bodies (gate, ball, globe, butterfly, plug, diaphragm,
-  needle, angle, three way, and three way ball) takes each of the six actuators, and
+  needle, angle, three way, and three way ball) takes each of the eight actuators, and
   each pair is its own built-in, such as `globe_valve_pneumatic`. The check, breather,
   and four way bodies take no actuator, and the mass flow controller takes only its own
   head.
 - Every actuator sits on the same stem. The solenoid is wider than tall. The
   proportional mark is one arrow across the coil, with its head out past the top corner.
+- The actuators are none, solenoid, pneumatic (a diaphragm), piston, positioner, motor,
+  proportional, cryogenic, and hand wheel.
+- A piston actuator is a barrel between two end caps. Its piston rides at the top of its
+  stroke, with air under it, while the valve is open, and at the bottom while it is
+  shut. Its air enters the side of the barrel under the piston.
+- A positioner is a box beside a diaphragm actuator. Its bar fills while the valve is
+  commanded open, a link carries air into the dome, and an arm feeds back the stem. Its
+  signal enters the left side of the box.
 - A dome-loaded regulator is a regulator with a pilot line on its dome, not its own
   kind. A regulator's sense line leaves the side of its dome and meets the pipe past the
   body.
@@ -329,6 +337,49 @@
   with its head on the right, where the M's tubes met their pipes. A kept handle with no
   nozzle on the drawing sits at the apex of a head, on its axis. The toolbar calls them
   General, U tube, and Fixed tube sheet.
+
+## Control
+
+- Control hardware and safety devices are their own toolbar group: DAQ chassis, DAQ
+  module, PLC, remote I/O node, network switch, computer, emergency stop, interlock,
+  stack light, light, beacon, horn, arm switch, safety controller, and guard switch.
+- Hardware is solid steel, seen from the front at its real proportion, in the sensors'
+  grays. A module's face is a step lighter: gray l5 with a gray l7 edge and a gray l9
+  lit line.
+- Words on a face are part of it and keep their own type. What a device prints by a lamp
+  or a port, such as RUN, ERR, OP, or a module's AI, and a display, are in the code
+  face. A legend that names a choice or a service, such as SAFE and ARM, and the
+  interlock's I, are in the sans face, spaced out. The theme styles every text, so a
+  word sets its fill and type in its own style.
+- A wire ends in a jack on the steel, and each jack, terminal, and port is a handle.
+  Every jack draws its plug, since a built-in does not know which handles hold a line.
+- A lamp is gray l7 while off. Lit, it takes the color of IEC 60073: green is success,
+  amber is warning, and red is error. Safety paint keeps its standard colors in both
+  themes: the red of an emergency stop on safety yellow, and a safety controller's
+  yellow face.
+- Hardware reads the switch enumeration, on while it runs, and takes no command. While
+  on, its status lamps and display words light. The point lamps of a PLC and of a remote
+  I/O node stay dark, since they would show states that the device's state does not
+  hold.
+- A safety device reads the switch enumeration and takes no command. It is on while it
+  trips: an emergency stop while pressed, a guard switch while its door is open, and an
+  interlock or a safety controller while it trips. An arm switch is on while armed, and
+  a horn while it sounds. With no state, each draws its normal state.
+- An emergency stop is a red mushroom on a yellow collar, seen from the side. Released,
+  its head stands high over a green band. Pressed, it drops onto the collar.
+- A guard switch's door and tongue stand 14 px away while open. Its lamp is green while
+  closed and amber while open. An arm switch's key turns 45° to SAFE or to ARM, and the
+  chosen side is bright. An interlock and a safety controller are lit while they permit.
+- A stack light has red, amber, and green tiers from the top down, and each tier reads a
+  light state of its own. A dark tier shows its glass at 40% of its color.
+- The light is one tier of a stack light. Its glass is tinted in the color of its state
+  and glows while on. It keeps its 64 unit box, with its drawing centered in it, and its
+  four handles: the sides of its glass, the top of its cap, and its foot.
+- A beacon reads the light enumeration. While on, its amber dome glows and its reflector
+  shows. A horn's waves show while it sounds. Both stay still until a rate state can
+  move them.
+- A DAQ module draws 8 channels and a network switch 8 ports. A count of channels or
+  ports would need a stored property, so each has one size.
 
 ## Vessels
 

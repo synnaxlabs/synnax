@@ -51,7 +51,7 @@ var _ = Describe("Builtins", func() {
 		names := lo.Map(symbol.Builtins(), func(b symbol.Builtin, _ int) string {
 			return b.Name
 		})
-		Expect(names).To(HaveLen(232))
+		Expect(names).To(HaveLen(266))
 		Expect(lo.Uniq(names)).To(HaveLen(len(names)))
 	})
 
@@ -66,6 +66,8 @@ var _ = Describe("Builtins", func() {
 		Entry("a pneumatic globe", "globe_valve_pneumatic"),
 		Entry("a cryogenic three way ball", "three_way_ball_valve_cryogenic"),
 		Entry("a hand wheel on an angle", "angled_valve_manual"),
+		Entry("a piston on a globe", "globe_valve_piston"),
+		Entry("a positioner on a butterfly", "butterfly_valve_positioner"),
 	)
 
 	DescribeTable("Should ship the controllers as static symbols", func(name string) {
@@ -372,6 +374,53 @@ var _ = Describe("Builtins", func() {
 	It("Should give a static picture no state or command", func() {
 		b := builtin("t_junction")
 		Expect(b.States).To(BeEmpty())
+		Expect(b.Commands).To(BeEmpty())
+	})
+
+	DescribeTable(
+		"Should ship each control device with a switch state and no command",
+		func(name string) {
+			b := builtin(name)
+			Expect(b.States).To(HaveLen(1))
+			st, ok := b.States[0].Variant.(symbol.EnumerationState)
+			Expect(ok).To(BeTrue())
+			Expect(st.Key).To(Equal("active"))
+			Expect(enumerationOf(b.States[0])).
+				To(HaveValue(Equal(enumeration.SwitchKey)))
+			Expect(b.Commands).To(BeEmpty())
+		},
+		Entry("DAQ chassis, on while it runs", "daq_chassis"),
+		Entry("DAQ module", "daq_module"),
+		Entry("PLC", "plc"),
+		Entry("remote I/O node", "remote_io"),
+		Entry("network switch", "network_switch"),
+		Entry("computer", "computer"),
+		Entry("emergency stop, on while pressed", "emergency_stop"),
+		Entry("interlock, on while it trips", "interlock"),
+		Entry("arm switch, on while armed", "arm_switch"),
+		Entry("safety controller, on while it trips", "safety_controller"),
+		Entry("guard switch, on while its door is open", "guard_switch"),
+		Entry("horn, on while it sounds", "horn"),
+	)
+
+	It("Should give the beacon a light state and no command", func() {
+		b := builtin("beacon")
+		Expect(b.States).To(HaveLen(1))
+		Expect(enumerationOf(b.States[0])).To(HaveValue(Equal(enumeration.LightKey)))
+		Expect(b.Commands).To(BeEmpty())
+	})
+
+	It("Should give each lamp of a stack light its own light state", func() {
+		b := builtin("stack_light")
+		keys := lo.Map(b.States, func(st symbol.State, _ int) string {
+			enum, ok := st.Variant.(symbol.EnumerationState)
+			Expect(ok).To(BeTrue())
+			return enum.Key
+		})
+		Expect(keys).To(Equal([]string{"red", "amber", "green"}))
+		for _, st := range b.States {
+			Expect(enumerationOf(st)).To(HaveValue(Equal(enumeration.LightKey)))
+		}
 		Expect(b.Commands).To(BeEmpty())
 	})
 
