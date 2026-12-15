@@ -266,6 +266,8 @@ export class Log
   private dragging = false;
   // The character a click pressed, while its drag selects characters.
   private down: Point | null = null;
+  // Whether the press cleared the line it hit.
+  private cleared = false;
   // The entry of each row the last draw showed, and the row. Entries that streamed in
   // after the draw are not on screen yet.
   private drawn: LogEntry[] = [];
@@ -424,7 +426,9 @@ export class Log
     this.stopJump();
     this.dragging = true;
     this.down = shift ? null : point;
-    this.select(pressAt(this.state, point.entry, shift));
+    const next = pressAt(this.state, point.entry, shift);
+    this.cleared = next.selectionStart < 0;
+    this.select(next);
   }
 
   // Past an edge, a drag scrolls a step toward the pointer and ends on the top or the
@@ -435,21 +439,31 @@ export class Log
     if (past < 0 && !this.state.scrolling) this.pause();
     const scrolls = past !== 0 && this.state.scrolling;
     if (scrolls) this.scrollBy(past * EDGE_SCROLL_RATE);
-    const s = this.state;
-    // A click that cleared the selection drags nothing.
-    const point = s.selectionStart < 0 ? null : this.pointAt(position);
+    const { down } = this;
+    const point = this.pointAt(position);
+    // A click that cleared its line starts a drag once the pointer leaves the character
+    // it pressed. A selection the worker cleared drags nothing.
+    const cleared = this.state.selectionStart < 0;
+    if (cleared && !this.cleared) return;
+    const s: SelectionState =
+      cleared && down != null
+        ? { ...WHOLE, selectionStart: down.entry, selectionEnd: down.entry }
+        : this.state;
+    const stays =
+      cleared &&
+      (down == null || (point?.entry === down.entry && point.char === down.char));
     const next =
-      point == null
+      point == null || stays
         ? null
-        : this.down == null
+        : down == null
           ? { ...WHOLE, selectionStart: s.selectionStart, selectionEnd: point.entry }
-          : dragTo(s, this.down, point);
+          : dragTo(s, down, point);
     const changed =
       next != null &&
-      (next.selectionStart !== s.selectionStart ||
-        next.selectionEnd !== s.selectionEnd ||
-        next.selectionStartChar !== s.selectionStartChar ||
-        next.selectionEndChar !== s.selectionEndChar);
+      (next.selectionStart !== this.state.selectionStart ||
+        next.selectionEnd !== this.state.selectionEnd ||
+        next.selectionStartChar !== this.state.selectionStartChar ||
+        next.selectionEndChar !== this.state.selectionEndChar);
     if (changed) this.select(next);
     else if (scrolls) this.moved();
   }
@@ -477,6 +491,7 @@ export class Log
   release(): void {
     this.dragging = false;
     this.down = null;
+    this.cleared = false;
   }
 
   selectAll(): void {
