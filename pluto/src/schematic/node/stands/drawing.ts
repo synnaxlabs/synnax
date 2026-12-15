@@ -9,8 +9,8 @@
 
 import type { schematic } from "@synnaxlabs/client";
 
-import { Part } from "@/schematic/node/common/part";
 import { Custom } from "@/schematic/node/common/custom";
+import { Part } from "@/schematic/node/common/part";
 import { Sketch } from "@/schematic/node/common/sketch";
 
 type Point = [x: number, y: number];
