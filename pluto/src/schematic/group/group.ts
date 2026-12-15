@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { schematic } from "@synnaxlabs/client";
-import { patch, unique, uuid, xy } from "@synnaxlabs/x";
+import { type dimensions, patch, unique, uuid, xy } from "@synnaxlabs/x";
 
 import { Node } from "@/schematic/node";
 import type { Diagram } from "@/vis/diagram";
@@ -17,6 +17,15 @@ const { PADDING, TOP_PADDING } = Node.GroupBox;
 
 const isConfig = (c: schematic.ElementConfig | undefined): c is Node.GroupBox.Config =>
   c?.variant === Node.GroupBox.VARIANT;
+
+/** Container is the config of a group box that a wall makes a container. */
+export interface Container extends Node.GroupBox.Config {
+  wall: schematic.Wall;
+}
+
+/** isContainer returns whether a wall makes the config a container. */
+export const isContainer = (c: schematic.ElementConfig | undefined): c is Container =>
+  isConfig(c) && c.wall != null;
 
 /** buildParentOf maps the key of each grouped node to the key of its group. */
 export const buildParentOf = (
@@ -547,13 +556,39 @@ const reparentedOf = (action: schematic.Action): string | null => {
     : null;
 };
 
+// The keys of the nodes that are containers once the batch applies: those that the
+// document holds, with the walls that the batch sets or removes, and the nodes it sets.
+const containersAfter = (
+  current: schematic.Schematic,
+  actions: schematic.Action[],
+): Set<string> => {
+  const out = new Set(
+    current.nodes.filter((n) => isContainer(n.config)).map((n) => n.key),
+  );
+  for (const a of actions) {
+    if (a.type === "set_node") {
+      const { key, config } = a.setNode.node;
+      if (isContainer(config)) out.add(key);
+      else out.delete(key);
+      continue;
+    }
+    if (a.type !== "set" && a.type !== "remove") continue;
+    const path = patch.pathOf(a);
+    if (path.length !== 4 || path[0] !== "nodes" || path[2] !== "config") continue;
+    if (path[3] !== "wall") continue;
+    if (a.type === "set" && a.set.value != null) out.add(path[1]);
+    else out.delete(path[1]);
+  }
+  return out;
+};
+
 /**
  * refitBoxes moves each group box to the top left of its members after the batch moves
  * a member without its box, or moves a node into or out of the group. The box sizes
  * itself from its members, so it then fits them on all four sides. The boxes above it
  * refit in turn, the innermost first. Every move of a member refits its box, so each
  * frame of a drag targets the same keys. A box that the batch adds or removes does not
- * refit.
+ * refit, and a container never refits, since its wall sets its size.
  */
 export const refitBoxes = (
   current: schematic.Schematic,
@@ -570,6 +605,7 @@ export const refitBoxes = (
     if (key != null) reparented.set(key, a.type === "set" ? String(a.set.value) : null);
   }
   if (moved.size === 0 && reparented.size === 0) return actions;
+  const containers = containersAfter(current, actions);
   const parentOf = buildParentOf(current.nodes);
   const nextParentOf = new Map(parentOf);
   for (const [key, parent] of reparented)
@@ -580,9 +616,10 @@ export const refitBoxes = (
   // Each box that a moved or regrouped node leaves or joins, and each box above it up
   // to one that the batch moves.
   const boxes = new Set<string>();
+  // A container keeps its place and size, so it and the boxes above it stay.
   const climb = (start: string | undefined): void => {
     for (let g = start; g != null; g = nextParentOf.get(g)) {
-      if (moved.has(g) || !existing.has(g)) return;
+      if (moved.has(g) || !existing.has(g) || containers.has(g)) return;
       if (!removed.has(g)) boxes.add(g);
     }
   };
@@ -616,6 +653,151 @@ export const refitBoxes = (
     out.push(schematic.setNodePosition({ key: g, position }));
   }
   return out;
+};
+
+export interface SettleParams {
+  nodes: readonly schematic.Node[];
+  /** moved are the keys of the nodes that a drag or a drop put down. */
+  moved: readonly string[];
+  /** centerOf returns the center of a node as drawn, or null before it has a size. */
+  centerOf: (key: string) => xy.XY | null;
+}
+
+// depthOf returns how many groups hold the key.
+const depthOf = (key: string, parentOf: Map<string, string>): number => {
+  let depth = 0;
+  for (let p = parentOf.get(key); p != null; p = parentOf.get(p)) depth++;
+  return depth;
+};
+
+// holds returns whether the wall of a container whose top left is at position holds the
+// point.
+const holds = (position: xy.XY, wall: schematic.Wall, at: xy.XY): boolean => {
+  const { x, y } = position;
+  const { width, height } = wall.dimensions;
+  return at.x >= x && at.x <= x + width && at.y >= y && at.y <= y + height;
+};
+
+/**
+ * containerAt returns the key of the nearest container whose wall holds the point, or
+ * null when none does. The nearest is the one inside the most groups, then the
+ * smallest. A container never holds itself or a node inside it, so skip names the node
+ * that looks for a container. A pinned container takes no node, as a locked one acts
+ * as the canvas.
+ */
+export const containerAt = (
+  nodes: readonly schematic.Node[],
+  at: xy.XY,
+  skip?: string,
+): string | null => {
+  const parentOf = buildParentOf(nodes);
+  const locked = lockedOf(nodes);
+  let best: { key: string; depth: number; area: number } | null = null;
+  for (const node of nodes) {
+    const { config, key } = node;
+    if (!isContainer(config) || key === skip) continue;
+    if (skip != null && isInside(key, skip, parentOf)) continue;
+    if (locked.has(key) || underLocked(key, parentOf, locked)) continue;
+    if (!holds(node.position, config.wall, at)) continue;
+    const depth = depthOf(key, parentOf);
+    const area = config.wall.dimensions.width * config.wall.dimensions.height;
+    if (
+      best == null ||
+      depth > best.depth ||
+      (depth === best.depth && area < best.area)
+    )
+      best = { key, depth, area };
+  }
+  return best?.key ?? null;
+};
+
+// The action that sets the parent of the key, or takes it out of its parent.
+const reparent = (key: string, parent: string | null): schematic.Action =>
+  parent == null
+    ? schematic.remove({ path: ["nodes", key], key: "parent" })
+    : schematic.set({ path: ["nodes", key, "parent"], value: parent });
+
+/**
+ * settleActions returns the actions that put each moved node in the nearest container
+ * whose wall holds its center, and take it out of a container whose wall no longer
+ * holds it. A member of a group that is not a container stays in its group, as a drag
+ * inside a group moves its member within it, and so does a member that moved with its
+ * container.
+ */
+export const settleActions = ({
+  nodes,
+  moved,
+  centerOf,
+}: SettleParams): schematic.Action[] => {
+  const byKey = new Map(nodes.map((n) => [n.key, n]));
+  const travelled = new Set(moved);
+  return unique.unique(moved).flatMap((key) => {
+    const node = byKey.get(key);
+    if (node == null) return [];
+    const parent = node.parent ?? null;
+    if (parent != null && travelled.has(parent)) return [];
+    if (parent != null && !isContainer(byKey.get(parent)?.config)) return [];
+    const center = centerOf(key);
+    if (center == null) return [];
+    const next = containerAt(nodes, center, key);
+    return next === parent ? [] : [reparent(key, next)];
+  });
+};
+
+export interface ConvertParams {
+  nodes: readonly schematic.Node[];
+  /** key is the key of the box or group box that becomes a container. */
+  key: string;
+  /** size is the size of the container, the size the box draws at now. */
+  size: dimensions.Dimensions;
+  /** centerOf returns the center of a node as drawn, or null before it has a size. */
+  centerOf: (key: string) => xy.XY | null;
+}
+
+/** CONVERTED_KIND is the kind of wall that a box or a group takes when it converts. */
+const CONVERTED_KIND: schematic.WallKind = "scope";
+
+/**
+ * convertActions returns the actions that make a box or a group box a container of the
+ * size it draws at now, in place. A box becomes a group box with its label as its
+ * name. A group keeps its members. The container takes in each node beside it whose
+ * center its wall holds, as a drop inside it would. Returns null for any other node.
+ */
+export const convertActions = ({
+  nodes,
+  key,
+  size,
+  centerOf,
+}: ConvertParams): schematic.Action[] | null => {
+  const node = nodes.find((n) => n.key === key);
+  if (node == null) return null;
+  const { config } = node;
+  const wall: schematic.Wall = {
+    kind: CONVERTED_KIND,
+    outline: { type: "builtin", name: Node.GroupBox.KIND_OUTLINES[CONVERTED_KIND] },
+    dimensions: size,
+  };
+  let converted: schematic.Action;
+  if (isConfig(config)) {
+    if (config.wall != null) return null;
+    converted = schematic.set({ path: ["nodes", key, "config", "wall"], value: wall });
+  } else if (config.variant === "box") {
+    const name = config.label.label;
+    converted = schematic.setNode({
+      node: {
+        ...node,
+        zIndex: -1,
+        config: { variant: Node.GroupBox.VARIANT, name, wall },
+      },
+    });
+  } else return null;
+  const parent = node.parent ?? null;
+  const adopted = nodes.filter((n) => {
+    if (n.key === key || (n.parent ?? null) !== parent) return false;
+    const center = centerOf(n.key);
+    return center != null && holds(node.position, wall, center);
+  });
+  return [converted, ...adopted.map((n) => reparent(n.key, key))];
 };
 
 /** canUngroup returns whether the selection includes a group. */

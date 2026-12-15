@@ -518,6 +518,13 @@ Warn record(const std::shared_ptr<Warnings> &warnings) {
     };
 }
 
+/// @returns true once the forwarder shows that another writer holds an outage. The
+/// forwarder reads the start of the hold from its clock before it shows this.
+bool waits_for_writer(const std::shared_ptr<Warnings> &warnings) {
+    const auto shown = warnings->snapshot();
+    return !shown.empty() && shown.back().first == "Waiting for another writer";
+}
+
 constexpr size_t FRAME_SIZE = FRAME_OVERHEAD + SERIES_OVERHEAD + sizeof(float);
 
 /// @brief a drain timeout short enough that a stop against an unreachable Core ends
@@ -2484,10 +2491,7 @@ TEST_F(ForwarderSpoolTest, WaitsForAnotherWriterThatHoldsTheRangeOfAnOutage) {
     server->allow(1000);
     server->restore();
     ASSERT_EVENTUALLY_GE(server->held_commits.load(), 2);
-    ASSERT_EVENTUALLY_TRUE([&] {
-        const auto shown = warnings->snapshot();
-        return !shown.empty() && shown.back().first == "Waiting for another writer";
-    }());
+    ASSERT_EVENTUALLY_TRUE(waits_for_writer(warnings));
     ASSERT_NIL(forwarder.write(stamped(3)));
     ASSERT_EVENTUALLY_EQ(server->written.load(), 1);
     server->held_range = false;
@@ -2503,11 +2507,13 @@ TEST_F(ForwarderSpoolTest, DropsOnlyTheHeldFramesOfAnOutage) {
     const auto server = std::make_shared<GatedFactory>();
     server->lose();
     const auto clock = std::make_shared<TestClock>();
+    const auto warnings = std::make_shared<Warnings>();
     Forwarder forwarder(
         server,
         {.channels = {1}},
         {.drop_report_interval = x::telem::HOUR,
          .held_wait = x::telem::MINUTE,
+         .warn = record(warnings),
          .breaker = {.base_interval = x::telem::MILLISECOND},
          .spool = this->spool,
          .segment_header = segment_header(),
@@ -2520,7 +2526,7 @@ TEST_F(ForwarderSpoolTest, DropsOnlyTheHeldFramesOfAnOutage) {
     server->held_values = {2, 3};
     server->allow(1000);
     server->restore();
-    ASSERT_EVENTUALLY_GE(server->held_commits.load(), 1);
+    ASSERT_EVENTUALLY_TRUE(waits_for_writer(warnings));
     clock->advance(std::chrono::minutes(2));
     ASSERT_EVENTUALLY_EQ(server->persisted_values().size(), 4);
     ASSERT_NIL(forwarder.close());
@@ -2534,12 +2540,14 @@ TEST_F(ForwarderSpoolTest, SendsALiveSpillInBatchesDuringAnExpiredHold) {
     const auto server = std::make_shared<GatedFactory>();
     server->lose();
     const auto clock = std::make_shared<TestClock>();
+    const auto warnings = std::make_shared<Warnings>();
     Forwarder forwarder(
         server,
         {.channels = {1}},
         {.budget = std::make_shared<Budget>(4 * FRAME_SIZE),
          .drop_report_interval = x::telem::HOUR,
          .held_wait = x::telem::MINUTE,
+         .warn = record(warnings),
          .breaker = {.base_interval = x::telem::MILLISECOND},
          .spool = this->spool,
          .segment_header = segment_header(),
@@ -2553,7 +2561,7 @@ TEST_F(ForwarderSpoolTest, SendsALiveSpillInBatchesDuringAnExpiredHold) {
     server->held_opens = true;
     server->restore();
     static_cast<void>(forwarder.retry());
-    ASSERT_EVENTUALLY_GE(server->held_open_count.load(), 1);
+    ASSERT_EVENTUALLY_TRUE(waits_for_writer(warnings));
     clock->advance(std::chrono::minutes(2));
     ASSERT_EVENTUALLY_GE(forwarder.dropped().uncontrolled, 1);
     // The first live write waits for a credit, so the next ones spill.
@@ -2574,11 +2582,13 @@ TEST_F(ForwarderSpoolTest, WaitsAgainForAHoldOfALaterOutage) {
     const auto server = std::make_shared<GatedFactory>();
     server->lose();
     const auto clock = std::make_shared<TestClock>();
+    const auto warnings = std::make_shared<Warnings>();
     Forwarder forwarder(
         server,
         {.channels = {1}},
         {.drop_report_interval = x::telem::HOUR,
          .held_wait = x::telem::MINUTE,
+         .warn = record(warnings),
          .breaker = {.base_interval = x::telem::MILLISECOND},
          .spool = this->spool,
          .segment_header = segment_header(),
@@ -2591,7 +2601,7 @@ TEST_F(ForwarderSpoolTest, WaitsAgainForAHoldOfALaterOutage) {
     server->held_range = true;
     server->allow(1000);
     server->restore();
-    ASSERT_EVENTUALLY_GE(server->held_commits.load(), 1);
+    ASSERT_EVENTUALLY_TRUE(waits_for_writer(warnings));
     clock->advance(std::chrono::minutes(2));
     ASSERT_EVENTUALLY_EQ(forwarder.dropped().uncontrolled, 3);
     server->lose();

@@ -82,7 +82,7 @@ func (cfg ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (cfg ServiceConfig) Validate() error {
-	v := validate.New("service.framer.writer")
+	v := validate.New()
 	v.NotNil("framer", cfg.Framer)
 	v.NotNil("channel", cfg.Channel)
 	v.NotNil("db", cfg.DB)

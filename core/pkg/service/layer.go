@@ -261,7 +261,7 @@ func (c LayerConfig) Override(other LayerConfig) LayerConfig {
 
 // Validate implements config.Config.
 func (c LayerConfig) Validate() error {
-	v := validate.New("service")
+	v := validate.New()
 	v.NotNil("distribution", c.Distribution)
 	v.NotNil("storage", c.Storage)
 	v.NotNil("security", c.Security)

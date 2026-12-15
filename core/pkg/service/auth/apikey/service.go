@@ -13,8 +13,8 @@
 package apikey
 
 import (
+	"bytes"
 	"context"
-	"crypto/subtle"
 	"uuid"
 
 	"github.com/synnaxlabs/alamos"
@@ -65,7 +65,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("apikey")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("clock", c.Clock)
 	return v.Error()
@@ -129,7 +129,7 @@ func (s *Service) Expires(expiry Expiry) (telem.TimeStamp, error) {
 	now := s.now()
 	maxLifetime := s.cfg.MaxLifetime
 	capped := maxLifetime > 0
-	v := validate.New("api_key")
+	v := validate.New()
 	switch e := expiry.Variant.(type) {
 	case nil, LongestExpiry:
 		if !capped {
@@ -171,7 +171,8 @@ func (s *Service) Expired(k APIKey) bool {
 }
 
 // Authenticate implements [auth.Authenticator]. A malformed key, an unknown key, a
-// wrong secret, and an expired key all return [auth.ErrInvalidCredentials].
+// wrong secret, and an expired key all return [auth.ErrInvalidCredentials]. It stores
+// the SHA-384 hash in place of a SHA-256 hash from an earlier release.
 func (s *Service) Authenticate(
 	ctx context.Context,
 	proof auth.Proof,
@@ -187,7 +188,7 @@ func (s *Service) Authenticate(
 	if err := creds.Validate(); err != nil {
 		return auth.Identity{}, err
 	}
-	key, hash, err := auth.ParseToken(prefix, creds.Key)
+	key, secret, err := auth.ParseToken(prefix, creds.Key)
 	if err != nil {
 		return auth.Identity{}, auth.ErrInvalidCredentials
 	}
@@ -200,7 +201,8 @@ func (s *Service) Authenticate(
 		}
 		return auth.Identity{}, err
 	}
-	if subtle.ConstantTimeCompare(k.Hash, hash) != 1 {
+	match, stale := auth.MatchSecret(k.Hash, secret)
+	if !match {
 		return auth.Identity{}, auth.ErrInvalidCredentials
 	}
 	if s.Expired(k) {
@@ -209,11 +211,33 @@ func (s *Service) Authenticate(
 			"API key expired",
 		)
 	}
+	if stale {
+		if err = s.rehash(ctx, key, k.Hash, secret); err != nil {
+			return auth.Identity{}, err
+		}
+	}
 	return auth.Identity{
 		Subject:    k.Subject,
 		Credential: k.Key,
 		Version:    k.Created,
 	}, nil
+}
+
+// rehash stores the current hash of secret for the key, unless its hash changed after
+// the check.
+func (s *Service) rehash(ctx context.Context, key Key, checked, secret []byte) error {
+	hash := auth.HashSecret(secret)
+	return s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
+		return s.table.NewUpdate().
+			Where(gorp.MatchKeys[Key, APIKey](key)).
+			Change(func(_ gorp.Context, k APIKey) APIKey {
+				if bytes.Equal(k.Hash, checked) {
+					k.Hash = hash
+				}
+				return k
+			}).
+			Exec(ctx, tx)
+	})
 }
 
 // Version implements [auth.Authenticator]. An API key keeps one version for life. An

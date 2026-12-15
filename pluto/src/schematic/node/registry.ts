@@ -299,7 +299,8 @@ export const teeLookOf = (
 };
 
 /** @returns whether a person sets the ends look of the tank or symbol that the config
- * draws, which a line part or an olet or block tee draws for itself. */
+ * draws. A built-in that draws its own ends takes none: a line part, an olet or block
+ * tee, or a plate exchanger, which flanges its ports. */
 export const takesEnds = (config: Config): boolean =>
   config.variant === "tank" ||
   (config.variant === SYMBOL_VARIANT &&

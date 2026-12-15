@@ -65,7 +65,7 @@ func (w Writer) write(ctx context.Context, k *APIKey) error {
 	if err := k.Validate(); err != nil {
 		return err
 	}
-	v := validate.New("api_key")
+	v := validate.New()
 	v.Ternary("expires", k.Expires <= k.Created, "must be in the future")
 	if err := v.Error(); err != nil {
 		return err

@@ -11,6 +11,8 @@ package auth_test
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
 	"sync"
 	"time"
 	"uuid"
@@ -205,7 +207,7 @@ var _ = Describe("Service", func() {
 				svc.NewRetrieve().Where(auth.MatchKeys(session.Key)).Entry(&stored).
 					Exec(ctx, db),
 			).To(Succeed())
-			Expect(stored.Hash).To(HaveLen(32))
+			Expect(stored.Hash).To(HaveLen(49))
 			Expect(stored.Hash).To(Equal(session.Hash))
 			Expect(string(stored.Hash)).ToNot(ContainSubstring(token))
 		})
@@ -252,6 +254,47 @@ var _ = Describe("Service", func() {
 		It("Should return the session a token belongs to", func(ctx SpecContext) {
 			session, token := logIn(ctx)
 			Expect(svc.Authenticate(ctx, token)).To(Equal(session))
+		})
+		Describe("With a SHA-256 hash from an earlier release", func() {
+			var (
+				session auth.Session
+				token   string
+				legacy  []byte
+			)
+			JustBeforeEach(func(ctx SpecContext) {
+				session, token = logIn(ctx)
+				_, secret := MustSucceed2(auth.ParseToken("sys_", token))
+				sum := sha256.Sum256(secret)
+				legacy = sum[:]
+				session.Hash = legacy
+				Expect(gorp.WrapWriter[auth.SessionKey, auth.Session](db).
+					Set(ctx, session)).To(Succeed())
+			})
+			storedHash := func(ctx SpecContext) []byte {
+				GinkgoHelper()
+				var stored auth.Session
+				Expect(svc.NewRetrieve().Where(auth.MatchKeys(session.Key)).
+					Entry(&stored).Exec(ctx, db)).To(Succeed())
+				return stored.Hash
+			}
+			It(
+				"Should accept the token and store its SHA-384 hash",
+				func(ctx SpecContext) {
+					_, secret := MustSucceed2(auth.ParseToken("sys_", token))
+					got := MustSucceed(svc.Authenticate(ctx, token))
+					Expect(got.Hash).To(Equal(auth.HashSecret(secret)))
+					Expect(storedHash(ctx)).To(Equal(auth.HashSecret(secret)))
+					Expect(svc.Authenticate(ctx, token)).To(Equal(got))
+				},
+			)
+			It("Should reject a wrong secret and keep the hash", func(ctx SpecContext) {
+				raw := MustSucceed(base64.RawURLEncoding.DecodeString(token[4:]))
+				raw[len(raw)-1] ^= 1
+				wrong := "sys_" + base64.RawURLEncoding.EncodeToString(raw)
+				Expect(svc.Authenticate(ctx, wrong)).Error().
+					To(MatchError(auth.ErrInvalidToken))
+				Expect(storedHash(ctx)).To(Equal(legacy))
+			})
 		})
 		It("Should end a session whose method is turned off", func(ctx SpecContext) {
 			other := DeferClose(gorp.Wrap(memkv.New()))

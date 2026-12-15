@@ -42,7 +42,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("api.lineplot")
+	v := validate.New()
 	v.NotNil("line_plot", c.LinePlot)
 	return v.Error()
 }

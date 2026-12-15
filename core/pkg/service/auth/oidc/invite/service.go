@@ -14,7 +14,6 @@ package invite
 
 import (
 	"context"
-	"crypto/subtle"
 	"time"
 
 	"github.com/synnaxlabs/alamos"
@@ -62,7 +61,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("invite")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("clock", c.Clock)
 	return v.Error()
@@ -149,7 +148,7 @@ func (s *Service) find(
 	snap gorp.Snapshot,
 	token string,
 ) (Invite, error) {
-	key, hash, err := auth.ParseToken(prefix, token)
+	key, secret, err := auth.ParseToken(prefix, token)
 	if err != nil {
 		return Invite{}, auth.ErrInvalidCredentials
 	}
@@ -163,7 +162,9 @@ func (s *Service) find(
 		}
 		return Invite{}, err
 	}
-	if subtle.ConstantTimeCompare(i.Hash, hash) != 1 || i.Expiry <= s.now() {
+	// No stable release stored SHA-256 invites, so one is refused.
+	if match, stale := auth.MatchSecret(i.Hash, secret); !match || stale ||
+		i.Expiry <= s.now() {
 		return Invite{}, auth.ErrInvalidCredentials
 	}
 	return i, nil

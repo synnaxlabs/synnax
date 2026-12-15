@@ -12,8 +12,10 @@ package types
 import (
 	"slices"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/oracle/domain/doc"
 	"github.com/synnaxlabs/oracle/internal/casing"
+	"github.com/synnaxlabs/oracle/plugin/py/keywords"
 	"github.com/synnaxlabs/oracle/plugin/resolver"
 	"github.com/synnaxlabs/oracle/resolution"
 )
@@ -28,6 +30,9 @@ type unionData struct {
 	Doc string
 	// DiscName is the discriminator field name (e.g. "type").
 	DiscName string
+	// DiscAlias is the wire name of the discriminator when DiscName escapes it, or
+	// empty.
+	DiscAlias string
 	// Field is the name pydantic's Field is imported as.
 	Field string
 	// Variants lists every variant in declaration order.
@@ -51,6 +56,8 @@ type unionVariantData struct {
 	// model. Populated only for inline variants, whose Synthetic payload has
 	// no standalone model to inherit.
 	Fields []fieldData
+	// ModelConfig is the pydantic model_config of the variant, or empty for none.
+	ModelConfig string
 }
 
 // processUnion builds the template view for a discriminated union. Each variant
@@ -71,6 +78,9 @@ func processUnion(
 		Doc:      doc.Get(entry.Domains),
 		DiscName: fieldName(form.Discriminator),
 		Field:    field,
+	}
+	if wire := casing.FieldSnake(form.Discriminator); wire != ud.DiscName {
+		ud.DiscAlias = wire
 	}
 	for _, v := range form.Variants {
 		vd := unionVariantData{
@@ -106,6 +116,17 @@ func processUnion(
 					buildExtendsExpr(v.Type, payload, table, data),
 				)
 			}
+		}
+		hasAlias := ud.DiscAlias != "" || lo.SomeBy(
+			vd.Fields,
+			func(f fieldData) bool { return f.Alias != "" },
+		)
+		protected := lo.SomeBy(vd.Fields, func(f fieldData) bool {
+			return keywords.Protected(f.Name)
+		})
+		vd.ModelConfig = modelConfig(hasAlias, false, protected)
+		if vd.ModelConfig != "" {
+			data.imports.addPydantic("ConfigDict")
 		}
 		if len(vd.Parents) == 0 {
 			data.imports.addPydantic("BaseModel")
