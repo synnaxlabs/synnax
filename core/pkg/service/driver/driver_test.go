@@ -424,6 +424,7 @@ var _ = Describe("Driver", func() {
 
 		It("Should not close while Run runs", func(ctx SpecContext) {
 			d := openDriver(ctx, &mockFactory{name: "test"})
+			d.stopRunTasks()
 			Expect(d.Driver.Close()).
 				To(MatchError(ContainSubstring("close called while Run runs")))
 		})

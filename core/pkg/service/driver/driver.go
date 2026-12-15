@@ -958,9 +958,9 @@ func (d *Driver) configure(ctx context.Context, t task.Task, cmdKey string) erro
 }
 
 // deploy builds t with the first factory that handles it, hands it to RunTasks, and
-// stores the instance. The caller must stop the run that deploy returns, if any: the
-// one
-// that the instance replaces, or the new one when the task no longer exists.
+// stores the instance. The caller must stop the run that deploy returns, even with an
+// error: the run that the instance replaces, or the new run when the task no longer
+// exists or the check for it fails.
 func (d *Driver) deploy(
 	ctx context.Context,
 	t task.Task,
@@ -1097,12 +1097,12 @@ func (d *Driver) StopTasks(ctx context.Context) error {
 }
 
 // Close stops watching the tasks. Call StopTasks first. While Run or RunTasks runs,
-// Close returns an error and closes nothing.
+// Close returns an error and releases nothing.
 func (d *Driver) Close() error {
-	if _, err := d.tasksGuard.Close(); err != nil {
+	if _, err := d.guard.Close(); err != nil {
 		return err
 	}
-	if first, err := d.guard.Close(); !first || err != nil {
+	if first, err := d.tasksGuard.Close(); !first || err != nil {
 		return err
 	}
 	return d.closer.Close()
