@@ -963,33 +963,24 @@ describe("StreamMultiChannelLog", () => {
       expect(entriesOf(log)).toHaveLength(held);
     });
 
-    it("should read larger pages while the filter keeps no lines", async () => {
-      const stored = 60_000;
-      const core = createCore({
-        now: START.add(TimeSpan.seconds(stored / 10)),
-        text: (i) => (i === 0 ? "ERROR" : `ok ${i}`),
-      });
-      const [a] = core.data.map((c) => c.key);
-      core.retype(a, DataType.STRING);
-      const log = open(core, connect(core), { channels: [a] });
-      log.setFilter({ ...ZERO_FILTER, search: { text: "ERROR", mode: "text" } });
-      await expect.poll(() => log.value().status.variant, POLL).toBe("success");
-      const { reads } = core;
-      await until(
-        () => log.loadOlder(),
-        () => log.exhausted,
-      );
-      expect(entriesOf(log).map((e) => e.value)).toEqual(["ERROR"]);
-      // 1,000 samples a page would take 50 pages.
-      expect(core.reads - reads).toBeLessThan(30);
-    });
+    // A log that keeps few lines, so a page reaches the cut while its reads stay small.
+    const FEW = 10_000;
 
-    it("should share the larger pages among the channels it reads", async () => {
-      const stored = 60_000;
+    // Opens a filtered log over channels whose samples do not match, except the first,
+    // and returns how many samples the reads past the opening read.
+    const readBack = async (
+      stored: number,
+      channels: number,
+      text: string,
+    ): Promise<{
+      log: StreamMultiChannelLog;
+      read: () => number;
+      reads: () => number;
+    }> => {
       const core = createCore({
         now: START.add(TimeSpan.seconds(stored / 10)),
-        channels: 4,
-        text: (i) => (i === 0 ? "ERROR" : `ok ${i}`),
+        channels,
+        text: (i) => (i === 0 ? "ERROR" : text),
       });
       const keys = core.data.map((c) => c.key);
       keys.forEach((k) => core.retype(k, DataType.STRING));
@@ -1003,46 +994,32 @@ describe("StreamMultiChannelLog", () => {
           return frame;
         },
       });
-      const log = open(core, client, { channels: keys });
+      const log = open(core, client, { channels: keys }, undefined, FEW);
       log.setFilter({ ...ZERO_FILTER, search: { text: "ERROR", mode: "text" } });
       await expect.poll(() => log.value().status.variant, POLL).toBe("success");
       const opened = read;
+      const { reads } = core;
       await until(
         () => log.loadOlder(),
         () => log.exhausted,
       );
-      expect(entriesOf(log)).toHaveLength(keys.length);
-      // Pages larger than their share read the samples the page leaves out again.
-      expect(read - opened).toBeLessThan(1.1 * keys.length * (stored - PAGE));
+      expect(entriesOf(log)).toHaveLength(channels);
+      return { log, read: () => read - opened, reads: () => core.reads - reads };
+    };
+
+    it("should read larger pages while the filter keeps no lines", async () => {
+      const { reads } = await readBack(30_000, 1, "ok");
+      expect([reads()]).toEqual([0]);
+    });
+
+    it("should share the larger pages among the channels it reads", async () => {
+      const { read } = await readBack(15_000, 4, "ok");
+      expect([read()]).toEqual([0]);
     });
 
     it("should read no more samples than a page of many lines keeps", async () => {
-      const stored = 150_000;
-      const core = createCore({
-        now: START.add(TimeSpan.seconds(stored / 10)),
-        text: (i) => (i === 0 ? "ERROR" : "a\nb\nc\nd\ne"),
-      });
-      const [a] = core.data.map((c) => c.key);
-      core.retype(a, DataType.STRING);
-      let read = 0;
-      const client = connect(core, {
-        readLatest: async (k, count, tr) => {
-          const frame = core.readLatest(k, count, tr);
-          frame.get(a).series.forEach((s) => (read += s.length));
-          return frame;
-        },
-      });
-      const log = open(core, client, { channels: [a] });
-      log.setFilter({ ...ZERO_FILTER, search: { text: "ERROR", mode: "text" } });
-      await expect.poll(() => log.value().status.variant, POLL).toBe("success");
-      const opened = read;
-      await until(
-        () => log.loadOlder(),
-        () => log.exhausted,
-      );
-      expect(entriesOf(log).map((e) => e.value)).toEqual(["ERROR"]);
-      // A page grown past what the cut keeps reads the cut samples again.
-      expect(read - opened).toBeLessThan(1.5 * (stored - PAGE));
+      const { read } = await readBack(20_000, 1, "a\nb\nc\nd\ne");
+      expect([read()]).toEqual([0]);
     });
 
     it("should page back past the lines that do not match", async () => {
