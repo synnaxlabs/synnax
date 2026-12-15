@@ -3159,13 +3159,20 @@ describe("log/aether/Log", () => {
     });
 
     it("should select characters of the line a clearing click drags across", () => {
-      const { leaf, at } = open(6, { selectionStart: 2, selectionEnd: 2 });
-      leaf.press(at(2), false);
+      const entries = [makeEntry(0), { ...makeEntry(1), value: "abcdefghij" }];
+      const { leaf } = setup(entries, REGION_500, {
+        ...BARE,
+        selectionStart: 1,
+        selectionEnd: 1,
+      });
+      leaf.render();
+      const y = 6 + 1.5 * leaf.lineHeight;
+      leaf.press({ x: 20, y }, false);
       // Three characters right of the press, at eight pixels a character.
-      leaf.drag({ ...at(2), x: at(2).x + 24 });
+      leaf.drag({ x: 44, y });
       const { selectionStartChar, selectionEndChar } = leaf.state;
-      expect(selection(leaf)).toEqual([2, 2]);
-      expect(selectionEndChar).toBeGreaterThan(selectionStartChar);
+      expect(selection(leaf)).toEqual([1, 1]);
+      expect(selectionEndChar - selectionStartChar).toBe(3);
     });
 
     it("should move the end of a shift-click selection with the drag", () => {
