@@ -190,18 +190,21 @@ func (c *Channel) At(i int) (Range, bool) {
 	seg, p := c.pointer(i)
 	r := Range{Segment: seg, Pointer: p, Start: p.First}
 	if i > 0 {
-		if _, prev := c.pointer(i - 1); prev.Alignment.AddSamples(prev.Samples) ==
-			p.Alignment {
+		if _, prev := c.pointer(i - 1); prev.next() == p.Alignment {
 			r.Start = prev.Last + 1
 		}
 	}
 	return r, true
 }
 
+// next returns the alignment of the sample after the last sample of p. A pointer at
+// that alignment goes on with p, and its time range starts at the stamp after p.
+func (p Pointer) next() telem.Alignment { return p.Alignment.AddSamples(p.Samples) }
+
 // SearchGE returns the position in time order of the first pointer of c whose Last is
 // at or after t, or the number of pointers of c when there is none.
 func (c *Channel) SearchGE(t telem.TimeStamp) int {
-	i := c.after(t)
+	i := after(c.order, t)
 	if i > 0 {
 		if _, p := c.pointer(i - 1); p.Last >= t {
 			return i - 1
@@ -213,16 +216,17 @@ func (c *Channel) SearchGE(t telem.TimeStamp) int {
 // SearchLE returns the position in time order of the last pointer of c whose time range
 // starts at or before t, or -1 when there is none.
 func (c *Channel) SearchLE(t telem.TimeStamp) int {
-	i := c.after(t)
+	i := after(c.order, t)
 	if r, ok := c.At(i); ok && r.Start <= t {
 		return i
 	}
 	return i - 1
 }
 
-// after returns the position of the first pointer of c whose First is after t.
-func (c *Channel) after(t telem.TimeStamp) int {
-	i, found := slices.BinarySearchFunc(c.order, t, byFirst)
+// after returns the position in order, which is in time order, of the first pointer
+// whose First is after t.
+func after(order []ref, t telem.TimeStamp) int {
+	i, found := slices.BinarySearchFunc(order, t, byFirst)
 	if found {
 		i++
 	}

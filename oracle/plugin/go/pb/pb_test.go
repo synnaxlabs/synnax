@@ -298,6 +298,39 @@ var _ = Describe("Go PB Plugin", func() {
 			)
 		})
 
+		Context("protoc Go names", func() {
+			It("Should keep an underscore that a digit follows", func() {
+				resp := MustGenerate(`
+					@go output "core/pkg/service/thing"
+					@pb
+
+					Body struct {
+						r float64
+					}
+
+					Auth union on mechanism {
+						scram_sha_256 Body
+					}
+
+					Thing struct {
+						a_1 string
+						ai0_value string
+						auth Auth
+					}
+				`, "thing", loader, pbPlugin)
+				ExpectContent(resp, "translator.gen.go").
+					ToBeValidGoSource().
+					ToContain(
+						"A_1: r.A1,",
+						"r.A1 = pb.A_1",
+						"Ai0Value: r.AI0Value,",
+						"pb.Variant = &Auth_ScramSha_256{ScramSha_256: inner}",
+						"case *Auth_ScramSha_256:",
+						"inner, err := BodyFromPB(v.ScramSha_256)",
+					)
+			})
+		})
+
 		Context("union translation", func() {
 			It(
 				"Should generate oneof translators for a discriminated union",

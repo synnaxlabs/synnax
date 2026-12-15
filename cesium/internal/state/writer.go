@@ -157,6 +157,9 @@ type Writer struct {
 	claims map[uint32]*claim
 	held   map[uint32]*segEntry
 	types  map[uint32]uint8
+	// last holds the last pointer of the segment of each key that w sealed last. A
+	// commit in the next segment of the key can go on with it.
+	last map[uint32]Pointer
 	// unclaimed holds the refusal of a write of each key of w that another writer
 	// claims. The caller reads it between the calls of w.
 	unclaimed map[uint32]error
@@ -217,6 +220,7 @@ func (s *State) OpenWriter(ctx context.Context, cfg WriterConfig) (*Writer, erro
 		claims:    map[uint32]*claim{},
 		held:      map[uint32]*segEntry{},
 		types:     map[uint32]uint8{},
+		last:      map[uint32]Pointer{},
 		unclaimed: map[uint32]error{},
 	}
 	for _, k := range cfg.Keys {
@@ -460,7 +464,7 @@ func (s *State) takeOverKey(w *Writer, key uint32, t uint8, start telem.TimeStam
 // endsAt returns true when the last pointer of seg ends right before the alignment a.
 func endsAt(seg Segment, a telem.Alignment) bool {
 	p, ok := seg.Pointers.Last()
-	return ok && p.Alignment.AddSamples(p.Samples) == a
+	return ok && p.next() == a
 }
 
 // endsBefore returns true when the last stamp of seg is before at, or seg has none.
@@ -849,6 +853,11 @@ func (s *State) checkVisible(w *Writer, c *log.Commit) error {
 		if err != nil {
 			return err
 		}
+		// Reads join the record to the pointer that it goes on with in a sealed
+		// segment, so it holds the time between them, as an extended pointer does.
+		if p, ok := w.last[seg.key]; ok && p.next() == telem.Alignment(c.Alignment) {
+			first = min(first, p.Last+1)
+		}
 		ch := s.core.channels[seg.key]
 		// A stretch of the clock that goes on in a new segment keeps the time since its
 		// last stamp, as a pointer of data on it spans that time.
@@ -1030,6 +1039,9 @@ func (s *State) sealVisible(w *Writer, seg *segEntry) log.Seal {
 	s.core.channels[seg.key].seal(seg)
 	seg.holder = nil
 	delete(w.held, seg.key)
+	if p, ok := seg.vis.Pointers.Last(); ok {
+		w.last[seg.key] = p
+	}
 	return log.Seal{
 		Segment: seg.vis.ID,
 		Length:  seg.vis.Length,
