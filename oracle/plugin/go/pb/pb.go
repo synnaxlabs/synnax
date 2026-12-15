@@ -589,7 +589,7 @@ func (p *Plugin) processUnionForTranslation(
 		prefix, baseName := p.resolvePBTranslatorInfo(target, data)
 		ut.Bases = append(ut.Bases, unionBaseTranslatorData{
 			GoEmbed:  naming.GetGoName(base),
-			PBGoName: lo.PascalCase(casing.FieldSnake(base.Name)),
+			PBGoName: protocGoName(base.Name),
 			ToPB:     prefix + baseName + "ToPB",
 			FromPB:   prefix + baseName + "FromPB",
 		})
@@ -651,13 +651,42 @@ func (p *Plugin) unionVariant(
 // CamelCase field name gains a trailing underscore when it collides with a method
 // protoc generates on every message.
 func protocOneofGoName(value string) string {
-	name := lo.PascalCase(casing.FieldSnake(value))
+	name := protocGoName(value)
 	switch name {
 	case "Reset", "String", "ProtoMessage", "ProtoReflect", "Descriptor":
 		return name + "_"
 	}
 	return name
 }
+
+// protocGoName returns the Go name that protoc-gen-go gives the proto field that
+// pb/types declares for the schema field name. It mirrors protoc-gen-go's GoCamelCase,
+// which keeps an underscore that a digit follows (a_1 becomes A_1).
+func protocGoName(name string) string {
+	s := casing.FieldSnake(name)
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case c == '_' && i == 0:
+			b.WriteByte('X')
+		case c == '_' && i+1 < len(s) && isASCIILower(s[i+1]):
+		case c >= '0' && c <= '9':
+			b.WriteByte(c)
+		default:
+			if isASCIILower(c) {
+				c -= 'a' - 'A'
+			}
+			b.WriteByte(c)
+			for ; i+1 < len(s) && isASCIILower(s[i+1]); i++ {
+				b.WriteByte(s[i+1])
+			}
+		}
+	}
+	return b.String()
+}
+
+func isASCIILower(c byte) bool { return c >= 'a' && c <= 'z' }
 
 // resolveUnionTranslatorName returns the package prefix and function base name for a
 // union's pb translator, adding the cross-package import when the union lives in a
@@ -731,7 +760,7 @@ func (p *Plugin) processFieldForTranslation(
 	parentStruct resolution.Type,
 ) fieldTranslatorData {
 	goName := naming.GetFieldName(field)
-	pbName := lo.PascalCase(lo.SnakeCase(field.Name))
+	pbName := protocGoName(field.Name)
 
 	isOptional := field.Optional
 	isOptionalStruct := isOptional &&
@@ -1236,7 +1265,7 @@ func (p *Plugin) processGenericFieldForTranslation(
 	parentStruct resolution.Type,
 ) (fieldTranslatorData, bool) {
 	goName := naming.GetFieldName(field)
-	pbName := lo.PascalCase(lo.SnakeCase(field.Name))
+	pbName := protocGoName(field.Name)
 	typeRef := field.Type
 
 	isOptional := field.Optional
@@ -1478,7 +1507,7 @@ func (p *Plugin) generateFieldConversion(
 ) (forward, backward, backwardCast string, hasError, hasBackwardError bool) {
 	typeRef := dealiasPrimitive(field.Type, data.table)
 	goFieldName := "r." + naming.GetFieldName(field)
-	pbFieldName := "pb." + lo.PascalCase(lo.SnakeCase(field.Name))
+	pbFieldName := "pb." + protocGoName(field.Name)
 
 	if arrays.IsFixedSizeUint8(typeRef, data.table) {
 		f, b := p.generateFixedSizeUint8ArrayConversion(
