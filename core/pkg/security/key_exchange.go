@@ -53,8 +53,10 @@ func (k KeyExchange) groups() []tls.CurveID {
 	case KeyExchangeCNSA2:
 		return []tls.CurveID{tls.SecP384r1MLKEM1024, tls.MLKEM1024}
 	case KeyExchangeAny:
+		fallthrough
+	default:
+		return nil
 	}
-	return nil
 }
 
 // mlkemGroups are the key exchange groups that use ML-KEM, alone or in a hybrid.
