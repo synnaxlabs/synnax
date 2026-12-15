@@ -16,6 +16,7 @@ import (
 	"github.com/synnaxlabs/arc/analyzer/codes"
 	"github.com/synnaxlabs/arc/analyzer/context"
 	"github.com/synnaxlabs/arc/ir"
+	"github.com/synnaxlabs/arc/literal"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
@@ -99,8 +100,38 @@ func CheckFieldValue[T antlr.ParserRuleContext](
 			field.Param.Name, decl.Name,
 		))
 		return false
+	case !isChan && !isConstant(ctx, expr):
+		ctx.Diagnostics.Add(NotConstant(field, decl))
+		return false
 	}
 	return true
+}
+
+// NotConstant returns the error for a value field of decl whose value is no constant.
+func NotConstant(field Field, decl *symbol.Symbol) diagnostics.Diagnostic {
+	return codes.StructValue.Atf(
+		field.Value, "the value of field '%s' of struct '%s' must be a constant",
+		field.Param.Name, decl.Name,
+	)
+}
+
+// isConstant reports whether expr is a literal, a cast of a literal, or a constant.
+func isConstant[T antlr.ParserRuleContext](
+	ctx context.Context[T],
+	expr parser.IExpressionContext,
+) bool {
+	if literal.IsConstant(expr) || parser.IsNegatedLiteral(expr) {
+		return true
+	}
+	if _, ok := ctx.FloatConstant(expr); ok {
+		return true
+	}
+	primary := parser.GetPrimaryExpression(expr)
+	if primary == nil || primary.TypeCast() == nil {
+		return false
+	}
+	inner := primary.TypeCast().Expression()
+	return inner != nil && (literal.IsConstant(inner) || parser.IsNegatedLiteral(inner))
 }
 
 // Expand returns fnType and args with each struct argument replaced by its fields.

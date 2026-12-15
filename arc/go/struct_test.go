@@ -71,7 +71,7 @@ struct tank {
 	) {
 		h := newRuntimeHarness(ctx, tank+`
 tank_a := tank{pt = a_pt, out = a_out, limit = 300}
-tank_b := tank{pt = b_pt, out = b_out, limit = 2 * 25}
+tank_b := tank{pt = b_pt, out = b_out, limit = 50}
 
 i64(tank_a.pt + tank_a.limit) -> tank_a.out
 i64(tank_b.pt + tank_b.limit) -> tank_b.out
@@ -160,7 +160,7 @@ import cfg
 
 i64(cfg.tank_a.pt + cfg.tank_a.limit) -> a_out
 `, map[string]string{"cfg": tank + `
-export tank_a := tank{pt = a_pt, out = a_out, limit = 2 * 150}
+export tank_a := tank{pt = a_pt, out = a_out, limit = 300}
 `}, resolver, digests...)
 			defer h.Close(ctx)
 			h.Ingest(aPt, telem.NewSeriesV[float32](5))
@@ -273,7 +273,7 @@ sequence fill(t tank) {
 }
 
 a_run := fill(tank_a)
-b_run := fill(tank{pt = b_pt, out = b_out, limit = 2 * 200})
+b_run := fill(tank{pt = b_pt, out = b_out, limit = 400})
 
 trig => a_run
 trig => b_run
@@ -344,13 +344,13 @@ func level(t tank) f32 {
     return t.pt + t.limit
 }
 
-func relay(t tank, extra f32) {
-    t.out = i64(level(t) + level(tank{pt = b_pt, out = b_out, limit = extra}))
+func relay(t tank) {
+    t.out = i64(level(t) + level(tank{pt = b_pt, out = b_out, limit = 400}))
 }
 
 sequence fill(t tank) {
     stage open {
-        relay(t, 400)
+        relay(t)
     }
 }
 
@@ -460,6 +460,43 @@ trig => run
 		}
 		Expect(inputs("last")).To(Equal([]string{"r.v7", "r.v119", "r.out"}))
 		Expect(inputs("relay")).To(Equal([]string{"r.v7", "r.v119", "r.out"}))
+	})
+
+	It("Should give an expression only the fields that its call uses", func(
+		ctx SpecContext,
+	) {
+		var decl, value strings.Builder
+		decl.WriteString("struct rig {\n")
+		value.WriteString("rig{")
+		for i := range 120 {
+			fmt.Fprintf(&decl, "    v%d f32,\n", i)
+			fmt.Fprintf(&value, "v%d = %d, ", i, i)
+		}
+		prog := compileWithModules(ctx, decl.String()+`    out chan i64
+}
+
+func last(r rig) f32 {
+    return r.v119 + r.v7
+}
+
+sequence main(r rig) {
+    stage open {
+        i64(last(r)) -> r.out
+    }
+}
+
+run := main(`+value.String()+`out = a_out})
+
+trig => run
+`, nil, resolver)
+		expression, found := lo.Find(prog.Functions, func(f ir.Function) bool {
+			return strings.HasPrefix(f.Key, "expression_")
+		})
+		Expect(found).To(BeTrue())
+		Expect(lo.Map(
+			expression.Inputs,
+			func(p types.Param, _ int) string { return p.Name },
+		)).To(Equal([]string{"r.v7", "r.v119"}))
 	})
 
 	It("Should compile the example of the language specification", func(

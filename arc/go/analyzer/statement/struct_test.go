@@ -111,9 +111,24 @@ tank_a.pt > tank_a.limit -> out`)
 			Expect(aCtx.Diagnostics.Ok()).To(BeTrue(), aCtx.Diagnostics.String())
 		},
 		Entry("a literal", "300"),
+		Entry("a literal with a minus sign", "-300"),
 		Entry("a cast of a literal", "f32(300)"),
-		Entry("an expression that reads no channel", "2 * 150"),
+	)
+
+	DescribeTable("Should reject a value of a value field that is no constant",
+		func(ctx SpecContext, value string) {
+			Expect(analyze(
+				ctx,
+				"base f32 := 300\ntank_a := tank{log = a_log, pt = a_pt, "+
+					"limit = "+value+"}",
+			).Diagnostics.String()).To(ContainSubstring(
+				"the value of field 'limit' of struct 'tank' must be a constant",
+			))
+		},
+		Entry("a calculation", "2 * 150"),
 		Entry("a top-level variable", "base"),
+		Entry("a calculation that reads a channel", "b_pt * 2"),
+		Entry("a call of a function", "f32(len(\"abc\"))"),
 	)
 
 	DescribeTable("Should give one error for a struct variable below the top level",
@@ -150,17 +165,6 @@ tank_a.pt > tank_a.limit -> out`)
 			"a channel for a value field",
 			`tank_a := tank{log = a_log, pt = a_pt, limit = b_pt}`,
 			"field 'limit' of struct 'tank' cannot be a channel",
-		),
-		Entry(
-			"a value that reads a channel",
-			`tank_a := tank{log = a_log, pt = a_pt, limit = b_pt * 2}`,
-			"the value of field 'limit' cannot read a channel",
-		),
-		Entry(
-			"a value that reads a channel through a function below it",
-			"tank_a := tank{log = a_log, pt = a_pt, limit = twice()}\n"+
-				"func twice() f32 { return b_pt * 2 }",
-			"the value of field 'limit' cannot read a channel",
 		),
 		Entry(
 			"a channel of another type for a chan field",

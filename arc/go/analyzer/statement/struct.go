@@ -10,10 +10,8 @@
 package statement
 
 import (
-	"github.com/antlr4-go/antlr/v4"
 	"github.com/synnaxlabs/arc/analyzer/codes"
 	"github.com/synnaxlabs/arc/analyzer/context"
-	"github.com/synnaxlabs/arc/analyzer/flow"
 	"github.com/synnaxlabs/arc/analyzer/structs"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
@@ -93,32 +91,9 @@ func declareField(
 		expr     = field.Value.Expression()
 	)
 	declareLocal(fieldCtx, name, field.Type, expr)
-	sym := ctx.Scope.FindChild(name)
-	if sym == nil || !sym.IsComputed() || !sym.Type.IsValid() {
-		return
-	}
-	if n := parser.ExpressionName(expr); n.Head != "" {
-		if ref, err := ctx.Scope.ResolveName(ctx, n); err != nil ||
-			!ref.IsValueVariable() {
-			return
-		}
-	}
-	flow.AnalyzeSingleExpression(fieldCtx.Child(expr))
-	flow.BindOutput(fieldCtx, expr, sym.Type)
-}
-
-// CheckFieldValues rejects a value of a struct field that reads a channel.
-func CheckFieldValues[T antlr.ParserRuleContext](ctx context.Context[T]) {
-	for _, c := range ctx.Scope.Root().Children() {
-		expr, ok := c.AST.(parser.IExpressionContext)
-		if !ok || c.Kind != symbol.KindFunction || !synthReadsChannel(ctx, c, expr) {
-			continue
-		}
-		if value, ok := expr.GetParent().(parser.IStructFieldValueContext); ok {
-			ctx.Diagnostics.Add(codes.StructValue.Atf(
-				value, "the value of field '%s' cannot read a channel",
-				value.IDENTIFIER().GetText(),
-			))
-		}
+	// A function cannot read a value that the compiler does not fold.
+	if sym := ctx.Scope.FindChild(name); sym != nil && sym.IsComputed() &&
+		sym.Type.IsValid() {
+		ctx.Diagnostics.Add(structs.NotConstant(field, variable.Struct))
 	}
 }

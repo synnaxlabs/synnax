@@ -317,6 +317,11 @@ var _ = Describe("Arguments", func() {
 				"fill(tank{log = a_log, pt = a_pt, limit = b_pt}, 2)",
 				"field 'limit' of struct 'tank' cannot be a channel",
 			),
+			Entry(
+				"a calculation for a value field",
+				"fill(tank{log = a_log, pt = a_pt, limit = 2 * 3}, 2)",
+				"the value of field 'limit' of struct 'tank' must be a constant",
+			),
 		)
 	})
 })
