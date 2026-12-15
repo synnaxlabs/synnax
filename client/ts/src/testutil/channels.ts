@@ -77,8 +77,8 @@ export const isBuiltinsFetch = (target: string, req: unknown): boolean =>
 
 /**
  * @returns whether a request is a channel retrieve by key that names one of keys. A
- * client fetches the channels that it reads at once in one request, so the request can
- * name other keys too.
+ * client fetches in one request each channel that it reads within a few milliseconds,
+ * so the request can name other keys too.
  */
 export const isRetrieveOf = (
   target: string,

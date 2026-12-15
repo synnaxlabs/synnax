@@ -12,7 +12,7 @@ import { describe, expect, it } from "vitest";
 
 import { calculation } from "@/calculation";
 import type { channel } from "@/channel";
-import { NotFoundError, PathError } from "@/index";
+import { NotFoundError, PathError, type Synnax } from "@/index";
 import { query } from "@/query";
 import {
   createChannelGroup,
@@ -59,6 +59,25 @@ const createReading = async (): Promise<{
     expression: `return ${source.name} * 2`,
   });
   return { calc, source };
+};
+
+/**
+ * @returns a client that holds output and fails each read of it with "read failed". A
+ * fetch of a channel that another spec file changes can share the failed read, so the
+ * client drops the internal error that the fetch reports.
+ */
+const createFailingReader = async (output: channel.Key): Promise<Synnax> => {
+  const failed = new Error("read failed");
+  const reader = createTestClient({
+    onInternalError: (err) => {
+      if (err.cause !== failed) console.error(err);
+    },
+  });
+  await reader.connect();
+  await waitForCacheCurrent(reader);
+  await reader.channels.retrieve(output);
+  failRequests(reader, (target, req) => isRetrieveOf(target, req, [output]), failed);
+  return reader;
 };
 
 describe("calculation", () => {
@@ -319,16 +338,8 @@ describe("calculation", () => {
     });
 
     it("should throw the error of the read of the output after the Core sets the expression", async () => {
-      const reader = createTestClient();
       const c = await createCalculation();
-      await reader.connect();
-      await waitForCacheCurrent(reader);
-      await reader.channels.retrieve(c.output);
-      failRequests(
-        reader,
-        (target, req) => isRetrieveOf(target, req, [c.output]),
-        new Error("read failed"),
-      );
+      const reader = await createFailingReader(c.output);
       await expect(
         reader.calculations.setExpression(c.key, "return 2"),
       ).rejects.toThrow("read failed");
@@ -369,16 +380,8 @@ describe("calculation", () => {
     });
 
     it("should throw the error of the read of the output after the Core creates the calculation", async () => {
-      const reader = createTestClient();
       const output = await newVirtualChannel(client);
-      await reader.connect();
-      await waitForCacheCurrent(reader);
-      await reader.channels.retrieve(output.key);
-      failRequests(
-        reader,
-        (target, req) => isRetrieveOf(target, req, [output.key]),
-        new Error("read failed"),
-      );
+      const reader = await createFailingReader(output.key);
       const input = { output: output.key, expression: "return 1" };
       await expect(reader.calculations.create(input)).rejects.toThrow("read failed");
       expect(
@@ -407,16 +410,8 @@ describe("calculation", () => {
     });
 
     it("should throw the error of the read of the output after the Core deletes the calculation", async () => {
-      const reader = createTestClient();
       const c = await createCalculation();
-      await reader.connect();
-      await waitForCacheCurrent(reader);
-      await reader.channels.retrieve(c.output);
-      failRequests(
-        reader,
-        (target, req) => isRetrieveOf(target, req, [c.output]),
-        new Error("read failed"),
-      );
+      const reader = await createFailingReader(c.output);
       await expect(reader.calculations.delete(c.key)).rejects.toThrow("read failed");
       expect(
         await createTestClient().calculations.retrieve({ output: c.output }),
