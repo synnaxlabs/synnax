@@ -17,8 +17,8 @@ import (
 
 const tableName = "device"
 
-// references keeps a device on its rack, detaches it from a deleted group, and deletes
-// it with the device that holds it through parent.
+// references keeps a device on its rack and in its group, and deletes it with the
+// device that holds it through parent.
 func references(
 	parent *gorp.KeyReference[Key, Device, Key],
 ) []gorp.Reference[Key, Device] {
@@ -33,12 +33,11 @@ func references(
 		gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Device, group.Key]{
 			Name:     "group",
 			Table:    "group",
-			OnDelete: gorp.Detach,
+			OnDelete: gorp.Restrict,
 			Kind:     gorp.Place,
 			Targets: optional[group.Key](
 				func(e *Device) *group.Key { return e.Group },
 			),
-			Detach: func(e *Device, _ group.Key) { e.Group = nil },
 		}),
 		parent,
 	}

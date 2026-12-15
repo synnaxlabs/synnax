@@ -176,6 +176,11 @@ var _ = Describe("Service", func() {
 		})
 	})
 
+	It("Should refuse to open the device table twice", func(ctx SpecContext) {
+		Expect(device.OpenService(ctx, device.ServiceConfig{DB: db, Status: stat})).
+			Error().To(MatchError(ContainSubstring(`table "device" is already open`)))
+	})
+
 	It("Should refuse a configuration with no database", func(ctx SpecContext) {
 		Expect(device.OpenService(ctx, device.ServiceConfig{Status: stat})).Error().
 			To(MatchError(ContainSubstring("db: must be non-nil")))
