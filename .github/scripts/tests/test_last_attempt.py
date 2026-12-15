@@ -138,15 +138,10 @@ class TestWorkflows:
         assert POSTS[workflow][1].startswith("Post the ")
 
     def test_should_post_from_requeue_only_when_no_report_posts(self) -> None:
-        text = (GITHUB / "workflows" / "agent.requeue.yaml").read_text()
-        steps = yaml.safe_load(text)["jobs"]["requeue"]["steps"]
-        names = [s["name"] for s in steps]
-        post = names.index("Post to Slack that the run does not run again")
-        assert names.index("Run the job that held the report again") < post
-        assert steps[post]["if"] == (
-            "failure() && steps.report.outputs.state != 'posted' && (inputs.cancelled "
-            "|| steps.report.outputs.state == 'failure')"
-        )
+        assert not requeue_posts("posted", cancelled=True)
+        assert requeue_posts("", cancelled=True)
+        assert not requeue_posts("", cancelled=False)
+        assert requeue_posts("failure", cancelled=False)
 
     def test_should_start_nothing_from_the_relay_when_the_report_ran_alone(
         self,
@@ -173,6 +168,24 @@ def report_job(attempt: int, hold: str) -> dict[str, Any]:
     }
 
 
+def requeue_posts(state: str, *, cancelled: bool) -> bool:
+    """Returns whether Agent - Requeue posts after a step of it failed."""
+    text = (GITHUB / "workflows" / "agent.requeue.yaml").read_text()
+    steps = yaml.safe_load(text)["jobs"]["requeue"]["steps"]
+    ids = [s.get("id") for s in steps]
+    [post] = [s for s in steps[ids.index("report") :] if "Post to Slack" in s["name"]]
+    condition = post["if"]
+    for term, value in {
+        "failure()": "True",
+        "steps.report.outputs.state": repr(state),
+        "inputs.cancelled": str(cancelled),
+        "&&": "and",
+        "||": "or",
+    }.items():
+        condition = condition.replace(term, value)
+    return bool(eval(condition))
+
+
 class TestRequeueReport:
     """Tests for the step of Agent - Requeue that finds the report of a run."""
 
@@ -195,7 +208,9 @@ class TestRequeueReport:
             ["bash", "-e", "-c", step["run"]],
             env={**harness.env, "RUN": "7", "GITHUB_OUTPUT": str(output)},
         ).returncode
-        return code, output.read_text().strip(), harness
+        # The last value of an output counts.
+        state = output.read_text().splitlines()[-1]
+        return code, state, harness
 
     def reruns(self, harness: Harness) -> list[str]:
         return [c[3] for c in harness.gh.calls() if c[1] == "-X"]
@@ -211,7 +226,8 @@ class TestRequeueReport:
     ) -> None:
         code, state, _ = self.state(tmp_path, report_job(1, "success"), fail=True)
         assert code != 0
-        assert state == ""
+        assert state == "state=failure"
+        assert requeue_posts("failure", cancelled=False)
 
     def test_should_find_a_report_that_posted(self, tmp_path: Path) -> None:
         report = report_job(3, "skipped")

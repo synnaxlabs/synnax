@@ -429,20 +429,6 @@ class TestFailedJobs:
         job = _job("Plan the slices", "failure", ("Plan the slices", "failure"))
         assert failed_jobs([job]) == {"": ["Plan the slices (Plan the slices)"]}
 
-    def test_should_group_a_stopped_job_by_its_cause(self) -> None:
-        limit, login = STOPS
-        jobs = [
-            _job(f"Agent ({n}) / Run (claude)", "failure", (AGENT, "failure"), *after)
-            for n, after in (
-                ("a-1", [(limit, "success")]),
-                ("b-1", [(login, "success")]),
-            )
-        ]
-        assert failed_jobs(jobs) == {
-            "at a usage limit": ["a-1"],
-            "when Claude rejected the login": ["b-1"],
-        }
-
     def test_should_name_the_conclusion_of_a_job_with_no_steps(self) -> None:
         job = {"name": "Agent (a-1) / Run (claude)", "conclusion": "cancelled"}
         assert failed_jobs([job]) == {"": ["a-1 (cancelled)"]}

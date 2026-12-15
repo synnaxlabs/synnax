@@ -11,15 +11,15 @@
 
 The Slack message has one line per PR the run opened that needs a person, grouped by
 review tier, one line that counts the review/bot PRs, and one line per theme that
-opened no PR or did not finish. `--stopped` is a line that says what stopped the agent
-jobs, which goes after the themes. `--posted` is a directory of JSON lists of the
+opened no PR or did not finish. `--failed` is a last line that names the failed jobs.
+`--posted` is a directory of JSON lists of the
 review/human PRs that earlier posts of the run listed: the message links the open ones
 on one line in place of one line each. `--record` writes the review/human PRs the
 message lists on their own lines. The step summary holds the full report of each theme.
 
 Usage: nightly_report.py --run-id <id> --run-url <url> --themes <json> --prs <json>
        --reports <dir> --prompt-result <result> [--since <time>]
-       [--stopped <text>] [--posted <dir>] [--record <file>] [--summary <file>]
+       [--failed <text>] [--posted <dir>] [--record <file>] [--summary <file>]
 
 The PRs file is the output of `gh pr list --json number,title,url,labels,body,
 headRefName,createdAt,state` with no search, since the search index lags new PRs. A PR
@@ -173,12 +173,11 @@ def slack_message(
     run_url: str,
     prompt_result: str,
     posted: set[int] | None = None,
-    stopped: str = "",
+    failed: str = "",
 ) -> str:
     """Returns the text of the one Slack message for the run. `prompt_result` is the
-    result of the job that lists the themes, and `stopped` says what stopped the agent
-    jobs. The review/human PRs in `posted`, which an
-    earlier post of the run listed, share one line."""
+    result of the job that lists the themes. The review/human PRs in `posted`, which an
+    earlier post of the run listed, share one line. `failed` is the last line."""
     head = f"*Nightly agents*: {len(prs)} PRs opened. <{run_url}|Run>"
     posted = posted or set()
     waiting = [
@@ -203,8 +202,8 @@ def slack_message(
     ]
     if not themes:
         statuses = [_no_agent(prompt_result)]
-    if stopped:
-        statuses.append(stopped)
+    if failed:
+        statuses.append(failed)
     tail = ["", *statuses] if statuses else []
     lines = [head, *(line for g in groups for line in g), *bot_group, *tail]
     dropped = 0
@@ -263,7 +262,7 @@ def main() -> None:
     parser.add_argument("--reports", required=True, type=Path)
     parser.add_argument("--prompt-result", required=True)
     parser.add_argument("--since", default="", help="ISO 8601 UTC run start")
-    parser.add_argument("--stopped", default="", help="what stopped the agent jobs")
+    parser.add_argument("--failed", default="", help="line of the failed jobs")
     parser.add_argument("--posted", type=Path, help="earlier posts' PR lists")
     parser.add_argument("--record", type=Path, help="file for this post's PR list")
     parser.add_argument("--summary", type=Path)
@@ -284,7 +283,7 @@ def main() -> None:
         args.run_url,
         args.prompt_result,
         posted,
-        args.stopped,
+        args.failed,
     )
     if args.record:
         args.record.write_text(json.dumps(listed(prs, text)))

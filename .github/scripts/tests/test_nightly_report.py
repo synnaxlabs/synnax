@@ -185,11 +185,9 @@ class TestSlackMessage:
             "duplication-cpp: did not run",
         ]
 
-    def test_should_say_what_stopped_the_agent_jobs(self) -> None:
-        stopped = "Stopped at a usage limit: Agent (slop) / Agent / Run (claude)."
-        results = {"slop": "failure"}
-        text = slack_message([], ["slop"], results, RUN, "success", stopped=stopped)
-        assert text.split("\n")[-2:] == ["slop: did not finish (failure)", stopped]
+    def test_should_end_with_the_failed_jobs(self) -> None:
+        text = slack_message([], ["slop"], {"slop": "failure"}, RUN, "", failed="Why.")
+        assert text.split("\n")[-2:] == ["slop: did not finish (failure)", "Why."]
 
     def test_should_say_when_no_pr_opened(self) -> None:
         text = slack_message([], ["slop"], {"slop": "success"}, RUN, "success")

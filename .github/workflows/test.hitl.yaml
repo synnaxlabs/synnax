@@ -299,6 +299,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       actions: read
+      checks: read
       contents: read
     timeout-minutes: 10
     steps:
@@ -338,9 +339,8 @@ jobs:
             ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{
             github.run_id }}
         run: |
-          text="HITL tests failed: $RUN_URL"
-          jobs=$(python3 .github/scripts/failed_jobs.py "$GITHUB_RUN_ID") || jobs=""
-          if [ -n "$jobs" ]; then text+=$'\n'"$jobs"; fi
+          jobs=$(python3 .github/scripts/failed_jobs.py "$GITHUB_RUN_ID") || true
+          text="HITL tests failed: $RUN_URL"$'\n'"$jobs"
           if [ -n "$HOLDERS" ]; then
             text="HITL tests did not run. The hardware is in use by: $HOLDERS. $RUN_URL"
           fi

@@ -118,9 +118,8 @@ jobs:
         run: |
           if [ "$RESULT" != success ] || [ -z "$REPORT" ]; then
             REPORT="The weekly lint pass did not finish ($RESULT)."
-            stopped=$(python3 .github/scripts/failed_jobs.py --stopped \
-              "$GITHUB_RUN_ID") || stopped=""
-            if [ -n "$stopped" ]; then REPORT+=" $stopped"; fi
+            REPORT+=" $(python3 .github/scripts/failed_jobs.py "$GITHUB_RUN_ID")" ||
+              true
           fi
           printf '*Weekly lint pass*\n%s\n<%s|Run>\n' "$REPORT" \
             "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" |

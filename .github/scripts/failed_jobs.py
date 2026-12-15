@@ -7,25 +7,24 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-"""Prints the line of a Slack post that names the failed jobs of a run, or no text.
+"""Prints the line of a Slack post that says which jobs of a run failed, or no text.
 
-    python3 failed_jobs.py [--stopped] <run ID>
+    python3 failed_jobs.py <run ID>
 
-It names at most MAX_NAMES jobs and then counts the rest. It leaves out a job that only
-fails because another job failed, unless no other job failed. With --stopped, it names
-only the agent jobs that stopped at a usage limit or a rejected login, with how to run
-them again. Use that in a report that posts when nothing runs those jobs again.
-Environment: GH_TOKEN and GITHUB_REPOSITORY.
+When agent jobs stopped at a usage limit or a rejected login, it names those jobs and
+how to run them again. So call it only from a report that posts when nothing runs them
+again. Else it names the failed jobs, less the gates that fail for another job. It names
+at most MAX_NAMES jobs and counts the rest. Environment: GH_TOKEN and GITHUB_REPOSITORY.
 """
 
-import argparse
 import json
 import os
+import sys
 from collections.abc import Callable
 from typing import Any
 
 import gh
-from triage_failures import FAILED, GATES
+from triage_failures import FAILED, GATES, TIMED_OUT
 
 Api = Callable[..., str]
 Job = dict[str, Any]
@@ -34,66 +33,58 @@ MAX_NAMES = 3
 # The step of agent.yaml that takes the seat of a stopped job out of the pool, and what
 # stopped the job.
 STOPS = {
-    "Leave the pool until the usage limit resets": "Stopped at a usage limit",
-    "Leave the pool until a person renews the login": (
-        "Stopped when Claude rejected the login"
-    ),
+    "Leave the pool until the usage limit resets": "at a usage limit",
+    "Leave the pool until a person renews the login": "when Claude rejected the login",
 }
 RERUN = "To run the work again, rerun the failed jobs of the run."
 
 
-def read(api: Api, path: str) -> list[Job]:
-    """Returns the jobs at path, a jobs endpoint of the REST API."""
-    jq = ".jobs[] | {name, conclusion, steps: [.steps[]? | {name, conclusion}]}"
-    out = api(path, "--paginate", "--jq", f"{jq} | tojson")
-    return [json.loads(line) for line in out.splitlines() if line]
+def read(api: Api, repo: str, path: str) -> list[Job]:
+    """Returns the failed jobs at path, a jobs endpoint of a run of repo. A job that
+    reached its timeout ends cancelled, and only its annotation tells it from a job that
+    a person or the relay cancelled."""
+
+    def timed_out(job: Job) -> bool:
+        if job["conclusion"] != "cancelled" or not job["runner_id"]:
+            return False
+        notes = f"repos/{repo}/check-runs/{job['id']}/annotations"
+        return TIMED_OUT in api(notes, "--jq", ".[].message")
+
+    jq = """.jobs[] | {id, name, conclusion, runner_id,
+      passed: [.steps[]? | select(.conclusion == "success") | .name]} | tojson"""
+    out = api(f"repos/{repo}/{path}", "--paginate", "--jq", jq)
+    jobs = [json.loads(line) for line in out.splitlines()]
+    return [j for j in jobs if j["conclusion"] in FAILED or timed_out(j)]
 
 
 def names(jobs: list[Job]) -> str:
-    """Returns the names of the jobs, at most MAX_NAMES and then a count."""
     shown = [j["name"] for j in jobs[:MAX_NAMES]]
     if len(jobs) > MAX_NAMES:
         shown.append(f"and {len(jobs) - MAX_NAMES} more")
-    text = ", ".join(shown)
-    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    return ", ".join(shown)
 
 
-def line(jobs: list[Job]) -> str:
-    """Returns the line that names the failed jobs, or no text."""
-    failed = [j for j in jobs if j["conclusion"] in FAILED]
-    causes = [j for j in failed if j["name"].split(" / ")[-1] not in GATES]
-    failed = causes or failed
-    if not failed:
-        return ""
-    return f"Failed job{'' if len(failed) == 1 else 's'}: {names(failed)}."
+def failed(jobs: list[Job]) -> str:
+    """Returns the line that names the failed jobs. It names a gate only when no other
+    job failed."""
+    jobs = [j for j in jobs if j["name"].split(" / ")[-1] not in GATES] or jobs
+    return f"Failed job{'s'[: len(jobs) > 1]}: {names(jobs)}." if jobs else ""
 
 
 def stopped(jobs: list[Job]) -> str:
     """Returns the line that names the stopped agent jobs, or no text."""
-    parts = []
-    for step, cause in STOPS.items():
-        held = [
-            j
-            for j in jobs
-            if j["conclusion"] in FAILED
-            and any(
-                s["name"] == step and s["conclusion"] == "success" for s in j["steps"]
-            )
-        ]
-        if held:
-            parts.append(f"{cause}: {names(held)}.")
+    parts = [
+        f"Stopped {cause}: {names(held)}."
+        for step, cause in STOPS.items()
+        if (held := [j for j in jobs if step in j["passed"]])
+    ]
     return " ".join([*parts, RERUN]) if parts else ""
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("run")
-    parser.add_argument("--stopped", action="store_true")
-    args = parser.parse_args()
-    repo = os.environ["GITHUB_REPOSITORY"]
-    path = f"repos/{repo}/actions/runs/{args.run}/jobs?filter=latest&per_page=100"
-    jobs = read(gh.api, path)
-    print(stopped(jobs) if args.stopped else line(jobs))
+    path = f"actions/runs/{sys.argv[1]}/jobs?filter=latest&per_page=100"
+    jobs = read(gh.api, os.environ["GITHUB_REPOSITORY"], path)
+    print(stopped(jobs) or failed(jobs))
 
 
 if __name__ == "__main__":

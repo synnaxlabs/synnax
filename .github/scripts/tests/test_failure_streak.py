@@ -14,17 +14,7 @@ from typing import Any
 
 import pytest
 
-from failure_streak import (
-    DIGESTED,
-    PAGE,
-    PAGES,
-    Run,
-    decide,
-    enough,
-    message,
-    parse,
-    post,
-)
+from failure_streak import PAGE, PAGES, Run, decide, enough, failed_line, message, parse
 
 URL = "https://github.com/o/r/actions/runs/9"
 # The start of a window, so the window of a run is its minutes over 360.
@@ -323,114 +313,20 @@ class TestRerun:
         assert message(api, "o/r", attempt("success", 1, n=2)) == passes(1, "run")
 
 
-NIGHTLY = ".github/workflows/nightly.yaml"
-INFRA = "##[error]The job has exceeded the maximum execution time of 1h0m0s"
+class TestFailedLine:
+    """Tests the line that a failure posts after its message."""
 
+    RUN = attempt("failure", 0, n=2)
 
-class PostApi:
-    """Answers the reads of one failed run with no earlier runs. jobs maps the name of
-    each job to its conclusion. A call whose path holds fail fails."""
+    def test_it_names_the_failed_jobs_of_the_attempt(self) -> None:
+        def api(path: str, *_: str) -> str:
+            assert path.startswith("repos/o/r/actions/runs/9/attempts/2/jobs")
+            return json.dumps({"name": "CI / Core", "conclusion": "failure"})
 
-    def __init__(
-        self,
-        jobs: dict[str, str],
-        *,
-        annotation: str = "",
-        log: str = "",
-        fail: str | None = None,
-    ) -> None:
-        self.jobs = jobs
-        self.annotation = annotation
-        self.log = log
-        self.fail = fail
+        assert failed_line(api, "o/r", self.RUN) == "Failed job: CI / Core."
 
-    def __call__(self, *args: str) -> str:
-        path = args[0]
-        if self.fail and self.fail in path:
-            raise subprocess.CalledProcessError(1, path)
-        if "/workflows/42/" in path:
-            return json.dumps({"workflow_runs": []})
-        if "/runs/9/" in path:
-            rows = [
-                {
-                    "id": i + 1,
-                    "name": name,
-                    "conclusion": conclusion,
-                    "runner_id": 1,
-                    "html_url": f"{URL}/job/{i + 1}",
-                    "completed_at": "2026-12-10T01:00:00Z",
-                    "run_attempt": 1,
-                    "steps": [],
-                }
-                for i, (name, conclusion) in enumerate(self.jobs.items())
-            ]
-            return "\n".join(json.dumps(r) for r in rows)
-        return self.annotation if "/annotations" in path else self.log
+    def test_it_is_empty_when_the_jobs_cannot_be_read(self) -> None:
+        def api(*args: str) -> str:
+            raise subprocess.CalledProcessError(1, args)
 
-
-def failed_run(path: str, hours: int = 1) -> dict[str, Any]:
-    return {
-        **attempt("failure", 0),
-        "path": path,
-        "event": "schedule",
-        "status": "completed",
-        "head_sha": "abc",
-        "updated_at": stamp(START + timedelta(hours=hours)),
-        "display_title": "Nightly",
-    }
-
-
-class TestPost:
-    """Tests the text of a failure with its jobs, and what the digest lists."""
-
-    RELAY = ".github/workflows/relay.queue.yaml"
-
-    def text(self, api: PostApi, path: str, hours: int = 1) -> str:
-        return post(api, "o/r", failed_run(path, hours))
-
-    def test_a_failure_names_its_jobs(self) -> None:
-        jobs = dict.fromkeys(["CI / OK", "a", "b", "c", "d"], "failure")
-        assert self.text(PostApi(jobs), self.RELAY) == (
-            f"{FAILED}\nFailed jobs: a, b, c, and 1 more."
-        )
-
-    def test_a_failure_posts_when_its_jobs_cannot_be_read(self) -> None:
-        api = PostApi({"a": "failure"}, fail="/attempts/")
-        assert self.text(api, self.RELAY) == FAILED
-
-    def test_a_pass_names_no_job(self) -> None:
-        api = FakeApi(runs("PF"))
-        run = {**attempt("success", 2), "path": self.RELAY}
-        assert post(api, "o/r", run) == passes(1, "run")
-
-    def test_only_nightly_is_digested(self) -> None:
-        assert {NIGHTLY} == DIGESTED
-
-    def test_a_failed_test_leaves_the_post_to_the_digest(self) -> None:
-        """The digest is quiet on purpose for a known flake and for a failure that it
-        posted before, so the run stays silent too."""
-        log = "FAILED tests/test_a.py::test_b - AssertionError"
-        assert self.text(PostApi({"CI / X": "failure"}, log=log), NIGHTLY) == ""
-
-    def test_an_infra_fault_next_to_a_failure_stays_silent(self) -> None:
-        class Mixed(PostApi):
-            def __call__(self, *args: str) -> str:
-                return INFRA if "/check-runs/1/" in args[0] else super().__call__(*args)
-
-        api = Mixed({"CI / Core": "failure", "CI / X": "failure"})
-        assert self.text(api, NIGHTLY) == ""
-
-    def test_a_failure_with_no_failed_test_leaves_the_post_to_the_digest(self) -> None:
-        assert self.text(PostApi({"CI / Core": "failure"}), NIGHTLY) == ""
-
-    def test_a_run_with_only_timeouts_posts(self) -> None:
-        api = PostApi({"CI / Core": "failure"}, annotation=INFRA)
-        assert self.text(api, NIGHTLY) == f"{FAILED}\nFailed job: CI / Core."
-
-    def test_a_run_too_old_for_a_sweep_posts(self) -> None:
-        api = PostApi({"CI / Core": "failure"})
-        assert self.text(api, NIGHTLY, hours=7) != ""
-
-    def test_a_run_that_cannot_be_read_posts(self) -> None:
-        api = PostApi({"CI / Core": "failure"}, fail="/runs/9/jobs")
-        assert self.text(api, NIGHTLY) == f"{FAILED}\nFailed job: CI / Core."
+        assert failed_line(api, "o/r", self.RUN) == ""

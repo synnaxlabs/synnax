@@ -212,6 +212,8 @@ jobs:
                 else .conclusion end] | @tsv")
           IFS=$'\t' read -r id state <<< "${job%%$'\n'*}"
           if [ "$state" = held ]; then
+            # The last value counts, so a rerun that fails leaves this one.
+            echo "state=failure" >> "$GITHUB_OUTPUT"
             gh api -X POST "repos/$GITHUB_REPOSITORY/actions/jobs/$id/rerun" --silent
             state=posted
           fi

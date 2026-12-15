@@ -18,79 +18,38 @@ import yaml
 from scripts_common import FakeGH
 
 import agent_progress
-from failed_jobs import RERUN, STOPS, line, stopped
+from failed_jobs import RERUN, STOPS
 
 GITHUB = Path(__file__).resolve().parents[2]
-SCRIPT = GITHUB / "scripts" / "failed_jobs.py"
-LIMIT, LOGIN = STOPS
 RUN = "https://github.com/synnaxlabs/synnax/actions/runs/7"
+LIMIT, LOGIN = STOPS
+STOPPED = f"Stopped at a usage limit: Agent. {RERUN}"
+QA = ("agent.console-qa.yaml", "slack", "Post the issue link")
+LINT = ("agent.lint.yaml", "report", "Post the report to Slack")
+TRIAGE = ("nightly.yaml", "triage-report", "Post the triage to Slack")
+HITL = ("test.hitl.yaml", "notify", "Post the failure to Slack")
 
 
 def job(name: str, conclusion: str | None = "failure", *passed: str) -> dict[str, Any]:
     steps = [{"name": s, "conclusion": "success"} for s in passed]
-    return {"name": name, "conclusion": conclusion, "steps": steps}
-
-
-class TestLine:
-    """Tests for the line that names the failed jobs."""
-
-    def test_should_name_one_job(self) -> None:
-        assert line([job("CI / Core"), job("CI / X", "success")]) == (
-            "Failed job: CI / Core."
-        )
-
-    def test_should_name_three_jobs_and_count_the_rest(self) -> None:
-        assert line([job(n) for n in "abc"]) == "Failed jobs: a, b, c."
-        assert line([job(n) for n in "abcde"]) == "Failed jobs: a, b, c, and 2 more."
-
-    def test_should_leave_out_a_job_that_fails_for_another_job(self) -> None:
-        assert line([job("CI / OK"), job("CI / Core", "timed_out")]) == (
-            "Failed job: CI / Core."
-        )
-
-    def test_should_name_an_aggregate_job_that_failed_alone(self) -> None:
-        assert line([job("CI / OK")]) == "Failed job: CI / OK."
-
-    def test_should_say_nothing_with_no_failed_job(self) -> None:
-        assert line([job("a", "cancelled"), job("b", None), job("c", "skipped")]) == ""
-
-    def test_should_escape_the_names(self) -> None:
-        assert line([job("a <b> & c")]) == "Failed job: a &lt;b&gt; &amp; c."
-
-
-class TestStopped:
-    """Tests for the line that names the stopped agent jobs."""
-
-    def test_should_give_the_cause_and_how_to_run_again(self) -> None:
-        jobs = [job("a", "failure", LIMIT), job("b", "failure", LOGIN), job("c")]
-        assert stopped(jobs) == (
-            "Stopped at a usage limit: a. Stopped when Claude rejected the login: b. "
-            + RERUN
-        )
-
-    def test_should_say_nothing_for_other_failures(self) -> None:
-        assert stopped([job("a"), job("b", "success")]) == ""
-
-    def test_should_name_the_steps_of_the_agent_workflow(self) -> None:
-        agent = yaml.safe_load((GITHUB / "workflows/agent.yaml").read_text())
-        steps = {s.get("name") for j in agent["jobs"].values() for s in j["steps"]}
-        assert set(STOPS) <= steps
-        assert set(agent_progress.STOPS) == set(STOPS)
+    return {
+        "id": name,
+        "name": name,
+        "conclusion": conclusion,
+        "runner_id": 1,
+        "steps": steps,
+    }
 
 
 class Harness:
-    """Runs the post step of a workflow with a fake `gh` and a `curl` that keeps the
-    body in a file."""
+    """Runs the script, or the post step of a workflow, with a fake `gh` and `curl`."""
 
     def __init__(self, path: Path) -> None:
         self.gh = FakeGH(path)
-        self.body = path / "body"
-        self.body.touch()
+        self.gh.serve("issue list", [])
         curl = self.gh.bin_dir / "curl"
-        curl.write_text(f'#!/usr/bin/env bash\njq -r .text > "{self.body}"\n')
+        curl.write_text("#!/usr/bin/env bash\njq -r .text\n")
         curl.chmod(0o755)
-        python = self.gh.bin_dir / "python3"
-        python.symlink_to(sys.executable)
         self.env = {
             **os.environ,
             "PATH": f"{self.gh.bin_dir}:{os.environ['PATH']}",
@@ -98,23 +57,30 @@ class Harness:
             "GITHUB_SERVER_URL": "https://github.com",
             "GITHUB_RUN_ID": "7",
             "RUN_URL": RUN,
-            "SLACK_WEBHOOK_URL": "https://slack.test",
         }
 
-    def jobs(self, *jobs: dict[str, Any]) -> None:
-        self.gh.serve("api */runs/7/jobs*", {"jobs": list(jobs)})
+    def annotate(self, name: str, message: str) -> None:
+        self.gh.serve(f"api */check-runs/{name}/annotations", [{"message": message}])
 
-    def post(self, workflow: str, job: str, name: str, **env: str) -> str:
-        text = (GITHUB / "workflows" / workflow).read_text()
-        steps = yaml.safe_load(text)["jobs"][job]["steps"]
-        [step] = [s for s in steps if s.get("name") == name]
-        subprocess.run(
-            ["bash", "-e", "-c", step["run"]],
-            cwd=GITHUB.parent,
-            env={**self.env, **env},
-            check=True,
+    def run(self, *command: str, **env: str) -> str:
+        out = subprocess.check_output(
+            command, cwd=GITHUB.parent, env={**self.env, **env}, text=True
         )
-        return self.body.read_text().rstrip("\n")
+        return out.strip()
+
+    def line(self, *jobs: dict[str, Any]) -> str:
+        self.gh.serve("api */runs/7/jobs*", {"jobs": list(jobs)})
+        return self.run(sys.executable, ".github/scripts/failed_jobs.py", "7")
+
+    def post(
+        self, step: tuple[str, str, str], *jobs: dict[str, Any], **env: str
+    ) -> str:
+        workflow, name, title = step
+        self.gh.serve("api */runs/7/jobs*", *([{"jobs": list(jobs)}] if jobs else []))
+        text = (GITHUB / "workflows" / workflow).read_text()
+        steps = yaml.safe_load(text)["jobs"][name]["steps"]
+        [script] = [s["run"] for s in steps if s.get("name") == title]
+        return self.run("bash", "-e", "-c", script, **env)
 
 
 @pytest.fixture
@@ -122,83 +88,90 @@ def harness(tmp_path: Path) -> Harness:
     return Harness(tmp_path)
 
 
-class TestScript:
-    def test_should_print_the_line_of_the_run(self, harness: Harness) -> None:
-        harness.jobs(job("a", "failure", LIMIT))
+class TestLine:
+    """Tests for the line that the script prints."""
 
-        def run(*args: str) -> str:
-            cmd = [sys.executable, str(SCRIPT), *args, "7"]
-            return subprocess.check_output(cmd, env=harness.env, text=True).strip()
+    @pytest.mark.parametrize(
+        ("jobs", "line"),
+        [
+            ([job("a"), job("b", "success"), job("c", None)], "Failed job: a."),
+            ([job(n) for n in "abc"], "Failed jobs: a, b, c."),
+            ([job(n) for n in "abcde"], "Failed jobs: a, b, c, and 2 more."),
+            ([job("CI / OK"), job("CI / Core")], "Failed job: CI / Core."),
+            ([job("CI / OK")], "Failed job: CI / OK."),
+            ([job("a", "success")], ""),
+            ([job("Agent", "failure", LIMIT), job("b")], STOPPED),
+            (
+                [job("a", "failure", LOGIN)],
+                f"Stopped when Claude rejected the login: a. {RERUN}",
+            ),
+        ],
+    )
+    def test_should_name_the_jobs(
+        self, harness: Harness, jobs: list[dict[str, Any]], line: str
+    ) -> None:
+        assert harness.line(*jobs) == line
 
-        assert run() == "Failed job: a."
-        assert run("--stopped") == f"Stopped at a usage limit: a. {RERUN}"
-
-
-class TestConsoleQA:
-    """Tests for the text of the Console QA post."""
-
-    def post(self, harness: Harness, result: str, *issues: dict[str, str]) -> str:
-        harness.gh.serve("issue list", list(issues))
-        args = ("agent.console-qa.yaml", "slack", "Post the issue link")
-        return harness.post(*args, RESULT=result)
-
-    def test_should_say_that_a_passed_run_filed_no_issue(
+    def test_should_name_a_timeout_and_no_other_cancelled_job(
         self, harness: Harness
     ) -> None:
-        text = self.post(harness, "success")
+        """Should tell a job that timed out, which ends cancelled on a runner, from a
+        job that a person or the relay cancelled."""
+        harness.annotate(
+            "slow", "The job has exceeded the maximum execution time of 1h30m0s"
+        )
+        harness.annotate("stopped", "The operation was canceled.")
+        queued = {**job("queued", "cancelled"), "runner_id": None}
+        jobs = [job("slow", "cancelled"), job("stopped", "cancelled"), queued]
+        assert harness.line(job("CI / OK"), *jobs) == "Failed job: slow."
+
+    def test_should_name_the_steps_of_the_agent_workflow(self) -> None:
+        agent = yaml.safe_load((GITHUB / "workflows/agent.yaml").read_text())
+        steps = {s.get("name") for j in agent["jobs"].values() for s in j["steps"]}
+        assert set(STOPS) <= steps
+        assert agent_progress.STOPS == STOPS
+
+
+class TestPosts:
+    """Tests for the text that each workflow posts."""
+
+    AGENT = job("Agent", "failure", LIMIT)
+
+    def test_should_keep_the_text_of_a_passed_console_qa_run(
+        self, harness: Harness
+    ) -> None:
+        text = harness.post(QA, RESULT="success")
         assert text == f"Console QA: the run filed no issue. <{RUN}|Run>"
 
-    def test_should_link_the_issue_of_a_passed_run(self, harness: Harness) -> None:
+    def test_should_say_that_the_console_qa_run_failed(self, harness: Harness) -> None:
+        text = harness.post(QA, job("Agent"), RESULT="failure")
+        failed = f"Console QA: the run failed. <{RUN}|Run>"
+        assert text == f"{failed}\nFailed job: Agent."
+        harness.gh.fail("api */runs/7/jobs*", "HTTP 404")
+        assert harness.post(QA, RESULT="failure") == failed
+
+    def test_should_link_the_issue_of_a_failed_console_qa_run(
+        self, harness: Harness
+    ) -> None:
         issue = {"title": "QA", "url": "https://issue", "body": RUN}
-        assert self.post(harness, "success", issue) == "Console QA: <https://issue|QA>"
-
-    def test_should_say_that_the_run_failed(self, harness: Harness) -> None:
-        harness.jobs(job("Agent / Run (claude)"), job("Post to Slack", None))
-        assert self.post(harness, "failure") == (
-            f"Console QA: the run failed. <{RUN}|Run>\n"
-            "Failed job: Agent / Run (claude)."
+        harness.gh.serve("issue list", [issue])
+        assert harness.post(QA, self.AGENT, RESULT="failure") == (
+            f"Console QA: the run failed after it filed <https://issue|QA>. <{RUN}|Run>"
+            f"\n{STOPPED}"
         )
 
-    def test_should_name_the_usage_limit_and_the_issue(self, harness: Harness) -> None:
-        harness.jobs(job("Agent / Run (claude)", "failure", LIMIT))
-        issue = {"title": "QA", "url": "https://issue", "body": RUN}
-        assert self.post(harness, "failure", issue) == (
-            f"Console QA: the run failed. <{RUN}|Run>\nIt filed <https://issue|QA>.\n"
-            f"Stopped at a usage limit: Agent / Run (claude). {RERUN}"
+    def test_should_say_what_stopped_the_lint_pass(self, harness: Harness) -> None:
+        text = harness.post(LINT, self.AGENT, RESULT="failure", REPORT="")
+        assert f"The weekly lint pass did not finish (failure). {STOPPED}" in text
+
+    def test_should_say_what_stopped_the_triage(self, harness: Harness) -> None:
+        text = harness.post(TRIAGE, self.AGENT, RESULT="failure", PR_URL="")
+        assert text == (
+            f"*Nightly triage*\nOpened no fix (failure). {STOPPED}\n<{RUN}|Run>"
         )
 
-    def test_should_post_when_the_jobs_cannot_be_read(self, harness: Harness) -> None:
-        assert self.post(harness, "failure") == (
-            f"Console QA: the run failed. <{RUN}|Run>"
-        )
-
-
-class TestLint:
-    def test_should_name_the_usage_limit(self, harness: Harness) -> None:
-        harness.jobs(job("Agent / Run (claude)", "failure", LIMIT))
-        args = ("agent.lint.yaml", "report", "Post the report to Slack")
-        assert harness.post(*args, RESULT="failure", REPORT="") == (
-            "*Weekly lint pass*\nThe weekly lint pass did not finish (failure). "
-            f"Stopped at a usage limit: Agent / Run (claude). {RERUN}\n<{RUN}|Run>"
-        )
-
-
-class TestHITL:
-    """Tests for the text of the HITL post."""
-
-    ARGS = ("test.hitl.yaml", "notify", "Post the failure to Slack")
-
-    def test_should_name_the_failed_job(self, harness: Harness) -> None:
-        harness.jobs(job("Test (synnax-server-1)"), job("Notify Slack", None))
-        assert harness.post(*self.ARGS, HOLDERS="") == (
-            f"HITL tests failed: {RUN}\nFailed job: Test (synnax-server-1)."
-        )
-
-    def test_should_post_when_the_jobs_cannot_be_read(self, harness: Harness) -> None:
-        assert harness.post(*self.ARGS, HOLDERS="") == f"HITL tests failed: {RUN}"
-
-    def test_should_keep_the_text_for_hardware_in_use(self, harness: Harness) -> None:
-        harness.jobs(job("Test (synnax-server-1)"))
-        assert harness.post(*self.ARGS, HOLDERS="x") == (
-            f"HITL tests did not run. The hardware is in use by: x. {RUN}"
-        )
+    def test_should_name_the_failed_job_of_hitl(self, harness: Harness) -> None:
+        text = harness.post(HITL, job("Test"), HOLDERS="")
+        assert text == f"HITL tests failed: {RUN}\nFailed job: Test."
+        harness.gh.fail("api */runs/7/jobs*", "HTTP 404")
+        assert harness.post(HITL, HOLDERS="") == f"HITL tests failed: {RUN}"

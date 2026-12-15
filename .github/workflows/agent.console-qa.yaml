@@ -131,17 +131,11 @@ jobs:
             --state all --limit 10 --json title,url,body \
             --jq "(map(select(.body | contains(\"$RUN_URL\")))[0] // empty)
               | \"<\(.url)|\(.title)>\"")
-          if [ "$RESULT" = success ]; then
-            text="Console QA: ${issue:-the run filed no issue. <$RUN_URL|Run>}"
-          else
-            text="Console QA: the run failed. <$RUN_URL|Run>"
-            if [ -n "$issue" ]; then text+=$'\n'"It filed $issue."; fi
-            jobs=$(python3 .github/scripts/failed_jobs.py --stopped "$GITHUB_RUN_ID") ||
-              jobs=""
-            if [ -z "$jobs" ]; then
-              jobs=$(python3 .github/scripts/failed_jobs.py "$GITHUB_RUN_ID") || jobs=""
-            fi
-            if [ -n "$jobs" ]; then text+=$'\n'"$jobs"; fi
+          text="Console QA: ${issue:-the run filed no issue. <$RUN_URL|Run>}"
+          if [ "$RESULT" != success ]; then
+            jobs=$(python3 .github/scripts/failed_jobs.py "$GITHUB_RUN_ID") || true
+            text="Console QA: the run failed${issue:+ after it filed $issue}."
+            text+=" <$RUN_URL|Run>"$'\n'"$jobs"
           fi
           jq -n --arg text "$text" '{text: $text}' | curl --fail --silent \
             --header "Content-Type: application/json" --data @- "$SLACK_WEBHOOK_URL"
