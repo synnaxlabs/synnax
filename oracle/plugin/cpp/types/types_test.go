@@ -99,13 +99,17 @@ var _ = Describe("C++ Types Plugin", func() {
 				ToNotContain("x::mem::indirect<std::vector<Where>>")
 		})
 
-		It("Should list the values of an enum that drops unknown values", func() {
-			source := `
+		It(
+			"Should list and check the values of an enum that drops unknown values",
+			func() {
+				source := `
 				@cpp output "client/cpp/thing"
 
 				Tag enum {
 					alpha = "alpha"
 					beta  = "beta"
+					delta = "delta"
+					pi    = "pi"
 
 					@unknown drop
 				}
@@ -115,13 +119,22 @@ var _ = Describe("C++ Types Plugin", func() {
 					more Tag[]?
 				}
 			`
-			resp := MustGenerate(source, "thing", loader, cppPlugin)
-			ExpectContent(resp, "thing/types.gen.h").ToContain(
-				"#include <set>",
-				"inline const std::set<std::string> TAG_VALUES = {\n"+
-					"    TAG_ALPHA,\n    TAG_BETA,\n};",
-			)
-		})
+				resp := MustGenerate(source, "thing", loader, cppPlugin)
+				ExpectContent(resp, "thing/types.gen.h").ToContain(
+					"#include <array>",
+					"#include <string_view>",
+					"inline constexpr std::array<std::string_view, 4> TAG_VALUES = {\n"+
+						"    TAG_ALPHA,\n    TAG_BETA,\n    TAG_DELTA,\n    TAG_PI,\n};",
+					"constexpr bool is_tag(const std::string_view v) {\n"+
+						"    switch (v.size()) {\n"+
+						"        case 2:\n            return v == TAG_PI;\n"+
+						"        case 4:\n            return v == TAG_BETA;\n"+
+						"        case 5:\n            return v == TAG_ALPHA || v == TAG_DELTA;\n"+
+						"        default:\n            return false;\n"+
+						"    }\n}",
+				)
+			},
+		)
 
 		It("Should type filter lines to take plain values", func() {
 			AddFilterSchema(loader)

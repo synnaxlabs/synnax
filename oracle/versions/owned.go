@@ -21,7 +21,7 @@ var versionOwnedGo = set.New(
 
 // versionOwned reports whether a domain expression belongs to the version files: the
 // live file must match chain resolution on it exactly. The resource type is version
-// owned because stored ontology keys hold it, a removed enum member because stored data
+// owned because stored resource IDs hold it, a removed enum member because stored data
 // may hold it, and an enum that drops unknown values because its stored codec drops
 // them. Everything else (outputs, language bindings, validation, indexing) is
 // live-owned and authored directly in the live file.

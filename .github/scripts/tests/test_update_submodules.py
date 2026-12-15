@@ -126,20 +126,28 @@ def kill_delete(work: Path, path: str) -> None:
     (directory / "HEAD").unlink()
 
 
-@pytest.fixture
-def work(tmp_path: Path) -> Path:
-    """A clone of a superproject with two submodules, one of which nests a third. The
-    plain submodule's main branch is a commit past the one the superproject records."""
-    leaf = repo(tmp_path / "leaf", "leaf.txt")
-    outer = repo(tmp_path / "outer", "outer.txt")
+@pytest.fixture(scope="module")
+def root(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """A superproject with two submodules, one of which nests a third. The plain
+    submodule's main branch is a commit past the one the superproject records. Tests
+    only read it."""
+    path = tmp_path_factory.mktemp("upstream")
+    leaf = repo(path / "leaf", "leaf.txt")
+    outer = repo(path / "outer", "outer.txt")
     git(outer, "submodule", "add", "-q", str(leaf), "deps/leaf")
     git(outer, "commit", "-q", "-m", "leaf")
-    plain = repo(tmp_path / "plain", "plain.txt")
-    root = repo(tmp_path / "root", "root.txt")
+    plain = repo(path / "plain", "plain.txt")
+    root = repo(path / "root", "root.txt")
     git(root, "submodule", "add", "-q", str(outer), "vendor/outer")
     git(root, "submodule", "add", "-q", str(plain), "vendor/plain")
     git(root, "commit", "-q", "-m", "submodules")
     commit(plain, "later.txt")
+    return root
+
+
+@pytest.fixture
+def work(tmp_path: Path, root: Path) -> Path:
+    """A clone of the superproject, with its submodules checked out by the script."""
     git(tmp_path, "clone", "-q", str(root), "work")
     work = tmp_path / "work"
     assert run(work).returncode == 0

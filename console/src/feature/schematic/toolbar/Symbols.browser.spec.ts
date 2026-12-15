@@ -178,6 +178,20 @@ describe("Schematic toolbar Symbols", () => {
     });
   });
 
+  it("adds an instrument bubble with its tag inside it", async () => {
+    const { key } = await renderSymbolsToolbar();
+    fireEvent.click(await screen.findByText("Sensors"));
+    fireEvent.click(await screen.findByText("Field bubble"));
+    await waitFor(async () => {
+      const retrieved = await client.schematics.retrieve(key);
+      expect(retrieved.nodes).toHaveLength(1);
+      expect(retrieved.nodes[0].config).toMatchObject({
+        spec: { type: "builtin", name: "instrument_bubble" },
+        label: { label: "PT 101", orientation: "center" },
+      });
+    });
+  });
+
   it("lists remote symbols for a remote group and adds them as symbol nodes", async () => {
     const name = uniqueName("custom_sym");
     const { grp, symbols } = await createRemoteSymbolGroup([name]);

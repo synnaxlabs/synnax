@@ -312,6 +312,13 @@ func finishIntents(fs xfs.FS, keys []ChannelKey) error {
 	return fs.SyncDir("")
 }
 
+// HoldsChannels reports whether the database in fs has the directory of a channel, also
+// an empty one. No DB may be open on fs.
+func HoldsChannels(fs xfs.FS) (bool, error) {
+	keys, err := channelKeys(fs)
+	return len(keys) > 0, err
+}
+
 // channelKeys returns the keys of the channel directories in fs. It skips the
 // directories of deleted channels and every other entry.
 func channelKeys(fs xfs.FS) ([]ChannelKey, error) {

@@ -36,7 +36,8 @@ var _ = Describe("Arc list check", func() {
 		keys := storeArcs(ctx, n, []string{
 			"func pass() {v f32} f32 { return v }\nlc_in -> pass() -> lc_out",
 		}, nil)
-		MustOpenContext(layer.Open(ctx, n))
+		l := MustOpenContext(layer.Open(ctx, n))
+		StartRun(l.Arc.Run)
 		Eventually(func(g Gomega) {
 			var a arc.Arc
 			g.Expect(gorp.NewRetrieve[arc.Key, arc.Arc]().

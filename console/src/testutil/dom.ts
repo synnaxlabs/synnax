@@ -10,7 +10,7 @@
 import type { xy } from "@synnaxlabs/x";
 import { assertDefined } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeEach, onTestFinished } from "vitest";
+import { afterEach, beforeEach, expect, onTestFinished } from "vitest";
 
 /**
  * Adds the #root element index.html carries and the notification feed portals into,
@@ -23,6 +23,19 @@ export const installPortalRoot = (): void => {
     document.body.appendChild(root);
   });
   afterEach(() => document.getElementById("root")?.remove());
+};
+
+/**
+ * Waits until the page lists count options. A list of other tests' records renders many
+ * options while a search runs, and the accessible role query reads the computed style
+ * of each one on every DOM change, which can use most of the wait. So the wait counts
+ * by role alone, and the accessible query runs once on the result.
+ */
+export const awaitOptionCount = async (count: number): Promise<void> => {
+  await waitFor(() =>
+    expect(screen.getAllByRole("option", { hidden: true })).toHaveLength(count),
+  );
+  expect(screen.getAllByRole("option")).toHaveLength(count);
 };
 
 /**

@@ -287,7 +287,7 @@ var _ = Describe("Timed iteration", func() {
 					readTimed(ctx, data, cfg)
 					all := stamps[0].Range(stamps[len(stamps)-1] + 1)
 					for _, db := range []*unary.DB{other, indexDB} {
-						del, release := MustSucceed2(db.OpenDelete(all))
+						del, release := MustSucceed2(db.OpenDelete(ctx, all))
 						MustSucceed(del(ctx))
 						release()
 					}
