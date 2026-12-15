@@ -647,9 +647,6 @@ export default class Synnax extends framer.Client {
       setGroup: {
         channel: (keys, to) => this.channels.setGroupRequest(keys.map(Number), to),
         color: (keys, to) => this.colors.setGroupRequest(keys, to),
-        device: () => {
-          throw new Error("a legacy device cannot move");
-        },
         ethercat_master: (keys, to) => this.ethercat.masters.setGroupRequest(keys, to),
         http_server: (keys, to) => this.http.servers.setGroupRequest(keys, to),
         kafka_cluster: (keys, to) => this.kafka.clusters.setGroupRequest(keys, to),
