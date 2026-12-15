@@ -9,6 +9,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <limits>
 #include <mutex>
 #include <sstream>
 #include <string>
@@ -33,6 +34,7 @@
 #include "core/pkg/transport/grpc/auth/auth.grpc.pb.h"
 #include "core/pkg/transport/grpc/channel/channel.grpc.pb.h"
 #include "core/pkg/transport/grpc/channel/channel.pb.h"
+#include "core/pkg/transport/grpc/connectivity/connectivity.grpc.pb.h"
 
 /// @brief loads a JSON string into a fresh Config via override.
 synnax::Config load(const std::string &json) {
@@ -294,18 +296,30 @@ TEST(SynnaxConnectivity, ProbeFailsAgainstUnreachableCore) {
 }
 
 namespace {
-/// @brief opens a session for every login.
-class SessionCreateService final
-    : public grpc::auth::AuthSessionCreateService::Service {
+/// @brief answers each check with the channel retrieve as the only replayable route.
+class CheckService final : public grpc::connectivity::ConnectivityService::Service {
 public:
-    std::atomic<std::uint32_t> logins = 0;
+    grpc::Status Exec(
+        grpc::ServerContext *,
+        const grpc::connectivity::CheckRequest *,
+        grpc::connectivity::CheckResponse *res
+    ) override {
+        res->set_node_version(synnax::version::get());
+        res->set_node_time(x::telem::Timestamp::now().nanoseconds());
+        res->set_replayable_hash("hash");
+        res->add_replayable_routes()->set_path("/channel/retrieve");
+        return grpc::Status::OK;
+    }
+};
 
+/// @brief opens a session for every login.
+class LoginService final : public grpc::auth::AuthSessionCreateService::Service {
+public:
     grpc::Status Exec(
         grpc::ServerContext *,
         const grpc::auth::SessionCreateRequest *,
         grpc::auth::SessionCreateResponse *res
     ) override {
-        ++this->logins;
         res->set_token("token");
         res->mutable_session()->set_key("3f3a1b0e-7c2e-4a8f-9d6b-2a1c5e8f0b41");
         res->mutable_session()->set_credential("8c1d2e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f");
@@ -313,49 +327,63 @@ public:
     }
 };
 
-/// @brief rejects the token of every request.
-class RejectTokenService final : public grpc::channel::ChannelRetrieveService::Service {
+/// @brief fails every request as a Core that the client cannot reach.
+class UnavailableService final : public grpc::channel::ChannelRetrieveService::Service {
 public:
+    std::atomic<std::uint32_t> requests = 0;
+
     grpc::Status Exec(
         grpc::ServerContext *,
         const grpc::channel::RetrieveRequest *,
         api::channel::pb::RetrieveResponse *
     ) override {
-        return {
-            grpc::StatusCode::UNAUTHENTICATED,
-            synnax::auth::ERR_INVALID_TOKEN.type() + "---invalid token"
-        };
+        ++this->requests;
+        return {grpc::StatusCode::UNAVAILABLE, "unavailable"};
     }
 };
 
-/// @brief retrieves a channel with max_retries from a Core that rejects every token.
-/// @returns the number of logins.
-std::uint32_t logins_with(const std::uint32_t max_retries) {
-    SessionCreateService sessions;
-    RejectTokenService channels;
+/// @brief retrieves a channel with cfg from a Core that fails each retrieve as
+/// unreachable.
+/// @returns the number of times the client sent the retrieve.
+std::uint32_t sends_with(synnax::Config cfg) {
+    CheckService checks;
+    LoginService logins;
+    UnavailableService channels;
     int port = 0;
     grpc::ServerBuilder builder;
     builder.AddListeningPort("127.0.0.1:0", grpc::InsecureServerCredentials(), &port);
-    builder.RegisterService(&sessions);
+    builder.RegisterService(&checks);
+    builder.RegisterService(&logins);
     builder.RegisterService(&channels);
     const auto server = builder.BuildAndStart();
-    synnax::Config cfg;
     cfg.host = "127.0.0.1";
     cfg.port = static_cast<std::uint16_t>(port);
     cfg.secure = false;
-    cfg.max_retries = max_retries;
     const synnax::Synnax client(cfg);
     const auto err = client.channels.retrieve("pressure").second;
-    EXPECT_TRUE(err.matches(synnax::auth::ERR_INVALID_TOKEN)) << err;
-    return sessions.logins;
+    EXPECT_TRUE(err.matches(freighter::UNREACHABLE)) << err;
+    return channels.requests;
 }
 }
 
-/// @brief it should log in again at most max_retries times after the first login.
-TEST(SynnaxAuth, MaxRetriesBoundsLogins) {
-    EXPECT_EQ(logins_with(0), 1);
-    EXPECT_EQ(logins_with(1), 2);
-    EXPECT_EQ(logins_with(5), 6);
+/// @brief it should send a request that cannot reach the Core again max_retries times.
+TEST(SynnaxReplay, MaxRetriesSetsResends) {
+    EXPECT_EQ(sends_with({.max_retries = 0}), 1);
+    EXPECT_EQ(sends_with({.max_retries = 1}), 2);
+}
+
+/// @brief it should send a request again three times by default.
+TEST(SynnaxReplay, DefaultResends) {
+    EXPECT_EQ(sends_with({}), 4);
+}
+
+/// @brief it should keep the largest max_retries as a limit that the breaker can hold.
+TEST(SynnaxReplay, LargestMaxRetries) {
+    constexpr auto largest = std::numeric_limits<std::uint32_t>::max();
+    EXPECT_EQ(
+        synnax::replay_breaker(largest).max_retries,
+        std::numeric_limits<int>::max()
+    );
 }
 
 namespace {

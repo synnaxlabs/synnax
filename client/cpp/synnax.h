@@ -9,7 +9,10 @@
 
 #pragma once
 
+#include <algorithm>
 #include <chrono>
+#include <cstdint>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <string>
@@ -110,9 +113,9 @@ struct Config {
     std::string ca_cert;
     /// @brief sets the clock skew threshold at which a warning will be logged.
     x::telem::TimeSpan clock_skew_threshold = x::telem::SECOND * 1;
-    /// @brief sets the maximum number of login retries before giving up. A request logs
-    /// in again when the Core rejects its token as invalid or expired. A login that
-    /// fails, such as when the Core is down, is not retried.
+    /// @brief the most times to retry a request that fails to reach the Core. The
+    /// client retries only a request that the Core lists as safe to send again, so it
+    /// retries no request before the Core first answers a check.
     std::uint32_t max_retries = 3;
     /// @brief an API key to log in with. When set, the username and password are
     /// ignored.
@@ -216,15 +219,19 @@ namespace details {
 std::shared_ptr<freighter::grpc::Pool> new_pool(Config cfg);
 }
 
-/// @brief the backoff of a request that the Core may have received and can safely
-/// replay.
-inline const x::breaker::Config REPLAY_BREAKER{
-    .name = "synnax.replay",
-    .base_interval = 100 * x::telem::MILLISECOND,
-    .max_retries = 3,
-    .scale = 2,
-    .max_interval = x::telem::SECOND,
-};
+/// @brief returns the backoff of a request that the Core may have received and can
+/// safely replay, with at most max_retries replays.
+inline x::breaker::Config replay_breaker(const std::uint32_t max_retries) {
+    // A larger value would wrap to a negative count.
+    constexpr std::uint32_t largest = std::numeric_limits<int>::max();
+    return {
+        .name = "synnax.replay",
+        .base_interval = 100 * x::telem::MILLISECOND,
+        .max_retries = static_cast<int>(std::min(max_retries, largest)),
+        .scale = 2,
+        .max_interval = x::telem::SECOND,
+    };
+}
 
 /// @brief Client to perform operations against a Synnax Core.
 class Synnax {
@@ -300,7 +307,7 @@ public:
             this->t.use(
                 std::make_shared<connection::ReplayMiddleware>(
                     r,
-                    REPLAY_BREAKER,
+                    replay_breaker(cfg.max_retries),
                     [](const x::telem::TimeSpan span) {
                         std::this_thread::sleep_for(
                             std::chrono::nanoseconds(span.nanoseconds())
@@ -316,8 +323,7 @@ public:
                 std::move(this->t.auth_session_create),
                 std::move(this->t.auth_session_delete),
                 cfg.api_key.empty() ? auth::password_proof(cfg.username, cfg.password)
-                                    : auth::api_key_proof(cfg.api_key),
-                cfg.max_retries
+                                    : auth::api_key_proof(cfg.api_key)
             );
             this->t.use(mw);
             return mw;
