@@ -170,7 +170,9 @@ const Search = (): ReactElement => {
         </Button.Button>
       </Flex.Box>
       {invalid && <Input.HelpText variant="error">Invalid regex</Input.HelpText>}
-      {reading && <Input.HelpText>Reading stored lines</Input.HelpText>}
+      {reading && status !== "none" && (
+        <Input.HelpText>Reading stored lines</Input.HelpText>
+      )}
       {status === "none" && <Input.HelpText>No more matches</Input.HelpText>}
       {searchedTo !== "" && (
         <Text.Text level="small" color={9}>

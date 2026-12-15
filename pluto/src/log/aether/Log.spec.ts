@@ -1267,11 +1267,18 @@ describe("log/aether/Log", () => {
       }));
       source.setEntries([...older, ...held.slice(0, 50)]);
       source.exhausted = true;
+      source.live = false;
+      const calls = source.loadNewerCalls;
       source.notify();
       leaf.render();
       expect(leaf.state.jumpStatus).toBe("none");
-      expect(rowEntries(leaf)).toContain(1_049);
       expect(rowEntries(leaf)).not.toContain(0);
+      expect(source.loadNewerCalls).toBeGreaterThan(calls);
+      // The newer reads bring back the line the jump left from.
+      source.setEntries(held);
+      source.notify();
+      leaf.render();
+      expect(rowEntries(leaf)).toContain(999);
     });
 
     it("should end a jump that reads when the user scrolls", () => {
@@ -3143,11 +3150,22 @@ describe("log/aether/Log", () => {
       expect(selection(leaf)).toEqual([-1, -1]);
     });
 
-    it("should start no drag from a click that clears its line", () => {
+    it("should drag from a click that clears its line", () => {
       const { leaf, at } = open(6, { selectionStart: 2, selectionEnd: 2 });
       leaf.press(at(2), false);
-      leaf.drag(at(4));
       expect(selection(leaf)).toEqual([-1, -1]);
+      leaf.drag(at(4));
+      expect(selection(leaf)).toEqual([2, 4]);
+    });
+
+    it("should select characters of the line a clearing click drags across", () => {
+      const { leaf, at } = open(6, { selectionStart: 2, selectionEnd: 2 });
+      leaf.press(at(2), false);
+      // Three characters right of the press, at eight pixels a character.
+      leaf.drag({ ...at(2), x: at(2).x + 24 });
+      const { selectionStartChar, selectionEndChar } = leaf.state;
+      expect(selection(leaf)).toEqual([2, 2]);
+      expect(selectionEndChar).toBeGreaterThan(selectionStartChar);
     });
 
     it("should move the end of a shift-click selection with the drag", () => {
