@@ -115,7 +115,7 @@ func (b Bounds) orDefault() Bounds {
 // validate returns an error that wraps validate.ErrValidation when a field of c is not
 // set.
 func (c Config) validate() error {
-	v := validate.New("state.Config")
+	v := validate.New()
 	v.Ternary("versions", !c.Versions.Contains(c.Version), "must hold version")
 	v.NotNil("append", c.Append)
 	v.NotNil("executor", c.Executor)
