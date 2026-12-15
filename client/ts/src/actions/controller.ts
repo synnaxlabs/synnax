@@ -26,11 +26,14 @@ import type { z } from "zod";
 import type { DispatchPayload } from "@/actions/actions";
 import type { batch } from "@/batch";
 import {
+  AccessDeniedError,
   AuthError,
   InternalError,
   isConnectionError,
   NotCachedError,
   NotFoundError,
+  QueryError,
+  ValidationError,
 } from "@/errors";
 import { query } from "@/query";
 
@@ -419,9 +422,34 @@ interface Batch<State, Action> {
   members: Array<Member<State, Action>>;
 }
 
+/** One edit of a batch that the Core refused, sent again alone. */
+interface Split<State, Action> extends Batch<State, Action> {
+  /** The error that the Core refused the batch with. */
+  refusal: Error;
+}
+
 interface Queue<State, Action> {
+  /** The edits of a refused batch, each sent alone, in order, before next. */
+  split: Array<Split<State, Action>>;
+  /** The batch that takes new edits. */
   next: Batch<State, Action> | null;
 }
+
+/** Takes the batch that sends next out of the queue: a split one first, then next. */
+const take = <S, A>(queue: Queue<S, A>): Batch<S, A> | null => {
+  const split = queue.split.shift();
+  if (split != null) return split;
+  const { next } = queue;
+  queue.next = null;
+  return next;
+};
+
+// The Core raises these errors inside the one transaction of a dispatch route, so it
+// stored none of a dispatch that fails with one, and its edits are safe to send again.
+const refused = (error: Error): boolean =>
+  ValidationError.matches(error) ||
+  QueryError.matches(error) ||
+  AccessDeniedError.matches(error);
 
 /** A dispatch queue that a create holds, so that dispatches to its key wait. */
 interface Held<Key, State, Action> {
@@ -493,7 +521,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
   private tick = 0;
   // The Core applies dispatches in arrival order, so each document has at most one send
   // in flight. A key is present while its send or create is in flight, and holds the
-  // batch queued behind it.
+  // batches queued behind it.
   private readonly queues = new Map<Key, Queue<State, Action>>();
   // Documents with a fetch in flight, each with whether a frame or a write for it came
   // during the fetch.
@@ -617,8 +645,10 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
    * the cached doc until their echo arrives. Unlike dispatch, it sends when the doc is
    * not cached and records no undo entry. When nothing is in flight for the document,
    * the actions go out at once. Otherwise they join the batch that goes out as one
-   * dispatch when the in-flight send settles. When the send resolves, the cached doc
-   * also holds the actions that the Core added. Sends nothing for no actions.
+   * dispatch when the in-flight send settles. When the Core refuses a batch, each of
+   * its edits goes out again alone, so the edits of a batch land or fail one by one. A
+   * transaction keeps its edits together. When the send resolves, the cached doc also
+   * holds the actions that the Core added. Sends nothing for no actions.
    * @throws {Error} if the cached doc cannot hold an action, before any send.
    * @throws {Error} if the send fails, after the actions roll back.
    */
@@ -635,7 +665,9 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
       };
     };
     const first = made();
-    await this.enqueue(key, (queue, result) => this.join(key, queue, first, result));
+    await this.enqueue(key, (queue, result) =>
+      this.join(key, this.nextBatch(queue), first, result),
+    );
   }
 
   /**
@@ -653,7 +685,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     let queue = this.queues.get(key);
     const inFlight = queue != null;
     if (queue == null) {
-      queue = { next: null };
+      queue = { split: [], next: null };
       this.queues.set(key, queue);
     }
     const result = Promise.withResolvers<string | null>();
@@ -667,14 +699,13 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     return queue.next;
   }
 
-  /** Adds the edit to the batch that sends next and applies it to the cached doc. */
+  /** Adds the edit to the batch and applies it to the cached doc. */
   private join(
     key: Key,
-    queue: Queue<State, Action>,
+    batch: Batch<State, Action>,
     { edit, doc }: Made<State, Action>,
     result: PromiseWithResolvers<string | null>,
   ): void {
-    const batch = this.nextBatch(queue);
     batch.members.push({ edit, result });
     batch.entry.actions.push(...edit.actions);
     if (doc != null) this.track(key, doc.current, batch.entry, doc.next);
@@ -709,10 +740,8 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
   }
 
   private async drain(key: Key, queue: Queue<State, Action>): Promise<void> {
-    while (queue.next != null) {
-      const batch = queue.next;
-      queue.next = null;
-      const { entry } = batch;
+    for (let batch = take(queue); batch != null; batch = take(queue)) {
+      const { entry, members } = batch;
       try {
         let sent: string | null = null;
         // A remake after a failed send can leave a batch with nothing to send.
@@ -725,47 +754,78 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
           this.accept(key, entry.dispatchKey, added);
           sent = entry.dispatchKey;
         }
-        batch.members.forEach(({ result }) => result.resolve(sent));
+        members.forEach(({ result }) => result.resolve(sent));
       } catch (e) {
-        this.fail(key, batch, queue);
-        const error = errors.fromUnknown(e);
-        batch.members.forEach(({ result }) => result.reject(error));
+        this.fail(key, batch, queue, errors.fromUnknown(e));
       }
     }
     this.queues.delete(key);
   }
 
-  // Rolls back a failed batch. Rollbacks restore what came before their edit, so they
-  // run newest first, the queued batch's before the failed one's. The queued batch has
-  // not been sent, so its edits are then made again on the doc without the failed one.
-  // An edit that cannot be made again rejects its caller and leaves the batch.
+  // Rolls back a failed batch and the batches queued behind it, newest first, as each
+  // rollback restores what came before its edit. The Core stored none of a refused
+  // batch, so each of its edits is made again into a split batch of its own, to fail
+  // only for itself. The edits of any other failed batch reject with the error. The
+  // queued edits are then made again after those, each into the queue it came from.
   private fail(
     key: Key,
     failed: Batch<State, Action>,
     queue: Queue<State, Action>,
+    error: Error,
   ): void {
-    const queued = queue.next;
-    if (queued != null) revert(queued);
+    const { split, next } = queue;
+    queue.split = [];
+    queue.next = null;
+    if (next != null) revert(next);
+    split.toReversed().forEach(revert);
     revert(failed);
-    if (queued == null) {
-      this.discard(key, failed.entry.dispatchKey);
+    this.discard(
+      key,
+      failed.entry.dispatchKey,
+      ...split.map(({ entry }) => entry.dispatchKey),
+      ...(next == null ? [] : [next.entry.dispatchKey]),
+    );
+    if (failed.members.length > 1 && refused(error))
+      failed.members.forEach((m) => this.remake(key, queue, m, error));
+    else failed.members.forEach(({ result }) => result.reject(error));
+    for (const { members, refusal } of split)
+      members.forEach((m) => this.remake(key, queue, m, refusal));
+    next?.members.forEach((m) => this.remake(key, queue, m));
+  }
+
+  // Makes a queued edit again on the cached doc. With a refusal, the edit goes into a
+  // split batch of its own, and rejects with the refusal when nothing is left to make,
+  // as it did not land. Without one, it joins next, and resolves when nothing is left
+  // to make. An edit that cannot be made again rejects its caller.
+  private remake(
+    key: Key,
+    queue: Queue<State, Action>,
+    { edit, result }: Member<State, Action>,
+    refusal?: Error,
+  ): void {
+    let made: Made<State, Action> | null;
+    try {
+      made = edit.remake();
+    } catch (e) {
+      result.reject(errors.fromUnknown(e));
       return;
     }
-    this.discard(key, failed.entry.dispatchKey, queued.entry.dispatchKey);
-    const { members } = queued;
-    queued.members = [];
-    queued.entry.actions = [];
-    for (const { edit, result } of members) {
-      let made: Made<State, Action> | null;
-      try {
-        made = edit.remake();
-      } catch (e) {
-        result.reject(errors.fromUnknown(e));
-        continue;
-      }
-      if (made == null) result.resolve(null);
-      else this.join(key, queue, made, result);
+    if (made == null) {
+      if (refusal == null) result.resolve(null);
+      else result.reject(refusal);
+      return;
     }
+    if (refusal == null) {
+      this.join(key, this.nextBatch(queue), made, result);
+      return;
+    }
+    const split: Split<State, Action> = {
+      entry: this.createPending(id.create()),
+      members: [],
+      refusal,
+    };
+    queue.split.push(split);
+    this.join(key, split, made, result);
   }
 
   private updateUndo(
@@ -1110,7 +1170,9 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     // A no-op has nothing for the server. The stack mutation still runs so undo/redo
     // consume their entry instead of pinning it.
     if (made.doc.next === made.doc.current) return true;
-    await this.enqueue(key, (queue, result) => this.join(key, queue, made, result));
+    await this.enqueue(key, (queue, result) =>
+      this.join(key, this.nextBatch(queue), made, result),
+    );
     return true;
   }
 
@@ -1233,7 +1295,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     return [...new Set(keys)]
       .filter((key) => !this.queues.has(key))
       .map((key) => {
-        const queue: Queue<State, Action> = { next: null };
+        const queue: Queue<State, Action> = { split: [], next: null };
         this.queues.set(key, queue);
         return { key, queue };
       });
