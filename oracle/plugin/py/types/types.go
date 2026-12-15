@@ -419,10 +419,11 @@ func processEnum(typ resolution.Type, data *templateData) enumData {
 
 // typeDefRefsSameNamespaceType reports whether a type alias's target references a
 // type declared in the same namespace (and therefore the same generated file).
-// Array and map wrappers are followed to their element/value types. Only these
-// aliases carry a same-file forward-reference hazard: an eagerly-evaluated
-// list[...] / dict[...] assignment names a class that may be defined later in the
-// file. References to primitives or to imported (cross-namespace) types are safe.
+// Array and map wrappers and the type arguments of a reference are followed. Only
+// these aliases carry a same-file forward-reference hazard: an eagerly-evaluated
+// list[...] / dict[...] / Base[...] assignment names a class that may be defined
+// later in the file. References to primitives or to imported (cross-namespace) types
+// are safe.
 func typeDefRefsSameNamespaceType(td resolution.Type, table *resolution.Table) bool {
 	var refs func(ref resolution.TypeRef) bool
 	refs = func(ref resolution.TypeRef) bool {
@@ -436,7 +437,10 @@ func typeDefRefsSameNamespaceType(td resolution.Type, table *resolution.Table) b
 		if !ok {
 			resolved, ok = table.Lookup(td.Namespace, ref.Name)
 		}
-		return ok && outputOf(resolved, table) == outputOf(td, table)
+		if ok && outputOf(resolved, table) == outputOf(td, table) {
+			return true
+		}
+		return slices.ContainsFunc(ref.TypeArgs, refs)
 	}
 	switch form := td.Form.(type) {
 	case resolution.AliasForm:
@@ -472,6 +476,9 @@ func structHasForwardRef(
 		resolved, ok := table.Get(ref.Name)
 		if !ok {
 			resolved, ok = table.Lookup(typ.Namespace, ref.Name)
+		}
+		if slices.ContainsFunc(ref.TypeArgs, refs) {
+			return true
 		}
 		if !ok || outputOf(resolved, table) != outputOf(typ, table) {
 			return false

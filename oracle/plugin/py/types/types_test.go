@@ -3305,6 +3305,34 @@ ChannelKey channel.Key
 					).
 					ToNotContain("TypeAlias = Any")
 			})
+			It(
+				"Should emit a distinct type after a same-file type argument of its base",
+				func() {
+					loader.Add("schemas/other", `
+@py output "client/py/synnax/other"
+
+Point struct<T> {
+    x T
+}
+`)
+					source := `
+import "schemas/other"
+
+@py output "client/py/synnax/pos"
+
+Position other.Point<Kind>
+
+Kind enum {
+    a = "a"
+    b = "b"
+}
+`
+					resp := MustGenerate(source, "pos", loader, typesPlugin)
+					ExpectContent(resp, "pos/types_gen.py").
+						ToContain("Position: TypeAlias = other.Point[Kind]\n").
+						ToPreserveOrder("Kind = ", "Position: TypeAlias")
+				},
+			)
 		})
 
 		Context("generic alias with nil type argument", func() {
