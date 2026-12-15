@@ -51,7 +51,7 @@ var _ = Describe("Builtins", func() {
 		names := lo.Map(symbol.Builtins(), func(b symbol.Builtin, _ int) string {
 			return b.Name
 		})
-		Expect(names).To(HaveLen(287))
+		Expect(names).To(HaveLen(291))
 		Expect(lo.Uniq(names)).To(HaveLen(len(names)))
 	})
 
@@ -384,6 +384,28 @@ var _ = Describe("Builtins", func() {
 			"circuit_breaker_drawout",
 			shipped{enumeration.SwitchKey, "Turn off", "Turn on"},
 		),
+	)
+
+	DescribeTable(
+		"Should start and stop each agitator and mixer as a pump does",
+		func(name string) {
+			b := builtin(name)
+			Expect(b.States).To(HaveLen(1))
+			Expect(enumerationOf(b.States[0])).
+				To(HaveValue(Equal(enumeration.PumpKey)))
+			Expect(commandNames(b)).To(Equal([]string{"Stop", "Start"}))
+		},
+		Entry("pitched blade turbine", "agitator"),
+		Entry("propeller", "propeller_agitator"),
+		Entry("flat blade turbine", "flat_blade_agitator"),
+		Entry("paddle", "paddle_agitator"),
+		Entry("gate", "cross_beam_agitator"),
+		Entry("anchor", "anchor_agitator"),
+		Entry("helical ribbon", "helical_agitator"),
+		Entry("sawtooth disperser", "sawtooth_disperser"),
+		Entry("two impellers", "two_impeller_agitator"),
+		Entry("side entry", "side_entry_agitator"),
+		Entry("inline rotor stator", "rotary_mixer"),
 	)
 
 	It("Should give a static picture no state or command", func() {

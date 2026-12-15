@@ -9,6 +9,7 @@
 
 import { NotFoundError, schematic } from "@synnaxlabs/client";
 
+import { Agitators } from "@/schematic/node/agitators";
 import type { Custom } from "@/schematic/node/common/custom";
 import { Controls } from "@/schematic/node/controls";
 import { Cryogenics } from "@/schematic/node/cryogenics";
@@ -28,6 +29,7 @@ import { Vessels } from "@/schematic/node/vessels";
 /** BUILTINS maps the name of each built-in symbol to its spec. */
 export const BUILTINS: ReadonlyMap<string, schematic.symbol.Spec> = new Map(
   Object.entries({
+    ...Agitators.BUILTINS,
     ...Controls.BUILTINS,
     ...Cryogenics.BUILTINS,
     ...Exchangers.BUILTINS,
@@ -72,12 +74,13 @@ export const PARTS: ReadonlyMap<string, (tube: number) => schematic.symbol.Spec>
 
 /**
  * FRAMED maps the name of each built-in that draws inside a box of a fixed size to how
- * it draws: each valve, pump, and flowmeter, which draws for the width of its pipe,
- * and the thruster, the heat exchangers, and the light, whose redrawn drawings differ
- * from the boxes they had.
+ * it draws: each valve, pump, flowmeter, and agitator, which draws for the width of its
+ * pipe, and the thruster, the heat exchangers, and the light, whose redrawn drawings
+ * differ from the boxes they had.
  */
 export const FRAMED: ReadonlyMap<string, Custom.Sized> = new Map(
   Object.entries({
+    ...Agitators.SIZED,
     ...Controls.SIZED,
     ...Exchangers.SIZED,
     ...Flowmeters.SIZED,
@@ -97,11 +100,21 @@ export const frameOf = (name: string): Custom.Frame | undefined =>
 
 /**
  * fixedEnds returns whether the drawing of the built-in symbol with the given name sets
- * its ends: a line part draws its own, an olet or block tee draws a body in their
- * place, and a plate exchanger flanges its own ports.
+ * its ends: a line part draws its own, an agitator draws the flange it stands on, an
+ * olet or block tee draws a body in their place, and a plate exchanger flanges its
+ * own ports.
  */
 export const fixedEnds = (name: string): boolean =>
-  PARTS.has(name) || Vessels.TEE_BODIES.has(name) || Exchangers.FIXED_ENDS.has(name);
+  PARTS.has(name) ||
+  Agitators.MOUNTED.has(name) ||
+  Vessels.TEE_BODIES.has(name) ||
+  Exchangers.FIXED_ENDS.has(name);
+
+/**
+ * mounted returns whether the built-in symbol with the given name stands on a vessel's
+ * nozzle, as an agitator does. Its one handle joins the nozzle through a short pipe.
+ */
+export const mounted = (name: string): boolean => Agitators.MOUNTED.has(name);
 
 /**
  * flangeFaced returns whether the ends of the built-in symbol with the given name are
@@ -152,6 +165,7 @@ export interface Names {
 /** NAMES maps the name of each built-in symbol to its names. */
 export const NAMES: ReadonlyMap<string, Names> = new Map(
   Object.entries({
+    ...Agitators.NAMES,
     ...Controls.NAMES,
     ...Cryogenics.NAMES,
     ...Exchangers.NAMES,

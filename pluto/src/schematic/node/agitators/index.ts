@@ -7,13 +7,4 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { schematic } from "@synnaxlabs/client";
-
-import { Custom } from "@/schematic/node/common/custom";
-import svg from "@/schematic/node/process/FlatBladeAgitator.svg?raw";
-
-export const SYMBOL: schematic.symbol.Spec = Custom.createBuiltin({
-  family: "pump",
-  svg,
-  handles: [{ key: "4", position: { x: 0.51, y: 0.02 }, orientation: "top" }],
-});
+export * as Agitators from "@/schematic/node/agitators/external";

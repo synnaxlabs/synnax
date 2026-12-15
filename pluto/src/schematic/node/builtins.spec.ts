@@ -552,9 +552,17 @@ describe("Schematic.Node.BUILTINS", () => {
         ]);
       });
 
-      it("should mute a stopped agitator, which shares the pump's states", async () => {
-        const { paints, gray } = await paintsOf("agitator", 0, RED);
-        expect(paints).toEqual([{ stroke: gray }]);
+      it("should leave a stopped agitator's impeller still in its gray, with its flange in its color", async () => {
+        const { paints } = await paintsOf("agitator", 0, RED);
+        expect(paints).toEqual([{ selectors: [SOLID], fill: RED }]);
+      });
+
+      it("should light a running agitator's impeller in the brightest ink", async () => {
+        const { paints } = await paintsOf("agitator", 1, RED);
+        expect(paints).toEqual([
+          { selectors: [SOLID], fill: RED },
+          { selectors: [".pluto-agitator__impeller"], fill: KEY },
+        ]);
       });
     });
 

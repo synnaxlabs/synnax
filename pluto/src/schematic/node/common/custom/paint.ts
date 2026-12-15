@@ -63,13 +63,15 @@ interface Band {
 }
 
 // banded says whether a drawing shows a paint type on a field in the symbol band of the
-// theme. Every stroke bands. Only a built-in drawing bands its entry and node fills, as
-// the built-in CSS does.
+// theme. Every stroke bands. Only a built-in drawing bands its entry, node, and color
+// fills, as the built-in CSS does, so a white fill there is the theme's brightest ink.
 const banded = (
   field: Field,
   type: schematic.symbol.Paint["type"],
   builtin: boolean,
-): boolean => field === "stroke" || (builtin && (type === "entry" || type === "node"));
+): boolean =>
+  field === "stroke" ||
+  (builtin && (type === "entry" || type === "node" || type === "color"));
 
 /**
  * @returns the value of the state after its match. A number state with no value, or a
@@ -357,8 +359,8 @@ export interface UsePaintsParams {
    */
   nodeColor?: color.Crude;
   /**
-   * builtin marks a drawing that ships with Pluto. It bands its entry and node fills,
-   * and a valve with no source draws hollow unless its node sets its default.
+   * builtin marks a drawing that ships with Pluto. It bands its entry, node, and color
+   * fills, and a valve with no source draws hollow unless its node sets its default.
    */
   builtin?: boolean;
   /** defaulted holds the keys of the states whose node sets their default. */

@@ -416,6 +416,59 @@
   four cells, a load bank of three steps, a meter of kW, and a bus with one incomer and
   four feeders.
 
+## Agitators
+
+- Agitators are their own toolbar group, after the heat exchangers: pitched blade
+  turbine, propeller, flat blade turbine, paddle, gate, anchor, helical ribbon, sawtooth
+  disperser, two impellers, side entry, and inline rotor stator. The static mixer stays
+  a line part in the process group. A jacketed reactor is a vessel with an agitator on
+  it, not a built-in.
+- An agitator is its own symbol on a vessel's nozzle. Its one handle, "4", is where a
+  pipe meets the flange it stands on. A pipe joins it to a tank's nozzle as a pipe end
+  does: drag from the handle onto the wall or onto the nozzle. That short pipe is the
+  nozzle's neck, and it runs straight when the handle stands over the nozzle.
+- An agitator dropped or dragged with its handle within 20 screen px of the wall it
+  faces joins that wall in one undo step: it takes a free nozzle or default point there,
+  or forms a nozzle as a pipe end does, moves to stand one grid step out from it, and a
+  neck pipe joins the two. A nozzle in use leaves the agitator where it lands.
+- The drive stands on the flange: a stool with a window on the shaft, a gearbox, and a
+  motor with ribs and a fan cowl, in solid steel in the sensors' grays. The flange pair
+  takes the node's color and fits the width and scale of the neck's pipe. The agitator
+  draws its own flange, so the pipe draws no ends where it meets it.
+- An agitator draws the board's agitator at half its size: its box, the box agitators
+  had before, is half as wide as the board's 140 px vessel. Its impellers take the
+  board's sizes and depths in a vessel of the board's proportion, 180 by 140 and 210 by
+  120 for two impellers, that reaches the bottom of the box. The flange keeps its full
+  size, as every flange does. Strokes keep their width on the page: the shaft 1.5 px and
+  the bars of anchors, gates, and ribbons 2 px. A person scales the agitator to the
+  vessel it stands on.
+- Each kind reads by its impeller, in gray l9: blades behind the shaft at 65%, and each
+  blade in front over a 1 px edge in the ground. Anchors, gates, and ribbons follow the
+  wall 5 to 7 board px in from it. The shaft is gray l9 at 80%: 3.9:1 on a blue liquid
+  in the dark theme, and 3:1 in the light theme. A side entry agitator is a propeller 18
+  px past the wall, with its drive outside.
+- An agitator reads the pump enumeration and starts and stops with a click. While it
+  runs, its impeller draws in the theme's brightest ink, and the drive stays steel. A
+  white fill on a built-in draws in the theme's brightest ink, as a white stroke does.
+  Impellers stand still at a 24° turn until a rate state can turn them.
+- Wall baffles are left out, since an agitator does not know where its vessel's wall is.
+- Each agitator keeps a box that holds its shaft and impellers: 87 units square, and 88
+  by 86 for `agitator`, the boxes agitators had before. Handle "4" sits where it sat on
+  `main`, at the middle of the box's top (0.5 and 0.01 of the box for `agitator`, 0.51
+  and 0.02 for the other old names, 0.5 and 0.02 for the new ones), so a stored agitator
+  keeps its shaft and impellers in its tank. The drive stands above the box. A side
+  entry agitator's box reaches right into its vessel from a handle on its left edge. A
+  pipe that leaves a handle on the face behind it, into its own symbol's box, as the
+  neck does, leaves by the plain stub and runs straight. A pipe from a handle inside a
+  symbol, as on an actuator, still runs clear of the symbol.
+- `agitator`, `propeller_agitator`, `flat_blade_agitator`, `paddle_agitator`,
+  `cross_beam_agitator`, and `helical_agitator` draw the pitched blade turbine, the
+  propeller, the flat blade turbine, the paddle, the gate, and the helical ribbon, and
+  keep handle "4".
+- The inline rotor stator, `rotary_mixer`, sits on a line and draws as a pump does: a
+  round casing that the pipe swells into, a ring of fixed teeth, and a toothed rotor. It
+  keeps its handles "1" and "2" and its 50 by 33 unit box, centered on its line.
+
 ## Vessels
 
 - A tank stands up, lies down, or is a sphere. A sphere fills its box, so it is a circle

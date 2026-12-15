@@ -450,6 +450,21 @@ describe("Custom.usePaints", () => {
       ]);
     });
 
+    it("should draw a color fill in the band on a built-in drawing", async () => {
+      const spec = createSpec({
+        looks: [
+          {
+            key: "white",
+            part: "body",
+            fill: { type: "color", value: fixed("#ffffff") },
+          },
+        ],
+      });
+      expect(await renderPaints(spec, 0, { builtin: true })).toEqual([
+        { selectors: [".body"], fill: BANDED_WHITE },
+      ]);
+    });
+
     const createNoColorSpec = () =>
       createSpec({
         states: [{ type: "enumeration", key: "active", name: "Active" }],
