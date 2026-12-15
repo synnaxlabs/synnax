@@ -87,10 +87,7 @@ fn main() {
     ]);
     #[cfg(target_os = "linux")]
     let builder = builder.plugin(desktop::webkit::init());
-    let builder = match &proxy {
-        Some((_, url)) => builder.plugin(tls_proxy::plugin(url)),
-        None => builder,
-    };
+    let builder = builder.plugin(tls_proxy::plugin(&proxy));
     builder
         .manage(oidc::Loopback::default())
         .manage(keychain::Lock::default())
@@ -112,7 +109,7 @@ fn main() {
         .plugin(tauri_plugin_os::init())
         .plugin(tauri_plugin_process::init())
         .setup(|app| {
-            if let Some((proxy, _)) = proxy {
+            if let Ok((proxy, _)) = proxy {
                 tauri::async_runtime::spawn(proxy.serve());
             }
             #[cfg(feature = "desktop")]
@@ -169,10 +166,10 @@ fn main() {
 }
 
 /// Binds the CNSA 2.0 proxy and returns it with its base URL. Without it, only a
-/// connection to a CNSA 2.0 Core fails, so the Console starts anyway.
+/// connection to a CNSA 2.0 Core fails, so the Console starts anyway and shows why.
 fn open_tls_proxy<R: tauri::Runtime>(
     context: &tauri::Context<R>,
-) -> Option<(tls_proxy::Proxy, String)> {
+) -> std::io::Result<(tls_proxy::Proxy, String)> {
     let dev = tauri::is_dev()
         .then(|| context.config().build.dev_url.as_ref())
         .flatten()
@@ -180,5 +177,4 @@ fn open_tls_proxy<R: tauri::Runtime>(
     let ca = std::env::var_os(tls_proxy::CA_CERT_VAR);
     tls_proxy::start(dev, ca.as_deref())
         .inspect_err(|e| eprintln!("failed to start the CNSA 2.0 proxy: {e}"))
-        .ok()
 }

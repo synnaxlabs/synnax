@@ -130,7 +130,7 @@ type logKey struct {
 	w    *segment.Writer
 	id   uint64
 	// committed is the committed stream length, and dirty is true when bytes since the
-	// last sync are unsynced.
+	// last sync are unsynced, or when the file is new.
 	committed int64
 	dirty     bool
 	// frame is the last frame that held a series of the key.
@@ -709,6 +709,9 @@ func (w *logWriter) append(ctx context.Context, lk *logKey, p []byte) error {
 			DataType: uint8(lk.code),
 		})
 		lk.h, lk.w, lk.id, lk.committed = h, sw, id, 0
+		// The log must not name the file before its directory entry is durable, also
+		// when the write below fails.
+		lk.dirty = true
 	}
 	if err := lk.w.Write(p); err != nil {
 		return err
@@ -951,9 +954,11 @@ func (w *logWriter) keep(lk *logKey) uint32 {
 }
 
 // commitRanges commits the samples of the keys of batch that prefix set, with one
-// record for each range that keys share, in the order of the writes that started them.
-// The state makes all of the records visible or none, and the entry takes them only
-// once it does.
+// record for each range that keys share, in the order of the writes that started them,
+// and of the stamps within one write. The state takes the records of a key only in the
+// order of its bytes, which the stamps alone do not give after a handoff to an earlier
+// start. The state makes all of the records visible or none, and the entry takes them
+// only once it does.
 func (w *logWriter) commitRanges(ctx context.Context) error {
 	w.records = w.records[:0]
 	add := func(lk *logKey, r *keyRange) {
@@ -977,7 +982,10 @@ func (w *logWriter) commitRanges(ctx context.Context) error {
 		}
 	}
 	slices.SortStableFunc(w.records, func(a, b logRecord) int {
-		return cmp.Compare(a.frame, b.frame)
+		return cmp.Or(
+			cmp.Compare(a.frame, b.frame),
+			cmp.Compare(a.commit.First, b.commit.First),
+		)
 	})
 	w.commits = w.commits[:0]
 	for i := range w.records {
@@ -1297,7 +1305,7 @@ var errWaitEnded = errors.New("the wait for stamps ended")
 // durable. The end of ctx in any other wait is not such an end.
 func waitEnded(err error) bool { return errors.Is(err, errWaitEnded) }
 
-// sync syncs every segment with unsynced bytes, then logs the records since the last
+// sync syncs every segment that is new or dirty, then logs the records since the last
 // sync and waits until they are durable. It first waits until the stamps of the commits
 // against the stored stamps of the clock are durable, so the log never holds its data
 // before the stamps. When ctx ends first, sync returns its error, and the commits stay

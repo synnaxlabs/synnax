@@ -55,7 +55,7 @@ describe("API key queries", () => {
   });
 
   it("should read the limit again for a new time", async () => {
-    const spy = vi.spyOn(client.auth, "retrieveAPIKeyMaxLifetime");
+    const spy = vi.spyOn(client.auth.apiKeys, "retrieveMaxLifetime");
     const { result, rerender } = renderHook(
       ({ at }: { at: number }) => Credential.APIKey.useMaxLifetime({ at }),
       { wrapper, initialProps: { at: 2 } },

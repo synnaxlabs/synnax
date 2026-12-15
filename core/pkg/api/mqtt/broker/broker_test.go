@@ -604,7 +604,7 @@ var _ = Describe("Service", func() {
 		) {
 			other := rack.Rack{
 				Name:         "Other",
-				Integrations: []string{broker.Integration},
+				Integrations: []rack.Integration{broker.Integration},
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.Rack.NewWriter(tx).Create(ctx, &other)
