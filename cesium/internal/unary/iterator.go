@@ -217,7 +217,7 @@ const AutoSpan telem.TimeSpan = -1
 // puts at the end of the bounds. Inverted bounds give an empty range at their end.
 func (i *Iterator) SetBounds(tr telem.TimeRange) {
 	tr.Start = min(tr.Start, tr.End)
-	i.bounds = tr
+	i.bounds, i.seek = tr, tr.End
 	i.groupSize, i.groups = 0, i.groups[:0]
 	i.internal.SetBounds(tr)
 	i.seekReset(i.bounds.End)

@@ -52,6 +52,58 @@ var _ = Describe("Empty iterator bounds", func() {
 		{name: "the pointer log", opts: []cesium.Option{cesium.WithPointerLog()}},
 	} {
 		Context("on "+layout.name, func() {
+			DescribeTable(
+				"Should discard a failed seek when the bounds widen",
+				func(
+					ctx SpecContext,
+					start telem.TimeStamp,
+					seek func(*cesium.Iterator) bool,
+				) {
+					db := mustOpenDBOnFS(ctx, fs.NewMem(), layout.opts...)
+					createTimed(ctx, db, 12, 10)
+					cfg := cesium.IteratorConfig{
+						Bounds:    (10 * s).Range(22 * s),
+						Channels:  []cesium.ChannelKey{timedData},
+						Timed:     []cesium.ChannelKey{timedData},
+						Reduction: limitTo(3, telem.AggregationAverage),
+					}
+					fresh := MustOpen(db.OpenIterator(cfg))
+					i := MustOpen(db.OpenIterator(cfg))
+					i.SetBounds(start.Range(12 * s))
+					Expect(seek(i)).To(BeFalse())
+					Expect(i.Error()).To(Succeed())
+					i.SetBounds(cfg.Bounds)
+					Expect(i.Prev(10 * telem.Second)).To(BeTrue())
+					Expect(fresh.Prev(10 * telem.Second)).To(BeTrue())
+					Expect(i.Value().Get(timedData).Series).To(Equal(
+						fresh.Value().Get(timedData).Series,
+					))
+					stamps := func(first telem.TimeStamp) {
+						GinkgoHelper()
+						got := i.Value().Get(timedIdx).Series
+						Expect(got).To(HaveLen(1))
+						Expect(got[0].Unmarshal[telem.TimeStamp]()).To(Equal(
+							[]telem.TimeStamp{first + s/2, 15*s + s/2, 19*s + s/2},
+						))
+					}
+					stamps(11 * s)
+					Expect(i.SeekFirst()).To(BeTrue())
+					Expect(i.Next(wholeSpan)).To(BeTrue())
+					stamps(11 * s)
+					Expect(i.SeekGE(12 * s)).To(BeTrue())
+					Expect(i.Next(wholeSpan)).To(BeTrue())
+					stamps(12 * s)
+				},
+				Entry("SeekFirst on equal bounds", 12*s, (*cesium.Iterator).SeekFirst),
+				Entry(
+					"SeekFirst on inverted bounds",
+					17*s,
+					(*cesium.Iterator).SeekFirst,
+				),
+				Entry("SeekLast on equal bounds", 12*s, (*cesium.Iterator).SeekLast),
+				Entry("SeekLast on inverted bounds", 17*s, (*cesium.Iterator).SeekLast),
+			)
+
 			DescribeTable("Should read nothing until the bounds widen", func(
 				ctx SpecContext,
 				linked, limited bool,
