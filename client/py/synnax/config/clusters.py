@@ -19,7 +19,15 @@ from x.net import host_port
 
 
 class Cluster(BaseModel):
+    """A saved login.
+
+    :param options: The connection options, with the API key.
+    :param api_key_provided: Whether the user gave the API key. When False, the login
+        created it.
+    """
+
     options: Options
+    api_key_provided: bool = False
 
 
 class Keyring(Protocol):
@@ -82,7 +90,7 @@ class Clusters:
             return None
         opts = c["options"]
         try:
-            return self._get(key, opts)
+            return self._get(key, c)
         except Exception as e:
             if not _unavailable(e):
                 raise
@@ -93,7 +101,7 @@ class Clusters:
             ) from e
 
     def _get(self, key: str, stored: dict[str, Any]) -> Cluster:
-        opts = from_stored(stored)
+        opts = from_stored(stored["options"])
         api_key = self.keyring.get_password(
             _API_KEY_SERVICE, _api_key_entry(key, opts["host"], opts["port"])
         )
@@ -106,7 +114,8 @@ class Clusters:
                     insecure=opts["insecure"],
                     ca_cert=opts.get("ca_cert"),
                     api_key=api_key,
-                )
+                ),
+                api_key_provided=stored.get("api_key_provided", False),
             )
         pwd = self.keyring.get_password(_PASSWORD_SERVICE, key) or ""
         return Cluster(options=Options(**opts, password=pwd))

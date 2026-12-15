@@ -23,6 +23,9 @@ class Prompt:
     :param read_secret: Like read, but does not echo the line.
     :param out: The stream for messages.
     :param err: The stream for errors.
+
+    Each question raises EOFError, with a message that names the question, when the
+    input ends before an answer.
     """
 
     def __init__(
@@ -38,10 +41,16 @@ class Prompt:
         self._out = out
         self._err = err
 
+    def _answer(self, read: Callable[[str], str], question: str, suffix: str) -> str:
+        try:
+            return read(f"{question}{suffix}: ")
+        except EOFError as e:
+            raise EOFError(f'No answer to "{question}".') from e
+
     def ask(self, question: str, *, default: str = "") -> str:
         """Returns the answer to question, or default when the answer is empty."""
         suffix = f" [{default}]" if default else ""
-        return self._read(f"{question}{suffix}: ").strip() or default
+        return self._answer(self._read, question, suffix).strip() or default
 
     def ask_int(self, question: str, *, default: int) -> int:
         """Asks question until the answer is empty or an integer."""
@@ -54,9 +63,9 @@ class Prompt:
 
     def confirm(self, question: str, *, default: bool = False) -> bool:
         """Asks a yes or no question until the answer is empty, yes, or no."""
-        suffix = " [Y/n]: " if default else " [y/N]: "
+        suffix = " [Y/n]" if default else " [y/N]"
         while True:
-            answer = self._read(f"{question}{suffix}").strip().lower()
+            answer = self._answer(self._read, question, suffix).strip().lower()
             if not answer:
                 return default
             if answer in _YES:
@@ -67,7 +76,7 @@ class Prompt:
 
     def secret(self, question: str) -> str:
         """Returns the answer to question without echoing it."""
-        return self._read_secret(f"{question}: ")
+        return self._answer(self._read_secret, question, "")
 
     def info(self, message: str) -> None:
         print(message, file=self._out)
