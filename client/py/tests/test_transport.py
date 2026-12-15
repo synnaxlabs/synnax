@@ -19,6 +19,7 @@ from collections.abc import Callable, Iterator
 from datetime import timedelta
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from typing import override
 
 import pytest
 import trustme
@@ -30,12 +31,20 @@ from websockets.sync.server import ServerConnection, serve
 
 import synnax as sy
 from alamos import NOOP
-from freighter import URL, Empty, Interrupted, Timeout, Unreachable
+from freighter import (
+    URL,
+    Context,
+    Empty,
+    Interrupted,
+    Next,
+    Timeout,
+    Unreachable,
+)
 from freighter.mock import MockUnaryClient
 from freighter.websocket import Message
 from synnax import connection, transport
 from synnax.exceptions import InProgressError, create_registry
-from synnax.telem import CrudeTimeSpan, TimeSpan
+from synnax.telem import CrudeTimeSpan, TimeSpan, Timestamp
 from synnax.transport import PostQuantumTLSWarning, Transport
 from x.codec import JSONCodec
 
@@ -537,13 +546,23 @@ class TestUnreachable:
 
 
 class _EmptyHandler(BaseHTTPRequestHandler):
+    def body(self) -> bytes:
+        return b"{}"
+
     def do_POST(self) -> None:
         self.rfile.read(int(self.headers["Content-Length"]))
+        body = self.body()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", "2")
+        self.send_header("Content-Length", str(len(body)))
         self.end_headers()
-        self.wfile.write(b"{}")
+        self.wfile.write(body)
+
+
+def _serve(port: int, handler: type[BaseHTTPRequestHandler]) -> HTTPServer:
+    server = HTTPServer((_HOST, port), handler)
+    threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True).start()
+    return server
 
 
 class TestConnectRetry:
@@ -598,11 +617,7 @@ class TestConnectRetry:
         def sleep(seconds: float) -> None:
             waits.append(seconds)
             if len(waits) == 2:
-                server = HTTPServer((_HOST, port), _EmptyHandler)
-                servers.append(server)
-                threading.Thread(
-                    target=server.serve_forever, args=(0.01,), daemon=True
-                ).start()
+                servers.append(_serve(port, _EmptyHandler))
 
         client = self._transport(port, sleep)
         try:
@@ -612,6 +627,54 @@ class TestConnectRetry:
                 server.shutdown()
                 server.server_close()
         assert waits == [1, 1]
+
+    def test_no_retry(self) -> None:
+        """Should send a request once, with no wait, through unary_no_retry."""
+        waits: list[float] = []
+        client = self._transport(self._closed_port(), waits.append)
+        with pytest.raises(Unreachable, match="Cannot reach Core at"):
+            client.unary_no_retry.send("/label/create", Empty(), Empty)
+        assert waits == []
+
+    def test_wait_is_not_clock_skew(self) -> None:
+        """Should leave the waits of a login out of the clock skew of the check that
+        needed it."""
+        port = self._closed_port()
+        clock = [Timestamp(TimeSpan.HOUR)]
+        servers: list[HTTPServer] = []
+
+        class Handler(_EmptyHandler):
+            @override
+            def body(self) -> bytes:
+                res = connection._CheckResponse(node_time=clock[0])
+                return res.model_dump_json().encode()
+
+        def sleep(seconds: float) -> None:
+            clock[0] = clock[0] + TimeSpan.from_seconds(seconds)
+            if clock[0] == TimeSpan.HOUR + TimeSpan.SECOND * 3:
+                servers.append(_serve(port, Handler))
+
+        client = self._transport(port, sleep)
+
+        def log_in(ctx: Context, next_: Next) -> Context:
+            if "/auth/" not in ctx.target:
+                client.unary.send("/auth/session/create", Empty(), Empty)
+            return next_(ctx)
+
+        client.use(log_in)
+        try:
+            checker = connection.Checker(
+                client=client.unary_no_retry, now=lambda: clock[0]
+            )
+            checker.stop()
+        finally:
+            for server in servers:
+                server.shutdown()
+                server.server_close()
+        assert len(servers) == 1
+        assert checker.state.status == "connected"
+        assert checker.state.clock_skew == TimeSpan(0)
+        assert checker.state.clock_skew_exceeded is False
 
 
 class TestReplayingUnaryClient:

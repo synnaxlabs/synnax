@@ -19,6 +19,7 @@ import pytest
 from pydantic import BaseModel
 
 import synnax as sy
+from freighter import Context
 from freighter.exceptions import Unreachable
 from freighter.mock import MockUnaryClient
 from synnax.connection import (
@@ -79,21 +80,27 @@ class _InSyncClient(MockUnaryClient):
         *,
         params: dict[str, str] | None = None,
     ) -> RS:
-        start = int(Timestamp.now())
         with self._lock:
             self._calls += 1
             call = self._calls
-        if call == 2:
-            self.second_entered.set()
-            self._third_done.wait()
-        end = int(Timestamp.now())
-        with self._lock:
-            self.responses.append(
-                _make_response(node_time=Timestamp(start + (end - start) // 2))
-            )
-            res = super().send(target, req, res_t, params=params)
+        midpoint = Timestamp(0)
+
+        def finalizer(ctx: Context) -> Context:
+            nonlocal midpoint
+            start = int(Timestamp.now())
+            if call == 2:
+                self.second_entered.set()
+                self._third_done.wait()
+            midpoint = Timestamp(start + (int(Timestamp.now()) - start) // 2)
+            return ctx
+
+        self._mw.exec(
+            Context(protocol="mock", target=target, role="client"), finalizer=finalizer
+        )
         if call == 3:
             self._third_done.set()
+        res = _make_response(node_time=midpoint)
+        assert isinstance(res, res_t)
         return res
 
 

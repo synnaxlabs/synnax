@@ -317,6 +317,8 @@ class Transport:
     stream: WebsocketClient
     stream_async: AsyncWebsocketClient
     unary: UnaryClient
+    unary_no_retry: UnaryClient
+    """Sends each request once, over the connections of unary."""
     file_transport: FileTransport
 
     def __init__(
@@ -438,6 +440,7 @@ class Transport:
         self.unary = _ReplayingUnaryClient(http, replayable, max_retries, sleep)
         self.file_transport = http
         self.unary.use(_unreachable_middleware(url))
+        self.unary_no_retry = http.no_retry()
         if gap is not None:
             self.use(_cnsa2_middleware(gap))
             self.use_async(_async_cnsa2_middleware(gap))
@@ -446,6 +449,7 @@ class Transport:
 
     def use(self, *middleware: Middleware) -> None:
         self.unary.use(*middleware)
+        self.unary_no_retry.use(*middleware)
         self.stream.use(*middleware)
 
     def use_async(self, *middleware: AsyncMiddleware) -> None:

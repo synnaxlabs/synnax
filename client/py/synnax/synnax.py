@@ -337,7 +337,7 @@ class Synnax(framer.Client):
         self._transport.use(self.auth.middleware())
         self._transport.use_async(self.auth.async_middleware())
         self.connectivity = connection.Checker(
-            client=self._transport.unary,
+            client=self._transport.unary_no_retry,
             client_version=VERSION,
             clock_skew_threshold=clock_skew_threshold,
             embedded=embedded,
