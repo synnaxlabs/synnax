@@ -2387,16 +2387,6 @@ func (p *Plugin) generateNestedArrayConversion(
 ) (forward, backward string, hasError, hasBackwardError bool) {
 	wrapperName := arrays.NestedWrapperName(typeRef, data.table)
 
-	if f, b, ok := p.handNestedArrayConversion(
-		typeRef,
-		data,
-		goField,
-		pbField,
-		wrapperName,
-	); ok {
-		return f, b, false
-	}
-
 	// Delegate per-element conversion to the inner slice's XYZToPB / XYZFromPB helpers,
 	// which keep each element's error (e.g., Strata []Members). Any other inner array
 	// converts each element as a flat array does.
@@ -2469,38 +2459,6 @@ func nestedArrayLoop(outerType, field, elemVar, elem, inner string) string {
 	}()`, outerType, outerType, field, elemVar, field, inner, elem)
 }
 
-// handNestedArrayConversion returns the conversion of a nested array whose inner
-// elements convert through hand-written pb translators, which return no error. It
-// returns false for any other element.
-func (p *Plugin) handNestedArrayConversion(
-	typeRef resolution.TypeRef,
-	data *templateData,
-	goField, pbField, wrapperName string,
-) (forward, backward string, ok bool) {
-	inner, ok := arrays.ElementType(typeRef, data.table)
-	if !ok {
-		return "", "", false
-	}
-	innerElem, ok := arrays.ElementType(inner, data.table)
-	if !ok {
-		return "", "", false
-	}
-	elem, elemRef, ok := resolution.Dealias(innerElem, data.table)
-	if !ok || !isHand(elem, data.table) {
-		return "", "", false
-	}
-	toPB, fromPB := p.handArrayConversion(elem, elemRef, data, "inner", "w.Values")
-	goType := p.resolveGoTypeLiteral(inner, data)
-	return fmt.Sprintf(
-			"lo.Map(%s, func(inner %s, _ int) *%s { return &%s{Values: %s} })",
-			goField, goType, wrapperName, wrapperName, toPB,
-		),
-		fmt.Sprintf(
-			"lo.Map(%s, func(w *%s, _ int) %s { return %s })",
-			pbField, wrapperName, goType, fromPB,
-		), true
-}
-
 // generateStructNestedArrayConversion emits the nested-array translation for the common
 // case of a slice-of-named-slice-of-struct (e.g., field type []Members where Members =
 // []Member). Returns ok=false if the schema does not match this shape (e.g.,
@@ -2531,7 +2489,7 @@ func (p *Plugin) generateStructNestedArrayConversion(
 	if !ok {
 		return "", "", false
 	}
-	if _, isStruct := innerElemResolved.Form.(resolution.StructForm); !isStruct {
+	if !isStructForm(innerElemResolved) || isHand(innerElemResolved, data.table) {
 		return "", "", false
 	}
 
