@@ -23,13 +23,13 @@ benchmark. The checkout that runs first alternates. A change of code moves the f
 of a binary, and that alone can change a time by 5%. A new layout in each round makes
 that effect part of the noise that the test measures, so it does not show as a
 regression. The output of each package and checkout goes to <out dir>, and benchstat
-compares the two. A benchmark regresses when a median grows with p < 0.05: any rise in
-allocations, or a rise in time or bytes per operation of more than 2% and more than 20
-ns or 16 B. --flagged writes the regressed benchmarks to a file, and the script then
-exits 0, so that a new job can run them again with --only. Without --flagged, the script
-exits 1 on a regression, unless advisory. It exits 1 when a head binary fails to build
-or run, or measures no benchmark of a package. A base that fails is a warning, and its
-benchmarks show as new.
+compares the two. A benchmark regresses when a median grows with p < 0.05: a rise in
+allocations of more than 0.5%, or a rise in time or bytes per operation of more than 2%
+and more than 20 ns or 16 B. --flagged writes the regressed benchmarks to a file, and
+the script then exits 0, so that a new job can run them again with --only. Without
+--flagged, the script exits 1 on a regression, unless advisory. It exits 1 when a head
+binary fails to build or run, or measures no benchmark of a package. A base that fails
+is a warning, and its benchmarks show as new.
 """
 
 import argparse
@@ -48,8 +48,11 @@ from pathlib import Path
 ALPHA = 0.05
 """The p-value under which benchstat calls a change significant."""
 
-FLOORS = {"sec/op": (2.0, 20e-9), "B/op": (2.0, 16.0)}
-"""The percent and the absolute size that a time or bytes change must both pass."""
+FLOORS = {"sec/op": (2.0, 20e-9), "B/op": (2.0, 16.0), "allocs/op": (0.5, 0.0)}
+"""The percent and the absolute size that a change of each unit must both pass. Go
+scheduling moves the allocations of rows of thousands by up to 0.25% of the median, and
+almost never moves a small row, so allocations have no absolute floor: one more
+allocation on a small row flags."""
 
 UNITS = ("sec/op", "B/op", "allocs/op")
 PROCS = re.compile(r"-\d+$")
@@ -82,8 +85,6 @@ def regressed(unit: str, m: Measure) -> bool:
     """Returns True when the head measure regresses past the gate of its unit."""
     if m.base is None or m.head is None:
         return False
-    if unit == "allocs/op":
-        return m.p < ALPHA and m.head > m.base
     percent, size = FLOORS[unit]
     delta = m.head - m.base
     return m.p < ALPHA and delta > size and delta > m.base * percent / 100
@@ -323,8 +324,8 @@ def table(
     return "\n".join(
         [
             *lines,
-            "Medians of base → head. Bold regresses with p < 0.05: more allocations, "
-            "or time or bytes over 2% and 20 ns or 16 B.",
+            "Medians of base → head. Bold regresses with p < 0.05: allocations over "
+            "0.5%, or time or bytes over 2% and 20 ns or 16 B.",
             "",
             "| Package | Benchmark | Time | Bytes | Allocations |",
             "| --- | --- | --- | --- | --- |",

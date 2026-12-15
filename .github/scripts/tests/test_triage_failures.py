@@ -433,8 +433,10 @@ class TestSweep:
         ]
         text = slack(result)
         assert text is not None
-        assert text.startswith("*CI failures since 15:00 UTC*\n*New*\n")
-        assert f"<{URL}/issues/77|#77>" in text
+        assert text == (
+            "*CI failures since 15:00 UTC*\n"
+            f"• `{key}`: 2 failures, <{URL}/issues/77|#77>"
+        )
 
     def test_should_put_the_error_of_the_test_in_its_issue(self) -> None:
         nightly = run(event="schedule", conclusion="failure", head_branch="main")
@@ -804,8 +806,96 @@ class TestHold:
         assert fake.posted(r"issues$") == []
 
 
+def push(id: int = 1, **fields: Any) -> dict[str, Any]:
+    """Returns a failed run of a push to main."""
+    return run(id, event="push", conclusion="failure", head_branch="main", **fields)
+
+
+def nightly(id: int = 1, **fields: Any) -> dict[str, Any]:
+    """Returns a failed Nightly run."""
+    return run(id, event="schedule", conclusion="failure", head_branch="main", **fields)
+
+
 class TestDigest:
+    def main_api(
+        self, jobs: dict[int, list[dict[str, Any]]], log: str, **more: Any
+    ) -> Api:
+        """Returns a sweep of a push to main, run 1, and a Nightly run, run 3, with
+        the failed jobs of each run in jobs."""
+        return api(
+            [],
+            jobs.get(1, []),
+            log,
+            **{
+                r"actions/runs\?event=push": lines(push(1)) if 1 in jobs else "",
+                r"workflows/nightly\.yaml/runs\?event=schedule": (
+                    lines(nightly(3, name="Nightly")) if 3 in jobs else ""
+                ),
+                r"runs/3/jobs": lines(*jobs.get(3, [])),
+                **more,
+            },
+        )
+
     def test_should_put_the_runs_of_one_test_on_one_line(self) -> None:
+        name = "Integration / Test (ubuntu) / console-2"
+        fake = self.main_api(
+            {1: [job(5, name)], 3: [job(6, name)]},
+            fixture("integration"),
+            **{
+                r"^repos/synnaxlabs/synnax/issues$": "77\n",
+                r"issues/77/comments$": "{}",
+            },
+        )
+        _, result = run_sweep(fake)
+        assert slack(result) == (
+            "*CI failures since 15:00 UTC*\n"
+            "• `integration task/ni_counter_read_forms`: 2 failures, "
+            f"<{URL}/issues/77|#77>"
+        )
+
+    def test_should_put_the_jobs_of_one_run_on_one_line(self) -> None:
+        jobs = [job(5, "Integration / build (windows)"), job(6, "lint / Go")]
+        fake = self.main_api({3: jobs}, "main.go:3:1: syntax error")
+        _, result = run_sweep(fake)
+        assert slack(result) == (
+            "*CI failures since 15:00 UTC*\n"
+            "• `Nightly`: 2 jobs failed with no single test, "
+            f"<{URL}/actions/runs/3|run>"
+        )
+
+    def test_should_put_one_job_that_failed_in_two_runs_on_one_line(self) -> None:
+        name = "Core / Test surface (windows)"
+        fake = self.main_api(
+            {1: [job(5, name)], 3: [job(6, name)]}, "main.go:3:1: syntax error"
+        )
+        _, result = run_sweep(fake)
+        assert slack(result) == (
+            "*CI failures since 15:00 UTC*\n"
+            f"• `{name}: no test failed`: 2 failures, "
+            f"<{URL}/actions/runs/1/job/6|job>"
+        )
+
+    def test_should_keep_a_test_apart_from_the_jobs_of_its_run(self) -> None:
+        jobs = [
+            job(5, "Integration / Test (ubuntu) / console-2"),
+            job(6, "lint / Go"),
+            job(7, "lint / Python"),
+        ]
+        fake = self.main_api(
+            {1: jobs},
+            "main.go:3:1: syntax error",
+            **{r"^repos/synnaxlabs/synnax/issues$": "77\n"},
+        )
+        fake.routes = {r"jobs/5/logs$": fixture("integration"), **fake.routes}
+        _, result = run_sweep(fake)
+        assert slack(result) == (
+            "*CI failures since 15:00 UTC*\n"
+            "• `integration task/ni_counter_read_forms`: 1 failure, "
+            f"<{URL}/issues/77|#77>\n"
+            f"• `CI`: 2 jobs failed with no single test, <{URL}/actions/runs/1|run>"
+        )
+
+    def test_should_not_post_a_merge_group_failure(self) -> None:
         fake = api(
             [run(1), run(3, head_branch="gh-readonly-queue/main/pr-10736-f00")],
             [job(5, "Integration / Test (ubuntu) / console-2")],
@@ -821,40 +911,19 @@ class TestDigest:
             },
         )
         _, result = run_sweep(fake)
-        text = slack(result)
-        assert text == (
-            "*CI failures since 15:00 UTC*\n*New*\n"
-            "• `integration task/ni_counter_read_forms`: 2 failures, "
-            f"<{URL}/issues/77|#77>"
-        )
-
-    def test_should_give_unrelated_job_failures_their_own_lines(self) -> None:
-        nightly = run(event="schedule", conclusion="failure", head_branch="main")
-        jobs = [job(5, "Integration / build (windows)"), job(6, "lint / Go")]
-        fake = api(
-            [],
-            jobs,
-            "main.go:3:1: syntax error",
-            **{r"workflows/nightly\.yaml/runs\?event=schedule": lines(nightly)},
-        )
-        _, result = run_sweep(fake)
-        text = slack(result)
-        assert text is not None
-        assert text.split("\n")[2:] == [
-            "• `Integration / build (windows): no test failed`: 1 failure, "
-            f"<{URL}/actions/runs/1/job/5|job>",
-            "• `lint / Go: no test failed`: 1 failure, "
-            f"<{URL}/actions/runs/1/job/6|job>",
-        ]
+        assert [f.issue for f in result.failures] == [77, 77]
+        assert len(fake.posted(r"issues$")) == 1
+        assert digest(result, SINCE, URL) is None
 
 
 class TestSlack:
     KEY = "integration task/ni_counter_read_forms"
 
-    def known(self, failures: int, after: bool = False) -> Api:
+    def known(self, failures: int, after: bool = False, main: bool = False) -> Api:
         """Returns a sweep of one failure of a test whose open issue recorded failures
         in the last day: in the hours before the window, or after its start when the
-        last sweep wrote them."""
+        last sweep wrote them. The failure is in a merge group, or in a push to main
+        when main is True."""
         opened = SINCE - timedelta(days=3)
         issue = {
             "number": 12,
@@ -870,10 +939,11 @@ class TestSlack:
             for i in range(1, failures + 1)
         ]
         return api(
-            [run()],
+            [] if main else [run()],
             [job(5, "Integration / Test (ubuntu) / console-2")],
             fixture("integration"),
             **{
+                r"actions/runs\?event=push": lines(push()) if main else "",
                 r"issues\?labels=flake": lines(issue),
                 r"pulls/10735$": "abc\n",
                 r"ci\.yaml/runs\?head_sha=abc": "\n",
@@ -884,8 +954,9 @@ class TestSlack:
             },
         )
 
-    def test_should_not_post_a_known_flake_below_the_rate(self) -> None:
-        fake = self.known(RATE - 2)
+    @pytest.mark.parametrize("main", [False, True])
+    def test_should_not_post_a_known_flake_below_the_rate(self, main: bool) -> None:
+        fake = self.known(RATE - 2, main=main)
         _, result = run_sweep(fake)
         assert [(f.category, f.alert) for f in result.failures] == [("known", False)]
         assert len(fake.posted(r"issues/12/comments$")) == 1
@@ -893,10 +964,10 @@ class TestSlack:
 
     def test_should_post_a_known_flake_that_reaches_the_rate(self) -> None:
         _, result = run_sweep(self.known(RATE - 1))
-        text = slack(result)
-        assert text is not None
-        assert "*Known*" in text
-        assert f"`: {RATE} failures in 24 hours, <{URL}/issues/12|#12>" in text
+        assert slack(result) == (
+            "*CI failures since 15:00 UTC*\n"
+            f"• `{self.KEY}`: {RATE} failures in 24 hours, <{URL}/issues/12|#12>"
+        )
 
     def test_should_count_the_failures_the_last_sweep_wrote(self) -> None:
         _, result = run_sweep(self.known(RATE - 1, after=True))
@@ -940,55 +1011,28 @@ class TestSlack:
         assert [f.category for f in result.failures] == ["new", "new"]
         assert digest(result, SINCE, URL) is None
 
-    def test_should_post_a_queue_break_across_pull_requests(self) -> None:
+    def test_should_not_post_a_queue_break_across_pull_requests(self) -> None:
         other = "gh-readonly-queue/main/pr-10736-f00"
         _, result = run_sweep(self.queue_break(QUEUE, other))
-        text = slack(result)
-        assert text is not None
-        assert "*New*" in text
+        assert [f.category for f in result.failures] == ["new", "new"]
+        assert digest(result, SINCE, URL) is None
 
-    def test_should_post_a_failure_that_a_failed_sweep_filed(self) -> None:
+    @pytest.mark.parametrize("main", [True, False])
+    def test_should_post_a_failure_that_a_failed_sweep_filed_only_on_main(
+        self, main: bool
+    ) -> None:
         issue = {
             "number": 12,
             "body": f"<!-- flake-key: {self.KEY} -->\n"
             f"[job]({URL}/actions/runs/1/job/5)",
             "created_at": (SINCE + timedelta(minutes=5)).isoformat(),
         }
-        fake = self.known(0)
+        fake = self.known(0, main=main)
         fake.routes[r"issues\?labels=flake"] = lines(issue)
         _, result = run_sweep(fake)
-        assert [(f.seen, f.alert) for f in result.failures] == [(True, True)]
+        assert [(f.seen, f.alert) for f in result.failures] == [(True, main)]
         assert fake.posted("issues") == []
-        assert digest(result, SINCE, URL) is not None
-
-    def lookback(self, **routes: str | Exception) -> Api:
-        """Returns a queue break of one pull request in the window, and a failure of
-        the same job in another pull request's group an hour before it."""
-        before = run(
-            2,
-            head_branch="gh-readonly-queue/main/pr-10736-f00",
-            updated_at=(SINCE - timedelta(hours=1)).isoformat(),
-        )
-        fake = self.queue_break(QUEUE)
-        name = "Integration / build / Build (ubuntu-build-bot)"
-        fake.routes = {r"runs/2/jobs": lines(job(6, name)), **routes, **fake.routes}
-        fake.routes[r"workflows/ci\.yaml/runs\?event=merge_group"] = lines(
-            run(1), before
-        )
-        return fake
-
-    def test_should_count_queue_prs_before_the_window(self) -> None:
-        _, result = run_sweep(self.lookback())
-        assert [f.alert for f in result.failures] == [True]
-
-    def test_should_not_count_an_infra_fault_before_the_window(self) -> None:
-        _, result = run_sweep(self.lookback(**{r"check-runs/6/annotations": LOST}))
-        assert [f.alert for f in result.failures] == [False]
-
-    def test_should_go_on_when_a_run_before_the_window_fails(self) -> None:
-        _, result = run_sweep(self.lookback(**{r"runs/2/jobs": MISSING}))
-        assert [f.alert for f in result.failures] == [False]
-        assert result.errors == []
+        assert (digest(result, SINCE, URL) is not None) == main
 
     def test_should_post_a_flake_list_test_with_no_issue_or_fix(self) -> None:
         nightly = run(event="schedule", conclusion="failure", head_branch="main")
@@ -1004,8 +1048,9 @@ class TestSlack:
         _, result = run_sweep(fake)
         text = slack(result)
         assert text is not None
-        assert "*Known*" in text
-        assert f": 1 failure, <{URL}/issues/78|#78>" in text
+        assert text.split("\n")[1:] == [
+            f"• `{result.failures[0].what()}`: 1 failure, <{URL}/issues/78|#78>"
+        ]
 
     def test_should_not_post_a_flake_list_test_with_an_open_fix(self) -> None:
         nightly = run(event="schedule", conclusion="failure", head_branch="main")
@@ -1049,18 +1094,28 @@ class TestRepeats:
         repeats(result, self.post(self.BUILD, UNTIL - timedelta(hours=2), 11), UNTIL)
         assert digest(result, SINCE, URL) is None
 
-    def test_should_show_a_repeat_under_known_with_its_count(self) -> None:
+    def apart(self) -> Result:
+        """Returns a sweep where BUILD and LINT failed with no test in two runs."""
+        build, lint = self.result(self.BUILD), self.result(self.LINT)
+        for f in lint.failures:
+            f.run = {**f.run, "id": 2}
+            f.job = {**f.job, "html_url": f"{URL}/actions/runs/2/job/6"}
+        return Result(failures=build.failures + lint.failures)
+
+    def test_should_not_post_a_repeat(self) -> None:
         result = self.result(self.BUILD, self.LINT)
         repeats(result, self.post(self.BUILD, UNTIL - timedelta(hours=2), 11), UNTIL)
-        text = slack(result)
-        assert text is not None
-        assert text.split("\n")[1:] == [
-            "*New*",
-            f"• `{self.LINT}`: 1 failure, <{URL}/actions/runs/1/job/6|job>",
-            "*Known*",
-            f"• `{self.BUILD}`: 12 failures since its first post, "
-            f"<{URL}/actions/runs/1/job/5|job>",
-        ]
+        assert slack(result) == (
+            "*CI failures since 15:00 UTC*\n"
+            f"• `{self.LINT}`: 1 failure, <{URL}/actions/runs/1/job/6|job>"
+        )
+
+    def test_should_keep_each_job_of_a_run_line(self) -> None:
+        post = digest(self.result(self.BUILD, self.LINT), SINCE, URL)
+        assert post is not None
+        assert post.text.endswith(f"<{URL}/actions/runs/1|run>")
+        both = {**self.post(self.BUILD, UNTIL), **self.post(self.LINT, UNTIL)}
+        assert post.sent == {k: v["n"] for k, v in both.items()}
 
     def notice(self, path: Path) -> dict[str, dict[str, Any]]:
         text = path.read_text()
@@ -1076,7 +1131,7 @@ class TestRepeats:
         old = self.post(self.BUILD, UNTIL - timedelta(hours=25), 11)
         report(tmp_path, result, old, SINCE, UNTIL, URL)
         text = json.loads((tmp_path / "slack.json").read_text())["text"]
-        assert "*New*" in text
+        assert f"• `{self.BUILD}`: 1 failure, " in text
         assert self.notice(tmp_path / "posts.sent.txt") == self.post(self.BUILD, UNTIL)
         assert not (tmp_path / "posts.txt").exists()
 
@@ -1103,8 +1158,8 @@ class TestRepeats:
     def test_should_not_keep_a_failure_that_a_long_digest_cut(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        result = self.result(self.BUILD, self.LINT)
-        header = "*CI failures since 15:00 UTC*\n*New*\n"
+        result = self.apart()
+        header = "*CI failures since 15:00 UTC*\n"
         first = f"• `{self.BUILD}`: 1 failure, <{URL}/actions/runs/1/job/5|job>"
         monkeypatch.setattr(triage_failures, "MAX_SLACK", len(header + first))
         post = digest(result, SINCE, URL)

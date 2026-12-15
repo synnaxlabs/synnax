@@ -54,6 +54,9 @@ type File struct {
 	LivePaths []string
 	// Order holds the file's declaration names in source order.
 	Order []string
+	// GoOutput is the file's `@go output` path. Only a tombstone reads it: it names the
+	// Go root of a chain whose live schema is gone.
+	GoOutput string
 }
 
 // Alias is one `Name = vK.Name` line: the type is unchanged at this version
@@ -226,6 +229,7 @@ func (r *Resolver) load(livePath string, chain Chain, n int) (*File, error) {
 		Live:      imports.live,
 		LivePaths: imports.livePaths,
 		Order:     declarationOrder(ast),
+		GoOutput:  fileGoOutput(ast),
 	}
 	for _, t := range b.table.TypesInNamespace(ns) {
 		if _, ok := f.Aliases[t.Name]; ok {
@@ -344,6 +348,26 @@ func (r *Resolver) Ended(livePath string) (bool, error) {
 		return false, err
 	}
 	return f.Tombstone(), nil
+}
+
+// fileGoOutput returns the path of the file's `@go output` line, or "" when it has
+// none.
+func fileGoOutput(ast parser.ISchemaContext) string {
+	for _, fd := range ast.AllFileDomain() {
+		content := fd.DomainContent()
+		if fd.IDENT().GetText() != "go" || content == nil ||
+			content.Expression() == nil {
+			continue
+		}
+		expr := content.Expression()
+		values := expr.AllExpressionValue()
+		if expr.IDENT().GetText() != "output" || len(values) != 1 ||
+			values[0].STRING_LIT() == nil {
+			continue
+		}
+		return strings.Trim(values[0].STRING_LIT().GetText(), `"`)
+	}
+	return ""
 }
 
 // declarationOrder lists the file's top-level declaration names in source

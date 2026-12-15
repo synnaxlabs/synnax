@@ -130,12 +130,23 @@ class TestScaler:
         offline_pair_step(s, found)
         assert started(client) == [A]
 
-    def test_should_start_spot_instances_first(self, client: Client) -> None:
+    def test_should_start_on_demand_instances_before_spot_ones(
+        self, client: Client
+    ) -> None:
         s = scaler(client)
         spot = instance("stopped") | {"spot": True}
-        found = {"i-0aaa": instance("stopped"), "i-0bbb": spot}
+        found = {"i-0aaa": spot, "i-0bbb": instance("stopped")}
         offline_pair_step(s, found)
         assert started(client) == [B]
+
+    def test_should_start_a_spot_instance_for_the_overflow(
+        self, client: Client
+    ) -> None:
+        s = scaler(client)
+        spot = instance("stopped") | {"spot": True}
+        found = {"i-0aaa": spot, "i-0bbb": instance("stopped")}
+        offline_pair_step(s, found, queued={POOL: 2})
+        assert sorted(started(client)) == [A, B]
 
     def test_should_skip_an_instance_still_stopped_after_its_start(
         self, client: Client
@@ -675,12 +686,14 @@ class TestScalerBorrow:
         self.step(s, queued={CPP_POOL: 1})
         assert started(client) == [B]
 
-    def test_should_borrow_spot_build_bots_first(self, client: Client) -> None:
+    def test_should_borrow_on_demand_build_bots_before_spot_ones(
+        self, client: Client
+    ) -> None:
         s = scaler(client)
         self.step(
             s,
             queued={CPP_POOL: 1},
-            found={"i-0bbb": instance("stopped") | {"spot": True}},
+            found={"i-0aaa": instance("stopped") | {"spot": True}},
         )
         assert started(client) == [B]
 
