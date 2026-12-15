@@ -3066,13 +3066,13 @@ var _ = Describe("Driver", func() {
 				var taskCtx context.Context
 				Eventually(stopping).Should(Receive(&taskCtx))
 				d.stop()
-				Expect(taskCtx.Err()).ToNot(HaveOccurred())
+				Expect(taskCtx.Err()).To(Succeed())
 				stopCtx, cancel := context.WithCancelCause(ctx)
 				defer cancel(nil)
 				stopped := make(chan error, 1)
 				go func() { stopped <- d.StopTasks(stopCtx) }()
 				Consistently(stopped, 20*time.Millisecond).ShouldNot(Receive())
-				Expect(taskCtx.Err()).ToNot(HaveOccurred())
+				Expect(taskCtx.Err()).To(Succeed())
 				if timedOut {
 					cancel(errLimit)
 					Eventually(stopped).Should(Receive(MatchError(errLimit)))
