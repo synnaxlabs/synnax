@@ -1183,6 +1183,9 @@ export class Table<
         // A repeat marks the delete as committed, so it also counts as a write.
         if (removal !== "evict" && this.tombstones.has(k))
           this.unsequencedStamps.set(k, ++this.writeSeq);
+        // A fetch in flight can hold the record of a key deleted while absent.
+        else if (removal !== "evict" && this.inFlight.length > 0)
+          this.dropped.set(k, ++this.writeSeq);
         this.notify({ variant: "delete", key: k });
       }),
     );
