@@ -2568,10 +2568,11 @@ TEST_F(ForwarderSpoolTest, SendsALiveSpillInBatchesDuringAnExpiredHold) {
     server->lose();
     const auto clock = std::make_shared<TestClock>();
     const auto warnings = std::make_shared<Warnings>();
+    const auto budget = std::make_shared<Budget>(4 * FRAME_SIZE);
     Forwarder forwarder(
         server,
         {.channels = {1}},
-        {.budget = std::make_shared<Budget>(4 * FRAME_SIZE),
+        {.budget = budget,
          .drop_report_interval = x::telem::HOUR,
          .held_wait = x::telem::MINUTE,
          .warn = record(warnings),
@@ -2584,7 +2585,7 @@ TEST_F(ForwarderSpoolTest, SendsALiveSpillInBatchesDuringAnExpiredHold) {
     constexpr int outage = 1000;
     for (int i = 0; i < outage; i++)
         ASSERT_NIL(forwarder.write(stamped(static_cast<float>(i))));
-    ASSERT_EVENTUALLY_TRUE(std::filesystem::exists(this->dir / "0.seg"));
+    ASSERT_EVENTUALLY_EQ(budget->used(), 0);
     server->held_opens = true;
     server->restore();
     static_cast<void>(forwarder.retry());
