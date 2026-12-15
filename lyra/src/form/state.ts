@@ -318,7 +318,11 @@ export class State<Z extends z.ZodType> implements observe.Observable<void> {
     const { markTouched = true } = options;
     if (deep.equal(deep.get(this.initialValues, path), value)) this.clearTouched(path);
     else if (markTouched) this.setTouched(path);
-    // A write can restore a touched path above or below its own.
+    this.clearRestored(path);
+  }
+
+  /** Clears each touched path above or below the path that holds its initial value. */
+  private clearRestored(path: string) {
     this.touched.forEach((touched) => {
       if (touched === path) return;
       if (!deep.pathsMatch(touched, path) && !deep.pathsMatch(path, touched)) return;
@@ -401,9 +405,9 @@ export class State<Z extends z.ZodType> implements observe.Observable<void> {
     this.statuses.delete(path);
     this.clearTouched(path);
     this.cachedRefs.delete(path);
-    if (parent == null) return;
-    const list = deep.get(this.values, parent);
-    if (Array.isArray(list)) this.checkTouched(parent, list);
+    const list = parent == null ? undefined : deep.get(this.values, parent);
+    if (parent != null && Array.isArray(list)) this.checkTouched(parent, list);
+    else this.clearRestored(path);
   }
 
   validate(validateUntouched?: boolean, path?: string): boolean {

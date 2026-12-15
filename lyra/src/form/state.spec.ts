@@ -680,6 +680,17 @@ describe("State", () => {
       form.remove(basic.tags[0]);
       expect(form.value().tags).toEqual(["typescript"]);
     });
+
+    it("should clear the touched flag of a parent that a remove restores", () => {
+      const { form, hasTouched } = createBasic({
+        ...initialValues,
+        profile: { bio: "Software developer" },
+      });
+      form.set(basic.profile, { bio: "Software developer", website: "https://j.com" });
+      form.remove(basic.profile.website);
+      expect(form.get(basic.profile).touched).toBe(false);
+      expect(hasTouched()).toBe(false);
+    });
   });
 
   describe("keyed lists", () => {
