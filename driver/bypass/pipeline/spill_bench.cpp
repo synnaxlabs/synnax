@@ -469,12 +469,14 @@ void first_live(benchmark::State &state) {
         const auto server = std::make_shared<OutageFactory>();
         auto stored = std::make_shared<std::atomic<size_t>>(0);
         auto is_open = std::make_shared<std::atomic<bool>>(false);
+        const auto budget = std::make_shared<Budget>(OutageConfig{}.queue_size);
         auto forwarder = std::make_unique<Forwarder>(
             server,
             synnax::framer::WriterConfig{
                 .channels = {header.channels.begin(), header.channels.end()}
             },
             ForwarderConfig{
+                .budget = budget,
                 .on_open = [is_open] { *is_open = true; },
                 .breaker = {.base_interval = x::telem::HOUR},
                 .spool = sp,
@@ -496,7 +498,9 @@ void first_live(benchmark::State &state) {
             auto fr = at(i, 1.5f);
             static_cast<void>(forwarder->write(fr));
         }
-        while (stored->load() < frames)
+        // The filter sees each frame at the write or at the spool, and the queue frees
+        // its budget once the spool holds the frames.
+        while (stored->load() < frames || budget->used() > 0)
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         const auto start = std::chrono::steady_clock::now();
         server->restore();
