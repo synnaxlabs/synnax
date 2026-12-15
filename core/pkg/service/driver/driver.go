@@ -135,6 +135,9 @@ var (
 	errTaskStopped = errors.New("task stopped")
 	// errTasksEnded is the error of a deploy after RunTasks ended.
 	errTasksEnded = errors.New("the Driver runs no more tasks")
+	// errStopTimeout is the cause of the stop of a task that takes longer than
+	// StopTimeout.
+	errStopTimeout = errors.New("the stop limit of the tasks ended")
 )
 
 // commandSink is a confluence sink that processes incoming command frames.
@@ -935,10 +938,17 @@ func (d *Driver) configure(ctx context.Context, t task.Task, cmdKey string) erro
 	)
 	defer cancel()
 
-	sCtx.Go(func(ctx context.Context) error {
-		return d.deploy(ctx, t, cmdKey)
+	var old *taskRun
+	sCtx.Go(func(ctx context.Context) (err error) {
+		old, err = d.deploy(ctx, t, cmdKey)
+		return err
 	}, signal.RecoverWithErrOnPanic())
 	err := sCtx.Wait()
+	// TaskTimeout limits only the build. The new instance takes no command while the
+	// old one still holds its resources.
+	if old != nil {
+		old.stop(ctx)
+	}
 	if err != nil {
 		d.mu.Lock()
 		d.mu.failures[t.Key] = err
@@ -947,12 +957,18 @@ func (d *Driver) configure(ctx context.Context, t task.Task, cmdKey string) erro
 	return err
 }
 
-// deploy builds t with the first factory that handles it, hands it to RunTasks, stores
-// the instance, and stops the instance that it replaces.
-func (d *Driver) deploy(ctx context.Context, t task.Task, cmdKey string) error {
+// deploy builds t with the first factory that handles it, hands it to RunTasks, and
+// stores the instance. The caller must stop the run that deploy returns, if any: the
+// one
+// that the instance replaces, or the new one when the task no longer exists.
+func (d *Driver) deploy(
+	ctx context.Context,
+	t task.Task,
+	cmdKey string,
+) (*taskRun, error) {
 	// A factory can start the task, and a canceled Run stops no task.
 	if err := ctx.Err(); err != nil {
-		return err
+		return nil, err
 	}
 	for _, f := range d.cfg.Factories {
 		newTask, err := f.ConfigureTask(ctx, t, cmdKey)
@@ -960,11 +976,11 @@ func (d *Driver) deploy(ctx context.Context, t task.Task, cmdKey string) error {
 			continue
 		}
 		if err != nil {
-			return err
+			return nil, err
 		}
 		run, err := d.startRun(ctx, t.Key, newTask)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		// A commit that deleted the task during the deploy marked no instance. The lock
 		// orders this check before markDeleted of any later delete.
@@ -972,7 +988,7 @@ func (d *Driver) deploy(ctx context.Context, t task.Task, cmdKey string) error {
 		exists, err := d.cfg.Task.NewRetrieve().
 			Where(task.MatchKeys(t.Key)).
 			Exists(ctx, d.cfg.DB)
-		old, replaced := d.mu.instances[t.Key]
+		old := d.mu.instances[t.Key].run
 		if exists {
 			d.mu.instances[t.Key] = instance{
 				task: newTask,
@@ -982,16 +998,12 @@ func (d *Driver) deploy(ctx context.Context, t task.Task, cmdKey string) error {
 		}
 		d.mu.Unlock()
 		if err != nil || !exists {
-			run.stop(ctx)
-			return err
-		}
-		if replaced {
-			old.run.stop(ctx)
+			return run, err
 		}
 		d.cfg.L.Info("configured task", zap.Stringer("task", t))
-		return nil
+		return old, nil
 	}
-	return errors.Wrapf(ErrTaskNotHandled, "task type '%s'", t.Type)
+	return nil, errors.Wrapf(ErrTaskNotHandled, "task type '%s'", t.Type)
 }
 
 // markDeleted marks the instance of each task that r deletes and forgets a failed
@@ -1059,6 +1071,8 @@ func (d *Driver) release(ctx context.Context, key task.Key) bool {
 // running. When ctx ends first, it cancels the tasks that did not stop and returns an
 // error that names them. Call it after Run returns, while RunTasks runs.
 func (d *Driver) StopTasks(ctx context.Context) error {
+	ctx, cancel := context.WithTimeoutCause(ctx, d.cfg.StopTimeout, errStopTimeout)
+	defer cancel()
 	d.mu.Lock()
 	runs := d.mu.runs.Slice()
 	d.mu.instances = make(map[task.Key]instance)

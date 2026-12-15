@@ -269,20 +269,30 @@ var _ = Describe("Commander", func() {
 				release  = make(chan struct{})
 				errLimit = errors.New("out of time")
 			)
-			c := open(func(
-				context.Context,
-				task.Command,
-			) (msgpack.EncodedJSON, error) {
-				close(started)
-				<-release
-				return nil, nil
-			})
+			c := MustSucceed(driver.NewCommander(driver.CommanderConfig{
+				Status: handler,
+				Exec: func(
+					context.Context,
+					task.Command,
+				) (msgpack.EncodedJSON, error) {
+					close(started)
+					<-release
+					return nil, nil
+				},
+				Message: "Listed files",
+			}))
+			stopRun := GoRun(ctx, c.Run)
 			run(ctx, c, "list")
 			Eventually(started).Should(BeClosed())
 			stopCtx, cancel := context.WithCancelCause(ctx)
 			cancel(errLimit)
 			Expect(c.Stop(stopCtx)).To(MatchError(errLimit))
+			By("Waiting for the command in Run")
+			returned := make(chan error, 1)
+			go func() { returned <- stopRun() }()
+			Consistently(returned, 20*time.Millisecond).ShouldNot(Receive())
 			close(release)
+			Eventually(returned).Should(Receive(Succeed()))
 		})
 
 		It("Should answer commands sent after a stop", func(ctx SpecContext) {

@@ -28,8 +28,8 @@ type Task interface {
 	// Stop shuts down the task, and waits until the task ends or ctx ends. When ctx
 	// ends first, Stop returns its cause, and the task still ends. Stop writes no
 	// status: a successor instance owns status reporting. The Driver calls Stop once,
-	// while Run runs. It calls Stop before Run, each with an ended ctx, for a task that
-	// it discards.
+	// before it ends the ctx of Run, whether or not Run already returned. It calls Stop
+	// before Run, each with an ended ctx, for a task that it discards.
 	Stop(ctx context.Context) error
 }
 

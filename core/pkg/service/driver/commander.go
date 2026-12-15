@@ -82,6 +82,8 @@ type Commander struct {
 		cancel context.CancelFunc
 		sync.Mutex
 	}
+	// stops tracks the work of Stop. Run waits for it.
+	stops sync.WaitGroup
 }
 
 var _ Task = (*Commander)(nil)
@@ -182,11 +184,16 @@ func checkSize(data msgpack.EncodedJSON) error {
 	}
 }
 
-// Run implements Task. It returns nil at once: Exec runs each command.
-func (c *Commander) Run(context.Context) error { return nil }
+// Run implements Task. Exec runs each command, so Run only waits for ctx to end, then
+// for the commands of a Stop that returned early.
+func (c *Commander) Run(ctx context.Context) error {
+	<-ctx.Done()
+	c.stops.Wait()
+	return nil
+}
 
-// Stop implements Task. It cancels the commands and waits for them to return. It writes
-// no status.
+// Stop implements Task. It cancels the commands and waits for them to return, until ctx
+// ends. It writes no status.
 func (c *Commander) Stop(ctx context.Context) error {
 	c.commands.Lock()
 	sCtx, cancel := c.commands.sCtx, c.commands.cancel
@@ -196,10 +203,7 @@ func (c *Commander) Stop(ctx context.Context) error {
 		return nil
 	}
 	cancel()
-	select {
-	case <-sCtx.Stopped():
+	return StopIn(ctx, &c.stops, func() error {
 		return errors.Skip(sCtx.Wait(), context.Canceled)
-	case <-ctx.Done():
-		return context.Cause(ctx)
-	}
+	})
 }
