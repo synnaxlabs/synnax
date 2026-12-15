@@ -195,11 +195,21 @@ abort_cmd => run.abort    // Starts the instance at abort, or moves it there.
 ## Stages and sequences as arguments
 
 A parameter of type `stage` or `sequence` takes a stage or a sequence. A flow that names
-the parameter acts on the argument of the call.
+the parameter acts on the argument of the call. A type after the word lets the compiler
+check a member that a flow names through the parameter. With no type, only a call checks
+it, and the parameter gets [W3001](/reference/control/arc/reference/errors#w3001).
 
-```arc channels="start_cmd, tank_pt, press_vlv_cmd, vent_vlv_cmd" bodies="watch, main, press, vent"
-stage watch(target stage) {
+```arc channels="start_cmd, stop_cmd, tank_pt, press_vlv_cmd, vent_vlv_cmd" bodies="watch, shutdown, relief, main, press, vent"
+stage watch(target stage) {    // No type.
     tank_pt > 500 => target
+}
+
+stage shutdown(seq sequence main) {    // Takes only an instance of main.
+    stop_cmd => seq.vent
+}
+
+stage relief(seq sequence { stage vent }) {    // Takes a sequence with a stage vent.
+    tank_pt > 700 => seq.vent
 }
 
 sequence main {
@@ -213,7 +223,10 @@ sequence main {
     }
 }
 
-start_cmd => main
+run := main
+start_cmd => run
+start_cmd => shutdown(run)
+start_cmd => relief(run)
 ```
 
 <Divider.Divider x />

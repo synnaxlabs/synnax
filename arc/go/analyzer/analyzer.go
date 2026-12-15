@@ -81,6 +81,9 @@ func warnParamMembers(ctx acontext.Context[parser.IProgramContext]) {
 		}
 	}
 	for _, p := range params {
+		if hasError(*ctx.Diagnostics, p.AST) {
+			continue
+		}
 		var uses []string
 		for _, verb := range []string{"goes to", "passes"} {
 			if paths := named[p][verb]; len(paths) > 0 {

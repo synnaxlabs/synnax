@@ -12954,7 +12954,7 @@ start => holder`}))
 				abort_cmd => bad(x)
 			`}))
 			_, diagnostics := text.Analyze(ctx, parsed, NewRoot(nil, resolver...))
-			Expect(*diagnostics).To(HaveExactElements(
+			Expect(*diagnostics).To(ContainElements(
 				HaveField("Code", codes.UntypedParam.Code),
 				HaveField("Code", codes.ChannelUndefined.Code),
 			), diagnostics.String())

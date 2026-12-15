@@ -408,8 +408,9 @@ FunctionDeclaration ::= 'func' Identifier '(' InputList? ')' ('{' TriggerList? '
 
 TriggerList ::= InputList
 InputList ::= Input (',' Input)* ','?
-Input ::= Identifier (Type ('=' Literal)? | BodyType)
-BodyType ::= 'stage' | 'sequence'                      // sequence and stage parameters only
+Input ::= Identifier (Type ('=' Literal)? | BodyType)  // no BodyType in a function
+BodyType ::= ('stage' | 'sequence') (Identifier ('.' Identifier)? | MemberList)?
+MemberList ::= '{' (('stage' Identifier | 'sequence' Identifier MemberList?) ','?)+ '}'
 
 OutputType ::= Type                                    // single unnamed output
              | Identifier Type                         // single named output
@@ -728,6 +729,13 @@ parameter list, and the list cannot be empty.
   [names a copy](#members-of-a-stage-or-sequence) of a stage or sequence, or a `stage`
   or `sequence` parameter of the caller. A call in a sequence can also pass a step of
   that sequence. A line that names the parameter acts on the argument.
+- A `stage` or `sequence` parameter can have a type. A name, such as `f sequence fill`
+  or `f sequence tanks.fill`, takes only a copy of that stage or sequence. A list, such
+  as `f sequence { stage close }`, takes each sequence that has each listed member. A
+  `stage` parameter cannot have a list, and no type takes a step.
+- `parameter.member` names a member of the argument. With a type, it is checked at its
+  line, and so is a call that passes the parameter. With no type, each call checks both,
+  and `parameter.member` gives a warning (`W3001`).
 - A top-level sequence or stage cannot be an argument. Declare a variable for it and
   pass the variable.
 

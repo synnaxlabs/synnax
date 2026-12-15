@@ -1090,6 +1090,19 @@ var _ = Describe("A stage or sequence as a parameter", func() {
 				}
 			`),
 		)
+
+		It("Should give no warning for a type that has an error", func(
+			bCtx SpecContext,
+		) {
+			ctx := analyze(bCtx, `
+				stage jump(hf sequence nope) {
+					skip => hf.s1
+				}
+			`)
+			Expect(*ctx.Diagnostics).To(HaveExactElements(
+				HaveField("Code", codes.SymbolUndefined.Code),
+			), ctx.Diagnostics.String())
+		})
 	})
 
 	Describe("With a name as its type", func() {

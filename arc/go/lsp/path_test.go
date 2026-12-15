@@ -395,7 +395,7 @@ start_cmd => monitor(x)
 		OpenArcDocument(server, ctx, docURI, content)
 		Expect(client.Diagnostics()).To(HaveExactElements(SatisfyAll(
 			HaveField("Severity", protocol.DiagnosticSeverityWarning),
-			HaveField("Message", ContainSubstring("'monitor' goes to 'hf.s1'")),
+			WithTransform(DiagnosticMessage, HaveSuffix("'monitor' goes to 'hf.s1'")),
 		)))
 	})
 
