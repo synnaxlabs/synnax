@@ -111,6 +111,51 @@ describe("Panel Client", () => {
         pan.name,
       );
     });
+
+    it("should settle a rename batched with a refused rename once both settle", async () => {
+      // Holds each rename until the spec lets it go.
+      const gates: Array<PromiseWithResolvers<void>> = [];
+      const held = createTestClient({
+        middleware: [
+          async (ctx, next) => {
+            if (ctx.target.endsWith("/panel/dispatch")) {
+              const gate = Promise.withResolvers<void>();
+              gates.push(gate);
+              await gate.promise;
+            }
+            return await next(ctx);
+          },
+        ],
+      });
+      await held.connect();
+      await waitForStreamLive(held.connection);
+      const pan = await held.panels.create({
+        name: `panel-${id.create()}`,
+        project: proj,
+      });
+      const first = held.panels.rename(pan.key, "first");
+      await expect.poll(() => gates).toHaveLength(1);
+      const good = held.panels.rename(pan.key, "good");
+      const refused = held.panels.rename(pan.key, "");
+      gates[0].resolve();
+      await first;
+      await expect.poll(() => gates).toHaveLength(2);
+      let atSettle: string | undefined;
+      const settled = held.panels.settled(pan.key).then(() => {
+        atSettle = expectLive(held.panels.watch(pan.key).getCached()).name;
+      });
+      // The Core refuses the batch, and each rename then goes out alone.
+      gates[1].resolve();
+      await expect.poll(() => gates).toHaveLength(3);
+      gates[2].resolve();
+      await good;
+      await expect.poll(() => gates).toHaveLength(4);
+      gates[3].resolve();
+      await expect(refused).rejects.toThrow("name: required");
+      await settled;
+      expect(atSettle).toEqual("good");
+      expect((await createTestClient().panels.retrieve(pan.key)).name).toEqual("good");
+    });
   });
 
   describe("create", () => {

@@ -98,6 +98,9 @@ const pushOnto = <A>(
   );
 };
 
+/** The first push of an entry, which a failed send makes again. */
+type Pushed = Pick<StackEntry<unknown>, "key" | "ts" | "tick">;
+
 /** Opened is the undo stack as a transaction that gathers found it when it began. */
 interface Opened<A> {
   /** tick is the last tick before the transaction began. */
@@ -766,7 +769,9 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
   // rollback restores what came before its edit. The Core stored none of a refused
   // batch, so when it holds two or more edits, each is made again into a split batch of
   // its own, to fail only for itself. Every other failed edit rejects with the error.
-  // The queued edits are then made again after those, each back into split or next.
+  // The queued edits are then made again after those, each back into split or next. The
+  // doc stays pending until the edits made again hold their entries, so that settled
+  // waits for them.
   private fail(
     key: Key,
     failed: Batch<State, Action>,
@@ -779,7 +784,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     if (next != null) revert(next);
     split.toReversed().forEach(revert);
     revert(failed);
-    this.discard(
+    this.withdraw(
       key,
       failed.entry.dispatchKey,
       ...split.map(({ entry }) => entry.dispatchKey),
@@ -791,6 +796,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     for (const { members, refusal } of split)
       members.forEach((m) => this.remake(key, queue, m, refusal));
     next?.members.forEach((m) => this.remake(key, queue, m));
+    if (this.rebases.get(key)?.pending.length === 0) this.release(key);
   }
 
   // Makes a queued edit again on the cached doc. With a refusal, the edit goes into a
@@ -953,14 +959,24 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
    * Removes the pending entries with the dispatch keys, which the Core did not apply.
    */
   private discard(key: Key, ...dispatchKeys: string[]): void {
+    if (
+      this.withdraw(key, ...dispatchKeys) &&
+      this.rebases.get(key)?.pending.length === 0
+    )
+      this.release(key);
+  }
+
+  // Removes the pending entries as discard does, and keeps the doc pending when none
+  // are left. Returns whether it removed an entry.
+  private withdraw(key: Key, ...dispatchKeys: string[]): boolean {
     const r = this.rebases.get(key);
-    if (r == null) return;
+    if (r == null) return false;
     const kept = r.pending.filter((p) => !dispatchKeys.includes(p.dispatchKey));
-    if (kept.length === r.pending.length) return;
+    if (kept.length === r.pending.length) return false;
     this.leave(...r.pending.filter((p) => !kept.includes(p)));
     r.pending = kept;
     this.write(key, r);
-    if (r.pending.length === 0) this.release(key);
+    return true;
   }
 
   /**
@@ -1040,27 +1056,28 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     return this.record(key, forward, inverse, targets, kindOverride).rollback;
   }
 
-  // Pushes an entry as recordEntry does. With remakeOf, makes the entry with that key
-  // again after a failed send. Returns the key of the entry that holds the push.
+  // Pushes an entry as recordEntry does. With remakeOf, makes the entry again after a
+  // failed send, with the key, time, and tick of its first push. Returns those of the
+  // push, with the key of the entry that holds it.
   private record(
     key: Key,
     forward: Action[],
     inverse: Action[],
     targets: readonly string[],
     kindOverride?: string,
-    remakeOf?: string,
+    remakeOf?: Pushed,
     opened?: Opened<Action>,
-  ): { rollback: destructor.Destructor; entryKey?: string } {
+  ): { rollback: destructor.Destructor; pushed?: Pushed } {
     if (targets.length === 0) return { rollback: destructor.NOOP };
     const undoableForward = forward.filter(this.params.isUndoable);
     if (undoableForward.length === 0) return { rollback: destructor.NOOP };
     const entry: StackEntry<Action> = {
-      key: remakeOf ?? id.create(),
+      key: remakeOf?.key ?? id.create(),
       forward: undoableForward,
       inverse,
       kind: kindOverride ?? this.params.kindOf(forward),
-      ts: this.params.now(),
-      tick: ++this.tick,
+      ts: remakeOf?.ts ?? this.params.now(),
+      tick: remakeOf?.tick ?? ++this.tick,
       targets,
     };
     const rollback = this.updateUndo(key, (s) => ({
@@ -1077,17 +1094,18 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
           : gatherOnto(s.undo, entry, opened, this.params.stackCap),
       redo: [],
     }));
-    return { rollback, entryKey: this.undos.get(key)?.undo.at(-1)?.key };
+    const holder = this.undos.get(key)?.undo.at(-1)?.key ?? entry.key;
+    return { rollback, pushed: { key: holder, ts: entry.ts, tick: entry.tick } };
   }
 
-  // Records the entry for a dispatch or transaction, and records it again under the
-  // same key when a failed send makes the edit again.
+  // Records the entry for a dispatch or transaction, and records it again as its first
+  // push when a failed send makes the edit again.
   private stackRecorder(
     key: Key,
     kind?: string,
     opened?: Opened<Action>,
   ): (applied: Applied<Action>) => destructor.Destructor {
-    let entryKey: string | undefined;
+    let pushed: Pushed | undefined;
     return ({ processed, inverse, targets }) => {
       const recorded = this.record(
         key,
@@ -1095,10 +1113,10 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
         inverse,
         targets,
         kind,
-        entryKey,
+        pushed,
         opened,
       );
-      entryKey ??= recorded.entryKey;
+      pushed ??= recorded.pushed;
       return recorded.rollback;
     };
   }

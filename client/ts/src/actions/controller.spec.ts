@@ -1172,6 +1172,46 @@ describe("actions.Controller", () => {
         expect(calls).toHaveLength(3);
       });
 
+      it.each([
+        ["sent alone after a refusal", ["a", "b", "bad"]],
+        ["queued behind a refused edit", ["bad", "b"]],
+      ])(
+        "keeps an edit %s out of a transaction that opened after it",
+        async (_, keys) => {
+          const { gate, send } = createRefusingSend();
+          const { docs, controller } = setupStore({ send });
+          prime(docs, "k", { a: 0, b: 0, c: 0 });
+          const edits = keys.map((k) => controller.dispatch("k", [set(k, 1)]));
+          const tx = controller.transaction("k");
+          tx.add(set("c", 3));
+          gate.resolve();
+          await Promise.allSettled(edits);
+          expect(docs.get("k")?.values.b).toBe(1);
+          expect(await tx.commit({ gathers: true })).toBe(true);
+          expect(controller.prepareUndo("k")?.actions).toEqual([set("c", 0)]);
+        },
+      );
+
+      it.each([
+        ["sent alone after a refusal", ["y", "x", "bad"]],
+        ["queued behind a refused edit", ["bad", "x"]],
+      ])("keeps the time of an edit %s for coalescing", async (_, keys) => {
+        const clock = createFakeClock();
+        const { gate, send } = createRefusingSend();
+        const { docs, controller } = setupStore({ send, now: clock.now });
+        prime(docs, "k", { x: 0, y: 0 });
+        const edits = keys.map((k) => controller.dispatch("k", [set(k, 1)]));
+        // The refusal comes ten seconds after the edit to x.
+        clock.advance(TimeSpan.seconds(10));
+        gate.resolve();
+        await Promise.allSettled(edits);
+        expect(docs.get("k")?.values.x).toBe(1);
+        clock.advance(TimeSpan.milliseconds(100));
+        expect(await controller.dispatch("k", [set("x", 2)])).toBe(true);
+        // The edits to x are ten seconds apart, so they stay two undo entries.
+        expect(controller.prepareUndo("k")?.actions).toEqual([set("x", 1)]);
+      });
+
       it("sends a refused batch of one edit once", async () => {
         const { gate, send } = createRefusingSend();
         const { docs, controller } = setupStore({ send });
@@ -1820,6 +1860,50 @@ describe("actions.Controller", () => {
       calls[0].reject(new Error("boom"));
       await expect(dispatched).rejects.toThrow("boom");
       expect(await done()).toBe(true);
+    });
+
+    it("waits for the edits that a refused batch sends again alone", async () => {
+      const { send, calls } = createHeldSend();
+      const { docs, controller, downs } = setupStore({ send });
+      // With the stream down, a send that resolves settles at once, without its echo.
+      downs.notify();
+      prime(docs, "k", { a: 0 });
+      const one = controller.dispatch("k", [set("a", 1)]);
+      const two = controller.dispatch("k", [set("b", 2)]);
+      const bad = controller.dispatch("k", [set("bad", 1)]);
+      calls[0].resolve();
+      expect(await one).toBe(true);
+      await expect.poll(() => calls).toHaveLength(2);
+      const done = watch(controller.settled("k"));
+      calls[1].reject(new ValidationError("bad breaks a rule"));
+      await expect.poll(() => calls).toHaveLength(3);
+      expect(await done()).toBe(false);
+      calls[2].resolve();
+      expect(await two).toBe(true);
+      await expect.poll(() => calls).toHaveLength(4);
+      expect(await done()).toBe(false);
+      calls[3].reject(new ValidationError("bad breaks a rule"));
+      await expect(bad).rejects.toThrow(ValidationError);
+      expect(await done()).toBe(true);
+      expect(docs.get("k")).toEqual({ values: { a: 1, b: 2 } });
+    });
+
+    it("waits for an edit queued behind a failed send", async () => {
+      const { send, calls } = createHeldSend();
+      const { docs, controller, downs } = setupStore({ send });
+      downs.notify();
+      prime(docs, "k", { a: 0 });
+      const one = controller.dispatch("k", [set("a", 1)]);
+      const queued = controller.dispatch("k", [set("b", 2)]);
+      const done = watch(controller.settled("k"));
+      calls[0].reject(new Unreachable());
+      await expect(one).rejects.toThrow(Unreachable);
+      await expect.poll(() => calls).toHaveLength(2);
+      expect(await done()).toBe(false);
+      calls[1].resolve();
+      expect(await queued).toBe(true);
+      expect(await done()).toBe(true);
+      expect(docs.get("k")).toEqual({ values: { a: 0, b: 2 } });
     });
 
     it("waits for an open transaction until it aborts", async () => {
