@@ -567,6 +567,65 @@ var _ = Describe("Writer", func() {
 				))
 		})
 
+		// sealAndGoOn commits first, seals both segments, and goes on with the stretch
+		// at 200 in new segments, which it returns.
+		sealAndGoOn := func() (uint64, uint64) {
+			GinkgoHelper()
+			Expect(w.Commit(first())).To(Succeed())
+			MustSucceed(w.Seal(5))
+			MustSucceed(w.Seal(6))
+			c5, c6 := MustSucceed(w.NewSegment(5)), MustSucceed(w.NewSegment(6))
+			Expect(w.Commit(commit(1, number, 2, 200, 200, slot(c5, 8), slot(c6, 4)))).
+				To(Succeed())
+			return c5, c6
+		}
+
+		It("Should refuse a commit in a new segment whose stretch goes on over "+
+			"stored data from the sealed segment", func() {
+			Expect(w.Commit(first())).To(Succeed())
+			MustSucceed(w.Seal(5))
+			MustSucceed(w.Seal(6))
+			c5, c6 := MustSucceed(w.NewSegment(5)), MustSucceed(w.NewSegment(6))
+			n := MustSucceed(w.NewAlignment())
+			Expect(w.Commit(commit(1, n, 0, 150, 150, slot(c5, 8), slot(c6, 4)))).
+				To(Succeed())
+			Expect(w.Commit(commit(1, number, 2, 200, 200, slot(c5, 16),
+				slot(c6, 8)))).To(SatisfyAll(
+				conflict(),
+				MatchError(
+					ContainSubstring("overlaps its stored data from 150 to 150"),
+				),
+			))
+		})
+
+		It("Should refuse a commit in the time that a stretch goes on over from a "+
+			"sealed segment", func() {
+			c5, c6 := sealAndGoOn()
+			n := MustSucceed(w.NewAlignment())
+			Expect(w.Commit(commit(1, n, 0, 150, 150, slot(c5, 16), slot(c6, 8)))).
+				To(SatisfyAll(
+					conflict(),
+					MatchError(
+						ContainSubstring("overlaps its stored data from 111 to 200"),
+					),
+				))
+		})
+
+		It("Should refuse a writer that starts in the time that a stretch goes on "+
+			"over from a sealed segment", func() {
+			sealAndGoOn()
+			Expect(w.Close()).To(Succeed())
+			Expect(
+				s.OpenWriter(context.Background(), clockWriter(150, true, 5)),
+			).Error().
+				To(SatisfyAll(
+					conflict(),
+					MatchError(
+						ContainSubstring("inside its stored data from 111 to 200"),
+					),
+				))
+		})
+
 		DescribeTable(
 			"Should refuse a commit that breaks a value rule",
 			func(c func() *log.Commit, msg string) {
