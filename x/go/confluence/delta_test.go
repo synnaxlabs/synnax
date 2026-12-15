@@ -44,6 +44,12 @@ var _ = Describe("Delta", func() {
 			Eventually(outputOne.Outlet()).Should(Receive(Equal(1)))
 			Eventually(outputTwo.Outlet()).Should(Receive(Equal(1)))
 		})
+		It("Should hold an inlet given twice once", func() {
+			delta := &DeltaMultiplier[int]{}
+			delta.OutTo(outputOne, outputTwo)
+			delta.OutTo(outputOne)
+			Expect(delta.Out).To(HaveExactElements(outputOne, outputTwo))
+		})
 		It("Should close inlets when the delta is closed", func() {
 			delta := &DeltaMultiplier[int]{}
 			delta.OutTo(outputOne)

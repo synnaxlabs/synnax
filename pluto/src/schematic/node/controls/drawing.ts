@@ -632,7 +632,11 @@ const horn = (): Sketch.Sketch => {
     }) +
     path(MOUTH, edged(Sketch.GROUND, Sketch.STEEL.edge, 1)) +
     show(ON, waves);
-  return sketch(shapes, [-17, -11.5, 34.2, 16], [["1", "left", [-17, 0]]]);
+  const reach = 34.2;
+  return {
+    ...sketch(shapes, [-17, -11.5, reach, 16], [["1", "left", [-17, 0]]]),
+    padding: { top: 0, right: reach - 15, bottom: 0, left: 0, effects: true },
+  };
 };
 
 const tick = (deg: number): string => {

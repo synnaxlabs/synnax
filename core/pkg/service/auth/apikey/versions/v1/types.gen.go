@@ -32,16 +32,19 @@ type APIKey struct {
 	Hash []byte `json:"hash" msgpack:"hash"`
 	// Name is a label that tells the subject's keys apart.
 	Name string `json:"name" msgpack:"name"`
-	// Created is when the key was created.
+	// Created is when the key's current secret was created.
 	Created telem.TimeStamp `json:"created" msgpack:"created"`
 	// Expires is when the key stops logging in. TimeStamp max means never.
 	Expires telem.TimeStamp `json:"expires" msgpack:"expires"`
+	// PreviousHash is the hash of the secret that the last rotation was sent with, in
+	// the format of hash, or empty. It logs in until a newer secret logs in.
+	PreviousHash []byte `json:"previous_hash" msgpack:"previous_hash"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (a APIKey) Validate() error {
-	v := validate.New("APIKey")
+	v := validate.New()
 	v.NotEmptyString("name", a.Name)
 	v.Exec(func() error { return validate.PathedError(a.Subject.Validate(), "subject") })
 	return v.Error()

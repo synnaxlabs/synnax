@@ -21,7 +21,11 @@ import freighter
 import synnax as sy
 from freighter import Context, Empty, Next
 from freighter.mock import MockUnaryClient
-from synnax.auth.client import _SessionCreateResponse
+from synnax.auth.client import (
+    _APIKeyRotateResponse,
+    _SessionCreateRequest,
+    _SessionCreateResponse,
+)
 from synnax.auth.password.client import _SetResponse
 from synnax.auth.session.client import _DeleteRequest
 from synnax.exceptions import create_registry
@@ -596,6 +600,99 @@ class TestAPIKeys:
         fresh_client.auth.api_keys.delete(never.key, key.key, day.key)
         keyed.close()
 
+    def test_rotate(self, login_info: tuple[str, int, str, str]) -> None:
+        """Should give the key a new secret, and keep the session and the lifetime."""
+        host, port, username, password = login_info
+        admin = sy.Synnax(
+            host=host, port=port, username=username, password=password, insecure=True
+        )
+        lifetime = sy.TimeSpan.DAY * 30
+        token, key = admin.auth.api_keys.create(
+            "rotated", expiry=sy.auth.apikey.LifetimeExpiry(value=lifetime)
+        )
+        keyed = sy.Synnax(host=host, port=port, api_key=token, insecure=True)
+        keyed.auth.sessions.retrieve()
+        assert keyed.auth.session is not None
+        session = keyed.auth.session.key
+        new_token, new_key = keyed.auth.rotate_api_key()
+        assert new_key.key == key.key
+        assert new_token != token
+        assert keyed.auth.proof == sy.auth.APIKeyProof(key=new_token)
+        new_token, new_key = keyed.auth.rotate_api_key()
+        assert new_key.name == "rotated"
+        assert new_key.subject == key.subject
+        kept = sy.TimeSpan(new_key.expires - new_key.created)
+        assert abs(kept - lifetime) < sy.TimeSpan.SECOND
+        keyed.auth.sessions.retrieve()
+        assert keyed.auth.session is not None
+        assert keyed.auth.session.key == session
+        sy.Synnax(host=host, port=port, api_key=new_token, insecure=True).close()
+        admin.auth.api_keys.delete(new_key.key)
+        keyed.close()
+        admin.close()
+
+    def test_rotate_twice(self, login_info: tuple[str, int, str, str]) -> None:
+        """Should keep the token that the second rotation was sent with, and refuse the
+        first token.
+        """
+        host, port, username, password = login_info
+        admin = sy.Synnax(
+            host=host, port=port, username=username, password=password, insecure=True
+        )
+        first, _ = admin.auth.api_keys.create("rotated twice")
+        keyed = sy.Synnax(host=host, port=port, api_key=first, insecure=True)
+        second, _ = keyed.auth.rotate_api_key()
+        third, key = keyed.auth.rotate_api_key()
+        with pytest.raises(sy.AuthError):
+            sy.Synnax(host=host, port=port, api_key=first, insecure=True)
+        sy.Synnax(host=host, port=port, api_key=second, insecure=True).close()
+        sy.Synnax(host=host, port=port, api_key=third, insecure=True).close()
+        admin.auth.api_keys.delete(key.key)
+        keyed.close()
+        admin.close()
+
+    def test_rotate_password_session(
+        self, login_info: tuple[str, int, str, str]
+    ) -> None:
+        """Should refuse to rotate when the client logged in with a password."""
+        host, port, username, password = login_info
+        admin = sy.Synnax(
+            host=host, port=port, username=username, password=password, insecure=True
+        )
+        with pytest.raises(sy.ValidationError):
+            admin.auth.rotate_api_key()
+        admin.close()
+
+    def test_rotated_key_after_lost_password_change(self) -> None:
+        """Should log in with only the rotated key after the answer to a password
+        change is lost.
+        """
+        subject = sy.resource.ID(key=str(uuid4()), type="user")
+        key = sy.auth.apikey.APIKey(
+            subject=subject,
+            name="rotated",
+            created=sy.Timestamp(0),
+            expires=sy.Timestamp.MAX,
+        )
+        transport = MockUnaryClient(
+            responses=[_APIKeyRotateResponse(token="second", key=key), Empty()],
+            response_errors=[
+                None,
+                sy.Unreachable(message="answer lost"),
+                sy.AuthError("refused"),
+            ],
+        )
+        auth = sy.auth.Client(
+            transport=transport, proof=sy.auth.APIKeyProof(key="first")
+        )
+        auth.rotate_api_key()
+        with pytest.raises(sy.Unreachable, match="answer lost"):
+            auth.passwords.set("new", current_password="old")
+        with pytest.raises(sy.AuthError, match="refused"):
+            auth.authenticate()
+        logins = [r for r in transport.requests if isinstance(r, _SessionCreateRequest)]
+        assert [r.proof for r in logins] == [sy.auth.APIKeyProof(key="second")]
+
     def test_wrong_key(self, login_info: tuple[str, int, str, str]) -> None:
         """Should reject a key the Core never issued."""
         host, port, _, _ = login_info
@@ -683,6 +780,33 @@ class TestPasswords:
         client.auth.log_out()
         reopened = client.auth.sessions.retrieve()
         assert replacement.key not in [s.key for s in reopened]
+        client.close()
+
+    def test_set_own_with_rotated_key(
+        self,
+        login_info: tuple[str, int, str, str],
+        fresh_client: sy.Synnax,
+        empty_role: sy.Role,
+    ) -> None:
+        """Should keep the session and the rotated key of a client that logged in with
+        an API key.
+        """
+        host, port, _, _ = login_info
+        new_username = str(uuid4())
+        user = create_user(fresh_client, new_username, "old", empty_role.key)
+        token, _ = fresh_client.auth.api_keys.create(
+            "rotated", subject=sy.user.resource_id(user.key)
+        )
+        client = sy.Synnax(host=host, port=port, api_key=token, insecure=True)
+        client.auth.rotate_api_key()
+        proof, before = client.auth.proof, client.auth.session
+        assert before is not None
+        client.auth.passwords.set("new", current_password="old")
+        assert client.auth.renew().key == before.key
+        client.auth.log_out()
+        assert client.auth.sessions.retrieve() != []
+        assert client.auth.proof == proof
+        _log_in(login_info, new_username, "new").close()
         client.close()
 
     @pytest.mark.parametrize(

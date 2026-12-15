@@ -43,6 +43,7 @@ import {
   InvalidTokenError,
   MissingCredentialsError,
   SessionEndedError,
+  ValidationError,
 } from "@/errors";
 import type { resource } from "@/resource";
 import { Transport } from "@/transport";
@@ -63,6 +64,8 @@ const redeemInviteWithPasswordReqZ = redeemInviteReqZ.extend({
   credentials: credentialsZ,
 });
 const renewResZ = z.object({ session: sessionZ, user: user.userZ.optional() });
+const rotateAPIKeyReqZ = z.object({ token: z.string() });
+const rotateAPIKeyResZ = z.object({ token: z.string(), key: apiKey.apiKeyZ });
 
 const oidcLoginZ = z.object({
   /** provider is the name of the provider. */
@@ -80,6 +83,7 @@ export interface OIDCLogin extends z.infer<typeof oidcLoginZ> {}
 const METHODS_ENDPOINT = "/auth/methods";
 const SESSION_CREATE_ENDPOINT = "/auth/session/create";
 const SESSION_RENEW_ENDPOINT = "/auth/session/renew";
+const API_KEY_ROTATE_ENDPOINT = "/auth/api-key/rotate";
 
 /** The routes the client sends to as it opens, keeps, and ends a session. */
 export const SESSION_ENDPOINTS = [
@@ -162,6 +166,13 @@ export const retrieveMethods = async (client: UnaryClient): Promise<Method[]> =>
  */
 export const retrieveProviders = async (client: UnaryClient): Promise<OIDCLogin[]> =>
   (await sendMethods(client)).providers;
+
+export interface RotatedAPIKey {
+  /** The token to log in with. It is the only copy of the key's new secret. */
+  token: string;
+  /** The rotated key. */
+  key: apiKey.APIKey;
+}
 
 export interface CreateSessionResult {
   /** The token of the new session. */
@@ -467,6 +478,30 @@ export class Client {
     )
       this.authState = { ...this.authState, session: res.session };
     return res.session;
+  }
+
+  /**
+   * Gives the API key that the client logged in with a new secret. The session stays
+   * open, and later logins use the new token. The old token logs in until the new
+   * token does. The key lasts as long as it did before, at most the Core's lifetime
+   * limit.
+   * @throws {ValidationError} when the client did not log in with an API key, or when
+   * it loads its key, since the loader keeps giving the old token.
+   * @throws {AuthError} when the key has expired.
+   */
+  async rotateAPIKey(): Promise<RotatedAPIKey> {
+    if (this.loadAPIKey != null)
+      throw new ValidationError(
+        "cannot rotate an API key that the client loads; rotate it where it is stored",
+      );
+    const rotated = await this.client.send(
+      API_KEY_ROTATE_ENDPOINT,
+      { token: this.apiKey ?? "" },
+      rotateAPIKeyReqZ,
+      rotateAPIKeyResZ,
+    );
+    this.apiKey = rotated.token;
+    return rotated;
   }
 
   /**
