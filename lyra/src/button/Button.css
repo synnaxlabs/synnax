@@ -476,13 +476,16 @@
         }
     }
 
-    /* A button paints the drop highlight as its own fill and border. */
+    /* A button paints the drop highlight as its own fill and border. A ring draws the
+       border, since most variants draw none. */
     &[data-droppable] {
         /* stylelint-disable declaration-no-important -- a drop target keeps its drop
            colors while hovered or pressed */
         --pluto-btn-bg: var(--pluto-drop-region-background) !important;
         --pluto-btn-border-color: var(--pluto-drop-region-border-color) !important;
         /* stylelint-enable declaration-no-important */
+
+        box-shadow: inset 0 0 0 var(--pluto-border-width) var(--pluto-btn-border-color);
     }
 
     /* We use the flex selector that is always present in order to increase specificity
