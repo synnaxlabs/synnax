@@ -228,6 +228,8 @@ func newBlock(typ reflect.Type, n int) reflect.Value {
 // copies of the pointers of a binding, never a pointer to the binding, so the query
 // that owns the binding stays off the heap.
 type sink[K Key, E Entry[K]] struct {
+	// reader is what a read by key gets its candidates from. A scan leaves it unset.
+	reader Reader[K, E]
 	// entry is the bound entry, or nil.
 	entry *E
 	// entries is the bound slice, or nil.
@@ -261,7 +263,7 @@ type sink[K Key, E Entry[K]] struct {
 	one bool
 }
 
-// bind sets a zero sink to keep candidates in the binding of entries. A direct sink
+// bind sets an unbound sink to keep candidates in the binding of entries. A direct sink
 // decodes a candidate into the value that BindValue bound, so its read must keep any
 // candidate it decodes. The read adds kept to the changes of entries when it ends.
 func (s *sink[K, E]) bind(entries *Entries[K, E], direct bool) {

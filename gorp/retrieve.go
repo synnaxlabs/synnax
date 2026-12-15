@@ -379,7 +379,7 @@ func (r Retrieve[K, E]) countScan(
 
 // match runs the filter's predicates against a decoded entry and its stored key and
 // value. Returns true if no filter is set.
-func (r Retrieve[K, E]) match(ctx Context, e E, key, value []byte) (bool, error) {
+func (r *Retrieve[K, E]) match(ctx Context, e E, key, value []byte) (bool, error) {
 	if r.filter.keys.Bounded() && !r.filter.keys.Contains(e.GorpKey()) {
 		return false, nil
 	}
@@ -387,38 +387,39 @@ func (r Retrieve[K, E]) match(ctx Context, e E, key, value []byte) (bool, error)
 }
 
 // matchEval is match for an entry that the filter's keys contain.
-func (f Filter[K, E]) matchEval(ctx Context, e E, key, value []byte) (bool, error) {
+func (f *Filter[K, E]) matchEval(ctx Context, e E, key, value []byte) (bool, error) {
 	if f.eval == nil {
 		return true, nil
 	}
 	return f.eval(ctx, e, key, value)
 }
 
-// read decodes the entry at k into s and reports whether k has an entry and whether it
-// passes the raw and eval filters. It does not check the filter's keys. It decodes only
-// an entry whose key starts with prefix and that passes the raw filter.
-func (f Filter[K, E]) read(
+// read decodes the entry at k into s, with the reader of s, and reports whether k has
+// an
+// entry and whether it passes the raw and eval filters. It does not check the filter's
+// keys. It decodes only an entry whose key starts with prefix and that passes the raw
+// filter.
+func (f *Filter[K, E]) read(
 	ctx Context,
-	reader Reader[K, E],
 	k K,
 	prefix []byte,
 	s *sink[K, E],
 ) (found, match bool, err error) {
-	encoded := reader.keyCodec.Encode(k)
-	value, closer, err := reader.snap.Get(encoded)
+	encoded := s.reader.keyCodec.Encode(k)
+	value, closer, err := s.reader.snap.Get(encoded)
 	if errors.Is(err, query.ErrNotFound) {
 		return false, false, nil
 	}
 	if err != nil {
 		return false, false, err
 	}
-	match = reader.keyCodec.HasPrefix(k, prefix)
+	match = s.reader.keyCodec.HasPrefix(k, prefix)
 	if match {
 		match, err = f.matchRaw(encoded, value)
 	}
 	var e E
 	if match && err == nil {
-		e, err = s.decode(reader.snap, value)
+		e, err = s.decode(s.reader.snap, value)
 	}
 	// A direct sink returns no entry: its read has nothing that can reject one.
 	if match && err == nil && !s.direct {
@@ -432,7 +433,7 @@ func (f Filter[K, E]) read(
 
 // matchRaw runs the filter's raw-byte pre-screen against key/value.
 // Returns true (don't skip) when no raw filter is set.
-func (f Filter[K, E]) matchRaw(key, value []byte) (bool, error) {
+func (f *Filter[K, E]) matchRaw(key, value []byte) (bool, error) {
 	if f.raw == nil {
 		return true, nil
 	}
@@ -447,7 +448,6 @@ func (f Filter[K, E]) matchRaw(key, value []byte) (bool, error) {
 func (r *Retrieve[K, E]) execKeys(ctx context.Context, snap Snapshot) ([]K, error) {
 	var (
 		keys       = r.filter.keys.Keys()
-		reader     = wrapReader[K, E](snap, r.keyPrefix)
 		notFound   []K
 		validCount int
 		gorpCtx    = newContext(ctx, snap)
@@ -466,7 +466,7 @@ func (r *Retrieve[K, E]) execKeys(ctx context.Context, snap Snapshot) ([]K, erro
 	r.entries.ensureCap(capacity)
 	// Nothing can reject the one candidate of a read of one key with no eval filter, so
 	// it decodes straight into the bound entry.
-	var s sink[K, E]
+	s := sink[K, E]{reader: wrapReader[K, E](snap, r.keyPrefix)}
 	s.bind(&r.entries, len(keys) == 1 && r.filter.eval == nil)
 	s.owned = r.owned
 	for i, k := range keys {
@@ -477,7 +477,7 @@ func (r *Retrieve[K, E]) execKeys(ctx context.Context, snap Snapshot) ([]K, erro
 		if r.limit > 0 {
 			s.left = max(min(s.left, r.limit-validCount), 1)
 		}
-		found, match, err := r.filter.read(gorpCtx, reader, k, r.prefix, &s)
+		found, match, err := r.filter.read(gorpCtx, k, r.prefix, &s)
 		if err != nil {
 			s.flush()
 			return nil, err
@@ -612,13 +612,12 @@ const minWalkBatch = 128
 // and matching each against the filter until it collects the limit.
 func (r *Retrieve[K, E]) execOrdered(ctx context.Context, snap Snapshot) error {
 	var (
-		reader  = wrapReader[K, E](snap, r.keyPrefix)
 		matched []E
 		counted = set.New[K]()
 		moved   = make(map[K]E)
 		gorpCtx = newContext(ctx, snap)
 		batch   int
-		s       sink[K, E]
+		s       = sink[K, E]{reader: wrapReader[K, E](snap, r.keyPrefix)}
 	)
 	if r.limit > 0 {
 		batch = max(r.limit, minWalkBatch)
@@ -643,7 +642,7 @@ func (r *Retrieve[K, E]) execOrdered(ctx context.Context, snap Snapshot) error {
 		if r.limit > 0 {
 			s.left = r.limit - s.kept
 		}
-		_, match, err := r.filter.read(gorpCtx, reader, k, r.prefix, &s)
+		_, match, err := r.filter.read(gorpCtx, k, r.prefix, &s)
 		if err != nil {
 			return err
 		}

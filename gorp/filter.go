@@ -293,10 +293,9 @@ func keptBy[K Key, E Entry[K]](
 		return nil
 	}
 	var (
-		reader  = wrapReader[K, E](snap, nil)
 		gorpCtx = newContext(ctx, snap)
 		checks  = Filter[K, E]{raw: raw, eval: eval}
-		s       sink[K, E]
+		s       = sink[K, E]{reader: wrapReader[K, E](snap, nil)}
 	)
 	s.bind(&Entries[K, E]{}, false)
 	return func(k K) (bool, error) {
@@ -308,7 +307,7 @@ func keptBy[K Key, E Entry[K]](
 		if raw == nil && eval == nil {
 			return true, nil
 		}
-		found, match, err := checks.read(gorpCtx, reader, k, nil, &s)
+		found, match, err := checks.read(gorpCtx, k, nil, &s)
 		return found && match, err
 	}
 }
