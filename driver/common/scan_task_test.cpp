@@ -690,6 +690,7 @@ struct SignalScan {
         auto api = std::make_unique<MockClusterAPI>();
         this->cluster_api = api.get();
         std::vector<std::string> names;
+        names.reserve(channels.size());
         for (const auto &ch: channels)
             names.push_back(ch.name);
         if (!channels.empty()) {
