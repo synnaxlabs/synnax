@@ -528,6 +528,31 @@ var _ = Describe("Claim", func() {
 			Expect(opened).To(Equal(1))
 		})
 
+		It("Should keep a moved start when a claim from before it joins", func() {
+			a := MustSucceed(s.Open(live(10 * telem.SecondTS)))
+			Expect(a.MoveStart(20 * telem.SecondTS)).To(Succeed())
+			b := MustSucceed(s.Open(live(12 * telem.SecondTS)))
+			Expect(b.Resource()).To(BeIdenticalTo(a.Resource()))
+			MustSucceed(s.Open(bounded(15 * telem.SecondTS)))
+			Expect(s.Open(bounded(20 * telem.SecondTS))).Error().
+				To(refused("1970-01-01T00:00:20Z - .000000001 (1ns)"))
+		})
+
+		It(
+			"Should let a claim that joined move a moved start back, but not into a hold",
+			func() {
+				a := MustSucceed(s.Open(live(10 * telem.SecondTS)))
+				Expect(a.MoveStart(20 * telem.SecondTS)).To(Succeed())
+				b := MustSucceed(s.Open(live(12 * telem.SecondTS)))
+				MustSucceed(s.Hold((13 * telem.SecondTS).Range(15 * telem.SecondTS)))
+				Expect(b.MoveStart(14 * telem.SecondTS)).
+					To(invalid("1970-01-01T00:00:14Z - :15 (1s)"))
+				Expect(b.MoveStart(16 * telem.SecondTS)).To(Succeed())
+				Expect(s.Open(bounded(17 * telem.SecondTS))).Error().
+					To(refused("1970-01-01T00:00:17Z - .000000001 (1ns)"))
+			},
+		)
+
 		It("Should refuse a move back that reaches a hold", func() {
 			c := MustSucceed(s.Open(live(10 * telem.SecondTS)))
 			MustSucceed(s.Hold((5 * telem.SecondTS).Range(8 * telem.SecondTS)))

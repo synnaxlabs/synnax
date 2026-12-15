@@ -209,4 +209,46 @@ var _ = Describe("Backlog writer", func() {
 		}
 		Expect(stored).To(Equal([]int64{10, 11, 12, 13, 14, 15, 16, 21}))
 	})
+
+	DescribeTable("Should let a task write its outage behind its live writer when the "+
+		"live writer of another task opens from before that outage",
+		func(ctx SpecContext, otherFirst bool) {
+			other := config(10*telem.SecondTS+1, writer.ModePersistStream)
+			other.ControlSubject = control.Subject{Key: "other", Name: "other"}
+			other.Authorities = []control.Authority{0}
+			other.ErrOnUnauthorized = new(false)
+			var otherLive *writer.Writer
+			if otherFirst {
+				otherLive = MustSucceed(svc.Open(context.WithoutCancel(ctx), other))
+			}
+			live := MustSucceed(svc.Open(
+				context.WithoutCancel(ctx),
+				config(20*telem.SecondTS, writer.ModePersistStream),
+			))
+			Expect(live.Write(samples(20, 21))).To(BeTrue())
+			commit(live)
+			if !otherFirst {
+				otherLive = MustSucceed(svc.Open(context.WithoutCancel(ctx), other))
+			}
+			backlog := MustSucceed(svc.Open(
+				context.WithoutCancel(ctx),
+				config(11*telem.SecondTS, writer.ModePersistOnly),
+			))
+			Expect(backlog.Write(samples(11, 12))).To(BeTrue())
+			commit(backlog)
+			Expect(backlog.Close()).To(Succeed())
+			Expect(live.Write(samples(22))).To(BeTrue())
+			commit(live)
+			Expect(otherLive.Close()).To(Succeed())
+			Expect(live.Close()).To(Succeed())
+			fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, cesium.ChannelKey(data)))
+			var stored []int64
+			for s := range fr.Series() {
+				stored = append(stored, s.Unmarshal[int64]()...)
+			}
+			Expect(stored).To(Equal([]int64{11, 12, 20, 21, 22}))
+		},
+		Entry("before the first live write of the task", true),
+		Entry("after the first live write of the task", false),
+	)
 })

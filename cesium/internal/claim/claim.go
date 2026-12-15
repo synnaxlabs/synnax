@@ -130,6 +130,8 @@ type region[R any] struct {
 	pending   chan struct{}
 	timeRange telem.TimeRange
 	bounded   bool
+	// placed is true once MoveStart set the start of timeRange.
+	placed bool
 	// use serializes the holders of the region in Use.
 	use sync.Mutex
 }
@@ -241,10 +243,16 @@ func (r *region[R]) wake() {
 	r.pending = nil
 }
 
-// add adds a claim of cfg to r. The caller must hold r.set.mu.
+// add adds a claim of cfg to r. A claim that joins a placed region does not move its
+// start back, since no holder writes before that start without MoveStart. The caller
+// must hold r.set.mu.
 func (r *region[R]) add(cfg Config[R]) *Claim[R] {
 	c := &Claim[R]{region: r, holder: cfg.Holder}
+	start := r.timeRange.Start
 	r.timeRange = r.timeRange.Union(cfg.TimeRange)
+	if r.placed {
+		r.timeRange.Start = start
+	}
 	r.claims.Add(c)
 	return c
 }
@@ -355,19 +363,25 @@ func (c *Claim[R]) Use(f func(R) error) error {
 }
 
 // MoveStart moves the start of the claim's region to start, which frees any time before
-// it. It returns an error that wraps ErrHeld and validate.ErrValidation when the region
-// would reach another region or a hold. A bounded region only moves back, and a start
-// at or after the end of the region does nothing.
+// it, also from a claim that joins the region later. It returns an error that wraps
+// ErrHeld and validate.ErrValidation when the region would reach another region or a
+// hold. A bounded region only moves back, and a start at or after the end of the region
+// does nothing.
 func (c *Claim[R]) MoveStart(start telem.TimeStamp) error {
 	s := c.region.set
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	r := c.region
 	if start.Before(r.timeRange.Start) {
-		return s.resize(r, start.Range(r.timeRange.End))
+		if err := s.resize(r, start.Range(r.timeRange.End)); err != nil {
+			return err
+		}
+		r.placed = true
+		return nil
 	}
 	if !r.bounded && start.Before(r.timeRange.End) {
 		r.timeRange.Start = start
+		r.placed = true
 	}
 	return nil
 }
