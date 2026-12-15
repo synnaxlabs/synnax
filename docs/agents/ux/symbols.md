@@ -381,6 +381,94 @@
 - A DAQ module draws 8 channels and a network switch 8 ports. A count of channels or
   ports would need a stored property, so each has one size.
 
+## Power
+
+- Power devices are their own toolbar group, after the cryogenic parts: battery, BMS,
+  battery cycler, DC power supply, electronic load, inverter, DC-DC converter, load
+  bank, contactor, circuit breaker, drawout breaker, disconnect switch, fuse, utility
+  source, transformer, bus, ground, UPS, drive, power meter, and insulation monitor.
+- A device is a steel case in the sensors' grays, with a dark window that holds its IEC
+  60617 mark. Its conductors, windings, and bus bar draw in the node's color, 2 px wide
+  as a line with no tube, so a wire meets them with no step. Each end of a conductor is
+  a handle.
+- Where the board tints the two sides of a converter or a transformer in two media, both
+  take the node's color until color inheritance arrives.
+- A device reads the switch enumeration, on while energized, and takes no command. While
+  on, the marks and words in its window and a converter's tint take the color of its
+  state, and a fan's blades draw in the theme's brightest ink. While off, the marks are
+  gray l7. Fans stay still until a rate state can turn them.
+- A contactor and a circuit breaker take Turn off and Turn on and a click, as a valve
+  does, and are on while closed. A disconnect switch is worked by hand and only reports.
+  Closed, a blade lies on its axis and its qualifier is lit. Open, the blade swings up
+  32° and the load side is dead, in gray l6. A contactor's coil fills in the brightest
+  ink while on, as a valve's actuator fills.
+- A fuse is on while blown: its element parts at its neck and its load side is dead.
+- A battery holds its state of charge in a number state. Its charge fills from the left
+  over the state's range, and the line along its front moves with it. Its negative end,
+  positive terminal, and sense harness are handles. A cycler has its AC side on the left
+  and the positive and negative of its DC side on the right.
+- A drawout breaker's plug-in contacts reach 11 px past its case, under the chevrons of
+  the one-line standards.
+- A utility source, a transformer, a bus, and a ground show no state.
+- A ground's earth bars draw in gray l9, as the board draws them, and do not take the
+  node's color.
+- A count or a quantity would need a stored property, so each draws one: a battery of
+  four cells, a load bank of three steps, a meter of kW, and a bus with one incomer and
+  four feeders.
+
+## Agitators
+
+- Agitators are their own toolbar group, after the heat exchangers: pitched blade
+  turbine, propeller, flat blade turbine, paddle, gate, anchor, helical ribbon, sawtooth
+  disperser, two impellers, side entry, and inline rotor stator. The static mixer stays
+  a line part in the process group. A jacketed reactor is a vessel with an agitator on
+  it, not a built-in.
+- An agitator is its own symbol on a vessel's nozzle. Its one handle, "4", is where a
+  pipe meets the flange it stands on. A pipe joins it to a tank's nozzle as a pipe end
+  does: drag from the handle onto the wall or onto the nozzle. That short pipe is the
+  nozzle's neck, and it runs straight when the handle stands over the nozzle.
+- An agitator dropped or dragged with its handle within 20 screen px of the wall it
+  faces joins that wall in one undo step: it takes a free nozzle or default point there,
+  or forms a nozzle as a pipe end does, moves to stand one grid step out from it, and a
+  neck pipe joins the two. A nozzle in use leaves the agitator where it lands.
+- The drive stands on the flange: a stool with a window on the shaft, a gearbox, and a
+  motor with ribs and a fan cowl, in solid steel in the sensors' grays. The flange pair
+  takes the node's color and fits the width and scale of the neck's pipe. The agitator
+  draws its own flange, so the pipe draws no ends where it meets it.
+- An agitator draws the board's agitator at half its size: its box, the box agitators
+  had before, is half as wide as the board's 140 px vessel. Its impellers take the
+  board's sizes and depths in a vessel of the board's proportion, 180 by 140 and 210 by
+  120 for two impellers, that reaches the bottom of the box. The flange keeps its full
+  size, as every flange does. Strokes keep their width on the page: the shaft 1.5 px and
+  the bars of anchors, gates, and ribbons 2 px. A person scales the agitator to the
+  vessel it stands on.
+- Each kind reads by its impeller, in gray l9: blades behind the shaft at 65%, and each
+  blade in front over a 1 px edge in the ground. Anchors, gates, and ribbons follow the
+  wall 5 to 7 board px in from it. The shaft is gray l9 at 80%: 3.9:1 on a blue liquid
+  in the dark theme, and 3:1 in the light theme. A side entry agitator is a propeller 18
+  px past the wall, with its drive outside.
+- An agitator reads the pump enumeration and starts and stops with a click. While it
+  runs, its impeller draws in the theme's brightest ink, and the drive stays steel. A
+  white fill on a built-in draws in the theme's brightest ink, as a white stroke does.
+  Impellers stand still at a 24° turn until a rate state can turn them.
+- Wall baffles are left out, since an agitator does not know where its vessel's wall is.
+- Each agitator keeps a box that holds its shaft and impellers: 87 units square, and 88
+  by 86 for `agitator`, the boxes agitators had before. Handle "4" sits where it sat on
+  `main`, at the middle of the box's top (0.5 and 0.01 of the box for `agitator`, 0.51
+  and 0.02 for the other old names, 0.5 and 0.02 for the new ones), so a stored agitator
+  keeps its shaft and impellers in its tank. The drive stands above the box. A side
+  entry agitator's box reaches right into its vessel from a handle on its left edge. A
+  pipe that leaves a handle on the face behind it, into its own symbol's box, as the
+  neck does, leaves by the plain stub and runs straight. A pipe from a handle inside a
+  symbol, as on an actuator, still runs clear of the symbol.
+- `agitator`, `propeller_agitator`, `flat_blade_agitator`, `paddle_agitator`,
+  `cross_beam_agitator`, and `helical_agitator` draw the pitched blade turbine, the
+  propeller, the flat blade turbine, the paddle, the gate, and the helical ribbon, and
+  keep handle "4".
+- The inline rotor stator, `rotary_mixer`, sits on a line and draws as a pump does: a
+  round casing that the pipe swells into, a ring of fixed teeth, and a toothed rotor. It
+  keeps its handles "1" and "2" and its 50 by 33 unit box, centered on its line.
+
 ## Vessels
 
 - A tank stands up, lies down, or is a sphere. A sphere fills its box, so it is a circle
@@ -445,6 +533,87 @@
   sit 0.12 of the height above the middle, at least 24 px above it so a side pipe passes
   under them, and below the top head. Saddles sit 0.28 of the length from the middle, on
   the shell clear of the heads.
+
+## Containers
+
+- A group with a wall is a container. The wall sets its size, so it does not fit its
+  members as a group does, and a resize changes the wall.
+- A part joins a container when a drag puts its center inside the wall, or a drop puts
+  its top left corner there, and leaves when a drag puts its center outside, in the undo
+  step of the drag or the drop. A drop of channels counts. Where walls nest, the nearest
+  container wins: the one inside the most groups, then the smallest. A member of a group
+  that is not a container stays in its group.
+- A container selects as a group does: a click takes it, its members, and its lines, and
+  a double-click goes inside.
+- Convert to container is on the menu of one box or one group. The container keeps the
+  size the box draws at and the box's label as its name, and takes in each part beside
+  it whose center its wall holds. It starts as a scope with the box outline.
+- Properties show Wall (Sealed, Shield, Enclosure, Scope) and Outline (Box, Can,
+  Cabinet, Custom symbol). A custom outline shows a Symbol picker. A pick of a wall kind
+  moves a built-in outline that is the outline of the old kind to that of the new kind:
+  a can for Sealed, a box for Shield and Scope, and a cabinet for Enclosure. In the
+  Style tab of a selection that holds one container, Container is the first section.
+- The box is a thin steel wall: a 1.6 px gray l4 line on a 3.6 px gray l6 edge, with 10
+  px corners. The can hangs from a 10 px steel top plate that reaches 12 px past each
+  side, and its wall is Rest at half strength, 1.5 px, with bottom corners up to 30 px.
+  The cabinet is a 5 px sheet steel wall (a gray l4 core on a gray l6 edge) with 5 px
+  corners and a gray l8 lit top line, filled with the ground, with a mounting plate 10
+  px inside in gray l2 on a gray l4 edge, and two door hinges on the left.
+- A scope has no wall: its outline draws as a dashed line in Rest at 70%, 1.25 px, with
+  7 px dashes and 5 px gaps.
+- A custom outline stretches to the container, and its strokes keep their width. It
+  fills only the shapes that set a fill, as a symbol drawing does. A missing outline
+  draws the box.
+- The parts inside a container draw over the face of its outline, so a tank's level
+  shows inside a cabinet or a filled custom outline.
+- Where a line passes through a wall, the wall's kind sets the mark: a sealed wall draws
+  a port for a pipe and a feedthrough for a wire, an enclosure draws a port for a pipe
+  and a gland for a wire, and a shield and a scope draw none. A wire is an electric
+  signal or a data link. Every other line carries fluid, so it takes a port.
+- A port is a flange pair in gray l7 on the outside face of the wall. A feedthrough is a
+  stub with a gray l7 flange and an alumina insulator that the pins pass through; on a
+  plate it stands on the plate. A gland is a steel lock nut inside the wall, and a hex
+  body and a dome cap outside it. Wires that pass a wall side by side, closer than their
+  marks are wide, share one mark.
+- Marks are computed from the lines on each layout, never stored, so they stay on the
+  wall when a line or a container moves. A custom outline marks lines where they cross
+  the drawn edge of its shapes, which the schematic traces as the outline draws. A shape
+  inside another, such as a window in a hull, marks nothing.
+- The outlines are the built-ins `outline_box`, `outline_can`, and `outline_cabinet`.
+  They draw only as walls, so the symbols tab does not list them.
+- A look can paint with a gray of the theme by its role: Ground, Box, Wall, Quiet, Line,
+  Rest, Text, or Key, which are gray l0, l1, l6, l7, l8, l9, l10, and l11. The symbol
+  editor offers it as Theme gray. A theme gray never takes the band of the theme.
+- A container draws its name above its wall, from its left edge, as a symbol draws its
+  label. A container with no name draws none, and shows Container in the layers panel.
+
+## ISO set
+
+- The library holds two sets of symbols: the full design, which is the default, and the
+  ISO set. The symbols tab picks one with Full and ISO buttons after the search, and the
+  Console remembers the pick for each schematic in its session. No setting changes the
+  set of a schematic, a symbol, or a viewer.
+- The ISO set is Pluto's drawings from before the full design: 79 symbols in Vessels,
+  Valves, Pumps, Process, Flowmeters, Fittings, and Safety, in the order of the board.
+  Both sets start with the General group.
+- An ISO symbol is Pluto's own drawing in the symbol's color, with its closed shapes
+  filled with the ground, on lines that keep the full look. A solid mark takes the
+  symbol's color, a detail line and an open stroke stay unfilled, and a flowmeter keeps
+  its F mark.
+- An ISO symbol shows its state with a gray fill: the theme's brightest ink at 55% over
+  its body while it is open, running, or on. Its stroke keeps the symbol's color, and
+  the colors of its entries never show. A symbol drawn in lines alone, such as an
+  agitator, has no body, so its strokes take that gray instead. A normally open solenoid
+  fills its valve while open and its coil while energized.
+- The set adds a tank, a cylinder, and a horizontal cylinder. Each holds its level in a
+  number state. Gray fills its liquid from the bottom, under a 1.5 px line in the
+  symbol's color at the surface. Each keeps a tank's eight default points.
+- An ISO name is `iso_` and the name of the drawing it comes from, such as
+  `iso_ball_valve`. The check valve, cap, filter, and burst disc keep the names a
+  release shipped, such as `iso_check_valve`. No name in the set says ISO.
+- A pick of a set keeps the selected group when the set holds it, or a group of custom
+  symbols, else selects its twin, such as Valves for ISO Valves, else General. A search
+  looks through the picked set.
 
 ## Schematic editing
 

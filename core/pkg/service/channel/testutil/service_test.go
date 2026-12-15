@@ -15,8 +15,11 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("OpenService", func() {
@@ -34,5 +37,21 @@ var _ = Describe("OpenService", func() {
 			Entries(&channels).
 			Exec(ctx, node.DB)).To(Succeed())
 		Expect(channel.KeysFromChannels(channels)).To(ConsistOf(keys))
+	})
+})
+
+var _ = Describe("OpenGroups", func() {
+	It("Should apply the folder name rules of channels", func(ctx SpecContext) {
+		node := testutil.NewNode(ctx)
+		svc := OpenGroups(ctx, node.DB)
+		Expect(svc.CreateOrRetrieve(ctx, "Stand.1", resource.TypeChannel)).Error().
+			To(MatchError(validate.ErrValidation))
+		g := MustSucceed(svc.CreateOrRetrieve(ctx, "Stand", resource.TypeChannel))
+		var groups []group.Group
+		Expect(svc.NewRetrieve().
+			Where(group.MatchKeys(g.Key)).
+			Entries(&groups).
+			Exec(ctx, node.DB)).To(Succeed())
+		Expect(groups).To(HaveExactElements(HaveField("Name", "Stand")))
 	})
 })

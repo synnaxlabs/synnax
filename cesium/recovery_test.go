@@ -123,20 +123,27 @@ var _ = Describe("Recovery", func() {
 		cycle(ctx)
 	})
 
-	It("Should refuse a root that holds the old layout", func(ctx SpecContext) {
-		old := MustSucceed(cesium.Open(ctx, "", cesium.WithFS(fs)))
-		Expect(old.CreateChannel(ctx, cesium.Channel{
-			Key:      1,
-			IsIndex:  true,
-			DataType: telem.TimestampT,
-		})).To(Succeed())
-		Expect(old.Close()).To(Succeed())
-		Expect(cesium.CheckOldLayout(fs)).To(Succeed())
-		Expect(open(ctx)).Error().To(And(
-			MatchError(xerrors.ErrUnsupported),
-			MatchError(ContainSubstring("cannot open a root of the old layout")),
-		))
-	})
+	DescribeTable("Should refuse a root that holds the old layout",
+		func(ctx SpecContext, empty ...string) {
+			old := MustSucceed(cesium.Open(ctx, "", cesium.WithFS(fs)))
+			Expect(old.CreateChannel(ctx, cesium.Channel{
+				Key:      1,
+				IsIndex:  true,
+				DataType: telem.TimestampT,
+			})).To(Succeed())
+			Expect(old.Close()).To(Succeed())
+			Expect(cesium.CheckOldLayout(fs)).To(Succeed())
+			for _, name := range empty {
+				Expect(xfs.WriteFile(fs, name, nil)).To(Succeed())
+			}
+			Expect(open(ctx)).Error().To(And(
+				MatchError(xerrors.ErrUnsupported),
+				MatchError(ContainSubstring("cannot open a root of the old layout")),
+			))
+		},
+		Entry("alone"),
+		Entry("with a create cut short", log.Name(1), checkpoint.Name(1)),
+	)
 
 	DescribeTable("Should be refused by the old layout, which leaves the root as it is",
 		func(ctx SpecContext, headless bool) {
@@ -168,10 +175,15 @@ var _ = Describe("Recovery", func() {
 			Expect(cesium.Open(ctx, "", cesium.WithFS(fs))).Error().To(beRefused)
 			Expect(cesium.CheckOldLayout(fs)).To(beRefused)
 			Expect(names()).To(Equal(before))
+			if headless {
+				Expect(open(ctx)).Error().To(MatchError(place.ErrCorrupt))
+				Expect(names()).To(Equal(before))
+				return
+			}
 			cycle(ctx)
 		},
 		Entry("a root with heads and logs", false),
-		Entry("a root with only the logs of a create cut short", true),
+		Entry("a root with only logs, which the pointer log refuses too", true),
 	)
 
 	It("Should read a log of synced frames at most twice at open", func(
@@ -475,16 +487,43 @@ var _ = Describe("Recovery", func() {
 		))
 	})
 
-	It("Should start a new database over a head 1 that is not complete and a log 1 "+
-		"with no frame", func(ctx SpecContext) {
+	DescribeTable("Should start a new database over a create that a crash cut short",
+		func(ctx SpecContext, size, head int) {
+			Expect(xfs.WriteFile(fs, log.Name(1), make([]byte, size))).To(Succeed())
+			if head >= 0 {
+				Expect(checkpoint.Write(fs, 1, 1, &state.Snapshot{})).To(Succeed())
+				whole := MustSucceed(xfs.ReadFile(fs, checkpoint.Name(1)))
+				clear(whole[:512])
+				Expect(xfs.WriteFile(
+					fs,
+					checkpoint.Name(1),
+					whole[:min(head, len(whole))],
+				)).To(Succeed())
+			}
+			cycle(ctx)
+			cycle(ctx)
+			Expect(fs.Exists(log.Name(2))).To(BeTrue())
+		},
+		Entry("after the create of log 1", 0, -1),
+		Entry("in the zeros of log 1", minLogFileSize/2, -1),
+		Entry("after the zeros of log 1", minLogFileSize, -1),
+		Entry("after the create of head 1", minLogFileSize, 0),
+		Entry("before the header sector of head 1", minLogFileSize, 1<<20),
+	)
+
+	It("Should start log 1 again when a crash tore its headers", func(
+		ctx SpecContext,
+	) {
+		b := make([]byte, minLogFileSize)
+		header := log.Header{DB: 1, Generation: 1, Size: minLogFileSize}
+		copy(b, header.Encode(0)[:32])
+		Expect(xfs.WriteFile(fs, log.Name(1), b)).To(Succeed())
+		Expect(checkpoint.Write(fs, 1, 1, &state.Snapshot{})).To(Succeed())
 		cycle(ctx)
-		f := MustSucceed(fs.Open("0000000000000001.head", os.O_RDWR))
-		MustSucceed(f.WriteAt(make([]byte, 512), 0))
-		Expect(f.Close()).To(Succeed())
-		g := MustSucceed(fs.Open(log.Name(1), os.O_RDWR))
-		MustSucceed(g.WriteAt(make([]byte, 1<<20), 0))
-		Expect(g.Close()).To(Succeed())
 		cycle(ctx)
+		Expect(MustSucceed(xfs.ReadFile(fs, log.Name(1)))[:log.HeaderSize]).ToNot(
+			Equal(b[:log.HeaderSize]),
+		)
 	})
 
 	It("Should refuse a head that names a missing part", func(ctx SpecContext) {
@@ -512,6 +551,12 @@ var _ = Describe("Recovery", func() {
 		Eventually(ran).Should(Receive(BeNil()))
 		Expect(failed).ToNot(Receive())
 		Expect(fs.Remove("0000000000000001.part")).To(Succeed())
+		// A switch makes the log of head 2 durable before the head.
+		f := MustSucceed(fs.Open(log.Name(2), os.O_RDWR|os.O_CREATE))
+		header := log.Header{DB: h.DB, Generation: 2, Size: minLogFileSize}
+		MustSucceed(f.WriteAt(header.Encode(0), 0))
+		Expect(f.Truncate(minLogFileSize)).To(Succeed())
+		Expect(f.Close()).To(Succeed())
 		Expect(open(ctx)).Error().To(And(
 			MatchError(place.ErrCorrupt),
 			MatchError(ContainSubstring("part 1 that head 2 names is missing")),
@@ -632,6 +677,7 @@ var _ = Describe("Recovery", func() {
 		f := MustSucceed(fs.Open("0000000000000001.head", os.O_RDWR))
 		MustSucceed(f.WriteAt(make([]byte, 512), 0))
 		Expect(f.Close()).To(Succeed())
+		Expect(fs.Remove(log.Name(2))).To(Succeed())
 		Expect(open(ctx)).Error().To(MatchError(place.ErrCorrupt))
 	})
 })

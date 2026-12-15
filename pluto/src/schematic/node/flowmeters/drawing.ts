@@ -54,7 +54,6 @@ const MOVER = "pluto-meter__mover";
 
 const n = (v: number): number => Math.round(v * 100) / 100;
 
-/** polyline is a path through pts. */
 const polyline = (pts: Point[]): string =>
   pts.map(([x, y], i) => `${i === 0 ? "M" : "L"}${n(x)} ${n(y)}`).join("");
 
@@ -190,8 +189,6 @@ const onSpool = (pipe: Pipe, inside: string): Meter => {
     handles: inline(o, [0, top]),
   };
 };
-
-// ---- Transmitters
 
 /** general draws the spool and its head, with nothing to show inside. */
 const general: Kind["draw"] = (pipe) => onSpool(pipe, "");
@@ -361,8 +358,6 @@ const thermal: Kind["draw"] = (pipe) => {
   };
 };
 
-// ---- Displacement and variable area
-
 /**
  * twin is the closed outline of two round chambers of radius r, g above and below the
  * axis, that overlap at the axis, clockwise.
@@ -493,8 +488,6 @@ const variable: Kind["draw"] = (pipe) => {
   return { ...meter, mover: { name: "Cone", travel: [CONE, 0] } };
 };
 
-// ---- Differential pressure
-
 /** dp draws the two impulse lines from taps at xs, on walls at the heights ys, up to a
  * differential pressure transmitter: a capsule block and the head above it. It
  * returns the shapes and the top of the head. */
@@ -606,8 +599,6 @@ const KINDS = {
 
 /** KindName names a kind of flowmeter. */
 export type KindName = keyof typeof KINDS;
-
-// ---- Specs
 
 /** VALUE is the key of the number state that holds the flow a meter reads. */
 const VALUE = "value";

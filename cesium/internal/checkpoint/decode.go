@@ -69,12 +69,10 @@ func (f *format) decodeSector(b []byte, file uint64) (Header, error) {
 		chunks:     binary.LittleEndian.Uint64(s[88:]),
 		crc:        binary.LittleEndian.Uint32(s[sectorCRC:]),
 	}
-	version := binary.LittleEndian.Uint16(s[8:])
-	want := f.place(h.DB, file, 0, version).Sum(s[:sectorCRC])
-	if !bytes.Equal(s[:8], magic) || h.crc != want {
-		return Header{}, f.corrupt("header sector fails its check")
+	if err := f.checkSector(s, file); err != nil {
+		return Header{}, err
 	}
-	if version != formatVersion {
+	if version := binary.LittleEndian.Uint16(s[8:]); version != formatVersion {
 		return Header{}, errors.Wrapf(
 			ErrUnknown,
 			"%s format version %d",
@@ -100,6 +98,17 @@ func (f *format) decodeSector(b []byte, file uint64) (Header, error) {
 		)
 	}
 	return h, nil
+}
+
+// checkSector checks the magic and the checksum of s, the header sector of the head of
+// generation file or of the part of identity file.
+func (f *format) checkSector(s []byte, file uint64) error {
+	db, version := binary.LittleEndian.Uint64(s[16:]), binary.LittleEndian.Uint16(s[8:])
+	want := f.place(db, file, 0, version).Sum(s[:sectorCRC])
+	if !bytes.Equal(s[:8], magic) || binary.LittleEndian.Uint32(s[sectorCRC:]) != want {
+		return f.corrupt("header sector fails its check")
+	}
+	return nil
 }
 
 // chunkCount returns the number of chunks of the body of h. It is bounded by the length

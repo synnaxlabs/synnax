@@ -100,7 +100,6 @@ const dot = (x: number, y: number, r: number): string =>
 /** path draws d with attrs, each of which has a leading space. */
 const path = (d: string, attrs: string): string => `<path d="${d}"${attrs} />`;
 
-/** circle draws a circle of radius r at the origin with attrs. */
 const circle = (r: number, attrs: string): string => `<circle r="${n(r)}"${attrs} />`;
 
 /** edged is the attributes of a shape filled in c and edged in e, w wide. extra holds
@@ -233,8 +232,6 @@ const sketch = (
   y1: y1 + MARGIN,
   handles,
 });
-
-// ---- Control and DAQ hardware
 
 const CHASSIS = { end: 16, pitch: 11.5, cap: 4, h: 38, slots: 8, modules: 5 };
 
@@ -472,8 +469,6 @@ const computer = (): Sketch.Sketch => {
     lamps(at, [{ at }]);
   return sketch(shapes, [-30, -24, 30, 23.5], [["1", "right", [14, 21.75]]]);
 };
-
-// ---- Safety
 
 /**
  * estop draws an emergency stop from the side: a red mushroom head over a yellow
@@ -774,8 +769,6 @@ const guard = (): Sketch.Sketch => {
     ],
   );
 };
-
-// ---- Specs
 
 /**
  * Behavior names the state a device shows: a state of the switch enumeration that it

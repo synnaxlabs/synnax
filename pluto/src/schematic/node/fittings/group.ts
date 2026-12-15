@@ -34,8 +34,6 @@ export const GROUP: Group = {
     "filter",
     "flow_straightener",
     "heater_element",
-    "iso_cap",
-    "iso_filter",
     "nozzle",
     "orifice",
     "orifice_plate",
