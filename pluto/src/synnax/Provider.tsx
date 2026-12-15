@@ -7,15 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import {
-  connection,
-  ExpiredTokenError,
-  InvalidTokenError,
-  MissingCredentialsError,
-  SessionEndedError,
-  Synnax,
-  type SynnaxParams,
-} from "@synnaxlabs/client";
+import { connection, Synnax, type SynnaxParams } from "@synnaxlabs/client";
 import { context } from "@synnaxlabs/lyra/context";
 import { useCombinedStateAndRef, useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { useMemoDeepEqual } from "@synnaxlabs/lyra/memo";
@@ -120,18 +112,9 @@ const addClockSkewStatus = (
 const reasonOf = (status: connection.Status): connection.Reason | undefined =>
   status.variant === "error" ? status.details.reason : undefined;
 
-const LOGGED_OUT_ERRORS = [
-  MissingCredentialsError,
-  InvalidTokenError,
-  ExpiredTokenError,
-  SessionEndedError,
-];
-
-// A client with no session, or with one that ended, is logged out. The login surface
-// shows that state, so it is not a failure to report.
-const loggedOut = (status: connection.Status): boolean =>
-  reasonOf(status) === "auth" &&
-  LOGGED_OUT_ERRORS.some((e) => e.matches(status.details.error));
+// A client that the Core does not authenticate is logged out. The login surface shows
+// why, so it is not a failure to report.
+const loggedOut = (status: connection.Status): boolean => reasonOf(status) === "auth";
 
 interface TestProviderProps extends PropsWithChildren {
   client: Synnax | null;

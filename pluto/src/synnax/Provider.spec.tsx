@@ -418,16 +418,14 @@ describe("Synnax.Provider", () => {
       }
     }, 30000);
 
-    it("should add a status when the Core refuses a password", async () => {
+    it("should not add a status when the Core refuses a password", async () => {
       disableActEnvironment();
       const { result, unmount } = renderLive({
         ...testClientParams(),
         password: `wrong-${id.create()}`,
       });
       await waitForAuthError(result);
-      await waitFor(() =>
-        expect(authFailures(result.current.notifications)).toHaveLength(1),
-      );
+      expect(authFailures(result.current.notifications)).toEqual([]);
       unmount();
     });
 
