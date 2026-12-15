@@ -762,6 +762,7 @@ var _ = Describe("Streamer", Ordered, func() {
 			ctx SpecContext,
 		) {
 			createDouble := func() channel.Channel {
+				GinkgoHelper()
 				base := channel.Channel{
 					Name:     UniqueChannelName(),
 					DataType: telem.Int64T,

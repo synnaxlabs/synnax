@@ -993,6 +993,9 @@ func (r *RequestManager) Set(ctx context.Context, keys channel.Keys) error {
 // Close removes the requests of the RequestManager.
 func (r *RequestManager) Close() error {
 	keys := r.currKeys
+	if len(keys) == 0 {
+		return nil
+	}
 	err := r.svc.do(nil, func(ctx context.Context) error {
 		return r.svc.applyRequests(ctx, nil, keys)
 	})
