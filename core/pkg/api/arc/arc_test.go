@@ -1058,13 +1058,13 @@ var _ = Describe("Service", func() {
 				a := createArc(ctx, "delete-running-denied")
 				tsk := deployRunning(ctx, a)
 				grantAllButTaskDelete(ctx, a)
-				start := time.Now()
+				// The stop clock never moves, so a delete that waited for the stop
+				// would not return.
 				Expect(del(AuthedCtx(ctx, author), apiarc.DeleteRequest{
 					Keys: []arc.Key{a.Base().Key},
 				})).Error().To(
 					denied(author, access.ActionDelete, task.ResourceID(tsk.Key)),
 				)
-				Expect(time.Since(start)).To(BeNumerically("<", time.Second))
 			})
 
 			It("Should take no write lock while it waits for a task to stop", func(
@@ -1079,19 +1079,20 @@ var _ = Describe("Service", func() {
 					access.ActionDelete,
 					task.ResourceID(tsk.Key),
 				)
+				stops := stopClock.Pending()
 				deleted := make(chan error, 1)
-				start := time.Now()
 				go func() {
 					_, err := del(AuthedCtx(ctx, author), apiarc.DeleteRequest{
 						Keys: []arc.Key{a.Base().Key},
 					})
 					deleted <- err
 				}()
-				time.Sleep(100 * time.Millisecond)
+				// A write lock held while the delete waits for the stop would block the
+				// status write, so the delete would never see the stop.
+				Eventually(stopClock.Pending).Should(Equal(stops + 1))
+				Expect(deleted).ToNot(Receive())
 				setRunning(ctx, tsk, false)
-				Expect(time.Since(start)).To(BeNumerically("<", time.Second))
 				Eventually(deleted).Should(Receive(Not(HaveOccurred())))
-				Expect(time.Since(start)).To(BeNumerically("<", 2*time.Second))
 				Expect(arcSvc.NewRetrieve().
 					Where(arc.MatchKeys(a.Base().Key)).
 					Exists(ctx, db)).To(BeFalse())

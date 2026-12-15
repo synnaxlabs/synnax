@@ -197,7 +197,6 @@ func decode[E any](d encoding.Decoder, data []byte, e *E) error {
 	return decodePointer(d, data, e)
 }
 
-// decodePointer is decode for a pointer E.
 func decodePointer[E any](d encoding.Decoder, data []byte, e *E) error {
 	v := reflect.New(reflect.TypeFor[E]().Elem())
 	if err := d.Decode(data, v.Interface()); err != nil {

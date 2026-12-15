@@ -81,7 +81,7 @@ var _ = ShouldNotLeakGoroutinesPerSpec()
 var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	st := DeferClose(storagetestutil.OpenLayer(GinkgoT().Context()))
-	hookedKV = hookkv.Wrap(st.KV)
+	hookedKV = DeferClose(hookkv.New())
 	hookedDB := gorp.Wrap(hookedKV)
 	StartRun(hookedDB.Run)
 	node = testutil.NewNode(ctx, distribution.LayerConfig{

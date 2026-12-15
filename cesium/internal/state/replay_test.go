@@ -308,7 +308,10 @@ var _ = Describe("Replay", func() {
 		held := MustBeOk(MustSucceed2(w.Held(9)))
 		Expect(held.ID).To(Equal(uint64(7)))
 		n := MustSucceed(w.NewAlignment())
-		Expect(w.Commit(commit(1, n, 0, 120, 120, slot(7, 28)))).To(Succeed())
+		Expect(
+			w.Commit(nil, commit(1, n, 0, 120, 120, slot(7, 28))),
+		).Error().
+			To(Succeed())
 		Expect(pointerList(segments(old)[0].Pointers)).To(Equal(want))
 		Expect(pointerList(segments(s.Channel(9))[0].Pointers)).To(Equal(append(
 			slices.Clone(want),

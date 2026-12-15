@@ -18,7 +18,7 @@ import { Node } from "@/schematic/node";
 import { useDispatch } from "@/schematic/queries";
 import { Scope } from "@/schematic/scope";
 import { tee } from "@/schematic/tee";
-import { nearestWall } from "@/schematic/wall";
+import { wall } from "@/schematic/wall";
 import { Diagram as Base } from "@/vis/diagram";
 
 /** TOUCH is how far, in screen pixels, a dropped symbol finds a pipe to join. */
@@ -95,7 +95,7 @@ export const useSplice = (
       const [mount] = Base.portsOf(node.internals);
       if (mount == null) return null;
       const side = location.swap(mount.orientation);
-      const wall = nearestWall({
+      const near = wall.nearest({
         nodes: nodes().values(),
         configs: configs.current,
         edges: edges.current,
@@ -106,8 +106,8 @@ export const useSplice = (
         half: tube / 2,
         side,
       });
-      if (wall == null || wall.handle?.free === false) return null;
-      const { tank, config: base, spot, at, handle } = wall;
+      if (near == null || near.handle?.free === false) return null;
+      const { tank, config: base, spot, at, handle } = near;
       const out: schematic.Action[] = [];
       let param: string;
       let end = at;

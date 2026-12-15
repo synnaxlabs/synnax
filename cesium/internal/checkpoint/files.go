@@ -75,29 +75,15 @@ func write(fs xfs.FS, f xfs.File, b []byte) error {
 	return f.Sync()
 }
 
-// RewriteSector writes the header sector of the head of generation in the root fs back
-// in place with the bytes that it reads there, then syncs the head. It reads a sector
-// that fails its check a second time. When that read fails too, it writes nothing and
-// returns an error that wraps place.ErrCorrupt.
-func RewriteSector(fs xfs.FS, generation uint64) (err error) {
+// Sync syncs the head of generation in the root fs, so that a head that a stopped
+// process wrote but did not sync is durable. It writes nothing to the head.
+func Sync(fs xfs.FS, generation uint64) (err error) {
+	// FlushFileBuffers on Windows needs write access.
 	f, err := fs.Open(Name(generation), os.O_RDWR)
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, f.Close()) }()
-	b := make([]byte, sectorSize)
-	read := func() error {
-		if _, err := f.ReadAt(b, 0); err != nil {
-			return err
-		}
-		return headFormat.checkSector(b, generation)
-	}
-	if err = again(read(), read); err != nil {
-		return err
-	}
-	if _, err = f.WriteAt(b, 0); err != nil {
-		return err
-	}
 	return f.Sync()
 }
 

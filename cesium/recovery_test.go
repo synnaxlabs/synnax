@@ -680,6 +680,16 @@ var _ = Describe("Recovery", func() {
 		Expect(fs.Remove(log.Name(2))).To(Succeed())
 		Expect(open(ctx)).Error().To(MatchError(place.ErrCorrupt))
 	})
+
+	It("Should write no block of head 1 at open, so that a crash at open keeps the "+
+		"database", func(ctx SpecContext) {
+		cycle(ctx)
+		mem := fs
+		fs = headCrashFS{FS: mem}
+		cycle(ctx)
+		fs = mem
+		cycle(ctx)
+	})
 })
 
 // logReadFS counts the opens of log 1 and the bytes read from it.
@@ -826,4 +836,37 @@ type growingInfo struct {
 func (i *growingInfo) Size() int64 {
 	i.calls++
 	return i.FileInfo.Size() + (i.calls-1)<<20
+}
+
+var errHeadCrash = xerrors.New("crash at a write of a head")
+
+// headCrashFS models a crash at each write of a head: the write zeros each block that
+// it touches, then fails.
+type headCrashFS struct{ xfs.FS }
+
+func (f headCrashFS) Sub(name string) (xfs.FS, error) {
+	sub, err := f.FS.Sub(name)
+	if err != nil || name != "" {
+		return sub, err
+	}
+	return headCrashFS{FS: sub}, nil
+}
+
+func (f headCrashFS) Open(name string, flag int) (xfs.File, error) {
+	file, err := f.FS.Open(name, flag)
+	if err != nil || !strings.HasSuffix(name, ".head") {
+		return file, err
+	}
+	return headCrashFile{File: file}, nil
+}
+
+type headCrashFile struct{ xfs.File }
+
+func (f headCrashFile) WriteAt(p []byte, off int64) (int, error) {
+	start := off &^ (log.BlockSize - 1)
+	end := (off + int64(len(p)) + log.BlockSize - 1) &^ (log.BlockSize - 1)
+	if _, err := f.File.WriteAt(make([]byte, end-start), start); err != nil {
+		return 0, err
+	}
+	return 0, errHeadCrash
 }

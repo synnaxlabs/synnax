@@ -94,6 +94,9 @@ type claim struct {
 	start, end telem.TimeStamp
 	bounded    bool
 	pinned     bool
+	// withheld is true only inside a call that keeps the claim over samples that its
+	// writer has not committed.
+	withheld bool
 	// released closes when the delete of a claim with no writer releases it.
 	released chan struct{}
 }
@@ -163,9 +166,11 @@ type Writer struct {
 	// pin is the pin of the clock of a writer that took its clock, which keeps the
 	// stamps of its earlier commits until Unpin or Close.
 	pin *claim
-	// stretch is the alignment number of the writer's last commit, or zero before its
-	// first.
+	// stretch is the alignment number of the last stretch that the commits of the
+	// writer entered, or zero before its first commit. from is the first stamp that
+	// they stored in it.
 	stretch uint32
+	from    telem.TimeStamp
 	// number is the alignment number of the stretch that the writer took last, from
 	// NewAlignment or a Continue that goes on, or zero before its first.
 	number uint32
@@ -369,14 +374,14 @@ func (s *State) checkStored(key uint32, start telem.TimeStamp) error {
 	if ch == nil {
 		return nil
 	}
-	if p, ok := ch.overlaps(start, start, false); ok {
+	if r, ok := ch.occupied(start, start); ok {
 		return errors.Wrapf(
 			errConflict,
 			"writer of key %d starts at %d, inside its stored data from %d to %d",
 			key,
 			start,
-			p.First,
-			p.Last,
+			r.Start,
+			r.Pointer.Last,
 		)
 	}
 	return nil
@@ -719,28 +724,85 @@ func (w *Writer) NewAlignment() (uint32, error) {
 	return uint32(r.number), nil
 }
 
+// Backfill names a record of a Commit and a channel of it that held a later sample.
+type Backfill struct {
+	// Commit is the index of the record in the commits of the call.
+	Commit int
+	// Key is the key of the channel.
+	Key uint32
+}
+
 type commitRequest struct {
-	w       *Writer
-	commits []*log.Commit
+	w        *Writer
+	withheld []uint32
+	commits  []*log.Commit
+	// backfills is the answer to the caller. The owner fills it before it answers.
+	backfills []Backfill
 }
 
 func (r *commitRequest) fail(err error) { r.w.done <- err }
 
-func (r *commitRequest) run(s *State) { r.w.done <- s.commitVisible(r.w, r.commits) }
+func (r *commitRequest) run(s *State) {
+	r.w.done <- s.commitVisible(r)
+}
 
 // Commit checks the records of one commit against the claims and the stored data of
 // their keys, each against the view that the records before it leave, and makes the
-// samples of all of them visible, or of none. The caller logs them at its next sync. It
-// returns an error that wraps validate.ErrValidation when a record overlaps stored data
-// of a key, a claim.HeldError of the key, which also wraps validate.ErrValidation, when
-// a record reaches the claim of another writer or a delete, or when the stamps that it
-// needs of the clock reach the claim of a delete, and another error when a record
-// breaks a value rule.
-func (w *Writer) Commit(commits ...*log.Commit) error {
-	w.commit = commitRequest{w: w, commits: commits}
+// samples of all of them visible, or of none. The caller logs them at its next sync.
+// withheld holds the keys of w with uncommitted samples that can lie before those of
+// the commit. The claim of each still covers them, so no other writer stores in their
+// time. After the first commit of w, commit each stretch that w took before w takes the
+// next. Commit returns an error that wraps validate.ErrValidation when a record
+// overlaps stored data of a key, a claim.HeldError of the key, which also wraps
+// validate.ErrValidation, when a record reaches the claim of another writer or a
+// delete, or when the stamps that it needs of the clock reach the claim of a delete,
+// and another error when a record breaks a value rule.
+//
+// For each record, Commit returns the channels that already held a sample after its
+// last stamp, in the order of commits and of their slots. A later sample of the same
+// call does not count. The result is valid until the next Commit.
+func (w *Writer) Commit(
+	withheld []uint32,
+	commits ...*log.Commit,
+) ([]Backfill, error) {
+	w.commit = commitRequest{
+		w:         w,
+		withheld:  withheld,
+		commits:   commits,
+		backfills: w.commit.backfills,
+	}
 	err := w.call(&w.commit)
-	w.commit.commits = nil
-	return err
+	w.commit.withheld, w.commit.commits = nil, nil
+	if err != nil {
+		return nil, err
+	}
+	return w.commit.backfills, nil
+}
+
+// withhold marks the claims of keys as withheld, for the walk over the claims of w that
+// clears the marks.
+func (w *Writer) withhold(keys []uint32) {
+	for _, key := range keys {
+		w.claims[key].withheld = true
+	}
+}
+
+// enters returns true when a record that starts at first in stretch number is of a
+// later stretch than the commits of w before it. A key that w withheld can store
+// samples of an earlier one.
+func (w *Writer) enters(number uint32, first telem.TimeStamp) bool {
+	switch {
+	case w.stretch == 0:
+		return true
+	case number == w.stretch:
+		return false
+	case w.number != 0:
+		return number == w.number
+	default:
+		// A writer that does not write its clock takes no number, and stores its
+		// samples in the order of their stamps.
+		return first > w.from
+	}
 }
 
 // grown is the visible view of a segment that the records of a commit in check leave.
@@ -812,9 +874,10 @@ func (s *State) checkVisible(w *Writer, c *log.Commit) error {
 				)
 			}
 		}
-		if p, ok := ch.overlaps(first, last, false); ok {
+		if r, ok := ch.occupied(first, last); ok {
 			return errors.Wrapf(errConflict, "commit of key %d from %d to %d overlaps "+
-				"its stored data from %d to %d", seg.key, first, last, p.First, p.Last)
+				"its stored data from %d to %d", seg.key, first, last, r.Start,
+				r.Pointer.Last)
 		}
 		if g.changed {
 			if p, ok := overlapping(g.ptrs, g.span, first, last); ok {
@@ -870,33 +933,44 @@ func (s *State) checkStamps(clock uint32, c *log.Commit) error {
 	)
 }
 
-// commitVisible makes the records of one commit visible when each passes its check, and
-// changes nothing when one fails.
-func (s *State) commitVisible(w *Writer, commits []*log.Commit) error {
-	s.grown = s.grown[:0]
-	first, last := telem.TimeStampMax, telem.TimeStampMin
+// commitVisible makes the records of r visible when each passes its check, and fills
+// the backfills of r. It changes nothing when one fails.
+func (s *State) commitVisible(r *commitRequest) error {
+	w, commits := r.w, r.commits
+	s.grown, r.backfills = s.grown[:0], r.backfills[:0]
+	last := telem.TimeStampMin
 	for _, c := range commits {
 		if err := s.checkVisible(w, c); err != nil {
 			return err
 		}
-		first = min(first, telem.TimeStamp(c.First))
 		last = max(last, telem.TimeStamp(c.Last))
 	}
+	// entered is the start of the earliest stretch that the commits go into.
+	entered := telem.TimeStampMax
 	// The first commit of each stretch frees the time before it for another writer, as
-	// a new domain of the old layout does. The records of one commit share a stretch.
-	number := telem.Alignment(commits[len(commits)-1].Alignment).DomainIndex()
-	moved := number != w.stretch
-	w.stretch = number
-	for _, cl := range w.claims {
-		if moved && !cl.pinned {
-			cl.start = first
+	// a new domain of the old layout does, except for the withheld keys.
+	for _, c := range commits {
+		number := telem.Alignment(c.Alignment).DomainIndex()
+		if start := telem.TimeStamp(c.First); w.enters(number, start) {
+			w.stretch, w.from, entered = number, start, min(entered, start)
 		}
-		cl.start = min(cl.start, first)
+	}
+	w.withhold(r.withheld)
+	for _, cl := range w.claims {
+		switch {
+		case cl.pinned || cl.withheld:
+			cl.start, cl.withheld = min(cl.start, entered), false
+		case entered < telem.TimeStampMax:
+			cl.start = w.from
+		default:
+			cl.start = max(cl.start, w.from)
+		}
 		if cl.bounded || cl.pinned {
 			cl.end = max(cl.end, last)
 		}
 	}
-	for _, c := range commits {
+	// The spans of the channels do not cover the samples of the call yet.
+	for i, c := range commits {
 		start := commitStart{
 			alignment: telem.Alignment(c.Alignment),
 			first:     telem.TimeStamp(c.First),
@@ -904,8 +978,18 @@ func (s *State) commitVisible(w *Writer, commits []*log.Commit) error {
 		for _, slot := range c.Slots {
 			seg := s.core.segments[slot.Segment]
 			seg.commits = append(seg.commits, start)
+			if s.core.channels[seg.key].visSpan.last > telem.TimeStamp(c.Last) {
+				r.backfills = append(r.backfills, Backfill{Commit: i, Key: seg.key})
+			}
 		}
 	}
+	s.publishGrown()
+	return nil
+}
+
+// publishGrown makes the grown views of the call visible, and publishes the Channel of
+// each.
+func (s *State) publishGrown() {
 	for _, g := range s.grown {
 		seg := g.seg
 		n := seg.vis.Pointers.Len()
@@ -917,7 +1001,6 @@ func (s *State) commitVisible(w *Writer, commits []*log.Commit) error {
 		ch.checkViews()
 		ch.publish()
 	}
-	return nil
 }
 
 type sealRequest struct {

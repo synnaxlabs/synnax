@@ -314,7 +314,6 @@ func (b *encoderBuilder) processReceiverFields(
 	}
 }
 
-// importsName returns whether the file imports a package under name.
 func (b *encoderBuilder) importsName(name string) bool {
 	for path, alias := range b.imports {
 		if alias == name || (alias == "" && naming.AssumedImportName(path) == name) {
