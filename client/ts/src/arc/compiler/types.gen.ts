@@ -12,11 +12,7 @@
 import { binary } from "@synnaxlabs/x";
 import * as z from "zod";
 
-/**
- * Output is compiled output from the Arc compiler including WebAssembly bytecode and
- * memory layout.
- */
-export const outputZ = z.object({
+const outputZSchema = z.object({
   /** wasm is compiled WebAssembly bytecode for sandboxed execution. */
   wasm: binary.bytesZ,
   /**
@@ -25,4 +21,11 @@ export const outputZ = z.object({
    */
   outputMemoryBases: z.record(z.string(), z.uint32()).default(() => ({})),
 });
+type OutputZSchema = typeof outputZSchema;
+export interface OutputZ extends OutputZSchema {}
+/**
+ * Output is compiled output from the Arc compiler including WebAssembly bytecode and
+ * memory layout.
+ */
+export const outputZ: OutputZ = outputZSchema;
 export interface Output extends z.infer<typeof outputZ> {}

@@ -27,7 +27,7 @@ import {
 } from "@synnaxlabs/client/testutil";
 import { id } from "@synnaxlabs/x";
 import { renderHook, waitFor } from "@testing-library/react";
-import { afterAll, assert, beforeEach, describe, expect, it, vi } from "vitest";
+import { assert, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Access } from "@/access";
 import {
@@ -48,14 +48,7 @@ const waitForValue = async (result: { current: unknown }, value: boolean) =>
   });
 
 describe("Access Queries", () => {
-  let controller: AbortController;
   const client = createTestClient();
-  beforeEach(() => {
-    controller = new AbortController();
-  });
-  afterAll(() => {
-    controller.abort();
-  });
 
   const baseObjects: resource.ID[] = [
     channel.TYPE_RESOURCE_ID,

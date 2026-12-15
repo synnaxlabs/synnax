@@ -95,7 +95,9 @@ var _ = Describe("Reporter", func() {
 				"storage_fault/remove",
 				"storage_fault/clean",
 				"storage_fault/metadata/7",
+				"storage_fault/place/9",
 				"storage_fault/torn/9",
+				"storage_fault/missing_file/9",
 				"storage_fault/log_sync",
 				"storage_fault/other",
 				"channel_kept_data",
@@ -122,10 +124,14 @@ var _ = Describe("Reporter", func() {
 		}).Should(MatchError(query.ErrNotFound))
 		Expect(raised(ctx, "storage_fault/clean")).Error().
 			To(MatchError(query.ErrNotFound))
+		Expect(raised(ctx, "storage_fault/place/9")).Error().
+			To(MatchError(query.ErrNotFound))
 		Expect(raised(ctx, "storage_fault/metadata/7")).
 			To(HaveField("Message", Not(Equal("From an earlier run"))))
 		MustSucceed(raised(ctx, "channel_kept_data"))
 		Expect(raised(ctx, "storage_fault/torn/9")).
+			To(HaveField("Message", "From an earlier run"))
+		Expect(raised(ctx, "storage_fault/missing_file/9")).
 			To(HaveField("Message", "From an earlier run"))
 		Expect(raised(ctx, "storage_fault/log_sync")).
 			To(HaveField("Message", "From an earlier run"))
@@ -251,6 +257,27 @@ var _ = Describe("Reporter", func() {
 			),
 		),
 		Entry(
+			"a data file that does not exist",
+			cesium.ChannelError{
+				Key: 7,
+				Err: errors.Mark(
+					errors.New("data file 2.domain does not exist"),
+					cesium.ErrFileMissing,
+				),
+			},
+			"storage_fault/missing_file/7",
+			"Data file missing",
+			SatisfyAll(
+				ContainSubstring("part of the data of channel 7"),
+				ContainSubstring("reads of the time ranges below fail"),
+				ContainSubstring("a backup made after the last delete on this channel"),
+				ContainSubstring("or delete those time ranges"),
+				ContainSubstring("also restart the Core"),
+				ContainSubstring("Then delete this status"),
+				ContainSubstring("data file 2.domain does not exist"),
+			),
+		),
+		Entry(
 			"a failed truncation of a channel to its index",
 			truncateFailed(7),
 			"storage_fault/truncate/7",
@@ -259,6 +286,24 @@ var _ = Describe("Reporter", func() {
 				ContainSubstring("cut channel 7 to the samples"),
 				ContainSubstring("tries again at each start"),
 				ContainSubstring("disk failed a copy"),
+			),
+		),
+		Entry(
+			"a failed place of the domains of a channel",
+			errors.Mark(
+				errors.Wrap(
+					cesium.ChannelError{Key: 7, Err: errors.New("disk failed a read")},
+					"failed to place the domains of a channel",
+				),
+				cesium.ErrPlaceFailed,
+			),
+			"storage_fault/place/7",
+			"Failed to recover data that an old delete hid",
+			SatisfyAll(
+				ContainSubstring("read such data of channel 7"),
+				ContainSubstring("tries again at each start"),
+				ContainSubstring("then restart the Core"),
+				ContainSubstring("disk failed a read"),
 			),
 		),
 		Entry(

@@ -40,7 +40,10 @@ import (
 var _ = Describe("DeviceMigration", func() {
 	var rackKey rack.Key
 	BeforeEach(func(ctx SpecContext) {
-		r := rack.Rack{Name: "MQTT", Integrations: []string{broker.Integration}}
+		r := rack.Rack{
+			Name:         "MQTT",
+			Integrations: []rack.Integration{broker.Integration},
+		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return rackSvc.NewWriter(tx).Create(ctx, &r)
 		})).To(Succeed())
@@ -59,7 +62,7 @@ var _ = Describe("DeviceMigration", func() {
 			Properties: props,
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return deviceSvc.NewWriter(tx).Create(ctx, &dev)
+			return gorp.WrapWriter[device.Key, device.Device](tx).Set(ctx, dev)
 		})).To(Succeed())
 		return dev
 	}
@@ -360,7 +363,7 @@ var _ = Describe("DeviceMigration", func() {
 				return err
 			}
 			dev.Group = &g.Key
-			return deviceSvc.NewWriter(tx).Create(ctx, &dev)
+			return gorp.WrapWriter[device.Key, device.Device](tx).Set(ctx, dev)
 		})).To(Succeed())
 		run(ctx)
 		Expect(MustSucceed(retrieve(ctx, dev)).Group).To(Equal(&g.Key))

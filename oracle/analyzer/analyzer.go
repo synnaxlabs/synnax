@@ -1901,8 +1901,7 @@ func collectVariantDecl(
 		}
 		if body := v.UnionVariantBody(); body != nil {
 			for _, d := range body.AllDomain() {
-				de := collectDomain(c, d)
-				variant.Domains[de.Name] = de
+				addDomain(variant.Domains, collectDomain(c, d))
 			}
 		}
 		return variantDecl{variant: variant}
@@ -2216,8 +2215,7 @@ func collectEnumValue(c *analysisCtx, v parser.IEnumValueContext) resolution.Enu
 	}
 	if body := v.EnumValueBody(); body != nil {
 		for _, d := range body.AllDomain() {
-			de := collectDomain(c, d)
-			ev.Domains[de.Name] = de
+			addDomain(ev.Domains, collectDomain(c, d))
 		}
 	}
 	return ev
@@ -3057,6 +3055,9 @@ func validateUnknownDropFields(c *analysisCtx, typ resolution.Type) {
 		}
 	}
 	for _, f := range fields {
+		if typ.Filter != nil && filterOperatorOverEnum(f.Type, c.table) {
+			continue
+		}
 		if enum, ok := resolution.DropUnknownElem(f.Type, c.table); ok {
 			if len(f.Domains["validate"].Expressions) > 0 {
 				c.report(diagnostics.Errorf(ruleCtx(f.AST),
@@ -3074,6 +3075,18 @@ func validateUnknownDropFields(c *analysisCtx, typ resolution.Type) {
 			"field %s of %s holds enum %s, which has @unknown drop; only a list "+
 				"%s[] can hold it", f.Name, typ.Name, enum.Name, enum.Name))
 	}
+}
+
+// filterOperatorOverEnum reports whether ref is a filter operator over an enum with
+// `@unknown drop`. An operator holds query values, and a reader matches an unknown
+// value against nothing, so it needs no drop.
+func filterOperatorOverEnum(ref resolution.TypeRef, table *resolution.Table) bool {
+	if !strings.HasPrefix(ref.Name, resolution.FilterNamespace+".") ||
+		len(ref.TypeArgs) != 1 {
+		return false
+	}
+	enum, _, ok := resolution.Dealias(ref.TypeArgs[0], table)
+	return ok && resolution.DropsUnknown(enum)
 }
 
 // reachUnknownDrop returns the enum with `@unknown drop` that ref holds, through its
@@ -3210,7 +3223,7 @@ func validateUnion(c *analysisCtx, typ resolution.Type) {
 	baseFields := unionBaseFields(c, typ, form)
 	reportInheritedFieldConflicts(c, "union "+typ.Name, form.Extends, nil)
 
-	if baseFields.Contains(form.Discriminator) {
+	if _, ok := baseFields[form.Discriminator]; ok {
 		d := diagnostics.Errorf(
 			nil,
 			"union %s base struct declares the discriminator field %q, which is owned by the union",
@@ -3220,7 +3233,7 @@ func validateUnion(c *analysisCtx, typ resolution.Type) {
 		c.report(d)
 	}
 
-	if baseFields.Contains("variant") {
+	if _, ok := baseFields["variant"]; ok {
 		d := diagnostics.Errorf(
 			nil,
 			"union %s base struct declares a field named \"variant\", which is reserved for the union's generated protobuf oneof",
@@ -3262,12 +3275,13 @@ func validateVariantValues(
 	}
 }
 
-// unionBaseFields returns the names of the fields that a union's base structs
-// contribute, reporting each base that does not resolve to a struct.
+// unionBaseFields returns the fields that a union's base structs contribute, keyed by
+// name, reporting each base that does not resolve to a struct. The first base wins a
+// name collision.
 func unionBaseFields(
 	c *analysisCtx, typ resolution.Type, form resolution.UnionForm,
-) set.Set[string] {
-	baseFields := set.New[string]()
+) map[string]resolution.Field {
+	baseFields := make(map[string]resolution.Field)
 	for i, baseRef := range form.Extends {
 		base, _, ok := resolution.Dealias(baseRef, c.table)
 		if !ok {
@@ -3285,7 +3299,9 @@ func unionBaseFields(
 			continue
 		}
 		for _, f := range resolution.UnifiedFields(base, c.table) {
-			baseFields.Add(f.Name)
+			if _, seen := baseFields[f.Name]; !seen {
+				baseFields[f.Name] = f
+			}
 		}
 	}
 	return baseFields
@@ -3298,7 +3314,7 @@ func validateVariant(
 	typ resolution.Type,
 	form resolution.UnionForm,
 	variant resolution.UnionVariant,
-	baseFields set.Set[string],
+	baseFields map[string]resolution.Field,
 ) {
 	derived := casing.VariantTypeName(typ.Name, variant.Name)
 	if existing, exists := c.table.Get(c.namespace + "." + derived); exists &&
@@ -3320,7 +3336,8 @@ func validateVariant(
 		c.report(d)
 		return
 	}
-	if _, isStruct := variantType.Form.(resolution.StructForm); !isStruct {
+	variantForm, isStruct := variantType.Form.(resolution.StructForm)
+	if !isStruct {
 		d := diagnostics.Errorf(nil,
 			"union %s variant %q must reference a struct type, got: %s",
 			typ.Name, variant.Name, variantType.QualifiedName)
@@ -3328,6 +3345,17 @@ func validateVariant(
 		return
 	}
 	for _, f := range resolution.UnifiedFields(variantType, c.table) {
+		if conflictsWithBase(f, variant, variantForm, baseFields) {
+			c.report(diagnostics.Errorf(
+				ruleCtx(variant.AST),
+				"union %s variant %q (%s) declares field %q, which a base of the "+
+					"union also declares",
+				typ.Name,
+				variant.Name,
+				variantType.QualifiedName,
+				f.Name,
+			))
+		}
 		if f.Name == form.Discriminator {
 			d := diagnostics.Errorf(
 				nil,
@@ -3344,6 +3372,25 @@ func validateVariant(
 	validateVariantOmissions(c, typ, form, variant, variantType, baseFields)
 }
 
+// conflictsWithBase reports whether field f of a variant reaches the variant from a
+// different declaration than the union base field of the same name. An inline variant
+// overrides a base field it declares itself.
+func conflictsWithBase(
+	f resolution.Field,
+	variant resolution.UnionVariant,
+	variantForm resolution.StructForm,
+	baseFields map[string]resolution.Field,
+) bool {
+	base, ok := baseFields[f.Name]
+	if !ok {
+		return false
+	}
+	if _, declared := variantForm.Field(f.Name); declared {
+		return !variant.Inline
+	}
+	return f.AST != base.AST
+}
+
 // validateVariantOmissions checks that every field a variant drops with `-name` is
 // one it actually inherits, from the union's bases or the variant's own extends.
 func validateVariantOmissions(
@@ -3352,13 +3399,13 @@ func validateVariantOmissions(
 	form resolution.UnionForm,
 	variant resolution.UnionVariant,
 	variantType resolution.Type,
-	baseFields set.Set[string],
+	baseFields map[string]resolution.Field,
 ) {
 	variantForm, ok := variantType.Form.(resolution.StructForm)
 	if !ok || len(variantForm.OmittedFields) == 0 {
 		return
 	}
-	inherited := baseFields.Copy()
+	inherited := set.New(lo.Keys(baseFields)...)
 	for _, ext := range variantForm.Extends {
 		parent, _, ok := resolution.Dealias(ext, c.table)
 		if !ok {

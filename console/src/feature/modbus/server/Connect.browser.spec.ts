@@ -249,7 +249,14 @@ describe("Modbus.Server.useConnectModal", () => {
       },
       requestPolicy: { maxReadRegisters: 125, writeFunction: "multiple" },
     });
-    expect(await result()).toBeDefined();
+    const key = await result();
+    if (key == null) throw new Error("the modal closed without a server");
+    const server = await client.modbus.servers.retrieve({ key });
+    expect(server.rack).toBe(rack.key);
+    expect(server.connection).toMatchObject({
+      transport: "tcp",
+      address: { host: "tested.local", port: 502 },
+    });
   });
 
   it("should not save a server that fails the connection test", async () => {

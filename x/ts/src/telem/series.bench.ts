@@ -103,3 +103,22 @@ test("first pass over 1M samples", async ({ bench }) => {
     bench("NaN bursts", () => firstPass(bursts)),
   );
 });
+
+// Logs read each string sample by index. A read should cost the same at any series
+// length, so a full pass stays linear.
+test("string sample read", async ({ bench }) => {
+  const makeSeries = (samples: number): Series =>
+    new Series(Array.from({ length: samples }, (_, i) => `log line number ${i}`));
+  const small = makeSeries(100);
+  const large = makeSeries(40_000);
+  const sink = { length: 0 };
+  let i = 0;
+  await bench.compare(
+    bench("one sample of 100", () => {
+      sink.length += small.asString(i++ % 100, true).length;
+    }),
+    bench("one sample of 40k", () => {
+      sink.length += large.asString(i++ % 40_000, true).length;
+    }),
+  );
+});

@@ -108,8 +108,7 @@ class Test:
     error_traceback: str | None = None
     skip_reason: str | None = None
     range: sy.Range | None = None
-    # Unix-timestamp seconds bounding the test's wall-clock execution. Populated
-    # by ExecutionClient; used by summary.json and by per-test server-log slicing.
+    # Unix-timestamp seconds bounding the test's wall-clock execution.
     started_at: float | None = None
     ended_at: float | None = None
     # Absolute path to this test's bundle subdirectory under the run dir.
