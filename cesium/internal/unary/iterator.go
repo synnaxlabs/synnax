@@ -214,8 +214,9 @@ const AutoSpan telem.TimeSpan = -1
 
 // SetBounds sets the iterator's bounds and empties its frame, so Valid returns false
 // until a Next or Prev reads data. Next and Prev read from the view, which SetBounds
-// puts at the end of the bounds.
+// puts at the end of the bounds. Inverted bounds give an empty range at their end.
 func (i *Iterator) SetBounds(tr telem.TimeRange) {
+	tr.Start = min(tr.Start, tr.End)
 	i.bounds = tr
 	i.groupSize, i.groups = 0, i.groups[:0]
 	i.internal.SetBounds(tr)
