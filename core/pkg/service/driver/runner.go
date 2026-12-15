@@ -93,9 +93,9 @@ func (c RunnerConfig) Validate() error {
 type Runner struct {
 	status *StatusHandler
 	cfg    RunnerConfig
-	// lifecycle serializes start and stop, so Open never runs while the previous run
-	// still releases its resources.
-	lifecycle sync.Mutex
+	// lifecycle holds a token while a start or a stop runs, so Open never runs while
+	// the previous run still releases its resources.
+	lifecycle chan struct{}
 	// started wakes Run when a start hands it a run.
 	started chan struct{}
 	// mu guards active. The end of a run and the answer to a repeat start each hold
@@ -145,9 +145,10 @@ func NewRunner(cfgs ...RunnerConfig) (*Runner, error) {
 		return nil, err
 	}
 	return &Runner{
-		cfg:     cfg,
-		status:  NewStatusHandler(cfg.DB, cfg.Status, cfg.Task),
-		started: make(chan struct{}, 1),
+		cfg:       cfg,
+		status:    NewStatusHandler(cfg.DB, cfg.Status, cfg.Task),
+		lifecycle: make(chan struct{}, 1),
+		started:   make(chan struct{}, 1),
 	}, nil
 }
 
@@ -236,28 +237,36 @@ func (r *Runner) execute(ctx context.Context, a *activeRun) {
 
 // Stop implements Task. It waits for a start in progress, ends the current run, waits
 // for it, and returns its error. It writes no status. Run must be running, or must have
-// returned.
-func (r *Runner) Stop() error {
-	r.lifecycle.Lock()
-	defer r.lifecycle.Unlock()
+// returned. When ctx ends during a start, the run of that start ends with the ctx of
+// Run.
+func (r *Runner) Stop(ctx context.Context) error {
+	select {
+	case r.lifecycle <- struct{}{}:
+	case <-ctx.Done():
+		return context.Cause(ctx)
+	}
+	defer func() { <-r.lifecycle }()
 	a := r.current()
 	if !r.release(a) {
 		return nil
 	}
-	return r.halt(a)
+	r.halt(a)
+	select {
+	case <-a.done:
+		return a.err
+	case <-ctx.Done():
+		return context.Cause(ctx)
+	}
 }
 
-// halt ends a, which the caller released, waits for Run to return it, and returns its
-// error.
-func (r *Runner) halt(a *activeRun) error {
+// halt cancels a, which the caller released. Run then closes the done of a.
+func (r *Runner) halt(a *activeRun) {
 	r.handoff.Lock()
+	defer r.handoff.Unlock()
 	a.stopped = true
 	if a.cancel != nil {
 		a.cancel(errRunStopped)
 	}
-	r.handoff.Unlock()
-	<-a.done
-	return a.err
 }
 
 // release forgets active and reports whether it was still the current run. The
@@ -309,8 +318,8 @@ func (r *Runner) Start(ctx context.Context, cmdKey string) error {
 // start returns the error that kept the run from starting, and the error of the status
 // write that answers cmdKey.
 func (r *Runner) start(ctx context.Context, cmdKey string) (err, answerErr error) {
-	r.lifecycle.Lock()
-	defer r.lifecycle.Unlock()
+	r.lifecycle <- struct{}{}
+	defer func() { <-r.lifecycle }()
 	r.mu.Lock()
 	if r.mu.active != nil {
 		defer r.mu.Unlock()
@@ -400,13 +409,15 @@ func (r *Runner) runRecovered(
 // stop ends the current run and returns its error, and the error of the status write
 // that answers cmdKey.
 func (r *Runner) stop(ctx context.Context, cmdKey string) (err, answerErr error) {
-	r.lifecycle.Lock()
-	defer r.lifecycle.Unlock()
+	r.lifecycle <- struct{}{}
+	defer func() { <-r.lifecycle }()
 	a := r.current()
 	if !r.release(a) {
 		return nil, r.status.Ack(ctx, cmdKey, false)
 	}
-	if err = r.halt(a); err != nil {
+	r.halt(a)
+	<-a.done
+	if err = a.err; err != nil {
 		return err, r.status.Send(
 			ctx,
 			cmdKey,
