@@ -39,6 +39,7 @@ import {
   MissingCredentialsError,
   NotCachedError,
   NotFoundError,
+  QueryError,
   ValidationError,
 } from "@/index";
 import { query } from "@/query";
@@ -107,6 +108,7 @@ const setupStore = (
     now: () => TimeStamp;
     fetch: (keys: string[]) => Promise<Fetched[] | query.Answer<Fetched>>;
     encode: (doc: Doc, action: Action) => Action;
+    reduce: actions.Reducer<Doc, Action>;
     send: actions.SendDispatch<string, Action>;
     listed: (a: Action) => boolean;
   }> = {},
@@ -131,7 +133,7 @@ const setupStore = (
     onStreamDown: (callback) => downs.onChange(callback),
     onMissed: (callback) => misses.onChange(callback),
     applied: async () => {},
-    reduce: reducer,
+    reduce: opts.reduce ?? reducer,
     send,
     encode: opts.encode,
     isUndoable: opts.isUndoable,
@@ -1243,6 +1245,7 @@ describe("actions.Controller", () => {
 
       it.each([
         ["an action that breaks a rule", new ValidationError("bad breaks a rule")],
+        ["a query error", new QueryError("bad query")],
         ["a missing resource", new NotFoundError("bad not found")],
         ["a resource the caller may not change", new AccessDeniedError("bad denied")],
       ])("sends each edit alone after a refusal for %s", async (_, failure) => {
@@ -1257,6 +1260,40 @@ describe("actions.Controller", () => {
         expect(await Promise.all([one, two])).toEqual([true, true]);
         expect(send).toHaveBeenCalledTimes(4);
         expect(docs.get("k")).toEqual({ values: { a: 1, b: 2 } });
+      });
+
+      it("never resends a stored batch after a local error", async () => {
+        const failure = new ValidationError("d is locked");
+        const { docs, controller, downs, send } = setupStore({
+          reduce: (doc, actions) => {
+            if (
+              doc.values.locked === 1 &&
+              actions.some((a) => a.type === "set" && a.key === "d")
+            )
+              throw failure;
+            return reducer(doc, actions);
+          },
+        });
+        downs.notify();
+        prime(docs, "k", { a: 0 });
+        const reply = Promise.withResolvers<Action[]>();
+        send.mockResolvedValueOnce([]).mockReturnValueOnce(reply.promise);
+        const one = controller.dispatch("k", [set("a", 1)]);
+        const two = controller.dispatch("k", [set("b", 2)]);
+        const three = controller.dispatch("k", [set("c", 3)]);
+        await one;
+        const queued = controller.dispatch("k", [set("d", 4)]);
+        reply.resolve([set("locked", 1)]);
+        const results = await Promise.allSettled([two, three, queued]);
+        expect(send.mock.calls.map(([, actions]) => actions)).toEqual([
+          [set("a", 1)],
+          [set("b", 2), set("c", 3)],
+        ]);
+        for (const result of results)
+          expect(result).toEqual({ status: "rejected", reason: failure });
+        expect(docs.get("k")?.values).toEqual({ a: 1, b: 2, c: 3, locked: 1 });
+        expect(controller.hasPending("k")).toBe(false);
+        expect(controller.prepareUndo("k")?.actions).toEqual([set("a", 0)]);
       });
 
       it.each([

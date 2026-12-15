@@ -648,10 +648,10 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
    * the cached doc until their echo arrives. Unlike dispatch, it sends when the doc is
    * not cached and records no undo entry. When nothing is in flight for the document,
    * the actions go out at once. Otherwise they join the batch that goes out as one
-   * dispatch after the in-flight send settles. When the Core refuses a batch, each of
-   * its edits goes out again alone, so the edits of a batch land or fail one by one. A
-   * transaction keeps its edits together. When the send resolves, the cached doc also
-   * holds the actions that the Core added. Sends nothing for no actions.
+   * dispatch after the in-flight send settles. If the Core refuses a batch of two or
+   * more edits, the client retries each one alone, in order. Each lands or fails on its
+   * own. A transaction keeps its edits together. When the send resolves, the cached doc
+   * also holds the actions that the Core added. Sends nothing for no actions.
    * @throws {Error} if the cached doc cannot hold an action, before any send.
    * @throws {Error} if the send fails, after the actions roll back.
    */
@@ -745,8 +745,8 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
   private async drain(key: Key, queue: Queue<State, Action>): Promise<void> {
     for (let batch = take(queue); batch != null; batch = take(queue)) {
       const { entry, members } = batch;
+      let sent: string | null = null;
       try {
-        let sent: string | null = null;
         // A remake after a failed send can leave a batch with nothing to send.
         if (entry.actions.length > 0) {
           entry.epoch = this.epoch;
@@ -754,29 +754,28 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
           const { send } = this.params;
           if (send == null) throw new Error("these documents take no dispatches");
           const added = await send(key, entry.actions, entry.dispatchKey);
-          this.accept(key, entry.dispatchKey, added);
           sent = entry.dispatchKey;
+          this.accept(key, sent, added);
         }
         members.forEach(({ result }) => result.resolve(sent));
       } catch (e) {
-        this.fail(key, batch, queue, errors.fromUnknown(e));
+        const error = errors.fromUnknown(e);
+        // Once the Core replies, a failure to apply the reply is local.
+        const splittable = sent == null && members.length > 1 && refused(error);
+        this.fail(key, batch, queue, error, splittable);
       }
     }
     this.queues.delete(key);
   }
 
-  // Rolls back a failed batch and the batches queued behind it, newest first, as each
-  // rollback restores what came before its edit. The Core stored none of a refused
-  // batch, so when it holds two or more edits, each is made again into a split batch of
-  // its own, to fail only for itself. Every other failed edit rejects with the error.
-  // The queued edits are then made again after those, each back into split or next. The
-  // doc stays pending until the edits made again hold their entries, so that settled
-  // waits for them.
+  // A rollback restores the state before its edit, so the newest goes first. Keep the
+  // doc pending until the remade edits have entries so settled waits for them.
   private fail(
     key: Key,
     failed: Batch<State, Action>,
     queue: Queue<State, Action>,
     error: Error,
+    splittable: boolean,
   ): void {
     const { split, next } = queue;
     queue.split = [];
@@ -790,8 +789,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
       ...split.map(({ entry }) => entry.dispatchKey),
       ...(next == null ? [] : [next.entry.dispatchKey]),
     );
-    if (failed.members.length > 1 && refused(error))
-      failed.members.forEach((m) => this.remake(key, queue, m, error));
+    if (splittable) failed.members.forEach((m) => this.remake(key, queue, m, error));
     else failed.members.forEach(({ result }) => result.reject(error));
     for (const { members, refusal } of split)
       members.forEach((m) => this.remake(key, queue, m, refusal));
