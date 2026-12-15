@@ -54,12 +54,11 @@ func (s *Service) legacyMigration(
 				Exec(ctx, tx); err != nil {
 				return err
 			}
-			w := devices.NewWriter(tx)
 			for _, d := range rows {
 				if err := s.move(ctx, tx, ins, statuses, channels, d); err != nil {
 					return err
 				}
-				if err := w.Delete(ctx, d.Key); err != nil {
+				if err := devices.Delete(ctx, tx, d.Key); err != nil {
 					return err
 				}
 			}
@@ -302,6 +301,8 @@ func typedDevice(d legacy.Device) (device.Device, error) {
 			DigitalInput:  inputs[device.T8DigitalPort](p.DI.Channels),
 			DigitalOutput: outputs[device.T8DigitalPort](p.DO.Channels),
 		}
+	default:
+		panic(errors.Newf("labjack: unknown model %q", model))
 	}
 	return next, nil
 }

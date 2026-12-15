@@ -184,20 +184,16 @@ struct RetryConfig {
 
     template<typename Parser>
     void override(Parser &p) {
-        const auto startup_timeout_s = p.field(
+        const auto startup_timeout = x::telem::span_field(
+            p,
             "startup_timeout",
-            this->startup_timeout.seconds()
+            this->startup_timeout,
+            x::telem::SECOND
         );
-        // The cast is undefined for NaN or a value out of range, so check first.
-        const auto startup_timeout_ns = startup_timeout_s * 1e9;
-        if (!(startup_timeout_ns >= 0 &&
-              startup_timeout_ns <
-                  static_cast<double>(x::telem::TimeSpan::max().nanoseconds())))
+        if (startup_timeout < x::telem::TimeSpan::ZERO())
             p.field_err("startup_timeout", "must be zero or more seconds");
         else
-            this->startup_timeout = x::telem::TimeSpan(
-                static_cast<int64_t>(startup_timeout_ns)
-            );
+            this->startup_timeout = startup_timeout;
     }
 };
 

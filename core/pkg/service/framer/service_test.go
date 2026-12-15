@@ -221,7 +221,7 @@ var _ = Describe("Service", func() {
 				Keys:           []channel.Key{idxCh.Key(), dataCh.Key()},
 				ControlSubject: testSubject,
 			}))
-			sCtx, cancel := signal.Isolated()
+			sCtx, cancel := signal.WithCancel(ctx)
 			defer cancel()
 			inlet, outlet := confluencetestutil.Attach(s)
 			s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
@@ -278,7 +278,7 @@ var _ = Describe("Service", func() {
 					Keys:   []channel.Key{idxCh.Key(), dataCh.Key()},
 					Bounds: telem.TimeRangeMax,
 				}))
-				sCtx, cancel := signal.Isolated()
+				sCtx, cancel := signal.WithCancel(ctx)
 				defer cancel()
 				inlet, outlet := confluencetestutil.Attach(s)
 				s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
@@ -312,7 +312,7 @@ var _ = Describe("Service", func() {
 				Keys:        keys,
 				SendOpenAck: true,
 			}))
-			sCtx, cancel := signal.Isolated()
+			sCtx, cancel := signal.WithCancel(ctx)
 			defer cancel()
 			inlet, outlet := confluencetestutil.Attach(s)
 			s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
